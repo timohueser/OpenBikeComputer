@@ -194,7 +194,7 @@ features is absent. An offline area does not hold the archive.
 
 The tile API serves `/releases/ID/basemap.json`, vector tiles at `/releases/ID/basemap/Z/X/Y.mvt`,
 `/releases/ID/places.json`, places tiles at `/releases/ID/places/Z/X/Y.mvt`,
-`/releases/ID/overlays.json`, overlay tiles at `/releases/ID/overlays/Z/X/Y.mvt`, Terrarium tiles at
+`/releases/ID/overlays.json`, overlay tiles at `/releases/ID/overlays/Z/X/Y.mvt`, terrain tiles at
 `/releases/ID/terrain/Z/X/Y.webp`, and, for each data layer of the release,
 `/releases/ID/LAYER.json` and its tiles at `/releases/ID/LAYER/Z/X/Y`. It serves route catalog cells
 at `/releases/ID/routes/tiles/9-X-Y.json`, the [trail files](route-catalog.md#trail-files) at
@@ -210,10 +210,10 @@ release that `release.json` of its target names.
 
 ## Terrain tiles
 
-One terrain pyramid serves the planner and TrailView: format 2 of the layer `planner/terrain`. A
-tile is a 512 × 512 lossless WebP in the Terrarium encoding. A pixel is the height at its centre in
-metres, R × 256 + G + B / 256 − 32768, rounded to the nearest decimetre: B is the tenths × 25.6,
-rounded, so B is one of 0, 26, 51, 77, 102, 128, 154, 179, 205 and 230. A pixel with alpha 0 has no
+One terrain pyramid serves the planner and TrailView: format 3 of the layer `planner/terrain`. A
+tile is a 512 × 512 lossless WebP in the Mapbox Terrain-RGB encoding (`mapbox` in MapLibre). A pixel
+is the height at its centre rounded to the nearest decimetre: R × 65536 + G × 256 + B − 100000
+decimetres, which is (R × 65536 + G × 256 + B) × 0.1 − 10000 metres. A pixel with alpha 0 has no
 known height.
 
 | Zoom | Tiles |

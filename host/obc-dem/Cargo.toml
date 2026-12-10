@@ -20,8 +20,8 @@ default = ["dem"]
 dem = ["geotiff", "fetch"]
 geotiff = ["dep:tiff", "dep:serde_json", "dep:rayon"]
 fetch = ["dep:obc-data", "dep:obc-osm"]
-# The terrain of the planner maps: Terrarium WebP tiles in MBTiles.
-terrarium = ["dem", "dep:image", "dep:rusqlite", "dep:tempfile"]
+# The terrain of the planner maps: Mapbox Terrain-RGB WebP tiles in MBTiles.
+terrain-rgb = ["dem", "dep:image", "dep:rusqlite", "dep:tempfile"]
 external-fixtures = []
 
 [[bin]]
@@ -32,7 +32,7 @@ required-features = ["dem"]
 [[bin]]
 name = "planner-dem"
 path = "src/bin/planner-dem.rs"
-required-features = ["terrarium"]
+required-features = ["terrain-rgb"]
 
 [dependencies]
 # The OBCT byte authority: magic, header offsets, sentinels, and the layout arithmetic that turns a
@@ -67,7 +67,7 @@ obc-osm = { workspace = true, optional = true }
 rayon = { version = "1", optional = true }
 image = { workspace = true, features = ["webp"], optional = true }
 rusqlite = { workspace = true, features = ["bundled"], optional = true }
-# `terrarium` only: the work folder of the planner terrain step in its `TMPDIR`.
+# `terrain-rgb` only: the work folder of the planner terrain step in its `TMPDIR`.
 tempfile = { workspace = true, optional = true }
 
 [dev-dependencies]
@@ -82,4 +82,4 @@ required-features = ["external-fixtures"]
 
 [[test]]
 name = "planner_terrain"
-required-features = ["external-fixtures", "terrarium"]
+required-features = ["external-fixtures", "terrain-rgb"]

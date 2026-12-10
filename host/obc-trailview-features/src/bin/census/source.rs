@@ -9,7 +9,7 @@ use obc_data::engine::Client;
 use obc_data::pmtiles::Archive;
 use obc_data::release::{manifest_key, List, Release as Manifest, Serving, SERVING};
 use obc_ground_plan::frame::CellKey;
-use obc_ground_plan::terrain::{pages_from_terrarium, StoredPage, Terrain};
+use obc_ground_plan::terrain::{pages_from_rgba, StoredPage, Terrain};
 use obc_ground_plan::transport::{FeatureTile, Request};
 use serde_json::Value;
 
@@ -216,7 +216,7 @@ impl Release {
                 let rgba = image::load_from_memory_with_format(&webp, image::ImageFormat::WebP)
                     .map_err(|e| format!("terrain {z}/{x}/{y}: {e}"))?
                     .to_rgba8();
-                Some(pages_from_terrarium(rgba.as_raw(), rgba.width() as usize, z, x, y).map_err(|e| e.to_string())?)
+                Some(pages_from_rgba(rgba.as_raw(), rgba.width() as usize, z, x, y).map_err(|e| e.to_string())?)
             }
         };
         if self.pages.len() >= TERRAIN_TILES {
