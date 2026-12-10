@@ -480,7 +480,7 @@ describe('planner day views', () => {
         const trip = ['0 km', '36 km', '72 km', '108 km', '144 km'], alone = ['0 km', '12 km', '24 km', '36 km', '48 km'];
         function profile(day: () => number, week?: { start: number; end: number; from: number; to: number }) {
             mounted.push(mount(Profile, { target: document.body, props: {
-                total: 144, days, week, singleRoute: false, window: { from: 0, to: 1 }, onToggle: vi.fn(), onNight: vi.fn(), onDayEndDrag: vi.fn(), onHover: vi.fn(),
+                total: 144, days, week, singleRoute: false, onToggle: vi.fn(), onNight: vi.fn(), onDayEndDrag: vi.fn(), onHover: vi.fn(),
                 get activeNight() { return day(); }, get focus() { return { from: days[day() - 1].from, to: days[day() - 1].to, label: `Day ${day()}` }; },
             } }));
         }
@@ -515,7 +515,7 @@ describe('planner day views', () => {
             target: document.body,
             props: {
                 total: 144, days: planView(testTrip(), testLine(testTrip())).days,
-                activeNight: 2, window: { from: 0, to: 1 }, onToggle: vi.fn(), onNight: vi.fn(), onDayEndDrag: vi.fn(), onHover: vi.fn(),
+                activeNight: 2, onToggle: vi.fn(), onNight: vi.fn(), onDayEndDrag: vi.fn(), onHover: vi.fn(),
             },
         }));
         await tick();
@@ -573,45 +573,41 @@ describe('trip pace', () => {
 });
 
 describe('profile part', () => {
-    it('selects a part with Shift and an arrow key, shows its numbers with Clear, keeps its stretch while the map window changes and at another range, and clears at Escape and at Clear', async () => {
+    it('selects a part with Shift and an arrow key, shows its numbers with Clear, keeps it at another range, and clears at Escape and at Clear', async () => {
         const line: RoutingLine = {
             profile: 'touring', coordinates: [[8, 46], [8, 46.5], [8, 47]], elevation: [100, 600, 100], elapsed: [0, 1, 2], edges: {},
             stops: [], seconds: 2, unknownSurfaceKm: 0, pushingKm: 0, unroutedKm: 0, unknownElevationKm: 0, gapLegs: [],
         };
-        let view = $state({ from: 0, to: .5 });
         let part = $state<[number, number] | null>(null);
         mounted.push(mount(Profile, { target: document.body, props: {
-            lineData: line, total: 100, days: [], activeNight: 0, get window() { return view; },
+            lineData: line, total: 100, days: [], activeNight: 0, focus: { from: 0, to: .5, label: 'Day 1' },
             get part() { return part; }, onPart: next => { part = next; }, onToggle: vi.fn(), onNight: vi.fn(), onDayEndDrag: vi.fn(), onHover: vi.fn(),
         } }));
         await tick();
         const slider = document.querySelector<HTMLElement>('[role="slider"][aria-label="Profile"]')!;
         const key = async (shiftKey: boolean) => { slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey, bubbles: true })); await tick(); };
         const select = async () => { for (let i = 0; i < 10; i++) await key(true); };
-        const ticks = () => [...document.querySelectorAll('.ticks span')].map(tick => tick.textContent);
 
         slider.focus();
         for (let i = 0; i < 10; i++) await key(false);
         await select();
-        expect(part![0]).toBeCloseTo(.05);
-        expect(part![1]).toBeCloseTo(.1);
-        expect(document.querySelector('.title .part')?.textContent?.replace(/\s/g, ' ')).toBe('km 5.0 to km 10.0 · 5.0 km · 50 m upClear');
+        expect(part![0]).toBeCloseTo(.1);
+        expect(part![1]).toBeCloseTo(.2);
+        expect(document.querySelector('.title .part')?.textContent?.replace(/\s/g, ' ')).toBe('km 10.0 to km 20.0 · 10.0 km · 100 m upClear');
         expect(document.querySelector('.distance')).toBeNull();
-        const held = ticks();
-        view = { from: .5, to: 1 }; await tick();
-        expect(ticks()).toEqual(held);
+        const kept = part;
+        button('Day 1').click(); await tick();
+        expect(part).toBe(kept);
+        expect(document.querySelector('.title .part')?.textContent?.replace(/\s/g, ' ')).toBe('km 10.0 to km 20.0 · 10.0 km · 100 m upClear');
+        button('Whole route').click(); await tick();
+        expect(part).toBe(kept);
 
         slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await tick();
         expect(part).toBeNull();
-        expect(ticks()).not.toEqual(held);
         await select();
         button('Clear').click(); await tick();
         expect(part).toBeNull();
         expect(document.activeElement).toBe(slider);
-        await select();
-        button('Whole route').click(); await tick();
-        expect(part).not.toBeNull();
-        expect(document.querySelector('.title .part')).not.toBeNull();
     });
 
     it('counts the part of a day shown alone from its start, shows the share of it in the day when the day end moves, and the whole part when another day opens', async () => {
@@ -665,9 +661,9 @@ describe('profile access', () => {
         expect(slider.getAttribute('aria-valuetext')).toContain('Riding');
         slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); await tick();
         expect(slider.getAttribute('aria-valuetext')).toContain('Push bike');
-        expect(document.querySelector('.chip')?.textContent).toContain('Push bike');
-        document.querySelector<HTMLInputElement>('.grade-toggle input')!.click(); await tick();
-        expect(document.querySelector('.chip')?.textContent).toContain('Push bike');
+        expect(document.querySelector('.readout')?.textContent).toContain('Push bike');
+        document.querySelector<HTMLInputElement>('.elevation input[type="checkbox"]')!.click(); await tick();
+        expect(document.querySelector('.readout')?.textContent).toContain('Push bike');
         expect(document.querySelector('.push-track span')).not.toBeNull();
         expect(onHover).toHaveBeenLastCalledWith(expect.closeTo(.75));
     });
@@ -679,12 +675,13 @@ describe('profile access', () => {
             stops: [], seconds: 60, unknownSurfaceKm: 0, pushingKm: 0, unroutedKm: 0, unknownElevationKm: 0, gapLegs: [],
         };
         mounted.push(mount(Profile, { target: document.body, props: {
-            lineData: line, total: .225, days: [], activeNight: 0, window: { from: 0, to: .5 },
+            lineData: line, total: .225, days: [], activeNight: 0, focus: { from: 0, to: .5, label: 'Day 1' },
             onToggle: vi.fn(), onNight: vi.fn(), onDayEndDrag: vi.fn(), onHover: vi.fn(),
         } }));
         await tick();
         const entries = () => [...document.querySelectorAll<HTMLElement>('.surface li')];
         const legend = () => entries().map(entry => entry.textContent!.replace(/\s+/g, ' ').trim());
+        button('Day 1').click(); await tick();
         expect(legend()).toEqual(['Paved 67%', 'Gravel 33%']);
         const slider = document.querySelector<HTMLElement>('[role="slider"][aria-label^="Surface"]')!;
         slider.focus(); await tick();

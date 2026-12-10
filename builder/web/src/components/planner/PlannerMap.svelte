@@ -34,7 +34,7 @@
         showRoute = true, hoverProgress = null, center = [8.8, 48.65], zoom = 7,
         placeKinds = [], highlightedKind = null, mapOverlays = { network: 'none', access: false }, accessMode = 'cycling', routingPackage, dataLayer, bottomInset = 0,
         lines = [], onPick = null, part = null, week = null, lit = null, towns = [], litStop = null,
-        onStopHover, onStopOpen, onEmptyClick, onPointSelect, onPointHover, onPointMove, onPointPreview, onDayEndDrag, onLegClick, onInsert, onDrawn, onPlaceClick, onVisibleRange, onBounds, onRiderMove, onMoveStart, onZoom, onRouteHover, onDayClick, popup,
+        onStopHover, onStopOpen, onEmptyClick, onPointSelect, onPointHover, onPointMove, onPointPreview, onDayEndDrag, onLegClick, onInsert, onDrawn, onPlaceClick, onBounds, onRiderMove, onMoveStart, onZoom, onRouteHover, onDayClick, popup,
     }: {
         /** Lines that take no edits, such as the days of two saved routes, each in its colour and width; a later line
          * draws on top. */
@@ -93,7 +93,7 @@
         onDrawn?: (legEndId: string, coordinates: Coordinate[]) => void;
         onPlaceClick?: (place: Place) => void;
         onBounds?: (bounds: [number, number, number, number], preserveSearch: boolean) => void;
-        onVisibleRange?: (range: [number, number]) => void; popup?: Snippet;
+        popup?: Snippet;
         /** The rider starts to move the map, by pointer, wheel or keyboard. */
         onRiderMove?: () => void;
         /** The map starts to move, by the rider or by the page. */
@@ -433,9 +433,6 @@
         if (!map) return;
         const bounds = map.getBounds();
         untrack(() => onBounds?.([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()], !!event?.preserveSearch));
-        if (!onVisibleRange || !coordinates.length) return;
-        const visible = coordinates.flatMap((coordinate, index) => bounds.contains(coordinate) ? [index] : []);
-        if (visible.length) onVisibleRange([visible[0], visible[visible.length - 1]]);
     }
 
     // The line of a day outside the week takes no edits: its shaping points are hidden, and it crosses the whole map, so
