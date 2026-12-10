@@ -5,7 +5,8 @@
     import DayCard from './DayCard.svelte';
     import DayLine from './DayLine.svelte';
     import NightSeam from './NightSeam.svelte';
-    import { orderedRoutePoints, type Day, type RoutePoint, type Trip } from '../../lib/planner/editor';
+    import type { Day, RoutePoint, Trip } from '../../lib/planner/editor';
+    import { dayEnds, nightTowns } from '../../lib/planner/day-names';
     import type { NightChoices } from '../../lib/planner/night-stops.svelte';
     import { heightRange, profilePaths, profileSamples, sampleSlice } from '../../lib/planner/profile-data';
     import { daysAround } from '../../lib/planner/stops';
@@ -56,21 +57,11 @@
     let end = $state<{ km: number; town: string } | null>(null);
     const around = $derived(chosen !== null && end ? daysAround(trip, line, chosen, end.km) : null);
     const shown = (day: Day) => around?.[day.number - chosen!] ?? day;
-    const ends = $derived(orderedRoutePoints(trip));
-    /** The town of each night by the number of its day: of the day end in view, of the place that the rider set, else of
-     * the suggestion. */
-    const nightTowns = $derived(days.map(day => around && day.number === chosen ? end!.town
-        : day.pinned ? day.pinned.locality ?? day.pinned.label : nights.around(day.number)?.stop.name ?? lastTown(day.number)));
-    // A night keeps the town of its last suggestion until its stops are found again, so that a title does not read
-    // "Night 1" for the moment in which the route is calculated.
+    // The town of each night, but the town of the day end in view on the seam.
     const towns = new Map<number, string>();
-    function lastTown(night: number) {
-        const state = nights.found(night)?.state;
-        return state === 'ready' || state === 'error' ? undefined : towns.get(night);
-    }
-    $effect(() => { for (const day of days) { const town = nights.around(day.number)?.stop.name; if (town) towns.set(day.number, town); } });
-    const fromOf = (day: Day) => day.number === 1 ? ends[0]?.label ?? '' : nightTowns[day.number - 2] ?? `Night ${day.number - 1}`;
-    const toOf = (day: Day) => day.number === days.length ? (trip.loop ? ends[0] : ends.at(-1))?.label ?? '' : nightTowns[day.number - 1] ?? `Night ${day.number}`;
+    const endsOf = $derived(dayEnds(trip, days.length, nightTowns(days, nights, towns).map((town, i) => around && i + 1 === chosen ? end!.town : town)));
+    const fromOf = (day: Day) => endsOf(day.number)[0];
+    const toOf = (day: Day) => endsOf(day.number)[1];
     const samples = $derived(profileSamples(line));
     const heights = $derived(heightRange(samples));
     const profileOf = (day: Day) => samples.length

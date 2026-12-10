@@ -1,5 +1,6 @@
 <script lang="ts">
     import Icon from '../../lib/ui/Icon.svelte';
+    import { clock } from '../../lib/planner/editor';
     import { distanceIn, heightIn, heightUnit } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
 
@@ -9,9 +10,7 @@
     const km = $derived(distanceIn(distance * 1000).toFixed(1));
     const up = $derived(ascent === null ? null : Math.round(heightIn(ascent)));
     const down = $derived(descent === null ? null : Math.round(heightIn(descent)));
-    /** The time as a clock, "4:53 h". */
-    const clock = (minutes: number) => `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
-    /** The time as a screen reader says it well, "4 h 53 m". */
+    /** The time as a screen reader says it well, "4 h 53 m": the figure is a clock, "4:53 h". */
     const spoken = (minutes: number) => minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} m`;
 </script>
 
@@ -27,7 +26,7 @@
     {@render figure('Distance', km, settings.units)}
     {@render figure('Ascent', up, heightUnit(), 'triangle-up')}
     {@render figure('Descent', down, heightUnit(), 'triangle-down')}
-    {@render figure(walking ? 'Walking time' : 'Riding time', minutes === null ? null : clock(minutes), 'h', undefined, minutes === null ? '' : spoken(minutes))}
+    {@render figure(walking ? 'Walking time' : 'Riding time', hours === null ? null : clock(hours), 'h', undefined, minutes === null ? '' : spoken(minutes))}
 </div>
 
 <style>
