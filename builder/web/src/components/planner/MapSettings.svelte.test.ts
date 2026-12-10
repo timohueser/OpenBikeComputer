@@ -3,6 +3,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, expect, it } from 'vitest';
 import MapSettings from './MapSettings.svelte';
 import type { DataLayer } from '../../lib/planner/layers/data-layer';
+import '../../../test-support/planner/animations';
 
 let shown: ReturnType<typeof mount> | undefined;
 afterEach(() => {

@@ -308,9 +308,9 @@
             ...gaps.map(gap => lineFeature(gap, { leg: "gap" }))]);
     }
 
-    // The layers of the line of the trip, which goes pale while the router works.
-    const TRIP_LINES = ["trip-line", "trip-casing", "trip-casing-drawn", "trip-gap"];
-    // The router worked since the shown line came, so the next line is new.
+    // The layers of the line of the trip and their opacity, which goes to 30 % while the router works.
+    const TRIP_LINES = [["trip-line", 1], ["trip-casing", 1], ["trip-casing-drawn", 1], ["trip-gap", 1], ["trip-rest", .65]] as const;
+    // The router works, so the line that comes next is new.
     let waited = false;
     let drawFrame = 0;
 
@@ -731,6 +731,10 @@
         if (!map || !ready || appliedTheme === theme) return;
         appliedTheme = theme;
         ready = false;
+        // The new style shows the line as it is: a drawing stops, and the line that comes back is not new.
+        cancelAnimationFrame(drawFrame);
+        drawFrame = 0;
+        waited = false;
         map.setStyle(mapStyle(theme, styleConfig, relief));
     });
     $effect(() => {
@@ -744,14 +748,15 @@
         }
     });
     // While the router works the shown line goes pale, and a line that the router began drawing is shown whole. The line
-    // that comes is at its full colour at once.
+    // that comes is at its full colour at once. After the effect of the line: a router that stops with no line, as on a
+    // failure, leaves no wait behind.
     $effect(() => {
-        if (routing) waited = true;
+        waited = routing;
         if (!map || !ready || !map.getLayer("trip-line")) return;
         if (routing && drawFrame) untrack(() => showLine(false));
-        for (const id of TRIP_LINES) {
+        for (const [id, full] of TRIP_LINES) {
             map.setPaintProperty(id, "line-opacity-transition", { duration: routing ? speed.tint : 0 });
-            map.setPaintProperty(id, "line-opacity", routing ? .3 : 1);
+            map.setPaintProperty(id, "line-opacity", routing ? full * .3 : full);
         }
     });
     const lastDay = $derived(segments.at(-1)?.day ?? 0);
@@ -1027,7 +1032,8 @@
 </div>
 
 <style>
-    .map-frame { position: relative; min-height: 240px; height: 100%; isolation: isolate; background: var(--parchment); }
+    /* No stacking context of its own, so a callout of the map can stand over the notes of the planner. */
+    .map-frame { position: relative; min-height: 240px; height: 100%; background: var(--parchment); }
     .map-canvas { user-select: none; -webkit-user-select: none; width: 100%; height: 100%; min-height: 240px; }
     .popup-storage { display: none; }
     .overlay-status { position: absolute; left: 12px; bottom: 46px; max-width: calc(100% - 80px); padding: 6px 10px; border: 1.5px solid var(--ink); border-radius: var(--radius-frame); color: var(--ink); background: var(--panel); font-size: 13px; }

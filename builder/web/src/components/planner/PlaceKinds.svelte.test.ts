@@ -2,6 +2,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import PlaceKinds from './PlaceKinds.svelte';
+import '../../../test-support/planner/animations';
 
 let shown: ReturnType<typeof mount> | undefined;
 afterEach(() => {
@@ -34,7 +35,7 @@ it('opens the kinds, and a highlight and a checkbox change the pressed states wi
     expect(pressed('Highlight Lodging')).toBe('false');
 });
 
-it('closes on Escape when the click did not focus the button, and gives the focus to the button', () => {
+it('closes on Escape when the click did not focus the button, and gives the focus to the button', async () => {
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
     shown = mount(PlaceKinds, { target: document.body });
     (document.activeElement as HTMLElement | null)?.blur();
@@ -42,6 +43,7 @@ it('closes on Escape when the click did not focus the button, and gives the focu
     flushSync();
     document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     flushSync();
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    // The panel leaves when its animation ends.
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
     expect(document.activeElement).toBe(button('Kinds of places'));
 });

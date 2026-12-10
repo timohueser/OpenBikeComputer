@@ -313,7 +313,6 @@
     .chip.focused:not([aria-pressed="true"]) { background: var(--key-over); }
     .chip strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
     .chip small { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--ink-soft); }
-    /* Joined one over the other, as the map keys of the planner: the upper key has no ledge. */
     .zoom { position: absolute; top: 16px; right: 16px; z-index: 3; }
     .profiles { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 24px 8px 24px; border-top: 1px solid var(--line); }
     .profile { position: relative; height: 84px; }

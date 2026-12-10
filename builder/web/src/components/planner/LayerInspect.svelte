@@ -42,10 +42,10 @@
 
 <style>
     .inspect { width: 340px; max-width: 100%; padding: 12px 14px; font-size: 13px; color: var(--ink); }
-    .inspect.compact { width: auto; max-width: none; padding: 8px 4px 0; border-top: 1px solid var(--line); font-size: inherit; }
+    .inspect.compact { width: auto; max-width: none; padding: 8px 0 0; border-top: 1px solid var(--line); font-size: inherit; }
     p { margin: 0; }
     .title { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }
-    .title strong { font-size: 14px; font-weight: 600; }
+    .title strong { font-size: 15px; font-weight: 700; }
     .title span, .source { color: var(--ink-soft); font-size: 12px; font-variant-numeric: tabular-nums; }
     .headline { margin-bottom: 10px; }
     .compact .headline { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }

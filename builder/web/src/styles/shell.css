@@ -83,9 +83,10 @@ summary:focus-visible {
     left: auto;
 }
 
-/* The popup of a map (`mapCallout`): what floats, with an arrow to its point. MapLibre puts it inside the map container,
-   which can pass on its user-select: none. */
+/* The popup of a map (`mapCallout`): what floats, with an arrow to its point, over the notes of the map and under its
+   keys. MapLibre puts it inside the map container, which can pass on its user-select: none. */
 .maplibregl-popup.map-callout {
+    z-index: 4;
     user-select: text;
     -webkit-user-select: text;
 }
@@ -128,9 +129,8 @@ summary:focus-visible {
 .map-callout:is(.maplibregl-popup-anchor-top-left, .maplibregl-popup-anchor-top-right, .maplibregl-popup-anchor-bottom-left, .maplibregl-popup-anchor-bottom-right) .maplibregl-popup-tip {
     display: none;
 }
-/* Above and below the point, `mapCallout` moves the arrow under the marked part of the content, which starts inside the
-   outline. */
+/* Above and below the point, `mapCallout` moves the arrow under the marked part of the content. */
 .map-callout:is(.maplibregl-popup-anchor-top, .maplibregl-popup-anchor-bottom) .maplibregl-popup-tip {
     align-self: flex-start;
-    margin-left: calc(var(--callout-tip, 50%) - 4.5px);
+    margin-left: calc(var(--callout-tip, 50%) - 6px);
 }
