@@ -6,11 +6,9 @@ from pathlib import Path
 import sqlite3
 
 from . import planner_mvt as mvt, step_request
-from .planner_overlays import MAX_ZOOM, coordinates, merge, tiles_of
+from .planner_overlays import BLOCK_ZOOM, MAX_ZOOM, coordinates, merge, tiles_of
 
 MIN_ZOOM = 12
-# The zoom of a block of `ways.sqlite`: a block is the tile `x * 512 + y` of this zoom.
-BLOCK_ZOOM = 9
 
 
 def derive(database, destination, bounds, credit):
