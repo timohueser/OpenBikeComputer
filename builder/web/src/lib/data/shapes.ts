@@ -19,8 +19,8 @@ export interface Target {
     /** `null` while it serves nothing. */
     release: { serving: Role; rollback: Role | null } | null;
     /** What the serving release and the rollback hold. */
-    serving: Summary | null;
-    rollback: Summary | null;
+    serving: ReleaseSummary | null;
+    rollback: ReleaseSummary | null;
     /** How `obc data serve` gives a dir target to each app; `null` for an R2 target. */
     serve: Listening | null;
     lock: Holder | null;
@@ -52,7 +52,7 @@ export interface Listening {
 
 /** What a release that a target keeps holds, and who made it when. `area` is the name of
  *  `region`. */
-export interface Summary {
+export interface ReleaseSummary {
     region: string;
     area: string;
     /** The parts that it has on, as `--add` names them. */
@@ -387,7 +387,7 @@ export function clock(time: string): string {
 
 /** `YYYY-MM-DDTHH:MM:SSZ` as the local day and time, `12 Oct, 09:31`. */
 export function when(time: string): string {
-    return `${new Date(time).toLocaleDateString([], { day: "numeric", month: "short" })}, ${clock(time)}`;
+    return `${new Date(time).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${clock(time)}`;
 }
 
 /** How long ago `time` was, coarsely: `40 min`, `5 h`, `12 d`. */

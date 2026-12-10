@@ -24,7 +24,10 @@
     }
     // A run holds the lock: a roll back is refused until it ends.
     const busy = (target: Target) => !!target.lock && !target.lock.ended;
-    const verb = (target: Target) => (rolledBack(target) ? "Return to" : "Roll back to");
+    const back = (target: Target) => rolledBack(target, runs.output?.runs);
+    const verb = (target: Target) => (back(target) ? "Return to" : "Roll back to");
+    // A publish shows its own progress.
+    const publishes = (run: string) => runs.output?.runs.find((at) => at.id === run)?.args[0] === "publish";
 </script>
 
 {#snippet serves(target: Target, said: string)}
@@ -38,6 +41,14 @@
             Run {target.lock.run} ended without freeing the lock. Free it in a terminal: <code>{command(["unlock", target.target])}</code>
             <a href="#/runs/{target.lock.run}">Open the run</a>
         </p>
+    {:else if target.lock && !publishes(target.lock.run)}
+        <p class="running">
+            Run {target.lock.run} changes it now; {target.kind === "r2" ? "a publish or a roll back" : "a roll back"} can start when it ends.
+            <a href="#/runs/{target.lock.run}">Follow it</a>
+        </p>
+    {/if}
+    {#if target.drift.length && target.release}
+        <p class="missing">{target.drift.join(", ")} hold other bytes than release {short(target.release.serving.id)}.</p>
     {/if}
     {#if target.release && target.serving}
         <div class="serving">
@@ -50,10 +61,10 @@
     {/if}
 {/snippet}
 
-{#snippet kept(target: Target, back: string, button: Snippet)}
+{#snippet line(target: Target, id: string, button: Snippet)}
     <div class="before">
         <span class="label">Kept for roll back</span>
-        <code>{short(back)}</code>
+        <code>{short(id)}</code>
         <span class="soft">{target.rollback ? brief(target.rollback, target.serving?.area ?? null) : ""}</span>
         <span class="grow"></span>
         {@render button()}
@@ -72,11 +83,11 @@
             {#if !local.release}<a class="primary" href="#/bake">Bake on this computer…</a>{/if}
             {#if local.release && local.serve}<Serve serve={local.serve} {runs} />{/if}
             {#if local.release?.rollback}
-                {@const back = local.release.rollback.id}
+                {@const kept = local.release.rollback.id}
                 {#snippet button()}
-                    <Action label="{verb(local!)} {short(back)}" args={["rollback", "local", "--expect", back]} disabled={busy(local!)} ondone={changed} folded />
+                    <Action label="{verb(local!)} {short(kept)}" args={["rollback", "local", "--expect", kept]} disabled={busy(local!)} ondone={changed} folded />
                 {/snippet}
-                {@render kept(local, back, button)}
+                {@render line(local, kept, button)}
             {/if}
         {/if}
     </section>
@@ -87,32 +98,32 @@
             <p class="soft">{status.output ? "data/targets.toml has no target prod." : "Reading production…"}</p>
         {:else}
             {@const since = prod.release ? when(prod.release.serving.since) : ""}
-            {@render serves(prod, rolledBack(prod) ? `since ${since} · rolled back` : `published ${since}`)}
-            {#if rolledBack(prod) && prod.release?.rollback}
+            {@render serves(prod, back(prod) ? `since ${since} · rolled back` : `published ${since}`)}
+            {#if back(prod) && prod.release?.rollback}
                 <p class="soft">Rolled back from {short(prod.release.rollback.id)} on {since}. The next bake is offered here.</p>
             {/if}
             <Publish {local} {prod} {runs} onchanged={changed} />
             {#if prod.release?.rollback && prod.release.serving}
-                {@const back = prod.release.rollback.id}
+                {@const kept = prod.release.rollback.id}
                 {@const serving = prod.release.serving.id}
                 {#if asking}
                     {@const road = prod.rollback ? roadDays(prod.rollback).road : null}
                     <div class="warn ask">
                         <p>
-                            <b>{rolledBack(prod) ? "Return" : "Roll back"} production to {short(back)}?</b>
-                            Riders get {road ? `the road data of ${day(road, false)}` : short(back)} again within a minute. {short(serving)} becomes the release
+                            <b>{back(prod) ? "Return" : "Roll back"} production to {short(kept)}?</b>
+                            Riders get {road ? `the road data of ${day(road, false)}` : short(kept)} again within a minute. {short(serving)} becomes the release
                             before it, so a second roll back undoes this. Nothing is deleted.
                         </p>
                         <div class="title">
-                            <Action primary label="{verb(prod)} {short(back)}" args={["rollback", "prod", "--expect", back, "--yes"]} ondone={changed} folded />
+                            <Action primary label="{verb(prod)} {short(kept)}" args={["rollback", "prod", "--expect", kept, "--yes"]} ondone={changed} folded />
                             <button type="button" onclick={() => (asking = false)}>Cancel</button>
                         </div>
                     </div>
                 {:else}
                     {#snippet button()}
-                        <button type="button" disabled={busy(prod!)} onclick={() => (asking = true)}>{verb(prod!)} {short(back)}</button>
+                        <button type="button" disabled={busy(prod!)} onclick={() => (asking = true)}>{verb(prod!)} {short(kept)}</button>
                     {/snippet}
-                    {@render kept(prod, back, button)}
+                    {@render line(prod, kept, button)}
                 {/if}
             {/if}
         {/if}

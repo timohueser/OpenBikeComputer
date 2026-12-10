@@ -57,9 +57,9 @@ pub struct TargetState {
     /// What `release.json` of the target says; `null` while it serves nothing.
     pub release: Option<Serving>,
     /// What the serving release holds; `null` while the target serves nothing.
-    pub serving: Option<Summary>,
+    pub serving: Option<ReleaseSummary>,
     /// What the rollback release holds; `null` while the target has none.
-    pub rollback: Option<Summary>,
+    pub rollback: Option<ReleaseSummary>,
     /// Where `obc data serve` serves a dir target, and how each app opens it; `null` for an R2
     /// target.
     pub serve: Option<super::serve_cli::Listening>,
@@ -92,21 +92,21 @@ pub struct TargetState {
 
 /// What a release that a target keeps holds, and who made it when.
 #[derive(Serialize, JsonSchema)]
-pub struct Summary {
+pub struct ReleaseSummary {
     pub region: String,
     /// The name of the region; its id when the registry has no such region.
     pub area: String,
     /// The parts that it has on, as `--add` names them.
     pub parts: Vec<String>,
     /// Each source version that its layers read, by source and version.
-    pub reads: Vec<Read>,
+    pub reads: Vec<SourceRead>,
     pub machine: String,
     /// When it was made, `YYYY-MM-DDTHH:MM:SSZ`.
     pub time: String,
 }
 
 #[derive(Serialize, JsonSchema)]
-pub struct Read {
+pub struct SourceRead {
     pub source: String,
     pub version: String,
     /// The layers whose outputs read it, sorted.
@@ -120,20 +120,20 @@ pub(super) fn area_name(release: &Release) -> String {
     regions.and_then(|regions| Some(regions.get(region)?.name.clone())).unwrap_or_else(|| region.clone())
 }
 
-fn summary(release: &Release) -> Summary {
+fn summary(release: &Release) -> ReleaseSummary {
     let mut reads: BTreeMap<(&str, &str), BTreeSet<&str>> = BTreeMap::new();
     for output in &release.outputs {
         for (source, read) in &output.snapshots {
             reads.entry((source, &read.version)).or_default().insert(&output.layer);
         }
     }
-    Summary {
+    ReleaseSummary {
         region: release.settings.region.clone(),
         area: area_name(release),
         parts: release.settings.layers.clone(),
         reads: reads
             .into_iter()
-            .map(|((source, version), layers)| Read {
+            .map(|((source, version), layers)| SourceRead {
                 source: source.into(),
                 version: version.into(),
                 layers: layers.into_iter().map(str::to_string).collect(),
@@ -256,7 +256,7 @@ pub fn overview(
             Some(serving) => {
                 let role = |role: &release::Role| format!("{} since {}", &role.id[..12], role.since);
                 rows.push(vec!["  serves".into(), role(&serving.serving)]);
-                if let Some(Summary { machine, time, .. }) = &target.serving {
+                if let Some(ReleaseSummary { machine, time, .. }) = &target.serving {
                     rows.push(vec!["  made".into(), format!("on {machine} at {time}")]);
                 }
                 if let Some(rollback) = &serving.rollback {
@@ -381,9 +381,9 @@ fn state(
         let due = given.is_some_and(|given| !published(given));
         let release = super::update_cli::read(name, target, &serving.serving.id)?;
         let files = release.load(release::in_store(&store.reading(target)))?;
-        if let Some(role) = &serving.rollback {
-            state.rollback = Some(summary(&super::update_cli::read(name, target, &role.id)?));
-        }
+        // A rollback that cannot be read hides only its own summary: the target still serves.
+        let rollback = serving.rollback.as_ref().and_then(|role| super::update_cli::read(name, target, &role.id).ok());
+        state.rollback = rollback.as_ref().map(summary);
         (state.release, state.serving) = (Some(serving), Some(summary(&release)));
         let mut versions: BTreeMap<(&str, &str), Option<&str>> = BTreeMap::new();
         for fetched in &files.sources {

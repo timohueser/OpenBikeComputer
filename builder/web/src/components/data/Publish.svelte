@@ -1,6 +1,6 @@
 <script lang="ts">
     import { CliQuery } from "../../lib/data/query.svelte";
-    import { brief, countries, date, facts, offered, riders } from "../../lib/data/releases";
+    import { brief, date, facts, offered, riders } from "../../lib/data/releases";
     import { short, type PublishReview, type RunList, type Target } from "../../lib/data/shapes";
     import Action from "./Action.svelte";
     import Failure from "./Failure.svelte";
@@ -14,12 +14,14 @@
     const offer = $derived(offered(local, prod));
     const publishes = $derived(runs.output?.runs.filter((run) => run.args[0] === "publish" && run.args[1] === prod.target) ?? []);
     const live = $derived(publishes.find((run) => run.state === "running" || run.state === "starting") ?? null);
-    // The newest publish, when it did not end well and its release is still offered.
-    const failed = $derived(!live && offer && publishes[0] && publishes[0].state !== "ok" ? publishes[0] : null);
+    // A publish copies the release that this computer served when it started: a run that started
+    // after that release was baked is of it.
+    const of = (run: { started: string } | null) => (run && local?.serving && local.serving.time < run.started ? local.release!.serving.id : null);
+    // The newest publish, when it did not end well and is of the release on offer.
+    const failed = $derived(!live && offer && publishes[0]?.state !== "ok" && of(publishes[0] ?? null) === offer ? publishes[0] : null);
     const locked = $derived(!!prod.lock && !prod.lock.ended);
     const serving = $derived(prod.release?.serving.id ?? null);
-    // Every layer of the release of this computer, for the contents that a publish does not change.
-    const layers = $derived([...new Set(local?.serving?.reads.flatMap((read) => read.layers) ?? [])]);
+    const repairs = $derived(!!offer && offer === serving);
 
     // svelte-ignore state_referenced_locally
     const review = new CliQuery<PublishReview>(["publish", prod.target, "--dry-run"]);
@@ -27,12 +29,13 @@
     function open() {
         reviewing = true;
         review.output = null;
+        review.error = null;
         void review.refresh();
     }
 </script>
 
 {#if live}
-    {#key live.id}<PublishRun run={live.id} release={offer ?? local?.release?.serving.id ?? ""} {serving} onended={onchanged} />{/key}
+    {#key live.id}<PublishRun run={live.id} listed={live.state} release={of(live)} {serving} onended={onchanged} />{/key}
 {:else if reviewing}
     <div class="warn review" aria-labelledby="publish-review">
         {#if review.error}
@@ -44,12 +47,13 @@
             <p class="soft">Reading what production lacks…</p>
         {:else}
             {@const r = review.output}
+            {@const get = riders(r, local?.serving ?? null)}
             <h3 id="publish-review">Publish {short(r.release)} to production</h3>
             <dl class="facts">
                 <dt>Riders get</dt>
                 <dd>
-                    {riders(r, layers).join(" ")}
-                    {#if r.countries.lost.length}<span class="missing">They lose {countries(r.countries.lost)}.</span>{/if}
+                    {get.gets.join(" ")}
+                    {#each get.loses as line (line)}<span class="missing">{line}</span>{/each}
                 </dd>
                 {#each facts(r) as fact (fact.label)}
                     <dt>{fact.label}</dt>
@@ -78,14 +82,19 @@
         {/if}
     </div>
 {:else if offer && local?.serving}
-    {#if failed}{#key failed.id}<PublishRun run={failed.id} release={offer} {serving} onended={() => {}} />{/key}{/if}
+    {#if failed}{#key failed.id}<PublishRun run={failed.id} listed={failed.state} release={offer} {serving} onended={() => {}} />{/key}{/if}
     <div class="newer">
         <div class="what">
-            <b>This computer serves {short(offer)}</b>
-            <span class="soft">{brief(local.serving, prod.serving?.area ?? null)} · baked {date(local.serving.time)}</span>
+            {#if repairs}
+                <b>Production serves {short(offer)}, but files of it changed</b>
+                <span class="soft">A publish writes the files that changed again.</span>
+            {:else}
+                <b>This computer serves {short(offer)}</b>
+                <span class="soft">{brief(local.serving, prod.serving?.area ?? null)} · baked {date(local.serving.time)}</span>
+            {/if}
         </div>
         <span class="grow"></span>
-        <button type="button" class="primary" disabled={locked} onclick={open}>Publish {short(offer)}…</button>
+        <button type="button" class="primary" disabled={locked} onclick={open}>Publish {short(offer)}{repairs ? " again" : ""}…</button>
     </div>
 {/if}
 

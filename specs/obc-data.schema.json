@@ -2937,29 +2937,6 @@
       ],
       "type": "object"
     },
-    "Read": {
-      "properties": {
-        "layers": {
-          "description": "The layers whose outputs read it, sorted.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "source": {
-          "type": "string"
-        },
-        "version": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "source",
-        "version",
-        "layers"
-      ],
-      "type": "object"
-    },
     "Readiness": {
       "oneOf": [
         {
@@ -3231,6 +3208,48 @@
         "download_bytes",
         "unknown",
         "prepare"
+      ],
+      "type": "object"
+    },
+    "ReleaseSummary": {
+      "description": "What a release that a target keeps holds, and who made it when.",
+      "properties": {
+        "area": {
+          "description": "The name of the region; its id when the registry has no such region.",
+          "type": "string"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "parts": {
+          "description": "The parts that it has on, as `--add` names them.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "reads": {
+          "description": "Each source version that its layers read, by source and version.",
+          "items": {
+            "$ref": "#/$defs/SourceRead"
+          },
+          "type": "array"
+        },
+        "region": {
+          "type": "string"
+        },
+        "time": {
+          "description": "When it was made, `YYYY-MM-DDTHH:MM:SSZ`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "region",
+        "area",
+        "parts",
+        "reads",
+        "machine",
+        "time"
       ],
       "type": "object"
     },
@@ -3699,7 +3718,7 @@
       "properties": {
         "runs": {
           "items": {
-            "$ref": "#/$defs/Summary2"
+            "$ref": "#/$defs/Summary"
           },
           "type": "array"
         }
@@ -4077,6 +4096,29 @@
         "source",
         "from",
         "to"
+      ],
+      "type": "object"
+    },
+    "SourceRead": {
+      "properties": {
+        "layers": {
+          "description": "The layers whose outputs read it, sorted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "source": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "version",
+        "layers"
       ],
       "type": "object"
     },
@@ -4685,48 +4727,6 @@
       "type": "object"
     },
     "Summary": {
-      "description": "What a release that a target keeps holds, and who made it when.",
-      "properties": {
-        "area": {
-          "description": "The name of the region; its id when the registry has no such region.",
-          "type": "string"
-        },
-        "machine": {
-          "type": "string"
-        },
-        "parts": {
-          "description": "The parts that it has on, as `--add` names them.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "reads": {
-          "description": "Each source version that its layers read, by source and version.",
-          "items": {
-            "$ref": "#/$defs/Read"
-          },
-          "type": "array"
-        },
-        "region": {
-          "type": "string"
-        },
-        "time": {
-          "description": "When it was made, `YYYY-MM-DDTHH:MM:SSZ`.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "region",
-        "area",
-        "parts",
-        "reads",
-        "machine",
-        "time"
-      ],
-      "type": "object"
-    },
-    "Summary2": {
       "description": "A run, as `obc data runs` lists it.",
       "properties": {
         "args": {
@@ -4882,7 +4882,7 @@
         "rollback": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Summary"
+              "$ref": "#/$defs/ReleaseSummary"
             },
             {
               "type": "null"
@@ -4904,7 +4904,7 @@
         "serving": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Summary"
+              "$ref": "#/$defs/ReleaseSummary"
             },
             {
               "type": "null"

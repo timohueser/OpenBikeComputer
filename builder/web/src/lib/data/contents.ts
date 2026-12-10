@@ -45,7 +45,7 @@ export const CONTENTS: Content[] = [
     { id: "search", title: "Search", about: "Places and addresses by name", layers: ["search"], credentials: [] },
     {
         id: "trailview",
-        title: "Trail View",
+        title: "TrailView",
         about: "3D ground, roads, water and colour",
         layers: ["trailview-features", "trailview-rules", "trailview-ground", "trailview-colour"],
         credentials: [],
@@ -54,7 +54,7 @@ export const CONTENTS: Content[] = [
     },
     {
         id: "trailview-canopy",
-        title: "Trail View forest",
+        title: "TrailView forest",
         about: "Tree height and leaf type",
         layers: ["trailview-canopy"],
         credentials: [],
@@ -149,7 +149,7 @@ export function layerFlags(on: string[]): [string, string][] {
 }
 
 /** The layers that a bake with the cards `on` keeps as the destination serves them: the terrain,
- *  and the 3D view of the Trail View cards. */
+ *  and the 3D view of the TrailView cards. */
 export function keptLayers(on: string[]): string[] {
     const trailview = CONTENTS.filter((content) => content.id.startsWith("trailview") && on.includes(content.id));
     return ["planner/terrain", ...trailview.flatMap((content) => content.layers.map((layer) => `planner/${layer}`))];
