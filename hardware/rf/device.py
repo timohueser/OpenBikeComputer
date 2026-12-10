@@ -41,9 +41,10 @@ OPTIONS = {
     # The USB board with its socket, screws and flex. It is not routed yet. bare: no copper but a
     # ground track from the flex to the socket's shell; ground: poured, and tied to its screws.
     "usb": ("ground", ("off", "bare", "ground")),
-    # How the flex joins the USB board to the main board: metal, as drawn; blocked: through a
-    # resistor that stands in for blocking parts in its wires; loose: not at all.
-    "link": ("metal", ("metal", "blocked", "loose")),
+    # How the flex joins the USB board to the main board. coils: through the parts the owner
+    # chose, a coil in VBUS and in GND and a common-mode choke on D+ and D-; metal: plain wires,
+    # as drawn; loose: not at all.
+    "link": ("coils", ("metal", "coils", "loose")),
     "mount": ("none", ("none", "plastic", "metal")),        # the holder on the bike; metal comes with a handlebar
     "hand": ("off", ("off", "on")),
     "fr4": ("mid", ("low", "mid", "high")),                 # the main board's laminate
@@ -112,8 +113,10 @@ USB_PARTS = [
 FLEX_Y, FLEX_Z = (-27.4, -23.0), -3.35                      # the flex over the board, into J3 from the left
 # J3 as drawn, and moved up and out of the bottom strip for an antenna that needs the strip.
 J3 = {"drawn": (-12.35, -28.75, -8.55, -20.75), "moved": (-16.85, -26.0, -13.05, -18.0)}
-LINK = 0.6                      # the flex's last piece before J3, which "link" makes metal, a resistor or a gap
-BLOCKING_OHM = 600.0
+LINK = 0.6                      # the flex's last piece before J3, which "link" makes metal, parts or a gap
+# The chosen parts (Coilcraft 0603DC-47N twice, Wuerth 744233900) side by side, as one resistor,
+# coil and capacitor fitted over 1.1 to 1.7 GHz; at 2.4 GHz the fit is about 10 % off.
+COILS = {"R": 600.0, "L": 19e-9, "C": 0.22e-12}
 USB_TRACK = (-12.25, -27.2, -10.48, -5.0, -27.2, -10.48)    # ground from the flex to the shell
 HOLDER = (15.0, -31.5, -21.5)   # radius and heights of the holder under the device's mount
 BAR = (15.9, -47.4)             # radius and height of the handlebar's axis, along x under the centre
@@ -228,8 +231,8 @@ def add(csx, chosen, f_ref, back, front, clear=None, j3="drawn"):
         link = ([j3x0 - LINK, link_y[0], FLEX_Z], [j3x0, link_y[1], FLEX_Z])
         if chosen["link"] == "metal":
             metal.AddBox(*link, priority=3)
-        elif chosen["link"] == "blocked":
-            csx.AddLumpedElement("usb link", ny="x", caps=True, R=BLOCKING_OHM).AddBox(*link, priority=3)
+        elif chosen["link"] == "coils":
+            csx.AddLumpedElement("usb link", ny="x", caps=True, **COILS).AddBox(*link, priority=3)
         if chosen["usb"] == "ground":
             stl(metal, ["usb_board_bare"], 3)
         else:
