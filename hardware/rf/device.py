@@ -41,10 +41,15 @@ OPTIONS = {
     # The USB board with its socket, screws and flex. It is not routed yet. bare: no copper but a
     # ground track from the flex to the socket's shell; ground: poured, and tied to its screws.
     "usb": ("ground", ("off", "bare", "ground")),
+    # larger: wider by USB_GROWN on each side. Inwards the battery's protection board leaves no room.
+    "usb_size": ("today", ("today", "larger")),
     # How the flex joins the USB board to the main board. coils: through the parts the owner
     # chose, a coil in VBUS and in GND and a common-mode choke on D+ and D-; metal: plain wires,
     # as drawn; loose: not at all.
     "link": ("coils", ("metal", "coils", "loose")),
+    # The long copper antenna's copper over the USB socket: joined to nothing, gone, or tied to
+    # the main ground by a strip on the back layer under the trace. Other antennas have none.
+    "patch": ("floating", ("off", "floating", "tied")),
     "mount": ("none", ("none", "plastic", "metal")),        # the holder on the bike; metal comes with a handlebar
     "hand": ("off", ("off", "on")),
     "fr4": ("mid", ("low", "mid", "high")),                 # the main board's laminate
@@ -119,6 +124,7 @@ LINK = 0.6                      # the flex's last piece before J3, which "link" 
 # The chosen parts (Coilcraft 0603DC-47N twice, Wuerth 744233900) side by side, as one resistor,
 # coil and capacitor fitted over 1.1 to 1.7 GHz; at 2.4 GHz the fit is about 10 % off.
 COILS = {"R": 600.0, "L": 19e-9, "C": 0.22e-12}
+USB_GROWN = 3.0                 # mm the larger USB board grows left and right, above the housing screws
 USB_TRACK = (-12.25, -27.2, -10.48, -5.0, -27.2, -10.48)    # ground from the flex to the shell
 HOLDER = (15.0, -31.5, -21.5)   # radius and heights of the holder under the device's mount
 BAR = (15.9, -47.4)             # radius and height of the handlebar's axis, along x under the centre
@@ -235,11 +241,17 @@ def add(csx, chosen, f_ref, back, front, clear=None, j3="drawn"):
             metal.AddBox(*link, priority=METAL_OVER)
         elif chosen["link"] == "coils":
             csx.AddLumpedElement("usb link", ny="x", caps=True, **COILS).AddBox(*link, priority=METAL_OVER)
-        if chosen["usb"] == "ground":
-            stl(metal, ["usb_board_bare"], METAL_OVER)
-        else:
-            stl(_dielectric(csx, "usb board", FR4["mid"], f_ref), ["usb_board_bare"], -2)
+        board = metal if chosen["usb"] == "ground" else _dielectric(csx, "usb board", FR4["mid"], f_ref)
+        stl(board, ["usb_board_bare"], METAL_OVER if board is metal else -2)
+        if chosen["usb"] == "bare":
             _boxes(metal, [USB_TRACK], back, front, METAL_OVER)
+        if chosen["usb_size"] == "larger":
+            (x0, _, z0), (x1, y1, z1) = bodies["usb_board_bare"]["min"], bodies["usb_board_bare"]["max"]
+            y0 = bodies["housing_screw3"]["max"][1]
+            for gx0, gx1 in ((x0 - USB_GROWN, x0), (x1, x1 + USB_GROWN)):
+                board.AddBox([gx0, y0, z0], [gx1, y1, z1], priority=METAL_OVER if board is metal else -2)
+            lines[0] += [x0 - USB_GROWN, x1 + USB_GROWN]
+            lines[1].append(y0)
     if chosen["mount"] != "none":
         radius, bottom, top = HOLDER
         holder = metal if chosen["mount"] == "metal" else _dielectric(csx, "holder", PLASTIC["mid"], f_ref)

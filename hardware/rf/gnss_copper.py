@@ -42,6 +42,7 @@ SLOT_Y = -21.5                      # ground edge below the slots of the display
 CLEAR_X = 5.0                       # the corner layout clears right of this, beside the USB socket
 SOCKET = (-5.0, 5.0, -26.0)         # the long layout keeps copper over the socket: x0, x1, top
 EDGE_GAP = 0.4                      # copper stays this far inside the real board edge
+PATCH_TIE = 1.0                     # width of the back-layer strip that ties the copper over the socket
 SCREWS = ((18.06, -30.7), (-18.06, -30.7))
 SCREW_GAP = 2.6                     # no copper within this radius of a board screw
 COPPER_MM, COPPER_S_M = 0.035, 5.8e7  # the outer copper: thickness, and the conductivity of pure, smooth copper
@@ -119,11 +120,12 @@ def long(outline, width=1.0):
     """The trace runs along the lower edge of the strip and steps up to pass the socket."""
     x0, y0, x1, y1 = BOARD
     sx0, sx1, s_top = SOCKET
-    ground = [(x0, DISPLAY_Y, x1, y1), (x0, SLOT_Y, CLEAR_X, DISPLAY_Y), (sx0, y0, sx1, s_top),
+    patch = (sx0, y0, sx1, s_top)
+    ground = [(x0, DISPLAY_Y, x1, y1), (x0, SLOT_Y, CLEAR_X, DISPLAY_Y), patch,
               (x0, s_top, -12.5, SLOT_Y)]    # the last: the flex connector, moved up and out
     low, cross, leg, feed = -28.9, -23.8, -11.3, -8.3
     points = [(leg, low), (sx0 - 1.3, low), (sx0 - 1.3, cross), (sx1 + 1.3, cross), (sx1 + 1.3, low), (15.2, low), (15.2, low + 5.0)]
-    return dict(ground=ground, edge=SLOT_Y, fine_x=x0, arm=trace(points, width, 0.0), j3="moved",
+    return dict(ground=ground, patch=patch, edge=SLOT_Y, fine_x=x0, arm=trace(points, width, 0.0), j3="moved",
                 blocks={ref: height for ref, height in mb.BLOCKS.items() if ref != "U1"},
                 ground_leg=(leg - 0.5, low, leg + 0.5, SLOT_Y), feed_leg=(feed - 0.4, low, feed + 0.4, SLOT_Y))
 
@@ -147,8 +149,12 @@ def build(fine, eps_r, layout, active=0, copper_s_m=COPPER_S_M, usb=False, pcb=N
         for gx0, gy0, gx1, gy1 in layout["ground"]:
             ground.AddBox([gx0, gy0, mb.BACK], [gx1, gy1, mb.FRONT], priority=10)
     else:
-        shapes = [shape for rect in layout["ground"] if (shape := clipped(pcb.outline, *rect))]
-        _, hull = mb.bare_board(csx, pcb, 1.4e9, fr4=mb.laminate(chosen), plain=shapes, blocks=layout["blocks"])
+        patch = layout.get("patch")
+        rects = [rect for rect in layout["ground"] if not (rect == patch and chosen["patch"] == "off")]
+        shapes = [shape for rect in rects if (shape := clipped(pcb.outline, *rect))]
+        ground, hull = mb.bare_board(csx, pcb, 1.4e9, fr4=mb.laminate(chosen), plain=shapes, blocks=layout["blocks"])
+        if patch and chosen["patch"] == "tied":
+            ground.AddBox([-PATCH_TIE / 2, patch[3], mb.BACK], [PATCH_TIE / 2, edge, mb.BACK], priority=3)
 
     # The feed port fills one cell between the ground edge and the start of the feed leg. The
     # leg to ground reaches a cell into the ground, which keeps its end off the port's lines.
