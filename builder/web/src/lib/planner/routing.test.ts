@@ -226,8 +226,8 @@ describe('joins beside manual legs', () => {
 describe('runs longer than one request', () => {
     const signal = new AbortController().signal;
     const run = (count: number) => Array.from({ length: count }, (_, i): Coordinate => [8 + i / 1000, 48]);
-    /** Points on the equator, each at its kilometre from the first. */
-    const along = (...km: number[]) => km.map((k): Coordinate => [k / kmPerDegree, 0]);
+    /** Points on the equator, each at its kilometre from the first, in whole microdegrees as a route answer has them. */
+    const along = (...km: number[]) => km.map((k): Coordinate => [Math.round(k / kmPerDegree * 1e6) / 1e6, 0]);
     const bodies = (fetch: { mock: { calls: unknown[][] } }) => fetch.mock.calls.map(call => JSON.parse((call[1] as RequestInit).body as string));
     const failing = (code: string, message: string, fields = {}) => async () => ({ ok: false, json: async () => ({ code, message, ...fields }) });
     const plan = (coordinates: Coordinate[], extra: Record<number, Partial<RoutePoint>> = {}): Trip => {
