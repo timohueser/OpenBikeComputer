@@ -140,7 +140,7 @@ test('invalid imports and failed writes preserve the open plan and offer a downl
   await expect(page.locator('.map-note')).toContainText('Browser storage is full. Delete routes you do not need, then save again.');
   await saveButton(page).click();
   await expect(page.getByRole('button', { name: 'Download plan file', exact: true })).toBeVisible();
-  await expect(saveButton(page)).toBeEnabled();
+  await expect(saveButton(page)).toHaveAccessibleName('Save');
   await page.evaluate(() => globalThis.restorePlanWrites());
   await saveButton(page).click();
   await expect(saveButton(page)).toHaveAccessibleName('Saved');
@@ -182,14 +182,14 @@ test('a new route is stored only at Save, with the name of the window, and a rel
   expect(await records(page, 'drafts')).toEqual([]);
 
   await toTrip(page);
-  await expect(saveButton(page)).toBeEnabled();
+  await expect(saveButton(page)).toHaveAccessibleName('Save');
   await expect.poll(async () => (await records(page, 'drafts')).map(draft => draft.trip.mode)).toEqual(['trip']);
   await page.reload();
   await expect(page.getByRole('group', { name: 'Number of days' })).toContainText('days');
-  await expect(saveButton(page)).toBeEnabled();
+  await expect(saveButton(page)).toHaveAccessibleName('Save');
   expect((await records(page, 'routes'))[0].trip.mode).toBe('route');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(saveButton(page)).toBeDisabled();
+  await expect(saveButton(page)).toHaveAccessibleName('Saved');
   await expect.poll(() => records(page, 'drafts')).toEqual([]);
 });
 
@@ -213,7 +213,7 @@ test('before another route opens, the question keeps the route at Cancel, delete
   await page.keyboard.press('Escape');
   await expect(dialog(page)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'First', exact: true })).toBeVisible();
-  await expect(saveButton(page)).toBeEnabled();
+  await expect(saveButton(page)).toHaveAccessibleName('Save');
 
   await openSecond();
   await dialog(page).getByRole('button', { name: 'Discard', exact: true }).click();
@@ -223,7 +223,7 @@ test('before another route opens, the question keeps the route at Cancel, delete
 
   await openLibrary(page);
   await row(page, 'First').getByRole('button', { name: /^First/ }).click();
-  await expect(saveButton(page)).toBeDisabled();
+  await expect(saveButton(page)).toHaveAccessibleName('Saved');
   await toTrip(page);
   await openSecond();
   await dialog(page).getByRole('button', { name: 'Save', exact: true }).click();
@@ -243,17 +243,17 @@ test('"Save a copy…" stores the changes as a new route, and "Discard changes" 
   await expect(dialog(page).getByRole('textbox', { name: 'Name' })).toHaveValue('First (copy)');
   await dialog(page).getByRole('button', { name: 'Save copy', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'First (copy)', exact: true })).toBeVisible();
-  await expect(saveButton(page)).toBeDisabled();
+  await expect(saveButton(page)).toHaveAccessibleName('Saved');
   await expect(page.getByRole('button', { name: 'More', exact: true })).toBeFocused();
   expect((await records(page, 'routes')).map(route => [route.name, route.trip.mode]).sort()).toEqual([['First (copy)', 'trip'], ['First', 'route']]);
 
   await toRoute(page);
   await more(page, 'Discard changes');
   await expect(page.getByRole('group', { name: 'Number of days' })).toContainText('days');
-  await expect(saveButton(page)).toBeDisabled();
+  await expect(saveButton(page)).toHaveAccessibleName('Saved');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.getByRole('group', { name: 'Number of days' })).toHaveText('1 day');
-  await expect(saveButton(page)).toBeEnabled();
+  await expect(saveButton(page)).toHaveAccessibleName('Save');
 });
 
 
@@ -274,10 +274,10 @@ test('a new page continues the unsaved changes of a closed page on the stored ro
   await expect(next.locator('main')).toHaveAttribute('aria-busy', 'false');
   await expect(next.getByRole('heading', { name: 'First', exact: true })).toBeVisible();
   await expect(next.getByRole('group', { name: 'Number of days' })).toContainText('days');
-  await expect(saveButton(next)).toBeEnabled();
+  await expect(saveButton(next)).toHaveAccessibleName('Save');
   await next.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(next.getByRole('group', { name: 'Number of days' })).toHaveText('1 day');
-  await expect(saveButton(next)).toBeDisabled();
+  await expect(saveButton(next)).toHaveAccessibleName('Saved');
   await expect.poll(() => records(next, 'drafts')).toEqual([]);
 });
 

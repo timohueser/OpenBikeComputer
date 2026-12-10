@@ -22,7 +22,7 @@
             <Icon name="warning" size={20} /><span>{notes.length} {notes.length === 1 ? 'thing' : 'things'} to check</span><Icon name={open ? 'down' : 'chevron'} size={16} />
         </button>
         {#if open}
-            <ul in:unfold>
+            <ul transition:unfold>
                 {#each notes as note}
                     <li><button type="button" class="note" aria-pressed={note === shown} onclick={() => onShow(note)}>
                         <Icon name={note.icon} size={16} /><span>{note.label}</span><small>{place(note)}</small>

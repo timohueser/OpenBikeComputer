@@ -2,7 +2,7 @@
     import { untrack } from 'svelte';
     import type { Attachment } from 'svelte/attachments';
     import { dayColor } from '../../lib/planner/day-colors';
-    import { duration, type Day } from '../../lib/planner/editor';
+    import { clock, type Day } from '../../lib/planner/editor';
     import { addDays } from '../../lib/planner/layers/data-layer';
     import { centredOn, end, home, step, type Week } from '../../lib/planner/week';
     import { formatDistance, formatHeight } from '../../lib/settings/format';
@@ -103,7 +103,7 @@
     <span class="frame" style:left={`calc(${at(week.start - 1)} - 2px)`} style:width={`calc(${at(7)} + 2px)`}></span>
     {#if lit}
         <span class="tip obc-float" role="tooltip" style:left={`calc(${at(lit.number - .5)} - 1px)`} style:translate={`${-(lit.number - .5) / count * 100}% 0`}>
-            Day {lit.number} · {formatDistance(lit.distance * 1000)} · {duration(lit.hours)} · ↑ {formatHeight(lit.ascent)}
+            Day {lit.number} · {formatDistance(lit.distance * 1000)} · {clock(lit.hours)} h · ↑ {formatHeight(lit.ascent)}
         </span>
     {/if}
 </div>

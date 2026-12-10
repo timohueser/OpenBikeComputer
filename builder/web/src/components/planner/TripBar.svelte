@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { untrack } from 'svelte';
     import Icon from '../../lib/ui/Icon.svelte';
     import Menu from '../../lib/ui/Menu.svelte';
     import { planTitle, type Trip } from '../../lib/planner/editor';
@@ -6,7 +7,7 @@
     let { trip, name, stored, canSave, canUndo, canRedo, onUndo, onRedo, onSave, onRename, more, ready, busy = false }: {
         trip: Trip;
         name: string;
-        /** The route has a record in the library: its title renames it. */
+        /** The route has a record in the library: its title renames it, and with no changes it is "Saved". */
         stored: boolean;
         canSave: boolean;
         ready: boolean;
@@ -23,12 +24,18 @@
         busy?: boolean;
     } = $props();
 
-    /** How long "Save" says "Saved" after a save. */
+    /** How long the key stays lit as the answer to a save. */
     const ANSWER_MS = 1500;
     const title = $derived(name || planTitle(trip));
     let answering = $state(false);
     let answer: ReturnType<typeof setTimeout> | undefined;
+    // A stored route has changes to save exactly when it can be saved.
+    const saved = $derived(answering || (stored && !canSave));
     $effect(() => () => clearTimeout(answer));
+    // A change ends the answer at once.
+    $effect(() => {
+        if (canSave) untrack(() => { clearTimeout(answer); answering = false; });
+    });
 
     async function save() {
         if (!ready || !canSave || !await onSave()) return;
@@ -44,9 +51,9 @@
     <button type="button" class="obc-key obc-square" disabled={!canRedo} onclick={onRedo} aria-label="Redo" title="Redo"><Icon name="redo" /></button>
     <div class="save">
         <!-- One key that stays in the page, so it keeps the focus after a save. Both words hold their place, so the key
-             keeps its width while it answers. -->
+             keeps its width when the word swaps. Lit while it answers a save, off while there is nothing to save. -->
         <button type="button" class="obc-key obc-amber" aria-disabled={!answering && (!ready || !canSave)} onclick={save}>
-            <span aria-hidden={answering}>Save</span><span aria-hidden={!answering}><Icon name="check" size={16} />Saved</span>
+            <span aria-hidden={saved}>Save</span><span aria-hidden={!saved}><Icon name="check" size={16} />Saved</span>
         </button>
         <Menu label="More" items={more} buttonClass="obc-key" />
     </div>

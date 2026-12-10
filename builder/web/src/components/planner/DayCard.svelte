@@ -25,12 +25,6 @@
         return { icon: 'moon', label: `Night ${day.number}`, sub: found?.state === 'loading' ? 'Finding towns nearby…' : found?.state === 'error' ? 'Towns could not load'
             : towns ? `No ${wanted} near the day end · ${towns} ${towns === 1 ? 'town' : 'towns'} to choose from` : `No ${wanted} nearby` };
     }
-
-    /** Hours on a clock, as "2:32". */
-    export function clock(hours: number): string {
-        const minutes = Math.round(hours * 60);
-        return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
-    }
 </script>
 
 <script lang="ts">
@@ -38,7 +32,7 @@
     import NightButton from './NightButton.svelte';
     import { dayColor } from '../../lib/planner/day-colors';
     import { addDays, weekdayLabel } from '../../lib/planner/layers/data-layer';
-    import { dayStage, type Trip } from '../../lib/planner/editor';
+    import { clock, dayStage, type Trip } from '../../lib/planner/editor';
     import { heightIn, heightUnit } from '../../lib/settings/format';
 
     let { trip, day, from, to, last = false, foot = false, flash = false, theme, ascentKnown, nights, conflict, profile, onOpen, onShowEnd, onShowConflict, onSplit }: {
@@ -82,9 +76,9 @@
     </span>
     <span class="figures obc-figs" class:open={!onOpen}>
         <span class="obc-fig"><b>{distanceIn(day.distance * 1000).toFixed(1)}<small>{settings.units}</small></b><span>Distance</span></span>
-        <span class="obc-fig"><b><Icon path="M12 5 20 19H4Z" />{height(day.ascent)}<small>{heightUnit()}</small></b><span>Climb</span></span>
+        <span class="obc-fig"><b><Icon path="M12 5 20 19H4Z" />{height(day.ascent)}<small>{heightUnit()}</small></b><span>Ascent</span></span>
         {#if !onOpen}<span class="obc-fig"><b><Icon path="M12 19 20 5H4Z" />{height(day.descent)}<small>{heightUnit()}</small></b><span>Descent</span></span>{/if}
-        <span class="obc-fig"><b>{clock(day.hours)}<small>h</small></b><span>Ride time</span></span>
+        <span class="obc-fig"><b>{clock(day.hours)}<small>h</small></b><span>{trip.bike === 'hiking' ? 'Walking time' : 'Riding time'}</span></span>
     </span>
     {#if profile}
         <svg class="profile" viewBox={profile.view} preserveAspectRatio="none" aria-hidden="true"><path class="area" d={profile.area} /><path class="line" d={profile.line} /></svg>

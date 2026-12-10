@@ -5,8 +5,7 @@
     import Icon from '../../lib/ui/Icon.svelte';
     import StayChip from './StayChip.svelte';
     import { dayColor } from '../../lib/planner/day-colors';
-    import { clock } from './DayCard.svelte';
-    import { allStay, duration, type Day, type Trip } from '../../lib/planner/editor';
+    import { allStay, clock, duration, type Day, type Trip } from '../../lib/planner/editor';
     import type { NightChoices } from '../../lib/planner/night-stops.svelte';
     import { placeCategories } from '../../lib/planner/poi-kinds';
     import type { RoutingLine } from '../../lib/planner/routing';
@@ -287,20 +286,20 @@
     }
     .node {
         position: absolute;
-        top: 12px;
-        left: -8.5px;
+        top: 14px;
+        left: -6.5px;
         box-sizing: border-box;
-        width: 14px;
-        height: 14px;
+        width: 10px;
+        height: 10px;
         border: 2px solid var(--ink);
         border-radius: 50%;
         background: var(--panel);
     }
     .at > .node {
-        top: 9px;
-        left: -11.5px;
-        width: 20px;
-        height: 20px;
+        top: 11px;
+        left: -9.5px;
+        width: 16px;
+        height: 16px;
         border-color: var(--panel);
         background: var(--day);
         box-shadow: 0 0 0 1.5px var(--day);
@@ -347,8 +346,8 @@
         background: var(--panel);
     }
     .stop .row { width: 100%; margin-left: 0; }
-    .stop .node { left: -9.5px; }
-    .stop .at > .node { left: -12.5px; }
+    .stop .node { left: -7.5px; }
+    .stop .at > .node { left: -10.5px; }
     .head {
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto;

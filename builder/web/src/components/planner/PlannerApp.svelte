@@ -100,7 +100,8 @@
     // The line of the trip or of the drag preview. While a new line is calculated, only the shown line is an earlier one.
     const currentRoute = $derived(session.stale ? undefined : shown.line);
     const visualRoute = $derived(shown.line);
-    const routingStatus = $derived(!hasEndpoints ? 'Choose a start and finish' : session.routeError || 'Calculating route…');
+    // What the empty profile says about a route with a start and a finish.
+    const routingStatus = $derived(session.routeError || 'Calculating route…');
     // The router works on the line of the trip: the bar under the title row runs.
     const calculating = $derived(hasEndpoints && !currentRoute && !session.routeError);
     $effect(() => {

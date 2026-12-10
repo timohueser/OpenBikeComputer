@@ -55,7 +55,7 @@
         <Icon name={open ? 'down' : 'chevron'} size={16} />
     </button>
     {#if open}
-        <div class="choices" role="group" aria-label="Choose route preferences" {id} in:unfold>
+        <div class="choices" role="group" aria-label="Choose route preferences" {id} transition:unfold>
             <span>Activity</span>
             <Select label="Activity" value={bike} options={activities.map(([value, profile]) => ({ value, label: profile.label, icon: profile.icon }))} onChange={(value) => {
                 const next = value as BikeType;

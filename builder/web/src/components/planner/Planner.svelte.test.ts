@@ -741,19 +741,39 @@ describe('save', () => {
         mounted.push(mount(TripBar, { target: document.body, props: { ...saveProps, ...props, trip: testTrip(), name: 'Lake loop', ready: true,
             canUndo: false, canRedo: false, onUndo: vi.fn(), onRedo: vi.fn() } }));
     const saveButton = () => document.querySelector<HTMLButtonElement>('.trip-bar .save > button')!;
+    /** The word that the key shows, and whether it is off. */
+    const saveKey = () => [saveButton().querySelector('span:not([aria-hidden="true"])')?.textContent, saveButton().getAttribute('aria-disabled')];
 
     it.each([
-        ['a new empty route', { stored: false, canSave: false }, true],
-        ['a new route with points', { stored: false, canSave: true }, false],
-        ['a stored route with no changes', { stored: true, canSave: false }, true],
-        ['a stored route with changes', { stored: true, canSave: true }, false],
-    ])('shows the Save button of %s', async (_, props, disabled) => {
+        ['a new empty route', { stored: false, canSave: false }, 'Save', true],
+        ['a new route with points', { stored: false, canSave: true }, 'Save', false],
+        ['a stored route with no changes', { stored: true, canSave: false }, 'Saved', true],
+        ['a stored route with changes', { stored: true, canSave: true }, 'Save', false],
+    ])('shows the Save button of %s', async (_, props, label, disabled) => {
         bar(props);
         await tick();
-        expect([saveButton().querySelector('span:not([aria-hidden="true"])')?.textContent, saveButton().getAttribute('aria-disabled')])
-            .toEqual(['Save', String(disabled)]);
+        expect(saveKey()).toEqual([label, String(disabled)]);
         // Only a stored route has a title that renames it.
         expect(!!document.querySelector('.trip-bar h1 button')).toBe(props.stored);
+    });
+
+    it('answers a save lit for 1.5 s, then stays "Saved" and off, and a change ends the answer at once', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        onTestFinished(() => { vi.useRealTimers(); });
+        let canSave = $state(true);
+        const onSave = vi.fn(async () => { canSave = false; return true; });
+        mounted.push(mount(TripBar, { target: document.body, props: { ...saveProps, stored: true, get canSave() { return canSave; }, onSave,
+            trip: testTrip(), name: 'Lake loop', ready: true, canUndo: false, canRedo: false, onUndo: vi.fn(), onRedo: vi.fn() } }));
+        const press = async () => { saveButton().click(); await onSave.mock.results.at(-1)!.value; await tick(); };
+
+        await press();
+        expect(saveKey()).toEqual(['Saved', 'false']);
+        vi.advanceTimersByTime(1500); await tick();
+        expect(saveKey()).toEqual(['Saved', 'true']);
+        canSave = true; await tick();
+        await press();
+        canSave = true; await tick();
+        expect(saveKey()).toEqual(['Save', 'false']);
     });
 
     it('lists "Save a copy…", "Discard changes" and "Compare routes…" in the "More" menu', async () => {
