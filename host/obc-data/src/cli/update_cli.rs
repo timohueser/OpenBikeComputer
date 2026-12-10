@@ -51,8 +51,8 @@ pub struct UpdateArgs {
     #[arg(long, value_name = "SOURCE@VERSION", value_parser = named_version)]
     source: Vec<(String, String)>,
     /// Bake these layers again, also when they are not stale, with the stale layers that they read.
-    /// The update reads the source versions that the serving release read, unless `--source` names
-    /// another.
+    /// No source that is fetched moves unless `--source` names it: a newer `start` waits, and a new
+    /// area reads the newest version that the serving release read of the source.
     #[arg(long, value_delimiter = ',')]
     only: Vec<String>,
     /// Keep these layers as the serving release has them: they bake only when their own format
@@ -449,21 +449,15 @@ pub(super) fn prepare(
     let rollback = rollback.as_ref().map(load).transpose()?;
     let regions = settings.regions().map_err(|e| Code::InvalidData.error(e))?;
     let sources = Registry::load(root).map_err(|e| Code::InvalidData.error(e))?.sources;
-    // A Geofabrik file of each area has a day of its own.
-    let whole = sources.iter().filter(|s| s.fetch.kind != FetchKind::Geofabrik).map(|s| s.id.clone()).collect();
-    let serving_versions = serving.as_ref().map(Release::versions).unwrap_or_default();
-    let mut inputs = Inputs { settings: settings.clone(), serving: serving_versions, whole, ..Inputs::default() };
+    let mut inputs =
+        Inputs::new(settings.clone(), serving.as_ref().map(Release::versions).unwrap_or_default(), &sources);
     choose(asked, &sources, &mut inputs)?;
 
     if let Some(run) = run.as_deref_mut() {
         run.record(&Event::Settings { region: settings.region.clone(), parts: settings.layers.clone() })?;
         run.record(&Event::Phase { phase: Phase::Prepare })?;
     }
-    // The listing can stop at a fetch before a step that reads a prepared source: so every prepared
-    // source gets its version.
-    let prepared = sources.iter().filter(|source| source.fetch.kind == FetchKind::Prepared);
-    let read: BTreeSet<_> = prepared.map(|source| (source.id.clone(), Vec::new())).collect();
-    crate::prepared::resolve(http.roots(), (&sources, &read, producers), &mut inputs)?;
+    crate::prepared::resolve(http.roots(), (&sources, producers), &mut inputs)?;
     let listed = {
         let mut fetch = listing::fetcher(root, store, http, &sources, run, true);
         // The listing asks for what the store lacks.

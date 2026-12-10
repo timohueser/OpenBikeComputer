@@ -500,7 +500,9 @@ impl Release {
         let mut versions = crate::product::Versions::new();
         for (source, read) in reads {
             let version = versions.entry((source.clone(), read.params.clone())).or_default();
-            *version = version.clone().max(read.version.clone());
+            if crate::sources::compare_versions(&read.version, version).is_gt() {
+                *version = read.version.clone();
+            }
         }
         versions
     }

@@ -129,8 +129,9 @@ An update can download a lot: the planet is about 84 GB, the Copernicus terrain 
 ## Decisions
 
 - Data changes only on purpose. An update reads the version of each source that the target serves
-  until `--source` names another, such as the road data day of the month; a prepared source
-  changes only when a person prepares a newer version.
+  until `--source` names another, such as the road data day of the month, a person prepares a
+  newer version or takes the newest `digest` with `obc data source refresh`, or a change of
+  `data/sources.toml` moves a `start`.
 - The registry is the one list of external data, which is why a guard checks every fetched host.
 - A source is used only when its licence allows commercial use and derived products, because
   TrailView may become part of a paid product; attribution is fine. An official record that says

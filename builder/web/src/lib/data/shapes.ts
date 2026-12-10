@@ -135,7 +135,7 @@ export interface Review {
     id: string;
     target: string;
     base: string | null;
-    settings: { region: string; layers: string[]; refresh: Record<string, number | "manual"> };
+    settings: { region: string; layers: string[] };
     layers: {
         layer: string;
         text: string;
@@ -197,9 +197,9 @@ export interface PublishReview {
     layers: { layer: string; change: "new" | "changed" | "gone"; format: { from: number; to: number } | null }[];
     sources: { source: string; from: string[]; to: string[] }[];
     upload: { keys: number; bytes: number };
-    /** What the target needs and the release lacks: the publish refuses. */
+    /** Why the publish refuses, each with its fix. */
     refusals: string[];
-    /** Why the services of prod cannot serve the release. */
+    /** What else the services of prod lack to serve the release, each with its fix. */
     services: string[];
     after: Review["after"];
     /** The arguments that start the publish of this review; the page adds `--yes`. */

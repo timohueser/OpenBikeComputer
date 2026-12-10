@@ -277,7 +277,7 @@ producer of [`wiki`](obc-data-producers.md#wiki) reads them. `era5-land` has non
   answer, an ArcGIS error without a 4xx code, 6 times in all. Another 4xx answer or ArcGIS
   error fails at once. The hidden file `.positions` records the object ids that the page numbers
   stand for; a resumed run that finds others deletes the pages.
-- The version is the day of the fetch. Another day comes only from the store. A request that a started version of a `manual` source lacks joins
+- The version is the day of the fetch. Another day comes only from the store. A request that a started version lacks joins
   that version, so requests over several days have one version.
 - A source with a `credential` that is not on this machine fails before the program runs, and
   the error names the variables or the file. A capture that the [archive](obc-data-archive.md#archive) serves needs

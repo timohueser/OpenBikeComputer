@@ -38,7 +38,7 @@ pub enum Code {
     NotConfirmed,
     /// A file under `data/` is not valid.
     InvalidData,
-    /// A fetch or an upstream check failed.
+    /// A fetch failed.
     FetchFailed,
     /// A credential is missing: a fetch failed without the credential of its source, or the R2
     /// variables are not set. Or a layer cannot be planned, the target cannot take the command, or

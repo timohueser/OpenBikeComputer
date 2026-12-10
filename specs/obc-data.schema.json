@@ -526,7 +526,7 @@
         },
         {
           "const": "fetch_failed",
-          "description": "A fetch or an upstream check failed.",
+          "description": "A fetch failed.",
           "type": "string"
         },
         {
@@ -2567,7 +2567,7 @@
           "type": "array"
         },
         "refusals": {
-          "description": "What the target needs and the release lacks. The publish refuses while there is any.",
+          "description": "Why the publish refuses, each with its fix: what the target needs and the release lacks, and\nfor `prod` a follower that cannot read the manifest or a tiles Worker that cannot read the grid.",
           "items": {
             "type": "string"
           },
@@ -2578,7 +2578,7 @@
           "type": "string"
         },
         "services": {
-          "description": "For `prod`, asked only with `--dry-run`: why its follower or its tiles Worker cannot serve the\nrelease, each with its fix. The publish refuses a follower that reads another manifest format\nand a tiles Worker that cannot read the grid of the release; for another problem of the\nfollower it waits at router-ready.",
+          "description": "For `prod`: what else its follower or its tiles Worker lacks to serve the release, each with\nits fix. The run of the publish waits at router-ready for the follower.",
           "items": {
             "type": "string"
           },

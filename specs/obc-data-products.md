@@ -81,7 +81,7 @@ download or install a tool.
 
 The steps read `copernicus-glo-30` and the national terrain models of `terrain`,
 and the step list reads files such as a `.poly` and the GLO-30 tile list, each at its version (see
-[Versions](obc-data-layers.md#versions)). `copernicus-glo-30` and its tile list are `manual`.
+[Versions](obc-data-layers.md#versions)).
 
 A leaf reads the archive tiles of its terrain cells: those of the windows that the crest rule of
 `obct-terrain.md` §9 reads, which have a halo of two postings. A model whose `extent` meets one of

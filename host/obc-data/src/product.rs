@@ -10,7 +10,7 @@ use crate::engine::{snapshot_files, LayerFile, Step};
 use crate::regions::Regions;
 use crate::release::{Output, Release};
 use crate::settings::Settings;
-use crate::sources::compare_versions;
+use crate::sources::{compare_versions, FetchKind, Source};
 use crate::store::{sorted, Store};
 
 pub trait Product: Sync {
@@ -193,6 +193,13 @@ pub struct Inputs {
 }
 
 impl Inputs {
+    /// The inputs of a listing of `settings` for a target that serves a release that read `serving`.
+    pub fn new(settings: Settings, serving: Versions, sources: &[Source]) -> Inputs {
+        // A Geofabrik file of each area has a day of its own.
+        let whole = sources.iter().filter(|s| s.fetch.kind != FetchKind::Geofabrik).map(|s| s.id.clone()).collect();
+        Inputs { settings, serving, whole, ..Inputs::default() }
+    }
+
     /// The fetch to run for `wanted`. A source of [`Inputs::whole`] moves as a whole: a request
     /// without a version takes the version that the first fetch of the source gave, so the requests
     /// of a source fetched over midnight keep one version.

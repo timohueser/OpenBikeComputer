@@ -287,7 +287,7 @@ its bakes and the checks of the products read:
   review and again after fetching, before any bake.
 - A fetch that the serving release read, of a source whose upstream gives only its newest version
   (a capture), refuses the update (`blocked`) before the fetch, also while the update lists the
-  steps, when the store lacks it and a capture cannot give it. A capture gives the version of today, and a version of a manual source that the store started (see [Fetch](obc-data-store.md#fetch)).
+  steps, when the store lacks it and a capture cannot give it. A capture gives the version of today, and a version that the store started (see [Fetch](obc-data-store.md#fetch)).
   The fix names the machine that made the serving release, and `--source` with the day of today,
   the other way.
 - When the store and the serving release give a fetched file the same name, size and SHA-256, the

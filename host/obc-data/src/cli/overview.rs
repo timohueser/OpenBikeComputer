@@ -402,23 +402,10 @@ fn state(
         state.drift = release::drift(target, &release)?;
         let regions = release.settings.regions()?;
         state.area = area(&regions, &release.settings.region, index);
-        let mut inputs =
-            Inputs { settings: release.settings.clone(), serving: release.versions(), ..Inputs::default() };
-        let read = inputs.serving.keys().cloned().collect();
-        crate::prepared::resolve(http.roots(), (sources, &read, producers), &mut inputs)?;
-        let list = |inputs: &mut Inputs| {
-            let fetch = listing::fetcher(root, store, http, sources, None, false);
-            listing::steps(root, products, inputs, &regions, store, true, fetch)
-        };
-        let mut listed = list(&mut inputs)?;
-        // The steps can read a prepared source that the serving release does not, such as one that
-        // got its first version.
-        let asked: BTreeSet<_> = inputs.requests.borrow().difference(&read).cloned().collect();
-        let known = inputs.resolved.len();
-        crate::prepared::resolve(http.roots(), (sources, &asked, producers), &mut inputs)?;
-        if inputs.resolved.len() > known {
-            listed = list(&mut inputs)?;
-        }
+        let mut inputs = Inputs::new(release.settings.clone(), release.versions(), sources);
+        crate::prepared::resolve(http.roots(), (sources, producers), &mut inputs)?;
+        let fetch = listing::fetcher(root, store, http, sources, None, false);
+        let listed = listing::steps(root, products, &mut inputs, &regions, store, true, fetch)?;
         state.blocked = listed.blocked;
         state.notes = listed.notes;
         let outputs = files.outputs.into_iter().map(|output| (output.step.clone(), output)).collect();

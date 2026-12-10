@@ -61,7 +61,7 @@
                 {/each}
                 {#if r.refusals.length}
                     <dt>Refused</dt>
-                    <dd class="missing">{r.refusals.join("; ")}. Bake what it lacks on this computer first.</dd>
+                    <dd class="missing">{r.refusals.join(" ")}</dd>
                 {/if}
             </dl>
             <div class="title">
