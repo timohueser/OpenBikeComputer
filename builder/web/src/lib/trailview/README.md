@@ -82,6 +82,7 @@ flock /tmp/trailview-gpu.lock node trailview/shoot.mjs --gpu --views trailview/r
 node trailview/skyline.mjs [--tiles FILE] [--gpu]
 trailview/box.sh [view | flight ARGS]       # bake the Engelberg box without obc data; open it; time it
 node trailview/network.mjs [--view V] [--mbit 25] [--rtt 40] [--web DIR]  # a cold view of the bake on a shaped link
+node trailview/stamps.mjs serve [--host IP] [--open]   # the stamps bench: a cold view with the baked stamps and without
 npm run test:trailview                     # every browser test; CI adds -- --grep-invert @gpu
 OBC_TRAILVIEW_GPU=1 flock /tmp/trailview-gpu.lock npm run test:trailview -- --grep @gpu  # @gpu tests on the GPU
 (cd ../.. && npx vite-node scripts/road-census.ts .artifacts/census)  # the census's water samples
@@ -109,6 +110,12 @@ does: `DIR/rules.json`, `DIR/{ground,trailview-canopy}.pmtiles`, `DIR/snow.pmtil
 `DIR/colour/<variant>/{q1,q2,q3,q4}.pmtiles`; `--colour` picks the variant (`webp-12`). Build
 the page with a config whose `layers` name `https://tiles.test/<name>.json` and whose
 `trailview_rules` is `https://tiles.test/trailview/rules.json`.
+
+`stamps.mjs serve` bakes the fixture's stamps layer with the bake's stamp program and prints its time and bytes
+per feature tile. Its bench page, `stamps.html` (`?tier=phone`, `?runs=N`), loads the fixture cold in turns with the
+layer and without it, drives 4.9 km, and prints in the terminal when each view was complete and how long the stamp
+workers worked. A phone opens it over HTTPS with `--host`, after it trusts `/cert.cer` once. The fixture's coarse
+feature tiles hold only the box, so the bench understates the far field of a real region.
 
 `skyline.mjs` draws each photograph of `peak-view-photos` and prints the RMS of the drawn skyline
 against the photograph's, per quarter-degree column. It exits 1 past an `rms_limit_deg`.

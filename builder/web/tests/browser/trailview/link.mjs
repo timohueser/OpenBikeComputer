@@ -23,11 +23,11 @@ const now = () => performance.timeOrigin + performance.now();
 
 /**
  * Builds the TrailView page of a checkout's `builder/web` into `out` against the tile origin `tiles`,
- * with the layers of a ground folder in a box of `bounds`.
+ * with the layers of a ground folder and the further `layers` in a box of `bounds`.
  */
-export function buildPage({ web, tiles, bounds, out }) {
+export function buildPage({ web, tiles, bounds, out, layers = [] }) {
     const config = JSON.parse(readFileSync(new URL('./fixture/config.json', import.meta.url), 'utf8'));
-    const names = ['trailview-features', 'trailview-ground', 'trailview-canopy', ...[1, 2, 3, 4].map(q => `trailview-colour-q${q}`), 'snow'];
+    const names = ['trailview-features', 'trailview-ground', 'trailview-canopy', ...[1, 2, 3, 4].map(q => `trailview-colour-q${q}`), 'snow', ...layers];
     Object.assign(config, {
         name: 'TrailView link', bounds, terrain: `${tiles}/terrain/{z}/{x}/{y}.webp`, trailview_rules: `${tiles}/trailview/rules.json`,
         layers: Object.fromEntries(names.map(name => [name, `${tiles}/${name}.json`])),
