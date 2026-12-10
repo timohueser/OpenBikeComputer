@@ -1,6 +1,9 @@
 <script lang="ts">
-    import Card from '../../lib/ui/Card.svelte';
+    import type { ComponentProps } from 'svelte';
     import Lanes from '../../lib/ui/Lanes.svelte';
+    import Menu from '../../lib/ui/Menu.svelte';
+    import SelectedPart from '../../lib/ui/SelectedPart.svelte';
+    import Figures, { clockFigure } from './Figures.svelte';
     import Plot from './Plot.svelte';
     import RideLarge from './RideLarge.svelte';
     import { distanceTicks, fitTicks } from './ticks';
@@ -8,16 +11,18 @@
     import type { FitSample } from '../../lib/core/fit';
     import { duration } from '../../lib/planner/editor';
     import { distanceAxis, extent, outOfStops, range, sampleAt, samplesIn, smooth, speeds, stops, thin, timeAxis } from '../../lib/ride/lines';
-    import { partNumbers, type Channels, type RideClimb } from '../../lib/ride/numbers';
-    import { formatAlong, formatClock, formatDistance, formatHeight, formatSpeed } from '../../lib/settings/format';
+    import { partNumbers, type Channels, type PartNumbers, type RideClimb } from '../../lib/ride/numbers';
+    import { distanceIn, formatClock, formatDistance, formatHeight, formatSpeed } from '../../lib/settings/format';
+    import { settings } from '../../lib/settings/settings.svelte';
 
-    /** The bottom card of the Ride page: one row for each line of the ride on its axis, with the average of the
-     * line under its name and its scale after the row. A line with no value has no row. A drag selects a part; with no
-     * part, a click on a climb in the elevation row selects the climb. A click on the label of a row opens its line large in a window.
-     * The name of the axis beside the ticks is its switch: the distance, or the time of day, where a stop has a width and
-     * the lines end at a step of more than a minute. A stop is a mark on the row of the ticks; the foot of the pointer says
-     * its length. A photo is a dot on that row; a click on it opens the photo. */
-    let { samples, shares, speed, channels, climbs = [], photos = [], onphoto, mark, onpoint, part, onpart, limits }: {
+    /** The lines of the Ride page in one frame: one row for each line of the ride on its axis, with the average of the
+     * line under its name and its value at the pointer after the row, or its scale while no pointer is on the rows. A
+     * line with no value has no row. A drag selects a part, whose figures stand in a row under the frame; with no part,
+     * a click on a climb in the elevation row selects the climb. A click on the name of a row opens its line large in a
+     * window. The name of the axis beside the ticks is its switch: the distance, or the time of day, where a stop has a
+     * width and the lines end at a step of more than a minute. A stop is a mark on the row of the ticks; the readout of
+     * the pointer says its length. A photo is a dot on that row; a click on it opens the photo. */
+    let { samples, shares, speed, channels, climbs = [], photos = [], onphoto, mark, onpoint, part, onpart, facts, exports, limits }: {
         samples: FitSample[];
         /** The share of the summary line at each sample (`lineShares`). */
         shares: number[];
@@ -34,15 +39,16 @@
         /** The selected part, from its first to its last sample. */
         part: [number, number] | null;
         onpart: (part: [number, number] | null) => void;
+        /** The numbers of the part, and the exports of the part. */
+        facts?: PartNumbers;
+        exports: ComponentProps<typeof Menu>['items'];
         /** The limits of the zones, for the numbers of a stretch of the large line. */
         limits: { maxHr: number | null; ftp: number | null };
     } = $props();
 
-    type Key = 'elevation' | 'speed' | 'hr' | 'power' | 'cadence';
-    /** The lines are smoothed over SMOOTH_S. A row is ROW_PX high, and lower in a low window, down to LOW_ROW_PX, so that
-     * the cards over the rows keep CARDS_PX: the page around the cards and the rows is about PAGE_PX high, the card
-     * around the rows about FRAME_PX, and GAP_PX are between two rows. */
-    const SMOOTH_S = 10, ROW_PX = 56, LOW_ROW_PX = 36, CARDS_PX = 340, PAGE_PX = 176, FRAME_PX = 92, GAP_PX = 8;
+    type Key = 'elevation' | 'speed' | 'hr' | 'cadence' | 'power';
+    /** The lines are smoothed over SMOOTH_S. A row is ROW_PX high, the elevation ELEVATION_PX. */
+    const SMOOTH_S = 10, ROW_PX = 76, ELEVATION_PX = 112;
     /** The mark of a stop is at least STOP_PX wide, and the pointer is on a stop within that width. A tick of the time
      * axis has about CLOCK_PX. */
     const STOP_PX = 6, CLOCK_PX = 90;
@@ -55,13 +61,13 @@
         elevation: { label: 'Elevation', color: 'var(--ink-faint)', format: formatHeight },
         speed: { label: 'Speed', color: 'var(--speed)', format: formatSpeed },
         hr: { label: 'Heart rate', color: 'var(--heart-rate)', format: whole('bpm'), unit: 'bpm', limit: 'maximum heart rate' },
-        power: { label: 'Power', color: 'var(--water)', format: whole('W'), unit: 'W', limit: 'threshold power' },
         cadence: { label: 'Cadence', color: 'var(--cadence)', format: whole('rpm') },
+        power: { label: 'Power', color: 'var(--ink)', format: whole('W'), unit: 'W', limit: 'threshold power' },
     };
     const keys = Object.keys(series) as Key[];
 
     let on = $state<Record<Key, boolean>>({ elevation: true, speed: true, hr: true, power: true, cadence: false });
-    let width = $state(0), innerHeight = $state(900), start = $state('Start');
+    let width = $state(0), start = $state('Start');
     let over = $state<{ x: number; row?: number | null } | null>(null);
     /** The line that shows large. */
     let large = $state<Key | null>(null);
@@ -87,8 +93,6 @@
     const columns = $derived(Object.fromEntries(shown.map(key => [key, thin(xs, values[key], Math.max(1, Math.round(width)), byTime ? time.gaps : [])])) as Partial<Record<Key, (number | null)[]>>);
     // From the smoothed values, not from the columns: the scale of a row does not change with the width of the window.
     const ranges = $derived(Object.fromEntries(present.map(key => [key, range(values[key]) ?? { low: 0, high: 1 }])) as Partial<Record<Key, { low: number; high: number }>>);
-    const rowHeight = $derived(Math.max(LOW_ROW_PX, Math.min(ROW_PX,
-        Math.floor((innerHeight - PAGE_PX - CARDS_PX - FRAME_PX - (shown.length - 1) * GAP_PX) / Math.max(1, shown.length)))));
     const averages = $derived<Partial<Record<Key, string>>>({
         ...speed !== undefined && { speed: formatSpeed(speed) },
         ...channels?.hr && { hr: series.hr.format(channels.hr.mean) },
@@ -96,7 +100,7 @@
         ...channels?.cadence && { cadence: series.cadence.format(channels.cadence.mean) },
     });
 
-    /** The elevation row fills the stretch of each climb, as the profile of the Route page. */
+    /** The elevation row has a rule on the floor of each climb, as the elevation row of the Route page. */
     const stretches = $derived(climbs.map(climb => ({ from: xs[climb.first], to: xs[climb.last] })));
     /** The climb that is the selected part. */
     const chosen = $derived(part ? climbs.findIndex(climb => climb.first === part[0] && climb.last === part[1]) : -1);
@@ -105,11 +109,19 @@
     const pointer = $derived(mark === undefined ? undefined
         : over && shares[sampleAt(xs, over.x)] === mark ? over.x : xs[sampleAt(shares, mark)]);
     const shownPart = $derived<[number, number] | null>(part && [xs[part[0]], xs[part[1]]]);
-    /** The ends of the part by the distance or by the time of day, then its distance. */
-    const partText = $derived.by(() => {
-        if (!part) return '';
-        const [from, to] = [axis.xs[part[0]] * axis.lengthM, axis.xs[part[1]] * axis.lengthM];
-        return `${byTime ? `${formatClock(samples[part[0]].timeS)} to ${formatClock(samples[part[1]].timeS)}` : `${formatAlong(from)} to ${formatAlong(to)}`} · ${formatDistance(to - from)}`;
+    /** The figures of the part: its ends by the distance or by the time of day, then its numbers once they are counted. */
+    const partFigures = $derived.by(() => {
+        if (!part) return [];
+        const tenths = (share: number) => distanceIn(share * axis.lengthM).toFixed(1);
+        const ends = byTime ? { value: `${formatClock(samples[part[0]].timeS)} to ${formatClock(samples[part[1]].timeS)}`, unit: '' }
+            : { value: `${tenths(axis.xs[part[0]])} to ${tenths(axis.xs[part[1]])}`, unit: settings.units };
+        const sensor = (key: 'hr' | 'power') => facts?.channels[key] ? [{ label: series[key].label, value: series[key].format(facts.channels[key].mean) }] : [];
+        return [{ label: 'Part', ...ends }, ...facts ? [
+            { label: 'Time moving', value: clockFigure(facts.movingS) },
+            { label: 'Climb', value: formatHeight(facts.climbM), icon: 'triangle-up' },
+            ...facts.speed === undefined ? [] : [{ label: 'Speed', value: formatSpeed(facts.speed) }],
+            ...sensor('hr'), ...sensor('power'),
+        ] : []];
     });
     /** The start, the end, then round distances; on the time axis the time of the start and of the end, then whole
      * times of the day. */
@@ -155,9 +167,14 @@
             ...dot ? [dot.count > 1 ? `${dot.count} photos` : 'photo'] : []].join(' · ');
     });
     const rowSnippets = { elevation: elevationRow, speed: speedRow, hr: hrRow, power: powerRow, cadence: cadenceRow };
+    /** The value of a line at the pointer, as its row draws it. */
+    const valueAt = (key: Key) => {
+        const column = columns[key], value = pointer === undefined || !column?.length ? null : column[Math.min(column.length - 1, Math.floor(pointer * column.length))];
+        return value == null ? undefined : series[key].format(value);
+    };
     const rows = $derived(shown.map(key => ({
-        label: series[key].label, note: averages[key], color: series[key].color, draw: rowSnippets[key], height: rowHeight,
-        scale: ranges[key] && [series[key].format(ranges[key].high), series[key].format(ranges[key].low)] as [string, string],
+        label: series[key].label, note: averages[key], color: series[key].color, draw: rowSnippets[key], height: key === 'elevation' ? ELEVATION_PX : ROW_PX,
+        value: valueAt(key), scale: ranges[key] && [series[key].format(ranges[key].high), series[key].format(ranges[key].low)] as [string, string],
         open: { label: `${series[key].label}, open large`, run: () => { large = key; } },
     })));
 
@@ -212,12 +229,12 @@
     });
 </script>
 
-<svelte:window bind:innerHeight />
-
 {#snippet plot(key: Key)}
-    <Plot columns={columns[key] ?? []} low={ranges[key]?.low ?? 0} high={ranges[key]?.high ?? 1} color={series[key].color} area={key === 'elevation'}
-        climbs={key === 'elevation' ? stretches : []}
-        lit={chosen >= 0 ? chosen : undefined} hover={key === 'elevation' && hovered >= 0 ? hovered : undefined} mark={pointer} format={series[key].format} bind:width />
+    <div class="plot" class:ground={key === 'elevation'}>
+        <Plot columns={columns[key] ?? []} low={ranges[key]?.low ?? 0} high={ranges[key]?.high ?? 1} color={series[key].color} area={key === 'elevation'}
+            climbs={key === 'elevation' ? stretches : []}
+            lit={chosen >= 0 ? chosen : undefined} hover={key === 'elevation' && hovered >= 0 ? hovered : undefined} format={series[key].format} bind:width />
+    </div>
 {/snippet}
 {#snippet elevationRow()}{@render plot('elevation')}{/snippet}
 {#snippet speedRow()}{@render plot('speed')}{/snippet}
@@ -246,10 +263,13 @@
 {#snippet header()}
     <div class="chips" role="group" aria-label="Shown lines">
         {#each present as key (key)}
-            <button type="button" aria-pressed={on[key]} onclick={() => on[key] = !on[key]}>{series[key].label}</button>
+            <button type="button" class="obc-key obc-small obc-lamp" aria-pressed={on[key]} onclick={() => on[key] = !on[key]}>{series[key].label}</button>
         {/each}
     </div>
 {/snippet}
+
+{#snippet partKeys()}<Menu label="Export this part" icon="share" buttonClass="obc-key obc-small" items={exports} />{/snippet}
+{#snippet figures()}<Figures label="Selected part" figures={partFigures} small />{/snippet}
 
 {#if large}
     {@const key = large}
@@ -259,15 +279,27 @@
 {/if}
 
 <div class="lines" style:cursor={hovered >= 0 ? 'pointer' : undefined}>
-    <Card>
-        <Lanes label="Lines of the ride" {rows} {ticks} {header} {pointer} {chip} part={shownPart} {partText} onclick={click} {corner} {marks}
-            onpointer={(x, row) => { over = x === null ? null : { x, row }; onpoint(x === null ? null : shares[sampleAt(xs, x)]); }}
-            onpart={next => onpart(next && partOf(next))} />
-    </Card>
+    <Lanes label="Lines of the ride" {rows} {ticks} {header} {pointer} {chip} part={shownPart} onclick={click} {corner} {marks}
+        onpointer={(x, row) => { over = x === null ? null : { x, row }; onpoint(x === null ? null : shares[sampleAt(xs, x)]); }}
+        onpart={next => onpart(next && partOf(next))} />
+    {#if part}<SelectedPart row clear="Whole ride" onclear={() => onpart(null)} {figures} keys={partKeys} />{/if}
 </div>
 
 <style>
-    /* The name of the axis looks as the label of a row, and is a button as the label of a row is. */
+    .lines {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    /* The line keeps clear of the lines of its row; the ground of the elevation reaches the floor. */
+    .plot {
+        height: 100%;
+        padding: 8px 0;
+    }
+    .plot.ground {
+        padding-bottom: 0;
+    }
+    /* The name of the axis looks as the name of a row, and is a button as that name is. */
     .axis {
         display: flex;
         gap: 5px;
@@ -275,11 +307,12 @@
         margin: -3px -6px;
         padding: 3px 6px;
         border: 0;
-        border-radius: 6px;
+        border-radius: var(--radius-control);
         background: none;
         color: var(--ink-soft);
         font-size: 12px;
         line-height: 16px;
+        transition: background-color var(--tint) var(--arrive);
     }
     .axis svg {
         width: 11px;
@@ -291,7 +324,7 @@
         stroke-linejoin: round;
     }
     .axis:hover {
-        background: var(--parchment-2);
+        background: var(--tan-1);
         color: var(--ink);
     }
     .axis:hover svg {
@@ -300,7 +333,7 @@
     /* On the axis, over the ticks. */
     .stop {
         position: absolute;
-        top: -5px;
+        top: 1px;
         height: 3px;
         border-radius: 2px;
         background: var(--ink-soft);
@@ -309,7 +342,7 @@
      * panel keeps a dot apart from the mark of a stop under it. */
     .photo {
         position: absolute;
-        top: -11px;
+        top: -5px;
         width: 16px;
         height: 16px;
         margin-left: -8px;
@@ -337,26 +370,11 @@
     .chips {
         display: flex;
         flex-wrap: wrap;
-        gap: 4px;
+        gap: 6px;
     }
-    /* A line that shows is a box; a hidden one is plain text. */
-    .chips button {
-        padding: 3px 9px;
-        border: 0;
-        border-radius: 6px;
-        background: none;
-        color: var(--ink-soft);
-        font-size: 13px;
-    }
-    .chips button:hover {
-        color: var(--ink);
-    }
-    .chips button[aria-pressed="true"] {
-        background: var(--parchment-2);
-        color: var(--ink);
-    }
-    /* On the dark panel, `--parchment-2` does not show as a box. */
-    :global(:root[data-theme="dark"]) .chips button[aria-pressed="true"] {
-        background: var(--parchment-3);
+    @media (max-width: 760px) {
+        .plot {
+            padding-top: 4px;
+        }
     }
 </style>

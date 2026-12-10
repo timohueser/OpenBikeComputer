@@ -196,11 +196,11 @@ test('the name on the card of a hike opens the page of the route, and Back and "
   await expect(page.getByRole('heading', { name: 'Westweg 2' })).toBeVisible();
   // The Time is the stored time of the record, before and after the routing answer, whose own time is a few minutes.
   const time = page.locator('.numbers div', { hasText: 'Time' }).locator('dd');
-  await expect(time).toHaveText('1h 30m');
+  await expect(time).toHaveText('1:30 h');
   await expect(page.getByText('Finding the climbs…')).toBeVisible();
   answer();
   await expect(page.getByText('Finding the climbs…')).toHaveCount(0);
-  await expect(time).toHaveText('1h 30m');
+  await expect(time).toHaveText('1:30 h');
   await expect(page.locator('.title')).toContainText('Stage 2 of 2 · Westweg');
   await expect(page.getByRole('button', { name: 'Plan this route' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Explore', exact: true })).toHaveAttribute('aria-current', 'page');

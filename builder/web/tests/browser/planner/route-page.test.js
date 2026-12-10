@@ -36,7 +36,7 @@ test('the route page shows a stored route, renames, sends, opens in the planner,
   await expect(page.getByRole('heading', { name: 'Lake test', level: 1 })).toBeVisible();
   // The map shows the relief, so the credit of the terrain is behind the button of credits.
   await expect(page.locator('.credits small')).toContainText('Terrain test data');
-  for (const [label, value] of [['Length', '22.2 km'], ['Climb', '400 m'], ['Time', '1h 7m'], ['Highest point', '700 m']]) {
+  for (const [label, value] of [['Length', '22.2 km'], ['Climb', '400 m'], ['Time', '1:07 h'], ['Highest point', '700 m']]) {
     await expect(facts.locator('dl > div').filter({ hasText: label })).toContainText(value);
   }
   await expect(facts.locator('.climb')).toContainText('km 0 · 11.1 km · 400 m up');
@@ -45,12 +45,15 @@ test('the route page shows a stored route, renames, sends, opens in the planner,
   await expect(facts.locator('.stop')).toContainText('km 11');
   await expect(facts).not.toContainText('Changed since the last save');
 
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('button', { name: 'Rename' }).click();
   await page.getByRole('textbox', { name: 'Route name' }).fill('Lake loop');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Lake loop', level: 1 })).toBeVisible();
 
+  // The key answers for a moment, then offers to take the route back.
   await page.getByRole('button', { name: 'Send to device' }).click();
+  await expect(page.getByRole('button', { name: 'Will be sent' })).toBeVisible();
   await expect(page.getByText('Waits for the device')).toBeVisible();
   await page.getByRole('button', { name: 'Do not send' }).click();
   await expect(page.getByText('Waits for the device')).toHaveCount(0);
@@ -61,11 +64,11 @@ test('the route page shows a stored route, renames, sends, opens in the planner,
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Lake loop', level: 1 })).toBeVisible();
 
-  // "Share" is the first item of "More". Its window gives the share card as a JPEG, 1920 pixels wide: the picture of
-  // 1920 × 1280 and the ground of a name of one line.
-  await page.getByRole('button', { name: 'More', exact: true }).click();
+  // "Share" is the first item of "Share or export". Its window gives the share card as a JPEG, 1920 pixels wide: the
+  // picture of 1920 × 1280 and the ground of a name of one line.
+  await page.getByRole('button', { name: 'Share or export' }).click();
   await expect(page.locator('menu button').first()).toHaveText('Share');
-  await page.getByRole('button', { name: 'Share' }).click();
+  await page.getByRole('button', { name: 'Share', exact: true }).click();
   const share = page.getByRole('dialog', { name: 'Share' });
   // This browser makes no cover, so the window makes the picture of the map: then the card has a picture to switch off.
   for (const name of ['Picture', 'Line', 'Numbers', 'Elevation profile', 'Hide start and end']) await expect(share.getByRole('switch', { name, exact: true })).toBeVisible();
@@ -102,7 +105,7 @@ test('the route page shows a stored route, renames, sends, opens in the planner,
   // "Copy" puts the card of the format on the clipboard as a PNG. The share sheet of a system has no test here.
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await share.getByRole('button', { name: 'Copy' }).click();
-  await expect(share.getByRole('status')).toHaveText('Copied.');
+  await expect(share.getByRole('button', { name: 'Copied' })).toBeVisible();
   expect(await page.evaluate(async () => {
     const [item] = await navigator.clipboard.read();
     const image = await createImageBitmap(await item.getType('image/png'));

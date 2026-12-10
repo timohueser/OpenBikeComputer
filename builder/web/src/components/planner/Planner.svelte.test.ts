@@ -630,10 +630,10 @@ describe('profile part', () => {
 
         focus = { from: .4, to: .55, label: 'Day 2' }; await tick();
         expect(part).toEqual([.45, .5]);
-        expect(document.querySelectorAll('.pale')).toHaveLength(2);
+        expect(document.querySelectorAll('.selection .handle')).toHaveLength(2);
         focus = { from: .4, to: .47, label: 'Day 2' }; await tick();
         expect(part).toEqual([.45, .5]);
-        expect(document.querySelectorAll('.pale')).toHaveLength(1);
+        expect(document.querySelectorAll('.selection .handle')).toHaveLength(1);
         // Another day shows the trip, and the part counts from the route start.
         focus = { from: .6, to: .8, label: 'Day 3' }; await tick();
         expect(part).toEqual([.45, .5]);

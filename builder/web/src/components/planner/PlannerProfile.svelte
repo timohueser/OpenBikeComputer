@@ -451,15 +451,6 @@
         min-height: 94px;
         margin-left: 62px;
     }
-    /* The axis in the figures of the profile. */
-    .plot-rows :global(.ticks) {
-        color: var(--ink-faint);
-        font-family: var(--mono);
-    }
-    /* The pointer of `Lanes` as the boards draw it on a profile. */
-    .plot-rows :global(.over > i) {
-        border-left: 1.5px dashed var(--ink);
-    }
     .plot {
         position: relative;
         height: 100%;

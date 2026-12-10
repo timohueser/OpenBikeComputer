@@ -3,6 +3,7 @@
     import Card from '../../lib/ui/Card.svelte';
     import Icon from '../../lib/ui/Icon.svelte';
     import ClimbShape from './ClimbShape.svelte';
+    import Figures, { clockFigure } from './Figures.svelte';
     import { townName } from '../../lib/planner/point-names';
     import type { RouteSummary } from '../../lib/library/records';
     import { distanceIn, formatAlong, formatDistance, formatHeight, formatPercent } from '../../lib/settings/format';
@@ -55,10 +56,6 @@
     const dayTitle = (from: string | undefined, to: string | undefined) => from && to ? `${from} to ${to}` : to ? `To ${to}` : from ? `From ${from}` : '';
 </script>
 
-{#snippet number(label: string, value: string)}
-    <div><dt>{label}</dt><dd>{value}</dd></div>
-{/snippet}
-
 {#snippet pin(stop: Waypoint, detail: string)}
     <li class="stop"><span class="lead"><span class="pin">{stop.number}</span></span><span><strong>{stop.point.label}</strong>{#if detail}<small>{detail}</small>{/if}</span></li>
 {/snippet}
@@ -90,20 +87,22 @@
 
 {#snippet climbCard(climb: Climb, line: RoutingLine)}
     {@const top = profileHeightAt(climb.to / total, profileSamples(line))}
-    <button type="button" class="back" onclick={() => onpart(null)}>‹ Climbs</button>
+    <button type="button" class="obc-key obc-small obc-quiet back" onclick={() => onpart(null)}><Icon name="back" size={16} />Climbs</button>
     {#await townName(climb.top)}
         <h3 class="climb-name">Climb</h3>
     {:then name}
         <h3 class="climb-name">{name ? `To ${name}` : 'Climb'}</h3>
     {/await}
     <p class="note">{formatAlong(climb.from * 1000)} to {formatAlong(climb.to * 1000)}</p>
-    <dl class="numbers">
-        {@render number('Length', formatDistance((climb.to - climb.from) * 1000))}
-        {@render number('Climb', formatHeight(climb.ascent))}
-        {@render number('Mean grade', grade(climb))}
-        {@render number(`Steepest ${formatDistance(STEEPEST_KM * 1000)}`, formatPercent(climb.steepest))}
-        {@render number('Top', top === null ? '–' : formatHeight(top))}
-    </dl>
+    <div class="numbers">
+        <Figures figures={[
+            { label: 'Length', value: formatDistance((climb.to - climb.from) * 1000) },
+            { label: 'Climb', value: formatHeight(climb.ascent), icon: 'triangle-up' },
+            { label: 'Mean grade', value: grade(climb) },
+            { label: `Steepest ${formatDistance(STEEPEST_KM * 1000)}`, value: formatPercent(climb.steepest) },
+            { label: 'Top', value: top === null ? '–' : formatHeight(top) },
+        ]} />
+    </div>
     {#if facts && facts.climbs.length > 1}{@render climbList(facts.climbs)}{/if}
 {/snippet}
 
@@ -113,14 +112,16 @@
             {@render climbCard(shownClimb, line)}
         {:else}
             {#if lead}<p class="lead-line">{lead}</p>{/if}
-            <dl class="numbers">
-                {@render number('Length', summary ? formatDistance(summary.lengthM) : '–')}
-                {@render number('Climb', summary ? formatHeight(summary.climbM) : '–')}
-                {#if !days}
-                    {@render number('Time', summary?.seconds ? duration(summary.seconds / 3600) : '–')}
-                    {@render number('Highest point', summary?.highestM != null ? formatHeight(summary.highestM) : '–')}
-                {/if}
-            </dl>
+            <div class="numbers">
+                <Figures figures={[
+                    { label: 'Length', value: summary ? formatDistance(summary.lengthM) : '–' },
+                    { label: 'Climb', value: summary ? formatHeight(summary.climbM) : '–', icon: 'triangle-up' },
+                    ...days ? [] : [
+                        { label: 'Time', value: summary?.seconds ? clockFigure(summary.seconds) : '–' },
+                        { label: 'Highest point', value: summary?.highestM != null ? formatHeight(summary.highestM) : '–' },
+                    ],
+                ]} />
+            </div>
             {#if changed}<p class="note">Changed since the last save</p>{/if}
             {@render more?.()}
 
@@ -182,25 +183,19 @@
         color: var(--ink-soft);
         font-size: 12.5px;
     }
-    .numbers {
+    /* Two figures in each row. */
+    .numbers :global(.obc-figs) {
         display: grid;
         grid-template-columns: 1fr 1fr;
-        gap: 14px 12px;
-        margin: 0;
+        row-gap: 14px;
     }
-    dt, h3 {
-        color: var(--ink-soft);
-        font: 13px/1.3 var(--sans);
-    }
-    dd {
-        margin: 1px 0 0;
-        font: 600 21px/1.2 var(--sans);
+    .numbers :global(.obc-fig:nth-child(odd)) {
+        padding-left: 0;
+        border-left: 0;
     }
     h3 {
-        margin: 20px 0 0;
-        padding-bottom: 6px;
-        border-bottom: 1px solid var(--line);
-        font-weight: 600;
+        margin: 22px 0 6px;
+        font: 700 17px/1.3 var(--sans);
     }
     .note {
         margin: 12px 0 0;
@@ -244,16 +239,11 @@
     }
     /* The light of a climb reaches past the text, into the padding of the card. */
     .climbs {
-        margin: 4px -8px 0;
+        margin: 0 -8px;
     }
     .climb {
         padding: 0;
-    }
-    .climb button, .back {
-        border: 0;
-        background: none;
-        color: var(--ink);
-        text-align: left;
+        border-top: 1px solid var(--line);
     }
     .climb button {
         display: flex;
@@ -261,18 +251,23 @@
         align-items: center;
         width: 100%;
         padding: 7px 8px;
-        border-radius: 8px;
+        border: 0;
+        border-radius: var(--radius-control);
+        background: none;
+        color: var(--ink);
+        text-align: left;
+        transition: background-color var(--tint) var(--arrive);
     }
     /* As a place of the planner's results: one light for the pointer, the profile and the open climb. */
     .climb button:hover, .climb.lit button, .climb button[aria-current] {
-        background: var(--parchment-2);
+        background: var(--tan-1);
     }
     .shape {
         flex: none;
         width: 52px;
         height: 34px;
         overflow: hidden;
-        border-radius: 6px;
+        border-radius: 4px;
         background: color-mix(in srgb, var(--ink) 4%, var(--panel));
     }
     .about {
@@ -294,16 +289,12 @@
     }
     .grade {
         flex: none;
-        font-weight: 600;
+        font: 700 14px var(--mono);
         font-variant-numeric: tabular-nums;
     }
     .back {
         align-self: flex-start;
-        padding: 0;
-        color: var(--ink-soft);
-    }
-    .back:hover {
-        color: var(--ink);
+        margin-left: -6px;
     }
     .climb-name {
         margin: 10px 0 0;
