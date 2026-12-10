@@ -24,10 +24,11 @@
 
     function place(menu: HTMLElement) {
         menu.showPopover();
-        const from = button!.getBoundingClientRect(), box = menu.getBoundingClientRect();
+        // The offset size, as the transform of the start shrinks the bounding box.
+        const from = button!.getBoundingClientRect(), width = menu.offsetWidth, height = menu.offsetHeight;
         const inside = (wanted: number, size: number, room: number) => Math.max(EDGE_PX, Math.min(wanted, room - EDGE_PX - size));
-        menu.style.left = `${inside(left ? from.left : from.right - box.width, box.width, innerWidth)}px`;
-        menu.style.top = `${inside(from.bottom + GAP_PX, box.height, innerHeight)}px`;
+        menu.style.left = `${inside(left ? from.left : from.right - width, width, innerWidth)}px`;
+        menu.style.top = `${inside(from.bottom + GAP_PX, height, innerHeight)}px`;
     }
 
     // In the capture phase, so that Escape closes the menu before anything under it, such as a selected part.
@@ -79,7 +80,11 @@
     menu.left {
         transform-origin: 0 0;
     }
-    /* The menu grows from the corner of its key. A move changes no size, so `place` measures the menu as it ends. */
+    /* A menu that leaves follows a key that is up, and takes no click: an item does not run twice. */
+    [aria-expanded="false"] + menu {
+        pointer-events: none;
+    }
+    /* The menu grows from the corner of its key. */
     @starting-style {
         menu {
             opacity: 0;
