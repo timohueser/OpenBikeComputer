@@ -132,12 +132,14 @@
         color: var(--ink-soft);
         font-size: 12px;
     }
+    /* As wide as its text, so the link beside it never covers it. */
     .credits summary {
-        text-align: right;
+        width: fit-content;
+        margin-left: auto;
         cursor: pointer;
     }
     .alone summary {
-        text-align: left;
+        margin-left: 0;
     }
     .credits p {
         max-height: 120px;

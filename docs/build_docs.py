@@ -56,7 +56,7 @@ SOURCES = ROOT.parent / "data" / "sources.toml"
 # The docs pages have a slide-out sidebar on mobile; the toggle only ships there
 # (blog pages have no sidebar, so the partial gets an empty {{nav_toggle}}).
 NAV_TOGGLE = (
-    '<div class="docs-chapters"><button class="nav-toggle" type="button" '
+    '<div class="docs-chapters"><button class="nav-toggle obc-key obc-quiet obc-small" type="button" '
     'aria-controls="docs-navigation" aria-expanded="false">Documentation chapters</button></div>'
 )
 
@@ -194,7 +194,7 @@ def render_directive(lang, buf):
         )
     dl = ""
     if kv.get("step"):
-        dl = '<a class="model-dl" href="%s" download>Download STEP</a>' % attr(kv["step"])
+        dl = '<a class="model-dl obc-key obc-amber obc-small" href="%s" download>Download STEP</a>' % attr(kv["step"])
     return (
         '<figure class="fig model" data-glb="%s">'
         '<div class="model-stage" tabindex="0" role="img" aria-label="%s"></div>'

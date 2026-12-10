@@ -4,20 +4,41 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex" />
+  <meta name="theme-color" content="#A4501E" />
   <title>Page not found | OpenBikeComputer</title>
   <!-- The host serves this file for any unknown path, at any depth, so every link is
-       root-absolute and the page needs no other file. -->
+       root-absolute. Without its stylesheets the page still reads. -->
+  <script src="/docs/assets/theme.js"></script>
+  <link rel="stylesheet" href="/docs/assets/theme.css" />
+  <link rel="stylesheet" href="/docs/assets/site-header.css" />
   <style>
-    body { margin: 0; min-height: 100svh; display: flex; flex-direction: column; font: 1.125rem/1.6 system-ui, sans-serif; background: #f4ecdc; color: #1c1b14; }
+    body { margin: 0; min-height: 100svh; display: flex; flex-direction: column; font: 1.125rem/1.6 var(--sans); background: var(--parchment); color: var(--ink); }
+    .site-head .theme-toggle { margin-left: auto; }
     main, footer { width: min(42rem, 100% - 40px); margin-inline: auto; }
     main { padding-block: 12vh 40px; }
-    footer { margin-top: auto; padding-block: 24px; border-top: 1px solid currentColor; font-size: 1rem; }
+    footer { margin-top: auto; padding-block: 24px; border-top: 1px solid var(--line-strong); color: var(--ink-faint); font-size: 1rem; }
     h1 { margin: 0 0 16px; }
     a { color: inherit; text-underline-offset: 3px; }
-    footer a { margin-right: 24px; }
+    footer a { margin-right: 22px; }
+    :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   </style>
 </head>
 <body>
+  <header class="site-head">
+    <div class="head-inner">
+      <a class="brand" href="/" aria-label="OpenBikeComputer home">
+        <img class="mark" src="/docs/assets/brand/app-icon.svg" width="30" height="30" alt="" />
+        <span class="name">OpenBikeComputer</span>
+        <span class="short-name" aria-hidden="true">OBC</span>
+      </a>
+      <button class="theme-toggle" id="theme_toggle" type="button" aria-label="Dark mode" aria-pressed="false" hidden>
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+          <path class="moon" d="M20.5 13.2A8.6 8.6 0 0 1 10.8 3.5 8.6 8.6 0 1 0 20.5 13.2Z" />
+          <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+        </svg>
+      </button>
+    </div>
+  </header>
   <main>
     <h1>Page not found</h1>
     <p>This address does not exist. <a href="/">Go to the OpenBikeComputer start page</a>.</p>
