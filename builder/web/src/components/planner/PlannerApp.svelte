@@ -100,7 +100,10 @@
     // The line of the trip or of the drag preview. While a new line is calculated, only the shown line is an earlier one.
     const currentRoute = $derived(session.stale ? undefined : shown.line);
     const visualRoute = $derived(shown.line);
-    const routingStatus = $derived(!hasEndpoints ? 'Choose a start and finish' : session.routeError || 'Calculating route…');
+    // What the empty profile says about a route with a start and a finish.
+    const routingStatus = $derived(session.routeError || 'Calculating route…');
+    // The router works on the line of the trip: the bar under the title row runs.
+    const calculating = $derived(hasEndpoints && !currentRoute && !session.routeError);
     $effect(() => {
         if (fitPlan && currentRoute && map) {
             const id = planId;
@@ -206,7 +209,7 @@
     // The surface that the rider points at in the surface legend, for the map. A legend that leaves the page lights nothing.
     let litSurface = $state<Surface>();
     $effect(() => { if (!visualRoute || !profileOpen) litSurface = undefined; });
-    let sideWidth = $state(360);
+    let sideWidth = $state(404);
     let profileHeight = $state(260);
     let profileOpen = $state(true);
     // The drawer without a profile opens only on request, so it keeps the rider's choice for the route.
@@ -335,7 +338,7 @@
     // The stretch of the week on the shown line, with the suggested nights.
     const weekShown = $derived(week && { ...week, from: days[week.start - 1]?.from ?? 0, to: days[week.end - 1]?.to ?? 1 });
     const focusedDay = $derived(multi && !searching ? days.find(d => d.number === expandedDay) ?? null : null);
-    const itineraryShown = $derived(multi && !!visualRoute && (!!currentRoute || routingStatus === 'Calculating route…'));
+    const itineraryShown = $derived(multi && !!visualRoute && (!!currentRoute || calculating));
     const queryPlan = $derived(searchPlan(trip, view));
     // The slots of the search. The stretch of "Where" is the part of the route that the profile selects and the map
     // shows, as route progress; a stretch of the whole route is none.
@@ -623,7 +626,7 @@
 
     async function save() {
         const name = session.stored ? '' : await ask('save');
-        if (typeof name === 'string') await session.save(name);
+        return typeof name === 'string' && await session.save(name);
     }
 
     async function saveCopy() {
@@ -1243,7 +1246,7 @@
     {:else}
     {#key planId}
     <TripBar
-        {trip} name={session.plan.name} stored={session.stored} changed={session.changed} canSave={session.canSave} ready={session.ready && !session.busy}
+        {trip} name={session.plan.name} stored={session.stored} canSave={session.canSave} ready={session.ready && !session.busy} busy={calculating}
         canUndo={session.canUndo} canRedo={session.canRedo} onUndo={undo} onRedo={redo}
         onSave={save} onRename={renameRoute} more={[
             { label: 'New route', disabled: !trip.points.length, run: newPlan },
@@ -1263,7 +1266,12 @@
         {/if}
         <aside class="planner-pane" aria-label="Trip planning" inert={!session.ready || session.busy}>
             <div class="query-slot" style:display={seamNight !== null ? 'none' : 'contents'}><Query bind:this={searchBox} bind:searchState={searchState} bind:slots={searchSlots} context={searchContext} selection={calloutCoordinate ? { anchor: calloutCoordinate } : undefined} {searching} revision={searchRevision} viewRevision={searchViewRevision} onSearch={() => { searching = true; queryApplyError = ''; }} onClear={clearSearch} onLocation={locate} /></div>
-            {#if !searching && seamNight === null}{#key planId}<RoutePreferences {trip} onChange={edit} />{/key}{/if}
+            {#if !searching && seamNight === null}
+                <div class="settings obc-frame">
+                    {#key planId}<RoutePreferences {trip} onChange={edit} />{/key}
+                    {#if hasEndpoints && !focusedDay}<RouteNotes notes={routeNotes} shown={shownNote} onShow={showNote} />{/if}
+                </div>
+            {/if}
             {#if exploreBack && hasEndpoints && !searching && seamNight === null}
                 <button type="button" class="back-to-routes" onclick={() => router.go(ROUTES.explore, { explore: exploreBack })}><Icon name="back" size={15} />Find another route</button>
             {/if}
@@ -1275,8 +1283,8 @@
                         done={searchDone && sameValue(searchDone.slots, searchSlots) ? searchDone.text : ''} onAct={actOn} onUndo={undoAction} onMore={() => searchBox?.more()} onRetry={() => searchBox?.retry()} onStretch={stretch => searchBox?.setStretch(stretch)} />
                 </div>
             {:else if !hasEndpoints}
-                <div class="start-plan pane-scroll">
-                    <Icon name="route" size={24} />
+                <div class="start-plan obc-empty pane-scroll">
+                    <Icon name="route" size={26} />
                     <h2>{stops.length ? `Choose your ${nextEndpoint}` : 'Where would you like to ride?'}</h2>
                     <p>{stops.length ? `Now set your ${nextEndpoint}.` : 'Click the map or search to set your start.'}</p>
                     {#each stops as { point } (point.id)}
@@ -1286,25 +1294,22 @@
                     {/each}
                 </div>
             {:else}
-                {#if !currentRoute}
+                {#if !currentRoute && session.routeError}
                     <div class="route-status" role="status">
-                        <p>{routingStatus}</p>
-                        {#if routingStatus !== 'Calculating route…'}
-                            {#if session.canUndo}<button type="button" class="obc-key obc-small" onclick={undo}>Undo last change</button>{/if}
-                            <button type="button" class="obc-key obc-small" onclick={() => session.retry()}>Retry routing</button>
-                            <p>Move a point or choose another place in {config.name}.</p>
-                        {/if}
+                        <p>{session.routeError}</p>
+                        {#if session.canUndo}<button type="button" class="obc-key obc-small" onclick={undo}>Undo last change</button>{/if}
+                        <button type="button" class="obc-key obc-small" onclick={() => session.retry()}>Retry routing</button>
+                        <p>Move a point or choose another place in {config.name}.</p>
                     </div>
                 {/if}
                 {#if !focusedDay && seamNight === null}
-                    <RouteNotes notes={routeNotes} shown={shownNote} onShow={showNote} />
                     <!-- The rider's trip, not `planned`: a change must not keep the suggested nights as day ends. -->
                     <div class="trip-settings"><TripRow {trip} line={session.line} onChange={changePlan} onShape={changeShape}
                         onDays={next => { changePlan(next); map?.fitRoute(); }}
                         onLimit={() => notice = `${maxRidingDays} riding days is the most a trip can have`} />
                         {#if multi && trip.days > partDays}<p class="device-parts">Goes to the bike computer in 2 parts</p>{/if}</div>
                 {/if}
-                <div class="pane-scroll" inert={multi && !currentRoute && routingStatus === 'Calculating route…'}>
+                <div class="pane-scroll" inert={multi && calculating}>
                     {#if itineraryShown}
                         <Itinerary
                             bind:this={itinerary} trip={planned} line={visualRoute} {days} {theme} {expandedDay} {nights} {conflicts} {revealId} {hoveredId} onHover={(id) => hoveredId = id}
@@ -1447,16 +1452,18 @@
 </div>
 
 <style>
-    .start-plan { padding: 24px 20px; }
-    .start-plan > :global(svg), .empty-profile :global(svg) { color: var(--ink-soft); }
-    .start-plan h2 { margin: 16px 0 8px; font: 600 20px/1.3 var(--sans); text-wrap: balance; }
-    .start-plan p { margin: 0; color: var(--ink-soft); line-height: 1.6; }
-    .chosen-endpoint { display: flex; width: 100%; align-items: center; gap: 12px; margin-top: 24px; padding: 12px 0; text-align: left; border-block: 1px solid var(--line); }
-    .chosen-endpoint:hover { color: var(--link); }
+    .start-plan { padding: 4px 20px 20px; }
+    .empty-profile :global(svg) { color: var(--ink-soft); }
+    .start-plan h2 { margin: 0; font: 700 19px/1.3 var(--sans); text-wrap: balance; }
+    .start-plan p { margin: 0; color: var(--ink-soft); }
+    .chosen-endpoint { display: flex; width: 100%; align-items: center; gap: 12px; margin-top: 20px; padding: 12px 8px; text-align: left; border-block: 1px solid var(--line); transition: background-color var(--tint) var(--arrive); }
+    .chosen-endpoint:hover { background: var(--tan-1); }
+    .chosen-endpoint > :global(svg) { color: var(--ink-faint); }
     .chosen-endpoint span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
     .chosen-endpoint small, .chosen-endpoint strong { display: block; }
     .chosen-endpoint small { margin-bottom: 4px; color: var(--ink-soft); }
-    .route-status { padding: 8px 16px; color: var(--ink-soft); }
+    .route-status { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 0 16px 14px; color: var(--ink-soft); }
+    .route-status p { margin: 0; }
     .empty-profile { flex: none; display: flex; flex-direction: column; align-items: flex-start; padding: 8px 24px; overflow: hidden; background: var(--panel); }
     .empty-profile div { flex: 1; align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
     .empty-profile p { margin: 12px 0 4px; }
@@ -1475,27 +1482,10 @@
         min-width: 760px;
         min-height: 580px;
     }
-    .planner-shell :global(.planner-chip) {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        /* Room for a label that wraps; a one-line chip stays at the minimum height. */
-        min-height: 32px;
-        padding: 4px 9px 4px 10px;
-        border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
-        color: var(--ink);
-        font: 600 13px var(--sans);
-        cursor: pointer;
-    }
-    .planner-shell :global(.planner-chip:hover) { background: var(--parchment-2); border-color: var(--ink-faint); }
-    .planner-shell :global(.planner-chip > svg:first-child) { color: var(--chip-ink, var(--ink-soft)); }
-    .planner-shell :global(.planner-chip[aria-expanded="true"]) { border-color: var(--ink); }
     main {
         position: relative;
         display: grid;
-        grid-template-columns: var(--side-width) 8px minmax(0, 1fr);
+        grid-template-columns: var(--side-width) 1px minmax(0, 1fr);
         flex: 1;
         min-height: 0;
     }
@@ -1503,12 +1493,12 @@
         display: flex;
         flex-direction: column;
         min-height: 0;
-        background: var(--panel);
+        background: var(--parchment);
     }
-    .trip-settings { padding: 12px 16px; border-top: 1px solid var(--line); }
+    .settings, .trip-settings { flex: none; margin: 0 16px 14px; }
     .device-parts { margin: 8px 0 0; font-size: 13px; color: var(--ink-soft); }
-    .back-to-routes { display: flex; align-items: center; gap: 6px; min-height: 32px; margin: -4px 12px 8px; padding: 0 6px; border-radius: 6px; color: var(--ink-soft); font-size: 13px; text-align: left; }
-    .back-to-routes:hover { background: var(--parchment-2); color: var(--ink); }
+    .back-to-routes { display: flex; align-items: center; gap: 6px; min-height: 32px; margin: -6px 10px 8px; padding: 0 6px; border-radius: var(--radius-control); color: var(--ink-soft); font-size: 13px; text-align: left; transition: background-color var(--tint) var(--arrive); }
+    .back-to-routes:hover { background: var(--tan-1); color: var(--ink); }
     /* The legends, and the date bar of the conditions layer under them. Clear of the map controls column, which reaches the bottom on a
        short map, and of the scale bar. The map reaches the clicks beside a legend. The stack is a container: its width sets the layout of a pill
        (`MapLegends`). */

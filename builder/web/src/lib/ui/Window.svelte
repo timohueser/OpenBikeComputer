@@ -82,7 +82,6 @@
     }
     .large {
         overscroll-behavior: contain;
-        width: min(640px, calc(100vw - 48px));
         max-height: calc(100dvh - 48px);
     }
     .wide {
