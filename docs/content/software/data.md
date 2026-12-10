@@ -20,10 +20,12 @@ rebuilds nothing. A rebuild that gives the same bytes stops there: the layers th
 their keys. The [key contract](src:specs/obc-data-layers.md) defines what a key holds.
 
 A layer is stale for exactly three causes. Its version changed. It reads another version of a
-source: one that an update names, or one that a person prepared. Or an input changed, such as a
-layer or a source that it reads, or its options. `obc data` gives one cause per layer, such as
-`format 19 → 20: readers need new data` or `follows device/map`. To see a code change without a
-version change, name the layer: `obc data update local --only device/terrain` builds it again. The layers that read it build again
+source, which moves only on purpose: an update names it, a person prepares a newer version or takes
+the newest with `obc data source refresh`, or `data/sources.toml` moves the first version that a
+target reads. Or an input changed, such as a layer or a source that it reads, or its options.
+`obc data` gives one cause per layer, such as `format 19 → 20: readers need new data` or
+`follows device/map`. To see a code change without a version change, name the layer:
+`obc data update local --only device/terrain` builds it again. The layers that read it build again
 only when its bytes change.
 
 ## Shared landmark and peak content
@@ -63,7 +65,7 @@ An update compares the steps of now with the serving release. It bakes only the 
 keeps every other output by reference. A kept output is read from the files of the release, not
 from the local store, so two machines that update the same target agree on the bytes. The
 settings stay in the release: the next update keeps the region, the layers and the source versions
-that the last one used, until it names another version.
+that the last one used, until a source moves on purpose.
 
 The switch is one conditional write of `release.json`, before the pointers change. The release
 that served becomes the rollback. A stopped update leaves the target on its serving release, and
