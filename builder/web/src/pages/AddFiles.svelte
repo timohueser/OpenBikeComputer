@@ -229,8 +229,12 @@
     /** The length of a ride or a planned route, and the day of a ride. */
     const factsOf = (file: Found & { kind: 'ride' | 'route' }) => file.kind === 'ride'
         ? `${formatDistance(file.ride.summary.lengthM)} · ${dayText(file.ride.summary.start * 1000)}` : formatDistance(file.lengthM);
-    /** A file with times can be a ride or a planned route; the other form of a file with none cannot be chosen. */
-    const forms = (file: Found & { kind: 'ride' | 'route' }) => FORMS.map(form => ({ ...form, disabled: form.value !== file.kind && !file.other }));
+    /** A file with times can be a ride or a planned route; the other form of a file with none cannot be chosen. No form can be
+     * while the files are read or added, nor once the file is written. */
+    const forms = (file: Found & { kind: 'ride' | 'route' }) => {
+        const fixed = phase === 'reading' || phase === 'adding' || done.has(file);
+        return FORMS.map(form => ({ ...form, disabled: fixed || form.value !== file.kind && !file.other }));
+    };
 </script>
 
 <Window title="Add files" {onClose}>
@@ -279,7 +283,7 @@
                                 {#if file.kind === 'ride' || file.kind === 'route'}
                                     <span class="file"><b title={file.file}>{file.name}</b><span class="facts">{factsOf(file)}</span></span>
                                     <Segmented compact label={`${file.name}: ride or planned route`} options={forms(file)} value={file.kind}
-                                        onChange={kind => { if (kind !== file.kind && (phase === 'read' || phase === 'matching') && !done.has(file)) void swap(i); }} />
+                                        onChange={kind => { if (kind !== file.kind) void swap(i); }} />
                                 {:else if file.kind === 'photo'}
                                     {@const match = photoSearches.get(file)?.match}
                                     <span class="file"><b title={file.file}>{file.name}</b><span class="facts">{match ? `photo of ${match.ride.record.name}` : phase === 'matching' ? 'matching…' : 'fits no ride'}</span></span>

@@ -1,12 +1,15 @@
 <script module lang="ts">
-    /** Arrow keys choose the next or previous radio of a radio group, or tab of a tab list, wrapping at the ends, and focus it. */
+    /** Arrow keys choose the next or previous radio of a radio group, or tab of a tab list, wrapping at the ends and stepping
+     * past one that is off, and focus it. */
     export function radioKey(event: KeyboardEvent, index: number, count: number, choose: (index: number) => void): void {
         const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
         if (!step) return;
         event.preventDefault();
-        const next = (index + step + count) % count;
+        const keys = (event.currentTarget as HTMLElement).closest('[role="radiogroup"], [role="tablist"]')?.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"]');
+        let next = (index + step + count) % count;
+        while (next !== index && keys?.[next]?.matches(':disabled')) next = (next + step + count) % count;
         choose(next);
-        (event.currentTarget as HTMLElement).closest('[role="radiogroup"], [role="tablist"]')?.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"]')[next]?.focus();
+        keys?.[next]?.focus();
     }
 </script>
 
