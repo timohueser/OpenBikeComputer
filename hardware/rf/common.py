@@ -13,6 +13,7 @@ import time
 
 import numpy as np
 from CSXCAD import ContinuousStructure
+from CSXCAD.CSProperties import CSPropLumpedElement, CSPropMetal
 from openEMS import openEMS
 from openEMS.physical_constants import C0, EPS0, Z0 as FREE_SPACE
 
@@ -101,6 +102,18 @@ def mesh(fdtd, csx, f_lo, f_hi, antenna_metal, fine, fine_lines, hull_lines, mid
         lines = grid.GetLines(axis)
         grid.AddLine(axis, [lines[0] - air, lines[-1] + air])
         grid.SmoothMeshLines(axis, coarse, 1.3)
+    # The solver leaves out a sheet or a wire that lies between grid lines, and the merging and
+    # smoothing above move lines: each flat side of a box of metal or of a lumped part goes onto
+    # the nearest line.
+    lines = [np.array(grid.GetLines(axis)) for axis in "xyz"]
+    for prop in csx.GetAllProperties():
+        if isinstance(prop, (CSPropMetal, CSPropLumpedElement)):
+            for box in (p for p in prop.GetAllPrimitives() if p.GetTypeName() == "Box"):
+                start, stop = list(box.GetStart()), list(box.GetStop())
+                for axis in (a for a in range(3) if start[a] == stop[a]):
+                    start[axis] = stop[axis] = float(lines[axis][np.abs(lines[axis] - start[axis]).argmin()])
+                box.SetStart(start)
+                box.SetStop(stop)
     return grid
 
 

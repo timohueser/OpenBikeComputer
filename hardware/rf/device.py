@@ -8,7 +8,8 @@ data sheets, part names and the owner. Each unknown is an option with a range (`
 Thin conductors are drawn here as sheets and lines along the route of their body in the export,
 because a mesh 0.1 mm thick falls between the grid lines: the display's metal layer, the cables,
 the battery's wires and its protection board. A conductor reaches the board through a metal block
-in the place of its connector.
+in the place of its connector. The grid puts each sheet on its nearest line, so a gap narrower
+than a cell closes: the cables under the board touch its ground along their run.
 
 Stand-ins for shapes the export lacks or draws too finely for the grid: the coil springs of the
 buttons are solid cylinders, the USB socket is a box, the holder on the bike is a cylinder and the
@@ -106,20 +107,26 @@ BATTERY = [
     (5.3, -22.1, -11.3, 9.3, -19.5, -11.3),
     (-15.0, -24.0, -11.3, 15.0, -20.4, -11.3),              # the protection board
 ]
-BATTERY_LEADS = [
-    (-12.5, -23.0, -11.3, -12.5, -23.0, -7.5),
-    (-12.5, -23.0, -7.5, -12.5, 0.6, -7.5),                 # along the side of the cell
-    (-12.5, 0.6, -7.5, -2.3, 0.6, -7.5),
-    (-2.3, 0.6, -7.5, -2.3, 0.6, BACK),                     # the plug in J4
-]
+# The plugs of the flex (J3) and of the battery (J4) as drawn, and moved for an antenna that needs
+# the bottom strip: J3's pins end at the strip's edge, and J4 sits on the back above the ground edge.
+J3 = {"drawn": (-12.35, -28.75, -8.55, -20.75), "moved": (-15.85, -26.0, -12.5, -18.0)}
+BATTERY_LEADS = {
+    "drawn": [
+        (-12.5, -23.0, -11.3, -12.5, -23.0, -7.5),
+        (-12.5, -23.0, -7.5, -12.5, 0.6, -7.5),             # along the side of the cell
+        (-12.5, 0.6, -7.5, -2.3, 0.6, -7.5),
+        (-2.3, 0.6, -7.5, -2.3, 0.6, BACK)],                # the plug in J4
+    "moved": [
+        (-12.5, -20.5, -11.3, -12.5, -20.5, -7.5),
+        (-12.5, -20.5, -7.5, 7.25, -20.5, -7.5),            # along the lower end of the cell, over ground
+        (7.25, -20.5, -7.5, 7.25, -15.4, -7.5),
+        (7.25, -15.4, -7.5, 7.25, -15.4, BACK)],            # the plug in J4
+}
 USB_PARTS = [
     (-5.0, -33.7, -10.95, 5.0, -25.94, -5.74),              # the socket's shell, on the USB board's ground
     (-12.25, -27.4, -10.48, -18.2, -23.0, -10.48),          # the flex, from its connector
-    (-18.2, -27.4, -10.48, -18.2, -23.0, -3.35),            # up outside the board's left edge
 ]
-FLEX_Y, FLEX_Z = (-27.4, -23.0), -3.35                      # the flex over the board, into J3 from the left
-# J3 as drawn, and moved up and out of the bottom strip for an antenna that needs the strip.
-J3 = {"drawn": (-12.35, -28.75, -8.55, -20.75), "moved": (-16.85, -26.0, -13.05, -18.0)}
+FLEX_Y, FLEX_Z = (-27.4, -23.0), -3.35                      # the flex under the board, and its height over it
 LINK = 0.6                      # the flex's last piece before J3, which "link" makes metal, parts or a gap
 # The chosen parts (Coilcraft 0603DC-47N twice, Wuerth 744233900) side by side, as one resistor,
 # coil and capacitor fitted over 1.1 to 1.7 GHz; at 2.4 GHz the fit is about 10 % off.
@@ -170,19 +177,21 @@ def _boxes(material, boxes, back, front, priority):
         material.AddBox([x0, y0, faces.get(z0, z0)], [x1, y1, faces.get(z1, z1)], priority=priority)
 
 
-def add(csx, chosen, f_ref, back, front, clear=None, j3="drawn"):
+def add(csx, chosen, f_ref, back, front, clear=None, places="drawn"):
     """Puts the device's bodies into a model and returns grid lines (xs, ys, zs) at their faces.
     The lines of every body of the export come back whatever is chosen, so that the variants
     share one grid; the holder, the handlebar and the hand add theirs only when present. Metal
     parts that would reach into the rectangle `clear` (x0, y0, x1, y1) of a board are left out.
-    `j3` names the place of the flex connector (`J3`)."""
+    `places` names where the plugs of the flex and the battery sit (`J3`, `BATTERY_LEADS`)."""
     bodies = _manifest()
     lines = [[], [], []]
-    j3x0, j3y0, j3x1, j3y1 = J3[j3]
-    link_y = (max(FLEX_Y[0], j3y0), min(FLEX_Y[1], j3y1))
-    flex = [(-18.2, FLEX_Y[0], FLEX_Z, j3x0 - LINK, FLEX_Y[1], FLEX_Z), (j3x0, j3y0, FRONT, j3x1, j3y1, FLEX_Z)]
-    # The link's two ends stay on the grid, or a coarse cell would close or lose its gap.
-    forced = [j3x0 - LINK, j3x0]
+    j3x0, j3y0, j3x1, j3y1 = J3[places]
+    leads = BATTERY_LEADS[places]
+    # The flex rises outside the board's left edge and turns sideways there, into J3's band.
+    middle, half = (j3y0 + j3y1) / 2, (FLEX_Y[1] - FLEX_Y[0]) / 2
+    band = (middle - half, middle + half)
+    flex = [(-18.2, min(FLEX_Y[0], band[0]), -10.48, -18.2, max(FLEX_Y[1], band[1]), FLEX_Z),
+            (-18.2, band[0], FLEX_Z, j3x0 - LINK, band[1], FLEX_Z), (j3x0, j3y0, FRONT, j3x1, j3y1, FLEX_Z)]
 
     def stl(material, names, priority):
         for name in names:
@@ -197,7 +206,7 @@ def add(csx, chosen, f_ref, back, front, clear=None, j3="drawn"):
         lo, hi = np.array(bodies[name]["min"]), np.array(bodies[name]["max"])
         for axis in range(3):
             lines[axis].append(float((lo[axis] + hi[axis]) / 2))
-    for x0, y0, z0, x1, y1, z1 in DISPLAY_CABLE + BACKLIGHT + [REFLECTOR] + BATTERY + BATTERY_LEADS + USB_PARTS + flex + [USB_TRACK]:
+    for x0, y0, z0, x1, y1, z1 in DISPLAY_CABLE + BACKLIGHT + [REFLECTOR] + BATTERY + leads + USB_PARTS + flex + [USB_TRACK]:
         lines[0] += [x0, x1]
         lines[1] += [y0, y1]
         lines[2] += [z for z in (z0, z1) if z not in (BACK, FRONT)]
@@ -227,7 +236,7 @@ def add(csx, chosen, f_ref, back, front, clear=None, j3="drawn"):
     if chosen["battery"] != "off":
         stl(metal, ["battery_cell_pouch_body"], METAL_OVER)
         stl(_dielectric(csx, "tape", FILM, f_ref), ["battery_kapton_tape"], -3)
-        _boxes(metal, BATTERY + (BATTERY_LEADS if chosen["battery"] == "leads" else []), back, front, METAL_OVER)
+        _boxes(metal, BATTERY + (leads if chosen["battery"] == "leads" else []), back, front, METAL_OVER)
     if chosen["metal"] == "on":
         stl(metal, [n for n in METAL if not _overlaps(bodies[n], clear)], METAL_OVER)
         for name in SPRINGS:
@@ -236,7 +245,7 @@ def add(csx, chosen, f_ref, back, front, clear=None, j3="drawn"):
     if chosen["usb"] != "off":
         stl(metal, USB, METAL_OVER)
         _boxes(metal, USB_PARTS + flex, back, front, METAL_OVER)
-        link = ([j3x0 - LINK, link_y[0], FLEX_Z], [j3x0, link_y[1], FLEX_Z])
+        link = ([j3x0 - LINK, band[0], FLEX_Z], [j3x0, band[1], FLEX_Z])
         if chosen["link"] == "metal":
             metal.AddBox(*link, priority=METAL_OVER)
         elif chosen["link"] == "coils":
@@ -275,10 +284,10 @@ def add(csx, chosen, f_ref, back, front, clear=None, j3="drawn"):
 
     # Lines closer than half a millimetre would only make small cells away from the antenna.
     thinned = []
-    for axis, must in zip(lines, (forced, [], [])):
-        keep = list(must)
+    for axis in lines:
+        keep = []
         for line in sorted(axis):
-            if all(abs(line - kept) >= 0.5 for kept in keep):
+            if not keep or line - keep[-1] >= 0.5:
                 keep.append(line)
-        thinned.append(sorted(keep))
+        thinned.append(keep)
     return thinned

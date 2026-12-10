@@ -116,11 +116,11 @@ def rectangle(x0, y0, x1, y1):
     return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 
 
-def with_device(csx, chosen, f_ref, hull, clear=None, j3="drawn"):
+def with_device(csx, chosen, f_ref, hull, clear=None, places="drawn"):
     """The grid lines of the board and, with `chosen` options, the device around it."""
     if chosen is None:
         return hull
-    return [h + d for h, d in zip(hull, device.add(csx, chosen, f_ref, BACK, FRONT, clear, j3))]
+    return [h + d for h, d in zip(hull, device.add(csx, chosen, f_ref, BACK, FRONT, clear, places))]
 
 
 def laminate(chosen):
