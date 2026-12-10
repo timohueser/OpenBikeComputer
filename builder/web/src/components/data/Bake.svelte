@@ -50,7 +50,8 @@
         route.area ? (route.area.flag === "--box" ? "A box on the map" : nameOf(route.area.value, areas.output)) : "",
     );
     const chosen = $derived(CONTENTS.filter((content) => route.on.includes(content.id)).map((content) => content.title));
-    const destinations = $derived(status?.targets ?? []);
+    // The page bakes this computer and publishes production; the tune's folders are not its.
+    const destinations = $derived(status?.targets.filter((at) => at.target === "local" || at.target === "prod") ?? []);
     const where = (kind: string) => (kind === "r2" ? "Production" : "This computer");
     // Another run holds the lock of the destination: its bake shows here.
     const busy = $derived(target?.lock && !target.lock.ended ? target.lock.run : null);

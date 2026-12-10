@@ -570,8 +570,8 @@ mod tests {
         assert_eq!(targets["prod"], Target::R2(prod));
         assert_eq!(targets["local"], Target::Dir(beside.join("local")), "beside the store");
         let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let device = ["prod", "local", "local-2"].map(|name| needs_device(&repository, name));
-        assert_eq!(device, [true, false, false], "the tune slots may publish the planner catalogue alone");
+        let device = ["prod", "local", "tune-1", "tune-2"].map(|name| needs_device(&repository, name));
+        assert_eq!(device, [true, false, false, false], "a folder may hold the planner catalogue alone");
         let r2 = "kind = \"r2\"\npublic = \"https://maps.example\"\nbucket = \"maps\"\n";
         let folder = parse(&format!("[t]\n{r2}prefix = \"test/run-1\"\n"), None);
         let test =

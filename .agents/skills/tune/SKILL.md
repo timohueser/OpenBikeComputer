@@ -39,7 +39,7 @@ pack does.
 
 1. **Boxes.** Each spot needs baked data around it. A region without boxes gets one box per spot
    (join spots that are near), sized as the boxes of the other regions are. Bake a box to the
-   target that `OBC_TUNE_TARGET` names (`local` without it), with what TrailView draws and
+   target that `OBC_TUNE_TARGET` names (`tune-1` without it), with what TrailView draws and
    without the device maps:
 
    ```sh
