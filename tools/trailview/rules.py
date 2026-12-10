@@ -521,9 +521,9 @@ def region_ids(ruleset):
 
 
 def numbered(ruleset):
-    """The ids of `ids.json`, each its [region, place], or None where the ruleset no longer names it."""
-    named = region_ids(ruleset)
-    return [pair if pair in named else None for pair in ruleset["ids"]]
+    """The ids of `ids.json`, each its [region, place], or None where its region is gone. A place
+    that its region no longer names keeps its id: its texels take the region's values for "*"."""
+    return [pair if pair[0] in ruleset["regions"] else None for pair in ruleset["ids"]]
 
 
 def id_problems(ruleset):

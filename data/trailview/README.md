@@ -31,7 +31,8 @@ uv run --locked --group trailview python -m tools.trailview.rules
   that its pack's `style` or a value by place of its look names. A new region or place appends its
   id to `ids.json`, as the check says; the region tiles of other regions keep their bytes. Append
   only: a renamed region takes a new id, and the old one stays unused. `obc tune scope` and CI
-  refuse a moved id. One byte holds 255 ids, unused ones included.
+  refuse a moved id. One byte holds 255 ids, unused ones included, and a subregion takes one for
+  each place that it inherits.
 - A pack names the engine's models (`builder/web/src/lib/trailview/models/trees/` and `plants/`).
   A new species in a pack needs its model there, or the check fails. A pack holds 32 tree species,
   16 shrubs and 16 ground plants at most, and `styles/` 63 house styles.

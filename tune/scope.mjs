@@ -27,7 +27,7 @@ export function check(base = 'origin/develop') {
     const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
     const branch = process.env.GITHUB_HEAD_REF || git('rev-parse', '--abbrev-ref', 'HEAD');
     const from = git('merge-base', base, 'HEAD');
-    const ids = commit => (git('ls-tree', '--name-only', commit, '--', IDS) ? JSON.parse(git('show', `${commit}:${IDS}`)).ids : []);
+    const ids = commit => (git('ls-tree', '--full-tree', '--name-only', commit, '--', IDS) ? JSON.parse(git('show', `${commit}:${IDS}`)).ids : []);
     return [...outside(branch, git('diff', '--name-only', from, 'HEAD').split('\n').filter(Boolean)),
         ...moved(ids(from), ids('HEAD')).map(id => `${IDS}: region id ${id} moved; append a new id instead`)];
 }

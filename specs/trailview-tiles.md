@@ -228,7 +228,7 @@ the ground bake.
 | --- | --- |
 | `format` | `3` |
 | `materials` | `materials.json` as it is |
-| `ids` | Each region id as `[region, place]`, or null where no region holds it now. The index is the region id. A region has an id for `"*"` and one for each country or subdivision that a value by place of the region names. `data/trailview/ids.json` gives each its id for good: a new region or place appends an id, and an id that the ruleset no longer names stays, as null here |
+| `ids` | Each region id as `[region, place]`, or null where its region is gone. The index is the region id. A region has an id for `"*"` and one for each country or subdivision that a value by place of the region names. `data/trailview/ids.json` gives each its id for good: a new region or place appends an id, and an id stays when the ruleset no longer names it, as null once its region is gone |
 | `regions` | The files of `regions/` by name |
 | `packs`, `styles` | The files of `packs/` and `styles/` by name |
 

@@ -114,9 +114,10 @@ class RulesetTest(unittest.TestCase):
         ruleset["ids"] = ruleset["ids"] + [["gone", "last"]]
         self.assertIn("ids.json: 256 region ids, more than the 255 that one byte of the region tiles holds", rules.validate(ruleset))
 
-    def test_a_renamed_region_takes_a_new_id_at_the_end_and_its_old_id_stays_unused(self):
+    def test_a_renamed_region_takes_a_new_id_at_the_end_its_old_id_stays_unused_and_a_dropped_place_keeps_its_id(self):
         ruleset = copy.deepcopy(RULESET)
         ruleset["regions"]["celtic.coast"] = ruleset["regions"].pop("celtic.irish-coast")
+        del ruleset["packs"]["alps"]["style"]["at"]
         self.assertEqual(rules.validate(ruleset), ['regions/celtic.coast.json: celtic.coast * has no region id: append ["celtic.coast","*"] to ids.json'])
         ruleset["ids"].append(["celtic.coast", "*"])
         self.assertEqual(rules.validate(ruleset), [])

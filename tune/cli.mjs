@@ -141,7 +141,7 @@ const commands = {
     async scope({ positionals: [base] }) {
         const { check } = await import('./scope.mjs');
         const problems = check(base);
-        if (problems.length) throw new Failure(`this branch changes files outside its region, or moves a region id:\n${problems.join('\n')}\nMove such files to a task of their own.`);
+        if (problems.length) throw new Failure(`this branch changes files outside its region, or moves a region id:\n${problems.join('\n')}\nMove the files of another region to a task of their own, and append new region ids.`);
     },
 
     shoot: async args => (await import('./shoot.mjs')).shoot(args),

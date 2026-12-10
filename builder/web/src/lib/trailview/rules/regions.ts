@@ -1,7 +1,7 @@
 /**
  * The regions of `rules.json` (specs/trailview-tiles.md#rules), resolved as the prototype's
  * `regions.ts` resolves them. A region id is its index in `ids`, as the region tiles hold it: a
- * region and the place whose values it takes, or null where no region holds the id.
+ * region and the place whose values it takes, or null where its region is gone.
  */
 
 export type Season = 'winter' | 'spring' | 'summer' | 'autumn';
@@ -226,7 +226,7 @@ export function rulesOf(json: {
         const { style, houses } = inherited(json.packs, pack), own = Math.max(0, names.indexOf(local(style, place) as string));
         return [own, typeof houses === 'string' ? Math.max(0, names.indexOf(houses)) : own];
     };
-    // An id that no region holds draws as world, as an id past the table does (stream/ground-pages.ts).
+    // An id whose region is gone draws as world, as an id past the table does (stream/ground-pages.ts).
     const regions = json.ids.map((pair): Region => {
         const [id, place] = pair ?? ['world', '*'];
         const chain = [id];
