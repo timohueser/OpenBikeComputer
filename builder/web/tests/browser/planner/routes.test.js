@@ -166,7 +166,8 @@ test('the Routes page with a selected route, at the width of a computer and of a
   await page.evaluate(() => document.fonts.ready);
   for (const width of [1440, 1024, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 1100 });
-    await expect.poll(() => misplaced(page, width), { message: `parts out of place at ${width} px` }).toEqual([]);
+    // Soft, so that a failure shows the parts of every width.
+    await expect.soft.poll(() => misplaced(page, width), { message: `parts out of place at ${width} px` }).toEqual([]);
   }
   // In a low window, the picture of the card is lower, so the card holds it.
   await page.setViewportSize({ width: 1440, height: 320 });

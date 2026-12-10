@@ -193,9 +193,9 @@
                 onChange={next => { keep(); location.hash = next === 'ridden' ? `${ROUTES.routes}/ridden` : ROUTES.routes; }} />
         {/if}
     {/snippet}
-    {#snippet actions()}
-        <button type="button" class="obc-key" onclick={() => adding = true}><Icon name="upload" size={18} />Add files</button>
-        {#if !ridden}<a class="obc-key obc-amber" href={`${ROUTES.planner}/new`}><Icon name="plus" size={18} />New route</a>{/if}
+    {#snippet actions(small: boolean)}
+        <button type="button" class="obc-key" class:obc-small={small} onclick={() => adding = true}><Icon name="upload" size={small ? 15 : 18} />Add files</button>
+        {#if !ridden}<a class="obc-key obc-amber" class:obc-small={small} href={`${ROUTES.planner}/new`}><Icon name="plus" size={small ? 15 : 18} />New route</a>{/if}
     {/snippet}
     {#snippet list()}
         {#if !listed}
