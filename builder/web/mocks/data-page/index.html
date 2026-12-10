@@ -1,0 +1,1123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data page mocks</title>
+<style>
+@font-face {
+    font-family: "Atkinson";
+    src: url("../../../../docs/assets/fonts/atkinson-hyperlegible-next-latin.woff2") format("woff2");
+    font-weight: 200 800;
+}
+@font-face {
+    font-family: "Atkinson Mono";
+    src: url("../../../../docs/assets/fonts/atkinson-hyperlegible-mono-latin.woff2") format("woff2");
+    font-weight: 200 800;
+}
+/* The tokens of docs/assets/theme.css and src/styles/data.css, light theme. */
+:root {
+    --parchment: #f4f2eb;
+    --parchment-2: #e7ecdf;
+    --parchment-3: #d6d5c8;
+    --panel: #fff;
+    --line: rgba(92, 90, 46, 0.16);
+    --line-strong: rgba(92, 90, 46, 0.32);
+    --ink: #1c1b14;
+    --ink-soft: #5c5a2e;
+    --ink-faint: #676443;
+    --amber: #f4a81d;
+    --on-amber: #1c1b14;
+    --forest: #a4501e;
+    --link: var(--forest);
+    --ready: #2e6b4a;
+    --running: #2f5d86;
+    --missing: #a3301f;
+    --stale: #8a4a00;
+    --warn: color-mix(in srgb, var(--amber) 14%, var(--panel));
+    --sans: "Atkinson", system-ui, sans-serif;
+    --mono: "Atkinson Mono", ui-monospace, monospace;
+    /* The walk-through's own colour: a click mark. No control of the page has it. */
+    --mark: #cc2a93;
+}
+* { box-sizing: border-box; }
+::selection { background: var(--parchment-3); color: var(--ink); }
+body {
+    margin: 0;
+    background: #e2e0d6;
+    color: var(--ink);
+    font: 14px/20px var(--sans);
+    -webkit-font-smoothing: antialiased;
+}
+button, input { font: inherit; color: inherit; }
+code, .mono { font-family: var(--mono); font-size: 12.5px; }
+
+/* The walk-through document. */
+.doc { width: 1320px; margin: 0 auto; padding: 40px 20px 80px; }
+.doc > header { max-width: 820px; margin-bottom: 40px; }
+.doc h1.doc-title { margin: 0 0 8px; font-size: 30px; line-height: 36px; letter-spacing: -0.02em; }
+.doc .lede { margin: 0; font-size: 16px; line-height: 24px; color: var(--ink-soft); }
+.doc section.part { margin-top: 56px; }
+.doc section.part > h2 { margin: 0 0 6px; font-size: 22px; line-height: 28px; letter-spacing: -0.01em; }
+.doc .must { margin: 0 0 20px; max-width: 820px; color: var(--ink-soft); font-size: 15px; line-height: 22px; }
+.doc .shot { margin: 28px 0 0; }
+.doc .shot > figcaption { max-width: 860px; margin-bottom: 12px; font-size: 15px; line-height: 22px; }
+.doc .shot > figcaption b.n { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 8px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 12px; }
+.doc .shot > figcaption em { font-style: normal; font-weight: 700; }
+
+.frame {
+    position: relative;
+    width: 1280px;
+    overflow: hidden;
+    background: var(--parchment);
+    border: 1px solid var(--line-strong);
+    border-radius: 12px;
+    box-shadow: 0 10px 30px rgb(28 27 20 / 0.16);
+}
+.frame.crop::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 48px;
+    background: linear-gradient(transparent, var(--parchment));
+    pointer-events: none;
+}
+.mark {
+    position: absolute;
+    z-index: 5;
+    border: 3px solid var(--mark);
+    border-radius: 10px;
+    box-shadow: 0 0 0 5px rgb(204 42 147 / 0.18);
+    pointer-events: none;
+}
+.mark span {
+    position: absolute;
+    top: -13px;
+    right: -10px;
+    padding: 0 8px;
+    background: var(--mark);
+    color: #fff;
+    border-radius: 999px;
+    font-size: 12px;
+    line-height: 22px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+/* The page. */
+.site {
+    display: flex;
+    align-items: center;
+    gap: 28px;
+    height: 48px;
+    padding: 0 20px;
+    background: #2a2923;
+    color: #fff;
+}
+.brand { display: flex; align-items: center; gap: 10px; font: 700 16px var(--mono); }
+.brand svg { width: 28px; height: 28px; border-radius: 6px; }
+.site nav { display: flex; align-self: stretch; gap: 26px; font-size: 14px; }
+.site nav a { display: flex; align-items: center; border-block: 3px solid transparent; color: inherit; text-decoration: none; }
+.site nav a[aria-current="page"] { font-weight: 700; border-bottom-color: var(--amber); }
+.site .grow { flex: 1; }
+.site .chip { text-decoration: none; display: inline-flex; align-items: center; gap: 8px; color: #b9d6f2; font-weight: 600; font-size: 13px; }
+.site .free { color: rgb(255 255 255 / 0.72); font-size: 13px; }
+.site .theme { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; background: none; border: 0; color: inherit; }
+.pulse { width: 8px; height: 8px; border-radius: 999px; background: currentColor; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 30%, transparent); }
+
+main { display: flex; flex-direction: column; gap: 16px; padding: 24px 20px 40px; }
+main a { color: var(--link); text-underline-offset: 3px; }
+main h1 { margin: 0; font-size: 22px; line-height: 28px; font-weight: 700; }
+main h2 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 650; }
+main h3 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 650; }
+main p { margin: 0; }
+.title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.grow { flex: 1; }
+.card { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 18px 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.soft { color: var(--ink-soft); }
+.small { font-size: 13px; }
+.ready { color: var(--ready); }
+.missing { color: var(--missing); }
+.stale { color: var(--stale); }
+.running { color: var(--running); }
+.i { flex: none; vertical-align: -3px; }
+button, .button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    min-height: 36px; padding: 0 14px;
+    background: var(--panel); color: var(--ink);
+    border: 1px solid var(--line-strong); border-radius: 6px;
+    font-weight: 600; white-space: nowrap; cursor: pointer;
+}
+button.primary { background: var(--amber); border-color: var(--amber); color: var(--on-amber); }
+button.danger { color: var(--missing); border-color: color-mix(in srgb, var(--missing) 55%, transparent); }
+button.quiet { min-height: 30px; padding: 0 10px; font-weight: 500; }
+button.icon { width: 30px; min-height: 30px; padding: 0; color: var(--ink-soft); }
+button:disabled { opacity: 0.4; cursor: default; }
+.buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.segmented { display: inline-flex; padding: 2px; background: var(--parchment-2); border: 1px solid var(--line); border-radius: 8px; }
+.segmented button { min-height: 30px; padding: 0 12px; background: transparent; border: 0; border-radius: 6px; font-weight: 500; color: var(--ink-soft); }
+.segmented button[aria-pressed="true"] { background: var(--panel); color: var(--ink); font-weight: 650; box-shadow: 0 1px 3px rgb(28 27 20 / 0.14); }
+.segmented b { margin-left: 6px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.warn { background: var(--warn); border: 1px solid color-mix(in srgb, var(--stale) 45%, transparent); border-radius: 8px; }
+input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--forest); flex: none; }
+
+/* A field to choose an area: the field of today's Bake screen. */
+.combo { position: relative; display: flex; align-items: center; gap: 8px; width: 340px; min-height: 40px; padding: 0 12px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 8px; color: var(--ink-soft); }
+.combo.filled { color: var(--ink); font-weight: 600; }
+.combo.typing { border-color: var(--forest); box-shadow: 0 0 0 2px color-mix(in srgb, var(--forest) 22%, transparent); color: var(--ink); }
+.combo .caret { width: 1.5px; height: 18px; margin-left: -6px; background: var(--ink); }
+.combo .chev { margin-left: auto; color: var(--ink-soft); }
+.listbox { position: absolute; top: calc(100% + 6px); left: -1px; right: -1px; z-index: 3; margin: 0; padding: 6px; list-style: none; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 6px 18px rgb(28 27 20 / 0.12); font-weight: 400; color: var(--ink); }
+.listbox li { display: flex; flex-direction: column; padding: 7px 10px; border-radius: 6px; }
+.listbox li.on { background: var(--parchment-2); }
+.listbox li .soft { font-size: 12.5px; line-height: 18px; }
+
+/* The setup notice: only while something is missing. */
+.notice { padding: 14px 18px; }
+.notice-head { display: flex; align-items: center; gap: 10px; }
+.notice-head .i { color: var(--stale); }
+.notice ul { margin: 10px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 14px; align-items: center; }
+.notice li { display: contents; }
+.notice code { padding: 5px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+
+/* Data */
+.summary { display: flex; flex-direction: row; align-items: center; gap: 20px; }
+.summary p { font-size: 15px; line-height: 22px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 9px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+th { font-size: 12px; font-weight: 650; color: var(--ink-soft); }
+tr:last-child td { border-bottom: 0; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+td .id { display: block; font-family: var(--mono); font-size: 12px; color: var(--ink-soft); }
+td .note { display: block; margin-top: 2px; font-size: 13px; line-height: 18px; }
+td.act { width: 210px; }
+td.act .buttons { gap: 4px 10px; }
+td.act .soft { font-size: 13px; }
+.state { display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; border: 1px solid color-mix(in srgb, var(--tone) 45%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--tone) 12%, var(--panel)); color: var(--tone); font-size: 12px; line-height: 20px; font-weight: 650; white-space: nowrap; }
+.state[data-s="disk"] { --tone: var(--ready); }
+.state[data-s="missing"] { --tone: var(--missing); border-style: dashed; }
+.state[data-s="running"] { --tone: var(--running); }
+.state[data-s="running"]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.bar { height: 6px; overflow: hidden; background: var(--parchment-2); border-radius: 3px; }
+.bar i { display: block; height: 100%; background: var(--running); border-radius: 3px; }
+.bar.done i { background: var(--ready); }
+.progress { display: flex; flex-direction: column; gap: 4px; min-width: 150px; }
+.table-head { display: flex; align-items: center; gap: 16px; }
+.list { margin: 0; padding: 0; list-style: none; }
+.plain td { padding: 7px 0; padding-right: 20px; border: 0; }
+.plain td:last-child { padding-right: 0; }
+
+/* Bake */
+.banner { flex-direction: row; align-items: center; gap: 20px; border-color: color-mix(in srgb, var(--amber) 70%, transparent); background: color-mix(in srgb, var(--amber) 9%, var(--panel)); }
+.banner p { max-width: 820px; }
+.steps { margin: 0; padding: 0; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.step { padding: 16px 20px; border-top: 1px solid var(--line); }
+.step:first-child { border-top: 0; }
+.step-head { display: flex; align-items: center; gap: 12px; min-height: 36px; }
+.step-head .n { display: grid; place-items: center; width: 26px; height: 26px; border: 1.5px solid var(--ink-faint); border-radius: 50%; color: var(--ink-soft); font-size: 13px; font-weight: 650; flex: none; }
+.step[data-s="now"] .n { background: var(--amber); border-color: var(--amber); color: var(--on-amber); }
+.step[data-s="done"] .n { background: var(--ready); border-color: var(--ready); color: #fff; }
+.step[data-s="later"] h2 { color: var(--ink-soft); }
+.step-head .sum { color: var(--ink-soft); }
+.step-body { display: flex; flex-direction: column; gap: 16px; margin: 16px 0 4px 38px; }
+.area-grid { display: grid; grid-template-columns: 340px 1fr; gap: 20px; }
+.saved { margin: 8px 0 0; padding: 6px; list-style: none; border: 1px solid var(--line); border-radius: 8px; }
+.saved li { display: flex; flex-direction: column; padding: 8px 10px; border-radius: 6px; }
+.saved li.on { background: var(--parchment-2); }
+.saved li .soft { font-size: 12.5px; line-height: 18px; }
+.map { display: grid; place-items: center; min-height: 300px; border: 1px dashed var(--line-strong); border-radius: 8px; background: #e9eee2; color: var(--ink-soft); text-align: center; }
+.contents { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.content { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; }
+.content.on { border-color: color-mix(in srgb, var(--forest) 45%, transparent); background: color-mix(in srgb, var(--amber) 6%, var(--panel)); }
+.content .top { display: flex; align-items: center; gap: 10px; }
+.content .about { font-size: 13px; line-height: 18px; color: var(--ink-soft); }
+.content .st { font-size: 13px; line-height: 18px; }
+.field-line { display: flex; align-items: center; gap: 14px; }
+.headline { font-size: 17px; line-height: 24px; }
+.meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.meter { display: flex; flex-direction: column; gap: 6px; }
+.meter .k { font-size: 12px; font-weight: 650; color: var(--ink-soft); }
+.meter .v { font-size: 15px; }
+.meter .bar i { background: var(--ready); }
+dl.facts { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px 20px; margin: 0; }
+dl.facts dt { font-weight: 650; }
+dl.facts dd { margin: 0; }
+dl.facts dd ul { margin: 0; padding-left: 18px; }
+.consent { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+.phases { display: flex; gap: 0; margin: 0; padding: 0; list-style: none; }
+.phases li { display: flex; align-items: center; gap: 8px; padding: 0 18px 0 0; color: var(--ink-soft); }
+.phases li + li::before { content: ""; width: 22px; height: 1px; margin-right: 10px; background: var(--line-strong); }
+.phases li .dot { display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid var(--ink-faint); border-radius: 50%; }
+.phases li[data-s="done"] { color: var(--ready); }
+.phases li[data-s="done"] .dot { background: var(--ready); border-color: var(--ready); color: #fff; }
+.phases li[data-s="now"] { color: var(--running); font-weight: 650; }
+.phases li[data-s="now"] .dot { border-color: var(--running); }
+.phases li[data-s="now"] .dot::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--running); }
+.parts { display: grid; grid-template-columns: 180px minmax(0, 1fr) 260px; gap: 12px 20px; align-items: center; }
+.parts .t { font-size: 13px; color: var(--ink-soft); text-align: right; }
+.disclosures { display: flex; gap: 24px; }
+.disclosures span { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-soft); font-weight: 600; }
+.done-card { flex-direction: row; align-items: center; gap: 14px; border-color: color-mix(in srgb, var(--ready) 40%, transparent); }
+.done-card > .i { color: var(--ready); }
+
+/* Releases */
+.targets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.serving { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; background: var(--parchment); border-radius: 8px; }
+.serving .rel { font: 700 22px/28px var(--mono); }
+.serving .rowline { display: flex; align-items: baseline; gap: 12px; }
+.label { font-size: 12px; font-weight: 650; color: var(--ink-soft); }
+.before { display: flex; align-items: center; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.before code { font-weight: 700; }
+.newer { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--amber) 70%, transparent); background: color-mix(in srgb, var(--amber) 9%, var(--panel)); border-radius: 8px; }
+.sub { display: flex; flex-direction: column; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+.served-at { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 8px 12px; align-items: center; }
+.served-at code { padding: 5px 8px; background: var(--parchment); border-radius: 6px; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<div class="doc" id="doc"></div>
+<script>
+// Everything below is mock data: the figures are illustrative, not measured.
+const PATHS = {
+    check: '<path d="M5 12.5 10 17.5 19 7"/>',
+    alert: '<path d="M12 3.8 2.8 19.8h18.4z"/><path d="M12 10v4.5M12 17.3v.01"/>',
+    copy: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V5.5a1.5 1.5 0 0 0-1.5-1.5H5.5A1.5 1.5 0 0 0 4 5.5V14a1.5 1.5 0 0 0 1.5 1.5h3"/>',
+    chev: '<path d="m6 9 6 6 6-6"/>',
+    right: '<path d="m9 6 6 6-6 6"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
+    moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+    arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+};
+const icon = (name, size = 16) =>
+    `<svg class="i" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name]}</svg>`;
+
+const BRAND = `<svg viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="24" fill="#f4f2eb"/><g transform="translate(6.5 8.8) scale(1.15)"><path fill="#5c5a2e" d="M44 10H56V91H44Z"/><path fill="#f4a81d" d="M13.1 26.4 27.8 16.4l50.9 3.6-1.5 21.9-50.9-3.6Z"/><path fill="#f4a81d" d="M21.3 54 73.2 50.4l14.7 10-13.2 11.9-51.9 3.6Z"/></g></svg>`;
+
+/** The page: the bar with the three screens, what runs, the free disk, and one screen. */
+function page(screen, body, { run = null, free = "6.1 TB free" } = {}) {
+    const nav = ["Data", "Bake", "Releases"]
+        .map((name) => `<a href="#" data-id="nav-${name.toLowerCase()}"${name === screen ? ' aria-current="page"' : ""}>${name}</a>`)
+        .join("");
+    return `<header class="site"><span class="brand">${BRAND}<span>OBC data</span></span><nav aria-label="Main">${nav}</nav><span class="grow"></span>${
+        run ? `<a class="chip" href="#" data-id="chip"><span class="pulse"></span>${run}</a>` : ""
+    }<span class="free">${free}</span><button class="theme" aria-label="Use dark theme">${icon("moon", 18)}</button></header><main>${body}</main>`;
+}
+
+const SETUP = {
+    java: { what: "Java 21 or newer", why: "the planner map cannot bake without it.", cmd: "obc doctor --install" },
+    cdse: { what: "The access key of Copernicus Data Space", why: "snow cannot be prepared without it.", cmd: "obc data source credential hr-wsi" },
+    dk: { what: "The access key of Denmark's height server", why: "the terrain model of Denmark cannot be prepared without it.", cmd: "obc data source credential dtm-dk" },
+};
+const COUNT = ["", "One thing is", "Two things are", "Three things are"];
+function setup(items) {
+    if (!items.length) return "";
+    return `<section class="card warn notice" aria-label="Setup"><div class="notice-head">${icon("alert", 18)}<h2>${COUNT[items.length]} missing on this computer</h2><span class="grow"></span><button class="quiet" data-id="check">Check again</button></div><ul>${items
+        .map((item) => `<li><span><b>${item.what}</b><span class="soft">: ${item.why}</span></span><code>${item.cmd}</code><button class="icon" aria-label="Copy">${icon("copy")}</button></li>`)
+        .join("")}</ul></section>`;
+}
+
+function combo({ value = "", typing = null, options = null, id = "area", placeholder = "Country, region or saved area" }) {
+    const text = typing !== null ? `${typing}<span class="caret"></span>` : value || placeholder;
+    const list = options
+        ? `<ul class="listbox" role="listbox">${options.map((o, i) => `<li${o.on ? ' class="on"' : ""} data-id="${o.id ?? `opt-${i}`}"><span>${o.name}</span><span class="soft">${o.about}</span></li>`).join("")}</ul>`
+        : "";
+    return `<div class="combo${value ? " filled" : ""}${typing !== null ? " typing" : ""}" data-id="${id}">${icon("search")}<span>${text}</span>${typing === null ? `<span class="chev">${icon("chev")}</span>` : ""}${list}</div>`;
+}
+
+// ---------------------------------------------------------------- Data
+
+/** A source as a bake of the area reads it. `state`: disk, missing or running. */
+const row = (title, id, used, version, state, size, extra = {}) => ({ title, id, used, version, state, size, ...extra });
+const STATE_WORD = { disk: "On disk", missing: "Missing", running: "Running" };
+
+const GERMANY_DISK = [
+    row("Forest: canopy height and leaf type", "forest", "Trail View forest", "20 Oct 2026", "disk", "0.7 GB"),
+    row("Satellite colour", "colour", "Trail View", "Q3 2026", "disk", "31 GB"),
+    row("Climate: rain, temperature and wind", "climate", "Climate", "2015–2024", "disk", "0.4 GB"),
+    row("Wikipedia and Wikidata facts", "wiki", "Search, bike computer maps", "1 Sep 2026", "disk", "2.3 GB"),
+    row("Landmarks and peaks of the world", "osm-planet", "Bike computer maps", "1 Dec 2026", "disk", "1.0 GB"),
+    row("Outline of each Geofabrik area", "geofabrik-poly", "All contents", "1 Dec 2026", "disk", "12 MB"),
+    row("Land and water areas", "land-polygons", "Maps", "28 Oct 2026", "disk", "0.9 GB"),
+    row("Land cover of Germany", "land-cover-de", "Trail View", "2018", "disk", "2.1 GB"),
+    row("Geology of Germany", "geology-de", "Trail View", "2024", "disk", "0.4 GB"),
+    row("Borders, coasts and places at low zoom", "natural-earth", "Planner map", "5.1.2", "disk", "0.9 GB"),
+    row("Place popularity", "qrank", "Search", "1 Dec 2026", "disk", "0.2 GB"),
+    row("The tile engine of the planner map", "planetiler", "Planner map", "0.9.1", "disk", "0.1 GB"),
+];
+const ROAD = (state, extra) => row("Road data (OpenStreetMap)", "geofabrik-extracts", "All contents", "1 Dec 2026", state, "4.4 GB", extra);
+const GLO = (state, extra) => row("Terrain of the world at 30 m", "copernicus-glo-30", "Terrain where no model covers", "2021", state, "2.8 GB", extra);
+const LIDAR = (state, extra) => row("National terrain models (LiDAR)", "terrain", "Terrain of every map", "10 state models", state, "38 GB", extra);
+const SNOW = (state, extra) => row("Snow cover (Sentinel-2)", "snow", "Snow", "2017–2025", state, "3.1 GB", extra);
+
+function dataRow(r) {
+    const cls = r.click ? ` data-id="${r.click}"` : "";
+    let size = r.state === "disk" ? r.size : `<span class="soft">${r.size}${r.state === "missing" ? (r.reads ? "" : " to get") : ""}</span>`;
+    if (r.reads) size = `<span class="soft">reads ${r.reads}, keeps ${r.size}</span>`;
+    let act = "";
+    if (r.state === "running") {
+        size = `<div class="progress"><div class="bar"><i style="width:${r.pct}%"></i></div><span class="small soft">${r.done}</span></div>`;
+        act = `<div class="buttons"><button class="quiet"${cls}>Stop</button><span class="soft">${r.left}</span></div>`;
+    } else if (r.state === "missing") {
+        act = r.needs
+            ? `<span class="missing small">${r.needs}</span>`
+            : `<div class="buttons"><button${cls}>${r.verb}</button><span class="soft">${r.time}</span></div>`;
+    }
+    return `<tr><td><b>${r.title}</b><span class="id">${r.id}</span>${r.note ? `<span class="note ${r.noteClass ?? "soft"}">${r.note}</span>` : ""}</td><td>${r.used}</td><td class="num">${r.version}</td><td><span class="state" data-s="${r.state}">${STATE_WORD[r.state]}</span></td><td class="num">${size}</td><td class="act">${act}</td></tr>`;
+}
+
+function dataScreen({ area = "", summary = "", get = null, review = "", notice = [], rows = [], filter = "All", counts = null, empty = null, run = null }) {
+    const order = { running: 0, missing: 1, disk: 2 };
+    const sorted = [...rows].sort((a, b) => order[a.state] - order[b.state]);
+    const c = counts ?? {
+        All: rows.length,
+        Missing: rows.filter((r) => r.state === "missing").length,
+        Running: rows.filter((r) => r.state === "running").length,
+        "On disk": rows.filter((r) => r.state === "disk").length,
+    };
+    const shown = filter === "All" ? sorted : sorted.filter((r) => STATE_WORD[r.state] === filter);
+    const filters = Object.entries(c)
+        .map(([name, n]) => `<button aria-pressed="${name === filter}" data-id="filter-${name.toLowerCase().replace(" ", "-")}">${name}<b>${n}</b></button>`)
+        .join("");
+    const body = empty
+        ? `<section class="card" style="min-height:260px;justify-content:center;align-items:center;text-align:center"><p class="soft" style="font-size:15px">${empty}</p></section>`
+        : `${review}<section class="card"><div class="table-head"><h2>Sources of ${area}</h2><span class="grow"></span><div class="segmented" role="group" aria-label="Show">${filters}</div></div><table><thead><tr><th>Source</th><th>For</th><th class="num">Version</th><th>State</th><th class="num">Size</th><th></th></tr></thead><tbody>${shown.map(dataRow).join("")}</tbody></table>${
+              filter !== "All" ? `<p class="soft small">${c.All - shown.length} more under All.</p>` : ""
+          }</section>`;
+    const sum = summary
+        ? `<section class="card summary"><p>${summary}</p><span class="grow"></span>${get ?? ""}</section>`
+        : "";
+    return page(
+        "Data",
+        `${setup(notice)}<div class="title"><h1>Data</h1>${typeof area === "object" ? combo(area) : combo({ value: area })}</div>${sum}${body}`,
+        { run },
+    );
+}
+
+function getReview(title, items, foot) {
+    return `<section class="card" style="border-color:color-mix(in srgb,var(--amber) 70%,transparent)"><h2>${title}</h2><table class="plain"><tbody>${items
+        .map((item) => `<tr><td style="width:90px"><b>${item[0]}</b></td><td>${item[1]}</td><td class="num">${item[2]}</td><td class="num soft" style="width:160px">${item[3]}</td></tr>`)
+        .join("")}</tbody></table><p class="soft">${foot}</p><div class="buttons"><button class="primary" data-id="start">Start</button><button>Cancel</button></div></section>`;
+}
+
+// ---------------------------------------------------------------- Bake
+
+const CONTENTS = [
+    ["device", "Bike computer maps", "Map, terrain, landmarks and peaks"],
+    ["map", "Planner map", "Base map, terrain shading and places"],
+    ["routing", "Routing", "Routes for each bike profile"],
+    ["search", "Search", "Places and addresses by name"],
+    ["trailview", "Trail View", "3D ground, roads, water and colour"],
+    ["canopy", "Trail View forest", "Tree height and leaf type"],
+    ["snow", "Snow", "Typical snow cover through the year"],
+    ["climate", "Climate", "Monthly temperature and rain"],
+];
+
+function stepper(steps) {
+    return `<ol class="steps">${steps
+        .map(
+            (s, i) => `<li class="step" data-s="${s.state}"><div class="step-head"><span class="n">${s.state === "done" ? icon("check", 15) : i + 1}</span><h2>${s.name}</h2>${
+                s.state === "done" && s.sum ? `<span class="sum">${s.sum}</span>` : ""
+            }<span class="grow"></span>${s.state === "done" ? `<button class="quiet" data-id="change-${i}">Change</button>` : ""}</div>${s.state === "now" ? `<div class="step-body">${s.body}</div>` : ""}</li>`,
+        )
+        .join("")}</ol>`;
+}
+
+const SERVED = "Europe · 8 contents · road data 1 Dec 2026";
+const SAVED = [
+    { name: "What this computer serves", about: SERVED, id: "saved-served" },
+    { name: "Europe", about: "46 countries · 3,970 × 4,050 km", id: "saved-europe" },
+    { name: "Germany", about: "641 × 867 km", id: "saved-germany" },
+    { name: "Switzerland", about: "346 × 223 km", id: "saved-switzerland" },
+    { name: "Central Switzerland", about: "92 × 71 km", id: "saved-central" },
+];
+function areaStep({ typing = null, options = null, on = null, served = SERVED }) {
+    return `<div class="area-grid"><div><label class="small" style="font-weight:650">Country, region or saved area</label><div style="margin-top:6px">${combo({ typing, options })}</div><p class="soft small" style="margin-top:14px">Saved areas · ${SAVED.length}</p><ul class="saved">${SAVED.map(
+        (s) => `<li${s.id === on ? ' class="on"' : ""} data-id="${s.id}"><span>${s.name}</span><span class="soft">${s.id === "saved-served" ? served : s.about}</span></li>`,
+    ).join("")}</ul></div><div class="map"><span>The map of today's Area step:<br>the outline of the area, and Draw a box.</span></div></div>`;
+}
+
+/** The Contents step. `served`: this computer serves the same area, so each card says how it stands. */
+function contentsStep({ lead, road, cards, click = null }) {
+    return `<p>${lead}</p><div class="field-line"><b>Road data</b><span>${road}</span><button class="quiet">Change</button></div><div class="contents">${cards
+        .map(
+            ([id, name, about, on, st, stClass]) =>
+                `<label class="content${on ? " on" : ""}"><span class="top"><input type="checkbox"${on ? " checked" : ""}${click === id ? ` data-id="tick-${id}"` : ""}><b>${name}</b></span><span class="about">${about}</span><span class="st ${stClass}">${st}</span></label>`,
+        )
+        .join("")}</div><div class="buttons"><button class="primary" data-id="review">Review</button></div>`;
+}
+
+/** A figure of the review; a figure against a limit (memory, disk) has a bar. */
+function meter(k, v, of, pct = null) {
+    return `<div class="meter"><span class="k">${k}</span><span class="v"><b>${v}</b> <span class="soft">${of}</span></span>${pct === null ? "" : `<div class="bar"><i style="width:${pct}%"></i></div>`}</div>`;
+}
+
+function reviewStep({ headline, meters, facts, consent = null, start = "Start the bake" }) {
+    return `<p class="headline">${headline}</p><div class="meters">${meters.join("")}</div><dl class="facts">${facts
+        .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`)
+        .join("")}</dl>${
+        consent
+            ? `<label class="warn consent"><input type="checkbox"${consent.on ? " checked" : ""} data-id="consent"><span>${consent.text}</span></label>`
+            : ""
+    }<div class="buttons"><button class="primary" data-id="start"${consent && !consent.on ? " disabled" : ""}>${start}</button><span class="soft">The bake runs on when you close this page.</span></div>`;
+}
+
+function phases(list, now) {
+    const at = list.indexOf(now);
+    return `<ol class="phases">${list
+        .map((p, i) => `<li data-s="${i < at ? "done" : i === at ? "now" : "later"}"><span class="dot">${i < at ? icon("check", 12) : ""}</span>${p}</li>`)
+        .join("")}</ol>`;
+}
+
+function runCard({ title, when, parts, now, phase = "Bake" }) {
+    return `<section class="card"><div class="title"><h2>${title}</h2><span class="soft">${when}</span><span class="grow"></span><button class="danger quiet">Stop…</button></div>${phases(
+        ["Download", "Bake", "Check", "Switch"],
+        phase,
+    )}<div class="parts">${parts
+        .map(([name, pct, text]) => `<b>${name}</b><div class="bar${pct === 100 ? " done" : ""}"><i style="width:${pct}%"></i></div><span class="t">${text}</span>`)
+        .join("")}</div><p class="soft">${now}</p><div class="disclosures"><span>${icon("right")}Log</span><span>${icon("right")}Where the time went</span></div></section>`;
+}
+
+const PAST = [
+    ["3 Dec, 21:05", "Europe", "New road data (1 Dec): 4 contents", ["ready", "Done"], "19 h 40 min", "9c2e"],
+    ["2 Nov, 20:48", "Europe", "New road data (1 Nov): 4 contents", ["ready", "Done"], "20 h 12 min", "4b17"],
+    ["28 Oct, 09:10", "Europe", "Trail View", ["soft", "Stopped"], "6 h 2 min", "—"],
+    ["14 Oct, 08:00", "Europe", "All 8 contents", ["ready", "Done"], "4 d 1 h", "0d52"],
+    ["9 Oct, 17:30", "Germany", "All 8 contents", ["missing", "Failed in routing: out of memory"], "3 h 2 min", "—"],
+];
+const SWISS = [
+    ["4 Nov, 08:10", "Central Switzerland", "New road data (1 Nov): 4 contents", ["ready", "Done"], "24 min", "e07c"],
+    ["5 Oct, 08:02", "Central Switzerland", "All 8 contents", ["ready", "Done"], "1 h 5 min", "a3f0"],
+];
+const GERMANY_DONE = ["10 Dec, 17:30", "Germany", "All 8 contents", ["ready", "Done"], "5 h 48 min", "51aa"];
+function pastBakes(rows = PAST) {
+    return `<section class="card"><h2>Past bakes</h2><table><thead><tr><th>Started</th><th>Area</th><th>Contents</th><th>Result</th><th class="num">Took</th><th class="num">Release</th></tr></thead><tbody>${rows
+        .map(([at, area, what, [cls, result], took, rel]) => `<tr><td>${at}</td><td>${area}</td><td>${what}</td><td class="${cls}">${result}</td><td class="num">${took}</td><td class="num"><code>${rel}</code></td></tr>`)
+        .join("")}</tbody></table></section>`;
+}
+
+const REFRESH_BANNER = `<section class="card banner"><div style="display:flex;flex-direction:column;gap:4px"><h2>New road data: 1 December 2026</h2><p>This computer serves Europe with the road data of 1 November. A refresh bakes the bike computer maps, the planner map, routing and search again, and keeps what is baked once. About 20 h.</p></div><span class="grow"></span><button class="primary" data-id="refresh">Refresh road data</button></section>`;
+
+const LATER = (names) => names.map((name) => ({ name, state: "later" }));
+
+function bakeScreen(body, opts) {
+    return page("Bake", `<div class="title"><h1>Bake</h1><span class="soft">on this computer</span></div>${body}`, opts);
+}
+
+// ---------------------------------------------------------------- Releases
+
+function serving({ label = "Serves", rel, what, when }) {
+    return `<div class="serving"><span class="label">${label}</span><div class="rowline"><span class="rel">${rel}</span><span>${what}</span></div><span class="soft small">${when}</span></div>`;
+}
+function before(rel, what, click = null) {
+    return `<div class="before"><span class="label">Before it</span><code>${rel}</code><span class="soft">${what}</span><span class="grow"></span><button class="quiet"${click ? ` data-id="${click}"` : ""}>Roll back to ${rel}</button></div>`;
+}
+function local({ serves, beforeIt, served = false }) {
+    const serve = served
+        ? `<div class="sub"><div class="title"><h3><span class="running">●</span> Served on your network</h3><span class="grow"></span><button class="quiet">Stop serving</button></div><div class="served-at"><span class="label">Address</span><code>http://192.168.1.20:8710</code><button class="icon" aria-label="Copy">${icon("copy")}</button><span class="label">Web planner</span><code>VITE_PLANNER_CATALOG=http://127.0.0.1:8710/planner/catalog.json obc site</code><button class="icon" aria-label="Copy">${icon("copy")}</button><span class="label">iPhone</span><code>Debug app, launch argument -OBCPlannerCatalog http://192.168.1.20:8710/planner/catalog.json</code><button class="icon" aria-label="Copy">${icon("copy")}</button></div></div>`
+        : `<div class="buttons"><button data-id="serve">Serve locally</button><span class="soft">Gives this release to the apps of this computer and of your network.</span></div>`;
+    return `<section class="card"><div class="title"><h2>This computer</h2><span class="soft">a folder on this computer</span></div>${serving(serves)}${serve}${beforeIt}</section>`;
+}
+function production({ serves, beforeIt, extra = "" }) {
+    return `<section class="card"><div class="title"><h2>Production</h2><span class="soft">the bucket that riders read</span></div>${serving(serves)}${extra}${beforeIt}</section>`;
+}
+const releasesScreen = (left, right, opts) => page("Releases", `<div class="title"><h1>Releases</h1></div><div class="targets">${left}${right}</div>`, opts);
+
+const R9C2E = { rel: "9c2e", what: "Europe · 8 contents · road data 1 Dec 2026", when: "baked 4 Dec, 16:45" };
+const R4B17 = { rel: "4b17", what: "Europe · 8 contents · road data 1 Nov 2026", when: "published 3 Nov, 18:20" };
+const NEWER = `<div class="newer"><div style="display:flex;flex-direction:column"><b>This computer has a newer release: 9c2e</b><span class="soft small">road data 1 Dec 2026</span></div><span class="grow"></span><button class="primary" data-id="publish">Publish 9c2e…</button></div>`;
+
+// ---------------------------------------------------------------- The six workflows
+
+const IN_GERMANY = [ROAD("missing", { verb: "Fetch", time: "about 8 min" }), GLO("missing", { verb: "Fetch", time: "about 5 min" }), LIDAR("missing", { verb: "Prepare", time: "about 6 h", reads: "210 GB" }), SNOW("missing", { needs: "Needs its access key: see above" }), ...GERMANY_DISK];
+
+const BAKE_GERMANY_REVIEW = reviewStep({
+    headline: "<b>Bakes Germany</b> · all 8 contents · about 6 h · done about 23:30",
+    meters: [meter("Time", "about 6 h", "from the bakes of Switzerland"), meter("Peak memory", "19 GB", "of 32 GB · routing", 59), meter("Disk", "140 GB", "of 6.1 TB free", 3)],
+    facts: [
+        ["Downloads first", "none: the data is on disk"],
+        ["The long steps", "routing 2 h 10 min · Trail View ground 1 h 50 min · search 50 min"],
+        ["Bakes", "bike computer maps, planner map, routing, search, Trail View, Trail View forest, snow, climate"],
+        ["This computer", "serves Central Switzerland now, and Germany after the bake"],
+    ],
+});
+
+const EUROPE_MISSING = [
+    ROAD("missing", { title: "Road data (OpenStreetMap)", version: "1 Dec 2026", size: "31.9 GB", used: "All contents", verb: "Fetch", time: "about 1 h", note: "46 countries" }),
+    row("Satellite colour", "colour", "Trail View", "Q3 2026", "missing", "117 GB", { verb: "Resume", time: "about 21 h left", note: "Stopped at 61 % on 9 Dec: 183 of 300 GB on disk", noteClass: "stale" }),
+    row("National terrain models (LiDAR)", "terrain", "Terrain of every map", "21 of 23 countries", "missing", "22 GB", {
+        verb: "Prepare",
+        time: "Norway, about 9 h",
+        reads: "160 GB",
+        note: "Missing: Norway, and Denmark, which needs its access key (see above)",
+        noteClass: "stale",
+    }),
+];
+
+const STEPS = [
+    // ------------------------------------------------ Set up the data
+    {
+        flow: "setup",
+        shot: "setup-1",
+        act: "type",
+        mark: "area",
+        caption: "Open <em>Data</em>. Before an area is chosen it asks for one. The notice at the top appears only while something is missing on this computer, each line with the command that fixes it. Type <em>Germany</em>.",
+        html: () =>
+            dataScreen({
+                area: { typing: "Germ", options: [{ name: "Germany", about: "country · 641 × 867 km", on: true }, { name: "Germany, Austria and Switzerland", about: "saved area · 801 × 1,030 km" }] },
+                notice: [SETUP.java, SETUP.cdse],
+                empty: "Choose an area: the table lists each source that its bake reads, and whether it is on disk.",
+            }),
+        crop: 560,
+    },
+    {
+        flow: "setup",
+        shot: "setup-2",
+        mark: "get",
+        caption: "The table of Germany: 16 sources, sorted so that what is missing comes first. Each row has one action, with its size and its time. Snow waits for its access key. Click <em>Get the 3 missing</em>.",
+        html: () =>
+            dataScreen({
+                area: "Germany",
+                notice: [SETUP.java, SETUP.cdse],
+                summary: 'Germany needs <b>16 sources</b>. <span class="ready">12 are on disk</span> (41 GB). <span class="missing">4 are missing</span>: 7.2 GB to fetch and 2 to prepare, about 7 h.',
+                get: `<button class="primary" data-id="get">Get the 3 missing</button>`,
+                rows: IN_GERMANY,
+            }),
+    },
+    {
+        flow: "setup",
+        shot: "setup-3",
+        mark: "start",
+        caption: "The page lists what it is about to start, with the disk it needs. Nothing runs before <em>Start</em>.",
+        html: () =>
+            dataScreen({
+                area: "Germany",
+                notice: [SETUP.java, SETUP.cdse],
+                summary: 'Germany needs <b>16 sources</b>. <span class="ready">12 are on disk</span> (41 GB). <span class="missing">4 are missing</span>: 7.2 GB to fetch and 2 to prepare, about 7 h.',
+                get: `<button class="primary" disabled>Get the 3 missing</button>`,
+                review: getReview(
+                    "Get the 3 missing sources of Germany",
+                    [
+                        ["Fetch", "Road data (OpenStreetMap) · 1 Dec 2026", "4.4 GB", "about 8 min"],
+                        ["Fetch", "Terrain of the world at 30 m", "2.8 GB", "about 5 min"],
+                        ["Prepare", "National terrain models · 10 state models", "reads 210 GB, keeps 38 GB", "about 6 h"],
+                    ],
+                    "Snow waits for its access key. The disk keeps 5.9 TB free. Closing this page does not stop them.",
+                ),
+                rows: IN_GERMANY,
+            }),
+        crop: 760,
+    },
+    {
+        flow: "setup",
+        shot: "setup-4",
+        mark: "check",
+        caption: "The rows run with their progress, and the bar at the top says what runs on any screen. Meanwhile the access key goes in, in a terminal: <code>obc data source credential hr-wsi</code>. Click <em>Check again</em>.",
+        html: () =>
+            dataScreen({
+                area: "Germany",
+                run: "Getting 2 sources · 5 h 40 min left",
+                notice: [SETUP.java, SETUP.cdse],
+                summary: 'Germany needs <b>16 sources</b>. <span class="ready">13 are on disk</span> (46 GB). <span class="running">2 are running</span>. <span class="missing">1 is missing</span>.',
+                rows: [
+                    GLO("running", { pct: 61, done: "44 of 72 tiles · 1.7 of 2.8 GB", left: "2 min left" }),
+                    LIDAR("running", { pct: 9, done: "downloads 3 of 10 state models", left: "5 h 40 min left" }),
+                    SNOW("missing", { needs: "Needs its access key: see above" }),
+                    ROAD("disk"),
+                    ...GERMANY_DISK,
+                ],
+            }),
+        crop: 640,
+    },
+    {
+        flow: "setup",
+        shot: "setup-5",
+        mark: "prepare-snow",
+        caption: "The key is set, so its line of the notice is gone and Snow has its action. Click <em>Prepare</em>.",
+        html: () =>
+            dataScreen({
+                area: "Germany",
+                run: "Getting 1 source · 5 h 30 min left",
+                notice: [SETUP.java],
+                summary: 'Germany needs <b>16 sources</b>. <span class="ready">14 are on disk</span> (49 GB). <span class="running">1 is running</span>. <span class="missing">1 is missing</span>: 1 to prepare, about 40 min.',
+                rows: [
+                    LIDAR("running", { pct: 14, done: "downloads 4 of 10 state models", left: "5 h 30 min left" }),
+                    SNOW("missing", { verb: "Prepare", time: "about 40 min", click: "prepare-snow" }),
+                    ROAD("disk"),
+                    GLO("disk"),
+                    ...GERMANY_DISK,
+                ],
+            }),
+        crop: 560,
+    },
+    {
+        flow: "setup",
+        shot: "setup-6",
+        mark: "bake-area",
+        caption: "Everything is on disk. The table says so in one line, and the next step is one click away.",
+        html: () =>
+            dataScreen({
+                area: "Germany",
+                notice: [SETUP.java],
+                summary: '<span class="ready">All 16 sources of Germany are on disk</span> (91 GB).',
+                get: `<button class="primary" data-id="bake-area">Bake Germany ${icon("arrow")}</button>`,
+                rows: [ROAD("disk"), GLO("disk"), LIDAR("disk"), SNOW("disk"), ...GERMANY_DISK],
+            }),
+        crop: 560,
+    },
+
+    // ------------------------------------------------ Bake one country
+    {
+        flow: "country",
+        shot: "country-1",
+        mark: "opt-0",
+        caption: "Open <em>Bake</em> (or use <em>Bake Germany</em> on Data, which skips this step). The Area step is today's: a field, the saved areas and the map. Type and pick <em>Germany</em>.",
+        html: () =>
+            bakeScreen(
+                stepper([
+                    { name: "Area", state: "now", body: areaStep({ typing: "Germ", served: "Central Switzerland · 8 contents · road data 1 Nov 2026", options: [{ name: "Germany", about: "country · 641 × 867 km", on: true }, { name: "Germany, Austria and Switzerland", about: "saved area" }] }) },
+                    ...LATER(["Contents", "Review", "Bake"]),
+                ]) + pastBakes(SWISS),
+            ),
+        crop: 640,
+    },
+    {
+        flow: "country",
+        shot: "country-2",
+        mark: "review",
+        caption: "Contents: everything is on for a new area, and each card says whether its data is on disk. The road data is the newest. Click <em>Review</em>.",
+        html: () =>
+            bakeScreen(
+                stepper([
+                    { name: "Area", state: "done", sum: "Germany · 641 × 867 km" },
+                    {
+                        name: "Contents",
+                        state: "now",
+                        body: contentsStep({
+                            lead: "A new area: every content is on.",
+                            road: "1 December 2026, the newest",
+                            cards: CONTENTS.map(([id, name, about]) => [id, name, about, true, "Data on disk", "ready"]),
+                        }),
+                    },
+                    ...LATER(["Review", "Bake"]),
+                ]) + pastBakes(SWISS),
+            ),
+        crop: 620,
+    },
+    {
+        flow: "country",
+        shot: "country-3",
+        mark: "start",
+        caption: "The review, before anything runs: the time, the peak memory against the 32 GB of this computer, the disk, the downloads, the long steps, and what this computer serves after it. Click <em>Start the bake</em>.",
+        html: () =>
+            bakeScreen(
+                stepper([
+                    { name: "Area", state: "done", sum: "Germany · 641 × 867 km" },
+                    { name: "Contents", state: "done", sum: "all 8 · road data 1 Dec 2026" },
+                    { name: "Review", state: "now", body: BAKE_GERMANY_REVIEW },
+                    ...LATER(["Bake"]),
+                ]),
+            ),
+    },
+    {
+        flow: "country",
+        shot: "country-4",
+        caption: "The bake runs. The Bake screen shows it at the top, the bar of the page shows it on every screen. Each content has its bar and its time left; the line under them is the memory and the disk now.",
+        html: () =>
+            bakeScreen(
+                runCard({
+                    title: "Baking Germany",
+                    when: "started 17:30 · 2 h 40 min so far · about 3 h 20 min left",
+                    parts: [
+                        ["Bike computer maps", 59, "612 of 1,040 cells · 1 h 10 min left"],
+                        ["Planner map", 100, "done"],
+                        ["Routing", 40, "2 of 5 bike profiles · 1 h 20 min left"],
+                        ["Search", 30, "about 40 min left"],
+                        ["Trail View", 28, "18 of 64 blocks · 3 h 20 min left"],
+                        ["Trail View forest", 0, "waits for Trail View"],
+                        ["Snow", 100, "done"],
+                        ["Climate", 100, "done"],
+                    ],
+                    now: "Now: memory 17.8 GB of 32 GB · disk 6.0 TB free · the bake runs on when you close this page.",
+                }) + pastBakes(SWISS),
+                { run: "Baking Germany · 3 h 20 min left" },
+            ),
+        crop: 720,
+    },
+    {
+        flow: "country",
+        shot: "country-5",
+        mark: "to-releases",
+        caption: "Done. This computer serves Germany now, and the bake is the first line of Past bakes. Its link leads to Releases.",
+        html: () =>
+            bakeScreen(
+                `<section class="card done-card">${icon("check", 22)}<div style="display:flex;flex-direction:column;gap:2px"><h2>Germany is baked</h2><span class="soft">done at 23:18 · took 5 h 48 min · the plan said about 6 h</span></div><span class="grow"></span><span>This computer serves it: release <code>51aa</code>.</span><a href="#" data-id="to-releases" style="font-weight:600">Try it on Releases ${icon("arrow")}</a></section>` +
+                    stepper([{ name: "Area", state: "now", body: areaStep({ served: "Germany · 8 contents · road data 1 Dec 2026" }) }, ...LATER(["Contents", "Review", "Bake"])]) +
+                    pastBakes([GERMANY_DONE, ...SWISS]),
+            ),
+        crop: 520,
+    },
+    {
+        flow: "country",
+        shot: "country-6",
+        mark: "serve",
+        caption: "On Releases, <em>Serve locally</em> gives the release to the planner and the iPhone on this network, with the line that opens each.",
+        html: () =>
+            releasesScreen(
+                local({ serves: { rel: "51aa", what: "Germany · 8 contents · road data 1 Dec 2026", when: "baked 10 Dec, 23:18" }, beforeIt: before("e07c", "Central Switzerland · road data 1 Nov 2026") }),
+                production({ serves: { rel: "e07c", what: "Central Switzerland · 8 contents · road data 1 Nov 2026", when: "published 4 Nov, 09:12" }, beforeIt: before("a3f0", "Central Switzerland · road data 1 Oct 2026") }),
+            ),
+    },
+    {
+        flow: "country",
+        shot: "country-7",
+        caption: "Served: the address, and the line for each app, with Copy.",
+        html: () =>
+            releasesScreen(
+                local({ served: true, serves: { rel: "51aa", what: "Germany · 8 contents · road data 1 Dec 2026", when: "baked 10 Dec, 23:18" }, beforeIt: before("e07c", "Central Switzerland · road data 1 Nov 2026") }),
+                production({ serves: { rel: "e07c", what: "Central Switzerland · 8 contents · road data 1 Nov 2026", when: "published 4 Nov, 09:12" }, beforeIt: before("a3f0", "Central Switzerland · road data 1 Oct 2026") }),
+                { run: "Serving 51aa" },
+            ),
+    },
+
+    // ------------------------------------------------ Bake all of Europe
+    {
+        flow: "europe",
+        shot: "europe-1",
+        mark: "get",
+        caption: "Data for <em>Europe</em>: 214 sources. <em>Missing</em> shows only the three that are not on disk; <em>All</em> lists every one. A source that stopped offers <em>Resume</em> with the time it still needs.",
+        html: () =>
+            dataScreen({
+                area: "Europe",
+                notice: [SETUP.dk],
+                summary: 'Europe needs <b>214 sources</b>. <span class="ready">211 are on disk</span> (2.9 TB). <span class="missing">3 are missing</span>: 31.9 GB to fetch, 1 to resume and 1 to prepare, about 21 h.',
+                get: `<button class="primary" data-id="get">Get the 3 missing</button>`,
+                rows: EUROPE_MISSING,
+                filter: "Missing",
+                counts: { All: 214, Missing: 3, Running: 0, "On disk": 211 },
+            }),
+    },
+    {
+        flow: "europe",
+        shot: "europe-2",
+        mark: "start",
+        caption: "On Bake, the same four steps with the saved area <em>Europe</em>. The review names the downloads and the long steps before the start, and says which steps never ran at this size, so that their time is a guess.",
+        html: () =>
+            bakeScreen(
+                stepper([
+                    { name: "Area", state: "done", sum: "Europe · 46 countries" },
+                    { name: "Contents", state: "done", sum: "all 8 · road data 1 Dec 2026" },
+                    {
+                        name: "Review",
+                        state: "now",
+                        body: reviewStep({
+                            headline: "<b>Bakes Europe</b> · all 8 contents · about 4 days · done about Sun 13 Dec, 21:00",
+                            meters: [meter("Time", "about 4 days", "from the Germany bake, scaled"), meter("Peak memory", "23 GB", "of 32 GB · bike computer maps, the densest leaf", 72), meter("Disk", "0.8 TB", "of 6.1 TB free", 13)],
+                            facts: [
+                                ["Downloads first", "Road data of 46 countries · 31.9 GB · about 1 h"],
+                                ["The long steps", "Trail View ground about 41 h · planner terrain about 20 h · routing about 9 h · search about 6 h · bike computer maps about 5 h"],
+                                ["Never at this size", '<span class="stale">3 steps never baked an area this large: their times are guesses.</span>'],
+                                ["Bakes", "all 8 contents"],
+                                ["This computer", "serves Germany now, and Europe after the bake"],
+                            ],
+                        }),
+                    },
+                    ...LATER(["Bake"]),
+                ]),
+            ),
+    },
+    {
+        flow: "europe",
+        shot: "europe-3",
+        caption: "Day two. The same view as for Germany; the time left follows the plan, and the slowest content is plain to see.",
+        html: () =>
+            bakeScreen(
+                runCard({
+                    title: "Baking Europe",
+                    when: "started Wed 9 Dec, 21:00 · 1 d 4 h so far · about 2 d 20 h left",
+                    parts: [
+                        ["Bike computer maps", 100, "done"],
+                        ["Planner map", 61, "planner terrain 1,840 of 3,020 tiles · 8 h left"],
+                        ["Routing", 100, "done"],
+                        ["Search", 100, "done"],
+                        ["Trail View", 14, "212 of 1,480 blocks · 2 d 20 h left"],
+                        ["Trail View forest", 0, "waits for Trail View"],
+                        ["Snow", 100, "done"],
+                        ["Climate", 100, "done"],
+                    ],
+                    now: "Now: memory 21.4 GB of 32 GB · disk 5.5 TB free · the bake runs on when you close this page.",
+                }) + pastBakes([GERMANY_DONE, ...SWISS]),
+                { run: "Baking Europe · 2 d 20 h left", free: "5.5 TB free" },
+            ),
+        crop: 640,
+    },
+
+    // ------------------------------------------------ Refresh the road data
+    {
+        flow: "refresh",
+        shot: "refresh-1",
+        mark: "refresh",
+        caption: "When newer road data is out than this computer serves, Bake starts with one line that says so, and one button. Click <em>Refresh road data</em>.",
+        html: () => bakeScreen(REFRESH_BANNER + stepper([{ name: "Area", state: "now", body: areaStep({ served: "Europe · 8 contents · road data 1 Nov 2026" }) }, ...LATER(["Contents", "Review", "Bake"])]) + pastBakes(PAST.slice(1))),
+        crop: 560,
+    },
+    {
+        flow: "refresh",
+        shot: "refresh-2",
+        mark: "start",
+        caption: "The button fills the area and the contents and opens the review: what bakes again, what stays, and why Trail View stays (it updates in a run of its own). Click <em>Start the bake</em>.",
+        html: () =>
+            bakeScreen(
+                stepper([
+                    { name: "Area", state: "done", sum: "what this computer serves · Europe" },
+                    { name: "Contents", state: "done", sum: "new road data · 4 contents bake again" },
+                    {
+                        name: "Review",
+                        state: "now",
+                        body: reviewStep({
+                            headline: "<b>Bakes 4 contents of Europe again</b> with the road data of 1 December · about 20 h · done about Fri 4 Dec, 17:00",
+                            meters: [meter("Time", "about 20 h", "the last refresh took 20 h 12 min"), meter("Peak memory", "22 GB", "of 32 GB · routing", 69), meter("Disk", "310 GB", "of 6.1 TB free", 5)],
+                            facts: [
+                                ["Downloads first", "Road data of 46 countries · 1 Dec 2026 · 31.9 GB · about 1 h"],
+                                ["Bakes again", "bike computer maps, planner map, routing, search: they read the roads"],
+                                ["Stays as baked", "terrain, snow, climate, Trail View forest · Trail View: its roads stay at 1 November until its own run"],
+                                ["The long steps", "routing about 9 h · search about 6 h · bike computer maps about 5 h"],
+                            ],
+                        }),
+                    },
+                    ...LATER(["Bake"]),
+                ]),
+            ),
+    },
+    {
+        flow: "refresh",
+        shot: "refresh-3",
+        mark: "to-releases",
+        caption: "The next afternoon: done. This computer serves the new road data; production still serves 1 November until it is published.",
+        html: () =>
+            bakeScreen(
+                `<section class="card done-card">${icon("check", 22)}<div style="display:flex;flex-direction:column;gap:2px"><h2>Europe has the road data of 1 December</h2><span class="soft">done Fri 4 Dec, 16:45 · took 19 h 40 min · the plan said about 20 h</span></div><span class="grow"></span><span>This computer serves it: release <code>9c2e</code>.</span><a href="#" data-id="to-releases" style="font-weight:600">Publish it on Releases ${icon("arrow")}</a></section>` +
+                    stepper([{ name: "Area", state: "now", body: areaStep({}) }, ...LATER(["Contents", "Review", "Bake"])]) +
+                    pastBakes(),
+            ),
+        crop: 520,
+    },
+
+    // ------------------------------------------------ Update one part only
+    {
+        flow: "part",
+        shot: "part-1",
+        mark: "saved-served",
+        caption: "Trail View changed its format. On Bake, pick <em>What this computer serves</em>, the first saved area.",
+        html: () => bakeScreen(stepper([{ name: "Area", state: "now", body: areaStep({ on: "saved-served" }) }, ...LATER(["Contents", "Review", "Bake"])]) + pastBakes()),
+        crop: 620,
+    },
+    {
+        flow: "part",
+        shot: "part-2",
+        mark: "review",
+        caption: "Because this computer serves the area, each card says how it stands. Only Trail View is out of date, so only it is ticked; a tick means \"bake again\", everything else stays as it is. The road data stays the day that is served. Click <em>Review</em>.",
+        html: () =>
+            bakeScreen(
+                stepper([
+                    { name: "Area", state: "done", sum: "what this computer serves · Europe" },
+                    {
+                        name: "Contents",
+                        state: "now",
+                        body: contentsStep({
+                            lead: "This computer serves Europe. A tick bakes that content again; every other content stays as it is.",
+                            road: "1 December 2026, as this computer serves it",
+                            cards: CONTENTS.map(([id, name, about]) =>
+                                id === "trailview" ? [id, name, about, true, "Out of date: its format changed (3 → 4)", "stale"] : [id, name, about, false, "Up to date", "ready"],
+                            ),
+                        }),
+                    },
+                    ...LATER(["Review", "Bake"]),
+                ]),
+            ),
+    },
+    {
+        flow: "part",
+        shot: "part-3",
+        mark: "consent",
+        caption: "The review says what is baked again and what is kept, and asks once for the format change, because older planners show no 3D view of the new release. Tick it, then <em>Start the bake</em>.",
+        html: () =>
+            bakeScreen(
+                stepper([
+                    { name: "Area", state: "done", sum: "what this computer serves · Europe" },
+                    { name: "Contents", state: "done", sum: "Trail View bakes again" },
+                    {
+                        name: "Review",
+                        state: "now",
+                        body: reviewStep({
+                            headline: "<b>Bakes Trail View of Europe again</b>, with the same data · about 41 h · done about Sat 12 Dec, 09:00",
+                            meters: [meter("Time", "about 41 h", "the last Trail View bake took 40 h"), meter("Peak memory", "14 GB", "of 32 GB · Trail View ground", 44), meter("Disk", "90 GB", "of 6.1 TB free", 2)],
+                            facts: [
+                                ["Downloads first", "none: the same data as release 9c2e"],
+                                ["Bakes again", "Trail View: its format changed (3 → 4)"],
+                                ["Stays as baked", "bike computer maps, planner map, routing, search, Trail View forest, snow, climate, terrain: as in release 9c2e"],
+                            ],
+                            consent: { text: "Trail View changes its format: planners that read format 3 show no 3D view of this release until they update.", on: false },
+                        }),
+                    },
+                    ...LATER(["Bake"]),
+                ]),
+            ),
+    },
+    {
+        flow: "part",
+        shot: "part-4",
+        caption: "The other way round: the bike computer maps changed and Trail View stays. The same steps, with a different tick; the review keeps Trail View.",
+        html: () =>
+            bakeScreen(
+                stepper([
+                    { name: "Area", state: "done", sum: "what this computer serves · Europe" },
+                    { name: "Contents", state: "done", sum: "bike computer maps bake again" },
+                    {
+                        name: "Review",
+                        state: "now",
+                        body: reviewStep({
+                            headline: "<b>Bakes the bike computer maps of Europe again</b>, with the same data · about 5 h · done about 21:10",
+                            meters: [meter("Time", "about 5 h", "the last bake of them took 5 h 10 min"), meter("Peak memory", "23 GB", "of 32 GB · the densest leaf", 72), meter("Disk", "40 GB", "of 6.1 TB free", 1)],
+                            facts: [
+                                ["Downloads first", "none: the same data as release 9c2e"],
+                                ["Bakes again", "bike computer maps: their format changed (19 → 20)"],
+                                ["Stays as baked", "Trail View, Trail View forest, planner map, routing, search, snow, climate, terrain: as in release 9c2e"],
+                            ],
+                            consent: { text: "The bike computer maps change their format: apps that read format 19 get no new maps until they update.", on: true },
+                        }),
+                    },
+                    ...LATER(["Bake"]),
+                ]),
+            ),
+    },
+
+    // ------------------------------------------------ Publish, and roll back
+    {
+        flow: "publish",
+        shot: "publish-1",
+        mark: "publish",
+        caption: "<em>Releases</em>: what this computer serves on the left, what riders get on the right. Production says when this computer has a newer release. Click <em>Publish 9c2e…</em>.",
+        html: () => releasesScreen(local({ serves: R9C2E, beforeIt: before("4b17", "road data 1 Nov 2026") }), production({ serves: R4B17, extra: NEWER, beforeIt: before("0d52", "road data 1 Oct 2026") })),
+    },
+    {
+        flow: "publish",
+        shot: "publish-2",
+        mark: "go",
+        caption: "The review of the publish: what riders get, the upload, whether the server programs can serve it (deploying them stays the command <code>obc data deploy</code>), and the way back. The button carries the review id, so what runs is what was shown.",
+        html: () =>
+            releasesScreen(
+                local({ serves: R9C2E, beforeIt: before("4b17", "road data 1 Nov 2026") }),
+                production({
+                    serves: R4B17,
+                    extra: `<div class="sub" style="border-top:0;padding-top:0"><div class="card warn" style="gap:12px"><h3>Publish 9c2e to production</h3><dl class="facts" style="grid-template-columns:130px minmax(0,1fr)"><dt>Riders get</dt><dd>the road data of 1 December: new bike computer maps, planner map, routing and search. Trail View, terrain, snow and climate do not change.</dd><dt>Upload</dt><dd>38 GB, about 2 h 30 min. Files that did not change stay in the bucket.</dd><dt>Bakes</dt><dd>nothing: this computer baked it.</dd><dt>Server programs</dt><dd><span class="ready">${icon("check")} the planner server and the tiles Worker can serve 9c2e</span></dd><dt>The way back</dt><dd>4b17 becomes the release before it: Roll back returns to it within a minute. 0d52 is deleted.</dd></dl><div class="buttons"><button class="primary" data-id="go">Publish 9c2e</button><button>Cancel</button><span class="soft small">review id <code>7c41e09a2b33</code></span></div></div></div>`,
+                    beforeIt: before("0d52", "road data 1 Oct 2026"),
+                }),
+            ),
+    },
+    {
+        flow: "publish",
+        shot: "publish-3",
+        caption: "Publishing. Riders keep 4b17 until the switch, which waits until the planner server has loaded 9c2e.",
+        html: () =>
+            releasesScreen(
+                local({ serves: R9C2E, beforeIt: before("4b17", "road data 1 Nov 2026") }),
+                production({
+                    serves: R4B17,
+                    extra: `<div class="sub"><div class="title"><h3>Publishing 9c2e</h3><span class="soft">upload 14 of 38 GB · about 1 h 30 min left</span><span class="grow"></span><button class="danger quiet">Stop…</button></div>${phases(["Check", "Upload", "Planner server ready", "Switch"], "Upload")}<div class="bar"><i style="width:37%"></i></div><p class="soft small">Riders keep 4b17 until the switch.</p></div>`,
+                    beforeIt: before("0d52", "road data 1 Oct 2026"),
+                }),
+                { run: "Publishing 9c2e · 1 h 30 min left" },
+            ),
+    },
+    {
+        flow: "publish",
+        shot: "publish-4",
+        mark: "rollback",
+        caption: "Published: production serves 9c2e, and 4b17 is the release before it. Something is wrong on the road: click <em>Roll back to 4b17</em>.",
+        html: () =>
+            releasesScreen(
+                local({ serves: R9C2E, beforeIt: before("4b17", "road data 1 Nov 2026") }),
+                production({ serves: { ...R9C2E, when: "published 4 Dec, 21:12" }, beforeIt: before("4b17", "road data 1 Nov 2026", "rollback") }),
+            ),
+    },
+    {
+        flow: "publish",
+        shot: "publish-5",
+        mark: "confirm",
+        caption: "Production is the one place where a click reaches riders at once, so the roll back asks once, in place, and says how to undo it.",
+        html: () =>
+            releasesScreen(
+                local({ serves: R9C2E, beforeIt: before("4b17", "road data 1 Nov 2026") }),
+                production({
+                    serves: { ...R9C2E, when: "published 4 Dec, 21:12" },
+                    beforeIt: `<div class="card warn" style="gap:12px"><p><b>Roll back production to 4b17?</b> Riders get the road data of 1 November again within a minute. 9c2e becomes the release before it, so a second roll back undoes this. Nothing is deleted.</p><div class="buttons"><button class="primary" data-id="confirm">Roll back to 4b17</button><button>Cancel</button></div></div>`,
+                }),
+            ),
+    },
+    {
+        flow: "publish",
+        shot: "publish-6",
+        caption: "Rolled back. 9c2e is the release before it, one click away, and Production offers to publish it again once it is fixed.",
+        html: () =>
+            releasesScreen(
+                local({ serves: R9C2E, beforeIt: before("4b17", "road data 1 Nov 2026") }),
+                production({ serves: { ...R4B17, when: "since 4 Dec, 22:05 · rolled back" }, extra: NEWER, beforeIt: before("9c2e", "road data 1 Dec 2026") }),
+            ),
+    },
+];
+
+const FLOWS = [
+    ["setup", "Set up the data", "What is on disk, what is missing for the chosen area, and how to fetch or prepare it."],
+    ["country", "Bake one country", "Choose it, see time, memory and disk before the start, watch it run."],
+    ["europe", "Bake all of Europe", "The same flow, with the long steps and the downloads named before the start."],
+    ["refresh", "Refresh the road data (each month)", "Everything that reads roads is baked again; what is baked once stays. One obvious action."],
+    ["part", "Update one part only, with the same data", "For example Trail View after its format changed, while the bike computer maps stay as they are; or the other way round. The screen says what will be baked again and what is kept."],
+    ["publish", "Publish, and roll back", "What goes to production, its review, and the way back."],
+];
+
+/** The three screens as the owner meets them most. */
+const SCREENS = [
+    ["screen-data", "Data", "What do I have, and what is missing? One table for the chosen area, three states, one action per row.", STEPS.find((s) => s.shot === "setup-2")],
+    ["screen-bake", "Bake", "The four steps of today, the running bake, and the past bakes. A line at the top offers the monthly road refresh when new road data is out.", STEPS.find((s) => s.shot === "refresh-1")],
+    ["screen-releases", "Releases", "This computer and production: the release each serves, Serve locally, Publish with its review, Roll back.", STEPS.find((s) => s.shot === "publish-1")],
+];
+
+function frame(step, shot, crop) {
+    return `<div class="frame${crop ? " crop" : ""}" data-shot="${shot}" data-mark="${step.mark ?? ""}" data-act="${step.act ?? "click"}"${crop ? ` style="max-height:${crop}px"` : ""}>${step.html()}</div>`;
+}
+
+const doc = document.getElementById("doc");
+doc.innerHTML = `<header><h1 class="doc-title">The data page in three screens</h1><p class="lede">Mocks of Data, Bake and Releases, and a walk through the six workflows of #4527, click by click. For the owner's approval before the build. Every figure on these screens is made up to show the layout; none is measured.</p></header>
+<section class="part" id="screens"><h2>The three screens</h2>${SCREENS.map(([shot, name, about, step]) => `<figure class="shot"><figcaption><em>${name}.</em> ${about}</figcaption>${frame({ ...step, mark: null }, shot, null)}</figure>`).join("")}</section>
+${FLOWS.map(
+    ([id, name, must]) =>
+        `<section class="part" id="${id}"><h2>${name}</h2><p class="must">What must be clear: ${must}</p>${STEPS.filter((s) => s.flow === id)
+            .map((s, i) => `<figure class="shot"><figcaption><b class="n">${i + 1}</b>${s.caption}</figcaption>${frame(s, s.shot, s.crop)}</figure>`)
+            .join("")}</section>`,
+).join("")}`;
+
+// Ring the element that the next click or typing goes to.
+function marks() {
+    for (const f of document.querySelectorAll(".frame[data-mark]")) {
+        const id = f.dataset.mark;
+        if (!id) continue;
+        const target = f.querySelector(`[data-id="${id}"]`);
+        if (!target) {
+            console.error(`no mark ${id} in ${f.dataset.shot}`);
+            continue;
+        }
+        const a = f.getBoundingClientRect();
+        const b = target.getBoundingClientRect();
+        const ring = document.createElement("div");
+        ring.className = "mark";
+        const pad = 5;
+        Object.assign(ring.style, { left: `${b.left - a.left - pad}px`, top: `${b.top - a.top - pad}px`, width: `${b.width + 2 * pad}px`, height: `${b.height + 2 * pad}px` });
+        ring.innerHTML = `<span>${f.dataset.act}</span>`;
+        f.appendChild(ring);
+    }
+}
+document.fonts.ready.then(marks);
+window.WALK = { FLOWS: FLOWS.map(([id, name, must]) => ({ id, name, must })), STEPS: STEPS.map(({ flow, shot, caption }) => ({ flow, shot, caption })), SCREENS: SCREENS.map(([shot, name, about]) => ({ shot, name, about })) };
+</script>
+</body>
+</html>
