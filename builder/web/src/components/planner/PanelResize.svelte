@@ -59,36 +59,35 @@
 ></div>
 
 <style>
+    /* A hairline between two panels; the grip reaches 4 px to each side of it. */
     div {
         position: relative;
+        z-index: 6;
         flex: none;
-        height: 8px;
+        height: 1px;
         cursor: row-resize;
         touch-action: none;
-        background: var(--panel);
+        background: var(--line-strong);
+        transition: background-color var(--tint) var(--arrive), box-shadow var(--tint) var(--arrive);
     }
-    div::after {
+    div::before {
         content: "";
         position: absolute;
-        inset: 3px 0;
-        background: var(--line);
-        transform: scaleY(.5);
+        inset: -4px 0;
     }
     .vertical {
-        width: 8px;
+        width: 1px;
         height: 100%;
         cursor: col-resize;
+        background: var(--line);
     }
-    .vertical::after {
-        inset: 0 3px;
-        transform: scaleX(.5);
+    .vertical::before {
+        inset: 0 -4px;
     }
-    div:hover::after,
-    div:focus-visible::after {
-        background: var(--ink-soft);
-        transform: none;
-    }
+    div:hover,
     div:focus-visible {
         outline: none;
+        background: var(--ink-soft);
+        box-shadow: 0 0 0 1px var(--ink-soft);
     }
 </style>

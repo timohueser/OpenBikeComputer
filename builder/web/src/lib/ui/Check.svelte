@@ -1,13 +1,14 @@
 <script lang="ts">
     import Icon from './Icon.svelte';
 
-    /** A check box and its label. On, the box is amber, as everything that is on. */
-    let { checked = $bindable(false), label }: { checked?: boolean; label: string } = $props();
+    /** A check box and its label, with an icon before the label. On, the box is amber, as everything that is on. */
+    let { checked = $bindable(false), label, icon, disabled = false, onchange }: {
+        checked?: boolean; label: string; icon?: string; disabled?: boolean; onchange?: (checked: boolean) => void;
+    } = $props();
 </script>
 
 <label>
-    <input type="checkbox" bind:checked />
-    <span class="box" aria-hidden="true"><Icon name="check" size={14} /></span>{label}
+    <input type="checkbox" bind:checked {disabled} onchange={() => onchange?.(checked)} /><span class="box" aria-hidden="true"><Icon name="check" size={14} /></span>{#if icon}<Icon name={icon} size={16} />{/if}{label}
 </label>
 
 <style>
@@ -49,6 +50,17 @@
     }
     input:checked + .box :global(svg) {
         visibility: visible;
+    }
+    input:checked:disabled + .box {
+        border-color: var(--amber-off-line);
+        background: var(--amber-off);
+    }
+    label > :global(svg) {
+        flex: none;
+        color: var(--ink-soft);
+    }
+    label:has(input:disabled) {
+        cursor: default;
     }
     input:focus-visible + .box {
         outline: 2px solid var(--ink);

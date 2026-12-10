@@ -24,7 +24,7 @@ import { settings } from '../../lib/settings/settings.svelte';
 const places: Place[] = [{id:'test-camp',kind:'place',label:'Test camp',category:'camp',description:'',coordinate:[7.5,47.5]}];
 
 const mounted: ReturnType<typeof mount>[] = [];
-const saveProps = { stored: false, changed: false, canSave: false, onSave: vi.fn(), onRename: vi.fn(), more: [] };
+const saveProps = { stored: false, canSave: false, onSave: vi.fn(), onRename: vi.fn(), more: [] };
 
 beforeEach(() => {
     const values = new Map<string, string>();
@@ -209,10 +209,10 @@ describe('planner day views', () => {
         expect(stopRows().map(row => row.querySelector('strong')?.textContent)).toEqual(['Laufen camping', 'BernEven days']);
         expect([laufen.classList.contains('lone'), laufen.querySelector('small')?.textContent]).toEqual([true, 'campsite · near Laufen']);
         expect(town2.getAttribute('aria-label')).toMatch(/^Bern, 2 campsites\. Day 1 \d+h \d+m, day 2 \d+h \d+m\. Even days$/);
-        expect([seam().querySelector('.at'), seam().querySelector('.mark')?.textContent]).toEqual([town2, '1']);
+        expect(seam().querySelector('.at')).toBe(town2);
 
         // The cards show the days that end at the stop under the pointer or the focus.
-        const distance = () => first.querySelector('.figures b')?.textContent;
+        const distance = () => first.querySelector('.figures b')?.firstChild?.textContent;
         const even = distance();
         for (const event of ['mouseenter', 'focus']) {
             laufen.dispatchEvent(new Event(event)); await settle();
@@ -260,7 +260,7 @@ describe('planner day views', () => {
             window: () => [0, total * .6], endHere, stay, selectPlace });
         mounted.push(mount(Itinerary, { target: document.body, props }));
         await settle();
-        const distance = () => document.querySelector('[data-day] .figures b')?.textContent;
+        const distance = () => document.querySelector('[data-day] .figures b')?.firstChild?.textContent;
 
         expect(seam().querySelector('[role="radiogroup"]')?.getAttribute('aria-label')).toBe('Where you sleep on night 1');
         expect(option('Anywhere in Bern').checked).toBe(true);
@@ -419,8 +419,8 @@ describe('planner day views', () => {
         // The card of the open day is not a button and has no night; the descent stands after the climb.
         const card = document.querySelector('.day')!;
         expect([card.querySelector('button.main'), card.querySelector('.title strong')?.textContent]).toEqual([null, 'LaufenZwingen']);
-        expect([...card.querySelectorAll('.figures > span')].map(figure => figure.textContent)).toEqual([
-            expect.stringMatching(/^\d+\.\dkm$/), expect.stringMatching(/^\d+m$/), `${Math.round(days[1].descent)}m`, expect.stringMatching(/^\dh \d+m$/)]);
+        expect([...card.querySelectorAll('.figures b')].map(figure => figure.textContent)).toEqual([
+            expect.stringMatching(/^\d+\.\dkm$/), expect.stringMatching(/^\d+m$/), `${Math.round(days[1].descent)}m`, expect.stringMatching(/^\d:\d\dh$/)]);
         // The stops count from the start of the day.
         const total = planView(trip, props.line).total, along = (lat: number) => formatAlong(((47.56 - lat) / .8 - days[1].from) * total * 1000);
         expect(lineRows()).toEqual([['suggested', 'LaufenNight 1 · suggested', ''], ['visit', 'Olten', along(47.2)], ['pass', 'Col', along(47.1)],
@@ -520,7 +520,7 @@ describe('planner day views', () => {
         }));
         await tick();
 
-        expect(document.querySelector('[data-day="1"] .figures')?.textContent).toMatch(/^\d+\.\dmi\s*—ft/);
+        expect([...document.querySelectorAll('[data-day="1"] .figures b')].map(figure => figure.textContent).join(' ')).toMatch(/^\d+\.\dmi —ft/);
         expect([...document.querySelectorAll('.ticks span')].map(tick => tick.textContent)).toEqual(['0 mi', '22 mi', '45 mi', '67 mi', '89 mi']);
         expect([...document.querySelectorAll('.height')].map(label => label.textContent)).toEqual(['100 ft', '0 ft']);
     });
@@ -737,27 +737,48 @@ describe('save', () => {
         HTMLElement.prototype.showPopover ??= () => {};
         HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
     });
-    const bar = (props: { stored: boolean; changed: boolean; canSave: boolean; more?: { label: string; disabled?: boolean; run: () => void }[] }) =>
+    const bar = (props: { stored: boolean; canSave: boolean; more?: { label: string; disabled?: boolean; run: () => void }[] }) =>
         mounted.push(mount(TripBar, { target: document.body, props: { ...saveProps, ...props, trip: testTrip(), name: 'Lake loop', ready: true,
             canUndo: false, canRedo: false, onUndo: vi.fn(), onRedo: vi.fn() } }));
     const saveButton = () => document.querySelector<HTMLButtonElement>('.trip-bar .save > button')!;
+    /** The word that the key shows, and whether it is off. */
+    const saveKey = () => [saveButton().querySelector('span:not([aria-hidden="true"])')?.textContent, saveButton().getAttribute('aria-disabled')];
 
     it.each([
-        ['a new empty route', { stored: false, changed: false, canSave: false }, 'Save', true],
-        ['a new route with points', { stored: false, changed: false, canSave: true }, 'Save', false],
-        ['a stored route with no changes', { stored: true, changed: false, canSave: false }, 'Saved', true],
-        ['a stored route with changes', { stored: true, changed: true, canSave: true }, 'Save', false],
+        ['a new empty route', { stored: false, canSave: false }, 'Save', true],
+        ['a new route with points', { stored: false, canSave: true }, 'Save', false],
+        ['a stored route with no changes', { stored: true, canSave: false }, 'Saved', true],
+        ['a stored route with changes', { stored: true, canSave: true }, 'Save', false],
     ])('shows the Save button of %s', async (_, props, label, disabled) => {
         bar(props);
         await tick();
-        expect([saveButton().textContent?.trim(), saveButton().getAttribute('aria-disabled')]).toEqual([label, String(disabled)]);
+        expect(saveKey()).toEqual([label, String(disabled)]);
         // Only a stored route has a title that renames it.
         expect(!!document.querySelector('.trip-bar h1 button')).toBe(props.stored);
     });
 
+    it('answers a save lit for 1.5 s, then stays "Saved" and off, and a change ends the answer at once', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        onTestFinished(() => { vi.useRealTimers(); });
+        let canSave = $state(true);
+        const onSave = vi.fn(async () => { canSave = false; return true; });
+        mounted.push(mount(TripBar, { target: document.body, props: { ...saveProps, stored: true, get canSave() { return canSave; }, onSave,
+            trip: testTrip(), name: 'Lake loop', ready: true, canUndo: false, canRedo: false, onUndo: vi.fn(), onRedo: vi.fn() } }));
+        const press = async () => { saveButton().click(); await onSave.mock.results.at(-1)!.value; await tick(); };
+
+        await press();
+        expect(saveKey()).toEqual(['Saved', 'false']);
+        vi.advanceTimersByTime(1500); await tick();
+        expect(saveKey()).toEqual(['Saved', 'true']);
+        canSave = true; await tick();
+        await press();
+        canSave = true; await tick();
+        expect(saveKey()).toEqual(['Save', 'false']);
+    });
+
     it('lists "Save a copy…", "Discard changes" and "Compare routes…" in the "More" menu', async () => {
         const compare = vi.fn();
-        bar({ stored: true, changed: false, canSave: false, more: [{ label: 'Save a copy…', run: vi.fn() },
+        bar({ stored: true, canSave: false, more: [{ label: 'Save a copy…', run: vi.fn() },
             { label: 'Discard changes', disabled: true, run: vi.fn() }, { label: 'Compare routes…', run: compare }] });
         await tick();
         button('More').click();
