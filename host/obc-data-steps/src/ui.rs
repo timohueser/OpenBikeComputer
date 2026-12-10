@@ -1,7 +1,7 @@
 //! `obc data ui`: the page of this machine on http://127.0.0.1:8700/. It serves the page that
 //! `npm run build:data` builds into `builder/web/dist/data/`, and two routes: `POST /api/cli` runs
 //! this binary as `obc data --json ARGS`, and `POST /api/credential` runs `obc data --json source
-//! credential SOURCE` or `deploy credential WHAT` with the values on its standard input. So the
+//! credential SOURCE` with the values on its standard input. So the
 //! page can do only what the CLI can, and a value never goes to argv or to a log.
 
 use std::path::{Path, PathBuf};
@@ -166,25 +166,17 @@ async fn cli(State(page): State<Arc<Page>>, Json(ask): Json<Ask>) -> Response {
 async fn credential(State(page): State<Arc<Page>>, body: Bytes) -> Response {
     let login = serde_json::from_slice::<Login>(&body).ok().filter(|login| {
         let args: Vec<&str> = login.args.iter().map(String::as_str).collect();
-        let sets = match args[..] {
-            ["source", "credential", source] => !source.starts_with('-'),
-            ["deploy", "credential", what] => DEPLOYS.contains(&what),
-            _ => false,
-        };
+        let sets = matches!(args[..], ["source", "credential", source] if !source.starts_with('-'));
         sets && login.values.iter().all(|value| !value.contains(['\n', '\r']))
     });
     let Some(Login { args, values }) = login else {
-        let error = Code::Usage.error(
-            "the body is {\"args\": [\"source\", \"credential\", ID] or [\"deploy\", \"credential\", WHAT], \"values\": [one line, …]}",
-        );
+        let error =
+            Code::Usage.error("the body is {\"args\": [\"source\", \"credential\", ID], \"values\": [one line, …]}");
         return (StatusCode::BAD_REQUEST, Json(Answer::failed(2, error))).into_response();
     };
     let input = values.iter().map(|value| format!("{value}\n")).collect();
     Json(answer(page.exe.clone(), page.root.clone(), args, Some(input)).await).into_response()
 }
-
-/// What `obc data deploy` deploys.
-const DEPLOYS: [&str; 2] = ["services", "tiles"];
 
 /// Why the page does not run `obc data ARGS`: it runs only the commands that its screens use, and
 /// each is named here.
@@ -192,23 +184,14 @@ fn refused(args: &[String]) -> Option<Error> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let name = |word: &str| !word.starts_with('-');
     let allowed = match words[..] {
-        [] | ["setup"] | ["runs"] | ["areas"] | ["sources"] | ["clean"] | ["deploy"] => true,
+        [] | ["setup"] | ["runs"] | ["areas"] | ["sources"] | ["clean"] => true,
         ["sources", "--layer"] => true,
         ["sources", "--region", region] => name(region),
-        // The page shows the dry run and asks first.
-        ["deploy", what, "--dry-run"] => DEPLOYS.contains(&what),
-        // The page shows the fingerprint and asks first; the command refuses another one.
-        ["deploy", "trust", "--expect", fingerprint, "--yes"] => name(fingerprint),
-        ["deploy", what, "--expect", commit, "--yes"] => DEPLOYS.contains(&what) && name(commit),
-        ["r2", "legacy", target] => name(target),
-        ["r2", "legacy", target, "--delete", "--expect", digest, "--reason", reason, "--yes"] => {
-            name(target) && name(digest) && name(reason)
-        }
         // The page shows the plan and asks first.
         ["clean", "--apply", "--yes"] => true,
         ["source", "refresh", source] => name(source),
         // Not `serve` in the foreground: it answers only when it ends.
-        ["router", target] | ["serve", target, "--detach"] => name(target),
+        ["serve", target, "--detach"] => name(target),
         ["source", "prepare", source, ref rest @ ..] => name(source) && prepared(rest),
         // Not `--follow`: it answers only when the run ends.
         ["runs", run] | ["runs", run, "--stop"] => name(run),
@@ -217,6 +200,10 @@ fn refused(args: &[String]) -> Option<Error> {
         ["rollback", target, "--expect", id] | ["rollback", target, "--expect", id, "--yes"] => {
             name(target) && name(id)
         }
+        // The page shows the review first; the review asks the consent to a format change.
+        ["publish", target, "--dry-run"] => name(target),
+        ["publish", target, "--expect", id, "--yes"]
+        | ["publish", target, "--expect", id, "--accept-format-change", "--yes"] => name(target) && name(id),
         _ => false,
     };
     let command = ["obc", "data"].into_iter().chain(words).collect::<Vec<_>>().join(" ");
@@ -459,16 +446,16 @@ mod tests {
             &["unlock", "prod", "--yes"],
             &["serve", "local"],
             &["serve", "--detach"],
-            &["router", "--json"],
+            &["router", "prod"],
             &["clean", "--apply"],
             &["clean", "--yes"],
-            &["deploy", "services"],
-            &["deploy", "vps", "--dry-run"],
-            &["deploy", "tiles", "--expect", "4c1e"],
-            &["deploy", "credential", "tiles"],
-            &["deploy", "trust", "--expect", "SHA256:abc"],
-            &["r2", "legacy", "prod", "--delete", "--expect", "4c1e", "--reason", "old"],
-            &["r2", "legacy", "prod", "--prefix", "reference/v1"],
+            &["deploy"],
+            &["deploy", "tiles", "--dry-run"],
+            &["r2", "legacy", "prod"],
+            &["publish", "prod"],
+            &["publish", "prod", "--expect", "4c1e"],
+            &["publish", "prod", "--yes", "--expect", "4c1e"],
+            &["publish", "prod", "--expect", "--yes"],
             &["--help"],
         ] {
             assert!(refused(&words(args)).is_some(), "{args:?}");
@@ -484,7 +471,6 @@ mod tests {
             &["clean"],
             &["clean", "--apply", "--yes"],
             &["source", "refresh", "natural-earth"],
-            &["router", "prod"],
             &["serve", "local", "--detach"],
             &["source", "prepare", "wiki", "--dry-run"],
             &["source", "prepare", "wiki", "--region", "europe/dach", "--languages", "en,de", "--dry-run"],
@@ -498,12 +484,9 @@ mod tests {
             &["update", "local", "--region", "freiburg", "--expect", "4c1e"],
             &["rollback", "local", "--expect", "2c91"],
             &["rollback", "prod", "--expect", "2c91", "--yes"],
-            &["deploy"],
-            &["deploy", "tiles", "--dry-run"],
-            &["deploy", "services", "--expect", "4c1e", "--yes"],
-            &["deploy", "trust", "--expect", "SHA256:abc", "--yes"],
-            &["r2", "legacy", "prod"],
-            &["r2", "legacy", "prod", "--delete", "--expect", "4c1e", "--reason", "Legacy publish path", "--yes"],
+            &["publish", "prod", "--dry-run"],
+            &["publish", "prod", "--expect", "4c1e", "--yes"],
+            &["publish", "prod", "--expect", "4c1e", "--accept-format-change", "--yes"],
         ] {
             assert!(refused(&words(args)).is_none(), "{args:?}");
         }
@@ -542,11 +525,9 @@ mod tests {
             answer["output"],
             json!({ "args": "--json source credential dtm-se", "in": "fake-user fake-password" })
         );
-        let (_, answer) = post(r#"{"args": ["deploy", "credential", "tiles"], "values": ["fake-token", "fake-id"]}"#);
-        assert_eq!(answer["output"]["args"], "--json deploy credential tiles");
         for body in [
             r#"{"args": ["source", "credential", "--help"], "values": []}"#,
-            r#"{"args": ["deploy", "credential", "vps"], "values": []}"#,
+            r#"{"args": ["deploy", "credential", "tiles"], "values": ["fake-token"]}"#,
             r#"{"args": ["update", "prod"], "values": []}"#,
             r#"{"args": ["source", "credential", "dtm-se"], "values": ["fake\nsecond-line"]}"#,
             r#"{"values": "fake-secret"}"#,

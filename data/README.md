@@ -59,8 +59,8 @@ HEAD request shows the rate limit that a server states in its headers.
 ## Production
 
 Production gets the release that this computer serves, as it is: bake `local`, then publish it.
-`obc data publish prod --dry-run` gives the review: what changes for riders, the upload, the
-formats and the services. The publish starts only with `--expect ID`, where ID is a review that
+`obc data publish prod --dry-run`, or Publish on the Releases screen of `obc data ui`, gives the
+review: what changes for riders, the upload, the formats and the services. The publish starts only with `--expect ID`, where ID is a review that
 the owner approved: `obc data publish prod --yes --expect ID`. Never run two publications, or a
 publication and a deployment, at the same time. After a publish to production, run the route
 pictures steps of

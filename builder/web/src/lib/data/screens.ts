@@ -6,8 +6,7 @@ import type { Target } from "./shapes";
 export const SCREENS = [
     { id: "bake", label: "Bake", hash: "#/" },
     { id: "overview", label: "Overview", hash: "#/overview" },
-    { id: "prod", label: "prod", hash: "#/prod" },
-    { id: "local", label: "local", hash: "#/local" },
+    { id: "releases", label: "Releases", hash: "#/releases" },
     { id: "sources", label: "Sources", hash: "#/sources" },
     { id: "runs", label: "Runs", hash: "#/runs" },
     { id: "machine", label: "Machine", hash: "#/machine" },
@@ -15,11 +14,13 @@ export const SCREENS = [
 
 export type Screen = (typeof SCREENS)[number];
 
+const MOVED: Record<string, Screen["id"]> = { downloads: "sources", references: "sources", local: "releases", prod: "releases" };
+
 /** The screen of a hash such as `#/runs/ID`: its first segment names the screen. The links of
- *  the old Downloads and References screens open Sources. */
+ *  screens that moved open the screen that has them now. */
 export function screenAt(hash: string): Screen {
     const first = hash.replace(/^#\/?/, "").split(/[/?]/)[0];
-    const id = first === "downloads" || first === "references" ? "sources" : first;
+    const id = MOVED[first] ?? first;
     return SCREENS.find((screen) => screen.id === id) ?? SCREENS[0];
 }
 
@@ -140,7 +141,8 @@ export function bakeOf(flags: Flags): BakeRoute {
 
 /** The settings of what `target` serves: its area and its parts. `--box` names its region `box`. */
 export function served(target: Target): Flags {
-    const box = target.region === "box" ? target.area?.boxes[0] : undefined;
-    const area: Flags = box ? [["--box", `${box.west},${box.south},${box.east},${box.north}`]] : target.region ? [["--region", target.region]] : [];
-    return [...area, ...target.parts.map((part): [string, string] => ["--add", part])];
+    const region = target.serving?.region;
+    const box = region === "box" ? target.area?.boxes[0] : undefined;
+    const area: Flags = box ? [["--box", `${box.west},${box.south},${box.east},${box.north}`]] : region ? [["--region", region]] : [];
+    return [...area, ...(target.serving?.parts ?? []).map((part): [string, string] => ["--add", part])];
 }

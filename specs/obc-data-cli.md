@@ -13,10 +13,10 @@ output.
 
 ## Overview
 
-`obc data` gives the machine that runs it and, for each target, the release that it serves, the
-machine that made it and when, its rollback, for a `dir` target how [serve](obc-data-serve.md#serve) gives it to
-each app, the run that holds its lock or why `lock.json` cannot be read, the region and the parts
-that are on, the state of each layer against the steps of now, the blocked steps, the notes of the
+`obc data` gives the machine that runs it and, for each target, the release that it serves and
+its rollback, each with the machine that made it and when, its region and parts, and the source
+versions that its layers read, for a `dir` target how [serve](obc-data-serve.md#serve) gives it to
+each app, the run that holds its lock or why `lock.json` cannot be read, the state of each layer against the steps of now, the blocked steps, the notes of the
 layers as in the [review](obc-data-targets.md#review), the pointers that drift, an error that stopped the judgement,
 and the command to run next. While a run holds the lock of a target, the next step is to wait for
 that run. A run of this machine that ended without freeing the lock leaves the next command
@@ -86,16 +86,14 @@ addition:
   the command writes no JSON, `output` is a `failed` [error](#errors) and the status is not 0.
   A command runs to its end, and its output is read, also when the request ends first. The page
   runs only `obc data` without a command, `obc data setup`, `obc data areas`, `obc data sources`, `obc data sources --layer`, `obc data sources --region ID`, `obc data runs`, `obc data runs RUN`,
-  `obc data runs RUN --stop`, `obc data router TARGET`, `obc data serve TARGET --detach`, `obc data update TARGET` with settings flags and then `--dry-run`,
+  `obc data runs RUN --stop`, `obc data serve TARGET --detach`, `obc data update TARGET` with settings flags and then `--dry-run`,
   `--plan` or `--expect ID`, `obc data rollback TARGET --expect ID`
-  (with `--yes`), `obc data source refresh ID`, and
+  (with `--yes`), `obc data publish TARGET --dry-run`, `obc data publish TARGET --expect ID --yes`
+  (with `--accept-format-change` before `--yes`), `obc data source refresh ID`, and
   `obc data source prepare ID` with `--region`, `--box` and `--languages` and then `--dry-run` or
-  `--expect ID`, `obc data clean`, `obc data clean --apply --yes`, `obc data deploy`,
-  `obc data deploy services|tiles --dry-run` and `--expect COMMIT --yes`, `obc data deploy trust
-  --expect FINGERPRINT --yes`, `obc data r2 legacy
-  TARGET`, and `obc data r2 legacy TARGET --delete --expect DIGEST --reason TEXT --yes`.
-- `POST /api/credential` with the body `{"args": ARGS, "values": [VALUE, …]}`, where ARGS is
-  `["source", "credential", ID]` or `["deploy", "credential", "services"|"tiles"]`: it runs
+  `--expect ID`, `obc data clean`, and `obc data clean --apply --yes`. The deploys and the old
+  data of an R2 target are commands of a terminal.
+- `POST /api/credential` with the body `{"args": ["source", "credential", ID], "values": [VALUE, …]}`: it runs
   `obc data --json ARGS…` the same way, with each value on a line of its own on standard input,
   and answers in the same form. A body that is not of this form, an ID that starts with `-`, or a
   value with a line break gets HTTP 400 and the code `usage`. The page logs no body,

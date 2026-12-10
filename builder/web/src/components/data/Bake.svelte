@@ -129,7 +129,7 @@
                 chosen={route.area}
                 keep
                 served={target?.area?.boxes ?? []}
-                serving={target?.region ? `${target.region === "box" ? "the box" : nameOf(target.region, areas.output)} on this computer` : null}
+                serving={target?.serving ? `${target.serving.region === "box" ? "the box" : target.serving.area} on this computer` : null}
                 choose={chooseArea}
             />
         {/if}

@@ -18,11 +18,10 @@ npm run build --prefix planner/tiles
 
 ## Deploy
 
-Deploy from the prod screen of `obc data ui`, Services, or with `obc data deploy tiles --dry-run`
-and the command that it shows. It runs `npm run deploy --prefix planner/tiles -- --var COMMIT:SHA`
+Deploy with `obc data deploy tiles --dry-run` and the command that it shows. It runs `npm run deploy --prefix planner/tiles -- --var COMMIT:SHA`
 with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Create the token with the template
-"Edit Cloudflare Workers", for the account and the zone `openbikecomputer.com`. The screen sets both
-values, or `obc data deploy credential tiles` from standard input. `wrangler deploy` reads the files
+"Edit Cloudflare Workers", for the account and the zone `openbikecomputer.com`, and set both values
+with `obc data deploy credential tiles` from standard input. `wrangler deploy` reads the files
 of the checkout, so the deploy refuses changes in `planner/tiles` that the commit does not hold.
 
 Only `npm run deploy` applies `wrangler.toml`. It turns off `workers.dev` and preview URLs and

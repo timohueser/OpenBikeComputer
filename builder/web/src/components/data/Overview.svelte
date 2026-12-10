@@ -3,7 +3,7 @@
     import { bands, followers, sourcesOf } from "../../lib/data/graph";
     import type { CliQuery } from "../../lib/data/query.svelte";
     import { bakeHash, bakeOf, served } from "../../lib/data/screens";
-    import { age, causes, failure, LAYER_MARK, layerText, list, short, version, when, type Status } from "../../lib/data/shapes";
+    import { age, causes, failure, LAYER_MARK, layerText, list, PLACES, short, version, when, type Status } from "../../lib/data/shapes";
     import Failure from "./Failure.svelte";
 
     // The layers of a target as a graph: the sources, then a band for each product with a column
@@ -73,7 +73,7 @@
     {#if error}<Failure {error} />{/if}
     <p class="card summary">
         <b>{target.target}</b>
-        <span>{target.kind === "r2" ? "R2" : "folder"} · {target.region ?? "no region"} · {target.release ? `release ${short(target.release.serving.id)} since ${when(target.release.serving.since)}` : "serves nothing"}</span>
+        <span>{target.kind === "r2" ? "R2" : "folder"} · {target.serving?.region ?? "no region"} · {target.release ? `release ${short(target.release.serving.id)} since ${when(target.release.serving.since)}` : "serves nothing"}</span>
         {#if stale.length}
             <b class="stale">{stale.length} of {layers.length} layers stale</b>
             <span>Causes: {causes(stale)}</span>
@@ -132,7 +132,7 @@
                 <span>{target.at}</span>
                 <span><b>Readers</b> · {list(readers)}</span>
                 {#if stale.length}<span class="stale">● {stale.length} layers stale</span>{/if}
-                <a href="#/{target.target}">Open {target.target}</a>
+                {#if PLACES[target.target]}<a href="#/releases">Open Releases</a>{/if}
             </div>
         </section>
     </div>
