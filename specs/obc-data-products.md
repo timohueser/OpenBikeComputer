@@ -200,8 +200,8 @@ Each map producer has a `planner/<kind>/grid` step, where `<kind>` is `basemap`,
 `trailview-ground`, `trailview-canopy` or `ways`. It reads only the archive of its producer.
 `planner/trailview-colour/<archive>/grid` reads one archive of the colour step, as the kind
 `trailview-colour-<archive>`. `planner/snow/<kind>/grid` reads one archive of the snow step, as the
-kind `snow`, `snow-levels` or `snow-seasons`. It converts terrain MBTiles with the pinned Python
-PMTiles library. It groups the tiles as
+kind `snow`, `snow-levels` or `snow-seasons`. It reads terrain MBTiles row by row, with the header and
+metadata that the pinned Python PMTiles library gives them. It groups the tiles as
 [grid publication](planner-offline.md#grid-publication-and-selection) says: each tile goes into
 a map pack of the square of its base level, split where a pack is larger than 15 MiB, and zoom 13
 terrain has archives of its own ([terrain tiles](planner-release.md#terrain-tiles)). Each
@@ -211,7 +211,7 @@ as `maps/<kind>.json`, with the transport rules of [the offline contract](planne
 The step writes the packed bytes in `objects/<transport sha256>`, and selects `objects` and
 `index.json` for clients. Its `index.json` has `format: 1`, `kind`, `files`,
 `source` and `metadata`. `files` maps logical names to source and transport hashes, sizes and
-encoding. `source` names the converted archive bytes, or the raw MBTiles when it has no tiles. `metadata`
+encoding. `source` names the archive or the MBTiles that it reads. `metadata`
 is the TileJSON. Empty terrain has TileJSON and no tile archives.
 
 Every target publishes the planner catalog pointer and requires `map`, `routing` and `search`.
