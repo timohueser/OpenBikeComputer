@@ -8,20 +8,23 @@
     performance.setResourceTimingBufferSize?.(100_000);
 
     // A stamp worker works while it holds a job: from the post that finds it without one to the answer that leaves it none.
-    const work = { jobs: 0, ms: 0 };
+    const work = { jobs: 0, ms: 0 }, holding = new Set();
     const Native = window.Worker;
     window.Worker = class extends Native {
         constructor(url, options) {
             super(url, options);
             if (!String(url).includes('stamp-worker')) return;
-            let held = 0, since = 0;
+            let held = 0;
+            const holder = { since: 0 };
             this.postMessage = (...args) => {
-                if (held++ === 0) since = now();
+                if (held++ === 0) holding.add(Object.assign(holder, { since: now() }));
                 work.jobs++;
                 super.postMessage(...args);
             };
             this.addEventListener('message', () => {
-                if (--held === 0) work.ms += now() - since;
+                if (--held > 0) return;
+                work.ms += now() - holder.since;
+                holding.delete(holder);
             });
         }
     };
@@ -71,8 +74,9 @@
         return { start, drive: { seconds: arrived - t0, complete: now() - arrived, jobs: work.jobs - start.jobs, ms: work.ms - start.ms, requests: end.requests - start.requests, kB: end.kB - start.kB } };
     }
 
-    // A run that fails keeps what the stamp workers did until then.
-    measure().then(result => ({ variant, ...result, errors }), error => ({ variant, errors: [String(error?.message ?? error), ...errors], until: { at: now(), ...work, ...layer() } })).then(result => {
+    // A run that fails keeps what the stamp workers did until then, the jobs that they still hold included.
+    const until = () => ({ at: now(), jobs: work.jobs, ms: [...holding].reduce((sum, { since }) => sum + now() - since, work.ms), ...layer() });
+    measure().then(result => ({ variant, ...result, errors }), error => ({ variant, errors: [String(error?.message ?? error), ...errors], until: until() })).then(result => {
         plan.results.push(result);
         plan.next++;
         localStorage.setItem(KEY, JSON.stringify(plan));

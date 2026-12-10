@@ -50,6 +50,7 @@ async function bake(features, out) {
     const tiles = readdirSync(features).map(Number).sort((p, q) => p - q).flatMap(z => readdirSync(join(features, String(z))).map(Number).sort((p, q) => p - q)
         .flatMap(x => readdirSync(join(features, `${z}/${x}`)).map(name => [z, x, parseInt(name, 10)]).sort((p, q) => p[2] - q[2])));
     rmSync(out, { recursive: true, force: true });
+    mkdirSync(out, { recursive: true });
     // The step's command (STAMP of host/obc-trailview-features/src/stamps.rs), from the repository root.
     const child = spawn('node', ['--max-old-space-size=1024', 'builder/web/scripts/trailview-stamps.mjs'], { cwd: REPO, stdio: ['pipe', 'pipe', 'inherit'] });
     const exited = new Promise(resolve => child.on('exit', resolve));
