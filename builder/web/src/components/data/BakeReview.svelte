@@ -196,7 +196,7 @@
     </section>
 
     {#if formats.length}
-        <p class="stale">{list(formats.map((layer) => layer.layer))} change format: the publish to production asks about it.</p>
+        <p class="stale">{list(formats.map((layer) => `${layer.layer} (${layer.format?.from} → ${layer.format?.to})`))} change format: the publish to production asks about it.</p>
     {/if}
     {#if target.lock && !target.lock.ended}<p class="missing">Another bake runs now. Start when it ends.</p>{/if}
 

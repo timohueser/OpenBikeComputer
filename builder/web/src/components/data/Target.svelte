@@ -32,7 +32,7 @@
     const router = $derived(releases ? new CliQuery<Router>(["router", name]) : null);
     $effect(() => void router?.refresh());
     // The root of an R2 bucket, prod: the target that the follower and the tiles Worker serve, as the
-    // review of `update` judges it. What publishing and the deploys need, and what its services run.
+    // review of `publish` judges it. What publishing and the deploys need, and what its services run.
     const root = $derived(r2 && !!target && new URL(target.at).pathname === "/");
     const deployed = $derived(root ? new CliQuery<Deployed>(["deploy"]) : null);
     $effect(() => void deployed?.refresh());

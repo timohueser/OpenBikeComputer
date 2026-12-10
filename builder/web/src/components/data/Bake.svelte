@@ -51,7 +51,7 @@
         route.area ? (route.area.flag === "--box" ? "A box on the map" : nameOf(route.area.value, areas.output)) : "",
     );
     const chosen = $derived(CONTENTS.filter((content) => route.on.includes(content.id)).map((content) => content.title));
-    // Another run holds the lock of the destination: its bake shows here.
+    // Another run holds the lock of this computer: its bake shows here.
     const busy = $derived(target?.lock && !target.lock.ended ? target.lock.run : null);
 
     // A choice moves the focus to the next step, which opens in its place.
@@ -64,8 +64,8 @@
     function chooseContents(on: string[]) {
         go({ on, plan: null, run: null });
     }
-    // An update of only some layers reads the road data day that the destination serves. The
-    // offered day never goes back from the one that the destination serves.
+    // An update of only some layers reads the road data day that this computer serves. The offered
+    // day never goes back from the one that it serves.
     const servedDay = $derived(target?.sources.find(({ source }) => source === ROAD_DATA)?.version);
     const offered = $derived([offeredDay(new Date()), servedDay ?? ""].sort().at(-1)!);
     const day = $derived(route.only ? null : (route.day ?? offered));

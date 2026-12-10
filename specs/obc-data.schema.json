@@ -1737,8 +1737,7 @@
       "description": "A layer that the publish changes.",
       "properties": {
         "change": {
-          "description": "`new` when the target has no output of it, `gone` when the release has none, else\n`changed`.",
-          "type": "string"
+          "$ref": "#/$defs/Moved"
         },
         "format": {
           "anyOf": [
@@ -2227,6 +2226,26 @@
         "time"
       ],
       "type": "object"
+    },
+    "Moved": {
+      "oneOf": [
+        {
+          "enum": [
+            "changed"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "new",
+          "description": "The target has no output of the layer.",
+          "type": "string"
+        },
+        {
+          "const": "gone",
+          "description": "The release has no output of the layer.",
+          "type": "string"
+        }
+      ]
     },
     "Need": {
       "description": "What a bake of a region still needs of a source or a layer, from the least to the most.",
@@ -2853,7 +2872,7 @@
         },
         "area": {
           "$ref": "#/$defs/Change",
-          "description": "The name of the region of the target now, `null` while it serves nothing, and of the release."
+          "description": "The name of the region of the target now, `null` while it serves nothing, and of the release;\nits id when the registry has no such region."
         },
         "args": {
           "description": "The arguments after `obc data` that start the publish of this review.",
@@ -2889,14 +2908,14 @@
           "type": "string"
         },
         "services": {
-          "description": "For `prod`: why its follower or its tiles Worker cannot serve the release, each with its fix.\nThe publish waits at router-ready for a follower, and refuses a tiles Worker that cannot read\nthe grid of the release.",
+          "description": "For `prod`, asked only with `--dry-run`: why its follower or its tiles Worker cannot serve the\nrelease, each with its fix.\nThe publish waits at router-ready for a follower, and refuses a tiles Worker that cannot read\nthe grid of the release.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "serving": {
-          "description": "The release that the target serves now, which becomes its rollback; `null` while it serves\nnothing.",
+          "description": "The release that the target serves now; `null` while it serves nothing.",
           "type": [
             "string",
             "null"

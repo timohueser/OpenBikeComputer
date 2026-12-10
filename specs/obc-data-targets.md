@@ -43,7 +43,7 @@ URL, with each part of a key percent-encoded, so a `#` in a key under `sources/`
 `obc data` writes an R2 target with the credentials of `OBC_R2_*` (see [Credentials](obc-data-cli.md#credentials)):
 a small document through the S3 API, signed with AWS Signature Version 4, and the files of a
 release with rclone. `OBC_R2_BUCKET` must be the `bucket` of the target. A command that writes an
-R2 target without these variables refuses (`blocked`); so do an update and a rollback without
+R2 target without these variables refuses (`blocked`); so do a publish and a rollback without
 rclone, which lists and checks the files of a release. A tagged read and a review need the
 credentials too: the review id holds the tag of `release.json`, the ETag of the S3 API, and the
 public origin can give another form of it.

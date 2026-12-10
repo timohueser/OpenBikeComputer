@@ -185,6 +185,16 @@ pub struct Collects {
     pub bytes: u64,
 }
 
+/// What the collection after a switch deletes at most of the rollback `id`: its files that no
+/// release of `kept` names, and its manifest.
+pub fn collects(id: &str, rollback: &Files, kept: &[&Files]) -> Collects {
+    let named: BTreeSet<String> = kept.iter().flat_map(|files| files.files()).map(|file| file.key).collect();
+    let only_rollback = rollback.files().into_iter().filter(|file| !named.contains(&file.key));
+    // The manifest is a key too; its size is not counted.
+    let (keys, bytes) = only_rollback.fold((1, 0), |(keys, bytes), file| (keys + 1, bytes + file.size));
+    Collects { release: id.into(), keys, bytes }
+}
+
 /// What [`review`] reads.
 pub struct Parts<'a> {
     pub target: &'a str,
@@ -397,14 +407,9 @@ pub fn review(parts: Parts) -> Review {
     let switches = !changes.is_empty() || changes_settings;
     let after = AfterUpdate {
         rollback: base.filter(|_| switches).map(|(base, _)| base.serving.id.clone()),
-        collects: rollback.filter(|_| switches).map(|(id, rollback)| {
-            let named: BTreeSet<String> =
-                serving.iter().flat_map(|(_, files)| files.files()).map(|file| file.key).collect();
-            let only_rollback = rollback.files().into_iter().filter(|file| !named.contains(&file.key));
-            // The manifest is a key too; its size is not counted.
-            let (keys, bytes) = only_rollback.fold((1, 0), |(keys, bytes), file| (keys + 1, bytes + file.size));
-            Collects { release: id.into(), keys, bytes }
-        }),
+        collects: rollback
+            .filter(|_| switches)
+            .map(|(id, rollback)| collects(id, rollback, &serving.iter().map(|(_, files)| *files).collect::<Vec<_>>())),
     };
     Review {
         id,

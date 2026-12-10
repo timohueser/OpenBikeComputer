@@ -18,12 +18,15 @@ machine that made it and when, its rollback, for a `dir` target how [serve](obc-
 each app, the run that holds its lock or why `lock.json` cannot be read, the region and the parts
 that are on, the state of each layer against the steps of now, the blocked steps, the notes of the
 layers as in the [review](obc-data-targets.md#review), the pointers that drift, an error that stopped the judgement,
-and the command to run next. While a run holds the lock of a `dir` target,
-the next step is to wait for that run, unless its process ended on this machine: then the next
-update takes the lock over. It fetches only small metadata, and checks upstream with the checks
-of the last hour. A target that serves nothing has the next command
-`obc data update TARGET --region ID`. For an R2 target, the next command is the review
-(`--dry-run`): its update needs the id that the owner approved.
+and the command to run next. While a run holds the lock of a target, the next step is to wait for
+that run. A run of this machine that ended without freeing the lock leaves the next command
+`obc data unlock TARGET`, unless every process of its session ended too: then the next run takes
+the lock over. It fetches only small metadata, and checks upstream with the checks of the last
+hour. A `dir` target that serves nothing has the next command `obc data update TARGET --region ID`.
+For an R2 target, the next command is the review of a publish, `obc data publish TARGET --dry-run`,
+when `local` serves a release that the target neither serves nor keeps as its rollback, when a
+pointer drifts, or while the target serves nothing: its publish needs the id that the owner
+approved.
 
 ## Commands
 

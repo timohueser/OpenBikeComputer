@@ -152,10 +152,12 @@
             <p><b>Reads</b> · {list(detail.reads)} (its sources are outlined)</p>
             <p><b>Bakes again after it</b> · {list(followers(layers, detail.layer))}</p>
             <p><b>Used by</b> · {list(detail.readers)}</p>
-            <div class="title">
-                <a class="primary" href={bakeHash({ ...bakeOf(served(target)), only: detail.layer })}>Update only this layer…</a>
-                <code>{command(only)}</code>
-            </div>
+            {#if target.target === "local"}
+                <div class="title">
+                    <a class="primary" href={bakeHash({ ...bakeOf(served(target)), only: detail.layer })}>Update only this layer…</a>
+                    <code>{command(only)}</code>
+                </div>
+            {/if}
         </section>
     {/if}
 {:else if !status.error}

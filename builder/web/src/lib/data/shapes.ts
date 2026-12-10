@@ -395,9 +395,9 @@ export function title(args: readonly string[]): string {
     return args.filter((arg) => !arg.startsWith("-")).slice(0, 2).join(" ");
 }
 
-/** The target that a run changes: `update` and `rollback` name it first. */
+/** The target that a run changes: `update`, `publish` and `rollback` name it first. */
 export function changes(args: readonly string[]): string | null {
-    return ["update", "rollback"].includes(args[0]) && args[1] ? args[1] : null;
+    return ["update", "publish", "rollback"].includes(args[0]) && args[1] ? args[1] : null;
 }
 
 /** One thing that a prod action needs, checked now, with its fix. */

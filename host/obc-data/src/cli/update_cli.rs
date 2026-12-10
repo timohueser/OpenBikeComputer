@@ -30,7 +30,7 @@ use crate::settings::Settings;
 use crate::sources::{compare_versions, FetchKind, Refresh, Registry, Source};
 use crate::store::{sorted, Store};
 use crate::target::{Tag, Target};
-pub use review::{disk_refusal, expect, AfterUpdate, Collects, Downloads, MachineCheck, Review};
+pub use review::{collects, disk_refusal, expect, AfterUpdate, Downloads, MachineCheck, Review};
 
 #[derive(Args)]
 pub struct UpdateArgs {
@@ -363,12 +363,20 @@ pub(super) fn locked_as<T>(
     })
 }
 
-/// The required parts of `products` that `settings` lack. A target that needs no device catalogue
-/// ([`crate::target::needs_device`]) needs no part of the product of that pointer.
-fn missing_parts(root: &Path, name: &str, products: &[&dyn Product], settings: &Settings) -> Vec<&'static str> {
+/// The products whose release the target `name` needs: a target that needs no device catalogue
+/// ([`crate::target::needs_device`]) needs no product of that pointer.
+pub(super) fn needed<'a>(
+    root: &Path,
+    name: &str,
+    products: &'a [&'a dyn Product],
+) -> impl Iterator<Item = &'a dyn Product> + 'a {
     let device = crate::target::needs_device(root, name);
-    let needed = products.iter().filter(|product| device || product.pointer().key != release::POINTERS[0]);
-    needed.flat_map(|product| product.missing_parts(settings)).collect()
+    products.iter().copied().filter(move |product| device || product.pointer().key != release::POINTERS[0])
+}
+
+/// The required parts of the products that the target `name` needs and `settings` lack.
+fn missing_parts(root: &Path, name: &str, products: &[&dyn Product], settings: &Settings) -> Vec<&'static str> {
+    needed(root, name, products).flat_map(|product| product.missing_parts(settings)).collect()
 }
 
 /// Enter `phase`, after a check that nothing stopped the run and that it still holds the lock.
@@ -723,43 +731,65 @@ fn apply(
         if !release::drift(target, serving)?.is_empty() {
             enter((run, held), name, Phase::Switch)?;
             if !release::switch(target, base.as_ref(), &current.serving.id)? {
-                return Err(changed(name));
+                return Err(changed(name, &format!("obc data update {name}")));
             }
         }
         updated.serving = current.serving.id.clone();
         return Ok(updated);
     }
 
-    enter((run, held), name, Phase::Verify)?;
-    for product in &products {
-        let failed =
-            |e: String| Code::VerifyFailed.error(format!("product `{}`: {e}; nothing changed", product.name()));
-        product.verify(root, serving.as_ref(), &next, store).map_err(failed)?;
-    }
-    enter((run, held), name, Phase::Upload)?;
-    let id = release::publish(target, store, &next, &products)?;
-    switch_to((name, target), base.as_ref(), &id, http, None, (run, held))?;
-    // The switch is done: a lock that is lost now stops only the collection.
-    let since = base.as_ref().map(|(base, _)| base.serving.since.as_str());
-    let holds = || match held.holds()? {
-        true => Ok(()),
-        false => Err(lost(name).message),
-    };
-    let collect = enter((run, held), name, Phase::Collect).and_then(|()| Ok(target.now()?));
-    updated.collection = Some(match collect {
-        Ok(now) => collection::collect((target, store), since, now, &holds),
-        Err(error) => Collected { stopped: Some(error.message), ..Collected::default() },
-    });
+    let again = format!("obc data update {name}");
+    let (id, collected) = deliver(
+        (root, store, http),
+        (name, target, &again),
+        &products,
+        (serving.as_ref(), &next, base.as_ref()),
+        (run, held),
+    )?;
+    updated.collection = Some(collected);
     updated.rollback = base.map(|(base, _)| base.serving.id);
     updated.serving = id;
     Ok(updated)
 }
 
+/// Verify `next` with `products`, give `target` its keys, switch it from `base` to `next` and
+/// collect it: the end of an update and of a publish. The fix of a run that stops names `again`.
+pub(super) fn deliver(
+    (root, store, http): (&Path, &Store, &Http),
+    (name, target, again): (&str, &Target, &str),
+    products: &[&dyn Product],
+    (serving, next, base): (Option<&Release>, &Release, Option<&(Serving, Tag)>),
+    (run, held): (&mut Run, &Held),
+) -> Result<(String, Collected), Error> {
+    let label = format!("target `{name}`");
+    enter_as((run, held), (&label, again), Phase::Verify)?;
+    for product in products {
+        let failed =
+            |e: String| Code::VerifyFailed.error(format!("product `{}`: {e}; nothing changed", product.name()));
+        product.verify(root, serving, next, store).map_err(failed)?;
+    }
+    enter_as((run, held), (&label, again), Phase::Upload)?;
+    let id = release::publish(target, store, next, products)?;
+    let wait = matches!(target, Target::R2(_)).then_some(Wait::RUN);
+    switch_to((name, target, again), base, &id, http, wait, (run, held))?;
+    // The switch is done: a lock that is lost now stops only the collection.
+    let since = base.map(|(base, _)| base.serving.since.as_str());
+    let holds = || match held.holds()? {
+        true => Ok(()),
+        false => Err(lost(&label).message),
+    };
+    let collected = match enter_as((run, held), (&label, again), Phase::Collect).and_then(|()| Ok(target.now()?)) {
+        Ok(now) => collection::collect((target, store), since, now, &holds),
+        Err(error) => Collected { stopped: Some(error.message), ..Collected::default() },
+    };
+    Ok((id, collected))
+}
+
 /// The error of a switch whose `release.json` another writer changed.
-fn changed(name: &str) -> Error {
+fn changed(name: &str, again: &str) -> Error {
     Code::Failed
-        .error(format!("release.json of `{name}` changed during the update; nothing switched"))
-        .fix(format!("Run `obc data update {name}` again: it keeps what this run baked."))
+        .error(format!("release.json of `{name}` changed during the run; nothing switched"))
+        .fix(format!("Run `{again}` again: it keeps what this run did."))
 }
 
 /// Switch `target` from `base` to the published release `id`. With `wait`, as for an R2 target:
@@ -767,7 +797,7 @@ fn changed(name: &str) -> Error {
 /// target serves its planner release. A wait that ends without that deletes `planner/next.json`,
 /// and the target stays as it was.
 pub(super) fn switch_to(
-    (name, target): (&str, &Target),
+    (name, target, again): (&str, &Target, &str),
     base: Option<&(Serving, Tag)>,
     id: &str,
     http: &Http,
@@ -775,12 +805,12 @@ pub(super) fn switch_to(
     (run, held): (&mut Run, &Held),
 ) -> Result<(), Error> {
     let next = match wait {
-        Some(wait) => Some(router_ready((name, target), id, http, wait, (run, held))?),
+        Some(wait) => Some(router_ready((name, target, again), id, http, wait, (run, held))?),
         None => None,
     };
-    enter((run, held), name, Phase::Switch)?;
+    enter_as((run, held), (&format!("target `{name}`"), again), Phase::Switch)?;
     if !release::switch(target, base, id)? {
-        return Err(changed(name));
+        return Err(changed(name, again));
     }
     run.record(&Event::Switched { release: id.into() })?;
     run.sync()?;
@@ -792,13 +822,13 @@ pub(super) fn switch_to(
 /// `wait.every` until it serves the planner release of `id`. The status of the run carries each new
 /// answer. A stop of the run, a lost lock or `wait.give_up` ends the wait without a switch.
 fn router_ready<'a>(
-    (name, target): (&str, &'a Target),
+    (name, target, again): (&str, &'a Target, &str),
     id: &str,
     http: &Http,
     wait: Wait,
     (run, held): (&mut Run, &'a Held),
 ) -> Result<Next<'a>, Error> {
-    enter((run, held), name, Phase::RouterReady)?;
+    enter_as((run, held), (&format!("target `{name}`"), again), Phase::RouterReady)?;
     let url = ready::url(target, id).map_err(|e| Code::Failed.error(format!("the new release: {e}")))?;
     let next = Next::name(target, held, id)?;
     let since = (wait.now)();
@@ -819,7 +849,7 @@ fn router_ready<'a>(
             None
         };
         if let Some(ended) = ended {
-            let fix = format!("{ended} Run `obc data update {name}` again: it keeps what this run baked.");
+            let fix = format!("{ended} Run `{again}` again: it keeps what this run did.");
             return Err(Code::Failed.error(format!("{name} unchanged: {reason}")).fix(fix));
         }
         last = Some(reason);
@@ -2287,7 +2317,14 @@ pub(super) mod tests {
         let wait = Wait { give_up, now: || CLOCK.get(), sleep: |every| CLOCK.set(CLOCK.get() + every), ..Wait::RUN };
         let mut run = Run::create(&fixture.store, ["update", "local"]).unwrap();
         let switched = locked(&fixture.store, ("local", target), &mut run, |run, held| {
-            switch_to(("local", target), base.as_ref(), id, &Http::new(), Some(wait), (run, held))
+            switch_to(
+                ("local", target, "obc data update local"),
+                base.as_ref(),
+                id,
+                &Http::new(),
+                Some(wait),
+                (run, held),
+            )
         });
         crate::cli::api::finish_run(run, switched)
     }
