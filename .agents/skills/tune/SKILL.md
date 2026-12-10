@@ -31,8 +31,9 @@ folders, the caches or the archive.
 
 The files of a region are `data/trailview/regions/ID.json` and `ID.*.json` (subregions),
 `data/trailview/packs/ID.json` and `ID.*.json`, `tune/spots/ID.json`, and its boxes in
-`data/regions/trailview/ID/` with their line in `all.toml`. Change only these: `obc tune scope`
-checks it, and CI does too. [data/trailview/README.md](../../../data/trailview/README.md) and
+`data/regions/trailview/ID/` with their line in `all.toml`. Change only these, and append the
+ids that the rules check asks for to `data/trailview/ids.json`: `obc tune scope` checks it, and CI
+does too. [data/trailview/README.md](../../../data/trailview/README.md) and
 [specs/trailview-tiles.md](../../../specs/trailview-tiles.md) say what each key of a region and a
 pack does.
 

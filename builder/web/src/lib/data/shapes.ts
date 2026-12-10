@@ -190,37 +190,15 @@ export interface Started {
     review: string | null;
 }
 
-/** The run that holds the lock of a target, from its `lock.json`. A run on another machine shows
- *  only this, read only. */
+/** The run that holds the lock of a target, from its `lock.json`. */
 export interface Holder {
     machine: string;
     run: string;
-    /** The review that the run does; `null` until the run has it. */
-    review: string | null;
-    phase: Phase;
-    /** `YYYY-MM-DDTHH:MM:SSZ`; the run writes it each minute. */
-    heartbeat: string;
-    /** Each layer that the run bakes, at the last heartbeat. */
-    progress: { layer: string; done: number; total: number }[];
-    /** Why the run waits in `router-ready`: the last answer of the follower of the target. */
-    waiting?: string;
-    /** Whether the heartbeat is old enough for `unlock`: the run likely ended without freeing the lock. */
-    stale: boolean;
-    /** Whether the run ran on this machine and its process ended: the next update takes the lock over. */
+    /** Whether it is a run of this machine that does not run: it ended without freeing the lock, and
+     *  `obc data unlock` frees it. */
+    ended: boolean;
+    /** Whether, besides, no process of it runs: the next update takes the lock over. */
     died: boolean;
-}
-
-/** The runs of other machines, from the locks of the targets that they change. */
-export function elsewhere(status: Status | null): { target: string; holder: Holder }[] {
-    const here = status?.machine.name;
-    return (status?.targets ?? []).flatMap(({ target, lock }) => (lock && lock.machine !== here ? [{ target, holder: lock }] : []));
-}
-
-/** Whether run `run`, which held the lock of `target`, ended: the lock is free or another run holds
- *  it. A lock that cannot be read says nothing about the run. */
-export function ended(status: Status | null, target: string, run: string): boolean {
-    const now = status?.targets.find((at) => at.target === target);
-    return !!now && now.lock_error === null && now.lock?.run !== run;
 }
 
 export const PHASES = ["prepare", "build", "verify", "upload", "router-ready", "switch", "collect"] as const;
@@ -303,11 +281,9 @@ export interface RunStep {
     last_wall_ms?: number | null;
 }
 
-/** `colour` is the header background, behind white text. `os` is `linux` or `macos`. A size is
- *  `null` where the system does not tell. */
+/** `os` is `linux` or `macos`. A size is `null` where the system does not tell. */
 export interface Machine {
     name: string;
-    colour: string;
     os: string;
     cores: number;
     memory_bytes: number | null;

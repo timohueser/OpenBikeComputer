@@ -5,8 +5,8 @@ use std::io::{Seek, Write};
 use obc_elevation::TerrainReader;
 use obc_formats::io::SliceSource;
 use obc_formats::obct::{
-    approximation_error, approximation_offset, cell_block_len, sample_offset_in_tile, tile_offset_in_cell,
-    SurfaceLayout, GRID_ORIGIN, MAX_LEAF_LOG2, NODATA,
+    approximation_error, approximation_offset, sample_offset_in_tile, tile_offset_in_cell, SurfaceLayout, GRID_ORIGIN,
+    MAX_LEAF_LOG2, NODATA,
 };
 
 use crate::container::{CellRect, ShardWriter};
@@ -147,12 +147,6 @@ pub fn convert<W: Write + Seek>(bytes: &[u8], out: W) -> Result<(), String> {
     }
     writer.finish()?;
     Ok(())
-}
-
-/// Select the container encoding from a block produced by one of the two terrain bakers.
-pub fn is_surface_block(posting: u8, cell: u8, bytes: usize) -> bool {
-    cell_block_len(posting, cell).is_some_and(|native| bytes != native as usize)
-        && SurfaceLayout::new(posting, cell).is_some_and(|layout| bytes == layout.cell_bytes() as usize)
 }
 
 #[cfg(test)]

@@ -38,6 +38,10 @@ pub const SERVICES: [Service; 3] = [
 /// The folders of a planner release that its services read.
 const RUNTIME: [&str; 3] = ["routing", "search", "offline"];
 
+/// The folder of the search cells of a planner release: a phone's offline download. The search
+/// service reads the whole databases beside it.
+const SEARCH_CELLS: &str = "search/tiles/";
+
 /// The largest size of the prepared downloads of one planner release.
 const DOWNLOADS_CACHE: u64 = 256 << 20;
 
@@ -281,7 +285,7 @@ fn download(
 
 /// The key on the target and the object of each file that the services of `served` read: its
 /// document, once `store` has it the step indexes that it names for [`RUNTIME`], and once `store`
-/// has those each file under [`RUNTIME`].
+/// has those each file of [`runtime`].
 fn objects(store: &Store, served: &Served) -> Result<Vec<(String, String)>, String> {
     let document = &served.document;
     let mut objects = vec![(document.key.clone(), document.sha256.clone())];
@@ -705,8 +709,8 @@ pub fn files(
     Ok(files)
 }
 
-/// Each file under [`RUNTIME`] of the planner release whose document is `document`, with its step
-/// indexes from `store`.
+/// Each file under [`RUNTIME`] but [`SEARCH_CELLS`] of the planner release whose document is
+/// `document`, with its step indexes from `store`.
 fn runtime(store: &Store, document: &Value) -> Result<Vec<(String, Entry)>, String> {
     let read = |index: &Index| {
         let path = store.object(&index.sha256);
@@ -714,6 +718,7 @@ fn runtime(store: &Store, document: &Value) -> Result<Vec<(String, Entry)>, Stri
     };
     files(document, runs, read)?
         .into_iter()
+        .filter(|(name, _)| !name.starts_with(SEARCH_CELLS))
         .map(|(name, entry)| {
             crate::r2::check_key(&name)?;
             let entry: Entry = serde_json::from_value(entry).map_err(|e| format!("{name}: {e}"))?;
@@ -974,7 +979,8 @@ mod tests {
             "offline/pages.bin": entry(b"pages", &pages, "identity"),
             "routing/directory.bin": entry(b"directory", &directory, "identity"),
             "routing/package.json": entry(b"{}", &info, "identity"),
-            "search/tiles/pois/9-1-1.sqlite": entry(b"places", &places, "gzip"),
+            "search/pois/test.sqlite": entry(b"places", &places, "gzip"),
+            "search/tiles/pois/9-1-1.sqlite": entry(b"cell", &"1".repeat(64), "identity"),
             "maps/basemap.json": entry(b"basemap", &"0".repeat(64), "identity"),
         }});
         let release = |document: &Value| {
@@ -1009,8 +1015,9 @@ mod tests {
         let dir = scratch.0.join("work");
         materialize(&named, &dir).unwrap();
         assert_eq!(fs::read(dir.join("offline/pages.bin")).unwrap(), b"pages");
-        assert_eq!(fs::read(dir.join("search/tiles/pois/9-1-1.sqlite")).unwrap(), b"places");
+        assert_eq!(fs::read(dir.join("search/pois/test.sqlite")).unwrap(), b"places");
         assert!(!dir.join("maps").exists(), "no service reads the maps");
+        assert!(!dir.join("search/tiles").exists(), "the search service reads no cell of a phone");
         assert!(dir.join("route-cells/install.bin").is_file() && !dir.join("routing").exists());
         let mut without = document.clone();
         without["files"].as_object_mut().unwrap().retain(|name, _| !name.starts_with("routing/"));
@@ -1030,11 +1037,11 @@ mod tests {
         let mut indexed = json!({"format": 2, "region": "test", "indexes": {
             "planner/routing/grid": step(index.len(), &routing, &["routing"]),
             "planner/maps/grid": step(1, &"d".repeat(64), &["maps"])},
-            "files": {"search/tiles/pois/9-1-1.sqlite": entry(b"places", &places, "gzip")}});
+            "files": {"search/pois/test.sqlite": entry(b"places", &places, "gzip")}});
         let (indexed_release, dir) = (release(&indexed), scratch.0.join("indexed"));
         materialize(&indexed_release, &dir).unwrap();
         assert_eq!(fs::read(dir.join("offline/pages.bin")).unwrap(), b"pages");
-        assert_eq!(fs::read(dir.join("search/tiles/pois/9-1-1.sqlite")).unwrap(), b"places");
+        assert_eq!(fs::read(dir.join("search/pois/test.sqlite")).unwrap(), b"places");
         let kept = objects(&store, &served(&indexed_release)).unwrap();
         assert!(kept.contains(&(format!("objects/{routing}"), routing.clone())), "prune keeps the index");
         indexed["indexes"]["planner/routing/grid"]["bytes"] = json!(index.len() + 1);
@@ -1044,7 +1051,7 @@ mod tests {
         // An existing file is never opened for writing: it can be a link to an object of the store.
         let (object, again) = (scratch.0.join("object"), scratch.0.join("again"));
         fs::write(&object, b"store object").unwrap();
-        for name in ["offline/pages.bin", "search/tiles/pois/9-1-1.sqlite"] {
+        for name in ["offline/pages.bin", "search/pois/test.sqlite"] {
             fs::create_dir_all(again.join(name).parent().unwrap()).unwrap();
             fs::hard_link(&object, again.join(name)).unwrap();
         }
@@ -1052,7 +1059,7 @@ mod tests {
         assert!(super::materialize(&store, &files, &again, &|| Ok(())).unwrap_err().contains("exists"));
         fs::remove_file(again.join("offline/pages.bin")).unwrap();
         super::materialize(&store, &files, &again, &|| Ok(())).unwrap();
-        assert_eq!(fs::read(again.join("search/tiles/pois/9-1-1.sqlite")).unwrap(), b"places");
+        assert_eq!(fs::read(again.join("search/pois/test.sqlite")).unwrap(), b"places");
         assert_eq!(fs::read(&object).unwrap(), b"store object");
 
         document["files"]["offline/pages.bin"]["sha256"] = json!("b".repeat(64));

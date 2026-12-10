@@ -1,4 +1,4 @@
-//! The TrailView fixture as cell inputs: its zoom-13 feature tiles (gzip) and its Terrarium WebP
+//! The TrailView fixture as cell inputs: its zoom-13 feature tiles (gzip) and its WebP
 //! terrain tiles. The fixture tests, the debug tool and the census of `obc-trailview-features` share it.
 
 // Each of its users reads a part of it.
@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use obc_ground_plan::frame::{from_lon_lat, CellKey};
-use obc_ground_plan::terrain::{pages_from_terrarium, PageKey, StoredPage, Terrain};
+use obc_ground_plan::terrain::{pages_from_rgba, PageKey, StoredPage, Terrain};
 use obc_ground_plan::tile::{DecodeError, TileCache};
 use obc_ground_plan::transport::{FeatureTile, Request};
 use obc_ground_plan::CellInput;
@@ -71,7 +71,7 @@ impl Fixture {
                     let rgba = image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP)
                         .expect("a fixture terrain tile is WebP")
                         .to_rgba8();
-                    Some(pages_from_terrarium(rgba.as_raw(), rgba.width() as usize, z, x, y).expect("512 px"))
+                    Some(pages_from_rgba(rgba.as_raw(), rgba.width() as usize, z, x, y).expect("512 px"))
                 });
                 pages.as_ref()?[quadrant].clone()
             })

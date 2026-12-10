@@ -32,7 +32,7 @@ of the planner](obc-data-products.md#planner).
 | `terrain_bounds` | Bounds that include contour neighbour tiles |
 | `grid` | `{format: 3, zoom: 9}`, see [Canonical grid storage](#canonical-grid-storage) |
 | `indexes` | One entry for each grid step, sorted by step name: `{"<step>": {bytes, sha256, folders}}`. The file is `indexes/<step>/index.json` of the release. `folders` is the sorted list of the first path parts of the files of the index, for example `["offline", "routes", "routing"]` |
-| `files` | The files that no step index lists: `search/<region>.grid.json` |
+| `files` | The files that no step index lists: an empty object |
 
 The files of a release are the `files` of each step index and the `files` of the manifest. A reader
 reads only the indexes whose `folders` hold the files that it needs, and checks the `bytes` and the
@@ -194,7 +194,7 @@ features is absent. An offline area does not hold the archive.
 
 The tile API serves `/releases/ID/basemap.json`, vector tiles at `/releases/ID/basemap/Z/X/Y.mvt`,
 `/releases/ID/places.json`, places tiles at `/releases/ID/places/Z/X/Y.mvt`,
-`/releases/ID/overlays.json`, overlay tiles at `/releases/ID/overlays/Z/X/Y.mvt`, Terrarium tiles at
+`/releases/ID/overlays.json`, overlay tiles at `/releases/ID/overlays/Z/X/Y.mvt`, terrain tiles at
 `/releases/ID/terrain/Z/X/Y.webp`, and, for each data layer of the release,
 `/releases/ID/LAYER.json` and its tiles at `/releases/ID/LAYER/Z/X/Y`. It serves route catalog cells
 at `/releases/ID/routes/tiles/9-X-Y.json`, the [trail files](route-catalog.md#trail-files) at
@@ -210,10 +210,10 @@ release that `release.json` of its target names.
 
 ## Terrain tiles
 
-One terrain pyramid serves the planner and TrailView: format 2 of the layer `planner/terrain`. A
-tile is a 512 × 512 lossless WebP in the Terrarium encoding. A pixel is the height at its centre in
-metres, R × 256 + G + B / 256 − 32768, rounded to the nearest decimetre: B is the tenths × 25.6,
-rounded, so B is one of 0, 26, 51, 77, 102, 128, 154, 179, 205 and 230. A pixel with alpha 0 has no
+One terrain pyramid serves the planner and TrailView: format 3 of the layer `planner/terrain`. A
+tile is a 512 × 512 lossless WebP in the Mapbox Terrain-RGB encoding (`mapbox` in MapLibre). A pixel
+is the height at its centre rounded to the nearest decimetre: R × 65536 + G × 256 + B − 100000
+decimetres, which is (R × 65536 + G × 256 + B) × 0.1 − 10000 metres. A pixel with alpha 0 has no
 known height.
 
 | Zoom | Tiles |
@@ -258,7 +258,7 @@ verification indexes.
 
 Before publication, the verifier checks the packed bytes and named metadata against their receipts.
 It composes the indexes with the same source and coverage checks as the producer. It reads changed
-decoded map archives and search shards with their format validators, and checks changed routing
+decoded map archives and search databases with their format validators, and checks changed routing
 objects with the installer check of the route package. Unchanged
 binary payloads retain their previous verification. The Python group and Node reader dependencies
 must be prepared from their locks. A fresh store can restore the named indexes and client objects
@@ -283,8 +283,9 @@ refuses while the tile service does not read the grid format of the release. No 
 is required beside the pool. Grid assets use the tile service origin.
 
 The VPS materializes routing, search, and offline selection metadata. It reads only the step
-indexes whose `folders` hold `routing`, `search` or `offline`. Search uses
-`search/REGION.grid.json` to list cell files and coverage. Route catalog cells follow the [route
+indexes whose `folders` hold `routing`, `search` or `offline`. Search opens the two whole
+databases `search/pois/REGION.sqlite` and `search/addresses/REGION.sqlite`; the VPS installs no
+file of `search/tiles/`, which only phones download. Route catalog cells follow the [route
 catalog contract](route-catalog.md#files). The [offline
 contract](planner-offline.md#grid-publication-and-selection) defines cell selection and download
 manifests.
@@ -334,8 +335,9 @@ including locality records. Independent POI IDs are positive integers below 2^52
 address street IDs are above 2^52 and below 2^53. Components share the declared OSM snapshot and
 regional bounds. Each search cell retains that snapshot and declares its clipped cell bounds.
 
-Split search grids use `format: 4`, the format of the layer `planner/index`. Their `metadata` describes the complete region. Each cell has
-`id`, `bounds`, and `files`. File names are relative to `search/`: `tiles/pois/CELL.sqlite` and
-`tiles/addresses/CELL.sqlite`. Both components are present. Offline catalogue cell files use
-release-relative paths. Consumers require one schema and OSM snapshot in all cells, and select cells
-by the bounds in each cell's metadata.
+The step index of each search component lists its whole database, `search/COMPONENT/REGION.sqlite`,
+which the search service reads, and the cells cut from it, `search/tiles/COMPONENT/CELL.sqlite`,
+which phones download. Its `metadata` describes the complete region. Each cell has `id`, `bounds`,
+and `files`. Both components are present. Offline catalogue cell files use release-relative paths.
+Consumers require one schema and OSM snapshot in all databases, and select cells by the bounds in
+each cell's metadata.

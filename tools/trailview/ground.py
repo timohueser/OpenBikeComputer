@@ -152,8 +152,9 @@ class Heights:
             body = self.tile(z - levels, x >> levels, y >> levels)
             if body is not None:
                 rgba = under(pixels(body), levels, x, y).astype(np.float32)
-                # Terrarium: R × 256 + G + B / 256 − 32768 metres; an unknown height is transparent.
-                return np.where(rgba[..., 3] == 255, rgba[..., 0] * 256 + rgba[..., 1] + rgba[..., 2] / 256 - 32768, np.nan)
+                # R × 65536 + G × 256 + B − 100000 decimetres; an unknown height is transparent.
+                code = rgba[..., 0] * 65536 + rgba[..., 1] * 256 + rgba[..., 2]
+                return np.where(rgba[..., 3] == 255, (code - 100000) / 10, np.nan)
         return None
 
 
@@ -180,14 +181,16 @@ class Region:
     """The region of each texel: the ecoregion that holds it, or the nearest within REACH_M, else
     `world`; from there it steps into the subregion whose `where` holds it, the smallest on a tie,
     until none does. Then it takes the id of the region and the texel's subdivision, else its
-    country, else the region's own. Ids are indexes into the `ids` of `regions.json`."""
+    country, else the region's own. Ids are indexes into the `ids` of `regions.json`, where the id
+    of a region that is gone is null."""
 
     def __init__(self, regions, bounds):
         from rasterio.features import rasterize
 
-        self.ids = {name: i for i, (name, place) in enumerate(regions["ids"]) if place == "*"}
+        ids = [(i, *pair) for i, pair in enumerate(regions["ids"]) if pair]
+        self.ids = {name: i for i, name, place in ids if place == "*"}
         self.placed = {}
-        for i, (name, place) in enumerate(regions["ids"]):
+        for i, name, place in ids:
             if place != "*":
                 self.placed.setdefault(self.ids[name], []).append((place, i))
         self.subregions = {}
@@ -290,6 +293,7 @@ def step():
             heights = Heights(layers["planner/terrain/grid"])
             bake, top = Material(bounds, steps, colour.Prepared(files("colour"), options["year"]), rock, heights), MATERIAL_ZOOM
     bake_layer(layer, bake, top, bounds, output, {"layer": layer})
+    step_request.metrics(request, {})
 
 
 def bake_layer(layer, bake, top, bounds, output, metadata):

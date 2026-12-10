@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use obc_dem::published::CellHeader;
 use obc_formats::obct;
 
 use obc_map_core::grid::CellId;
@@ -163,7 +164,6 @@ pub(super) fn read_terrain(tree: &Path, base_url: &str) -> Result<Option<Terrain
     let mut cells = Vec::new();
     let mut pinned_artifacts = Vec::new();
     let mut used = BTreeSet::new();
-    let mut surface = None;
     if dir.is_dir() {
         for i_dir in sorted_entries(&dir)? {
             let name = file_name(&i_dir)?;
@@ -177,8 +177,7 @@ pub(super) fn read_terrain(tree: &Path, base_url: &str) -> Result<Option<Terrain
                 ));
             }
             let mut sink = RowSink { cells: &mut cells, pinned_artifacts: &mut pinned_artifacts, used: &mut used };
-            let row = read_terrain_row(&i_dir, &name, &doc, tree, base_url, &mut sink)?;
-            check_surface_encoding(&mut surface, row, &i_dir)?;
+            read_terrain_row(&i_dir, &name, &doc, tree, base_url, &mut sink)?;
         }
     }
     cells.sort_by(|a, b| a.id.cmp(&b.id));
@@ -239,10 +238,9 @@ fn read_terrain_row(
     tree: &Path,
     base_url: &str,
     sink: &mut RowSink<'_>,
-) -> Result<Option<bool>, String> {
+) -> Result<(), String> {
     let mut sidecars: Vec<String> = Vec::new();
     let mut artifacts: Vec<(String, PathBuf)> = Vec::new();
-    let mut surface = None;
     for entry in sorted_entries(dir)? {
         let name = file_name(&entry)?;
         if name.starts_with('.') {
@@ -298,10 +296,9 @@ fn read_terrain_row(
             ));
         }
 
-        // The OBCT analogue of "a cell's header bbox is exactly its square": the container states
-        // its own rectangle, and a 1 x 1 rectangle at (i, j) is the only thing a cell named
-        // `<log2>/<i>/<j>` may be.
-        let header = read_obct_header(&path)?;
+        // The OBCT analogue of "a cell's header bbox is exactly its square": a published cell
+        // states its own square, and (i, j) is the only square a cell named `<log2>/<i>/<j>` may be.
+        let header = read_cell_header(&path)?;
         if (header.posting_log2, header.cell_log2) != (doc.posting_log2, doc.cell_log2) {
             return Err(format!(
                 "{}: cell is posting 2^{} / cell 2^{} but `{TERRAIN_DOC}` declares 2^{} / 2^{} — one lattice per \
@@ -313,25 +310,15 @@ fn read_terrain_row(
                 doc.cell_log2
             ));
         }
-        if (header.rows, header.cols) != (1, 1) {
+        if (i64::from(header.ci), i64::from(header.cj)) != (id.i, id.j) {
             return Err(format!(
-                "{}: a published terrain cell is a container whose rectangle is 1 × 1 (obct-terrain.md §4.1), but this \
-                 one is {} × {} — that is a shard, not a cell",
+                "{}: cell `{id}` covers ({}, {}) — a cell whose header disagrees with its id would place its raster \
+                 somewhere else, silently",
                 path.display(),
-                header.rows,
-                header.cols
+                header.ci,
+                header.cj
             ));
         }
-        if (i64::from(header.min_i), i64::from(header.min_j)) != (id.i, id.j) {
-            return Err(format!(
-                "{}: cell `{id}`'s container covers ({}, {}) — a cell whose header disagrees with its id would place \
-                 its raster somewhere else, silently",
-                path.display(),
-                header.min_i,
-                header.min_j
-            ));
-        }
-        check_surface_encoding(&mut surface, Some(header.surface), &path)?;
 
         let (bytes, sha256) = hash_file(&path)?;
         let rel = path
@@ -353,19 +340,6 @@ fn read_terrain_row(
             "{}: sidecar with no terrain cell — `{orphan}{TERRAIN_EXT}` is missing",
             dir.join(format!("{orphan}{TERRAIN_SIDECAR_EXT}")).display()
         ));
-    }
-    Ok(surface)
-}
-
-fn check_surface_encoding(expected: &mut Option<bool>, current: Option<bool>, path: &Path) -> Result<(), String> {
-    if let Some(current) = current {
-        if *expected.get_or_insert(current) != current {
-            return Err(format!(
-                "{}: terrain store mixes native and indexed cell blocks; re-bake all published terrain cells \
-                 with the same baker before publishing",
-                path.display()
-            ));
-        }
     }
     Ok(())
 }
@@ -453,29 +427,13 @@ fn read_terrain_known_empty(path: &Path, doc: &TerrainDoc) -> Result<Vec<Terrain
     Ok(published)
 }
 
-/// The container's identity, after validation through the device's terrain reader.
-pub(super) struct ObctHeader {
-    pub(super) posting_log2: u8,
-    pub(super) cell_log2: u8,
-    pub(super) min_i: u32,
-    pub(super) min_j: u32,
-    pub(super) rows: u16,
-    pub(super) cols: u16,
-    pub(super) surface: bool,
-}
-
-pub(super) fn read_obct_header(path: &Path) -> Result<ObctHeader, String> {
-    let source = obc_map_core::terrain::open_obct(path)?;
-    let reader = obc_elevation::TerrainReader::parse(&source)
-        .map_err(|e| format!("{}: not a usable OBCT artifact ({e:?})", path.display()))?;
-    let header = reader.header();
-    Ok(ObctHeader {
-        posting_log2: header.posting_log2,
-        cell_log2: header.cell_log2,
-        min_i: header.cell_min_i,
-        min_j: header.cell_min_j,
-        rows: header.cell_rows,
-        cols: header.cell_cols,
-        surface: header.flags & obct::SURFACE_FLAG != 0,
-    })
+/// A published cell's header (OBCT §11.1), checked against the file's length.
+pub(super) fn read_cell_header(path: &Path) -> Result<CellHeader, String> {
+    use std::io::Read;
+    let at = |e: String| format!("{}: {e}", path.display());
+    let mut file = std::fs::File::open(path).map_err(|e| at(e.to_string()))?;
+    let len = file.metadata().map_err(|e| at(e.to_string()))?.len();
+    let mut head = [0u8; obct::CELL_HEADER_LEN];
+    file.read_exact(&mut head).map_err(|e| at(e.to_string()))?;
+    CellHeader::parse(&head, len).map_err(at)
 }

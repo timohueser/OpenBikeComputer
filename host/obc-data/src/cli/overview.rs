@@ -34,8 +34,6 @@ pub struct Overview {
 pub struct Machine {
     /// `OBC_DATA_MACHINE`, or else the short host name.
     pub name: String,
-    /// The header colour of its page: `data/machines.toml`, or else the charcoal of a laptop.
-    pub colour: String,
     /// `linux` or `macos`.
     pub os: String,
     pub cores: usize,
@@ -154,17 +152,17 @@ pub struct SourceVersion {
 pub struct Lock {
     #[serde(flatten)]
     pub holder: Holder,
-    /// Whether the last heartbeat is as old as `unlock` needs, by the clock of this machine: the
-    /// run likely ended without freeing the lock.
-    pub stale: bool,
-    /// Whether the run ran on this machine and its process ended: the next run takes the lock
-    /// over.
+    /// Whether the run is a run of this machine in this store that does not run: it ended without
+    /// freeing the lock, and `obc data unlock` frees it.
+    pub ended: bool,
+    /// Whether, besides, its process and every process of its session ended: the next run takes the
+    /// lock over.
     pub died: bool,
 }
 
 impl Lock {
     pub fn of(store: &Store, holder: Holder) -> Self {
-        Lock { stale: lock::stale_at(&holder) <= crate::date::now(), died: runs::died(store, &holder), holder }
+        Lock { ended: runs::ended(store, &holder), died: runs::died(store, &holder), holder }
     }
 }
 
@@ -190,7 +188,6 @@ pub fn overview(
     let free = crate::store::free_bytes(store.root())?.map(|(_, free)| free);
     let name = crate::machine();
     let machine = Machine {
-        colour: crate::machines::colour(root, &name),
         name,
         os: std::env::consts::OS.into(),
         cores: limits.jobs,
@@ -219,16 +216,16 @@ pub fn overview(
                 }
             }
         }
-        if let Some(Lock { holder, died, .. }) = &target.lock {
-            let (done, total) =
-                holder.progress.iter().fold((0, 0), |(done, total), layer| (done + layer.done, total + layer.total));
+        if let Some(Lock { holder, ended, died }) = &target.lock {
             let held = format!(
-                "run {} of `{}`, {}, {done} of {total} steps, heartbeat {}{}",
+                "run {} of `{}`{}",
                 holder.run,
                 holder.machine,
-                holder.phase,
-                holder.heartbeat,
-                if *died { "; its process ended, so the next run takes the lock over" } else { "" }
+                match (ended, died) {
+                    (_, true) => "; its process ended, so the next run takes the lock over".to_string(),
+                    (true, false) => format!("; it ended: `obc data unlock {}` frees the lock", target.target),
+                    _ => String::new(),
+                }
             );
             rows.push(vec!["  lock".into(), held]);
         }

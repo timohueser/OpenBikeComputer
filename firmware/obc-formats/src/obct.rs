@@ -26,6 +26,11 @@ pub use surface::{
 pub const MAGIC: [u8; 4] = *b"OBCT";
 pub const VERSION: u8 = 1;
 pub const HEADER_LEN: usize = 32;
+/// The published cell (OBCT §11): one cell's heights as differences. It is not a container, and
+/// [`validate_header_prefix`] refuses it.
+pub const CELL_VERSION: u8 = 4;
+/// Its header: the first 16 bytes of the container header, `Flags` zero.
+pub const CELL_HEADER_LEN: usize = 16;
 
 /// Header field offsets. Named rather than inlined, because three implementations transcribe the
 /// same table.
@@ -138,6 +143,7 @@ pub fn validate_header_prefix(bytes: &[u8]) -> Result<(), DecodeError> {
 
 const _: () = assert!(TILE_BYTES == 512);
 const _: () = assert!(HDR_RESERVED + 8 == HEADER_LEN);
+const _: () = assert!(HDR_CELL_MIN_J + 4 == CELL_HEADER_LEN);
 const _: () = assert!(GRID_ORIGIN as i64 + WORLD_SIDE as i64 == -(GRID_ORIGIN as i64));
 // The v1 pairing must survive its own bounds: posting 2^9 and cell 2^19 give 64 tiles per edge.
 const _: () = assert!(matches!(cell_tiles_log2(9, 19), Some(6)));

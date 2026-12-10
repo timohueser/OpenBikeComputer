@@ -6,9 +6,6 @@ mod review;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::atomic::Ordering;
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::Duration;
 
 use clap::Args;
 use schemars::JsonSchema;
@@ -326,7 +323,7 @@ pub(super) fn update(
 ) -> Result<Updated, Error> {
     locked(store, target, run, |run, held| {
         let prepared = prepare(root, store, http, target, code, edit, asked, (machine, Vec::new), Some(run))?;
-        if !held.beat(Some(&prepared.review.id), None, crate::date::now())? {
+        if !held.holds()? {
             return Err(lost(&format!("target `{}`", target.0)));
         }
         review::check(&prepared.review, asked.expect.as_deref(), asked.accept_format_change)?;
@@ -340,10 +337,9 @@ pub(super) fn update(
     })
 }
 
-/// Do `work` while the run holds the lock of `target`: a thread writes the heartbeat, and the lock
-/// is free again at the end. When another run takes the lock, the run stops. SIGINT and SIGTERM
-/// stop the run, so it frees the lock. A lock that a run of this machine in `store` kept when its
-/// process ended, the run takes over.
+/// Do `work` while the run holds the lock of `target`, which is free again at the end. SIGINT and
+/// SIGTERM stop the run, so it frees the lock. A lock that a run of this machine in `store` kept when
+/// its process ended, the run takes over.
 pub(super) fn locked<T>(
     store: &Store,
     (name, target): (&str, &Target),
@@ -362,24 +358,16 @@ pub(super) fn locked_as<T>(
     work: impl FnOnce(&mut Run, &Held) -> Result<T, Error>,
 ) -> Result<T, Error> {
     crate::engine::runs::stop_on_signals();
-    let now = crate::date::now();
-    let taken = match Held::take(target, run.id(), now) {
+    let taken = match Held::take(target, run.id()) {
         Err(lock::Refused::Held(holder)) if runs::died(store, &holder) => {
-            Held::take_over(target, run.id(), now, Some(&holder)).map(|held| (held, Some(holder.run)))
+            Held::take_over(target, run.id(), Some(&holder)).map(|held| (held, Some(holder.run)))
         }
         taken => taken.map(|held| (held, None)),
     };
     let (held, over) = taken.map_err(|refused| match refused {
-        lock::Refused::Held(holder) => {
-            Code::Blocked.error(format!("{label}: {}", lock::held_by(&holder))).fix(format!(
-                "Wait for that run to end. When `{0}` stopped it, free the lock after {1}, 10 minutes after its \
-                 last heartbeat: `{unlock} --from {0}`.",
-                holder.machine,
-                crate::date::timestamp(
-                    lock::stale_since(target, &holder).map_or(lock::stale_at(&holder), |(at, _)| at)
-                )
-            ))
-        }
+        lock::Refused::Held(holder) => Code::Blocked
+            .error(format!("{label}: {}", lock::held_by(&holder)))
+            .fix(format!("Wait for that run to end. When it stopped without freeing the lock, free it: `{unlock}`.")),
         lock::Refused::Failed(e) => Code::Failed
             .error(format!("{label}: {e}"))
             .fix(format!("Read {} of the target: another build of `obc data` can have written it, and a run can hold it. Wait for that run, or use that build.", lock::LOCK)),
@@ -387,24 +375,7 @@ pub(super) fn locked_as<T>(
     if let Some(dead) = over {
         run.line(&format!("{label}: run {dead} ended without freeing the lock; this run took it over"))?;
     }
-    let (stop, (done, wait), file) = (run.stopper(), mpsc::channel::<()>(), run.status_file());
-    let result = std::thread::scope(|scope| {
-        let held = &held;
-        scope.spawn(move || {
-            while let Err(RecvTimeoutError::Timeout) = wait.recv_timeout(Duration::from_secs(lock::BEAT)) {
-                held.progress(runs::progress(&file));
-                // A write that fails is tried again at the next beat; a lock that another run took
-                // stops this run.
-                if let Ok(false) = held.beat(None, None, crate::date::now()) {
-                    stop.store(true, Ordering::Relaxed);
-                    return;
-                }
-            }
-        });
-        let result = work(run, held);
-        drop(done);
-        result
-    });
+    let result = work(run, &held);
     let (stays, fix) = match held.release() {
         Ok(()) => return result,
         // The lock is not this run's to free.
@@ -412,14 +383,9 @@ pub(super) fn locked_as<T>(
             format!("another run took the lock of {label} before this run freed it: {}", lock::held_by(&holder)),
             "Run `obc data` to see the run that holds it.".to_string(),
         ),
-        Err(lock::Refused::Failed(e)) => (
-            format!("the lock of {label} stays taken: {e}"),
-            format!(
-                "Its heartbeat stopped. After {} minutes, free it: `{unlock} --from {}`.",
-                lock::STALE / 60,
-                crate::machine()
-            ),
-        ),
+        Err(lock::Refused::Failed(e)) => {
+            (format!("the lock of {label} stays taken: {e}"), format!("Free it: `{unlock}`."))
+        }
     };
     Err(match result {
         Ok(_) => Code::Failed.error(stays).fix(fix),
@@ -455,7 +421,7 @@ pub(super) fn enter_as(
             .fix(format!("Run `{again}` again: it keeps what this run did.")));
     }
     run.record(&Event::Phase { phase })?;
-    match held.beat(None, Some(phase), crate::date::now())? {
+    match held.holds()? {
         true => Ok(()),
         false => Err(lost(label)),
     }
@@ -809,7 +775,7 @@ fn apply(
     switch_to((name, target), base.as_ref(), &id, http, wait, (run, held))?;
     // The switch is done: a lock that is lost now stops only the collection.
     let since = base.as_ref().map(|(base, _)| base.serving.since.as_str());
-    let holds = || match held.beat(None, None, crate::date::now())? {
+    let holds = || match held.holds()? {
         true => Ok(()),
         false => Err(lost(name).message),
     };
@@ -857,9 +823,8 @@ fn switch_to(
 }
 
 /// Name the release `id` in `planner/next.json` of `target`, and ask the follower each
-/// `wait.every` until it serves the planner release of `id`. The status and the lock of the run
-/// carry each new answer. A stop of the run, a lost lock or `wait.give_up` ends the wait without a
-/// switch.
+/// `wait.every` until it serves the planner release of `id`. The status of the run carries each new
+/// answer. A stop of the run, a lost lock or `wait.give_up` ends the wait without a switch.
 fn router_ready<'a>(
     (name, target): (&str, &'a Target),
     id: &str,
@@ -870,16 +835,16 @@ fn router_ready<'a>(
     enter((run, held), name, Phase::RouterReady)?;
     let url = ready::url(target, id).map_err(|e| Code::Failed.error(format!("the new release: {e}")))?;
     let next = Next::name(target, held, id)?;
-    let (since, lost) = ((wait.now)(), run.stopper());
+    let since = (wait.now)();
     let mut last = None;
     while let Some(reason) = ready::ask(http, &url) {
         if last.as_ref() != Some(&reason) {
             run.record(&Event::Waiting { reason: reason.clone() })?;
-            held.waiting(Some(reason.clone()));
         }
         let ended = if run.stopping() {
             Some("The run stopped while it waited.".to_string())
-        } else if lost.load(Ordering::Relaxed) {
+        // A read that fails waits on; the phase `switch` reads the lock again before the switch.
+        } else if held.holds() == Ok(false) {
             Some(format!("Another run took the lock of `{name}`."))
         } else if (wait.now)().saturating_sub(since) >= wait.give_up {
             let hours = wait.give_up.as_secs() / 3600;
@@ -894,7 +859,6 @@ fn router_ready<'a>(
         last = Some(reason);
         (wait.sleep)(wait.every);
     }
-    held.waiting(None);
     Ok(next)
 }
 
@@ -1093,6 +1057,8 @@ fn defined(settings: &mut Settings, region: Region) -> Result<(), Error> {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use std::time::Duration;
+
     use super::*;
     use crate::engine::tests::{fixture, pipeline, snapshot, write, Fixture};
     use crate::engine::Function;
@@ -2247,7 +2213,7 @@ pub(super) mod tests {
             arrives(&gate.join("waiting"));
             let second = update(&fixture, &target, |_| Ok(())).unwrap_err();
             assert_eq!(second.code, Code::Blocked);
-            assert!(second.message.contains("holds the lock (phase build"), "{}", second.message);
+            assert!(second.message.ends_with("holds the lock"), "{}", second.message);
             write(&gate.join("open"), "");
             assert_eq!(steps(&first.join().unwrap().unwrap()), ["counter/gate"]);
         });
@@ -2266,14 +2232,13 @@ pub(super) mod tests {
             let _opens = Opens(gate.join("open"));
             let first = scope.spawn(|| update(&fixture, &target, |_| Ok(())));
             arrives(&gate.join("waiting"));
-            let Some((lock::LockFile::Held(holder), tag)) = lock::read(&target).unwrap() else { panic!("free") };
-            assert!(lock::stale_at(&holder) > crate::date::now(), "a young heartbeat");
+            let Some((lock::LockFile::Held(_), tag)) = lock::read(&target).unwrap() else { panic!("free") };
             lock::free(&target, tag).unwrap();
-            let taken = lock::Held::take(&target, "another", crate::date::now()).unwrap();
+            let taken = lock::Held::take(&target, "another").unwrap();
             write(&gate.join("open"), "");
             let refused = first.join().unwrap().unwrap_err();
             assert!(refused.message.starts_with("another run took the lock"), "{}", refused.message);
-            assert!(!refused.fix.contains("unlock"), "the lock is not stale: {}", refused.fix);
+            assert!(!refused.fix.contains("unlock"), "the lock is another run's: {}", refused.fix);
             assert_eq!(lock::holder(&target).unwrap().unwrap().run, "another", "the old run does not free it");
             taken.release().unwrap();
         });
@@ -2289,7 +2254,7 @@ pub(super) mod tests {
         let dead = Run::create(&fixture.store, ["update", "local"]).unwrap();
         // The process ends without freeing the lock, as on an out-of-memory kill, and a program of
         // one of its steps still runs in the session that the run led.
-        std::mem::forget(lock::Held::take(&target, dead.id(), crate::date::now()).unwrap());
+        std::mem::forget(lock::Held::take(&target, dead.id()).unwrap());
         let status_file = dead.status_file();
         drop(dead);
         let mut program = std::process::Command::new("sleep");

@@ -1,13 +1,13 @@
 # obc data registry
 
-The files under `data/` that people write for `obc data`: sources, regions, planner options,
-machines and route descriptions. Also the settings of a target, and the state of each source that
+The files under `data/` that people write for `obc data`: sources, regions, planner options
+and route descriptions. Also the settings of a target, and the state of each source that
 `obc data sources` gives.
 
 - Writers: people (`data/*.toml`).
 - Readers: `host/obc-data`, `tools/data_registry.py`, `tools/check_data_sources.py`, `obc-bake`
   (`data/regions/`) and the steps of `host/obc-data-steps`.
-- Code authority: `host/obc-data` (`sources.rs`, `regions.rs`, `settings.rs`, `machines.rs`).
+- Code authority: `host/obc-data` (`sources.rs`, `regions.rs`, `settings.rs`).
 - Related: [store](obc-data-store.md), [archive](obc-data-archive.md),
   [products](obc-data-products.md), [targets](obc-data-targets.md),
   [prepared sources](obc-data-prepared.md), [commands](obc-data-cli.md).
@@ -185,17 +185,6 @@ The options of the [planner layers](obc-data-products.md#planner) that are the s
 | `snow.seasons` | array of 2 integers | The first and the last season of the snow layer, and of a version of [`snow`](obc-data-producers.md#snow) |
 | `trailview.colour_year` | integer | The year of the satellite colour that the TrailView material and colour layers read |
 | `trailview.colour` | string | The variant used to encode the TrailView colour tiles |
-
-### `data/machines.toml`
-
-One table per machine that runs `obc data ui`. The name of the table is the name of the machine:
-`OBC_DATA_MACHINE`, or else the short host name. A machine that the file does not name has the
-header `#262624`, and `obc data open` tunnels to the SSH host of its name.
-
-| Key | Type | Meaning |
-| --- | --- | --- |
-| `colour` | string | `#rrggbb`: the header of the page of the machine. White text on it has a contrast of at least 4.5:1, and it is not `#6e6c66`, the header of a page that loads |
-| `ssh` | string | Optional: the SSH host or alias that `obc data open` tunnels to |
 
 ### `data/routes/<id>.toml`
 

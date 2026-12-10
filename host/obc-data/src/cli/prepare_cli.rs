@@ -509,7 +509,7 @@ pub(super) fn prepare(context: &Context, asked: &Asked, today: &str, run: &mut R
     locked(context.store, (&home, id), run, |run, held| {
         run.record(&Event::Phase { phase: Phase::Prepare })?;
         let planned = plan(context, &home, asked, today)?;
-        if !held.beat(Some(&planned.review.id), None, crate::date::now())? {
+        if !held.holds()? {
             return Err(update_cli::lost(&lock_names(id).0));
         }
         check(&planned.review, asked.expect)?;
@@ -559,7 +559,7 @@ fn make(context: &Context, home: &Path, planned: Planned, (run, held): (&mut Run
     if fresh {
         // Nothing resumes this version or an older one without a manifest: a stopped run left it.
         for (at, key) in prepared::incomplete(&folder, id, version)?.iter().enumerate() {
-            if at % 100 == 0 && !held.beat(None, None, crate::date::now())? {
+            if at % 100 == 0 && !held.holds()? {
                 return Err(update_cli::lost(lock.0));
             }
             folder.remove(key)?;
@@ -1131,7 +1131,7 @@ pub(super) mod tests {
             write(&gate.join("open"), "");
             assert_eq!(second.code, Code::Blocked);
             assert!(second.message.starts_with("source `sample` in the archive: run "), "{}", second.message);
-            assert!(second.fix.contains("`obc data unlock --source sample --from "), "{}", second.fix);
+            assert!(second.fix.contains("`obc data unlock --source sample`"), "{}", second.fix);
             first.join().unwrap().unwrap();
         });
     }

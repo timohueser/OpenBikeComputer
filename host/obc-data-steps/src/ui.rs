@@ -118,7 +118,7 @@ async fn guard(request: Request, next: Next) -> Response {
         refusal(request.method(), header(header::HOST), header(header::ORIGIN), header(header::CONTENT_TYPE))
     };
     let Some(why) = why else { return next.run(request).await };
-    let fix = "Open the page at http://127.0.0.1:8700/ on this machine, or with `obc data open MACHINE`.";
+    let fix = "Open the page at http://127.0.0.1:8700/ on this machine, or with `obc data open HOST`.";
     (StatusCode::FORBIDDEN, Json(Answer::failed(2, Code::Usage.error(why).fix(fix)))).into_response()
 }
 
@@ -217,8 +217,6 @@ fn refused(args: &[String]) -> Option<Error> {
         ["rollback", target, "--expect", id] | ["rollback", target, "--expect", id, "--yes"] => {
             name(target) && name(id)
         }
-        // Without a terminal, `unlock` asks nobody: the page asks first.
-        ["unlock", target, "--from", machine, "--yes"] => name(target) && name(machine),
         _ => false,
     };
     let command = ["obc", "data"].into_iter().chain(words).collect::<Vec<_>>().join(" ");
@@ -461,9 +459,7 @@ mod tests {
             &["rollback", "prod", "--expect", "--yes"],
             &["update", "prod", "--expect", "4c1e", "--yes", "--accept-format-change"],
             &["rollback", "--yes"],
-            &["unlock", "prod", "--from", "bake"],
             &["unlock", "prod", "--yes"],
-            &["unlock", "prod", "--from", "--yes", "--yes"],
             &["serve", "local"],
             &["serve", "--detach"],
             &["router", "--json"],
@@ -508,7 +504,6 @@ mod tests {
             &["rollback", "prod", "--expect", "2c91", "--yes"],
             &["update", "prod", "--expect", "4c1e", "--yes"],
             &["update", "prod", "--region", "dach", "--expect", "4c1e", "--accept-format-change", "--yes"],
-            &["unlock", "prod", "--from", "bake", "--yes"],
             &["deploy"],
             &["deploy", "tiles", "--dry-run"],
             &["deploy", "services", "--expect", "4c1e", "--yes"],

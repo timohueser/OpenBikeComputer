@@ -197,7 +197,7 @@ it("a policy edit opens the Bake screen with its flag, and Refresh starts a run"
 it("a reference shows its versions over its models, a lock left behind, and the action that makes the next version", async () => {
     const { shown } = screen("#/sources/forest");
     try {
-        await vi.waitFor(() => expect(text()).toContain("A run on laptop stopped without freeing the lock"));
+        await vi.waitFor(() => expect(text()).toContain("Run 2026-10-21-090000 stopped without freeing the lock"));
         const versions = section("Versions");
         expect([...versions.querySelectorAll(".legend li")].map((li) => li.textContent)).toEqual(["In the archive", "National model, no version here yet"]);
         expect(text(versions)).toMatch(/2026-10-20 · [^·]+ · Central Switzerland/);

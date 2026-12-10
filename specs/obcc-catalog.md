@@ -474,7 +474,7 @@ The pinned index:
   "cells": [
     {
       "id": "19/0600/0527",
-      "bytes": 2097188,
+      "bytes": 2101266,
       "sha256": "…",
       "url": "https://maps.example.org/cells/terrain/0600/0527.<sha256>.obcd"
     }
@@ -491,16 +491,14 @@ is stated once in the root block.
 
 The terrain index carries no schema digest. Terrain has its own dataset and lattice identity.
 
-A producer MUST verify each artifact's own OBCT header against its id before publishing it (OBCT
-§4.2): `Posting Log2` and `Cell Log2` MUST equal the block's, `Cell Rows` and `Cell Cols` MUST both
-be `1`, and `Cell Min I`/`Cell Min J` MUST equal the id's `i`/`j`. A published terrain cell is a
-container whose rectangle is `1 × 1` (OBCT §4.1); a wider rectangle is an assembly raster and MUST
-NOT be published as a cell.
+Each artifact is a published cell ([OBCT §11](obct-terrain.md)). A producer MUST verify its header
+against its id before publishing it: `Posting Log2` and `Cell Log2` MUST equal the block's, and
+`Cell I`/`Cell J` MUST equal the id's `i`/`j`.
 
 ### 13.2 The terrain lockstep — the whole rule
 
 > Every terrain cell in one assembly MUST share `(dataset_id, dataset_version, posting_log2,
-> cell_log2)` and the same OBCT cell encoding (native or indexed).
+> cell_log2)`.
 
 The producer MUST reject a terrain store that mixes these values. OBCM wire versions and map schema
 digests do not identify terrain bytes. A terrain resample at another posting or from another dataset

@@ -47,7 +47,7 @@
     const review = $derived(view?.state === "ok" ? (view.review as Review | null) : null);
     const formats = $derived(review?.layers.filter((layer) => layer.format) ?? []);
     let accepted = $state(false);
-    const blocked = $derived(!review || !!review.machine.refusals.length || (formats.length > 0 && !accepted) || !!(target.lock && !target.lock.died));
+    const blocked = $derived(!review || !!review.machine.refusals.length || (formats.length > 0 && !accepted) || !!(target.lock && !target.lock.ended));
     const start = $derived(review ? [...review.args, ...(target.kind === "r2" ? ["--yes"] : [])] : []);
 
     const use = (id: string) => sources.find((source) => source.id === id)?.use ?? "";
@@ -205,7 +205,7 @@
             {list(formats.map((layer) => layer.layer))} change format: apps that read the old format get no new data until they update.
         </label>
     {/if}
-    {#if target.lock && !target.lock.died}<p class="missing">Another bake runs now. Start when it ends.</p>{/if}
+    {#if target.lock && !target.lock.ended}<p class="missing">Another bake runs now. Start when it ends.</p>{/if}
 
     <Action
         label={target.kind === "r2" ? `Bake on ${machine} and publish to production` : `Bake on ${machine}`}

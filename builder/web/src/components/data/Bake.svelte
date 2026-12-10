@@ -53,7 +53,7 @@
     const destinations = $derived(status?.targets ?? []);
     const where = (kind: string) => (kind === "r2" ? "Production" : "This computer");
     // Another run holds the lock of the destination: its bake shows here.
-    const busy = $derived(target?.lock && !target.lock.died && target.lock.machine === status?.machine.name ? target.lock.run : null);
+    const busy = $derived(target?.lock && !target.lock.ended ? target.lock.run : null);
 
     // A choice moves the focus to the next step, which opens in its place.
     async function chooseArea(area: BakeRoute["area"]) {

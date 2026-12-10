@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use obc_data::engine::{stage, view, Request, Stages};
+use obc_data::engine::{stage, Request, Stages};
 use obc_draw::ingest::Ingested;
 use obc_map_core::cell::has_contours;
 use obc_map_core::config::{Config, CELL_SCHEMA};
@@ -34,11 +34,20 @@ pub fn map(request: &Request) -> Result<(), String> {
         .filter(|(name, _)| name.ends_with(".obcd"))
         .map(|(name, path)| ((*name).clone(), (*path).clone()))
         .collect();
+    // The published cells, as the native containers the cutter samples: decoded once here rather
+    // than by each of the step's opens of the set.
     let terrain = if terrain.is_empty() {
         None
     } else {
         let dir = request.output.with_file_name("view");
-        view(&terrain, &dir)?;
+        for (name, path) in &terrain {
+            let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let cell = obc_dem::published::PublishedCell::decode(&bytes).map_err(|e| format!("{name}: {e}"))?;
+            let native = cell.native_container();
+            let out = dir.join(name);
+            std::fs::create_dir_all(out.parent().expect("a layer file has a folder")).map_err(|e| e.to_string())?;
+            std::fs::write(&out, native).map_err(|e| format!("{}: {e}", out.display()))?;
+        }
         Some(dir)
     };
     let progress = Progress::new(CancelToken::new(), |_, line| eprintln!("{line}"));

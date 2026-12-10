@@ -42,7 +42,7 @@ here. This page is for changing the system and for running it.
 | `catalog.mjs` | The catalog of the hub from the ruleset: regions, countries, packs, outlines |
 | `shoot.mjs`, `pictures.mjs` | The spots of a region as pairs of photograph and render |
 | `dispatch.mjs`, `agents.json` | The dispatcher, and the session command (`run`) and weekly-usage command (`usage`) of each model label |
-| `scope.mjs` | The guard: the branch of a region unit changes only the files of its region |
+| `scope.mjs` | The guard: the branch of a region unit changes only the files of its region, and no branch moves a region id of `data/trailview/ids.json` |
 | `spots/` | The spots of each region: a place, a view and, for most, a photograph on Wikimedia Commons |
 
 A spot holds `id`, `name`, `lat`, `lon`, `heading`, `pitch`, an eye height (`eye` in metres above
