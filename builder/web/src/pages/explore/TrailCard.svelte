@@ -101,7 +101,7 @@
     {profile} failure={loadFailed ? 'The stages could not load. Try again.' : failed ? 'The trail could not load.' : undefined} more={record?.parts || record?.credit ? more : undefined} {onclose}>
     {#snippet picture()}{#if item}<SignedPicture {item} />{/if}{/snippet}
     {#snippet buttons()}
-        {#if range}<button type="button" class="button primary" disabled={busy} aria-busy={busy} onclick={plan}>
+        {#if range}<button type="button" class="obc-key obc-amber" disabled={busy} aria-busy={busy} onclick={plan}>
             {busy ? 'Loading stages…' : loadFailed ? 'Retry' : numbered ? 'Plan these stages' : 'Plan this route'}</button>{/if}
     {/snippet}
     {#snippet mark()}<TrailMarker symbol={trail.symbol} ref={trail.ref} />{/snippet}

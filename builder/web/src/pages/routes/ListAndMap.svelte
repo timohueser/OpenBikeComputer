@@ -1,13 +1,11 @@
-<!-- The frame of a page with a list beside a map: the header with the title, the list in a card, the map, and the card
-     of the selected item over the map. On a phone the map is under the list, and the card is at the bottom of the screen.
-     A row and the lines of its row light together: under the pointer on either side, or when a key focuses the row. -->
+<!-- The frame of a page with a list beside a map: the head with the title and its tabs, the list, the map in a frame, and
+     the card of the selected item over the map. On a phone the map is under the list, and the card is at the bottom of the
+     screen. A row and the lines of its row light together: under the pointer on either side, or when a key focuses the row. -->
 <script lang="ts">
     import { tick, type Snippet } from 'svelte';
-    import { cubicOut } from 'svelte/easing';
     import { on } from 'svelte/events';
     import type { TransitionConfig } from 'svelte/transition';
-    import Card from '../../lib/ui/Card.svelte';
-    import { still } from '../../lib/ui/motion';
+    import { arrive, speed, still } from '../../lib/ui/motion';
     import type { Box, Item } from './filter';
     import type { MapOverlay } from './RoutesMap.svelte';
     import { HoverState } from './hover.svelte';
@@ -32,13 +30,13 @@
         onview: (view: Box) => void;
         overlay?: MapOverlay;
         pick?: { text: string; onpick: (at: [number, number]) => void };
-        /** Beside the title. */
+        /** Beside the title, on the line under the head: folder tabs stand on it. */
         tabs?: Snippet;
-        /** The buttons at the end of the header. */
+        /** The keys at the end of the head. */
         actions?: Snippet;
-        /** Between the header and the cards, as wide as the page. */
+        /** Over the list and the map, as wide as the page. */
         bar?: Snippet;
-        /** The content of the list card. Each row has the id of its lead line in `data-line`. */
+        /** The content of the list. Each row has the id of its lead line in `data-line`. */
         list: Snippet;
         /** At the top right of the map, left of its zoom buttons. */
         mapButtons?: Snippet;
@@ -49,7 +47,7 @@
     } = $props();
 
     /** The card leaves faster than it comes: it sinks a little, and with reduced motion it only fades. */
-    const leave = (_node: Element): TransitionConfig => ({ duration: 120, easing: cubicOut, css: t => `opacity: ${t}; transform: translateY(${still() ? 0 : (1 - t) * 4}px)` });
+    const leave = (_node: Element): TransitionConfig => ({ duration: speed.openOut, easing: arrive, css: t => `opacity: ${t}; transform: translateY(${still() ? 0 : (1 - t) * 4}px)` });
 
     /** The height of the selected card, which covers the bottom of the map. */
     let cardHeight = $state(0);
@@ -136,62 +134,69 @@
 
 <div class="routes-page">
     <header>
-        <div class="title">
-            <h1>{title}</h1>
-            {@render tabs?.()}
-        </div>
+        <h1>{title}</h1>
+        {#if tabs}<div class="tabs">{@render tabs()}</div>{/if}
         {#if actions}<nav class="buttons" aria-label={title}>{@render actions()}</nav>{/if}
     </header>
-    {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
-
-    {@render bar?.()}
-    <div class="cards">
-        <div class="list" bind:this={listBox}>
-            <Card>{@render list()}</Card>
-        </div>
-        <div class="map" style:--map-buttons={mapButtons ? `${buttonsWidth + 10}px` : null}>
-            {#await import('./RoutesMap.svelte') then { default: RoutesMap }}
-                <RoutesMap {items} {shown} {selected} {marked} {fit} {place} covered={card && cardHeight ? cardHeight + 12 : 0} {credits}
-                    {look} {together} {overlay} {pick} hovered={lead} onhover={id => id === undefined ? hover.leave('map') : hover.point(id, 'map')} {onselect} {onview} />
-            {:catch error}
-                <p class="note">{error instanceof Error ? error.message : String(error)}</p>
-            {/await}
-            {#if mapButtons}<div class="map-buttons" bind:clientWidth={buttonsWidth}>{@render mapButtons()}</div>{/if}
-            {#if card}
-                <div class="selected" bind:offsetHeight={cardHeight} out:leave>{@render card(toRow)}</div>
-            {/if}
+    <div class="body">
+        {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
+        {@render bar?.()}
+        <div class="cards">
+            <div class="list" bind:this={listBox}>{@render list()}</div>
+            <div class="map" style:--map-buttons={mapButtons ? `${buttonsWidth + 10}px` : null}>
+                {#await import('./RoutesMap.svelte') then { default: RoutesMap }}
+                    <RoutesMap {items} {shown} {selected} {marked} {fit} {place} covered={card && cardHeight ? cardHeight + 12 : 0} {credits}
+                        {look} {together} {overlay} {pick} hovered={lead} onhover={id => id === undefined ? hover.leave('map') : hover.point(id, 'map')} {onselect} {onview} />
+                {:catch error}
+                    <p class="note">{error instanceof Error ? error.message : String(error)}</p>
+                {/await}
+                {#if mapButtons}<div class="map-buttons" bind:clientWidth={buttonsWidth}>{@render mapButtons()}</div>{/if}
+                {#if card}
+                    <div class="selected" bind:offsetHeight={cardHeight} out:leave>{@render card(toRow)}</div>
+                {/if}
+            </div>
         </div>
     </div>
 </div>
 
 <style>
+    /* The picture box of a row of the list. */
     .routes-page {
+        --row-picture-width: 116px;
+        --row-picture-height: 84px;
         display: flex;
         flex-direction: column;
-        gap: 12px;
         height: 100%;
-        padding: 14px 20px 18px;
     }
+    /* The head is on the page; the tabs stand on its line. */
     header {
         display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px 20px;
-    }
-    .title {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 10px 16px;
+        flex: none;
+        align-items: flex-end;
+        gap: 20px;
+        padding: 14px 24px 0;
+        border-bottom: 1px solid var(--line);
     }
     h1 {
         margin: 0;
-        font: 700 25px/1.2 var(--sans);
+        padding-bottom: 10px;
+        font: 800 26px/1.45 var(--sans);
+        letter-spacing: -.01em;
     }
     .buttons {
         display: flex;
         gap: 8px;
+        margin-left: auto;
+        padding-bottom: 9px;
+    }
+    .body {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        gap: 14px;
+        min-height: 0;
+        padding: 16px 24px;
+        background: var(--panel);
     }
     .failure {
         margin: 0;
@@ -200,16 +205,14 @@
     .cards {
         display: grid;
         flex: 1;
-        grid-template-columns: clamp(380px, 100vw / 3, 480px) 1fr;
+        grid-template-columns: 400px minmax(0, 1fr);
         grid-template-rows: minmax(0, 1fr);
-        gap: 14px;
+        gap: 16px;
         min-height: 0;
     }
-    .list > :global(section) {
+    .list {
         display: flex;
         flex-direction: column;
-        gap: 10px;
-        height: 100%;
         min-height: 0;
     }
     /* A size container, so the height limit of the card over it follows its height. */
@@ -218,7 +221,7 @@
         overflow: hidden;
         container-type: size;
         border: 1px solid var(--line);
-        border-radius: 10px;
+        border-radius: var(--radius-frame);
         background: var(--parchment);
     }
     .note {
@@ -228,19 +231,13 @@
     .map-buttons {
         position: absolute;
         z-index: 2;
-        /* Beside the zoom buttons of MapLibre: their margin of 10 px, their width of 29 px, and 10 px. */
-        top: 10px;
-        right: 49px;
+        /* Beside the zoom keys of the map: their margin of 12 px, their width of 38 px, and 10 px. */
+        top: 12px;
+        right: 60px;
         display: flex;
         flex-direction: column;
         align-items: flex-end;
         gap: 6px;
-    }
-    /* The buttons of the map are light in both themes: `--rust` is dark on them in both, `--forest` is not. */
-    .map :global(.maplibregl-ctrl button:focus-visible) {
-        outline: 2px solid var(--rust);
-        outline-offset: -2px;
-        box-shadow: none;
     }
     /* The whole card with its close button stays in the map: its long text scrolls inside it. A card with a long text
        leaves a third of the map free for the line of its route, unless that leaves the card too little room. */
@@ -254,7 +251,10 @@
     }
     /* A low window of a computer: the page is tighter, so the map leaves the card room for its text. */
     @media (max-height: 480px) and (min-width: 761px) {
-        .routes-page {
+        header {
+            padding-top: 8px;
+        }
+        .body {
             gap: 8px;
             padding-block: 8px;
         }
@@ -268,6 +268,18 @@
     @media (max-width: 760px) {
         .routes-page {
             height: auto;
+        }
+        /* The title and the keys share the first row, so the tabs stand on the line under them. */
+        header {
+            flex-wrap: wrap;
+            row-gap: 0;
+            padding: 12px 16px 0;
+        }
+        .tabs {
+            order: 1;
+            flex-basis: 100%;
+        }
+        .body {
             padding: 12px 16px;
         }
         .cards {

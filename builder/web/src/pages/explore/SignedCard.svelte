@@ -68,7 +68,7 @@
     profile={item.profile} more={about || row ? more : undefined} {onclose}>
     {#snippet picture()}<SignedPicture {item} {oncover} />{/snippet}
     {#snippet mark()}<TrailMarker symbol={record.symbol} ref={record.ref} />{/snippet}
-    {#snippet buttons()}<button type="button" class="button primary" onclick={onplan}>Plan this route</button>{/snippet}
+    {#snippet buttons()}<button type="button" class="obc-key obc-amber" onclick={onplan}>Plan this route</button>{/snippet}
 </RouteCard>
 
 {#snippet more()}

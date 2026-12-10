@@ -25,7 +25,7 @@
         mark?: Snippet;
         /** A second line over the full width of the card. */
         more?: Snippet;
-        /** Buttons with the class `button`: `button primary` is filled, and `button quiet` is plain text. */
+        /** Keys of the shared parts: the one action amber, the others quiet. */
         buttons?: Snippet;
         /** With it, the card has a button that closes it. */
         onclose?: () => void;
@@ -35,7 +35,7 @@
 </script>
 
 <div class="frame">
-    <section class="card" aria-label={name}>
+    <section class="card obc-float" aria-label={name}>
         <div class="picture">{@render picture()}</div>
         <div class="text">
             <h2>{#if mark}<span class="mark">{@render mark()}</span>{/if}{#if href}<a class="open" {href}>{name}</a>{:else}{name}{/if}</h2>
@@ -47,7 +47,7 @@
         {#if profile}<div class="profile"><MiniProfile summary={profile} /></div>{/if}
         <div class="buttons">{@render buttons?.()}</div>
         {#if more}<div class="more">{@render more()}</div>{/if}
-        {#if onclose}<button type="button" class="close" aria-label="Close" onclick={onclose}><Icon name="close" size={16} /></button>{/if}
+        {#if onclose}<button type="button" class="close" aria-label="Close" onclick={onclose}><Icon name="close" size={18} /></button>{/if}
     </section>
 </div>
 
@@ -57,7 +57,7 @@
         max-width: 980px;
         margin: 0 auto;
         container-type: inline-size;
-        transition: opacity 180ms cubic-bezier(0.23, 1, 0.32, 1), transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+        transition: opacity var(--open) var(--arrive), transform var(--open) var(--arrive);
     }
     @starting-style {
         .frame {
@@ -89,10 +89,6 @@
         align-items: start;
         gap: 10px 20px;
         padding: 10px;
-        border: 1px solid var(--line);
-        border-radius: 10px;
-        background: var(--panel);
-        box-shadow: var(--planner-shadow);
     }
     /* A low limit of the card's height makes the picture lower, so the card holds it: less the padding and the borders,
        and with `more` also its gap and about three lines. */
@@ -100,12 +96,12 @@
         position: relative;
         grid-area: picture;
         height: 200px;
-        max-height: calc(var(--card-height) - 22px);
+        max-height: calc(var(--card-height) - 23px);
         overflow: hidden;
-        border-radius: 6px;
+        border-radius: 4px;
     }
     .card:has(.more) .picture {
-        max-height: calc(var(--card-height) - 88px);
+        max-height: calc(var(--card-height) - 89px);
     }
     .text {
         grid-area: text;
@@ -162,12 +158,14 @@
         color: var(--ink);
         vertical-align: -3px;
     }
+    /* The figures are plain, in the face of figures. */
     .numbers {
         display: flex;
         flex-wrap: wrap;
         gap: 2px 16px;
         margin-top: 8px;
-        font: 600 15px/1.2 var(--sans);
+        font: 700 15px/1.3 var(--mono);
+        font-variant-numeric: tabular-nums;
         white-space: nowrap;
     }
     .state {
@@ -191,22 +189,19 @@
     .open::after {
         position: absolute;
         inset: 0;
-        border-radius: 10px;
+        border-radius: var(--radius-frame);
         content: '';
     }
     .open:focus-visible {
         outline: none;
     }
     .open:focus-visible::after {
-        outline: 2px solid var(--forest);
+        outline: 2px solid var(--ink);
         outline-offset: 2px;
     }
     @media (hover: hover) {
         .open:hover {
             text-decoration: underline;
-        }
-        .card:has(.open:hover) {
-            border-color: var(--line-strong);
         }
     }
     .buttons, .more {
@@ -220,38 +215,6 @@
         flex-direction: column;
         gap: 6px;
         padding: 6px 26px 0 0;
-    }
-    .buttons :global(.button) {
-        padding: 6px 12px;
-        border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
-        color: var(--ink);
-        white-space: nowrap;
-        transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
-    }
-    .buttons :global(.button:not(:disabled):hover) {
-        background: var(--parchment-2);
-    }
-    .buttons :global(.button:not(:disabled):active) {
-        transform: scale(0.97);
-    }
-    /* As strong as the rule of the pointer above, so the pointer keeps the fill. */
-    .buttons :global(.primary), .buttons :global(.primary:not(:disabled):hover) {
-        border-color: var(--rust);
-        background: var(--rust);
-        color: var(--cream);
-        text-align: center;
-        text-decoration: none;
-    }
-    .buttons :global(.primary:not(:disabled):hover) {
-        filter: brightness(0.93);
-    }
-    /* A quiet button is plain text, so the card has one framed button. */
-    .buttons :global(.quiet) {
-        border-color: transparent;
-        color: var(--ink-soft);
-        font-size: 13px;
     }
     /* Its own row, also when the card has no profile. */
     .more {
@@ -279,6 +242,7 @@
         from, 90% { --more-fade: 18px; }
         to { --more-fade: 0px; }
     }
+    /* The close key of a window. */
     .close {
         position: absolute;
         z-index: 2;
@@ -290,13 +254,13 @@
         height: 28px;
         padding: 0;
         border: 0;
-        border-radius: 50%;
+        border-radius: 4px;
         background: none;
         color: var(--ink-soft);
-        transition: background 120ms, color 120ms;
+        transition: background-color var(--tint) var(--arrive);
     }
     .close:hover {
-        background: var(--parchment-2);
+        background: var(--tan-1);
         color: var(--ink);
     }
     /* A finger needs a larger area than the cross. */

@@ -1,6 +1,9 @@
-<!-- The chips of the search of the Routes page. A free chip offers its options; a set chip shows its value. -->
+<!-- The filters of the search of the Routes page, as small keys. A free filter is a quiet key that offers its options; a
+     set one is down and shows its value. Each key opens its menu. -->
 <script lang="ts">
     import { bikes } from '../../lib/library/records';
+    import Icon from '../../lib/ui/Icon.svelte';
+    import { drop } from '../../lib/ui/motion';
     import { ridingProfiles } from '../../lib/planner/riding-profiles';
     import { heightUnit } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
@@ -71,116 +74,98 @@
     }
 </script>
 
-<svelte:window onclick={event => { if (open && !(event.target as Element).closest?.('.chip.open')) open = null; }} />
+<!-- A key changes the open menu itself, before the click reaches the window. -->
+<svelte:window onclick={event => { if (open && !(event.target as Element).closest?.('.chips')) open = null; }} />
 
 <div class="chips">
     {#each ordered as key (key)}
         {@const set = chips[key] !== undefined}
-        <details class="chip" class:set class:open={open === key} open={open === key}
-            ontoggle={event => { if (event.currentTarget.open) open = key; else if (open === key) open = null; }}>
-            <summary>{set ? `${label(key)} ▾` : `+ ${NAMES[key]}`}</summary>
-            <div class="menu">
-                {#if key === 'place'}
-                    <PlaceSearch {view} label="Place" placeholder="Town, region or lake" autofocus
-                        onchoose={place => choose('place', { name: place.name, kind: place.kind, box: place.box })} />
-                {:else if key === 'length' || key === 'climb'}
-                    <!-- Only the open slider reads its values, and it takes its scale as it opens. -->
-                    {#if open === key}<RangeSlider values={values(key)} range={chips[key]} onchange={range => put(key, range)} label={NAMES[key]} format={show(key)} />{/if}
-                {:else}
-                    {#each options(key) as option (option.label)}
-                        <button type="button" aria-pressed={set && label(key) === option.label} onclick={() => choose(key, option.value)}>{option.label}</button>
-                    {/each}
-                {/if}
-                {#if set && !fixed.includes(key)}<button type="button" class="remove" onclick={() => choose(key, undefined)}>Remove</button>{/if}
-            </div>
-        </details>
+        <div class="chip" class:open={open === key}>
+            <button type="button" class="obc-key obc-small" class:obc-quiet={!set} aria-pressed={set} aria-expanded={open === key}
+                onclick={() => open = open === key ? null : key}>
+                {#if set}{label(key)}{#if !fixed.includes(key)}<Icon name="close" size={14} />{/if}{:else}<Icon name="plus" size={14} />{NAMES[key]}{/if}
+            </button>
+            <!-- Only the open menu is drawn, so only the open slider reads its values, and it takes its scale as it opens. -->
+            {#if open === key}
+                <div class="menu obc-float" in:drop out:drop={{ leave: true }}>
+                    {#if key === 'place'}
+                        <PlaceSearch {view} label="Place" placeholder="Town, region or lake" autofocus
+                            onchoose={place => choose('place', { name: place.name, kind: place.kind, box: place.box })} />
+                    {:else if key === 'length' || key === 'climb'}
+                        <RangeSlider values={values(key)} range={chips[key]} onchange={range => put(key, range)} label={NAMES[key]} format={show(key)} />
+                    {:else}
+                        {#each options(key) as option (option.label)}
+                            <button type="button" aria-pressed={set && label(key) === option.label} onclick={() => choose(key, option.value)}>{option.label}</button>
+                        {/each}
+                    {/if}
+                    {#if set && !fixed.includes(key)}<button type="button" class="remove" onclick={() => choose(key, undefined)}>Remove</button>{/if}
+                </div>
+            {/if}
+        </div>
     {/each}
 </div>
 
 <style>
     .chips {
-        position: relative;
         display: flex;
         flex-wrap: wrap;
-        gap: 4px 6px;
-        margin: -2px -6px;
+        gap: 4px 0;
+        margin: 8px 0 6px;
     }
     .chip {
         position: relative;
     }
-    /* A free chip is plain text, so the row is one quiet line; only a set chip is a box. */
-    summary {
-        padding: 3px 6px;
-        border-radius: 6px;
+    /* A set filter keeps a gap to the next key. */
+    .chip > [aria-pressed="true"] {
+        margin-right: 4px;
+    }
+    .obc-key.obc-quiet {
         color: var(--ink-soft);
         font-size: 13px;
-        list-style: none;
-        cursor: pointer;
-        white-space: nowrap;
-    }
-    summary::-webkit-details-marker {
-        display: none;
-    }
-    summary:hover, .open summary {
-        background: var(--parchment-2);
-        color: var(--ink);
-    }
-    .set summary {
-        margin: 0 2px 0 6px;
-        padding: 3px 9px;
-        background: var(--parchment-3);
-        color: var(--ink);
     }
     .menu {
         position: absolute;
         z-index: 5;
-        top: calc(100% + 4px);
+        top: calc(100% + 6px);
         left: 0;
         display: flex;
         flex-direction: column;
-        min-width: 180px;
+        min-width: 190px;
         padding: 4px;
-        border: 1px solid var(--line);
-        border-radius: 8px;
-        background: var(--panel);
-        box-shadow: 0 8px 24px rgb(28 27 20 / 0.18);
+    }
+    /* A menu that leaves follows a key that is up, and takes no click. */
+    [aria-expanded="false"] + .menu {
+        pointer-events: none;
     }
     .menu button {
         display: flex;
         flex-direction: column;
-        padding: 6px 10px;
+        justify-content: center;
+        min-height: 36px;
+        padding: 4px 10px;
         border: 0;
-        border-radius: 5px;
+        border-radius: 3px;
         background: none;
         color: var(--ink);
+        font-weight: 600;
         text-align: left;
         white-space: nowrap;
+        transition: background-color var(--tint) var(--arrive);
     }
     .menu button:hover, .menu [aria-pressed="true"] {
-        background: var(--parchment-2);
+        background: var(--tan-1);
     }
     .menu .remove {
         margin-top: 4px;
         border-top: 1px solid var(--line);
-        border-radius: 0 0 5px 5px;
+        border-radius: 0 0 3px 3px;
         color: var(--ink-soft);
     }
-    /* A finger needs a higher area than the text of a chip. */
-    @media (pointer: coarse) {
+    /* On a phone a menu starts at the left of the row, so that it stays on the screen under a key at the right. */
+    @media (max-width: 760px) {
         .chips {
-            row-gap: 14px;
-        }
-        summary {
             position: relative;
         }
-        summary::after {
-            position: absolute;
-            inset: -7px 0;
-            content: '';
-        }
-    }
-    /* On a phone a menu starts at the left of the row, so that it stays on the screen under a chip at the right. */
-    @media (max-width: 760px) {
         .chip {
             position: static;
         }
