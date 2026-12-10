@@ -58,16 +58,17 @@
         const eye = tv.eyeReady().then(now), near = tv.nearReady().then(now);
         await within(tv.waitForIdle(), 'complete view');
         const start = { first, eye: await eye, near: await near, complete: now(), ...work, ...layer() };
-        // The drive of the bench plan, in the same time at any frame rate.
-        const from = { ...tv.view }, { to, seconds } = plan.drive, t0 = now();
-        for (let t = 0; t < 1; await new Promise(requestAnimationFrame)) {
-            t = Math.min(1, (now() - t0) / (seconds * 1000));
+        // The drive of the bench plan, one view a drawn frame as flight.mjs drives: every run asks for the same views.
+        const from = { ...tv.view }, { to, frames } = plan.drive, t0 = now();
+        for (let i = 1; i <= frames; i++) {
+            const t = i / frames;
             tv.view = { ...from, lat: mix(from.lat, to.lat, t), lon: mix(from.lon, to.lon, t), heading: mix(from.heading, to.heading, t), pitch: mix(from.pitch, to.pitch, t), height: mix(from.height, to.height, t) };
+            await tv.nextFrame();
         }
         const arrived = now();
         await within(tv.waitForIdle(), 'complete view after the drive');
         const end = layer();
-        return { start, drive: { complete: now() - arrived, jobs: work.jobs - start.jobs, ms: work.ms - start.ms, requests: end.requests - start.requests, kB: end.kB - start.kB } };
+        return { start, drive: { seconds: arrived - t0, complete: now() - arrived, jobs: work.jobs - start.jobs, ms: work.ms - start.ms, requests: end.requests - start.requests, kB: end.kB - start.kB } };
     }
 
     // A run that fails keeps what the stamp workers did until then.

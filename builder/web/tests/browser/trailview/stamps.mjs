@@ -1,26 +1,26 @@
 // What the stamps layer of TrailView costs and what it saves. `bake` feeds feature tiles to the bake's stamp program,
 // builder/web/scripts/trailview-stamps.mjs, as the step `planner/trailview-stamps` does, writes its nodes as a layer
-// and prints its time and its gzip bytes per tile and per km². `serve` bakes the layer of the same tiles, then serves
-// the TrailView page with the fixture, the tiles and the layer, and the bench page `stamps.html`: it loads a view cold,
-// once with the layer and once with none, in turns, and drives on. The results of each device print here.
+// and prints its time and its gzip bytes per tile and per km². `serve` bakes the layer of the served tiles, then
+// serves the TrailView page, the data and the layer through the shaped link of link.mjs, with the bench page
+// `stamps.html`: it loads a view cold with the layer and with none, in turns, and drives on. The results print here.
 //
 //   node builder/web/tests/browser/trailview/stamps.mjs bake [--features DIR] [--out DIR]
-//   node builder/web/tests/browser/trailview/stamps.mjs serve [--features DIR] [--host IP] [--port 8790]
+//   node builder/web/tests/browser/trailview/stamps.mjs serve [--host IP] [--mbit 25] [--rtt 40] [--box | --features DIR] [--port 8790] [--open]
 //
-// --features is a folder of feature tiles `z/x/y.bin` (default: the fixture), which serve also serves. The fixture's
-// coarse tiles hold only its box; a release's tiles at the same places hold their whole area. serve answers on
-// http://127.0.0.1:PORT/stamps.html; with --host, also on https://IP:PORT/stamps.html for a phone on the same Wi-Fi,
-// with a certificate that the phone trusts once (/cert.cer).
+// --features is a folder of feature tiles `z/x/y.bin` (default: the fixture, whose coarse tiles hold only its box).
+// --box serves the bake of box.sh in place of the fixture: its terrain, ground, colour, features and box. serve
+// answers on https://HOST:PORT/stamps.html (the page) and PORT + 1 (the tiles), HTTP/2 at --mbit Mbit/s and --rtt ms
+// as network.mjs. A browser trusts the certificate once (/cert.cer); --open runs the bench in Playwright's Chromium on
+// this machine's GPU, which needs no trust. One device at a time: the server holds the variant of the run.
 import { execFileSync, spawn } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import { createServer as createSecureServer } from 'node:https';
-import { dirname, extname, join, normalize } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
-import { tileService } from './harness.js';
-import { buildPage } from './link.mjs';
+import { EXECUTABLE, GPU } from './harness.js';
+import { buildPage, startLink } from './link.mjs';
 
 const HERE = new URL('.', import.meta.url).pathname;
 const WEB = new URL('../../..', import.meta.url).pathname;
@@ -30,7 +30,8 @@ const { values: a, positionals: [command] } = parseArgs({
     allowPositionals: true,
     options: {
         features: { type: 'string', default: join(HERE, 'fixture/features') }, out: { type: 'string', default: join(ARTIFACTS, 'layer') },
-        host: { type: 'string' }, port: { type: 'string', default: '8790' },
+        host: { type: 'string', default: '127.0.0.1' }, port: { type: 'string', default: '8790' }, mbit: { type: 'string', default: '25' }, rtt: { type: 'string', default: '40' },
+        box: { type: 'boolean' }, open: { type: 'boolean' },
     },
 });
 
@@ -102,10 +103,10 @@ async function bake(features, out) {
     return version;
 }
 
-/** A self-signed CA certificate for `host`, which iOS trusts once it is installed and trusted in full; one that names the host is kept. */
+/** A self-signed CA certificate for `host`, which a browser trusts once it is installed and trusted in full; kept while it holds. */
 function certificate(host) {
-    const dir = join(WEB, '.artifacts/phone/cert'), key = join(dir, 'key.pem'), cert = join(dir, 'cert.pem');
-    if (!existsSync(cert) || !new X509Certificate(readFileSync(cert)).subjectAltName?.includes(host)) {
+    const dir = join(ARTIFACTS, 'cert', host), key = join(dir, 'key.pem'), cert = join(dir, 'cert.pem');
+    if (!existsSync(cert) || Date.parse(new X509Certificate(readFileSync(cert)).validTo) < Date.now() + 86_400_000) {
         mkdirSync(dir, { recursive: true });
         // iOS trusts a CA for a server only with serverAuth and for at most 825 days.
         execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '365', '-keyout', key, '-out', cert, '-subj', '/CN=OpenBikeComputer bench',
@@ -113,52 +114,6 @@ function certificate(host) {
             '-addext', 'extendedKeyUsage=serverAuth'], { stdio: 'ignore' });
     }
     return { key: readFileSync(key), cert: readFileSync(cert) };
-}
-
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.wasm': 'application/wasm' };
-const PROBE = '<script src="./stamps-probe.js"></script>';
-
-/**
- * One origin: the page built against it, the fixture's terrain, the feature tiles, the baked layer unless the
- * request's cookie says `stamps=none`, and the bench; with `cert`, the certificate of a LAN origin.
- */
-async function origin(url, features, layer, version, results, cert) {
-    const dist = join(WEB, 'dist/trailview-stamps', new URL(url).hostname);
-    const bounds = JSON.parse(readFileSync(join(HERE, 'fixture/config.json'), 'utf8')).bounds;
-    buildPage({ web: WEB, tiles: url, bounds, out: dist, layers: ['trailview-stamps'] });
-    const fixture = await tileService(url, undefined, undefined, undefined, features);
-    const send = (response, status, type, body, headers = {}) => response.writeHead(status, { 'content-type': type, ...headers }).end(body);
-    return async (request, response) => {
-        const path = normalize(decodeURIComponent(new URL(request.url, url).pathname));
-        if (request.method === 'POST' && path === '/results') {
-            const chunks = [];
-            for await (const chunk of request) chunks.push(chunk);
-            results(JSON.parse(Buffer.concat(chunks).toString()));
-            return send(response, 204, 'text/plain', '');
-        }
-        if (path === '/stamps.html' || path === '/stamps-probe.js' || path === '/flights.json') return send(response, 200, TYPES[extname(path)], readFileSync(join(HERE, path)), { 'cache-control': 'no-store' });
-        if (cert && path === '/cert.cer') return send(response, 200, 'application/x-x509-ca-cert', cert);
-        // The data never stays in the browser's cache, so each run loads cold.
-        const data = { 'cache-control': 'no-store', 'access-control-allow-origin': '*' };
-        if (path.startsWith('/trailview-stamps')) {
-            if (/(?:^|;\s*)stamps=none/.test(request.headers.cookie ?? '')) return send(response, 404, 'text/plain', '', data);
-            if (path === '/trailview-stamps.json') {
-                return send(response, 200, 'application/json', JSON.stringify({ tilejson: '3.0.0', tiles: [`${url}/trailview-stamps/{z}/{x}/{y}`], minzoom: 9, maxzoom: 15, stamp_version: version }), data);
-            }
-            const file = join(layer, `${path.slice('/trailview-stamps/'.length)}.bin`);
-            // As the tile service sends a stored tile: its gzip bytes with Content-Encoding gzip; 204 where there is none.
-            return existsSync(file) ? send(response, 200, 'application/octet-stream', readFileSync(file), { ...data, 'content-encoding': 'gzip' }) : send(response, 204, 'text/plain', '', data);
-        }
-        const found = await fixture(path);
-        if (found) {
-            const gzip = found.body[0] === 0x1f && found.body[1] === 0x8b;
-            return send(response, found.status, found.type ?? 'application/octet-stream', found.body, { ...data, ...(gzip && { 'content-encoding': 'gzip' }) });
-        }
-        const file = join(dist, path === '/' ? 'trailview.html' : path);
-        if (!file.startsWith(dist) || !existsSync(file) || !extname(file)) return send(response, 404, 'text/plain', '', data);
-        const body = readFileSync(file);
-        send(response, 200, TYPES[extname(file)] ?? 'application/octet-stream', extname(file) === '.html' ? body.toString().replace('<head>', `<head>${PROBE}`) : body);
-    };
 }
 
 /** Prints a device's results as Markdown and keeps them. */
@@ -171,14 +126,60 @@ function results(report) {
 
 if (command === 'bake') await bake(a.features, a.out);
 else if (command === 'serve') {
-    const layer = a.out, version = await bake(a.features, layer), port = +a.port;
-    const loopback = `http://127.0.0.1:${port}`;
-    createServer(await origin(loopback, a.features, layer, version, results)).listen(port, '127.0.0.1');
-    console.log(`On this machine: ${loopback}/stamps.html`);
-    if (a.host) {
-        const lan = `https://${a.host}:${port}`;
-        const tls = certificate(a.host);
-        createSecureServer(tls, await origin(lan, a.features, layer, version, results, tls.cert)).listen(port, a.host);
-        console.log(`On a phone on this Wi-Fi: ${lan}/stamps.html (the first time: ${lan}/cert.cer, install it, trust it in full)`);
+    // The box and the bake of box.sh, as network.mjs serves them.
+    const BOX = '7.60,46.46,8.95,47.25', box = join(process.env.TRAILVIEW_DIR ?? join(homedir(), '.cache/obc/trailview-box'), BOX);
+    const data = a.box
+        ? { name: `the bake of box.sh, ${box}`, terrain: join(box, 'terrain.mbtiles'), ground: join(box, 'ground'), features: join(box, 'features'), bounds: BOX.split(',').map(Number) }
+        : { name: a.features === join(HERE, 'fixture/features') ? 'the fixture' : `the fixture with the features of ${a.features}`, features: a.features, bounds: JSON.parse(readFileSync(join(HERE, 'fixture/config.json'), 'utf8')).bounds };
+    const version = await bake(data.features, a.out), port = +a.port, tls = certificate(a.host), dist = join(WEB, 'dist/trailview-stamps');
+    buildPage({ web: WEB, tiles: `https://${a.host}:${port + 1}`, bounds: data.bounds, out: dist, layers: ['trailview-stamps'] });
+    // The bench's files beside the page, whose probe runs before its scripts.
+    for (const file of ['stamps.html', 'stamps-probe.js', 'flights.json']) copyFileSync(join(HERE, file), join(dist, file));
+    const html = join(dist, 'trailview.html');
+    writeFileSync(html, readFileSync(html, 'utf8').replace('<head>', '<head><script src="./stamps-probe.js"></script>'));
+    const bench = JSON.stringify({ data: data.name, link: `${a.mbit} Mbit/s, ${a.rtt} ms` }), empty = { status: 204, headers: {}, body: Buffer.alloc(0) };
+    // The page reads the sizes of the layer's answers from another origin, which they allow.
+    const store = { 'cache-control': 'no-store', 'timing-allow-origin': '*' };
+    let variant = 'none', reported;
+    const done = new Promise(resolve => (reported = resolve));
+    const read = async stream => {
+        const chunks = [];
+        for await (const chunk of stream) chunks.push(chunk);
+        return Buffer.concat(chunks).toString();
+    };
+    const link = await startLink({
+        dist, ...data, mbit: +a.mbit, rtt: +a.rtt, port, host: a.host, tls, cold: true,
+        hook: async (origin, path, stream) => {
+            if (origin === 'page' && path === '/bench.json') return { status: 200, headers: { 'content-type': 'application/json', ...store }, body: Buffer.from(bench) };
+            if (origin === 'page' && path === '/cert.cer') return { status: 200, headers: { 'content-type': 'application/x-x509-ca-cert' }, body: tls.cert };
+            if (origin === 'page' && path === '/variant') {
+                variant = await read(stream);
+                return empty;
+            }
+            if (origin === 'page' && path === '/results') {
+                results(JSON.parse(await read(stream)));
+                reported();
+                return empty;
+            }
+            if (origin !== 'tiles' || !path.startsWith('/trailview-stamps')) return undefined;
+            // A release without the layer.
+            if (variant !== 'layer') return { status: 404, headers: store, body: Buffer.alloc(0) };
+            if (path === '/trailview-stamps.json') {
+                const json = { tilejson: '3.0.0', tiles: [`https://${a.host}:${port + 1}/trailview-stamps/{z}/{x}/{y}`], minzoom: 9, maxzoom: 15, stamp_version: version };
+                return { status: 200, headers: { 'content-type': 'application/json', ...store }, body: Buffer.from(JSON.stringify(json)) };
+            }
+            // As the tile service sends a stored node: its gzip bytes with Content-Encoding gzip, and 204 where there is none.
+            const file = join(a.out, `${path.slice('/trailview-stamps/'.length)}.bin`);
+            return existsSync(file) ? { status: 200, headers: { 'content-type': 'application/octet-stream', 'content-encoding': 'gzip', ...store }, body: readFileSync(file) } : { ...empty, headers: store };
+        },
+    });
+    console.log(`Serving ${data.name} at ${a.mbit} Mbit/s and ${a.rtt} ms: ${link.page}/stamps.html (a browser that is not --open trusts ${link.page}/cert.cer first)`);
+    if (a.open) {
+        const { chromium } = await import('playwright');
+        const browser = await chromium.launch({ executablePath: EXECUTABLE, headless: false, args: [...GPU, link.flag] });
+        await (await browser.newPage({ viewport: null })).goto(`${link.page}/stamps.html?auto`);
+        await done;
+        await browser.close();
+        await link.close();
     }
 } else throw new Error('Give bake or serve.');
