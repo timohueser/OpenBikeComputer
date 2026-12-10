@@ -287,8 +287,8 @@
             max-height: calc(var(--card-height) - 23px);
             aspect-ratio: 3 / 2;
         }
-        /* The room of the close button. */
-        .text {
+        /* The room of the close button, beside the first line. */
+        h2 {
             padding-right: 22px;
         }
         .figures {
@@ -375,11 +375,11 @@
             align-self: start;
             justify-self: start;
         }
-        /* In a low window the picture is no higher than the text beside it, and the figures share the row of the
-           buttons. */
+        /* In a low window the picture is no higher than the text beside it and keeps its shape, and the figures share
+           the row of the buttons. */
         @media (max-height: 480px) {
             .card:has(.more) {
-                grid-template-columns: 120px minmax(0, 1fr) auto;
+                grid-template-columns: 96px minmax(0, 1fr) auto;
                 grid-template-rows: auto auto;
                 grid-template-areas: "picture text text" "figures figures buttons";
             }

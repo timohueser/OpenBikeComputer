@@ -117,14 +117,14 @@ const PARTS = { header: '.routes-page > header', chips: '.chips', rows: '.list .
   picture: '.selected .picture', text: '.selected .text', figures: '.selected .figures', profile: '.selected .profile', buttons: '.selected .buttons' };
 const LAYOUT = {
   1440: { header: [0, 56, 1440, 63], chips: [24, 187, 400, 32], rows: [[14, 225, 420, 104], [14, 329, 420, 105], [14, 434, 420, 105]],
-    card: [453, 846, 950, 196], picture: [468, 861, 250, 166], text: [736, 861, 453, 47], figures: [736, 957, 175, 42], profile: [929, 953, 459, 46],
-    buttons: [1207, 861, 181, 82] },
+    card: [453, 846, 950, 196], picture: [468, 861, 250, 166], text: [736, 861, 443, 47], figures: [736, 957, 178, 42], profile: [932, 953, 456, 46],
+    buttons: [1197, 861, 191, 82] },
   1024: { header: [0, 56, 1024, 63], chips: [24, 187, 400, 32], rows: [[14, 225, 420, 104], [14, 329, 420, 105], [14, 434, 420, 105]],
     card: [453, 829, 534, 213], picture: [464, 840, 179, 119], text: [659, 840, 317, 47], figures: [659, 898, 317, 20], profile: [464, 975, 512, 56],
     buttons: [659, 927, 317, 38] },
   390: { header: [0, 56, 390, 94], chips: [16, 214, 358, 32], rows: [[6, 252, 378, 104], [6, 356, 378, 105], [6, 461, 378, 105]],
     card: [12, 612, 366, 220], picture: [23, 623, 120, 80], text: [159, 623, 208, 43], figures: [159, 681, 208, 20], profile: [23, 765, 344, 56],
-    buttons: [23, 715, 281, 38] },
+    buttons: [23, 715, 303, 38] },
 };
 const layout = page => page.evaluate(parts => {
   const box = node => { const r = node.getBoundingClientRect(); return r.width ? [r.x, r.y + scrollY, r.width, r.height] : null; };
