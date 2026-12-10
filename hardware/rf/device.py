@@ -50,6 +50,9 @@ OPTIONS = {
     # wires, as drawn; loose: not at all; port: a second port, so that any link comes by
     # calculation (`gnss_copper.py --usb-link`).
     "link": ("coils", ("metal", "coils", "loose", "port")),
+    # The flex from the USB board to J3. on: lying on the battery; spaced: half a millimetre over
+    # the battery's foil, in air; off: left out, the USB board hangs free.
+    "flex": ("on", ("off", "spaced", "on")),
     # A USB cable in the socket: a wire on its shell, straight out of the USB end and through
     # the edge of the model, as a long cable whose far end returns nothing.
     "cable": ("off", ("off", "on")),
@@ -286,20 +289,8 @@ def add(csx, chosen, f_ref, back, front, clear=None):
             metal.AddCylinder([x0, (y0 + y1) / 2, (z0 + z1) / 2], [x1, (y0 + y1) / 2, (z0 + z1) / 2], (y1 - y0) / 2, priority=METAL_OVER)
     if chosen["usb"] != "off":
         stl(metal, USB, METAL_OVER)
-        _boxes(metal, [SHELL] + flex, back, front, METAL_OVER)
-        metal.AddPolygon(low.T, "z", usb_top, priority=METAL_OVER)
-        metal.AddPolygon(high.T, "z", on_battery, priority=METAL_OVER)
+        _boxes(metal, [SHELL], back, front, METAL_OVER)
         _boxes(_dielectric(csx, "J3", LCP, f_ref), [J3_BODY], back, front, -2)
-        if chosen["link"] == "metal":
-            _boxes(metal, [link], back, front, METAL_OVER)
-        elif chosen["link"] == "coils":
-            x0, y0, z0, x1, y1, _ = link
-            csx.AddLumpedElement("usb link", ny="z", caps=True, **COILS).AddBox([x0, y0, z0], [x1, y1, back], priority=METAL_OVER)
-        if chosen["battery"] != "off":
-            (px0, py0, _), (px1, py1, _) = bodies["battery_cell_pouch_body"]["min"], bodies["battery_cell_pouch_body"]["max"]
-            (fx0, fy0), (fx1, fy1) = high.min(axis=0), high.max(axis=0)
-            filler = _dielectric(csx, "flex on the battery", (FILM[0] * CELL / ON_BATTERY, FILM[1]), f_ref)
-            filler.AddBox([max(px0, fx0), max(py0, fy0), pouch_top], [min(px1, fx1), min(py1, fy1), on_battery], priority=-1)
         if chosen["cable"] == "on":
             x0, y0, z0, x1, _, z1 = SHELL
             x, z = (x0 + x1) / 2, (z0 + z1) / 2
@@ -317,6 +308,20 @@ def add(csx, chosen, f_ref, back, front, clear=None):
                 board.AddBox([gx0, y0, z0], [gx1, y1, z1], priority=METAL_OVER if board is metal else -2)
             lines[0] += [x0 - USB_GROWN, x1 + USB_GROWN]
             lines[1].append(y0)
+    if chosen["usb"] != "off" and chosen["flex"] != "off":
+        _boxes(metal, flex, back, front, METAL_OVER)
+        metal.AddPolygon(low.T, "z", usb_top, priority=METAL_OVER)
+        metal.AddPolygon(high.T, "z", on_battery, priority=METAL_OVER)
+        if chosen["link"] == "metal":
+            _boxes(metal, [link], back, front, METAL_OVER)
+        elif chosen["link"] == "coils":
+            x0, y0, z0, x1, y1, _ = link
+            csx.AddLumpedElement("usb link", ny="z", caps=True, **COILS).AddBox([x0, y0, z0], [x1, y1, back], priority=METAL_OVER)
+        if chosen["battery"] != "off" and chosen["flex"] == "on":
+            (px0, py0, _), (px1, py1, _) = bodies["battery_cell_pouch_body"]["min"], bodies["battery_cell_pouch_body"]["max"]
+            (fx0, fy0), (fx1, fy1) = high.min(axis=0), high.max(axis=0)
+            filler = _dielectric(csx, "flex on the battery", (FILM[0] * CELL / ON_BATTERY, FILM[1]), f_ref)
+            filler.AddBox([max(px0, fx0), max(py0, fy0), pouch_top], [min(px1, fx1), min(py1, fy1), on_battery], priority=-1)
     if chosen["mount"] != "none":
         radius, bottom, top = HOLDER
         holder = metal if chosen["mount"] == "metal" else _dielectric(csx, "holder", PLASTIC["mid"], f_ref)

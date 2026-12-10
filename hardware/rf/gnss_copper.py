@@ -168,7 +168,7 @@ def build(fine, eps_r, layout, active=0, copper_s_m=COPPER_S_M, usb=False, pcb=N
                                 "y", float(active == 0), priority=5)]
 
     x_lines, z_lines = [x0], [mb.BACK]
-    if chosen is not None and chosen["link"] == "port":
+    if chosen is not None and chosen["link"] == "port" and chosen["flex"] != "off":
         lx0, ly0, lx1, ly1 = device.LINK
         ports.append(fdtd.AddLumpedPort(2, common.Z0, [lx0, ly0, device.UNDER], [lx1, ly1, mb.BACK], "z", float(active == 1), priority=5))
     elif usb:
