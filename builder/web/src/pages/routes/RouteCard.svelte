@@ -7,10 +7,12 @@
     import Icon from '../../lib/ui/Icon.svelte';
     import MiniProfile from './MiniProfile.svelte';
 
-    let { name, href, icon, meta, numbers, profile, state, failure, picture, mark, more, buttons, onclose }: {
+    let { name, href, onopen, icon, meta, numbers, profile, state, failure, picture, mark, more, buttons, onclose }: {
         name: string;
         /** With it, the name is the link that covers the card; without it, the name is a plain heading. */
         href?: string;
+        /** Runs as the link opens. */
+        onopen?: () => void;
         /** The name of an icon of `Icon.svelte`, before the line under the name. */
         icon?: string;
         /** The parts of the line under the name, a part with `onclick` as a quiet button. An empty list writes no line, as
@@ -38,7 +40,7 @@
     <section class="card obc-float" aria-label={name}>
         <div class="picture">{@render picture()}</div>
         <div class="text">
-            <h2>{#if mark}<span class="mark">{@render mark()}</span>{/if}{#if href}<a class="open" {href}>{name}</a>{:else}{name}{/if}</h2>
+            <h2>{#if mark}<span class="mark">{@render mark()}</span>{/if}{#if href}<a class="open" {href} onclick={onopen}>{name}</a>{:else}{name}{/if}</h2>
             {#if metaParts.length}<p class="meta">{#if icon}<span class="icon"><Icon name={icon} size={15} /></span>{/if}{#each metaParts as part, i (i)}{i ? ' ' : ''}<span>{#if typeof part === 'string'}{part}{:else}<button type="button" class="link" onclick={part.onclick}>{part.text}</button>{/if}{i < metaParts.length - 1 ? ' ·' : ''}</span>{/each}</p>{/if}
             {#if numbers.length}<p class="numbers">{#each numbers as number, i (i)}<span>{number}</span>{/each}</p>{/if}
             {#if state}<p class="state">{state}</p>{/if}

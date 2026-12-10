@@ -118,8 +118,10 @@
 .obc-key.obc-quiet:hover:not(:active, [aria-pressed="true"], [aria-checked="true"], [aria-expanded="true"]) {
     background: var(--tan-1);
 }
-/* Down: pressed, on, the chosen one of joined keys, or open while its menu or panel is open. */
+/* Down: pressed, on, the chosen one of joined keys, open while its menu or panel is open, or set (`obc-down`), such as a
+   filter with a value. */
 .obc-key:active,
+.obc-key.obc-down,
 .obc-key[aria-pressed="true"],
 .obc-key[aria-checked="true"],
 .obc-key[aria-expanded="true"] {

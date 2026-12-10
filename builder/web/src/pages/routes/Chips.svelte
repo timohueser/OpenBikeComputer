@@ -1,5 +1,5 @@
 <!-- The filters of the search of the Routes page, as small keys. A free filter is a quiet key that offers its options; a
-     set one is down and shows its value. Each key opens its menu. -->
+     set one is down and shows its value. Each key opens its menu, and a choice in the menu gives the focus back to it. -->
 <script lang="ts">
     import { bikes } from '../../lib/library/records';
     import Icon from '../../lib/ui/Icon.svelte';
@@ -34,6 +34,7 @@
     const SHAPES: { value: Chips['shape']; label: string }[] = [{ value: 'loop', label: 'Loop' }, { value: 'one-way', label: 'One way' }];
 
     let open = $state<Key | null>(null);
+    const buttons: Partial<Record<Key, HTMLButtonElement>> = {};
 
     /** A value in the units of the rider, with its unit and at most one decimal: "40 km", "12.3 km", "1,500 m". */
     const show = (key: 'length' | 'climb') => (value: number) =>
@@ -71,6 +72,7 @@
     function choose(key: Key, value: Chips[Key] | undefined) {
         put(key, value);
         open = null;
+        buttons[key]?.focus();
     }
 </script>
 
@@ -81,9 +83,9 @@
     {#each ordered as key (key)}
         {@const set = chips[key] !== undefined}
         <div class="chip" class:open={open === key}>
-            <button type="button" class="obc-key obc-small" class:obc-quiet={!set} aria-pressed={set} aria-expanded={open === key}
-                onclick={() => open = open === key ? null : key}>
-                {#if set}{label(key)}{#if !fixed.includes(key)}<Icon name="close" size={14} />{/if}{:else}<Icon name="plus" size={14} />{NAMES[key]}{/if}
+            <button type="button" class="obc-key obc-small" class:obc-quiet={!set} class:obc-down={set} aria-expanded={open === key}
+                bind:this={buttons[key]} onclick={() => open = open === key ? null : key}>
+                {#if set}{label(key)}<Icon name="down" size={14} />{:else}<Icon name="plus" size={14} />{NAMES[key]}{/if}
             </button>
             <!-- Only the open menu is drawn, so only the open slider reads its values, and it takes its scale as it opens. -->
             {#if open === key}
@@ -116,7 +118,7 @@
         position: relative;
     }
     /* A set filter keeps a gap to the next key. */
-    .chip > [aria-pressed="true"] {
+    .chip > .obc-down {
         margin-right: 4px;
     }
     .obc-key.obc-quiet {

@@ -775,13 +775,13 @@
     @media (prefers-reduced-motion: reduce) {
         .spinner { animation-duration: 3s; }
     }
-    /* Under the zoom buttons of the map, as wide as they and the control together: the credits of the map end before
-       the control, so the notice is never over the open credits. The numbers are the zoom buttons of MapLibre: 59 px
-       high and 29 px wide, with margins of 10 px. */
+    /* Under the zoom keys of the map, as wide as they and the control together: the credits of the map end before
+       the control, so the notice is never over the open credits. The numbers are the zoom keys of the map: 12 px from
+       the corner, 77 px high with their ledge and 38 px wide, 10 px right of the control. */
     .trailview-notice {
         position: absolute;
-        top: 65px;
-        right: -39px;
+        top: 83px;
+        right: -48px;
         left: 0;
         margin: 0;
         padding: 6px 10px;

@@ -54,7 +54,7 @@
 
     /** "57.3 km" as the figure and its unit. */
     const split = (text: string) => {
-        const at = text.lastIndexOf(' ');
+        const at = text.lastIndexOf('\u00a0');
         return at < 0 ? [text, ''] : [text.slice(0, at), text.slice(at + 1)];
     };
     const meta = $derived(tags.length || activity || date || badge);

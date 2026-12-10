@@ -14,6 +14,9 @@ $effect.root(() => {
     });
 });
 
+/** Opening the entry of a row takes the marks of all its rides: the link of a trip opens its first day only. */
+export const seen = (ids: string[]) => { for (const id of ids) fresh.delete(id); };
+
 /** The items that `isNew` marks, then the others, each part in its order. */
 export const newFirst = <T>(items: T[], isNew: (item: T) => boolean): T[] =>
     [...items.filter(isNew), ...items.filter(item => !isNew(item))];
