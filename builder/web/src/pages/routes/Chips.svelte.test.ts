@@ -18,7 +18,7 @@ describe('chips', () => {
             keys: ['bike', 'length', 'climb'], values: key => { asked.add(key); return [10, 20, 30]; },
         } });
         flushSync();
-        const keys = () => [...document.querySelectorAll<HTMLButtonElement>('[role="group"] button:first-child')];
+        const keys = () => [...document.querySelectorAll<HTMLButtonElement>('[role="group"] > span > button:first-child')];
         const names = () => keys().map(key => `${key.textContent!.replaceAll('\u00a0', ' ').trim()} ${key.classList.contains('obc-down')}`);
         expect(names()).toEqual(['Road bike true', 'Length false', 'Climb false']);
 
