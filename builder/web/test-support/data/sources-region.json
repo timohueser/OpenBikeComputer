@@ -61,6 +61,7 @@
         "no_dataset": false,
         "error": null
       },
+      "credential_missing": false,
       "for_region": {
         "need": "held",
         "requests": 1,
@@ -91,6 +92,7 @@
         "no_dataset": false,
         "error": null
       },
+      "credential_missing": false,
       "for_region": {
         "need": "held",
         "requests": 2,
@@ -121,6 +123,7 @@
         "no_dataset": false,
         "error": null
       },
+      "credential_missing": false,
       "for_region": {
         "need": "held",
         "requests": 1,
@@ -151,6 +154,7 @@
         "no_dataset": false,
         "error": null
       },
+      "credential_missing": false,
       "for_region": {
         "need": "prepare",
         "requests": 1,
@@ -184,6 +188,7 @@
         "no_dataset": false,
         "error": null
       },
+      "credential_missing": false,
       "for_region": {
         "need": "held",
         "requests": 1,
@@ -214,6 +219,7 @@
         "no_dataset": false,
         "error": null
       },
+      "credential_missing": false,
       "for_region": {
         "need": "download",
         "requests": 1,
@@ -244,6 +250,7 @@
         "no_dataset": false,
         "error": null
       },
+      "credential_missing": false,
       "for_region": {
         "need": "held",
         "requests": 1,
@@ -274,6 +281,7 @@
         "no_dataset": false,
         "error": null
       },
+      "credential_missing": false,
       "for_region": {
         "need": "held",
         "requests": 0,
@@ -304,6 +312,7 @@
         "no_dataset": false,
         "error": null
       },
+      "credential_missing": false,
       "for_region": {
         "need": "prepare",
         "requests": 0,

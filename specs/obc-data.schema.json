@@ -3114,6 +3114,10 @@
     "RegionSource": {
       "description": "A source that a bake of the region reads.",
       "properties": {
+        "credential_missing": {
+          "description": "Whether it needs a credential that this machine lacks.",
+          "type": "boolean"
+        },
         "for_region": {
           "$ref": "#/$defs/ForRegion"
         },
@@ -3128,6 +3132,7 @@
       "required": [
         "source",
         "held",
+        "credential_missing",
         "for_region"
       ],
       "type": "object"

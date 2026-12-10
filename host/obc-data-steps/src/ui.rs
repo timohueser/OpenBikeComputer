@@ -187,6 +187,8 @@ fn refused(args: &[String]) -> Option<Error> {
         [] | ["setup"] | ["runs"] | ["areas"] | ["sources"] | ["clean"] => true,
         ["sources", "--layer"] => true,
         ["sources", "--region", region] => name(region),
+        // A box can start with a minus: `--box -5,40,-4,41`.
+        ["sources", "--box", _] => true,
         // The page shows the plan and asks first.
         ["clean", "--apply", "--yes"] => true,
         ["source", "refresh", source] => name(source),
@@ -421,7 +423,7 @@ mod tests {
             &["areas", "--at", "8,48"],
             &["sources", "--region"],
             &["sources", "--region", "--layer"],
-            &["sources", "--box", "8,46,9,47"],
+            &["sources", "--box"],
             &["sources", "--layer", "planner"],
             &["sources", "--region", "grimsel", "--check-now"],
             &["update", "local"],
@@ -468,6 +470,7 @@ mod tests {
             &["sources"],
             &["sources", "--layer"],
             &["sources", "--region", "europe/germany,europe/austria"],
+            &["sources", "--box", "-5,40,-4,41"],
             &["clean"],
             &["clean", "--apply", "--yes"],
             &["source", "refresh", "natural-earth"],
