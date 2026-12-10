@@ -1,3 +1,4 @@
+use obc_dem::planner::{Recent, Terrain};
 use planner_router::model::{Point, NO_ELEVATION};
 
 /// The side of a fine cell, in microdegrees: the terrain visits the roads by cell, so that it keeps
@@ -10,7 +11,18 @@ pub(crate) fn cell(point: Point) -> (i32, i32) {
 }
 
 /// The ground height at a point, or `None` where it is unknown.
-pub type Height<'a> = &'a mut dyn FnMut(Point) -> Result<Option<f64>, String>;
+pub type Height<'a> = Box<dyn FnMut(Point) -> Result<Option<f64>, String> + 'a>;
+
+/// Makes a `Height` for each task of the sampling, which runs on all cores.
+pub type Heights<'f, 'a> = &'f (dyn Fn() -> Height<'a> + Sync);
+
+/// The heights of `terrain`. The `Height` of a task keeps the tiles that it read last.
+pub fn heights<'a>(terrain: &'a Terrain) -> impl Fn() -> Height<'a> + Sync {
+    move || {
+        let mut recent = Recent::default();
+        Box::new(move |point: Point| terrain.height(point.lat, point.lon, &mut recent))
+    }
+}
 
 /// The warning of a package with terrain.
 pub const WARNING: &str = "Terrain estimates use samples at most 20 m apart and a 20 m filter radius. Bridge and tunnel heights interpolate their endpoints.";
@@ -18,7 +30,12 @@ pub const WARNING: &str = "Terrain estimates use samples at most 20 m apart and 
 /// Resamples one road `shape` to points at most 20 m apart and writes them with their heights into
 /// `out`, which has `resampled_len(shape)` points. A missing sample stays unknown. Returns the
 /// ascent and the descent in metres.
-pub fn sample(shape: &[Point], structure: bool, height: Height, out: &mut [Point]) -> Result<(u32, u32), String> {
+pub fn sample(
+    shape: &[Point],
+    structure: bool,
+    mut height: impl FnMut(Point) -> Result<Option<f64>, String>,
+    out: &mut [Point],
+) -> Result<(u32, u32), String> {
     if shape.len() < 2 {
         return Err("Terrain requires a road with at least two points".into());
     }
