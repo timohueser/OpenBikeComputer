@@ -172,6 +172,15 @@ The junction rules of the solver then give each such vertex one height (rule 6 o
 count the crossings (`at_grade.crossings`), the ends of rule 4 (`at_grade.ends`) and of rule 5 (`at_grade.feet`), and
 the bake's log lists the first 100 vertices with their rule and place.
 
+#### Beside
+
+Two segments of other ways are a pair where both lie on a bed (their four vertices have `level`, see Alignment), their
+carriageways overlap, their ways are on one `layer`, and the two ways do not connect within 20 m along them through
+shared vertices (`obc_ground_plan::beside`). The ground plan blends every pair but a rail's, where a platform stands.
+After the solve, the bake runs the same test on its own vertices: a pair where an end of one segment beside the other lies more than `APART_M` (5 cm) off it
+(with no end beside, the nearest ends), or reads an unknown height, loses the bits of its four vertices
+(`beside_apart`).
+
 #### Road solver
 
 1. Samples: the master terrain every 2 m along each way.
@@ -465,7 +474,7 @@ The fields follow the direction of the part:
 | `widen` | In centimetres. What the half-width of the road gains at the vertex |
 | `walk` | The sides of the segment from the vertex on that have a sidewalk: 1 for the left of the direction, 2 for the right, 3 for both. At the last vertex of a part no segment starts: a reader ignores its `walk`, which the cut of a tile can leave set |
 | `side` | The ways out of the vertex that leave its junction as a side: 1 for the way back along the part, 2 for the way on, 3 for both |
-| `level` | 1 for a vertex of a way on the ground on a bed (Road solver, rules 7–8): of two neighbouring vertices of a follower's run whose heights lie within `APART_M` (5 cm) of their leader, both, and the leader's own vertices from the segment under the one's foot to the segment under the other's, on one leader way. A vertex that the way shares with another way is the way's own: a way that crosses a bed takes none. A segment whose two ends have it lies at grade with the way beside it. The widening stays under 2^16 cm, so the bit lies over it |
+| `level` | 1 for a vertex of a way on the ground on a bed (Road solver, rules 7–8): of two neighbouring vertices of a follower's run whose heights lie within `APART_M` (5 cm) of their leader, both, and the leader's own vertices from the segment under the one's foot to the segment under the other's, on one leader way. A vertex that the way shares with another way is the way's own: a way that crosses a bed takes none. A segment whose two ends have it lies at grade with the way beside it, and the bake clears it at a pair of segments it did not level (Beside). The widening stays under 2^16 cm, so the bit lies over it |
 
 The metres along run on through a stroke across tiles and ways.
 

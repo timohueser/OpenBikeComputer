@@ -961,7 +961,7 @@ fn road_metrics(m: &roads::Metrics) -> Map<String, Value> {
         "clearances_low_cm": m.clearances_low_cm, "passes": m.passes, "passes_near_cm": m.passes_near_cm,
         "grade_excess_m": round(m.grade_excess_m, 4), "grade_excess_at": m.grade_excess_at.map(|v| round(v, 5)),
         "grade_excess_over_1cm": m.grade_excess_over_1cm, "grounded": m.grounded,
-        "bed_m": m.bed_m.round(), "beds_apart": m.beds_apart,
+        "bed_m": m.bed_m.round(), "beds_apart": m.beds_apart, "beside_apart": m.beside_apart,
         "residual_p99_m": round(m.residual_p99_m, 2),
         "refinements_unconverged": m.refinements_unconverged, "covers": m.covers, "covers_lifted": m.covers_lifted,
         "covers_untagged": m.covers_untagged, "covers_untagged_lifted": m.covers_untagged_lifted,

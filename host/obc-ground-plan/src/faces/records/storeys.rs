@@ -70,7 +70,7 @@ fn add(v: u32, by: u32) -> u32 {
 /// moved past main's; a line of way w takes `bits(w)` into its finish word. Main's words keep their values, its
 /// offsets move.
 fn merge(main: &[u32], sub: &[u32], storey: i8, bits: &dyn Fn(u32) -> u32) -> Vec<u32> {
-    let (c0, l0, n0) = (main[1], main[2], main[3]);
+    let (l0, n0) = (main[2], main[3]);
     let x0 = main[12] - main[8];
     let j0 = main[13];
     let e0 = (main[14] - main[11]) / BLEND as u32;
@@ -165,48 +165,46 @@ fn merge(main: &[u32], sub: &[u32], storey: i8, bits: &dyn Fn(u32) -> u32) -> Ve
     w.resize(heads + HEADER * n_bins, 0);
     let outline = main[14] < main[9];
     for b in 0..n_bins {
-        let lists = |x: &[u32], outline: bool| -> [Vec<u32>; 6] {
+        let lists = |x: &[u32], outline: bool| -> [Vec<u32>; 5] {
             let h = x[9] as usize + HEADER * b;
             if x[h] == 0 {
                 return Default::default();
             }
             let at = x[h] as usize;
             let (n_items, n_segs) = ((x[h + 3] >> 16) as usize, (x[h + 1] & 0xffff) as usize);
-            let (n_hs, n_hd, n_be) =
-                ((x[h + 2] >> 16) as usize, (x[h + 2] & 0xffff) as usize, (x[h + 3] & 0xffff) as usize);
+            let (n_hs, n_be) = (x[h + 2] as usize, (x[h + 3] & 0xffff) as usize);
             let mut k = at;
             let mut take = |n: usize| {
                 let v = x[k..k + n].to_vec();
                 k += n;
                 v
             };
-            let (items, segs, hs, hd, be) = (take(n_items), take(n_segs), take(n_hs), take(n_hd), take(n_be));
+            let (items, segs, hs, be) = (take(n_items), take(n_segs), take(n_hs), take(n_be));
             let rest = if outline {
                 let n = (x[k] & 0xffff) as usize;
                 x[k..k + (n + 2) / 2].to_vec()
             } else {
                 Vec::new()
             };
-            [items, segs, hs, hd, be, rest]
+            [items, segs, hs, be, rest]
         };
-        let [items, mut segs, mut hs, mut hd, mut be, rest] = lists(main, outline);
-        let [_, s_segs, s_hs, s_hd, s_be, _] = lists(sub, false);
+        let [items, mut segs, mut hs, mut be, rest] = lists(main, outline);
+        let [_, s_segs, s_hs, s_be, _] = lists(sub, false);
         let line = |v: &u32| (v & !0xffff) | ((v & 0xffff) + n0);
         segs.extend(s_segs.iter().map(line));
         hs.extend(s_hs.iter().map(line));
-        hd.extend(s_hd.iter().map(|v| (v & !0xffff) | ((v & 0xffff) + c0)));
         be.extend(s_be.iter().map(|v| v + e0));
-        if items.is_empty() && segs.is_empty() && hs.is_empty() && hd.is_empty() && be.is_empty() && rest.is_empty() {
+        if items.is_empty() && segs.is_empty() && hs.is_empty() && be.is_empty() && rest.is_empty() {
             continue;
         }
-        assert!(segs.len() < 1 << 16 && hs.len() < 1 << 16 && hd.len() < 1 << 16 && be.len() < 1 << 16);
+        assert!(segs.len() < 1 << 16 && be.len() < 1 << 16);
         let n_items = (main[main[9] as usize + HEADER * b + 1] >> 16) * u32::from(!items.is_empty());
         let h = heads + HEADER * b;
         w[h] = w.len() as u32;
         w[h + 1] = n_items << 16 | segs.len() as u32;
-        w[h + 2] = (hs.len() as u32) << 16 | hd.len() as u32;
+        w[h + 2] = hs.len() as u32;
         w[h + 3] = (items.len() as u32) << 16 | be.len() as u32;
-        w.extend(items.iter().chain(&segs).chain(&hs).chain(&hd).chain(&be));
+        w.extend(items.iter().chain(&segs).chain(&hs).chain(&be));
         // A block with outline edges lists their count in every bin it lists.
         if outline {
             w.extend(if rest.is_empty() { vec![0] } else { rest });

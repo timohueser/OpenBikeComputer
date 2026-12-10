@@ -18,6 +18,8 @@ const M_REGION: u32 = 2u;
 const S_CARRIAGEWAY: u32 = 2u;
 const S_CROSSING: u32 = 6u;
 const S_RAILBED: u32 = 7u;
+// HeightRule::Blend of faces.
+const M_RULE_BLEND: u32 = 3u;
 // The candidates that cover a point at most, and those whose edge lies near enough to change its paint.
 const M_COVER: u32 = 24u;
 const M_NEAR: u32 = 8u;
@@ -200,9 +202,12 @@ fn m_decide(block: u32, cover: array<u32, M_COVER>, count: u32, q: vec2i, segs: 
         }
     }
     let l2 = m_label(block, id);
-    if ((mw(l2) & 0xffu) == S_CARRIAGEWAY && rail != M_NONE) {
+    // A beside face holds the other way in its crossing word, and stays a carriageway, as records::decide.
+    if ((mw(l2) & 0xffu) == S_CARRIAGEWAY && mw(l2 + 3u) == M_NONE && rail != M_NONE) {
         let rail_line = mw(m_label(block, mw(m_cand(block, rail) + 3u)) + 2u);
-        let want = vec4u(S_CROSSING | (mw(l2) & ~0xffu), mw(l2 + 1u), mw(l2 + 2u), rail_line);
+        // records::crossing_word: a crossing is a blend face.
+        let first = S_CROSSING | (mw(l2) & 0x00ffff00u) | (M_RULE_BLEND << 24u);
+        let want = vec4u(first, mw(l2 + 1u), mw(l2 + 2u), rail_line);
         for (var x = 0u; x < mw(block + 2u); x++) {
             let lx = m_label(block, x);
             if (all(vec4u(mw(lx), mw(lx + 1u), mw(lx + 2u), mw(lx + 3u)) == want)) {

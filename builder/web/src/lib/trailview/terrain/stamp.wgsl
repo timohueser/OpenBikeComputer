@@ -323,7 +323,7 @@ fn stroke_height(sp: StrokePoint, ground: f32, s: Stamp) -> f32 {
         return stamp_bounded(sp.paved, true, s);
     }
     let slope = min(sp.upper, max(ground, sp.lower));
-    return stamp_bounded(ground + h_smooth(sp.band / mf(sp.block + H_RULES_AT + 14u)) * (slope - ground), false, s);
+    return stamp_bounded(ground + h_smooth(sp.band / mf(sp.block + H_RULES_AT + H_BAND_FADE)) * (slope - ground), false, s);
 }
 
 // The rise per metre of a value at the four texels about a vertex's corner.

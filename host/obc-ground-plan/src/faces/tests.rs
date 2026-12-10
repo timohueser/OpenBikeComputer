@@ -30,6 +30,8 @@ pub(crate) struct Line {
     pub grade: Vec<f64>,
     /// Per vertex, the sides of the segment from it on with a sidewalk: 1 left, 2 right.
     pub walk: Vec<u8>,
+    /// Per vertex, on a bed (`Alignment::level`).
+    pub level: Vec<bool>,
     /// The alignment's stroke metres at the first vertex, and whether they run backward.
     pub plan: (f64, bool),
 }
@@ -43,6 +45,7 @@ pub(crate) fn line(kind: &'static str, tags: &[(&'static str, &'static str)], po
         z: vec![500.0; n],
         grade: vec![0.0; n],
         walk: vec![0; n],
+        level: vec![false; n],
         plan: (0.0, false),
     }
 }
@@ -84,6 +87,7 @@ fn feature(l: &Line, tile: (u32, u32), index: u32) -> Feature {
         widen: vec![0.0; n],
         side: vec![0; n],
         walk: l.walk.clone(),
+        level: l.level.clone(),
     });
     let tags: Tags = l.tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     let heights = Some(l.z.iter().map(|&z| Some(z)).collect());
@@ -456,6 +460,9 @@ fn a_platform_line_is_a_platform_face_that_beats_the_rail_bed() {
     assert_eq!(surface_at(&p, [0.0, 0.5]), Surface::RailBed);
     assert_ne!(surface_at(&p, [0.0, 5.3]), Surface::Platform, "past its half-width");
     assert!(p.faces.iter().any(|f| matches!(f.owner, Owner::Platform(1)) && f.reach_m == 0.0));
+    // It lies on the track's surface.
+    let track = p.faces.iter().find(|f| f.surface == Surface::RailBed).unwrap().material;
+    assert!(track.is_some() && p.faces.iter().all(|f| !matches!(f.owner, Owner::Platform(_)) || f.material == track));
 }
 
 #[test]
