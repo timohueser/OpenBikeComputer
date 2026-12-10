@@ -112,7 +112,7 @@ def corner(outline, trim=5.6, rows=6, pitch=1.45, width=0.75, feed=9.5):
     points = [(left, top)]
     for i, y in enumerate(ys):
         points += [(points[-1][0], y), (min(reach[i], reach[min(i + 1, rows - 1)]) if i % 2 == 0 else left, y)]
-    return dict(ground=ground, edge=DISPLAY_Y, fine_x=CLEAR_X, arm=trace(points[1:], width, trim), blocks=mb.BLOCKS, places="drawn",
+    return dict(ground=ground, edge=DISPLAY_Y, fine_x=CLEAR_X, arm=trace(points[1:], width, trim), blocks=mb.BLOCKS,
                 ground_leg=(left - 0.5, top, left + 0.5, DISPLAY_Y), feed_leg=(feed - 0.4, top, feed + 0.4, DISPLAY_Y))
 
 
@@ -125,7 +125,7 @@ def long(outline, width=1.0):
               (x0, s_top, -12.5, SLOT_Y)]    # the last: the flex connector, moved up and out
     low, cross, leg, feed = -28.9, -23.8, -11.3, -8.3
     points = [(leg, low), (sx0 - 1.3, low), (sx0 - 1.3, cross), (sx1 + 1.3, cross), (sx1 + 1.3, low), (15.2, low), (15.2, low + 5.0)]
-    return dict(ground=ground, patch=patch, edge=SLOT_Y, fine_x=x0, arm=trace(points, width, 0.0), places="moved",
+    return dict(ground=ground, patch=patch, edge=SLOT_Y, fine_x=x0, arm=trace(points, width, 0.0),
                 blocks={ref: height for ref, height in mb.BLOCKS.items() if ref != "U1"},
                 ground_leg=(leg - 0.5, low, leg + 0.5, SLOT_Y), feed_leg=(feed - 0.4, low, feed + 0.4, SLOT_Y))
 
@@ -183,7 +183,7 @@ def build(fine, eps_r, layout, active=0, copper_s_m=COPPER_S_M, usb=False, pcb=N
     common.mesh(fdtd, csx, F_LO, F_HI, metal, fine,
                 fine_lines=([layout["fine_x"], x1], [y0, edge, DISPLAY_Y],
                             [mb.FRONT - 2 * fine, mb.FRONT - fine, mb.FRONT, mb.FRONT + fine, mb.FRONT + 2 * fine]),
-                hull_lines=(x_lines, [y1], z_lines) if chosen is None else mb.with_device(csx, chosen, 1.4e9, hull, places=layout["places"]),
+                hull_lines=(x_lines, [y1], z_lines) if chosen is None else mb.with_device(csx, chosen, 1.4e9, hull),
                 mid=2.0)
     return fdtd, ports
 

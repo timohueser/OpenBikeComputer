@@ -107,21 +107,16 @@ BATTERY = [
     (5.3, -22.1, -11.3, 9.3, -19.5, -11.3),
     (-15.0, -24.0, -11.3, 15.0, -20.4, -11.3),              # the protection board
 ]
-# The plugs of the flex (J3) and of the battery (J4) as drawn, and moved for an antenna that needs
-# the bottom strip: J3's pins end at the strip's edge, and J4 sits on the back above the ground edge.
-J3 = {"drawn": (-12.35, -28.75, -8.55, -20.75), "moved": (-15.85, -26.0, -12.5, -18.0)}
-BATTERY_LEADS = {
-    "drawn": [
-        (-12.5, -23.0, -11.3, -12.5, -23.0, -7.5),
-        (-12.5, -23.0, -7.5, -12.5, 0.6, -7.5),             # along the side of the cell
-        (-12.5, 0.6, -7.5, -2.3, 0.6, -7.5),
-        (-2.3, 0.6, -7.5, -2.3, 0.6, BACK)],                # the plug in J4
-    "moved": [
-        (-12.5, -20.5, -11.3, -12.5, -20.5, -7.5),
-        (-12.5, -20.5, -7.5, 7.25, -20.5, -7.5),            # along the lower end of the cell, over ground
-        (7.25, -20.5, -7.5, 7.25, -15.4, -7.5),
-        (7.25, -15.4, -7.5, 7.25, -15.4, BACK)],            # the plug in J4
-}
+# The plugs of the flex (J3) and of the battery (J4) where the parts layout puts them, out of the
+# bottom strip that the long copper antenna needs: J3's pins end at the strip's edge, and J4 sits
+# on the back above the ground edge.
+J3 = (-15.85, -26.0, -12.5, -18.0)
+BATTERY_LEADS = [
+    (-12.5, -20.5, -11.3, -12.5, -20.5, -7.5),
+    (-12.5, -20.5, -7.5, 7.25, -20.5, -7.5),                # along the lower end of the cell, over ground
+    (7.25, -20.5, -7.5, 7.25, -15.4, -7.5),
+    (7.25, -15.4, -7.5, 7.25, -15.4, BACK),                 # the plug in J4
+]
 USB_PARTS = [
     (-5.0, -33.7, -10.95, 5.0, -25.94, -5.74),              # the socket's shell, on the USB board's ground
     (-12.25, -27.4, -10.48, -18.2, -23.0, -10.48),          # the flex, from its connector
@@ -177,16 +172,14 @@ def _boxes(material, boxes, back, front, priority):
         material.AddBox([x0, y0, faces.get(z0, z0)], [x1, y1, faces.get(z1, z1)], priority=priority)
 
 
-def add(csx, chosen, f_ref, back, front, clear=None, places="drawn"):
+def add(csx, chosen, f_ref, back, front, clear=None):
     """Puts the device's bodies into a model and returns grid lines (xs, ys, zs) at their faces.
     The lines of every body of the export come back whatever is chosen, so that the variants
     share one grid; the holder, the handlebar and the hand add theirs only when present. Metal
-    parts that would reach into the rectangle `clear` (x0, y0, x1, y1) of a board are left out.
-    `places` names where the plugs of the flex and the battery sit (`J3`, `BATTERY_LEADS`)."""
+    parts that would reach into the rectangle `clear` (x0, y0, x1, y1) of a board are left out."""
     bodies = _manifest()
     lines = [[], [], []]
-    j3x0, j3y0, j3x1, j3y1 = J3[places]
-    leads = BATTERY_LEADS[places]
+    j3x0, j3y0, j3x1, j3y1 = J3
     # The flex rises outside the board's left edge and turns sideways there, into J3's band.
     middle, half = (j3y0 + j3y1) / 2, (FLEX_Y[1] - FLEX_Y[0]) / 2
     band = (middle - half, middle + half)
@@ -206,7 +199,7 @@ def add(csx, chosen, f_ref, back, front, clear=None, places="drawn"):
         lo, hi = np.array(bodies[name]["min"]), np.array(bodies[name]["max"])
         for axis in range(3):
             lines[axis].append(float((lo[axis] + hi[axis]) / 2))
-    for x0, y0, z0, x1, y1, z1 in DISPLAY_CABLE + BACKLIGHT + [REFLECTOR] + BATTERY + leads + USB_PARTS + flex + [USB_TRACK]:
+    for x0, y0, z0, x1, y1, z1 in DISPLAY_CABLE + BACKLIGHT + [REFLECTOR] + BATTERY + BATTERY_LEADS + USB_PARTS + flex + [USB_TRACK]:
         lines[0] += [x0, x1]
         lines[1] += [y0, y1]
         lines[2] += [z for z in (z0, z1) if z not in (BACK, FRONT)]
@@ -236,7 +229,7 @@ def add(csx, chosen, f_ref, back, front, clear=None, places="drawn"):
     if chosen["battery"] != "off":
         stl(metal, ["battery_cell_pouch_body"], METAL_OVER)
         stl(_dielectric(csx, "tape", FILM, f_ref), ["battery_kapton_tape"], -3)
-        _boxes(metal, BATTERY + (leads if chosen["battery"] == "leads" else []), back, front, METAL_OVER)
+        _boxes(metal, BATTERY + (BATTERY_LEADS if chosen["battery"] == "leads" else []), back, front, METAL_OVER)
     if chosen["metal"] == "on":
         stl(metal, [n for n in METAL if not _overlaps(bodies[n], clear)], METAL_OVER)
         for name in SPRINGS:
