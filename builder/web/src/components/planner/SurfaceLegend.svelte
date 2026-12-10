@@ -35,22 +35,23 @@
 <style>
     span {
         color: var(--ink-soft);
-        font: 12px/16px var(--sans);
+        font-size: 13px;
     }
     ul {
         display: flex;
         flex-wrap: wrap;
-        gap: 2px 14px;
+        gap: 2px 12px;
         margin: 0;
         padding: 0;
         list-style: none;
         color: var(--ink-soft);
-        font: 12px/16px var(--sans);
+        font-size: 13px;
+        line-height: 20px;
     }
     li {
         display: flex;
         align-items: center;
-        gap: 5px;
+        gap: 4px;
         border-radius: 2px;
         white-space: nowrap;
     }
@@ -59,13 +60,13 @@
         outline-offset: 2px;
     }
     i {
-        width: 9px;
-        height: 9px;
+        width: 12px;
+        height: 12px;
         border-radius: 2px;
     }
     b {
         color: var(--ink);
-        font-weight: 600;
+        font: 700 13px var(--mono);
         font-variant-numeric: tabular-nums;
     }
     .unknown {

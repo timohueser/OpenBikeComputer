@@ -76,8 +76,8 @@
     </span>
     <span class="figures obc-figs" class:open={!onOpen}>
         <span class="obc-fig"><b>{distanceIn(day.distance * 1000).toFixed(1)}<small>{settings.units}</small></b><span>Distance</span></span>
-        <span class="obc-fig"><b><Icon path="M12 5 20 19H4Z" />{height(day.ascent)}<small>{heightUnit()}</small></b><span>Ascent</span></span>
-        {#if !onOpen}<span class="obc-fig"><b><Icon path="M12 19 20 5H4Z" />{height(day.descent)}<small>{heightUnit()}</small></b><span>Descent</span></span>{/if}
+        <span class="obc-fig"><b><Icon name="triangle-up" />{height(day.ascent)}<small>{heightUnit()}</small></b><span>Ascent</span></span>
+        {#if !onOpen}<span class="obc-fig"><b><Icon name="triangle-down" />{height(day.descent)}<small>{heightUnit()}</small></b><span>Descent</span></span>{/if}
         <span class="obc-fig"><b>{clock(day.hours)}<small>h</small></b><span>{trip.bike === 'hiking' ? 'Walking time' : 'Riding time'}</span></span>
     </span>
     {#if profile}
@@ -232,7 +232,6 @@
     .figures.open .obc-fig { padding: 0 10px; }
     .figures.open .obc-fig:first-child { padding-left: 0; }
     .figures.open b { font-size: 16px; }
-    .figures b :global(svg) { fill: currentColor; stroke: none; }
     /* The climb reaches the edges of the card. */
     .profile {
         display: block;

@@ -71,7 +71,6 @@ test('the planner profile: a drag selects a part that is the search area, a pres
   await expect(page.locator('.results')).toContainText('Linde');
 
   const part = profile.locator('.title .part');
-  await profile.getByRole('radio', { name: 'Whole route' }).click();
   await drag(page, plot, 0.4, 0.6);
   // The ends of the stretch go out to a tenth of a km.
   await expect(part).toContainText(/^km\s6\.0 to km\s9\.2 · 3\.2\skm · \d+\sm up/);

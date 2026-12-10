@@ -49,12 +49,13 @@
         setDrawnLeg, setLegMode, setSplit, setEndpoint, removeRoutePoint, endpointLabel,
         type Day, type LegMode, type Place, type PlaceRef, type RoutePoint, type Trip,
     } from '../../lib/planner/editor';
-    import { coordinateAt, cumulative, nearestProgress, routeSlice, type Coordinate } from '../../lib/planner/geo';
+    import { coordinateAt, nearestProgress, routeSlice, type Coordinate } from '../../lib/planner/geo';
     import { placeChoice } from '../../lib/planner/place-choice.svelte';
     import { config } from '../../lib/planner/map-data';
     import { beforeReload } from '../../lib/planner/release';
     import { coordinateName, townName } from '../../lib/planner/point-names';
     import { dayColor } from '../../lib/planner/day-colors';
+    import { dayEnds, nightTowns } from '../../lib/planner/day-names';
     import { profileSamples, sampleIndex } from '../../lib/planner/profile-data';
     import { StopFinder, stretchKey, type NightChoices } from '../../lib/planner/night-stops.svelte';
     import { nightKinds, nightWindows, proposal, proposeNights, suitable, suits, withProposals, type Proposal, type Stop } from '../../lib/planner/stops';
@@ -202,7 +203,6 @@
     let notice = $state('');
     // The open window of a save, a copy, a rename or the question before another route replaces the open one.
     let asking = $state<{ mode: SaveMode; answer: (answer: SaveAnswer) => void } | null>(null);
-    let visibleRange = $state<[number, number] | null>(null);
     let hoverProgress = $state<number | null>(null);
     // The place on the route under the map pointer, for the profile.
     let mapHover = $state<number | null>(null);
@@ -328,7 +328,6 @@
         return { ...view.summary, ascent: known ? view.summary.ascent : null, descent: known ? view.summary.descent : null, walking: shown.trip.bike === 'hiking' };
     });
     const coordinates = $derived(view.coordinates);
-    const lengths = $derived(cumulative(coordinates));
     const total = $derived(view.total);
     // The route list follows the points of the trip, also while their new line is calculated.
     const stops = $derived(session.stale ? planView(trip, undefined).stops : view.stops);
@@ -408,6 +407,9 @@
         pick: () => pickOnMap(),
         retry: night => { const window = stopWindows[night]; if (window) stopFinder.retry(stretchKey(routeKey, window)); },
     };
+    // Where each day starts and ends, as the day list names it, for the rail of the profile.
+    const keptTowns = new Map<number, string>();
+    const dayRoute = $derived(dayEnds(planned, days.length, nightTowns(days, nights, keptTowns)));
     // One stretch per leg and day, so the map can tell legs apart and colour days.
     const segments = $derived<MapSegment[]>(daySegments(view).map(segment => ({ ...segment, color: dayColor(segment.day, theme) })));
     const results = $derived((searchState.answer?.results ?? []).map(result => ({ place: asPlace(result) })));
@@ -496,14 +498,6 @@
         return mapPoints.find(p => p.id === selectedId)?.coordinate ?? null;
     });
     const legMode = $derived(trip.points.find(p => p.id === spot?.legEndId)?.leg ?? 'routed');
-    // The map reports the vertices it shows; one more on each side covers the stretch that runs off screen.
-    const profileWindow = $derived.by(() => {
-        if (!visibleRange || total <= 0) return { from: 0, to: 1 };
-        const last = lengths.length - 1;
-        const from = lengths[Math.max(0, Math.min(last, visibleRange[0] - 1))] / total;
-        const to = lengths[Math.max(0, Math.min(last, visibleRange[1] + 1))] / total;
-        return to > from ? { from, to } : { from: 0, to: 1 };
-    });
 
     let lineSamples = $state.raw<{ layer: DataLayer; line: RoutingLine; samples: unknown } | null>(null);
     $effect(() => {
@@ -552,7 +546,6 @@
         night = 1;
         expandedDay = null;
         stopChoosing();
-        visibleRange = null;
         hoverProgress = null;
         searchBox?.reset();
         restedStart = weekStart = 1;
@@ -1340,7 +1333,6 @@
                     placeKinds={placeChoice.kinds} highlightedKind={placeChoice.highlight}
                     onBounds={(bounds, preserveSearch) => { viewBounds = bounds; if (!preserveSearch) searchViewRevision++; }} onEmptyClick={emptyClick} onPointSelect={selectPoint} onPointMove={movePoint} onPointPreview={(id, coordinate) => coordinate ? session.previewMove(id, coordinate) : session.cancelPreview()} onDayEndDrag={moveDayEnd}
                     onLegClick={legClick} onInsert={(legEndId, coordinate) => insert(legEndId, coordinate, true)} onDrawn={drawn} onPlaceClick={choosePlace}
-                    onVisibleRange={(range) => visibleRange = range}
                     onRiderMove={() => nightToShow = null} onMoveStart={() => fitWeek = false} onRouteHover={progress => mapHover = progress}
                     {week} lit={week ? litDay : null} onDayClick={showDay}
                     {towns} {litStop} onStopHover={id => litStop = id} onStopOpen={id => nights.open(id)}
@@ -1427,7 +1419,7 @@
             {:else}
             <Profile
                 lineData={visualRoute} walking={shown.trip.bike === 'hiking'} singleRoute={!multi} stageOf={day => dayStage(shown.trip, day)} height={drawerHeight} open={profileOpen} onToggle={() => profileOpen = !profileOpen} {total} {days} {theme}
-                activeNight={focusedDay?.number ?? 0} window={profileWindow} {totals}
+                activeNight={focusedDay?.number ?? 0} {totals} {dayRoute}
                 focus={focusedDay ? { from: focusedDay.from, to: focusedDay.to, label: `Day ${focusedDay.number}` } : null}
                 onNight={openNight} onDayEndDrag={moveDayEnd} onHover={(progress) => hoverProgress = progress}
                 {part} onPart={next => { if (active && (next || part)) searchBox?.setStretch(next && [next[0] * total, next[1] * total]); }} marker={mapHover} bind:surface={litSurface} week={weekShown}

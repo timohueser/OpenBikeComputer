@@ -1,10 +1,11 @@
 <script lang="ts">
-    import { gradeBands, gradePaths, profileGrades } from '../../lib/planner/grade-data';
+    import { profileGrades } from '../../lib/planner/grade-data';
     import { profilePaths } from '../../lib/planner/profile-data';
     import { zoneStretches } from '../../lib/ride/lines';
     import { zoneOf, type Zone } from '../../lib/settings/zones';
     import { appearance } from '../../lib/theme.svelte';
     import ClimbFills from './ClimbFills.svelte';
+    import GradeColumns from '../planner/GradeColumns.svelte';
 
     /** One line of a ride over the width of its lane, from one value for each pixel column: `low` is the floor of the
      * box and `high` stands just under its top. With `area`, the ground under the line is filled. `climbs` are
@@ -24,7 +25,7 @@
         hover?: number;
         /** Each stretch of the line has the colour of its zone, and a thin rule with the name stands where a zone starts. */
         zones?: Zone[];
-        /** The length of the axis in metres: the line has the colour of the steepness band of each stretch, as the
+        /** The length of the axis in metres: the area has the colours of the steepness bands under an ink line, as the
          * profile of the Route page. */
         grades?: number;
         mark?: number;
@@ -40,10 +41,7 @@
     const y = (value: number) => 105 - (value - low) / (high - low) * 100;
     /** One path for each colour of the line. */
     const lines = $derived.by((): { d: string; stroke: string }[] => {
-        if (grades) {
-            return gradePaths(samples, profileGrades(samples, grades / 1000), low, high)
-                .map((d, band) => ({ d, stroke: appearance.dark ? gradeBands[band].dark : gradeBands[band].color })).filter(line => line.d);
-        }
+        if (grades) return [{ d: paths.line, stroke: 'var(--ink)' }];
         if (!zones) return [{ d: paths.line, stroke: color }];
         const at = (i: number) => `${(i + .5) / columns.length * 1000} ${y(columns[i]!)}`, found = zones.map(() => '');
         for (const { zone, from, to } of zoneStretches(columns, zones)) {
@@ -65,7 +63,9 @@
 
 <div class="plot" bind:clientWidth={width}>
     <svg viewBox="0 0 1000 105" preserveAspectRatio="none" aria-hidden="true">
-        {#if area}
+        {#if grades}
+            <GradeColumns {samples} grades={profileGrades(samples, grades / 1000)} area={paths.area} {width} dark={appearance.dark} />
+        {:else if area}
             <path class="area" d={paths.area} />
             <ClimbFills area={paths.area} climbs={climbs.map(({ from, to }, index) => ({ a: from, b: to, index }))} {lit} {hover} />
         {/if}
