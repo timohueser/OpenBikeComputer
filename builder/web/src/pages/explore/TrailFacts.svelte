@@ -1,12 +1,13 @@
 <!-- The left card of the page of a long trail: the kind line, the totals, the description, a row for each stage and the
      credits. A row opens the page of its stage; the pointer on a row lights that stage. -->
 <script lang="ts">
-    import { duration } from '../../lib/planner/editor';
+    import { clock } from '../../lib/planner/editor';
     import { catalog } from '../../lib/planner/route-catalog';
     import { gradeName, type CatalogRecord } from '../../lib/planner/signed-routes';
     import { formatDistance, formatHeight } from '../../lib/settings/format';
     import Card from '../../lib/ui/Card.svelte';
     import Icon from '../../lib/ui/Icon.svelte';
+    import { split } from '../routes/figure';
     import { kindName } from './SignedCard.svelte';
     import { osmCredit, shownDescription } from './signed-page';
     import { heldStages } from './strip';
@@ -31,9 +32,9 @@
 </script>
 
 <!-- "8.0 km" as the figure and its unit. -->
-{#snippet number(label: string, value: string)}
-    {@const at = value.lastIndexOf('\u00a0')}
-    <div class="obc-fig"><b>{at < 0 ? value : value.slice(0, at)}{#if at >= 0}<small>{value.slice(at + 1)}</small>{/if}</b><span>{label}</span></div>
+{#snippet number(label: string, text: string)}
+    {@const [value, unit] = split(text)}
+    <div class="obc-fig"><b>{value}{#if unit}<small>{unit}</small>{/if}</b><span>{label}</span></div>
 {/snippet}
 
 <div class="facts">
@@ -42,7 +43,7 @@
         <div class="numbers">
             {@render number('Length', formatDistance(record.length_m))}
             {@render number('Climb', formatHeight(record.ascent_m))}
-            {#if record.moving_s !== undefined}{@render number('Time', duration(record.moving_s / 3600))}{/if}
+            {#if record.moving_s !== undefined}{@render number('Time', `${clock(record.moving_s / 3600)}\u00a0h`)}{/if}
             {#if stages}{@render number('Stages', stages)}{/if}
         </div>
         {#if description}<p class="description">{description}</p>{/if}

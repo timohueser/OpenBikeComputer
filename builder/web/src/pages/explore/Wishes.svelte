@@ -57,7 +57,7 @@
     {@const none = !level && (count === null || (count === 0 && wish !== 'snow'))}
     <div class="wish" class:on={!!level}>
         <button type="button" class="pick" aria-pressed={!!level} disabled={none} onclick={() => set(wish, level ? undefined : 'must')}>
-            <span class="box"><Icon name="check" size={14} /></span><span class="icon"><Icon name={wishIcon(wish, place)} /></span><span class="label">{wishLabel(wish, place)}</span>
+            <span class="obc-box"><Icon name="check" size={14} /></span><span class="icon"><Icon name={wishIcon(wish, place)} /></span><span class="label">{wishLabel(wish, place)}</span>
         </button>
         {#if level}
             <button type="button" class="obc-key obc-small must" aria-pressed={level === 'must'} title={level === 'must' ? 'Only hikes that have this' : 'Hikes that have this come first'}
@@ -157,41 +157,10 @@
     .pick:focus-visible {
         outline: none;
     }
-    .pick:focus-visible > .box {
-        outline: 2px solid var(--ink);
-        outline-offset: 2px;
-    }
-    /* A wish that no hike here meets is off: its box, its icon and its name are grey. */
+    /* A wish that no hike here meets is off: its icon and its name are grey, its box is the off box of `Check`. */
     .pick:disabled {
         color: var(--key-off);
         cursor: default;
-    }
-    /* The box of `Check`: on, it is amber. */
-    .box {
-        display: grid;
-        flex: none;
-        place-items: center;
-        box-sizing: border-box;
-        width: 20px;
-        height: 20px;
-        border: 1px solid var(--line-strong);
-        border-radius: 4px;
-        background: var(--key);
-        color: var(--on-amber);
-        transition: background-color var(--tint) var(--arrive);
-    }
-    .box :global(svg) {
-        visibility: hidden;
-    }
-    .pick:disabled > .box {
-        border-color: var(--tan-2);
-    }
-    [aria-pressed="true"] > .box {
-        border-color: var(--amber-deep);
-        background: var(--amber);
-    }
-    [aria-pressed="true"] > .box :global(svg) {
-        visibility: visible;
     }
     .icon {
         display: flex;

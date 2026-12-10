@@ -4,6 +4,7 @@ import { gradeName, type CatalogFacts, type FactsPlace } from '../../lib/planner
 import { clock } from '../../lib/planner/editor';
 import { distanceIn, formatDistance, formatHeight } from '../../lib/settings/format';
 import { settings } from '../../lib/settings/settings.svelte';
+import type { Figure } from '../routes/figure';
 import { rangeText } from '../routes/filter';
 import { WISHES, type Query, type Row, type Shape, type Sort, type Suggestion, type Way, type Wish } from './search';
 
@@ -53,10 +54,6 @@ export const SHAPE_WORDS: Record<Shape, { label: string; tag: string }> = {
 export const SORT_WORDS: Record<Sort, string> = {
     match: 'Best match', name: 'Name', shape: 'Shape', length: 'Length', climb: 'Climb', time: 'Time', grade: 'Grade', access: 'Getting there',
 };
-
-/** A figure: its value with the unit after a no-break space, such as "8.0 km", and its name. A climb and a descent have
- * their arrow. */
-export type Figure = { text: string; label: string; climb?: boolean; descent?: boolean };
 
 /** The figures of a row in its shape: the length, the climb, the descent of a lift shape and the time. */
 export function hikeFigures(row: Row): Figure[] {
@@ -121,7 +118,7 @@ export function accessSteps(row: Row, place: Place): Step[] {
     }
 }
 
-/** The way to a row in one sentence, for the card. */
+/** The way to a row, for the line under the name of its card. */
 export function accessText(row: Row, place: Place): string {
     const way: Way = row.ways[0];
     const then = 'walk' in way ? way.walk >= SHOWN_WALK_M ? `, then walk ${walked(way.walk)} to the route` : ', the route starts there' : '';
@@ -130,15 +127,15 @@ export function accessText(row: Row, place: Place): string {
         case 'any': {
             if (row.shape === 'liftDown' || row.shape === 'liftUp') return '';
             const park = place(parkAt(row.facts, place) ?? ''), lift = place(liftAt(row.facts) ?? '');
-            if (park) return `${park.name ?? 'A car park'} (${size(park)}) is at the route.`;
-            if (lift) return `${lift.name ?? 'A lift'} stops on the route.`;
-            return row.facts ? 'No car park at the route.' : '';
+            if (park) return `${park.name ?? 'A car park'} (${size(park)}) is at the route`;
+            if (lift) return `${lift.name ?? 'A lift'} stops on the route`;
+            return row.facts ? 'No car park at the route' : '';
         }
-        case 'foot': return `Walk ${walked(way.walk)} from your start to the route.`;
-        case 'car': return `Drive ${formatDistance(way.drive)} to ${place(way.park)?.name ?? 'a car park'} (${size(place(way.park))})${then}.`;
-        case 'pin': return `Start at ${placeName(place(way.place))}${then}.`;
-        case 'lift': return `${way.drive !== undefined ? `Drive ${formatDistance(way.drive)}` : `Walk ${walked(way.before)}`} to ${liftOf(way.lift)}, ride up${then}.`;
-        default: return `${way.drive !== undefined ? `Drive ${formatDistance(way.drive)}` : `Walk ${walked(way.before)}`} to the valley station of ${liftOf(way.lift)}.`;
+        case 'foot': return `Walk ${walked(way.walk)} from your start to the route`;
+        case 'car': return `Drive ${formatDistance(way.drive)} to ${place(way.park)?.name ?? 'a car park'} (${size(place(way.park))})${then}`;
+        case 'pin': return `Start at ${placeName(place(way.place))}${then}`;
+        case 'lift': return `${way.drive !== undefined ? `Drive ${formatDistance(way.drive)}` : `Walk ${walked(way.before)}`} to ${liftOf(way.lift)}, ride up${then}`;
+        default: return `${way.drive !== undefined ? `Drive ${formatDistance(way.drive)}` : `Walk ${walked(way.before)}`} to the valley station of ${liftOf(way.lift)}`;
     }
 }
 

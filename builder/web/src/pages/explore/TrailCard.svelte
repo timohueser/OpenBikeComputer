@@ -129,6 +129,6 @@
     .credit {
         margin: 8px 0 0;
         color: var(--ink-soft);
-        font-size: 13px;
+        font-size: 12px;
     }
 </style>

@@ -4,7 +4,7 @@
 <script module lang="ts">
     import { gradeName, type CatalogRecord } from '../../lib/planner/signed-routes';
     import { formatDistance, formatHeight } from '../../lib/settings/format';
-    import type { Figure } from './words';
+    import type { Figure } from '../routes/figure';
 
     type About = Pick<CatalogRecord, 'kind' | 'rank' | 'hardest' | 'length_m' | 'ascent_m'>;
 
@@ -34,7 +34,7 @@
     import type { Row } from './search';
     import SignedPicture from './SignedPicture.svelte';
     import { shownDescription, stagePart } from './signed-page';
-    import { hikeFigures, hikeGrade } from './words';
+    import { accessText, hikeFigures, hikeGrade } from './words';
 
     let { item, row, href, oncover, onplan, ontrail, onclose }: {
         item: SignedItem;
@@ -65,13 +65,14 @@
     // A row has the word of a loop only: another shape of a row has its sentence in the facts.
     const shape = $derived(row ? row.shape === 'loop' && 'Loop' : record.loop ? 'Loop' : 'One way');
     const kind = $derived('made' in record ? `Our ${record.loop ? 'loop' : 'route'}, made from signed hiking paths` : kindName(record));
-    // A row says that its grade is unknown.
+    const way = $derived(row && accessText(row, id => catalog.place(id)));
     const grade = $derived(row ? hikeGrade(row) : gradeOf(record));
-    const figures = $derived([...row ? hikeFigures(row) : signedFigures(record),
-        ...grade ? [gradeFigure(grade)] : row ? [{ text: '–', label: 'Grade unknown' }] : []]);
+    // A row says that its grade is unknown.
+    const gradeFigures = $derived(grade ? [gradeFigure(grade)] : row ? [{ text: '–', label: 'Grade unknown' }] : []);
+    const figures = $derived([...row ? hikeFigures(row) : signedFigures(record), ...gradeFigures]);
 </script>
 
-<RouteCard name={item.name} {href} meta={[shape, part, trailName, kind]} {figures}
+<RouteCard name={item.name} {href} meta={[shape, part, trailName, kind, way || false]} {figures}
     profile={item.profile} more={about || row ? more : undefined} {onclose}>
     {#snippet picture()}<SignedPicture {item} {oncover} />{/snippet}
     {#snippet mark()}<TrailMarker symbol={record.symbol} ref={record.ref} />{/snippet}
@@ -80,31 +81,30 @@
 
 {#snippet more()}
     {#if row}<HikeFacts {row} highest={item.summary.highestM} place={id => catalog.place(id)} />{/if}
-    {#if about}
-        <p class="about">
-            {#if description}<span class="description">{description}</span>{/if}
-            {#if record.operator}<span>{record.operator}</span>{/if}
-            {#if website}<a href={website} target="_blank" rel="noopener noreferrer">Official page ↗</a>{/if}
-            {#if record.credit}<span>Route data: {record.credit}</span>{/if}
+    {#if description}<p class="description">{description}</p>{/if}
+    {#if record.operator || website || record.credit}
+        <p class="credits">
+            {#if record.operator}{record.operator}{/if}{#if website}{record.operator ? ' · ' : ''}<a href={website} target="_blank" rel="noopener noreferrer">Official page ↗</a>{/if}{#if record.credit}{record.operator || website ? ' · ' : ''}Route data: {record.credit}{/if}
         </p>
     {/if}
 {/snippet}
 
 <style>
-    .about {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 2px 14px;
-        margin: 0;
-        color: var(--ink-soft);
-        font-size: 13px;
-    }
-    .about:not(:first-child) {
-        margin-top: 10px;
-    }
     .description {
-        flex-basis: 100%;
-        color: var(--ink);
+        margin: 10px 0 0;
+        font-size: 14px;
+    }
+    .description:first-child {
+        margin-top: 0;
+    }
+    /* The credits are one small line at the foot. */
+    .credits {
+        margin: 8px 0 0;
+        color: var(--ink-soft);
+        font-size: 12px;
+    }
+    .credits:first-child {
+        margin-top: 0;
     }
     a {
         color: var(--ink);

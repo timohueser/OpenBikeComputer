@@ -659,7 +659,7 @@
 {/snippet}
 
 {#snippet mapButtons()}
-    <button type="button" class="obc-key trailview" bind:this={trailViewButton} aria-busy={opening} aria-disabled={opening} title={trailViewTitle} onclick={openTrailView}>
+    <button type="button" class="obc-key trailview" bind:this={trailViewButton} aria-busy={opening} title={trailViewTitle} onclick={openTrailView}>
         {#if opening}<span class="spinner" aria-hidden="true"></span>{:else}<Icon name="binoculars" size={18} />{/if}TrailView
     </button>
     {#if notice && notice.view === view}<p class="trailview-notice obc-float" role="status">{notice.text}</p>{/if}
@@ -719,8 +719,8 @@
     .retry:hover {
         text-decoration-color: currentColor;
     }
-    /* Not `disabled` while it loads, so that the key keeps the focus. */
-    .trailview[aria-disabled="true"] {
+    /* Busy is not off: the key keeps its look and its focus while TrailView opens, and a click waits for it. */
+    .trailview[aria-busy="true"] {
         cursor: progress;
     }
     /* With its margin, the spinner has the box of the icon. */
@@ -752,12 +752,12 @@
         color: var(--ink-soft);
         font-size: 13px;
     }
-    /* Over the line under the head, so nothing moves when it shows. */
+    /* Over the line under the head and as wide as it, so nothing moves when it shows. */
     .busy {
         position: relative;
         z-index: 1;
         flex: none;
-        margin-bottom: -3px;
+        margin: 0 -10px -3px;
     }
     /* The rows reach 10 px past the column, so the light of a row has room around its picture. */
     ul {
@@ -775,6 +775,11 @@
     ul[aria-busy="true"] {
         opacity: .55;
         transition-delay: var(--unfold);
+    }
+    @media (prefers-reduced-motion: reduce) {
+        ul {
+            transition-duration: var(--tint);
+        }
     }
     /* A row outside the list box skips its layout and paint. It keeps the height that it had, else that of its picture
        box and the 10 px padding of `RouteRow` above and below. */
@@ -838,17 +843,10 @@
         align-items: start;
         gap: 12px;
         padding: 10px;
-        animation: wait 1.1s ease-in-out infinite alternate;
-    }
-    @keyframes wait {
-        to { opacity: 0.5; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .waiting li { animation: none; }
     }
     .waiting .thumb {
         height: var(--row-picture-height);
-        border-radius: 6px;
+        border-radius: 4px;
         background: var(--parchment-2);
     }
     /* Two bars, where the name and the numbers of a row are. */

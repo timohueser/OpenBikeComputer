@@ -279,6 +279,45 @@
     font: 700 11px/1.4 var(--mono);
 }
 
+/* The box of a check: on, it is amber. It draws the check box before it, or the pressed button that holds it. On and
+   disabled, or `obc-locked`, it is on and cannot be turned off. */
+.obc-box {
+    display: grid;
+    flex: none;
+    place-items: center;
+    box-sizing: border-box;
+    width: 20px;
+    height: 20px;
+    border: 1px solid var(--line-strong);
+    border-radius: 4px;
+    background: var(--key);
+    color: var(--on-amber);
+    transition: background-color var(--tint) var(--arrive);
+}
+.obc-box > svg {
+    visibility: hidden;
+}
+:checked + .obc-box,
+[aria-pressed="true"] > .obc-box {
+    border-color: var(--amber-deep);
+    background: var(--amber);
+}
+:checked + .obc-box > svg,
+[aria-pressed="true"] > .obc-box > svg,
+.obc-box.obc-locked > svg {
+    visibility: visible;
+}
+:checked:disabled + .obc-box,
+.obc-box.obc-locked {
+    border-color: var(--amber-off-line);
+    background: var(--amber-off);
+}
+:focus-visible + .obc-box,
+:focus-visible > .obc-box {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+}
+
 /* A figure is a number and its name under it, nothing around it: <b>26.3<small>km</small></b><span>Distance</span>,
    or in a `dl`: <dt>Distance</dt><dd>26.3<small> km</small></dd>. */
 .obc-fig {

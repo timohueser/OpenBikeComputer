@@ -77,7 +77,7 @@
         {#if query.start && !query.pin}
             <li class="leg" class:on={query.car}>
                 <button type="button" class="leg-head" aria-pressed={query.car} onclick={() => onchange({ car: !query.car })}>
-                    <span class="node box"><Icon name="check" size={14} /></span><Icon name="car" />
+                    <span class="node obc-box"><Icon name="check" size={14} /></span><Icon name="car" />
                     <span class="label">Car<small>to a car park or a lift</small></span>
                     {#if query.car}<b class="value">up to {drive} km</b>{/if}
                 </button>
@@ -89,13 +89,13 @@
                 {/if}
             </li>
             <li class="leg later">
-                <div class="leg-head"><span class="node box"></span><Icon name="train" /><span class="label">Train<small>Later: needs timetables</small></span></div>
+                <div class="leg-head"><span class="node obc-box"></span><Icon name="train" /><span class="label">Train<small>Later: needs timetables</small></span></div>
             </li>
         {/if}
         {#if !query.pin}
             <li class="leg" class:on={!!query.lift}>
                 <button type="button" class="leg-head" aria-pressed={!!query.lift} onclick={() => onchange(query.lift ? { lift: undefined, shapes: liftsOff(query.shapes) } : { lift: 'helps' })}>
-                    <span class="node box"><Icon name="check" size={14} /></span><Icon name="lift" />
+                    <span class="node obc-box"><Icon name="check" size={14} /></span><Icon name="lift" />
                     <span class="label">Lifts<small>cable cars, gondolas, chairlifts</small></span>
                     {#if query.lift === 'always'}<b class="value">always</b>{/if}
                 </button>
@@ -117,7 +117,7 @@
         {#if from}
             <li class="leg walk">
                 <div class="leg-head">
-                    <span class="node walked"></span><Icon name="walk" />
+                    <span class="node obc-box obc-locked"><Icon name="check" size={14} /></span><Icon name="walk" />
                     <span class="label">Walk<small>{walkNote}</small></span>
                     <b class="value">up to {shortDistance(query.walk)}</b>
                 </div>
@@ -197,10 +197,6 @@
     button.leg-head:focus-visible {
         outline: none;
     }
-    button.leg-head:focus-visible > .box {
-        outline: 2px solid var(--ink);
-        outline-offset: 2px;
-    }
     .leg-head > :global(svg), .park {
         justify-self: center;
         color: var(--ink-soft);
@@ -221,6 +217,7 @@
     .value {
         font: 700 13px var(--mono);
     }
+    /* The mark of a leg on the line: a dot, a ring or the box of a check. */
     .node {
         position: relative;
         z-index: 1;
@@ -229,26 +226,10 @@
         box-sizing: border-box;
         width: 20px;
         height: 20px;
+    }
+    .node:not(.obc-box) {
         border-radius: 50%;
         background: var(--panel);
-    }
-    /* The box of `Check`: on, it is amber. */
-    .box {
-        border: 1px solid var(--line-strong);
-        border-radius: 4px;
-        background: var(--key);
-        color: var(--on-amber);
-        transition: background-color var(--tint) var(--arrive);
-    }
-    .box :global(svg) {
-        visibility: hidden;
-    }
-    [aria-pressed="true"] > .box {
-        border-color: var(--amber-deep);
-        background: var(--amber);
-    }
-    [aria-pressed="true"] > .box :global(svg) {
-        visibility: visible;
     }
     .dot::after {
         content: "";
@@ -264,26 +245,11 @@
         border: 2px solid var(--ink-soft);
         border-radius: 50%;
     }
-    /* The walk is always on: the box of a check that is on and cannot be turned off. */
-    .walked {
-        border: 1px solid var(--amber-off-line);
-        border-radius: 4px;
-        background: var(--amber-off);
-    }
-    .walked::after {
-        content: "";
-        width: 8px;
-        height: 4px;
-        margin-top: -2px;
-        border: solid var(--amber-off-text);
-        border-width: 0 0 2px 2px;
-        transform: rotate(-45deg);
-    }
     .later .label {
         color: var(--ink-soft);
         font-weight: 500;
     }
-    .later .box {
+    .later .obc-box {
         border-style: dashed;
     }
     .end .leg-head {

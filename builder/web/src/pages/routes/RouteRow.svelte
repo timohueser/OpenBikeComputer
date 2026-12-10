@@ -8,6 +8,7 @@
 <script lang="ts">
     import type { Snippet } from 'svelte';
     import Icon from '../../lib/ui/Icon.svelte';
+    import { split, type Figure } from './figure';
 
     let { name, icon, activity, current, line, onclick, fresh = false, figures, tags = [], date, lead = '', parts, tail, badge, room, picture, children }: {
         name: string;
@@ -23,7 +24,7 @@
         fresh?: boolean;
         /** The figures, such as "57.3 km": in figures, with the unit after the space small. A climb and a descent have
          * their icons. */
-        figures?: { text: string; climb?: boolean; descent?: boolean }[];
+        figures?: Omit<Figure, 'label'>[];
         /** The tags of the line under the figures, such as "2 days". */
         tags?: string[];
         /** At the end of the line under the figures. */
@@ -53,20 +54,15 @@
         return { destroy: () => observer!.unobserve(node) };
     }
 
-    /** "57.3 km" as the figure and its unit with the space before it. */
-    const split = (text: string) => {
-        const at = text.lastIndexOf('\u00a0');
-        return at < 0 ? [text, ''] : [text.slice(0, at), text.slice(at)];
-    };
     type Part = { kind: 'tag' | 'activity' | 'date'; text: string } | { kind: 'badge'; text: string; badge: string };
     /** The parts of the line under the figures, in their order. */
     const meta: Part[] = $derived([...tags.map(text => ({ kind: 'tag' as const, text })), ...activity ? [{ kind: 'activity' as const, text: activity }] : [],
         ...badge ? [{ kind: 'badge' as const, text: badge.text, badge: badge.kind }] : [], ...date ? [{ kind: 'date' as const, text: date }] : []]);
 </script>
 
-{#snippet figureOf(figure: { text: string; climb?: boolean; descent?: boolean })}
+{#snippet figureOf(figure: Omit<Figure, 'label'>)}
     {@const [value, unit] = split(figure.text)}
-    <span>{#if figure.climb}<Icon name="ascent" size={12} />{:else if figure.descent}<Icon name="descent" size={12} />{/if}{value}<small>{unit}</small>{#if figure.climb || figure.descent}<span class="hidden">{figure.climb ? ' up' : ' down'}</span>{/if}</span>
+    <span>{#if figure.climb}<Icon name="ascent" size={12} />{:else if figure.descent}<Icon name="descent" size={12} />{/if}{value}{#if unit}<small>{'\u00a0' + unit}</small>{/if}{#if figure.climb || figure.descent}<span class="hidden">{figure.climb ? ' up' : ' down'}</span>{/if}</span>
 {/snippet}
 
 {#snippet metaOf(part: Part)}

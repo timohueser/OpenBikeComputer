@@ -17,7 +17,7 @@ const query = (change: Partial<Query> = {}): Query => ({ ...defaultQuery('2026-0
 describe('getting there', () => {
     it('names the large car park at the route with no start point, else the lift, else no car park', () => {
         expect(text(accessSteps(row({ kind: 'any', cost: 0 }), place))).toEqual(['P Large car park']);
-        expect(accessText(row({ kind: 'any', cost: 0 }), place)).toBe('Talboden (large) is at the route.');
+        expect(accessText(row({ kind: 'any', cost: 0 }), place)).toBe('Talboden (large) is at the route');
         expect(text(accessSteps(row({ kind: 'any', cost: 0 }, { facts: { ...facts, parking: [], lifts: [['n3', 100]] } }), place))).toEqual(['lift Lift']);
         expect(text(accessSteps(row({ kind: 'any', cost: 0 }, { facts: { ...facts, parking: [] } }), place))).toEqual(['No car park']);
         expect(accessSteps(row({ kind: 'any', cost: 0 }, { facts: undefined }), place)).toEqual([]);
@@ -26,10 +26,10 @@ describe('getting there', () => {
     it('lists the drive, the car park and a walk from 150 m, and the walks around a lift', () => {
         expect(text(accessSteps(row({ kind: 'car', park: 'w1', drive: 17_340, walk: 120, cost: 18 }), place))).toEqual(['car 17.3 km', 'P small']);
         expect(accessText(row({ kind: 'car', park: 'w2', drive: 17_340, walk: 860, cost: 21 }), place))
-            .toBe('Drive 17.3 km to Talboden (large), then walk 900 m to the route.');
+            .toBe('Drive 17.3 km to Talboden (large), then walk 900 m to the route');
         expect(text(accessSteps(row({ kind: 'lift', lift: 'n3', before: 600, walk: 1450, cost: 9 }), place))).toEqual(['walk 600 m', 'lift Lift', 'walk 1.5 km']);
         expect(accessText(row({ kind: 'valley', lift: 'n3', before: 0, drive: 9000, cost: 10 }, { shape: 'liftDown' }), place))
-            .toBe('Drive 9.0 km to the valley station of Brunni.');
+            .toBe('Drive 9.0 km to the valley station of Brunni');
     });
 });
 
