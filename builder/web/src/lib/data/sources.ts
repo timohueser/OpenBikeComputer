@@ -81,6 +81,9 @@ export const REFERENCES: { id: string; title: string; models?: { prefix: string;
 
 export const referenceOf = (id: string) => REFERENCES.find((reference) => reference.id === id);
 
+/** The name of `source` in a sentence: the short title of a reference, else its `use`. */
+export const named = (source: RegionSource): string => referenceOf(source.source)?.title ?? source.use ?? source.source;
+
 /** The national models of the reference `id` that `region` reads. */
 export const modelsOf = (region: RegionSources, id: string): RegionSource[] => {
     const prefix = referenceOf(id)?.models?.prefix;

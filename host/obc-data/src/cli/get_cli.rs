@@ -194,9 +194,19 @@ fn review(context: &Context, products: &[&dyn Product], asked: &Asked, today: &s
     let store_bytes = work.iter().filter_map(|work| work.bytes).sum();
     let mut machine = MachineCheck::this(context.store)?;
     machine.refusals.extend(update_cli::disk_refusal(&machine, store_bytes));
+    let sources = registry(context.root)?.sources;
     for work in &work {
         let refusals = work.prepare.iter().flat_map(|review| &review.machine.refusals);
         machine.refusals.extend(refusals.map(|refusal| format!("the prepare of `{}`: {refusal}", work.source)));
+        let credential = sources.iter().find(|source| source.id == work.source).and_then(|s| s.credential.as_ref());
+        if let Some(credential) = credential.filter(|credential| work.action == Action::Fetch && !credential.present())
+        {
+            machine.refusals.push(format!(
+                "`{}` needs {}, which this machine lacks",
+                work.source,
+                credential.describe()
+            ));
+        }
     }
     let decisions = serde_json::json!({
         "region": region.region,
@@ -351,17 +361,26 @@ mod tests {
         let (fixture, archive, _) = setup("get-order");
         let (url, _) = crate::fetch::tests::serve(|_, _| crate::fetch::tests::whole(b"extra\n"));
         let declared = url.replacen("http://", "https://", 1);
-        let extra = format!(
-            "[[source]]\nid = \"extra\"\nkind = \"data\"\nlicence = \"MIT\"\nfetch = {{ kind = \"http\", url = \"{declared}\" }}\n\
-             version = \"digest\"\nkeep = \"store\"\nredistribute = true\n"
-        );
-        write(&fixture.root().join("data/sources.toml"), &format!("{SOURCES}\n{extra}"));
+        let extra = |credential: &str| {
+            format!(
+                "[[source]]\nid = \"extra\"\nkind = \"data\"\nlicence = \"MIT\"\nfetch = {{ kind = \"http\", url = \"{declared}\" }}\n\
+                 version = \"digest\"\nkeep = \"store\"\nredistribute = true\n{credential}"
+            )
+        };
+        let sources =
+            |credential| write(&fixture.root().join("data/sources.toml"), &format!("{SOURCES}\n{}", extra(credential)));
+        sources("credential = { env = [\"OBC_TEST_GET_TOKEN\"] }\n");
         std::fs::create_dir_all(fixture.root().join("data/archive")).unwrap();
         let (root, http, today) = (fixture.root(), Http::loopback(&url).with_archive(&archive), "2026-10-01");
         let context = Context { root: &root, store: &fixture.store, http: &http, prepared: &[&Sample(1)] };
         let products: [&dyn Product; 1] = [&Reads];
         let asked =
             |expect| Asked { sources: vec!["sample", "extra"], area: (None, Some("0,0,1,1")), chosen: &[], expect };
+
+        let refusals = review(&context, &products, &asked(None), today).unwrap().machine.refusals;
+        let refusal = "`extra` needs OBC_TEST_GET_TOKEN, which this machine lacks".to_string();
+        assert!(refusals.contains(&refusal), "{refusals:?}");
+        sources("");
 
         let review = review(&context, &products, &asked(None), today).unwrap();
         let work: Vec<_> = review.work.iter().map(|work| (work.source.as_str(), work.action)).collect();

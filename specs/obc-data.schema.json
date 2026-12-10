@@ -2124,7 +2124,7 @@
           "$ref": "#/$defs/State"
         },
         "waiting": {
-          "description": "Why it waits: in `router-ready`, the last answer of the follower of the target.",
+          "description": "Why it waits: in `router-ready`, the last answer of the follower of the target; in `prepare`,\nthe run that prepares in the store.",
           "type": [
             "string",
             "null"

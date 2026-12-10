@@ -1,10 +1,11 @@
 <script lang="ts">
     import { MARK, PHASES, type Phase, type RunState } from "../../lib/data/shapes";
 
-    // `entered` holds each phase that the run entered, in order; the phases after them wait.
+    // `entered` holds each phase that the run entered, in order; the phases after them wait. A run
+    // that enters a phase again, such as a get of two prepares, shows its last entry.
     let { entered }: { entered: { phase: Phase; state: RunState; waiting?: string }[] } = $props();
 
-    const shown = $derived(PHASES.map((phase) => ({ phase, ...entered.find((at) => at.phase === phase) })));
+    const shown = $derived(PHASES.map((phase) => ({ phase, ...entered.filter((at) => at.phase === phase).at(-1) })));
 </script>
 
 <ol class="phases" aria-label="Phases">

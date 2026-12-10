@@ -45,17 +45,20 @@
         const unknown = need.unknown_requests === need.requests - need.held_requests ? "size unknown" : `and ${count(need.unknown_requests, "fetch")} of unknown size`;
         return need.download_bytes ? `${size(need.download_bytes)} ${unknown}` : unknown;
     }
-    /** What the row says under its id: why its last run stopped, why its need is unknown, the
-     *  national models that it reads, or that a bake fetches it too. */
+    /** What the row says under its id: the run that gets it, with what its Stop stops; why its
+     *  last run stopped; why its need is unknown; the national models that it reads; or that a
+     *  bake fetches it too. */
     function line(row: RegionSource): { text: string; tone: string; log?: string } | null {
-        if (row.state === "running") {
+        if (row.state === "running" && row.run) {
             const run = runs.find((at) => at.id === row.run);
             const gets = run ? getsOf(run.args).length : 0;
-            return gets > 1 ? { text: `One run gets ${gets} sources: Stop stops all of them.`, tone: "soft" } : null;
+            return { text: gets > 1 ? `One run gets ${gets} sources: Stop stops all of them.` : "", tone: "soft", log: row.run };
         }
         const stopped = row.state === "missing" ? stoppedIn(row.source, runs) : null;
         if (stopped) {
-            const how = `${stopped.state === "stopped" ? "Stopped" : "Failed"} on ${when(stopped.started)}`;
+            const verb = stopped.state === "stopped" ? "Stopped" : "Failed";
+            const ended = stopped.wall_ms === null ? null : new Date(Date.parse(stopped.started) + stopped.wall_ms).toISOString();
+            const how = ended ? `${verb} on ${when(ended)}` : `${verb}, started on ${when(stopped.started)}`;
             return { text: `${how}${stopped.error ? `: ${stopped.error.message}` : ""}.`, tone: "stale", log: stopped.id };
         }
         if (row.why) return { text: `Not known yet: ${row.why}`, tone: "stale" };
@@ -88,7 +91,7 @@
                     <td class="source">
                         <b>{row.use ?? row.source}</b>
                         <span class="id">{row.source}</span>
-                        {#if said}<span class="note {said.tone}">{said.text}{#if said.log}{" "}<a href="#/runs/{said.log}">Log</a>{/if}</span>{/if}
+                        {#if said}<span class="note {said.tone}">{said.text}{#if said.log}{said.text ? " " : ""}<a href="#/runs/{said.log}">Log</a>{/if}</span>{/if}
                     </td>
                     <td class="for">{forText(row)}</td>
                     <td class="num version">{row.for_region.need === "prepare" ? "—" : versionText(row.for_region.version)}</td>

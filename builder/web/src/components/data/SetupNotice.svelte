@@ -17,7 +17,12 @@
     } = $props();
 
     const items = $derived([
-        ...(setup?.tools ?? []).filter((tool) => tool.state === "missing").map((tool) => ({ what: tool.name, why: `needed for ${tool.needed_for}.`, fix: tool.detail })),
+        ...(setup?.tools ?? []).filter((tool) => tool.state === "missing").map((tool) => {
+            // A tool that is too old has its version and what it needs before the command.
+            const [, found, needs, install] = /^(.*); (needs .* or newer): (.*)$/.exec(tool.detail) ?? [];
+            const why = `needed for ${tool.needed_for}${found ? `; this computer has ${found}, it ${needs}` : ""}.`;
+            return { what: tool.name, why, fix: install ?? tool.detail };
+        }),
         ...keys.map((key) => ({
             what: `The access key of ${key.source}`,
             why: `${key.waits} cannot be ${key.prepared ? "prepared" : "fetched"} without it.`,

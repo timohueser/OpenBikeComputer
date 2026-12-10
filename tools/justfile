@@ -284,14 +284,14 @@ inspect *args:
 # Data targets and the store: a bare `obc data` shows what each target serves and what to run
 # next. `obc data update TARGET` bakes what is stale and switches the target to the new release;
 # `--region`, `--box`, `--add`, `--remove` and `--refresh` change its settings, and `--only LAYER`
-# bakes a layer again. `obc data sources` lists every source with licence, how this machine holds
-# it and its state per target, and with `--layer` or `--region` what a layer or a region bake
-# reads and still needs; `obc data areas` lists regions and Geofabrik areas;
+# bakes a layer again. `obc data sources --region ID` lists what a bake of the area reads of each
+# source and whether it is on disk, missing or running, and `obc data get SOURCE… --region ID`
+# fetches and prepares what it lacks; `obc data areas` lists regions and Geofabrik areas;
 # `obc data fetch` puts a source version in the store; `obc data clean` cleans the store.
 # `obc data serve` serves `local` to the apps and follows its updates. `obc data setup` shows
 # what this machine can do; `obc data ui` serves its page, and `obc data open HOST` opens the
 # page of the machine HOST. Every command takes `--json`. Read commands change nothing.
-[doc("Data targets, sources and the store. Args: update TARGET [--region ID | --box W,S,E,N] [--add L] [--remove L] [--refresh SOURCE=DAYS|manual] [--only L,…] | sources | areas [QUERY] | fetch SOURCE[@VERSION] | runs [RUN] | serve [TARGET] | clean [--apply [--yes]] | setup | ui | open HOST [--json]")]
+[doc("Data targets, sources and the store. Args: update TARGET [--region ID | --box W,S,E,N] [--add L] [--remove L] [--refresh SOURCE=DAYS|manual] [--only L,…] | sources --region ID|--box W,S,E,N | get SOURCE… --region ID|--box W,S,E,N [--dry-run | --expect ID] | areas [QUERY] | fetch SOURCE[@VERSION] | runs [RUN] | serve [TARGET] | clean [--apply [--yes]] | setup | ui | open HOST [--json]")]
 [group('maps')]
 data *args:
     #!/usr/bin/env bash

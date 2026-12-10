@@ -4,7 +4,7 @@ The archive of whole datasets on drives of their own: its roots, the definition 
 of a dataset, and the commands that get, verify and read it.
 
 - Writers: people (`data/archive/*.toml`, `kept/`); `host/obc-data` (`obc data archive`).
-- Readers: `host/obc-data` (a fetch, the source overview).
+- Readers: `host/obc-data` (a fetch, the [sources of an area](obc-data-registry.md#sources-of-an-area)).
 - Code authority: `host/obc-data` (`datasets.rs`).
 - Related: [store](obc-data-store.md), [registry](obc-data-registry.md),
   [prepared sources](obc-data-prepared.md).

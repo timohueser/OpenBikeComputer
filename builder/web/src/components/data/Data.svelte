@@ -5,7 +5,7 @@
     import { roadDays } from "../../lib/data/releases";
     import { dataAt, dataHash, roadDay } from "../../lib/data/screens";
     import type { RunList, Setup, Status } from "../../lib/data/shapes";
-    import { keysOf, regionArgs, type RegionSources } from "../../lib/data/sources";
+    import { keysOf, named, regionArgs, type RegionSources } from "../../lib/data/sources";
     import AreaField from "./AreaField.svelte";
     import DataArea from "./DataArea.svelte";
     import Failure from "./Failure.svelte";
@@ -33,7 +33,7 @@
         region?.output
             ? keysOf(region.output).map(({ source, row }) => {
                   const waits = region.output!.sources.find((at) => at.source === row);
-                  return { source, waits: waits?.use ?? row, prepared: waits?.for_region.need === "prepare" };
+                  return { source, waits: waits ? named(waits) : row, prepared: waits?.for_region.need === "prepare" };
               })
             : [],
     );

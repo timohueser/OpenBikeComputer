@@ -4,7 +4,7 @@
     import { CliQuery } from "../../lib/data/query.svelte";
     import { bakeHash } from "../../lib/data/screens";
     import { count, list, size, type RunSummary } from "../../lib/data/shapes";
-    import { about, getArgs, keysOf, rowsOf, startable, type GetReview, type RegionSources } from "../../lib/data/sources";
+    import { about, getArgs, keysOf, named, rowsOf, startable, type GetReview, type RegionSources } from "../../lib/data/sources";
     import Icon from "../../lib/ui/Icon.svelte";
     import GetCard from "./GetCard.svelte";
     import SourceTable from "./SourceTable.svelte";
@@ -24,18 +24,17 @@
     const running = $derived(rows.filter((row) => row.state === "running"));
     const ready = $derived(missing.filter((row) => startable(region, row)));
     const waiting = $derived(
-        missing.filter((row) => row.for_region.need !== "unknown" && keysOf(region).some((key) => key.row === row.source)).map((row) => row.use ?? row.source),
+        missing.filter((row) => row.for_region.need !== "unknown" && keysOf(region).some((key) => key.row === row.source)).map(named),
     );
 
-    // The review of every source that can start: Get the N missing opens it, and each row reads
-    // its size and time from it.
+    // The review of every source that can start gives each row its size and time. The card of a get
+    // reviews again each time it opens: its id names the day, and Data stays open for long.
     const ids = $derived(ready.map((row) => row.source).join(" "));
     const all = $derived(ids ? new CliQuery<GetReview>(getArgs(ids.split(" "), area, road)) : null);
     $effect(() => void all?.refresh());
     let opened = $state<string[] | null>(null);
-    const one = $derived(opened && opened.join(" ") !== ids ? new CliQuery<GetReview>(getArgs(opened, area, road)) : null);
-    $effect(() => void one?.refresh());
-    const shown = $derived(opened ? (one ?? all) : null);
+    const shown = $derived(opened ? new CliQuery<GetReview>(getArgs(opened, area, road)) : null);
+    $effect(() => void shown?.refresh());
 
     const are = (n: number, what: string) => `${n} ${n === 1 ? "is" : "are"} ${what}`;
     const fetchBytes = $derived(all?.output?.work.filter((work) => work.action === "fetch").reduce((sum, work) => sum + (work.bytes ?? 0), 0) ?? 0);
@@ -74,7 +73,7 @@
 {#if shown && opened}
     <GetCard
         query={shown}
-        heading={opened.join(" ") === ids ? `Get the ${count(ready.length, "missing source")} of ${region.name}` : `Get ${list(opened.map((id) => rows.find((row) => row.source === id)?.use ?? id))} for ${region.name}`}
+        heading={opened.join(" ") === ids ? `Get the ${count(ready.length, "missing source")} of ${region.name}` : `Get ${list(opened.map((id) => named(rows.find((row) => row.source === id)!)))} for ${region.name}`}
         {region}
         {waiting}
         close={() => (opened = null)}

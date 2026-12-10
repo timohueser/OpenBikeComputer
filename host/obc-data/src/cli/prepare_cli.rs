@@ -567,8 +567,9 @@ fn make(
         prepared::forget(context.store, id, version)?;
         return Ok(done(listed, 0));
     }
-    update_cli::enter_as((run, held), lock, Phase::Build)?;
+    // The wait falls in `prepare`, and entering `build` ends it.
     let _prepares = prepares(context.store, wait, (run, held), lock.0)?;
+    update_cli::enter_as((run, held), lock, Phase::Build)?;
     if let Some(abandoned) = &review.abandoned {
         prepared::forget(context.store, id, abandoned)?;
     }
@@ -1065,10 +1066,8 @@ pub(super) mod tests {
         assert_eq!(prepare(&fixture, "2026-10-01", Asked::default()).unwrap_err().code, Code::Blocked);
         std::thread::scope(|scope| {
             let waiting = scope.spawn(|| prepare(&fixture, "2026-10-01", Asked { wait: true, ..Asked::default() }));
-            let log = || {
-                let newest = runs::list(&fixture.store).unwrap().remove(0).id;
-                fs::read_to_string(fixture.store.run(&newest).join("log")).unwrap_or_default()
-            };
+            let newest = || runs::list(&fixture.store).unwrap().remove(0).id;
+            let log = || fs::read_to_string(fixture.store.run(&newest()).join("log")).unwrap_or_default();
             let start = Instant::now();
             while !log().contains("waiting: one prepare runs in a store at a time: run 2026-10-01-080000 prepares") {
                 assert!(start.elapsed().as_secs() < 30, "{}", log());
@@ -1076,6 +1075,8 @@ pub(super) mod tests {
             }
             drop(held);
             waiting.join().unwrap().unwrap();
+            let phases = runs::status(&fixture.store, &newest()).unwrap().phases;
+            assert!(phases.iter().all(|phase| phase.waiting.is_none()), "the build ends the wait: {phases:?}");
         });
     }
 
