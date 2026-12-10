@@ -103,8 +103,11 @@ revision and file revision match the prepared reference, and the canonical form 
 mismatch retains the article and source links. A missing online URL never falls back to an original
 image.
 
-The overlay database has SQLite `user_version=3`. `features` stores stable IDs, layer kinds, cycling
-and walking minimum zooms, geometry IDs, and attribute IDs. `attributes` stores distinct JSON
+The overlay database has SQLite `user_version=4`. `features` has a row for each block of a feature,
+with an index on `block`: the block, the layer kind, the cycling and walking minimum zooms, the
+geometry ID and the attribute ID. A block is a tile of zoom 9, as `x * 512 + y`. A feature has a
+row for each block that the box of one of the segments of its geometry touches when the box grows
+by 1/32 of the block on each side. `attributes` stores distinct JSON
 properties without the way ID or layer kind. Route memberships are ordered relation IDs. The `road`
 of a route line groups the `highway` of its way by the width at which the basemap draws it: `major`
 for `motorway`, `trunk`, `primary`, `secondary` and `tertiary`; `minor` for `residential`,
@@ -136,7 +139,10 @@ of the route package, also in `maps/overlays.json`.
 
 A feature starts at the lower mode minimum zoom of its overlay index feature, at most zoom 14. The
 planner shows access from the `MODE_minzoom` of its travel mode. A line names only the routes that
-start at or below the tile zoom. Lines with equal properties join where exactly two of them meet.
+start at or below the tile zoom. Lines with equal properties join where exactly two of them meet,
+among the rows of the tile's block from zoom 9, and below zoom 9 among the rows of the blocks under
+the tile and of the ring of blocks around them. A line across the edge of a block can have another
+feature ID on each side.
 At zoom 14 a point of a line within a unit of a point of the basemap's line of the road under it
 moves onto that point. These points and the line's ends in the tile split the line: a piece where
 one end lies on a segment of the basemap's lines from the other is simplified by 3 tile units, any
