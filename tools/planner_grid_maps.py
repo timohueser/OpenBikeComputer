@@ -1,15 +1,17 @@
 """Partition a planner map into immutable PMTiles grid archives."""
 
 from collections import OrderedDict
+from contextlib import closing, contextmanager
 from itertools import islice
 import argparse
 import json
 from pathlib import Path
+import sqlite3
 import struct
 import tempfile
 
 from . import planner_offline as offline, planner_runtime as runtime, step_pool, step_request
-from .planner_map_archive import empty_mbtiles, lossless
+from .planner_map_archive import lossless
 
 # The largest pack file: specs/planner-offline.md#grid-publication-and-selection gives the reason.
 PACK_BYTES = 15 * 1024 * 1024
@@ -31,10 +33,15 @@ def smaller(data):
 
 
 def staged(path):
-    """The (tile ID, bytes) records of a staging file, in the order they were written."""
+    """The (tile ID, bytes) records of a staging file, in tile-ID order: the tiles of a pack come in any order."""
     with path.open("rb") as records:
+        index = []
         while record := records.read(12):
             tile_id, length = struct.unpack("<QI", record)
+            index.append((tile_id, records.tell(), length))
+            records.seek(length, 1)
+        for tile_id, offset, length in sorted(index):
+            records.seek(offset)
             data = records.read(length)
             if len(data) != length: raise ValueError("Incomplete tile staging file")
             yield tile_id, data
@@ -71,62 +78,73 @@ def split(path):
     return list(children)
 
 
-def map_tiles(source, output, kinds):
-    """Writes the tiles of each archive into packs: a pack holds the tiles of one square from its zoom down to
-    the end of the level range of its base level. A pack file of more than `PACK_BYTES` splits into its one
-    tile at its own zoom and the packs of its four squares one zoom deeper."""
-    from pmtiles.reader import Reader, MmapSource, all_tiles
+@contextmanager
+def archive(path, mbtiles):
+    """The header, the metadata and the tiles ((z, x, y), bytes) of the PMTiles archive at `path`, or of the MBTiles
+    database: its tiles in the order it stores them, its header and metadata as `pmtiles.convert` makes them."""
+    from pmtiles.convert import mbtiles_to_header_json
+    from pmtiles.reader import MmapSource, Reader, all_tiles
+
+    if mbtiles:
+        with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as db:
+            header, metadata = mbtiles_to_header_json(dict(db.execute("SELECT name, value FROM metadata")))
+            rows = db.execute("SELECT zoom_level, tile_column, tile_row, tile_data FROM tiles")
+            yield header, metadata, (((z, x, (1 << z) - 1 - row), data) for z, x, row, data in rows)
+    else:
+        with path.open("rb") as file:
+            read = MmapSource(file)
+            reader = Reader(read)
+            yield reader.header(), reader.metadata(), all_tiles(read)
+
+
+def map_tiles(tiles, header, metadata, target, terrain):
+    """Writes `tiles` ((z, x, y), bytes), in any order, into packs in `target`: a pack holds the tiles of one square
+    from its zoom down to the end of the level range of its base level. A pack file of more than `PACK_BYTES` splits
+    into its one tile at its own zoom and the packs of its four squares one zoom deeper. Returns the lowest and the
+    deepest zoom of the tiles, None without a tile."""
     from pmtiles.tile import zxy_to_tileid
     from pmtiles.writer import Writer
 
-    output.mkdir(parents=True, exist_ok=True)
-    for kind in kinds:
-        target = output / kind
-        target.mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix=".tiles-") as temporary:
-            cache = OrderedDict()
-            try:
-                with (source / f"{kind}.pmtiles").open("rb") as file:
-                    read = MmapSource(file)
-                    reader = Reader(read)
-                    header, metadata = reader.header(), reader.metadata()
-                    terrain = kind == "terrain"
-                    for (z, x, y), data in recoded(all_tiles(read)) if terrain else all_tiles(read):
-                        level = runtime.base_level(z)
-                        name = f"{level}-{x >> (z-level)}-{y >> (z-level)}"
-                        if terrain and z >= FINE_ZOOM: name = f"{FINE_ZOOM}/{name}"
-                        stream = cache.pop(name, None)
-                        if stream is None:
-                            (Path(temporary) / name).parent.mkdir(exist_ok=True)
-                            stream = (Path(temporary) / name).open("ab")
-                        stage(stream, zxy_to_tileid(z, x, y), data)
-                        cache[name] = stream
-                        if len(cache) > 16: cache.popitem(last=False)[1].close()
-            finally:
-                for stream in cache.values(): stream.close()
-            pending = [path for path in Path(temporary).rglob("*") if path.is_file()]
-            while pending:
-                path = pending.pop()
-                archive = target / f"{path.relative_to(temporary)}.pmtiles"
-                archive.parent.mkdir(exist_ok=True)
-                with archive.open("wb") as destination:
-                    writer = Writer(destination)
-                    try:
-                        for tile_id, data in staged(path): writer.write_tile(tile_id, data)
-                        writer.finalize(dict(header), dict(metadata))
-                    finally:
-                        writer.tile_f.close()
-                if archive.stat().st_size > PACK_BYTES:
-                    archive.unlink()
-                    pending += split(path)
-                else:
-                    path.unlink()
+    zooms = None
+    target.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".tiles-") as temporary:
+        cache = OrderedDict()
+        try:
+            for (z, x, y), data in recoded(tiles) if terrain else tiles:
+                zooms = (min(zooms[0], z), max(zooms[1], z)) if zooms else (z, z)
+                level = runtime.base_level(z)
+                name = f"{level}-{x >> (z-level)}-{y >> (z-level)}"
+                if terrain and z >= FINE_ZOOM: name = f"{FINE_ZOOM}/{name}"
+                stream = cache.pop(name, None)
+                if stream is None:
+                    (Path(temporary) / name).parent.mkdir(exist_ok=True)
+                    stream = (Path(temporary) / name).open("ab")
+                stage(stream, zxy_to_tileid(z, x, y), data)
+                cache[name] = stream
+                if len(cache) > 16: cache.popitem(last=False)[1].close()
+        finally:
+            for stream in cache.values(): stream.close()
+        pending = [path for path in Path(temporary).rglob("*") if path.is_file()]
+        while pending:
+            path = pending.pop()
+            pack = target / f"{path.relative_to(temporary)}.pmtiles"
+            pack.parent.mkdir(exist_ok=True)
+            with pack.open("wb") as destination:
+                writer = Writer(destination)
+                try:
+                    for tile_id, data in staged(path): writer.write_tile(tile_id, data)
+                    writer.finalize(dict(header), dict(metadata))
+                finally:
+                    writer.tile_f.close()
+            if pack.stat().st_size > PACK_BYTES:
+                pack.unlink()
+                pending += split(path)
+            else:
+                path.unlink()
+    return zooms
 
 
 def step(request):
-    from pmtiles.convert import mbtiles_to_pmtiles
-    from pmtiles.reader import Reader, MmapSource
-
     kind = request["options"]["kind"]
     output = Path(request["output"])
     # A step that writes more than one archive names itself; its grid selects one archive.
@@ -134,31 +152,19 @@ def step(request):
     if len(layer) != 1:
         raise ValueError("A map grid reads one archive")
     name, source = next(iter(layer.items()))
-    # The packs go beside the output, which links them; the archive is work.
+    # The packs go beside the output, which links them.
     with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory(dir=output.parent) as packs:
         work = Path(directory)
-        archives = work / "archives"
-        archives.mkdir()
-        archive = archives / f"{kind}.pmtiles"
-        # The PMTiles writer requires at least one tile; sea-only terrain has none.
-        empty = empty_mbtiles(source) if name.endswith(".mbtiles") else None
-        if empty:
-            header, metadata = empty
-        elif name.endswith(".mbtiles"):
-            mbtiles_to_pmtiles(source, archive, None)
-        else:
-            archive.symlink_to(Path(source).absolute())
-        if not empty:
-            map_tiles(archives, Path(packs), [kind])
-            with archive.open("rb") as stream:
-                reader = Reader(MmapSource(stream))
-                header, metadata = reader.header(), reader.metadata()
-        objects = output / "objects"
         tiles = Path(packs) / kind
+        with archive(Path(source), name.endswith(".mbtiles")) as (header, metadata, read):
+            # Sea-only terrain has no tile: it has TileJSON and no pack.
+            zooms = map_tiles(read, header, metadata, tiles, kind == "terrain")
+        objects = output / "objects"
         files = {f"maps/tiles/{kind}/{path.relative_to(tiles).as_posix()}": offline.pack_file(path, objects)
                  for path in sorted(tiles.rglob("*.pmtiles"))}
-        metadata = {**metadata, "tilejson": "3.0.0", "minzoom": header["min_zoom"],
-                    "maxzoom": header["max_zoom"], "bounds": request["options"]["bounds"]}
+        minzoom, maxzoom = zooms or (header["min_zoom"], header["max_zoom"])
+        metadata = {**metadata, "tilejson": "3.0.0", "minzoom": minzoom, "maxzoom": maxzoom,
+                    "bounds": request["options"]["bounds"]}
         if any(name.startswith(f"maps/tiles/terrain/{FINE_ZOOM}/") for name in files):
             # The tile service and an offline area stop at zoom 12; TrailView reads the zoom 13 packs.
             metadata.update(maxzoom=FINE_ZOOM - 1, trailview_maxzoom=FINE_ZOOM)
@@ -170,7 +176,7 @@ def step(request):
         tilejson.write_bytes(runtime.encoded(metadata))
         files[f"maps/{kind}.json"] = offline.pack_file(tilejson, objects)
         index = {"format": 1, "kind": kind, "files": files,
-                 "source": offline.item(Path(source) if empty else archive), "metadata": metadata}
+                 "source": offline.item(Path(source)), "metadata": metadata}
         (output / "index.json").write_bytes(runtime.encoded(index))
         step_request.metrics(request, {"archives": len(files) - 1})
 
