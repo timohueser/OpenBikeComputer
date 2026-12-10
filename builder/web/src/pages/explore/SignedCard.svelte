@@ -1,17 +1,20 @@
 <!-- The card of the selected signed route over the map: its line, its mark and name, what kind of route it is, its
-     numbers and profile, its description and official page, the credit of its source, and "Plan this route". For a row of
-     the day-hike search, the numbers are those of its shape, and the facts of the row show over the description. -->
+     figures and profile, its description and official page, the credit of its source, and "Plan this route". For a row of
+     the day-hike search, the figures are those of its shape, and the facts of the row show over the description. -->
 <script module lang="ts">
     import { gradeName, type CatalogRecord } from '../../lib/planner/signed-routes';
     import { formatDistance, formatHeight } from '../../lib/settings/format';
+    import type { Figure } from './words';
 
     type About = Pick<CatalogRecord, 'kind' | 'rank' | 'hardest' | 'length_m' | 'ascent_m'>;
 
-    /** The numbers of a row and of the card: the length, the climb, and the hardest grade of a graded route. */
-    export function signedNumbers(record: About): string[] {
-        const grade = record.kind !== 'bicycle' && record.hardest !== undefined ? [gradeName(record.kind, record.hardest)] : [];
-        return [formatDistance(record.length_m), `${formatHeight(record.ascent_m)} up`, ...grade];
-    }
+    /** The length and the climb of a route. */
+    export const signedFigures = (record: About): Figure[] =>
+        [{ text: formatDistance(record.length_m), label: 'Distance' }, { text: formatHeight(record.ascent_m), label: 'Climb', climb: true }];
+    /** The hardest grade of a graded route, such as "T3". */
+    export const gradeOf = (record: About) => record.kind !== 'bicycle' && record.hardest !== undefined ? gradeName(record.kind, record.hardest) : undefined;
+    /** The figure of a grade. */
+    export const gradeFigure = (grade: string): Figure => ({ text: grade, label: 'Path' });
 
     const LEVELS = ['', 'Local', 'Regional', 'National', 'International'];
     const KINDS: Record<CatalogRecord['kind'], string> = { hiking: 'hiking route', foot: 'hiking route', bicycle: 'cycling route', mtb: 'mountain bike route' };
@@ -31,7 +34,7 @@
     import type { Row } from './search';
     import SignedPicture from './SignedPicture.svelte';
     import { shownDescription, stagePart } from './signed-page';
-    import { hikeNumbers } from './words';
+    import { hikeFigures, hikeGrade } from './words';
 
     let { item, row, href, oncover, onplan, ontrail, onclose }: {
         item: SignedItem;
@@ -62,9 +65,13 @@
     // A row has the word of a loop only: another shape of a row has its sentence in the facts.
     const shape = $derived(row ? row.shape === 'loop' && 'Loop' : record.loop ? 'Loop' : 'One way');
     const kind = $derived('made' in record ? `Our ${record.loop ? 'loop' : 'route'}, made from signed hiking paths` : kindName(record));
+    // A row says that its grade is unknown.
+    const grade = $derived(row ? hikeGrade(row) : gradeOf(record));
+    const figures = $derived([...row ? hikeFigures(row) : signedFigures(record),
+        ...grade ? [gradeFigure(grade)] : row ? [{ text: '–', label: 'Grade unknown' }] : []]);
 </script>
 
-<RouteCard name={item.name} {href} meta={[shape, part, trailName, kind]} numbers={row ? hikeNumbers(row, 'Grade unknown') : signedNumbers(record)}
+<RouteCard name={item.name} {href} meta={[shape, part, trailName, kind]} {figures}
     profile={item.profile} more={about || row ? more : undefined} {onclose}>
     {#snippet picture()}<SignedPicture {item} {oncover} />{/snippet}
     {#snippet mark()}<TrailMarker symbol={record.symbol} ref={record.ref} />{/snippet}

@@ -7,7 +7,7 @@
     import Icon from '../../lib/ui/Icon.svelte';
     import MiniProfile from './MiniProfile.svelte';
 
-    let { name, href, onopen, icon, meta, numbers, profile, state, failure, picture, mark, more, buttons, onclose }: {
+    let { name, href, onopen, icon, meta, numbers = [], figures, profile, state, failure, picture, mark, more, buttons, onclose }: {
         name: string;
         /** With it, the name is the link that covers the card; without it, the name is a plain heading. */
         href?: string;
@@ -18,7 +18,10 @@
         /** The parts of the line under the name, a part with `onclick` as a quiet button. An empty list writes no line, as
          * does an empty `numbers`. */
         meta: (string | false | { text: string; onclick: () => void })[];
-        numbers: string[];
+        numbers?: string[];
+        /** In place of `numbers`: each figure with its name under it, such as "6.3 km" over "Distance". The unit after the
+         * no-break space is small; a climb and a descent have their arrow. */
+        figures?: { text: string; label: string; climb?: boolean; descent?: boolean }[];
         profile?: Pick<Summary, 'line' | 'heights'>;
         state?: string;
         failure?: string;
@@ -42,7 +45,14 @@
         <div class="text">
             <h2>{#if mark}<span class="mark">{@render mark()}</span>{/if}{#if href}<a class="open" {href} onclick={onopen}>{name}</a>{:else}{name}{/if}</h2>
             {#if metaParts.length}<p class="meta">{#if icon}<span class="icon"><Icon name={icon} size={15} /></span>{/if}{#each metaParts as part, i (i)}{i ? ' ' : ''}<span>{#if typeof part === 'string'}{part}{:else}<button type="button" class="link" onclick={part.onclick}>{part.text}</button>{/if}{i < metaParts.length - 1 ? ' ·' : ''}</span>{/each}</p>{/if}
-            {#if numbers.length}<p class="numbers">{#each numbers as number, i (i)}<span>{number}</span>{/each}</p>{/if}
+            {#if figures?.length}
+                <div class="figures obc-figs">
+                    {#each figures as figure, i (i)}
+                        {@const at = figure.text.lastIndexOf('\u00a0')}
+                        <div class="obc-fig"><b>{#if figure.climb}<Icon path="M12 5 20 19H4Z" />{:else if figure.descent}<Icon path="M12 19 20 5H4Z" />{/if}{at < 0 ? figure.text : figure.text.slice(0, at)}{#if at >= 0}<small>{figure.text.slice(at + 1)}</small>{/if}</b><span>{figure.label}</span></div>
+                    {/each}
+                </div>
+            {:else if numbers.length}<p class="numbers">{#each numbers as number, i (i)}<span>{number}</span>{/each}</p>{/if}
             {#if state}<p class="state">{state}</p>{/if}
             {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
         </div>
@@ -169,6 +179,16 @@
         font: 700 15px/1.3 var(--mono);
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
+    }
+    /* The figures wrap on a narrow card. The arrow of a climb or a descent is a filled triangle. */
+    .figures {
+        flex-wrap: wrap;
+        row-gap: 6px;
+        margin-top: 10px;
+    }
+    .figures b :global(svg) {
+        fill: currentColor;
+        stroke: none;
     }
     .state {
         margin-top: 8px;
@@ -327,6 +347,29 @@
             padding: 6px;
         }
     }
+    /* In a low window the figures are one line, as `numbers` are: their names are read, not shown. */
+    @media (max-height: 480px) {
+        .figures {
+            gap: 2px 16px;
+            margin-top: 8px;
+        }
+        .figures > .obc-fig {
+            padding: 0;
+            border: 0;
+        }
+        .figures b {
+            font-size: 15px;
+            line-height: 1.3;
+        }
+        .figures .obc-fig > span {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+            white-space: nowrap;
+        }
+    }
     @container (max-width: 480px) {
         .card {
             grid-template-columns: 120px minmax(0, 1fr);
@@ -340,6 +383,14 @@
         .buttons {
             align-self: start;
             justify-self: start;
+        }
+        /* The figures wrap, so no line stands before the first figure of a line. */
+        .figures {
+            column-gap: 20px;
+        }
+        .figures > .obc-fig {
+            padding: 0;
+            border: 0;
         }
         /* In a low window the picture is no higher than the text beside it, and the numbers are closer, so four of
            them are one line. */

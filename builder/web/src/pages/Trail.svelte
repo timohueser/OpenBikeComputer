@@ -144,7 +144,7 @@
             {#if count}<span class="plain">{count}</span>{/if}
         {/snippet}
         {#snippet buttons()}
-            {#if website}<a class="button" href={website} target="_blank" rel="noopener noreferrer">Official page ↗</a>{/if}
+            {#if website}<a class="obc-key" href={website} target="_blank" rel="noopener noreferrer">Official page ↗</a>{/if}
         {/snippet}
         {#snippet left()}
             {#if record}<TrailFacts {record} {rows} {hovered} onhover={next => hovered = next} />{/if}
@@ -201,7 +201,7 @@
         min-height: 0;
         overflow: hidden;
         border: 1px solid var(--line);
-        border-radius: 10px;
+        border-radius: var(--radius-frame);
     }
     .waiting {
         min-height: 0;

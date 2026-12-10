@@ -22,7 +22,7 @@
         <button type="button" role="tab" aria-selected={value === option.value} aria-controls={controls}
             tabindex={stop === option.value ? 0 : -1} onclick={() => onChange(option.value)}
             onkeydown={event => radioKey(event, index, options.length, next => onChange(options[next].value))}>
-            {option.label}{#if option.count !== undefined}{' '}<span>{option.count}</span>{/if}
+            {option.label}{#if option.count !== undefined}{' '}<span>{option.count.toLocaleString('en')}</span>{/if}
         </button>
     {/each}
 </div>

@@ -21,8 +21,9 @@
         onclick: () => void;
         /** The row has the tag "New". */
         fresh?: boolean;
-        /** The figures, such as "57.3 km": in figures, with the unit after the space small. A climb has its icon. */
-        figures?: { text: string; climb?: boolean }[];
+        /** The figures, such as "57.3 km": in figures, with the unit after the space small. A climb and a descent have
+         * their icons. */
+        figures?: { text: string; climb?: boolean; descent?: boolean }[];
         /** The tags of the line under the figures, such as "2 days". */
         tags?: string[];
         /** At the end of the line under the figures. */
@@ -68,7 +69,7 @@
             <span class="figures">
                 {#each figures as figure, i (i)}
                     {@const [value, unit] = split(figure.text)}
-                    {i ? ' ' : ''}<span>{#if figure.climb}<Icon name="ascent" size={12} />{/if}{value}<small>{unit}</small>{#if figure.climb}<span class="hidden">{' up'}</span>{/if}</span>
+                    {i ? ' ' : ''}<span>{#if figure.climb}<Icon name="ascent" size={12} />{:else if figure.descent}<Icon name="descent" size={12} />{/if}{value}<small>{unit}</small>{#if figure.climb || figure.descent}<span class="hidden">{figure.climb ? ' up' : ' down'}</span>{/if}</span>
                 {/each}
             </span>
         {/if}

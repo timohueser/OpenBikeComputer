@@ -194,8 +194,8 @@
             {/if}
         {/snippet}
         {#snippet buttons()}
-            <button type="button" class="button primary" onclick={plan}>Plan this route</button>
-            {#if website}<a class="button" href={website} target="_blank" rel="noopener noreferrer">Official page ↗</a>{/if}
+            <button type="button" class="obc-key obc-amber" onclick={plan}>Plan this route</button>
+            {#if website}<a class="obc-key" href={website} target="_blank" rel="noopener noreferrer">Official page ↗</a>{/if}
             <Menu label="Export" items={exports} />
         {/snippet}
         {#snippet left()}

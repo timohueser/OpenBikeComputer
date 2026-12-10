@@ -30,19 +30,21 @@
     const description = $derived(shownDescription(record, id => catalog.record(id)));
 </script>
 
+<!-- "8.0 km" as the figure and its unit. -->
 {#snippet number(label: string, value: string)}
-    <div><dt>{label}</dt><dd>{value}</dd></div>
+    {@const at = value.lastIndexOf('\u00a0')}
+    <div class="obc-fig"><b>{at < 0 ? value : value.slice(0, at)}{#if at >= 0}<small>{value.slice(at + 1)}</small>{/if}</b><span>{label}</span></div>
 {/snippet}
 
 <div class="facts">
     <Card>
         <p class="lead">{lead}</p>
-        <dl class="numbers">
+        <div class="numbers">
             {@render number('Length', formatDistance(record.length_m))}
             {@render number('Climb', formatHeight(record.ascent_m))}
             {#if record.moving_s !== undefined}{@render number('Time', duration(record.moving_s / 3600))}{/if}
             {#if stages}{@render number('Stages', stages)}{/if}
-        </dl>
+        </div>
         {#if description}<p class="description">{description}</p>{/if}
         <h3>Stages</h3>
         <ul>
@@ -84,15 +86,10 @@
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 14px 12px;
-        margin: 0;
     }
-    dt, h3 {
+    h3 {
         color: var(--ink-soft);
         font: 13px/1.3 var(--sans);
-    }
-    dd {
-        margin: 1px 0 0;
-        font: 600 21px/1.2 var(--sans);
     }
     .description {
         margin: 14px 0 0;
@@ -129,14 +126,14 @@
         min-width: 0;
     }
     .lit {
-        background: var(--parchment-2);
+        background: var(--tan-1);
     }
     a:hover strong {
         text-decoration: underline;
     }
-    small {
+    li small {
         color: var(--ink-soft);
-        font-size: 12.5px;
+        font-size: 13px;
     }
     .gap {
         color: var(--ink-faint);
@@ -154,6 +151,6 @@
         margin: auto 0 0;
         padding-top: 20px;
         color: var(--ink-soft);
-        font-size: 12.5px;
+        font-size: 13px;
     }
 </style>

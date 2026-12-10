@@ -1,7 +1,8 @@
-/** The words of the day-hike search: the names of the wishes, shapes, grades and orders, the numbers of a row, how a row
+/** The words of the day-hike search: the names of the wishes, shapes, grades and orders, the figures of a row, how a row
  * is reached and the changes that help an empty list. */
 import { gradeName, type CatalogFacts, type FactsPlace } from '../../lib/planner/signed-routes';
-import { distanceIn, formatDistance, formatHeight, formatHours } from '../../lib/settings/format';
+import { clock } from '../../lib/planner/editor';
+import { distanceIn, formatDistance, formatHeight } from '../../lib/settings/format';
 import { settings } from '../../lib/settings/settings.svelte';
 import { rangeText } from '../routes/filter';
 import { WISHES, type Query, type Row, type Shape, type Sort, type Suggestion, type Way, type Wish } from './search';
@@ -53,14 +54,20 @@ export const SORT_WORDS: Record<Sort, string> = {
     match: 'Best match', name: 'Name', shape: 'Shape', length: 'Length', climb: 'Climb', time: 'Time', grade: 'Grade', access: 'Getting there',
 };
 
-/** The numbers of a row in its shape: the length, the climb, the descent of a lift shape, the time and the grade, or
- * `unknown` for a route with no grade. */
-export function hikeNumbers(row: Row, unknown = ''): string[] {
-    const lift = row.shape === 'liftDown' || row.shape === 'liftUp', hardest = row.record.hardest;
-    const grade = hardest === undefined ? unknown : gradeName('hiking', hardest);
-    return [formatDistance(row.length_m), `${formatHeight(row.ascent_m)} up`, ...lift ? [`${formatHeight(row.descent_m)} down`] : [],
-        ...row.moving_s === undefined ? [] : [formatHours(row.moving_s)], ...grade ? [grade] : []];
+/** A figure: its value with the unit after a no-break space, such as "8.0 km", and its name. A climb and a descent have
+ * their arrow. */
+export type Figure = { text: string; label: string; climb?: boolean; descent?: boolean };
+
+/** The figures of a row in its shape: the length, the climb, the descent of a lift shape and the time. */
+export function hikeFigures(row: Row): Figure[] {
+    const lift = row.shape === 'liftDown' || row.shape === 'liftUp';
+    return [{ text: formatDistance(row.length_m), label: 'Distance' }, { text: formatHeight(row.ascent_m), label: 'Climb', climb: true },
+        ...lift ? [{ text: formatHeight(row.descent_m), label: 'Descent', descent: true }] : [],
+        ...row.moving_s === undefined ? [] : [{ text: `${clock(row.moving_s / 3600)}\u00a0h`, label: 'Walking' }]];
 }
+
+/** "T3", the hardest grade of a row, or undefined for a route with no grade. */
+export const hikeGrade = (row: Row) => row.record.hardest === undefined ? undefined : gradeName('hiking', row.record.hardest);
 
 /** The name and the description of each hiking grade, T1 to T6. */
 export const GRADES: [name: string, about: string][] = [

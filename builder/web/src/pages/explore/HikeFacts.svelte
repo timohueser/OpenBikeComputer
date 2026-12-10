@@ -54,15 +54,16 @@
 
 <style>
     .hike {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-        gap: 8px 20px;
-        font-size: 13px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        font-size: 14px;
     }
     .words {
         display: flex;
         flex-direction: column;
         gap: 4px;
+        color: var(--ink-soft);
     }
     p {
         margin: 0;
@@ -71,6 +72,7 @@
         display: flex;
         flex-wrap: wrap;
         gap: 2px 12px;
+        color: var(--ink);
     }
     .tags span {
         display: inline-flex;
@@ -88,10 +90,11 @@
         overflow: hidden;
         clip-path: inset(50%);
     }
+    /* Two columns of facts, one on a narrow card. */
     ul {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(max(240px, calc(50% - 9px)), 1fr));
+        gap: 3px 18px;
         margin: 0;
         padding: 0;
         list-style: none;
