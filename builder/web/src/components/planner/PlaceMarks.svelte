@@ -8,7 +8,7 @@
     import { placeId, placeTile, placeTileKeys } from '../../lib/planner/place-index';
     import { placeCategories, poiKinds, type PlaceCategory } from '../../lib/planner/poi-kinds';
     import type { Coordinate } from '../../lib/planner/map-types';
-    import { still as reducedMotion } from '../../lib/ui/search-bar/motion';
+    import { still as reducedMotion } from '../../lib/ui/motion';
     import PlaceDisc from './PlaceDisc.svelte';
 
     let { map, ready, theme, url, kinds, highlight, pinned, still, onOpen }: {

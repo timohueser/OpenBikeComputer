@@ -10,7 +10,7 @@
     import type { Place } from '../../lib/planner/editor';
     import { distanceIn } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
-    import { rise, still, unfold } from '../../lib/ui/search-bar/motion';
+    import { rise, still, unfold } from '../../lib/ui/motion';
     const tenths = (km: number) => distanceIn(km * 1000).toFixed(1);
     let { state, days, theme, selectedId, hoveredId = null, onHover, applying = false, applyError = '', action, done = '', onSelect, onApply, onAct, onUndo, onMore, onRetry, onStretch, attribution }: {
         /** The map data credit of the release. */

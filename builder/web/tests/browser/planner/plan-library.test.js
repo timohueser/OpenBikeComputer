@@ -46,7 +46,7 @@ async function toRoute(page) {
   while ((await dayCount(page).textContent()).trim() !== '1 day') await dayCount(page).getByRole('button', { name: 'One day fewer' }).click();
 }
 async function more(page, item) {
-  await page.getByRole('button', { name: 'More ▾', exact: true }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('button', { name: item, exact: true }).click();
 }
 const openLibrary = page => more(page, 'Open route…');
@@ -244,7 +244,7 @@ test('"Save a copy…" stores the changes as a new route, and "Discard changes" 
   await dialog(page).getByRole('button', { name: 'Save copy', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'First (copy)', exact: true })).toBeVisible();
   await expect(saveButton(page)).toHaveText('Saved');
-  await expect(page.getByRole('button', { name: 'More ▾', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'More', exact: true })).toBeFocused();
   expect((await records(page, 'routes')).map(route => [route.name, route.trip.mode]).sort()).toEqual([['First (copy)', 'trip'], ['First', 'route']]);
 
   await toRoute(page);

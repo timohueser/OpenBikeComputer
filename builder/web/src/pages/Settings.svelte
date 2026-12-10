@@ -146,6 +146,10 @@
         padding: 12px 0;
         border-top: 1px solid var(--line);
     }
+    /* The header of the window draws the first line. */
+    .row:first-child {
+        border-top: 0;
+    }
     .note, .count, .message {
         margin: 0;
         color: var(--ink-soft);

@@ -158,7 +158,7 @@
 <section class="compare" aria-label="Compare routes">
     <header class="topbar">
         <div class="title">
-            <button type="button" class="planner-action" bind:this={back} onclick={onBack}><Icon name="back" size={15} />Planner</button>
+            <button type="button" class="obc-key obc-small" bind:this={back} onclick={onBack}><Icon name="back" size={15} />Planner</button>
             <h1>Compare routes</h1>
         </div>
         {#if pair.length === 2}
@@ -183,17 +183,17 @@
                         <div class="name">
                             <span class="dot" style:background={tones[i]}></span><strong>{side.title}</strong>
                         </div>
-                        {#if side.open}<span class="open">Open now</span>{:else}<button type="button" class="planner-action open-route" onclick={() => onOpen(side.id)}>Open in planner</button>{/if}
+                        {#if side.open}<span class="open">Open now</span>{:else}<button type="button" class="obc-key obc-small open-route" onclick={() => onOpen(side.id)}>Open in planner</button>{/if}
                         {#if s}
                             <p>{compareSummary(s.days)}</p>
                             <p class="totals">{km(distanceIn(s.view.summary.distance * 1000))} {settings.units}{side.line?.unknownElevationKm === 0 ? ` · ↑ ${km(heightIn(s.view.summary.ascent))} ${heightUnit()}` : ''} · {duration(s.view.summary.hours)} riding</p>
                             {#if failed[i].length}
                                 <p role="alert">Some towns for the nights could not load, so some nights end at even points.</p>
-                                <button type="button" class="planner-action" onclick={() => failed[i].forEach(key => finders[i].retry(key))}>Retry</button>
+                                <button type="button" class="obc-key obc-small" onclick={() => failed[i].forEach(key => finders[i].retry(key))}>Retry</button>
                             {/if}
                         {:else if side.error}
                             <p role="alert">{side.error}</p>
-                            <button type="button" class="planner-action" onclick={() => onFindLines(pair.map(r => r.trip), true)}>Retry</button>
+                            <button type="button" class="obc-key obc-small" onclick={() => onFindLines(pair.map(r => r.trip), true)}>Retry</button>
                         {:else}
                             <p role="status">Calculating the route…</p>
                         {/if}
@@ -273,7 +273,7 @@
     .compare { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--panel); }
     .topbar { display: flex; align-items: center; gap: 24px; height: 56px; flex: none; padding: 0 16px; border-bottom: 1px solid var(--line); }
     .title { display: flex; align-items: center; gap: 12px; min-width: 0; }
-    .title .planner-action { gap: 6px; }
+    .title .obc-key { gap: 6px; }
     h1 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 17px var(--sans); }
     .pickers { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink-soft); }
     .empty { margin: 24px; color: var(--ink-soft); }
@@ -288,7 +288,7 @@
     .head .totals { font-weight: 600; color: var(--ink); }
     .name { display: flex; align-items: center; gap: 8px; min-width: 0; }
     .name strong { min-width: 0; overflow-wrap: anywhere; font: 700 16px var(--sans); }
-    .open-route { align-self: flex-start; min-height: 26px; padding: 0 8px; font-size: 12px; white-space: nowrap; }
+    .open-route { align-self: flex-start; }
     .open { font-size: 12px; color: var(--ink-soft); }
     .dot { width: 12px; height: 12px; flex: none; border-radius: 50%; }
     .dim { opacity: .45; }

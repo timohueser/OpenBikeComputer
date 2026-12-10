@@ -14,7 +14,7 @@
     import type { Attachment } from 'svelte/attachments';
     import type { ClassValue } from 'svelte/elements';
     import Icon from '../../lib/ui/Icon.svelte';
-    import { still } from '../../lib/ui/search-bar/motion';
+    import { still } from '../../lib/ui/motion';
 
     let { sign, icon, label, sub, along = '', lit = false, reveal = false, onclick, onHover, children, class: classes, style }: {
         /** A `night` is the place that the rider set, with its `icon`; a `suggested` night is open. `add` is the hint for

@@ -70,11 +70,11 @@
         if (files.length) onImport(files);
         picker.value = '';
     }} />
-    <button type="button" class="planner-action" disabled={busy} onclick={() => picker.click()}>Import plan or GPX files</button>
+    <button type="button" class="obc-key obc-small" disabled={busy} onclick={() => picker.click()}>Import plan or GPX files</button>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if unreadable}
         <p class="error">{unreadable === 1 ? '1 saved route cannot be read. It is not in the list.' : `${unreadable} saved routes cannot be read. They are not in the list.`}
-            <button type="button" class="planner-action quiet" disabled={busy} onclick={onDeleteUnreadable}>Delete {unreadable === 1 ? 'it' : 'them'}</button></p>
+            <button type="button" class="obc-key obc-small obc-quiet" disabled={busy} onclick={onDeleteUnreadable}>Delete {unreadable === 1 ? 'it' : 'them'}</button></p>
     {/if}
     {#if gpxNames}
         <section class="gpx" aria-label="Import GPX">
@@ -84,9 +84,9 @@
             {:else}
                 <h3>{gpxNames[0]}</h3>
             {/if}
-            <button type="button" class="planner-action" disabled={busy} bind:this={keep} onclick={() => onGpx(false)}>Keep the file's line</button>
-            <button type="button" class="planner-action" disabled={busy} onclick={() => onGpx(true)}>Plan it on roads</button>
-            <button type="button" class="planner-action quiet" disabled={busy} onclick={() => onGpx(null)}>Cancel</button>
+            <button type="button" class="obc-key obc-small" disabled={busy} bind:this={keep} onclick={() => onGpx(false)}>Keep the file's line</button>
+            <button type="button" class="obc-key obc-small" disabled={busy} onclick={() => onGpx(true)}>Plan it on roads</button>
+            <button type="button" class="obc-key obc-small obc-quiet" disabled={busy} onclick={() => onGpx(null)}>Cancel</button>
         </section>
     {/if}
     {#if !plans.length}
@@ -98,8 +98,8 @@
                     {#if renaming === plan.id}
                         <form onsubmit={event => { event.preventDefault(); void rename(plan); }}>
                             <label>Route name<input aria-label="Route name" maxlength="120" bind:value={name} disabled={busy} /></label>
-                            <button type="submit" class="planner-action" disabled={busy || !name.trim()}>Rename</button>
-                            <button type="button" class="planner-action quiet" onclick={() => renaming = null}>Cancel</button>
+                            <button type="submit" class="obc-key obc-small" disabled={busy || !name.trim()}>Rename</button>
+                            <button type="button" class="obc-key obc-small obc-quiet" onclick={() => renaming = null}>Cancel</button>
                         </form>
                     {:else}
                         <button type="button" class="open" disabled={busy} aria-current={plan.id === activeId ? 'true' : undefined} onclick={() => onOpen(plan)}>
@@ -108,10 +108,10 @@
                             <small>{plan.id === activeId ? 'Open · ' : ''}Edited {new Date(plan.updatedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</small>
                         </button>
                         <div class="actions">
-                            <button type="button" class="planner-action quiet" disabled={busy} onclick={() => { renaming = plan.id; name = plan.name || planTitle(plan.trip); void tick().then(() => panel.querySelector<HTMLInputElement>('[aria-label="Route name"]')?.select()); }}>Rename</button>
-                            <button type="button" class="planner-action quiet" disabled={busy} onclick={() => onDuplicate(plan)}>Duplicate</button>
-                            <button type="button" class="planner-action quiet" onclick={() => onDownload(plan)}>Download</button>
-                            <button type="button" class="planner-action quiet" disabled={busy} onclick={() => onDelete(plan)}>Delete</button>
+                            <button type="button" class="obc-key obc-small obc-quiet" disabled={busy} onclick={() => { renaming = plan.id; name = plan.name || planTitle(plan.trip); void tick().then(() => panel.querySelector<HTMLInputElement>('[aria-label="Route name"]')?.select()); }}>Rename</button>
+                            <button type="button" class="obc-key obc-small obc-quiet" disabled={busy} onclick={() => onDuplicate(plan)}>Duplicate</button>
+                            <button type="button" class="obc-key obc-small obc-quiet" onclick={() => onDownload(plan)}>Download</button>
+                            <button type="button" class="obc-key obc-small obc-quiet" disabled={busy} onclick={() => onDelete(plan)}>Delete</button>
                         </div>
                     {/if}
                 </li>
@@ -142,6 +142,6 @@
     label { display: grid; gap: 6px; width: 100%; }
     input { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--parchment-2); color: var(--ink); font: inherit; caret-color: var(--forest); }
     button:focus-visible, input:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
-    button:disabled { opacity: .5; cursor: default; }
+    button:disabled:not(.obc-key) { opacity: .5; cursor: default; }
     .icon { display: grid; place-items: center; min-width: 36px; min-height: 36px; border: 0; background: transparent; color: var(--ink); cursor: pointer; }
 </style>

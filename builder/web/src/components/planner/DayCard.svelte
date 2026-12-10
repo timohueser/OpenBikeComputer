@@ -94,10 +94,10 @@
         <div class="main">{@render main()}</div>
     {/if}
     {#if conflict !== null}
-        <p class="warn"><Icon name="warning" size={15} />Ends before day {conflict}'s overnight · <button type="button" class="planner-action" onclick={onShowConflict}>Show</button></p>
+        <p class="warn"><Icon name="warning" size={15} />Ends before day {conflict}'s overnight · <button type="button" class="obc-key obc-small" onclick={onShowConflict}>Show</button></p>
     {/if}
     {#if onSplit}
-        <p class="actions"><button type="button" class="planner-action quiet" onclick={onSplit}>Split day</button></p>
+        <p class="actions"><button type="button" class="obc-key obc-small obc-quiet" onclick={onSplit}>Split day</button></p>
     {/if}
     {#if foot}
         <div class="night" class:set={!!day.pinned} class:flash>

@@ -63,7 +63,7 @@ test('the route page shows a stored route, renames, sends, opens in the planner,
 
   // "Share" is the first item of "More". Its window gives the share card as a JPEG, 1920 pixels wide: the picture of
   // 1920 × 1280 and the ground of a name of one line.
-  await page.getByRole('button', { name: 'More ▾' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await expect(page.locator('menu button').first()).toHaveText('Share');
   await page.getByRole('button', { name: 'Share' }).click();
   const share = page.getByRole('dialog', { name: 'Share' });
@@ -115,10 +115,10 @@ test('the route page shows a stored route, renames, sends, opens in the planner,
   await page.keyboard.press('Escape');
   await expect(share).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'More ▾' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('button', { name: 'Duplicate' }).click();
   await expect(page.getByRole('heading', { name: 'Lake loop (copy)', level: 1 })).toBeVisible();
-  await page.getByRole('button', { name: 'More ▾' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('button', { name: 'Delete' }).click();
   await page.getByRole('dialog', { name: 'Delete this route?' }).getByRole('button', { name: 'Delete' }).click();
   await expect(page).toHaveURL(/#\/routes$/);

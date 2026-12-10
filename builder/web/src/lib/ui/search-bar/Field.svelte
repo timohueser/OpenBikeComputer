@@ -45,7 +45,7 @@
 <script lang="ts" generics="V extends Value, P extends Place">
     import { flushSync, untrack } from 'svelte';
     import Icon from '../Icon.svelte';
-    import { drop, pop, still } from './motion';
+    import { drop, pop, still } from '../motion';
     import { fold, scan, suggest, typing, type Part } from './read';
 
     let { table, label, placeholder, maxlength, examples, recent, often, changes, onvalues, read, places, onplace, placesLabel, onsearch, text = $bindable(), listing = $bindable(), slots, land }: FieldProps<V, P> & {

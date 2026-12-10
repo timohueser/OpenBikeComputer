@@ -450,8 +450,8 @@
         display: flex;
         justify-content: flex-end;
         gap: 8px;
-        margin: 16px -20px 0;
-        padding: 14px 20px 0;
+        margin: 16px -16px 0;
+        padding: 14px 16px 0;
         border-top: 1px solid var(--line);
     }
     @media (max-width: 520px) {

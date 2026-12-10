@@ -12,6 +12,20 @@ npm test
 
 `obc site` does these steps, builds the planner and serves it on port 4173.
 
+To look at the planner with a route of two days, open `http://localhost:4173/planner.html?cover=none`, run this in the
+browser console, then open `http://localhost:4173/planner.html#/planner`. The page loads the planner's catalogue and
+its map over the network; the legs are drawn, so no router is needed.
+
+```js
+const drawn = (id, kind, lon, from, to, extra = {}) => ({ id, kind, label: id, coordinate: [lon, 47], ...extra,
+  ...kind !== 'start' && { leg: 'drawn', drawn: [[lon - 0.05, 47, from], [lon - 0.025, 47, (from + to) / 2], [lon, 47, to]] } });
+const plan = { id: 'two', name: 'Two days', updatedAt: 0, summary: null, trip: { mode: 'trip', bike: 'touring', days: 2,
+  daysSet: true, routeOrder: ['up', 'night-1', 'flat'], points: [drawn('start', 'start', 8, 400, 400),
+  drawn('up', 'waypoint', 8.05, 400, 600), drawn('night-1', 'night', 8.1, 600, 600, { night: 1, label: 'Inn' }),
+  drawn('flat', 'waypoint', 8.15, 600, 600), drawn('finish', 'finish', 8.2, 600, 400)] } };
+await coverTest.library.saveRoute(plan); await coverTest.library.setState('active', plan.id);
+```
+
 ## Commands
 
 | Command | Result |

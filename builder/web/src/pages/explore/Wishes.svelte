@@ -5,7 +5,7 @@
 <script lang="ts">
     import type { FactsPlace } from '../../lib/planner/signed-routes';
     import Icon from '../../lib/ui/Icon.svelte';
-    import { pop, unfold } from '../../lib/ui/search-bar/motion';
+    import { pop, unfold } from '../../lib/ui/motion';
     import { wishesOf, type Query, type Wish } from './search';
     import { ROUTE_WISHES, WAY_WISHES, wishIcon, wishLabel } from './words';
 

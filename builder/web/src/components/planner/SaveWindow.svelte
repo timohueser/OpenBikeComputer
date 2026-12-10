@@ -39,10 +39,10 @@
                     <input bind:value maxlength="120" placeholder="Name of the route" autocomplete="off" autofocus onfocus={event => event.currentTarget.select()} /></label>
             {/if}
             <div class="window-buttons">
-                <button type="button" class="planner-action" onclick={close}>Cancel</button>
-                {#if mode === 'leave'}<button type="button" class="planner-action" onclick={() => { answer = false; close(); }}>Discard</button>{/if}
+                <button type="button" class="obc-key obc-quiet" onclick={close}>Cancel</button>
+                {#if mode === 'leave'}<button type="button" class="obc-key" onclick={() => { answer = false; close(); }}>Discard</button>{/if}
                 <!-- svelte-ignore a11y_autofocus -->
-                <button type="submit" class="planner-action primary" disabled={asks && !value.trim()} autofocus={!asks}>{action}</button>
+                <button type="submit" class="obc-key obc-amber" disabled={asks && !value.trim()} autofocus={!asks}>{action}</button>
             </div>
         </form>
     {/snippet}

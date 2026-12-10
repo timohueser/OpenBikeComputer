@@ -143,7 +143,7 @@ async function openPreferences() {
 }
 
 async function chooseMore(item: string) {
-    button('More ▾').click(); await tick();
+    button('More').click(); await tick();
     button(item).click(); await tick();
 }
 
@@ -828,7 +828,7 @@ describe('planner app transitions', () => {
         others = [{ ...newPlan({ ...testTrip(), days: 4 }, 'Coast'), id: 'coast' },
             { ...newPlan(start, 'Only a start'), id: 'start', updatedAt: Date.now() + 60_000 }];
         await startApp();
-        button('More ▾').click(); await tick();
+        button('More').click(); await tick();
         button('Compare routes…').click();
         await vi.waitFor(() => expect(document.querySelectorAll('.compare .head .totals')).toHaveLength(2));
         expect([...document.querySelectorAll('.compare .head .name strong')].map(name => name.textContent)).not.toContain('Only a start');

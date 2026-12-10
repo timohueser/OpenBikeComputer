@@ -1290,8 +1290,8 @@
                     <div class="route-status" role="status">
                         <p>{routingStatus}</p>
                         {#if routingStatus !== 'Calculating route…'}
-                            {#if session.canUndo}<button type="button" class="planner-action" onclick={undo}>Undo last change</button>{/if}
-                            <button type="button" class="planner-action" onclick={() => session.retry()}>Retry routing</button>
+                            {#if session.canUndo}<button type="button" class="obc-key obc-small" onclick={undo}>Undo last change</button>{/if}
+                            <button type="button" class="obc-key obc-small" onclick={() => session.retry()}>Retry routing</button>
                             <p>Move a point or choose another place in {config.name}.</p>
                         {/if}
                     </div>
@@ -1475,39 +1475,23 @@
         min-width: 760px;
         min-height: 580px;
     }
-    .planner-shell :global(.planner-action),
     .planner-shell :global(.planner-chip) {
         display: inline-flex;
         align-items: center;
+        gap: 7px;
+        /* Room for a label that wraps; a one-line chip stays at the minimum height. */
         min-height: 32px;
+        padding: 4px 9px 4px 10px;
         border: 1px solid var(--line-strong);
         border-radius: 6px;
         background: var(--panel);
         color: var(--ink);
+        font: 600 13px var(--sans);
         cursor: pointer;
     }
-    .planner-shell :global(.planner-action:hover:not(:disabled)),
     .planner-shell :global(.planner-chip:hover) { background: var(--parchment-2); border-color: var(--ink-faint); }
-    .planner-shell :global(.planner-action) {
-        justify-content: center;
-        padding: 5px 10px;
-        font: inherit;
-        font-weight: 600;
-        text-decoration: none;
-    }
-    .planner-shell :global(.planner-action.quiet) {
-        color: var(--ink-soft);
-    }
-    .planner-shell :global(.planner-chip) {
-        gap: 7px;
-        /* Room for a label that wraps; a one-line chip stays at the minimum height. */
-        padding: 4px 9px 4px 10px;
-        font: 600 13px var(--sans);
-    }
     .planner-shell :global(.planner-chip > svg:first-child) { color: var(--chip-ink, var(--ink-soft)); }
     .planner-shell :global(.planner-chip[aria-expanded="true"]) { border-color: var(--ink); }
-    .planner-shell :global(.planner-action.primary) { border-color: var(--amber); background: var(--amber); color: var(--on-amber); }
-    .planner-shell :global(.planner-action.primary:hover:not(:disabled)) { border-color: transparent; background: color-mix(in srgb, var(--amber) 86%, var(--ink)); }
     main {
         position: relative;
         display: grid;

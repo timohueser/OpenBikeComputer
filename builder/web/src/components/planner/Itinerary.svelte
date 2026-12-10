@@ -12,7 +12,7 @@
     import type { RoutingLine } from '../../lib/planner/routing';
     import { step } from '../../lib/planner/week';
     import { formatDistance, formatHeight } from '../../lib/settings/format';
-    import { still } from '../../lib/ui/search-bar/motion';
+    import { still } from '../../lib/ui/motion';
 
     let {
         trip, line, days, theme, expandedDay, nights, conflicts, revealId, hoveredId = null, onHover,

@@ -7,7 +7,7 @@
     import { on } from 'svelte/events';
     import type { TransitionConfig } from 'svelte/transition';
     import Card from '../../lib/ui/Card.svelte';
-    import { still } from '../../lib/ui/search-bar/motion';
+    import { still } from '../../lib/ui/motion';
     import type { Box, Item } from './filter';
     import type { MapOverlay } from './RoutesMap.svelte';
     import { HoverState } from './hover.svelte';

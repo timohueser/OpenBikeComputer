@@ -32,9 +32,9 @@
         <button type="button" class="icon" disabled={!canRedo} onclick={onRedo} aria-label="Redo" title="Redo"><Icon name="redo" /></button>
         <div class="save">
             <!-- One button that stays in the page, so it keeps the focus after a save. -->
-            <button type="button" class={saved ? 'saved' : 'planner-action primary'} aria-disabled={!ready || !canSave}
+            <button type="button" class={saved ? 'saved' : 'obc-key obc-amber'} aria-disabled={!ready || !canSave}
                 onclick={() => { if (ready && canSave) onSave(); }}>{#if saved}<Icon name="check" size={15} />Saved{:else}Save{/if}</button>
-            <Menu label="More" items={more} buttonClass="planner-action quiet" />
+            <Menu label="More" items={more} buttonClass="obc-key" />
         </div>
     </div>
 </div>
@@ -95,11 +95,6 @@
         font: inherit;
         font-weight: 600;
         cursor: default;
-    }
-    .primary[aria-disabled="true"] {
-        opacity: 0.45;
-        cursor: default;
-        pointer-events: none;
     }
     .actions {
         display: flex;

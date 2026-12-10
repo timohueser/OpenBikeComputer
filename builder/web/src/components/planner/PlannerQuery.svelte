@@ -7,7 +7,7 @@
     import PlannerIcon from '../../lib/ui/Icon.svelte';
     import SearchBar, { type Slot } from '../../lib/ui/search-bar/SearchBar.svelte';
     import type { FieldProps, Place } from '../../lib/ui/search-bar/Field.svelte';
-    import { unfold } from '../../lib/ui/search-bar/motion';
+    import { unfold } from '../../lib/ui/motion';
     import type { Value } from '../../lib/ui/search-bar/read';
     import { areasAndTimes, oftenNext, PLANNER_WORDS, saysNearest, type Mark } from '../../lib/planner/search/marks';
     import { kindLabel } from '../../lib/planner/search/presentation';

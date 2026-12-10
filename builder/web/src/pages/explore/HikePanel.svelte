@@ -6,7 +6,7 @@
     import { distanceIn, formatHeight, heightIn, heightUnit } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
     import Icon from '../../lib/ui/Icon.svelte';
-    import { unfold } from '../../lib/ui/search-bar/motion';
+    import { unfold } from '../../lib/ui/motion';
     import { rangeText, scale, type Range } from '../routes/filter';
     import RangeSlider from '../routes/RangeSlider.svelte';
     import GradeRange from './GradeRange.svelte';

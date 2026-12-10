@@ -760,7 +760,7 @@ describe('save', () => {
         bar({ stored: true, changed: false, canSave: false, more: [{ label: 'Save a copy…', run: vi.fn() },
             { label: 'Discard changes', disabled: true, run: vi.fn() }, { label: 'Compare routes…', run: compare }] });
         await tick();
-        button('More ▾').click();
+        button('More').click();
         await tick();
         expect([...document.querySelectorAll('menu button')].map(item => [item.textContent?.trim(), (item as HTMLButtonElement).disabled]))
             .toEqual([['Save a copy…', false], ['Discard changes', true], ['Compare routes…', false]]);
