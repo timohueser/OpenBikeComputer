@@ -82,7 +82,7 @@
 {/if}
 
 <style>
-    .strip { margin: 6px 12px 0 48px; }
+    .strip { margin: 6px 0 0 62px; }
     .label { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-height: 20px; font-size: 13px; }
     strong { font-weight: 600; }
     .hint { margin-left: 8px; font-size: 12px; color: var(--ink-soft); }
