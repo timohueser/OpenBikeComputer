@@ -179,7 +179,7 @@
 </script>
 
 <div class="signed" style:--route={colour}>
-    <Detail {message} {name} back={{ label: '‹ Explore', href: ROUTES.explore, onclick: record ? event => toExplore(event) : undefined }}>
+    <Detail {message} {name} back={{ label: 'Explore', href: ROUTES.explore, onclick: record ? event => toExplore(event) : undefined }}>
         {#snippet action()}
             {#if gone && address}
                 <a class="action" href={ROUTES.explore} onclick={event => { event.preventDefault(); router.go(ROUTES.explore, { explore: { view: address.box } }); }}>Show this area on Explore</a>

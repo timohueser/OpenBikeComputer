@@ -130,7 +130,7 @@
 </script>
 
 <div class="trail" style:--route={colour}>
-    <Detail {message} name={record?.name ?? record?.ref ?? ''} back={{ label: '‹ Explore', href: ROUTES.explore, onclick: toExplore }}>
+    <Detail {message} name={record?.name ?? record?.ref ?? ''} back={{ label: 'Explore', href: ROUTES.explore, onclick: toExplore }}>
         {#snippet action()}
             {#if gone}
                 <a class="action" href={ROUTES.explore} onclick={event => { event.preventDefault(); router.go(ROUTES.explore, { explore: { tab: 'long' } }); }}>Show the long trails</a>
