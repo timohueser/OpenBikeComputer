@@ -4,7 +4,7 @@ import { latitudeAt } from '../planner/layers/mercator';
 import { CURVATURE, frameAt } from './frame/frame';
 import { chooseView, coverView, pointCounts, type Camera, type HeightGrid } from './still-view';
 
-// The terrain tiles of `coverView`: every tile is flat at 1,000 m (1, 173, 176: 110000 decimetres).
+// The terrain tiles of `coverView`: every tile is flat at 1,000 m (1, 173, 176: code 110000, 10000 decimetres).
 vi.mock('./stream/terrain', () => ({ releaseTiles: () => async () => new ArrayBuffer(1) }));
 vi.mock('../planner/layers/terrain', async original => ({
     ...(await original<object>()),

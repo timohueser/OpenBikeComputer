@@ -46,8 +46,8 @@ impl PageKey {
 
 /// The height of pixel `p` of a terrain tile's RGBA bytes, unknown unless it is opaque: R × 65536 +
 /// G × 256 + B − 100000 decimetres, divided in f64 and then rounded to f32, as `heightOf` of
-/// `planner/layers/terrain.ts` does.
-fn height(rgba: &[u8], p: usize) -> Option<f32> {
+/// `stream/heights.ts` does.
+pub fn height(rgba: &[u8], p: usize) -> Option<f32> {
     let [r, g, b, a] = [rgba[p], rgba[p + 1], rgba[p + 2], rgba[p + 3]].map(i32::from);
     (a == 255).then(|| (f64::from(r * 65536 + g * 256 + b - 100_000) / 10.0) as f32)
 }

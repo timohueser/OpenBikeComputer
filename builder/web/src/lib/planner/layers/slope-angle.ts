@@ -8,7 +8,8 @@ import { abgr } from './colour';
 import type { Legend } from './data-layer';
 import { latitudeAt } from './mercator';
 import { Raster, SLOPE_ANGLE } from './raster';
-import { heightOf, imagePixels } from './terrain';
+import { heightOf } from '../../trailview/stream/heights';
+import { imagePixels } from './terrain';
 
 const TILE = 256;
 /** The view zoom from which the layer draws. A map pixel is a terrain pixel there, and the map enlarges the tiles at deeper zooms. */

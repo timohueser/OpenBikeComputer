@@ -1,10 +1,10 @@
 import type { PlannerConfig } from '../planner/config';
 import { worldPixel } from '../planner/layers/mercator';
-import { heightOf } from '../planner/layers/terrain';
 import { instantAt, solarPosition, solarTerms } from '../planner/solar';
 import { MAX_ALTITUDE, VFOV } from './frame/camera';
 import { CURVATURE, frameAt } from './frame/frame';
 import { terrainPixels } from './stream/exact-pixels';
+import { heightOf } from './stream/heights';
 import { releaseTiles } from './stream/terrain';
 import { TIME_ZONE, type View } from './view';
 

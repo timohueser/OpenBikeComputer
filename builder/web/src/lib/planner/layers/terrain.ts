@@ -1,4 +1,5 @@
 // Terrain heights from the terrain tiles of the map's terrain source. Workers use this module too.
+import { heightOf } from '../../trailview/stream/heights';
 import { decodedTiles, type TileGetter, type Tiles } from './archive';
 
 /** A height that is not known: a pixel that is not opaque. */
@@ -17,13 +18,6 @@ export async function imagePixels(body: Uint8Array<ArrayBuffer>): Promise<ImageD
         bitmap.close();
     }
 }
-
-/**
- * The height in metres of pixel `p` of a tile's RGBA pixels, NaN unless it is opaque: R × 65536 + G × 256 + B − 100000
- * decimetres (specs/planner-release.md, Terrain tiles). It is an f32, as the Rust port in `obc-ground-plan` has it.
- */
-export const heightOf = (rgba: ArrayLike<number>, p: number) =>
-    rgba[p + 3] === 255 ? Math.fround((rgba[p] * 65536 + rgba[p + 1] * 256 + rgba[p + 2] - 100000) / 10) : NaN;
 
 /** Whole metres of the first `count` pixels, rounded down. */
 export function heights(rgba: ArrayLike<number>, count: number): Int16Array {

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use obc_data::pmtiles::Archive;
+use obc_ground_plan::terrain::height;
 
 use crate::Terrain;
 
@@ -223,17 +224,7 @@ fn decode(data: &[u8]) -> Result<Vec<f32>, String> {
     if rgba.dimensions() != (TILE as u32, TILE as u32) {
         return Err(format!("the tile is {:?} pixels, not {TILE}", rgba.dimensions()));
     }
-    Ok(rgba
-        .pixels()
-        .map(|p| {
-            let [r, g, b, a] = p.0.map(i32::from);
-            if a < 255 {
-                f32::NAN
-            } else {
-                (f64::from(r * 65536 + g * 256 + b - 100_000) / 10.0) as f32
-            }
-        })
-        .collect())
+    Ok((0..TILE * TILE).map(|p| height(rgba.as_raw(), 4 * p).unwrap_or(f32::NAN)).collect())
 }
 
 #[cfg(test)]
@@ -248,7 +239,7 @@ mod tests {
         let mut rgba = Vec::with_capacity(TILE * TILE * 4);
         for j in 0..TILE {
             for i in 0..TILE {
-                let code = (h(i, j).unwrap_or(0.0) * 10.0).round() as u32 + 100_000;
+                let code = ((h(i, j).unwrap_or(0.0) * 10.0).round() as i64 + 100_000) as u32;
                 rgba.extend([
                     (code >> 16) as u8,
                     (code >> 8) as u8,

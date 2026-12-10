@@ -213,7 +213,7 @@ mod tests {
                 for _ in 0..512 {
                     for i in 0..512 {
                         let height = 1000.0 + 0.1 * (512.0 * east as f64 + i as f64);
-                        let code = (height * 10.0).round() as u32 + 100_000;
+                        let code = ((height * 10.0).round() as i64 + 100_000) as u32;
                         rgba.extend([(code >> 16) as u8, (code >> 8) as u8, code as u8, 255]);
                     }
                 }
