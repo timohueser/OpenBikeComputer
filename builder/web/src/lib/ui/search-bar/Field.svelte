@@ -66,6 +66,8 @@
 
     const WAIT_MS = 300, KEY_MS = 48, SPACE_MS = 120;
     let input = $state<HTMLInputElement>(), mirror = $state<HTMLElement>(), listbox = $state<HTMLElement>();
+    /** The list under a wide bar is as wide as the field. */
+    let fieldWidth = $state(0);
     /** The places of the server, and the name and the search of the page that they answer. */
     let active = $state(-1), found = $state.raw<P[]>([]), answered = $state.raw<{ words: string; by: typeof places }>();
     /** At Enter the words in progress are done too, so the marks cover the whole text. */
@@ -295,7 +297,7 @@
 
 <svelte:window onkeydown={slash} />
 
-<div class="field obc-field">
+<div class="field obc-field" bind:offsetWidth={fieldWidth}>
     <label class="say">
         <Icon name="search" size={20} />
         <span class="type">
@@ -325,7 +327,7 @@
             {#if !fragment && active <= 0}<kbd class="obc-kbd">Enter</kbd>{/if}
         {:else}
             <Icon name={row.icon} path={row.path} size={16} />
-            <span class="what">{#if row.typed}{row.text.slice(0, row.typed)}<b>{row.text.slice(row.typed)}</b>{:else}{row.text}{/if}{#if row.about}<i>{row.about}</i>{/if}</span>
+            <span class="what" class:typed={!!row.typed}>{#if row.typed}{row.text.slice(0, row.typed)}<b>{row.text.slice(row.typed)}</b>{:else}{row.text}{/if}{#if row.about}<i>{row.about}</i>{/if}</span>
             {#if row.side}<small>{row.side}</small>{/if}
         {/if}
     </button>
@@ -333,7 +335,8 @@
 
 {#if shown}
     <!-- A press in the list keeps the cursor in the field. -->
-    <div class="search-panel list obc-float" role="presentation" in:drop out:drop={{ leave: true }} onpointerdown={event => event.preventDefault()}>
+    <!-- Notes alone are lines under the bar, with no box around them. -->
+    <div class="search-panel list obc-float" class:alone={!list.rows.length && !list.title && !list.keys} style:--field="{fieldWidth}px" role="presentation" in:drop out:drop={{ leave: true }} onpointerdown={event => event.preventDefault()}>
         {#if list.title}<h3>{list.title}</h3>{/if}
         {#if list.rows.length}
             {@const cut = list.rows.length - list.places}
@@ -390,7 +393,8 @@
         color: var(--ink);
         pointer-events: none;
     }
-    .type > input {
+    /* Over `.obc-field input:focus-visible`, which gives the text its colour. */
+    .say .type > input {
         background: transparent;
         color: transparent;
         caret-color: var(--ink);
@@ -407,11 +411,16 @@
     @keyframes seen {
         from { background: transparent; box-shadow: 0 0 0 2px transparent; }
     }
+    /* The tan of the dark look is too close to its panel. */
+    :global(:root[data-theme="dark"]) .m-value {
+        background: var(--tan-2);
+        box-shadow: 0 0 0 2px var(--tan-2);
+    }
     .m-unknown {
         text-decoration: underline dashed var(--coral);
         text-underline-offset: 4px;
     }
-    .field .go {
+    .field .go.obc-key {
         width: 30px;
         height: 30px;
         margin-right: -6px;
@@ -420,9 +429,13 @@
     /* The list floats under the bar, with the rows of a menu. */
     .list {
         left: 0;
-        width: min(420px, 100%);
+        width: var(--field);
         max-height: min(640px, max(200px, var(--below)));
         overflow: auto;
+    }
+    .alone {
+        border: 0;
+        background: none;
     }
     .to {
         display: inline-flex;
@@ -510,7 +523,11 @@
         white-space: nowrap;
     }
     .what b {
-        font-weight: 800;
+        font-weight: 700;
+    }
+    /* The letters typed, then the rest of the word. */
+    .typed {
+        font-weight: 400;
     }
     .what i {
         margin-left: 8px;
@@ -531,6 +548,9 @@
     }
     .note {
         margin: 4px;
+    }
+    .alone .note {
+        margin: 0 0 4px;
     }
     .keys {
         display: none;

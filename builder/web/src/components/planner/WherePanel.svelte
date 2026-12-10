@@ -50,6 +50,15 @@
     $effect.pre(() => { void shown.set(ends(), { duration: moving || still() ? 0 : 200 }); });
     const [lo, hi, baseLo, baseHi] = $derived(shown.current);
     const share = (km: number) => `${km / total * 100}%`;
+    /** The colours of the days from `a` to `b` km, at `strength` %, across a box that spans them. */
+    function tint(a: number, b: number, strength: number) {
+        const color = (i: number) => `color-mix(in srgb, ${dayColor(i + 1, theme)} ${strength}%, transparent)`, span = b - a || 1;
+        const stops = days.flatMap((day, i) => {
+            const x = Math.max(day.from, a), y = Math.min(day.to, b);
+            return y > x ? [`${color(i)} ${(x - a) / span * 100}%`, `${color(i)} ${(y - a) / span * 100}%`] : [];
+        });
+        return stops.length ? `linear-gradient(to right, ${stops.join(', ')})` : color(0);
+    }
     /** The top of a dot on the profile line, in the 112 units of the plot height. */
     const top = (km: number) => `${(105 - ((profileHeightAt(km / total, samples) ?? low) - low) / (high - low) * 100) / 1.12}%`;
     /** In the map view, every dot and bar is marked; in an area by a place off the route, none. */
@@ -125,8 +134,8 @@
                     <path class="day" d={`M${day.from / total * 1000 + 3} 109H${day.to / total * 1000 - 3}`} style:stroke={dayColor(i + 1, theme)} />
                 {/each}
             </svg>
-            <div class="shade" class:on={!!base && (base[0] > 0 || base[1] < total)} style:left={share(baseLo)} style:width={share(baseHi - baseLo)}></div>
-            <div class="shade stretch" class:on={from > 0 || to < total} style:left={share(lo)} style:width={share(hi - lo)}></div>
+            <div class="shade" class:on={!!base && (base[0] > 0 || base[1] < total)} style:left={share(baseLo)} style:width={share(baseHi - baseLo)} style:background={tint(baseLo, baseHi, 10)}></div>
+            <div class="shade stretch" class:on={from > 0 || to < total} style:left={share(lo)} style:width={share(hi - lo)} style:background={tint(lo, hi, 24)}></div>
             {#each found?.stretches ?? [] as fact, i (i)}
                 <i class={['fact', side((fact.from + fact.to) / 2), inside(fact.from, fact.to) && 'in']} data-name={fact.label}
                     style:left={share(fact.from)} style:width={share(fact.to - fact.from)}></i>
@@ -227,14 +236,12 @@
         position: absolute;
         top: 0;
         bottom: 0;
-        background: color-mix(in srgb, var(--amber) 10%, transparent);
         opacity: 0;
         pointer-events: none;
         transition: opacity var(--open) var(--arrive);
     }
     .stretch {
-        border-inline: 2px solid var(--rust);
-        background: color-mix(in srgb, var(--amber) 16%, transparent);
+        border-inline: 1.5px solid var(--ink);
     }
     .shade.on { opacity: 1; }
     .dot, .fact {
@@ -296,7 +303,7 @@
         .right:hover::after { right: -6px; left: auto; translate: none; }
     }
     /* Two range inputs on one track: only their thumbs take the pointer. A thumb is 28 px wide for the finger and shows
-       a disc of 18 px; its centre meets the plot, which is 14 px in from each side of the track. */
+       a white disc of 18 px with an ink ring; its centre meets the plot, which is 14 px in from each side of the track. */
     .ends {
         position: relative;
         height: 28px;
@@ -322,8 +329,8 @@
         margin-top: -11px;
         border: 5px solid transparent;
         border-radius: 50%;
-        background: var(--rust) padding-box;
-        box-shadow: inset 0 0 0 3px var(--panel);
+        background: var(--panel) padding-box;
+        box-shadow: inset 0 0 0 1.5px var(--ink);
         pointer-events: auto;
         cursor: ew-resize;
         appearance: none;
@@ -335,8 +342,8 @@
         height: 28px;
         border: 5px solid transparent;
         border-radius: 50%;
-        background: var(--rust) padding-box;
-        box-shadow: inset 0 0 0 3px var(--panel);
+        background: var(--panel) padding-box;
+        box-shadow: inset 0 0 0 1.5px var(--ink);
         pointer-events: auto;
         cursor: ew-resize;
         transition: transform var(--tint) var(--arrive);

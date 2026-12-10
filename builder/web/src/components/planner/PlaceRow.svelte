@@ -41,7 +41,7 @@
         gap: 2px 10px;
         align-items: center;
         width: 100%;
-        padding: 10px;
+        padding: 10px 0;
         border: 0;
         background: none;
         color: var(--ink);
@@ -49,7 +49,7 @@
         text-align: left;
         cursor: pointer;
     }
-    .place-row:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+    .place-row:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
     .name, .distance { display: contents; }
     .place-icon { display: grid; grid-area: 1 / 1; place-items: center; box-sizing: border-box; width: 28px; height: 28px; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--panel); color: var(--ink); }
     strong { grid-area: 1 / 2; overflow: hidden; font: 700 15px/1.35 var(--sans); text-overflow: ellipsis; white-space: nowrap; }

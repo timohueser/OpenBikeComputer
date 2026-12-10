@@ -91,7 +91,7 @@
     {#if state.loading}<div class="obc-busy busy" aria-hidden="true"></div>{/if}
     {#if state.loading && !answer}<p aria-hidden="true">Searching…</p>
     {/if}
-    {#if state.error}<div class="obc-line obc-warn"><span role="alert">{state.error}</span><button type="button" onclick={onRetry}>Retry search</button></div>{/if}
+    {#if state.error}<div class="obc-line obc-warn"><Icon name="warning" size={18} /><span role="alert">{state.error}</span><button type="button" onclick={onRetry}>Retry search</button></div>{/if}
     {#if answer}
         {#if answer.notice}<p>{answer.notice}</p>{/if}
         {#if answer.canRetry}<button type="button" class="obc-key obc-small" onclick={onRetry}>Retry interpretation</button>{/if}
@@ -101,14 +101,14 @@
                 <span class="action-text"><strong>{answer.description}</strong>{#if points}<small>{points}</small>{/if}</span>
                 <button type="button" class="obc-key obc-small obc-amber" disabled={applying} onclick={onApply}>{applying ? 'Applying…' : 'Apply'}</button>
             </div>
-            {#if applyError}<p class="obc-line obc-warn" role="alert">{applyError}</p>{/if}
+            {#if applyError}<p class="obc-line obc-warn" role="alert"><Icon name="warning" size={18} />{applyError}</p>{/if}
         {:else if answer.type === 'stretches'}
             {@render heading(answer.stretches?.length ?? 0)}
             {#each answer.stretches ?? [] as stretch}<button type="button" class="stretch" onclick={() => onStretch([stretch.from, stretch.to])}>{stretch.label}<span>{settings.units} {tenths(stretch.from)}–{tenths(stretch.to)} · {tenths(stretch.to - stretch.from)} {settings.units}</span></button>{/each}
             {#if !answer.stretches?.length}<p>No matching stretch in this route data.</p>{/if}
         {:else if answer.type === 'places'}
             {#if done}<p class="done obc-line" transition:unfold>{#key done}<span in:rise>{done}</span>{/key}<button type="button" onclick={undo}>Undo</button></p>{/if}
-            {#if applyError}<p class="obc-line obc-warn" role="alert">{applyError}</p>{/if}
+            {#if applyError}<p class="obc-line obc-warn" role="alert"><Icon name="warning" size={18} />{applyError}</p>{/if}
             {@render heading(results.length)}
             {#each results as result, index (result.source)}
                 {#if grouped && resultDays[index] !== resultDays[index - 1]}
@@ -130,16 +130,20 @@
     {/if}
 </div>
 <style>
-    .results { padding: 6px 16px 16px; transition: opacity var(--open) var(--arrive); }
-    /* A search that takes long dims the list that it replaces. */
-    .results[aria-busy="true"] { opacity: .55; transition-delay: var(--unfold); }
+    .results { padding: 6px 16px 16px; }
+    /* A search that takes long dims the list that it replaces, after a moment, so a short one does not flicker. The new
+       answer fades in from there. */
+    .results[aria-busy="true"] > :not(.busy) { animation: dim var(--open) var(--arrive) var(--unfold) both; }
+    @keyframes dim { to { opacity: .55; } }
     /* At the top of the pane as it scrolls, over the padding, so nothing moves when it shows. */
-    .busy { position: sticky; top: 0; z-index: 2; margin: -6px -16px 3px; }
+    .busy { position: sticky; top: 0; z-index: 2; margin: -6px 0 3px; }
     .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     p { margin: 0 0 10px; color: var(--ink-soft); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
     .results .obc-line { margin: 0 0 12px; color: var(--ink); font-size: 14px; line-height: 1.4; }
+    .obc-line > :global(svg) { flex: none; }
     .done span { flex: 1; min-width: 0; text-wrap: balance; }
     .results > .obc-key { margin: 0 0 12px; }
+    .results > .more { margin-top: 12px; }
     .result-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; padding-bottom: 6px; }
     h2 { margin: 0; color: var(--ink); font: 700 15px/1.4 var(--sans); font-variant-numeric: tabular-nums; }
     /* A box, so the new count can rise into its place. */
@@ -150,10 +154,11 @@
     .day-head span { width: 8px; height: 8px; border-radius: 50%; }
     /* A row scrolled into view stays clear of the sticky day heading. */
     .results :global(.place-row) { scroll-margin-top: 30px; }
-    /* A place, and its key under its distance. The row bleeds into the margin of the list, so its tint has room. */
-    .result { display: flex; flex-direction: column; margin: 0 -10px; border-top: 1px solid var(--line); transition: background-color var(--tint) var(--arrive); }
-    .result:has(> :global(.place-row:is(:hover, .selected, .hovered))) { background: var(--tan-1); }
-    .result > :is(.act, .point) { align-self: flex-end; margin: -4px 10px 10px; }
+    /* A place, and its key under its distance. Its hairline keeps to the edges of the field; its tint bleeds 10 px
+       past them. */
+    .result { display: flex; flex-direction: column; border-top: 1px solid var(--line); transition: background-color var(--tint) var(--arrive), box-shadow var(--tint) var(--arrive); }
+    .result:has(> :global(.place-row:is(:hover, .selected, .hovered))), .stretch:hover { background: var(--tan-1); box-shadow: -10px 0 var(--tan-1), 10px 0 var(--tan-1); }
+    .result > :is(.act, .point) { align-self: flex-end; margin: -4px 0 10px; }
     /* A press that takes long dims the keys; a short one does not flicker. */
     .act:disabled:not([aria-describedby]) { transition: all 0s var(--open); }
     .point { color: var(--ink); font-size: 13px; font-weight: 700; }
@@ -162,7 +167,6 @@
     .reason { display: flex; gap: 6px; margin: 8px 0 6px; }
     .reason > :global(svg) { flex: none; margin-top: 2px; color: var(--ink-soft); }
     .note { margin-top: 12px; }
-    .more { margin-top: 12px; }
     .action-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
     .action-icon { display: grid; place-items: center; flex: none; box-sizing: border-box; width: 28px; height: 28px; border: 1.5px solid var(--ink); border-radius: 50%; color: var(--ink); }
     .action-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -170,8 +174,7 @@
     .action-text strong { font: 700 15px/1.4 var(--sans); }
     .action-text small { margin-top: 2px; color: var(--ink-soft); font: 400 13px/1.4 var(--sans); }
     /* A stretch: a row as a place is, with its km marks under its name. */
-    .stretch { display: block; width: calc(100% + 20px); margin: 0 -10px; padding: 10px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font: 700 15px/1.4 var(--sans); text-align: start; cursor: pointer; transition: background-color var(--tint) var(--arrive); }
-    .stretch:hover { background: var(--tan-1); }
+    .stretch { display: block; width: 100%; padding: 10px 0; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font: 700 15px/1.4 var(--sans); text-align: start; cursor: pointer; transition: background-color var(--tint) var(--arrive), box-shadow var(--tint) var(--arrive); }
     .stretch span { display: block; margin-top: 2px; color: var(--ink-soft); font: 400 13px/1.4 var(--sans); }
     .stretch:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
     .attribution { margin-top: 16px; font-size: 11px; }

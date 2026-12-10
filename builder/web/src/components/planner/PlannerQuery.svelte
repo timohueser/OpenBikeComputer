@@ -220,6 +220,6 @@
 
 <style>
     .planner-query { padding: 16px 16px 12px; color: var(--ink); }
-    .planner-query .search-view { display: flex; width: 100%; margin-top: 10px; }
+    .planner-query .search-view.obc-key { display: flex; width: 100%; margin-top: 10px; }
     .note { margin: 8px 0 0; color: var(--ink-soft); font-size: 13px; line-height: 1.45; }
 </style>

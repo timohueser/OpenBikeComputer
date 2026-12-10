@@ -172,7 +172,7 @@
         <Field {...field} bind:text={typed} bind:listing {slots} {land}>
             {#snippet end()}
                 {#if undoing && blank}
-                    <button type="button" class="undo obc-key obc-small obc-quiet" in:pop onclick={undo}>Undo</button>
+                    <button type="button" class="undo" in:pop onclick={undo}>Undo</button>
                 {:else if !blank}
                     <button type="button" class="clear obc-key obc-quiet obc-square" aria-label="Clear the search" title="Clear the search" in:pop onclick={clear}><Icon name="close" size={16} /></button>
                 {/if}
@@ -238,19 +238,38 @@
     }
     .slots .slot {
         flex: 1 1 0;
+    }
+    /* With the container, these outrank the radii and the height of the joined two-line keys. */
+    .strip .slots .slot:first-child {
         border-radius: 0;
     }
-    .slots .slot:last-child {
+    .strip .slots .slot:last-child {
         border-radius: 0 var(--radius-control) var(--radius-control) 0;
     }
     .label span {
         display: inline-block;
     }
-    .search-bar .clear {
+    .search-bar .clear.obc-key {
         width: 28px;
         height: 28px;
         border-radius: 4px;
         color: var(--ink-soft);
+    }
+    /* As "Undo" in a notice line. */
+    .undo {
+        flex: none;
+        padding: 4px 2px;
+        border: 0;
+        background: none;
+        color: var(--ink);
+        font: 700 14px var(--sans);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        cursor: pointer;
+    }
+    .undo:focus-visible {
+        outline: 2px solid var(--ink);
+        outline-offset: 2px;
     }
     /* The panel of a slot, and the list of the field. */
     .search-bar :global(.search-panel) {
@@ -294,7 +313,7 @@
     /* The words of a value, as their mark in the field. */
     .ghost {
         position: absolute;
-        z-index: 1;
+        z-index: 3;
         border-radius: 2px;
         background: var(--tan-1);
         box-shadow: 0 0 0 2px var(--tan-1);
@@ -302,6 +321,10 @@
         font: 15px var(--sans);
         white-space: nowrap;
         pointer-events: none;
+    }
+    :global(:root[data-theme="dark"]) .ghost {
+        background: var(--tan-2);
+        box-shadow: 0 0 0 2px var(--tan-2);
     }
     /* A narrow bar: the field, and the slots under it in one outline. */
     @container (max-width: 720px) {
@@ -320,10 +343,25 @@
             flex: none;
             margin: -1px 0 0;
         }
-        .slots .slot:first-child {
+        /* A value takes a second line before it is cut; the row of the slots grows together. */
+        .strip .slots .slot {
+            justify-content: flex-start;
+            height: auto;
+            min-height: 50px;
+            padding-block: 8px;
+        }
+        .slot b {
+            display: -webkit-box;
+            text-align: start;
+            white-space: normal;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+            line-clamp: 2;
+        }
+        .strip .slots .slot:first-child {
             border-radius: 0 0 0 var(--radius-control);
         }
-        .slots .slot:last-child {
+        .strip .slots .slot:last-child {
             border-radius: 0 0 var(--radius-control) 0;
         }
         .search-bar :global(.search-panel) {
