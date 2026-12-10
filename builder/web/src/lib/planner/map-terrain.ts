@@ -26,7 +26,7 @@ export function terrainSource(url: string) {
     let users = 0;
     return {
         acquire(library: typeof maplibre) {
-            source ??= new contour.DemSource({ url, maxzoom: 12, worker: true, cacheSize: 64, encoding: 'terrarium', timeoutMs: DEM_TIMEOUT_MS });
+            source ??= new contour.DemSource({ url, maxzoom: 12, worker: true, cacheSize: 64, encoding: 'mapbox', timeoutMs: DEM_TIMEOUT_MS });
             if (users++ === 0) source.setupMaplibre(library);
             let active = true;
             const dem = source;

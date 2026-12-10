@@ -131,7 +131,7 @@ square N46 E008 in DIR, with `make-fixture.py` as FIX:
 
 ```sh
 osmium extract -b 8.34961,46.73986,8.48145,46.83013 switzerland.osm.pbf -o osm.pbf
-cargo run --release --locked -p obc-dem --features terrarium --bin planner-dem -- \
+cargo run --release --locked -p obc-dem --features terrain-rgb --bin planner-dem -- \
   --dem DIR --bounds 8.37,46.765,8.46,46.83 --output terrain.mbtiles
 uv run --locked --group planner-maps python FIX overlay terrain.mbtiles
 cargo run --release --locked -p obc-trailview-features -- --osm osm.pbf \

@@ -152,8 +152,9 @@ class Heights:
             body = self.tile(z - levels, x >> levels, y >> levels)
             if body is not None:
                 rgba = under(pixels(body), levels, x, y).astype(np.float32)
-                # Terrarium: R × 256 + G + B / 256 − 32768 metres; an unknown height is transparent.
-                return np.where(rgba[..., 3] == 255, rgba[..., 0] * 256 + rgba[..., 1] + rgba[..., 2] / 256 - 32768, np.nan)
+                # R × 65536 + G × 256 + B − 100000 decimetres; an unknown height is transparent.
+                code = rgba[..., 0] * 65536 + rgba[..., 1] * 256 + rgba[..., 2]
+                return np.where(rgba[..., 3] == 255, (code - 100000) / 10, np.nan)
         return None
 
 

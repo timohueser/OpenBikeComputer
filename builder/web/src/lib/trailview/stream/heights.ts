@@ -1,5 +1,6 @@
-// The pages of a stored terrain tile: a 512 px Terrarium tile holds the 256 × 256 texel pages of its
+// The pages of a stored terrain tile: a 512 px terrain tile holds the 256 × 256 texel pages of its
 // four nodes one level finer. Workers use this module.
+import { heightOf } from '../../planner/layers/terrain';
 
 /** Texels along a page edge. */
 export const PAGE = 256;
@@ -11,9 +12,6 @@ export const UNKNOWN16 = 0xffff;
  * every height. A height is offset + code × scale.
  */
 export interface PageData { texels: Uint16Array<ArrayBuffer>; min: number; max: number; complete: boolean; offset: number; scale: number }
-
-/** The height of pixel `p` of a tile's RGBA pixels: R × 256 + G + B / 256 − 32768 metres, and unknown unless it is opaque. */
-export const heightOf = (rgba: ArrayLike<number>, p: number) => (rgba[p + 3] === 255 ? rgba[p] * 256 + rgba[p + 1] + rgba[p + 2] / 256 - 32768 : NaN);
 
 /** The pages of the north-west, north-east, south-west and south-east quadrants of a tile's RGBA pixels; null for a quadrant without a known height. */
 export function tilePages(rgba: ArrayLike<number>, size: number): (PageData | null)[] {

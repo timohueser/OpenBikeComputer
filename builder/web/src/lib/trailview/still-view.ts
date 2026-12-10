@@ -1,10 +1,10 @@
 import type { PlannerConfig } from '../planner/config';
 import { worldPixel } from '../planner/layers/mercator';
+import { heightOf } from '../planner/layers/terrain';
 import { instantAt, solarPosition, solarTerms } from '../planner/solar';
 import { MAX_ALTITUDE, VFOV } from './frame/camera';
 import { CURVATURE, frameAt } from './frame/frame';
 import { terrainPixels } from './stream/exact-pixels';
-import { heightOf } from './stream/heights';
 import { releaseTiles } from './stream/terrain';
 import { TIME_ZONE, type View } from './view';
 
@@ -29,7 +29,7 @@ const LEAST_M = 10;
 const FARTHEST_M = 2_000_000;
 /** The grid reaches this share of the route's box beyond it on each side: the eye of a low tilt stands outside the route. */
 const PAD = 0.8;
-/** Terrarium tiles of the tile service: their pixels, the deepest zoom, and the most tiles that the search loads. */
+/** Terrain tiles of the tile service: their pixels, the deepest zoom, and the most tiles that the search loads. */
 const TILE = 512, DEEPEST = 12, MAX_TILES = 4;
 
 /** Heights in metres above sea level, NaN where none is known: cell (i, j) is the Web Mercator pixel (x0 + i, y0 + j) of a world `size` pixels wide. */
