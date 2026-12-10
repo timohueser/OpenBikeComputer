@@ -1,10 +1,12 @@
 <script lang="ts">
     import type { Snippet } from 'svelte';
     import Icon from './Icon.svelte';
+    import { drop } from './motion';
 
     /** A key, such as "More" or "Places", and its menu. The menu is in the top layer, so no card cuts it: it opens
      * under its key and moves up or to the side where it would leave the window. A click outside the menu, Escape or
-     * a new size of the window closes it. The key stays down while the menu is open. */
+     * a new size of the window closes it. The key stays down while the menu is open, and comes up as the menu starts
+     * to leave. */
     let { label, items, left = false, buttonClass = 'obc-key' }: {
         label: string;
         /** `rule` draws a line over the item; `checked` marks the chosen item of a choice; `danger` is an action that
@@ -43,7 +45,7 @@
 <div class="menu" bind:this={root}>
     <button type="button" class={buttonClass} bind:this={button} aria-expanded={open} onclick={() => open = !open}>{label}<Icon name="down" size={16} /></button>
     {#if open}
-        <menu class="obc-float" class:left popover="manual" use:place>
+        <menu class="obc-float" class:left popover="manual" use:place out:drop={{ leave: true }}>
             {#each items as item (item.label)}
                 <li class:rule={item.rule}>
                     {#if item.control}<div class="control">{@render item.control()}</div>{/if}
@@ -123,11 +125,14 @@
     menu .danger {
         color: var(--coral);
     }
-    /* The check of the chosen item stands after its label. */
+    /* The check of the chosen item stands at the end of its row. */
     span {
         display: flex;
         align-items: center;
         gap: 10px;
+    }
+    span :global(svg) {
+        margin-left: auto;
     }
     small {
         color: var(--ink-soft);

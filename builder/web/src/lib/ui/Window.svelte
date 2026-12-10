@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onMount, type Snippet } from 'svelte';
     import Icon from './Icon.svelte';
+    import { speed } from './motion';
 
     /**
      * `children` gets `close`, which closes the dialog as Esc and the close button do: the focus goes back.
@@ -38,10 +39,13 @@
         return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
     };
     let pressedOutside = false;
+    // The owner removes the window at `close`. A window that the rider closed stays while its leave plays; one that goes
+    // while open, as at Back, goes at once.
+    const leave = (node: HTMLDialogElement) => ({ duration: node.open ? 0 : speed.openOut });
 </script>
 
 <!-- Esc closes a modal dialog by itself, and each way in which the rider closes the window ends in `onclose`. -->
-<dialog bind:this={dialog} class="obc-float" class:large={page} class:wide aria-labelledby={heading} onclose={onClose} onpointerdown={page ? event => pressedOutside = outside(event) : undefined}
+<dialog bind:this={dialog} class="obc-float" class:large={page} class:wide aria-labelledby={heading} onclose={onClose} out:leave onpointerdown={page ? event => pressedOutside = outside(event) : undefined}
     onclick={page ? event => { if (pressedOutside && outside(event)) close(); } : undefined}>
     <header>
         <h2 id={heading}>{title}</h2>
@@ -57,9 +61,21 @@
         max-height: calc(100dvh - 64px);
         padding: 0;
         font-family: var(--sans);
-        transition: opacity var(--open) var(--arrive), transform var(--open) var(--arrive);
     }
-    /* The window rises from the centre, because it belongs to the page; the page behind it dims. */
+    /* The window rises from the centre, because it belongs to the page, while the page behind it dims. Both leave
+       in `open-out`; `display` and `overlay` keep a closing window in the top layer until then. */
+    dialog, dialog::backdrop {
+        opacity: 0;
+        transition: opacity var(--open-out) var(--arrive), display var(--open-out) allow-discrete, overlay var(--open-out) allow-discrete;
+    }
+    dialog[open] {
+        opacity: 1;
+        transition: opacity var(--rise) var(--arrive), transform var(--rise) var(--arrive);
+    }
+    dialog[open]::backdrop {
+        opacity: 1;
+        transition: opacity var(--open) var(--arrive);
+    }
     @starting-style {
         dialog[open] {
             opacity: 0;
@@ -70,9 +86,8 @@
         }
     }
     @media (prefers-reduced-motion: reduce) {
-        dialog {
-            transition-property: opacity;
-            transition-duration: var(--tint);
+        dialog[open], dialog[open]::backdrop {
+            transition: opacity var(--tint) var(--arrive);
         }
     }
     .large {
@@ -96,7 +111,6 @@
     }
     dialog::backdrop {
         background: var(--dim);
-        transition: opacity var(--open) var(--arrive);
     }
     /* The text starts under the title, and the row of keys ends the window, on the right: the same in each window. */
     .body {

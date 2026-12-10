@@ -36,7 +36,7 @@
         height: 20px;
         border: 1px solid var(--line-strong);
         border-radius: 4px;
-        background: var(--panel);
+        background: var(--key);
         color: var(--on-amber);
         transition: background-color var(--tint) var(--arrive);
     }

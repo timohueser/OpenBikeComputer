@@ -51,10 +51,10 @@
         box-sizing: border-box;
         width: 16px;
         height: 16px;
-        border: 1px solid var(--knob-line);
+        border: 1px solid var(--switch-knob-line);
         border-radius: 50%;
-        background: var(--knob);
-        box-shadow: 0 1px 0 var(--knob-line);
+        background: var(--switch-knob);
+        box-shadow: 0 1px 0 var(--switch-knob-line);
         transition: transform var(--tint) var(--arrive);
     }
     [aria-checked="true"] .track {
@@ -62,8 +62,8 @@
         background: var(--amber);
     }
     [aria-checked="true"] .knob {
-        border-color: var(--knob-on-line);
-        background: var(--knob-on);
+        border-color: var(--switch-knob-on-line);
+        background: var(--switch-knob-on);
         box-shadow: 0 1px 0 var(--rust);
         transform: translateX(16px);
     }
