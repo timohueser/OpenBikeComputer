@@ -186,6 +186,9 @@
        press does on the screen that is up. */
     .controls { display: flex; justify-content: center; gap: 8px; margin-top: 16px; }
     .ctl { user-select: none; -webkit-user-select: none; touch-action: none; }
+    /* A key is 38 px high. Where a thumb works it, its target reaches 4 px further on each side. */
+    .controls .ctl, .demo-keys .obc-key { position: relative; }
+    .controls .ctl::after, .demo-keys .obc-key::after { content: ""; position: absolute; inset: -4px; }
     .ctl .hint { display: none; }
     .ctl-select { margin-left: 10px; }
     /* Held past the 500 ms threshold: the press has become a long press. */
@@ -202,7 +205,7 @@
       .controls .ctl .hint { display: block; min-height: 1.3em; }
       .controls .ctl:is(:hover, :active, .pressed) .hint { color: var(--ink); }
       .controls .ctl.obc-key:disabled { opacity: 0.45; }
-      .controls .ctl::after { content: ""; position: absolute; top: 9px; width: 10px; height: 1px; background: var(--ink-faint); }
+      .controls .ctl::after { inset: auto; top: 9px; width: 10px; height: 1px; background: var(--ink-faint); }
       .ctl-up, .ctl-down { right: 100%; text-align: right; }
       .ctl-select, .ctl-back { left: 100%; text-align: left; }
       .ctl-up::after, .ctl-down::after { right: 0; }
@@ -214,10 +217,11 @@
     .paused .ctl { opacity: 0.45; }
 
     /* Under the device: the two button chords, and the shell colour or the compass. */
-    .under { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin-top: 18px; }
+    .under { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 18px; margin-top: 18px; }
+    .chords { display: flex; gap: 8px; }
     .chord.obc-key { flex-direction: column; gap: 0; height: 46px; font-size: 14px; line-height: 1.2; }
     .chord small { color: var(--ink-faint); font: 400 12px var(--mono); }
-    .shell-colours { display: flex; gap: 7px; margin-left: 10px; }
+    .shell-colours { display: flex; gap: 7px; }
     .sw {
       position: relative; width: 20px; height: 20px; padding: 0;
       border: 2px solid var(--parchment-2); border-radius: 50%; outline: 1px solid var(--line-strong);
@@ -225,7 +229,7 @@
     }
     .sw::after { content: ""; position: absolute; inset: -12px -4px; }
     .sw[aria-pressed="true"] { outline: 2px solid var(--ink); }
-    .compass-control { display: flex; flex-direction: column; gap: 4px; width: 150px; margin-left: 10px; }
+    .compass-control { display: flex; flex-direction: column; gap: 4px; width: 150px; }
     .shell-colours[hidden], .compass-control[hidden] { display: none; }
     .compass-control label { display: flex; justify-content: space-between; color: var(--ink-soft); font-size: 13px; line-height: 1.2; }
     .compass-control output { font-family: var(--mono); font-variant-numeric: tabular-nums; }
@@ -241,10 +245,11 @@
     .demo-figs span { display: inline-flex; align-items: center; gap: 3px; }
     .demo-body { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 36px; align-items: end; margin-top: 10px; }
     .demo-now h3 { font-size: 18px; font-weight: 700; }
-    .demo-now h3 .num { color: var(--ink-faint); font-weight: 400; }
-    /* Room for the longest text of a step, so the keys never move under the pointer. */
-    #tour_blurb { min-height: 4.35em; margin-top: 2px; color: var(--ink-faint); }
+    .demo-now h3 .num { margin-right: 0.25em; color: var(--ink-faint); font-weight: 400; }
+    /* Room for the longest text of a step at each width, so the keys never move under the pointer. */
+    #tour_blurb { max-width: 36em; min-height: calc(var(--lines, 3) * 1.45em); margin-top: 2px; color: var(--ink-faint); }
     .demo-keys { display: flex; gap: 8px; margin-top: 12px; }
+    .demo-skip { flex: none; }
     .demo-toggle.obc-key { min-width: 188px; padding: 0 20px; }
     .demo-toggle .i-hand, .demo-toggle .live-dot { display: none; }
     [data-mode="playing"] .demo-toggle .i-play, [data-mode="live"] .demo-toggle .i-play { display: none; }
@@ -253,6 +258,9 @@
     [data-mode="live"] .demo-toggle.obc-key { border-color: transparent; background: none; box-shadow: none; color: var(--ink); }
     .live-dot { width: 8px; height: 8px; border: 1px solid var(--amber-deep); border-radius: 50%; background: var(--amber); }
     .status { min-height: 1.3em; margin-top: 8px; color: var(--ink-soft); font-size: 13px; line-height: 1.3; }
+    /* The line of a playing part belongs to the play key and starts at its edge, past the square key and the gap;
+       the count in the heading belongs to the seven steps. */
+    [data-mode="playing"] .status { padding-left: 46px; }
 
     /* The profile is the demo route's own: warm is up, darker is steeper. The route ahead of the present step is pale. */
     .ride { --plot: 112px; position: relative; height: calc(var(--plot) + 30px); container-type: inline-size; }
@@ -260,36 +268,37 @@
     .ride-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; }
     .ride-area { fill: url(#ride_grade); }
     #ride_grade .flat { stop-color: var(--tan-2); }
+    :root[data-theme="dark"] #ride_grade .flat { stop-color: #57543E; }
     .ride-ahead { fill: var(--panel); opacity: 0.62; transform: translateX(calc(var(--at, 0) * 1000px)); }
+    /* On a dark panel a half veil turns the grade colours to mud; a deep one leaves them unlit. */
+    :root[data-theme="dark"] .ride-ahead { opacity: 0.8; }
     .ride-line { fill: none; stroke: var(--ink); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-    /* A step is a column around its marker; its name hangs under the profile. */
+    /* A step is a column around its marker; its name hangs under the profile. The nearest two markers stand 12 % of
+       the profile apart, so no column is wider than that. */
     .step {
-      position: absolute; top: 0; bottom: 0; left: calc(var(--x) * 100%); width: 44px; transform: translateX(-50%);
+      position: absolute; top: 0; bottom: 0; left: calc(var(--x) * 100%); width: min(44px, 12cqi); transform: translateX(-50%);
       padding: 0; border: 0; background: none;
       color: var(--ink-soft); font-size: 13px; line-height: 22px; white-space: nowrap; cursor: pointer;
     }
-    .step:first-of-type { transform: none; }
-    .step:last-of-type { transform: translateX(-100%); }
     .step .mark {
       position: absolute; top: calc(var(--y) * (var(--plot) - 1.5px)); left: 50%;
       width: 11px; height: 11px; margin: -6px 0 0 -6px;
       border: 1.5px solid var(--ink); background: var(--panel); transform: rotate(45deg);
     }
     .step .name { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); }
-    .step:first-of-type :is(.mark, .name) { left: 0; }
+    /* The first and the last name end at the ends of the profile. */
     .step:first-of-type .name { transform: none; }
-    .step:last-of-type :is(.mark, .name) { left: 100%; }
     .step:last-of-type .name { transform: translateX(-100%); }
-    .step:hover, .step[aria-selected="true"] { color: var(--ink); }
+    .step:hover, .step:focus-visible, .step[aria-selected="true"] { color: var(--ink); }
     .step[aria-selected="true"] { font-weight: 700; }
     .step[aria-selected="true"] .mark { width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; background: var(--amber); transform: none; }
+    /* The marker carries the focus ring: a narrow profile hides the names. */
     .step:focus-visible { outline: none; }
-    .step:focus-visible .name { outline: 2px solid var(--ink); outline-offset: 2px; }
+    .step:focus-visible .mark { outline: 2px solid var(--ink); outline-offset: 2px; }
     .step:disabled { cursor: default; }
     [data-mode="warming"] .ride, [data-mode="failed"] .ride { opacity: 0.4; }
     /* Where the names would touch, only the present step keeps its name. */
     @container (max-width: 750px) {
-      .step { width: 34px; }
       .step:not([aria-selected="true"]) .name { display: none; }
     }
 
@@ -308,7 +317,7 @@
     .planner-try span { color: var(--ink-faint); font-size: 14px; }
     /* Folder tabs stand on the edge of the picture that they change. */
     .shot { position: relative; margin-bottom: 84px; }
-    .tabs { display: flex; gap: 3px; }
+    .tabs { display: flex; align-items: flex-end; gap: 3px; }
     .tabs button {
       height: 30px; padding: 0 14px; border: 1px solid var(--line); border-bottom: 0;
       border-radius: var(--radius-frame) var(--radius-frame) 0 0; background: var(--tan-1);
@@ -358,9 +367,11 @@
     .calls span { display: block; color: var(--ink-soft); font: 700 12px/18px var(--mono); }
     .calls h3 { margin-top: 10px; font-size: 19px; font-weight: 700; }
     .calls p { margin-top: 3px; color: var(--ink-faint); text-wrap: pretty; }
-    /* It opens once, when it scrolls into view: the parts move apart, then the claims appear. */
-    .xsvg .ly { transition: transform 900ms var(--travel); }
-    .xsvg .ld, .calls { transition: opacity var(--unfold) var(--arrive) 660ms; }
+    /* It opens once, when it scrolls into view: the shells and the mount part first, the display and the battery
+       follow them out, and all come to rest together. Then the claims appear at their parts. */
+    .xsvg .ly { transition: transform 780ms var(--travel); }
+    .xsvg .ly:is(:nth-child(3), :nth-child(5)) { transition-duration: 700ms; transition-delay: 80ms; }
+    .xsvg .ld, .calls { transition: opacity var(--unfold) var(--arrive) 680ms; }
     .xray.closed .ly { transform: translateY(var(--d)); transition: none; }
     .xray.closed :is(.ld, .calls) { opacity: 0; transition: none; }
 
@@ -387,13 +398,19 @@
 
     /* ---------- narrower screens ---------- */
     @media (max-width: 900px) {
-      .demo-body { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+      .demo-body { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+      #tour_blurb { --lines: 2; }
     }
+    /* The claims are two plain lists around the drawing: they do not wait for it to open. */
     @media (max-width: 820px) {
-      .xray { grid-template-columns: minmax(0, 1fr); }
-      .calls li { position: static; margin: 0 0 20px; }
+      .xray { grid-template-columns: minmax(0, 1fr); margin-bottom: 0; }
+      .xsvg { max-width: 460px; margin: 8px auto 36px; }
+      .calls li { position: static; margin: 0 0 24px; }
       .calls-l li, .calls-r li { padding: 0; text-align: left; }
+      .calls h3 { margin-top: 4px; }
+      .calls p { max-width: 36em; }
       .xsvg .ld { display: none; }
+      .xray.closed .calls { opacity: 1; }
     }
     @media (max-width: 760px) {
       .planner, .device-band, .app { padding: 56px 0; }
@@ -410,12 +427,30 @@
     }
     @media (max-width: 620px) {
       .hero { padding-top: 28px; }
-      .companion-preview { right: -12%; }
+      /* The phone hangs over the device's corner, and stays 8 px inside the window. */
+      .companion-preview { right: max(-12%, 8px - (100vw - 100%) / 2); }
       .demo { padding: 14px 16px 16px; }
-      #tour_blurb { min-height: 5.8em; }
+      .render { flex-basis: 100%; }
       .specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .preview-tag { display: flex; width: fit-content; margin: 10px 0 0; }
       .specs > .obc-fig, .specs > .obc-fig:first-child { padding: 0; border: 0; }
+    }
+    @media (max-width: 580px) {
+      #tour_blurb { --lines: 3; }
+    }
+    /* A phone: the ride's name stands with its figures, the count stands over the title, which then fits on one
+       line, and the keys span the panel. */
+    @media (max-width: 430px) {
+      .hero-keys { display: grid; width: fit-content; }
+      .demo-head h2 { flex-basis: 100%; }
+      .demo-now h3 .num { display: block; margin: 0; font-size: 13px; line-height: 18px; }
+      #tour_blurb { --lines: 4; }
+      .demo-toggle.obc-key { flex: 1; min-width: 0; }
+    }
+    @media (max-width: 340px) {
+      .demo-toggle.obc-key { padding: 0 6px; }
+      .demo-now h3 { font-size: 17px; }
+      #tour_blurb { --lines: 5; }
     }
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
@@ -539,7 +574,7 @@
           </div>
           <div class="demo-body">
             <div class="demo-now">
-              <h3><span class="num" id="tour_count">2 / 7</span>&ensp;<span id="tour_title">Roll out</span></h3>
+              <h3><span class="num" id="tour_count">2 / 7</span> <span id="tour_title">Roll out</span></h3>
               <p id="tour_blurb"></p>
               <div class="demo-keys">
                 <button class="obc-key obc-square demo-skip" type="button" data-skip="-1" aria-label="Previous step" disabled>
@@ -557,7 +592,7 @@
               </div>
               <p class="status" id="step_label" role="status"></p>
             </div>
-            <!-- The steps stand where they happen in the day; their heights are those of the route. -->
+            <!-- The markers are beats of the story, spread along the profile, each at the route's height there. -->
             <div class="ride" id="scenarios" role="tablist" aria-label="A day on the Grimsel Pass, in seven parts">
               <div class="ride-plot" aria-hidden="true">
                 <!-- The profile of the demo route, fixtures/sources/sim-grimsel/routes/grimsel-climb.obcr: its
@@ -597,24 +632,24 @@
         </div>
         <div class="shot" id="planner_views">
           <div class="tabs" role="tablist" aria-label="Two views of the planner">
-            <button type="button" role="tab" data-show="plan" aria-selected="true">Plan</button>
-            <button type="button" role="tab" data-show="trailview" aria-selected="false" tabindex="-1">TrailView</button>
+            <button type="button" role="tab" id="tab_plan" data-show="plan" aria-controls="view_plan" aria-selected="true">Plan</button>
+            <button type="button" role="tab" id="tab_trailview" data-show="trailview" aria-controls="view_trailview" aria-selected="false" tabindex="-1">TrailView</button>
           </div>
-          <figure class="view obc-frame on" data-view="plan">
+          <div class="view obc-frame on" id="view_plan" data-view="plan" role="tabpanel" aria-labelledby="tab_plan"><figure>
             <img src="planner/plan.webp" width="1920" height="1200" loading="lazy"
               alt="The planner with a two-day route over the Susten Pass, its nights and its elevation and surface profile" />
             <button class="view-pick" type="button" data-show="plan"><b>Plan</b> the route, day by day</button>
             <figcaption><b>Plan in days.</b> Say how many days you have. The planner divides the route,
               suggests where to sleep, and shows the climbing and the surface for each day.</figcaption>
-          </figure>
-          <figure class="view obc-frame" data-view="trailview">
+          </figure></div>
+          <div class="view obc-frame" id="view_trailview" data-view="trailview" role="tabpanel" aria-labelledby="tab_trailview"><figure>
             <img src="planner/trailview-pass.webp" width="1120" height="630" loading="lazy"
               alt="TrailView: the hairpins of the Grimsel Pass road down to Gletsch, and the valley up to the Furka Pass" />
             <button class="view-pick" type="button" data-show="trailview"><b>TrailView</b> the same road in 3D</button>
             <figcaption><b>Look before you go.</b> TrailView draws the terrain in 3D. This is the Grimsel
               Pass road, with its hairpins down to Gletsch and the valley up to the Furka Pass
               beyond.</figcaption>
-          </figure>
+          </figure></div>
         </div>
       </div>
     </section>
@@ -1486,11 +1521,13 @@
       var xray = document.getElementById('xray');
       if (!('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
       xray.classList.add('closed');
+      // The root is a line a good third down the window: when the drawing reaches it, the closed
+      // device in its middle has come into view.
       var io = new IntersectionObserver(function (entries) {
         if (!entries[0].isIntersecting) return;
         io.disconnect();
         xray.classList.remove('closed');
-      }, { rootMargin: '0px 0px -30% 0px' });
+      }, { rootMargin: '-35% 0px -65% 0px' });
       io.observe(xray.querySelector('.xsvg'));
     })();
   </script>
