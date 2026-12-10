@@ -79,6 +79,7 @@ hardware/rf/run ti_ifa.py                          # TI's 2.4 GHz copper antenna
 hardware/rf/run taoglas_ggbla125.py                # the GNSS antenna on the test board of its data sheet
 hardware/rf/run main_board.py --antenna bluetooth  # the main board, bare, with one of its antennas
 hardware/rf/run main_board.py --antenna gnss
+hardware/rf/run gnss_copper.py                     # a GNSS antenna of plain copper on a plain board of our size
 ```
 
 The first two models are reference cases: each compares the simulated tuning curve with the
@@ -93,6 +94,15 @@ way.
 It reads the board through `board.py` from the KiCad file itself: the outline, the slots, the
 copper fills as KiCad last filled them, the pads. It needs no KiCad and no export step, so a
 saved change of the board is in the next run. Refill the zones in KiCad before you save.
+
+`gnss_copper.py` is a study, not the board's antenna: a GNSS antenna that is one copper trace
+on a plain board of the main board's size, held inside the outline of the real board. It has
+two layouts (`--layout corner`, `--layout long`), reports both bands without tuning parts, with
+the best lossless ones and with the best ones of a real quality. `--usb-link` adds a rough
+stand-in for the USB board under the antenna and measures its link to the main ground as a
+second port. The wires of the flex, each with its part, are added by calculation, so `--reuse`
+tries other wires without a field run: `--usb-link coil coil choke` is a coil in the power
+wire, one in the ground wire and a choke on the data pair.
 
 - The cell size across an antenna decides the result. Run a new model at two cell sizes
   before you trust a frequency (`--fine` of `ti_ifa.py`). Fitted values belong to the grid
