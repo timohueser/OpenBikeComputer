@@ -114,7 +114,7 @@ gives the same fields to its function.
 | `layer_files` | `{step name: [{path, size, sha256}, …]}`, from receipts for exactly the same selected files |
 | `options` | The options |
 | `output` | An empty directory. The layer is the files that the step writes in it |
-| `metrics` | A path. The step can write a JSON object there, for example the size of each section. A step that names its stages writes them in order as `stages`: `[{"stage", "wall_ms", "peak_bytes"}, …]`, where `peak_bytes` is the highest anonymous memory (`RssAnon`) of the process of the step in the stage, sampled every 100 ms, or `null` where the system does not report it |
+| `metrics` | A path. The step can write a JSON object there, for example the size of each section. A step that names its stages writes them in order as `stages`: `[{"stage", "wall_ms", "peak_bytes"}, …]`, where `peak_bytes` is the highest anonymous memory (`RssAnon`) of the process of the step in the stage, sampled every 100 ms, or `null` where the system does not report it. A Python step that starts a `pool` of `tools/step_pool.py` writes the workers of its largest pool as `workers` |
 
 A step starts in the repository root, in a process group of its own. On Linux it gets SIGKILL
 when the engine ends; the programs that it started can stay. Its standard output and

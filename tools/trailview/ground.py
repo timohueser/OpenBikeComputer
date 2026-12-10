@@ -293,6 +293,7 @@ def step():
             heights = Heights(layers["planner/terrain/grid"])
             bake, top = Material(bounds, steps, colour.Prepared(files("colour"), options["year"]), rock, heights), MATERIAL_ZOOM
     bake_layer(layer, bake, top, bounds, output, {"layer": layer})
+    step_request.metrics(request, {})
 
 
 def bake_layer(layer, bake, top, bounds, output, metadata):
