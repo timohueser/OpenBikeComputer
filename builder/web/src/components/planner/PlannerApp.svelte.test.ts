@@ -518,11 +518,11 @@ describe('planner app transitions', () => {
         await vi.waitFor(() => button(`Map place: ${tilePlace.label}`).click()); await tick();
         button(`Sleep at ${tilePlace.label}`).click(); await tick();
         expect(document.querySelector('.elevation')).toBe(profile);
-        expect(document.querySelector('.route-status')?.textContent).toContain('Calculating route');
+        expect(document.querySelector('.trip-bar .obc-busy')?.textContent).toContain('Calculating route');
         button('Pan map').click(); await tick();
         expect(calculate).toHaveBeenCalledTimes(2);
         finish({ ...line, stops: [line.stops[0], { id: 'night-1', distance: line.stops[1].distance * .25 }, line.stops[1]] });
-        await vi.waitFor(() => expect(document.querySelector('.route-status')).toBeNull());
+        await vi.waitFor(() => expect(document.querySelector('.trip-bar .obc-busy')).toBeNull());
         expect(document.querySelector('.elevation')).toBe(profile);
         expect(document.querySelector('.night strong')?.textContent).toBe(tilePlace.label);
     });
@@ -576,7 +576,7 @@ describe('planner app transitions', () => {
         const lines = vi.mocked(routing.calculateLine).mock.calls.length;
         button('Gravel bike').click();
         await vi.waitFor(() => expect(vi.mocked(routing.calculateLine).mock.calls.length).toBeGreaterThan(lines));
-        await vi.waitFor(() => expect(document.querySelector('.route-status')).toBeNull());
+        await vi.waitFor(() => expect(document.querySelector('.trip-bar .obc-busy')).toBeNull());
         expect(part()).not.toBeNull();
     });
 
@@ -679,10 +679,10 @@ describe('planner app transitions', () => {
         await startApp();
         button('Choose night 1').click(); await tick();
         button('Move start').click(); await tick();
-        expect(document.querySelector('.route-status')?.textContent).toContain('Calculating route');
+        expect(document.querySelector('.trip-bar .obc-busy')?.textContent).toContain('Calculating route');
         expect(document.querySelector('.night-seam h2')?.textContent).toBe('Where day 1 ends');
         finish(line);
-        await vi.waitFor(() => expect(document.querySelector('.route-status')).toBeNull());
+        await vi.waitFor(() => expect(document.querySelector('.trip-bar .obc-busy')).toBeNull());
         expect(document.querySelector('.night-seam h2')?.textContent).toBe('Where day 1 ends');
     });
 
@@ -1048,7 +1048,7 @@ describe('planner side panel', () => {
         button('Pace').click(); await tick();
         button('Fast').click(); await tick();
         document.querySelector<HTMLButtonElement>('.trip-bar .save > button')!.click();
-        await vi.waitFor(() => expect(document.querySelector('.trip-bar .save > button')?.textContent?.trim()).toBe('Saved'));
+        await vi.waitFor(() => expect(document.querySelector('.trip-bar .save > button span:not([aria-hidden="true"])')?.textContent).toBe('Saved'));
         document.querySelector<HTMLButtonElement>('.trip-bar h1 button')!.click(); await tick();
         const name = document.querySelector<HTMLInputElement>('dialog input')!;
         name.value = 'Lake round';

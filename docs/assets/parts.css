@@ -82,6 +82,10 @@
     color: var(--ink-faint);
     font-weight: 400;
 }
+/* An off key greys its name and its value. */
+.obc-two-line:is(:disabled, [aria-disabled="true"]) > :is(small, b) {
+    color: inherit;
+}
 /* A key with an icon over its name. */
 .obc-key.obc-tile {
     flex-direction: column;
@@ -125,6 +129,13 @@
 .obc-key[aria-expanded="true"] {
     background: var(--sunken);
     box-shadow: inset 0 2px 0 var(--sunken-ledge);
+    transform: translateY(2px);
+}
+/* A lamp key that is on and cannot be turned off, such as the last kind that is on, stays down. */
+.obc-key.obc-lamp[aria-pressed="true"]:is(:disabled, [aria-disabled="true"]) {
+    background: var(--sunken);
+    box-shadow: inset 0 2px 0 var(--sunken-ledge);
+    color: var(--ink);
     transform: translateY(2px);
 }
 /* An amber key that is down stays amber; its ledge closes. */

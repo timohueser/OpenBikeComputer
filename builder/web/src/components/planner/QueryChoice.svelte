@@ -1,5 +1,6 @@
-<!-- One choice of a slot of the planner search, a row with a dot, and what belongs to the choice under it once it is
-     chosen, such as the kinds under a kind. The panel decides what a press on the chosen row does. -->
+<!-- One choice of a slot of the planner search, a row of a menu with a check when it is chosen, and what belongs to the
+     choice under it once it is chosen, such as the kinds under a kind. The panel decides what a press on the chosen row
+     does. -->
 <script lang="ts">
     import type { Snippet } from 'svelte';
     import Icon from '../../lib/ui/Icon.svelte';
@@ -14,19 +15,13 @@
 </script>
 
 <div class="choice" class:on>
-    <button type="button" aria-pressed={on} {onclick}><span class="dot"></span><span class="icon"><Icon name={icon} {path} /></span><span class="label">{label}</span></button>
+    <button type="button" aria-pressed={on} {onclick}><Icon name={icon} {path} size={18} /><span class="label">{label}</span>{#if on}<Icon name="check" size={16} />{/if}</button>
     {#if on && children}<div class="under" transition:unfold>{@render children()}</div>{/if}
 </div>
 
 <style>
     .choice {
         margin: 0 -8px;
-        padding: 0 8px;
-        border-radius: 8px;
-        transition: background 120ms;
-    }
-    .choice:hover {
-        background: var(--parchment);
     }
     button {
         display: flex;
@@ -34,40 +29,31 @@
         gap: 10px;
         width: 100%;
         min-height: 36px;
-        padding: 0;
+        padding: 0 10px;
         border: 0;
+        border-radius: 3px;
         background: none;
         color: var(--ink);
-        font: 13.5px var(--sans);
+        font: 600 15px/1.3 var(--sans);
         text-align: left;
+        cursor: pointer;
+        transition: background-color var(--tint) var(--arrive);
     }
-    .dot {
+    button:hover, .on > button {
+        background: var(--tan-1);
+    }
+    button:focus-visible {
+        outline: 2px solid var(--ink);
+        outline-offset: -2px;
+    }
+    button > :global(svg) {
         flex: none;
-        width: 16px;
-        height: 16px;
-        border: 1.5px solid var(--line-strong);
-        border-radius: 50%;
-        background: var(--panel);
-        transition: border-color 120ms, box-shadow 120ms;
     }
-    button:hover .dot {
-        border-color: var(--ink-soft);
-    }
-    .on .dot {
-        border-color: var(--ink);
-        box-shadow: inset 0 0 0 4px var(--ink);
-    }
-    .icon {
-        display: flex;
-        color: var(--ink-soft);
-    }
-    .on .icon {
-        color: var(--ink);
-    }
-    .on .label {
-        font-weight: 600;
+    .label {
+        flex: 1;
+        min-width: 0;
     }
     .under {
-        padding: 0 0 10px 26px;
+        padding: 6px 10px 10px 38px;
     }
 </style>

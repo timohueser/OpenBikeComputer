@@ -30,6 +30,7 @@
 <style>
     .tabs {
         display: flex;
+        align-items: flex-end;
         gap: 3px;
     }
     button {

@@ -41,7 +41,7 @@ describe('search results', () => {
     it('gives each place the action of "Find", amber on the first where it applies, and says what an action changed with "Undo"', async () => {
         const onAct = vi.fn(), onUndo = vi.fn(), none = () => ({});
         const actions = () => [...document.querySelectorAll<HTMLButtonElement>('.result .act')]
-            .map(button => [button.getAttribute('aria-label'), button.classList.contains('primary'), button.disabled]);
+            .map(button => [button.getAttribute('aria-label'), button.classList.contains('obc-amber'), button.disabled]);
         await show([place('a', 'hotel'), place('b', 'hotel')], { action: { button: 'Add as a stop', chosen: false, check: none } });
         expect(actions()).toEqual([['Add as a stop: a', false, false], ['Add as a stop: b', false, false]]);
         // A place where the action cannot apply has it off, with the reason once, over the first such place; a place that
