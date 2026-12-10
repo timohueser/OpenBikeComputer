@@ -1256,16 +1256,6 @@ pub struct View {
 /// How many lines of the log a [`View`] gives.
 const TAIL: usize = 50;
 
-/// The progress of each layer in the status file `file` of a run; none when it cannot be read.
-pub fn progress(file: &Path) -> Vec<crate::lock::Progress> {
-    let status = fs::read(file).ok().and_then(|bytes| serde_json::from_slice::<Status>(&bytes).ok());
-    let layers = status.map(|status| status.layers).unwrap_or_default();
-    layers
-        .into_iter()
-        .map(|layer| crate::lock::Progress { layer: layer.layer, done: layer.done, total: layer.total })
-        .collect()
-}
-
 /// The status of run `id`. A run whose process ended before it finished has failed.
 pub fn status(store: &Store, id: &str) -> Result<Status, String> {
     check_id(id)?;

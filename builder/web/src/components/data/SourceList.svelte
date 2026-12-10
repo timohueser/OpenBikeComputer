@@ -21,7 +21,7 @@
             ...(row.credential_missing ? [{ tone: "missing", text: `Needs a login: ${list(row.credential?.env ?? [row.credential?.file ?? ""])}. Set it on Machine.`, href: "#/machine" }] : []),
             ...due(row, status).map((text) => ({ tone: "stale", text })),
             ...(lock === "lock" ? [{ tone: "missing", text: "A run stopped without freeing the lock." }] : []),
-            ...(lock === "preparing" ? [{ tone: "running", text: `Being prepared on ${row.prepared?.lock?.machine}.` }] : []),
+            ...(lock === "preparing" ? [{ tone: "running", text: "Being prepared." }] : []),
         ];
     }
 </script>

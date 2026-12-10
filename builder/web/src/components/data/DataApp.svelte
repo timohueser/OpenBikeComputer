@@ -2,7 +2,7 @@
     import { onMount } from "svelte";
     import { CliQuery } from "../../lib/data/query.svelte";
     import { runAt, SCREENS, screenAt } from "../../lib/data/screens";
-    import { elsewhere, free, hardware, title, type RunList, type Status } from "../../lib/data/shapes";
+    import { free, hardware, title, type RunList, type Status } from "../../lib/data/shapes";
     import { appearance, startTheme, toggleTheme } from "../../lib/theme.svelte";
     import Icon from "../../lib/ui/Icon.svelte";
     import Bake from "./Bake.svelte";
@@ -17,7 +17,6 @@
     const runs = new CliQuery<RunList>(["runs"]);
     const machine = $derived(status.output?.machine ?? null);
     const here = $derived(runs.output?.runs.filter((run) => run.state === "running" || run.state === "starting") ?? []);
-    const others = $derived(elsewhere(status.output));
     let hash = $state(location.hash);
     const screen = $derived(screenAt(hash));
     // The Bake tab opens the last bake again, also after a prepare or a run that it linked to.
@@ -30,8 +29,7 @@
     onMount(() => {
         const follow = () => (hash = location.hash);
         window.addEventListener("hashchange", follow);
-        // A run fills the store, so the free space in the header is read again each minute. A lock
-        // of another machine has a heartbeat each minute.
+        // A run fills the store, so the free space in the header is read again each minute.
         const stops = [status.poll(60_000), runs.poll(10_000)];
         return () => {
             stops.forEach((stop) => stop());
@@ -40,7 +38,7 @@
     });
 </script>
 
-<header class="site" style:background={machine?.colour}>
+<header class="site">
     <a class="brand" href="#/">
         <svg viewBox="0 0 128 128" aria-hidden="true">
             <rect width="128" height="128" rx="24" fill="#f4f2eb" />
@@ -64,16 +62,12 @@
 
 <div class="machine" aria-label="This machine">
     {#if machine}
-        <span class="here"><span class="dot" style:background={machine.colour}></span>This page runs on <b>{machine.name}</b></span>
+        <span class="here">This page runs on <b>{machine.name}</b></span>
         <span class="soft">{hardware(machine)} · store {free(machine.store_free_bytes)}</span>
         <span class="grow"></span>
         <span class="runs">
             <span class="soft">Runs here</span>
             {#each here as run (run.id)}<a class="run" href="#/runs/{run.id}"><span class="pulse"></span>{title(run.args)}</a>{:else}<span>none</span>{/each}
-        </span>
-        <span class="runs">
-            <span class="soft">Elsewhere</span>
-            {#each others as { target, holder } (holder.run)}<a class="run" href="#/runs/{holder.run}"><span class="pulse"></span>{holder.machine} · {target} · {holder.phase}</a>{:else}<span>none</span>{/each}
         </span>
     {:else}
         <span class="soft">Reading this machine…</span>
@@ -98,8 +92,7 @@
 </main>
 
 <style>
-    /* The header of the route planner, in the colour of the machine: a glance tells which machine
-       the page acts on. */
+    /* The header of the route planner. */
     .site {
         position: sticky;
         top: 0;
@@ -109,8 +102,7 @@
         gap: 28px;
         height: 48px;
         padding: 0 20px;
-        /* No machine has this grey: the header has it only until the first answer. */
-        background: #6e6c66;
+        background: #262624;
         color: #fff;
     }
     .brand {
@@ -186,13 +178,6 @@
         display: inline-flex;
         align-items: center;
         gap: 8px;
-    }
-    .dot {
-        width: 10px;
-        height: 10px;
-        border-radius: 999px;
-        background: #6e6c66;
-        box-shadow: 0 0 0 2px color-mix(in srgb, var(--ink) 12%, transparent);
     }
     .grow {
         flex-grow: 1;

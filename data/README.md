@@ -19,7 +19,6 @@ The engine that reads these files is `host/obc-data`; the products and steps are
 | `routes/` | Which layers and fields of a route source make a route. | obc-data-registry |
 | `planner.toml` | Planner options that are the same for each region. | obc-data-registry |
 | `planner-runtime.toml` | The runtime of the planner services, and the origins of a publication. | [obc-data-products](../specs/obc-data-products.md) |
-| `machines.toml` | The operator machines for the operator page. | obc-data-registry |
 | [`trailview/`](trailview/README.md) | The TrailView rules: materials, kinds, parts, regions. | its README |
 
 The guide pages are `docs/content/software/data.md` and `data-sources.md`; the second renders

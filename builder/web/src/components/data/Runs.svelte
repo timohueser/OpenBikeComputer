@@ -1,27 +1,15 @@
 <script lang="ts">
     import { command } from "../../lib/data/cli";
     import type { CliQuery } from "../../lib/data/query.svelte";
-    import { clock, elsewhere, ended, MARK, size, span, title, type Holder, type RunList, type Status } from "../../lib/data/shapes";
+    import { clock, MARK, size, span, title, type RunList, type Status } from "../../lib/data/shapes";
     import Failure from "./Failure.svelte";
     import Run from "./Run.svelte";
-    import RunElsewhere from "./RunElsewhere.svelte";
 
-    // The list of runs of this machine, a run of it, or a run of another machine that holds a lock.
+    // The list of runs of this machine, or one run.
     let { id, runs, status }: { id: string | null; runs: CliQuery<RunList>; status: CliQuery<Status> } = $props();
-
-    const others = $derived(elsewhere(status.output));
-    const away = $derived(id ? others.find(({ holder }) => holder.run === id) : undefined);
-    // When a run of another machine ends, its screen keeps its last lock.
-    let last = $state<{ target: string; holder: Holder } | undefined>();
-    $effect(() => {
-        if (away) last = away;
-    });
-    const watched = $derived(away ?? (last?.holder.run === id ? last : undefined));
 </script>
 
-{#if id && watched}
-    <RunElsewhere target={watched.target} holder={watched.holder} ended={ended(status.output, watched.target, watched.holder.run)} />
-{:else if id && (status.output || status.error)}
+{#if id && (status.output || status.error)}
     {#key id}<Run {id} status={status.output} />{/key}
 {:else if !id}
     <h1>Runs</h1>
@@ -50,12 +38,6 @@
                 </tbody>
             </table>
         </div>
-    {/if}
-    {#if others.length}
-        <h2>On other machines</h2>
-        {#each others as { target, holder } (holder.run)}
-            <p><a href="#/runs/{holder.run}">{holder.machine} · run {holder.run}</a> changes {target}, now in {holder.phase}.</p>
-        {/each}
     {/if}
 {/if}
 

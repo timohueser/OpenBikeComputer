@@ -15,10 +15,10 @@ afterEach(() => {
     document.body.replaceChildren();
 });
 
-/** A status from the example; `stale` says whether the heartbeat of the prod lock is old. */
-function status(stale: boolean): Status {
+/** A status from the example; `locked` keeps the run that holds the lock of prod. */
+function status(locked = false): Status {
     const status = structuredClone(example) as Status;
-    status.targets.find(({ target }) => target === "prod")!.lock!.stale = stale;
+    if (!locked) status.targets.find(({ target }) => target === "prod")!.lock = null;
     return status;
 }
 
@@ -35,9 +35,9 @@ function server(answer: () => Router = () => router) {
     return () => fetch.mock.calls.map(([, init]) => JSON.parse(init.body).args as string[]).filter((args) => !reads.includes(args[0]));
 }
 
-function screen(hash: string, stale: boolean, list: RunList = { runs: [] }) {
+function screen(hash: string, locked = false, list: RunList = { runs: [] }) {
     const query = new CliQuery<Status>([]);
-    query.output = status(stale);
+    query.output = status(locked);
     const runs = new CliQuery<RunList>(["runs"]);
     runs.output = list;
     const name = hash.split("/")[1];
@@ -48,7 +48,7 @@ const button = (label: string) => [...document.querySelectorAll("button")].find(
 
 it("the update opens the Bake screen with the area and the parts of the target, and the ticks as --only", async () => {
     const posted = server();
-    const { screen: target } = screen("#/local", false);
+    const { screen: target } = screen("#/local");
     const bake = () => document.querySelector<HTMLAnchorElement>('[aria-labelledby="update"] a.primary')!.getAttribute("href");
     try {
         expect(bake()).toBe("#/bake?region=freiburg&on=device,map");
@@ -63,24 +63,18 @@ it("the update opens the Bake screen with the area and the parts of the target, 
 
 it("a live run locks the update and the rollback, and only a confirm posts --yes", async () => {
     const posted = server();
-    const live = screen("#/prod", false);
+    const live = screen("#/prod", true);
     expect(document.body.textContent).toContain("Bake prod: locked");
     expect(button("Roll back to 2c91…").disabled).toBe(true);
-    expect(document.querySelector('a[href="#/runs/2026-10-12-093112"]')?.textContent).toBe("Watch the run");
+    expect(document.querySelector('a[href="#/runs/2026-10-12-093112"]')?.textContent).toBe("Follow it");
     await unmount(live.screen);
 
-    const { screen: target } = screen("#/prod", true);
+    const { screen: target } = screen("#/prod");
     try {
         const rollback = example.targets.find(({ target }) => target === "prod")!.release!.rollback!.id;
         button("Roll back to 2c91…").click();
         await vi.waitFor(() => expect(document.body.textContent).toContain("The router still runs 2c91"));
-        button("Take over the lock…").click();
-        flushSync();
         expect(posted()).toEqual([]);
-        button("Take over the lock").click();
-        await vi.waitFor(() => expect(posted()).toEqual([["unlock", "prod", "--from", "hetzner-bake-1", "--yes"]]));
-        button("Roll back to 2c91…").click();
-        flushSync();
         button("Roll back now").click();
         await vi.waitFor(() => expect(posted().at(-1)).toEqual(["rollback", "prod", "--expect", rollback, "--yes"]));
     } finally {
@@ -91,7 +85,7 @@ it("a live run locks the update and the rollback, and only a confirm posts --yes
 it("a run whose process died does not lock the target, and its card links to the run", async () => {
     server();
     const query = new CliQuery<Status>([]);
-    query.output = status(false);
+    query.output = status(true);
     query.output.targets.find(({ target }) => target === "prod")!.lock!.died = true;
     const runs = new CliQuery<RunList>(["runs"]);
     runs.output = { runs: [] };
@@ -108,7 +102,7 @@ it("a run whose process died does not lock the target, and its card links to the
 
 it("the coverage colours the leaves of the chosen tiled layer by their state", async () => {
     server();
-    const { screen: target } = screen("#/prod", false);
+    const { screen: target } = screen("#/prod");
     const strokes = (color: string) => document.querySelectorAll(`.leaflet-overlay-pane path[stroke="${color}"]`).length;
     try {
         await vi.waitFor(() => expect(strokes("var(--ready)")).toBe(6));
@@ -126,7 +120,7 @@ it("a rollback waits for the router, and the confirm asks the router again", asy
     const reason = "not ready: the search service stopped: exit status 1";
     let answer: Router = { ...router, rollback: { ...router.rollback, reason } };
     server(() => answer);
-    const { screen: target } = screen("#/prod", true);
+    const { screen: target } = screen("#/prod");
     try {
         await vi.waitFor(() => expect(document.body.textContent).toContain("Router · serves 7f3a"));
         button("Roll back to 2c91…").click();
@@ -144,7 +138,7 @@ it("a rollback waits for the router, and the confirm asks the router again", asy
 
 it("Serve starts serve as a run, shows how each app opens the target, and stops that run", async () => {
     const posted = server();
-    const idle = screen("#/local", false);
+    const idle = screen("#/local");
     expect(document.body.textContent).toMatch(/made on laptop, [^·]+ · OSM 2026-10-05/);
     button("Serve local").click();
     await vi.waitFor(() => expect(posted()).toEqual([["serve", "local", "--detach"]]));

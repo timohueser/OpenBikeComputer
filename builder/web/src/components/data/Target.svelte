@@ -22,7 +22,7 @@
     const lock = $derived(target?.lock ?? null);
     // A live run holds the lock: an update or a rollback is refused until it ends. The next update
     // takes over the lock of a run whose process died.
-    const locked = $derived(lock && !lock.stale && !lock.died ? `run ${lock.run} on ${lock.machine}` : null);
+    const locked = $derived(lock && !lock.died ? `run ${lock.run}` : null);
     const stale = $derived(target?.layers?.filter((layer) => layer.state === "stale") ?? []);
     // The page asks before it runs a command that changes an R2 target, so it sends `--yes`.
     const yes = $derived(target?.kind === "r2" ? ["--yes"] : []);
@@ -59,7 +59,7 @@
         }),
     );
 
-    let asking = $state<"rollback" | "forward" | "unlock" | null>(null);
+    let asking = $state<"rollback" | "forward" | null>(null);
     // The banner after a change stays while the target is as before the change or as after it.
     const now = $derived(target ? `${target.release?.serving.id ?? ""}|${lock?.run ?? ""}` : "");
     let done = $state<{ text: string; before: string; after: string; forward: string | null } | null>(null);
@@ -120,37 +120,9 @@
     {/if}
 
     {#if lock?.died}
-        <section class="card lock" aria-labelledby="lock">
-            <h2 id="lock">Run {lock.run} ended without freeing the lock</h2>
-            <p>
-                Its process ended in phase {lock.phase}; the last heartbeat was {when(lock.heartbeat)}. The next update of {name} takes the
-                lock over and reuses what the run built.
-            </p>
-            <a href="#/runs/{lock.run}">Open the run</a>
-        </section>
+        <p class="missing">Run {lock.run} ended without freeing the lock of {name}. The next update takes it over. <a href="#/runs/{lock.run}">Open the run</a></p>
     {:else if lock}
-        <section class="card lock" aria-labelledby="lock">
-            <h2 id="lock">{lock.machine} is updating {name}</h2>
-            <p>Run {lock.run} · phase {lock.phase}{lock.waiting ? `: ${lock.waiting}` : ""} · last heartbeat {clock(lock.heartbeat)}</p>
-            {#if !lock.stale}
-                <p>One machine updates a target at a time. You can update or roll back {name} when this run ends, or watch it now.</p>
-                <a class="primary" href="#/runs/{lock.run}">Watch the run</a>
-            {:else if asking === "unlock"}
-                {@render confirm(
-                    `Take over the ${name} lock from ${lock.machine}?`,
-                    [
-                        `If that run still runs, it sees that it lost the lock before it switches ${name}, and stops. ${name} never gets two updates at once.`,
-                        `Its finished layers stay on ${lock.machine}.`,
-                    ],
-                    "Take over the lock",
-                    ["unlock", name, "--from", lock.machine, "--yes"],
-                    () => changed(`The ${name} lock is free.`, `${target.release?.serving.id ?? ""}|`),
-                )}
-            {:else}
-                <p class="missing">No heartbeat since {when(lock.heartbeat)}: the run likely ended without freeing the lock. Open {lock.machine} first.</p>
-                <button type="button" onclick={() => (asking = "unlock")}>Take over the lock…</button>
-            {/if}
-        </section>
+        <p class="running">Run {lock.run} changes {name} now; an update or a roll back waits for it. <a href="#/runs/{lock.run}">Follow it</a></p>
     {/if}
 
     {#if target.layers}
@@ -293,7 +265,6 @@
         flex-direction: column;
         gap: 16px;
     }
-    .lock,
     .done {
         border: 1px solid var(--ink-faint);
     }
