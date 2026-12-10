@@ -22,19 +22,16 @@
     } = $props();
 
     const steps = $derived(accessSteps(row, place));
-    const grade = $derived(hikeGrade(row));
+    const tags = $derived([SHAPE_WORDS[row.shape].tag, hikeGrade(row), 'made' in row.record && 'Ours'].filter(tag => !!tag));
 </script>
 
 <RouteRow name={item.name} {current} line={item.id} {onclick} figures={hikeFigures(row)}>
     {#snippet picture()}<SignedPicture {item} {oncover} row />{/snippet}
     <!-- The line of the tags, as the one of `RouteRow`, with the way there after them. -->
     <span class="line tags">
-        <span class="obc-tag">{SHAPE_WORDS[row.shape].tag}</span>
-        {#if grade}<span class="obc-tag">{grade}</span>{/if}
-        {#if 'made' in row.record}<span class="obc-tag">Ours</span>{/if}
-        {#each steps as step, i (i)}
-            <span class="step">{#if step.park}<span class="park" aria-hidden="true">P</span>{:else if step.icon}<Icon name={step.icon} size={15} />{/if}{step.text}</span>
-        {/each}
+        {#each tags as tag, i (i)}{i ? ' ' : ''}<span class="obc-tag">{tag}</span>{/each}{#each steps as step, i (i)}{' '}<span class="step">
+            {#if step.park}<span class="park" aria-hidden="true">P</span>{:else if step.icon}<Icon name={step.icon} size={15} />{/if}{step.text}
+        </span>{/each}
     </span>
     {#if nice.length}
         <span class="line ticks">

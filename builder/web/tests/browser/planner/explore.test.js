@@ -36,8 +36,8 @@ test('the Explore page searches the day hikes of the map view, plans one and com
   await page.getByRole('option', { name: /^Freiburg/ }).click();
   // The least paved first; the long route is no row, the bike routes are not for hiking, and the stage is there and back.
   await expect(list.getByRole('heading')).toHaveText('2 hikes');
-  await expect(rows).toHaveText([/^\s*Schlossberg loop\s*1\.2km 150m up\s*Loop T2\s*PLarge car park\s*$/,
-    /^\s*Westweg 2\s*5\.0km 100m up 2:50h\s*There and back T1\s*No car park\s*$/]);
+  await expect(rows).toHaveText([/^\s*Schlossberg loop\s*1\.2\skm 150\sm up\s*Loop T2\s*PLarge car park\s*$/,
+    /^\s*Westweg 2\s*5\.0\skm 100\sm up 2:50\sh\s*There and back T1\s*No car park\s*$/]);
   // "Sort by" orders the rows and marks its order.
   await list.getByRole('button', { name: 'Sort by: Best match' }).click();
   await page.getByRole('button', { name: 'Climb' }).click();
