@@ -12,7 +12,7 @@ use crate::{functions, python};
 /// which the downloads and search services check: a change of either file format changes it, and
 /// `INDEX_FORMAT` of `tools/planner_runtime.py` and `GRID` of `planner/search/installation.mjs`.
 pub static PLANNER_INDEX: Layer =
-    Layer { revision: 3, ..whole("planner/index", 5, &[&WEB_PLANNER, &IOS, &SEARCH_SERVICE, &DOWNLOADS_SERVICE]) };
+    Layer { revision: 4, ..whole("planner/index", 5, &[&WEB_PLANNER, &IOS, &SEARCH_SERVICE, &DOWNLOADS_SERVICE]) };
 
 /// A map's transport objects and its small index ship; the index is input to the offline catalog too.
 /// With `archive`, the grid reads only `<archive>.pmtiles` of a step that writes more than one.

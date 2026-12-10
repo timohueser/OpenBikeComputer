@@ -24,11 +24,10 @@ class PlannerGridOffline(unittest.TestCase):
         self.assertEqual(catalog["shared"]["maps/assets/fonts/Sans/0-255.pbf"], "offline/fonts/Sans.pbf")
         shared = {"maps/tiles/places/0-0-0.pmtiles", "maps/tiles/overlays/6-33-22.pmtiles"}
         west, east = cells["9-267-177"], cells["9-268-177"]
-        # Terrain adds a ring of tiles; the zoom 13 terrain is TrailView's only.
+        # Terrain takes no ring of neighbours; the zoom 13 terrain is TrailView's only.
         self.assertEqual(set(west["packs"]), {*shared, "maps/tiles/basemap/9-267-177.pmtiles",
                                               "maps/tiles/terrain/9-267-177.pmtiles"})
-        self.assertEqual(set(east["packs"]), {*shared, "maps/tiles/basemap/9-268-177.pmtiles",
-                                              "maps/tiles/terrain/9-267-177.pmtiles", "maps/tiles/terrain/9-269-177.pmtiles"})
+        self.assertEqual(set(east["packs"]), {*shared, "maps/tiles/basemap/9-268-177.pmtiles"})
         self.assertEqual(west["packs"]["maps/tiles/basemap/9-267-177.pmtiles"],
                          indexes["basemap"]["files"]["maps/tiles/basemap/9-267-177.pmtiles"])
         self.assertEqual(set(west), {"format", "id", "bounds", "files", "packs"})
@@ -40,12 +39,11 @@ class PlannerGridOffline(unittest.TestCase):
         # Each zoom of the sparse set has fewer packs than a window has tiles.
         for tiles in (every, every[::7]):
             packs = {}
-            for kind in ("basemap", "terrain"):
-                for z, x, y in tiles:
-                    packs.setdefault((kind, z), {})[x, y] = f"{kind}/{z}-{x}-{y}"
+            for z, x, y in tiles:
+                packs.setdefault(("basemap", z), {})[x, y] = f"{z}-{x}-{y}"
             for box in ([7.8, 48.0, 8.4, 48.4], [179.5, -10, 180, 10], [-180, -85, -179, 85], [-180, -85, 180, 85]):
-                expected = {name for (kind, z), found in packs.items() for (x, y), name in found.items()
-                            if archive.selected((z, x, y), box, terrain=kind == "terrain")}
+                expected = {name for (_, z), found in packs.items() for (x, y), name in found.items()
+                            if archive.selected((z, x, y), box)}
                 self.assertEqual(set(grid_offline.selected(packs, box)), expected, box)
 
 
