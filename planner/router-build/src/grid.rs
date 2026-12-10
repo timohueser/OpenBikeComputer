@@ -75,6 +75,24 @@ pub fn touched(a: P, b: P, zoom: u32) -> impl Iterator<Item = (u32, u32)> {
     range(ax, bx).flat_map(move |x| range(ay, by).map(move |y| (x as u32, y as u32)))
 }
 
+/// The blocks `x * 512 + y` of [`ZOOM`] that each segment of `line` touches or comes nearer to
+/// than `buffer` blocks, by the box of the segment.
+pub fn blocks(line: &[P], buffer: f64) -> BTreeSet<i64> {
+    let last = (1i64 << ZOOM) - 1;
+    let tile = |p: &P| mercator(f64::from(p[0]) * 1e-6, f64::from(p[1]) * 1e-6, ZOOM);
+    let range = |a: f64, b: f64| {
+        ((a.min(b) - buffer).floor() as i64).clamp(0, last)..=((a.max(b) + buffer).floor() as i64).clamp(0, last)
+    };
+    let mut blocks = BTreeSet::new();
+    for pair in line.windows(2) {
+        let ((ax, ay), (bx, by)) = (tile(&pair[0]), tile(&pair[1]));
+        for x in range(ax, bx) {
+            blocks.extend(range(ay, by).map(|y| x * 512 + y));
+        }
+    }
+    blocks
+}
+
 /// The pieces of a line in each tile at `zoom`: the runs of its segments that touch the tile, so
 /// the segment that crosses a tile edge ends the piece on one side and starts the one on the other.
 fn pieces(line: &[P], zoom: u32) -> BTreeMap<String, Vec<Vec<P>>> {
