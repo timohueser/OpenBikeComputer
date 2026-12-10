@@ -251,22 +251,53 @@ def build_gnss_test(pcb, fine, active, chosen=None):
     return fdtd, ports
 
 
-def best_tuning(freqs, z_antenna, share):
+def part_impedance(kind, value, w, coil_q, cap_q):
+    """A coil ("L") or capacitor ("C") with a loss resistance of its reactance over its quality."""
+    reactance = w * value if kind == "L" else -1 / (w * value)
+    return abs(reactance) / (coil_q if kind == "L" else cap_q) + 1j * reactance
+
+
+def with_tuning(freqs, z_antenna, share, tuning, coil_q=np.inf, cap_q=np.inf):
+    """The reflection at the feed and the efficiency with the parts of `tuning`, listed from
+    the antenna outwards as ("C across", farad) or ("L in line", henry). Each part passes on
+    the share of its power that its own loss leaves."""
+    w = 2 * np.pi * freqs
+    z, passed = z_antenna, share
+    for kind, value in tuning:
+        own = part_impedance(kind[0], value, w, coil_q, cap_q)
+        if kind.endswith("across"):
+            after = 1 / (1 / z + 1 / own)
+            passed = passed * np.real(1 / z) / np.real(1 / after)
+        else:
+            after = z + own
+            passed = passed * np.real(z) / np.real(after)
+        z = after
+    s11 = (z - common.Z0) / (z + common.Z0)
+    return s11, (1 - np.abs(s11) ** 2) * passed
+
+
+def best_tuning(freqs, z_antenna, share, coil_q=np.inf, cap_q=np.inf):
     """The parts for the board's four tuning places (from the antenna outwards: across the
     feed, in the feed, across, in the feed) that give the highest product of the efficiencies
-    in the two GNSS bands, with parts that lose nothing. `share` is what the antenna radiates
-    of the power that gets past the tuning parts."""
+    in the two GNSS bands. `share` is what the antenna radiates of the power that reaches it.
+    Without `coil_q` and `cap_q` the parts lose nothing."""
     in_bands = [(freqs >= lo) & (freqs <= hi) for lo, hi in GNSS_BANDS.values()]
     pick = np.any(in_bands, axis=0)
-    w = 2 * np.pi * freqs[pick]
+    w, z0 = 2 * np.pi * freqs[pick], z_antenna[pick]
     kinds = [None] + [("C", c) for c in CAPACITORS] + [("L", coil) for coil in COILS]
-    across = np.array([0 * w] + [1j * w * v if k == "C" else 1 / (1j * w * v) for k, v in kinds[1:]])   # admittances
-    in_line = np.array([0 * w] + [1 / (1j * w * v) if k == "C" else 1j * w * v for k, v in kinds[1:]])  # impedances
+    parts = np.array([part_impedance(k, v, w, coil_q, cap_q) for k, v in kinds[1:]])
+    across = np.concatenate([[0 * w], 1 / parts])       # admittances; none first
+    in_line = np.concatenate([[0 * w], parts])          # impedances
     best = (-1.0, ())
-    for first, start in enumerate(1 / z_antenna[pick] + across):
-        z = 1 / start + in_line[:, None, None, :]
-        z = 1 / (1 / z + across[None, :, None, :]) + in_line[None, None, :, :]
-        efficiency = (1 - np.abs((z - common.Z0) / (z + common.Z0)) ** 2) * share[pick]
+    for first, y1 in enumerate(1 / z0 + across):
+        passed = np.real(1 / z0) / np.real(y1)
+        z2 = 1 / y1 + in_line[:, None, None, :]
+        passed = passed * np.real(1 / y1) / np.real(z2)
+        y3 = 1 / z2 + across[None, :, None, :]
+        passed = passed * np.real(1 / z2) / np.real(y3)
+        z4 = 1 / y3 + in_line[None, None, :, :]
+        passed = passed * np.real(1 / y3) / np.real(z4)
+        efficiency = (1 - np.abs((z4 - common.Z0) / (z4 + common.Z0)) ** 2) * passed * share[pick]
         both = np.prod([efficiency[..., band[pick]].mean(axis=-1) for band in in_bands], axis=0)
         if both.max() > best[0]:
             best = (both.max(), (first, *np.unravel_index(np.argmax(both), both.shape)))
