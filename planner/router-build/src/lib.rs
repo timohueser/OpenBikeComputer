@@ -455,13 +455,16 @@ impl Roads {
         }
         // `osm::emit` pushes the two directions of a way one after the other. A road whose shape is
         // the reverse of the shape of the road before it in the bucket, which is no twin itself,
-        // takes the points of that road reversed: the heights of a road are sampled once.
+        // takes the points of that road reversed (`terrain::sample`): the heights of a road are
+        // sampled once. A shape that is its own reverse is sampled on its own.
         let structure = bucket.structure.values();
         let mut twins = vec![false; bucket.len()];
         for old in 1..bucket.len() {
+            let (shape, before) = (bucket.shape(old), bucket.shape(old - 1));
             twins[old] = !twins[old - 1]
                 && structure[old] == structure[old - 1]
-                && bucket.shape(old).iter().eq(bucket.shape(old - 1).iter().rev());
+                && shape.iter().eq(before.iter().rev())
+                && !shape.iter().eq(before.iter());
         }
         // Visit the roads by the GLO-30 square of their first point, then by fine cell, so the
         // terrain keeps only a few squares decoded. All cores sample a batch of one square.
