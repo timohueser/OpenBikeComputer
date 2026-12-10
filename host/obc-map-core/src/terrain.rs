@@ -7,7 +7,9 @@
 //!
 //! `--terrain` may name a single container or a directory, which is scanned recursively for
 //! `*.obcd`. Nothing here parses a path into cell indices: a container states its own rectangle in
-//! its header, so any directory layout keeps working.
+//! its header, so any directory layout keeps working. A published cell (OBCT §11) is opened as the
+//! native container of its own samples, written to an anonymous temporary file, so the bake reads
+//! it with the device's reader and holds none of it in memory.
 //!
 //! [`TerrainSet`] is immutable and `Sync`; a [`TerrainSampler`] borrows it and is the `&mut` thing
 //! an [`ElevationSource`] must be. The cell cutter builds one sampler per cell inside its rayon map,
@@ -69,7 +71,7 @@ impl TerrainSet {
 
         let mut files = Vec::with_capacity(paths.len());
         for path in paths {
-            let src = open_obct(&path)?;
+            let src = open_terrain(&path)?;
             let (bbox, posting_log2) = {
                 // Parse once for validation and for the rectangle. The reader is rebuilt per sampler
                 // — it borrows the source, and a sampler is what owns the tile caches.
@@ -193,6 +195,37 @@ fn collect_obcd(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// An OBCT file open for the packer: the container itself, or the native container a published cell
+/// stands for, in an anonymous temporary file.
+fn open_terrain(path: &Path) -> Result<FileSource, String> {
+    use std::io::Write;
+
+    let src = open_obct(path)?;
+    let mut prefix = [0u8; obc_formats::obct::HDR_VERSION + 1];
+    if src.read_at(0, &mut prefix).is_err() || prefix[obc_formats::obct::HDR_VERSION] != obc_formats::obct::CELL_VERSION
+    {
+        return Ok(src);
+    }
+    let fail = |e: String| format!("--terrain {}: {e}", path.display());
+    let native = native_container(&std::fs::read(path).map_err(|e| fail(e.to_string()))?).map_err(fail)?;
+    let mut file = tempfile::tempfile().map_err(|e| fail(e.to_string()))?;
+    file.write_all(&native).map_err(|e| fail(e.to_string()))?;
+    FileSource::from_file(file).map_err(|e| fail(e.to_string()))
+}
+
+/// The native `1 × 1` container of a published cell's own heights (OBCT §11), which the device's
+/// reader samples as it samples any other container.
+pub fn native_container(published: &[u8]) -> Result<Vec<u8>, String> {
+    use obc_dem::container::{CellRect, ShardWriter};
+
+    let cell = obc_dem::published::PublishedCell::decode(published)?;
+    let h = cell.header;
+    let rect = CellRect { min_i: h.ci, min_j: h.cj, rows: 1, cols: 1 };
+    let mut writer = ShardWriter::new(std::io::Cursor::new(Vec::new()), h.posting_log2, h.cell_log2, rect)?;
+    writer.push(Some(&cell.native_block()))?;
+    Ok(writer.finish()?.into_inner())
 }
 
 /// An OBCT container open for the packer.

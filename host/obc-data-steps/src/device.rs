@@ -46,7 +46,7 @@ pub const TILE_LIST: &str = "copernicus-glo-30-tiles";
 pub static DEVICE_TERRAIN: Layer = Layer {
     name: "device/terrain",
     shape: obc_data::engine::Shape::Tiled,
-    format: obct::SURFACE_VERSION as u32,
+    format: obct::CELL_VERSION as u32,
     revision: 2,
     readers: &[&readers::DEVICE, &readers::MAP_BUILDER],
     cache: false,

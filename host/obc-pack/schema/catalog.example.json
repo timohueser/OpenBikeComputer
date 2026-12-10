@@ -267,7 +267,7 @@
       "terrain": {
         "cell_count": 2,
         "known_empty_count": 1,
-        "bytes": 1096
+        "bytes": 1188
       },
       "cells_url": "https://maps.example.org/catalog/regions/europe/switzerland/cells.a827ca0bb8a084a9fcc876c9d4bb03496c60401318151f8f6733ac4b34920fed.json",
       "cells_bytes": 490,
@@ -326,7 +326,7 @@
       "terrain": {
         "cell_count": 1,
         "known_empty_count": 0,
-        "bytes": 548
+        "bytes": 594
       },
       "cells_url": "https://maps.example.org/catalog/regions/europe/switzerland/basel-stadt/cells.f916ccd5d2b61503f8096da63dff999a52fa0268c7dc581176313809ccf688fe.json",
       "cells_bytes": 392,
@@ -389,8 +389,8 @@
       "cell_count": 2,
       "known_empty_count": 1,
       "bytes": 832,
-      "sha256": "dee5e2631ac32825453c2225982b09013edd9db565ef63fbe0ac4a998afa8495",
-      "url": "https://maps.example.org/catalog/cells/terrain/index.dee5e2631ac32825453c2225982b09013edd9db565ef63fbe0ac4a998afa8495.json"
+      "sha256": "7fdfa63debbb30085651bb0803dc76ee6b05c06f4adb55acfb7c6b9692653cdc",
+      "url": "https://maps.example.org/catalog/cells/terrain/index.7fdfa63debbb30085651bb0803dc76ee6b05c06f4adb55acfb7c6b9692653cdc.json"
     }
   }
 }

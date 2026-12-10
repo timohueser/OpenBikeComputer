@@ -166,7 +166,7 @@ fn terrain_window(map: &[u8]) -> Option<&[u8]> {
 }
 
 /// The region the assembler spliced into the map's tail is a legal terrain container whose directory
-/// places every downloaded cell's block verbatim, and whose one unpublished square is the `0`
+/// places every downloaded cell's rebuilt block, and whose one unpublished square is the `0`
 /// sentinel.
 #[test]
 fn the_terrain_region_places_every_published_cell_and_leaves_the_void_absent() {
@@ -184,9 +184,8 @@ fn the_terrain_region_places_every_published_cell_and_leaves_the_void_absent() {
     assert_eq!(dir.iter().filter(|&&e| e == 0).count(), 1, "exactly one canonically void square (OBCC §13.6)");
     assert_eq!(dir[3], 0, "…and it is the rectangle's last slot");
 
-    // Every present block is byte-for-byte the block of the published cell it came from. The block
-    // offsets are region-relative, which makes the spliced raster the same container the bakery
-    // publishes rather than one patched for its position.
+    // Every present block is byte-for-byte the block rebuilt from the published cell it came from
+    // (OBCT §11.3), at a region-relative offset.
     for cell in terrain_cells() {
         let (i, j) = {
             let mut parts = cell.id.split('/').skip(1);
@@ -195,8 +194,8 @@ fn the_terrain_region_places_every_published_cell_and_leaves_the_void_absent() {
         let slot = (i - 602) as usize * 2 + (j - 526) as usize;
         let at = dir[slot] as usize;
         assert!(at != 0, "cell {} was published and must be present", cell.id);
-        let from = le32(&cell.bytes, 32);
-        assert_eq!(&region[at..at + BLOCK], &cell.bytes[from..from + BLOCK], "cell {}'s block moved", cell.id);
+        let block = obc_dem::published::PublishedCell::decode(&cell.bytes).expect("a published cell").surface_block();
+        assert_eq!(&region[at..at + BLOCK], &block[..], "cell {}'s block moved", cell.id);
     }
 
     // A header, directory and cross-cell index padded to two 512-byte blocks, then 3 indexed cell
@@ -232,7 +231,7 @@ fn a_selection_with_no_terrain_is_the_map_it_always_was() {
 #[test]
 fn a_terrain_cell_that_fails_its_catalog_digest_aborts_the_assembly() {
     let mut cells = terrain_cells();
-    cells[0].bytes[64] ^= 0xFF; // one sample, deep inside the block
+    cells[0].bytes[64] ^= 0xFF; // one height of the published cell
     let e = assemble_everything(
         self::cells(),
         Vec::new(),

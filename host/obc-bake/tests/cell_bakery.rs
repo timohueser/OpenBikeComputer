@@ -686,19 +686,17 @@ impl TerrainCutter for FakeDem {
     }
 
     fn bake_cell(&self, ci: u32, cj: u32, posting_log2: u8, cell_log2: u8) -> Result<TerrainCell, String> {
-        let len = obc_formats::obct::cell_block_len(posting_log2, cell_log2).expect("a pairing OBCT permits") as usize;
+        let stride = (1usize << (cell_log2 - posting_log2)) + 1;
         let width = obc_map_core::grid::id_width(u32::from(cell_log2));
         let id = format!("{cell_log2}/{ci:0width$}/{cj:0width$}");
         if id == TERRAIN_OCEAN {
             return Ok(TerrainCell::default());
         }
-        // A plausible little surface: whole metres, little-endian, never the NODATA sentinel.
+        // A plausible little surface: whole metres, never the NODATA sentinel.
+        let heights = (0..stride * stride).map(|k| ((k as i16) % 700) + i16::from(self.fill)).collect();
+        let header = obc_dem::published::CellHeader { ci, cj, posting_log2, cell_log2 };
         Ok(TerrainCell {
-            block: Some(
-                (0..len / 2)
-                    .flat_map(|k| (((k as i16) % 700) + i16::from(self.fill)).to_le_bytes())
-                    .collect::<Vec<u8>>(),
-            ),
+            block: Some(obc_dem::published::PublishedCell { header, heights }.encode()),
             reference_sources: self.reference.iter().map(|r| r.key.clone()).collect(),
             short_reference: self.short,
         })

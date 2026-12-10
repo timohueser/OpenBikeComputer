@@ -92,8 +92,8 @@ pub fn fixture_dir() -> PathBuf {
 }
 
 // The fixture's terrain store keeps the real `2^19` cell, so the assembly rectangle is 2 x 2
-// squares, but coarsens the posting to `2^14`: at the real `2^9` posting one cell would be 3 MiB of
-// raster. Both are header data, so the pairing is legal, and at 3,584 bytes a cell block the tree
+// squares, but coarsens the posting to `2^14`: at the real `2^9` posting one cell would be 2 MiB of
+// heights. Both are header data, so the pairing is legal, and at 33 × 33 heights a cell the tree
 // still exercises tile addressing, the cross-cell seam and a hole.
 
 /// The store's lattice, as the catalog's terrain block would state it.
@@ -119,23 +119,17 @@ fn t_height(ci: u32, cj: u32) -> impl Fn(u32, u32) -> i16 {
     }
 }
 
-/// The published cell of one square: the indexed block of `t_height`, in a 1 x 1 container.
+/// The published cell of one square (OBCT §11): the heights of `t_height`.
 fn published_cell(ci: u32, cj: u32) -> Vec<u8> {
-    use obc_dem::container::{CellRect, ShardWriter};
-
     let height = t_height(ci, cj);
     let base = |c: u32| i64::from(obc_formats::obct::GRID_ORIGIN) + (i64::from(c) << T_CELL_LOG2);
     let (lat0, lon0) = (base(ci), base(cj));
-    let block = obc_dem::surface::bake_cell(ci, cj, T_POSTING_LOG2, T_CELL_LOG2, |lat, lon| {
+    obc_dem::published::PublishedCell::sample(ci, cj, T_POSTING_LOG2, T_CELL_LOG2, |lat, lon| {
         height(((i64::from(lat) - lat0) >> T_POSTING_LOG2) as u32, ((i64::from(lon) - lon0) >> T_POSTING_LOG2) as u32)
     })
     .expect("a legal pairing")
-    .expect("the plane has heights");
-    let rect = CellRect { min_i: ci, min_j: cj, rows: 1, cols: 1 };
-    let mut w = ShardWriter::with_surface(std::io::Cursor::new(Vec::new()), T_POSTING_LOG2, T_CELL_LOG2, rect, true)
-        .expect("a legal 1 x 1 container");
-    w.push(Some(&block)).expect("one block");
-    w.finish().expect("finish").into_inner()
+    .expect("the plane has heights")
+    .encode()
 }
 
 /// Write `tests/fixture/terrain/<i>/<j>.obcd` plus the `terrain.json` sidecar the CLI's `--terrain`
@@ -151,7 +145,6 @@ fn regenerate_terrain(dir: &Path) {
             if (ci, cj) == T_ABSENT {
                 continue; // canonically void: no object at all
             }
-            // A published cell, as the bake writes it: a 1 x 1 indexed container at its own square.
             let bytes = published_cell(ci, cj);
             let rel = format!("terrain/{ci:04}/{cj:04}.obcd");
             let path = dir.join(&rel);

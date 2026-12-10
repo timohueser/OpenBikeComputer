@@ -20,6 +20,7 @@ use obc_formats::obct::{
 use crate::container::{CellRect, ShardWriter};
 use crate::crest::{CellLift, LiftMap, LiftTally};
 use crate::geotiff::DemMosaic;
+use crate::published::PublishedCell;
 use crate::reference::ReferenceArchive;
 use crate::BboxUdeg;
 
@@ -142,7 +143,7 @@ pub fn bake_cell(
 /// The height every baker reads: the mosaic as the lattice sees it, raised by a cell's lifts.
 ///
 /// Boxed rather than generic because there are two bakers over it — the native [`bake_cell`] here
-/// and `surface::bake_cell`, which the production bakery drives — and this is the one place the
+/// and [`published_cell`], which the production bakery drives — and this is the one place the
 /// composition is written. A second copy of `lift.apply(native)` is the first place the published
 /// surface and the one a shard carries could stop being the same surface.
 pub fn lifted_sampler<'a>(mosaic: &'a DemMosaic, lift: Option<&'a LiftMap>) -> Box<dyn FnMut(i32, i32) -> i16 + 'a> {
@@ -214,8 +215,8 @@ pub fn cell_lift(
     }
 }
 
-/// One terrain cell as a catalog publishes it: the surface block over `mosaic`, raised by the crest
-/// lifts of `reference`, or `None` when the cell has no height at all; and the lift it used.
+/// One terrain cell as a catalog publishes it (OBCT §11): the heights over `mosaic`, raised by the
+/// crest lifts of `reference`, or `None` when the cell owns no height; and the lift it used.
 ///
 /// `obc-bake terrain` and the terrain step of `obc data` both bake a published cell here, so the two
 /// write the same bytes for the same tiles.
@@ -226,11 +227,10 @@ pub fn published_cell(
     posting_log2: u8,
     cell_log2: u8,
     reference: Option<&ReferenceArchive>,
-) -> Result<(Option<Vec<u8>>, CellLift), String> {
+) -> Result<(Option<PublishedCell>, CellLift), String> {
     let lift = cell_lift(mosaic, ci, cj, posting_log2, cell_log2, reference)?;
     let height = lifted_sampler(mosaic, lift.map.as_ref());
-    let block = crate::surface::bake_cell(ci, cj, posting_log2, cell_log2, height)?;
-    Ok((block, lift))
+    Ok((PublishedCell::sample(ci, cj, posting_log2, cell_log2, height)?, lift))
 }
 
 /// Fold one cell's lift outcome into the run's report: its tally, its attribution and the tiles the
@@ -298,41 +298,18 @@ pub fn cell_file_name(cell_log2: u8, ci: u32, cj: u32) -> String {
     format!("{cell_log2}_{ci:0width$}_{cj:0width$}.obcd", width = width)
 }
 
-/// Write one already-baked cell block as a 1 × 1 container at `path` — the published terrain-cell
-/// shape.
-///
-/// Split out of [`bake_cells`] so a caller that owns its own naming can still write the one
-/// container this crate writes. The bakery is that caller: a catalog lays its objects out as
-/// `cells/terrain/<i>/<j>.obcd` rather than in one flat directory, and a second writer is the first
-/// place the published cell and the assembled shard could drift apart.
-pub fn write_cell_file(
-    path: &std::path::Path,
-    posting_log2: u8,
-    cell_log2: u8,
-    ci: u32,
-    cj: u32,
-    block: &[u8],
-) -> Result<(), String> {
+/// Write a published cell's bytes at `path`, creating its directory.
+pub fn write_cell_file(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
-    let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut writer = ShardWriter::with_surface(
-        std::io::BufWriter::new(file),
-        posting_log2,
-        cell_log2,
-        CellRect { min_i: ci, min_j: cj, rows: 1, cols: 1 },
-        crate::surface::is_surface_block(posting_log2, cell_log2, block.len()),
-    )?;
-    writer.push(Some(block))?;
-    writer.finish()?;
-    Ok(())
+    std::fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Bake every cell the box selects into one file each — the terrain cells a bakery publishes and a
-/// catalog names, each a container whose rectangle is 1 × 1.
+/// Bake every cell the box selects into one published cell each (OBCT §11), named by its catalog
+/// id: what `obc pack --terrain` and the assembler read.
 ///
-/// A cell with no data at all is not written: there is no object to publish, and the catalog's
+/// A cell that owns no height is not written: there is no object to publish, and the catalog's
 /// known-empty runs are the right place to say so.
 pub fn bake_cells(
     mosaic: &DemMosaic,
@@ -348,17 +325,15 @@ pub fn bake_cells(
     let mut report = BakeReport { cells_total: total, samples_total: total * per_cell, ..BakeReport::default() };
 
     for (index, (ci, cj)) in rect.cells().enumerate() {
-        let lift = cell_lift(mosaic, ci, cj, params.posting_log2, params.cell_log2, reference)?;
-        let block = bake_cell(mosaic, ci, cj, params.posting_log2, params.cell_log2, lift.map.as_ref());
+        let (cell, lift) = published_cell(mosaic, ci, cj, params.posting_log2, params.cell_log2, reference)?;
         let lifted = lift.map.as_ref().map_or(0, |map| map.tally().nodes);
         record(&mut report, &lift);
-        let written = block.is_some();
-        match block {
-            Some(bytes) => {
+        let written = cell.is_some();
+        match cell {
+            Some(cell) => {
                 report.cells_written += 1;
-                report.samples_nodata += nodata_in(&bytes);
-                let path = dir.join(cell_file_name(params.cell_log2, ci, cj));
-                write_cell_file(&path, params.posting_log2, params.cell_log2, ci, cj, &bytes)?;
+                report.samples_nodata += nodata_in(&cell.native_block());
+                write_cell_file(&dir.join(cell_file_name(params.cell_log2, ci, cj)), &cell.encode())?;
             }
             None => report.samples_nodata += per_cell,
         }

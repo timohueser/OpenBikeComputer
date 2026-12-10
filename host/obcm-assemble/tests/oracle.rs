@@ -1174,22 +1174,15 @@ fn a_spliced_raster_is_readable_through_the_headers_window() {
         ((plain.assembly_box.min_lat - GRID_ORIGIN) / side) as u32,
         ((plain.assembly_box.min_lon - GRID_ORIGIN) / side) as u32,
     );
-    // A ramp rather than a constant: a block copied to the wrong offset, or a window off by a unit,
-    // reads as some elevation either way — only varying data can tell the difference.
-    let block_len = obc_formats::obct::cell_block_len(params.posting_log2, params.cell_log2).expect("a legal pairing");
-    let mut raster = vec![0u8; block_len as usize];
-    for (k, sample) in raster.as_chunks_mut::<2>().0.iter_mut().enumerate() {
-        sample.copy_from_slice(&(1000i16 + (k % 500) as i16).to_le_bytes());
-    }
-    let mut w = obc_dem::container::ShardWriter::new(
-        std::io::Cursor::new(Vec::new()),
-        params.posting_log2,
-        params.cell_log2,
-        obc_dem::container::CellRect { min_i: ci, min_j: cj, rows: 1, cols: 1 },
-    )
-    .expect("a legal 1 × 1 container");
-    w.push(Some(&raster)).expect("the block is the right length");
-    let cell_bytes = w.finish().expect("finish").into_inner();
+    // A ramp rather than a constant: a block written to the wrong offset, or a window off by a
+    // unit, reads as some elevation either way — only varying data can tell the difference.
+    let ramp = |lat: i32, lon: i32| {
+        1000 + ((lat >> params.posting_log2) * 3 + (lon >> params.posting_log2)).rem_euclid(500) as i16
+    };
+    let cell_bytes = obc_dem::published::PublishedCell::sample(ci, cj, params.posting_log2, params.cell_log2, ramp)
+        .expect("a legal pairing")
+        .expect("the ramp has heights")
+        .encode();
     let cell_src = MemorySource(cell_bytes.clone());
 
     let job = TerrainJob {
@@ -1210,7 +1203,7 @@ fn a_spliced_raster_is_readable_through_the_headers_window() {
     let start = u32::from_le_bytes(with_bytes[49..53].try_into().unwrap()) as u64 * 16;
     let len = u32::from_le_bytes(with_bytes[53..57].try_into().unwrap()) as u64 * 16;
     let terrain_start = u32::from_le_bytes(with_bytes[41..45].try_into().unwrap()) as u64 * 16;
-    assert_eq!(start + len, terrain_start, "terrain follows the complete landmark region");
+    assert_eq!((start + len).next_multiple_of(512), terrain_start, "terrain follows the landmark region, on a block");
 
     let t = with.terrain.expect("the summary reports the region");
     assert_eq!(t.cells, 1);
@@ -1233,6 +1226,7 @@ fn a_spliced_raster_is_readable_through_the_headers_window() {
     // The whole point: the window parses as an ordinary OBCT container and samples like one.
     let window = SliceSource(&with_bytes[region.offset as usize..(region.offset + region.len) as usize]);
     let reader = TerrainReader::parse(&window).expect("the spliced region is a container");
+    assert_eq!(reader.header().flags, obc_formats::obct::SURFACE_FLAG | obc_formats::obct::CELL_INDEX_FLAG);
     let per_axis = 1u16 << (plain.assembly_box.span_log2 - u32::from(cell_log2));
     assert_eq!((reader.header().cell_rows, reader.header().cell_cols), (per_axis, per_axis));
     assert_eq!((reader.header().cell_min_i, reader.header().cell_min_j), (ci, cj));
@@ -1243,28 +1237,7 @@ fn a_spliced_raster_is_readable_through_the_headers_window() {
     let sampled = reader.sample(&mut cache, lat as i32, lon as i32).expect("a sample inside the present cell");
     assert!((1000..1500).contains(&sampled), "the ramp we baked, read back through the window: {sampled}");
 
-    let mut accelerated = std::io::Cursor::new(Vec::new());
-    obc_dem::surface::convert(&cell_bytes, &mut accelerated).unwrap();
-    let accelerated = MemorySource(accelerated.into_inner());
-    let (_, surface_bytes) = run(
-        inputs(),
-        Some(TerrainJob {
-            params,
-            cells: vec![TerrainCellInput {
-                id: obcm_assemble::grid::CellId::new(u32::from(cell_log2), ci as i64, cj as i64).unwrap(),
-                src: &accelerated,
-                sha256: None,
-            }],
-        }),
-    );
-    assert!(surface_bytes.len() <= with_bytes.len() + with_bytes.len() / 10);
-    let surface_source = SliceSource(&surface_bytes);
-    let surface_region = MapTables::parse(&surface_source).unwrap().terrain().unwrap();
-    assert_eq!(surface_region.offset % 512, 0);
-    let surface_window = SliceSource(&surface_bytes[surface_region.offset as usize..]);
-    let surface_reader = TerrainReader::parse(&surface_window).unwrap();
-    assert_eq!(surface_reader.header().flags, obc_formats::obct::SURFACE_FLAG | obc_formats::obct::CELL_INDEX_FLAG);
-    assert_eq!(surface_reader.sample(&mut TileCache::<4>::new(), lat as i32, lon as i32), Some(sampled));
+    assert_eq!(Some(sampled), Some(ramp(lat as i32, lon as i32)), "a lattice point reads back exactly");
 
     // Splicing moves only the final dark table: every section before the appended terrain stays put.
     let plain_dark_offset = u32::from_le_bytes(plain_bytes[65..69].try_into().unwrap()) as usize * 16;

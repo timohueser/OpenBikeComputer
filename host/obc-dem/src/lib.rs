@@ -65,6 +65,7 @@ pub mod fetch;
 pub mod geotiff;
 #[cfg(all(feature = "geotiff", feature = "fetch"))]
 pub mod planner;
+pub mod published;
 #[cfg(feature = "geotiff")]
 pub mod reference;
 #[cfg(all(feature = "geotiff", feature = "fetch"))]
