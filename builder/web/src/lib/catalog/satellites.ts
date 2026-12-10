@@ -14,27 +14,7 @@
 
 import { formatCellId, parseCellId, type CellId } from "../core/grid";
 import type { Catalog, CellIndexRef, RegionEntry, TerrainEntry } from "./manifest";
-import {
-    arr,
-    bool,
-    DATE,
-    fail,
-    int,
-    json,
-    KEBAB,
-    obj,
-    PATH_ID,
-    pinnedUrlStr,
-    realDate,
-    SHA256,
-    str,
-} from "./parse";
-
-/** One source extract behind a cell. */
-export interface CellSource {
-    extract_id: string;
-    snapshot: string;
-}
+import { arr, bool, fail, int, json, KEBAB, obj, PATH_ID, SHA256, str } from "./parse";
 
 /**
  * One published cell.
@@ -50,25 +30,23 @@ export interface CellEntry {
     cell: CellId;
     bytes: number;
     sha256: string;
-    url: string;
-    sources: CellSource[];
     /** `true` iff the sources do not fully cover the cell's square. A consumer MUST
      *  NOT present a partial cell as canonical coverage. */
     partial: boolean;
 }
 
-/** An inclusive, same-row run of cells whose canonical content is empty.
+/** An inclusive, same-row run of cells whose canonical content is empty: no map
+ *  content in a band, or every sample `NODATA` for terrain.
  *
- *  These cells have no OBCM object: they are explicit coverage, not missing data,
- *  and therefore cost zero bytes. Their identities still participate in assembly
- *  coverage and output bounds. */
+ *  These cells have no object: they are explicit coverage, not missing data, and
+ *  therefore cost zero bytes. A band's runs still participate in assembly coverage
+ *  and output bounds. */
 export interface KnownEmptyRun {
     start: string;
     end: string;
     /** Parsed bounds. Not on the wire. */
     startCell: CellId;
     endCell: CellId;
-    sources: CellSource[];
 }
 
 export interface CellIndexDocument {
@@ -105,18 +83,6 @@ export interface TerrainCellEntry {
     cell: CellId;
     bytes: number;
     sha256: string;
-    url: string;
-}
-
-/** An inclusive, same-row run of canonically void terrain squares — open ocean, or
- *  outside the source dataset's coverage. They have no object, because an absent
- *  cell and an all-`NODATA` one answer identically, so 2 MiB of sentinel would buy
- *  nothing. */
-export interface TerrainEmptyRun {
-    start: string;
-    end: string;
-    startCell: CellId;
-    endCell: CellId;
 }
 
 export interface TerrainIndexDocument {
@@ -129,9 +95,9 @@ export interface TerrainIndexDocument {
     posting_log2: number;
     cell_log2: number;
     cells: TerrainCellEntry[];
-    known_empty: TerrainEmptyRun[];
+    known_empty: KnownEmptyRun[];
     byId: ReadonlyMap<string, TerrainCellEntry>;
-    emptyByRow: ReadonlyMap<number, readonly TerrainEmptyRun[]>;
+    emptyByRow: ReadonlyMap<number, readonly KnownEmptyRun[]>;
 }
 
 /**
@@ -158,27 +124,6 @@ function checkEnvelope(o: Record<string, unknown>, catalog: Catalog, where: stri
     if (digest !== catalog.schema.sha256) {
         fail(`${where}: schema_sha256 ${digest} is not the catalog's ${catalog.schema.sha256}`);
     }
-}
-
-function parseSources(v: unknown, at: string): CellSource[] {
-    const sources = arr(v, `${at}.sources`).map((s, n) => {
-        const sat = `${at}.sources[${n}]`;
-        const e = obj(s, sat);
-        const snapshot = str(e, "snapshot", sat, DATE);
-        realDate(snapshot, `${sat}.snapshot`);
-        return { extract_id: str(e, "extract_id", sat, PATH_ID), snapshot };
-    });
-    if (!sources.length) fail(`${at}: coverage came from at least one source extract`);
-    for (let n = 1; n < sources.length; n++) {
-        if (sources[n].extract_id <= sources[n - 1].extract_id) {
-            fail(`${at}.sources: not sorted by extract_id, or an extract appears twice`);
-        }
-    }
-    return sources;
-}
-
-function sameProvenance(a: KnownEmptyRun, b: KnownEmptyRun): boolean {
-    return JSON.stringify(a.sources) === JSON.stringify(b.sources);
 }
 
 /** The known-empty run containing `id`, if any. */
@@ -242,14 +187,11 @@ export function parseCellIndex(body: string, catalog: Catalog, ref: CellIndexRef
         }
         previous = cell;
 
-        const sha256 = str(o, "sha256", at, SHA256);
         const cellEntry: CellEntry = {
             id,
             cell,
             bytes: int(o, "bytes", at, 0),
-            sha256,
-            url: pinnedUrlStr(o, "url", sha256, at),
-            sources: parseSources(o.sources, at),
+            sha256: str(o, "sha256", at, SHA256),
             partial: bool(o, "partial", at),
         };
         byId.set(id, cellEntry);
@@ -275,13 +217,7 @@ export function parseCellIndex(body: string, catalog: Catalog, ref: CellIndexRef
         if (startCell.i !== endCell.i) fail(`${at}: a known-empty range must stay in one latitude row`);
         if (startCell.j > endCell.j) fail(`${at}: range start comes after its end`);
 
-        const run: KnownEmptyRun = {
-            start,
-            end,
-            startCell,
-            endCell,
-            sources: parseSources(o.sources, at),
-        };
+        const run: KnownEmptyRun = { start, end, startCell, endCell };
         if (
             previousEmpty &&
             (startCell.i < previousEmpty.startCell.i ||
@@ -292,10 +228,9 @@ export function parseCellIndex(body: string, catalog: Catalog, ref: CellIndexRef
         if (
             previousEmpty &&
             startCell.i === previousEmpty.endCell.i &&
-            startCell.j === previousEmpty.endCell.j + 1 &&
-            sameProvenance(previousEmpty, run)
+            startCell.j === previousEmpty.endCell.j + 1
         ) {
-            fail(`${at}: adjacent ranges with identical provenance must be merged`);
+            fail(`${at}: adjacent ranges must be merged`);
         }
         previousEmpty = run;
         knownEmptyCount += endCell.j - startCell.j + 1;
@@ -326,7 +261,7 @@ export function parseCellIndex(body: string, catalog: Catalog, ref: CellIndexRef
 }
 
 /** The known-empty terrain run containing `id`, if any. */
-export function terrainEmptyAt(index: TerrainIndexDocument, id: string): TerrainEmptyRun | undefined {
+export function terrainEmptyAt(index: TerrainIndexDocument, id: string): KnownEmptyRun | undefined {
     const cell = parseCellIdIn(id, "terrain index lookup");
     const runs = index.emptyByRow.get(cell.i) ?? [];
     let lo = 0;
@@ -394,21 +329,19 @@ export function parseTerrainIndex(body: string, catalog: Catalog, block: Terrain
             fail(`${at}: cells are not sorted by (i, j)`);
         }
         previous = cell;
-        const sha256 = str(o, "sha256", at, SHA256);
         const parsed: TerrainCellEntry = {
             id,
             cell,
             bytes: int(o, "bytes", at, 0),
-            sha256,
-            url: pinnedUrlStr(o, "url", sha256, at),
+            sha256: str(o, "sha256", at, SHA256),
         };
         byId.set(id, parsed);
         return parsed;
     });
 
     const rawEmpty = arr(doc.known_empty, `${where}.known_empty`);
-    const emptyByRow = new Map<number, TerrainEmptyRun[]>();
-    let previousEmpty: TerrainEmptyRun | null = null;
+    const emptyByRow = new Map<number, KnownEmptyRun[]>();
+    let previousEmpty: KnownEmptyRun | null = null;
     let emptyCount = 0;
     const knownEmpty = rawEmpty.map((entry, k) => {
         const at = `${where}.known_empty[${k}]`;
@@ -424,7 +357,7 @@ export function parseTerrainIndex(body: string, catalog: Catalog, block: Terrain
         }
         if (startCell.i !== endCell.i) fail(`${at}: a known-empty range must stay in one latitude row`);
         if (startCell.j > endCell.j) fail(`${at}: range start comes after its end`);
-        const run: TerrainEmptyRun = { start, end, startCell, endCell };
+        const run: KnownEmptyRun = { start, end, startCell, endCell };
         if (
             previousEmpty &&
             (startCell.i < previousEmpty.startCell.i ||
@@ -437,7 +370,7 @@ export function parseTerrainIndex(body: string, catalog: Catalog, block: Terrain
             startCell.i === previousEmpty.endCell.i &&
             startCell.j === previousEmpty.endCell.j + 1
         ) {
-            fail(`${at}: adjacent ranges with identical provenance must be merged`);
+            fail(`${at}: adjacent ranges must be merged`);
         }
         previousEmpty = run;
         emptyCount += endCell.j - startCell.j + 1;

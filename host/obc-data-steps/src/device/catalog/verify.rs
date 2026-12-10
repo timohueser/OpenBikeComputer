@@ -37,23 +37,20 @@ impl CatalogInputs {
             return Err("catalog schema envelope or named schema digest differs".into());
         }
         let owned = files.objects();
-        let pin = |sha256: &str, bytes: u64, url: &str| -> Result<Vec<u8>, String> {
-            if owned.get(sha256) != Some(&bytes) || url != format!("/objects/{sha256}") {
-                return Err(format!("catalog pin `{url}` is not a client object of this release"));
-            }
-            checked(store, sha256, bytes)
-        };
-        let artifact = |sha256: &str, bytes: u64, url: &str| -> Result<(), String> {
-            if owned.get(sha256) != Some(&bytes) || url != format!("/objects/{sha256}") {
-                return Err(format!("artifact pin `{url}` is not a client object of this release"));
+        let artifact = |sha256: &str, bytes: u64| -> Result<(), String> {
+            if owned.get(sha256) != Some(&bytes) {
+                return Err(format!("pin `{sha256}` is not a client object of this release"));
             }
             Ok(())
+        };
+        let pin = |sha256: &str, bytes: u64| -> Result<Vec<u8>, String> {
+            artifact(sha256, bytes)?;
+            checked(store, sha256, bytes)
         };
         let mut bands = BTreeMap::new();
         for reference in &root.cell_index {
             let doc: CellIndexDocument =
-                serde_json::from_slice(&pin(&reference.sha256, reference.bytes, &reference.url)?)
-                    .map_err(|e| e.to_string())?;
+                serde_json::from_slice(&pin(&reference.sha256, reference.bytes)?).map_err(|e| e.to_string())?;
             if doc.schema_version != root.schema_version
                 || doc.schema_sha256 != root.schema.sha256
                 || doc.band != reference.band
@@ -61,7 +58,7 @@ impl CatalogInputs {
                 return Err("band index schema digest or identity differs from root".into());
             }
             for cell in &doc.cells {
-                artifact(&cell.sha256, cell.bytes, &cell.url)?;
+                artifact(&cell.sha256, cell.bytes)?;
             }
             if bands.insert(doc.band.clone(), doc).is_some() {
                 return Err("duplicate band index".into());
@@ -69,7 +66,7 @@ impl CatalogInputs {
         }
         let block = root.terrain.as_ref().ok_or("device release has no terrain metadata")?;
         let terrain: TerrainIndexDocument =
-            serde_json::from_slice(&pin(&block.cell_index.sha256, block.cell_index.bytes, &block.cell_index.url)?)
+            serde_json::from_slice(&pin(&block.cell_index.sha256, block.cell_index.bytes)?)
                 .map_err(|e| e.to_string())?;
         if terrain.schema_version != root.schema_version
             || (terrain.dataset_id.as_str(), terrain.dataset_version.as_str(), terrain.posting_log2, terrain.cell_log2)
@@ -78,19 +75,18 @@ impl CatalogInputs {
             return Err("terrain index dataset or lattice differs from root".into());
         }
         for cell in &terrain.cells {
-            artifact(&cell.sha256, cell.bytes, &cell.url)?;
+            artifact(&cell.sha256, cell.bytes)?;
         }
         let reference = root.articles.as_ref().ok_or("device release has no article metadata")?;
         let articles: ArticleIndexDocument =
-            serde_json::from_slice(&pin(&reference.sha256, reference.bytes, &reference.url)?)
-                .map_err(|e| e.to_string())?;
+            serde_json::from_slice(&pin(&reference.sha256, reference.bytes)?).map_err(|e| e.to_string())?;
         if articles.schema_version != root.schema_version {
             return Err("article index envelope differs".into());
         }
         let mut article_cells = BTreeMap::new();
         for entry in articles.cells {
             for pin in entry.landmarks.iter().chain(entry.peaks.iter()) {
-                artifact(&pin.sha256, pin.bytes, &pin.url)?;
+                artifact(&pin.sha256, pin.bytes)?;
             }
             if article_cells.insert(entry.id.clone(), entry).is_some() {
                 return Err("duplicate article cell".into());
@@ -99,7 +95,7 @@ impl CatalogInputs {
         let mut picks = BTreeMap::new();
         for reference in &root.regions {
             let doc: RegionCellsDocument =
-                serde_json::from_slice(&pin(&reference.cells_sha256, reference.cells_bytes, &reference.cells_url)?)
+                serde_json::from_slice(&pin(&reference.cells_sha256, reference.cells_bytes)?)
                     .map_err(|e| e.to_string())?;
             if doc.schema_version != root.schema_version
                 || doc.schema_sha256 != root.schema.sha256

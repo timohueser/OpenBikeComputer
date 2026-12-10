@@ -1,15 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "OpenBikeComputer map catalog (schema_version 3)",
-  "description": "The schema_version 3 map catalog: one schema, a set of skins, named cell-set regions with drawable boundaries, and digest-pinned per-band cell indices. A consumer prices a selection from this document alone — total bytes and bytes per band, which is the per-file projection a volume set needs — and verifies each satellite against the `bytes` + `sha256` pinned here. The satellite documents are `$defs/CellIndexDocument`, `$defs/RegionCellsDocument` and `$defs/TerrainIndexDocument`. The optional `terrain` block is a second artifact class on its own dataset and lattice identity (§13). Normative contract: obcc-catalog.md, with obca-assembly.md for the grid, bands, and assembly and obct-terrain.md for the raster.",
+  "title": "OpenBikeComputer map catalog (schema_version 4)",
+  "description": "The map catalog: one schema, a set of skins, named cell-set regions with drawable boundaries, and digest-pinned per-band cell indices. A consumer prices a selection from this document alone — total bytes and bytes per band, which is the per-file projection a volume set needs — and verifies each satellite against the `bytes` + `sha256` pinned here. A pinned object is at `../objects/<sha256>` from the root's URL. The satellite documents are `$defs/CellIndexDocument`, `$defs/RegionCellsDocument` and `$defs/TerrainIndexDocument`. The optional `terrain` block is a second artifact class on its own dataset and lattice identity (§13). Normative contract: obcc-catalog.md, with obca-assembly.md for the grid, bands, and assembly and obct-terrain.md for the raster.",
   "type": "object",
   "properties": {
     "schema_version": {
-      "description": "Envelope version, `2`. Checked before any other field.",
+      "description": "Envelope version. Checked before any other field.",
       "type": "integer",
       "format": "uint32",
       "minimum": 0,
-      "const": 3
+      "const": 4
     },
     "source": {
       "description": "The cell store's data provenance and licence (§3.1). The store is a derivative database of OpenStreetMap, and the ODbL's share-alike terms require the published store to say so — this block is that statement, in the one document every consumer reads first. The generator always writes it; `Option` only so documents published before the field existed still deserialize (the bake guard reads the live root).",
@@ -21,6 +21,14 @@
           "type": "null"
         }
       ]
+    },
+    "extracts": {
+      "description": "The extracts the store was baked from, named once for every cell and known-empty run (§3.2). Sorted, distinct, non-empty.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/CellSource"
+      },
+      "minItems": 1
     },
     "schema": {
       "description": "The catalog's **single** schema. Not an array: the hosted store carries the 14-LOD bikepacking ladder and nothing else, because a second schema would make the whole planet-shaped cell store exist twice.",
@@ -83,6 +91,7 @@
   },
   "required": [
     "schema_version",
+    "extracts",
     "schema",
     "skins",
     "regions",
@@ -115,6 +124,26 @@
         "attribution",
         "license",
         "license_url"
+      ]
+    },
+    "CellSource": {
+      "description": "One extract a cell was baked from.",
+      "type": "object",
+      "properties": {
+        "extract_id": {
+          "description": "The extract's identifier, e.g. `europe/switzerland`.",
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*$"
+        },
+        "snapshot": {
+          "description": "That extract's snapshot date, `YYYY-MM-DD`.",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        }
+      },
+      "required": [
+        "extract_id",
+        "snapshot"
       ]
     },
     "SchemaEntry": {
@@ -511,13 +540,9 @@
       ]
     },
     "SkinPreview": {
-      "description": "One skin rendered over the bakery's canonical map scene.",
+      "description": "One skin rendered over the bakery's canonical map scene, pinned at `objects/<sha256>` (§9).",
       "type": "object",
       "properties": {
-        "url": {
-          "type": "string",
-          "pattern": "^(https?://|/)(.+\\.[0-9a-f]{64}\\.[^/?#]+|(.*/)?objects/[0-9a-f]{64})$"
-        },
         "bytes": {
           "type": "integer",
           "format": "uint64",
@@ -529,7 +554,6 @@
         }
       },
       "required": [
-        "url",
         "bytes",
         "sha256"
       ]
@@ -620,13 +644,8 @@
             }
           ]
         },
-        "cells_url": {
-          "description": "Where the region's cell-id list lives (§6).",
-          "type": "string",
-          "pattern": "^(https?://|/)(.+\\.[0-9a-f]{64}\\.[^/?#]+|(.*/)?objects/[0-9a-f]{64})$"
-        },
         "cells_bytes": {
-          "description": "Size of that document, in bytes.",
+          "description": "Size of the region's cell-id list (§6), in bytes.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
@@ -645,7 +664,6 @@
         "bytes_by_band",
         "cell_count",
         "partial_cell_count_by_band",
-        "cells_url",
         "cells_bytes",
         "cells_sha256"
       ]
@@ -747,10 +765,6 @@
           "description": "Its digest. A satellite that does not match MUST be rejected and the root kept.",
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
-        },
-        "url": {
-          "type": "string",
-          "pattern": "^(https?://|/)(.+\\.[0-9a-f]{64}\\.[^/?#]+|(.*/)?objects/[0-9a-f]{64})$"
         }
       },
       "required": [
@@ -759,8 +773,7 @@
         "cell_count",
         "known_empty_count",
         "bytes",
-        "sha256",
-        "url"
+        "sha256"
       ]
     },
     "TerrainEntry": {
@@ -876,18 +889,13 @@
         "sha256": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
-        },
-        "url": {
-          "type": "string",
-          "pattern": "^(https?://|/)(.+\\.[0-9a-f]{64}\\.[^/?#]+|(.*/)?objects/[0-9a-f]{64})$"
         }
       },
       "required": [
         "cell_count",
         "known_empty_count",
         "bytes",
-        "sha256",
-        "url"
+        "sha256"
       ]
     },
     "LandmarkEntry": {
@@ -916,7 +924,7 @@
       "type": "object",
       "properties": {
         "region_id": {
-          "description": "The region whose boundary and extract the artifact was compiled from. It is the artifact's path under `landmarks/` as well.",
+          "description": "The region whose boundary and extract the artifact was compiled from. Its content document is `landmarks/<region_id>/content.json`.",
           "type": "string"
         },
         "languages": {
@@ -937,7 +945,7 @@
           "minimum": 0
         },
         "bytes": {
-          "description": "Every file of the artifact but the declaration: `url`'s document and the photos beside it.",
+          "description": "Every file of the artifact but the declaration: the content document and the photos beside it.",
           "type": "integer",
           "format": "uint64",
           "minimum": 0
@@ -953,10 +961,6 @@
             "type": "string"
           }
         },
-        "url": {
-          "description": "The artifact's content document. A stable key: nothing pins it, because nothing downloads it.",
-          "type": "string"
-        },
         "built_at": {
           "description": "RFC 3339 UTC, recorded by the landmark stage.",
           "type": "string",
@@ -971,12 +975,11 @@
         "bytes",
         "sha256",
         "licenses",
-        "url",
         "built_at"
       ]
     },
     "ArtifactRef": {
-      "description": "A digest-pinned object or satellite.",
+      "description": "A digest-pinned object or satellite, at `objects/<sha256>` (§9).",
       "type": "object",
       "properties": {
         "bytes": {
@@ -987,16 +990,11 @@
         "sha256": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
-        },
-        "url": {
-          "type": "string",
-          "pattern": "^(https?://|/)(.+\\.[0-9a-f]{64}\\.[^/?#]+|(.*/)?objects/[0-9a-f]{64})$"
         }
       },
       "required": [
         "bytes",
-        "sha256",
-        "url"
+        "sha256"
       ]
     },
     "CellEntry": {
@@ -1017,20 +1015,8 @@
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
         },
-        "url": {
-          "type": "string",
-          "pattern": "^(https?://|/)(.+\\.[0-9a-f]{64}\\.[^/?#]+|(.*/)?objects/[0-9a-f]{64})$"
-        },
-        "sources": {
-          "description": "Every source extract this cell was baked from, sorted by `extract_id`.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/CellSource"
-          },
-          "minItems": 1
-        },
         "partial": {
-          "description": "`true` iff those sources do not fully cover the cell's square (`obca-assembly.md` §3.7). A consumer MUST NOT present a partial cell as canonical coverage.",
+          "description": "`true` iff the cell's sources do not fully cover its square (`obca-assembly.md` §3.7). A consumer MUST NOT present a partial cell as canonical coverage.",
           "type": "boolean"
         }
       },
@@ -1038,33 +1024,11 @@
         "id",
         "bytes",
         "sha256",
-        "url",
-        "sources",
         "partial"
       ]
     },
-    "CellSource": {
-      "description": "One source extract behind a cell.",
-      "type": "object",
-      "properties": {
-        "extract_id": {
-          "description": "The extract's identifier, e.g. `europe/switzerland`.",
-          "type": "string",
-          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*$"
-        },
-        "snapshot": {
-          "description": "That extract's snapshot date, `YYYY-MM-DD`.",
-          "type": "string",
-          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
-        }
-      },
-      "required": [
-        "extract_id",
-        "snapshot"
-      ]
-    },
     "KnownEmptyRun": {
-      "description": "An inclusive row run of cells proven to carry no content for one band. Empty coverage is explicit because absence means a coverage hole. Runs avoid publishing both an OBCM object and one JSON entry for every empty ocean or network cell in a planet catalog.",
+      "description": "An inclusive row run of cells proven to carry no content: for one band, no map content; for terrain, every sample `NODATA`. Empty coverage is explicit because absence means a coverage hole. Runs avoid publishing both an object and one JSON entry for every empty ocean cell in a planet catalog.",
       "type": "object",
       "properties": {
         "start": {
@@ -1076,20 +1040,11 @@
           "description": "Last canonical cell id in the run (inclusive, same row as `start`).",
           "type": "string",
           "pattern": "^\\d{1,2}/\\d{4,}/\\d{4,}$"
-        },
-        "sources": {
-          "description": "Every source extract against which emptiness was established.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/CellSource"
-          },
-          "minItems": 1
         }
       },
       "required": [
         "start",
-        "end",
-        "sources"
+        "end"
       ]
     },
     "CellIndexDocument": {
@@ -1098,7 +1053,7 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0,
-          "const": 3
+          "const": 4
         },
         "schema_sha256": {
           "description": "The named schema digest, equal to the root schema digest.",
@@ -1145,7 +1100,7 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0,
-          "const": 3
+          "const": 4
         },
         "schema_sha256": {
           "type": "string",
@@ -1177,7 +1132,7 @@
           }
         }
       },
-      "description": "A region's cell list: the satellite `RegionEntry::cells_url` points at (§6). Cell ids only — every other fact is in the band's index, keyed by the same id.",
+      "description": "A region's cell list: the satellite `RegionEntry::cells_sha256` pins (§6). Cell ids only — every other fact is in the band's index, keyed by the same id.",
       "type": "object"
     },
     "ArticleCellEntry": {
@@ -1240,7 +1195,7 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0,
-          "const": 3
+          "const": 4
         },
         "cells": {
           "type": "array",
@@ -1273,35 +1228,12 @@
         "sha256": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
-        },
-        "url": {
-          "type": "string",
-          "pattern": "^(https?://|/)(.+\\.[0-9a-f]{64}\\.[^/?#]+|(.*/)?objects/[0-9a-f]{64})$"
         }
       },
       "required": [
         "id",
         "bytes",
-        "sha256",
-        "url"
-      ]
-    },
-    "TerrainEmptyRun": {
-      "description": "An inclusive row run of terrain cells that are all `NODATA` — open ocean, which [`obc-dem`](https://github.com/timohueser/OpenBikeComputer) does not write an object for at all (`obct-terrain.md` §4.3 makes an absent cell and an all-void one answer identically). The catalog says so instead, so a hole is still distinguishable from a coverage gap.",
-      "type": "object",
-      "properties": {
-        "start": {
-          "type": "string",
-          "pattern": "^\\d{1,2}/\\d{4,}/\\d{4,}$"
-        },
-        "end": {
-          "type": "string",
-          "pattern": "^\\d{1,2}/\\d{4,}/\\d{4,}$"
-        }
-      },
-      "required": [
-        "start",
-        "end"
+        "sha256"
       ]
     },
     "TerrainIndexDocument": {
@@ -1310,7 +1242,7 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0,
-          "const": 3
+          "const": 4
         },
         "dataset_id": {
           "type": "string",
@@ -1343,7 +1275,7 @@
           "description": "Canonical, non-overlapping row runs whose every sample is `NODATA` — ocean.",
           "type": "array",
           "items": {
-            "$ref": "#/$defs/TerrainEmptyRun"
+            "$ref": "#/$defs/KnownEmptyRun"
           }
         }
       },

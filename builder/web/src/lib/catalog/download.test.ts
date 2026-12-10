@@ -17,6 +17,10 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
     return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** Where the fixture serves each object (OBCC §9), and the bodies it serves, by digest. */
+const object = (sha256: string) => `https://maps.example.org/objects/${sha256}`;
+const BODIES = new Map<string, Uint8Array>();
+
 /** A cell's bytes, deterministic per id so the digest is checkable. */
 function bodyFor(id: string): Uint8Array {
     return new TextEncoder().encode(`obcm cell ${id} — not really a map, but bytes are bytes`);
@@ -35,7 +39,9 @@ async function fixtures() {
         spec[band] = await Promise.all(
             ids.map(async (id) => {
                 const body = bodyFor(`${band}/${id}`);
-                return { id, bytes: body.byteLength, sha256: await sha256Hex(body) };
+                const sha256 = await sha256Hex(body);
+                BODIES.set(sha256, body);
+                return { id, bytes: body.byteLength, sha256 };
             }),
         );
     }
@@ -70,18 +76,14 @@ function slowStream(chunks: Uint8Array[], delayMs: number): Response {
     );
 }
 
-/** Serves the body a cell's URL implies, so the digest matches by construction. */
+/** Serves the body of each fixture object at its digest, so the digest matches by construction. */
 function serving(over: Record<string, Uint8Array> = {}, onFetch?: () => void) {
     return vi.fn(async (input: RequestInfo | URL) => {
         onFetch?.();
         const url = String(input);
-        const override = over[url];
-        if (override) return new Response(override as unknown as BodyInit, { status: 200 });
-        // …/cells/<band>/<i>/<j>.<sha256>.obcm → "<band>/<log2>/<i>/<j>"
-        const m = /\/cells\/([a-z]+)\/(\d+)\/(\d+)\.[0-9a-f]{64}\.obcm$/.exec(url);
-        if (!m) return new Response("nope", { status: 404, statusText: "Not Found" });
-        const log2 = m[1] === "coarse" ? 20 : m[1] === "mid" ? 19 : 18;
-        return new Response(bodyFor(`${m[1]}/${log2}/${m[2]}/${m[3]}`) as unknown as BodyInit, { status: 200 });
+        const body = over[url] ?? BODIES.get(url.slice(object("").length));
+        if (!body) return new Response("nope", { status: 404, statusText: "Not Found" });
+        return new Response(body as unknown as BodyInit, { status: 200 });
     }) as unknown as typeof fetch;
 }
 
@@ -165,6 +167,7 @@ describe("downloadCells", () => {
         const { plan } = await fixtures();
         const got: string[] = [];
         const summary = await downloadCells(plan, {
+            object,
             fetchImpl: serving(),
             onCell: (item: CellDownloadItem, bytes) => {
                 got.push(`${item.band} ${item.cell.id}`);
@@ -179,6 +182,7 @@ describe("downloadCells", () => {
         const { plan } = await fixtures();
         const seen: number[] = [];
         await downloadCells(plan, {
+            object,
             fetchImpl: serving(),
             concurrency: 2,
             onCell: () => {},
@@ -203,6 +207,7 @@ describe("downloadCells", () => {
             peak = Math.max(peak, active);
         });
         await downloadCells(plan, {
+            object,
             fetchImpl: impl,
             concurrency: 2,
             onCell: async () => {
@@ -217,13 +222,13 @@ describe("downloadCells", () => {
     it("refuses a cell whose bytes are not the ones the catalog hashed", async () => {
         const { plan } = await fixtures();
         const victim = plan.items[3];
-        const impl = serving({ [victim.cell.url]: new TextEncoder().encode("something else entirely") });
+        const impl = serving({ [object(victim.cell.sha256)]: new TextEncoder().encode("something else entirely") });
         // A wrong body that is also *shorter* is indistinguishable from a torn
         // one, so it earns the retries before it is refused. The sleep is stubbed
         // rather than the attempts pinned, so the refusal still has to survive
         // them.
         await expect(
-            downloadCells(plan, { fetchImpl: impl, sleep: () => Promise.resolve(), onCell: () => {} }),
+            downloadCells(plan, { object, fetchImpl: impl, sleep: () => Promise.resolve(), onCell: () => {} }),
         ).rejects.toThrow(BytesVerificationError);
     });
 
@@ -238,7 +243,7 @@ describe("downloadCells", () => {
         let seen = 0;
         const impl = serving({}, () => {}) as unknown as typeof fetch;
         const dropping = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-            if (String(input) === victim.cell.url && seen++ < 2) {
+            if (String(input) === object(victim.cell.sha256) && seen++ < 2) {
                 // Half the body, then a clean close — a torn download.
                 return new Response(whole.slice(0, whole.byteLength >> 1) as unknown as BodyInit);
             }
@@ -247,6 +252,7 @@ describe("downloadCells", () => {
 
         const delivered: string[] = [];
         const result = await downloadCells(plan, {
+            object,
             fetchImpl: dropping,
             concurrency: 1,
             sleep: () => Promise.resolve(),
@@ -265,7 +271,7 @@ describe("downloadCells", () => {
         let hits = 0;
         const base = serving({}) as unknown as typeof fetch;
         const missing = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-            if (String(input) === victim.cell.url) {
+            if (String(input) === object(victim.cell.sha256)) {
                 hits += 1;
                 return new Response("nope", { status: 404, statusText: "Not Found" });
             }
@@ -273,6 +279,7 @@ describe("downloadCells", () => {
         }) as unknown as typeof fetch;
         await expect(
             downloadCells(plan, {
+                object,
                 fetchImpl: missing,
                 concurrency: 1,
                 sleep: () => Promise.resolve(),
@@ -285,14 +292,14 @@ describe("downloadCells", () => {
     it("stops the rest of the run on the first failure", async () => {
         const { plan } = await fixtures();
         let started = 0;
-        const impl = serving({ [plan.items[0].cell.url]: new TextEncoder().encode("wrong") }, () => {
+        const impl = serving({ [object(plan.items[0].cell.sha256)]: new TextEncoder().encode("wrong") }, () => {
             started += 1;
         });
         await expect(
             // `attempts: 1` — this is about the *plan* stopping, so the retry
             // that a torn body would otherwise earn is not in the way of counting
             // how many cells were started.
-            downloadCells(plan, { fetchImpl: impl, concurrency: 1, attempts: 1, onCell: () => {} }),
+            downloadCells(plan, { object, fetchImpl: impl, concurrency: 1, attempts: 1, onCell: () => {} }),
         ).rejects.toThrow();
         // Concurrency 1 and the first item bad: nothing after it is attempted.
         expect(started).toBe(1);
@@ -303,7 +310,7 @@ describe("downloadCells", () => {
         const controller = new AbortController();
         controller.abort();
         await expect(
-            downloadCells(plan, { fetchImpl: serving(), signal: controller.signal, onCell: () => {} }),
+            downloadCells(plan, { object, fetchImpl: serving(), signal: controller.signal, onCell: () => {} }),
         ).rejects.toThrow();
     });
 
@@ -315,6 +322,7 @@ describe("downloadCells", () => {
         const controller = new AbortController();
         const delivered: string[] = [];
         const run = downloadCells(plan, {
+            object,
             fetchImpl: serving(),
             concurrency: 1,
             signal: controller.signal,
@@ -335,12 +343,12 @@ describe("downloadCells", () => {
         // anywhere. A sink is usually a file, or a wasm assembler, and neither
         // enjoys a write after the rejection it already reported.
         const { plan } = await fixtures();
-        const first = plan.items[0].cell.url;
+        const first = object(plan.items[0].cell.sha256);
         const second = plan.items[1].cell;
         const impl = vi.fn(async (input: RequestInfo | URL) => {
             const url = String(input);
             if (url === first) return new Response(new TextEncoder().encode("wrong") as unknown as BodyInit);
-            if (url === second.url) {
+            if (url === object(second.sha256)) {
                 // Arrives well after the failure has been reported.
                 return slowStream([bodyFor(`mid/19/0602/0526`)], 15);
             }
@@ -349,6 +357,7 @@ describe("downloadCells", () => {
         const delivered: string[] = [];
         await expect(
             downloadCells(plan, {
+                object,
                 fetchImpl: impl,
                 concurrency: 2,
                 // The failure has to land while the other slot's body is still
@@ -369,13 +378,13 @@ describe("downloadCells", () => {
         // come. The other slot's body is deliberately slow here so its reports
         // land after the failure and would carry the leak.
         const { plan } = await fixtures();
-        const first = plan.items[0].cell.url;
+        const first = object(plan.items[0].cell.sha256);
         const secondBody = bodyFor(`mid/19/0602/0526`);
         const truncated = 10;
         const impl = vi.fn(async (input: RequestInfo | URL) => {
             const url = String(input);
             if (url === first) return slowStream([bodyFor(`coarse/20/0301/0263`).slice(0, truncated)], 1);
-            if (url === plan.items[1].cell.url) {
+            if (url === object(plan.items[1].cell.sha256)) {
                 return slowStream([secondBody.slice(0, 20), secondBody.slice(20)], 15);
             }
             return new Response("nope", { status: 404, statusText: "Not Found" });
@@ -383,6 +392,7 @@ describe("downloadCells", () => {
         const reports: number[] = [];
         await expect(
             downloadCells(plan, {
+                object,
                 fetchImpl: impl,
                 concurrency: 2,
                     // One attempt, so the truncated slot's partial bytes are released at the same
@@ -402,7 +412,7 @@ describe("downloadCells", () => {
 
     it("has nothing to do for an empty plan", async () => {
         const impl = serving();
-        expect(await downloadCells({ items: [], knownEmpty: [], totalBytes: 0, terrainBytes: 0 }, { fetchImpl: impl, onCell: () => {} })).toEqual({
+        expect(await downloadCells({ items: [], knownEmpty: [], totalBytes: 0, terrainBytes: 0 }, { object, fetchImpl: impl, onCell: () => {} })).toEqual({
             cells: 0,
             bytes: 0,
         });

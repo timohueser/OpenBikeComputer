@@ -45,7 +45,7 @@ impl GuardOutcome {
                      published cells are a different version.\n\nAn OBCM bump invalidates every baked cell \
                      (obcc-catalog.md §10): every assembly from the catalog is unreadable to this firmware until the bakery \
                      re-runs. Re-bake and re-publish:\n\n    obc-bake bake --out <tree> --force\n    obc-bake \
-                     publish <tree> --base-url <url> --target r2\n\nStale schemas:\n",
+                     publish <tree> --target r2\n\nStale schemas:\n",
                     found.len()
                 );
                 for (region, version) in found.iter().take(20) {
@@ -176,7 +176,7 @@ impl CellStoreOutcome {
             "cell-store guard: FAILED — {} problem(s).\n\nA cell store is lockstep: every cell in an assembly must \
              share one OBCM version and one schema revision, because assembly copies chunk bytes between files and \
              that is only meaningful within one revision. Re-bake the store:\n\n    \
-             obc-bake bake --out <tree> --base-url <url> --force <region…>\n",
+             obc-bake bake --out <tree> --force <region…>\n",
             self.problems.len()
         );
         for p in self.problems.iter().take(30) {

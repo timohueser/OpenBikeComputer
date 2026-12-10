@@ -54,11 +54,7 @@ pub(super) struct LandmarkStore {
 ///
 /// `regions` is the catalog's own region set: an artifact is per region, so one for a region the
 /// catalog does not offer is a tree someone rearranged, not a catalog to publish.
-pub(super) fn read_landmarks(
-    tree: &Path,
-    regions: &BTreeSet<&str>,
-    base_url: &str,
-) -> Result<Option<LandmarkStore>, String> {
+pub(super) fn read_landmarks(tree: &Path, regions: &BTreeSet<&str>) -> Result<Option<LandmarkStore>, String> {
     let found = artifact_dirs(tree)?;
     if found.is_empty() {
         return Ok(None);
@@ -72,7 +68,7 @@ pub(super) fn read_landmarks(
                 dir.display()
             ));
         }
-        artifacts.push(read_artifact(id, dir, base_url)?);
+        artifacts.push(read_artifact(id, dir)?);
     }
     artifacts.sort_by(|a, b| a.region_id.cmp(&b.region_id));
     Ok(Some(LandmarkStore { artifacts }))
@@ -116,7 +112,7 @@ fn collect_artifact_dirs(
 /// The declaration is required here although the cell bake reads a directory without one: a cut is
 /// local and a publication is not, and a published artifact that cannot say what it was compiled
 /// from is a licence statement no one can check.
-fn read_artifact(id: &str, dir: &Path, base_url: &str) -> Result<LandmarkArtifactEntry, String> {
+fn read_artifact(id: &str, dir: &Path) -> Result<LandmarkArtifactEntry, String> {
     let declaration_path = dir.join(DECLARATION_DOC);
     let text = std::fs::read_to_string(&declaration_path).map_err(|e| {
         format!(
@@ -170,7 +166,6 @@ fn read_artifact(id: &str, dir: &Path, base_url: &str) -> Result<LandmarkArtifac
         bytes,
         sha256,
         licenses: licenses.into_iter().collect(),
-        url: format!("{base_url}/{LANDMARKS_DIR}/{id}/{CONTENT_DOC}"),
         built_at: declaration.built_at,
     })
 }

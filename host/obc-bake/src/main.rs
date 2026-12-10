@@ -2,8 +2,8 @@
 //!
 //! ```text
 //! obc-bake regions [--regions DIR]
-//! obc-bake bake --out TREE --base-url URL [REGION…] [--skin ID]… [flags]
-//! obc-bake publish TREE --base-url URL [--target dir:PATH|r2] [--dry-run]
+//! obc-bake bake --out TREE [REGION…] [--skin ID]… [flags]
+//! obc-bake publish TREE [--target dir:PATH|r2] [--dry-run]
 //! obc-bake verify TREE [--sample N]
 //! obc-bake check-obcm-version [--catalog-url URL]
 //! ```
@@ -16,7 +16,6 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use obc_bake::publish::{DirStore, ObjectStore, PublishOptions, R2Store};
-use obc_pack::catalog::CatalogOptions;
 
 const USAGE: &str = "\
 usage:
@@ -34,7 +33,6 @@ usage:
         --schema-revision N  store revision (default: 1)
         --bands FILE         band table (default: OBCA recommendation)
         --skin ID            skin to publish (repeatable; default: all skins/)
-        --base-url URL       catalog object base (default: /obc-bake while staging)
         --regions DIR        region files (default: data/regions/ of the repository)
         --presets-dir DIR    schema.json + skins/ (default: builder/presets)
         --source SOURCE      directory of extracts (default: Geofabrik from the store)
@@ -82,7 +80,6 @@ usage:
                                 would be lifted on one side of a coverage edge only.
         --allow-short-reference publish such cells anyway, and warn
         --regions DIR           region files (default: data/regions/ of the repository)
-        --base-url URL          catalog object base
         --cache DIR             DEM tile links
         --source DIR            directory of .poly files (default: Geofabrik from the store)
         --force                 re-bake even when unchanged
@@ -104,8 +101,9 @@ usage:
       can disagree on, it is resumable, and the run says when it starts.
       `tools/landmark_capture.py` is found through OBC_LANDMARK_CAPTURE_TOOL.
 
-  obc-bake publish TREE --base-url URL [flags]
-      Regenerate and publish content first, then replace catalog.json last.
+  obc-bake publish TREE [flags]
+      Regenerate and publish content first, then replace catalog.json last: pinned
+      objects at objects/<sha256>, the root and its records under cell-catalog/.
         --target TARGET      `dir:PATH` (default: dry run) or `r2`
         --dry-run            generate + plan, upload nothing
         --verbose            report per-object upload and verification progress
@@ -233,7 +231,6 @@ fn run_bake(args: &[String]) -> Result<(), String> {
             "cache",
             "chunk-size",
             "summary-json",
-            "base-url",
             "dem-sources",
             "reference",
             "peaks",
@@ -365,7 +362,7 @@ fn run_cell_bake(
         std::fs::write(path, format!("{json}\n")).map_err(|e| format!("{path}: {e}"))?;
     }
 
-    finish_tree(flags, &out)?;
+    finish_tree(&out)?;
 
     if summary.ok() {
         Ok(())
@@ -477,7 +474,6 @@ fn run_terrain(args: &[String]) -> Result<(), String> {
             "regions",
             "source",
             "cache",
-            "base-url",
         ],
     )?;
     let out = PathBuf::from(flags.get("out").unwrap_or("obc-bake"));
@@ -516,7 +512,7 @@ fn run_terrain(args: &[String]) -> Result<(), String> {
     // already there and a hard error at the very end of the whole bake when they are not, so it is
     // gated on the file rather than attempted blind.
     let finished = if out.join("schema.json").exists() {
-        finish_tree(&flags, &out)
+        finish_tree(&out)
     } else {
         println!("\nno `schema.json` in {} yet — bake the cells to generate the catalog", out.display());
         Ok(())
@@ -529,16 +525,10 @@ fn run_terrain(args: &[String]) -> Result<(), String> {
 
 /// The catalog is generated even after a partial run: it is what `verify` reads, and a store that
 /// cannot be inspected is worse than one that visibly has holes.
-fn finish_tree(flags: &Flags, out: &Path) -> Result<(), String> {
-    let base_url = flags
-        .get("base-url")
-        .map(str::to_owned)
-        .or_else(|| std::env::var("OBC_MAPS_BASE_URL").ok().filter(|value| !value.trim().is_empty()))
-        .unwrap_or_else(|| "/obc-bake".into());
-    let opts = obc_pack::catalog::CatalogOptions::new(&base_url);
-    let seed = obc_pack::catalog::generate(out, &opts)?;
+fn finish_tree(out: &Path) -> Result<(), String> {
+    let seed = obc_pack::catalog::generate(out)?;
     let previews = obc_bake::previews::generate(out, &seed.root)?;
-    let generated = obc_pack::catalog::generate(out, &opts)?;
+    let generated = obc_pack::catalog::generate(out)?;
     for w in &generated.warnings {
         eprintln!("warning: {w}");
     }
@@ -578,17 +568,8 @@ fn run_verify(args: &[String]) -> Result<(), String> {
 }
 
 fn run_publish(args: &[String]) -> Result<(), String> {
-    let (flags, positional) = Flags::parse(args, &["dry-run", "verbose"], &["base-url", "target"])?;
+    let (flags, positional) = Flags::parse(args, &["dry-run", "verbose"], &["target"])?;
     let tree = positional.first().ok_or_else(|| format!("publish needs a bake tree\n\n{USAGE}"))?;
-    let base_url = flags
-        .get("base-url")
-        .map(str::to_owned)
-        .or_else(|| std::env::var("OBC_MAPS_BASE_URL").ok().filter(|value| !value.trim().is_empty()))
-        .ok_or_else(|| {
-            format!(
-                "publish needs --base-url URL or OBC_MAPS_BASE_URL — it is where this tree becomes visible\n\n{USAGE}"
-            )
-        })?;
 
     let target = flags.get("target").unwrap_or("");
     let dry_run = flags.has("dry-run") || target.is_empty();
@@ -607,8 +588,7 @@ fn run_publish(args: &[String]) -> Result<(), String> {
     // R2 publishes are long enough that silence looks like a hang. Local directory publishes stay
     // quiet unless explicitly requested.
     let publish_opts = PublishOptions { dry_run, verbose: flags.has("verbose") || target == "r2" };
-    let opts = CatalogOptions::new(&base_url);
-    let report = obc_bake::publish::publish(Path::new(tree), store.as_ref(), &opts, publish_opts)?;
+    let report = obc_bake::publish::publish(Path::new(tree), store.as_ref(), publish_opts)?;
     for warning in &report.warnings {
         eprintln!("warning: {warning}");
     }

@@ -12,17 +12,14 @@ import { CatalogFormatError } from "./manifest";
 import { CatalogClient } from "./client";
 import { EXAMPLE_CELL_INDEX, EXAMPLE_REGION_CELLS, EXAMPLE_ROOT, exampleCatalog } from "./testdata";
 
-const ROOT_URL = "https://maps.example.org/catalog/catalog.json";
-const FINE_INDEX_URL = new URL(exampleCatalog.cell_index.find((ref) => ref.band === "fine")!.url, ROOT_URL).href;
-const SWISS_CELLS_URL = new URL(
-    exampleCatalog.regions.find((region) => region.id === "europe/switzerland")!.cells_url,
-    ROOT_URL,
-).href;
-const DEFAULT_PREVIEW_URL = new URL(
-    exampleCatalog.skins.find((skin) => skin.id === "default")!.preview!.url,
-    ROOT_URL,
-).href;
-const FIRST_FINE_CELL_URL = (JSON.parse(EXAMPLE_CELL_INDEX) as { cells: Array<{ url: string }> }).cells[0].url;
+const ROOT_URL = "https://maps.example.org/cell-catalog/catalog.json";
+/** Where a pinned object is: `../objects/<sha256>` from the root (OBCC §9). */
+const objectUrl = (sha256: string) => `https://maps.example.org/objects/${sha256}`;
+const FINE_INDEX_URL = objectUrl(exampleCatalog.cell_index.find((ref) => ref.band === "fine")!.sha256);
+const SWISS_CELLS_URL = objectUrl(
+    exampleCatalog.regions.find((region) => region.id === "europe/switzerland")!.cells_sha256,
+);
+const DEFAULT_PREVIEW_URL = objectUrl(exampleCatalog.skins.find((skin) => skin.id === "default")!.preview!.sha256);
 const DEFAULT_PREVIEW = "example preview png";
 
 async function sha256Hex(body: string): Promise<string> {
@@ -91,7 +88,13 @@ describe("CatalogClient.fromBody", () => {
         expect(client.catalog.schema.id).toBe("bikepacking");
         // …and the satellites still resolve against where the body came from.
         const fine = await client.cellIndex("fine");
-        expect(fine.cells[0].url).toBe(FIRST_FINE_CELL_URL);
+        expect(fine.cells.map((c) => c.id)).toEqual(["18/1204/1052", "18/1204/1053"]);
+    });
+
+    it("finds each object beside the root's folder, under any prefix", () => {
+        const client = CatalogClient.fromBody(EXAMPLE_ROOT, "https://data.example.org/v2/cell-catalog/catalog.json");
+        const sha256 = "a".repeat(64);
+        expect(client.object(sha256)).toBe(`https://data.example.org/v2/objects/${sha256}`);
     });
 
     it("refuses a relative URL exactly as load does", () => {
@@ -109,9 +112,6 @@ describe("cellIndex", () => {
         const client = await CatalogClient.load(ROOT_URL, { fetchImpl: impl });
         const fine = await client.cellIndex("fine");
         expect(fine.cells.map((c) => c.id)).toEqual(["18/1204/1052", "18/1204/1053"]);
-        // Cell URLs are resolved once, here, so nothing downstream holds a
-        // reference that means different things depending on where it is read.
-        expect(fine.cells[0].url).toBe(FIRST_FINE_CELL_URL);
     });
 
     it("rejects a satellite whose bytes are not the ones the root hashed", async () => {
@@ -161,11 +161,10 @@ describe("cellIndex", () => {
         const ref = root.cell_index.find((r: { band: string }) => r.band === "fine");
         ref.bytes = notText.byteLength;
         ref.sha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-        ref.url = ref.url.replace(/[0-9a-f]{64}(?=\.json$)/, ref.sha256);
 
         const impl = vi.fn(async (input: RequestInfo | URL) => {
             if (String(input) === ROOT_URL) return new Response(JSON.stringify(root));
-            if (String(input) === ref.url) return new Response(notText as unknown as BodyInit);
+            if (String(input) === objectUrl(ref.sha256)) return new Response(notText as unknown as BodyInit);
             return new Response("no such object", { status: 404, statusText: "Not Found" });
         }) as unknown as typeof fetch;
 
@@ -227,9 +226,8 @@ describe("regionCellList", () => {
         ref.cell_count = 1;
         ref.bytes = new TextEncoder().encode(body).byteLength;
         ref.sha256 = await sha256Hex(body);
-        ref.url = ref.url.replace(/[0-9a-f]{64}(?=\.json$)/, ref.sha256);
 
-        const { impl } = serving(allBodies({ [ROOT_URL]: JSON.stringify(root), [ref.url]: body }));
+        const { impl } = serving(allBodies({ [ROOT_URL]: JSON.stringify(root), [objectUrl(ref.sha256)]: body }));
         const client = await CatalogClient.load(ROOT_URL, { fetchImpl: impl });
         await client.cellIndex("fine");
         await expect(client.regionCellList("europe/switzerland")).rejects.toThrow(/18\/1204\/1053/);
