@@ -163,7 +163,7 @@ describe('planner app transitions', () => {
         await openPreferences();
         expect(button('Preset').textContent?.trim()).toBe('Balanced');
         expect(button('Pan map').dataset.accessMode).toBe('walking');
-        await vi.waitFor(() => expect(document.querySelector('.plan-totals')?.textContent).toContain('Walking time'));
+        await vi.waitFor(() => expect(document.querySelector('.plan-totals')?.textContent).toContain('Walk time'));
         const surface = document.querySelector<HTMLElement>('[aria-label="Surface along route"]')!;
         surface.focus(); await tick();
         expect(surface.getAttribute('aria-valuetext')).toContain('Walking');
@@ -472,19 +472,11 @@ describe('planner app transitions', () => {
         await startApp();
         await vi.waitFor(() => expect(document.querySelector('.elevation .title .plan-totals')).not.toBeNull());
         const totals = document.querySelector('.plan-totals')!.textContent;
-        button('Elevation').click(); await tick();
-        expect(button('Elevation').getAttribute('aria-expanded')).toBe('false');
+        button('Hide the profile').click(); await tick();
+        expect(document.querySelector('.elevation .plot')).toBeNull();
         expect(document.querySelector('.elevation .title .plan-totals')?.textContent).toBe(totals);
-    });
-
-    it('names the drawer button Elevation while the totals hide its label', async () => {
-        await startApp();
-        await vi.waitFor(() => expect(document.querySelector('.elevation .title .plan-totals')).not.toBeNull());
-        const toggle = document.querySelector<HTMLButtonElement>('.elevation .title > button')!;
-        expect(toggle.classList.contains('icon-only')).toBe(true);
-        expect(toggle.textContent?.trim()).toBe('Elevation');
-        expect(toggle.title).toBe('Elevation');
-        expect(toggle.getAttribute('aria-expanded')).toBe('true');
+        button('Show the profile').click(); await tick();
+        expect(document.querySelector('.elevation .plot')).not.toBeNull();
     });
 
     it('restores the focused day after a different-day search', async () => {
@@ -536,15 +528,15 @@ describe('planner app transitions', () => {
         const range = () => document.querySelector('.elevation [role="radio"][aria-checked="true"]')?.textContent?.trim();
         const axis = () => [...document.querySelectorAll('.elevation .ticks span')].map(tick => tick.textContent);
         const totals = document.querySelector('.plan-totals')!.textContent;
-        button('Whole route').click(); await tick();
+        // With no day open, the profile shows the whole route and has no range switch.
         const trip = axis();
-        button('Map view').click(); await tick();
+        expect(range()).toBeUndefined();
         const moved = moves.count;
         dayButton(2).click(); await tick();
         expect(moves.count).toBe(moved + 1);
         expect([range(), axis(), document.querySelector('.plan-totals')!.textContent]).toEqual(['Whole route', trip, totals]);
         button('All days').click(); await tick();
-        expect(range()).toBe('Map view');
+        expect([range(), axis()]).toEqual([undefined, trip]);
     });
 
     it('Escape closes the map selection before the selected part and the part before the open day, and a new line keeps the part', async () => {

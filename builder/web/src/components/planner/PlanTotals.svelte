@@ -1,34 +1,30 @@
 <script lang="ts">
-    import Icon from '../../lib/ui/Icon.svelte';
     import { distanceIn, heightIn, heightUnit } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
 
-    /** The totals of the whole plan as one line of strong numbers; its labels are for a screen reader only. */
+    /** The totals of the whole plan as four figures, each a number over its name. */
     let { distance, ascent, descent, hours, walking = false }: { distance: number; ascent: number | null; descent: number | null; walking?: boolean; hours: number | null } = $props();
     const minutes = $derived(hours === null ? null : Math.round(hours * 60));
 </script>
 
-<!-- An unknown figure shows its icon and a dash, without a unit. -->
-<dl class="plan-totals" aria-label="Whole plan">
-    <div><dt>Distance</dt><dd><Icon name="route" size={16} />{distanceIn(distance * 1000).toFixed(1)}<small>{' '}{settings.units}</small></dd></div>
-    <div><dt>Ascent</dt><dd><Icon name="ascent" size={16} />{#if ascent === null}—{:else}{Math.round(heightIn(ascent))}<small>{' '}{heightUnit()}</small>{/if}</dd></div>
-    <div><dt>Descent</dt><dd><Icon name="descent" size={16} />{#if descent === null}—{:else}{Math.round(heightIn(descent))}<small>{' '}{heightUnit()}</small>{/if}</dd></div>
-    <div><dt>{walking ? 'Walking time' : 'Riding time'}</dt><dd><Icon name="clock" size={16} />{#if minutes === null}—{:else if minutes < 60}{minutes}<small>{' '}min</small>{:else}{Math.floor(minutes / 60)}<small>{' '}h{' '}</small>{minutes % 60}<small>{' '}m</small>{/if}</dd></div>
-</dl>
+{#snippet triangle(up: boolean)}
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d={up ? 'M12 5 20 19H4Z' : 'M12 19 4 5h16Z'} /></svg>
+{/snippet}
+
+<!-- An unknown figure is a dash, without a unit. -->
+<div class="plan-totals obc-figs" role="group" aria-label="Whole plan">
+    <div class="obc-fig"><b>{distanceIn(distance * 1000).toFixed(1)}<small>{settings.units}</small></b><span>Distance</span></div>
+    <div class="obc-fig"><b>{@render triangle(true)}{#if ascent === null}—{:else}{Math.round(heightIn(ascent))}<small>{heightUnit()}</small>{/if}</b><span>Climb</span></div>
+    <div class="obc-fig"><b>{@render triangle(false)}{#if descent === null}—{:else}{Math.round(heightIn(descent))}<small>{heightUnit()}</small>{/if}</b><span>Descent</span></div>
+    <div class="obc-fig"><b>{#if minutes === null}—{:else}{Math.floor(minutes / 60)}:{String(minutes % 60).padStart(2, '0')}<small>h</small>{/if}</b><span>{walking ? 'Walk time' : 'Ride time'}</span></div>
+</div>
 
 <style>
-    .plan-totals { display: flex; align-items: center; gap: 14px; margin: 0; font: 700 16px/16px var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
-    div + div { padding-left: 14px; border-left: 1px solid var(--line-strong); }
-    /* In a narrow drawer, closer groups keep the line beside the chevron, or at least whole. */
-    @container (max-width: 460px) {
-        .plan-totals { gap: 8px; }
-        div + div { padding-left: 8px; }
+    svg { fill: currentColor; }
+    /* On a phone the four figures and the key of the drawer share one row. */
+    @container (max-width: 520px) {
+        .plan-totals > .obc-fig { padding: 0 10px; }
+        .plan-totals > .obc-fig:first-child { padding-left: 0; }
+        .obc-fig > b { font-size: 16px; }
     }
-    dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    dd { margin: 0; }
-    dd :global(svg) { margin-right: 5px; vertical-align: top; color: var(--ink-soft); }
-    /* The spaces sit inside the units, so a space is the narrow gap of the unit font and a screen reader still reads "4 h 41 m". A plain space there would be trimmed. */
-    small { font: 500 12px var(--sans); color: var(--ink-soft); }
-    /* The hours unit: the minutes stand a little further off than a unit from its number. */
-    small:not(:last-child) { margin-right: 2px; }
 </style>
