@@ -71,12 +71,12 @@ view as they are. `--keep` names `planner/terrain` and the `planner/trailview-â€
 a layer that no step makes. With every TrailView part on:
 
 ```sh
-obc data update local --source geofabrik-extracts@YYYY-MM-01 --plan --keep planner/terrain,\
+obc data update local --source geofabrik-extracts@YYYY-MM-01 --dry-run --keep planner/terrain,\
 planner/trailview-features,planner/trailview-ground,planner/trailview-rules,planner/trailview-colour,planner/trailview-canopy
 ```
 
 A TrailView run bakes them again: a plain update reads the road data day that `local` serves,
-`obc data update local --plan`.
+`obc data update local --dry-run`.
 
 An update can download a lot: the planet is about 84 GB, the Copernicus terrain archive about
 590 GB. Read the review of a `--dry-run` first.

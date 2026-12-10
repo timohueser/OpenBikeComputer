@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::cli::{print_json, print_table, Code, Error};
+use crate::cli::{print_table, Code, Error};
 use crate::engine::plan::{Build, Cause, Fetch, Kept, Plan};
 use crate::engine::state::{self, Field, LayerState, Verdict};
 use crate::engine::{leaf, partition, Input, Reader, Shape, Step};
@@ -506,10 +506,7 @@ pub fn check(review: &Review, expect: Option<&str>) -> Result<(), Error> {
 }
 
 /// Write `review` to standard output.
-pub fn print(review: &Review, json: bool) -> Result<(), Error> {
-    if json {
-        return print_json(review);
-    }
+pub fn print(review: &Review) -> Result<(), Error> {
     let short = |id: &str| id[..12].to_string();
     println!("review {} of {}", review.id, review.target);
     let cost = &review.cost;

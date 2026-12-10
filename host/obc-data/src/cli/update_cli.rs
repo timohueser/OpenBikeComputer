@@ -59,15 +59,12 @@ pub struct UpdateArgs {
     /// changed or a layer that they read bakes.
     #[arg(long, value_delimiter = ',', conflicts_with = "only")]
     keep: Vec<String>,
-    /// Show the review, and change nothing.
+    /// Make the review in a run: fetch what it reads, write it, and bake nothing.
     #[arg(long)]
     dry_run: bool,
-    /// Start only when the review has this id, as `--dry-run` or `--plan` showed it.
+    /// Start only when the review has this id, as `--dry-run` showed it.
     #[arg(long, value_name = "ID", conflicts_with = "dry_run")]
     expect: Option<String>,
-    /// Plan the update in a run: fetch what the plan reads, write its review, and bake nothing.
-    #[arg(long, conflicts_with_all = ["dry_run", "expect"])]
-    plan: bool,
 }
 
 impl UpdateArgs {
@@ -172,13 +169,13 @@ pub fn command(
     let target = (args.target.as_str(), &target);
     let asked = args.asked();
     let code = (products, producers);
-    if args.plan {
+    if args.dry_run {
         let work = |run: &mut Run| plan(root, &store, &http, target, code, edit, &args, run);
-        if let Some(done) = super::api::detached(&store, work, |review| review::print(review, false)) {
+        if let Some(done) = super::api::detached(&store, work, review::print) {
             return done;
         }
         let mut start = args.settings();
-        start.push("--plan".into());
+        start.push("--dry-run".into());
         return super::api::start(&store, &start, None, json);
     }
     let work = |run: &mut Run| update(root, &store, &http, target, code, edit, &asked, None, run);
@@ -188,9 +185,6 @@ pub fn command(
     let mut prepared = prepare(root, &store, &http, target, code, edit, &asked, (None, planner_missing), None)?;
     prepared.review.args = args.args(&prepared.review);
     prepared.review.optional = optional(products);
-    if args.dry_run {
-        return review::print(&prepared.review, json);
-    }
     review::check(&prepared.review, asked.expect.as_deref())?;
     super::api::start(&store, &prepared.review.args, Some(&prepared.review.id), json)
 }
@@ -231,7 +225,7 @@ fn plan(
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct Started {
     pub run: String,
-    /// The id of the review that the run does; `null` for `--plan`, whose run makes the review.
+    /// The id of the review that the run does; `null` for `--dry-run`, whose run makes the review.
     pub review: Option<String>,
 }
 
@@ -1368,7 +1362,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_plan_run_writes_its_review_and_a_summary_of_what_it_bakes_and_bakes_nothing() {
+    fn a_dry_run_writes_its_review_and_a_summary_of_what_it_bakes_and_bakes_nothing() {
         let fixture = fixture("update-plan");
         fixture.with_sources(&[]);
         let target = Target::Dir(fixture.scratch.0.join("local"));
@@ -1381,11 +1375,10 @@ pub(super) mod tests {
             source: Vec::new(),
             only: Vec::new(),
             keep: Vec::new(),
-            dry_run: false,
+            dry_run: true,
             expect: None,
-            plan: true,
         };
-        let mut run = Run::create(&fixture.store, ["update", "local", "--plan"]).unwrap();
+        let mut run = Run::create(&fixture.store, ["update", "local", "--dry-run"]).unwrap();
         let id = run.id().to_string();
         let (root, products): (_, [&dyn Product; 2]) = (fixture.root(), [&Pipeline, &Counter]);
         let planned =
@@ -1499,7 +1492,7 @@ pub(super) mod tests {
         else {
             panic!("an update")
         };
-        // The arguments of the run that `--plan` starts, and before `--expect ID` of the update.
+        // The arguments of the run that `--dry-run` starts, and before `--expect ID` of the update.
         assert_eq!(args.settings(), ["update", "prod", "--source", "head@2026-01-01", "--keep", "a,b"]);
         assert!(parse(&["--keep", "a", "--only", "b"]).is_err(), "--keep and --only conflict");
     }

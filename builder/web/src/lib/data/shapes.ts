@@ -209,7 +209,7 @@ export interface PublishReview {
 /** What `update --json` writes: the run that it started. */
 export interface Started {
     run: string;
-    /** `null` for `--plan`, whose run makes the review. */
+    /** `null` for `--dry-run`, whose run makes the review. */
     review: string | null;
 }
 
@@ -287,7 +287,7 @@ export interface RunView extends Omit<RunSummary, "target"> {
     log: string[];
     /** The path of the log on the machine of the run. */
     log_path: string;
-    /** The review that a run of `update --plan` wrote; `null` for another run and until the plan is done. */
+    /** The review that a run of `update --dry-run` wrote; `null` for another run and until the review is done. */
     review: Review | null;
 }
 
@@ -383,7 +383,7 @@ export function short(id: string): string {
 
 /** What a person calls a run: `update local` of `update local --region freiburg --expect ID`. */
 export function title(args: readonly string[]): string {
-    if (args[0] === "update" && args.includes("--plan")) return `plan ${args[1]}`;
+    if (args[0] === "update" && args.includes("--dry-run")) return `plan ${args[1]}`;
     return args.filter((arg) => !arg.startsWith("-")).slice(0, 2).join(" ");
 }
 

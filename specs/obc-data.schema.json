@@ -3793,7 +3793,7 @@
       "description": "What `obc data update --json` writes: the run that it started.",
       "properties": {
         "review": {
-          "description": "The id of the review that the run does; `null` for `--plan`, whose run makes the review.",
+          "description": "The id of the review that the run does; `null` for `--dry-run`, whose run makes the review.",
           "type": [
             "string",
             "null"
@@ -4530,7 +4530,7 @@
           ]
         },
         "review": {
-          "description": "The review that a run of `update --plan` wrote, as `update --dry-run` writes it; `null`\nfor another run, and until the plan is done."
+          "description": "The review that a run of `update --dry-run` wrote; `null` for another run, and until the\nreview is done."
         },
         "started": {
           "default": "",

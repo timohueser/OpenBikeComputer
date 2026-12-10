@@ -44,7 +44,7 @@ function screen(hash: string, shown: Status = status as Status, plan: unknown = 
                   ? region
                   : args[0] === "runs"
                     ? runs[args[1]]
-                    : args.includes("--plan")
+                    : args.includes("--dry-run")
                       ? { run: planned.id, review: null }
                       : { run: running.id, review: planned.review.id };
         return new Response(JSON.stringify({ exit: 0, output }));
@@ -102,7 +102,7 @@ it("walks area, contents, review and bake, each step from its URL", async () => 
     const plan = contents.posted()[0];
     expect(plan.slice(0, 4)).toEqual(["update", "local", "--region", "central-switzerland"]);
     expect(plan).toContain("trailview-ground");
-    expect(plan.at(-1)).toBe("--plan");
+    expect(plan.at(-1)).toBe("--dry-run");
     await unmount(contents.shown);
 
     const review = screen(`#/bake?region=central-switzerland&plan=${planned.id}`);

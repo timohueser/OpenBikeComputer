@@ -153,7 +153,7 @@ const STATUS: &str = "status.json";
 /// The [`Summary`] of the status, which the list of runs reads in place of the status.
 const SUMMARY: &str = "summary.json";
 const LOG: &str = "log";
-/// The review that a run of `update --plan` wrote.
+/// The review that a run of `update --dry-run` wrote.
 pub const REVIEW: &str = "review.json";
 /// The file whose presence stops a run: `obc data runs RUN --stop` writes it.
 const STOP: &str = "stop";
@@ -1295,8 +1295,8 @@ pub struct View {
     pub log: Vec<String>,
     /// The path of that log on the machine of the run.
     pub log_path: String,
-    /// The review that a run of `update --plan` wrote, as `update --dry-run` writes it; `null`
-    /// for another run, and until the plan is done.
+    /// The review that a run of `update --dry-run` wrote; `null` for another run, and until the
+    /// review is done.
     pub review: Option<serde_json::Value>,
 }
 

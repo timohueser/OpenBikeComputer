@@ -54,8 +54,7 @@ Put other secrets, such as the R2 key, in `credentials.env`, never in `tools/obc
 | `obc data` | Show each target and what needs attention |
 | `obc data update local --region ID --add device --add map --add routing --add search` | Set up a fresh target with both catalogs, bake and switch |
 | `obc data update local` | Bake what is stale, keep the rest, switch, in a run that closing the terminal does not stop |
-| `obc data update local --dry-run` | Review the update: what bakes and why, the cost, and its id |
-| `obc data update local --region dach --plan` | Plan the update in a run: fetch what the plan reads, with progress, and bake nothing. `obc data runs RUN` gives the review |
+| `obc data update local --region dach --dry-run` | Review the update in a run: fetch what it reads, with progress, and bake nothing. The review says what bakes and why, the cost, and its id; `obc data runs RUN` gives it again |
 | `obc data update local --expect ID` | Start the update only when its review still has this id |
 | `obc data update local --add snow` | Switch on an optional [planner part](../../specs/obc-data-products.md#planner). `--remove snow` switches it off. |
 | `obc data update local --source geofabrik-extracts@2026-12-01` | Bake the road data of that day in every area: Geofabrik keeps the days of about the last month and the first of each month |

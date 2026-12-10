@@ -2,7 +2,7 @@
     import { tick } from "svelte";
     import { boundsOf, extent, nameOf, parseBox, type Areas } from "../../lib/data/areas";
     import { cardOf, CONTENTS, keptLayers, layerFlags, named, refreshKeeps, withTerrain } from "../../lib/data/contents";
-    import { flagsOf, planArgs, type Flags } from "../../lib/data/flags";
+    import { flagsOf, reviewArgs, type Flags } from "../../lib/data/flags";
     import type { CliQuery } from "../../lib/data/query.svelte";
     import { againstRoads, day, heldText, roadDays } from "../../lib/data/releases";
     import { bakeAt, bakeHash, bakeOf, offeredDay, ROAD_DATA, roadDay, served, type BakeRoute } from "../../lib/data/screens";
@@ -140,7 +140,7 @@
         </div>
         <Action
             label="Refresh road data"
-            args={planArgs("local", flags(refresh))}
+            args={reviewArgs("local", flags(refresh))}
             primary
             folded
             ondone={(started: Started) => {
@@ -194,7 +194,7 @@
                     {newest}
                     served={servedDay}
                     changeDay={(day) => go({ day, plan: null, run: null })}
-                    args={planArgs("local", flags(route))}
+                    args={reviewArgs("local", flags(route))}
                     planned={(run) => {
                         reopened = null;
                         go({ plan: run });

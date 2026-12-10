@@ -1,5 +1,5 @@
 // The settings of an update are flags of `obc data update`. The page sends them with the next
-// `--plan`: it has no other way to change settings.
+// `--dry-run`: it has no other way to change settings.
 
 const SETTINGS = ["--region", "--box", "--add", "--remove", "--source", "--only", "--keep"];
 
@@ -14,12 +14,7 @@ export function flagsOf(args: readonly string[]): Flags {
     return flags;
 }
 
-/** The review of an update of `target` with `flags`. */
+/** The run that makes the review of an update of `target` with `flags`. */
 export function reviewArgs(target: string, flags: Flags): string[] {
     return ["update", target, ...flags.flat(), "--dry-run"];
-}
-
-/** The run that plans an update of `target` with `flags`. */
-export function planArgs(target: string, flags: Flags): string[] {
-    return ["update", target, ...flags.flat(), "--plan"];
 }

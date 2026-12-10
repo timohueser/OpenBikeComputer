@@ -22,7 +22,7 @@
     function doing(run: RunSummary): string {
         const [command, name] = run.args;
         const place = PLACES[name] ?? name;
-        if (command === "update" && run.args.includes("--plan")) return "Planning a bake";
+        if (command === "update" && run.args.includes("--dry-run")) return "Planning a bake";
         if (command === "update") return `Baking ${run.region ? (run.region === "box" ? "a box" : nameOf(run.region, areas.output)) : place}`;
         if (command === "publish") return `Publishing to ${place}`;
         if (command === "rollback") return `Rolling back ${place}`;

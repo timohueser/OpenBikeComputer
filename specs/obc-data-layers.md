@@ -228,8 +228,9 @@ fetches a version with the same `params` once, with the files of every group tha
 ## Runs
 
 An update and a rollback own one run each. It starts after the arguments are checked, and
-finishes after the switch, and for an update after the collection that follows it.
-`update --dry-run` and a read-only command create none. A failure after the run starts returns its id in `error.run`.
+finishes after the switch, and for an update after the collection that follows it. The review of
+`update --dry-run` is a run of its own, and a read-only command creates none. A failure after the
+run starts returns its id in `error.run`.
 
 A run fetches the fetches of a plan, one after another, with the fetchers of [Fetch](obc-data-store.md#fetch).
 Then it builds the builds of the plan. A layer that a planned step reads, and that the plan does
@@ -310,8 +311,9 @@ process never started.
   start does nothing more. A run that stops frees the lock of its target, keeps what it baked, and ends as `stopped`; so does a
   detached `serve`.
 
-`obc data update --plan` writes `runs/<id>/review.json` in a detached run. With `--json`, the
-command returns `{run, review}` with `review` set to `null`.
+`obc data update --dry-run` writes `runs/<id>/review.json` in a detached run, which a terminal
+follows to the review. With `--json`, the command returns `{run, review}` with `review` set to
+`null`.
 An update that publishes makes the review in its own process, refuses as the review
 says, and then starts its own program in a new session, without a terminal, with the arguments of
 the review (with `--expect ID`) and `OBC_DATA_RUN=<id>`. That process is the run: it takes the

@@ -79,7 +79,7 @@
         <h1>{title(view.args)}</h1>
         <span class="soft">{facts}</span>
         <span class="grow"></span>
-        {#if bake && view.args.includes("--plan")}<a class="primary" href={bakeHash({ ...bake, plan: id })}>Open the plan</a>{/if}
+        {#if bake && view.args.includes("--dry-run")}<a class="primary" href={bakeHash({ ...bake, plan: id })}>Open the plan</a>{/if}
         {#if live && stopping === "no"}
             <button type="button" class="danger" onclick={() => (stopping = "ask")}>Stop…</button>
         {/if}
