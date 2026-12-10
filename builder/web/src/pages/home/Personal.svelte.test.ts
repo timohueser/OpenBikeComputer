@@ -16,7 +16,7 @@ const ride = (key: string, day: number, lengthM: number, bike = 'gravel') =>
 function year(rides: RideRecord[]) {
     page = mount(Personal, { target: document.body, props: { library: {} as Library, text: homeText([], rides, null, now) } });
     flushSync();
-    return [...document.querySelectorAll('.over, h1 .obc-fig > *')].map(node => [...node.childNodes].map(part => part.textContent).join(' ').trim());
+    return [...document.querySelectorAll('.over, h1 .obc-fig > *, .numbers')].map(node => [...node.childNodes].map(part => part.textContent).join(' ').trim());
 }
 
 describe('the text of the year', () => {

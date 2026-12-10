@@ -73,14 +73,13 @@
         display: grid;
         grid-template-columns: auto 1fr;
         min-width: 280px;
-        max-width: 340px;
+        max-width: var(--box-width);
         padding: 12px 14px;
         color: var(--ink);
         text-shadow: none;
     }
-    /* The view is a photograph, the same in both looks, and so is the edge of the box on it. */
     .box:not(.alone) {
-        border-color: rgb(28 27 20 / 0.5);
+        border-color: var(--view-edge);
     }
     p {
         margin: 0;

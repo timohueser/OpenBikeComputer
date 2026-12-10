@@ -15,9 +15,9 @@
 </script>
 
 <!-- A formatted value keeps its unit after a no-break space; the figure sets the unit small. -->
-{#snippet figure(value: string, name: string)}
+{#snippet figure(value: string, name?: string)}
     {@const [number, unit] = value.split('\u00a0')}
-    <span class="obc-fig"><b>{number}{#if unit}<small>{unit}</small>{/if}</b><span>{name}</span></span>
+    <span class="obc-fig"><b>{number}{#if unit}<small>{unit}</small>{/if}</b>{#if name}<span>{name}</span>{/if}</span>
 {/snippet}
 
 <div class="personal">
@@ -47,7 +47,8 @@
         {:else}
             {@const main = bike.count ? bike : foot}
             <p class="over">This year, {bike.count ? 'by bike' : 'on foot'}</p>
-            <h1 class="obc-figs year one">{@render figure(formatDistance(main.lengthM), count(main.count, bike.count ? 'ride' : 'hike'))}</h1>
+            <h1 class="obc-figs year one">{@render figure(formatDistance(main.lengthM))}</h1>
+            <p class="numbers">{count(main.count, bike.count ? 'ride' : 'hike')}</p>
         {/if}
         <p>Your last {text.hike ? 'hike' : 'ride'} was {text.last.name}, {text.ago}.</p>
         <nav class="buttons" aria-label="This year">
@@ -128,7 +129,7 @@
     .year .obc-fig > b small {
         font-size: 20px;
     }
-    .year .obc-fig > span {
+    .year .obc-fig > span, .numbers {
         font-size: 18px;
         font-weight: 400;
     }
@@ -160,7 +161,7 @@
         .one .obc-fig > b {
             font-size: 48px;
         }
-        .year .obc-fig > span, .lead {
+        .year .obc-fig > span, .numbers, .lead {
             font-size: 16px;
         }
     }

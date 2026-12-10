@@ -37,8 +37,8 @@
 
 <section class="drawer" aria-label={count ? NAMES[kind] : 'What you can do here'}>
     {#if count}
-        <Tabs label="Routes or rides" options={tabs} value={kind} onChange={next => chosen = next} />
-        <div class="row">
+        <Tabs label="Routes or rides" options={tabs} value={kind} onChange={next => chosen = next} controls="home-items" />
+        <div class="row" id="home-items" role="tabpanel" aria-label={NAMES[kind]}>
             <ul class="cards items">
                 {#each items as item (item.id)}
                     <ItemCard {library} {item} oncredits={list => { if (JSON.stringify(list) !== JSON.stringify(byCard[item.id] ?? [])) byCard[item.id] = list; }} />
@@ -104,7 +104,7 @@
     /* The tabs are larger than elsewhere and stand on the top edge; the open one covers the edge under it. */
     .drawer > :global([role="tablist"]) {
         position: absolute;
-        bottom: 100%;
+        bottom: calc(100% + 1px);
         left: 40px;
     }
     .drawer :global([role="tab"]) {
@@ -241,6 +241,18 @@
         }
         .drawer > :global([role="tablist"]) {
             left: 16px;
+        }
+        /* The cards take the whole width; the link to all stands over them, at the right. */
+        .row {
+            flex-direction: column;
+            gap: 8px;
+        }
+        .all {
+            flex-direction: row;
+            order: -1;
+            align-self: flex-end;
+            gap: 4px;
+            padding: 0;
         }
     }
 </style>
