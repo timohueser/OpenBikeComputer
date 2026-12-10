@@ -661,7 +661,8 @@ device never reads it, and a container reader refuses it (§4.5).
 | 12 | Cell J | 4 | `uint32` | The cell's longitude index |
 
 These are the first 16 bytes of the §4.2 header. The pairing obeys rules 3 and 4 of §4.5. A reader
-MUST refuse an object whose `Flags` is not `0` or whose length is not `16 + 2·(n + 1)²`.
+MUST refuse an object whose `Flags` is not `0`, whose length is not `16 + 2·(n + 1)²`, or none of
+whose own nodes has a height (§11.2).
 
 At posting `2^9` and cell `2^19` a published cell is 2,101,266 bytes, and its rebuilt block is
 3,149,824 bytes.

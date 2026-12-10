@@ -547,7 +547,7 @@ cover:
 8. **The terrain region** — the raster, spliced into `obcm-map.md` §1.3. Every input is checked
    **before a block is rebuilt from it**: its SHA-256 equals the one the pinned terrain index
    published; it is a published cell (`obct-terrain.md` §11.1: magic, version, flags, the
-   posting/cell pairing and its length); its `Posting Log2` and `Cell Log2` equal the catalog's
+   posting/cell pairing, its length and a height it owns); its `Posting Log2` and `Cell Log2` equal the catalog's
    terrain block ([`obcc-catalog.md` §13.1](obcc-catalog.md)); and its `Cell I` and `Cell J` are
    its own id. The written region is then read back through the real reader — through
    `obcm-map.md` §1.3's window, once the raster lives inside the map — and every present cell's

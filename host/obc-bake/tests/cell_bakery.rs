@@ -696,7 +696,7 @@ impl TerrainCutter for FakeDem {
         let heights = (0..stride * stride).map(|k| ((k as i16) % 700) + i16::from(self.fill)).collect();
         let header = obc_dem::published::CellHeader { ci, cj, posting_log2, cell_log2 };
         Ok(TerrainCell {
-            block: Some(obc_dem::published::PublishedCell { header, heights }.encode()),
+            cell: Some(obc_dem::published::PublishedCell { header, heights }.encode()),
             reference_sources: self.reference.iter().map(|r| r.key.clone()).collect(),
             short_reference: self.short,
         })

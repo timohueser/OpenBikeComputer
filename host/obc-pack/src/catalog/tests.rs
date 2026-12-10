@@ -280,7 +280,7 @@ fn write_region_with_terrain(
 }
 
 /// The example's terrain pairing: the smallest OBCT permits, a cell exactly one tile wide, so a
-/// checked-in fixture is 548 bytes instead of 2 MiB. Nothing in this generator reads the pairing
+/// checked-in fixture is 594 bytes instead of 2 MiB. Nothing in this generator reads the pairing
 /// except to check it against the cells' own headers, so the small one exercises the same path.
 const TERRAIN_POSTING_LOG2: u8 = 9;
 /// Deliberately a cell size no band uses. Terrain is not a band, and its grid is chosen for the

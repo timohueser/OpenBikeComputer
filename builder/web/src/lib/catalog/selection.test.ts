@@ -345,8 +345,8 @@ describe("SelectionResolver", () => {
         expect(r.terrain.cells).toEqual(["13/38528/33664", "13/38528/33665"]);
         expect(r.terrain.knownEmpty).toEqual(["13/38528/33667"]);
         expect(r.terrain.missing).toEqual(["13/38528/33666"]);
-            // The example publishes 548 B per cell.
-        expect(r.terrain.bytes).toBe(548 * 2);
+            // The example publishes 594 B per cell.
+        expect(r.terrain.bytes).toBe(594 * 2);
     });
 
     it("takes a region's terrain from its published list, never from its outline", () => {

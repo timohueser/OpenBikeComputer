@@ -197,7 +197,8 @@ fn a_build_writes_the_terrain_cells_of_obc_bake_terrain_and_they_read_as_the_gri
     assert_eq!(built.keys().collect::<Vec<_>>(), expected.keys().collect::<Vec<_>>());
     assert!(built == expected, "the layer and the tree of obc-bake terrain differ");
 
-    let native = obc_map_core::terrain::native_container(&built["terrain/0600/0528.obcd"]).unwrap();
+    let native =
+        obc_dem::published::PublishedCell::decode(&built["terrain/0600/0528.obcd"]).unwrap().native_container();
     let source = SliceSource(&native);
     let reader = TerrainReader::parse(&source).unwrap();
     let mut cache = TileCache::<DEFAULT_TILE_SLOTS>::new();

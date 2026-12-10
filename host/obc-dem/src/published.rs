@@ -70,16 +70,14 @@ impl PublishedCell {
         let origin = |c: u32| i64::from(GRID_ORIGIN) + (i64::from(c) << cell_log2);
         let (lat0, lon0) = (origin(ci), origin(cj));
         let mut heights = Vec::with_capacity((side + 1) * (side + 1));
-        let mut any = false;
         for y in 0..=side {
             let lat = (lat0 + ((y as i64) << posting_log2)) as i32;
             for x in 0..=side {
-                let value = height(lat, (lon0 + ((x as i64) << posting_log2)) as i32);
-                any |= y < side && x < side && value != NODATA;
-                heights.push(value);
+                heights.push(height(lat, (lon0 + ((x as i64) << posting_log2)) as i32));
             }
         }
-        Ok(any.then_some(PublishedCell { header: CellHeader { ci, cj, posting_log2, cell_log2 }, heights }))
+        let cell = PublishedCell { header: CellHeader { ci, cj, posting_log2, cell_log2 }, heights };
+        Ok(cell.owns_a_height().then_some(cell))
     }
 
     /// The object's bytes.
@@ -103,7 +101,7 @@ impl PublishedCell {
         out
     }
 
-    /// Parse an object, refusing any header or length that §11 does not allow.
+    /// Parse an object, refusing any header, length or cell that §11 does not allow.
     pub fn decode(bytes: &[u8]) -> Result<Self, String> {
         let header = CellHeader::parse(bytes, bytes.len() as u64)?;
         let (low, high) = bytes[CELL_HEADER_LEN..].split_at((bytes.len() - CELL_HEADER_LEN) / 2);
@@ -114,11 +112,13 @@ impl PublishedCell {
             let d = (z >> 1) as i16 ^ -((z & 1) as i16);
             cell.heights.push(predict(&cell.heights, stride, k).wrapping_add(d));
         }
+        if !cell.owns_a_height() {
+            return Err("a published terrain cell owns no height (OBCT §11.2)".into());
+        }
         Ok(cell)
     }
 
-    /// The indexed block (§8) that the bake wrote from these heights before §11: what the map
-    /// builder places in a map.
+    /// The indexed block (§8) of these heights: what the map builder places in a map.
     pub fn surface_block(&self) -> Vec<u8> {
         let (h, stride) = (self.header, self.stride());
         let origin = |c: u32| i64::from(GRID_ORIGIN) + (i64::from(c) << h.cell_log2);
@@ -130,7 +130,7 @@ impl PublishedCell {
         };
         crate::surface::bake_cell(h.ci, h.cj, h.posting_log2, h.cell_log2, height)
             .expect("the pairing was checked")
-            .expect("a published cell has a height")
+            .expect("a published cell owns a height")
     }
 
     /// The native block (§3.2): the cell's own samples in tile order, without the neighbours'.
@@ -149,10 +149,28 @@ impl PublishedCell {
         block
     }
 
+    /// The native `1 × 1` container of the cell's own heights, which the device's reader samples
+    /// as it samples any other container.
+    pub fn native_container(&self) -> Vec<u8> {
+        let h = self.header;
+        let rect = crate::container::CellRect { min_i: h.ci, min_j: h.cj, rows: 1, cols: 1 };
+        let mut writer =
+            crate::container::ShardWriter::new(std::io::Cursor::new(Vec::new()), h.posting_log2, h.cell_log2, rect)
+                .expect("the pairing was checked");
+        writer.push(Some(&self.native_block())).expect("a native block fits its container");
+        writer.finish().expect("a container in memory").into_inner()
+    }
+
     /// The cell's root maximum (§8.2), which the cross-cell index of an assembly holds (§8.3): the
     /// highest of all its heights, the neighbours' included, and unbounded when one is unknown.
     pub fn maximum(&self) -> i16 {
         self.heights.iter().map(|&h| if h == NODATA { i16::MAX } else { h }).max().expect("a cell has heights")
+    }
+
+    /// Whether a node the cell owns has a height. Row and column `n` do not count (§11.2).
+    fn owns_a_height(&self) -> bool {
+        let stride = self.stride();
+        self.heights.chunks(stride).take(stride - 1).any(|row| row[..stride - 1].iter().any(|&h| h != NODATA))
     }
 
     fn stride(&self) -> usize {
@@ -213,8 +231,13 @@ mod tests {
     fn a_cell_without_its_own_heights_is_not_published_and_a_bad_object_is_refused() {
         let void = |lat: i32, lon: i32| if (lat >> 14) == (lon >> 14) { NODATA } else { 7 };
         assert_eq!(PublishedCell::sample(600, 600, 9, 14, void).unwrap(), None, "neighbours' heights alone");
-        let bytes = PublishedCell::sample(600, 528, 9, 14, ground).unwrap().unwrap().encode();
+        let cell = PublishedCell::sample(600, 528, 9, 14, ground).unwrap().unwrap();
+        let bytes = cell.encode();
         assert!(PublishedCell::decode(&bytes[..bytes.len() - 1]).is_err());
+        let mut heights = vec![NODATA; cell.heights.len()];
+        heights[33 * 33 - 1] = 7;
+        let void = PublishedCell { header: cell.header, heights }.encode();
+        assert!(PublishedCell::decode(&void).is_err(), "a cell that owns no height has no block to rebuild");
         for (at, value) in [(HDR_VERSION, 3), (HDR_FLAGS, 1), (HDR_POSTING_LOG2, 11)] {
             let mut bad = bytes.clone();
             bad[at] = value;

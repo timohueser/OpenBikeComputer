@@ -112,16 +112,9 @@ fn bake_plane_shard(raster_type: u16) -> Vec<u8> {
     out.into_inner()
 }
 
-/// The native 1 × 1 container of a published cell's own heights, which the shared reader samples.
+/// The native container of a published cell, which the shared reader samples.
 fn container_of(published: &[u8]) -> Vec<u8> {
-    let cell = PublishedCell::decode(published).unwrap();
-    let h = cell.header;
-    let rect = CellRect { min_i: h.ci, min_j: h.cj, rows: 1, cols: 1 };
-    let mut writer =
-        obc_dem::container::ShardWriter::new(std::io::Cursor::new(Vec::new()), h.posting_log2, h.cell_log2, rect)
-            .unwrap();
-    writer.push(Some(&cell.native_block())).unwrap();
-    writer.finish().unwrap().into_inner()
+    PublishedCell::decode(published).unwrap().native_container()
 }
 
 /// Sample a container through the shared reader.
@@ -1040,7 +1033,7 @@ fn cells_with_no_data_at_all_are_absent_rather_than_written() {
 /// `--out <dir>` publishes one published cell per file, named by its catalog id, whose own heights
 /// are the ones the shard carries.
 #[test]
-fn per_cell_files_are_one_by_one_containers_of_the_same_bytes() {
+fn per_cell_files_are_published_cells_of_the_shards_heights() {
     let scratch = Scratch::new("cells");
     let source = Scratch::new("cells-source");
     let path = plane_source(PIXEL_IS_POINT).write(source.path(), "plane");

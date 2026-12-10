@@ -541,7 +541,12 @@ mod tests {
         let other = PublishedCell::sample(1204, 1052, 13, 18, |_, _| 1).unwrap().unwrap().encode();
         let err = refused(&other, (602, 526), None);
         assert!(err.contains("one assembly is one lattice"), "got: {err}");
-        // The indexed container a bakery used to publish is not a published cell.
+        // A cell that owns no height has no block to rebuild: refused here, not while emitting.
+        let mut void = PublishedCell::decode(&full).unwrap();
+        void.heights.fill(obc_formats::obct::NODATA);
+        let err = refused(&void.encode(), (602, 526), None);
+        assert!(err.contains("owns no height"), "got: {err}");
+        // An indexed container is not a published cell.
         let mut old = vec![0u8; full.len()];
         old[..5].copy_from_slice(b"OBCT\x03");
         let err = refused(&old, (602, 526), None);

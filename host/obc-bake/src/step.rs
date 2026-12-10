@@ -42,7 +42,8 @@ pub fn map(request: &Request) -> Result<(), String> {
         let dir = request.output.with_file_name("view");
         for (name, path) in &terrain {
             let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let native = obc_map_core::terrain::native_container(&bytes).map_err(|e| format!("{name}: {e}"))?;
+            let cell = obc_dem::published::PublishedCell::decode(&bytes).map_err(|e| format!("{name}: {e}"))?;
+            let native = cell.native_container();
             let out = dir.join(name);
             std::fs::create_dir_all(out.parent().expect("a layer file has a folder")).map_err(|e| e.to_string())?;
             std::fs::write(&out, native).map_err(|e| format!("{}: {e}", out.display()))?;

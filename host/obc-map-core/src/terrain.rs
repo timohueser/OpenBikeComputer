@@ -209,23 +209,11 @@ fn open_terrain(path: &Path) -> Result<FileSource, String> {
         return Ok(src);
     }
     let fail = |e: String| format!("--terrain {}: {e}", path.display());
-    let native = native_container(&std::fs::read(path).map_err(|e| fail(e.to_string()))?).map_err(fail)?;
+    let bytes = std::fs::read(path).map_err(|e| fail(e.to_string()))?;
+    let native = obc_dem::published::PublishedCell::decode(&bytes).map_err(fail)?.native_container();
     let mut file = tempfile::tempfile().map_err(|e| fail(e.to_string()))?;
     file.write_all(&native).map_err(|e| fail(e.to_string()))?;
     FileSource::from_file(file).map_err(|e| fail(e.to_string()))
-}
-
-/// The native `1 × 1` container of a published cell's own heights (OBCT §11), which the device's
-/// reader samples as it samples any other container.
-pub fn native_container(published: &[u8]) -> Result<Vec<u8>, String> {
-    use obc_dem::container::{CellRect, ShardWriter};
-
-    let cell = obc_dem::published::PublishedCell::decode(published)?;
-    let h = cell.header;
-    let rect = CellRect { min_i: h.ci, min_j: h.cj, rows: 1, cols: 1 };
-    let mut writer = ShardWriter::new(std::io::Cursor::new(Vec::new()), h.posting_log2, h.cell_log2, rect)?;
-    writer.push(Some(&cell.native_block()))?;
-    Ok(writer.finish()?.into_inner())
 }
 
 /// An OBCT container open for the packer.

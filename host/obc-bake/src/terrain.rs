@@ -239,9 +239,9 @@ pub trait TerrainCutter {
 /// What rasterising one cell produced.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TerrainCell {
-    /// The published cell, or `None` when every sample is `NODATA` — not an error but a fact about
-    /// the ground, and what the known-empty runs exist to publish.
-    pub block: Option<Vec<u8>>,
+    /// The published cell, or `None` when every sample it owns is `NODATA` — not an error but a
+    /// fact about the ground, and what the known-empty runs exist to publish.
+    pub cell: Option<Vec<u8>>,
     /// Keys of the reference sources the cell's crest lifts are derived from, sorted.
     pub reference_sources: Vec<String>,
     /// What the reference mirror owed this cell, or `None` when it owed nothing.
@@ -325,7 +325,7 @@ impl TerrainCutter for DemCutter {
     fn bake_cell(&self, ci: u32, cj: u32, posting_log2: u8, cell_log2: u8) -> Result<TerrainCell, String> {
         let (cell, lift) =
             obc_dem::bake::published_cell(&self.mosaic, ci, cj, posting_log2, cell_log2, self.reference.as_ref())?;
-        let block = cell.map(|cell| cell.encode());
+        let cell = cell.map(|cell| cell.encode());
         let reference_sources = lift.map.as_ref().map(|map| map.sources().to_vec()).unwrap_or_default();
         // The window goes with the shortfall, because the bakery has to be able to say which box to
         // mirror and only the rule knows how far past the cell it reads.
@@ -337,7 +337,7 @@ impl TerrainCutter for DemCutter {
                 window_udeg: (w.lat_lo, w.lon_lo, w.lat_hi, w.lon_hi),
             }
         });
-        Ok(TerrainCell { block, reference_sources, short_reference })
+        Ok(TerrainCell { cell, reference_sources, short_reference })
     }
 
     fn reference_digests(&self, ci: u32, cj: u32, posting_log2: u8, cell_log2: u8) -> Result<Vec<String>, String> {
@@ -667,7 +667,7 @@ impl TerrainBakery<'_> {
         let baked = self.cutter.bake_cell(ci, cj, doc.posting_log2, doc.cell_log2)?;
         short.record(cell, baked.short_reference);
         credited.extend(baked.reference_sources.iter().cloned());
-        let Some(block) = baked.block else {
+        let Some(published) = baked.cell else {
             // No object at all: a known-empty run says the square is canonically void, which is a
             // different statement from "not published".
             for path in [&artifact, &sidecar_path, &state_path] {
@@ -677,7 +677,7 @@ impl TerrainBakery<'_> {
             return Ok(TerrainCellOutcome { id: cell.to_string(), bytes: 0, status: TerrainCellStatus::Empty });
         };
 
-        obc_dem::bake::write_cell_file(&artifact, &block)?;
+        obc_dem::bake::write_cell_file(&artifact, &published)?;
         let (bytes, sha256) = crate::hash::file(&artifact)?;
         let sidecar = TerrainCellSidecar {
             terrain_revision: doc.revision,
