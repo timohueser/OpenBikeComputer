@@ -60,7 +60,7 @@
     .place-note { line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
     summary { list-style: none; cursor: pointer; }
     summary::-webkit-details-marker { display: none; }
-    summary :global(svg:last-child) { margin-left: auto; transition: transform 140ms ease-out; }
+    summary :global(svg:last-child) { margin-left: auto; transition: transform var(--open) var(--arrive); }
     details[open] summary :global(svg:last-child) { transform: rotate(180deg); }
     .open { color: var(--water); font-weight: 600; }
     .soft { color: var(--ink-soft); }

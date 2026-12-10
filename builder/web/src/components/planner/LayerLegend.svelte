@@ -29,11 +29,11 @@
 {/if}
 
 <style>
-    .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+    .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
     ul { margin: 0; padding: 0; list-style: none; }
     .legend :global(li) { display: flex; align-items: center; gap: 6px; }
     /* A width, not a flex basis: Firefox leaves the basis of an empty item out of the width of its row, so the label overran the row. */
-    .swatch { flex: none; width: 14px; height: 8px; border-radius: 2px; background: var(--swatch); box-shadow: inset 0 0 0 1px var(--line-strong); }
+    .swatch { flex: none; width: 18px; height: 8px; border-radius: 2px; background: var(--swatch); box-shadow: inset 0 0 0 1px var(--line-strong); }
     .hatch { background: repeating-linear-gradient(135deg, transparent 0 2px, var(--swatch) 2px 3.5px); }
     .line, .thin, .band { box-shadow: none; }
     .line { height: 4px; }

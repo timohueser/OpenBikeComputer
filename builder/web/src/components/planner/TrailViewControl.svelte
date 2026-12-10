@@ -94,7 +94,7 @@
 <svelte:window onkeydowncapture={event => { if (event.key === 'Escape' && drag && !drag.returning) { event.stopPropagation(); cancel(); } }} onblur={cancel} />
 
 <!-- A pointer activates on its release (see `up`); a click with detail 0 comes from Enter or Space. -->
-<button type="button" bind:this={button} class:chosen={active} aria-pressed={active} aria-label="Drag onto the map to open TrailView" title="Drag onto the map to open TrailView"
+<button type="button" class="obc-key obc-square" bind:this={button} aria-pressed={active} aria-label="Drag onto the map to open TrailView" title="Drag onto the map to open TrailView"
     onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={cancel} onlostpointercapture={cancel}
     onclick={event => { if (event.detail === 0) onActivate(); }}>
     <Icon name="binoculars" />
@@ -107,7 +107,8 @@
 {/if}
 
 <style>
-    button {
+    /* Doubled, as the key, which sets the pointer. */
+    .obc-key.obc-key {
         cursor: grab;
         touch-action: none;
     }

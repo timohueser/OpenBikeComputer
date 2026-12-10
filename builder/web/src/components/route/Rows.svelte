@@ -486,6 +486,7 @@
         color: var(--ink);
     }
     .place :global(.place-disc) {
+        --disc-size: 22px;
         margin: 0 1px;
     }
     .place svg {
