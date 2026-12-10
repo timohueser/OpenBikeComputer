@@ -109,6 +109,10 @@
         );
         const band = store.catalog.schema.bands.find((entry) => entry.id === detailBand);
         if (pale && band) view.setGrid(cellSize(band.cell_log2) / 1e6, GRID_ORIGIN / 1e6);
+        // The zoom buttons of Leaflet are two joined keys of the page; without `leaflet-bar` no rule of Leaflet draws them.
+        const zoom = mapEl.querySelector(".leaflet-control-zoom");
+        zoom?.classList.remove("leaflet-bar");
+        zoom?.querySelectorAll("a").forEach((key) => key.classList.add("obc-key", "obc-square"));
     });
 
     onDestroy(() => view?.destroy());
@@ -468,7 +472,7 @@
 
     {#if ladder}
         <div
-            class="overlay ladder"
+            class="overlay ladder obc-float"
             style:left={`${ladder.x}px`}
             style:top={`${ladder.y}px`}
             bind:this={ladderEl}
@@ -551,25 +555,24 @@
         flex-direction: column;
         gap: 4px;
         background: var(--panel);
-        border: 1px solid var(--parchment-3);
-        border-radius: 10px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-frame);
         padding: 4px;
-        box-shadow: 0 2px 8px rgba(36, 51, 28, 0.14);
     }
 
     .rail button {
         width: 40px;
         height: 40px;
         border: none;
-        border-radius: 7px;
+        border-radius: var(--radius-control);
         background: var(--parchment);
         color: var(--ink-soft);
         display: inline-flex;
         align-items: center;
         justify-content: center;
         transition:
-            background 0.15s,
-            color 0.15s;
+            background-color var(--tint) var(--arrive),
+            color var(--tint) var(--arrive);
     }
 
     .rail button:hover:not(.active) {
@@ -583,8 +586,8 @@
     }
 
     .rail button:focus-visible {
-        outline: 2px solid var(--amber);
-        outline-offset: 1px;
+        outline: 2px solid var(--ink);
+        outline-offset: 2px;
     }
 
 
@@ -595,9 +598,8 @@
         max-height: min(440px, calc(100% - 24px));
         overflow: auto;
         background: var(--panel);
-        border: 1px solid var(--parchment-3);
-        border-radius: 12px;
-        box-shadow: 0 8px 22px rgba(36, 51, 28, 0.18);
+        border: 1.5px solid var(--ink);
+        border-radius: var(--radius-frame);
         display: flex;
         flex-direction: column;
         padding: 6px;
@@ -630,13 +632,13 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        border-radius: 5px;
+        border-radius: 3px;
     }
 
     .region-list .chev svg {
         width: 11px;
         height: 11px;
-        transition: transform 0.12s;
+        transition: transform var(--tint) var(--arrive);
     }
 
     .region-list .chev.open svg {
@@ -644,7 +646,7 @@
     }
 
     .region-list .chev:hover {
-        background: var(--parchment-2);
+        background: var(--tan-1);
         color: var(--ink);
     }
 
@@ -662,7 +664,7 @@
         border: none;
         text-align: left;
         padding: 6px 8px;
-        border-radius: 7px;
+        border-radius: 3px;
         font-size: 13px;
         color: var(--ink);
         min-width: 0;
@@ -677,7 +679,7 @@
     .region-list button.name > span:last-child { white-space: nowrap; }
 
     .region-list button.name:hover {
-        background: var(--parchment-2);
+        background: var(--tan-1);
     }
 
     .region-list button.name.added {
@@ -688,11 +690,7 @@
 
     .ladder {
         width: 250px;
-        background: var(--panel);
-        border: 1px solid var(--parchment-3);
-        border-radius: 12px;
-        box-shadow: 0 8px 22px rgba(36, 51, 28, 0.22);
-        padding: 6px;
+        padding: 4px;
         display: flex;
         flex-direction: column;
     }
@@ -715,15 +713,16 @@
         background: none;
         border: none;
         text-align: left;
-        padding: 7px 9px;
-        border-radius: 7px;
-        font-size: 13.5px;
+        padding: 7px 10px;
+        border-radius: 3px;
+        font-size: 14px;
         color: var(--ink);
+        transition: background-color var(--tint) var(--arrive);
     }
 
     .ladder button:hover,
     .ladder button:focus-visible {
-        background: var(--parchment-2);
+        background: var(--tan-1);
         outline: none;
     }
 
@@ -766,5 +765,26 @@
        are about 106px. */
     .railed :global(.leaflet-top.leaflet-left) {
         top: 116px;
+    }
+
+    /* Joined one over the other, as the map keys of the planner: the upper key has no ledge. */
+    .map-wrap :global(.leaflet-control-zoom) {
+        display: flex;
+        flex-direction: column;
+    }
+    .map-wrap :global(.leaflet-control-zoom .obc-key) {
+        font: 400 22px/1 var(--sans);
+    }
+    .map-wrap :global(.leaflet-control-zoom .obc-key:first-child) {
+        border-radius: var(--radius-control) var(--radius-control) 0 0;
+        box-shadow: none;
+    }
+    .map-wrap :global(.leaflet-control-zoom .obc-key + .obc-key) {
+        margin-top: -1px;
+        border-radius: 0 0 var(--radius-control) var(--radius-control);
+    }
+    .map-wrap :global(.leaflet-control-zoom .leaflet-disabled) {
+        color: var(--ink-faint);
+        cursor: default;
     }
 </style>
