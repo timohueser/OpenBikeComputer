@@ -108,7 +108,7 @@ body:not(.has-toc) .layout { grid-template-columns: var(--sidebar-w) minmax(0, 1
 .prose code {
   font-family: var(--mono); font-size: 0.86em;
   background: var(--parchment-2); color: var(--forest-deep);
-  padding: 1.5px 5px; border-radius: 5px;
+  padding: 1.5px 5px; border-radius: var(--radius-control);
 }
 .prose pre.code {
   background: var(--panel); color: var(--ink);

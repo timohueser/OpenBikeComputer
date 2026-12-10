@@ -16,7 +16,7 @@
 .site-head .head-links:has([aria-current="page"]) a { height: 40px; }
 .site-head .head-links [aria-current="page"] { margin-inline: -12px; padding-inline: 12px; border-radius: var(--radius-frame) var(--radius-frame) 0 0; background: var(--parchment); color: var(--ink); font-weight: 700; }
 .site-head .head-links [aria-current="page"]:hover { color: var(--ink); }
-/* The keys on the bar have no outline, as the settings key of the planner. */
+/* The keys on the bar have no border, as the settings key of the planner. */
 .site-head .theme-toggle, .site-head .site-menu-toggle { display: grid; place-items: center; flex: none; min-width: 40px; height: 40px; padding: 0; border: 0; border-radius: var(--radius-frame); background: none; color: var(--cream); font: 400 15px var(--sans); cursor: pointer; transition: background-color var(--tint) var(--arrive); }
 .site-head .theme-toggle[hidden], .site-head .site-menu-toggle { display: none; }
 .site-head .site-menu-toggle { padding: 0 12px; }
@@ -31,7 +31,8 @@
   .site-head .short-name { display: inline; }
   .site-head .brand { margin-right: auto; }
   .site-head .head-links { order: 3; width: 100%; margin: 0; flex-wrap: wrap; gap: 0 20px; }
-  .site-head .head-links a, .site-head .head-links:has([aria-current="page"]) a { height: auto; min-height: 44px; }
+  .site-head .head-links a { height: auto; min-height: 44px; }
+  .site-head .head-links:has([aria-current="page"]) a { height: auto; min-height: 44px; }
   .site-head .head-links:has([aria-current="page"]) [aria-current="page"] { align-self: center; min-height: 36px; margin-inline: -8px; padding-inline: 8px; border-radius: var(--radius-control); }
   .site-head.site-menu-ready .site-menu-toggle { display: grid; }
   .site-head.site-menu-ready .head-links { display: none; position: absolute; top: 56px; left: 0; width: 100%; padding: 8px 16px 12px; background: var(--rust); }
