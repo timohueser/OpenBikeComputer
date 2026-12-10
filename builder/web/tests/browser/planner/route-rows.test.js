@@ -194,7 +194,7 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
   });
   await page.setViewportSize({ width: 1280, height: 720 });
   expect(await pageScroll()).toBe(0);
-  await page.getByRole('button', { name: 'Places ▾' }).click();
+  await page.getByRole('button', { name: 'Places', exact: true }).click();
   await expect(page.locator('menu li').first()).toBeInViewport({ ratio: 1 });
   await expect(page.locator('menu li').last()).toBeInViewport({ ratio: 1 });
   expect(await pageScroll()).toBe(0);
@@ -204,7 +204,7 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
 
   // With Food, each place is a dot on the map. The pointer on a place in the row turns its dot into a disc; on a group,
   // each dot of the group.
-  await page.getByRole('button', { name: 'Places ▾' }).click();
+  await page.getByRole('button', { name: 'Places', exact: true }).click();
   await page.getByRole('button', { name: 'Food', exact: true }).click();
   await lanes.locator('.places').scrollIntoViewIfNeeded();
   const places = lanes.locator('.place > button'), discs = page.locator('.route-map .route-disc');
@@ -284,11 +284,11 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
 
   // An open menu or window takes Escape before the popup: one press closes one thing.
   await places.first().click();
-  await page.getByRole('button', { name: 'Places ▾' }).click();
+  await page.getByRole('button', { name: 'Places', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(page.locator('menu')).toHaveCount(0);
   await expect(popup).toHaveCount(1);
-  await page.getByRole('button', { name: 'More ▾' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('button', { name: 'Delete' }).click();
   const deleting = page.getByRole('dialog', { name: 'Delete this route?' });
   await expect(deleting).toBeVisible();
@@ -340,7 +340,7 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto('/planner.html#/route/two');
   await expect(page.getByRole('button', { name: 'Show the map large' })).toBeVisible();
-  await page.getByRole('button', { name: 'Places ▾' }).click();
+  await page.getByRole('button', { name: 'Places', exact: true }).click();
   await page.getByRole('button', { name: 'Food', exact: true }).click();
   await lanes.locator('.places').scrollIntoViewIfNeeded();
   await places.last().click();

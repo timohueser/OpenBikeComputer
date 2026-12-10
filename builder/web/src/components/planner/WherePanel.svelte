@@ -12,7 +12,7 @@
     import { baseOf, kindWord, NEAREST, partOf, sameValue, stretchWhere, type Stretch } from '../../lib/planner/search/slots';
     import type { Quantity, SearchAnswer, SearchContext, Where } from '../../lib/planner/search/types';
     import { distanceIn, formatAlong, formatDistance } from '../../lib/settings/format';
-    import { still, unfold } from '../../lib/ui/search-bar/motion';
+    import { still, unfold } from '../../lib/ui/motion';
     import Segmented from '../../lib/ui/Segmented.svelte';
     import { appearance } from '../../lib/theme.svelte';
 

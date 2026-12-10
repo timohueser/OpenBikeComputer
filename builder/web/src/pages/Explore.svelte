@@ -22,7 +22,7 @@
     import Icon from '../lib/ui/Icon.svelte';
     import Menu from '../lib/ui/Menu.svelte';
     import type { FieldProps, Place as NamedPlace } from '../lib/ui/search-bar/Field.svelte';
-    import { rise, still } from '../lib/ui/search-bar/motion';
+    import { rise, still } from '../lib/ui/motion';
     import SearchBar, { type Slot } from '../lib/ui/search-bar/SearchBar.svelte';
     import Segmented from '../lib/ui/Segmented.svelte';
     import type { TrailViewRoute } from '../components/planner/TrailViewWindow.svelte';

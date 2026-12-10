@@ -47,7 +47,7 @@
                 {@const on = value.includes(option.kind)}
                 <label><input type="checkbox" checked={on} disabled={on && value.length === 1} onchange={() => onChange(allStay.filter(k => k === option.kind ? !on : value.includes(k)))} /><Icon name={stayIcon(option.kind)} size={14} />{option.label}</label>
             {/each}
-            {#if onReset}<button type="button" class="planner-action reset" onclick={() => { onReset(); close(); }}>{resetLabel}</button>{/if}
+            {#if onReset}<button type="button" class="obc-key obc-small reset" onclick={() => { onReset(); close(); }}>{resetLabel}</button>{/if}
         </div>
     {/if}
 </div>
@@ -80,6 +80,6 @@
     label :global(svg) { color: var(--ink-soft); }
     input { width: 14px; height: 14px; margin: 0; accent-color: var(--ink); }
     input:disabled { cursor: default; }
-    input:focus-visible, .reset:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+    input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
     .reset { align-self: flex-start; margin-top: 6px; }
 </style>

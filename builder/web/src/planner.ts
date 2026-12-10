@@ -1,5 +1,6 @@
 import { mount } from 'svelte';
 import './styles/tokens.css';
+import '../../../docs/assets/parts.css';
 import { startCoverJob } from './lib/covers/job';
 import { lineKey, sentKey } from './lib/library/summary';
 import { Library } from './lib/library/store';

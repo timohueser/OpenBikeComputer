@@ -5,7 +5,7 @@
 <script lang="ts">
     import type { FactsPlace } from '../../lib/planner/signed-routes';
     import Icon from '../../lib/ui/Icon.svelte';
-    import { unfold } from '../../lib/ui/search-bar/motion';
+    import { unfold } from '../../lib/ui/motion';
     import { DRIVE_KM, liftsOff, type Query } from './search';
     import { myLocation } from './search-map';
     import { placeName, shortDistance } from './words';

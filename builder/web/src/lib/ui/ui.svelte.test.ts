@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 import { afterEach, expect, it, vi } from 'vitest';
+import Check from './Check.svelte';
 import Switch from './Switch.svelte';
+import Tabs from './Tabs.svelte';
 import Window from './Window.svelte';
 
 let shown: ReturnType<typeof mount> | undefined;
@@ -35,4 +37,28 @@ it('a window opens as a modal dialog and calls onClose when its button closes it
     document.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click();
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(dialog.open).toBe(false);
+});
+
+it('a check box gives its state to the binding', () => {
+    const props = $state({ checked: true, label: 'Grade' });
+    shown = mount(Check, { target: document.body, props });
+    const box = document.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(box.labels?.[0].textContent).toContain('Grade');
+    expect(box.checked).toBe(true);
+    box.click();
+    flushSync();
+    expect(props.checked).toBe(false);
+});
+
+it('tabs show the chosen tab, and an arrow key chooses and focuses the next one, wrapping at the end', () => {
+    const props = $state({ label: 'Routes or rides', value: 'ridden', options: [{ value: 'planned', label: 'Planned', count: 14 }, { value: 'ridden', label: 'Ridden' }],
+        onChange: (value: string) => { props.value = value; } });
+    shown = mount(Tabs, { target: document.body, props });
+    const tabs = () => [...document.querySelectorAll<HTMLButtonElement>('[role="tablist"] [role="tab"]')];
+    expect(tabs().map(tab => [tab.textContent, tab.getAttribute('aria-selected'), tab.tabIndex])).toEqual([['Planned 14', 'false', -1], ['Ridden', 'true', 0]]);
+    tabs()[1].focus();
+    tabs()[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    flushSync();
+    expect(props.value).toBe('planned');
+    expect(document.activeElement).toBe(tabs()[0]);
 });

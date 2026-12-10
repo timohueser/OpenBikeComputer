@@ -3,7 +3,7 @@
 <script lang="ts">
     import type { Snippet } from 'svelte';
     import Icon from '../../lib/ui/Icon.svelte';
-    import { unfold } from '../../lib/ui/search-bar/motion';
+    import { unfold } from '../../lib/ui/motion';
 
     let { label, icon, path, on, onclick, children }: {
         label: string; icon?: string;

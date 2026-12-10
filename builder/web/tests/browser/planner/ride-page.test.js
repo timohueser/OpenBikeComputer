@@ -83,7 +83,7 @@ test('the ride page shows a stored ride with its numbers and zones, renames, exp
   await expect(page.getByRole('heading', { name: 'Trübsee', level: 1 })).toBeVisible();
 
   const exported = async label => {
-    await page.getByRole('button', { name: 'More ▾' }).click();
+    await page.getByRole('button', { name: 'More', exact: true }).click();
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: label }).click()]);
     return download;
   };
@@ -97,7 +97,7 @@ test('the ride page shows a stored ride with its numbers and zones, renames, exp
   expect(csv[1]).toBe('2026-10-24T07:00:00.000Z,46.900000,8.000000,1000,0,5,140,85,200,10');
 
   // "Share" is the first item of "More". The card of a ride has its date, with a switch.
-  await page.getByRole('button', { name: 'More ▾' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await expect(page.locator('menu button').first()).toHaveText('Share');
   await page.getByRole('button', { name: 'Share' }).click();
   const share = page.getByRole('dialog', { name: 'Share' });
@@ -115,7 +115,7 @@ test('the ride page shows a stored ride with its numbers and zones, renames, exp
   await expect(page).toHaveURL(route);
   await page.goBack();
 
-  await page.getByRole('button', { name: 'More ▾' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Delete' }).click();
   await page.getByRole('dialog', { name: 'Delete this ride?' }).getByRole('button', { name: 'Delete' }).click();
   await expect(page).toHaveURL(/#\/routes\/ridden$/);
@@ -236,12 +236,12 @@ test('the lines of a ride: a row for each line with values, the pointer, and a p
   await expect(facts.locator('.climbs')).toHaveCount(0);
   // With a part, the menu has the switch "Only the selected part" over its exports: with it on, an export holds only the part.
   const gpx = async () => {
-    await page.getByRole('button', { name: 'More ▾' }).click();
+    await page.getByRole('button', { name: 'More', exact: true }).click();
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export GPX track' }).click()]);
     return { name: download.suggestedFilename(), points: (await text(download)).split('<trkpt').length - 1 };
   };
   expect(await gpx()).toEqual({ name: 'Above Engelberg.gpx', points: 200 });
-  await page.getByRole('button', { name: 'More ▾' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('switch', { name: 'Only the selected part' }).click();
   await page.keyboard.press('Escape');
   expect(await gpx()).toEqual({ name: 'Above Engelberg part.gpx', points: 100 });
@@ -265,7 +265,7 @@ test('the lines of a ride: a row for each line with values, the pointer, and a p
   await expect(page.locator('.lines .part')).toHaveCount(0);
   await expect(facts.locator('dl > div').filter({ hasText: 'Distance' })).toContainText('10.0 km');
   // With no part, the menu has no switch.
-  await page.getByRole('button', { name: 'More ▾' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Export GPX track' })).toBeVisible();
   await expect(page.getByRole('switch', { name: 'Only the selected part' })).toHaveCount(0);
   await page.keyboard.press('Escape');

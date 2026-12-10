@@ -13,7 +13,7 @@
     import { daysAround, evenStop, proposal, stayNouns, stopCounts, suitable, type Stop, type StopPlace } from '../../lib/planner/stops';
     import { distanceIn } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
-    import { still, unfold } from '../../lib/ui/search-bar/motion';
+    import { still, unfold } from '../../lib/ui/motion';
 
     let { trip, line, day, theme, nights, hoveredId = null, onHover, onEnd }: {
         trip: Trip;
@@ -249,10 +249,10 @@
         <p class="state" role="status" data-glide>Finding towns with somewhere to sleep…</p>
     {/if}
     <p class="actions" data-glide>
-        {#if window && found?.state === 'error'}<button type="button" class="planner-action" onclick={() => nights.retry(night)}>Retry</button>{/if}
-        <button type="button" class="planner-action quiet" onclick={() => nights.pick()}>Pick on the map</button>
-        {#if day.pinned || day.split}<button type="button" class="planner-action quiet" onclick={() => nights.release(night)}>Let the planner choose</button>{/if}
-        <button type="button" class="planner-action quiet" onclick={() => nights.join(night)}>Join with next day</button>
+        {#if window && found?.state === 'error'}<button type="button" class="obc-key obc-small" onclick={() => nights.retry(night)}>Retry</button>{/if}
+        <button type="button" class="obc-key obc-small obc-quiet" onclick={() => nights.pick()}>Pick on the map</button>
+        {#if day.pinned || day.split}<button type="button" class="obc-key obc-small obc-quiet" onclick={() => nights.release(night)}>Let the planner choose</button>{/if}
+        <button type="button" class="obc-key obc-small obc-quiet" onclick={() => nights.join(night)}>Join with next day</button>
     </p>
 </section>
 

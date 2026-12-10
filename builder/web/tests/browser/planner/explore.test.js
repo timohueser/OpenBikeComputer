@@ -43,7 +43,7 @@ test('the Explore page searches the day hikes of the map view, plans one and com
   await page.getByRole('button', { name: 'Climb' }).click();
   await expect(rows).toHaveText([/^\s*Westweg 2/, /^\s*Schlossberg loop/]);
   await list.getByRole('button', { name: 'Sort by: Climb' }).click();
-  await expect(page.locator('menu button', { hasText: '✓' })).toHaveText('✓Climb');
+  await expect(page.locator('menu button[aria-current="true"]')).toHaveText('Climb');
   await page.getByRole('button', { name: 'Best match' }).click();
   await page.getByRole('button', { name: 'TrailView' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'TrailView' })).toHaveText('TrailView has no view of this area.');

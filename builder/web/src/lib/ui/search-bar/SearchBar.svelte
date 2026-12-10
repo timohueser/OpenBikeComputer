@@ -15,7 +15,7 @@
     import { untrack, type Snippet } from 'svelte';
     import Icon from '../Icon.svelte';
     import Field, { type FieldProps, type Place } from './Field.svelte';
-    import { drop, reveal, rise, still } from './motion';
+    import { drop, reveal, rise, still } from '../motion';
     import type { Value } from './read';
 
     let { label, slots, field, panel, onreset, empty, onclear, onundo, folds = false, open = $bindable(), text: typed = $bindable('') }: {
@@ -167,7 +167,7 @@
     <div class="strip">
         <Field {...field} bind:text={typed} bind:listing {slots} {land} />
         <!-- The list of the field opens with the row, and measured its room under the folded bar. -->
-        {#if shown}<div class="slots" in:reveal out:reveal={{ leave: true }} onintroend={measure}>
+        {#if shown}<div class="slots" in:reveal out:reveal onintroend={measure}>
             {#each slots as slot (slot.id)}
                 <button type="button" class="slot" class:unset={!slot.words.length || !!slot.off} data-slot={slot.id} disabled={!!slot.off}
                     aria-expanded={open === slot.id} aria-controls="search-panel" onclick={() => open = open === slot.id ? undefined : slot.id}>
