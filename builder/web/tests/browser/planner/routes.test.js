@@ -111,12 +111,12 @@ test('the Routes page lists the routes, filters them with a chip, shows the sele
 const PARTS = { header: '.routes-page > header', chips: '.chips', rows: '.list .row', card: '.selected .card',
   picture: '.selected .picture', text: '.selected .text', profile: '.selected .profile', buttons: '.selected .buttons' };
 const LAYOUT = {
-  1440: { header: [20, 62, 1400, 36], chips: [31, 173, 458, 24], rows: [[31, 205, 458, 114], [31, 319, 458, 114], [31, 433, 458, 114]],
-    card: [527, 819, 880, 222], picture: [538, 830, 300, 200], text: [858, 830, 367, 75], profile: [858, 917, 538, 112], buttons: [1245, 830, 151, 78] },
-  1024: { header: [20, 62, 984, 36], chips: [31, 173, 358, 24], rows: [[31, 205, 358, 114], [31, 319, 358, 114], [31, 433, 358, 114]],
-    card: [427, 826, 564, 214], picture: [438, 837, 190, 126], text: [644, 837, 336, 69], profile: [438, 974, 542, 56], buttons: [644, 930, 336, 34] },
-  390: { header: [16, 60, 358, 80], chips: [27, 214, 336, 24], rows: [[27, 246, 336, 94], [27, 340, 336, 94], [27, 434, 336, 94]],
-    card: [12, 616, 366, 216], picture: [23, 627, 120, 80], text: [159, 627, 208, 69], profile: [23, 765, 344, 56], buttons: [23, 719, 242, 34] },
+  1440: { header: [20, 70, 1400, 38], chips: [31, 185, 458, 25], rows: [[31, 218, 458, 114], [31, 332, 458, 114], [31, 446, 458, 114]],
+    card: [527, 818, 880, 222], picture: [538, 829, 300, 200], text: [858, 829, 360, 75], profile: [858, 920, 538, 109], buttons: [1238, 829, 158, 81] },
+  1024: { header: [20, 70, 984, 38], chips: [31, 185, 358, 25], rows: [[31, 218, 358, 114], [31, 332, 358, 114], [31, 446, 358, 114]],
+    card: [427, 826, 564, 215], picture: [438, 837, 190, 127], text: [644, 837, 336, 69], profile: [438, 973, 542, 56], buttons: [644, 927, 336, 36] },
+  390: { header: [16, 68, 358, 84], chips: [27, 229, 336, 25], rows: [[27, 261, 336, 94], [27, 355, 336, 94], [27, 449, 336, 94]],
+    card: [12, 614, 366, 218], picture: [23, 625, 120, 80], text: [159, 625, 208, 69], profile: [23, 765, 344, 56], buttons: [23, 717, 249, 36] },
 };
 const layout = page => page.evaluate(parts => {
   const box = node => { const r = node.getBoundingClientRect(); return r.width ? [r.x, r.y + scrollY, r.width, r.height] : null; };

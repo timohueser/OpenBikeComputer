@@ -174,4 +174,8 @@
         nav { gap: 2px; font-size: 13px; }
         nav a { padding: 0 9px; }
     }
+    /* A low window, such as a phone on its side, keeps its height for the page. */
+    @media (max-height: 480px) {
+        header { height: 48px; }
+    }
 </style>
