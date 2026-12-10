@@ -80,6 +80,10 @@
     menu.left {
         transform-origin: 0 0;
     }
+    /* A menu that leaves follows a key that is up, and takes no click: an item does not run twice. */
+    [aria-expanded="false"] + menu {
+        pointer-events: none;
+    }
     /* The menu grows from the corner of its key. */
     @starting-style {
         menu {
