@@ -15,4 +15,4 @@ out=$(cd "$out" && pwd)  # a relative path would name a podman volume
 podman build -t obc-rf -f "$here/Containerfile" "$here" >&2
 cpus=${OBC_RF_CPUS:-4}
 exec podman run --rm --memory="${OBC_RF_MEM:-4g}" --cpus="$cpus" -e OBC_RF_CPUS="$cpus" \
-    -v "$here":/rf:ro -v "$out":/out -w /out obc-rf python3 "/rf/$model" "$@"
+    -v "$here":/rf:ro -v "$here/../projects":/projects:ro -v "$out":/out -w /out obc-rf python3 "/rf/$model" "$@"

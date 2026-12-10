@@ -41,6 +41,8 @@ FR4_EPS, FR4_LOSS = 4.5, 0.02
 PORT = (2.80, -0.50, 3.30, 0.00)
 
 F_LO, F_HI = 2.0e9, 3.0e9
+FREQS = np.linspace(F_LO, F_HI, 201)
+BLUETOOTH = FREQS[80:97:4]      # 2.40 to 2.48 GHz
 
 # Read off figure 4 of the note: GHz, dB.
 PUBLISHED = {
@@ -91,6 +93,20 @@ def build(fine, with_pin_strip):
     return fdtd, [port]
 
 
+def measure(build_model):
+    """Runs a model of this antenna. Returns the tuning curve with its dip, and the efficiency
+    across the Bluetooth band: the share of the power sent to the antenna that it radiates. The
+    rest comes back or turns into heat in the FR4."""
+    result = common.run(lambda active: build_model(), 1, FREQS, radiated_hz=BLUETOOTH)
+    curve = common.db(result["s"][:, 0, 0])
+    result["dip"] = common.dip(FREQS, curve)
+    result["band_10db"] = common.band(FREQS, curve)
+    result["efficiency"] = np.real(result["radiated"][:, 0, 0])
+    print(f"Bluetooth band: {curve[80:97].max():.1f} dB reflected at worst, "
+          f"{100 * result['efficiency'].mean():.0f} % efficiency")
+    return result, curve
+
+
 def main():
     args = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     args.add_argument("--fine", type=float, default=0.2, help="largest cell across the antenna, mm")
@@ -98,15 +114,11 @@ def main():
     args.add_argument("--out", default="ti_ifa")
     args = args.parse_args()
 
-    freqs = np.linspace(F_LO, F_HI, 201)
-    result = common.run(lambda active: build(args.fine, args.pin_strip), 1, freqs)
-    curve = common.db(result["s"][:, 0, 0])
-    result["dip"] = common.dip(freqs, curve)
-    result["band_10db"] = common.band(freqs, curve)
+    result, curve = measure(lambda: build(args.fine, args.pin_strip))
     common.save_json(args.out + ".json", result)
     published = {k: (np.array(v)[:, 0] * 1e9, np.array(v)[:, 1]) for k, v in PUBLISHED.items()}
     common.plot(args.out + ".png", "TI 2.4 GHz copper antenna on TI's dongle board",
-                {"our simulation": (freqs, curve)}, published, marks=[(2.40e9, 2.48e9, "Bluetooth")])
+                {"our simulation": (FREQS, curve)}, published, marks=[(2.40e9, 2.48e9, "Bluetooth")])
     common.report(result)
 
 
