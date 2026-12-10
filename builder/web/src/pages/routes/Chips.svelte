@@ -1,7 +1,9 @@
 <!-- The filters of the search of the Routes page, as small keys. A free filter is a quiet key that offers its options; a
-     set one is down and shows its value. Each key opens its menu, and a choice in the menu gives the focus back to it. -->
+     set one is down and shows its value, with a cross that removes it at once. Each key opens its menu. A choice in the
+     menu, a removal and Escape give the focus back to the filter's key. -->
 <script lang="ts">
     import { bikes } from '../../lib/library/records';
+    import { tick } from 'svelte';
     import Icon from '../../lib/ui/Icon.svelte';
     import { drop } from '../../lib/ui/motion';
     import { ridingProfiles } from '../../lib/planner/riding-profiles';
@@ -17,7 +19,7 @@
         view?: Box;
         /** The chips to offer, in this order. */
         keys: Key[];
-        /** The chips with no "Remove". */
+        /** The chips that cannot be removed. */
         fixed?: Key[];
         /** The options of the year chip. */
         years?: number[];
@@ -34,7 +36,7 @@
     const SHAPES: { value: Chips['shape']; label: string }[] = [{ value: 'loop', label: 'Loop' }, { value: 'one-way', label: 'One way' }];
 
     let open = $state<Key | null>(null);
-    const buttons: Partial<Record<Key, HTMLButtonElement>> = {};
+    let root = $state<HTMLElement>();
 
     /** A value in the units of the rider, with its unit and at most one decimal: "40 km", "12.3 km", "1,500 m". */
     const show = (key: 'length' | 'climb') => (value: number) =>
@@ -69,24 +71,42 @@
         chips = next;
     }
 
+    /** The first key of a filter opens its menu: the value of a set filter, or the name of a free one. A set filter and a
+     * free one have different keys, so the focus waits for the new key. */
+    const focusKey = (key: Key) => tick().then(() => root?.querySelector<HTMLElement>(`[aria-label="${NAMES[key]}"] button`)?.focus());
+
     function choose(key: Key, value: Chips[Key] | undefined) {
         put(key, value);
         open = null;
-        buttons[key]?.focus();
+        void focusKey(key);
+    }
+
+    // In the capture phase, as in `Menu.svelte`, so that Escape closes the menu before anything under it.
+    function escape(event: KeyboardEvent) {
+        if (!open || event.key !== 'Escape') return;
+        event.preventDefault();
+        const key = open;
+        open = null;
+        void focusKey(key);
     }
 </script>
 
 <!-- A key changes the open menu itself, before the click reaches the window. -->
-<svelte:window onclick={event => { if (open && !(event.target as Element).closest?.('.chips')) open = null; }} />
+<svelte:window onclick={event => { if (open && !(event.target as Element).closest?.('.chips')) open = null; }} onkeydowncapture={escape} />
 
-<div class="chips">
+<div class="chips" bind:this={root}>
     {#each ordered as key (key)}
         {@const set = chips[key] !== undefined}
-        <div class="chip" class:open={open === key}>
-            <button type="button" class="obc-key obc-small" class:obc-quiet={!set} class:obc-down={set} aria-expanded={open === key}
-                bind:this={buttons[key]} onclick={() => open = open === key ? null : key}>
-                {#if set}{label(key)}<Icon name="down" size={14} />{:else}<Icon name="plus" size={14} />{NAMES[key]}{/if}
-            </button>
+        {@const removable = set && !fixed.includes(key)}
+        <div class="chip" class:set class:open={open === key} role="group" aria-label={NAMES[key]}>
+            <!-- A set filter is one key with the cross in its right end: two buttons, joined. -->
+            <span class:obc-join={removable}>
+                <button type="button" class="obc-key obc-small" class:obc-quiet={!set} class:obc-down={set} aria-expanded={open === key}
+                    onclick={() => open = open === key ? null : key}>
+                    {#if !set}<Icon name="plus" size={14} />{NAMES[key]}{:else}{label(key)}{#if !removable}<Icon name="down" size={14} />{/if}{/if}
+                </button>{#if removable}<button type="button" class="obc-key obc-small obc-down cross" aria-label={`Remove ${NAMES[key].toLowerCase()}`}
+                    onclick={() => choose(key, undefined)}><Icon name="close" size={14} /></button>{/if}
+            </span>
             <!-- Only the open menu is drawn, so only the open slider reads its values, and it takes its scale as it opens. -->
             {#if open === key}
                 <div class="menu obc-float" in:drop out:drop={{ leave: true }}>
@@ -100,7 +120,6 @@
                             <button type="button" aria-pressed={set && label(key) === option.label} onclick={() => choose(key, option.value)}>{option.label}</button>
                         {/each}
                     {/if}
-                    {#if set && !fixed.includes(key)}<button type="button" class="remove" onclick={() => choose(key, undefined)}>Remove</button>{/if}
                 </div>
             {/if}
         </div>
@@ -118,8 +137,12 @@
         position: relative;
     }
     /* A set filter keeps a gap to the next key. */
-    .chip > .obc-down {
+    .set {
         margin-right: 4px;
+    }
+    .cross {
+        width: 32px;
+        padding: 0;
     }
     .obc-key.obc-quiet {
         color: var(--ink-soft);
@@ -136,7 +159,7 @@
         padding: 4px;
     }
     /* A menu that leaves follows a key that is up, and takes no click. */
-    [aria-expanded="false"] + .menu {
+    .chip:not(.open) > .menu {
         pointer-events: none;
     }
     .menu button {
@@ -156,12 +179,6 @@
     }
     .menu button:hover, .menu [aria-pressed="true"] {
         background: var(--tan-1);
-    }
-    .menu .remove {
-        margin-top: 4px;
-        border-top: 1px solid var(--line);
-        border-radius: 0 0 3px 3px;
-        color: var(--ink-soft);
     }
     /* On a phone a menu starts at the left of the row, so that it stays on the screen under a key at the right. */
     @media (max-width: 760px) {

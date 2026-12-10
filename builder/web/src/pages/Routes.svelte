@@ -179,8 +179,8 @@
     const addFiles = () => initCore().then(() => import('./AddFiles.svelte')).then(module => module.default);
 </script>
 
-<!-- Escape in an open window closes only the window. -->
-<svelte:window onkeydown={event => { if (event.key === 'Escape' && !document.querySelector('dialog[open]')) selected = undefined; }} />
+<!-- Escape in an open window or menu closes only the window or the menu. -->
+<svelte:window onkeydown={event => { if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]')) selected = undefined; }} />
 
 <!-- A route or a ride that the chips hide is not drawn as selected. -->
 <ListAndMap title="Routes" {failure} {items} shown={mapShown} {fit} look={ridden ? 'ride' : 'route'} credits={chosen ? cardCredits : []}

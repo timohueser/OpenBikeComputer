@@ -250,13 +250,18 @@
         --card-height: min(100cqh - 24px, max(65cqh, 330px));
     }
     /* A low window of a computer: the page is tighter, so the map leaves the card room for its text. */
+    /* A low window, such as a phone on its side, keeps its height for the list and the card: the head is lower. */
     @media (max-height: 480px) and (min-width: 761px) {
         header {
-            padding-top: 8px;
+            padding-top: 4px;
+        }
+        h1 {
+            padding-bottom: 6px;
+            font-size: 20px;
         }
         .body {
-            gap: 8px;
-            padding-block: 8px;
+            gap: 6px;
+            padding-block: 6px;
         }
         .selected {
             right: 8px;

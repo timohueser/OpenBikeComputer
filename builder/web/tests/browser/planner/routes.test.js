@@ -39,7 +39,7 @@ test('the Routes page lists the routes, filters them with a chip, shows the sele
   await page.goto('/planner.html#/routes');
   const list = page.locator('ul').filter({ hasText: 'Lake test' });
   await expect(page.getByRole('tab', { name: 'Planned 3' })).toHaveAttribute('aria-selected', 'true');
-  await expect(list.getByRole('button')).toHaveText([/Lake test.*Waits/, /Start → Finish 150km 400m up 3 days.*Changed/, /Route that cannot be read/]);
+  await expect(list.getByRole('button')).toHaveText([/Lake test.*Waits/, /Start → Finish 150\skm 400\sm up 3 days Touring bike Changed/, /Route that cannot be read/]);
 
   await list.getByRole('button', { name: 'Route that cannot be read' }).click();
   const card = page.getByRole('region', { name: 'Route that cannot be read' });
@@ -98,6 +98,10 @@ test('the Routes page lists the routes, filters them with a chip, shows the sele
   await expect(page.getByRole('heading', { name: 'Lake test', level: 1 })).toBeVisible();
   await page.goBack();
   await expect(page.getByText('1 of 3 routes')).toBeVisible();
+  // The cross of a set filter removes it at once, and the focus stays on the filter's free key.
+  await filters.getByRole('button', { name: 'Remove length' }).click();
+  await expect(page.getByText('3 routes', { exact: true })).toBeVisible();
+  await expect(filters.getByRole('button', { name: 'Length', exact: true })).toBeFocused();
 
   await page.getByRole('link', { name: 'New route' }).click();
   await expect(page).toHaveURL(/#\/planner$/);
@@ -113,11 +117,11 @@ const PARTS = { header: '.routes-page > header', chips: '.chips', rows: '.list .
   picture: '.selected .picture', text: '.selected .text', profile: '.selected .profile', buttons: '.selected .buttons' };
 const LAYOUT = {
   1440: { header: [0, 56, 1440, 63], chips: [24, 187, 400, 32], rows: [[14, 225, 420, 104], [14, 329, 420, 105], [14, 434, 420, 105]],
-    card: [453, 820, 950, 222], picture: [464, 831, 300, 200], text: [784, 831, 419, 104], profile: [784, 945, 608, 86], buttons: [1223, 831, 169, 88] },
+    card: [453, 820, 950, 222], picture: [464, 831, 300, 200], text: [784, 831, 419, 77], profile: [784, 929, 608, 102], buttons: [1223, 831, 169, 88] },
   1024: { header: [0, 56, 1024, 63], chips: [24, 187, 400, 32], rows: [[14, 225, 420, 104], [14, 329, 420, 105], [14, 434, 420, 105]],
-    card: [453, 808, 534, 234], picture: [464, 819, 179, 119], text: [659, 819, 317, 98], profile: [464, 975, 512, 56], buttons: [659, 927, 317, 38] },
-  390: { header: [0, 56, 390, 94], chips: [16, 214, 358, 32], rows: [[6, 252, 378, 104], [6, 356, 378, 116], [6, 472, 378, 105]],
-    card: [12, 594, 366, 238], picture: [23, 605, 120, 80], text: [159, 605, 208, 98], profile: [23, 765, 344, 56], buttons: [23, 715, 281, 38] },
+    card: [453, 835, 534, 207], picture: [464, 846, 179, 119], text: [659, 846, 317, 71], profile: [464, 975, 512, 56], buttons: [659, 927, 317, 38] },
+  390: { header: [0, 56, 390, 94], chips: [16, 214, 358, 32], rows: [[6, 252, 378, 104], [6, 356, 378, 105], [6, 461, 378, 105]],
+    card: [12, 612, 366, 220], picture: [23, 623, 120, 80], text: [159, 623, 208, 71], profile: [23, 765, 344, 56], buttons: [23, 715, 281, 38] },
 };
 const layout = page => page.evaluate(parts => {
   const box = node => { const r = node.getBoundingClientRect(); return r.width ? [r.x, r.y + scrollY, r.width, r.height] : null; };
@@ -201,7 +205,7 @@ test('the ridden view shows a trip, a group of rides on a route, a ride taken ou
   await page.goto('/planner.html#/routes/ridden');
   await expect(page.getByRole('tab', { name: 'Ridden 6' })).toHaveAttribute('aria-selected', 'true');
   const list = page.locator('.list ul');
-  await expect(list.locator('li')).toHaveText([/Coast, day 1 76.0km 2 days Road bike 1 to 2 Jun \d+/, /Lake test.*37.0km Road bike last on 5 Apr \d+ 4 rides ›/]);
+  await expect(list.locator('li')).toHaveText([/Coast, day 1 76.0\skm 2 days Road bike 1 to 2 Jun \d+/, /Lake test 4 rides › 37.0\skm Road bike last on 5 Apr \d+ 4 rides ›/]);
   // The button that opens the group lies on the hidden room of its row.
   const [open, room] = await Promise.all([list.locator('button.open'), list.locator('.room')].map(part => part.boundingBox()));
   expect(Math.abs(open.x - room.x)).toBeLessThan(1);
@@ -215,7 +219,7 @@ test('the ridden view shows a trip, a group of rides on a route, a ride taken ou
   await expect(coast.getByRole('link', { name: 'Coast, day 1' })).toHaveAttribute('href', `#/ride/${rides[4].key}`);
   await list.locator('.row', { hasText: 'Lake test' }).click();
   await page.getByRole('region', { name: 'Lake test' }).getByRole('button', { name: 'Take out of the group' }).click();
-  await expect(list.locator('li')).toHaveText([/Coast, day 1/, /Lake 4 37.0km 100m up Road bike 5 Apr \d+/, /Lake test.*last on 5 Mar.*3 rides ›/]);
+  await expect(list.locator('li')).toHaveText([/Coast, day 1/, /Lake 4 37.0\skm 100\sm up Road bike 5 Apr \d+/, /Lake test.*last on 5 Mar.*3 rides ›/]);
 
   await list.getByRole('button', { name: '3 rides ›' }).click();
   await expect(list.locator('li')).toHaveText([/Lake 3/, /Lake 2/, /Lake 1/]);

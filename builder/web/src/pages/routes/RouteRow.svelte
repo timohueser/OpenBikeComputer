@@ -53,37 +53,43 @@
         return { destroy: () => observer!.unobserve(node) };
     }
 
-    /** "57.3 km" as the figure and its unit. */
+    /** "57.3 km" as the figure and its unit with the space before it. */
     const split = (text: string) => {
         const at = text.lastIndexOf('\u00a0');
-        return at < 0 ? [text, ''] : [text.slice(0, at), text.slice(at + 1)];
+        return at < 0 ? [text, ''] : [text.slice(0, at), text.slice(at)];
     };
-    const meta = $derived(tags.length || activity || date || badge);
+    type Part = { kind: 'tag' | 'activity' | 'date'; text: string } | { kind: 'badge'; text: string; badge: string };
+    /** The parts of the line under the figures, in their order. */
+    const meta: Part[] = $derived([...tags.map(text => ({ kind: 'tag' as const, text })), ...activity ? [{ kind: 'activity' as const, text: activity }] : [],
+        ...badge ? [{ kind: 'badge' as const, text: badge.text, badge: badge.kind }] : [], ...date ? [{ kind: 'date' as const, text: date }] : []]);
 </script>
 
+{#snippet figureOf(figure: { text: string; climb?: boolean; descent?: boolean })}
+    {@const [value, unit] = split(figure.text)}
+    <span>{#if figure.climb}<Icon name="ascent" size={12} />{:else if figure.descent}<Icon name="descent" size={12} />{/if}{value}<small>{unit}</small>{#if figure.climb || figure.descent}<span class="hidden">{figure.climb ? ' up' : ' down'}</span>{/if}</span>
+{/snippet}
+
+{#snippet metaOf(part: Part)}
+    {#if part.kind === 'tag'}<span class="obc-tag">{part.text}</span>
+    {:else if part.kind === 'activity'}<span class="activity">{#if icon}<Icon name={icon} size={15} />{/if}{part.text}</span>
+    {:else if part.kind === 'badge'}<span class="badge {part.badge}">{part.text}</span>
+    {:else}<span class="date">{part.text}</span>{/if}
+{/snippet}
+
+<!-- The text reads as one line with one space between two parts: each part brings its space, and the line breaks of the
+     markup lie only at the start or the end of an element, where they are no text. -->
 <button type="button" class="row" aria-current={current} data-line={line} {onclick} use:watch>
     <span class="thumb">{#if near}{@render picture()}{/if}</span>
     <span class="text">
-        <strong><span class="name">{name}</span>{#if fresh}<span class="obc-tag obc-amber">New</span>{/if}{#if room}<span class="room" aria-hidden="true">{room}</span>{/if}</strong>
-        {#if figures}
-            <span class="figures">
-                {#each figures as figure, i (i)}
-                    {@const [value, unit] = split(figure.text)}
-                    {i ? ' ' : ''}<span>{#if figure.climb}<Icon name="ascent" size={12} />{:else if figure.descent}<Icon name="descent" size={12} />{/if}{value}<small>{unit}</small>{#if figure.climb || figure.descent}<span class="hidden">{figure.climb ? ' up' : ' down'}</span>{/if}</span>
-                {/each}
-            </span>
-        {/if}
-        {#if parts}
-            <span class="parts">{lead}{#each parts.filter(Boolean) as part, i (i)}{i || lead ? ' · ' : ''}<span>{part}</span>{/each}{#if tail}{' · '}{tail}{/if}</span>
-        {/if}{#if children}{@render children()}{/if}
-        {#if meta}
-            <span class="meta">
-                {#each tags as tag (tag)}<span class="obc-tag">{tag}</span>{/each}
-                {#if activity}<span class="activity">{#if icon}<Icon name={icon} size={15} />{/if}{activity}</span>{/if}
-                {#if badge}<span class="badge {badge.kind}">{badge.text}</span>{/if}
-                {#if date}<span class="date">{date}</span>{/if}
-            </span>
-        {/if}
+        <strong>
+            <span class="name">{name}</span>{#if fresh}{' '}<span class="obc-tag obc-amber">New</span>{/if}{#if room}{' '}<span class="room" aria-hidden="true">{room}</span>{/if}
+        </strong>{#if figures}{' '}<span class="figures">
+            {#each figures as figure, i (i)}{i ? ' ' : ''}{@render figureOf(figure)}{/each}
+        </span>{/if}{#if parts}{' '}<span class="parts">
+            {lead}{#each parts.filter(Boolean) as part, i (i)}{i || lead ? ' · ' : ''}<span>{part}</span>{/each}{#if tail}{' · '}{tail}{/if}
+        </span>{/if}{#if children}{' '}{@render children()}{/if}{#if meta.length}{' '}<span class="meta">
+            {#each meta as part, i (i)}{i ? ' ' : ''}{@render metaOf(part)}{/each}
+        </span>{/if}
     </span>
 </button>
 
@@ -162,7 +168,6 @@
         white-space: nowrap;
     }
     .figures small {
-        margin-left: 2px;
         font-size: 11px;
     }
     .figures :global(svg) {
