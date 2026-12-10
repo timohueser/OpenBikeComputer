@@ -48,7 +48,7 @@ test('a first visit with no home views shows the slogan and the previews on a pl
   await start(page);
   for (const path of ['/planner.html', '/planner.html#/nowhere']) {
     await page.goto(path);
-    await expect(page.getByRole('heading', { name: '[Slogan goes here]' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Where do you want to go?' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'What you can do here' }).getByRole('listitem')).toHaveCount(4);
     await expect(page.locator('.backdrop')).toHaveCount(0);
     await expect(page.getByRole('complementary', { name: 'You look at' })).toHaveCount(0);
@@ -103,15 +103,15 @@ test('the text, the cards, the search and each button open what they name', asyn
   await expect(page.getByText('Kaiserstuhl').first()).toBeVisible();
   await page.goBack();
 
-  // Routes come first; the switch shows only the chosen kind.
+  // Routes come first; the tabs show only the chosen kind.
   const drawer = page.getByRole('region', { name: 'Your routes' });
   await expect(drawer.getByRole('link', { name: 'Lake test' })).toHaveAttribute('href', '#/route/lake');
-  await expect(drawer.getByRole('link', { name: 'All 1 in Routes ›' })).toHaveAttribute('href', '#/routes');
-  await drawer.getByRole('radio', { name: 'Rides' }).click();
+  await expect(drawer.getByRole('link', { name: 'All 1 in Routes' })).toHaveAttribute('href', '#/routes');
+  await drawer.getByRole('tab', { name: 'Your rides' }).click();
   const ridden = page.getByRole('region', { name: 'Your rides' });
-  await expect(ridden.getByRole('link')).toHaveText(['All 2 in Routes ›', 'Kaiserstuhl', 'Schauinsland']);
+  await expect(ridden.getByRole('link')).toHaveText(['Kaiserstuhl', 'Schauinsland', 'All 2 in Routes']);
   await expect(ridden.getByRole('link', { name: 'Kaiserstuhl' })).toHaveAttribute('href', '#/ride/20261109T090000Z');
-  await expect(ridden.getByRole('link', { name: 'All 2 in Routes ›' })).toHaveAttribute('href', '#/routes/ridden');
+  await expect(ridden.getByRole('link', { name: 'All 2 in Routes' })).toHaveAttribute('href', '#/routes/ridden');
 
   // A name finds the route; "Show all" opens Routes with the text.
   const search = page.getByRole('searchbox', { name: 'Search', exact: true });
