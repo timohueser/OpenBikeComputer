@@ -176,3 +176,19 @@ def _chain(pieces, tolerance=1e-3):
 
 def bounds(shape):
     return (min(x for x, _ in shape), min(y for _, y in shape), max(x for x, _ in shape), max(y for _, y in shape))
+
+
+def clipped(shape, x0, y0, x1, y1):
+    """The part of a polygon inside a rectangle; no points if there is none. Where that part is
+    in several pieces, lines of no width along the rectangle's edge join them."""
+    for axis, limit, sign in ((0, x0, 1), (0, x1, -1), (1, y0, 1), (1, y1, -1)):
+        out = []
+        for a, b in zip(shape, shape[1:] + shape[:1]):
+            da, db = sign * (a[axis] - limit), sign * (b[axis] - limit)
+            if da >= 0:
+                out.append(a)
+            if da * db < 0:
+                t = da / (da - db)
+                out.append((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])))
+        shape = out
+    return shape

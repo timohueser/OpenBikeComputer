@@ -180,6 +180,8 @@ interface Resources extends Pipelines {
     emptyGroup: GPUBindGroup;
     /** The draw of the nodes with a tunnel's portal, after `attachParts`: until then they draw without their hole. */
     holedMesh?: GPURenderPipeline;
+    /** The pipelines that colour the terrain once per pixel, after `attachParts`. */
+    once?: Awaited<ReturnType<typeof oncePipelines>>;
 }
 
 /**
@@ -254,6 +256,9 @@ export class Terrain {
     private lonLat: [number, number] = [0, 0];
     /** The camera of the last frame, for the audit: only what the frame shows counts. */
     private seen?: { viewProj: Float32Array; z: number; forward: Float64Array };
+    /** The frame's uniform, and the picture of what each pixel sees of the terrain, of the targets' `version`. */
+    private frameUniform?: GPUBuffer;
+    private picture?: { texture: GPUTexture; mark: GPUTexture; version: number; group: GPUBindGroup };
     /** The anchor and the view projection of the last frame: the pages rank with a margin while they change. */
     private camera: number[] = [];
     private floor = 0;
@@ -401,6 +406,8 @@ export class Terrain {
      * (Pieces.attach).
      */
     async attach(gpu: Gpu, frameUniform: GPUBuffer, first: Promise<unknown>): Promise<void> {
+        this.frameUniform = frameUniform;
+        this.picture = undefined;
         // Blocks go to a device only once it has resources: the cells built before the first attach upload at its first frame.
         if (this.resources) this.records.lost();
         this.resources = undefined;
@@ -494,6 +501,7 @@ export class Terrain {
         await Promise.all([
             this.water.attach(r.gpu, frames[0], r.nodes, r.cells), this.structures.attach(r.gpu, frames, r.holes, r.cells), this.piecesAttached,
             r.gpu.once(holedPipeline).then(pipeline => void (r.holedMesh = pipeline)),
+            r.gpu.once(oncePipelines).then(once => void (r.once = once)),
         ]);
         this.pieces.castWith(frames[1]);
     }
@@ -717,11 +725,13 @@ export class Terrain {
         this.water.mirror(targets, last);
     }
 
-    /** With `owned` (the debug view), only the meshes and the terrain draw. */
-    draw(pass: GPURenderPassEncoder, ground: GPUBindGroup, owned = false): void {
+    /**
+     * With `owned` (the debug view), only the meshes and the terrain draw. `part` draws what comes before the nodes
+     * ('under') or after them ('over') and leaves the nodes to `once`.
+     */
+    draw(pass: GPURenderPassEncoder, ground: GPUBindGroup, owned = false, part: 'all' | 'under' | 'over' = 'all'): void {
         const r = this.resources;
         if (!r || !this.nodes.length) return;
-        const { detailed, holed } = this;
         // Before the terrain: the terrain that they hide fails the depth test, also on a GPU without
         // hidden-surface removal, where the draw order decides what early-Z rejects. The structures and
         // the pieces that fade (CUT) can discard: a GPU shades each of their pixels that passes the
@@ -729,22 +739,91 @@ export class Terrain {
         // the lakes and the seas, whose beds lie under the pieces near a shore, come first, and the
         // river areas, which bridges and the pieces cross in a town, after them. The ribbons blend
         // over the terrain.
-        if (!owned) this.water.draw(pass, r.surfaceGroup, ground, r.featureGroup, ['lakes', 'seas']);
-        if (!owned) this.structures.draw(pass, r.surfaceGroup, ground, r.featureGroup);
-        this.pieces.draw(pass, r.surfaceGroup, ground, r.featureGroup);
-        if (!owned) this.water.draw(pass, r.surfaceGroup, ground, r.featureGroup, ['areas']);
+        if (part !== 'over') {
+            if (!owned) this.water.draw(pass, r.surfaceGroup, ground, r.featureGroup, ['lakes', 'seas']);
+            if (!owned) this.structures.draw(pass, r.surfaceGroup, ground, r.featureGroup);
+            this.pieces.draw(pass, r.surfaceGroup, ground, r.featureGroup);
+            if (!owned) this.water.draw(pass, r.surfaceGroup, ground, r.featureGroup, ['areas']);
+        }
+        if (part === 'all') this.meshes(pass, ground, r.holedMesh ?? r.mesh, r.mesh, r.farMesh);
+        if (part !== 'under' && !owned) this.water.draw(pass, r.surfaceGroup, ground, r.featureGroup, ['ribbons']);
+    }
+
+    /** Draws the nodes: those with a portal, the other near ones and the far ones, each with its pipeline. */
+    private meshes(pass: GPURenderPassEncoder, ground: GPUBindGroup, holedMesh: GPURenderPipeline, mesh: GPURenderPipeline, farMesh: GPURenderPipeline): void {
+        const r = this.resources!, { detailed, holed } = this;
         pass.setBindGroup(0, r.meshGroup);
         pass.setBindGroup(1, r.surfaceGroup);
         pass.setBindGroup(2, ground);
         pass.setBindGroup(3, r.featureGroup);
         pass.setIndexBuffer(r.indices, 'uint16');
-        pass.setPipeline(r.holedMesh ?? r.mesh);
+        pass.setPipeline(holedMesh);
         if (holed) pass.drawIndexed(GRID_INDICES.length, holed);
-        pass.setPipeline(r.mesh);
+        pass.setPipeline(mesh);
         if (detailed > holed) pass.drawIndexed(GRID_INDICES.length, detailed - holed, 0, 0, holed);
-        pass.setPipeline(r.farMesh);
+        pass.setPipeline(farMesh);
         if (detailed < this.nodes.length) pass.drawIndexed(GRID_INDICES.length, this.nodes.length - detailed, 0, 0, detailed);
-        if (!owned) this.water.draw(pass, r.surfaceGroup, ground, r.featureGroup, ['ribbons']);
+    }
+
+    /** Whether `once` can draw the nodes. */
+    get sees(): boolean {
+        return !!this.resources?.once && this.nodes.length > 0 && !!this.frameUniform;
+    }
+
+    /**
+     * Draws the nodes and colours them once per pixel, in three passes of its own between the frame's. The first
+     * draws them into a picture of what each pixel sees of the terrain (visible_main of terrain.wgsl) and into the
+     * frame's depth: it runs after all that draws before the nodes, so the picture holds only the ground that nothing
+     * hides. The second writes each pixel's mark into a depth of its own, and the third colours the pixels of each mark
+     * at the points that the frame's depth gives (once.wgsl). `writes` gives the timestamps of a pass by its name.
+     */
+    once(encoder: GPUCommandEncoder, targets: Targets, [width, height]: number[], ground: GPUBindGroup, writes: (pass: string) => GPURenderPassTimestampWrites | undefined): void {
+        const r = this.resources, once = r?.once;
+        if (!r || !once || !this.sees || !targets.scene || !targets.depth || !this.frameUniform) return;
+        if (this.picture?.version !== targets.version) {
+            if (this.picture) {
+                r.gpu.destroy('terrain seen', this.picture.texture);
+                r.gpu.destroy('terrain seen', this.picture.mark);
+            }
+            const size = [targets.scene.width, targets.scene.height];
+            const texture = r.gpu.texture('terrain seen', { size, format: SEEN, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }, size[0] * size[1]);
+            const mark = r.gpu.texture('terrain seen', { size, format: MARK, usage: GPUTextureUsage.RENDER_ATTACHMENT }, 4 * size[0] * size[1]);
+            const group = r.gpu.device.createBindGroup({ layout: once.mark.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.frameUniform } }, { binding: 9, resource: texture.createView() }, { binding: 10, resource: targets.depth.createView() }] });
+            this.picture = { texture, mark, version: targets.version, group };
+        }
+        const seen = encoder.beginRenderPass({
+            colorAttachments: [{ view: this.picture.texture.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }],
+            depthStencilAttachment: { view: targets.depth.createView(), depthLoadOp: 'load', depthStoreOp: 'store' },
+            timestampWrites: writes('seen'),
+        });
+        seen.setViewport(0, 0, width, height, 0, 1);
+        this.meshes(seen, ground, once.holed, once.near, once.far);
+        seen.end();
+        const marks = encoder.beginRenderPass({
+            colorAttachments: [],
+            depthStencilAttachment: { view: this.picture.mark.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
+            timestampWrites: writes('mark'),
+        });
+        marks.setViewport(0, 0, width, height, 0, 1);
+        marks.setBindGroup(0, this.picture.group);
+        marks.setPipeline(once.mark);
+        marks.draw(3);
+        marks.end();
+        const pass = encoder.beginRenderPass({
+            colorAttachments: [{ view: targets.scene.createView(), loadOp: 'load', storeOp: 'store' }],
+            depthStencilAttachment: { view: this.picture.mark.createView(), depthReadOnly: true },
+            timestampWrites: writes('once'),
+        });
+        pass.setViewport(0, 0, width, height, 0, 1);
+        pass.setBindGroup(0, this.picture.group);
+        pass.setBindGroup(1, r.surfaceGroup);
+        pass.setBindGroup(2, ground);
+        pass.setBindGroup(3, r.featureGroup);
+        for (const pipeline of once.shade) {
+            pass.setPipeline(pipeline);
+            pass.draw(3);
+        }
+        pass.end();
     }
 
     /**
@@ -1188,6 +1267,46 @@ async function pipelines(gpu: Gpu) {
 
 /** The draw of the nodes with a tunnel's portal, with its hole. */
 const holedPipeline = (gpu: Gpu) => meshPipeline(gpu, true, true);
+
+/** The format of the picture of what each pixel sees of the terrain (visible_main of terrain.wgsl). */
+const SEEN: GPUTextureFormat = 'r8uint';
+/** The marks of the pixels that `once` colours, as depths: each of once.wgsl's is exact in it. */
+const MARK: GPUTextureFormat = 'depth32float';
+
+/**
+ * The pipelines that colour the terrain once per pixel: the draws of the nodes into the picture of what each pixel sees (with a portal's hole,
+ * near and far), the one that writes each pixel's mark, and the two that colour the pixels of their mark, with the
+ * detail of the look and without (once.wgsl).
+ */
+async function oncePipelines(gpu: Gpu) {
+    const { device } = gpu, L = gpu.once(terrainLayouts), shared = gpu.once(layouts), F = GPUShaderStage.FRAGMENT;
+    const mesh = shader(gpu, 'terrain'), once = shader(gpu, 'once');
+    const visible = (detail: boolean, holes: boolean) => device.createRenderPipelineAsync({
+        label: 'terrain seen', layout: device.createPipelineLayout({ bindGroupLayouts: [L.mesh, shared.surface, shared.ground, shared.features] }),
+        vertex: { module: mesh, entryPoint: 'vertex_main', constants: { HOLES: holes ? 1 : 0 } },
+        fragment: { module: mesh, entryPoint: 'visible_main', targets: [{ format: SEEN }], constants: { DETAIL: detail ? 1 : 0, HOLES: holes ? 1 : 0 } },
+        primitive: { topology: 'triangle-list', cullMode: detail ? 'none' : 'back' },
+        depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' },
+    });
+    const group = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: F, buffer: { type: 'uniform' } }, { binding: 9, visibility: F, texture: { sampleType: 'uint' } }, { binding: 10, visibility: F, texture: { sampleType: 'depth' } }] });
+    const mark = device.createRenderPipelineAsync({
+        label: 'terrain mark', layout: device.createPipelineLayout({ bindGroupLayouts: [group] }),
+        vertex: { module: once, entryPoint: 'screen_vertex' },
+        fragment: { module: once, entryPoint: 'mark_main', targets: [] },
+        primitive: { topology: 'triangle-list' },
+        depthStencil: { format: MARK, depthWriteEnabled: true, depthCompare: 'always' },
+    });
+    const shade = (detail: boolean) => device.createRenderPipelineAsync({
+        label: 'terrain once', layout: device.createPipelineLayout({ bindGroupLayouts: [group, shared.surface, shared.ground, shared.features] }),
+        vertex: { module: once, entryPoint: 'screen_vertex', constants: { DETAIL: detail ? 1 : 0 } },
+        fragment: { module: once, entryPoint: 'once_main', targets: [{ format: sceneFormat(gpu) }], constants: { DETAIL: detail ? 1 : 0 } },
+        primitive: { topology: 'triangle-list' },
+        // The step draws at the depth of its mark: the test passes only on the pixels that hold it.
+        depthStencil: { format: MARK, depthWriteEnabled: false, depthCompare: 'equal' },
+    });
+    const [holed, near, far, marked, ...shades] = await Promise.all([visible(true, true), visible(true, false), visible(false, false), mark, shade(true), shade(false)]);
+    return { holed, near, far, mark: marked, shade: shades };
+}
 
 /** The check's draw and the probe of the share of the sun: only tests check. */
 function checkPipelines(gpu: Gpu): Promise<[GPURenderPipeline, GPUComputePipeline]> {
