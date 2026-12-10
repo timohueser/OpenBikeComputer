@@ -1,6 +1,6 @@
 //! `obc data deploy`: the code that serves `prod` beside its data. The follower, `obc data serve
 //! prod` on the VPS, runs the planner services, and the tiles Worker on Cloudflare serves the map
-//! tiles; `obc data update prod` publishes only data. Without an action, `deploy` asks each which
+//! tiles; `obc data publish prod` publishes only data. Without an action, `deploy` asks each which
 //! commit it runs. `deploy services` and `deploy tiles` deploy the commit of this checkout in a
 //! run.
 
@@ -17,7 +17,7 @@ use serde_json::Value;
 use super::api::{confirm, Detached};
 use super::setup_cli::{CredentialState, Readiness};
 use super::{print_json, print_table, Code, Error};
-use crate::engine::{runs, Step};
+use crate::engine::runs;
 use crate::fetch::http::Http;
 use crate::serve::http::Version;
 use crate::sources::Credential;
@@ -107,7 +107,7 @@ impl What {
 pub struct Deployed {
     /// The commit of this checkout: what a deploy puts in place.
     pub checkout: String,
-    /// What `update prod` and the delete of its old data need on this machine.
+    /// What `publish prod` and the delete of its old data need on this machine.
     pub publish: Vec<Check>,
     pub services: Running,
     pub tiles: Running,
@@ -403,17 +403,17 @@ fn append(file: &Path, line: &str) -> std::io::Result<()> {
     std::io::Write::write_all(&mut options.open(file)?, format!("{line}\n").as_bytes())
 }
 
-/// Why the follower or the tiles Worker at `urls` cannot serve a release of `steps`, each with its
-/// fix. An update refuses only a Worker that cannot read the grid ([`refusal`]); for a follower its
-/// run would wait at router-ready.
-pub(super) fn problems(urls: &[String; 2], http: &Http, steps: &[Step]) -> Vec<String> {
+/// Why the follower or the tiles Worker at `urls` cannot serve a release of the layer `formats`,
+/// each with its fix. A publish refuses only a Worker that cannot read the grid ([`refusal`]); for a
+/// follower its run would wait at router-ready.
+pub(super) fn problems(urls: &[String; 2], http: &Http, formats: &[(&str, u32)]) -> Vec<String> {
     let fix = |what: What| {
         format!("Deploy {} first: Services on the screen of prod, or `obc data deploy {}`.", what.label(), what.name())
     };
     let mut problems = Vec::new();
     match ask(http, &urls[0]) {
         Err(e) => problems.push(format!(
-            "No follower answers ({e}): the update would wait 24 hours at router-ready, and then leave the target \
+            "No follower answers ({e}): a publish would wait 24 hours at router-ready, and then leave the target \
              as it was. {}",
             fix(What::Services)
         )),
@@ -428,12 +428,11 @@ pub(super) fn problems(urls: &[String; 2], http: &Http, steps: &[Step]) -> Vec<S
                 ));
             }
             for (layer, reads) in &version.formats {
-                let step = steps.iter().find(|step| step.layer.name == layer && step.layer.format != *reads);
-                problems.extend(step.map(|step| {
+                let other = formats.iter().find(|(name, format)| name == layer && format != reads);
+                problems.extend(other.map(|(_, format)| {
                     format!(
-                        "The follower reads {layer} format {reads}, and the release has format {}: it cannot start \
-                         the planner release. {}",
-                        step.layer.format,
+                        "The follower reads {layer} format {reads}, and the release has format {format}: it cannot \
+                         start the planner release. {}",
                         fix(What::Services)
                     )
                 }));
@@ -463,7 +462,7 @@ fn unreadable_grid(worker: &Version) -> Option<String> {
     })
 }
 
-/// Why an update of prod with the origins of `root` refuses: the tiles Worker answers that it cannot
+/// Why a publish to prod with the origins of `root` refuses: the tiles Worker answers that it cannot
 /// read the grid of the release. A switch to it would leave riders without tiles, and nothing waits
 /// for the Worker as the follower waits at router-ready.
 pub(super) fn refusal(root: &Path, http: &Http) -> Option<String> {
@@ -479,11 +478,11 @@ fn urls_of(origins: &crate::runtime::Origins) -> [String; 2] {
     ]
 }
 
-/// The review of an update of prod: [`problems`] with the origins of `data/planner-runtime.toml`
-/// of `root`. A file that cannot be read is a warning too.
-pub(super) fn review(root: &Path, http: &Http, steps: &[Step]) -> Vec<String> {
+/// The review of a publish to prod: [`problems`] with the origins of `data/planner-runtime.toml`
+/// of `root`, for a release of the layer `formats`. A file that cannot be read is a warning too.
+pub(super) fn review(root: &Path, http: &Http, formats: &[(&str, u32)]) -> Vec<String> {
     match crate::runtime::load(root) {
-        Ok(runtime) => problems(&urls_of(&runtime.publication), http, steps),
+        Ok(runtime) => problems(&urls_of(&runtime.publication), http, formats),
         Err(e) => vec![format!("{e}: the follower and the tiles Worker cannot be checked")],
     }
 }
@@ -539,8 +538,7 @@ mod tests {
     use std::sync::{Arc, RwLock};
 
     use super::*;
-    use crate::engine::tests::{step, TEST};
-    use crate::engine::Run;
+    use crate::engine::tests::TEST;
 
     /// A follower that reads `formats` and manifests of `manifest`, and a tiles Worker that reads
     /// `grids`, on a port of this machine.
@@ -560,7 +558,7 @@ mod tests {
     #[test]
     fn the_review_names_a_follower_or_a_worker_that_cannot_serve_the_release() {
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let steps = [step("test/a", Vec::new(), "a", Run::Command(Vec::new()))];
+        let steps = [(TEST.name, TEST.format)];
         let http = Http::new();
         let urls = |origin: &str| [format!("{origin}/planner-api/version"), format!("{origin}/version")];
         let origin = services(&runtime, &[(TEST.name, TEST.format)], crate::release::FORMAT, &[3, GRID]);

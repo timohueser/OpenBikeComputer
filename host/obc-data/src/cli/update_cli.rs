@@ -30,7 +30,7 @@ use crate::settings::Settings;
 use crate::sources::{compare_versions, FetchKind, Refresh, Registry, Source};
 use crate::store::{sorted, Store};
 use crate::target::{Tag, Target};
-pub use review::{disk_refusal, expect, Downloads, MachineCheck, Review};
+pub use review::{disk_refusal, expect, AfterUpdate, Collects, Downloads, MachineCheck, Review};
 
 #[derive(Args)]
 pub struct UpdateArgs {
@@ -72,12 +72,6 @@ pub struct UpdateArgs {
     /// Plan the update in a run: fetch what the plan reads, write its review, and bake nothing.
     #[arg(long, conflicts_with_all = ["dry_run", "expect"])]
     plan: bool,
-    /// Start also when the format of a layer changes: its readers need new data.
-    #[arg(long)]
-    accept_format_change: bool,
-    /// Do not ask before an update of an R2 target. Required without a terminal.
-    #[arg(long)]
-    yes: bool,
 }
 
 impl UpdateArgs {
@@ -104,9 +98,6 @@ impl UpdateArgs {
     fn args(&self, review: &Review) -> Vec<String> {
         let mut args = self.settings();
         args.extend(["--expect".into(), review.id.clone()]);
-        if review.layers.iter().any(|layer| layer.format.is_some()) {
-            args.push("--accept-format-change".into());
-        }
         args
     }
 
@@ -116,7 +107,6 @@ impl UpdateArgs {
             only: self.only.clone(),
             keep: self.keep.clone(),
             expect: self.expect.clone(),
-            accept_format_change: self.accept_format_change,
         }
     }
 }
@@ -134,7 +124,6 @@ pub(super) struct Asked {
     pub only: Vec<String>,
     pub keep: Vec<String>,
     pub expect: Option<String>,
-    pub accept_format_change: bool,
 }
 
 /// What an update did.
@@ -173,7 +162,14 @@ pub fn command(
 ) -> Result<(), Error> {
     let store = Store::open()?;
     let target = crate::target::find(root, &args.target, &store).map_err(|e| Code::Usage.error(e))?;
-    super::api::writable(&args.target, &target, true)?;
+    if let Target::R2(_) = target {
+        return Err(Code::Usage
+            .error(format!("`{}` is an R2 bucket: an update bakes only into a folder; nothing changed", args.target))
+            .fix(format!(
+                "Bake this computer, then publish what it serves: `obc data publish {} --dry-run`.",
+                args.target
+            )));
+    }
     // A step reads a kept output from the target when this store lacks it.
     let store = store.reading(&target);
     let http = Http::new();
@@ -198,14 +194,9 @@ pub fn command(
     prepared.review.args = args.args(&prepared.review);
     prepared.review.optional = optional(products);
     if args.dry_run {
-        prepared.review.services = services(root, &http, target, &prepared.steps);
         return review::print(&prepared.review, json);
     }
-    review::check(&prepared.review, asked.expect.as_deref(), asked.accept_format_change)?;
-    let what = format!("an update of `{}`", args.target);
-    let dry_run = format!("obc data update {} --dry-run` with the same flags", args.target);
-    let question = format!("Publish review {} to `{}`, which serves riders", prepared.review.id, args.target);
-    super::api::approved(target.1, (asked.expect.is_some(), args.yes), (&what, &dry_run, &question))?;
+    review::check(&prepared.review, asked.expect.as_deref())?;
     super::api::start(&store, &prepared.review.args, Some(&prepared.review.id), json)
 }
 
@@ -235,28 +226,10 @@ fn plan(
     let mut prepared = prepare(root, store, http, target, code, edit, &asked, (None, planner_missing), Some(run))?;
     prepared.review.args = args.args(&prepared.review);
     prepared.review.optional = optional(code.0);
-    prepared.review.services = services(root, http, target, &prepared.steps);
     let file = store.run(run.id()).join(runs::REVIEW);
     let bytes = serde_json::to_vec(&prepared.review).expect("a review serializes");
     crate::store::write_atomic(&file, &bytes).map_err(|e| Code::Failed.error(e))?;
     Ok(prepared.review)
-}
-
-/// For the review of an update of prod, the root of an R2 bucket whose steps make a planner: why
-/// its follower or its tiles Worker cannot serve the release. The update itself does not ask.
-fn services(root: &Path, http: &Http, (_, target): (&str, &Target), steps: &[Step]) -> Vec<String> {
-    if prod(target, steps) {
-        super::deploy_cli::review(root, http, steps)
-    } else {
-        Vec::new()
-    }
-}
-
-/// Whether `target` is the root of an R2 bucket and `steps` make a planner: prod, which the follower
-/// and the tiles Worker serve.
-fn prod(target: &Target, steps: &[Step]) -> bool {
-    matches!(target, Target::R2(remote) if remote.prefix.is_empty())
-        && steps.iter().any(|step| step.layer.name.starts_with("planner/"))
 }
 
 /// What `obc data update --json` writes: the run that it started.
@@ -326,13 +299,7 @@ pub(super) fn update(
         if !held.holds()? {
             return Err(lost(&format!("target `{}`", target.0)));
         }
-        review::check(&prepared.review, asked.expect.as_deref(), asked.accept_format_change)?;
-        if let Some(refusal) = prod(target.1, &prepared.steps).then(|| super::deploy_cli::refusal(root, http)).flatten()
-        {
-            return Err(Code::Blocked
-                .error(format!("{refusal}; nothing changed"))
-                .fix("Deploy the tiles Worker first: Services on the screen of prod, or `obc data deploy tiles`."));
-        }
+        review::check(&prepared.review, asked.expect.as_deref())?;
         apply(root, store, http, target, code.0, prepared, (run, held))
     })
 }
@@ -771,8 +738,7 @@ fn apply(
     }
     enter((run, held), name, Phase::Upload)?;
     let id = release::publish(target, store, &next, &products)?;
-    let wait = matches!(target, Target::R2(_)).then_some(Wait::RUN);
-    switch_to((name, target), base.as_ref(), &id, http, wait, (run, held))?;
+    switch_to((name, target), base.as_ref(), &id, http, None, (run, held))?;
     // The switch is done: a lock that is lost now stops only the collection.
     let since = base.as_ref().map(|(base, _)| base.serving.since.as_str());
     let holds = || match held.holds()? {
@@ -800,7 +766,7 @@ fn changed(name: &str) -> Error {
 /// `planner/next.json` names the release first, and the switch waits until the follower of the
 /// target serves its planner release. A wait that ends without that deletes `planner/next.json`,
 /// and the target stays as it was.
-fn switch_to(
+pub(super) fn switch_to(
     (name, target): (&str, &Target),
     base: Option<&(Serving, Tag)>,
     id: &str,
@@ -1066,7 +1032,7 @@ pub(super) mod tests {
     use crate::release::POINTERS;
 
     /// The test pipeline: `test/upper` reads the version of `head` that the update chose.
-    struct Pipeline;
+    pub(in crate::cli) struct Pipeline;
 
     impl Product for Pipeline {
         fn name(&self) -> &'static str {
@@ -1110,7 +1076,7 @@ pub(super) mod tests {
 
     /// A product whose pointer is the count of the pipeline. The file `earth` gives it a step that
     /// reads `natural-earth`, a source whose versions have no order.
-    struct Counter;
+    pub(in crate::cli) struct Counter;
 
     impl Product for Counter {
         fn name(&self) -> &'static str {
@@ -1404,8 +1370,6 @@ pub(super) mod tests {
             dry_run: false,
             expect: None,
             plan: true,
-            accept_format_change: false,
-            yes: false,
         };
         let mut run = Run::create(&fixture.store, ["update", "local", "--plan"]).unwrap();
         let id = run.id().to_string();
@@ -1856,12 +1820,8 @@ pub(super) mod tests {
         let effects: Vec<_> =
             format.readers.iter().map(|reader| (reader.reader.as_str(), reader.effect.as_str())).collect();
         assert_eq!((format.from, format.to, &effects[..]), (1, 2, &[("tests", "The tests read it.")][..]));
-        let refused = asked_update(&fixture, &target, &Asked::default()).unwrap_err();
-        assert_eq!(refused.code, Code::Usage);
-        assert!(refused.message.contains("test 1 → 2 (read by tests)"), "{}", refused.message);
-        assert_eq!(release::serving(&target).unwrap().unwrap().0.serving.id, first.serving, "nothing changed");
-        let accepted = Asked { accept_format_change: true, ..Asked::default() };
-        assert_eq!(asked_update(&fixture, &target, &accepted).unwrap().rollback, Some(first.serving));
+        // A bake on this computer only notes the change: riders meet it at the publish, which asks.
+        assert_eq!(asked_update(&fixture, &target, &Asked::default()).unwrap().rollback, Some(first.serving));
     }
 
     #[test]

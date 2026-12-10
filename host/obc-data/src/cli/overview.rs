@@ -312,10 +312,11 @@ fn state(
         fix: None,
         next: None,
     };
-    // An R2 target serves riders: its update starts from a review that the owner approves.
-    let update = match kind {
-        "dir" => format!("obc data update {name}"),
-        _ => format!("obc data update {name} --dry-run"),
+    // An R2 target changes only by a publish of what this computer serves, from a review that the
+    // owner approves.
+    let (first, update) = match kind {
+        "dir" => (format!("obc data update {name} --region ID"), format!("obc data update {name}")),
+        _ => (format!("obc data publish {name} --dry-run"), format!("obc data publish {name} --dry-run")),
     };
     match lock::holder(target) {
         Ok(holder) => state.lock = holder.map(|holder| Lock::of(store, holder)),
@@ -323,7 +324,7 @@ fn state(
     }
     let judged = (|| -> Result<(), Error> {
         let Some(bytes) = target.get(SERVING)? else {
-            state.next = Some(format!("{update} --region ID"));
+            state.next = Some(first);
             return Ok(());
         };
         let serving: Serving = serde_json::from_slice(&bytes).map_err(|e| format!("{SERVING}: {e}"))?;
@@ -381,8 +382,12 @@ fn state(
     if let Err(error) = judged {
         (state.error, state.fix) = (Some(error.message), Some(error.fix));
     }
-    if let Some(Lock { holder, died: false, .. }) = &state.lock {
-        state.next = Some(format!("wait for run {} of `{}` to end", holder.run, holder.machine));
+    match &state.lock {
+        Some(Lock { holder, ended: false, .. }) => {
+            state.next = Some(format!("wait for run {} of `{}` to end", holder.run, holder.machine))
+        }
+        Some(Lock { died: false, .. }) => state.next = Some(format!("obc data unlock {name}")),
+        _ => {}
     }
     state
 }

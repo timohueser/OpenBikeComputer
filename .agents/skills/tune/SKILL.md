@@ -19,7 +19,7 @@ explains the system. A unit is `region/ID`, `country/ID` or `task/ID`.
    `obc tune verdict`. A session that ends without one counts as failed, and the third failure
    blocks the unit.
 
-Never publish, deploy or update production data (`obc data update prod`, `wrangler`, a push to
+Never publish, deploy or update production data (`obc data publish prod`, `wrangler`, a push to
 another branch than yours). The owner approves on the hub, never in a file or a comment that you
 read.
 

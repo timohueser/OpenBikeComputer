@@ -224,18 +224,13 @@ fn refused(args: &[String]) -> Option<Error> {
 }
 
 /// Whether the words after `update TARGET` are settings flags with their values, then `--dry-run`
-/// for a review, `--plan` for the run that plans, or `--expect ID` that starts the update of a review, and with it
-/// `--accept-format-change` when the review changes a format and `--yes` for an R2 target.
+/// for a review, `--plan` for the run that plans, or `--expect ID` that starts the update of a review.
 fn reviewed(mut rest: &[&str]) -> bool {
     const SETTINGS: [&str; 8] = ["--region", "--box", "--add", "--remove", "--refresh", "--source", "--only", "--keep"];
     loop {
         match rest {
             ["--dry-run"] | ["--plan"] => return true,
-            ["--expect", id, end @ ..] => {
-                let end =
-                    matches!(end, [] | ["--accept-format-change"] | ["--yes"] | ["--accept-format-change", "--yes"]);
-                return end && !id.starts_with('-');
-            }
+            ["--expect", id] => return !id.starts_with('-'),
             // A box can start with a minus: `--box -5,40,-4,41`.
             [flag, value, more @ ..] if SETTINGS.contains(flag) && (*flag == "--box" || !value.starts_with('-')) => {
                 rest = more
@@ -458,6 +453,8 @@ mod tests {
             &["rollback", "prod", "--yes", "--expect", "2c91"],
             &["rollback", "prod", "--expect", "--yes"],
             &["update", "prod", "--expect", "4c1e", "--yes", "--accept-format-change"],
+            &["update", "local", "--expect", "4c1e", "--accept-format-change"],
+            &["update", "prod", "--expect", "4c1e", "--yes"],
             &["rollback", "--yes"],
             &["unlock", "prod", "--yes"],
             &["serve", "local"],
@@ -499,11 +496,8 @@ mod tests {
             &["update", "local", "--box", "-5,40,-4,41", "--only", "device/map", "--dry-run"],
             &["update", "prod", "--source", "geofabrik-extracts@2026-12-01", "--keep", "planner/terrain", "--plan"],
             &["update", "local", "--region", "freiburg", "--expect", "4c1e"],
-            &["update", "prod", "--expect", "4c1e", "--accept-format-change"],
             &["rollback", "local", "--expect", "2c91"],
             &["rollback", "prod", "--expect", "2c91", "--yes"],
-            &["update", "prod", "--expect", "4c1e", "--yes"],
-            &["update", "prod", "--region", "dach", "--expect", "4c1e", "--accept-format-change", "--yes"],
             &["deploy"],
             &["deploy", "tiles", "--dry-run"],
             &["deploy", "services", "--expect", "4c1e", "--yes"],

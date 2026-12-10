@@ -6,7 +6,7 @@ Caddy sends `/planner-api/*` of `releases.openbikecomputer.com` to it. The follo
 client a fair share of each service by the last address of `X-Forwarded-For`, which Caddy writes
 ([spec](../../specs/obc-data-serve.md#serve)). Behind another proxy, such as Cloudflare, that
 address is the proxy's, and every client behind it is one client. Data never comes from this
-folder: `obc data update prod` publishes it.
+folder: `obc data publish prod` publishes it.
 
 ## Setup
 
@@ -50,7 +50,7 @@ tools/vps/deploy-services.sh HOST [COMMIT]     # COMMIT defaults to HEAD
   follower starts the service again at its next retry, with no download.
 - `/opt/obc-data/previous` keeps the build before. To go back, deploy that commit again.
 - A planner release in a format that the services do not read does not start. Deploy services
-  that read it before `obc data update prod` publishes it: the update waits up to 24 h for the
+  that read it before `obc data publish prod` publishes it: the publish waits up to 24 h for the
   follower, and then leaves prod as it was.
 - The follower keeps the objects of the releases that prod names, and nothing else, in
   `/var/lib/obc-data/store/follower/prod/`.

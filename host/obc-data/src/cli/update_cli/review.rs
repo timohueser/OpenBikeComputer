@@ -58,10 +58,6 @@ pub struct Review {
     pub optional: Vec<String>,
     /// What layers bake without, such as a prepared source that no target lists yet.
     pub notes: Vec<Note>,
-    /// For `prod`: why its follower or its tiles Worker cannot serve the release, each with its
-    /// fix. The update waits at router-ready for a follower, and refuses a tiles Worker that cannot
-    /// read the grid of the release.
-    pub services: Vec<String>,
 }
 
 /// A layer that the update changes.
@@ -429,7 +425,6 @@ pub fn review(parts: Parts) -> Review {
         args: Vec::new(),
         optional: Vec::new(),
         notes: Vec::new(),
-        services: Vec::new(),
     }
 }
 
@@ -490,31 +485,17 @@ pub fn expect(what: &str, id: &str, expect: Option<&str>) -> Result<(), Error> {
     }
 }
 
-/// Refuse an update whose review is not `expect`, that changes a format without
-/// `accept_format_change`, or that this machine cannot do.
-pub fn check(review: &Review, expect: Option<&str>, accept_format_change: bool) -> Result<(), Error> {
+/// Refuse an update whose review is not `expect`, or that this machine cannot do. A format change
+/// is the publish's to accept: riders meet the format there.
+pub fn check(review: &Review, expect: Option<&str>) -> Result<(), Error> {
     self::expect(&review.target, &review.id, expect)?;
-    let formats: Vec<String> = review
-        .layers
-        .iter()
-        .filter_map(|layer| {
-            let FormatChange { from, to, .. } = layer.format.as_ref()?;
-            Some(format!("{} {from} → {to} (read by {})", layer.layer, layer.readers.join(", ")))
-        })
-        .collect();
-    if !formats.is_empty() && !accept_format_change {
-        return Err(Code::Usage
-            .error(format!(
-                "the update changes the format of {}: old readers keep what they have and get no new data until they \
-                 update; nothing changed",
-                formats.join("; ")
-            ))
-            .fix("Start it with `--accept-format-change` when the readers can read the new format."));
-    }
     if !review.machine.refusals.is_empty() {
         return Err(Code::Blocked
-            .error(format!("this machine cannot do the update: {}; nothing changed", review.machine.refusals.join("; ")))
-            .fix("Run the update on a machine with more memory or disk, such as the bake VPS, or release space with `obc data clean`."));
+            .error(format!(
+                "this machine cannot do the update: {}; nothing changed",
+                review.machine.refusals.join("; ")
+            ))
+            .fix("Free space with `obc data clean`, or bake a smaller area."));
     }
     Ok(())
 }
@@ -573,9 +554,6 @@ pub fn print(review: &Review, json: bool) -> Result<(), Error> {
     }
     for note in &review.notes {
         rows.push(vec!["  note".into(), note.layer.clone(), note.text.clone()]);
-    }
-    for problem in &review.services {
-        rows.push(vec!["  services".into(), problem.clone()]);
     }
     rows.push(vec!["  keep".into(), format!("{} outputs by reference", review.kept)]);
     let mut text = format!(

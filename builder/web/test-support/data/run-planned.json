@@ -219,8 +219,7 @@
             "update",
             "local",
             "--expect",
-            "4c1e0d2a91b7",
-            "--accept-format-change"
+            "4c1e0d2a91b7"
         ],
         "optional": [
             "climate",
@@ -231,7 +230,6 @@
                 "layer": "device/terrain",
                 "text": "terrain has no tile of dtm-de here: device/terrain uses GLO-30 there. Fix: add this region to terrain: obc data source prepare terrain --region REGION"
             }
-        ],
-        "services": []
+        ]
     }
 }

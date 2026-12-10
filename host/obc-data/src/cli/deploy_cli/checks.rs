@@ -54,7 +54,7 @@ pub fn blocking(checks: &[Check]) -> Option<&Check> {
     checks.iter().find(|check| !check.ok() && check.blocks)
 }
 
-/// What `update prod` and the delete of its old data need on this machine.
+/// What `publish prod` and the delete of its old data need on this machine.
 pub fn publish() -> Vec<Check> {
     let mut checks = vec![match Bucket::from_env(Credentials::Main) {
         Ok(_) => Check::passed("R2 key"),

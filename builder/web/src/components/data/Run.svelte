@@ -5,7 +5,7 @@
     import { leafSquare } from "../../lib/data/leaf";
     import { CliQuery } from "../../lib/data/query.svelte";
     import { bakeHash, bakeOf, served } from "../../lib/data/screens";
-    import { changes, clock, free, list, PLACES, size, span, title, type RunView, type Status } from "../../lib/data/shapes";
+    import { changes, clock, free, list, size, span, title, type RunView, type Status } from "../../lib/data/shapes";
     import Action from "./Action.svelte";
     import DataMap from "./DataMap.svelte";
     import Failure from "./Failure.svelte";
@@ -67,7 +67,7 @@
     /** The Bake screen with the settings flags of the run: its plan, or a new plan of the same update. */
     const bake = $derived.by(() => {
         const at = status?.targets.find((at) => at.target === target);
-        return view && target && PLACES[target] ? { ...bakeOf(target, [...(at ? served(at) : []), ...flagsOf(view.args)]), keep: view.args.includes("--keep") } : null;
+        return view && target === "local" ? { ...bakeOf([...(at ? served(at) : []), ...flagsOf(view.args)]), keep: view.args.includes("--keep") } : null;
     });
     const resume = $derived(view?.args[0] === "update" && target ? reviewArgs(target, flagsOf(view.args)) : null);
 </script>

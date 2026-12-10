@@ -278,7 +278,7 @@ and 0, so an index holds at most 16 × 16 cells. Each other asset, TileJSON and 
 its pointer at `public/LOGICAL_PATH.json`. The tile service reads the block index of the base square
 of a tile and finds the pack of the tile in it by the rule of map packs. A tile without a pack is
 absent. A block index holds at most 64
-KiB, which the tile service reads. An update of prod
+KiB, which the tile service reads. A publish to prod
 refuses while the tile service does not read the grid format of the release. No regional map archive
 is required beside the pool. Grid assets use the tile service origin.
 

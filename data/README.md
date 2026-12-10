@@ -58,24 +58,26 @@ HEAD request shows the rate limit that a server states in its headers.
 
 ## Production
 
-`obc data update prod` publishes to the public bucket. It starts only with `--expect ID`, where
-ID is a review that the owner approved: `obc data update prod --yes --expect ID`. Never run two
-publications, or a publication and a deployment, at the same time. After a production update,
-run the route pictures steps of
+Production gets the release that this computer serves, as it is: bake `local`, then publish it.
+`obc data publish prod --dry-run` gives the review: what changes for riders, the upload, the
+formats and the services. The publish starts only with `--expect ID`, where ID is a review that
+the owner approved: `obc data publish prod --yes --expect ID`. Never run two publications, or a
+publication and a deployment, at the same time. After a publish to production, run the route
+pictures steps of
 [`builder/web/tests/browser/trailview/README.md`](../builder/web/tests/browser/trailview/README.md).
 
-Production takes the road data of the first of each month, and keeps the terrain and the 3D view
-as they are. `--keep` names `planner/terrain` and the `planner/trailview-…` layers that production
-makes; it refuses a layer that no step makes. With every TrailView part on:
+The monthly bake takes the road data of the first of the month, and keeps the terrain and the 3D
+view as they are. `--keep` names `planner/terrain` and the `planner/trailview-…` layers; it refuses
+a layer that no step makes. With every TrailView part on:
 
 ```sh
-obc data update prod --source geofabrik-extracts@YYYY-MM-01 --plan --keep planner/terrain,\
+obc data update local --source geofabrik-extracts@YYYY-MM-01 --plan --keep planner/terrain,\
 planner/trailview-features,planner/trailview-ground,planner/trailview-rules,planner/trailview-colour,planner/trailview-canopy
 ```
 
-A TrailView run bakes them again: a plain update at the day that production serves,
-`obc data update prod --source geofabrik-extracts@DAY --plan`. With `--refresh
-geofabrik-extracts=31` in one update, `prod` keeps that policy, and the overview calls its road
+A TrailView run bakes them again: a plain update at the day that `local` serves,
+`obc data update local --source geofabrik-extracts@DAY --plan`. With `--refresh
+geofabrik-extracts=31` in one update, `local` keeps that policy, and the overview calls its road
 data due a month after its day, not a week.
 
 An update can download a lot: the planet is about 84 GB, the Copernicus terrain archive about

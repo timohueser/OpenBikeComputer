@@ -64,15 +64,14 @@ export function viewHash(by: SourceView, region: string | null = null): string {
     return `#/sources?by=${by}${region ? `&region=${encoded(region)}` : ""}`;
 }
 
-/** What the Bake screen shows, from
- *  `#/bake?to=TARGET&region=ID|box=W,S,E,N&on=CARD,…&day=DAY&keep=yes|no&only=LAYER,…&refresh=SOURCE=DAYS&plan=RUN&run=RUN`:
+/** What the Bake screen of this computer shows, from
+ *  `#/bake?region=ID|box=W,S,E,N&on=CARD,…&day=DAY&keep=yes|no&only=LAYER,…&refresh=SOURCE=DAYS&plan=RUN&run=RUN`:
  *  the URL keeps each choice, so that a reload or a link opens the same step. `only` and `refresh`
  *  come from a link of another screen and go to the plan as `--only` and `--refresh`. `day` is the
  *  road data day that the person chose, `""` for none: the update then picks it by its own rules.
- *  Without `day`, the page offers one. `keep` is whether the terrain and the 3D view stay as the
- *  destination serves them; without it, the page offers one. */
+ *  Without `day`, the page offers one. `keep` is whether the terrain and the 3D view stay as this
+ *  computer serves them; without it, the page offers one. */
 export interface BakeRoute {
-    to: string;
     area: { flag: "--region" | "--box"; value: string } | null;
     on: string[];
     day: string | null;
@@ -98,7 +97,6 @@ export function bakeAt(hash: string): BakeRoute {
     const region = params.get("region");
     const box = params.get("box");
     return {
-        to: params.get("to") ?? "local",
         area: region ? { flag: "--region", value: region } : box ? { flag: "--box", value: box } : null,
         on: params.get("on")?.split(",").filter(Boolean) ?? [],
         day: params.get("day"),
@@ -110,9 +108,8 @@ export function bakeAt(hash: string): BakeRoute {
     };
 }
 
-export function bakeHash({ to, area, on, day, keep, only, refresh, plan, run }: BakeRoute): string {
+export function bakeHash({ area, on, day, keep, only, refresh, plan, run }: BakeRoute): string {
     const params = new URLSearchParams();
-    if (to !== "local") params.set("to", to);
     if (area) params.set(area.flag === "--region" ? "region" : "box", area.value);
     if (on.length) params.set("on", on.join(","));
     if (day !== null) params.set("day", day);
@@ -125,10 +122,10 @@ export function bakeHash({ to, area, on, day, keep, only, refresh, plan, run }: 
     return `#/bake${query ? `?${query}` : ""}`;
 }
 
-/** The Bake route that plans an update of `to` with the settings `flags`. A later flag wins, as
- *  when `obc data update` applies the flags of a run to the settings that the target serves. */
-export function bakeOf(to: string, flags: Flags): BakeRoute {
-    const route: BakeRoute = { to, area: null, on: [], day: null, keep: null, only: null, refresh: null, plan: null, run: null };
+/** The Bake route that plans an update of this computer with the settings `flags`. A later flag
+ *  wins, as when `obc data update` applies the flags of a run to the settings that it serves. */
+export function bakeOf(flags: Flags): BakeRoute {
+    const route: BakeRoute = { area: null, on: [], day: null, keep: null, only: null, refresh: null, plan: null, run: null };
     const parts = new Set<string>();
     for (const [flag, value] of flags) {
         if (flag === "--region" || flag === "--box") route.area = { flag, value };

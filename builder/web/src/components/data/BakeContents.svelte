@@ -12,7 +12,6 @@
     // What the bake makes: one card for each part. A card says what it needs in the area and which
     // card shows it; one that cannot bake here, or that nothing on shows, says why and cannot be on.
     let {
-        to,
         area,
         bounds,
         countries,
@@ -28,7 +27,6 @@
         change,
         planned,
     }: {
-        to: string;
         area: NonNullable<BakeRoute["area"]>;
         bounds: Bbox | null;
         countries: string[];
@@ -56,7 +54,7 @@
     const terrain = $derived(needs(TERRAIN, bounds, sources ?? [], countries));
     const readers = $derived(CONTENTS.filter((content) => content.terrain && on.includes(content.id)).map((content) => content.title));
     const blocked = $derived(cards.filter(({ content, needs }) => on.includes(content.id) && !needs.ready));
-    const args = $derived(planArgs(to, [[area.flag, area.value], ...layerFlags(on), ...extra]));
+    const args = $derived(planArgs("local", [[area.flag, area.value], ...layerFlags(on), ...extra]));
     const toggle = (id: string, checked: boolean) => change(toggled(on, id, checked));
     const prepare = (source: string) => prepareHash(source, area);
     const country = new Intl.DisplayNames(["en"], { type: "region" });

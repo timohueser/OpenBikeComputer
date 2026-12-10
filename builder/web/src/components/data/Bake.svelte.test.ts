@@ -80,9 +80,7 @@ it("walks area, contents, review and bake, each step from its URL", async () => 
     await vi.waitFor(() => expect(text()).toContain("Peak memory"));
     expect(text()).toContain("Builds 2 steps (at least 5 min) · reuses 1 from earlier bakes · downloads 1.1 GB");
     expect(text()).toContain("map · build 1 · reuse 1 (built 2026-10-09) · format 19 → 20");
-    expect(button("Bake on laptop").disabled, "a format change waits for its checkbox").toBe(true);
-    document.querySelector<HTMLInputElement>(".gate input")!.click();
-    flushSync();
+    expect(text(), "a bake only notes a format change").toContain("change format: the publish to production asks about it");
     button("Bake on laptop").click();
     await vi.waitFor(() => expect(location.hash).toContain(`run=${running.id}`));
     expect(review.posted()).toEqual([planned.review.args]);
@@ -146,46 +144,35 @@ it("plans the offered road data day, a chosen one from the URL or its run, and n
     await unmount(only.shown);
 
     const args = ["update", "prod", "--region", "dach", "--source", "geofabrik-extracts@2026-11-01", "--expect", "id"];
-    expect(bakeOf("prod", flagsOf(args)).day, "a bake opened from its run").toBe("2026-11-01");
+    expect(bakeOf(flagsOf(args)).day, "a bake opened from its run").toBe("2026-11-01");
     expect(offeredDay(new Date("2026-12-01T12:00:00Z")), "on the 1st the day has no extract yet").toBe("2026-11-01");
     expect(offeredDay(new Date("2026-12-02T00:30:00Z"))).toBe("2026-12-01");
 });
 
-it("keeps the terrain and the 3D view when production takes new road data for the area that it serves", async () => {
+it("keeps the terrain and the 3D view only when asked, and bakes this computer whatever the URL names", async () => {
     const swiss = structuredClone(status) as Status;
     swiss.targets.forEach((target) => Object.assign(target, { region: "central-switzerland", lock: null }));
     const keep = () => [...document.querySelectorAll("label")].find((label) => label.textContent?.includes("Leave the 3D view and terrain"))!.querySelector("input")!;
-    const prod = screen("#/bake?to=prod&region=central-switzerland&on=trailview", swiss);
+    const local = screen("#/bake?to=prod&region=central-switzerland&on=trailview", swiss);
     await vi.waitFor(() => expect(button("Make the plan").disabled).toBe(false));
-    expect(keep().checked).toBe(true);
-    button("Make the plan").click();
-    await vi.waitFor(() => expect(prod.posted()).toHaveLength(1));
-    const args = prod.posted()[0];
-    expect(args[args.indexOf("--keep") + 1]).toBe("planner/terrain,planner/trailview-features,planner/trailview-rules,planner/trailview-ground,planner/trailview-colour");
-    await unmount(prod.shown);
-
-    const local = screen("#/bake?region=central-switzerland&on=trailview", swiss);
-    await vi.waitFor(() => expect(button("Make the plan").disabled).toBe(false));
-    expect(keep().checked, "this computer").toBe(false);
-    button("Make the plan").click();
-    await vi.waitFor(() => expect(local.posted()).toHaveLength(1));
-    expect(local.posted()[0]).not.toContain("--keep");
+    expect(document.querySelector('[role="radio"]'), "no destination to choose").toBeNull();
+    expect(keep().checked).toBe(false);
+    keep().click();
+    flushSync();
+    await vi.waitFor(() => expect(location.hash).toContain("keep=yes"));
     await unmount(local.shown);
 
-    const keptLayers = [{ layer: "planner/terrain", text: "" }, { layer: "planner/trailview-features", text: "" }];
-    const kept = { ...planned, review: { ...planned.review, keep: keptLayers } };
-    screen(`#/bake?to=prod&region=central-switzerland&plan=${planned.id}`, swiss, kept);
-    await vi.waitFor(() => expect(text()).toContain("Stays as baked: 3D view, terrain. They keep the road data of their last bake."));
-});
+    const kept = screen(`${location.hash}`, swiss);
+    await vi.waitFor(() => expect(button("Make the plan").disabled).toBe(false));
+    button("Make the plan").click();
+    await vi.waitFor(() => expect(kept.posted()).toHaveLength(1));
+    const args = kept.posted()[0];
+    expect(args[1]).toBe("local");
+    expect(args[args.indexOf("--keep") + 1]).toBe("planner/terrain,planner/trailview-features,planner/trailview-rules,planner/trailview-ground,planner/trailview-colour");
+    await unmount(kept.shown);
 
-it("bakes this computer and production only, never a folder of the tune", async () => {
-    const tune = structuredClone(status) as Status;
-    tune.targets.push({ ...structuredClone(tune.targets[0]), target: "tune-1" });
-    const { shown } = screen("#/bake?to=tune-1", tune);
-    const destinations = [...document.querySelectorAll('[role="radio"]')];
-    expect(destinations.map((radio) => [radio.textContent?.trim(), radio.getAttribute("aria-checked")])).toEqual([
-        ["This computer", "false"],
-        ["Production", "false"],
-    ]);
-    await unmount(shown);
+    const keptLayers = [{ layer: "planner/terrain", text: "" }, { layer: "planner/trailview-features", text: "" }];
+    const review = { ...planned, review: { ...planned.review, keep: keptLayers } };
+    screen(`#/bake?region=central-switzerland&plan=${planned.id}`, swiss, review);
+    await vi.waitFor(() => expect(text()).toContain("Stays as baked: 3D view, terrain. They keep the road data of their last bake."));
 });
