@@ -27,7 +27,7 @@ its tables from `sources.toml`.
 ## Run and test
 
 ```sh
-obc data sources --region ID            # the state and holding of each source; fetches nothing
+obc data sources --region ID            # what a bake of the area needs of each source; fetches nothing
 obc data areas QUERY                    # search the regions and the Geofabrik index
 obc data update local --region ID --dry-run   # the review of an update, with its download size
 obc test -p obc-data                    # loads the checked-in sources, regions, targets and machines

@@ -81,7 +81,7 @@ impl Code {
             }
             Code::FetchFailed => "Run the command again. A download continues where it stopped.",
             Code::Blocked => {
-                "Set the credential that the message or `obc data sources` names, or correct what the message \
+                "Set the credential that the message or `obc data setup` names, or correct what the message \
                  says a product needs, then run again."
             }
             Code::R2Failed => "Check the key, the `OBC_R2_*` variables and that rclone is on PATH, then run again.",
@@ -317,8 +317,6 @@ mod tests {
             schema("`rollback`", generator.subschema_for::<rollback_cli::RolledBack>()),
             schema("`router`", generator.subschema_for::<router_cli::Router>()),
             schema("`unlock`", generator.subschema_for::<unlock_cli::Unlocked>()),
-            schema("`sources`", generator.subschema_for::<crate::cli::Sources>()),
-            schema("`sources --layer`", generator.subschema_for::<crate::cli::holding::SourceLayers>()),
             schema(
                 "`sources --region`, `sources --box`",
                 generator.subschema_for::<crate::cli::holding::RegionSources>(),
@@ -327,6 +325,8 @@ mod tests {
                 "`source refresh`, `source copy`, `serve --detach`, `deploy WHAT --expect`, `r2 legacy --delete`",
                 generator.subschema_for::<Detached>(),
             ),
+            schema("`get`", generator.subschema_for::<update_cli::Started>()),
+            schema("`get --dry-run`", generator.subschema_for::<crate::cli::get_cli::GetReview>()),
             schema("`source prepare`", generator.subschema_for::<update_cli::Started>()),
             schema("`source prepare --dry-run`", generator.subschema_for::<prepare_cli::PrepareReview>()),
             schema("`source copy --dry-run`", generator.subschema_for::<copy_cli::CopyPlan>()),
@@ -454,10 +454,9 @@ mod tests {
     /// The operator page's tests read these examples in place of `obc data --json`.
     #[test]
     fn each_example_of_the_page_has_the_schema_of_its_command() {
-        const EXAMPLES: [(&str, &str); 14] = [
+        const EXAMPLES: [(&str, &str); 11] = [
             ("areas.json", "Areas"),
-            ("clean.json", "CleanPlan"),
-            ("prepare-review.json", "PrepareReview"),
+            ("get-review.json", "GetReview"),
             ("publish-review.json", "PublishReview"),
             ("review.json", "Review"),
             ("run-failed.json", "View"),
@@ -465,9 +464,7 @@ mod tests {
             ("run-running.json", "View"),
             ("runs.json", "RunList"),
             ("setup.json", "Setup"),
-            ("sources-layers.json", "SourceLayers"),
             ("sources-region.json", "RegionSources"),
-            ("sources.json", "Sources"),
             ("status.json", "Overview"),
         ];
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../builder/web/test-support/data");
