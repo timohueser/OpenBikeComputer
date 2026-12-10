@@ -14,13 +14,11 @@
     import RangeSlider from './RangeSlider.svelte';
 
     type Key = keyof Chips;
-    let { chips = $bindable(), view, keys, fixed = [], years = [], grades = [], values }: {
+    let { chips = $bindable(), view, keys, years = [], grades = [], values }: {
         chips: Chips;
         view?: Box;
         /** The chips to offer, in this order. */
         keys: Key[];
-        /** The chips that cannot be removed. */
-        fixed?: Key[];
         /** The options of the year chip. */
         years?: number[];
         /** The names of the grades of the grade chip, the easiest first. */
@@ -36,7 +34,7 @@
     const SHAPES: { value: Chips['shape']; label: string }[] = [{ value: 'loop', label: 'Loop' }, { value: 'one-way', label: 'One way' }];
 
     let open = $state<Key | null>(null);
-    let root = $state<HTMLElement>();
+    const buttons = $state<Partial<Record<Key, HTMLButtonElement>>>({});
 
     /** A value in the units of the rider, with its unit and at most one decimal: "40 km", "12.3 km", "1,500 m". */
     const show = (key: 'length' | 'climb') => (value: number) =>
@@ -71,9 +69,8 @@
         chips = next;
     }
 
-    /** The first key of a filter opens its menu: the value of a set filter, or the name of a free one. A set filter and a
-     * free one have different keys, so the focus waits for the new key. */
-    const focusKey = (key: Key) => tick().then(() => root?.querySelector<HTMLElement>(`[aria-label="${NAMES[key]}"] button`)?.focus());
+    // After the update: the keyed `#each` moves a set filter first, and moving its node drops the focus.
+    const focusKey = (key: Key) => tick().then(() => buttons[key]?.focus());
 
     function choose(key: Key, value: Chips[Key] | undefined) {
         put(key, value);
@@ -94,17 +91,16 @@
 <!-- A key changes the open menu itself, before the click reaches the window. -->
 <svelte:window onclick={event => { if (open && !(event.target as Element).closest?.('.chips')) open = null; }} onkeydowncapture={escape} />
 
-<div class="chips" bind:this={root}>
+<div class="chips">
     {#each ordered as key (key)}
         {@const set = chips[key] !== undefined}
-        {@const removable = set && !fixed.includes(key)}
         <div class="chip" class:set class:open={open === key} role="group" aria-label={NAMES[key]}>
             <!-- A set filter is one key with the cross in its right end: two buttons, joined. -->
-            <span class:obc-join={removable}>
+            <span class:obc-join={set}>
                 <button type="button" class="obc-key obc-small" class:obc-quiet={!set} class:obc-down={set} aria-expanded={open === key}
-                    onclick={() => open = open === key ? null : key}>
-                    {#if !set}<Icon name="plus" size={14} />{NAMES[key]}{:else}{label(key)}{#if !removable}<Icon name="down" size={14} />{/if}{/if}
-                </button>{#if removable}<button type="button" class="obc-key obc-small obc-down cross" aria-label={`Remove ${NAMES[key].toLowerCase()}`}
+                    bind:this={buttons[key]} onclick={() => open = open === key ? null : key}>
+                    {#if set}{label(key)}{:else}<Icon name="plus" size={14} />{NAMES[key]}{/if}
+                </button>{#if set}<button type="button" class="obc-key obc-small obc-down cross" aria-label={`Remove ${NAMES[key].toLowerCase()}`}
                     onclick={() => choose(key, undefined)}><Icon name="close" size={14} /></button>{/if}
             </span>
             <!-- Only the open menu is drawn, so only the open slider reads its values, and it takes its scale as it opens. -->
