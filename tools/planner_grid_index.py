@@ -1,13 +1,12 @@
-"""Compose the planner release document and the search grid from the small grid indexes."""
+"""Compose the planner release document from the small grid indexes."""
 
 import argparse
 import hashlib
 import json
 from pathlib import Path
 import re
-import tempfile
 
-from . import planner_grid as grid, planner_offline as offline, planner_runtime as runtime, step_request
+from . import planner_grid as grid, planner_runtime as runtime, step_request
 
 MAP_KINDS = {"basemap", "places", "overlays", "terrain", *runtime.DATA_LAYERS}
 GRID = {"format": 3, "zoom": grid.ZOOM}
@@ -54,7 +53,7 @@ def compose(indexes, options):
     osm = data["source_sha256"][0]
     # The identity of the route package: specs/route-package.md.
     package = files["routing/directory.bin"]["sha256"]
-    metadata, cells = {}, {}
+    cells = {}
     expected = dict(grid.reach(options["bounds"], options["areas"]))
     for component in ("pois", "addresses"):
         index = indexes[component]
@@ -62,13 +61,11 @@ def compose(indexes, options):
         if (item["schema"] != 7 or not item["time_zone"] or item["bounds"] != options["bounds"]
                 or item["osm_sha256"] != osm or item["component"] != component):
             raise ValueError("Search component, source or coverage differs")
-        if metadata:
-            if item["schema"] != metadata["schema"] or item["time_zone"] != metadata["time_zone"]:
-                raise ValueError("Search schema or time zone differs")
-        else:
-            metadata = {**item, "component": "all", "counts": {}}
-        for kind, count in item["counts"].items():
-            metadata["counts"][kind] = metadata["counts"].get(kind, 0) + count
+        if item["time_zone"] != indexes["pois"]["metadata"]["time_zone"]:
+            raise ValueError("Search time zone differs")
+        # The search server opens the database of the release's region.
+        if f"search/{component}/{options['region']}.sqlite" not in index["files"]:
+            raise ValueError(f"Missing search database of {component}")
         component_cells = {cell["id"]: cell for cell in index["cells"]}
         if set(component_cells) != set(expected):
             raise ValueError("Search cell coverage differs")
@@ -102,11 +99,7 @@ def compose(indexes, options):
     release = {"format": 1, **options, "osm_sha256": osm,
         "routing_package": package, "profiles": data["profiles"],
         "terrain_bounds": terrain["metadata"]["bounds"], "terrain_attribution": terrain["metadata"]["attribution"]}
-    search = {"format": runtime.INDEX_FORMAT, "metadata": metadata, "cells": [
-        {"id": cell["id"], "bounds": cell["bounds"],
-         "files": [name.removeprefix("search/") for name in cell["files"] if name.startswith("search/")]}
-        for cell in cells.values()]}
-    return files, release, list(cells.values()), search
+    return files, release, list(cells.values())
 
 
 def described(data, index):
@@ -115,9 +108,10 @@ def described(data, index):
             "folders": sorted({name.split("/")[0] for name in index["files"]})}
 
 
-def document(release, indexes, files):
-    """The release document, format 2: the header, the step `indexes` and the `files` that no step index lists."""
-    return {**release, "format": 2, "grid": GRID, "indexes": indexes, "files": files}
+def document(release, indexes):
+    """The release document, format 2: the header and the step `indexes`, which list every file. `files`,
+    the files that no step index lists, stays empty."""
+    return {**release, "format": 2, "grid": GRID, "indexes": indexes, "files": {}}
 
 
 def read(layers):
@@ -135,18 +129,14 @@ def read(layers):
 
 def step(request):
     indexes, named = read(request["layers"])
-    files, release, _, search = compose(indexes, request["options"])
+    files, release, _ = compose(indexes, request["options"])
     output = Path(request["output"])
-    with tempfile.TemporaryDirectory() as temporary:
-        path = Path(temporary) / "search.grid.json"
-        path.write_bytes(runtime.encoded(search))
-        own = {f"search/{release['region']}.grid.json": offline.pack_file(path, output / "objects")}
-    (output / "release.json").write_bytes(runtime.encoded(document(release, named, own)))
-    for name, data in runtime.public_metadata({**files, **own}).items():
+    (output / "release.json").write_bytes(runtime.encoded(document(release, named)))
+    for name, data in runtime.public_metadata(files).items():
         path = output / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
-    step_request.metrics(request, {"files": len(files) + len(own), "indexes": len(named)})
+    step_request.metrics(request, {"files": len(files), "indexes": len(named)})
 
 
 def main():

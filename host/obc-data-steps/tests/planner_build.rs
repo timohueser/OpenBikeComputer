@@ -348,17 +348,18 @@ cells = [json.loads((source / f'runtime/offline/cells/{cell}.json').read_bytes()
 assert cells and not any(name.startswith('maps/tiles/terrain/') for cell in cells for name in cell['packs'])
 assert catalog['release']['terrain_bounds'] == document['terrain_bounds']
 assert catalog['release']['osm_sha256'] == document['osm_sha256']
-search = json.loads((source / 'runtime/search/test.grid.json').read_bytes())
-for cell in search['cells']:
-    for name in cell['files']:
-        with sqlite3.connect(f'{(source / "runtime/search" / name).as_uri()}?mode=ro', uri=True) as db:
-            assert db.execute('PRAGMA quick_check').fetchone() == ('ok',)
-            metadata = {key: json.loads(value) for key, value in db.execute('SELECT key,value FROM metadata')}
-            assert metadata['osm_sha256'] == document['osm_sha256'] and metadata['bounds'] == cell['bounds']
-            if metadata['component'] == 'pois':
-                assert db.execute("SELECT source FROM places WHERE name='Bäckerei'").fetchone() == ('n10',)
-            else:
-                assert db.execute('SELECT house,source FROM addresses').fetchone() == ('3', 'n13')
+components = ('pois', 'addresses')
+search = [(f"search/{component}/{document['region']}.sqlite", document['bounds']) for component in components]
+search += [(name, cell['bounds']) for component in components for cell in indexes[component]['cells'] for name in cell['files']]
+for name, bounds in search:
+    with sqlite3.connect(f'{(source / "runtime" / name).as_uri()}?mode=ro', uri=True) as db:
+        assert db.execute('PRAGMA quick_check').fetchone() == ('ok',)
+        metadata = {key: json.loads(value) for key, value in db.execute('SELECT key,value FROM metadata')}
+        assert metadata['osm_sha256'] == document['osm_sha256'] and metadata['bounds'] == bounds
+        if metadata['component'] == 'pois':
+            assert db.execute("SELECT source FROM places WHERE name='Bäckerei'").fetchone() == ('n10',)
+        else:
+            assert db.execute('SELECT house,source FROM addresses').fetchone() == ('3', 'n13')
 public = 'https://api.example/planner-api/services/' + 'a' * 64 + '/downloads'
 service = downloads.Downloads(source / 'runtime/offline', source / 'selections', 1000000, 'https://example.org/objects', public)
 selection = service.prepare({'bounds': document['bounds']})

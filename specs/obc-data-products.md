@@ -238,18 +238,18 @@ All producers are intermediate layers. Grid steps select their `objects/` and th
 | `planner/routing/grid` | `planner/routing` | Packed `routes/tiles/<cell>.json`, `routes/tiles/trails/<cell>.json` and `routes/tiles/long/<id>.json` |
 | `planner/routing/cells/grid` | `planner/routing` | `cells/` of `planner/routing`: `routing/package.json`, `routing/directory.bin` and `routing/objects/<sha256>` of [the route package contract](route-package.md), each with the transport `identity`. Its index has the kind `routing-cells` and `metadata`: `region`, `bounds`, `source_sha256` and the sorted profile names of `package.json` |
 | `planner/route-facts/grid` | `planner/route-facts` | Packed `routes/tiles/facts/<cell>.json` |
-| `planner/search/pois/grid`, `planner/search/addresses/grid` | The database of its search component | `search/tiles/<component>/<cell>.sqlite`, packed, of each grid cell. A cell retains intersecting places, addresses, their streets and contexts. The index records regional metadata and clipped cell bounds |
+| `planner/search/pois/grid`, `planner/search/addresses/grid` | The database of its search component | `search/<component>/<region>.sqlite`, the whole database, packed, which the search service reads; and `search/tiles/<component>/<cell>.sqlite`, packed, of each grid cell, which a phone downloads. A cell retains intersecting places, addresses, their streets and contexts. The index records regional metadata and clipped cell bounds |
 | `planner/assets/grid`, `planner/model/grid`, `planner/trailview-rules/grid` | `planner/assets`, `planner/model` or `rules.json` of `planner/trailview-rules` | The input files, packed as `maps/assets/`, `search/model/` or `trailview/`. The index maps logical paths to file and transport identities |
 | `planner/fonts/grid` | `planner/basemap/grid`, `planner/places/grid`, `planner/overlays/grid` and `planner/assets/grid`: client files only. The route references are the `ref` of the overlay tiles | Packed `offline/fonts/<stack>.pbf`: the joined used glyph ranges of [the offline contract](planner-offline.md). The index maps each original glyph range to its joined stack |
 | `planner/offline/grid` | Only `index.json` of the grid steps of the parts `map`, `routing` and `search`, without `planner/ways/grid`, and of `planner/fonts/grid`, so an optional layer does not change it | Packed `offline/catalog.json` and one `offline/cells/<cell>.json` for each cell of [the offline contract](planner-offline.md#grid-publication-and-selection) |
-| `planner/index` | Only `index.json` of each grid step | Packed `search/<region>.grid.json` in `objects/`; `release.json`, which names the index of each grid step, and the small tile pointers in `public/` |
+| `planner/index` | Only `index.json` of each grid step | `release.json`, which names the index of each grid step, and the small tile pointers in `public/` |
 | `planner/catalog` | `planner/index`, and `index.json` of each grid step | `catalog.json`: the pointer that a planner client reads first. Its `active.id` is the planner release id: the digest of the named files of the planner. `origins` is the `[publication]` table of `data/planner-runtime.toml` |
 
 The overlay grid reads only `index.json` of the routing cells grid too. It fails when
 `routing_package` of its archive is not the SHA-256 of `routing/directory.bin` in that index, and
 keeps the value in its TileJSON. The final index
 checks the OSM source, region and coverage of `metadata` of the routing cells index, the search
-schema and time zone, and the terrain inputs. It reads no payload to compose metadata. A climate change builds
+schema and time zone, the whole database of the region in each search index, and the terrain inputs. It reads no payload to compose metadata. A climate change builds
 only its producer, its grid, the final index and the pointer. The named files of the planner are
 `release.json` and `public/` of `planner/index`, and the `index.json` of each grid step at
 `indexes/<step>/index.json`. The engine release manifest holds source versions
@@ -312,10 +312,9 @@ are under `<tiles_origin>/releases/<id>/`: the tile Worker reads `releases/<id>/
 `objects/` of the bucket.
 
 Each service prints the formats of the layers that it reads with `--formats`, as one JSON object
-of layer and format, and reads no data: `planner-service --formats` gives `planner/routing` 10, `node planner/search/server.mjs --formats` gives `planner/search` and
-`planner/index`, and `python3 -m tools.planner_downloads --formats` gives `planner/index`. The format of
-`planner/index` is that of the two files of it that the services check: the offline catalog and
-`search/<region>.grid.json`.
+of layer and format, and reads no data: `planner-service --formats` gives `planner/routing` 10, `node planner/search/server.mjs --formats` gives `planner/search`,
+and `python3 -m tools.planner_downloads --formats` gives `planner/index`. The format of
+`planner/index` is that of the offline catalog, which the downloads service checks.
 
 The pointer names routing, search and downloads under
 `<api_origin>/planner-api/releases/<id>/SERVICE`, and the release document at
