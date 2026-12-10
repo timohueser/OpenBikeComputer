@@ -2,6 +2,7 @@
 
 import argparse
 import gzip
+from itertools import chain
 import json
 from pathlib import Path, PurePosixPath
 import tempfile
@@ -49,10 +50,13 @@ def map_texts(tiles):
 
 
 def glyph_ranges(texts):
-    """Return the indices (code point // 256) of the glyph ranges that `texts` use."""
+    """Return the indices (code point // 256) of the glyph ranges that `texts` use. It keeps their characters, not the
+    texts, so its memory does not grow with the labels of the map."""
     # MapLibre requests the glyphs of the drawn text: the style upper-cases some labels, and Arabic
-    # letters become presentation forms U+FB50-U+FEFF.
-    ranges = {ord(character) >> 8 for text in set(texts) for character in text + text.upper()}
+    # letters become presentation forms U+FB50-U+FEFF. `str.upper` maps each character on its own, so the upper
+    # case of each character gives the upper case of a text.
+    characters = set(chain.from_iterable(texts))
+    ranges = {ord(c) >> 8 for character in characters for c in character + character.upper()}
     return ranges | ({251, 252, 253, 254} if ranges & {6, 7, 8} else set())
 
 
