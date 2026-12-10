@@ -6,7 +6,9 @@ import regionExample from "../../../test-support/data/sources-region.json";
 import planned from "../../../test-support/data/run-planned.json";
 import running from "../../../test-support/data/run-running.json";
 import status from "../../../test-support/data/status.json";
+import type { Areas } from "../../lib/data/areas";
 import { flagsOf } from "../../lib/data/flags";
+import { CliQuery } from "../../lib/data/query.svelte";
 import { day } from "../../lib/data/releases";
 import { bakeOf, offeredDay } from "../../lib/data/screens";
 import type { Layer, Status } from "../../lib/data/shapes";
@@ -44,7 +46,9 @@ function screen(hash: string, shown: Status = status as Status, plan: unknown = 
         return new Response(JSON.stringify({ exit: 0, output }));
     });
     vi.stubGlobal("fetch", fetch);
-    const page = mount(Bake, { target: document.body, props: { hash, status: shown } });
+    const query = new CliQuery<Areas>(["areas"]);
+    void query.refresh();
+    const page = mount(Bake, { target: document.body, props: { hash, status: shown, areas: query } });
     const calls = () => fetch.mock.calls.map(([, init]) => JSON.parse(init.body).args as string[]);
     const posted = () => calls().filter((args) => !["areas", "sources", "runs"].includes(args[0]));
     const read = () => calls().filter((args) => args[0] === "sources");
@@ -55,19 +59,20 @@ const button = (label: string, within: ParentNode = document) => [...within.quer
 const card = (title: string) => [...document.querySelectorAll(".card-item")].find((card) => card.querySelector("b")?.textContent === title)!;
 const ALL = "device,map,routing,search,trailview,trailview-canopy,snow,climate";
 
-/** This computer serves Central Switzerland with the road data of 5 October and the layers `layers`. */
-function swiss(layers: Layer[]): Status {
+/** This computer serves Central Switzerland with the road data of 5 October, which `roads` read, and
+ *  the layers `layers`. */
+function swiss(layers: Layer[], roads = ["device/map", "planner/basemap", "planner/trailview-features"]): Status {
     const shown = structuredClone(status) as Status;
     const local = shown.targets[0];
     local.serving!.region = "central-switzerland";
     local.serving!.area = "Central Switzerland";
     local.serving!.parts = ["device", "map", "trailview-features", "trailview-rules", "trailview-ground", "trailview-colour"];
-    local.serving!.reads = [{ source: "geofabrik-extracts", version: "2026-10-05", layers: ["device/map", "planner/basemap", "planner/trailview-features"] }];
+    local.serving!.reads = [{ source: "geofabrik-extracts", version: "2026-10-05", layers: roads }];
     local.layers = layers;
     return shown;
 }
 const layer = (name: string, cause: Layer["cause"], text: string | null = null) => ({ layer: name, state: cause ? "stale" : "ok", cause, text }) as Layer;
-const roads = { kind: "source", source: "geofabrik-extracts", from: "2026-10-05", to: "2026-12-01" } as const;
+const aged = { kind: "source", source: "geofabrik-extracts", from: "2026-10-05", to: "2026-12-08" } as const;
 
 it("walks area, contents, review and bake, each step from its URL", async () => {
     const area = screen("#/");
@@ -100,10 +105,10 @@ it("walks area, contents, review and bake, each step from its URL", async () => 
     const review = screen(`#/bake?region=central-switzerland&plan=${planned.id}`);
     await vi.waitFor(() => expect(text()).toContain("Peak memory"));
     expect(text()).toContain("Bakes Central Switzerland · 1 content · at least 5 min · done about");
-    expect(text()).toContain("2.0 GB of 32 GB · Bike computer maps");
+    expect(text()).toContain("2.0 GB of 32 GB · bike computer maps");
     expect(text()).toContain("osm · 11 Oct 2026 · 393 MB");
     expect(text()).toContain("serves Freiburg now, and Central Switzerland after the bake");
-    expect(text(), "a bake only notes a format change").toContain("device/map (19 → 20) change format: the publish to production asks about it");
+    expect(text(), "a bake only notes a format change").toContain("The bike computer maps change their format (19 → 20). The publish asks about the riders' apps.");
     button("Start the bake").click();
     await vi.waitFor(() => expect(location.hash).toContain(`run=${running.id}`));
     expect(review.posted()).toEqual([planned.review.args]);
@@ -184,21 +189,30 @@ it("plans the offered road data day, a chosen one from the URL or its run, and n
     expect(offeredDay(new Date("2026-12-02T00:30:00Z"))).toBe("2026-12-01");
 });
 
-it("keeps a card as baked only when keep holds its cause, and bakes this computer whatever the URL names", async () => {
-    const shown = swiss([
-        layer("device/map", { kind: "version", field: "format", from: 19, to: 20 }, "format 19 → 20: readers need new data"),
-        layer("planner/basemap", null),
-        layer("planner/terrain", null),
-        layer("planner/trailview-features", roads, "geofabrik-extracts 2026-10-05 → 2026-12-01"),
-        layer("planner/trailview-ground", { kind: "input", name: "planner/trailview-features" }, "follows planner/trailview-features"),
-    ]);
+it("keeps a card as baked only when keep holds its cause, and judges the roads by the day of the plan", async () => {
+    // The overview judges the roads by their refresh rule; the plan reads the day on the page.
+    const shown = swiss(
+        [
+            layer("device/map", { kind: "version", field: "format", from: 19, to: 20 }, "format 19 → 20: readers need new data"),
+            layer("planner/basemap", null),
+            layer("planner/terrain", null),
+            layer("planner/trailview-features", aged, "geofabrik-extracts 2026-10-05 → 2026-12-08"),
+            layer("planner/trailview-ground", { kind: "input", name: "planner/trailview-features" }, "follows planner/trailview-features"),
+        ],
+        ["planner/trailview-features"],
+    );
+    const served = screen("#/bake?region=central-switzerland&on=device,map,trailview&day=2026-10-05", shown);
+    await vi.waitFor(() => expect(button("Review").disabled).toBe(false));
+    expect(card("TrailView").textContent, "the served day: its roads are those of the plan").toContain("Up to date · stays as baked");
+    await unmount(served.shown);
+
     const local = screen("#/bake?to=prod&region=central-switzerland&on=device,map,trailview", shown);
     await vi.waitFor(() => expect(button("Review").disabled).toBe(false));
     expect(text()).toContain("This computer serves Central Switzerland.");
     expect(card("Bike computer maps").textContent).toContain("Out of date: format 19 → 20: readers need new data · bakes again");
     expect(button("Keep as baked", card("Bike computer maps")), "a new format bakes again").toBeUndefined();
     expect(card("Planner map").textContent).toContain("Up to date · stays as baked");
-    expect(card("TrailView").textContent).toContain("Out of date: geofabrik-extracts 2026-10-05 → 2026-12-01 · bakes again");
+    expect(card("TrailView").textContent).toContain("Out of date: its roads are of 5 October · bakes again");
     button("Keep as baked", card("TrailView")).click();
     flushSync();
     await vi.waitFor(() => expect(location.hash).toContain("keep=trailview"));
@@ -219,17 +233,17 @@ it("keeps a card as baked only when keep holds its cause, and bakes this compute
     const keep = [{ layer: "planner/trailview-features", text: "stays as baked; does not take geofabrik-extracts 2026-12-01" }];
     const settings = { ...planned.review.settings, layers: ["device", "map", "trailview-features"] };
     screen(`#/bake?region=central-switzerland&plan=${planned.id}`, shown, { ...planned, review: { ...planned.review, settings, keep } });
-    await vi.waitFor(() => expect(text()).toContain("Bakes Bike computer maps of Central Switzerland again with the data that this computer serves"));
-    expect(text()).toContain("TrailView: stays as baked; does not take geofabrik-extracts 2026-12-01 · Planner map and Terrain: as in release 6a77");
+    await vi.waitFor(() => expect(text()).toContain("Bakes the bike computer maps of Central Switzerland again with the data that this computer serves"));
+    expect(text()).toContain("TrailView: stays as baked; does not take geofabrik-extracts 2026-12-01 · terrain and planner map: as in release 6a77");
 });
 
 it("offers new road data in one line that plans the refresh of what this computer serves", async () => {
     const newest = offeredDay(new Date());
-    const shown = swiss([layer("device/map", roads), layer("planner/terrain", roads), layer("planner/trailview-features", roads), layer("planner/trailview-rules", null)]);
+    const shown = swiss([layer("device/map", aged), layer("planner/terrain", aged), layer("planner/trailview-features", aged), layer("planner/trailview-rules", null)]);
     const line = screen("#/", shown);
     await vi.waitFor(() => expect(text()).toContain(`New road data: ${day(newest, true, "long")}`));
     expect(text()).toContain(
-        "This computer serves Central Switzerland with the road data of 5 October. A refresh bakes Bike computer maps and Planner map again. TrailView and Terrain stay as baked.",
+        "This computer serves Central Switzerland with the road data of 5 October. A refresh bakes the bike computer maps and the planner map again. Terrain and TrailView stay as baked.",
     );
     button("Refresh road data").click();
     await vi.waitFor(() => expect(location.hash).toContain(`plan=${planned.id}`));

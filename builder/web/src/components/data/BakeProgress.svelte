@@ -3,6 +3,8 @@
     import { nameOf, type Areas } from "../../lib/data/areas";
     import { cardOf, CONTENTS, TERRAIN, titleOf } from "../../lib/data/contents";
     import { CliQuery } from "../../lib/data/query.svelte";
+    import { day } from "../../lib/data/releases";
+    import { refreshOf } from "../../lib/data/screens";
     import { clock, list, short, size, span, when, type RunState, type RunStep, type RunView, type Status } from "../../lib/data/shapes";
     import Icon from "../../lib/ui/Icon.svelte";
     import Action from "./Action.svelte";
@@ -112,6 +114,8 @@
         return `started ${at(view.started)} · ${span(elapsed)}${live ? " so far" : ""}${left}`;
     });
     const release = $derived(view?.switched.at(-1) ?? null);
+    /** The road data day of a refresh, which riders get once it is published. */
+    const refreshed = $derived(view ? refreshOf(view.args, view.parts) : null);
 </script>
 
 {#if bake.error}<Failure error={bake.error} />{/if}
@@ -120,14 +124,14 @@
     <section class="card done">
         <span class="ready"><Icon name="check" size={22} /></span>
         <div class="what">
-            <h2>{Name} is baked</h2>
+            <h2>{refreshed ? `${Name} has the road data of ${day(refreshed, false, "long")}` : `${Name} is baked`}</h2>
             <span class="soft">
                 done at {at(new Date(Date.parse(view.started) + elapsed).toISOString())} · took {span(elapsed)}{estimate === null ? "" : ` · the plan said about ${span(estimate)}`}
             </span>
         </div>
         <span class="grow"></span>
         {#if release}<span>This computer serves it: release <code>{short(release)}</code>.</span>{/if}
-        <a href="#/releases">Try it on Releases <Icon name="arrow" size={14} /></a>
+        <a href="#/releases">{refreshed ? "Publish it on Releases" : "Try it on Releases"} <Icon name="arrow" size={14} /></a>
     </section>
 {:else if view}
     <section class="card" aria-labelledby="baking">
@@ -197,9 +201,7 @@
                 <ul class="running-steps">
                     {#each running as step (step.step)}
                         <li>
-                            <code>{step.step}</code><span class="soft"
-                                >{span(now - Date.parse(view.started) - (step.start_ms ?? 0))}{step.last_wall_ms ? ` · took ${span(step.last_wall_ms)} last time` : ""}</span
-                            >
+                            <code>{step.step}</code><span class="soft">{span(now - Date.parse(view.started) - (step.start_ms ?? 0))}</span>
                         </li>
                     {/each}
                 </ul>

@@ -1,10 +1,10 @@
 <script lang="ts">
     import { onMount } from "svelte";
-    import { cardOf, cardsOf, CONTENTS, TERRAIN, titleOf } from "../../lib/data/contents";
+    import { cardOf, cardsOf, CONTENTS, named, titleOf, withTerrain } from "../../lib/data/contents";
     import { CliQuery } from "../../lib/data/query.svelte";
-    import { contentOf, day } from "../../lib/data/releases";
+    import { day } from "../../lib/data/releases";
     import { ROAD_DATA } from "../../lib/data/screens";
-    import { count, list, short, size, span, when, type Review, type RunView, type Started, type Target } from "../../lib/data/shapes";
+    import { capital, count, short, size, span, when, type Review, type RunView, type Started, type Target } from "../../lib/data/shapes";
     import Action from "./Action.svelte";
     import Failure from "./Failure.svelte";
     import ReviewNote from "./ReviewNote.svelte";
@@ -52,13 +52,13 @@
     const blocked = $derived(!review || !!review.machine.refusals.length || !!(target.lock && !target.lock.ended));
 
     const sourceName = (id: string) => (id === ROAD_DATA ? "Road data" : id);
-    /** The content of a step that bakes, else its layer. */
     const layerOf = $derived(new Map(review?.layers.flatMap((layer) => layer.steps.map((step) => [step, layer.layer])) ?? []));
-    function named(step: string): string {
+    /** The card of a step that bakes, else its layer. */
+    function cardOfStep(step: string): string {
         const layer = layerOf.get(step) ?? step.split("/").slice(0, 2).join("/");
-        return contentOf(layer) ?? layer;
+        return cardOf(layer) ?? layer;
     }
-    const titles = (steps: string[]) => list([...new Set(steps.map(named))]);
+    const cards = (steps: string[]) => [...new Set(steps.map(cardOfStep))];
 
     /** One line for each source version; a source fetched per tile or area counts its params. */
     const downloads = $derived.by(() => {
@@ -76,25 +76,25 @@
     });
     const baking = $derived(review?.layers.filter((layer) => layer.steps.length) ?? []);
     const bakes = $derived([...new Set(baking.flatMap((layer) => cardOf(layer.layer) ?? []))]);
-    /** `A and B: WHY · C` for the contents that bake, by the causes of their layers. A layer that
+    /** `a and b: WHY · c` for the contents that bake, by the causes of their layers. A layer that
      *  follows another says nothing new. */
     const why = $derived.by(() => {
         const texts = new Map<string, Set<string>>();
         for (const layer of baking) {
-            const title = contentOf(layer.layer);
-            if (!title) continue;
-            const own = texts.get(title) ?? new Set();
+            const id = cardOf(layer.layer);
+            if (!id) continue;
+            const own = texts.get(id) ?? new Set();
             if (!layer.text.startsWith("follows ")) own.add(layer.text);
-            texts.set(title, own);
+            texts.set(id, own);
         }
         const by = new Map<string, string[]>();
-        for (const [title, own] of texts) {
+        for (const [id, own] of texts) {
             const text = [...own].join("; ");
-            by.set(text, [...(by.get(text) ?? []), title]);
+            by.set(text, [...(by.get(text) ?? []), id]);
         }
-        return [...by].map(([text, contents]) => (text ? `${list(contents)}: ${text}` : list(contents))).join(" · ");
+        return [...by].map(([text, ids]) => (text ? `${named(ids, false)}: ${text}` : named(ids, false))).join(" · ");
     });
-    const gone = $derived([...new Set(review?.layers.filter((layer) => !layer.steps.length).flatMap((layer) => contentOf(layer.layer) ?? []) ?? [])]);
+    const gone = $derived([...new Set(review?.layers.filter((layer) => !layer.steps.length).flatMap((layer) => cardOf(layer.layer) ?? []) ?? [])]);
     const on = $derived(review ? cardsOf(review.settings.layers) : []);
     /** What stays as this computer serves it: each kept content with what it does not take, and the
      *  rest as in the release. */
@@ -102,26 +102,25 @@
         if (!review) return "";
         const kept = new Map<string, Set<string>>();
         for (const { layer, text } of review.keep) {
-            const title = contentOf(layer) ?? layer;
-            kept.set(title, (kept.get(title) ?? new Set()).add(text));
+            const id = cardOf(layer) ?? layer;
+            kept.set(id, (kept.get(id) ?? new Set()).add(text));
         }
-        const terrain = on.some((id) => id !== "device") ? [TERRAIN.id] : [];
-        const rest = [...on, ...terrain].filter((id) => !bakes.includes(id) && !kept.has(titleOf(id))).map(titleOf);
-        const same = rest.length ? [review.base ? `${list(rest)}: as in release ${short(review.base)}` : list(rest)] : [];
-        return [...[...kept].map(([title, texts]) => `${title}: ${[...texts].join("; ")}`), ...same].join(" · ");
+        const rest = withTerrain(on).filter((id) => !bakes.includes(id) && !kept.has(id));
+        const same = rest.length ? [review.base ? `${named(rest, false)}: as in release ${short(review.base)}` : named(rest, false)] : [];
+        return [...[...kept].map(([id, texts]) => `${named([id], false)}: ${[...texts].join("; ")}`), ...same].join(" · ");
     });
     /** The three contents with the longest step, by its estimate. */
     const long = $derived.by(() => {
         const longest = new Map<string, number>();
         for (const { step, estimate } of review?.bakes ?? []) {
-            if (estimate) longest.set(named(step), Math.max(longest.get(named(step)) ?? 0, estimate.wall_ms));
+            if (estimate) longest.set(cardOfStep(step), Math.max(longest.get(cardOfStep(step)) ?? 0, estimate.wall_ms));
         }
-        return [...longest].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([title, ms]) => `${title} about ${span(ms)}`);
+        return [...longest].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, ms]) => `${named([id], false)} about ${span(ms)}`);
     });
     const heaviest = $derived.by(() => {
         const steps = (review?.bakes ?? []).filter((build) => build.estimate?.peak_rss_bytes != null);
         const top = steps.sort((a, b) => b.estimate!.peak_rss_bytes! - a.estimate!.peak_rss_bytes!)[0];
-        return top ? named(top.step) : null;
+        return top ? named([cardOfStep(top.step)], false) : null;
     });
     const unknown = $derived(review?.cost.unknown.estimate ?? []);
     const guessed = $derived(review?.cost.unknown.guess ?? []);
@@ -131,7 +130,18 @@
         return `${unknown.length ? "at least" : "about"} ${span(review.cost.wall_ms)}`;
     });
     const road = $derived(review?.sources.find((source) => source.source === ROAD_DATA)?.to ?? null);
-    const formats = $derived(review?.layers.filter((layer) => layer.format) ?? []);
+    /** `The bike computer maps change their format (19 → 20).` */
+    const formats = $derived.by(() => {
+        const changes = new Map<string, string[]>();
+        for (const { layer, format } of review?.layers ?? []) {
+            const id = cardOf(layer) ?? layer;
+            if (format) changes.set(id, [...(changes.get(id) ?? []), `${format.from} → ${format.to}`]);
+        }
+        if (!changes.size) return null;
+        const ids = [...changes.keys()];
+        const plural = ids.length > 1 || titleOf(ids[0]).endsWith("s");
+        return `${capital(named(ids))} ${plural ? "change their" : "changes its"} format (${[...changes.values()].flat().join("; ")}).`;
+    });
     const share = (part: number | null, whole: number | null) => (part === null || !whole ? null : Math.min(part / whole, 1));
 </script>
 
@@ -165,7 +175,7 @@
 {#if review}
     <p class="lead">
         {#if again}
-            <b>{bakes.length ? `Bakes ${bakes.length === 1 ? titleOf(bakes[0]) : count(bakes.length, "content")} of ${area} again` : `Nothing of ${area} bakes again`}</b>
+            <b>{bakes.length ? `Bakes ${bakes.length === 1 ? named(bakes) : count(bakes.length, "content")} of ${area} again` : `Nothing of ${area} bakes again`}</b>
             with {road ? `the road data of ${day(road, false, "long")}` : "the data that this computer serves"}
         {:else}
             <b>Bakes {area}</b> · {on.length === CONTENTS.length ? `all ${on.length} contents` : count(on.length, "content")}{road ? ` · road data ${day(road)}` : ""}
@@ -207,22 +217,22 @@
             <dd>{why || "nothing"}</dd>
             {#if stays}<dt>Stays as baked</dt><dd>{stays}</dd>{/if}
         {/if}
-        {#if gone.length}<dt>Leaves out</dt><dd>{list(gone)}</dd>{/if}
+        {#if gone.length}<dt>Leaves out</dt><dd>{named(gone, false)}</dd>{/if}
         {#if long.length}<dt>The long steps</dt><dd>{long.join(" · ")}</dd>{/if}
         {#if unknown.length || guessed.length}
             <dt>Guessed times</dt>
             <dd class="stale">
-                {#if unknown.length}{titles(unknown)} never baked here: the time leaves {unknown.length === 1 ? "it" : "them"} out.{/if}
-                {#if guessed.length}{titles(guessed)}: guessed from other options.{/if}
+                {#if unknown.length}{capital(named(cards(unknown)))} never baked here: the time leaves {unknown.length === 1 ? "it" : "them"} out.{/if}
+                {#if guessed.length}{capital(named(cards(guessed)))}: guessed from other options.{/if}
             </dd>
         {/if}
         {#if review.notes.length}
             <dt>Bakes without</dt>
             <dd>{#each review.notes as note (note.text)}<ReviewNote {note} region={review.settings.region} tone="stale" />{/each}</dd>
         {/if}
-        {#if formats.length}
+        {#if formats}
             <dt>Formats</dt>
-            <dd class="stale">{list(formats.map((layer) => `${layer.layer} (${layer.format?.from} → ${layer.format?.to})`))} change format: the publish to production asks about it.</dd>
+            <dd class="stale">{formats} The publish asks about the riders' apps.</dd>
         {/if}
         {#if !again && target.serving}
             <dt>This computer</dt>

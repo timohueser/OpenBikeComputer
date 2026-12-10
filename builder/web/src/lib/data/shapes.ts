@@ -121,6 +121,9 @@ export function failure(target: Target): CliError | null {
     return target.error === null ? null : { code: "failed", message: target.error, fix: target.fix ?? "" };
 }
 
+/** `text` with a capital first letter, to start a sentence. */
+export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** `a, b, and c`, or `nothing`. */
 export function list(items: string[]): string {
     return items.length ? new Intl.ListFormat("en").format(items) : "nothing";
@@ -305,8 +308,6 @@ export interface RunStep {
     peak_rss_bytes: number | null;
     bytes_out: number | null;
     error: string | null;
-    /** Its wall time in the newest earlier run that built it. */
-    last_wall_ms?: number | null;
 }
 
 /** `os` is `linux` or `macos`. A size is `null` where the system does not tell. */

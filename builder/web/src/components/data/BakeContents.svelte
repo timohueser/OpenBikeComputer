@@ -1,11 +1,11 @@
 <script lang="ts">
     import { onMount } from "svelte";
-    import { CONTENTS, judged, needs, shows, TERRAIN, toggled, unshown, type Content, type Judged, type Needs } from "../../lib/data/contents";
+    import { CONTENTS, judged, named, needs, shows, TERRAIN, toggled, unshown, withTerrain, type Content, type Judged, type Needs } from "../../lib/data/contents";
     import type { RegionSources } from "../../lib/data/holding";
     import { CliQuery } from "../../lib/data/query.svelte";
     import { day as dayText } from "../../lib/data/releases";
     import { prepareHash, type BakeRoute } from "../../lib/data/screens";
-    import type { Layer, Started } from "../../lib/data/shapes";
+    import { capital, type Layer, type Started } from "../../lib/data/shapes";
     import { referenceOf } from "../../lib/data/sources";
     import Action from "./Action.svelte";
     import Failure from "./Failure.svelte";
@@ -32,7 +32,8 @@
         area: NonNullable<BakeRoute["area"]>;
         /** The name of the area when this computer serves it, else `null`. */
         serving: string | null;
-        /** The layers of what this computer serves, to judge each card by; `null` on another area. */
+        /** The layers of what this computer serves, judged against the road data day of the plan, to
+         *  judge each card by; `null` on another area. */
         judge: Layer[] | null;
         on: string[];
         change: (on: string[]) => void;
@@ -58,15 +59,15 @@
     // A card that stays as baked needs nothing more: only one that bakes can be blocked.
     const cards = $derived(
         CONTENTS.map((content) => {
-            const judgement = judge && judged(content.id, judge);
+            const judgement = judge && judged(content.id, judge, keep);
             const bakes = !judgement || (judgement.stale && !(judgement.keepable && keep.includes(content.id)));
             const need = region && needs(content, region);
             return { content, needs: need, judgement, blocks: bakes && !!need && !need.ready, unshown: unshown(content, on), shows: shows(content) };
         }),
     );
     const terrain = $derived(region && needs(TERRAIN, region));
-    const terrainJudged = $derived(judge && on.some((id) => id !== "device") ? judged(TERRAIN.id, judge) : null);
-    const readers = $derived(CONTENTS.filter((content) => content.terrain && on.includes(content.id)).map((content) => content.title));
+    const terrainJudged = $derived(judge && withTerrain(on).includes(TERRAIN.id) ? judged(TERRAIN.id, judge, keep) : null);
+    const readers = $derived(CONTENTS.filter((content) => content.terrain && on.includes(content.id)).map((content) => content.id));
     const blocked = $derived(cards.filter(({ content, blocks }) => on.includes(content.id) && blocks));
     const toggle = (id: string, checked: boolean) => change(toggled(on, id, checked));
     const prepare = (source: string) => prepareHash(source, area);
@@ -113,7 +114,7 @@
 <p>
     {serving
         ? `This computer serves ${serving}. What is out of date bakes again; the rest stays as baked. Untick a content only to leave it out of the release.`
-        : "Untick a content to leave it out of the release."}
+        : "A new area: every content is on. Untick a content to leave it out of the release."}
 </p>
 
 {#if day !== null}
@@ -153,7 +154,7 @@
         {#each terrain.credentials as source (source)}
             <span class="missing">Needs the login for {source}. <a href="#/machine">Credentials</a></span>
         {/each}
-        <span class="soft">{readers.length ? `Read by ${new Intl.ListFormat("en").format(readers)}.` : "Read by the bike computer maps, the planner map, TrailView and Sun."}</span>
+        <span class="soft">{readers.length ? `Read by ${named(readers)}.` : "Read by the bike computer maps, the planner map, TrailView and Sun."}</span>
         {#if terrainJudged}{@render standing(TERRAIN.id, terrainJudged)}{/if}
     </div>
 {/if}
@@ -169,7 +170,7 @@
             </span>
             <span class="about">{content.about}</span>
             {#if unshown}<span class="soft note">{unshown}</span>{/if}
-            {#if shows.length}<span class="soft note">Shows {new Intl.ListFormat("en").format(shows)}</span>{/if}
+            {#if shows.length}<span class="soft note">Shows {named(shows)}</span>{/if}
             {#if judgement}
                 {#if checked}{@render standing(content.id, judgement)}{:else}<span class="stale note">Leaves the release</span>{/if}
             {:else if judge && checked}
@@ -195,7 +196,7 @@
 
 {#if !on.length}<p class="soft">Switch on what to bake.</p>{/if}
 {#if blocked.length}
-    <p class="missing">{blocked.map(({ content }) => content.title).join(", ")} cannot bake here: switch {blocked.length === 1 ? "it" : "them"} off, or fix what {blocked.length === 1 ? "it needs" : "they need"}.</p>
+    <p class="missing">{capital(named(blocked.map(({ content }) => content.id)))} cannot bake here: switch {blocked.length === 1 ? "it" : "them"} off, or fix what {blocked.length === 1 ? "it needs" : "they need"}.</p>
 {/if}
 <Action
     label="Review"

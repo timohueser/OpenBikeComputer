@@ -85,7 +85,7 @@
 <main>
     {#if status.error}<Failure error={status.error} />{/if}
     {#if screen.id === "bake"}
-        <Bake {hash} status={status.output} runs={runs.output?.runs ?? []} />
+        <Bake {hash} status={status.output} {areas} runs={runs.output?.runs ?? []} />
     {:else if screen.id === "machine"}
         <Machine {machine} />
     {:else if screen.id === "runs"}
@@ -187,7 +187,7 @@
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        color: #94bde4;
+        color: var(--running-on-dark);
         font-weight: 600;
         text-decoration: none;
     }

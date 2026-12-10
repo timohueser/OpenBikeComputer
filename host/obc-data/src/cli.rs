@@ -97,7 +97,7 @@ enum Command {
         #[arg(long, value_name = "ID|PATH", conflicts_with_all = ["check_now", "bbox"])]
         region: Option<String>,
         /// The sources that a bake of this box needs: west, south, east, north.
-        #[arg(long = "box", value_name = "W,S,E,N", conflicts_with = "check_now")]
+        #[arg(long = "box", value_name = "W,S,E,N", conflicts_with = "check_now", allow_hyphen_values = true)]
         bbox: Option<String>,
     },
     /// Act on one source of `data/sources.toml`.
@@ -413,7 +413,7 @@ fn parse_params(params: &[String]) -> Result<Vec<(String, String)>, Error> {
 /// A fetch that fails while the credential of its source is not on this machine is blocked. An
 /// archive file with other bytes than its manifest is data to correct, not a download to retry.
 fn fetched(source: &Source, result: Result<Snapshot, String>) -> Result<Snapshot, Error> {
-    let blocked = source.credential.as_ref().is_some_and(|credential| !credential.present());
+    let blocked = source.credential_missing();
     result.map_err(|e| {
         if crate::fetch::archive::mismatch(&e) {
             let fix = "Replace the archive file, or correct its manifest, then run again.".into();
@@ -667,7 +667,7 @@ fn print_sources(
         }
         let held = holdings.held(&source);
         let holding::InStore { snapshots, requests, .. } = holdings.stored.remove(&source.id).unwrap_or_default();
-        let credential_missing = source.credential.as_ref().is_some_and(|credential| !credential.present());
+        let credential_missing = source.credential_missing();
         let prepared = match source.fetch.kind {
             crate::sources::FetchKind::Prepared => Some(prepared_in(store, http.roots(), &source.id)),
             _ => None,
@@ -833,6 +833,14 @@ pub(crate) mod tests {
         &update_cli::tests::COPY_LEAF,
         &prepare_cli::tests::COPY,
     ];
+
+    #[test]
+    fn the_sources_of_a_box_take_a_box_west_of_greenwich() {
+        use clap::Parser;
+        let cli = Cli::try_parse_from(["obc data", "sources", "--box", "-5,40,-4,41"]).unwrap();
+        let Some(Command::Sources { bbox, .. }) = cli.command else { panic!("sources") };
+        assert_eq!(bbox.as_deref(), Some("-5,40,-4,41"));
+    }
 
     #[test]
     fn a_source_lists_the_newest_fetch_of_each_area_with_its_version_size_and_day() {

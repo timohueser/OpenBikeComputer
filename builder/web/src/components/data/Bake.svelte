@@ -1,12 +1,12 @@
 <script lang="ts">
-    import { onMount, tick } from "svelte";
+    import { tick } from "svelte";
     import { boundsOf, extent, nameOf, parseBox, type Areas } from "../../lib/data/areas";
-    import { cardOf, CONTENTS, keptLayers, layerFlags, ONCE, TERRAIN, titleOf } from "../../lib/data/contents";
+    import { cardOf, CONTENTS, keptLayers, layerFlags, named, refreshKeeps, withTerrain } from "../../lib/data/contents";
     import { flagsOf, planArgs, type Flags } from "../../lib/data/flags";
-    import { CliQuery } from "../../lib/data/query.svelte";
-    import { day, roadDays } from "../../lib/data/releases";
+    import type { CliQuery } from "../../lib/data/query.svelte";
+    import { againstRoads, day, heldText, roadDays } from "../../lib/data/releases";
     import { bakeAt, bakeHash, bakeOf, offeredDay, ROAD_DATA, served, type BakeRoute } from "../../lib/data/screens";
-    import { list, type RunState, type RunSummary, type Started, type Status } from "../../lib/data/shapes";
+    import { capital, list, type RunState, type RunSummary, type Started, type Status } from "../../lib/data/shapes";
     import Icon from "../../lib/ui/Icon.svelte";
     import Action from "./Action.svelte";
     import BakeArea from "./BakeArea.svelte";
@@ -19,10 +19,7 @@
     // A bake in four steps: the area, what it contains, the review of its plan, and the bake, and the
     // bakes before it. The URL holds every choice, so a reload or a link opens the same step. A bake
     // that runs shows in place of the steps.
-    let { hash, status, runs = [] }: { hash: string; status: Status | null; runs?: RunSummary[] } = $props();
-
-    const areas = new CliQuery<Areas>(["areas"]);
-    onMount(() => void areas.refresh());
+    let { hash, status, areas, runs = [] }: { hash: string; status: Status | null; areas: CliQuery<Areas>; runs?: RunSummary[] } = $props();
 
     const route = $derived(bakeAt(hash));
     // The page bakes this computer only; production gets a release of it by a publish.
@@ -86,11 +83,10 @@
 
     // The road data line: newer road data than this computer serves. A refresh bakes again what of
     // it reads the roads, and keeps what is baked once.
-    const inRelease = $derived([...serving.on, ...(serving.on.some((id) => id !== "device") ? [TERRAIN.id] : [])]);
-    const refresh = $derived<BakeRoute>({ ...serving, day: newest, keep: ONCE.filter((id) => inRelease.includes(id)) });
+    const refresh = $derived<BakeRoute>({ ...serving, day: newest, keep: refreshKeeps(serving.on) });
     const roads = $derived(new Set(target?.serving?.reads.filter((read) => read.source === ROAD_DATA).flatMap((read) => read.layers.map(cardOf)) ?? []));
-    const refreshed = $derived(inRelease.filter((id) => roads.has(id) && !refresh.keep.includes(id)).map(titleOf));
-    const stays = $derived(inRelease.map(titleOf).filter((title) => !refreshed.includes(title)));
+    const refreshed = $derived(withTerrain(serving.on).filter((id) => roads.has(id) && !refresh.keep.includes(id)));
+    const stays = $derived(withTerrain(serving.on).filter((id) => !refreshed.includes(id)));
 
     /** A bake opened by its run alone takes its settings from the arguments of the run. */
     function fromRun(args: string[]) {
@@ -140,8 +136,8 @@
             <h2>New road data: {day(newest, true, "long")}</h2>
             <p>
                 This computer serves {target.serving.area} with the road data of {day(servedDay, false, "long")}.
-                {#if refreshed.length}A refresh bakes {list(refreshed)} again.{/if}
-                {#if stays.length}{list(stays)} {stays.length === 1 ? "stays" : "stay"} as baked.{/if}
+                {#if refreshed.length}A refresh bakes {named(refreshed)} again.{/if}
+                {#if stays.length}{capital(named(stays, false))} {stays.length === 1 ? "stays" : "stay"} as baked.{/if}
             </p>
         </div>
         <Action
@@ -177,6 +173,7 @@
                     areas={areas.output}
                     chosen={route.area}
                     keep
+                    current={serving.area && target?.serving ? { area: serving.area, detail: `served by this computer · ${heldText(target.serving)}` } : null}
                     served={target?.area?.boxes ?? []}
                     serving={target?.serving ? `${target.serving.region === "box" ? "the box" : target.serving.area} on this computer` : null}
                     choose={chooseArea}
@@ -189,8 +186,8 @@
                 {#key `${route.area.flag} ${route.area.value}`}
                 <BakeContents
                     area={route.area}
-                    serving={serves && !route.only ? (target?.serving?.area ?? null) : null}
-                    judge={serves && !route.only ? (target?.layers ?? null) : null}
+                    serving={serves ? (target?.serving?.area ?? null) : null}
+                    judge={serves && !route.only && target?.layers ? againstRoads(target.layers, target.serving?.reads ?? [], route.day ?? offered) : null}
                     on={route.on}
                     change={(on) => go({ on, plan: null, run: null })}
                     keep={route.keep}

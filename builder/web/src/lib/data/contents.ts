@@ -80,11 +80,11 @@ export const titleOf = (id: string): string => [...CONTENTS, TERRAIN].find((cont
 /** Why `content` cannot be on with the cards `on`, or `null`: none of the cards that show it is on. */
 export function unshown(content: Content, on: string[]): string | null {
     if (!content.shownBy || content.shownBy.some((id) => on.includes(id))) return null;
-    return `Shows in ${new Intl.ListFormat("en", { type: "disjunction" }).format(content.shownBy.map(titleOf))}: switch it on first.`;
+    return `Shows in ${named(content.shownBy, true, "disjunction")}: switch it on first.`;
 }
 
-/** The titles of the cards that `content` shows. */
-export const shows = (content: Content): string[] => CONTENTS.filter((other) => other.shownBy?.includes(content.id)).map((other) => other.title);
+/** The cards that `content` shows. */
+export const shows = (content: Content): string[] => CONTENTS.filter((other) => other.shownBy?.includes(content.id)).map((other) => other.id);
 
 /** `on` with `id` switched, and without the cards that no card that stays on shows. */
 export function toggled(on: string[], id: string, checked: boolean): string[] {
@@ -138,8 +138,13 @@ export function layerFlags(on: string[]): [string, string][] {
     return CONTENTS.flatMap((content) => content.layers.map((layer): [string, string] => [on.includes(content.id) ? "--add" : "--remove", layer]));
 }
 
-/** The contents that a refresh of the road data keeps as baked: they are baked once. */
-export const ONCE = [TERRAIN.id, "trailview", "trailview-canopy"];
+/** The cards of a release with the contents `on`: the planner makes the terrain with any of its
+ *  parts. */
+export const withTerrain = (on: string[]): string[] => [...(on.some((id) => id !== "device") ? [TERRAIN.id] : []), ...on];
+
+/** The cards that a refresh of the road data of the contents `on` keeps as baked: TrailView and the
+ *  terrain are baked once. */
+export const refreshKeeps = (on: string[]): string[] => [TERRAIN.id, "trailview", "trailview-canopy"].filter((id) => withTerrain(on).includes(id));
 
 /** The card of an output layer, such as `map` for `planner/basemap`; `null` for a layer that only
  *  the apps read, such as the catalogue. */
@@ -151,34 +156,55 @@ export function cardOf(layer: string): string | null {
     return CONTENTS.find((content) => content.layers.includes(name))?.id ?? null;
 }
 
-/** The layers of `layers` that `--keep` names for the kept cards `keep` that are on. The planner
- *  makes the terrain with any of its parts. */
+/** Cards `ids` in the middle of a sentence, `the bike computer maps, routing and TrailView`, or
+ *  without the article as a label, `bike computer maps`. */
+export function named(ids: string[], article = true, type: Intl.ListFormatType = "conjunction"): string {
+    const name = (id: string) => {
+        const title = titleOf(id);
+        if (title.startsWith("TrailView")) return title;
+        return `${article && /map|terrain/i.test(title) ? "the " : ""}${title.toLowerCase()}`;
+    };
+    return new Intl.ListFormat("en-GB", { type }).format(ids.map(name));
+}
+
+/** The layers of `layers` that `--keep` names for the kept cards `keep` that are on. */
 export function keptLayers(keep: string[], on: string[], layers: Layer[]): string[] {
-    const kept = (id: string | null) => !!id && keep.includes(id) && (on.includes(id) || (id === TERRAIN.id && on.some((at) => at !== "device")));
+    const kept = (id: string | null) => !!id && keep.includes(id) && withTerrain(on).includes(id);
     return layers.filter((layer) => layer.state !== "off" && kept(cardOf(layer.layer))).map((layer) => layer.layer);
 }
 
 /** How a card stands against a release: whether a layer of it is stale, why, and whether `--keep`
- *  holds each cause back. It holds a newer source version, a revision and an input, never a new
- *  format or a layer that the release lacks. */
+ *  holds each cause back. */
 export interface Judged {
     stale: boolean;
     text: string;
     keepable: boolean;
 }
 
-/** How card `id` stands against the release of `layers`; `null` when the release lacks it. */
-export function judged(id: string, layers: Layer[]): Judged | null {
+/** How card `id` stands against the release of `layers` while the cards `keep` stay as baked;
+ *  `null` when the release lacks it. `--keep` holds a newer source version, a revision, and an
+ *  input of other options or a source, or of a layer that does not bake: one that is not stale, or
+ *  one of a kept card that keep holds. It holds no new format, no layer that the release lacks, and
+ *  no layer that follows a layer that bakes, such as an operator layer. */
+export function judged(id: string, layers: Layer[], keep: string[] = [], seen: string[] = [id]): Judged | null {
     const own = layers.filter((layer) => layer.state !== "off" && cardOf(layer.layer) === id);
     if (!own.length) return null;
     const stale = own.filter((layer) => layer.state === "stale");
-    const keepable = stale.every(
-        ({ cause }) => cause?.kind === "source" || cause?.kind === "input" || (cause?.kind === "version" && cause.field === "revision" && cause.from !== null),
-    );
+    const holds = ({ cause }: Layer): boolean => {
+        if (cause?.kind === "source") return true;
+        if (cause?.kind === "version") return cause.field === "revision" && cause.from != null;
+        if (cause?.kind !== "input" || !cause.name) return false;
+        if (cause.name === "options" || !cause.name.includes("/")) return true;
+        const read = layers.find((layer) => layer.layer === cause.name);
+        const card = cardOf(cause.name);
+        if (!read || !card) return false;
+        if (read.state !== "stale" || seen.includes(card)) return true;
+        return keep.includes(card) && !!judged(card, layers, keep, [...seen, card])?.keepable;
+    };
     // A layer that follows another of the card says nothing new.
     const why = stale.filter(({ cause }) => cause?.kind !== "input");
     const text = [...new Set((why.length ? why : stale).flatMap((layer) => layer.text ?? []))].join("; ");
-    return { stale: !!stale.length, text, keepable: !!stale.length && keepable };
+    return { stale: !!stale.length, text, keepable: !!stale.length && stale.every(holds) };
 }
 
 /** The cards whose layers are all in `layers`, as the `--add` flags of a run name them. */

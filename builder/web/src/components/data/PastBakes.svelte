@@ -1,8 +1,8 @@
 <script lang="ts">
     import { nameOf, type Areas } from "../../lib/data/areas";
-    import { cardsOf } from "../../lib/data/contents";
+    import { cardsOf, CONTENTS, titleOf } from "../../lib/data/contents";
     import { contentOf, day } from "../../lib/data/releases";
-    import { ROAD_DATA } from "../../lib/data/screens";
+    import { refreshOf } from "../../lib/data/screens";
     import { count, list, short, span, when, type RunSummary } from "../../lib/data/shapes";
 
     // The bakes of this computer, newest first: what each baked, how it ended, and the release that it
@@ -15,9 +15,11 @@
     function contents(run: RunSummary): string {
         const at = run.args.indexOf("--only");
         if (at >= 0) return list([...new Set(run.args[at + 1].split(",").map((layer) => contentOf(layer) ?? layer))]);
-        const road = run.args.find((arg) => arg.startsWith(`${ROAD_DATA}@`))?.slice(ROAD_DATA.length + 1);
-        const what = count(cardsOf(run.parts).length, "content");
-        return road && run.args.includes("--keep") ? `New road data (${day(road, false)}): ${what}` : what;
+        const road = refreshOf(run.args, run.parts);
+        if (road) return `New road data (${day(road, false)})`;
+        const cards = cardsOf(run.parts);
+        if (cards.length === 1) return titleOf(cards[0]);
+        return cards.length === CONTENTS.length ? `All ${cards.length} contents` : count(cards.length, "content");
     }
 </script>
 

@@ -50,14 +50,15 @@ it("the flags switch exactly the layers of the cards that are on, and off the ot
 });
 
 it("a card needs a card that shows it, and goes when the last one goes", () => {
-    expect(unshown(card("climate"), ["routing"])).toBe("Shows in Planner map: switch it on first.");
+    expect(unshown(card("climate"), ["routing"])).toBe("Shows in the planner map: switch it on first.");
     expect(unshown(card("snow"), ["trailview"])).toBeNull();
     expect(toggled(["map", "trailview", "climate", "snow", "trailview-canopy"], "map", false)).toEqual(["trailview", "snow", "trailview-canopy"]);
     expect(toggled(["trailview", "snow", "trailview-canopy"], "trailview", false)).toEqual([]);
 });
 
+const layer = (name: string, cause: Layer["cause"], text = "") => ({ layer: name, state: cause ? "stale" : "ok", cause, text }) as Layer;
+
 it("keep holds a newer source, a revision and an input, never a new format, and names the layers of the kept cards that are on", () => {
-    const layer = (name: string, cause: Layer["cause"], text = "") => ({ layer: name, state: cause ? "stale" : "ok", cause, text }) as Layer;
     const roads = { kind: "source", source: "geofabrik-extracts", from: "2026-11-01", to: "2026-12-01" } as const;
     const layers = [
         layer("device/map", { kind: "version", field: "format", from: 19, to: 20 }, "format 19 → 20: readers need new data"),
@@ -73,4 +74,16 @@ it("keep holds a newer source, a revision and an input, never a new format, and 
     expect(judged("climate", layers), "a card that the release lacks").toBeNull();
     expect(keptLayers(["trailview", "terrain"], ["map", "trailview"], layers)).toEqual(["planner/trailview-features", "planner/trailview-ground", "planner/terrain"]);
     expect(keptLayers(["trailview", "terrain"], ["device"], layers), "no planner card is on").toEqual([]);
+});
+
+it("keep holds an input only while what it follows stays as baked", () => {
+    const layers = [
+        layer("planner/search", { kind: "source", source: "wiki", from: "2026-06-01", to: "2026-09-01" }, "wiki 2026-06-01 → 2026-09-01"),
+        layer("planner/places", { kind: "input", name: "planner/search" }, "follows planner/search"),
+        layer("planner/basemap", null),
+        layer("device/catalog", { kind: "input", name: "device/osm" }, "follows device/osm"),
+    ];
+    expect(judged("map", layers)?.keepable, "places bakes while search bakes").toBe(false);
+    expect(judged("map", layers, ["search"])?.keepable, "search stays as baked").toBe(true);
+    expect(judged("device", layers)?.keepable, "an operator layer bakes with what it reads").toBe(false);
 });

@@ -600,7 +600,7 @@ impl RegionSource {
         RegionSource {
             source: source.id.clone(),
             held: holdings.held(source),
-            credential_missing: source.credential.as_ref().is_some_and(|credential| !credential.present()),
+            credential_missing: source.credential_missing(),
             for_region,
         }
     }

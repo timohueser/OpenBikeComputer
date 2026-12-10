@@ -1,6 +1,6 @@
 // Hash routes, so that the page works behind any SSH tunnel port with no server rewrites.
-import { cardOf, cardsOf } from "./contents";
-import type { Flags } from "./flags";
+import { cardOf, cardsOf, refreshKeeps } from "./contents";
+import { flagsOf, type Flags } from "./flags";
 import type { Target } from "./shapes";
 
 export const SCREENS = [
@@ -147,4 +147,13 @@ export function served(target: Target): Flags {
     const box = region === "box" ? target.area?.boxes[0] : undefined;
     const area: Flags = box ? [["--box", `${box.west},${box.south},${box.east},${box.north}`]] : region ? [["--region", region]] : [];
     return [...area, ...(target.serving?.parts ?? []).map((part): [string, string] => ["--add", part])];
+}
+
+/** The road data day of the update `args` with `parts` when it is a refresh of the road data, as
+ *  the road data line of Bake starts it: it names the day and keeps what a refresh keeps. */
+export function refreshOf(args: readonly string[], parts: string[]): string | null {
+    const { day, keep } = bakeOf(flagsOf(args));
+    const kept = refreshKeeps(cardsOf(parts));
+    const same = keep.length === kept.length && kept.every((id) => keep.includes(id));
+    return day && args.includes("--keep") && same ? day : null;
 }

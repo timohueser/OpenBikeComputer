@@ -1,5 +1,6 @@
 //! Runs: a run fetches and builds a plan, as many steps at a time as the machine allows. It keeps
-//! its status in `runs/<id>/status.json` of the store, and its log in `runs/<id>/log`.
+//! its status in `runs/<id>/status.json` of the store, the summary of it that the list of runs
+//! reads in `runs/<id>/summary.json`, and its log in `runs/<id>/log`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
@@ -214,12 +215,18 @@ pub fn reserve(store: &Store, args: &[String]) -> Result<String, String> {
 
 /// Write `status` and its summary into the folder `dir` of its run, each with one rename.
 fn write_status(dir: &Path, status: &Status) -> Result<(), String> {
-    let write = |name: &str, bytes: Vec<u8>| {
-        let (path, part) = (dir.join(name), dir.join(format!(".{name}.part")));
-        fs::write(&part, bytes).and_then(|()| fs::rename(&part, &path)).map_err(|e| format!("{}: {e}", path.display()))
-    };
-    write(STATUS, serde_json::to_vec_pretty(status).map_err(|e| e.to_string())?)?;
-    write(SUMMARY, serde_json::to_vec(&Summary::of(status)).map_err(|e| e.to_string())?)
+    write_file(dir, STATUS, serde_json::to_vec_pretty(status).map_err(|e| e.to_string())?)?;
+    write_summary(dir, &Summary::of(status))
+}
+
+fn write_summary(dir: &Path, summary: &Summary) -> Result<(), String> {
+    write_file(dir, SUMMARY, serde_json::to_vec(summary).map_err(|e| e.to_string())?)
+}
+
+/// Write the file `name` of the folder `dir` of a run with one rename.
+fn write_file(dir: &Path, name: &str, bytes: Vec<u8>) -> Result<(), String> {
+    let (path, part) = (dir.join(name), dir.join(format!(".{name}.part")));
+    fs::write(&part, bytes).and_then(|()| fs::rename(&part, &path)).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 impl Run {
@@ -1206,7 +1213,9 @@ pub struct RunStep {
     pub error: Option<String>,
     /// The steps of this run that read it. `runs RUN` gives it; the status file has none.
     pub users: Vec<String>,
-    /// Its wall time in the newest earlier run that built it. `runs RUN` gives it.
+    /// Its wall time in the newest earlier run that built it. Only the text of `obc data runs RUN`
+    /// gives it: it reads the status of each earlier run.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub last_wall_ms: Option<u64>,
 }
 
@@ -1395,15 +1404,25 @@ fn alive(pid: u32) -> bool {
 }
 
 /// Every run in the store, newest first. It reads the summary of each run, and the status only of a
-/// run that ran when it last wrote its summary and whose process no longer holds it.
+/// run without a summary, or of a run that ran when it last wrote its summary and whose process no
+/// longer holds it. Such a run that ended gets its summary then, once: its status no longer
+/// changes. A reserved run that no process took yet can still start, so it gets none.
 pub fn list(store: &Store) -> Result<Vec<Summary>, String> {
     let summary = |id: &String| -> Result<Summary, String> {
         let read = fs::read(store.run(id).join(SUMMARY)).ok();
-        let summary = read.and_then(|bytes| serde_json::from_slice::<Summary>(&bytes).ok());
-        match summary {
-            Some(summary) if !matches!(summary.state, State::Starting | State::Running) => Ok(summary),
+        let found = read.and_then(|bytes| serde_json::from_slice::<Summary>(&bytes).ok());
+        let ended = |state: State| !matches!(state, State::Starting | State::Running);
+        match found {
+            Some(summary) if ended(summary.state) => Ok(summary),
             Some(summary) if store.is_locked(&format!("run-{id}"))? => Ok(summary),
-            _ => Ok(Summary::of(&status(store, id)?)),
+            found => {
+                let summary = Summary::of(&status(store, id)?);
+                if ended(summary.state) && found.is_none_or(|found| found.state != State::Starting) {
+                    // A summary that cannot be written leaves the read of the status to the next list.
+                    let _ = write_summary(&store.run(id), &summary);
+                }
+                Ok(summary)
+            }
         }
     };
     ids(store)?.iter().rev().map(summary).collect()
@@ -1965,6 +1984,8 @@ pub(crate) mod tests {
         let id = run.id().to_string();
         drop(run);
         assert_eq!(list(&fixture.store).unwrap()[0].state, State::Failed);
+        let saved = std::fs::read(fixture.store.run(&id).join(SUMMARY)).unwrap();
+        assert_eq!(serde_json::from_slice::<Summary>(&saved).unwrap().state, State::Failed, "the list saved its end");
         assert_eq!(status(&fixture.store, &id).unwrap().phases[0].state, State::Failed);
         let ended = follow(&fixture.store, &id, |_, _| Ok(())).unwrap().unwrap();
         assert_eq!(ended.error.unwrap().message, "its process ended before it finished, while it built test/upper");

@@ -277,6 +277,11 @@ pub struct Source {
 pub const WIKI_INPUTS: [&str; 3] = ["wikidata", "wikipedia", "commons"];
 
 impl Source {
+    /// Whether it needs a credential that this machine lacks.
+    pub fn credential_missing(&self) -> bool {
+        self.credential.as_ref().is_some_and(|credential| !credential.present())
+    }
+
     /// Whether the source can have data in `[west, south, east, north]`: it has an `extent`, and
     /// the two boxes overlap. Boxes that only touch do not: their overlap has no area.
     pub fn meets(&self, [west, south, east, north]: [f64; 4]) -> bool {
