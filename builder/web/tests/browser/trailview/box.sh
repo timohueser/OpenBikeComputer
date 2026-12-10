@@ -216,7 +216,7 @@ EOF
 # ---- bakes ------------------------------------------------------------------
 if [[ ! -s $OUT/terrain.mbtiles ]]; then
   rm -f "$OUT/terrain.tmp.mbtiles"
-  _run nice -n 10 cargo run --release --locked -p obc-dem --features terrarium --bin planner-dem -- \
+  _run nice -n 10 cargo run --release --locked -p obc-dem --features terrain-rgb --bin planner-dem -- \
     --dem "$SRC/glo30" --reference "$OUT/reference-mean/reference" --bounds "$BOX" --output "$OUT/terrain.tmp.mbtiles"
   mv "$OUT/terrain.tmp.mbtiles" "$OUT/terrain.mbtiles"
 fi

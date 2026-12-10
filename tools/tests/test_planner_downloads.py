@@ -67,7 +67,7 @@ class PlannerDownloads(unittest.TestCase):
         directory = self.service.cache / first["id"]
         manifest = json.loads((directory / "release.json").read_bytes())
         bundle = json.loads((directory / "bundle.json").read_bytes())
-        self.assertEqual(manifest["bounds"], [7.8, 48, 8.4375, 48.4])
+        self.assertEqual((manifest["bounds"], manifest["terrain_bounds"]), ([7.8, 48, 8.4375, 48.4],) * 2)
         self.assertEqual({key: manifest["offline"][key] for key in ("format", "zoom")}, {"format": 4, "zoom": 9})
         self.assertNotIn("map_zoom", manifest["offline"])
         self.assertEqual(manifest["offline"]["cells"], [{"id": "9-267-177", "bounds": [7.8, 48, 8.4375, 48.4], "files": ["search/left.sqlite"]}])
