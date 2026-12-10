@@ -55,21 +55,22 @@
     --amber-off-ledge: #ddb877;
     --amber-off-text: #8a7a55;
     /* The knob of a switch, off and on. */
-    --knob: var(--panel);
-    --knob-line: var(--line-strong);
-    --knob-on: var(--panel);
-    --knob-on-line: var(--amber-deep);
+    --switch-knob: var(--panel);
+    --switch-knob-line: var(--line-strong);
+    --switch-knob-on: var(--panel);
+    --switch-knob-on-line: var(--amber-deep);
     /* The page behind an open window. */
     --dim: rgb(28 27 20 / 0.45);
     --radius-control: 5px;
     --radius-frame: 6px;
     /* Motion: four speeds and two curves. `open` takes `open-out` to leave. `arrive` is for what appears or grows,
-       `travel` for what goes from one place to another. */
+       `travel` for what goes from one place to another. `rise` is the one exception: a window rises in it. */
     --press: 80ms;
     --tint: 120ms;
     --open: 160ms;
     --open-out: 100ms;
     --unfold: 240ms;
+    --rise: 200ms;
     --arrive: cubic-bezier(0.23, 1, 0.32, 1);
     --travel: cubic-bezier(0.65, 0, 0.35, 1);
     --sans: "Atkinson", system-ui, sans-serif;
@@ -115,9 +116,9 @@
     --amber-off-ledge: var(--ledge);
     --amber-off-text: #a8946a;
     /* A knob is one colour: a transparent border shows its face. */
-    --knob: var(--ink-soft);
-    --knob-line: transparent;
-    --knob-on: var(--on-amber);
-    --knob-on-line: transparent;
+    --switch-knob: var(--ink-soft);
+    --switch-knob-line: transparent;
+    --switch-knob-on: var(--on-amber);
+    --switch-knob-on-line: transparent;
     --dim: rgb(0 0 0 / 0.62);
 }
