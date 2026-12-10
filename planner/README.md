@@ -104,8 +104,8 @@ Cloudflare can stand in front of the planner server: [the shield](../tools/vps/R
   library has no `http` feature, so no HTTP stack ships in the app.
 - Search returns edits to a plan and never calls routing. The client applies the edits and routes.
 - The search server reads the two whole databases of a release; the search cells are only a
-  phone's offline download. One database answers a query through its indexes, whatever its size,
-  so a query and the server's memory do not grow with the region.
+  phone's offline download. A statement asks two databases through their indexes, not one
+  database per cell.
 - `router-build` has four work layers (source, roads, costs, ways), so a stopped bake or a new
   profile list repeats only the later steps.
 - The route bench has its own exact search over the costs of the bake, so it measures the

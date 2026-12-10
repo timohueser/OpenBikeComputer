@@ -32,7 +32,7 @@ of the planner](obc-data-products.md#planner).
 | `terrain_bounds` | Bounds that include contour neighbour tiles |
 | `grid` | `{format: 3, zoom: 9}`, see [Canonical grid storage](#canonical-grid-storage) |
 | `indexes` | One entry for each grid step, sorted by step name: `{"<step>": {bytes, sha256, folders}}`. The file is `indexes/<step>/index.json` of the release. `folders` is the sorted list of the first path parts of the files of the index, for example `["offline", "routes", "routing"]` |
-| `files` | The files that no step index lists: an empty object, as every file is in a step index |
+| `files` | The files that no step index lists: an empty object |
 
 The files of a release are the `files` of each step index and the `files` of the manifest. A reader
 reads only the indexes whose `folders` hold the files that it needs, and checks the `bytes` and the
