@@ -254,7 +254,7 @@ def load(root=RULESET):
     vocabulary, places = read(root, "materials.json"), read(root, "countries.json")
     return {
         "materials": vocabulary, "ground": read(root, "ground.json"), "ecoregions": read(root, "ecoregions.json")["regions"],
-        "places": places["countries"] + places["subdivisions"], "ids": read(root, "ids.json")["ids"],
+        "places": places["countries"] + places["subdivisions"], "ids": read(root, "ids.json"),
         "regions": folder("regions"), "packs": folder("packs"), "styles": folder("styles"),
     }
 
@@ -523,12 +523,14 @@ def region_ids(ruleset):
 def numbered(ruleset):
     """The ids of `ids.json`, each its [region, place], or None where its region is gone. A place
     that its region no longer names keeps its id: its texels take the region's values for "*"."""
-    return [pair if pair[0] in ruleset["regions"] else None for pair in ruleset["ids"]]
+    return [pair if pair[0] in ruleset["regions"] else None for pair in ruleset["ids"]["ids"]]
 
 
 def id_problems(ruleset):
-    """Each [region, place] names a place, has an id, and only one."""
-    named, ids = region_ids(ruleset), ruleset["ids"]
+    """`ids.json` holds [region, place] pairs; each that the ruleset names is a place, and has one id."""
+    if out := [f"ids.json: {problem}" for problem in obj({"about": text, "ids": listed(listed(text, 2))})(ruleset["ids"], "")]:
+        return out
+    named, ids = region_ids(ruleset), ruleset["ids"]["ids"]
     known = {place["iso"] for place in ruleset["places"]}
     out = [f"regions/{name}.json: {place} is not a place of countries.json" for name, place in named if place != "*" and place not in known]
     out += [f"ids.json: ids[{i}]: {said(pair)} is also ids[{ids.index(pair)}]" for i, pair in enumerate(ids) if ids.index(pair) != i]
