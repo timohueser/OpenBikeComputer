@@ -623,7 +623,7 @@ fn text(cause: &Cause) -> String {
 /// The text of a kept layer that does not take `cause`.
 fn stays(cause: &state::Cause) -> String {
     match cause {
-        state::Cause::Source { source, to: Some(to), .. } => {
+        state::Cause::Source { source, to, .. } => {
             format!("stays as baked; does not take {source} {}", crate::prepared::show(to))
         }
         cause => format!("stays as baked ({})", cause.text()),

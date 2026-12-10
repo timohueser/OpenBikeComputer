@@ -44,10 +44,7 @@
             },
             "layers": [
                 "climate"
-            ],
-            "refresh": {
-                "wiki": 30
-            }
+            ]
         },
         "layers": [
             {

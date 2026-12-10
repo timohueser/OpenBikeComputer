@@ -75,7 +75,6 @@
             ...(at.area ? [[at.area.flag, at.area.value] as [string, string]] : []),
             ...layerFlags(at.on),
             ...(at.only ? [["--only", at.only] as [string, string]] : []),
-            ...(at.refresh ? [["--refresh", at.refresh] as [string, string]] : []),
             ...(road ? [["--source", `${ROAD_DATA}@${road}`] as [string, string]] : []),
             ...(keep.length ? [["--keep", keep.join(",")] as [string, string]] : []),
         ];
@@ -122,11 +121,10 @@
     {/key}
 {/if}
 
-{#if (route.only || route.refresh) && !shown}
+{#if route.only && !shown}
     <p class="card">
-        {#if route.only}Bakes again only {route.only}, and what reads it.{/if}
-        {#if route.refresh}Sets the refresh {route.refresh}.{/if}
-        <button type="button" class="change" onclick={() => go({ only: null, refresh: null, plan: null })}>Clear</button>
+        Bakes again only {route.only}, and what reads it.
+        <button type="button" class="change" onclick={() => go({ only: null, plan: null })}>Clear</button>
     </p>
 {/if}
 

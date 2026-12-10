@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::order;
 use super::plan::{build, build_of, needs, sized, walk, Build, Cause, Costs, Group, Kept, Plan};
-use super::state::{judge, LayerState, Newer};
+use super::state::{judge, LayerState};
 use super::{select_layer, Input, Step};
 use crate::release::Output;
 use crate::store::Store;
@@ -33,7 +33,6 @@ pub fn update(
     store: &Store,
     steps: &[Step],
     release: &BTreeMap<&str, &Output>,
-    newer: &Newer,
     only: &[String],
     keep: &[String],
 ) -> Result<Update, String> {
@@ -41,7 +40,7 @@ pub fn update(
     if let Some(name) = only.iter().chain(keep).find(|name| !made(name)) {
         return Err(format!("no step makes the layer `{name}`"));
     }
-    let judged = judge(store, steps, release, newer, keep)?;
+    let judged = judge(store, steps, release, keep)?;
     let layers = judged.iter().filter(|layer| !layer.internal).map(|layer| layer.state()).collect();
     let unbaked = judged.iter().filter(|layer| layer.cause.is_none());
     let dropped = unbaked.filter_map(|layer| Some((layer.name.clone(), layer.dropped.clone()?))).collect();
@@ -184,9 +183,7 @@ pub(crate) mod tests {
         let mut release = released(&fixture, &layered());
         release.push(Output { layer: "sun".into(), step: "test/sun".into(), ..release[0].clone() });
         let release = by_step(&release);
-        let update = |steps: &[Step]| {
-            outline(&super::update(&fixture.store, steps, &release, &Newer::new(), &[], &[]).unwrap().plan)
-        };
+        let update = |steps: &[Step]| outline(&super::update(&fixture.store, steps, &release, &[], &[]).unwrap().plan);
         let off = ("sun".to_string(), Some(Cause::Off), Vec::new(), names(&["test/sun"]));
         assert_eq!(update(&layered()), std::slice::from_ref(&off));
 
@@ -224,7 +221,7 @@ pub(crate) mod tests {
         let fixture = fixture("changes-partitions");
         let release = released(&fixture, &steps("1"));
         fixture.fetched_version("head", "2", "head.txt", b"head 2\n");
-        let update = super::update(&fixture.store, &steps("2"), &by_step(&release), &Newer::new(), &[], &[]).unwrap();
+        let update = super::update(&fixture.store, &steps("2"), &by_step(&release), &[], &[]).unwrap();
         let routing = &update.layers[0];
         assert_eq!((&routing.partitions, &routing.stale_partitions), (&names(&["east", "west"]), &names(&["east"])));
         assert_eq!(update.kept.keys().collect::<Vec<_>>(), ["test/routing/west"], "kept by reference");
@@ -262,16 +259,14 @@ pub(crate) mod tests {
         // The store gets other files for the key of `test/upper`.
         let mut louder_steps = layered();
         louder_steps[2].run = Run::Rust(&LOUDER);
-        let named =
-            super::update(&fixture.store, &louder_steps, &by_step(&release), &Newer::new(), &names(&["upper"]), &[])
-                .unwrap();
+        let named = super::update(&fixture.store, &louder_steps, &by_step(&release), &names(&["upper"]), &[]).unwrap();
         fixture.run(&louder_steps, &named.plan, Limits::machine()).unwrap();
 
         static REVISION: crate::engine::Layer = crate::engine::Layer { revision: 2, ..TEST };
         let mut revised = layered();
         revised[0].layer = &REVISION;
         revised[1].layer = &REVISION;
-        let update = super::update(&fixture.store, &revised, &by_step(&release), &Newer::new(), &[], &[]).unwrap();
+        let update = super::update(&fixture.store, &revised, &by_step(&release), &[], &[]).unwrap();
         assert_eq!(update.kept.keys().collect::<Vec<_>>(), ["test/upper"]);
         let built = fixture.run_kept(&revised, &update.plan, &update.kept).unwrap();
         assert_eq!(summary(&built), [("test/join", false), ("test/count", false)]);
@@ -284,9 +279,8 @@ pub(crate) mod tests {
         let fixture = fixture("changes-named");
         let release = released(&fixture, &layered());
         let release = by_step(&release);
-        let named = |steps: &[Step], only: &[&str]| {
-            super::update(&fixture.store, steps, &release, &Newer::new(), &names(only), &[]).unwrap()
-        };
+        let named =
+            |steps: &[Step], only: &[&str]| super::update(&fixture.store, steps, &release, &names(only), &[]).unwrap();
         let update = named(&layered(), &["upper"]);
         assert!(update.kept.is_empty(), "the readers of `upper` bake when its files change");
         let built = fixture.run_kept(&layered(), &update.plan, &update.kept).unwrap();
@@ -298,7 +292,7 @@ pub(crate) mod tests {
         let update = named(&wider, &["test"]);
         let builds: Vec<(&str, bool)> = update.plan.builds().map(|b| (b.step.as_str(), b.again)).collect();
         assert_eq!(builds, [("test/upper", false), ("test/join", true), ("test/count", true)]);
-        let unknown = super::update(&fixture.store, &layered(), &release, &Newer::new(), &names(&["nothing"]), &[]);
+        let unknown = super::update(&fixture.store, &layered(), &release, &names(&["nothing"]), &[]);
         assert_eq!(unknown.err(), Some("no step makes the layer `nothing`".into()));
 
         // `test/count` alone is named: it reads `test/join`, which reads the stale `test/upper`.
@@ -310,7 +304,7 @@ pub(crate) mod tests {
         let release = released(&fixture, &counted());
         let mut deep = counted();
         deep[2].options = serde_json::json!({"bounds": [7, 43, 8, 44]});
-        let update = super::update(&fixture.store, &deep, &by_step(&release), &Newer::new(), &names(&["revised"]), &[]);
+        let update = super::update(&fixture.store, &deep, &by_step(&release), &names(&["revised"]), &[]);
         let builds: Vec<(String, bool)> =
             update.unwrap().plan.builds().map(|build| (build.step.clone(), build.again)).collect();
         let expected = [("test/upper", false), ("test/join", false), ("test/count", true)];
@@ -334,7 +328,7 @@ pub(crate) mod tests {
         let release = released(&fixture, &steps("1", &ROADS));
         fixture.fetched_version("head", "2", "head.txt", b"head 2\n");
         let update = |steps: &[Step], release: &BTreeMap<&str, &Output>, keep: &[&str]| {
-            super::update(&fixture.store, steps, release, &Newer::new(), &[], &names(keep)).unwrap()
+            super::update(&fixture.store, steps, release, &[], &names(keep)).unwrap()
         };
         let builds = |update: &Update| {
             update
@@ -349,7 +343,7 @@ pub(crate) mod tests {
 
         let newer = update(&steps("2", &ROADS), &release, &["test"]);
         assert_eq!(builds(&newer), ["test/upper"], "the kept join and its reader keep their outputs");
-        let source = Why::Source { source: "head".into(), from: "1".into(), to: Some("2".into()) };
+        let source = Why::Source { source: "head".into(), from: "1".into(), to: "2".into() };
         assert_eq!(newer.dropped, [("test".to_string(), source)]);
         let format = Why::Version { field: Field::Format, from: Some(1), to: 2 };
         let roads = update(&steps("1", &ROADS_2), &release, &["test"]);
@@ -381,7 +375,7 @@ pub(crate) mod tests {
         let upper = &release.iter().find(|output| output.step == "test/upper").unwrap().files[0];
         std::fs::remove_file(fixture.store.object(&upper.sha256)).unwrap();
         (steps[0].layer, steps[1].layer) = (&REVISION, &REVISION);
-        let refused = super::update(&fixture.store, &steps, &by_step(&release), &Newer::new(), &[], &names(&["upper"]));
+        let refused = super::update(&fixture.store, &steps, &by_step(&release), &[], &names(&["upper"]));
         assert!(refused.err().is_some_and(|error| error.starts_with("`test/join` bakes and reads files of the kept")));
     }
 }

@@ -186,7 +186,7 @@ fn refused(args: &[String]) -> Option<Error> {
 /// Whether the words after `update TARGET` are settings flags with their values, then `--dry-run`
 /// for a review, `--plan` for the run that plans, or `--expect ID` that starts the update of a review.
 fn reviewed(mut rest: &[&str]) -> bool {
-    const SETTINGS: [&str; 8] = ["--region", "--box", "--add", "--remove", "--refresh", "--source", "--only", "--keep"];
+    const SETTINGS: [&str; 7] = ["--region", "--box", "--add", "--remove", "--source", "--only", "--keep"];
     loop {
         match rest {
             ["--dry-run"] | ["--plan"] => return true,
@@ -452,7 +452,7 @@ mod tests {
             &["runs", "r1"],
             &["runs", "r1", "--stop"],
             &["update", "local", "--dry-run"],
-            &["update", "local", "--region", "freiburg", "--add", "snow", "--refresh", "wiki=30", "--dry-run"],
+            &["update", "local", "--region", "freiburg", "--add", "snow", "--dry-run"],
             &["update", "local", "--box", "-5,40,-4,41", "--only", "device/map", "--dry-run"],
             &["update", "prod", "--source", "geofabrik-extracts@2026-12-01", "--keep", "planner/terrain", "--plan"],
             &["update", "local", "--region", "freiburg", "--expect", "4c1e"],

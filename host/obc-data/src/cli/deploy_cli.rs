@@ -404,8 +404,9 @@ fn append(file: &Path, line: &str) -> std::io::Result<()> {
 }
 
 /// Why the follower or the tiles Worker at `urls` cannot serve a release of the layer `formats`,
-/// each with its fix. A publish refuses only a Worker that cannot read the grid ([`refusal`]); for a
-/// follower its run would wait at router-ready.
+/// each with its fix. A publish refuses a follower that reads another manifest format and a Worker
+/// that cannot read the grid ([`refusal`]); for another problem of a follower its run waits at
+/// router-ready.
 pub(super) fn problems(urls: &[String; 2], http: &Http, formats: &[(&str, u32)]) -> Vec<String> {
     let fix = |what: What| {
         format!("Deploy {} first: Services on the screen of prod, or `obc data deploy {}`.", what.label(), what.name())
@@ -418,15 +419,7 @@ pub(super) fn problems(urls: &[String; 2], http: &Http, formats: &[(&str, u32)])
             fix(What::Services)
         )),
         Ok(version) => {
-            if version.manifest != crate::release::FORMAT {
-                problems.push(format!(
-                    "The follower reads release manifests of format {}, and this checkout writes format {}: it \
-                     cannot start the planner release. {}",
-                    version.manifest,
-                    crate::release::FORMAT,
-                    fix(What::Services)
-                ));
-            }
+            problems.extend(unreadable_manifest(&version).map(|e| format!("{e}. {}", fix(What::Services))));
             for (layer, reads) in &version.formats {
                 let other = formats.iter().find(|(name, format)| name == layer && format != reads);
                 problems.extend(other.map(|(_, format)| {
@@ -453,6 +446,18 @@ pub(super) fn problems(urls: &[String; 2], http: &Http, formats: &[(&str, u32)])
 /// The format of `public/grid.json` of a release: `GRID_FORMAT` of `tools/planner_runtime.py`.
 const GRID: u32 = 4;
 
+/// Why the follower that answered `follower` cannot read a release manifest of this checkout.
+fn unreadable_manifest(follower: &Version) -> Option<String> {
+    (follower.manifest != crate::release::FORMAT).then(|| {
+        format!(
+            "The follower reads release manifests of format {}, and this checkout writes format {}: it cannot \
+             start the planner release",
+            follower.manifest,
+            crate::release::FORMAT
+        )
+    })
+}
+
 /// Why the tiles Worker that answered `worker` cannot serve the grid of a release.
 fn unreadable_grid(worker: &Version) -> Option<String> {
     (!worker.grids.contains(&GRID)).then(|| {
@@ -462,12 +467,27 @@ fn unreadable_grid(worker: &Version) -> Option<String> {
     })
 }
 
-/// Why a publish to prod with the origins of `root` refuses: the tiles Worker answers that it cannot
-/// read the grid of the release. A switch to it would leave riders without tiles, and nothing waits
-/// for the Worker as the follower waits at router-ready.
-pub(super) fn refusal(root: &Path, http: &Http) -> Option<String> {
-    let runtime = crate::runtime::load(root).ok()?;
-    unreadable_grid(&ask(http, &urls_of(&runtime.publication)[1]).ok()?)
+/// Why a publish to prod with the origins of `root` refuses, with the deploy that fixes it.
+pub(super) fn refusal(root: &Path, http: &Http) -> Option<Error> {
+    refused(&urls_of(&crate::runtime::load(root).ok()?.publication), http)
+}
+
+/// Why a publish to the follower and the tiles Worker at `urls` refuses: the follower answers that it
+/// reads another manifest format, so its run would wait a day at router-ready for nothing; or the
+/// Worker answers that it cannot read the grid of the release, so a switch would leave riders without
+/// tiles. One that does not answer refuses nothing.
+fn refused(urls: &[String; 2], http: &Http) -> Option<Error> {
+    let refusal = |what: What, why: String| {
+        Code::Blocked.error(format!("{why}; nothing changed")).fix(format!(
+            "Deploy {} first: `obc data deploy {}`.",
+            what.label(),
+            what.name()
+        ))
+    };
+    if let Some(why) = ask(http, &urls[0]).ok().as_ref().and_then(unreadable_manifest) {
+        return Some(refusal(What::Services, why));
+    }
+    unreadable_grid(&ask(http, &urls[1]).ok()?).map(|why| refusal(What::Tiles, why))
 }
 
 /// The URLs at which the follower and the tiles Worker say which commit they run.
@@ -563,6 +583,7 @@ mod tests {
         let urls = |origin: &str| [format!("{origin}/planner-api/version"), format!("{origin}/version")];
         let origin = services(&runtime, &[(TEST.name, TEST.format)], crate::release::FORMAT, &[3, GRID]);
         assert_eq!(problems(&urls(&origin), &http, &steps), Vec::<String>::new());
+        assert!(refused(&urls(&origin), &http).is_none());
 
         // A Worker built before the grid format of the release.
         let origin = services(&runtime, &[(TEST.name, TEST.format)], crate::release::FORMAT, &[3]);
@@ -572,13 +593,14 @@ mod tests {
             "{found:?}"
         );
 
-        // A follower built before it said which manifests it reads.
+        // A follower built before it said which manifests it reads: a publish refuses until it is deployed.
         let origin = services(&runtime, &[(TEST.name, TEST.format)], 0, &[GRID]);
         let found = problems(&urls(&origin), &http, &steps);
         assert!(
             matches!(&found[..], [one] if one.starts_with("The follower reads release manifests of format 0")),
             "{found:?}"
         );
+        assert!(refused(&urls(&origin), &http).unwrap().fix.contains("`obc data deploy services`"));
 
         let origin = services(&runtime, &[(TEST.name, TEST.format + 1)], crate::release::FORMAT, &[GRID]);
         let found = problems(&urls(&origin), &http, &steps);

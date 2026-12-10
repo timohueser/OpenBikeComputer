@@ -66,9 +66,9 @@ pub struct PublishReview {
     /// What the target needs and the release lacks. The publish refuses while there is any.
     pub refusals: Vec<String>,
     /// For `prod`, asked only with `--dry-run`: why its follower or its tiles Worker cannot serve the
-    /// release, each with its fix.
-    /// The publish waits at router-ready for a follower, and refuses a tiles Worker that cannot read
-    /// the grid of the release.
+    /// release, each with its fix. The publish refuses a follower that reads another manifest format
+    /// and a tiles Worker that cannot read the grid of the release; for another problem of the
+    /// follower it waits at router-ready.
     pub services: Vec<String>,
     pub after: AfterUpdate,
     /// The arguments after `obc data` that start the publish of this review.
@@ -405,9 +405,7 @@ fn publish(
         let review = review(root, store, None, ((name, target), from), products)?;
         check(&review, expect, accept_format_change)?;
         if let Some(refusal) = prod(target).then(|| super::deploy_cli::refusal(root, http)).flatten() {
-            return Err(Code::Blocked
-                .error(format!("{refusal}; nothing changed"))
-                .fix("Deploy the tiles Worker first: `obc data deploy tiles`."));
+            return Err(refusal);
         }
         let (next, base) = (update_cli::read(FROM, from, &review.release)?, release::serving(target)?);
         let again = format!("obc data publish {name}");

@@ -39,8 +39,7 @@ One `[[source]]` table per source.
 | `fetch` | table | yes | `kind`, `url` and `at_once`. See below |
 | `hosts` | array of strings | no | Hosts the fetch reaches besides the host of `fetch.url`: lowercase letters, digits, `.` and `-`. `*.domain` is any subdomain |
 | `version` | string | yes | How upstream names a version: `date`, `release`, `commit` or `digest` |
-| `start` | string | no | A version in the form of `version`. It pins a commit or digest. For a date or release, the step list takes the newest of it, the serving version and the stored versions of the fetch |
-| `refresh` | integer or string | no, `"manual"` | The policy, which the settings of a target can replace: `1` through `65535` whole days, or `"manual"` |
+| `start` | string | no | A version in the form of `version`. It pins a commit or digest. A date or release moves a fetch to it when it is newer than the version that the step list reads otherwise, as [Versions](obc-data-layers.md#versions) says |
 | `keep` | string | yes | Where the copy that a bake reads stays: `archive`, the [archive](obc-data-archive.md#archive) holds the whole dataset; `store`, the store keeps what each fetch took; `prepared`, we keep what we make: the [archive](obc-data-prepared.md#prepared-sources) keeps a prepared source and a source that only a prepare reads, and R2 keeps our own asset. `tools/check_data_sources.py` refuses a source without it |
 | `redistribute` | boolean | yes | The licence lets us give the upstream bytes to others |
 | `credential` | table | no | `env`: the environment variables a fetch needs; or `file`: the file that holds them. `~/` is the home directory. `register`: the `https://` page where a person gets it, and `hint`: what to copy there, in one line. See [Credentials of sources](obc-data-store.md#credentials-of-sources) |
@@ -75,9 +74,6 @@ Rules:
 - `fetch.at_once` is an integer of 1 or more: the most programs of a [prepare](obc-data-prepared.md#prepare)
   that ask the source at the same time, what its provider allows or fewer. The default is four.
 - A `prepared` source has `version = "date"`, `redistribute = true` and `keep = "prepared"`.
-- Only the OSM sources and the prepared sources have a `refresh` in days. A prepared source
-  changes when a person prepares a version.
-- `refresh` in days needs `version = "date"`, because only a date version has an age.
 - A credential has `env` or `file`, not both. A `file` is `~/.cdsapirc`,
   `~/.config/openbikecomputer/cdse-s3.env` or `~/.config/openbikecomputer/clms-key.json`.
 
@@ -121,13 +117,11 @@ reads them, applies its flags, and keeps them in the new release.
 | `region` | string | The id of the region; empty until an update names one |
 | `definitions` | object | The TOML text of the region and of the members of a union, by id |
 | `layers` | array of strings | The parts that are on, sorted, each once. An update must include the [required product parts](obc-data-products.md#planner) |
-| `refresh` | object | Source id to `1` through `65535` whole days, or `"manual"`. This policy replaces the `refresh` of `data/sources.toml` for the target. Days need a date version |
 
 `--region ID` copies the definition of a region of `data/regions/`. `--region PATH[,PATH…]`
 defines a `geofabrik` region of these Geofabrik paths: its id is the path, or `areas` for more
 paths. `--box W,S,E,N` defines a `box` region with the id `box`. Another flag keeps the copy, so a
-change of `data/regions/` does not change a target. A change of `refresh` changes the release.
-The update checks which sources are due under the new policy.
+change of `data/regions/` does not change a target.
 
 ### `data/regions/<id>.toml`
 
@@ -221,29 +215,7 @@ Keys of `route` and `stage`:
 A value is compared as its text. A whole number reads as an integer, also in an integer field
 that holds a null, which the file gives as a real number.
 
-## State of a source
-
-A fetch is a source id with its sorted `NAME=VALUE`s. A target has a policy for each source, and
-each fetch that its serving release reads has a state. A target without a release uses the
-registry policies. A source with no fetches is `unused`. Otherwise its state is the least of its
-fetch states, in the order below. `obc data` and `obc data update` judge the fetches that the step
-lists read now in this way.
-
-| State | When |
-| --- | --- |
-| `stale` | A licensed source or tool has an overdue date fetch and upstream names a later version, serves captures on demand, cannot be checked, or its latest probe failed. Prepared sources are exempt |
-| `blocked` | A `data` or `asset` source has no `licence` |
-| `ok` | Otherwise. A fetch without a serving version is never stale. A `manual` source and a `prepared` source are never stale by age |
-| `unused` | The serving release reads no fetch of the source |
-
-Data age is the number of days from the serving version to today (UTC). A fetch is due only when
-its age is greater than `refresh`. An unchanged successful check does not change data age: the
-fetch stays due, but its state is `ok` until a later check finds a newer version. Probe cache
-age is separate from data age.
-
-A failed probe keeps the last success. A missing credential blocks only a new fetch.
-
-### Sources of an area
+## Sources of an area
 
 `obc data sources` tells what a bake of an area reads of each source, and how this machine holds
 it. It reads only the [status of the archive](obc-data-archive.md#status) and its manifests, the versions and the

@@ -118,7 +118,7 @@ mod tests {
     /// the planner, and nothing of the maps, the terrain or the routing.
     #[test]
     fn a_new_wiki_version_stales_the_landmarks_and_the_search() {
-        use obc_data::engine::state::{state, Environment, Newer, Verdict};
+        use obc_data::engine::state::{state, Verdict};
         let temp = temp("planner-wiki");
         let store = store(&temp, &[DAY]);
         crate::device::tests::with_model_areas(&store);
@@ -138,8 +138,7 @@ mod tests {
         let release = listed(&inputs).iter().map(declared).collect();
         let newer = crate::device::tests::wiki_in(&store, "2026-11-01");
         inputs.resolved.insert((obc_pack::step::WIKI.into(), Vec::new()), newer.clone());
-        let environment = Environment { release, newer: Newer::new() };
-        let states = state(&Store::at(temp.0.join("empty")), &listed(&inputs), &environment).unwrap();
+        let states = state(&Store::at(temp.0.join("empty")), &listed(&inputs), &release).unwrap();
         let stale: Vec<(&str, &str)> = states
             .iter()
             .filter(|layer| layer.state != Verdict::Ok)

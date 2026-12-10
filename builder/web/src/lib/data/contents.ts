@@ -189,7 +189,7 @@ export interface Judged {
 }
 
 /** How card `id` stands against the release of `layers` while the cards `keep` stay as baked;
- *  `null` when the release lacks it. `--keep` holds a newer source version, a revision, and an
+ *  `null` when the release lacks it. `--keep` holds another source version, a revision, and an
  *  input of other options or a source, or of a layer that does not bake: one that is not stale, or
  *  one of a kept card that keep holds. It holds no new format, no layer that the release lacks, and
  *  no layer that follows a layer that bakes, such as an operator layer. */

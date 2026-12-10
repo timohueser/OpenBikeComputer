@@ -81,8 +81,8 @@ export interface Layer {
     layer: string;
     state: "ok" | "stale" | "off";
     /** Why a stale layer is stale: a `version` of its steps (`from` is `null` for a layer that the
-     *  release lacks), a newer version of `source`, or an `input` that changed. */
-    cause: { kind: "version" | "source" | "input"; field?: "format" | "revision"; from?: number | string | null; to?: number | string | null; source?: string; name?: string } | null;
+     *  release lacks), another version of `source`, or an `input` that changed. */
+    cause: { kind: "version" | "source" | "input"; field?: "format" | "revision"; from?: number | string | null; to?: number | string; source?: string; name?: string } | null;
     /** Why a stale layer is stale, in a few words. */
     text: string | null;
     shape: "tiled" | "whole" | null;

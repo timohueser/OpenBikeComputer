@@ -1,6 +1,5 @@
-//! The settings of a target: its region, the optional layers that are on and the refresh policy of
-//! each source that differs from `data/sources.toml`. The release of a target holds them, so the
-//! next update of the target starts from them.
+//! The settings of a target: its region and the optional layers that are on. The release of a
+//! target holds them, so the next update of the target starts from them.
 
 use std::collections::BTreeMap;
 
@@ -8,7 +7,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::regions::{Area, Regions};
-use crate::sources::{Refresh, Source};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -19,8 +17,6 @@ pub struct Settings {
     pub definitions: BTreeMap<String, String>,
     /// The parts that are on, sorted.
     pub layers: Vec<String>,
-    /// Source id to the policy that replaces the policy of `data/sources.toml`.
-    pub refresh: BTreeMap<String, Refresh>,
 }
 
 impl Settings {
@@ -52,17 +48,6 @@ impl Settings {
                 .map(|(id, text)| crate::regions::parse_region(id, text))
                 .collect::<Result<_, _>>()?,
         )
-    }
-
-    /// Give each of `sources` the policy of these settings, where they name one.
-    pub fn policies(&self, sources: &mut [Source]) -> Result<(), String> {
-        for source in sources {
-            source.refresh = self.refresh.get(&source.id).copied().unwrap_or(source.refresh);
-            if matches!(source.refresh, Refresh::Days(_)) && source.version != crate::sources::VersionScheme::Date {
-                return Err(format!("source `{}` needs a date version for a refresh in days", source.id));
-            }
-        }
-        Ok(())
     }
 }
 

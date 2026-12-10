@@ -1,7 +1,7 @@
 // The settings of an update are flags of `obc data update`. The page sends them with the next
 // `--plan`: it has no other way to change settings.
 
-const SETTINGS = ["--region", "--box", "--add", "--remove", "--refresh", "--source", "--only", "--keep"];
+const SETTINGS = ["--region", "--box", "--add", "--remove", "--source", "--only", "--keep"];
 
 export type Flags = [flag: string, value: string][];
 
