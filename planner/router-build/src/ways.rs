@@ -2,7 +2,7 @@
 //! `ways.sqlite` of `specs/planner-release.md`.
 
 use crate::column::Column;
-use crate::{overlays, sort, Graph};
+use crate::{grid, overlays, sort, Graph};
 use planner_router::model::{Point, NO_ELEVATION};
 use rusqlite::{params, Connection};
 use std::collections::{HashMap, HashSet};
@@ -181,7 +181,7 @@ pub fn write(path: &Path, graph: &Graph) -> Result<Report, String> {
                 let stretch = &line[start..=end];
                 let points: Vec<[i32; 2]> = stretch.iter().map(|p| [p.lon, p.lat]).collect();
                 let coordinates = overlays::encode_coordinates(&points)?;
-                for block in overlays::blocks(&points, BUFFER) {
+                for block in grid::blocks(&points, BUFFER) {
                     insert
                         .execute(params![
                             block,

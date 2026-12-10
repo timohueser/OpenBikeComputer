@@ -16,7 +16,7 @@ use std::{
 pub const FILE: &str = "overlays.sqlite";
 /// The reach of a line beyond the edge of a block, in blocks: a tile of zoom 9 to 14 draws up to
 /// 1/64 of a block beyond its edge, and below zoom 14 it draws a simplified line, which lies up to
-/// 4/4096 of the tile beside the way.
+/// 4/4096 of the tile beside the way. 1/32 covers both with room to spare.
 const BUFFER: f64 = 1.0 / 32.0;
 
 fn text(error: impl std::fmt::Display) -> String {
@@ -189,7 +189,7 @@ pub fn write(path: &Path, package: &str, bounds: [f64; 4], osm: &Data) -> Result
                     )
                     .map_err(text)?;
                 let geometry = transaction.last_insert_rowid();
-                let blocks = blocks(&run, BUFFER);
+                let blocks = grid::blocks(&run, BUFFER);
                 for (activity, properties) in &properties {
                     insert(&transaction, &mut attributes, geometry, &blocks, activity, properties)?;
                 }
@@ -200,24 +200,6 @@ pub fn write(path: &Path, package: &str, bounds: [f64; 4], osm: &Data) -> Result
     transaction.execute_batch("CREATE INDEX features_block ON features(block);").map_err(text)?;
     transaction.commit().map_err(text)?;
     database.close().map_err(|(_, error)| text(error))
-}
-
-/// The blocks `x * 512 + y` of zoom 9 that each segment of `line`, in microdegrees, touches or
-/// comes nearer to than `buffer` blocks, by the box of the segment.
-pub(crate) fn blocks(line: &[[i32; 2]], buffer: f64) -> BTreeSet<i64> {
-    let last = (1i64 << grid::ZOOM) - 1;
-    let tile = |p: &[i32; 2]| grid::mercator(f64::from(p[0]) * 1e-6, f64::from(p[1]) * 1e-6, grid::ZOOM);
-    let range = |a: f64, b: f64| {
-        ((a.min(b) - buffer).floor() as i64).clamp(0, last)..=((a.max(b) + buffer).floor() as i64).clamp(0, last)
-    };
-    let mut blocks = BTreeSet::new();
-    for pair in line.windows(2) {
-        let ((ax, ay), (bx, by)) = (tile(&pair[0]), tile(&pair[1]));
-        for x in range(ax, bx) {
-            blocks.extend(range(ay, by).map(|y| x * 512 + y));
-        }
-    }
-    blocks
 }
 
 pub(crate) fn encode_coordinates(coordinates: &[[i32; 2]]) -> Result<Vec<u8>, String> {

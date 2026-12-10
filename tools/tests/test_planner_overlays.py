@@ -160,7 +160,8 @@ class OverlayArchive(unittest.TestCase):
                 found = {(z, lon): tile(z, lon) for z, lon in ((6, 7.7), (8, 7.7), (9, 7.7), (9, 7.8), (14, 7.79))}
                 clustered = reader.header()["clustered"]
         tags = {"rank": 4, "ref": "EV6", "routes": "[1]"}
-        # These are the features of the whole region at once; only the line of the east block starts at another way.
+        # Each block joins only its own rows, so the line of the east block starts at way 11. Below zoom 9 a tile joins the
+        # rows of both blocks, and takes the way of the ring.
         self.assertEqual({key: layer["cycling"] for key, layer in found.items()},
                          {(6, 7.7): {10: tags, 13: tags}, (8, 7.7): {10: tags}, (9, 7.7): {10: tags}, (9, 7.8): {11: tags},
                           (14, 7.79): {11: tags}})
