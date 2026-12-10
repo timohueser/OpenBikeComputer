@@ -25,8 +25,10 @@ THETA, PHI = np.arange(0, 181, 10), np.arange(0, 360, 10)
 def new_model(f_lo, f_hi):
     """A solver for the band f_lo..f_hi (Hz) inside an absorbing box, and its empty structure.
     The pulse is wider than the band: a short pulse costs fewer steps. A run ends when the
-    energy has fallen by 40 dB."""
-    fdtd = openEMS(NrTS=200_000, EndCriteria=1e-4)
+    energy has fallen by 40 dB, or by OBC_RF_END_DB: a body that rings outside the band can hold
+    a run long after the band's figures have settled."""
+    end_db = float(os.environ.get("OBC_RF_END_DB", 40))
+    fdtd = openEMS(NrTS=200_000, EndCriteria=10 ** (-end_db / 10))
     fdtd.SetGaussExcite((f_lo + f_hi) / 2, 0.6 * (f_lo + f_hi) / 2)
     fdtd.SetBoundaryCond(["PML_8"] * 6)
     csx = ContinuousStructure()
@@ -161,6 +163,7 @@ def run(build, count, freqs, driven=None, radiated_hz=None):
         "s": s,
         **radiated,
         "seconds": time.time() - start,
+        "end_db": float(os.environ.get("OBC_RF_END_DB", 40)),
         "cells": int(np.prod([len(grid.GetLines(a)) for a in "xyz"])),
         "peak_mb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024,
     }

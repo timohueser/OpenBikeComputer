@@ -71,6 +71,7 @@ See [docs/README.md](../docs/README.md#run-and-test) for the preview.
 `rf/` holds antenna models in Python for openEMS, an open field solver. No distribution
 packages openEMS, so `rf/Containerfile` builds it from its release sources, and `rf/run` runs
 one model inside that container with a cap on memory and cores (`OBC_RF_MEM`, `OBC_RF_CPUS`).
+A run ends when the energy has fallen by 40 dB, or by `OBC_RF_END_DB`.
 The first call builds the container. Each run prints what it cost and writes a chart and a JSON
 file to `target/rf/`.
 
