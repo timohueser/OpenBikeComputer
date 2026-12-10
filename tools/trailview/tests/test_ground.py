@@ -296,16 +296,17 @@ class RegionTest(unittest.TestCase):
         # The ecoregion ends 15 km west of the tile; the subregion is a box 1 to 4 km into the tile.
         edge = west - 15 * km
         regions = {
-            "ids": [["alps", "*"], ["alps.sub", "*"], ["world", "*"]],
+            # Id 1 is one that no region holds now.
+            "ids": [["alps", "*"], None, ["alps.sub", "*"], ["world", "*"]],
             "regions": {"alps": {"extends": "world"}, "alps.sub": {"extends": "alps", "where": [[west + 1 * km, south, west + 4 * km, north]]}, "world": {}},
             "ecoregions": [{"short": "alps", "polygons": [[[[edge - 1, south - 1], [edge, south - 1], [edge, north + 1], [edge - 1, north + 1]]]]}],
             "places": [],
         }
         region = ground.Region(regions, [west, south, east, north])(z, x, y)
         column = lambda lon: int((lon - west) / (east - west) * tiles.TILE)
-        self.assertEqual(region[256, column(west + 2 * km)], 1)
+        self.assertEqual(region[256, column(west + 2 * km)], 2)
         self.assertEqual(region[256, column(west + 6 * km)], 0, "21 km from the ecoregion")
-        self.assertEqual(region[256, column(west + 15 * km)], 2, "30 km from the ecoregion")
+        self.assertEqual(region[256, column(west + 15 * km)], 3, "30 km from the ecoregion")
 
     def test_a_texel_takes_the_id_of_its_subdivision_else_of_its_country_else_of_its_region(self):
         z, x, y = 10, *map(int, geo.mercator(8.40, 46.82, 10))
