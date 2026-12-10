@@ -783,8 +783,4 @@
         margin-top: -1px;
         border-radius: 0 0 var(--radius-control) var(--radius-control);
     }
-    .map-wrap :global(.leaflet-control-zoom .leaflet-disabled) {
-        color: var(--ink-faint);
-        cursor: default;
-    }
 </style>

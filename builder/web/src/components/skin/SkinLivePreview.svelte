@@ -278,7 +278,7 @@
         text-align: center;
     }
 
-    .obc-square {
+    .controls .obc-square {
         width: 32px;
     }
 

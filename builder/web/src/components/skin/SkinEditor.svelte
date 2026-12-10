@@ -26,7 +26,6 @@
     let name = $state(isCustomSkinId(initial.id) ? initial.name : `My ${initial.name}`);
     let query = $state("");
     let saveError = $state<string | null>(null);
-    let nameInput = $state<HTMLInputElement>();
 
     interface StyleGroup {
         name: string;
@@ -65,10 +64,6 @@
             saveError = cause instanceof Error ? cause.message : String(cause);
         }
     }
-
-    $effect(() => {
-        nameInput?.focus();
-    });
 </script>
 
 <Window title={`The colours of the ${theme === "Light" ? "day" : "night"}`} wide onClose={onclose}>
@@ -82,9 +77,11 @@
                         darkSkin={theme === "Dark" ? draft : store.darkSkin}
                         dark={theme === "Dark"}
                     />
+                    <!-- The window opens with the focus on the name. -->
                     <label class="name-field">
                         <span class="small">Name</span>
-                        <span class="obc-field"><input bind:this={nameInput} bind:value={name} maxlength="64" /></span>
+                        <!-- svelte-ignore a11y_autofocus -->
+                        <span class="obc-field"><input bind:value={name} maxlength="64" autofocus /></span>
                     </label>
                     <div class="marker-row">
                         <span class="small">Rider marker</span>

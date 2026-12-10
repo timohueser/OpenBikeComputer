@@ -232,7 +232,8 @@
     {#each routes as route, i (route.id)}{#if i}{' · '}{/if}<a href={`${ROUTES.route}/${route.id}`}>{route.name}</a>{/each}
 {/snippet}
 
-<main class:intro={view === 'never' || view === 'cannot'}>
+<!-- With no remembered device the page loads into the intro, so the loading view has its layout. -->
+<main class:intro={view === 'never' || view === 'cannot' || (view === 'loading' && !device)}>
     <div class="stage">{#key view === 'connected'}<Drawing live={view === 'connected'} />{/key}</div>
     {#if (view === 'connected' || view === 'before') && device}
         {@const connected = view === 'connected'}
