@@ -6,7 +6,7 @@
     let { length, width, hub }: { length: number; width: number; hub: number } = $props();
 </script>
 
-<!-- The colours of the device's palette in both looks, as its needle has them: amber and wood at the tip, steel and
+<!-- Colours, not tokens: the device's needle does not change with the look. Amber and wood at the tip, steel and
      contour at the tail, the lit side left. -->
 <path d={`M0 ${-length}${-width} 0H0Z`} fill="#f4a81d" />
 <path d={`M0 ${-length}V0h${width}Z`} fill="#a4501e" />

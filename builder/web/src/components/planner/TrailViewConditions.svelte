@@ -116,7 +116,6 @@
         left: max(12px, env(safe-area-inset-left));
         font-variant-numeric: tabular-nums;
     }
-    /* The panel grows from the corner of its key. */
     .card {
         position: absolute;
         top: calc(max(12px, env(safe-area-inset-top)) + 46px);
@@ -128,7 +127,6 @@
         box-sizing: border-box;
         padding: 16px;
         font-size: 14px;
-        transform-origin: 0 0;
     }
     section {
         display: flex;

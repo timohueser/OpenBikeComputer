@@ -45,6 +45,7 @@
     });
     // The rider folds the plot away; the keys stay.
     let open = $state(true);
+    const id = $props.id();
     let hover = $state<number | null>(null);
     const height = $derived(hover === null ? null : profileHeightAt(hover, profile));
     const plot = $derived(shown && open);
@@ -60,7 +61,7 @@
     }
 </script>
 
-<div class="profile obc-float" class:short={!plot}>
+<div class="profile obc-float" class:short={!plot} {id}>
     <div class="head">
         {@render children()}
         {#if plot}
@@ -70,7 +71,7 @@
         {/if}
         {#if shown}
             {@const label = open ? 'Hide the elevation profile' : 'Show the elevation profile'}
-            <button type="button" class="fold" aria-label={label} title={label} onclick={() => { leave(); open = !open; }}><Icon name={open ? 'down' : 'up'} size={16} /></button>
+            <button type="button" class="fold obc-key obc-small obc-square" aria-label={label} title={label} aria-controls={id} onclick={() => { leave(); open = !open; }}><Icon name={open ? 'down' : 'up'} size={16} /></button>
         {/if}
     </div>
     {#if plot}
@@ -117,28 +118,10 @@
         font-variant-numeric: tabular-nums;
     }
     .fold {
-        display: grid;
-        place-items: center;
         flex: none;
-        width: 28px;
-        height: 28px;
         margin-left: auto;
-        padding: 0;
-        border: 0;
-        border-radius: 4px;
-        background: none;
-        color: var(--ink-soft);
-        cursor: pointer;
-        transition: background-color var(--tint) var(--arrive);
     }
-    .fold:hover {
-        background: var(--tan-1);
-        color: var(--ink);
-    }
-    .fold:focus-visible {
-        outline: 2px solid var(--ink);
-        outline-offset: 2px;
-    }
+    .fold.obc-square { width: 32px; }
     svg {
         display: block;
         width: 100%;

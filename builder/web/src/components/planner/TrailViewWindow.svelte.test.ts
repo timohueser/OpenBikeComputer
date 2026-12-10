@@ -10,6 +10,8 @@ const engine = {
     showRoutes: vi.fn(), boldRoute: vi.fn(), routeAt: vi.fn(), destroy: vi.fn(),
 };
 let pointer: Pointer = {};
+// Whether the view stays unsettled until the window closes.
+let waiting = false;
 vi.mock('../../lib/planner/trailview', async original => ({
     ...await original<typeof import('../../lib/planner/trailview')>(),
     loadTrailView: async () => ({
@@ -17,7 +19,9 @@ vi.mock('../../lib/planner/trailview', async original => ({
             pointer = args[5] as Pointer;
             return engine;
         },
-        viewSettled: async () => true,
+        viewSettled: (_engine: unknown, signal: AbortSignal) => waiting
+            ? new Promise(resolve => signal.addEventListener('abort', () => resolve(false)))
+            : Promise.resolve(true),
     }),
 }));
 
@@ -65,4 +69,21 @@ it('names the direction of the view once it has settled', async () => {
     const caption = document.querySelector('[role="status"]')!;
     expect(caption.textContent).toBe('Loading the view');
     await vi.waitFor(() => expect(caption.textContent).toBe('Looking south-east'));
+});
+
+it('stops the needle when the window closes while the view loads', async () => {
+    waiting = true;
+    let spin: { cancel: () => void } | undefined;
+    const animate = vi.spyOn(Element.prototype, 'animate').mockImplementation(function (this: Element) {
+        const animation = { finished: new Promise(() => {}), cancel: vi.fn(), pause() {}, currentTime: 0 };
+        if (this.classList.contains('needle')) spin = animation;
+        return animation as unknown as Animation;
+    });
+    engine.showRoutes.mockClear();
+    const trailView = mount(TrailViewWindow, { target: document.body, props: { routes: [], view: engine.view, origin: [0, 0], onClose: () => {} } });
+    await vi.waitFor(() => expect(engine.showRoutes).toHaveBeenCalled());
+    unmount(trailView);
+    expect(spin!.cancel).toHaveBeenCalled();
+    animate.mockRestore();
+    waiting = false;
 });

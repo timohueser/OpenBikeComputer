@@ -58,14 +58,16 @@
     let dialog: HTMLDialogElement;
     let canvas: HTMLCanvasElement;
     let needle: HTMLElement;
-    let spin: Animation | undefined;
+    // The needle's animation: its spin while the view loads, then its swing to the heading.
+    let turning: Animation | undefined;
+    let rest: ReturnType<typeof setTimeout> | undefined;
     let failure = $state('');
     // The heading of the view once it has settled, which the caption names; then the cover goes.
     let settled = $state<number>();
     let shown = $state(false);
     const fail = (text: string) => {
         failure = text;
-        spin?.pause();
+        turning?.pause();
     };
     // A look-around drag that ends over the margin clicks the dialog too: only a press on the backdrop closes it.
     let pressedBackdrop = false;
@@ -122,18 +124,22 @@
     const choose = (next: RouteLook) => { look = look === next ? 'day' : next; drawRoute(); };
 
     /** The needle swings to `heading`, on in the way it turns, and wobbles to rest; with reduced motion it stands on
-     * the heading for as long. Then the cover goes. */
-    async function swing(heading: number, signal: AbortSignal) {
-        const from = (Number(spin?.currentTime) || 0) % SPIN_MS / SPIN_MS * 360;
+     * the heading at once. The cover goes REST_MS after the needle rests. */
+    async function swing(heading: number) {
+        const from = (Number(turning?.currentTime) || 0) % SPIN_MS / SPIN_MS * 360;
         const to = from + ((heading - from) % 360 + 360) % 360;
-        spin?.cancel();
+        turning?.cancel();
         settled = heading;
         const turn = (angle: number) => ({ transform: `rotate(${angle}deg)` });
-        const frames = still() ? [turn(heading), turn(heading)]
-            : [{ ...turn(from), easing: 'cubic-bezier(.2, .7, .3, 1)' }, ...SWING.map(([offset, ms]) => ({ ...turn(to + offset), offset: ms / SWING_MS, easing: 'ease-in-out' }))];
-        await needle.animate(frames, { duration: SWING_MS, fill: 'forwards' }).finished;
-        await new Promise(resolve => setTimeout(resolve, REST_MS));
-        if (!signal.aborted) shown = true;
+        if (still()) needle.style.transform = turn(heading).transform;
+        else {
+            const wobble = curve(needle, '--travel');
+            turning = needle.animate([{ ...turn(from), easing: curve(needle, '--arrive') }, ...SWING.map(([offset, ms]) => ({ ...turn(to + offset), offset: ms / SWING_MS, easing: wobble }))],
+                { duration: SWING_MS, fill: 'forwards' });
+            await turning.finished;
+        }
+        await new Promise(resolve => rest = setTimeout(resolve, REST_MS));
+        shown = true;
     }
 
     onMount(() => {
@@ -143,7 +149,7 @@
         dialog.style.transformOrigin = `${props.origin[0] - box.left}px ${props.origin[1] - box.top}px`;
         dialog.animate(still() ? [{ opacity: 0 }, { opacity: 1 }] : [{ transform: 'scale(0.04)' }, { transform: 'none' }],
             { duration: still() ? speed.tint : GROW_MS, easing: curve(dialog, '--arrive') });
-        if (!still()) spin = needle.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: SPIN_MS, iterations: Infinity });
+        if (!still()) turning = needle.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: SPIN_MS, iterations: Infinity });
 
         const abort = new AbortController();
         let stop: (() => void) | undefined;
@@ -167,14 +173,19 @@
             view = started.view;
             started.onView = (next) => view = next;
             credits = creditsWith([...started.attribution, ...routeCredits]);
-            if (await chunk.viewSettled(started, abort.signal)) await swing(started.view.heading, abort.signal);
+            if (await chunk.viewSettled(started, abort.signal)) await swing(started.view.heading);
             else if (!abort.signal.aborted) fail('TrailView could not load this place. Close the window and try again.');
         })().catch((error: unknown) => {
+            // A close cancels the swing, which rejects its `finished`.
+            if (abort.signal.aborted) return;
             console.error('TrailView:', error);
             fail('TrailView could not start. Close it and try again.');
         });
+        // Nothing of the window outlives it: an animation that runs holds its element.
         return () => {
             abort.abort();
+            turning?.cancel();
+            clearTimeout(rest);
             stop?.();
         };
     });
@@ -278,14 +289,17 @@
         gap: 10px;
         padding: 24px;
         background: var(--parchment-2);
-        transition: opacity 400ms var(--arrive);
+        --fade: 400ms;
+        transition: opacity var(--fade) var(--arrive), visibility 0s var(--fade);
     }
+    /* Hidden once faded, so that its caption leaves the accessibility tree. */
     .cover.gone {
         opacity: 0;
+        visibility: hidden;
         pointer-events: none;
     }
     @media (prefers-reduced-motion: reduce) {
-        .cover { transition-duration: var(--tint); }
+        .cover { --fade: var(--tint); }
     }
     .dial {
         position: relative;
