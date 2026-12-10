@@ -85,7 +85,7 @@
         const line = style.getPropertyValue(ride ? '--ride' : '--route').trim(), panel = style.getPropertyValue('--panel').trim();
         const rgb = (colour: string) => { probe.fillStyle = colour; return [1, 3, 5].map(i => parseInt(String(probe.fillStyle).slice(i, i + 2), 16)); };
         const [a, b] = [rgb(line), rgb(panel)];
-        return { panel, line, pale: `rgb(${a.map((v, i) => Math.round(v * .35 + b[i] * .65)).join(',')})`, disc: style.getPropertyValue('--place-disc').trim() };
+        return { panel, line, pale: `rgb(${a.map((v, i) => Math.round(v * .35 + b[i] * .65)).join(',')})`, disc: style.getPropertyValue('--place-dot').trim() };
     }
 
     const placeData = (places: RoutePlace[]) => ({ type: 'FeatureCollection' as const, features: places.map(({ place }) =>
@@ -289,6 +289,14 @@
     .route-disc {
         position: absolute;
         translate: -50% -50%;
+    }
+    /* In the colour of the dots, ringed in the paper of the map. */
+    .route-disc :global(.place-disc) {
+        --disc-size: 22px;
+        border: none;
+        color: var(--on-place-dot);
+        background: var(--place-dot);
+        box-shadow: 0 0 0 1.5px var(--paper, var(--panel));
     }
     .popup-storage {
         display: none;

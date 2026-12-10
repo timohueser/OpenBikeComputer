@@ -20,8 +20,10 @@
     --heart-rate: var(--rust);
     /* Links are rust in light and tan in dark, so amber stays the one action colour in both. */
     --link: var(--forest);
-    /* The fill of a highlighted place on a map. */
+    /* The fill of a highlighted place on a map; a place on the map of a route page is a dot, and a disc when lit. */
     --place-disc: var(--amber);
+    --place-dot: var(--rust);
+    --on-place-dot: #fff;
     /* The picture box of a list row; the row image of a cover is sized for it. */
     --row-picture-width: 150px;
     --row-picture-height: 100px;
@@ -47,4 +49,5 @@
     --speed: #7aa7f0;
     --cadence: #c2a3dc;
     --heart-rate: #e0874c;
+    --place-dot: #c8642a;
 }
