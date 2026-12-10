@@ -330,29 +330,30 @@ const row = (title, id, used, version, state, size, extra = {}) => ({ title, id,
 const STATE_WORD = { disk: "On disk", missing: "Missing", running: "Running" };
 
 const GERMANY_DISK = [
-    row("Forest: canopy height and leaf type", "forest", "Trail View forest", "20 Oct 2026", "disk", "0.7 GB"),
-    row("Satellite colour", "colour", "Trail View", "Q3 2026", "disk", "31 GB"),
+    row("Forest: canopy height and leaf type", "forest", "TrailView forest", "20 Oct 2026", "disk", "0.7 GB"),
+    row("Satellite colour", "colour", "TrailView", "Q3 2026", "disk", "31 GB"),
     row("Climate: rain, temperature and wind", "climate", "Climate", "2015–2024", "disk", "0.4 GB"),
     row("Wikipedia and Wikidata facts", "wiki", "Search, bike computer maps", "1 Sep 2026", "disk", "2.3 GB"),
     row("Landmarks and peaks of the world", "osm-planet", "Bike computer maps", "1 Dec 2026", "disk", "1.0 GB"),
     row("Outline of each Geofabrik area", "geofabrik-poly", "All contents", "1 Dec 2026", "disk", "12 MB"),
-    row("Land and water areas", "land-polygons", "Maps", "28 Oct 2026", "disk", "0.9 GB"),
-    row("Land cover of Germany", "land-cover-de", "Trail View", "2018", "disk", "2.1 GB"),
-    row("Geology of Germany", "geology-de", "Trail View", "2024", "disk", "0.4 GB"),
+    row("Land and water areas", "land-polygons", "Bike computer maps, planner map", "28 Oct 2026", "disk", "0.9 GB"),
+    row("Land cover of Germany", "land-cover-de", "TrailView", "2018", "disk", "2.1 GB"),
+    row("Geology of Germany", "geology-de", "TrailView", "2024", "disk", "0.4 GB"),
     row("Borders, coasts and places at low zoom", "natural-earth", "Planner map", "5.1.2", "disk", "0.9 GB"),
     row("Place popularity", "qrank", "Search", "1 Dec 2026", "disk", "0.2 GB"),
     row("The tile engine of the planner map", "planetiler", "Planner map", "0.9.1", "disk", "0.1 GB"),
 ];
 const ROAD = (state, extra) =>
     row("Road data (OpenStreetMap)", "geofabrik-extracts", "All contents", "1 Dec 2026", state, "4.4 GB", state === "missing" ? { note: "A bake fetches it too, when it is missing.", ...extra } : extra);
-const GLO = (state, extra) => row("Terrain of the world at 30 m", "copernicus-glo-30", "Terrain where no model covers", "2021", state, "2.8 GB", extra);
-const LIDAR = (state, extra) => row("National terrain models (LiDAR)", "terrain", "Terrain of every map", "10 state models", state, "38 GB", extra);
+const TERRAIN_FOR = "Bike computer maps, planner map, TrailView";
+const GLO = (state, extra) => row("Terrain of the world at 30 m", "copernicus-glo-30", TERRAIN_FOR, "2021", state, "2.8 GB", { note: "Where no national model covers", ...extra });
+const LIDAR = (state, extra) => row("National terrain models (LiDAR)", "terrain", TERRAIN_FOR, "—", state, "38 GB", { note: "10 state models of Germany", ...extra });
 const SNOW = (state, extra) => row("Snow cover (Sentinel-2)", "snow", "Snow", "2017–2025", state, "3.1 GB", extra);
 
 function dataRow(r) {
     const cls = r.click ? ` data-id="${r.click}"` : "";
     let size = r.state === "disk" ? r.size : `<span class="soft">${r.size}${r.state === "missing" ? (r.reads ? "" : " to get") : ""}</span>`;
-    if (r.reads) size = `<span class="soft">reads ${r.reads}, keeps ${r.size}</span>`;
+    if (r.reads) size = `<span class="soft">downloads ${r.reads}, keeps ${r.size}</span>`;
     let act = "";
     if (r.state === "running") {
         size = `<div class="progress"><div class="bar"><i style="width:${r.pct}%"></i></div><span class="small soft">${r.done}</span></div>`;
@@ -406,8 +407,8 @@ const CONTENTS = [
     ["map", "Planner map", "Base map, terrain shading and places"],
     ["routing", "Routing", "Routes for each bike profile"],
     ["search", "Search", "Places and addresses by name"],
-    ["trailview", "Trail View", "3D ground, roads, water and colour"],
-    ["canopy", "Trail View forest", "Tree height and leaf type"],
+    ["trailview", "TrailView", "3D ground, roads, water and colour"],
+    ["canopy", "TrailView forest", "Tree height and leaf type"],
     ["snow", "Snow", "Typical snow cover through the year"],
     ["climate", "Climate", "Monthly temperature and rain"],
 ];
@@ -422,17 +423,17 @@ function stepper(steps) {
         .join("")}</ol>`;
 }
 
-const SERVED = "Europe · 8 contents · road data 1 Dec 2026, Trail View 1 Nov";
 const SAVED = [
-    { name: "What this computer serves", about: SERVED, id: "saved-served" },
     { name: "Europe", about: "46 countries · 3,970 × 4,050 km", id: "saved-europe" },
     { name: "Germany", about: "641 × 867 km", id: "saved-germany" },
     { name: "Switzerland", about: "346 × 223 km", id: "saved-switzerland" },
     { name: "Central Switzerland", about: "92 × 71 km", id: "saved-central" },
 ];
-function areaStep({ typing = null, options = null, on = null, served = SERVED }) {
-    return `<div class="area-grid"><div><label class="small" style="font-weight:650">Country, region or saved area</label><div style="margin-top:6px">${combo({ typing, options })}</div><p class="soft small" style="margin-top:14px">Saved areas · ${SAVED.length}</p><ul class="saved">${SAVED.map(
-        (s) => `<li${s.id === on ? ' class="on"' : ""} data-id="${s.id}"><span>${s.name}</span><span class="soft">${s.id === "saved-served" ? served : s.about}</span></li>`,
+/** The saved areas, the one that this computer serves first and marked. */
+function areaStep({ typing = null, options = null, on = null, served = { name: "Europe", about: "8 contents · road data 1 Dec 2026, TrailView 1 Nov" } }) {
+    const list = [{ name: served.name, about: `served by this computer · ${served.about}`, id: "saved-served" }, ...SAVED.filter((s) => s.name !== served.name)];
+    return `<div class="area-grid"><div>${combo({ typing, options })}<p class="soft small" style="margin-top:14px">Saved areas · ${list.length}</p><ul class="saved">${list.map(
+        (s) => `<li${s.id === on ? ' class="on"' : ""} data-id="${s.id}"><span>${s.name}</span><span class="soft">${s.about}</span></li>`,
     ).join("")}</ul></div><div class="map"><span>The map of today's Area step:<br>the outline of the area, and Draw a box.</span></div></div>`;
 }
 
@@ -479,7 +480,7 @@ function runCard({ title, when, parts, now, phase = "Bake" }) {
 const PAST = [
     ["3 Dec, 21:05", "Europe", "New road data (1 Dec): 4 contents", ["ready", "Done"], "19 h 40 min", "9c2e"],
     ["2 Nov, 20:48", "Europe", "New road data (1 Nov): 4 contents", ["ready", "Done"], "20 h 12 min", "4b17"],
-    ["28 Oct, 09:10", "Europe", "Trail View", ["soft", "Stopped"], "6 h 2 min", "—"],
+    ["28 Oct, 09:10", "Europe", "TrailView", ["soft", "Stopped"], "6 h 2 min", "—"],
     ["14 Oct, 08:00", "Europe", "All 8 contents", ["ready", "Done"], "4 d 1 h", "0d52"],
     ["9 Oct, 17:30", "Germany", "All 8 contents", ["missing", "Failed in routing: out of memory"], "3 h 2 min", "—"],
 ];
@@ -494,7 +495,7 @@ function pastBakes(rows = PAST) {
         .join("")}</tbody></table></section>`;
 }
 
-const REFRESH_BANNER = `<section class="card banner"><div style="display:flex;flex-direction:column;gap:4px"><h2>New road data: 1 December 2026</h2><p>This computer serves Europe with the road data of 1 November. A refresh bakes the bike computer maps, the planner map, routing and search again, and keeps what is baked once. About 20 h.</p></div><span class="grow"></span><button class="primary" data-id="refresh">Refresh road data</button></section>`;
+const REFRESH_BANNER = `<section class="card banner"><div style="display:flex;flex-direction:column;gap:4px"><h2>New road data: 1 December 2026</h2><p>This computer serves Europe with the road data of 1 November. A refresh bakes the bike computer maps, the planner map, routing and search again. Terrain, TrailView, snow and climate stay as baked. About 20 h.</p></div><span class="grow"></span><button class="primary" data-id="refresh">Refresh road data</button></section>`;
 
 const UPTODATE = ["Up to date · stays as baked", "ready"];
 const LATER = (names) => names.map((name) => ({ name, state: "later" }));
@@ -508,13 +509,13 @@ function bakeScreen(body, opts) {
 function serving({ label = "Serves", rel, what, when }) {
     return `<div class="serving"><span class="label">${label}</span><div class="rowline"><span class="rel">${rel}</span><span>${what}</span></div><span class="soft small">${when}</span></div>`;
 }
-function before(rel, what, click = null) {
-    return `<div class="before"><span class="label">Before it</span><code>${rel}</code><span class="soft">${what}</span><span class="grow"></span><button class="quiet"${click ? ` data-id="${click}"` : ""}>Roll back to ${rel}</button></div>`;
+function before(rel, what, click = null, verb = "Roll back to") {
+    return `<div class="before"><span class="label">Kept for roll back</span><code>${rel}</code><span class="soft">${what}</span><span class="grow"></span><button class="quiet"${click ? ` data-id="${click}"` : ""}>${verb} ${rel}</button></div>`;
 }
 function local({ serves, beforeIt, served = false }) {
     const serve = served
-        ? `<div class="sub"><div class="title"><h3><span class="running">●</span> Served on your network</h3><span class="grow"></span><button class="quiet">Stop serving</button></div><div class="served-at"><span class="label">Address</span><code>http://192.168.1.20:8710</code><button class="icon" aria-label="Copy">${icon("copy")}</button><span class="label">Web planner</span><code>cd builder/web &amp;&amp; VITE_PLANNER_CATALOG=http://127.0.0.1:8710/planner/catalog.json npm run dev -- --mode planner</code><button class="icon" aria-label="Copy">${icon("copy")}</button><span class="label">iPhone</span><code>Debug app, launch argument -OBCPlannerCatalog http://192.168.1.20:8710/planner/catalog.json</code><button class="icon" aria-label="Copy">${icon("copy")}</button></div></div>`
-        : `<div class="buttons"><button data-id="serve">Serve locally</button><span class="soft">Gives this release to the apps of this computer and of your network.</span></div>`;
+        ? `<div class="sub"><div class="title"><h3><span class="running">●</span> The local server is on</h3><span class="grow"></span><button class="quiet">Stop the local server</button></div><div class="served-at"><span class="label">Address</span><code>http://192.168.1.20:8710</code><button class="icon" aria-label="Copy">${icon("copy")}</button><span class="label">Web planner</span><code>cd builder/web &amp;&amp; VITE_PLANNER_CATALOG=http://127.0.0.1:8710/planner/catalog.json npm run dev -- --mode planner</code><button class="icon" aria-label="Copy">${icon("copy")}</button><span class="label">iPhone</span><code>Debug app, launch argument -OBCPlannerCatalog http://192.168.1.20:8710/planner/catalog.json</code><button class="icon" aria-label="Copy">${icon("copy")}</button></div></div>`
+        : `<div class="buttons"><button data-id="serve">Start the local server</button><span class="soft">Opens this release to the planner and the iPhone on your network.</span></div>`;
     return `<section class="card"><div class="title"><h2>This computer</h2><span class="soft">a folder on this computer</span></div>${serving(serves)}${serve}${beforeIt}</section>`;
 }
 function production({ serves, beforeIt, extra = "" }) {
@@ -522,12 +523,12 @@ function production({ serves, beforeIt, extra = "" }) {
 }
 const releasesScreen = (left, right, opts) => page("Releases", `<div class="title"><h1>Releases</h1></div><div class="targets">${left}${right}</div>`, opts);
 
-const R9C2E = { rel: "9c2e", what: "Europe · 8 contents · road data 1 Dec 2026, Trail View 1 Nov", when: "baked 4 Dec, 16:45" };
+const R9C2E = { rel: "9c2e", what: "Europe · 8 contents · road data 1 Dec 2026, TrailView 1 Nov", when: "baked 4 Dec, 16:45" };
 const R4B17 = { rel: "4b17", what: "Europe · 8 contents · road data 1 Nov 2026", when: "published 3 Nov, 18:20" };
 /** Production offers what this computer serves, unless production serves it or rolled back from it. */
 const offer = (rel, what) =>
     `<div class="newer"><div style="display:flex;flex-direction:column"><b>This computer serves ${rel}</b><span class="soft small">${what}</span></div><span class="grow"></span><button class="primary" data-id="publish">Publish ${rel}…</button></div>`;
-const NEWER = offer("9c2e", "road data 1 Dec 2026, Trail View 1 Nov · baked 4 Dec");
+const NEWER = offer("9c2e", "road data 1 Dec 2026, TrailView 1 Nov · baked 4 Dec");
 
 // ---------------------------------------------------------------- The six workflows
 
@@ -538,25 +539,24 @@ const BAKE_GERMANY_REVIEW = reviewStep({
     meters: [meter("Time", "about 6 h", "from the bakes of Switzerland"), meter("Peak memory", "19 GB", "of 32 GB · routing", 59), meter("Disk", "140 GB", "of 6.1 TB free", 3)],
     facts: [
         ["Downloads first", "none: the data is on disk"],
-        ["The long steps", "routing 2 h 10 min · Trail View ground 1 h 50 min · search 50 min"],
-        ["Bakes", "bike computer maps, planner map, routing, search, Trail View, Trail View forest, snow, climate"],
+        ["The long steps", "routing 2 h 10 min · TrailView ground 1 h 50 min · search 50 min"],
         ["This computer", "serves Central Switzerland now, and Germany after the bake"],
     ],
 });
 
 const EUROPE_MISSING = [
     ROAD("missing", { size: "31.9 GB", verb: "Fetch", time: "about 1 h", note: "46 countries. A bake fetches it too, when it is missing." }),
-    row("Satellite colour", "colour", "Trail View", "Q3 2026", "missing", "117 GB", {
+    row("Satellite colour", "colour", "TrailView", "Q3 2026", "missing", "117 GB", {
         verb: "Resume",
         time: "about 21 h left",
         note: 'Stopped on 9 Dec at 61 %: the connection to Copernicus Data Space dropped. <a href="#">Log</a>',
         noteClass: "stale",
     }),
-    row("National terrain models (LiDAR)", "terrain", "Terrain of every map", "21 of 23 countries", "missing", "22 GB", {
+    row("National terrain models (LiDAR)", "terrain", TERRAIN_FOR, "—", "missing", "22 GB", {
         verb: "Prepare",
-        time: "Norway, about 9 h, after the colour",
+        time: "Norway, about 9 h, after Satellite colour",
         reads: "160 GB",
-        note: "Missing: Norway, and Denmark, which needs its access key (see above)",
+        note: "21 of 23 countries. Missing: Norway, and Denmark, which needs its access key (see above)",
         noteClass: "stale",
     }),
 ];
@@ -586,7 +586,7 @@ const STEPS = [
             dataScreen({
                 area: "Germany",
                 notice: [SETUP.java, SETUP.cdse],
-                summary: 'Germany needs <b>16 sources</b>. <span class="ready">12 are on disk</span> (41 GB). <span class="missing">4 are missing</span>: 7.2 GB to fetch and 2 to prepare, about 7 h.',
+                summary: 'Germany needs <b>16 sources</b>. <span class="ready">12 are on disk</span> (41 GB). <span class="missing">4 are missing</span>. 3 can start now: 7.2 GB to fetch and 1 to prepare, about 6 h. Snow needs its access key.',
                 get: `<button class="primary" data-id="get">Get the 3 missing</button>`,
                 rows: IN_GERMANY,
             }),
@@ -600,14 +600,14 @@ const STEPS = [
             dataScreen({
                 area: "Germany",
                 notice: [SETUP.java, SETUP.cdse],
-                summary: 'Germany needs <b>16 sources</b>. <span class="ready">12 are on disk</span> (41 GB). <span class="missing">4 are missing</span>: 7.2 GB to fetch and 2 to prepare, about 7 h.',
+                summary: 'Germany needs <b>16 sources</b>. <span class="ready">12 are on disk</span> (41 GB). <span class="missing">4 are missing</span>. 3 can start now: 7.2 GB to fetch and 1 to prepare, about 6 h. Snow needs its access key.',
                 get: `<button class="primary" disabled>Get the 3 missing</button>`,
                 review: getReview(
                     "Get the 3 missing sources of Germany",
                     [
                         ["Fetch", "Road data (OpenStreetMap) · 1 Dec 2026", "4.4 GB", "about 8 min"],
                         ["Fetch", "Terrain of the world at 30 m", "2.8 GB", "about 5 min"],
-                        ["Prepare", "National terrain models · 10 state models", "reads 210 GB, keeps 38 GB", "about 6 h"],
+                        ["Prepare", "National terrain models · 10 state models", "downloads 210 GB, keeps 38 GB", "about 6 h"],
                     ],
                     "Snow waits for its access key. The disk keeps 5.9 TB free. Closing this page does not stop them.",
                 ),
@@ -680,7 +680,7 @@ const STEPS = [
         html: () =>
             bakeScreen(
                 stepper([
-                    { name: "Area", state: "now", body: areaStep({ typing: "Germ", served: "Central Switzerland · 8 contents · road data 1 Nov 2026", options: [{ name: "Germany", about: "country · 641 × 867 km", on: true }, { name: "Germany, Austria and Switzerland", about: "saved area" }] }) },
+                    { name: "Area", state: "now", body: areaStep({ typing: "Germ", served: { name: "Central Switzerland", about: "8 contents · road data 1 Nov 2026" }, options: [{ name: "Germany", about: "country · 641 × 867 km", on: true }, { name: "Germany, Austria and Switzerland", about: "saved area" }] }) },
                     ...LATER(["Contents", "Review", "Bake"]),
                 ]) + pastBakes(SWISS),
             ),
@@ -699,7 +699,7 @@ const STEPS = [
                         name: "Contents",
                         state: "now",
                         body: contentsStep({
-                            lead: "A new area: every content is on.",
+                            lead: "A new area: every content is on. Untick a content to leave it out of the release.",
                             road: "1 December 2026, the newest",
                             cards: CONTENTS.map(([id, name, about]) => [id, name, about, true, "Data on disk", "ready"]),
                         }),
@@ -738,8 +738,8 @@ const STEPS = [
                         ["Planner map", 100, "done"],
                         ["Routing", 40, "2 of 5 bike profiles · 1 h 20 min left"],
                         ["Search", 30, "about 40 min left"],
-                        ["Trail View", 28, "18 of 64 blocks · 3 h 20 min left"],
-                        ["Trail View forest", 0, "waits for Trail View"],
+                        ["TrailView", 28, "18 of 64 blocks · 3 h 20 min left"],
+                        ["TrailView forest", 0, "waits for TrailView"],
                         ["Snow", 100, "done"],
                         ["Climate", 100, "done"],
                     ],
@@ -757,7 +757,7 @@ const STEPS = [
         html: () =>
             bakeScreen(
                 `<section class="card done-card">${icon("check", 22)}<div style="display:flex;flex-direction:column;gap:2px"><h2>Germany is baked</h2><span class="soft">done at 23:18 · took 5 h 48 min · the plan said about 6 h</span></div><span class="grow"></span><span>This computer serves it: release <code>51aa</code>.</span><a href="#" data-id="to-releases" style="font-weight:600">Try it on Releases ${icon("arrow")}</a></section>` +
-                    stepper([{ name: "Area", state: "now", body: areaStep({ served: "Germany · 8 contents · road data 1 Dec 2026" }) }, ...LATER(["Contents", "Review", "Bake"])]) +
+                    stepper([{ name: "Area", state: "now", body: areaStep({ served: { name: "Germany", about: "8 contents · road data 1 Dec 2026" } }) }, ...LATER(["Contents", "Review", "Bake"])]) +
                     pastBakes([GERMANY_DONE, ...SWISS]),
             ),
         crop: 520,
@@ -766,7 +766,7 @@ const STEPS = [
         flow: "country",
         shot: "country-6",
         mark: "serve",
-        caption: "On Releases, <em>Serve locally</em> gives the release to the planner and the iPhone on this network, with the line that opens each. Production offers 51aa, because this computer serves it and production does not.",
+        caption: "On Releases, <em>Start the local server</em> opens the release to the planner and the iPhone on this network, with the line that opens each. Production offers 51aa, because this computer serves it and production does not.",
         html: () =>
             releasesScreen(
                 local({ serves: { rel: "51aa", what: "Germany · 8 contents · road data 1 Dec 2026", when: "baked 10 Dec, 23:18" }, beforeIt: before("e07c", "Central Switzerland · road data 1 Nov 2026") }),
@@ -776,12 +776,12 @@ const STEPS = [
     {
         flow: "country",
         shot: "country-7",
-        caption: "Served: the address, and the line for each app, with Copy.",
+        caption: "The local server is on: the address, and the line for each app, with Copy.",
         html: () =>
             releasesScreen(
                 local({ served: true, serves: { rel: "51aa", what: "Germany · 8 contents · road data 1 Dec 2026", when: "baked 10 Dec, 23:18" }, beforeIt: before("e07c", "Central Switzerland · road data 1 Nov 2026") }),
                 production({ serves: { rel: "e07c", what: "Central Switzerland · 8 contents · road data 1 Nov 2026", when: "published 4 Nov, 09:12" }, extra: offer("51aa", "Germany · road data 1 Dec 2026 · baked 10 Dec"), beforeIt: before("a3f0", "Central Switzerland · road data 1 Oct 2026") }),
-                { run: "Serving 51aa" },
+                { run: "Local server: 51aa" },
             ),
     },
 
@@ -795,7 +795,7 @@ const STEPS = [
             dataScreen({
                 area: "Europe",
                 notice: [SETUP.dk],
-                summary: 'Europe needs <b>214 sources</b>. <span class="ready">211 are on disk</span> (2.9 TB). <span class="missing">3 are missing</span>: 31.9 GB to fetch, 1 to resume and 1 to prepare, about 30 h: one prepare runs at a time.',
+                summary: 'Europe needs <b>214 sources</b>. <span class="ready">211 are on disk</span> (2.9 TB). <span class="missing">3 are missing</span>: 31.9 GB to fetch, 1 to resume, 1 to prepare. About 30 h, one after the other.',
                 get: `<button class="primary" data-id="get">Get the 3 missing</button>`,
                 rows: EUROPE_MISSING,
                 filter: "Missing",
@@ -806,7 +806,7 @@ const STEPS = [
         flow: "europe",
         shot: "europe-2",
         mark: "start",
-        caption: "Get is done, but for Denmark, which waits for its key. On Bake, the same four steps with the saved area <em>Europe</em>. Before the start the review names the downloads (none now), the long steps, the steps whose time is a guess, and what the bake goes without, with the command that gives it.",
+        caption: "Get is done, but for Denmark, which waits for its key. On Bake, the same four steps with the saved area <em>Europe</em>. Before the start the review names the downloads (none now), the long steps, the guessed times, and the data that is still missing, with the command that adds it.",
         html: () =>
             bakeScreen(
                 stepper([
@@ -817,13 +817,12 @@ const STEPS = [
                         state: "now",
                         body: reviewStep({
                             headline: "<b>Bakes Europe</b> · all 8 contents · about 4 days · done about Wed 16 Dec, 09:00",
-                            meters: [meter("Time", "about 4 days", "from the Germany bake, scaled"), meter("Peak memory", "23 GB", "of 32 GB · bike computer maps, the densest leaf", 72), meter("Disk", "0.8 TB", "of 6.1 TB free", 13)],
+                            meters: [meter("Time", "about 4 days", "from the Germany bake, scaled"), meter("Peak memory", "23 GB", "of 32 GB · bike computer maps", 72), meter("Disk", "0.8 TB", "of 6.1 TB free", 13)],
                             facts: [
                                 ["Downloads first", "none: the data is on disk"],
-                                ["The long steps", "Trail View ground about 41 h · planner terrain about 20 h · routing about 9 h · search about 6 h · bike computer maps about 5 h"],
-                                ["Never at this size", '<span class="stale">Trail View ground, planner terrain and search never baked an area this large: their times are guesses.</span>'],
-                                ["Bakes without", '<span class="stale">Denmark\'s terrain model: GLO-30 there, until <code>obc data source credential dtm-dk</code> and Prepare on Data.</span>'],
-                                ["Bakes", "all 8 contents"],
+                                ["The long steps", "TrailView ground about 41 h · planner terrain about 20 h · routing about 9 h · search about 6 h · bike computer maps about 5 h"],
+                                ["Guessed times", '<span class="stale">TrailView ground, planner terrain and search never baked an area this large: their times are guesses.</span>'],
+                                ["Missing data", '<span class="stale">Denmark\'s national terrain model: Denmark gets the 30 m world terrain instead. To add it: <code>obc data source credential dtm-dk</code>, then Prepare on Data.</span>'],
                                 ["This computer", "serves Germany now, and Europe after the bake"],
                             ],
                         }),
@@ -846,8 +845,8 @@ const STEPS = [
                         ["Planner map", 61, "planner terrain 1,840 of 3,020 tiles · 8 h left"],
                         ["Routing", 100, "done"],
                         ["Search", 100, "done"],
-                        ["Trail View", 14, "212 of 1,480 blocks · 2 d 20 h left"],
-                        ["Trail View forest", 0, "waits for Trail View"],
+                        ["TrailView", 14, "212 of 1,480 blocks · 2 d 20 h left"],
+                        ["TrailView forest", 0, "waits for TrailView"],
                         ["Snow", 100, "done"],
                         ["Climate", 100, "done"],
                     ],
@@ -864,18 +863,18 @@ const STEPS = [
         shot: "refresh-1",
         mark: "refresh",
         caption: "When newer road data is out than this computer serves, Bake starts with one line that says so, and one button. Click <em>Refresh road data</em>.",
-        html: () => bakeScreen(REFRESH_BANNER + stepper([{ name: "Area", state: "now", body: areaStep({ served: "Europe · 8 contents · road data 1 Nov 2026" }) }, ...LATER(["Contents", "Review", "Bake"])]) + pastBakes(PAST.slice(1))),
+        html: () => bakeScreen(REFRESH_BANNER + stepper([{ name: "Area", state: "now", body: areaStep({ served: { name: "Europe", about: "8 contents · road data 1 Nov 2026" } }) }, ...LATER(["Contents", "Review", "Bake"])]) + pastBakes(PAST.slice(1))),
         crop: 560,
     },
     {
         flow: "refresh",
         shot: "refresh-2",
         mark: "start",
-        caption: "The button fills the area and the contents and opens the review: what bakes again, what stays, and why Trail View stays (it updates in a run of its own). Click <em>Start the bake</em>.",
+        caption: "The button fills the area and the contents and opens the review: what bakes again, what stays, and why TrailView stays: it updates when you bake it on its own. Click <em>Start the bake</em>.",
         html: () =>
             bakeScreen(
                 stepper([
-                    { name: "Area", state: "done", sum: "what this computer serves · Europe" },
+                    { name: "Area", state: "done", sum: "Europe · served by this computer" },
                     { name: "Contents", state: "done", sum: "new road data · 4 contents bake again" },
                     {
                         name: "Review",
@@ -886,7 +885,7 @@ const STEPS = [
                             facts: [
                                 ["Downloads first", "Road data of 46 countries · 1 Dec 2026 · 31.9 GB · about 1 h"],
                                 ["Bakes again", "bike computer maps, planner map, routing, search: they read the roads"],
-                                ["Stays as baked", "terrain, snow, climate, Trail View forest · Trail View: its roads stay at 1 November until its own run"],
+                                ["Stays as baked", "terrain, snow, climate, TrailView forest · TrailView: keeps the roads of 1 November until you bake it again"],
                                 ["The long steps", "routing about 9 h · search about 6 h · bike computer maps about 5 h"],
                             ],
                         }),
@@ -914,7 +913,7 @@ const STEPS = [
         flow: "part",
         shot: "part-1",
         mark: "saved-served",
-        caption: "Trail View changed the format of its features. On Bake, pick <em>What this computer serves</em>, the first saved area (<em>Europe</em> does the same: it is the area that this computer serves).",
+        caption: "TrailView changed the format of its features. On Bake, pick <em>Europe</em>: the first saved area, marked as the one that this computer serves.",
         html: () => bakeScreen(stepper([{ name: "Area", state: "now", body: areaStep({ on: "saved-served" }) }, ...LATER(["Contents", "Review", "Bake"])]) + pastBakes()),
         crop: 620,
     },
@@ -922,16 +921,16 @@ const STEPS = [
         flow: "part",
         shot: "part-2",
         mark: "review",
-        caption: "This computer serves the area, so each card says how it stands, as the engine judges it. A tick still means \"in the release\", as for a new area. Only Trail View is out of date, so only it bakes again; every other content stays as baked. Click <em>Review</em>.",
+        caption: "This computer serves the area, so each card says how it stands, as the engine judges it. A tick still means \"in the release\", as for a new area. Only TrailView is out of date, so only it bakes again; every other content stays as baked. Click <em>Review</em>.",
         html: () =>
             bakeScreen(
                 stepper([
-                    { name: "Area", state: "done", sum: "what this computer serves · Europe" },
+                    { name: "Area", state: "done", sum: "Europe · served by this computer" },
                     {
                         name: "Contents",
                         state: "now",
                         body: contentsStep({
-                            lead: "This computer serves Europe. What is out of date bakes again; the rest stays as baked.",
+                            lead: "This computer serves Europe. What is out of date bakes again; the rest stays as baked. Untick a content only to leave it out of the release.",
                             road: "1 December 2026, as this computer serves it",
                             cards: CONTENTS.map(([id, name, about]) =>
                                 id === "trailview"
@@ -948,23 +947,23 @@ const STEPS = [
         flow: "part",
         shot: "part-3",
         mark: "start",
-        caption: "The review says what bakes again and what stays. Trail View bakes with the road data that this computer serves, so this is also the own run of Trail View that brings its roads up to the map. Its colour stays. The format change is only noted: riders meet it at the publish, which asks. Click <em>Start the bake</em>.",
+        caption: "The review says what bakes again and what stays. TrailView bakes with the road data that this computer serves, so its roads also catch up with the map. Its colour stays. The format change is only noted: riders meet it at the publish, which asks. Click <em>Start the bake</em>.",
         html: () =>
             bakeScreen(
                 stepper([
-                    { name: "Area", state: "done", sum: "what this computer serves · Europe" },
-                    { name: "Contents", state: "done", sum: "all 8 · out of date: Trail View" },
+                    { name: "Area", state: "done", sum: "Europe · served by this computer" },
+                    { name: "Contents", state: "done", sum: "all 8 · out of date: TrailView" },
                     {
                         name: "Review",
                         state: "now",
                         body: reviewStep({
-                            headline: "<b>Bakes Trail View of Europe again</b> with the data that this computer serves · about 41 h · done about Sat 12 Dec, 09:00",
-                            meters: [meter("Time", "about 41 h", "the last Trail View bake took 40 h"), meter("Peak memory", "14 GB", "of 32 GB · Trail View ground", 44), meter("Disk", "90 GB", "of 6.1 TB free", 2)],
+                            headline: "<b>Bakes TrailView of Europe again</b> with the data that this computer serves · about 41 h · done about Sat 12 Dec, 09:00",
+                            meters: [meter("Time", "about 41 h", "the last TrailView bake took 40 h"), meter("Peak memory", "14 GB", "of 32 GB · TrailView ground", 44), meter("Disk", "90 GB", "of 6.1 TB free", 2)],
                             facts: [
                                 ["Downloads first", "none: the road data of 1 December is on disk"],
-                                ["Bakes again", "Trail View features and ground: the format of the features changed (3 → 4), and their roads catch up from 1 November to 1 December"],
-                                ["Stays as baked", "Trail View colour, Trail View forest, bike computer maps, planner map, routing, search, snow, climate, terrain: as in release 9c2e"],
-                                ["Formats", '<span class="stale">Trail View features change their format (3 → 4). The publish asks about the riders\' apps.</span>'],
+                                ["Bakes again", "TrailView features and ground: the format of the features changed (3 → 4), and their roads catch up from 1 November to 1 December"],
+                                ["Stays as baked", "TrailView colour, TrailView forest, bike computer maps, planner map, routing, search, snow, climate, terrain: as in release 9c2e"],
+                                ["Formats", '<span class="stale">TrailView features change their format (3 → 4). The publish asks about the riders\' apps.</span>'],
                             ],
                         }),
                     },
@@ -976,20 +975,20 @@ const STEPS = [
         flow: "part",
         shot: "part-4",
         mark: "keep-trailview",
-        caption: "The other way round, on another day: the bike computer maps changed their format, and Trail View is out of date only because its roads lag the map since the refresh. <em>Keep as baked</em> leaves Trail View as it is.",
+        caption: "The other way round, on another day: the bike computer maps changed their format, and TrailView is out of date only because its roads lag the map since the refresh. <em>Keep as baked</em> leaves TrailView as it is: its card then reads \"kept as baked\", and the button turns into <em>Bake again</em>.",
         html: () =>
             bakeScreen(
                 stepper([
-                    { name: "Area", state: "done", sum: "what this computer serves · Europe" },
+                    { name: "Area", state: "done", sum: "Europe · served by this computer" },
                     {
                         name: "Contents",
                         state: "now",
                         body: contentsStep({
-                            lead: "This computer serves Europe. What is out of date bakes again; the rest stays as baked.",
+                            lead: "This computer serves Europe. What is out of date bakes again; the rest stays as baked. Untick a content only to leave it out of the release.",
                             road: "1 December 2026, as this computer serves it",
                             cards: CONTENTS.map(([id, name, about]) =>
                                 id === "device"
-                                    ? [id, name, about, true, "Out of date: their format changed (19 → 20) · bakes again", "stale"]
+                                    ? [id, name, about, true, "Out of date: their format changed (19 → 20) · bakes again", "stale", true]
                                     : id === "trailview"
                                       ? [id, name, about, true, "Out of date: its roads are of 1 November · bakes again", "stale", true]
                                       : [id, name, about, true, UPTODATE[0], UPTODATE[1]],
@@ -1003,22 +1002,22 @@ const STEPS = [
     {
         flow: "part",
         shot: "part-5",
-        caption: "The review bakes the bike computer maps only, and says why Trail View stays.",
+        caption: "The review bakes the bike computer maps only, and says why TrailView stays.",
         html: () =>
             bakeScreen(
                 stepper([
-                    { name: "Area", state: "done", sum: "what this computer serves · Europe" },
-                    { name: "Contents", state: "done", sum: "all 8 · out of date: bike computer maps · Trail View kept as baked" },
+                    { name: "Area", state: "done", sum: "Europe · served by this computer" },
+                    { name: "Contents", state: "done", sum: "all 8 · out of date: bike computer maps · TrailView kept as baked" },
                     {
                         name: "Review",
                         state: "now",
                         body: reviewStep({
                             headline: "<b>Bakes the bike computer maps of Europe again</b> with the data that this computer serves · about 5 h · done about 21:10",
-                            meters: [meter("Time", "about 5 h", "the last bake of them took 5 h 10 min"), meter("Peak memory", "23 GB", "of 32 GB · the densest leaf", 72), meter("Disk", "40 GB", "of 6.1 TB free", 1)],
+                            meters: [meter("Time", "about 5 h", "the last bake of them took 5 h 10 min"), meter("Peak memory", "23 GB", "of 32 GB · bike computer maps", 72), meter("Disk", "40 GB", "of 6.1 TB free", 1)],
                             facts: [
                                 ["Downloads first", "none: the road data of 1 December is on disk"],
                                 ["Bakes again", "bike computer maps: their format changed (19 → 20)"],
-                                ["Stays as baked", "Trail View, kept: its roads stay at 1 November until its own run · Trail View forest, planner map, routing, search, snow, climate, terrain: as in release 9c2e"],
+                                ["Stays as baked", "TrailView, kept: keeps the roads of 1 November until you bake it again · TrailView forest, planner map, routing, search, snow, climate, terrain: as in release 9c2e"],
                                 ["Formats", '<span class="stale">The bike computer maps change their format (19 → 20). The publish asks about the riders\' apps.</span>'],
                             ],
                         }),
@@ -1046,7 +1045,7 @@ const STEPS = [
                 local({ serves: R9C2E, beforeIt: before("4b17", "road data 1 Nov 2026") }),
                 production({
                     serves: R4B17,
-                    extra: `<div class="sub" style="border-top:0;padding-top:0"><div class="card warn" style="gap:12px"><h3>Publish 9c2e to production</h3><dl class="facts" style="grid-template-columns:130px minmax(0,1fr)"><dt>Riders get</dt><dd>the road data of 1 December in the bike computer maps, the planner map, routing and search. Trail View keeps the roads of 1 November; terrain, snow and climate do not change.</dd><dt>Upload</dt><dd>38 GB, about 2 h 30 min. Files that did not change stay in the bucket.</dd><dt>Bakes</dt><dd>nothing: it copies 9c2e as this computer serves it.</dd><dt>Formats</dt><dd><span class="ready">${icon("check")} no change: every app that reads 4b17 reads 9c2e</span></dd><dt>Server programs</dt><dd><span class="ready">${icon("check")} the planner server and the tiles Worker can serve 9c2e</span></dd><dt>The way back</dt><dd>4b17 becomes the release before it: Roll back returns to it within a minute. 0d52 is deleted.</dd></dl><div class="buttons"><button class="primary" data-id="go">Publish 9c2e</button><button>Cancel</button><span class="soft small">review id <code>7c41e09a2b33</code></span></div></div></div>`,
+                    extra: `<div class="sub" style="border-top:0;padding-top:0"><div class="card warn" style="gap:12px"><h3>Publish 9c2e to production</h3><dl class="facts" style="grid-template-columns:130px minmax(0,1fr)"><dt>Riders get</dt><dd>the road data of 1 December in the bike computer maps, the planner map, routing and search. TrailView keeps the roads of 1 November; terrain, snow and climate do not change.</dd><dt>Upload</dt><dd>38 GB, about 2 h 30 min. Files that did not change stay in the bucket.</dd><dt>Bakes</dt><dd>nothing: it copies 9c2e as this computer serves it.</dd><dt>Formats</dt><dd><span class="ready">${icon("check")} no change: every app that reads 4b17 reads 9c2e</span></dd><dt>Server programs</dt><dd><span class="ready">${icon("check")} the planner server and the tiles Worker can serve 9c2e</span></dd><dt>The way back</dt><dd>4b17 is kept for roll back: Roll back returns to it within a minute.</dd><dt>Deleted</dt><dd>0d52, the oldest kept release.</dd></dl><div class="buttons"><button class="primary" data-id="go">Publish 9c2e</button><button>Cancel</button><span class="soft small">review id <code>7c41e09a2b33</code></span></div></div></div>`,
                     beforeIt: before("0d52", "road data 1 Oct 2026"),
                 }),
             ),
@@ -1094,11 +1093,15 @@ const STEPS = [
     {
         flow: "publish",
         shot: "publish-6",
-        caption: "Rolled back. <em>Roll back to 9c2e</em> undoes it. Production offers no publish of 9c2e again: a fixed release is a new bake, and Production offers that one when this computer serves it.",
+        caption: "Rolled back. <em>Return to 9c2e</em> undoes it. Production offers no publish of 9c2e again: a fixed release is a new bake, and Production offers that one when this computer serves it.",
         html: () =>
             releasesScreen(
                 local({ serves: R9C2E, beforeIt: before("4b17", "road data 1 Nov 2026") }),
-                production({ serves: { ...R4B17, when: "since 4 Dec, 22:05 · rolled back" }, beforeIt: before("9c2e", "road data 1 Dec 2026, Trail View 1 Nov") }),
+                production({
+                    serves: { ...R4B17, when: "since 4 Dec, 22:05 · rolled back" },
+                    extra: `<p class="soft">Rolled back from 9c2e on 4 Dec, 22:05. The next bake is offered here.</p>`,
+                    beforeIt: before("9c2e", "road data 1 Dec 2026, TrailView 1 Nov", null, "Return to"),
+                }),
             ),
     },
 ];
@@ -1108,7 +1111,7 @@ const FLOWS = [
     ["country", "Bake one country", "Choose it, see time, memory and disk before the start, watch it run."],
     ["europe", "Bake all of Europe", "The same flow, with the long steps and the downloads named before the start."],
     ["refresh", "Refresh the road data (each month)", "Everything that reads roads is baked again; what is baked once stays. One obvious action."],
-    ["part", "Update one part only, with the same data", "For example Trail View after its format changed, while the bike computer maps stay as they are; or the other way round. The screen says what will be baked again and what is kept."],
+    ["part", "Update one part only, with the same data", "For example TrailView after its format changed, while the bike computer maps stay as they are; or the other way round. The screen says what will be baked again and what is kept."],
     ["publish", "Publish, and roll back", "What goes to production, its review, and the way back."],
 ];
 
@@ -1116,7 +1119,7 @@ const FLOWS = [
 const SCREENS = [
     ["screen-data", "Data", "What do I have, and what is missing? One table for the chosen area, three states, one action per row.", STEPS.find((s) => s.shot === "setup-2")],
     ["screen-bake", "Bake", "The four steps of today, the running bake, and the past bakes. A line at the top offers the monthly road refresh when new road data is out.", STEPS.find((s) => s.shot === "refresh-1")],
-    ["screen-releases", "Releases", "This computer and production: the release each serves, Serve locally, Publish with its review, Roll back.", STEPS.find((s) => s.shot === "publish-1")],
+    ["screen-releases", "Releases", "This computer and production: the release each serves, the local server, Publish with its review, Roll back.", STEPS.find((s) => s.shot === "publish-1")],
 ];
 
 function frame(step, shot, crop) {
