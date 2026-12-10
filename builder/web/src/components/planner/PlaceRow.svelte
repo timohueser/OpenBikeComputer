@@ -24,7 +24,7 @@
      must not move it. -->
 <button type="button" class="place-row" class:selected class:hovered onmouseenter={() => onHover?.(place.id)} onmouseleave={() => onHover?.(null)} onfocus={() => onHover?.(place.id)} onblur={() => onHover?.(null)} onclick={() => onSelect(place)}
     {@attach row => { if (hovered && !row.parentElement?.matches(':hover')) row.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }}>
-    <span class="place-icon"><Icon path={placeCategories[place.category].icon} size={17} /></span>
+    <span class="place-icon"><Icon path={placeCategories[place.category].icon} size={16} /></span>
     <span class="name">
         <strong>{place.label}</strong>
         {#if facts}<small>{facts}</small>{/if}
@@ -34,46 +34,27 @@
 </button>
 
 <style>
+    /* The name and the km mark in the first line, the facts and the distance off the route under them. */
     .place-row {
-        display: flex;
-        align-items: flex-start;
-        gap: 10px;
-        width: calc(100% + 16px);
-        margin: 0 -8px;
-        padding: 8px;
+        display: grid;
+        grid-template-columns: 28px minmax(0, 1fr) auto;
+        gap: 2px 10px;
+        align-items: center;
+        width: 100%;
+        padding: 10px 0;
         border: 0;
-        border-radius: 8px;
-        background: transparent;
+        background: none;
         color: var(--ink);
+        font: inherit;
         text-align: left;
         cursor: pointer;
     }
-    .place-row:hover,
-    .place-row.selected,
-    .place-row.hovered {
-        background: var(--parchment-2);
-    }
-    .place-row:hover .place-icon, .selected .place-icon, .hovered .place-icon { box-shadow: 0 0 0 2px var(--amber); }
     .place-row:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-    .name {
-        flex: 1;
-        min-width: 0;
-    }
-    strong,
-    small {
-        display: block;
-        overflow-wrap: anywhere;
-    }
-    strong {
-        font: 600 14px/1.4 var(--sans);
-    }
-    small {
-        margin-top: 2px;
-        font: 400 13px/1.4 var(--sans);
-        color: var(--ink-soft);
-    }
-    .place-icon { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: color-mix(in srgb, var(--place-disc) 10%, var(--panel)); color: var(--place-disc); }
-    .distance { flex: none; text-align: right; font-variant-numeric: tabular-nums; }
-    .distance b { display: block; font: 600 13px/1.5 var(--sans); }
-    .distance span { display: block; margin-top: 2px; color: var(--ink-soft); font: 400 12px/1.5 var(--sans); }
+    .name, .distance { display: contents; }
+    .place-icon { display: grid; grid-area: 1 / 1; place-items: center; box-sizing: border-box; width: 28px; height: 28px; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--panel); color: var(--ink); }
+    strong { grid-area: 1 / 2; overflow: hidden; font: 700 15px/1.35 var(--sans); text-overflow: ellipsis; white-space: nowrap; }
+    small { grid-area: 2 / 2; color: var(--ink-soft); font: 400 13px/1.4 var(--sans); overflow-wrap: anywhere; }
+    .name > :global(.status-line) { grid-column: 2; }
+    .distance b { grid-area: 1 / 3; font: 700 13px/1.35 var(--mono); text-align: right; white-space: nowrap; }
+    .distance span { grid-area: 2 / 3; color: var(--ink-soft); font: 400 12px/1.4 var(--sans); text-align: right; white-space: nowrap; }
 </style>
