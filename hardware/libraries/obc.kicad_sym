@@ -9045,7 +9045,7 @@
 		)
 		(embedded_fonts no)
 	)
-	(symbol "USB_FLEX_12"
+	(symbol "USB_FLEX_6"
 		(pin_names
 			(offset 0.762)
 		)
@@ -9062,7 +9062,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "FH34SRJ-12S-0.5SH(50)"
+		(property "Value" "FH34SRJ-6S-0.5SH(50)"
 			(at 0 0 0)
 			(hide yes)
 			(effects
@@ -9072,7 +9072,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "obc:Hirose_FH34SRJ_12S_0.5SH"
+		(property "Footprint" "obc:Hirose_FH34SRJ_6S_0.5SH"
 			(at 0 0 0)
 			(hide yes)
 			(effects
@@ -9082,7 +9082,7 @@
 				(justify left)
 			)
 		)
-		(property "Datasheet" "https://www.hirose.com/en/product/p/CL0580-1253-0-50"
+		(property "Datasheet" "https://www.hirose.com/en/product/p/CL0580-1236-1-50"
 			(at 0 0 0)
 			(hide yes)
 			(effects
@@ -9092,7 +9092,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "USB 2.0 + CC flex interface, 12 contacts, four VBUS and four GND contacts"
+		(property "Description" "USB 2.0 flex interface, 6 contacts: two VBUS, D+, D-, two GND"
 			(at 0 0 0)
 			(hide yes)
 			(effects
@@ -9102,7 +9102,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "FH34SRJ-12S-0.5SH(50)"
+		(property "MPN" "FH34SRJ-6S-0.5SH(50)"
 			(at 0 0 0)
 			(hide yes)
 			(effects
@@ -9122,7 +9122,7 @@
 				(justify left)
 			)
 		)
-		(property "Current Rating" "0.5A/contact; use 70% rating for populated power contact bank"
+		(property "Current Rating" "0.5A/contact; 0.35A/contact when all contacts carry current"
 			(at 0 0 0)
 			(hide yes)
 			(effects
@@ -9152,7 +9152,7 @@
 				(justify left)
 			)
 		)
-		(property "USB Input Limit" "1.2A max setting (1.32A with PMIC tolerance)"
+		(property "USB Input Limit" "0.5A maximum"
 			(at 0 0 0)
 			(hide yes)
 			(effects
@@ -9162,10 +9162,10 @@
 				(justify left)
 			)
 		)
-		(symbol "USB_FLEX_12_0_1"
+		(symbol "USB_FLEX_6_0_1"
 			(rectangle
-				(start -7.62 16.51)
-				(end 2.54 -24.13)
+				(start -7.62 8.89)
+				(end 2.54 -11.43)
 				(stroke
 					(width 0.254)
 					(type default)
@@ -9175,9 +9175,27 @@
 				)
 			)
 		)
-		(symbol "USB_FLEX_12_1_1"
+		(symbol "USB_FLEX_6_1_1"
 			(pin passive line
-				(at 5.08 13.97 180)
+				(at 5.08 6.35 180)
+				(length 2.54)
+				(name "VBUS"
+					(effects
+						(font
+							(size 1 1)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1 1)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at 5.08 3.81 180)
 				(length 2.54)
 				(name "VBUS"
 					(effects
@@ -9195,9 +9213,9 @@
 				)
 			)
 			(pin passive line
-				(at 5.08 11.43 180)
+				(at 5.08 1.27 180)
 				(length 2.54)
-				(name "VBUS"
+				(name "USB_DP"
 					(effects
 						(font
 							(size 1 1)
@@ -9213,45 +9231,9 @@
 				)
 			)
 			(pin passive line
-				(at 5.08 8.89 180)
+				(at 5.08 -1.27 180)
 				(length 2.54)
-				(name "VBUS"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-				(number "10"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-			)
-			(pin passive line
-				(at 5.08 6.35 180)
-				(length 2.54)
-				(name "VBUS"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-				(number "11"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-			)
-			(pin passive line
-				(at 5.08 0 180)
-				(length 2.54)
-				(name "CC1"
+				(name "USB_DM"
 					(effects
 						(font
 							(size 1 1)
@@ -9267,79 +9249,7 @@
 				)
 			)
 			(pin passive line
-				(at 5.08 -2.54 180)
-				(length 2.54)
-				(name "CC2"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-				(number "9"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-			)
-			(pin passive line
-				(at 5.08 -5.08 180)
-				(length 2.54)
-				(name "D+"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-				(number "6"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-			)
-			(pin passive line
-				(at 5.08 -7.62 180)
-				(length 2.54)
-				(name "D-"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-				(number "7"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-			)
-			(pin passive line
-				(at 5.08 -13.97 180)
-				(length 2.54)
-				(name "GND"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-				(number "1"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-			)
-			(pin passive line
-				(at 5.08 -16.51 180)
+				(at 5.08 -3.81 180)
 				(length 2.54)
 				(name "GND"
 					(effects
@@ -9357,7 +9267,7 @@
 				)
 			)
 			(pin passive line
-				(at 5.08 -19.05 180)
+				(at 5.08 -6.35 180)
 				(length 2.54)
 				(name "GND"
 					(effects
@@ -9366,7 +9276,7 @@
 						)
 					)
 				)
-				(number "8"
+				(number "6"
 					(effects
 						(font
 							(size 1 1)
@@ -9375,26 +9285,8 @@
 				)
 			)
 			(pin passive line
-				(at 5.08 -21.59 180)
+				(at -2.54 -13.97 90)
 				(length 2.54)
-				(name "GND"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-				(number "12"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-			)
-			(pin passive line
-				(at -2.54 -27.94 90)
-				(length 3.81)
 				(name "SHIELD"
 					(effects
 						(font
@@ -9411,7 +9303,7 @@
 				)
 			)
 		)
-	)
+		)
 	(symbol "TPD4E05U06DQA"
 		(pin_names
 			(offset 0.762)
@@ -16714,7 +16606,7 @@
 		)
 		(embedded_fonts no)
 	)
-	(symbol "USB_FLEX_SOLDER_6"
+	(symbol "USB_FLEX_SOLDER_4"
 		(pin_names
 			(offset 0.762)
 		)
@@ -16741,7 +16633,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "obc:USB_Flex_Solder_6"
+		(property "Footprint" "obc:USB_Flex_Solder_4"
 			(at 0 0 0)
 			(hide yes)
 			(effects
@@ -16761,7 +16653,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "Six-net solder overlap between the rigid USB board and the separate flex"
+		(property "Description" "Four-net solder overlap (VBUS, D+, D-, GND) between the rigid USB board and the separate flex"
 			(at 0 0 0)
 			(hide yes)
 			(effects
@@ -16771,7 +16663,212 @@
 				(justify left)
 			)
 		)
-		(symbol "USB_FLEX_SOLDER_6_0_1"
+		(symbol "USB_FLEX_SOLDER_4_0_1"
+			(rectangle
+				(start -7.62 6.35)
+				(end 2.54 -6.35)
+				(stroke
+					(width 0.254)
+					(type default)
+				)
+				(fill
+					(type background)
+				)
+			)
+		)
+		(symbol "USB_FLEX_SOLDER_4_1_1"
+			(pin passive line
+				(at 5.08 3.81 180)
+				(length 2.54)
+				(name "VBUS"
+					(effects
+						(font
+							(size 1 1)
+						)
+					)
+				)
+				(number "1"
+					(effects
+						(font
+							(size 1 1)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at 5.08 1.27 180)
+				(length 2.54)
+				(name "USB_DP"
+					(effects
+						(font
+							(size 1 1)
+						)
+					)
+				)
+				(number "2"
+					(effects
+						(font
+							(size 1 1)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at 5.08 -1.27 180)
+				(length 2.54)
+				(name "USB_DM"
+					(effects
+						(font
+							(size 1 1)
+						)
+					)
+				)
+				(number "3"
+					(effects
+						(font
+							(size 1 1)
+						)
+					)
+				)
+			)
+			(pin passive line
+				(at 5.08 -3.81 180)
+				(length 2.54)
+				(name "GND"
+					(effects
+						(font
+							(size 1 1)
+						)
+					)
+				)
+				(number "4"
+					(effects
+						(font
+							(size 1 1)
+						)
+					)
+				)
+			)
+		)
+	)
+	(symbol "USB_FLEX_TAIL_6"
+		(pin_names
+			(offset 0.762)
+		)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(property "Reference" "J"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "FH34SRJ CONTACT FINGERS"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" "obc:FPC_6_P0.5_FH34SRJ_Tail"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Datasheet" "https://www.hirose.com/en/product/p/CL0580-1236-1-50"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Description" "FPC contact fingers for the FH34SRJ-6S-0.5SH(50), no connector mounted on this board"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "MPN" ""
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Manufacturer" ""
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Current Rating" "0.5A/contact; 0.35A/contact when all contacts carry current"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "FPC Thickness" "0.30 +/-0.03mm at mating end"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Contact Side" "F.Cu in the flat pattern; the face toward the main board after folding"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "USB Input Limit" "0.5A maximum"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(symbol "USB_FLEX_TAIL_6_0_1"
 			(rectangle
 				(start -7.62 8.89)
 				(end 2.54 -8.89)
@@ -16784,11 +16881,11 @@
 				)
 			)
 		)
-		(symbol "USB_FLEX_SOLDER_6_1_1"
+		(symbol "USB_FLEX_TAIL_6_1_1"
 			(pin passive line
 				(at 5.08 6.35 180)
 				(length 2.54)
-				(name "GND"
+				(name "VBUS"
 					(effects
 						(font
 							(size 1 1)
@@ -16806,7 +16903,7 @@
 			(pin passive line
 				(at 5.08 3.81 180)
 				(length 2.54)
-				(name "CC1"
+				(name "VBUS"
 					(effects
 						(font
 							(size 1 1)
@@ -16860,7 +16957,7 @@
 			(pin passive line
 				(at 5.08 -3.81 180)
 				(length 2.54)
-				(name "CC2"
+				(name "GND"
 					(effects
 						(font
 							(size 1 1)
@@ -16878,7 +16975,7 @@
 			(pin passive line
 				(at 5.08 -6.35 180)
 				(length 2.54)
-				(name "VBUS"
+				(name "GND"
 					(effects
 						(font
 							(size 1 1)
@@ -16894,354 +16991,5 @@
 				)
 			)
 		)
-	)
-	(symbol "USB_FLEX_TAIL_12"
-		(pin_names
-			(offset 0.762)
 		)
-		(exclude_from_sim no)
-		(in_bom no)
-		(on_board yes)
-		(property "Reference" "J"
-			(at 0 0 0)
-			(hide yes)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Value" "FH12 CONTACT FINGERS"
-			(at 0 0 0)
-			(hide yes)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Footprint" "obc:FPC_12_P0.5_FH12_Tail"
-			(at 0 0 0)
-			(hide yes)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Datasheet" "https://www.hirose.com/en/product/p/CL0586-0704-0-55"
-			(at 0 0 0)
-			(hide yes)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Description" "FPC contact fingers for the FH12-12S-0.5SH(55), no connector mounted on this board"
-			(at 0 0 0)
-			(hide yes)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "MPN" ""
-			(at 0 0 0)
-			(hide yes)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Manufacturer" ""
-			(at 0 0 0)
-			(hide yes)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Current Rating" "0.5A/contact; use 70% rating for populated power contact bank"
-			(at 0 0 0)
-			(hide yes)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "FPC Thickness" "0.30 +/-0.05mm at mating end"
-			(at 0 0 0)
-			(hide yes)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Contact Side" "F.Cu in flat pattern; bottom contact after folding"
-			(at 0 0 0)
-			(hide yes)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "USB Input Limit" "1.2A max setting (1.32A with PMIC tolerance)"
-			(at 0 0 0)
-			(hide yes)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(symbol "USB_FLEX_TAIL_12_0_1"
-			(rectangle
-				(start -7.62 16.51)
-				(end 2.54 -24.13)
-				(stroke
-					(width 0.254)
-					(type default)
-				)
-				(fill
-					(type background)
-				)
-			)
-		)
-		(symbol "USB_FLEX_TAIL_12_1_1"
-			(pin passive line
-				(at 5.08 13.97 180)
-				(length 2.54)
-				(name "VBUS"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-				(number "2"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-			)
-			(pin passive line
-				(at 5.08 11.43 180)
-				(length 2.54)
-				(name "VBUS"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-				(number "3"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-			)
-			(pin passive line
-				(at 5.08 8.89 180)
-				(length 2.54)
-				(name "VBUS"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-				(number "10"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-			)
-			(pin passive line
-				(at 5.08 6.35 180)
-				(length 2.54)
-				(name "VBUS"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-				(number "11"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-			)
-			(pin passive line
-				(at 5.08 0 180)
-				(length 2.54)
-				(name "CC1"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-				(number "4"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-			)
-			(pin passive line
-				(at 5.08 -2.54 180)
-				(length 2.54)
-				(name "CC2"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-				(number "9"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-			)
-			(pin passive line
-				(at 5.08 -5.08 180)
-				(length 2.54)
-				(name "D+"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-				(number "6"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-			)
-			(pin passive line
-				(at 5.08 -7.62 180)
-				(length 2.54)
-				(name "D-"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-				(number "7"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-			)
-			(pin passive line
-				(at 5.08 -13.97 180)
-				(length 2.54)
-				(name "GND"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-				(number "1"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-			)
-			(pin passive line
-				(at 5.08 -16.51 180)
-				(length 2.54)
-				(name "GND"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-				(number "5"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-			)
-			(pin passive line
-				(at 5.08 -19.05 180)
-				(length 2.54)
-				(name "GND"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-				(number "8"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-			)
-			(pin passive line
-				(at 5.08 -21.59 180)
-				(length 2.54)
-				(name "GND"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-				(number "12"
-					(effects
-						(font
-							(size 1 1)
-						)
-					)
-				)
-			)
-		)
-	)
 )
