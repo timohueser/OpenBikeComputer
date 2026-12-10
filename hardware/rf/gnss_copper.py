@@ -8,9 +8,9 @@ the real board: `outside` checks it against the outline of the KiCad file and th
 Two layouts:
 - corner: the trace is folded into the bottom right corner, the part of the strip that is free
   on the board as it is.
-- long: the trace starts in the left corner beside the flex connector, passes the USB socket on
-  its inner side and ends in the right corner. The flex connector moves up and out, the GNSS
-  module leaves the strip, and the copper over the socket becomes an island.
+- long: the trace starts in the left corner below the flex connector, passes the USB socket on
+  its inner side and ends in the right corner. The flex connector sits on the back above the
+  strip, the GNSS module leaves the strip, and the copper over the socket becomes an island.
 
 An efficiency is the share of the power sent to the antenna that leaves the board as radiation.
 It is given without tuning parts, with the best parts that lose nothing, and with the best parts
@@ -23,7 +23,8 @@ wires of the flex are added by calculation, side by side, each with its part (`w
 
 `--device` puts the device around the board (`device.py`). The board then has the real outline,
 its openings and metal parts, with the layout's ground cut to the outline, and its material
-comes from the device's `fr4` option.
+comes from the device's `fr4` option. With `link=port` the flex's link at J3 is the second port,
+and `--usb-link` names its wires.
 """
 
 import argparse
@@ -122,11 +123,10 @@ def long(outline, width=1.0):
     sx0, sx1, s_top = SOCKET
     patch = (sx0, y0, sx1, s_top)
     ground = [(x0, DISPLAY_Y, x1, y1), (x0, SLOT_Y, CLEAR_X, DISPLAY_Y), patch,
-              (x0, s_top, -12.5, SLOT_Y)]    # the last: the flex connector, moved up and out
+              (x0, s_top, -12.5, SLOT_Y)]    # the last: the corner left of the antenna, poured as on the board
     low, cross, leg, feed = -28.9, -23.8, -11.3, -8.3
     points = [(leg, low), (sx0 - 1.3, low), (sx0 - 1.3, cross), (sx1 + 1.3, cross), (sx1 + 1.3, low), (15.2, low), (15.2, low + 5.0)]
-    return dict(ground=ground, patch=patch, edge=SLOT_Y, fine_x=x0, arm=trace(points, width, 0.0),
-                blocks={ref: height for ref, height in mb.BLOCKS.items() if ref != "U1"},
+    return dict(ground=ground, patch=patch, edge=SLOT_Y, fine_x=x0, arm=trace(points, width, 0.0), blocks=mb.BLOCKS,
                 ground_leg=(leg - 0.5, low, leg + 0.5, SLOT_Y), feed_leg=(feed - 0.4, low, feed + 0.4, SLOT_Y))
 
 
@@ -168,7 +168,10 @@ def build(fine, eps_r, layout, active=0, copper_s_m=COPPER_S_M, usb=False, pcb=N
                                 "y", float(active == 0), priority=5)]
 
     x_lines, z_lines = [x0], [mb.BACK]
-    if usb:
+    if chosen is not None and chosen["link"] == "port":
+        lx0, ly0, lx1, ly1 = device.LINK
+        ports.append(fdtd.AddLumpedPort(2, common.Z0, [lx0, ly0, device.UNDER], [lx1, ly1, mb.BACK], "z", float(active == 1), priority=5))
+    elif usb:
         metal_usb = csx.AddMetal("usb")
         metal_usb.AddBox([USB_BOARD[0], USB_BOARD[1], USB_Z], [USB_BOARD[2], USB_BOARD[3], USB_Z], priority=10)
         metal_usb.AddBox([SHELL[0], SHELL[1], USB_Z], [SHELL[2], SHELL[3], SHELL_Z], priority=10)
@@ -301,8 +304,8 @@ def main():
             sound = False
         if not sound:
             raise SystemExit(f"--usb-link {' '.join(wires)}: not a list of flex wires")
-    if args.device and wires is not None:
-        raise SystemExit("--device brings its own USB board; leave out --usb-link")
+    if args.device and (wires is not None) != (args.device["link"] == "port"):
+        raise SystemExit("--device brings its own USB board: --usb-link goes with link=port, and only with it")
     pcb = Board(mb.BOARD_FILE)
     outline = pcb.outline
     layout = LAYOUTS[args.layout](outline)

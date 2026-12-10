@@ -105,17 +105,21 @@ def mesh(fdtd, csx, f_lo, f_hi, antenna_metal, fine, fine_lines, hull_lines, mid
         grid.AddLine(axis, [lines[0] - air, lines[-1] + air])
         grid.SmoothMeshLines(axis, coarse, 1.3)
     # The solver leaves out a sheet or a wire that lies between grid lines, and the merging and
-    # smoothing above move lines: each flat side of a box of metal or of a lumped part goes onto
-    # the nearest line.
+    # smoothing above move lines: each flat side of a box of metal or of a lumped part, and each
+    # polygon of metal, goes onto the nearest line.
     lines = [np.array(grid.GetLines(axis)) for axis in "xyz"]
+    nearest = lambda axis, at: float(lines[axis][np.abs(lines[axis] - at).argmin()])
     for prop in csx.GetAllProperties():
         if isinstance(prop, (CSPropMetal, CSPropLumpedElement)):
-            for box in (p for p in prop.GetAllPrimitives() if p.GetTypeName() == "Box"):
-                start, stop = list(box.GetStart()), list(box.GetStop())
-                for axis in (a for a in range(3) if start[a] == stop[a]):
-                    start[axis] = stop[axis] = float(lines[axis][np.abs(lines[axis] - start[axis]).argmin()])
-                box.SetStart(start)
-                box.SetStop(stop)
+            for prim in prop.GetAllPrimitives():
+                if prim.GetTypeName() == "Box":
+                    start, stop = list(prim.GetStart()), list(prim.GetStop())
+                    for axis in (a for a in range(3) if start[a] == stop[a]):
+                        start[axis] = stop[axis] = nearest(axis, start[axis])
+                    prim.SetStart(start)
+                    prim.SetStop(stop)
+                elif prim.GetTypeName() == "Polygon":
+                    prim.SetElevation(nearest(prim.GetNormDir(), prim.GetElevation()))
     return grid
 
 
