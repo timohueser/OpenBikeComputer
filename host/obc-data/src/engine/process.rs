@@ -71,6 +71,9 @@ pub fn run(root: &Path, run: &Run, request: &Request, work: &Path, stop: &Atomic
     // Not `/tmp`, which can be a tmpfs, whose files take memory that no receipt counts.
     std::fs::create_dir_all(work).map_err(|e| format!("{}: {e}", work.display()))?;
     command.env("TMPDIR", work);
+    // Shared across input versions of this step, scoped to this store and emptied by its collection.
+    let cache = work.with_file_name(format!("cache-{}", crate::store::sha256_hex(request.step.as_bytes())));
+    command.env("OBC_DATA_STEP_CACHE", cache);
     // A step with worker processes sizes its pool from it.
     if let Some(memory) = request.memory_bytes {
         command.env("OBC_DATA_MEMORY_BYTES", memory.to_string());

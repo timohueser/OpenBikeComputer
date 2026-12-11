@@ -383,22 +383,25 @@ impl Planner {
         if on("snow") {
             steps.extend(snow::steps(inputs, store, (bounds, &requested), config.snow.seasons, &mut wanted)?);
         }
-        if on("trailview-features") {
+        let sea = if on("trailview-features") {
             osmium.map_err(Unplanned::Invalid)?;
-            steps.extend(trailview::features(root, inputs, store, bounds, &mut wanted)?);
-        }
-        steps.extend(trailview::layers(
-            root,
-            inputs,
-            store,
-            &on,
-            (bounds, &requested),
-            &config.trailview,
-            &mut wanted,
-        )?);
+            Some(snapshot(inputs, store, "water-polygons", Vec::new(), &mut wanted)?)
+        } else {
+            None
+        };
+        let mut layers =
+            trailview::layers(root, inputs, store, &on, (bounds, &requested), &config.trailview, &mut wanted)?;
         if on("trailview-canopy") {
-            steps.extend(trailview::canopy(inputs, store, (bounds, &requested), &mut wanted)?);
+            layers.extend(trailview::canopy(inputs, store, (bounds, &requested), &mut wanted)?);
         }
+        // The listing repeats after each fetch round. Build the stamp bundle only for the final list.
+        if !wanted.is_empty() {
+            return Err(Unplanned::NeedsFetch(wanted));
+        }
+        if let Some(sea) = sea {
+            steps.extend(trailview::features(root, bounds, sea)?);
+        }
+        steps.extend(layers);
         if on("route-facts") {
             let listed =
                 ["planner/trailview-canopy", "planner/snow"].map(|name| steps.iter().any(|step| step.name == name));
@@ -406,15 +409,10 @@ impl Planner {
         }
         steps.extend(routing::ways(bounds));
         grids::finish(&mut steps, region, name, bounds, &areas, origins);
-        match wanted.is_empty() {
-            true => {
-                let mut listed: Steps = steps.into();
-                listed.blocked.extend(content.blocked);
-                listed.block_dependents();
-                Ok(listed)
-            }
-            false => Err(Unplanned::NeedsFetch(wanted)),
-        }
+        let mut listed: Steps = steps.into();
+        listed.blocked.extend(content.blocked);
+        listed.block_dependents();
+        Ok(listed)
     }
 }
 
