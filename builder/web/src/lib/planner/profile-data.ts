@@ -20,11 +20,11 @@ export function profileSamples(line?: ProfileLine): readonly ProfileSample[] {
     return samples;
 }
 
-/** Whole hundreds of the height unit of the rider (`heightUnit()`) that hold every known height of the sample lists, in
- * metres; 0 to 100 of that unit without one. */
-export function heightRange(...lists: (readonly ProfileSample[])[]): { low: number; high: number } {
+/** Whole hundreds of the height unit of the rider (`heightUnit()`) that hold every known height of the samples, in metres;
+ * 0 to 100 of that unit without one. */
+export function heightRange(samples: readonly ProfileSample[]): { low: number; high: number } {
     let min = Infinity, max = -Infinity;
-    for (const list of lists) for (const { height } of list) if (height !== null) { min = Math.min(min, height); max = Math.max(max, height); }
+    for (const { height } of samples) if (height !== null) { min = Math.min(min, height); max = Math.max(max, height); }
     const step = 100 / heightIn(1);
     if (min === Infinity) return { low: 0, high: step };
     const low = Math.floor(min / step) * step;
@@ -32,8 +32,8 @@ export function heightRange(...lists: (readonly ProfileSample[])[]): { low: numb
 }
 
 /** SVG paths of a profile in a 1000 × 105 box between the heights `low` and `high`: one line, and the area below it, for
- * each run of known heights. The route spans `width` of the box. */
-export function profilePaths(samples: readonly ProfileSample[], low: number, high: number, width = 1): { line: string; area: string } {
+ * each run of known heights. */
+export function profilePaths(samples: readonly ProfileSample[], low: number, high: number): { line: string; area: string } {
     const runs: { line: string; area: string }[] = [];
     let path = '', first = 0, last = 0;
     function close() {
@@ -42,7 +42,7 @@ export function profilePaths(samples: readonly ProfileSample[], low: number, hig
     }
     for (const sample of samples) {
         if (sample.height === null) { close(); continue; }
-        last = sample.progress * width * 1000;
+        last = sample.progress * 1000;
         if (!path) first = last;
         path += `${path ? 'L' : 'M'}${last} ${105 - (sample.height - low) / (high - low) * 100}`;
     }

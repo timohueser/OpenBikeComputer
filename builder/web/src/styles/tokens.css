@@ -1,9 +1,7 @@
 @import "../../../../docs/assets/theme.css";
 
-/* The two routes of the compare screen, and the line of a ride on the map and on a plain ground. */
+/* The line of a ride on the map and on a plain ground. */
 :root {
-    --compare-a: var(--water);
-    --compare-b: #c8701f;
     --ride: #0b8f8b;
     /* The housing of the device as the pages draw it, the same in both looks. */
     --housing: #2f6350;
@@ -43,7 +41,6 @@
 
 :root[data-theme="dark"] {
     --link: var(--wood);
-    --compare-b: #e8964a;
     --ride: #3fd0c6;
     --connected: var(--housing-rim);
     --zone-1: #6f6c5f;

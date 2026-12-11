@@ -127,11 +127,6 @@ export class PlanSession {
     /** The shown line belongs to an earlier trip. */
     readonly stale = $derived(this.shown.trip !== (this.preview?.trip ?? this.trip));
 
-    /** The lines that `findLines` found by routing key, or the message of a failed calculation. */
-    foundLines = $state.raw<Record<string, RoutingLine | string>>({});
-    private linesRequest?: AbortController;
-    private wantedLines = new Set<string>();
-
     private readonly legs = new LegCache();
     private library?: Library;
     // The calculation in flight, or the one that failed, so a label edit neither restarts nor clears it.
@@ -183,7 +178,6 @@ export class PlanSession {
         this.stopFollowing();
         this.cancelPreview();
         this.request?.abort.abort();
-        this.linesRequest?.abort();
     }
 
     /** Calculates the line of any plan with the leg cache of the session, such as a route of the catalog. */
@@ -235,28 +229,6 @@ export class PlanSession {
         const named = { ...this.trip, points: this.trip.points.map(p => p.id === id ? { ...p, label } : p) };
         this.show(this.history.map((step, i) => i === this.at ? { ...step, trip: named } : step), this.at);
         if (this.changed) this.keepDraft();
-    }
-
-    /** Calculates the lines of `trips` that `foundLines` has not, and with `retry` the failed ones. One request runs at a
-     * time; when it answers, the lines of trips that the last call did not name are dropped. */
-    findLines(trips: Trip[], retry = false): void {
-        const wanted = new Map(trips.map(trip => [routingKey(trip), trip] as const));
-        this.wantedLines = new Set(wanted.keys());
-        const missing = [...wanted].filter(([key]) => this.foundLines[key] === undefined || (retry && typeof this.foundLines[key] === 'string'));
-        if (!missing.length || this.linesRequest) return;
-        const abort = this.linesRequest = new AbortController();
-        void (async () => {
-            // One trip after the other, so that a later trip finds the shared legs in the cache.
-            const found: (readonly [string, RoutingLine | string])[] = [];
-            for (const [key, trip] of missing) found.push(await (this.lines.get(key) ? Promise.resolve(this.lines.get(key)!) : this.calculate(trip, abort.signal)).then(
-                line => [key, line] as const, error => [key, error instanceof Error ? error.message : 'Routing is unavailable.'] as const));
-            return found;
-        })().then(found => {
-            if (abort.signal.aborted) return;
-            this.linesRequest = undefined;
-            const lines: Record<string, RoutingLine | string> = { ...this.foundLines, ...Object.fromEntries(found) };
-            this.foundLines = Object.fromEntries(Object.entries(lines).filter(([key]) => this.wantedLines.has(key)));
-        });
     }
 
     retry(): void {

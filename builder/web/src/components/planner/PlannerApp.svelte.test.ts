@@ -21,8 +21,6 @@ const stored = new Map<string, string>();
 let savedPlan: Plan | undefined;
 // The renames that the page asked for, as [id, name].
 const renamed: [string, string][] = [];
-// The other routes of the library.
-let others: Plan[] = [];
 const storedPlan = (): Plan => ({ ...newPlan(emptyTrip()), id: 'stored', trip: JSON.parse(stored.get('trip')!) });
 /** The open state of the trip that the page wrote last: its draft, else the stored route. */
 const written = () => stored.get('draft') ?? stored.get('trip');
@@ -31,8 +29,8 @@ vi.mock('../../lib/library/store', () => ({
     OUTDATED: 'OutdatedError',
     Library: class {
         async state() { return stored.has('trip') ? 'stored' : null; }
-        async route(id: string) { return others.find(plan => plan.id === id) ?? storedPlan(); }
-        async routes() { return [...savedPlan ? [savedPlan] : stored.has('trip') ? [storedPlan()] : [], ...others]; }
+        async route() { return storedPlan(); }
+        async routes() { return [...savedPlan ? [savedPlan] : stored.has('trip') ? [storedPlan()] : []]; }
         async unreadableRoutes() { return []; }
         async saveRoute(plan: Plan) {
             stored.set('trip', JSON.stringify(plan.trip));
@@ -61,7 +59,6 @@ beforeEach(() => {
     // happy-dom has no popover API, which the menu "More" uses.
     HTMLElement.prototype.showPopover ??= () => {};
     savedPlan = undefined;
-    others = [];
     renamed.length = 0;
     vi.stubGlobal('confirm', vi.fn(() => true));
     const trip = testTrip();
@@ -817,24 +814,6 @@ describe('planner app transitions', () => {
         await vi.waitFor(() => expect(document.querySelector('.night-seam')).toBeNull());
         await setRidingDays(4);
         expect(document.querySelector('.night-seam')).toBeNull();
-    });
-
-    it('compares two saved routes with a start and a finish, and opens one in the planner', async () => {
-        const start = { ...testTrip(), points: testTrip().points.filter(point => point.kind === 'start') };
-        others = [{ ...newPlan({ ...testTrip(), days: 4 }, 'Coast'), id: 'coast' },
-            { ...newPlan(start, 'Only a start'), id: 'start', updatedAt: Date.now() + 60_000 }];
-        await startApp();
-        button('More').click(); await tick();
-        button('Compare routes…').click();
-        await vi.waitFor(() => expect(document.querySelectorAll('.compare .head .totals')).toHaveLength(2));
-        expect([...document.querySelectorAll('.compare .head .name strong')].map(name => name.textContent)).not.toContain('Only a start');
-        expect(document.querySelector('.compare .head .name strong')?.textContent).not.toBe('Coast');
-        expect(document.querySelector('.trip-bar')).toBeNull();
-        expect(document.activeElement?.textContent).toBe('Planner');
-        button('Open in planner').click();
-        await vi.waitFor(() => expect(document.querySelector('.trip-bar h1')?.textContent).toBe('Coast'));
-        expect(document.querySelector('.compare')).toBeNull();
-        expect(document.activeElement).toBe(document.querySelector('.trip-bar .menu > button'));
     });
 
     it('offers no night that adds a day', async () => {
