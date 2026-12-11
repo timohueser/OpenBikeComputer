@@ -5,7 +5,7 @@
     import { flagsOf, type Flags } from "../../lib/data/flags";
     import { CliQuery } from "../../lib/data/query.svelte";
     import { bakeAt, bakeHash, bakeOf, offeredDay, ROAD_DATA, served, type BakeRoute } from "../../lib/data/screens";
-    import { list, PLACES, type Status } from "../../lib/data/shapes";
+    import { list, type Status } from "../../lib/data/shapes";
     import type { SourceRow } from "../../lib/data/sources";
     import BakeArea from "./BakeArea.svelte";
     import BakeContents from "./BakeContents.svelte";
@@ -26,8 +26,8 @@
     });
 
     const route = $derived(bakeAt(hash));
-    const destinations = $derived(status?.targets.filter((at) => PLACES[at.target]) ?? []);
-    const target = $derived(destinations.find((at) => at.target === route.to) ?? null);
+    // The page bakes this computer only; production gets a release of it by a publish.
+    const target = $derived(status?.targets.find((at) => at.target === "local") ?? null);
     const machine = $derived(status?.machine.name ?? "this machine");
     const go = (next: Partial<BakeRoute>) => (location.hash = bakeHash({ ...route, ...next }));
 
@@ -51,7 +51,7 @@
         route.area ? (route.area.flag === "--box" ? "A box on the map" : nameOf(route.area.value, areas.output)) : "",
     );
     const chosen = $derived(CONTENTS.filter((content) => route.on.includes(content.id)).map((content) => content.title));
-    // Another run holds the lock of the destination: its bake shows here.
+    // Another run holds the lock of this computer: its bake shows here.
     const busy = $derived(target?.lock && !target.lock.ended ? target.lock.run : null);
 
     // A choice moves the focus to the next step, which opens in its place.
@@ -64,15 +64,13 @@
     function chooseContents(on: string[]) {
         go({ on, plan: null, run: null });
     }
-    // An update of only some layers reads the road data day that the destination serves. The
-    // offered day never goes back from the one that the destination serves.
+    // An update of only some layers reads the road data day that this computer serves. The offered
+    // day never goes back from the one that it serves.
     const servedDay = $derived(target?.sources.find(({ source }) => source === ROAD_DATA)?.version);
     const offered = $derived([offeredDay(new Date()), servedDay ?? ""].sort().at(-1)!);
     const day = $derived(route.only ? null : (route.day ?? offered));
-    // Production keeps the terrain and the 3D view when it takes new road data for the area that it
-    // serves; a TrailView run bakes them again. `null` hides the choice: no planner card is on.
-    const servesArea = $derived(!!target && served(target).some(([flag, value]) => flag === route.area?.flag && value === route.area?.value));
-    const keep = $derived(route.on.some((id) => id !== "device") ? !route.only && (route.keep ?? (target?.kind === "r2" && servesArea)) : null);
+    // Whether the terrain and the 3D view stay as baked. `null` hides the choice: no planner card is on.
+    const keep = $derived(route.on.some((id) => id !== "device") ? !route.only && (route.keep ?? false) : null);
     const extra = $derived<Flags>([
         ...(route.only ? [["--only", route.only] as [string, string]] : []),
         ...(route.refresh ? [["--refresh", route.refresh] as [string, string]] : []),
@@ -83,7 +81,7 @@
     function fromRun(args: string[]) {
         if (route.area) return;
         const flags = [...(target ? served(target) : []), ...flagsOf(args)];
-        history.replaceState(null, "", bakeHash({ ...bakeOf(route.to, flags), keep: args.includes("--keep"), plan: route.plan, run: route.run }));
+        history.replaceState(null, "", bakeHash({ ...bakeOf(flags), keep: args.includes("--keep"), plan: route.plan, run: route.run }));
         dispatchEvent(new HashChangeEvent("hashchange"));
     }
     function reopen(at: "area" | "contents") {
@@ -94,18 +92,7 @@
 
 <div class="title">
     <h1>Bake</h1>
-    <div class="segmented" role="radiogroup" aria-label="Bake for">
-        {#each destinations as at (at.target)}
-            <button
-                type="button"
-                role="radio"
-                aria-checked={at.target === route.to}
-                disabled={!!route.run}
-                onclick={() => go({ to: at.target, plan: null, run: null })}>{PLACES[at.target]}</button
-            >
-        {/each}
-    </div>
-    <span class="soft">{target ? (target.kind === "r2" ? "the R2 bucket that riders read" : `a folder on ${machine}`) : ""}</span>
+    <span class="soft">on this computer</span>
 </div>
 
 {#if areas.error}<Failure error={areas.error} />{/if}
@@ -142,7 +129,7 @@
                 chosen={route.area}
                 keep
                 served={target?.area?.boxes ?? []}
-                serving={target?.region ? `${target.region === "box" ? "the box" : nameOf(target.region, areas.output)} on ${PLACES[target.target]?.toLowerCase()}` : null}
+                serving={target?.region ? `${target.region === "box" ? "the box" : nameOf(target.region, areas.output)} on this computer` : null}
                 choose={chooseArea}
             />
         {/if}
@@ -151,14 +138,13 @@
         {@render header("contents", 2, "Contents", list(chosen), () => reopen("contents"))}
         {#if step === "contents" && route.area}
             <BakeContents
-                to={route.to}
                 area={route.area}
                 {bounds}
                 {countries}
                 on={route.on}
                 {extra}
                 {day}
-                serves={target && servedDay ? `${PLACES[target.target]} serves the road data of ${servedDay}.` : null}
+                serves={target && servedDay ? `This computer serves the road data of ${servedDay}.` : null}
                 changeDay={(day) => go({ day, plan: null, run: null })}
                 {keep}
                 changeKeep={(keep) => go({ keep, plan: null, run: null })}

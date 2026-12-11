@@ -587,7 +587,7 @@ pub fn publish(
     let missing: BTreeSet<String> = target.missing_release(&sizes, &brotli)?.into_iter().collect();
     let mut upload = Vec::new();
     for file in files.into_values().filter(|file| missing.contains(&file.key)) {
-        let path = store.object(&file.sha256);
+        let path = store.ensure(&file.sha256)?;
         if hash_file(&path)? != (file.sha256.clone(), file.size) {
             return Err(format!("{} holds other bytes than {}; nothing changed", path.display(), file.key));
         }

@@ -32,7 +32,7 @@
     const router = $derived(releases ? new CliQuery<Router>(["router", name]) : null);
     $effect(() => void router?.refresh());
     // The root of an R2 bucket, prod: the target that the follower and the tiles Worker serve, as the
-    // review of `update` judges it. What publishing and the deploys need, and what its services run.
+    // review of `publish` judges it. What publishing and the deploys need, and what its services run.
     const root = $derived(r2 && !!target && new URL(target.at).pathname === "/");
     const deployed = $derived(root ? new CliQuery<Deployed>(["deploy"]) : null);
     $effect(() => void deployed?.refresh());
@@ -45,7 +45,7 @@
     const osm = $derived(target?.sources.find(({ source }) => source === "geofabrik-extracts" || source === "osm-planet")?.version);
     // A ticked layer bakes again, also when it is up to date: `--only`.
     let ticked = $state<string[]>([]);
-    const bake = $derived(target ? bakeOf(name, served(target)) : null);
+    const bake = $derived(target && name === "local" ? bakeOf(served(target)) : null);
 
     // The coverage: the leaves of one tiled layer, coloured by state, inside the boxes of the area.
     const tiled = $derived(target?.layers?.filter((layer) => layer.leaves.length) ?? []);
@@ -124,7 +124,7 @@
     {:else if lock?.ended}
         <p class="missing">Run {lock.run} ended without freeing the lock of {name}. Free it in a terminal: <code>{command(["unlock", name])}</code> <a href="#/runs/{lock.run}">Open the run</a></p>
     {:else if lock}
-        <p class="running">Run {lock.run} changes {name} now; an update or a roll back can start when it ends. <a href="#/runs/{lock.run}">Follow it</a></p>
+        <p class="running">Run {lock.run} changes {name} now; {r2 ? "a publish" : "an update"} or a roll back can start when it ends. <a href="#/runs/{lock.run}">Follow it</a></p>
     {/if}
 
     {#if target.layers}
@@ -150,10 +150,10 @@
     <div class="grid">
         <section class="card" aria-labelledby="layers">
             <h2 id="layers">Layers{target.region ? ` of ${target.region}` : ""}</h2>
-            <p class="soft">Tick a layer to bake it again, also when it is up to date.</p>
+            {#if bake}<p class="soft">Tick a layer to bake it again, also when it is up to date.</p>{/if}
             {#each target.layers ?? [] as layer (layer.layer)}
                 <label class="layer">
-                    <input type="checkbox" bind:group={ticked} value={layer.layer} disabled={layer.state === "off"} />
+                    {#if bake}<input type="checkbox" bind:group={ticked} value={layer.layer} disabled={layer.state === "off"} />{/if}
                     <span class={layer.state} aria-hidden="true">{LAYER_MARK[layer.state]}</span>
                     <span class="name">
                         <b>{layer.layer}</b><span class={layer.state === "ok" ? "soft" : layer.state}>{layerText(layer)}</span>
@@ -178,9 +178,9 @@
                     <p>Each layer is up to date.</p>
                 {/if}
                 {#if target.drift.length}<p class="missing">These keys differ from the serving release: {target.drift.join(", ")}</p>{/if}
-                {#if unpublishable}
-                    <p class="missing">Publishing needs {unpublishable.name}: {unpublishable.fix}</p>
-                    <span class="primary locked" aria-disabled="true">Bake {name}</span>
+                {#if r2}
+                    {#if unpublishable}<p class="missing">Publishing needs {unpublishable.name}: {unpublishable.fix}</p>{/if}
+                    <p>{name} gets the release of this computer by a publish, in a terminal: <code>{command(["publish", name, "--dry-run"])}</code></p>
                 {:else if locked}
                     <span class="primary locked" aria-disabled="true">Bake {name}: locked</span>
                 {:else if bake}

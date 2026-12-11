@@ -181,9 +181,12 @@ pub fn overview(
         Ok(found) => Ok(found.as_ref().map(|(_, areas)| areas)),
         Err(error) => Err(error.clone()),
     };
-    let targets = targets
-        .iter()
-        .map(|(name, target)| state(root, &store, &http, (products, producers), (&sources, &index), name, target));
+    // What a publish to an R2 target gives: the release of this computer.
+    let given = targets.get(super::publish_cli::FROM).and_then(|target| release::serving(target).ok().flatten());
+    let given = given.map(|(given, _)| given.serving.id);
+    let targets = targets.iter().map(|(name, target)| {
+        state(root, &store, &http, (products, producers), (&sources, &index), (name, target), given.as_deref())
+    });
     let limits = Limits::machine();
     let free = crate::store::free_bytes(store.root())?.map(|(_, free)| free);
     let name = crate::machine();
@@ -283,8 +286,8 @@ fn state(
     http: &Http,
     (products, producers): (&[&dyn Product], &[&dyn Prepared]),
     (sources, index): (&[Source], Index),
-    name: &str,
-    target: &Target,
+    (name, target): (&str, &Target),
+    given: Option<&str>,
 ) -> TargetState {
     let (kind, at) = match target {
         Target::Dir(dir) => ("dir", dir.display().to_string()),
@@ -312,10 +315,13 @@ fn state(
         fix: None,
         next: None,
     };
-    // An R2 target serves riders: its update starts from a review that the owner approves.
-    let update = match kind {
-        "dir" => format!("obc data update {name}"),
-        _ => format!("obc data update {name} --dry-run"),
+    // An R2 target changes only by a publish of what this computer serves, from a review that the
+    // owner approves: one is due when this computer serves a release that the target neither serves
+    // nor keeps as its rollback.
+    let r2 = matches!(target, Target::R2(_));
+    let (first, update) = match r2 {
+        false => (format!("obc data update {name} --region ID"), format!("obc data update {name}")),
+        true => (format!("obc data publish {name} --dry-run"), format!("obc data publish {name} --dry-run")),
     };
     match lock::holder(target) {
         Ok(holder) => state.lock = holder.map(|holder| Lock::of(store, holder)),
@@ -323,10 +329,12 @@ fn state(
     }
     let judged = (|| -> Result<(), Error> {
         let Some(bytes) = target.get(SERVING)? else {
-            state.next = Some(format!("{update} --region ID"));
+            state.next = Some(first);
             return Ok(());
         };
         let serving: Serving = serde_json::from_slice(&bytes).map_err(|e| format!("{SERVING}: {e}"))?;
+        let published = |id: &str| serving.serving.id == id || serving.rollback.as_ref().is_some_and(|r| r.id == id);
+        let due = given.is_some_and(|given| !published(given));
         let release = super::update_cli::read(name, target, &serving.serving.id)?;
         let files = release.load(release::in_store(&store.reading(target)))?;
         (state.release, state.region) = (Some(serving), Some(release.settings.region.clone()));
@@ -373,16 +381,20 @@ fn state(
         let newer = freshness::newer(store, http, &sources, &inputs.requests.borrow(), &inputs.serving);
         let outputs = files.outputs.into_iter().map(|output| (output.step.clone(), output)).collect();
         let layers = crate::engine::state::state(store, &listed.steps, &Environment { release: outputs, newer })?;
-        let stale = layers.iter().any(|layer| layer.state == Verdict::Stale);
-        state.next = (stale || !state.drift.is_empty()).then(|| update.clone());
+        let due = if r2 { due } else { layers.iter().any(|layer| layer.state == Verdict::Stale) };
+        state.next = (due || !state.drift.is_empty()).then(|| update.clone());
         state.layers = Some(layers);
         Ok(())
     })();
     if let Err(error) = judged {
         (state.error, state.fix) = (Some(error.message), Some(error.fix));
     }
-    if let Some(Lock { holder, died: false, .. }) = &state.lock {
-        state.next = Some(format!("wait for run {} of `{}` to end", holder.run, holder.machine));
+    match &state.lock {
+        Some(Lock { holder, ended: false, .. }) => {
+            state.next = Some(format!("wait for run {} of `{}` to end", holder.run, holder.machine))
+        }
+        Some(Lock { died: false, .. }) => state.next = Some(format!("obc data unlock {name}")),
+        _ => {}
     }
     state
 }

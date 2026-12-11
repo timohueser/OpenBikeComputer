@@ -46,9 +46,8 @@
     });
     const review = $derived(view?.state === "ok" ? (view.review as Review | null) : null);
     const formats = $derived(review?.layers.filter((layer) => layer.format) ?? []);
-    let accepted = $state(false);
-    const blocked = $derived(!review || !!review.machine.refusals.length || (formats.length > 0 && !accepted) || !!(target.lock && !target.lock.ended));
-    const start = $derived(review ? [...review.args, ...(target.kind === "r2" ? ["--yes"] : [])] : []);
+    const blocked = $derived(!review || !!review.machine.refusals.length || !!(target.lock && !target.lock.ended));
+    const start = $derived(review?.args ?? []);
 
     const use = (id: string) => sources.find((source) => source.id === id)?.use ?? "";
     /** One row for each source version; a source fetched per tile or area counts its params. */
@@ -72,8 +71,7 @@
         const old = layer.steps.flatMap((step) => reused.get(step) ?? []);
         if (!old.length) return "build";
         const built = old.map((build) => build.built ?? "").sort().at(-1)!.slice(0, 10);
-        const upload = old.reduce((total, build) => total + (build.estimate?.client_bytes ?? 0), 0);
-        const reuse = `(built ${built}${target.kind === "r2" ? `, ${size(upload)} to upload` : ""})`;
+        const reuse = `(built ${built})`;
         return old.length === layer.steps.length ? `reuse ${reuse}` : `build ${layer.steps.length - old.length} · reuse ${old.length} ${reuse}`;
     }
     const PRODUCTS: Record<string, string> = { device: "Bike computer", planner: "Planner" };
@@ -122,8 +120,7 @@
                 review.bakes.length
                     ? "time unknown"
                     : `${unknown ? "at least " : "about "}${span(review.cost.wall_ms)}`}){/if}
-        · reuses {review.reused.length} from earlier bakes · downloads {downloads.length || review.downloads.files ? size(downloadBytes) : "nothing new"}{#if target.kind === "r2"}
-            · uploads {size(review.cost.upload_bytes)}{/if}
+        · reuses {review.reused.length} from earlier bakes · downloads {downloads.length || review.downloads.files ? size(downloadBytes) : "nothing new"}
         {#if unknown}<span class="soft">· {unknown} of {review.bakes.length} steps never ran here</span>{/if}
         {#if review.cost.unknown.guess.length}<span class="soft">· {review.cost.unknown.guess.length} guessed from other options</span>{/if}
     </p>
@@ -151,7 +148,6 @@
     </dl>
 
     {#each review.notes as note (note.text)}<ReviewNote {note} region={review.settings.region} tone="stale" />{/each}
-    {#each review.services as problem (problem)}<p class="missing">✗ {problem} <a href="#/{target.target}">Open the services of {target.target}</a></p>{/each}
     {#if review.machine.refusals.length}<p class="missing">{machine} cannot bake this: {review.machine.refusals.join("; ")}</p>{/if}
 
     {#if downloads.length}
@@ -195,20 +191,17 @@
                 </div>
             {/each}
         </div>
-        <p class="soft">Keeps {review.kept} outputs of what {target.kind === "r2" ? "production" : "this computer"} serves now.</p>
+        <p class="soft">Keeps {review.kept} outputs of what this computer serves now.</p>
         {#if kept.length}<p>Stays as baked: {kept.join(", ")}. {kept.length === 1 ? "It keeps the road data of its" : "They keep the road data of their"} last bake.</p>{/if}
     </section>
 
     {#if formats.length}
-        <label class="gate warn">
-            <input type="checkbox" bind:checked={accepted} />
-            {list(formats.map((layer) => layer.layer))} change format: apps that read the old format get no new data until they update.
-        </label>
+        <p class="stale">{list(formats.map((layer) => `${layer.layer} (${layer.format?.from} → ${layer.format?.to})`))} change format: the publish to production asks about it.</p>
     {/if}
     {#if target.lock && !target.lock.ended}<p class="missing">Another bake runs now. Start when it ends.</p>{/if}
 
     <Action
-        label={target.kind === "r2" ? `Bake on ${machine} and publish to production` : `Bake on ${machine}`}
+        label={`Bake on ${machine}`}
         args={start}
         primary
         folded
@@ -280,11 +273,5 @@
     .makes ul {
         margin: 4px 0 0;
         padding-left: 18px;
-    }
-    .gate {
-        display: flex;
-        align-items: flex-start;
-        gap: 12px;
-        padding: 12px 16px;
     }
 </style>

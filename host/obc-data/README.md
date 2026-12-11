@@ -16,7 +16,7 @@ Install CMake to read the Bulgarian soil survey's RAR archive.
 `data/targets.toml` names the targets: `local` (this computer) and `tune-1` and `tune-2` (the tune's
 slots) are folders beside the store, and `prod` the public bucket. The folders have
 `device = false`: a release there may hold the planner alone, as a TrailView tune box does. `prod`
-needs both. An update or a rollback of `prod` needs the `OBC_R2_*` variables and rclone. The
+needs both. A publish or a rollback of `prod` needs the `OBC_R2_*` variables and rclone. The
 settings of a target (region, parts, refresh policies) are in the release that it serves; they
 need no commit.
 
@@ -62,8 +62,8 @@ Put other secrets, such as the R2 key, in `credentials.env`, never in `tools/obc
 | `obc data update local --source geofabrik-extracts@2026-12-01` | Bake the road data of that day in every area: Geofabrik keeps the days of about the last month and the first of each month |
 | `obc data update local --only LAYER` | Bake a layer again after a code change with the same version |
 | `obc data update local --keep planner/terrain,planner/trailview-features` | Keep these layers as the target serves them; the other layers take the new road data |
-| `obc data update prod --dry-run` | Review an update of `prod`; the owner approves its id |
-| `obc data update prod --expect ID` | Publish the approved review to riders; asks, or `--yes` without a terminal. It waits up to 24 h until the follower serves the release |
+| `obc data publish prod --dry-run` | Review a publish to `prod` of what `local` serves; the owner approves its id |
+| `obc data publish prod --expect ID` | Publish the approved review to riders; asks, or `--yes` without a terminal. It waits up to 24 h until the follower serves the release |
 | `obc data rollback local` | Serve the rollback release again; a second rollback undoes it |
 | `obc data source refresh natural-earth` | Move a `digest` source to upstream's newest version |
 | `obc data source prepare ID --dry-run` | Review a prepare; the owner approves its id |

@@ -4,7 +4,7 @@
     import { fill, RULES, sizeOf, STATUSES, statusNote, whereOf } from "../../lib/data/holding";
     import type { CliQuery } from "../../lib/data/query.svelte";
     import { bakeHash, bakeOf, prepareHash, served } from "../../lib/data/screens";
-    import { list, PLACES, size, type Status } from "../../lib/data/shapes";
+    import { list, size, type Status } from "../../lib/data/shapes";
     import {
         COVERAGE,
         coverage,
@@ -155,12 +155,12 @@
                 {:else}
                     <span class="soft">Its release reads none of it.</span>
                 {/each}
-                {#if PLACES[name]}<form
+                {#if name === "local"}<form
                     class="title"
                     onsubmit={(event) => {
                         event.preventDefault();
                         const at = status.output?.targets.find((at) => at.target === name);
-                        location.hash = bakeHash({ ...bakeOf(name, at ? served(at) : []), refresh: `${row.id}=${policyOf(days[name])}` });
+                        location.hash = bakeHash({ ...bakeOf(at ? served(at) : []), refresh: `${row.id}=${policyOf(days[name])}` });
                     }}
                 >
                     <label>Every {policy(target.refresh)} · new <input bind:value={days[name]} placeholder="30 or manual" /></label>

@@ -298,8 +298,8 @@ mod tests {
 
     use super::*;
     use crate::cli::{
-        copy_cli, deploy_cli, overview, prepare_cli, r2_cli, rollback_cli, router_cli, runs_cli, serve_cli, setup_cli,
-        unlock_cli, update_cli,
+        copy_cli, deploy_cli, overview, prepare_cli, publish_cli, r2_cli, rollback_cli, router_cli, runs_cli,
+        serve_cli, setup_cli, unlock_cli, update_cli,
     };
     use crate::engine::runs::{Status, View};
 
@@ -312,6 +312,8 @@ mod tests {
             schema("`obc data`", generator.subschema_for::<overview::Overview>()),
             schema("`update`", generator.subschema_for::<update_cli::Started>()),
             schema("`update --dry-run`", generator.subschema_for::<update_cli::Review>()),
+            schema("`publish`", generator.subschema_for::<update_cli::Started>()),
+            schema("`publish --dry-run`", generator.subschema_for::<publish_cli::PublishReview>()),
             schema("`rollback`", generator.subschema_for::<rollback_cli::RolledBack>()),
             schema("`router`", generator.subschema_for::<router_cli::Router>()),
             schema("`unlock`", generator.subschema_for::<unlock_cli::Unlocked>()),

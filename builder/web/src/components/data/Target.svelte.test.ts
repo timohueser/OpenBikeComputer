@@ -61,10 +61,10 @@ it("the update opens the Bake screen with the area and the parts of the target, 
     }
 });
 
-it("a live run locks the update and the rollback, and only a confirm posts --yes", async () => {
+it("prod gets a publish, a live run locks its rollback, and only a confirm posts --yes", async () => {
     const posted = server();
     const live = screen("#/prod", true);
-    expect(document.body.textContent).toContain("Bake prod: locked");
+    expect(document.body.textContent).toContain("obc data publish prod --dry-run");
     expect(button("Roll back to 2c91…").disabled).toBe(true);
     expect(document.querySelector('a[href="#/runs/2026-10-12-093112"]')?.textContent).toBe("Follow it");
     await unmount(live.screen);

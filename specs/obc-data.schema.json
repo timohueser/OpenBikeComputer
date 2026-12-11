@@ -392,6 +392,46 @@
         }
       ]
     },
+    "Change": {
+      "properties": {
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "Change2": {
+      "properties": {
+        "from": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "to": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
     "Check": {
       "description": "One thing that an action needs.",
       "properties": {
@@ -794,7 +834,7 @@
           "type": "string"
         },
         "publish": {
-          "description": "What `update prod` and the delete of its old data need on this machine.",
+          "description": "What `publish prod` and the delete of its old data need on this machine.",
           "items": {
             "$ref": "#/$defs/Check"
           },
@@ -1204,6 +1244,27 @@
       "required": [
         "reader",
         "effect"
+      ],
+      "type": "object"
+    },
+    "Gained": {
+      "properties": {
+        "gained": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "lost": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "gained",
+        "lost"
       ],
       "type": "object"
     },
@@ -1668,6 +1729,34 @@
         "drops",
         "dropped_leaves",
         "readers",
+        "format"
+      ],
+      "type": "object"
+    },
+    "LayerMove": {
+      "description": "A layer that the publish changes.",
+      "properties": {
+        "change": {
+          "$ref": "#/$defs/Moved"
+        },
+        "format": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Change2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The format of the target and of the release, when it changes. Old readers keep what they\nhave and get no new data until they update."
+        },
+        "layer": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "layer",
+        "change",
         "format"
       ],
       "type": "object"
@@ -2137,6 +2226,26 @@
         "time"
       ],
       "type": "object"
+    },
+    "Moved": {
+      "oneOf": [
+        {
+          "enum": [
+            "changed"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "new",
+          "description": "The target has no output of the layer.",
+          "type": "string"
+        },
+        {
+          "const": "gone",
+          "description": "The release has no output of the layer.",
+          "type": "string"
+        }
+      ]
     },
     "Need": {
       "description": "What a bake of a region still needs of a source or a layer, from the least to the most.",
@@ -2755,6 +2864,95 @@
       ],
       "type": "object"
     },
+    "PublishReview": {
+      "description": "The review of a publish.",
+      "properties": {
+        "after": {
+          "$ref": "#/$defs/AfterUpdate"
+        },
+        "area": {
+          "$ref": "#/$defs/Change",
+          "description": "The name of the region of the target now, `null` while it serves nothing, and of the release;\nits id when the registry has no such region."
+        },
+        "args": {
+          "description": "The arguments after `obc data` that start the publish of this review.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "countries": {
+          "$ref": "#/$defs/Gained",
+          "description": "The countries that the regions name, which riders gain and lose."
+        },
+        "id": {
+          "description": "The first 12 hex digits of the SHA-256 of the canonical JSON of the target, the tag of its\n`release.json` and the release.",
+          "type": "string"
+        },
+        "layers": {
+          "description": "Each layer of either release that the publish changes for riders, in byte order.",
+          "items": {
+            "$ref": "#/$defs/LayerMove"
+          },
+          "type": "array"
+        },
+        "refusals": {
+          "description": "What the target needs and the release lacks. The publish refuses while there is any.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "release": {
+          "description": "The release that `local` serves: what the target serves after the publish.",
+          "type": "string"
+        },
+        "services": {
+          "description": "For `prod`, asked only with `--dry-run`: why its follower or its tiles Worker cannot serve the\nrelease, each with its fix.\nThe publish waits at router-ready for a follower, and refuses a tiles Worker that cannot read\nthe grid of the release.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "serving": {
+          "description": "The release that the target serves now; `null` while it serves nothing.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sources": {
+          "description": "Each source whose versions differ between the two releases, in byte order.",
+          "items": {
+            "$ref": "#/$defs/SourceMove2"
+          },
+          "type": "array"
+        },
+        "target": {
+          "type": "string"
+        },
+        "upload": {
+          "$ref": "#/$defs/Upload",
+          "description": "The keys of the release that the target lacks, the manifest among them, and their size."
+        }
+      },
+      "required": [
+        "id",
+        "target",
+        "release",
+        "serving",
+        "area",
+        "countries",
+        "layers",
+        "sources",
+        "upload",
+        "refusals",
+        "services",
+        "after",
+        "args"
+      ],
+      "type": "object"
+    },
     "Readiness": {
       "oneOf": [
         {
@@ -3173,13 +3371,6 @@
           },
           "type": "array"
         },
-        "services": {
-          "description": "For `prod`: why its follower or its tiles Worker cannot serve the release, each with its\nfix. The update waits at router-ready for a follower, and refuses a tiles Worker that cannot\nread the grid of the release.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
         "settings": {
           "$ref": "#/$defs/Settings"
         },
@@ -3212,8 +3403,7 @@
         "after",
         "args",
         "optional",
-        "notes",
-        "services"
+        "notes"
       ],
       "type": "object"
     },
@@ -3852,6 +4042,32 @@
       "required": [
         "source",
         "params",
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "SourceMove2": {
+      "properties": {
+        "from": {
+          "description": "The versions that the target's release reads, sorted; empty while it reads none.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "source": {
+          "type": "string"
+        },
+        "to": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "source",
         "from",
         "to"
       ],
@@ -4791,6 +5007,25 @@
         "target",
         "source",
         "holder"
+      ],
+      "type": "object"
+    },
+    "Upload": {
+      "properties": {
+        "bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "keys": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "keys",
+        "bytes"
       ],
       "type": "object"
     },

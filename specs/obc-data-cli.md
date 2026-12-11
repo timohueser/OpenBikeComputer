@@ -18,19 +18,23 @@ machine that made it and when, its rollback, for a `dir` target how [serve](obc-
 each app, the run that holds its lock or why `lock.json` cannot be read, the region and the parts
 that are on, the state of each layer against the steps of now, the blocked steps, the notes of the
 layers as in the [review](obc-data-targets.md#review), the pointers that drift, an error that stopped the judgement,
-and the command to run next. While a run holds the lock of a `dir` target,
-the next step is to wait for that run, unless its process ended on this machine: then the next
-update takes the lock over. It fetches only small metadata, and checks upstream with the checks
-of the last hour. A target that serves nothing has the next command
-`obc data update TARGET --region ID`. For an R2 target, the next command is the review
-(`--dry-run`): its update needs the id that the owner approved.
+and the command to run next. While a run holds the lock of a target, the next step is to wait for
+that run. A run of this machine that ended without freeing the lock leaves the next command
+`obc data unlock TARGET`, unless every process of its session ended too: then the next run takes
+the lock over. It fetches only small metadata, and checks upstream with the checks of the last
+hour. A `dir` target that serves nothing has the next command `obc data update TARGET --region ID`.
+For an R2 target, the next command is the review of a publish, `obc data publish TARGET --dry-run`,
+when `local` serves a release that the target neither serves nor keeps as its rollback, when a
+pointer drifts, or while the target serves nothing: its publish needs the id that the owner
+approved.
 
 ## Commands
 
 | Command | Output |
 | --- | --- |
 | `obc data [--json]` | The [overview](#overview): the machine, and for each target what it serves and the command to run next |
-| `obc data update TARGET [--region ID\|PATH[,PATH…] \| --box W,S,E,N] [--add LAYER]… [--remove LAYER]… [--refresh SOURCE=DAYS\|manual]… [--source SOURCE@VERSION]… [--only LAYER,… \| --keep LAYER,…] [--dry-run \| --plan \| --expect ID] [--accept-format-change] [--yes] [--json]` | The [update](obc-data-targets.md#update) of a target. The flags change its settings, except `--source`, which makes this update read that version of a source, as [Versions](obc-data-layers.md#versions) says, and `--keep`, which keeps layers as the serving release has them, as [Update](obc-data-targets.md#update) says. Both review modes may fetch planning inputs into the local store and leave the target unchanged. `--dry-run` prints the [review](obc-data-targets.md#review) without creating a run. `--plan` saves the review in a detached run; with `--json`, it writes the run and a `null` review id. Else it starts a detached run, as [Runs](obc-data-layers.md#runs) says, and writes its log until it ends: the steps that it baked or reused, the release that the target serves, its rollback, the number of kept outputs and what the collection did. With `--json`, it writes the run and the review id |
+| `obc data update TARGET [--region ID\|PATH[,PATH…] \| --box W,S,E,N] [--add LAYER]… [--remove LAYER]… [--refresh SOURCE=DAYS\|manual]… [--source SOURCE@VERSION]… [--only LAYER,… \| --keep LAYER,…] [--dry-run \| --plan \| --expect ID] [--json]` | The [update](obc-data-targets.md#update) of a `dir` target. The flags change its settings, except `--source`, which makes this update read that version of a source, as [Versions](obc-data-layers.md#versions) says, and `--keep`, which keeps layers as the serving release has them, as [Update](obc-data-targets.md#update) says. Both review modes may fetch planning inputs into the local store and leave the target unchanged. `--dry-run` prints the [review](obc-data-targets.md#review) without creating a run. `--plan` saves the review in a detached run; with `--json`, it writes the run and a `null` review id. Else it starts a detached run, as [Runs](obc-data-layers.md#runs) says, and writes its log until it ends: the steps that it baked or reused, the release that the target serves, its rollback, the number of kept outputs and what the collection did. With `--json`, it writes the run and the review id |
+| `obc data publish TARGET [--dry-run \| --expect ID] [--accept-format-change] [--yes] [--json]` | The [publish](obc-data-targets.md#publish) of the release that `local` serves to a target. `--dry-run` writes its review. Else it starts a detached run and writes its log until it ends: the release that the target serves, its rollback and what the collection did. With `--json`, it writes the run and the review id |
 | `obc data rollback TARGET [--expect ID] [--yes] [--json]` | The [rollback](obc-data-targets.md#rollback) of a target. Writes the release that the target serves and its rollback |
 | `obc data router TARGET [--json]` | For an R2 target, asks the follower once, as [Router ready](obc-data-targets.md#router-ready) says, for the planner release of the serving release and of the rollback. Writes each answer, and the release that `planner/next.json` names. Changes nothing. Refuses a `dir` target |
 | `obc data unlock (TARGET \| --source ID) [--yes] [--json]` | Frees the [lock](obc-data-targets.md#lock) of a target, or with `--source` the lock of a [prepared source](obc-data-prepared.md#prepared-sources), whose run ended without freeing it. A run of this machine must be in this store and must not run. Asks first. Writes the holder that it removed |
@@ -83,7 +87,7 @@ addition:
   A command runs to its end, and its output is read, also when the request ends first. The page
   runs only `obc data` without a command, `obc data setup`, `obc data areas`, `obc data sources`, `obc data sources --layer`, `obc data sources --region ID`, `obc data runs`, `obc data runs RUN`,
   `obc data runs RUN --stop`, `obc data router TARGET`, `obc data serve TARGET --detach`, `obc data update TARGET` with settings flags and then `--dry-run`,
-  `--plan` or `--expect ID` (with `--accept-format-change` and `--yes`), `obc data rollback TARGET --expect ID`
+  `--plan` or `--expect ID`, `obc data rollback TARGET --expect ID`
   (with `--yes`), `obc data source refresh ID`, and
   `obc data source prepare ID` with `--region`, `--box` and `--languages` and then `--dry-run` or
   `--expect ID`, `obc data clean`, `obc data clean --apply --yes`, `obc data deploy`,
@@ -218,6 +222,8 @@ types in `host/obc-data`. A test fails when this section or that file is not wha
 | `obc data` | `Overview` |
 | `update` | `Started` |
 | `update --dry-run` | `Review` |
+| `publish` | `Started` |
+| `publish --dry-run` | `PublishReview` |
 | `rollback` | `RolledBack` |
 | `router` | `Router` |
 | `unlock` | `Unlocked` |

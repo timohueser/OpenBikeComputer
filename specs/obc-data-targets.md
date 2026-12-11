@@ -43,7 +43,7 @@ URL, with each part of a key percent-encoded, so a `#` in a key under `sources/`
 `obc data` writes an R2 target with the credentials of `OBC_R2_*` (see [Credentials](obc-data-cli.md#credentials)):
 a small document through the S3 API, signed with AWS Signature Version 4, and the files of a
 release with rclone. `OBC_R2_BUCKET` must be the `bucket` of the target. A command that writes an
-R2 target without these variables refuses (`blocked`); so do an update and a rollback without
+R2 target without these variables refuses (`blocked`); so do a publish and a rollback without
 rclone, which lists and checks the files of a release. A tagged read and a review need the
 credentials too: the review id holds the tag of `release.json`, the ETag of the S3 API, and the
 public origin can give another form of it.
@@ -73,7 +73,7 @@ from the store of the machine.
 `releases/<id>.json` is compact JSON with the keys of each object in byte order. The id is the
 SHA-256 of these bytes. The manifest has format 2. A change that a follower of the format before
 cannot read raises the format. A follower reads its own format and the one before. It says its format at `/planner-api/version`, and the review
-of an update of prod names a follower that cannot read the release.
+of a publish to prod names a follower that cannot read the release.
 
 A list is an object of its own at `objects/<sha256>` of the target: compact JSON with the keys of
 each object in byte order. The manifest names each list as `{size, sha256}`, so the id proves each
@@ -211,10 +211,9 @@ it.
 
 ## Update
 
-`obc data update TARGET` makes a target serve its settings as the steps make them now. An R2
-target serves riders: its update starts only with `--expect ID`, the id of a review that the owner
-approved, and asks first, or needs `--yes` without a terminal. The first process checks the
-arguments of the person, before the run. One run does each phase in this order, while it holds the
+`obc data update TARGET` makes a `dir` target serve its settings as the steps make them now. It
+refuses an R2 target: an R2 target serves riders and changes only by a [publish](#publish) and a
+[rollback](#rollback). The first process checks the arguments of the person, before the run. One run does each phase in this order, while it holds the
 [lock](#lock):
 
 1. Prepare. It reads the serving release, applies the flags to its settings, and refuses a target
@@ -242,8 +241,7 @@ arguments of the person, before the run. One run does each phase in this order, 
    file that the serving release read with the same name, size and SHA-256 keeps its entry, so
    where and when a machine retrieved it changes no list. Else each product checks it, and a
    failed check changes nothing.
-5. Upload and switch, as [Publish and switch](#publish-and-switch) says. On an R2 target, the
-   phase `router-ready` comes between them, as [Router ready](#router-ready) says.
+5. Upload and switch, as [Publish and switch](#publish-and-switch) says.
 6. Collect, as [Collection](#collection) says, when it switched to another release.
 
 An update that stops keeps what it baked in the store, and the next update reuses it.
@@ -252,7 +250,7 @@ An update that stops keeps what it baked in the store, and the next update reuse
 
 The follower of an R2 target, [serve](obc-data-serve.md#serve) on the machine that serves its API, must run the
 planner release of a release before a client gets the release. So between the upload and the
-switch to a new release, an update of an R2 target does this; a `dir` target skips it.
+switch to a new release, a publish to an R2 target does this; a `dir` target skips it.
 
 1. `planner/next.json` gets `{"id": "<release>", "since": "<time>"}`, with a conditional write
    on what the run read there.
@@ -343,12 +341,6 @@ the store only, and it never writes to the target.
 - `args`: the arguments after `obc data` that start the update of this review.
 - `notes`: what a layer bakes without, such as a national terrain model without a version, with
   the command that gives it. A note does not stop the update.
-- `services`: for an R2 target at the root of its bucket whose steps include a `planner/` layer,
-  why its follower or its tile Worker cannot serve the release, each with its fix, as
-  [Deploy](obc-data-serve.md#deploy) says: the follower or Worker fails to answer `version`, the follower
-  reports another manifest or layer format, or the Worker lacks the release grid format. A
-  Worker that answers without support for that grid format blocks the update before the build.
-  The update waits for the follower at `router-ready`.
 
 The id is the first 12 hex digits of the SHA-256 of the canonical JSON, as for the release id, of
 an object: the name of the target, the tag of `release.json` (`null` while the target serves
@@ -358,8 +350,49 @@ the same id when their stores resolve the same versions and files. `--expect ID`
 only when its review, computed after the listing, has this id.
 
 A format change is a layer that bakes, and whose outputs in the serving release have another
-`format` than the layer now. An update with a format change starts only with
-`--accept-format-change`. A new layer is no format change.
+`format` than the layer now. The review names it, and the update bakes it: riders meet the format
+at the [publish](#publish), which asks for it. A new layer is no format change.
+
+## Publish
+
+`obc data publish TARGET` gives a target the release that `local`, this computer, serves, as it
+is: the same manifest, so the same id, and the same files. Nothing bakes. It refuses `local`
+itself, a target that serves that release already, and a release whose manifest is of an older
+format. An R2 target serves riders: the publish starts only with `--expect ID`, the id of a review
+that the owner approved, and asks first, or needs `--yes` without a terminal.
+
+The review, `--dry-run`, compares the release with what the target serves:
+
+- `area` and `countries`: the name of the region of each, and the countries that the regions
+  name which riders gain and lose.
+- `layers`: each layer whose outputs differ, `new`, `changed` or `gone`, with a change of its
+  format.
+- `sources`: each source whose versions differ, such as the road data day.
+- `upload`: the keys of the release that the target lacks, the manifest among them, and their
+  size.
+- `refusals`: what the target needs and the release lacks: the pointer of each product that it
+  needs (both, unless a `dir` target has `device = false`), and the required parts of those
+  products. A refusal blocks the publish.
+- `services`: for an R2 target at the root of its bucket whose release has a `planner/` layer,
+  why its follower or its tile Worker cannot serve the release, each with its fix, as
+  [Deploy](obc-data-serve.md#deploy) says: the follower or Worker fails to answer `version`, the
+  follower reports another manifest or layer format, or the Worker lacks the release grid format.
+  A Worker that answers without support for that grid format blocks the publish before the
+  upload. The publish waits for the follower at `router-ready`.
+- `after`: the release that becomes the rollback, and the rollback of now, which the collection
+  drops, with the keys that neither the release nor the serving release name.
+- `args`: the arguments after `obc data` that start the publish of this review.
+
+The id is the first 12 hex digits of the SHA-256 of the canonical JSON of the name of the target,
+the tag of its `release.json` (`null` while it serves nothing) and the id of the release. A
+publish with a format change starts only with `--accept-format-change`.
+
+One run does each phase in this order, while it holds the [lock](#lock) of the target: it makes the
+review again and refuses another id; each product checks the release (Verify); it uploads what the
+target lacks, from the store, which takes a file that it lacks from `local`; on an R2 target it
+waits as [Router ready](#router-ready) says; it switches as [Publish and
+switch](#publish-and-switch) says, and collects as [Collection](#collection) says. It holds no lock
+of `local`, so this computer can bake while a publish runs.
 
 ## Rollback
 

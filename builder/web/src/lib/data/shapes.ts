@@ -149,8 +149,6 @@ export interface Review {
         format: { from: number; to: number; readers: { reader: string; effect: string }[] } | null;
     }[];
     notes: Note[];
-    /** For prod: why its follower or its tiles Worker cannot serve the release, with the fix. */
-    services: string[];
     sources: { source: string; from: string | null; to: string }[];
     /** Each layer of `--keep` that a bake would change, with the first change that it does not take. */
     keep: { layer: string; text: string }[];
@@ -397,9 +395,9 @@ export function title(args: readonly string[]): string {
     return args.filter((arg) => !arg.startsWith("-")).slice(0, 2).join(" ");
 }
 
-/** The target that a run changes: `update` and `rollback` name it first. */
+/** The target that a run changes: `update`, `publish` and `rollback` name it first. */
 export function changes(args: readonly string[]): string | null {
-    return ["update", "rollback"].includes(args[0]) && args[1] ? args[1] : null;
+    return ["update", "publish", "rollback"].includes(args[0]) && args[1] ? args[1] : null;
 }
 
 /** One thing that a prod action needs, checked now, with its fix. */
@@ -430,7 +428,7 @@ export interface Running {
 export interface Deployed {
     /** The commit of this checkout: what a deploy puts in place. */
     checkout: string;
-    /** What `update prod` and the delete of its old data need. */
+    /** What `publish prod` and the delete of its old data need. */
     publish: Check[];
     services: Running;
     tiles: Running;

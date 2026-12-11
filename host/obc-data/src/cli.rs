@@ -11,6 +11,7 @@ mod listing;
 mod open_cli;
 mod overview;
 mod prepare_cli;
+mod publish_cli;
 mod r2_cli;
 mod rollback_cli;
 mod router_cli;
@@ -63,6 +64,9 @@ enum Command {
     /// Switch a target back to its rollback release. The release that served becomes the rollback,
     /// so a second rollback undoes the first.
     Rollback(rollback_cli::RollbackArgs),
+    /// Give a target the release that `local`, this computer, serves, as it is: the same id and
+    /// files. Nothing bakes. Its review says what changes for riders.
+    Publish(publish_cli::PublishArgs),
     /// Whether the follower of an R2 target serves the planner releases of its serving release and
     /// of its rollback. Changes nothing.
     Router { target: String },
@@ -197,6 +201,7 @@ fn run(cli: Cli, products: &[&dyn Product], prepared: &[&dyn Prepared], ui: Opti
     match command {
         Command::Update(args) => update_cli::command(&root()?, (products, prepared), args, json),
         Command::Rollback(args) => rollback_cli::command(&root()?, args, json, products),
+        Command::Publish(args) => publish_cli::command(&root()?, products, args, json),
         Command::Router { target } => router_cli::command(&root()?, &target, json),
         Command::Unlock { target, source, yes } => {
             unlock_cli::command(&root()?, (target.as_deref(), source.as_deref()), yes, json)

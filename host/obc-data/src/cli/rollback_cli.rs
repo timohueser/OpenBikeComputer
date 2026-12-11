@@ -100,7 +100,8 @@ fn switch(
             .error(format!("the rollback release of `{name}` is {}, not {expect}; nothing changed", &rollback.id[..12]))
             .fix(format!("Run `obc data` to see what `{name}` serves now.")));
     }
-    update_cli::enter((run, held), name, Phase::Verify)?;
+    let (label, again) = (format!("target `{name}`"), format!("obc data rollback {name}"));
+    update_cli::enter_as((run, held), (&label, &again), Phase::Verify)?;
     let release = update_cli::read(name, target, &rollback.id)?;
     let short = &rollback.id[..12];
     let lacks = |e: String| {
@@ -130,7 +131,7 @@ fn switch(
                 .fix(format!("Read the log of `obc data serve {name}` where it runs, then run the rollback again.")));
         }
     }
-    update_cli::enter((run, held), name, Phase::Switch)?;
+    update_cli::enter_as((run, held), (&label, &again), Phase::Switch)?;
     if !release::switch(target, Some(&base), &rollback.id)? {
         return Err(Code::Failed
             .error(format!("release.json of `{name}` changed during the rollback; nothing switched"))
