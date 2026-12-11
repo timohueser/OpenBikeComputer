@@ -413,16 +413,22 @@ fn paved_at(plan: &FacePlan, q: [f64; 2]) -> bool {
     })
 }
 
-/// The label of storey 0's paved face or shoulder that meets a deck's end at point p of its end line: of those a probe
-/// `STUB_PROBE_M` to each side of p finds, the one whose line at p lies nearest label l's, within `STUB_STEP_M`. A
-/// shoulder only for a corner of the deck's shoulder: the corner takes the stub's look too.
-fn stub_label(words: &[u32], lines: &Lines, l: u32, p: P, mpu: f64) -> Option<u32> {
+/// A shared edge names the face opposite the deck. Only where the outlines differ do we probe for the stub.
+/// A shoulder can meet only a shoulder: the corner takes the stub's look too.
+fn stub_label(lines: &Lines, l: u32, p: P, mpu: f64, shared: Option<&Option<u32>>) -> Option<u32> {
+    let words = lines.words;
     let q = [f64::from(p[0]), f64::from(p[1])];
     let (_, dir, z) = lines.foot(l, q)?;
     let r = STUB_PROBE_M / mpu;
     let probes = [[q[0] + dir[0] * r, q[1] + dir[1] * r], [q[0] - dir[0] * r, q[1] - dir[1] * r]];
     let shoulder = |g: u32| records::label(words, g)[0] & 0xff == Surface::Shoulder as u32;
-    (probes.iter().filter_map(|&x| find(words, x)))
+    let labels = match shared {
+        Some(&label) => [label, None],
+        None => probes.map(|x| find(words, x)),
+    };
+    labels
+        .into_iter()
+        .flatten()
         .filter(|&g| {
             let s = records::label(words, g)[0] & 0xff;
             [Surface::Carriageway, Surface::RailBed, Surface::Crossing].iter().any(|&x| x as u32 == s)
@@ -441,6 +447,58 @@ const STUB_STEP_M: f64 = 0.25;
 
 /// A corner within this many frame units of a face's edge stands on it: the rings' corners are rounded.
 const ON_EDGE_UNITS: f64 = 4.0;
+
+/// The two plans round an angled end independently. Move its deck vertex and every incident edge
+/// together, keeping cell borders fixed and leaving narrow features with another edge nearby alone.
+fn align_ends(plan: &FacePlan, ground: &[(u64, u32)]) -> BTreeMap<u32, P> {
+    let mut moved = BTreeMap::new();
+    if ground.is_empty() {
+        return moved;
+    }
+    let point = |v: u32| plan.vertices[v as usize];
+    for v in plan.edges.iter().filter(|e| e.kind == EdgeKind::DeckEdge).flat_map(|e| [e.a, e.b]) {
+        let p = point(v);
+        if on_square(p) || ground.binary_search(&(yx(p), 0)).is_ok() {
+            continue;
+        }
+        let near = ground
+            .iter()
+            .map(|g| of_yx(g.0))
+            .find(|&q| !on_square(q) && libm::hypot(f64::from(q[0] - p[0]), f64::from(q[1] - p[1])) <= ON_EDGE_UNITS);
+        if let Some(q) = near {
+            if !plan.edges.iter().any(|e| {
+                e.a != v
+                    && e.b != v
+                    && super::points::dist(point(e.a), point(e.b), p.map(f64::from)) <= 2.0 * ON_EDGE_UNITS
+            }) {
+                moved.insert(v, q);
+            }
+        }
+    }
+    moved
+}
+
+#[test]
+fn end_alignment_respects_rounding_cell_lines_and_nearby_kerbs() {
+    use crate::faces::{tests::cell, Edge};
+
+    let end = Edge { a: 0, b: 1, left: 0, right: 1, kind: EdgeKind::DeckEdge, flags: 0 };
+    let mut plan = FacePlan {
+        cell: cell(),
+        level: 1,
+        vertices: vec![[0, 100], [100, 100], [104, 80], [104, 120]],
+        edges: vec![end],
+        faces: vec![],
+        corners: vec![],
+        mouths: vec![],
+        stats: Default::default(),
+    };
+    let ground = [(yx([4, 100]), 0), (yx([104, 100]), 0)];
+    assert_eq!(align_ends(&plan, &ground), BTreeMap::from([(1, [104, 100])]));
+    assert!(align_ends(&plan, &[(yx([105, 100]), 0)]).is_empty());
+    plan.edges.push(Edge { a: 2, b: 3, kind: EdgeKind::Kerb, ..end });
+    assert!(align_ends(&plan, &ground).is_empty());
+}
 
 /// The distance from q to the nearest edge of face f (frame units).
 fn edge_distance(plan: &FacePlan, f: usize, q: [f64; 2]) -> f64 {
@@ -555,7 +613,7 @@ pub fn mesh_storeys(
     let origin_y = cell.origin().y as f64;
     let mpu = |y: i32| metres_per_unit_at(origin_y + f64::from(y));
     let lines = Lines { words };
-    let mut ground_ends: Vec<(u64, u32)> = storeys.ground_ends.iter().map(|&p| (yx(p), 0)).collect();
+    let mut ground_ends: Vec<(u64, u32)> = storeys.ground_ends.keys().map(|&[p, _]| (yx(p), 0)).collect();
     ground_ends.sort_unstable();
     ground_ends.dedup();
     let mut b = Build::default();
@@ -571,9 +629,11 @@ pub fn mesh_storeys(
         let way = |l: u32| lines.way(l).and_then(|w| storeys.way(w));
         let depth = |l: u32| way(l).map_or(0.0, |w| w.depth_m);
         // The face edges of the sheet in pieces.
+        let moved = align_ends(plan, &ground_ends);
+        let vertex = |v: u32| moved.get(&v).copied().unwrap_or(plan.vertices[v as usize]);
         let mut pieces: Vec<(P, P, u32, u32, EdgeKind)> = Vec::new();
         for e in plan.edges.iter().filter(|e| sheet(e.left) || sheet(e.right)) {
-            let (pa, pb) = (plan.vertices[e.a as usize], plan.vertices[e.b as usize]);
+            let (pa, pb) = (vertex(e.a), vertex(e.b));
             // The sheet's faces split it: past the sheet lies nothing of the storey.
             let l = [e.left, e.right]
                 .iter()
@@ -608,9 +668,10 @@ pub fn mesh_storeys(
         // of storey 0's paved face or shoulder past it: the two meshes stand at one height on the line.
         for &(pa, pc, left, right, _) in pieces.iter().filter(|p| p.4 == EdgeKind::DeckEdge && sheet(p.2) != sheet(p.3))
         {
-            let l = label(if sheet(left) { left } else { right });
+            let (l, opposite) = if sheet(left) { (label(left), [pc, pa]) } else { (label(right), [pa, pc]) };
+            let shared = storeys.ground_ends.get(&opposite);
             for p in [pa, pc] {
-                if let Some(g) = stub_label(words, &lines, l, p, mpu(p[1])) {
+                if let Some(g) = stub_label(&lines, l, p, mpu(p[1]), shared) {
                     b.relabel.push((corner_key(p, l), g));
                 }
             }

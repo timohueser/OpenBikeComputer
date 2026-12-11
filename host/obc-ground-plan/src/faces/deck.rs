@@ -99,9 +99,8 @@ pub struct Storeys {
     pub ways: Vec<(u32, DeckWay)>,
     /// The baked piers (`bridge-pier`) within `PIER_NEAR_M` of the cell, frame units from its origin.
     pub piers: Vec<[i32; 2]>,
-    /// Storey 0's mesh points on its end lines (`EdgeKind::DeckEdge`, `mesh::points::edge_points`): a deck's end on
-    /// such a line takes the same points.
-    pub ground_ends: Vec<[i32; 2]>,
+    /// Both directions of each ground mesh edge on a deck end, with the ground label to its left.
+    pub ground_ends: std::collections::BTreeMap<[[i32; 2]; 2], Option<u32>>,
     /// Storey 0's guard rails and delineators, which the shell meshes with the storeys (`mesh::edges`).
     pub edges: crate::mesh::edges::Edges,
     /// Storey 0's track and step details, whose rings are corners of the storey mesh (`mesh::details`).
