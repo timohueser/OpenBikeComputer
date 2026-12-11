@@ -107,7 +107,7 @@
 {#if foot}
     <div class="stage" style:--day={dayColor(day.number + 1, theme)}>
         <span class="spine" aria-hidden="true"><span class="node sleep" class:set={!!day.pinned}><Icon name={night.icon} size={14} /></span></span>
-        <div class="night" class:set={!!day.pinned} class:flash>
+        <div class="night" class:set={!!day.pinned} class:obc-flash={flash}>
             {#if day.pinned}
                 <button type="button" class="text" onclick={onShowEnd}>
                     <strong>{night.label}</strong>
@@ -265,6 +265,7 @@
         border-top: 1px solid var(--line);
     }
     .night {
+        --flash-colour: color-mix(in srgb, var(--amber) 40%, transparent);
         display: flex;
         align-items: center;
         gap: 10px;
@@ -291,17 +292,6 @@
     .night strong { font: 700 15px/1.3 var(--sans); }
     .night small { color: var(--ink-faint); }
     .kind::first-letter { text-transform: uppercase; }
-    .flash { animation: flash 1.2s var(--arrive); }
-    @keyframes flash {
-        from { background: color-mix(in srgb, var(--amber) 40%, transparent); }
-        to { background: transparent; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .flash {
-            animation: none;
-            background: color-mix(in srgb, var(--amber) 40%, transparent);
-        }
-    }
     .sr-only {
         position: absolute;
         width: 1px;

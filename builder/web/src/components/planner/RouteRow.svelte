@@ -54,7 +54,7 @@
 
 <li class={[classes, { hint: sign === 'add' }]} {style}>
     {#if onclick}
-        <button type="button" class={['stop', { highlighted: lit, flash: reveal }]} {onclick} onmouseenter={() => onHover?.(true)} onmouseleave={() => onHover?.(false)}
+        <button type="button" class={['stop', { highlighted: lit, 'obc-flash': reveal }]} {onclick} onmouseenter={() => onHover?.(true)} onmouseleave={() => onHover?.(false)}
             onfocus={() => onHover?.(true)} onblur={() => onHover?.(false)} {@attach show}>{@render place()}</button>
     {:else}
         <div class="stop">{@render place()}</div>
@@ -135,16 +135,5 @@
         font: 13px var(--mono);
         text-align: right;
         white-space: nowrap;
-    }
-    .flash { animation: flash 1.2s var(--arrive); }
-    @keyframes flash {
-        from { background: var(--tan-1); }
-        to { background: transparent; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .flash {
-            animation: none;
-            background: var(--tan-1);
-        }
     }
 </style>

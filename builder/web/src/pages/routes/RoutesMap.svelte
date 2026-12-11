@@ -399,7 +399,7 @@
         border: 1px solid var(--line);
         border-radius: var(--radius-control) var(--radius-control) 0 0;
         background-color: var(--key);
-        transition: background-color var(--tint) var(--arrive);
+        transition: transform var(--press) var(--arrive), box-shadow var(--press) var(--arrive), background-color var(--tint) var(--arrive);
     }
     .routes-map :global(.maplibregl-ctrl-group button + button) {
         margin-top: -1px;
@@ -410,8 +410,18 @@
     .routes-map :global(.maplibregl-ctrl-group button:hover) {
         background-color: var(--key-over);
     }
+    /* Pressed, the upper key goes down in place and the lower one goes down with its ledge, as joined keys of the page. */
     .routes-map :global(.maplibregl-ctrl-group button:active) {
         background-color: var(--sunken);
+        box-shadow: inset 0 2px 0 var(--sunken-ledge);
+    }
+    .routes-map :global(.maplibregl-ctrl-group button + button:active) {
+        transform: translateY(2px);
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .routes-map :global(.maplibregl-ctrl-group button) {
+            transition-property: background-color;
+        }
     }
     .routes-map :global(.maplibregl-ctrl-group button:focus-visible) {
         position: relative;

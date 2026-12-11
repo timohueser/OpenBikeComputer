@@ -2,6 +2,7 @@
     import { onMount, tick, untrack } from 'svelte';
     import PlannerMap from './PlannerMap.svelte';
     import Icon from '../../lib/ui/Icon.svelte';
+    import { speed } from '../../lib/ui/motion';
     import Profile from './PlannerProfile.svelte';
     import DrawerTitle from './DrawerTitle.svelte';
     import Query from './PlannerQuery.svelte';
@@ -741,7 +742,7 @@
         }
         revealId = id;
         clearTimeout(revealTimer);
-        revealTimer = setTimeout(() => revealId = null, 1200);
+        revealTimer = setTimeout(() => revealId = null, speed.flash);
     }
 
     function dayOf(coordinate: Coordinate): number | null {

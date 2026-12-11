@@ -24,7 +24,7 @@
     color: var(--ink);
     border: 1px solid var(--parchment-3);
     border-radius: 10px;
-    box-shadow: 0 6px 18px rgba(36, 51, 28, 0.18);
+    box-shadow: none;
 }
 
 .leaflet-popup-tip {
