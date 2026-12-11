@@ -104,12 +104,12 @@
         {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
         <div class="window-buttons">
             {#if found.length && !failure}
-                <button type="button" class="button" onclick={close}>Cancel</button>
-                <button type="button" class="button primary" disabled={reading || added !== undefined} onclick={() => add(close)}>
+                <button type="button" class="obc-key obc-quiet" onclick={close}>Cancel</button>
+                <button type="button" class="obc-key obc-amber adding" disabled={reading || added !== undefined} onclick={() => add(close)}>
                     {added === undefined ? `Add ${count(found.length)}` : `Adding ${Math.min(added + 1, found.length)} of ${found.length}…`}
                 </button>
             {:else}
-                <button type="button" class="button" onclick={close}>Close</button>
+                <button type="button" class="obc-key" onclick={close}>Close</button>
             {/if}
         </div>
     {/snippet}
@@ -143,15 +143,15 @@
         display: block;
         width: 100%;
         aspect-ratio: 4 / 3;
-        border-radius: 5px;
-        background: var(--parchment-2);
+        border-radius: 4px;
+        background: var(--tan-1);
         object-fit: cover;
     }
     .failure {
         margin-top: 14px;
         color: var(--coral);
     }
-    .primary {
+    .adding {
         font-variant-numeric: tabular-nums;
     }
     @media (max-width: 760px) {

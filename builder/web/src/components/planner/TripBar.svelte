@@ -1,5 +1,6 @@
 <script lang="ts">
     import { untrack } from 'svelte';
+    import AnswerKey, { Answer } from '../../lib/ui/AnswerKey.svelte';
     import Icon from '../../lib/ui/Icon.svelte';
     import Menu from '../../lib/ui/Menu.svelte';
     import { planTitle, type Trip } from '../../lib/planner/editor';
@@ -24,24 +25,16 @@
         busy?: boolean;
     } = $props();
 
-    /** How long the key stays lit as the answer to a save. */
-    const ANSWER_MS = 1500;
     const title = $derived(name || planTitle(trip));
-    let answering = $state(false);
-    let answer: ReturnType<typeof setTimeout> | undefined;
-    // A stored route has changes to save exactly when it can be saved.
-    const saved = $derived(answering || (stored && !canSave));
-    $effect(() => () => clearTimeout(answer));
+    const answer = new Answer();
     // A change ends the answer at once.
     $effect(() => {
-        if (canSave) untrack(() => { clearTimeout(answer); answering = false; });
+        if (canSave) untrack(() => answer.stop());
     });
 
     async function save() {
         if (!ready || !canSave || !await onSave()) return;
-        clearTimeout(answer);
-        answering = true;
-        answer = setTimeout(() => answering = false, ANSWER_MS);
+        answer.start();
     }
 </script>
 
@@ -50,11 +43,10 @@
     <button type="button" class="obc-key obc-square" disabled={!canUndo} onclick={onUndo} aria-label="Undo" title="Undo"><Icon name="undo" /></button>
     <button type="button" class="obc-key obc-square" disabled={!canRedo} onclick={onRedo} aria-label="Redo" title="Redo"><Icon name="redo" /></button>
     <div class="save">
-        <!-- One key that stays in the page, so it keeps the focus after a save. Both words hold their place, so the key
-             keeps its width when the word swaps. Lit while it answers a save, off while there is nothing to save. -->
-        <button type="button" class="obc-key obc-amber" aria-disabled={!answering && (!ready || !canSave)} onclick={save}>
-            <span aria-hidden={saved}>Save</span><span aria-hidden={!saved}><Icon name="check" size={16} />Saved</span>
-        </button>
+        <!-- One key that stays in the page, so it keeps the focus after a save. Lit while it answers a save, off while
+             there is nothing to save. A stored route has changes to save exactly when it can be saved: until then it
+             shows "Saved". -->
+        <AnswerKey class="obc-key obc-amber" word="Save" answer="Saved" answering={answer} lasting={stored && !canSave} aria-disabled={!answer.on && (!ready || !canSave)} onclick={save} />
         <Menu label="More" items={more} buttonClass="obc-key" />
     </div>
     {#if busy}<div class="busy obc-busy" role="status"><span class="sr-only">Calculating route…</span></div>{/if}
@@ -106,19 +98,9 @@
         gap: 8px;
         margin-left: 8px;
     }
-    .save > .obc-key {
-        display: inline-grid;
+    .save > :global(.obc-key) {
         padding: 0 20px;
     }
-    .save > .obc-key > span {
-        display: inline-flex;
-        grid-area: 1 / 1;
-        align-items: center;
-        justify-content: center;
-        gap: 6px;
-        transition: opacity var(--tint) var(--arrive);
-    }
-    .save > .obc-key > [aria-hidden="true"] { opacity: 0; }
     /* The line under the row runs while the router works. */
     .busy {
         position: absolute;
@@ -133,7 +115,7 @@
         .save { gap: 6px; margin-left: 0; }
         .trip-bar :global(.obc-key) { height: 32px; font-size: 14px; }
         .trip-bar .obc-square { width: 32px; }
-        .save > .obc-key { padding: 0 12px; }
+        .save > :global(.obc-key) { padding: 0 12px; }
     }
     .sr-only {
         position: absolute;

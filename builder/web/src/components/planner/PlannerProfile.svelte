@@ -66,7 +66,7 @@
     /** The drawer height counts one title row: its top padding, the row of figures and the gap under it. A wrapped title
      * row takes its height from the map, so the plot keeps its size. */
     const HEAD_PX = 64;
-    const bodyId = $props.id();
+    const bodyId = $props.id(), partId = `${bodyId}-part`;
     const foldName = $derived(open ? 'Hide the profile' : 'Show the profile');
     const steps = `steps at ${gradeThresholds.slice(0, -1).join(', ')} and ${gradeThresholds.at(-1)} %`;
     const bodyHeight = $derived(height - HEAD_PX);
@@ -196,7 +196,7 @@
                 options={[{ value: 'day', label: focus.label }, { value: 'route', label: week ? `Days ${week.start}–${week.end}` : 'Whole route' }]} />{/if}
             {#if seen}
                 <!-- Clear leaves the document, so the focus goes to the profile. -->
-                <div class="selected"><SelectedPart text={partText} onclear={() => { select(null); rows?.querySelector<HTMLElement>('[role="slider"]')?.focus(); }} /></div>
+                <div class="selected"><SelectedPart id={partId} text={partText} onclear={() => { select(null); rows?.querySelector<HTMLElement>('[role="slider"]')?.focus(); }} /></div>
             {/if}
             <!-- The ramp takes the room that is left; where it is short, the steps go first. -->
             <span class="ramp-room" class:filled={showGrade}>
@@ -301,7 +301,8 @@
     {/snippet}
     <div class="plot-rows" bind:this={rows}>
         <Lanes label="Profile" rows={[{ label: '', draw: profile, grow: true }]} {ticks} pointer={hover === null ? undefined : share(hover)}
-            onpointer={point} part={seen && [share(seen[0]), share(seen[1])]} onpart={onPart && select} onclick={() => { if (seen) select(null); }} />
+            onpointer={point} part={seen && [share(seen[0]), share(seen[1])]} onpart={onPart && select} onclick={() => { if (seen) select(null); }}
+            describedby={seen ? partId : undefined} />
     </div>
     <Surface {walking} line={lineData} from={shown.from} to={shown.to} bind:lit={surface} onHover={inspect} />
     {@render strip?.(shown.from, shown.to, inspect)}
@@ -450,15 +451,6 @@
         /* The strips scroll before the profile gets too flat to read: 72 px of plot over the ticks. */
         min-height: 94px;
         margin-left: 62px;
-    }
-    /* The axis in the figures of the profile. */
-    .plot-rows :global(.ticks) {
-        color: var(--ink-faint);
-        font-family: var(--mono);
-    }
-    /* The pointer of `Lanes` as the boards draw it on a profile. */
-    .plot-rows :global(.over > i) {
-        border-left: 1.5px dashed var(--ink);
     }
     .plot {
         position: relative;

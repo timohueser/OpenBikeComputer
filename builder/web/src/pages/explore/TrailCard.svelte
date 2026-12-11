@@ -3,11 +3,11 @@
      of the trail. -->
 <script module lang="ts">
     import type { TrailEntry } from '../../lib/planner/signed-routes';
-    import { signedNumbers } from './SignedCard.svelte';
+    import { gradeOf, signedFigures } from './SignedCard.svelte';
     import { stageCount, ridingOrder, defaultStretch, loopStart, moveHandle } from './strip';
 
-    /** The second line of a row of the far list. A far file does not say which stages the catalog holds. */
-    export const trailParts = (entry: TrailEntry) => [...signedNumbers(entry), entry.loop && 'Loop', stageCount(entry.stage_count)];
+    /** The tags of a row of the far list. A far file does not say which stages the catalog holds. */
+    export const trailTags = (entry: TrailEntry) => [entry.loop && 'Loop', gradeOf(entry), stageCount(entry.stage_count)].filter(tag => !!tag) as string[];
 </script>
 
 <script lang="ts">
@@ -20,7 +20,7 @@
     import type { CatalogRecord } from '../../lib/planner/signed-routes';
     import type { TrailItem } from '../routes/filter';
     import RouteCard from '../routes/RouteCard.svelte';
-    import { kindName } from './SignedCard.svelte';
+    import { gradeFigure, kindName } from './SignedCard.svelte';
     import SignedPicture from './SignedPicture.svelte';
     import StageStrip from './StageStrip.svelte';
     import { catalog } from '../../lib/planner/route-catalog';
@@ -66,6 +66,8 @@
     const caption = $derived([start === undefined ? '' : start === end ? `Stage ${start}` : `Stages ${start}–${end}`,
         formatDistance(selected.reduce((sum, p) => sum + (p.length_m ?? 0), 0)),
         Number.isFinite(ascent) && `${formatHeight(ascent)} up`].filter(Boolean).join(' · '));
+    const grade = $derived(gradeOf(trail));
+    const figures = $derived([...signedFigures(trail), ...grade ? [gradeFigure(grade)] : []]);
     let busy = $state(false), loadFailed = $state(false), alive = true;
     onDestroy(() => { alive = false; });
 
@@ -97,11 +99,11 @@
     }
 </script>
 
-<RouteCard name={trail.name ?? trail.ref ?? ''} href={trailHref(trail.id)} meta={[trail.loop ? 'Loop' : 'One way', count, kindName(trail)]} numbers={signedNumbers(trail)}
+<RouteCard name={trail.name ?? trail.ref ?? ''} href={trailHref(trail.id)} meta={[trail.loop ? 'Loop' : 'One way', count, kindName(trail)]} {figures}
     {profile} failure={loadFailed ? 'The stages could not load. Try again.' : failed ? 'The trail could not load.' : undefined} more={record?.parts || record?.credit ? more : undefined} {onclose}>
     {#snippet picture()}{#if item}<SignedPicture {item} />{/if}{/snippet}
     {#snippet buttons()}
-        {#if range}<button type="button" class="button primary" disabled={busy} aria-busy={busy} onclick={plan}>
+        {#if range}<button type="button" class="obc-key obc-amber" disabled={busy} aria-busy={busy} onclick={plan}>
             {busy ? 'Loading stages…' : loadFailed ? 'Retry' : numbered ? 'Plan these stages' : 'Plan this route'}</button>{/if}
     {/snippet}
     {#snippet mark()}<TrailMarker symbol={trail.symbol} ref={trail.ref} />{/snippet}
@@ -113,7 +115,7 @@
             <StageStrip {parts} {numbered} color={routeColor(trail.id)} {range} loop={trail.loop}
                 onmove={(side, target) => range = moveHandle(parts, range!, side, target)} onpick={pick} />
             {#if range}<div class="summary"><span>{caption}</span>
-                <button type="button" title="Reverse direction" aria-label="Reverse direction" aria-pressed={reverse} onclick={turn}>
+                <button type="button" class="obc-key obc-small obc-quiet" title="Reverse direction" aria-label="Reverse direction" aria-pressed={reverse} onclick={turn}>
                     <Icon path="M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4" size={17} />
                 </button></div>{/if}
         </div>
@@ -124,11 +126,9 @@
 <style>
     .picker { position: relative; z-index: 1; }
     .summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ink-soft); font-size: 13px; }
-    .summary button { display: grid; place-items: center; border: 0; border-radius: 4px; background: none; color: var(--ink); min-width: 32px; height: 28px; cursor: pointer; }
-    .summary button:hover { background: var(--parchment-2); }
     .credit {
         margin: 8px 0 0;
         color: var(--ink-soft);
-        font-size: 13px;
+        font-size: 12px;
     }
 </style>

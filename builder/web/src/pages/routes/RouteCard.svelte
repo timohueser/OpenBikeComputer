@@ -1,31 +1,33 @@
-<!-- The card of a route over the map: its picture, its name, its numbers, its profile and its buttons. The link of the
-     name covers the card under the buttons. The card has one width and one layout for its width in each place that
+<!-- The card of a route over the map: its picture, its name, its figures and profile, its buttons and its facts. The link
+     of the name covers the card under the buttons. The card has one width and one layout for its width in each place that
      shows it. -->
 <script lang="ts">
     import type { Snippet } from 'svelte';
     import type { Summary } from '../../lib/library/records';
     import Icon from '../../lib/ui/Icon.svelte';
+    import { split, type Figure } from '../../lib/ui/figure';
     import MiniProfile from './MiniProfile.svelte';
 
-    let { name, href, icon, meta, numbers, profile, state, failure, picture, mark, more, buttons, onclose }: {
+    let { name, href, onopen, icon, meta, figures = [], profile, state, failure, picture, mark, more, buttons, onclose }: {
         name: string;
         /** With it, the name is the link that covers the card; without it, the name is a plain heading. */
         href?: string;
+        /** Runs as the link opens. */
+        onopen?: () => void;
         /** The name of an icon of `Icon.svelte`, before the line under the name. */
         icon?: string;
-        /** The parts of the line under the name, a part with `onclick` as a quiet button. An empty list writes no line, as
-         * does an empty `numbers`. */
+        /** The parts of the line under the name, a part with `onclick` as a quiet button. An empty list writes no line. */
         meta: (string | false | { text: string; onclick: () => void })[];
-        numbers: string[];
+        figures?: Figure[];
         profile?: Pick<Summary, 'line' | 'heights'>;
         state?: string;
         failure?: string;
         picture: Snippet;
         /** Before the name, on its first line. A mark that draws nothing takes no room. */
         mark?: Snippet;
-        /** A second line over the full width of the card. */
+        /** The facts under the figures: they scroll when the card is limited. */
         more?: Snippet;
-        /** Buttons with the class `button`: `button primary` is filled, and `button quiet` is plain text. */
+        /** Keys of the shared parts: the one action amber, the others quiet. */
         buttons?: Snippet;
         /** With it, the card has a button that closes it. */
         onclose?: () => void;
@@ -35,19 +37,26 @@
 </script>
 
 <div class="frame">
-    <section class="card" aria-label={name}>
+    <section class="card obc-float" aria-label={name}>
         <div class="picture">{@render picture()}</div>
         <div class="text">
-            <h2>{#if mark}<span class="mark">{@render mark()}</span>{/if}{#if href}<a class="open" {href}>{name}</a>{:else}{name}{/if}</h2>
+            <h2>{#if mark}<span class="mark">{@render mark()}</span>{/if}{#if href}<a class="open" {href} onclick={onopen}>{name}</a>{:else}{name}{/if}</h2>
             {#if metaParts.length}<p class="meta">{#if icon}<span class="icon"><Icon name={icon} size={15} /></span>{/if}{#each metaParts as part, i (i)}{i ? ' ' : ''}<span>{#if typeof part === 'string'}{part}{:else}<button type="button" class="link" onclick={part.onclick}>{part.text}</button>{/if}{i < metaParts.length - 1 ? ' ·' : ''}</span>{/each}</p>{/if}
-            {#if numbers.length}<p class="numbers">{#each numbers as number, i (i)}<span>{number}</span>{/each}</p>{/if}
             {#if state}<p class="state">{state}</p>{/if}
             {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
         </div>
+        {#if figures.length}
+            <div class="figures obc-figs">
+                {#each figures as figure, i (i)}
+                    {@const [value, unit] = split(figure.text)}
+                    <div class="obc-fig"><b>{#if figure.climb}<Icon path="M12 5 20 19H4Z" />{:else if figure.descent}<Icon path="M12 19 20 5H4Z" />{/if}{value}{#if unit}<small>{unit}</small>{/if}</b><span>{figure.label}</span></div>
+                {/each}
+            </div>
+        {/if}
         {#if profile}<div class="profile"><MiniProfile summary={profile} /></div>{/if}
         <div class="buttons">{@render buttons?.()}</div>
         {#if more}<div class="more">{@render more()}</div>{/if}
-        {#if onclose}<button type="button" class="close" aria-label="Close" onclick={onclose}><Icon name="close" size={16} /></button>{/if}
+        {#if onclose}<button type="button" class="close" aria-label="Close" onclick={onclose}><Icon name="close" size={18} /></button>{/if}
     </section>
 </div>
 
@@ -57,7 +66,7 @@
         max-width: 980px;
         margin: 0 auto;
         container-type: inline-size;
-        transition: opacity 180ms cubic-bezier(0.23, 1, 0.32, 1), transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+        transition: opacity var(--open) var(--arrive), transform var(--open) var(--arrive);
     }
     @starting-style {
         .frame {
@@ -75,48 +84,38 @@
             }
         }
     }
-    /* The profile is a strip under the text and the buttons, as high as the room that they leave beside the picture. A
-       place limits the height of the card with `--card-height`: the rows of the picture keep their height, and the row
-       of `more` after them takes the rest and scrolls. */
+    /* Beside the picture: the name and the buttons, the figures with the profile in the rest of their row, then `more`.
+       A place limits the height of the card with `--card-height`: the last row, which takes the room that the picture
+       leaves, gives way first and scrolls. */
     .card {
         position: relative;
         display: grid;
-        grid-template-columns: 300px minmax(0, 1fr) auto;
-        grid-template-rows: auto minmax(auto, 1fr);
-        grid-template-areas: "picture text buttons" "picture profile profile";
-        grid-auto-rows: minmax(0, auto);
+        grid-template-columns: 250px auto minmax(0, 1fr) auto;
+        grid-template-rows: auto auto minmax(0, 1fr);
+        grid-template-areas: "picture text text buttons" "picture figures profile profile" "picture more more more";
         max-height: var(--card-height, none);
         align-items: start;
-        gap: 10px 20px;
-        padding: 10px;
-        border: 1px solid var(--line);
-        border-radius: 10px;
-        background: var(--panel);
-        box-shadow: var(--planner-shadow);
+        gap: 10px 18px;
+        padding: 14px;
     }
-    /* A low limit of the card's height makes the picture lower, so the card holds it: less the padding and the borders,
-       and with `more` also its gap and about three lines. */
+    /* A low limit of the card's height makes the picture lower, so the card holds it. */
     .picture {
         position: relative;
         grid-area: picture;
-        height: 200px;
-        max-height: calc(var(--card-height) - 22px);
+        height: 166px;
+        max-height: calc(var(--card-height) - 31px);
         overflow: hidden;
-        border-radius: 6px;
-    }
-    .card:has(.more) .picture {
-        max-height: calc(var(--card-height) - 88px);
+        border-radius: 4px;
     }
     .text {
         grid-area: text;
-        padding-top: 6px;
     }
     /* A long name has two lines; the page of the route has all of it. */
     h2 {
         display: -webkit-box;
         margin: 0;
         overflow: hidden;
-        font: 700 18px/1.25 var(--sans);
+        font: 800 20px/1.25 var(--sans);
         text-wrap: balance;
         -webkit-box-orient: vertical;
         -webkit-line-clamp: 2;
@@ -125,7 +124,7 @@
     .mark {
         display: inline-block;
         margin-right: 8px;
-        vertical-align: -5px;
+        vertical-align: -4px;
     }
     .mark:empty {
         display: none;
@@ -135,7 +134,7 @@
     }
     .meta, .state {
         color: var(--ink-soft);
-        font-size: 13px;
+        font-size: 14px;
     }
     /* The line wraps between two parts, and inside a part only when the part is longer than the line. */
     .meta span {
@@ -162,25 +161,26 @@
         color: var(--ink);
         vertical-align: -3px;
     }
-    .numbers {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 2px 16px;
-        margin-top: 8px;
-        font: 600 15px/1.2 var(--sans);
-        white-space: nowrap;
-    }
     .state {
-        margin-top: 8px;
+        margin-top: 6px;
     }
     .failure {
         color: var(--coral);
     }
+    /* The arrow of a climb or a descent is a filled triangle. */
+    .figures {
+        grid-area: figures;
+        align-self: end;
+    }
+    .figures b :global(svg) {
+        fill: currentColor;
+        stroke: none;
+    }
     /* The profile draws to any box, so its content gives the track no size. */
     .profile {
         grid-area: profile;
-        align-self: stretch;
-        min-height: 40px;
+        align-self: end;
+        height: 46px;
         contain: size;
     }
     .open {
@@ -191,22 +191,19 @@
     .open::after {
         position: absolute;
         inset: 0;
-        border-radius: 10px;
+        border-radius: var(--radius-frame);
         content: '';
     }
     .open:focus-visible {
         outline: none;
     }
     .open:focus-visible::after {
-        outline: 2px solid var(--forest);
+        outline: 2px solid var(--ink);
         outline-offset: 2px;
     }
     @media (hover: hover) {
         .open:hover {
             text-decoration: underline;
-        }
-        .card:has(.open:hover) {
-            border-color: var(--line-strong);
         }
     }
     .buttons, .more {
@@ -219,44 +216,10 @@
         grid-area: buttons;
         flex-direction: column;
         gap: 6px;
-        padding: 6px 26px 0 0;
+        padding-right: 38px;
     }
-    .buttons :global(.button) {
-        padding: 6px 12px;
-        border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
-        color: var(--ink);
-        white-space: nowrap;
-        transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
-    }
-    .buttons :global(.button:not(:disabled):hover) {
-        background: var(--parchment-2);
-    }
-    .buttons :global(.button:not(:disabled):active) {
-        transform: scale(0.97);
-    }
-    /* As strong as the rule of the pointer above, so the pointer keeps the fill. */
-    .buttons :global(.primary), .buttons :global(.primary:not(:disabled):hover) {
-        border-color: var(--rust);
-        background: var(--rust);
-        color: var(--cream);
-        text-align: center;
-        text-decoration: none;
-    }
-    .buttons :global(.primary:not(:disabled):hover) {
-        filter: brightness(0.93);
-    }
-    /* A quiet button is plain text, so the card has one framed button. */
-    .buttons :global(.quiet) {
-        border-color: transparent;
-        color: var(--ink-soft);
-        font-size: 13px;
-    }
-    /* Its own row, also when the card has no profile. */
     .more {
-        grid-row: 3;
-        grid-column: 1 / -1;
+        grid-area: more;
         align-self: stretch;
         min-height: 0;
         overflow-y: auto;
@@ -279,24 +242,25 @@
         from, 90% { --more-fade: 18px; }
         to { --more-fade: 0px; }
     }
+    /* The close key of a window, at the end of the line of the name. */
     .close {
         position: absolute;
         z-index: 2;
-        top: 4px;
-        right: 4px;
+        top: 14px;
+        right: 14px;
         display: grid;
         place-items: center;
         width: 28px;
         height: 28px;
         padding: 0;
         border: 0;
-        border-radius: 50%;
+        border-radius: 4px;
         background: none;
         color: var(--ink-soft);
-        transition: background 120ms, color 120ms;
+        transition: background-color var(--tint) var(--arrive);
     }
     .close:hover {
-        background: var(--parchment-2);
+        background: var(--tan-1);
         color: var(--ink);
     }
     /* A finger needs a larger area than the cross. */
@@ -307,22 +271,46 @@
             content: '';
         }
     }
-    /* Under this width the card has too little room beside the picture, so the strip goes under the card. */
+    /* Under this width the figures have no room beside a profile, so the profile is a strip under the card, and the
+       figures are one line under the name, as in a row of a list: their names are read, not shown. */
     @container (max-width: 740px) {
         .card {
             grid-template-columns: clamp(120px, 35%, 240px) minmax(0, 1fr);
-            grid-template-rows: auto auto auto;
-            grid-template-areas: "picture text" "picture buttons" "profile profile";
+            grid-template-rows: auto auto auto auto;
+            grid-template-areas: "picture text" "picture figures" "picture buttons" "profile profile";
             grid-auto-rows: minmax(0, 1fr);
             gap: 10px 16px;
+            padding: 10px;
         }
         .picture {
             height: auto;
+            max-height: calc(var(--card-height) - 23px);
             aspect-ratio: 3 / 2;
         }
-        /* The room of the close button. */
-        .text {
-            padding: 0 22px 0 0;
+        /* The room of the close button, beside the first line. */
+        h2 {
+            padding-right: 22px;
+        }
+        .figures {
+            flex-wrap: wrap;
+            align-self: start;
+            gap: 2px 16px;
+        }
+        .figures > .obc-fig {
+            padding: 0;
+            border: 0;
+        }
+        .figures b {
+            font-size: 15px;
+            line-height: 1.3;
+        }
+        .figures .obc-fig > span {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+            white-space: nowrap;
         }
         .buttons {
             flex-direction: row;
@@ -334,10 +322,17 @@
             display: none;
         }
         .profile {
+            align-self: stretch;
             height: 56px;
         }
         .more {
-            grid-row: 4;
+            grid-area: auto;
+            grid-row: 5;
+            grid-column: 1 / -1;
+        }
+        .close {
+            top: 4px;
+            right: 4px;
         }
         /* A low window leaves too little room for the strip and three lines of `more` in each place that shows the
            card: the text keeps the room. */
@@ -345,44 +340,71 @@
             .card:has(.more) .profile {
                 display: none;
             }
-            /* The text takes the row of the strip, so no empty row and gap stay. */
+            /* The card is tighter, and the text takes the row of the strip, so no empty row and gap stay. */
             .card:has(.more) {
-                grid-template-rows: auto auto minmax(0, 1fr);
+                grid-template-rows: auto auto auto;
+                grid-template-areas: "picture text" "picture figures" "picture buttons";
+                row-gap: 6px;
+                padding: 6px;
             }
             .more {
-                grid-row: 3;
+                grid-row: 4;
             }
-        }
-    }
-    /* In a low window the card is tighter, so it keeps lines of `more` on the screen. */
-    @media (max-height: 480px) {
-        .card:has(.more) {
-            row-gap: 6px;
-            padding: 6px;
         }
     }
     @container (max-width: 480px) {
         .card {
             grid-template-columns: 120px minmax(0, 1fr);
-            grid-template-areas: "picture text" "buttons buttons" "profile profile";
+            grid-template-areas: "picture text" "picture figures" "buttons buttons" "profile profile";
             gap: 12px 16px;
         }
         .picture {
             height: 80px;
             aspect-ratio: auto;
         }
+        h2 {
+            font-size: 18px;
+        }
+        .meta, .state {
+            font-size: 13px;
+        }
+        .figures {
+            column-gap: 12px;
+        }
         .buttons {
             align-self: start;
             justify-self: start;
         }
-        /* In a low window the picture is no higher than the text beside it, and the numbers are closer, so four of
-           them are one line. */
+        /* In a low window the picture is no higher than the text beside it and keeps its shape, and the figures share
+           one line with a small key. */
         @media (max-height: 480px) {
+            .card:has(.more) {
+                grid-template-columns: 96px minmax(0, 1fr) auto;
+                grid-template-rows: auto auto;
+                grid-template-areas: "picture text text" "figures figures buttons";
+            }
             .card:has(.more) .picture {
                 height: 64px;
             }
-            .card:has(.more) .numbers {
-                column-gap: 12px;
+            .card:has(.more) .figures {
+                flex-wrap: nowrap;
+                align-self: center;
+                column-gap: 8px;
+            }
+            /* The key is small, as `obc-small`: a class cannot follow the width of the card. */
+            .card:has(.more) .buttons :global(.obc-key) {
+                height: 32px;
+                padding: 0 11px;
+                font-size: 14px;
+            }
+            /* The line under the name is one line, so the facts keep their room. */
+            .card:has(.more) .meta {
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .more {
+                grid-row: 3;
             }
         }
     }

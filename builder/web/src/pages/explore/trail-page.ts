@@ -3,7 +3,7 @@
 import type { Tick } from '../../components/route/ticks';
 import type { Bounds } from '../../lib/planner/config';
 import { catalog } from '../../lib/planner/route-catalog';
-import { duration } from '../../lib/planner/editor';
+import { hours } from '../../lib/ui/figure';
 import { kmPerDegree, type Coordinate } from '../../lib/planner/geo';
 import { config, coversCell } from '../../lib/planner/map-data';
 import type { ProfileLine } from '../../lib/planner/profile-data';
@@ -38,7 +38,7 @@ export function trailRows(parts: TrailPart[], kind: CatalogRecord['kind'], areas
         const numbers = [
             part.length_m !== undefined && formatDistance(part.length_m),
             gap ? 'Not in the map data' : part.ascent_m !== undefined && `${formatHeight(part.ascent_m)} up`,
-            !gap && part.moving_s !== undefined && duration(part.moving_s / 3600),
+            !gap && part.moving_s !== undefined && hours(part.moving_s),
             !gap && kind !== 'bicycle' && part.hardest !== undefined && gradeName(kind, part.hardest),
         ].filter((number): number is string => !!number);
         const href = gap || !part.cells ? undefined : signedHref({ id: part.id, cells: part.cells }, areas);
