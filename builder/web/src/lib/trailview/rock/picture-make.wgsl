@@ -1,11 +1,11 @@
 // The rock picture, made once (picture.ts): small flat faces, each tilted and set back a little differently from the
 // next. Layer 0 holds faces as wide as high, some joined into calm slabs, for rock that lies as the ground does; the
 // layers from 1 on hold one picture per habit of habits.ts, as the rock stands in a wall. The heights give every form
-// that their mesh can draw; this picture gives the ones below that.
+// that their mesh can draw; this picture gives the ones below that. The last layer holds the sward (sward_surface).
 //
 // A texel holds the slope of the surface along the picture's x and y (red and green: 0.5 is level, the ends are SLOPE
 // texels per texel), how far it sees out of its hollow (blue: 1 sees all) and the tone of its face (alpha: 0.5 is
-// the mean).
+// the mean of the rock's layers).
 
 // The picture's side in texels, as SIDE of picture.ts, a power of two; the steepest slope it holds.
 const SIDE: i32 = 512;
@@ -236,8 +236,9 @@ fn sward_surface(at: vec2i) -> vec2f {
     let comb = 0.9 + 1.8 * (smooth_at(at, 3, 203u) - 0.5) + 0.8 * (smooth_at(at, 13, 204u) - 0.5);
     var h = 0.0;
     var tone = 0.22;
-    for (var k = 0; k < 49; k++) {
-        let c = base + vec2i(k % 7, k / 7) - 3;
+    // A blade reaches less than two cells from its root's cell.
+    for (var k = 0; k < 25; k++) {
+        let c = base + vec2i(k % 5, k / 5) - 2;
         let w = wrapped(c, count);
         let v = g - (vec2f(c) + vec2f(hashed(w, 205u), hashed(w, 206u)));
         let angle = comb + 1.2 * (hashed(w, 207u) - 0.5);
@@ -250,7 +251,7 @@ fn sward_surface(at: vec2i) -> vec2f {
         if (t <= 0.0 || t >= 1.0) {
             continue;
         }
-        // A blade: widest a fifth of the way up, a point at its tip.
+        // A blade: a point at its root, widest a fifth of the way up, narrow at its tip.
         let half = wide * min(t / 0.2, (1.0 - t) / 0.8 + 0.08);
         let across = abs(dot(v, vec2f(-way.y, way.x))) / max(half, 1e-3);
         if (across >= 1.0) {

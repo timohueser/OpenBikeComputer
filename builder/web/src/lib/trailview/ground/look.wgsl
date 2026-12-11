@@ -825,7 +825,8 @@ const SWARD_SPAN: u32 = 6u;
 
 // The sward at the point `u` in units: x its hollow about 0, y its tone about 0. `pixel` is the longer side of a render
 // pixel in units. The level is half a level finer than that side: a read without anisotropy. The picture's largest
-// level is not read: its bytes cost every pixel at the feet time, and the next level still holds a blade in two texels.
+// level is not read: a read of it is slow on every pixel at the feet, and the next level still holds a blade in two
+// texels.
 fn sward_at(u: vec2f, pixel: f32) -> vec2f {
     let side = f32(1u << SWARD_SPAN);
     let q = (vec2f(surface.anchor & vec2i((1 << SWARD_SPAN) - 1)) + u) / side;
@@ -932,8 +933,6 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
         }
         if (footprint < 2.0) {
             n25 = noise(world / 2.5);
-        }
-        if (footprint < 2.0) {
             n08 = noise(world / 0.8);
         }
         let mottle = 0.14 * (n15 - 0.5) * (1.0 - smoothstep(4.0, 16.0, footprint)) + (0.22 * n25 + 0.12 * n08 - 0.17) * (1.0 - smoothstep(0.3, 2.0, footprint));
