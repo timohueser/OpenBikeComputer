@@ -72,6 +72,7 @@ See [docs/README.md](../docs/README.md#run-and-test) for the preview.
 `rf/` holds antenna models in Python for openEMS, an open field solver. No distribution
 packages openEMS, so `rf/Containerfile` builds it from its release sources, and `rf/run` runs
 one model inside that container with a cap on memory and cores (`OBC_RF_MEM`, `OBC_RF_CPUS`).
+A run ends when the energy has fallen by 40 dB, or by `OBC_RF_END_DB`.
 The first call builds the container. Each run prints what it cost and writes a chart and a JSON
 file to `target/rf/`.
 
@@ -105,6 +106,30 @@ second port. The wires of the flex, each with its part, are added by calculation
 tries other wires without a field run: `--usb-link coil coil choke` is a coil in the power
 wire, one in the ground wire and a choke on the data pair.
 
+`--device` of both models puts the device around the board (`device.py`), from the bodies of the
+Fusion export (a snapshot of the Fusion design, on its own branch until it is on `develop`). The
+export sets no material, so `device.py` says what each body is made of and what it is tied to, and
+gives each unknown a range: `--device none` is the bare board on the grid of the device, `--device
+all` the device with its defaults, `--device all,housing=high` one end of one range. In the device
+the copper antenna's board has the real outline, with J3 on the back as the board places it. `link`
+says how the USB board's flex joins the main board at J3: through the coils and the choke that the
+long layout needs, by plain wires as drawn, not at all, or through a second port, so that
+`--usb-link` tries any wires by calculation. `cable=on` plugs a long USB cable into the socket. The
+flex lies on the battery a tenth of a millimetre over its foil; the grid holds it a cell higher,
+over a filler of the same capacitance. `flex=spaced` holds it a millimetre over the foil on a
+foam spacer, `flex=off` leaves it out, and `path=left` takes it from the USB board's left end
+north, left of the antenna's ground leg. `path=corner` puts J3 in the board's lower left corner
+and folds a straight flex in an S from a tab of the USB board up into it, beside the battery;
+its ground reaches the main ground as the board draws it, through a track 0.1 mm under the plane
+In6 and a 0 Ω part. Until the export is on `develop`, unpack it from its branch:
+
+```sh
+mkdir -p target/enclosure
+git archive origin/hardware/enclosure-export hardware/enclosure/export | tar -x -C target/enclosure
+export OBC_RF_DEVICE=$PWD/target/enclosure/hardware/enclosure/export
+hardware/rf/run main_board.py --antenna bluetooth --device all
+```
+
 - The cell size across an antenna decides the result. Run a new model at two cell sizes
   before you trust a frequency (`--fine` of `ti_ifa.py`). Fitted values belong to the grid
   they were fitted on.
@@ -124,6 +149,12 @@ wire, one in the ground wire and a choke on the data pair.
 - Draw only the copper that is there. A ground edge beside an antenna tip that is a fraction of
   a millimetre off, or a block of metal where one layer reaches the antenna, moves the tuning
   by several percent.
+- A body thinner than a cell falls between the grid lines and is lost without a warning.
+  `device.py` draws the cables, the wires and the display's metal layer as sheets and lines.
+  Before you trust a new body, look at a slice of what the grid holds: sample
+  `GetPropertyByCoordPriority` of the model's structure on its grid lines.
+- A box that clears copper must rank below the antenna's copper and ports. A port under a
+  higher-ranked material is gone, and the run still ends normally.
 
 ## How prices are computed
 

@@ -1,8 +1,10 @@
 #!/bin/sh
 # Runs one model inside the openEMS container:
 #   hardware/rf/run ti_ifa.py [options]
-# The run is capped in memory and cores (OBC_RF_MEM, OBC_RF_CPUS). The first call builds the
-# container, uncapped, in about 15 minutes. Results land in target/rf/, or in OBC_RF_OUT.
+# The run is capped in memory and cores (OBC_RF_MEM, OBC_RF_CPUS) and ends when the energy has
+# fallen by OBC_RF_END_DB (40 dB). The first call builds the container, uncapped, in about 15
+# minutes. Results land in target/rf/, or in OBC_RF_OUT. The device export
+# (hardware/enclosure/export, or OBC_RF_DEVICE) is mounted as /device.
 set -eu
 [ $# -ge 1 ] || { echo "usage: $0 MODEL.py [options]" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
@@ -13,6 +15,9 @@ mkdir -p "$out"
 out=$(cd "$out" && pwd)  # a relative path would name a podman volume
 # Unchanged layers come from the cache, so this costs a second once the image exists.
 podman build -t obc-rf -f "$here/Containerfile" "$here" >&2
+device=${OBC_RF_DEVICE:-$here/../enclosure/export}
+[ -d "$device" ] && set -- -v "$(cd "$device" && pwd)":/device:ro obc-rf python3 "/rf/$model" "$@" \
+    || set -- obc-rf python3 "/rf/$model" "$@"
 cpus=${OBC_RF_CPUS:-4}
-exec podman run --rm --memory="${OBC_RF_MEM:-4g}" --cpus="$cpus" -e OBC_RF_CPUS="$cpus" \
-    -v "$here":/rf:ro -v "$here/../projects":/projects:ro -v "$out":/out -w /out obc-rf python3 "/rf/$model" "$@"
+exec podman run --rm --memory="${OBC_RF_MEM:-4g}" --cpus="$cpus" -e OBC_RF_CPUS="$cpus" -e OBC_RF_END_DB="${OBC_RF_END_DB:-40}" \
+    -v "$here":/rf:ro -v "$here/../projects":/projects:ro -v "$out":/out -w /out "$@"

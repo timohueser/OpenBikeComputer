@@ -13,6 +13,7 @@ import time
 
 import numpy as np
 from CSXCAD import ContinuousStructure
+from CSXCAD.CSProperties import CSPropLumpedElement, CSPropMetal
 from openEMS import openEMS
 from openEMS.physical_constants import C0, EPS0, Z0 as FREE_SPACE
 
@@ -24,8 +25,10 @@ THETA, PHI = np.arange(0, 181, 10), np.arange(0, 360, 10)
 def new_model(f_lo, f_hi):
     """A solver for the band f_lo..f_hi (Hz) inside an absorbing box, and its empty structure.
     The pulse is wider than the band: a short pulse costs fewer steps. A run ends when the
-    energy has fallen by 40 dB."""
-    fdtd = openEMS(NrTS=200_000, EndCriteria=1e-4)
+    energy has fallen by 40 dB, or by OBC_RF_END_DB: a body that rings outside the band can hold
+    a run long after the band's figures have settled."""
+    end_db = float(os.environ.get("OBC_RF_END_DB", 40))
+    fdtd = openEMS(NrTS=200_000, EndCriteria=10 ** (-end_db / 10))
     fdtd.SetGaussExcite((f_lo + f_hi) / 2, 0.6 * (f_lo + f_hi) / 2)
     fdtd.SetBoundaryCond(["PML_8"] * 6)
     csx = ContinuousStructure()
@@ -101,6 +104,22 @@ def mesh(fdtd, csx, f_lo, f_hi, antenna_metal, fine, fine_lines, hull_lines, mid
         lines = grid.GetLines(axis)
         grid.AddLine(axis, [lines[0] - air, lines[-1] + air])
         grid.SmoothMeshLines(axis, coarse, 1.3)
+    # The solver leaves out a sheet or a wire that lies between grid lines, and the merging and
+    # smoothing above move lines: each flat side of a box of metal or of a lumped part, and each
+    # polygon of metal, goes onto the nearest line.
+    lines = [np.array(grid.GetLines(axis)) for axis in "xyz"]
+    nearest = lambda axis, at: float(lines[axis][np.abs(lines[axis] - at).argmin()])
+    for prop in csx.GetAllProperties():
+        if isinstance(prop, (CSPropMetal, CSPropLumpedElement)):
+            for prim in prop.GetAllPrimitives():
+                if prim.GetTypeName() == "Box":
+                    start, stop = list(prim.GetStart()), list(prim.GetStop())
+                    for axis in (a for a in range(3) if start[a] == stop[a]):
+                        start[axis] = stop[axis] = nearest(axis, start[axis])
+                    prim.SetStart(start)
+                    prim.SetStop(stop)
+                elif prim.GetTypeName() == "Polygon":
+                    prim.SetElevation(nearest(prim.GetNormDir(), prim.GetElevation()))
     return grid
 
 
@@ -112,7 +131,9 @@ def run(build, count, freqs, driven=None, radiated_hz=None):
     With `radiated_hz` (frequencies out of `freqs`) also `radiated[frequency, port, port]`: for
     waves `a` sent into the ports, `a.conj() @ radiated @ a` is the power that leaves the model
     as radiation, in the unit in which `abs(a) ** 2` is the power sent in. A model with one port
-    radiates the share `radiated[:, 0, 0]` of the power sent in."""
+    radiates the share `radiated[:, 0, 0]` of the power sent in. And `far[port, frequency, part,
+    THETA, PHI]`: the far field r·E of a unit wave sent into each driven port, in its theta and
+    phi parts, which tells where the radiation goes."""
     s = np.zeros((len(freqs), count, count), complex)
     fields = []
     threads = int(os.environ.get("OBC_RF_CPUS", 4))
@@ -142,12 +163,14 @@ def run(build, count, freqs, driven=None, radiated_hz=None):
         weight = np.sin(np.radians(THETA)) * np.radians(THETA[1]) * np.radians(PHI[1])
         fields = np.array(fields)
         radiated = {"radiated_hz": np.array(radiated_hz),
-                    "radiated": Z0 / FREE_SPACE * np.einsum("kfctp,lfctp,t->fkl", fields.conj(), fields, weight)}
+                    "radiated": Z0 / FREE_SPACE * np.einsum("kfctp,lfctp,t->fkl", fields.conj(), fields, weight),
+                    "far": fields}
     return {
         "freq_hz": freqs,
         "s": s,
         **radiated,
         "seconds": time.time() - start,
+        "end_db": float(os.environ.get("OBC_RF_END_DB", 40)),
         "cells": int(np.prod([len(grid.GetLines(a)) for a in "xyz"])),
         "peak_mb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024,
     }
@@ -220,10 +243,10 @@ def load_json(path):
     """A result as `save_json` wrote it."""
     with open(path) as f:
         data = json.load(f)
-    for key in ("freq_hz", "s", "radiated_hz", "radiated"):
+    for key in ("freq_hz", "s", "radiated_hz", "radiated", "far"):
         if key in data:
             data[key] = np.array(data[key])
-    for key in ("s", "radiated"):
+    for key in ("s", "radiated", "far"):
         if key in data:
             data[key] = data[key][..., 0] + 1j * data[key][..., 1]
     return data

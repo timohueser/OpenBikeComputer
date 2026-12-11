@@ -93,17 +93,24 @@ def build(fine, with_pin_strip):
     return fdtd, [port]
 
 
-def measure(build_model):
+def measure(build_model, radiated_hz=BLUETOOTH):
     """Runs a model of this antenna. Returns the tuning curve with its dip, and the efficiency
     across the Bluetooth band: the share of the power sent to the antenna that it radiates. The
-    rest comes back or turns into heat in the FR4."""
-    result = common.run(lambda active: build_model(), 1, FREQS, radiated_hz=BLUETOOTH)
+    rest comes back or turns into heat in the FR4. With more `radiated_hz` than the band, also
+    the efficiency at the dip of the power that does not come back."""
+    result = common.run(lambda active: build_model(), 1, FREQS, radiated_hz=radiated_hz)
     curve = common.db(result["s"][:, 0, 0])
     result["dip"] = common.dip(FREQS, curve)
     result["band_10db"] = common.band(FREQS, curve)
-    result["efficiency"] = np.real(result["radiated"][:, 0, 0])
-    print(f"Bluetooth band: {curve[80:97].max():.1f} dB reflected at worst, "
-          f"{100 * result['efficiency'].mean():.0f} % efficiency")
+    radiated = np.real(result["radiated"][:, 0, 0])
+    result["efficiency"] = radiated[np.isin(radiated_hz, BLUETOOTH)]
+    line = (f"Bluetooth band: {curve[80:97].max():.1f} dB reflected at worst, "
+            f"{100 * result['efficiency'].mean():.0f} % efficiency")
+    if len(radiated_hz) > len(BLUETOOTH):
+        taken = 1 - np.abs(result["s"][np.isin(FREQS, radiated_hz), 0, 0]) ** 2
+        result["efficiency_at_dip"] = float(np.interp(result["dip"][0], radiated_hz, radiated / taken))
+        line += f"; {100 * result['efficiency_at_dip']:.0f} % at the dip of what goes in"
+    print(line)
     return result, curve
 
 
