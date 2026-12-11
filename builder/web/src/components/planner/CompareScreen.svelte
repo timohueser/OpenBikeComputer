@@ -186,7 +186,7 @@
                         {#if side.open}<span class="open">Open now</span>{:else}<button type="button" class="obc-key obc-small open-route" onclick={() => onOpen(side.id)}>Open in planner</button>{/if}
                         {#if s}
                             <p>{compareSummary(s.days)}</p>
-                            <p class="totals">{km(distanceIn(s.view.summary.distance * 1000))} {settings.units}{side.line?.unknownElevationKm === 0 ? ` · ↑ ${km(heightIn(s.view.summary.ascent))} ${heightUnit()}` : ''} · {duration(s.view.summary.hours)} riding</p>
+                            <p class="totals">{km(distanceIn(s.view.summary.distance * 1000))} {settings.units}{side.line?.unknownElevationKm === 0 ? ` · ↑ ${km(heightIn(s.view.summary.ascent))} ${heightUnit()}` : ''} · {duration(s.view.summary.hours)} moving</p>
                             {#if failed[i].length}
                                 <p role="alert">Some towns for the nights could not load, so some nights end at even points.</p>
                                 <button type="button" class="obc-key obc-small" onclick={() => failed[i].forEach(key => finders[i].retry(key))}>Retry</button>

@@ -15,7 +15,7 @@
     import { trips } from '../lib/library/trips';
     import { activityWords, ridingProfiles } from '../lib/planner/riding-profiles';
     import { router } from '../lib/router.svelte';
-    import { ROUTES } from '../lib/routes';
+    import { RECORDED, ROUTES } from '../lib/routes';
     import { distanceIn, formatDistance, formatHeight, heightIn } from '../lib/settings/format';
     import Chips from './routes/Chips.svelte';
     import ListAndMap from './routes/ListAndMap.svelte';
@@ -190,7 +190,7 @@
         {#if records && rides}
             <Tabs label="Planned or recorded" value={ridden ? 'ridden' : 'planned'}
                 options={[{ value: 'planned', label: 'Planned', count: records.length }, { value: 'ridden', label: 'Recorded', count: rides.length }]}
-                onChange={next => { keep(); location.hash = next === 'ridden' ? `${ROUTES.routes}/recorded` : ROUTES.routes; }} />
+                onChange={next => { keep(); location.hash = next === 'ridden' ? RECORDED : ROUTES.routes; }} />
         {/if}
     {/snippet}
     {#snippet actions(small: boolean)}

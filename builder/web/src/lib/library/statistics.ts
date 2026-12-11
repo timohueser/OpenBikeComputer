@@ -1,5 +1,4 @@
 /** The totals of the rides over a time and the largest values, by bike and on foot apart. */
-import { activityWords, wordsOf } from '../planner/riding-profiles';
 import { bikes, type Bike, type RideRecord } from './records';
 import { localDay, tripDays, type Trip } from './trips';
 
@@ -30,7 +29,7 @@ export interface Largest {
 }
 
 /** The numbers by bike and on foot are on different scales: no total holds a ride of each. */
-export const onFoot = (ride: RideRecord) => wordsOf(ride.summary.bike) === activityWords.foot;
+export const onFoot = (ride: RideRecord) => ride.summary.bike === 'hiking';
 
 const started = (ride: RideRecord) => new Date(ride.summary.start * 1000);
 

@@ -5,7 +5,8 @@
     import type { RideRecord } from '../../lib/library/records';
     import { byKind, byMonth, byYear, inYear, largest, onFoot, sum, type Measure, type Totals } from '../../lib/library/statistics';
     import type { Trip } from '../../lib/library/trips';
-    import { activityWords, capital, ridingProfiles } from '../../lib/planner/riding-profiles';
+    import { capital } from '../../lib/format';
+    import { activityWords, ridingProfiles } from '../../lib/planner/riding-profiles';
     import { ROUTES } from '../../lib/routes';
     import { distanceIn, formatCount, formatDistance, formatHeight, formatHours, heightIn, heightUnit } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';

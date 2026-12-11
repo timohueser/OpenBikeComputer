@@ -130,6 +130,19 @@ test('the ride page shows a stored ride with its numbers and zones, renames, exp
   expect(errors).toEqual([]);
 });
 
+test('a hike says "Hike" in its tag and "hike" in the question before a delete', async ({ page }) => {
+  await answer(page);
+  await page.goto('/planner.html?cover=none');
+  await page.waitForFunction(() => window.coverTest);
+  const hike = { ...plain, summary: { ...plain.summary, bike: 'hiking' } };
+  await page.evaluate(([record, gpx]) => window.coverTest.library.addRide(record, new Blob([gpx])), [hike, plainFile]);
+  await page.goto(`/planner.html#/track/${plainKey}`);
+  await expect(page.locator('.obc-tag.ride')).toHaveText('Hike');
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('dialog', { name: 'Delete this hike?' })).toBeVisible();
+});
+
 test('the lines of a ride: a row for each line with values, the pointer, and a part by a drag with its numbers', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

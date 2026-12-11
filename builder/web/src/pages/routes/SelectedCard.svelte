@@ -20,7 +20,7 @@
         /** The row of the ridden view: a ride, a group, whose newest ride `item` is, or a trip, whose first day `item` is. */
         row?: Row;
         device?: DeviceState;
-        /** The route of a group, which "Ride it again" opens. */
+        /** The route of a group, which "Go again" opens. */
         route?: string;
         /** The number of rides on the route. */
         runs?: number;

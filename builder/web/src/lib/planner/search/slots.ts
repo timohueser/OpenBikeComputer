@@ -1,6 +1,6 @@
 /** The three slots of the planner search, "Find", "Where" and "When": the fields of a request that each slot holds, the
  * request that the slots give, their words, and how the request of an answer of the query model fills them. */
-import { capital } from '../riding-profiles';
+import { capital } from '../../format';
 import { contract, kindLabel, pointLabel } from './presentation';
 import type { Along, QueryDay, QueryPoint, QueryRequest, Quantity, SearchContext, Where } from './types';
 

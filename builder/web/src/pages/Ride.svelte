@@ -19,14 +19,15 @@
     import type { Library } from '../lib/library/store';
     import { lineCoordinates } from '../lib/library/summary';
     import { townName } from '../lib/planner/point-names';
-    import { capital, ridingProfiles, wordsOf } from '../lib/planner/riding-profiles';
+    import { capital } from '../lib/format';
+    import { ridingProfiles, wordsOf } from '../lib/planner/riding-profiles';
     import { rideAgain } from '../lib/ride/again';
     import { distanceAxis, lineShares, slice } from '../lib/ride/lines';
     import { channels, movingSpeed, partNumbers, rideClimbs, rideCsv, type PartNumbers, type RideClimb } from '../lib/ride/numbers';
     import { photoSample } from '../lib/ride/photos';
     import { fitSport, ridePoints, rideSamples } from '../lib/ride/samples';
     import { router } from '../lib/router.svelte';
-    import { ROUTES } from '../lib/routes';
+    import { RECORDED } from '../lib/routes';
     import { distanceIn, formatAlong, formatClock, formatDistance, formatHeight, formatPercent, formatSpeed } from '../lib/settings/format';
     import { settings } from '../lib/settings/settings.svelte';
 
@@ -158,7 +159,7 @@
         deleting = false;
         return act(async () => {
             await library.removeRide(key);
-            router.replace(`${ROUTES.routes}/recorded`);
+            router.replace(RECORDED);
         });
     }
 

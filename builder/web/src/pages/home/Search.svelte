@@ -2,9 +2,10 @@
      opens the planner there, or the Routes page with the place as its chip. -->
 <script lang="ts">
     import { onDestroy } from 'svelte';
-    import { capital, wordsOf } from '../../lib/planner/riding-profiles';
+    import { capital } from '../../lib/format';
+    import { wordsOf } from '../../lib/planner/riding-profiles';
     import { router } from '../../lib/router.svelte';
-    import { ROUTES } from '../../lib/routes';
+    import { RECORDED, ROUTES } from '../../lib/routes';
     import { formatDistance } from '../../lib/settings/format';
     import Icon from '../../lib/ui/Icon.svelte';
     import { findPlaces, results, type Box, type FoundPlace, type Item } from '../routes/filter';
@@ -50,7 +51,7 @@
         const chips = { place: { name, kind, box } };
         const routes = results(items.filter(item => item.kind === 'route'), chips, '').length;
         const rides = results(items.filter(item => item.kind === 'ride'), chips, '').length;
-        return { count: routes || rides, hash: routes ? ROUTES.routes : `${ROUTES.routes}/recorded`, chips };
+        return { count: routes || rides, hash: routes ? ROUTES.routes : RECORDED, chips };
     }
 </script>
 
@@ -77,7 +78,7 @@
                         </li>
                     {/each}
                 </ul>
-                {#each [['route', 'routes', ROUTES.routes], ['ride', 'tracks', `${ROUTES.routes}/recorded`]] as const as [kind, noun, hash] (kind)}
+                {#each [['route', 'routes', ROUTES.routes], ['ride', 'tracks', RECORDED]] as const as [kind, noun, hash] (kind)}
                     {#if counts[kind]}
                         <button type="button" class="more obc-key obc-small obc-quiet" onclick={() => router.go(hash, { search: { chips: {}, text } })}>
                             Show all {counts[kind].toLocaleString('en')} {counts[kind] === 1 ? noun.slice(0, -1) : noun} in Routes ›

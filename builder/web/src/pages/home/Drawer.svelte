@@ -5,7 +5,7 @@
     import type { Library } from '../../lib/library/store';
     import Icon from '../../lib/ui/Icon.svelte';
     import Tabs from '../../lib/ui/Tabs.svelte';
-    import { ROUTES } from '../../lib/routes';
+    import { RECORDED, ROUTES } from '../../lib/routes';
     import { rideItem, routeItem } from '../routes/filter';
     import ItemCard from './ItemCard.svelte';
 
@@ -44,7 +44,7 @@
                     <ItemCard {library} {item} oncredits={list => { if (JSON.stringify(list) !== JSON.stringify(byCard[item.id] ?? [])) byCard[item.id] = list; }} />
                 {/each}
             </ul>
-            <a class="all" href={kind === 'rides' ? `${ROUTES.routes}/recorded` : ROUTES.routes}>
+            <a class="all" href={kind === 'rides' ? RECORDED : ROUTES.routes}>
                 <span>All {count.toLocaleString('en')}</span> <span>in Routes <Icon name="arrow" size={16} /></span>
             </a>
         </div>

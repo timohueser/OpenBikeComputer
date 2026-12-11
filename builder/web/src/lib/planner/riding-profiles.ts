@@ -22,9 +22,6 @@ export type BikeType = keyof typeof ridingProfiles;
 /** The words of the activity of a plan or a recording; one with no activity is on a touring bike. */
 export const wordsOf = (bike: BikeType = 'touring'): ActivityWords => ridingProfiles[bike].words;
 
-/** A word at the start of a sentence or a name. */
-export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-
 /** The speed of each pace against Moderate: a touring bike rides at 15, 19, 23 or 27 km/h on the flat. */
 export const paces = {
     easy: { label: 'Easy', speed: 15 / 19 },

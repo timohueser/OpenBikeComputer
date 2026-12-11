@@ -1,6 +1,7 @@
 /** Finds the rides, the planned routes and the photos in GPX, FIT, JPEG and HEIC files, in folders and in the ZIP
  * exports of services. */
-import { capital, wordsOf } from '../planner/riding-profiles';
+import { capital } from '../format';
+import { wordsOf } from '../planner/riding-profiles';
 import { settings } from '../settings/settings.svelte';
 import type { Bike, RideRecord } from './records';
 import type { Library } from './store';
