@@ -23,7 +23,7 @@
      * window. The name of the axis beside the ticks is its switch: the distance, or the time of day, where a stop has a
      * width and the lines end at a step of more than a minute. A stop is a mark on the row of the ticks; the readout of
      * the pointer says its length. A photo is a dot on that row; a click on it opens the photo. */
-    let { samples, shares, speed, channels, climbs = [], photos = [], onphoto, mark, onpoint, part, onpart, facts, exports, limits }: {
+    let { samples, shares, speed, channels, climbs = [], photos = [], onphoto, mark, onpoint, part, onpart, facts, exports, limits, noun }: {
         samples: FitSample[];
         /** The share of the summary line at each sample (`lineShares`). */
         shares: number[];
@@ -45,6 +45,8 @@
         exports: ComponentProps<typeof Menu>['items'];
         /** The limits of the zones, for the numbers of a stretch of the large line. */
         limits: { maxHr: number | null; ftp: number | null };
+        /** The word of the activity for one recording, "ride" or "hike". */
+        noun: string;
     } = $props();
 
     type Key = 'elevation' | 'speed' | 'hr' | 'cadence' | 'power';
@@ -279,14 +281,14 @@
     {@const key = large}
     <RideLarge title={series[key].label} color={series[key].color} format={series[key].format} xs={axis.xs} lengthM={axis.lengthM} values={values[key]}
         of={stretch => largeOf(key, stretch)} unit={series[key].unit} missing={series[key].limit} grades={key === 'elevation'}
-        part={part && [axis.xs[part[0]], axis.xs[part[1]]]} {start} onClose={() => large = null} />
+        part={part && [axis.xs[part[0]], axis.xs[part[1]]]} {start} {noun} onClose={() => large = null} />
 {/if}
 
 <div class="lines" style:cursor={hovered >= 0 ? 'pointer' : undefined}>
-    <Lanes label="Lines of the ride" {rows} {ticks} {header} {pointer} {chip} part={shownPart} onclick={click} {corner} {marks}
+    <Lanes label="Lines" {rows} {ticks} {header} {pointer} {chip} part={shownPart} onclick={click} {corner} {marks}
         onpointer={(x, row) => { over = x === null ? null : { x, row }; onpoint(x === null ? null : shares[sampleAt(xs, x)]); }}
         onpart={next => onpart(next && partOf(next))} describedby={part ? partId : undefined} />
-    {#if part}<SelectedPart id={partId} row clear="Whole ride" onclear={() => onpart(null)} {figures} keys={partKeys} />{/if}
+    {#if part}<SelectedPart id={partId} row clear={`Whole ${noun}`} onclear={() => onpart(null)} {figures} keys={partKeys} />{/if}
 </div>
 
 <style>

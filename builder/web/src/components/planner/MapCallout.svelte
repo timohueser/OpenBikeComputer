@@ -108,7 +108,7 @@
         const ends = place && onEndpoint ? [startTile(true), finishTile(true)] : [];
         if (!hasEndpoints) return ends;
         return [
-            ...place ? [{ id: 'visit', label: over ? 'Ride over it' : 'Visit', name: over ? undefined : 'Add visit', icon: 'flag', note: 'A stop on the route.', key: 'V', run: () => onAddVisit(place) }] : [],
+            ...place ? [{ id: 'visit', label: over ? 'Pass it' : 'Visit', name: over ? undefined : 'Add visit', icon: 'flag', note: 'A stop on the route.', key: 'V', run: () => onAddVisit(place) }] : [],
             ...sleeps ? [{ id: 'sleep', label: 'Sleep', name: 'Sleep here', icon: 'camp', note: `Day ${sleepDay} ends here.`, key: 'N', run: () => onStay(sleepDay) }] : [],
             ...ends,
         ];

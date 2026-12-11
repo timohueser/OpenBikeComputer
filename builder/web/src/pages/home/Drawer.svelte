@@ -23,28 +23,28 @@
     const kind: Kind = $derived(rides.length && (chosen === 'rides' || !routes.length) ? 'rides' : 'routes');
     const items = $derived((kind === 'rides' ? rides.map(rideItem) : routes.map(route => routeItem(route))).sort((a, b) => b.at - a.at).slice(0, CARDS));
     const count = $derived(kind === 'rides' ? rides.length : routes.length);
-    const NAMES = { routes: 'Your routes', rides: 'Your rides' } as const;
+    const NAMES = { routes: 'Your routes', rides: 'Your tracks' } as const;
     const tabs = $derived((['routes', 'rides'] as const).filter(value => (value === 'rides' ? rides : routes).length).map(value => ({ value, label: NAMES[value] })));
     let byCard = $state<Record<string, string[]>>({});
     $effect(() => { credits = [...new Set(items.flatMap(item => byCard[item.id] ?? []))]; });
     const PREVIEWS = [
-        { name: 'Plan a route', text: 'A day ride or a trip of many days, with nights and stops.' },
+        { name: 'Plan a route', text: 'A day out or a trip of many days, with nights and stops.' },
         { name: 'Look around before you go', text: 'TrailView shows the land along your route in 3-D.' },
-        { name: 'Keep routes and rides', text: 'Search them by place, year or activity.' },
+        { name: 'Keep routes and tracks', text: 'Search them by place, year or activity.' },
         { name: 'Take it with you', text: 'GPX and FIT for each device, or the OpenBikeComputer.' },
     ];
 </script>
 
 <section class="drawer" aria-label={count ? NAMES[kind] : 'What you can do here'}>
     {#if count}
-        <Tabs label="Routes or rides" options={tabs} value={kind} onChange={next => chosen = next} controls="home-items" />
+        <Tabs label="Planned or recorded" options={tabs} value={kind} onChange={next => chosen = next} controls="home-items" />
         <div class="row" id="home-items" role="tabpanel" aria-label={NAMES[kind]}>
             <ul class="cards items">
                 {#each items as item (item.id)}
                     <ItemCard {library} {item} oncredits={list => { if (JSON.stringify(list) !== JSON.stringify(byCard[item.id] ?? [])) byCard[item.id] = list; }} />
                 {/each}
             </ul>
-            <a class="all" href={kind === 'rides' ? `${ROUTES.routes}/ridden` : ROUTES.routes}>
+            <a class="all" href={kind === 'rides' ? `${ROUTES.routes}/recorded` : ROUTES.routes}>
                 <span>All {count.toLocaleString('en')}</span> <span>in Routes <Icon name="arrow" size={16} /></span>
             </a>
         </div>

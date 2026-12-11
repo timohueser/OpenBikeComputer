@@ -16,7 +16,6 @@
     const levelColor = (rank: number) => networkLevels.find(level => level.rank === Math.min(rank, 3))?.[theme === 'dark' ? 'dark' : 'color'];
     const access: Record<string, { title: string; detail: string }> = {
         construction: { title: 'Under construction', detail: 'OSM maps this section as construction. The router excludes it.' },
-        closed: { title: 'No access', detail: 'The mapped rules exclude this travel mode. This is not just a requirement to dismount.' },
         private: { title: 'Private access', detail: 'Permission is required. The router avoids this road where it can, and the route notes it.' },
         limited: { title: 'Limited access', detail: 'Access is limited, for example to destinations, farm traffic or permit holders. The router avoids this road where it can, and the route notes it.' },
         push: { title: 'Dismount and push', detail: 'Riding is not allowed here. You can push your bike; the router can include this as a walking section.' },
@@ -24,7 +23,14 @@
         directional: { title: 'Directional access', detail: 'Access differs by direction. Check the mapped rules below.' },
         conditional: { title: 'Conditional access', detail: 'Access depends on conditions. The router does not evaluate them; the route notes them.' },
     };
-    const restriction = $derived(access[selection.status ?? ''] ?? access.closed);
+    /** The ways to pass that the access data of each mode holds, with their bit in `conditional`, and the text of a road
+     * that the mode may not pass. */
+    const modes = {
+        cycling: { ways: [['Riding', 'riding', 1], ['Pushing', 'pushing', 4], ['Walking', 'walking', 2]], closed: 'Cycling is not allowed here, and pushing the bike is not either.' },
+        walking: { ways: [['Walking', 'walking', 2]], closed: 'Walking is not allowed here.' },
+    } as const;
+    const mode = $derived(modes[selection.mode]);
+    const restriction = $derived(access[selection.status ?? ''] ?? { title: 'No access', detail: mode.closed });
     const title = $derived(selection.kind === 'access'
         ? restriction.title
         : routeKindTitles[selection.kind]);
@@ -32,7 +38,7 @@
         if ((selection.conditional ?? 0) & bit) return 'Conditional';
         return values?.every(Boolean) ? 'Allowed' : values?.some(Boolean) ? 'One direction' : 'Not allowed';
     }
-    const permissions = $derived([['Riding', permission(selection.riding, 1)], ['Pushing', permission(selection.pushing, 4)], ['Walking', permission(selection.walking, 2)]]);
+    const permissions = $derived(mode.ways.map(([way, key, bit]) => [way, permission(selection[key], bit)]));
 </script>
 
 <Callout label={title} onClose={onclose}>

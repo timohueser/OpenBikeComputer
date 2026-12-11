@@ -78,7 +78,7 @@
         <span class="obc-fig"><b>{distanceIn(day.distance * 1000).toFixed(1)}<small>{settings.units}</small></b><span>Distance</span></span>
         <span class="obc-fig"><b><Icon name="triangle-up" />{height(day.ascent)}<small>{heightUnit()}</small></b><span>Ascent</span></span>
         {#if !onOpen}<span class="obc-fig"><b><Icon name="triangle-down" />{height(day.descent)}<small>{heightUnit()}</small></b><span>Descent</span></span>{/if}
-        <span class="obc-fig"><b>{clock(day.hours)}<small>h</small></b><span>{trip.bike === 'hiking' ? 'Walking time' : 'Riding time'}</span></span>
+        <span class="obc-fig"><b>{clock(day.hours)}<small>h</small></b><span>Time moving</span></span>
     </span>
     {#if profile}
         <svg class="profile" viewBox={profile.view} preserveAspectRatio="none" aria-hidden="true"><path class="area" d={profile.area} /><path class="line" d={profile.line} /></svg>

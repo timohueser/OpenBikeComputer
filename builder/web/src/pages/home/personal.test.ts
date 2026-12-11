@@ -18,8 +18,8 @@ describe('homeText', () => {
     });
 
     it('names the last record a hike when it was on foot', () => {
-        expect(homeText([], rides, null, now)).toMatchObject({ hike: false });
-        expect(homeText([], [...rides, ride('walk', new Date(2026, 10, 12), 'hiking')], null, now)).toMatchObject({ last: { key: 'walk' }, hike: true, totals: { bike: { lengthM: 124_000, count: 2 }, foot: { lengthM: 62_000, count: 1 } } });
+        expect(homeText([], rides, null, now)).toMatchObject({ noun: 'ride' });
+        expect(homeText([], [...rides, ride('walk', new Date(2026, 10, 12), 'hiking')], null, now)).toMatchObject({ last: { key: 'walk' }, noun: 'hike', totals: { bike: { lengthM: 124_000, count: 2 }, foot: { lengthM: 62_000, count: 1 } } });
     });
 
     it('does not continue a plan older than 7 days, a plan with no line, or an import', () => {

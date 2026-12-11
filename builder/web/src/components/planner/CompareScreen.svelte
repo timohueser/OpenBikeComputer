@@ -258,7 +258,7 @@
                             </svg>
                             {#each drawn.days.slice(0, -1) as day (day.number)}<span class="night" style:left={`${x(i, day.to) / 10}%`}></span>{/each}
                             {#if drawn.top}<span class="top" style:left={`${x(i, drawn.top.progress) / 10}%`} style:top={`${y(drawn.top.height) / 112 * 100}%`}>{km(heightIn(drawn.top.height!))} {heightUnit()}</span>{/if}
-                            <span class="caption"><span class="dot" style:background={tone(i)}></span><strong>{side.title}</strong> · {km(distanceIn(shown[i].view.summary.distance * 1000))} {settings.units} ridden</span>
+                            <span class="caption"><span class="dot" style:background={tone(i)}></span><strong>{side.title}</strong> · {km(distanceIn(shown[i].view.summary.distance * 1000))} {settings.units}</span>
                         </div>
                     {/if}
                 {/each}

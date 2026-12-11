@@ -39,9 +39,9 @@
         lengthM: sum('lengthM'), climbM: sum('climbM'), movingS: sum('movingS') } : item.summary);
     const bike = $derived(row ? rowBike(row) : item.summary?.bike), activity = $derived(bike && ridingProfiles[bike]);
     const meta: (string | false)[] = $derived([activity ? activity.label : false, ...row?.kind === 'trip' ? [tripDates(row), `${row.days} days`]
-        : row?.kind === 'group' ? [`${row.rides.length} rides`, `last on ${dayText(item.at)}`]
+        : row?.kind === 'group' ? [`${row.rides.length} tracks`, `last on ${dayText(item.at)}`]
         : item.kind === 'ride' ? [dayText(item.at)]
-        : item.summary ? [item.summary.days > 1 && `${item.summary.days} days`, runs > 0 && (runs === 1 ? 'ridden once' : `ridden ${runs} times`)] : []]);
+        : item.summary ? [item.summary.days > 1 && `${item.summary.days} days`, runs > 0 && (runs === 1 ? 'recorded once' : `recorded ${runs} times`)] : []]);
     const figures = $derived(summary ? [{ text: formatDistance(summary.lengthM), label: 'Distance' },
         { text: formatHeight(summary.climbM), label: 'Climb', climb: true },
         ...'movingS' in summary ? [{ text: hours(summary.movingS), label: 'Time moving' }] : []] : []);
@@ -72,7 +72,7 @@
                 </button>
             {/if}
         {:else if item.kind === 'ride' && !trip}
-            <button type="button" class="obc-key obc-amber" onclick={again}>Ride it again</button>
+            <button type="button" class="obc-key obc-amber" onclick={again}>Go again</button>
             {#if row?.kind === 'group' || inGroup}<button type="button" class="obc-key obc-quiet" onclick={takeOut}>Take out of the group</button>{/if}
         {/if}
     {/snippet}

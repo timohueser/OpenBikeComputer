@@ -197,8 +197,8 @@ test('the name on the card of a hike opens the page of the route, and Back and t
   await open.getByRole('link', { name: 'Westweg 2' }).click();
   await expect(page).toHaveURL(/#\/signed\/9-267-177\/202$/);
   await expect(page.getByRole('heading', { name: 'Westweg 2' })).toBeVisible();
-  // The Time is the stored time of the record, before and after the routing answer, whose own time is a few minutes.
-  const time = page.locator('.numbers div', { hasText: 'Time' }).locator('dd');
+  // The time moving is the stored time of the record, before and after the routing answer, whose own time is a few minutes.
+  const time = page.locator('.numbers div', { hasText: 'Time moving' }).locator('dd');
   await expect(time).toHaveText('1:30 h');
   await expect(page.getByText('Finding the climbs…')).toBeVisible();
   answer();

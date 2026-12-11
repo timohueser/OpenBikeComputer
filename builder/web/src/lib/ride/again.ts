@@ -16,7 +16,7 @@ export async function rideAgain(library: Library, ride: RideRecord, samples?: Fi
         await initCore();
         const file = samples ? undefined : await library.rideFile(ride.key);
         const read = samples ?? (file && await rideSamples(ride, file));
-        if (!read?.length) throw new Error('The file of this ride cannot be read.');
+        if (!read?.length) throw new Error('Its file cannot be read.');
         const points = read.map(s => ({ lat: s.lat, lon: s.lon, ...s.elevationM !== undefined && { ele: s.elevationM } }));
         await library.addRoute(await planFromFile({ name: ride.name, points, waypoints: [] }, id, ride.summary.bike));
     }

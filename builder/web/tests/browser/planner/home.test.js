@@ -99,7 +99,7 @@ test('the text, the cards, the search and each button open what they name', asyn
   await expect(page.getByText('Your last ride was Kaiserstuhl, 4 days ago.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Plan a route', exact: true })).toHaveAttribute('href', '#/planner/new');
   await page.getByRole('link', { name: 'Look back at it' }).click();
-  await expect(page).toHaveURL(/#\/ride\/20261109T090000Z$/);
+  await expect(page).toHaveURL(/#\/track\/20261109T090000Z$/);
   await expect(page.getByText('Kaiserstuhl').first()).toBeVisible();
   await page.goBack();
 
@@ -107,11 +107,11 @@ test('the text, the cards, the search and each button open what they name', asyn
   const drawer = page.getByRole('region', { name: 'Your routes' });
   await expect(drawer.getByRole('link', { name: 'Lake test' })).toHaveAttribute('href', '#/route/lake');
   await expect(drawer.getByRole('link', { name: 'All 1 in Routes' })).toHaveAttribute('href', '#/routes');
-  await drawer.getByRole('tab', { name: 'Your rides' }).click();
-  const ridden = page.getByRole('region', { name: 'Your rides' });
+  await drawer.getByRole('tab', { name: 'Your tracks' }).click();
+  const ridden = page.getByRole('region', { name: 'Your tracks' });
   await expect(ridden.getByRole('link')).toHaveText(['Kaiserstuhl', 'Schauinsland', 'All 2 in Routes']);
-  await expect(ridden.getByRole('link', { name: 'Kaiserstuhl' })).toHaveAttribute('href', '#/ride/20261109T090000Z');
-  await expect(ridden.getByRole('link', { name: 'All 2 in Routes' })).toHaveAttribute('href', '#/routes/ridden');
+  await expect(ridden.getByRole('link', { name: 'Kaiserstuhl' })).toHaveAttribute('href', '#/track/20261109T090000Z');
+  await expect(ridden.getByRole('link', { name: 'All 2 in Routes' })).toHaveAttribute('href', '#/routes/recorded');
 
   // A name finds the route; "Show all" opens Routes with the text.
   const search = page.getByRole('searchbox', { name: 'Search', exact: true });

@@ -163,7 +163,7 @@ describe('planner app transitions', () => {
         await openPreferences();
         expect(button('Preset').textContent?.trim()).toBe('Balanced');
         expect(button('Pan map').dataset.accessMode).toBe('walking');
-        await vi.waitFor(() => expect(document.querySelector('.plan-totals')?.textContent).toContain('Walking time'));
+        await vi.waitFor(() => expect(document.querySelector('.plan-totals')?.textContent).toContain('Time moving'));
         const surface = document.querySelector<HTMLElement>('[aria-label="Surface along route"]')!;
         surface.focus(); await tick();
         expect(surface.getAttribute('aria-valuetext')).toContain('Walking');
@@ -325,7 +325,7 @@ describe('planner app transitions', () => {
         const calculate = vi.spyOn(routing, 'calculateLine').mockRejectedValue(new Error('Routing service offline'));
         await startApp();
         await tick();
-        expect(document.body.textContent).toContain('Where would you like to ride?');
+        expect(document.body.textContent).toContain('Where do you want to go?');
         expect(calculate).not.toHaveBeenCalled();
         button('Pick map location').click(); await tick();
         button('Finish here').click(); await tick();
@@ -343,20 +343,20 @@ describe('planner app transitions', () => {
         expect(calculate).toHaveBeenCalledTimes(2);
         button('Map point: Finish').click(); await tick();
         button('Remove point').click(); await tick();
-        expect(document.body.textContent).toContain('Where would you like to ride?');
+        expect(document.body.textContent).toContain('Where do you want to go?');
         button('Undo').click(); await tick();
         expect(document.body.textContent).toContain('Choose your start');
         await chooseMore('New route');
         await vi.waitFor(() => expect(document.querySelector('dialog h2')?.textContent).toBe('Save changes to ‘To Finish’?'));
         button('Discard').click();
-        await vi.waitFor(() => expect(document.body.textContent).toContain('Where would you like to ride?'));
+        await vi.waitFor(() => expect(document.body.textContent).toContain('Where do you want to go?'));
         expect(stored.has('draft')).toBe(false);
         expect(window.confirm).not.toHaveBeenCalled();
-        expect(document.body.textContent).toContain('Where would you like to ride?');
+        expect(document.body.textContent).toContain('Where do you want to go?');
         expect(button('Undo').disabled).toBe(true);
         await unmount(app!);
         await startApp();
-        expect(document.body.textContent).toContain('Where would you like to ride?');
+        expect(document.body.textContent).toContain('Where do you want to go?');
         expect(calculate).toHaveBeenCalledTimes(2);
     });
 
@@ -585,7 +585,7 @@ describe('planner app transitions', () => {
         await startApp();
         await tick();
         expect(document.body.textContent).toContain('Saved route is invalid.');
-        expect(document.body.textContent).toContain('Where would you like to ride?');
+        expect(document.body.textContent).toContain('Where do you want to go?');
     });
 
     it('loads the website and phone that a list leaves out, also for a night made from the place', async () => {
@@ -1058,7 +1058,7 @@ describe('planner side panel', () => {
         await vi.waitFor(() => expect(document.querySelector('main')?.getAttribute('aria-busy')).toBe('false'));
         expect(choices()).not.toBeNull();
         await chooseMore('New route');
-        await vi.waitFor(() => expect(document.body.textContent).toContain('Where would you like to ride?'));
+        await vi.waitFor(() => expect(document.body.textContent).toContain('Where do you want to go?'));
         expect(choices()).toBeNull();
     });
 

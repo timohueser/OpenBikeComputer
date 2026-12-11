@@ -10,10 +10,12 @@
     /** The window "Add photos": it reads the chosen files, shows the photos that are of the ride as small pictures, and
      * says how many are not, how many are HEIC files that the browser cannot open, and how many other files it cannot
      * open. "Add" then stores one photo at a time. A close of the window stops the work; the photos that are stored stay. */
-    let { library, ride, samples, files, onClose }: {
+    let { library, ride, noun, samples, files, onClose }: {
         library: Library;
         /** The key of the ride. */
         ride: string;
+        /** The word of the activity for one recording, "ride" or "hike". */
+        noun: string;
         samples: FitSample[];
         files: File[];
         onClose: () => void;
@@ -80,11 +82,11 @@
                 <p class="quiet">Reading {count(files.length)}…</p>
             {:else}
                 {#if found.length}
-                    <p><strong>{count(found.length)} {found.length === 1 ? 'is' : 'are'} of this ride.</strong>
-                        {#if outside}{outside} {outside === 1 ? 'is not: it has no time, or its time is' : 'are not: they have no time, or their time is'} not in the ride.{/if}</p>
+                    <p><strong>{count(found.length)} {found.length === 1 ? 'is' : 'are'} of this {noun}.</strong>
+                        {#if outside}{outside} {outside === 1 ? 'is not: it has no time, or its time is' : 'are not: they have no time, or their time is'} not in the {noun}.{/if}</p>
                 {:else if outside}
-                    <p><strong>{outside === 1 ? 'This photo is' : `These ${outside} photos are`} not of this ride.</strong>
-                        {outside === 1 ? 'It has no time, or its time is' : 'They have no time, or their time is'} not in the ride.</p>
+                    <p><strong>{outside === 1 ? 'This photo is' : `These ${outside} photos are`} not of this {noun}.</strong>
+                        {outside === 1 ? 'It has no time, or its time is' : 'They have no time, or their time is'} not in the {noun}.</p>
                 {/if}
                 {#if heic}
                     <p><strong>{count(heic)} cannot be added.</strong>

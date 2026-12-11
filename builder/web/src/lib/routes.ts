@@ -11,7 +11,7 @@ export const ROUTES = {
     route: "#/route",
     signed: "#/signed",
     trail: "#/trail",
-    ride: "#/ride",
+    ride: "#/track",
     device: "#/device",
     area: "#/device/area",
     settings: "#/settings",

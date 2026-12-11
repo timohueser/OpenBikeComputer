@@ -43,13 +43,13 @@ test('the ride page shows a stored ride with its numbers and zones, renames, exp
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await answer(page);
-  await page.goto(`/planner.html#/ride/${key}`);
-  await expect(page.getByText('This ride is not in the library.')).toBeVisible();
+  await page.goto(`/planner.html#/track/${key}`);
+  await expect(page.getByText('This track is not in the library.')).toBeVisible();
 
   await page.goto('/planner.html?cover=none');
   await page.waitForFunction(() => window.coverTest);
   await page.evaluate(([record, bytes]) => window.coverTest.library.addRide(record, new Blob([new Uint8Array(bytes)])), [ride, [...file]]);
-  await page.goto(`/planner.html#/ride/${key}`);
+  await page.goto(`/planner.html#/track/${key}`);
   const figures = page.locator('dl[aria-label="Whole ride"] > div'), zonesOf = name => page.getByRole('radio', { name }).click();
   await expect(page.getByRole('heading', { name: 'Above Engelberg', level: 1 })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Routes' })).toHaveAttribute('aria-current', 'page');
@@ -80,7 +80,7 @@ test('the ride page shows a stored ride with its numbers and zones, renames, exp
 
   await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('button', { name: 'Rename' }).click();
-  await page.getByRole('textbox', { name: 'Ride name' }).fill('Trübsee');
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Trübsee');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Trübsee', level: 1 })).toBeVisible();
 
@@ -108,21 +108,21 @@ test('the ride page shows a stored ride with its numbers and zones, renames, exp
   expect(card.suggestedFilename()).toBe('Trübsee.jpg');
   await page.keyboard.press('Escape');
 
-  await page.getByRole('button', { name: 'Ride it again' }).click();
+  await page.getByRole('button', { name: 'Go again' }).click();
   await expect(page).toHaveURL(/#\/route\/file-[0-9a-f]{32}$/);
   await expect(page.getByRole('heading', { name: 'Trübsee', level: 1 })).toBeVisible();
   const route = page.url();
   await page.goBack();
-  await page.getByRole('button', { name: 'Ride it again' }).click();
+  await page.getByRole('button', { name: 'Go again' }).click();
   await expect(page).toHaveURL(route);
   await page.goBack();
 
   await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Delete' }).click();
   await page.getByRole('dialog', { name: 'Delete this ride?' }).getByRole('button', { name: 'Delete' }).click();
-  await expect(page).toHaveURL(/#\/routes\/ridden$/);
-  await page.evaluate(k => { location.hash = `#/ride/${k}`; }, key);
-  await expect(page.getByText('This ride is not in the library.')).toBeVisible();
+  await expect(page).toHaveURL(/#\/routes\/recorded$/);
+  await page.evaluate(k => { location.hash = `#/track/${k}`; }, key);
+  await expect(page.getByText('This track is not in the library.')).toBeVisible();
 
   await page.goto('/planner.html?cover=none');
   await page.waitForFunction(() => window.coverTest);
@@ -143,7 +143,7 @@ test('the lines of a ride: a row for each line with values, the pointer, and a p
   }, [ride, [...file], plain, plainFile]);
 
   // A ride with no sensor has the rows of the elevation and the speed only, and no zones.
-  await page.goto(`/planner.html#/ride/${plainKey}`);
+  await page.goto(`/planner.html#/track/${plainKey}`);
   const lanes = page.locator('.lanes'), chips = page.getByRole('group', { name: 'Shown lines' }).getByRole('button');
   const pointer = page.locator('.lines .chip'), part = page.locator('.lines .part'), figures = page.locator('dl[aria-label="Whole ride"] > div');
   const partFigure = label => part.locator('.obc-fig').filter({ hasText: label });
@@ -161,7 +161,7 @@ test('the lines of a ride: a row for each line with values, the pointer, and a p
   await expect(pointer).not.toHaveText(right);
 
   // A ride with sensors: a row for each line, the cadence off; the average under the name, the scale after the row.
-  await page.goto(`/planner.html#/ride/${key}`);
+  await page.goto(`/planner.html#/track/${key}`);
   await expect(chips).toHaveText(['Elevation', 'Speed', 'Heart rate', 'Cadence', 'Power']);
   await expect(lanes.locator('.label')).toHaveText(['Elevation', 'Speed18.0 km/h', 'Heart rate150 bpm', 'Power230 W']);
   await expect(lanes.locator('.scale').nth(2)).toHaveText('160 bpm140 bpm');
@@ -320,7 +320,7 @@ test('the photos of a ride: "Add photos" places the files by their time, the mar
   await page.waitForFunction(() => window.coverTest);
   await page.evaluate(([record, bytes]) => window.coverTest.library.addRide(record, new Blob([new Uint8Array(bytes)])), [ride, [...file]]);
   const jpeg = await drawnJpeg(page), photo = (name, time) => photoFile(jpeg, name, time);
-  await page.goto(`/planner.html#/ride/${key}`);
+  await page.goto(`/planner.html#/track/${key}`);
   await expect(page.locator('.lanes')).toBeVisible();
   await expect(page.locator('.photo-mark, .ticks .photo')).toHaveCount(0);
 
@@ -374,7 +374,7 @@ test('"Use for the card" puts a photo on the cards of the ride on the Home page 
   await page.waitForFunction(() => window.coverTest);
   await page.evaluate(([record, bytes]) => window.coverTest.library.addRide(record, new Blob([new Uint8Array(bytes)])), [ride, [...file]]);
   const jpeg = await drawnJpeg(page);
-  await page.goto(`/planner.html#/ride/${key}`);
+  await page.goto(`/planner.html#/track/${key}`);
   await expect(page.locator('.lanes')).toBeVisible();
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Add photos' }).click()]);
   await chooser.setFiles([photoFile(jpeg, 'early.jpg', start + 500), photoFile(jpeg, 'late.jpg', start + 1500)]);
@@ -382,13 +382,13 @@ test('"Use for the card" puts a photo on the cards of the ride on the Home page 
 
   // The card on the Home page, the row of the Routes page, and its selected card.
   const cards = [
-    async () => { await page.goto('/planner.html#/'); return page.getByRole('region', { name: 'Your rides' }).locator('.card'); },
-    async () => { await page.goto('/planner.html#/routes/ridden'); return page.locator('.list .row'); },
+    async () => { await page.goto('/planner.html#/'); return page.getByRole('region', { name: 'Your tracks' }).locator('.card'); },
+    async () => { await page.goto('/planner.html#/routes/recorded'); return page.locator('.list .row'); },
     async () => { await page.locator('.list .row').click(); return page.locator('.selected .card'); },
   ];
   const photoOnCards = async count => { for (const card of cards) await expect((await card()).locator('img.card-photo')).toHaveCount(count); };
   const openPhoto = async () => {
-    await page.goto(`/planner.html#/ride/${key}`);
+    await page.goto(`/planner.html#/track/${key}`);
     await page.locator('.ticks .photo').first().click();
     return page.getByRole('dialog');
   };
