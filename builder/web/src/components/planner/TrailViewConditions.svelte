@@ -92,8 +92,11 @@
         <div class="card obc-float" id="trailview-conditions" role="group" aria-label="Day, time and weather" bind:this={card} in:drop out:drop={{ leave: true }}>
             <section aria-label="Day">
                 <h3>Day</h3>
-                <DateStepper date={draftDay} text={longDay} label={`Day: ${longDay}. Choose a day`} below onDate={pick} />
-                <button type="button" class="today obc-key obc-small" disabled={draftDay === today()} onclick={() => pick(today())}>Today</button>
+                <!-- "Today" keeps its place when the day is today, off: the arrows never move under the pointer. -->
+                <div class="day">
+                    <DateStepper date={draftDay} text={longDay} label={`Day: ${longDay}. Choose a day`} below onDate={pick} />
+                    <button type="button" class="obc-key obc-small" disabled={draftDay === today()} onclick={() => pick(today())}>Today</button>
+                </div>
             </section>
             <section>
                 <label class="head" for="trailview-time"><span>Time</span><strong>{clock(draft)}</strong></label>
@@ -139,8 +142,11 @@
         color: var(--ink-soft);
         font: 13px var(--sans);
     }
-    .today {
-        align-self: flex-start;
+    /* The stepper takes the room that "Today" leaves. */
+    .day {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 8px;
     }
     .head {
         display: flex;
