@@ -1,6 +1,7 @@
 <!-- The frame of a page with a list beside a map: the head, the list, the map in a frame, and the card of the selected item
      over the map. The tabs of the page are the title of the head, since the top bar names the page; a page with no tabs
-     shows its title there. On a phone the map is under the list, and the card is at the bottom of the screen. A row and the lines of its row light together: under the pointer on either side, or when a key focuses the row. -->
+     shows its title there. On a phone the map is under the list, and the card is at the bottom of the screen. A row and
+     the lines of its row light together: under the pointer on either side, or when a key focuses the row. -->
 <script lang="ts">
     import { tick, type Snippet } from 'svelte';
     import { on } from 'svelte/events';
@@ -293,7 +294,8 @@
             height: auto;
         }
         /* The title or the tabs have the first row and the line of the head. The keys are under the line, on the page,
-           on either tab in the same place. The words are smaller in a narrow window, so that long counts have room. */
+           on either tab in the same place. In a narrow window the words are smaller and nearer, so that long counts have
+           room: the gap goes from 16 px at 320 px to 26 px from 360 px. */
         header {
             flex-wrap: wrap;
             gap: 0;
@@ -309,6 +311,9 @@
         }
         h1, .tabs :global([role="tab"]) {
             padding-block: 14px;
+        }
+        .tabs :global([role="tablist"]) {
+            column-gap: clamp(16px, 25vw - 64px, 26px);
         }
         .buttons {
             box-sizing: border-box;
