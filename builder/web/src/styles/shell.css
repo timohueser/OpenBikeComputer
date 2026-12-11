@@ -39,11 +39,13 @@ summary:focus-visible {
     outline-offset: 2px;
 }
 
-/* Read by a screen reader and not seen. */
-.visually-hidden {
+/* Read by a screen reader and not seen. Doubled, so it outranks the scoped rules of the element that it hides. */
+.visually-hidden.visually-hidden {
     position: absolute;
     width: 1px;
     height: 1px;
+    padding: 0;
+    border: 0;
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;

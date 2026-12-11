@@ -355,6 +355,8 @@
         padding-right: 6px;
     }
     .head .row { grid-template-columns: minmax(0, 1fr); }
+    /* The close key of an open stop keeps the width of a full square key. */
+    .head .obc-key.obc-square { width: 38px; }
     .head > .row.at { background: none; }
     .place {
         grid-template-columns: 16px minmax(0, 1fr) auto;

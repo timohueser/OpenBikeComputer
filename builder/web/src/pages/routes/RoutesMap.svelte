@@ -427,9 +427,12 @@
         position: relative;
         outline: 2px solid var(--ink);
         outline-offset: 2px;
+    }
+    /* The ring of the page, not the glow of MapLibre; a pressed key keeps its inset. */
+    .routes-map :global(.maplibregl-ctrl-group button:focus-visible:not(:active)) {
         box-shadow: none;
     }
-    .routes-map :global(.maplibregl-ctrl-group button + button:focus-visible) {
+    .routes-map :global(.maplibregl-ctrl-group button + button:focus-visible:not(:active)) {
         box-shadow: 0 2px 0 var(--ledge);
     }
     /* The icons of MapLibre are dark. */

@@ -243,6 +243,8 @@
     .week strong, .stepper strong { font: 600 14px var(--sans); }
     .week span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-soft); }
     .stepper { display: flex; align-items: center; gap: 8px; }
+    /* The arrows of the week and of a day keep the width of a full square key. */
+    nav .obc-key.obc-square { width: 38px; }
     .stepper strong { color: var(--ink-soft); font-weight: 400; }
     .keep { display: flex; align-items: center; gap: 12px; margin: 0 16px 14px; padding: 10px 12px; }
     .keep p { flex: 1; min-width: 0; margin: 0; }
