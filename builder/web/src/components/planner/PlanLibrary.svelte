@@ -30,7 +30,14 @@
     /** The route deleted last, with its place in the list and its Undo. Its line stands at that place while the list is
      * the one that the delete left: the next change of the list, closing the panel or leaving the planner ends it. */
     let deleted = $state.raw<{ name: string; at: number; plans: Plan[]; undo: Undo } | null>(null);
-    $effect(() => { if (deleted && (deleted.plans !== plans || router.route !== 'planner')) deleted = null; });
+    const lineId = $props.id();
+    // Before the line leaves the page: the focus that "Undo" had goes to the close key, as when the panel opens.
+    $effect.pre(() => {
+        if (!deleted || (deleted.plans === plans && router.route === 'planner')) return;
+        const had = panel.querySelector('.deleted')?.contains(document.activeElement);
+        deleted = null;
+        if (had) void tick().then(() => closer.focus());
+    });
 
     const figures = ({ days, lengthM, climbM }: RouteSummary) =>
         [...days > 1 ? [`${days} days`] : [], `${distanceIn(lengthM).toFixed(1)} ${settings.units}`, `↑ ${Math.round(heightIn(climbM))} ${heightUnit()}`].join(' · ');
@@ -78,12 +85,13 @@
     async function undo({ undo, at }: { undo: Undo; at: number }) {
         if (!await undo()) return;
         await tick();
-        panel.querySelectorAll('ul > li:not(.deleted)')[at]?.querySelector<HTMLElement>('.open')?.focus();
+        (panel.querySelectorAll('ul > li:not(.deleted)')[at]?.querySelector<HTMLElement>('.open') ?? closer).focus();
     }
 </script>
 
+<!-- A status that comes filled may go unspoken, so "Undo" carries its text too. -->
 {#snippet line(gone: { name: string; undo: Undo; at: number })}
-    <li class="deleted" transition:unfold><p class="obc-line" role="status"><span>{gone.name} was deleted.</span><button type="button" onclick={() => undo(gone)}>Undo</button></p></li>
+    <li class="deleted" transition:unfold><p class="obc-line" role="status"><span id={lineId}>{gone.name} was deleted.</span><button type="button" aria-describedby={lineId} onclick={() => undo(gone)}>Undo</button></p></li>
 {/snippet}
 
 <svelte:window onpointerdown={event => { if (!panel.contains(event.target as Node)) onClose(); }} />

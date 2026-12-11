@@ -98,6 +98,7 @@ test('plans survive new, switch and reload, and a downloaded file opens again', 
   await row(page, 'Weekend tour (copy)').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(deleted).toContainText('Weekend tour (copy) was deleted.');
   await expect(deleted.getByRole('button', { name: 'Undo' })).toBeFocused();
+  await expect(deleted.getByRole('button', { name: 'Undo' })).toHaveAccessibleDescription('Weekend tour (copy) was deleted.');
   await expect(page.getByRole('heading', { name: 'New route', exact: true })).toBeVisible();
   await row(page, 'Autumn ride').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(deleted).toHaveCount(1);

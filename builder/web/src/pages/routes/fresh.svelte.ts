@@ -1,5 +1,6 @@
-/** The routes and rides that the rider added from files since the app loaded. The list of the Routes page shows them on top
- * with the tag "New". The marks are in memory only: a mark goes when the page of its entry opens, and all go with a load. */
+/** What the list of the Routes page gets from other pages, in memory only. The routes and rides that the rider added from
+ * files since the app loaded show on top with the tag "New": a mark goes when the page of its entry opens, and all go with a
+ * load. A ride that the rider deleted on its page comes with its Undo to the recorded tab, where the delete leads. */
 import { untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
 import type { Restore } from '../../lib/library/store';

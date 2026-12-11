@@ -47,6 +47,7 @@
      * list or of the view ends the line, and so does leaving the page. */
     let deleted = $state.raw(handed.ride);
     handed.ride = undefined;
+    const lineId = $props.id();
 
     /** The view of the address. The page keeps it while the address goes to another page. */
     let ridden = $state(router.id === 'recorded');
@@ -136,7 +137,9 @@
         let timer: ReturnType<typeof setTimeout> | undefined;
         const stop = library.onChange((store, key) => {
             if (store !== 'routes' && store !== 'rides' && !(store === 'state' && ['waiting', 'sent', 'apart'].includes(key))) return;
+            const had = document.activeElement?.closest('.deleted');
             deleted = undefined;
+            if (had) focusList();
             clearTimeout(timer);
             timer = setTimeout(load, READ_AFTER_MS);
         });
@@ -161,6 +164,10 @@
     /** The row of the ridden view that holds a ride. */
     const rowOf = (id: string | undefined) => ridden ? listRows.find(row => row.rides.some(ride => ride.id === id)) : undefined;
 
+    /** The focus that "Undo" had goes to `row`, else to the search field, else to the open tab when the list is empty. */
+    const focusList = (row?: HTMLElement | null) => (row ?? document.querySelector<HTMLElement>('.list input[type="search"]')
+        ?? document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]'))?.focus();
+
     /** Puts the deleted ride back. Its row takes the focus from "Undo", which goes with the line. */
     async function undo({ key, undo }: { key: string; undo: () => Promise<void> }) {
         failure = '';
@@ -173,7 +180,7 @@
         }
         await tick();
         const row = rowOf(key);
-        if (row) document.querySelector<HTMLElement>(`.list li[data-id="${CSS.escape(`${row.kind}:${row.id}`)}"] .row`)?.focus();
+        focusList(row && document.querySelector<HTMLElement>(`.list li[data-id="${CSS.escape(`${row.kind}:${row.id}`)}"] .row`));
     }
 
     /** A click on a line selects its route, or the row that holds the ride. */
@@ -223,7 +230,8 @@
     {#snippet list()}
         {#if deleted}
             {@const gone = deleted}
-            <p class="obc-line deleted" role="status" transition:unfold><span>{gone.name} was deleted.</span><button type="button" onclick={() => undo(gone)}>Undo</button></p>
+            <!-- A status that comes filled may go unspoken, so "Undo" carries its text too. -->
+            <p class="obc-line deleted" role="status" transition:unfold><span id={lineId}>{gone.name} was deleted.</span><button type="button" aria-describedby={lineId} onclick={() => undo(gone)}>Undo</button></p>
         {/if}
         {#if !listed}
             <p class="note">Loading…</p>
