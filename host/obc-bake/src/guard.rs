@@ -82,7 +82,8 @@ pub fn evaluate(body: &str) -> Result<GuardOutcome, String> {
     // into this build's model at all, and "missing field `x`" hides the one fact that explains it.
     let envelope: serde_json::Value = serde_json::from_str(body).map_err(|e| format!("catalog: {e}"))?;
     let published = envelope.get("schema_version").and_then(serde_json::Value::as_u64);
-    if published != Some(u64::from(obc_pack::catalog::CATALOG_SCHEMA_VERSION)) {
+    // Version 3 is readable too (obcc-catalog.md, header), and has the fields read below.
+    if published != Some(u64::from(obc_pack::catalog::CATALOG_SCHEMA_VERSION)) && published != Some(3) {
         return Err(format!(
             "catalog: schema_version {} — this build implements {}. Re-bake and publish the catalog.",
             published.map_or_else(|| "absent".into(), |v| v.to_string()),
@@ -529,13 +530,13 @@ mod tests {
         assert!(text.contains("obc-bake bake"), "the failure must say what to do: {text}");
     }
 
-    /// A catalog of the previous envelope version does not parse into this build's model at all.
-    /// The reader must name the version, not the field.
+    /// A catalog of an envelope version this build cannot read need not parse into its model at
+    /// all. The reader must name the version, not the field.
     #[test]
     fn an_older_envelope_reports_its_version_and_asks_for_a_re_bake() {
         let stale = serde_json::from_str::<serde_json::Value>(obc_pack::catalog::CATALOG_EXAMPLE_JSON)
             .map(|mut v| {
-                v["schema_version"] = serde_json::json!(obc_pack::catalog::CATALOG_SCHEMA_VERSION - 1);
+                v["schema_version"] = serde_json::json!(2);
                 v["skins"][0]["styles"][0]
                     .as_object_mut()
                     .map(|s| s.remove("line_style").and_then(|_| s.insert("dashed".into(), false.into())));
