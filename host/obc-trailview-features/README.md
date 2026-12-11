@@ -29,7 +29,8 @@ target/release/trailview-features --osm OSM.pbf --terrain TERRAIN.mbtiles --boun
 
 `planner/trailview-stamps` runs the viewer's [stamp bake](../../specs/trailview-tiles.md#stamps)
 in Node. It reads feature zooms 8–11 for the baked nodes and 13 for owner meshes and masks.
-The step reports `tiles_baked` and `tiles_reused` in its metrics. It keeps one result per feature
+The step reports `tiles_baked` and `tiles_reused` in its metrics. When the work disk has room
+after the planned steps and the free-space reserve, it keeps one result per feature
 coordinate in `$OBC_DATA_STEP_CACHE/stamps.sqlite`, up to 4 GiB per store. A result over 4 MiB
 goes straight to the archive. Store collection empties the cache.
 

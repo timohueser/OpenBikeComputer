@@ -684,7 +684,7 @@ impl Run {
                     _ => 0,
                 };
                 let over = limits.memory_bytes.is_some_and(|memory| reserved + cost > memory);
-                let need = disks.need(build.estimate);
+                let mut need = disks.need(build.estimate);
                 let short = Disks::short(free, taken, need);
                 if let Some(disk) = short.filter(|_| running == 0) {
                     self.failed(step, disks.lacks(disk, free, need), &mut failure);
@@ -703,6 +703,16 @@ impl Run {
                     break;
                 }
                 pending.remove(i);
+                // Optional cache space comes after the other steps' output and scratch estimates.
+                let cache = step.options.get("cache_bytes").and_then(|n| n.as_u64()).is_some_and(|bytes| {
+                    let disk = usize::from(disks.work.is_some());
+                    let later = pending
+                        .iter()
+                        .filter_map(|s| planned.get(s.name.as_str()))
+                        .map(|b| disks.need(b.estimate)[disk])
+                        .fold(0u64, u64::saturating_add);
+                    Disks::reserve_cache(free[disk], taken[disk], &mut need[disk], later, bytes)
+                });
                 // The files of the steps that it reads; a kept step's come from the target. A step
                 // reads a symbolic-link object through its archive file.
                 let prepared = prepared.and_then(|(receipt, mut request)| {
@@ -723,7 +733,7 @@ impl Run {
                         scope.spawn(move || {
                             // The loop waits for every step that it started, also one that panics.
                             let result = panic::catch_unwind(AssertUnwindSafe(|| {
-                                build_step(store, root, step, receipt, request, again, stop)
+                                build_step(store, root, step, (receipt, request), cache, again, stop)
                             }));
                             let result = result.unwrap_or_else(|payload| Err(panicked(payload)));
                             let _ = sender.send((step, (cost, need), result));
@@ -974,6 +984,15 @@ impl<'a> Disks<'a> {
     /// The disk whose `free` bytes cannot take `need` beside `taken` and keep [`RESERVE`] free.
     fn short(free: [u64; 2], taken: [u64; 2], need: [u64; 2]) -> Option<usize> {
         (0..2).find(|&disk| taken[disk].saturating_add(need[disk]).saturating_add(RESERVE) > free[disk])
+    }
+
+    fn reserve_cache(free: u64, taken: u64, need: &mut u64, later: u64, bytes: u64) -> bool {
+        let spare = free.saturating_sub(RESERVE).saturating_sub(taken).saturating_sub(*need).saturating_sub(later);
+        if free == u64::MAX || bytes == 0 || bytes > spare {
+            return false;
+        }
+        *need += bytes;
+        true
     }
 
     /// Why a step that needs `need` does not fit on `disk` alone.
@@ -2162,6 +2181,15 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
         let other = fixture("runs-memory-other-step");
         measured(&other, "test/other", 100);
         assert!(!together(&other, [None, Some(100)], 1000), "another step of the layer does not count");
+    }
+
+    #[test]
+    fn an_optional_cache_only_reserves_space_left_after_the_planned_builds() {
+        let mut need = 30;
+        assert!(!Disks::reserve_cache(RESERVE + 100, 10, &mut need, 20, 41));
+        assert_eq!(need, 30);
+        assert!(Disks::reserve_cache(RESERVE + 100, 10, &mut need, 20, 40));
+        assert_eq!(need, 70);
     }
 
     #[test]

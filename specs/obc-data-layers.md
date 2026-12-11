@@ -129,7 +129,10 @@ a directory of hard links to its inputs. A program puts no socket in `TMPDIR`: i
 longer than the 108 bytes of a socket path. A failed step writes no receipt. A declared directory
 may be empty when the step creates it. A declared output that does not exist is an error.
 
-`OBC_DATA_STEP_CACHE` names a directory in the same work folder shared by runs of this step
+An optional `cache_bytes` in the step options requests space on the work disk. The scheduler
+reserves it only if the free space is known and covers the running, current and pending
+steps' estimates plus the disk reserve. Without this grant the step runs without its cache.
+When granted, `OBC_DATA_STEP_CACHE` names a directory in the same work folder shared by runs of this step
 across input versions. A step may create it for bounded, disposable results. A hit must verify
 the inputs and result and produce the same bytes as a fresh build. Missing or damaged entries
 are misses. The cache is outside `TMPDIR` and its size is excluded from `work_bytes`.

@@ -58,7 +58,14 @@ pub(crate) fn panicked(payload: Box<dyn std::any::Any + Send>) -> String {
 /// as JSON on standard input and `work` as its `TMPDIR`. Its standard output goes to standard error.
 /// When `stop` is set, its process group gets SIGTERM, and the step fails. The CPU time is that of
 /// the process and of the children that it waited for; [`wait`] gives the peaks.
-pub fn run(root: &Path, run: &Run, request: &Request, work: &Path, stop: &AtomicBool) -> Result<Usage, String> {
+pub fn run(
+    root: &Path,
+    run: &Run,
+    request: &Request,
+    work: &Path,
+    cache: bool,
+    stop: &AtomicBool,
+) -> Result<Usage, String> {
     let (mut command, name) = match run {
         Run::Rust(function) => {
             let mut command = Command::new(this_binary()?);
@@ -72,8 +79,11 @@ pub fn run(root: &Path, run: &Run, request: &Request, work: &Path, stop: &Atomic
     std::fs::create_dir_all(work).map_err(|e| format!("{}: {e}", work.display()))?;
     command.env("TMPDIR", work);
     // Shared across input versions of this step, scoped to this store and emptied by its collection.
-    let cache = work.with_file_name(format!("cache-{}", crate::store::sha256_hex(request.step.as_bytes())));
-    command.env("OBC_DATA_STEP_CACHE", cache);
+    command.env_remove("OBC_DATA_STEP_CACHE");
+    if cache {
+        let dir = work.with_file_name(format!("cache-{}", crate::store::sha256_hex(request.step.as_bytes())));
+        command.env("OBC_DATA_STEP_CACHE", dir);
+    }
     // A step with worker processes sizes its pool from it.
     if let Some(memory) = request.memory_bytes {
         command.env("OBC_DATA_MEMORY_BYTES", memory.to_string());

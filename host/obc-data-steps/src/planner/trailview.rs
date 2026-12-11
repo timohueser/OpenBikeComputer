@@ -74,6 +74,7 @@ pub(super) fn features(root: &Path, bounds: [f64; 4], sea: Input) -> Result<[Ste
         inputs: vec![Input::step("planner/trailview-features")],
         // A change of the stamp code stales this step only; the feature tiles stay.
         options: json!({"bounds": bounds, "attribution": attribution("osm-planet"),
+                    "cache_bytes": obc_trailview_features::stamps::CACHE_BYTES,
                     "stamp_sources": stamp_sources(root).map_err(Unplanned::Failed)?}),
         outputs: vec!["trailview-stamps.pmtiles".into()],
         run: Run::Rust(&functions::TRAILVIEW_STAMPS),

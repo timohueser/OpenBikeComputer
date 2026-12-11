@@ -17,6 +17,9 @@ use crate::tiles::{Tiles, MAX_ZOOM, MIN_ZOOM};
 
 mod cache;
 
+/// Space for the 4 GiB database and the rollback journal of one replaceable row.
+pub const CACHE_BYTES: u64 = (4 << 30) + (8 << 20);
+
 struct Output<'a> {
     spool: Mutex<Spool>,
     cache: Option<cache::Cache>,
