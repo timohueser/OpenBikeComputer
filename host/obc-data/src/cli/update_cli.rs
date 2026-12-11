@@ -12,12 +12,11 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::setup_cli::planner_missing;
-use super::{freshness, listing, Code, Error};
+use super::{listing, Code, Error};
 use crate::collection::{self, Collected};
 use crate::engine::changes::{self, Update};
 use crate::engine::plan::{outputs, Fetch, Kept};
 use crate::engine::runs::{self, Context, Event, Limits, Phase, Run};
-use crate::engine::state::Newer;
 use crate::engine::{select_layer, Input, InputKind, Step};
 use crate::fetch::http::Http;
 use crate::lock::{self, Held};
@@ -27,10 +26,10 @@ use crate::ready::{self, Next, Wait};
 use crate::regions::{Area, Bbox, Region, Regions};
 use crate::release::{self, Fetched, FetchedFile, File, Files, Output, Release, Serving};
 use crate::settings::Settings;
-use crate::sources::{compare_versions, FetchKind, Refresh, Registry, Source};
+use crate::sources::{compare_versions, FetchKind, Registry, Source};
 use crate::store::{sorted, Store};
 use crate::target::{Tag, Target};
-pub use review::{disk_refusal, expect, Downloads, MachineCheck, Review};
+pub use review::{collects, disk_refusal, expect, AfterUpdate, Downloads, MachineCheck, Review};
 
 #[derive(Args)]
 pub struct UpdateArgs {
@@ -48,36 +47,24 @@ pub struct UpdateArgs {
     /// Switch an optional layer off.
     #[arg(long)]
     remove: Vec<String>,
-    /// The refresh policy of a source for this target: SOURCE=DAYS or SOURCE=manual.
-    #[arg(long, value_name = "SOURCE=DAYS|manual")]
-    refresh: Vec<String>,
     /// Read this version of a source in this update: every fetch of it, so every area reads one day.
     #[arg(long, value_name = "SOURCE@VERSION", value_parser = named_version)]
     source: Vec<(String, String)>,
     /// Bake these layers again, also when they are not stale, with the stale layers that they read.
-    /// The update reads the source versions that the serving release read, unless `--source` names
-    /// another.
+    /// No source that is fetched moves unless `--source` names it: a newer `start` waits, and a new
+    /// area reads the newest version that the serving release read of the source.
     #[arg(long, value_delimiter = ',')]
     only: Vec<String>,
     /// Keep these layers as the serving release has them: they bake only when their own format
     /// changed or a layer that they read bakes.
     #[arg(long, value_delimiter = ',', conflicts_with = "only")]
     keep: Vec<String>,
-    /// Show the review, and change nothing.
+    /// Make the review in a run: fetch what it reads, write it, and bake nothing.
     #[arg(long)]
     dry_run: bool,
-    /// Start only when the review has this id, as `--dry-run` or `--plan` showed it.
+    /// Start only when the review has this id, as `--dry-run` showed it.
     #[arg(long, value_name = "ID", conflicts_with = "dry_run")]
     expect: Option<String>,
-    /// Plan the update in a run: fetch what the plan reads, write its review, and bake nothing.
-    #[arg(long, conflicts_with_all = ["dry_run", "expect"])]
-    plan: bool,
-    /// Start also when the format of a layer changes: its readers need new data.
-    #[arg(long)]
-    accept_format_change: bool,
-    /// Do not ask before an update of an R2 target. Required without a terminal.
-    #[arg(long)]
-    yes: bool,
 }
 
 impl UpdateArgs {
@@ -89,7 +76,6 @@ impl UpdateArgs {
         self.bbox.iter().for_each(|bbox| flag("box", bbox));
         self.add.iter().for_each(|layer| flag("add", layer));
         self.remove.iter().for_each(|layer| flag("remove", layer));
-        self.refresh.iter().for_each(|policy| flag("refresh", policy));
         self.source.iter().for_each(|(source, version)| flag("source", &format!("{source}@{version}")));
         if !self.only.is_empty() {
             flag("only", &self.only.join(","));
@@ -104,9 +90,6 @@ impl UpdateArgs {
     fn args(&self, review: &Review) -> Vec<String> {
         let mut args = self.settings();
         args.extend(["--expect".into(), review.id.clone()]);
-        if review.layers.iter().any(|layer| layer.format.is_some()) {
-            args.push("--accept-format-change".into());
-        }
         args
     }
 
@@ -116,12 +99,11 @@ impl UpdateArgs {
             only: self.only.clone(),
             keep: self.keep.clone(),
             expect: self.expect.clone(),
-            accept_format_change: self.accept_format_change,
         }
     }
 }
 
-fn named_version(text: &str) -> Result<(String, String), String> {
+pub(super) fn named_version(text: &str) -> Result<(String, String), String> {
     let (source, version) = text.split_once('@').ok_or("give SOURCE@VERSION")?;
     Ok((source.into(), version.into()))
 }
@@ -134,7 +116,6 @@ pub(super) struct Asked {
     pub only: Vec<String>,
     pub keep: Vec<String>,
     pub expect: Option<String>,
-    pub accept_format_change: bool,
 }
 
 /// What an update did.
@@ -173,7 +154,14 @@ pub fn command(
 ) -> Result<(), Error> {
     let store = Store::open()?;
     let target = crate::target::find(root, &args.target, &store).map_err(|e| Code::Usage.error(e))?;
-    super::api::writable(&args.target, &target, true)?;
+    if let Target::R2(_) = target {
+        return Err(Code::Usage
+            .error(format!("`{}` is an R2 bucket: an update bakes only into a folder; nothing changed", args.target))
+            .fix(format!(
+                "Bake this computer, then publish what it serves: `obc data publish {} --dry-run`.",
+                args.target
+            )));
+    }
     // A step reads a kept output from the target when this store lacks it.
     let store = store.reading(&target);
     let http = Http::new();
@@ -181,13 +169,13 @@ pub fn command(
     let target = (args.target.as_str(), &target);
     let asked = args.asked();
     let code = (products, producers);
-    if args.plan {
+    if args.dry_run {
         let work = |run: &mut Run| plan(root, &store, &http, target, code, edit, &args, run);
-        if let Some(done) = super::api::detached(&store, work, |review| review::print(review, false)) {
+        if let Some(done) = super::api::detached(&store, work, review::print) {
             return done;
         }
         let mut start = args.settings();
-        start.push("--plan".into());
+        start.push("--dry-run".into());
         return super::api::start(&store, &start, None, json);
     }
     let work = |run: &mut Run| update(root, &store, &http, target, code, edit, &asked, None, run);
@@ -197,15 +185,7 @@ pub fn command(
     let mut prepared = prepare(root, &store, &http, target, code, edit, &asked, (None, planner_missing), None)?;
     prepared.review.args = args.args(&prepared.review);
     prepared.review.optional = optional(products);
-    if args.dry_run {
-        prepared.review.services = services(root, &http, target, &prepared.steps);
-        return review::print(&prepared.review, json);
-    }
-    review::check(&prepared.review, asked.expect.as_deref(), asked.accept_format_change)?;
-    let what = format!("an update of `{}`", args.target);
-    let dry_run = format!("obc data update {} --dry-run` with the same flags", args.target);
-    let question = format!("Publish review {} to `{}`, which serves riders", prepared.review.id, args.target);
-    super::api::approved(target.1, (asked.expect.is_some(), args.yes), (&what, &dry_run, &question))?;
+    review::check(&prepared.review, asked.expect.as_deref())?;
     super::api::start(&store, &prepared.review.args, Some(&prepared.review.id), json)
 }
 
@@ -235,35 +215,17 @@ fn plan(
     let mut prepared = prepare(root, store, http, target, code, edit, &asked, (None, planner_missing), Some(run))?;
     prepared.review.args = args.args(&prepared.review);
     prepared.review.optional = optional(code.0);
-    prepared.review.services = services(root, http, target, &prepared.steps);
     let file = store.run(run.id()).join(runs::REVIEW);
     let bytes = serde_json::to_vec(&prepared.review).expect("a review serializes");
     crate::store::write_atomic(&file, &bytes).map_err(|e| Code::Failed.error(e))?;
     Ok(prepared.review)
 }
 
-/// For the review of an update of prod, the root of an R2 bucket whose steps make a planner: why
-/// its follower or its tiles Worker cannot serve the release. The update itself does not ask.
-fn services(root: &Path, http: &Http, (_, target): (&str, &Target), steps: &[Step]) -> Vec<String> {
-    if prod(target, steps) {
-        super::deploy_cli::review(root, http, steps)
-    } else {
-        Vec::new()
-    }
-}
-
-/// Whether `target` is the root of an R2 bucket and `steps` make a planner: prod, which the follower
-/// and the tiles Worker serve.
-fn prod(target: &Target, steps: &[Step]) -> bool {
-    matches!(target, Target::R2(remote) if remote.prefix.is_empty())
-        && steps.iter().any(|step| step.layer.name.starts_with("planner/"))
-}
-
 /// What `obc data update --json` writes: the run that it started.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct Started {
     pub run: String,
-    /// The id of the review that the run does; `null` for `--plan`, whose run makes the review.
+    /// The id of the review that the run does; `null` for `--dry-run`, whose run makes the review.
     pub review: Option<String>,
 }
 
@@ -326,13 +288,7 @@ pub(super) fn update(
         if !held.holds()? {
             return Err(lost(&format!("target `{}`", target.0)));
         }
-        review::check(&prepared.review, asked.expect.as_deref(), asked.accept_format_change)?;
-        if let Some(refusal) = prod(target.1, &prepared.steps).then(|| super::deploy_cli::refusal(root, http)).flatten()
-        {
-            return Err(Code::Blocked
-                .error(format!("{refusal}; nothing changed"))
-                .fix("Deploy the tiles Worker first: Services on the screen of prod, or `obc data deploy tiles`."));
-        }
+        review::check(&prepared.review, asked.expect.as_deref())?;
         apply(root, store, http, target, code.0, prepared, (run, held))
     })
 }
@@ -396,12 +352,20 @@ pub(super) fn locked_as<T>(
     })
 }
 
-/// The required parts of `products` that `settings` lack. A target that needs no device catalogue
-/// ([`crate::target::needs_device`]) needs no part of the product of that pointer.
-fn missing_parts(root: &Path, name: &str, products: &[&dyn Product], settings: &Settings) -> Vec<&'static str> {
+/// The products whose release the target `name` needs: a target that needs no device catalogue
+/// ([`crate::target::needs_device`]) needs no product of that pointer.
+pub(super) fn needed<'a>(
+    root: &Path,
+    name: &str,
+    products: &'a [&'a dyn Product],
+) -> impl Iterator<Item = &'a dyn Product> + 'a {
     let device = crate::target::needs_device(root, name);
-    let needed = products.iter().filter(|product| device || product.pointer().key != release::POINTERS[0]);
-    needed.flat_map(|product| product.missing_parts(settings)).collect()
+    products.iter().copied().filter(move |product| device || product.pointer().key != release::POINTERS[0])
+}
+
+/// The required parts of the products that the target `name` needs and `settings` lack.
+fn missing_parts(root: &Path, name: &str, products: &[&dyn Product], settings: &Settings) -> Vec<&'static str> {
+    needed(root, name, products).flat_map(|product| product.missing_parts(settings)).collect()
 }
 
 /// Enter `phase`, after a check that nothing stopped the run and that it still holds the lock.
@@ -484,30 +448,16 @@ pub(super) fn prepare(
     let served = serving.as_ref().map(load).transpose()?;
     let rollback = rollback.as_ref().map(load).transpose()?;
     let regions = settings.regions().map_err(|e| Code::InvalidData.error(e))?;
-    let mut sources = Registry::load(root).map_err(|e| Code::InvalidData.error(e))?.sources;
-    settings.policies(&mut sources).map_err(|e| Code::Usage.error(e))?;
-    let manual = sources.iter().filter(|source| source.refresh == Refresh::Manual).map(|s| s.id.clone()).collect();
-    let serving_versions = serving.as_ref().map(Release::versions).unwrap_or_default();
-    let mut inputs = Inputs { settings: settings.clone(), serving: serving_versions, manual, ..Inputs::default() };
+    let sources = Registry::load(root).map_err(|e| Code::InvalidData.error(e))?.sources;
+    let mut inputs =
+        Inputs::new(settings.clone(), serving.as_ref().map(Release::versions).unwrap_or_default(), &sources);
     choose(asked, &sources, &mut inputs)?;
 
     if let Some(run) = run.as_deref_mut() {
+        run.record(&Event::Settings { region: settings.region.clone(), parts: settings.layers.clone() })?;
         run.record(&Event::Phase { phase: Phase::Prepare })?;
     }
-    let requests = freshness::discover(root, products, &inputs, &regions, store, http, &sources)?;
-    let judged: BTreeSet<_> = requests.iter().filter(|(id, _)| !inputs.chosen.contains_key(id)).cloned().collect();
-    for (key, newer) in freshness::newer(store, http, &sources, &judged, &inputs.serving) {
-        if let Some(version) = newer {
-            inputs.resolved.insert(key.clone(), version);
-        }
-        inputs.due.insert(key);
-    }
-    // The discovery ends at the first fetch that the store lacks, which can be before a step that
-    // reads a prepared source: so every prepared source gets its version.
-    let prepared = sources.iter().filter(|source| source.fetch.kind == FetchKind::Prepared);
-    let read: BTreeSet<_> =
-        requests.iter().cloned().chain(prepared.map(|source| (source.id.clone(), Vec::new()))).collect();
-    crate::prepared::resolve(http.roots(), (&sources, &read, producers), &mut inputs)?;
+    crate::prepared::resolve(http.roots(), (&sources, producers), &mut inputs)?;
     let listed = {
         let mut fetch = listing::fetcher(root, store, http, &sources, run, true);
         // The listing asks for what the store lacks.
@@ -547,7 +497,7 @@ pub(super) fn prepare(
     }
     let release: BTreeMap<&str, &Output> =
         served.iter().flat_map(|files| &files.outputs).map(|output| (output.step.as_str(), output)).collect();
-    let update = changes::update(store, &listed.steps, &release, &Newer::new(), &asked.only, &asked.keep)?;
+    let update = changes::update(store, &listed.steps, &release, &asked.only, &asked.keep)?;
     same_bytes(store, &listed.steps, &update.kept, served.iter().flat_map(|files| &files.sources))?;
     for fetch in update.plan.fetches() {
         refetchable(store, &fetch, serving.as_ref(), &sources)?;
@@ -582,7 +532,7 @@ pub(super) fn prepare(
 /// Give `inputs` the versions that `asked` names: each `--source`, and under `--only` the version
 /// that the serving release read of each fetch of a source that is not prepared, and for a fetch
 /// that it did not read the newest version that it read of the source.
-fn choose(asked: &Asked, sources: &[Source], inputs: &mut Inputs) -> Result<(), Error> {
+pub(super) fn choose(asked: &Asked, sources: &[Source], inputs: &mut Inputs) -> Result<(), Error> {
     for (id, version) in &asked.sources {
         let flag = format!("--source {id}@{version}");
         let source = sources
@@ -665,19 +615,16 @@ fn refetchable(store: &Store, fetch: &Fetch, serving: Option<&Release>, sources:
         return Ok(());
     }
     let (id, version) = (&source.id, &fetch.version);
-    let policy = match source.refresh {
-        Refresh::Days(days) => days.to_string(),
-        Refresh::Manual => "manual".into(),
-    };
     Err(Code::Blocked
         .error(format!(
             "this machine cannot fetch {id}@{version}, which the serving release read: upstream gives only its \
              newest version; nothing changed"
         ))
         .fix(format!(
-            "Run this update on `{}`, whose store has {id}@{version}. Or move `{id}` to a new version with \
-             `--refresh {id}=1`, then set its policy back with `--refresh {id}={policy}`.",
-            serving.machine
+            "Run this update on `{}`, whose store has {id}@{version}. Or move `{id}` to the version of today: \
+             `--source {id}@{}`.",
+            serving.machine,
+            crate::date::format(crate::date::today())
         )))
 }
 
@@ -756,52 +703,73 @@ fn apply(
         if !release::drift(target, serving)?.is_empty() {
             enter((run, held), name, Phase::Switch)?;
             if !release::switch(target, base.as_ref(), &current.serving.id)? {
-                return Err(changed(name));
+                return Err(changed(name, &format!("obc data update {name}")));
             }
         }
         updated.serving = current.serving.id.clone();
         return Ok(updated);
     }
 
-    enter((run, held), name, Phase::Verify)?;
-    for product in &products {
-        let failed =
-            |e: String| Code::VerifyFailed.error(format!("product `{}`: {e}; nothing changed", product.name()));
-        product.verify(root, serving.as_ref(), &next, store).map_err(failed)?;
-    }
-    enter((run, held), name, Phase::Upload)?;
-    let id = release::publish(target, store, &next, &products)?;
-    let wait = matches!(target, Target::R2(_)).then_some(Wait::RUN);
-    switch_to((name, target), base.as_ref(), &id, http, wait, (run, held))?;
-    // The switch is done: a lock that is lost now stops only the collection.
-    let since = base.as_ref().map(|(base, _)| base.serving.since.as_str());
-    let holds = || match held.holds()? {
-        true => Ok(()),
-        false => Err(lost(name).message),
-    };
-    let collect = enter((run, held), name, Phase::Collect).and_then(|()| Ok(target.now()?));
-    updated.collection = Some(match collect {
-        Ok(now) => collection::collect((target, store), since, now, &holds),
-        Err(error) => Collected { stopped: Some(error.message), ..Collected::default() },
-    });
+    let again = format!("obc data update {name}");
+    let (id, collected) = deliver(
+        (root, store, http),
+        (name, target, &again),
+        &products,
+        (serving.as_ref(), &next, base.as_ref()),
+        (run, held),
+    )?;
+    updated.collection = Some(collected);
     updated.rollback = base.map(|(base, _)| base.serving.id);
     updated.serving = id;
     Ok(updated)
 }
 
+/// Verify `next` with `products`, give `target` its keys, switch it from `base` to `next` and
+/// collect it: the end of an update and of a publish. The fix of a run that stops names `again`.
+pub(super) fn deliver(
+    (root, store, http): (&Path, &Store, &Http),
+    (name, target, again): (&str, &Target, &str),
+    products: &[&dyn Product],
+    (serving, next, base): (Option<&Release>, &Release, Option<&(Serving, Tag)>),
+    (run, held): (&mut Run, &Held),
+) -> Result<(String, Collected), Error> {
+    let label = format!("target `{name}`");
+    enter_as((run, held), (&label, again), Phase::Verify)?;
+    for product in products {
+        let failed =
+            |e: String| Code::VerifyFailed.error(format!("product `{}`: {e}; nothing changed", product.name()));
+        product.verify(root, serving, next, store).map_err(failed)?;
+    }
+    enter_as((run, held), (&label, again), Phase::Upload)?;
+    let id = release::publish(target, store, next, products)?;
+    let wait = matches!(target, Target::R2(_)).then_some(Wait::RUN);
+    switch_to((name, target, again), base, &id, http, wait, (run, held))?;
+    // The switch is done: a lock that is lost now stops only the collection.
+    let since = base.map(|(base, _)| base.serving.since.as_str());
+    let holds = || match held.holds()? {
+        true => Ok(()),
+        false => Err(lost(&label).message),
+    };
+    let collected = match enter_as((run, held), (&label, again), Phase::Collect).and_then(|()| Ok(target.now()?)) {
+        Ok(now) => collection::collect((target, store), since, now, &holds),
+        Err(error) => Collected { stopped: Some(error.message), ..Collected::default() },
+    };
+    Ok((id, collected))
+}
+
 /// The error of a switch whose `release.json` another writer changed.
-fn changed(name: &str) -> Error {
+fn changed(name: &str, again: &str) -> Error {
     Code::Failed
-        .error(format!("release.json of `{name}` changed during the update; nothing switched"))
-        .fix(format!("Run `obc data update {name}` again: it keeps what this run baked."))
+        .error(format!("release.json of `{name}` changed during the run; nothing switched"))
+        .fix(format!("Run `{again}` again: it keeps what this run did."))
 }
 
 /// Switch `target` from `base` to the published release `id`. With `wait`, as for an R2 target:
 /// `planner/next.json` names the release first, and the switch waits until the follower of the
 /// target serves its planner release. A wait that ends without that deletes `planner/next.json`,
 /// and the target stays as it was.
-fn switch_to(
-    (name, target): (&str, &Target),
+pub(super) fn switch_to(
+    (name, target, again): (&str, &Target, &str),
     base: Option<&(Serving, Tag)>,
     id: &str,
     http: &Http,
@@ -809,12 +777,12 @@ fn switch_to(
     (run, held): (&mut Run, &Held),
 ) -> Result<(), Error> {
     let next = match wait {
-        Some(wait) => Some(router_ready((name, target), id, http, wait, (run, held))?),
+        Some(wait) => Some(router_ready((name, target, again), id, http, wait, (run, held))?),
         None => None,
     };
-    enter((run, held), name, Phase::Switch)?;
+    enter_as((run, held), (&format!("target `{name}`"), again), Phase::Switch)?;
     if !release::switch(target, base, id)? {
-        return Err(changed(name));
+        return Err(changed(name, again));
     }
     run.record(&Event::Switched { release: id.into() })?;
     run.sync()?;
@@ -826,13 +794,13 @@ fn switch_to(
 /// `wait.every` until it serves the planner release of `id`. The status of the run carries each new
 /// answer. A stop of the run, a lost lock or `wait.give_up` ends the wait without a switch.
 fn router_ready<'a>(
-    (name, target): (&str, &'a Target),
+    (name, target, again): (&str, &'a Target, &str),
     id: &str,
     http: &Http,
     wait: Wait,
     (run, held): (&mut Run, &'a Held),
 ) -> Result<Next<'a>, Error> {
-    enter((run, held), name, Phase::RouterReady)?;
+    enter_as((run, held), (&format!("target `{name}`"), again), Phase::RouterReady)?;
     let url = ready::url(target, id).map_err(|e| Code::Failed.error(format!("the new release: {e}")))?;
     let next = Next::name(target, held, id)?;
     let since = (wait.now)();
@@ -853,7 +821,7 @@ fn router_ready<'a>(
             None
         };
         if let Some(ended) = ended {
-            let fix = format!("{ended} Run `obc data update {name}` again: it keeps what this run baked.");
+            let fix = format!("{ended} Run `{again}` again: it keeps what this run did.");
             return Err(Code::Failed.error(format!("{name} unchanged: {reason}")).fix(fix));
         }
         last = Some(reason);
@@ -1035,16 +1003,6 @@ fn edit(root: &Path, products: &[&dyn Product], args: &UpdateArgs, settings: &mu
     }
     settings.layers.retain(|layer| !args.remove.contains(layer));
     settings.layers.sort();
-    let sources = crate::sources::all();
-    for policy in &args.refresh {
-        let (id, refresh) =
-            policy.split_once('=').ok_or_else(|| usage(format!("`--refresh {policy}` is not SOURCE=DAYS|manual")))?;
-        if !sources.iter().any(|source| source.id == id) {
-            return Err(usage(format!("no source `{id}`")));
-        }
-        let refresh: Refresh = refresh.parse().map_err(|e: String| usage(format!("`--refresh {policy}`: {e}")))?;
-        settings.refresh.insert(id.into(), refresh);
-    }
     Ok(())
 }
 
@@ -1066,7 +1024,7 @@ pub(super) mod tests {
     use crate::release::POINTERS;
 
     /// The test pipeline: `test/upper` reads the version of `head` that the update chose.
-    struct Pipeline;
+    pub(in crate::cli) struct Pipeline;
 
     impl Product for Pipeline {
         fn name(&self) -> &'static str {
@@ -1110,7 +1068,7 @@ pub(super) mod tests {
 
     /// A product whose pointer is the count of the pipeline. The file `earth` gives it a step that
     /// reads `natural-earth`, a source whose versions have no order.
-    struct Counter;
+    pub(in crate::cli) struct Counter;
 
     impl Product for Counter {
         fn name(&self) -> &'static str {
@@ -1274,6 +1232,16 @@ pub(super) mod tests {
         self::asked(fixture, target, &Http::new(), (asked, &MachineCheck::default()), |_| Ok(()))
     }
 
+    /// `head`, which the test steps read, declared so that `--source` can name a version of it.
+    pub(in crate::cli) fn head() -> Source {
+        Source { id: "head".into(), ..crate::fetch::tests::source("https://example.org/head.txt", "release") }
+    }
+
+    /// An update that reads `version` of `head`, as `--source head@VERSION` names it.
+    pub(in crate::cli) fn reading(fixture: &Fixture, target: &Target, version: &str) -> Result<Updated, Error> {
+        asked_update(fixture, target, &Asked { sources: vec![("head".into(), version.into())], ..Asked::default() })
+    }
+
     /// The review of an update without flags, as `--dry-run` gives it.
     fn review(fixture: &Fixture, target: &Target) -> Review {
         let (root, products): (_, [&dyn Product; 2]) = (fixture.root(), [&Pipeline, &Counter]);
@@ -1332,7 +1300,7 @@ pub(super) mod tests {
     #[test]
     fn an_update_bakes_what_is_stale_keeps_the_rest_by_reference_and_remembers_its_settings() {
         let fixture = fixture("update-local");
-        fixture.with_sources(&[]);
+        fixture.with_sources(&[head()]);
         let target = Target::Dir(fixture.scratch.0.join("local"));
         let refused = update(&fixture, &target, |_| Ok(())).unwrap_err();
         assert_eq!((refused.code, refused.message.as_str()), (Code::Usage, "target `local` has no region"));
@@ -1360,9 +1328,10 @@ pub(super) mod tests {
         assert_eq!(revised.rollback.as_ref(), Some(&first.serving));
         assert_eq!(Release::read(&target, &revised.serving).unwrap().settings, release.settings, "remembered");
 
-        // A newer version of a source in the store moves the steps that read it.
+        // A version of a source that the update names moves the steps that read it.
         fixture.fetched_version("head", "2", "head.txt", b"newer\n");
-        let moved = update(&fixture, &target, |_| Ok(())).unwrap();
+        assert_eq!(steps(&update(&fixture, &target, |_| Ok(())).unwrap()), Vec::<String>::new(), "the served version");
+        let moved = reading(&fixture, &target, "2").unwrap();
         assert_eq!(steps(&moved), ["test/upper", "test/join", "test/count"]);
         let serving = release::serving(&target).unwrap().unwrap().0;
         assert_eq!(
@@ -1387,7 +1356,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_plan_run_writes_the_review_that_its_view_gives_and_bakes_nothing() {
+    fn a_dry_run_writes_its_review_and_a_summary_of_what_it_bakes_and_bakes_nothing() {
         let fixture = fixture("update-plan");
         fixture.with_sources(&[]);
         let target = Target::Dir(fixture.scratch.0.join("local"));
@@ -1397,26 +1366,27 @@ pub(super) mod tests {
             bbox: None,
             add: Vec::new(),
             remove: Vec::new(),
-            refresh: Vec::new(),
             source: Vec::new(),
             only: Vec::new(),
             keep: Vec::new(),
-            dry_run: false,
+            dry_run: true,
             expect: None,
-            plan: true,
-            accept_format_change: false,
-            yes: false,
         };
-        let mut run = Run::create(&fixture.store, ["update", "local", "--plan"]).unwrap();
+        let mut run = Run::create(&fixture.store, ["update", "local", "--dry-run"]).unwrap();
         let id = run.id().to_string();
         let (root, products): (_, [&dyn Product; 2]) = (fixture.root(), [&Pipeline, &Counter]);
         let planned =
             plan(&root, &fixture.store, &Http::new(), ("local", &target), (&products, &[]), region, &args, &mut run);
         let review = crate::cli::api::finish_run(run, planned).unwrap();
         assert_eq!(review.args, ["update", "local", "--expect", &review.id]);
-        let view = runs::view(&fixture.store, &id).unwrap();
+        let view = runs::view(&fixture.store, &id, true).unwrap();
         assert_eq!(view.review.unwrap()["id"], review.id.as_str());
         assert!(release::serving(&target).unwrap().is_none(), "a plan bakes nothing");
+        // The list reads the summary of a run that ended, with what it bakes, and not its status.
+        std::fs::remove_file(fixture.store.run(&id).join("status.json")).unwrap();
+        let listed = runs::list(&fixture.store).unwrap().remove(0);
+        assert_eq!((listed.target.as_deref(), listed.state), (Some("local"), runs::State::Ok));
+        assert_eq!((listed.region, listed.parts), (Some(view.status.region.unwrap()), view.status.parts));
     }
 
     #[test]
@@ -1433,18 +1403,18 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_due_source_moves_to_the_newer_version_that_upstream_names_unless_the_update_names_one() {
+    fn a_source_keeps_its_serving_version_until_the_update_names_another() {
         use crate::fetch::tests::{serve, whole};
         // Upstream gives `head.txt` with the day 2026-10-05.
         let (actual, _) = serve(|_, _| whole(b"newer head\n"));
         let actual = actual.replacen("file.bin", "head.txt", 1);
-        let fixture = fixture("update-due");
+        let fixture = fixture("update-named");
         let url = actual.replacen("http://", "https://", 1);
         write(
             &fixture.root().join("data/sources.toml"),
             &format!(
                 "[[source]]\nid = \"head\"\nkind = \"data\"\nlicence = \"CC0-1.0\"\nattribution = \"Head\"\n\
-                 fetch = {{ kind = \"http\", url = \"{url}\" }}\nversion = \"date\"\nrefresh = 1\nkeep = \"store\"\nredistribute = true\n"
+                 fetch = {{ kind = \"http\", url = \"{url}\" }}\nversion = \"date\"\nkeep = \"store\"\nredistribute = true\n"
             ),
         );
         fixture.fetched_version("head", "2026-01-01", "head.txt", b"head\n");
@@ -1452,16 +1422,15 @@ pub(super) mod tests {
         let first = update_with(&fixture, &target, &http, region).unwrap();
         let read = |id: &str| Release::read(&target, id).unwrap().versions()[&("head".to_string(), Vec::new())].clone();
         assert_eq!(read(&first.serving), "2026-01-01");
+        let kept = update_with(&fixture, &target, &http, |_| Ok(())).unwrap();
+        assert_eq!(read(&kept.serving), "2026-01-01", "upstream has a newer day, and the update reads the served one");
+        let named = Asked { sources: vec![("head".into(), "2026-10-05".into())], ..Asked::default() };
+        let moved = asked(&fixture, &target, &http, (&named, &MachineCheck::default()), |_| Ok(())).unwrap();
+        assert_eq!(steps(&moved), ["test/upper", "test/join", "test/count"]);
+        assert_eq!(read(&moved.serving), "2026-10-05", "`--source` names the newer day");
         let only = Asked { only: vec!["test".into()], ..Asked::default() };
         let held = asked(&fixture, &target, &http, (&only, &MachineCheck::default()), |_| Ok(())).unwrap();
-        assert_eq!(read(&held.serving), "2026-01-01", "`--only` reads the serving version");
-
-        let moved = update_with(&fixture, &target, &http, |_| Ok(())).unwrap();
-        assert_eq!(steps(&moved), ["test/upper", "test/join", "test/count"]);
-        assert_eq!(read(&moved.serving), "2026-10-05", "the policy is due, and upstream names a newer day");
-        let named = Asked { sources: vec![("head".into(), "2026-01-01".into())], ..Asked::default() };
-        let back = asked(&fixture, &target, &http, (&named, &MachineCheck::default()), |_| Ok(())).unwrap();
-        assert_eq!(read(&back.serving), "2026-01-01", "`--source` names an older day");
+        assert_eq!(read(&held.serving), "2026-10-05", "`--only` reads the serving version");
     }
 
     #[test]
@@ -1517,7 +1486,7 @@ pub(super) mod tests {
         else {
             panic!("an update")
         };
-        // The arguments of the run that `--plan` starts, and before `--expect ID` of the update.
+        // The arguments of the run that `--dry-run` starts, and before `--expect ID` of the update.
         assert_eq!(args.settings(), ["update", "prod", "--source", "head@2026-01-01", "--keep", "a,b"]);
         assert!(parse(&["--keep", "a", "--only", "b"]).is_err(), "--keep and --only conflict");
     }
@@ -1526,12 +1495,13 @@ pub(super) mod tests {
     fn a_kept_layer_stays_as_the_target_serves_it_while_the_other_layers_take_the_new_version() {
         type Edit = fn(&mut Settings) -> Result<(), Error>;
         let fixture = fixture("update-keep");
-        fixture.with_sources(&[]);
+        fixture.with_sources(&[head()]);
         write(&fixture.root().join("leaves"), "");
         let target = Target::Dir(fixture.scratch.0.join("local"));
         let (root, products): (_, [&dyn Product; 2]) = (fixture.root(), [&Pipeline, &Counter]);
         let prepared = |keep: &[&str], edit: Edit| {
-            let asked = Asked { keep: keep.iter().map(|layer| layer.to_string()).collect(), ..Asked::default() };
+            let keep = keep.iter().map(|layer| layer.to_string()).collect();
+            let asked = Asked { sources: vec![("head".into(), "2".into())], keep, ..Asked::default() };
             let (code, machine) = ((&products[..], &[][..]), MachineCheck::default());
             let plan = (Some(&machine), Vec::new as fn() -> Vec<String>);
             prepare(&root, &fixture.store, &Http::new(), ("local", &target), code, edit, &asked, plan, None)
@@ -1554,50 +1524,17 @@ pub(super) mod tests {
         let keep: Vec<(&str, &str)> =
             review.keep.iter().map(|kept| (kept.layer.as_str(), kept.text.as_str())).collect();
         assert_eq!(keep, [("leaves", "stays as baked; does not take head 2")]);
-        let kept = asked_update(&fixture, &target, &Asked { keep: vec!["leaves".into()], ..Asked::default() }).unwrap();
+        let asked =
+            Asked { sources: vec![("head".into(), "2".into())], keep: vec!["leaves".into()], ..Asked::default() };
+        let kept = asked_update(&fixture, &target, &asked).unwrap();
         assert_eq!(steps(&kept), ["test/upper", "counter/split", "test/join", "test/count"]);
         assert_eq!(kept.kept, 2, "the two leaves");
     }
 
     #[test]
-    fn a_due_source_whose_upstream_fails_reads_the_stored_version() {
-        use crate::fetch::tests::{not_found, serve};
-        let (actual, _) = serve(|_, _| not_found());
-        let actual = actual.replacen("file.bin", "head.txt", 1);
-        let fixture = fixture("update-due-offline");
-        let url = actual.replacen("http://", "https://", 1);
-        write(
-            &fixture.root().join("data/sources.toml"),
-            &format!(
-                "[[source]]\nid = \"head\"\nkind = \"data\"\nlicence = \"CC0-1.0\"\nattribution = \"Head\"\n\
-                 fetch = {{ kind = \"http\", url = \"{url}\" }}\nversion = \"date\"\nrefresh = 1\nkeep = \"store\"\nredistribute = true\n"
-            ),
-        );
-        fixture.fetched_version("head", "2026-01-01", "head.txt", b"head\n");
-        let (target, http) = (Target::Dir(fixture.scratch.0.join("local")), Http::loopback(&actual));
-        update_with(&fixture, &target, &http, region).unwrap();
-
-        let (root, products): (_, [&dyn Product; 2]) = (fixture.root(), [&Pipeline, &Counter]);
-        let machine = MachineCheck::default();
-        let code = (&products[..], &[][..]);
-        let plan = (Some(&machine), Vec::new as fn() -> Vec<String>);
-        let prepared =
-            prepare(&root, &fixture.store, &http, ("local", &target), code, |_| Ok(()), &Asked::default(), plan, None);
-        let review = prepared.unwrap().review;
-        assert!(
-            review.notes.iter().any(|note| note.text.contains("this update reads 2026-01-01")),
-            "{:?}",
-            review.notes
-        );
-        let kept = update_with(&fixture, &target, &http, |_| Ok(())).unwrap();
-        let read = Release::read(&target, &kept.serving).unwrap().versions()[&("head".to_string(), Vec::new())].clone();
-        assert_eq!(read, "2026-01-01", "the policy is due, and upstream fails");
-    }
-
-    #[test]
     fn a_clean_keeps_what_each_target_serves_and_its_rollback_and_reads_every_target() {
         let fixture = fixture("update-clean");
-        fixture.with_sources(&[]);
+        fixture.with_sources(&[head()]);
         let dir = fixture.scratch.0.join("local");
         write(
             &fixture.root().join("data/targets.toml"),
@@ -1606,7 +1543,7 @@ pub(super) mod tests {
         let target = Target::Dir(dir.clone());
         update(&fixture, &target, region).unwrap();
         fixture.fetched_version("head", "2", "head.txt", b"newer\n");
-        update(&fixture, &target, |_| Ok(())).unwrap();
+        reading(&fixture, &target, "2").unwrap();
         let roots = crate::cli::roots(&fixture.root(), &fixture.store).unwrap();
         for version in ["1", "2"] {
             assert_eq!(roots.served[&("head".to_string(), version.to_string())], ["local"], "head {version}");
@@ -1647,12 +1584,12 @@ pub(super) mod tests {
 
     /// Releases A, B and C of `target`, from `head` 1, 2 and 3: C serves, and B is its rollback.
     fn three_releases(fixture: &Fixture, target: &Target) -> (String, String, Updated) {
-        fixture.with_sources(&[]);
+        fixture.with_sources(&[head()]);
         let a = update(fixture, target, region).unwrap().serving;
         fixture.fetched_version("head", "2", "head.txt", b"2\n");
-        let b = update(fixture, target, |_| Ok(())).unwrap().serving;
+        let b = reading(fixture, target, "2").unwrap().serving;
         fixture.fetched_version("head", "3", "head.txt", b"3\n");
-        (a, b, update(fixture, target, |_| Ok(())).unwrap())
+        (a, b, reading(fixture, target, "3").unwrap())
     }
 
     fn keys(target: &Target) -> std::collections::BTreeSet<String> {
@@ -1801,17 +1738,15 @@ pub(super) mod tests {
         let read = review(&fixture, &target);
         assert!(read.layers.is_empty(), "nothing is stale");
 
-        // A newer version of `head` comes after the review was read.
-        fixture.fetched_version("head", "2", "head.txt", b"newer\n");
+        // A new revision of `test/join` comes after the review was read.
+        write(&fixture.root().join("revised"), "test/join");
         let expect = |id: &str| Asked { expect: Some(id.into()), ..Asked::default() };
         let refused = asked_update(&fixture, &target, &expect(&read.id)).unwrap_err();
         assert_eq!(refused.code, Code::Usage, "{}", refused.message);
         assert_eq!(release::serving(&target).unwrap().unwrap().0.serving.id, first.serving, "nothing changed");
 
         let review = review(&fixture, &target);
-        let moved = &review.sources[0];
-        assert_eq!((moved.source.as_str(), moved.from.as_deref(), moved.to.as_str()), ("head", Some("1"), "2"));
-        assert_eq!((review.layers.len(), review.layers[0].text.as_str()), (1, "head 1 → 2"));
+        assert_ne!(review.id, read.id);
         let updated = asked_update(&fixture, &target, &expect(&review.id)).unwrap();
         assert_eq!((&updated.review, updated.rollback.as_ref()), (&review.id, Some(&first.serving)));
     }
@@ -1856,12 +1791,8 @@ pub(super) mod tests {
         let effects: Vec<_> =
             format.readers.iter().map(|reader| (reader.reader.as_str(), reader.effect.as_str())).collect();
         assert_eq!((format.from, format.to, &effects[..]), (1, 2, &[("tests", "The tests read it.")][..]));
-        let refused = asked_update(&fixture, &target, &Asked::default()).unwrap_err();
-        assert_eq!(refused.code, Code::Usage);
-        assert!(refused.message.contains("test 1 → 2 (read by tests)"), "{}", refused.message);
-        assert_eq!(release::serving(&target).unwrap().unwrap().0.serving.id, first.serving, "nothing changed");
-        let accepted = Asked { accept_format_change: true, ..Asked::default() };
-        assert_eq!(asked_update(&fixture, &target, &accepted).unwrap().rollback, Some(first.serving));
+        // A bake on this computer only notes the change: riders meet it at the publish, which asks.
+        assert_eq!(asked_update(&fixture, &target, &Asked::default()).unwrap().rollback, Some(first.serving));
     }
 
     #[test]
@@ -1970,9 +1901,9 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_refresh_bakes_only_the_leaves_whose_input_changed_also_on_another_machine() {
+    fn a_new_version_bakes_only_the_leaves_whose_input_changed_also_on_another_machine() {
         let fixture = fixture("update-leaves");
-        fixture.with_sources(&[]);
+        fixture.with_sources(&[head()]);
         write(&fixture.root().join("leaves"), "");
         let target = Target::Dir(fixture.scratch.0.join("local"));
         update(&fixture, &target, region).unwrap();
@@ -1990,11 +1921,11 @@ pub(super) mod tests {
 
         // Only the second line of `head` changes.
         fixture.fetched_version("head", "2", "head.txt", b"head\nb\n");
-        let refreshed = update(&fixture, &target, |_| Ok(())).unwrap();
+        let moved = reading(&fixture, &target, "2").unwrap();
         let expected = |first: bool| {
             BTreeMap::from([("counter/leaf/0001-0001".into(), true), ("counter/leaf/0001-0002".into(), first)])
         };
-        assert_eq!(unchanged(&refreshed), expected(false));
+        assert_eq!(unchanged(&moved), expected(false));
         assert_eq!(
             leaves(&fixture.store),
             (vec!["0001-0001".into()], "leaves: 1 of 2 leaves baked, 1 unchanged".into())
@@ -2012,13 +1943,13 @@ pub(super) mod tests {
                 Release::read(&target, id).unwrap().load(release::in_store(&fixture.store.reading(&target))).unwrap();
             files.outputs.into_iter().filter(|output| output.layer == "leaves").collect()
         };
-        assert_eq!(outputs(&elsewhere.serving), outputs(&refreshed.serving), "kept by reference");
+        assert_eq!(outputs(&elsewhere.serving), outputs(&moved.serving), "kept by reference");
     }
 
     #[test]
     fn an_unchanged_step_takes_the_versions_and_the_client_of_its_step_now() {
         let fixture = fixture("update-settles");
-        fixture.with_sources(&[]);
+        fixture.with_sources(&[head()]);
         write(&fixture.root().join("upper-internal"), "");
         let target = Target::Dir(fixture.scratch.0.join("local"));
         update(&fixture, &target, region).unwrap();
@@ -2027,7 +1958,7 @@ pub(super) mod tests {
         fixture.fetched_version("head", "2", "head.txt", b"head\n");
         std::fs::remove_file(fixture.root().join("upper-internal")).unwrap();
         std::fs::remove_dir_all(fixture.store.root().join("layers")).unwrap();
-        let moved = update(&fixture, &target, |_| Ok(())).unwrap();
+        let moved = reading(&fixture, &target, "2").unwrap();
         assert!(!moved.baked.is_empty() && moved.baked.iter().all(|baked| baked.unchanged), "{:?}", moved.baked);
         let files = Release::read(&target, &moved.serving)
             .unwrap()
@@ -2110,7 +2041,7 @@ pub(super) mod tests {
         assert!(error.message.contains("has no fetcher yet"), "the capture runs: {}", error.message);
     }
 
-    /// A target that serves a release that read `head`, a manual capture, with a step list that asks
+    /// A target that serves a release that read `head`, a capture, with a step list that asks
     /// for `head` per tile.
     fn captured(fixture: &Fixture) -> Target {
         let mut head = crate::fetch::tests::source("https://example.org/head.txt", "date");
@@ -2327,7 +2258,14 @@ pub(super) mod tests {
         let wait = Wait { give_up, now: || CLOCK.get(), sleep: |every| CLOCK.set(CLOCK.get() + every), ..Wait::RUN };
         let mut run = Run::create(&fixture.store, ["update", "local"]).unwrap();
         let switched = locked(&fixture.store, ("local", target), &mut run, |run, held| {
-            switch_to(("local", target), base.as_ref(), id, &Http::new(), Some(wait), (run, held))
+            switch_to(
+                ("local", target, "obc data update local"),
+                base.as_ref(),
+                id,
+                &Http::new(),
+                Some(wait),
+                (run, held),
+            )
         });
         crate::cli::api::finish_run(run, switched)
     }

@@ -49,8 +49,9 @@ impl Snapshot {
 
 pub struct Store {
     root: PathBuf,
-    /// The target whose client files fill an object that the store lacks: a store is a cache.
-    remote: Option<crate::target::Target>,
+    /// The targets whose client files fill an object that the store lacks, in turn: a store is a
+    /// cache.
+    remotes: Vec<crate::target::Target>,
     /// The work folder, which holds the `TMPDIR` of each step.
     work: PathBuf,
 }
@@ -164,7 +165,7 @@ impl Store {
 
     pub fn at(root: impl Into<PathBuf>) -> Self {
         let root = root.into();
-        Self { work: root.join("work"), root, remote: None }
+        Self { work: root.join("work"), root, remotes: Vec::new() }
     }
 
     /// This store, whose steps work in a folder of its own in `work` rather than in `work/` of the
@@ -177,22 +178,25 @@ impl Store {
         Self { work: work.join(&sha256_hex(root.as_os_str().as_encoded_bytes())[..12]), ..self }
     }
 
-    /// This store, which takes an object that it lacks from `objects/` of `target`.
+    /// This store, which takes an object that it lacks from `objects/` of `target`, after the
+    /// targets that it reads already.
     pub fn reading(&self, target: &crate::target::Target) -> Self {
-        Self { root: self.root.clone(), remote: Some(target.clone()), work: self.work.clone() }
+        let remotes = self.remotes.iter().chain([target]).cloned().collect();
+        Self { root: self.root.clone(), remotes, work: self.work.clone() }
     }
 
-    /// The object `sha256`, downloaded from the target of [`Store::reading`] when the store lacks
-    /// it.
+    /// The object `sha256`, downloaded from the first target of [`Store::reading`] that has it when
+    /// the store lacks it.
     pub fn ensure(&self, sha256: &str) -> Result<PathBuf, String> {
         if self.has(sha256) {
             return Ok(self.object(sha256));
         }
-        let downloaded = match &self.remote {
-            Some(target) => target.download(&format!("objects/{sha256}"), sha256, self)?,
-            None => None,
-        };
-        downloaded.ok_or_else(|| format!("the store and its target have no object {sha256}"))
+        for target in &self.remotes {
+            if let Some(downloaded) = target.download(&format!("objects/{sha256}"), sha256, self)? {
+                return Ok(downloaded);
+            }
+        }
+        Err(format!("the store and its targets have no object {sha256}"))
     }
 
     pub fn root(&self) -> &Path {
@@ -349,15 +353,6 @@ impl Store {
             }
         }
         Ok(snapshots)
-    }
-
-    /// All snapshots for the source inventory, including version names with multiple path segments.
-    pub(crate) fn inventory_snapshots(&self, source: &str) -> Result<Vec<Snapshot>, String> {
-        let mut records = Vec::new();
-        for path in gc::files(&self.root.join("snapshots").join(source), &["json"])? {
-            records.extend(read_record::<Snapshot>(&path)?);
-        }
-        Ok(records)
     }
 
     /// The snapshot records of `source` that a fetch without params made: no record of a fetch with

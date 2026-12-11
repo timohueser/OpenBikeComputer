@@ -1,16 +1,15 @@
-//! Region-tree scanning, selection validation, and region satellite generation.
+//! Region-tree scanning: the curated selections of a bake tree, as picks for the writer.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use super::cells::{BandIndex, IndexedCell};
-use super::model::{Boundary, RegionCellsDocument, RegionEntry, RegionTerrain};
+use super::model::Boundary;
 use super::schema::SchemaDoc;
-use super::terrain::{IndexedTerrain, TerrainIndex};
 use super::validate::{parse_strict_id, validate_id};
-use super::{boundary, document_json, file_name, sorted_entries, Satellite, CATALOG_SCHEMA_VERSION, SCHEMA_DOC};
+use super::write::Pick;
+use super::{boundary, file_name, sorted_entries, SCHEMA_DOC};
 
 /// A boundary bigger than this is worth a warning: the budget is a few KB per region, and the root
 /// carries one per region before a consumer knows anything else about the catalog.
@@ -38,16 +37,12 @@ struct RegionDoc {
     terrain: Vec<String>,
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn read_regions(
     tree: &Path,
     schema: &SchemaDoc,
-    by_band: &BTreeMap<&str, BandIndex<'_>>,
-    terrain: Option<&TerrainIndex<'_>>,
-    base_url: &str,
-    satellites: &mut Vec<Satellite>,
+    has_terrain: bool,
     warnings: &mut Vec<String>,
-) -> Result<Vec<RegionEntry>, String> {
+) -> Result<Vec<Pick>, String> {
     let root = tree.join(REGIONS_DIR);
     if !root.is_dir() {
         return Ok(Vec::new());
@@ -61,9 +56,8 @@ pub(super) fn read_regions(
         // The nearest enclosing *region* — not merely the parent directory, which for
         // `europe/switzerland` is the uncurated `europe`.
         let parent = ancestors(id).find(|a| ids.contains(*a)).map(str::to_string);
-        out.push(read_region(id, parent, dir, schema, by_band, terrain, base_url, satellites, warnings)?);
+        out.push(read_region(id, parent, dir, schema, has_terrain, warnings)?);
     }
-    out.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(out)
 }
 
@@ -115,36 +109,31 @@ fn collect_region_dirs(dir: &Path, segments: &mut Vec<String>, out: &mut Vec<(St
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
+/// One region's pick. The writer checks that each id is in its index and prices the selection.
 fn read_region(
     id: &str,
     parent: Option<String>,
     dir: &Path,
     schema: &SchemaDoc,
-    by_band: &BTreeMap<&str, BandIndex<'_>>,
-    terrain: Option<&TerrainIndex<'_>>,
-    base_url: &str,
-    satellites: &mut Vec<Satellite>,
+    has_terrain: bool,
     warnings: &mut Vec<String>,
-) -> Result<RegionEntry, String> {
+) -> Result<Pick, String> {
     let doc_path = dir.join(REGION_DOC);
     let text = std::fs::read_to_string(&doc_path).map_err(|e| format!("{}: {e}", doc_path.display()))?;
     let doc: RegionDoc = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", doc_path.display()))?;
     if doc.name.trim().is_empty() {
         return Err(format!("{}: name is empty", doc_path.display()));
     }
+    for band in doc.cells.keys() {
+        if !schema.bands.iter().any(|b| &b.id == band) {
+            return Err(format!("{}: band `{band}` is not in `{SCHEMA_DOC}`'s band table", doc_path.display()));
+        }
+    }
 
     let mut cells: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut bytes_by_band = BTreeMap::new();
-    let mut cell_count = BTreeMap::new();
-    let mut partial_cell_count_by_band = BTreeMap::new();
-    let mut total = 0u64;
     for band in &schema.bands {
         let listed = doc.cells.get(&band.id).map_or(&[][..], Vec::as_slice);
-        let index = by_band.get(band.id.as_str()).expect("every band has an index");
-        let mut ids = BTreeSet::new();
-        let mut band_bytes = 0u64;
-        let mut band_partial_cell_count = 0u32;
+        let mut ids = Vec::new();
         for text in listed {
             let cell = parse_strict_id(text).map_err(|e| format!("{}: {e}", doc_path.display()))?;
             if cell.log2 != u32::from(band.cell_log2) {
@@ -156,31 +145,7 @@ fn read_region(
                     band.cell_log2
                 ));
             }
-            let canonical = cell.to_string();
-            if !ids.insert(canonical.clone()) {
-                return Err(format!(
-                    "{}: cell `{canonical}` is listed twice in band `{}`",
-                    doc_path.display(),
-                    band.id
-                ));
-            }
-            // A region MUST NOT name a cell absent from the band's index. A consumer would reject
-            // the pair, so publishing it is not an option.
-            let entry =
-                index.get(&canonical).map_err(|e| format!("{}: {e}", doc_path.display()))?.ok_or_else(|| {
-                    format!(
-                    "{}: band `{}` names cell `{canonical}`, which is not published — either bake it or drop it from \
-                     the selection (obcc-catalog.md §6)",
-                    doc_path.display(),
-                    band.id
-                )
-                })?;
-            if let IndexedCell::Artifact(entry) = entry {
-                band_bytes += entry.bytes;
-                if entry.partial {
-                    band_partial_cell_count += 1;
-                }
-            }
+            ids.push(cell.to_string());
         }
         if ids.is_empty() {
             warnings.push(format!(
@@ -189,21 +154,21 @@ fn read_region(
                 band.id
             ));
         }
-        total += band_bytes;
-        bytes_by_band.insert(band.id.clone(), band_bytes);
-        cell_count.insert(band.id.clone(), ids.len() as u32);
-        partial_cell_count_by_band.insert(band.id.clone(), band_partial_cell_count);
-        cells.insert(band.id.clone(), ids.into_iter().collect());
-    }
-    for band in doc.cells.keys() {
-        if !schema.bands.iter().any(|b| &b.id == band) {
-            return Err(format!("{}: band `{band}` is not in `{SCHEMA_DOC}`'s band table", doc_path.display()));
-        }
+        cells.insert(band.id.clone(), ids);
     }
 
-    // The terrain selection, resolved against the terrain index by exactly the rule a band's is
-    // resolved against its own.
-    let terrain_selection = read_region_terrain(id, &doc, &doc_path, terrain, warnings)?;
+    let terrain = doc
+        .terrain
+        .iter()
+        .map(|text| parse_strict_id(text).map(|cell| cell.to_string()))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("{}: terrain: {e}", doc_path.display()))?;
+    if has_terrain && terrain.is_empty() {
+        warnings.push(format!(
+            "region `{id}` selects no terrain cells, but this catalog publishes terrain — a rider choosing this \
+             region gets a map with no elevation anywhere in it"
+        ));
+    }
 
     let poly_path = dir.join(REGION_POLY);
     let poly = std::fs::read_to_string(&poly_path).map_err(|e| {
@@ -226,93 +191,5 @@ fn read_region(
             boundary::DEFAULT_TOLERANCE_UDEG
         ));
     }
-
-    let cells_doc = RegionCellsDocument {
-        schema_version: CATALOG_SCHEMA_VERSION,
-        schema_sha256: schema.sha256.clone(),
-        region_id: id.to_string(),
-        cells,
-        terrain: terrain_selection.as_ref().map(|s| s.ids.clone()).unwrap_or_default(),
-    };
-    let rel_path = format!("{REGIONS_DIR}/{id}/{REGION_CELLS_NAME}");
-    let body = document_json(&cells_doc);
-    let satellite = Satellite::new(rel_path, body);
-    let cells_url = format!("{base_url}/{}", satellite.published_rel_path);
-    let cells_bytes = satellite.bytes;
-    let cells_sha256 = satellite.sha256.clone();
-    satellites.push(satellite);
-
-    Ok(RegionEntry {
-        id: id.to_string(),
-        name: doc.name,
-        parent,
-        boundary,
-        bytes: total,
-        bytes_by_band,
-        article_bytes: None,
-        cell_count,
-        partial_cell_count_by_band,
-        terrain: terrain_selection.map(|s| s.footprint),
-        cells_url,
-        cells_bytes,
-        cells_sha256,
-    })
-}
-
-/// One region's resolved terrain selection: the sorted ids for its satellite and the
-/// priced footprint for the root.
-struct RegionTerrainSelection {
-    ids: Vec<String>,
-    footprint: RegionTerrain,
-}
-
-fn read_region_terrain(
-    id: &str,
-    doc: &RegionDoc,
-    doc_path: &Path,
-    terrain: Option<&TerrainIndex<'_>>,
-    warnings: &mut Vec<String>,
-) -> Result<Option<RegionTerrainSelection>, String> {
-    let Some(index) = terrain else {
-        if !doc.terrain.is_empty() {
-            return Err(format!(
-                "{}: the region selects {} terrain cell(s) but the tree publishes no terrain — either bake it or drop \
-                 the selection (obcc-catalog.md §13.3)",
-                doc_path.display(),
-                doc.terrain.len()
-            ));
-        }
-        return Ok(None);
-    };
-    if doc.terrain.is_empty() {
-        warnings.push(format!(
-            "region `{id}` selects no terrain cells, but this catalog publishes terrain — a rider choosing this \
-             region gets a map with no elevation anywhere in it"
-        ));
-    }
-
-    let mut ids = BTreeSet::new();
-    let mut footprint = RegionTerrain { cell_count: 0, known_empty_count: 0, bytes: 0 };
-    for text in &doc.terrain {
-        let cell = parse_strict_id(text).map_err(|e| format!("{}: terrain: {e}", doc_path.display()))?;
-        let canonical = cell.to_string();
-        if !ids.insert(canonical.clone()) {
-            return Err(format!("{}: terrain cell `{canonical}` is listed twice", doc_path.display()));
-        }
-        match index.get(&canonical).map_err(|e| format!("{}: {e}", doc_path.display()))? {
-            Some(IndexedTerrain::Artifact(entry)) => {
-                footprint.cell_count += 1;
-                footprint.bytes += entry.bytes;
-            }
-            Some(IndexedTerrain::KnownEmpty) => footprint.known_empty_count += 1,
-            None => {
-                return Err(format!(
-                    "{}: terrain cell `{canonical}` is not published — either bake it or drop it from the selection \
-                     (obcc-catalog.md §13.3)",
-                    doc_path.display()
-                ))
-            }
-        }
-    }
-    Ok(Some(RegionTerrainSelection { ids: ids.into_iter().collect(), footprint }))
+    Ok(Pick { id: id.to_string(), name: doc.name, parent, boundary, cells, terrain })
 }

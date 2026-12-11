@@ -19,8 +19,7 @@ name: Bake
 # Austria and Switzerland are baked:
 #
 #     cargo run --release -p obc-bake -- bake --out ~/bake --summary-json ~/bake/run.json
-#     OBC_MAPS_BASE_URL=https://maps.openbikecomputer.org/cell-catalog \
-#       cargo run --release -p obc-bake -- publish ~/bake --target r2
+#     cargo run --release -p obc-bake -- publish ~/bake --target r2
 #
 # Nothing in `obc-bake` assumes CI: no runner-only paths, no GitHub-specific output,
 # and its self-contained tree can be retained across runs: cells, sidecars, regions,
@@ -167,7 +166,6 @@ jobs:
         env:
           INPUT_REGIONS: ${{ inputs.regions }}
           INPUT_FORCE: ${{ inputs.force }}
-          OBC_MAPS_BASE_URL: ${{ vars.OBC_MAPS_BASE_URL }}
         run: |
           regions=()
           if [ -n "$INPUT_REGIONS" ]; then
@@ -228,15 +226,11 @@ jobs:
         env:
           OBC_R2_ACCOUNT_ID: ${{ secrets.OBC_R2_ACCOUNT_ID }}
           OBC_R2_BUCKET: ${{ secrets.OBC_R2_BUCKET }}
-          OBC_R2_PREFIX: ${{ vars.OBC_R2_PREFIX }}
           OBC_R2_ACCESS_KEY_ID: ${{ secrets.OBC_R2_ACCESS_KEY_ID }}
           OBC_R2_SECRET_ACCESS_KEY: ${{ secrets.OBC_R2_SECRET_ACCESS_KEY }}
-          OBC_MAPS_BASE_URL: ${{ vars.OBC_MAPS_BASE_URL }}
         run: |
           # `update` first: a runner image whose package index has aged out 404s on
           # the install otherwise, and it would do so at the last step of a long job.
           sudo apt-get update
           sudo apt-get install -y rclone
-          test -n "$OBC_MAPS_BASE_URL" || { echo "set the OBC_MAPS_BASE_URL variable first"; exit 1; }
-          cargo run --release --locked -p obc-bake -- publish ~/bake \
-            --base-url "$OBC_MAPS_BASE_URL" --target r2
+          cargo run --release --locked -p obc-bake -- publish ~/bake --target r2

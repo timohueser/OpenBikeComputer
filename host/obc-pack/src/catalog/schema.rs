@@ -21,8 +21,8 @@ use super::model::{
 };
 use super::validate::validate_id;
 use super::{
-    content_addressed_rel_path, file_name, hash_file, sorted_entries, PinnedArtifact, CATALOG_SCHEMA_VERSION,
-    PREVIEWS_DIR, SCHEMA_DOC, SKINS_DIR, TERRAIN_DIR,
+    file_name, hash_file, sorted_entries, PinnedArtifact, CATALOG_SCHEMA_VERSION, PREVIEWS_DIR, SCHEMA_DOC, SKINS_DIR,
+    TERRAIN_DIR,
 };
 
 /// The generated JSON Schema for the catalog documents, checked in so a consumer can
@@ -59,20 +59,19 @@ fn flatten_descriptions(value: &mut Value) {
 
 pub(super) const CELL_ID_PATTERN: &str = r"^\d{1,2}/\d{4,}/\d{4,}$";
 pub(super) const SHA256_PATTERN: &str = "^[0-9a-f]{64}$";
-pub(super) const PINNED_URL_PATTERN: &str = r"^(https?://|/)(.+\.[0-9a-f]{64}\.[^/?#]+|(.*/)?objects/[0-9a-f]{64})$";
 const DATE_PATTERN: &str = "^[0-9]{4}-[0-9]{2}-[0-9]{2}$";
 pub(super) const TIMESTAMP_PATTERN: &str = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$";
 pub(super) const ID_PATTERN: &str = "^[a-z0-9]+(-[a-z0-9]+)*$";
 const REGION_ID_PATTERN: &str = "^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*$";
 
 const CATALOG_DESCRIPTION: &str =
-    "The schema_version 3 map catalog: one schema, a set of skins, named cell-set regions with drawable \
-     boundaries, and digest-pinned per-band cell indices. A consumer prices a selection from this document \
-     alone — total bytes and bytes per band, which is the per-file projection a volume set needs — and \
-     verifies each satellite against the `bytes` + `sha256` pinned here. The satellite documents are \
-     `$defs/CellIndexDocument`, `$defs/RegionCellsDocument` and `$defs/TerrainIndexDocument`. The optional \
-     `terrain` block is a second artifact class on its own dataset and lattice identity (§13). Normative contract: \
-     obcc-catalog.md, with obca-assembly.md for the grid, bands, and assembly and obct-terrain.md for the raster.";
+    "The map catalog: one schema, a set of skins, named cell-set regions with drawable boundaries, and \
+     digest-pinned per-band cell indices. A consumer prices a selection from this document alone — total bytes \
+     and bytes per band, which is the per-file projection a volume set needs — and verifies each satellite \
+     against the `bytes` + `sha256` pinned here. A pinned object is at `../objects/<sha256>` from the root's URL. \
+     The satellite documents are `$defs/CellIndexDocument`, `$defs/RegionCellsDocument` and \
+     `$defs/TerrainIndexDocument`. The optional `terrain` block is a second artifact class on its own dataset and \
+     lattice identity (§13). Normative contract: obcc-catalog.md, with obca-assembly.md for the grid, bands, and assembly and obct-terrain.md for the raster.";
 
 const BOUNDARY_DESCRIPTION: &str =
     "A region's simplified outline, in integer microdegrees, `[lat, lon]` per point. Presentation only: it \
@@ -97,10 +96,13 @@ pub fn catalog_schema() -> Value {
     let mut schema = serde_json::to_value(schemars::schema_for!(Catalog)).expect("catalog schema serializes");
     let root = schema.as_object_mut().expect("root schema is an object");
     root.insert("$schema".into(), Value::String("https://json-schema.org/draft/2020-12/schema".into()));
-    root.insert("title".into(), Value::String("OpenBikeComputer map catalog (schema_version 3)".into()));
+    root.insert(
+        "title".into(),
+        Value::String(format!("OpenBikeComputer map catalog (schema_version {CATALOG_SCHEMA_VERSION})")),
+    );
     root.insert("description".into(), Value::String(CATALOG_DESCRIPTION.into()));
     // The satellites are separate documents, so their models are not reachable from `Catalog`:
-    // generate each and merge, which also brings `CellEntry` and `CellSource` into `$defs`.
+    // generate each and merge, which also brings `CellEntry` into `$defs`.
     let mut extra_defs = Map::new();
     for (name, mut doc) in [
         ("CellIndexDocument", serde_json::to_value(schemars::schema_for!(CellIndexDocument)).expect("cell index")),
@@ -130,6 +132,7 @@ pub fn catalog_schema() -> Value {
 
     let props = root.get_mut("properties").and_then(Value::as_object_mut).expect("catalog properties");
     props["schema_version"]["const"] = Value::from(CATALOG_SCHEMA_VERSION);
+    props["extracts"]["minItems"] = Value::from(1);
 
     let defs = root.get_mut("$defs").and_then(Value::as_object_mut).expect("catalog definitions");
     for (k, v) in extra_defs {
@@ -150,7 +153,6 @@ pub fn catalog_schema() -> Value {
     let artifact = defs["ArtifactRef"]["properties"].as_object_mut().expect("artifact ref properties");
     artifact["bytes"]["minimum"] = Value::from(1);
     artifact["sha256"]["pattern"] = Value::from(SHA256_PATTERN);
-    artifact["url"]["pattern"] = Value::from(PINNED_URL_PATTERN);
 
     // The terrain artifact class. Its index is the third satellite shape in the same checked-in
     // file. Its dataset and lattice identity is independent of the map schema.
@@ -178,16 +180,10 @@ pub fn catalog_schema() -> Value {
 
     let terrain_ref = defs["TerrainIndexRef"]["properties"].as_object_mut().expect("terrain ref properties");
     terrain_ref["sha256"]["pattern"] = Value::from(SHA256_PATTERN);
-    terrain_ref["url"]["pattern"] = Value::from(PINNED_URL_PATTERN);
 
     let terrain_cell = defs["TerrainCellEntry"]["properties"].as_object_mut().expect("terrain cell properties");
     terrain_cell["id"]["pattern"] = Value::from(CELL_ID_PATTERN);
     terrain_cell["sha256"]["pattern"] = Value::from(SHA256_PATTERN);
-    terrain_cell["url"]["pattern"] = Value::from(PINNED_URL_PATTERN);
-
-    let terrain_empty = defs["TerrainEmptyRun"]["properties"].as_object_mut().expect("terrain empty properties");
-    terrain_empty["start"]["pattern"] = Value::from(CELL_ID_PATTERN);
-    terrain_empty["end"]["pattern"] = Value::from(CELL_ID_PATTERN);
 
     let schema_entry = defs["SchemaEntry"]["properties"].as_object_mut().expect("schema properties");
     schema_entry["id"]["pattern"] = Value::from(ID_PATTERN);
@@ -216,7 +212,6 @@ pub fn catalog_schema() -> Value {
     skin["description"]["minLength"] = Value::from(1);
     skin["styles"]["minItems"] = Value::from(1);
     let preview = defs["SkinPreview"]["properties"].as_object_mut().expect("preview properties");
-    preview["url"]["pattern"] = Value::from(PINNED_URL_PATTERN);
     preview["sha256"]["pattern"] = Value::from(SHA256_PATTERN);
     defs["SkinStyle"]["properties"]["feature_type"]["minLength"] = Value::from(1);
     defs["SkinStyle"]["properties"]["priority"]["minimum"] = Value::from(1);
@@ -226,7 +221,6 @@ pub fn catalog_schema() -> Value {
     region["id"]["pattern"] = Value::from(REGION_ID_PATTERN);
     region["name"]["minLength"] = Value::from(1);
     region["cells_sha256"]["pattern"] = Value::from(SHA256_PATTERN);
-    region["cells_url"]["pattern"] = Value::from(PINNED_URL_PATTERN);
     band_keyed_map(&mut defs["RegionEntry"]["properties"]["bytes_by_band"]);
     band_keyed_map(&mut defs["RegionEntry"]["properties"]["cell_count"]);
     band_keyed_map(&mut defs["RegionEntry"]["properties"]["partial_cell_count_by_band"]);
@@ -241,19 +235,15 @@ pub fn catalog_schema() -> Value {
     cell_ref["cell_log2"]["minimum"] = Value::from(MIN_CELL_LOG2);
     cell_ref["cell_log2"]["maximum"] = Value::from(MAX_CELL_LOG2);
     cell_ref["sha256"]["pattern"] = Value::from(SHA256_PATTERN);
-    cell_ref["url"]["pattern"] = Value::from(PINNED_URL_PATTERN);
 
     let empty = defs["KnownEmptyRun"]["properties"].as_object_mut().expect("known-empty properties");
     empty["start"]["pattern"] = Value::from(CELL_ID_PATTERN);
     empty["end"]["pattern"] = Value::from(CELL_ID_PATTERN);
-    empty["sources"]["minItems"] = Value::from(1);
 
     defs["CellEntry"]["description"] = Value::from(CELL_DESCRIPTION);
     let cell = defs["CellEntry"]["properties"].as_object_mut().expect("cell properties");
     cell["id"]["pattern"] = Value::from(CELL_ID_PATTERN);
     cell["sha256"]["pattern"] = Value::from(SHA256_PATTERN);
-    cell["url"]["pattern"] = Value::from(PINNED_URL_PATTERN);
-    cell["sources"]["minItems"] = Value::from(1);
 
     defs["CellSource"]["properties"]["extract_id"]["pattern"] = Value::from(REGION_ID_PATTERN);
     defs["CellSource"]["properties"]["snapshot"]["pattern"] = Value::from(DATE_PATTERN);
@@ -717,7 +707,6 @@ pub(super) fn read_skins(
     dir: &Path,
     previews_dir: &Path,
     schema: &SchemaDoc,
-    base_url: &str,
 ) -> Result<(Vec<SkinEntry>, Vec<PinnedArtifact>), String> {
     if !dir.is_dir() {
         return Err(format!("{}: no `{SKINS_DIR}/` directory — a catalog offers at least one skin", dir.display()));
@@ -750,10 +739,8 @@ pub(super) fn read_skins(
         let preview = if preview_path.exists() {
             let (bytes, sha256) = hash_file(&preview_path)?;
             let rel_path = format!("{PREVIEWS_DIR}/{}.png", meta.id);
-            let published_rel_path = content_addressed_rel_path(&rel_path, &sha256);
-            let url = format!("{base_url}/{published_rel_path}");
-            pinned_artifacts.push(PinnedArtifact { rel_path, published_rel_path, bytes, sha256: sha256.clone() });
-            Some(SkinPreview { url, bytes, sha256 })
+            pinned_artifacts.push(PinnedArtifact { rel_path, bytes, sha256: sha256.clone() });
+            Some(SkinPreview { bytes, sha256 })
         } else {
             None
         };

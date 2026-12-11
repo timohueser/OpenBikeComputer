@@ -5,7 +5,7 @@
         "local",
         "--region",
         "dach",
-        "--plan"
+        "--dry-run"
     ],
     "pid": 48211,
     "state": "ok",
@@ -31,6 +31,8 @@
     ],
     "log_path": "/Users/rider/.cache/openbikecomputer/store/runs/2026-10-12-093055/log",
     "switched": [],
+    "region": "freiburg",
+    "parts": ["device", "map"],
     "review": {
         "id": "4c1e0d2a91b7",
         "target": "local",
@@ -42,10 +44,7 @@
             },
             "layers": [
                 "climate"
-            ],
-            "refresh": {
-                "wiki": 30
-            }
+            ]
         },
         "layers": [
             {
@@ -219,8 +218,7 @@
             "update",
             "local",
             "--expect",
-            "4c1e0d2a91b7",
-            "--accept-format-change"
+            "4c1e0d2a91b7"
         ],
         "optional": [
             "climate",
@@ -231,7 +229,6 @@
                 "layer": "device/terrain",
                 "text": "terrain has no tile of dtm-de here: device/terrain uses GLO-30 there. Fix: add this region to terrain: obc data source prepare terrain --region REGION"
             }
-        ],
-        "services": []
+        ]
     }
 }

@@ -80,23 +80,34 @@ fn half_of(word: u32) -> f32 {
 // heights, so it shades as the terrain beside it does. A slope's daylight line runs through the mesh's
 // triangles, whose vertices would draw it as a sawtooth. Its nearest way is its corners': a ground corner
 // holds the metres past that way's edge and its half-width (plan/corners.wgsl), a paved face's pixel its own
-// way's. The mask's texels give no half-width far from a way's middle.
-fn corridor_ground(in: PieceOut, su: vec2f, d: mat2x3f) -> vec3f {
+// way's. The mask's texels give no half-width far from a way's middle. A wall that stands as rock gives `rock` its face's
+// normal and 1 in w (wall_rock); other ground gives 0.
+fn corridor_ground(in: PieceOut, su: vec2f, d: mat2x3f, rock: vec4f) -> PieceGround {
     if (PIECE) {
-        // A step's bank: its level normal, as long as its share of the light (slot_vertex of plan/piece.wgsl).
-        var n = drawn_relief(su);
-        let share = length(in.normal);
-        if (abs(in.normal.z) < 0.01 && share > 0.0) {
-            n = vec4f(normalize(mix(n.xyz, in.normal / share, min(share, 1.0))), n.w);
+        var n = vec4f(rock.xyz, 0.0);
+        if (rock.w == 0.0) {
+            // A step's bank: its level normal, as long as its share of the light (slot_vertex of plan/piece.wgsl).
+            n = drawn_relief(su);
+            let share = length(in.normal);
+            if (abs(in.normal.z) < 0.01 && share > 0.0) {
+                n = vec4f(normalize(mix(n.xyz, in.normal / share, min(share, 1.0))), n.w);
+            }
         }
-        return piece_ground(in, su, d, n, 0.0);
+        return piece_ground(in, su, d, n, rock.w);
     }
-    return ground_colour(su, in.relative, d, in.altitude, u32(ceil(lod(su))), in.clip.xy, band_road(select(0.0, 1.0, in.road.y < PATH_HALF_M)), drawn_relief(su));
+    return PieceGround(u32(ceil(lod(su))), band_road(select(0.0, 1.0, in.road.y < PATH_HALF_M)), drawn_relief(su));
+}
+
+// What ground_colour takes of a pixel's ground besides its place: the level, the band and the normal.
+struct PieceGround {
+    level: u32,
+    band: Road,
+    drawn: vec4f,
 }
 
 // A piece's ground at a pixel, lit and looked by the normal `n` in LOD-space axes and its turn per texel in w
 // (ground_colour); `wall` 1 for a wall that stands as rock (wall_rock), which ground_colour draws all rock.
-fn piece_ground(in: PieceOut, su: vec2f, d: mat2x3f, n: vec4f, wall: f32) -> vec3f {
+fn piece_ground(in: PieceOut, su: vec2f, d: mat2x3f, n: vec4f, wall: f32) -> PieceGround {
     let level = lod(su);
     let ground = (in.word & MAT_BITS) == MAT_GROUND;
     let edge = select(abs(in.road.x) - in.road.y, in.road.x, ground);
@@ -118,7 +129,7 @@ fn piece_ground(in: PieceOut, su: vec2f, d: mat2x3f, n: vec4f, wall: f32) -> vec
             v.a *= flat;
         }
     }
-    return ground_colour(su, in.relative, d, in.altitude, u32(ceil(level)), in.clip.xy, Road(v.rgb, reach * v.a, 0.0, max(g.x, wall), g.y, g.z), n);
+    return PieceGround(u32(ceil(level)), Road(v.rgb, reach * v.a, 0.0, max(g.x, wall), g.y, g.z), n);
 }
 
 // The verge beside an asphalt road: a narrow dusting of fine gravel and dirt that fades from its edge into the ground,
@@ -285,22 +296,43 @@ fn piece_fragment(raw: PieceOut) -> @location(0) vec4f {
     if (PIECE && (in.word & (MAT_BITS | CULVERT_DARK)) == (MAT_CAP | CULVERT_DARK)) {
         return vec4f(atmosphere(CULVERT_INSIDE, in.relative, in.altitude), 1.0);
     }
+    // The ground once, after the look's branches: a call site inlines the whole ground look, and a stage that holds it
+    // more than once is too large for Intel's compiler (tools/check_height_shaders.mjs).
+    let shown = piece_look(in, su, d);
+    var colour = shown.colour;
+    if (shown.share > 0.0) {
+        let g = corridor_ground(in, su, d, shown.rock);
+        colour = mix(colour, ground_colour(su, in.relative, d, in.altitude, g.level, in.clip.xy, g.band, g.drawn), shown.share);
+    }
+    return vec4f(colour, 1.0);
+}
+
+// A piece's pixel before its ground: its own colour, the ground's share over it, and the rock of a wall that stands as
+// rock for that ground (corridor_ground).
+struct PieceLook {
+    colour: vec3f,
+    share: f32,
+    rock: vec4f,
+}
+
+fn piece_look(in: PieceOut, su: vec2f, d: mat2x3f) -> PieceLook {
+    let mat = in.word & MAT_BITS;
     if (mat == MAT_GROUND) {
-        return vec4f(corridor_ground(in, su, d), 1.0);
+        return PieceLook(vec3f(0.0), 1.0, vec4f(0.0));
     }
     // The fall of a piece's water is the slope of its surface, which is level across its line: a step's
     // slot stands upright, so it foams.
     if (PIECE && mat == MAT_WATER) {
         let wn = normalize(in.normal);
         let fall = length(wn.xy) / max(wn.z, 1e-3);
-        return vec4f(atmosphere(water_look(in.relative, su, fall, false, water_surface(in.relative, frame.pixel, frame.curvature), held_at(su, u32(ceil(lod(su)))), vec4f(0.0), NO_SHORE, frame.pixel), in.relative, in.altitude), 1.0);
+        return PieceLook(atmosphere(water_look(in.relative, su, fall, false, water_surface(in.relative, frame.pixel, frame.curvature), held_at(su, u32(ceil(lod(su)))), vec4f(0.0), NO_SHORE, frame.pixel), in.relative, in.altitude), 0.0, vec4f(0.0));
     }
     // A piece's wall in a cliff is a rock cut (wall_rock).
     var rock = WallRock(0.0, vec3f(0.0, 0.0, 1.0));
     if (PIECE && mat == MAT_WALL) {
         rock = wall_rock(in, su);
         if (rock.share >= 1.0) {
-            return vec4f(piece_ground(in, su, d, vec4f(rock.face, 0.0), 1.0), 1.0);
+            return PieceLook(vec3f(0.0), 1.0, vec4f(rock.face, 1.0));
         }
     }
     var n = normalize(cross(d[0], d[1]));
@@ -328,21 +360,18 @@ fn piece_fragment(raw: PieceOut) -> @location(0) vec4f {
     let flags = ((in.word >> FLAGS_SHIFT) & FLAGS_BITS) | select(0u, CF_NO_LEFT_LINE | CF_NO_RIGHT_LINE, past);
     let l = way_look(mat, code, region_at(su), su, way, flags, n.z, in.altitude, PIECE);
     if (PIECE && l.ground >= 1.0) {
-        return vec4f(corridor_ground(in, su, d), 1.0);
+        return PieceLook(vec3f(0.0), 1.0, vec4f(0.0));
     }
     if (l.ground >= 1.0) {
         discard;
     }
     if (l.ground > 0.0) {
-        return vec4f(mix(margin_lit(l, n, su, in.relative, in.altitude), corridor_ground(in, su, d), l.ground), 1.0);
+        return PieceLook(margin_lit(l, n, su, in.relative, in.altitude), l.ground, vec4f(0.0));
     }
     if (mat == LOOK_LOG) {
-        return vec4f(log_lit(l, n, su, in.relative, in.altitude), 1.0);
+        return PieceLook(log_lit(l, n, su, in.relative, in.altitude), 0.0, vec4f(0.0));
     }
-    if (rock.share > 0.0) {
-        return vec4f(mix(way_lit(l, n, su, in.relative, in.altitude), piece_ground(in, su, d, vec4f(rock.face, 0.0), 1.0), rock.share), 1.0);
-    }
-    return vec4f(way_lit(l, n, su, in.relative, in.altitude), 1.0);
+    return PieceLook(way_lit(l, n, su, in.relative, in.altitude), rock.share, vec4f(rock.face, 1.0));
 }
 
 // As Piece of corners.wgsl.

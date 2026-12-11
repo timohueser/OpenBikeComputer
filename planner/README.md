@@ -54,7 +54,7 @@ Cloudflare can stand in front of the planner server: [the shield](../tools/vps/R
 ## Gotchas
 
 - Deploy the services before you publish a release in a new format. The follower does not start
-  a release whose format the services cannot read, and `obc data update prod` waits for it, up
+  a release whose format the services cannot read, and `obc data publish prod` waits for it, up
   to 24 hours, then leaves prod as it was.
 - The format numbers must agree between code and data: the routing package (`FORMAT` in
   `router/src/cells.rs`), the search schema (`search/federation.mjs`) and the tile grids

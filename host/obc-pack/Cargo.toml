@@ -10,7 +10,8 @@ obc-pbf = { workspace = true }
 obc-map-core = { workspace = true }
 obc-places = { workspace = true }
 obc-formats = { workspace = true }
-obc-elevation = { workspace = true }
+# The published terrain cell (OBCT §11), which the catalog checks.
+obc-dem = { workspace = true }
 obc-data = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["preserve_order"] }
@@ -39,6 +40,3 @@ obcm-testkit = { workspace = true }
 # will use, so "it validates" is a test result and not an assumption. Draft 2020-12,
 # offline (no remote `$ref` resolution), test-only.
 boon = "0.6"
-# The surface converter a catalog test reads a terrain cell back with. `default-features = false`
-# leaves the GeoTIFF decoder and the HTTP client out.
-obc-dem = { workspace = true }

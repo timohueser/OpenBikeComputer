@@ -78,7 +78,7 @@ fn refreshable<'a>(registry: &'a crate::sources::Registry, id: &str) -> Result<&
     if !moves(source) {
         return Err(Code::Usage
             .error(format!("`source refresh` moves a `digest` source without a `start` or params, and `{id}` is not one"))
-            .fix("A `date` or `release` source moves when a newer version is due or in the store; a `commit` source, or a source with a `start`, moves with its `start` in data/sources.toml."));
+            .fix("An update moves another source with `--source SOURCE@VERSION`; a source with a `start` moves with its `start` in data/sources.toml too."));
     }
     Ok(source)
 }

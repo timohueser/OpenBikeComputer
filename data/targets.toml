@@ -7,15 +7,19 @@ kind = "r2"
 public = "https://maps.openbikecomputer.com"
 bucket = "obc-maps"
 
-# A folder on the machine that runs `obc data`: the folder `local` beside the store, so that it
-# shares the disk of the store. Each machine has its own. `device = false`: a release may hold the
-# planner catalogue alone, as a TrailView tune box does without the slow device maps.
+# This computer: the folder `local` beside the store, so that it shares the disk of the store. Its
+# phone and simulator read it. `device = false`: a release may hold the planner catalogue alone;
+# the contents of a bake decide.
 [local]
 kind = "dir"
 device = false
 
-# A second folder beside the store, for the second slot of `obc tune dispatch`: each slot bakes to
-# and serves a release of its own.
-[local-2]
+# The two slots of `obc tune dispatch`, folders beside the store: each slot bakes a TrailView box
+# without the slow device maps, and serves it.
+[tune-1]
+kind = "dir"
+device = false
+
+[tune-2]
 kind = "dir"
 device = false

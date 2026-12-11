@@ -2,10 +2,13 @@
 
 The page of `obc data` on one machine. `obc data ui` builds it and serves it on
 `http://127.0.0.1:8700/`. The page acts only through `POST /api/cli`, which runs
-`obc data --json ARGS` on that machine, and each action shows its command. The Machine screen
-and the Services of prod set a credential through `POST /api/credential`, which gives the values
-to `obc data source credential ID` or `obc data deploy credential WHAT` on standard input. The
+`obc data --json ARGS` on that machine, and each action shows its command. Keys, a clean and
+the deploys are commands of a terminal: the notice of Data shows the command of each key. The
 [data contract](../../../../../specs/obc-data-cli.md#the-page) defines the route and its checks.
+
+Its screens are Data (`Data.svelte`: what a bake of an area reads, and `obc data get` of what it
+lacks), Bake and Releases, and the view of one run (`#/runs/ID`). Data and Bake name the same
+road data day to the engine (`roadDay` in `lib/data/screens.ts`).
 
 ## Run
 
