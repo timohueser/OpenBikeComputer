@@ -733,6 +733,13 @@ jobs = ["guards"]
 triggers = ["tools/check_data_sources.py", "data/sources.toml"]
 
 [[suite]]
+id = "ci.style-literals"
+route = "required"
+command = "python3 tools/check_style_literals.py"
+jobs = ["guards"]
+triggers = ["tools/check_style_literals.py", "builder/web/src/**/*.css", "builder/web/src/**/*.svelte", "docs/assets/*.css"]
+
+[[suite]]
 id = "ci.trailview-height-shaders"
 route = "ordinary"
 command = "tools/check_height_shaders.mjs"

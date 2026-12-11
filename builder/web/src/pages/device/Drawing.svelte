@@ -76,10 +76,10 @@
     .device {
         --h: var(--device-h, min(470px, 110vw));
         --u: calc(var(--h) / 470);
-        --body: #2f6350;
-        --rim: #8be3bc;
-        --knob: #2b2f36;
-        --bezel: #101317;
+        --body: var(--housing);
+        --rim: var(--housing-rim);
+        --knob: var(--housing-key);
+        --bezel: var(--housing-bezel);
         --screen: #fff;
         --off: #b9bfae;
         position: relative;

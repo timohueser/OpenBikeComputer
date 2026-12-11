@@ -42,7 +42,8 @@ operator page the tokens. The planner's global rules, among them `visually-hidde
 `web/src/styles/shell.css`; a transition in script takes its speed and curve from
 `web/src/lib/ui/motion.ts`. Components take colour, depth and motion from these files; the paint
 of the maps, the canvases, TrailView, the drawings of the device and the operator page keep
-colours and times of their own.
+colours and times of their own. The guard `tools/check_style_literals.py` fails on a colour or a
+curve in a style outside the token files and its short list of exceptions.
 
 1. What you press has a ledge: a key stands on a 2 px ledge and goes down when pressed, and
    nothing else has a shadow.
