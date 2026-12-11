@@ -18,10 +18,13 @@ test('nested WGSL calls include one copy of the body per call site', () => {
 });
 
 const root = new URL('../builder/web/src/lib/trailview/', import.meta.url);
-// The owner allows 4% growth over develop at 907e419d0, half the growth that exceeded the phone compiler's limit.
 for (const [file, entry, budget] of [
+    // The owner allows 4% growth over develop at 907e419d0, half the growth that exceeded the phone compiler's limit.
     ['terrain/stamp.wgsl', 'stamp_heights', 130_127],
     ['plan/corners.wgsl', 'corners', 181_127],
+    // 4% over the size at which an Intel Iris Xe (Mesa 26.2.8) compiles the 11 plan pipelines at once in 25 s. At about
+    // three times that, its Chrome runs out of memory while they compile.
+    ['plan/piece.wgsl', 'piece_fragment', 387_349],
 ]) {
     test(`${file} (${entry})`, t => {
         const code = reached(include(file, path => readFileSync(new URL(path, root), 'utf8')));
