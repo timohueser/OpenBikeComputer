@@ -42,7 +42,8 @@
     li { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; font-size: 14px; }
     li > :global(label) { flex: 1; min-width: 0; }
 
-    /* The look of a mark on the map: white with a hairline, or amber with an ink outline for the highlighted kind. */
+    /* The highlight key of a kind, and the key of the panel while a kind is highlighted: a disc, white with a hairline,
+       or amber with an ink outline, as a place of the highlighted kind on the map. */
     .mark {
         display: grid; flex: none; place-items: center; box-sizing: border-box; width: 26px; height: 26px; border-radius: 50%;
         border: 1px solid var(--line-strong); background: var(--key); color: var(--ink-soft);

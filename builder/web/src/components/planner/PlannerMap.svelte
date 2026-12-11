@@ -1057,8 +1057,8 @@
     :global(.planner-map-pin.pass) { width: 22px; height: 22px; background: var(--panel); border: 3px solid var(--pin-color, var(--route)); }
     :global(.planner-map-pin.marker) { width: 24px; height: 24px; background: var(--parchment-2); border: 1.5px solid var(--ink); color: var(--ink); }
     :global(.planner-map-pin.marker:empty)::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-    /* The pin of a place, which stands for its icon on the map while the place is selected or lit: a disc, white with an
-       ink outline, and amber when its kind is highlighted. */
+    /* The pin of a point of the kind `place`, such as the place of the open callout: a disc, white with an ink outline,
+       and amber when its kind is highlighted. A place with a pin has no mark of `PlaceMarks`. */
     :global(.planner-map-pin.place) { width: 26px; height: 26px; border: 1px solid var(--ink); color: var(--ink); background: var(--key); }
     :global(.planner-map-pin.place svg) { width: 15px; height: 15px; }
     :global(.planner-map-pin svg) { width: 21px; height: 21px; }

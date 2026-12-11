@@ -146,10 +146,13 @@
         return { duration: reducedMotion() ? speed.tint : speed.open, easing: travel, css: (t, u) => `opacity: ${t}; translate: ${x * u}px ${y * u}px` };
     }
 
+    /** The size in pixels of the icon of a quiet kind. */
+    const ICON = 15;
     const lines = (mark: Mark) => Math.ceil(mark.icons.length / PER_LINE);
-    const box = (mark: Mark) => mark.disc ? [DISC, DISC] : [Math.min(mark.icons.length, PER_LINE) * CELL, lines(mark) * LINE];
+    /** What a mark shows: a disc, or the icons of a row with 1 px around them. The cells of a row are larger, for the click. */
+    const box = (mark: Mark) => mark.disc ? [DISC, DISC] : [(Math.min(mark.icons.length, PER_LINE) - 1) * CELL + ICON + 2, (lines(mark) - 1) * LINE + ICON + 2];
 
-    /** A clear box as large as each mark keeps the labels of the map off it; a mark of one place has its name below. */
+    /** A clear box as large as what each mark shows keeps the labels of the map off it; a mark of one place has its name below. */
     function names(): FeatureCollection<Point> {
         return {
             type: 'FeatureCollection', features: shown.map(mark => {
@@ -267,7 +270,7 @@
                 {#each mark.icons as { category, places }, index (category)}
                     {@const id = `${mark.key}/${index}`}
                     <button type="button" data-id={id} tabindex={!still && id === stop ? 0 : -1} aria-label={label(places, category)}>
-                        <span class="mark"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path class="halo" d={placeCategories[category].icon} /><path d={placeCategories[category].icon} /></svg></span>
+                        <span class="mark"><svg viewBox="0 0 24 24" width={ICON} height={ICON} aria-hidden="true"><path class="halo" d={placeCategories[category].icon} /><path d={placeCategories[category].icon} /></svg></span>
                     </button>
                 {/each}
             </div>
