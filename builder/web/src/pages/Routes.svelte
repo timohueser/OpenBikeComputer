@@ -137,7 +137,7 @@
         let timer: ReturnType<typeof setTimeout> | undefined;
         const stop = library.onChange((store, key) => {
             if (store !== 'routes' && store !== 'rides' && !(store === 'state' && ['waiting', 'sent', 'apart'].includes(key))) return;
-            const had = document.activeElement?.closest('.deleted');
+            const had = !restoring && document.activeElement?.closest('.deleted');
             deleted = undefined;
             if (had) focusList();
             clearTimeout(timer);
@@ -168,15 +168,20 @@
     const focusList = (row?: HTMLElement | null) => (row ?? document.querySelector<HTMLElement>('.list input[type="search"]')
         ?? document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]'))?.focus();
 
+    /** While an Undo puts its entry back, the change that it makes leaves the focus to the Undo. */
+    let restoring = false;
     /** Puts the deleted route or ride back. Its row takes the focus from "Undo", which goes with the line. */
     async function undo({ key, undo }: { key: string; undo: () => Promise<void> }) {
         failure = '';
+        restoring = true;
         try {
             await undo();
             await load();
         } catch (reason) {
             failure = reason instanceof Error ? reason.message : String(reason);
             return;
+        } finally {
+            restoring = false;
         }
         await tick();
         const line = ridden ? rowOf(key)?.rides[0].id : key;

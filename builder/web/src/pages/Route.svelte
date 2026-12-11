@@ -118,10 +118,10 @@
      * cannot be read goes after the question, with no Undo. */
     function remove(undoable: boolean) {
         deleting = false;
-        const gone = name;
+        const key = id, gone = name;
         return act(async () => {
-            const undo = await library.removeRoute(id);
-            if (undoable) deleted.entry = { key: id, name: gone, undo };
+            const undo = await library.removeRoute(key);
+            if (undoable) deleted.entry = { key, name: gone, undo };
             router.replace(ROUTES.routes);
         });
     }

@@ -31,10 +31,12 @@
      * the one that the delete left: the next change of the list, closing the panel or leaving the planner ends it. */
     let deleted = $state.raw<{ name: string; at: number; plans: Plan[]; undo: Undo } | null>(null);
     const lineId = $props.id();
+    /** While an Undo puts its route back, the change of the list that it makes leaves the focus to the Undo. */
+    let restoring = false;
     // Before the line leaves the page: the focus that "Undo" had goes to the close key, as when the panel opens.
     $effect.pre(() => {
         if (!deleted || (deleted.plans === plans && router.route === 'planner')) return;
-        const had = panel.querySelector('.deleted')?.contains(document.activeElement);
+        const had = !restoring && panel.querySelector('.deleted')?.contains(document.activeElement);
         deleted = null;
         if (had) void tick().then(() => closer.focus());
     });
@@ -83,8 +85,13 @@
 
     /** The route that comes back takes the focus from "Undo", which goes with its line. */
     async function undo({ undo, at }: { undo: Undo; at: number }) {
-        if (!await undo()) return;
-        await tick();
+        restoring = true;
+        try {
+            if (!await undo()) return;
+            await tick();
+        } finally {
+            restoring = false;
+        }
         (panel.querySelectorAll('ul > li:not(.deleted)')[at]?.querySelector<HTMLElement>('.open') ?? closer).focus();
     }
 </script>

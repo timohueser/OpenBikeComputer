@@ -236,6 +236,9 @@ class CatalogServer(ThreadingHTTPServer):
     """Serves a pinned object set on loopback."""
 
     daemon_threads = True
+    # The default listen queue is 5. On macOS a full queue resets the next connection, and a map build fetches its cells
+    # at once.
+    request_queue_size = 128
 
     def __init__(self, objects: dict[str, bytes], port: int = 0) -> None:
         super().__init__(("127.0.0.1", port), _Handler)
