@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onDestroy } from 'svelte';
     import Icon from '../../lib/ui/Icon.svelte';
+    import { curve, speed } from '../../lib/ui/motion';
     import { dragPx, dropPoint, loadTrailView, settle, swing } from '../../lib/planner/trailview';
 
     let { active, onActivate, onDrop }: {
@@ -85,7 +86,7 @@
         drag.returning = true;
         const box = button.getBoundingClientRect();
         const back = `translate(${box.left + box.width / 2}px, ${box.top + 4}px) translateX(-50%) rotate(0deg) scale(0.6)`;
-        hanging.animate([{ transform: hanging.style.transform }, { transform: back, opacity: 0.3 }], { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' })
+        hanging.animate([{ transform: hanging.style.transform }, { transform: back, opacity: 0.3 }], { duration: speed.unfold, easing: curve(hanging, '--travel') })
             .finished.finally(() => { if (drag?.returning) drag = null; });
     }
 </script>
@@ -101,7 +102,7 @@
 </button>
 {#if drag}
     {#if drop && !drag.returning}<div class="shadow" style:transform={`translate(${drop[0]}px, ${drop[1]}px) translate(-50%, -50%)`}></div>{/if}
-    <div class="hanging" bind:this={hanging} style:transform={`translate(${drag.x}px, ${drag.y}px) translateX(-50%) rotate(${drag.angle}deg)`}>
+    <div class="hanging obc-float" bind:this={hanging} style:transform={`translate(${drag.x}px, ${drag.y}px) translateX(-50%) rotate(${drag.angle}deg)`}>
         <Icon name="binoculars" size={22} />
     </div>
 {/if}
@@ -118,14 +119,11 @@
         top: 0;
         left: 0;
         z-index: 20;
+        box-sizing: border-box;
         display: grid;
         place-items: center;
         width: 36px;
         height: 36px;
-        border-radius: 8px;
-        background: var(--panel);
-        color: var(--ink);
-        box-shadow: var(--planner-shadow);
         transform-origin: 50% 0;
         pointer-events: none;
     }
