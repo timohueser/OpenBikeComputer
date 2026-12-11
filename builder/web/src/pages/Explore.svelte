@@ -22,13 +22,13 @@
     import Icon from '../lib/ui/Icon.svelte';
     import Menu from '../lib/ui/Menu.svelte';
     import type { FieldProps, Place as NamedPlace } from '../lib/ui/search-bar/Field.svelte';
-    import { rise, still } from '../lib/ui/motion';
+    import { curve, rise, speed, still } from '../lib/ui/motion';
     import SearchBar, { type Slot } from '../lib/ui/search-bar/SearchBar.svelte';
-    import Segmented from '../lib/ui/Segmented.svelte';
+    import Tabs from '../lib/ui/Tabs.svelte';
     import type { TrailViewRoute } from '../components/planner/TrailViewWindow.svelte';
-    import SignedCard from './explore/SignedCard.svelte';
+    import SignedCard, { signedFigures } from './explore/SignedCard.svelte';
     import SignedPicture from './explore/SignedPicture.svelte';
-    import TrailCard, { trailParts } from './explore/TrailCard.svelte';
+    import TrailCard, { trailTags } from './explore/TrailCard.svelte';
     import { firstRows, ROWS } from './explore/rows';
     import HikePanel from './explore/HikePanel.svelte';
     import HikeRow from './explore/HikeRow.svelte';
@@ -191,10 +191,11 @@
         if (credits) coverCredits = credits;
         covers += credits ? 1 : -1;
     }
-    const counted = (rows: unknown[] | undefined) => rows ? ` ${rows.length.toLocaleString('en')}` : '';
     /** No row to show yet: the first load, or a new view with no row of the last answer in it. */
     const waiting = $derived(!failed && !open.closed && !open.rows);
     const listed = $derived(!failed && !open.closed && !!open.rows && open.inView.length > 0);
+    /** The files of this view or search load: the busy bar runs, and the rows of the last answer stay, dimmed. */
+    const busy = $derived(!failed && !open.closed && (waiting || stale));
     // The tabs show the counts of the long trails; the day routes show theirs over the list, with "Sort by".
     const status = $derived(failed ? 'The routes could not load.' : open.closed ? open.zoom : waiting || stale ? open.loading : !open.inView.length ? open.none : '');
     const nice = $derived(wishesOf(dayQuery, 'nice'));
@@ -285,7 +286,7 @@
     // A new search or order, and a list that comes, show as a short fade of the list.
     $effect(() => {
         void [searching && query, sort];
-        if (!still()) rows?.animate({ opacity: [0.55, 1] }, { duration: 180, easing: 'ease-out' });
+        if (rows && !still()) rows.animate({ opacity: [0.55, 1] }, { duration: speed.open, easing: curve(rows, '--arrive') });
     });
     // The selected route has its row and shows it: after a selection on the map or in TrailView, and in a new list,
     // which can move the route. Only the list scrolls, not the page.
@@ -563,7 +564,7 @@
         <div class="top">
             <h2 aria-live="polite">{#key found.length}<span in:rise>{hikes(found.length)}</span>{/key}</h2>
             {#if found.length}
-                <Menu label="Sort by: {SORT_WORDS[sort]}" buttonClass="sort"
+                <Menu label="Sort by: {SORT_WORDS[sort]}" buttonClass="obc-key obc-small obc-quiet"
                     items={Object.entries(SORT_WORDS).map(([value, label]) => ({ label, checked: value === sort, run: () => sort = value as Sort }))} />
             {/if}
         </div>
@@ -572,13 +573,14 @@
             {status}{#if failed}{' '}<button type="button" class="retry" onclick={retry}>Retry</button>{/if}
         </p>
     {/if}
+    {#if busy}<div class="obc-busy busy" aria-hidden="true"></div>{/if}
     {#if waiting}
         <ul class="waiting" aria-hidden="true">
             {#each { length: 5 }}<li><span class="thumb"></span><span class="lines"></span></li>{/each}
         </ul>
     {:else if listed}
         <!-- The rows of the last view stay until the answer for this view comes. -->
-        <ul bind:this={rows} onscroll={drawMore}>
+        <ul bind:this={rows} onscroll={drawMore} aria-busy={busy}>
             {#if searching}
                 {#each dayDrawn as row (`${row.record.id}/${row.shape}`)}
                     <li class="hike">
@@ -591,7 +593,8 @@
             {:else}
                 {#each longDrawn as item (item.id)}
                     <li>
-                        <RouteRow name={item.name} current={item.id === currentId} line={item.id} onclick={() => select(item.id)} parts={trailParts(item.entry)}>
+                        <RouteRow name={item.name} current={item.id === currentId} line={item.id} onclick={() => select(item.id)}
+                            figures={signedFigures(item.entry)} tags={trailTags(item.entry)}>
                             {#snippet picture()}<SignedPicture {item} {oncover} row />{/snippet}
                         </RouteRow>
                     </li>
@@ -609,13 +612,13 @@
         <span>One change would help:</span>
         <span class="helps">
             {#each helps as help, i (i)}
-                <button type="button" onclick={() => fromEmpty(() => setQuery(help.query))}>{suggestionText(help, dayQuery, placeById)}<span class="n">{hikes(help.count)}</span></button>
+                <button type="button" class="obc-key obc-small" onclick={() => fromEmpty(() => setQuery(help.query))}>{suggestionText(help, dayQuery, placeById)}<span class="n">{hikes(help.count)}</span></button>
             {/each}
         </span>
     {:else}
         <span>{dayQuery.length || dayQuery.climb ? 'Widen the length or the climb.' : 'One change is not enough.'}</span>
     {/if}
-    <button type="button" class="text" onclick={() => fromEmpty(() => bar?.clear())}>Clear the search</button>
+    <button type="button" class="obc-key obc-small obc-quiet clear" onclick={() => fromEmpty(() => bar?.clear())}>Clear the search</button>
 {/snippet}
 
 {#snippet searchBar()}
@@ -639,8 +642,8 @@
 {/snippet}
 
 {#snippet dayOrLong()}
-    <Segmented label="Day routes or long trails" value={tab} onChange={next => tab = next}
-        options={[{ value: 'day', label: `Day routes${counted(dayRows)}` }, { value: 'long', label: `Long trails${counted(longRows)}` }]} />
+    <Tabs label="Day routes or long trails" value={tab} onChange={next => tab = next}
+        options={[{ value: 'day', label: 'Day routes', count: dayRows?.length }, { value: 'long', label: 'Long trails', count: longRows?.length }]} />
 {/snippet}
 
 {#snippet stageCard(refocus: () => void)}
@@ -656,13 +659,10 @@
 {/snippet}
 
 {#snippet mapButtons()}
-    <!-- In the look of the map's own controls, beside its zoom buttons. -->
-    <div class="maplibregl-ctrl maplibregl-ctrl-group">
-        <button type="button" class="trailview" bind:this={trailViewButton} aria-busy={opening} aria-disabled={opening} title={trailViewTitle} onclick={openTrailView}>
-            {#if opening}<span class="spinner" aria-hidden="true"></span>{:else}<Icon name="binoculars" size={18} />{/if}TrailView
-        </button>
-    </div>
-    {#if notice && notice.view === view}<p class="trailview-notice" role="status">{notice.text}</p>{/if}
+    <button type="button" class="obc-key trailview" bind:this={trailViewButton} aria-busy={opening} title={trailViewTitle} onclick={openTrailView}>
+        {#if opening}<span class="spinner" aria-hidden="true"></span>{:else}<Icon name="binoculars" size={18} />{/if}TrailView
+    </button>
+    {#if notice && notice.view === view}<p class="trailview-notice obc-float" role="status">{notice.text}</p>{/if}
 {/snippet}
 
 {#if trailView}
@@ -678,12 +678,13 @@
     .count {
         font-size: 13px;
     }
-    /* As high as the button of "Sort by", so the rows do not move when it goes or when the count comes. */
+    /* As high as the key of "Sort by", so the rows do not move when it goes or when the count comes. */
     .top, p.note {
         display: flex;
+        flex: none;
         align-items: center;
         gap: 12px;
-        min-height: 30px;
+        min-height: 40px;
     }
     .top {
         justify-content: space-between;
@@ -700,24 +701,6 @@
     /* A box, so the new count can rise into its place. */
     h2 span {
         display: inline-block;
-    }
-    /* Quiet buttons: the button of "Sort by" and "Clear the search". */
-    .top :global(.sort), .text {
-        min-height: 30px;
-        padding: 0 8px;
-        border: 0;
-        border-radius: 6px;
-        background: none;
-        color: var(--ink-soft);
-        font-size: 13px;
-        transition: background 120ms, color 120ms;
-    }
-    .top :global(.sort) {
-        margin-right: -8px;
-    }
-    .top :global(.sort:hover), .top :global(.sort[aria-expanded="true"]), .text:hover {
-        background: var(--parchment-2);
-        color: var(--ink);
     }
     /* The tabs show the counts: the line keeps its place for the screen reader and takes no room. */
     .empty {
@@ -736,28 +719,9 @@
     .retry:hover {
         text-decoration-color: currentColor;
     }
-    /* The map's controls keep their light look in both themes; this is the colour of their icons and text. */
-    .trailview {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        width: auto;
-        padding: 0 10px 0 8px;
-        color: #333;
-        font: 600 13px/1 var(--sans);
-        transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
-    }
-    .trailview:active {
-        transform: scale(0.97);
-    }
-    /* Not `disabled` while it loads, so that the button keeps the focus. */
-    .trailview[aria-disabled="true"] {
+    /* Busy is not off: the key keeps its look and its focus while TrailView opens, and a click waits for it. */
+    .trailview[aria-busy="true"] {
         cursor: progress;
-    }
-    @media (pointer: coarse) {
-        .trailview {
-            height: 40px;
-        }
     }
     /* With its margin, the spinner has the box of the icon. */
     .spinner {
@@ -775,36 +739,53 @@
     @media (prefers-reduced-motion: reduce) {
         .spinner { animation-duration: 3s; }
     }
-    /* Under the zoom buttons of the map, as wide as they and the control together: the credits of the map end before
-       the control, so the notice is never over the open credits. The numbers are the zoom buttons of MapLibre: 59 px
-       high and 29 px wide, with margins of 10 px. */
+    /* Under the zoom keys of the map, as wide as they and the control together: the credits of the map end before
+       the control, so the notice is never over the open credits. The numbers are the zoom keys of the map: 12 px from
+       the corner, 77 px high with their ledge and 38 px wide, 10 px right of the control. */
     .trailview-notice {
         position: absolute;
-        top: 65px;
-        right: -39px;
+        top: 83px;
+        right: -48px;
         left: 0;
         margin: 0;
         padding: 6px 10px;
-        border-radius: 6px;
-        background: var(--panel);
         color: var(--ink-soft);
         font-size: 13px;
-        box-shadow: var(--planner-shadow);
     }
+    /* Over the line under the head and as wide as it, so nothing moves when it shows. */
+    .busy {
+        position: relative;
+        z-index: 1;
+        flex: none;
+        margin: 0 -10px -3px;
+    }
+    /* The rows reach 10 px past the column, so the light of a row has room around its picture. */
     ul {
         flex: 1;
         min-height: 0;
-        margin: 0 -6px;
-        padding: 4px 0 0;
+        margin: 0 -10px;
+        padding: 0;
         overflow: auto;
         border-top: 1px solid var(--line);
         list-style: none;
+        transition: opacity var(--open) var(--arrive);
+    }
+    /* A load that takes long dims the rows that it replaces, after a moment, so a short one does not flicker. They
+       light again as the answer comes. */
+    ul[aria-busy="true"] {
+        opacity: .55;
+        transition-delay: var(--unfold);
+    }
+    @media (prefers-reduced-motion: reduce) {
+        ul {
+            transition-duration: var(--tint);
+        }
     }
     /* A row outside the list box skips its layout and paint. It keeps the height that it had, else that of its picture
-       box and the 7 px padding of `RouteRow` above and below. */
+       box and the 10 px padding of `RouteRow` above and below. */
     li {
         content-visibility: auto;
-        contain-intrinsic-size: auto calc(var(--row-picture-height) + 14px);
+        contain-intrinsic-size: auto calc(var(--row-picture-height) + 20px);
     }
     /* A hike row has more lines than its picture, and as many as its wishes need: it draws, so the list has its real
        height when it scrolls to the selected row. */
@@ -812,7 +793,7 @@
         content-visibility: visible;
     }
     li.note {
-        padding: 6px;
+        padding: 10px;
     }
     /* The changes that help an empty list. */
     .none {
@@ -820,7 +801,7 @@
         flex-direction: column;
         align-items: flex-start;
         gap: 10px;
-        padding: 14px 6px;
+        padding: 14px 10px;
         color: var(--ink-soft);
         content-visibility: visible;
     }
@@ -831,33 +812,26 @@
     /* As wide as the longest change, with the counts in one column. */
     .helps {
         display: grid;
-        gap: 6px;
+        gap: 8px;
         max-width: 100%;
     }
-    .helps button {
-        display: flex;
+    /* A long change takes two lines. */
+    .helps .obc-key {
         justify-content: space-between;
         gap: 16px;
+        height: auto;
         min-height: 32px;
-        align-items: center;
-        padding: 0 12px;
-        border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
-        color: var(--ink);
-        font-size: 13px;
+        padding-block: 5px;
         text-align: left;
-        transition: background 120ms;
-    }
-    .helps button:hover {
-        background: var(--parchment-2);
+        white-space: normal;
     }
     .n {
         color: var(--ink-soft);
+        font-weight: 400;
         white-space: nowrap;
     }
-    .text {
-        margin-left: -8px;
+    .clear {
+        margin-left: -6px;
     }
     .waiting {
         overflow: hidden;
@@ -867,19 +841,12 @@
         display: grid;
         grid-template-columns: var(--row-picture-width) 1fr;
         align-items: start;
-        gap: 14px;
-        padding: 7px;
-        animation: wait 1.1s ease-in-out infinite alternate;
-    }
-    @keyframes wait {
-        to { opacity: 0.5; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .waiting li { animation: none; }
+        gap: 12px;
+        padding: 10px;
     }
     .waiting .thumb {
         height: var(--row-picture-height);
-        border-radius: 6px;
+        border-radius: 4px;
         background: var(--parchment-2);
     }
     /* Two bars, where the name and the numbers of a row are. */

@@ -179,7 +179,7 @@
 </script>
 
 <div class="signed" style:--route={colour}>
-    <Detail {message} {name} back={{ label: '‹ Explore', href: ROUTES.explore, onclick: record ? event => toExplore(event) : undefined }}>
+    <Detail {message} {name} back={{ label: 'Explore', href: ROUTES.explore, onclick: record ? event => toExplore(event) : undefined }}>
         {#snippet action()}
             {#if gone && address}
                 <a class="action" href={ROUTES.explore} onclick={event => { event.preventDefault(); router.go(ROUTES.explore, { explore: { view: address.box } }); }}>Show this area on Explore</a>
@@ -194,8 +194,8 @@
             {/if}
         {/snippet}
         {#snippet buttons()}
-            <button type="button" class="button primary" onclick={plan}>Plan this route</button>
-            {#if website}<a class="button" href={website} target="_blank" rel="noopener noreferrer">Official page ↗</a>{/if}
+            <button type="button" class="obc-key obc-amber" onclick={plan}>Plan this route</button>
+            {#if website}<a class="obc-key" href={website} target="_blank" rel="noopener noreferrer">Official page ↗</a>{/if}
             <Menu label="Export" items={exports} />
         {/snippet}
         {#snippet left()}
