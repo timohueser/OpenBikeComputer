@@ -13,7 +13,8 @@ sources.
 ## Store
 
 The store is the directory in `OBC_DATA_STORE`, or else `~/.cache/openbikecomputer/store/`.
-The work folder of the store holds `layer-<key>/`, the `TMPDIR` of each step that runs (see
+The work folder of the store holds `layer-<key>/`, the `TMPDIR` of each step that runs, and
+`cache-<sha256>/`, the optional step cache named by the SHA-256 of the UTF-8 step name (see
 [the step contract](obc-data-layers.md#the-step-contract)). It is `work/` of the store, or a
 folder of its own in the directory in `OBC_DATA_WORK`, named by the first 12 hex digits of the
 SHA-256 of the canonical path of the store, so stores that share that directory never touch the

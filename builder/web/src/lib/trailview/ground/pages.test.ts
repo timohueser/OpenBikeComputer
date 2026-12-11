@@ -40,6 +40,21 @@ async function settle(pages: GroundPages, drawn: Node[], wanted = drawn, read: N
 const resident = (pages: GroundPages) => [...pages.pages.values()].filter(slot => slot.date >= 0).map(slot => slot.node.x).sort((a, b) => a - b);
 
 describe('the ground pages', () => {
+    it('keeps individual region codes on pages with mixed blocks and drops them on a uniform refresh', async () => {
+        const data = page();
+        for (let i = 2; i < data.cells.length; i += 4) data.cells[i] = 4;
+        const pages = new GroundPages({ async pages() { return { pages: [data, null, null, null], complete: true }; } }, 4, 14, 0, () => {});
+        const drawn = row(8580, 1);
+        for (const [date, first] of [['2026-08-15', 5], ['2026-08-16', 4]] as const) {
+            data.cells[2] = first;
+            pages.setDate(date);
+            await settle(pages, drawn);
+            expect(pages.pages.get('14/8580/5770')?.regions?.length ?? 0).toBe(first === 5 ? PAGE * PAGE : 0);
+            expect(pages.regionsNear(...EYE, 40)).toEqual(new Set([first, 4]));
+            expect([...pages.regionsAt(...EYE).keys()]).toEqual([4]);
+        }
+    });
+
     it('load a failed ground tile again after a wait, and keep an absent one out', async () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         const now = vi.spyOn(Date, 'now').mockReturnValue(0);

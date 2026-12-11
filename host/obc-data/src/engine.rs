@@ -733,8 +733,8 @@ fn build_step(
     store: &Store,
     root: &Path,
     step: &Step,
-    mut receipt: Receipt,
-    mut request: Request,
+    (mut receipt, mut request): (Receipt, Request),
+    cache: bool,
     again: bool,
     stop: &AtomicBool,
 ) -> Result<Built, String> {
@@ -748,7 +748,7 @@ fn build_step(
     request.metrics = folder.join("metrics.json");
     remove_dir(&folder)?;
     remove_dir(&work)?;
-    let result = execute(store, root, step, &request, &work, &mut receipt, stop);
+    let result = execute(store, root, step, &request, (&work, cache), &mut receipt, stop);
     let removed = remove_dir(&folder).and(remove_dir(&work));
     result?;
     removed?;
@@ -762,12 +762,12 @@ fn execute(
     root: &Path,
     step: &Step,
     request: &Request,
-    work: &Path,
+    (work, cache): (&Path, bool),
     receipt: &mut Receipt,
     stop: &AtomicBool,
 ) -> Result<(), String> {
     fs::create_dir_all(&request.output).map_err(|e| format!("{}: {e}", request.output.display()))?;
-    let usage = process::run(root, &step.run, request, work, stop)?;
+    let usage = process::run(root, &step.run, request, work, cache, stop)?;
     receipt.files = collect(store, &request.output, &step.outputs)?;
     receipt.metrics = match fs::read_to_string(&request.metrics) {
         Ok(text) => serde_json::from_str(&text).map_err(|e| format!("the metrics are not a JSON object: {e}"))?,
@@ -850,8 +850,9 @@ pub(crate) mod tests {
     use crate::store::tests::Scratch;
     use crate::store::write_atomic;
     use serde_json::json;
+    #[cfg(target_os = "linux")]
     use std::io::Write;
-    use std::process::{Command, Stdio};
+    use std::process::Command;
 
     pub(crate) const JOIN: &str = "import json, os, sys
 request = json.load(sys.stdin)
@@ -1145,6 +1146,7 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
 
     /// Four workers that each write 100 MiB. It writes `ready` when all of them hold it, and holds
     /// it until it is killed.
+    #[cfg(target_os = "linux")]
     const POOL: &str = "import signal, subprocess, sys\n\
                         hold = \"import signal; held = b'x' * (100 << 20); print(flush=True); signal.pause()\"\n\
                         workers = [subprocess.Popen([sys.executable, '-c', hold], stdout=subprocess.PIPE) \
@@ -1190,6 +1192,7 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
     fn held(mut command: Command, input: &[u8]) -> Option<u64> {
         use std::io::{BufRead, BufReader};
         use std::os::unix::process::CommandExt;
+        use std::process::Stdio;
         let mut child = command.process_group(0).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         child.stdin.take().unwrap().write_all(input).unwrap();
         // A test harness on one thread writes `test obc_data_step ... ` before it, on the same line.

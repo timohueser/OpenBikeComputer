@@ -19,7 +19,8 @@ const QUARTERS = ['q1', 'q2', 'q3', 'q4'] as const;
 const SNOW = 'snow';
 /** The archives that fail only the loads that read them: the colour quarters and the snow. */
 type Optional = (typeof QUARTERS)[number] | typeof SNOW;
-const OPTIONAL: Optional[] = [...QUARTERS, SNOW];
+// The first quarter gives the colour variant and zooms. The others open only for a date that uses them.
+const INITIAL: Optional[] = ['q1', SNOW];
 const nameOf = (layer: Optional) => (layer === SNOW ? SNOW : NAMES[layer]);
 /** The metadata key and the value of the format of each archive that TrailView reads. */
 const FORMATS = { ground: ['trailview_format', 3], colour: ['trailview_format', 2], snow: ['snow_format', 1] } as const;
@@ -50,6 +51,7 @@ interface Archive { source: Source; tiles: Tiles<ArrayBuffer> }
  * workers that build the ground pages of a ground tile on a date.
  */
 export class GroundSource {
+    onAttribution?: () => void;
     requests = 0;
     bytes = 0;
     failed = 0;
@@ -57,6 +59,7 @@ export class GroundSource {
     private readonly archives: Partial<Record<Layer | Optional, Archive | null>>;
     /** The colour quarters and the snow whose archive opens. */
     private readonly opening = new Set<Optional>();
+    private readonly first = new Map<Optional, Promise<void>>();
     /** The colour quarters and the snow whose archive failed to open. The ground tiles that came without one wait too, and their waits ask for the frames. */
     private readonly failures = new Failures(() => {});
     private readonly waiting = new Map<number, { worker: Worker; resolve: (data: GroundResult) => void; reject: (error: Error) => void }>();
@@ -96,7 +99,7 @@ export class GroundSource {
     static async open(config: PlannerConfig, caps: Budget['caps'], stop = new AbortController().signal): Promise<GroundSource | undefined> {
         const urls = config.layers as Partial<Record<string, string>>;
         if (!config.trailview_rules || !urls[NAMES.ground]) return undefined;
-        const opening = OPTIONAL.map(layer => {
+        const opening = INITIAL.map(layer => {
             const url = urls[nameOf(layer)];
             return url ? openSource(url, stop) : undefined;
         });
@@ -116,7 +119,7 @@ export class GroundSource {
             const ground = new GroundSource(rules, source, urls, workers, stop, caps);
             // A worker that cannot decode the ground fails it once, not every tile.
             await Promise.all(workers.map(worker => ground.post(worker)));
-            await Promise.all(OPTIONAL.map((layer, k) => ground.openLayer(layer, opening[k])));
+            await Promise.all(INITIAL.map((layer, k) => ground.openLayer(layer, opening[k])));
             return ground;
         } catch (error) {
             for (const worker of workers) worker.terminate();
@@ -166,9 +169,17 @@ export class GroundSource {
         // The first quarter gives the zooms of the colour.
         const colour = open(QUARTERS[0])?.source, zc = Math.min(z, colour?.maxZoom ?? -1);
         const coloured = colour !== undefined && zc >= colour.minZoom;
+        const quarter = async (q: number) => {
+            const layer = QUARTERS[q];
+            if (layer !== 'q1' && this.archives[layer] === undefined) {
+                if (!this.first.has(layer)) this.first.set(layer, this.openLayer(layer));
+                await this.first.get(layer);
+            }
+            return at(layer, open(layer), zc, 'colour');
+        };
         const [ground, a, b, snow] = await Promise.all([
             at('ground', this.archives.ground, z, 'ground'),
-            ...(coloured ? quarters.map(q => optional(at(QUARTERS[q], open(QUARTERS[q]), zc, 'colour'))) : [undefined, undefined]),
+            ...(coloured ? quarters.map(q => optional(quarter(q))) : [undefined, undefined]),
             optional(this.snowBody(open(SNOW), z, x, y)),
         ]);
         const job: GroundJob = { z, x, y, ground, quarters: coloured ? [a, b] : undefined, snow, date, world, regionCount: this.rules.regions.length };
@@ -212,6 +223,7 @@ export class GroundSource {
             if (why) leftOut(name)(why);
             this.archives[layer] = source && !why ? { source, tiles: this.kept(source) } : null;
             this.failures.arrived(layer);
+            if (this.archives[layer] && !this.stop.aborted) this.onAttribution?.();
         }, error => {
             leftOut(name)(error);
             this.failures.failed(layer);

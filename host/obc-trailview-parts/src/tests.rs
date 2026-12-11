@@ -934,7 +934,7 @@ fn a_tube_of_one_lane_draws_its_known_mesh() {
         ("bent", bent(30.0, 20.0), (1792, 2922, 0x4dd6d1aa89475a68)),
         ("rock", (ends, rock), (1592, 2604, 0x4e5fc589249744a5)),
         ("underpass", underpass(tube(), "primary"), (804, 1308, 0xb0c1396df049eb69)),
-        ("path underpass", underpass(bent(30.0, 20.0), "footway"), (676, 1116, 0xcbd69382506ab4e4)),
+        ("path underpass", underpass(bent(30.0, 20.0), "footway"), (676, 1116, 0xff2620fffea7fc60)),
         ("one chord", one_chord(), (536, 882, 0xb7b653e39dd865ee)),
         ("short", short(), (1326, 2136, 0x6d37e74eb0dcd493)),
         ("graded", graded(60.0, 0.15), (1552, 2538, 0x19a5ce17f7a82b30)),

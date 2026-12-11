@@ -118,7 +118,7 @@ fn ground_plants(@builtin(global_invocation_id) id: vec3u) {
     if (t.z < 0) {
         return;
     }
-    let ground = textureLoad(cells, t.xy, t.z, 0);
+    let ground = cell_codes(t.xy, t.z);
     if ((ground.b + 1u) * REGION_WORDS > arrayLength(&data.regions)) {
         return;
     }
@@ -140,7 +140,14 @@ fn ground_plants(@builtin(global_invocation_id) id: vec3u) {
         }
     }
     // Snow covers the share of the ground plants that it lies on.
-    if (pick == NO_PLANT || plant_hash(cell, 7u) < snow_at(s) || kept_off(s, 0.3)) {
+    if (pick == NO_PLANT || plant_hash(cell, 7u) < snow_at(s)) {
+        return;
+    }
+    let heights = unpack2x16float(plant.w);
+    let height = mix(heights.x, heights.y, plant_hash(cell, 4u)) / sqrt(sqrt(thin)) * size;
+    let seed = mix_bits3(cell.x, cell.y, 11u) % SEEDS;
+    let model = model_slot(pick + seed);
+    if (model == NO_SLOT || kept_off(s, max(0.3, models[model].spread * height))) {
         return;
     }
     let stood = stand_ground(s, u);
@@ -152,11 +159,8 @@ fn ground_plants(@builtin(global_invocation_id) id: vec3u) {
     if (plant_hash(cell, 9u) < wall_share(t, stood.y)) {
         return;
     }
-    let heights = unpack2x16float(plant.w);
-    let height = mix(heights.x, heights.y, plant_hash(cell, 4u)) / sqrt(sqrt(thin)) * size;
     let yaw = 6.2831853 * plant_hash(cell, 5u);
-    let seed = mix_bits3(cell.x, cell.y, 11u) % SEEDS;
-    emit_tree(model_slot(pick + seed), s, h, height, yaw, 1.0, 0.88 + 0.24 * plant_hash(cell, 6u), 1.0, 0.0, 0.0, pick_of(yaw, height), 0.0, ground_albedo(t), h);
+    emit_tree(model, s, h, height, yaw, 1.0, 0.88 + 0.24 * plant_hash(cell, 6u), 1.0, 0.0, 0.0, pick_of(yaw, height), 0.0, ground_albedo(t), h);
 }
 
 @compute @workgroup_size(8, 8)
@@ -175,7 +179,7 @@ fn shrubs(@builtin(global_invocation_id) id: vec3u) {
     if (t.z < 0) {
         return;
     }
-    let ground = textureLoad(cells, t.xy, t.z, 0);
+    let ground = cell_codes(t.xy, t.z);
     if ((ground.b + 1u) * REGION_WORDS > arrayLength(&data.regions)) {
         return;
     }

@@ -15,8 +15,9 @@ const SEEN_DETAIL: u32 = 0x40u;
 const LEVEL: u32 = 0x3fu;
 
 // The marks of a pixel, as depths: of a node that draws the detail of the look, of another node, and 0 off the terrain.
-const MARK_DETAIL: f32 = 0.75;
-const MARK_FAR: f32 = 0.25;
+// Exact multiples of the depth16unorm step, so the two passes can compare for equality.
+const MARK_DETAIL: f32 = 43690.0 / 65535.0;
+const MARK_FAR: f32 = 21845.0 / 65535.0;
 
 struct Screen {
     @builtin(position) position: vec4f,

@@ -70,7 +70,7 @@ describe('the plant models', () => {
         const rules = { vocabulary, regions: [{ ground: [{ id: 'grass', model: 'grass' }], trees: [] }], styles: [] } as unknown as Rules;
         const models = { plants: { grass: { ground: PLANTS.grass.ground, seasons: { summer: 'grass/summer', winter: 'grass/winter' } } }, trees: {} };
         const plants = new Plants(rules, {} as TreeModels, instances as unknown as Instances, { models, load, release: () => {} } as unknown as ModelFiles);
-        const reach = { reach: new Set([0]), near: new Set([0]) }, shape = (k: number) => ({ tiers: [{ vertices: new Uint8Array(16 * k), index: new Uint32Array(3) }], shape: {} }) as unknown as Packed;
+        const reach = { reach: new Set([0]), near: new Set([0]) }, shape = (k: number) => ({ tiers: [{ vertices: new Uint8Array(16 * k), index: new Uint16Array(3) }], shape: {} }) as unknown as Packed;
         plants.update([8.4, 46.8], '2026-07-01', 0, reach);
         expect(files.map(({ url }) => url)).toEqual(['grass/summer', 'grass/summer', 'grass/summer']);
         // A file of a season that passed while it loaded changes nothing.
@@ -91,7 +91,7 @@ describe('the plant models', () => {
         const rules = { vocabulary, regions: [{ ground: [{ id: 'grass', model: 'grass' }], trees: [] }], styles: [] } as unknown as Rules;
         const models = { plants: { grass: { ground: PLANTS.grass.ground, seasons: { summer: 'grass/summer', winter: 'grass/winter' } } }, trees: {} };
         const plants = new Plants(rules, {} as TreeModels, instances as unknown as Instances, { models, load, release: () => {} } as unknown as ModelFiles);
-        const reach = { reach: new Set([0]), near: new Set([0]) }, shape = { tiers: [{ vertices: new Uint8Array(16), index: new Uint32Array(3) }], shape: {} } as unknown as Packed;
+        const reach = { reach: new Set([0]), near: new Set([0]) }, shape = { tiers: [{ vertices: new Uint8Array(16), index: new Uint16Array(3) }], shape: {} } as unknown as Packed;
         plants.update([8.4, 46.8], '2026-07-01', 0, reach);
         answers.splice(0).forEach(answer => answer([shape, shape, shape]));
         await new Promise(resolve => setTimeout(resolve));

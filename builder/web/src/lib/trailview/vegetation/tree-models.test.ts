@@ -8,7 +8,7 @@ import { TreeModels, type Reach } from './tree-models';
 /** A species whose crown of its own in winter (phase 0) is a file, or none. */
 const species = (bare: boolean): TreeEntry => ({ summer: 'summer', keepsHeading: false, tones: [], crowns: [bare ? 'winter' : null, null, null, null] });
 const built = (crown: number): Packed => ({
-    tiers: [{ vertices: new Uint8Array(48), index: new Uint32Array([0, 1, 2]) }],
+    tiers: [{ vertices: new Uint8Array(48), index: new Uint16Array([0, 1, 2]) }],
     shape: { extent: 1, radius: 1, spread: 1, trunk: false, crown, sinks: [], outlines: new Float32Array(256) },
 });
 

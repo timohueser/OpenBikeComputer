@@ -2,7 +2,7 @@
 // and a mesh of walls and a roof for the footprints that no template fits. A worker uses it.
 import earcut from 'earcut';
 import { EXTENT, square, unitScale, type Feature } from '../stream/features';
-import { fronts, metresPerUnit, type Node } from '../terrain/bins';
+import { fronts, metresPerUnit, ringDistance, type Node } from '../terrain/bins';
 
 /** Words of a record, as `House` in houses.wgsl. */
 export const RECORD_WORDS = 8;
@@ -269,7 +269,7 @@ export function tileHouses(list: Feature[], tile: Node, owned: Node = tile): Til
     for (const feature of list) {
         if (feature.kind !== 'building') continue;
         // The wall that faces its road; fronts() lists the buildings in this order.
-        const front = faces[++building];
+        const { front, clear } = faces[++building];
         const tag = feature.tags.building ?? 'yes', part = feature.parts.find(p => p.outer);
         if (SKIPPED.has(tag) || !part || part.xy.length < 6) continue;
         // Metres east and north of the first vertex.
@@ -285,7 +285,18 @@ export function tileHouses(list: Feature[], tile: Node, owned: Node = tile): Til
         // A large footprint without a kind is a hall or a barn more often than flats.
         const low = LOW.has(tag) || kind === INDUSTRIAL || (kind === BLOCK && !BLOCKS.has(tag));
         const wall = levels > 0 ? levels * STOREY_M : height > 0 ? 0.65 * height : low ? 7 : 0;
-        const pieces = area / (fit.width * fit.depth) >= RECTANGULAR ? [fit] : parts(ring, fit), outline = !pieces;
+        const rectangular = area >= RECTANGULAR * fit.width * fit.depth;
+        let template = rectangular;
+        if (template && clear) {
+            // A bounding rectangle can fill a cut corner or courtyard that a way runs through.
+            const c = Math.cos(fit.angle), s = Math.sin(fit.angle);
+            const box = [[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([a, b]) => [
+                (left + tx) * scale + (a * fit.width * c - b * fit.depth * s) / (2 * unit),
+                (top + ty) * scale - (a * fit.width * s + b * fit.depth * c) / (2 * unit),
+            ]);
+            template = !clear.some(([ax, ay, bx, by, half]) => ringDistance(box, ax, ay, bx, by) < half);
+        }
+        const pieces = template ? [fit] : parts(ring, fit), outline = !pieces;
         // All parts of a building take the seed of its rectangle, so they share its colours and its pitch.
         const seed = seedOf(Math.round((left + tx) * scale), Math.round((top + ty) * scale));
         const flatRoof = feature.tags['roof:shape'] === 'flat', roof = ROOFS[feature.tags['roof:shape'] ?? ''] ?? 0;
@@ -295,7 +306,7 @@ export function tileHouses(list: Feature[], tile: Node, owned: Node = tile): Til
             const x = Math.round((left + x0 + piece.x / m) * scale), y = Math.round((top + y0 - piece.y / m) * scale);
             const cx = x0 + piece.x / m, cy = y0 - piece.y / m, reach = Math.hypot(L, W) / 2 + PART_REACH_M;
             const over = rooms.some(([ax, ay, bx, by, half]) => segmentMetres(cx, cy, ax, ay, bx, by, m) <= MITRE * half + reach);
-            records.push(x, y, f32(angle), f32(L), f32(W), f32(outline ? wall || (kind === GREENHOUSE ? GREENHOUSE_WALL_M : OUTLINE_WALL_M) : wall), f32(unit),
+            records.push(x, y, f32(angle), f32(L), f32(W), f32(outline && !rectangular ? wall || (kind === GREENHOUSE ? GREENHOUSE_WALL_M : OUTLINE_WALL_M) : wall), f32(unit),
                 (kind | (roof << 4) | (+outline << 6) | (+flatRoof << 7) | (door(angle, front) << 8) | (+over << 11) | (seed << 16)) >>> 0);
         }
         if (!outline) continue;

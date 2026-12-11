@@ -37,6 +37,15 @@ describe('the house records of a feature tile', () => {
         expect((records[7] >> 6) & 1).toBe(TEMPLATE);
     });
 
+    it('keeps a recessed corner that a ground road enters, without cutting the house for a bridge', () => {
+        const ell = building('house', [3000, 3100, 3100, 3100, 3100, 3000, 3200, 3000, 3200, 3200, 3000, 3200]);
+        const road: Feature = { kind: 'road', tags: { highway: 'residential' }, geometry: 'line',
+            parts: [{ outer: false, xy: new Int32Array([2700, 3050, 3050, 3050]), z: new Float32Array([1000, 1000]) }] };
+        expect(tileHouses([ell], TILE).records.length).toBe(RECORD_WORDS);
+        expect(tileHouses([ell, road], TILE).records.length).toBe(2 * RECORD_WORDS);
+        expect(tileHouses([ell, { ...road, tags: { ...road.tags, bridge: 'yes' } }], TILE).records.length).toBe(RECORD_WORDS);
+    });
+
     it('marks a house whose footprint comes near the room of a tunnel part, and no other', () => {
         const tube = (xy: number[]): Feature => ({ kind: 'tunnel-tube', tags: { half: '3' }, geometry: 'line', parts: [{ outer: false, xy: new Int32Array(xy), z: null }] });
         const house = building('yes', rectangle(3000, 3000, 20, 20, 0));

@@ -11,8 +11,12 @@
 
 // Per ground node MAP × MAP entries per level about the eye, in the windows of the LOD map: the page + 1, or 0.
 @group(2) @binding(1) var<storage, read> ground_map: array<u32>;
-// Per texel: the material, the lithology, the region and barren × 255.
-@group(2) @binding(2) var cells: texture_2d_array<u32>;
+// Material, lithology and region are exact bytes. Alpha is barren on upload and filtered openness after the compute.
+@group(2) @binding(2) var cells: texture_2d_array<f32>;
+
+fn cell_codes(at: vec2i, layer: i32) -> vec4u {
+    return vec4u(round(textureLoad(cells, at, layer, 0) * 255.0));
+}
 // Per region a row of slots: ground/rules.ts.
 @group(2) @binding(3) var rules: texture_2d<f32>;
 @group(2) @binding(4) var filtered: sampler;
@@ -24,11 +28,10 @@
 // Per page BEARINGS / 4 layers of HORIZON × HORIZON texels, ground.wgsl: the horizon's altitude in
 // BEARINGS bearings clockwise from north, 4 per layer, as a share of HORIZON_TOP.
 @group(2) @binding(7) var horizons: texture_2d_array<f32>;
-// The relief, ground.wgsl: per texel its own openness; per COARSE_STEP × COARSE_STEP texels one texel
-// in COARSE_PLANES layers: the normal two levels coarser (xy as 0.5 + 0.5 n); the rock's colour as its
-// square root, the lithologies' colours blended along the height.
-@group(2) @binding(11) var relief_open: texture_2d_array<f32>;
-@group(2) @binding(12) var relief_coarse: texture_2d_array<f32>;
+// Per COARSE_STEP × COARSE_STEP texels the normal two levels coarser (xy as 0.5 + 0.5 n) and
+// the square root of the rock's colour, the lithologies' colours blended along the height.
+@group(2) @binding(11) var relief_normal: texture_2d_array<f32>;
+@group(2) @binding(12) var relief_stone: texture_2d_array<f32>;
 // An openness is stored as its share of the way from OPEN_LOW to OPEN_LOW + OPEN_SPAN (open_of of ground.wgsl).
 const OPEN_LOW: f32 = 0.15;
 const OPEN_SPAN: f32 = 1.225;
@@ -101,10 +104,9 @@ const GRAIN_M: f32 = 0.5;
 // Pages per layer side of the ground textures.
 const GROUND_SIDE: i32 = 4;
 const CACHE_PLANES: i32 = 3;
-// Texels a side of a texel of `relief_coarse`, those texels a side of a page, and its layers per layer of pages.
+// Texels a side of a coarse texel and coarse texels a side of a page.
 const COARSE_STEP: i32 = 2;
 const COARSE_PAGE: i32 = 256 / COARSE_STEP;
-const COARSE_PLANES: i32 = 2;
 // Horizon texels a side of a page, each over HORIZON_SPAN × HORIZON_SPAN of its texels; the bearings
 // of a horizon texel, and the highest horizon in radians (75°).
 const HORIZON: i32 = 32;
@@ -332,7 +334,7 @@ fn cell_at(s: vec2f, level: u32) -> vec4u {
         return vec4u(0u);
     }
     let whole = held.t.whole + vec2i(held.t.part >= vec2f(0.5));
-    return textureLoad(cells, in_page(held.page, whole & vec2i(255)), page_layer(held.page), 0);
+    return cell_codes(in_page(held.page, whole & vec2i(255)), page_layer(held.page));
 }
 
 // The texel of a point in the finest ground pages, as `in_page` places it, and its page's layer; z is -1
@@ -361,7 +363,7 @@ fn finest_cell(s: vec2f) -> vec4u {
     if (t.z < 0) {
         return NO_CELL;
     }
-    return textureLoad(cells, t.xy, t.z, 0);
+    return cell_codes(t.xy, t.z);
 }
 
 const NO_CELL: vec4u = vec4u(0xffffffffu);
@@ -436,7 +438,7 @@ fn in_page(page: i32, c: vec2i) -> vec2i {
     return clamp(c, vec2i(0), vec2i(255)) + 256 * vec2i(page % GROUND_SIDE, (page / GROUND_SIDE) % GROUND_SIDE);
 }
 
-// Where texel c of a page lies in the layers of `relief_coarse`.
+// Where coarse texel c of a page lies in its layer.
 fn in_coarse(page: i32, c: vec2i) -> vec2i {
     return c + COARSE_PAGE * vec2i(page % GROUND_SIDE, (page / GROUND_SIDE) % GROUND_SIDE);
 }
@@ -476,7 +478,7 @@ fn cache_read(level: u32, home: i32, base: vec2i, p: vec2f) -> array<vec4f, 4> {
         for (var plane = 0; plane < CACHE_PLANES; plane++) {
             out[plane] = textureSampleLevel(cache, filtered, uv, page_layer(home) * CACHE_PLANES + plane, 0.0);
         }
-        out[3].w = textureSampleLevel(relief_open, filtered, uv, page_layer(home), 0.0).r;
+        out[3].w = textureSampleLevel(cells, filtered, uv, page_layer(home), 0.0).a;
     } else {
         let f = p - floor(p);
         for (var j = 0; j < 4; j++) {
@@ -486,7 +488,7 @@ fn cache_read(level: u32, home: i32, base: vec2i, p: vec2f) -> array<vec4f, 4> {
             for (var plane = 0; plane < CACHE_PLANES; plane++) {
                 out[plane] += w * textureLoad(cache, at.xy, at.z * CACHE_PLANES + plane, 0);
             }
-            out[3].w += w * textureLoad(relief_open, at.xy, at.z, 0).r;
+            out[3].w += w * textureLoad(cells, at.xy, at.z, 0).a;
         }
     }
     return out;
@@ -498,7 +500,7 @@ fn coarse_read(level: u32, home: i32, base: vec2i, p: vec2f) -> vec2f {
     let q = (p - 0.5 * (step - 1.0)) / step;
     let c = vec2i(floor(q));
     if (all(c >= vec2i(0)) && all(c < vec2i(COARSE_PAGE - 1))) {
-        return textureSampleLevel(relief_coarse, filtered, page_uv(home, q + 0.5, f32(COARSE_PAGE)), page_layer(home) * COARSE_PLANES, 0.0).rg;
+        return textureSampleLevel(relief_normal, filtered, page_uv(home, q + 0.5, f32(COARSE_PAGE)), page_layer(home), 0.0).rg;
     }
     let f = q - floor(q);
     var out = vec2f(0.0);
@@ -507,7 +509,7 @@ fn coarse_read(level: u32, home: i32, base: vec2i, p: vec2f) -> vec2f {
         // texel_at places page texels: the first of those of coarse texel c + o.
         let at = texel_at(level, home, base, COARSE_STEP * (c + o));
         let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
-        out += w * textureLoad(relief_coarse, at.xy / COARSE_STEP, at.z * COARSE_PLANES, 0).rg;
+        out += w * textureLoad(relief_normal, at.xy / COARSE_STEP, at.z, 0).rg;
     }
     return out;
 }
@@ -555,7 +557,7 @@ fn ground_at(level: u32, s: vec2f, world: vec2f, footprint: f32) -> Ground {
     g.base = base;
     g.p = p;
     g.sun = sun_held(held);
-    let cell = textureLoad(cells, in_page(page, vec2i(floor(texel + 0.5))), page_layer(page), 0);
+    let cell = cell_codes(in_page(page, vec2i(floor(texel + 0.5))), page_layer(page));
     g.region = cell.b;
     g.lithology = cell.g;
     g.material = cell.r;
@@ -575,11 +577,11 @@ fn coarse_at(g: Ground) -> vec3f {
 // grass, rock and all.
 fn stone_at(g: Ground) -> vec3f {
     let q = (g.p - 0.5 * f32(COARSE_STEP - 1)) / f32(COARSE_STEP);
-    let stone = textureSampleLevel(relief_coarse, filtered, page_uv(g.page, q + 0.5, f32(COARSE_PAGE)), page_layer(g.page) * COARSE_PLANES + 1, 0.0).rgb;
+    let stone = textureSampleLevel(relief_stone, filtered, page_uv(g.page, q + 0.5, f32(COARSE_PAGE)), page_layer(g.page), 0.0).rgb;
     return select(stone * stone, g.albedo, g.page < 0);
 }
 
-// The coarse normal of a texel of `relief_coarse`.
+// The coarse normal of a texel of `relief_normal`.
 fn coarse_texel(r: vec2f) -> vec3f {
     let m = r * 2.0 - 1.0;
     return render_normal(vec3f(m, sqrt(max(1.0 - dot(m, m), 1e-4))));
@@ -699,7 +701,7 @@ fn ground_debug(view: u32, level: u32, s: vec2f, g: Ground) -> vec3f {
     if (page < 0) {
         return vec3f(0.45, 0.45, 0.6);
     }
-    let cell = textureLoad(cells, in_page(page, holder & vec2i(255)), page_layer(page), 0);
+    let cell = cell_codes(in_page(page, holder & vec2i(255)), page_layer(page));
     if (view == 5u) {
         return key(cell.r);
     }

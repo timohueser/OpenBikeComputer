@@ -4,6 +4,9 @@
 // for each the u32 count of its baked nodes, each a u8 level, u32 x, u32 y, u32 length and the node bytes.
 //
 //   node builder/web/scripts/trailview-stamps.mjs < tiles > nodes
+//   node builder/web/scripts/trailview-stamps.mjs --version
+
+import { writeFileSync } from 'node:fs';
 
 // The bundle module is TypeScript, which Node runs from 22.18 on.
 const [major, minor] = process.versions.node.split('.').map(Number);
@@ -16,6 +19,10 @@ const { stampBundle } = await import('../vite/stamp-bundle.ts').catch(error => {
     process.exit(1);
 });
 const { code, version } = await stampBundle();
+if (process.argv[2] === '--version') {
+    writeFileSync(1, version);
+    process.exit(0);
+}
 // The stamp worker sets `self.onmessage`. Standard output holds the frames, so the stamp code logs to standard error.
 globalThis.self = globalThis;
 console.log = console.info = console.debug = console.error;

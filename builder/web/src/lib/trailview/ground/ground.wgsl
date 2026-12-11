@@ -24,9 +24,13 @@ struct Job {
 // Per job, one layer: snow on the band of the date, snow data known, the satellite's snow mark.
 @group(0) @binding(3) var snow_in: texture_2d_array<f32>;
 @group(0) @binding(4) var horizons_out: texture_storage_2d_array<rgba8unorm, write>;
-// Per job, the openness of each texel as one byte, four per word, for a copy into `relief_open`.
-@group(0) @binding(5) var<storage, read_write> open_out: array<atomic<u32>>;
-@group(0) @binding(6) var coarse_out: texture_storage_2d_array<rgba8unorm, write>;
+// Each job writes a page of cells, then a page of coarse normals, two per word.
+struct Relief {
+    cells: array<u32, 65536>,
+    normals: array<u32, 8192>,
+}
+@group(0) @binding(5) var<storage, read_write> relief_out: array<Relief>;
+@group(0) @binding(6) var stone_out: texture_storage_2d_array<rgba8unorm, write>;
 
 // The march of a horizon: from two texels out to HORIZON_M, each step HORIZON_STEP times the last
 // and at least a texel, on the level whose texel is about as long as the step. The far terrain is
@@ -101,7 +105,7 @@ fn stone_of(job: Job, page: i32, layer: i32, c: vec2i) -> vec3f {
         for (var dx = -STONE_REACH; dx <= STONE_REACH; dx++) {
             let d = vec2i(dx, dy);
             let near = COARSE_STEP * clamp(c + d, vec2i(0), vec2i(COARSE_PAGE - 1));
-            let cell = textureLoad(cells, in_page(page, near), layer, 0);
+            let cell = cell_codes(in_page(page, near), layer);
             let h = height_at(job.level, job.texel + near);
             let rise = select(0.0, (h - own) / (STONE_LEVEL * job.metres), known(h) && known(own));
             let by = f32(STONE_REACH + 1) - abs(vec2f(d));
@@ -123,13 +127,13 @@ fn wet(cell: vec4u, sat_texel: vec4f, snow: vec4f) -> bool {
 
 // The texel of a page whose ground a texel takes: its own, or the first dry one on the rays.
 fn dry_texel(page: i32, layer: i32, job: u32, c: vec2i) -> vec2i {
-    if (!wet(textureLoad(cells, in_page(page, c), layer, 0), textureLoad(colour_in, c, i32(job), 0), textureLoad(snow_in, c, i32(job), 0))) {
+    if (!wet(cell_codes(in_page(page, c), layer), textureLoad(colour_in, c, i32(job), 0), textureLoad(snow_in, c, i32(job), 0))) {
         return c;
     }
     for (var i = 0; i < 5; i++) {
         for (var w = 0; w < 8; w++) {
             let d = clamp(c + WAYS[w] * DRY_STEPS[i], vec2i(0), vec2i(255));
-            if (!wet(textureLoad(cells, in_page(page, d), layer, 0), textureLoad(colour_in, d, i32(job), 0), textureLoad(snow_in, d, i32(job), 0))) {
+            if (!wet(cell_codes(in_page(page, d), layer), textureLoad(colour_in, d, i32(job), 0), textureLoad(snow_in, d, i32(job), 0))) {
                 return d;
             }
         }
@@ -148,18 +152,22 @@ fn ground_main(@builtin(global_invocation_id) id: vec3u) {
     let at = in_page(page, c);
     let layer = page_layer(page);
     let open = clamp(open_of(job, job.texel + c), 0.0, 1.0);
-    atomicOr(&open_out[id.z * 16384u + id.y * 64u + id.x / 4u], u32(round(open * 255.0)) << (8u * (id.x % 4u)));
-    // The first lanes also make the coarse relief, one texel each at the centre of its texels.
+    // Only the upload reads the barren byte. A relief refresh preserves the three codes.
+    relief_out[id.z].cells[id.y * 256u + id.x] = pack4x8unorm(vec4f(textureLoad(cells, at, layer, 0).rgb, open));
     if (all(c < vec2i(COARSE_PAGE))) {
-        let coarse = coarse_of(job, (job.texel + COARSE_STEP * c + COARSE_STEP / 2) << vec2u(22u - job.level));
-        textureStore(coarse_out, in_coarse(page, c), COARSE_PLANES * layer, vec4f(clamp(coarse, vec2f(0.0), vec2f(1.0)), 0.0, 0.0));
-        textureStore(coarse_out, in_coarse(page, c), COARSE_PLANES * layer + 1, vec4f(sqrt(stone_of(job, page, layer, c)), 0.0));
+        if (c.x < COARSE_PAGE / 2) {
+            let first = job.texel + COARSE_STEP * vec2i(2 * c.x, c.y) + COARSE_STEP / 2;
+            let shift = vec2u(22u - job.level);
+            let pair = vec4f(coarse_of(job, first << shift), coarse_of(job, (first + vec2i(COARSE_STEP, 0)) << shift));
+            relief_out[id.z].normals[id.y * 64u + id.x] = pack4x8unorm(pair);
+        }
+        textureStore(stone_out, in_coarse(page, c), layer, vec4f(sqrt(stone_of(job, page, layer, c)), 0.0));
     }
     if ((job.work & 2u) == 0u) {
         return;
     }
     let source = dry_texel(page, layer, id.z, c);
-    let cell = textureLoad(cells, in_page(page, source), layer, 0);
+    let cell = cell_codes(in_page(page, source), layer);
     let sat_texel = textureLoad(colour_in, source, i32(id.z), 0);
     let data = textureLoad(snow_in, source, i32(id.z), 0);
     let sat = satellite(sat_texel);

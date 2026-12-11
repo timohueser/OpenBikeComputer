@@ -30,7 +30,10 @@ class PatientSource implements RangeSource {
             void response.body?.cancel().catch(() => {});
             throw new Error(`${this.url} does not serve byte ranges.`);
         }
-        return { data: await response.arrayBuffer() };
+        const data = await response.arrayBuffer();
+        // Only the initial header probe can legitimately extend past the end of the archive.
+        if (offset > 0 && data.byteLength !== length) throw new Error(`Incomplete range from ${this.url}.`);
+        return { data };
     }
 }
 

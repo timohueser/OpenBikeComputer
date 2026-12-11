@@ -4,7 +4,7 @@
 
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::process::{ChildStdout, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -14,6 +14,25 @@ use serde_json::json;
 
 use crate::pmtiles::{self, Header, Spool};
 use crate::tiles::{Tiles, MAX_ZOOM, MIN_ZOOM};
+
+mod cache;
+
+/// Space for the 4 GiB database and the rollback journal of one replaceable row.
+pub const CACHE_BYTES: u64 = (4 << 30) + (8 << 20);
+
+struct Output<'a> {
+    spool: Mutex<Spool>,
+    cache: Option<cache::Cache>,
+    sources: &'a serde_json::Value,
+    baked: AtomicUsize,
+    reused: AtomicUsize,
+}
+
+impl Output<'_> {
+    fn push(&self, id: u64, data: &[u8]) -> Result<(), String> {
+        self.spool.lock().expect("an unpoisoned spool").push(id, data).map_err(|e| e.to_string())
+    }
+}
 
 /// The stamp process, from the repository root, where a step starts, with its V8 heap capped.
 const STAMP: [&str; 3] = ["node", "--max-old-space-size=1024", "builder/web/scripts/trailview-stamps.mjs"];
@@ -37,7 +56,8 @@ pub fn step(request: &Request) -> Result<(), String> {
     let archive = Archive::open(features)?;
     // A feature tile holds what comes within one tile of the region.
     let region = Tiles::new(bounds);
-    let tiles = (MIN_ZOOM..=MAX_ZOOM).flat_map(|z| {
+    // stamp-bake.ts: z8–11 give the baked z9–12 nodes, z13 gives the mask and owner meshes.
+    let tiles = (MIN_ZOOM..=MAX_ZOOM).filter(|&z| z != 12).flat_map(|z| {
         let [c0, r0, c1, r1] = region.span(z);
         let side = 1i64 << z;
         let columns = (c0 - 1).max(0)..=(c1 + 1).min(side - 1);
@@ -51,12 +71,18 @@ pub fn step(request: &Request) -> Result<(), String> {
         .min(tiles.clone().take(PROCESSES).count())
         .max(1);
     let (queue, stop, first) = (Mutex::new(tiles), AtomicBool::new(false), Mutex::new(None));
-    let spool = Mutex::new(Spool::new()?);
+    let out = Output {
+        spool: Mutex::new(Spool::new()?),
+        cache: std::env::var_os("OBC_DATA_STEP_CACHE").and_then(|dir| cache::Cache::open(dir.as_ref())),
+        sources: &options["stamp_sources"],
+        baked: AtomicUsize::new(0),
+        reused: AtomicUsize::new(0),
+    };
     let made = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..processes)
             .map(|_| {
                 scope.spawn(|| {
-                    let made = stamp(&archive, &queue, &stop, &spool);
+                    let made = stamp(&archive, &queue, &stop, &out);
                     // The first process that fails stops the others, and its error is the step's.
                     if let Err(error) = &made {
                         first.lock().expect("an unpoisoned error").get_or_insert_with(|| error.clone());
@@ -76,7 +102,7 @@ pub fn step(request: &Request) -> Result<(), String> {
     if made.iter().any(|other| other != version) {
         return Err("the stamp processes state different stamp versions".into());
     }
-    let spool = spool.into_inner().expect("an unpoisoned spool");
+    let spool = out.spool.into_inner().expect("an unpoisoned spool");
     let nodes = spool.len();
     let [west, south, east, north] = bounds;
     let e7 = |value: f64| (value * 1e7).round_ties_even() as i32;
@@ -90,7 +116,8 @@ pub fn step(request: &Request) -> Result<(), String> {
     let metadata = json!({"stamp_version": version, "attribution": attribution, "bounds": bounds});
     let output = request.output.join("trailview-stamps.pmtiles");
     let bytes = spool.write(&output, &header, &metadata.to_string())?;
-    let metrics = json!({"nodes": nodes, "processes": processes, "bytes": bytes, "stamp_version": version});
+    let metrics = json!({"nodes": nodes, "processes": processes, "bytes": bytes, "stamp_version": version,
+                        "tiles_baked": out.baked.into_inner(), "tiles_reused": out.reused.into_inner()});
     std::fs::write(&request.metrics, metrics.to_string()).map_err(|e| e.to_string())
 }
 
@@ -101,7 +128,7 @@ fn stamp(
     archive: &Archive,
     queue: &Mutex<impl Iterator<Item = (u8, u32, u32)>>,
     stop: &AtomicBool,
-    spool: &Mutex<Spool>,
+    out: &Output,
 ) -> Result<String, String> {
     let mut child = Command::new(STAMP[0])
         .args(&STAMP[1..])
@@ -125,7 +152,7 @@ fn stamp(
                 }
             }
         });
-        let made = frames(archive, queue, stop, input, output, &since, spool);
+        let made = frames(archive, queue, stop, input, output, &since, out);
         done.store(true, Ordering::Relaxed);
         made
     });
@@ -149,17 +176,32 @@ fn frames(
     mut input: BufWriter<std::process::ChildStdin>,
     mut output: BufReader<ChildStdout>,
     since: &Mutex<Instant>,
-    spool: &Mutex<Spool>,
+    out: &Output,
 ) -> Result<String, String> {
     let ended = |e: std::io::Error| format!("the stamp process ended ({e}); its errors are above");
     let length = read_u32(&mut output).map_err(ended)?;
     let mut version = vec![0; length as usize];
     output.read_exact(&mut version).map_err(ended)?;
     let version = String::from_utf8(version).map_err(|e| e.to_string())?;
+    if out.sources["version"].as_str().is_some_and(|planned| planned != version) {
+        return Err(format!("stamp version {version} differs from the plan; replan before baking"));
+    }
+    let sources = out.sources["digest"].as_str().ok_or("missing stamp sources digest")?;
     while !stop.load(Ordering::Relaxed) {
         let Some((z, x, y)) = queue.lock().expect("an unpoisoned queue").next() else { break };
         let Some(body) = archive.get(z, x, y)? else { continue };
         *since.lock().expect("an unpoisoned clock") = Instant::now();
+        let id = tile_id(z, x, y);
+        let cached = out.cache.as_ref().map(|cache| (cache, cache::key(&version, sources, id, &body)));
+        let hit = cached.as_ref().and_then(|(cache, key)| cache.get(id, key));
+        if let Some(nodes) = hit.as_deref().and_then(cache::nodes) {
+            for (node, data) in nodes {
+                out.push(node, data)?;
+            }
+            out.reused.fetch_add(1, Ordering::Relaxed);
+            continue;
+        }
+        let mut block = cached.as_ref().map(|_| Vec::new());
         input.write_all(&head(z, x, y, body.len())).and_then(|()| input.write_all(&body)).map_err(ended)?;
         input.flush().map_err(ended)?;
         for _ in 0..read_u32(&mut output).map_err(ended)? {
@@ -170,8 +212,13 @@ fn frames(
             output.read_exact(&mut bytes).map_err(ended)?;
             let id = tile_id(place[0], word(1), word(5));
             let data = pmtiles::gzip(&bytes);
-            spool.lock().expect("an unpoisoned spool").push(id, &data).map_err(|e| e.to_string())?;
+            out.push(id, &data)?;
+            cache::append(&mut block, id, &data);
         }
+        if let (Some((cache, key)), Some(bytes)) = (cached, block) {
+            cache.put(id, &key, &bytes);
+        }
+        out.baked.fetch_add(1, Ordering::Relaxed);
     }
     drop(input);
     if stop.load(Ordering::Relaxed) {

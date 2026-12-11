@@ -43,7 +43,7 @@ import { Route, type RouteLine, type RoutePin } from './route/route';
 import type { PlanStats } from './plan/plan';
 import { sampleDistances, terrainHides } from './sight';
 import { Pacer } from './pacer';
-import { BUDGETS, type Budget, type Tier } from './budget';
+import { BUDGETS, canvasSize, type Budget, type Tier } from './budget';
 import type { StillPoints } from './still';
 import { DEBUG_VIEWS, TIME_ZONE, type View } from './view';
 
@@ -58,7 +58,6 @@ const EYE_WAIT_MS = 1000;
 const RED = { r: 1, g: 0, b: 0, a: 1 };
 /** `Frame` in terrain.wgsl. */
 const FRAME_BYTES = 96;
-const MAX_PIXEL_RATIO = 2;
 const RAD = Math.PI / 180;
 /** A walking eye steps up or down this far onto a floor; on a floor this far under the terrain it is in a tunnel. */
 const STEP_M = 1, HEADROOM_M = 2;
@@ -124,6 +123,7 @@ interface Eye extends Place { z: number }
 export class TrailView {
     /** Called with the view after it changes. */
     onView?: (view: View) => void;
+    onAttribution?: () => void;
     recoveries = 0;
     /** Picks the display frames that draw: `pacer.rate` is the frame rate. */
     readonly pacer: Pacer;
@@ -197,7 +197,7 @@ export class TrailView {
      */
     private skyMagnitude = DARK_SKY;
 
-    private constructor(private readonly canvas: HTMLCanvasElement, config: PlannerConfig, view: View, ground: GroundSource | undefined, tiles: EyeTiles, private readonly stop: AbortController, private readonly scale: number, finest: number, budget: Budget, pointer: Pointer, private readonly output?: [number, number]) {
+    private constructor(private readonly canvas: HTMLCanvasElement, config: PlannerConfig, view: View, ground: GroundSource | undefined, tiles: EyeTiles, private readonly stop: AbortController, private readonly scale: number, finest: number, private readonly budget: Budget, pointer: Pointer, private readonly output?: [number, number]) {
         // `destroy()` aborts it: it ends the tile requests, the workers and the listeners.
         const { signal } = stop;
         this.context = canvas.getContext('webgpu')!;
@@ -209,6 +209,7 @@ export class TrailView {
         // The release ID, and the tile URLs for a config without one.
         const release = JSON.stringify([config.id, config.manifest, config.terrain, config.layers]);
         this.terrain = new Terrain(this.frame, { fetch: tiles.terrain, decode: pageDecoder(signal) }, features, config.bounds, () => this.request(), signal, budget, finest, tiles.stamps, { release, version: STAMP_VERSION, plan: PLAN_VERSION });
+        if (ground) ground.onAttribution = () => this.onAttribution?.();
         this.groundLook = new Ground(ground, budget, () => this.request());
         this.houses = new Houses(this.frame, features, this.groundLook.rules, () => this.request(), signal, budget, { release, version: HOUSE_VERSION });
         this.models = new ModelFiles(MODELS, () => this.request(), signal);
@@ -620,7 +621,7 @@ export class TrailView {
         const at = this.frame.lonLat(this.pose.east, this.pose.north), feet = this.feet?.z ?? terrain;
         const floor = this.pose.mode === 'fly'
             ? this.pose.height < terrain ? this.terrain.floorAt(at, this.pose.height - BORE_M, this.pose.height) : undefined
-            : this.terrain.floorAt(at, feet - STEP_M, feet + STEP_M) ?? (this.feet?.tunnel ? feet : undefined);
+            : this.terrain.floorAt(at, feet - STEP_M, feet + STEP_M, terrain) ?? (this.feet?.tunnel ? feet : undefined);
         const z = floor ?? terrain;
         return { z, tunnel: z < terrain - HEADROOM_M, floor: floor !== undefined };
     }
@@ -925,8 +926,7 @@ export class TrailView {
     /** The canvas's size in pixels: the size of `start`, or the element's size on the screen. */
     private size(): [number, number] {
         if (this.output) return this.output;
-        const ratio = Math.min(devicePixelRatio, MAX_PIXEL_RATIO);
-        return [Math.max(1, Math.round(this.canvas.clientWidth * ratio)), Math.max(1, Math.round(this.canvas.clientHeight * ratio))];
+        return canvasSize(this.canvas.clientWidth, this.canvas.clientHeight, devicePixelRatio, this.budget);
     }
 
     /** Encodes the copy of the canvas, in rows of a multiple of 256 bytes. */

@@ -9,13 +9,13 @@ import type { GroundPage } from '../stream/ground-pages';
 import { PAGE } from '../stream/heights';
 import { COARSEST, key, MAP, type Node } from '../terrain/lod';
 import { rockPicture } from '../rock/picture';
-import { GroundPages, texelMetres, type Slot } from './pages';
+import { ARRIVALS, GroundPages, MARCHES, REFRESHES, texelMetres, type Slot } from './pages';
 import { packRulesOn, slots } from './rules';
 
 /** Ground pages: whole layers of SIDE × SIDE pages, as GROUND_SIDE in look.wgsl. */
 const SIDE = 4, LAYER_PAGES = SIDE * SIDE;
 /** Compute jobs per frame at most: the pages that arrive and the pages whose heights changed, as `GroundPages` takes them. */
-const JOBS = 16, JOB_BYTES = 32;
+const RELIEF_JOBS = ARRIVALS + REFRESHES, JOBS = RELIEF_JOBS + MARCHES, JOB_BYTES = 32;
 /** The work bits of a job, as `work` of Job in ground.wgsl. */
 const RELIEF = 1, PARAMETERS = 2, HORIZONS = 4;
 /** Texels a side of the noise table, as in look.wgsl. */
@@ -25,8 +25,8 @@ const NOISE = 256;
  * look.wgsl, and the lanes a side of a workgroup of horizon_main in ground.wgsl.
  */
 const HORIZON = PAGE / 8, HORIZON_LAYERS = 4, HORIZON_LANES = 8;
-/** Layers of the cache per layer of pages, texels a side of a coarse relief texel and its layers per layer of pages, as CACHE_PLANES, COARSE_STEP and COARSE_PLANES in look.wgsl. */
-const CACHE_PLANES = 3, COARSE_STEP = 2, COARSE_PLANES = 2;
+/** Each relief job writes the cells with openness, then the two-byte normals of the coarse texels (ground.wgsl). */
+const CACHE_PLANES = 3, COARSE = PAGE / 2, CELL_BYTES = PAGE * PAGE * 4, RELIEF_BYTES = CELL_BYTES + COARSE * COARSE * 2;
 
 /** Without a ruleset, the ground is the palette under the light and haze of the prototype's `world` region. */
 const NEUTRAL: Rules = {
@@ -49,11 +49,9 @@ interface Resources {
     gpu: Gpu;
     cells: GPUTexture;
     cache: GPUTexture;
-    /** The relief: each texel's own openness; a texel per COARSE_STEP × COARSE_STEP, the coarse normal and the rock's colour. */
-    openness: GPUTexture;
-    coarse: GPUTexture;
-    /** The openness of a frame's jobs, a byte per texel, before its copy into `openness`. */
-    open: GPUBuffer;
+    normals: GPUTexture;
+    stone: GPUTexture;
+    relief: GPUBuffer;
     horizons: GPUTexture;
     /** The colour and the snow of the pages that a frame's jobs make, one layer per job. */
     colour: GPUTexture;
@@ -148,14 +146,13 @@ export class Ground {
         const SLOT = slots(this.rules.vocabulary);
         const r = {
             gpu,
-            cells: texture('ground', 'rgba8uint', side, layers, usage),
+            cells: texture('ground', 'rgba8unorm', side, layers, usage),
             cache: texture('ground', 'rgba8unorm', side, CACHE_PLANES * layers, GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING),
-            // r8unorm is no storage format in core WebGPU: the compute writes a buffer, and a copy the texture.
-            openness: gpu.texture('ground', { size: [side, side, layers], format: 'r8unorm', usage }, side * side * layers),
-            coarse: texture('ground', 'rgba8unorm', side / COARSE_STEP, COARSE_PLANES * layers, GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING),
-            open: gpu.buffer('compute', JOBS * PAGE * PAGE, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST),
+            normals: gpu.texture('ground', { size: [COARSE * SIDE, COARSE * SIDE, layers], format: 'rg8unorm', usage }, 2 * (COARSE * SIDE) ** 2 * layers),
+            stone: texture('ground', 'rgba8unorm', COARSE * SIDE, layers, GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING),
+            relief: gpu.buffer('compute', RELIEF_JOBS * RELIEF_BYTES, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC),
             horizons: texture('ground', 'rgba8unorm', HORIZON * SIDE, HORIZON_LAYERS * layers, GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING),
-            colour: texture('compute', 'rgba8unorm', PAGE, JOBS, usage), snow: texture('compute', 'rgba8unorm', PAGE, JOBS, usage),
+            colour: texture('compute', 'rgba8unorm', PAGE, ARRIVALS, usage), snow: texture('compute', 'rgba8unorm', PAGE, ARRIVALS, usage),
             rules: gpu.texture('ground', { size: [SLOT.count, this.rules.regions.length], format: 'rgba32float', usage }, SLOT.count * this.rules.regions.length * 16),
             noise: gpu.texture('ground', { size: [NOISE, NOISE], format: 'r8unorm', usage }, NOISE * NOISE),
             map: gpu.buffer('ground', (this.finest + 1) * MAP * MAP * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST),
@@ -174,13 +171,13 @@ export class Ground {
             ...r, compute, horizon,
             group: device.createBindGroup({ layout: layout.ground, entries: [
                 ...inputs, { binding: 5, resource: view(r.cache) }, { binding: 6, resource: r.noise.createView() }, { binding: 7, resource: view(r.horizons) }, ...shadow,
-                { binding: 11, resource: view(r.openness) }, { binding: 12, resource: view(r.coarse) },
+                { binding: 11, resource: view(r.normals) }, { binding: 12, resource: view(r.stone) },
                 { binding: 13, resource: gpu.once(rockPicture).view }, { binding: 14, resource: gpu.once(rockPicture).sampler },
             ] }),
             computeGroups: [
                 device.createBindGroup({ layout: layout.groundCompute[0], entries: [
                     { binding: 0, resource: { buffer: r.jobs } }, { binding: 1, resource: view(r.cache) }, { binding: 2, resource: view(r.colour) }, { binding: 3, resource: view(r.snow) },
-                    { binding: 4, resource: view(r.horizons) }, { binding: 5, resource: { buffer: r.open } }, { binding: 6, resource: view(r.coarse) },
+                    { binding: 4, resource: view(r.horizons) }, { binding: 5, resource: { buffer: r.relief } }, { binding: 6, resource: view(r.stone) },
                 ] }),
                 device.createBindGroup({ layout: layout.groundCompute[1], entries: inputs }),
             ],
@@ -212,6 +209,7 @@ export class Ground {
             r.gpu.device.queue.writeTexture({ texture: r.rules }, packRulesOn(this.rules.regions, this.rules.vocabulary, this.pages.day), { bytesPerRow: SLOT.count * 16 }, [SLOT.count, rows]);
         }
         const work = this.pages.update(drawn, wanted, arrived, origins, eye, read);
+        // Jobs index the scratch layers directly. Uploads come first, then the remaining relief jobs.
         for (const { page, data, horizons } of work.uploads) this.jobs.push({ page, data, work: RELIEF | PARAMETERS | (horizons ? HORIZONS : 0) });
         for (const page of work.refreshes) this.jobs.push({ page, work: RELIEF });
         for (const page of work.horizons) this.jobs.push({ page, work: HORIZONS });
@@ -234,7 +232,6 @@ export class Ground {
             if (data) this.upload(r, slot, k, data);
         });
         r.gpu.device.queue.writeBuffer(r.jobs, 0, data);
-        encoder.clearBuffer(r.open, 0, jobs.length * PAGE * PAGE);
         const pass = encoder.beginComputePass({ label: 'ground', timestampWrites: timing?.() });
         pass.setPipeline(r.compute);
         pass.setBindGroup(0, r.computeGroups[0]);
@@ -245,7 +242,11 @@ export class Ground {
         pass.dispatchWorkgroups(HORIZON / HORIZON_LANES, HORIZON / HORIZON_LANES, HORIZON_LAYERS * jobs.length);
         pass.end();
         jobs.forEach(({ page, work }, k) => {
-            if (work & RELIEF) encoder.copyBufferToTexture({ buffer: r.open, offset: k * PAGE * PAGE, bytesPerRow: PAGE }, { texture: r.openness, origin: origin(page.slot) }, [PAGE, PAGE, 1]);
+            if (!(work & RELIEF)) return;
+            const offset = k * RELIEF_BYTES;
+            // The compute reads the cells it updates. rg8unorm is not a storage format in core WebGPU.
+            encoder.copyBufferToTexture({ buffer: r.relief, offset, bytesPerRow: PAGE * 4 }, { texture: r.cells, origin: origin(page.slot) }, [PAGE, PAGE, 1]);
+            encoder.copyBufferToTexture({ buffer: r.relief, offset: offset + CELL_BYTES, bytesPerRow: COARSE * 2 }, { texture: r.normals, origin: origin(page.slot, COARSE) }, [COARSE, COARSE, 1]);
         });
     }
 
@@ -289,7 +290,7 @@ export function groundPipelines(gpu: Gpu): Promise<GPUComputePipeline[]> {
 }
 
 /** Where a ground page lies: one of SIDE × SIDE tiles of a layer, as `in_page` in look.wgsl. */
-const origin = (slot: number): [number, number, number] => [PAGE * (slot % SIDE), PAGE * (Math.floor(slot / SIDE) % SIDE), Math.floor(slot / LAYER_PAGES)];
+const origin = (slot: number, size = PAGE): [number, number, number] => [size * (slot % SIDE), size * (Math.floor(slot / SIDE) % SIDE), Math.floor(slot / LAYER_PAGES)];
 
 /** The noise table of look.wgsl: one hash byte per texel, the same on every run. */
 function noiseTable(): Uint8Array<ArrayBuffer> {
