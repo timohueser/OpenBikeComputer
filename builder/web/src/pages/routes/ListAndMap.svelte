@@ -1,6 +1,6 @@
-<!-- The frame of a page with a list beside a map: the head with the title and its tabs, the list, the map in a frame, and
-     the card of the selected item over the map. On a phone the map is under the list, and the card is at the bottom of the
-     screen. A row and the lines of its row light together: under the pointer on either side, or when a key focuses the row. -->
+<!-- The frame of a page with a list beside a map: the head, the list, the map in a frame, and the card of the selected item
+     over the map. The tabs of the page are the title of the head, since the top bar names the page; a page with no tabs
+     shows its title there. On a phone the map is under the list, and the card is at the bottom of the screen. A row and the lines of its row light together: under the pointer on either side, or when a key focuses the row. -->
 <script lang="ts">
     import { tick, type Snippet } from 'svelte';
     import { on } from 'svelte/events';
@@ -31,7 +31,7 @@
         onview: (view: Box) => void;
         overlay?: MapOverlay;
         pick?: { text: string; onpick: (at: [number, number]) => void };
-        /** Beside the title, on the line under the head: folder tabs stand on it. */
+        /** `Tabs` with `title`: they stand for the title, which stays for a screen reader. */
         tabs?: Snippet;
         /** The keys at the end of the head: small ones (`obc-small`) when `small` is true. */
         actions?: Snippet<[small: boolean]>;
@@ -51,7 +51,7 @@
     const leave = (_node: Element): TransitionConfig => ({ duration: speed.openOut, easing: arrive, css: t => `opacity: ${t}; transform: translateY(${still() ? 0 : (1 - t) * 4}px)` });
 
     /** The height of the selected card, which covers the bottom of the map. */
-    // The phone layout of the styles: the keys share the row of the title, and only small ones leave it room.
+    // The phone layout of the styles: the keys have a row of their own, with small keys.
     const phone = new MediaQuery('max-width: 760px');
     let cardHeight = $state(0);
     /** The width of the buttons of the page on the map: the credits of the map end before them. */
@@ -137,7 +137,7 @@
 
 <div class="routes-page">
     <header>
-        <h1>{title}</h1>
+        <h1 class:away={tabs}>{title}</h1>
         {#if tabs}<div class="tabs">{@render tabs()}</div>{/if}
         {#if actions}<nav class="buttons" aria-label={title}>{@render actions(phone.current)}</nav>{/if}
     </header>
@@ -171,26 +171,40 @@
         flex-direction: column;
         height: 100%;
     }
-    /* The head is on the page; the tabs stand on its line. */
+    /* The head is on the page. Its texts stand on one line: on the last baseline, since the first baseline of a key with
+       an icon is the bottom of the icon. The title or the tabs reach down to the line of the head. */
     header {
         display: flex;
         flex: none;
-        align-items: flex-end;
+        align-items: center;
+        align-items: last baseline;
         gap: 20px;
-        padding: 14px 24px 0;
+        padding: 0 24px;
         border-bottom: 1px solid var(--line);
     }
-    h1 {
+    /* A title is as an open tab, so the head has one form with tabs and with none. */
+    h1, .tabs {
         margin: 0;
-        padding-bottom: 10px;
-        font: 800 26px/1.45 var(--sans);
+        font: 800 24px/1 var(--sans);
         letter-spacing: -.01em;
+    }
+    h1, .tabs :global([role="tab"]) {
+        padding: 16px 0 22px;
+    }
+    h1.away {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        border: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
     }
     .buttons {
         display: flex;
         gap: 8px;
         margin-left: auto;
-        padding-bottom: 9px;
     }
     .body {
         display: flex;
@@ -257,9 +271,11 @@
         header {
             padding-top: 4px;
         }
-        h1 {
-            padding-bottom: 6px;
+        h1, .tabs {
             font-size: 20px;
+        }
+        h1, .tabs :global([role="tab"]) {
+            padding-block: 4px 17px;
         }
         .body {
             gap: 6px;
@@ -276,20 +292,30 @@
         .routes-page {
             height: auto;
         }
-        /* The title and the keys share the first row, so the tabs stand on the line under them. In a window too narrow
-           for both, the keys go to a row of their own, at its start. */
+        /* The title or the tabs have the first row and the line of the head. The keys are under the line, on the page,
+           on either tab in the same place. The words are smaller in a narrow window, so that long counts have room. */
         header {
             flex-wrap: wrap;
-            justify-content: space-between;
-            gap: 0 12px;
-            padding: 12px 16px 0;
+            gap: 0;
+            padding: 0;
+            border-bottom: 0;
+        }
+        h1, .tabs {
+            box-sizing: border-box;
+            width: 100%;
+            padding-inline: 16px;
+            border-bottom: 1px solid var(--line);
+            font-size: clamp(20px, 6.2vw, 24px);
+        }
+        h1, .tabs :global([role="tab"]) {
+            padding-block: 14px;
         }
         .buttons {
-            margin-left: 0;
-        }
-        .tabs {
-            order: 1;
-            flex-basis: 100%;
+            box-sizing: border-box;
+            width: 100%;
+            margin: 0;
+            padding: 12px 16px 0;
+            background: var(--panel);
         }
         .body {
             padding: 12px 16px;

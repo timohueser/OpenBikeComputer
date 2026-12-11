@@ -64,6 +64,17 @@ it('tabs show the chosen tab, and an arrow key chooses and focuses the next one,
     expect(document.activeElement).toBe(tabs()[0]);
 });
 
+it('tabs as a title stay tabs, and a count that has not come shows no figure', () => {
+    const props = $state({ title: true, label: 'Planned or recorded', value: 'planned', onChange: () => {},
+        options: [{ value: 'planned', label: 'Planned', count: undefined as number | undefined }, { value: 'ridden', label: 'Recorded', count: 128 }] });
+    shown = mount(Tabs, { target: document.body, props });
+    const tabs = () => [...document.querySelectorAll('[role="tablist"] [role="tab"]')].map(tab => [tab.textContent?.trim(), tab.getAttribute('aria-selected')]);
+    expect(tabs()).toEqual([['Planned', 'true'], ['Recorded 128', 'false']]);
+    props.options[0].count = 1400;
+    flushSync();
+    expect(tabs()[0]).toEqual(['Planned 1,400', 'true']);
+});
+
 it('an arrow key steps past an option that is off', () => {
     const props = $state({ label: 'Kind', value: 'ride', options: [{ value: 'ride', label: 'Ride' }, { value: 'route', label: 'Planned route', disabled: true }, { value: 'photo', label: 'Photo' }],
         onChange: (value: string) => { props.value = value; } });

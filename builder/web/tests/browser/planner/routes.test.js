@@ -39,6 +39,8 @@ test('the Routes page lists the routes, filters them with a chip, shows the sele
   await page.goto('/planner.html#/routes');
   const list = page.locator('ul').filter({ hasText: 'Lake test' });
   await expect(page.getByRole('tab', { name: 'Planned 3' })).toHaveAttribute('aria-selected', 'true');
+  // The tabs stand for the title, which stays for a screen reader.
+  await expect(page.getByRole('heading', { name: 'Routes', level: 1 })).toBeAttached();
   await expect(list.getByRole('button')).toHaveText([/Lake test.*Waits/, /Start → Finish 150\skm 400\sm up 3 days Touring bike Changed/, /Route that cannot be read/]);
 
   await list.getByRole('button', { name: 'Route that cannot be read' }).click();
@@ -122,7 +124,7 @@ const LAYOUT = {
   1024: { header: [0, 56, 1024, 63], chips: [24, 187, 400, 32], rows: [[14, 225, 420, 104], [14, 329, 420, 105], [14, 434, 420, 105]],
     card: [453, 829, 534, 213], picture: [464, 840, 179, 119], text: [659, 840, 317, 47], figures: [659, 898, 317, 20], profile: [464, 975, 512, 56],
     buttons: [659, 927, 317, 38] },
-  390: { header: [0, 56, 390, 94], chips: [16, 214, 358, 68], rows: [[6, 288, 378, 104], [6, 392, 378, 105], [6, 497, 378, 105]],
+  390: { header: [0, 56, 390, 97], chips: [16, 217, 358, 68], rows: [[6, 291, 378, 104], [6, 395, 378, 105], [6, 500, 378, 105]],
     card: [12, 612, 366, 220], picture: [23, 623, 120, 80], text: [159, 623, 208, 43], figures: [159, 681, 208, 20], profile: [23, 765, 344, 56],
     buttons: [23, 715, 303, 38] },
 };
