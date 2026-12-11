@@ -1,10 +1,49 @@
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { decodeFeatures } from '../stream/features';
+import { metresPerUnit, worldPoint } from '../terrain/bins';
 import { OWNER, size, type Node } from '../terrain/lod';
 import type { Stamps } from '../terrain/stamps';
-import type { NodeMeshes } from './node';
+import { FLOOR, floorsOf, type NodeMeshes } from './node';
 import { Structures } from './structures';
 
 describe('the structures', () => {
+    it('follows the Engelberg footway floor through the portal and its short uphill chords in both directions', () => {
+        const tile = { level: 13, x: 4287, y: 2887 };
+        const bytes = readFileSync(new URL('../../../../tests/browser/trailview/fixture/features/13/4287/2887.bin', import.meta.url));
+        const list = decodeFeatures(bytes[0] === 31 ? gunzipSync(bytes) : bytes);
+        const [x, y] = worldPoint(tile, [2823, 4095], 0), side = size(OWNER);
+        const node = { level: OWNER, x: Math.floor(x / side), y: Math.floor(y / side) };
+        const floors = floorsOf(list, tile, node)!, neighbour = floorsOf(list, tile, { ...node, y: node.y + 1 });
+        const structures = new Structures({ known: (n: Node) => ({ floors: n.y === node.y ? floors : neighbour }) } as unknown as Stamps);
+        // The frame is 20 cm north of the owner boundary. Walk from the approach through both bends.
+        const start = floors.findIndex((v, k) => k % FLOOR === 0 && v === x && floors[k + 1] === y);
+        expect(start).toBeGreaterThanOrEqual(0);
+        const steps: [number, number, number, boolean?][] = [], unit = metresPerUnit(y);
+        // The last 8.9 m of path fall into the rising bore at an angle. Use that grade as the ground probe.
+        for (let j = 20; j > 0; j--) {
+            const t = j / 20;
+            steps.push([x + 7.66 * t / unit, y + 4.49 * t / unit, 1039.14 + 1.75 * t, true]);
+        }
+        for (let k = 0; k < 8; k++) {
+            const [ax, ay, bx, by, za, zb] = floors.subarray(start + k * FLOOR);
+            const n = Math.ceil(Math.hypot(bx - ax, by - ay) * metresPerUnit(ay) / 0.1);
+            for (let j = 0; j <= n; j++) {
+                const t = j / n;
+                steps.push([ax + t * (bx - ax), ay + t * (by - ay), za + t * (zb - za)]);
+            }
+        }
+        let feet = steps[0][2];
+        for (const [east, south, height, outside] of [...steps, ...steps.reverse()]) {
+            const ground = outside ? height : height + 4;
+            const z = structures.floor(east, south, feet - 1, feet + 1, ground) ?? ground;
+            expect(Math.abs(z - feet)).toBeLessThan(0.2);
+            if (!outside) expect(z).toBeCloseTo(height, 4);
+            feet = z;
+        }
+    });
+
     it('give the pools the meshes of the nearest owner first, whatever node the terrain draws first', () => {
         const meshes = new Map<number, NodeMeshes>(), side = size(OWNER);
         const stamps = {

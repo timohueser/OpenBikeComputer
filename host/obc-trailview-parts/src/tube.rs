@@ -3,7 +3,9 @@
 
 use std::collections::HashMap;
 
-use crate::mesh::{flagged, flat, left_of, outline, turned_run, Builder, Corner, Paint, Station, BORE, LAMP, PAINT};
+use crate::mesh::{
+    flagged, flat, left_of, outline, turned_run, Builder, Corner, Paint, Station, BORE, INSIDE, LAMP, PAINT, PLAIN,
+};
 use crate::{built, metres_per_unit, Bore, Chord, End, Lane, Mouth, Part, Rules, Section};
 
 /// The openings of a head lie on one frame line within this: the bake leaves an opening this little past the line
@@ -783,7 +785,9 @@ pub fn inside<L: Fn([f64; 3]) -> f64>(b: &mut Builder<L>, net: &Net, c: usize) {
     let (d, length) = direction(chord);
     let lift = design.lift_m;
     let sp = chord.height.map(|h| spring(net, chord.section, h));
-    let bore = |colour: u32| flagged(colour, BORE);
+    let cast = chord.section == Section::Box;
+    let passage = cast && chord.lanes.iter().all(|lane| net.lane_bore(lane) == Bore::Rock);
+    let bore = |colour: u32| flagged(colour, if passage { BORE | INSIDE } else { BORE });
     let across = |c: Corner| s.mix(&t, 0.5).out(c);
     // A strip between corners of the floor at a and at b.
     let floor_strip = |b: &mut Builder<L>, (qa, qz): (&[Corner], &[Corner]), colour: u32, out: [f64; 3]| {
@@ -792,7 +796,6 @@ pub fn inside<L: Fn([f64; 3]) -> f64>(b: &mut Builder<L>, net: &Net, c: usize) {
         b.strip_at((&pa, qa), (&pz, qz), colour, out);
     };
     // A box section is cast: its rock bore is lined.
-    let cast = chord.section == Section::Box;
     let (wall, vault) = match net.bore(chord) {
         Bore::Road => (inside.tiles, inside.arch_lining),
         Bore::Track => (inside.lining, inside.lining),
@@ -880,19 +883,31 @@ pub fn inside<L: Fn([f64; 3]) -> f64>(b: &mut Builder<L>, net: &Net, c: usize) {
             for w in side.windows(2) {
                 corners.extend_from_slice(&rings[k].wall_run(w[0], w[1])[1..]);
             }
-            let points: Vec<[f64; 3]> = (corners.iter().enumerate())
-                .map(|(i, &q)| if i == 0 { rings[k].floor(q) } else { rings[k].ring.at(q) })
-                .collect();
-            (corners, points)
+            let mut vertices = Vec::with_capacity(corners.len());
+            for (i, &q) in corners.iter().enumerate() {
+                let p = if i == 0 { rings[k].floor(q) } else { rings[k].ring.at(q) };
+                // A passage wall uses the road paint fields for its formwork, in metres up and along.
+                let paint = if passage {
+                    Paint {
+                        across: q[1] - foot[k],
+                        half: sp[k] - foot[k],
+                        sleepers: chord.lanes[0].along + k as f64 * length,
+                    }
+                } else {
+                    PLAIN
+                };
+                vertices.push(b.vertex(p, bore(wall), paint));
+            }
+            (corners, vertices)
         });
-        b.strip_at((&sides[0].1, &sides[0].0), (&sides[1].1, &sides[1].0), bore(wall), to_middle(j));
+        b.strip_of((&sides[0].1, &sides[0].0), (&sides[1].1, &sides[1].0), to_middle(j));
     }
     for j in 1..n - 2 {
         let [qa, qz] = [0, 1].map(|k| rings[k].top_run(outlines[k][j], outlines[k][j + 1]));
         b.strip((&s, &qa), (&t, &qz), bore(vault), to_middle(j));
     }
     for (k, o) in outlines.iter().enumerate() {
-        step(b, net, c, k, o, vault);
+        step(b, net, c, k, o, bore(vault));
     }
     // At an opening (not a closed end), the front of the floor goes down to the sill, `lift_m` under the room's floor.
     // Each side of a piece has a corner at the top of each piece beside it, which is the corner of a face there.
@@ -949,7 +964,7 @@ fn step<L: Fn([f64; 3]) -> f64>(b: &mut Builder<L>, net: &Net, c: usize, k: usiz
     let (d, _) = direction(chord);
     let into = flat(if k == 0 { d } else { [-d[0], -d[1]] });
     for j in 1..o.len() - 2 {
-        b.strip((&r, &o[j..j + 2]), (&r, &low[j..j + 2]), flagged(colour, BORE), into);
+        b.strip((&r, &o[j..j + 2]), (&r, &low[j..j + 2]), colour, into);
     }
 }
 

@@ -166,16 +166,32 @@ export class Structures {
      * The highest floor of a deck or a tunnel at world point x, y between heights `low` and `high`, where
      * its node's floors are known.
      */
-    floor(x: number, y: number, low: number, high: number): number | undefined {
+    floor(x: number, y: number, low: number, high: number, ground?: number): number | undefined {
         const side = 2 ** (30 - OWNER), floors = this.stamps.known({ level: OWNER, x: Math.floor(x / side), y: Math.floor(y / side) })?.floors;
         if (!floors) return undefined;
-        let best: number | undefined;
+        // A chord under the eye takes priority over an extension of a neighbouring chord.
+        // At a crossing, compare heights only within the requested level.
+        const unit = metresPerUnit(y);
+        let best: number | undefined, nearest = REACH_M;
         for (let i = 0; i < floors.length; i += FLOOR) {
-            const [ax, ay, bx, by, za, zb, half] = floors.subarray(i, i + FLOOR), dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1;
-            const t = ((x - ax) * dx + (y - ay) * dy) / l2, past = REACH_M / metresPerUnit(y) / Math.sqrt(l2);
-            if (t < -past || t > 1 + past || Math.abs((x - ax) * dy - (y - ay) * dx) / Math.sqrt(l2) * metresPerUnit(y) > half) continue;
-            const z = za + (zb - za) * t;
-            if (z >= low && z <= high && (best === undefined || z > best)) best = z;
+            const [ax, ay, bx, by, za, zb, half] = floors.subarray(i, i + FLOOR), dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+            if (!l2) continue;
+            const length = Math.sqrt(l2), t = ((x - ax) * dx + (y - ay) * dy) / l2;
+            const past = Math.max(-t, t - 1, 0) * length * unit;
+            if (past > nearest) continue;
+            const across = Math.abs((x - ax) * dy - (y - ay) * dx) * unit / length;
+            if (half <= 0 || across > half) continue;
+            // The approach can turn and reverse grade right at the sill. Blend the end height into
+            // the probe over the reach, tapering to zero reach at the sides of the opening.
+            let z = za + (zb - za) * Math.max(0, Math.min(1, t));
+            if (z < low || z > high) continue;
+            if (past > 0 && ground !== undefined && ground >= low && ground <= high) {
+                const u = Math.min(1, past / (REACH_M * (1 - across / half)));
+                z += (ground - z) * u * u * (3 - 2 * u);
+            }
+            if (past === nearest && best !== undefined && z <= best) continue;
+            best = z;
+            nearest = past;
         }
         return best;
     }
