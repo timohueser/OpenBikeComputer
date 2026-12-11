@@ -1,8 +1,8 @@
 import type { Gpu } from '../gpu/device';
 import { wgsl } from '../gpu/wgsl';
 
-/** The side in texels of the rock picture, as SIDE of picture-make.wgsl, and its layers: the map plane's and one per habit. */
-const SIDE = 512, LAYERS = 7;
+/** The side in texels of the rock picture, as SIDE of picture-make.wgsl, and its layers: the map plane's, one per habit and the sward's. */
+const SIDE = 512, LAYERS = 8;
 
 /**
  * The rock picture (picture-make.wgsl) and its sampler, one per device: the ground's bind group holds them
