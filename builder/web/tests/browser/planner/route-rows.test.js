@@ -99,13 +99,13 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
   const elevation = await lanes.locator('.lane').nth(1).boundingBox();
   // Day 2 starts at the night, at 7.6 km: a quarter of its width is 9.5 km from the start.
   await page.mouse.move(elevation.x + elevation.width * 0.25, elevation.y + elevation.height / 2);
-  await expect(lanes.locator('.chip')).toContainText('9.5 km');
+  await expect(page.locator('.rows .chip')).toContainText('9.5 km');
 
   await page.getByRole('radio', { name: 'Both days' }).click();
   const mark = page.locator('.route-map-mark');
   await page.mouse.move(elevation.x + elevation.width * 0.25, elevation.y + elevation.height / 2);
   await expect(mark).toBeVisible();
-  await expect(lanes.locator('.chip')).toContainText('3.8 km');
+  await expect(page.locator('.rows .chip')).toContainText('3.8 km');
   const first = await mark.boundingBox();
   await page.mouse.move(elevation.x + elevation.width * 0.75, elevation.y + elevation.height / 2);
   await expect.poll(async () => (await mark.boundingBox()).x).toBeGreaterThan(first.x + 20);
@@ -131,7 +131,10 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
   };
   await drag(0.4, 0.6);
   await expect(part).toContainText('km 6.1 to km 9.1 · 3.0 km');
-  await expect(lanes.locator('.pale')).toHaveCount(2);
+  await expect(lanes.locator('.selection .handle')).toHaveCount(2);
+  // A drag from an end of the part moves that end and keeps the other.
+  await drag(0.6, 0.8);
+  await expect(part).toContainText(/^km\s6\.1 to km\s12\.\d/);
   await page.keyboard.press('Escape');
   await expect(part).toHaveCount(0);
   await drag(0.4, 0.6);
@@ -150,16 +153,16 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
 
   // A click on the climb in the profile and a click on it in the left card give the same part.
   await page.mouse.click(elevation.x + elevation.width * 0.1, elevation.y + elevation.height / 2);
-  await expect(page.getByRole('button', { name: '‹ Climbs' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Climbs', exact: true })).toBeVisible();
   await expect(page.locator('.facts dl > div').filter({ hasText: 'Steepest' })).toContainText('5 %');
-  const climb = await part.textContent();
+  const climb = await part.locator('.text').textContent();
   expect(climb).toMatch(/^km\s0.0 to km\s3.8 · 3.8\skm · 200\sm up/);
   // The map fits the climb: the pins beyond it leave the map.
   await expect(mapPins.locator('button')).toHaveText(['1']);
-  await page.getByRole('button', { name: '‹ Climbs' }).click();
+  await page.getByRole('button', { name: 'Climbs', exact: true }).click();
   await expect(part).toHaveCount(0);
   await page.locator('.facts .climb button').first().click();
-  await expect(part).toHaveText(climb);
+  await expect(part.locator('.text')).toHaveText(climb);
   // While a part is selected, a climb under the pointer does not light up, and a click on it only clears the part.
   await drag(0.4, 0.6);
   await page.mouse.move(elevation.x + elevation.width * 0.1, elevation.y + elevation.height / 2);
@@ -169,22 +172,24 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
   await expect(lanes.locator('.lit')).not.toHaveCount(0);
   await page.mouse.move(0, 0);
 
-  // The keys: an arrow moves the pointer, Shift with an arrow grows a part, Enter clears it, then Enter selects the
-  // climb at the pointer.
-  await page.getByRole('slider', { name: 'Profile' }).focus();
+  // The keys: an arrow moves the pointer, Shift with an arrow grows a part, which describes the profile, Enter clears
+  // it, then Enter selects the climb at the pointer.
+  const slider = page.getByRole('slider', { name: 'Profile' });
+  await slider.focus();
   await page.keyboard.press('ArrowRight');
-  await expect(lanes.locator('.chip')).toContainText(/^15\d\sm/);
+  await expect(page.locator('.rows .chip')).toContainText(/^15\d\sm/);
   for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight');
   await expect(part).toContainText('km 0.2 to km 0.9');
+  await expect(slider).toHaveAccessibleDescription(/^km\s0\.2\sto\skm\s0\.9\s·/);
   await page.keyboard.press('Enter');
   await expect(part).toHaveCount(0);
   await page.keyboard.press('Enter');
-  await expect(part).toHaveText(climb);
+  await expect(part.locator('.text')).toHaveText(climb);
 
   // Another day clears the part.
   await page.getByRole('radio', { name: 'Day 2' }).click();
   await expect(part).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '‹ Climbs' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Climbs', exact: true })).toHaveCount(0);
   await page.getByRole('radio', { name: 'Both days' }).click();
 
   // In a low window the page does not scroll as a whole, and the whole Places menu is in view, over the card.
@@ -307,6 +312,7 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
   await page.keyboard.press('Escape');
   await expect(mapPins.locator('.route-pin-label')).toHaveCount(0);
   await expect(popup).toHaveCount(1);
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('button', { name: 'Rename' }).click();
   await page.getByRole('textbox', { name: 'Route name' }).focus();
   await page.keyboard.press('Escape');

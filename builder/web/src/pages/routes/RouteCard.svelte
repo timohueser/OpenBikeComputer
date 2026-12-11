@@ -5,7 +5,7 @@
     import type { Snippet } from 'svelte';
     import type { Summary } from '../../lib/library/records';
     import Icon from '../../lib/ui/Icon.svelte';
-    import { split, type Figure } from './figure';
+    import { split, type Figure } from '../../lib/ui/figure';
     import MiniProfile from './MiniProfile.svelte';
 
     let { name, href, onopen, icon, meta, figures = [], profile, state, failure, picture, mark, more, buttons, onclose }: {

@@ -4,7 +4,7 @@
 <script module lang="ts">
     import { gradeName, type CatalogRecord } from '../../lib/planner/signed-routes';
     import { formatDistance, formatHeight } from '../../lib/settings/format';
-    import type { Figure } from '../routes/figure';
+    import type { Figure } from '../../lib/ui/figure';
 
     type About = Pick<CatalogRecord, 'kind' | 'rank' | 'hardest' | 'length_m' | 'ascent_m'>;
 

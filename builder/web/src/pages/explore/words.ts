@@ -1,10 +1,9 @@
 /** The words of the day-hike search: the names of the wishes, shapes, grades and orders, the figures of a row, how a row
  * is reached and the changes that help an empty list. */
 import { gradeName, type CatalogFacts, type FactsPlace } from '../../lib/planner/signed-routes';
-import { clock } from '../../lib/planner/editor';
 import { distanceIn, formatDistance, formatHeight } from '../../lib/settings/format';
 import { settings } from '../../lib/settings/settings.svelte';
-import type { Figure } from '../routes/figure';
+import { hours, type Figure } from '../../lib/ui/figure';
 import { rangeText } from '../routes/filter';
 import { WISHES, type Query, type Row, type Shape, type Sort, type Suggestion, type Way, type Wish } from './search';
 
@@ -60,7 +59,7 @@ export function hikeFigures(row: Row): Figure[] {
     const lift = row.shape === 'liftDown' || row.shape === 'liftUp';
     return [{ text: formatDistance(row.length_m), label: 'Distance' }, { text: formatHeight(row.ascent_m), label: 'Climb', climb: true },
         ...lift ? [{ text: formatHeight(row.descent_m), label: 'Descent', descent: true }] : [],
-        ...row.moving_s === undefined ? [] : [{ text: `${clock(row.moving_s / 3600)}\u00a0h`, label: 'Walking' }]];
+        ...row.moving_s === undefined ? [] : [{ text: hours(row.moving_s), label: 'Walking' }]];
 }
 
 /** "T3", the hardest grade of a row, or undefined for a route with no grade. */

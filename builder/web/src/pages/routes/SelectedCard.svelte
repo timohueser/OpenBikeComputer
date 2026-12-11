@@ -3,7 +3,7 @@
 <script lang="ts">
     import Cover from '../../lib/covers/Cover.svelte';
     import type { Library } from '../../lib/library/store';
-    import { clock } from '../../lib/planner/editor';
+    import { hours } from '../../lib/ui/figure';
     import { ridingProfiles } from '../../lib/planner/riding-profiles';
     import { ROUTES } from '../../lib/routes';
     import { formatDistance, formatHeight } from '../../lib/settings/format';
@@ -44,7 +44,7 @@
         : item.summary ? [item.summary.days > 1 && `${item.summary.days} days`, runs > 0 && (runs === 1 ? 'ridden once' : `ridden ${runs} times`)] : []]);
     const figures = $derived(summary ? [{ text: formatDistance(summary.lengthM), label: 'Distance' },
         { text: formatHeight(summary.climbM), label: 'Climb', climb: true },
-        ...'movingS' in summary ? [{ text: `${clock(summary.movingS / 3600)}\u00a0h`, label: 'Time moving' }] : []] : []);
+        ...'movingS' in summary ? [{ text: hours(summary.movingS), label: 'Time moving' }] : []] : []);
 
     async function act(work: () => Promise<unknown>) {
         failure = '';

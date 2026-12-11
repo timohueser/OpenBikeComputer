@@ -1,18 +1,54 @@
 <script lang="ts">
-    /** The numbers of a selected part of the route, with Clear. */
-    let { text, onclear }: { text: string; onclear: () => void } = $props();
+    import type { Snippet } from 'svelte';
+
+    /** A selected part of a line: its numbers as `text` or as `figures`, the key that clears the part and the `keys`
+     * after it. With `row`, it is a row of its own under the lines, on the paper, with the tag "Selected"; without, a
+     * line of text in the head of the planner's profile. The numbers have the `id`, so that the line can name them as
+     * its description. */
+    let { text, figures, clear = 'Clear', onclear, keys, row = false, id }: {
+        text?: string;
+        figures?: Snippet;
+        /** The name of the key that clears the part, such as "Whole ride". */
+        clear?: string;
+        onclear: () => void;
+        keys?: Snippet;
+        row?: boolean;
+        id?: string;
+    } = $props();
 </script>
 
-<p class="part">{text}<button type="button" class="clear" onclick={onclear}>Clear</button></p>
+<!-- On one line: a space between the parts would show in the text of the part. -->
+<div class="part" class:row>{#if row}<span class="obc-tag">Selected</span>{/if}<div {id} class="numbers">{#if figures}{@render figures()}{:else}<span class="text">{text}</span>{/if}</div><span class="keys"><button type="button" class={row ? 'obc-key obc-small' : 'clear'} onclick={onclear}>{clear}</button>{@render keys?.()}</span></div>
 
 <style>
     .part {
         display: flex;
         align-items: baseline;
         gap: 10px;
-        margin: 0 0 0 4px;
+        margin-left: 4px;
+    }
+    .row {
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 16px;
+        margin: 0;
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-frame);
+        background: var(--parchment);
+    }
+    /* The numbers lay out as items of the part. */
+    .numbers {
+        display: contents;
+    }
+    .text {
         font-size: 13px;
         font-variant-numeric: tabular-nums;
+    }
+    .row .keys {
+        display: flex;
+        gap: 8px;
+        margin-left: auto;
     }
     .clear {
         padding: 0;
@@ -21,6 +57,7 @@
         color: var(--ink-soft);
         font-size: 13px;
         text-decoration: underline;
+        transition: color var(--tint) var(--arrive);
     }
     .clear:hover {
         color: var(--ink);
