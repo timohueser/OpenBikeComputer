@@ -36,6 +36,28 @@ async function ground(snow?: () => Promise<unknown>) {
 describe('the snow of the ground', () => {
     afterEach(() => (vi.unstubAllGlobals(), vi.restoreAllMocks()));
 
+    it('opens only the dates in use and reports their credits as soon as they open', async () => {
+        vi.stubGlobal('Worker', FakeWorker);
+        opens.clear();
+        opens.set('ground', async () => source(undefined, { trailview_format: 3 }));
+        const layers: Record<string, string> = { 'trailview-ground': 'ground' };
+        for (const q of ['q1', 'q2', 'q3', 'q4']) {
+            layers['trailview-colour-' + q] = q;
+            opens.set(q, vi.fn(async () => source(undefined, { trailview_format: 2, attribution: q })));
+        }
+        const view = (await GroundSource.open({ trailview_rules: 'rules', layers } as unknown as PlannerConfig, BUDGETS.desktop.caps))!;
+        expect(view.attribution).toEqual(['q1']);
+        const changed = view.onAttribution = vi.fn();
+        const pages = (q: [number, number]) => view.pages(5, 3, 4, q, { weight: 0, band: 10 }, 0);
+        const loaded = await Promise.all([pages([2, 3]), pages([2, 3])]);
+        expect(loaded.every(p => p.complete)).toBe(true);
+        expect(opens.get('q2')).not.toHaveBeenCalled();
+        expect(opens.get('q3')).toHaveBeenCalledTimes(1);
+        expect(changed).toHaveBeenCalledTimes(2);
+        await pages([0, 1]);
+        expect(view.attribution.sort()).toEqual(['q1', 'q2', 'q3', 'q4']);
+    });
+
     it('reads the snow tile of a ground tile once for dates in different bands', async () => {
         const get = vi.fn(async () => new Uint8Array(512 * 512));
         const pages = await ground(async () => source(get, { snow_format: 1 }));

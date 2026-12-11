@@ -189,7 +189,8 @@
             drawRoute();
             view = started.view;
             started.onView = (next) => view = next;
-            credits = creditsWith([...started.attribution, ...routeCredits]);
+            started.onAttribution = () => credits = creditsWith([...started.attribution, ...routeCredits]);
+            started.onAttribution();
             if (await chunk.viewSettled(started, abort.signal)) await swing(started.view.heading);
             else if (!abort.signal.aborted) fail('TrailView could not load this place. Close the window and try again.');
         })().catch((error: unknown) => {

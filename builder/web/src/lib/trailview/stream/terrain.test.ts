@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Source } from '../../planner/layers/archive';
+import { FakeCaches } from '../../../../test-support/fake-caches';
 import { FORMAT } from './features';
 import { zxyToTileId } from 'pmtiles';
 import { featureTiles, fineTerrain, releaseTiles } from './terrain';
@@ -74,6 +75,41 @@ describe('the stored terrain of a release', () => {
         expect(await tiles(13, 4224, 2880)).toBeUndefined();
         expect(fetched).toEqual([`${RELEASE}/public/grid.json`, `${RELEASE}/public/maps/tiles/terrain/13/7-66-45.json`,
             `https://maps.test/objects/${'c'.repeat(64)}`, `https://maps.test/objects/${'d'.repeat(64)}`]);
+    });
+
+    it('shares in-flight ranges and reuses an immutable pack across releases, including sparse tiles', async () => {
+        const cache = new FakeCaches();
+        vi.stubGlobal('caches', cache);
+        const pack = archive([[zxyToTileId(13, 4283, 2882)]]);
+        let ranges = 0, hash = 'a'.repeat(64), truncated = false;
+        vi.stubGlobal('fetch', async (url: URL | string, init?: RequestInit) => {
+            const range = /bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('range') ?? '');
+            if (range) {
+                ranges++;
+                if (truncated && +range[1] > 0) return new Response(null, { status: 204 });
+                return new Response(pack.bytes.slice(+range[1], +range[2] + 1), { status: 206 });
+            }
+            if (String(url).endsWith('/grid.json')) return Response.json({ format: 4 });
+            return Response.json({ '9-267-180.pmtiles': { sha256: hash, encoding: 'identity' } });
+        });
+        const fetch = releaseTiles(config);
+        const [one, two] = await Promise.all([fetch(13, 4283, 2882), fetch(13, 4283, 2882)]);
+        expect(one).not.toBe(two);
+        expect(new Uint8Array(two!)).toEqual(new Uint8Array([0]));
+        expect(await fetch(13, 4284, 2882)).toBeUndefined();
+        expect(ranges).toBe(3);
+        await vi.waitFor(() => expect([...cache.caches.values()][0].size).toBeGreaterThanOrEqual(2));
+        const other = releaseTiles({ ...config, manifest: 'https://maps.test/releases/def/release.json' });
+        expect(await other(13, 4283, 2882)).toEqual(one);
+        expect(await other(13, 4284, 2882)).toBeUndefined();
+        expect(ranges).toBe(3);
+        hash = 'b'.repeat(64);
+        const retry = releaseTiles(config);
+        truncated = true;
+        await expect(retry(13, 4283, 2882)).rejects.toThrow('Incomplete range');
+        truncated = false;
+        expect(await retry(13, 4283, 2882)).toEqual(one);
+        expect(ranges).toBe(8);
     });
 
     it('answers whether a national model holds the ground at a coordinate from the directories of the pack, with no tile', async () => {
