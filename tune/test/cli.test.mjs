@@ -80,7 +80,7 @@ test('the dispatcher fills its slots, and rests after a session that ends withou
         const works = ['node', '-e', `fetch('${hub.origin}/api/units/{unit}/block', { method: 'POST', headers: { authorization: 'Basic ${btoa('x:agent')}' }, body: JSON.stringify({ by: process.env.OBC_TUNE_BY, reason: '{prompt} ' + process.env.OBC_TUNE_TARGET }) })`];
         let clock = 0;
         const dirs = [];
-        const { tick, running } = dispatcher({ slots: 2, places: placesOf('local=http://127.0.0.1:8710/planner/catalog.json tune-2=http://127.0.0.1:8720/planner/catalog.json'), agents: { claude: { run: ['node', '-e', '0'] }, 'astra-high': { run: works } }, now: () => clock, worktree: unit => (dirs.push(unit), folder()) });
+        const { tick, running } = dispatcher({ slots: 2, places: placesOf('tune-1=http://127.0.0.1:8720/planner/catalog.json tune-2=http://127.0.0.1:8730/planner/catalog.json'), agents: { claude: { run: ['node', '-e', '0'] }, 'astra-high': { run: works } }, now: () => clock, worktree: unit => (dirs.push(unit), folder()) });
         /** One round of the dispatcher at `minutes`, then the end of each session that it started. */
         const round = async minutes => {
             clock = minutes * 60_000;

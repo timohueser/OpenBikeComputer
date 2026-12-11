@@ -47,7 +47,6 @@ const SNAPSHOT: &str = "2026-07-28";
 const ARTICLE_LICENSE: &str = "https://creativecommons.org/licenses/by-sa/4.0/";
 const PHOTO_LICENSE: &str = "https://creativecommons.org/licenses/by/2.0/";
 const BUILD_AT: &str = "2026-08-01T00:00:00Z";
-const BASE_URL: &str = "https://maps.example/cells";
 
 /// A three-level ladder with no simplification, and a `_meta` block so the bakery can load it as
 /// the schema: the config every cell in these tests is cut with.
@@ -436,8 +435,7 @@ impl Fixture {
 
     /// Generate the catalog into the tree, as the CLI does after a bake.
     fn catalog(&self) -> obc_pack::catalog::GeneratedCatalog {
-        let opts = obc_pack::catalog::CatalogOptions::new(BASE_URL);
-        let generated = obc_pack::catalog::generate(&self.tree, &opts).expect("the cell tree generates a catalog");
+        let generated = obc_pack::catalog::generate(&self.tree).expect("the cell tree generates a catalog");
         obc_pack::catalog::write_all_atomic(&self.tree, &generated).expect("write");
         generated
     }
@@ -530,7 +528,6 @@ fn the_landmark_class_is_published_credited_and_verified() {
     let artifact = &landmarks.artifacts[0];
     assert_eq!((artifact.region_id.as_str(), artifact.records, artifact.photos), ("europe/west", 1, 1));
     assert_eq!(artifact.licenses, vec![ARTICLE_LICENSE.to_string(), PHOTO_LICENSE.to_string()]);
-    assert_eq!(artifact.url, format!("{BASE_URL}/landmarks/europe/west/content.json"));
     assert_eq!(artifact.languages, ["en", "de", "fr", "es"]);
 
     // The licence obligation reaches the document a person reads.
@@ -542,9 +539,9 @@ fn the_landmark_class_is_published_credited_and_verified() {
     let keys: Vec<String> =
         obc_bake::publish::plan(&f.tree, &generated).expect("plan").into_iter().map(|o| o.key).collect();
     for want in [
-        "landmarks/europe/west/content.json",
-        "landmarks/europe/west/landmarks.json",
-        "landmarks/europe/west/Q1.rgb222",
+        "cell-catalog/landmarks/europe/west/content.json",
+        "cell-catalog/landmarks/europe/west/landmarks.json",
+        "cell-catalog/landmarks/europe/west/Q1.rgb222",
     ] {
         assert!(keys.contains(&want.to_string()), "{want} is not in the plan: {keys:?}");
     }
@@ -565,8 +562,7 @@ fn the_landmark_class_is_published_credited_and_verified() {
     // A published artifact must say what it was compiled from, although a cut reads a directory
     // that does not.
     std::fs::remove_file(&declaration).unwrap();
-    let opts = obc_pack::catalog::CatalogOptions::new(BASE_URL);
-    let error = obc_pack::catalog::generate(&f.tree, &opts).expect_err("no declaration, no publication");
+    let error = obc_pack::catalog::generate(&f.tree).expect_err("no declaration, no publication");
     assert!(error.contains("MUST declare what it was compiled from"), "{error}");
     f.write_landmarks("europe/west", "west sources");
     f.catalog();
@@ -686,19 +682,17 @@ impl TerrainCutter for FakeDem {
     }
 
     fn bake_cell(&self, ci: u32, cj: u32, posting_log2: u8, cell_log2: u8) -> Result<TerrainCell, String> {
-        let len = obc_formats::obct::cell_block_len(posting_log2, cell_log2).expect("a pairing OBCT permits") as usize;
+        let stride = (1usize << (cell_log2 - posting_log2)) + 1;
         let width = obc_map_core::grid::id_width(u32::from(cell_log2));
         let id = format!("{cell_log2}/{ci:0width$}/{cj:0width$}");
         if id == TERRAIN_OCEAN {
             return Ok(TerrainCell::default());
         }
-        // A plausible little surface: whole metres, little-endian, never the NODATA sentinel.
+        // A plausible little surface: whole metres, never the NODATA sentinel.
+        let heights = (0..stride * stride).map(|k| ((k as i16) % 700) + i16::from(self.fill)).collect();
+        let header = obc_dem::published::CellHeader { ci, cj, posting_log2, cell_log2 };
         Ok(TerrainCell {
-            block: Some(
-                (0..len / 2)
-                    .flat_map(|k| (((k as i16) % 700) + i16::from(self.fill)).to_le_bytes())
-                    .collect::<Vec<u8>>(),
-            ),
+            cell: Some(obc_dem::published::PublishedCell { header, heights }.encode()),
             reference_sources: self.reference.iter().map(|r| r.key.clone()).collect(),
             short_reference: self.short,
         })
@@ -806,16 +800,9 @@ fn a_terrain_bake_publishes_cells_ocean_runs_and_a_priced_region_selection() {
     let license = obc_pack::catalog::license_txt(root, &obc_pack::landmarks::attribution());
     assert!(license.contains("© swisstopo"), "the notice reaches LICENSE.txt too:\n{license}");
     assert_eq!((terrain.cell_index.cell_count, terrain.cell_index.known_empty_count), (5, 1));
-    assert!(terrain.cell_index.url.contains(&terrain.cell_index.sha256), "the index is addressed by its own digest");
-
-    // Every published object's key carries its digest, terrain included.
-    let doc: obc_pack::catalog::TerrainIndexDocument = serde_json::from_str(
-        &generated.satellites.iter().find(|s| s.rel_path == "cells/terrain/index.json").expect("index").body,
-    )
-    .expect("parses");
-    for entry in &doc.cells {
-        assert!(entry.url.contains(&entry.sha256), "{}", entry.url);
-    }
+    let index = generated.satellites.iter().find(|s| s.rel_path == "cells/terrain/index.json").expect("index");
+    assert_eq!(terrain.cell_index.sha256, index.sha256, "the root pins the index by its digest");
+    let doc: obc_pack::catalog::TerrainIndexDocument = serde_json::from_str(&index.body).expect("parses");
     assert_eq!(doc.known_empty.len(), 1);
     assert_eq!((doc.known_empty[0].start.as_str(), doc.known_empty[0].end.as_str()), (TERRAIN_OCEAN, TERRAIN_OCEAN));
 
@@ -844,22 +831,16 @@ fn a_terrain_bake_publishes_cells_ocean_runs_and_a_priced_region_selection() {
     assert!(report.ok(), "{}", report.render());
     assert_eq!(report.terrain_cells, 5);
 
-    // The object layout, planned rather than uploaded — the same digest-in-name convention every
-    // published object uses, and the manifest still last by construction.
+    // The object layout, planned rather than uploaded — every pinned object at its digest, terrain
+    // included, and the manifest still last by construction.
     let plan = obc_bake::publish::plan(&f.tree, &generated).expect("the publish plan");
     let keys: Vec<&str> = plan.iter().map(|o| o.key.as_str()).collect();
-    assert_eq!(*keys.last().expect("a plan"), "catalog.json");
-    let terrain_keys: Vec<&&str> = keys.iter().filter(|k| k.starts_with("cells/terrain/")).collect();
-    assert!(
-        terrain_keys.iter().any(|k| k.starts_with("cells/terrain/index.") && k.ends_with(".json")),
-        "{terrain_keys:?}"
-    );
-    for entry in &doc.cells {
-        let want = entry.url.rsplit_once("/cells/terrain/").expect("a terrain url").1;
-        assert!(keys.contains(&format!("cells/terrain/{want}").as_str()), "{want} is not in the plan");
+    assert_eq!(*keys.last().expect("a plan"), "cell-catalog/catalog.json");
+    for sha256 in doc.cells.iter().map(|entry| &entry.sha256).chain([&terrain.cell_index.sha256]) {
+        assert!(keys.contains(&format!("objects/{sha256}").as_str()), "{sha256} is not in the plan");
     }
-    // The producer record travels with the objects it explains, on a stable key.
-    assert!(keys.contains(&"terrain.json"), "{keys:?}");
+    // The producer record travels with the root it explains, on a stable key.
+    assert!(keys.contains(&"cell-catalog/terrain.json"), "{keys:?}");
 }
 
 /// A cell short of a reference tile the index names is refused, because this stage publishes: it
@@ -938,8 +919,7 @@ fn a_revision_bump_restamps_every_sidecar_and_rasterises_nothing() {
     }
     // Which means the lockstep still holds at the new revision: a sidecar the re-stamp missed would
     // make the generator refuse the whole tree.
-    let generated = obc_pack::catalog::generate(&f.tree, &obc_pack::catalog::CatalogOptions::new(BASE_URL))
-        .expect("a re-stamped tree generates");
+    let generated = obc_pack::catalog::generate(&f.tree).expect("a re-stamped tree generates");
     assert_eq!(generated.root.terrain.as_ref().unwrap().dataset_version, "2021-1");
 }
 
@@ -1000,8 +980,7 @@ fn a_schema_revision_bump_rebakes_no_terrain_object() {
     assert_eq!(terrain_digests(&f.tree), terrain_before, "a schema bump must not touch one terrain byte");
 
     // …and the terrain track's published shape is byte-identical across the bump.
-    let opts = obc_pack::catalog::CatalogOptions::new(BASE_URL);
-    let generated = obc_pack::catalog::generate(&f.tree, &opts).expect("catalog");
+    let generated = obc_pack::catalog::generate(&f.tree).expect("catalog");
     let index = generated.satellites.iter().find(|s| s.rel_path == "cells/terrain/index.json").expect("index");
     assert_eq!(generated.root.terrain.as_ref().expect("terrain").cell_index.sha256, index.sha256);
     assert_eq!(generated.root.schema.sha256, obc_data::store::hash_file(&f.tree.join("schema.json")).unwrap().0);
@@ -1033,8 +1012,7 @@ fn a_store_that_mixes_terrain_revisions_is_rejected() {
     assert!(!guard.ok(), "{}", guard.render());
     assert!(guard.render().contains("one raster per revision"), "{}", guard.render());
 
-    let opts = obc_pack::catalog::CatalogOptions::new(BASE_URL);
-    let error = obc_pack::catalog::generate(&f.tree, &opts).expect_err("a mixed terrain store is not publishable");
+    let error = obc_pack::catalog::generate(&f.tree).expect_err("a mixed terrain store is not publishable");
     assert!(error.contains("lockstep within its own track"), "{error}");
 }
 
@@ -1499,8 +1477,7 @@ fn a_mixed_revision_store_fails_the_guard() {
     assert!(text.contains("schema revision 2"), "{text}");
     assert!(text.contains("obc-bake bake --out"), "the failure must say what to do: {text}");
     // And the generator refuses the same tree, for the same reason.
-    let opts = obc_pack::catalog::CatalogOptions::new(BASE_URL);
-    let err = obc_pack::catalog::generate(&f.tree, &opts).expect_err("a mixed-revision tree is unpublishable");
+    let err = obc_pack::catalog::generate(&f.tree).expect_err("a mixed-revision tree is unpublishable");
     assert!(err.contains("schema revision"), "{err}");
 }
 
@@ -1565,34 +1542,37 @@ fn a_cell_tree_publishes_its_root_last() {
     obc_pack::catalog::write_all_atomic(&f.tree, &generated).expect("catalog files");
     let objects = obc_bake::publish::plan(&f.tree, &generated).expect("plan");
     let keys: Vec<&str> = objects.iter().map(|o| o.key.as_str()).collect();
-    assert_eq!(*keys.last().unwrap(), "catalog.json", "the root is last by construction");
-    assert!(keys.contains(&"schema.json"), "the schema document is published too: {keys:?}");
+    assert_eq!(*keys.last().unwrap(), "cell-catalog/catalog.json", "the root is last by construction");
+    assert!(keys.contains(&"cell-catalog/schema.json"), "the schema document is published too: {keys:?}");
+    for satellite in &generated.satellites {
+        assert!(
+            keys.contains(&format!("objects/{}", satellite.sha256).as_str()),
+            "{} is not pinned",
+            satellite.rel_path
+        );
+    }
     assert!(
-        keys.iter().any(|key| key.starts_with("cells/coarse/index.") && key.ends_with(".json")),
-        "and every satellite is content-addressed: {keys:?}"
+        !keys.contains(&"cell-catalog/cells/coarse/index.json"),
+        "a pinned stable key would permit mixed generations"
     );
-    assert!(keys.iter().any(|key| key.starts_with("regions/europe/west/cells.") && key.ends_with(".json")), "{keys:?}");
-    assert!(!keys.contains(&"cells/coarse/index.json"), "a pinned stable key would permit mixed generations");
-    assert!(keys.contains(&"regions/europe/west/boundary.poly"), "{keys:?}");
+    assert!(keys.contains(&"cell-catalog/regions/europe/west/boundary.poly"), "{keys:?}");
     assert!(keys.iter().all(|k| !k.contains("/.")), "no bake-state dotfile is published: {keys:?}");
 
     let dest = f.dir.join("published");
     let store = obc_bake::publish::DirStore::new(&dest);
-    let opts = obc_pack::catalog::CatalogOptions::new(BASE_URL);
     let report = obc_bake::publish::publish(
         &f.tree,
         &store,
-        &opts,
         obc_bake::publish::PublishOptions { dry_run: false, verbose: true },
     )
     .expect("publish");
     assert_eq!(report.cells, 30);
-    assert!(dest.join("catalog.json").is_file());
-    let old_root: obc_pack::catalog::Catalog =
-        serde_json::from_str(&std::fs::read_to_string(dest.join("catalog.json")).unwrap()).unwrap();
-    let old_coarse_url = old_root.cell_index.iter().find(|entry| entry.band == "coarse").unwrap().url.clone();
-    let old_coarse_key = old_coarse_url.strip_prefix(&format!("{BASE_URL}/")).unwrap();
-    assert!(dest.join(old_coarse_key).is_file());
+    let root = dest.join("cell-catalog/catalog.json");
+    let old_root: obc_pack::catalog::Catalog = serde_json::from_str(&std::fs::read_to_string(&root).unwrap()).unwrap();
+    let old_coarse = old_root.cell_index.iter().find(|entry| entry.band == "coarse").unwrap().sha256.clone();
+    // A consumer resolves `../objects/<sha256>` against the root's URL (obcc-catalog.md §9).
+    let old_coarse_object = root.parent().unwrap().join("../objects").join(&old_coarse);
+    assert!(old_coarse_object.is_file());
 
     // A later scoped publish replaces only the objects its new root references.
     let narrowed = fixture_dirs("publish-narrow");
@@ -1601,14 +1581,12 @@ fn a_cell_tree_publishes_its_root_last() {
     let narrowed_report = obc_bake::publish::publish(
         &narrowed.tree,
         &store,
-        &opts,
         obc_bake::publish::PublishOptions { dry_run: false, verbose: false },
     )
     .expect("scoped publish");
     assert_eq!(narrowed_report.regions, vec!["europe/west"]);
-    let new_root: obc_pack::catalog::Catalog =
-        serde_json::from_str(&std::fs::read_to_string(dest.join("catalog.json")).unwrap()).unwrap();
-    let new_coarse_url = &new_root.cell_index.iter().find(|entry| entry.band == "coarse").unwrap().url;
-    assert_ne!(&old_coarse_url, new_coarse_url, "changed satellite bytes get a new immutable key");
-    assert!(dest.join(old_coarse_key).is_file(), "the prior root remains readable after its replacement");
+    let new_root: obc_pack::catalog::Catalog = serde_json::from_str(&std::fs::read_to_string(&root).unwrap()).unwrap();
+    let new_coarse = &new_root.cell_index.iter().find(|entry| entry.band == "coarse").unwrap().sha256;
+    assert_ne!(&old_coarse, new_coarse, "changed satellite bytes get a new immutable key");
+    assert!(old_coarse_object.is_file(), "the prior root remains readable after its replacement");
 }

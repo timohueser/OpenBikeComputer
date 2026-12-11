@@ -90,13 +90,6 @@ pub fn unreachable(error: &str) -> bool {
 
 const UNREACHABLE: &str = ": unreachable: ";
 
-/// Whether an error of this module says that upstream did not serve: no connection, a timeout, a
-/// request that the pace did not send, or HTTP 404, 408, 429 or 5xx.
-pub fn outage(error: &str) -> bool {
-    let status = error.rsplit_once("HTTP ").and_then(|(_, status)| status.parse::<u16>().ok());
-    unreachable(error) || status.is_some_and(|status| matches!(status, 404 | 408 | 429 | 500..=599))
-}
-
 /// Set when the run of this process stops: a download ends within one read or one [`SLICE`] of a
 /// retry wait, and keeps its part.
 static STOPPED: AtomicBool = AtomicBool::new(false);
@@ -408,13 +401,6 @@ impl Http {
             return Err(format!("POST {url}: HTTP {}", response.status().as_u16()));
         }
         response.body_mut().read_to_vec().map_err(|_| format!("POST {url}: invalid response"))
-    }
-
-    /// Where `url` redirects to, from one HEAD request.
-    pub fn location(&self, url: &str) -> Result<String, String> {
-        let request = self.agent.head(url).config().timeout_global(Some(SMALL)).max_redirects(0).build();
-        let response = request.call().map_err(|e| format!("HEAD {url}: {e}"))?;
-        header(&response, "location").ok_or_else(|| format!("HEAD {url}: HTTP {} and no redirect", response.status()))
     }
 
     /// A small document, such as an index or an API answer.

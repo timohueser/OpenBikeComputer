@@ -1,222 +1,137 @@
-// What `obc data sources --json` and `source prepare --dry-run --json` write.
-import type { Held } from "./holding";
-import { list, type Holder, type Status } from "./shapes";
+// What `obc data sources --region|--box --json` writes: the sources that a bake of an area reads,
+// and `obc data get --dry-run --json`, the review of what a get of some of them starts.
+import type { Area, Bbox } from "./areas";
+import { day } from "./releases";
+import type { RunSummary } from "./shapes";
 
-export type SourceState = "blocked" | "stale" | "ok" | "unused";
+export type Need = "held" | "download" | "prepare" | "unknown";
 
-export interface SourceRow {
-    id: string;
-    kind: "data" | "asset" | "tool";
-    group?: string;
-    /** The parts of a bake that read it: `device`, `planner`, `search` or `trailview`. */
-    used_by?: string[];
-    /** What it is, in a few words. */
-    use?: string;
-    /** West, south, east, north in degrees: where it has data. */
-    extent?: [number, number, number, number] | null;
-    licence?: string;
-    licence_url?: string;
-    attribution?: string;
-    obligations?: string;
-    fetch: { kind: string; url?: string | null };
-    /** Hosts that the fetch reaches besides the host of `fetch.url`; `*.` is any subdomain. */
-    hosts?: string[];
-    version: string;
-    refresh: number | "manual";
-    keep: "archive" | "prepared" | "store";
-    credential?: { env?: string[]; file?: string | null };
-    credential_missing: boolean;
-    /** Whether `source refresh` moves the source. */
-    refreshable: boolean;
-    /** The versions in this machine's store, the one fetched last first. */
-    snapshots: { version: string; bytes: number }[];
-    /** For a source fetched with params: the newest fetch of each set of params in this store. */
-    requests: StoredRequest[];
-    /** By target: its policy, and each request that its serving release reads. */
-    targets: Record<
-        string,
-        {
-            refresh: number | "manual";
-            state: SourceState;
-            requests: {
-                serving: string | null;
-                observation: { result: { state: string; value?: string }; checked_at: number | null };
-                state: SourceState;
-                reason: string | null;
-                age_days: number | null;
-            }[];
-        }
-    >;
-    /** A prepared source: the archive root of its home (`null` without one), its complete versions
-     *  there, and the run that prepares it. `error` says why they cannot be read. `null` for another
-     *  source. */
-    prepared: { root: string | null; versions: PreparedVersion[]; lock: Holder | null; error: string | null } | null;
-    held: Held;
+export type SourceState = "on_disk" | "missing" | "running";
+
+export interface RegionSources {
+    region: string;
+    name: string;
+    boxes: Bbox[];
+    countries: string[];
+    /** An `incomplete` product: its step list stopped, for `reason`. */
+    products: { product: string; incomplete: boolean; reason: string | null }[];
+    layers: { layer: string; need: Need; sources: string[]; reason: string | null }[];
+    sources: RegionSource[];
 }
 
-export interface StoredRequest {
-    params: [string, string][];
-    version: string;
-    bytes: number;
-    /** When its newest file was retrieved; `null` for a fetch without files. */
-    fetched: string | null;
-}
-
-export interface PreparedVersion {
-    version: string;
-    bytes: number;
-    time: string;
-    /** The region that it covers; absent for all of the source. */
-    region?: string;
-}
-
-export interface PrepareReview {
-    id: string;
+export interface RegionSource {
     source: string;
-    /** The archive root of the home of the source. */
-    root: string;
-    version: string;
-    abandoned: string | null;
-    scope: { region: string; definitions: Record<string, string> } | null;
-    languages: string[];
-    inputs: { source: string; version: string | null; bytes: number | null; download_bytes: number | null; params: [string, string][] }[];
-    /** The files of the version at most; `null` when the producer cannot tell before the run. */
-    files: number | null;
-    /** Whether the version publishes its article text; `null` for a source without text. */
-    publish_text: boolean | null;
-    cost: { wall_ms: number | null; peak_rss_bytes: number | null; store_bytes: number; archive_bytes: number | null; unknown: string[] };
-    machine: { refusals: string[] };
-    /** The layers of each target that are stale once the version is complete. */
-    stale: { target: string; layers: string[]; error: string | null }[];
+    /** What it is, in a few words. */
+    use: string | null;
+    state: SourceState;
+    /** The run that gets it while it is `running`. */
+    run: string | null;
+    /** Why its need is `unknown`. */
+    why: string | null;
+    credential_missing: boolean;
+    for_region: {
+        need: Need;
+        /** The version that a bake reads: of a prepared source, the newest in its home. */
+        version: string | null;
+        requests: number;
+        held_requests: number;
+        /** The bytes on disk that a bake reads. */
+        held_bytes: number;
+        download_bytes: number;
+        unknown_requests: number;
+        /** For a source that only a prepare reads: the prepared source whose need it has. */
+        read_by: string | null;
+        after_stop: boolean;
+    };
+}
+
+export interface GetReview {
+    id: string;
+    region: string;
+    name: string;
+    /** The fetches, then the prepares. */
+    work: Work[];
+    store_bytes: number;
+    machine: { store_free_bytes: number | null; refusals: string[] };
+    /** The arguments that start the get of this review. */
     args: string[];
 }
 
-/** `90 days` or `manual`. */
-export const policy = (refresh: number | "manual"): string => (refresh === "manual" ? "manual" : `${refresh} days`);
-
-/** A reference: `obc data source prepare` makes its versions. Every other source is a download. */
-export const isReference = (row: SourceRow): boolean => row.fetch.kind === "prepared";
-
-/** The headings of the source list, in order: the references, then each `group` of
- *  data/sources.toml. */
-export const GROUPS = ["Prepared", "OpenStreetMap", "Elevation", "Wikimedia", "Climate and snow", "Land cover and imagery", "Map styles and tools"];
-
-export const groupOf = (row: SourceRow): string => row.group ?? (isReference(row) ? "Prepared" : "Other");
-
-/** Where `target` is, as a person names it. */
-export const placeOf = (target: string, status: Status | null): string =>
-    (status?.targets.find((at) => at.target === target)?.kind ?? (target === "prod" ? "r2" : "dir")) === "r2" ? "Production" : "This computer";
-
-/** What a person acts on: a release that reads an old or blocked version, by where it is. */
-export const due = (row: SourceRow, status: Status | null): string[] =>
-    Object.entries(row.targets).flatMap(([target, at]) =>
-        at.requests
-            .filter((request) => request.state === "stale" || request.state === "blocked")
-            .map((request) => `Due again for ${placeOf(target, status).toLowerCase()}: ${request.reason ?? request.state}`),
-    );
-
-/** The hosts that a fetch of `row` reaches. */
-export function hostsOf(row: SourceRow): string[] {
-    const url = row.fetch.url ? [new URL(row.fetch.url).host] : [];
-    return [...new Set([...url, ...(row.hosts ?? []).map((host) => host.replace(/^\*\./, ""))])];
+export interface Work {
+    source: string;
+    action: "fetch" | "prepare";
+    version: string | null;
+    fetches: number;
+    /** The known bytes into the store; `null` when a fetch has no known size. */
+    bytes: number | null;
+    /** What the page reads of the review of a prepare. */
+    prepare: { cost: { wall_ms: number | null; store_bytes: number; archive_bytes: number | null } } | null;
 }
 
-/** The age in days of a date version such as `2026-10-08`; `null` for another version. */
-export function daysOld(version: string, now = Date.now()): number | null {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(version)) return null;
-    return Math.max(0, Math.floor((now - Date.parse(`${version}T00:00:00Z`)) / 86_400_000));
-}
-
-/** What the first param of a request names, singular and plural. */
-const NOUNS: Record<string, [string, string]> = { area: ["area", "areas"], bbox: ["box", "boxes"], tile: ["tile", "tiles"] };
-
-export const daysText = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
-
-/** The age in days of `request`: since its fetch, else since its date version. */
-export const requestAge = (request: StoredRequest, now = Date.now()): number | null => daysOld(request.fetched?.slice(0, 10) ?? request.version, now);
-
-/** What a request fetches: area names, a box as W,S,E,N, tiles as a count with the first few. */
-export function requestLabel(request: StoredRequest, areaName: (id: string) => string): string {
-    return [...new Set(request.params.map(([name]) => name))]
-        .map((name) => {
-            const values = request.params.filter(([at]) => at === name).map(([, value]) => value);
-            if (name === "area") return list(values.map(areaName));
-            if (name === "bbox") return `box ${values.join("; ")}`;
-            if (name === "tile" && values.length > 3) return `${values.length} tiles: ${values.slice(0, 3).join(", ")}, …`;
-            return `${NOUNS[name]?.[values.length === 1 ? 0 : 1] ?? name} ${values.join(", ")}`;
-        })
-        .join(" · ");
-}
-
-/** The references, as the page names them. Each version covers an area. A version of
- *  a reference of national models, the downloads `<models><country>`, adds its area to the one before. */
-export const REFERENCES: { id: string; title: string; about: string; add: string; models?: { prefix: string; noun: string } }[] = [
-    { id: "wiki", title: "Wiki", about: "Facts, article text and photos of landmarks and peaks, from the Wikimedia dumps", add: "Prepare a newer version" },
-    {
-        id: "terrain",
-        title: "Terrain",
-        about: "The national LiDAR terrain models, merged best first",
-        add: "Add an area",
-        models: { prefix: "dtm-", noun: "national terrain model" },
-    },
-    {
-        id: "forest",
-        title: "Forest",
-        about: "Canopy height and leaf type for the Trail View forest, from the national canopy models, else a global one",
-        add: "Add an area",
-        models: { prefix: "canopy-", noun: "canopy model" },
-    },
-    { id: "climate", title: "Climate", about: "Daily ERA5-Land temperature, rain and wind for the climate layer", add: "Add an area" },
-    { id: "snow", title: "Snow", about: "Snow onset and melt-out of each season, from HR-WSI and MODIS, for the snow layers", add: "Add an area" },
-    { id: "colour", title: "Colour", about: "Quarterly Sentinel-2 colour of each texel for the Trail View colour and ground", add: "Add an area" },
+/** The prepared sources whose versions a bake reads, as the page names them. A reference of
+ *  national models, the downloads `<prefix><country>`, adds its area to the version before. */
+export const REFERENCES: { id: string; title: string; models?: { prefix: string; noun: string } }[] = [
+    { id: "wiki", title: "Wiki" },
+    { id: "terrain", title: "Terrain", models: { prefix: "dtm-", noun: "national terrain model" } },
+    { id: "forest", title: "Forest", models: { prefix: "canopy-", noun: "canopy model" } },
+    { id: "climate", title: "Climate" },
+    { id: "snow", title: "Snow" },
+    { id: "colour", title: "Colour" },
 ];
 
 export const referenceOf = (id: string) => REFERENCES.find((reference) => reference.id === id);
 
-/** The national models of reference `id` in `rows`, with their countries: `dtm-de-by` is of `DE`. */
-export function modelsOf(id: string, rows: SourceRow[]): { row: SourceRow; country: string }[] {
+/** The name of `source` in a sentence: the short title of a reference, else its `use`. */
+export const named = (source: RegionSource): string => referenceOf(source.source)?.title ?? source.use ?? source.source;
+
+/** The national models of the reference `id` that `region` reads. */
+export const modelsOf = (region: RegionSources, id: string): RegionSource[] => {
     const prefix = referenceOf(id)?.models?.prefix;
-    if (!prefix) return [];
-    return rows
-        .filter((row) => row.id.startsWith(prefix) && row.id !== `${prefix}global`)
-        .map((row) => ({ row, country: row.id.slice(prefix.length).split("-")[0].toUpperCase() }));
-}
-
-/** The model of reference `id` in `rows` that covers every country, such as `canopy-global`. */
-export function globalModelOf(id: string, rows: SourceRow[]): SourceRow | undefined {
-    const prefix = referenceOf(id)?.models?.prefix;
-    return prefix ? rows.find((row) => row.id === `${prefix}global`) : undefined;
-}
-
-/** Where a reference is: what a person acts on first. */
-export type Coverage = "lock" | "preparing" | "archive" | "none";
-
-export const COVERAGE: Record<Coverage, { label: string; color: string }> = {
-    archive: { label: "In the archive", color: "var(--ready)" },
-    preparing: { label: "Being prepared", color: "var(--running)" },
-    lock: { label: "Lock left by a stopped run", color: "var(--missing)" },
-    none: { label: "Not prepared", color: "var(--ink-faint)" },
+    return prefix ? region.sources.filter((at) => at.for_region.read_by === id && at.source.startsWith(prefix) && !at.source.endsWith("global")) : [];
 };
 
-/** The coverage of `row` from its lock and versions. */
-export function coverage(row: SourceRow): Coverage {
-    const lock = row.prepared?.lock;
-    if (lock?.ended) return "lock";
-    if (lock) return "preparing";
-    return row.prepared?.versions.length ? "archive" : "none";
+const ORDER: Record<SourceState, number> = { running: 0, missing: 1, on_disk: 2 };
+
+/** The rows of the table: each source that a bake reads itself, what runs and what is missing first. */
+export const rowsOf = (region: RegionSources): RegionSource[] =>
+    region.sources.filter((at) => !at.for_region.read_by).sort((a, b) => ORDER[a.state] - ORDER[b.state]);
+
+/** The sources whose access key a bake of `region` still needs, with the row that waits for it. */
+export const keysOf = (region: RegionSources): { source: string; row: string }[] =>
+    region.sources
+        .filter((at) => at.credential_missing && at.for_region.need !== "held")
+        .map((at) => ({ source: at.source, row: at.for_region.read_by ?? at.source }));
+
+/** Whether `row` can start now: missing, with a known need and every access key. */
+export const startable = (region: RegionSources, row: RegionSource): boolean =>
+    row.state === "missing" && row.for_region.need !== "unknown" && !keysOf(region).some((key) => key.row === row.source);
+
+/** The road data day of a bake, which `--source` names to `sources` and `get` as Bake names it. */
+const day_ = (road: string | null): string[] => (road ? ["--source", `geofabrik-extracts@${road}`] : []);
+
+export const regionArgs = (area: Area, road: string | null): string[] => ["sources", area.flag, area.value, ...day_(road)];
+
+/** The review of a get of `ids` in `area`. */
+export const getArgs = (ids: string[], area: Area, road: string | null): string[] => ["get", ...ids, area.flag, area.value, ...day_(road), "--dry-run"];
+
+/** The sources that the run of `args` gets, as the engine reads them. */
+export function getsOf(args: readonly string[]): string[] {
+    if (args[0] === "get") return args.slice(1, args.findIndex((arg, i) => i > 0 && arg.startsWith("-")) >>> 0);
+    return args[0] === "source" && (args[1] === "prepare" || args[1] === "refresh") && args[2] ? [args[2]] : [];
 }
 
-/** The boxes of the coverage map of reference `row`: the extent of each of its `models`, not
- *  prepared, and above them the area of each version that `bounds` finds a box for. */
-export function coverageCells(
-    row: SourceRow,
-    models: SourceRow[],
-    bounds: (region: string) => [number, number, number, number] | null,
-): { box: [number, number, number, number]; state: Coverage; label: string }[] {
-    const available = models.flatMap((model) => (model.extent ? [{ box: model.extent, state: "none" as Coverage, label: `${model.use ?? model.id} · ${COVERAGE.none.label}` }] : []));
-    const made = (row.prepared?.versions ?? []).flatMap((version) => {
-        const box = version.region ? bounds(version.region) : null;
-        return box ? [{ box, state: "archive" as Coverage, label: `${version.region} · ${COVERAGE.archive.label}` }] : [];
-    });
-    return [...available, ...new Map(made.map((cell) => [cell.label, cell])).values()];
+/** The last run of `runs` (newest first) that got `source`, when it failed or stopped. */
+export function stoppedIn(source: string, runs: RunSummary[]): RunSummary | null {
+    const last = runs.find((run) => getsOf(run.args).includes(source));
+    return last && (last.state === "failed" || last.state === "stopped") ? last : null;
+}
+
+/** A time ahead, coarsely: `about 40 min`, `about 6 h`. */
+export const about = (ms: number): string => (ms < 3_600_000 ? `about ${Math.max(1, Math.round(ms / 60_000))} min` : `about ${Math.round(ms / 3_600_000)} h`);
+
+/** A version as a person reads it: a day, a digest by its first 8 digits, else as it is. */
+export function versionText(version: string | null): string {
+    if (!version) return "—";
+    if (/^[0-9a-f]{64}$/.test(version)) return version.slice(0, 8);
+    return day(version.slice(0, 10)) === version.slice(0, 10) ? version : day(version.slice(0, 10));
 }

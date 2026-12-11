@@ -104,7 +104,7 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
 - `obc pr comments` holds the conversation only. Review threads on lines need the GitHub
   connector.
 - `obc clean --days` below 2 can remove Cargo units that are in use.
-- `obc data update prod` and `obc data deploy` act on production. See
+- `obc data publish prod` and `obc data deploy` act on production. See
   [`data/README.md`](../data/README.md) and [`planner/README.md`](../planner/README.md).
 - `check_paths.py` reads backticked paths in `AGENTS.md` and the READMEs. A path with two or
   more segments that starts at a real directory must exist; a build output must be ignored by

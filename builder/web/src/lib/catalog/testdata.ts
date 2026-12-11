@@ -53,19 +53,14 @@ export function fixtureIndex(
     const band = catalog.schema.bands.find((b) => b.id === bandId);
     if (!band) throw new Error(`no band ${bandId}`);
     const doc = {
-        schema_version: 3,
+        schema_version: catalog.schema_version,
         schema_sha256: catalog.schema.sha256,
         band: bandId,
-        known_empty: knownEmpty.map((run) => ({
-            ...run,
-            sources: [{ extract_id: "planet", snapshot: "2026-07-19" }],
-        })),
+        known_empty: knownEmpty,
         cells: cells.map((c) => ({
             id: c.id,
             bytes: c.bytes,
             sha256: c.sha256 ?? ZERO_DIGEST,
-            url: `https://maps.example.org/catalog/cells/${bandId}/${c.id.split("/").slice(1).join("/")}.${c.sha256 ?? ZERO_DIGEST}.obcm`,
-            sources: [{ extract_id: "europe/switzerland", snapshot: "2026-07-19" }],
             partial: c.partial ?? false,
         })),
     };
@@ -80,7 +75,6 @@ export function fixtureIndex(
         }, 0),
         bytes: 0,
         sha256: ZERO_DIGEST,
-        url: `/catalog/cells/${bandId}/index.${ZERO_DIGEST}.json`,
     };
     return parseCellIndex(JSON.stringify(doc), catalog, ref);
 }

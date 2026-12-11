@@ -4,7 +4,7 @@ The archive of whole datasets on drives of their own: its roots, the definition 
 of a dataset, and the commands that get, verify and read it.
 
 - Writers: people (`data/archive/*.toml`, `kept/`); `host/obc-data` (`obc data archive`).
-- Readers: `host/obc-data` (a fetch, the source overview).
+- Readers: `host/obc-data` (a fetch, the [sources of an area](obc-data-registry.md#sources-of-an-area)).
 - Code authority: `host/obc-data` (`datasets.rs`).
 - Related: [store](obc-data-store.md), [registry](obc-data-registry.md),
   [prepared sources](obc-data-prepared.md).
@@ -50,7 +50,7 @@ One file for each dataset. The name of the file is the id of the dataset.
 | `cmr` | array of tables | no | `provider`, `short_names`, `version`, `origin`, `bbox`, `days` and `names`. See below |
 | `kept` | boolean | no | `true`: the files of the dataset are the files under `kept/<dataset>/`, and nothing downloads |
 | `clms` | table | no | `dataset` and `file`: the prepackaged CLMS file of which the dataset holds the zip |
-| `bytes_estimate` | integer | no | The bytes of the files of the dataset, from a listing of upstream, for the [source overview](obc-data-registry.md#source-overview) while no manifest lists them, and the bytes that a get needs on its root when a listing gives fewer, such as a listing without sizes |
+| `bytes_estimate` | integer | no | The bytes of the files of the dataset, from a listing of upstream, for the status while no manifest lists them, and the bytes that a get needs on its root when a listing gives fewer, such as a listing without sizes |
 | `notes` | string | no | For people |
 
 An `s3` table lists each object of an S3 `ListObjectsV2` of `bucket` under `prefix`. `bucket` is

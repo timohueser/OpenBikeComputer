@@ -1,14 +1,11 @@
 //! `obc data ui`: the page of this machine on http://127.0.0.1:8700/. It serves the page that
-//! `npm run build:data` builds into `builder/web/dist/data/`, and two routes: `POST /api/cli` runs
-//! this binary as `obc data --json ARGS`, and `POST /api/credential` runs `obc data --json source
-//! credential SOURCE` or `deploy credential WHAT` with the values on its standard input. So the
-//! page can do only what the CLI can, and a value never goes to argv or to a log.
+//! `npm run build:data` builds into `builder/web/dist/data/`, and one route: `POST /api/cli` runs
+//! this binary as `obc data --json ARGS`. So the page can do only what the CLI can.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
-use axum::body::Bytes;
 use axum::extract::{Request, State};
 use axum::http::{header, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
@@ -35,14 +32,6 @@ struct Page {
 #[serde(deny_unknown_fields)]
 struct Ask {
     args: Vec<String>,
-}
-
-/// The body of `POST /api/credential`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Login {
-    args: Vec<String>,
-    values: Vec<String>,
 }
 
 /// The answer to every `POST /api/cli`, a refusal too: the exit status and the JSON of the command.
@@ -104,12 +93,7 @@ fn build(web: &Path) -> Result<(), Error> {
 }
 
 fn router(page: Arc<Page>) -> Router {
-    Router::new()
-        .route("/api/cli", post(cli))
-        .route("/api/credential", post(credential))
-        .fallback(file)
-        .layer(middleware::from_fn(guard))
-        .with_state(page)
+    Router::new().route("/api/cli", post(cli)).fallback(file).layer(middleware::from_fn(guard)).with_state(page)
 }
 
 async fn guard(request: Request, next: Next) -> Response {
@@ -159,32 +143,8 @@ async fn cli(State(page): State<Arc<Page>>, Json(ask): Json<Ask>) -> Response {
     if let Some(error) = refused(&ask.args) {
         return (StatusCode::FORBIDDEN, Json(Answer::failed(2, error))).into_response();
     }
-    Json(answer(page.exe.clone(), page.root.clone(), ask.args, None).await).into_response()
+    Json(answer(page.exe.clone(), page.root.clone(), ask.args).await).into_response()
 }
-
-/// The body is read here, not by `Json`, whose refusal can quote a value.
-async fn credential(State(page): State<Arc<Page>>, body: Bytes) -> Response {
-    let login = serde_json::from_slice::<Login>(&body).ok().filter(|login| {
-        let args: Vec<&str> = login.args.iter().map(String::as_str).collect();
-        let sets = match args[..] {
-            ["source", "credential", source] => !source.starts_with('-'),
-            ["deploy", "credential", what] => DEPLOYS.contains(&what),
-            _ => false,
-        };
-        sets && login.values.iter().all(|value| !value.contains(['\n', '\r']))
-    });
-    let Some(Login { args, values }) = login else {
-        let error = Code::Usage.error(
-            "the body is {\"args\": [\"source\", \"credential\", ID] or [\"deploy\", \"credential\", WHAT], \"values\": [one line, …]}",
-        );
-        return (StatusCode::BAD_REQUEST, Json(Answer::failed(2, error))).into_response();
-    };
-    let input = values.iter().map(|value| format!("{value}\n")).collect();
-    Json(answer(page.exe.clone(), page.root.clone(), args, Some(input)).await).into_response()
-}
-
-/// What `obc data deploy` deploys.
-const DEPLOYS: [&str; 2] = ["services", "tiles"];
 
 /// Why the page does not run `obc data ARGS`: it runs only the commands that its screens use, and
 /// each is named here.
@@ -192,24 +152,20 @@ fn refused(args: &[String]) -> Option<Error> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let name = |word: &str| !word.starts_with('-');
     let allowed = match words[..] {
-        [] | ["setup"] | ["runs"] | ["areas"] | ["sources"] | ["clean"] | ["deploy"] => true,
-        ["sources", "--layer"] => true,
-        ["sources", "--region", region] => name(region),
-        // The page shows the dry run and asks first.
-        ["deploy", what, "--dry-run"] => DEPLOYS.contains(&what),
-        // The page shows the fingerprint and asks first; the command refuses another one.
-        ["deploy", "trust", "--expect", fingerprint, "--yes"] => name(fingerprint),
-        ["deploy", what, "--expect", commit, "--yes"] => DEPLOYS.contains(&what) && name(commit),
-        ["r2", "legacy", target] => name(target),
-        ["r2", "legacy", target, "--delete", "--expect", digest, "--reason", reason, "--yes"] => {
-            name(target) && name(digest) && name(reason)
+        [] | ["setup"] | ["runs"] | ["areas"] => true,
+        ["sources", ref rest @ ..] => area(rest).is_some_and(|rest| versions(rest) == Some(&[][..])),
+        ["get", ref rest @ ..] => {
+            let first = rest.iter().position(|word| word.starts_with('-')).unwrap_or(rest.len());
+            let rest = area(&rest[first..]).and_then(versions);
+            let review = match rest {
+                Some(["--dry-run"]) => true,
+                Some(["--expect", id]) => name(id),
+                _ => false,
+            };
+            first > 0 && review
         }
-        // The page shows the plan and asks first.
-        ["clean", "--apply", "--yes"] => true,
-        ["source", "refresh", source] => name(source),
         // Not `serve` in the foreground: it answers only when it ends.
-        ["router", target] | ["serve", target, "--detach"] => name(target),
-        ["source", "prepare", source, ref rest @ ..] => name(source) && prepared(rest),
+        ["serve", target, "--detach"] => name(target),
         // Not `--follow`: it answers only when the run ends.
         ["runs", run] | ["runs", run, "--stop"] => name(run),
         ["update", target, ref rest @ ..] => name(target) && reviewed(rest),
@@ -217,6 +173,10 @@ fn refused(args: &[String]) -> Option<Error> {
         ["rollback", target, "--expect", id] | ["rollback", target, "--expect", id, "--yes"] => {
             name(target) && name(id)
         }
+        // The page shows the review first; the review asks the consent to a format change.
+        ["publish", target, "--dry-run"] => name(target),
+        ["publish", target, "--expect", id, "--yes"]
+        | ["publish", target, "--expect", id, "--accept-format-change", "--yes"] => name(target) && name(id),
         _ => false,
     };
     let command = ["obc", "data"].into_iter().chain(words).collect::<Vec<_>>().join(" ");
@@ -224,18 +184,13 @@ fn refused(args: &[String]) -> Option<Error> {
 }
 
 /// Whether the words after `update TARGET` are settings flags with their values, then `--dry-run`
-/// for a review, `--plan` for the run that plans, or `--expect ID` that starts the update of a review, and with it
-/// `--accept-format-change` when the review changes a format and `--yes` for an R2 target.
+/// for the run that makes a review, or `--expect ID` that starts the update of a review.
 fn reviewed(mut rest: &[&str]) -> bool {
-    const SETTINGS: [&str; 8] = ["--region", "--box", "--add", "--remove", "--refresh", "--source", "--only", "--keep"];
+    const SETTINGS: [&str; 7] = ["--region", "--box", "--add", "--remove", "--source", "--only", "--keep"];
     loop {
         match rest {
-            ["--dry-run"] | ["--plan"] => return true,
-            ["--expect", id, end @ ..] => {
-                let end =
-                    matches!(end, [] | ["--accept-format-change"] | ["--yes"] | ["--accept-format-change", "--yes"]);
-                return end && !id.starts_with('-');
-            }
+            ["--dry-run"] => return true,
+            ["--expect", id] => return !id.starts_with('-'),
             // A box can start with a minus: `--box -5,40,-4,41`.
             [flag, value, more @ ..] if SETTINGS.contains(flag) && (*flag == "--box" || !value.starts_with('-')) => {
                 rest = more
@@ -245,46 +200,43 @@ fn reviewed(mut rest: &[&str]) -> bool {
     }
 }
 
-/// Whether the words after `source prepare ID` are scope and language flags with their values, then
-/// `--dry-run` for a review, or `--expect ID` that starts the prepare of a review.
-fn prepared(mut rest: &[&str]) -> bool {
-    loop {
-        match rest {
-            ["--dry-run"] => return true,
-            ["--expect", id] => return !id.starts_with('-'),
-            [flag, value, more @ ..]
-                if ["--region", "--box", "--languages"].contains(flag)
-                    && (*flag == "--box" || !value.starts_with('-')) =>
-            {
-                rest = more
-            }
-            _ => return false,
-        }
+/// The words after `--region ID` or `--box W,S,E,N` at the start of `rest`.
+fn area<'a, 'b>(rest: &'a [&'b str]) -> Option<&'a [&'b str]> {
+    match rest {
+        ["--region", region, more @ ..] if !region.starts_with('-') => Some(more),
+        // A box can start with a minus: `--box -5,40,-4,41`.
+        ["--box", _, more @ ..] => Some(more),
+        _ => None,
     }
 }
 
-/// Run `exe --json ARGS` in `root`, with `input` or else nothing on its standard input; its
-/// standard error goes to the log of the page. The command runs in a task of its own, so a request
-/// that ends first (a page that stops waiting, a reload, a closed tunnel) neither stops the command
-/// nor closes the pipe that it writes to.
-async fn answer(exe: PathBuf, root: PathBuf, args: Vec<String>, input: Option<String>) -> Answer {
+/// The words after the `--source SOURCE@VERSION` flags at the start of `rest`.
+fn versions<'a, 'b>(mut rest: &'a [&'b str]) -> Option<&'a [&'b str]> {
+    while let ["--source", version, more @ ..] = rest {
+        if version.starts_with('-') || !version.contains('@') {
+            return None;
+        }
+        rest = more;
+    }
+    Some(rest)
+}
+
+/// Run `exe --json ARGS` in `root`, with nothing on its standard input; its standard error goes to
+/// the log of the page. The command runs in a task of its own, so a request that ends first (a page
+/// that stops waiting, a reload, a closed tunnel) neither stops the command nor closes the pipe
+/// that it writes to.
+async fn answer(exe: PathBuf, root: PathBuf, args: Vec<String>) -> Answer {
     let command = tokio::spawn(async move {
         let child = tokio::process::Command::new(&exe)
             .arg("--json")
             .args(&args)
             .current_dir(root)
-            .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn();
         let output = match child {
-            Ok(mut child) => {
-                if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
-                    // A command that stops before it reads answers with its error.
-                    let _ = tokio::io::AsyncWriteExt::write_all(&mut stdin, input.as_bytes()).await;
-                }
-                child.wait_with_output().await
-            }
+            Ok(child) => child.wait_with_output().await,
             Err(e) => Err(e),
         };
         (output.map_err(|e| format!("{}: {e}", exe.display())), args)
@@ -428,24 +380,30 @@ mod tests {
             &["runs", "--stop"],
             &["r2", "list"],
             &["areas", "freiburg"],
-            &["source", "refresh"],
-            &["source", "fetch", "osm"],
-            &["source", "prepare", "wiki"],
+            &["source", "refresh", "natural-earth"],
             &["source", "credential", "dtm-dk"],
-            &["source", "prepare", "wiki", "--yes"],
-            &["source", "prepare", "wiki", "--to", "prod", "--dry-run"],
-            &["source", "prepare", "wiki", "--dry-run", "--expect", "7a1c"],
-            &["source", "prepare", "wiki", "--expect", "7a1c", "--yes"],
+            &["source", "prepare", "wiki", "--dry-run"],
             &["areas", "--at", "8,48"],
+            &["sources"],
+            &["sources", "--layer"],
             &["sources", "--region"],
             &["sources", "--region", "--layer"],
-            &["sources", "--box", "8,46,9,47"],
-            &["sources", "--layer", "planner"],
+            &["sources", "--box"],
             &["sources", "--region", "grimsel", "--check-now"],
+            &["sources", "--region", "grimsel", "--source", "--dry-run"],
+            &["sources", "--region", "grimsel", "--dry-run"],
+            &["get", "--region", "grimsel", "--dry-run"],
+            &["get", "terrain", "--dry-run"],
+            &["get", "terrain", "--region", "grimsel"],
+            &["get", "terrain", "--region", "grimsel", "--yes"],
+            &["get", "terrain", "--region", "grimsel", "--expect"],
+            &["get", "terrain", "--region", "grimsel", "--expect", "--dry-run"],
+            &["get", "terrain", "--region", "grimsel", "--dry-run", "--expect", "7a1c"],
+            &["get", "terrain", "--region", "grimsel", "--source", "geofabrik-extracts", "--dry-run"],
+            &["get", "terrain", "--languages", "en", "--region", "grimsel", "--dry-run"],
             &["update", "local"],
             &["update", "local", "--yes"],
             &["update", "local", "--dry-run", "--expect", "4c1e"],
-            &["update", "local", "--plan", "--expect", "4c1e"],
             &["update", "local", "--expect"],
             &["update", "local", "--accept-format-change", "--expect", "4c1e"],
             &["update", "local", "--region", "--dry-run"],
@@ -458,20 +416,22 @@ mod tests {
             &["rollback", "prod", "--yes", "--expect", "2c91"],
             &["rollback", "prod", "--expect", "--yes"],
             &["update", "prod", "--expect", "4c1e", "--yes", "--accept-format-change"],
+            &["update", "local", "--expect", "4c1e", "--accept-format-change"],
+            &["update", "prod", "--expect", "4c1e", "--yes"],
             &["rollback", "--yes"],
             &["unlock", "prod", "--yes"],
             &["serve", "local"],
             &["serve", "--detach"],
-            &["router", "--json"],
-            &["clean", "--apply"],
-            &["clean", "--yes"],
-            &["deploy", "services"],
-            &["deploy", "vps", "--dry-run"],
-            &["deploy", "tiles", "--expect", "4c1e"],
-            &["deploy", "credential", "tiles"],
-            &["deploy", "trust", "--expect", "SHA256:abc"],
-            &["r2", "legacy", "prod", "--delete", "--expect", "4c1e", "--reason", "old"],
-            &["r2", "legacy", "prod", "--prefix", "reference/v1"],
+            &["router", "prod"],
+            &["clean"],
+            &["clean", "--apply", "--yes"],
+            &["deploy"],
+            &["deploy", "tiles", "--dry-run"],
+            &["r2", "legacy", "prod"],
+            &["publish", "prod"],
+            &["publish", "prod", "--expect", "4c1e"],
+            &["publish", "prod", "--yes", "--expect", "4c1e"],
+            &["publish", "prod", "--expect", "--yes"],
             &["--help"],
         ] {
             assert!(refused(&words(args)).is_some(), "{args:?}");
@@ -481,86 +441,40 @@ mod tests {
             &["setup"],
             &["runs"],
             &["areas"],
-            &["sources"],
-            &["sources", "--layer"],
             &["sources", "--region", "europe/germany,europe/austria"],
-            &["clean"],
-            &["clean", "--apply", "--yes"],
-            &["source", "refresh", "natural-earth"],
-            &["router", "prod"],
+            &["sources", "--region", "germany", "--source", "geofabrik-extracts@2026-12-01"],
+            &["sources", "--box", "-5,40,-4,41"],
             &["serve", "local", "--detach"],
-            &["source", "prepare", "wiki", "--dry-run"],
-            &["source", "prepare", "wiki", "--region", "europe/dach", "--languages", "en,de", "--dry-run"],
-            &["source", "prepare", "terrain", "--region", "europe/switzerland", "--expect", "7a1c"],
+            &["get", "terrain", "--region", "germany", "--dry-run"],
+            &["get", "copernicus-glo-30", "terrain", "--box", "-5,40,-4,41", "--dry-run"],
+            &["get", "terrain", "--region", "germany", "--source", "geofabrik-extracts@2026-12-01", "--expect", "7a1c"],
             &["runs", "r1"],
             &["runs", "r1", "--stop"],
             &["update", "local", "--dry-run"],
-            &["update", "local", "--region", "freiburg", "--add", "snow", "--refresh", "wiki=30", "--dry-run"],
+            &["update", "local", "--region", "freiburg", "--add", "snow", "--dry-run"],
             &["update", "local", "--box", "-5,40,-4,41", "--only", "device/map", "--dry-run"],
-            &["update", "prod", "--source", "geofabrik-extracts@2026-12-01", "--keep", "planner/terrain", "--plan"],
+            &["update", "prod", "--source", "geofabrik-extracts@2026-12-01", "--keep", "planner/terrain", "--dry-run"],
             &["update", "local", "--region", "freiburg", "--expect", "4c1e"],
-            &["update", "prod", "--expect", "4c1e", "--accept-format-change"],
             &["rollback", "local", "--expect", "2c91"],
             &["rollback", "prod", "--expect", "2c91", "--yes"],
-            &["update", "prod", "--expect", "4c1e", "--yes"],
-            &["update", "prod", "--region", "dach", "--expect", "4c1e", "--accept-format-change", "--yes"],
-            &["deploy"],
-            &["deploy", "tiles", "--dry-run"],
-            &["deploy", "services", "--expect", "4c1e", "--yes"],
-            &["deploy", "trust", "--expect", "SHA256:abc", "--yes"],
-            &["r2", "legacy", "prod"],
-            &["r2", "legacy", "prod", "--delete", "--expect", "4c1e", "--reason", "Legacy publish path", "--yes"],
+            &["publish", "prod", "--dry-run"],
+            &["publish", "prod", "--expect", "4c1e", "--yes"],
+            &["publish", "prod", "--expect", "4c1e", "--accept-format-change", "--yes"],
         ] {
             assert!(refused(&words(args)).is_none(), "{args:?}");
         }
 
         let (dir, exe) = stand_in("#!/bin/sh\nprintf '{\"args\":\"%s\",\"in\":\"%s\"}' \"$*\" \"$(pwd)\"\nexit 3\n");
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        let answer = runtime.block_on(answer(exe.clone(), dir.path().into(), words(&["setup"]), None));
+        let answer = runtime.block_on(answer(exe.clone(), dir.path().into(), words(&["setup"])));
         let root = dir.path().canonicalize().unwrap();
         assert_eq!(answer.exit, 3);
         assert_eq!(answer.output, json!({ "args": "--json setup", "in": root.to_str().unwrap() }));
 
         std::fs::write(&exe, "#!/bin/sh\necho 'not json'\n").unwrap();
-        let answer = runtime.block_on(super::answer(exe, dir.path().into(), words(&["setup"]), None));
+        let answer = runtime.block_on(super::answer(exe, dir.path().into(), words(&["setup"])));
         assert_eq!(answer.exit, 1);
         assert_eq!(answer.output["error"]["message"], "`obc data setup` wrote no JSON");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_credential_goes_to_standard_input_and_never_to_the_arguments() {
-        let (dir, exe) = stand_in(
-            "#!/bin/sh\nread -r a; read -r b\nprintf '{\"args\":\"%s\",\"in\":\"%s %s\"}' \"$*\" \"$a\" \"$b\"\n",
-        );
-        let page = Arc::new(Page { dir: dir.path().into(), exe, root: dir.path().into() });
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        let post = |body: &str| {
-            let response = runtime.block_on(credential(State(page.clone()), Bytes::from(body.to_string())));
-            let status = response.status();
-            let body = runtime.block_on(axum::body::to_bytes(response.into_body(), usize::MAX)).unwrap();
-            (status, serde_json::from_slice::<Value>(&body).unwrap())
-        };
-        let (status, answer) =
-            post(r#"{"args": ["source", "credential", "dtm-se"], "values": ["fake-user", "fake-password"]}"#);
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(
-            answer["output"],
-            json!({ "args": "--json source credential dtm-se", "in": "fake-user fake-password" })
-        );
-        let (_, answer) = post(r#"{"args": ["deploy", "credential", "tiles"], "values": ["fake-token", "fake-id"]}"#);
-        assert_eq!(answer["output"]["args"], "--json deploy credential tiles");
-        for body in [
-            r#"{"args": ["source", "credential", "--help"], "values": []}"#,
-            r#"{"args": ["deploy", "credential", "vps"], "values": []}"#,
-            r#"{"args": ["update", "prod"], "values": []}"#,
-            r#"{"args": ["source", "credential", "dtm-se"], "values": ["fake\nsecond-line"]}"#,
-            r#"{"values": "fake-secret"}"#,
-        ] {
-            let (status, answer) = post(body);
-            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-            assert!(!answer.to_string().contains("fake"), "{answer}");
-        }
     }
 
     #[cfg(unix)]
@@ -571,7 +485,7 @@ mod tests {
         let (dir, exe) = stand_in("#!/bin/sh\nset -e\nsleep 0.3\nhead -c 300000 /dev/zero | tr '\\0' x\ntouch done\n");
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         runtime.block_on(async {
-            let request = answer(exe, dir.path().into(), words(&["setup"]), None);
+            let request = answer(exe, dir.path().into(), words(&["setup"]));
             assert!(tokio::time::timeout(std::time::Duration::from_millis(100), request).await.is_err());
             for _ in 0..100 {
                 if dir.path().join("done").exists() {

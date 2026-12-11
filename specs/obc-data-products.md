@@ -24,9 +24,7 @@ A product gives its steps for the settings of a target, the versions of [Version
 its regions and the store. When the step list depends on a snapshot that the store does not have,
 such as the `.poly` of a region, the product names those fetches instead. The command fetches them
 and then asks the product again, as long as each round names only new fetches: a fetched file can
-name the next fetch. If a due fetch encounters an upstream outage, the listing can use the newest
-known version of that request and record a note, as [Versions](obc-data-layers.md#versions) specifies.
-An unresolved fetch fails the update with `fetch_failed` or `blocked`. A product that names a
+name the next fetch. An unresolved fetch fails the update with `fetch_failed` or `blocked`. A product that names a
 fetch it named before, that still names fetches after 8 rounds,
 a step name without the name of a product, or a step that differs from the same step of another
 product, fails the command with `failed` and a fix that points at the code of the product. A
@@ -83,7 +81,7 @@ download or install a tool.
 
 The steps read `copernicus-glo-30` and the national terrain models of `terrain`,
 and the step list reads files such as a `.poly` and the GLO-30 tile list, each at its version (see
-[Versions](obc-data-layers.md#versions)). `copernicus-glo-30` and its tile list are `manual`.
+[Versions](obc-data-layers.md#versions)).
 
 A leaf reads the archive tiles of its terrain cells: those of the windows that the crest rule of
 `obct-terrain.md` §9 reads, which have a halo of two postings. A model whose `extent` meets one of
@@ -98,9 +96,9 @@ the region; the version that adds it is a new input of the leaves that read it.
 | Layer | Reads | Options | Files |
 | --- | --- | --- | --- |
 | `device/osm` | `planner/osm` | `leaves`: `[i, j]` of each leaf | `osm/<i>-<j>.osm.pbf`: the `osmium extract --strategy smart --set-bounds --generator obc-data` of the square of the leaf and one µdeg around it, without the header options of the input, such as its replication fields. Each Osmium run writes at most two extracts: the rectangle around the leaves is halved along its longer side, and each half is cut from the extract of its parent, until each part is one leaf. Each leaf has the bytes of the direct extract. The metrics name the version (`osmium`) |
-| `device/map/<i>-<j>` | `device/osm`, the file of the leaf; `land-polygons`; `device/terrain/<i>-<j>`, which the contours, the nav graph and the POIs read | `leaf`: `[23, i, j]`; `cells`: for each band of the recommended band table (`obca-assembly.md`), `[ci, cj]` of each cell of the band in the leaf that the outline touches; `partial_cells`: the ids of those cells that the source coverage does not hold | `cells/<band>/<ci>/<cj>.obcm` for each cell with content or with partial coverage; `cells/<band>/empty.json`: the ids of the other cells of the band. A cell has the bytes that one cut of the whole leaf with all bands writes, with `builder/presets/schema.json` and without landmarks or peaks. The step decodes the OSM of the leaf once |
+| `device/map/<i>-<j>` | `device/osm`, the file of the leaf; `land-polygons`; `terrain/` of `device/terrain/<i>-<j>`, which the contours, the nav graph and the POIs read: a terrain that changes only its credits changes no key of the map | `leaf`: `[23, i, j]`; `cells`: for each band of the recommended band table (`obca-assembly.md`), `[ci, cj]` of each cell of the band in the leaf that the outline touches; `partial_cells`: the ids of those cells that the source coverage does not hold | `cells/<band>/<ci>/<cj>.obcm` for each cell with content or with partial coverage; `cells/<band>/empty.json`: the ids of the other cells of the band. A cell has the bytes that one cut of the whole leaf with all bands writes, with `builder/presets/schema.json` and without landmarks or peaks. The step decodes the OSM of the leaf once |
 | `device/reference/<i>-<j>` | `terrain`, without params: the blocks of those tiles in its version and `index.json`; only when the version has one of them | `source`: `terrain`; `tiles`: the ids `<ti:04>/<tj:04>` of the archive tiles that the terrain cells of the leaf read | `reference/`: the reference archive ([`obct-terrain.md` §10](obct-terrain.md#10-the-reference-archive)) of those tiles that the index names, each cut out of its block, and the `index.json` of the version cut to them, with `tiles` and the `sha256` of the pixels of each tile. A Python step with the group `terrain-reference` |
-| `device/terrain/<i>-<j>` | `copernicus-glo-30`, `tile=` of each tile that the square of a cell reaches and that `copernicus-glo-30-tiles` names. A square without a tile is sea. A leaf without a tile reads no snapshot. `device/reference/<i>-<j>` when the leaf has one | `posting_log2` and `cell_log2` of OBCT v1; `cells`: `[ci, cj]` of each terrain cell in the leaf that the outline touches | `terrain/<ci>/<cj>.obcd` for each cell with a height (`obcc-catalog.md` §13), the bytes that `obc-bake terrain --reference` writes from the same tiles and archive; `metadata/empty.json`: the ids of the cells without a height; `metadata/credits.json`, when a cell reads a national model: `key`, `product`, `attribution` and `licence` of each model that a cell reads, as the reference archive states them |
+| `device/terrain/<i>-<j>` | `copernicus-glo-30`, `tile=` of each tile that the square of a cell reaches and that `copernicus-glo-30-tiles` names. A square without a tile is sea. A leaf without a tile reads no snapshot. `device/reference/<i>-<j>` when the leaf has one | `posting_log2` and `cell_log2` of OBCT v1; `cells`: `[ci, cj]` of each terrain cell in the leaf that the outline touches | `terrain/<ci>/<cj>.obcd`: the published cell ([`obct-terrain.md` §11](obct-terrain.md#11-the-published-cell)) of each cell that owns a height (`obcc-catalog.md` §13), the bytes that `obc-bake terrain --reference` writes from the same tiles and archive; `metadata/empty.json`: the ids of the cells without a height; `metadata/credits.json`, when a cell reads a national model: `key`, `product`, `attribution` and `licence` of each model that a cell reads, as the reference archive states them |
 | `device/landmark-content[/<area>]`, `device/peak-content[/<area>]` | `wiki`, without params: `common.tar.zst` and the shards of the `2^20` µdeg cells that the `.poly` of the area touches, of its manifest; regional `geofabrik-extracts` and `geofabrik-poly` | None | `landmarks/content.json` or `peaks/peaks.json` and device photos. The metrics count the facts that the version lacks, by kind (`absent`), and the run log names them. No client reads the layer: the device cell layers publish the final assets |
 | `device/landmarks/<i>-<j>`, `device/peaks/<i>-<j>` | Every area's landmark content and `device/osm`, the file of the leaf; or every area's peak content | `cell_log2`: 18; `cells`: `[ci, cj]` of each network cell of the leaf: the `network` list of `cells` of `device/map/<i>-<j>` | `landmarks/<ci>/<cj>.bin` or `peaks/<ci>/<cj>.bin` for each cell that owns content (`obcc-catalog.md` §14.3). A landmark joins the OSM objects of the leaf that name it |
 
@@ -127,7 +125,7 @@ layers list their empty cells beside the cells: a map layer in `cells/<band>/emp
 layer in `metadata/`, with the decoded reference credits. The `cells/` and `terrain/` payloads
 and `metadata/` are client files: a target holds the metadata that the catalog and the map cells
 read, so another machine bakes them without the leaf. Every file of the catalog layer is a client
-file: the pinned satellites in `objects/`, which it names `/objects/<sha256>`, and the root `catalog.json`
+file: the pinned satellites in `objects/<sha256>`, and the root `catalog.json`
 with the schema, terrain, licence and region files, which are the named files of the device. The
 option `credits` holds the OSM source entry and the credits of GLO-30 and of the landmark
 articles, from `data/sources.toml`, so that a credit edit changes the key.
@@ -164,7 +162,7 @@ terrain areas and the ring around each in the version of `terrain` that the targ
 | --- | --- | --- | --- |
 | `planner/osm` | The selected PBF of each `planner/source/<area>` | `path`: `osm.pbf` for one area; none for multiple areas | `osm.pbf`: one extract as it is, or the available-snapshot union |
 | `planner/osm/bounds` | `planner/osm` | For a region with a box, `polygon`: the GeoJSON multipolygon of the union of the box of each selected outline, widened by `osm.margin_m`, within ±180° and ±90°. For a region without a box, `path`: `osm.pbf` | `osm.pbf`: for a region with a box, the `osmium extract --strategy smart -S types=multipolygon,boundary --set-bounds --generator obc-data` of `polygon`, in which each multipolygon and each boundary that `polygon` touches is complete, and the metrics name the version (`osmium`). For a region without a box, `planner/osm` as it is: its extracts are its whole area |
-| `planner/basemap` | `planner/osm/bounds`; The selected jar of `protomaps-basemaps`; `natural-earth`, `water-polygons`, `land-polygons`, `daylight-landcover`, `qrank`, `pgf-encoding` | `bounds` of the region; `attribution` of `osm-planet`, `natural-earth` and `daylight-landcover` | `basemap.pmtiles`: the Protomaps map at zooms 0 to 14 |
+| `planner/basemap` | `planner/osm/bounds`; The selected jar of `protomaps-basemaps`; `natural-earth`, `water-polygons`, `land-polygons`, `daylight-landcover`, `qrank`, `pgf-encoding` | `areas`, the reach; `attribution` of `osm-planet`, `natural-earth` and `daylight-landcover` | `basemap.pmtiles`: the Protomaps map at zooms 0 to 14, only the tiles that meet an area. Its bounds are the box of the areas, the bounds of the region |
 | `planner/reference` | `terrain`, without params: the mean blocks of the tiles in the terrain areas and in the ring of tiles around each, and `index.json`; only when the version has one of them | `source` and `tiles` as for `device/reference`, for those tiles; `pool`: `mean` | `reference/`: the mean archive of those tiles. A Python step with the group `terrain-reference` |
 | `planner/terrain` | The GLO-30 tiles of the terrain areas; `planner/reference` when there is one; `planner/osm` | `bounds`: west, south, east and north of the zoom 10 tiles that the bounds of the region touch and of their neighbours; `areas`: the terrain areas, each `[west, south, east, north]`; only a tile that meets one is baked; `attribution`: the credit of GLO-30; `osm_attribution`: the credit of `osm-planet` | `terrain.mbtiles`: the terrain tiles of [the planner release](planner-release.md#terrain-tiles), the bytes that `planner-dem` writes from the same tiles, archive and OSM. An update with `--keep planner/terrain` leaves the terrain on the extracts of its last bake (see [Update](obc-data-targets.md#update)). Where GLO-30 has weight, its heights follow the OSM within 300 m of `bounds` (`host/obc-dem/src/shape.rs`): the water side of `natural=coastline` is at 0 m up to 45 m from the line; within 45 m of the top of GLO-30 within 30 m of a `natural=peak` or `natural=volcano` with a numeric `ele`, the cone of its flanks continued from 45 m and 90 m, only rising and never above `ele`. With OSM, the metrics name the Osmium version (`osmium`) |
 | `planner/routing-source` | `planner/osm/bounds` | `bounds` | `source/`: the ways with their node references, tags and facts, the relations, the present node members, the turn rules of the relations, the closure sets, `source.json` (the counts of the import, the SHA-256 of the PBF from `layer_files`) and `layout.json`. The columns are stored columns of `planner/router-build/src/column.rs`: little-endian values of one type each, which `layout.json` names with their count. The import applies the country access defaults |
@@ -200,8 +198,8 @@ Each map producer has a `planner/<kind>/grid` step, where `<kind>` is `basemap`,
 `trailview-ground`, `trailview-canopy` or `ways`. It reads only the archive of its producer.
 `planner/trailview-colour/<archive>/grid` reads one archive of the colour step, as the kind
 `trailview-colour-<archive>`. `planner/snow/<kind>/grid` reads one archive of the snow step, as the
-kind `snow`, `snow-levels` or `snow-seasons`. It converts terrain MBTiles with the pinned Python
-PMTiles library. It groups the tiles as
+kind `snow`, `snow-levels` or `snow-seasons`. It reads terrain MBTiles row by row, with the header and
+metadata that the pinned Python PMTiles library gives them. It groups the tiles as
 [grid publication](planner-offline.md#grid-publication-and-selection) says: each tile goes into
 a map pack of the square of its base level, split where a pack is larger than 15 MiB, and zoom 13
 terrain has archives of its own ([terrain tiles](planner-release.md#terrain-tiles)). Each
@@ -211,7 +209,7 @@ as `maps/<kind>.json`, with the transport rules of [the offline contract](planne
 The step writes the packed bytes in `objects/<transport sha256>`, and selects `objects` and
 `index.json` for clients. Its `index.json` has `format: 1`, `kind`, `files`,
 `source` and `metadata`. `files` maps logical names to source and transport hashes, sizes and
-encoding. `source` names the converted archive bytes, or the raw MBTiles when it has no tiles. `metadata`
+encoding. `source` names the archive or the MBTiles that it reads. `metadata`
 is the TileJSON. Empty terrain has TileJSON and no tile archives.
 
 Every target publishes the planner catalog pointer and requires `map`, `routing` and `search`.

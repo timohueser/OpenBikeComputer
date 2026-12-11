@@ -124,7 +124,9 @@ and `web.ux-study`; `web.trailview-gpu` is manual and needs a GPU.
 - A refusal's busy detail picks its sentence in `BUSY` of `web/src/lib/usb/errors.ts`. A new
   detail of `obc-link` needs a row there, or the rider reads the plain busy text.
 - The plan corners and the stamp heights of TrailView have a budget of inlined WGSL for the
-  phone: `tools/check_height_shaders.mjs`. Call a large helper once.
+  phone, and the plan pieces' fragment stage one for Intel's Linux driver, whose Chrome runs out
+  of memory compiling the plan pipelines at three times it: `tools/check_height_shaders.mjs`.
+  Call a large helper once.
 - A build whose stamp code differs from the release's `stamp_version` reads no stamped node, so
   the stamp workers make every level. A cover render after such a change is slower until the
   next data release.

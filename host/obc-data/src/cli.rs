@@ -5,12 +5,13 @@ mod api;
 mod archive_cli;
 mod copy_cli;
 mod deploy_cli;
-mod freshness;
+mod get_cli;
 mod holding;
 mod listing;
 mod open_cli;
 mod overview;
 mod prepare_cli;
+mod publish_cli;
 mod r2_cli;
 mod rollback_cli;
 mod router_cli;
@@ -22,7 +23,7 @@ mod unlock_cli;
 mod update_cli;
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
@@ -35,7 +36,7 @@ use crate::prepared::Prepared;
 use crate::product::Product;
 use crate::regions::{geofabrik, Area, Bbox, Region, Regions};
 use crate::release::{Release, SERVING};
-use crate::sources::{Kind, Refresh, Registry, Source, State};
+use crate::sources::{Registry, Source};
 use crate::store::{gc, hash_file, FileRecord, Snapshot, Store};
 use api::{confirm, print_json};
 pub use api::{Code, Error};
@@ -63,6 +64,9 @@ enum Command {
     /// Switch a target back to its rollback release. The release that served becomes the rollback,
     /// so a second rollback undoes the first.
     Rollback(rollback_cli::RollbackArgs),
+    /// Give a target the release that `local`, this computer, serves, as it is: the same id and
+    /// files. Nothing bakes. Its review says what changes for riders.
+    Publish(publish_cli::PublishArgs),
     /// Whether the follower of an R2 target serves the planner releases of its serving release and
     /// of its rollback. Changes nothing.
     Router { target: String },
@@ -78,24 +82,22 @@ enum Command {
         #[arg(long)]
         yes: bool,
     },
-    /// Every source with its licence, how this machine holds it, and its state for each target;
-    /// with `--layer` or a region, the sources of each layer or of a bake of the region.
+    /// The sources that a bake of an area reads: what a bake still downloads or prepares of each,
+    /// and whether it is on disk, missing or running.
     Sources {
-        /// Check upstream now, not from a check of the last hour.
-        #[arg(long)]
-        check_now: bool,
-        /// For each layer, or LAYER only: the sources that it reads, and how this machine holds them.
-        #[arg(long, value_name = "LAYER", num_args = 0..=1, default_missing_value = "")]
-        #[arg(conflicts_with_all = ["check_now", "region", "bbox"])]
-        layer: Option<String>,
-        /// The sources that a bake of this region reads, and what it still downloads or prepares: a
-        /// region of `data/regions/`, or Geofabrik paths joined by `,`.
-        #[arg(long, value_name = "ID|PATH", conflicts_with_all = ["check_now", "bbox"])]
+        /// A region of `data/regions/`, or Geofabrik paths joined by `,`.
+        #[arg(long, value_name = "ID|PATH", conflicts_with = "bbox", required_unless_present = "bbox")]
         region: Option<String>,
-        /// The sources that a bake of this box needs: west, south, east, north.
-        #[arg(long = "box", value_name = "W,S,E,N", conflicts_with = "check_now")]
+        /// A box: west, south, east, north.
+        #[arg(long = "box", value_name = "W,S,E,N", allow_hyphen_values = true)]
         bbox: Option<String>,
+        /// Judge this version of a source, the one that `update --source` bakes.
+        #[arg(long, value_name = "SOURCE@VERSION", value_parser = update_cli::named_version)]
+        source: Vec<(String, String)>,
     },
+    /// Fetch and prepare what a bake of an area lacks of these sources, in one run: the fetches,
+    /// then the prepares one after another.
+    Get(get_cli::GetArgs),
     /// Act on one source of `data/sources.toml`.
     Source {
         #[command(subcommand)]
@@ -197,19 +199,22 @@ fn run(cli: Cli, products: &[&dyn Product], prepared: &[&dyn Prepared], ui: Opti
     match command {
         Command::Update(args) => update_cli::command(&root()?, (products, prepared), args, json),
         Command::Rollback(args) => rollback_cli::command(&root()?, args, json, products),
+        Command::Publish(args) => publish_cli::command(&root()?, products, args, json),
         Command::Router { target } => router_cli::command(&root()?, &target, json),
         Command::Unlock { target, source, yes } => {
             unlock_cli::command(&root()?, (target.as_deref(), source.as_deref()), yes, json)
         }
-        Command::Sources { check_now, layer, region, bbox } => {
-            let root = root()?;
-            let view = match (layer, region, bbox) {
-                (Some(layer), _, _) => View::Layer(Some(layer).filter(|layer| !layer.is_empty())),
-                (_, None, None) => View::All { check_now },
-                (_, region, bbox) => View::Region(region, bbox),
-            };
-            sources_command(&root, (products, prepared), view, json)
+        Command::Sources { region, bbox, source } => {
+            let (root, store, http) = (root()?, Store::open()?, Http::new());
+            let area = (region.as_deref(), bbox.as_deref());
+            let region = holding::of_area((&root, &store, &http), (products, prepared), area, &source)?;
+            if json {
+                return print_json(&region);
+            }
+            holding::print_region(&region);
+            Ok(())
         }
+        Command::Get(args) => get_cli::command(&root()?, (products, prepared), args, json),
         Command::Source { command } => source_cli::run(&root()?, prepared, command, json),
         Command::Fetch { target, params } => {
             let registry = registry(&root()?)?;
@@ -408,7 +413,7 @@ fn parse_params(params: &[String]) -> Result<Vec<(String, String)>, Error> {
 /// A fetch that fails while the credential of its source is not on this machine is blocked. An
 /// archive file with other bytes than its manifest is data to correct, not a download to retry.
 fn fetched(source: &Source, result: Result<Snapshot, String>) -> Result<Snapshot, Error> {
-    let blocked = source.credential.as_ref().is_some_and(|credential| !credential.present());
+    let blocked = source.credential_missing();
     result.map_err(|e| {
         if crate::fetch::archive::mismatch(&e) {
             let fix = "Replace the archive file, or correct its manifest, then run again.".into();
@@ -446,250 +451,6 @@ fn print_snapshot(store: &Store, snapshot: &Snapshot, json: bool) -> Result<(), 
         return print_json(&Fetched { source: &snapshot.source, version: &snapshot.version, files });
     }
     paths.iter().for_each(|path| println!("{}", path.display()));
-    Ok(())
-}
-
-#[derive(Serialize, JsonSchema)]
-struct Sources {
-    sources: Vec<SourceRow>,
-}
-
-/// A source of `data/sources.toml`, what each target reads of it, and its versions in the store.
-#[derive(Serialize, JsonSchema)]
-struct SourceRow {
-    #[serde(flatten)]
-    source: Source,
-    /// By target: its policy, and the state of each request that its serving release reads.
-    targets: BTreeMap<String, SourceTarget>,
-    /// The versions in the local store, the one fetched last first.
-    snapshots: Vec<Stored>,
-    /// For a source fetched with params: the newest record in the local store of each set of
-    /// params, sorted by params.
-    requests: Vec<StoredRequest>,
-    credential_missing: bool,
-    /// Whether `source refresh` moves the source.
-    refreshable: bool,
-    /// For a prepared source: its home in the archive, its complete versions there, and the run
-    /// that holds its lock. `null` for another source.
-    prepared: Option<PreparedIn>,
-    /// How this machine holds the copy that a bake reads.
-    held: holding::Held,
-}
-
-#[derive(Serialize, JsonSchema)]
-struct PreparedIn {
-    /// The archive root of the home; `null` when no root of `OBC_DATA_ARCHIVE` has one.
-    root: Option<PathBuf>,
-    versions: Vec<crate::prepared::Version>,
-    lock: Option<overview::Lock>,
-    /// Why the versions or the lock of the source cannot be read; `null` when they can.
-    error: Option<String>,
-}
-
-/// The [`PreparedIn`] of the source `id` in the archive roots `roots`.
-fn prepared_in(store: &Store, roots: &[PathBuf], id: &str) -> PreparedIn {
-    let Some(root) = crate::prepared::home(roots, id) else {
-        return PreparedIn { root: None, versions: Vec::new(), lock: None, error: None };
-    };
-    let folder = crate::prepared::folder(root, id);
-    let read = || -> Result<_, String> {
-        let lock = crate::lock::holder(&folder)?.map(|holder| overview::Lock::of(store, holder));
-        Ok((crate::prepared::versions(&folder, id)?, lock))
-    };
-    let (versions, lock, error) = match read() {
-        Ok((versions, lock)) => (versions, lock, None),
-        Err(e) => (Vec::new(), None, Some(e)),
-    };
-    PreparedIn { root: Some(root.clone()), versions, lock, error }
-}
-
-#[derive(Serialize, JsonSchema)]
-struct SourceTarget {
-    refresh: Refresh,
-    /// The least state of its requests; `unused` when the serving release reads none.
-    state: State,
-    requests: Vec<freshness::RequestStatus>,
-}
-
-/// A version of a source in the local store.
-#[derive(Serialize, JsonSchema)]
-struct Stored {
-    version: String,
-    /// The size of its files.
-    bytes: u64,
-}
-
-/// A fetch of a source with params, as the local store records it.
-#[derive(Serialize, JsonSchema)]
-struct StoredRequest {
-    params: Vec<(String, String)>,
-    version: String,
-    /// The size of its files.
-    bytes: u64,
-    /// When its newest file was retrieved, `YYYY-MM-DDTHH:MM:SSZ`; `null` for a fetch without
-    /// files.
-    fetched: Option<String>,
-}
-
-/// The newest record of each set of params of `source` whose version is in `snapshots`.
-fn stored_requests(store: &Store, source: &str, snapshots: &[Snapshot]) -> Result<Vec<StoredRequest>, String> {
-    let mut newest = BTreeMap::<Vec<(String, String)>, StoredRequest>::new();
-    for record in store.requests_of(source)? {
-        let Some(snapshot) = snapshots.iter().find(|snapshot| snapshot.version == record.version) else {
-            continue;
-        };
-        let files: Vec<&FileRecord> = snapshot.files.iter().filter(|file| record.files.contains(&file.name)).collect();
-        let request = StoredRequest {
-            bytes: files.iter().map(|file| file.size).sum(),
-            fetched: files.iter().map(|file| file.retrieved.clone()).max(),
-            version: record.version,
-            params: record.params,
-        };
-        let key = crate::store::sorted(&request.params);
-        let newer = |kept: &StoredRequest| (&request.fetched, &request.version) > (&kept.fetched, &kept.version);
-        if newest.get(&key).is_none_or(newer) {
-            newest.insert(key, request);
-        }
-    }
-    Ok(newest.into_values().collect())
-}
-
-/// The views of `obc data sources`.
-enum View {
-    All {
-        check_now: bool,
-    },
-    /// `--layer`, with LAYER or for each.
-    Layer(Option<String>),
-    /// `--region` or `--box`.
-    Region(Option<String>, Option<String>),
-}
-
-/// What the store holds of the source `id`.
-fn in_store(store: &Store, id: &str) -> Result<holding::InStore, Error> {
-    let mut snapshots = store.inventory_snapshots(id)?;
-    let requests = stored_requests(store, id, &snapshots)?;
-    let retrieved = snapshots.iter().flat_map(|s| s.files.iter().map(|f| f.retrieved.clone())).max();
-    snapshots.sort_by_cached_key(|s| std::cmp::Reverse(s.files.iter().map(|f| f.retrieved.clone()).max()));
-    let snapshots = snapshots
-        .into_iter()
-        .map(|s| Stored { bytes: s.files.iter().map(|f| f.size).sum(), version: s.version })
-        .collect();
-    Ok(holding::InStore { snapshots, requests, retrieved })
-}
-
-fn sources_command(
-    root: &Path,
-    (products, prepared): (&[&dyn Product], &[&dyn Prepared]),
-    view: View,
-    json: bool,
-) -> Result<(), Error> {
-    let (store, http) = (Store::open()?, Http::new());
-    let registry = registry(root)?;
-    let mut stored = BTreeMap::new();
-    for source in &registry.sources {
-        stored.insert(source.id.clone(), in_store(&store, &source.id)?);
-    }
-    // Only a region needs the index; the other views name areas by their paths without it.
-    let index = match view {
-        View::Region(..) => cached_index(&store)?,
-        _ => cached_index(&store).ok().flatten(),
-    };
-    let index = index.map(|(_, index)| index);
-    let mut holdings = holding::Holdings::read((root, http.roots()), &registry, prepared, stored, index)?;
-    match view {
-        View::Layer(layer) => {
-            let layers = holding::layers(&holdings, &registry.sources, layer.as_deref())?;
-            if json {
-                return print_json(&layers);
-            }
-            holding::print_layers(&layers);
-            Ok(())
-        }
-        View::Region(region, bbox) => {
-            let region = holding::region(
-                (&holdings, &store, http.roots()),
-                (products, prepared),
-                &registry.sources,
-                (root, region.as_deref(), bbox.as_deref()),
-            )?;
-            if json {
-                return print_json(&region);
-            }
-            holding::print_region(&region);
-            Ok(())
-        }
-        View::All { check_now } => print_sources(root, (&store, &http), &mut holdings, registry, check_now, json),
-    }
-}
-
-fn print_sources(
-    root: &Path,
-    (store, http): (&Store, &Http),
-    holdings: &mut holding::Holdings,
-    registry: Registry,
-    check_now: bool,
-    json: bool,
-) -> Result<(), Error> {
-    let mut sorted = registry.sources;
-    sorted.sort_by_key(|source| source.kind);
-    let served: Vec<(String, Release)> = releases(root, store)?
-        .into_iter()
-        .filter_map(|(name, _, releases)| match releases {
-            Ok(mut releases) if !releases.is_empty() => Some((name, releases.swap_remove(0))),
-            Ok(_) => None,
-            Err(error) => {
-                eprintln!("obc data: target `{name}` cannot be read: {}", error.message);
-                None
-            }
-        })
-        .collect();
-    let all = crate::target::load(root, store).map_err(|e| Code::InvalidData.error(e))?;
-    let mut rows = Vec::new();
-    for source in sorted {
-        let mut targets = BTreeMap::new();
-        // A target without a release reads nothing yet, by the policies of `data/sources.toml`.
-        for name in all.keys() {
-            let release = served.iter().find(|(served, _)| served == name).map(|(_, release)| release);
-            let settings = release.map(|release| release.settings.clone()).unwrap_or_default();
-            let mut policy = vec![source.clone()];
-            settings.policies(&mut policy).map_err(|e| Code::InvalidData.error(e))?;
-            let versions = release.map(Release::versions).unwrap_or_default();
-            let keys = versions.keys().filter(|(id, _)| *id == source.id).cloned().collect();
-            let requests = freshness::requests(store, http, &policy[0], &keys, &versions, check_now);
-            let state = requests.iter().map(|request| request.state).min().unwrap_or(State::Unused);
-            targets.insert(name.clone(), SourceTarget { refresh: policy[0].refresh, state, requests });
-        }
-        let held = holdings.held(&source);
-        let holding::InStore { snapshots, requests, .. } = holdings.stored.remove(&source.id).unwrap_or_default();
-        let credential_missing = source.credential.as_ref().is_some_and(|credential| !credential.present());
-        let prepared = match source.fetch.kind {
-            crate::sources::FetchKind::Prepared => Some(prepared_in(store, http.roots(), &source.id)),
-            _ => None,
-        };
-        let refreshable = source_cli::moves(&source);
-        rows.push(SourceRow { source, targets, snapshots, requests, credential_missing, refreshable, prepared, held });
-    }
-    if json {
-        return print_json(&Sources { sources: rows });
-    }
-    let names: Vec<&str> = all.keys().map(String::as_str).collect();
-    let head = cells(["SOURCE", "LICENCE", "RULE", "COVERS", "STATUS", "WHERE", "SIZE", "DATE"]);
-    let mut table = vec![[head, names.iter().map(|n| n.to_uppercase()).collect()].concat()];
-    let mut tools = false;
-    for row in &rows {
-        let s = &row.source;
-        if s.kind == Kind::Tool && !tools {
-            tools = true;
-            table.push(vec![String::new()]);
-            table.push(vec!["tools".into()]);
-        }
-        let none = if s.kind == Kind::Tool { "—" } else { "not recorded" };
-        let licence = s.licence.clone().unwrap_or_else(|| none.into());
-        let states = names.iter().map(|name| row.targets[*name].state.to_string());
-        table.push([vec![s.id.clone(), licence], holding::held_cells(&row.held), states.collect()].concat());
-    }
-    print_table(&table);
     Ok(())
 }
 
@@ -818,7 +579,6 @@ fn row_text(row: &[String], widths: &[usize]) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::store::tests::Scratch;
 
     /// The functions of the Rust steps of the tests of the commands.
     pub(crate) const FUNCTIONS: [&crate::engine::Function; 5] = [
@@ -830,68 +590,11 @@ pub(crate) mod tests {
     ];
 
     #[test]
-    fn a_source_lists_the_newest_fetch_of_each_area_with_its_version_size_and_day() {
-        let dir = Scratch::new("stored-requests");
-        let store = Store::at(&dir.0);
-        let fetch = |version: &str, area: &str, size, retrieved: &str| {
-            let name = format!("{area}.poly");
-            let file = FileRecord {
-                name: name.clone(),
-                url: format!("https://download.geofabrik.de/{name}"),
-                size,
-                sha256: "aa".into(),
-                retrieved: retrieved.into(),
-                archive: None,
-            };
-            let mut snapshot = store.snapshot("poly", version).unwrap().unwrap_or(Snapshot {
-                source: "poly".into(),
-                version: version.into(),
-                files: Vec::new(),
-            });
-            snapshot.files.push(file);
-            store.put_snapshot(&snapshot).unwrap();
-            let params = vec![("area".to_string(), area.to_string())];
-            store
-                .put_requested("poly", &crate::store::Requested { version: version.into(), params, files: vec![name] })
-                .unwrap();
-        };
-        fetch("2026-10-01", "europe/germany/hessen", 300, "2026-10-01T08:00:00Z");
-        fetch("2026-10-01", "europe/germany/bayern", 500, "2026-10-01T09:00:00Z");
-        fetch("2026-10-15", "europe/germany/bayern", 700, "2026-10-15T09:00:00Z");
-        let requests = stored_requests(&store, "poly", &store.snapshots("poly").unwrap()).unwrap();
-        let listed: Vec<_> = requests
-            .iter()
-            .map(|r| (r.params[0].1.as_str(), r.version.as_str(), r.bytes, r.fetched.as_deref().unwrap()))
-            .collect();
-        assert_eq!(
-            listed,
-            [
-                ("europe/germany/bayern", "2026-10-15", 700, "2026-10-15T09:00:00Z"),
-                ("europe/germany/hessen", "2026-10-01", 300, "2026-10-01T08:00:00Z"),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_prepared_source_names_its_home_versions_and_lock_or_why_they_cannot_be_read() {
-        let dir = Scratch::new("prepared-in");
-        let (other, roots) = (dir.0.join("other"), vec![dir.0.join("empty"), dir.0.clone()]);
-        let folder = dir.0.join("prepared/wiki");
-        std::fs::create_dir_all(&folder).unwrap();
-        let version = r#"[{"version": "2026-09-01", "manifest_sha256": "aa", "format": 1, "bytes": 5, "time": "2026-09-02T00:00:00Z"}]"#;
-        std::fs::write(folder.join("versions.json"), version).unwrap();
-        let lock = r#"{"state": "held", "machine": "bake", "run": "r1"}"#;
-        std::fs::write(folder.join("lock.json"), lock).unwrap();
-        let store = Store::at(dir.0.join("store"));
-        let found = prepared_in(&store, &roots, "wiki");
-        let lock = found.lock.as_ref().unwrap();
-        assert_eq!((found.versions[0].version.as_str(), lock.holder.machine.as_str()), ("2026-09-01", "bake"));
-        assert_eq!(found.root.as_deref(), Some(dir.0.as_path()), "the first root that has the home");
-        assert!(!lock.died, "a run of another machine");
-        assert_eq!(prepared_in(&store, &[other], "wiki").root, None);
-
-        std::fs::write(folder.join("versions.json"), "[").unwrap();
-        let found = prepared_in(&store, &roots, "wiki");
-        assert!(found.error.as_ref().unwrap().contains("versions.json"), "{:?}", found.error);
+    fn the_sources_of_a_box_take_a_box_west_of_greenwich() {
+        use clap::Parser;
+        let cli = Cli::try_parse_from(["obc data", "sources", "--box", "-5,40,-4,41"]).unwrap();
+        let Some(Command::Sources { bbox, .. }) = cli.command else { panic!("sources") };
+        assert_eq!(bbox.as_deref(), Some("-5,40,-4,41"));
+        assert!(Cli::try_parse_from(["obc data", "sources"]).is_err(), "an area");
     }
 }
