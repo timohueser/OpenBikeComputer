@@ -65,6 +65,7 @@
         if (retried) return void (broken = true);
         retried = true;
         const next = await loadManifest(true);
+        if (picture !== active) return;
         if (next && next.set !== before) manifest = next;
         else broken = true;
     }
