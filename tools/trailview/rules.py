@@ -41,6 +41,8 @@ MAX_TREE_SPECIES = 32
 MAX_PLANT_SLOTS = 16
 # The house styles that the style table of structures/houses.ts holds: STYLES of 64, the last the industrial hall's.
 MAX_STYLES = 63
+# Six vec4u in Style.colours, shared by every list except the chimney.
+STYLE_COLOURS = 24
 # The materials planted in rows that the plantings hold (CROPS of vegetation/rows.ts).
 MAX_CROPS = 4
 MODELS = ROOT / "builder/web/src/lib/trailview/models"
@@ -427,7 +429,17 @@ def validate(ruleset):
     if len(styles) > MAX_STYLES:
         out.append(f"styles/: {len(styles)} house styles, more than the {MAX_STYLES} that the engine's style table holds")
     # The packs' trees and the places resolve through the chains, which must be sound first.
-    return out or model_problems(regions, packs) + look_problems(regions) + id_problems(ruleset)
+    return out or palette_problems(styles) + model_problems(regions, packs) + look_problems(regions) + id_problems(ruleset)
+
+
+def palette_problems(styles):
+    out = []
+    for name in styles:
+        palette = merged(styles, name).get("palette", {})
+        count = sum(len(v) if isinstance(v, list) else 1 for k, v in palette.items() if k != "chimney")
+        if count > STYLE_COLOURS:
+            out.append(f"styles/{name}.json: palette: {count} colours after inheritance, at most {STYLE_COLOURS} fit")
+    return out
 
 
 def chain(table, name):

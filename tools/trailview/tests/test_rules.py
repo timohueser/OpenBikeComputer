@@ -94,6 +94,11 @@ class RulesetTest(unittest.TestCase):
     def test_the_ruleset_has_no_problems(self):
         self.assertEqual(rules.validate(RULESET), [])
 
+    def test_house_colours_share_the_space_left_by_inherited_lists(self):
+        edited_style = edited("styles/provencal-house", ["palette", "render"], ["#eeccaa"] * 10)
+        self.assertIn("styles/provencal-house.json: palette: 25 colours after inheritance, at most 24 fit",
+                      rules.validate(edited_style))
+
     def test_each_bad_case_of_the_prototype_check_is_a_problem(self):
         for file, path, value, problem in CASES:
             with self.subTest(file=file, path=path):
