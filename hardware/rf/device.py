@@ -41,14 +41,16 @@ OPTIONS = {
     "battery": ("leads", ("off", "floating", "leads")),
     "metal": ("on", ("off", "on")),                         # housing screws, inserts, springs, retaining rings
     # The USB board with its socket, screws and flex. It is not routed yet. bare: no copper but a
-    # ground track from the flex to the socket's shell; ground: poured, and tied to its screws.
+    # ground track from the drawn path's flex to the socket's shell; ground: poured, and tied to
+    # its screws.
     "usb": ("ground", ("off", "bare", "ground")),
     # larger: wider by USB_GROWN on each side. Inwards the battery's protection board leaves no room.
     "usb_size": ("today", ("today", "larger")),
     # How the flex joins the USB board to the main board at J3. coils: through the parts the
-    # owner chose, a coil in VBUS and in GND and a common-mode choke on D+ and D-; metal: plain
-    # wires, as drawn, on the corner path the ground through its 0 ohm part; loose: not at all;
-    # port: a second port, so that any link comes by calculation (`gnss_copper.py --usb-link`).
+    # owner chose, a coil in VBUS and in GND and a common-mode choke on D+ and D-, on the corner
+    # path at J3's ground lands, ahead of its 0 ohm part; metal: plain wires, as drawn, on the
+    # corner path the ground through its 0 ohm part; loose: not at all; port: a second port, so
+    # that any link comes by calculation (`gnss_copper.py --usb-link`).
     "link": ("coils", ("metal", "coils", "loose", "port")),
     # The flex from the USB board to J3. on: lying on the battery; spaced: on a foam spacer of
     # SPACER mm over the battery's foil, taken as air; off: left out, the USB board hangs free.
@@ -137,7 +139,9 @@ FLEX_HALF = 1.75
 RISE_Y = -22.8
 FOLD_X = -16.78
 FLEX_Y = -17.9                  # the run over the battery and the tail in J3
-LEFT_X = -14.8                  # the left path's north run: its edge a cell clear of the battery's wire at x -12.5
+# The left path's north run: its edge a cell clear of the battery's wire at x -12.5. The USB board
+# ends at x -14.0, so the run starts with only its east 0.95 mm on the board.
+LEFT_X = -14.8
 # J3, of plastic (LCP), and its contacts between the flex's tail and the board, where the flex's
 # ground joins the board, by path. On the drawn and the left path the coils sit on the front
 # beside J3; the few millimetres from the contacts to them are left out.
@@ -197,6 +201,8 @@ def options(text):
         if value not in OPTIONS[name][1]:
             raise SystemExit(f"{name} is one of {', '.join(OPTIONS[name][1])}, not {value}")
         chosen[name] = value
+    if chosen["usb"] == "bare" and chosen["path"] != "drawn":
+        raise SystemExit("usb=bare has its ground track for the drawn path only")
     return chosen
 
 
@@ -385,15 +391,15 @@ def add(csx, chosen, f_ref, back, front):
         if corner:
             tx0, ty0, tx1, ty1 = CORNER_TAB
             board.AddBox([tx0, ty0, z0], [tx1, ty1, z1], priority=on_board)
-    if chosen["usb"] != "off" and chosen["flex"] != "off":
-        _boxes(metal, flex, back, front, METAL_OVER)
-        if corner:
-            # The bare back layer lies over the board's pours (3) and under its openings (5).
+            # The main board around J3: its bare back layer lies over the board's pours (3) and
+            # under its openings (5).
             x0, y0, x1, y1 = CORNER_BARE
             _dielectric(csx, "bare back layer", FR4[chosen["fr4"]], f_ref).AddBox([x0, y0, back], [x1, y1, back + PLANE], priority=4)
             metal.AddBox([x0, y0, back + PLANE], [x1, y1, back + PLANE], priority=METAL_OVER)
             _boxes(metal, [(x0, y0, BACK, x1, y1, BACK) for x0, y0, x1, y1 in CORNER_BACK] + part, back, front, METAL_OVER)
-        else:
+    if chosen["usb"] != "off" and chosen["flex"] != "off":
+        _boxes(metal, flex, back, front, METAL_OVER)
+        if not corner:
             metal.AddPolygon(low.T, "z", usb_top, priority=METAL_OVER)
             metal.AddPolygon(high.T, "z", level, priority=METAL_OVER)
         if chosen["link"] == "metal":
