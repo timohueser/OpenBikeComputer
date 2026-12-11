@@ -279,8 +279,8 @@
     font: 700 11px/1.4 var(--mono);
 }
 
-/* The box of a check: on, it is amber. It draws the check box before it, or the pressed button that holds it. On and
-   disabled, or `obc-locked`, it is on and cannot be turned off. */
+/* The box of a check: on, it is amber. It draws the check box before it, or the pressed button that holds it. Off and
+   disabled, it cannot be turned on; on and disabled, or `obc-locked`, it is on and cannot be turned off. */
 .obc-box {
     display: grid;
     flex: none;
@@ -307,10 +307,15 @@
 .obc-box.obc-locked > svg {
     visibility: visible;
 }
+:disabled:not(:checked) + .obc-box,
+:disabled:not([aria-pressed="true"]) > .obc-box {
+    border-color: var(--tan-2);
+}
 :checked:disabled + .obc-box,
 .obc-box.obc-locked {
     border-color: var(--amber-off-line);
     background: var(--amber-off);
+    color: var(--amber-off-text);
 }
 :focus-visible + .obc-box,
 :focus-visible > .obc-box {

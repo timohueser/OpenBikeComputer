@@ -376,7 +376,7 @@
             justify-self: start;
         }
         /* In a low window the picture is no higher than the text beside it and keeps its shape, and the figures share
-           the row of the buttons. */
+           one line with a small key. */
         @media (max-height: 480px) {
             .card:has(.more) {
                 grid-template-columns: 96px minmax(0, 1fr) auto;
@@ -387,7 +387,21 @@
                 height: 64px;
             }
             .card:has(.more) .figures {
+                flex-wrap: nowrap;
                 align-self: center;
+                column-gap: 8px;
+            }
+            /* The key is small, as `obc-small`: a class cannot follow the width of the card. */
+            .card:has(.more) .buttons :global(.obc-key) {
+                height: 32px;
+                padding: 0 11px;
+                font-size: 14px;
+            }
+            /* The line under the name is one line, so the facts keep their room. */
+            .card:has(.more) .meta {
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
             }
             .more {
                 grid-row: 3;

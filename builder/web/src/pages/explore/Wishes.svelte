@@ -157,7 +157,7 @@
     .pick:focus-visible {
         outline: none;
     }
-    /* A wish that no hike here meets is off: its icon and its name are grey, its box is the off box of `Check`. */
+    /* A wish that no hike here meets is off: its icon and its name are grey, and its box has the off look of `Check`. */
     .pick:disabled {
         color: var(--key-off);
         cursor: default;
