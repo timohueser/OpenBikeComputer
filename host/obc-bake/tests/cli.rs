@@ -80,7 +80,6 @@ fn bake_then_publish_is_the_whole_loop() {
     let out = obc_bake()
         .args(["bake", "--out"])
         .arg(&tree)
-        .args(["--base-url", "https://maps.example/obc"])
         .arg("--regions")
         .arg(&regions)
         .arg("--presets-dir")
@@ -100,7 +99,6 @@ fn bake_then_publish_is_the_whole_loop() {
     let out = obc_bake()
         .args(["bake", "--out"])
         .arg(&tree)
-        .args(["--base-url", "https://maps.example/obc"])
         .arg("--regions")
         .arg(&regions)
         .arg("--presets-dir")
@@ -113,17 +111,12 @@ fn bake_then_publish_is_the_whole_loop() {
     assert!(out.status.success());
     assert!(String::from_utf8_lossy(&out.stdout).contains("unchanged"), "the second run must skip");
 
-    let out = obc_bake()
-        .arg("publish")
-        .arg(&tree)
-        .args(["--base-url", "https://maps.example/obc", "--dry-run"])
-        .output()
-        .expect("run publish");
+    let out = obc_bake().arg("publish").arg(&tree).arg("--dry-run").output().expect("run publish");
     let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success(), "{log}");
     assert!(log.contains("nothing uploaded"), "{log}");
     let manifest = std::fs::read_to_string(tree.join("catalog.json")).expect("manifest written");
-    assert!(manifest.contains("\"id\": \"europe/testland\""), "{manifest}");
+    assert!(manifest.contains("\"id\":\"europe/testland\""), "{manifest}");
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -145,7 +138,7 @@ fn publish_to_r2_reads_the_credentials_file_and_the_environment_wins() {
         if let Some(bucket) = bucket {
             cmd.env("OBC_R2_LOCAL_DIR", bucket);
         }
-        let args = ["publish", "no-tree", "--base-url", "https://maps.example", "--target", "r2"];
+        let args = ["publish", "no-tree", "--target", "r2"];
         let out = cmd.env("HOME", &home).args(args).output().expect("run publish");
         format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
     };

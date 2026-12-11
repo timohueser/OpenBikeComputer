@@ -12,11 +12,12 @@ use std::path::Path;
 
 use common::{write_archive, ArchiveTile, Scratch, SyntheticDem, PIXEL_IS_AREA, PIXEL_IS_POINT};
 use obc_dem::bake::{
-    bake_cell, bake_cells, bake_shard, cell_file_name, cell_rect, published_cell, quantise, write_cell_file, BakeParams,
+    bake_cell, bake_cells, bake_shard, cell_file_name, cell_rect, published_cell, quantise, BakeParams,
 };
 use obc_dem::container::CellRect;
 use obc_dem::crest::{cell_window, LiftMap};
 use obc_dem::geotiff::{DemMosaic, DemTile};
+use obc_dem::published::PublishedCell;
 use obc_dem::reference::{ReferenceArchive, TileLookup, Window, STEP_LOG2, TILE_PIXELS};
 use obc_dem::BboxUdeg;
 use obc_elevation::grid::{cell_base_sample, cell_of, lattice_coord, locate};
@@ -109,6 +110,11 @@ fn bake_plane_shard(raster_type: u16) -> Vec<u8> {
     let mut out = std::io::Cursor::new(Vec::new());
     bake_shard(&mosaic, fixture_params(), None, &mut out, |_| {}).unwrap();
     out.into_inner()
+}
+
+/// The native container of a published cell, which the shared reader samples.
+fn container_of(published: &[u8]) -> Vec<u8> {
+    PublishedCell::decode(published).unwrap().native_container()
 }
 
 /// Sample a container through the shared reader.
@@ -365,9 +371,15 @@ fn a_reference_composes_the_same_cell_bytes_in_all_three_bakes() {
         let baked = &shard[in_shard..in_shard + 512];
         assert_eq!(baked, &alone[..], "cell {ci}/{cj} differs between the shard and the lone bake");
 
-        let file = std::fs::read(published.path().join(cell_file_name(CELL_LOG2, ci, cj))).unwrap();
+        let raw = std::fs::read(published.path().join(cell_file_name(CELL_LOG2, ci, cj))).unwrap();
+        let file = container_of(&raw);
         let in_file = u32::from_le_bytes(file[32..36].try_into().unwrap()) as usize;
         assert_eq!(&file[in_file..in_file + 512], &alone[..], "cell {ci}/{cj} differs between its file and the bake");
+        // The block the map builder rebuilds from a lifted cell is the one the bake made from the
+        // lifted heights, the neighbours' row and column included.
+        let height = obc_dem::bake::lifted_sampler(&mosaic, lift.as_ref());
+        let indexed = obc_dem::surface::bake_cell(ci, cj, POSTING_LOG2, CELL_LOG2, height).unwrap().unwrap();
+        assert_eq!(PublishedCell::decode(&raw).unwrap().surface_block(), indexed, "cell {ci}/{cj} rebuilds");
 
         // The plain shard has the same layout, so the same offset names the same square in it.
         moved += i32::from(baked != &plain[in_shard..in_shard + 512]);
@@ -418,14 +430,12 @@ fn the_terrain_step_reads_its_reference_layer_as_the_archive_of_the_old_bake() {
 
     let mut lifted = 0;
     for (ci, cj) in cells {
-        let old = scratch.join(&cell_file_name(CELL_LOG2, ci, cj));
-        let (block, _) = published_cell(&mosaic, ci, cj, POSTING_LOG2, CELL_LOG2, Some(&archive)).unwrap();
-        write_cell_file(&old, POSTING_LOG2, CELL_LOG2, ci, cj, &block.unwrap()).unwrap();
+        let (old, _) = published_cell(&mosaic, ci, cj, POSTING_LOG2, CELL_LOG2, Some(&archive)).unwrap();
         let width = obc_elevation::grid::id_width(CELL_LOG2);
         let new = std::fs::read(output.join(format!("terrain/{ci:0width$}/{cj:0width$}.obcd"))).unwrap();
-        assert_eq!(new, std::fs::read(&old).unwrap(), "cell {ci}/{cj}");
+        assert_eq!(new, old.unwrap().encode(), "cell {ci}/{cj}");
         let (plain, _) = published_cell(&mosaic, ci, cj, POSTING_LOG2, CELL_LOG2, None).unwrap();
-        lifted += i32::from(new[new.len() - 512..] != plain.unwrap()[..]);
+        lifted += i32::from(new != plain.unwrap().encode());
     }
     assert!(lifted >= 2, "the cone on the seam lifts the cells either side of it");
     let credits: Vec<serde_json::Value> =
@@ -1020,10 +1030,10 @@ fn cells_with_no_data_at_all_are_absent_rather_than_written() {
     assert_eq!(sample(&bytes, outside_lat, outside_lon), None);
 }
 
-/// `--out <dir>` publishes one 1 × 1 container per cell, named by its catalog id, and each is the
-/// same bytes the shard carries. A consumer never branches on which artifact it holds.
+/// `--out <dir>` publishes one published cell per file, named by its catalog id, whose own heights
+/// are the ones the shard carries.
 #[test]
-fn per_cell_files_are_one_by_one_containers_of_the_same_bytes() {
+fn per_cell_files_are_published_cells_of_the_shards_heights() {
     let scratch = Scratch::new("cells");
     let source = Scratch::new("cells-source");
     let path = plane_source(PIXEL_IS_POINT).write(source.path(), "plane");
@@ -1037,8 +1047,9 @@ fn per_cell_files_are_one_by_one_containers_of_the_same_bytes() {
     let shard = bake_plane_shard(PIXEL_IS_POINT);
     for (slot, (ci, cj)) in rect.cells().enumerate() {
         let file = scratch.join(&cell_file_name(CELL_LOG2, ci, cj));
-        let bytes = std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
-        assert_eq!(bytes.len(), 32 + 4 + 512, "a published cell is a 1 × 1 container");
+        let raw = std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+        assert_eq!(raw.len(), 16 + 2 * 17 * 17, "a published cell holds (n + 1)² heights");
+        let bytes = container_of(&raw);
 
         // Its raster equals the shard's, and the reader gets the same answer from either.
         let offset = u32::from_le_bytes(shard[32 + slot * 4..36 + slot * 4].try_into().unwrap()) as usize;
@@ -1064,7 +1075,7 @@ fn a_lone_cell_clamps_at_its_own_coverage_edge() {
 
     let rect = cell_rect(fixture_bbox(), POSTING_LOG2, CELL_LOG2).unwrap();
     let (ci, cj) = (rect.min_i, rect.min_j);
-    let bytes = std::fs::read(scratch.join(&cell_file_name(CELL_LOG2, ci, cj))).unwrap();
+    let bytes = container_of(&std::fs::read(scratch.join(&cell_file_name(CELL_LOG2, ci, cj))).unwrap());
 
     let last_i = cell_base_sample(ci, POSTING_LOG2, CELL_LOG2) + SPAN as u32 - 1;
     let last_j = cell_base_sample(cj, POSTING_LOG2, CELL_LOG2) + SPAN as u32 - 1;

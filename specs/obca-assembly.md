@@ -86,7 +86,7 @@ size at or above `2^16` (every band of the v1 table), wider for the smaller size
 Producers MUST widen rather than truncate.
 
 Catalog entries (§6) identify a cell by its **band** and id, because two bands may share a
-cell size. Consumers use the entry's pinned URL ([OBCC §9](obcc-catalog.md)). A cell's **square derives from its id alone**, so a
+cell size. Consumers fetch the entry's pinned object ([OBCC §9](obcc-catalog.md)). A cell's **square derives from its id alone**, so a
 catalog cell entry carries no bbox ([`obcc-catalog.md` §8](obcc-catalog.md)).
 
 Implementations MAY use the packed convenience key `(log2(S) << 24) | (i << 12) | j`, valid for
@@ -295,8 +295,9 @@ pool need not be deduplicated across cells.
 A cell baked from a regional extract is **not** the cell a covering source produces: each extract
 lacks the side roads that create the neighbour's junctions. So:
 
-- Every cell MUST record its **source extent**: the identifier of each source extract it was baked
-  from, and that extract's snapshot date.
+- A bakery MUST record each cell's **source extent**: the identifier of each source extract it was
+  baked from, and that extract's snapshot date. The catalog names the store's extracts once
+  ([OBCC §3.2](obcc-catalog.md)).
 - A cell whose sources do **not** fully cover its square is **`partial`**. Coverage is decided
   against the sources' own coverage geometry (for Geofabrik-style extracts, the region polygon
   plus its complete-ways overhang), not against the packed content's bbox, because content can be
@@ -312,8 +313,8 @@ lacks the side roads that create the neighbour's junctions. So:
 A covering source can prove that a band's canonical payload for a cell is empty. OBCC may
 represent those cells as **known-empty** row ranges rather than as complete empty OBCM objects.
 
-- The assertion is per `(schema digest, band, cell)` and carries the same source-set identities
-  and snapshot dates as an artifact.
+- The assertion is per `(schema digest, band, cell)` and is established against the same extracts
+  as an artifact.
 - It is canonical coverage: a partial source MUST NOT produce a known-empty assertion. Absence
   from both the artifact list and the known-empty ranges remains a coverage hole.
 - A catalog MUST NOT publish an artifact and a known-empty assertion for the same
@@ -366,14 +367,13 @@ from the grafted LODs, merged sections and terrain layout before it writes the m
   splitting the nav graph, dropping POIs, or degrading coverage silently.
 - §4.8's verify re-checks the file's actual size after the write.
 
-For a native-only terrain raster the assembled size is
-`32 + 4 · rows · cols + present · T² · 512` — a header, a directory over the assembly rectangle, and
-one fixed-size block per square that has a published object. Every term is known from the
-catalog: the rectangle from the assembly bbox and the terrain block's `cell_log2`, the block length
-from the `posting_log2`/`cell_log2` pairing (`obct-terrain.md` §3.2), and which squares are present
-from the pinned terrain index. A surface-indexed raster uses the padded prefix, cross-cell index and
-complete cell blocks of OBCT §8. A consumer MUST show the terrain download bytes separately
-([`obcc-catalog.md` §13.3](obcc-catalog.md)).
+The terrain raster is the padded prefix, the cross-cell index and one indexed cell block per square
+that has a published object (OBCT §8). Every term is known from the catalog: the rectangle from the
+assembly bbox and the terrain block's `cell_log2`, the block length from the
+`posting_log2`/`cell_log2` pairing, and which squares are present from the pinned terrain index. A
+consumer MUST show the terrain download bytes separately
+([`obcc-catalog.md` §13.3](obcc-catalog.md)); they are the published cells, which are smaller than
+the blocks rebuilt from them.
 
 ### 4.2 Choosing the assembly bbox
 
@@ -408,7 +408,7 @@ overhang: the cells there do not exist, so their leaves are empty. It MUST NOT e
 | **POI section + hours pool** | Rebuilt (§4.5). |
 | **Nav section** (directory, node tree, node chunks, edge pool) | Rebuilt (§4.6). |
 | **Profile table** (`obcm-map.md` §8.6) | Copied from the cells after checking every cell agrees; it is schema data. |
-| **Terrain cell blocks** ([`obct-terrain.md`](obct-terrain.md) §3.2) | **Verbatim**, placed into a fresh directory over the assembly rectangle. Nothing is relocated, re-indexed or unified: the lattice is global and half-open, so neighbouring cells already agree about every sample. |
+| **Terrain cell blocks** ([`obct-terrain.md`](obct-terrain.md) §8) | **Rebuilt** from each published cell (OBCT §11.3) and placed into a fresh directory over the assembly rectangle. Nothing is relocated or unified: the lattice is global and half-open, so neighbouring cells already agree about every sample. |
 
 An assembler MUST NOT decode a geometry chunk in the normal path. Decoding is for verification
 (§4.8).
@@ -546,15 +546,13 @@ cover:
    no digest of its own**: the map has one identity. Step 8's read-back proves the raster is the
    bytes the catalog served.
 8. **The terrain region** — the raster, spliced into `obcm-map.md` §1.3. Every input is checked
-   **before its bytes are copied**: each downloaded object parses as an OBCT container through the
-   real reader (`obct-terrain.md` §4.5 — magic, version, flags, the posting/cell pairing, the
-   rectangle against the world grid, and every directory entry against the file's own length); its
-   header's `Posting Log2` and `Cell Log2` equal the catalog's terrain block
-   ([`obcc-catalog.md` §13.1](obcc-catalog.md)); it is the `1 × 1` container at exactly its own id
-   that §13.1 requires of a *published cell*; and its SHA-256 equals the one the pinned terrain
-   index published. The written region is then read back through the same reader — through
+   **before a block is rebuilt from it**: its SHA-256 equals the one the pinned terrain index
+   published; it is a published cell (`obct-terrain.md` §11.1: magic, version, flags, the
+   posting/cell pairing, its length and a height it owns); its `Posting Log2` and `Cell Log2` equal the catalog's
+   terrain block ([`obcc-catalog.md` §13.1](obcc-catalog.md)); and its `Cell I` and `Cell J` are
+   its own id. The written region is then read back through the real reader — through
    `obcm-map.md` §1.3's window, once the raster lives inside the map — and every present cell's
-   block MUST equal the block of the object it came from, with every square the assembly did not
+   block MUST equal the block rebuilt from its object, with every square the assembly did not
    receive at directory `0`.
 
 A failure at any step MUST abort the whole assembly. A partially written map is unmountable, which
@@ -564,15 +562,15 @@ is the correct outcome. The atomicity is the flat store's commit (`flat-store-fo
 
 ## 6. Catalog, schema, and skins
 
-The catalog contract is [`obcc-catalog.md`](obcc-catalog.md); `schema_version 3` there carries
+The catalog contract is [`obcc-catalog.md`](obcc-catalog.md); `schema_version 4` there carries
 cells, bands, schemas, skins, and region cell-sets. This section states only the parts that OBCA
 defines.
 
 ### 6.1 What the catalog must say about a cell
 
 For each published cell: its id (§1.3), its band, its schema digest, its OBCM version read from
-its own header, its size, its SHA-256, its URL, its source extents and snapshot dates, and whether
-it is **`partial`** (§3.7). A consumer must be able to price an assembly — cell count and total
+its own header, its size, its SHA-256, and whether it is **`partial`** (§3.7). The root names the
+store's extracts and their snapshot dates once. A consumer must be able to price an assembly — cell count and total
 bytes, **per band** — from the manifest alone, before it fetches anything (§4.1).
 
 ### 6.2 Schema owns ids; skin owns values

@@ -252,7 +252,6 @@ fn a_geofabrik_region_reads_its_newest_extract_and_the_tiles_of_its_bounds() {
         .collect();
     assert_eq!(sources, BASEMAP_SOURCES);
     assert!(matches!(&basemap.inputs[1], Input::Snapshot { files, .. } if files == &[obc_data::fetch::basemap_jar()]));
-    assert_eq!(basemap.options["bounds"], routing.options["bounds"]);
     assert!(basemap.options["attribution"].as_str().unwrap().contains("Natural Earth"));
 
     let store = store(&temp, &["2026-10-01"]);
@@ -426,9 +425,12 @@ fn a_release_of_two_areas_far_apart_reads_only_their_ground() {
         let read: Vec<&str> = step(name).inputs.iter().filter(glo30).flat_map(tiles).collect();
         assert_eq!(read, ["N39_00_W106", "N47_00_E007"], "{name}");
     }
-    // The route files and the search shards of the cells near them, the release and the pointer name the reach.
+    // The basemap, the route files and the search shards of the cells near them, the release and the
+    // pointer name the reach.
     let reach = step("planner/routing").options["areas"].clone();
-    for name in [step::FACTS, "planner/search/pois/grid", "planner/search/addresses/grid", "planner/index"] {
+    let readers =
+        [step::FACTS, "planner/basemap", "planner/search/pois/grid", "planner/search/addresses/grid", "planner/index"];
+    for name in readers {
         assert_eq!(step(name).options["areas"], reach, "{name}");
     }
     let areas: Vec<[f64; 4]> = serde_json::from_value(reach).unwrap();

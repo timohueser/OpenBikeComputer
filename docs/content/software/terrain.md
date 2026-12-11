@@ -20,7 +20,7 @@ and [`obc-dem`](src:host/obc-dem) converts it to the OBCT format.
 <figcaption>The center-sample example uses equal weights. The packer and device share elevation rules; Peak View additionally uses the baked surface index.</figcaption>
 </figure>
 
-Terrain cells are baked and revised separately from map cells, and the assembler copies the
+Terrain cells are baked and revised separately from map cells, and the assembler rebuilds the
 selected cells into the terrain region of the map. A map schema change therefore does not force a
 new terrain bake.
 
@@ -158,9 +158,11 @@ Peak articles are reached only through Peak View. Other places are in Ride Assis
 
 ## Terrain in the map
 
-The assembler verifies each selected cell against the catalog, copies the cells into one container,
-and puts that container in the map's terrain region. The device reads terrain from there and from
-nowhere else.
+A published cell holds only the heights of its square, each as its difference from its neighbours,
+because a compressor packs those to under half of the cell the device reads. The rest of that cell,
+the coarser levels and the maximum heights of Peak View, is a function of the heights, so the
+assembler computes it in the browser. It verifies each selected cell against the catalog, rebuilds
+the cells into one container, and puts that container in the map's terrain region. The device reads terrain from there and from nowhere else.
 
 `obc-pack --terrain` is a different operation: it samples terrain input to trace
 [contours](../packer-routing/#contours-traced-from-the-terrain) and to integrate
