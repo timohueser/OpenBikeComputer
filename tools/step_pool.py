@@ -52,20 +52,6 @@ def lock():
     return multiprocessing.get_context("fork").Lock() if sys.platform == "linux" else threading.Lock()
 
 
-def ordered(pool, function, items, ahead):
-    """`function` of each of `items` in `pool`, in the order of `items`, with at most `ahead` of them running or
-    waiting to be taken, so that a slow item does not hold all the results after it in memory."""
-    from collections import deque
-
-    running = deque()
-    for item in items:
-        running.append(pool.submit(function, item))
-        if len(running) == ahead:
-            yield running.popleft().result()
-    while running:
-        yield running.popleft().result()
-
-
 def pool(workers=None, memory=1 << 30):
     """`workers` processes, by default `worker_count(memory)`, that fork from this process and end with it. A fork is
     not safe on macOS: there the pool runs `workers` threads, by default 4."""

@@ -58,7 +58,8 @@ def derive(database, destination, bounds, credit):
     partial = destination.with_name(destination.name + ".partial")
     workers = step_pool.worker_count()
     with step_pool.pool(workers) as pool, write(partial) as writer:
-        for (_, zoom, block), tiles in zip(jobs, step_pool.ordered(pool, block_tiles, jobs, 4 * workers)):
+        # At most 4 results per worker wait to be written, so a slow block does not hold all those after it.
+        for (_, zoom, block), tiles in zip(jobs, pool.map(block_tiles, jobs, buffersize=4 * workers)):
             for tile, data in tiles:
                 writer.write_tile(tile, data)
                 largest[zoom] = max(largest[zoom], len(data))
