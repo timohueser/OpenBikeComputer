@@ -197,11 +197,14 @@ keys = {tile: made["sources"] for mark in sorted(root.glob("*.tiles"))
         for tile, made in json.loads(mark.read_text()).items()}
 (root / "keys.json").write_text(json.dumps(keys))
 (root / "blocks.json").write_text("[]")
+(root / "changed.json").write_text("[]")
 (root / "biases.json").write_text("{}")
+(root / "missing.json").write_text("{}")
 EOF
 "${PY[@]}" host/obc-dem/reference/ingest.py index-terrain --fetched "$(date -u +%F)" --models ch \
-  --keys "$OUT/reference/keys.json" --blocks "$OUT/reference/blocks.json" --biases "$OUT/reference/biases.json" \
-  --out "$OUT/reference/index.json"
+  --keys "$OUT/reference/keys.json" --blocks "$OUT/reference/blocks.json" \
+  --changed "$OUT/reference/changed.json" --biases "$OUT/reference/biases.json" \
+  --missing "$OUT/reference/missing.json" --out "$OUT/reference/index.json"
 rm -rf "$OUT/reference-mean" && mkdir -p "$OUT/reference-mean"
 python3 - "$OUT/reference" "$OUT/reference-mean" <<'EOF' | "${PY[@]}" host/obc-dem/reference/merge.py --step
 import json, pathlib, sys
