@@ -27,7 +27,7 @@
 <div class="tiles">
     {#each SHAPES.filter(shape => lifts || !lift(shape)) as shape (shape)}
         {@const pressed = on.includes(shape)}
-        <button type="button" class="tile" aria-pressed={pressed} title={pressed && on.length === 1 ? 'Keep at least one shape' : undefined}
+        <button type="button" class="obc-key obc-lamp tile" aria-pressed={pressed} title={pressed && on.length === 1 ? 'Keep at least one shape' : undefined}
             onclick={() => toggle(shape)}><ShapeIcon {shape} />{SHAPE_WORDS[shape].label}</button>
     {/each}
 </div>
@@ -38,38 +38,17 @@
         grid-template-columns: 1fr 1fr;
         gap: 8px;
     }
-    .tile {
-        display: flex;
-        align-items: center;
-        gap: 9px;
+    /* A key with its shape on the left; a long name takes two lines. */
+    .obc-key.tile {
+        justify-content: flex-start;
+        height: auto;
         min-height: 40px;
-        padding: 0 12px;
-        border: 1px solid var(--line-strong, var(--line));
-        border-radius: 8px;
-        background: var(--panel);
-        color: var(--ink-soft);
-        font: 13.5px/1.2 var(--sans);
+        padding: 4px 10px;
+        font-size: 14px;
         text-align: left;
-        transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background 120ms, border-color 120ms, color 120ms;
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .tile {
-            transition-property: background, border-color, color;
-        }
+        white-space: normal;
     }
     .tile :global(svg) {
         flex: none;
-    }
-    .tile:hover {
-        border-color: var(--ink-soft);
-    }
-    .tile:active {
-        transform: scale(0.97);
-    }
-    .tile[aria-pressed="true"] {
-        border-color: var(--ink-soft);
-        background: var(--parchment-2);
-        color: var(--ink);
-        font-weight: 600;
     }
 </style>

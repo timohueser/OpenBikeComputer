@@ -3,7 +3,7 @@
 <script lang="ts">
     import Cover from '../../lib/covers/Cover.svelte';
     import type { Library } from '../../lib/library/store';
-    import { duration } from '../../lib/planner/editor';
+    import { clock } from '../../lib/planner/editor';
     import { ridingProfiles } from '../../lib/planner/riding-profiles';
     import { ROUTES } from '../../lib/routes';
     import { formatDistance, formatHeight } from '../../lib/settings/format';
@@ -34,7 +34,7 @@
     let failure = $state('');
     const sum = (key: 'lengthM' | 'climbM' | 'movingS') => row!.rides.reduce((total, ride) => total + ride.summary[key], 0);
     const trip = $derived(row?.kind === 'trip');
-    // A trip shows the profile and the numbers of all its days.
+    // A trip shows the profile and the figures of all its days.
     const summary = $derived(trip ? { ...item.summary!, line: row!.rides.flatMap(r => r.summary.line), heights: row!.rides.flatMap(r => r.summary.heights),
         lengthM: sum('lengthM'), climbM: sum('climbM'), movingS: sum('movingS') } : item.summary);
     const bike = $derived(row ? rowBike(row) : item.summary?.bike), activity = $derived(bike && ridingProfiles[bike]);
@@ -42,8 +42,9 @@
         : row?.kind === 'group' ? [`${row.rides.length} rides`, `last on ${dayText(item.at)}`]
         : item.kind === 'ride' ? [dayText(item.at)]
         : item.summary ? [item.summary.days > 1 && `${item.summary.days} days`, runs > 0 && (runs === 1 ? 'ridden once' : `ridden ${runs} times`)] : []]);
-    const numbers = $derived(summary ? [formatDistance(summary.lengthM), `${formatHeight(summary.climbM)} up`,
-        ...'movingS' in summary ? [duration(summary.movingS / 3600)] : []] : []);
+    const figures = $derived(summary ? [{ text: formatDistance(summary.lengthM), label: 'Distance' },
+        { text: formatHeight(summary.climbM), label: 'Climb', climb: true },
+        ...'movingS' in summary ? [{ text: `${clock(summary.movingS / 3600)}\u00a0h`, label: 'Time moving' }] : []] : []);
 
     async function act(work: () => Promise<unknown>) {
         failure = '';
@@ -59,7 +60,7 @@
 </script>
 
 <RouteCard name={row?.name ?? item.name} href={`${item.kind === 'ride' ? ROUTES.ride : ROUTES.route}/${item.id}`}
-    onopen={() => row && seen(row.rides.map(ride => ride.id))} icon={activity?.icon} {meta} {numbers}
+    onopen={() => row && seen(row.rides.map(ride => ride.id))} icon={activity?.icon} {meta} {figures}
     profile={summary ?? undefined} state={device && stateText[device]} {failure} {onclose}>
     {#snippet picture()}<Cover {library} id={item.id} place="card" bind:credits />{/snippet}
     {#snippet buttons()}
