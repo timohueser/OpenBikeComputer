@@ -9,6 +9,9 @@ export interface Bbox {
     north: number;
 }
 
+/** An area as `--region` or `--box` names it to a command. */
+export type Area = { flag: "--region" | "--box"; value: string };
+
 export type Region = { id: string; name: string; countries: string[] } & (
     | { kind: "geofabrik"; areas: string[] }
     | { kind: "box"; box: Bbox }
@@ -93,4 +96,22 @@ export function search(query: string, areas: Areas, limit = 12): { id: string; n
         .sort((a, b) => a.at - b.at)
         .slice(0, limit)
         .map(({ hit }) => hit);
+}
+
+/** What the list of areas shows for `query`: a box typed as `W,S,E,N` first, then the matches, or
+ *  each saved area by name while the query is empty, each with what it is and its size. */
+export function areaRows(query: string, areas: Areas): { area: Area; name: string; detail: string }[] {
+    const box = parseBox(query.replace(/\s/g, ""));
+    const typed = box && box.west < box.east && box.south < box.north && box.west >= -180 && box.east <= 180 && box.south >= -90 && box.north <= 90;
+    const hits = query.trim()
+        ? search(query, areas, 30)
+        : areas.regions.map((region) => ({ id: region.id, name: region.name, detail: "" })).sort((a, b) => a.name.localeCompare(b.name));
+    const size = (id: string) => {
+        const bounds = boundsOf(id, areas);
+        return bounds ? extent(bounds) : "";
+    };
+    return [
+        ...(typed ? [{ area: { flag: "--box" as const, value: [box.west, box.south, box.east, box.north].join(",") }, name: "Typed box", detail: extent(box) }] : []),
+        ...hits.map((hit) => ({ area: { flag: "--region" as const, value: hit.id }, name: hit.name, detail: [hit.detail, size(hit.id)].filter(Boolean).join(" · ") })),
+    ];
 }

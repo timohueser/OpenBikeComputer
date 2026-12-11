@@ -1,6 +1,7 @@
 <!-- The window "Add files": it reads GPX and FIT files, photos, folders and ZIP exports, counts the rides, the planned
      routes and the photos in them, and adds them to the library. A photo goes to the ride of its time, a stored ride or
-     one of the files. -->
+     one of the files. A file that cannot be read has a line of its own; the others still come in. After adding, the
+     window closes, and the new routes and rides are on top of the list of the Routes page. -->
 <script lang="ts">
     import { onDestroy } from 'svelte';
     import { SvelteMap } from 'svelte/reactivity';
@@ -15,8 +16,11 @@
     import { canHoldPhoto, photoRide, type PhotoPlace, type PhotoRide } from '../lib/ride/photos';
     import { rideSamples } from '../lib/ride/samples';
     import { formatDistance } from '../lib/settings/format';
+    import Icon from '../lib/ui/Icon.svelte';
     import Segmented from '../lib/ui/Segmented.svelte';
     import Window from '../lib/ui/Window.svelte';
+    import { fresh } from './routes/fresh.svelte';
+    import { dayText } from './routes/rows';
 
     let { library, onClose }: { library: Library; onClose: () => void } = $props();
 
@@ -25,15 +29,17 @@
     type PhotoMatch = { ride: RideCandidate; at: PhotoPlace };
     type PhotoSearch = { facts: PhotoFacts; rides: RideCandidate[]; match?: PhotoMatch };
     const readers: Readers = { gpx: readGpx, fit: readFit };
+    /** The kinds of the bar and of the counts. A file that cannot be read has a line of its own. */
     const KINDS = [
-        { kind: 'ride', one: 'ride', label: 'rides' },
+        { kind: 'ride', one: 'track', label: 'tracks' },
         { kind: 'route', one: 'planned route', label: 'planned routes' },
         { kind: 'photo', one: 'photo', label: 'photos' },
         { kind: 'known', one: 'is in your library already', label: 'are in your library already' },
-        { kind: 'unreadable', one: 'not readable', label: 'not readable' },
     ] as const;
+    /** The rows show this many files until the rider asks for all; the counts then tell the others. */
+    const FIRST = 4;
 
-    // `found` is not reactive: a large export has thousands of records. `shown` follows `version`.
+    // `found` is not reactive: a large export has thousands of records. `listed` follows `version`.
     const found: Found[] = [];
     const plannedRides = new Set<RideRecord>();
     const photoSearches = new SvelteMap<PhotoFile, PhotoSearch>();
@@ -45,7 +51,7 @@
     /** The names of the photos that fit no ride. */
     let unplaced = $state<string[]>([]);
     let source = $state('');
-    let phase = $state<'empty' | 'reading' | 'matching' | 'read' | 'adding' | 'added'>('empty');
+    let phase = $state<'empty' | 'reading' | 'matching' | 'read' | 'adding'>('empty');
     let added = $state({ ride: 0, route: 0, photo: 0 });
     let message = $state('');
     let expanded = $state(false);
@@ -57,8 +63,13 @@
 
     const total = $derived((void version, found.length + unplaced.length));
     const toAdd = $derived(counts.ride + counts.route + counts.photo - added.ride - added.route - added.photo);
-    const shown = $derived((void version, expanded ? found.slice() : found.slice(0, 4)));
-    const hidden = $derived((void version, found.length - shown.length));
+    /** The files of the rows, with their places in `found`. */
+    const listed = $derived((void version, found.flatMap((file, i) => file.kind === 'unreadable' ? [] : [{ file, i }])));
+    const shown = $derived(expanded ? listed : listed.slice(0, FIRST));
+    const hidden = $derived(listed.length - shown.length);
+    /** The files that cannot be read, by reason. */
+    const unreadable = $derived((void version, found.reduce((by, file) => file.kind === 'unreadable'
+        ? by.set(file.reason, [...by.get(file.reason) ?? [], file.name]) : by, new Map<string, string[]>())));
 
     onDestroy(() => controller.abort());
 
@@ -145,8 +156,9 @@
         void read(items);
     }
 
-    /** Writes one by one. A false from the library means another tab or an earlier file added the same record. */
-    async function add(): Promise<void> {
+    /** Writes one by one. A false from the library means another tab or an earlier file added the same record. When all
+     * are written, the new routes and rides get their mark and the window closes. */
+    async function add(close: () => void): Promise<void> {
         phase = 'adding';
         message = '';
         const { signal } = controller;
@@ -169,8 +181,10 @@
                 return;
             }
             done.add(file);
-            if (ok) added[file.kind]++;
-            else {
+            if (ok) {
+                added[file.kind]++;
+                if (file.kind !== 'photo') fresh.add(file.kind === 'ride' ? file.ride.key : file.id);
+            } else {
                 if (file.kind === 'photo') photoSearches.delete(file);
                 else fileCounts[file.kind]--;
                 fileCounts.known++;
@@ -178,10 +192,10 @@
                 version++;
             }
         }
-        if (!signal.aborted) phase = 'added';
+        if (!signal.aborted) close();
     }
 
-    const FORMS = [{ value: 'ride', label: 'ride' }, { value: 'route', label: 'planned route' }] as const;
+    const FORMS = [{ value: 'ride', label: 'Track' }, { value: 'route', label: 'Planned route' }] as const;
 
     /** A GPX file with times becomes a ride or a planned route, as the rider chooses. */
     async function swap(i: number): Promise<void> {
@@ -209,17 +223,25 @@
 
     const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
     const and = (parts: string[]) => parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0];
-    const unplacedNames = $derived(and(unplaced.length > 3 ? [...unplaced.slice(0, 2), `${unplaced.length - 2} more`] : unplaced));
+    /** "a, b and c", or "a, b and 3 more" for more than three. */
+    const names = (all: string[]) => and(all.length > 3 ? [...all.slice(0, 2), `${all.length - 2} more`] : all);
 
-    const NAMES = { ride: 'ride', route: 'planned route' };
-    const lengthOf = (file: Found & { kind: 'ride' | 'route' }) => formatDistance(file.kind === 'ride' ? file.ride.summary.lengthM : file.lengthM);
+    /** The length of a ride or a planned route, and the day of a ride. */
+    const factsOf = (file: Found & { kind: 'ride' | 'route' }) => file.kind === 'ride'
+        ? `${formatDistance(file.ride.summary.lengthM)} · ${dayText(file.ride.summary.start * 1000)}` : formatDistance(file.lengthM);
+    /** A file with times can be a ride or a planned route; the other form of a file with none cannot be chosen. No form can be
+     * while the files are read or added, nor once the file is written. */
+    const forms = (file: Found & { kind: 'ride' | 'route' }) => {
+        const fixed = phase === 'reading' || phase === 'adding' || done.has(file);
+        return FORMS.map(form => ({ ...form, disabled: fixed || form.value !== file.kind && !file.other }));
+    };
 </script>
 
 <Window title="Add files" {onClose}>
     {#snippet children(close)}
         <div
             class="drop"
-            class:small={phase !== 'empty'}
+            class:empty={phase === 'empty'}
             class:over
             role="region"
             aria-label="Drop files or a folder"
@@ -227,45 +249,47 @@
             ondragleave={() => over = false}
             ondrop={drop}
         >
-            <strong>Drop files or a folder here</strong>
-            {#if phase === 'empty'}<p>GPX and FIT files, photos of your rides, or the ZIP file with all your data from Strava, Komoot or Garmin.</p>{/if}
-            <button type="button" onclick={() => input.click()} disabled={phase === 'adding'}>Choose files</button>
+            <Icon name="upload" size={20} />
+            <span class="what">
+                Drop files or a folder here
+                {#if phase === 'empty'}<small>GPX and FIT files, photos you took on the way, or the ZIP file with all your data from Strava, Komoot or Garmin.</small>{/if}
+            </span>
+            <button type="button" class="obc-key obc-small" onclick={() => input.click()} disabled={phase === 'adding'}>Choose files</button>
             <input bind:this={input} type="file" multiple hidden aria-label="Choose files"
                 onchange={() => { void read([...input.files ?? []]); input.value = ''; }} />
         </div>
 
         {#if phase !== 'empty'}
             <section aria-label="Files read">
-                <p class="head"><strong>{plural(total, 'file', 'files')} read</strong>{#if source}<span>from {source}</span>{/if}{#if phase === 'reading'}<span>reading…</span>{:else if phase === 'matching'}<span>matching photos…</span>{/if}</p>
-                <div class="bar" aria-hidden="true">
-                    {#each KINDS as { kind } (kind)}<span class={kind} style:flex-grow={counts[kind]}></span>{/each}
+                <div class="read">
+                    <p><strong>{plural(total, 'file', 'files')} read</strong>{#if source}<span>from {source}</span>{/if}{#if phase === 'reading'}<span>reading…</span>{:else if phase === 'matching'}<span>matching photos…</span>{/if}</p>
+                    <div class="bar" aria-hidden="true">
+                        {#each KINDS as { kind } (kind)}{#if counts[kind]}<span class={kind} style:flex-grow={counts[kind]}></span>{/if}{/each}
+                    </div>
                 </div>
-                <dl class="counts">
-                    {#each KINDS as { kind, one, label } (kind)}
-                        <div class={kind} class:none={counts[kind] === 0}><dt>{counts[kind] === 1 ? one : label}</dt><dd>{counts[kind].toLocaleString('en')}</dd></div>
-                    {/each}
-                </dl>
-                {#if choice}<p class="rule">A file with times comes in as a ride. You can change it to a planned route.</p>{/if}
-                {#if unplaced.length}<p class="rule">{unplacedNames} {unplaced.length === 1 ? 'fits no ride. It is' : 'fit no ride. They are'} not added.</p>{/if}
+                {#if listed.length > FIRST}
+                    <dl class="counts">
+                        {#each KINDS as { kind, one, label } (kind)}
+                            <div class={kind} class:none={counts[kind] === 0}><dt>{counts[kind] === 1 ? one : label}</dt><dd>{counts[kind].toLocaleString('en')}</dd></div>
+                        {/each}
+                    </dl>
+                {/if}
                 {#if shown.length}
                     <ul class:expanded>
-                        {#each shown as file, i (i)}
-                            <li>
-                                <span class="name" title={file.file}>{file.name}</span>
-                                {#if file.kind === 'known'}
-                                    <span class="detail">in your library already</span>
-                                {:else if file.kind === 'unreadable'}
-                                    <span class="detail unreadable">not readable: {file.reason}</span>
+                        <!-- By place, so that the keys of a file keep the focus when its form changes. -->
+                        {#each shown as { file, i }, n (n)}
+                            <li class={file.kind}>
+                                <i aria-hidden="true"></i>
+                                {#if file.kind === 'ride' || file.kind === 'route'}
+                                    <span class="file"><b title={file.file}>{file.name}</b><span class="facts">{factsOf(file)}</span></span>
+                                    <Segmented compact label={`${file.name}: track or planned route`} options={forms(file)} value={file.kind}
+                                        onChange={kind => { if (kind !== file.kind) void swap(i); }} />
                                 {:else if file.kind === 'photo'}
                                     {@const match = photoSearches.get(file)?.match}
-                                    <span class="detail">{match ? `photo of ${match.ride.record.name}` : phase === 'matching' ? 'matching…' : 'fits no ride'}</span>
+                                    <span class="file"><b title={file.file}>{file.name}</b><span class="facts">{match ? `photo of ${match.ride.record.name}` : phase === 'matching' ? 'matching…' : 'fits no track'}</span></span>
                                 {:else}
-                                    {#if file.other && (phase === 'read' || phase === 'matching') && !done.has(file)}
-                                        <Segmented compact label={`${file.name}: ride or planned route`} options={[...FORMS]} value={file.kind} onChange={kind => { if (kind !== file.kind) void swap(i); }} />
-                                    {:else}
-                                        <span class="detail">{NAMES[file.kind]}</span>
-                                    {/if}
-                                    <span class="detail length">{lengthOf(file)}</span>
+                                    <span class="file"><b title={file.file}>{file.name}</b></span>
+                                    <span class="obc-tag">in your library already</span>
                                 {/if}
                             </li>
                         {/each}
@@ -274,98 +298,105 @@
                         <button type="button" class="more" onclick={() => expanded = true}>and {hidden.toLocaleString('en')} more ›</button>
                     {/if}
                 {/if}
+                {#each unreadable as [reason, files] (reason)}
+                    <p class="obc-line obc-warn"><Icon name="warning" size={18} /><span><b>{names(files)}</b>
+                        {files.length === 1 ? 'is' : 'are'} not readable: {reason}. {files.length === 1 ? 'It is' : 'They are'} not added.</span></p>
+                {/each}
+                {#if choice}<p class="hint">A file with times comes in as a track. You can change it to a planned route.</p>{/if}
+                {#if unplaced.length}<p class="hint">{names(unplaced)} {unplaced.length === 1 ? 'fits no track. It is' : 'fit no track. They are'} not added.</p>{/if}
             </section>
         {/if}
 
-        {#if message}<p class="message" role="alert">{message}</p>{/if}
-        {#if phase === 'added'}
-            <p class="message" role="status">Added {and([plural(added.ride, 'ride', 'rides'), plural(added.route, 'planned route', 'planned routes'),
-                ...counts.photo ? [plural(added.photo, 'photo', 'photos')] : []])}.</p>
-        {/if}
+        {#if message}<p class="obc-line obc-warn message" role="alert"><Icon name="warning" size={18} />{message}</p>{/if}
 
-        <footer>
-            {#if phase === 'added'}
-                <button type="button" class="primary" onclick={close}>Close</button>
-            {:else}
-                <button type="button" onclick={() => { controller.abort(); close(); }}>Cancel</button>
-                <button type="button" class="primary" onclick={add} disabled={phase !== 'read' || toAdd === 0}>
-                    {phase === 'adding' ? `Adding… ${toAdd.toLocaleString('en')} left` : phase === 'empty' ? 'Add to the library' : `Add ${toAdd.toLocaleString('en')} to the library`}
-                </button>
-            {/if}
-        </footer>
+        <div class="window-buttons">
+            <button type="button" class="obc-key" onclick={() => { controller.abort(); close(); }}>Cancel</button>
+            <button type="button" class="obc-key obc-amber" onclick={() => add(close)} disabled={phase !== 'read' || toAdd === 0}>
+                {phase === 'adding' ? `Adding… ${toAdd.toLocaleString('en')} left` : phase === 'empty' ? 'Add to the library' : `Add ${toAdd.toLocaleString('en')} to the library`}
+            </button>
+        </div>
     {/snippet}
 </Window>
 
 <style>
+    /* With files in the list the place to drop is one low row, so the list and the key that adds lead. */
     .drop {
-        display: grid;
-        justify-items: center;
-        gap: 6px;
-        padding: 20px 16px;
-        border: 1px dashed var(--line-strong);
-        border-radius: 10px;
-        background: var(--parchment);
-        text-align: center;
-    }
-    .drop.over { border-color: var(--forest); }
-    .drop strong { font-size: 16px; }
-    /* With files in the list the drop place is one low row, so the list and the button that adds lead. */
-    .drop.small {
-        grid-template-columns: 1fr auto;
-        justify-items: start;
+        display: flex;
         align-items: center;
-        padding: 8px 8px 8px 14px;
-    }
-    .drop.small strong { font-size: 14px; }
-    .drop p {
-        margin: 0 0 6px;
+        gap: 10px;
+        min-height: 64px;
+        padding: 0 14px;
+        border: 1.5px dashed var(--line-strong);
+        border-radius: var(--radius-frame);
         color: var(--ink-soft);
+        transition: background-color var(--tint) var(--arrive), border-color var(--tint) var(--arrive);
+    }
+    .drop.empty {
+        padding-block: 14px;
+    }
+    .drop.over {
+        border-color: var(--ink);
+        background: var(--tan-1);
+    }
+    .drop :global(svg) {
+        flex: none;
+    }
+    .what {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+    }
+    small {
         font-size: 13px;
     }
-    button {
-        padding: 6px 12px;
-        border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
-        color: var(--ink);
+    .drop .obc-key {
+        flex: none;
+        margin-left: auto;
     }
-    button:hover:not(:disabled) { background: var(--parchment-2); }
-    .primary, .primary:hover:not(:disabled) {
-        border-color: var(--rust);
-        background: var(--rust);
-        color: var(--cream);
+    section {
+        margin-top: 16px;
     }
-    section { margin-top: 16px; }
-    .head {
+    .read {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+    .read p {
         display: flex;
         flex-wrap: wrap;
         align-items: baseline;
-        gap: 4px 8px;
-        margin: 0 0 8px;
+        gap: 2px 8px;
+        max-width: 60%;
+        margin: 0;
     }
-    .head span {
+    .read span {
         color: var(--ink-soft);
-        font-size: 12px;
+        font-size: 13px;
     }
     .bar {
         display: flex;
+        flex: 1;
+        gap: 2px;
+        min-width: 60px;
         height: 8px;
         overflow: hidden;
-        border-radius: 4px;
-        background: var(--parchment-2);
+        border-radius: 2px;
     }
-    .bar span { flex-basis: 0; background: var(--kind); }
+    .bar span {
+        flex-basis: 0;
+        background: var(--kind);
+    }
     .ride { --kind: var(--ride); }
     .route { --kind: var(--route); }
     .photo { --kind: var(--amber); }
-    .known { --kind: var(--parchment-3); }
-    .unreadable { --kind: var(--ink-faint); }
+    .known { --kind: var(--line); }
     /* One line under the bar: the colour, the number, the kind. A term comes before its value in the markup. */
     .counts {
         display: flex;
         flex-wrap: wrap;
         gap: 2px 18px;
-        margin: 8px 0 0;
+        margin: 10px 0 0;
         font-size: 13px;
     }
     .counts div {
@@ -374,29 +405,29 @@
         align-items: center;
         gap: 5px;
     }
-    .counts .none { display: none; }
+    .counts .none {
+        display: none;
+    }
     .counts div::after {
-        content: "";
         width: 9px;
         height: 9px;
         margin-right: 1px;
         border-radius: 2px;
         background: var(--kind);
+        content: "";
     }
     dd {
         margin: 0;
-        font-weight: 700;
+        font: 700 13px var(--mono);
         font-variant-numeric: tabular-nums;
     }
-    dt { color: var(--ink-soft); }
-    .rule {
-        margin: 14px 0 0;
+    dt {
         color: var(--ink-soft);
-        font-size: 12.5px;
     }
     ul {
         margin: 10px 0 0;
         padding: 0;
+        border-bottom: 1px solid var(--line);
         list-style: none;
     }
     ul.expanded {
@@ -404,60 +435,70 @@
         overflow: auto;
     }
     li {
-        display: flex;
-        justify-content: space-between;
-        gap: 12px;
+        display: grid;
+        grid-template-columns: 10px minmax(0, 1fr) auto;
         align-items: center;
-        min-height: 43px;
+        gap: 10px;
+        min-height: 54px;
         padding: 6px 0;
         border-top: 1px solid var(--line);
-        font-size: 13.5px;
     }
-    .name {
-        flex: 1;
+    i {
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+        background: var(--kind);
+    }
+    .file {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+    }
+    .file b {
         overflow: hidden;
+        font-size: 15px;
         text-overflow: ellipsis;
         white-space: nowrap;
     }
-    .detail {
-        flex: none;
+    .known b {
         color: var(--ink-soft);
-        font-size: 12.5px;
+        font-weight: 600;
     }
-    /* The lengths stand in one column at the right edge. */
-    .length {
-        min-width: 52px;
+    .facts {
+        color: var(--ink-soft);
+        font: 12px/1.4 var(--mono);
         font-variant-numeric: tabular-nums;
-        text-align: right;
-    }
-    .detail.unreadable {
-        color: var(--coral);
     }
     .more {
         padding: 8px 0 0;
         border: 0;
-        border-top: 1px solid var(--line);
-        border-radius: 0;
-        width: 100%;
         background: none;
         color: var(--ink-soft);
-        font-size: 12.5px;
-        text-align: left;
+        font-size: 13px;
     }
-    .more:hover:not(:disabled) { background: none; color: var(--ink); }
-    .message { margin: 12px 0 0; }
-    footer {
-        display: flex;
-        justify-content: flex-end;
-        gap: 8px;
-        margin: 16px -20px 0;
-        padding: 14px 20px 0;
-        border-top: 1px solid var(--line);
+    .more:hover {
+        color: var(--ink);
     }
+    .obc-line {
+        margin: 10px 0 0;
+    }
+    .hint {
+        margin: 8px 0 0;
+        color: var(--ink-soft);
+        font-size: 13px;
+    }
+    .message {
+        margin-top: 12px;
+    }
+    /* A row with the choice has its keys under the name. */
     @media (max-width: 520px) {
-        .detail { max-width: 50%; text-align: right; }
-        /* A row with the choice has the name on its own line. */
-        li { flex-wrap: wrap; row-gap: 6px; }
-        li:has(:global([role="radiogroup"])) .name { flex-basis: 100%; }
+        li:has(:global([role="radiogroup"])) {
+            grid-template-columns: 10px minmax(0, 1fr);
+        }
+        li :global([role="radiogroup"]) {
+            grid-column: 2;
+            justify-self: start;
+        }
     }
 </style>

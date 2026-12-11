@@ -3,7 +3,7 @@ import type { ExpressionSpecification, StyleSpecification, LayerSpecification, M
 import type { BasemapConfig } from "../map/basemap-config";
 import type { PlannerConfig } from "./config";
 
-/** The Terrarium terrain tiles: their pixel size and deepest zoom. */
+/** The terrain tiles: their pixel size and deepest zoom. */
 export const DEM_TILE = 512, DEM_MAX_ZOOM = 12;
 
 /** The credits are the release's: the OSM data, then the basemap's land cover. Protomaps draws the style. */
@@ -173,7 +173,7 @@ function flavor(dark: boolean): Flavor {
     };
 }
 
-/** The relief over the land: hill shading from the Terrarium tiles at `dem`, and with `contours`, contour lines with
+/** The relief over the land: hill shading from the terrain tiles at `dem`, and with `contours`, contour lines with
  * their heights from the vector tiles at that address. */
 export type Relief = { dem: string; contours?: string };
 
@@ -184,7 +184,7 @@ export function basemapStyle(theme: "light" | "dark", config: BasemapConfig & Pa
     const layers = baseLayers(dark).filter((layer) => layer.id !== "pois");
     const sources: StyleSpecification["sources"] = { basemap: basemapSource(config) };
     if (relief) {
-        sources.terrain = { type: "raster-dem", tiles: [relief.dem], tileSize: DEM_TILE, encoding: "terrarium", maxzoom: DEM_MAX_ZOOM, bounds: config.bounds };
+        sources.terrain = { type: "raster-dem", tiles: [relief.dem], tileSize: DEM_TILE, encoding: "mapbox", maxzoom: DEM_MAX_ZOOM, bounds: config.bounds };
         layers.splice(layers.findIndex((layer) => layer.id === "land-detail") + 1, 0, {
             id: "relief", type: "hillshade", source: "terrain",
             paint: { ...reliefPaint(dark), "hillshade-illumination-direction": 315, "hillshade-illumination-anchor": "map" },

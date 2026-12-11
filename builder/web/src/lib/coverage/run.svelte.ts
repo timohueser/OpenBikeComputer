@@ -600,6 +600,7 @@ export class MapRun {
             await runOp(() =>
                 downloadCells(plan, {
                     fetchImpl: store.client.fetchImpl,
+                    object: (sha256) => store.client.object(sha256),
                     onCell: async (item, bytes) => {
                         if (item.article) {
                             articles[item.article].push(bytes);

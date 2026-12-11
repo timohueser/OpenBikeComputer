@@ -123,11 +123,14 @@ and `routes/long/`; the metric `trail_files` gives their sizes.
 
 ## Terrain
 
-The import samples the terrain while it puts the roads into their final order (`layout::Buckets`).
-`terrain::sample` takes a height callback. The step reads heights from the Copernicus GLO-30 tiles
-of the bounds through `obc-dem`. Terrain samples are at most 20 m apart. A symmetric 20 m filter
-leaves junction heights and missing samples intact. Bridges and tunnels interpolate between their
-endpoints. Without a height, climb and slope remain unknown.
+The import samples the terrain while it puts the roads into their final order (`layout::Buckets`):
+all cores sample the roads of one GLO-30 square at a time, and the two directions of a way in one
+bucket share one sampling. A road and its reverse get the same points in reverse order.
+`terrain::sample` takes a height callback, and each task gets its own (`terrain::Heights`). The step
+reads heights from the Copernicus GLO-30 tiles of the bounds through `obc-dem`. Terrain samples are
+at most 20 m apart. A symmetric 20 m filter leaves junction heights and missing samples intact.
+Bridges and tunnels interpolate between their endpoints. Without a height, climb and slope remain
+unknown.
 
 ## Supported import policy
 

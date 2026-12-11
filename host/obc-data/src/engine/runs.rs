@@ -1,5 +1,6 @@
 //! Runs: a run fetches and builds a plan, as many steps at a time as the machine allows. It keeps
-//! its status in `runs/<id>/status.json` of the store, and its log in `runs/<id>/log`.
+//! its status in `runs/<id>/status.json` of the store, the summary of it that the list of runs
+//! reads in `runs/<id>/summary.json`, and its log in `runs/<id>/log`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
@@ -7,7 +8,7 @@ use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use schemars::JsonSchema;
@@ -77,6 +78,11 @@ pub enum Event {
     Phase {
         phase: Phase,
     },
+    /// The region and the parts of the settings that an update bakes.
+    Settings {
+        region: String,
+        parts: Vec<String>,
+    },
     /// The switch of the target to `release`.
     Switched {
         release: String,
@@ -144,8 +150,10 @@ impl std::fmt::Display for Phase {
 
 /// The status file and the log file of a run.
 const STATUS: &str = "status.json";
+/// The [`Summary`] of the status, which the list of runs reads in place of the status.
+const SUMMARY: &str = "summary.json";
 const LOG: &str = "log";
-/// The review that a run of `update --plan` wrote.
+/// The review that a run of `update --dry-run` wrote.
 pub const REVIEW: &str = "review.json";
 /// The file whose presence stops a run: `obc data runs RUN --stop` writes it.
 const STOP: &str = "stop";
@@ -174,8 +182,6 @@ pub struct Run {
     /// The index in `status.layers` and the leaf of each step that the plan bakes.
     planned: HashMap<String, (usize, Option<String>)>,
     leaf_steps: HashMap<(usize, String), HashMap<String, LeafStep>>,
-    /// Set when another run took the lock of the target of this run.
-    stop: Arc<AtomicBool>,
     /// Whether another process reserved the run, and this one runs it without a terminal.
     detached: bool,
     _lock: Lock,
@@ -207,10 +213,19 @@ pub fn reserve(store: &Store, args: &[String]) -> Result<String, String> {
     unreachable!("the ids never run out")
 }
 
-/// Write `status` into the folder `dir` of its run, with one rename.
+/// Write `status` and its summary into the folder `dir` of its run, each with one rename.
 fn write_status(dir: &Path, status: &Status) -> Result<(), String> {
-    let bytes = serde_json::to_vec_pretty(status).map_err(|e| e.to_string())?;
-    let (path, part) = (dir.join(STATUS), dir.join(format!(".{STATUS}.part")));
+    write_file(dir, STATUS, serde_json::to_vec_pretty(status).map_err(|e| e.to_string())?)?;
+    write_summary(dir, &Summary::of(status))
+}
+
+fn write_summary(dir: &Path, summary: &Summary) -> Result<(), String> {
+    write_file(dir, SUMMARY, serde_json::to_vec(summary).map_err(|e| e.to_string())?)
+}
+
+/// Write the file `name` of the folder `dir` of a run with one rename.
+fn write_file(dir: &Path, name: &str, bytes: Vec<u8>) -> Result<(), String> {
+    let (path, part) = (dir.join(name), dir.join(format!(".{name}.part")));
     fs::write(&part, bytes).and_then(|()| fs::rename(&part, &path)).map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -249,7 +264,6 @@ impl Run {
             unsaved: false,
             planned: HashMap::new(),
             leaf_steps: HashMap::new(),
-            stop: Arc::new(AtomicBool::new(false)),
             detached,
             _lock: lock,
             using: Some(using),
@@ -354,6 +368,11 @@ impl Run {
                 let started = date::timestamp(date::now());
                 status.phases.push(PhaseState { phase, state: State::Running, started, waiting: None });
                 format!("phase {phase}")
+            }
+            Event::Settings { region, parts } => {
+                let line = format!("settings: region {region}, parts {}", parts.join(","));
+                (status.region, status.parts) = (Some(region), parts);
+                line
             }
             Event::Waiting { reason } => {
                 let line = format!("waiting: {reason}");
@@ -506,9 +525,6 @@ impl Run {
     }
 
     fn check_stopped(&self) -> Result<(), String> {
-        if self.stop.load(Ordering::Relaxed) {
-            return Err("the run stopped: another run took the lock of its target".into());
-        }
         if self.stopping() {
             return Err("the run stopped on a signal or `obc data runs RUN --stop`; it keeps what it baked".into());
         }
@@ -518,11 +534,6 @@ impl Run {
     /// Whether a signal or `obc data runs RUN --stop` stops the run.
     pub fn stopping(&self) -> bool {
         signalled() || self.dir.join(STOP).exists()
-    }
-
-    /// The flag that stops the run before its next fetch or step.
-    pub fn stopper(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.stop)
     }
 
     /// Write the status and flush the log.
@@ -729,7 +740,7 @@ impl Run {
             }
             let (step, (cost, need), result) = loop {
                 let received = receiver.recv_timeout(SAVE);
-                if self.stop.load(Ordering::Relaxed) || self.stopping() {
+                if self.stopping() {
                     steps_stop.store(true, Ordering::Relaxed);
                 }
                 match received {
@@ -1085,6 +1096,10 @@ pub struct Status {
     pub steps: Vec<RunStep>,
     /// The releases that the run switched the target to.
     pub switched: Vec<String>,
+    /// The region and the parts that an update bakes; `null` and empty for another run, and until
+    /// it has its settings.
+    pub region: Option<String>,
+    pub parts: Vec<String>,
     /// The size of the files of its fetches.
     pub bytes_fetched: u64,
     /// The size of the layers that it built; a reused layer is not counted.
@@ -1113,7 +1128,8 @@ pub struct PhaseState {
     pub state: State,
     /// When it began, `YYYY-MM-DDTHH:MM:SSZ`.
     pub started: String,
-    /// Why it waits: in `router-ready`, the last answer of the follower of the target.
+    /// Why it waits: in `router-ready`, the last answer of the follower of the target; in `prepare`,
+    /// the run that prepares in the store.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting: Option<String>,
 }
@@ -1198,7 +1214,9 @@ pub struct RunStep {
     pub error: Option<String>,
     /// The steps of this run that read it. `runs RUN` gives it; the status file has none.
     pub users: Vec<String>,
-    /// Its wall time in the newest earlier run that built it. `runs RUN` gives it.
+    /// Its wall time in the newest earlier run that built it. Only the text of `obc data runs RUN`
+    /// gives it: it reads the status of each earlier run.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub last_wall_ms: Option<u64>,
 }
 
@@ -1224,7 +1242,7 @@ impl Status {
 }
 
 /// A run, as `obc data runs` lists it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 pub struct Summary {
     pub id: String,
     /// The arguments after `obc data` that started the run.
@@ -1236,6 +1254,35 @@ pub struct Summary {
     pub wall_ms: Option<u64>,
     pub bytes_fetched: u64,
     pub bytes_built: u64,
+    /// The target that it changes: the TARGET of `update`, `publish` and `rollback`.
+    pub target: Option<String>,
+    /// The region and the parts that an update bakes.
+    pub region: Option<String>,
+    pub parts: Vec<String>,
+    /// The releases that it switched its target to.
+    pub switched: Vec<String>,
+    /// `null` unless it failed or stopped.
+    pub error: Option<RunError>,
+}
+
+impl Summary {
+    fn of(status: &Status) -> Summary {
+        let changes = ["update", "publish", "rollback"].contains(&status.args.first().map_or("", String::as_str));
+        Summary {
+            id: status.id.clone(),
+            args: status.args.clone(),
+            started: status.started.clone(),
+            state: status.state,
+            wall_ms: status.wall_ms,
+            bytes_fetched: status.bytes_fetched,
+            bytes_built: status.bytes_built,
+            target: status.args.get(1).filter(|_| changes).cloned(),
+            region: status.region.clone(),
+            parts: status.parts.clone(),
+            switched: status.switched.clone(),
+            error: status.error.clone(),
+        }
+    }
 }
 
 /// A run as `obc data runs RUN` gives it: its status, with the users and the earlier times of its
@@ -1248,23 +1295,13 @@ pub struct View {
     pub log: Vec<String>,
     /// The path of that log on the machine of the run.
     pub log_path: String,
-    /// The review that a run of `update --plan` wrote, as `update --dry-run` writes it; `null`
-    /// for another run, and until the plan is done.
+    /// The review that a run of `update --dry-run` wrote; `null` for another run, and until the
+    /// review is done.
     pub review: Option<serde_json::Value>,
 }
 
 /// How many lines of the log a [`View`] gives.
 const TAIL: usize = 50;
-
-/// The progress of each layer in the status file `file` of a run; none when it cannot be read.
-pub fn progress(file: &Path) -> Vec<crate::lock::Progress> {
-    let status = fs::read(file).ok().and_then(|bytes| serde_json::from_slice::<Status>(&bytes).ok());
-    let layers = status.map(|status| status.layers).unwrap_or_default();
-    layers
-        .into_iter()
-        .map(|layer| crate::lock::Progress { layer: layer.layer, done: layer.done, total: layer.total })
-        .collect()
-}
 
 /// The status of run `id`. A run whose process ended before it finished has failed.
 pub fn status(store: &Store, id: &str) -> Result<Status, String> {
@@ -1328,9 +1365,14 @@ const ENDED: &str = "A process that ends without an error was often stopped by t
 /// session runs, such as a program of a step: it cannot free the lock that it holds, so the next
 /// run takes the lock over.
 pub fn died(store: &Store, holder: &crate::lock::Holder) -> bool {
+    ended(store, holder) && status(store, &holder.run).is_ok_and(|status| !session_alive(status.pid))
+}
+
+/// Whether the run that holds a lock is a run of this machine in `store` that does not run: it ended
+/// without freeing the lock.
+pub fn ended(store: &Store, holder: &crate::lock::Holder) -> bool {
     holder.machine == crate::machine()
-        && status(store, &holder.run)
-            .is_ok_and(|status| !matches!(status.state, State::Running | State::Starting) && !session_alive(status.pid))
+        && status(store, &holder.run).is_ok_and(|status| !matches!(status.state, State::Running | State::Starting))
 }
 
 /// Whether a process of the session `pid` runs. A detached run leads its session, so the programs
@@ -1362,42 +1404,59 @@ fn alive(pid: u32) -> bool {
     false
 }
 
-/// Every run in the store, newest first.
+/// Every run in the store, newest first. It reads the summary of each run, and the status only of a
+/// run without a summary, or of a run that ran when it last wrote its summary and whose process no
+/// longer holds it. Such a run that ended gets its summary then, once: its status no longer
+/// changes. A reserved run that no process took yet can still start, so it gets none.
 pub fn list(store: &Store) -> Result<Vec<Summary>, String> {
-    let summary = |status: Status| Summary {
-        id: status.id,
-        args: status.args,
-        started: status.started,
-        state: status.state,
-        wall_ms: status.wall_ms,
-        bytes_fetched: status.bytes_fetched,
-        bytes_built: status.bytes_built,
+    let summary = |id: &String| -> Result<Summary, String> {
+        let read = fs::read(store.run(id).join(SUMMARY)).ok();
+        let found = read.and_then(|bytes| serde_json::from_slice::<Summary>(&bytes).ok());
+        let ended = |state: State| !matches!(state, State::Starting | State::Running);
+        match found {
+            Some(summary) if ended(summary.state) => Ok(summary),
+            Some(summary) if store.is_locked(&format!("run-{id}"))? => Ok(summary),
+            found => {
+                let summary = Summary::of(&status(store, id)?);
+                if ended(summary.state) && found.is_none_or(|found| found.state != State::Starting) {
+                    // A summary that cannot be written leaves the read of the status to the next list.
+                    let _ = write_summary(&store.run(id), &summary);
+                }
+                Ok(summary)
+            }
+        }
     };
-    Ok(all(store)?.into_iter().rev().map(summary).collect())
+    ids(store)?.iter().rev().map(summary).collect()
 }
 
-/// Run `id`, with the users of each step, its time in an earlier run, and the end of its log.
-pub fn view(store: &Store, id: &str) -> Result<View, String> {
-    let runs = all(store)?;
-    let at = runs.iter().position(|run| run.id == id).ok_or_else(|| format!("no run `{id}`"))?;
-    let mut status = runs[at].clone();
-    let names: HashSet<&str> = runs[at].steps.iter().map(|step| step.step.as_str()).collect();
-    let mut users: BTreeMap<&str, Vec<String>> = BTreeMap::new();
-    for step in &runs[at].steps {
+/// Run `id`, with the users of each step and the end of its log. With `last`, each step has its
+/// time in the newest earlier run that built it, which reads the status of each earlier run.
+pub fn view(store: &Store, id: &str, last: bool) -> Result<View, String> {
+    let mut run = status(store, id)?;
+    let names: HashSet<String> = run.steps.iter().map(|step| step.step.clone()).collect();
+    let mut users: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for step in &run.steps {
         for read in step.reads.iter().filter(|read| names.contains(read.as_str())) {
-            users.entry(read).or_default().push(step.step.clone());
+            users.entry(read.clone()).or_default().push(step.step.clone());
         }
     }
-    for step in &mut status.steps {
-        step.users = users.get(step.step.as_str()).cloned().unwrap_or_default();
-        step.last_wall_ms = runs[..at]
+    let earlier = match last {
+        true => {
+            let ids = ids(store)?;
+            let at = ids.iter().position(|run| run == id).unwrap_or(ids.len());
+            ids[..at].iter().rev().map(|id| status(store, id)).collect::<Result<Vec<_>, _>>()?
+        }
+        false => Vec::new(),
+    };
+    for step in &mut run.steps {
+        step.users = users.get(&step.step).cloned().unwrap_or_default();
+        step.last_wall_ms = earlier
             .iter()
-            .rev()
             .find_map(|run| run.steps.iter().find(|earlier| earlier.step == step.step && !earlier.reused)?.wall_ms);
     }
     let path = store.run(id).join(LOG);
     let review = fs::read(store.run(id).join(REVIEW)).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
-    Ok(View { status, log: tail(&path), log_path: path.display().to_string(), review })
+    Ok(View { status: run, log: tail(&path), log_path: path.display().to_string(), review })
 }
 
 /// The last [`TAIL`] lines of the log at `path`, from its last bytes only. The output of a step
@@ -1416,8 +1475,8 @@ fn tail(path: &Path) -> Vec<String> {
     lines[lines.len().saturating_sub(TAIL)..].iter().map(|line| line.to_string()).collect()
 }
 
-/// Every run, oldest first.
-fn all(store: &Store) -> Result<Vec<Status>, String> {
+/// The id of every run, oldest first.
+fn ids(store: &Store) -> Result<Vec<String>, String> {
     let dir = store.root().join("runs");
     let mut ids: Vec<String> = match fs::read_dir(&dir) {
         Ok(entries) => entries
@@ -1431,7 +1490,7 @@ fn all(store: &Store) -> Result<Vec<Status>, String> {
         let (time, suffix) = id.split_at(17);
         (time.to_string(), suffix.trim_start_matches('-').parse::<u32>().unwrap_or(1))
     });
-    ids.iter().map(|id| status(store, id)).collect()
+    Ok(ids)
 }
 
 /// Follow run `id` until it ends, or until SIGINT or SIGTERM come: give `each` the lines that its
@@ -1642,7 +1701,7 @@ pub(crate) mod tests {
         assert_eq!(runs[1].bytes_built, 10 + 1, "joined.txt and count/lines.txt");
         assert_eq!(runs[0].bytes_built, 10, "test/count is reused");
 
-        let resumed = view(&fixture.store, &runs[1].id).unwrap().status;
+        let resumed = view(&fixture.store, &runs[1].id, true).unwrap().status;
         let steps: Vec<(&str, &[String])> =
             resumed.steps.iter().map(|s| (s.step.as_str(), s.users.as_slice())).collect();
         assert_eq!(steps, [("test/join", &["test/count".to_string()][..]), ("test/count", &[][..])]);
@@ -1650,10 +1709,10 @@ pub(crate) mod tests {
             resumed.steps.iter().all(|step| step.start_ms <= step.end_ms && step.start_ms.is_some()),
             "{resumed:?}"
         );
-        let last = view(&fixture.store, &runs[0].id).unwrap();
+        let last = view(&fixture.store, &runs[0].id, true).unwrap();
         assert_eq!(last.status.steps[0].last_wall_ms, resumed.steps[0].wall_ms);
         assert_eq!(last.log.last().map(|line| &line[9..18]), Some("finished "));
-        let error = view(&fixture.store, &failed.id).unwrap().status.steps[1].error.clone();
+        let error = view(&fixture.store, &failed.id, true).unwrap().status.steps[1].error.clone();
         assert_eq!(error.as_deref(), Some(&err["step `test/join`: ".len()..]));
     }
 
@@ -1926,6 +1985,8 @@ pub(crate) mod tests {
         let id = run.id().to_string();
         drop(run);
         assert_eq!(list(&fixture.store).unwrap()[0].state, State::Failed);
+        let saved = std::fs::read(fixture.store.run(&id).join(SUMMARY)).unwrap();
+        assert_eq!(serde_json::from_slice::<Summary>(&saved).unwrap().state, State::Failed, "the list saved its end");
         assert_eq!(status(&fixture.store, &id).unwrap().phases[0].state, State::Failed);
         let ended = follow(&fixture.store, &id, |_, _| Ok(())).unwrap().unwrap();
         assert_eq!(ended.error.unwrap().message, "its process ended before it finished, while it built test/upper");

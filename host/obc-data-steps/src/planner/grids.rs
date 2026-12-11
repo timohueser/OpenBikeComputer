@@ -4,15 +4,14 @@ use obc_data::sources::attribution;
 use serde_json::json;
 
 use super::{catalog, layer_files, whole, PLANNER_ROUTING};
-use crate::readers::{DOWNLOADS_SERVICE, IOS, SEARCH_SERVICE, WEB_PLANNER};
+use crate::readers::{DOWNLOADS_SERVICE, IOS, WEB_PLANNER};
 use crate::{functions, python};
 
 /// The offline catalog with its cell files, the release document, the joined fonts of every planner
-/// layer and the pointer. Its format is that of the offline files and of `search/<region>.grid.json`,
-/// which the downloads and search services check: a change of either file format changes it, and
-/// `INDEX_FORMAT` of `tools/planner_runtime.py` and `GRID` of `planner/search/installation.mjs`.
+/// layer and the pointer. Its format is that of the offline files, which the downloads service
+/// checks: a change of their format changes it, and `INDEX_FORMAT` of `tools/planner_runtime.py`.
 pub static PLANNER_INDEX: Layer =
-    Layer { revision: 3, ..whole("planner/index", 5, &[&WEB_PLANNER, &IOS, &SEARCH_SERVICE, &DOWNLOADS_SERVICE]) };
+    Layer { revision: 5, ..whole("planner/index", 5, &[&WEB_PLANNER, &IOS, &DOWNLOADS_SERVICE]) };
 
 /// A map's transport objects and its small index ship; the index is input to the offline catalog too.
 /// With `archive`, the grid reads only `<archive>.pmtiles` of a step that writes more than one.
@@ -154,14 +153,14 @@ pub(super) fn finish(
     let grids: Vec<String> =
         steps.iter().filter(|step| step.name.ends_with("/grid")).map(|step| step.name.clone()).collect();
     steps.push(Step {
-        client: Client::Paths(["objects", "release.json", "public"].map(String::from).into()),
+        client: Client::Paths(["release.json", "public"].map(String::from).into()),
         ..python(
             &PLANNER_INDEX,
             "planner/index",
             grids.iter().map(String::as_str).map(grid_index).collect(),
             release,
             ("tools.planner_grid_index", None),
-            &["objects", "release.json", "public"],
+            &["release.json", "public"],
         )
     });
     steps.push(Step {

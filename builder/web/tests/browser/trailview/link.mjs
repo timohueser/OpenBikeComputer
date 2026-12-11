@@ -1,5 +1,5 @@
 // The page and the tile service (harness.js) on two HTTP/2 origins behind one shaped link, and the log
-// of what crossed it, for network.mjs. Tiles go out as planner/tiles/src/worker.mjs sends them: stored
+// of what crossed it, for network.mjs and stamps.mjs. Tiles go out as planner/tiles/src/worker.mjs sends them: stored
 // bytes, gzip feature tiles with Content-Encoding gzip, Cache-Control immutable. Text goes out as brotli.
 //
 // The link: a response waits one round trip (three on the first stream of a connection: TCP and
@@ -23,11 +23,11 @@ const now = () => performance.timeOrigin + performance.now();
 
 /**
  * Builds the TrailView page of a checkout's `builder/web` into `out` against the tile origin `tiles`,
- * with the layers of a ground folder in a box of `bounds`.
+ * with the layers of a ground folder and the further `layers` in a box of `bounds`.
  */
-export function buildPage({ web, tiles, bounds, out }) {
+export function buildPage({ web, tiles, bounds, out, layers = [] }) {
     const config = JSON.parse(readFileSync(new URL('./fixture/config.json', import.meta.url), 'utf8'));
-    const names = ['trailview-features', 'trailview-ground', 'trailview-canopy', ...[1, 2, 3, 4].map(q => `trailview-colour-q${q}`), 'snow'];
+    const names = ['trailview-features', 'trailview-ground', 'trailview-canopy', ...[1, 2, 3, 4].map(q => `trailview-colour-q${q}`), 'snow', ...layers];
     Object.assign(config, {
         name: 'TrailView link', bounds, terrain: `${tiles}/terrain/{z}/{x}/{y}.webp`, trailview_rules: `${tiles}/trailview/rules.json`,
         layers: Object.fromEntries(names.map(name => [name, `${tiles}/${name}.json`])),
@@ -36,28 +36,29 @@ export function buildPage({ web, tiles, bounds, out }) {
         { cwd: web, env: { ...process.env, VITE_PLANNER_CONFIG: JSON.stringify(config) }, stdio: 'inherit' });
 }
 
-/** A self-signed certificate for 127.0.0.1 and the hash that Chromium's --ignore-certificate-errors-spki-list takes. */
+/** A self-signed certificate for 127.0.0.1. */
 function certificate() {
     const dir = mkdtempSync(join(tmpdir(), 'trailview-link-'));
     try {
         execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '2', '-subj', '/CN=127.0.0.1',
             '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem')], { stdio: 'ignore' });
-        const cert = readFileSync(join(dir, 'cert.pem')), key = readFileSync(join(dir, 'key.pem'));
-        const spki = createHash('sha256').update(createPublicKey(cert).export({ type: 'spki', format: 'der' })).digest('base64');
-        return { cert, key, spki };
+        return { cert: readFileSync(join(dir, 'cert.pem')), key: readFileSync(join(dir, 'key.pem')) };
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
 }
 
 /**
- * Starts both origins on `port` (the page) and `port + 1` (the tiles) at `mbit` Mbit/s and `rtt` ms.
+ * Starts both origins on `host`, `port` (the page) and `port + 1` (the tiles), at `mbit` Mbit/s and `rtt` ms.
  * `dist` is the built page, `terrain` an MBTiles, `ground` a ground folder, `features` a folder
- * `z/x/y.bin`. Returns the origins, the Chromium flag for the certificate, the log and close().
+ * `z/x/y.bin`. `tls` is the key and certificate of `host` (default: a certificate of its own for 127.0.0.1).
+ * With `cold`, no tile stays in the browser's cache. `hook(origin, path, stream)` may answer a request
+ * first, as `{ status, headers, body }`. Returns the origins, the Chromium flag for the certificate, the log
+ * and close().
  */
-export async function startLink({ dist, terrain, ground, colour = 'webp-12', features, mbit, rtt, port = 8961 }) {
+export async function startLink({ dist, terrain, ground, colour = 'webp-12', features, mbit, rtt, port = 8961, host = '127.0.0.1', tls = certificate(), cold = false, hook }) {
     const rate = mbit * 1e6 / 8 / 1000; // bytes per ms
-    const tiles = `https://127.0.0.1:${port + 1}`;
+    const tiles = `https://${host}:${port + 1}`, kept = cold ? { 'cache-control': 'no-store' } : IMMUTABLE;
     const log = [];
     const answer = await tileService(tiles, terrain, ground, colour, features);
     const packed = new Map();
@@ -101,7 +102,7 @@ export async function startLink({ dist, terrain, ground, colour = 'webp-12', fea
         const session = stream.session, trips = session.used ? 1 : 3;
         session.used = true;
         const accept = String(headers['accept-encoding'] ?? '');
-        Promise.resolve(origin === 'page' ? page(entry.path, accept) : tile(entry.path, accept))
+        (async () => (await hook?.(origin, new URL(entry.path, 'https://x').pathname, stream)) ?? (origin === 'page' ? page(entry.path, accept) : tile(entry.path, accept)))()
             .catch(error => ({ status: 500, headers: {}, body: Buffer.from(String(error)) }))
             .then(answer => setTimeout(() => {
                 if (stream.destroyed || stream.closed) return;
@@ -136,16 +137,17 @@ export async function startLink({ dist, terrain, ground, colour = 'webp-12', fea
         if (!found) return { status: 404, headers: {}, body: Buffer.alloc(0) };
         if (found.type === 'application/json') {
             const packed = text(path, found.body, found.type, accept);
-            return { ...packed, headers: { ...IMMUTABLE, ...packed.headers } };
+            return { ...packed, headers: { ...kept, ...packed.headers } };
         }
         const gzip = found.body[0] === 0x1f && found.body[1] === 0x8b;
-        return { status: found.status, headers: { ...IMMUTABLE, ...(found.type && { 'content-type': found.type }), ...(gzip && { 'content-encoding': 'gzip' }) }, body: found.body };
+        return { status: found.status, headers: { ...kept, ...(found.type && { 'content-type': found.type }), ...(gzip && { 'content-encoding': 'gzip' }) }, body: found.body };
     }
 
     // Packed before the first request: the brotli of the bundle takes most of a second.
     const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(d => (d.isDirectory() ? walk(join(dir, d.name)) : [join(dir, d.name)]));
     for (const file of walk(dist)) if (TEXT[extname(file)]) text(file, readFileSync(file), TEXT[extname(file)], 'br');
-    const { cert, key, spki } = certificate();
+    const { cert, key } = tls;
+    const spki = createHash('sha256').update(createPublicKey(cert).export({ type: 'spki', format: 'der' })).digest('base64');
     const sessions = new Set();
     const servers = await Promise.all(['page', 'tiles'].map((origin, i) => new Promise(resolve => {
         const server = createSecureServer({ cert, key, settings: { maxConcurrentStreams: 256 } });
@@ -154,10 +156,10 @@ export async function startLink({ dist, terrain, ground, colour = 'webp-12', fea
             stream.on('error', () => {});
             respond(stream, headers, origin);
         });
-        server.listen(port + i, '127.0.0.1', () => resolve(server));
+        server.listen(port + i, host, () => resolve(server));
     })));
     return {
-        page: `https://127.0.0.1:${port}`, tiles, log,
+        page: `https://${host}:${port}`, tiles, log,
         flag: `--ignore-certificate-errors-spki-list=${spki}`,
         close: () => {
             for (const session of sessions) session.destroy();

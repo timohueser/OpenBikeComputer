@@ -46,7 +46,7 @@ async function toRoute(page) {
   while ((await dayCount(page).textContent()).trim() !== '1 day') await dayCount(page).getByRole('button', { name: 'One day fewer' }).click();
 }
 async function more(page, item) {
-  await page.getByRole('button', { name: 'More ▾', exact: true }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('button', { name: item, exact: true }).click();
 }
 const openLibrary = page => more(page, 'Open route…');
@@ -93,9 +93,20 @@ test('plans survive new, switch and reload, and a downloaded file opens again', 
   await expect(library(page)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: testInfo.outputPath('library-phone.png') });
-  page.once('dialog', dialog => dialog.accept());
+  // A delete happens at once, and the line at the place of the route has "Undo". A second delete takes its place.
+  const deleted = library(page).getByRole('status');
   await row(page, 'Weekend tour (copy)').getByRole('button', { name: 'Delete', exact: true }).click();
-  await expect(library(page).locator('li')).toHaveCount(2);
+  await expect(deleted).toContainText('Weekend tour (copy) was deleted.');
+  await expect(deleted.getByRole('button', { name: 'Undo' })).toBeFocused();
+  await expect(deleted.getByRole('button', { name: 'Undo' })).toHaveAccessibleDescription('Weekend tour (copy) was deleted.');
+  await expect(page.getByRole('heading', { name: 'New route', exact: true })).toBeVisible();
+  await row(page, 'Autumn ride').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(deleted).toHaveCount(1);
+  await expect(deleted).toContainText('Autumn ride was deleted.');
+  // "Undo" puts the route back at its place with the focus, and the new route stays open.
+  await deleted.getByRole('button', { name: 'Undo' }).click();
+  await expect(library(page).locator('li strong')).toHaveText(['Autumn ride', 'Weekend tour']);
+  await expect(row(page, 'Autumn ride').getByRole('button', { name: /^Autumn ride/ })).toBeFocused();
   await expect(page.getByRole('heading', { name: 'New route', exact: true })).toBeVisible();
   await importFile(page, backup);
   await expect(library(page).locator('li')).toHaveCount(3);
@@ -140,10 +151,10 @@ test('invalid imports and failed writes preserve the open plan and offer a downl
   await expect(page.locator('.map-note')).toContainText('Browser storage is full. Delete routes you do not need, then save again.');
   await saveButton(page).click();
   await expect(page.getByRole('button', { name: 'Download plan file', exact: true })).toBeVisible();
-  await expect(saveButton(page)).toHaveText('Save');
+  await expect(saveButton(page)).toHaveAccessibleName('Save');
   await page.evaluate(() => globalThis.restorePlanWrites());
   await saveButton(page).click();
-  await expect(saveButton(page)).toHaveText('Saved');
+  await expect(saveButton(page)).toHaveAccessibleName('Saved');
   await expect(page.getByRole('button', { name: 'Download plan file', exact: true })).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Keep me', exact: true })).toBeVisible();
@@ -174,7 +185,7 @@ test('a new route is stored only at Save, with the name of the window, and a rel
   await expect(dialog(page).getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   await name.fill('Lake test');
   await name.press('Enter');
-  await expect(saveButton(page)).toHaveText('Saved');
+  await expect(saveButton(page)).toHaveAccessibleName('Saved');
   await expect(saveButton(page)).toBeDisabled();
   await expect(saveButton(page)).toBeFocused();
   await expect(page.getByRole('heading', { name: 'Lake test', exact: true })).toBeVisible();
@@ -182,14 +193,14 @@ test('a new route is stored only at Save, with the name of the window, and a rel
   expect(await records(page, 'drafts')).toEqual([]);
 
   await toTrip(page);
-  await expect(saveButton(page)).toHaveText('Save');
+  await expect(saveButton(page)).toHaveAccessibleName('Save');
   await expect.poll(async () => (await records(page, 'drafts')).map(draft => draft.trip.mode)).toEqual(['trip']);
   await page.reload();
   await expect(page.getByRole('group', { name: 'Number of days' })).toContainText('days');
-  await expect(saveButton(page)).toHaveText('Save');
+  await expect(saveButton(page)).toHaveAccessibleName('Save');
   expect((await records(page, 'routes'))[0].trip.mode).toBe('route');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(saveButton(page)).toHaveText('Saved');
+  await expect(saveButton(page)).toHaveAccessibleName('Saved');
   await expect.poll(() => records(page, 'drafts')).toEqual([]);
 });
 
@@ -213,7 +224,7 @@ test('before another route opens, the question keeps the route at Cancel, delete
   await page.keyboard.press('Escape');
   await expect(dialog(page)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'First', exact: true })).toBeVisible();
-  await expect(saveButton(page)).toHaveText('Save');
+  await expect(saveButton(page)).toHaveAccessibleName('Save');
 
   await openSecond();
   await dialog(page).getByRole('button', { name: 'Discard', exact: true }).click();
@@ -223,7 +234,7 @@ test('before another route opens, the question keeps the route at Cancel, delete
 
   await openLibrary(page);
   await row(page, 'First').getByRole('button', { name: /^First/ }).click();
-  await expect(saveButton(page)).toHaveText('Saved');
+  await expect(saveButton(page)).toHaveAccessibleName('Saved');
   await toTrip(page);
   await openSecond();
   await dialog(page).getByRole('button', { name: 'Save', exact: true }).click();
@@ -243,17 +254,17 @@ test('"Save a copy…" stores the changes as a new route, and "Discard changes" 
   await expect(dialog(page).getByRole('textbox', { name: 'Name' })).toHaveValue('First (copy)');
   await dialog(page).getByRole('button', { name: 'Save copy', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'First (copy)', exact: true })).toBeVisible();
-  await expect(saveButton(page)).toHaveText('Saved');
-  await expect(page.getByRole('button', { name: 'More ▾', exact: true })).toBeFocused();
+  await expect(saveButton(page)).toHaveAccessibleName('Saved');
+  await expect(page.getByRole('button', { name: 'More', exact: true })).toBeFocused();
   expect((await records(page, 'routes')).map(route => [route.name, route.trip.mode]).sort()).toEqual([['First (copy)', 'trip'], ['First', 'route']]);
 
   await toRoute(page);
   await more(page, 'Discard changes');
   await expect(page.getByRole('group', { name: 'Number of days' })).toContainText('days');
-  await expect(saveButton(page)).toHaveText('Saved');
+  await expect(saveButton(page)).toHaveAccessibleName('Saved');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.getByRole('group', { name: 'Number of days' })).toHaveText('1 day');
-  await expect(saveButton(page)).toHaveText('Save');
+  await expect(saveButton(page)).toHaveAccessibleName('Save');
 });
 
 
@@ -274,10 +285,10 @@ test('a new page continues the unsaved changes of a closed page on the stored ro
   await expect(next.locator('main')).toHaveAttribute('aria-busy', 'false');
   await expect(next.getByRole('heading', { name: 'First', exact: true })).toBeVisible();
   await expect(next.getByRole('group', { name: 'Number of days' })).toContainText('days');
-  await expect(saveButton(next)).toHaveText('Save');
+  await expect(saveButton(next)).toHaveAccessibleName('Save');
   await next.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(next.getByRole('group', { name: 'Number of days' })).toHaveText('1 day');
-  await expect(saveButton(next)).toHaveText('Saved');
+  await expect(saveButton(next)).toHaveAccessibleName('Saved');
   await expect.poll(() => records(next, 'drafts')).toEqual([]);
 });
 

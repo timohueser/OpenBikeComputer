@@ -64,10 +64,8 @@ fn an_r2_target_writes_on_its_conditions_and_serves_a_key_with_a_hash() {
     let public = obc_data::fetch::http::Http::new().bytes(&remote.url(key), "*/*").unwrap();
     assert_eq!(public, b"hash", "the public URL encodes `#`");
 
-    let held = Held::take(&target, "live", obc_data::date::now()).unwrap();
-    let Some((LockFile::Held(holder), _)) = lock::read(&target).unwrap() else { panic!("free") };
-    let (stale_at, now) = lock::stale_since(&target, &holder).unwrap();
-    assert!(stale_at > now, "a young heartbeat by the clock of the server");
+    let held = Held::take(&target, "live").unwrap();
+    assert!(held.holds().unwrap());
     held.release().unwrap();
     assert_eq!(lock::read(&target).unwrap().unwrap().0, LockFile::Free);
 

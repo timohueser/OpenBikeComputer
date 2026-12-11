@@ -18,43 +18,26 @@ import time
 from .planner_geo import bounds, mercator
 
 
-def empty_mbtiles(path):
-    """Read metadata only when a valid MBTiles database has no tiles."""
-    from contextlib import closing
-    import sqlite3
-    from pmtiles.convert import mbtiles_to_header_json
-
-    with closing(sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)) as db:
-        if db.execute("SELECT zoom_level, tile_column, tile_row, tile_data FROM tiles LIMIT 1").fetchone() is None:
-            return mbtiles_to_header_json(dict(db.execute("SELECT name, value FROM metadata")))
-    return None
-
-
-def tile_window(region, zoom, halo=0):
-    """Return an exclusive XYZ rectangle. X can cross the world seam."""
+def tile_window(region, zoom):
+    """Return an exclusive XYZ rectangle."""
     left, top = mercator(region[0], region[3], zoom)
     right, bottom = mercator(region[2], region[1], zoom)
-    return (math.floor(left) - halo, max(0, math.floor(top) - halo),
-            math.ceil(right) + halo, min(1 << zoom, math.ceil(bottom) + halo))
+    return math.floor(left), max(0, math.floor(top)), math.ceil(right), min(1 << zoom, math.ceil(bottom))
 
 
-def selected(zxy, region, terrain=False):
+def selected(zxy, region):
     zoom, x, y = zxy
-    return inside(x, y, zoom, tile_window(region, zoom, int(terrain)))
+    return inside(x, y, tile_window(region, zoom))
 
 
-def inside(x, y, zoom, window):
+def inside(x, y, window):
     west, north, east, south = window
-    count = 1 << zoom
-    return north <= y < south and any(west <= wrapped < east for wrapped in (x - count, x, x + count))
+    return west <= x < east and north <= y < south
 
 
-def window_tiles(zoom, window):
-    """The tiles of a `tile_window`, each once: a window is at most one tile wider than the world on
-    each side, so `x % count` gives each tile that `inside` takes."""
+def window_tiles(window):
     west, north, east, south = window
-    count = 1 << zoom
-    return {(x % count, y) for x in range(west, east) for y in range(north, south)}
+    return ((x, y) for x in range(west, east) for y in range(north, south))
 
 
 def pixels(data):
@@ -97,7 +80,7 @@ def extract(source, destination, region, terrain=False, workers=os.cpu_count(), 
         available = [header[key] / 1e7 for key in ("min_lon_e7", "min_lat_e7", "max_lon_e7", "max_lat_e7")]
         if any(region[i] < available[i] - 1e-7 for i in (0, 1)) or any(region[i] > available[i] + 1e-7 for i in (2, 3)):
             raise ValueError("Requested bounds exceed the source archive coverage")
-        tiles = ((zxy, data) for zxy, data in all_tiles(read) if selected(zxy, region, terrain))
+        tiles = ((zxy, data) for zxy, data in all_tiles(read) if selected(zxy, region))
         output = Path(directory) / "archive.pmtiles"
 
         def encode(item):

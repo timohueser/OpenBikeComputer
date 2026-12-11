@@ -14,7 +14,6 @@ use std::path::{Path, PathBuf};
 use obc_data::engine::Request;
 use obc_data::pmtiles::Archive;
 use obc_dem::planner::{Recent, Terrain};
-use planner_router::model::Point;
 use serde_json::{json, Value};
 
 use crate::base::Topology;
@@ -157,17 +156,17 @@ pub fn roads(request: &Request) -> Result<(), String> {
     let reference = obc_dem::step::reference(request)?;
     let terrain = Terrain::open(&obc_dem::step::glo30(request, bounds), &credit, reference.as_deref(), bounds)?;
     eprintln!("Building the roads");
-    let mut recent = Recent::default();
-    let mut height = |point: Point| terrain.height(point.lat, point.lon, &mut recent);
-    let mut graph = crate::osm::roads(source, &sizes, Some(&mut height))?;
+    let heights = crate::terrain::heights(&terrain);
+    let mut graph = crate::osm::roads(source, &sizes, Some(&heights))?;
     let mut warnings = std::mem::take(&mut graph.warnings);
     warnings.retain(|w| !w.starts_with("No DEM applied"));
     warnings.push(crate::terrain::WARNING.into());
     warnings.extend(terrain.attribution());
     let mut identities = strings(&summary["sha256"]);
-    identities.extend(terrain.identities.iter().cloned());
+    identities.extend(terrain.identities()?);
     // The decoded squares and tiles are not needed after the heights.
-    drop((terrain, recent));
+    drop(heights);
+    drop(terrain);
     let topology = Topology::new(&graph.roads, graph.points.len())?;
     let mut layout = output(request, ROADS)?;
     layout.save("first", topology.first)?;

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stamps bench</title>
+<style>
+    body { font: 15px/1.4 system-ui, sans-serif; margin: 16px; max-width: 60rem; }
+    pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; background: #8881; padding: 8px; }
+    button { font: inherit; padding: 8px 16px; }
+</style>
+</head>
+<body>
+<h1>Stamps bench</h1>
+<p>Loads a TrailView view cold, with the baked stamps layer (<b>layer</b>) and with none (<b>none</b>), in the order
+    layer none none layer …, waits until the view is complete, then drives the 1,200 views of 4.9 km and waits again. A
+    first run, not counted, warms the browser's shader cache. Keep the screen on and this page in front. The results
+    print where <code>stamps.mjs</code> runs.</p>
+<p><button id="start">Start</button> <span id="state"></span></p>
+<pre id="out"></pre>
+<p><button id="copy" hidden>Copy the results</button></p>
+<script type="module">
+// The address takes `runs` (runs of each variant, default 3), `auto` (start at once), and passes the rest to the
+// TrailView page, such as `tier=phone` or `scale=0.5`.
+const KEY = 'trailview-stamps-bench', params = new URLSearchParams(location.search);
+const $ = id => document.getElementById(id);
+const plan = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+
+async function start() {
+    const drive = (await (await fetch('flights.json')).json()).find(flight => flight.name === 'valley-drive');
+    const bench = await (await fetch('bench.json')).json();
+    const passed = [...params].filter(([key]) => key !== 'runs' && key !== 'auto').map(([key, value]) => `&${key}${value ? `=${value}` : ''}`).join('');
+    const info = (await navigator.gpu?.requestAdapter())?.info ?? {};
+    const runs = +(params.get('runs') ?? 3);
+    const device = `${navigator.userAgent}; ${navigator.hardwareConcurrency} cores; window ${innerWidth} × ${innerHeight} at ${devicePixelRatio}x; GPU ${[info.vendor, info.architecture, info.description].filter(Boolean).join(' ') || 'unknown'}; ${passed.slice(1) || 'tier=desktop'}; ${bench.data}; link ${bench.link}`;
+    // ABBA: a drift over the runs, such as a phone that heats up, falls on both variants alike.
+    const order = Array.from({ length: 2 * runs }, (_, i) => ((i + 1) >> 1) % 2 ? 'none' : 'layer');
+    localStorage.setItem(KEY, JSON.stringify({ runs: ['warm-up', ...order], next: 0, results: [], view: drive.from + passed, drive: { to: drive.to, frames: drive.frames }, device }));
+    next(JSON.parse(localStorage.getItem(KEY)));
+}
+
+/** Empties the browser's device caches of TrailView, so the run is cold, names the run's variant to the server, and loads the run's page. */
+async function next(plan) {
+    const variant = plan.runs[plan.next];
+    $('state').textContent = `run ${plan.next + 1} of ${plan.runs.length}: ${variant}`;
+    for (const name of await caches.keys()) await caches.delete(name);
+    // stamps.mjs answers the layer with 404 but to `layer`, as a release without it.
+    await fetch('variant', { method: 'POST', body: variant });
+    location.replace(`trailview.html${plan.view}&bench`);
+}
+
+const s = ms => (ms === undefined ? '' : (ms / 1000).toFixed(1));
+const HEAD = '| run | first frame s | eye ready s | near ready s | complete s | stamp workers s | stamp jobs | layer requests | layer kB | drive s | after the drive: complete s | stamp workers s | stamp jobs | layer requests | layer kB |';
+const START = ['first', 'eye', 'near', 'complete', 'ms', 'jobs', 'requests', 'kB'], DRIVE = ['seconds', 'complete', 'ms', 'jobs', 'requests', 'kB'];
+const cell = (key, value) => (key === 'jobs' || key === 'requests' ? value : key === 'kB' ? value.toFixed(0) : s(value));
+const row = (name, r) => `| ${name} | ${[...START.map(key => cell(key, r.start[key])), ...DRIVE.map(key => cell(key, r.drive[key]))].join(' | ')} |`;
+
+/** The results as Markdown: each run, then the median, the least and the most of each variant. */
+function markdown(plan) {
+    const lines = [plan.device, '', HEAD, `|${'---|'.repeat(16)}`];
+    const until = ({ at, ms, jobs, requests }) => `until ${s(at)} s: stamp workers ${s(ms)} s, ${jobs} stamp jobs, ${requests} layer requests`;
+    plan.results.forEach((r, i) => lines.push(r.start ? row(`${i} ${r.variant}`, r) : `| ${i} ${r.variant} | ${[...r.errors, until(r.until)].join('; ')} |`));
+    for (const variant of ['layer', 'none']) {
+        const done = plan.results.filter(r => r.variant === variant && r.start);
+        const at = q => ({ start: Object.fromEntries(START.map(key => [key, pick(done, 'start', key, q)])), drive: Object.fromEntries(DRIVE.map(key => [key, pick(done, 'drive', key, q)])) });
+        if (done.length) lines.push(...[['median', 0.5], ['least', 0], ['most', 1]].map(([name, q]) => row(`**${variant}, ${name} of ${done.length}**`, at(q))));
+    }
+    const errors = plan.results.flatMap((r, i) => (r.start && r.errors.length ? [`run ${i}: ${r.errors.join('; ')}`] : []));
+    return [...lines, ...(errors.length ? ['', ...errors] : [])].join('\n');
+}
+/** The value of `key` at quantile `q` (0 the least, 0.5 the median, 1 the most) over the runs. */
+const pick = (runs, part, key, q) => runs.map(r => r[part][key]).sort((x, y) => x - y)[Math.round(q * (runs.length - 1))];
+
+$('start').onclick = start;
+if (plan && plan.next < plan.runs.length) next(plan);
+else if (params.has('auto')) start();
+else if (plan) {
+    const text = markdown(plan);
+    $('out').textContent = text;
+    $('copy').hidden = false;
+    $('copy').onclick = () => navigator.clipboard.writeText(text).then(() => ($('copy').textContent = 'Copied'));
+    if (!plan.sent) {
+        await fetch('results', { method: 'POST', body: JSON.stringify({ ...plan, markdown: text }) });
+        localStorage.setItem(KEY, JSON.stringify({ ...plan, sent: true }));
+    }
+}
+</script>
+</body>
+</html>

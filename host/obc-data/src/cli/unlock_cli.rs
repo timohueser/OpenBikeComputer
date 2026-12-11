@@ -1,6 +1,6 @@
-//! `obc data unlock (TARGET | --source ID) --from MACHINE`: free the lock of a target, or of a
-//! prepared source in the archive, whose run stopped without freeing it. The heartbeat of the holder
-//! must be [`lock::STALE`] old.
+//! `obc data unlock (TARGET | --source ID)`: free the lock of a target, or of a prepared source in
+//! the archive, whose run ended without freeing it. A run of this machine must be in this store and
+//! must not run.
 
 use std::path::{Path, PathBuf};
 
@@ -8,6 +8,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::{confirm, print_json, Code, Error};
+use crate::engine::runs::{self, State};
 use crate::lock::{self, Holder, LockFile};
 use crate::store::Store;
 use crate::target::Target;
@@ -23,13 +24,7 @@ pub struct Unlocked {
     pub holder: Holder,
 }
 
-pub fn command(
-    root: &Path,
-    (name, source): (Option<&str>, Option<&str>),
-    from: &str,
-    yes: bool,
-    json: bool,
-) -> Result<(), Error> {
+pub fn command(root: &Path, (name, source): (Option<&str>, Option<&str>), yes: bool, json: bool) -> Result<(), Error> {
     let store = Store::open()?;
     let (label, unlock, target) = match (name, source) {
         (_, Some(id)) => source_lock(&crate::fetch::archive::roots(), id)?,
@@ -40,7 +35,7 @@ pub fn command(
         }
         (None, None) => return Err(Code::Usage.error("name a target or `--source ID`")),
     };
-    let holder = free((&label, &unlock), &target, from, yes)?;
+    let holder = free(&store, (&label, &unlock), &target, yes)?;
     let unlocked = Unlocked {
         target: name.filter(|_| source.is_none()).map(str::to_string),
         source: source.map(str::to_string),
@@ -65,8 +60,9 @@ fn source_lock(roots: &[PathBuf], id: &str) -> Result<(String, String, Target), 
     Ok((label, unlock, crate::prepared::folder(home, id)))
 }
 
-/// Free the lock of `target` that a run of `from` holds with a stale heartbeat; give that run.
-fn free((label, unlock): (&str, &str), target: &Target, from: &str, yes: bool) -> Result<Holder, Error> {
+/// Free the lock of `target` when its run is a run of this machine in `store` that does not run, or
+/// a run of another machine; give that run.
+fn free(store: &Store, (label, unlock): (&str, &str), target: &Target, yes: bool) -> Result<Holder, Error> {
     let unreadable = |e: String| {
         Code::Failed
             .error(format!("{label}: {e}"))
@@ -80,26 +76,28 @@ fn free((label, unlock): (&str, &str), target: &Target, from: &str, yes: bool) -
                 .fix("No run holds it: start the command that you want."))
         }
     };
-    if holder.machine != from {
-        return Err(Code::Usage
-            .error(format!("{label}: {}, not a run of `{from}`; nothing changed", lock::held_by(&holder)))
-            .fix(format!(
-                "Name its machine when that machine stopped the run: `{unlock} --from {}`.",
-                holder.machine
-            )));
-    }
-    let (stale_at, now) = lock::stale_since(target, &holder).map_err(unreadable)?;
-    if now < stale_at {
-        return Err(Code::Blocked.error(format!("{label}: {}; nothing changed", lock::held_by(&holder))).fix(format!(
-            "That run can still run. When `{}` stopped it, run this again after {}.",
-            holder.machine,
-            crate::date::timestamp(stale_at)
-        )));
-    }
-    let question = format!("Free the lock of {label} that run {} of machine `{}` holds?", holder.run, holder.machine);
+    let held = lock::held_by(&holder);
+    let known = if holder.machine != crate::machine() {
+        "this machine cannot see whether it runs"
+    } else {
+        match runs::status(store, &holder.run).map(|status| status.state) {
+            Err(_) => {
+                return Err(Code::Blocked
+                    .error(format!("{label}: {held}, and this store has no such run; nothing changed"))
+                    .fix(format!("Run `{unlock}` with the store of that run (`OBC_DATA_STORE`).")))
+            }
+            Ok(State::Running | State::Starting) => {
+                return Err(Code::Blocked
+                    .error(format!("{label}: {held}, and it runs; nothing changed"))
+                    .fix(format!("Wait for it to end, or stop it: `obc data runs {} --stop`.", holder.run)))
+            }
+            Ok(_) => "it does not run in this store",
+        }
+    };
+    let question = format!("Free the lock of {label}? {held}; {known}.");
     confirm(&question, yes)?;
     lock::free(target, tag)
-        .map_err(|e| Code::Failed.error(format!("{label}: {e}")).fix(format!("Run `{unlock} --from {from}` again.")))?;
+        .map_err(|e| Code::Failed.error(format!("{label}: {e}")).fix(format!("Run `{unlock}` again.")))?;
     Ok(holder)
 }
 
@@ -108,21 +106,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unlock_of_a_source_frees_the_stale_lock_in_its_home() {
+    fn unlock_of_a_source_frees_the_lock_in_its_home_unless_its_run_runs_here() {
         let scratch = crate::store::tests::Scratch::new("unlock-source");
+        let store = Store::at(scratch.0.join("store"));
         let roots = [scratch.0.join("empty"), scratch.0.join("archive")];
         assert_eq!(source_lock(&roots, "terrain").err().map(|e| e.code), Some(Code::Usage), "no home");
         let home = crate::prepared::path(&roots[1], "terrain");
         std::fs::create_dir_all(&home).unwrap();
-        let held = r#"{"state": "held", "machine": "bake", "run": "r1", "review": null, "phase": "build", "heartbeat": "2026-09-03T00:00:00Z"}"#;
-        std::fs::write(home.join(lock::LOCK), held).unwrap();
         let (label, unlock, target) = source_lock(&roots, "terrain").unwrap();
         assert_eq!(
             (label.as_str(), unlock.as_str()),
             ("source `terrain` in the archive", "obc data unlock --source terrain")
         );
-        assert_eq!(free((&label, &unlock), &target, "laptop", true).unwrap_err().code, Code::Usage, "another machine");
-        assert_eq!(free((&label, &unlock), &target, "bake", true).unwrap().run, "r1");
+        let held = |machine: &str, run: &str| {
+            let lock = format!(r#"{{"state": "held", "machine": "{machine}", "run": "{run}"}}"#);
+            std::fs::write(home.join(lock::LOCK), lock).unwrap();
+        };
+        let running = runs::Run::create(&store, ["source", "prepare", "terrain"]).unwrap();
+        let id = running.id().to_string();
+        held(&crate::machine(), &id);
+        assert_eq!(free(&store, (&label, &unlock), &target, true).unwrap_err().code, Code::Blocked, "it runs");
+        held(&crate::machine(), "r1");
+        let other = free(&store, (&label, &unlock), &target, true).unwrap_err();
+        assert!(other.fix.contains("OBC_DATA_STORE"), "a run of another store: {}", other.fix);
+
+        running.finish(None).unwrap();
+        held(&crate::machine(), &id);
+        assert_eq!(free(&store, (&label, &unlock), &target, true).unwrap().run, id, "it ended");
         assert_eq!(lock::read(&target).unwrap().unwrap().0, LockFile::Free);
+        held("bake", "r2");
+        assert_eq!(free(&store, (&label, &unlock), &target, true).unwrap().run, "r2", "another machine");
     }
 }

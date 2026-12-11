@@ -1,6 +1,7 @@
 <!-- A field that finds places near the map view and offers them to choose. -->
 <script lang="ts">
     import { onDestroy } from 'svelte';
+    import Icon from '../../lib/ui/Icon.svelte';
     import { findPlaces, type Box, type FoundPlace } from './filter';
 
     let { view, label, placeholder, autofocus = false, float = false, onchoose }: {
@@ -43,12 +44,15 @@
     onkeydown={event => { if (float && event.key === 'Escape' && !document.querySelector('dialog[open]')) found = null; }} />
 
 <div class="place-search" class:float bind:this={field}>
-    <!-- svelte-ignore a11y_autofocus -->
-    <input type="search" aria-label={label} {placeholder} {autofocus} bind:value={query} oninput={search} />
+    <label class="obc-field">
+        <Icon name="search" size={18} />
+        <!-- svelte-ignore a11y_autofocus -->
+        <input type="search" aria-label={label} {placeholder} {autofocus} bind:value={query} oninput={search} />
+    </label>
     {#if failure || found}
-        <div class="found">
+        <div class="found" class:obc-float={float}>
             {#each found ?? [] as place (place.box.join() + place.name)}
-                <button type="button" onclick={() => choose(place)}>
+                <button type="button" class="obc-item" onclick={() => choose(place)}>
                     {place.name}<small>{[place.kind.replaceAll('_', ' '), place.region].filter(Boolean).join(' · ')}</small>
                 </button>
             {:else}
@@ -63,14 +67,9 @@
         display: flex;
         flex-direction: column;
     }
-    input {
-        min-width: 220px;
+    .obc-field {
+        min-width: 240px;
         margin: 2px 2px 4px;
-        padding: 6px 8px;
-        border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
-        color: var(--ink);
     }
     .found {
         display: flex;
@@ -79,19 +78,15 @@
     button {
         display: flex;
         flex-direction: column;
-        padding: 6px 10px;
-        border: 0;
-        border-radius: 5px;
-        background: none;
-        color: var(--ink);
-        text-align: left;
+        justify-content: center;
         white-space: nowrap;
-    }
-    button:hover {
-        background: var(--parchment-2);
     }
     small, .note {
         color: var(--ink-soft);
+    }
+    small {
+        font-size: 12px;
+        font-weight: 400;
     }
     .note {
         margin: 4px 8px 6px;
@@ -99,12 +94,9 @@
     .float {
         position: relative;
     }
-    .float input {
-        width: 100%;
+    .float .obc-field {
         min-width: 0;
         margin: 0;
-        padding: 8px 10px;
-        border-radius: 8px;
     }
     .float button {
         white-space: normal;
@@ -113,13 +105,9 @@
     .float .found {
         position: absolute;
         z-index: 6;
-        top: calc(100% + 4px);
+        top: calc(100% + 6px);
         right: 0;
         left: 0;
         padding: 4px;
-        border: 1px solid var(--line);
-        border-radius: 8px;
-        background: var(--panel);
-        box-shadow: 0 8px 24px rgb(28 27 20 / 0.18);
     }
 </style>

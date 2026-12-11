@@ -3,20 +3,20 @@ import { PAGE, tilePages, UNKNOWN16 } from './heights';
 
 const SIZE = 2 * PAGE;
 
-/** A Terrarium tile whose pixel at (x, y) has the height and alpha of `at`. */
+/** A terrain tile whose pixel at (x, y) has the height, to the decimetre, and the alpha of `at`. */
 function tile(at: (x: number, y: number) => [height: number, alpha: number]): Uint8Array {
     const rgba = new Uint8Array(4 * SIZE * SIZE);
     for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
         const [height, alpha] = at(x, y);
-        const v = height + 32768;
-        rgba.set([Math.floor(v / 256), Math.floor(v) % 256, Math.round((v % 1) * 256), alpha], 4 * (y * SIZE + x));
+        const v = Math.round(height * 10) + 100000;
+        rgba.set([v >> 16, (v >> 8) & 255, v & 255, alpha], 4 * (y * SIZE + x));
     }
     return rgba;
 }
 
 describe('the stored pages of a terrain tile', () => {
     it('codes known heights in 16 bits, within half a step', () => {
-        const height = (x: number, y: number) => -400 + 37.5 * x + 0.25 * y;
+        const height = (x: number, y: number) => -400 + 37.5 * x + 0.5 * y;
         const [west, east, south, ramp] = tilePages(tile((x, y) => {
             if (x < PAGE && y < PAGE) return [height(x, y), x === 3 ? 254 : 255];
             if (y < PAGE) return [812, 255];

@@ -54,12 +54,11 @@ Cloudflare can stand in front of the planner server: [the shield](../tools/vps/R
 ## Gotchas
 
 - Deploy the services before you publish a release in a new format. The follower does not start
-  a release whose format the services cannot read, and `obc data update prod` waits for it, up
+  a release whose format the services cannot read, and `obc data publish prod` waits for it, up
   to 24 hours, then leaves prod as it was.
 - The format numbers must agree between code and data: the routing package (`FORMAT` in
-  `router/src/cells.rs`), the search schema and grid (`search/federation.mjs`,
-  `search/installation.mjs`) and the tile grids (`tiles/src/grid.mjs`). `--formats` on a server
-  prints them and opens no data.
+  `router/src/cells.rs`), the search schema (`search/federation.mjs`) and the tile grids
+  (`tiles/src/grid.mjs`). `--formats` on a server prints them and opens no data.
 - Wrangler reads the checkout, not a commit, so `deploy tiles` refuses uncommitted changes in
   `planner/tiles`. `deploy services` refuses them in `tools/vps`, `data/planner-runtime.toml`
   and `.python-version`.
@@ -104,6 +103,9 @@ Cloudflare can stand in front of the planner server: [the shield](../tools/vps/R
 - The service has one `respond`, so HTTP and the phone answer with the same code. The phone
   library has no `http` feature, so no HTTP stack ships in the app.
 - Search returns edits to a plan and never calls routing. The client applies the edits and routes.
+- The search server reads the two whole databases of a release; the search cells are only a
+  phone's offline download. A statement asks two databases through their indexes, not one
+  database per cell.
 - `router-build` has four work layers (source, roads, costs, ways), so a stopped bake or a new
   profile list repeats only the later steps.
 - The route bench has its own exact search over the costs of the bake, so it measures the

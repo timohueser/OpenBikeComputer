@@ -32,7 +32,7 @@ use planner_router::{
     model::{Point, Profile, Road},
 };
 use rayon::prelude::*;
-use terrain::Height;
+use terrain::Heights;
 
 /// The ways or roads of one job of a parallel pass. Each job writes its own range of each output,
 /// so the bytes do not depend on the thread count.
@@ -406,9 +406,10 @@ impl Roads {
         self.closures.values()[index]
     }
 
-    /// Appends road `order[i]` of `bucket` for each `i`. With `terrain`, each appended shape is
-    /// resampled and has heights, and its road the ascent and descent of those heights.
-    pub fn append_permuted(&mut self, bucket: &Roads, order: &[u32], terrain: Option<Height>) -> Result<(), String> {
+    /// Appends road `order[i]` of `bucket` for each `i`: `order` is a permutation of the roads of
+    /// `bucket`. With `heights`, each appended shape is resampled and has heights, and its road the
+    /// ascent and descent of those heights.
+    pub fn append_permuted(&mut self, bucket: &Roads, order: &[u32], heights: Option<Heights>) -> Result<(), String> {
         let start = self.len();
         let Self {
             from,
@@ -443,32 +444,60 @@ impl Roads {
         structure.extend_permuted(&bucket.structure, order);
         way_row.extend_permuted(&bucket.way_row, order);
         closures.extend_permuted(&bucket.closures, order);
-        let Some(height) = terrain else {
+        let Some(heights) = heights else {
             shapes.extend_permuted(&bucket.shapes, order);
             return Ok(());
         };
-        for &old in order {
+        let mut slots = vec![0u32; bucket.len()];
+        for (slot, &old) in order.iter().enumerate() {
             shapes.push_filled(terrain::resampled_len(bucket.shape(old as usize)), Point::default());
+            slots[old as usize] = slot as u32;
+        }
+        // `osm::emit` pushes the two directions of a way one after the other. A road whose shape is
+        // the reverse of the shape of the road before it in the bucket, which is no twin itself,
+        // takes the points of that road reversed (`terrain::sample`): the heights of a road are
+        // sampled once. A shape that is its own reverse is sampled on its own.
+        let structure = bucket.structure.values();
+        let mut twins = vec![false; bucket.len()];
+        for old in 1..bucket.len() {
+            let (shape, before) = (bucket.shape(old), bucket.shape(old - 1));
+            twins[old] = !twins[old - 1]
+                && structure[old] == structure[old - 1]
+                && shape.iter().eq(before.iter().rev())
+                && !shape.iter().eq(before.iter());
         }
         // Visit the roads by the GLO-30 square of their first point, then by fine cell, so the
-        // terrain keeps only a few squares decoded.
+        // terrain keeps only a few squares decoded. All cores sample a batch of one square.
         let degree = |micro: i32| micro.div_euclid(1_000_000);
-        let visits = order
-            .iter()
-            .enumerate()
-            .map(|(slot, &old)| {
-                let p = bucket.shape(old as usize).first().ok_or("Terrain requires a road with at least two points")?;
-                let (lat, lon) = terrain::cell(*p);
-                Ok((([degree(p.lat), degree(p.lon)], [lat, lon]), slot as u32))
-            })
-            .collect::<Result<Column<_>, String>>()?;
-        for (_, slot) in sort::sorted(visits) {
-            let (new, old) = (start + slot as usize, order[slot as usize] as usize);
-            let shape = bucket.shape(old);
-            let structure = bucket.structure.values()[old] != 0;
-            let (ascent, descent) = terrain::sample(shape, structure, &mut *height, shapes.get_mut(new))?;
-            ascent_m.values_mut()[new] = ascent;
-            descent_m.values_mut()[new] = descent;
+        let mut visits = Column::default();
+        for old in (0..bucket.len()).filter(|&old| !twins[old]) {
+            let p = bucket.shape(old).first().ok_or("Terrain requires a road with at least two points")?;
+            visits.push((([degree(p.lat), degree(p.lon)], terrain::cell(*p)), old as u32));
+        }
+        let mut visits = sort::sorted(visits).peekable();
+        let mut batch = Vec::new();
+        while let Some(((square, _), old)) = visits.next() {
+            batch.push(old as usize);
+            if batch.len() < CHUNK && visits.peek().is_some_and(|((next, _), _)| *next == square) {
+                continue;
+            }
+            let sampled = batch.par_iter().map_init(heights, |height, &old| {
+                let shape = bucket.shape(old);
+                let mut points = vec![Point::default(); terrain::resampled_len(shape)];
+                let climb = terrain::sample(shape, structure[old] != 0, &mut **height, &mut points)?;
+                Ok((old, points, climb))
+            });
+            for (old, points, (ascent, descent)) in sampled.collect::<Result<Vec<_>, String>>()? {
+                let new = start + slots[old] as usize;
+                shapes.get_mut(new).copy_from_slice(&points);
+                (ascent_m.values_mut()[new], descent_m.values_mut()[new]) = (ascent, descent);
+                if twins.get(old + 1) == Some(&true) {
+                    let new = start + slots[old + 1] as usize;
+                    shapes.get_mut(new).iter_mut().zip(points.iter().rev()).for_each(|(to, from)| *to = *from);
+                    (ascent_m.values_mut()[new], descent_m.values_mut()[new]) = (descent, ascent);
+                }
+            }
+            batch.clear();
         }
         Ok(())
     }

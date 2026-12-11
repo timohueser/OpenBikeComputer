@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import Segmented from '../lib/ui/Segmented.svelte';
+    import Icon from '../lib/ui/Icon.svelte';
     import Window from '../lib/ui/Window.svelte';
     import { saveBlob } from '../lib/download';
     import { router } from '../lib/router.svelte';
@@ -64,7 +65,7 @@
         } catch (error) {
             if (noPhotos || !(error instanceof TooLarge) || !(await library.photoIds()).length) throw error;
             noPhotos = true;
-            return 'With its photos, the library is too large for one backup file. A backup with no photos holds the routes and the rides.';
+            return 'With its photos, the library is too large for one backup file. A backup with no photos holds the routes and the tracks.';
         }
     });
 
@@ -74,8 +75,8 @@
         void run(async () => {
             const added = await loadBackup(library, chosen);
             if (added.settings) updateSettings(readSettings(added.settings));
-            return added.photos ? `Added ${plural(added.routes, 'route')}, ${plural(added.rides, 'ride')} and ${plural(added.photos, 'photo')}.`
-                : `Added ${plural(added.routes, 'route')} and ${plural(added.rides, 'ride')}.`;
+            return added.photos ? `Added ${plural(added.routes, 'route')}, ${plural(added.rides, 'track')} and ${plural(added.photos, 'photo')}.`
+                : `Added ${plural(added.routes, 'route')} and ${plural(added.rides, 'track')}.`;
         });
     }
 
@@ -95,30 +96,30 @@
 <Window title="Settings" large onClose={() => router.closeSettings()}>
     <div class="row">
         <strong>Units</strong>
-        <Segmented label="Units" options={units} value={settings.units} onChange={value => updateSettings({ units: value })} />
+        <Segmented label="Units" options={units} value={settings.units} onChange={value => updateSettings({ units: value })} compact />
     </div>
     <div class="row">
         <strong>Look</strong>
-        <Segmented label="Look" options={looks} value={appearance.look} onChange={setLook} />
+        <Segmented label="Look" options={looks} value={appearance.look} onChange={setLook} compact />
     </div>
     <div class="row">
         <strong>Place photos</strong>
-        <Segmented label="Place photos" options={photos} value={settings.photos} onChange={value => updateSettings({ photos: value })} />
+        <Segmented label="Place photos" options={photos} value={settings.photos} onChange={value => updateSettings({ photos: value })} compact />
     </div>
     {#each values as { key, label, unit, zones } (key)}
         <RiderValue id={key} {label} {unit} value={settings[key]} range={RANGES[key]} {zones} onSet={value => setValue(key, value)} />
     {/each}
-    <p class="note">A new ride from the OpenBikeComputer brings the values of the device, and they replace these. A ride keeps its values when you change them later.</p>
+    <p class="note">A new track from the OpenBikeComputer brings the values of the device, and they replace these. A track keeps its values when you change them later.</p>
     <section aria-labelledby={heading}>
         <h3 id={heading}>Your library</h3>
         <p class="count">
-            {#if counts}<strong>{plural(counts.routes, 'route')} and {plural(counts.rides, 'ride')}</strong> are saved in this browser only.{/if}
+            {#if counts}{plural(counts.routes, 'route')} and {plural(counts.rides, 'track')} are saved in this browser only.{/if}
         </p>
         <div class="buttons">
-            <button type="button" onclick={save} disabled={busy || !counts || counts.routes + counts.rides === 0}>{noPhotos ? 'Save a backup with no photos' : 'Save a backup file'}</button>
-            <button type="button" onclick={() => file.click()} disabled={busy}>Load a backup file</button>
+            <button type="button" class="obc-key obc-small" onclick={save} disabled={busy || !counts || counts.routes + counts.rides === 0}>{noPhotos ? 'Save a backup with no photos' : 'Save a backup file'}</button>
+            <button type="button" class="obc-key obc-small" onclick={() => file.click()} disabled={busy}>Load a backup file</button>
             <input bind:this={file} type="file" accept=".zip,application/zip" hidden onchange={event => load(event.currentTarget.files?.[0])} />
-            <button type="button" class="danger" onclick={() => confirming = true} disabled={busy}>Delete all</button>
+            <button type="button" class="obc-key obc-small obc-quiet obc-danger" onclick={() => confirming = true} disabled={busy}><Icon name="trash" size={16} />Delete all</button>
         </div>
         <p class="message" role="status">{message}</p>
     </section>
@@ -127,69 +128,57 @@
 {#if confirming}
     <Window title="Delete all?" onClose={() => { confirming = false; failure = ''; }}>
         {#snippet children(close)}
-        <p>Your routes and rides leave this browser. The device keeps its own, and its rides come in again at the next connection. Close other tabs of this app first.</p>
+        <p>Your routes and tracks leave this browser. The device keeps its own, and its tracks come in again at the next connection. Close other tabs of this app first.</p>
         {#if failure}<p class="message" role="alert">{failure}</p>{/if}
         <div class="window-buttons">
-            <button type="button" onclick={close}>Cancel</button>
-            <button type="button" class="danger" onclick={deleteAll} disabled={busy}>Delete all</button>
+            <button type="button" class="obc-key obc-quiet" onclick={close}>Cancel</button>
+            <button type="button" class="obc-key obc-danger" onclick={deleteAll} disabled={busy}>Delete all</button>
         </div>
         {/snippet}
     </Window>
 {/if}
 
 <style>
+    /* A row is a name and its value; a line stands between two rows. */
+    .row, section {
+        padding: 13px 0;
+        border-top: 1px solid var(--line);
+    }
     .row {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 16px;
-        padding: 12px 0;
-        border-top: 1px solid var(--line);
+        gap: 6px 16px;
+    }
+    /* The header of the window draws the first line. */
+    .row:first-child {
+        padding-top: 0;
+        border-top: 0;
     }
     .note, .count, .message {
         margin: 0;
         color: var(--ink-soft);
-        font-size: 13.5px;
+        font-size: 13px;
         text-wrap: pretty;
     }
-    /* The library is a second part: a line and more room than between two rows. */
-    section {
-        margin-top: 20px;
-        padding-top: 16px;
-        border-top: 1px solid var(--line);
+    /* The note belongs to the two values above it. */
+    .note {
+        margin-top: -7px;
+        padding-bottom: 13px;
     }
     h3 {
-        margin: 0 0 2px;
-        font: 700 14px/20px var(--sans);
-    }
-    .count strong {
-        color: var(--ink);
-        font-weight: 600;
+        margin: 0;
+        font: 700 15px/1.45 var(--sans);
     }
     .buttons {
         display: flex;
         flex-wrap: wrap;
         gap: 8px;
-        margin-top: 12px;
+        margin-top: 6px;
     }
-    button {
-        padding: 6px 12px;
-        border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
-        color: var(--ink);
-    }
-    button:hover:not(:disabled) {
-        background: var(--parchment-2);
-    }
-    .danger {
-        border-color: var(--coral);
-        color: var(--coral);
-    }
-    /* Beside the backup buttons the delete is plain text at the far end; its window asks before it deletes. */
-    .buttons .danger {
+    /* Beside the backup keys the delete is quiet, at the far end; its window asks before it deletes. */
+    .buttons .obc-danger {
         margin-left: auto;
-        border-color: transparent;
     }
     .message {
         margin-top: 10px;

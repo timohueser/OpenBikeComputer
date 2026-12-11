@@ -184,7 +184,7 @@ fn copy(root: &Path, store: &Store, http: &Http, args: &CopyArgs, run: &mut Run)
             let version = &shown.version;
             run.line(&format!("{id}@{version}: {} files, {}", shown.copy.files, runs::bytes(shown.copy.bytes)))?;
             for (at, (key, sha256)) in missing.iter().chain(&held).enumerate() {
-                if at % 100 == 0 && !lock.beat(None, None, crate::date::now())? {
+                if at % 100 == 0 && !lock.holds()? {
                     return Err(update_cli::lost(&prepare_cli::lock_names(id).0));
                 }
                 run.check_stop(store)?;

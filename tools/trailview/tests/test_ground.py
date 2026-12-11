@@ -102,14 +102,14 @@ class ArchiveTest(unittest.TestCase):
         self.assertTrue((finer[..., 2] == under(ramp)).all() and (finer[..., 3] == under(ids)).all())
 
     def test_the_heights_of_a_tile_without_one_of_zoom_13_are_those_of_zoom_12_under_it(self):
-        def terrarium(metres, known):
-            up = metres + 32768
-            return np.stack([up >> 8, up & 255, 0 * up, np.where(known, 255, 0)], axis=-1).astype(np.uint8)
+        def tile(metres, known):
+            code = metres * 10 + 100000
+            return np.stack([code >> 16, (code >> 8) & 255, code & 255, np.where(known, 255, 0)], axis=-1).astype(np.uint8)
 
         columns = np.arange(tiles.TILE)[None, :].repeat(tiles.TILE, 0)
         half = ((X ^ 1) & 1) * 256
-        packs = {f"13/9-{X >> 4}-{Y >> 4}": {(Z, X, Y): terrarium(columns * 0 + 5, columns >= 0)},
-                 f"9-{X >> 4}-{Y >> 4}": {(12, X >> 1, Y >> 1): terrarium(columns, columns != half)}}
+        packs = {f"13/9-{X >> 4}-{Y >> 4}": {(Z, X, Y): tile(columns * 0 + 5, columns >= 0)},
+                 f"9-{X >> 4}-{Y >> 4}": {(12, X >> 1, Y >> 1): tile(columns, columns != half)}}
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             files = {f"objects/{i}": archive(root / f"{i}.pmtiles", found) for i, found in enumerate(packs.values())}
@@ -296,16 +296,17 @@ class RegionTest(unittest.TestCase):
         # The ecoregion ends 15 km west of the tile; the subregion is a box 1 to 4 km into the tile.
         edge = west - 15 * km
         regions = {
-            "ids": [["alps", "*"], ["alps.sub", "*"], ["world", "*"]],
+            # Id 1 is one that no region holds now.
+            "ids": [["alps", "*"], None, ["alps.sub", "*"], ["world", "*"]],
             "regions": {"alps": {"extends": "world"}, "alps.sub": {"extends": "alps", "where": [[west + 1 * km, south, west + 4 * km, north]]}, "world": {}},
             "ecoregions": [{"short": "alps", "polygons": [[[[edge - 1, south - 1], [edge, south - 1], [edge, north + 1], [edge - 1, north + 1]]]]}],
             "places": [],
         }
         region = ground.Region(regions, [west, south, east, north])(z, x, y)
         column = lambda lon: int((lon - west) / (east - west) * tiles.TILE)
-        self.assertEqual(region[256, column(west + 2 * km)], 1)
+        self.assertEqual(region[256, column(west + 2 * km)], 2)
         self.assertEqual(region[256, column(west + 6 * km)], 0, "21 km from the ecoregion")
-        self.assertEqual(region[256, column(west + 15 * km)], 2, "30 km from the ecoregion")
+        self.assertEqual(region[256, column(west + 15 * km)], 3, "30 km from the ecoregion")
 
     def test_a_texel_takes_the_id_of_its_subdivision_else_of_its_country_else_of_its_region(self):
         z, x, y = 10, *map(int, geo.mercator(8.40, 46.82, 10))

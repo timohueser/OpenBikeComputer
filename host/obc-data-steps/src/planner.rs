@@ -339,7 +339,7 @@ impl Planner {
             &PLANNER_BASEMAP,
             PLANNER_BASEMAP.name,
             reads,
-            json!({"bounds": bounds, "attribution": credit}),
+            json!({"areas": areas, "attribution": credit}),
             ("tools.planner_basemap", None),
             &["basemap.pmtiles"],
         );

@@ -8,8 +8,13 @@
   <meta name="theme-color" content="#A4501E" />
   <link data-trunk rel="copy-file" href="assets/theme.js" />
   <script src="theme.js"></script>
+  <!-- The tokens, the shared parts and the header of the site. theme.css finds the fonts in fonts/. -->
+  <link data-trunk rel="copy-file" href="assets/theme.css" />
+  <link data-trunk rel="copy-file" href="assets/parts.css" />
   <link data-trunk rel="copy-file" href="assets/site-header.css" />
   <link data-trunk rel="copy-file" href="assets/site-navigation.js" />
+  <link rel="stylesheet" href="theme.css" />
+  <link rel="stylesheet" href="parts.css" />
   <link rel="stylesheet" href="site-header.css" />
   <script type="module">
     import { setupSiteNavigation } from './site-navigation.js';
@@ -58,7 +63,8 @@
   <link data-trunk rel="copy-dir" href="app" />
   <link data-trunk rel="copy-file" href="404.html" />
   <!-- The device poster (a real sim frame) — shown inside the housing from first paint, behind the
-       readiness gate and the wasm fallback. copy-file lands it at the dist root as device-poster.png. -->
+       readiness gate and the wasm fallback, and on the screen of the exploded device. copy-file
+       lands it at the dist root as device-poster.png. -->
   <link data-trunk rel="copy-file" href="assets/device-poster.png" />
   <!-- The share-card image the og:image/twitter:image meta above points at. -->
   <link data-trunk rel="copy-file" href="assets/og-card.png" />
@@ -74,532 +80,381 @@
   <!-- Atkinson Hyperlegible Next and Mono (SIL OFL 1.1, latin subsets), self-hosted: the privacy
        notice promises no externally loaded fonts. Each file carries its licence in its name table. -->
   <link data-trunk rel="copy-dir" href="assets/fonts" />
-  <!-- Device labels draw Terminus from the firmware glyph strips. The SIL OFL travels with them. -->
-  <link data-trunk rel="copy-file" href="../firmware/obc-render/fonts/terminus/ter_u20b.raw" data-target-path="terminus" />
-  <link data-trunk rel="copy-file" href="../firmware/obc-render/fonts/terminus/ter_u24b.raw" data-target-path="terminus" />
-  <link data-trunk rel="copy-file" href="../firmware/obc-render/fonts/terminus/LICENSE" data-target-path="terminus" />
   <base data-trunk-public-url />
   <link rel="preload" href="fonts/atkinson-hyperlegible-next-latin.woff2" as="font" type="font/woff2" crossorigin />
 
   <style>
-    @font-face {
-      font-family: "Atkinson Hyperlegible Next";
-      src: url("fonts/atkinson-hyperlegible-next-latin.woff2") format("woff2");
-      font-weight: 200 800; font-style: normal; font-display: swap;
-    }
-    @font-face {
-      font-family: "Atkinson Hyperlegible Mono";
-      src: url("fonts/atkinson-hyperlegible-mono-latin.woff2") format("woff2");
-      font-weight: 200 800; font-style: normal; font-display: swap;
-    }
-
-    /* Same glass: the device palette by role. Rust is the device speaking, amber the one action,
-       magenta on an amber casing the planned route, navy the ridden track. */
-    :root {
-      color-scheme: light;
-      --page: #F4F2EB;
-      --surface: #FFFFFF;
-      --sage: #E7ECDF;
-      --hair: rgba(92, 90, 46, 0.15);
-      --hair2: rgba(92, 90, 46, 0.28);
-      --ink: #1C1B14;
-      --ink2: #5C5A2E;
-      --rust: #A4501E;
-      --cream: #FFF2D1;
-      --amber: #F4A81D;
-      --on-amber: #1C1B14;
-      --route: #CC2A93;
-      --casing: #F4A81D;
-      --ride: #2D3E96;
-      --on-ride: #FFFFFF;
-      --link: #A4501E;
-      --emph: #A4501E;
-      --focus: #1C1B14;
-      --topo: rgba(92, 90, 46, 0.2);
-      --shade: rgba(40, 36, 10, 0.2);
-      --lift: rgba(40, 36, 10, 0.5);
-      --sans: "Atkinson Hyperlegible Next", -apple-system, "Segoe UI", Roboto, sans-serif;
-      --mono: "Atkinson Hyperlegible Mono", ui-monospace, Menlo, Consolas, monospace;
-      --ease: cubic-bezier(.2, .8, .2, 1);
-    }
-    /* Lantern, warmed: the device's dark theme. */
-    :root[data-theme="dark"] {
-      color-scheme: dark;
-      --page: #191813;
-      --surface: #23221C;
-      --sage: #1F221C;
-      --hair: rgba(232, 222, 190, 0.12);
-      --hair2: rgba(232, 222, 190, 0.24);
-      --ink: #F1EDE1;
-      --ink2: #C6BFAA;
-      --rust: #93461A;
-      --cream: #FFE9C0;
-      --amber: #F2A93A;
-      --on-amber: #191813;
-      --route: #E45CB5;
-      --casing: #C98A1E;
-      --ride: #8C9BF0;
-      --on-ride: #191813;
-      --link: #F2A93A;
-      /* Dark rust is too dim for text on the night page; emphasis takes amber. */
-      --emph: #F2A93A;
-      --focus: #F2A93A;
-      --topo: rgba(232, 222, 190, 0.1);
-      --shade: rgba(0, 0, 0, 0.5);
-      --lift: rgba(0, 0, 0, 0.8);
-    }
-
     * { box-sizing: border-box; }
 
-    html { scroll-behavior: smooth; scroll-padding-top: 56px; }
+    html { scroll-behavior: smooth; scroll-padding-top: var(--head-h); }
 
     body {
       margin: 0;
       overflow-x: hidden;
       color: var(--ink);
-      background-color: var(--page);
-      font-family: var(--sans);
-      line-height: 1.55;
+      background: var(--parchment);
+      font: 15px/1.45 var(--sans);
       -webkit-font-smoothing: antialiased;
     }
 
     ::selection { background: var(--amber); color: var(--on-amber); }
-    :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+    :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
-    .wrap { width: min(1160px, 92vw); margin: 0 auto; }
+    .wrap { width: min(1200px, 100% - 48px); margin: 0 auto; }
 
-    a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 3px; }
-    :where(main, footer) :where(h1, h2, h3, p, figure) { margin: 0; }
+    a { color: inherit; text-decoration: none; }
+    :where(main, footer) :where(h1, h2, h3, p, figure, ul) { margin: 0; padding: 0; }
+    :where(main) li { list-style: none; }
     main button { font: inherit; color: inherit; }
-    main img { max-width: 100%; height: auto; }
+    main img { display: block; max-width: 100%; height: auto; }
 
-    h1 {
-      max-width: 10.5em;
-      font-size: clamp(32px, 4.5vw, 58px); font-weight: 800; line-height: 1.03; letter-spacing: -0.032em;
-      text-wrap: balance;
-    }
-    h2 { font-size: clamp(28px, 3vw, 36px); font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; text-wrap: balance; }
+    h1 { font-size: clamp(40px, 4.72vw, 68px); font-weight: 800; line-height: 1.02; letter-spacing: -0.028em; text-wrap: balance; }
+    h2 { font-size: clamp(30px, 2.64vw, 38px); font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; }
+    .lede { max-width: 56ch; color: var(--ink-faint); font-size: 18px; line-height: 1.5; }
+    .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .ico { flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .ico.solid { fill: currentColor; stroke: none; }
 
-    /* Pixel lettering is reserved for the live device and the labels that speak for it. */
-    .px { font-family: var(--mono); font-weight: 700; line-height: 1; display: inline-flex; align-items: center; }
-    .px svg { display: block; shape-rendering: crispEdges; fill: currentColor; }
-    .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    .ico {
-      width: 18px; height: 18px; flex: none;
-      fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
-    }
-
-    .btn {
-      display: inline-flex; align-items: center; gap: 9px;
-      min-height: 46px; padding: 11px 20px; border: 1.5px solid transparent; border-radius: 11px;
-      font-size: 15px; font-weight: 600; line-height: 1.2; text-decoration: none; cursor: pointer;
-      transition: transform .08s ease, background .15s ease;
-    }
-    .btn:active { transform: translateY(1px); }
-    .btn svg { width: 18px; height: 18px; flex: none; }
-    .btn.amber { background: var(--amber); color: var(--on-amber); box-shadow: 0 6px 16px -8px var(--lift); }
-    .btn.amber:hover { background: color-mix(in srgb, var(--amber) 86%, var(--surface)); }
-    .btn.ghost { color: var(--ink); border-color: var(--hair2); }
-    .btn.ghost:hover { background: var(--surface); }
-    .cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-    .fine { font-size: 13.5px; color: var(--ink2); }
-
-    .card { background: var(--surface); border: 1px solid var(--hair); border-radius: 16px; }
-    /* A card can open with the device's own title bar, labelled in Terminus. */
-    .card-bar {
-      display: flex; align-items: center; min-height: 30px; padding: 7px 22px;
-      background: var(--rust); color: var(--cream); font-size: 13px;
-    }
-
-    /* ---------- the hero: the claim, the live device, and the ride bar across the band's edge ---------- */
-    .hero-band {
-      position: relative; overflow: hidden; padding: 36px 0 84px;
-      background: var(--sage); border-bottom: 1px solid var(--hair);
-    }
-    .topo { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-    .hero-grid {
-      position: relative;
-      display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.06fr); column-gap: 48px;
-      align-items: center;
-    }
-    .lede { margin-top: 20px; max-width: 32rem; font-size: clamp(16.5px, 1.4vw, 18.5px); line-height: 1.5; color: var(--ink2); }
-    .hero-head .cta { margin-top: 28px; }
+    /* ---------- the hero: the claim and the live device, on the contour lines of the device's home screen ---------- */
+    .hero { position: relative; padding: 64px 0 0; background: var(--parchment-2); }
+    .topo { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--line); stroke-width: 1.2; opacity: 0.55; pointer-events: none; }
+    .hero .wrap { position: relative; }
+    .hero-cols { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 48px 40px; }
+    .hero-text { display: flex; flex: 1 1 440px; flex-direction: column; gap: 24px; min-width: 0; }
+    .hero-keys { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+    .hero-keys .obc-key:not(.obc-amber) { font-weight: 600; }
 
     /* The shell colours of the concept renders. A swatch and the housing read the same set. */
-    [data-cw="forest"] { --shell: #488781; --shell-hi: #55938d; --shell-lo: #346762; --accent: #8be3bc; --seam: #619e8d; --pad1: #234f49; --pad2: #2e5d55; --mark: #2d645d; }
-    [data-cw="petrol"] { --shell: #2f6079; --shell-hi: #3e7591; --shell-lo: #234b60; --accent: #4fdcec; --seam: #3f93a8; --pad1: #1b3e50; --pad2: #254c60; --mark: #234f66; }
-    [data-cw="wine"] { --shell: #7b3642; --shell-hi: #8f4753; --shell-lo: #5e2631; --accent: #ff9273; --seam: #b9665a; --pad1: #4e1f28; --pad2: #5e2933; --mark: #622a35; }
-    [data-cw="aubergine"] { --shell: #5c4088; --shell-hi: #6e519c; --shell-lo: #47306b; --accent: #ddcff7; --seam: #9d88c6; --pad1: #39265a; --pad2: #46306a; --mark: #4a3270; }
-    [data-cw="stealth"] { --shell: #2b3038; --shell-hi: #3a404a; --shell-lo: #1e2228; --accent: #5a6773; --seam: #434d58; --pad1: #14171c; --pad2: #1e2228; --mark: #1f242b; }
+    [data-cw="forest"] { --shell: #488781; --shell-hi: #55938d; --shell-lo: #346762; --accent: #8be3bc; --seam: #619e8d; --pad: #234f49; --mark: #2d645d; }
+    [data-cw="petrol"] { --shell: #2f6079; --shell-hi: #3e7591; --shell-lo: #234b60; --accent: #4fdcec; --seam: #3f93a8; --pad: #1b3e50; --mark: #234f66; }
+    [data-cw="wine"] { --shell: #7b3642; --shell-hi: #8f4753; --shell-lo: #5e2631; --accent: #ff9273; --seam: #b9665a; --pad: #4e1f28; --mark: #622a35; }
+    [data-cw="aubergine"] { --shell: #5c4088; --shell-hi: #6e519c; --shell-lo: #47306b; --accent: #ddcff7; --seam: #9d88c6; --pad: #39265a; --mark: #4a3270; }
+    [data-cw="stealth"] { --shell: #2b3038; --shell-hi: #3a404a; --shell-lo: #1e2228; --accent: #5a6773; --seam: #434d58; --pad: #14171c; --mark: #1f242b; }
 
-    /* The concept housing. Only the panel is drawn by the firmware. */
+    /* The device, drawn: the housing around the live panel. At 330 px the 240-pixel panel stands on whole pixels;
+       a narrower screen scales the whole device. */
     .device-col { display: flex; flex-direction: column; align-items: center; }
     .device-rig { position: relative; }
     .device-stage { position: relative; isolation: isolate; outline: none; }
-    .device-stage:focus-visible .device { outline: 3px solid var(--focus); outline-offset: 10px; }
+    .device-stage:focus-visible .device { outline: 2px solid var(--ink); outline-offset: 2px; }
     .device {
-      /* 321px puts the 240-pixel panel on whole pixels. */
-      --device-size: min(321px, 76vw);
+      --u: min(1px, (100vw - 32px) / 330);
       position: relative;
-      width: var(--device-size);
-      padding: calc(var(--device-size) * .05) calc(var(--device-size) * .055) 0;
-      border-radius: calc(var(--device-size) * .13);
-      background: linear-gradient(145deg, var(--shell-hi), var(--shell) 38%, var(--shell-lo));
-      box-shadow: inset 0 1px 2px #ffffff55, inset 0 -3px 4px #00000042,
-        0 18px 28px -9px #24331c50, 0 3px 5px #24331c20;
+      width: calc(330 * var(--u));
+      padding: calc(24 * var(--u)) calc(21 * var(--u)) calc(70 * var(--u));
+      border-radius: calc(46 * var(--u)) calc(46 * var(--u)) calc(42 * var(--u)) calc(42 * var(--u));
+      background: linear-gradient(175deg, var(--shell-hi), var(--shell) 34%, var(--shell-lo));
+      box-shadow: inset 0 -7px 0 var(--accent), inset 0 2px 0 var(--seam);
     }
-    /* The lower shell shows at the heel, with a narrow seam along the sides. */
-    .device::before {
-      content: ""; position: absolute; z-index: -1;
-      inset: 5px -2px -7px;
-      border-radius: inherit;
-      background: linear-gradient(170deg, var(--seam) 60%, var(--accent));
-      box-shadow: inset 0 -2px 2px #0000002e, 0 8px 12px #24331c18;
-    }
-    .side {
-      position: absolute; z-index: -1; width: 9px; height: 12%;
-      background: repeating-linear-gradient(0deg, var(--pad1) 0 2px, var(--pad2) 2px 4px);
-      box-shadow: inset 0 0 0 1px #00000047, 0 2px 2px #0000002e;
-      transition: transform .08s ease;
-    }
-    .side-l { left: -8px; border-radius: 5px 0 0 5px; }
-    .side-r { right: -8px; border-radius: 0 5px 5px 0; }
-    .side-up, .side-select { top: 32%; }
-    .side-down, .side-back { top: 49%; }
-    .side-l.pressed { transform: translateX(3px); }
-    .side-l.held { transform: translateX(4px); }
-    .side-r.pressed { transform: translateX(-3px); }
-    .side-r.held { transform: translateX(-4px); }
-    .bezel {
-      position: relative; padding: 10% 8% 9%;
-      border-radius: calc(var(--device-size) * .085);
-      background: linear-gradient(150deg, #242b29, #151c1a 65%);
-      box-shadow: inset 0 1px 1px #ffffff25, 0 0 0 1px #0000004d, 0 2px 1px #ffffff38;
-    }
-    .panel { position: relative; aspect-ratio: 3 / 4; box-shadow: 0 0 0 2px #0b1412, 0 1px 2px 3px #00000025; }
-    canvas#device_canvas {
-      display: block; width: 100%; height: 100%; background: #070808;
-      border-radius: 2px; outline: none; touch-action: none; image-rendering: pixelated;
-    }
+    .glass { padding: calc(26 * var(--u)) calc(24 * var(--u)); border-radius: calc(26 * var(--u)); background: #0b0e0f; }
+    .panel { position: relative; aspect-ratio: 3 / 4; }
+    canvas#device_canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; image-rendering: pixelated; }
     /* The poster is a real device frame, laid exactly over the canvas from first paint, so a cold
        load, a wasm failure and a page without scripts all show the device with a map. */
-    #device_poster {
-      position: absolute; inset: 0; width: 100%; height: 100%;
-      border-radius: 3px; image-rendering: pixelated; pointer-events: none;
-    }
+    #device_poster { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
     #device_poster.gone { display: none; }
     #loading_text {
-      position: absolute; left: 50%; bottom: 5%;
-      transform: translateX(-50%);
-      display: flex; align-items: center; gap: 8px; white-space: nowrap;
-      font-size: 12px; font-weight: 600; color: var(--cream);
-      background: rgba(36, 28, 18, 0.78); border-radius: 999px; padding: 5px 12px;
+      position: absolute; left: 50%; bottom: 5%; transform: translateX(-50%);
+      display: flex; flex-direction: column; gap: 4px; padding: 5px 10px 7px;
+      font-size: 13px; font-weight: 700; white-space: nowrap;
     }
-    .spinner {
-      width: 13px; height: 13px; border: 2.5px solid var(--amber);
-      border-top-color: transparent; border-radius: 50%;
-      animation: spin 1s linear infinite;
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    /* The wordmark, softly embossed into the chin. */
-    .chin { display: flex; align-items: center; justify-content: center; padding: 10% 0 12%; }
     .wordmark {
-      font-family: var(--mono); font-size: calc(var(--device-size) * .058); font-weight: 700;
-      letter-spacing: 0.16em; text-indent: 0.16em; /* re-centre the tracked glyphs */
-      color: var(--mark);
-      text-shadow: 0 1px 0 #ffffff38, 0 -1px 0 #00000030;
+      position: absolute; left: 0; right: 0; bottom: calc(26 * var(--u));
+      font: 700 calc(16 * var(--u)) var(--mono); letter-spacing: 0.34em; text-indent: 0.34em; text-align: center;
+      color: var(--mark); text-shadow: 0 1px 0 var(--shell-hi);
     }
-    .device-caption { margin-top: 14px; max-width: 24rem; font-size: 13.5px; color: var(--ink2); text-align: center; }
+    .side { position: absolute; width: calc(7 * var(--u)); height: calc(54 * var(--u)); background: var(--pad); transition: transform var(--press) var(--arrive); }
+    .side-l { left: calc(-5 * var(--u)); border-radius: 4px 0 0 4px; }
+    .side-r { right: calc(-5 * var(--u)); border-radius: 0 4px 4px 0; }
+    .side-up, .side-select { top: calc(150 * var(--u)); }
+    .side-down, .side-back { top: calc(232 * var(--u)); }
+    .side-l.pressed { transform: translateX(2px); }
+    .side-l.held { transform: translateX(3px); }
+    .side-r.pressed { transform: translateX(-2px); }
+    .side-r.held { transform: translateX(-3px); }
+    .device-caption { max-width: 24rem; margin-top: 14px; color: var(--ink-faint); font-size: 14px; text-align: center; }
 
     /* The app's side of a handoff: a real screenshot on a small phone at the device's corner. */
     .companion-preview { display: none; position: absolute; z-index: 2; right: -16%; bottom: -16px; width: 30%; }
     .companion-preview.visible { display: block; }
-    .phone {
-      padding: 5px; border-radius: 23px; background: #0d0c0a;
-      border: 2px solid #3b3934;
-      box-shadow: 0 12px 24px var(--shade);
-    }
-    .phone img { display: block; width: 100%; aspect-ratio: 402 / 874; object-fit: cover; border-radius: 17px; background: #F4F2EB; }
-    .companion-preview .phone { padding: 3px; border-radius: 15px; }
-    .companion-preview img { border-radius: 11px; }
+    .companion-preview img { display: block; width: 100%; aspect-ratio: 402 / 874; object-fit: cover; border: 3px solid var(--ink); border-radius: 14px; background: var(--parchment); }
+    /* A phone is black in either theme. */
+    :root[data-theme="dark"] :is(.companion-preview, .phones) img { border-color: var(--ledge); }
 
-    /* The device's controls. Every one queues the gesture its key does, and a touch target is at
-       least 44px. Beside the side pads the four buttons are labels that say what a press does on
-       the screen that is up; on a phone they are a row under the device. */
-    .ctl {
-      min-width: 48px; min-height: 44px; padding: 10px 14px;
-      font-size: 14px; font-weight: 600; color: var(--ink);
-      background: var(--surface); border: 1px solid var(--hair); border-radius: 10px;
-      cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: none;
-      transition: background .12s ease, color .12s ease, transform .06s ease;
-    }
-    .ctl:hover { border-color: var(--hair2); }
-    .ctl.pressed, .ctl:active { background: var(--ink); color: var(--page); transform: translateY(1px); }
-    /* Held past the 500 ms threshold: the press has become a long press. */
-    .ctl.held { background: var(--rust); color: var(--cream); }
-    .ctl .hint { display: none; }
+    /* The device's controls. Every one queues the gesture its key does. On a phone they are a row of
+       keys under the device; from a tablet up they are the legend beside its buttons and say what a
+       press does on the screen that is up. */
     .controls { display: flex; justify-content: center; gap: 8px; margin-top: 16px; }
+    .ctl { user-select: none; -webkit-user-select: none; touch-action: none; }
+    /* A key is 38 px high. Where a thumb works it, its target reaches 4 px further on each side. */
+    .controls .ctl, .demo-keys .obc-key { position: relative; }
+    .controls .ctl::after, .demo-keys .obc-key::after { content: ""; position: absolute; inset: -4px; }
+    .ctl .hint { display: none; }
     .ctl-select { margin-left: 10px; }
-    @media (min-width: 621px) {
+    /* Held past the 500 ms threshold: the press has become a long press. */
+    .controls .ctl.held { border-color: var(--amber-deep); background: var(--amber); color: var(--on-amber); }
+    @media (min-width: 700px) {
+      .device-rig { margin-inline: 150px; }
       .controls { margin: 0; }
-      .controls .ctl, .controls .ctl.pressed, .controls .ctl:active, .controls .ctl.held {
-        position: absolute; height: 12%; min-width: 0; min-height: 0; margin: 0; padding: 0;
-        display: flex; flex-direction: column; justify-content: center; gap: 1px;
-        border: 0; border-radius: 6px; background: none; transform: none;
-        font-size: 14.5px; font-weight: 700; line-height: 1.2; white-space: nowrap; color: var(--ink);
+      .controls .ctl.obc-key {
+        position: absolute; display: block; width: 150px; height: auto; margin: 0; padding: 0 14px;
+        border: 0; border-radius: 0; background: none; box-shadow: none; transform: none;
+        color: var(--ink-faint); font: 400 14px/1.3 var(--sans); white-space: normal;
       }
-      .controls .ctl:hover, .controls .ctl.pressed, .controls .ctl:active { color: var(--emph); }
-      .controls .ctl .hint { display: block; min-height: 1.2em; font-size: 13.5px; font-weight: 400; color: var(--ink2); }
-      /* A label reaches over its pad, so a click on the pad lands on it. */
-      .controls .ctl-up, .controls .ctl-down { right: 100%; padding-right: 32px; align-items: flex-end; }
-      .controls .ctl-select, .controls .ctl-back { left: 100%; padding-left: 32px; align-items: flex-start; }
-      .ctl-up, .ctl-select { top: 32%; }
-      .ctl-down, .ctl-back { top: 49%; }
-      .controls .ctl::after { content: ""; position: absolute; top: 50%; width: 12px; height: 1px; background: var(--hair2); }
-      .ctl-up::after, .ctl-down::after { right: 14px; }
-      .ctl-select::after, .ctl-back::after { left: 14px; }
+      .controls .ctl b { display: block; color: var(--ink); font: 700 13px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; }
+      .controls .ctl .hint { display: block; min-height: 1.3em; }
+      .controls .ctl:is(:hover, :active, .pressed) .hint { color: var(--ink); }
+      .controls .ctl.obc-key:disabled { opacity: 0.45; }
+      .controls .ctl::after { inset: auto; top: 9px; width: 10px; height: 1px; background: var(--ink-faint); }
+      .ctl-up, .ctl-down { right: 100%; text-align: right; }
+      .ctl-select, .ctl-back { left: 100%; text-align: left; }
+      .ctl-up::after, .ctl-down::after { right: 0; }
+      .ctl-select::after, .ctl-back::after { left: 0; }
+      .ctl-up, .ctl-select { top: 150px; }
+      .ctl-down, .ctl-back { top: 227px; }
     }
     /* While a guided part drives, the controls dim but stay live: a press takes over. */
     .paused .ctl { opacity: 0.45; }
-    /* Nothing can be pressed before the sim is drivable. */
-    .ctl:disabled, .dot:disabled, .rb-skip:disabled, .demo-toggle:disabled { cursor: default; pointer-events: none; }
-    .ctl:disabled, .rb-skip:disabled, .demo-toggle:disabled, [data-mode="warming"] .rail, [data-mode="failed"] .rail { opacity: 0.4; }
 
     /* Under the device: the two button chords, and the shell colour or the compass. */
-    .under { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 18px; margin-top: 22px; }
+    .under { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 18px; margin-top: 18px; }
     .chords { display: flex; gap: 8px; }
-    .ctl.chord {
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-      min-width: 140px; min-height: 48px; padding: 6px 12px; line-height: 1.2;
-    }
-    .chord span { font-family: var(--mono); font-size: 12px; font-weight: 400; opacity: 0.72; }
-    .shell-colours, .compass-control { display: flex; flex-direction: column; justify-content: center; gap: 7px; width: 150px; }
-    .shell-colours[hidden], .compass-control[hidden] { display: none; }
-    .colour-name, .compass-control label { font-size: 13px; line-height: 1.2; color: var(--ink2); }
-    .colour-name { text-align: center; }
-    .swatches { display: flex; justify-content: center; gap: 10px; }
+    .chord.obc-key { flex-direction: column; gap: 0; height: 46px; font-size: 14px; line-height: 1.2; }
+    .chord small { color: var(--ink-faint); font: 400 12px var(--mono); }
+    .shell-colours { display: flex; gap: 7px; }
     .sw {
-      position: relative; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
-      background: linear-gradient(135deg, var(--shell) 50%, var(--accent) 50%);
-      box-shadow: 0 0 0 1px #0000002e;
-      transition: transform .15s var(--ease);
+      position: relative; width: 20px; height: 20px; padding: 0;
+      border: 2px solid var(--parchment-2); border-radius: 50%; outline: 1px solid var(--line-strong);
+      background: var(--shell); cursor: pointer;
     }
-    .sw::after { content: ""; position: absolute; inset: -11px -5px; }
-    .sw:hover { transform: scale(1.12); }
-    .sw[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--sage), 0 0 0 4px var(--ink); }
-    .compass-control label { display: flex; justify-content: space-between; }
+    .sw::after { content: ""; position: absolute; inset: -12px -4px; }
+    .sw[aria-pressed="true"] { outline: 2px solid var(--ink); }
+    .compass-control { display: flex; flex-direction: column; gap: 4px; width: 150px; }
+    .shell-colours[hidden], .compass-control[hidden] { display: none; }
+    .compass-control label { display: flex; justify-content: space-between; color: var(--ink-soft); font-size: 13px; line-height: 1.2; }
     .compass-control output { font-family: var(--mono); font-variant-numeric: tabular-nums; }
-    .compass-control input { width: 100%; height: 22px; margin: 0; accent-color: var(--rust); cursor: ew-resize; }
+    .compass-control input { width: 100%; height: 22px; margin: 0; accent-color: var(--amber); cursor: ew-resize; }
 
-    /* ---------- the ride bar: one day on the Grimsel Pass, in seven parts ---------- */
-    .ridebar-wrap { position: relative; margin-top: -56px; }
-    .ridebar {
-      display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.4fr); align-items: center; gap: 10px 26px;
-      padding: 16px 22px;
-      box-shadow: 0 22px 44px -26px var(--lift);
-    }
-    .rb-transport { display: grid; justify-items: center; gap: 5px; }
-    .rb-buttons { display: flex; align-items: center; gap: 6px; }
-    .rb-skip {
-      display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
-      border: 0; border-radius: 50%; background: transparent; cursor: pointer;
-      transition: background .12s ease, transform .06s ease;
-    }
-    .rb-skip:hover { background: var(--page); }
-    .rb-skip:active { transform: scale(.94); }
-    .demo-toggle {
-      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-      min-width: 176px; min-height: 46px; padding: 8px 18px 8px 14px;
-      border: 0; border-radius: 999px; background: var(--amber); color: var(--on-amber);
-      font-size: 15px; font-weight: 700; cursor: pointer;
-      user-select: none; -webkit-user-select: none;
-      transition: background .15s ease, transform .06s ease;
-    }
-    .demo-toggle:hover { background: color-mix(in srgb, var(--amber) 86%, var(--surface)); }
-    .demo-toggle:active { transform: translateY(1px); }
+    /* ---------- ride the demo: one day on the Grimsel Pass, its seven steps on the profile of the route ---------- */
+    /* The panel hangs over the lower edge of the hero. */
+    .demo { position: relative; margin-top: 40px; padding: 16px 22px 18px; transform: translateY(48px); }
+    .demo-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+    .demo-head h2 { font-size: 20px; letter-spacing: -0.01em; }
+    .demo-head .route-name { color: var(--ink-faint); }
+    .demo-figs { display: flex; gap: 14px; margin-left: auto; font-weight: 700; }
+    .demo-figs span { display: inline-flex; align-items: center; gap: 3px; }
+    .demo-body { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 36px; align-items: end; margin-top: 10px; }
+    .demo-now h3 { font-size: 18px; font-weight: 700; }
+    .demo-now h3 .num { margin-right: 0.25em; color: var(--ink-faint); font-weight: 400; }
+    /* Room for the longest text of a step at each width, so the keys never move under the pointer. */
+    #tour_blurb { max-width: 36em; min-height: calc(var(--lines, 3) * 1.45em); margin-top: 2px; color: var(--ink-faint); }
+    .demo-keys { display: flex; gap: 8px; margin-top: 12px; }
+    .demo-skip { flex: none; }
+    .demo-toggle.obc-key { min-width: 188px; padding: 0 20px; }
     .demo-toggle .i-hand, .demo-toggle .live-dot { display: none; }
-    /* Taking over is rust, the device's own colour. */
-    [data-mode="playing"] .demo-toggle { background: var(--rust); color: var(--cream); }
     [data-mode="playing"] .demo-toggle .i-play, [data-mode="live"] .demo-toggle .i-play { display: none; }
     [data-mode="playing"] .demo-toggle .i-hand, [data-mode="live"] .demo-toggle .live-dot { display: block; }
-    /* On the open ride there is nothing to play: the button only says who is driving. */
-    [data-mode="live"] .demo-toggle { opacity: 1; background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--hair2); }
-    .live-dot { width: 8px; height: 8px; margin: 0 3px; border-radius: 50%; color: var(--emph); background: currentColor; animation: pulse 1.8s ease-out infinite; }
-    @keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 50%, transparent); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
-    .status { min-height: 1.3em; max-width: 17rem; font-size: 13px; line-height: 1.3; color: var(--ink2); text-align: center; }
-    .rb-now { min-width: 0; padding-left: 24px; border-left: 1px solid var(--hair); }
-    .rb-now h2 { font-size: 18px; letter-spacing: -0.012em; line-height: 1.2; }
-    .rb-now p { margin-top: 3px; min-height: 4.35em; font-size: 14px; line-height: 1.45; color: var(--ink2); }
+    /* On the open ride there is nothing to play: the key only says who is driving. */
+    [data-mode="live"] .demo-toggle.obc-key { border-color: transparent; background: none; box-shadow: none; color: var(--ink); }
+    .live-dot { width: 8px; height: 8px; border: 1px solid var(--amber-deep); border-radius: 50%; background: var(--amber); }
+    .status { min-height: 1.3em; margin-top: 8px; color: var(--ink-soft); font-size: 13px; line-height: 1.3; }
+    /* The line of a playing part belongs to the play key and starts at its edge, past the square key and the gap;
+       the count in the heading belongs to the seven steps. */
+    [data-mode="playing"] .status { padding-left: 46px; }
 
-    /* The route law: the planned route is magenta on an amber casing, the ridden part navy. */
-    .rail { position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-width: 0; }
-    .rail-line, .rail-done { position: absolute; left: calc(100% / 14); top: 13px; border-radius: 4px; }
-    .rail-line {
-      right: calc(100% / 14); height: 7px; margin-top: -3.5px;
-      background: linear-gradient(var(--route), var(--route)) center / 100% 3px no-repeat var(--casing);
+    /* The profile is the demo route's own: warm is up, darker is steeper. The route ahead of the present step is pale. */
+    .ride { --plot: 112px; position: relative; height: calc(var(--plot) + 30px); container-type: inline-size; }
+    .ride-plot { position: relative; height: var(--plot); border-bottom: 1.5px solid var(--ink); }
+    .ride-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .ride-area { fill: url(#ride_grade); }
+    #ride_grade .flat { stop-color: var(--tan-2); }
+    :root[data-theme="dark"] #ride_grade .flat { stop-color: #57543E; }
+    .ride-ahead { fill: var(--panel); opacity: 0.62; transform: translateX(calc(var(--at, 0) * 1000px)); }
+    /* On a dark panel a half veil turns the grade colours to mud; a deep one leaves them unlit. */
+    :root[data-theme="dark"] .ride-ahead { opacity: 0.8; }
+    .ride-line { fill: none; stroke: var(--ink); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+    /* A step is a column around its marker; its name hangs under the profile. The nearest two markers stand 12 % of
+       the profile apart, so no column is wider than that. */
+    .step {
+      position: absolute; top: 0; bottom: 0; left: calc(var(--x) * 100%); width: min(44px, 12cqi); transform: translateX(-50%);
+      padding: 0; border: 0; background: none;
+      color: var(--ink-soft); font-size: 13px; line-height: 22px; white-space: nowrap; cursor: pointer;
     }
-    .rail-done {
-      width: calc(var(--at) * (100% - 100% / 7) / 6); height: 5px; margin-top: -2.5px;
-      background: var(--ride);
-      transition: width .45s var(--ease);
+    .step .mark {
+      position: absolute; top: calc(var(--y) * (var(--plot) - 1.5px)); left: 50%;
+      width: 11px; height: 11px; margin: -6px 0 0 -6px;
+      border: 1.5px solid var(--ink); background: var(--panel); transform: rotate(45deg);
     }
-    .dot {
-      position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px;
-      min-width: 0; min-height: 58px; padding: 0 0 2px;
-      border: 0; border-radius: 8px; background: none; cursor: pointer;
+    .step .name { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); }
+    /* The first and the last name end at the ends of the profile. */
+    .step:first-of-type .name { transform: none; }
+    .step:last-of-type .name { transform: translateX(-100%); }
+    .step:hover, .step:focus-visible, .step[aria-selected="true"] { color: var(--ink); }
+    .step[aria-selected="true"] { font-weight: 700; }
+    .step[aria-selected="true"] .mark { width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; background: var(--amber); transform: none; }
+    /* The marker carries the focus ring: a narrow profile hides the names. */
+    .step:focus-visible { outline: none; }
+    .step:focus-visible .mark { outline: 2px solid var(--ink); outline-offset: 2px; }
+    .step:disabled { cursor: default; }
+    [data-mode="warming"] .ride, [data-mode="failed"] .ride { opacity: 0.4; }
+    /* Where the names would touch, only the present step keeps its name. */
+    @container (max-width: 750px) {
+      .step:not([aria-selected="true"]) .name { display: none; }
     }
-    .pip {
-      display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
-      background: var(--surface); border: 2px solid var(--route);
-      font: 700 12.5px/1 var(--mono); color: var(--ink);
-      transition: transform .18s var(--ease), background .15s ease, border-color .15s ease;
-    }
-    .pip svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-    .dot:hover .pip { transform: scale(1.12); }
-    .dot.past .pip { background: var(--ride); border-color: var(--ride); color: var(--on-ride); }
-    .dot[aria-selected="true"] .pip {
-      background: var(--amber); border-color: var(--amber); color: var(--on-amber);
-      box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 30%, transparent);
-    }
-    .dot-label { font-size: 12px; line-height: 1.2; color: var(--ink2); white-space: nowrap; }
-    .dot:hover .dot-label, .dot[aria-selected="true"] .dot-label { color: var(--ink); }
-    .dot[aria-selected="true"] .dot-label { font-weight: 700; }
 
     /* ---------- the route planner ---------- */
-    .planner { padding: 64px 0 104px; }
-    .planner-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 22px 48px; margin-bottom: 26px; }
-    .planner-title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
-    .tag { display: inline-flex; align-items: center; height: 26px; padding: 0 9px; border-radius: 5px; background: var(--rust); color: var(--cream); font-size: 13px; }
-    .planner-head p, .section-head p { margin-top: 10px; max-width: 41rem; font-size: 17px; color: var(--ink2); }
-    .planner-cta { display: flex; flex-direction: column; align-items: flex-end; gap: 9px; }
-    .tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--hair); }
-    .tab {
-      min-width: 112px; min-height: 44px; padding: 8px 18px; border: 0; border-radius: 9px; background: transparent;
-      font-size: 15px; font-weight: 600; color: var(--ink2); cursor: pointer;
-      transition: background .15s ease;
+    .planner, .device-band, .app { padding: 96px 0; }
+    .planner { padding-top: 144px; }
+    .section-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 24px 48px; margin-bottom: 36px; }
+    .section-head > div:first-child { flex: 1 1 520px; min-width: 0; }
+    .section-head .lede { max-width: 62ch; margin-top: 14px; }
+    .preview-tag {
+      display: inline-flex; align-items: center; height: 24px; margin-left: 12px; padding: 0 9px;
+      border: 1.5px solid var(--forest); border-radius: 4px; color: var(--forest);
+      font: 700 12px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; vertical-align: 8px;
     }
-    .tab:hover, .tab[aria-pressed="true"] { color: var(--ink); }
-    .tab[aria-pressed="true"] { background: var(--surface); font-weight: 700; box-shadow: 0 1px 2px var(--shade); }
-    .views { display: grid; margin-top: 18px; }
-    .view img { display: block; width: 100%; border-radius: 12px; box-shadow: 0 0 0 1px var(--hair2), 0 30px 60px -30px var(--lift); }
-    .view figcaption { margin-top: 20px; font-size: 16px; color: var(--ink2); }
-    .view figcaption b { color: var(--ink); }
+    .planner-try { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+    .planner-try span { color: var(--ink-faint); font-size: 14px; }
+    /* Folder tabs stand on the edge of the picture that they change. */
+    .shot { position: relative; margin-bottom: 84px; }
+    .tabs { display: flex; align-items: flex-end; gap: 3px; }
+    .tabs button {
+      height: 30px; padding: 0 14px; border: 1px solid var(--line); border-bottom: 0;
+      border-radius: var(--radius-frame) var(--radius-frame) 0 0; background: var(--tan-1);
+      color: var(--ink-soft); font: 600 14px/1 var(--sans); white-space: nowrap; cursor: pointer;
+    }
+    .tabs [aria-selected="true"] { height: 33px; background: var(--panel); color: var(--ink); font-weight: 700; }
+    .view { overflow: hidden; }
+    .view img { width: 100%; }
+    .view.on { border-top-left-radius: 0; }
+    .view figcaption { padding: 14px 340px 14px 18px; border-top: 1px solid var(--line); font-size: 16px; }
     .view-pick { display: none; }
-    /* From tablet width up one view is large and the other rides as a card on its corner, and a
-       click swaps them. Below that both are shown, one after the other. */
-    @media (min-width: 761px) {
-      .view.on { display: contents; }
-      .view.on img { grid-area: 1 / 1; animation: view-in .28s var(--ease); }
-      .view.on figcaption { grid-area: 2 / 1; max-width: min(36rem, 58%); }
-      .view:not(.on) {
-        grid-area: 1 / 1; place-self: end; position: relative; z-index: 1; width: 37%; translate: 26px 46px;
-        padding: 6px 6px 0; border-radius: 14px; background: var(--surface);
-        box-shadow: 0 0 0 1px var(--hair2), 0 26px 44px -18px var(--lift);
-        transition: translate .2s var(--ease);
-      }
-      .view:not(.on):hover { translate: 26px 43px; }
-      .view:not(.on) img { aspect-ratio: 16 / 9; object-fit: cover; border-radius: 9px; box-shadow: none; }
-      .view:not(.on) figcaption { display: none; }
-      .view:not(.on) .view-pick {
-        display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 8px 0 6px;
-        border: 0; background: none; font-size: 14.5px; color: var(--ink2); text-align: left; cursor: pointer;
-      }
-      .view-pick b { color: var(--ink); }
-      .view-pick .ico { margin-left: auto; }
-      /* The whole card is the target. */
-      .view-pick::after { content: ""; position: absolute; inset: 0; border-radius: 14px; }
-      .view-pick:focus-visible { outline: none; }
-      .view-pick:focus-visible::after { outline: 2px solid var(--focus); outline-offset: 3px; }
+    /* The other view rides as a card on the corner, and a click swaps them. */
+    .view:not(.on) { position: absolute; z-index: 1; right: -18px; bottom: -118px; width: 330px; }
+    .view:not(.on) img { aspect-ratio: 16 / 9; object-fit: cover; }
+    .view:not(.on) figcaption { display: none; }
+    .view:not(.on) .view-pick {
+      display: block; width: 100%; padding: 8px 12px; border: 0; background: none;
+      color: var(--ink-soft); font-size: 14px; text-align: left; cursor: pointer;
     }
-    @keyframes view-in { from { opacity: 0.4; } }
+    .view-pick b { color: var(--ink); }
+    /* The whole card is the target. */
+    .view-pick::after { content: ""; position: absolute; inset: 0; }
+    .view-pick:focus-visible { outline: none; }
+    .view-pick:focus-visible::after { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--radius-frame); }
 
-    /* ---------- the device, in numbers and cards ---------- */
-    .band { padding: 80px 0; }
-    .device-band { background: var(--sage); border-block: 1px solid var(--hair); }
-    .device-head { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 64px; align-items: center; margin-bottom: 44px; }
-    .specs { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); gap: 18px 56px; margin-top: 30px; padding-top: 24px; border-top: 1px solid var(--hair2); }
-    .spec { display: flex; flex-direction: column; gap: 2px; }
-    .spec .k { font-size: 13px; color: var(--ink2); }
-    .spec .v { font-size: 17px; font-weight: 700; }
-    .render, .features .card { overflow: hidden; }
-    .render { box-shadow: 0 24px 44px -28px var(--lift); }
-    .render img { display: block; width: 100%; }
-    .features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
-    .card-body { padding: 18px 22px 24px; }
-    .card h3 { font-size: 19px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
-    .card-body p { margin-top: 8px; font-size: 15px; color: var(--ink2); }
+    /* ---------- the device, taken apart: each claim stands at the part that keeps it ---------- */
+    .device-band { background: var(--parchment-2); }
+    .device-head { display: flex; flex-wrap: wrap; align-items: center; gap: 32px 64px; }
+    .device-head > div { flex: 1 1 520px; min-width: 0; }
+    .device-head .lede { margin-top: 12px; }
+    .specs { flex-wrap: wrap; row-gap: 16px; margin-top: 28px; }
+    .specs > .obc-fig { padding: 0 26px; }
+    .specs .obc-fig > b { font-size: 28px; }
+    .specs .obc-fig > b small { font-size: 15px; }
+    .specs .obc-fig > span { font-size: 14px; }
+    .render { flex: 0 1 300px; }
+    .render .obc-frame { overflow: hidden; }
+    .render figcaption { margin-top: 8px; color: var(--ink-faint); font-size: 14px; }
+    .xray { display: grid; grid-template-columns: minmax(0, 1fr) min(560px, 46%) minmax(0, 1fr); margin: 56px 0 48px; }
+    .xsvg { display: block; width: 100%; height: auto; overflow: visible; }
+    .xsvg .ld path { stroke: var(--ink); }
+    .xsvg .ld rect { fill: var(--panel); stroke: var(--ink); }
+    .calls { position: relative; }
+    .calls li { position: absolute; left: 0; right: 0; margin-top: -9px; }
+    .calls-l li { padding-right: 16px; text-align: right; }
+    .calls-r li { padding-left: 16px; }
+    .calls span { display: block; color: var(--ink-soft); font: 700 12px/18px var(--mono); }
+    .calls h3 { margin-top: 10px; font-size: 19px; font-weight: 700; }
+    .calls p { margin-top: 3px; color: var(--ink-faint); text-wrap: pretty; }
+    /* It opens once, when it scrolls into view: the shells and the mount part first, the display and the battery
+       follow them out, and all come to rest together. Then the claims appear at their parts. */
+    .xsvg .ly { transition: transform 780ms var(--travel); }
+    .xsvg .ly:is(:nth-child(3), :nth-child(5)) { transition-duration: 700ms; transition-delay: 80ms; }
+    .xsvg .ld, .calls { transition: opacity var(--unfold) var(--arrive) 680ms; }
+    .xray.closed .ly { transform: translateY(var(--d)); transition: none; }
+    .xray.closed :is(.ld, .calls) { opacity: 0; transition: none; }
 
     /* ---------- the app ---------- */
-    .app-grid { display: grid; grid-template-columns: minmax(0, .7fr) minmax(0, 1.3fr); gap: 56px; align-items: center; }
-    .app-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px; }
-    .app-row figcaption { margin-top: 12px; font-size: 13.5px; line-height: 1.35; color: var(--ink2); text-align: center; }
+    .app-cols { display: flex; flex-wrap: wrap; align-items: center; gap: 40px 64px; }
+    .app-cols > div:first-child { flex: 1 1 320px; min-width: 0; }
+    .app-cols .lede { margin-top: 12px; }
+    .phones { display: grid; flex: 2 1 560px; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 18px; min-width: 0; }
+    .phones img { width: 100%; border: 5px solid var(--ink); border-radius: 24px; }
+    .phones figcaption { margin-top: 10px; color: var(--ink-faint); font-size: 14px; text-align: center; }
 
     /* ---------- where things stand, and the footer ---------- */
-    .wip-band { padding: 0 0 60px; }
-    .wip {
-      display: flex; align-items: flex-start; gap: 14px; padding: 18px 22px;
-      background: var(--surface); border: 1px solid var(--hair); border-radius: 14px;
+    .stand {
+      display: flex; align-items: flex-start; gap: 14px; margin-top: 72px; padding: 16px 20px;
+      border: 1.5px solid var(--ink); border-radius: var(--radius-frame); background: var(--panel); font-size: 16px;
     }
-    .wip p { max-width: 70ch; font-size: 15px; color: var(--ink2); }
-    .wip b { color: var(--ink); }
-    .wip-dot {
-      flex: none; margin-top: 7px; width: 9px; height: 9px; border-radius: 50%;
-      background: var(--amber);
-      box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 25%, transparent);
-    }
-    footer { border-top: 1px solid var(--hair); padding: 30px 0 46px; }
-    footer .wrap { display: flex; flex-direction: column; gap: 14px; }
-    .signoff { font-size: 22px; font-weight: 800; letter-spacing: -0.015em; }
-    footer .links { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 14px; }
-    footer .links a { color: var(--ink2); text-decoration: none; padding: 6px 0; }
-    footer .links a:hover { color: var(--ink); }
-    footer .credit { max-width: 90ch; font-size: 13px; color: var(--ink2); }
-    footer .credit a { color: var(--ink2); text-decoration-color: var(--hair2); }
-    footer .credit a:hover { color: var(--ink); }
+    .stand svg { margin-top: 2px; }
+    .stand a, footer small a { text-decoration: underline; text-decoration-color: var(--forest); text-underline-offset: 3px; }
+    footer { padding: 40px 0 48px; border-top: 1px solid var(--line-strong); color: var(--ink-faint); }
+    .signoff { display: block; color: var(--ink); font-size: 22px; font-weight: 800; }
+    footer nav { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 16px 0; }
+    footer a:hover { color: var(--ink); }
+    footer small { display: block; max-width: 80ch; font-size: 13px; line-height: 1.5; }
 
     /* ---------- narrower screens ---------- */
-    @media (max-width: 1260px) {
-      .ridebar { grid-template-columns: auto minmax(0, 1fr); }
-      .rail { grid-column: 1 / -1; margin-top: 6px; }
-      .rb-now p { min-height: 2.9em; }
+    @media (max-width: 900px) {
+      .demo-body { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+      #tour_blurb { --lines: 2; }
     }
-    /* Two columns leave no room beside the device for more than the button names. */
-    @media (min-width: 961px) and (max-width: 1100px) {
-      .controls .ctl .hint { display: none; }
-    }
-    @media (max-width: 960px) {
-      .hero-grid { grid-template-columns: minmax(0, 1fr); row-gap: 40px; }
-      h1 { max-width: none; }
-      .planner-cta { align-items: flex-start; }
-      .device-head { grid-template-columns: minmax(0, 1fr); gap: 32px; }
-      .render { max-width: 420px; }
-      .features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .app-grid { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+    /* The claims are two plain lists around the drawing: they do not wait for it to open. */
+    @media (max-width: 820px) {
+      .xray { grid-template-columns: minmax(0, 1fr); margin-bottom: 0; }
+      .xsvg { max-width: 460px; margin: 8px auto 36px; }
+      .calls li { position: static; margin: 0 0 24px; }
+      .calls-l li, .calls-r li { padding: 0; text-align: left; }
+      .calls h3 { margin-top: 4px; }
+      .calls p { max-width: 36em; }
+      .xsvg .ld { display: none; }
+      .xray.closed .calls { opacity: 1; }
     }
     @media (max-width: 760px) {
-      .planner { padding: 52px 0 60px; }
+      .planner, .device-band, .app { padding: 56px 0; }
+      .planner { padding-top: 104px; }
       .tabs { display: none; }
-      .view + .view { margin-top: 32px; }
-      .band { padding: 56px 0; }
-      .wip-band { padding: 0 0 48px; }
+      .view:not(.on) { position: static; width: auto; margin-top: 32px; }
+      .view:not(.on) img { aspect-ratio: auto; }
+      .view:not(.on) figcaption { display: block; }
+      .view:not(.on) .view-pick { display: none; }
+      .view.on { border-top-left-radius: var(--radius-frame); }
+      .view figcaption { padding-right: 18px; }
+      .shot { margin-bottom: 0; }
+      .stand { margin-top: 48px; }
     }
     @media (max-width: 620px) {
-      .hero-band { padding-top: 28px; }
-      .companion-preview { right: -12%; }
-      /* The rail sits above the text, so a longer description never moves it under a thumb. */
-      .ridebar { grid-template-columns: minmax(0, 1fr); padding: 16px; }
-      .rail { order: 2; margin-top: 0; }
-      .rb-now { order: 3; padding-left: 0; border-left: 0; text-align: center; }
-      .rb-now p { min-height: 0; }
-      .dot { min-height: 44px; }
-      .dot-label { display: none; }
-      .features { grid-template-columns: minmax(0, 1fr); }
-      .app-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .specs { gap: 16px 32px; }
+      .hero { padding-top: 28px; }
+      /* The phone hangs over the device's corner, and stays 8 px inside the window. */
+      .companion-preview { right: max(-12%, 8px - (100vw - 100%) / 2); }
+      .demo { padding: 14px 16px 16px; }
+      .render { flex-basis: 100%; }
+      .specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .preview-tag { display: flex; width: fit-content; margin: 10px 0 0; }
+      .specs > .obc-fig, .specs > .obc-fig:first-child { padding: 0; border: 0; }
+    }
+    @media (max-width: 580px) {
+      #tour_blurb { --lines: 3; }
+    }
+    /* A phone: the ride's name stands with its figures, the count stands over the title, which then fits on one
+       line, and the keys span the panel. */
+    @media (max-width: 430px) {
+      .hero-keys { display: grid; width: fit-content; }
+      .demo-head h2 { flex-basis: 100%; }
+      .demo-now h3 .num { display: block; margin: 0; font-size: 13px; line-height: 18px; }
+      #tour_blurb { --lines: 4; }
+      .demo-toggle.obc-key { flex: 1; min-width: 0; }
+    }
+    @media (max-width: 340px) {
+      .demo-toggle.obc-key { padding: 0 6px; }
+      .demo-now h3 { font-size: 17px; }
+      #tour_blurb { --lines: 5; }
     }
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
-      *, *::before, *::after { transition: none !important; animation: none !important; }
+      .side, .xsvg .ly, .xsvg .ld, .calls { transition: none; }
     }
   </style>
 </head>
@@ -608,7 +463,7 @@
   <header class="site-head">
     <div class="head-inner">
       <a class="brand" href="./" aria-label="OpenBikeComputer home">
-        <img class="mark" src="brand/app-icon.svg" width="32" height="32" alt="" />
+        <img class="mark" src="brand/app-icon.svg" width="30" height="30" alt="" />
         <span class="name">OpenBikeComputer</span>
         <span class="short-name" aria-hidden="true">OBC</span>
       </a>
@@ -620,44 +475,32 @@
         <a href="plan/">Route planner</a>
         <a href="https://github.com/timohueser/OpenBikeComputer">GitHub</a>
       </nav>
-        <button class="theme-toggle" id="theme_toggle" type="button" aria-label="Dark mode" aria-pressed="false" hidden>
-          <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14A8.5 8.5 0 0 1 10 3.5 8.5 8.5 0 1 0 20.5 14Z" /></svg>
-          <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" /></svg>
-        </button>
+      <button class="theme-toggle" id="theme_toggle" type="button" aria-label="Dark mode" aria-pressed="false" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="moon" d="M20.5 13.2A8.6 8.6 0 0 1 10.8 3.5 8.6 8.6 0 1 0 20.5 13.2Z" />
+          <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+        </svg>
+      </button>
     </div>
   </header>
 
   <main>
     <!-- The hero: the claim, the live device, and the ride that drives it. -->
-    <section id="demo">
-      <div class="hero-band">
-        <svg class="topo" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-          <g fill="none" style="stroke: var(--topo)" stroke-width="1.1">
-            <path d="M-50 150 C 240 92, 420 222, 700 172 S 1180 82, 1500 192" />
-            <path d="M-50 220 C 240 165, 430 290, 710 240 S 1180 155, 1500 265" />
-            <path d="M-50 300 C 260 250, 440 370, 720 315 S 1190 235, 1500 350" />
-            <path d="M-50 388 C 250 342, 450 452, 740 402 S 1190 322, 1500 438" />
-            <path d="M-50 470 C 250 426, 470 532, 760 486 S 1200 408, 1500 520" />
-            <path d="M-50 620 C 250 570, 470 690, 760 630 S 1200 545, 1500 665" />
-            <path d="M-50 690 C 250 640, 470 760, 760 700 S 1200 615, 1500 735" />
-            <path d="M-50 760 C 250 712, 470 832, 760 772 S 1200 690, 1500 808" />
-          </g>
-        </svg>
-        <div class="wrap hero-grid">
-          <div class="hero-head">
+    <section class="hero" id="demo">
+      <svg class="topo" viewBox="0 0 1440 820" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path d="M1074 380L1074 384L1073 388L1072 391L1070 395L1068 398L1065 402L1062 404L1058 407L1055 409L1051 411L1048 413L1044 415L1040 417L1037 419L1034 420L1030 422L1027 423L1023 425L1020 426L1016 427L1012 429L1008 429L1004 430L1000 430L996 430L992 429L988 428L984 427L981 425L978 423L975 420L973 418L971 415L969 412L967 410L966 407L964 405L963 403L962 401L960 398L958 396L956 394L954 392L952 390L950 388L948 385L946 383L944 380L943 377L942 374L941 371L941 367L941 364L942 361L944 358L946 355L948 352L951 350L953 347L957 345L960 344L964 342L967 341L971 340L975 339L978 338L982 337L986 337L989 337L993 336L996 336L1000 337L1004 337L1007 337L1010 338L1014 339L1017 340L1020 340L1024 341L1027 342L1030 344L1034 345L1037 346L1041 347L1044 349L1048 351L1052 352L1055 354L1059 357L1062 359L1065 362L1068 365L1070 369L1072 372L1074 376Z M1186 380L1185 390L1182 399L1178 408L1172 417L1165 425L1158 432L1150 439L1141 445L1132 451L1124 456L1115 461L1106 465L1098 469L1090 474L1082 478L1074 482L1065 486L1057 490L1048 494L1039 497L1030 499L1020 501L1010 502L1000 502L990 501L980 499L971 496L963 492L955 487L947 482L941 476L935 470L930 464L926 458L921 452L917 446L913 441L909 436L904 431L899 426L894 422L888 417L882 412L876 407L870 401L865 394L860 387L855 380L852 372L849 364L848 356L849 348L850 339L853 331L858 324L863 317L869 310L876 304L884 299L892 294L901 290L910 286L919 283L928 280L937 277L946 275L955 274L964 273L973 272L982 271L991 271L1000 271L1009 271L1018 272L1026 273L1035 275L1044 277L1053 278L1061 281L1070 283L1079 285L1088 288L1097 291L1107 295L1116 299L1126 303L1135 308L1144 313L1153 320L1161 327L1169 334L1175 343L1180 351L1183 361L1186 370Z M1295 380L1292 395L1286 410L1278 424L1268 437L1256 450L1244 461L1231 471L1217 480L1204 489L1190 497L1177 504L1165 512L1152 519L1140 526L1128 533L1115 540L1103 546L1089 553L1076 558L1061 563L1046 567L1031 569L1016 570L1000 570L985 567L970 564L956 558L942 552L930 544L919 536L909 527L900 518L892 509L885 500L877 492L870 484L862 477L854 470L845 463L836 456L826 449L815 441L804 433L794 424L784 414L774 404L766 392L759 380L755 367L752 354L751 340L753 327L757 314L763 301L771 290L780 278L791 268L803 259L815 251L829 243L843 236L857 231L871 225L885 221L899 217L914 213L928 210L942 208L957 206L971 205L986 204L1000 204L1014 204L1029 205L1043 206L1058 208L1072 210L1087 213L1101 216L1116 219L1131 223L1147 227L1162 232L1178 238L1194 244L1209 252L1224 260L1239 270L1253 280L1265 292L1276 305L1285 319L1291 334L1295 349L1297 364Z M1399 380L1392 401L1382 420L1369 439L1354 456L1338 472L1321 486L1304 500L1286 512L1268 523L1251 534L1235 545L1219 555L1203 565L1187 575L1172 585L1155 595L1139 605L1121 613L1102 621L1083 627L1063 632L1042 635L1021 635L1000 634L980 630L960 624L941 617L924 608L908 597L893 586L880 575L867 564L856 553L844 542L833 533L821 523L809 514L795 506L781 497L766 488L751 478L735 468L719 456L703 444L689 430L676 414L665 398L657 380L652 362L650 343L651 324L655 306L662 288L671 271L684 255L698 240L713 227L730 214L748 203L766 193L785 184L804 176L824 169L843 162L862 156L881 151L901 146L920 143L940 139L960 137L980 135L1000 134L1020 134L1040 134L1061 135L1081 137L1102 140L1123 143L1144 146L1166 151L1187 156L1209 162L1231 169L1254 177L1276 186L1297 197L1318 210L1338 224L1355 240L1371 257L1384 276L1394 296L1400 316L1404 337L1403 359Z M1494 380L1483 405L1468 429L1451 452L1431 472L1411 492L1390 509L1368 525L1347 540L1327 555L1307 569L1288 582L1270 596L1251 609L1233 623L1214 636L1194 649L1173 661L1151 672L1128 682L1104 689L1078 694L1052 697L1026 697L1000 694L975 689L950 681L928 671L906 660L886 648L868 635L851 622L834 610L818 597L803 586L786 575L769 565L751 555L731 545L711 535L689 523L668 511L646 497L624 482L604 465L586 446L571 425L558 403L550 380L545 356L545 332L548 308L555 285L566 262L581 241L597 221L616 203L637 186L659 171L682 157L705 144L729 133L753 122L776 112L800 104L825 95L849 88L873 81L898 76L923 71L948 67L974 64L1000 61L1026 60L1053 60L1079 61L1106 62L1134 65L1161 68L1189 73L1218 78L1247 85L1276 93L1305 102L1333 113L1361 126L1389 141L1414 159L1438 178L1458 199L1476 222L1490 247L1499 273L1505 300L1506 327L1502 354Z M1578 380L1562 409L1543 437L1521 463L1498 487L1474 509L1450 529L1426 548L1403 566L1381 583L1359 601L1339 618L1319 635L1298 652L1277 669L1256 686L1232 702L1208 717L1181 730L1153 741L1124 750L1093 755L1062 757L1031 756L1000 752L970 745L941 736L914 724L889 712L865 698L843 684L821 670L800 657L779 644L758 633L735 622L712 611L686 600L660 589L632 577L604 563L575 548L547 530L521 510L497 488L476 463L459 437L446 409L438 380L435 350L438 321L445 292L457 264L472 237L491 211L513 188L537 166L563 146L590 128L617 111L645 96L673 82L701 68L729 56L758 44L787 34L816 24L845 15L875 7L905 -0L936 -6L968 -11L1000 -15L1033 -17L1065 -18L1099 -18L1133 -16L1167 -14L1202 -10L1237 -5L1273 2L1309 11L1344 21L1380 33L1415 48L1448 65L1480 85L1510 108L1536 132L1558 160L1577 189L1590 220L1598 252L1601 284L1598 317L1591 349Z M1650 380L1630 413L1607 444L1582 473L1555 499L1529 524L1503 547L1478 568L1454 590L1431 610L1409 631L1388 652L1367 673L1345 694L1322 715L1297 736L1271 755L1242 773L1211 788L1178 800L1144 809L1108 815L1072 816L1036 815L1000 809L966 801L933 790L901 777L872 763L843 749L816 735L790 721L763 708L736 696L708 685L678 674L647 662L614 651L580 638L544 624L509 607L474 588L440 565L410 540L383 512L360 482L342 449L331 415L325 380L325 345L332 310L343 275L360 243L381 212L405 183L432 156L461 131L491 108L522 87L554 67L586 48L618 31L650 15L682 -1L715 -15L748 -29L781 -42L816 -54L851 -65L887 -74L924 -82L962 -89L1000 -94L1039 -97L1079 -99L1119 -100L1160 -99L1202 -96L1244 -91L1286 -85L1329 -76L1372 -65L1414 -52L1456 -36L1496 -17L1535 5L1570 30L1602 58L1630 89L1653 123L1670 158L1681 195L1687 233L1686 271L1679 308L1667 345Z M191 700L191 702L190 704L189 706L188 708L186 710L185 712L183 713L182 715L180 716L179 718L177 719L176 721L174 722L173 724L171 725L169 727L167 728L165 730L163 731L161 732L158 733L156 734L153 734L150 735L147 735L144 734L142 734L139 733L136 732L134 731L132 730L129 729L127 727L125 726L123 725L120 724L118 722L116 721L113 720L111 718L108 716L106 715L104 712L102 710L100 708L99 705L98 703L98 700L98 697L98 695L99 692L100 689L102 687L104 685L106 683L108 681L111 679L113 677L116 676L118 675L121 674L124 673L126 672L129 671L132 670L134 670L137 669L140 669L142 669L145 668L147 669L150 669L153 669L155 670L157 670L160 671L162 672L164 673L166 674L168 675L170 676L172 677L174 678L176 679L178 680L180 681L182 683L184 684L186 686L187 688L189 689L190 691L191 694L191 696L192 698Z M253 700L251 705L249 710L247 715L244 720L240 725L237 729L233 733L230 737L226 741L223 745L219 749L216 753L212 757L208 761L204 765L200 769L195 773L190 777L184 780L178 783L171 785L164 787L157 788L150 788L143 788L136 787L129 785L122 783L116 781L109 779L103 776L97 773L91 770L86 767L80 764L74 761L67 758L61 754L55 751L49 747L43 742L37 737L32 732L28 726L24 720L21 714L20 707L19 700L20 693L22 686L24 680L28 674L32 668L38 663L43 658L49 653L55 649L62 646L68 642L74 639L81 637L87 634L93 632L99 630L106 628L112 627L118 625L125 624L131 624L137 624L144 624L150 624L156 625L162 626L168 628L174 629L179 631L185 633L190 635L195 638L200 640L206 642L211 645L216 647L221 650L227 653L232 656L236 660L241 664L245 669L248 673L251 678L252 684L253 689L254 695Z M314 700L311 708L308 717L304 724L299 732L294 739L289 746L284 753L279 759L274 766L268 773L263 780L258 787L253 794L247 801L240 808L233 815L225 821L216 827L206 832L196 837L185 840L173 842L162 843L150 844L138 843L127 841L116 838L105 835L94 831L84 827L74 823L64 819L54 814L45 810L35 805L24 800L14 795L4 790L-6 784L-16 777L-26 769L-34 761L-42 752L-48 743L-53 732L-56 722L-58 711L-57 700L-55 689L-51 679L-46 669L-39 659L-31 651L-23 643L-14 635L-4 629L5 623L15 617L25 612L34 607L44 603L53 599L63 596L72 592L82 589L91 587L101 585L111 583L121 582L130 581L140 581L150 582L160 583L169 585L178 587L187 589L196 591L205 594L214 597L222 600L231 603L240 606L249 610L257 614L266 619L275 624L283 629L290 635L297 642L303 649L308 657L312 665L314 674L316 683L315 691Z M375 700L371 712L366 723L361 734L355 744L349 754L342 764L336 773L330 783L323 793L317 803L310 813L304 823L296 833L288 844L278 854L268 863L256 872L243 880L229 887L215 893L199 897L183 899L166 900L150 900L134 898L118 895L102 892L87 887L73 882L58 877L44 871L30 866L16 860L2 854L-12 848L-27 841L-41 834L-56 826L-70 818L-83 808L-96 797L-107 785L-116 772L-123 759L-129 744L-131 730L-131 715L-129 700L-125 686L-118 672L-110 659L-100 646L-89 635L-77 625L-65 615L-52 607L-39 599L-27 592L-14 585L-2 578L10 573L22 567L35 562L47 557L59 553L72 549L85 546L98 543L111 542L124 541L137 540L150 541L163 542L176 544L188 546L201 548L213 551L226 554L238 557L250 561L263 565L275 569L288 574L301 580L313 586L325 593L336 600L347 609L356 619L364 629L370 640L374 652L377 664L378 676L377 688Z M436 700L431 715L425 729L419 743L412 756L405 769L397 782L390 795L383 808L376 821L369 834L361 848L352 862L343 876L332 889L319 902L305 915L289 926L272 936L253 944L234 950L213 955L192 957L171 958L150 957L129 954L109 950L89 945L70 940L51 934L32 927L14 921L-4 914L-23 907L-42 900L-60 892L-79 884L-98 874L-117 864L-134 852L-151 839L-165 824L-178 809L-188 792L-196 774L-200 756L-201 737L-200 718L-195 700L-188 682L-178 665L-166 650L-153 635L-139 621L-124 609L-109 598L-94 587L-79 578L-64 569L-49 560L-35 552L-21 544L-6 537L8 530L23 524L38 518L53 512L69 508L85 505L101 502L117 500L134 499L150 499L166 500L183 502L199 504L215 506L231 509L247 512L263 516L280 520L296 525L313 530L330 536L346 543L362 551L378 560L392 571L405 582L416 595L425 609L432 623L437 638L440 654L440 669L439 685Z M541 40L542 41L542 42L542 44L543 45L543 46L543 48L543 49L542 50L542 52L542 53L541 55L540 56L539 57L538 59L537 60L536 62L534 63L532 64L530 65L529 65L526 66L524 66L522 67L520 67L518 66L516 66L514 65L512 65L510 64L508 63L507 62L505 61L504 60L502 58L501 57L500 56L499 55L497 54L496 53L495 52L494 50L492 49L491 48L490 46L490 45L489 43L489 42L489 40L489 38L489 37L490 35L490 34L491 32L493 31L494 30L495 29L497 27L498 26L499 25L501 25L502 24L503 23L505 22L506 21L508 20L509 19L511 18L512 17L514 16L516 16L518 16L520 15L522 15L524 16L526 16L528 17L529 18L531 19L532 20L533 21L534 23L535 24L536 26L536 27L537 28L537 30L537 31L538 32L538 33L538 34L539 35L539 36L540 37L540 38L541 39Z M576 40L577 43L578 46L579 49L580 53L580 56L580 60L580 64L579 67L578 71L577 75L575 79L573 82L570 86L568 90L564 93L560 96L556 99L552 101L547 103L542 105L536 106L531 107L526 107L520 107L515 106L509 105L504 103L500 101L495 99L491 96L487 94L483 91L480 88L476 85L473 83L470 80L466 78L463 75L460 72L457 69L454 66L451 63L448 59L446 56L444 52L443 48L442 44L442 40L443 36L444 32L445 28L448 24L450 21L453 18L456 15L459 12L463 9L466 7L469 4L473 2L476 -0L479 -3L482 -5L485 -8L489 -10L493 -13L497 -15L501 -17L505 -18L510 -20L515 -20L520 -21L525 -20L530 -19L534 -18L539 -16L543 -13L546 -10L549 -7L552 -4L554 -0L556 3L557 6L558 9L559 12L560 15L562 18L563 20L564 23L565 25L567 27L569 30L570 32L572 35L574 37Z M614 40L617 45L619 50L621 56L622 62L623 68L623 74L622 80L621 87L619 93L616 99L613 105L609 111L604 117L599 123L593 128L587 133L580 137L572 140L564 143L555 146L547 147L538 148L529 147L520 146L511 145L503 142L495 139L488 136L481 132L474 128L468 124L462 120L457 116L451 112L446 108L440 104L435 100L429 96L424 91L419 87L414 82L409 77L405 71L402 65L399 59L398 53L397 46L397 40L398 34L401 27L404 21L407 16L412 11L416 6L421 1L426 -3L431 -8L436 -12L440 -16L445 -20L450 -24L455 -28L460 -32L465 -36L470 -40L476 -44L483 -47L490 -50L497 -53L505 -54L512 -55L520 -55L528 -53L535 -51L542 -49L548 -45L554 -41L559 -36L564 -31L568 -26L571 -21L574 -16L576 -11L579 -7L581 -3L583 1L586 5L588 9L591 12L594 15L598 19L601 23L605 27L608 31L611 35Z M659 40L663 47L666 55L668 64L670 72L670 81L670 90L668 99L666 107L663 116L659 125L653 134L647 142L640 150L633 157L624 164L614 170L604 176L593 180L581 183L569 186L557 187L544 187L532 186L520 184L508 181L497 178L487 173L477 169L468 164L459 158L450 153L442 148L434 143L426 138L419 132L411 127L403 122L395 117L388 111L381 104L374 98L368 90L362 83L358 75L355 66L354 58L353 49L354 40L357 31L360 23L364 15L370 8L375 1L381 -6L388 -12L394 -18L400 -24L406 -30L412 -36L418 -41L424 -47L431 -53L437 -59L444 -65L452 -70L460 -75L469 -80L479 -83L489 -86L499 -87L510 -88L520 -87L530 -84L540 -81L549 -77L557 -72L565 -66L572 -60L577 -53L582 -46L587 -40L591 -34L595 -28L598 -23L602 -18L606 -13L611 -9L616 -4L621 0L626 5L632 10L638 15L643 20L649 26L654 33Z"/></svg>
+      <div class="wrap">
+        <div class="hero-cols">
+          <div class="hero-text">
             <h1>An open-source bike computer for long rides.</h1>
             <p class="lede">OpenBikeComputer is a GPS computer for bikepacking and touring, with offline maps,
               route navigation, ride recording and a battery that lasts for days. It is still a prototype, but
               the device on this page runs the real firmware. Go ahead and press the buttons.</p>
-            <div class="cta">
-              <a class="btn amber" href="#planner">
+            <div class="hero-keys">
+              <a class="obc-key obc-amber obc-large" href="#planner">
+                <svg class="ico solid" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7Z" /></svg>
                 Try the route planner
-                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14" /><path d="M6 13l6 6 6-6" /></svg>
               </a>
-              <a class="btn ghost" href="https://github.com/timohueser/OpenBikeComputer" target="_blank" rel="noopener">
-                <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.4 7.4 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
-                View on GitHub
-              </a>
+              <a class="obc-key obc-large" href="https://github.com/timohueser/OpenBikeComputer" target="_blank" rel="noopener">View on GitHub</a>
             </div>
           </div>
 
@@ -671,27 +514,27 @@
                   <span class="side side-l side-down" id="side_down" aria-hidden="true"></span>
                   <span class="side side-r side-select" id="side_select" aria-hidden="true"></span>
                   <span class="side side-r side-back" id="side_back" aria-hidden="true"></span>
-                  <div class="bezel">
+                  <div class="glass">
                     <div class="panel">
                       <canvas id="device_canvas" width="240" height="320"></canvas>
                       <img id="device_poster" src="device-poster.png" width="240" height="320"
                         alt="OpenBikeComputer showing an offline map of the Grimsel Pass climb, following the rider up a switchback." />
-                      <div id="loading_text"><span class="spinner"></span>Warming up…</div>
+                      <div id="loading_text" class="obc-float"><span>Warming up…</span><div class="obc-busy"></div></div>
                     </div>
                   </div>
-                  <div class="chin"><span class="wordmark">OBC</span></div>
+                  <span class="wordmark" aria-hidden="true">OBC</span>
                 </div>
                 <div class="companion-preview" id="companion_preview" aria-hidden="true">
-                  <div class="phone" id="companion_screen"></div>
+                  <div id="companion_screen"></div>
                 </div>
               </div>
               <!-- In the order of the device's flanks: Up and Down on the left, Select and Back on
                    the right. -->
               <div class="controls" role="group" aria-label="Device controls">
-                <button class="ctl ctl-up" type="button" data-step="-1" aria-label="Up" aria-describedby="hint_up" disabled>Up<span class="hint" id="hint_up">Zoom out</span></button>
-                <button class="ctl ctl-down" type="button" data-step="1" aria-label="Down" aria-describedby="hint_down" disabled>Down<span class="hint" id="hint_down">Zoom in</span></button>
-                <button class="ctl ctl-select" type="button" data-btn="press" aria-label="Select" aria-describedby="hint_select" disabled>Select<span class="hint" id="hint_select">Pause or finish</span></button>
-                <button class="ctl ctl-back" type="button" data-btn="back" aria-label="Back" aria-describedby="hint_back" disabled>Back<span class="hint" id="hint_back">Next page</span></button>
+                <button class="ctl ctl-up obc-key" type="button" data-step="-1" aria-label="Up" aria-describedby="hint_up" disabled><b>Up</b><span class="hint" id="hint_up">Zoom out</span></button>
+                <button class="ctl ctl-down obc-key" type="button" data-step="1" aria-label="Down" aria-describedby="hint_down" disabled><b>Down</b><span class="hint" id="hint_down">Zoom in</span></button>
+                <button class="ctl ctl-select obc-key" type="button" data-btn="press" aria-label="Select" aria-describedby="hint_select" disabled><b>Select</b><span class="hint" id="hint_select">Pause or finish</span></button>
+                <button class="ctl ctl-back obc-key" type="button" data-btn="back" aria-label="Back" aria-describedby="hint_back" disabled><b>Back</b><span class="hint" id="hint_back">Next page</span></button>
               </div>
             </div>
             <noscript>
@@ -700,18 +543,15 @@
             </noscript>
             <div class="under">
               <div class="chords" role="group" aria-label="Button combinations">
-                <button class="ctl chord" type="button" data-cmd="quick" disabled>Quick settings<span>Up + Select</span></button>
-                <button class="ctl chord" type="button" data-cmd="context" disabled>Ride tools<span>Down + Back</span></button>
+                <button class="ctl chord obc-key" type="button" data-cmd="quick" disabled>Quick settings<small>Up + Select</small></button>
+                <button class="ctl chord obc-key" type="button" data-cmd="context" disabled>Ride tools<small>Down + Back</small></button>
               </div>
-              <div class="shell-colours" id="shell_colours" role="group" aria-label="Shell colour">
-                <span class="colour-name" id="colour_name">Forest</span>
-                <span class="swatches">
-                  <button class="sw" type="button" data-cw="petrol" aria-label="Petrol" aria-pressed="false"></button>
-                  <button class="sw" type="button" data-cw="forest" aria-label="Forest" aria-pressed="true"></button>
-                  <button class="sw" type="button" data-cw="wine" aria-label="Wine" aria-pressed="false"></button>
-                  <button class="sw" type="button" data-cw="aubergine" aria-label="Aubergine" aria-pressed="false"></button>
-                  <button class="sw" type="button" data-cw="stealth" aria-label="Stealth" aria-pressed="false"></button>
-                </span>
+              <div class="shell-colours" id="shell_colours" role="group" aria-label="Colour of the housing">
+                <button class="sw" type="button" data-cw="petrol" aria-label="Petrol" aria-pressed="false"></button>
+                <button class="sw" type="button" data-cw="forest" aria-label="Forest" aria-pressed="true"></button>
+                <button class="sw" type="button" data-cw="wine" aria-label="Wine" aria-pressed="false"></button>
+                <button class="sw" type="button" data-cw="aubergine" aria-label="Aubergine" aria-pressed="false"></button>
+                <button class="sw" type="button" data-cw="stealth" aria-label="Stealth" aria-pressed="false"></button>
               </div>
               <div class="compass-control" id="compass_control" hidden>
                 <label for="compass_heading">Look around <output id="compass_value">250°</output></label>
@@ -720,56 +560,53 @@
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- One day on the Grimsel Pass in seven parts: an app handoff at either end and five parts
-           on the firmware between them. Every part has its own #demo/<id> address. -->
-      <div class="wrap ridebar-wrap">
-        <div class="card ridebar" id="tour_card" data-mode="warming">
-          <div class="rb-transport">
-            <div class="rb-buttons">
-              <button class="rb-skip" type="button" data-skip="-1" aria-label="Previous part" disabled>
-                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6v12L9 12z" fill="currentColor" /><path d="M6 6v12" /></svg>
-              </button>
-              <button class="demo-toggle" id="demo_toggle" type="button" disabled>
-                <svg class="ico i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" /></svg>
-                <svg class="ico i-hand" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11" /><path d="M11 10.5v-6a1.5 1.5 0 0 1 3 0V11" /><path d="M14 11V6a1.5 1.5 0 0 1 3 0v8.5c0 3.6-2.4 6-6 6-2.6 0-4.2-1.2-5.4-3.3L4 13.8a1.5 1.5 0 0 1 2.6-1.5L8 14.5" /></svg>
-                <span class="live-dot"></span>
-                <span class="dt-label">Warming up…</span>
-              </button>
-              <button class="rb-skip" type="button" data-skip="1" aria-label="Next part" disabled>
-                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6v12l9-6z" fill="currentColor" /><path d="M18 6v12" /></svg>
-              </button>
+        <!-- One day on the Grimsel Pass in seven steps: an app handoff at either end and five steps
+             on the firmware between them. Every step has its own #demo/<id> address. -->
+        <div class="demo obc-frame" id="tour_card" data-mode="warming">
+          <div class="demo-head">
+            <h2>Ride the demo</h2>
+            <span class="route-name">Grimsel Pass</span>
+            <span class="demo-figs num">
+              <span>18.7 km</span>
+              <span><svg class="ico solid" width="10" height="10" viewBox="0 0 24 24" role="img" aria-label="Climb"><path d="M12 5 20 19H4Z" /></svg>1087 m</span>
+            </span>
+          </div>
+          <div class="demo-body">
+            <div class="demo-now">
+              <h3><span class="num" id="tour_count">2 / 7</span> <span id="tour_title">Roll out</span></h3>
+              <p id="tour_blurb"></p>
+              <div class="demo-keys">
+                <button class="obc-key obc-square demo-skip" type="button" data-skip="-1" aria-label="Previous step" disabled>
+                  <svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14M19 5 9 12l10 7Z" /></svg>
+                </button>
+                <button class="obc-key obc-amber demo-toggle" id="demo_toggle" type="button" disabled>
+                  <svg class="ico solid i-play" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7Z" /></svg>
+                  <svg class="ico i-hand" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11" /><path d="M11 10.5v-6a1.5 1.5 0 0 1 3 0V11" /><path d="M14 11V6a1.5 1.5 0 0 1 3 0v8.5c0 3.6-2.4 6-6 6-2.6 0-4.2-1.2-5.4-3.3L4 13.8a1.5 1.5 0 0 1 2.6-1.5L8 14.5" /></svg>
+                  <span class="live-dot"></span>
+                  <span class="dt-label">Warming up…</span>
+                </button>
+                <button class="obc-key obc-square demo-skip" type="button" data-skip="1" aria-label="Next step" disabled>
+                  <svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14M5 5l10 7-10 7Z" /></svg>
+                </button>
+              </div>
+              <p class="status" id="step_label" role="status"></p>
             </div>
-            <p class="status" id="step_label" role="status"></p>
-          </div>
-          <div class="rb-now">
-            <h2 id="tour_title">Roll out</h2>
-            <p id="tour_blurb"></p>
-          </div>
-          <div class="rail" id="scenarios" role="tablist" aria-label="A day on the Grimsel Pass, in seven parts">
-            <span class="rail-line" aria-hidden="true"></span><span class="rail-done" aria-hidden="true"></span>
-            <button class="dot" type="button" role="tab" data-scn="0" aria-label="Send route" disabled>
-              <span class="pip"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="1.5" width="8" height="13" rx="2" /><path d="M7 12h2" /></svg></span><span class="dot-label">Send route</span>
-            </button>
-            <button class="dot" type="button" role="tab" data-scn="1" aria-label="Roll out" disabled>
-              <span class="pip">1</span><span class="dot-label">Roll out</span>
-            </button>
-            <button class="dot" type="button" role="tab" data-scn="2" aria-label="The climb" disabled>
-              <span class="pip">2</span><span class="dot-label">The climb</span>
-            </button>
-            <button class="dot" type="button" role="tab" data-scn="3" aria-label="Peak view" disabled>
-              <span class="pip">3</span><span class="dot-label">Peak view</span>
-            </button>
-            <button class="dot" type="button" role="tab" data-scn="4" aria-label="What’s next" disabled>
-              <span class="pip">4</span><span class="dot-label">What’s next</span>
-            </button>
-            <button class="dot" type="button" role="tab" data-scn="5" aria-label="Add a stop" disabled>
-              <span class="pip">5</span><span class="dot-label">Add a stop</span>
-            </button>
-            <button class="dot" type="button" role="tab" data-scn="6" aria-label="Ride log" disabled>
-              <span class="pip"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="1.5" width="8" height="13" rx="2" /><path d="M7 12h2" /></svg></span><span class="dot-label">Ride log</span>
-            </button>
+            <!-- The markers are beats of the story, spread along the profile, each at the route's height there. -->
+            <div class="ride" id="scenarios" role="tablist" aria-label="A day on the Grimsel Pass, in seven parts">
+              <div class="ride-plot" aria-hidden="true">
+                <!-- The profile of the demo route, fixtures/sources/sim-grimsel/routes/grimsel-climb.obcr: its
+                     line, and its grade in 120 columns. -->
+                <svg viewBox="0 0 1000 150" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="ride_grade" gradientUnits="userSpaceOnUse" x2="1000"><stop offset="0" stop-color="#F2DC5D"/><stop offset="0.0167" stop-color="#F2DC5D"/><stop offset="0.0167" stop-color="#F4A81D"/><stop offset="0.025" stop-color="#F4A81D"/><stop offset="0.025" class="flat"/><stop offset="0.05" class="flat"/><stop offset="0.05" stop-color="#F4A81D"/><stop offset="0.075" stop-color="#F4A81D"/><stop offset="0.075" stop-color="#F2DC5D"/><stop offset="0.1083" stop-color="#F2DC5D"/><stop offset="0.1083" stop-color="#F4A81D"/><stop offset="0.1167" stop-color="#F4A81D"/><stop offset="0.1167" stop-color="#F2DC5D"/><stop offset="0.125" stop-color="#F2DC5D"/><stop offset="0.125" stop-color="#F4A81D"/><stop offset="0.1333" stop-color="#F4A81D"/><stop offset="0.1333" stop-color="#F2DC5D"/><stop offset="0.1417" stop-color="#F2DC5D"/><stop offset="0.1417" stop-color="#F4A81D"/><stop offset="0.1583" stop-color="#F4A81D"/><stop offset="0.1583" stop-color="#F2DC5D"/><stop offset="0.1667" stop-color="#F2DC5D"/><stop offset="0.1667" class="flat"/><stop offset="0.175" class="flat"/><stop offset="0.175" stop-color="#F4A81D"/><stop offset="0.2083" stop-color="#F4A81D"/><stop offset="0.2083" stop-color="#F2DC5D"/><stop offset="0.25" stop-color="#F2DC5D"/><stop offset="0.25" stop-color="#F4A81D"/><stop offset="0.275" stop-color="#F4A81D"/><stop offset="0.275" stop-color="#F2DC5D"/><stop offset="0.2833" stop-color="#F2DC5D"/><stop offset="0.2833" stop-color="#F4A81D"/><stop offset="0.3167" stop-color="#F4A81D"/><stop offset="0.3167" stop-color="#F2DC5D"/><stop offset="0.3333" stop-color="#F2DC5D"/><stop offset="0.3333" class="flat"/><stop offset="0.3583" class="flat"/><stop offset="0.3583" stop-color="#F2DC5D"/><stop offset="0.3667" stop-color="#F2DC5D"/><stop offset="0.3667" stop-color="#F4A81D"/><stop offset="0.5833" stop-color="#F4A81D"/><stop offset="0.5833" stop-color="#F2DC5D"/><stop offset="0.5917" stop-color="#F2DC5D"/><stop offset="0.5917" class="flat"/><stop offset="0.675" class="flat"/><stop offset="0.675" stop-color="#F2DC5D"/><stop offset="0.6833" stop-color="#F2DC5D"/><stop offset="0.6833" stop-color="#F4A81D"/><stop offset="0.7667" stop-color="#F4A81D"/><stop offset="0.7667" stop-color="#F2DC5D"/><stop offset="0.775" stop-color="#F2DC5D"/><stop offset="0.775" class="flat"/><stop offset="0.8083" class="flat"/><stop offset="0.8083" stop-color="#F4A81D"/><stop offset="0.8833" stop-color="#F4A81D"/><stop offset="0.8833" stop-color="#F2DC5D"/><stop offset="0.9" stop-color="#F2DC5D"/><stop offset="0.9" stop-color="#F4A81D"/><stop offset="0.9833" stop-color="#F4A81D"/><stop offset="0.9833" stop-color="#F2DC5D"/><stop offset="0.9917" stop-color="#F2DC5D"/><stop offset="0.9917" class="flat"/><stop offset="1" class="flat"/></linearGradient></defs><path class="ride-area" d="M0 150 L0 140.5 L5 140.2 L10 139.5 L15 138.9 L20 138.2 L25 137.5 L30 137.3 L35 137.3 L40 137.2 L45 137.2 L50 136.8 L55 136.2 L60 135.4 L65 134.7 L70 134 L75 133.4 L80 132.7 L85 132.3 L90 131.9 L95 131.3 L100 130.8 L105 130.3 L110 129.6 L115 128.9 L120 128.1 L125 127.5 L130 126.9 L135 126.3 L140 125.8 L145 125.4 L150 124.5 L155 123.6 L160 123.2 L165 122.8 L170 122.4 L175 122.2 L180 121.5 L185 120.9 L190 120.1 L195 119.2 L200 118 L205 116.6 L210 116 L215 115.4 L220 114.8 L225 114.3 L230 113.9 L235 113.4 L240 112.9 L245 112.4 L250 111.8 L255 111 L260 110.1 L265 109.4 L270 108.6 L275 107.8 L280 107.2 L285 106.5 L290 105.6 L295 104.6 L300 103.9 L305 103 L310 102.3 L315 101.5 L320 100.9 L325 100.4 L330 99.9 L335 99.4 L340 99.1 L345 98.9 L350 98.7 L355 98.7 L360 98.4 L365 98 L370 97.4 L375 96.5 L380 95.6 L385 94.7 L390 93.7 L395 92.8 L400 92 L405 91.1 L410 90.2 L415 89.4 L420 88.6 L425 87.7 L430 86.8 L435 85.9 L440 84.9 L445 83.9 L450 83 L455 82 L460 81.1 L465 80.1 L470 79.2 L475 78.3 L480 77.4 L485 76.4 L490 75.4 L495 74.4 L500 73.4 L505 72.5 L510 71.5 L515 70.6 L520 69.7 L525 68.8 L530 67.8 L535 67.2 L540 66.4 L545 65.5 L550 64.5 L555 63.8 L560 63 L565 62 L570 61.1 L575 60 L580 59 L585 58.2 L590 57.7 L595 57.3 L600 57.2 L605 57.2 L610 57.3 L615 57.3 L620 57.3 L625 57.4 L630 57.3 L635 57.3 L640 57.3 L645 57.3 L650 57.3 L655 57.3 L660 57.2 L665 57.2 L670 57.1 L675 57 L680 56.8 L685 56.1 L690 55.5 L695 54.6 L700 53.8 L705 52.9 L710 51.9 L715 51 L720 50 L725 49 L730 48.1 L735 47.2 L740 46.2 L745 45.3 L750 44.5 L755 43.7 L760 43.1 L765 42.4 L770 41.7 L775 41 L780 40.9 L785 40.9 L790 40.9 L795 40.9 L800 40.9 L805 40.8 L810 40.4 L815 39.6 L820 38.9 L825 38 L830 37.1 L835 36.2 L840 35.2 L845 34.5 L850 33.8 L855 33 L860 32.2 L865 31.3 L870 30.3 L875 29.4 L880 28.5 L885 27.7 L890 27.1 L895 26.6 L900 26.1 L905 25.5 L910 24.6 L915 23.6 L920 22.7 L925 21.8 L930 21 L935 20.2 L940 19.5 L945 18.7 L950 17.9 L955 17 L960 16.3 L965 15.5 L970 14.7 L975 13.8 L980 12.9 L985 12 L990 11.4 L995 11.3 L1000 11.2 L1000 150Z"/><rect class="ride-ahead" width="1000" height="150"/><path class="ride-line" d="M0 140.5 L5 140.2 L10 139.5 L15 138.9 L20 138.2 L25 137.5 L30 137.3 L35 137.3 L40 137.2 L45 137.2 L50 136.8 L55 136.2 L60 135.4 L65 134.7 L70 134 L75 133.4 L80 132.7 L85 132.3 L90 131.9 L95 131.3 L100 130.8 L105 130.3 L110 129.6 L115 128.9 L120 128.1 L125 127.5 L130 126.9 L135 126.3 L140 125.8 L145 125.4 L150 124.5 L155 123.6 L160 123.2 L165 122.8 L170 122.4 L175 122.2 L180 121.5 L185 120.9 L190 120.1 L195 119.2 L200 118 L205 116.6 L210 116 L215 115.4 L220 114.8 L225 114.3 L230 113.9 L235 113.4 L240 112.9 L245 112.4 L250 111.8 L255 111 L260 110.1 L265 109.4 L270 108.6 L275 107.8 L280 107.2 L285 106.5 L290 105.6 L295 104.6 L300 103.9 L305 103 L310 102.3 L315 101.5 L320 100.9 L325 100.4 L330 99.9 L335 99.4 L340 99.1 L345 98.9 L350 98.7 L355 98.7 L360 98.4 L365 98 L370 97.4 L375 96.5 L380 95.6 L385 94.7 L390 93.7 L395 92.8 L400 92 L405 91.1 L410 90.2 L415 89.4 L420 88.6 L425 87.7 L430 86.8 L435 85.9 L440 84.9 L445 83.9 L450 83 L455 82 L460 81.1 L465 80.1 L470 79.2 L475 78.3 L480 77.4 L485 76.4 L490 75.4 L495 74.4 L500 73.4 L505 72.5 L510 71.5 L515 70.6 L520 69.7 L525 68.8 L530 67.8 L535 67.2 L540 66.4 L545 65.5 L550 64.5 L555 63.8 L560 63 L565 62 L570 61.1 L575 60 L580 59 L585 58.2 L590 57.7 L595 57.3 L600 57.2 L605 57.2 L610 57.3 L615 57.3 L620 57.3 L625 57.4 L630 57.3 L635 57.3 L640 57.3 L645 57.3 L650 57.3 L655 57.3 L660 57.2 L665 57.2 L670 57.1 L675 57 L680 56.8 L685 56.1 L690 55.5 L695 54.6 L700 53.8 L705 52.9 L710 51.9 L715 51 L720 50 L725 49 L730 48.1 L735 47.2 L740 46.2 L745 45.3 L750 44.5 L755 43.7 L760 43.1 L765 42.4 L770 41.7 L775 41 L780 40.9 L785 40.9 L790 40.9 L795 40.9 L800 40.9 L805 40.8 L810 40.4 L815 39.6 L820 38.9 L825 38 L830 37.1 L835 36.2 L840 35.2 L845 34.5 L850 33.8 L855 33 L860 32.2 L865 31.3 L870 30.3 L875 29.4 L880 28.5 L885 27.7 L890 27.1 L895 26.6 L900 26.1 L905 25.5 L910 24.6 L915 23.6 L920 22.7 L925 21.8 L930 21 L935 20.2 L940 19.5 L945 18.7 L950 17.9 L955 17 L960 16.3 L965 15.5 L970 14.7 L975 13.8 L980 12.9 L985 12 L990 11.4 L995 11.3 L1000 11.2"/></svg>
+              </div>
+              <button class="step" type="button" role="tab" data-scn="0" aria-label="Send route" style="--x: 0; --y: .937" disabled><span class="mark"></span><span class="name">Send route</span></button>
+              <button class="step" type="button" role="tab" data-scn="1" aria-label="Roll out" style="--x: .13; --y: .846" disabled><span class="mark"></span><span class="name">Roll out</span></button>
+              <button class="step" type="button" role="tab" data-scn="2" aria-label="The climb" style="--x: .38; --y: .637" disabled><span class="mark"></span><span class="name">The climb</span></button>
+              <button class="step" type="button" role="tab" data-scn="3" aria-label="Peak view" style="--x: .62; --y: .382" disabled><span class="mark"></span><span class="name">Peak view</span></button>
+              <button class="step" type="button" role="tab" data-scn="4" aria-label="What’s next" style="--x: .76; --y: .287" disabled><span class="mark"></span><span class="name">What’s next</span></button>
+              <button class="step" type="button" role="tab" data-scn="5" aria-label="Add a stop" style="--x: .88; --y: .19" disabled><span class="mark"></span><span class="name">Add a stop</span></button>
+              <button class="step" type="button" role="tab" data-scn="6" aria-label="Ride log" style="--x: 1; --y: .075" disabled><span class="mark"></span><span class="name">Ride log</span></button>
+            </div>
           </div>
         </div>
       </div>
@@ -777,173 +614,124 @@
 
     <section class="planner" id="planner">
       <div class="wrap">
-        <div class="planner-head">
+        <div class="section-head">
           <div>
-            <div class="planner-title">
-              <h2>The route planner</h2>
-              <span class="tag"><span class="px" data-px="20">EARLY PREVIEW</span></span>
-            </div>
-            <p>A first version of the planner is up and running. Draw a route, split it into days, and check
-              the climbing and the road surface before you commit to it. It covers only a few regions so far
-              and some corners are still rough, but it already saves a plain GPX for whatever you ride with
+            <h2>The route planner<span class="preview-tag">Early preview</span></h2>
+            <p class="lede">A first version of the planner is up and running. Draw a route, split it into days, and check
+              the climbing and the surface before you commit to it. It covers only a few regions so far
+              and some corners are still rough, but it already saves a plain GPX for the device you use
               now.</p>
           </div>
-          <div class="planner-cta">
-            <a class="btn amber" href="plan/">
+          <div class="planner-try">
+            <a class="obc-key obc-amber obc-large" href="plan/">
               Try the planner preview
-              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="M13 6l6 6-6 6" /></svg>
+              <svg class="ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6" /></svg>
             </a>
-            <span class="fine">Runs in the browser. No account needed.</span>
+            <span>Runs in the browser. No account needed.</span>
           </div>
         </div>
-        <div id="planner_views">
-          <div class="tabs" role="group" aria-label="Two views of the planner">
-            <button class="tab" type="button" data-show="plan" aria-pressed="true">Plan</button>
-            <button class="tab" type="button" data-show="trailview" aria-pressed="false">TrailView</button>
+        <div class="shot" id="planner_views">
+          <div class="tabs" role="tablist" aria-label="Two views of the planner">
+            <button type="button" role="tab" id="tab_plan" data-show="plan" aria-controls="view_plan" aria-selected="true">Plan</button>
+            <button type="button" role="tab" id="tab_trailview" data-show="trailview" aria-controls="view_trailview" aria-selected="false" tabindex="-1">TrailView</button>
           </div>
-          <div class="views">
-            <figure class="view on" data-view="plan">
-              <img src="planner/plan.webp" width="1920" height="1200" loading="lazy"
-                alt="The planner with a two-day route over the Susten Pass, its nights and its elevation and surface profile" />
-              <button class="view-pick" type="button" data-show="plan">
-                <b>Plan</b> the route, day by day
-                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5" /><path d="M19 5l-6 6" /><path d="M10 19H5v-5" /><path d="M5 19l6-6" /></svg>
-              </button>
-              <figcaption><b>Plan in days.</b> Say how many days you have. The planner divides the route,
-                suggests where to sleep, and shows the climbing and the surface for each day.</figcaption>
-            </figure>
-            <figure class="view" data-view="trailview">
-              <img src="planner/trailview-pass.webp" width="1120" height="630" loading="lazy"
-                alt="TrailView: the hairpins of the Grimsel Pass road down to Gletsch, and the valley up to the Furka Pass" />
-              <button class="view-pick" type="button" data-show="trailview">
-                <b>TrailView</b> the same road in 3D
-                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5" /><path d="M19 5l-6 6" /><path d="M10 19H5v-5" /><path d="M5 19l6-6" /></svg>
-              </button>
-              <figcaption><b>Look before you go.</b> TrailView draws the terrain in 3D. This is the Grimsel
-                Pass road, with its hairpins down to Gletsch and the valley up to the Furka Pass
-                beyond.</figcaption>
-            </figure>
-          </div>
+          <div class="view obc-frame on" id="view_plan" data-view="plan" role="tabpanel" aria-labelledby="tab_plan"><figure>
+            <img src="planner/plan.webp" width="1920" height="1200" loading="lazy"
+              alt="The planner with a two-day route over the Susten Pass, its nights and its elevation and surface profile" />
+            <button class="view-pick" type="button" data-show="plan"><b>Plan</b> the route, day by day</button>
+            <figcaption><b>Plan in days.</b> Say how many days you have. The planner divides the route,
+              suggests where to sleep, and shows the climbing and the surface for each day.</figcaption>
+          </figure></div>
+          <div class="view obc-frame" id="view_trailview" data-view="trailview" role="tabpanel" aria-labelledby="tab_trailview"><figure>
+            <img src="planner/trailview-pass.webp" width="1120" height="630" loading="lazy"
+              alt="TrailView: the hairpins of the Grimsel Pass road down to Gletsch, and the valley up to the Furka Pass" />
+            <button class="view-pick" type="button" data-show="trailview"><b>TrailView</b> the same road in 3D</button>
+            <figcaption><b>Look before you go.</b> TrailView draws the terrain in 3D. This is the Grimsel
+              Pass road, with its hairpins down to Gletsch and the valley up to the Furka Pass
+              beyond.</figcaption>
+          </figure></div>
         </div>
       </div>
     </section>
 
-    <section class="band device-band" id="device">
+    <section class="device-band" id="device">
       <div class="wrap">
         <div class="device-head">
-          <div class="section-head">
+          <div>
             <h2>The device</h2>
-            <p>Made for trips where the next wall socket is a few days away.</p>
-            <div class="specs">
-              <div class="spec"><span class="k">Screen</span><span class="v">2.13″, always on</span></div>
-              <div class="spec"><span class="k">Controls</span><span class="v">Four buttons, fine with gloves</span></div>
-              <div class="spec"><span class="k">Mount</span><span class="v">Quarter-turn</span></div>
-              <div class="spec"><span class="k">Licence</span><span class="v">GPL-3.0</span></div>
+            <p class="lede">Made for trips where the next wall socket is a few days away.</p>
+            <div class="obc-figs specs">
+              <div class="obc-fig"><b>2.13″</b><span>Screen, always on</span></div>
+              <div class="obc-fig"><b>4</b><span>Buttons, fine with gloves</span></div>
+              <div class="obc-fig"><b>¼<small>turn</small></b><span>Mount</span></div>
+              <div class="obc-fig"><b>GPL-3.0</b><span>Licence</span></div>
             </div>
           </div>
-          <figure class="card render">
-            <figcaption class="card-bar"><span class="px" data-px="20">CONCEPT RENDER</span></figcaption>
-            <img src="concept/front.webp" width="980" height="784" loading="lazy"
-              alt="Concept render of the enclosure in the Forest colourway, with the clock and battery on the display" />
+          <figure class="render">
+            <div class="obc-frame"><img src="concept/front.webp" width="980" height="784" loading="lazy"
+              alt="Concept render of the enclosure in the Forest colourway, with the clock and battery on the display" /></div>
+            <figcaption>Concept render</figcaption>
           </figure>
         </div>
-        <div class="features">
-          <div class="card">
-            <div class="card-bar"><span class="px" data-px="20">DISPLAY</span></div>
-            <div class="card-body">
-              <h3>Readable in full sun</h3>
-              <p>The screen is reflective, so bright light makes it clearer instead of washing it out. It
-                stays on all day and only uses power when the picture changes.</p>
-            </div>
-          </div>
-          <div class="card">
-            <div class="card-bar"><span class="px" data-px="20">BATTERY</span></div>
-            <div class="card-body">
-              <h3>Days on one charge</h3>
-              <p>A charge lasts for several days of riding, so you don’t have to plan the route around a
-                power socket.</p>
-            </div>
-          </div>
-          <div class="card">
-            <div class="card-bar"><span class="px" data-px="20">REPAIR</span></div>
-            <div class="card-body">
-              <h3>Made to be repaired</h3>
-              <p>The battery, the mount, the USB socket and the buttons can all be replaced. There are no
-                proprietary parts in it.</p>
-            </div>
-          </div>
-          <div class="card">
-            <div class="card-bar"><span class="px" data-px="20">OPEN SOURCE</span></div>
-            <div class="card-body">
-              <h3>Open, all of it</h3>
-              <p>The firmware, the simulator, the map tools and the planner are open source. Read the code,
-                build it yourself, change what you don’t like.</p>
-            </div>
-          </div>
-          <div class="card">
-            <div class="card-bar"><span class="px" data-px="20">ROUTING</span></div>
-            <div class="card-body">
-              <h3>Finds its own way</h3>
-              <p>Pick a campsite, a water tap or a bakery on the map and the device works out how to get
-                there. It needs no phone and no signal.</p>
-            </div>
-          </div>
-          <div class="card">
-            <div class="card-bar"><span class="px" data-px="20">NO CLOUD</span></div>
-            <div class="card-body">
-              <h3>Nothing to sign up for</h3>
-              <p>There is no account, no subscription and no server in the loop. Maps and rides stay on the
-                device and on your own computer.</p>
-            </div>
-          </div>
+
+        <!-- The exploded view is the drawing of the design, until renders of the device replace it. -->
+        <div class="xray" id="xray">
+          <ul class="calls calls-l">
+            <li style="top: 29.91%"><span>Memory LCD · 240 × 320 · 64 colours</span><h3>Readable in full sun</h3><p>The screen is reflective, so bright light makes it clearer instead of washing it out. It stays on all day and only uses power when the picture changes.</p></li>
+            <li style="top: 57.86%"><span>Battery, on a plug</span><h3>Days on one charge</h3><p>A charge lasts for several days of riding, so you don’t have to plan the route around a power socket.</p></li>
+            <li style="top: 91.36%"><span>Quarter-turn mount</span><h3>Made to be repaired</h3><p>The battery, the mount, the USB socket and the buttons can all be replaced. There are no proprietary parts in it.</p></li>
+          </ul>
+          <svg class="xsvg" viewBox="0 6 520 719" role="img" aria-label="Exploded view of the device: front shell with four buttons, display, main board, battery, rear shell with the USB-C board, and the quarter-turn mount"><g class="ly" style="--d: -305px"><path d="M205.9 656.4L205.2 655.4L205.2 662.0L205.9 663.0Z" fill="#274d46" stroke="#274d46" stroke-width=".7"/><path d="M207.1 657.3L205.9 656.4L205.9 663.0L207.1 663.9Z" fill="#274d46" stroke="#274d46" stroke-width=".7"/><path d="M208.9 658.1L207.1 657.3L207.1 663.9L208.9 664.8Z" fill="#274d46" stroke="#274d46" stroke-width=".7"/><path d="M284.1 685.5L208.9 658.1L208.9 664.8L284.1 692.1Z" fill="#274d46" stroke="#274d46" stroke-width=".7"/><path d="M314.8 679.5L314.1 680.5L314.1 687.1L314.8 686.1Z" fill="#1f3f39" stroke="#1f3f39" stroke-width=".7"/><path d="M314.1 680.5L312.9 681.4L312.9 688.0L314.1 687.1Z" fill="#1f3f39" stroke="#1f3f39" stroke-width=".7"/><path d="M312.9 681.4L311.1 682.2L311.1 688.8L312.9 688.0Z" fill="#1f3f39" stroke="#1f3f39" stroke-width=".7"/><path d="M311.1 682.2L302.1 685.5L302.1 692.1L311.1 688.8Z" fill="#1f3f39" stroke="#1f3f39" stroke-width=".7"/><path d="M302.1 685.5L299.9 686.2L299.9 692.8L302.1 692.1Z" fill="#1f403a" stroke="#1f403a" stroke-width=".7"/><path d="M286.3 686.2L284.1 685.5L284.1 692.1L286.3 692.8Z" fill="#274c45" stroke="#274c45" stroke-width=".7"/><path d="M299.9 686.2L297.3 686.6L297.3 693.2L299.9 692.8Z" fill="#21423c" stroke="#21423c" stroke-width=".7"/><path d="M288.9 686.6L286.3 686.2L286.3 692.8L288.9 693.2Z" fill="#254a43" stroke="#254a43" stroke-width=".7"/><path d="M291.6 686.8L288.9 686.6L288.9 693.2L291.6 693.5Z" fill="#244842" stroke="#244842" stroke-width=".7"/><path d="M297.3 686.6L294.5 686.8L294.5 693.5L297.3 693.2Z" fill="#22443d" stroke="#22443d" stroke-width=".7"/><path d="M294.5 686.8L291.6 686.8L291.6 693.5L294.5 693.5Z" fill="#234640" stroke="#234640" stroke-width=".7"/><path d="M314.8 686.1L314.1 687.1L312.9 688.0L311.1 688.8L302.1 692.1L299.9 692.8L297.3 693.2L294.5 693.5L291.6 693.5L288.9 693.2L286.3 692.8L284.1 692.1L208.9 664.8L207.1 663.9L205.9 663.0L205.2 662.0" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M314.8 686.1L314.8 679.5" stroke="#16150F" stroke-width="1.1"/><path d="M205.2 662.0L205.2 655.4" stroke="#16150F" stroke-width="1.1"/><path d="M314.8 686.1L314.1 687.1L312.9 688.0L311.1 688.8L302.1 692.1L299.9 692.8L297.3 693.2L294.5 693.5L291.6 693.5L288.9 693.2L286.3 692.8L284.1 692.1L208.9 664.8L207.1 663.9L205.9 663.0L205.2 662.0" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M314.8 686.1L314.8 679.5" stroke="#16150F" stroke-width="1.1"/><path d="M205.2 662.0L205.2 655.4" stroke="#16150F" stroke-width="1.1"/><path d="M311.1 675.7L312.9 676.5L314.1 677.4L314.8 678.4L314.8 679.5L314.1 680.5L312.9 681.4L311.1 682.2L302.1 685.5L299.9 686.2L297.3 686.6L294.5 686.8L291.6 686.8L288.9 686.6L286.3 686.2L284.1 685.5L208.9 658.1L207.1 657.3L205.9 656.4L205.2 655.4L205.2 654.3L205.9 653.3L207.1 652.4L208.9 651.6L217.9 648.3L220.1 647.6L222.7 647.2L225.5 647.0L228.4 647.0L231.1 647.2L233.7 647.6L235.9 648.3Z" fill="#2E5A52" stroke="#16150F" stroke-width="1.1"/><path d="M313.0 664.7L311.9 667.4L311.9 689.1L313.0 686.3Z" fill="#2e5a52" stroke="#2e5a52" stroke-width=".7"/><path d="M208.1 667.4L207.0 664.7L207.0 686.3L208.1 689.1Z" fill="#356660" stroke="#356660" stroke-width=".7"/><path d="M311.9 667.4L309.8 670.0L309.8 691.7L311.9 689.1Z" fill="#2e5a52" stroke="#2e5a52" stroke-width=".7"/><path d="M210.2 670.0L208.1 667.4L208.1 689.1L210.2 691.7Z" fill="#356660" stroke="#356660" stroke-width=".7"/><path d="M309.8 670.0L306.7 672.6L306.7 694.2L309.8 691.7Z" fill="#2e5a52" stroke="#2e5a52" stroke-width=".7"/><path d="M213.3 672.6L210.2 670.0L210.2 691.7L213.3 694.2Z" fill="#356660" stroke="#356660" stroke-width=".7"/><path d="M306.7 672.6L302.6 674.9L302.6 696.5L306.7 694.2Z" fill="#2e5a52" stroke="#2e5a52" stroke-width=".7"/><path d="M217.4 674.9L213.3 672.6L213.3 694.2L217.4 696.5Z" fill="#356660" stroke="#356660" stroke-width=".7"/><path d="M302.6 674.9L297.6 677.0L297.6 698.6L302.6 696.5Z" fill="#2e5a52" stroke="#2e5a52" stroke-width=".7"/><path d="M222.4 677.0L217.4 674.9L217.4 696.5L222.4 698.6Z" fill="#356660" stroke="#356660" stroke-width=".7"/><path d="M297.6 677.0L291.9 678.8L291.9 700.4L297.6 698.6Z" fill="#2e5a53" stroke="#2e5a53" stroke-width=".7"/><path d="M228.1 678.8L222.4 677.0L222.4 698.6L228.1 700.4Z" fill="#35665f" stroke="#35665f" stroke-width=".7"/><path d="M291.9 678.8L285.5 680.3L285.5 701.9L291.9 700.4Z" fill="#2f5b54" stroke="#2f5b54" stroke-width=".7"/><path d="M234.5 680.3L228.1 678.8L228.1 700.4L234.5 701.9Z" fill="#34655e" stroke="#34655e" stroke-width=".7"/><path d="M285.5 680.3L278.6 681.4L278.6 703.1L285.5 701.9Z" fill="#2f5c55" stroke="#2f5c55" stroke-width=".7"/><path d="M241.4 681.4L234.5 680.3L234.5 701.9L241.4 703.1Z" fill="#34645d" stroke="#34645d" stroke-width=".7"/><path d="M278.6 681.4L271.3 682.2L271.3 703.8L278.6 703.1Z" fill="#305e56" stroke="#305e56" stroke-width=".7"/><path d="M248.7 682.2L241.4 681.4L241.4 703.1L248.7 703.8Z" fill="#33625c" stroke="#33625c" stroke-width=".7"/><path d="M271.3 682.2L263.8 682.6L263.8 704.2L271.3 703.8Z" fill="#315f58" stroke="#315f58" stroke-width=".7"/><path d="M256.2 682.6L248.7 682.2L248.7 703.8L256.2 704.2Z" fill="#32615a" stroke="#32615a" stroke-width=".7"/><path d="M263.8 682.6L256.2 682.6L256.2 704.2L263.8 704.2Z" fill="#326059" stroke="#326059" stroke-width=".7"/><path d="M297.6 698.6L291.9 700.4L285.5 701.9L278.6 703.1L271.3 703.8L263.8 704.2L256.2 704.2L248.7 703.8L241.4 703.1L234.5 701.9L228.1 700.4L222.4 698.6L217.4 696.5L213.3 694.2L210.2 691.7L208.1 689.1L207.0 686.3" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M297.6 698.6L297.6 677.0" stroke="#16150F" stroke-width="1.1"/><path d="M207.0 686.3L207.0 664.7" stroke="#16150F" stroke-width="1.1"/><path d="M313.0 686.3L311.9 689.1L309.8 691.7L306.7 694.2L302.6 696.5L297.6 698.6L291.9 700.4L285.5 701.9L278.6 703.1L271.3 703.8L263.8 704.2L256.2 704.2L248.7 703.8L241.4 703.1L234.5 701.9L228.1 700.4L222.4 698.6L217.4 696.5L213.3 694.2L210.2 691.7L208.1 689.1L207.0 686.3" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M313.0 686.3L313.0 664.7" stroke="#16150F" stroke-width="1.1"/><path d="M207.0 686.3L207.0 664.7" stroke="#16150F" stroke-width="1.1"/><path d="M297.6 677.0L291.9 678.8L285.5 680.3L278.6 681.4L271.3 682.2L263.8 682.6L256.2 682.6L248.7 682.2L241.4 681.4L234.5 680.3L228.1 678.8L222.4 677.0L217.4 674.9L213.3 672.6L210.2 670.0L208.1 667.4L207.0 664.7L207.0 661.9L208.1 659.2L210.2 656.5L213.3 654.0L217.4 651.7L222.4 649.6L228.1 647.8L234.5 646.3L241.4 645.2L248.7 644.4L256.2 644.0L263.8 644.0L271.3 644.4L278.6 645.2L285.5 646.3L291.9 647.8L297.6 649.6L302.6 651.7L306.7 654.0L309.8 656.5L311.9 659.2L313.0 661.9L313.0 664.7L311.9 667.4L309.8 670.0L306.7 672.6L302.6 674.9Z" fill="#3E7268" fill-rule="evenodd" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M282.6 671.5L279.1 672.6L275.3 673.5L271.1 674.2L266.8 674.6L262.3 674.9L257.7 674.9L253.2 674.6L248.9 674.2L244.7 673.5L240.9 672.6L237.4 671.5L234.5 670.2L232.0 668.8L230.1 667.3L228.8 665.8L228.2 664.1L228.2 662.5L228.8 660.8L230.1 659.2L232.0 657.7L234.5 656.3L237.4 655.1L240.9 654.0L244.7 653.1L248.9 652.4L253.2 651.9L257.7 651.7L262.3 651.7L266.8 651.9L271.1 652.4L275.3 653.1L279.1 654.0L282.6 655.1L285.5 656.3L288.0 657.7L289.9 659.2L291.2 660.8L291.8 662.5L291.8 664.1L291.2 665.8L289.9 667.3L288.0 668.8L285.5 670.2Z" fill="#356660" stroke="#16150F" stroke-width="1"/></g><g class="ly" style="--d: -186px"><path d="M431.6 504.0L429.4 507.4L429.4 536.0L431.6 532.6Z" fill="#5fbf95" stroke="#5fbf95" stroke-width=".7"/><path d="M429.4 507.4L425.3 510.5L425.3 539.1L429.4 536.0Z" fill="#5fbf95" stroke="#5fbf95" stroke-width=".7"/><path d="M425.3 510.5L419.4 513.2L419.4 541.8L425.3 539.1Z" fill="#5fbf95" stroke="#5fbf95" stroke-width=".7"/><path d="M90.6 535.8L88.4 532.5L88.4 561.0L90.6 564.4Z" fill="#72d0a6" stroke="#72d0a6" stroke-width=".7"/><path d="M94.7 539.0L90.6 535.8L90.6 564.4L94.7 567.5Z" fill="#72d0a6" stroke="#72d0a6" stroke-width=".7"/><path d="M100.6 541.7L94.7 539.0L94.7 567.5L100.6 570.2Z" fill="#72d0a6" stroke="#72d0a6" stroke-width=".7"/><path d="M419.4 513.2L251.0 574.5L251.0 603.1L419.4 541.8Z" fill="#5fbf95" stroke="#5fbf95" stroke-width=".7"/><path d="M190.8 574.5L100.6 541.7L100.6 570.2L190.8 603.1Z" fill="#72d0a6" stroke="#72d0a6" stroke-width=".7"/><path d="M251.0 574.5L243.5 576.7L243.5 605.2L251.0 603.1Z" fill="#60c096" stroke="#60c096" stroke-width=".7"/><path d="M198.3 576.7L190.8 574.5L190.8 603.1L198.3 605.2Z" fill="#71cfa5" stroke="#71cfa5" stroke-width=".7"/><path d="M243.5 576.7L235.0 578.2L235.0 606.7L243.5 605.2Z" fill="#63c298" stroke="#63c298" stroke-width=".7"/><path d="M206.9 578.2L198.3 576.7L198.3 605.2L206.9 606.7Z" fill="#6ecda3" stroke="#6ecda3" stroke-width=".7"/><path d="M235.0 578.2L225.7 578.9L225.7 607.5L235.0 606.7Z" fill="#66c59b" stroke="#66c59b" stroke-width=".7"/><path d="M216.1 578.9L206.9 578.2L206.9 606.7L216.1 607.5Z" fill="#6bcaa0" stroke="#6bcaa0" stroke-width=".7"/><path d="M225.7 578.9L216.1 578.9L216.1 607.5L225.7 607.5Z" fill="#68c89e" stroke="#68c89e" stroke-width=".7"/><path d="M431.6 532.6L429.4 536.0L425.3 539.1L419.4 541.8L251.0 603.1L243.5 605.2L235.0 606.7L225.7 607.5L216.1 607.5L206.9 606.7L198.3 605.2L190.8 603.1L100.6 570.2L94.7 567.5L90.6 564.4L88.4 561.0" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M431.6 532.6L431.6 504.0" stroke="#16150F" stroke-width="1.1"/><path d="M88.4 561.0L88.4 532.5" stroke="#16150F" stroke-width="1.1"/><path d="M431.6 532.6L429.4 536.0L425.3 539.1L419.4 541.8L251.0 603.1L243.5 605.2L235.0 606.7L225.7 607.5L216.1 607.5L206.9 606.7L198.3 605.2L190.8 603.1L100.6 570.2L94.7 567.5L90.6 564.4L88.4 561.0" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M431.6 532.6L431.6 504.0" stroke="#16150F" stroke-width="1.1"/><path d="M88.4 561.0L88.4 532.5" stroke="#16150F" stroke-width="1.1"/><path d="M131.9 571.7L159.6 581.8L159.6 572.7L131.9 562.7Z" fill="#1C1B14" stroke="#1C1B14" stroke-width="2.6" stroke-linejoin="round"/><path d="M419.4 491.3L425.3 494.0L429.4 497.2L431.6 500.5L431.6 504.0L429.4 507.4L425.3 510.5L419.4 513.2L251.0 574.5L243.5 576.7L235.0 578.2L225.7 578.9L216.1 578.9L206.9 578.2L198.3 576.7L190.8 574.5L100.6 541.7L94.7 539.0L90.6 535.8L88.4 532.5L88.4 529.0L90.6 525.6L94.7 522.5L100.6 519.8L269.0 458.5L276.5 456.3L285.0 454.8L294.3 454.1L303.9 454.1L313.1 454.8L321.7 456.3L329.2 458.5ZM413.4 494.6L417.5 496.5L420.4 498.7L421.9 501.1L421.9 503.5L420.4 505.8L417.5 508.0L413.4 509.9L242.0 572.3L236.7 573.8L230.7 574.9L224.2 575.4L217.6 575.4L211.1 574.9L205.1 573.8L199.9 572.3L106.6 538.4L102.5 536.5L99.6 534.3L98.1 531.9L98.1 529.5L99.6 527.1L102.5 525.0L106.6 523.1L278.0 460.7L283.3 459.2L289.3 458.1L295.8 457.6L302.4 457.6L308.9 458.1L314.9 459.2L320.1 460.7Z" fill="#8BE3BC" fill-rule="evenodd" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><clipPath id="xo1"><path d="M413.4 494.6L417.5 496.5L420.4 498.7L421.9 501.1L421.9 503.5L420.4 505.8L417.5 508.0L413.4 509.9L242.0 572.3L236.7 573.8L230.7 574.9L224.2 575.4L217.6 575.4L211.1 574.9L205.1 573.8L199.9 572.3L106.6 538.4L102.5 536.5L99.6 534.3L98.1 531.9L98.1 529.5L99.6 527.1L102.5 525.0L106.6 523.1L278.0 460.7L283.3 459.2L289.3 458.1L295.8 457.6L302.4 457.6L308.9 458.1L314.9 459.2L320.1 460.7Z"/></clipPath><g clip-path="url(#xo1)"><path d="M413.4 515.7L417.5 517.6L420.4 519.7L421.9 522.1L421.9 524.5L420.4 526.9L417.5 529.1L413.4 531.0L242.0 593.4L236.7 594.9L230.7 595.9L224.2 596.5L217.6 596.5L211.1 595.9L205.1 594.9L199.9 593.4L106.6 559.4L102.5 557.5L99.6 555.4L98.1 553.0L98.1 550.6L99.6 548.2L102.5 546.0L106.6 544.1L278.0 481.7L283.3 480.2L289.3 479.2L295.8 478.6L302.4 478.6L308.9 479.2L314.9 480.2L320.1 481.7Z" fill="#6CC9A0"/><path d="M295.8 457.6L302.4 457.6L302.4 478.6L295.8 478.6Z" fill="#55ae88" stroke="#55ae88" stroke-width=".7"/><path d="M289.3 458.1L295.8 457.6L295.8 478.6L289.3 479.2Z" fill="#57b08a" stroke="#57b08a" stroke-width=".7"/><path d="M302.4 457.6L308.9 458.1L308.9 479.2L302.4 478.6Z" fill="#53ac86" stroke="#53ac86" stroke-width=".7"/><path d="M308.9 458.1L314.9 459.2L314.9 480.2L308.9 479.2Z" fill="#51aa84" stroke="#51aa84" stroke-width=".7"/><path d="M283.3 459.2L289.3 458.1L289.3 479.2L283.3 480.2Z" fill="#59b28c" stroke="#59b28c" stroke-width=".7"/><path d="M314.9 459.2L320.1 460.7L320.1 481.7L314.9 480.2Z" fill="#50a983" stroke="#50a983" stroke-width=".7"/><path d="M278.0 460.7L283.3 459.2L283.3 480.2L278.0 481.7Z" fill="#5ab38d" stroke="#5ab38d" stroke-width=".7"/><path d="M320.1 460.7L413.4 494.6L413.4 515.7L320.1 481.7Z" fill="#4fa882" stroke="#4fa882" stroke-width=".7"/><path d="M106.6 523.1L278.0 460.7L278.0 481.7L106.6 544.1Z" fill="#5bb48e" stroke="#5bb48e" stroke-width=".7"/><path d="M413.4 494.6L417.5 496.5L417.5 517.6L413.4 515.7Z" fill="#4fa882" stroke="#4fa882" stroke-width=".7"/><path d="M417.5 496.5L420.4 498.7L420.4 519.7L417.5 517.6Z" fill="#4fa882" stroke="#4fa882" stroke-width=".7"/><path d="M420.4 498.7L421.9 501.1L421.9 522.1L420.4 519.7Z" fill="#4fa882" stroke="#4fa882" stroke-width=".7"/><path d="M102.5 525.0L106.6 523.1L106.6 544.1L102.5 546.0Z" fill="#5bb48e" stroke="#5bb48e" stroke-width=".7"/><path d="M99.6 527.1L102.5 525.0L102.5 546.0L99.6 548.2Z" fill="#5bb48e" stroke="#5bb48e" stroke-width=".7"/><path d="M98.1 529.5L99.6 527.1L99.6 548.2L98.1 550.6Z" fill="#5bb48e" stroke="#5bb48e" stroke-width=".7"/><path d="M134.2 554.0L140.3 556.2L140.3 559.2L134.2 557.1Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M140.3 556.2L141.9 557.0L141.9 560.0L140.3 559.2Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M141.9 557.0L143.4 557.7L143.4 560.8L141.9 560.0Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M143.4 557.7L144.5 558.6L144.5 561.6L143.4 560.8Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M144.5 558.6L145.3 559.5L145.3 562.5L144.5 561.6Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M145.3 559.5L145.8 560.4L145.8 563.4L145.3 562.5Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M145.8 560.4L145.9 561.4L145.9 564.4L145.8 563.4Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M144.7 564.3L144.7 564.8L144.7 567.8L144.7 567.3Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M144.7 564.8L145.0 565.4L145.0 568.4L144.7 567.8Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M145.0 565.4L145.4 565.9L145.4 568.9L145.0 568.4Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M145.4 565.9L146.1 566.4L146.1 569.4L145.4 568.9Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M146.1 566.4L146.9 566.8L146.9 569.8L146.1 569.4Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M146.9 566.8L147.9 567.2L147.9 570.2L146.9 569.8Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M147.9 567.2L182.2 579.7L182.2 582.7L147.9 570.2Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M217.8 575.4L217.9 574.8L217.9 577.9L217.8 578.5Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M217.3 576.0L217.8 575.4L217.8 578.5L217.3 579.0Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M216.5 576.6L217.3 576.0L217.3 579.0L216.5 579.6Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M215.4 577.0L216.5 576.6L216.5 579.6L215.4 580.1Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M208.3 579.6L215.4 577.0L215.4 580.1L208.3 582.6Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M207.6 579.9L208.3 579.6L208.3 582.6L207.6 582.9Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M182.2 579.7L183.4 580.1L183.4 583.1L182.2 582.7Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M206.8 580.1L207.6 579.9L207.6 582.9L206.8 583.1Z" fill="#404d25" stroke="#404d25" stroke-width=".7"/><path d="M205.9 580.2L206.8 580.1L206.8 583.1L205.9 583.2Z" fill="#404c25" stroke="#404c25" stroke-width=".7"/><path d="M183.4 580.1L184.6 580.4L184.6 583.4L183.4 583.1Z" fill="#3a4620" stroke="#3a4620" stroke-width=".7"/><path d="M205.0 580.4L205.9 580.2L205.9 583.2L205.0 583.4Z" fill="#3f4c24" stroke="#3f4c24" stroke-width=".7"/><path d="M204.1 580.5L205.0 580.4L205.0 583.4L204.1 583.5Z" fill="#3f4b24" stroke="#3f4b24" stroke-width=".7"/><path d="M198.2 580.4L199.2 580.4L199.2 583.5L198.2 583.5Z" fill="#3d4a23" stroke="#3d4a23" stroke-width=".7"/><path d="M199.2 580.4L200.2 580.5L200.2 583.5L199.2 583.5Z" fill="#3d4922" stroke="#3d4922" stroke-width=".7"/><path d="M197.2 580.5L198.2 580.4L198.2 583.5L197.2 583.5Z" fill="#3d4a23" stroke="#3d4a23" stroke-width=".7"/><path d="M196.2 580.5L197.2 580.5L197.2 583.5L196.2 583.5Z" fill="#3e4a23" stroke="#3e4a23" stroke-width=".7"/><path d="M200.2 580.5L201.2 580.5L201.2 583.5L200.2 583.5Z" fill="#3c4922" stroke="#3c4922" stroke-width=".7"/><path d="M203.2 580.5L204.1 580.5L204.1 583.5L203.2 583.5Z" fill="#3e4b23" stroke="#3e4b23" stroke-width=".7"/><path d="M184.6 580.4L185.9 580.6L185.9 583.6L184.6 583.4Z" fill="#3a4720" stroke="#3a4720" stroke-width=".7"/><path d="M201.2 580.5L202.2 580.5L202.2 583.5L201.2 583.5Z" fill="#3d4922" stroke="#3d4922" stroke-width=".7"/><path d="M202.2 580.5L203.2 580.5L203.2 583.5L202.2 583.5Z" fill="#3d4a23" stroke="#3d4a23" stroke-width=".7"/><path d="M195.2 580.6L196.2 580.5L196.2 583.5L195.2 583.6Z" fill="#3e4b24" stroke="#3e4b24" stroke-width=".7"/><path d="M194.2 580.7L195.2 580.6L195.2 583.6L194.2 583.7Z" fill="#3e4b24" stroke="#3e4b24" stroke-width=".7"/><path d="M193.2 580.7L194.2 580.7L194.2 583.7L193.2 583.7Z" fill="#3e4b24" stroke="#3e4b24" stroke-width=".7"/><path d="M185.9 580.6L187.3 580.8L187.3 583.8L185.9 583.6Z" fill="#3b4821" stroke="#3b4821" stroke-width=".7"/><path d="M191.7 580.9L193.2 580.7L193.2 583.7L191.7 583.9Z" fill="#3e4b24" stroke="#3e4b24" stroke-width=".7"/><path d="M187.3 580.8L188.8 580.9L188.8 583.9L187.3 583.8Z" fill="#3c4822" stroke="#3c4822" stroke-width=".7"/><path d="M190.3 580.9L191.7 580.9L191.7 583.9L190.3 583.9Z" fill="#3d4a23" stroke="#3d4a23" stroke-width=".7"/><path d="M188.8 580.9L190.3 580.9L190.3 583.9L188.8 583.9Z" fill="#3d4922" stroke="#3d4922" stroke-width=".7"/><path d="M134.2 557.1L140.3 559.2L141.9 560.0L143.4 560.8L144.5 561.6L145.3 562.5L145.8 563.4L145.9 564.4" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M134.2 557.1L134.2 554.0" stroke="#16150F" stroke-width="1.1"/><path d="M145.9 564.4L145.9 561.4" stroke="#16150F" stroke-width="1.1"/><path d="M144.7 567.3L144.7 567.8L145.0 568.4L145.4 568.9L146.1 569.4L146.9 569.8L147.9 570.2L182.2 582.7L183.4 583.1L184.6 583.4L185.9 583.6L187.3 583.8L188.8 583.9L190.3 583.9L191.7 583.9L193.2 583.7L194.2 583.7L195.2 583.6L196.2 583.5L197.2 583.5L198.2 583.5L199.2 583.5L200.2 583.5L201.2 583.5L202.2 583.5L203.2 583.5L204.1 583.5L205.0 583.4L205.9 583.2L206.8 583.1L207.6 582.9L208.3 582.6L215.4 580.1L216.5 579.6L217.3 579.0L217.8 578.5L217.9 577.9" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M144.7 567.3L144.7 564.3" stroke="#16150F" stroke-width="1.1"/><path d="M217.9 577.9L217.9 574.8" stroke="#16150F" stroke-width="1.1"/><path d="M134.2 557.1L140.3 559.2L141.9 560.0L143.4 560.8L144.5 561.6L145.3 562.5L145.8 563.4L145.9 564.4" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M134.2 557.1L134.2 554.0" stroke="#16150F" stroke-width="1.1"/><path d="M145.9 564.4L145.9 561.4" stroke="#16150F" stroke-width="1.1"/><path d="M149.3 548.6L134.2 554.0L140.3 556.2L141.9 557.0L143.4 557.7L144.5 558.6L145.3 559.5L145.8 560.4L145.9 561.4L145.7 562.3L145.1 563.2L144.8 563.8L144.7 564.3L144.7 564.8L145.0 565.4L145.4 565.9L146.1 566.4L146.9 566.8L147.9 567.2L182.2 579.7L183.4 580.1L184.6 580.4L185.9 580.6L187.3 580.8L188.8 580.9L190.3 580.9L191.7 580.9L193.2 580.7L194.2 580.7L195.2 580.6L196.2 580.5L197.2 580.5L198.2 580.4L199.2 580.4L200.2 580.5L201.2 580.5L202.2 580.5L203.2 580.5L204.1 580.5L205.0 580.4L205.9 580.2L206.8 580.1L207.6 579.9L208.3 579.6L215.4 577.0L216.5 576.6L217.3 576.0L217.8 575.4L217.9 574.8L217.8 574.2L217.3 573.7L216.5 573.1L215.4 572.7L149.3 548.6Z" fill="#4C5B32" fill-rule="evenodd" stroke="#16150F" stroke-width="0.9" stroke-linejoin="round"/><path d="M179.6 571.4L145.3 558.9L145.3 568.2L179.6 580.7Z" fill="#b9b6a0" stroke="#b9b6a0" stroke-width=".7"/><path d="M207.8 561.1L179.6 571.4L179.6 580.7L207.8 570.4Z" fill="#c9c6b0" stroke="#c9c6b0" stroke-width=".7"/><path d="M207.8 570.4L179.6 580.7L145.3 568.2" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M207.8 570.4L207.8 561.1" stroke="#16150F" stroke-width="1.1"/><path d="M145.3 568.2L145.3 558.9" stroke="#16150F" stroke-width="1.1"/><path d="M207.8 570.4L179.6 580.7L145.3 568.2" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M207.8 570.4L207.8 561.1" stroke="#16150F" stroke-width="1.1"/><path d="M145.3 568.2L145.3 558.9" stroke="#16150F" stroke-width="1.1"/><path d="M173.5 548.6L207.8 561.1L179.6 571.4L145.3 558.9Z" fill="#D9D6C4" fill-rule="evenodd" stroke="#16150F" stroke-width="0.9" stroke-linejoin="round"/></g></g><g class="ly" style="--d: -87px"><path d="M399.9 407.5L399.3 408.4L399.3 424.9L399.9 424.1Z" fill="#c9c6b4" stroke="#c9c6b4" stroke-width=".7"/><path d="M399.3 408.4L398.3 409.2L398.3 425.7L399.3 424.9Z" fill="#c9c6b4" stroke="#c9c6b4" stroke-width=".7"/><path d="M398.3 409.2L396.8 409.8L396.8 426.4L398.3 425.7Z" fill="#c9c6b4" stroke="#c9c6b4" stroke-width=".7"/><path d="M150.7 423.7L150.2 422.9L150.2 439.4L150.7 440.3Z" fill="#b4b19e" stroke="#b4b19e" stroke-width=".7"/><path d="M151.8 424.5L150.7 423.7L150.7 440.3L151.8 441.0Z" fill="#b4b19e" stroke="#b4b19e" stroke-width=".7"/><path d="M153.3 425.2L151.8 424.5L151.8 441.0L153.3 441.7Z" fill="#b4b19e" stroke="#b4b19e" stroke-width=".7"/><path d="M396.8 409.8L261.5 459.1L261.5 475.6L396.8 426.4Z" fill="#c9c6b4" stroke="#c9c6b4" stroke-width=".7"/><path d="M246.5 459.1L153.3 425.2L153.3 441.7L246.5 475.6Z" fill="#b4b19e" stroke="#b4b19e" stroke-width=".7"/><path d="M261.5 459.1L259.6 459.6L259.6 476.2L261.5 475.6Z" fill="#c8c5b3" stroke="#c8c5b3" stroke-width=".7"/><path d="M248.3 459.6L246.5 459.1L246.5 475.6L248.3 476.2Z" fill="#b5b29f" stroke="#b5b29f" stroke-width=".7"/><path d="M250.5 460.0L248.3 459.6L248.3 476.2L250.5 476.6Z" fill="#b8b5a2" stroke="#b8b5a2" stroke-width=".7"/><path d="M259.6 459.6L257.5 460.0L257.5 476.6L259.6 476.2Z" fill="#c5c2b0" stroke="#c5c2b0" stroke-width=".7"/><path d="M257.5 460.0L255.2 460.2L255.2 476.7L257.5 476.6Z" fill="#c2bfac" stroke="#c2bfac" stroke-width=".7"/><path d="M252.8 460.2L250.5 460.0L250.5 476.6L252.8 476.7Z" fill="#bbb8a6" stroke="#bbb8a6" stroke-width=".7"/><path d="M255.2 460.2L252.8 460.2L252.8 476.7L255.2 476.7Z" fill="#bebca9" stroke="#bebca9" stroke-width=".7"/><path d="M399.9 424.1L399.3 424.9L398.3 425.7L396.8 426.4L261.5 475.6L259.6 476.2L257.5 476.6L255.2 476.7L252.8 476.7L250.5 476.6L248.3 476.2L246.5 475.6L153.3 441.7L151.8 441.0L150.7 440.3L150.2 439.4" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M399.9 424.1L399.9 407.5" stroke="#16150F" stroke-width="1.1"/><path d="M150.2 439.4L150.2 422.9" stroke="#16150F" stroke-width="1.1"/><path d="M399.9 424.1L399.3 424.9L398.3 425.7L396.8 426.4L261.5 475.6L259.6 476.2L257.5 476.6L255.2 476.7L252.8 476.7L250.5 476.6L248.3 476.2L246.5 475.6L153.3 441.7L151.8 441.0L150.7 440.3L150.2 439.4" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M399.9 424.1L399.9 407.5" stroke="#16150F" stroke-width="1.1"/><path d="M150.2 439.4L150.2 422.9" stroke="#16150F" stroke-width="1.1"/><path d="M396.8 404.4L398.3 405.0L399.3 405.8L399.9 406.7L399.9 407.5L399.3 408.4L398.3 409.2L396.8 409.8L261.5 459.1L259.6 459.6L257.5 460.0L255.2 460.2L252.8 460.2L250.5 460.0L248.3 459.6L246.5 459.1L153.3 425.2L151.8 424.5L150.7 423.7L150.2 422.9L150.2 422.0L150.7 421.2L151.8 420.4L153.3 419.7L288.6 370.4L290.4 369.9L292.6 369.5L294.9 369.3L297.3 369.3L299.6 369.5L301.7 369.9L303.6 370.4Z" fill="#E4E1D2" fill-rule="evenodd" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M163.8 415.9L272.0 455.3L254.0 461.8L145.7 422.4Z" fill="#F4A81D" stroke="#16150F" stroke-width="1"/><path d="M190.8 441.9Q186.8 457.9 145.7 449.5" fill="none" stroke="#C9401F" stroke-width="2.2" stroke-linecap="round"/><path d="M199.9 445.1Q195.9 461.1 154.8 452.8" fill="none" stroke="#1C1B14" stroke-width="2.2" stroke-linecap="round"/><path d="M150.2 453.6L130.7 446.5L130.7 454.0L150.2 461.1Z" fill="#c9c6b0" stroke="#c9c6b0" stroke-width=".7"/><path d="M160.8 449.8L150.2 453.6L150.2 461.1L160.8 457.3Z" fill="#d9d6c4" stroke="#d9d6c4" stroke-width=".7"/><path d="M160.8 457.3L150.2 461.1L130.7 454.0" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M160.8 457.3L160.8 449.8" stroke="#16150F" stroke-width="1.1"/><path d="M130.7 454.0L130.7 446.5" stroke="#16150F" stroke-width="1.1"/><path d="M160.8 457.3L150.2 461.1L130.7 454.0" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M160.8 457.3L160.8 449.8" stroke="#16150F" stroke-width="1.1"/><path d="M130.7 454.0L130.7 446.5" stroke="#16150F" stroke-width="1.1"/><path d="M141.2 442.7L160.8 449.8L150.2 453.6L130.7 446.5Z" fill="#F1ECD9" fill-rule="evenodd" stroke="#16150F" stroke-width="0.9" stroke-linejoin="round"/></g><g class="ly" style="--d: 0px"><path d="M308.4 274.2L308.7 273.4L308.7 278.2L308.4 279.0Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M307.9 276.1L308.4 274.2L308.4 279.0L307.9 280.9Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M274.0 277.1L274.1 277.6L274.1 282.4L274.0 281.9Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M274.1 277.6L274.4 278.1L274.4 282.9L274.1 282.4Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M274.4 278.1L275.0 279.1L275.0 283.9L274.4 282.9Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M275.0 279.1L275.3 280.0L275.3 284.8L275.0 283.9Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M247.9 294.5L247.9 295.0L247.9 299.8L247.9 299.3Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M247.9 295.0L248.3 295.4L248.3 300.3L247.9 299.8Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M248.3 295.4L248.9 295.9L248.9 300.7L248.3 300.3Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M248.9 295.9L249.4 296.3L249.4 301.2L248.9 300.7Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M249.4 296.3L249.7 296.8L249.7 301.6L249.4 301.2Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M249.7 296.8L249.8 297.3L249.8 302.1L249.7 301.6Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M381.2 299.5L381.3 299.0L381.3 303.8L381.2 304.3Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M380.9 300.0L381.2 299.5L381.2 304.3L380.9 304.8Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M380.1 301.9L380.9 300.0L380.9 304.8L380.1 306.7Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M417.1 314.0L417.2 313.3L417.2 318.1L417.1 318.8Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M416.7 314.6L417.1 314.0L417.1 318.8L416.7 319.4Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M416.2 315.3L416.7 314.6L416.7 319.4L416.2 320.1Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M415.4 315.9L416.2 315.3L416.2 320.1L415.4 320.7Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M414.5 316.5L415.4 315.9L415.4 320.7L414.5 321.3Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M413.4 317.0L414.5 316.5L414.5 321.3L413.4 321.8Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M412.2 317.5L413.4 317.0L413.4 321.8L412.2 322.3Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M404.0 320.5L412.2 317.5L412.2 322.3L404.0 325.3Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M402.9 320.8L404.0 320.5L404.0 325.3L402.9 325.6Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M401.8 321.1L402.9 320.8L402.9 325.6L401.8 325.9Z" fill="#404d25" stroke="#404d25" stroke-width=".7"/><path d="M385.5 321.2L388.2 321.1L388.2 325.9L385.5 326.0Z" fill="#3d4a23" stroke="#3d4a23" stroke-width=".7"/><path d="M388.2 321.1L390.9 321.2L390.9 326.0L388.2 325.9Z" fill="#3c4922" stroke="#3c4922" stroke-width=".7"/><path d="M400.5 321.3L401.8 321.1L401.8 325.9L400.5 326.1Z" fill="#3f4c25" stroke="#3f4c25" stroke-width=".7"/><path d="M383.0 321.4L385.5 321.2L385.5 326.0L383.0 326.2Z" fill="#3e4b23" stroke="#3e4b23" stroke-width=".7"/><path d="M390.9 321.2L393.5 321.4L393.5 326.3L390.9 326.0Z" fill="#3c4821" stroke="#3c4821" stroke-width=".7"/><path d="M399.1 321.5L400.5 321.3L400.5 326.1L399.1 326.3Z" fill="#3f4c24" stroke="#3f4c24" stroke-width=".7"/><path d="M393.5 321.4L394.8 321.5L394.8 326.4L393.5 326.3Z" fill="#3c4821" stroke="#3c4821" stroke-width=".7"/><path d="M380.4 321.7L383.0 321.4L383.0 326.2L380.4 326.5Z" fill="#3f4b24" stroke="#3f4b24" stroke-width=".7"/><path d="M397.7 321.6L399.1 321.5L399.1 326.3L397.7 326.4Z" fill="#3e4b23" stroke="#3e4b23" stroke-width=".7"/><path d="M394.8 321.5L396.3 321.6L396.3 326.4L394.8 326.4Z" fill="#3d4922" stroke="#3d4922" stroke-width=".7"/><path d="M396.3 321.6L397.7 321.6L397.7 326.4L396.3 326.4Z" fill="#3d4a23" stroke="#3d4a23" stroke-width=".7"/><path d="M378.0 322.1L380.4 321.7L380.4 326.5L378.0 326.9Z" fill="#404c25" stroke="#404c25" stroke-width=".7"/><path d="M375.8 322.6L378.0 322.1L378.0 326.9L375.8 327.4Z" fill="#404d25" stroke="#404d25" stroke-width=".7"/><path d="M373.8 323.2L375.8 322.6L375.8 327.4L373.8 328.1Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M354.7 330.2L373.8 323.2L373.8 328.1L354.7 335.0Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M353.6 330.5L354.7 330.2L354.7 335.0L353.6 335.3Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M339.4 330.4L340.7 330.4L340.7 335.2L339.4 335.2Z" fill="#3d4a23" stroke="#3d4a23" stroke-width=".7"/><path d="M340.7 330.4L342.1 330.4L342.1 335.2L340.7 335.2Z" fill="#3d4922" stroke="#3d4922" stroke-width=".7"/><path d="M338.0 330.5L339.4 330.4L339.4 335.2L338.0 335.3Z" fill="#3e4b24" stroke="#3e4b24" stroke-width=".7"/><path d="M342.1 330.4L343.4 330.6L343.4 335.4L342.1 335.2Z" fill="#3c4821" stroke="#3c4821" stroke-width=".7"/><path d="M336.8 330.7L338.0 330.5L338.0 335.3L336.8 335.5Z" fill="#3f4c24" stroke="#3f4c24" stroke-width=".7"/><path d="M343.4 330.6L344.6 330.8L344.6 335.6L343.4 335.4Z" fill="#3b4721" stroke="#3b4721" stroke-width=".7"/><path d="M352.5 330.8L353.6 330.5L353.6 335.3L352.5 335.6Z" fill="#404d25" stroke="#404d25" stroke-width=".7"/><path d="M335.6 331.0L336.8 330.7L336.8 335.5L335.6 335.8Z" fill="#404d25" stroke="#404d25" stroke-width=".7"/><path d="M344.6 330.8L345.9 330.9L345.9 335.8L344.6 335.6Z" fill="#3b4720" stroke="#3b4720" stroke-width=".7"/><path d="M351.2 331.0L352.5 330.8L352.5 335.6L351.2 335.8Z" fill="#3f4c24" stroke="#3f4c24" stroke-width=".7"/><path d="M345.9 330.9L347.2 331.1L347.2 335.9L345.9 335.8Z" fill="#3c4821" stroke="#3c4821" stroke-width=".7"/><path d="M349.9 331.1L351.2 331.0L351.2 335.8L349.9 335.9Z" fill="#3e4b24" stroke="#3e4b24" stroke-width=".7"/><path d="M347.2 331.1L348.5 331.1L348.5 335.9L347.2 335.9Z" fill="#3d4922" stroke="#3d4922" stroke-width=".7"/><path d="M348.5 331.1L349.9 331.1L349.9 335.9L348.5 335.9Z" fill="#3d4a23" stroke="#3d4a23" stroke-width=".7"/><path d="M334.6 331.3L335.6 331.0L335.6 335.8L334.6 336.1Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M102.8 340.0L103.4 341.8L103.4 346.7L102.8 344.8Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M272.6 353.8L334.6 331.3L334.6 336.1L272.6 358.6Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M103.4 341.8L106.2 343.4L106.2 348.2L103.4 346.7Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M106.2 343.4L110.7 344.3L110.7 349.1L106.2 348.2Z" fill="#3a4620" stroke="#3a4620" stroke-width=".7"/><path d="M115.8 344.3L120.9 344.1L120.9 348.9L115.8 349.1Z" fill="#3e4a23" stroke="#3e4a23" stroke-width=".7"/><path d="M110.7 344.3L115.8 344.3L115.8 349.1L110.7 349.1Z" fill="#3d4922" stroke="#3d4922" stroke-width=".7"/><path d="M120.9 344.1L125.9 344.4L125.9 349.3L120.9 348.9Z" fill="#3c4822" stroke="#3c4822" stroke-width=".7"/><path d="M125.9 344.4L130.6 345.2L130.6 350.0L125.9 349.3Z" fill="#3b4720" stroke="#3b4720" stroke-width=".7"/><path d="M130.6 345.2L134.6 346.4L134.6 351.2L130.6 350.0Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M134.6 346.4L137.6 347.9L137.6 352.7L134.6 351.2Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M137.6 347.9L139.4 349.7L139.4 354.5L137.6 352.7Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M139.4 349.7L139.9 351.5L139.9 356.3L139.4 354.5Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M271.8 354.2L272.6 353.8L272.6 358.6L271.8 359.0Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M271.0 354.6L271.8 354.2L271.8 359.0L271.0 359.4Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M138.7 354.4L138.7 354.9L138.7 359.7L138.7 359.2Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M270.6 355.1L271.0 354.6L271.0 359.4L270.6 359.9Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M138.7 354.9L139.0 355.4L139.0 360.2L138.7 359.7Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M270.3 355.6L270.6 355.1L270.6 359.9L270.3 360.4Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M139.0 355.4L139.4 355.9L139.4 360.7L139.0 360.2Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M270.2 356.1L270.3 355.6L270.3 360.4L270.2 360.9Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M139.4 355.9L140.1 356.4L140.1 361.2L139.4 360.7Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M140.1 356.4L140.8 356.8L140.8 361.6L140.1 361.2Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M140.8 356.8L141.8 357.2L141.8 362.0L140.8 361.6Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M272.1 359.4L272.1 358.9L272.1 363.7L272.1 364.2Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M271.8 359.9L272.1 359.4L272.1 364.2L271.8 364.7Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M271.3 360.3L271.8 359.9L271.8 364.7L271.3 365.2Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M270.6 360.8L271.3 360.3L271.3 365.2L270.6 365.6Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M269.7 361.1L270.6 360.8L270.6 365.6L269.7 366.0Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M141.8 357.2L176.1 369.7L176.1 374.5L141.8 362.0Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M250.5 368.1L269.7 361.1L269.7 366.0L250.5 372.9Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M248.8 368.8L250.5 368.1L250.5 372.9L248.8 373.7Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M247.3 369.6L248.8 368.8L248.8 373.7L247.3 374.5Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M176.1 369.7L177.2 370.1L177.2 374.9L176.1 374.5Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M246.2 370.5L247.3 369.6L247.3 374.5L246.2 375.3Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M177.2 370.1L178.4 370.3L178.4 375.2L177.2 374.9Z" fill="#3a4620" stroke="#3a4620" stroke-width=".7"/><path d="M178.4 370.3L179.7 370.6L179.7 375.4L178.4 375.2Z" fill="#3b4720" stroke="#3b4720" stroke-width=".7"/><path d="M191.8 370.4L196.9 370.6L196.9 375.4L191.8 375.2Z" fill="#3c4922" stroke="#3c4922" stroke-width=".7"/><path d="M186.7 370.7L191.8 370.4L191.8 375.2L186.7 375.5Z" fill="#3e4b23" stroke="#3e4b23" stroke-width=".7"/><path d="M179.7 370.6L181.0 370.7L181.0 375.5L179.7 375.4Z" fill="#3b4721" stroke="#3b4721" stroke-width=".7"/><path d="M185.3 370.8L186.7 370.7L186.7 375.5L185.3 375.6Z" fill="#3e4b24" stroke="#3e4b24" stroke-width=".7"/><path d="M181.0 370.7L182.4 370.8L182.4 375.6L181.0 375.5Z" fill="#3c4822" stroke="#3c4822" stroke-width=".7"/><path d="M183.9 370.8L185.3 370.8L185.3 375.6L183.9 375.7Z" fill="#3d4a23" stroke="#3d4a23" stroke-width=".7"/><path d="M182.4 370.8L183.9 370.8L183.9 375.7L182.4 375.6Z" fill="#3d4922" stroke="#3d4922" stroke-width=".7"/><path d="M196.9 370.6L201.7 371.2L201.7 376.1L196.9 375.4Z" fill="#3b4721" stroke="#3b4721" stroke-width=".7"/><path d="M245.4 371.4L246.2 370.5L246.2 375.3L245.4 376.3Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M201.7 371.2L205.9 372.3L205.9 377.1L201.7 376.1Z" fill="#3a4620" stroke="#3a4620" stroke-width=".7"/><path d="M244.9 372.4L245.4 371.4L245.4 376.3L244.9 377.2Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M244.7 373.4L244.9 372.4L244.9 377.2L244.7 378.2Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M205.9 372.3L209.1 373.8L209.1 378.6L205.9 377.1Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M209.1 373.8L211.2 375.5L211.2 380.3L209.1 378.6Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M211.2 375.5L212.1 377.3L212.1 382.1L211.2 380.3Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M246.0 376.8L246.0 376.3L246.0 381.1L246.0 381.6Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M245.7 377.3L246.0 376.8L246.0 381.6L245.7 382.1Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M245.2 377.8L245.7 377.3L245.7 382.1L245.2 382.6Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M244.6 378.3L245.2 377.8L245.2 382.6L244.6 383.1Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M243.9 378.7L244.6 378.3L244.6 383.1L243.9 383.5Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M242.9 379.1L243.9 378.7L243.9 383.5L242.9 383.9Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M211.3 380.0L211.6 380.9L211.6 385.7L211.3 384.8Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M234.7 382.1L242.9 379.1L242.9 383.9L234.7 386.9Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M211.6 380.9L212.3 381.6L212.3 386.5L211.6 385.7Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M212.3 381.6L213.5 382.4L213.5 387.2L212.3 386.5Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M233.4 382.5L234.7 382.1L234.7 386.9L233.4 387.3Z" fill="#414e26" stroke="#414e26" stroke-width=".7"/><path d="M213.5 382.4L215.0 383.0L215.0 387.8L213.5 387.2Z" fill="#39451f" stroke="#39451f" stroke-width=".7"/><path d="M231.9 382.9L233.4 382.5L233.4 387.3L231.9 387.7Z" fill="#404d25" stroke="#404d25" stroke-width=".7"/><path d="M230.3 383.2L231.9 382.9L231.9 387.7L230.3 388.1Z" fill="#404d25" stroke="#404d25" stroke-width=".7"/><path d="M215.0 383.0L216.9 383.5L216.9 388.3L215.0 387.8Z" fill="#3a4620" stroke="#3a4620" stroke-width=".7"/><path d="M228.6 383.5L230.3 383.2L230.3 388.1L228.6 388.3Z" fill="#3f4c25" stroke="#3f4c25" stroke-width=".7"/><path d="M216.9 383.5L219.0 383.8L219.0 388.6L216.9 388.3Z" fill="#3b4721" stroke="#3b4721" stroke-width=".7"/><path d="M226.8 383.7L228.6 383.5L228.6 388.3L226.8 388.5Z" fill="#3f4b24" stroke="#3f4b24" stroke-width=".7"/><path d="M225.0 383.9L226.8 383.7L226.8 388.5L225.0 388.7Z" fill="#3e4b24" stroke="#3e4b24" stroke-width=".7"/><path d="M219.0 383.8L221.3 383.9L221.3 388.7L219.0 388.6Z" fill="#3c4822" stroke="#3c4822" stroke-width=".7"/><path d="M223.2 383.9L225.0 383.9L225.0 388.7L223.2 388.7Z" fill="#3d4a23" stroke="#3d4a23" stroke-width=".7"/><path d="M221.3 383.9L223.2 383.9L223.2 388.7L221.3 388.7Z" fill="#3d4922" stroke="#3d4922" stroke-width=".7"/><path d="M274.0 281.9L274.1 282.4L274.4 282.9L275.0 283.9L275.3 284.8" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M274.0 281.9L274.0 277.1" stroke="#16150F" stroke-width="1.1"/><path d="M275.3 284.8L275.3 280.0" stroke="#16150F" stroke-width="1.1"/><path d="M247.9 299.3L247.9 299.8L248.3 300.3L248.9 300.7L249.4 301.2L249.7 301.6L249.8 302.1" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M247.9 299.3L247.9 294.5" stroke="#16150F" stroke-width="1.1"/><path d="M249.8 302.1L249.8 297.3" stroke="#16150F" stroke-width="1.1"/><path d="M102.8 344.8L103.4 346.7L106.2 348.2L110.7 349.1L115.8 349.1L120.9 348.9L125.9 349.3L130.6 350.0L134.6 351.2L137.6 352.7L139.4 354.5L139.9 356.3" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M102.8 344.8L102.8 340.0" stroke="#16150F" stroke-width="1.1"/><path d="M139.9 356.3L139.9 351.5" stroke="#16150F" stroke-width="1.1"/><path d="M138.7 359.2L138.7 359.7L139.0 360.2L139.4 360.7L140.1 361.2L140.8 361.6L141.8 362.0L176.1 374.5L177.2 374.9L178.4 375.2L179.7 375.4L181.0 375.5L182.4 375.6L183.9 375.7L185.3 375.6L186.7 375.5L191.8 375.2L196.9 375.4L201.7 376.1L205.9 377.1L209.1 378.6L211.2 380.3L212.1 382.1" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M138.7 359.2L138.7 354.4" stroke="#16150F" stroke-width="1.1"/><path d="M212.1 382.1L212.1 377.3" stroke="#16150F" stroke-width="1.1"/><path d="M211.3 384.8L211.6 385.7L212.3 386.5L213.5 387.2L215.0 387.8L216.9 388.3L219.0 388.6L221.3 388.7L223.2 388.7L225.0 388.7L226.8 388.5L228.6 388.3L230.3 388.1L231.9 387.7L233.4 387.3L234.7 386.9L242.9 383.9L243.9 383.5L244.6 383.1L245.2 382.6L245.7 382.1L246.0 381.6L246.0 381.1" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M211.3 384.8L211.3 380.0" stroke="#16150F" stroke-width="1.1"/><path d="M246.0 381.1L246.0 376.3" stroke="#16150F" stroke-width="1.1"/><path d="M244.7 378.2L244.9 377.2L245.4 376.3L246.2 375.3L247.3 374.5L248.8 373.7L250.5 372.9L269.7 366.0L270.6 365.6L271.3 365.2L271.8 364.7L272.1 364.2L272.1 363.7" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M244.7 378.2L244.7 373.4" stroke="#16150F" stroke-width="1.1"/><path d="M272.1 363.7L272.1 358.9" stroke="#16150F" stroke-width="1.1"/><path d="M270.2 360.9L270.3 360.4L270.6 359.9L271.0 359.4L271.8 359.0L272.6 358.6L334.6 336.1L335.6 335.8L336.8 335.5L338.0 335.3L339.4 335.2L340.7 335.2L342.1 335.2L343.4 335.4L344.6 335.6L345.9 335.8L347.2 335.9L348.5 335.9L349.9 335.9L351.2 335.8L352.5 335.6L353.6 335.3L354.7 335.0L373.8 328.1L375.8 327.4L378.0 326.9L380.4 326.5L383.0 326.2L385.5 326.0L388.2 325.9L390.9 326.0L393.5 326.3L394.8 326.4L396.3 326.4L397.7 326.4L399.1 326.3L400.5 326.1L401.8 325.9L402.9 325.6L404.0 325.3L412.2 322.3L413.4 321.8L414.5 321.3L415.4 320.7L416.2 320.1L416.7 319.4L417.1 318.8L417.2 318.1" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M270.2 360.9L270.2 356.1" stroke="#16150F" stroke-width="1.1"/><path d="M417.2 318.1L417.2 313.3" stroke="#16150F" stroke-width="1.1"/><path d="M380.1 306.7L380.9 304.8L381.2 304.3L381.3 303.8" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M380.1 306.7L380.1 301.9" stroke="#16150F" stroke-width="1.1"/><path d="M381.3 303.8L381.3 299.0" stroke="#16150F" stroke-width="1.1"/><path d="M307.9 280.9L308.4 279.0L308.7 278.2" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M307.9 280.9L307.9 276.1" stroke="#16150F" stroke-width="1.1"/><path d="M308.7 278.2L308.7 273.4" stroke="#16150F" stroke-width="1.1"/><path d="M274.0 281.9L274.1 282.4L274.4 282.9L275.0 283.9L275.3 284.8" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M274.0 281.9L274.0 277.1" stroke="#16150F" stroke-width="1.1"/><path d="M275.3 284.8L275.3 280.0" stroke="#16150F" stroke-width="1.1"/><path d="M285.3 271.3L277.1 274.3L276.1 274.7L275.4 275.1L274.8 275.6L274.3 276.1L274.0 276.6L274.0 277.1L274.1 277.6L274.4 278.1L275.0 279.1L275.3 280.0L275.1 281.0L274.6 281.9L273.8 282.9L272.7 283.7L271.2 284.5L269.5 285.3L250.3 292.2L249.4 292.6L248.7 293.0L248.2 293.5L247.9 294.0L247.9 294.5L247.9 295.0L248.3 295.4L248.9 295.9L249.4 296.3L249.7 296.8L249.8 297.3L249.7 297.8L249.4 298.3L249.0 298.7L248.2 299.2L247.4 299.5L185.4 322.1L184.4 322.4L183.2 322.7L182.0 322.8L180.6 323.0L179.3 323.0L177.9 323.0L176.6 322.8L175.4 322.6L174.1 322.4L172.8 322.3L171.5 322.3L170.1 322.3L168.8 322.4L167.5 322.6L166.4 322.8L165.3 323.2L128.5 336.6L127.4 336.9L126.3 337.2L125.0 337.3L123.7 337.4L122.3 337.5L121.0 337.4L119.7 337.3L118.4 337.1L113.5 336.7L108.6 337.1L104.7 338.3L102.8 340.0L103.4 341.8L106.2 343.4L110.7 344.3L115.8 344.3L120.9 344.1L125.9 344.4L130.6 345.2L134.6 346.4L137.6 347.9L139.4 349.7L139.9 351.5L139.1 353.4L138.8 353.9L138.7 354.4L138.7 354.9L139.0 355.4L139.4 355.9L140.1 356.4L140.8 356.8L141.8 357.2L176.1 369.7L177.2 370.1L178.4 370.3L179.7 370.6L181.0 370.7L182.4 370.8L183.9 370.8L185.3 370.8L186.7 370.7L191.8 370.4L196.9 370.6L201.7 371.2L205.9 372.3L209.1 373.8L211.2 375.5L212.1 377.3L211.6 379.2L211.3 380.0L211.6 380.9L212.3 381.6L213.5 382.4L215.0 383.0L216.9 383.5L219.0 383.8L221.3 383.9L223.2 383.9L225.0 383.9L226.8 383.7L228.6 383.5L230.3 383.2L231.9 382.9L233.4 382.5L234.7 382.1L242.9 379.1L243.9 378.7L244.6 378.3L245.2 377.8L245.7 377.3L246.0 376.8L246.0 376.3L245.9 375.8L245.6 375.3L245.0 374.3L244.7 373.4L244.9 372.4L245.4 371.4L246.2 370.5L247.3 369.6L248.8 368.8L250.5 368.1L269.7 361.1L270.6 360.8L271.3 360.3L271.8 359.9L272.1 359.4L272.1 358.9L272.1 358.4L271.7 357.9L271.1 357.5L270.6 357.0L270.3 356.6L270.2 356.1L270.3 355.6L270.6 355.1L271.0 354.6L271.8 354.2L272.6 353.8L334.6 331.3L335.6 331.0L336.8 330.7L338.0 330.5L339.4 330.4L340.7 330.4L342.1 330.4L343.4 330.6L344.6 330.8L345.9 330.9L347.2 331.1L348.5 331.1L349.9 331.1L351.2 331.0L352.5 330.8L353.6 330.5L354.7 330.2L373.8 323.2L375.8 322.6L378.0 322.1L380.4 321.7L383.0 321.4L385.5 321.2L388.2 321.1L390.9 321.2L393.5 321.4L394.8 321.5L396.3 321.6L397.7 321.6L399.1 321.5L400.5 321.3L401.8 321.1L402.9 320.8L404.0 320.5L412.2 317.5L413.4 317.0L414.5 316.5L415.4 315.9L416.2 315.3L416.7 314.6L417.1 314.0L417.2 313.3L417.2 312.6L416.8 311.8L416.0 311.0L414.7 310.3L413.0 309.8L411.0 309.3L408.8 309.1L406.5 309.0L404.2 309.1L399.1 309.3L394.1 308.9L389.4 308.2L385.4 307.0L382.4 305.5L380.6 303.7L380.1 301.9L380.9 300.0L381.2 299.5L381.3 299.0L381.3 298.5L381.0 298.0L380.6 297.5L379.9 297.0L379.2 296.6L378.2 296.2L343.9 283.7L342.8 283.3L341.6 283.0L340.3 282.8L339.0 282.6L337.6 282.6L336.1 282.5L334.7 282.6L333.3 282.7L328.2 283.0L323.1 282.8L318.3 282.1L314.1 281.1L310.9 279.6L308.8 277.9L307.9 276.1L308.4 274.2L308.7 273.4L308.4 272.5L307.7 271.7L306.5 271.0L305.0 270.4L303.1 269.9L301.0 269.6L298.7 269.5L296.8 269.5L295.0 269.5L293.2 269.7L291.4 269.9L289.7 270.1L288.1 270.5L286.6 270.9L285.3 271.3Z" fill="#4C5B32" fill-rule="evenodd" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M173.7 335.8L177.9 334.2L178.2 334.1L178.6 334.1L179.0 334.0L179.4 334.0L179.8 334.0L180.2 334.1L180.6 334.1L180.9 334.2L191.1 338.0L191.4 338.1L191.6 338.2L191.7 338.4L191.7 338.5L191.7 338.7L191.6 338.8L191.4 338.9L191.1 339.1L186.9 340.6L186.6 340.7L186.2 340.8L185.8 340.8L185.4 340.8L185.0 340.8L184.6 340.8L184.3 340.7L183.9 340.6L173.7 336.9L173.4 336.7L173.2 336.6L173.1 336.5L173.1 336.3L173.1 336.2L173.2 336.0L173.4 335.9L173.7 335.8Z" fill="#2A3319" stroke="#16150F" stroke-width=".8"/><path d="M184.4 343.7L189.8 341.7L190.1 341.6L190.5 341.6L190.9 341.5L191.3 341.5L191.7 341.5L192.1 341.6L192.5 341.6L192.8 341.7L215.6 350.1L215.9 350.2L216.1 350.3L216.2 350.5L216.2 350.6L216.2 350.8L216.1 350.9L215.9 351.0L215.6 351.2L210.2 353.1L209.9 353.2L209.5 353.3L209.2 353.3L208.7 353.3L208.3 353.3L207.9 353.3L207.6 353.2L207.2 353.1L184.4 344.8L184.1 344.7L183.9 344.6L183.8 344.4L183.8 344.3L183.8 344.1L183.9 344.0L184.1 343.8L184.4 343.7Z" fill="#2A3319" stroke="#16150F" stroke-width=".8"/><path d="M288.4 272.1L291.2 273.1L285.7 275.1L282.9 274.1Z" fill="#C6C285" fill-opacity=".8"/><path d="M289.0 274.3L294.5 276.3L291.7 277.3L286.3 275.3Z" fill="#C6C285" fill-opacity=".8"/><path d="M296.8 275.6L305.7 278.8L301.3 280.4L292.4 277.2Z" fill="#C6C285" fill-opacity=".8"/><path d="M293.1 275.6L285.6 278.3L285.6 280.7L293.1 278.0Z" fill="#131310" stroke="#131310" stroke-width=".7"/><path d="M285.6 278.3L278.0 275.6L278.0 278.0L285.6 280.7Z" fill="#000000" stroke="#000000" stroke-width=".7"/><path d="M293.1 278.0L285.6 280.7L278.0 278.0" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M293.1 278.0L293.1 275.6" stroke="#16150F" stroke-width="1.1"/><path d="M278.0 278.0L278.0 275.6" stroke="#16150F" stroke-width="1.1"/><path d="M293.1 278.0L285.6 280.7L278.0 278.0" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M293.1 278.0L293.1 275.6" stroke="#16150F" stroke-width="1.1"/><path d="M278.0 278.0L278.0 275.6" stroke="#16150F" stroke-width="1.1"/><path d="M285.6 272.8L293.1 275.6L285.6 278.3L278.0 275.6Z" fill="#26251d" fill-rule="evenodd" stroke="#16150F" stroke-width="0.9" stroke-linejoin="round"/><path d="M294.4 278.1L297.2 279.1L291.7 281.1L289.0 280.1Z" fill="#C6C285" fill-opacity=".8"/><path d="M285.7 280.8L291.3 282.9L288.4 283.9L282.9 281.9Z" fill="#C6C285" fill-opacity=".8"/><path d="M297.0 289.1L282.9 284.0L282.9 287.0L297.0 292.1Z" fill="#a3a08b" stroke="#a3a08b" stroke-width=".7"/><path d="M303.3 286.8L297.0 289.1L297.0 292.1L303.3 289.8Z" fill="#b3b09b" stroke="#b3b09b" stroke-width=".7"/><path d="M303.3 289.8L297.0 292.1L282.9 287.0" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M303.3 289.8L303.3 286.8" stroke="#16150F" stroke-width="1.1"/><path d="M282.9 287.0L282.9 284.0" stroke="#16150F" stroke-width="1.1"/><path d="M303.3 289.8L297.0 292.1L282.9 287.0" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M303.3 289.8L303.3 286.8" stroke="#16150F" stroke-width="1.1"/><path d="M282.9 287.0L282.9 284.0" stroke="#16150F" stroke-width="1.1"/><path d="M289.2 281.7L303.3 286.8L297.0 289.1L282.9 284.0Z" fill="#C9C6B0" fill-rule="evenodd" stroke="#16150F" stroke-width="0.9" stroke-linejoin="round"/><path d="M332.6 283.4L379.2 300.4L361.3 306.9L314.7 289.9Z" fill="#F4A81D" stroke="#16150F" stroke-width=".8"/><path d="M256.4 307.9L262.0 310.0L259.1 311.0L253.5 308.9Z" fill="#C6C285" fill-opacity=".8"/><path d="M251.6 309.7L257.1 311.7L254.3 312.7L248.7 310.7Z" fill="#C6C285" fill-opacity=".8"/><path d="M229.0 310.1L237.9 313.3L233.5 314.9L224.6 311.7Z" fill="#C6C285" fill-opacity=".8"/><path d="M265.1 310.9L269.5 312.5L260.6 315.7L256.2 314.1Z" fill="#C6C285" fill-opacity=".8"/><path d="M369.2 315.4L355.0 310.2L355.0 313.2L369.2 318.4Z" fill="#a3a08b" stroke="#a3a08b" stroke-width=".7"/><path d="M375.5 313.1L369.2 315.4L369.2 318.4L375.5 316.1Z" fill="#b3b09b" stroke="#b3b09b" stroke-width=".7"/><path d="M375.5 316.1L369.2 318.4L355.0 313.2" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M375.5 316.1L375.5 313.1" stroke="#16150F" stroke-width="1.1"/><path d="M355.0 313.2L355.0 310.2" stroke="#16150F" stroke-width="1.1"/><path d="M375.5 316.1L369.2 318.4L355.0 313.2" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M375.5 316.1L375.5 313.1" stroke="#16150F" stroke-width="1.1"/><path d="M355.0 313.2L355.0 310.2" stroke="#16150F" stroke-width="1.1"/><path d="M361.3 307.9L375.5 313.1L369.2 315.4L355.0 310.2Z" fill="#C9C6B0" fill-rule="evenodd" stroke="#16150F" stroke-width="0.9" stroke-linejoin="round"/><path d="M223.6 317.2L211.9 312.9L211.9 315.3L223.6 319.6Z" fill="#000000" stroke="#000000" stroke-width=".7"/><path d="M234.4 313.2L223.6 317.2L223.6 319.6L234.4 315.6Z" fill="#131310" stroke="#131310" stroke-width=".7"/><path d="M234.4 315.6L223.6 319.6L211.9 315.3" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M234.4 315.6L234.4 313.2" stroke="#16150F" stroke-width="1.1"/><path d="M211.9 315.3L211.9 312.9" stroke="#16150F" stroke-width="1.1"/><path d="M234.4 315.6L223.6 319.6L211.9 315.3" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M234.4 315.6L234.4 313.2" stroke="#16150F" stroke-width="1.1"/><path d="M211.9 315.3L211.9 312.9" stroke="#16150F" stroke-width="1.1"/><path d="M222.7 309.0L234.4 313.2L223.6 317.2L211.9 312.9Z" fill="#26251d" fill-rule="evenodd" stroke="#16150F" stroke-width="0.9" stroke-linejoin="round"/><path d="M278.3 317.4L283.8 319.4L281.0 320.4L275.6 318.4Z" fill="#C6C285" fill-opacity=".8"/><path d="M363.7 301.2L311.7 320.2L311.7 326.8L363.7 307.9Z" fill="#c9c6b0" stroke="#c9c6b0" stroke-width=".7"/><path d="M311.7 320.2L259.7 301.2L259.7 307.9L311.7 326.8Z" fill="#b9b6a0" stroke="#b9b6a0" stroke-width=".7"/><path d="M363.7 307.9L311.7 326.8L259.7 307.9" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M363.7 307.9L363.7 301.2" stroke="#16150F" stroke-width="1.1"/><path d="M259.7 307.9L259.7 301.2" stroke="#16150F" stroke-width="1.1"/><path d="M363.7 307.9L311.7 326.8L259.7 307.9" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M363.7 307.9L363.7 301.2" stroke="#16150F" stroke-width="1.1"/><path d="M259.7 307.9L259.7 301.2" stroke="#16150F" stroke-width="1.1"/><path d="M311.7 282.3L363.7 301.2L311.7 320.2L259.7 301.2Z" fill="#DFDCC8" fill-rule="evenodd" stroke="#16150F" stroke-width="0.9" stroke-linejoin="round"/><path d="M184.2 329.0L170.1 323.9L170.1 326.9L184.2 332.1Z" fill="#a3a08b" stroke="#a3a08b" stroke-width=".7"/><path d="M190.5 326.7L184.2 329.0L184.2 332.1L190.5 329.8Z" fill="#b3b09b" stroke="#b3b09b" stroke-width=".7"/><path d="M190.5 329.8L184.2 332.1L170.1 326.9" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M190.5 329.8L190.5 326.7" stroke="#16150F" stroke-width="1.1"/><path d="M170.1 326.9L170.1 323.9" stroke="#16150F" stroke-width="1.1"/><path d="M190.5 329.8L184.2 332.1L170.1 326.9" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M190.5 329.8L190.5 326.7" stroke="#16150F" stroke-width="1.1"/><path d="M170.1 326.9L170.1 323.9" stroke="#16150F" stroke-width="1.1"/><path d="M176.4 321.6L190.5 326.7L184.2 329.0L170.1 323.9Z" fill="#C9C6B0" fill-rule="evenodd" stroke="#16150F" stroke-width="0.9" stroke-linejoin="round"/><path d="M309.8 330.5L312.6 331.6L307.0 333.6L304.2 332.6Z" fill="#C6C285" fill-opacity=".8"/><path d="M213.4 346.4L218.9 348.4L216.1 349.4L210.6 347.4Z" fill="#C6C285" fill-opacity=".8"/><path d="M173.7 335.8L147.8 345.2L147.8 349.5L173.7 340.0Z" fill="#d6d2be" stroke="#d6d2be" stroke-width=".7"/><path d="M147.8 345.2L134.6 340.4L134.6 344.6L147.8 349.5Z" fill="#c6c2ae" stroke="#c6c2ae" stroke-width=".7"/><path d="M173.7 340.0L147.8 349.5L134.6 344.6" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M173.7 340.0L173.7 335.8" stroke="#16150F" stroke-width="1.1"/><path d="M134.6 344.6L134.6 340.4" stroke="#16150F" stroke-width="1.1"/><path d="M173.7 340.0L147.8 349.5L134.6 344.6" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M173.7 340.0L173.7 335.8" stroke="#16150F" stroke-width="1.1"/><path d="M134.6 344.6L134.6 340.4" stroke="#16150F" stroke-width="1.1"/><path d="M160.5 331.0L173.7 335.8L147.8 345.2L134.6 340.4Z" fill="#EFEADA" fill-rule="evenodd" stroke="#16150F" stroke-width="0.9" stroke-linejoin="round"/><path d="M300.0 324.5L248.0 343.4L248.0 350.0L300.0 331.1Z" fill="#c9c6b0" stroke="#c9c6b0" stroke-width=".7"/><path d="M248.0 343.4L196.0 324.5L196.0 331.1L248.0 350.0Z" fill="#b9b6a0" stroke="#b9b6a0" stroke-width=".7"/><path d="M300.0 331.1L248.0 350.0L196.0 331.1" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M300.0 331.1L300.0 324.5" stroke="#16150F" stroke-width="1.1"/><path d="M196.0 331.1L196.0 324.5" stroke="#16150F" stroke-width="1.1"/><path d="M300.0 331.1L248.0 350.0L196.0 331.1" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M300.0 331.1L300.0 324.5" stroke="#16150F" stroke-width="1.1"/><path d="M196.0 331.1L196.0 324.5" stroke="#16150F" stroke-width="1.1"/><path d="M248.0 305.5L300.0 324.5L248.0 343.4L196.0 324.5Z" fill="#DFDCC8" fill-rule="evenodd" stroke="#16150F" stroke-width="0.9" stroke-linejoin="round"/><path d="M222.1 347.5L225.0 348.6L219.4 350.6L216.5 349.6Z" fill="#C6C285" fill-opacity=".8"/><path d="M232.6 350.8L236.8 352.3L234.7 353.1L230.5 351.5Z" fill="#C6C285" fill-opacity=".8"/><path d="M240.9 350.9L245.1 352.5L243.0 353.2L238.8 351.7Z" fill="#C6C285" fill-opacity=".8"/><path d="M239.6 352.5L243.8 354.1L241.7 354.8L237.4 353.3Z" fill="#C6C285" fill-opacity=".8"/><path d="M226.4 352.4L229.2 353.4L223.6 355.4L220.8 354.4Z" fill="#C6C285" fill-opacity=".8"/><path d="M236.8 353.9L242.4 355.9L239.6 357.0L234.0 354.9Z" fill="#C6C285" fill-opacity=".8"/><path d="M259.4 356.4L245.3 351.3L245.3 354.3L259.4 359.4Z" fill="#a3a08b" stroke="#a3a08b" stroke-width=".7"/><path d="M265.7 354.1L259.4 356.4L259.4 359.4L265.7 357.1Z" fill="#b3b09b" stroke="#b3b09b" stroke-width=".7"/><path d="M265.7 357.1L259.4 359.4L245.3 354.3" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M265.7 357.1L265.7 354.1" stroke="#16150F" stroke-width="1.1"/><path d="M245.3 354.3L245.3 351.3" stroke="#16150F" stroke-width="1.1"/><path d="M265.7 357.1L259.4 359.4L245.3 354.3" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M265.7 357.1L265.7 354.1" stroke="#16150F" stroke-width="1.1"/><path d="M245.3 354.3L245.3 351.3" stroke="#16150F" stroke-width="1.1"/><path d="M251.6 349.0L265.7 354.1L259.4 356.4L245.3 351.3Z" fill="#C9C6B0" fill-rule="evenodd" stroke="#16150F" stroke-width="0.9" stroke-linejoin="round"/><path d="M187.8 363.1L190.6 364.1L185.1 366.1L182.4 365.1Z" fill="#C6C285" fill-opacity=".8"/><path d="M208.4 347.1L172.9 360.0L172.9 367.8L208.4 354.9Z" fill="#c0bda8" stroke="#c0bda8" stroke-width=".7"/><path d="M172.9 360.0L139.3 347.7L139.3 355.5L172.9 367.8Z" fill="#afac97" stroke="#afac97" stroke-width=".7"/><path d="M208.4 354.9L172.9 367.8L139.3 355.5" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M208.4 354.9L208.4 347.1" stroke="#16150F" stroke-width="1.1"/><path d="M139.3 355.5L139.3 347.7" stroke="#16150F" stroke-width="1.1"/><path d="M208.4 354.9L172.9 367.8L139.3 355.5" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M208.4 354.9L208.4 347.1" stroke="#16150F" stroke-width="1.1"/><path d="M139.3 355.5L139.3 347.7" stroke="#16150F" stroke-width="1.1"/><path d="M174.8 334.8L208.4 347.1L172.9 360.0L139.3 347.7Z" fill="#D2CFBB" fill-rule="evenodd" stroke="#16150F" stroke-width="0.9" stroke-linejoin="round"/><path d="M181.4 365.5L184.1 366.5L178.7 368.5L175.9 367.5Z" fill="#C6C285" fill-opacity=".8"/><path d="M185.3 366.9L188.0 367.9L182.6 369.9L179.8 368.9Z" fill="#C6C285" fill-opacity=".8"/><path d="M232.0 374.7L198.7 362.5L198.7 366.4L232.0 378.6Z" fill="#c9c6b0" stroke="#c9c6b0" stroke-width=".7"/><path d="M243.2 370.6L232.0 374.7L232.0 378.6L243.2 374.5Z" fill="#dad6c2" stroke="#dad6c2" stroke-width=".7"/><path d="M243.2 374.5L232.0 378.6L198.7 366.4" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M243.2 374.5L243.2 370.6" stroke="#16150F" stroke-width="1.1"/><path d="M198.7 366.4L198.7 362.5" stroke="#16150F" stroke-width="1.1"/><path d="M243.2 374.5L232.0 378.6L198.7 366.4" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M243.2 374.5L243.2 370.6" stroke="#16150F" stroke-width="1.1"/><path d="M198.7 366.4L198.7 362.5" stroke="#16150F" stroke-width="1.1"/><path d="M209.8 358.5L243.2 370.6L232.0 374.7L198.7 362.5Z" fill="#F1ECD9" fill-rule="evenodd" stroke="#16150F" stroke-width="0.9" stroke-linejoin="round"/><path d="M207.2 361.6L234.6 371.5" stroke="#F4A81D" stroke-width="2"/><path d="M238.4 377.9L241.2 378.9L235.6 380.9L232.8 379.9Z" fill="#C6C285" fill-opacity=".8"/></g><g class="ly" style="--d: 101px"><path d="M160.8 241.7L196.9 254.8L184.8 259.2L148.7 246.1Z" fill="#C9820C" stroke="#16150F" stroke-width=".9"/><path d="M395.6 204.2L395.3 204.7L395.3 210.7L395.6 210.2Z" fill="#1a1e20" stroke="#1a1e20" stroke-width=".7"/><path d="M395.3 204.7L394.7 205.2L394.7 211.2L395.3 210.7Z" fill="#1a1e20" stroke="#1a1e20" stroke-width=".7"/><path d="M394.7 205.2L393.8 205.6L393.8 211.6L394.7 211.2Z" fill="#1a1e20" stroke="#1a1e20" stroke-width=".7"/><path d="M124.7 222.2L124.4 221.7L124.4 227.7L124.7 228.2Z" fill="#23282a" stroke="#23282a" stroke-width=".7"/><path d="M125.3 222.7L124.7 222.2L124.7 228.2L125.3 228.7Z" fill="#23282a" stroke="#23282a" stroke-width=".7"/><path d="M126.2 223.1L125.3 222.7L125.3 228.7L126.2 229.1Z" fill="#23282a" stroke="#23282a" stroke-width=".7"/><path d="M393.8 205.6L240.5 261.4L240.5 267.4L393.8 211.6Z" fill="#1a1e20" stroke="#1a1e20" stroke-width=".7"/><path d="M231.4 261.4L126.2 223.1L126.2 229.1L231.4 267.4Z" fill="#23282a" stroke="#23282a" stroke-width=".7"/><path d="M240.5 261.4L239.3 261.7L239.3 267.7L240.5 267.4Z" fill="#1b1f21" stroke="#1b1f21" stroke-width=".7"/><path d="M232.6 261.7L231.4 261.4L231.4 267.4L232.6 267.7Z" fill="#222729" stroke="#222729" stroke-width=".7"/><path d="M233.8 261.9L232.6 261.7L232.6 267.7L233.8 268.0Z" fill="#212628" stroke="#212628" stroke-width=".7"/><path d="M239.3 261.7L238.1 261.9L238.1 268.0L239.3 267.7Z" fill="#1c2022" stroke="#1c2022" stroke-width=".7"/><path d="M235.2 262.1L233.8 261.9L233.8 268.0L235.2 268.1Z" fill="#202527" stroke="#202527" stroke-width=".7"/><path d="M238.1 261.9L236.7 262.1L236.7 268.1L238.1 268.0Z" fill="#1d2123" stroke="#1d2123" stroke-width=".7"/><path d="M236.7 262.1L235.2 262.1L235.2 268.1L236.7 268.1Z" fill="#1e2325" stroke="#1e2325" stroke-width=".7"/><path d="M395.6 210.2L395.3 210.7L394.7 211.2L393.8 211.6L240.5 267.4L239.3 267.7L238.1 268.0L236.7 268.1L235.2 268.1L233.8 268.0L232.6 267.7L231.4 267.4L126.2 229.1L125.3 228.7L124.7 228.2L124.4 227.7" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M395.6 210.2L395.6 204.2" stroke="#16150F" stroke-width="1.1"/><path d="M124.4 227.7L124.4 221.7" stroke="#16150F" stroke-width="1.1"/><path d="M395.6 210.2L395.3 210.7L394.7 211.2L393.8 211.6L240.5 267.4L239.3 267.7L238.1 268.0L236.7 268.1L235.2 268.1L233.8 268.0L232.6 267.7L231.4 267.4L126.2 229.1L125.3 228.7L124.7 228.2L124.4 227.7" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M395.6 210.2L395.6 204.2" stroke="#16150F" stroke-width="1.1"/><path d="M124.4 227.7L124.4 221.7" stroke="#16150F" stroke-width="1.1"/><path d="M393.8 202.3L394.7 202.7L395.3 203.2L395.6 203.7L395.6 204.2L395.3 204.7L394.7 205.2L393.8 205.6L240.5 261.4L239.3 261.7L238.1 261.9L236.7 262.1L235.2 262.1L233.8 261.9L232.6 261.7L231.4 261.4L126.2 223.1L125.3 222.7L124.7 222.2L124.4 221.7L124.4 221.2L124.7 220.7L125.3 220.2L126.2 219.8L279.5 164.0L280.7 163.7L281.9 163.4L283.3 163.3L284.8 163.3L286.2 163.4L287.4 163.7L288.6 164.0Z" fill="#0B0E0F" fill-rule="evenodd" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><image href="device-poster.png" x="-16.2" y="-23.6" width="32.4" height="43.2" preserveAspectRatio="none" transform="matrix(3.0070 1.0945 -3.0070 1.0945 260.00 212.69)"/></g><g class="ly" style="--d: 220px"><path d="M230.6 52.6L229.3 53.4L229.3 63.6L230.6 62.8Z" fill="#274d46" stroke="#274d46" stroke-width=".7"/><path d="M229.3 53.4L200.5 63.9L200.5 74.1L229.3 63.6Z" fill="#274d46" stroke="#274d46" stroke-width=".7"/><path d="M186.9 61.6L185.6 60.8L185.6 71.0L186.9 71.8Z" fill="#1f3f39" stroke="#1f3f39" stroke-width=".7"/><path d="M193.2 63.9L186.9 61.6L186.9 71.8L193.2 74.1Z" fill="#1f3f39" stroke="#1f3f39" stroke-width=".7"/><path d="M200.5 63.9L198.2 64.4L198.2 74.6L200.5 74.1Z" fill="#264b44" stroke="#264b44" stroke-width=".7"/><path d="M195.5 64.4L193.2 63.9L193.2 74.1L195.5 74.6Z" fill="#20413b" stroke="#20413b" stroke-width=".7"/><path d="M198.2 64.4L195.5 64.4L195.5 74.6L198.2 74.6Z" fill="#234640" stroke="#234640" stroke-width=".7"/><path d="M230.6 62.8L229.3 63.6L200.5 74.1L198.2 74.6L195.5 74.6L193.2 74.1L186.9 71.8L185.6 71.0" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M230.6 62.8L230.6 52.6" stroke="#16150F" stroke-width="1.1"/><path d="M185.6 71.0L185.6 60.8" stroke="#16150F" stroke-width="1.1"/><path d="M230.6 62.8L229.3 63.6L200.5 74.1L198.2 74.6L195.5 74.6L193.2 74.1L186.9 71.8L185.6 71.0" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M230.6 62.8L230.6 52.6" stroke="#16150F" stroke-width="1.1"/><path d="M185.6 71.0L185.6 60.8" stroke="#16150F" stroke-width="1.1"/><path d="M229.3 50.8L230.6 51.6L230.6 52.6L229.3 53.4L200.5 63.9L198.2 64.4L195.5 64.4L193.2 63.9L186.9 61.6L185.6 60.8L185.6 59.8L186.9 59.0L215.8 48.5L218.1 48.0L220.7 48.0L223.0 48.5Z" fill="#2E5A52" fill-rule="evenodd" stroke="#16150F" stroke-width="0.9" stroke-linejoin="round"/><path d="M176.5 72.3L175.2 73.1L175.2 83.3L176.5 82.5Z" fill="#274d46" stroke="#274d46" stroke-width=".7"/><path d="M175.2 73.1L146.3 83.6L146.3 93.8L175.2 83.3Z" fill="#274d46" stroke="#274d46" stroke-width=".7"/><path d="M132.8 81.3L131.5 80.5L131.5 90.7L132.8 91.5Z" fill="#1f3f39" stroke="#1f3f39" stroke-width=".7"/><path d="M139.1 83.6L132.8 81.3L132.8 91.5L139.1 93.8Z" fill="#1f3f39" stroke="#1f3f39" stroke-width=".7"/><path d="M146.3 83.6L144.0 84.1L144.0 94.3L146.3 93.8Z" fill="#264b44" stroke="#264b44" stroke-width=".7"/><path d="M141.4 84.1L139.1 83.6L139.1 93.8L141.4 94.3Z" fill="#20413b" stroke="#20413b" stroke-width=".7"/><path d="M144.0 84.1L141.4 84.1L141.4 94.3L144.0 94.3Z" fill="#234640" stroke="#234640" stroke-width=".7"/><path d="M176.5 82.5L175.2 83.3L146.3 93.8L144.0 94.3L141.4 94.3L139.1 93.8L132.8 91.5L131.5 90.7" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M176.5 82.5L176.5 72.3" stroke="#16150F" stroke-width="1.1"/><path d="M131.5 90.7L131.5 80.5" stroke="#16150F" stroke-width="1.1"/><path d="M176.5 82.5L175.2 83.3L146.3 93.8L144.0 94.3L141.4 94.3L139.1 93.8L132.8 91.5L131.5 90.7" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M176.5 82.5L176.5 72.3" stroke="#16150F" stroke-width="1.1"/><path d="M131.5 90.7L131.5 80.5" stroke="#16150F" stroke-width="1.1"/><path d="M175.2 70.5L176.5 71.3L176.5 72.3L175.2 73.1L146.3 83.6L144.0 84.1L141.4 84.1L139.1 83.6L132.8 81.3L131.5 80.5L131.5 79.5L132.8 78.7L161.7 68.2L164.0 67.7L166.6 67.7L168.9 68.2Z" fill="#2E5A52" fill-rule="evenodd" stroke="#16150F" stroke-width="0.9" stroke-linejoin="round"/><path d="M431.6 76.9L429.4 80.2L429.4 103.4L431.6 100.0Z" fill="#2e5a52" stroke="#2e5a52" stroke-width=".7"/><path d="M429.4 80.2L425.3 83.4L425.3 106.5L429.4 103.4Z" fill="#2e5a52" stroke="#2e5a52" stroke-width=".7"/><path d="M425.3 83.4L419.4 86.1L419.4 109.2L425.3 106.5Z" fill="#2e5a52" stroke="#2e5a52" stroke-width=".7"/><path d="M90.6 108.7L88.4 105.3L88.4 128.5L90.6 131.9Z" fill="#356660" stroke="#356660" stroke-width=".7"/><path d="M94.7 111.8L90.6 108.7L90.6 131.9L94.7 135.0Z" fill="#356660" stroke="#356660" stroke-width=".7"/><path d="M100.6 114.5L94.7 111.8L94.7 135.0L100.6 137.7Z" fill="#356660" stroke="#356660" stroke-width=".7"/><path d="M419.4 86.1L251.0 147.4L251.0 170.5L419.4 109.2Z" fill="#2e5a52" stroke="#2e5a52" stroke-width=".7"/><path d="M190.8 147.4L100.6 114.5L100.6 137.7L190.8 170.5Z" fill="#356660" stroke="#356660" stroke-width=".7"/><path d="M251.0 147.4L243.5 149.5L243.5 172.7L251.0 170.5Z" fill="#2e5b53" stroke="#2e5b53" stroke-width=".7"/><path d="M198.3 149.5L190.8 147.4L190.8 170.5L198.3 172.7Z" fill="#35655f" stroke="#35655f" stroke-width=".7"/><path d="M243.5 149.5L235.0 151.0L235.0 174.2L243.5 172.7Z" fill="#2f5c55" stroke="#2f5c55" stroke-width=".7"/><path d="M206.9 151.0L198.3 149.5L198.3 172.7L206.9 174.2Z" fill="#34645d" stroke="#34645d" stroke-width=".7"/><path d="M235.0 151.0L225.7 151.8L225.7 175.0L235.0 174.2Z" fill="#305e57" stroke="#305e57" stroke-width=".7"/><path d="M216.1 151.8L206.9 151.0L206.9 174.2L216.1 175.0Z" fill="#33625b" stroke="#33625b" stroke-width=".7"/><path d="M225.7 151.8L216.1 151.8L216.1 175.0L225.7 175.0Z" fill="#326059" stroke="#326059" stroke-width=".7"/><path d="M431.6 100.0L429.4 103.4L425.3 106.5L419.4 109.2L251.0 170.5L243.5 172.7L235.0 174.2L225.7 175.0L216.1 175.0L206.9 174.2L198.3 172.7L190.8 170.5L100.6 137.7L94.7 135.0L90.6 131.9L88.4 128.5" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M431.6 100.0L431.6 76.9" stroke="#16150F" stroke-width="1.1"/><path d="M88.4 128.5L88.4 105.3" stroke="#16150F" stroke-width="1.1"/><path d="M431.6 100.0L429.4 103.4L425.3 106.5L419.4 109.2L251.0 170.5L243.5 172.7L235.0 174.2L225.7 175.0L216.1 175.0L206.9 174.2L198.3 172.7L190.8 170.5L100.6 137.7L94.7 135.0L90.6 131.9L88.4 128.5" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M431.6 100.0L431.6 76.9" stroke="#16150F" stroke-width="1.1"/><path d="M88.4 128.5L88.4 105.3" stroke="#16150F" stroke-width="1.1"/><path d="M419.4 64.2L425.3 66.9L429.4 70.0L431.6 73.4L431.6 76.9L429.4 80.2L425.3 83.4L419.4 86.1L251.0 147.4L243.5 149.5L235.0 151.0L225.7 151.8L216.1 151.8L206.9 151.0L198.3 149.5L190.8 147.4L100.6 114.5L94.7 111.8L90.6 108.7L88.4 105.3L88.4 101.9L90.6 98.5L94.7 95.4L100.6 92.6L269.0 31.4L276.5 29.2L285.0 27.7L294.3 26.9L303.9 26.9L313.1 27.7L321.7 29.2L329.2 31.4ZM393.8 77.3L395.6 78.1L396.8 79.1L397.5 80.1L397.5 81.1L396.8 82.1L395.6 83.1L393.8 83.9L245.0 138.1L242.7 138.7L240.2 139.2L237.4 139.4L234.5 139.4L231.7 139.2L229.2 138.7L226.9 138.1L126.2 101.4L124.4 100.6L123.2 99.6L122.5 98.6L122.5 97.6L123.2 96.6L124.4 95.6L126.2 94.8L275.0 40.7L277.3 40.0L279.8 39.6L282.6 39.3L285.5 39.3L288.3 39.6L290.8 40.0L293.1 40.7Z" fill="#3E7268" fill-rule="evenodd" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><clipPath id="xo2"><path d="M393.8 77.3L395.6 78.1L396.8 79.1L397.5 80.1L397.5 81.1L396.8 82.1L395.6 83.1L393.8 83.9L245.0 138.1L242.7 138.7L240.2 139.2L237.4 139.4L234.5 139.4L231.7 139.2L229.2 138.7L226.9 138.1L126.2 101.4L124.4 100.6L123.2 99.6L122.5 98.6L122.5 97.6L123.2 96.6L124.4 95.6L126.2 94.8L275.0 40.7L277.3 40.0L279.8 39.6L282.6 39.3L285.5 39.3L288.3 39.6L290.8 40.0L293.1 40.7Z"/></clipPath><g clip-path="url(#xo2)"><path d="M393.8 98.4L395.6 99.2L396.8 100.1L397.5 101.1L397.5 102.2L396.8 103.2L395.6 104.1L393.8 104.9L245.0 159.1L242.7 159.8L240.2 160.2L237.4 160.5L234.5 160.5L231.7 160.2L229.2 159.8L226.9 159.1L126.2 122.5L124.4 121.6L123.2 120.7L122.5 119.7L122.5 118.7L123.2 117.6L124.4 116.7L126.2 115.9L275.0 61.7L277.3 61.1L279.8 60.6L282.6 60.4L285.5 60.4L288.3 60.6L290.8 61.1L293.1 61.7Z" fill="none"/><path d="M282.6 39.3L285.5 39.3L285.5 60.4L282.6 60.4Z" fill="#285048" stroke="#285048" stroke-width=".7"/><path d="M279.8 39.6L282.6 39.3L282.6 60.4L279.8 60.6Z" fill="#29514a" stroke="#29514a" stroke-width=".7"/><path d="M285.5 39.3L288.3 39.6L288.3 60.6L285.5 60.4Z" fill="#284f47" stroke="#284f47" stroke-width=".7"/><path d="M288.3 39.6L290.8 40.0L290.8 61.1L288.3 60.6Z" fill="#274e46" stroke="#274e46" stroke-width=".7"/><path d="M277.3 40.0L279.8 39.6L279.8 60.6L277.3 61.1Z" fill="#2a524b" stroke="#2a524b" stroke-width=".7"/><path d="M290.8 40.0L293.1 40.7L293.1 61.7L290.8 61.1Z" fill="#264c45" stroke="#264c45" stroke-width=".7"/><path d="M275.0 40.7L277.3 40.0L277.3 61.1L275.0 61.7Z" fill="#2b544c" stroke="#2b544c" stroke-width=".7"/><path d="M293.1 40.7L393.8 77.3L393.8 98.4L293.1 61.7Z" fill="#264c45" stroke="#264c45" stroke-width=".7"/><path d="M126.2 94.8L275.0 40.7L275.0 61.7L126.2 115.9Z" fill="#2b544c" stroke="#2b544c" stroke-width=".7"/><path d="M393.8 77.3L395.6 78.1L395.6 99.2L393.8 98.4Z" fill="#264c45" stroke="#264c45" stroke-width=".7"/><path d="M395.6 78.1L396.8 79.1L396.8 100.1L395.6 99.2Z" fill="#264c45" stroke="#264c45" stroke-width=".7"/><path d="M396.8 79.1L397.5 80.1L397.5 101.1L396.8 100.1Z" fill="#264c45" stroke="#264c45" stroke-width=".7"/><path d="M124.4 95.6L126.2 94.8L126.2 115.9L124.4 116.7Z" fill="#2b544c" stroke="#2b544c" stroke-width=".7"/><path d="M123.2 96.6L124.4 95.6L124.4 116.7L123.2 117.6Z" fill="#2b544c" stroke="#2b544c" stroke-width=".7"/><path d="M122.5 97.6L123.2 96.6L123.2 117.6L122.5 118.7Z" fill="#2b544c" stroke="#2b544c" stroke-width=".7"/></g><path d="M394.5 112.2L393.2 113.1L393.2 123.3L394.5 122.4Z" fill="#274d46" stroke="#274d46" stroke-width=".7"/><path d="M393.2 113.1L364.3 123.6L364.3 133.8L393.2 123.3Z" fill="#274d46" stroke="#274d46" stroke-width=".7"/><path d="M347.8 120.2L346.5 119.3L346.5 129.6L347.8 130.4Z" fill="#1f3f39" stroke="#1f3f39" stroke-width=".7"/><path d="M357.1 123.6L347.8 120.2L347.8 130.4L357.1 133.8Z" fill="#1f3f39" stroke="#1f3f39" stroke-width=".7"/><path d="M364.3 123.6L362.1 124.0L362.1 134.3L364.3 133.8Z" fill="#264b44" stroke="#264b44" stroke-width=".7"/><path d="M359.4 124.0L357.1 123.6L357.1 133.8L359.4 134.3Z" fill="#20413b" stroke="#20413b" stroke-width=".7"/><path d="M362.1 124.0L359.4 124.0L359.4 134.3L362.1 134.3Z" fill="#234640" stroke="#234640" stroke-width=".7"/><path d="M394.5 122.4L393.2 123.3L364.3 133.8L362.1 134.3L359.4 134.3L357.1 133.8L347.8 130.4L346.5 129.6" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M394.5 122.4L394.5 112.2" stroke="#16150F" stroke-width="1.1"/><path d="M346.5 129.6L346.5 119.3" stroke="#16150F" stroke-width="1.1"/><path d="M394.5 122.4L393.2 123.3L364.3 133.8L362.1 134.3L359.4 134.3L357.1 133.8L347.8 130.4L346.5 129.6" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M394.5 122.4L394.5 112.2" stroke="#16150F" stroke-width="1.1"/><path d="M346.5 129.6L346.5 119.3" stroke="#16150F" stroke-width="1.1"/><path d="M393.2 110.4L394.5 111.3L394.5 112.2L393.2 113.1L364.3 123.6L362.1 124.0L359.4 124.0L357.1 123.6L347.8 120.2L346.5 119.3L346.5 118.4L347.8 117.5L376.7 107.0L379.0 106.6L381.6 106.6L383.9 107.0Z" fill="#2E5A52" fill-rule="evenodd" stroke="#16150F" stroke-width="0.9" stroke-linejoin="round"/><path d="M340.4 131.9L339.1 132.8L339.1 143.0L340.4 142.1Z" fill="#274d46" stroke="#274d46" stroke-width=".7"/><path d="M339.1 132.8L310.2 143.3L310.2 153.5L339.1 143.0Z" fill="#274d46" stroke="#274d46" stroke-width=".7"/><path d="M293.7 139.9L292.4 139.0L292.4 149.3L293.7 150.1Z" fill="#1f3f39" stroke="#1f3f39" stroke-width=".7"/><path d="M303.0 143.3L293.7 139.9L293.7 150.1L303.0 153.5Z" fill="#1f3f39" stroke="#1f3f39" stroke-width=".7"/><path d="M310.2 143.3L307.9 143.7L307.9 154.0L310.2 153.5Z" fill="#264b44" stroke="#264b44" stroke-width=".7"/><path d="M305.3 143.7L303.0 143.3L303.0 153.5L305.3 154.0Z" fill="#20413b" stroke="#20413b" stroke-width=".7"/><path d="M307.9 143.7L305.3 143.7L305.3 154.0L307.9 154.0Z" fill="#234640" stroke="#234640" stroke-width=".7"/><path d="M340.4 142.1L339.1 143.0L310.2 153.5L307.9 154.0L305.3 154.0L303.0 153.5L293.7 150.1L292.4 149.3" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M340.4 142.1L340.4 131.9" stroke="#16150F" stroke-width="1.1"/><path d="M292.4 149.3L292.4 139.0" stroke="#16150F" stroke-width="1.1"/><path d="M340.4 142.1L339.1 143.0L310.2 153.5L307.9 154.0L305.3 154.0L303.0 153.5L293.7 150.1L292.4 149.3" fill="none" stroke="#16150F" stroke-width="1.1" stroke-linejoin="round"/><path d="M340.4 142.1L340.4 131.9" stroke="#16150F" stroke-width="1.1"/><path d="M292.4 149.3L292.4 139.0" stroke="#16150F" stroke-width="1.1"/><path d="M339.1 130.1L340.4 131.0L340.4 131.9L339.1 132.8L310.2 143.3L307.9 143.7L305.3 143.7L303.0 143.3L293.7 139.9L292.4 139.0L292.4 138.1L293.7 137.2L322.5 126.7L324.8 126.3L327.5 126.3L329.8 126.7Z" fill="#2E5A52" fill-rule="evenodd" stroke="#16150F" stroke-width="0.9" stroke-linejoin="round"/></g><g class="ld"><path d="M121.7 221.4H4" stroke="#16150F" stroke-width="1.2"/><rect x="117.2" y="216.9" width="9" height="9" transform="rotate(45 121.7 221.4)" fill="#fff" stroke="#16150F" stroke-width="1.3"/><path d="M145.7 422.4H4" stroke="#16150F" stroke-width="1.2"/><rect x="141.2" y="417.9" width="9" height="9" transform="rotate(45 145.7 422.4)" fill="#fff" stroke="#16150F" stroke-width="1.3"/><path d="M207.1 663.3H4" stroke="#16150F" stroke-width="1.2"/><rect x="202.6" y="658.8" width="9" height="9" transform="rotate(45 207.1 663.3)" fill="#fff" stroke="#16150F" stroke-width="1.3"/><path d="M431.4 81.7H516" stroke="#16150F" stroke-width="1.2"/><rect x="426.9" y="77.2" width="9" height="9" transform="rotate(45 431.4 81.7)" fill="#fff" stroke="#16150F" stroke-width="1.3"/><path d="M404.3 311.4H516" stroke="#16150F" stroke-width="1.2"/><rect x="399.8" y="306.9" width="9" height="9" transform="rotate(45 404.3 311.4)" fill="#fff" stroke="#16150F" stroke-width="1.3"/><path d="M431.4 508.8H516" stroke="#16150F" stroke-width="1.2"/><rect x="426.9" y="504.3" width="9" height="9" transform="rotate(45 431.4 508.8)" fill="#fff" stroke="#16150F" stroke-width="1.3"/></g></svg>
+          <ul class="calls calls-r">
+            <li style="top: 10.47%"><span>Housing · four buttons</span><h3>Open, all of it</h3><p>The firmware, the simulator, the map tools and the planner are open source. Read the code, build it yourself, change what you don’t like.</p></li>
+            <li style="top: 42.41%"><span>nRF54LM20 · GNSS · barometer · microSD</span><h3>Finds its own way</h3><p>Pick a campsite, a water tap or a bakery on the map and the device works out how to get there. It needs no phone and no signal.</p></li>
+            <li style="top: 69.88%"><span>USB-C, on its own small board</span><h3>Nothing to sign up for</h3><p>There is no account, no subscription and no server in the loop. Maps and rides stay on the device and on your own computer.</p></li>
+          </ul>
         </div>
       </div>
     </section>
 
-    <section class="band" id="app">
-      <div class="wrap app-grid">
-        <div class="section-head">
+    <section class="app" id="app">
+      <div class="wrap app-cols">
+        <div>
           <h2>The app</h2>
-          <p>An iPhone app carries routes to the device and brings the rides back, over Bluetooth. The
+          <p class="lede">An iPhone app carries routes to the device and brings the rides back, over Bluetooth. The
             planner in the browser does the same over USB, so you can do without a phone altogether.</p>
         </div>
-        <div class="app-row">
+        <div class="phones">
           <figure>
-            <div class="phone"><img src="route-imported.webp" width="402" height="874" loading="lazy" alt="The app with an imported route, ready to send to the device" /></div>
+            <img src="route-imported.webp" width="402" height="874" loading="lazy" alt="The app with an imported route, ready to send to the device" />
             <figcaption>A route, ready to send</figcaption>
           </figure>
           <figure>
-            <div class="phone"><img src="route-on-device.webp" width="402" height="874" loading="lazy" alt="The app confirming that the route is on the device" /></div>
+            <img src="route-on-device.webp" width="402" height="874" loading="lazy" alt="The app confirming that the route is on the device" />
             <figcaption>A moment later, on the device</figcaption>
           </figure>
           <figure>
-            <div class="phone"><img src="rides-synced.webp" width="402" height="874" loading="lazy" alt="The app’s ride list with the Grimsel Pass ride, downloaded from the device" /></div>
+            <img src="rides-synced.webp" width="402" height="874" loading="lazy" alt="The app’s ride list with the Grimsel Pass ride, downloaded from the device" />
             <figcaption>After the ride, it comes back</figcaption>
           </figure>
           <figure>
-            <div class="phone"><img src="ride-detail.webp" width="402" height="874" loading="lazy" alt="The Grimsel Pass ride in the app, with its track on the map" /></div>
+            <img src="ride-detail.webp" width="402" height="874" loading="lazy" alt="The Grimsel Pass ride in the app, with its track on the map" />
             <figcaption>The day, on a map</figcaption>
           </figure>
         </div>
       </div>
-    </section>
-
-    <section class="wip-band">
       <div class="wrap">
-        <div class="wip">
-          <span class="wip-dot" aria-hidden="true"></span>
-          <p><b>Where things stand.</b> OpenBikeComputer is still in development. You can’t buy or build one
+        <p class="stand">
+          <svg class="ico" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 21.5 20h-19ZM12 10v4.5M12 17.2v.3" /></svg>
+          <span><b>Where things stand.</b> OpenBikeComputer is still in development. You can’t buy or build one
             yet; the build guide and the first releases are on the way. Until then, try the demo, plan a
-            route, or read how it all works in the <a href="docs/">docs</a>.</p>
-        </div>
+            route, or read how it all works in the <a href="docs/">docs</a>.</span>
+        </p>
       </div>
     </section>
   </main>
 
   <footer>
     <div class="wrap">
-      <p class="signoff">Own your adventure.</p>
-      <div class="links">
+      <strong class="signoff">Own your adventure.</strong>
+      <nav aria-label="Footer">
         <a href="https://github.com/timohueser/OpenBikeComputer" target="_blank" rel="noopener">GitHub</a>
         <a href="docs/">Docs</a>
         <a href="blog/">Blog</a>
@@ -953,65 +741,14 @@
              the same pair in their own footers. -->
         <a href="docs/impressum/">Impressum</a>
         <a href="docs/datenschutz/">Datenschutz</a>
-      </div>
+      </nav>
       <!-- ODbL § 4.3: the live demo draws a real map from OpenStreetMap data, so the credit and
            the licence pointer belong on this page. The docs and blog shells and the web app's
            footer carry the same line. -->
-      <div class="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, under the <a href="https://opendatacommons.org/licenses/odbl/" target="_blank" rel="noopener">ODbL</a>.</div>
-      <div class="credit">Terrain produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.</div>
+      <small>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, under the <a href="https://opendatacommons.org/licenses/odbl/" target="_blank" rel="noopener">ODbL</a>. Terrain produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.</small>
     </div>
   </footer>
 
-  <script>
-    // Terminus, drawn from the firmware's glyph strips (the `latin` mapping in
-    // firmware/obc-render/src/font_data.rs): 16 glyphs per strip row, one bit per pixel, MSB
-    // first. Each [data-px] element becomes one crisp SVG path in currentColor.
-    var Terminus = (function () {
-      var CELLS = { 20: [10, 20], 24: [12, 24] };
-      var strips = {};
-      function glyph(ch) {
-        var n = ch.codePointAt(0);
-        if (n >= 0x20 && n <= 0x7f) return n - 0x20;
-        if (n >= 0xa0 && n <= 0x17f) return 96 + n - 0xa0;
-        return 31; // '?'
-      }
-      function svg(text, size) {
-        var cell = CELLS[size], cw = cell[0], ch = cell[1], bits = strips[size], stride = 2 * cw;
-        var chars = Array.from(text), path = '', top = ch, bottom = -1;
-        for (var y = 0; y < ch; y++) {
-          var runs = '';
-          chars.forEach(function (c, i) {
-            var g = glyph(c), row = Math.floor(g / 16) * ch + y, x0 = (g % 16) * cw, run = -1;
-            for (var x = 0; x <= cw; x++) {
-              var col = x0 + x, on = x < cw && (bits[row * stride + (col >> 3)] >> (7 - (col & 7))) & 1;
-              if (on && run < 0) run = x;
-              if (!on && run >= 0) { runs += 'M' + (i * cw + run) + ' ' + y + 'h' + (x - run) + 'v1h' + (run - x) + 'z'; run = -1; }
-            }
-          });
-          path += runs;
-          if (runs) { top = Math.min(top, y); bottom = y; }
-        }
-        var w = chars.length * cw, h = bottom - top + 1;
-        return '<svg aria-hidden="true" width="' + w + '" height="' + h + '" viewBox="0 ' + top + ' ' + w + ' ' + h + '"><path d="' + path + '"/></svg>';
-      }
-      function draw(el, text) {
-        if (!el) return;
-        if (text !== undefined) el.dataset.text = text;
-        var t = el.dataset.text || (el.dataset.text = el.textContent.trim());
-        var size = el.getAttribute('data-px');
-        if (!strips[size]) { el.textContent = t; return; }
-        el.innerHTML = '<span class="vh">' + t + '</span>' + svg(t, size);
-      }
-      Object.keys(CELLS).forEach(function (size) {
-        fetch('terminus/ter_u' + size + 'b.raw').then(function (r) { return r.ok ? r.arrayBuffer() : null; }).then(function (buf) {
-          if (!buf) return;
-          strips[size] = new Uint8Array(buf);
-          document.querySelectorAll('[data-px="' + size + '"]').forEach(function (el) { draw(el); });
-        }).catch(function () {});
-      });
-      return { draw: draw };
-    })();
-  </script>
 
   <script>
     // ============================================================================================
@@ -1026,7 +763,7 @@
     //   • Readiness gate and poster: the committed device frame shows from first paint. The live
     //     canvas and the controls come alive exactly when `obc_demo_ready()` is true, and no
     //     staged step starts before then.
-    //   • Fallback: if the wasm never loads, the poster stays and the ride bar says so.
+    //   • Fallback: if the wasm never loads, the poster stays and the demo panel says so.
     //   • Visibility: a hidden tab or a device scrolled far offscreen stops the frame loop, cancels
     //     pending steps and pauses the sim. Returning resumes the loop and restarts a running part
     //     from its first step. Commands are never queued against a sim that is not ticking.
@@ -1036,7 +773,7 @@
     //     (see the note at SCENARIOS). A Rust test in obc-web-demo checks each against
     //     `Screen::NAMES`, and the page logs an unknown name when the sim starts.
     //   • Reduced motion: under `prefers-reduced-motion: reduce` a staged part never starts by
-    //     itself, neither from the rail nor from a `#demo/<id>` link. The link still selects the
+    //     itself, neither from the steps nor from a `#demo/<id>` link. The link still selects the
     //     part and scrolls to it, and the visitor presses the play button.
     // ============================================================================================
     (function () {
@@ -1057,12 +794,13 @@
       var toggle = document.getElementById('demo_toggle');
       var toggleLabel = toggle.querySelector('.dt-label');
       var tourCard = document.getElementById('tour_card');
+      var tourCount = document.getElementById('tour_count');
       var tourTitle = document.getElementById('tour_title');
       var tourBlurb = document.getElementById('tour_blurb');
       var stepLabel = document.getElementById('step_label');
       var rail = document.getElementById('scenarios');
-      var scnButtons = Array.prototype.slice.call(document.querySelectorAll('.dot'));
-      var skipButtons = Array.prototype.slice.call(document.querySelectorAll('.rb-skip'));
+      var scnButtons = Array.prototype.slice.call(document.querySelectorAll('.step'));
+      var skipButtons = Array.prototype.slice.call(document.querySelectorAll('.demo-skip'));
       var hintEls = ['hint_up', 'hint_down', 'hint_select', 'hint_back'].map(function (id) { return document.getElementById(id); });
       var companionPreview = document.getElementById('companion_preview');
       var companionScreen = document.getElementById('companion_screen');
@@ -1269,7 +1007,7 @@
         scnButtons.concat(skipButtons).forEach(function (b) { b.disabled = !on; });
       }
 
-      // ---- the ride bar ------------------------------------------------------------------------
+      // ---- the demo panel ----------------------------------------------------------------------
       // The play button says what a press does: watch a staged part, or take over from a running
       // one. On the open ride there is nothing to play, so it says who is driving. The line under
       // it carries the confirmed step of a running part, and the reason when the demo is missing.
@@ -1298,11 +1036,12 @@
       function renderScenarioChrome() {
         var s = SCENARIOS[scnIdx];
         scnButtons.forEach(function (b) {
-          var buttonIndex = +b.getAttribute('data-scn');
-          b.setAttribute('aria-selected', buttonIndex === scnIdx ? 'true' : 'false');
-          b.classList.toggle('past', buttonIndex < scnIdx);
+          var selected = +b.getAttribute('data-scn') === scnIdx;
+          b.setAttribute('aria-selected', selected ? 'true' : 'false');
+          // The profile is pale from the present step on.
+          if (selected) rail.style.setProperty('--at', b.style.getPropertyValue('--x'));
         });
-        rail.style.setProperty('--at', scnIdx);
+        tourCount.textContent = (scnIdx + 1) + ' / ' + SCENARIOS.length;
         tourTitle.textContent = s.title;
         tourBlurb.textContent = s.text;
         showCompanionStory(s.companion || '');
@@ -1427,7 +1166,7 @@
         runScript(token);
       }
 
-      // Select a scenario (the rail, the skip buttons, or a deep link). EVERY switch resets the device to a clean
+      // Select a scenario (the steps, the skip buttons, or a deep link). EVERY switch resets the device to a clean
       // start-of-ride state — demos may mutate the session (the reroute one swaps the active
       // route), so a switch must never inherit a previous demo's leftovers: staged scenarios
       // reset via their step-0 `enter`; the live ride (and a staged card under reduced motion,
@@ -1565,7 +1304,7 @@
       // ---- boot: readiness gate + fallback -----------------------------------------------------
       // Trunk fires TrunkApplicationStarted once the wasm module is up. If it never fires (blocked
       // fetch, instantiate failure, too-old browser) the timeout engages the fallback: the poster
-      // stays, the ride bar says why, and the controls stay disabled.
+      // stays, the demo panel says why, and the controls stay disabled.
       var FALLBACK_MS = 10000;
       var fallbackTimer = setTimeout(enterFallback, FALLBACK_MS);
       function enterFallback() {
@@ -1610,7 +1349,7 @@
         select: selectScenario, forceFallback: enterFallback, ticking: ticking
       };
 
-      // ---- rail, skip and play wiring ------------------------------------------------------------
+      // ---- step, skip and play wiring ------------------------------------------------------------
       scnButtons.forEach(function (b) {
         b.addEventListener('click', function (e) {
           e.preventDefault();
@@ -1740,34 +1479,56 @@
   </script>
 
   <script>
-    // The planner's two pictures and the shell colours need no sim.
+    // The planner's two pictures, the shell colours and the exploded device need no sim.
     (function () {
       var views = document.getElementById('planner_views');
+      var tabs = Array.prototype.slice.call(views.querySelectorAll('[role="tab"]'));
+      function show(name, focus) {
+        views.querySelectorAll('.view').forEach(function (view) {
+          view.classList.toggle('on', view.getAttribute('data-view') === name);
+        });
+        tabs.forEach(function (tab) {
+          var on = tab.getAttribute('data-show') === name;
+          tab.setAttribute('aria-selected', on ? 'true' : 'false');
+          tab.tabIndex = on ? 0 : -1;
+          if (on && focus) tab.focus();
+        });
+      }
       views.querySelectorAll('[data-show]').forEach(function (button) {
-        button.addEventListener('click', function () {
-          var show = button.getAttribute('data-show');
-          views.querySelectorAll('.view').forEach(function (view) {
-            view.classList.toggle('on', view.getAttribute('data-view') === show);
-          });
-          views.querySelectorAll('.tab').forEach(function (tab) {
-            var on = tab.getAttribute('data-show') === show;
-            tab.setAttribute('aria-pressed', on ? 'true' : 'false');
-            // The card that was clicked is the large view now, and its button is gone.
-            if (on && !button.classList.contains('tab')) tab.focus();
-          });
+        // The card that was clicked is the large view now, and its button is gone.
+        button.addEventListener('click', function () { show(button.getAttribute('data-show'), !tabs.includes(button)); });
+      });
+      tabs.forEach(function (tab, i) {
+        tab.addEventListener('keydown', function (e) {
+          var step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+          if (!step) return;
+          e.preventDefault();
+          show(tabs[(i + step + tabs.length) % tabs.length].getAttribute('data-show'), true);
         });
       });
 
       var housing = document.getElementById('device_housing');
-      var colourName = document.getElementById('colour_name');
       var swatches = Array.prototype.slice.call(document.querySelectorAll('.sw'));
       swatches.forEach(function (swatch) {
         swatch.addEventListener('click', function () {
           housing.setAttribute('data-cw', swatch.getAttribute('data-cw'));
-          colourName.textContent = swatch.getAttribute('aria-label');
           swatches.forEach(function (other) { other.setAttribute('aria-pressed', other === swatch ? 'true' : 'false'); });
         });
       });
+
+      // The exploded device opens once, when it scrolls into view. With reduced motion, and without
+      // a script, it is shown open and still.
+      var xray = document.getElementById('xray');
+      if (!('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      xray.classList.add('closed');
+      // The root is a line a good third down the window: when the drawing reaches it, the closed
+      // device in its middle has come into view.
+      var io = new IntersectionObserver(function (entries) {
+        if (!entries[0].isIntersecting) return;
+        io.disconnect();
+        xray.classList.remove('closed');
+      }, { rootMargin: '-35% 0px -65% 0px' });
+      io.observe(xray.querySelector('.xsvg'));
     })();
   </script>
 </body>

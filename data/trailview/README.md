@@ -7,6 +7,7 @@ The rules that the TrailView ground layers index and that the engine reads. The 
 | Path | What it is |
 | --- | --- |
 | `materials.json` | The ground vocabulary: a material or lithology code is its index |
+| `ids.json` | The region ids: an id is the index of its region and place |
 | `regions/`, `packs/`, `styles/` | Rulesets, asset packs and house styles. A file inherits what it does not say from the file it `extends` |
 | `ecoregions.json` | The RESOLVE ecoregions of Europe, simplified to about 1 km |
 | `countries.json` | Natural Earth countries and first-level subdivisions: the places of a value by place |
@@ -27,8 +28,11 @@ uv run --locked --group trailview python -m tools.trailview.rules
 
 - Codes in `materials.json` are indexes in the ground tiles. Append only.
 - A region id is a region and a place: one id per region, and one per country or subdivision
-  that its pack's `style` or a value by place of its look names. A new region or place changes the ids, so
-  the region tiles bake again; the material tiles do not.
+  that its pack's `style` or a value by place of its look names. A new region or place appends its
+  id to `ids.json`, as the check says; the region tiles of other regions keep their bytes. Append
+  only: a renamed region takes a new id, and the old one stays unused. `obc tune scope` and CI
+  refuse a moved id. One byte holds 255 ids, unused ones included, and a subregion takes one for
+  each place that it inherits.
 - A pack names the engine's models (`builder/web/src/lib/trailview/models/trees/` and `plants/`).
   A new species in a pack needs its model there, or the check fails. A pack holds 32 tree species,
   16 shrubs and 16 ground plants at most, and `styles/` 63 house styles.

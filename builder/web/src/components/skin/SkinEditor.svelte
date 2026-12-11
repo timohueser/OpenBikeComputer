@@ -4,6 +4,7 @@
     import type { LineStyle, SkinEntry, SkinStyle } from "../../lib/catalog/manifest";
     import type { CoverageStore } from "../../lib/coverage/store.svelte";
     import { cloneSkin, isCustomSkinId } from "../../lib/skin/custom";
+    import Window from "../../lib/ui/Window.svelte";
     import OptionalSkinColor from "./OptionalSkinColor.svelte";
     import SkinColorControl from "./SkinColorControl.svelte";
     import SkinLivePreview from "./SkinLivePreview.svelte";
@@ -25,7 +26,6 @@
     let name = $state(isCustomSkinId(initial.id) ? initial.name : `My ${initial.name}`);
     let query = $state("");
     let saveError = $state<string | null>(null);
-    let nameInput = $state<HTMLInputElement>();
 
     interface StyleGroup {
         name: string;
@@ -55,39 +55,19 @@
         return Math.max(min, Math.min(max, Number.isFinite(value) ? value : 0));
     }
 
-    function save() {
+    function save(close: () => void) {
         saveError = null;
         try {
             store.saveCustomSkin(draft, name, base.id);
-            onclose();
+            close();
         } catch (cause) {
             saveError = cause instanceof Error ? cause.message : String(cause);
         }
     }
-
-    function onKeydown(event: KeyboardEvent) {
-        if (event.key === "Escape") {
-            event.preventDefault();
-            onclose();
-        }
-    }
-
-    $effect(() => {
-        nameInput?.focus();
-    });
 </script>
 
-<svelte:window onkeydown={onKeydown} />
-
-<div class="backdrop" role="presentation" onclick={(event) => event.target === event.currentTarget && onclose()}>
-    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="skin-editor-title">
-        <header>
-            <h2 id="skin-editor-title">The colours of the {theme === "Light" ? "day" : "night"}</h2>
-            <button type="button" class="close" aria-label="Close" onclick={onclose}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
-            </button>
-        </header>
-
+<Window title={`The colours of the ${theme === "Light" ? "day" : "night"}`} wide onClose={onclose}>
+    {#snippet children(close)}
         <div class="body">
             <aside>
                 <div class="sticky">
@@ -97,15 +77,17 @@
                         darkSkin={theme === "Dark" ? draft : store.darkSkin}
                         dark={theme === "Dark"}
                     />
+                    <!-- The window opens with the focus on the name. -->
                     <label class="name-field">
                         <span class="small">Name</span>
-                        <input bind:this={nameInput} bind:value={name} maxlength="64" />
+                        <!-- svelte-ignore a11y_autofocus -->
+                        <span class="obc-field"><input bind:value={name} maxlength="64" autofocus /></span>
                     </label>
                     <div class="marker-row">
-                        <span class="small">Rider marker</span>
+                        <span class="small">Position marker</span>
                         <SkinColorControl
                             value={draft.marker_color}
-                            label="rider marker"
+                            label="position marker"
                             onchange={(value) => (draft.marker_color = value)}
                         />
                     </div>
@@ -115,7 +97,7 @@
             <main>
                 <label class="search">
                     <span class="small">Find a feature</span>
-                    <input type="search" bind:value={query} placeholder="road, water, forest…" />
+                    <span class="obc-field"><input type="search" bind:value={query} placeholder="road, water, forest…" /></span>
                 </label>
 
                 <div class="table-head small faint" aria-hidden="true">
@@ -181,41 +163,15 @@
         <footer>
             {#if saveError}<p class="save-error small" role="alert">{saveError}</p>{/if}
             <span class="spacer"></span>
-            <button type="button" class="btn" onclick={onclose}>Cancel</button>
-            <button type="button" class="btn" onclick={() => (draft = cloneSkin(base))}>Reset</button>
-            <button type="button" class="btn primary" disabled={!name.trim()} onclick={save}>Save</button>
+            <button type="button" class="obc-key obc-quiet" onclick={close}>Cancel</button>
+            <button type="button" class="obc-key" onclick={() => (draft = cloneSkin(base))}>Reset</button>
+            <button type="button" class="obc-key obc-amber" disabled={!name.trim()} onclick={() => save(close)}>Save</button>
         </footer>
-    </div>
-</div>
+    {/snippet}
+</Window>
 
 <style>
-    .backdrop {
-        position: fixed;
-        inset: 0;
-        z-index: 2200;
-        display: grid;
-        place-items: center;
-        padding: 18px;
-        background: rgb(28 27 20 / 0.7);
-        font-family: var(--sans);
-    }
-    :global([data-theme="dark"]) .backdrop {
-        background: rgb(0 0 0 / 0.55);
-    }
-
-    .sheet {
-        display: flex;
-        flex-direction: column;
-        width: min(1120px, 100%);
-        max-height: min(900px, calc(100vh - 36px));
-        overflow: hidden;
-        color: var(--ink);
-        background: var(--panel);
-        border-radius: 14px;
-        box-shadow: 0 18px 48px rgb(28 27 20 / 0.35);
-    }
-
-    /* The letters, the fields and the buttons of a window of the shell. */
+    /* The editor fills the window to its edges; its keys stay at the foot of the window while the list scrolls. */
     .small {
         font-size: 13px;
     }
@@ -225,71 +181,19 @@
     .mono {
         font-family: var(--mono);
     }
-    input,
+    .num,
     select {
         padding: 5px 8px;
         border: 1px solid var(--line-strong);
-        border-radius: 6px;
+        border-radius: var(--radius-control);
         background: var(--panel);
         color: var(--ink);
-    }
-    .btn {
-        min-height: 34px;
-        padding: 5px 14px;
-        border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
-        color: var(--ink);
-    }
-    .btn:hover:not(:disabled) {
-        background: var(--parchment-2);
-    }
-    .primary,
-    .primary:hover:not(:disabled) {
-        border-color: var(--rust);
-        background: var(--rust);
-        color: var(--cream);
-    }
-    .close {
-        display: grid;
-        place-items: center;
-        width: 32px;
-        height: 32px;
-        padding: 0;
-        border: 0;
-        border-radius: 6px;
-        background: none;
-        color: var(--ink-soft);
-    }
-    .close:hover {
-        background: var(--parchment-2);
-        color: var(--ink);
-    }
-
-    header,
-    footer {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        padding: 15px 18px;
-        border-color: var(--line);
-    }
-
-    header {
-        justify-content: space-between;
-        border-bottom: 1px solid var(--line);
-    }
-
-    header h2 {
-        margin: 0;
-        font: 600 17px/1.3 var(--sans);
     }
 
     .body {
         display: grid;
         grid-template-columns: minmax(270px, 360px) minmax(520px, 1fr);
-        min-height: 0;
-        overflow: auto;
+        margin: -16px -16px 0;
     }
 
     aside {
@@ -298,25 +202,21 @@
         border-right: 1px solid var(--line);
     }
 
+    /* Under the header of the window, which is 48 px high. */
     .sticky {
         position: sticky;
-        top: 18px;
+        top: 66px;
     }
 
     .name-field,
     .search {
         display: grid;
         gap: 5px;
+        color: var(--ink-soft);
     }
 
     .name-field {
         margin-top: 18px;
-    }
-
-    .name-field input,
-    .search input {
-        width: 100%;
-        box-sizing: border-box;
     }
 
     .marker-row {
@@ -358,7 +258,7 @@
         margin-bottom: 16px;
         overflow: hidden;
         border: 1px solid var(--line);
-        border-radius: 12px;
+        border-radius: var(--radius-frame);
     }
 
     .group h3 {
@@ -407,7 +307,15 @@
     }
 
     footer {
+        position: sticky;
+        bottom: 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0 -16px -16px;
+        padding: 12px 16px 16px;
         border-top: 1px solid var(--line);
+        background: var(--panel);
     }
 
     .spacer {
@@ -422,6 +330,7 @@
     @media (max-width: 840px) {
         .body {
             display: block;
+            overflow-x: auto;
         }
 
         aside {

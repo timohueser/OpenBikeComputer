@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupStops, stopWindow, daysAround, evenStop, nightWindows, proposeNights, proposalTitle, stopCounts, suitable } from './stops';
+import { groupStops, stopWindow, daysAround, evenStop, nightWindows, proposeNights, stopCounts, suitable } from './stops';
 import { allStay, type Stay, type Trip } from './editor';
 import { weekOf } from './week';
 import type { SearchPlace } from './search/types';
@@ -67,15 +67,15 @@ describe('stops', () => {
             place('Waldcamping', 'campsite', 'Late', 55), place('Post', 'hotel', 'Later', 59),
         ]);
         const nights = (stay?: Stay[], of: Trip = trip, offered = stops) => [...proposeNights({ ...of, stay }, line, () => offered)]
-            .map(([night, p]) => [night, proposalTitle(p), p.km]);
+            .map(([night, p]) => [night, p.place?.place.label ?? p.stop.name, p.km]);
         expect(nights(['camp'])).toEqual([[1, 'Seecamping', 37], [2, 'Waldcamping', 55]]);
         // A hut night ends at the hut nearest the even day end, not at the one nearest the route.
         expect(nights(['hut'])).toEqual([[1, 'Hütte', 34]]);
-        expect(nights(['hotel'])).toEqual([[1, 'Around Early', 30], [2, 'Around Later', 59]]);
+        expect(nights(['hotel'])).toEqual([[1, 'Early', 30], [2, 'Later', 59]]);
         // More than one kind ends the day in the town.
-        expect(nights(undefined, trip, stops.slice(1))[0]).toEqual([1, 'Around Middle', 35.5]);
-        expect(nights(['hotel'], { ...trip, nightStay: { 2: ['camp'] } })).toEqual([[1, 'Around Early', 30], [2, 'Waldcamping', 55]]);
+        expect(nights(undefined, trip, stops.slice(1))[0]).toEqual([1, 'Middle', 35.5]);
+        expect(nights(['hotel'], { ...trip, nightStay: { 2: ['camp'] } })).toEqual([[1, 'Early', 30], [2, 'Waldcamping', 55]]);
         // A night the rider set stays theirs.
-        expect(nights(['hotel'], { ...trip, splits: { 1: .4 } })).toEqual([[2, 'Around Later', 59]]);
+        expect(nights(['hotel'], { ...trip, splits: { 1: .4 } })).toEqual([[2, 'Later', 59]]);
     });
 });

@@ -7,7 +7,7 @@
 // #include roads.wgsl
 // #include fields.wgsl
 // #include ../dressing/rocks.wgsl
-// #include ../rockface/detail.wgsl
+// #include ../rock/picture.wgsl
 
 // Per ground node MAP × MAP entries per level about the eye, in the windows of the LOD map: the page + 1, or 0.
 @group(2) @binding(1) var<storage, read> ground_map: array<u32>;
@@ -24,20 +24,21 @@
 // Per page BEARINGS / 4 layers of HORIZON × HORIZON texels, ground.wgsl: the horizon's altitude in
 // BEARINGS bearings clockwise from north, 4 per layer, as a share of HORIZON_TOP.
 @group(2) @binding(7) var horizons: texture_2d_array<f32>;
-// The relief, ground.wgsl: per texel its own openness; per COARSE_STEP × COARSE_STEP texels one texel,
-// the normal two levels coarser (xy as 0.5 + 0.5 n) and its openness.
+// The relief, ground.wgsl: per texel its own openness; per COARSE_STEP × COARSE_STEP texels one texel
+// in COARSE_PLANES layers: the normal two levels coarser (xy as 0.5 + 0.5 n); the rock's colour as its
+// square root, the lithologies' colours blended along the height.
 @group(2) @binding(11) var relief_open: texture_2d_array<f32>;
 @group(2) @binding(12) var relief_coarse: texture_2d_array<f32>;
-// An openness is stored as its share of the way from OPEN_LOW to OPEN_LOW + OPEN_SPAN (openness of ground.wgsl).
+// An openness is stored as its share of the way from OPEN_LOW to OPEN_LOW + OPEN_SPAN (open_of of ground.wgsl).
 const OPEN_LOW: f32 = 0.15;
 const OPEN_SPAN: f32 = 1.225;
 
 // A node coarser than level 16 that its distance keeps from splitting (terrain.ts) draws without the
-// road paint, the blades and the bushes' dots: the compiler drops them, and with them the registers
+// road paint, the finest grain and the bushes' dots: the compiler drops them, and with them the registers
 // that they take from every pixel. Such a node lies at least the least range of the tier from the
 // eye (`lod` of budget.ts): 4.6 nodes of level 16 on the desktop. At 71° N on a canvas 2880 pixels
 // tall, an output pixel there spans 0.37 m or more at the screen's centre, and 0.22 m at a corner of a
-// 16:9 frame. That is past the fade of the blades (0.18 m). The dots of a patch fade at 0.1 × size_m:
+// 16:9 frame. That is past the fade of the grain (0.12 m). The dots of a patch fade at 0.1 × size_m:
 // the 3 m that rules.py allows fade before such a node up to 64° N. The phone's 3.7 nodes keep both:
 // its largest frame, an iPad of 2752 pixels in portrait (3:4), gives about 0.22 m at a corner.
 // Blotches do not fade: rules.py keeps them two such pixels across.
@@ -73,6 +74,17 @@ fn bare_rock(g: Ground, z: f32) -> f32 {
     return 1.0 - smoothstep(mix(g.bare_from, 0.8, g.banded), mix(g.bare_from + 0.043, 0.88, g.banded), z);
 }
 
+// How far the ground of the finest texel `t` (finest_texel) at a rise of `slope` per metre is a wall of rock: the
+// look's bare rock where no tree stands, at the texel's slope, without the look's roads and coarse walls. The plants read
+// it, so they leave the rock walls that the look paints.
+fn wall_share(t: vec3i, slope: f32) -> f32 {
+    var g: Ground;
+    let planes = textureLoad(cache, t.xy, t.z * CACHE_PLANES + 2, 0);
+    g.bare_from = planes.r;
+    g.banded = planes.a;
+    return bare_rock(g, inverseSqrt(1.0 + slope * slope)) * (1.0 - textureLoad(cache, t.xy, t.z * CACHE_PLANES + 1, 0).r);
+}
+
 const COVER_TREE: u32 = 0u;
 const COVER_SHRUB: u32 = 1u;
 const COVER_GRASS: u32 = 2u;
@@ -89,9 +101,10 @@ const GRAIN_M: f32 = 0.5;
 // Pages per layer side of the ground textures.
 const GROUND_SIDE: i32 = 4;
 const CACHE_PLANES: i32 = 3;
-// Texels a side of a texel of `relief_coarse`, and those texels a side of a page.
+// Texels a side of a texel of `relief_coarse`, those texels a side of a page, and its layers per layer of pages.
 const COARSE_STEP: i32 = 2;
 const COARSE_PAGE: i32 = 256 / COARSE_STEP;
+const COARSE_PLANES: i32 = 2;
 // Horizon texels a side of a page, each over HORIZON_SPAN × HORIZON_SPAN of its texels; the bearings
 // of a horizon texel, and the highest horizon in radians (75°).
 const HORIZON: i32 = 32;
@@ -111,7 +124,7 @@ struct Ground {
     patches: vec2f,
     green: f32,
     // The slope (normal z) below which the ground is bare rock; land that no quarter sees green; the
-    // sward's share where it grows blades; the rock's banded share.
+    // sward's share; the rock's banded share.
     bare_from: f32,
     barren: f32,
     blades: f32,
@@ -132,11 +145,6 @@ struct Ground {
 // The ground of a band: shaped by its way, and a path's bench (`bench` 1) as flat as the path.
 fn band_road(bench: f32) -> Road {
     return Road(vec3f(0.0), 0.0, 0.0, 0.0, 1.0, bench);
-}
-
-// Ground that no way shaped: a face of the rock faces' mesh, which keeps off the ways.
-fn no_road() -> Road {
-    return Road(vec3f(0.0), 0.0, 0.0, 0.0, 0.0, 0.0);
 }
 
 // Dave Hoskins' hash.
@@ -484,22 +492,22 @@ fn cache_read(level: u32, home: i32, base: vec2i, p: vec2f) -> array<vec4f, 4> {
     return out;
 }
 
-// The coarse relief at p, as cache_read: xy the coarse normal, z its openness.
-fn coarse_read(level: u32, home: i32, base: vec2i, p: vec2f) -> vec3f {
+// The coarse relief at p, as cache_read: the xy of the coarse normal.
+fn coarse_read(level: u32, home: i32, base: vec2i, p: vec2f) -> vec2f {
     let step = f32(COARSE_STEP);
     let q = (p - 0.5 * (step - 1.0)) / step;
     let c = vec2i(floor(q));
     if (all(c >= vec2i(0)) && all(c < vec2i(COARSE_PAGE - 1))) {
-        return textureSampleLevel(relief_coarse, filtered, page_uv(home, q + 0.5, f32(COARSE_PAGE)), page_layer(home), 0.0).rgb;
+        return textureSampleLevel(relief_coarse, filtered, page_uv(home, q + 0.5, f32(COARSE_PAGE)), page_layer(home) * COARSE_PLANES, 0.0).rg;
     }
     let f = q - floor(q);
-    var out = vec3f(0.0);
+    var out = vec2f(0.0);
     for (var j = 0; j < 4; j++) {
         let o = vec2i(j & 1, j >> 1);
         // texel_at places page texels: the first of those of coarse texel c + o.
         let at = texel_at(level, home, base, COARSE_STEP * (c + o));
         let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
-        out += w * textureLoad(relief_coarse, at.xy / COARSE_STEP, at.z, 0).rgb;
+        out += w * textureLoad(relief_coarse, at.xy / COARSE_STEP, at.z * COARSE_PLANES, 0).rg;
     }
     return out;
 }
@@ -554,18 +562,27 @@ fn ground_at(level: u32, s: vec2f, world: vec2f, footprint: f32) -> Ground {
     return g;
 }
 
-// The normal in render space and the openness of the ground two levels coarser, for cliffs.
-fn coarse_at(g: Ground) -> vec4f {
+// The normal in render space of the ground two levels coarser, for cliffs.
+fn coarse_at(g: Ground) -> vec3f {
     if (g.page < 0) {
-        return vec4f(0.0, 0.0, 1.0, 1.0);
+        return vec3f(0.0, 0.0, 1.0);
     }
     return coarse_texel(coarse_read(g.level, g.page, g.base, g.p));
 }
 
-// The coarse normal and openness of a texel of `relief_coarse`.
-fn coarse_texel(r: vec3f) -> vec4f {
-    let m = r.xy * 2.0 - 1.0;
-    return vec4f(render_normal(vec3f(m, sqrt(max(1.0 - dot(m, m), 1e-4)))), OPEN_LOW + OPEN_SPAN * r.z);
+// The rock's colour at the ground's point, in one read of its page and without a branch, which a wall would pay on
+// each pixel: within a coarse texel of a page's border it is that of the border, and ground that no page holds is
+// grass, rock and all.
+fn stone_at(g: Ground) -> vec3f {
+    let q = (g.p - 0.5 * f32(COARSE_STEP - 1)) / f32(COARSE_STEP);
+    let stone = textureSampleLevel(relief_coarse, filtered, page_uv(g.page, q + 0.5, f32(COARSE_PAGE)), page_layer(g.page) * COARSE_PLANES + 1, 0.0).rgb;
+    return select(stone * stone, g.albedo, g.page < 0);
+}
+
+// The coarse normal of a texel of `relief_coarse`.
+fn coarse_texel(r: vec2f) -> vec3f {
+    let m = r * 2.0 - 1.0;
+    return render_normal(vec3f(m, sqrt(max(1.0 - dot(m, m), 1e-4))));
 }
 
 // The z of the coarse normal at a point of a node of `level`, as coarse_at reads it for the ground there but for the
@@ -644,20 +661,6 @@ fn row_integral(x: f32, share: f32) -> f32 {
     return floor(x) * share + clamp(fract(x) - 0.5 + 0.5 * share, 0.0, share);
 }
 
-// Blades of grass: BLADE_WIDTH wide and BLADE_LENGTH long in metres.
-const BLADE_WIDTH: f32 = 0.025;
-const BLADE_LENGTH: f32 = 0.3;
-
-// Rows of blades along the direction `angle`, fixed to the ground; each blade tapers to a lighter tip.
-fn blade_rows(world: vec2f, angle: f32) -> f32 {
-    let d = vec2f(cos(angle), sin(angle));
-    let across = dot(world, vec2f(-d.y, d.x)) / BLADE_WIDTH;
-    let row = floor(across);
-    let along = dot(world, d) / BLADE_LENGTH + hash(vec2f(row, 3.0));
-    let shape = 1.0 - smoothstep(0.35 - 0.3 * fract(along), 0.5 - 0.3 * fract(along), abs(fract(across) - 0.5));
-    return mix(-0.25, hash(vec2f(row, floor(along))) - 0.5 + 0.5 * (fract(along) - 0.5), shape);
-}
-
 // Value noise and its slope along x and y, per unit of q.
 fn noised(q: vec2f) -> vec3f {
     let i = floor(q);
@@ -679,52 +682,6 @@ fn crag(p: vec2f, size: f32) -> vec3f {
     // The steep middle of the smooth step gives each crag a face with a soft edge.
     let facing = 0.7 * smoothstep(vec2f(0.3), vec2f(0.7), vec2f(noise(q), noise(q + 41.0))) + 0.3 * vec2f(noise(r), noise(r + 23.0));
     return vec3f(facing, abs(2.0 * noise(q * 1.4 + 7.0) - 1.0));
-}
-
-// A near rock face shows blocks about NEAR_BLOCK_M across, wider than high, split by dark joints, in the plane of the
-// face (rock_near). They fade to their mean from half of NEAR_ROCK_M to NEAR_ROCK_M from the eye, alike on faces of every
-// turn, so two faces that meet in a crease fade alike: farther, blocks this size read as paving, and the crags take over.
-const NEAR_BLOCK_M: f32 = 2.4;
-const NEAR_ROCK_M: f32 = 40.0;
-// The mean shade of the joints, to which they fade once a pixel spans them.
-const JOINT_MEAN: f32 = 0.97;
-
-// The share of a face's plane that runs along the world's x, by its normal: 0 or 1 but within about 6° of 45°, where
-// two world planes cross-fade, as one plane would stretch or seam where the face turns.
-fn face_east(n: vec3f) -> f32 {
-    return smoothstep(-0.1, 0.1, (abs(n.y) - abs(n.x)) / (abs(n.x) + abs(n.y) + 1e-6));
-}
-
-// A near rock face lit by the normal `n`, for a pixel `w` metres wide on it: the tilt of its block across and up the
-// face, each block a flat facet, and the shade of the block's tone and of the joints. In the world plane nearest the
-// face: a vertical one (face_east), or the level one on a face gentler than about 45°, cross-faded between, so a face
-// that `n` holds stretches its blocks by at most about √2. A skirt lit by the coarse normal (ground_colour) stretches
-// them farther where it turns away from that normal, as the crags.
-fn rock_near(world: vec2f, altitude: f32, n: vec3f, w: f32) -> vec3f {
-    let level = smoothstep(0.65, 0.75, n.z);
-    var k = vec3f(0.0);
-    if (level < 1.0) {
-        let east = face_east(n);
-        if (east < 1.0) {
-            k = rock_blocks(vec2f(world.y, altitude), w);
-        }
-        if (east > 0.0) {
-            k = mix(k, rock_blocks(vec2f(world.x, altitude), w), east);
-        }
-    }
-    if (level > 0.0) {
-        k = mix(k, rock_blocks(world, w), level);
-    }
-    return k;
-}
-
-// rock_near in one plane at `q` metres. The joints fade to their mean shade once a pixel spans a few centimetres, and the
-// blocks once it spans a tenth of one: a face seen edge-on keeps its mean, with no dark band.
-fn rock_blocks(q: vec2f, w: f32) -> vec3f {
-    let c = voronoi(q * vec2f(1.0, 1.6), NEAR_BLOCK_M);
-    let joint = mix(JOINT_MEAN, mix(0.6, 1.0, smoothstep(0.0, 0.06, c.y)), 1.0 - smoothstep(0.04, 0.12, w));
-    let block = 1.0 - smoothstep(0.12, 0.3, w);
-    return vec3f((c.xz - 0.5) * 1.2 * block, (1.0 + 0.32 * (c.x - 0.5) * block) * joint);
 }
 
 // A distinct colour for each code, by the golden angle round the hue circle.
@@ -759,24 +716,123 @@ fn ground_debug(view: u32, level: u32, s: vec2f, g: Ground) -> vec3f {
 // keeps its fine normal.
 const SLOPED: f32 = 0.95;
 
-// Under a face of the rock faces' mesh (rockface/draw.wgsl), the z of the ground's own normal there: the ground decides
-// how far the face is rock, and the face's own normal lights it. Negative on every other surface.
-var<private> rock_z: f32 = -1.0;
-// On such a face, the fine detail of its rock (rockface/shade.wgsl): the shade of its tone, how far it sees the sky out
-// of its hollow, and the slope of the detail as a vector of render space along the face.
-var<private> rock_fine: vec2f = vec2f(1.0);
-var<private> rock_lean: vec3f = vec3f(0.0);
-// On such a face, the share of the sun that its own wall lets through: none where the ground under the face looks away
-// from the sun. The face's normal lights it, and a ledge of a wall in the shade would catch the sun.
-var<private> rock_sun: f32 = 1.0;
-// On such a face, how far the mesh of the ground under it is steeper than the ground's normal: the terrain's skirt.
-var<private> rock_skirt: f32 = 0.0;
-// The share of the ground's own rough look that a pixel takes: all of it off a face, and on a face what its relief
-// leaves, so the two meet without a smooth band between them.
-var<private> rock_ground: f32 = 1.0;
+// The rock shading: the rock picture at fixed spans of the world, each four times the one before. A span is one thing in
+// the world: it lies on a lattice of whole world units, so it is the same on every visit, and the eye's distance only
+// decides, through the picture's own smaller levels, whether its faces are wide enough to see. Steep ground reads the
+// picture of its habit on the two upright planes of the world, with its beds level; ground that lies reads layer 0 in
+// the plane of the map.
+//
+// The units of the finest span as a power of two (2^8 units are 6.5 m at 47° N) and the number of spans; the strength
+// of the finest span's lean, and of each wider span as a share of the one before; the strength of the tones and of the
+// hollows.
+const ROCK_SPAN: u32 = 8u;
+const ROCK_SPANS: u32 = 4u;
+const ROCK_GRAIN: f32 = 0.6;
+const ROCK_WIDE: f32 = 0.75;
+const ROCK_TONE: f32 = 0.25;
+const ROCK_HOLLOW: f32 = 0.5;
+// The metres that noise of the world bends the picture, so that no two repeats of it look alike, and the lattice of
+// that noise in units as a power of two (2^9 units are 13 m).
+const ROCK_BEND_M: f32 = 1.2;
+const ROCK_BENDS: u32 = 9u;
+// The metres of a unit up a wall: a constant, so the picture does not slide up a wall when the eye moves north.
+const ROCK_UNIT_M: f32 = 0.0254;
 
-// The metres from the eye where the ground's rough look begins to fade and where it ends.
-const ROUGH_M: vec2f = vec2f(350.0, 600.0);
+struct RockDetail {
+    // The slope of the detail as a vector of the world, its hollow about 0 and its tone about 0.
+    lean: vec3f,
+    hollow: f32,
+    tone: f32,
+}
+
+// The picture in one upright plane: `h` is the point along the plane's level axis and `v` up it, in spans, and `dh`
+// and `dv` how they change from one pixel to the next. `mean` is the layer's mean texel. xy: the slope along the level
+// axis and up. z: the hollow about 0. w: the tone about 0.
+fn rock_upright(h: f32, v: f32, dh: vec2f, dv: vec2f, layer: i32, mean: vec4f) -> vec4f {
+    let t = textureSampleGrad(rock_picture, rock_sampler, vec2f(h, v), layer, vec2f(dh.x, dv.x), vec2f(dh.y, dv.y));
+    return vec4f((t.xy - mean.xy) * 2.0 * PICTURE_SLOPE, t.z / mean.z - 1.0, t.w - mean.w);
+}
+
+// The rock's detail at the point `s` of LOD space, at `altitude`, on ground of normal `n` and rock of `habit`; `d`
+// holds the screen derivatives of the point in render space.
+fn rock_fixed(s: vec2f, altitude: f32, d: mat2x3f, n: vec3f, habit: u32) -> RockDetail {
+    let layer = 1 + i32(habit);
+    // The picture's coarsest level holds its mean: about it the detail fades to nothing.
+    let mean = textureSampleLevel(rock_picture, rock_sampler, vec2f(0.5), layer, 9.0);
+    // The share of each plane of the world, by the plane's normal: smooth in the normal, so a small turn of the
+    // ground changes the picture a little. Most ground reads one plane.
+    var share = max(abs(n) - 0.3, vec3f(0.0));
+    share *= share;
+    share /= share.x + share.y + share.z;
+    let pixel = max(length(d[0]), length(d[1]));
+    let u = units_of(s);
+    // The bend, along the level axes and up: noise of the table over the two diagonals of the map and the height, so a
+    // wall of every bearing has it.
+    let whole = surface.anchor + vec2i(floor(u));
+    let high = i32(altitude / ROCK_UNIT_M);
+    let one = vec2f(vec2i(whole.x + whole.y, high) & vec2i((256 << ROCK_BENDS) - 1)) / f32(1u << ROCK_BENDS);
+    let two = vec2f(vec2i(whole.x - whole.y, high) & vec2i((256 << ROCK_BENDS) - 1)) / f32(1u << ROCK_BENDS);
+    let bend = ROCK_BEND_M * (vec2f(noise(one) + noise(two + vec2f(37.0, 91.0)), noise(one + vec2f(113.0, 59.0)) + noise(two + vec2f(171.0, 23.0))) - 1.0)
+        + 0.3 * ROCK_BEND_M * (vec2f(noise(4.0 * one + vec2f(7.0, 201.0)) + noise(4.0 * two + vec2f(77.0, 141.0)), noise(4.0 * one + vec2f(151.0, 9.0)) + noise(4.0 * two + vec2f(211.0, 99.0))) - 1.0);
+    var out = RockDetail(vec3f(0.0), 0.0, 0.0);
+    var strength = 1.0;
+    for (var i = 0u; i < ROCK_SPANS; i++) {
+        let bits = ROCK_SPAN + 2u * i;
+        let side = f32(1u << bits);
+        let share_of = strength;
+        strength *= ROCK_WIDE;
+        // Past this a pixel spans the picture's slabs: its smaller levels are flat.
+        if (pixel > side * ROCK_UNIT_M / 12.0) {
+            continue;
+        }
+        // The point in spans, east and south, about the lattice of the span, and up; each span lies shifted.
+        let shift = f32(i) * vec2f(0.37, 0.61);
+        let bent = bend / (side * ROCK_UNIT_M);
+        let q = (vec2f(surface.anchor & vec2i((1 << bits) - 1)) + u) / side + shift + bent.x;
+        let dq = mat2x2f(vec2f(d[0].x, -d[0].y), vec2f(d[1].x, -d[1].y)) * (1.0 / (side * surface.unit));
+        let up = fract(altitude / (side * ROCK_UNIT_M)) + shift.y + bent.y;
+        let dup = vec2f(d[0].z, d[1].z) / (side * ROCK_UNIT_M);
+        var sum = vec4f(0.0);
+        if (share.x > 0.03) {
+            let t = rock_upright(q.y, up, vec2f(dq[0].y, dq[1].y), dup, layer, mean);
+            out.lean += share_of * share.x * vec3f(0.0, -t.x, t.y);
+            sum += share.x * t;
+        }
+        if (share.y > 0.03) {
+            let t = rock_upright(q.x, up, vec2f(dq[0].x, dq[1].x), dup, layer, mean);
+            out.lean += share_of * share.y * vec3f(t.x, 0.0, t.y);
+            sum += share.y * t;
+        }
+        if (share.z > 0.03) {
+            let t = textureSampleGrad(rock_picture, rock_sampler, q, 0, dq[0], dq[1]);
+            let slope = (t.xy - 0.5) * 2.0 * PICTURE_SLOPE;
+            out.lean += share_of * share.z * vec3f(slope.x, -slope.y, 0.0);
+            sum += share.z * vec4f(slope, t.z / FLAT_HOLLOW - 1.0, t.w - 0.5);
+        }
+        out.hollow += share_of * sum.z;
+        out.tone += share_of * sum.w;
+    }
+    return out;
+}
+
+// The sward: the layer of the rock picture that holds blades of grass in tufts (picture-make.wgsl), at one fixed span of
+// the world, in the plane of the map. The span is one thing in the world, so a blade stays where it is as the eye moves,
+// and the picture's own smaller levels fade it once a pixel spans it: no distance from the eye is read.
+//
+// The units of the span as a power of two: 2^6 units are 1.6 m at 47° N, with blades 1 to 2 cm wide and 2.5 cm apart in
+// tufts of 11 cm.
+const SWARD_SPAN: u32 = 6u;
+
+// The sward at the point `u` in units: x its hollow about 0, y its tone about 0. `pixel` is the longer side of a render
+// pixel in units. The level is half a level finer than that side: a read without anisotropy. The picture's largest
+// level is not read: a read of it is slow on every pixel at the feet, and the next level still holds a blade in two
+// texels.
+fn sward_at(u: vec2f, pixel: f32) -> vec2f {
+    let side = f32(1u << SWARD_SPAN);
+    let q = (vec2f(surface.anchor & vec2i((1 << SWARD_SPAN) - 1)) + u) / side;
+    let t = textureSampleLevel(rock_picture, rock_sampler, q, SWARD_LAYER, max(log2(pixel * 512.0 / side) - 0.5, 1.0));
+    return vec2f(t.z / SWARD_MEAN.x - 1.0, t.w - SWARD_MEAN.y);
+}
 
 // The colour of the ground at a point: `s` in LOD space, `relative` in render space about the eye,
 // `altitude` above sea level, on a node of `level`, in linear light with the haze, at the screen's `pixel`.
@@ -802,8 +858,8 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     var spread = drawn.w;
     // Where the mesh slopes far more steeply than the ground's normals, it is a slope the mesh
     // smoothed out of detail finer than its triangles: it is cliff, lit like the cliff beside it.
-    var skirt = select(smoothstep(0.25, 0.5, n.z - facet.z), rock_skirt, BAND);
-    let sloped = n.z < SLOPED || skirt > 0.0 || rock_z >= 0.0;
+    var skirt = select(smoothstep(0.25, 0.5, n.z - facet.z), 0.0, BAND);
+    let sloped = n.z < SLOPED || skirt > 0.0;
     let g = ground_at(level, s, world, footprint);
     var open = g.open;
     let region = g.region;
@@ -824,154 +880,19 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     if (sloped || road.bench > 0.0) {
         let coarse = coarse_at(g);
         coarse_steep = coarse_steep_of(coarse.z);
-        broad = max(coarse_steep, skirt);
+        // A face this steep is rock whatever the land about it: the coarse normal's cells would draw teeth down a wall
+        // from its brink.
+        broad = max(max(coarse_steep, skirt), 1.0 - smoothstep(0.5, 0.65, fine_z));
         // A slope that a road shaped is a cut or a fill: it stays as the satellite sees it, rock only
         // where that is bare.
         broad *= 1.0 - road.shaped * (1.0 - g.barren);
-        // A face keeps its own normal: its relief is its light.
-        let towards = select(max(skirt, road.bench), road.bench, rock_z >= 0.0);
-        n = normalize(mix(n, coarse.xyz, towards));
-        open = mix(open, coarse.w, towards);
+        let towards = max(skirt, road.bench);
+        n = normalize(mix(n, coarse, towards));
         // The coarse normal turns little from one texel to the next.
         spread *= 1.0 - towards;
     }
     let banded = g.banded;
-    let slope = select(n.z, rock_z, rock_z >= 0.0);
-    // The ground is mottled at every scale a pixel can show: patches tens of metres across, tussocks
-    // and bare patches, and near the eye the sward's blades. Each scale fades to its mean once a pixel spans it.
-    let r = length(relative.xy);
-    let traits = rule(region, slot_traits() + i32(g.material));
-    // The share of the sward in tussocks and low shrubs that its material gives. Within about 50 m the
-    // plant models stand instead.
-    var clumped = 0.0;
-    if (g.blades > 0.0 && r > 25.0 && road.cover < 1.0) {
-        clumped = traits.y * g.blades * (1.0 - road.cover) * smoothstep(25.0, 50.0, r);
-    }
-    var n15 = 0.5;
-    var n25 = 0.5;
-    var n08 = 0.5;
-    if (footprint < 16.0) {
-        n15 = noise(world / 15.0);
-    }
-    if (footprint < select(2.0, 6.0, clumped > 0.0)) {
-        n25 = noise(world / 2.5);
-    }
-    if (footprint < 2.0) {
-        n08 = noise(world / 0.8);
-    }
-    let mottle = 0.14 * (n15 - 0.5) * (1.0 - smoothstep(4.0, 16.0, footprint)) + (0.22 * n25 + 0.12 * n08 - 0.17) * (1.0 - smoothstep(0.3, 2.0, footprint));
-    var albedo = g.albedo * (1.0 + mottle);
-    // The grain of loose ground, as strong as its stones share: specks of 3 and 12 cm at the feet, and of 25 and 80 cm
-    // where a pixel spans less than GRAIN_M. Each fades to its mean once a pixel spans it on the surface: on a bank the
-    // map's noise runs down the slope in streaks.
-    if (traits.a > 0.0 && surface_size < GRAIN_M) {
-        let stony = min(1.7 * traits.a, 1.0) * (1.0 - road.cover);
-        var grain = 0.3 * (noise(world / 0.25) - 0.5) * (1.0 - smoothstep(0.08, 0.3, surface_size)) + 0.2 * (n08 - 0.5) * (1.0 - smoothstep(0.2, GRAIN_M, surface_size));
-        if (DETAIL && surface_size < 0.12) {
-            grain += 0.5 * (noise(world / 0.03) - 0.5) * (1.0 - smoothstep(0.01, 0.03, surface_size)) + 0.45 * (noise(world / 0.11 + 3.0) - 0.5) * (1.0 - smoothstep(0.04, 0.12, surface_size));
-        }
-        albedo *= 1.0 + stony * grain;
-    }
-    // Tussocks and low shrubs, more in some stretches about 60 m across than in others: tufts about 1 m,
-    // shrubs about 3 m and thickets about 15 m across on the mottle's highs, and bushes 1 to 5 m long,
-    // each darker and more olive than the sward. Each fades to its mean once a pixel spans it. The ground
-    // between them is lighter, so the sward keeps its mean colour.
-    if (clumped > 0.0) {
-        clumped = min(clumped * (0.5 + noise(world / 60.0 + 23.0)), 0.75);
-        // Value noise lies above this on about `clumped` of the ground.
-        let above = 0.5 + (0.5 - clumped) / 1.65;
-        let tuft = mix(smoothstep(above, above + 0.06, n08), clumped, smoothstep(0.3, 1.0, footprint));
-        let shrub = mix(smoothstep(above + 0.04, above + 0.1, n25), 0.85 * clumped, smoothstep(1.5, 6.0, footprint));
-        let thicket = mix(smoothstep(above + 0.08, above + 0.14, n15), 0.7 * clumped, smoothstep(4.0, 16.0, footprint));
-        // A bush covers 0.1 of its cell on average, and stands in about 0.6 × clumped of the cells.
-        let area = 0.06 * clumped;
-        var bush = area;
-        if (DETAIL && footprint < 2.5) {
-            // At most one bush in each 8 m cell, its middle inside its cell, so no neighbour is read. The
-            // cells are turned and warped by the mottle's noise, so the bushes lie off any grid with ragged
-            // outlines; the 15 m noise gathers them in groups. A bush is longer along the contour.
-            let turn = mat2x2f(0.8, 0.6, -0.6, 0.8);
-            let q = turn * world + 6.0 * (n15 - 0.5) * vec2f(1.0, 0.6) + 3.0 * (n25 - 0.5) * vec2f(-0.5, 1.0);
-            let cell = floor(q / 8.0);
-            let h = hash(cell + 41.0);
-            let fade = smoothstep(0.5, 2.5, footprint);
-            bush = area * fade;
-            if (fract(h * 3.71) < 1.2 * clumped * smoothstep(0.35, 0.65, n15)) {
-                let d = q - (cell + 0.3 + 0.4 * fract(h * vec2f(7.13, 13.7))) * 8.0;
-                let size = fract(h * 31.3);
-                let radius = (0.5 + 1.9 * size * size) * (0.75 + 0.5 * n08);
-                let along = normalize(turn * vec2f(-n.y, n.x) * 3.0 + fract(h * vec2f(5.17, 2.93)) - 0.5);
-                let dist = length(vec2f(dot(d, along) / (1.0 + 0.6 * fract(h * 11.3)), dot(d, vec2f(-along.y, along.x))));
-                bush = mix((0.75 + 0.5 * fract(h * 17.9)) * (1.0 - smoothstep(radius - 0.3, radius + 0.3, dist)), area, fade);
-            }
-        }
-        let dark = min(0.45 * tuft + 0.45 * shrub + 0.35 * thicket, 0.85);
-        albedo *= mix(vec3f(1.0), vec3f(0.42, 0.5, 0.35), dark) * mix(1.0, 0.45, bush) / ((1.0 - 0.56 * clumped) * (1.0 - 0.55 * area));
-    }
-    // Blades: rows of strokes fixed to the ground, so they stay in place when the eye moves. A pixel
-    // takes the rows of the one or two of 32 directions nearest its line from the eye, so a blade
-    // stands upright on the screen. Only near the eye, on ground it looks along: a bank that faces it
-    // would stretch them tall.
-    if (DETAIL && r < 45.0) {
-        let blades = (1.0 - smoothstep(0.4, 0.8, lateral / BLADE_WIDTH)) * (1.0 - smoothstep(0.25, 0.6, footprint / BLADE_LENGTH))
-            * (1.0 - smoothstep(25.0, 45.0, r)) * (1.0 - smoothstep(0.45, 0.75, dot(n, normalize(-relative)))) * g.blades;
-        if (blades > 0.0) {
-            let sector = atan2(relative.y, relative.x) / 6.2831853 * 32.0;
-            let first = floor(sector);
-            let w = smoothstep(0.35, 0.65, sector - first);
-            var blade = 0.0;
-            if (w < 1.0) {
-                blade = blade_rows(world, first * 6.2831853 / 32.0);
-            }
-            if (w > 0.0) {
-                blade = mix(blade, blade_rows(world, (first + 1.0) * 6.2831853 / 32.0), w);
-            }
-            albedo *= 1.0 + 0.3 * blade * blades;
-        }
-    }
-    // The materials planted in rows paint the rows of their fields (fields.wgsl), where a pixel can show
-    // them: darker where the plants stand than in the alleys, so the ground keeps its mean.
-    let rows = rule(region, slot_rows() + i32(g.material));
-    if (rows.y > 2.0 * lateral && road.cover < 1.0) {
-        let u = units_of(s);
-        let field = field_of(field_cells(u), u);
-        let f = field_rows(field.cell, rows);
-        let d = (u - vec2f(field_site(field.cell) - surface.anchor)) * f.unit;
-        let across = vec2f(-f.along.y, f.along.x);
-        // The render pixel's steps in world axes, y south, and its width in rows along and across.
-        let ex = vec2f(dx.x, -dx.y) / scale;
-        let ey = vec2f(dy.x, -dy.y) / scale;
-        let w = vec2f(abs(dot(ex, f.along)) + abs(dot(ey, f.along)), abs(dot(ex, across)) + abs(dot(ey, across))) / f.pitch;
-        let p = vec2f(dot(d, f.along), dot(d, across)) / f.pitch;
-        // A plant covers ROW_SHARE of the pitch across the rows and as many metres along them, all of a hedge.
-        let hedge = traits.z > 0.5;
-        let lengthwise = select(min(1.0, ROW_SHARE * f.pitch.y / f.pitch.x), 1.0, hedge);
-        // The headland is bare, and the rows' mean where a pixel spans half a row, as the rows are.
-        let headland = clamp((field.edge * f.unit - HEADLAND_M) / max(lateral, 0.1) + 0.5, 0.0, 1.0);
-        let inside = mix(headland, 1.0, smoothstep(0.25, 0.5, max(w.x, w.y)));
-        let planted = row_cover(p.y, ROW_SHARE, w.y) * row_cover(p.x, lengthwise, w.x) * inside;
-        albedo *= 1.0 + ROW_DARK * (ROW_SHARE * lengthwise - planted) * (1.0 - road.cover);
-    }
-    // The patches of the region in their order: per patch its size and 1 for dots.
-    let shapes = rule(region, slot_cliff() + 8);
-    albedo = patched(albedo, rule(region, slot_cliff() + 1), shapes.xy, g.patches.x, world, n.y, r, surface_size);
-    albedo = patched(albedo, rule(region, slot_cliff() + 2), shapes.zw, g.patches.y, world, n.y, r, surface_size);
-    // Rough ground shows the share of its rock that the lithology says, such as a young lava flow under thin moss: at
-    // every distance, as the patches, so it moves the mean colour of a whole lava field too.
-    let shows = rule(region, slot_hardness() + i32(g.lithology)).y;
-    if (shows > 0.0) {
-        let rough = rule(region, slot_kinds() + i32(g.material)).a;
-        albedo = mix(albedo, rule(region, slot_lithologies() + i32(g.lithology)).rgb, shows * rough * (1.0 - road.cover));
-    }
-    // The strewn rocks that their instances no longer show (rocks.wgsl).
-    let far = length(relative);
-    let end = ROCK_REACH_M * look.screen.w;
-    if (far > (1.0 - ROCK_HANDOFF) * end) {
-        let rise = sqrt(max(1.0 - drawn.z * drawn.z, 0.0)) / max(drawn.z, 0.1);
-        let cell = vec4u(g.material, g.lithology, region, 0u);
-        albedo = mix(albedo, rock_seen(relative / far, n, rock_colour(cell, g.albedo)), rocks_painted(s, cell, rise, far, end, footprint));
-    }
-    albedo = mix(albedo, road.colour, road.cover * (1.0 - road.share));
+    let slope = n.z;
     let cut_rock = road.shaped * coarse_steep * (1.0 - spread_step(CUT_ROCK_ALL, CUT_ROCK_NONE, fine_z, drawn.w));
     // The terrain's rock has its relief in the heights (relief.wgsl). Rock that the relief does not shape is flat
     // without paint: a road's cut and a wall. It breaks into painted crags about 26 m across, in the plane of the
@@ -992,6 +913,92 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     let top = smoothstep(0.65, 0.85, crags.y) * big;
     let stepped = slope + 0.07 * (top - 0.25 * big);
     let steep = max(max(bare_rock(g, stepped) * broad, skirt), cut_rock);
+    // A piece's wall that stands as rock (`road.wall`) is all rock, as a vertical face holds no soil, snow or ground
+    // detail, whose texels vary along a wall and not up it.
+    let walled = max(steep * (1.0 - g.tree) * (1.0 - road.cover), road.wall);
+    let r = length(relative.xy);
+    let far = length(relative);
+    let traits = rule(region, slot_traits() + i32(g.material));
+    var albedo = g.albedo;
+    // Ground that is all wall shows none of its own detail: the wall's face takes its place below. A painted wall's
+    // crags hold turf, which is the ground's.
+    if (walled < 1.0 || paint > 0.0) {
+        // The ground is mottled at every scale a pixel can show: soft patches tens of metres across down to under a
+        // metre. Each scale fades to its mean once a pixel spans it.
+        var n15 = 0.5;
+        var n25 = 0.5;
+        var n08 = 0.5;
+        if (footprint < 16.0) {
+            n15 = noise(world / 15.0);
+        }
+        if (footprint < 2.0) {
+            n25 = noise(world / 2.5);
+            n08 = noise(world / 0.8);
+        }
+        let mottle = 0.14 * (n15 - 0.5) * (1.0 - smoothstep(4.0, 16.0, footprint)) + (0.22 * n25 + 0.12 * n08 - 0.17) * (1.0 - smoothstep(0.3, 2.0, footprint));
+        albedo = g.albedo * (1.0 + mottle);
+        // The grain of loose ground, as strong as its stones share: specks of 3 and 12 cm at the feet, and of 25 and 80 cm
+        // where a pixel spans less than GRAIN_M. Each fades to its mean once a pixel spans it on the surface: on a bank the
+        // map's noise runs down the slope in streaks.
+        if (traits.a > 0.0 && surface_size < GRAIN_M) {
+            let stony = min(1.7 * traits.a, 1.0) * (1.0 - road.cover);
+            var grain = 0.3 * (noise(world / 0.25) - 0.5) * (1.0 - smoothstep(0.08, 0.3, surface_size)) + 0.2 * (n08 - 0.5) * (1.0 - smoothstep(0.2, GRAIN_M, surface_size));
+            if (DETAIL && surface_size < 0.12) {
+                grain += 0.5 * (noise(world / 0.03) - 0.5) * (1.0 - smoothstep(0.01, 0.03, surface_size)) + 0.45 * (noise(world / 0.11 + 3.0) - 0.5) * (1.0 - smoothstep(0.04, 0.12, surface_size));
+            }
+            albedo *= 1.0 + stony * grain;
+        }
+        // The sward (sward_at): a blade's tip is lighter and drier than its root, and the gaps between blades are dark.
+        // Ground with more of its sward in tussocks and low shrubs (the material's clumps) has stronger tufts, and the
+        // mottle makes one stretch tuftier than the next, so the span's repeat does not show.
+        let turf = g.blades * (1.0 - road.cover);
+        if (turf > 0.0) {
+            let sward = turf * mix(0.9, 1.5, traits.y) * (0.5 + n25) * sward_at(units_of(s), footprint / (scale * surface.unit));
+            albedo *= (1.0 + sward.y * vec3f(0.42, 0.36, 0.18)) * (1.0 + 0.25 * sward.x);
+        }
+        // The materials planted in rows paint the rows of their fields (fields.wgsl), where a pixel can show
+        // them: darker where the plants stand than in the alleys, so the ground keeps its mean.
+        let rows = rule(region, slot_rows() + i32(g.material));
+        if (rows.y > 2.0 * lateral && road.cover < 1.0) {
+            let u = units_of(s);
+            let field = field_of(field_cells(u), u);
+            let f = field_rows(field.cell, rows);
+            let d = (u - vec2f(field_site(field.cell) - surface.anchor)) * f.unit;
+            let across = vec2f(-f.along.y, f.along.x);
+            // The render pixel's steps in world axes, y south, and its width in rows along and across.
+            let ex = vec2f(dx.x, -dx.y) / scale;
+            let ey = vec2f(dy.x, -dy.y) / scale;
+            let w = vec2f(abs(dot(ex, f.along)) + abs(dot(ey, f.along)), abs(dot(ex, across)) + abs(dot(ey, across))) / f.pitch;
+            let p = vec2f(dot(d, f.along), dot(d, across)) / f.pitch;
+            // A plant covers ROW_SHARE of the pitch across the rows and as many metres along them, all of a hedge.
+            let hedge = traits.z > 0.5;
+            let lengthwise = select(min(1.0, ROW_SHARE * f.pitch.y / f.pitch.x), 1.0, hedge);
+            // The headland is bare, and the rows' mean where a pixel spans half a row, as the rows are.
+            let headland = clamp((field.edge * f.unit - HEADLAND_M) / max(lateral, 0.1) + 0.5, 0.0, 1.0);
+            let inside = mix(headland, 1.0, smoothstep(0.25, 0.5, max(w.x, w.y)));
+            let planted = row_cover(p.y, ROW_SHARE, w.y) * row_cover(p.x, lengthwise, w.x) * inside;
+            albedo *= 1.0 + ROW_DARK * (ROW_SHARE * lengthwise - planted) * (1.0 - road.cover);
+        }
+        // The patches of the region in their order: per patch its size and 1 for dots.
+        let shapes = rule(region, slot_cliff() + 8);
+        albedo = patched(albedo, rule(region, slot_cliff() + 1), shapes.xy, g.patches.x, world, n.y, r, surface_size);
+        albedo = patched(albedo, rule(region, slot_cliff() + 2), shapes.zw, g.patches.y, world, n.y, r, surface_size);
+        // Rough ground shows the share of its rock that the lithology says, such as a young lava flow under thin moss: at
+        // every distance, as the patches, so it moves the mean colour of a whole lava field too.
+        let shows = rule(region, slot_hardness() + i32(g.lithology)).y;
+        if (shows > 0.0) {
+            let rough = rule(region, slot_kinds() + i32(g.material)).a;
+            albedo = mix(albedo, rule(region, slot_lithologies() + i32(g.lithology)).rgb, shows * rough * (1.0 - road.cover));
+        }
+        // The strewn rocks that their instances no longer show (rocks.wgsl).
+        let end = ROCK_REACH_M * look.screen.w;
+        if (far > (1.0 - ROCK_HANDOFF) * end) {
+            let rise = sqrt(max(1.0 - drawn.z * drawn.z, 0.0)) / max(drawn.z, 0.1);
+            let cell = vec4u(g.material, g.lithology, region, 0u);
+            albedo = mix(albedo, rock_seen(relative / far, n, rock_colour(cell, g.albedo)), rocks_painted(s, cell, rise, far, end, footprint));
+        }
+        albedo = mix(albedo, road.colour, road.cover * (1.0 - road.share));
+    }
     let view = look.modes.x;
     if (view == 9u) {
         // The albedo without light: a seam in it is a seam of the ground pages.
@@ -1000,13 +1007,10 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     if (view >= 5u) {
         return ground_debug(view, level, s, g) * (0.45 + 0.55 * max(dot(n, vec3f(-0.4, 0.4, 0.82)), 0.0));
     }
-    // A piece's wall that stands as rock (`road.wall`) is all rock, as a vertical face holds no soil, snow or ground
-    // detail, whose texels vary along a wall and not up it.
-    let walled = max(steep * (1.0 - g.tree) * (1.0 - road.cover), road.wall);
     if (walled > 0.0) {
         // Variegated clays erode into badlands, so their beds show on gentler slopes: red, white and
         // green-grey, streaked by gullies.
-        var stone = rule(region, slot_lithologies() + i32(g.lithology)).rgb;
+        var stone = stone_at(g);
         if (banded > 0.0) {
             let across = (world.x - world.y) * 0.7071;
             let layer = 0.7 * noise(vec2f(altitude / 4.0, across / 400.0)) + 0.3 * noise(vec2f(across / 2.5, altitude / 30.0));
@@ -1014,7 +1018,7 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
             stone = mix(stone, beds, banded);
         }
         let wall = rule(region, slot_cliff());
-        var face = mix(mix(stone, wall.rgb, wall.a), g.albedo, g.barren * smoothstep(0.68, 0.8, select(n.z, rock_z, rock_z >= 0.0)) * (1.0 - road.wall));
+        var face = mix(mix(stone, wall.rgb, wall.a), g.albedo, g.barren * smoothstep(0.68, 0.8, n.z) * (1.0 - road.wall));
         // Lit and weathered stretches of the wall, tens of metres across.
         let stain = noise(world / 70.0 + altitude / 50.0);
         // Each crag faces a little across the face and up or down it; the gullies and buttresses tilt
@@ -1049,55 +1053,32 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
         tone *= 1.0 + 0.08 * paint * (bed - 0.5) * (1.0 - smoothstep(0.4, 0.6, stain)) * (1.0 - smoothstep(3.0, 10.0, surface_size));
         face *= tone * bulge * (0.85 + 0.3 * stain) * mix(0.75, 1.25, gully) * (1.0 + 0.04 * sheer);
         face = mix(face, albedo, top * smoothstep(0.35, 0.6, plain.z) * g.green * (1.0 - road.wall));
-        if (rock_z >= 0.0) {
-            // Stretches of the wall are rougher than others, as its stain comes and goes.
-            let rough = walled * (0.4 + 1.2 * stain);
-            face *= mix(1.0, rock_fine.x * mix(1.0, rock_fine.y, 0.5), rough);
-            open *= mix(1.0, rock_fine.y, rough);
-            n = normalize(n - rock_lean * rough);
-        }
         if (altitude < 16.0) {
             face *= 1.0 - 0.45 * (1.0 - smoothstep(1.0, 4.0, altitude));
             face = mix(face, vec3f(0.42, 0.2, 0.06), 0.28 * smoothstep(3.0, 6.0, altitude) * (1.0 - smoothstep(10.0, 16.0, altitude))
                 * smoothstep(0.45, 0.7, noise(world / 3.0 + altitude / 2.0)));
-        }
-        // On the plan path a near face breaks into blocks (rock_near), each lit as a facet as the crags are: the crags
-        // are tens of metres across and calm close by, so a near face showed none. Read last, and only by the near
-        // pipeline (DETAIL): a value kept live through the face costs every pixel of the terrain.
-        if (DETAIL && paint > 0.0 && far < NEAR_ROCK_M) {
-            // In the plane of the face as it is lit (plain): the fine normal kept live to here cost every pixel 0.1 ms,
-            // and a wall's own plane passed in 0.09 ms.
-            let k = rock_near(world, altitude, plain, surface_size);
-            let side = normalize(vec3f(-plain.y, plain.x, 0.0) + 1e-6);
-            let lit = 1.0 + 0.9 * dot(side * k.x + cross(plain, side) * k.y, look.sun.xyz) * smoothstep(-0.2, 0.1, dot(plain, look.sun.xyz)) * g.sun;
-            face *= mix(1.0, k.z * lit, paint * (1.0 - smoothstep(0.5 * NEAR_ROCK_M, NEAR_ROCK_M, far)));
         }
         albedo = mix(albedo, face, walled);
     }
     // The snow under the trees stays at every distance; past their reach the crowns that no longer stand
     // hide a share of it. Snow slides off walls, which the data's texels are too wide to see.
     let crowns = g.tree * CROWN_SHARE * smoothstep(0.8 * TREE_REACH_M, TREE_REACH_M, length(relative.xy));
-    let snow = g.snow * (1.0 - crowns) * smoothstep(0.4, 0.6, select(n.z, rock_z, rock_z >= 0.0)) * (1.0 - road.wall);
+    let snow = g.snow * (1.0 - crowns) * smoothstep(0.4, 0.6, n.z) * (1.0 - road.wall);
     albedo = mix(albedo, rule(region, i32(COVER_SNOW) * 3).rgb, snow) * (1.0 - 0.3 * look.light.w * (1.0 - snow));
-    // Bare ground is rough by its material's share of stones, as scree and bare rock are, and so is the rock that the
-    // ground's own slope bares: the fine detail of rock (rockface/detail.wgsl), in the plane of the map, shades it and
-    // turns its light, as far as its rock's habit says. The steeper the ground the less: the plane of the map stretches
-    // the detail down a wall. A rock face has its own, and takes this one where its relief ends (rock_ground). Past
-    // ROUGH_M a pixel spans the detail's faces.
-    if (faces.sizes != 0u && rock_ground > 0.0 && r < ROUGH_M.y) {
-        let stones = g.barren * min(2.0 * rule(region, slot_traits() + i32(g.material)).a, 1.0);
-        let stony = max(stones, steep * (1.0 - g.tree)) * (1.0 - road.cover) * (1.0 - snow) * rock_ground
-            * smoothstep(0.45, 0.7, slope) * (1.0 - smoothstep(ROUGH_M.x, ROUGH_M.y, r));
-        if (stony > 0.02) {
-            let habit = habit_of(rule(region, slot_hardness() + i32(g.lithology)).z);
-            let fine = detail_flat(look.place.xy, relative.xy, mat2x2f(dx, dy));
-            albedo *= (1.0 + 2.0 * TONES * stony * fine.w) * (1.0 + 0.5 * HOLLOW_SHADE * habit.grain * stony * fine.z);
-            open *= 1.0 + HOLLOW_SHADE * habit.grain * stony * fine.z;
-            let lean = vec3f(fine.xy, 0.0);
-            n = normalize(n - GRAIN * habit.grain * stony * (lean - n * dot(lean, n)));
-        }
+    // Rock shows its relief in the smooth light: the bands would light every face toward the sun alike, and cut each
+    // face of the rock picture into flat patches.
+    var smooth_lit = 0.5 * walled;
+    // One shading for all rock: the walls and the bare ground with stones (rock_fixed).
+    let rocky = max(g.barren * min(2.0 * traits.a, 1.0) * (1.0 - road.cover), walled) * (1.0 - snow);
+    if (rocky > 0.02) {
+        let habit = habit_of(rule(region, slot_hardness() + i32(g.lithology)).z);
+        let grain = GRAINS[habit];
+        let fine = rock_fixed(s, altitude, d, n, habit);
+        albedo *= (1.0 + 2.0 * ROCK_TONE * rocky * fine.tone) * (1.0 + 0.5 * ROCK_HOLLOW * grain * rocky * fine.hollow);
+        open *= 1.0 + ROCK_HOLLOW * grain * rocky * fine.hollow;
+        n = normalize(n - ROCK_GRAIN * grain * rocky * (fine.lean - n * dot(fine.lean, n)));
+        smooth_lit = max(smooth_lit, min(2.0 * rocky, 1.0));
     }
-    // Rock shows its relief in the smooth light: the bands would light every face toward the sun alike.
-    let c = light_spread(albedo, n, sun_share(g.sun * rock_sun, relative, n, LIFT_GROUND), open, mix(look.horizon.w, 0.5, walled), spread);
+    let c = light_spread(albedo, n, sun_share(g.sun, relative, n, LIFT_GROUND), open, mix(look.horizon.w, 1.0, smooth_lit), spread);
     return atmosphere(c, relative, altitude);
 }

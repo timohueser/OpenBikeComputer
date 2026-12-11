@@ -24,7 +24,7 @@ export interface PlannerConfig {
     basemap: string;
     places: string;
     overlays: string;
-    /** A Terrarium WebP tile template. */
+    /** A terrain WebP tile template (specs/planner-release.md, Terrain tiles). */
     terrain: string;
     /** The OSM credit, from data/sources.toml. */
     attribution: string;

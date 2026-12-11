@@ -4,11 +4,11 @@ import { latitudeAt } from '../planner/layers/mercator';
 import { CURVATURE, frameAt } from './frame/frame';
 import { chooseView, coverView, pointCounts, type Camera, type HeightGrid } from './still-view';
 
-// The terrain tiles of `coverView`: every tile is flat at 1,000 m (Terrarium 131, 232, 0).
+// The terrain tiles of `coverView`: every tile is flat at 1,000 m (1, 173, 176: code 110000, 10000 decimetres).
 vi.mock('./stream/terrain', () => ({ releaseTiles: () => async () => new ArrayBuffer(1) }));
 vi.mock('../planner/layers/terrain', async original => ({
     ...(await original<object>()),
-    imagePixels: async () => ({ width: 512, data: new Uint8ClampedArray(512 * 512 * 4).map((_, i) => [131, 232, 0, 255][i % 4]) }),
+    imagePixels: async () => ({ width: 512, data: new Uint8ClampedArray(512 * 512 * 4).map((_, i) => [1, 173, 176, 255][i % 4]) }),
 }));
 
 const CENTRE: [number, number] = [8.4, 46.8];

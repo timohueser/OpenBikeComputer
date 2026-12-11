@@ -210,6 +210,16 @@ command = "bash -c 'cd sim/m33-profile && cargo build --release --locked'"
 platforms = ["linux", "macos"]
 triggers = ["sim/m33-profile/**"]
 
+# The antenna models run a field solver in a container for minutes, which no CI job has. A change
+# to them is checked by running the quicker reference case and reading its chart against the
+# published curve.
+[[suite]]
+id = "hardware.rf-reference"
+route = "manual"
+command = "hardware/rf/run ti_ifa.py --fine 0.3"
+platforms = ["linux"]
+triggers = ["hardware/rf/**"]
+
 # The fuzz targets: a standalone Cargo root on a nightly toolchain. No pull request check builds
 # it: a change to it is checked by formatting it and building every target, and `test-weekly.yml`
 # runs every target each Monday. firmware/fuzz/README.md has how to run one.
@@ -427,7 +437,7 @@ route = "ordinary"
 command = "rm -rf .artifacts/python/dem-reference && uv run --locked --group terrain-reference --group dev python -m xmlrunner discover -s host/obc-dem/reference/tests -v -o .artifacts/python/dem-reference"
 jobs = ["test"]
 triggers = ["host/obc-dem/reference/**", ".python-version", "pyproject.toml", "uv.lock",
-  "data/sources.toml", "tools/data_registry.py", "tools/step_request.py"]
+  "data/sources.toml", "tools/data_registry.py", "tools/step_request.py", "tools/step_pool.py"]
 
 # The TrailView tools need rasterio, pyogrio and osmium, which no other suite wants, so the suite runs
 # under the locked uv group `trailview`. The tests write their own rasters, read the ruleset of
@@ -723,6 +733,13 @@ route = "required"
 command = "python3 tools/check_data_sources.py"
 jobs = ["guards"]
 triggers = ["tools/check_data_sources.py", "data/sources.toml"]
+
+[[suite]]
+id = "ci.style-literals"
+route = "required"
+command = "python3 tools/check_style_literals.py"
+jobs = ["guards"]
+triggers = ["tools/check_style_literals.py", "builder/web/src/**/*.css", "builder/web/src/**/*.svelte", "docs/assets/*.css"]
 
 [[suite]]
 id = "ci.trailview-height-shaders"

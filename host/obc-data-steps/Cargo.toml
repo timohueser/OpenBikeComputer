@@ -27,7 +27,7 @@ obc-data = { path = "../obc-data" }
 obc-bake = { path = "../obc-bake" }
 obc-pack = { path = "../obc-pack" }
 # The terrain steps.
-obc-dem = { path = "../obc-dem", features = ["terrarium"] }
+obc-dem = { path = "../obc-dem", features = ["terrain-rgb"] }
 obc-draw = { workspace = true }
 # The planner routing step and stored graph verification.
 planner-router = { path = "../../planner/router" }

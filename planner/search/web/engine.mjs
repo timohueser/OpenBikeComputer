@@ -13,11 +13,8 @@ const PROMINENT = ['country','state','city','town','village','hamlet','summit','
   'island','lake','waterfall','castle','ruins','monument','museum','attraction'];
 const prominenceSQL = `CASE WHEN p.kind IN (${PROMINENT.map(k=>"'"+k+"'").join(',')})
   THEN MIN(1,MAX(0,COALESCE(p.importance,0)))*8 ELSE 0 END`;
-function candidateScore(view) {
-  const [x,y]=center(view), scale=Math.cos(y*Math.PI/180);
-  const km=`sqrt((p.lon-(${x}))*(p.lon-(${x}))*${scale*scale}+(p.lat-(${y}))*(p.lat-(${y})))*111.2`;
-  return `${prominenceSQL}+12/(1+(${km})/20)`;
-}
+// The view centre comes in five parameters, so one prepared statement serves every view.
+const candidateScore = `${prominenceSQL}+12/(1+(sqrt((p.lon-?)*(p.lon-?)*?+(p.lat-?)*(p.lat-?))*111.2)/20)`;
 const categoryTerms=new Map();
 for(const per of Object.values(vocabulary.terms)) for(const [kind,terms] of Object.entries(per))
   for(const term of terms) if(!categoryTerms.has(norm(term))) categoryTerms.set(norm(term),kind);
@@ -116,8 +113,9 @@ function score(p,q,focus,fuzzy=false) {
 
 // Candidate queries select place ids by their score; the records load once.
 function candidates(view, from, params, limit, {bounds, distinct = false} = {}) {
-  return {sql:`SELECT ${distinct?'DISTINCT ':''}p.id,${candidateScore(view)} AS _score,p.source ${from}`,
-    params,order:['-_score','source'],limit,bounds};
+  const [x,y]=center(view), scale=Math.cos(y*Math.PI/180);
+  return {sql:`SELECT ${distinct?'DISTINCT ':''}p.id,${candidateScore} AS _score,p.source ${from}`,
+    params:[x,x,scale*scale,y,y,...params],order:['-_score','source'],limit,bounds};
 }
 
 function textCandidates(db, q, view) {

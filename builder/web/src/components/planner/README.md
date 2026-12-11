@@ -38,7 +38,8 @@ uv run --locked --group planner-maps python -m tools.planner_map_archive /srv/pl
   /srv/planner/terrain.pmtiles --bbox=7.8,47.9,8.1,48.2 --terrain
 ```
 
-Omit `--terrain` for a basemap.
+Omit `--terrain` for a basemap. A cutout holds only the tiles of its bounds: for contours at its
+edge, widen `--bbox` by one tile, inside the source coverage.
 A map cutout does not change routing or search coverage.
 Use `--no-recompress` to crop compressed terrain without encoding it again.
 

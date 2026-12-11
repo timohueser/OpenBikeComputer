@@ -6,7 +6,7 @@ use crate::layout::{self, Buckets};
 use crate::source::{
     self, Builder, Data, Id, NodeRef, Oneway, Relations, Rule, Sets, Table, Tags, Way, WayFacts, Ways,
 };
-use crate::terrain::{self, Height};
+use crate::terrain::{self, Heights};
 use crate::{base, cost, country::Country, sort, Graph, RoadSource, Turn};
 use obc_places::routing::access::Barrier;
 use osmpbfreader::{OsmId, OsmObj, OsmPbfReader};
@@ -251,8 +251,8 @@ pub struct Source {
 }
 
 /// The import of `source` and then of `roads`.
-pub fn import(paths: &[PathBuf], bounds: [f64; 4], sizes: &[u32], terrain: Option<Height>) -> Result<Graph, String> {
-    roads(source(paths, bounds)?, sizes, terrain)
+pub fn import(paths: &[PathBuf], bounds: [f64; 4], sizes: &[u32], heights: Option<Heights>) -> Result<Graph, String> {
+    roads(source(paths, bounds)?, sizes, heights)
 }
 
 /// Bounds are [west, south, east, north]. Missing or outside nodes break ways. The nodes of the
@@ -713,7 +713,7 @@ fn emit(
     vias: &[i64],
     (ends, keys, rank): (&Column<(u32, u32)>, &Column<u64>, &[u32]),
     mut buckets: Buckets,
-    terrain: Option<Height>,
+    heights: Option<Heights>,
     graph: &mut Graph,
 ) -> Result<(), String> {
     let mut roads = ends.values().iter().zip(keys.values());
@@ -756,7 +756,7 @@ fn emit(
             }
         }
     }
-    graph.roads = buckets.finish(terrain)?.0;
+    graph.roads = buckets.finish(heights)?.0;
     Ok(())
 }
 
@@ -776,10 +776,10 @@ pub(crate) fn scan(mut osm: Data, mut sets: Sets, mut counts: Counts) -> Source 
 }
 
 /// The roads of `source` and their junctions in their final order, in cells of at most `sizes`
-/// junctions (`partition`), and their turn rules. With `terrain`, their shapes are resampled and
+/// junctions (`partition`), and their turn rules. With `heights`, their shapes are resampled and
 /// have heights. The import checks the counts of the roads and their transitions before the
 /// partition.
-pub fn roads(source: Source, sizes: &[u32], terrain: Option<Height>) -> Result<Graph, String> {
+pub fn roads(source: Source, sizes: &[u32], heights: Option<Heights>) -> Result<Graph, String> {
     let Source { osm, sets, rules, mut counts } = source;
     let mut graph = Graph { sets, ..Graph::default() };
     let mut vias: Vec<i64> = rules.values().iter().map(|rule| rule.via).collect();
@@ -790,15 +790,15 @@ pub fn roads(source: Source, sizes: &[u32], terrain: Option<Height>) -> Result<G
     let partition = crate::partition::partition(&graph.points, &ends, sizes)?;
     crate::work::Guard::stage("emit");
     let keys = layout::keys(&ends, |from, to| layout::partition_key(from, to, &partition));
-    let points = shape_points + if terrain.is_some() { resampled } else { 0 };
+    let points = shape_points + if heights.is_some() { resampled } else { 0 };
     let bounds = layout::bounds(&keys, layout::bucket_count(ends.len() as u64, points)?);
     eprintln!(
         "{} the roads into {} buckets",
-        if terrain.is_some() { "Sampling terrain and ordering" } else { "Ordering" },
+        if heights.is_some() { "Sampling terrain and ordering" } else { "Ordering" },
         bounds.len() + 1
     );
     let rank = partition.rank.values();
-    emit(&osm, &vias, (&ends, &keys, rank), Buckets::new(bounds), terrain, &mut graph)?;
+    emit(&osm, &vias, (&ends, &keys, rank), Buckets::new(bounds), heights, &mut graph)?;
     drop((ends, keys));
     // The roads that depart from and arrive at each point, in road order.
     let [departures, arrivals] =
@@ -972,9 +972,9 @@ mod tests {
         let present: Vec<_> = (0..=1 << 16).map(|id| (id, [0, id as i32 * 10])).collect();
         let bounds = [-1.0, -1.0, 1.0, 1.0];
         let (ways, members, sets, counts) = join(&ways, &present, &[], &Table::default(), bounds).unwrap();
-        let mut height = |_| -> Result<Option<f64>, String> { panic!("the terrain runs after the count check") };
+        let heights = || -> terrain::Height { panic!("the terrain runs after the count check") };
         let source = scan(Data { ways, relations: Table::default(), members }, sets, counts);
-        let error = roads(source, &[512], Some(&mut height));
+        let error = roads(source, &[512], Some(&heights));
         assert!(error.is_err_and(|e| e.contains("Too many road transitions")));
     }
 

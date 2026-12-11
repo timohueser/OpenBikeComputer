@@ -1,4 +1,5 @@
 <script lang="ts">
+    import Icon from '../../lib/ui/Icon.svelte';
     import CreditText from './CreditText.svelte';
     /** The credits of an image of the map data, behind a button in a lower corner of the positioned parent. A credit
      * with `href` is a link, such as the licence of a source. */
@@ -16,9 +17,9 @@
         <small {id} role="tooltip">
             {#each credits as credit, i (i)}{#if i}{' · '}{/if}{#if typeof credit === 'string'}<CreditText text={credit} />{:else}<a href={credit.href} target="_blank" rel="noreferrer">{credit.text}</a>{/if}{/each}
         </small>
-        <button type="button" aria-label="Credits" aria-describedby={id}
+        <button type="button" class="obc-key obc-square" aria-label="Credits" aria-describedby={id}
             onclick={event => { if ('pointerType' in event && event.pointerType === 'touch') open = !open; }}>
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M4 10a6 6 0 1 0 12 0 6 6 0 1 0-12 0m5-3a1 1 0 1 0 2 0 1 1 0 1 0-2 0m0 3a1 1 0 1 1 2 0v3a1 1 0 1 1-2 0" /></svg>
+            <Icon name="info" size={16} />
         </button>
     </div>
 {/if}
@@ -43,25 +44,22 @@
     small {
         display: none;
         max-width: min(320px, 70vw);
-        padding: 3px 8px;
-        border-radius: 8px;
+        padding: 5px 10px;
+        border: 1.5px solid var(--ink);
+        border-radius: var(--radius-frame);
         background: var(--panel);
         color: var(--ink-soft);
-        font: 11px var(--sans);
+        font: 12px/1.4 var(--sans);
     }
     a {
         color: inherit;
     }
-    button {
-        display: grid;
-        place-items: center;
-        width: 24px;
-        height: 24px;
-        padding: 0;
-        border: 0;
-        border-radius: 12px;
-        background: var(--panel);
-        color: var(--ink);
+    /* A round key, flat on the picture. Doubled, as the key. */
+    .obc-key.obc-key {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        box-shadow: none;
     }
     /* A tap leaves :hover and :focus on the button: only a real hover and keyboard focus show the credits. */
     .credits:is(.open, :has(:focus-visible)) small {
@@ -71,9 +69,5 @@
         .credits:hover small {
             display: block;
         }
-    }
-    svg {
-        width: 24px;
-        height: 24px;
     }
 </style>

@@ -41,7 +41,7 @@ obc-ports = { workspace = true }
 obcm-testkit = { workspace = true }
 # The fixture cutter uses GEOS and must stay outside the production graph.
 obc-pack = { workspace = true }
-obc-vectors = { workspace = true }
+obc-dem = { workspace = true }
 
 [package.metadata.wasm-pack.profile.release]
 wasm-opt = ['-Oz']

@@ -3,6 +3,9 @@
 import os
 import sys
 
+# The workers of the largest `pool` of this process: `step_request.metrics` writes it.
+largest = 0
+
 
 def cores():
     """The cores that this process may use."""
@@ -24,7 +27,8 @@ def free_memory():
 
 def worker_count(memory=1 << 30):
     """One worker for each core that this process can use, and one at most for each `memory` bytes of `free_memory`.
-    The default is a GB: the steps that use it have not measured their workers."""
+    The default is a GB: the steps that use it have not measured their workers. Their receipts hold `workers` beside
+    `peak_rss_bytes` for that."""
     free = free_memory()
     return cores() if free is None else max(1, min(cores(), free // memory))
 
@@ -54,8 +58,12 @@ def pool(workers=None, memory=1 << 30):
     import multiprocessing
     from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
-    if sys.platform == "linux":
-        return ProcessPoolExecutor(workers or worker_count(memory), mp_context=multiprocessing.get_context("fork"),
-                                   initializer=end_with, initargs=(os.getpid(),))
-    return ThreadPoolExecutor(workers or 4)
+    global largest
+    linux = sys.platform == "linux"
+    workers = workers or (worker_count(memory) if linux else 4)
+    largest = max(largest, workers)
+    if linux:
+        return ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork"), initializer=end_with,
+                                   initargs=(os.getpid(),))
+    return ThreadPoolExecutor(workers)
 

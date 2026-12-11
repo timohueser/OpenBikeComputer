@@ -44,33 +44,29 @@ impl PageKey {
     }
 }
 
-/// The height of pixel `p` of a Terrarium tile's RGBA bytes: unknown unless it is opaque.
-fn terrarium(rgba: &[u8], p: usize) -> Option<f32> {
-    let [r, g, b, a] = [rgba[p], rgba[p + 1], rgba[p + 2], rgba[p + 3]];
-    (a == 255).then(|| f32::from(r) * 256.0 + f32::from(g) + f32::from(b) / 256.0 - 32768.0)
+/// The height of pixel `p` of a terrain tile's RGBA bytes, unknown unless it is opaque: R × 65536 +
+/// G × 256 + B − 100000 decimetres, divided in f64 and then rounded to f32, as `heightOf` of
+/// `stream/heights.ts` does.
+pub fn height(rgba: &[u8], p: usize) -> Option<f32> {
+    let [r, g, b, a] = [rgba[p], rgba[p + 1], rgba[p + 2], rgba[p + 3]].map(i32::from);
+    (a == 255).then(|| (f64::from(r * 65536 + g * 256 + b - 100_000) / 10.0) as f32)
 }
 
-/// The pages of the four quadrants of a 512 px Terrarium tile z/x/y: the port of `tilePages` and
+/// The pages of the four quadrants of a 512 px terrain tile z/x/y: the port of `tilePages` and
 /// `pageData` of `stream/heights.ts`. A quadrant without a known height has no page.
-pub fn pages_from_terrarium(
-    rgba: &[u8],
-    size: usize,
-    z: u32,
-    x: u32,
-    y: u32,
-) -> Result<[Option<StoredPage>; 4], String> {
+pub fn pages_from_rgba(rgba: &[u8], size: usize, z: u32, x: u32, y: u32) -> Result<[Option<StoredPage>; 4], String> {
     if size != 2 * PAGE || rgba.len() != 4 * size * size {
         return Err(format!("a terrain tile has {size} px and {} bytes, not {} px", rgba.len(), 2 * PAGE));
     }
-    let heights: Vec<f32> = (0..size * size).map(|p| terrarium(rgba, 4 * p).unwrap_or(f32::NAN)).collect();
+    let heights: Vec<f32> = (0..size * size).map(|p| height(rgba, 4 * p).unwrap_or(f32::NAN)).collect();
     Ok(pages_from_heights(&heights, z, x, y))
 }
 
-/// `pages_from_terrarium` of the tile's heights, row by row from north, NaN where unknown.
+/// `pages_from_rgba` of the tile's heights, row by row from north, NaN where unknown.
 pub fn pages_from_heights(heights: &[f32], z: u32, x: u32, y: u32) -> [Option<StoredPage>; 4] {
     let size = 2 * PAGE;
     std::array::from_fn(|q| {
-        // A height is exact in f32: 15 bits of metres and 8 of fraction.
+        // The heights are the f32 of `heightOf`, so the least and the greatest are those of the viewer.
         let heights: Vec<Option<f32>> = (0..PAGE * PAGE)
             .map(|t| heights[(t / PAGE + (q >> 1) * PAGE) * size + t % PAGE + (q & 1) * PAGE])
             .map(|h| (!h.is_nan()).then_some(h))
@@ -249,34 +245,35 @@ mod tests {
     }
 
     #[test]
-    fn terrarium_pages_are_those_of_heights_ts() {
+    fn tile_pages_are_those_of_heights_ts() {
         let size = 512;
+        // 1000 m + 0.8 i m + 0.1 j m at pixel (i, j), as `heightOf` reads it.
+        let height = |i: usize, j: usize| (f64::from(10_000 + 8 * i as i32 + j as i32) / 10.0) as f32;
         let mut rgba = vec![0u8; 4 * size * size];
         for j in 0..size {
             for i in 0..size {
-                // 1000 m + i / 8 m + j / 256 m, in 1/256 m.
-                let code = (32768 + 1000) * 256 + 32 * i as u32 + j as u32;
+                let code = 110_000 + 8 * i as u32 + j as u32;
                 let p = 4 * (j * size + i);
                 rgba[p..p + 4].copy_from_slice(&[(code >> 16) as u8, (code >> 8) as u8, code as u8, 255]);
             }
         }
         rgba[3] = 0;
-        let pages = pages_from_terrarium(&rgba, size, 13, 4286, 2888).unwrap();
+        let pages = pages_from_rgba(&rgba, size, 13, 4286, 2888).unwrap();
         let west = pages[0].as_ref().unwrap();
         assert_eq!((west.level, west.x, west.y), (14, 8572, 5776));
         // Pixel (0, 0) is transparent: the least known height is at (0, 1).
-        let (min, max): (f64, f64) = (1000.0 + 1.0 / 256.0, 1000.0 + 255.0 / 8.0 + 255.0 / 256.0);
-        assert_eq!(west.offset, min as f32);
-        let scale = (max - min) / 65534.0;
+        let (min, max) = (height(0, 1), height(255, 255));
+        assert_eq!(west.offset, min);
+        let scale = (f64::from(max) - f64::from(min)) / 65534.0;
         assert_eq!(west.scale, scale as f32);
         assert_eq!(west.codes[0], UNKNOWN);
         assert_eq!(west.codes[PAGE], 0);
         assert_eq!(west.codes[PAGE * PAGE - 1], 65534);
-        assert_eq!(west.codes[PAGE + 3], ((1000.0 + 3.0 / 8.0 + 1.0 / 256.0 - min) / scale).round() as u16);
+        assert_eq!(west.codes[PAGE + 3], ((f64::from(height(3, 1)) - f64::from(min)) / scale).round() as u16);
         let south_east = pages[3].as_ref().unwrap();
-        assert_eq!((south_east.x, south_east.y, south_east.offset), (8573, 5777, (1000.0 + 32.0 + 1.0) as f32));
-        assert!(pages_from_terrarium(&rgba[..16], 2, 13, 0, 0).is_err());
-        assert!(pages_from_terrarium(&vec![0; 4 * size * size], size, 13, 0, 0).unwrap().iter().all(Option::is_none));
+        assert_eq!((south_east.x, south_east.y, south_east.offset), (8573, 5777, height(256, 256)));
+        assert!(pages_from_rgba(&rgba[..16], 2, 13, 0, 0).is_err());
+        assert!(pages_from_rgba(&vec![0; 4 * size * size], size, 13, 0, 0).unwrap().iter().all(Option::is_none));
     }
 
     #[test]

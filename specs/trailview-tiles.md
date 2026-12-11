@@ -74,8 +74,8 @@ The barren share is round(255 × (1 − smoothstep(0.15, 0.35, NDVI))) of the hi
 quarter of the year measured, and 0 where no quarter looked or the texel has no data. A quarter that
 saw snow counts as NDVI −1.
 
-A material code above 63 needs a new format. The ruleset check rejects more than 255 region ids, so
-a region id is 0 to 254; more ids need a new format, with two bytes.
+A material code above 63 needs a new format. The ruleset check rejects more than 255 region ids,
+unused ones included, so a region id is 0 to 254; more ids need a new format, with two bytes.
 
 The material and the barren share come from the sources at zoom 13, the lithology at zoom 12 and
 the region at zoom 10. The quarters of the satellite, for the barren share, `bare` and `satellite-heath`,
@@ -228,13 +228,14 @@ the ground bake.
 | --- | --- |
 | `format` | `3` |
 | `materials` | `materials.json` as it is |
-| `ids` | Each region id as `[region, place]`: per region by name, `"*"` and then each country or subdivision that a value by place of the region names, by code. The index is the region id |
+| `ids` | Each region id as `[region, place]`, or null where its region is gone. The index is the region id. A region has an id for `"*"` and one for each country or subdivision that a value by place of the region names. `data/trailview/ids.json` gives each its id for good: a new region or place appends an id, and an id stays when the ruleset no longer names it, as null once its region is gone |
 | `regions` | The files of `regions/` by name |
 | `packs`, `styles` | The files of `packs/` and `styles/` by name |
 
 The bundle keeps each file as it is, without `about` and `where`. The engine resolves a region id
 with these rules:
 
+- A null id resolves as `["world", "*"]`.
 - A file inherits what it does not say from the file that it `extends`. Objects merge, and any
   other value replaces.
 - `look.ramps` of a cover comes whole from the nearest region of the chain that names it.

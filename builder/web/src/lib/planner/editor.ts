@@ -319,7 +319,7 @@ function fixedNights(trip: Trip, stops: Stop[]): Map<number, number> {
     return fixed;
 }
 
-// Riding time measures an even day, because it includes the climbing. Without a timed line, distance does.
+// Time moving measures an even day, because it includes the climbing. Without a timed line, distance does.
 function effortScale(line: RoutingLine | undefined): { at: (progress: number) => number; progress: (effort: number) => number } {
     if (!line || !(line.seconds > 0)) return { at: progress => progress, progress: effort => effort };
     return { at: progress => movingSecondsAt(line, progress) / line.seconds, progress: effort => progressAtSeconds(line, effort * line.seconds) };
@@ -479,7 +479,7 @@ export function repartitionDays(trip: Trip, line: RoutingLine | undefined, [from
     const { days, total } = planView(trip, line);
     const ends = [...days.slice(0, -1).map(d => d.to * total).filter(k => k <= from + 1e-6 || k >= to - 1e-6), ...boundaries];
     ends.sort((a, b) => a - b);
-    if (ends.length >= maxRidingDays) throw new Error(`A trip can have up to ${maxRidingDays} riding days.`);
+    if (ends.length >= maxRidingDays) throw new Error(`A trip can have up to ${maxRidingDays} days.`);
     return { ...setDays(trip, ends.length + 1), mode: 'trip',
         splits: Object.fromEntries(ends.map((km, i) => [i + 1, km / total])) };
 }

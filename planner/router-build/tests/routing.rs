@@ -516,7 +516,10 @@ fn check_cells(graph: &Graph) {
 
 /// Orders the roads of `graph` in one cell with the heights of `height`, and returns the old ID of
 /// each road. The tests drop roads, so the turn rules of `fixture` go.
-fn order_with_terrain(graph: &mut Graph, mut height: impl FnMut(Point) -> Result<Option<f64>, String>) -> Vec<u32> {
+fn order_with_terrain(
+    graph: &mut Graph,
+    height: impl Fn(Point) -> Result<Option<f64>, String> + Copy + Sync,
+) -> Vec<u32> {
     graph.forbidden = Default::default();
     graph.forbidden_foot = Default::default();
     let junctions = graph.points.len();
@@ -525,7 +528,8 @@ fn order_with_terrain(graph: &mut Graph, mut height: impl FnMut(Point) -> Result
     graph.signals = std::iter::repeat_n(0, junctions).collect();
     graph.node_doubts = std::iter::repeat_n(0, junctions).collect();
     graph.node_closures = std::iter::repeat_n(u32::MAX, junctions).collect();
-    planner_router_build::layout::order(graph, &[4096], Some(&mut height)).unwrap().values().to_vec()
+    let heights = || Box::new(height) as planner_router_build::terrain::Height;
+    planner_router_build::layout::order(graph, &[4096], Some(&heights)).unwrap().values().to_vec()
 }
 
 #[test]

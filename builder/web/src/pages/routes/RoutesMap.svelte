@@ -365,9 +365,9 @@
 </script>
 
 <div class="routes-map" class:picking={!!pick} data-loaded={loaded} bind:this={container}></div>
-{#if pick}<p class="pick">{pick.text}</p>{/if}
+{#if pick}<p class="pick obc-float">{pick.text}</p>{/if}
 {#if tip}
-    <p class="tip" style:left="{tip.x}px" style:top="{tip.y}px"><b>{tip.title}</b>{tip.text}<em>{tip.action}</em></p>
+    <p class="tip obc-float" style:left="{tip.x}px" style:top="{tip.y}px"><b>{tip.title}</b>{tip.text}<em>{tip.action}</em></p>
 {/if}
 <!-- The map takes this box as a control, after its own credit. The credits of the terrain and `credits` open with the
      credit of the map, at its button. -->
@@ -381,10 +381,63 @@
         height: 100%;
         background: var(--parchment);
     }
-    /* The credits wrap before they reach the zoom buttons at the top right, and the buttons that the page puts beside
-       them (`--map-buttons`). */
+    /* The credits wrap before they reach the zoom keys at the top right, and the keys that the page puts beside them
+       (`--map-buttons`). */
     .routes-map :global(.maplibregl-ctrl-top-left) {
-        right: calc(52px + var(--map-buttons, 0px));
+        right: calc(62px + var(--map-buttons, 0px));
+    }
+    /* The zoom buttons of MapLibre are two square keys, one on the other, 12 px from the corner. */
+    .routes-map :global(.maplibregl-ctrl-top-right .maplibregl-ctrl-group) {
+        margin: 12px 12px 0 0;
+        border-radius: 0;
+        background: none;
+        box-shadow: none;
+    }
+    .routes-map :global(.maplibregl-ctrl-group button) {
+        width: 38px;
+        height: 38px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-control) var(--radius-control) 0 0;
+        background-color: var(--key);
+        transition: transform var(--press) var(--arrive), box-shadow var(--press) var(--arrive), background-color var(--tint) var(--arrive);
+    }
+    .routes-map :global(.maplibregl-ctrl-group button + button) {
+        margin-top: -1px;
+        border-top: 1px solid var(--line);
+        border-radius: 0 0 var(--radius-control) var(--radius-control);
+        box-shadow: 0 2px 0 var(--ledge);
+    }
+    .routes-map :global(.maplibregl-ctrl-group button:hover) {
+        background-color: var(--key-over);
+    }
+    /* Pressed, the upper key goes down in place and the lower one goes down with its ledge, as joined keys of the page. */
+    .routes-map :global(.maplibregl-ctrl-group button:active) {
+        background-color: var(--sunken);
+        box-shadow: inset 0 2px 0 var(--sunken-ledge);
+    }
+    .routes-map :global(.maplibregl-ctrl-group button + button:active) {
+        transform: translateY(2px);
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .routes-map :global(.maplibregl-ctrl-group button) {
+            transition-property: background-color;
+        }
+    }
+    .routes-map :global(.maplibregl-ctrl-group button:focus-visible) {
+        position: relative;
+        outline: 2px solid var(--ink);
+        outline-offset: 2px;
+    }
+    /* The ring of the page, not the glow of MapLibre; a pressed key keeps its inset. */
+    .routes-map :global(.maplibregl-ctrl-group button:focus-visible:not(:active)) {
+        box-shadow: none;
+    }
+    .routes-map :global(.maplibregl-ctrl-group button + button:focus-visible:not(:active)) {
+        box-shadow: 0 2px 0 var(--ledge);
+    }
+    /* The icons of MapLibre are dark. */
+    :global(:root[data-theme="dark"]) .routes-map :global(.maplibregl-ctrl-group .maplibregl-ctrl-icon) {
+        filter: invert(1);
     }
     /* The credit in the letters and the colours of the page, as on the map of a route. */
     .routes-map :global(.maplibregl-ctrl-attrib), .more-credits {
@@ -413,6 +466,7 @@
     .picking :global(canvas) {
         cursor: crosshair !important;
     }
+    /* What floats over the map has the ink outline. */
     .pick, .tip {
         position: absolute;
         z-index: 2;
@@ -424,19 +478,12 @@
         top: 12px;
         left: 50%;
         padding: 6px 12px;
-        border-radius: 8px;
-        background: var(--panel);
-        color: var(--ink);
         white-space: nowrap;
-        box-shadow: var(--planner-shadow);
         transform: translateX(-50%);
     }
-    /* Over the point, in the dark look of the tips of the page in both themes. */
+    /* Over the point. */
     .tip {
         padding: 5px 10px;
-        border-radius: 7px;
-        background: rgb(28 27 20 / 0.92);
-        color: #fff;
         line-height: 1.35;
         white-space: nowrap;
         transform: translate(-50%, calc(-100% - 14px));
@@ -445,13 +492,19 @@
         display: block;
     }
     .tip b {
-        font-weight: 600;
+        font-weight: 700;
     }
     .tip em {
-        color: #f4d58d;
+        color: var(--ink-soft);
         font-style: normal;
     }
     :global(:root[data-theme="dark"]) .routes-map :global(.maplibregl-ctrl-attrib-button) {
         filter: invert(1);
+    }
+    /* The button of the credit is light in both themes: `--rust` is dark on it in both. */
+    .routes-map :global(.maplibregl-ctrl-attrib-button:focus-visible) {
+        outline: 2px solid var(--rust);
+        outline-offset: -2px;
+        box-shadow: none;
     }
 </style>

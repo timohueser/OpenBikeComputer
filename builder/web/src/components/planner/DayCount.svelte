@@ -34,45 +34,22 @@
     }
 </script>
 
-<div class="days" role="group" aria-label="Number of days">
-    <button type="button" aria-label="One day fewer" bind:this={fewerButton} disabled={days === 1} onclick={fewer}><Icon path="M5 12h14" size={15} /></button>
-    <span class="count"><span class:guess={days > 1 && !trip.daysSet}>{text(days)}</span></span>
+<div class="days obc-join" role="group" aria-label="Number of days">
+    <button type="button" class="obc-key obc-square" aria-label="One day fewer" bind:this={fewerButton} disabled={days === 1} onclick={fewer}><Icon name="minus" /></button>
+    <span class="count obc-key obc-value"><span class:guess={days > 1 && !trip.daysSet}>{text(days)}</span></span>
     <!-- At the most days the + stays in the focus order, so a press can say why it adds no day. -->
-    <button type="button" aria-label="One day more" bind:this={moreButton} aria-disabled={days >= maxRidingDays} onclick={more}><Icon name="plus" size={15} /></button>
+    <button type="button" class="obc-key obc-square" aria-label="One day more" bind:this={moreButton} aria-disabled={days >= maxRidingDays} onclick={more}><Icon name="plus" /></button>
 </div>
 
 <style>
-    /* A well of the trip row (`TripRow`), which takes the free width of the line. */
+    /* Joined keys of the trip row (`TripRow`), which take the free width of the line. */
     .days {
         flex: 1;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        min-width: 104px;
-        height: 36px;
-        padding: 0 2px;
-        border-radius: 8px;
-        background: var(--parchment-2);
+        min-width: 140px;
     }
-    button {
-        display: grid;
-        place-items: center;
-        width: 30px;
-        height: 32px;
-        padding: 0;
-        border: 0;
-        border-radius: 6px;
-        background: none;
-        color: var(--ink-soft);
-        cursor: pointer;
-    }
-    button:disabled, button[aria-disabled='true'] { cursor: default; opacity: .4; }
-    button:focus-visible { outline: 2px solid var(--ink); outline-offset: 0; }
-    button:not(:disabled, [aria-disabled='true']):hover { color: var(--ink); }
     .count {
-        white-space: nowrap;
-        font: 700 14px var(--sans);
-        color: var(--ink);
+        flex: 1;
+        min-width: 0;
         font-variant-numeric: tabular-nums;
     }
     /* A guessed count: the planner set it, the rider did not. */

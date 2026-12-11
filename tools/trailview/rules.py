@@ -6,8 +6,9 @@
 The `obc data` step `planner/trailview-rules` (`--step`) checks the ruleset and writes `rules.json`
 for the engine, and `regions.json`, `materials.json` and `ground.json` for the ground tiles.
 
-A region id is a region and a place: the region's own id, then one id per country or subdivision
-that a value by place in its chain names.
+A region id is a region and a place: one for the region itself, and one per country or subdivision
+that a value by place in its chain names. `ids.json` holds each at its id for good, so that a new
+region or place leaves the ids of the others, and the region tiles that hold them, as they are.
 """
 
 import hashlib
@@ -253,7 +254,7 @@ def load(root=RULESET):
     vocabulary, places = read(root, "materials.json"), read(root, "countries.json")
     return {
         "materials": vocabulary, "ground": read(root, "ground.json"), "ecoregions": read(root, "ecoregions.json")["regions"],
-        "places": places["countries"] + places["subdivisions"],
+        "places": places["countries"] + places["subdivisions"], "ids": read(root, "ids.json"),
         "regions": folder("regions"), "packs": folder("packs"), "styles": folder("styles"),
     }
 
@@ -426,7 +427,7 @@ def validate(ruleset):
     if len(styles) > MAX_STYLES:
         out.append(f"styles/: {len(styles)} house styles, more than the {MAX_STYLES} that the engine's style table holds")
     # The packs' trees and the places resolve through the chains, which must be sound first.
-    return out or model_problems(regions, packs) + look_problems(regions) + place_problems(ruleset)
+    return out or model_problems(regions, packs) + look_problems(regions) + id_problems(ruleset)
 
 
 def chain(table, name):
@@ -507,7 +508,7 @@ def merged(table, name):
 
 
 def region_ids(ruleset):
-    """Each region id as [region, place]: per region by name, "*" and then each country or
+    """Each [region, place] that needs a region id: per region by name, "*" and then each country or
     subdivision that its pack's `style` or a value by place of its look names."""
     out = []
     for name in sorted(ruleset["regions"]):
@@ -519,19 +520,31 @@ def region_ids(ruleset):
     return out
 
 
-def place_problems(ruleset):
-    ids = region_ids(ruleset)
+def numbered(ruleset):
+    """The ids of `ids.json`, each its [region, place], or None where its region is gone. A place
+    that its region no longer names keeps its id: its texels take the region's values for "*"."""
+    return [pair if pair[0] in ruleset["regions"] else None for pair in ruleset["ids"]["ids"]]
+
+
+def id_problems(ruleset):
+    """`ids.json` holds [region, place] pairs; each that the ruleset names is a place, and has one id."""
+    if out := [f"ids.json: {problem}" for problem in obj({"about": text, "ids": listed(listed(text, 2))})(ruleset["ids"], "")]:
+        return out
+    named, ids = region_ids(ruleset), ruleset["ids"]["ids"]
     known = {place["iso"] for place in ruleset["places"]}
-    out = [f"regions/{name}.json: {place} is not a place of countries.json" for name, place in ids if place != "*" and place not in known]
+    out = [f"regions/{name}.json: {place} is not a place of countries.json" for name, place in named if place != "*" and place not in known]
+    out += [f"ids.json: ids[{i}]: {said(pair)} is also ids[{ids.index(pair)}]" for i, pair in enumerate(ids) if ids.index(pair) != i]
+    out += [f"regions/{name}.json: {name} {place} has no region id: append {said([name, place])} to ids.json"
+            for name, place in named if [name, place] not in ids]
     if len(ids) > MAX_REGION_IDS:
-        out.append(f"regions/: {len(ids)} region ids, more than the {MAX_REGION_IDS} that one byte of the region tiles holds")
+        out.append(f"ids.json: {len(ids)} region ids, more than the {MAX_REGION_IDS} that one byte of the region tiles holds")
     return out
 
 
 def bundle(ruleset):
     """`rules.json` and `regions.json`: a region id is its index in `ids`."""
     plain = lambda data: {key: value for key, value in data.items() if key not in ("about", "where")}
-    ids = region_ids(ruleset)
+    ids = numbered(ruleset)
     rules = {
         "format": FORMAT, "materials": ruleset["materials"], "ids": ids,
         "regions": {name: plain(data) for name, data in ruleset["regions"].items()},

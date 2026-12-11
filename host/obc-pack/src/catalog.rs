@@ -15,11 +15,13 @@
 //! would let a simplification error silently drop a fine cell, so the outline is presentation only.
 //! A skin is stamped onto about 2 KB at assembly time, so changing one invalidates no cell.
 //!
-//! Cell paths are keyed by band rather than by `log2(S)`, because the recommended band table gives
-//! `fine` and `network` the same `2^18` cell size, so a `<log2>`-keyed path is not a function of
-//! (band, cell) and the two bands' indices and artifacts would collide. Every published `url` is
-//! explicit in the manifest and the band's `cell_log2` is published beside it, so nothing a consumer
-//! does depends on the spelling of a path.
+//! Cell paths in a bake tree are keyed by band rather than by `log2(S)`, because the recommended band
+//! table gives `fine` and `network` the same `2^18` cell size, so a `<log2>`-keyed path is not a
+//! function of (band, cell). A published object is at `objects/<sha256>` (§9), so nothing a consumer
+//! does depends on the spelling of a tree path.
+//!
+//! Two scanners gather a store: [`engine`] from the receipts of `obc data`, [`generate`] from a bake
+//! tree. One writer, `write`, builds every document from what they gather.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -38,7 +40,7 @@ pub mod boundary;
 pub mod engine;
 
 /// This module's envelope version. A consumer MUST reject a `schema_version` it does not implement.
-pub const CATALOG_SCHEMA_VERSION: u32 = 3;
+pub const CATALOG_SCHEMA_VERSION: u32 = 4;
 pub const DEFAULT_MANIFEST_NAME: &str = "catalog.json";
 
 mod cells;
@@ -49,6 +51,7 @@ mod regions;
 mod schema;
 mod terrain;
 mod validate;
+mod write;
 
 pub use landmarks::{artifact_dirs as landmark_artifact_dirs, LANDMARKS_DIR};
 pub use model::*;
@@ -57,58 +60,33 @@ pub use schema::{
     REGION_CELLS_EXAMPLE_JSON, TERRAIN_INDEX_EXAMPLE_JSON,
 };
 pub use validate::{format_timestamp, now_timestamp, parse_strict_id, validate_date, validate_timestamp};
+pub use write::Pick;
 
-use cells::{build_band_index, known_empty_count, read_cells, BandIndex};
-use coverage::inclusive_run_count;
+use cells::read_cells;
 use landmarks::read_landmarks;
 use regions::read_regions;
 use schema::{read_schema_doc, read_skins};
-use terrain::{build_terrain_index, read_terrain};
+use terrain::read_terrain;
+use write::{write, Gathered, GatheredTerrain};
 
 // --- generation ---------------------------------------------------------------------------
 
-/// Generator inputs that cannot be derived from the tree.
-#[derive(Debug, Clone)]
-pub struct CatalogOptions {
-    /// Where the tree gets published: every `url` is this plus the object's digest-addressed publish
-    /// path. Local bake-tree paths stay stable.
-    pub base_url: String,
-}
-
-impl CatalogOptions {
-    pub fn new(base_url: impl Into<String>) -> CatalogOptions {
-        CatalogOptions { base_url: base_url.into() }
-    }
-}
-
-/// A satellite document: its stable local path, immutable published path, and exact bytes — the
-/// bytes the root's digest pins.
+/// A satellite document: its stable path in a bake tree and its exact bytes — the bytes the root's
+/// digest pins.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Satellite {
-    /// Stable path used inside the local bake tree.
     pub rel_path: String,
-    /// Immutable path used below `CatalogOptions::base_url` when publishing.
-    pub published_rel_path: String,
     pub body: String,
     pub bytes: u64,
     pub sha256: String,
 }
 
-impl Satellite {
-    fn new(rel_path: String, body: String) -> Self {
-        let (bytes, sha256) = hash_str(&body);
-        let published_rel_path = content_addressed_rel_path(&rel_path, &sha256);
-        Self { rel_path, published_rel_path, body, bytes, sha256 }
-    }
-}
-
-/// A digest-pinned file already present at a stable path in the local bake tree. The publisher
-/// uploads it under `published_rel_path`, so replacing a catalog root never invalidates a root a
-/// consumer fetched a moment earlier.
+/// A digest-pinned file at a stable path in the local bake tree. The publisher uploads it to
+/// `objects/<sha256>`, so replacing a catalog root never invalidates a root a consumer fetched a
+/// moment earlier.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PinnedArtifact {
     pub rel_path: String,
-    pub published_rel_path: String,
     pub bytes: u64,
     pub sha256: String,
 }
@@ -153,104 +131,32 @@ const KNOWN_EMPTY_STATE_NAME: &str = ".known-empty.json";
 ///
 /// The generated documents are written *into* the tree, so re-running over a tree the
 /// generator has already visited is normal and its own output is skipped by name.
-pub fn generate(tree: &Path, opts: &CatalogOptions) -> Result<GeneratedCatalog, String> {
-    let base_url = normalize_base_url(&opts.base_url)?;
-
+pub fn generate(tree: &Path) -> Result<GeneratedCatalog, String> {
     let schema = read_schema_doc(&tree.join(SCHEMA_DOC))?;
     let mut warnings = Vec::new();
 
     // Cells first: the schema's `obcm_version` is read out of their headers, so there is no schema
     // entry to publish until every cell has agreed.
-    let cells = read_cells(tree, &schema, &base_url)?;
-    let obcm_version = cells.obcm_version;
+    let cells = read_cells(tree, &schema)?;
     // The other artifact class, read on its own terms: nothing above is an input to it and nothing
     // in it is an input to the above.
-    let terrain = read_terrain(tree, &base_url)?;
+    let terrain = read_terrain(tree)?;
 
-    let (skins, mut pinned_artifacts) =
-        read_skins(&tree.join(SKINS_DIR), &tree.join(PREVIEWS_DIR), &schema, &base_url)?;
+    let (skins, mut pinned_artifacts) = read_skins(&tree.join(SKINS_DIR), &tree.join(PREVIEWS_DIR), &schema)?;
     pinned_artifacts.extend(cells.pinned_artifacts.iter().cloned());
     if let Some(store) = &terrain {
         pinned_artifacts.extend(store.pinned_artifacts.iter().cloned());
     }
-
-    let mut satellites = Vec::new();
-    let mut cell_index = Vec::new();
-    let mut by_band: BTreeMap<&str, BandIndex<'_>> = BTreeMap::new();
     for band in &schema.bands {
-        let entries = cells.by_band.get(band.id.as_str()).map_or(&[][..], Vec::as_slice);
-        let known_empty = cells.known_empty_by_band.get(band.id.as_str()).map_or(&[][..], Vec::as_slice);
-        if entries.is_empty() && known_empty.is_empty() {
+        let empty = |map: Option<&Vec<_>>| map.is_none_or(Vec::is_empty);
+        if cells.by_band.get(&band.id).is_none_or(Vec::is_empty) && empty(cells.known_empty_by_band.get(&band.id)) {
             warnings.push(format!(
                 "band `{}` has no published or known-empty cells — every assembly at this schema will be missing \
                  what that band carries",
                 band.id
             ));
         }
-        let doc = CellIndexDocument {
-            schema_version: CATALOG_SCHEMA_VERSION,
-            schema_sha256: schema.sha256.clone(),
-            band: band.id.clone(),
-            cells: entries.to_vec(),
-            known_empty: known_empty.to_vec(),
-        };
-        let rel_path = format!("{CELLS_DIR}/{}/{CELL_INDEX_NAME}", band.id);
-        let body = document_json(&doc);
-        let satellite = Satellite::new(rel_path, body);
-        cell_index.push(CellIndexRef {
-            band: band.id.clone(),
-            cell_log2: band.cell_log2,
-            cell_count: entries.len() as u32,
-            known_empty_count: known_empty_count(known_empty)?,
-            bytes: satellite.bytes,
-            sha256: satellite.sha256.clone(),
-            url: format!("{base_url}/{}", satellite.published_rel_path),
-        });
-        satellites.push(satellite);
-        by_band.insert(band.id.as_str(), build_band_index(entries, known_empty)?);
     }
-    // Sorted by `cell_log2` descending, coarse first. Two bands may share a size, so the band id
-    // breaks the tie and the order stays total.
-    cell_index.sort_by(|a, b| (b.cell_log2, &a.band).cmp(&(a.cell_log2, &b.band)));
-
-    // The terrain block and its one pinned index, the same machinery reused whole.
-    let mut terrain_index = None;
-    let terrain_entry = match &terrain {
-        None => None,
-        Some(store) => {
-            let doc = TerrainIndexDocument {
-                schema_version: CATALOG_SCHEMA_VERSION,
-                dataset_id: store.doc.dataset_id.clone(),
-                dataset_version: store.doc.dataset_version.clone(),
-                posting_log2: store.doc.posting_log2,
-                cell_log2: store.doc.cell_log2,
-                cells: store.cells.clone(),
-                known_empty: store.known_empty.clone(),
-            };
-            let rel_path = format!("{CELLS_DIR}/{TERRAIN_DIR}/{CELL_INDEX_NAME}");
-            let satellite = Satellite::new(rel_path, document_json(&doc));
-            let entry = TerrainEntry {
-                dataset_id: store.doc.dataset_id.clone(),
-                dataset_version: store.doc.dataset_version.clone(),
-                posting_log2: store.doc.posting_log2,
-                cell_log2: store.doc.cell_log2,
-                attribution: store.doc.attribution.clone(),
-                references: (!store.references.is_empty()).then(|| store.references.clone()),
-                cell_index: TerrainIndexRef {
-                    cell_count: store.cells.len() as u32,
-                    known_empty_count: inclusive_run_count(
-                        store.known_empty.iter().map(|r| (r.start.as_str(), r.end.as_str())),
-                    )?,
-                    bytes: satellite.bytes,
-                    sha256: satellite.sha256.clone(),
-                    url: format!("{base_url}/{}", satellite.published_rel_path),
-                },
-            };
-            satellites.push(satellite);
-            terrain_index = Some(build_terrain_index(&store.cells, &store.known_empty)?);
-            Some(entry)
-        }
-    };
 
     // The one coupling between the two revision tracks: reported, never silently reconciled. The
     // bake guard turns this into a refusal to publish, while the generator still produces the
@@ -274,27 +180,24 @@ pub fn generate(tree: &Path, opts: &CatalogOptions) -> Result<GeneratedCatalog, 
         _ => {}
     }
 
-    let regions =
-        read_regions(tree, &schema, &by_band, terrain_index.as_ref(), &base_url, &mut satellites, &mut warnings)?;
-    if regions.is_empty() {
+    let picks = read_regions(tree, &schema, terrain.is_some(), &mut warnings)?;
+    if picks.is_empty() {
         warnings.push(
             "no regions — the catalog offers cells but no named selection, so a builder has nothing to pick from"
                 .to_string(),
         );
     }
-
     // The third artifact class, after the regions because an artifact belongs to one of them.
-    let landmarks = read_landmarks(tree, &regions.iter().map(|r| r.id.as_str()).collect(), &base_url)?;
+    let landmarks = read_landmarks(tree, &picks.iter().map(|pick| pick.id.as_str()).collect())?;
 
-    let root = Catalog {
-        schema_version: CATALOG_SCHEMA_VERSION,
-        source: Some(osm_source()),
+    let mut known_empty = cells.known_empty_by_band;
+    let gathered = Gathered {
         schema: SchemaEntry {
             id: schema.id,
             sha256: schema.sha256,
             name: schema.name,
             description: schema.description,
-            obcm_version,
+            obcm_version: cells.obcm_version,
             grid: GridEntry { origin_udeg: GRID_ORIGIN_UDEG, world_side_udeg: WORLD_SIDE_UDEG },
             lods: schema.lods,
             bands: schema.bands,
@@ -302,24 +205,40 @@ pub fn generate(tree: &Path, opts: &CatalogOptions) -> Result<GeneratedCatalog, 
             routing: schema.routing,
             chunk_size: schema.chunk_size,
         },
+        source: osm_source(),
+        extracts: cells.extracts.into_iter().collect(),
+        bands: cells
+            .by_band
+            .into_iter()
+            .map(|(band, entries)| {
+                let runs = known_empty.remove(&band).unwrap_or_default();
+                (band, (entries, runs))
+            })
+            .collect(),
+        terrain: terrain.map(|store| GatheredTerrain {
+            dataset_id: store.doc.dataset_id,
+            dataset_version: store.doc.dataset_version,
+            posting_log2: store.doc.posting_log2,
+            cell_log2: store.doc.cell_log2,
+            attribution: store.doc.attribution,
+            references: store.references,
+            cells: store.cells,
+            known_empty: store.known_empty,
+        }),
+        picks,
         skins,
-        regions,
-        cell_index,
-        terrain: terrain_entry,
         landmarks: landmarks
             .map(|store| LandmarkEntry { attribution: crate::landmarks::attribution(), artifacts: store.artifacts }),
         articles: None,
     };
+    let (root, satellites) = write(gathered)?;
     pinned_artifacts.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
     Ok(GeneratedCatalog { root, satellites, pinned_artifacts, warnings })
 }
 
-/// Pretty JSON with a trailing newline, so a published document diffs line-by-line
-/// and generation is byte-reproducible.
+/// The root as the catalog publishes it: compact JSON, like every document it writes.
 pub fn root_json(root: &Catalog) -> String {
-    let mut text = serde_json::to_string_pretty(root).expect("catalog root serializes");
-    text.push('\n');
-    text
+    document_json(root)
 }
 
 /// The store's stable-keyed `LICENSE.txt` name.
@@ -379,9 +298,7 @@ pub fn license_txt(root: &Catalog, articles: &str) -> String {
 }
 
 fn document_json<T: Serialize>(doc: &T) -> String {
-    let mut text = serde_json::to_string_pretty(doc).expect("catalog satellite serializes");
-    text.push('\n');
-    text
+    serde_json::to_string(doc).expect("catalog document serializes")
 }
 
 fn hash_str(body: &str) -> (u64, String) {
@@ -389,22 +306,6 @@ fn hash_str(body: &str) -> (u64, String) {
     let mut hasher = Sha256::new();
     hasher.update(body.as_bytes());
     (body.len() as u64, hex(&hasher.finalize()))
-}
-
-/// Insert an object's digest before its final extension. The local bake tree keeps
-/// stable, human-readable paths, while published references are immutable:
-/// `cells/fine/1204/1052.obcm` becomes
-/// `cells/fine/1204/1052.<sha256>.obcm`.
-fn content_addressed_rel_path(rel_path: &str, sha256: &str) -> String {
-    let (prefix, name) = rel_path.rsplit_once('/').map_or(("", rel_path), |(prefix, name)| (prefix, name));
-    let (stem, extension) = name.rsplit_once('.').map_or((name, ""), |(stem, extension)| (stem, extension));
-    let addressed =
-        if extension.is_empty() { format!("{stem}.{sha256}") } else { format!("{stem}.{sha256}.{extension}") };
-    if prefix.is_empty() {
-        addressed
-    } else {
-        format!("{prefix}/{addressed}")
-    }
 }
 
 /// Write the whole catalog into the tree: satellites first, root last.
@@ -536,20 +437,6 @@ fn rel_url_path(rel: &Path) -> Result<String, String> {
         }
     }
     Ok(parts.join("/"))
-}
-
-fn normalize_base_url(base: &str) -> Result<String, String> {
-    let trimmed = base.trim_end_matches('/');
-    if trimmed.is_empty() {
-        return Err("base URL is empty".to_string());
-    }
-    if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") && !trimmed.starts_with('/') {
-        return Err(format!("base URL `{base}` must be absolute (`https://…`) or root-relative (`/…`)"));
-    }
-    if trimmed.chars().any(char::is_whitespace) {
-        return Err(format!("base URL `{base}` contains whitespace"));
-    }
-    Ok(trimmed.to_string())
 }
 
 fn write_atomic_bytes(path: &Path, body: &str) -> Result<(), String> {

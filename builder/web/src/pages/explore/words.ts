@@ -1,8 +1,9 @@
-/** The words of the day-hike search: the names of the wishes, shapes, grades and orders, the numbers of a row, how a row
+/** The words of the day-hike search: the names of the wishes, shapes, grades and orders, the figures of a row, how a row
  * is reached and the changes that help an empty list. */
 import { gradeName, type CatalogFacts, type FactsPlace } from '../../lib/planner/signed-routes';
-import { distanceIn, formatDistance, formatHeight, formatHours } from '../../lib/settings/format';
+import { distanceIn, formatDistance, formatHeight } from '../../lib/settings/format';
 import { settings } from '../../lib/settings/settings.svelte';
+import { hours, type Figure } from '../../lib/ui/figure';
 import { rangeText } from '../routes/filter';
 import { WISHES, type Query, type Row, type Shape, type Sort, type Suggestion, type Way, type Wish } from './search';
 
@@ -53,14 +54,16 @@ export const SORT_WORDS: Record<Sort, string> = {
     match: 'Best match', name: 'Name', shape: 'Shape', length: 'Length', climb: 'Climb', time: 'Time', grade: 'Grade', access: 'Getting there',
 };
 
-/** The numbers of a row in its shape: the length, the climb, the descent of a lift shape, the time and the grade, or
- * `unknown` for a route with no grade. */
-export function hikeNumbers(row: Row, unknown = ''): string[] {
-    const lift = row.shape === 'liftDown' || row.shape === 'liftUp', hardest = row.record.hardest;
-    const grade = hardest === undefined ? unknown : gradeName('hiking', hardest);
-    return [formatDistance(row.length_m), `${formatHeight(row.ascent_m)} up`, ...lift ? [`${formatHeight(row.descent_m)} down`] : [],
-        ...row.moving_s === undefined ? [] : [formatHours(row.moving_s)], ...grade ? [grade] : []];
+/** The figures of a row in its shape: the length, the climb, the descent of a lift shape and the time. */
+export function hikeFigures(row: Row): Figure[] {
+    const lift = row.shape === 'liftDown' || row.shape === 'liftUp';
+    return [{ text: formatDistance(row.length_m), label: 'Distance' }, { text: formatHeight(row.ascent_m), label: 'Climb', climb: true },
+        ...lift ? [{ text: formatHeight(row.descent_m), label: 'Descent', descent: true }] : [],
+        ...row.moving_s === undefined ? [] : [{ text: hours(row.moving_s), label: 'Walking' }]];
 }
+
+/** "T3", the hardest grade of a row, or undefined for a route with no grade. */
+export const hikeGrade = (row: Row) => row.record.hardest === undefined ? undefined : gradeName('hiking', row.record.hardest);
 
 /** The name and the description of each hiking grade, T1 to T6. */
 export const GRADES: [name: string, about: string][] = [
@@ -114,7 +117,7 @@ export function accessSteps(row: Row, place: Place): Step[] {
     }
 }
 
-/** The way to a row in one sentence, for the card. */
+/** The way to a row, for the line under the name of its card. */
 export function accessText(row: Row, place: Place): string {
     const way: Way = row.ways[0];
     const then = 'walk' in way ? way.walk >= SHOWN_WALK_M ? `, then walk ${walked(way.walk)} to the route` : ', the route starts there' : '';
@@ -123,15 +126,15 @@ export function accessText(row: Row, place: Place): string {
         case 'any': {
             if (row.shape === 'liftDown' || row.shape === 'liftUp') return '';
             const park = place(parkAt(row.facts, place) ?? ''), lift = place(liftAt(row.facts) ?? '');
-            if (park) return `${park.name ?? 'A car park'} (${size(park)}) is at the route.`;
-            if (lift) return `${lift.name ?? 'A lift'} stops on the route.`;
-            return row.facts ? 'No car park at the route.' : '';
+            if (park) return `${park.name ?? 'A car park'} (${size(park)}) is at the route`;
+            if (lift) return `${lift.name ?? 'A lift'} stops on the route`;
+            return row.facts ? 'No car park at the route' : '';
         }
-        case 'foot': return `Walk ${walked(way.walk)} from your start to the route.`;
-        case 'car': return `Drive ${formatDistance(way.drive)} to ${place(way.park)?.name ?? 'a car park'} (${size(place(way.park))})${then}.`;
-        case 'pin': return `Start at ${placeName(place(way.place))}${then}.`;
-        case 'lift': return `${way.drive !== undefined ? `Drive ${formatDistance(way.drive)}` : `Walk ${walked(way.before)}`} to ${liftOf(way.lift)}, ride up${then}.`;
-        default: return `${way.drive !== undefined ? `Drive ${formatDistance(way.drive)}` : `Walk ${walked(way.before)}`} to the valley station of ${liftOf(way.lift)}.`;
+        case 'foot': return `Walk ${walked(way.walk)} from your start to the route`;
+        case 'car': return `Drive ${formatDistance(way.drive)} to ${place(way.park)?.name ?? 'a car park'} (${size(place(way.park))})${then}`;
+        case 'pin': return `Start at ${placeName(place(way.place))}${then}`;
+        case 'lift': return `${way.drive !== undefined ? `Drive ${formatDistance(way.drive)}` : `Walk ${walked(way.before)}`} to ${liftOf(way.lift)}, ride up${then}`;
+        default: return `${way.drive !== undefined ? `Drive ${formatDistance(way.drive)}` : `Walk ${walked(way.before)}`} to the valley station of ${liftOf(way.lift)}`;
     }
 }
 

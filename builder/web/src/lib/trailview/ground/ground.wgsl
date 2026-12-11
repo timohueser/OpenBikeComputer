@@ -1,6 +1,6 @@
 // Per ground page compute: when a page arrives, the ground parameters of each texel through its
-// region's rules; when it arrives and when its heights change, the relief of each texel and the
-// horizons. look.wgsl reads them filtered, so a pixel never runs the rules nor marches.
+// region's rules; when it arrives and when its heights change, the relief of each texel, the rock's
+// colour and the horizons. look.wgsl reads them filtered, so a pixel never runs the rules nor marches.
 // #include look.wgsl
 
 struct Job {
@@ -46,45 +46,75 @@ fn height_at(level: u32, t: vec2i) -> f32 {
     return units_height((t << vec2u(shift)) + vec2i(1 << (shift - 1u)), level - 1u);
 }
 
-// How much of the sky the ground sees about a centre height and four heights `reach` metres away, 1 on even
-// ground and on a plane: a crease sees less and a crest more, so a gully is darker than the rib beside it. As
-// look.wgsl stores it.
-fn openness(centre: f32, around: vec4f, reach: f32) -> f32 {
-    if (!(known(centre) && known(min(min(around.x, around.y), min(around.z, around.w))))) {
-        return (1.0 - OPEN_LOW) / OPEN_SPAN;
-    }
-    return (clamp(1.0 - OPEN_GAIN * (0.25 * dot(around, vec4f(1.0)) - centre) / reach, OPEN_LOW, OPEN_LOW + OPEN_SPAN) - OPEN_LOW) / OPEN_SPAN;
-}
-
-// The openness lost per unit of a crease's depth over `reach`: a wall's gullies show in shade and under cloud.
-const OPEN_GAIN: f32 = 3.75;
-
-// Texels across which the relief measures the openness.
-const WIDE: i32 = 3;
-
-// A texel's own openness.
+// How much of the sky the ground about a texel hides from it or shows it: 1 on even ground and on a plane however
+// steep, less in a gully and at the foot of a wall, more on a rib and at a brink. As look.wgsl stores it. Over 8
+// bearings, the sine of the angle up to the highest ground OPEN_M, twice and four times OPEN_M away: on a plane
+// opposite bearings cancel.
 fn open_of(job: Job, t: vec2i) -> f32 {
-    return openness(height_at(job.level, t), vec4f(height_at(job.level, t + vec2i(WIDE, 0)), height_at(job.level, t - vec2i(WIDE, 0)),
-        height_at(job.level, t + vec2i(0, WIDE)), height_at(job.level, t - vec2i(0, WIDE))), f32(WIDE) * job.metres);
+    let centre = height_at(job.level, t);
+    let near = max(i32(round(OPEN_M / job.metres)), 1);
+    var lowest = centre;
+    var hidden = 0.0;
+    for (var w = 0; w < 8; w++) {
+        let run = length(vec2f(WAYS[w])) * job.metres;
+        var top = NONE;
+        for (var step = near; step <= 4 * near; step *= 2) {
+            let h = height_at(job.level, t + WAYS[w] * step);
+            lowest = min(lowest, h);
+            top = max(top, (h - centre) / (f32(step) * run));
+        }
+        hidden += sin(atan(top));
+    }
+    return (clamp(select(1.0, 1.0 - OPEN_GAIN * hidden / 8.0, known(lowest)), OPEN_LOW, OPEN_LOW + OPEN_SPAN) - OPEN_LOW) / OPEN_SPAN;
 }
 
-// The relief two levels coarser at whole units u, for cliffs, whose fine slopes would streak down a face:
-// xy the normal as 0.5 + 0.5 n, z the openness.
-fn coarse_of(job: Job, u: vec2i) -> vec3f {
+// The openness lost per unit of the sky hidden, as the mean of the bearings' sines.
+const OPEN_GAIN: f32 = 1.5;
+
+// Metres to the nearest ground that the openness reads, a texel at least. Nearer ground is a wall's own columns of
+// texels, and would streak it.
+const OPEN_M: f32 = 25.0;
+
+// The 8 bearings about a texel.
+const WAYS = array<vec2i, 8>(vec2i(1, 0), vec2i(-1, 0), vec2i(0, 1), vec2i(0, -1), vec2i(1, 1), vec2i(-1, 1), vec2i(1, -1), vec2i(-1, -1));
+
+// The normal two levels coarser at whole units u, for cliffs, whose fine slopes would streak down a face: as
+// 0.5 + 0.5 n.
+fn coarse_of(job: Job, u: vec2i) -> vec2f {
     // The finest ground pages also draw the nodes finer than them, near the eye, whose LOD is higher.
     let coarse = max(job.level, COARSEST + 2u) - select(2u, 1u, job.level == look.codes.x);
-    let n = level_normal(lod_space(vec2f(u - surface.anchor)), coarse).xy;
-    let step = WIDE << (22u - coarse);
-    let coarse_open = openness(units_height(u, coarse), vec4f(units_height(u + vec2i(step, 0), coarse), units_height(u - vec2i(step, 0), coarse),
-        units_height(u + vec2i(0, step), coarse), units_height(u - vec2i(0, step), coarse)), f32(WIDE << (job.level - coarse)) * job.metres);
-    return vec3f(n * 0.5 + 0.5, coarse_open);
+    return level_normal(lod_space(vec2f(u - surface.anchor)), coarse).xy * 0.5 + 0.5;
+}
+
+// Coarse texels each way whose rock a coarse texel blends, and the height in the page's texels at which one counts 1 / e.
+const STONE_REACH: i32 = 2;
+const STONE_LEVEL: f32 = 1.2;
+
+// The rock colour of coarse texel c: the mean of the lithologies' colours about it within its page, each coarse texel
+// by its first texel, by how near it lies and how near its height. The lithologies are squares of a map, and a border
+// of theirs that runs straight on the map climbs and falls with each rib of a wall; blended along the height it runs
+// level.
+fn stone_of(job: Job, page: i32, layer: i32, c: vec2i) -> vec3f {
+    let own = height_at(job.level, job.texel + COARSE_STEP * c);
+    var sum = vec4f(0.0);
+    for (var dy = -STONE_REACH; dy <= STONE_REACH; dy++) {
+        for (var dx = -STONE_REACH; dx <= STONE_REACH; dx++) {
+            let d = vec2i(dx, dy);
+            let near = COARSE_STEP * clamp(c + d, vec2i(0), vec2i(COARSE_PAGE - 1));
+            let cell = textureLoad(cells, in_page(page, near), layer, 0);
+            let h = height_at(job.level, job.texel + near);
+            let rise = select(0.0, (h - own) / (STONE_LEVEL * job.metres), known(h) && known(own));
+            let by = f32(STONE_REACH + 1) - abs(vec2f(d));
+            sum += by.x * by.y * exp(-rise * rise) * vec4f(rule(cell.b, slot_lithologies() + i32(cell.g)).rgb, 1.0);
+        }
+    }
+    return sum.rgb / sum.a;
 }
 
 // The water meshes draw the water. So a texel that the ground layers call water, or where the satellite
 // saw water, takes the ground of a dry texel on one of 8 rays within 16 texels of its page, and no blue
 // of the layers climbs a shore. The satellite's snow mark is not water: snow has a low NDVI too.
 const DRY_STEPS = array<i32, 5>(1, 2, 4, 8, 16);
-const DRY_WAYS = array<vec2i, 8>(vec2i(1, 0), vec2i(-1, 0), vec2i(0, 1), vec2i(0, -1), vec2i(1, 1), vec2i(-1, 1), vec2i(1, -1), vec2i(-1, -1));
 
 fn wet(cell: vec4u, sat_texel: vec4f, snow: vec4f) -> bool {
     let cover = u32(rule(cell.b, slot_kinds() + i32(cell.r)).x + 0.5);
@@ -98,7 +128,7 @@ fn dry_texel(page: i32, layer: i32, job: u32, c: vec2i) -> vec2i {
     }
     for (var i = 0; i < 5; i++) {
         for (var w = 0; w < 8; w++) {
-            let d = clamp(c + DRY_WAYS[w] * DRY_STEPS[i], vec2i(0), vec2i(255));
+            let d = clamp(c + WAYS[w] * DRY_STEPS[i], vec2i(0), vec2i(255));
             if (!wet(textureLoad(cells, in_page(page, d), layer, 0), textureLoad(colour_in, d, i32(job), 0), textureLoad(snow_in, d, i32(job), 0))) {
                 return d;
             }
@@ -122,7 +152,8 @@ fn ground_main(@builtin(global_invocation_id) id: vec3u) {
     // The first lanes also make the coarse relief, one texel each at the centre of its texels.
     if (all(c < vec2i(COARSE_PAGE))) {
         let coarse = coarse_of(job, (job.texel + COARSE_STEP * c + COARSE_STEP / 2) << vec2u(22u - job.level));
-        textureStore(coarse_out, in_coarse(page, c), layer, vec4f(clamp(coarse, vec3f(0.0), vec3f(1.0)), 0.0));
+        textureStore(coarse_out, in_coarse(page, c), COARSE_PLANES * layer, vec4f(clamp(coarse, vec2f(0.0), vec2f(1.0)), 0.0, 0.0));
+        textureStore(coarse_out, in_coarse(page, c), COARSE_PLANES * layer + 1, vec4f(sqrt(stone_of(job, page, layer, c)), 0.0));
     }
     if ((job.work & 2u) == 0u) {
         return;

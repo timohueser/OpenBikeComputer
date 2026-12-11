@@ -26,12 +26,15 @@ const STAY = 0.8;
  * at most this far above the texel's mean, so the finer pages below a page keep to its range widened by it.
  */
 const summit = (level: number) => Math.PI * EARTH_RADIUS / 2 ** level / PAGE;
+/** The constants of the erosion of steep rock in relief.wgsl: RELIEF_FROM, ERODE_FINEST, ERODE_DEPTH and RELIEF_STEEPEST. */
+export const EROSION = { from: 15, finest: 18, depth: 0.07, steepest: 3 };
 /**
- * How far the relief of steep rock can cut below the stored ground in a page of a level, in metres at the equator:
- * each band from RELIEF_FROM to the level, RELIEF_DEPTH of its lattice of 2^(26 − band) units on the steepest slope
- * (relief.wgsl).
+ * How far the erosion of steep rock can move the ground of a page of a level above or below the stored ground, in
+ * metres at the equator: each size from `from` to the level, half its depth on the steepest slope, of its spacing of
+ * 2^(26 − size) units (relief.wgsl).
  */
-const reliefCut = (level: number) => (level < 15 ? 0 : 0.14 * 3 * (2 ** 12 - 2 ** (26 - level)) * 2 * Math.PI * EARTH_RADIUS / UNITS);
+const reliefReach = (level: number) => (level < EROSION.from ? 0
+    : 0.5 * EROSION.depth * EROSION.steepest * (2 ** (27 - EROSION.from) - 2 ** (26 - Math.min(level, EROSION.finest))) * 2 * Math.PI * EARTH_RADIUS / UNITS);
 /** Units about a point within which a bicubic reads the pages of a level: two texels. */
 const reach = (level: number) => 2 * size(level) / PAGE;
 
@@ -50,7 +53,7 @@ export interface Page {
     slot: number;
     /** The last frame that wanted the page. */
     used: number;
-    /** Its known heights and those of the finer pages below it; a synthesized page has the range of its stored ancestor, lowered by `reliefCut`. */
+    /** Its known heights and those of the finer pages below it; a synthesized page has the range of its stored ancestor, widened by `reliefReach`. */
     range: [number, number];
     /** Whether the page knows every height; where it does not, the next coarser page draws. */
     complete: boolean;
@@ -411,7 +414,7 @@ export class Pages {
         for (const { near } of missing) this.load(near);
         const ways = this.ways(node);
         if (missing.length || !stamps || this.busy(work, stamps.data?.length) || this.strokesFull(work, ways)) return;
-        const [lowest, highest] = this.range(ancestor)!, heights: [number, number] = [lowest - reliefCut(node.level), highest];
+        const [lowest, highest] = this.range(ancestor)!, heights: [number, number] = [lowest - reliefReach(node.level), highest + reliefReach(node.level)];
         const synth = page ?? this.allocate(node, 'synth', heights, true);
         if (!synth) return;
         Object.assign(synth, { range: heights, drawn: synth.slot, ways: ways.kind, from: ancestor.level });

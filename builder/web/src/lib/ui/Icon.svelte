@@ -21,7 +21,10 @@
         search: 'M21 21l-4.5-4.5M19 10.5a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0',
         arrow: 'M5 12h14m-6-6 6 6-6 6', back: 'M19 12H5m6-6-6 6 6 6',
         chevron: 'm9 5 7 7-7 7', down: 'm6 9 6 6 6-6', close: 'm6 6 12 12M6 18 18 6',
+        more: 'M4 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0Zm7 0a1 1 0 1 0 2 0 1 1 0 1 0-2 0Zm7 0a1 1 0 1 0 2 0 1 1 0 1 0-2 0Z', share: 'M12 16V4M7 9l5-5 5 5M4 16v4h16v-4',
+        repeat: 'M17 4l3 3-3 3M20 7H8a4 4 0 0 0-4 4v1M7 20l-3-3 3-3M4 17h12a4 4 0 0 0 4-4v-1',
         pin: 'M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0ZM12 7v6m-3-3h6',
+        place: 'M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Zm-7-2.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z',
         camp: 'm2 20 10-17 10 17H2Zm5 0 5-9 5 9M12 3V1',
         hotel: 'M4 21V3h16v18M2 21h20M9 21v-5h6v5M8 7h2m4 0h2M8 11h2m4 0h2',
         water: 'M12 2S5 10 5 15a7 7 0 0 0 14 0c0-5-7-13-7-13ZM8 15a4 4 0 0 0 4 4',
@@ -37,7 +40,7 @@
         moon: 'M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z',
         sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
         gear: 'M10.1 5.3 10.5 2.6 13.5 2.6 13.9 5.3 15.4 5.9 17.6 4.3 19.7 6.4 18.1 8.6 18.7 10.1 21.4 10.5 21.4 13.5 18.7 13.9 18.1 15.4 19.7 17.6 17.6 19.7 15.4 18.1 13.9 18.7 13.5 21.4 10.5 21.4 10.1 18.7 8.6 18.1 6.4 19.7 4.3 17.6 5.9 15.4 5.3 13.9 2.6 13.5 2.6 10.5 5.3 10.1 5.9 8.6 4.3 6.4 6.4 4.3 8.6 5.9ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
-        trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6m4-6v6',
+        trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6m4-6v6', upload: 'M12 16V4M7 9l5-5 5 5M4 16v4h16v-4',
         mountain: 'm2 20 7-13 4 7 3-5 6 11H2Zm4-7 3 1 2-3',
         lake: 'M3 10c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 15c2-2 4-2 6 0s4 2 6 0 4-2 6 0', hut: 'M4 11l8-6 8 6v8H4zM10 19v-5h4v5',
         waterfall: 'M7 3v8M12 3v11M17 3v8M4 19c2-2 4-2 6 0s4 2 6 0 3-1 4 0', tree: 'M12 3l5 8h-3l4 6H6l4-6H7zM12 17v4',
@@ -47,18 +50,23 @@
         lift: 'M2 3l20 5M12 5.5V10M7 10h10l-1 10H8zM7.5 14h9', info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 8v5m0-8.5v.01', paved: 'M3 19h18M3 14h18M6 9h12',
         // Mirror images of each other, so up and down read apart at 16 px.
         ascent: 'm3 17 6-6 4 4 8-8m-6 0h6v6', descent: 'm3 7 6 6 4-4 8 8m-6 0h6v-6',
+        // Filled: the direction of a height or a grade.
+        'triangle-up': 'M12 5 20 19H4Z', 'triangle-down': 'M12 19 4 5h16Z',
         straight: 'M5 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm14-14a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM6.5 17.5l11-11', map: 'm3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2V6Zm6-2v14m6-12v14',
         globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3Z',
         phone: 'M6 3h3l2 5-2.5 1.5a12 12 0 0 0 6 6L16 13l5 2v3a3 3 0 0 1-3 3C10 21 3 14 3 6a3 3 0 0 1 3-3Z',
+        plug: 'M9 3v5m6-5v5M7 8h10v4a5 5 0 0 1-10 0V8Zm5 9v4',
         lock: 'M6 11h12v9H6v-9Zm2 0V8a4 4 0 0 1 8 0v3', unlock: 'M6 11h12v9H6v-9Zm2 0V7a4 4 0 0 1 7.6-1.7',
         snow: 'M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9.5 3.5 12 6l2.5-2.5M9.5 20.5 12 18l2.5 2.5M18.1 5.6 17.2 9l3.4.9M20.6 14.1 17.2 15l.9 3.4M3.4 14.1 6.8 15l-.9 3.4M5.9 5.6 6.8 9l-3.4.9',
         weather: 'M7 19h10a4 4 0 0 0 .7-7.9A5.5 5.5 0 0 0 7.2 10 4.5 4.5 0 0 0 7 19Z',
         rain: 'M7 15h10a4 4 0 0 0 .7-7.9A5.5 5.5 0 0 0 7.2 6 4.5 4.5 0 0 0 7 15Zm2 3-1 3m5-3-1 3m5-3-1 3',
     };
+    const FILLED = new Set(['triangle-up', 'triangle-down']);
 </script>
 
 <script lang="ts">
     /** `path` draws a 24 px stroke path instead of a named icon. */
     let { name = 'pin', path, size = 18 }: { name?: string; path?: string; size?: number } = $props();
+    const filled = $derived(!path && FILLED.has(name));
 </script>
-<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={path ?? ICON_PATHS[name] ?? ICON_PATHS.pin} /></svg>
+<svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} stroke={filled ? 'none' : 'currentColor'} stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={path ?? ICON_PATHS[name] ?? ICON_PATHS.pin} /></svg>

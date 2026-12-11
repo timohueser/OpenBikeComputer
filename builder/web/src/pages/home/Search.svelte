@@ -2,8 +2,10 @@
      opens the planner there, or the Routes page with the place as its chip. -->
 <script lang="ts">
     import { onDestroy } from 'svelte';
+    import { capital } from '../../lib/format';
+    import { wordsOf } from '../../lib/planner/riding-profiles';
     import { router } from '../../lib/router.svelte';
-    import { ROUTES } from '../../lib/routes';
+    import { RECORDED, ROUTES } from '../../lib/routes';
     import { formatDistance } from '../../lib/settings/format';
     import Icon from '../../lib/ui/Icon.svelte';
     import { findPlaces, results, type Box, type FoundPlace, type Item } from '../routes/filter';
@@ -49,18 +51,20 @@
         const chips = { place: { name, kind, box } };
         const routes = results(items.filter(item => item.kind === 'route'), chips, '').length;
         const rides = results(items.filter(item => item.kind === 'ride'), chips, '').length;
-        return { count: routes || rides, hash: routes ? ROUTES.routes : `${ROUTES.routes}/ridden`, chips };
+        return { count: routes || rides, hash: routes ? ROUTES.routes : RECORDED, chips };
     }
 </script>
 
 <svelte:window onclick={event => { if (open && !box?.contains(event.target as Node)) open = false; }} />
 
 <div class="search" bind:this={box}>
-    <span class="icon"><Icon name="search" size={16} /></span>
-    <input type="search" aria-label="Search" placeholder={items.length ? 'Search your routes and rides, or a place' : 'Search a place'}
-        bind:value={text} oninput={input} onfocus={() => open = true} onkeydown={event => { if (event.key === 'Escape') open = false; }} />
+    <label class="obc-field">
+        <Icon name="search" size={20} />
+        <input type="search" aria-label="Search" placeholder={items.length ? 'Search your routes and tracks, or a place' : 'Search a place'}
+            bind:value={text} oninput={input} onfocus={() => open = true} onkeydown={event => { if (event.key === 'Escape') open = false; }} />
+    </label>
     {#if open && text.trim()}
-        <div class="results" role="region" aria-label="Search results">
+        <div class="results obc-float" role="region" aria-label="Search results">
             {#if found.length}
                 <p class="group">Yours</p>
                 <ul>
@@ -68,15 +72,15 @@
                         <li>
                             <a class="row" href={`${item.kind === 'ride' ? ROUTES.ride : ROUTES.route}/${item.id}`}>
                                 <strong>{item.name}</strong>
-                                <span class="meta">{[item.kind === 'ride' ? 'Ride' : 'Route', item.kind === 'ride' && day(item.at),
+                                <span class="meta">{[item.kind === 'ride' ? capital(wordsOf(item.summary.bike).one) : 'Route', item.kind === 'ride' && day(item.at),
                                     item.summary && formatDistance(item.summary.lengthM)].filter(Boolean).join(' · ')}</span>
                             </a>
                         </li>
                     {/each}
                 </ul>
-                {#each [['route', 'routes', ROUTES.routes], ['ride', 'rides', `${ROUTES.routes}/ridden`]] as const as [kind, noun, hash] (kind)}
+                {#each [['route', 'routes', ROUTES.routes], ['ride', 'tracks', RECORDED]] as const as [kind, noun, hash] (kind)}
                     {#if counts[kind]}
-                        <button type="button" class="more" onclick={() => router.go(hash, { search: { chips: {}, text } })}>
+                        <button type="button" class="more obc-key obc-small obc-quiet" onclick={() => router.go(hash, { search: { chips: {}, text } })}>
                             Show all {counts[kind].toLocaleString('en')} {counts[kind] === 1 ? noun.slice(0, -1) : noun} in Routes ›
                         </button>
                     {/if}
@@ -96,9 +100,9 @@
                         <li class="place">
                             <span class="text"><strong>{place.name}</strong><span class="meta">{[place.kind, place.region].filter(Boolean).join(' · ')}</span></span>
                             <span class="buttons">
-                                <button type="button" class="button" onclick={() => router.go(`${ROUTES.planner}/new`, { place: { lon: place.lon, lat: place.lat, box: place.box } })}>Plan a route here</button>
+                                <button type="button" class="obc-key obc-small" onclick={() => router.go(`${ROUTES.planner}/new`, { place: { lon: place.lon, lat: place.lat, box: place.box } })}>Plan a route here</button>
                                 {#if mine.count}
-                                    <button type="button" class="button" onclick={() => router.go(mine.hash, { search: { chips: mine.chips, text: '' } })}>Yours near here ({mine.count})</button>
+                                    <button type="button" class="obc-key obc-small" onclick={() => router.go(mine.hash, { search: { chips: mine.chips, text: '' } })}>Yours near here ({mine.count})</button>
                                 {/if}
                             </span>
                         </li>
@@ -116,23 +120,8 @@
         color: var(--ink);
         text-shadow: none;
     }
-    .icon {
-        position: absolute;
-        top: 14px;
-        left: 14px;
-        display: flex;
-        color: var(--ink-soft);
-        pointer-events: none;
-    }
-    input {
-        width: 100%;
-        padding: 11px 14px 11px 40px;
-        border: 1px solid var(--line-strong);
-        border-radius: 8px;
-        background: var(--panel);
-        color: var(--ink);
-        font: inherit;
-        box-shadow: 0 2px 10px rgb(28 27 20 / 0.16);
+    .obc-field {
+        height: 48px;
     }
     .results {
         position: absolute;
@@ -143,10 +132,6 @@
         max-height: min(70vh, 560px);
         padding: 6px 0 10px;
         overflow: auto;
-        border: 1px solid var(--line);
-        border-radius: 10px;
-        background: var(--panel);
-        box-shadow: 0 6px 20px rgb(28 27 20 / 0.18);
     }
     ul {
         margin: 0;
@@ -156,7 +141,7 @@
     .group {
         margin: 8px 14px 2px;
         color: var(--ink-soft);
-        font-size: 12px;
+        font-size: 13px;
     }
     .row, .place {
         display: flex;
@@ -168,7 +153,7 @@
         text-decoration: none;
     }
     .row:hover {
-        background: var(--parchment);
+        background: var(--tan-1);
     }
     .place {
         flex-wrap: wrap;
@@ -182,7 +167,7 @@
     }
     .meta, .note {
         color: var(--ink-soft);
-        font-size: 12px;
+        font-size: 13px;
     }
     .note {
         margin: 4px 14px;
@@ -193,26 +178,12 @@
     .buttons {
         display: flex;
         flex-wrap: wrap;
-        gap: 6px;
+        gap: 8px;
     }
-    .button, .more {
-        padding: 4px 10px;
-        border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
-        color: var(--ink);
-        font: inherit;
-        font-size: 13px;
-        white-space: nowrap;
-    }
-    .more {
-        display: block;
-        margin: 4px 14px 0;
-        border: 0;
-        padding: 4px 0;
-        background: none;
-    }
-    .button:hover, .more:hover {
-        text-decoration: underline;
+    /* A quiet key on a line of its own, its words at the edge of the rows above it. */
+    .results .more {
+        display: flex;
+        width: fit-content;
+        margin: 4px 8px 0;
     }
 </style>

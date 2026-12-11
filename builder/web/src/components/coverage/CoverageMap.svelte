@@ -1,6 +1,6 @@
 <script lang="ts">
-    // The coverage step's map pane: tool rail, quiet region affordances, each
-    // part's true stair outline, and hatched not-baked ground.
+    // The map of the area page: each part's true stair outline, and hatched
+    // not-baked ground.
     //
     // Division of labour: `CoverageMapView` owns Leaflet, `CoverageStore` owns the
     // selection, and this component is the adapter that turns one into drawing
@@ -33,15 +33,13 @@
         type RenderedPart,
         type RenderedWarning,
     } from "../../lib/map/coverageMap";
-    import ToolIcon from "./ToolIcon.svelte";
 
-    type Tool = "none" | "region" | "box";
-    let { store, active = true, tool = $bindable("region"), rail = true, pale = false, routes = [] }: {
+    type Tool = "region" | "box";
+    let { store, active = true, tool = $bindable("region"), pale = false, routes = [] }: {
         store: CoverageStore;
         active?: boolean;
+        /** The page has the controls of the tool. */
         tool?: Tool;
-        /** The tool rail, the region list and the hints. A page with its own controls for `tool` has none of them. */
-        rail?: boolean;
         /** The look of a page of the shell: the ground outside the selection is grey and a little pale, one line goes
          *  around the selection, and the lines of the map cells show faintly. */
         pale?: boolean;
@@ -92,9 +90,8 @@
                 return priceBox(south, west, north, east);
             },
             onDrawEnd() {
-                // With no rail the box tool stays for the next box: the region tool would take the click that ends this one.
-                if (!rail) view?.armBoxDraw();
-                else if (tool === "box") tool = "none";
+                // The box tool stays for the next box: the region tool would take the click that ends this one.
+                view?.armBoxDraw();
             },
             onWarningClick(kind) {
                 store.focusWarnings(kind);
@@ -109,6 +106,11 @@
         );
         const band = store.catalog.schema.bands.find((entry) => entry.id === detailBand);
         if (pale && band) view.setGrid(cellSize(band.cell_log2) / 1e6, GRID_ORIGIN / 1e6);
+        // The zoom buttons of Leaflet are two joined keys of the page; without `leaflet-bar` no rule of Leaflet draws them.
+        const zoom = mapEl.querySelector(".leaflet-control-zoom");
+        zoom?.classList.replace("leaflet-bar", "obc-join");
+        zoom?.classList.add("obc-column");
+        zoom?.querySelectorAll("a").forEach((key) => key.classList.add("obc-key", "obc-square"));
     });
 
     onDestroy(() => view?.destroy());
@@ -227,69 +229,7 @@
         return store.region(id);
     }
 
-    // --- the region popover: search + tree --------------------------------
-
-    let query = $state("");
-    /** Expanded tree rows, by region id. Replaced wholesale so `$derived`
-     *  consumers re-fire. */
-    let expanded = $state<ReadonlySet<string>>(new Set());
-
-    const byParent = $derived.by(() => {
-        const children = new Map<string | null, RegionEntry[]>();
-        for (const region of store.catalog.regions) {
-            const list = children.get(region.parent) ?? [];
-            list.push(region);
-            children.set(region.parent, list);
-        }
-        for (const list of children.values()) list.sort((a, b) => a.name.localeCompare(b.name));
-        return children;
-    });
-
-    /** The tree flattened for rendering: each visible row with its depth. */
-    const treeRows = $derived.by(() => {
-        const rows: { region: RegionEntry; depth: number }[] = [];
-        const walk = (parent: string | null, depth: number) => {
-            for (const region of byParent.get(parent) ?? []) {
-                rows.push({ region, depth });
-                if (expanded.has(region.id)) walk(region.id, depth + 1);
-            }
-        };
-        walk(null, 0);
-        return rows;
-    });
-
-    /** Search results: a flat match over every level, each with its parent
-     *  named — "baden" must be findable without knowing where it nests. */
-    const searchRows = $derived.by(() => {
-        const q = query.trim().toLowerCase();
-        if (q.length < 2) return null;
-        return store.catalog.regions
-            .filter((region) => region.name.toLowerCase().includes(q))
-            .slice(0, 30);
-    });
-
-    function toggleExpanded(regionId: string) {
-        const next = new Set(expanded);
-        if (next.has(regionId)) next.delete(regionId);
-        else next.add(regionId);
-        expanded = next;
-    }
-
-    function pickFromList(region: RegionEntry) {
-        if (store.hasRegion(region.id)) return;
-        store.addRegion(region.id);
-        view?.fitRegion(region.id);
-    }
-
-    function parentName(region: RegionEntry): string | null {
-        return region.parent ? (store.region(region.parent)?.name ?? null) : null;
-    }
-
     // --- tools ------------------------------------------------------------
-
-    function setTool(next: Tool) {
-        tool = tool === next ? "none" : next;
-    }
 
     function onKey(e: KeyboardEvent) {
         if (e.key !== "Escape") return;
@@ -299,31 +239,8 @@
             closeLadder();
             return;
         }
-        // With no rail nothing arms a tool again, so the region tool stays.
-        tool = rail ? "none" : "region";
-    }
-
-    // The rail is a toolbar, and a toolbar is ONE tab stop: Tab lands on the
-    // remembered tool, arrows walk the tools, Tab leaves. Vertical rail, so Up/Down
-    // are the axis.
-    let railEl = $state<HTMLDivElement>();
-    let railAt = $state(0);
-
-    function onRailKey(e: KeyboardEvent) {
-        const keys = ["ArrowDown", "ArrowUp", "Home", "End"];
-        if (!keys.includes(e.key) || !railEl) return;
-        const buttons = [...railEl.querySelectorAll("button")];
-        const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
-        const next =
-            e.key === "ArrowDown"
-                ? Math.min(buttons.length - 1, at + 1)
-                : e.key === "ArrowUp"
-                  ? Math.max(0, at - 1)
-                  : e.key === "Home"
-                    ? 0
-                    : buttons.length - 1;
-        buttons[next]?.focus();
-        e.preventDefault();
+        // Nothing on the page arms a tool again, so the region tool stays.
+        tool = "region";
     }
 
     /** The live pricing chip under a box being drawn: the store prices the drag
@@ -339,136 +256,16 @@
         if (priced.cells === 0) return "Map data is not available here";
         return `≈ ${formatBytes(priced.bytes)} total`;
     }
-
-    const partCount = $derived(store.selection.parts.length);
 </script>
 
 <svelte:window onkeydown={onKey} />
 
-<div class="map-wrap" class:card={rail} class:railed={rail}>
+<div class="map-wrap">
     <div class="map" bind:this={mapEl}></div>
-
-    {#if rail}
-    <!-- The tool rail: the map owns selection. -->
-    <div class="overlay rail-wrap">
-        <div
-            class="rail"
-            role="toolbar"
-            aria-label="Selection tools"
-            aria-orientation="vertical"
-            bind:this={railEl}
-        >
-            <button
-                type="button"
-                class:active={tool === "region"}
-                aria-pressed={tool === "region"}
-                title="Add a region"
-                aria-label="Add a region"
-                tabindex={railAt === 0 ? 0 : -1}
-                onkeydown={onRailKey}
-                onfocus={() => (railAt = 0)}
-                onclick={() => setTool("region")}><ToolIcon kind="region" /></button
-            >
-            <button
-                type="button"
-                class:active={tool === "box"}
-                aria-pressed={tool === "box"}
-                title="Draw a box"
-                aria-label="Draw a box"
-                tabindex={railAt === 1 ? 0 : -1}
-                onkeydown={onRailKey}
-                onfocus={() => (railAt = 1)}
-                onclick={() => setTool("box")}><ToolIcon kind="box" /></button
-            >
-        </div>
-    </div>
-
-    {#if tool === "region"}
-        <div class="overlay region-list">
-            <input
-                type="search"
-                placeholder="Search regions…"
-                aria-label="Search regions"
-                bind:value={query}
-            />
-            {#if searchRows}
-                {#if searchRows.length === 0}
-                    <p class="small faint head">No regions found.</p>
-                {/if}
-                {#each searchRows as region (region.id)}
-                    {@const added = store.hasRegion(region.id)}
-                    {@const parent = parentName(region)}
-                    <div class="row" style:padding-left="8px">
-                        <button
-                            type="button"
-                            class="name"
-                            class:added
-                            aria-label={added
-                                ? `${region.name} is already in the map`
-                                : `Add ${region.name} (${formatBytes(ledgerForRegion(store.catalog, region).totalBytes)})`}
-                            onclick={() => pickFromList(region)}
-                        >
-                            <span
-                                >{added ? "✓ " : ""}{region.name}{#if parent}<span class="faint small">
-                                        · {parent}</span
-                                    >{/if}</span
-                            >
-                            <span class="mono faint">{formatBytes(ledgerForRegion(store.catalog, region).totalBytes)}</span>
-                        </button>
-                    </div>
-                {/each}
-            {:else}
-                <p class="small faint head">Choose a region</p>
-                {#each treeRows as row (row.region.id)}
-                    {@const added = store.hasRegion(row.region.id)}
-                    {@const kids = byParent.get(row.region.id)?.length ?? 0}
-                    <div class="row" style:padding-left={`${row.depth * 16}px`}>
-                        {#if kids > 0}
-                            <button
-                                type="button"
-                                class="chev"
-                                class:open={expanded.has(row.region.id)}
-                                aria-label={expanded.has(row.region.id)
-                                    ? `Collapse ${row.region.name}`
-                                    : `Expand ${row.region.name} (${kids} inside)`}
-                                aria-expanded={expanded.has(row.region.id)}
-                                onclick={() => toggleExpanded(row.region.id)}
-                            >
-                                <svg viewBox="0 0 12 12" aria-hidden="true"
-                                    ><path
-                                        d="M3 2 L8 6 L3 10"
-                                        fill="none"
-                                        stroke="currentColor"
-                                        stroke-width="1.8"
-                                        stroke-linecap="round"
-                                    /></svg
-                                >
-                            </button>
-                        {:else}
-                            <span class="chev-spacer"></span>
-                        {/if}
-                        <button
-                            type="button"
-                            class="name"
-                            class:added
-                            aria-label={added
-                                ? `${row.region.name} is already in the map`
-                                : `Add ${row.region.name} (${formatBytes(ledgerForRegion(store.catalog, row.region).totalBytes)})`}
-                            onclick={() => pickFromList(row.region)}
-                        >
-                            <span>{added ? "✓ " : ""}{row.region.name}</span>
-                            <span class="mono faint">{formatBytes(ledgerForRegion(store.catalog, row.region).totalBytes)}</span>
-                        </button>
-                    </div>
-                {/each}
-            {/if}
-        </div>
-    {/if}
-    {/if}
 
     {#if ladder}
         <div
-            class="overlay ladder"
+            class="overlay ladder obc-float"
             style:left={`${ladder.x}px`}
             style:top={`${ladder.y}px`}
             bind:this={ladderEl}
@@ -499,14 +296,6 @@
 
     {#if store.drawError}
         <div class="overlay bottom-left chip error">{store.drawError}</div>
-    {:else if rail && tool === "box"}
-        <div class="overlay bottom-left chip">Drag a box. Esc to cancel.</div>
-    {:else if rail && tool === "region"}
-        <div class="overlay bottom-left chip">Click a region to add it.</div>
-    {:else if rail && partCount === 0 && tool === "none"}
-        <div class="overlay bottom-left chip">
-            Choose a region or draw an area.
-        </div>
     {/if}
 </div>
 
@@ -519,12 +308,6 @@
         min-height: 0;
     }
 
-    @media (max-width: 940px) {
-        .railed {
-            min-height: 480px;
-        }
-    }
-
     .map {
         position: absolute;
         inset: 0;
@@ -535,164 +318,9 @@
         z-index: 1000;
     }
 
-    /* Only the rail takes pointer events; the map stays interactive around it. */
-    .rail-wrap {
-        top: 12px;
-        left: 12px;
-        display: flex;
-        align-items: flex-start;
-        gap: 8px;
-        pointer-events: none;
-    }
-
-    .rail {
-        pointer-events: auto;
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        background: var(--panel);
-        border: 1px solid var(--parchment-3);
-        border-radius: 10px;
-        padding: 4px;
-        box-shadow: 0 2px 8px rgba(36, 51, 28, 0.14);
-    }
-
-    .rail button {
-        width: 40px;
-        height: 40px;
-        border: none;
-        border-radius: 7px;
-        background: var(--parchment);
-        color: var(--ink-soft);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        transition:
-            background 0.15s,
-            color 0.15s;
-    }
-
-    .rail button:hover:not(.active) {
-        background: var(--parchment-2);
-        color: var(--ink);
-    }
-
-    .rail button.active {
-        background: var(--amber);
-        color: var(--on-amber);
-    }
-
-    .rail button:focus-visible {
-        outline: 2px solid var(--amber);
-        outline-offset: 1px;
-    }
-
-
-    .region-list {
-        top: 12px;
-        left: 72px;
-        width: min(300px, calc(100% - 84px));
-        max-height: min(440px, calc(100% - 24px));
-        overflow: auto;
-        background: var(--panel);
-        border: 1px solid var(--parchment-3);
-        border-radius: 12px;
-        box-shadow: 0 8px 22px rgba(36, 51, 28, 0.18);
-        display: flex;
-        flex-direction: column;
-        padding: 6px;
-    }
-
-    .region-list input {
-        margin: 2px 2px 6px;
-        padding: 6px 10px;
-        font-size: 13px;
-    }
-
-    .region-list .head {
-        margin: 4px 8px 6px;
-    }
-
-    .region-list .row {
-        display: flex;
-        align-items: center;
-        gap: 2px;
-    }
-
-    .region-list .chev {
-        flex: none;
-        width: 20px;
-        height: 20px;
-        border: none;
-        background: none;
-        color: var(--ink-faint);
-        padding: 0;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        border-radius: 5px;
-    }
-
-    .region-list .chev svg {
-        width: 11px;
-        height: 11px;
-        transition: transform 0.12s;
-    }
-
-    .region-list .chev.open svg {
-        transform: rotate(90deg);
-    }
-
-    .region-list .chev:hover {
-        background: var(--parchment-2);
-        color: var(--ink);
-    }
-
-    .chev-spacer {
-        flex: none;
-        width: 20px;
-    }
-
-    .region-list button.name {
-        flex: 1;
-        display: flex;
-        justify-content: space-between;
-        gap: 12px;
-        background: none;
-        border: none;
-        text-align: left;
-        padding: 6px 8px;
-        border-radius: 7px;
-        font-size: 13px;
-        color: var(--ink);
-        min-width: 0;
-    }
-
-    .region-list button.name > span:first-child {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .region-list button.name > span:last-child { white-space: nowrap; }
-
-    .region-list button.name:hover {
-        background: var(--parchment-2);
-    }
-
-    .region-list button.name.added {
-        color: var(--forest-deep);
-        font-weight: 600;
-        cursor: default;
-    }
-
     .ladder {
         width: 250px;
-        background: var(--panel);
-        border: 1px solid var(--parchment-3);
-        border-radius: 12px;
-        box-shadow: 0 8px 22px rgba(36, 51, 28, 0.22);
-        padding: 6px;
+        padding: 4px;
         display: flex;
         flex-direction: column;
     }
@@ -715,15 +343,16 @@
         background: none;
         border: none;
         text-align: left;
-        padding: 7px 9px;
-        border-radius: 7px;
-        font-size: 13.5px;
+        padding: 7px 10px;
+        border-radius: 3px;
+        font-size: 14px;
         color: var(--ink);
+        transition: background-color var(--tint) var(--arrive);
     }
 
     .ladder button:hover,
     .ladder button:focus-visible {
-        background: var(--parchment-2);
+        background: var(--tan-1);
         outline: none;
     }
 
@@ -737,7 +366,7 @@
     }
 
     /* Purely informational: the chip must never eat a click or a draw that
-       starts under it — same discipline as the rail wrap above. */
+       starts under it. */
     .bottom-left {
         bottom: 12px;
         left: 12px;
@@ -762,9 +391,4 @@
         font-size: 13px;
     }
 
-    /* Leaflet's zoom control stands under the rail: 2 × 40px buttons, the gap, the padding and 12px at the top
-       are about 106px. */
-    .railed :global(.leaflet-top.leaflet-left) {
-        top: 116px;
-    }
 </style>

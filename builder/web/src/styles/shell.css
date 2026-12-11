@@ -12,7 +12,7 @@ body {
     margin: 0;
     background: var(--parchment);
     color: var(--ink);
-    font: 14px/1.4 var(--sans);
+    font: 15px/1.45 var(--sans);
     -webkit-font-smoothing: antialiased;
 }
 button,
@@ -24,16 +24,31 @@ button {
     cursor: pointer;
 }
 button:disabled {
-    opacity: .35;
     cursor: default;
+}
+/* A key and a row of a menu draw their own off state. */
+button:disabled:not(.obc-key, .obc-item) {
+    opacity: .35;
 }
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 a:focus-visible,
 summary:focus-visible {
-    outline: 2px solid var(--forest);
+    outline: 2px solid var(--ink);
     outline-offset: 2px;
+}
+
+/* Read by a screen reader and not seen. Doubled, so it outranks the scoped rules of the element that it hides. */
+.visually-hidden.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }
 
 /* A pin at a point of a route on the cover or the map: a waypoint is its number in a disc, a night a moon. A click shows
@@ -80,35 +95,54 @@ summary:focus-visible {
     left: auto;
 }
 
-/* The popup of a map (`mapCallout`). MapLibre puts it inside the map container, which can pass on its user-select: none. */
+/* The popup of a map (`mapCallout`): what floats, with an arrow to its point, over the notes of the map and under its
+   keys. MapLibre puts it inside the map container, which can pass on its user-select: none. */
 .maplibregl-popup.map-callout {
+    z-index: 4;
     user-select: text;
     -webkit-user-select: text;
 }
 /* Over the corner radius that MapLibre takes off at the tip of a corner anchor. */
 .maplibregl-popup.map-callout .maplibregl-popup-content {
     padding: 0;
-    border-radius: 14px;
+    border: 1.5px solid var(--ink);
+    border-radius: var(--radius-frame);
     color: var(--ink);
     background: var(--panel);
     font-family: var(--sans);
-    box-shadow: var(--planner-shadow);
+    box-shadow: none;
 }
-/* The tip takes the panel colour on whichever side MapLibre draws it for each anchor. */
-.map-callout:is(.maplibregl-popup-anchor-bottom, .maplibregl-popup-anchor-bottom-left, .maplibregl-popup-anchor-bottom-right) .maplibregl-popup-tip {
-    border-top-color: var(--panel);
+/* The arrow is a square on its corner over the edge of the popup, outlined on the two sides that point to the point. */
+.maplibregl-popup.map-callout .maplibregl-popup-tip {
+    box-sizing: border-box;
+    width: 12px;
+    height: 12px;
+    border: 0 solid var(--ink);
+    background: var(--panel);
+    transform: rotate(45deg);
 }
-.map-callout:is(.maplibregl-popup-anchor-top, .maplibregl-popup-anchor-top-left, .maplibregl-popup-anchor-top-right) .maplibregl-popup-tip {
-    border-bottom-color: var(--panel);
+.map-callout.maplibregl-popup-anchor-bottom .maplibregl-popup-tip {
+    margin-top: -6px;
+    border-width: 0 1.5px 1.5px 0;
+}
+.map-callout.maplibregl-popup-anchor-top .maplibregl-popup-tip {
+    margin-bottom: -6px;
+    border-width: 1.5px 0 0 1.5px;
 }
 .map-callout.maplibregl-popup-anchor-left .maplibregl-popup-tip {
-    border-right-color: var(--panel);
+    margin-right: -6px;
+    border-width: 0 0 1.5px 1.5px;
 }
 .map-callout.maplibregl-popup-anchor-right .maplibregl-popup-tip {
-    border-left-color: var(--panel);
+    margin-left: -6px;
+    border-width: 1.5px 1.5px 0 0;
 }
-/* Above and below the point, `mapCallout` moves the tip under the marked part of the content. */
+/* At a corner of its point the popup stands off it with no arrow. */
+.map-callout:is(.maplibregl-popup-anchor-top-left, .maplibregl-popup-anchor-top-right, .maplibregl-popup-anchor-bottom-left, .maplibregl-popup-anchor-bottom-right) .maplibregl-popup-tip {
+    display: none;
+}
+/* Above and below the point, `mapCallout` moves the arrow under the marked part of the content. */
 .map-callout:is(.maplibregl-popup-anchor-top, .maplibregl-popup-anchor-bottom) .maplibregl-popup-tip {
     align-self: flex-start;
-    margin-left: calc(var(--callout-tip, 50%) - 10px);
+    margin-left: calc(var(--callout-tip, 50%) - 6px);
 }

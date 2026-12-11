@@ -1,5 +1,7 @@
 /** Finds the rides, the planned routes and the photos in GPX, FIT, JPEG and HEIC files, in folders and in the ZIP
  * exports of services. */
+import { capital } from '../format';
+import { wordsOf } from '../planner/riding-profiles';
 import { settings } from '../settings/settings.svelte';
 import type { Bike, RideRecord } from './records';
 import type { Library } from './store';
@@ -40,7 +42,7 @@ export type Found = { file: string; name: string } & (
 export const reasons = {
     tcx: 'TCX files cannot be read',
     track: 'the file has no track',
-    sport: 'not a ride by bike or on foot',
+    sport: 'its activity is not one the planner knows',
     packing: 'this packing is not supported',
     damaged: 'the file is damaged',
     heic: 'this browser cannot open HEIC files',
@@ -164,7 +166,7 @@ const fitBikes: Record<string, Bike | null> = { road: 'road', gravel: 'gravel', 
 const usable = (name: string | undefined): name is string => !!name && !name.includes('@') && /[^\d\s_.-]/.test(name.replace(/activity/gi, ''));
 /** The name of a ride with no usable name: its activity and its date. */
 export const dateName = (start: number, bike: Bike) =>
-    `${bike === 'hiking' ? 'Hike' : 'Ride'}, ${new Date(start * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+    `${capital(wordsOf(bike).one)}, ${new Date(start * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`;
 
 /** The key of a ride that starts at a Unix time: `YYYYMMDDTHHMMSSZ`. */
 export const rideKeyAt = (seconds: number) => new Date(Math.floor(seconds) * 1000).toISOString().replace(/[-:]|\.\d+/g, '');

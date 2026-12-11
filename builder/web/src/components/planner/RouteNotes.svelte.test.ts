@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import type { RouteNote } from '../../lib/planner/route-notes';
 import { settings } from '../../lib/settings/settings.svelte';
 import RouteNotes from './RouteNotes.svelte';
+import '../../../test-support/planner/animations';
 
 let notes: ReturnType<typeof mount> | undefined;
 afterEach(async () => { if (notes) await unmount(notes); document.body.replaceChildren(); });

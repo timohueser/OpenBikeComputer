@@ -102,12 +102,15 @@ type Tiles = Fifo<Option<Arc<ReferenceTile>>>;
 /// The depth and the bias of each coverage cell of an archive tile, row by row.
 type Depths = Arc<[[f32; 2]]>;
 
-/// The reference tiles and the depth tiles that the last heights of one caller read, without a
-/// lock. A `Recent` serves one [`Terrain`]: the depths depend on its reach.
+/// The reference tiles, the depth tiles and the GLO-30 squares that the last heights of one caller
+/// read, without a lock. A `Recent` serves one [`Terrain`]: the depths depend on its reach.
 #[derive(Default)]
 pub struct Recent {
     tiles: Tiles,
     depths: Fifo<Option<Depths>>,
+    /// The squares that the last GLO-30 height could read ([`squares`], [`columns`]), and their
+    /// mosaic.
+    glo30: Option<([i32; 4], DemMosaic)>,
 }
 
 /// The value of `key` from `cache`, else from `get`, kept as the newest of at most `most`.
@@ -181,8 +184,8 @@ pub struct Terrain {
     /// every zoom, so a tile decodes once for the whole sweep.
     decoded: Mutex<Tiles>,
     seam: Seam,
-    /// The SHA-256 of each GLO-30 file, then of each reference tile of [`reach`].
-    pub identities: Vec<String>,
+    /// The SHA-256 of each reference tile of [`reach`].
+    held: Vec<String>,
     used: Mutex<BTreeSet<String>>,
     /// The credit of GLO-30.
     credit: String,
@@ -193,28 +196,24 @@ pub struct Terrain {
 
 impl Terrain {
     /// The GLO-30 files `glo30`, in the order of [`tiles`], with their `credit`, and the reference
-    /// archive at `reference`, for heights in `bounds`. Each file is hashed and its header checked.
-    /// With an archive, the seam reads only its index here, and decodes a tile at first use.
+    /// archive at `reference`, for heights in `bounds`. The header of each file is checked. With an
+    /// archive, the seam reads only its index here, and decodes a tile at first use.
     pub fn open(
         glo30: &[(TileId, PathBuf)],
         credit: &str,
         reference: Option<&Path>,
         bounds: [f64; 4],
     ) -> Result<Self, String> {
-        let hashes = glo30.par_iter().map(|(_, path)| {
-            DemTile::check(path)?;
-            hash_file(path).map(|(sha256, _)| sha256).map_err(|e| format!("{}: {e}", path.display()))
-        });
-        let mut identities = hashes.collect::<Result<Vec<_>, _>>()?;
+        glo30.par_iter().try_for_each(|(_, path)| DemTile::check(path))?;
         let files = glo30.iter().map(|(tile, path)| ((tile.lat, tile.lon), path.clone())).collect();
         let reference = reference.map(ReferenceArchive::open).transpose()?.map(Arc::new);
-        let seam = match &reference {
+        let (seam, held) = match &reference {
             Some(archive) => {
                 let held = archive.held_digests(reach(bounds));
-                identities.extend(held.iter().map(|(_, _, hash)| hash.to_string()));
-                Seam::open(archive.clone(), held.into_iter().map(|(ti, tj, _)| (ti, tj)))?
+                let digests = held.iter().map(|(_, _, hash)| hash.to_string()).collect();
+                (Seam::open(archive.clone(), held.into_iter().map(|(ti, tj, _)| (ti, tj)))?, digests)
             }
-            None => Seam::default(),
+            None => (Seam::default(), Vec::new()),
         };
         Ok(Self {
             glo30: files,
@@ -225,7 +224,7 @@ impl Terrain {
             reference,
             decoded: Mutex::default(),
             seam,
-            identities,
+            held,
             used: Mutex::default(),
             credit: credit.into(),
             shapes: Shapes::default(),
@@ -239,6 +238,18 @@ impl Terrain {
         let shapes = Shapes::new(lines, peaks);
         let shapes_credit = (!shapes.is_empty()).then(|| credit.to_string());
         Self { shapes, shapes_credit, ..self }
+    }
+
+    /// The SHA-256 of each GLO-30 file, then of each reference tile of [`reach`]. It reads each
+    /// GLO-30 file whole, so only a step that records the identities calls it.
+    pub fn identities(&self) -> Result<Vec<String>, String> {
+        let hashes = self
+            .glo30
+            .par_iter()
+            .map(|(_, path)| hash_file(path).map(|(sha256, _)| sha256).map_err(|e| format!("{}: {e}", path.display())));
+        let mut identities = hashes.collect::<Result<Vec<_>, _>>()?;
+        identities.extend(self.held.iter().cloned());
+        Ok(identities)
     }
 
     /// Decode the GLO-30 squares of the latitudes `lats`, at every longitude, and drop every other
@@ -270,33 +281,37 @@ impl Terrain {
         };
         let band = squares(lat);
         let loaded = self.rows.as_ref().is_some_and(|rows| rows.contains(band.start()) && rows.contains(band.end()));
-        let glo30 = || match loaded {
+        let glo30 = |recent: &mut Recent| match loaded {
             true => Ok(shaped(&self.fallback)),
-            false => self.glo30_around(lat, lon).map(|mosaic| shaped(&mosaic)),
+            false => self.glo30_around(lat, lon, recent).map(shaped),
         };
-        let Some(archive) = &self.reference else { return glo30() };
+        let Some(archive) = &self.reference else { return glo30(recent) };
         let national = self.national(archive, lat, lon, recent)?;
         let (depth, bias) = self.seam.at(lat, lon, recent)?;
         // Where the archive holds the ground alone, GLO-30 has no weight.
-        let glo30 = if national.is_some() && depth >= FEATHER_M { None } else { glo30()? };
+        let glo30 = if national.is_some() && depth >= FEATHER_M { None } else { glo30(recent)? };
         Ok(blend(national, glo30, depth, bias))
     }
 
-    /// The mosaic of the GLO-30 squares that a height at `lat`, `lon` in microdegrees can read.
-    /// There it gives the heights of a mosaic of every square: a mosaic answers from the one tile
-    /// that owns a point.
-    fn glo30_around(&self, lat: i32, lon: i32) -> Result<DemMosaic, String> {
-        let mut mosaic = DemMosaic::default();
-        let lons = columns(lat, lon);
-        for lat in squares(lat) {
-            for (square, path) in self.glo30.range((lat, *lons.start())..=(lat, *lons.end())) {
-                mosaic.push(match self.loaded.get(square) {
-                    Some(tile) => tile.clone(),
-                    None => self.decode(*square, path)?,
-                });
+    /// The mosaic of the GLO-30 squares that a height at `lat`, `lon` in microdegrees can read,
+    /// kept in `recent`. There it gives the heights of a mosaic of every square: a mosaic answers
+    /// from the one tile that owns a point.
+    fn glo30_around<'r>(&self, lat: i32, lon: i32, recent: &'r mut Recent) -> Result<&'r DemMosaic, String> {
+        let (band, lons) = (squares(lat), columns(lat, lon));
+        let key = [*band.start(), *band.end(), *lons.start(), *lons.end()];
+        if recent.glo30.as_ref().is_none_or(|(held, _)| *held != key) {
+            let mut mosaic = DemMosaic::default();
+            for lat in band {
+                for (square, path) in self.glo30.range((lat, *lons.start())..=(lat, *lons.end())) {
+                    mosaic.push(match self.loaded.get(square) {
+                        Some(tile) => tile.clone(),
+                        None => self.decode(*square, path)?,
+                    });
+                }
             }
+            recent.glo30 = Some((key, mosaic));
         }
-        Ok(mosaic)
+        Ok(&recent.glo30.as_ref().expect("the mosaic of the key is kept").1)
     }
 
     /// GLO-30 square `square`, from the squares that heights decoded, else decoded. It decodes

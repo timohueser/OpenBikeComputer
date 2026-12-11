@@ -20,13 +20,18 @@
     --parchment-2: #e7ecdf;
     --parchment-3: #d6d5c8;
     --panel: #fff;
-    --line: rgba(92, 90, 46, 0.16);
-    --line-strong: rgba(92, 90, 46, 0.32);
+    /* Tint: a row under the pointer, a pressed key, a notice. Flat fill: flat ground, a track. */
+    --tan-1: #efedda;
+    --tan-2: #dfdcb4;
+    /* The hairline of a frame and the border of a plain key; the border of a field. */
+    --line: #c6c285;
+    --line-strong: #aaaa55;
     --ink: #1c1b14;
-    --ink-soft: #5c5a2e;
-    --ink-faint: #676443;
+    --ink-soft: #45431d;
+    --ink-faint: #5c5a2e;
     --wood: #757047;
     --amber: #f4a81d;
+    --amber-deep: #c9820c;
     --on-amber: #1c1b14;
     --forest: #a4501e;
     --forest-deep: #803b13;
@@ -35,6 +40,41 @@
     --rust: #a4501e;
     --cream: #fff2d1;
     --route: #cc2a93;
+    /* A plain key: its face and its ledge. An amber key has the ledge `--rust`. */
+    --key: #fff;
+    --ledge: #aaaa55;
+    /* The states of a key that the roles above do not name. A key held down, and the track of a switch, are sunken. */
+    --key-over: #fbfaf3;
+    --amber-over: #f7b63c;
+    --sunken: var(--tan-1);
+    --sunken-ledge: var(--line);
+    --key-off: #a9a593;
+    --key-off-ledge: var(--tan-2);
+    --amber-off: #f9dda6;
+    --amber-off-line: #e9c27a;
+    --amber-off-ledge: #ddb877;
+    --amber-off-text: #8a7a55;
+    /* The knob of a switch, off and on. */
+    --switch-knob: var(--panel);
+    --switch-knob-line: var(--line-strong);
+    --switch-knob-on: var(--panel);
+    --switch-knob-on-line: var(--amber-deep);
+    /* The page behind an open window. */
+    --dim: rgb(28 27 20 / 0.45);
+    --radius-control: 5px;
+    --radius-frame: 6px;
+    /* Motion: four speeds and two curves. `open` takes `open-out` to leave. `arrive` is for what appears or grows,
+       `travel` for what goes from one place to another. A window rises in `rise`, an exception that Appendix B names.
+       What has just changed lights once and fades in `flash`, so the eye finds it. */
+    --press: 80ms;
+    --tint: 120ms;
+    --open: 160ms;
+    --open-out: 100ms;
+    --unfold: 240ms;
+    --rise: 200ms;
+    --flash: 1200ms;
+    --arrive: cubic-bezier(0.23, 1, 0.32, 1);
+    --travel: cubic-bezier(0.65, 0, 0.35, 1);
     --sans: "Atkinson", system-ui, sans-serif;
     --serif: var(--sans);
     --mono: "Atkinson Mono", ui-monospace, monospace;
@@ -47,13 +87,16 @@
     --parchment-2: #1f221c;
     --parchment-3: #3b3a30;
     --panel: #23221c;
-    --line: rgba(232, 222, 190, 0.12);
-    --line-strong: rgba(232, 222, 190, 0.24);
+    --tan-1: #302e24;
+    --tan-2: #3b3a2e;
+    --line: #4c4a39;
+    --line-strong: #6e6a4e;
     --ink: #f1ede1;
     --ink-soft: #c6bfaa;
     --ink-faint: #a39b86;
     --wood: #b0a88c;
     --amber: #f2a93a;
+    --amber-deep: #b97a1c;
     --forest: #f2a93a;
     --forest-deep: #ffc76d;
     --coral: #ef996f;
@@ -61,4 +104,23 @@
     --rust: #93461a;
     --cream: #ffe9c0;
     --route: #f175c5;
+    /* The ledge is darker than the page, not lighter. */
+    --key: #2d2c23;
+    --ledge: #0b0a07;
+    --key-over: #3a382d;
+    --amber-over: #f7bc5c;
+    --sunken: var(--parchment);
+    --sunken-ledge: var(--ledge);
+    --key-off: #6e6a5a;
+    --key-off-ledge: var(--ledge);
+    --amber-off: #5c4a22;
+    --amber-off-line: #6b5526;
+    --amber-off-ledge: var(--ledge);
+    --amber-off-text: #a8946a;
+    /* A knob is one colour: a transparent border shows its face. */
+    --switch-knob: var(--ink-soft);
+    --switch-knob-line: transparent;
+    --switch-knob-on: var(--on-amber);
+    --switch-knob-on-line: transparent;
+    --dim: rgb(0 0 0 / 0.62);
 }

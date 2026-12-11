@@ -1,9 +1,9 @@
-<!-- A search bar: a text field, then fixed slots. Each slot shows its values as words and opens one panel under it; the
-     list of the text field is a panel too, and one panel is open at a time. Enter in the field sends the words of each
-     value to its slot. The cross empties the search, and on a page that asks for it "Undo" brings it back for a short
-     time. The bar lays out by
-     its own width: a narrow bar has the field in one row and the slots in the next. A page can let the row of the slots
-     fold away while the rider does not search. -->
+<!-- A search bar: a text field, then fixed slots as joined keys. Each slot shows its values as words and opens one panel
+     under it; the list of the text field is a panel too, and one panel is open at a time. Enter in the field sends the
+     words of each value to its slot. The cross in the field empties the search, and on a page that asks for it "Undo"
+     brings it back for a short time. The bar lays out by its own width: a wide bar has the slots beside the field, a
+     narrow bar under it, and the two share one outline. A page can let the row of the slots fold away while the rider
+     does not search. -->
 <script lang="ts" module>
     /** `words` are the values of the slot in their order; `unset` shows when it has none. `set` says that a value differs
      * from its default, also one with no word, so "Reset" has work. A slot with `off` is disabled and shows `off`. The
@@ -15,7 +15,7 @@
     import { untrack, type Snippet } from 'svelte';
     import Icon from '../Icon.svelte';
     import Field, { type FieldProps, type Place } from './Field.svelte';
-    import { drop, reveal, rise, still } from './motion';
+    import { curve, drop, pop, reveal, rise, speed, still } from '../motion';
     import type { Value } from './read';
 
     let { label, slots, field, panel, onreset, empty, onclear, onundo, folds = false, open = $bindable(), text: typed = $bindable('') }: {
@@ -68,11 +68,16 @@
     const shown = $derived(!folds || barWidth > NARROW_PX || within || !blank);
     const current = $derived(shown ? slots.find(slot => slot.id === open && !slot.off) : undefined);
     const button = (id: string) => bar?.querySelector<HTMLElement>(`[data-slot="${CSS.escape(id)}"]`);
-    /** The panel starts under its slot and stays inside the bar. */
+    /** The panel starts under its slot and stays inside the bar; a narrow bar has it at its left edge. */
     const left = $derived.by(() => {
-        if (!current || !bar) return 0;
+        if (!current || !bar || barWidth <= NARROW_PX) return 0;
         const at = button(current.id)?.offsetLeft ?? 0;
         return Math.max(0, Math.min(at, barWidth - panelWidth));
+    });
+    /** The arrow of the panel points at the middle of its slot. */
+    const arrow = $derived.by(() => {
+        const key = current && button(current.id);
+        return key ? key.offsetLeft + key.offsetWidth / 2 - left : 0;
     });
 
     const text = (words: string[]) => words.length > SHOWN ? `${words.slice(0, SHOWN).join(' · ')} +${words.length - SHOWN}` : words.join(' · ');
@@ -122,17 +127,16 @@
 
     /** The words of a value that fly from the field to their slot, one after the other. `left` and `top` are in the bar. */
     let ghosts = $state<{ id: number; slot: string; label: string; left: number; top: number; from: DOMRect; to: DOMRect; delay: number }[]>([]), flights = 0;
-    const FLY_MS = 360;
     /** The words of a value fly from `from` to its slot, which then flashes. With reduced motion, only the slot flashes. */
     function land(value: Value, from: DOMRect | undefined, delay: number) {
-        const to = button(value.slot)?.querySelector('strong')?.getBoundingClientRect(), box = bar?.getBoundingClientRect();
+        const to = button(value.slot)?.querySelector('b')?.getBoundingClientRect(), box = bar?.getBoundingClientRect();
         if (!from || !to || !box || still()) return flash(value.slot);
         ghosts.push({ id: flights++, slot: value.slot, label: value.label, left: from.left - box.left, top: from.top - box.top, from, to, delay });
     }
     function fly(node: HTMLElement, ghost: typeof ghosts[number]) {
         const { from, to, delay } = ghost;
         node.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(0.94)`, opacity: 0.35 }],
-            { duration: FLY_MS, delay, easing: 'cubic-bezier(0.3, 0.7, 0.2, 1)', fill: 'backwards' }).onfinish = () => {
+            { duration: speed.unfold, delay, easing: curve(node, '--travel'), fill: 'backwards' }).onfinish = () => {
             ghosts = ghosts.filter(one => one.id !== ghost.id);
             flash(ghost.slot);
         };
@@ -140,8 +144,8 @@
     function flash(slot: string) {
         const node = button(slot);
         if (!node) return;
-        const style = getComputedStyle(node), amber = style.getPropertyValue('--amber'), panel = style.getPropertyValue('--panel');
-        node.animate([{ backgroundColor: `color-mix(in srgb, ${amber} 40%, ${panel})` }, {}], { duration: FLY_MS, easing: 'ease-out' });
+        const style = getComputedStyle(node), amber = style.getPropertyValue('--amber'), face = style.getPropertyValue('--key');
+        node.animate([{ backgroundColor: `color-mix(in srgb, ${amber} 40%, ${face})` }, {}], { duration: speed.unfold, easing: curve(node, '--arrive') });
     }
     $effect(() => () => clearTimeout(timer));
     // The page can turn the slot of the open panel off, and the slots can fold away.
@@ -165,32 +169,37 @@
 <div class="search-bar" role="search" aria-label={label} bind:this={bar} bind:clientWidth={barWidth} style:--below="{below}px" style:--beside="{beside}px"
     onfocusin={() => within = true}>
     <div class="strip">
-        <Field {...field} bind:text={typed} bind:listing {slots} {land} />
+        <Field {...field} bind:text={typed} bind:listing {slots} {land}>
+            {#snippet end()}
+                {#if undoing && blank}
+                    <button type="button" class="undo" in:pop onclick={undo}>Undo</button>
+                {:else if !blank}
+                    <button type="button" class="clear obc-key obc-quiet obc-square" aria-label="Clear the search" title="Clear the search" in:pop onclick={clear}><Icon name="close" size={16} /></button>
+                {/if}
+            {/snippet}
+        </Field>
         <!-- The list of the field opens with the row, and measured its room under the folded bar. -->
-        {#if shown}<div class="slots" in:reveal out:reveal={{ leave: true }} onintroend={measure}>
+        {#if shown}<div class="slots obc-join" in:reveal out:reveal onintroend={measure}>
             {#each slots as slot (slot.id)}
-                <button type="button" class="slot" class:unset={!slot.words.length || !!slot.off} data-slot={slot.id} disabled={!!slot.off}
+                <button type="button" class="slot obc-key obc-two-line" data-slot={slot.id} disabled={!!slot.off}
                     aria-expanded={open === slot.id} aria-controls="search-panel" onclick={() => open = open === slot.id ? undefined : slot.id}>
                     <!-- A label that changes, as the one that names an action, rises into its place. -->
-                    <span class="label"><Icon name={slot.icon} size={14} />{#key slot.label}<span in:rise>{slot.label}</span>{/key}</span>
+                    <small class="label">{#key slot.label}<span in:rise>{slot.label}</span>{/key}</small>
                     <!-- A slot that gets or loses a value shows it; a value that only changes, as under a slider, stays still. -->
-                    {#key slot.words.length}<strong in:rise>{slot.off ?? (text(slot.words) || slot.unset)}</strong>{/key}
+                    {#key slot.words.length}<b class:obc-unset={!slot.words.length || !!slot.off} in:rise>{slot.off ?? (text(slot.words) || slot.unset)}</b>{/key}
                 </button>
             {/each}
         </div>{/if}
-        {#if undoing && blank}
-            <div class="tail"><button type="button" class="undo" onclick={undo}>Undo</button></div>
-        {:else if !blank}
-            <div class="tail"><button type="button" class="clear" aria-label="Clear the search" title="Clear the search" onclick={clear}><Icon name="close" size={16} /></button></div>
-        {/if}
     </div>
     {#if current}
-        <div class="search-panel" class:wide={current.wide} id="search-panel" role="group" aria-label={current.label} bind:offsetWidth={panelWidth} style:left={barWidth > NARROW_PX ? `${left}px` : undefined}
-            in:drop out:drop={{ leave: true }}>
-            {@render panel(current.id)}
-            <div class="foot">
-                <button type="button" class="quiet" disabled={!current.set} onclick={() => onreset(current.id)}>Reset</button>
-                <button type="button" class="done" onclick={() => close(true)}>Done</button>
+        <div class="search-panel slot-panel obc-float" class:wide={current.wide} id="search-panel" role="group" aria-label={current.label} bind:offsetWidth={panelWidth}
+            style:left={barWidth > NARROW_PX ? `${left}px` : undefined} style:--arrow="{arrow}px" in:drop out:drop={{ leave: true }}>
+            <div class="scroll">
+                {@render panel(current.id)}
+                <div class="foot">
+                    <button type="button" class="obc-key obc-small obc-quiet" disabled={!current.set} onclick={() => onreset(current.id)}>Reset</button>
+                    <button type="button" class="obc-key obc-small" onclick={() => close(true)}>Done</button>
+                </div>
             </div>
         </div>
     {/if}
@@ -207,143 +216,89 @@
         z-index: 5;
         container-type: inline-size;
     }
+    /* A wide bar: the field, and the slots beside it in one outline. */
     .strip {
         display: flex;
-        align-items: stretch;
-        min-height: 58px;
-        overflow: hidden;
-        border: 1px solid var(--line-strong);
-        border-radius: 10px;
-        background: var(--panel);
+    }
+    .strip > :global(.field) {
+        flex: 1.1 1 0;
+        height: 50px;
+        border-radius: var(--radius-control) 0 0 var(--radius-control);
+    }
+    /* The ring of the focus lies over the outline that the field shares with the slots. */
+    .strip > :global(.field:focus-within) {
+        position: relative;
+        z-index: 2;
     }
     .slots {
         display: flex;
-        flex: 1 1 0;
+        flex: 2.4 1 0;
         min-width: 0;
+        margin-left: -1px;
     }
-    .slot {
-        display: flex;
+    .slots .slot {
         flex: 1 1 0;
-        flex-direction: column;
-        justify-content: center;
-        gap: 1px;
-        position: relative;
-        min-width: 0;
-        padding: 8px 14px;
-        border: 0;
-        border-left: 1px solid var(--line);
-        background: none;
-        color: var(--ink);
-        font: inherit;
-        text-align: left;
-        transition: background 120ms;
     }
-    /* The cross and "Undo" have their place after the last slot, as wide as the cell of "Undo", so no slot moves when
-       they show. Until then, the colour of the last slot fills that place and a click there is a click on the slot. */
-    .slot:last-child {
-        margin-right: 76px;
+    /* With the container, these outrank the radii and the height of the joined two-line keys. */
+    .strip .slots .slot:first-child {
+        border-radius: 0;
     }
-    .slot:last-child::after {
-        content: "";
-        position: absolute;
-        top: 0;
-        bottom: 0;
-        left: 100%;
-        width: 76px;
-        background: inherit;
-        transition: inherit;
+    .strip .slots .slot:last-child {
+        border-radius: 0 var(--radius-control) var(--radius-control) 0;
     }
-    .slot:hover:not(:disabled) {
-        background: var(--parchment);
+    .label span {
+        display: inline-block;
     }
-    .slot:active:not(:disabled), .slot[aria-expanded="true"]:not(:disabled) {
-        background: var(--parchment-2);
-    }
-    .slot:focus-visible {
-        outline-offset: -3px;
-    }
-    .slot:disabled {
-        cursor: default;
-    }
-    .label {
-        display: flex;
-        align-items: center;
-        gap: 5px;
-        color: var(--ink-soft);
-        font-size: 12px;
-        white-space: nowrap;
-    }
-    strong {
-        overflow: hidden;
-        font-weight: 600;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-    .unset strong {
-        color: var(--ink-faint);
-        font-weight: 400;
-    }
-    .tail {
-        position: absolute;
-        top: 1px;
-        right: 1px;
-        bottom: 1px;
-        display: flex;
-        align-items: center;
-        padding: 0 8px;
-        border-left: 1px solid var(--line);
-        border-radius: 0 9px 9px 0;
-        background: var(--panel);
-        animation: appear 140ms ease-out;
-    }
-    @keyframes appear {
-        from { opacity: 0; }
-    }
-    .clear {
-        display: grid;
-        place-items: center;
+    .search-bar .clear.obc-key {
         width: 28px;
         height: 28px;
-        padding: 0;
-        border: 0;
-        border-radius: 50%;
-        background: none;
+        border-radius: 4px;
         color: var(--ink-soft);
-        transition: background 120ms, color 120ms, transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
     }
-    .clear:hover {
-        background: var(--parchment-2);
+    /* As "Undo" in a notice line. */
+    .undo {
+        flex: none;
+        padding: 4px 2px;
+        border: 0;
+        background: none;
         color: var(--ink);
+        font: 700 14px var(--sans);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        cursor: pointer;
     }
-    .clear:active, .undo:active, .done:active {
-        transform: scale(0.96);
-    }
-    .undo, .done {
-        min-height: 30px;
-        padding: 0 10px;
-        border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
-        color: var(--ink);
-        font: 600 13px var(--sans);
-        transition: background 120ms, border-color 120ms, transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
-    }
-    .undo:hover, .done:hover {
-        border-color: var(--ink-faint);
-        background: var(--parchment-2);
+    .undo:focus-visible {
+        outline: 2px solid var(--ink);
+        outline-offset: 2px;
     }
     /* The panel of a slot, and the list of the field. */
     .search-bar :global(.search-panel) {
         position: absolute;
-        top: calc(100% + 6px);
+        top: calc(100% + 8px);
         min-width: 340px;
         max-width: 100%;
+    }
+    /* The panel of a slot points at its slot. */
+    .search-bar .slot-panel {
+        top: calc(100% + 9px);
+    }
+    .slot-panel::after {
+        content: "";
+        position: absolute;
+        top: -7.5px;
+        left: calc(var(--arrow) - 6px);
+        box-sizing: border-box;
+        width: 12px;
+        height: 12px;
+        border: solid var(--ink);
+        border-width: 1.5px 0 0 1.5px;
+        background: var(--panel);
+        transform: rotate(45deg);
+    }
+    .scroll {
         max-height: min(640px, max(200px, var(--below)));
         overflow: auto;
-        border: 1px solid var(--line-strong);
-        border-radius: 10px;
-        background: var(--panel);
-        box-shadow: var(--planner-shadow);
+        border-radius: inherit;
     }
     .foot {
         position: sticky;
@@ -351,84 +306,63 @@
         display: flex;
         justify-content: space-between;
         gap: 8px;
-        padding: 8px 10px;
+        padding: 8px 10px 10px;
         border-top: 1px solid var(--line);
         background: var(--panel);
     }
-    .quiet {
-        min-height: 30px;
-        padding: 0 10px;
-        border: 0;
-        border-radius: 6px;
-        background: none;
-        color: var(--ink-soft);
-        font: 600 13px var(--sans);
-        transition: background 120ms, color 120ms;
-    }
-    .quiet:hover:not(:disabled) {
-        background: var(--parchment-2);
-        color: var(--ink);
-    }
-    .quiet:disabled {
-        cursor: default;
-        opacity: 0.4;
-    }
+    /* The words of a value, as their mark in the field. */
     .ghost {
         position: absolute;
-        z-index: 1;
-        padding: 3px 9px;
-        border-radius: 6px;
-        background: var(--parchment-3);
+        z-index: 3;
+        border-radius: 2px;
+        background: var(--tan-1);
+        box-shadow: 0 0 0 2px var(--tan-1);
         color: var(--ink);
-        font: 600 13px/1.4 var(--sans);
+        font: 15px var(--sans);
         white-space: nowrap;
         pointer-events: none;
     }
-    @media (prefers-reduced-motion: reduce) {
-        .clear, .undo, .done {
-            transition-property: background, border-color, color;
-        }
+    :global(:root[data-theme="dark"]) .ghost {
+        background: var(--tan-2);
+        box-shadow: 0 0 0 2px var(--tan-2);
     }
-    /* The field takes the first row and the slots the second; the cross stays at the end of the field. */
+    /* A narrow bar: the field, and the slots under it in one outline. */
     @container (max-width: 720px) {
         .strip {
-            flex-wrap: wrap;
-            min-height: 0;
+            flex-direction: column;
+        }
+        .strip > :global(.field) {
+            flex: none;
+            height: 44px;
+            border-radius: var(--radius-control);
+        }
+        .strip:has(.slots) > :global(.field) {
+            border-radius: var(--radius-control) var(--radius-control) 0 0;
         }
         .slots {
-            flex: 1 1 100%;
-            border-top: 1px solid var(--line);
+            flex: none;
+            margin: -1px 0 0;
         }
-        /* A value can take two lines here: the labels stay on one line. */
-        .slot {
+        /* A value takes a second line before it is cut; the row of the slots grows together. */
+        .strip .slots .slot {
             justify-content: flex-start;
-            padding: 7px 10px;
+            height: auto;
+            min-height: 50px;
+            padding-block: 8px;
         }
-        .slot:first-child {
-            border-left: 0;
-        }
-        /* A label such as "End the day at" needs the room of its icon. */
-        .label :global(svg) {
-            display: none;
-        }
-        .slot:last-child {
-            margin-right: 0;
-        }
-        .slot:last-child::after {
-            content: none;
-        }
-        .tail {
-            bottom: auto;
-            height: 46px;
-            border-left: 0;
-            background: none;
-        }
-        strong {
+        .slot b {
             display: -webkit-box;
+            text-align: start;
             white-space: normal;
             -webkit-box-orient: vertical;
             -webkit-line-clamp: 2;
             line-clamp: 2;
+        }
+        .strip .slots .slot:first-child {
+            border-radius: 0 0 0 var(--radius-control);
+        }
+        .strip .slots .slot:last-child {
+            border-radius: 0 0 var(--radius-control) 0;
         }
         .search-bar :global(.search-panel) {
             right: 0;

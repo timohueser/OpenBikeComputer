@@ -48,7 +48,8 @@
         if (target && (view.state === "failed" || view.state === "stopped") && !view.switched.length) facts.push(`${target} did not change`);
         const changed = status?.targets.find((at) => at.target === target);
         if (changed && !changed.lock && (view.state === "failed" || view.state === "stopped")) facts.push(`the ${target} lock is free`);
-        if (changed?.lock?.died && changed.lock.run === id) facts.push(`it kept the ${target} lock, which the next update takes over`);
+        if (changed?.lock?.ended && changed.lock.run === id)
+            facts.push(changed.lock.died ? `it kept the ${target} lock, which the next update takes over` : `it kept the ${target} lock: obc data unlock ${target} frees it`);
         return facts.join(" · ");
     });
     // The cell map: the leaves of one tiled layer that baked and that bake now.
@@ -66,7 +67,7 @@
     /** The Bake screen with the settings flags of the run: its plan, or a new plan of the same update. */
     const bake = $derived.by(() => {
         const at = status?.targets.find((at) => at.target === target);
-        return view && target ? { ...bakeOf(target, [...(at ? served(at) : []), ...flagsOf(view.args)]), keep: view.args.includes("--keep") } : null;
+        return view && target === "local" ? bakeOf([...(at ? served(at) : []), ...flagsOf(view.args)]) : null;
     });
     const resume = $derived(view?.args[0] === "update" && target ? reviewArgs(target, flagsOf(view.args)) : null);
 </script>
@@ -78,7 +79,7 @@
         <h1>{title(view.args)}</h1>
         <span class="soft">{facts}</span>
         <span class="grow"></span>
-        {#if bake && view.args.includes("--plan")}<a class="primary" href={bakeHash({ ...bake, plan: id })}>Open the plan</a>{/if}
+        {#if bake && view.args.includes("--dry-run")}<a class="primary" href={bakeHash({ ...bake, plan: id })}>Open the plan</a>{/if}
         {#if live && stopping === "no"}
             <button type="button" class="danger" onclick={() => (stopping = "ask")}>Stop…</button>
         {/if}
@@ -115,7 +116,6 @@
             {#if resume && bake}
                 <p class="title">
                     <a class="primary" href={bakeHash(bake)}>Resume…</a>
-                    <a href="#/machine">Clean the store…</a>
                     <span>A new review of the same update: <code class="resume">{command(resume)}</code></span>
                 </p>
             {/if}

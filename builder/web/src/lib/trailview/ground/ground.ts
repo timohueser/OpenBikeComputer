@@ -8,8 +8,7 @@ import type { GroundSource } from '../stream/ground';
 import type { GroundPage } from '../stream/ground-pages';
 import { PAGE } from '../stream/heights';
 import { COARSEST, key, MAP, type Node } from '../terrain/lod';
-import { detailPicture } from '../rockface/detail';
-import { faceSettings } from '../rockface/settings';
+import { rockPicture } from '../rock/picture';
 import { GroundPages, texelMetres, type Slot } from './pages';
 import { packRulesOn, slots } from './rules';
 
@@ -26,8 +25,8 @@ const NOISE = 256;
  * look.wgsl, and the lanes a side of a workgroup of horizon_main in ground.wgsl.
  */
 const HORIZON = PAGE / 8, HORIZON_LAYERS = 4, HORIZON_LANES = 8;
-/** Layers of the cache per layer of pages, and texels a side of a coarse relief texel, as CACHE_PLANES and COARSE_STEP in look.wgsl. */
-const CACHE_PLANES = 3, COARSE_STEP = 2;
+/** Layers of the cache per layer of pages, texels a side of a coarse relief texel and its layers per layer of pages, as CACHE_PLANES, COARSE_STEP and COARSE_PLANES in look.wgsl. */
+const CACHE_PLANES = 3, COARSE_STEP = 2, COARSE_PLANES = 2;
 
 /** Without a ruleset, the ground is the palette under the light and haze of the prototype's `world` region. */
 const NEUTRAL: Rules = {
@@ -50,7 +49,7 @@ interface Resources {
     gpu: Gpu;
     cells: GPUTexture;
     cache: GPUTexture;
-    /** The relief: each texel's own openness, and the coarse normal and openness, a texel per COARSE_STEP × COARSE_STEP. */
+    /** The relief: each texel's own openness; a texel per COARSE_STEP × COARSE_STEP, the coarse normal and the rock's colour. */
     openness: GPUTexture;
     coarse: GPUTexture;
     /** The openness of a frame's jobs, a byte per texel, before its copy into `openness`. */
@@ -153,7 +152,7 @@ export class Ground {
             cache: texture('ground', 'rgba8unorm', side, CACHE_PLANES * layers, GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING),
             // r8unorm is no storage format in core WebGPU: the compute writes a buffer, and a copy the texture.
             openness: gpu.texture('ground', { size: [side, side, layers], format: 'r8unorm', usage }, side * side * layers),
-            coarse: texture('ground', 'rgba8unorm', side / COARSE_STEP, layers, GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING),
+            coarse: texture('ground', 'rgba8unorm', side / COARSE_STEP, COARSE_PLANES * layers, GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING),
             open: gpu.buffer('compute', JOBS * PAGE * PAGE, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST),
             horizons: texture('ground', 'rgba8unorm', HORIZON * SIDE, HORIZON_LAYERS * layers, GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING),
             colour: texture('compute', 'rgba8unorm', PAGE, JOBS, usage), snow: texture('compute', 'rgba8unorm', PAGE, JOBS, usage),
@@ -176,8 +175,7 @@ export class Ground {
             group: device.createBindGroup({ layout: layout.ground, entries: [
                 ...inputs, { binding: 5, resource: view(r.cache) }, { binding: 6, resource: r.noise.createView() }, { binding: 7, resource: view(r.horizons) }, ...shadow,
                 { binding: 11, resource: view(r.openness) }, { binding: 12, resource: view(r.coarse) },
-                { binding: 13, resource: { buffer: faceSettings(gpu) } },
-                { binding: 14, resource: gpu.once(detailPicture).view }, { binding: 15, resource: gpu.once(detailPicture).sampler },
+                { binding: 13, resource: gpu.once(rockPicture).view }, { binding: 14, resource: gpu.once(rockPicture).sampler },
             ] }),
             computeGroups: [
                 device.createBindGroup({ layout: layout.groundCompute[0], entries: [

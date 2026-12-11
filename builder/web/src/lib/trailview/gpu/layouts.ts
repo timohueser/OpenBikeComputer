@@ -41,12 +41,10 @@ export function layouts({ device }: Gpu): Layouts {
             // The object shadows; a small instance reads them in its vertices (instances/draw.wgsl).
             { binding: 8, visibility: visible, texture: { sampleType: 'depth', viewDimension: '2d-array' } }, { binding: 9, visibility: visible, sampler: { type: 'comparison' } },
             { binding: 10, visibility: visible, buffer: { type: 'uniform' } },
-            // The relief: the texel's own openness, and the coarse normal and openness.
+            // The relief: the texel's own openness, and the coarse normal with the rock's colour.
             { binding: 11, visibility: GPUShaderStage.FRAGMENT | compute, ...array('float') }, { binding: 12, visibility: GPUShaderStage.FRAGMENT | compute, ...array('float') },
-            // The rock faces' settings (rockface/settings.wgsl): their mesh, their colour and the plants that stand on them.
-            { binding: 13, visibility: all, buffer: { type: 'uniform' } },
-            // The fine detail of rock (rockface/detail.wgsl), for the faces and for the ground's own bare rock.
-            { binding: 14, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: '2d-array' } }, { binding: 15, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
+            // The rock picture (rock/picture.wgsl).
+            { binding: 13, visibility: GPUShaderStage.FRAGMENT, texture: { viewDimension: '2d-array' } }, { binding: 14, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
         ] }),
         groundCompute: [
             device.createBindGroupLayout({ entries: [

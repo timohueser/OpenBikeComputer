@@ -3,6 +3,7 @@
 mod access;
 
 use crate::column::Column;
+use crate::grid;
 use crate::sort::{self, Sorted};
 use crate::source::{Data, Id, Relations, Table, Tags};
 use rusqlite::{params, Connection, Transaction};
@@ -13,6 +14,10 @@ use std::{
 };
 
 pub const FILE: &str = "overlays.sqlite";
+/// The reach of a line beyond the edge of a block, in blocks: a tile of zoom 9 to 14 draws up to
+/// 1/64 of a block beyond its edge, and below zoom 14 it draws a simplified line, which lies up to
+/// 4/4096 of the tile beside the way. 1/32 covers both with room to spare.
+const BUFFER: f64 = 1.0 / 32.0;
 
 fn text(error: impl std::fmt::Display) -> String {
     error.to_string()
@@ -113,7 +118,7 @@ fn memberships(relations: &Table<Relations>) -> (Sorted<(i64, i64)>, BTreeMap<i6
 pub fn write(path: &Path, package: &str, bounds: [f64; 4], osm: &Data) -> Result<(), String> {
     let mut database = Connection::open(path).map_err(text)?;
     database
-        .execute_batch("PRAGMA journal_mode=OFF; PRAGMA cache_size=-65536; PRAGMA user_version=3;")
+        .execute_batch("PRAGMA journal_mode=OFF; PRAGMA cache_size=-65536; PRAGMA user_version=4;")
         .map_err(text)?;
     let transaction = database.transaction().map_err(text)?;
     transaction
@@ -122,7 +127,7 @@ pub fn write(path: &Path, package: &str, bounds: [f64; 4], osm: &Data) -> Result
         CREATE TABLE routes(id INTEGER PRIMARY KEY, properties TEXT NOT NULL);
         CREATE TABLE geometries(id INTEGER PRIMARY KEY, way INTEGER NOT NULL, points INTEGER NOT NULL, coordinates BLOB NOT NULL);
         CREATE TABLE attributes(id INTEGER PRIMARY KEY, properties TEXT NOT NULL);
-        CREATE TABLE features(id INTEGER PRIMARY KEY, kind TEXT NOT NULL,
+        CREATE TABLE features(id INTEGER PRIMARY KEY, block INTEGER NOT NULL, kind TEXT NOT NULL,
             cycling_minzoom REAL, walking_minzoom REAL,
             geometry INTEGER NOT NULL, attributes INTEGER NOT NULL);",
         )
@@ -184,13 +189,15 @@ pub fn write(path: &Path, package: &str, bounds: [f64; 4], osm: &Data) -> Result
                     )
                     .map_err(text)?;
                 let geometry = transaction.last_insert_rowid();
+                let blocks = grid::blocks(&run, BUFFER);
                 for (activity, properties) in &properties {
-                    insert(&transaction, &mut attributes, geometry, activity, properties)?;
+                    insert(&transaction, &mut attributes, geometry, &blocks, activity, properties)?;
                 }
             }
             run.clear();
         }
     }
+    transaction.execute_batch("CREATE INDEX features_block ON features(block);").map_err(text)?;
     transaction.commit().map_err(text)?;
     database.close().map_err(|(_, error)| text(error))
 }
@@ -215,6 +222,7 @@ fn insert(
     database: &Transaction<'_>,
     attributes: &mut HashMap<String, i64>,
     geometry: i64,
+    blocks: &BTreeSet<i64>,
     kind: &str,
     properties: &Value,
 ) -> Result<(), String> {
@@ -243,12 +251,14 @@ fn insert(
         attributes.insert(encoded, id);
         id
     };
-    database
-        .execute(
-            "INSERT INTO features(kind,cycling_minzoom,walking_minzoom,geometry,attributes) VALUES (?,?,?,?,?)",
-            params![kind, cycling_minzoom, walking_minzoom, geometry, attribute],
-        )
-        .map_err(text)?;
+    for block in blocks {
+        database
+            .execute(
+                "INSERT INTO features(block,kind,cycling_minzoom,walking_minzoom,geometry,attributes) VALUES (?,?,?,?,?,?)",
+                params![block, kind, cycling_minzoom, walking_minzoom, geometry, attribute],
+            )
+            .map_err(text)?;
+    }
     Ok(())
 }
 
@@ -300,13 +310,21 @@ mod tests {
         let path = std::env::temp_dir().join(format!("route-build-overlays-{}.sqlite", std::process::id()));
         write(&path, "package", [-1.0, -1.0, 1.0, 1.0], &osm).unwrap();
         let database = Connection::open(&path).unwrap();
+        let block = |x: i64, y: i64| x * 512 + y;
         let counts: (i64, i64, i64, i64) = database
             .query_row(
-                "SELECT (SELECT count(*) FROM features), (SELECT count(*) FROM geometries), (SELECT count(*) FROM routes),
-                    (SELECT points FROM geometries WHERE way=2)",
-                [],
+                "SELECT (SELECT count(*) FROM features WHERE block=?), (SELECT count(*) FROM geometries),
+                    (SELECT count(*) FROM routes), (SELECT points FROM geometries WHERE way=2)",
+                [block(256, 256)],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
+            .unwrap();
+        let blocks: Vec<(i64, i64)> = database
+            .prepare("SELECT block, count(*) FROM features GROUP BY block")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
             .unwrap();
         let cycling: String = database
             .query_row(
@@ -319,6 +337,8 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         // Way 1 carries three routes. Way 2 keeps only the run before its missing node; way 3 is one access line.
         assert_eq!(counts, (5, 3, 3, 2));
+        // The ways start at 0° N 0° E, the corner of four blocks: each feature has a row in each.
+        assert_eq!(blocks, [(block(255, 255), 5), (block(255, 256), 5), (block(256, 255), 5), (block(256, 256), 5)]);
         assert_eq!(cycling, r#"{"rank":2,"ref":"","road":"major","routes":[1]}"#);
     }
 

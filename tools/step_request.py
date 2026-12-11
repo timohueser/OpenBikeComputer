@@ -4,6 +4,8 @@ import json
 import sys
 from pathlib import Path
 
+from . import step_pool
+
 
 def read():
     """The request that the engine writes to standard input."""
@@ -18,7 +20,10 @@ def files(request, source):
 
 
 def metrics(request, values):
-    """Write the JSON object `values` as the metrics of the step."""
+    """Write the JSON object `values` as the metrics of the step, with `workers`, the workers of its largest
+    `step_pool.pool`, when it started one."""
+    if step_pool.largest:
+        values = {**values, "workers": step_pool.largest}
     Path(request["metrics"]).write_text(json.dumps(values, sort_keys=True))
 
 

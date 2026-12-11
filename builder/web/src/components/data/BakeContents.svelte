@@ -1,92 +1,168 @@
 <script lang="ts">
-    import type { Bbox } from "../../lib/data/areas";
-    import { CONTENTS, layerFlags, needs, shows, TERRAIN, toggled, unshown } from "../../lib/data/contents";
-    import { planArgs, type Flags } from "../../lib/data/flags";
-    import type { BakeRoute } from "../../lib/data/screens";
-    import type { Started } from "../../lib/data/shapes";
-    import { prepareHash } from "../../lib/data/screens";
-    import { list } from "../../lib/data/shapes";
-    import { modelsOf, referenceOf, type SourceRow } from "../../lib/data/sources";
+    import { onMount } from "svelte";
+    import { CONTENTS, judged, named, needs, shows, TERRAIN, toggled, unshown, withTerrain, type Content, type Judged, type Needs } from "../../lib/data/contents";
+    import { CliQuery } from "../../lib/data/query.svelte";
+    import { day as dayText } from "../../lib/data/releases";
+    import { dataHash, type BakeRoute } from "../../lib/data/screens";
+    import { capital, type Layer, type Started } from "../../lib/data/shapes";
+    import { referenceOf, regionArgs, type RegionSources } from "../../lib/data/sources";
     import Action from "./Action.svelte";
+    import Failure from "./Failure.svelte";
 
-    // What the bake makes: one card for each part. A card says what it needs in the area and which
-    // card shows it; one that cannot bake here, or that nothing on shows, says why and cannot be on.
+    // What the bake makes: one card for each part, ticked while it is in the release. On the area
+    // that this computer serves, a card says how it stands against what it serves, and one that is
+    // out of date can stay as baked. On another area, a card says what it needs there; one that
+    // cannot bake here, or that nothing on shows, says why and cannot be on.
     let {
-        to,
         area,
-        bounds,
-        countries,
+        serving,
+        judge,
         on,
-        extra,
-        day,
-        serves,
-        changeDay,
+        change,
         keep,
         changeKeep,
-        sources,
-        locked,
-        change,
+        day,
+        newest,
+        served,
+        changeDay,
+        args,
         planned,
     }: {
-        to: string;
         area: NonNullable<BakeRoute["area"]>;
-        bounds: Bbox | null;
-        countries: string[];
+        /** The name of the area when this computer serves it, else `null`. */
+        serving: string | null;
+        /** The layers of what this computer serves, judged against the road data day of the plan, to
+         *  judge each card by; `null` on another area. */
+        judge: Layer[] | null;
         on: string[];
-        /** Flags of the update besides the area and the parts, such as `--only` and the road data day. */
-        extra: Flags;
+        change: (on: string[]) => void;
+        /** The cards that stay as baked. */
+        keep: string[];
+        changeKeep: (keep: string[]) => void;
         /** The road data day of the plan, `""` for none; `null` hides the field. */
         day: string | null;
-        /** What the destination serves of the road data, as a sentence. */
-        serves: string | null;
+        /** The newest road data day, and the one that this computer serves. */
+        newest: string;
+        served: string | null;
         changeDay: (day: string) => void;
-        /** Whether the terrain and the 3D view stay as the destination serves them; `null` hides the choice. */
-        keep: boolean | null;
-        changeKeep: (keep: boolean) => void;
-        /** `null` until `obc data sources` answers. */
-        sources: SourceRow[] | null;
-        locked: string | null;
-        change: (on: string[]) => void;
+        /** The arguments of the plan. */
+        args: string[];
         planned: (run: string) => void;
     } = $props();
 
+    // svelte-ignore state_referenced_locally
+    const query = new CliQuery<RegionSources>(regionArgs(area, day || null));
+    onMount(() => void query.refresh());
+    const region = $derived(query.output);
+
+    // A card that stays as baked needs nothing more: only one that bakes can be blocked.
     const cards = $derived(
-        CONTENTS.map((content) => ({ content, needs: needs(content, bounds, sources ?? [], countries), unshown: unshown(content, on), shows: shows(content) })),
+        CONTENTS.map((content) => {
+            const judgement = judge && judged(content.id, judge, keep);
+            const bakes = !judgement || (judgement.stale && !(judgement.keepable && keep.includes(content.id)));
+            const need = region && needs(content, region);
+            return { content, needs: need, judgement, blocks: bakes && !!need && !need.ready, unshown: unshown(content, on), shows: shows(content) };
+        }),
     );
-    const terrain = $derived(needs(TERRAIN, bounds, sources ?? [], countries));
-    const readers = $derived(CONTENTS.filter((content) => content.terrain && on.includes(content.id)).map((content) => content.title));
-    const blocked = $derived(cards.filter(({ content, needs }) => on.includes(content.id) && !needs.ready));
-    const args = $derived(planArgs(to, [[area.flag, area.value], ...layerFlags(on), ...extra]));
+    const terrain = $derived(region && needs(TERRAIN, region));
+    const terrainJudged = $derived(judge && withTerrain(on).includes(TERRAIN.id) ? judged(TERRAIN.id, judge, keep) : null);
+    const readers = $derived(CONTENTS.filter((content) => content.terrain && on.includes(content.id)).map((content) => content.id));
+    const blocked = $derived(cards.filter(({ content, blocks }) => on.includes(content.id) && blocks));
     const toggle = (id: string, checked: boolean) => change(toggled(on, id, checked));
-    const prepare = (source: string) => prepareHash(source, area);
-    const country = new Intl.DisplayNames(["en"], { type: "region" });
-    /** `Switzerland and Germany`: the countries of the national models of reference `id`. */
-    const modelled = (id: string) => list([...new Set(modelsOf(id, sources ?? []).map((at) => at.country))].map((code) => country.of(code) ?? code));
+    // Data gets what the area lacks.
+    const data = $derived(dataHash(area));
+    const kept = (id: string, stays: boolean) => (event: MouseEvent) => {
+        // The button is in the label of the card: the click keeps its tick.
+        event.preventDefault();
+        changeKeep(stays ? [...keep, id] : keep.filter((at) => at !== id));
+    };
+    let changing = $state(false);
+    const dayLine = $derived(
+        !day ? "none: the update picks it" : `${dayText(day, true, "long")}${day === served ? ", as this computer serves it" : day === newest ? ", the newest" : ""}`,
+    );
 </script>
 
-{#if sources}
+{#snippet standing(id: string, at: Judged)}
+    {#if !at.stale}
+        <span class="ready note">Up to date · stays as baked</span>
+    {:else if at.keepable && keep.includes(id)}
+        <span class="soft note">Out of date: {at.text} · kept as baked</span>
+        <button type="button" onclick={kept(id, false)}>Bake again</button>
+    {:else}
+        <span class="stale note">Out of date: {at.text} · bakes again</span>
+        {#if at.keepable}<button type="button" onclick={kept(id, true)}>Keep as baked</button>{/if}
+    {/if}
+{/snippet}
+
+{#snippet reference(content: Content, needs: Needs)}
+    {@const { source, required, without } = content.reference!}
+    {@const about = referenceOf(source)}
+    {@const at = needs.reference}
+    {@const version = at?.for_region.version?.slice(0, 10)}
+    {#if about?.models && !needs.models.length}
+        <span class="note {required ? 'missing' : 'soft'}">No {about.models.noun} covers this area{required ? "" : `: uses ${without}`}.</span>
+    {:else if version && at?.for_region.need === "held"}
+        <span class="ready note">{about?.title} · {version} in the archive · covers this area.</span>
+    {:else if version}
+        <span class="stale note">{about?.title} · {version} in the archive · does not cover this area. <a href={data}>Prepare it on Data</a></span>
+    {:else}
+        <span class="note {required ? 'missing' : 'stale'}">
+            {about?.title} · not prepared{required ? "" : `, uses ${without}`}. <a href={data}>Prepare it on Data</a>
+        </span>
+    {/if}
+{/snippet}
+
+<p>
+    {serving
+        ? `This computer serves ${serving}. What is out of date bakes again; the rest stays as baked. Untick a content only to leave it out of the release.`
+        : "A new area: every content is on. Untick a content to leave it out of the release."}
+</p>
+
+{#if day !== null}
+    <div class="field">
+        <b>Road data</b>
+        {#if changing}
+            <!-- A day's extract comes after the day ends. -->
+            <input
+                type="date"
+                aria-label="Road data day"
+                value={day}
+                max={new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)}
+                onchange={(event) => changeDay(event.currentTarget.value)}
+            />
+        {:else}
+            <span>{dayLine}</span>
+            <button type="button" onclick={() => (changing = true)}>Change</button>
+        {/if}
+    </div>
+{/if}
+
+{#if query.error}<Failure error={query.error} />{/if}
+{#if terrain}
     <div class="terrain">
         <b>Terrain here</b>
-        {#if bounds && !terrain.models.length}
+        {#if !terrain.models.length}
             <span class="soft">Copernicus 30 m: no national terrain model covers this area.</span>
-        {:else if terrain.reference?.version}
-            {@const covers = terrain.reference.regions.length ? ` · covers ${terrain.reference.regions.join(", ")}` : ""}
+        {:else if terrain.reference?.for_region.version && terrain.reference.for_region.need === "held"}
             <span class="ready">
-                {`National LiDAR models · ${terrain.reference.version.version} in the archive${covers}.`}
-                Where it has no tile, the bake uses Copernicus 30 m, and the review says where.
-                <a href={prepare("terrain")}>Add this area</a>
+                National LiDAR models · {terrain.reference.for_region.version.slice(0, 10)} in the archive · cover this area. Where they have no tile, the bake uses
+                Copernicus 30 m, and the review says where.
             </span>
         {:else}
-            <span class="stale">No national LiDAR models yet, so the bake uses Copernicus 30 m. <a href={prepare("terrain")}>Add this area</a></span>
+            <span class="stale">No national LiDAR models of this area yet, so the bake uses Copernicus 30 m. <a href={data}>Prepare them on Data</a></span>
         {/if}
-        <span class="soft">{readers.length ? `Read by ${new Intl.ListFormat("en").format(readers)}.` : "Read by the bike computer maps, the planner map, Trail View and Sun."}</span>
+        {#each terrain.credentials as source (source)}
+            <span class="missing">Needs the access key of {source}. <a href={data}>Data</a> says how to set it.</span>
+        {/each}
+        <span class="soft">{readers.length ? `Read by ${named(readers)}.` : "Read by the bike computer maps, the planner map, TrailView and Sun."}</span>
+        {#if terrainJudged}{@render standing(TERRAIN.id, terrainJudged)}{/if}
     </div>
 {/if}
 
 <div class="cards">
-    {#each cards as { content, needs, unshown, shows } (content.id)}
+    {#each cards as { content, needs, judgement, blocks, unshown, shows } (content.id)}
         {@const checked = on.includes(content.id)}
-        {@const closed = !checked && (!needs.ready || !!unshown)}
+        {@const closed = !checked && (blocks || !!unshown)}
         <label class="card-item" class:on={checked} class:off={closed}>
             <span class="top">
                 <input type="checkbox" {checked} disabled={closed} onchange={(event) => toggle(content.id, event.currentTarget.checked)} />
@@ -94,65 +170,40 @@
             </span>
             <span class="about">{content.about}</span>
             {#if unshown}<span class="soft note">{unshown}</span>{/if}
-            {#if shows.length}<span class="soft note">Shows {new Intl.ListFormat("en").format(shows)}</span>{/if}
-            {#if !sources}
-                <span class="soft">Checking what it needs here…</span>
-            {:else}
+            {#if shows.length}<span class="soft note">Shows {named(shows)}</span>{/if}
+            {#if judgement}
+                {#if checked}{@render standing(content.id, judgement)}{:else}<span class="stale note">Leaves the release</span>{/if}
+            {:else if judge && checked}
+                <span class="note">New to the release</span>
+            {/if}
+            {#if needs}
                 {#each needs.credentials as source (source)}
-                    <span class="missing">Needs the login for {source}. <a href="#/machine">Credentials</a></span>
+                    <span class="missing note">Needs the access key of {source}. <a href={data}>Data</a> says how to set it.</span>
                 {/each}
-                {#if content.reference && bounds}
-                    {@const { source, required, without } = content.reference}
-                    {@const about = referenceOf(source)}
-                    {#if about?.models && !needs.models.length}
-                        <span class={required ? "missing" : "soft"}>
-                            No {about?.models?.noun} covers this area{required ? "" : `: uses ${without}`}. Models exist for {modelled(source) || "no country yet"}.
-                        </span>
-                    {:else if needs.reference?.version}
-                        {@const covers = needs.reference.regions.length ? ` · covers ${needs.reference.regions.join(", ")}` : ""}
-                        <span class="ready">
-                            {about?.title} · {needs.reference.version.version} in the archive{covers}.
-                            <a href={prepare(source)}>Add this area</a>
-                        </span>
-                    {:else}
-                        <span class={required ? "missing" : "stale"}>
-                            {about?.title} · not prepared{required ? "" : `, uses ${without}`}. <a href={prepare(source)}>Prepare this area</a>
-                        </span>
-                    {/if}
+                {#if (!judgement || blocks) && content.reference}
+                    {@render reference(content, needs)}
+                {:else if !judgement && needs.need === "held"}
+                    <span class="ready note">Data on disk</span>
+                {:else if !judgement && needs.need === "download"}
+                    <span class="soft note">Downloads during the bake</span>
                 {/if}
+            {:else if !query.error}
+                <span class="soft note">Checking what it needs here…</span>
             {/if}
         </label>
     {/each}
 </div>
 
-{#if day !== null}
-    <div class="field">
-        <label>
-            <b>Road data day</b>
-            <!-- A day's extract comes after the day ends. -->
-            <input type="date" value={day} max={new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)} onchange={(event) => changeDay(event.currentTarget.value)} />
-        </label>
-        {#if serves}<span class="soft">{serves}</span>{/if}
-    </div>
-{/if}
-{#if keep !== null}
-    <!-- An update of only some layers keeps every other layer anyway. -->
-    <label class="field">
-        <input type="checkbox" checked={keep} disabled={extra.some(([flag]) => flag === "--only")} onchange={(event) => changeKeep(event.currentTarget.checked)} />
-        <b>{on.includes("trailview") ? "Leave the 3D view and terrain as they are" : "Leave the terrain as it is"}</b>
-    </label>
-{/if}
 {#if !on.length}<p class="soft">Switch on what to bake.</p>{/if}
 {#if blocked.length}
-    <p class="missing">{blocked.map(({ content }) => content.title).join(", ")} cannot bake here: switch {blocked.length === 1 ? "it" : "them"} off, or fix what {blocked.length === 1 ? "it needs" : "they need"}.</p>
+    <p class="missing">{capital(named(blocked.map(({ content }) => content.id)))} cannot bake here: switch {blocked.length === 1 ? "it" : "them"} off, or fix what {blocked.length === 1 ? "it needs" : "they need"}.</p>
 {/if}
-{#if locked}<p class="missing">A bake runs now. Plan the next one when it ends.</p>{/if}
 <Action
-    label="Make the plan"
+    label="Review"
     {args}
     primary
     folded
-    disabled={!sources || !on.length || !!blocked.length || !!locked}
+    disabled={(!region && !query.error) || !on.length || !!blocked.length}
     ondone={(started: Started) => planned(started.run)}
 />
 <p class="soft">The plan downloads what it needs to count the work, then shows the cost. It changes nothing yet.</p>
@@ -211,14 +262,12 @@
         align-items: center;
         gap: 6px 16px;
     }
-    .field label,
-    label.field {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-    }
-    .card-item :is(.missing, .stale, .ready, .note) {
+    .note {
         font-size: 13px;
         line-height: 19px;
+    }
+    :is(.card-item, .terrain) button {
+        align-self: flex-start;
+        margin-top: 4px;
     }
 </style>

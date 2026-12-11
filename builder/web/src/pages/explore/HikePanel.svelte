@@ -6,7 +6,8 @@
     import { distanceIn, formatHeight, heightIn, heightUnit } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
     import Icon from '../../lib/ui/Icon.svelte';
-    import { unfold } from '../../lib/ui/search-bar/motion';
+    import { unfold } from '../../lib/ui/motion';
+    import Segmented from '../../lib/ui/Segmented.svelte';
     import { rangeText, scale, type Range } from '../routes/filter';
     import RangeSlider from '../routes/RangeSlider.svelte';
     import GradeRange from './GradeRange.svelte';
@@ -60,13 +61,8 @@
             {#if open === row.id && !row.off}
                 <div class="body" transition:unfold>
                     {#if row.id === 'kind'}
-                        <div class="kinds" role="radiogroup" aria-label="Kind of route">
-                            {#each KINDS as kind (kind)}
-                                <button type="button" role="radio" aria-checked={kind === 'hiking'} disabled={kind !== 'hiking'}>
-                                    <Icon name={ridingProfiles[kind].icon} size={16} />{ridingProfiles[kind].label}
-                                </button>
-                            {/each}
-                        </div>
+                        <Segmented label="Kind of route" value="hiking" onChange={() => {}} compact wrap
+                            options={KINDS.map(kind => ({ value: kind, label: ridingProfiles[kind].label, icon: ridingProfiles[kind].icon, disabled: kind !== 'hiking' }))} />
                         <p class="hint">Bike routes come later.</p>
                     {:else if row.id === 'shape'}
                         <Shapes {query} {lifts} {onchange} />
@@ -104,22 +100,25 @@
         min-height: 46px;
         padding: 8px 10px;
         border: 0;
-        border-radius: 6px;
+        border-radius: var(--radius-control);
         background: none;
         color: var(--ink);
         font: inherit;
         text-align: left;
-        transition: background 120ms;
+        transition: background-color var(--tint) var(--arrive);
     }
     .head:hover:not(:disabled) {
-        background: var(--parchment);
+        background: var(--tan-1);
     }
     .head:active:not(:disabled) {
-        background: var(--parchment-2);
+        background: var(--tan-2);
     }
     .head:disabled {
+        color: var(--key-off);
         cursor: default;
-        opacity: 0.45;
+    }
+    .head:disabled > :is(:global(svg), em) {
+        color: inherit;
     }
     .head > :global(svg:first-child) {
         flex: none;
@@ -141,7 +140,7 @@
     .head > :global(svg:last-child) {
         flex: none;
         color: var(--ink-faint);
-        transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+        transition: transform var(--open) var(--arrive);
     }
     .open .head > :global(svg:last-child) {
         transform: rotate(180deg);
@@ -161,42 +160,10 @@
             transition: none;
         }
     }
-    .kinds {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 2px;
-        padding: 2px;
-        border-radius: 6px;
-        background: var(--parchment-2);
-    }
-    .kinds button {
-        display: inline-flex;
-        flex: 1 1 auto;
-        align-items: center;
-        justify-content: center;
-        gap: 6px;
-        min-height: 32px;
-        padding: 0 9px;
-        border: 0;
-        border-radius: 5px;
-        background: transparent;
-        color: var(--ink-soft);
-        font: 600 12.5px var(--sans);
-        white-space: nowrap;
-    }
-    .kinds button:disabled {
-        cursor: default;
-        opacity: 0.45;
-    }
-    .kinds [aria-checked="true"] {
-        background: var(--panel);
-        color: var(--ink);
-        box-shadow: inset 0 0 0 1px var(--line-strong);
-    }
     .hint {
         margin: 0;
         color: var(--ink-soft);
-        font-size: 12.5px;
+        font-size: 13px;
     }
     .off {
         padding: 10px 10px 8px;

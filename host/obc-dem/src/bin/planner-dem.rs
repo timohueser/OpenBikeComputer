@@ -1,5 +1,5 @@
 //! `planner-dem --dem DIR [--reference DIR] [--osm FILE] --bounds W,S,E,N --output FILE`: the
-//! terrain of the planner maps as lossless Terrarium MBTiles, from the GLO-30 files in `--dem`, a
+//! terrain of the planner maps as lossless Terrain-RGB MBTiles, from the GLO-30 files in `--dem`, a
 //! reference archive and the coastlines and summits of an OSM PBF file.
 
 use std::path::PathBuf;
@@ -35,7 +35,7 @@ fn run(args: &[String]) -> Result<(), String> {
         std::fs::remove_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
         terrain = terrain.shaped(shapes, obc_data::sources::attribution("osm-planet"));
     }
-    obc_dem::terrarium::write(&mut terrain, bounds, &[bounds], &text, &output)
+    obc_dem::terrain_rgb::write(&mut terrain, bounds, &[bounds], &text, &output)
 }
 
 fn main() -> ExitCode {

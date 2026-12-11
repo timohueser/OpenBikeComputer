@@ -23,7 +23,7 @@ test('the planner search: a sentence marks its words, and Enter puts what the mo
   // The side panel takes no input until the planner has loaded.
   await expect(page.locator('main')).toHaveAttribute('aria-busy', 'false');
   const field = page.getByRole('combobox', { name: 'Find a place or ask about the route' });
-  const slot = id => page.locator(`[data-slot="${id}"] strong`);
+  const slot = id => page.locator(`[data-slot="${id}"] b`);
 
   // The words stay in the field while the rider types; the words in progress get their mark at Enter.
   await field.pressSequentially('drinking water in the middle of day 1');
@@ -108,8 +108,8 @@ test('the planner search: "route to the next supermarket" lists the supermarkets
   await expect(page.locator('.mirror .m-value')).toHaveText(['route to']);
   await field.press('Enter');
   await expect(page.locator('[data-slot="find"] .label')).toHaveText('Route to');
-  await expect(page.locator('[data-slot="find"] strong')).toHaveText('Supermarket');
-  await expect(page.locator('[data-slot="where"] strong')).toHaveText('Nearest to me');
+  await expect(page.locator('[data-slot="find"] b')).toHaveText('Supermarket');
+  await expect(page.locator('[data-slot="where"] b')).toHaveText('Nearest to me');
   const near = { along: { ref: 'here', from: { value: 0, unit: 'km' }, to: { value: 20, unit: 'km' } } };
   expect(sent.at(-1)).toEqual({ type: 'places', what: ['supermarket'], where: near });
 
@@ -118,8 +118,8 @@ test('the planner search: "route to the next supermarket" lists the supermarkets
   await field.press('Escape');
   const actions = page.locator('.result .act');
   await expect(actions).toHaveText(['Route here', 'Route here', 'Route here']);
-  await expect(page.locator('.result .act.primary')).toHaveCount(1);
-  await expect(actions.first()).toHaveClass(/primary/);
+  await expect(page.locator('.result .act.obc-amber')).toHaveCount(1);
+  await expect(actions.first()).toHaveClass(/obc-amber/);
   await expect(distance).toHaveText('15.2 km');
   await actions.first().click();
   await expect(page.locator('.done')).toContainText('The route now ends at Markt 2');

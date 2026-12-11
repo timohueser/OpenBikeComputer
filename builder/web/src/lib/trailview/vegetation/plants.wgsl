@@ -8,7 +8,6 @@
 // #include ../terrain/drawn-mesh.wgsl
 // #include ../ground/look.wgsl
 // #include ../instances/emit.wgsl
-// #include ../rockface/relief.wgsl
 // #include clearing.wgsl
 
 struct Plants {
@@ -52,6 +51,8 @@ const CLEAR_M: f32 = 0.8;
 const CLEAR_SPREAD_M: f32 = 1.0;
 // The share of the shrub land's grid points that take a shrub.
 const SHRUB_SHARE: f32 = 0.5;
+// A shrub on a wall of rock stands no taller than this: one that roots in a wall is a stunted one.
+const WALL_PLANT_M: f32 = 3.0;
 // The shapes of a ground plant, as PLANT_SEEDS of the prototype.
 const SEEDS: u32 = 3u;
 const SLOTS: u32 = 16u;
@@ -147,8 +148,8 @@ fn ground_plants(@builtin(global_invocation_id) id: vec3u) {
     if (!known(h)) {
         return;
     }
-    // A rock face holds no ground plants.
-    if (stood.y > 0.7 * FACE_SLOPES.x && plant_hash(cell, 9u) < face_at(s, u).weight) {
+    // A wall of rock holds no ground plants.
+    if (plant_hash(cell, 9u) < wall_share(t, stood.y)) {
         return;
     }
     let heights = unpack2x16float(plant.w);
@@ -223,13 +224,10 @@ fn shrubs(@builtin(global_invocation_id) id: vec3u) {
     if (model == NO_PLANT) {
         return;
     }
-    // On a rock face a shrub stands on the rock, a stunted one.
-    var face = vec3f(0.0);
-    if (stood.y > 0.7 * FACE_SLOPES.x) {
-        face = on_face(s, u);
-    }
+    // A shrub that roots in a wall of rock is a stunted one.
     let heights = unpack2x16float(pick.w);
-    let height = face_height(mix(heights.x, heights.y, plant_hash(cell, 4u)), face.z) * size;
+    let tall = mix(heights.x, heights.y, plant_hash(cell, 4u));
+    let height = min(tall, mix(tall, WALL_PLANT_M, wall_share(t, stood.y))) * size;
     let m = models[model];
     let low = h + height * max(m.crown, 0.0);
     if (crown_off(s, m.spread * height) || crown_distance(s, low, h + height, m.spread * height) < EYE_CLEAR_M + EYE_CLEAR_SPREAD_M * plant_hash(cell, 8u)) {
@@ -237,5 +235,5 @@ fn shrubs(@builtin(global_invocation_id) id: vec3u) {
     }
     let yaw = 6.2831853 * plant_hash(cell, 5u);
     // The pick comes from the cell, not from the height, which shrinks near the reach: a tree's phase stays.
-    emit_tree(model, s + face.xy, h, height, yaw, 1.0, 0.88 + 0.24 * plant_hash(cell, 6u), 1.0, 0.0, stood.y, plant_hash(cell, 10u), snow_at(s), ground_albedo(t), h);
+    emit_tree(model, s, h, height, yaw, 1.0, 0.88 + 0.24 * plant_hash(cell, 6u), 1.0, 0.0, stood.y, plant_hash(cell, 10u), snow_at(s), ground_albedo(t), h);
 }

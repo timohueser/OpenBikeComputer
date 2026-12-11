@@ -16,7 +16,7 @@ class PublicMetadata(unittest.TestCase):
                  "maps/tiles/basemap/11-1072-720.pmtiles": item(3), "maps/tiles/terrain/13/10-536-360.pmtiles": item(4),
                  "maps/tiles/basemap/8-134-90.pmtiles": item(5), "maps/tiles/basemap/3-4-2.pmtiles": item(6),
                  "routes/tiles/9-268-178.json": item(7), "maps/basemap.json": item(8),
-                 "maps/assets/fonts/Noto Sans Regular/0-255.pbf": item(9), "search/central.grid.json": item(10),
+                 "maps/assets/fonts/Noto Sans Regular/0-255.pbf": item(9), "search/pois/central.sqlite": item(10),
                  "routes/tiles/trails/7-66-45.json": item(11), "routes/tiles/long/123.json": item(12)}
         public = runtime.public_metadata(files)
         read = {name: json.loads(data) for name, data in public.items()}

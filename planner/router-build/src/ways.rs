@@ -5,7 +5,7 @@ use crate::column::Column;
 use crate::{grid, overlays, sort, Graph};
 use planner_router::model::{Point, NO_ELEVATION};
 use rusqlite::{params, Connection};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 pub const FILE: &str = "ways.sqlite";
@@ -119,24 +119,6 @@ fn chains(graph: &Graph, roads: impl Iterator<Item = usize>) -> Vec<Vec<Edge>> {
     edges.into_iter().map(|edge| vec![edge]).collect()
 }
 
-/// The blocks `x * 512 + y` of zoom 9 that each segment of `line` touches or comes nearer to than
-/// `BUFFER`, by the box of the segment.
-fn blocks(line: &[Point]) -> BTreeSet<i64> {
-    let last = (1i64 << grid::ZOOM) - 1;
-    let tile = |p: &Point| grid::mercator(f64::from(p.lon) * 1e-6, f64::from(p.lat) * 1e-6, grid::ZOOM);
-    let range = |a: f64, b: f64| {
-        ((a.min(b) - BUFFER).floor() as i64).clamp(0, last)..=((a.max(b) + BUFFER).floor() as i64).clamp(0, last)
-    };
-    let mut blocks = BTreeSet::new();
-    for pair in line.windows(2) {
-        let ((ax, ay), (bx, by)) = (tile(&pair[0]), tile(&pair[1]));
-        for x in range(ax, bx) {
-            blocks.extend(range(ay, by).map(|y| x * 512 + y));
-        }
-    }
-    blocks
-}
-
 /// Writes a new `ways.sqlite` of the roads of `graph` at `path`.
 pub fn write(path: &Path, graph: &Graph) -> Result<Report, String> {
     let text = |e: rusqlite::Error| e.to_string();
@@ -199,7 +181,7 @@ pub fn write(path: &Path, graph: &Graph) -> Result<Report, String> {
                 let stretch = &line[start..=end];
                 let points: Vec<[i32; 2]> = stretch.iter().map(|p| [p.lon, p.lat]).collect();
                 let coordinates = overlays::encode_coordinates(&points)?;
-                for block in blocks(stretch) {
+                for block in grid::blocks(&points, BUFFER) {
                     insert
                         .execute(params![
                             block,

@@ -13,12 +13,37 @@ export interface Contents {
 }
 
 type Fail = (error: unknown) => void;
+type Changed = (store: StoreName, key: string) => void;
+/** A record that a delete took, with its store and its key. */
+type Taken = [store: StoreName, key: string, value: unknown];
+/** The Undo of a delete. It is held in memory only: nothing of a deleted record stays in the library. */
+export type Restore = () => Promise<void>;
 
 /** The error of each call after a newer app in another tab upgraded the database. */
 export const OUTDATED = 'OutdatedError';
 const STORES: StoreName[] = ['routes', 'drafts', 'rides', 'ride-files', 'covers', 'state', 'photos'];
 /** The field of a record that is its key. The other stores get the key with each write. */
 const KEYS: Partial<Record<StoreName, string>> = { routes: 'id', drafts: 'id', rides: 'key', covers: 'id', photos: 'id' };
+
+/** Deletes the record `key` of each of `stores` in `tx`, and gives the records that were there. */
+function take(tx: IDBTransaction, stores: StoreName[], key: string): Taken[] {
+    const taken: Taken[] = [];
+    for (const name of stores) {
+        const store = tx.objectStore(name), record = store.get(key);
+        record.onsuccess = () => { if (record.result !== undefined) taken.push([name, key, record.result]); };
+        store.delete(key);
+    }
+    return taken;
+}
+
+/** Writes `change` of the state list `key` in `tx`; a missing list is empty. */
+function changeList<K extends 'waiting' | 'leaving' | 'deleted'>(tx: IDBTransaction, key: K, change: (list: LibraryState[K]) => LibraryState[K], changed: Changed) {
+    const state = tx.objectStore('state'), request = state.get(key);
+    request.onsuccess = () => {
+        state.put(change((stateChecks[key](request.result) ? request.result : []) as LibraryState[K]), key);
+        changed('state', key);
+    };
+}
 
 /** Writes are ordered within a tab. Between tabs, the later write wins. */
 export class Library {
@@ -81,7 +106,7 @@ export class Library {
     }
 
     /** A write in the order of this tab. `changed` names each record that it writes, for the listeners of `onChange`. */
-    private write<T>(stores: StoreName[], work: (tx: IDBTransaction, fail: Fail, changed: (store: StoreName, key: string) => void) => () => T,
+    private write<T>(stores: StoreName[], work: (tx: IDBTransaction, fail: Fail, changed: Changed) => () => T,
         durability?: IDBTransactionDurability): Promise<T> {
         const result = this.pending.then(async () => {
             if (this.cleared) throw new Error('The library was deleted. Reload the page.');
@@ -230,19 +255,20 @@ export class Library {
     }
 
     /** Removes a route with its draft and its cover, and takes it out of the routes that wait for the device. A route on
-     * the device goes into `leaving`, so the next sync removes it there. */
-    removeRoute(id: string): Promise<void> {
+     * the device goes into `leaving`, so the next sync removes it there. Its Undo puts the route, its draft and its cover
+     * back, at its place among the waiting routes and out of `leaving`; the active route stays. */
+    removeRoute(id: string): Promise<Restore> {
         return this.write(['routes', 'drafts', 'covers', 'state'], (tx, _, changed) => {
-            const store = tx.objectStore('routes'), state = tx.objectStore('state');
-            store.delete(id);
-            tx.objectStore('drafts').delete(id);
-            tx.objectStore('covers').delete(id);
+            const state = tx.objectStore('state'), taken = take(tx, ['routes', 'drafts', 'covers'], id);
             changed('routes', id);
             const active = state.get('active'), waiting = state.get('waiting'), sent = state.get('sent'), leaving = state.get('leaving');
+            let at = -1, left = false;
             active.onsuccess = () => { if (active.result === id) state.put(null, 'active'); };
             waiting.onsuccess = () => {
-                if (!stateChecks.waiting(waiting.result) || !waiting.result.includes(id)) return;
-                state.put(waiting.result.filter(other => other !== id), 'waiting');
+                const ids = stateChecks.waiting(waiting.result) ? waiting.result : [];
+                at = ids.indexOf(id);
+                if (at < 0) return;
+                state.put(ids.filter(other => other !== id), 'waiting');
                 changed('state', 'waiting');
             };
             leaving.onsuccess = () => {
@@ -250,7 +276,24 @@ export class Library {
                 if (!stateChecks.sent(sent.result) || !Object.hasOwn(sent.result, id) || ids.includes(id)) return;
                 state.put([...ids, id], 'leaving');
                 changed('state', 'leaving');
+                left = true;
             };
+            return () => () => this.putBack(taken, (tx, changed) => {
+                if (at >= 0) changeList(tx, 'waiting', ids => ids.includes(id) ? ids : [...ids.slice(0, at), id, ...ids.slice(at)], changed);
+                if (left) changeList(tx, 'leaving', ids => ids.filter(other => other !== id), changed);
+            });
+        });
+    }
+
+    /** Writes back in one transaction the records that a delete took, and runs `state` for the state lists that it changed. */
+    private putBack(taken: Taken[], state: (tx: IDBTransaction, changed: Changed) => void): Promise<void> {
+        return this.write([...new Set(taken.map(([store]) => store)), 'state'], (tx, _, changed) => {
+            for (const [store, key, value] of taken) {
+                if (KEYS[store]) tx.objectStore(store).put(value);
+                else tx.objectStore(store).put(value, key);
+                changed(store, key);
+            }
+            state(tx, changed);
             return () => {};
         });
     }
@@ -314,22 +357,30 @@ export class Library {
         }, 'strict');
     }
 
-    /** Removes a ride, its file, its cover and its photos, and adds its key to the deleted rides. */
-    removeRide(key: string): Promise<void> {
+    /** Removes a ride, its file, its cover and its photos, and adds its key to the deleted rides. Its Undo puts them back
+     * and takes the key out of the deleted rides. */
+    removeRide(key: string): Promise<Restore> {
         return this.write(['rides', 'ride-files', 'covers', 'state', 'photos'], (tx, _, changed) => {
             const state = tx.objectStore('state'), ride = tx.objectStore('rides').get(key), list = state.get('deleted');
-            const photos = tx.objectStore('photos'), ids = photos.index('ride').getAllKeys(key);
-            ids.onsuccess = () => { for (const id of ids.result) photos.delete(id); };
+            const photos = tx.objectStore('photos'), all = photos.index('ride').getAll(key);
+            const taken = take(tx, ['rides', 'ride-files', 'covers'], key);
+            let added = false;
+            all.onsuccess = () => {
+                for (const photo of all.result as PhotoRecord[]) {
+                    taken.push(['photos', photo.id, photo]);
+                    photos.delete(photo.id);
+                }
+            };
             list.onsuccess = () => {
                 const deleted = stateChecks.deleted(list.result) ? list.result : [];
                 const device: string | undefined = ride.result?.device;
-                if (!deleted.some(d => d.key === key)) state.put([...deleted, { key, ...device && { device } }], 'deleted');
-                tx.objectStore('rides').delete(key);
-                tx.objectStore('ride-files').delete(key);
-                tx.objectStore('covers').delete(key);
+                added = !deleted.some(d => d.key === key);
+                if (added) state.put([...deleted, { key, ...device && { device } }], 'deleted');
                 changed('rides', key);
             };
-            return () => {};
+            return () => () => this.putBack(taken, (tx, changed) => {
+                if (added) changeList(tx, 'deleted', list => list.filter(d => d.key !== key), changed);
+            });
         });
     }
 

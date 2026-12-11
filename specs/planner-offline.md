@@ -103,10 +103,10 @@ step index entry: the decoded `bytes` and `sha256`, and the `transport` above.
 | `files` | The search databases and the route catalog file of the cell, each mapped to its entry |
 | `packs` | The map packs that an area of the cell takes, each mapped to its entry |
 
-The `packs` of a cell are the basemap, places, overlay and terrain packs of its `bounds`. Terrain
-adds one ring of tiles. They omit the zoom 13 terrain
-packs. The service selects these objects and writes only the selection manifests. It does not
-rebuild routing, SQLite databases, or map payloads.
+The `packs` of a cell are the basemap, places, overlay and terrain packs of its `bounds`. They omit
+the zoom 13 terrain packs. Terrain takes no ring of neighbour tiles, so shading and contours end at
+the edge of an area with a seam of one tile. The service selects these objects and writes only the
+selection manifests. It does not rebuild routing, SQLite databases, or map payloads.
 
 A selection keeps every glyph range path, `maps/assets/fonts/STACK/RANGE.pbf`. All range paths of
 one font stack share `offline/fonts/STACK.pbf`. This file joins the stack's range files in range

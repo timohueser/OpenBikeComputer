@@ -45,6 +45,11 @@ CASES = [
     ("packs/alps", ["rows", "orchard"], "no-such-tree", "regions/alps.json: pack alps: rows orchard has no model no-such-tree"),
     ("packs/alps", ["rows", "arable"], "almond", "packs/alps.json: rows.arable: is an unknown key"),
     ("packs/alps", ["style", "xx-yy"], "chalet", "regions/alps.json: xx-yy is not a place of countries.json"),
+    # Not the prototype's: the region tiles hold the ids of ids.json.
+    ("packs/alps", ["style", "fr"], "chalet", 'regions/alps.json: alps fr has no region id: append ["alps","fr"] to ids.json'),
+    ("ids", ["ids", 4], ["alps", "*"], 'ids.json: ids[4]: ["alps","*"] is also ids[3]'),
+    ("ids", ["ids", 4], ["alps"], 'ids.json: ids[4]: ["alps"] is not a list of 2'),
+    ("ids", ["next"], 166, "ids.json: next: is an unknown key"),
     ("packs/alps", ["ground", "bilberry", "on"], ["#heath"],
      'packs/alps.json: ground.bilberry.on[0]: "#heath" is not a cover, a material or a #tag of materials.json'),
     ("regions/fjell", ["look", "patches", "scrub", "size_m"], 4,
@@ -105,14 +110,23 @@ class RulesetTest(unittest.TestCase):
             "regions/alps.json: look.giveWay.ch: has no triangle",
         ])
 
-    def test_more_region_ids_than_one_byte_of_the_region_tiles_holds_is_a_problem(self):
+    def test_more_region_ids_than_one_byte_of_the_region_tiles_holds_is_a_problem_also_unused_ones(self):
+        ids = RULESET["ids"]["ids"] + [["gone", str(i)] for i in range(255 - len(RULESET["ids"]["ids"]))]
+        ruleset = {**RULESET, "ids": {**RULESET["ids"], "ids": ids}}
+        self.assertEqual(rules.validate(ruleset), [])
+        ruleset["ids"] = {**RULESET["ids"], "ids": ids + [["gone", "last"]]}
+        self.assertIn("ids.json: 256 region ids, more than the 255 that one byte of the region tiles holds", rules.validate(ruleset))
+
+    def test_a_renamed_region_takes_a_new_id_at_the_end_its_old_id_stays_unused_and_a_dropped_place_keeps_its_id(self):
         ruleset = copy.deepcopy(RULESET)
-        world = ruleset["regions"]["world"]
-        ruleset["regions"].update({f"world.extra-{i}": {**world, "extends": "world", "where": [[0, 0, 1, 1]]}
-                                   for i in range(255 - len(rules.region_ids(ruleset)))})
-        self.assertEqual([problem for problem in rules.validate(ruleset) if problem.startswith("regions/: ")], [])
-        ruleset["regions"]["world.extra-last"] = ruleset["regions"]["world.extra-0"]
-        self.assertIn("regions/: 256 region ids, more than the 255 that one byte of the region tiles holds", rules.validate(ruleset))
+        ruleset["regions"]["celtic.coast"] = ruleset["regions"].pop("celtic.irish-coast")
+        del ruleset["packs"]["alps"]["style"]["at"]
+        self.assertEqual(rules.validate(ruleset), ['regions/celtic.coast.json: celtic.coast * has no region id: append ["celtic.coast","*"] to ids.json'])
+        ruleset["ids"]["ids"].append(["celtic.coast", "*"])
+        self.assertEqual(rules.validate(ruleset), [])
+        before = rules.bundle(RULESET)[0]["ids"]
+        gone = before.index(["celtic.irish-coast", "*"])
+        self.assertEqual(rules.bundle(ruleset)[0]["ids"], [None if i == gone else pair for i, pair in enumerate(before)] + [["celtic.coast", "*"]])
 
     def test_a_pack_with_more_tree_species_than_the_forest_holds_or_an_unknown_model_is_a_problem(self):
         ruleset = copy.deepcopy(RULESET)
@@ -152,8 +166,8 @@ class RulesetTest(unittest.TestCase):
 
     def test_a_region_has_an_id_for_itself_and_for_each_place_that_its_chain_names_and_the_chains_stay_whole(self):
         bundled, regions = rules.bundle(RULESET)
-        ids = bundled["ids"]
-        self.assertEqual(regions["ids"], ids)
+        self.assertEqual(regions["ids"], bundled["ids"])
+        ids = [pair for pair in bundled["ids"] if pair]
         self.assertEqual(sorted({name for name, _ in ids}), sorted(RULESET["regions"]))
         self.assertEqual([place for name, place in ids if name == "celtic"], ["*", "ie"])
         self.assertEqual([place for name, place in ids if name == "celtic.irish-coast"], ["*"], "its pack replaces the map with one style")

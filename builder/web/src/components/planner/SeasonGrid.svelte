@@ -123,7 +123,7 @@
     .slider.dragging canvas { cursor: grabbing; }
     .slider .plot { border-radius: 4px; }
     .slider .plot:focus-visible { outline: 2px solid var(--forest); outline-offset: 4px; }
-    .thumb { position: absolute; top: -5px; bottom: 11px; width: 12px; transform: translateX(-50%); border: 2px solid var(--ink); border-radius: 4px; background: var(--panel); box-shadow: 0 1px 3px rgba(28, 27, 20, .3); pointer-events: none; }
+    .thumb { position: absolute; top: -5px; bottom: 11px; width: 12px; transform: translateX(-50%); border: 2px solid var(--ink); border-radius: 4px; background: var(--panel); pointer-events: none; }
     .thumb::after { content: ""; position: absolute; top: 4px; bottom: 4px; left: 50%; width: 2px; transform: translateX(-50%); background: var(--ink); }
     .slider:hover .thumb { background: var(--parchment-2); }
     .months { position: absolute; left: 0; right: 0; bottom: 0; height: 14px; margin: 0; padding: 0; list-style: none; }

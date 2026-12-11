@@ -32,7 +32,7 @@ the palette of the `world` region.
 | `frame/` | The local metric frame, the walk and fly camera, the input |
 | `gpu/` | The device, its pools and shared layouts, the GPU time per pass, the WGSL `// #include` |
 | `stream/` | The stored terrain and its decode worker, the feature codec, the ground layers and the worker that builds their pages |
-| `terrain/` | The LOD rules and the node selection, the page pools, `drawn-height.wgsl`, the mesh (`drawn-mesh.wgsl`), the page compute, the probe; the stamp pass (`stamp.wgsl`), which shapes and paints the pages from the records of the cells (`model.ts`, `model.wgsl`) and stamps the water and the structures (`stamp-core.wgsl`), and its workers that bin the feature tiles (`bins.ts`); the lines' shapes that the models at points and the street lamps read (`town.ts`, `corners.ts`, `approaches.ts`); the feature mask (`features.wgsl`), the water meshes (`water-mesh.ts`, `water.wgsl`) and the water's look (`water-look.wgsl`), with the mirror image of the land from the last frame's picture, whose outline past the picture's edge is the terrain's horizon, and a lake's shore from the depth of the water over its bed, the invariant audit (`audit.wgsl`) |
+| `terrain/` | The LOD rules and the node selection, the page pools, `drawn-height.wgsl`, the mesh (`drawn-mesh.wgsl`), the page compute, the probe; the stamp pass (`stamp.wgsl`), which shapes and paints the pages from the records of the cells (`model.ts`, `model.wgsl`) and stamps the water and the structures (`stamp-core.wgsl`), and its workers that bin the feature tiles (`bins.ts`); the lines' shapes that the models at points and the street lamps read (`town.ts`, `corners.ts`, `approaches.ts`); the feature mask (`features.wgsl`), the water meshes (`water-mesh.ts`, `water.wgsl`) and the water's look (`water-look.wgsl`), with the mirror image of the land from the last frame's picture, whose outline past the picture's edge is the terrain's horizon, and a lake's shore from the depth of the water over its bed, the invariant audit (`audit.wgsl`); the relief of steep rock: its erosion and its smoothed walls (`relief.wgsl`); the colour of the terrain once per pixel, from a picture of each pixel's node and the frame's depth (`once.wgsl`) |
 | `structures/` | The bridges (`bridges.ts`), tunnels and their portals (`tunnels.ts`) and parts (`parts.ts`), galleries (`galleries.ts`) and the masts, contact wires and platforms of the tracks (`rails.ts`) as flat faces in vertex colours: one mesh per node from its feature tile, made in the stamp worker (`node.ts`, `mesh.ts`, the stations along a line: `stations.ts`), the anchored meshes of the kinds, whose vertices hang from anchors on the drawn surface (`anchored.ts`); their pools, the heights of the anchors and the draw (`structures.ts`, `structures.wgsl`) |
 | `roads/` | The looks of the ways (`looks.wgsl`, `track-looks.wgsl`, `details.wgsl`, `look-codes.wgsl`; [guide](../../../../../docs/content/software/trailview-roads.md)); the ways' cores, which the models at points keep out of and the street lamps stand beside (`cores.ts`, `section.ts`, `decks.ts`, `lamps.ts`, `band.wgsl`) |
 | `kinds/` | One module per kind of `data/trailview/kinds.json`, found by its file name (`index.ts`), with the models that it stands on the surface; the shared handlers (`kind.ts`): a line structure on the surface, models at points. The instances draw the models of the kinds' points (`structures/kind-points.ts`). A kind's `near` meshes and points draw only within about 2 km, where a node of level 17 draws; a kind names its models, never their numbers |
@@ -42,7 +42,7 @@ the palette of the `world` region.
 | `instances/` | Instances on the drawn surface: producers emit them (`emit.wgsl`), one indirect draw per model and tier (`sort.wgsl`, `draw.wgsl`), a tree's phase models and crown colours, impostors, culling by the last frame's depth (`hiz.wgsl`), point pools of kinds (`points.ts`) |
 | `vegetation/` | Each tree's phase on the date (`phenology.ts`); the tree models of the phases, shared by the forest, the shrubs and the plantings (`tree-models.ts`); the canopy tiles about the eye (`canopy.ts`) and the forest placed from them each frame (`forest.wgsl`); the ground plants and shrubs about the eye (`plants.wgsl`); the clearing that moves with the eye (`clearing.wgsl`); the plants of the materials planted in rows, on the rows of the material fields (`rows.wgsl`, `ground/fields.wgsl`) |
 | `dressing/` | The herds of the packs on the materials that they graze, rocks on rough and rocky ground, and loose stones near the eye on ground with a stones share, placed each frame (`dressing.wgsl`); the `showroom` address option, which stands a row of animals or tree tiers before the eye for the model review; the rocks' density and placement, which the ground also paints past their instances (`rocks.wgsl`) |
-| `rockface/` | The rock faces: a fine mesh on steep bare rock within 3 km of the eye, which the relief pushes sideways out of the face into beds and blocks, as the rock's habit says (`habits.ts`, `relief.wgsl`). A compute search finds the patches in view on every second frame and shapes their vertices (`place.wgsl`); the draw writes them into the depth and a picture of their places (`draw.wgsl`), and one pass colours that picture with the ground's look (`shade.wgsl`). The rock texture, which the device makes once (`detail.ts`, `detail-make.wgsl`): the faces and bare ground near the eye read it (`detail.wgsl`) |
+| `rock/` | The rock's habits (`habits.ts`) and the rock picture, which the device makes once (`picture.ts`, `picture-make.wgsl`): the look of bare and steep ground reads a layer per habit (`picture.wgsl`) |
 | `light/` | The light keys and weather presets, the look at the eye, `shade.wgsl` (toon bands, haze, `finish()`), the sky with the moon, the stars and the Milky Way, and a solar eclipse where the moon covers the sun (`celestial.ts`, `eclipse.ts`, `night.ts`; `tools/trailview/sky.py` makes `milkyway.webp`, `stars.bin` and `moon.webp`), the object shadow maps near and far from the eye (`shadow.ts`) |
 | `resolve/` | The render targets, the jitter, TAA and `finish()` |
 | `plan/` | The ground plan ([guide](../../../../../docs/content/software/trailview-roads.md)): the cells' inputs (`inputs.ts`), the build in the bridge of [`builder/ground-plan-wasm`](../../../../ground-plan-wasm/README.md), one copy per page (`bridge.ts`, `plan-worker.ts`, `pkg/`); the meshes near the eye, their corners and the cells that they own (`pieces.ts`, `mesh.ts`, `piece.wgsl`, `corners.wgsl`, `cells.wgsl`), the details of tracks and steps (`details.ts`, `details.wgsl`); the debug draw over the canvas (`plan.ts`, `debug.ts`, `draw.ts`, `debug.wgsl`) |
@@ -65,7 +65,6 @@ the palette of the `world` region.
 | `tier` | `phone`: the budget for the iOS app, with smaller pools and caches, fewer loads in flight, one plan worker, one stamp worker and 30 fps (`budget.ts`); else `desktop`. Read once, as `scale` is |
 | `plan` | `faces` draws the plan over the view in the debug tool's colours (default `off`) |
 | `finest` | The finest terrain level, 16 to 18, as a lower quality caps it. Read once |
-| `faces` | `off` draws no rock faces and no rock texture on bare ground: a flight with it and one without measure what the two cost. Read once |
 | `still` | No engine starts. A headless script calls `window.trailviewStill.still(job, options)`, `coverView(line, when)`, `canRenderStills(options)`, `view(search)`, the view of a query string, and reads `release`, the id of the release; `still.test.js` and `home-views.mjs` show how |
 
 The HUD lists the keys; Ctrl+C and Ctrl+V copy and paste the view as an address.
@@ -83,6 +82,7 @@ flock /tmp/trailview-gpu.lock node trailview/shoot.mjs --gpu --views trailview/r
 node trailview/skyline.mjs [--tiles FILE] [--gpu]
 trailview/box.sh [view | flight ARGS]       # bake the Engelberg box without obc data; open it; time it
 node trailview/network.mjs [--view V] [--mbit 25] [--rtt 40] [--web DIR]  # a cold view of the bake on a shaped link
+node trailview/stamps.mjs serve [--host IP] [--box] [--open]  # the stamps bench: a cold view with the baked stamps and without
 npm run test:trailview                     # every browser test; CI adds -- --grep-invert @gpu
 OBC_TRAILVIEW_GPU=1 flock /tmp/trailview-gpu.lock npm run test:trailview -- --grep @gpu  # @gpu tests on the GPU
 (cd ../.. && npx vite-node scripts/road-census.ts .artifacts/census)  # the census's water samples
@@ -97,8 +97,8 @@ plant stand at a point of a stream's or river's ribbon, a lake or a river area, 
 else 1); lines come as views finish. Two runs can differ in a few pixels by a few levels: compare
 their difference. `flight.mjs` prints the GPU time per pass, the CPU selection time, and
 the nodes, triangles and pages of each flight of `flights.json`. The `ground` pass runs only when ground pages
-arrive, and the rock faces' search runs in `vegetation` on every second frame: read their `amortized`
-time. `--gpu` draws 2560 × 1600 pixels with exact timestamps. With
+arrive: read its `amortized` time. The terrain's own passes are `under`, `seen`, `mark` and `once`; a debug view
+and the frames before those compile draw it in one `terrain` pass instead. `--gpu` draws 2560 × 1600 pixels with exact timestamps. With
 `--resolve MS`, a flight whose `resolve` median drifts prints `valid: false`. `zoom-out` always reads
 invalid: its pass is too small to hold the clock, so only walk and drive count. With `--tiles` or
 `--features`, build the page with a config whose `bounds` are its box. `--cracks 10` counts the red
@@ -110,6 +110,13 @@ does: `DIR/rules.json`, `DIR/{ground,trailview-canopy}.pmtiles`, `DIR/snow.pmtil
 `DIR/colour/<variant>/{q1,q2,q3,q4}.pmtiles`; `--colour` picks the variant (`webp-12`). Build
 the page with a config whose `layers` name `https://tiles.test/<name>.json` and whose
 `trailview_rules` is `https://tiles.test/trailview/rules.json`.
+
+`stamps.mjs serve` bakes the stamps layer of its feature tiles with the bake's stamp program and prints its time and
+bytes per tile. It serves the page through the shaped link of `network.mjs` (25 Mbit/s, 40 ms). Its bench page,
+`stamps.html` (`?tier=phone`, `?runs=N`), loads the view cold with the layer and without it in ABBA order, drives the
+1,200 views of `valley-drive`, and prints in the terminal when each view was complete and how long the stamp workers
+worked. A browser trusts `/cert.cer` once; `--open` runs Playwright's Chromium, which needs no trust. The fixture's
+coarse feature tiles hold only its box, so it understates the far field; `--box` serves the bake of `box.sh`.
 
 `skyline.mjs` draws each photograph of `peak-view-photos` and prints the RMS of the drawn skyline
 against the photograph's, per quarter-degree column. It exits 1 past an `rms_limit_deg`.
@@ -132,7 +139,7 @@ square N46 E008 in DIR, with `make-fixture.py` as FIX:
 
 ```sh
 osmium extract -b 8.34961,46.73986,8.48145,46.83013 switzerland.osm.pbf -o osm.pbf
-cargo run --release --locked -p obc-dem --features terrarium --bin planner-dem -- \
+cargo run --release --locked -p obc-dem --features terrain-rgb --bin planner-dem -- \
   --dem DIR --bounds 8.37,46.765,8.46,46.83 --output terrain.mbtiles
 uv run --locked --group planner-maps python FIX overlay terrain.mbtiles
 cargo run --release --locked -p obc-trailview-features -- --osm osm.pbf \
@@ -143,7 +150,8 @@ uv run --locked --group planner-maps python FIX features features.pmtiles
 ## Pitfalls
 
 - SwiftShader times are not GPU times. Measure on a GPU.
-- A debug view draws no rock faces, but the shrubs of a face still stand where its rock would be.
+- Outside the debug views, the terrain colours each pixel once, in a full-screen pass after its nodes (`once.wgsl`). What
+  hides much ground draws before the nodes (`under`), or the ground under it is coloured for nothing.
 - A GPU lowers its clock when a frame has time to spare, so a pass measures long;
   `flight.mjs --gpu` keeps the clock high.
 - Tag a browser test that draws for minutes on SwiftShader `{ tag: '@gpu' }`: pull requests skip

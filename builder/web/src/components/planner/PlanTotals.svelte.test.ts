@@ -7,25 +7,33 @@ import PlanTotals from './PlanTotals.svelte';
 let totals: ReturnType<typeof mount> | undefined;
 afterEach(async () => { if (totals) await unmount(totals); document.body.replaceChildren(); });
 
-const line = () => [...document.querySelectorAll('dd')].map(value => value.textContent).join(' · ');
+/** The text of `element` without the parts that `skip` selects. */
+function text(element: Element, skip: string) {
+    const copy = element.cloneNode(true) as Element;
+    copy.querySelectorAll(skip).forEach(part => part.remove());
+    return copy.textContent!.replace(/\s+/g, ' ').trim();
+}
+const seen = () => [...document.querySelectorAll('.plan-totals dd')].map(value => text(value, '.visually-hidden')).join(' · ');
+const heard = () => [...document.querySelectorAll('.plan-totals .obc-fig')]
+    .map(figure => `${figure.querySelector('dt')!.textContent} ${text(figure.querySelector('dd')!, '[aria-hidden="true"]')}`).join(' · ');
 
 describe('plan totals', () => {
-    it('shows the totals as one line, and a dash for a total that is not known', async () => {
+    it('shows the totals as four figures under the name of the plan, and a dash for a total that is not known', async () => {
         totals = mount(PlanTotals, { target: document.body, props: { distance: 138.31, ascent: 4128, descent: 2351, hours: 10.13 } });
         flushSync();
-        expect(line()).toBe('138.3 km · 4128 m · 2351 m · 10 h 8 m');
-        expect(document.querySelectorAll('dd > svg[aria-hidden="true"]')).toHaveLength(4);
-        expect([...document.querySelectorAll('dt')].map(label => label.textContent)).toEqual(['Distance', 'Ascent', 'Descent', 'Riding time']);
+        expect(document.querySelector('dl')?.getAttribute('aria-label')).toBe('Whole plan');
+        expect(seen()).toBe('138.3 km · 4128 m · 2351 m · 10:08h');
+        expect(heard()).toBe('Distance 138.3 km · Ascent 4128 m · Descent 2351 m · Time moving 10 h 8 m');
         settings.units = 'mi';
         onTestFinished(() => { settings.units = 'km'; });
         flushSync();
-        expect(line()).toBe('85.9 mi · 13543 ft · 7713 ft · 10 h 8 m');
+        expect(seen()).toBe('85.9 mi · 13543 ft · 7713 ft · 10:08h');
         settings.units = 'km';
         await unmount(totals);
 
-        totals = mount(PlanTotals, { target: document.body, props: { distance: 3, ascent: null, descent: null, hours: null, walking: true } });
+        totals = mount(PlanTotals, { target: document.body, props: { distance: 3, ascent: null, descent: null, hours: null } });
         flushSync();
-        expect(line()).toBe('3.0 km · — · — · —');
-        expect(document.querySelector('dl')?.textContent).toContain('Walking time');
+        expect(seen()).toBe('3.0 km · — · — · —');
+        expect(heard()).toBe('Distance 3.0 km · Ascent unknown · Descent unknown · Time moving unknown');
     });
 });

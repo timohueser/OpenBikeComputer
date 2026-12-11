@@ -15,7 +15,7 @@ request on standard input. Their product logic belongs to `host/` and `data/`.
 | --- | --- |
 | The `obc` command | `obc` (the wrapper), `justfile` (every task), `obc-dev.sh` (the shell helpers of the recipes), `tasks.py` (the listing) |
 | Test selection | `test_plan.py` (the selector and the table of CI jobs), `testing/suites.toml` (what Cargo cannot see), `ready.py` (`obc ready`), `ci/*.sh` (the body of each CI job), `ci_aggregate.py` (the final CI gate) |
-| Guards | `check_paths.py` (pages, links, named tasks), `check_data_sources.py`, `check_obc_data_licence.py`, `check_fixture_policy.py`, `check_height_shaders.mjs` (inlined WGSL, Node 22.18+); the firmware guards are in `firmware/tools/` |
+| Guards | `check_paths.py` (pages, links, named tasks), `check_data_sources.py`, `check_obc_data_licence.py`, `check_fixture_policy.py`, `check_height_shaders.mjs` (inlined WGSL, Node 22.18+), `check_style_literals.py` (colours and curves of the web styles); the firmware guards are in `firmware/tools/` |
 | Reading GitHub | `ci_log.py` (`obc ci`), the `pr` recipe |
 | Fixtures | `fixtures.py` (see [`fixtures/README.md`](../fixtures/README.md)), `fixture_catalog.py` and `loopback_port.mjs` for the browser suites |
 | Steps of `obc data` | `step_request.py`, `step_pool.py`, `data_registry.py`; `planner_runtime.py` is the hub of the planner bake |
@@ -104,7 +104,7 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
 - `obc pr comments` holds the conversation only. Review threads on lines need the GitHub
   connector.
 - `obc clean --days` below 2 can remove Cargo units that are in use.
-- `obc data update prod` and `obc data deploy` act on production. See
+- `obc data publish prod` and `obc data deploy` act on production. See
   [`data/README.md`](../data/README.md) and [`planner/README.md`](../planner/README.md).
 - `check_paths.py` reads backticked paths in `AGENTS.md` and the READMEs. A path with two or
   more segments that starts at a real directory must exist; a build output must be ignored by

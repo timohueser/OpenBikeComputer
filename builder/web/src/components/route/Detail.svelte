@@ -1,29 +1,36 @@
 <script lang="ts">
-    import { tick, type Snippet } from 'svelte';
+    import { tick, type ComponentProps, type Snippet } from 'svelte';
     import Icon from '../../lib/ui/Icon.svelte';
+    import Menu from '../../lib/ui/Menu.svelte';
     import { ROUTES } from '../../lib/routes';
 
-    /** The frame of the Route page and the Ride page: the title row with rename, the left card and the picture side by
-     * side, and `children` under them. The frame is as high as the page: the cards take the height that the children
-     * leave, down to their least height, so a bottom card keeps its rows low in a low window. No child is a scroll box,
-     * so a menu or a panel of a bottom card is never cut. Its button styles apply only inside the frame. */
-    let { message, action, back = { label: '‹ Routes', href: ROUTES.routes }, name, nameLabel, onrename, failure, mark, tags, buttons, left, picture, children }: {
+    /** The frame of the Route page and the Ride page: the head with the key back, the title, its line and the keys, then
+     * the left card and the picture side by side, and `children` under them. The frame is as high as the page: the cards
+     * take the height that the children leave, down to their least height, so a bottom card keeps its rows low in a low
+     * window. No child is a scroll box, so a menu or a panel of a bottom card is never cut. */
+    let { message, action, back = { label: 'Routes', href: ROUTES.routes }, name, nameLabel, onrename, more = [], failure, mark, tags, meta, buttons, left, picture, children }: {
         /** Shows instead of the page, for example while the record loads. */
         message?: string;
         /** A link or a button after the message. */
         action?: Snippet;
-        /** The link back, before the title and under a message. `onclick` can take the click in place of the link. */
+        /** The key back, before the title and under a message. `onclick` can take the click in place of the link. */
         back?: { label: string; href: string; onclick?: (event: MouseEvent) => void };
         name: string;
         /** The label of the name field, such as "Route name". */
         nameLabel?: string;
-        /** Gets a new name that differs from `name`, at most 120 characters. Without it, the name has no rename button. */
+        /** Gets a new name that differs from `name`, at most 120 characters. With it, the menu "More" starts with Rename. */
         onrename?: (name: string) => void;
-        /** The error of the last action, under the title. */
+        /** The items of the menu "More", the first key at the end of the head. */
+        more?: ComponentProps<typeof Menu>['items'];
+        /** The error of the last action, under the head. */
         failure?: string;
         /** Before the name. */
         mark?: Snippet;
+        /** After the name. */
         tags?: Snippet;
+        /** The line under the name. */
+        meta?: Snippet;
+        /** The keys after "More". */
         buttons?: Snippet;
         left?: Snippet;
         picture?: Snippet;
@@ -31,6 +38,7 @@
     } = $props();
 
     let renaming = $state(false), input = $state<HTMLInputElement>();
+    const items = $derived([...onrename ? [{ label: 'Rename', run: () => void startRename() }] : [], ...more]);
 
     // A new record ends a rename; a page shows its message while the next record loads.
     $effect(() => { void [name, message]; renaming = false; });
@@ -48,36 +56,49 @@
     }
 </script>
 
-{#snippet backLink()}<a class="back" href={back.href} onclick={back.onclick}>{back.label}</a>{/snippet}
+{#snippet backKey()}<a class="obc-key back" href={back.href} onclick={back.onclick}><Icon name="back" />{back.label}</a>{/snippet}
 
-<div class="detail">
+<div class="detail" class:fill={!message && (left || picture)}>
     {#if message}
-        <p class="message">{message}</p>
-        {@render action?.()}
-        {@render backLink()}
+        <div class="body">
+            <p class="message">{message}</p>
+            {@render action?.()}
+            {@render backKey()}
+        </div>
     {:else}
         <header>
-            {@render backLink()}
+            {@render backKey()}
             <div class="title">
-                {#if renaming}
-                    <input bind:this={input} aria-label={nameLabel} value={name}
-                        onkeydown={event => { if (event.key === 'Enter') rename(); else if (event.key === 'Escape') renaming = false; }}
-                        onblur={() => renaming = false} />
-                {:else}
-                    {@render mark?.()}
-                    <h1>{name}</h1>
-                    {#if onrename}<button type="button" class="icon" aria-label="Rename" onclick={startRename}><Icon name="pencil" size={16} /></button>{/if}
-                {/if}
-                {@render tags?.()}
+                <div class="name">
+                    {#if renaming}
+                        <input bind:this={input} aria-label={nameLabel} value={name}
+                            onkeydown={event => { if (event.key === 'Enter') rename(); else if (event.key === 'Escape') renaming = false; }}
+                            onblur={() => renaming = false} />
+                    {:else}
+                        {@render mark?.()}
+                        <h1>{name}</h1>
+                    {/if}
+                    {@render tags?.()}
+                </div>
+                {#if meta}<p class="meta">{@render meta()}</p>{/if}
             </div>
-            {#if buttons}<nav class="buttons" aria-label="Actions">{@render buttons()}</nav>{/if}
+            {#if items.length || buttons}
+                <nav class="keys" aria-label="Actions">
+                    {#if items.length}<Menu label="More" icon="more" buttonClass="obc-key obc-square" {items} />{/if}
+                    {@render buttons?.()}
+                </nav>
+            {/if}
         </header>
-        {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
-        <div class="cards">
-            {@render left?.()}
-            {@render picture?.()}
+        <div class="body">
+            {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
+            {#if left || picture}
+                <div class="cards">
+                    {@render left?.()}
+                    {@render picture?.()}
+                </div>
+            {/if}
+            {@render children?.()}
         </div>
-        {@render children?.()}
     {/if}
 </div>
 
@@ -85,29 +106,43 @@
     .detail {
         display: flex;
         flex-direction: column;
-        gap: 12px;
-        height: 100%;
-        padding: 14px 20px 18px;
+        min-height: 100%;
+        background: var(--panel);
     }
-    .message {
-        margin: 32px 0 8px;
+    .fill {
+        height: 100%;
+    }
+    .fill .body {
+        min-height: 0;
     }
     header {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 10px 20px;
+        gap: 10px 16px;
+        padding: 14px 24px;
+        border-bottom: 1px solid var(--line);
+        background: var(--parchment);
     }
-    .back {
-        color: var(--ink-soft);
-        text-decoration: none;
-    }
-    .back:hover {
-        color: var(--ink);
-    }
-    .title {
+    .body {
         display: flex;
         flex: 1;
+        flex-direction: column;
+        gap: 14px;
+        padding: 22px 24px 30px;
+    }
+    .message {
+        margin: 10px 0 0;
+    }
+    .body > .back {
+        align-self: flex-start;
+    }
+    .title {
+        flex: 1;
+        min-width: 0;
+    }
+    .name {
+        display: flex;
         align-items: center;
         gap: 10px;
         min-width: 0;
@@ -115,77 +150,42 @@
     h1 {
         overflow: hidden;
         margin: 0;
-        font: 700 25px/1.2 var(--sans);
+        font: 800 26px/1.15 var(--sans);
+        letter-spacing: -.01em;
         text-overflow: ellipsis;
         white-space: nowrap;
     }
     /* The name stays where the title was, in the same letters. */
-    .title input {
+    .name input {
         width: min(480px, 100%);
         margin: -1px 0 -1px -7px;
         padding: 0 6px;
         border: 1px solid var(--line-strong);
-        border-radius: 6px;
+        border-radius: var(--radius-control);
         background: var(--panel);
         color: var(--ink);
-        font: 700 25px/1.2 var(--sans);
+        font: 800 26px/1.15 var(--sans);
+        letter-spacing: -.01em;
     }
-    .icon {
-        display: grid;
-        flex: none;
-        place-items: center;
-        width: 30px;
-        height: 30px;
-        padding: 0;
-        border: 0;
-        border-radius: 6px;
-        background: none;
-        color: var(--ink-soft);
-    }
-    .icon:hover {
-        background: var(--parchment-2);
-        color: var(--ink);
-    }
-    .title :global(.tag) {
-        flex: none;
-        padding: 2px 8px;
-        border-radius: 4px;
-        background: var(--parchment-2);
-        color: var(--ink-soft);
-        font-size: 12px;
-    }
-    .title :global(.plain) {
+    .name :global(.plain) {
         flex: none;
         color: var(--ink-soft);
         font-size: 15px;
     }
-    .buttons {
+    .meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px;
+        margin: 2px 0 0;
+        color: var(--ink-soft);
+        font-size: 14px;
+    }
+    .keys {
         display: flex;
         flex-wrap: wrap;
         gap: 8px;
-    }
-    .detail :global(.button) {
-        display: inline-flex;
-        align-items: center;
-        padding: 6px 12px;
-        border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
-        color: var(--ink);
-        text-decoration: none;
-        white-space: nowrap;
-    }
-    .detail :global(.button:hover) {
-        background: var(--parchment-2);
-    }
-    .detail :global(.primary), .detail :global(.primary:hover) {
-        border-color: var(--rust);
-        background: var(--rust);
-        color: var(--cream);
-    }
-    .detail :global(.danger) {
-        border-color: var(--coral);
-        color: var(--coral);
+        margin-left: auto;
     }
     .failure {
         margin: 0;
@@ -200,18 +200,27 @@
         min-height: 160px;
     }
     @media (max-width: 760px) {
-        .detail {
-            height: auto;
+        header {
             padding: 12px 16px;
         }
-        header .back, .title {
+        .fill {
+            height: auto;
+        }
+        /* The key back, the title and its line under it, then the other keys, on as many lines as they need. */
+        .title, .keys {
             flex-basis: 100%;
         }
-        h1, .title input {
+        .keys {
+            margin-left: 0;
+        }
+        h1, .name input {
             font-size: 21px;
         }
         h1 {
             white-space: normal;
+        }
+        .body {
+            padding: 16px 16px 24px;
         }
         .cards {
             grid-template-columns: 1fr;

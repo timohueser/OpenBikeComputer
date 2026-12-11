@@ -105,7 +105,7 @@
         gap: 0;
         overflow: hidden;
         border-radius: 3px;
-        background: var(--parchment-2);
+        background: var(--tan-2);
     }
     .thin .cell {
         border: 0;

@@ -19,8 +19,8 @@ use serde::{Deserialize, Serialize};
 use crate::engine::runs::Run;
 use crate::engine::LayerFile;
 use crate::fetch::http::Http;
-use crate::product::{Inputs, RequestKey, Wanted};
-use crate::sources::{FetchKind, Refresh, Source};
+use crate::product::{Inputs, Wanted};
+use crate::sources::{FetchKind, Source};
 use crate::store::{hash_file, sha256_hex, FileRecord, Snapshot, Store};
 use crate::target::{Condition, Target};
 
@@ -977,16 +977,16 @@ pub(crate) fn journaled(store: &Store, id: &str, version: &str) -> (Vec<LayerFil
     (files.into_values().collect(), reused)
 }
 
-/// Give `inputs` the version of each prepared source of `read`, the fetches that the steps read, in
-/// the format of its producer: the serving version of a `manual` source, else the newest version
-/// of its home in the archive roots `roots`. A source without one is due, and the listing blocks it.
+/// Give `inputs` the version of each prepared source in the format of its producer: the newest
+/// version of its home in the archive roots `roots`, or the serving version when that is newer. A
+/// source without one is [`Inputs::unprepared`], and the listing blocks the layers that read it.
+/// Each gets its version before a listing, which can stop at a fetch before the step that reads it.
 pub(crate) fn resolve(
     roots: &[PathBuf],
-    (sources, read, producers): (&[Source], &BTreeSet<RequestKey>, &[&dyn Prepared]),
+    (sources, producers): (&[Source], &[&dyn Prepared]),
     inputs: &mut Inputs,
 ) -> Result<(), String> {
-    let prepared = sources.iter().filter(|source| source.fetch.kind == FetchKind::Prepared);
-    for source in prepared.filter(|source| read.iter().any(|(id, _)| *id == source.id)) {
+    for source in sources.iter().filter(|source| source.fetch.kind == FetchKind::Prepared) {
         let key = (source.id.clone(), Vec::new());
         let serving = inputs.serving.get(&key).cloned();
         let format = producer(producers, &source.id).map(|producer| producer.format());
@@ -1009,10 +1009,7 @@ pub(crate) fn resolve(
         let serving = serving.filter(|serving| listed.iter().find(|entry| pinned(entry) == *serving).is_none_or(fits));
         let newest = listed.iter().filter(|entry| fits(entry)).max_by_key(|entry| order(&entry.version)).map(pinned);
         let place = |pinned: &String| unpin(pinned).and_then(|(version, _)| order(version));
-        let manual = source.refresh == Refresh::Manual && inputs.serving.contains_key(&key);
         let chosen = match (newest, serving) {
-            // A `manual` source keeps its serving version, unless that is of another format.
-            (_, serving) if manual => serving,
             (Some(newest), Some(serving)) if place(&serving) > place(&newest) => Some(serving),
             (newest, serving) => newest.or(serving),
         };
@@ -1021,7 +1018,7 @@ pub(crate) fn resolve(
                 inputs.resolved.insert(key, version);
             }
             None => {
-                inputs.due.insert(key);
+                inputs.unprepared.insert(key);
             }
         }
     }

@@ -1,3 +1,4 @@
+use obc_dem::planner::{Recent, Terrain};
 use planner_router::model::{Point, NO_ELEVATION};
 
 /// The side of a fine cell, in microdegrees: the terrain visits the roads by cell, so that it keeps
@@ -10,15 +11,51 @@ pub(crate) fn cell(point: Point) -> (i32, i32) {
 }
 
 /// The ground height at a point, or `None` where it is unknown.
-pub type Height<'a> = &'a mut dyn FnMut(Point) -> Result<Option<f64>, String>;
+pub type Height<'a> = Box<dyn FnMut(Point) -> Result<Option<f64>, String> + 'a>;
+
+/// Makes a `Height` for each task of the sampling, which runs on all cores.
+pub type Heights<'f, 'a> = &'f (dyn Fn() -> Height<'a> + Sync);
+
+/// The heights of `terrain`. The `Height` of a task keeps the tiles that it read last.
+pub fn heights<'a>(terrain: &'a Terrain) -> impl Fn() -> Height<'a> + Sync {
+    move || {
+        let mut recent = Recent::default();
+        Box::new(move |point: Point| terrain.height(point.lat, point.lon, &mut recent))
+    }
+}
 
 /// The warning of a package with terrain.
 pub const WARNING: &str = "Terrain estimates use samples at most 20 m apart and a 20 m filter radius. Bridge and tunnel heights interpolate their endpoints.";
 
 /// Resamples one road `shape` to points at most 20 m apart and writes them with their heights into
 /// `out`, which has `resampled_len(shape)` points. A missing sample stays unknown. Returns the
-/// ascent and the descent in metres.
-pub fn sample(shape: &[Point], structure: bool, height: Height, out: &mut [Point]) -> Result<(u32, u32), String> {
+/// ascent and the descent in metres. It samples the smaller of `shape` and its reverse, by
+/// (latitude, longitude): the reverse of a shape gets the same points in reverse order and the
+/// ascent and descent swapped, also where the rounding of the interpolation depends on its
+/// direction.
+pub fn sample(
+    shape: &[Point],
+    structure: bool,
+    height: impl FnMut(Point) -> Result<Option<f64>, String>,
+    out: &mut [Point],
+) -> Result<(u32, u32), String> {
+    let position = |p: &Point| (p.lat, p.lon);
+    if !shape.iter().rev().map(position).lt(shape.iter().map(position)) {
+        return sample_along(shape, structure, height, out);
+    }
+    let reverse: Vec<Point> = shape.iter().rev().copied().collect();
+    let (ascent, descent) = sample_along(&reverse, structure, height, out)?;
+    out.reverse();
+    Ok((descent, ascent))
+}
+
+/// `sample` in the direction of `shape`.
+fn sample_along(
+    shape: &[Point],
+    structure: bool,
+    mut height: impl FnMut(Point) -> Result<Option<f64>, String>,
+    out: &mut [Point],
+) -> Result<(u32, u32), String> {
     if shape.len() < 2 {
         return Err("Terrain requires a road with at least two points".into());
     }
@@ -104,4 +141,29 @@ pub fn resampled_len(shape: &[Point]) -> usize {
 /// The pieces of 20 m at most between two shape points.
 fn pieces(a: Point, b: Point) -> usize {
     (a.distance(b) / 20.0).ceil().max(1.0) as usize
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_reverse_of_a_shape_gets_the_same_points() {
+        // At the prime meridian, points 3 and 7 of the 10 pieces of this road round to another
+        // longitude when they are interpolated from the other end.
+        let point = |lat, lon| Point { lat, lon, elevation: NO_ELEVATION };
+        let forward = [point(51_477_113, -711), point(51_475_760, 734)];
+        let backward = [forward[1], forward[0]];
+        let sampled = |shape: &[Point]| {
+            let mut points = vec![Point::default(); resampled_len(shape)];
+            let height = |p: Point| Ok(Some(20.0 + f64::from(p.lon) / 7.0));
+            let climb = sample(shape, false, height, &mut points).unwrap();
+            (points, climb)
+        };
+        let ((points, (ascent, descent)), (mut reversed, climb)) = (sampled(&forward), sampled(&backward));
+        reversed.reverse();
+        assert_eq!(points.len(), 11);
+        assert_eq!(reversed, points);
+        assert_eq!(climb, (descent, ascent));
+    }
 }

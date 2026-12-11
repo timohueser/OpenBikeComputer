@@ -14,7 +14,7 @@ ROUTING = ("routing/package.json", "routing/directory.bin")
 
 
 def compose(indexes, options):
-    files, release, cells, _ = index.compose(indexes, options)
+    files, release, cells = index.compose(indexes, options)
     shared = {name: name for name in indexes["assets"]["files"]}
     shared.update(indexes["fonts"]["aliases"])
     shared.update({name: name for name in ROUTING})
@@ -40,12 +40,12 @@ def compose(indexes, options):
 def selected(packs, box):
     """The names of the packs that `selected` of planner_map_archive takes for `box`. Each zoom of a
     kind visits the smaller of the tiles of its window and its packs, so a large grid stays fast."""
-    for (kind, z), tiles in packs.items():
-        window = archive.tile_window(box, z, int(kind == "terrain"))
+    for (_, z), tiles in packs.items():
+        window = archive.tile_window(box, z)
         if (window[2] - window[0]) * (window[3] - window[1]) < len(tiles):
-            yield from (tiles[tile] for tile in archive.window_tiles(z, window) if tile in tiles)
+            yield from (tiles[tile] for tile in archive.window_tiles(window) if tile in tiles)
         else:
-            yield from (name for (x, y), name in tiles.items() if archive.inside(x, y, z, window))
+            yield from (name for (x, y), name in tiles.items() if archive.inside(x, y, window))
 
 
 def step(request):

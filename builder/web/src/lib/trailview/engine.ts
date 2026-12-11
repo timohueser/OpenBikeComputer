@@ -36,7 +36,6 @@ import { TREE_REACH_M, TreeModels, type Reach } from './vegetation/tree-models';
 import { Plants } from './vegetation/plants';
 import { Rows } from './vegetation/rows';
 import { Dressing } from './dressing/dressing';
-import { RockFaces } from './rockface/rockface';
 import { KindPoints } from './structures/kind-points';
 import { LightPools } from './structures/light-pools';
 import { aboutEye, LIFT_M, nearestRoute, onImage, onScreen } from './route/pick';
@@ -48,7 +47,7 @@ import { BUDGETS, type Budget, type Tier } from './budget';
 import type { StillPoints } from './still';
 import { DEBUG_VIEWS, TIME_ZONE, type View } from './view';
 
-const PASSES = ['terrain', 'ground', 'strokes', 'stamp', 'houses', 'vegetation', 'casters', 'shadow', 'far-casters', 'far-shadow', 'mips', 'resolve', 'pieces', 'faces'];
+const PASSES = ['terrain', 'ground', 'strokes', 'stamp', 'houses', 'vegetation', 'casters', 'shadow', 'far-casters', 'far-shadow', 'mips', 'resolve', 'pieces', 'under', 'seen', 'mark', 'once'];
 /** Metres to a view that is at another place. */
 const NEW_PLACE = 1000;
 /** A step of the footing this small no longer moves the view about the eye: `eyeReady` counts it as settled. */
@@ -144,7 +143,6 @@ export class TrailView {
     private readonly kindPoints: KindPoints;
     private readonly lightPools = new LightPools();
     private readonly dressing: Dressing;
-    private readonly rockFaces: RockFaces;
     private readonly route = new Route();
     private readonly sky = new Sky();
     private readonly shadow = new Shadow();
@@ -220,7 +218,6 @@ export class TrailView {
         this.rows = new Rows(config, this.groundLook.rules, this.trees, this.plants, this.instances, MODELS);
         this.kindPoints = new KindPoints(this.instances, this.models);
         this.dressing = new Dressing(this.groundLook.rules, this.instances, this.models);
-        this.rockFaces = new RockFaces(this.instances);
         // A still has a size of its own and no input: the controls listen for keys on the whole window.
         if (output) return;
         this.controls = new Controls(canvas, {
@@ -780,10 +777,7 @@ export class TrailView {
             ? { ...this.lastFrame, moved: [eye.east - this.lastFrame.eye[0], eye.north - this.lastFrame.eye[1], eye.z - this.lastFrame.eye[2]] as [number, number, number] } : undefined;
         // The instances keep their lists while the camera and the content rest, once a frame culled them by a depth of the same view.
         const pixels = targets.viewport(this.scale)[1], placing = !!(eye && group && step) && (moved || changed || this.unrest || this.instances.due(pixels));
-        const unrested = this.unrest;
         if (placing) this.unrest = moved || changed || !last;
-        // The first frame at rest finds the rock faces anew, as it places the instances anew.
-        if (placing && unrested && !this.unrest) this.rockFaces.rest();
         const placed = this.vegetation(encoder, placing ? pixels : 0, last, () => times.writes('vegetation'));
         const cast = cascade >= 0 && step && eye && group && lights ? this.cast(encoder, group, eye, cascade, lights.key) : () => {};
         if (!eye || !group) {
@@ -797,18 +791,31 @@ export class TrailView {
         } else if (step) {
             // The frame at the render scale in the top left of the targets; a still view that has all its frames draws none.
             const owned = this.extras.debug === 'owned';
-            // A debug view shows the terrain's own mesh: the rock faces would cover it.
-            const faced = this.extras.debug === 'off' && this.rockFaces.shape(gpu, encoder, targets, [width, height], times);
-            const pass = encoder.beginRenderPass({
-                colorAttachments: [{ view: targets.scene!.createView(), loadOp: 'clear', storeOp: 'store', clearValue: this.extras.debug === 'cracks' ? RED : [0, 0, 0, 1] }],
-                depthStencilAttachment: { view: targets.depth!.createView(), depthClearValue: 0, depthLoadOp: faced ? 'load' : 'clear', depthStoreOp: 'store' },
-                timestampWrites: times.writes('terrain'),
-            });
-            pass.setViewport(0, 0, width, height, 0, 1);
+            // The terrain is coloured once per pixel (terrain.once): what draws before the terrain has a pass of its own, the
+            // terrain its passes, and the frame's pass goes on from them. A debug view, and the frames before the pipelines
+            // of `once` compile, colour the terrain with its mesh's own pixel shader.
+            const once = this.extras.debug === 'off' && this.terrain.sees;
+            const begin = (first: boolean, label: string) => {
+                const pass = encoder.beginRenderPass({
+                    colorAttachments: [{ view: targets.scene!.createView(), loadOp: first ? 'clear' : 'load', storeOp: 'store', clearValue: this.extras.debug === 'cracks' ? RED : [0, 0, 0, 1] }],
+                    depthStencilAttachment: { view: targets.depth!.createView(), depthClearValue: 0, depthLoadOp: first ? 'clear' : 'load', depthStoreOp: 'store' },
+                    timestampWrites: times.writes(label),
+                });
+                pass.setViewport(0, 0, width, height, 0, 1);
+                return pass;
+            };
+            let pass = begin(true, once ? 'under' : 'terrain');
             // Before the terrain: the ground that the trees hide fails the depth test. The owned view draws the meshes and the terrain only.
-            if (faced) this.rockFaces.draw(pass, group);
             if (!owned) this.instances.draw(pass, group);
-            this.terrain.draw(pass, group, owned);
+            if (once) {
+                this.terrain.draw(pass, group, owned, 'under');
+                pass.end();
+                this.terrain.once(encoder, targets, [width, height], group, name => times.writes(name));
+                pass = begin(false, 'terrain');
+                this.terrain.draw(pass, group, owned, 'over');
+            } else {
+                this.terrain.draw(pass, group, owned);
+            }
             if (!owned) this.houses.draw(pass, group);
             if (this.extras.debug !== 'cracks' && !owned) this.sky.draw(pass, group);
             // After the sky, which draws where nothing did: the route and its pins write no depth.

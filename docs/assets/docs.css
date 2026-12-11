@@ -1,5 +1,6 @@
-/* Reading pages share the palette of the web app and the typography of the landing page. */
+/* Reading pages share the tokens and the parts of the web app. */
 @import "./theme.css";
+@import "./parts.css";
 @import "./site-header.css";
 
 :root {
@@ -58,12 +59,12 @@ body:not(.has-toc) .layout { grid-template-columns: var(--sidebar-w) minmax(0, 1
 .nav-list li { margin: 1px 0; }
 .nav-list a {
   display: flex; align-items: center; gap: 7px;
-  padding: 8px 11px; border-radius: 6px;
+  padding: 8px 11px; border-radius: var(--radius-control);
   color: var(--ink-soft); text-decoration: none;
 }
-.nav-list a:hover { background: var(--parchment-2); color: var(--ink); }
+.nav-list a:hover { background: var(--tan-1); color: var(--ink); }
 .nav-list a.active {
-  background: var(--parchment-2); color: var(--forest-deep); font-weight: 600;
+  background: var(--tan-1); color: var(--forest-deep); font-weight: 600;
 }
 .nav-list .soon {
   font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.06em; text-transform: uppercase;
@@ -99,7 +100,7 @@ body:not(.has-toc) .layout { grid-template-columns: var(--sidebar-w) minmax(0, 1
 /* heading anchors */
 .anchor {
   margin-left: 10px; color: var(--ink-faint); text-decoration: none; font-weight: 400;
-  opacity: 0; transition: opacity .12s ease; font-family: var(--mono); font-size: 0.7em;
+  opacity: 0; transition: opacity var(--tint) var(--arrive); font-family: var(--mono); font-size: 0.7em;
 }
 .prose h2:hover .anchor, .prose h3:hover .anchor, .anchor:focus-visible { opacity: 1; }
 
@@ -107,11 +108,11 @@ body:not(.has-toc) .layout { grid-template-columns: var(--sidebar-w) minmax(0, 1
 .prose code {
   font-family: var(--mono); font-size: 0.86em;
   background: var(--parchment-2); color: var(--forest-deep);
-  padding: 1.5px 5px; border-radius: 5px;
+  padding: 1.5px 5px; border-radius: var(--radius-control);
 }
 .prose pre.code {
   background: var(--panel); color: var(--ink);
-  border: 1px solid var(--line-strong); border-radius: 8px;
+  border: 1px solid var(--line); border-radius: var(--radius-frame);
   padding: 16px 18px; overflow-x: auto; margin: 20px 0;
 }
 .prose pre.code code { background: none; color: inherit; padding: 0; font-size: 13.5px; line-height: 1.62; }
@@ -129,7 +130,7 @@ body:not(.has-toc) .layout { grid-template-columns: var(--sidebar-w) minmax(0, 1
 .callout {
   margin: 22px 0; padding: 14px 18px;
   background: var(--panel); border: 1px solid var(--line);
-  border-left: 1px solid var(--amber); border-radius: 10px;
+  border-left: 1px solid var(--amber); border-radius: var(--radius-frame);
   color: var(--ink-soft); font-size: 15.5px;
 }
 .callout p { margin: 6px 0; }
@@ -140,7 +141,7 @@ body:not(.has-toc) .layout { grid-template-columns: var(--sidebar-w) minmax(0, 1
 .copy-notice {
   margin: 0 0 26px; padding: 11px 15px;
   background: var(--parchment-2); border: 1px solid var(--line);
-  border-left: 1px solid var(--coral); border-radius: 10px;
+  border-left: 1px solid var(--coral); border-radius: var(--radius-frame);
   color: var(--ink-soft); font-size: 14px;
 }
 .copy-notice strong { color: var(--ink); }
@@ -154,7 +155,7 @@ body:not(.has-toc) .layout { grid-template-columns: var(--sidebar-w) minmax(0, 1
   font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--ink-faint); border-bottom: 1.5px solid var(--line-strong); white-space: nowrap;
 }
-.prose tbody tr:hover { background: var(--parchment-2); }
+.prose tbody tr:hover { background: var(--tan-1); }
 .prose td code { white-space: nowrap; }
 /* The registry tables scroll on a phone: narrower, their text columns wrap to a word per line. */
 .prose .sources-table table { min-width: 880px; }
@@ -180,15 +181,18 @@ figure.fig {
   margin: 30px 0; padding: 16px 16px 14px;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius-frame);
 }
 figure.fig svg { display: block; width: 100%; height: auto; }
 .diagram-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
-.diagram-scroll svg { min-width: var(--diagram-width, 720px); }
-.diagram-scroll:focus-visible { outline: 2px solid var(--forest); outline-offset: 4px; }
-.diagram-hint { margin-top: 8px; color: var(--ink-soft); font-size: 12px; }
-@media (min-width: 821px) {
-  .diagram-hint { display: none; }
+.diagram-scroll:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.diagram-hint { display: none; margin-top: 8px; color: var(--ink-soft); font-size: 12px; }
+/* A diagram fits its card. In a card too narrow to read it, it keeps its drawn width and scrolls.
+   The card decides, not the window: the column is narrower with the contents list beside it. */
+figure.fig { container-type: inline-size; }
+@container (max-width: 600px) {
+  .diagram-scroll svg { min-width: var(--diagram-width, 720px); }
+  .diagram-hint { display: block; }
 }
 figure.fig figcaption {
   margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line);
@@ -231,31 +235,31 @@ figure.fig figcaption b, figure.fig figcaption strong { font-style: normal; colo
 }
 .toc ul { list-style: none; margin: 0; padding: 0; }
 .toc li a {
-  display: block; padding: 4px 10px 4px 14px; border-radius: 6px;
+  display: block; padding: 4px 10px 4px 14px; border-radius: var(--radius-control);
   color: var(--ink-faint); text-decoration: none;
 }
 .toc li.lvl3 a { padding-left: 26px; font-size: 12.5px; }
 .toc li a:hover { color: var(--ink); }
-.toc li a.active { color: var(--forest-deep); background: var(--parchment-2); font-weight: 600; }
+.toc li a.active { color: var(--forest-deep); background: var(--tan-1); font-weight: 600; }
 
 /* ----------------------------------------------------------------- doc footer */
 .doc-foot {
   max-width: var(--content-max); margin: 0 auto; padding: 30px 0 60px;
   display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 16px;
-  border-top: 1px solid var(--line); margin-top: 40px;
-  font-size: 14px;
+  border-top: 1px solid var(--line-strong); margin-top: 40px;
+  color: var(--ink-faint); font-size: 15px;
 }
 .doc-foot .edit { color: var(--forest); text-decoration: none; font-weight: 600; }
 .doc-foot .edit:hover { color: var(--forest-deep); }
-.doc-foot .foot-legal { display: flex; gap: 18px; }
-.doc-foot .foot-legal a { color: var(--ink-soft); text-decoration: none; }
+.doc-foot .foot-legal { display: flex; gap: 8px 22px; }
+.doc-foot .foot-legal a { color: inherit; text-decoration: none; }
 .doc-foot .foot-legal a:hover { color: var(--ink); text-decoration: underline; }
 .doc-foot .foot-trail { font-family: var(--serif); font-style: italic; color: var(--ink-faint); }
 /* The OSM credit takes its own line under the three-item row — it is a licence notice, not
    navigation, and it must not compete with the Impressum pair for the same horizontal space. */
-.doc-foot .foot-credit { flex-basis: 100%; font-size: 13px; color: var(--ink-faint); }
-.doc-foot .foot-credit a { color: var(--ink-soft); text-decoration: none; }
-.doc-foot .foot-credit a:hover { color: var(--ink); text-decoration: underline; }
+.doc-foot .foot-credit { flex-basis: 100%; font-size: 13px; line-height: 1.5; }
+.doc-foot .foot-credit a { color: inherit; text-decoration: underline; text-decoration-color: var(--rust); text-underline-offset: 3px; }
+.doc-foot .foot-credit a:hover { color: var(--ink); }
 
 /* Postal addresses on the legal pages. A browser italicises <address> by default, but a
    ladungsfähige Anschrift is not emphasis — it's a block that has to read as an address. */
@@ -269,10 +273,10 @@ figure.fig figcaption b, figure.fig figcaption strong { font-style: normal; colo
 .card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin: 26px 0; }
 .doc-card {
   display: block; padding: 18px 18px 16px; background: var(--panel);
-  border: 1px solid var(--line); border-radius: 12px; text-decoration: none; color: var(--ink);
-  transition: transform .1s ease, box-shadow .15s ease, border-color .15s ease;
+  border: 1px solid var(--line); border-radius: var(--radius-frame); text-decoration: none; color: var(--ink);
+  transition: border-color var(--tint) var(--arrive);
 }
-.doc-card:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba(36, 51, 28, 0.1); border-color: var(--line-strong); }
+.doc-card:hover { border-color: var(--line-strong); }
 .doc-card .dc-tag { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--coral); }
 .doc-card h3 { font-family: var(--serif); margin: 6px 0 6px; font-size: 19px; }
 .doc-card p { margin: 0; font-size: 14.5px; color: var(--ink-soft); line-height: 1.5; }
@@ -290,28 +294,26 @@ figure.fig figcaption b, figure.fig figcaption strong { font-style: normal; colo
 }
 @media (max-width: 820px) {
   body:has(.docs-chapters) { --head-h: 100px; }
-  .docs-chapters { display: block; position: sticky; top: 56px; z-index: 19; height: 44px; padding: 0 16px; background: var(--parchment); border-bottom: 1px solid var(--line); }
-  .nav-toggle { min-height: 44px; padding: 0; color: var(--ink); background: transparent; border: 0; font: 400 14px var(--sans); cursor: pointer; }
-  .nav-toggle:hover { text-decoration: underline; }
+  .docs-chapters { display: flex; align-items: center; position: sticky; top: 56px; z-index: 19; height: 44px; padding: 0 16px; background: var(--parchment); border-bottom: 1px solid var(--line); }
+  .nav-toggle { margin-left: -6px; }
   .layout { grid-template-columns: minmax(0, 1fr) !important; }
   .sidebar {
     position: fixed; top: var(--head-h); left: 0; z-index: 18;
     width: min(320px, 84vw); height: calc(100dvh - var(--head-h));
-    background: var(--parchment); border-right: 1px solid var(--line-strong);
-    transform: translateX(-102%); transition: transform .2s ease;
-    box-shadow: 6px 0 26px rgba(36, 51, 28, 0.12);
+    background: var(--parchment); border-right: 1.5px solid var(--ink);
+    transform: translateX(-102%); transition: transform var(--open-out) var(--arrive);
   }
-  .sidebar.open { transform: translateX(0); }
+  .sidebar.open { transform: translateX(0); transition-duration: var(--open); }
   .content { padding: 0 22px; }
   .prose { padding-top: 28px; }
 }
 
-:focus-visible { outline: 2px solid var(--forest); outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 ::selection { background: var(--amber); color: var(--on-amber); }
-.skip-link { position: fixed; left: 16px; top: -80px; z-index: 30; padding: 10px 16px; background: var(--amber); color: var(--on-amber); border-radius: 6px; }
+.skip-link { position: fixed; left: 16px; top: -80px; z-index: 30; padding: 10px 16px; background: var(--amber); color: var(--on-amber); border-radius: var(--radius-control); }
 .skip-link:focus { top: 8px; }
 #main:focus { outline: none; }
-.toc-mobile { display: none; margin-top: 24px; padding: 10px 14px; background: var(--parchment-2); border-radius: 6px; }
+.toc-mobile { display: none; margin-top: 24px; padding: 10px 14px; background: var(--parchment-2); border-radius: var(--radius-frame); }
 .toc-mobile summary { cursor: pointer; font-weight: 600; }
 .toc-mobile ul { list-style: none; padding: 0; margin: 8px 0 0; }
 .toc-mobile a { display: block; padding: 6px 0; }

@@ -1,0 +1,75 @@
+(footprint "USB_Flex_Solder_4_Flex"
+	(version 20241229)
+	(generator "pcbnew")
+	(layer "F.Cu")
+	(descr "Flex end of the four-net solder overlap: 0.95mm long lands on both faces, one 0.3mm plated hole per land for solder from the open face; one cover-layer window per face. Pin 1 VBUS, 2 D+, 3 D-, 4 GND.")
+	(attr through_hole exclude_from_pos_files exclude_from_bom allow_soldermask_bridges)
+	(fp_text reference "REF**"
+		(at 0 -3.2)
+		(layer "F.Fab")
+		(effects
+			(font
+				(size 0.6 0.6)
+				(thickness 0.1)
+			)
+		)
+	)
+	(fp_text value "USB_Flex_Solder_4_Flex"
+		(at 0 3.2)
+		(layer "F.Fab")
+		(effects
+			(font
+				(size 0.6 0.6)
+				(thickness 0.1)
+			)
+		)
+	)
+	(pad "1" thru_hole rect
+		(at 0 -1.35)
+		(size 0.95 0.6)
+		(drill 0.3)
+		(layers "*.Cu")
+		(remove_unused_layers no)
+	)
+	(pad "2" thru_hole rect
+		(at 0 -0.45)
+		(size 0.95 0.6)
+		(drill 0.3)
+		(layers "*.Cu")
+		(remove_unused_layers no)
+	)
+	(pad "3" thru_hole rect
+		(at 0 0.45)
+		(size 0.95 0.6)
+		(drill 0.3)
+		(layers "*.Cu")
+		(remove_unused_layers no)
+	)
+	(pad "4" thru_hole rect
+		(at 0 1.35)
+		(size 0.95 0.6)
+		(drill 0.3)
+		(layers "*.Cu")
+		(remove_unused_layers no)
+	)
+	(fp_rect
+		(start -0.625 -1.8)
+		(end 0.625 1.8)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(fill solid)
+		(layer "F.Mask")
+	)
+	(fp_rect
+		(start -0.625 -1.8)
+		(end 0.625 1.8)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(fill solid)
+		(layer "B.Mask")
+	)
+)

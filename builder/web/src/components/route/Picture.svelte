@@ -15,8 +15,8 @@
      * the map is small in a corner; a click on the small one swaps them, and only the large one shows the pins and the
      * places. An open place makes the small map large, and a click on the small cover closes the place. The pointer is
      * a share of the summary line from 0 to 1, so the cover and the map mark the same place. A signed route brings its own
-     * cover, and the picture reads no library. */
-    let { library, id, signed, summary, ride = false, pins = [], photos = [], onphoto, mark, onpoint, part, lit,
+     * cover, and the picture reads no library. With `map`, the map takes the large place first. */
+    let { library, id, signed, summary, ride = false, map = false, pins = [], photos = [], onphoto, mark, onpoint, part, lit,
         routePlaces = [], litPlaces = $bindable([]), openPlaceId = $bindable(null) }: {
         library?: Library;
         /** The id of a route or the key of a ride. */
@@ -26,6 +26,7 @@
         signed?: { cover?: { bitmap: ImageBitmap; points: CoverPoints; summary: Summary; credits: string[] }; colour: string; credits: string[] };
         summary: Summary;
         ride?: boolean;
+        map?: boolean;
         pins?: { share: number; label: string; number?: number }[];
         /** The photos of a ride at shares of the summary line: marks on the cover and on the map, where the pins show. */
         photos?: { id: string; url: string; share: number }[];
@@ -45,8 +46,8 @@
     const covered = $derived(signed ? !!signed.cover : !!cover?.image);
     // The small map draws the basemap too. A cover made before its credits were kept has the credits of the release.
     const credits = $derived(creditsWith(signed ? [...signed.cover?.credits ?? [], ...signed.credits] : cover?.credits ?? []));
-    // A cover takes the large place, unless the rider swapped by hand.
-    const mapLarge = $derived(!covered || swapped);
+    // A cover takes the large place, or with `map` the map, unless the rider swapped by hand.
+    const mapLarge = $derived(!covered || swapped !== map);
     /** The least width of the map beside the cover, and the gap between the cards of the page. */
     const MAP_PX = 260, GAP_PX = 14;
     let width = $state(0), height = $state(0);
@@ -60,7 +61,7 @@
     let small = $state<[number, number]>([0, 0]);
     const corner = $derived<[number, number]>(covered && !side && mapLarge ? [small[0] + 12, small[1] + 12] : [0, 0]);
 
-    $effect(() => { if (openPlaceId && !mapShown) swapped = true; });
+    $effect(() => { if (openPlaceId && !mapShown) swapped = !map; });
 
     // The cover takes metres along its own line: a signed cover has the line of its record.
     const length = $derived(signed?.cover?.summary.lengthM ?? summary.lengthM);
@@ -97,13 +98,13 @@
                 {:else if library && id !== undefined}
                     <Cover {library} {id} place="page" pins={coverPins} photos={side || !mapLarge ? photos : []} {onphoto} mark={coverMark} part={coverPart} onpoint={point} />
                 {/if}
-                {#if !side && mapLarge}<button type="button" class="swap" aria-label="Show the picture large" onclick={() => { swapped = false; openPlaceId = null; }}></button>{/if}
+                {#if !side && mapLarge}<button type="button" class="swap" aria-label="Show the picture large" onclick={() => { swapped = map; openPlaceId = null; }}></button>{/if}
             </div>
         {/if}
         <div class="slot map">
             <RouteMap {summary} {ride} pins={mapShown ? pins : []} photos={mapShown ? photos : []} {onphoto} {mark} {onpoint} fitTo={part} {lit}
                 routePlaces={mapShown ? routePlaces : []} bind:litPlaces bind:openPlaceId {corner} />
-            {#if !side && !mapLarge}<button type="button" class="swap" aria-label="Show the map large" onclick={() => swapped = true}></button>{/if}
+            {#if !side && !mapLarge}<button type="button" class="swap" aria-label="Show the map large" onclick={() => swapped = !map}></button>{/if}
         </div>
         <!-- The map has the credit of the base map behind its own button; this button has the rest, such as the terrain. -->
         <!-- On a phone it can stand over a link of the popup of a place. -->
@@ -131,7 +132,7 @@
         box-sizing: border-box;
         overflow: hidden;
         border: 1px solid var(--line);
-        border-radius: 10px;
+        border-radius: var(--radius-frame);
         background: var(--parchment);
     }
     .side .cover {
@@ -145,9 +146,7 @@
         z-index: 2;
         width: 180px;
         height: 110px;
-        border: 3px solid var(--panel);
-        border-radius: 8px;
-        box-shadow: 0 4px 14px rgb(28 27 20 / 0.25);
+        border: 1.5px solid var(--ink);
     }
     /* The attribution shows with the map in the large place. */
     .picture:not(.map-large, .side) .map :global(.maplibregl-ctrl-attrib) {

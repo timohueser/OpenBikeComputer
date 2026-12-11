@@ -1,11 +1,12 @@
 <script lang="ts">
-    import { gradeBands, gradePaths, profileGrades } from '../../lib/planner/grade-data';
+    import { profileGrades } from '../../lib/planner/grade-data';
     import { cumulative } from '../../lib/planner/geo';
     import { profileHeightAt, profilePaths, profileSamples, sampleSlice, type ProfileLine } from '../../lib/planner/profile-data';
     import { appearance } from '../../lib/theme.svelte';
+    import GradeColumns from '../planner/GradeColumns.svelte';
 
-    /** The shape of a climb: its heights from the foot to the top fill the box, and its line has the colour of the
-     * steepness band of each segment, as the elevation row draws it. Shares are 0 to 1 of the line. */
+    /** The shape of a climb: its heights from the foot to the top fill the box, in the colours of the steepness bands
+     * under an ink line, as the elevation row draws it. Shares are 0 to 1 of the line. */
     let { line, from, to }: { line: ProfileLine; from: number; to: number } = $props();
 
     /** The foot stands at FOOT of the box over its floor, so that the climb shows as a rise from the ground; the top keeps
@@ -20,16 +21,15 @@
         const foot = profileHeightAt(from, all), top = profileHeightAt(to, all);
         if (foot === null || top === null || top <= foot) return null;
         const low = foot - (top - foot) * FOOT / (1 - FOOT);
-        return { area: profilePaths(samples, low, top).area, bands: gradePaths(samples, grades, low, top) };
+        return profilePaths(samples, low, top);
     });
+    let width = $state(0);
 </script>
 
 {#if paths}
-    <svg viewBox={`${from * 1000} ${5 - HEAD} ${(to - from) * 1000} ${100 + HEAD}`} preserveAspectRatio="none" aria-hidden="true">
-        <path class="area" d={paths.area} />
-        {#each paths.bands as path, band (band)}
-            {#if path}<path class="line" d={path} style:stroke={appearance.dark ? gradeBands[band].dark : gradeBands[band].color} />{/if}
-        {/each}
+    <svg viewBox={`${from * 1000} ${5 - HEAD} ${(to - from) * 1000} ${100 + HEAD}`} preserveAspectRatio="none" aria-hidden="true" bind:clientWidth={width}>
+        <GradeColumns {samples} {grades} area={paths.area} {from} {to} {width} dark={appearance.dark} />
+        <path class="line" d={paths.line} />
     </svg>
 {/if}
 
@@ -39,12 +39,10 @@
         width: 100%;
         height: 100%;
     }
-    .area {
-        fill: color-mix(in srgb, var(--ink-faint) 16%, var(--panel));
-    }
     .line {
         fill: none;
-        stroke-width: 2;
+        stroke: var(--ink);
+        stroke-width: 1.5;
         stroke-linejoin: round;
         vector-effect: non-scaling-stroke;
     }

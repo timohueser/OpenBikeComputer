@@ -53,7 +53,7 @@
     onMount(() => root.querySelector<HTMLElement>(`[data-day="${focused}"]`)?.focus());
 </script>
 
-<div class="calendar" role="dialog" tabindex="-1" aria-label="Choose a day" bind:this={root} onkeydown={key}>
+<div class="calendar obc-float" role="dialog" tabindex="-1" aria-label="Choose a day" bind:this={root} onkeydown={key}>
     <div class="head">
         <button type="button" aria-label="Previous month" onclick={() => move(addMonths(focused, -1), false)}><Icon path="m15 5-7 7 7 7" size={16} /></button>
         <h3 aria-live="polite">{title}</h3>
@@ -75,21 +75,22 @@
 </div>
 
 <style>
-    .calendar { width: 260px; padding: 10px 12px 12px; border-radius: 8px; background: var(--panel); color: var(--ink); font: 13px var(--sans); box-shadow: var(--planner-shadow); animation: rise 140ms cubic-bezier(.16, 1, .3, 1); }
+    .calendar { width: 260px; padding: 10px 12px 12px; font: 13px var(--sans); animation: rise var(--open) var(--arrive); }
     @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
-    @media (prefers-reduced-motion: reduce) { .calendar { animation: none; } }
-    button { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; cursor: pointer; }
+    @media (prefers-reduced-motion: reduce) { .calendar { animation-name: fade; animation-duration: var(--tint); } }
+    @keyframes fade { from { opacity: 0; } }
+    button { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; cursor: pointer; transition: background-color var(--tint) var(--arrive); }
     .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-    h3 { margin: 0; font: 600 14px var(--sans); }
-    .head button { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 6px; }
-    .head button:hover { background: var(--parchment-2); }
+    h3 { margin: 0; font: 700 14px var(--sans); }
+    .head button { display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--radius-control); }
+    .head button:hover { background: var(--tan-1); }
     table { width: 100%; border-collapse: collapse; table-layout: fixed; }
     th { padding: 4px 0; font-size: 11px; font-weight: 600; color: var(--ink-soft); text-align: center; }
     abbr { text-decoration: none; }
     td { padding: 1px; text-align: center; }
-    td button { width: 100%; height: 30px; border-radius: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
-    td button:hover { background: var(--parchment-2); }
+    td button { width: 100%; height: 30px; border-radius: var(--radius-control); font: 13px var(--mono); }
+    td button:hover { background: var(--tan-1); }
     td button.today { box-shadow: inset 0 0 0 1px var(--line-strong); font-weight: 700; }
     td button[aria-pressed="true"] { background: var(--ink); color: var(--panel); font-weight: 700; }
-    td button:focus-visible { outline: 2px solid var(--forest); outline-offset: 1px; }
+    td button:focus-visible { outline-offset: 1px; }
 </style>

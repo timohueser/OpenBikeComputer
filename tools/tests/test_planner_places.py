@@ -37,14 +37,19 @@ class PlacesArchive(unittest.TestCase):
                 db.executemany('INSERT INTO places VALUES (?,?,?,?,?,?)', [
                     ('n1','campsite','Camp',7.9,47.9,None), ('w2','parking','Car park',7.9,47.9,None),
                     ('r3','drinking_water','Water',7.900001,47.900001,None), ('n4','hotel','Outside',10,50,None),
-                    ('Q5','pass','Curated pass',7.900002,47.900002,2106.4)])
-            self.assertEqual(places.derive(source,target), {'places':3,'tiles':1})
+                    ('Q5','pass','Curated pass',7.900002,47.900002,2106.4), ('Q7','pass','Col',8.5,48.5,1000),
+                    ('r8','drinking_water','Spring',7.1,48.9,None), ('n6','campsite','Upper camp',7.1,48.9,None)])
+            self.assertEqual(places.derive(source,target), {'places':6,'tiles':3})
             with target.open('rb') as stream:
                 data=MmapSource(stream)
                 self.assertEqual(Reader(data).metadata()['osm_sha256'],'a'*64)
+                self.assertTrue(Reader(data).header()['clustered'])
                 tiles=list(all_tiles(data))
-            records=list(pois(gzip.decompress(tiles[0][1])))
-            self.assertEqual([r[0] for r in records], [4*2**44+5,2**44+1,3*2**44+3])
+            # Tiles in tile-ID order, places in source order within a tile, though the two orders differ.
+            self.assertEqual([(zxy, [r[0] for r in pois(gzip.decompress(tile))]) for zxy, tile in tiles], [
+                ((11,1064,704), [2**44+6,3*2**44+8]), ((11,1068,712), [4*2**44+5,2**44+1,3*2**44+3]),
+                ((11,1072,707), [4*2**44+7])])
+            records=list(pois(gzip.decompress(tiles[1][1])))
             self.assertEqual([r[1] for r in records], [
                 {'kind':'pass','name':'Curated pass','lon':'7.900002','lat':'47.900002','ele':2106},
                 {'kind':'campsite','name':'Camp','lon':'7.9','lat':'47.9'},

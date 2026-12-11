@@ -12,13 +12,19 @@ use serde_json::json;
 
 use super::whole;
 use crate::device::{invalid, Models};
-use crate::readers::{self, WEB_PLANNER};
+use crate::readers::{self, IOS, WEB_PLANNER};
 use crate::{functions, python};
 
 /// The terrain of the maps and of TrailView: its format is that of the terrain tiles of
 /// `specs/planner-release.md`.
-pub static PLANNER_TERRAIN: Layer =
-    Layer { revision: 5, ..whole("planner/terrain", 2, &[&WEB_PLANNER, &readers::PLANNER_TRAILVIEW_FEATURES]) };
+pub static PLANNER_TERRAIN: Layer = Layer {
+    revision: 5,
+    ..whole(
+        "planner/terrain",
+        3,
+        &[&WEB_PLANNER, &IOS, &readers::PLANNER_TRAILVIEW_FEATURES, &readers::PLANNER_TRAILVIEW_GROUND],
+    )
+};
 
 pub(super) fn step(
     coverage: [f64; 4],

@@ -23,7 +23,7 @@ it('shares one DEM manager across overlapping mounts and repeated remounts', () 
     expect(removeProtocol.mock.calls).toEqual([['dem-shared'], ['dem-contour']]);
     for (let index = 0; index < 10; index++) terrain.acquire(library).release();
     expect(contour.DemSource).toHaveBeenCalledTimes(1);
-    expect(contour.DemSource).toHaveBeenCalledWith({ url: 'https://example.org/terrain/{z}/{x}/{y}.webp', maxzoom: 12, worker: true, cacheSize: 64, encoding: 'terrarium', timeoutMs: 20_000 });
+    expect(contour.DemSource).toHaveBeenCalledWith({ url: 'https://example.org/terrain/{z}/{x}/{y}.webp', maxzoom: 12, worker: true, cacheSize: 64, encoding: 'mapbox', timeoutMs: 20_000 });
 });
 
 function fakeMap() {

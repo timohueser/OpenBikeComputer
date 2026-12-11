@@ -204,7 +204,7 @@ mod tests {
     }
 
     /// The grid of `planner/terrain` with a zoom-13 tile under each of the two feature tiles: a plane that
-    /// rises 5 cm per pixel to the east.
+    /// rises 10 cm per pixel to the east.
     fn grid(root: &Path) -> BTreeMap<String, PathBuf> {
         std::fs::create_dir(root.join("objects")).unwrap();
         let tiles: Vec<(u64, Vec<u8>)> = (0..2)
@@ -212,8 +212,8 @@ mod tests {
                 let mut rgba = Vec::with_capacity(512 * 512 * 4);
                 for _ in 0..512 {
                     for i in 0..512 {
-                        let height = 1000.0 + 0.05 * (512.0 * east as f64 + i as f64);
-                        let code = ((height + 32768.0) * 256.0).round_ties_even() as u32;
+                        let height = 1000.0 + 0.1 * (512.0 * east as f64 + i as f64);
+                        let code = ((height * 10.0).round() as i64 + 100_000) as u32;
                         rgba.extend([(code >> 16) as u8, (code >> 8) as u8, code as u8, 255]);
                     }
                 }
@@ -235,7 +235,7 @@ mod tests {
 
     /// The height at u tile units east in the tile COLUMN: its pixel of zoom 13 is u / 32.
     fn height(u: f64) -> f64 {
-        1000.0 + 0.05 * (u / 32.0 - 0.5)
+        1000.0 + 0.1 * (u / 32.0 - 0.5)
     }
 
     /// The water polygons: a sea square 4000 tile units across in the east tile, clear of the buffer of

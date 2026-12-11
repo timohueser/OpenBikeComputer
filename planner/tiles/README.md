@@ -18,11 +18,10 @@ npm run build --prefix planner/tiles
 
 ## Deploy
 
-Deploy from the prod screen of `obc data ui`, Services, or with `obc data deploy tiles --dry-run`
-and the command that it shows. It runs `npm run deploy --prefix planner/tiles -- --var COMMIT:SHA`
+Deploy with `obc data deploy tiles --dry-run` and the command that it shows. It runs `npm run deploy --prefix planner/tiles -- --var COMMIT:SHA`
 with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Create the token with the template
-"Edit Cloudflare Workers", for the account and the zone `openbikecomputer.com`. The screen sets both
-values, or `obc data deploy credential tiles` from standard input. `wrangler deploy` reads the files
+"Edit Cloudflare Workers", for the account and the zone `openbikecomputer.com`, and set both values
+with `obc data deploy credential tiles` from standard input. `wrangler deploy` reads the files
 of the checkout, so the deploy refuses changes in `planner/tiles` that the commit does not hold.
 
 Only `npm run deploy` applies `wrangler.toml`. It turns off `workers.dev` and preview URLs and
@@ -47,7 +46,7 @@ code editor. Add an R2 binding named `BUCKET` for `obc-maps`. Add the custom dom
 | `/releases/ID/overlays.json` | Route network and access TileJSON |
 | `/releases/ID/overlays/Z/X/Y.mvt` | Route network and access tile |
 | `/releases/ID/terrain.json` | Terrain TileJSON |
-| `/releases/ID/terrain/Z/X/Y.webp` | Terrarium tile |
+| `/releases/ID/terrain/Z/X/Y.webp` | Terrain tile |
 | `/releases/ID/LAYER.json` | TileJSON of a data layer of the release, such as `snow` |
 | `/releases/ID/LAYER/Z/X/Y` | Data layer tile; `application/octet-stream` for a type other than MVT or WebP |
 | `/releases/ID/routes/tiles/9-X-Y.json` | Route catalog cell of a grid release; 404 for a cell outside the grid |

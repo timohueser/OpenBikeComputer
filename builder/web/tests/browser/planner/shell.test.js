@@ -31,6 +31,22 @@ test('a change of the hash closes an open window of the planner', async ({ page 
   await expect(page.locator('.maplibregl-canvas')).toBeVisible();
 });
 
+test('a focused tab that the narrow top bar cuts scrolls into the bar', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await start(page, '/planner.html#/planner');
+  const nav = page.getByRole('navigation', { name: 'Pages' });
+  const tab = nav.getByRole('link').last();
+  // The bar scrolls by whole pixels and the words are not, so a box may stand out by a fraction of one.
+  const right = box => Math.round(box.x + box.width);
+  const [rest, cut] = [await nav.boundingBox(), await tab.boundingBox()];
+  expect(cut.x).toBeLessThan(rest.x + rest.width);
+  expect(right(cut)).toBeGreaterThan(right(rest));
+  await tab.focus();
+  const [bar, shown] = [await nav.boundingBox(), await tab.boundingBox()];
+  expect(Math.round(shown.x)).toBeGreaterThanOrEqual(Math.round(bar.x));
+  expect(right(shown)).toBeLessThanOrEqual(right(bar));
+});
+
 test('the credits of the planner map open only at their button', async ({ page }) => {
   await start(page, '/planner.html#/planner');
   const credits = page.locator('.maplibregl-ctrl-attrib');
