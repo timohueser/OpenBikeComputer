@@ -152,7 +152,8 @@ the same input have the same gaps.
 ### 1.3 The terrain region
 
 `Terrain Offset` and `Terrain Length` are a scaled pointer to one [OBCT](obct-terrain.md) container
-before the dark style table. The assembler copies the baked terrain cell blocks into the container.
+before the dark style table. The assembler rebuilds the cell blocks from the published terrain
+cells (OBCT §11).
 A v3 container starts on a 512-byte file boundary (OBCT §8.4).
 
 **Terrain is part of the map.** A terrain re-bake re-emits the map. There is no terrain-only update

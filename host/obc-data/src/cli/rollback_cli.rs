@@ -100,7 +100,8 @@ fn switch(
             .error(format!("the rollback release of `{name}` is {}, not {expect}; nothing changed", &rollback.id[..12]))
             .fix(format!("Run `obc data` to see what `{name}` serves now.")));
     }
-    update_cli::enter((run, held), name, Phase::Verify)?;
+    let (label, again) = (format!("target `{name}`"), format!("obc data rollback {name}"));
+    update_cli::enter_as((run, held), (&label, &again), Phase::Verify)?;
     let release = update_cli::read(name, target, &rollback.id)?;
     let short = &rollback.id[..12];
     let lacks = |e: String| {
@@ -130,7 +131,7 @@ fn switch(
                 .fix(format!("Read the log of `obc data serve {name}` where it runs, then run the rollback again.")));
         }
     }
-    update_cli::enter((run, held), name, Phase::Switch)?;
+    update_cli::enter_as((run, held), (&label, &again), Phase::Switch)?;
     if !release::switch(target, Some(&base), &rollback.id)? {
         return Err(Code::Failed
             .error(format!("release.json of `{name}` changed during the rollback; nothing switched"))
@@ -144,7 +145,7 @@ fn switch(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cli::update_cli::tests::{region, update};
+    use crate::cli::update_cli::tests::{head, reading, region, update};
     use crate::engine::tests::fixture;
     use crate::release::Release;
 
@@ -161,13 +162,13 @@ mod tests {
     #[test]
     fn a_rollback_swaps_the_serving_and_the_rollback_release_and_deletes_nothing() {
         let fixture = fixture("rollback");
-        fixture.with_sources(&[]);
+        fixture.with_sources(&[head()]);
         let target = Target::Dir(fixture.scratch.0.join("local"));
         let a = update(&fixture, &target, region).unwrap().serving;
         let refused = rollback(&fixture, &target, None).unwrap_err();
         assert_eq!((refused.code, refused.message.as_str()), (Code::Usage, "target `local` has no rollback release"));
         fixture.fetched_version("head", "2", "head.txt", b"newer\n");
-        let b = update(&fixture, &target, |_| Ok(())).unwrap().serving;
+        let b = reading(&fixture, &target, "2").unwrap().serving;
         let keys = || target.list().unwrap().into_iter().map(|listed| listed.key).collect::<Vec<_>>();
         let before = keys();
 

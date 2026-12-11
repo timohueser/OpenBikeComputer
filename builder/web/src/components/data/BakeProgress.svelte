@@ -1,28 +1,37 @@
 <script lang="ts">
     import { onMount } from "svelte";
+    import { nameOf, type Areas } from "../../lib/data/areas";
+    import { cardOf, CONTENTS, TERRAIN, titleOf } from "../../lib/data/contents";
     import { CliQuery } from "../../lib/data/query.svelte";
-    import { list, PHASES, size, span, type RunStep, type RunView, type Status, type Target } from "../../lib/data/shapes";
+    import { day } from "../../lib/data/releases";
+    import { refreshOf } from "../../lib/data/screens";
+    import { clock, list, short, size, span, when, type RunState, type RunStep, type RunView, type Status } from "../../lib/data/shapes";
+    import Icon from "../../lib/ui/Icon.svelte";
     import Action from "./Action.svelte";
     import Failure from "./Failure.svelte";
     import Timeline from "./Timeline.svelte";
 
-    // A bake as it runs: where it is, how long is left against the estimate of its plan, and each
-    // step with its time, CPU, peak memory and output, slowest first.
+    // A bake in place of the steps: its phases, each content with its bar, and the memory and the
+    // disk now, against the estimate of its plan; its log and where the time went fold away. Once
+    // it is done, the release that it made.
     let {
         run,
         plan,
-        kind,
         status,
+        areas,
         again,
         args,
+        runState = $bindable(null),
     }: {
         run: string;
         plan: string | null;
-        kind: Target["kind"];
         status: Status | null;
+        areas: Areas | null;
         again: () => void;
         /** Gets the arguments of the run once it is read. */
         args: (args: string[]) => void;
+        /** The state of the run, once it is read. */
+        runState?: RunState | null;
     } = $props();
 
     // svelte-ignore state_referenced_locally
@@ -43,6 +52,7 @@
     const view = $derived(bake.output);
     const live = $derived(view?.state === "running" || view?.state === "starting");
     $effect(() => {
+        runState = view?.state ?? null;
         if (view && !live) stop();
     });
     let told = false;
@@ -57,8 +67,37 @@
     const ended = $derived([...(view?.steps ?? []), ...(view?.fetches ?? [])].reduce((last, item) => Math.max(last, item.end_ms ?? 0), 0));
     const elapsed = $derived(view ? (live ? now - Date.parse(view.started) : (view.wall_ms ?? ended)) : 0);
     const estimate = $derived(planned?.output?.review?.cost.wall_ms ?? null);
-    const phases = $derived(PHASES.filter((phase) => kind === "r2" || phase !== "router-ready"));
-    const entered = (phase: string) => view?.phases.find((at) => at.phase === phase);
+    /** `09:31` today, else `12 Oct, 09:31`. */
+    const at = (time: string) => (new Date(time).toDateString() === new Date(now).toDateString() ? clock(time) : when(time));
+    const name = $derived(!view?.region ? "the area" : view.region === "box" ? "the box" : nameOf(view.region, areas));
+    const Name = $derived(name.charAt(0).toUpperCase() + name.slice(1));
+
+    // The phases of a bake of this computer, as a person names them.
+    const PHASES = [
+        ["prepare", "Download"],
+        ["build", "Bake"],
+        ["verify", "Check"],
+        ["switch", "Switch"],
+    ] as const;
+    const phaseState = (phase: string) => {
+        const entered = view?.phases.find((entry) => entry.phase === phase);
+        return !entered ? "next" : entered.state === "running" || entered.state === "starting" ? "now" : entered.state;
+    };
+    /** Each content that the run bakes, with the steps of its layers. */
+    const contents = $derived.by(() => {
+        const rows = new Map<string, { done: number; total: number; started: boolean }>();
+        for (const layer of view?.layers ?? []) {
+            const id = cardOf(layer.layer);
+            if (!id) continue;
+            const row = rows.get(id) ?? { done: 0, total: 0, started: false };
+            rows.set(id, { done: row.done + layer.done, total: row.total + layer.total, started: row.started || layer.started !== null });
+        }
+        const order = [...CONTENTS, TERRAIN].map((content) => content.id);
+        return [...rows].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b)).map(([id, row]) => ({ id, title: titleOf(id), ...row }));
+    });
+    const machine = $derived(status?.machine ?? null);
+    const used = $derived(machine?.memory_bytes != null && machine.memory_available_bytes != null ? machine.memory_bytes - machine.memory_available_bytes : null);
+
     const worked = $derived(view?.steps.filter((step) => !step.reused && !step.unchanged) ?? []);
     const running = $derived(worked.filter((step) => step.start_ms != null && step.end_ms == null && !step.error));
     const finished = $derived(worked.filter((step) => step.wall_ms !== null).sort((a, b) => (b.wall_ms ?? 0) - (a.wall_ms ?? 0)));
@@ -66,133 +105,265 @@
     let all = $state(false);
     const shown = $derived(all ? finished : finished.slice(0, 20));
     let stopping = $state(false);
-
     const cores = (step: RunStep) => (step.cpu_ms != null && step.wall_ms ? `${(step.cpu_ms / step.wall_ms).toFixed(1)}×` : "");
+
     const headline = $derived.by(() => {
         if (!view) return "";
-        if (view.state === "starting") return "Starting";
-        if (live) {
-            const left = estimate === null ? "" : estimate > elapsed ? ` · about ${span(estimate - elapsed)} left` : ` · past the plan's ${span(estimate)}`;
-            return `Baking · ${span(elapsed)} so far${left}`;
-        }
-        if (view.state === "ok") return `Done in ${span(elapsed)}${estimate === null ? "" : ` · the plan said ${span(estimate)}`}`;
-        return `${view.state === "failed" ? "Failed" : "Stopped"}${elapsed ? ` after ${span(elapsed)}` : ""}`;
+        if (view.state === "starting") return `started ${at(view.started)}`;
+        const left = !live || estimate === null ? "" : estimate > elapsed ? ` · about ${span(estimate - elapsed)} left` : ` · past the plan's ${span(estimate)}`;
+        return `started ${at(view.started)} · ${span(elapsed)}${live ? " so far" : ""}${left}`;
     });
+    const release = $derived(view?.switched.at(-1) ?? null);
+    /** The road data day of a refresh, which riders get once it is published. */
+    const refreshed = $derived(view ? refreshOf(view.args, view.parts) : null);
 </script>
 
 {#if bake.error}<Failure error={bake.error} />{/if}
 
-{#if view}
-    <div class="title">
-        <b class={live ? "running" : view.state === "ok" ? "ready" : "missing"}>{headline}</b>
-        <span class="grow"></span>
-        <a href="#/runs/{run}">Log and details</a>
-        {#if live && !stopping}<button type="button" class="danger" onclick={() => (stopping = true)}>Stop…</button>{/if}
-    </div>
-
-    {#if live && stopping}
-        <div class="confirm">
-            <p>The bake stops before its next step. What it finished stays, and the next bake reuses it.</p>
-            <div class="title">
-                <Action label="Stop the bake" args={["runs", run, "--stop"]} folded ondone={() => void bake.refresh()} />
-                <button type="button" onclick={() => (stopping = false)}>Keep baking</button>
-            </div>
+{#if view?.state === "ok"}
+    <section class="card done">
+        <span class="ready"><Icon name="check" size={22} /></span>
+        <div class="what">
+            <h2>{refreshed ? `${Name} has the road data of ${day(refreshed, false, "long")}` : `${Name} is baked`}</h2>
+            <span class="soft">
+                done at {at(new Date(Date.parse(view.started) + elapsed).toISOString())} · took {span(elapsed)}{estimate === null ? "" : ` · the plan said about ${span(estimate)}`}
+            </span>
         </div>
-    {/if}
+        <span class="grow"></span>
+        {#if release}<span>This computer serves it: release <code>{short(release)}</code>.</span>{/if}
+        <a href="#/releases">{refreshed ? "Publish it on Releases" : "Try it on Releases"} <Icon name="arrow" size={14} /></a>
+    </section>
+{:else if view}
+    <section class="card" aria-labelledby="baking">
+        <div class="title">
+            <h2 id="baking" class:missing={!live}>{live ? `Baking ${name}` : `${view.state === "failed" ? "Failed" : "Stopped"}: ${Name}`}</h2>
+            <span class="soft">{headline}</span>
+            <span class="grow"></span>
+            {#if live && !stopping}<button type="button" class="danger" onclick={() => (stopping = true)}>Stop…</button>{/if}
+        </div>
 
-    <ol class="phases" aria-label="Phases">
-        {#each phases as phase (phase)}
-            {@const at = entered(phase)}
-            <li data-state={at ? (at.state === "running" || at.state === "starting" ? "now" : at.state) : "next"}>{phase.replace("-", " ")}</li>
-        {/each}
-    </ol>
+        {#if live && stopping}
+            <div class="confirm">
+                <p>The bake stops before its next step. What it finished stays, and the next bake reuses it.</p>
+                <div class="title">
+                    <Action label="Stop the bake" args={["runs", run, "--stop"]} folded ondone={() => void bake.refresh()} />
+                    <button type="button" onclick={() => (stopping = false)}>Keep baking</button>
+                </div>
+            </div>
+        {/if}
 
-    {#if view.error}
-        <Failure error={view.error}>
-            {#if view.error.kept.length}<p><b>Kept</b> · {list(view.error.kept)}. The next bake reuses them.</p>{/if}
-            <p><button type="button" class="primary" onclick={again}>Plan it again</button></p>
-        </Failure>
-    {/if}
+        <ol class="phases" aria-label="Phases">
+            {#each PHASES as [phase, label] (phase)}
+                {@const mark = phaseState(phase)}
+                <li data-state={mark}>
+                    <span class="dot" aria-hidden="true">{#if mark === "ok"}<Icon name="check" size={12} />{/if}</span>{label}<span class="visually-hidden"> · {mark}</span>
+                </li>
+            {/each}
+        </ol>
 
-    {#if live && status}
-        {@const machine = status.machine}
-        <p class="soft">
-            {machine.name} now · {machine.memory_available_bytes === null ? "free memory unknown" : `${size(machine.memory_available_bytes)} memory free`} ·
-            load {machine.load?.toFixed(1) ?? "unknown"} on {machine.cores} cores · {machine.store_free_bytes === null ? "" : `${size(machine.store_free_bytes)} disk free`}
-        </p>
-    {/if}
+        {#if view.error}
+            <Failure error={view.error}>
+                {#if view.error.kept.length}<p><b>Kept</b> · {list(view.error.kept)}. The next bake reuses them.</p>{/if}
+                <p><button type="button" class="primary" onclick={again}>Plan it again</button></p>
+            </Failure>
+        {/if}
 
-    <Timeline {view} {now} />
-
-    {#if running.length}
-        <section aria-labelledby="now">
-            <h3 id="now">Running</h3>
-            <ul class="running-steps">
-                {#each running as step (step.step)}
-                    <li><code>{step.step}</code><span class="soft">{span(now - Date.parse(view.started) - (step.start_ms ?? 0))}{step.last_wall_ms ? ` · took ${span(step.last_wall_ms)} last time` : ""}</span></li>
+        {#if contents.length}
+            <ul class="contents">
+                {#each contents as row (row.id)}
+                    <li>
+                        <b>{row.title}</b>
+                        <span class="bar" class:full={row.done === row.total} aria-hidden="true"><i style:width="{row.total ? (row.done / row.total) * 100 : 0}%"></i></span>
+                        <span class="soft">{row.done === row.total ? "done" : !row.started ? "waits" : `${row.done} of ${row.total} steps`}</span>
+                    </li>
                 {/each}
             </ul>
-        </section>
-    {/if}
+        {/if}
 
-    {#if finished.length}
-        <section aria-labelledby="steps">
-            <h3 id="steps">Steps, slowest first</h3>
-            <p class="soft">{finished.length} done{running.length ? ` · ${running.length} running` : ""}{kept ? ` · ${kept} kept from earlier bakes` : ""}</p>
-            <div class="table">
-                <table>
-                    <thead><tr><th>Step</th><th class="num">Time</th><th class="num">CPU</th><th class="num">Peak memory</th><th class="num">Output</th></tr></thead>
-                    <tbody>
-                        {#each shown as step (step.step)}
-                            <tr>
-                                <td><code>{step.step}</code></td>
-                                <td class="num">{span(step.wall_ms ?? 0)}</td>
-                                <td class="num">{step.cpu_ms == null ? "" : span(step.cpu_ms)} <span class="soft">{cores(step)}</span></td>
-                                <td class="num">{step.peak_rss_bytes === null ? "" : size(step.peak_rss_bytes)}</td>
-                                <td class="num">{step.bytes_out === null ? "" : size(step.bytes_out)}</td>
-                            </tr>
-                        {/each}
-                    </tbody>
-                </table>
-            </div>
-            {#if finished.length > shown.length}<button type="button" onclick={() => (all = true)}>Show all {finished.length}</button>{/if}
-        </section>
-    {/if}
+        {#if live}
+            <p class="soft">
+                Now: memory {used === null ? "unknown" : `${size(used)}${machine?.memory_bytes ? ` of ${size(machine.memory_bytes)}` : ""}`} · disk {machine?.store_free_bytes == null
+                    ? "free space unknown"
+                    : `${size(machine.store_free_bytes)} free`} · the bake runs on when you close this page.
+            </p>
+        {/if}
+
+        <details>
+            <summary>Log</summary>
+            <p class="soft">The last {view.log.length} lines. <a href="#/runs/{run}">The run</a> has all of it.</p>
+            {#if view.log.length}<pre>{view.log.join("\n")}</pre>{/if}
+        </details>
+        <details>
+            <summary>Where the time went</summary>
+            <Timeline {view} {now} heading={false} />
+            {#if running.length}
+                <h3>Running</h3>
+                <ul class="running-steps">
+                    {#each running as step (step.step)}
+                        <li>
+                            <code>{step.step}</code><span class="soft">{span(now - Date.parse(view.started) - (step.start_ms ?? 0))}</span>
+                        </li>
+                    {/each}
+                </ul>
+            {/if}
+            {#if finished.length}
+                <h3>Steps, slowest first</h3>
+                <p class="soft">{finished.length} done{running.length ? ` · ${running.length} running` : ""}{kept ? ` · ${kept} kept from earlier bakes` : ""}</p>
+                <div class="table">
+                    <table>
+                        <thead><tr><th>Step</th><th class="num">Time</th><th class="num">CPU</th><th class="num">Peak memory</th><th class="num">Output</th></tr></thead>
+                        <tbody>
+                            {#each shown as step (step.step)}
+                                <tr>
+                                    <td><code>{step.step}</code></td>
+                                    <td class="num">{span(step.wall_ms ?? 0)}</td>
+                                    <td class="num">{step.cpu_ms == null ? "" : span(step.cpu_ms)} <span class="soft">{cores(step)}</span></td>
+                                    <td class="num">{step.peak_rss_bytes === null ? "" : size(step.peak_rss_bytes)}</td>
+                                    <td class="num">{step.bytes_out === null ? "" : size(step.bytes_out)}</td>
+                                </tr>
+                            {/each}
+                        </tbody>
+                    </table>
+                </div>
+                {#if finished.length > shown.length}<button type="button" onclick={() => (all = true)}>Show all {finished.length}</button>{/if}
+            {/if}
+        </details>
+    </section>
 {:else if !bake.error}
     <p class="soft">Reading the bake…</p>
 {/if}
 
 <style>
+    .done {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 14px;
+        border-color: color-mix(in srgb, var(--ready) 40%, transparent);
+    }
+    .what {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+    }
+    .done a {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-weight: 600;
+    }
     .phases {
         display: flex;
         flex-wrap: wrap;
-        gap: 6px;
+        gap: 6px 0;
         margin: 0;
         padding: 0;
         list-style: none;
     }
     .phases li {
-        padding: 2px 10px;
-        border: 1px solid var(--line-strong);
-        border-radius: 999px;
-        color: var(--ink-faint);
-        font-size: 13px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding-right: 14px;
+        color: var(--ink-soft);
+    }
+    .phases li + li::before {
+        content: "";
+        width: 18px;
+        height: 1px;
+        margin-right: 6px;
+        background: var(--line-strong);
+    }
+    .dot {
+        display: grid;
+        place-items: center;
+        width: 18px;
+        height: 18px;
+        border: 1.5px solid var(--ink-faint);
+        border-radius: 50%;
     }
     .phases li[data-state="ok"] {
-        border-color: var(--ready);
         color: var(--ready);
     }
-    .phases li[data-state="now"] {
-        border-color: var(--running);
-        background: var(--running);
+    .phases li[data-state="ok"] .dot {
+        background: var(--ready);
+        border-color: var(--ready);
         color: var(--panel);
     }
+    .phases li[data-state="now"] {
+        color: var(--running);
+        font-weight: 650;
+    }
+    .phases li[data-state="now"] .dot {
+        border-color: var(--running);
+    }
+    .phases li[data-state="now"] .dot::after {
+        content: "";
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--running);
+    }
     .phases li:is([data-state="failed"], [data-state="stopped"]) {
-        border-color: var(--missing);
         color: var(--missing);
     }
+    .phases li:is([data-state="failed"], [data-state="stopped"]) .dot {
+        border-color: var(--missing);
+    }
+    .contents {
+        display: grid;
+        grid-template-columns: minmax(0, 11rem) minmax(0, 1fr) minmax(0, max-content);
+        align-items: center;
+        gap: 10px 16px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .contents li {
+        display: contents;
+    }
+    .contents .soft {
+        font-size: 13px;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+    }
+    .bar {
+        height: 6px;
+        overflow: hidden;
+        background: var(--parchment-2);
+        border-radius: 3px;
+    }
+    .bar i {
+        display: block;
+        height: 100%;
+        background: var(--running);
+        border-radius: 3px;
+    }
+    .bar.full i {
+        background: var(--ready);
+    }
+    details summary {
+        color: var(--ink-soft);
+        font-weight: 600;
+    }
+    details[open] {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
     h3 {
-        margin: 0 0 6px;
+        margin: 0;
+    }
+    pre {
+        margin: 0;
+        max-height: 320px;
+        overflow: auto;
+        padding: 12px;
+        background: #1f1f1d;
+        color: #f2f1ec;
+        border: 1px solid var(--line-strong);
+        border-radius: 8px;
+        font: 13px/20px var(--mono);
     }
     .running-steps {
         margin: 0;
@@ -220,5 +391,16 @@
         background: color-mix(in srgb, var(--missing) 7%, var(--panel));
         border: 1px solid color-mix(in srgb, var(--missing) 45%, transparent);
         border-radius: 8px;
+    }
+    @media (max-width: 640px) {
+        .contents {
+            grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+            grid-auto-flow: dense;
+            gap: 4px 12px;
+        }
+        .bar {
+            grid-column: 1 / -1;
+            margin-bottom: 6px;
+        }
     }
 </style>

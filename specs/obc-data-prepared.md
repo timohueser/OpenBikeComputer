@@ -129,7 +129,7 @@ The manifest is compact JSON with the keys of each object in byte order:
 4. A detached run, as [Runs](obc-data-layers.md#runs) says, takes the lock of the source as an update takes the lock
    of a target. It makes the review again under the lock, and refuses a review that is not
    `--expect`. One prepare of a store runs at a time: another refuses (`blocked`) before it
-   writes.
+   writes, and a prepare of [`get`](obc-data-registry.md#get) waits for it.
 5. A run of a new version deletes leftover files under its own name and older version names in
    the home when they have no manifest. Before each 100 deletes, it checks that it still holds
    the lock. A version that `versions.json` lists and that has no manifest refuses the run: its
@@ -162,9 +162,8 @@ The archive is the reference: each target reads the versions that the home lists
 update or the [overview](obc-data-cli.md#overview) lists the steps, each prepared source (an update) or each
 that the steps read (the overview) gets a version in the `format` of the producer of this
 `obc data`. A serving version remains eligible unless the home lists its manifest in another
-format. A `manual` source with a serving version keeps it if eligible, or resolves to no version
-if ineligible. Otherwise the target selects the newest compatible version in the home, keeping
-an eligible serving version if it is newer or the home has no compatible version. A newly selected version makes
+format. The target selects the newest compatible version in the home, keeping an eligible serving
+version if it is newer or the home has no compatible version: the owner starts each prepare. A newly selected version makes
 each layer that reads an older one stale, with the cause `source`, in each
 target. When no root has the home, such as on a machine without the
 archive, a target keeps the version that it serves, and a bake from the store needs no archive.
@@ -309,9 +308,14 @@ format.
   `obc data source prepare terrain --box 8.10,46.75,8.30,46.95 --dry-run` for `ch`.
 - Last, `ingest.py index-terrain` writes `index.json`, one for the two pools: the index of the
   version before, where the tiles of each block that the run made replace the tiles of that block,
-  and the facts of each model that the run read with `fetched`, the date of the version. The facts
-  of a model hold `glo30_bias_m`, its bias in metres: the bias of the version before, else the one
-  that the run measured (`--biases`). The index is compact JSON with the keys in byte order:
+  and the facts of each model that the run read. Its `fetched`, which dates its `attribution`, is
+  the date of the version where the files of a block that holds a tile of the model, in this
+  version or the one before, differ from those of the version before; else it is the `fetched` of
+  the version before, so a run that changes no block with a tile of a model keeps its facts. The
+  rule is per block: a model that shares a changed block takes the new date. A block that
+  another GDAL build writes counts as changed: the same pixels can deflate into other bytes. The
+  facts of a model hold `glo30_bias_m`, its bias in metres: the bias of the version before, else
+  the one that the run measured (`--biases`). The index is compact JSON with the keys in byte order:
 
   ```json
   {"block_log2":18,"contributors":{"3410/2882":["ch","es"]},

@@ -28,11 +28,11 @@ pub const NEXT: &str = "planner/next.json";
 pub const POINTERS: [&str; 2] = ["cell-catalog/catalog.json", "planner/catalog.json"];
 
 /// The format of [`Release`] and [`Serving`], which a follower says at `/planner-api/version`. A change
-/// that a follower of the format before cannot read raises it; so does a stricter [`Release::check`]
-/// or a new word of a refresh, which the shape of the manifest does not show. A follower reads its
-/// own format and the one before, so a deploy of the services keeps the release that prod serves:
-/// `tests/manifests/` holds a manifest of each.
-pub const FORMAT: u32 = 2;
+/// that a follower of the format before cannot read raises it; so does a stricter [`Release::check`],
+/// which the shape of the manifest does not show. A follower reads its own format and the one before,
+/// so a deploy of the services keeps the release that prod serves: `tests/manifests/` holds a
+/// manifest of each.
+pub const FORMAT: u32 = 3;
 
 /// Two releases are equal when their manifests are.
 #[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
@@ -500,7 +500,9 @@ impl Release {
         let mut versions = crate::product::Versions::new();
         for (source, read) in reads {
             let version = versions.entry((source.clone(), read.params.clone())).or_default();
-            *version = version.clone().max(read.version.clone());
+            if crate::sources::compare_versions(&read.version, version).is_gt() {
+                *version = read.version.clone();
+            }
         }
         versions
     }
@@ -508,11 +510,13 @@ impl Release {
     /// Whether `other` has the same settings, outputs, pointers, named files and fetches: what a
     /// target serves, whoever made it, when, and what its builds cost. An update keeps the entry of
     /// each file of a fetch that the serving release read, so where and when a machine retrieved it
-    /// changes no list.
+    /// changes no list. A manifest of an older format serves as none, so an update writes it again
+    /// in this format, which a publish needs.
     pub fn serves_as(&self, other: &Release) -> bool {
         let same = |a: &OutputEntry, b: &OutputEntry| OutputEntry { cost: a.cost, ..b.clone() } == *a;
-        (&self.settings, &self.pointers, &self.named, &self.sources)
-            == (&other.settings, &other.pointers, &other.named, &other.sources)
+        sha256_hex(&self.canonical()) == self.id()
+            && (&self.settings, &self.pointers, &self.named, &self.sources)
+                == (&other.settings, &other.pointers, &other.named, &other.sources)
             && self.outputs.len() == other.outputs.len()
             && self.outputs.iter().zip(&other.outputs).all(|(a, b)| same(a, b))
     }
@@ -524,14 +528,18 @@ impl Release {
         Release::parse(id, &bytes)
     }
 
-    /// The release `id` from the bytes of its manifest, of this format or of format 1. It checks the
+    /// The release `id` from the bytes of its manifest, of this format, of format 2, whose settings
+    /// name a refresh policy of each source that nothing reads now, or of format 1. It checks the
     /// manifest; [`Release::load`] checks the lists.
     pub fn parse(id: &str, bytes: &[u8]) -> Result<Release, String> {
         let key = manifest_key(id);
         if sha256_hex(bytes) != id {
             return Err(format!("{key}: its SHA-256 is not its id"));
         }
-        let value: Value = serde_json::from_slice(bytes).map_err(|e| format!("{key}: {e}"))?;
+        let mut value: Value = serde_json::from_slice(bytes).map_err(|e| format!("{key}: {e}"))?;
+        if let Some(settings) = value.get_mut("settings").and_then(Value::as_object_mut) {
+            settings.remove("refresh");
+        }
         let mut release = if value["named"].is_array() {
             let inline: Inline = serde_json::from_value(value).map_err(|e| format!("{key}: {e}"))?;
             let files =
@@ -587,7 +595,7 @@ pub fn publish(
     let missing: BTreeSet<String> = target.missing_release(&sizes, &brotli)?.into_iter().collect();
     let mut upload = Vec::new();
     for file in files.into_values().filter(|file| missing.contains(&file.key)) {
-        let path = store.object(&file.sha256);
+        let path = store.ensure(&file.sha256)?;
         if hash_file(&path)? != (file.sha256.clone(), file.size) {
             return Err(format!("{} holds other bytes than {}; nothing changed", path.display(), file.key));
         }
@@ -709,34 +717,33 @@ pub(crate) mod tests {
         let digest = sha256_hex(shape(&schemas).as_bytes());
         assert_eq!(
             (FORMAT, &digest[..16]),
-            (2, "0da8ea7f1f56f35e"),
+            (3, "394607084c1ee15f"),
             "The manifest or a list changed its shape. When a follower of this FORMAT cannot read a manifest of the \
              new code, raise FORMAT and add a manifest of it to tests/manifests/. Then pin the new digest here."
         );
     }
 
     #[test]
-    fn the_follower_reads_the_manifests_of_its_format_and_the_one_before() {
-        let manifests: [(u32, &[u8]); 2] = [
+    fn the_follower_reads_the_manifests_of_its_format_and_the_ones_before() {
+        let manifests: [(u32, &[u8]); 3] = [
             (1, include_bytes!("../tests/manifests/format-1.json")),
             (2, include_bytes!("../tests/manifests/format-2.json")),
+            (3, include_bytes!("../tests/manifests/format-3.json")),
         ];
         let formats: Vec<u32> = manifests.iter().map(|(format, _)| *format).collect();
-        assert_eq!(
-            formats,
-            (FORMAT.saturating_sub(1).max(1)..=FORMAT).collect::<Vec<_>>(),
-            "a manifest of each format"
-        );
+        assert!(formats.ends_with(&[FORMAT - 1, FORMAT]), "a manifest of this format and of the one before");
+        // Each is the same release: format 2 names a refresh policy, and this format writes none.
         for (format, bytes) in manifests {
-            Release::parse(&sha256_hex(bytes), bytes).unwrap_or_else(|e| panic!("format {format}: {e}"));
+            let release = Release::parse(&sha256_hex(bytes), bytes).unwrap_or_else(|e| panic!("format {format}: {e}"));
+            assert_eq!(release.id(), sha256_hex(bytes), "format {format}: the id that it was read under");
+            assert_eq!(release.canonical(), manifests[2].1, "format {format} in format {FORMAT}");
+            assert_eq!(release.serves_as(&release), format == FORMAT, "format {format}: an update writes it again");
         }
         // A manifest of format 1 holds its lists: they load without a read, and the target holds none.
         let inline = Release::parse(&sha256_hex(manifests[0].1), manifests[0].1).unwrap();
-        assert_eq!(inline.id(), sha256_hex(manifests[0].1), "the id that it was read under");
         let files = inline.load(|list| Err(format!("read {}", list.key()))).unwrap();
         assert_eq!((files.outputs.len(), files.named.len(), files.lists.len()), (3, 2, 0));
         assert!(files.files().iter().all(|file| !inline.lists().contains(file)));
-        assert_eq!(inline.canonical(), manifests[1].1, "format-2.json is format-1.json in format 2");
     }
 
     /// The files of a release of one output with the file `bytes`, which read `source@version`.

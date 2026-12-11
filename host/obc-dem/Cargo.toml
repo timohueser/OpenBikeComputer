@@ -5,12 +5,12 @@ edition = "2021"
 publish = false # internal host tool — not published to crates.io
 description = "Copernicus GLO-30 GeoTIFF -> OBCT terrain cells (obc-dem fetch / bake). The producer side of specs/obct-terrain.md."
 
-# The **container writer is this crate's wasm-reachable half**. `obcm-assemble` places published
-# cells into a terrain shard and compiles for `wasm32-unknown-unknown`, so it takes this
-# crate with `default-features = false` — which drops the DEM decoder and the HTTP client and leaves
-# `container`, whose only dependencies are `obc-formats` and `obc-elevation`. The alternative was a
-# second OBCT writer inside the assembler, which is exactly the drift `container`'s module header
-# exists to refuse.
+# The **container writer, the published cell and the indexed bake are this crate's wasm-reachable
+# half**. `obcm-assemble` rebuilds published cells into a terrain shard and compiles for
+# `wasm32-unknown-unknown`, so it takes this crate with `default-features = false` — which drops the
+# DEM decoder and the HTTP client and leaves `container`, `published` and `surface`, whose only
+# dependencies are `obc-formats` and `obc-elevation`. The alternative was a second OBCT writer inside
+# the assembler, which is exactly the drift `container`'s module header exists to refuse.
 #
 # The two producer halves are separate features because they are separate costs: `geotiff` is a
 # decoder, `fetch` is the store of `obc-data` with its HTTP client and TLS stack. `dem` is both,

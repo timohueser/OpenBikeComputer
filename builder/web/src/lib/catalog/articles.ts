@@ -1,12 +1,12 @@
 // The pinned sparse index of detached article sections on the network grid.
 import { formatCellId, parseCellId } from "../core/grid";
 import type { Catalog } from "./manifest";
-import { arr, fail, int, json, obj, pinnedUrlStr, SHA256, str } from "./parse";
+import { arr, fail, int, json, obj, SHA256, str } from "./parse";
 
+/** A pinned object: its exact length and digest. It is at `../objects/<sha256>` from the root. */
 export interface ArtifactPin {
     bytes: number;
     sha256: string;
-    url: string;
 }
 
 export interface ArticleCellEntry {
@@ -22,8 +22,7 @@ export interface ArticleIndexDocument {
 
 export function parseArtifactPin(value: unknown, where: string): ArtifactPin {
     const pin = obj(value, where);
-    const sha256 = str(pin, "sha256", where, SHA256);
-    return { bytes: int(pin, "bytes", where, 1), sha256, url: pinnedUrlStr(pin, "url", sha256, where) };
+    return { bytes: int(pin, "bytes", where, 1), sha256: str(pin, "sha256", where, SHA256) };
 }
 
 export function parseArticleIndex(body: string, catalog: Catalog): ArticleIndexDocument {

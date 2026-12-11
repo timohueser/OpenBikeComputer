@@ -1,4 +1,4 @@
-//! `data/sources.toml` and the state of each source.
+//! `data/sources.toml`.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -7,10 +7,7 @@ use std::sync::LazyLock;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::date;
-use crate::fetch::upstream::Upstream;
-
-/// In the order `obc data sources` lists them.
+/// What a source is to the steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
@@ -103,75 +100,6 @@ pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
     parts(a).len().cmp(&parts(b).len()).then_with(|| a.cmp(b))
 }
 
-/// How old the serving version may get before the source is stale.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(try_from = "RefreshRepr", into = "RefreshRepr")]
-pub enum Refresh {
-    Days(u16),
-    /// Never stale: a step list reads a newer version only when this machine's store has it.
-    #[default]
-    Manual,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(untagged)]
-enum RefreshRepr {
-    Days(i64),
-    Word(String),
-}
-
-impl TryFrom<RefreshRepr> for Refresh {
-    type Error = String;
-    fn try_from(repr: RefreshRepr) -> Result<Self, String> {
-        let refresh = match repr {
-            RefreshRepr::Days(days) => u16::try_from(days).ok().map(Refresh::Days),
-            RefreshRepr::Word(word) => (word == "manual").then_some(Refresh::Manual),
-        };
-        refresh
-            .filter(|refresh| !matches!(refresh, Refresh::Days(0)))
-            .ok_or("`refresh` is 1..65535 whole days, or \"manual\"".into())
-    }
-}
-
-/// Positive whole days or `manual`, as a command takes it.
-impl std::str::FromStr for Refresh {
-    type Err = String;
-    fn from_str(text: &str) -> Result<Self, String> {
-        text.parse().map_or(RefreshRepr::Word(text.into()), RefreshRepr::Days).try_into()
-    }
-}
-
-impl From<Refresh> for RefreshRepr {
-    fn from(refresh: Refresh) -> Self {
-        match refresh {
-            Refresh::Days(days) => RefreshRepr::Days(days.into()),
-            Refresh::Manual => RefreshRepr::Word("manual".into()),
-        }
-    }
-}
-
-impl JsonSchema for Refresh {
-    fn schema_name() -> std::borrow::Cow<'static, str> {
-        "Refresh".into()
-    }
-
-    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        schemars::json_schema!({
-            "description": "How old the serving version may get, in days, before the source is stale; `manual` is never stale.",
-            "anyOf": [{"type":"integer", "minimum":1, "maximum":65535}, {"const":"manual"}]
-        })
-    }
-}
-
-impl std::fmt::Display for Refresh {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Refresh::Days(days) => write!(f, "{days} d"),
-            Refresh::Manual => f.write_str("manual"),
-        }
-    }
-}
-
 /// Where the copy of a source that a bake reads stays, so that no outage stops a bake.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -261,8 +189,6 @@ pub struct Source {
     /// the first fetch takes the newest version upstream.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<String>,
-    #[serde(default)]
-    pub refresh: Refresh,
     pub keep: Keep,
     pub redistribute: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -277,6 +203,11 @@ pub struct Source {
 pub const WIKI_INPUTS: [&str; 3] = ["wikidata", "wikipedia", "commons"];
 
 impl Source {
+    /// Whether it needs a credential that this machine lacks.
+    pub fn credential_missing(&self) -> bool {
+        self.credential.as_ref().is_some_and(|credential| !credential.present())
+    }
+
     /// Whether the source can have data in `[west, south, east, north]`: it has an `extent`, and
     /// the two boxes overlap. Boxes that only touch do not: their overlap has no area.
     pub fn meets(&self, [west, south, east, north]: [f64; 4]) -> bool {
@@ -317,9 +248,6 @@ impl Source {
         };
         if let Some(bad) = self.hosts.iter().find(|h| !host(h.strip_prefix("*.").unwrap_or(h))) {
             return fail(&format!("`{bad}` in `hosts` is not a host name"));
-        }
-        if matches!(self.refresh, Refresh::Days(_)) && self.version != VersionScheme::Date {
-            return fail("a refresh in days needs `version = \"date\"`: only a date version has an age");
         }
         if let Some([west, south, east, north]) = self.extent {
             let (lon, lat) = (-180.0..=180.0, -90.0..=90.0);
@@ -446,70 +374,6 @@ pub fn attribution(id: &str) -> &'static str {
     embedded(id).attribution.as_deref().unwrap_or_else(|| panic!("source `{id}` has no attribution"))
 }
 
-/// The state of a source. The least of the states of its requests is the one to show for all of
-/// them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum State {
-    Stale,
-    Blocked,
-    Ok,
-    /// No step of the target reads the source.
-    Unused,
-}
-
-impl std::fmt::Display for State {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            State::Ok => "ok",
-            State::Unused => "unused",
-            State::Stale => "stale",
-            State::Blocked => "blocked",
-        })
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Status {
-    pub state: State,
-    pub reason: Option<String>,
-    /// Days since the date of the serving version; only a date version has one.
-    pub age_days: Option<i64>,
-}
-
-/// The state of `source` at `today`, from `serving`, the version that the serving release reads,
-/// the newest upstream version, its policy and its licence. Credentials gate selected fetches. The
-/// serving version is stale when its policy is due and upstream has a newer version, or upstream
-/// is unknown.
-pub fn status(source: &Source, serving: Option<&str>, upstream: &Upstream, today: i64) -> Status {
-    let age_days =
-        serving.filter(|_| source.version == VersionScheme::Date).and_then(date::parse).map(|day| today - day);
-    let (state, reason) = if source.kind != Kind::Tool && source.licence.is_none() {
-        (State::Blocked, Some("no licence recorded".to_string()))
-    } else {
-        let prepared = source.fetch.kind == FetchKind::Prepared;
-        match (source.refresh, age_days) {
-            // A prepared source moves when the archive lists a newer version: `prepared::resolve`.
-            (Refresh::Days(max), Some(age)) if age > i64::from(max) && !prepared => match upstream {
-                Upstream::Newest(newest) if Some(newest.as_str()) > serving => {
-                    (State::Stale, Some(format!("{age} d > {max} d, upstream {newest}")))
-                }
-                Upstream::Newest(_) => (State::Ok, None),
-                Upstream::Capture => (State::Stale, Some(format!("{age} d > {max} d, capture due"))),
-                // An update tries the newest version, and reads the stored one when that fails.
-                Upstream::CannotCheck => {
-                    (State::Stale, Some(format!("{age} d > {max} d, upstream unknown: it cannot be checked")))
-                }
-                Upstream::Failed(_) => {
-                    (State::Stale, Some(format!("{age} d > {max} d, upstream unknown: the check failed")))
-                }
-            },
-            _ => (State::Ok, None),
-        }
-    };
-    Status { state, reason, age_days }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -521,7 +385,6 @@ mod tests {
         licence = "ODbL-1.0"
         fetch = { kind = "http", url = "https://planet.openstreetmap.org/pbf/planet-{yymmdd}.osm.pbf" }
         version = "date"
-        refresh = 7
         keep = "store"
         redistribute = true
     "#;
@@ -574,14 +437,6 @@ mod tests {
     }
 
     #[test]
-    fn a_refresh_in_days_needs_a_date_version_and_positive_whole_days() {
-        let release = OSM.replace("version = \"date\"", "version = \"release\"");
-        assert!(parse_sources(&release).unwrap_err().contains("needs `version = \"date\"`"));
-        assert!(parse_sources(&OSM.replace("refresh = 7", "refresh = 14")).is_ok());
-        assert!(parse_sources(&OSM.replace("refresh = 7", "refresh = \"manual\"")).is_ok());
-    }
-
-    #[test]
     fn a_licence_is_an_spdx_expression() {
         for good in [
             "MIT",
@@ -607,64 +462,10 @@ mod tests {
     }
 
     #[test]
-    fn a_live_version_is_stale_when_older_than_its_policy_and_upstream_is_newer() {
-        let today = date::parse("2024-01-10").unwrap();
-        let newer = Upstream::Newest("2024-01-09".into());
-        let fresh = status(&osm(), Some("2024-01-03"), &newer, today);
-        assert_eq!((fresh.state, fresh.age_days), (State::Ok, Some(7)));
-        let old = status(&osm(), Some("2024-01-02"), &newer, today);
-        assert_eq!((old.state, old.reason.as_deref()), (State::Stale, Some("8 d > 7 d, upstream 2024-01-09")));
-        let failed = status(&osm(), Some("2024-01-02"), &Upstream::Failed("offline".into()), today);
-        assert_eq!(
-            (failed.state, failed.reason.as_deref()),
-            (State::Stale, Some("8 d > 7 d, upstream unknown: the check failed"))
-        );
-        let same = Upstream::Newest("2024-01-02".into());
-        assert_eq!(status(&osm(), Some("2024-01-02"), &same, today).state, State::Ok);
-        assert_eq!(status(&osm(), Some("2024-01-02"), &Upstream::Capture, today).state, State::Stale);
-        let manual = Source { refresh: Refresh::Manual, ..osm() };
-        assert_eq!(status(&manual, Some("2020-01-01"), &newer, today).state, State::Ok);
-        assert_eq!(status(&osm(), None, &newer, today).state, State::Ok);
-    }
-
-    #[test]
-    fn a_missing_licence_blocks_but_credentials_only_gate_selected_fetches() {
-        let today = date::parse("2024-01-10").unwrap();
-        let unlicensed = Source { licence: None, ..osm() };
-        assert_eq!(status(&unlicensed, Some("2024-01-09"), &Upstream::CannotCheck, today).state, State::Blocked);
-        let tool = Source { kind: Kind::Tool, ..unlicensed };
-        assert_eq!(status(&tool, None, &Upstream::CannotCheck, today).state, State::Ok);
-        let keyed = Source { credential: Some(Credential { env: vec!["KEY".into()], ..Default::default() }), ..osm() };
-        let blocked = status(&keyed, None, &Upstream::CannotCheck, today);
-        assert_eq!((blocked.state, blocked.reason.as_deref()), (State::Ok, None));
-    }
-
-    #[test]
-    fn refresh_days_are_positive_whole_numbers() {
-        assert_eq!("30".parse(), Ok(Refresh::Days(30)));
-        for days in [1, 14, 65535] {
-            assert_eq!(days.to_string().parse(), Ok(Refresh::Days(days)));
-        }
-        for invalid in ["0", "-1", "65536", "1.5"] {
-            assert!(invalid.parse::<Refresh>().is_err());
-        }
-    }
-
-    #[test]
     fn the_checked_in_registry_loads() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let registry = Registry::load(&root).unwrap();
         assert!(registry.sources.iter().any(|s| s.id == "osm-planet"));
         assert_eq!(embedded("osm-planet"), registry.sources.iter().find(|s| s.id == "osm-planet").unwrap());
-    }
-
-    /// Data changes only on purpose. The OSM sources refresh by age, so that roads stay current; a
-    /// prepared source moves when a person prepares a newer version.
-    #[test]
-    fn only_osm_and_prepared_sources_refresh_by_age() {
-        let osm = ["osm-planet", "geofabrik-extracts", "geofabrik-index", "geofabrik-poly"];
-        for source in all().iter().filter(|source| matches!(source.refresh, Refresh::Days(_))) {
-            assert!(osm.contains(&source.id.as_str()) || source.fetch.kind == FetchKind::Prepared, "{}", source.id);
-        }
     }
 }

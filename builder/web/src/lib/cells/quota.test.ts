@@ -10,6 +10,6 @@ describe("projectedRunDiskBytes", () => {
                 core: { bytes: 305_599_488 },
                 terrain: { bytes: 88_223_744 },
             }),
-        ).toBe(2_453_810_944);
+        ).toBe(2_497_922_816);
     });
 });

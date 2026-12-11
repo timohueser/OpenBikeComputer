@@ -1,6 +1,6 @@
 //! `obc data deploy`: the code that serves `prod` beside its data. The follower, `obc data serve
 //! prod` on the VPS, runs the planner services, and the tiles Worker on Cloudflare serves the map
-//! tiles; `obc data update prod` publishes only data. Without an action, `deploy` asks each which
+//! tiles; `obc data publish prod` publishes only data. Without an action, `deploy` asks each which
 //! commit it runs. `deploy services` and `deploy tiles` deploy the commit of this checkout in a
 //! run.
 
@@ -17,7 +17,7 @@ use serde_json::Value;
 use super::api::{confirm, Detached};
 use super::setup_cli::{CredentialState, Readiness};
 use super::{print_json, print_table, Code, Error};
-use crate::engine::{runs, Step};
+use crate::engine::runs;
 use crate::fetch::http::Http;
 use crate::serve::http::Version;
 use crate::sources::Credential;
@@ -107,7 +107,7 @@ impl What {
 pub struct Deployed {
     /// The commit of this checkout: what a deploy puts in place.
     pub checkout: String,
-    /// What `update prod` and the delete of its old data need on this machine.
+    /// What `publish prod` and the delete of its old data need on this machine.
     pub publish: Vec<Check>,
     pub services: Running,
     pub tiles: Running,
@@ -403,37 +403,28 @@ fn append(file: &Path, line: &str) -> std::io::Result<()> {
     std::io::Write::write_all(&mut options.open(file)?, format!("{line}\n").as_bytes())
 }
 
-/// Why the follower or the tiles Worker at `urls` cannot serve a release of `steps`, each with its
-/// fix. An update refuses only a Worker that cannot read the grid ([`refusal`]); for a follower its
-/// run would wait at router-ready.
-pub(super) fn problems(urls: &[String; 2], http: &Http, steps: &[Step]) -> Vec<String> {
-    let fix = |what: What| {
-        format!("Deploy {} first: Services on the screen of prod, or `obc data deploy {}`.", what.label(), what.name())
-    };
-    let mut problems = Vec::new();
+/// Why the follower or the tiles Worker at `urls` cannot serve a release of the layer `formats`,
+/// each with its deploy: first why a publish refuses, then what it warns of. A follower that cannot
+/// read the manifest format would wait a day at router-ready for nothing, and a Worker that cannot
+/// read the grid would leave riders without tiles. For another problem of a follower the run of a
+/// publish waits at router-ready.
+pub(super) fn problems(urls: &[String; 2], http: &Http, formats: &[(&str, u32)]) -> [Vec<String>; 2] {
+    let fix = |what: What| format!("Deploy {} first: `obc data deploy {}`.", what.label(), what.name());
+    let [mut refusals, mut warnings] = [Vec::new(), Vec::new()];
     match ask(http, &urls[0]) {
-        Err(e) => problems.push(format!(
-            "No follower answers ({e}): the update would wait 24 hours at router-ready, and then leave the target \
+        Err(e) => warnings.push(format!(
+            "No follower answers ({e}): a publish would wait 24 hours at router-ready, and then leave the target \
              as it was. {}",
             fix(What::Services)
         )),
         Ok(version) => {
-            if version.manifest != crate::release::FORMAT {
-                problems.push(format!(
-                    "The follower reads release manifests of format {}, and this checkout writes format {}: it \
-                     cannot start the planner release. {}",
-                    version.manifest,
-                    crate::release::FORMAT,
-                    fix(What::Services)
-                ));
-            }
+            refusals.extend(unreadable_manifest(&version).map(|e| format!("{e}. {}", fix(What::Services))));
             for (layer, reads) in &version.formats {
-                let step = steps.iter().find(|step| step.layer.name == layer && step.layer.format != *reads);
-                problems.extend(step.map(|step| {
+                let other = formats.iter().find(|(name, format)| name == layer && format != reads);
+                warnings.extend(other.map(|(_, format)| {
                     format!(
-                        "The follower reads {layer} format {reads}, and the release has format {}: it cannot start \
-                         the planner release. {}",
-                        step.layer.format,
+                        "The follower reads {layer} format {reads}, and the release has format {format}: it cannot \
+                         start the planner release. {}",
                         fix(What::Services)
                     )
                 }));
@@ -441,18 +432,31 @@ pub(super) fn problems(urls: &[String; 2], http: &Http, steps: &[Step]) -> Vec<S
         }
     }
     match ask(http, &urls[1]) {
-        Err(e) => problems.push(format!(
+        Err(e) => warnings.push(format!(
             "No tiles Worker of the layout of `obc data` answers ({e}): riders would get no tiles of the \
              release. {}",
             fix(What::Tiles)
         )),
-        Ok(worker) => problems.extend(unreadable_grid(&worker).map(|e| format!("{e}. {}", fix(What::Tiles)))),
+        Ok(worker) => refusals.extend(unreadable_grid(&worker).map(|e| format!("{e}. {}", fix(What::Tiles)))),
     }
-    problems
+    [refusals, warnings]
 }
 
 /// The format of `public/grid.json` of a release: `GRID_FORMAT` of `tools/planner_runtime.py`.
 const GRID: u32 = 4;
+
+/// Why the follower that answered `follower` cannot read a release manifest of this checkout. A
+/// follower reads its own format and the one before.
+fn unreadable_manifest(follower: &Version) -> Option<String> {
+    let format = crate::release::FORMAT;
+    (!(format..=format + 1).contains(&follower.manifest)).then(|| {
+        format!(
+            "The follower reads release manifests of format {} and the one before, and this checkout writes \
+             format {format}: it cannot start the planner release",
+            follower.manifest
+        )
+    })
+}
 
 /// Why the tiles Worker that answered `worker` cannot serve the grid of a release.
 fn unreadable_grid(worker: &Version) -> Option<String> {
@@ -463,14 +467,6 @@ fn unreadable_grid(worker: &Version) -> Option<String> {
     })
 }
 
-/// Why an update of prod with the origins of `root` refuses: the tiles Worker answers that it cannot
-/// read the grid of the release. A switch to it would leave riders without tiles, and nothing waits
-/// for the Worker as the follower waits at router-ready.
-pub(super) fn refusal(root: &Path, http: &Http) -> Option<String> {
-    let runtime = crate::runtime::load(root).ok()?;
-    unreadable_grid(&ask(http, &urls_of(&runtime.publication)[1]).ok()?)
-}
-
 /// The URLs at which the follower and the tiles Worker say which commit they run.
 fn urls_of(origins: &crate::runtime::Origins) -> [String; 2] {
     [
@@ -479,12 +475,12 @@ fn urls_of(origins: &crate::runtime::Origins) -> [String; 2] {
     ]
 }
 
-/// The review of an update of prod: [`problems`] with the origins of `data/planner-runtime.toml`
-/// of `root`. A file that cannot be read is a warning too.
-pub(super) fn review(root: &Path, http: &Http, steps: &[Step]) -> Vec<String> {
+/// The review of a publish to prod: [`problems`] with the origins of `data/planner-runtime.toml`
+/// of `root`, for a release of the layer `formats`. A file that cannot be read is a warning too.
+pub(super) fn review(root: &Path, http: &Http, formats: &[(&str, u32)]) -> [Vec<String>; 2] {
     match crate::runtime::load(root) {
-        Ok(runtime) => problems(&urls_of(&runtime.publication), http, steps),
-        Err(e) => vec![format!("{e}: the follower and the tiles Worker cannot be checked")],
+        Ok(runtime) => problems(&urls_of(&runtime.publication), http, formats),
+        Err(e) => [Vec::new(), vec![format!("{e}: the follower and the tiles Worker cannot be checked")]],
     }
 }
 
@@ -539,8 +535,7 @@ mod tests {
     use std::sync::{Arc, RwLock};
 
     use super::*;
-    use crate::engine::tests::{step, TEST};
-    use crate::engine::Run;
+    use crate::engine::tests::TEST;
 
     /// A follower that reads `formats` and manifests of `manifest`, and a tiles Worker that reads
     /// `grids`, on a port of this machine.
@@ -560,37 +555,51 @@ mod tests {
     #[test]
     fn the_review_names_a_follower_or_a_worker_that_cannot_serve_the_release() {
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let steps = [step("test/a", Vec::new(), "a", Run::Command(Vec::new()))];
+        let steps = [(TEST.name, TEST.format)];
         let http = Http::new();
         let urls = |origin: &str| [format!("{origin}/planner-api/version"), format!("{origin}/version")];
-        let origin = services(&runtime, &[(TEST.name, TEST.format)], crate::release::FORMAT, &[3, GRID]);
-        assert_eq!(problems(&urls(&origin), &http, &steps), Vec::<String>::new());
+        let format = crate::release::FORMAT;
+        let origin = services(&runtime, &[(TEST.name, TEST.format)], format, &[3, GRID]);
+        assert_eq!(problems(&urls(&origin), &http, &steps), [Vec::<String>::new(), Vec::new()]);
+        // A follower of the next format reads this one too.
+        let origin = services(&runtime, &[(TEST.name, TEST.format)], format + 1, &[GRID]);
+        assert_eq!(problems(&urls(&origin), &http, &steps), [Vec::<String>::new(), Vec::new()]);
 
-        // A Worker built before the grid format of the release.
-        let origin = services(&runtime, &[(TEST.name, TEST.format)], crate::release::FORMAT, &[3]);
-        let found = problems(&urls(&origin), &http, &steps);
+        // A Worker built before the grid format of the release: a publish refuses until it is deployed.
+        let origin = services(&runtime, &[(TEST.name, TEST.format)], format, &[3]);
+        let [refusals, warnings] = problems(&urls(&origin), &http, &steps);
         assert!(
-            matches!(&found[..], [one] if one.starts_with(&format!("The tiles Worker does not read grid format {GRID}"))),
-            "{found:?}"
+            matches!(&refusals[..], [one] if one.starts_with(&format!("The tiles Worker does not read grid format {GRID}"))
+                && one.ends_with("`obc data deploy tiles`."))
+                && warnings.is_empty(),
+            "{refusals:?} {warnings:?}"
         );
 
         // A follower built before it said which manifests it reads.
         let origin = services(&runtime, &[(TEST.name, TEST.format)], 0, &[GRID]);
-        let found = problems(&urls(&origin), &http, &steps);
+        let [refusals, _] = problems(&urls(&origin), &http, &steps);
         assert!(
-            matches!(&found[..], [one] if one.starts_with("The follower reads release manifests of format 0")),
-            "{found:?}"
+            matches!(&refusals[..], [one] if one.starts_with("The follower reads release manifests of format 0")
+                && one.ends_with("`obc data deploy services`.")),
+            "{refusals:?}"
         );
 
-        let origin = services(&runtime, &[(TEST.name, TEST.format + 1)], crate::release::FORMAT, &[GRID]);
-        let found = problems(&urls(&origin), &http, &steps);
+        // A follower of another layer format waits at router-ready.
+        let origin = services(&runtime, &[(TEST.name, TEST.format + 1)], format, &[GRID]);
+        let [refusals, warnings] = problems(&urls(&origin), &http, &steps);
         assert!(
-            matches!(&found[..], [one] if one.starts_with("The follower reads test format 2, and the release has format 1")),
-            "{found:?}"
+            refusals.is_empty()
+                && matches!(&warnings[..], [one] if one.starts_with("The follower reads test format 2, and the release has format 1")),
+            "{refusals:?} {warnings:?}"
         );
 
         // The site answers the paths that no follower or Worker answers.
-        let found = problems(&[format!("{origin}/planner-api/x"), format!("{origin}/x")], &http, &steps);
-        assert!(found[0].starts_with("No follower answers") && found[1].starts_with("No tiles Worker"), "{found:?}");
+        let [refusals, warnings] = problems(&[format!("{origin}/planner-api/x"), format!("{origin}/x")], &http, &steps);
+        assert!(
+            refusals.is_empty()
+                && warnings[0].starts_with("No follower answers")
+                && warnings[1].starts_with("No tiles Worker"),
+            "{warnings:?}"
+        );
     }
 }

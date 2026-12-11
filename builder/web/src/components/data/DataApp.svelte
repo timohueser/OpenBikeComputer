@@ -1,28 +1,45 @@
 <script lang="ts">
     import { onMount } from "svelte";
+    import { nameOf, type Areas } from "../../lib/data/areas";
     import { CliQuery } from "../../lib/data/query.svelte";
     import { runAt, SCREENS, screenAt } from "../../lib/data/screens";
-    import { free, hardware, title, type RunList, type Status } from "../../lib/data/shapes";
+    import { count, free, PLACES, short, title, type RunList, type RunSummary, type Status } from "../../lib/data/shapes";
+    import { getsOf } from "../../lib/data/sources";
     import { appearance, startTheme, toggleTheme } from "../../lib/theme.svelte";
     import Icon from "../../lib/ui/Icon.svelte";
     import Bake from "./Bake.svelte";
+    import Data from "./Data.svelte";
     import Failure from "./Failure.svelte";
-    import Machine from "./Machine.svelte";
-    import Overview from "./Overview.svelte";
-    import Runs from "./Runs.svelte";
-    import Sources from "./Sources.svelte";
-    import TargetScreen from "./Target.svelte";
+    import Releases from "./Releases.svelte";
+    import Run from "./Run.svelte";
 
     const status = new CliQuery<Status>([]);
     const runs = new CliQuery<RunList>(["runs"]);
+    const areas = new CliQuery<Areas>(["areas"]);
     const machine = $derived(status.output?.machine ?? null);
     const here = $derived(runs.output?.runs.filter((run) => run.state === "running" || run.state === "starting") ?? []);
+    /** What a run does, as the bar of the page says it. */
+    function doing(run: RunSummary): string {
+        const [command, name] = run.args;
+        const place = PLACES[name] ?? name;
+        if (command === "update" && run.args.includes("--dry-run")) return "Planning a bake";
+        if (command === "update") return `Baking ${run.region ? (run.region === "box" ? "a box" : nameOf(run.region, areas.output)) : place}`;
+        if (command === "publish") return `Publishing to ${place}`;
+        if (command === "rollback") return `Rolling back ${place}`;
+        if (command === "serve" && name === "local") {
+            const serving = status.output?.targets.find((at) => at.target === "local")?.release?.serving.id;
+            return `Local server${serving ? `: ${short(serving)}` : ""}`;
+        }
+        if (command === "get") return `Getting ${count(getsOf(run.args).length, "source")}`;
+        if (command === "source" && run.args[1] === "prepare") return `Preparing ${run.args[2]}`;
+        return title(run.args);
+    }
     let hash = $state(location.hash);
     const screen = $derived(screenAt(hash));
     // The Bake tab opens the last bake again, also after a prepare or a run that it linked to.
-    let lastBake = $state("#/");
+    let lastBake = $state("#/bake");
     $effect(() => {
-        if (screen.id === "bake") lastBake = hash || "#/";
+        if (screen.id === "bake") lastBake = hash;
     });
 
     onMount(startTheme);
@@ -31,6 +48,7 @@
         window.addEventListener("hashchange", follow);
         // A run fills the store, so the free space in the header is read again each minute.
         const stops = [status.poll(60_000), runs.poll(10_000)];
+        void areas.refresh();
         return () => {
             stops.forEach((stop) => stop());
             window.removeEventListener("hashchange", follow);
@@ -51,43 +69,30 @@
         <span>OBC data</span>
     </a>
     <nav aria-label="Main">
-        {#each SCREENS as item (item.id)}
-            <a href={item.id === "bake" ? lastBake : item.hash} aria-current={item.id === screen.id ? "page" : undefined}>{item.label}</a>
+        {#each SCREENS.filter((item) => !("nav" in item)) as item (item.id)}
+            <a href={item.id === "bake" ? lastBake : item.hash} aria-current={item.id === screen.id || (screen.id === "runs" && item.id === "bake") ? "page" : undefined}>{item.label}</a>
         {/each}
     </nav>
+    <span class="doing">
+        {#each here as run (run.id)}<a class="run" href="#/runs/{run.id}"><span class="pulse"></span>{doing(run)}</a>{/each}
+        {#if machine}<span class="free">{free(machine.store_free_bytes)}</span>{/if}
+    </span>
     <button type="button" class="theme" aria-label={appearance.dark ? "Use light theme" : "Use dark theme"} onclick={toggleTheme}>
         <Icon name={appearance.dark ? "sun" : "moon"} />
     </button>
 </header>
 
-<div class="machine" aria-label="This machine">
-    {#if machine}
-        <span class="here">This page runs on <b>{machine.name}</b></span>
-        <span class="soft">{hardware(machine)} · store {free(machine.store_free_bytes)}</span>
-        <span class="grow"></span>
-        <span class="runs">
-            <span class="soft">Runs here</span>
-            {#each here as run (run.id)}<a class="run" href="#/runs/{run.id}"><span class="pulse"></span>{title(run.args)}</a>{:else}<span>none</span>{/each}
-        </span>
-    {:else}
-        <span class="soft">Reading this machine…</span>
-    {/if}
-</div>
-
 <main>
     {#if status.error}<Failure error={status.error} />{/if}
     {#if screen.id === "bake"}
-        <Bake {hash} status={status.output} />
-    {:else if screen.id === "machine"}
-        <Machine {machine} />
+        <Bake {hash} status={status.output} {areas} runs={runs.output?.runs ?? []} />
     {:else if screen.id === "runs"}
-        <Runs id={runAt(hash)} {runs} {status} />
-    {:else if screen.id === "overview"}
-        <Overview {status} />
-    {:else if screen.id === "prod" || screen.id === "local"}
-        {#key screen.id}<TargetScreen name={screen.id} {status} {runs} />{/key}
+        {@const id = runAt(hash)}
+        {#if id}{#key id}<Run {id} status={status.output} />{/key}{:else}<p class="soft">Each run of this machine opens from Past bakes on <a href="#/bake">Bake</a>.</p>{/if}
+    {:else if screen.id === "releases"}
+        <Releases {status} {runs} />
     {:else}
-        <Sources {hash} {status} />
+        <Data {hash} status={status.output} {areas} {runs} />
     {/if}
 </main>
 
@@ -152,7 +157,6 @@
         place-items: center;
         width: 32px;
         height: 32px;
-        margin-left: auto;
         padding: 0;
         background: none;
         border: 0;
@@ -162,37 +166,24 @@
     .theme:hover {
         background: rgb(255 255 255 / 0.12);
     }
-    /* The trip bar of the planner: what this machine is and runs. */
-    .machine {
-        display: flex;
+    /* What runs on this machine, and the free space of its store. */
+    .doing {
+        display: inline-flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 6px 20px;
-        min-height: 44px;
-        padding: 8px 20px;
-        background: var(--panel);
-        border-bottom: 1px solid var(--line);
+        justify-content: flex-end;
+        gap: 4px 18px;
+        margin-left: auto;
         font-size: 13px;
     }
-    .here {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-    }
-    .grow {
-        flex-grow: 1;
-    }
-    .runs {
-        display: inline-flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 4px 10px;
+    .free {
+        color: rgb(255 255 255 / 0.75);
     }
     .run {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        color: var(--running);
+        color: var(--running-on-dark);
         font-weight: 600;
         text-decoration: none;
     }
@@ -244,7 +235,6 @@
             min-height: 40px;
             gap: 18px;
         }
-        .machine,
         main {
             padding-inline: 16px;
         }

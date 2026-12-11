@@ -1,0 +1,19 @@
+{
+    "id": "7c41e09a2b33",
+    "target": "prod",
+    "release": "0d9e444444444444444444444444444444444444444444444444444444444444",
+    "serving": "7f3a111111111111111111111111111111111111111111111111111111111111",
+    "area": {"from": "Germany, Austria and Switzerland", "to": "Freiburg"},
+    "countries": {"gained": [], "lost": ["AT", "CH", "LI"]},
+    "layers": [
+        {"layer": "device/map", "change": "changed", "format": null},
+        {"layer": "planner/basemap", "change": "changed", "format": {"from": 3, "to": 4}},
+        {"layer": "planner/routing", "change": "changed", "format": null}
+    ],
+    "sources": [{"source": "geofabrik-extracts", "from": ["2026-10-08"], "to": ["2026-11-01"]}],
+    "upload": {"keys": 412, "bytes": 1288490188},
+    "refusals": [],
+    "services": [],
+    "after": {"rollback": "7f3a111111111111111111111111111111111111111111111111111111111111", "collects": {"release": "2c91555555555555555555555555555555555555555555555555555555555555", "keys": 120, "bytes": 734003200}},
+    "args": ["publish", "prod", "--expect", "7c41e09a2b33", "--accept-format-change"]
+}

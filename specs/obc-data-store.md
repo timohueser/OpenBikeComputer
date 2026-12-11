@@ -26,9 +26,8 @@ work of another. A relative `OBC_DATA_WORK` counts from the working directory of
 | `snapshots/<source>/<version>.json` | The snapshot record of one source version |
 | `layers/<key>.json` | The receipt of the layer with that key, see [Layers](obc-data-layers.md#layers) |
 | `requests/<source>/<sha256>.json` | The files that a fetch with `NAME=VALUE` gave: `version`, `params` and `files` (names). The name is the SHA-256 of the compact JSON `[version, params]`, with `params` sorted. A record with no files selects no file |
-| `runs/<id>/` | `status.json`, `log` and `stop` of one run, plus `review.json` for an update plan, see [Runs](obc-data-layers.md#runs) |
+| `runs/<id>/` | `status.json`, `summary.json`, `log` and `stop` of one run, plus `review.json` for an update plan, see [Runs](obc-data-layers.md#runs) |
 | `refreshed/<source>.json` | `{source, from, to}`: the version that `obc data source refresh` took last (`to`), and the versions that the targets served then (`from`) |
-| `upstream/<source>/<sha256>.json` | The acquisition check descriptors and observation of one normalized request. The name is the SHA-256 of compact JSON sorted params. The observation has `checked_at` (UTC seconds or `null`), `result` and `last_success` (UTC seconds and version, or `null`). The result has `state`: `newest` with `value`, `failed` with `value`, `capture`, or `cannot_check` |
 | `partial/` | Downloads that are not complete, the validators that resume them, and the layers that steps write. A collection empties it |
 | `work/` | The work folder without `OBC_DATA_WORK`. A collection empties it |
 | `serve/<target>/<planner id>/` | The files that the services of a planner release read while [`obc data serve`](obc-data-serve.md#serve) runs them |
@@ -154,7 +153,7 @@ fetch holds it. A run holds it until it finishes; a run of `serve` does not hold
 deletes each snapshot record, each object and each unpacked copy that is not reached, and empties
 `partial/` and the work folder. It deletes the `.complete` of a copy first, so a stopped collection leaves no damaged
 copy that is marked whole. An object that is a link loses the link, never its archive file; the
-plan counts a symbolic link by its own size. Receipts and upstream checks stay. A clean that cannot read a target
+plan counts a symbolic link by its own size. Receipts stay. A clean that cannot read a target
 deletes nothing.
 
 ## Fetch
@@ -171,7 +170,7 @@ Which version a fetch gets:
 - A URL with `{version}` or `{yymmdd}` gives the version that it names.
 - A URL without them gives only the newest file upstream. For a `date` source without a
   version, the fetch takes the latest day across its URLs, using each URL’s archive day when available
-  and otherwise the `Last-Modified` day from `HEAD`. With `--refresh`, it uses `HEAD` for every URL. A failed `HEAD` gets one retry except on 404 and a refusal.
+  and otherwise the `Last-Modified` day from `HEAD`. A `source refresh` uses `HEAD` for every URL. A failed `HEAD` gets one retry except on 404 and a refusal.
   A date version accepts a file that changed on or before that day. A later file fails the fetch
   before its body is read. A response without `Last-Modified` counts as changed today unless its expected SHA-256 or size identifies the bytes. A `HEAD`
   that returns 405 gives no size, `ETag` or day. If the unversioned fetch of a `keep = "archive"`
@@ -217,9 +216,8 @@ It prepares the locked group when the capture runs. Cached captures need no Pyth
 The program writes each file of the request to a directory under `partial/`, and its progress to
 standard error. The store takes every file in that directory but hidden, `.part` and `.tmp` files.
 A program writes each file whole, so a failed run leaves no half file. A failed run keeps the
-directory and writes no record. A directory older than the `refresh` in days of the source is
-deleted before the run; a `manual` source keeps one version, so its directory stays. The next run
-of the same request resumes from the directory, also on a later day. In the record, the `url` of a file
+directory and writes no record. The next run of the same request resumes from the directory, also
+on a later day. In the record, the `url` of a file
 is `<fetch.url>#<query>/<path in the directory>`, with the `fetch.url` of the source whose record
 takes the file. The fetch checks every record that it adds to before it writes one. Each fetch
 takes the `NAME=VALUE` of its row, each once, and no other. A `capture` source without a row has
@@ -279,7 +277,7 @@ producer of [`wiki`](obc-data-producers.md#wiki) reads them. `era5-land` has non
   answer, an ArcGIS error without a 4xx code, 6 times in all. Another 4xx answer or ArcGIS
   error fails at once. The hidden file `.positions` records the object ids that the page numbers
   stand for; a resumed run that finds others deletes the pages.
-- The version is the day of the fetch. Another day comes only from the store. A request that a started version of a `manual` source lacks joins
+- The version is the day of the fetch. Another day comes only from the store. A request that a started version lacks joins
   that version, so requests over several days have one version.
 - A source with a `credential` that is not on this machine fails before the program runs, and
   the error names the variables or the file. A capture that the [archive](obc-data-archive.md#archive) serves needs
@@ -303,17 +301,3 @@ credential field names.
 Each `obc data` command except `ui`, `source credential` and `deploy credential`, and `obc bake publish --target r2`, loads
 `credentials.env` when it starts, and its steps get the variables. A nonempty variable in the
 environment wins. `overridden` in the output names such variables: the new value serves only after they are removed from the environment.
-
-Each upstream probe has 15 seconds per URL. The store reuses its answer or failure for one hour
-unless `sources --check-now` forces a new probe.
-Equal normalized requests share a check. A changed acquisition URL or check kind invalidates
-the cached observation. Refresh policy changes do not invalidate acquisition evidence.
-
-| Source | Check |
-| --- | --- |
-| `http` or `geofabrik`, with `{yymmdd}` and known request params | `HEAD` of the URL with `latest` for `{yymmdd}`, not following the redirect; the day in the file name of its `Location` |
-| `capture` | On-demand capture policy, with no network check or probe time |
-| `github`, `commit` | The GitHub API: the newest commit of the default branch |
-| `github`, `release` | The tag of the first matching release among the most recent 100 returned by the GitHub API. The URL must name a release-download asset |
-| `http`, `geofabrik` or `glo30`, `date`, and a URL without a version placeholder, with known request params | `HEAD` of the URL; the `Last-Modified` day |
-| Every other source | None; the source cannot be checked |
