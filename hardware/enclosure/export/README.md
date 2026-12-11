@@ -26,7 +26,7 @@ one: J3, the connector of the USB flex on the main board.
   That document made `assembly.step` and the pictures of the views, and was closed without
   saving.
 - The STL files come from Fusion's mesher with a surface tolerance of 0.005 mm. The boxes of the
-  meshes equal the boxes of the solids within 0.005 mm. The volume of a mesh is up to 3.5 % under
+  meshes equal the boxes of the solids within 0.01 mm. The volume of a mesh is up to 3.5 % under
   the solid on thin round parts (springs, wires). `volume_mm3` in the manifest is the exact
   volume of the solid.
 - The cut pictures and the height map were drawn from the STL files. The dashed boxes in them are
@@ -85,7 +85,7 @@ without the outer copper. The copper adds 0.035 mm on each side. A KiCad STEP of
     (46.6 × 58.07 mm, corners as in the frame), 1.2 mm thick, at z 0.80 … 2.00. This body does
     not exist in Fusion.
   - `usb_board_bare` and `usb_board_tab`. Fusion holds the USB board as one body. The export
-    cuts it along x = −14.0 into the rectangle of the board and its tab; the two volumes add up
+    cuts it along x = −14.0 into the board without its tab and the tab; the two volumes add up
     to the volume of the Fusion body.
 
 Left out, with the reason (`left_out` in the manifest has the counts):
@@ -115,7 +115,7 @@ the commit that added this export (KiCad 10.0.4, `kicad-cli pcb export step --su
   parts of the STEP are in the place of their Fusion bodies. One box differs: the display
   connector J1 (503566-2102) by 0.15 mm in y, because Fusion holds another model of it. The
   Fusion copy also has bodies for copper, pads, vias, mask and silk.
-- **USB board.** A rectangle of 24.0 × 8.75 mm at x −14.0 … 10.0, y −33.70 … −24.95, with a tab
+- **USB board.** Within a box of 24.0 × 8.75 mm at x −14.0 … 10.0, y −33.70 … −24.95, with a tab
   at its −x end: x −18.1 … −14.0, y −27.70 … −24.95. Thickness 1.11 mm, z −11.60 … −10.49. The
   tab lies under the lower left corner of the main board and has the lands of the USB flex on
   its upper face.
@@ -191,7 +191,8 @@ which on the board is everything below y −18.5. The numbers below are for this
 front face. The GNSS module U1 (MAX-F11N, a provisional envelope) is on the back face at
 x −9.75 … −0.05, y −1.55 … 8.55, down to z −7.90.
 
-Board parts inside the area: C27, C31, C32 and L7 on the front face; J3, L101 and L102 on the
+Board parts inside the area: C27, C31, C32 and L7 on the front face; J3, L101, L102 and the test
+point TP6 on the
 back face.
 
 | Where | Body | Covers | Thickness |

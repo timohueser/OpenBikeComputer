@@ -22,7 +22,7 @@ export of the device model.
 | `libraries/` | `obc.kicad_sym`, `obc.pretty/` and `3dmodels/` ([README](libraries/3dmodels/README.md): units, origin, source of each model). |
 | `bom.py` | The combined parts list of the main board and the USB board. |
 | `rf/` | Field simulations of antennas: the main board, and a reference case for each of its two antennas. See [Simulate the antennas](#simulate-the-antennas). |
-| `enclosure/export/` | The device model out of Fusion: housing, display, battery and mount as STEP and STL. Its [README](enclosure/export/README.md) has the coordinate system and the open points. Fusion is the master; nobody edits the files. |
+| `enclosure/export/` | The device model out of Fusion: housing, display, battery, mount and USB flex as STEP and STL. Its [README](enclosure/export/README.md) has the coordinate system and the open points. Fusion is the master; nobody edits the files. |
 
 `OBC_PCB`, `USB_Baseboard` and `USB_Flex` each hold a PDF of their schematic, named after the
 project, for readers without KiCad; after a schematic change, re-export it with
@@ -109,7 +109,7 @@ tries other wires without a field run: `--usb-link coil coil choke` is a coil in
 wire, one in the ground wire and a choke on the data pair.
 
 `--device` of both models puts the device around the board (`device.py`), from the bodies of the
-Fusion export (a snapshot of the Fusion design, on its own branch until it is on `develop`). The
+Fusion export (`enclosure/export/`, a snapshot of the Fusion design). The
 export sets no material, so `device.py` says what each body is made of and what it is tied to, and
 gives each unknown a range: `--device none` is the bare board on the grid of the device, `--device
 all` the device with its defaults, `--device all,housing=high` one end of one range. In the device
