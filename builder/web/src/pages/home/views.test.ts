@@ -27,6 +27,20 @@ describe('viewAt', () => {
 });
 
 describe('readManifest', () => {
+    it('uses the render list only for the same camera when the manifest gives no heading', () => {
+        const peak = { ...view('maennlichen'), lat: 46.6131, lon: 7.9411 };
+        const moved = { ...peak, lat: 46.7 };
+        const live = { ...peak, heading: 0 };
+        const parsed = readManifest(manifest([peak, moved, live]))!;
+        expect(parsed.views[0]).toMatchObject({ heading: 148, elevation: { metres: 2343 } });
+        expect(parsed.views.slice(1)).toEqual([moved, live]);
+    });
+
+    it('refuses invalid bearings and unsafe elevation links', () => {
+        expect(readManifest(manifest([{ ...view('a'), heading: 360 }]))).toBeUndefined();
+        expect(readManifest(manifest([{ ...view('a'), elevation: { metres: 100, source: 'javascript:void(0)' } }]))).toBeUndefined();
+    });
+
     it('reads a manifest of format 1 and refuses another format or a broken view', () => {
         expect(readManifest(JSON.parse(JSON.stringify(set)))).toEqual(set);
         expect(readManifest({ ...set, format: 2 })).toBeUndefined();

@@ -60,7 +60,7 @@
 <div class="search" bind:this={box}>
     <label class="obc-field">
         <Icon name="search" size={20} />
-        <input type="search" aria-label="Search" placeholder={items.length ? 'Search your routes and tracks, or a place' : 'Search a place'}
+        <input type="search" aria-label="Search" placeholder={items.length ? 'Search routes, tracks or places' : 'Search for a place'}
             bind:value={text} oninput={input} onfocus={() => open = true} onkeydown={event => { if (event.key === 'Escape') open = false; }} />
     </label>
     {#if open && text.trim()}

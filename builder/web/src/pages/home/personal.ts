@@ -1,4 +1,4 @@
-/** The personal text of the Home page: the open plan, else the rides of this year, else the slogan. */
+/** The personal text of the Home page: the open plan, else the rides of this year, else a new route. */
 import type { RideRecord, RouteRecord } from '../../lib/library/records';
 import { yearTotals, type Totals } from '../../lib/library/statistics';
 import { wordsOf } from '../../lib/planner/riding-profiles';
@@ -6,7 +6,7 @@ import { wordsOf } from '../../lib/planner/riding-profiles';
 export type HomeText =
     | { kind: 'continue'; route: RouteRecord; ago: string }
     | { kind: 'year'; totals: { bike: Totals; foot: Totals }; last: RideRecord; noun: string; ago: string }
-    | { kind: 'slogan' };
+    | { kind: 'start' };
 
 /** The open plan shows only when it changed in this time. */
 const CONTINUE_MS = 7 * 86_400_000;
@@ -31,5 +31,5 @@ export function homeText(routes: RouteRecord[], rides: RideRecord[], active: str
         const last = rides.reduce((newest, ride) => ride.summary.start > newest.summary.start ? ride : newest);
         return { kind: 'year', totals, last, noun: wordsOf(last.summary.bike).one, ago: ago(last.summary.start * 1000, now) };
     }
-    return { kind: 'slogan' };
+    return { kind: 'start' };
 }

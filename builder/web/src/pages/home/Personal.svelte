@@ -1,14 +1,15 @@
-<!-- The text on the left of the home view: the open plan, the rides of this year, or the slogan. -->
+<!-- The text on the left of the home view: the open plan, the rides of this year, or a new route. -->
 <script lang="ts">
     import { initCore } from '../../lib/core/bridge';
     import type { Library } from '../../lib/library/store';
     import { activityWords as words } from '../../lib/planner/riding-profiles';
     import { ROUTES } from '../../lib/routes';
     import { formatDistance, formatHeight } from '../../lib/settings/format';
+    import Icon from '../../lib/ui/Icon.svelte';
     import { routeItem } from '../routes/filter';
     import type { HomeText } from './personal';
 
-    let { library, text }: { library: Library; text: HomeText } = $props();
+    let { library, text, empty = false }: { library: Library; text: HomeText; empty?: boolean } = $props();
 
     let adding = $state(false);
     const count = (n: number, one: string) => `${n.toLocaleString('en')} ${one}${n === 1 ? '' : 's'}`;
@@ -24,17 +25,16 @@
 <div class="personal">
     {#if text.kind === 'continue'}
         {@const summary = text.route.summary!}
-        <p class="over">Continue where you stopped</p>
         <h1>{routeItem(text.route).name}</h1>
         <div class="obc-figs">
             {@render figure(formatDistance(summary.lengthM), 'Distance')}
             {@render figure(formatHeight(summary.climbM), 'Climb')}
             {#if summary.days > 1}{@render figure(summary.days.toLocaleString('en'), 'Days')}{/if}
         </div>
-        <p>You changed it {text.ago}.</p>
+        <p>Edited {text.ago}</p>
         <nav class="buttons" aria-label="Continue">
-            <a class="obc-key obc-amber obc-large" href={`${ROUTES.planner}/${text.route.id}`}>Open in planner</a>
-            <a class="obc-key obc-large" href={`${ROUTES.planner}/new`}>Plan a new route</a>
+            <a class="obc-key obc-amber obc-large" href={`${ROUTES.planner}/${text.route.id}`}>Continue planning</a>
+            <a class="obc-key obc-large" href={`${ROUTES.planner}/new`}>New route</a>
         </nav>
     {:else if text.kind === 'year'}
         {@const { bike, foot } = text.totals}
@@ -51,19 +51,20 @@
             <h1 class="obc-figs year one">{@render figure(formatDistance(text.totals[group].lengthM))}</h1>
             <p class="numbers">{count(text.totals[group].count, words[group].one)}</p>
         {/if}
-        <p>Your last {text.noun} was {text.last.name}, {text.ago}.</p>
+        <p>{text.last.name} · {text.ago}</p>
         <nav class="buttons" aria-label="This year">
-            <a class="obc-key obc-amber obc-large" href={`${ROUTES.ride}/${text.last.key}`}>Look back at it</a>
+            <a class="obc-key obc-amber obc-large" href={`${ROUTES.ride}/${text.last.key}`}>View last {text.noun}</a>
             <a class="obc-key obc-large" href={`${ROUTES.planner}/new`}>Plan a route</a>
         </nav>
     {:else}
-        <h1>Where do you want to go?</h1>
-        <p class="lead">Plan a route by bike or on foot. Keep your tracks. Take both with you.</p>
-        <p>Free. No account is necessary. Your routes stay in this browser.</p>
-        <nav class="buttons" aria-label="Start">
-            <a class="obc-key obc-amber obc-large" href={`${ROUTES.planner}/new`}>Plan a route</a>
-            <button type="button" class="obc-key obc-large" onclick={() => adding = true}>Add a GPX or FIT file</button>
+        <nav class="buttons start" aria-label="Start">
+            <a class="obc-key obc-amber obc-large" href={`${ROUTES.planner}/new`}><Icon name="route" /> Plan a route</a>
+            <button type="button" class="obc-key obc-large" onclick={() => adding = true}><Icon name="upload" /> Import GPX or FIT</button>
         </nav>
+        {#if empty}
+            <a class="explore" href={ROUTES.explore}>Explore signposted routes <Icon name="arrow" /></a>
+            <p class="privacy">Free to use. No account needed. Routes stay in this browser.</p>
+        {/if}
     {/if}
 </div>
 
@@ -81,6 +82,7 @@
         flex-direction: column;
         gap: 10px;
         max-width: 640px;
+        overflow-wrap: anywhere;
     }
     p {
         margin: 0;
@@ -93,7 +95,6 @@
         margin: 0;
         font: 800 46px/1.08 var(--sans);
         letter-spacing: -0.02em;
-        overflow-wrap: anywhere;
         text-wrap: balance;
     }
     /* The lengths of the year are its title: figures at the size of a title. Where two do not fit in one row, the second
@@ -134,8 +135,28 @@
         font-size: 18px;
         font-weight: 400;
     }
-    .lead {
-        font-size: 18px;
+    .buttons.start {
+        margin-top: 0;
+    }
+    .start .obc-key {
+        flex: 1 0 auto;
+    }
+    .explore {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        width: fit-content;
+        margin-top: 12px;
+        color: inherit;
+        font-size: 17px;
+        font-weight: 600;
+        text-underline-offset: 4px;
+    }
+    .explore:hover {
+        text-decoration-thickness: 2px;
+    }
+    .privacy {
+        font-size: 14px;
         text-wrap: balance;
     }
     .buttons {
@@ -153,6 +174,11 @@
         color: var(--coral);
     }
     @media (max-width: 760px) {
+        .buttons .obc-key {
+            height: 46px;
+            padding: 0 12px;
+            font-size: 16px;
+        }
         h1 {
             font-size: 34px;
         }
@@ -162,7 +188,7 @@
         .one .obc-fig > b {
             font-size: 48px;
         }
-        .year .obc-fig > span, .numbers, .lead {
+        .year .obc-fig > span, .numbers {
             font-size: 16px;
         }
     }

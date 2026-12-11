@@ -5,7 +5,8 @@ const HOME_VIEWS = 'https://maps.openbikecomputer.com/home-views';
 const NOON = new Date(2026, 10, 13, 12);
 const DAY = 86_400_000;
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
-const view = id => ({ id, name: `View ${id}`, region: 'Central Switzerland', lat: 46.8, lon: 8.4, sunrise: '07:00', sunset: '17:00', night: false });
+const view = id => ({ id, name: `View ${id}`, region: 'Central Switzerland', lat: 46.8, lon: 8.4, heading: 148,
+  elevation: { metres: 2080, source: 'https://example.org/peak' }, sunrise: '07:00', sunset: '17:00', night: false });
 const manifest = set => ({ format: 1, set, date: '2026-10-15', width: 2560, height: 1440, credits: [`© Data of ${set}`], views: ['a', 'b', 'c'].map(view) });
 // A place with a box, inside the area of the map of the test build.
 const PLACE = { name: 'Testdorf', kind: 'village', lon: 8.05, lat: 48.05, west: 8.04, south: 48.04, east: 8.06, north: 48.06, region: 'Testland' };
@@ -60,17 +61,17 @@ const draftStart = page => page.evaluate(() => new Promise((resolve, reject) => 
 const ride = (key, name, start) => ({ key, name, source: 'file', format: 'gpx', maxHr: null, ftp: null, summary: { ...summary, start: start.getTime() / 1000, movingS: 9000 } });
 const rides = [ride('20261109T090000Z', 'Kaiserstuhl', new Date(2026, 10, 9, 10)), ride('20261001T090000Z', 'Schauinsland', new Date(2026, 9, 1, 10))];
 
-test('a first visit with no home views shows the slogan and the previews on a plain ground, also for an unknown page', async ({ page }) => {
+test('a first visit with no home views shows the starting actions on a plain ground, also for an unknown page', async ({ page }) => {
   await start(page);
   for (const path of ['/planner.html', '/planner.html#/nowhere']) {
     await page.goto(path);
-    await expect(page.getByRole('heading', { name: 'Where do you want to go?' })).toBeVisible();
-    await expect(page.getByRole('region', { name: 'What you can do here' }).getByRole('listitem')).toHaveCount(4);
+    await expect(page.getByRole('heading', { name: 'Where to?' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Explore signposted routes' })).toHaveAttribute('href', '#/explore');
     await expect(page.locator('.backdrop')).toHaveCount(0);
     await expect(page.getByRole('complementary', { name: 'You look at' })).toHaveCount(0);
   }
   await expect(page.getByRole('link', { name: 'Plan a route' })).toHaveAttribute('href', '#/planner/new');
-  await page.getByRole('button', { name: 'Add a GPX or FIT file' }).click();
+  await page.getByRole('button', { name: 'Import GPX or FIT' }).click();
   await expect(page.getByRole('dialog', { name: 'Add files' })).toBeVisible();
 });
 
@@ -84,7 +85,7 @@ test('the view of the day shows by the rule with its credits; a missing image re
       manifests.push(live);
       return route.fulfill({ json: manifest(live), headers: { 'access-control-allow-origin': '*' } });
     }
-    return gone.has(path.slice(1, 17)) ? route.fulfill({ status: 404 }) : route.fulfill({ body: PIXEL, contentType: 'image/webp' });
+    return gone.has(path.slice(1, 17)) || path.endsWith('morning.webp') ? route.fulfill({ status: 404 }) : route.fulfill({ body: PIXEL, contentType: 'image/webp' });
   });
   await page.goto('/planner.html#/');
 
@@ -92,8 +93,26 @@ test('the view of the day shows by the rule with its credits; a missing image re
   const box = page.getByRole('complementary', { name: 'You look at' });
   await expect(box.getByRole('heading', { name: 'View b' })).toBeVisible();
   await expect(page.locator('img.backdrop')).toHaveAttribute('src', `${HOME_VIEWS}/bbbbbbbbbbbbbbbb/b/noon.webp`);
+  await expect(box.getByRole('img', { name: 'Looking 148° SSE' })).toBeVisible();
+  await expect(box.getByText('2,080 m')).toBeVisible();
+  const light = box.getByRole('group', { name: 'Light in TrailView' });
+  await expect(light).toBeHidden();
+  await box.getByText('TrailView', { exact: true }).filter({ visible: true }).click();
+  await expect(light.getByRole('button')).toHaveCount(3);
+  await light.getByRole('button', { name: 'Evening' }).click();
+  await expect(light.getByRole('button', { name: 'Evening', pressed: true })).toBeVisible();
+  // Return to noon while the previous noon image can still be fading out.
+  await light.getByRole('button', { name: 'Noon' }).click();
+  await expect(light.getByRole('button', { name: 'Noon', pressed: true })).toBeVisible();
+  await light.getByRole('button', { name: 'Morning' }).click();
+  await expect(light.getByText('Try again')).toBeVisible();
+  await expect(light.getByRole('button', { name: 'Noon', pressed: true })).toBeVisible();
+  await expect(page.locator('img.backdrop')).toHaveCount(1);
+  await expect(page.locator('img.backdrop')).toHaveAttribute('src', `${HOME_VIEWS}/bbbbbbbbbbbbbbbb/b/noon.webp`);
   await box.getByText('Data credits').click();
   await expect(box.getByText('© Data of bbbbbbbbbbbbbbbb')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(light).toBeHidden();
   await expect(box.getByRole('button', { name: 'Next view' })).toHaveCount(0);
   expect(manifests).toEqual(['aaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbb']);
 
@@ -108,13 +127,18 @@ test('the view of the day shows by the rule with its credits; a missing image re
 
 test('the text, the cards, the search and each button open what they name', async ({ page }) => {
   await start(page);
-  await fill(page, { routes: [lake], rides });
+  await fill(page, { routes: [lake] });
+  await page.goto('/planner.html#/');
+  await expect(page.getByRole('heading', { name: 'Where next?' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Lake test' })).toBeVisible();
+
+  await fill(page, { rides });
   await page.goto('/planner.html#/');
 
   await expect(page.getByText('This year, by bike')).toBeVisible();
-  await expect(page.getByText('Your last ride was Kaiserstuhl, 4 days ago.')).toBeVisible();
+  await expect(page.getByText('Kaiserstuhl · 4 days ago')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Plan a route', exact: true })).toHaveAttribute('href', '#/planner/new');
-  await page.getByRole('link', { name: 'Look back at it' }).click();
+  await page.getByRole('link', { name: 'View last ride' }).click();
   await expect(page).toHaveURL(/#\/track\/20261109T090000Z$/);
   await expect(page.getByText('Kaiserstuhl').first()).toBeVisible();
   await page.goBack();
@@ -122,12 +146,12 @@ test('the text, the cards, the search and each button open what they name', asyn
   // Routes come first; the tabs show only the chosen kind.
   const drawer = page.getByRole('region', { name: 'Your routes' });
   await expect(drawer.getByRole('link', { name: 'Lake test' })).toHaveAttribute('href', '#/route/lake');
-  await expect(drawer.getByRole('link', { name: 'All 1 in Routes' })).toHaveAttribute('href', '#/routes');
+  await expect(drawer.getByRole('link', { name: 'All routes (1)' })).toHaveAttribute('href', '#/routes');
   await drawer.getByRole('tab', { name: 'Your tracks' }).click();
   const ridden = page.getByRole('region', { name: 'Your tracks' });
-  await expect(ridden.getByRole('link')).toHaveText(['Kaiserstuhl', 'Schauinsland', 'All 2 in Routes']);
+  await expect(ridden.getByRole('link')).toHaveText(['Kaiserstuhl', 'Schauinsland', 'All tracks (2)']);
   await expect(ridden.getByRole('link', { name: 'Kaiserstuhl' })).toHaveAttribute('href', '#/track/20261109T090000Z');
-  await expect(ridden.getByRole('link', { name: 'All 2 in Routes' })).toHaveAttribute('href', '#/routes/recorded');
+  await expect(ridden.getByRole('link', { name: 'All tracks (2)' })).toHaveAttribute('href', '#/routes/recorded');
 
   // A name finds the route; "Show all" opens Routes with the text.
   const search = page.getByRole('searchbox', { name: 'Search', exact: true });
@@ -170,7 +194,7 @@ test('the text, the cards, the search and each button open what they name', asyn
   // The open plan comes before the year.
   await fill(page, { active: 'lake' });
   await page.goto('/planner.html#/');
-  await expect(page.getByText('Continue where you stopped')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Open in planner' })).toHaveAttribute('href', '#/planner/lake');
-  await expect(page.getByRole('link', { name: 'Plan a new route' })).toHaveAttribute('href', '#/planner/new');
+  await expect(page.getByRole('heading', { name: 'Lake test' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Continue planning' })).toHaveAttribute('href', '#/planner/lake');
+  await expect(page.getByRole('link', { name: 'New route' })).toHaveAttribute('href', '#/planner/new');
 });

@@ -1,0 +1,8 @@
+{
+    "date": "2027-01-15",
+    "views": [
+        { "id": "maennlichen", "name": "Männlichen", "region": "Bernese Oberland", "elevation": { "metres": 2343, "source": "https://www.maennlichen.ch/en/winter/experiences/winter-hiking.html" }, "view": "?lat=46.613100&lon=7.941100&heading=148.0&pitch=5.0&alt=2450.0&date=2026-08-15&time=13:00&weather=sunny" },
+        { "id": "lauterbrunnen", "name": "Lauterbrunnen", "region": "Bernese Oberland", "view": "?lat=46.593500&lon=7.908600&heading=170.0&pitch=4.0&eye=1.6&date=2026-08-15&time=13:00&weather=sunny", "night": true },
+        { "id": "rigi-kulm", "name": "Rigi Kulm", "region": "Central Switzerland", "elevation": { "metres": 1798, "source": "https://www.rigi.ch/attraktionen/rigi-kulm-d5f69b0a04" }, "view": "?lat=47.055000&lon=8.483500&heading=225.0&pitch=-7.0&alt=1880.0&date=2027-01-15&time=13:00&weather=sunny", "night": true }
+    ]
+}
