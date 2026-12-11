@@ -2,7 +2,7 @@
 	(version 20241229)
 	(generator "pcbnew")
 	(layer "F.Cu")
-	(descr "Four-net solder overlap on the rigid board, 2.2mm long lands, 0.6mm wide at 0.9mm pitch: pin 1 VBUS, 2 D+, 3 D-, 4 GND. No paste stencil.")
+	(descr "Four-net solder overlap on the rigid board, 0.95mm long lands, 0.6mm wide at 0.9mm pitch: pin 1 VBUS, 2 D+, 3 D-, 4 GND. No paste stencil.")
 	(attr smd exclude_from_pos_files exclude_from_bom)
 	(fp_text reference "REF**"
 		(at 0 -3.2)
@@ -26,27 +26,27 @@
 	)
 	(pad "1" smd rect
 		(at 0 -1.35)
-		(size 2.2 0.6)
+		(size 0.95 0.6)
 		(layers "F.Cu" "F.Mask")
 	)
 	(pad "2" smd rect
 		(at 0 -0.45)
-		(size 2.2 0.6)
+		(size 0.95 0.6)
 		(layers "F.Cu" "F.Mask")
 	)
 	(pad "3" smd rect
 		(at 0 0.45)
-		(size 2.2 0.6)
+		(size 0.95 0.6)
 		(layers "F.Cu" "F.Mask")
 	)
 	(pad "4" smd rect
 		(at 0 1.35)
-		(size 2.2 0.6)
+		(size 0.95 0.6)
 		(layers "F.Cu" "F.Mask")
 	)
 	(fp_rect
-		(start -1.3 -1.9)
-		(end 1.3 1.9)
+		(start -0.7 -1.9)
+		(end 0.7 1.9)
 		(stroke
 			(width 0.05)
 			(type solid)
@@ -55,8 +55,8 @@
 		(layer "F.CrtYd")
 	)
 	(fp_rect
-		(start -1.1 -1.65)
-		(end 1.1 1.65)
+		(start -0.475 -1.65)
+		(end 0.475 1.65)
 		(stroke
 			(width 0.1)
 			(type solid)

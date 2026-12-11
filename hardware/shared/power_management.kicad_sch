@@ -289,6 +289,382 @@
 			)
 			(embedded_fonts no)
 		)
+		(symbol "Device:Filter_EMI_LL_1423"
+			(pin_names
+				(hide yes)
+			)
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(in_pos_files yes)
+			(duplicate_pin_numbers_are_jumpers no)
+			(property "Reference" "FL"
+				(at 0 4.445 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Value" "Filter_EMI_LL_1423"
+				(at 0 -4.445 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Footprint" ""
+				(at 0 -6.35 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Datasheet" ""
+				(at 0 1.016 90)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Description" "EMI 2-inductor filter, pin-connections 1-4 and 2-3"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_keywords" "EMI filter common-mode choke"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_fp_filters" "Bourns*SRF0905*"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(symbol "Filter_EMI_LL_1423_0_1"
+				(circle
+					(center -3.048 1.524)
+					(radius 0.254)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type outline)
+					)
+				)
+				(circle
+					(center -3.048 -1.27)
+					(radius 0.254)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type outline)
+					)
+				)
+				(polyline
+					(pts
+						(xy -2.54 2.032) (xy -2.54 2.54)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy -2.54 0.508) (xy 2.54 0.508)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy -2.54 -2.032) (xy -2.54 -2.54)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(arc
+					(start -1.524 2.032)
+					(mid -2.032 1.5262)
+					(end -2.54 2.032)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(arc
+					(start -2.54 -2.032)
+					(mid -2.032 -1.5262)
+					(end -1.524 -2.032)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(arc
+					(start -0.508 2.032)
+					(mid -1.016 1.5262)
+					(end -1.524 2.032)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(arc
+					(start -1.524 -2.032)
+					(mid -1.016 -1.5262)
+					(end -0.508 -2.032)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(arc
+					(start 0.508 2.032)
+					(mid 0 1.5262)
+					(end -0.508 2.032)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(arc
+					(start -0.508 -2.032)
+					(mid 0 -1.5262)
+					(end 0.508 -2.032)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(arc
+					(start 1.524 2.032)
+					(mid 1.016 1.5262)
+					(end 0.508 2.032)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(arc
+					(start 0.508 -2.032)
+					(mid 1.016 -1.5262)
+					(end 1.524 -2.032)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(arc
+					(start 2.54 2.032)
+					(mid 2.032 1.5262)
+					(end 1.524 2.032)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(arc
+					(start 1.524 -2.032)
+					(mid 2.032 -1.5262)
+					(end 2.54 -2.032)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 2.54 2.54) (xy 2.54 2.032)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 2.54 -0.508) (xy -2.54 -0.508)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 2.54 -2.032) (xy 2.54 -2.54)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+			)
+			(symbol "Filter_EMI_LL_1423_1_1"
+				(pin passive line
+					(at -5.08 -2.54 0)
+					(length 2.54)
+					(name "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at -5.08 2.54 0)
+					(length 2.54)
+					(name "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 5.08 2.54 180)
+					(length 2.54)
+					(name "3"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "3"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 5.08 -2.54 180)
+					(length 2.54)
+					(name "4"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "4"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
 		(symbol "Device:L_Small"
 			(pin_numbers
 				(hide yes)
@@ -3954,32 +4330,6 @@
 	)
 	(wire
 		(pts
-			(xy 45.72 62.23) (xy 76.2 62.23)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "827b564d-79aa-4dea-b8e2-5c2f56766f22")
-	)
-	(wire
-		(pts
-			(xy 76.2 62.23) (xy 76.2 59.69)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "edbbbac9-7e42-4ffd-9633-c868b016cdae")
-	)
-	(junction
-		(at 76.2 59.69)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "45f63e46-df0c-4529-89fb-e372d2b64499")
-	)
-	(wire
-		(pts
 			(xy 45.72 69.85) (xy 60.96 69.85)
 		)
 		(stroke
@@ -4043,16 +4393,6 @@
 			(type default)
 		)
 		(uuid "06b164e8-099e-5055-bbea-52dee2286105")
-	)
-	(wire
-		(pts
-			(xy 76.2 59.69) (xy 76.2 35.56)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "09032974-3696-5bc8-b4f7-faf4fc348ba7")
 	)
 	(wire
 		(pts
@@ -4216,16 +4556,6 @@
 	)
 	(wire
 		(pts
-			(xy 45.72 64.77) (xy 55.88 64.77)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "2e33835a-c21e-5de7-a2ee-f66fc0989909")
-	)
-	(wire
-		(pts
 			(xy 165.1 237.49) (xy 165.1 254)
 		)
 		(stroke
@@ -4263,16 +4593,6 @@
 			(type default)
 		)
 		(uuid "3886c526-8065-5410-adae-ab022ef9a33b")
-	)
-	(wire
-		(pts
-			(xy 60.96 80.01) (xy 60.96 95.25)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "3fa9e271-14c8-53fb-84ca-0aafc5962bd2")
 	)
 	(wire
 		(pts
@@ -4613,16 +4933,6 @@
 			(type default)
 		)
 		(uuid "7b407425-29e8-546e-9b60-8015456d85e3")
-	)
-	(wire
-		(pts
-			(xy 45.72 67.31) (xy 55.88 67.31)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "7b88c4d2-3b21-5973-8c13-f93f7b0b3075")
 	)
 	(wire
 		(pts
@@ -5146,16 +5456,6 @@
 	)
 	(wire
 		(pts
-			(xy 45.72 59.69) (xy 76.2 59.69)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "e394d4d4-635f-5983-917b-23852aafe3bf")
-	)
-	(wire
-		(pts
 			(xy 101.6 64.77) (xy 119.38 64.77)
 		)
 		(stroke
@@ -5348,7 +5648,7 @@
 	)
 	(hierarchical_label "USB_D+"
 		(shape bidirectional)
-		(at 55.88 64.77 0)
+		(at 74.93 63.5 0)
 		(effects
 			(font
 				(size 1 1)
@@ -5370,7 +5670,7 @@
 	)
 	(hierarchical_label "USB_D-"
 		(shape bidirectional)
-		(at 55.88 67.31 0)
+		(at 74.93 68.58 0)
 		(effects
 			(font
 				(size 1 1)
@@ -15340,6 +15640,417 @@
 			(project "OBC_PCB"
 				(path "/57e91c39-b072-457b-b097-52c5b44e61c8/2eba0217-2e02-4060-a7fa-1e06910a24da"
 					(reference "#PWR9000087")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(wire
+		(pts
+			(xy 45.72 59.69) (xy 48.26 59.69)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "7b7aeb32-95a1-520f-9fd8-36c283aa3536")
+	)
+	(wire
+		(pts
+			(xy 45.72 62.23) (xy 48.26 62.23)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "4f9a3c84-5c14-5a9d-b66a-0a9cb02ab985")
+	)
+	(wire
+		(pts
+			(xy 48.26 62.23) (xy 48.26 55.88)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "1cfdd5bf-a8b3-5e19-82c3-df695380d8f4")
+	)
+	(wire
+		(pts
+			(xy 48.26 55.88) (xy 76.2 55.88)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "f4d0807d-8f7a-5e31-a8dc-83b4643adedd")
+	)
+	(wire
+		(pts
+			(xy 76.2 55.88) (xy 76.2 50.8)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "843b302d-17e7-5e6f-b88d-898737ddc565")
+	)
+	(wire
+		(pts
+			(xy 76.2 45.72) (xy 76.2 35.56)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "ab41bfcb-fa84-5919-ad4f-14c3a857d1e8")
+	)
+	(wire
+		(pts
+			(xy 60.96 80.01) (xy 60.96 82.55)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "70446035-27cf-5dcf-a126-8d0b70dc903d")
+	)
+	(wire
+		(pts
+			(xy 60.96 87.63) (xy 60.96 95.25)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "d900ecd5-e330-541f-95dc-ee542e424e05")
+	)
+	(wire
+		(pts
+			(xy 45.72 64.77) (xy 62.23 64.77)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "df98c483-f6c3-5588-9096-3d55ea05d02d")
+	)
+	(wire
+		(pts
+			(xy 62.23 64.77) (xy 62.23 63.5)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "6c3e59e1-4666-5b31-bf71-62c406ebb999")
+	)
+	(wire
+		(pts
+			(xy 62.23 63.5) (xy 63.5 63.5)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "78621bbc-5daf-58f7-b78c-3cb8025750f1")
+	)
+	(wire
+		(pts
+			(xy 45.72 67.31) (xy 62.23 67.31)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "be84a77d-ee9f-5f82-8b68-28443add5865")
+	)
+	(wire
+		(pts
+			(xy 62.23 67.31) (xy 62.23 68.58)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "aee22cb1-238c-59a4-a8a2-245de4bbec79")
+	)
+	(wire
+		(pts
+			(xy 62.23 68.58) (xy 63.5 68.58)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "6d0df3bd-bde6-54c8-bf5e-efa936944300")
+	)
+	(wire
+		(pts
+			(xy 73.66 63.5) (xy 74.93 63.5)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "17600846-013e-5cac-ad8b-7cd63c948614")
+	)
+	(wire
+		(pts
+			(xy 73.66 68.58) (xy 74.93 68.58)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "ace71fb5-7675-5e91-9145-2952f94b55a5")
+	)
+	(junction
+		(at 48.26 59.69)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "dc60d1e5-189d-5d13-a7ea-a8a228750fb3")
+	)
+	(label "USB_FLEX_VBUS"
+		(at 53.34 55.88 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left bottom)
+		)
+		(uuid "c8870571-6216-57e7-ae7a-46c1c54812e2")
+	)
+	(label "USB_FLEX_GND"
+		(at 48.26 72.39 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left bottom)
+		)
+		(uuid "419634ae-5808-5b22-95a6-263041ac870c")
+	)
+	(label "USB_FLEX_D+"
+		(at 48.26 64.77 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left bottom)
+		)
+		(uuid "0039a7e9-b997-5adf-9a49-f839c3fab574")
+	)
+	(label "USB_FLEX_D-"
+		(at 48.26 67.31 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left bottom)
+		)
+		(uuid "a57924ed-32ff-57c5-8068-680b94573f41")
+	)
+	(symbol
+		(lib_id "Device:L_Small")
+		(at 76.2 48.26 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "788aca77-41b3-5708-9ee6-635292c870a2")
+		(property "Reference" "L101"
+			(at 78.2 46.99 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects (font (size 1 1)) (justify left))
+		)
+		(property "Value" "47nH"
+			(at 78.2 49.53 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects (font (size 1 1)) (justify left))
+		)
+		(property "Footprint" "Inductor_SMD:L_0603_1608Metric"
+			(at 76.2 48.26 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects (font (size 1 1)) (justify left))
+		)
+		(property "Datasheet" ""
+			(at 76.2 48.26 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects (font (size 1 1)) (justify left))
+		)
+		(property "Description" "Coil in the VBUS wire of the USB flex, 0603"
+			(at 76.2 48.26 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects (font (size 1 1)) (justify left))
+		)
+		(property "Selection notes" "Series part at the flex connector J3 for antenna tests. Part not selected: it carries the USB input current. 0R makes a plain link."
+			(at 76.2 48.26 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects (font (size 1 1)) (justify left))
+		)
+		(pin "1"
+			(uuid "e61fa8f1-b188-5be8-8d89-6805be2f55e6")
+		)
+		(pin "2"
+			(uuid "672cda63-dcf0-5ccf-9fbb-dd4988460575")
+		)
+		(instances
+			(project "OBC_PCB"
+				(path "/57e91c39-b072-457b-b097-52c5b44e61c8/2eba0217-2e02-4060-a7fa-1e06910a24da"
+					(reference "L101")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Device:L_Small")
+		(at 60.96 85.09 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "e6fd1cc9-4a7f-5fd7-a3b3-f357be3514b7")
+		(property "Reference" "L102"
+			(at 62.96 83.82 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects (font (size 1 1)) (justify left))
+		)
+		(property "Value" "0R"
+			(at 62.96 86.36 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects (font (size 1 1)) (justify left))
+		)
+		(property "Footprint" "Inductor_SMD:L_0603_1608Metric"
+			(at 60.96 85.09 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects (font (size 1 1)) (justify left))
+		)
+		(property "Datasheet" ""
+			(at 60.96 85.09 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects (font (size 1 1)) (justify left))
+		)
+		(property "Description" "0R link in the ground wire of the USB flex, in a 0603 coil place"
+			(at 60.96 85.09 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects (font (size 1 1)) (justify left))
+		)
+		(property "Selection notes" "Series part at the flex connector J3 for antenna tests. Fit 0R: the flex ground joins the main ground plainly. A 47nH coil fits the same lands."
+			(at 60.96 85.09 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects (font (size 1 1)) (justify left))
+		)
+		(pin "1"
+			(uuid "ef4a4733-e0c3-52c9-8f1b-d430ae884822")
+		)
+		(pin "2"
+			(uuid "2fcab605-4828-55cc-9a6a-f82c246f25dc")
+		)
+		(instances
+			(project "OBC_PCB"
+				(path "/57e91c39-b072-457b-b097-52c5b44e61c8/2eba0217-2e02-4060-a7fa-1e06910a24da"
+					(reference "L102")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Device:Filter_EMI_LL_1423")
+		(at 68.58 66.04 0)
+		(mirror x)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "75c1937b-b88d-51d5-b5ee-c5055da7dcb0")
+		(property "Reference" "FL101"
+			(at 64.77 58.42 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects (font (size 1 1)) (justify left))
+		)
+		(property "Value" "USB data choke"
+			(at 64.77 60.96 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects (font (size 1 1)) (justify left))
+		)
+		(property "Footprint" "Inductor_SMD:L_CommonModeChoke_Coilank_ACM2012"
+			(at 68.58 66.04 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects (font (size 1 1)) (justify left))
+		)
+		(property "Datasheet" ""
+			(at 68.58 66.04 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects (font (size 1 1)) (justify left))
+		)
+		(property "Description" "Common-mode choke in the USB data pair, 2012 size, pins 1-4 and 2-3"
+			(at 68.58 66.04 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects (font (size 1 1)) (justify left))
+		)
+		(property "Selection notes" "Series part at the flex connector J3 for antenna tests. Part not selected. Two 0R links across 1-4 and 2-3 make a plain link."
+			(at 68.58 66.04 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects (font (size 1 1)) (justify left))
+		)
+		(pin "1"
+			(uuid "2ea74fbb-9bea-52c7-977f-422883333fdd")
+		)
+		(pin "2"
+			(uuid "a0194949-ae84-51d6-885c-5b01b5316d37")
+		)
+		(pin "3"
+			(uuid "6872a444-d646-5b47-b100-e7f96956ad03")
+		)
+		(pin "4"
+			(uuid "7bdabb45-e36a-5610-844b-49db445a439a")
+		)
+		(instances
+			(project "OBC_PCB"
+				(path "/57e91c39-b072-457b-b097-52c5b44e61c8/2eba0217-2e02-4060-a7fa-1e06910a24da"
+					(reference "FL101")
 					(unit 1)
 				)
 			)

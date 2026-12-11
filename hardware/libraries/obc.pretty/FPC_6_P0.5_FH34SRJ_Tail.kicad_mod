@@ -4,7 +4,7 @@
  (fp_text reference "REF**" (at 0 -1.5) (layer "F.Fab") (effects (font (size 0.8 0.8) (thickness 0.1))))
  (fp_text value "FPC_6_P0.5_FH34SRJ_Tail" (at 0 3.5) (layer "F.Fab") (effects (font (size 0.8 0.8) (thickness 0.1))))
  (fp_rect (start -1.75 0) (end 1.75 2.5) (stroke (width 0.05) (type solid)) (fill none) (layer "Dwgs.User"))
- (fp_text user "1" (at 1.25 -0.6) (layer "F.Fab") (effects (font (size 0.6 0.6) (thickness 0.1))))
+ (fp_text user "1" (at -1.25 -0.6) (layer "F.Fab") (effects (font (size 0.6 0.6) (thickness 0.1))))
  (pad "1" connect rect (at -1.25 0.75) (size 0.3 1.5) (layers "F.Cu" "F.Mask") (solder_mask_margin 0))
  (pad "2" connect rect (at -0.75 0.75) (size 0.3 1.5) (layers "F.Cu" "F.Mask") (solder_mask_margin 0))
  (pad "3" connect rect (at -0.25 0.75) (size 0.3 1.5) (layers "F.Cu" "F.Mask") (solder_mask_margin 0))
