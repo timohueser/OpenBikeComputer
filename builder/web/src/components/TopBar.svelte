@@ -15,7 +15,8 @@
 
 <header>
     <a class="brand" href={ROUTES.home}><img src={`${siteBase}brand/app-icon.svg`} alt="" /><span>OpenBikeComputer</span></a>
-    <nav aria-label="Pages">
+    <!-- The browser scrolls a focused tab into view only when none of it shows, so a tab cut at the edge would stay cut. -->
+    <nav aria-label="Pages" onfocusin={(event) => (event.target as Element).scrollIntoView({ block: 'nearest', inline: 'nearest' })}>
         {#each links as link (link.href)}
             <a href={link.href} aria-current={link.current ? 'page' : undefined}>{link.label}</a>
         {/each}
