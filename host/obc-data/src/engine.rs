@@ -850,8 +850,7 @@ pub(crate) mod tests {
     use crate::store::tests::Scratch;
     use crate::store::write_atomic;
     use serde_json::json;
-    use std::io::Write;
-    use std::process::{Command, Stdio};
+    use std::process::Command;
 
     pub(crate) const JOIN: &str = "import json, os, sys
 request = json.load(sys.stdin)
@@ -1145,6 +1144,7 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
 
     /// Four workers that each write 100 MiB. It writes `ready` when all of them hold it, and holds
     /// it until it is killed.
+    #[cfg(target_os = "linux")]
     const POOL: &str = "import signal, subprocess, sys\n\
                         hold = \"import signal; held = b'x' * (100 << 20); print(flush=True); signal.pause()\"\n\
                         workers = [subprocess.Popen([sys.executable, '-c', hold], stdout=subprocess.PIPE) \
@@ -1188,8 +1188,9 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
     /// `input`, once it writes a line that ends in `ready`. Then the group is killed.
     #[cfg(target_os = "linux")]
     fn held(mut command: Command, input: &[u8]) -> Option<u64> {
-        use std::io::{BufRead, BufReader};
+        use std::io::{BufRead, BufReader, Write};
         use std::os::unix::process::CommandExt;
+        use std::process::Stdio;
         let mut child = command.process_group(0).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         child.stdin.take().unwrap().write_all(input).unwrap();
         // A test harness on one thread writes `test obc_data_step ... ` before it, on the same line.
