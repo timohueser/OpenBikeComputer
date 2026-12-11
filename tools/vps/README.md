@@ -49,9 +49,10 @@ tools/vps/deploy-services.sh HOST [COMMIT]     # COMMIT defaults to HEAD
   obc-data-serve` shows its message. Install the sysctl file and run `sysctl --system`: the
   follower starts the service again at its next retry, with no download.
 - `/opt/obc-data/previous` keeps the build before. To go back, deploy that commit again.
-- A planner release in a format that the services do not read does not start. Deploy services
-  that read it before `obc data publish prod` publishes it: the publish waits up to 24 h for the
-  follower, and then leaves prod as it was.
+- A release in a format that the services do not read does not start. Deploy services that read
+  it before `obc data publish prod` publishes it: the publish refuses a follower that answers
+  another release manifest format, and waits up to 24 h for a follower that cannot read a layer,
+  then leaves prod as it was.
 - The follower keeps the objects of the releases that prod names, and nothing else, in
   `/var/lib/obc-data/store/follower/prod/`.
 - The follower keeps the installed files in `/var/lib/obc-data/store/serve/prod/`. A restart

@@ -5,7 +5,7 @@
         "local",
         "--region",
         "dach",
-        "--plan"
+        "--dry-run"
     ],
     "pid": 48211,
     "state": "ok",
@@ -44,10 +44,7 @@
             },
             "layers": [
                 "climate"
-            ],
-            "refresh": {
-                "wiki": 30
-            }
+            ]
         },
         "layers": [
             {

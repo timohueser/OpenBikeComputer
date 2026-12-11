@@ -17,15 +17,14 @@ Install CMake to read the Bulgarian soil survey's RAR archive.
 slots) are folders beside the store, and `prod` the public bucket. The folders have
 `device = false`: a release there may hold the planner alone, as a TrailView tune box does. `prod`
 needs both. A publish or a rollback of `prod` needs the `OBC_R2_*` variables and rclone. The
-settings of a target (region, parts, refresh policies) are in the release that it serves; they
-need no commit.
+settings of a target (region, parts) are in the release that it serves; they need no commit.
 
 | Configuration or credential | Purpose |
 | --- | --- |
 | `data/targets.toml` | Targets and where they are |
 | `data/regions/` | Region presets |
 | `data/archive/` | The datasets of the archive |
-| `data/sources.toml` | Source declarations and their refresh policies |
+| `data/sources.toml` | Source declarations |
 | `data/planner.toml` | Planner producer options |
 | `data/planner-runtime.toml` | Runtime target and publication origins |
 | `OBC_DATA_STORE` | Build store |
@@ -55,11 +54,9 @@ Put other secrets, such as the R2 key, in `credentials.env`, never in `tools/obc
 | `obc data` | Show each target and what needs attention |
 | `obc data update local --region ID --add device --add map --add routing --add search` | Set up a fresh target with both catalogs, bake and switch |
 | `obc data update local` | Bake what is stale, keep the rest, switch, in a run that closing the terminal does not stop |
-| `obc data update local --dry-run` | Review the update: what bakes and why, the cost, and its id |
-| `obc data update local --region dach --plan` | Plan the update in a run: fetch what the plan reads, with progress, and bake nothing. `obc data runs RUN` gives the review |
+| `obc data update local --region dach --dry-run` | Review the update in a run: fetch what it reads, with progress, and bake nothing. The review says what bakes and why, the cost, and its id; `obc data runs RUN` gives it again |
 | `obc data update local --expect ID` | Start the update only when its review still has this id |
 | `obc data update local --add snow` | Switch on an optional [planner part](../../specs/obc-data-products.md#planner). `--remove snow` switches it off. |
-| `obc data update local --refresh geofabrik-extracts=30` | Set a refresh policy for the target |
 | `obc data update local --source geofabrik-extracts@2026-12-01` | Bake the road data of that day in every area: Geofabrik keeps the days of about the last month and the first of each month |
 | `obc data update local --only LAYER` | Bake a layer again after a code change with the same version |
 | `obc data update local --keep planner/terrain,planner/trailview-features` | Keep these layers as the target serves them; the other layers take the new road data |
@@ -140,6 +137,9 @@ in a throwaway folder `test/<time>-<pid>/`; it skips without them. A plain test 
 
 ## Pitfalls
 
+- A raise of the release manifest `FORMAT` (`src/release.rs`) needs the follower of its commit
+  first: a publish to `prod` refuses while the follower answers another format. Deploy it with
+  `obc data deploy services`; a follower reads its format and the one before.
 - A changed producer does not rebuild its layer. Raise the `revision` of the layer in the change
   that changes its output; a reader that needs new data raises its `format`.
 - Each step runs in a process of its own. A Rust step shows as `obc-data obc_data_step FUNCTION`

@@ -63,12 +63,11 @@ pub struct PublishReview {
     pub sources: Vec<SourceMove>,
     /// The keys of the release that the target lacks, the manifest among them, and their size.
     pub upload: Upload,
-    /// What the target needs and the release lacks. The publish refuses while there is any.
+    /// Why the publish refuses, each with its fix: what the target needs and the release lacks, and
+    /// for `prod` a follower that cannot read the manifest or a tiles Worker that cannot read the grid.
     pub refusals: Vec<String>,
-    /// For `prod`, asked only with `--dry-run`: why its follower or its tiles Worker cannot serve the
-    /// release, each with its fix.
-    /// The publish waits at router-ready for a follower, and refuses a tiles Worker that cannot read
-    /// the grid of the release.
+    /// For `prod`: what else its follower or its tiles Worker lacks to serve the release, each with
+    /// its fix. The run of the publish waits at router-ready for the follower.
     pub services: Vec<String>,
     pub after: AfterUpdate,
     /// The arguments after `obc data` that start the publish of this review.
@@ -159,7 +158,7 @@ pub fn command(root: &Path, products: &[&dyn Product], args: PublishArgs, json: 
     if let Some(done) = super::api::detached(&store, work, print) {
         return done;
     }
-    let review = review(root, &store, args.dry_run.then_some(&http), ((name, &target), &from), products)?;
+    let review = review(root, &store, &http, ((name, &target), &from), products)?;
     if args.dry_run {
         return print_review(&review, json);
     }
@@ -171,12 +170,12 @@ pub fn command(root: &Path, products: &[&dyn Product], args: PublishArgs, json: 
     super::api::start(&store, &review.args, Some(&review.id), json)
 }
 
-/// The release of `from` and the target `name` as they are now, and what a publish changes. With
-/// `http`, it asks the services of prod whether they can serve the release.
+/// The release of `from` and the target `name` as they are now, and what a publish changes. It asks
+/// the services of prod whether they can serve the release.
 fn review(
     root: &Path,
     store: &Store,
-    http: Option<&Http>,
+    http: &Http,
     ((name, target), from): ((&str, &Target), &Target),
     products: &[&dyn Product],
 ) -> Result<PublishReview, Error> {
@@ -190,7 +189,7 @@ fn review(
     if sha256_hex(&next.canonical()) != id {
         return Err(Code::Usage
             .error(format!("release {} of `{FROM}` has an older manifest format; nothing changed", &id[..12]))
-            .fix(format!("Bake it again: `obc data update {FROM} --only LAYER` for any layer.")));
+            .fix(format!("Write it again in this format: `obc data update {FROM}`.")));
     }
     let files = next.load(release::in_store(store))?;
     let base = release::serving(target)?;
@@ -251,6 +250,7 @@ fn review(
     if layers.iter().any(|layer| layer.format.is_some()) {
         args.push("--accept-format-change".into());
     }
+    let [blocking, services] = services(root, http, target, &next);
     Ok(PublishReview {
         id: review_id,
         target: name.into(),
@@ -264,8 +264,8 @@ fn review(
         layers,
         sources: source_moves(serving.as_ref(), &next),
         upload,
-        refusals: refusals(root, name, products, &next),
-        services: http.map(|http| services(root, http, target, &next)).unwrap_or_default(),
+        refusals: refusals(root, name, products, &next).into_iter().chain(blocking).collect(),
+        services,
         after,
         args,
     })
@@ -329,30 +329,36 @@ fn source_moves(serving: Option<&Release>, next: &Release) -> Vec<SourceMove> {
         .collect()
 }
 
-/// What the target `name` needs that `release` lacks: the pointer and the required parts of each
-/// product that it needs.
+/// What the target `name` needs that `release` lacks, each with its fix: the pointer and the
+/// required parts of each product that it needs.
 fn refusals(root: &Path, name: &str, products: &[&dyn Product], release: &Release) -> Vec<String> {
     let mut refusals = Vec::new();
     for product in update_cli::needed(root, name, products) {
         let key = product.pointer().key;
         if !release.pointers.iter().any(|pointer| pointer.key == key) {
-            refusals
-                .push(format!("the release has no {key} of the product `{}`, which `{name}` needs", product.name()));
+            refusals.push(format!(
+                "The release has no {key} of the product `{}`, which `{name}` needs. Bake it on this computer \
+                 first: `obc data update {FROM}`.",
+                product.name()
+            ));
         }
         for part in product.missing_parts(&release.settings) {
-            refusals.push(format!("the release lacks the part `{part}`, which `{name}` needs"));
+            refusals.push(format!(
+                "The release lacks the part `{part}`, which `{name}` needs. Bake it on this computer first: \
+                 `obc data update {FROM} --add {part}`."
+            ));
         }
     }
     refusals
 }
 
-/// For the review of a publish to prod, the root of an R2 bucket, of a release with planner layers:
-/// why its follower or its tiles Worker cannot serve the release.
-fn services(root: &Path, http: &Http, target: &Target, release: &Release) -> Vec<String> {
+/// For a publish to prod, the root of an R2 bucket, of a release with planner layers: why its
+/// follower or its tiles Worker cannot serve the release, as [`super::deploy_cli::problems`].
+fn services(root: &Path, http: &Http, target: &Target, release: &Release) -> [Vec<String>; 2] {
     let formats: Vec<(&str, u32)> =
         outputs(Some(release)).into_iter().map(|(layer, (_, format))| (layer, format)).collect();
     if !prod(target) || !formats.iter().any(|(layer, _)| layer.starts_with("planner/")) {
-        return Vec::new();
+        return [Vec::new(), Vec::new()];
     }
     super::deploy_cli::review(root, http, &formats)
 }
@@ -363,7 +369,7 @@ fn prod(target: &Target) -> bool {
 }
 
 /// Refuse a publish whose review is not `expect`, that changes a format without
-/// `accept_format_change`, or whose release lacks what the target needs.
+/// `accept_format_change`, or that the review refuses.
 fn check(review: &PublishReview, expect: Option<&str>, accept_format_change: bool) -> Result<(), Error> {
     update_cli::expect(&review.target, &review.id, expect)?;
     let formats: Vec<String> = review
@@ -384,8 +390,8 @@ fn check(review: &PublishReview, expect: Option<&str>, accept_format_change: boo
     }
     if !review.refusals.is_empty() {
         return Err(Code::Blocked
-            .error(format!("{}; nothing changed", review.refusals.join("; ")))
-            .fix(format!("Bake what it lacks on this computer first: `obc data update {FROM} --add PART`.")));
+            .error(format!("{} Nothing changed.", review.refusals.join(" ")))
+            .fix(format!("Then review it again: `obc data publish {} --dry-run`.", review.target)));
     }
     Ok(())
 }
@@ -402,13 +408,8 @@ fn publish(
     run: &mut Run,
 ) -> Result<Published, Error> {
     update_cli::locked(store, (name, target), run, |run, held| {
-        let review = review(root, store, None, ((name, target), from), products)?;
+        let review = review(root, store, http, ((name, target), from), products)?;
         check(&review, expect, accept_format_change)?;
-        if let Some(refusal) = prod(target).then(|| super::deploy_cli::refusal(root, http)).flatten() {
-            return Err(Code::Blocked
-                .error(format!("{refusal}; nothing changed"))
-                .fix("Deploy the tiles Worker first: `obc data deploy tiles`."));
-        }
         let (next, base) = (update_cli::read(FROM, from, &review.release)?, release::serving(target)?);
         let again = format!("obc data publish {name}");
         if let Some((current, _)) = base.as_ref().filter(|(base, _)| base.serving.id == review.release) {
@@ -532,7 +533,8 @@ mod tests {
 
     fn review_of(fixture: &Fixture, target: &Target) -> PublishReview {
         let from = Target::Dir(fixture.scratch.0.join(FROM));
-        review(&fixture.root(), &fixture.store.reading(&from), None, (("copy", target), &from), &PRODUCTS).unwrap()
+        let http = Http::new();
+        review(&fixture.root(), &fixture.store.reading(&from), &http, (("copy", target), &from), &PRODUCTS).unwrap()
     }
 
     #[test]
@@ -555,7 +557,8 @@ mod tests {
         assert_eq!(manifest("copy"), manifest(FROM), "the same manifest, so the same id");
         assert_eq!(release::serving(&copy).unwrap().unwrap().0.serving.id, first);
         let from = fixture.store.reading(&local);
-        let again = super::review(&fixture.root(), &from, None, (("copy", &copy), &local), &PRODUCTS).unwrap_err();
+        let again =
+            super::review(&fixture.root(), &from, &Http::new(), (("copy", &copy), &local), &PRODUCTS).unwrap_err();
         assert!(again.message.contains("serves release"), "{}", again.message);
         let served = update_cli::read("copy", &copy, &first).unwrap();
         write(&fixture.scratch.0.join("copy").join(&served.pointers[0].key), "drifted");

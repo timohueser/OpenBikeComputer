@@ -10,7 +10,7 @@ use crate::engine::{snapshot_files, LayerFile, Step};
 use crate::regions::Regions;
 use crate::release::{Output, Release};
 use crate::settings::Settings;
-use crate::sources::{compare_versions, FetchKind};
+use crate::sources::{compare_versions, FetchKind, Source};
 use crate::store::{sorted, Store};
 
 pub trait Product: Sync {
@@ -132,13 +132,12 @@ impl BlockedLayer {
 }
 
 /// A layer that bakes without a source that it reads where the source has a version, such as a
-/// prepared source that no target lists yet, or that reads an older version of a due source whose
-/// fetch failed. It does not prevent an update.
+/// prepared source that no target lists yet. It does not prevent an update.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Note {
     pub layer: String,
-    /// What the layer bakes without and the command that gives it, or the version that it reads.
+    /// What the layer bakes without, and the command that gives it.
     pub text: String,
 }
 
@@ -174,18 +173,19 @@ pub struct Inputs {
     pub settings: Settings,
     /// The version of each fetch that the serving release of the target read.
     pub serving: Versions,
-    /// The versions that this update chose: the newer upstream version of a due fetch, the
-    /// version that a fetch of the newest version gave, and under `--only` the serving version.
+    /// The versions that this update chose: the version of a prepared source, the version that a
+    /// fetch of the newest version gave, and under `--only` the serving version.
     pub resolved: Versions,
     /// The version of each source that the update names (`--source`, and under `--only` the newest
     /// serving version) for every fetch of it that `resolved` lacks. `resolved` never holds another
-    /// version of a source that `--source` names, and such a source is never due.
+    /// version of a source that `--source` names.
     pub chosen: BTreeMap<String, String>,
-    /// The fetches whose refresh policy is due. One whose newer upstream version has no name in
-    /// `resolved`, such as a capture, reads the newest version upstream.
-    pub due: BTreeSet<RequestKey>,
-    /// Sources with a `manual` policy: a fetch of one of them keeps one version for all requests.
-    pub manual: BTreeSet<String>,
+    /// The prepared sources without a version in the format of their producer: a step list asks for
+    /// the newest, and the listing blocks the layers that read them.
+    pub unprepared: BTreeSet<RequestKey>,
+    /// The sources whose fetches move as a whole: a fetch of one of them without a version keeps one
+    /// version for all its requests.
+    pub whole: BTreeSet<String>,
     /// Every fetch that a step list asked for, also one without files in the store.
     pub requests: RefCell<BTreeSet<RequestKey>>,
     /// The fetches that failed in this listing. A product blocks only the layers that need them.
@@ -193,37 +193,26 @@ pub struct Inputs {
 }
 
 impl Inputs {
-    /// The fetch to run for `wanted`. A `manual` source moves as a whole: a request without a
-    /// version takes the version that the first fetch of the source gave, so the requests of a
-    /// source fetched over midnight keep one version.
+    /// The inputs of a listing of `settings` for a target that serves a release that read `serving`.
+    pub fn new(settings: Settings, serving: Versions, sources: &[Source]) -> Inputs {
+        // A Geofabrik file of each area has a day of its own.
+        let whole = sources.iter().filter(|s| s.fetch.kind != FetchKind::Geofabrik).map(|s| s.id.clone()).collect();
+        Inputs { settings, serving, whole, ..Inputs::default() }
+    }
+
+    /// The fetch to run for `wanted`. A source of [`Inputs::whole`] moves as a whole: a request
+    /// without a version takes the version that the first fetch of the source gave, so the requests
+    /// of a source fetched over midnight keep one version.
     pub fn pinned(&self, wanted: &Wanted) -> Wanted {
         let version =
             wanted.version.clone().or_else(|| self.resolved.get(&(wanted.source.clone(), Vec::new())).cloned());
         Wanted { version, ..wanted.clone() }
     }
 
-    /// The version that a due fetch of `wanted` whose upstream did not serve reads instead: the newest version
-    /// that this machine knows, as when the fetch is not due. `None` when the fetch is not due, is of
-    /// a prepared source, whose stored version can have another format, or no version is known.
-    pub fn undue(&mut self, store: &Store, wanted: &Wanted) -> Result<Option<String>, String> {
-        let key = (wanted.source.clone(), sorted(&wanted.params));
-        let prepared =
-            crate::sources::all().iter().any(|s| s.id == wanted.source && s.fetch.kind == FetchKind::Prepared);
-        if prepared || !self.due.contains(&key) {
-            return Ok(None);
-        }
-        let known = known(self, store, &wanted.source, &wanted.params)?;
-        if known.is_some() {
-            self.due.remove(&key);
-            self.resolved.remove(&key);
-        }
-        Ok(known)
-    }
-
-    /// Record the `version` that a fetch of `wanted` gave. The first of a `manual` source is the
-    /// version of the source too.
+    /// Record the `version` that a fetch of `wanted` gave. The first of a source of
+    /// [`Inputs::whole`] is the version of the source too.
     pub fn resolve(&mut self, wanted: &Wanted, version: String) {
-        if self.manual.contains(&wanted.source) {
+        if self.whole.contains(&wanted.source) {
             self.resolved.entry((wanted.source.clone(), Vec::new())).or_insert_with(|| version.clone());
         }
         self.resolved.insert((wanted.source.clone(), sorted(&wanted.params)), version);
@@ -234,9 +223,8 @@ impl Inputs {
 ///
 /// 1. The version that this update took for the fetch ([`Inputs::resolved`]), else the one that it
 ///    names for the source ([`Inputs::chosen`]).
-/// 2. Otherwise, for a due fetch, `Err(Wanted)`: a fetch of the newest version upstream. A due
-///    fetch that fails reads rule 3 ([`Inputs::undue`]).
-/// 3. Otherwise the newest version that this machine knows ([`known`]).
+/// 2. Otherwise, for a prepared source without a version ([`Inputs::unprepared`]), `Err(Wanted)`.
+/// 3. Otherwise the version that the target serves, else the newest version in the store ([`known`]).
 /// 4. Otherwise `Err(Wanted)`: the newest version upstream.
 ///
 /// Every step list gets its versions here, and `inputs` records each fetch that it asks for.
@@ -250,19 +238,20 @@ pub fn version(
     inputs.requests.borrow_mut().insert(key.clone());
     let version = match inputs.resolved.get(&key).or_else(|| inputs.chosen.get(source)) {
         Some(version) => Some(version.clone()),
-        None if inputs.due.contains(&key) => None,
+        None if inputs.unprepared.contains(&key) => None,
         None => known(inputs, store, source, params)?,
     };
     Ok(version.ok_or(Wanted { source: source.into(), version: None, params: params.to_vec() }))
 }
 
-/// The newest of the serving version of the fetch, its versions in the store and the `start` of
-/// its source, by the order of the source's versions. The serving version of any fetch of a source
-/// with a `start` is the newest serving version of the source: one version names all its requests,
-/// such as the GLO-30 tiles of every region. A fetch with params never serves one without. A `commit` or a
-/// `digest` has no order: its `start`, so that a change of `data/sources.toml` moves it; else the
-/// version that `obc data source refresh` took, when the target serves a version that it moved
-/// from or none; else the serving version; else the one version in the store, when there is one.
+/// The serving version of the fetch, else the newest of its versions in the store; and the `start`
+/// of its source, which `data/sources.toml` declares, when that is newer, by the order of the
+/// source's versions. The serving version of any fetch of a source with a `start` is the newest
+/// serving version of the source: one version names all its requests, such as the GLO-30 tiles of
+/// every region. A fetch with params never serves one without. A `commit` or a `digest` has no
+/// order: its `start`, so that a change of `data/sources.toml` moves it; else the version that
+/// `obc data source refresh` took, when the target serves a version that it moved from or none;
+/// else the serving version; else the one version in the store, when there is one.
 fn known(inputs: &Inputs, store: &Store, source: &str, params: &[(String, String)]) -> Result<Option<String>, String> {
     let declared = crate::sources::all().iter().find(|s| s.id == source);
     let start = declared.and_then(|s| s.start.clone());
@@ -285,7 +274,11 @@ fn known(inputs: &Inputs, store: &Store, source: &str, params: &[(String, String
             store.refreshed(source)?.filter(|refreshed| serving.as_ref().is_none_or(|v| refreshed.from.contains(v)));
         return Ok(start.or(refreshed.map(|refreshed| refreshed.to)).or(serving).or(only));
     }
-    Ok(newest(&mut serving.into_iter().chain(stored).chain(start)))
+    let read = match serving {
+        Some(serving) => vec![serving],
+        None => stored,
+    };
+    Ok(newest(&mut read.into_iter().chain(start)))
 }
 
 /// The files of the fetch of `source` with `params` that a step list reads, at its [`version`].
@@ -310,30 +303,30 @@ mod tests {
     use crate::engine::tests::fixture;
 
     #[test]
-    fn a_fetch_reads_the_newest_version_that_this_machine_knows() {
+    fn a_fetch_reads_the_named_version_else_the_served_else_the_stored_else_the_newest_upstream() {
         let fixture = fixture("product-version");
         let area = |area: &str| vec![("area".to_string(), area.to_string())];
         let mut inputs = Inputs::default();
-        inputs.serving.insert(("head".into(), Vec::new()), "1".into());
-        inputs.serving.insert(("hansen-gfc".into(), area("a")), "v1.12".into());
         let version = |inputs: &Inputs, source: &str, params: &[(String, String)]| {
             version(inputs, &fixture.store, source, params).unwrap().map_err(|wanted| wanted.version)
         };
-        assert_eq!(version(&inputs, "head", &[]), Ok("1".into()), "the serving release");
+        assert_eq!(version(&inputs, "absent", &[]), Err(None), "the newest upstream");
         fixture.fetched_version("head", "2", "head.txt", b"newer\n");
-        assert_eq!(version(&inputs, "head", &[]), Ok("2".into()), "a newer version in the store");
+        assert_eq!(version(&inputs, "head", &[]), Ok("2".into()), "the newest in the store");
+        inputs.serving.insert(("head".into(), Vec::new()), "1".into());
+        assert_eq!(version(&inputs, "head", &[]), Ok("1".into()), "the serving version, also with a newer one stored");
+        inputs.chosen.insert("head".into(), "3".into());
+        assert_eq!(version(&inputs, "head", &[]), Ok("3".into()), "the named version");
+
+        // A `start` names every request of its source, and moves the serving version when it is newer.
+        inputs.serving.insert(("hansen-gfc".into(), area("a")), "v1.12".into());
         assert_eq!(version(&inputs, "hansen-gfc", &area("b")), Ok("v1.12".into()), "a new request of a `start`");
         assert_eq!(version(&inputs, "copernicus-glo-30", &area("a")), Ok("2022-05-09".into()), "the `start`");
-        assert_eq!(version(&inputs, "absent", &area("a")), Err(None), "the newest upstream");
-
-        // `query-model` starts at `v2`: a newer version in the store is newer than the start, and
-        // the update after the one that took it reads it again.
         fixture.fetched_version("query-model", "v3", "model.zip", b"model\n");
-        assert_eq!(version(&inputs, "query-model", &[]), Ok("v3".into()), "newer than the `start`");
-        inputs.serving.insert(("query-model".into(), Vec::new()), "v3".into());
-        assert_eq!(version(&inputs, "query-model", &[]), Ok("v3".into()), "the next update");
+        assert_eq!(version(&inputs, "query-model", &[]), Ok("v3".into()), "stored newer than the `start` `v2`");
+        inputs.serving.insert(("query-model".into(), Vec::new()), "v1".into());
+        assert_eq!(version(&inputs, "query-model", &[]), Ok("v2".into()), "a serving version older than the `start`");
         fixture.fetched_version("nominatim-country-data", "5.10.0", "data.whl", b"data\n");
-        inputs.serving.insert(("nominatim-country-data".into(), Vec::new()), "5.3.2".into());
         assert_eq!(version(&inputs, "nominatim-country-data", &[]), Ok("5.10.0".into()), "by number, not text");
         // A commit has no order: its `start`, else the serving version, else the one in the store.
         let start = crate::sources::embedded("protomaps-assets").start.clone().unwrap();
@@ -358,22 +351,17 @@ mod tests {
         inputs.serving.insert(("natural-earth".into(), Vec::new()), "f".into());
         assert_eq!(version(&inputs, "natural-earth", &[]), Ok("f".into()), "a refresh from `d` moves no `f`");
 
-        inputs.due.insert(("head".into(), Vec::new()));
-        assert_eq!(version(&inputs, "head", &[]), Err(None), "a due fetch without a newer name");
-        inputs.resolve(&Wanted { source: "head".into(), version: None, params: Vec::new() }, "3".into());
-        assert_eq!(version(&inputs, "head", &[]), Ok("3".into()), "the version that this update chose");
+        inputs.unprepared.insert(("terrain".into(), Vec::new()));
+        assert_eq!(version(&inputs, "terrain", &[]), Err(None), "a prepared source without a version");
+        inputs.resolve(&Wanted { source: "head".into(), version: None, params: Vec::new() }, "4".into());
+        assert_eq!(version(&inputs, "head", &[]), Ok("4".into()), "the version that this update chose");
     }
 
     #[test]
-    fn a_named_version_wins_and_a_fetch_that_the_store_lacks_asks_for_it() {
+    fn a_fetch_that_the_store_lacks_asks_for_the_named_version() {
         let fixture = fixture("product-named");
         let mut inputs = Inputs::default();
-        inputs.serving.insert(("head".into(), Vec::new()), "3".into());
-        fixture.fetched_version("head", "4", "head.txt", b"newer\n");
-        inputs.due.insert(("head".into(), Vec::new()));
         inputs.chosen.insert("head".into(), "2".into());
-        let named = version(&inputs, &fixture.store, "head", &[]).unwrap().map_err(|wanted| wanted.version);
-        assert_eq!(named, Ok("2".into()), "over the serving version, a newer one in the store and a due fetch");
         let area = [("area".to_string(), "b".to_string())];
         let wanted = read(&inputs, &fixture.store, "head", &area).unwrap().unwrap_err();
         assert_eq!(wanted.version.as_deref(), Some("2"), "a new area fetches the named version");

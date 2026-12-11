@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::cli::{print_json, print_table, Code, Error};
+use crate::cli::{print_table, Code, Error};
 use crate::engine::plan::{Build, Cause, Fetch, Kept, Plan};
 use crate::engine::state::{self, Field, LayerState, Verdict};
 use crate::engine::{leaf, partition, Input, Reader, Shape, Step};
@@ -506,10 +506,7 @@ pub fn check(review: &Review, expect: Option<&str>) -> Result<(), Error> {
 }
 
 /// Write `review` to standard output.
-pub fn print(review: &Review, json: bool) -> Result<(), Error> {
-    if json {
-        return print_json(review);
-    }
+pub fn print(review: &Review) -> Result<(), Error> {
     let short = |id: &str| id[..12].to_string();
     println!("review {} of {}", review.id, review.target);
     let cost = &review.cost;
@@ -623,7 +620,7 @@ fn text(cause: &Cause) -> String {
 /// The text of a kept layer that does not take `cause`.
 fn stays(cause: &state::Cause) -> String {
     match cause {
-        state::Cause::Source { source, to: Some(to), .. } => {
+        state::Cause::Source { source, to, .. } => {
             format!("stays as baked; does not take {source} {}", crate::prepared::show(to))
         }
         cause => format!("stays as baked ({})", cause.text()),

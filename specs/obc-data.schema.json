@@ -352,7 +352,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "A source has a newer version to use. `to` is the version that the steps read, or the newer\nversion upstream; `null` when upstream names none.",
+          "description": "A step reads another version of a source than its release output.",
           "properties": {
             "from": {
               "type": "string"
@@ -365,10 +365,7 @@
               "type": "string"
             },
             "to": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": "string"
             }
           },
           "required": [
@@ -529,7 +526,7 @@
         },
         {
           "const": "fetch_failed",
-          "description": "A fetch or an upstream check failed.",
+          "description": "A fetch failed.",
           "type": "string"
         },
         {
@@ -2020,13 +2017,13 @@
     },
     "Note": {
       "additionalProperties": false,
-      "description": "A layer that bakes without a source that it reads where the source has a version, such as a\nprepared source that no target lists yet, or that reads an older version of a due source whose\nfetch failed. It does not prevent an update.",
+      "description": "A layer that bakes without a source that it reads where the source has a version, such as a\nprepared source that no target lists yet. It does not prevent an update.",
       "properties": {
         "layer": {
           "type": "string"
         },
         "text": {
-          "description": "What the layer bakes without and the command that gives it, or the version that it reads.",
+          "description": "What the layer bakes without, and the command that gives it.",
           "type": "string"
         }
       },
@@ -2570,7 +2567,7 @@
           "type": "array"
         },
         "refusals": {
-          "description": "What the target needs and the release lacks. The publish refuses while there is any.",
+          "description": "Why the publish refuses, each with its fix: what the target needs and the release lacks, and\nfor `prod` a follower that cannot read the manifest or a tiles Worker that cannot read the grid.",
           "items": {
             "type": "string"
           },
@@ -2581,7 +2578,7 @@
           "type": "string"
         },
         "services": {
-          "description": "For `prod`, asked only with `--dry-run`: why its follower or its tiles Worker cannot serve the\nrelease, each with its fix.\nThe publish waits at router-ready for a follower, and refuses a tiles Worker that cannot read\nthe grid of the release.",
+          "description": "For `prod`: what else its follower or its tiles Worker lacks to serve the release, each with\nits fix. The run of the publish waits at router-ready for the follower.",
           "items": {
             "type": "string"
           },
@@ -2641,19 +2638,6 @@
           "type": "string"
         }
       ]
-    },
-    "Refresh": {
-      "anyOf": [
-        {
-          "maximum": 65535,
-          "minimum": 1,
-          "type": "integer"
-        },
-        {
-          "const": "manual"
-        }
-      ],
-      "description": "How old the serving version may get, in days, before the source is stale; `manual` is never stale."
     },
     "Region": {
       "oneOf": [
@@ -3598,13 +3582,6 @@
           },
           "type": "array"
         },
-        "refresh": {
-          "additionalProperties": {
-            "$ref": "#/$defs/Refresh"
-          },
-          "description": "Source id to the policy that replaces the policy of `data/sources.toml`.",
-          "type": "object"
-        },
         "region": {
           "description": "The id of the region; empty until an update names one.",
           "type": "string"
@@ -3613,8 +3590,7 @@
       "required": [
         "region",
         "definitions",
-        "layers",
-        "refresh"
+        "layers"
       ],
       "type": "object"
     },
@@ -3817,7 +3793,7 @@
       "description": "What `obc data update --json` writes: the run that it started.",
       "properties": {
         "review": {
-          "description": "The id of the review that the run does; `null` for `--plan`, whose run makes the review.",
+          "description": "The id of the review that the run does; `null` for `--dry-run`, whose run makes the review.",
           "type": [
             "string",
             "null"
@@ -4554,7 +4530,7 @@
           ]
         },
         "review": {
-          "description": "The review that a run of `update --plan` wrote, as `update --dry-run` writes it; `null`\nfor another run, and until the plan is done."
+          "description": "The review that a run of `update --dry-run` wrote; `null` for another run, and until the\nreview is done."
         },
         "started": {
           "default": "",

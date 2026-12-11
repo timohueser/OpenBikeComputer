@@ -7,9 +7,9 @@ use std::path::Path;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::{cells, freshness, listing, print_json, print_table, Code, Error};
+use super::{cells, listing, print_json, print_table, Code, Error};
 use crate::engine::runs::{self, Limits};
-use crate::engine::state::{Environment, LayerState, Verdict};
+use crate::engine::state::{LayerState, Verdict};
 use crate::fetch::http::Http;
 use crate::lock::{self, Holder};
 use crate::prepared::Prepared;
@@ -402,30 +402,14 @@ fn state(
         state.drift = release::drift(target, &release)?;
         let regions = release.settings.regions()?;
         state.area = area(&regions, &release.settings.region, index);
-        let mut sources = sources.to_vec();
-        release.settings.policies(&mut sources)?;
-        let mut inputs =
-            Inputs { settings: release.settings.clone(), serving: release.versions(), ..Inputs::default() };
-        let read = inputs.serving.keys().cloned().collect();
-        crate::prepared::resolve(http.roots(), (&sources, &read, producers), &mut inputs)?;
-        let list = |inputs: &mut Inputs| {
-            let fetch = listing::fetcher(root, store, http, &sources, None, false);
-            listing::steps(root, products, inputs, &regions, store, true, fetch)
-        };
-        let mut listed = list(&mut inputs)?;
-        // The steps can read a prepared source that the serving release does not, such as one that
-        // got its first version.
-        let asked: BTreeSet<_> = inputs.requests.borrow().difference(&read).cloned().collect();
-        let known = inputs.resolved.len() + inputs.due.len();
-        crate::prepared::resolve(http.roots(), (&sources, &asked, producers), &mut inputs)?;
-        if inputs.resolved.len() + inputs.due.len() > known {
-            listed = list(&mut inputs)?;
-        }
+        let mut inputs = Inputs::new(release.settings.clone(), release.versions(), sources);
+        crate::prepared::resolve(http.roots(), (sources, producers), &mut inputs)?;
+        let fetch = listing::fetcher(root, store, http, sources, None, false);
+        let listed = listing::steps(root, products, &mut inputs, &regions, store, true, fetch)?;
         state.blocked = listed.blocked;
         state.notes = listed.notes;
-        let newer = freshness::newer(store, http, &sources, &inputs.requests.borrow(), &inputs.serving);
         let outputs = files.outputs.into_iter().map(|output| (output.step.clone(), output)).collect();
-        let layers = crate::engine::state::state(store, &listed.steps, &Environment { release: outputs, newer })?;
+        let layers = crate::engine::state::state(store, &listed.steps, &outputs)?;
         let due = if r2 { due } else { layers.iter().any(|layer| layer.state == Verdict::Stale) };
         state.next = (due || !state.drift.is_empty()).then(|| update.clone());
         state.layers = Some(layers);

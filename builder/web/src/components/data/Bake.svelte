@@ -2,7 +2,7 @@
     import { tick } from "svelte";
     import { boundsOf, extent, nameOf, parseBox, type Areas } from "../../lib/data/areas";
     import { cardOf, CONTENTS, keptLayers, layerFlags, named, refreshKeeps, withTerrain } from "../../lib/data/contents";
-    import { flagsOf, planArgs, type Flags } from "../../lib/data/flags";
+    import { flagsOf, reviewArgs, type Flags } from "../../lib/data/flags";
     import type { CliQuery } from "../../lib/data/query.svelte";
     import { againstRoads, day, heldText, roadDays } from "../../lib/data/releases";
     import { bakeAt, bakeHash, bakeOf, offeredDay, ROAD_DATA, roadDay, served, type BakeRoute } from "../../lib/data/screens";
@@ -75,7 +75,6 @@
             ...(at.area ? [[at.area.flag, at.area.value] as [string, string]] : []),
             ...layerFlags(at.on),
             ...(at.only ? [["--only", at.only] as [string, string]] : []),
-            ...(at.refresh ? [["--refresh", at.refresh] as [string, string]] : []),
             ...(road ? [["--source", `${ROAD_DATA}@${road}`] as [string, string]] : []),
             ...(keep.length ? [["--keep", keep.join(",")] as [string, string]] : []),
         ];
@@ -122,11 +121,10 @@
     {/key}
 {/if}
 
-{#if (route.only || route.refresh) && !shown}
+{#if route.only && !shown}
     <p class="card">
-        {#if route.only}Bakes again only {route.only}, and what reads it.{/if}
-        {#if route.refresh}Sets the refresh {route.refresh}.{/if}
-        <button type="button" class="change" onclick={() => go({ only: null, refresh: null, plan: null })}>Clear</button>
+        Bakes again only {route.only}, and what reads it.
+        <button type="button" class="change" onclick={() => go({ only: null, plan: null })}>Clear</button>
     </p>
 {/if}
 
@@ -142,7 +140,7 @@
         </div>
         <Action
             label="Refresh road data"
-            args={planArgs("local", flags(refresh))}
+            args={reviewArgs("local", flags(refresh))}
             primary
             folded
             ondone={(started: Started) => {
@@ -196,7 +194,7 @@
                     {newest}
                     served={servedDay}
                     changeDay={(day) => go({ day, plan: null, run: null })}
-                    args={planArgs("local", flags(route))}
+                    args={reviewArgs("local", flags(route))}
                     planned={(run) => {
                         reopened = null;
                         go({ plan: run });

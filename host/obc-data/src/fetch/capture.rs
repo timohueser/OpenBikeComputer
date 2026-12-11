@@ -9,7 +9,7 @@ use std::process::Command;
 use super::archive::{Archive, Held};
 use super::{check_version, file_name, merge, snapshot_lock, Request};
 use crate::date;
-use crate::sources::{Refresh, Source};
+use crate::sources::Source;
 use crate::store::{self, FileRecord, Lock, Snapshot, Store};
 
 /// A source of `kind = "capture"`: the program that captures it, with the `NAME=VALUE` it takes.
@@ -132,22 +132,21 @@ fn copy_args(store: &Store, held: &Held) -> Result<(Vec<OsString>, Option<Lock>)
 }
 
 /// Whether a capture can give the version `version` of `source` for a request that the store lacks.
-/// The service answers with today's data. A manual source keeps one version, so a request that a
-/// started version lacks joins it, also days later. A version that the store never started is a
-/// day the service cannot answer for.
+/// The service answers with today's data. A source keeps one version, so a request that a started
+/// version lacks joins it, also days later. A version that the store never started is a day the
+/// service cannot answer for.
 pub(crate) fn can_fetch(store: &Store, source: &Source, version: &str) -> Result<bool, String> {
     if version == date::format(date::today()) {
         return Ok(true);
     }
-    Ok(source.refresh == Refresh::Manual && store.snapshot(&source.id, version)?.is_some())
+    Ok(store.snapshot(&source.id, version)?.is_some())
 }
 
 /// The files of `request` that `query` names: from the store, or else from the program that
 /// `command` makes. The program writes them into its second directory, and may keep downloads in
 /// its first. `owners` gives the indexes in `sources` of the sources whose records take a file,
-/// from its path. A run that fails keeps both directories, so the next run resumes, unless they
-/// are older than the `refresh` in days of the source. The program writes each file whole, so a
-/// resumed run keeps only whole files. With `empty`, a run that writes no file gives a fetch
+/// from its path. A run that fails keeps both directories, so the next run resumes. The program
+/// writes each file whole, so a resumed run keeps only whole files. With `empty`, a run that writes no file gives a fetch
 /// without files; else it fails. `archive` is the path in the archive of the file that the program
 /// reads instead of upstream: then it needs no credential, and each record names that path.
 #[allow(clippy::too_many_arguments)]
@@ -194,13 +193,6 @@ pub(super) fn capture(
     }
     let staging = store.partial(&format!("capture-{key}"));
     let staging = std::path::absolute(&staging).map_err(|e| format!("{}: {e}", staging.display()))?;
-    if let (Ok(modified), Refresh::Days(days)) = (fs::metadata(&staging).and_then(|m| m.modified()), source.refresh) {
-        // Data that old would mix with today's, so the capture starts again. A manual source keeps
-        // one version, so what a failed run of it kept joins the next run.
-        if modified.elapsed().is_ok_and(|age| age.as_secs() > u64::from(days) * 86_400) {
-            fs::remove_dir_all(&staging).map_err(|e| format!("{}: {e}", staging.display()))?;
-        }
-    }
     let (work, out) = (staging.join("work"), staging.join("out"));
     for dir in [&work, &out] {
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;

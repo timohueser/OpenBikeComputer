@@ -44,7 +44,7 @@ function screen(hash: string, shown: Status = status as Status, plan: unknown = 
                   ? region
                   : args[0] === "runs"
                     ? runs[args[1]]
-                    : args.includes("--plan")
+                    : args.includes("--dry-run")
                       ? { run: planned.id, review: null }
                       : { run: running.id, review: planned.review.id };
         return new Response(JSON.stringify({ exit: 0, output }));
@@ -76,7 +76,6 @@ function swiss(layers: Layer[], roads = ["device/map", "planner/basemap", "plann
     return shown;
 }
 const layer = (name: string, cause: Layer["cause"], text: string | null = null) => ({ layer: name, state: cause ? "stale" : "ok", cause, text }) as Layer;
-const aged = { kind: "source", source: "geofabrik-extracts", from: "2026-10-05", to: "2026-12-08" } as const;
 
 it("walks area, contents, review and bake, each step from its URL", async () => {
     const area = screen("#/");
@@ -103,7 +102,7 @@ it("walks area, contents, review and bake, each step from its URL", async () => 
     const plan = contents.posted()[0];
     expect(plan.slice(0, 4)).toEqual(["update", "local", "--region", "central-switzerland"]);
     expect(plan).toContain("trailview-ground");
-    expect(plan.at(-1)).toBe("--plan");
+    expect(plan.at(-1)).toBe("--dry-run");
     await unmount(contents.shown);
 
     const review = screen(`#/bake?region=central-switzerland&plan=${planned.id}`);
@@ -194,14 +193,14 @@ it("plans the offered road data day, a chosen one from the URL or its run, and n
 });
 
 it("keeps a card as baked only when keep holds its cause, and judges the roads by the day of the plan", async () => {
-    // The overview judges the roads by their refresh rule; the plan reads the day on the page.
+    // The overview judges the roads by the day that this computer serves; the plan reads the day on the page.
     const shown = swiss(
         [
             layer("device/map", { kind: "version", field: "format", from: 19, to: 20 }, "format 19 → 20: readers need new data"),
             layer("planner/basemap", null),
             layer("planner/terrain", null),
-            layer("planner/trailview-features", aged, "geofabrik-extracts 2026-10-05 → 2026-12-08"),
-            layer("planner/trailview-ground", { kind: "input", name: "planner/trailview-features" }, "follows planner/trailview-features"),
+            layer("planner/trailview-features", null),
+            layer("planner/trailview-ground", null),
         ],
         ["planner/trailview-features"],
     );
@@ -243,7 +242,7 @@ it("keeps a card as baked only when keep holds its cause, and judges the roads b
 
 it("offers new road data in one line that plans the refresh of what this computer serves", async () => {
     const newest = offeredDay(new Date());
-    const shown = swiss([layer("device/map", aged), layer("planner/terrain", aged), layer("planner/trailview-features", aged), layer("planner/trailview-rules", null)]);
+    const shown = swiss([layer("device/map", null), layer("planner/terrain", null), layer("planner/trailview-features", null), layer("planner/trailview-rules", null)]);
     const line = screen("#/", shown);
     await vi.waitFor(() => expect(text()).toContain(`New road data: ${day(newest, true, "long")}`));
     expect(text()).toContain(

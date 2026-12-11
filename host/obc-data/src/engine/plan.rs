@@ -177,7 +177,7 @@ pub(super) fn build_of(walked: &Walked, costs: &Costs) -> Build {
 
 /// The plan of `steps` against a release that has none of them: what a first update bakes.
 pub fn plan(store: &Store, steps: &[Step]) -> Result<Plan, String> {
-    Ok(super::changes::update(store, steps, &BTreeMap::new(), &super::state::Newer::new(), &[], &[])?.plan)
+    Ok(super::changes::update(store, steps, &BTreeMap::new(), &[], &[])?.plan)
 }
 
 /// The output of each step, in dependency order: kept by reference, or else the store's layer of

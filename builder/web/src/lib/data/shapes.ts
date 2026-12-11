@@ -81,8 +81,8 @@ export interface Layer {
     layer: string;
     state: "ok" | "stale" | "off";
     /** Why a stale layer is stale: a `version` of its steps (`from` is `null` for a layer that the
-     *  release lacks), a newer version of `source`, or an `input` that changed. */
-    cause: { kind: "version" | "source" | "input"; field?: "format" | "revision"; from?: number | string | null; to?: number | string | null; source?: string; name?: string } | null;
+     *  release lacks), another version of `source`, or an `input` that changed. */
+    cause: { kind: "version" | "source" | "input"; field?: "format" | "revision"; from?: number | string | null; to?: number | string; source?: string; name?: string } | null;
     /** Why a stale layer is stale, in a few words. */
     text: string | null;
     shape: "tiled" | "whole" | null;
@@ -135,7 +135,7 @@ export interface Review {
     id: string;
     target: string;
     base: string | null;
-    settings: { region: string; layers: string[]; refresh: Record<string, number | "manual"> };
+    settings: { region: string; layers: string[] };
     layers: {
         layer: string;
         text: string;
@@ -197,9 +197,9 @@ export interface PublishReview {
     layers: { layer: string; change: "new" | "changed" | "gone"; format: { from: number; to: number } | null }[];
     sources: { source: string; from: string[]; to: string[] }[];
     upload: { keys: number; bytes: number };
-    /** What the target needs and the release lacks: the publish refuses. */
+    /** Why the publish refuses, each with its fix. */
     refusals: string[];
-    /** Why the services of prod cannot serve the release. */
+    /** What else the services of prod lack to serve the release, each with its fix. */
     services: string[];
     after: Review["after"];
     /** The arguments that start the publish of this review; the page adds `--yes`. */
@@ -209,7 +209,7 @@ export interface PublishReview {
 /** What `update --json` writes: the run that it started. */
 export interface Started {
     run: string;
-    /** `null` for `--plan`, whose run makes the review. */
+    /** `null` for `--dry-run`, whose run makes the review. */
     review: string | null;
 }
 
@@ -287,7 +287,7 @@ export interface RunView extends Omit<RunSummary, "target"> {
     log: string[];
     /** The path of the log on the machine of the run. */
     log_path: string;
-    /** The review that a run of `update --plan` wrote; `null` for another run and until the plan is done. */
+    /** The review that a run of `update --dry-run` wrote; `null` for another run and until the review is done. */
     review: Review | null;
 }
 
@@ -383,7 +383,7 @@ export function short(id: string): string {
 
 /** What a person calls a run: `update local` of `update local --region freiburg --expect ID`. */
 export function title(args: readonly string[]): string {
-    if (args[0] === "update" && args.includes("--plan")) return `plan ${args[1]}`;
+    if (args[0] === "update" && args.includes("--dry-run")) return `plan ${args[1]}`;
     return args.filter((arg) => !arg.startsWith("-")).slice(0, 2).join(" ");
 }
 

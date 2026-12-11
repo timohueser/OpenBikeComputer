@@ -65,6 +65,23 @@ fn an_update_runs_detached_with_its_review_and_a_follower_gets_its_end() {
 }
 
 #[test]
+fn a_dry_run_makes_the_review_in_a_run_and_changes_nothing() {
+    let repo = Repo::new("dry-run");
+    let started = repo.data(&["--json", "update", "local", "--box", "7,47,8,48", "--dry-run"]);
+    assert!(started.status.success(), "{}", String::from_utf8_lossy(&started.stderr));
+    let started = json(&started).remove(0);
+    assert_eq!(started["review"], serde_json::Value::Null, "the run makes the review");
+    let run = started["run"].as_str().unwrap();
+    assert!(repo.data(&["runs", run, "--follow"]).status.success());
+
+    let view = json(&repo.data(&["--json", "runs", run])).remove(0);
+    let review = view["review"]["id"].as_str().unwrap();
+    let args = ["update", "local", "--box", "7,47,8,48", "--expect", review];
+    assert_eq!(view["review"]["args"], serde_json::json!(args), "the update that the review starts");
+    assert!(!repo.0.join("local/release.json").exists(), "the target serves nothing");
+}
+
+#[test]
 fn a_source_refresh_runs_detached() {
     let repo = Repo::new("refresh");
     let source = "[[source]]\nid = \"earth\"\nkind = \"data\"\nlicence = \"CC0-1.0\"\nattribution = \"Earth\"\n\

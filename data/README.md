@@ -12,7 +12,7 @@ The engine that reads these files is `host/obc-data`; the products and steps are
 
 | Path | What | Contract |
 | --- | --- | --- |
-| `sources.toml` | One row for each external dataset, asset or tool: licence, credit, fetch, version, refresh, `keep`. | [obc-data-registry](../specs/obc-data-registry.md) |
+| `sources.toml` | One row for each external dataset, asset or tool: licence, credit, fetch, version, `keep`. | [obc-data-registry](../specs/obc-data-registry.md) |
 | `regions/` | Presets; the id is the path without `.toml`. Named regions at the top, Geofabrik paths under `europe/` and `north-america/`, TrailView tune boxes under `trailview/`. | obc-data-registry |
 | `targets.toml` | Where releases go: `prod` (the public bucket), `local` (this computer) and `tune-1` and `tune-2` (the slots of the tune); the folders may hold the planner alone. | [obc-data-targets](../specs/obc-data-targets.md) |
 | `archive/` | The datasets of the archive of whole datasets. | [obc-data-archive](../specs/obc-data-archive.md) |
@@ -71,14 +71,12 @@ view as they are. `--keep` names `planner/terrain` and the `planner/trailview-â€
 a layer that no step makes. With every TrailView part on:
 
 ```sh
-obc data update local --source geofabrik-extracts@YYYY-MM-01 --plan --keep planner/terrain,\
+obc data update local --source geofabrik-extracts@YYYY-MM-01 --dry-run --keep planner/terrain,\
 planner/trailview-features,planner/trailview-ground,planner/trailview-rules,planner/trailview-colour,planner/trailview-canopy
 ```
 
-A TrailView run bakes them again: a plain update at the day that `local` serves,
-`obc data update local --source geofabrik-extracts@DAY --plan`. With `--refresh
-geofabrik-extracts=31` in one update, `local` keeps that policy, and the overview calls its road
-data due a month after its day, not a week.
+A TrailView run bakes them again: a plain update reads the road data day that `local` serves,
+`obc data update local --dry-run`.
 
 An update can download a lot: the planet is about 84 GB, the Copernicus terrain archive about
 590 GB. Read the review of a `--dry-run` first.
@@ -107,8 +105,7 @@ An update can download a lot: the planet is about 84 GB, the Copernicus terrain 
   copy that a test compares with the registry: the About page of the device, the site footers,
   the third-party notice of the web app. A changed credit fails those tests until the copies
   follow.
-- Only the OSM sources and the prepared sources refresh by age. A prepared source has
-  `redistribute = true`, `version = "date"` and `keep = "prepared"`.
+- A prepared source has `redistribute = true`, `version = "date"` and `keep = "prepared"`.
 - A region whose single `areas` entry equals its own id is a Geofabrik-path region, and
   `obc bake` bakes every one of them. For a preset only, use an id that differs from the path,
   as `dach.toml` does.
@@ -131,8 +128,10 @@ An update can download a lot: the planet is about 84 GB, the Copernicus terrain 
 
 ## Decisions
 
-- Data changes only on purpose. The OSM sources refresh by age so that the roads stay current;
-  a prepared source changes only when a person prepares a newer version.
+- Data changes only on purpose. An update reads the version of each source that the target serves
+  until `--source` names another, such as the road data day of the month, a person prepares a
+  newer version or takes the newest `digest` with `obc data source refresh`, or a change of
+  `data/sources.toml` moves a `start`.
 - The registry is the one list of external data, which is why a guard checks every fetched host.
 - A source is used only when its licence allows commercial use and derived products, because
   TrailView may become part of a paid product; attribution is fine. An official record that says

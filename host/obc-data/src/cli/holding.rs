@@ -14,7 +14,7 @@ use crate::engine::runs;
 use crate::engine::Input;
 use crate::fetch::http::Http;
 use crate::prepared::{Prepared, Scope, Version};
-use crate::product::{Inputs, Product, RequestKey, Wanted};
+use crate::product::{Inputs, Product, Versions, Wanted};
 use crate::regions::{geofabrik, Bbox, Regions};
 use crate::settings::Settings;
 use crate::sources::{compare_versions, FetchKind, Keep, Kind, Registry, Source};
@@ -326,14 +326,21 @@ pub(super) fn of_area(
     let registry = super::registry(root)?;
     let index = super::cached_index(store)?.map(|(_, index)| index);
     let holdings = Holdings::read((root, http.roots()), &registry, code.1, index)?;
-    region((&holdings, store, http.roots()), code, &registry.sources, (root, area, chosen))
+    // A bake of the area is an update of `local`, which reads the versions that its release read.
+    let from = super::publish_cli::FROM;
+    let local = crate::target::find(root, from, store).map_err(|e| Code::Usage.error(e))?;
+    let serving = match crate::release::serving(&local)? {
+        Some((serving, _)) => super::update_cli::read(from, &local, &serving.serving.id)?.versions(),
+        None => Versions::new(),
+    };
+    region((&holdings, store, http.roots()), code, &registry.sources, (root, area, chosen, serving))
 }
 
 pub(super) fn region(
     (holdings, store, roots): (&Holdings, &Store, &[PathBuf]),
     (products, producers): (&[&dyn Product], &[&dyn Prepared]),
     sources: &[Source],
-    (root, (region, bbox), chosen): (&Path, Area, &[(String, String)]),
+    (root, (region, bbox), chosen, serving): (&Path, Area, &[(String, String)], Versions),
 ) -> Result<RegionSources, Error> {
     if products.is_empty() {
         return Err(Code::Usage
@@ -359,15 +366,10 @@ pub(super) fn region(
         countries = box_countries(holdings.index.as_ref(), &area.boxes);
     }
 
-    let mut inputs = Inputs { settings, ..Inputs::default() };
+    let mut inputs = Inputs::new(settings, serving, sources);
     let asked = super::update_cli::Asked { sources: chosen.to_vec(), ..Default::default() };
     super::update_cli::choose(&asked, sources, &mut inputs)?;
-    let prepared: BTreeSet<RequestKey> = sources
-        .iter()
-        .filter(|source| source.fetch.kind == FetchKind::Prepared)
-        .map(|source| (source.id.clone(), Vec::new()))
-        .collect();
-    crate::prepared::resolve(roots, (sources, &prepared, producers), &mut inputs).map_err(|e| Code::Failed.error(e))?;
+    crate::prepared::resolve(roots, (sources, producers), &mut inputs).map_err(|e| Code::Failed.error(e))?;
     let refuse = |wanted: &Wanted| -> Result<String, Error> {
         let params: String = wanted.params.iter().map(|(name, value)| format!(" {name}={value}")).collect();
         Err(Code::Blocked
@@ -972,11 +974,11 @@ mod tests {
         let products: [&dyn Product; 2] = [&Reads, &Lacks];
         let region = |bbox| {
             let place = (&holdings, &fixture.store, &[][..]);
-            let area = (&*fixture.root(), (None, Some(bbox)), &[][..]);
+            let area = (&*fixture.root(), (None, Some(bbox)), &[][..], Versions::new());
             super::region(place, (&products, &[]), crate::sources::all(), area).unwrap()
         };
         let place = (&holdings, &fixture.store, &[][..]);
-        let area = (&*fixture.root(), (None, Some("8,46,9,47")), &[][..]);
+        let area = (&*fixture.root(), (None, Some("8,46,9,47")), &[][..], Versions::new());
         let plumbing = super::region(place, (&[], &[]), crate::sources::all(), area);
         assert_eq!(plumbing.err().unwrap().code, Code::Usage, "a binary without products");
         let out = region("8.2,46.2,8.5,46.5");
@@ -1019,7 +1021,7 @@ mod tests {
         let products: [&dyn Product; 2] = [&Reads, &Lacks];
         let region = |chosen: &[(String, String)]| {
             let place = (&holdings, &fixture.store, &[][..]);
-            let area = (&*fixture.root(), (None, Some("8.2,46.2,8.5,46.5")), chosen);
+            let area = (&*fixture.root(), (None, Some("8.2,46.2,8.5,46.5")), chosen, Versions::new());
             super::region(place, (&products, &[]), crate::sources::all(), area).unwrap()
         };
         let state = |out: &RegionSources, id: &str| {

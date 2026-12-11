@@ -38,7 +38,7 @@ pub enum Code {
     NotConfirmed,
     /// A file under `data/` is not valid.
     InvalidData,
-    /// A fetch or an upstream check failed.
+    /// A fetch failed.
     FetchFailed,
     /// A credential is missing: a fetch failed without the credential of its source, or the R2
     /// variables are not set. Or a layer cannot be planned, the target cannot take the command, or
@@ -310,8 +310,8 @@ mod tests {
         let schema = |commands, schema: schemars::Schema| (commands, schema.to_value());
         vec![
             schema("`obc data`", generator.subschema_for::<overview::Overview>()),
-            schema("`update`", generator.subschema_for::<update_cli::Started>()),
-            schema("`update --dry-run`", generator.subschema_for::<update_cli::Review>()),
+            schema("`update`, `update --dry-run`", generator.subschema_for::<update_cli::Started>()),
+            schema("The `review` of `runs RUN` of `update --dry-run`", generator.subschema_for::<update_cli::Review>()),
             schema("`publish`", generator.subschema_for::<update_cli::Started>()),
             schema("`publish --dry-run`", generator.subschema_for::<publish_cli::PublishReview>()),
             schema("`rollback`", generator.subschema_for::<rollback_cli::RolledBack>()),

@@ -766,7 +766,6 @@ pub(super) mod tests {
         attribution = "Sample"
         fetch = { kind = "prepared" }
         version = "date"
-        refresh = 1
         keep = "prepared"
         redistribute = true
     "#;

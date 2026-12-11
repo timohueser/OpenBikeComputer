@@ -1273,7 +1273,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_new_map_format_makes_device_map_stale_and_the_layers_that_read_it_follow() {
-        use obc_data::engine::state::{state, Environment, Newer, Verdict};
+        use obc_data::engine::state::{state, Verdict};
         let temp = temp("format");
         let store = Store::at(temp.0.join("store"));
         let (inputs, regions) = freiburg(&store);
@@ -1283,9 +1283,8 @@ pub(crate) mod tests {
         let older = obcm::VERSION as u32 - 1;
         let format = |step: &Step| if step.layer == &DEVICE_MAP { older } else { step.layer.format };
         let release = steps.iter().map(|step| (step.name.clone(), declared(step, format(step)))).collect();
-        let environment = Environment { release, newer: Newer::new() };
         // The judge compares no stored file: the release has none.
-        let states = state(&Store::at(temp.0.join("empty")), &steps, &environment).unwrap();
+        let states = state(&Store::at(temp.0.join("empty")), &steps, &release).unwrap();
         let stale: Vec<(&str, &str)> = states
             .iter()
             .filter(|layer| layer.state != Verdict::Ok)
@@ -1416,7 +1415,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_leaf_without_terrain_tiles_reads_glo30_alone_and_a_version_with_its_tiles_stales_it() {
-        use obc_data::engine::{changes, state::Newer};
+        use obc_data::engine::changes;
         let temp = temp("unprepared");
         let store = Store::at(temp.0.join("store"));
         with_tile_list(&store, &["N46_00_E008"]);
@@ -1448,7 +1447,7 @@ pub(crate) mod tests {
         let listed = map_steps(&root(), &inputs, &regions, &store).unwrap();
         assert_eq!(listed.notes, [note]);
         let empty = Store::at(temp.0.join("empty"));
-        let update = changes::update(&empty, &listed.steps, &release, &Newer::new(), &[], &[]).unwrap();
+        let update = changes::update(&empty, &listed.steps, &release, &[], &[]).unwrap();
         let terrain: BTreeSet<&str> =
             builds(&update.plan).into_iter().filter(|step| step.starts_with("device/terrain/")).collect();
         assert_eq!(terrain, ["device/terrain/0037-0032"].into(), "the leaf without a Swiss tile is kept");

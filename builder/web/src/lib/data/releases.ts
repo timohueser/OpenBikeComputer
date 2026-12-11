@@ -33,31 +33,16 @@ export function roadDays(summary: ReleaseSummary): { road: string | null; trailv
 }
 
 /** `layers` of a release with `reads`, judged against the road data day `road` of a plan: a layer
- *  that reads the roads of another day is stale, and the refresh rule of the road data judges no
- *  layer, nor a layer that follows one that it alone made stale. With `""` the update picks the
- *  day, and the judgement of the overview stands. */
+ *  that reads the roads of another day is stale. With `""` the update reads the day that the
+ *  release read, and the judgement of the overview stands. */
 export function againstRoads(layers: Layer[], reads: ReleaseSummary["reads"], road: string): Layer[] {
     if (!road) return layers;
-    const settled = new Set<string>();
-    const judge = (layer: Layer): Layer => {
-        const { cause } = layer;
-        const aged = cause?.kind === "source" && cause.source === ROAD_DATA;
-        const follows = cause?.kind === "input" && settled.has(cause.name ?? "");
-        const own: Layer = aged || follows ? { ...layer, state: "ok", cause: null, text: null } : layer;
+    return layers.map((layer) => {
         const read = reads.find((at) => at.source === ROAD_DATA && at.layers.includes(layer.layer))?.version;
-        if (!read || read === road || own.state === "off" || own.cause?.kind === "version") {
-            if (own !== layer) settled.add(layer.layer);
-            return own;
-        }
+        if (!read || read === road || layer.state === "off" || layer.cause?.kind === "version") return layer;
         const stale = { kind: "source" as const, source: ROAD_DATA, from: read, to: road };
-        return { ...own, state: "stale", cause: stale, text: `its roads are of ${day(read, false, "long")}` };
-    };
-    let judged = layers.map(judge);
-    for (let size = 0; size !== settled.size; ) {
-        size = settled.size;
-        judged = layers.map(judge);
-    }
-    return judged;
+        return { ...layer, state: "stale", cause: stale, text: `its roads are of ${day(read, false, "long")}` };
+    });
 }
 
 /** `road data 1 Dec 2026, TrailView 1 Nov`; `null` without road data. */

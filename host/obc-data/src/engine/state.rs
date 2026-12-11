@@ -7,19 +7,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::{digest, layer_digest, order, selection, Input, InputKind, Selection, Shape, Step};
-use crate::product::RequestKey;
 use crate::release::Output;
 use crate::store::{sorted, Store};
-
-/// The source requests that are due, each with the newer version upstream when it is known.
-pub type Newer = BTreeMap<RequestKey, Option<String>>;
-
-/// What the steps are judged against.
-pub struct Environment {
-    /// The layers of the releases, by step.
-    pub release: BTreeMap<String, Output>,
-    pub newer: Newer,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -94,9 +83,8 @@ pub enum Cause {
     /// The version of the layer is not that of the release. `from` is `null` when the release has
     /// no step of the layer.
     Version { field: Field, from: Option<u32>, to: u32 },
-    /// A source has a newer version to use. `to` is the version that the steps read, or the newer
-    /// version upstream; `null` when upstream names none.
-    Source { source: String, from: String, to: Option<String> },
+    /// A step reads another version of a source than its release output.
+    Source { source: String, from: String, to: String },
     /// A layer or a source that the layer reads has other files, or `options`: the release has
     /// other steps of the layer, or a step with other options, inputs, `params` or `client`.
     Input { name: String },
@@ -125,8 +113,7 @@ impl Cause {
                 format!("revision {from} → {to}: improved output")
             }
             Cause::Source { source, from, to } => {
-                let to = to.as_deref().map_or("newer".into(), crate::prepared::show);
-                format!("{source} {} → {to}", crate::prepared::show(from))
+                format!("{source} {} → {}", crate::prepared::show(from), crate::prepared::show(to))
             }
             Cause::Input { name } if name == OPTIONS => "options changed".into(),
             Cause::Input { name } => format!("follows {name}"),
@@ -199,12 +186,12 @@ impl Judged<'_> {
     }
 }
 
-/// The state of each operator layer of `steps` and of the release, in dependency order, then the
-/// layers that only the release has. An internal layer is not listed: the layers that read it get
-/// its cause.
-pub fn state(store: &Store, steps: &[Step], environment: &Environment) -> Result<Vec<LayerState>, String> {
-    let release = environment.release.iter().map(|(step, layer)| (step.as_str(), layer)).collect();
-    let judged = judge(store, steps, &release, &environment.newer, &[])?.into_iter().filter(|layer| !layer.internal);
+/// The state of each operator layer of `steps` and of `release`, the layers of a release by step, in
+/// dependency order, then the layers that only the release has. An internal layer is not listed:
+/// the layers that read it get its cause.
+pub fn state(store: &Store, steps: &[Step], release: &BTreeMap<String, Output>) -> Result<Vec<LayerState>, String> {
+    let release = release.iter().map(|(step, layer)| (step.as_str(), layer)).collect();
+    let judged = judge(store, steps, &release, &[])?.into_iter().filter(|layer| !layer.internal);
     Ok(judged.map(|layer| layer.state()).collect())
 }
 
@@ -214,7 +201,6 @@ pub(super) fn judge<'a>(
     store: &Store,
     steps: &'a [Step],
     release: &BTreeMap<&str, &Output>,
-    newer: &Newer,
     keep: &[String],
 ) -> Result<Vec<Judged<'a>>, String> {
     let layer_of: HashMap<&str, &super::Layer> = steps.iter().map(|step| (step.name.as_str(), step.layer)).collect();
@@ -233,7 +219,7 @@ pub(super) fn judge<'a>(
     };
     for step in order(steps)? {
         let kept = keep.iter().any(|layer| layer == step.layer.name);
-        let (cause, dropped) = cause(store, step, release, &causes, &layer_of, (newer, kept))?;
+        let (cause, dropped) = cause(store, step, release, &causes, &layer_of, kept)?;
         causes.insert(&step.name, cause.clone());
         let mut read = BTreeSet::new();
         for input in &step.inputs {
@@ -281,7 +267,7 @@ fn cause(
     release: &BTreeMap<&str, &Output>,
     causes: &HashMap<&str, Option<Cause>>,
     layer_of: &HashMap<&str, &super::Layer>,
-    (newer, kept): (&Newer, bool),
+    kept: bool,
 ) -> Result<(Option<Cause>, Option<Cause>), String> {
     let Some(served) = release.get(step.name.as_str()).filter(|served| served.layer == step.layer.name) else {
         return Ok((Some(Cause::options()), None));
@@ -312,11 +298,9 @@ fn cause(
                 let Some(read) = served.snapshots.get(source) else { continue };
                 let from = read.version.clone();
                 if &read.version != version {
-                    found.push(Cause::Source { source: source.clone(), from, to: Some(version.clone()) });
+                    found.push(Cause::Source { source: source.clone(), from, to: version.clone() });
                 } else if read.params != sorted(params) {
                     found.push(Cause::options());
-                } else if let Some(to) = newer.get(&(source.clone(), sorted(params))) {
-                    found.push(Cause::Source { source: source.clone(), from, to: to.clone() });
                 } else if other_files(store, served, input)? {
                     found.push(Cause::Input { name: source.clone() });
                 }
@@ -375,15 +359,13 @@ mod tests {
         fixture: &Fixture,
         steps: &[Step],
         release: &BTreeMap<String, Output>,
-        newer: &Newer,
     ) -> Vec<(String, Verdict, Option<String>)> {
-        let layers = judged(fixture, steps, release, newer);
+        let layers = judged(fixture, steps, release);
         layers.into_iter().map(|layer| (layer.layer, layer.state, layer.text)).collect()
     }
 
-    fn judged(fixture: &Fixture, steps: &[Step], release: &BTreeMap<String, Output>, newer: &Newer) -> Vec<LayerState> {
-        let environment = Environment { release: release.clone(), newer: newer.clone() };
-        state(&fixture.store, steps, &environment).unwrap()
+    fn judged(fixture: &Fixture, steps: &[Step], release: &BTreeMap<String, Output>) -> Vec<LayerState> {
+        state(&fixture.store, steps, release).unwrap()
     }
 
     fn expect(states: &[(&str, Verdict, Option<&str>)]) -> Vec<(String, Verdict, Option<String>)> {
@@ -395,7 +377,7 @@ mod tests {
         static INTERNAL: crate::engine::Layer = crate::engine::Layer { readers: &[], ..UPPER };
         let fixture = fixture("state-reads");
         let release = released(&fixture, &layered());
-        let layers = judged(&fixture, &layered(), &release, &Newer::new());
+        let layers = judged(&fixture, &layered(), &release);
         let reads = |layers: &[LayerState]| {
             layers.iter().map(|layer| (layer.layer.clone(), layer.reads.clone())).collect::<Vec<_>>()
         };
@@ -414,7 +396,7 @@ mod tests {
 
         let mut steps = layered();
         steps[2].layer = &INTERNAL;
-        let layers = judged(&fixture, &steps, &release, &Newer::new());
+        let layers = judged(&fixture, &steps, &release);
         assert_eq!(
             reads(&layers)[0],
             named(&[("test", &["head", "tail"])])[0],
@@ -439,7 +421,7 @@ mod tests {
         };
         let fixture = fixture("state-leaves");
         let release = released(&fixture, &tiled("1"));
-        let layer = &judged(&fixture, &tiled("2"), &release, &Newer::new())[0];
+        let layer = &judged(&fixture, &tiled("2"), &release)[0];
         let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
         assert_eq!((&layer.leaves, &layer.stale_leaves), (&ids(&["0001-0002", "0001-0003"]), &ids(&["0001-0003"])));
     }
@@ -450,7 +432,7 @@ mod tests {
         let release = released(&fixture, &layered());
         write(&fixture.root().join("join.py"), &JOIN.replace("upper + tail", "(upper + tail)"));
         let ok = [("upper", Verdict::Ok, None), ("test", Verdict::Ok, None)];
-        assert_eq!(states(&fixture, &layered(), &release, &Newer::new()), expect(&ok));
+        assert_eq!(states(&fixture, &layered(), &release), expect(&ok));
     }
 
     #[test]
@@ -462,7 +444,7 @@ mod tests {
         let mut steps = layered();
         steps[2].layer = &FORMAT;
         assert_eq!(
-            states(&fixture, &steps, &release, &Newer::new()),
+            states(&fixture, &steps, &release),
             expect(&[
                 ("upper", Verdict::Stale, Some("format 1 → 2: readers need new data")),
                 ("test", Verdict::Stale, Some("follows upper")),
@@ -472,7 +454,7 @@ mod tests {
         steps[0].layer = &REVISION;
         steps[1].layer = &REVISION;
         let revision = Some(Cause::Version { field: Field::Revision, from: Some(1), to: 2 });
-        let layers = judged(&fixture, &steps, &release, &Newer::new());
+        let layers = judged(&fixture, &steps, &release);
         assert_eq!((layers[0].state, &layers[1].cause), (Verdict::Ok, &revision));
         assert_eq!(layers[1].text.as_deref(), Some("revision 1 → 2: improved output"));
         assert_eq!((layers[1].revision, layers[1].served_revision), (Some(2), Some(1)));
@@ -485,29 +467,8 @@ mod tests {
         let mut steps = layered();
         steps[2].inputs = vec![snapshot("head", "2", &["head.txt"])];
         assert_eq!(
-            states(&fixture, &steps, &release, &Newer::new()),
+            states(&fixture, &steps, &release),
             expect(&[("upper", Verdict::Stale, Some("head 1 → 2")), ("test", Verdict::Stale, Some("follows upper"))])
-        );
-        // A due request reads the version of the release, and upstream has a newer one.
-        let mut newer = Newer::from([(("head".into(), Vec::new()), Some("3".into()))]);
-        let text = |newer: &Newer| states(&fixture, &layered(), &release, newer)[0].2.clone();
-        assert_eq!(text(&newer).as_deref(), Some("head 1 → 3"));
-        newer.insert(("head".into(), Vec::new()), None);
-        assert_eq!(text(&newer).as_deref(), Some("head 1 → newer"));
-        let other = Newer::from([(("head".into(), vec![("area".into(), "another".into())]), None)]);
-        assert_eq!(text(&other), None, "another request of the source is due");
-    }
-
-    #[test]
-    fn a_newer_source_takes_precedence_over_changed_snapshot_files() {
-        let fixture = fixture("state-source-before-input");
-        let steps = [layered().remove(2)];
-        let mut release = released(&fixture, &steps);
-        release.get_mut("test/upper").unwrap().inputs[0].digest = "0".repeat(64);
-        let newer = Newer::from([(("head".into(), Vec::new()), Some("2".into()))]);
-        assert_eq!(
-            states(&fixture, &steps, &release, &newer),
-            expect(&[("upper", Verdict::Stale, Some("head 1 → 2"))])
         );
     }
 
@@ -519,10 +480,7 @@ mod tests {
         steps[2].layer = &INTERNAL;
         let release = released(&fixture, &steps);
         steps[2].inputs = vec![snapshot("head", "2", &["head.txt"])];
-        assert_eq!(
-            states(&fixture, &steps, &release, &Newer::new()),
-            expect(&[("test", Verdict::Stale, Some("head 1 → 2"))])
-        );
+        assert_eq!(states(&fixture, &steps, &release), expect(&[("test", Verdict::Stale, Some("head 1 → 2"))]));
     }
 
     #[test]
@@ -532,13 +490,13 @@ mod tests {
         let mut release = built.clone();
         release.get_mut("test/upper").unwrap().files[0].sha256 = "0".repeat(64);
         assert_eq!(
-            states(&fixture, &layered(), &release, &Newer::new()),
+            states(&fixture, &layered(), &release),
             expect(&[("upper", Verdict::Ok, None), ("test", Verdict::Stale, Some("follows upper"))])
         );
         let mut release = built;
         let join = release.get_mut("test/join").unwrap();
         join.inputs.iter_mut().find(|input| input.name == "tail").unwrap().digest = "0".repeat(64);
-        let layers = judged(&fixture, &layered(), &release, &Newer::new());
+        let layers = judged(&fixture, &layered(), &release);
         assert_eq!(layers[1].text.as_deref(), Some("follows tail"), "the store has other files of tail@1");
     }
 
@@ -548,14 +506,14 @@ mod tests {
         let mut release = released(&fixture, &layered());
         let mut steps = layered();
         steps[2].options = serde_json::json!({"bounds": [7, 43, 8, 44]});
-        let layers = judged(&fixture, &steps, &release, &Newer::new());
+        let layers = judged(&fixture, &steps, &release);
         assert_eq!((&layers[0].cause, layers[0].text.as_deref()), (&Some(Cause::options()), Some("options changed")));
 
         let sun = Output { layer: "sun".into(), step: "test/sun".into(), ..release["test/upper"].clone() };
         release.insert("test/sun".into(), sun);
         release.retain(|step, _| step != "test/join" && step != "test/count");
         assert_eq!(
-            states(&fixture, &layered(), &release, &Newer::new()),
+            states(&fixture, &layered(), &release),
             expect(
                 &[("upper", Verdict::Ok, None), ("test", Verdict::Stale, Some("new")), ("sun", Verdict::Off, None),]
             )

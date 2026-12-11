@@ -24,9 +24,7 @@ A product gives its steps for the settings of a target, the versions of [Version
 its regions and the store. When the step list depends on a snapshot that the store does not have,
 such as the `.poly` of a region, the product names those fetches instead. The command fetches them
 and then asks the product again, as long as each round names only new fetches: a fetched file can
-name the next fetch. If a due fetch encounters an upstream outage, the listing can use the newest
-known version of that request and record a note, as [Versions](obc-data-layers.md#versions) specifies.
-An unresolved fetch fails the update with `fetch_failed` or `blocked`. A product that names a
+name the next fetch. An unresolved fetch fails the update with `fetch_failed` or `blocked`. A product that names a
 fetch it named before, that still names fetches after 8 rounds,
 a step name without the name of a product, or a step that differs from the same step of another
 product, fails the command with `failed` and a fix that points at the code of the product. A
@@ -83,7 +81,7 @@ download or install a tool.
 
 The steps read `copernicus-glo-30` and the national terrain models of `terrain`,
 and the step list reads files such as a `.poly` and the GLO-30 tile list, each at its version (see
-[Versions](obc-data-layers.md#versions)). `copernicus-glo-30` and its tile list are `manual`.
+[Versions](obc-data-layers.md#versions)).
 
 A leaf reads the archive tiles of its terrain cells: those of the windows that the crest rule of
 `obct-terrain.md` §9 reads, which have a halo of two postings. A model whose `extent` meets one of

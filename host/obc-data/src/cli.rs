@@ -5,7 +5,6 @@ mod api;
 mod archive_cli;
 mod copy_cli;
 mod deploy_cli;
-mod freshness;
 mod get_cli;
 mod holding;
 mod listing;

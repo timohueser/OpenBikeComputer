@@ -9,7 +9,7 @@
     // made. A row opens its run. The list of runs gives each figure; no run is read on its own.
     let { runs, areas }: { runs: RunSummary[]; areas: Areas | null } = $props();
 
-    const bakes = $derived(runs.filter((run) => run.args[0] === "update" && run.target === "local" && !run.args.includes("--plan")));
+    const bakes = $derived(runs.filter((run) => run.args[0] === "update" && run.target === "local" && !run.args.includes("--dry-run")));
     const RESULT: Record<RunSummary["state"], string> = { starting: "Starting", running: "Running", ok: "Done", failed: "Failed", stopped: "Stopped" };
 
     function contents(run: RunSummary): string {

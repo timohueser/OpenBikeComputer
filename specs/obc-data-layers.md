@@ -228,8 +228,9 @@ fetches a version with the same `params` once, with the files of every group tha
 ## Runs
 
 An update and a rollback own one run each. It starts after the arguments are checked, and
-finishes after the switch, and for an update after the collection that follows it.
-`update --dry-run` and a read-only command create none. A failure after the run starts returns its id in `error.run`.
+finishes after the switch, and for an update after the collection that follows it. The review of
+`update --dry-run` is a run of its own, and a read-only command creates none. A failure after the
+run starts returns its id in `error.run`.
 
 A run fetches the fetches of a plan, one after another, with the fetchers of [Fetch](obc-data-store.md#fetch).
 Then it builds the builds of the plan. A layer that a planned step reads, and that the plan does
@@ -310,8 +311,9 @@ process never started.
   start does nothing more. A run that stops frees the lock of its target, keeps what it baked, and ends as `stopped`; so does a
   detached `serve`.
 
-`obc data update --plan` writes `runs/<id>/review.json` in a detached run. With `--json`, the
-command returns `{run, review}` with `review` set to `null`.
+`obc data update --dry-run` writes `runs/<id>/review.json` in a detached run, which a terminal
+follows to the review. With `--json`, the command returns `{run, review}` with `review` set to
+`null`.
 An update that publishes makes the review in its own process, refuses as the review
 says, and then starts its own program in a new session, without a terminal, with the arguments of
 the review (with `--expect ID`) and `OBC_DATA_RUN=<id>`. That process is the run: it takes the
@@ -323,7 +325,7 @@ status of the run, and after a failure writes the fix; Ctrl-C ends only the foll
 ## Versions
 
 A step list gets the version of each fetch that it reads from one function
-(`obc_data::product::version`), by four rules:
+(`obc_data::product::version`), by these rules:
 
 1. A version that the update names comes first. `--source SOURCE@VERSION` gives every fetch of
    the source that version, with any `NAME=VALUE`s, so every area of a region reads one day. The
@@ -335,38 +337,32 @@ A step list gets the version of each fetch that it reads from one function
    source's form, of a source that another `--source` names at another version, and of a source
    that no step of the update reads. When upstream answers HTTP 404 for a version that `--source`
    names, the plan is blocked, and the fix names `--source`.
-2. A due fetch reads the newest version upstream, and the update uses that version until it ends.
-   While listing steps, a fetch of a non-prepared source can use a version known under rule 3 if
-   the upstream is unreachable, times out, returns HTTP 404, 408, 429 or 5xx, or the credential
-   is missing. A note of the [review](obc-data-targets.md#review) names the fetch, the
-   error and the version that it reads. Another failure,
-   such as a failed capture program, stays an error.
-3. Otherwise the fetch reads the newest version that the machine knows: the newest of the serving
-   version, the versions of the fetch in the store and the `start` of the source. The serving
-   version of any fetch of a source with a `start` is the newest serving version of the source:
-   one version names all its fetches, such as the GLO-30 tiles of every region. A version of the
-   store serves a fetch without `NAME=VALUE`s only when no record of a fetch with `NAME=VALUE`s
-   names it.
-4. Otherwise it reads the newest version upstream: the product names the fetch, and the update
+2. Otherwise the fetch reads the version that the target serves, else the newest version of the
+   fetch in the store; and the `start` of its source when that is newer. The serving version of
+   any fetch of a source with a `start` is the newest serving version of the source: one version
+   names all its fetches, such as the GLO-30 tiles of every region. A version of the store serves
+   a fetch without `NAME=VALUE`s only when no record of a fetch with `NAME=VALUE`s names it.
+3. Otherwise it reads the newest version upstream: the product names the fetch, and the update
    fetches it. A source whose URL needs a `NAME=VALUE`, such as the GLO-30 tiles, has no one newest
    version: a fetch of it without that value fails with `failed`, and the fix names the code of the
    product.
 
+So a source moves only on purpose: `--source` names a version, such as the road data day of a
+monthly update; a person prepares a version of a prepared source, or takes the newest `digest`
+with `obc data source refresh`; a change of `data/sources.toml` moves a `start`.
+
 A `date` or a `release` version is newer by its parts: a run of digits by its number, any other
 run as text, so `v1.9` comes before `v1.11`; two versions with equal numbers, such as `v1.0`
-and `v1.00`, are in the order of their text. A `commit` or a `digest` has no order: rule 3 gives
+and `v1.00`, are in the order of their text. A `commit` or a `digest` has no order: rule 2 gives
 its `start`; else the version that `obc data source refresh` took last on this machine, when the
 target serves a version that the targets served then, or none: a refresh never moves a target
 that another machine moved since; else the serving version; else the one version in the store,
 when the store has exactly one. A `prepared` source has the rule of
 [Prepared sources](obc-data-prepared.md#prepared-sources).
 
-Before it lists the steps, an update finds the fetches that the step lists read, with only small
-metadata fetched (see [Products](obc-data-products.md#products)). It judges each of them, as
-[State of a source](obc-data-registry.md#state-of-a-source) says, with the policies of the target. A stale fetch is
-due. A fetch with a version under rule 1 is not judged. A `manual` source is never due: a step list reads a newer version of it only when the store
-has one. In one update, a fetch of a `manual` source without a version takes the version of the
-first fetch of that source.
+In one update, a fetch without a version takes the version of the first fetch of its source, so
+the requests of a source fetched over midnight keep one version. A Geofabrik file of each area
+has a day of its own.
 
 ## State of a layer
 
@@ -387,7 +383,7 @@ that is first in byte order:
 | `cause.kind` | Fields | `text` | When |
 | --- | --- | --- | --- |
 | `version` | `field` (`format` or `revision`), `from`, `to` | `format 19 → 20: readers need new data`, `revision 2 → 3: improved output`, or `new` | The format or the revision of the layer is not that of a release output of its steps. `from` is `null`, and the text `new`, when the release has no step of the layer; `field` is then `format` |
-| `source` | `source`, `from`, `to` | `wiki 2026-06-01 → 2026-09-01` | A step reads another version of the source than its release output: a newer version that the store has, or a due fetch (see [Versions](#versions)). `to` is the newer version upstream, or `null` when it has no name, and the text then says `newer` |
+| `source` | `source`, `from`, `to` | `wiki 2026-06-01 → 2026-09-01` | A step reads another version of the source than its release output, as [Versions](#versions) gives it: `to` |
 | `input` | `name` | `follows device/map`, or `options changed` | A step reads a step of another operator layer that is stale, or whose files in the release are not the files that its release output read; or the store has other files of a snapshot that it reads, at the same version and `params`. `name` is that layer or source. `name` is `options` when the release has other steps of the layer, or a step with other options, inputs (kind and name), snapshot `params` or `client` |
 
 A step that reads a step of its own layer, or of an internal layer, gets the cause of that step.

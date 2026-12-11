@@ -44,7 +44,7 @@
         return works.length && works.every((work) => work.prepare?.cost.wall_ms) ? works.reduce((sum, work) => sum + (work.prepare?.cost.wall_ms ?? 0), 0) : null;
     });
     const heldBytes = $derived(disk.reduce((sum, row) => sum + row.for_region.held_bytes, 0));
-    const bake = $derived(bakeHash({ area, on: CONTENTS.map((content) => content.id), day: null, keep: [], only: null, refresh: null, plan: null, run: null }));
+    const bake = $derived(bakeHash({ area, on: CONTENTS.map((content) => content.id), day: null, keep: [], only: null, plan: null, run: null }));
 </script>
 
 <section class="card summary">
