@@ -127,7 +127,7 @@ layers list their empty cells beside the cells: a map layer in `cells/<band>/emp
 layer in `metadata/`, with the decoded reference credits. The `cells/` and `terrain/` payloads
 and `metadata/` are client files: a target holds the metadata that the catalog and the map cells
 read, so another machine bakes them without the leaf. Every file of the catalog layer is a client
-file: the pinned satellites in `objects/`, which it names `/objects/<sha256>`, and the root `catalog.json`
+file: the pinned satellites in `objects/<sha256>`, and the root `catalog.json`
 with the schema, terrain, licence and region files, which are the named files of the device. The
 option `credits` holds the OSM source entry and the credits of GLO-30 and of the landmark
 articles, from `data/sources.toml`, so that a credit edit changes the key.

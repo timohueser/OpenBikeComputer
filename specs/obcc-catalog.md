@@ -3,8 +3,9 @@
 The JSON contract between the central cell bakery and map-building consumers. The web app reads the
 catalog, selects the [OBCA](obca-assembly.md) cells, and feeds them to the assembler. The device does not read OBCC.
 
-- Version: `"schema_version": 3`. Consumers MUST reject any other value before interpreting the rest
-  of the document.
+- Version: `"schema_version": 4`. Consumers MUST reject any other value before interpreting the rest
+  of the document. A consumer MAY also read version 3: its root has no `extracts` (§3.2), and its
+  entries carry a `url` and a `sources` list, which the consumer ignores.
 - Writers: `host/obc-pack` generates the catalog for the `device/catalog` step of `obc data`,
   and generates bake-tree catalogs through `obc-pack catalog` or `obc-bake`.
 - Readers: the web app (`builder/web/src/lib/catalog/`).
@@ -25,29 +26,15 @@ catalog, selects the [OBCA](obca-assembly.md) cells, and feeds them to the assem
 ## 2. Published objects
 
 ```text
-catalog.json
-LICENSE.txt
-schema.json
-terrain.json
-skins/<id>.json
-cells/<band>/<i>/<j>.obcm.json
-cells/terrain/<i>/<j>.obcd.json
-regions/<region_id>/region.json
-regions/<region_id>/boundary.poly
-landmarks/<region_id>/content.json
-landmarks/<region_id>/landmarks.json
-landmarks/<region_id>/<qid>.rgb222
-cells/<band>/index.<sha256>.json
-cells/<band>/<i>/<j>.<sha256>.obcm
-cells/terrain/index.<sha256>.json
-cells/terrain/<i>/<j>.<sha256>.obcd
-regions/<region_id>/cells.<sha256>.json
-previews/<id>.<sha256>.png
+cell-catalog/catalog.json
+objects/<sha256>
 ```
 
-`catalog.json` is the root. A named region is a selection preset, not an OBCM artifact: its
-satellite lists cell ids for each band. Cell indexes are keyed by band, not only by cell size: two
-semantic bands MAY use the same `cell_log2`.
+`catalog.json` is the root. Every object that a document pins (§9) is at `objects/<sha256>`: the
+cells, the terrain cells, the article sections, the satellites and the skin previews. A named
+region is a selection preset, not an OBCM artifact: its satellite lists cell ids for each band.
+Cell indexes are keyed by band, not only by cell size: two semantic bands MAY use the same
+`cell_log2`.
 
 `terrain` is a **reserved** segment under `cells/`: it holds the terrain artifact class (§13), which
 is not a band. A schema MUST NOT declare a band with that id.
@@ -56,23 +43,22 @@ is not a band. A schema MUST NOT declare a band with that id.
 landmark sections. A map build fetches nothing in it (§14).
 
 `LICENSE.txt` is the store's human-readable provenance and licence statement (§3.1). A person, not a
-pin, reads it by name. `schema.json`, skin documents, cell sidecars, region
-metadata, and boundaries are producer records and MAY retain stable keys because clients read inline
-schema and pinned satellites. Every root-referenced cell, satellite, and preview uses an immutable
-URL (§9). Local bake trees keep the unsuffixed names. The `obc data` target serves the root at
-`cell-catalog/catalog.json`, artifacts and satellites at `objects/<sha256>`, and named documents
-under `releases/<folder>/` (§11).
+pin, reads it by name. On an `obc data` target, `LICENSE.txt`, `schema.json`, `terrain.json` and
+the region satellites are also named documents under `releases/<folder>/` (§11), which keep
+stable keys. A local bake tree keeps every document and artifact at its stable path
+(`cells/<band>/<i>/<j>.obcm`, `cells/<band>/index.json`, `regions/<region_id>/cells.json`, …).
 
-The root and satellites are complete JSON documents. Unknown optional fields MAY be ignored. Missing
-required fields, unknown enum values, duplicate ids, unknown references, unsafe URLs, or invalid
-ordering MUST reject the containing document.
+The root and satellites are compact JSON documents: no whitespace outside strings. Unknown optional
+fields MAY be ignored. Missing required fields, unknown enum values, duplicate ids, unknown
+references, or invalid ordering MUST reject the containing document.
 
 ## 3. Root document
 
 ```jsonc
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "source": { /* SourceEntry, §3.1 */ },
+  "extracts": [ /* ExtractEntry, §3.2 */ ],
   "schema": { /* SchemaEntry */ },
   "skins": [ /* SkinEntry, sorted by id */ ],
   "regions": [ /* RegionEntry, sorted by id */ ],
@@ -85,8 +71,9 @@ ordering MUST reject the containing document.
 
 | Field | Type | Meaning |
 | :-- | :-- | :-- |
-| `schema_version` | integer | MUST equal `3`. |
+| `schema_version` | integer | MUST equal `4`. |
 | `source` | object | The cell store's data provenance and licence (§3.1). |
+| `extracts` | array | The extracts the store was baked from (§3.2). |
 | `schema` | object | The catalog's single `SchemaEntry`. |
 | `skins` | array | Non-empty presentation choices, sorted by `id`. |
 | `regions` | array | Named selections, sorted by `id`. |
@@ -96,7 +83,7 @@ ordering MUST reject the containing document.
 | `articles` | object | Optional. The detached article index pin (§14.5). |
 
 Writers include `source`. Readers also accept its absence. The other required fields are
-`schema_version`, `schema`, `skins`, `regions` and `cell_index`. A terrain-less catalog has no
+`schema_version`, `extracts`, `schema`, `skins`, `regions` and `cell_index`. A terrain-less catalog has no
 `terrain` block. Catalog generation introduces no wall clock. The live pointer records applied time
 separately from content identity.
 
@@ -130,6 +117,24 @@ the strings from the catalog rather than hard-code them.
 
 The named `LICENSE.txt` carries the credit for a person (§11). It includes
 the source declaration, terrain and reference credits (§13.5), and article credits when published.
+
+### 3.2 Extracts
+
+```jsonc
+"extracts": [
+  { "extract_id": "europe/switzerland", "snapshot": "2026-07-19" }
+]
+```
+
+| Field | Type | Meaning |
+| :-- | :-- | :-- |
+| `extract_id` | string | The extract's slash-separated id, such as `europe/switzerland`. |
+| `snapshot` | string | That extract's snapshot date, `YYYY-MM-DD`. |
+
+The list names, once, every extract that the store's cells and known-empty runs (§8) were baked
+from: the store's provenance, not each cell's. It is non-empty and sorted by `extract_id`, then by
+`snapshot`, and no pair repeats. A bake tree whose cells came from several bakes lists the union of
+their extracts.
 
 ## 4. SchemaEntry
 
@@ -181,7 +186,7 @@ because the selected skin is stamped into the assembled output.
 
 ### 5.1 Skin preview
 
-`preview`, when present, contains `url`, exact `bytes`, and lowercase `sha256` for a PNG image. The
+`preview`, when present, pins a PNG image by its exact `bytes` and lowercase `sha256` (§9). The
 image is presentation-only: a consumer MUST NOT use it to select cells, price a map, or assemble
 output. Producers SHOULD render every skin over the same geometry, camera, dimensions, and renderer.
 `obc-bake` uses a fixed 240×240 Teningen scene and the production map renderer.
@@ -204,7 +209,6 @@ A region id is a slash-separated Geofabrik-style id such as `europe/germany/bade
 | `partial_cell_count_by_band` | object | Per-band counts of selected cells whose square is not fully covered. |
 | `terrain` | object | Optional `{ cell_count, known_empty_count, bytes }` for this region's terrain selection (§13.3). |
 | `article_bytes` | integer | Sum of selected detached landmark and peak bytes. Required when the root has `articles`; separate from `bytes` and terrain. |
-| `cells_url` | string | Region satellite URL. |
 | `cells_bytes` | integer | Exact satellite byte length. |
 | `cells_sha256` | string | Lowercase SHA-256 of the exact satellite bytes. |
 
@@ -216,7 +220,7 @@ The pinned satellite has this shape:
 
 ```jsonc
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "schema_sha256": "80c632a3a0d8cc7185df9070dc234025a34d93cb5f663d79d7f2c4211777b11e",
   "region_id": "europe/switzerland",
   "cells": {
@@ -268,13 +272,12 @@ Each root reference contains:
 | `known_empty_count` | integer | Cells covered by `known_empty` ranges. |
 | `bytes` | integer | Exact satellite byte length. |
 | `sha256` | string | Lowercase SHA-256 of its exact bytes. |
-| `url` | string | Satellite URL. |
 
 The pinned cell index has this shape:
 
 ```jsonc
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "schema_sha256": "80c632a3a0d8cc7185df9070dc234025a34d93cb5f663d79d7f2c4211777b11e",
   "band": "fine",
   "cells": [
@@ -282,27 +285,17 @@ The pinned cell index has this shape:
       "id": "18/1204/1052",
       "bytes": 552,
       "sha256": "8e2803c1749d16d151ec22abb5f541b06cfdc7c102b46ce080807f5cf0504f83",
-      "url": "https://maps.example.org/cells/fine/1204/1052.8e2803c1749d16d151ec22abb5f541b06cfdc7c102b46ce080807f5cf0504f83.obcm",
-      "sources": [
-        { "extract_id": "europe/switzerland", "snapshot": "2026-07-19" }
-      ],
       "partial": false
     }
   ],
   "known_empty": [
-    {
-      "start": "18/1204/1055",
-      "end": "18/1204/1058",
-      "sources": [
-        { "extract_id": "planet", "snapshot": "2026-07-19" }
-      ]
-    }
+    { "start": "18/1204/1055", "end": "18/1204/1058" }
   ]
 }
 ```
 
-Artifact entries are sorted by cell id. `id` is `<cell_log2>/<i>/<j>`. Every source records its
-extract id and `YYYY-MM-DD` snapshot.
+Artifact entries are sorted by cell id. `id` is `<cell_log2>/<i>/<j>`. A cell and a known-empty run
+carry no source list: the root names the store's extracts once (§3.2).
 
 There is no stored cell bbox. The id defines the exact grid square, and the producer MUST verify
 that the cell's OBCM header bbox equals that square and check the version in the header. `bytes`
@@ -317,25 +310,25 @@ same schema revision.
 `known_empty` is required; an empty list means the band has no verified-empty coverage. Each entry
 is an inclusive run from `start` through `end`. Both ids MUST be canonical cells of this band, MUST
 have the same latitude index `i`, and the runs MUST be sorted by `(i, j)`, non-overlapping, and
-non-empty. Adjacent runs with identical `sources` MUST be merged. The inclusive cell total MUST
+non-empty. Adjacent runs MUST be merged. The inclusive cell total MUST
 equal the root reference's `known_empty_count`. An artifact entry and a known-empty run MUST NOT
 cover the same `(band, cell)`.
 
-A known-empty cell is canonical zero-byte coverage established against its recorded source set. It
+A known-empty cell is canonical zero-byte coverage established against the store's extracts. It
 is not a missing cell, a partial cell, or an empty OBCM artifact. Consumers MUST include its id in
 selection coverage, region cross-checks, assembly-bbox calculation, and hole detection, but MUST NOT
 fetch or graft an object for it. `cell_count` continues to count downloadable artifacts only;
 `known_empty_count` counts the expanded ranges separately.
 
-## 9. URLs and integrity
+## 9. Objects and integrity
 
-Object URLs are either absolute HTTP(S) URLs or root-relative paths. Plain HTTP is permitted only
-for loopback development.
-
-A pinned URL MUST end in `.<sha256>.<extension>` or `/objects/<sha256>`. The digest MUST be the
-pin's exact lowercase SHA-256. The URL MUST NOT have a query or fragment. Producers MUST NOT serve
-different bytes at that key and MUST retain an object while a published root can reference it.
-Consumers MUST check the digest in the URL and MUST NOT derive a URL from an id or digest.
+A pin is an exact byte length and a lowercase SHA-256: `bytes` and `sha256`, or `cells_bytes` and
+`cells_sha256` for a region satellite. No document carries a URL. A consumer fetches the object of a
+pin at `../objects/<sha256>`, resolved against the URL that it read the root from. An `obc data`
+target serves the root at `cell-catalog/catalog.json` and its objects at `objects/<sha256>`
+([targets](obc-data-targets.md)); a consumer reads the root there, not at its named copy under
+`releases/<folder>/`. Producers MUST NOT serve different bytes at that key and MUST retain an
+object while a published root can reference it.
 
 For every pinned object, consumers MUST:
 
@@ -367,8 +360,8 @@ independent in both directions.
 A publish MUST make all referenced content available before replacing the root:
 
 1. generate the satellites, `LICENSE.txt`, and root from the verified tree;
-2. upload client artifacts and pinned satellites; place named schema, terrain, licence and region
-   metadata under `releases/<folder>/` on an `obc data` target (§2);
+2. upload every pinned object to `objects/<sha256>`; place named schema, terrain, licence and
+   region metadata under `releases/<folder>/` on an `obc data` target (§2);
 3. verify that every uploaded object is fetchable at the expected size;
 4. replace `catalog.json` last.
 
@@ -384,7 +377,7 @@ with the new schema.
 Digest-addressed cells, satellites, and previews SHOULD use a long immutable cache lifetime.
 
 Generation is deterministic for fixed inputs: objects and entries are sorted by their specified ids,
-JSON spelling is stable, and the root pins the exact serialized satellite bytes.
+the JSON is compact, and the root pins the exact serialized satellite bytes.
 
 ## 12. Consumption and assembly
 
@@ -435,8 +428,7 @@ source.
     "cell_count": 812,
     "known_empty_count": 37,
     "bytes": 96432,
-    "sha256": "…",
-    "url": "https://maps.example.org/cells/terrain/index.<sha256>.json"
+    "sha256": "…"
   }
 }
 ```
@@ -449,7 +441,7 @@ source.
 | `cell_log2` | integer | `log2(S)` of the terrain cell, µdeg, `10 … 28`. Independent of any band's. |
 | `attribution` | string | Non-empty source credit (§13.5). |
 | `references` | array | Optional. The finer reference models the raster's crest lifts come from. |
-| `cell_index` | object | The single pinned index: `cell_count`, `known_empty_count`, `bytes`, `sha256`, `url`. |
+| `cell_index` | object | The single pinned index: `cell_count`, `known_empty_count`, `bytes`, `sha256`. |
 
 `references` carries one entry per source **a published cell's bake decoded** (OBCT §9), sorted by
 `key`. A source the bake could have read and did not contributes no entry. Each entry is
@@ -458,15 +450,14 @@ be non-empty. The producer copies them from the reference archive. The array is 
 published cell used a reference; it is never empty when present. `attribution` at the top of the
 block stays the base dataset's credit.
 
-All other fields are required when the block is present. The pin uses §8's fields (exact byte
-length, lowercase SHA-256, immutable URL), and §9's integrity rules apply to it and to every object
-it names.
+All other fields are required when the block is present. The pin uses §8's fields, and §9's
+rules apply to it and to every object it names.
 
 The pinned index:
 
 ```jsonc
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "dataset_id": "copernicus-glo-30",
   "dataset_version": "2021-1",
   "posting_log2": 9,
@@ -475,8 +466,7 @@ The pinned index:
     {
       "id": "19/0600/0527",
       "bytes": 2101266,
-      "sha256": "…",
-      "url": "https://maps.example.org/cells/terrain/0600/0527.<sha256>.obcd"
+      "sha256": "…"
     }
   ],
   "known_empty": [
@@ -584,7 +574,6 @@ A catalog with no `landmarks` block is complete and valid.
       "bytes": 96237441,
       "sha256": "…",
       "licenses": ["https://creativecommons.org/licenses/by-sa/4.0/"],
-      "url": "https://maps.example/landmarks/europe/switzerland/content.json",
       "built_at": "2026-09-20T02:11:00Z"
     }
   ]
@@ -600,14 +589,13 @@ An artifact entry:
 
 | Field | Type | Meaning |
 | :-- | :-- | :-- |
-| `region_id` | string | The region the artifact was compiled for, and its path under `landmarks/`. |
+| `region_id` | string | The region the artifact was compiled for. Its content document is `landmarks/<region_id>/content.json`. |
 | `languages` | array | The article languages the artifact stores. |
 | `records` | integer | Places in the content document. |
 | `photos` | integer | Places with a photo. |
 | `bytes` | integer | Every file of the artifact but the declaration. |
 | `sha256` | string | One digest over those same files, name and content per file. |
 | `licenses` | array | Sorted, distinct licence URLs of the artifact's texts and photos. |
-| `url` | string | The artifact's content document, at a stable key. |
 | `built_at` | string | RFC 3339 UTC, recorded by the landmark stage. |
 
 Every field is required. A `region_id` MUST be one of the catalog's own regions, and MUST NOT
@@ -675,7 +663,7 @@ files selected from the prepared `wiki` source.
 
 ### 14.5 Detached article index
 
-The optional root `articles` is a pin with `bytes`, `sha256` and `url` (§9). It names one satellite
+The optional root `articles` is a pin (§9). It names one satellite
 with `schema_version` equal to the root's and a `cells` array. Each entry has a canonical core-band
 cell `id` and at least one of `landmarks` or `peaks`. Each collection value is a pin for the
 corresponding artifact (§14.3). Cell ids MUST be unique and on the core band's grid.

@@ -86,7 +86,7 @@ size at or above `2^16` (every band of the v1 table), wider for the smaller size
 Producers MUST widen rather than truncate.
 
 Catalog entries (§6) identify a cell by its **band** and id, because two bands may share a
-cell size. Consumers use the entry's pinned URL ([OBCC §9](obcc-catalog.md)). A cell's **square derives from its id alone**, so a
+cell size. Consumers fetch the entry's pinned object ([OBCC §9](obcc-catalog.md)). A cell's **square derives from its id alone**, so a
 catalog cell entry carries no bbox ([`obcc-catalog.md` §8](obcc-catalog.md)).
 
 Implementations MAY use the packed convenience key `(log2(S) << 24) | (i << 12) | j`, valid for
@@ -295,8 +295,9 @@ pool need not be deduplicated across cells.
 A cell baked from a regional extract is **not** the cell a covering source produces: each extract
 lacks the side roads that create the neighbour's junctions. So:
 
-- Every cell MUST record its **source extent**: the identifier of each source extract it was baked
-  from, and that extract's snapshot date.
+- A bakery MUST record each cell's **source extent**: the identifier of each source extract it was
+  baked from, and that extract's snapshot date. The catalog names the store's extracts once
+  ([OBCC §3.2](obcc-catalog.md)).
 - A cell whose sources do **not** fully cover its square is **`partial`**. Coverage is decided
   against the sources' own coverage geometry (for Geofabrik-style extracts, the region polygon
   plus its complete-ways overhang), not against the packed content's bbox, because content can be
@@ -312,8 +313,8 @@ lacks the side roads that create the neighbour's junctions. So:
 A covering source can prove that a band's canonical payload for a cell is empty. OBCC may
 represent those cells as **known-empty** row ranges rather than as complete empty OBCM objects.
 
-- The assertion is per `(schema digest, band, cell)` and carries the same source-set identities
-  and snapshot dates as an artifact.
+- The assertion is per `(schema digest, band, cell)` and is established against the same extracts
+  as an artifact.
 - It is canonical coverage: a partial source MUST NOT produce a known-empty assertion. Absence
   from both the artifact list and the known-empty ranges remains a coverage hole.
 - A catalog MUST NOT publish an artifact and a known-empty assertion for the same
@@ -561,15 +562,15 @@ is the correct outcome. The atomicity is the flat store's commit (`flat-store-fo
 
 ## 6. Catalog, schema, and skins
 
-The catalog contract is [`obcc-catalog.md`](obcc-catalog.md); `schema_version 3` there carries
+The catalog contract is [`obcc-catalog.md`](obcc-catalog.md); `schema_version 4` there carries
 cells, bands, schemas, skins, and region cell-sets. This section states only the parts that OBCA
 defines.
 
 ### 6.1 What the catalog must say about a cell
 
 For each published cell: its id (§1.3), its band, its schema digest, its OBCM version read from
-its own header, its size, its SHA-256, its URL, its source extents and snapshot dates, and whether
-it is **`partial`** (§3.7). A consumer must be able to price an assembly — cell count and total
+its own header, its size, its SHA-256, and whether it is **`partial`** (§3.7). The root names the
+store's extracts and their snapshot dates once. A consumer must be able to price an assembly — cell count and total
 bytes, **per band** — from the manifest alone, before it fetches anything (§4.1).
 
 ### 6.2 Schema owns ids; skin owns values

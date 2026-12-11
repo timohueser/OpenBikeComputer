@@ -1,30 +1,21 @@
 //! Catalog documents from selected engine receipts. Payload identities come from the receipts;
 //! only headers and small metadata are read here.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use obc_data::engine::Request;
 use serde::{Deserialize, Serialize};
 
-use super::coverage::IndexedCoverage;
+use super::coverage::CoverageIndex;
 use super::schema::{parse_schema_doc, skin_styles};
+use super::write::{write, Gathered, GatheredTerrain};
 use super::*;
-use obc_map_core::grid::{BandTable, CellId};
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Pick {
-    pub id: String,
-    pub name: String,
-    pub parent: Option<String>,
-    pub boundary: Boundary,
-    pub cells: BTreeMap<String, Vec<String>>,
-    pub terrain: Vec<String>,
-}
+use obc_map_core::grid::BandTable;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Options {
-    pub sources: Vec<CellSource>,
+    pub extracts: Vec<CellSource>,
     /// Band and cell id to whether the source coverage is partial.
     pub coverage: BTreeMap<String, BTreeMap<String, bool>>,
     pub picks: Vec<Pick>,
@@ -63,17 +54,10 @@ pub fn build(request: &Request) -> Result<(), String> {
     let schema = parse_schema_doc(&schema_body, Path::new(SCHEMA_DOC))?;
     let core_log2 =
         schema.bands.iter().find(|band| band.role == BandRole::Core).ok_or("schema has no core band")?.cell_log2;
-    let pool = request.output.join("objects");
-    fs::create_dir_all(&pool).map_err(|e| e.to_string())?;
-    let publish = |body: String| -> Result<ArtifactRef, String> {
-        let (bytes, sha256) = hash_str(&body);
-        fs::write(pool.join(&sha256), body).map_err(|e| e.to_string())?;
-        Ok(ArtifactRef { bytes, url: format!("/objects/{sha256}"), sha256 })
-    };
-    let mut bands: BTreeMap<String, Vec<CellEntry>> = BTreeMap::new();
-    let mut empty: BTreeMap<String, BTreeSet<CellId>> = BTreeMap::new();
+    let mut bands: BTreeMap<String, (Vec<CellEntry>, Vec<KnownEmptyRun>)> =
+        schema.bands.iter().map(|band| (band.id.clone(), Default::default())).collect();
     let mut terrain_cells = Vec::new();
-    let mut terrain_empty = BTreeSet::new();
+    let mut terrain_empty = Vec::new();
     let mut references = BTreeMap::new();
     let mut articles: BTreeMap<String, ArticleCellEntry> = BTreeMap::new();
     for (layer, metadata) in &request.layer_files {
@@ -88,20 +72,20 @@ pub fn build(request: &Request) -> Result<(), String> {
                 Some(name) => format!("terrain/{name}"),
                 None => file.path.clone(),
             };
-            let pin =
-                ArtifactRef { bytes: file.size, sha256: file.sha256.clone(), url: format!("/objects/{}", file.sha256) };
+            let pin = ArtifactRef { bytes: file.size, sha256: file.sha256.clone() };
             if let Some(tail) = logical.strip_prefix("cells/") {
                 let (band, tail) = tail.split_once('/').ok_or("invalid cell path")?;
                 let definition = schema.bands.iter().find(|b| b.id == band).ok_or("unknown cell band")?;
+                let (cells, empty) = bands.get_mut(band).expect("every schema band is gathered");
                 if tail == "empty.json" {
                     for id in ids(path)? {
                         let id = parse_strict_id(&id)?;
                         if id.log2 != u32::from(definition.cell_log2)
                             || options.coverage.get(band).and_then(|cells| cells.get(&id.to_string())) != Some(&false)
-                            || !empty.entry(band.into()).or_default().insert(id)
                         {
-                            return Err("invalid, partial or duplicate empty cell".into());
+                            return Err("invalid or partial empty cell".into());
                         }
+                        empty.push(KnownEmptyRun { start: id.to_string(), end: id.to_string() });
                     }
                 } else {
                     let tail = tail.strip_suffix(".obcm").ok_or("invalid map artifact path")?;
@@ -116,23 +100,17 @@ pub fn build(request: &Request) -> Result<(), String> {
                         .and_then(|cells| cells.get(&id.to_string()))
                         .copied()
                         .ok_or("cell has no source coverage")?;
-                    bands.entry(band.into()).or_default().push(CellEntry {
-                        id: id.to_string(),
-                        bytes: pin.bytes,
-                        sha256: pin.sha256,
-                        url: pin.url,
-                        sources: options.sources.clone(),
-                        partial,
-                    });
+                    cells.push(CellEntry { id: id.to_string(), bytes: pin.bytes, sha256: pin.sha256, partial });
                 }
             } else if let Some(tail) = logical.strip_prefix("terrain/") {
                 match tail {
                     "empty.json" => {
                         for id in ids(path)? {
                             let id = parse_strict_id(&id)?;
-                            if id.log2 != u32::from(options.terrain_cell_log2) || !terrain_empty.insert(id) {
-                                return Err("invalid or duplicate empty terrain cell".into());
+                            if id.log2 != u32::from(options.terrain_cell_log2) {
+                                return Err("invalid empty terrain cell".into());
                             }
+                            terrain_empty.push(KnownEmptyRun { start: id.to_string(), end: id.to_string() });
                         }
                     }
                     "credits.json" => {
@@ -158,7 +136,6 @@ pub fn build(request: &Request) -> Result<(), String> {
                             id: id.to_string(),
                             bytes: pin.bytes,
                             sha256: pin.sha256,
-                            url: pin.url,
                         });
                     }
                 }
@@ -180,170 +157,20 @@ pub fn build(request: &Request) -> Result<(), String> {
             }
         }
     }
-    let mut indices = Vec::new();
-    let mut documents = BTreeMap::new();
-    for band in &schema.bands {
-        let mut cells = bands.remove(&band.id).unwrap_or_default();
-        cells.sort_by(|a, b| a.id.cmp(&b.id));
-        if cells.windows(2).any(|pair| pair[0].id == pair[1].id) {
-            return Err("duplicate map cell".into());
-        }
-        let known_empty = empty
-            .remove(&band.id)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|id| KnownEmptyRun { start: id.to_string(), end: id.to_string(), sources: options.sources.clone() })
-            .collect::<Vec<_>>();
-        let known_empty = compact_map(known_empty)?;
-        let doc = CellIndexDocument {
-            schema_version: CATALOG_SCHEMA_VERSION,
-            schema_sha256: schema.sha256.clone(),
-            band: band.id.clone(),
-            cells,
-            known_empty,
-        };
-        let lookup = build_band_index(&doc.cells, &doc.known_empty)?;
-        let empty_lookup = build_band_index(&[], &doc.known_empty)?;
-        for cell in &doc.cells {
-            if empty_lookup.get(&cell.id)?.is_some() {
-                return Err("empty coverage overlaps a map artifact".into());
+    // Every cell the selection covers is an artifact or known empty.
+    for (band, (cells, empty)) in &bands {
+        let index = CoverageIndex::new(
+            cells.iter().map(|cell| (cell.id.as_str(), cell)),
+            empty.iter().map(|run| (run.start.as_str(), run.end.as_str())),
+        )?;
+        for id in options.coverage.get(band).ok_or("missing band coverage")?.keys() {
+            if index.get(id)?.is_none() {
+                return Err(format!("band `{band}` has no coverage for `{id}`"));
             }
         }
-        for id in options.coverage.get(&band.id).ok_or("missing band coverage")?.keys() {
-            if lookup.get(id)?.is_none() {
-                return Err(format!("band `{}` has no coverage for `{id}`", band.id));
-            }
-        }
-        let pin = publish(document_json(&doc))?;
-        indices.push(CellIndexRef {
-            band: band.id.clone(),
-            cell_log2: band.cell_log2,
-            cell_count: doc.cells.len() as u32,
-            known_empty_count: known_empty_count(&doc.known_empty)?,
-            bytes: pin.bytes,
-            sha256: pin.sha256,
-            url: pin.url,
-        });
-        documents.insert(band.id.clone(), doc);
     }
-    indices.sort_by(|a, b| (b.cell_log2, &a.band).cmp(&(a.cell_log2, &b.band)));
-    terrain_cells.sort_by(|a, b| a.id.cmp(&b.id));
-    if terrain_cells.windows(2).any(|pair| pair[0].id == pair[1].id) {
-        return Err("duplicate terrain cell".into());
-    }
-    let terrain_doc = TerrainIndexDocument {
-        schema_version: CATALOG_SCHEMA_VERSION,
-        dataset_id: "copernicus-glo-30".into(),
-        dataset_version: options.dataset_version.clone(),
-        posting_log2: options.posting_log2,
-        cell_log2: options.terrain_cell_log2,
-        cells: terrain_cells,
-        known_empty: compact_terrain(terrain_empty)?,
-    };
-    let terrain_lookup = build_terrain_index(&terrain_doc.cells, &terrain_doc.known_empty)?;
-    let empty_lookup = build_terrain_index(&[], &terrain_doc.known_empty)?;
-    if terrain_doc.cells.iter().any(|cell| matches!(empty_lookup.get(&cell.id), Ok(Some(_)))) {
-        return Err("empty terrain coverage overlaps an artifact".into());
-    }
-    let pin = publish(document_json(&terrain_doc))?;
-    let terrain = TerrainEntry {
-        dataset_id: terrain_doc.dataset_id.clone(),
-        dataset_version: terrain_doc.dataset_version.clone(),
-        posting_log2: options.posting_log2,
-        cell_log2: options.terrain_cell_log2,
-        attribution: options.credits.terrain.clone(),
-        references: (!references.is_empty()).then(|| references.into_values().collect()),
-        cell_index: TerrainIndexRef {
-            cell_count: terrain_doc.cells.len() as u32,
-            known_empty_count: inclusive_run_count(
-                terrain_doc.known_empty.iter().map(|run| (run.start.as_str(), run.end.as_str())),
-            )?,
-            bytes: pin.bytes,
-            sha256: pin.sha256,
-            url: pin.url,
-        },
-    };
-    let mut regions = Vec::new();
-    for pick in &options.picks {
-        let mut bytes_by_band = BTreeMap::new();
-        let mut count = BTreeMap::new();
-        let mut partial = BTreeMap::new();
-        let mut article_bytes = 0;
-        for band in &schema.bands {
-            let selected = pick.cells.get(&band.id).ok_or("region omits a band")?;
-            let doc = &documents[&band.id];
-            let lookup = build_band_index(&doc.cells, &doc.known_empty)?;
-            let (mut bytes, mut partial_count) = (0, 0);
-            for id in selected {
-                match lookup.get(id)? {
-                    Some(IndexedCoverage::Artifact(cell)) => {
-                        bytes += cell.bytes;
-                        partial_count += u32::from(cell.partial);
-                    }
-                    Some(IndexedCoverage::KnownEmpty) => {}
-                    None => return Err(format!("region `{}` selects missing `{}/{id}`", pick.id, band.id)),
-                }
-                if band.role == BandRole::Core {
-                    if let Some(entry) = articles.get(id) {
-                        article_bytes +=
-                            entry.landmarks.iter().chain(entry.peaks.iter()).map(|pin| pin.bytes).sum::<u64>();
-                    }
-                }
-            }
-            bytes_by_band.insert(band.id.clone(), bytes);
-            count.insert(band.id.clone(), selected.len() as u32);
-            partial.insert(band.id.clone(), partial_count);
-        }
-        let (mut terrain_bytes, mut terrain_count, mut terrain_empty_count) = (0, 0, 0);
-        for id in &pick.terrain {
-            match terrain_lookup.get(id)? {
-                Some(IndexedCoverage::Artifact(cell)) => {
-                    terrain_bytes += cell.bytes;
-                    terrain_count += 1;
-                }
-                Some(IndexedCoverage::KnownEmpty) => terrain_empty_count += 1,
-                None => return Err(format!("region `{}` selects missing terrain `{id}`", pick.id)),
-            }
-        }
-        let doc = RegionCellsDocument {
-            schema_version: CATALOG_SCHEMA_VERSION,
-            schema_sha256: schema.sha256.clone(),
-            region_id: pick.id.clone(),
-            cells: pick.cells.clone(),
-            terrain: pick.terrain.clone(),
-        };
-        let body = document_json(&doc);
-        let pin = publish(body.clone())?;
-        write_named(request, &format!("regions/{}/cells.json", pick.id), body)?;
-        regions.push(RegionEntry {
-            id: pick.id.clone(),
-            name: pick.name.clone(),
-            parent: pick.parent.clone(),
-            boundary: pick.boundary.clone(),
-            bytes: bytes_by_band.values().sum(),
-            bytes_by_band,
-            article_bytes: Some(article_bytes),
-            cell_count: count,
-            partial_cell_count_by_band: partial,
-            terrain: Some(RegionTerrain {
-                bytes: terrain_bytes,
-                cell_count: terrain_count,
-                known_empty_count: terrain_empty_count,
-            }),
-            cells_url: pin.url,
-            cells_bytes: pin.bytes,
-            cells_sha256: pin.sha256,
-        });
-    }
-    regions.sort_by(|a, b| a.id.cmp(&b.id));
     let skins = skins(&schema)?;
-    let articles = publish(document_json(&ArticleIndexDocument {
-        schema_version: CATALOG_SCHEMA_VERSION,
-        cells: articles.into_values().collect(),
-    }))?;
-    let root = Catalog {
-        schema_version: CATALOG_SCHEMA_VERSION,
-        source: Some(options.credits.source.clone()),
+    let (root, satellites) = write(Gathered {
         schema: SchemaEntry {
             id: schema.id,
             sha256: schema.sha256,
@@ -357,13 +184,32 @@ pub fn build(request: &Request) -> Result<(), String> {
             routing: schema.routing,
             chunk_size: schema.chunk_size,
         },
+        source: options.credits.source.clone(),
+        extracts: options.extracts,
+        bands,
+        terrain: Some(GatheredTerrain {
+            dataset_id: "copernicus-glo-30".into(),
+            dataset_version: options.dataset_version,
+            posting_log2: options.posting_log2,
+            cell_log2: options.terrain_cell_log2,
+            attribution: options.credits.terrain.clone(),
+            references: references.into_values().collect(),
+            cells: terrain_cells,
+            known_empty: terrain_empty,
+        }),
+        picks: options.picks,
         skins,
-        regions,
-        cell_index: indices,
-        terrain: Some(terrain),
         landmarks: None,
-        articles: Some(articles),
-    };
+        articles: Some(articles.into_values().collect()),
+    })?;
+    let pool = request.output.join("objects");
+    fs::create_dir_all(&pool).map_err(|e| e.to_string())?;
+    for satellite in &satellites {
+        fs::write(pool.join(&satellite.sha256), &satellite.body).map_err(|e| e.to_string())?;
+        if satellite.rel_path.starts_with("regions/") {
+            write_named(request, &satellite.rel_path, satellite.body.clone())?;
+        }
+    }
     write_named(request, SCHEMA_DOC, schema_body)?;
     write_named(request, "terrain.json", document_json(root.terrain.as_ref().expect("terrain is published")))?;
     write_named(request, LICENSE_NAME, license_txt(&root, &options.credits.articles))?;
@@ -410,38 +256,11 @@ fn skins(schema: &schema::SchemaDoc) -> Result<Vec<SkinEntry>, String> {
     .collect()
 }
 
-fn compact_map(runs: Vec<KnownEmptyRun>) -> Result<Vec<KnownEmptyRun>, String> {
-    let mut result: Vec<KnownEmptyRun> = Vec::new();
-    for run in runs {
-        if let Some(previous) = result.last_mut() {
-            let end = parse_strict_id(&previous.end)?;
-            let start = parse_strict_id(&run.start)?;
-            if end.i == start.i && end.j + 1 == start.j && previous.sources == run.sources {
-                previous.end = run.end;
-                continue;
-            }
-        }
-        result.push(run);
-    }
-    Ok(result)
-}
-
-fn compact_terrain(cells: BTreeSet<CellId>) -> Result<Vec<TerrainEmptyRun>, String> {
-    Ok(compact_map(
-        cells
-            .into_iter()
-            .map(|id| KnownEmptyRun { start: id.to_string(), end: id.to_string(), sources: Vec::new() })
-            .collect(),
-    )?
-    .into_iter()
-    .map(|run| TerrainEmptyRun { start: run.start, end: run.end })
-    .collect())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use obc_data::engine::LayerFile;
+    use obc_map_core::grid::CellId;
 
     #[test]
     fn empty_metadata_requires_full_source_coverage() {
@@ -451,7 +270,7 @@ mod tests {
         let path = dir.join("empty.json");
         fs::write(&path, &body).unwrap();
         let mut options = Options {
-            sources: vec![CellSource { extract_id: "test".into(), snapshot: "2026-10-01".into() }],
+            extracts: vec![CellSource { extract_id: "test".into(), snapshot: "2026-10-01".into() }],
             coverage: BandTable::recommended().bands.into_iter().map(|band| (band.id, BTreeMap::new())).collect(),
             picks: Vec::new(),
             terrain_cell_log2: 19,

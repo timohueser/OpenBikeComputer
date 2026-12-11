@@ -10,12 +10,12 @@ use obc_formats::obct;
 
 use obc_map_core::grid::CellId;
 
-use super::coverage::{inclusive_run_count, CoverageIndex, IndexedCoverage};
-use super::model::{ReferenceEntry, TerrainCellEntry, TerrainEmptyRun};
+use super::coverage::inclusive_run_count;
+use super::model::{KnownEmptyRun, ReferenceEntry, TerrainCellEntry};
 use super::validate::{parse_strict_id, validate_id, validate_timestamp};
 use super::{
-    content_addressed_rel_path, file_name, hash_file, rel_url_path, sorted_entries, PinnedArtifact, CELLS_DIR,
-    CELL_INDEX_NAME, KNOWN_EMPTY_STATE_NAME, TERRAIN_DIR,
+    file_name, hash_file, rel_url_path, sorted_entries, PinnedArtifact, CELLS_DIR, CELL_INDEX_NAME,
+    KNOWN_EMPTY_STATE_NAME, TERRAIN_DIR,
 };
 
 pub(super) const TERRAIN_DOC: &str = "terrain.json";
@@ -72,28 +72,14 @@ struct TerrainKnownEmptyState {
 pub(super) struct TerrainStore {
     pub(super) doc: TerrainDoc,
     pub(super) cells: Vec<TerrainCellEntry>,
-    pub(super) known_empty: Vec<TerrainEmptyRun>,
+    pub(super) known_empty: Vec<KnownEmptyRun>,
     pub(super) pinned_artifacts: Vec<PinnedArtifact>,
     /// The credits the published block carries: one entry per reference model a published cell
     /// used, in `key` order. Empty when the store has no crest lifts.
     pub(super) references: Vec<ReferenceEntry>,
 }
 
-pub(super) type TerrainIndex<'a> = CoverageIndex<'a, TerrainCellEntry>;
-pub(super) type IndexedTerrain<'a> = IndexedCoverage<'a, TerrainCellEntry>;
-
-pub(super) fn build_terrain_index<'a>(
-    cells: &'a [TerrainCellEntry],
-    known_empty: &[TerrainEmptyRun],
-) -> Result<TerrainIndex<'a>, String> {
-    CoverageIndex::new(
-        cells.iter().map(|cell| (cell.id.as_str(), cell)),
-        known_empty.iter().map(|run| (run.start.as_str(), run.end.as_str())),
-    )
-}
-
-/// Walk `terrain.json` + `cells/terrain/` into the terrain store, or `None` when the
-/// tree publishes no terrain at all.
+/// One run of the local known-empty state.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct LegacyTerrainEmptyRun {
     start: String,
@@ -101,7 +87,9 @@ struct LegacyTerrainEmptyRun {
     built_at: String,
 }
 
-pub(super) fn read_terrain(tree: &Path, base_url: &str) -> Result<Option<TerrainStore>, String> {
+/// Walk `terrain.json` + `cells/terrain/` into the terrain store, or `None` when the
+/// tree publishes no terrain at all.
+pub(super) fn read_terrain(tree: &Path) -> Result<Option<TerrainStore>, String> {
     let doc_path = tree.join(TERRAIN_DOC);
     let dir = tree.join(CELLS_DIR).join(TERRAIN_DIR);
     if !doc_path.is_file() {
@@ -177,7 +165,7 @@ pub(super) fn read_terrain(tree: &Path, base_url: &str) -> Result<Option<Terrain
                 ));
             }
             let mut sink = RowSink { cells: &mut cells, pinned_artifacts: &mut pinned_artifacts, used: &mut used };
-            read_terrain_row(&i_dir, &name, &doc, tree, base_url, &mut sink)?;
+            read_terrain_row(&i_dir, &name, &doc, tree, &mut sink)?;
         }
     }
     cells.sort_by(|a, b| a.id.cmp(&b.id));
@@ -201,18 +189,6 @@ pub(super) fn read_terrain(tree: &Path, base_url: &str) -> Result<Option<Terrain
         })
         .collect::<Result<_, String>>()?;
 
-    // The same rule a band states: a square is an artifact or it is empty, never both. A catalog
-    // that said both would leave a consumer to pick one.
-    let index = build_terrain_index(&[], &known_empty)?;
-    for cell in &cells {
-        if matches!(index.get(&cell.id)?, Some(IndexedTerrain::KnownEmpty)) {
-            return Err(format!(
-                "{}: terrain cell `{}` is both an OBCT artifact and known empty",
-                dir.display(),
-                cell.id
-            ));
-        }
-    }
     if cells.is_empty() && known_empty.is_empty() {
         return Err(format!(
             "{}: `{TERRAIN_DOC}` declares a terrain store with no cells and no known-empty coverage — publish the \
@@ -236,7 +212,6 @@ fn read_terrain_row(
     i_text: &str,
     doc: &TerrainDoc,
     tree: &Path,
-    base_url: &str,
     sink: &mut RowSink<'_>,
 ) -> Result<(), String> {
     let mut sidecars: Vec<String> = Vec::new();
@@ -325,14 +300,8 @@ fn read_terrain_row(
             .strip_prefix(tree)
             .map_err(|_| format!("{}: terrain cell is outside the tree root", path.display()))?;
         let rel_path = rel_url_path(rel)?;
-        let published_rel_path = content_addressed_rel_path(&rel_path, &sha256);
-        sink.cells.push(TerrainCellEntry {
-            id: id.to_string(),
-            bytes,
-            sha256: sha256.clone(),
-            url: format!("{base_url}/{published_rel_path}"),
-        });
-        sink.pinned_artifacts.push(PinnedArtifact { rel_path, published_rel_path, bytes, sha256 });
+        sink.cells.push(TerrainCellEntry { id: id.to_string(), bytes, sha256: sha256.clone() });
+        sink.pinned_artifacts.push(PinnedArtifact { rel_path, bytes, sha256 });
     }
 
     if let Some(orphan) = sidecars.first() {
@@ -344,7 +313,7 @@ fn read_terrain_row(
     Ok(())
 }
 
-fn read_terrain_known_empty(path: &Path, doc: &TerrainDoc) -> Result<Vec<TerrainEmptyRun>, String> {
+fn read_terrain_known_empty(path: &Path, doc: &TerrainDoc) -> Result<Vec<KnownEmptyRun>, String> {
     if !path.is_file() {
         return Ok(Vec::new());
     }
@@ -412,19 +381,7 @@ fn read_terrain_known_empty(path: &Path, doc: &TerrainDoc) -> Result<Vec<Terrain
         previous = Some((end, run));
     }
     inclusive_run_count(state.known_empty.iter().map(|r| (r.start.as_str(), r.end.as_str())))?;
-    let mut published: Vec<TerrainEmptyRun> = Vec::new();
-    for run in state.known_empty {
-        if let Some(previous) = published.last_mut() {
-            let end = parse_strict_id(&previous.end)?;
-            let start = parse_strict_id(&run.start)?;
-            if end.i == start.i && end.j + 1 == start.j {
-                previous.end = run.end;
-                continue;
-            }
-        }
-        published.push(TerrainEmptyRun { start: run.start, end: run.end });
-    }
-    Ok(published)
+    Ok(state.known_empty.into_iter().map(|run| KnownEmptyRun { start: run.start, end: run.end }).collect())
 }
 
 /// A published cell's header (OBCT §11.1), checked against the file's length.

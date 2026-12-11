@@ -999,7 +999,7 @@ pub(crate) mod tests {
         };
         assert_eq!(params, &[("area".into(), "europe/test".into())]);
         let catalog = listed.steps.iter().find(|step| step.name == catalog::LAYER).unwrap();
-        assert_eq!(catalog.options["sources"][0]["extract_id"], "europe/test");
+        assert_eq!(catalog.options["extracts"][0]["extract_id"], "europe/test");
         let primary = catalog.options["picks"]
             .as_array()
             .unwrap()
@@ -1057,7 +1057,7 @@ pub(crate) mod tests {
         }
         let catalog = listed.steps.iter().find(|step| step.name == catalog::LAYER).unwrap();
         assert_eq!(
-            catalog.options["sources"],
+            catalog.options["extracts"],
             serde_json::json!([
             {"extract_id":"europe/second", "snapshot":"2"}, {"extract_id":"europe/test", "snapshot":"1"}])
         );
