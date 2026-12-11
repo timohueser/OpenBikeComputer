@@ -226,7 +226,6 @@ jobs:
         env:
           OBC_R2_ACCOUNT_ID: ${{ secrets.OBC_R2_ACCOUNT_ID }}
           OBC_R2_BUCKET: ${{ secrets.OBC_R2_BUCKET }}
-          OBC_R2_PREFIX: ${{ vars.OBC_R2_PREFIX }}
           OBC_R2_ACCESS_KEY_ID: ${{ secrets.OBC_R2_ACCESS_KEY_ID }}
           OBC_R2_SECRET_ACCESS_KEY: ${{ secrets.OBC_R2_SECRET_ACCESS_KEY }}
         run: |

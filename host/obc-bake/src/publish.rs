@@ -436,10 +436,10 @@ impl ObjectStore for DirStore {
     }
 }
 
-/// Publish to R2 through the `obc-data` R2 client, under `OBC_R2_PREFIX` in the bucket.
+/// Publish to R2 through the `obc-data` R2 client, at the bucket's root: the root's folder and
+/// `objects/` are siblings (`obcc-catalog.md` §9).
 pub struct R2Store {
     bucket: obc_data::r2::Bucket,
-    prefix: String,
 }
 
 impl R2Store {
@@ -447,24 +447,14 @@ impl R2Store {
     /// Refused once the bucket has the `release.json` of `obc data`.
     pub fn from_env() -> Result<Self, String> {
         let bucket = obc_data::r2::Bucket::from_env(obc_data::r2::Credentials::Main)?;
-        let prefix = std::env::var("OBC_R2_PREFIX").unwrap_or_default().trim_matches('/').to_string();
         obc_data::r2::refuse_older_publish(&bucket)?;
-        Ok(Self { bucket, prefix })
-    }
-
-    fn key(&self, key: &str) -> String {
-        if self.prefix.is_empty() {
-            key.to_string()
-        } else {
-            format!("{}/{key}", self.prefix)
-        }
+        Ok(Self { bucket })
     }
 }
 
 impl ObjectStore for R2Store {
     fn describe(&self) -> String {
-        let where_ = if self.prefix.is_empty() { String::new() } else { format!(" under {}/", self.prefix) };
-        format!("{}{where_}", self.bucket.describe())
+        self.bucket.describe().to_string()
     }
 
     fn put(&self, object: &PlannedObject) -> Result<(), String> {
@@ -473,12 +463,11 @@ impl ObjectStore for R2Store {
             content_type: Some(object.content_type()),
             immutable: false,
         };
-        self.bucket.put(&object.path, &self.key(&object.key), &upload).map(drop)
+        self.bucket.put(&object.path, &object.key, &upload).map(drop)
     }
 
     fn head(&self, key: &str) -> Result<Option<u64>, String> {
-        let key = self.key(key);
-        Ok(self.bucket.stat(std::slice::from_ref(&key))?.remove(&key).map(|object| object.bytes))
+        Ok(self.bucket.stat(&[key.to_string()])?.remove(key).map(|object| object.bytes))
     }
 }
 

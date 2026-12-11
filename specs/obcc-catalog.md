@@ -42,11 +42,10 @@ is not a band. A schema MUST NOT declare a band with that id.
 landmark sections. A map build fetches nothing in it (§14).
 
 `LICENSE.txt` is the store's human-readable provenance and licence statement (§3.1). A person, not a
-pin, reads it by name. `LICENSE.txt`, `schema.json`, `terrain.json` and the region satellites are
-also named documents, which keep stable keys: an `obc data` target puts them under
-`releases/<folder>/` (§11), `obc-bake publish` beside the root. A local bake tree keeps every
-document and artifact at its stable path (`cells/<band>/<i>/<j>.obcm`, `cells/<band>/index.json`,
-`regions/<region_id>/cells.json`, …).
+pin, reads it by name. On an `obc data` target, `LICENSE.txt`, `schema.json`, `terrain.json` and
+the region satellites are also named documents under `releases/<folder>/` (§11), which keep
+stable keys. A local bake tree keeps every document and artifact at its stable path
+(`cells/<band>/<i>/<j>.obcm`, `cells/<band>/index.json`, `regions/<region_id>/cells.json`, …).
 
 The root and satellites are compact JSON documents: no whitespace outside strings. Unknown optional
 fields MAY be ignored. Missing required fields, unknown enum values, duplicate ids, unknown
