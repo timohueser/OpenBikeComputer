@@ -2,7 +2,7 @@
 """Fail when a style holds a colour or a motion curve of its own instead of a token of the look.
 
 Reads the `.css` files and the `<style>` blocks of `.svelte` files, without comments, strings and
-`url()`. Named colours are not read: the one in the tree is the black of a mask.
+`url()`. Named colours are not read: a name is the plain way to write a mask, whose colour never shows.
 """
 
 import re
@@ -24,11 +24,12 @@ EXCEPTIONS = {
     "builder/web/src/components/data/": ((), "the operator page"),
     "builder/web/src/styles/shell.css": (("#fff", "rgb(28 27 20 / 0.85)", "rgb(28 27 20 / 0.35)"), "the route pins"),
     "builder/web/src/lib/map/coverage-map.css": (("#808080",), "the neutral grey of a saturation blend"),
-    "builder/web/src/pages/Home.svelte": ((), "on a photograph"),
-    "builder/web/src/pages/home/View.svelte": ((), "on a photograph"),
-    "builder/web/src/components/route/PhotoMarks.svelte": ((), "on a photograph"),
-    "builder/web/src/lib/covers/CoverPicture.svelte": ((), "on a photograph"),
-    "docs/assets/blog.css": ((), "on a photograph"),
+    "builder/web/src/pages/Home.svelte": (("rgb(28 27 20 / 0.5)", "rgb(58 70 64)", "rgb(255 255 255)", "rgb(0 0 0 / 0.45)",
+                                           "rgb(255 255 255 / 0.4)"), "on a photograph"),
+    "builder/web/src/pages/home/View.svelte": (("rgb(22 21 15 / 0.66)", "rgb(22 21 15 / 0.34)"), "on a photograph"),
+    "builder/web/src/components/route/PhotoMarks.svelte": (("#fff", "rgb(28 27 20)"), "on a picture or a map"),
+    "builder/web/src/lib/covers/CoverPicture.svelte": (("#fff",), "on a picture or a map"),
+    "docs/assets/blog.css": (("rgba(26, 34, 20, 0.93)", "rgba(36, 51, 28, 0.35)", "rgba(28, 27, 20, 0.8)"), "on a photograph"),
     "builder/web/src/pages/home/Drawer.svelte": (("#f4f2eb", "#cc2a93"), "the drawn device's screen"),
     "builder/web/src/pages/device/Drawing.svelte": (("#fff", "#b9bfae"), "the drawn device's screen"),
     "docs/assets/docs.css": (("#fff",), "the numbers on a diagram's dots"),

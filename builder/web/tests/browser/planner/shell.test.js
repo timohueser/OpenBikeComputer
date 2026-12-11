@@ -38,7 +38,9 @@ test('a focused tab that the narrow top bar cuts scrolls into the bar', async ({
   const tab = nav.getByRole('link').last();
   // The bar scrolls by whole pixels and the words are not, so a box may stand out by a fraction of one.
   const right = box => Math.round(box.x + box.width);
-  expect(right(await tab.boundingBox())).toBeGreaterThan(right(await nav.boundingBox()));
+  const [rest, cut] = [await nav.boundingBox(), await tab.boundingBox()];
+  expect(cut.x).toBeLessThan(rest.x + rest.width);
+  expect(right(cut)).toBeGreaterThan(right(rest));
   await tab.focus();
   const [bar, shown] = [await nav.boundingBox(), await tab.boundingBox()];
   expect(Math.round(shown.x)).toBeGreaterThanOrEqual(Math.round(bar.x));
