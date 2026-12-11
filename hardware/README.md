@@ -87,20 +87,25 @@ hardware/rf/run gnss_copper.py                     # a GNSS antenna of plain cop
 ```
 
 The first two models are reference cases: each compares the simulated tuning curve with the
-published one. The inside of the GNSS antenna is not public. Its model simulates the board with
-a port in each place where the part touches it, and adds the part afterwards by calculation, as
-a fitted black box between its pads. `--board-length` and `--antenna-at` pick one of the data
+published one. The Taoglas model treats the chip as a black box. It simulates the board with
+a port in each place where the part touches it, and adds the part afterwards by calculation, using
+a fit between the pads. `--board-length` and `--antenna-at` pick one of the data
 sheet's test boards, `--reuse` tries the part on the saved board of an earlier run, and `--fit`
 fits the part's values. A board with a part whose inside is unknown can be modelled the same
 way.
 
-`main_board.py` builds each antenna like its reference case, so that the two can be compared.
-It reads the board through `board.py` from the KiCad file itself: the outline, the slots, the
-copper fills as KiCad last filled them, the pads. It needs no KiCad and no export step, so a
+`main_board.py` reads the outline, slots, saved copper fills and pads from KiCad through
+`board.py`. It needs no KiCad and no export step, so a
 saved change of the board is in the next run. Refill the zones in KiCad before you save.
 
-`gnss_copper.py` is a study, not the board's antenna: a GNSS antenna that is one copper trace
-on a plain board of the main board's size, held inside the outline of the real board. It has
+For GNSS, `main_board.py` feeds the printed ANT1 pad over In1. The model omits the feed
+line, matching pad parasitics and receiver. Keep `GNSS_TUNING` in sync with L7, C27, C32
+and C31. Compare the same fixed match across assemblies before looking at the retuned
+result. Sky RHCP is the fraction of input power radiated with right-hand circular
+polarization above a horizontal display, sampled at `radiated_hz`. Check the directional
+pattern in `far` as well. Neither metric predicts receiver noise from the electronics.
+
+`gnss_copper.py` studies the radiator on simplified ground shapes. It has
 two layouts (`--layout corner`, `--layout long`), reports both bands without tuning parts, with
 the best lossless ones and with the best ones of a real quality. `--usb-link` adds a rough
 stand-in for the USB board under the antenna and measures its link to the main ground as a
@@ -112,21 +117,23 @@ wire, one in the ground wire and a choke on the data pair.
 Fusion export (`enclosure/export/`, a snapshot of the Fusion design). The
 export sets no material, so `device.py` says what each body is made of and what it is tied to, and
 gives each unknown a range: `--device none` is the bare board on the grid of the device, `--device
-all` the device with its defaults, `--device all,housing=high` one end of one range. In the device
-the copper antenna's board has the real outline, with J3 on the back as the board places it. `link`
-says how the USB board's flex joins the main board at J3: through the coils and the choke that the
-long layout needs, by plain wires as drawn, not at all, or through a second port, so that
-`--usb-link` tries any wires by calculation. `cable=on` plugs a long USB cable into the socket. The
-flex lies on the battery a tenth of a millimetre over its foil; the grid holds it a cell higher,
-over a filler of the same capacitance. `flex=spaced` holds it a millimetre over the foil on a
-foam spacer, `flex=off` leaves it out, and `path=left` takes it from the USB board's left end
-north, left of the antenna's ground leg. `path=corner` puts J3 in the board's lower left corner
-and folds a straight flex in an S from a tab of the USB board up into it, beside the battery;
-its ground reaches the main ground as the board draws it, through a track 0.1 mm under the plane
-In6 and a 0 Ω part.
+all` the device with its defaults, `--device all,housing=high` one end of one range.
+
+Both GNSS models default to the S-fold at the lower left
+(`path=corner`), a ground jumper at L102 (`link=metal`), and the provisional battery service
+loop approximated by a single conductor (`battery=loop`). Use `battery=leads` for the straight harness.
+H1 and H2 are absent from the export. The GNSS enclosure model assumes floating metal
+fasteners on the display side, with 1.6 mm shafts and heads 4.4 mm across and 1 mm tall.
+Compare `board_screws=off` and `board_screws=back` until the hardware is confirmed.
+Use `cable=on` to include a long USB cable. In the copper study, `patch`
+varies the optional metal over the socket and `link=port` allows `--usb-link` sweeps.
+The board model takes its ground from the fills.
 
 ```sh
 hardware/rf/run main_board.py --antenna bluetooth --device all
+hardware/rf/run main_board.py --antenna gnss --device all --out closed
+hardware/rf/run main_board.py --antenna gnss --device all,cable=on --out plugged
+hardware/rf/run main_board.py --antenna gnss --device all,mount=metal,hand=on --out mounted
 ```
 
 - The cell size across an antenna decides the result. Run a new model at two cell sizes
@@ -135,16 +142,9 @@ hardware/rf/run main_board.py --antenna bluetooth --device all
 - An efficiency is the share of the power sent to an antenna that leaves the model as
   radiation. The GNSS reference model measures it with `--radiated`, and its part is fitted on
   such runs; without, it gives what the board takes, which also counts the heat in the FR4.
-- A part added by calculation multiplies the solver's error. Between the GNSS part and the
-  board run waves that carry many times the power going in at the feed, and the solver's
-  balance of power is off by about a hundredth of what they carry. The GNSS models print each
-  efficiency with that error and with the figure by the ports; where the two figures disagree
-  by more than the FR4 can lose, neither is a result. The error grows as the board gets
-  shorter. An antenna with one port, as the Bluetooth one, has no such waves.
-- The GNSS part is a black box fitted to the data sheet's mid-edge and corner boards. It
-  follows a board it has not seen only when the copper next to the part copies one of those
-  layouts; it misses the data sheet's third layout (`--antenna-at shallow`). The main board's
-  layout next to the part is its own: read no GNSS number off it.
+- The multiport Taoglas fit amplifies power balance errors. Compare the radiated and
+  port-based efficiencies on its test boards. The fit misses the shallow test board and
+  applies only to the reference part.
 - Draw only the copper that is there. A ground edge beside an antenna tip that is a fraction of
   a millimetre off, or a block of metal where one layer reaches the antenna, moves the tuning
   by several percent.
