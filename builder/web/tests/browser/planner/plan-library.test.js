@@ -93,9 +93,19 @@ test('plans survive new, switch and reload, and a downloaded file opens again', 
   await expect(library(page)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: testInfo.outputPath('library-phone.png') });
-  page.once('dialog', dialog => dialog.accept());
+  // A delete happens at once, and the line at the place of the route has "Undo". A second delete takes its place.
+  const deleted = library(page).getByRole('status');
   await row(page, 'Weekend tour (copy)').getByRole('button', { name: 'Delete', exact: true }).click();
-  await expect(library(page).locator('li')).toHaveCount(2);
+  await expect(deleted).toContainText('Weekend tour (copy) was deleted.');
+  await expect(deleted.getByRole('button', { name: 'Undo' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'New route', exact: true })).toBeVisible();
+  await row(page, 'Autumn ride').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(deleted).toHaveCount(1);
+  await expect(deleted).toContainText('Autumn ride was deleted.');
+  // "Undo" puts the route back at its place with the focus, and the new route stays open.
+  await deleted.getByRole('button', { name: 'Undo' }).click();
+  await expect(library(page).locator('li strong')).toHaveText(['Autumn ride', 'Weekend tour']);
+  await expect(row(page, 'Autumn ride').getByRole('button', { name: /^Autumn ride/ })).toBeFocused();
   await expect(page.getByRole('heading', { name: 'New route', exact: true })).toBeVisible();
   await importFile(page, backup);
   await expect(library(page).locator('li')).toHaveCount(3);

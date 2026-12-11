@@ -4,10 +4,12 @@
     import type { RouteSummary } from '../../lib/library/records';
     import type { Plan } from '../../lib/planner/library';
     import Icon from '../../lib/ui/Icon.svelte';
-    import { drop } from '../../lib/ui/motion';
+    import { drop, unfold } from '../../lib/ui/motion';
+    import { router } from '../../lib/router.svelte';
     import { distanceIn, heightIn, heightUnit } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
 
+    type Undo = () => Promise<boolean>;
     let { plans, unreadable, onDeleteUnreadable, activeId, busy, error, gpxNames, onClose, onOpen, onRename, onDuplicate, onDelete, onDownload, onImport, onGpx }: {
         plans: Plan[];
         /** Saved records that are not valid plans and are not listed. */
@@ -17,11 +19,18 @@
         /** The GPX files that wait for a choice, in day order. */
         gpxNames: string[] | null;
         onClose: () => void; onOpen: (plan: Plan) => void; onRename: (plan: Plan, name: string) => Promise<unknown>;
-        onDuplicate: (plan: Plan) => void; onDelete: (plan: Plan) => void; onDownload: (plan: Plan) => void;
+        onDuplicate: (plan: Plan) => void; onDownload: (plan: Plan) => void;
+        /** Deletes at once, and resolves with the Undo of the delete, or null when it failed. */
+        onDelete: (plan: Plan) => Promise<Undo | null>;
         onImport: (files: File[]) => void;
         /** `true` plans the files on roads, `false` keeps their lines, `null` cancels. */
         onGpx: (roads: boolean | null) => void;
     } = $props();
+
+    /** The route deleted last, with its place in the list and its Undo. Its line stands at that place while the list is
+     * the one that the delete left: the next change of the list, closing the panel or leaving the planner ends it. */
+    let deleted = $state.raw<{ name: string; at: number; plans: Plan[]; undo: Undo } | null>(null);
+    $effect(() => { if (deleted && (deleted.plans !== plans || router.route !== 'planner')) deleted = null; });
 
     const figures = ({ days, lengthM, climbM }: RouteSummary) =>
         [...days > 1 ? [`${days} days`] : [], `${distanceIn(lengthM).toFixed(1)} ${settings.units}`, `↑ ${Math.round(heightIn(climbM))} ${heightUnit()}`].join(' · ');
@@ -55,7 +64,27 @@
         await onRename(plan, name.trim());
         if (!error) renaming = null;
     }
+
+    /** The key "Delete" goes with its row, so "Undo" in the line at its place takes the focus. */
+    async function remove(plan: Plan, at: number) {
+        const undo = await onDelete(plan);
+        if (!undo) return;
+        deleted = { name: plan.name || planTitle(plan.trip), at, plans, undo };
+        await tick();
+        panel.querySelector<HTMLElement>('.deleted button')?.focus();
+    }
+
+    /** The route that comes back takes the focus from "Undo", which goes with its line. */
+    async function undo({ undo, at }: { undo: Undo; at: number }) {
+        if (!await undo()) return;
+        await tick();
+        panel.querySelectorAll('ul > li:not(.deleted)')[at]?.querySelector<HTMLElement>('.open')?.focus();
+    }
 </script>
+
+{#snippet line(gone: { name: string; undo: Undo; at: number })}
+    <li class="deleted" transition:unfold><p class="obc-line" role="status"><span>{gone.name} was deleted.</span><button type="button" onclick={() => undo(gone)}>Undo</button></p></li>
+{/snippet}
 
 <svelte:window onpointerdown={event => { if (!panel.contains(event.target as Node)) onClose(); }} />
 
@@ -90,11 +119,12 @@
             <button type="button" class="obc-key obc-small obc-quiet" disabled={busy} onclick={() => onGpx(null)}>Cancel</button>
         </section>
     {/if}
-    {#if !plans.length}
+    {#if !plans.length && !deleted}
         <p class="empty">Your routes appear here when you choose a point on the map.</p>
     {:else}
         <ul>
-            {#each plans as plan (plan.id)}
+            {#each plans as plan, i (plan.id)}
+                {#if i === deleted?.at}{@render line(deleted)}{/if}
                 <li>
                     {#if renaming === plan.id}
                         <form onsubmit={event => { event.preventDefault(); void rename(plan); }}>
@@ -112,11 +142,12 @@
                             <button type="button" class="obc-key obc-small obc-quiet" disabled={busy} onclick={() => { renaming = plan.id; name = plan.name || planTitle(plan.trip); void tick().then(() => panel.querySelector<HTMLInputElement>('[aria-label="Route name"]')?.select()); }}>Rename</button>
                             <button type="button" class="obc-key obc-small obc-quiet" disabled={busy} onclick={() => onDuplicate(plan)}>Duplicate</button>
                             <button type="button" class="obc-key obc-small obc-quiet" onclick={() => onDownload(plan)}>Download</button>
-                            <button type="button" class="obc-key obc-small obc-quiet" disabled={busy} onclick={() => onDelete(plan)}>Delete</button>
+                            <button type="button" class="obc-key obc-small obc-quiet" disabled={busy} onclick={() => remove(plan, i)}>Delete</button>
                         </div>
                     {/if}
                 </li>
             {/each}
+            {#if deleted && deleted.at >= plans.length}{@render line(deleted)}{/if}
         </ul>
     {/if}
 </section>
@@ -144,6 +175,8 @@
     span { font-family: var(--mono); font-size: 13px; }
     small { font-size: 12px; font-variant-numeric: tabular-nums; }
     .actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; padding: 0 2px; }
+    .deleted .obc-line { margin: 0; line-height: 1.4; }
+    .deleted span { flex: 1; min-width: 0; color: var(--ink); font: inherit; overflow-wrap: anywhere; }
     form { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px; }
     label { display: grid; gap: 5px; width: 100%; font-size: 13px; color: var(--ink-soft); }
     input { width: 100%; color: var(--ink); }

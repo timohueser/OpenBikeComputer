@@ -3,7 +3,7 @@ import { anchorMarker, emptyTrip, endpointLabel, guessedTrip, hasEndpoints, pinN
 import type { Coordinate } from './geo';
 import { importedTrip, planOnRoads, readTracks, type ImportedLine } from './gpx-import';
 import type { RouteSummary } from '../library/records';
-import { OUTDATED, type Library } from '../library/store';
+import { OUTDATED, type Library, type Restore } from '../library/store';
 import { downloadPlan, importPlan, isPlan, newPlan, planSummary, type Plan } from './library';
 import { coordinateName, visitName } from './point-names';
 import { LegCache } from './route-legs';
@@ -346,14 +346,20 @@ export class PlanSession {
         });
     }
 
-    /** Deletes a plan; deleting the open plan opens a new empty one. */
-    remove(plan: Plan): Promise<boolean> {
-        return this.act(async library => {
+    /** Deletes a plan; deleting the open plan opens a new empty one. Resolves with its Undo, which puts the plan back in
+     * the list as it was stored, with its draft, and leaves the open plan open; null when the delete failed. */
+    async remove(plan: Plan): Promise<(() => Promise<boolean>) | null> {
+        let restore: Restore = async () => {};
+        const removed = await this.act(async library => {
             await this.lastWrite.catch(() => {});
-            await library.removeRoute(plan.id);
+            restore = await library.removeRoute(plan.id);
             if (plan.id === this.plan.id) this.install(newPlan(emptyTrip()), false);
             await this.list(library);
         });
+        return removed ? () => this.act(async library => {
+            await restore();
+            await this.list(library);
+        }) : null;
     }
 
     /** Plan files open one by one; GPX files wait in `gpxLines` for one choice for all of them. */

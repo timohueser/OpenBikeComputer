@@ -117,12 +117,25 @@ test('the ride page shows a stored ride with its numbers and zones, renames, exp
   await expect(page).toHaveURL(route);
   await page.goBack();
 
-  await page.getByRole('button', { name: 'More', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Delete' }).click();
-  await page.getByRole('dialog', { name: 'Delete this ride?' }).getByRole('button', { name: 'Delete' }).click();
-  await expect(page).toHaveURL(/#\/routes\/recorded$/);
+  // A delete happens at once and leads to the recorded tab, where the line has "Undo" until the page is left.
+  async function remove() {
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Delete' }).click();
+    await expect(page).toHaveURL(/#\/routes\/recorded$/);
+  }
+  const deleted = page.getByRole('status').filter({ hasText: 'Above Engelberg was deleted.' });
+  await remove();
+  await expect(deleted.getByRole('button', { name: 'Undo' })).toBeFocused();
+  await deleted.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('.list').getByRole('button', { name: /Above Engelberg/ })).toBeFocused();
+  await page.evaluate(k => { location.hash = `#/track/${k}`; }, key);
+  await expect(figures.filter({ hasText: 'Distance' })).toContainText('10.0 km');
+  await remove();
   await page.evaluate(k => { location.hash = `#/track/${k}`; }, key);
   await expect(page.getByText('This track is not in the library.')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByText('Nothing recorded yet.')).toBeVisible();
+  await expect(deleted).toHaveCount(0);
 
   await page.goto('/planner.html?cover=none');
   await page.waitForFunction(() => window.coverTest);
@@ -130,7 +143,7 @@ test('the ride page shows a stored ride with its numbers and zones, renames, exp
   expect(errors).toEqual([]);
 });
 
-test('a hike says "Hike" in its tag and "hike" in the question before a delete', async ({ page }) => {
+test('a hike says "Hike" in its tag', async ({ page }) => {
   await answer(page);
   await page.goto('/planner.html?cover=none');
   await page.waitForFunction(() => window.coverTest);
@@ -138,9 +151,6 @@ test('a hike says "Hike" in its tag and "hike" in the question before a delete',
   await page.evaluate(([record, gpx]) => window.coverTest.library.addRide(record, new Blob([gpx])), [hike, plainFile]);
   await page.goto(`/planner.html#/track/${plainKey}`);
   await expect(page.locator('.obc-tag.ride')).toHaveText('Hike');
-  await page.getByRole('button', { name: 'More', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Delete' }).click();
-  await expect(page.getByRole('dialog', { name: 'Delete this hike?' })).toBeVisible();
 });
 
 test('the lines of a ride: a row for each line with values, the pointer, and a part by a drag with its numbers', async ({ page }) => {

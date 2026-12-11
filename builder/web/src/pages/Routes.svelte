@@ -8,6 +8,7 @@
     import Cover from '../lib/covers/Cover.svelte';
     import { initCore } from '../lib/core/bridge';
     import { keepInHistory } from '../lib/keep-in-history.svelte';
+    import { unfold } from '../lib/ui/motion';
     import { groups } from '../lib/library/groups';
     import type { Bike, LibraryState, RideRecord, RouteRecord } from '../lib/library/records';
     import { yearTotals } from '../lib/library/statistics';
@@ -21,7 +22,7 @@
     import ListAndMap from './routes/ListAndMap.svelte';
     import RouteRow from './routes/RouteRow.svelte';
     import { readSearch, results, rideItem, routeItem, type Box, type Chips as ChipValues, type Item, type Naming, type RideItem } from './routes/filter';
-    import { fresh, newFirst } from './routes/fresh.svelte';
+    import { deleted as handed, fresh, newFirst } from './routes/fresh.svelte';
     import { dayText, rideRows, rowBike, tripDates, type Row } from './routes/rows';
     import SelectedCard from './routes/SelectedCard.svelte';
     import Statistics from './routes/Statistics.svelte';
@@ -42,6 +43,10 @@
     let onlyView = $state(false), view = $state.raw<Box>(), selected = $state<string>(), fit = $state(0), adding = $state(false), statistics = $state(false);
     /** The ride groups by ride key, once `groups` ends; until then each ride is its own group. */
     let grouped = $state.raw(new Map<string, string>()), opened = $state<string>();
+    /** The ride that the rider deleted on its page, for the line over the list that puts it back. The next change of the
+     * list or of the view ends the line, and so does leaving the page. */
+    let deleted = $state.raw(handed.ride);
+    handed.ride = undefined;
 
     /** The view of the address. The page keeps it while the address goes to another page. */
     let ridden = $state(router.id === 'recorded');
@@ -94,7 +99,7 @@
         const next = router.id === 'recorded';
         if (router.route !== 'routes' || next === untrack(() => ridden)) return;
         ridden = next;
-        untrack(() => { [chips, text, selected, opened] = [search()?.chips ?? {}, search()?.text ?? '', undefined, undefined]; });
+        untrack(() => { [chips, text, selected, opened, deleted] = [search()?.chips ?? {}, search()?.text ?? '', undefined, undefined, undefined]; });
     });
 
     // The groups need the rides and the routes; the list shows before they end.
@@ -121,6 +126,8 @@
     }
 
     onMount(() => {
+        // The key "Delete" went with the page of the ride.
+        if (deleted) document.querySelector<HTMLElement>('.list .deleted button')?.focus();
         void load();
         // The planner modules wait for the map catalogue, so the list shows before the titles of plans with no name.
         Promise.all([import('../lib/planner/library'), import('../lib/planner/editor')])
@@ -129,6 +136,7 @@
         let timer: ReturnType<typeof setTimeout> | undefined;
         const stop = library.onChange((store, key) => {
             if (store !== 'routes' && store !== 'rides' && !(store === 'state' && ['waiting', 'sent', 'apart'].includes(key))) return;
+            deleted = undefined;
             clearTimeout(timer);
             timer = setTimeout(load, READ_AFTER_MS);
         });
@@ -152,6 +160,21 @@
 
     /** The row of the ridden view that holds a ride. */
     const rowOf = (id: string | undefined) => ridden ? listRows.find(row => row.rides.some(ride => ride.id === id)) : undefined;
+
+    /** Puts the deleted ride back. Its row takes the focus from "Undo", which goes with the line. */
+    async function undo({ key, undo }: { key: string; undo: () => Promise<void> }) {
+        failure = '';
+        try {
+            await undo();
+            await load();
+        } catch (reason) {
+            failure = reason instanceof Error ? reason.message : String(reason);
+            return;
+        }
+        await tick();
+        const row = rowOf(key);
+        if (row) document.querySelector<HTMLElement>(`.list li[data-id="${CSS.escape(`${row.kind}:${row.id}`)}"] .row`)?.focus();
+    }
 
     /** A click on a line selects its route, or the row that holds the ride. */
     function select(id: string | undefined) {
@@ -198,6 +221,10 @@
         {#if !ridden}<a class="obc-key obc-amber" class:obc-small={small} href={`${ROUTES.planner}/new`}><Icon name="plus" size={small ? 15 : 18} />New route</a>{/if}
     {/snippet}
     {#snippet list()}
+        {#if deleted}
+            {@const gone = deleted}
+            <p class="obc-line deleted" role="status" transition:unfold><span>{gone.name} was deleted.</span><button type="button" onclick={() => undo(gone)}>Undo</button></p>
+        {/if}
         {#if !listed}
             <p class="note">Loading…</p>
         {:else if !items.length}
@@ -311,6 +338,16 @@
     }
     .obc-field {
         flex: none;
+    }
+    .deleted {
+        flex: none;
+        margin: 0 0 12px;
+        line-height: 1.4;
+    }
+    .deleted span {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
     }
     .group {
         display: flex;

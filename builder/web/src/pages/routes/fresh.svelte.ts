@@ -2,9 +2,14 @@
  * with the tag "New". The marks are in memory only: a mark goes when the page of its entry opens, and all go with a load. */
 import { untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
+import type { Restore } from '../../lib/library/store';
 import { router } from '../../lib/router.svelte';
 
 export const fresh = new SvelteSet<string>();
+
+/** The ride that the rider deleted on its page, with its Undo, for the recorded tab of Routes that the delete leads to.
+ * That page takes it, so it lives only as long as the page. */
+export const deleted: { ride?: { key: string; name: string; undo: Restore } } = {};
 
 // The page of a route or a ride, and the planner, has the id of its entry in the address.
 $effect.root(() => {
