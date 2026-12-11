@@ -178,6 +178,27 @@ def _manifest():
         return {body["name"]: body for body in json.load(f)["bodies"]}
 
 
+def _solid(material, path, priority):
+    """Adds the body of a binary STL file. CSXCAD fills a body only if each edge joins two faces,
+    and leaves an open one out without a word; the export has seams whose sides lie nanometres
+    apart, so the corners are welded to a micron first."""
+    with open(path, "rb") as f:
+        data = f.read()
+    facets = np.frombuffer(data, np.dtype([("normal", "<3f4"), ("corners", "<9f4"), ("attribute", "<u2")]),
+                           int.from_bytes(data[80:84], "little"), 84)
+    points, corners = np.unique(np.round(facets["corners"].reshape(-1, 3).astype(float), 3) + 0.0,
+                                axis=0, return_inverse=True)
+    body = material.AddPolyhedron(priority=priority)
+    for point in points:
+        body.AddVertex(*point)
+    for face in corners.reshape(-1, 3):
+        if len(set(face)) == 3:
+            body.AddFace(list(face))
+    body.Update()
+    if body.GetDimension() != 3:
+        raise ValueError(f"{path} is not a closed body")
+
+
 def _dielectric(csx, name, eps_tan, f_ref):
     return common.lossy(csx, name, *eps_tan, f_ref)
 
@@ -240,8 +261,7 @@ def add(csx, chosen, f_ref, back, front, clear=None):
 
     def stl(material, names, priority):
         for name in names:
-            body = bodies[name]
-            material.AddPolyhedronReader(os.path.join(EXPORT, body["file"]), priority=priority).ReadFile()
+            _solid(material, os.path.join(EXPORT, bodies[name]["file"]), priority)
 
     for body in bodies.values():
         for axis in range(3):
