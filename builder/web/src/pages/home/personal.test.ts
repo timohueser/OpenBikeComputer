@@ -11,10 +11,10 @@ const ride = (key: string, start: Date, bike = 'gravel') => ({ key, name: key, s
 describe('homeText', () => {
     const plan = route('plan', now.getTime() - 2 * DAY), rides = [ride('older', new Date(2026, 3, 1)), ride('newest', new Date(2026, 10, 9))];
 
-    it('shows the open plan first, then the rides of this year, then the slogan', () => {
+    it('shows the open plan first, then the rides of this year, then a new route', () => {
         expect(homeText([plan], rides, 'plan', now)).toMatchObject({ kind: 'continue', route: { id: 'plan' }, ago: '2 days ago' });
         expect(homeText([plan], rides, null, now)).toMatchObject({ kind: 'year', totals: { bike: { lengthM: 124_000, count: 2 }, foot: { count: 0 } }, last: { key: 'newest' }, ago: '4 days ago' });
-        expect(homeText([plan], [ride('last year', new Date(2025, 11, 31))], null, now)).toEqual({ kind: 'slogan' });
+        expect(homeText([plan], [ride('last year', new Date(2025, 11, 31))], null, now)).toEqual({ kind: 'start' });
     });
 
     it('names the last record a hike when it was on foot', () => {
@@ -24,8 +24,8 @@ describe('homeText', () => {
 
     it('does not continue a plan older than 7 days, a plan with no line, or an import', () => {
         // An import is dated at the import, but it is not the open plan.
-        expect(homeText([route('plan', now.getTime() - 8 * DAY), route('import', now.getTime())], [], 'plan', now).kind).toBe('slogan');
-        expect(homeText([route('plan', now.getTime(), null)], [], 'plan', now).kind).toBe('slogan');
+        expect(homeText([route('plan', now.getTime() - 8 * DAY), route('import', now.getTime())], [], 'plan', now).kind).toBe('start');
+        expect(homeText([route('plan', now.getTime(), null)], [], 'plan', now).kind).toBe('start');
     });
 });
 

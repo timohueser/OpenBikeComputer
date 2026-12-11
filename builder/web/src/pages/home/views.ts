@@ -1,5 +1,7 @@
 /** The home views of specs/home-views.md: the live manifest, the view and the slot for a time, and the address of an image. */
 import { PLANNER_CATALOG } from '../../lib/planner/release';
+import list from '../../lib/trailview/home-views.json';
+import { camera, isElevation, type Elevation } from '../../lib/trailview/viewpoint';
 
 export type Slot = 'morning' | 'noon' | 'evening' | 'night';
 
@@ -9,6 +11,8 @@ export interface HomeView {
     region: string;
     lat: number;
     lon: number;
+    heading?: number;
+    elevation?: Elevation;
     /** `HH:MM`. */
     sunrise: string;
     sunset: string;
@@ -31,10 +35,21 @@ const isText = (value: unknown): value is string => typeof value === 'string' &&
 
 function isView(value: unknown): value is HomeView {
     if (!isRecord(value)) return false;
-    const { id, name, region, lat, lon, sunrise, sunset, night } = value;
+    const { id, name, region, lat, lon, heading, elevation, sunrise, sunset, night } = value;
     return typeof id === 'string' && /^[a-z0-9-]+$/.test(id) && isText(name) && isText(region)
+        && (heading === undefined || (typeof heading === 'number' && heading >= 0 && heading < 360))
+        && (elevation === undefined || isElevation(elevation))
         && Number.isFinite(lat) && Number.isFinite(lon) && typeof sunrise === 'string' && CLOCK.test(sunrise)
         && typeof sunset === 'string' && CLOCK.test(sunset) && sunrise < sunset && typeof night === 'boolean';
+}
+
+/** Some live sets give only the eye. Use the render list only for the same viewpoint. */
+function withCaption(view: HomeView): HomeView {
+    if (view.heading !== undefined) return view;
+    const entry = list.views.find(entry => entry.id === view.id);
+    if (!entry) return view;
+    const { lat, lon, heading } = camera(entry.view);
+    return lat === view.lat && lon === view.lon ? { ...view, heading, elevation: view.elevation ?? entry.elevation } : view;
 }
 
 /** The manifest, or undefined when the value is not a manifest of format 1. */
@@ -43,7 +58,7 @@ export function readManifest(value: unknown): Manifest | undefined {
     const { credits, views } = value;
     if (!Array.isArray(credits) || !credits.every(credit => typeof credit === 'string')) return undefined;
     if (!Array.isArray(views) || !views.length || !views.every(isView)) return undefined;
-    return value as unknown as Manifest;
+    return { format: 1, set: value.set, credits, views: views.map(withCaption) };
 }
 
 /** Reads the live manifest; undefined when it is missing or cannot be read. `reload` skips the copy of the browser. */

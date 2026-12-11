@@ -7,13 +7,15 @@ has the keys, the manifest and the times of the images. Run the commands from
 
 ## The list
 
-`home-views.json` is `{date, views}`. A view is `{id, name, region, view, night?}`.
+[`builder/web/src/lib/trailview/home-views.json`](../../../src/lib/trailview/home-views.json) is `{date, views}`.
+A view is `{id, name, region, view, elevation?, night?}`. The compass follows the camera heading.
 
 | Field | Value |
 | --- | --- |
 | `date` | The date of the set. Use the 15th of the middle month of the season. |
 | `id` | Lowercase letters, digits and hyphens: the folder of the images |
 | `view` | The address that Ctrl+C copies in the TrailView page; the list keeps the part from the `?`. Its date and time are not used. |
+| `elevation` | Add `{metres, source}` for a named summit or pass with a published elevation. Use an HTTPS link to the source. Never use the camera altitude. |
 | `night` | `true` adds an image at 23:00. Use it only where lights show. |
 
 ## Steps
