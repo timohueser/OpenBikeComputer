@@ -380,9 +380,9 @@ export class Terrain {
         return this.structures.points;
     }
 
-    /** The highest floor of a deck or a tunnel at a point between heights `low` and `high`, where it is known. */
-    floorAt(lonLat: [number, number], low: number, high: number): number | undefined {
-        return this.structures.floor(...worldPixel(lonLat, UNITS), low, high);
+    /** A deck or tunnel floor within reach. A walker supplies the probed ground for the approach. */
+    floorAt(lonLat: [number, number], low: number, high: number, ground?: number): number | undefined {
+        return this.structures.floor(...worldPixel(lonLat, UNITS), low, high, ground);
     }
 
     /** The drawn surface's pages for other passes: group 1 of the terrain. drawn_height reads the feature mask of group 3 too. */
@@ -787,7 +787,7 @@ export class Terrain {
             }
             const size = [targets.scene.width, targets.scene.height];
             const texture = r.gpu.texture('terrain seen', { size, format: SEEN, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }, size[0] * size[1]);
-            const mark = r.gpu.texture('terrain seen', { size, format: MARK, usage: GPUTextureUsage.RENDER_ATTACHMENT }, 4 * size[0] * size[1]);
+            const mark = r.gpu.texture('terrain seen', { size, format: MARK, usage: GPUTextureUsage.RENDER_ATTACHMENT }, 2 * size[0] * size[1]);
             const group = r.gpu.device.createBindGroup({ layout: once.mark.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.frameUniform } }, { binding: 9, resource: texture.createView() }, { binding: 10, resource: targets.depth.createView() }] });
             this.picture = { texture, mark, version: targets.version, group };
         }
@@ -1271,7 +1271,7 @@ const holedPipeline = (gpu: Gpu) => meshPipeline(gpu, true, true);
 /** The format of the picture of what each pixel sees of the terrain (visible_main of terrain.wgsl). */
 const SEEN: GPUTextureFormat = 'r8uint';
 /** The marks of the pixels that `once` colours, as depths: each of once.wgsl's is exact in it. */
-const MARK: GPUTextureFormat = 'depth32float';
+const MARK: GPUTextureFormat = 'depth16unorm';
 
 /**
  * The pipelines that colour the terrain once per pixel: the draws of the nodes into the picture of what each pixel sees (with a portal's hole,

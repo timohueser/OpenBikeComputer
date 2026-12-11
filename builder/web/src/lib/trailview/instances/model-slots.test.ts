@@ -4,7 +4,7 @@ import { phaseTable, residentSlots } from './model-slots';
 
 it('keeps stable slots through repeated changes and recovers every model when the active set fits', () => {
     const catalogue: ModelSpec[] = Array.from({ length: 300 }, () => ({ tiers: [] }));
-    const tier = { mesh: { vertices: new Uint8Array(48), index: new Uint32Array([0, 1, 2]) }, until: 20 };
+    const tier = { mesh: { vertices: new Uint8Array(48), index: new Uint16Array([0, 1, 2]) }, until: 20 };
     let slots = new Map<number, number>();
     for (const from of [0, 44, 0, 44]) {
         catalogue.forEach((spec, id) => {

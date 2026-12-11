@@ -19,7 +19,7 @@ model keeps, whoever makes it.
 - Models use z up, with ground at the origin. Trees and small objects are one model unit tall.
   Plants keep the scale of their tallest season. Animals measure one unit to their standing withers.
 - "Coded" means the meshopt codec of the `meshoptimizer` package: `encodeVertexBuffer` with a stride
-  of 16 bytes, and `encodeIndexSequence` with 4-byte indices, which keeps the order of the indices.
+  of 16 bytes, and `encodeIndexSequence` with 2-byte indices, which keeps the order of the indices.
 
 ## 1. Files and the manifest
 

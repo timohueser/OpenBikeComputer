@@ -8,6 +8,8 @@ export function plannerTier(): Tier {
 }
 
 export interface Budget {
+    /** Pixel area of the interactive canvas at most. A still has its own output size. */
+    outputPixels: number;
     /** The frames per second that the engine draws while the view moves. */
     frameRate: number;
     /** The share of the terrain's page pools, 0 to 1, after the feature masks take theirs. */
@@ -48,19 +50,31 @@ export interface Budget {
 
 export const MiB = 2 ** 20;
 
+/** Cap the pixel ratio along both axes together. CSS coordinates for controls and picks stay unchanged. */
+export function canvasSize(width: number, height: number, dpr: number, budget: Budget): [number, number] {
+    const ratio = Math.min(dpr, 2), pixels = budget.outputPixels;
+    const w = Math.max(1, Math.round(width * ratio)), h = Math.max(1, Math.round(height * ratio));
+    if (w * h <= pixels) return [w, h];
+    const scale = Math.sqrt(pixels / (w * h));
+    return [Math.max(1, Math.floor(w * scale)), Math.max(1, Math.floor(h * scale))];
+}
+
 /**
+ * The output caps preserve flight.mjs's desktop frame and an iPhone 13's 390 × 844 CSS pixels at the 2× limit.
  * The desktop's canopy loads are the 3 × 3 tiles about the eye at once. An iPhone 13 does not load a view with more
  * than 64 ground pages. The phone's least and most range are equal: its range does not follow the render size
  * (`bestRange` of terrain.ts), and no quality step lowers it.
  */
 export const BUDGETS: Record<Tier, Budget> = {
     desktop: {
+        outputPixels: 2560 * 1600,
         frameRate: 60, terrainShare: 1, groundPages: 192, loads: { terrain: 6, ground: 4, houses: 6, stamps: 8, canopy: 9, models: 6 },
         caps: { groundDecode: 96, stamp: 48, house: 32, planHeap: 55, nodes: 64, debugRecords: 32, terrainBodies: 64, featureBodies: 32, groundBodies: 16 },
         planWorkers: 2, stampWorkers: 3, strokeTiles: 16, recordsMb: 64,
         lod: { least: 4.6, most: 8, morph: 0.3 },
     },
     phone: {
+        outputPixels: 780 * 1688,
         frameRate: 30, terrainShare: 0.5, groundPages: 64, loads: { terrain: 3, ground: 2, houses: 3, stamps: 4, canopy: 5, models: 3 },
         caps: { groundDecode: 16, stamp: 24, house: 16, planHeap: 40, nodes: 24, debugRecords: 16, terrainBodies: 16, featureBodies: 8, groundBodies: 2 },
         planWorkers: 1, stampWorkers: 1, strokeTiles: 4, recordsMb: 34,

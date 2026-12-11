@@ -214,7 +214,7 @@ fn plant(c: u32, cell: vec2i, f: FieldRows, index: vec2i, at: vec2i, thin: f32, 
     if (t.z < 0) {
         return;
     }
-    let ground = textureLoad(cells, t.xy, t.z, 0);
+    let ground = cell_codes(t.xy, t.z);
     if (ground.r != crop.material || ground.b >= arrayLength(&data.models)) {
         return;
     }

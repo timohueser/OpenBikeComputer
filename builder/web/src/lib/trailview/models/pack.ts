@@ -30,7 +30,7 @@ export function pack(tiers: FloatMesh[], crown?: number): Packed {
     return { tiers: tiers.map(mesh => packMesh(mesh, extent)), shape };
 }
 
-const packMesh = (mesh: FloatMesh, extent: number): Mesh => ({ vertices: quantize(mesh, extent), index: Uint32Array.from(mesh.index) });
+const packMesh = (mesh: FloatMesh, extent: number): Mesh => ({ vertices: quantize(mesh, extent), index: Uint16Array.from(mesh.index) });
 
 /** A model file of models: the layout of specs/trailview-models.md. */
 export async function encodeModels(models: Packed[]): Promise<Uint8Array<ArrayBuffer>> {
@@ -50,7 +50,7 @@ export async function encodeModels(models: Packed[]): Promise<Uint8Array<ArrayBu
             u32(index.length);
         }
         shape.outlines.forEach(f32);
-        for (const { vertices, index } of meshes) blobs.push(MeshoptEncoder.encodeVertexBuffer(vertices, vertices.length / 16, 16), MeshoptEncoder.encodeIndexSequence(new Uint8Array(index.buffer, index.byteOffset, index.byteLength), index.length, 4));
+        for (const { vertices, index } of meshes) blobs.push(MeshoptEncoder.encodeVertexBuffer(vertices, vertices.length / 16, 16), MeshoptEncoder.encodeIndexSequence(new Uint8Array(index.buffer, index.byteOffset, index.byteLength), index.length, 2));
     }
     const head = words.length * 4, size = blobs.reduce((sum, blob) => sum + 4 + Math.ceil(blob.length / 4) * 4, head);
     const out = new Uint8Array(size), view = new DataView(out.buffer);

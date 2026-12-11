@@ -297,7 +297,7 @@ fn tree(cell: vec2i, r: u32, ground_near: f32, slope: f32) {
         return;
     }
     let whole = held.t.whole + vec2i(held.t.part >= vec2f(0.5));
-    let found = textureLoad(cells, in_page(held.page, whole & vec2i(255)), page_layer(held.page), 0);
+    let found = cell_codes(in_page(held.page, whole & vec2i(255)), page_layer(held.page));
     let region = found.b;
     if (region >= data.choices[0] || (holds(forest.planted, found.r) && held.level == look.codes.x)) {
         return;
