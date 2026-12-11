@@ -20,6 +20,6 @@
   "hazeKm": 50,
   "turf_deg": 60,
   "lithology": { "basalt-lava": { "colour": "#6b6656" } },
-  "patches": { "scrub": { "on": ["#rough"], "colour": "#48532e", "share": 0.3, "size_m": 3, "form": "dots" } }
+  "patches": { "scrub": { "on": ["#rough"], "colour": "#48532e", "share": 0.3, "form": "tint" } }
  }
 }

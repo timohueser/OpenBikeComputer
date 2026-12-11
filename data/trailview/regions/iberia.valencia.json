@@ -28,7 +28,7 @@
   },
   "snap": 0.4,
   "roads": ["#8a8680", "#a19c92", "#cdbf9f", "#c2ad88", "#a9a070", "#c7b591"],
-  "patches": { "scrub": { "on": ["#rough", "arable"], "colour": "#525a36", "share": 0.5, "size_m": 3, "form": "dots" } },
+  "patches": { "scrub": { "on": ["#rough", "arable"], "colour": "#525a36", "share": 0.5, "form": "tint" } },
   "hazeKm": 80,
   "outcrops": 0.3,
   "rock": "#cdb28a",

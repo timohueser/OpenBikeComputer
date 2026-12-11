@@ -55,14 +55,14 @@ export interface Look {
 
 /**
  * A colour over a share of the ground of the materials that `on` names: blotches about `size_m` and
- * 5.75 × `size_m` across, or dots of bushes `size_m` across.
+ * 5.75 × `size_m` across, or an even tint, which has no size.
  */
 export interface Patch {
     on: string[];
     colour: string | Partial<Record<Season, string>>;
     share: number;
-    size_m: number;
-    form: 'blotches' | 'dots';
+    size_m?: number;
+    form: 'blotches' | 'tint';
 }
 
 export interface Region {

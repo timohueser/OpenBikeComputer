@@ -66,7 +66,7 @@ describe('the rules of the ground', () => {
         expect(turf(region.look)[3]).toBe(0);
     });
 
-    it('draws the dots before the blotches, whatever order the keys of rules.json have', () => {
+    it('draws the tints before the blotches, whatever order the keys of rules.json have', () => {
         // rules.json sorts its keys (encoded of tools/trailview/rules.py), so fjell's heather comes before its scrub.
         const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted)
             : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted((v as Record<string, unknown>)[k])])) : v);
@@ -75,20 +75,20 @@ describe('the rules of the ground', () => {
         const rules = rulesOf(sorted({ format: 3, materials: read('materials.json'), ids: [['fjell', '*'], ['world', '*']], regions }) as Parameters<typeof rulesOf>[0]);
         expect(Object.keys(rules.regions[0].look.patches ?? {})).toEqual(['heather', 'scrub']);
         const SLOT = slots(rules.vocabulary), data = packRulesOn(rules.regions, rules.vocabulary, 226);
-        expect(Array.from(data.subarray(4 * SLOT.shapes, 4 * SLOT.shapes + 4))).toEqual([1.5, 1, 4, 0]);
+        expect(Array.from(data.subarray(4 * SLOT.shapes, 4 * SLOT.shapes + 4))).toEqual([1, 1, 4, 0]);
     });
 
     it('lays the patches of a region over the materials that they name', () => {
         const SLOT = slots(vocabulary), patches: Region['look']['patches'] = {
             gone: null,
-            scrub: { on: ['#rough'], colour: '#8a5a30', share: 0.2, size_m: 1.5, form: 'dots' },
+            scrub: { on: ['#rough'], colour: '#8a5a30', share: 0.2, form: 'tint' },
             heather: { on: ['#moor'], colour: { summer: '#6a5232' }, share: 0.3, size_m: 4, form: 'blotches' },
         };
         const data = packRulesOn([{ ...region, look: { ...region.look, patches } }], vocabulary, 226), slot = (i: number) => Array.from(data.subarray(4 * i, 4 * i + 4));
         // Per material: its cover, the patches over it as bits, rocky, rough.
         expect([0, 1, 2].map(i => slot(SLOT.kinds + i))).toEqual([[2, 1, 0, 1], [2, 3, 0, 1], [2, 0, 0, 0]]);
         expect(slot(SLOT.patches + 1)).toEqual([...linear('#6a5232').map(c => Math.fround(c)), Math.fround(0.3)]);
-        expect(slot(SLOT.shapes)).toEqual([1.5, 1, 4, 0]);
+        expect(slot(SLOT.shapes)).toEqual([1, 1, 4, 0]);
     });
 
     it("gives each material its clumps and stones, the region's where it names them", () => {
