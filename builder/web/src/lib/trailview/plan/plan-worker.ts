@@ -199,25 +199,14 @@ function meshCell({ id, cell, rims }: Extract<PlanRequest, { type: 'mesh' }>): v
     if (!input) return post({ id, ok: true, gone: true } satisfies Meshed);
     const start = performance.now();
     try {
-        // A first mesh of an input always gives its bytes.
-        const mesh = withStoreys(input.mesh(rims)!, input);
+        // A near mesh hides the fallback, so a failed storey must reject the entire mesh.
+        const mesh = meshBytes(input.mesh(rims)!, input.storeys());
         post({ id, ok: true, mesh, ms: performance.now() - start } satisfies Meshed, [mesh]);
     } catch (error) {
         failed(id, error);
     } finally {
         input.free();
         kept.delete(name);
-    }
-}
-
-/** A cell's mesh bytes with its storeys' (`meshBytes`). A storey mesh that the crate refuses draws none. */
-function withStoreys(mesh: Uint8Array, input: MeshInput): ArrayBuffer {
-    try {
-        return meshBytes(mesh, input.storeys());
-    } catch (error) {
-        if (trapped(error)) throw error;
-        console.warn(`Ground plan storeys: ${message(error)}`);
-        return meshBytes(mesh);
     }
 }
 

@@ -1,5 +1,6 @@
 // The entry of the engine's chunk: only `loadTrailView()` imports it.
 import { TrailView } from '../trailview/engine';
+import { plannerTier } from '../trailview/budget';
 import type { Pointer } from '../trailview/frame/controls';
 import { Gpu } from '../trailview/gpu/device';
 import { scaleOf } from '../trailview/resolve/targets';
@@ -49,14 +50,19 @@ export function onTrailViewOpen(listener: () => void): () => void {
  * window is open (`trailViewOpen`) until `closed` aborts. `pointer` gets the clicks and moves on the canvas.
  */
 export async function startTrailView(canvas: HTMLCanvasElement, config: PlannerConfig, view: View, near: Near | undefined, closed: AbortSignal, pointer: Pointer = {}): Promise<TrailView | undefined> {
+    closed.throwIfAborted();
     setWindowOpen(true);
     closed.addEventListener('abort', () => setWindowOpen(false), { once: true });
     // The first view cannot reject: a throw after the start would leave a running engine that no caller holds.
-    const first = near && firstView(config, [view.lon, view.lat], near).catch((error: unknown) => void console.info('TrailView first view falls back to the drop:', error));
+    const first = near && firstView(config, [view.lon, view.lat], near, closed).catch((error: unknown) => {
+        if (!closed.aborted) console.info('TrailView first view falls back to the drop:', error);
+    });
     const gpu = await requestGpu();
+    closed.throwIfAborted();
     if (!gpu) return undefined;
-    const engine = await TrailView.start(canvas, gpu, config, view, scaleOf(''), pointer);
+    const engine = await TrailView.start(canvas, gpu, config, view, scaleOf(''), { ...pointer, tier: plannerTier(), signal: closed });
     const moved = await first;
+    closed.throwIfAborted();
     if (moved) engine.view = { ...engine.view, ...moved };
     return engine;
 }

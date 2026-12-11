@@ -45,7 +45,10 @@ fn stand(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     let bits = p.model_turn_tint;
-    let model = bits & 0xffffu;
+    let model = model_slot(bits & 0xffffu);
+    if (model == NO_SLOT) {
+        return;
+    }
     let height = unpack2x16float(p.height).x;
     let yaw = f32((bits >> 16u) & 255u) / 256.0 * 6.2831853;
     let snow = select(0.0, snow_at(s), models[model].crown >= 0.0);

@@ -110,7 +110,7 @@ const firstFrames = (gpu: Gpu) => Promise.all(first.map(make => gpu.once(make)))
 const REST_WAIT_MS = 5000;
 
 /** The options of `TrailView.start`. */
-interface StartOptions extends Pointer { finest?: number; tier?: Tier; size?: [number, number] }
+interface StartOptions extends Pointer { finest?: number; tier?: Tier; size?: [number, number]; signal?: AbortSignal }
 
 /** Where the eye stands: a height, and whether it lies in a tunnel. */
 interface Feet { z: number; tunnel: boolean; floor: boolean }
@@ -248,17 +248,31 @@ export class TrailView {
      * in place of the element's size on the screen. `onclick` and `onhover` get a click and a move with no button on the canvas, in CSS pixels (`Pointer`).
      * All but the attach run while `gpu` comes: the frames before it ask for the view's records and stamps.
      */
-    static async start(canvas: HTMLCanvasElement, gpu: Gpu | Promise<Gpu>, config: PlannerConfig, view: View, scale: number, { finest = FINEST, tier = 'desktop', size, onclick, onhover }: StartOptions = {}): Promise<TrailView> {
-        const budget = BUDGETS[tier], stop = new AbortController(), tiles = eyeTiles(config, [view.lon, view.lat], budget.caps, stop.signal);
-        const ground = await GroundSource.open(config, budget.caps, stop.signal).catch(error => void console.warn(`TrailView draws no ground: ${error instanceof Error ? error.message : error}`));
+    static async start(canvas: HTMLCanvasElement, gpu: Gpu | Promise<Gpu>, config: PlannerConfig, view: View, scale: number, { finest = FINEST, tier = 'desktop', size, onclick, onhover, signal }: StartOptions = {}): Promise<TrailView> {
+        signal?.throwIfAborted();
+        const budget = BUDGETS[tier], stop = new AbortController();
+        signal?.addEventListener('abort', () => stop.abort(), { signal: stop.signal });
+        const tiles = eyeTiles(config, [view.lon, view.lat], budget.caps, stop.signal);
+        const ground = await GroundSource.open(config, budget.caps, stop.signal).catch(error => {
+            if (!stop.signal.aborted) console.warn(`TrailView draws no ground: ${error instanceof Error ? error.message : error}`);
+        });
+        stop.signal.throwIfAborted();
         const engine = new TrailView(canvas, config, view, ground ?? undefined, tiles, stop, scale, finest, budget, { onclick, onhover }, size);
         engine.request();
         // No caller holds an engine whose start fails, so it ends itself: its workers and listeners run already.
-        await Promise.resolve(gpu).then(device => engine.attach(device)).catch(error => {
+        try {
+            const device = await gpu;
+            stop.signal.throwIfAborted();
+            await engine.attach(device);
+            // End loads immediately, but only release the scope once the first pipelines have finished attaching.
+            stop.signal.throwIfAborted();
+            stop.signal.addEventListener('abort', () => engine.destroy(), { once: true });
+            await Promise.race([tiles.arrived, new Promise(resolve => setTimeout(resolve, EYE_WAIT_MS))]);
+            stop.signal.throwIfAborted();
+        } catch (error) {
             engine.destroy();
             throw error;
-        });
-        await Promise.race([tiles.arrived, new Promise(resolve => setTimeout(resolve, EYE_WAIT_MS))]);
+        }
         engine.starting = false;
         engine.request();
         return engine;

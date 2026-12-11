@@ -18,7 +18,7 @@ function bridge(): void {
     ready = true;
 }
 
-/** The part records of each tile as the bridge's JSON holds them, made once; null for a tile without an end. */
+/** The part records of each tile as the bridge's JSON holds them, made once; null for a tile without part records. */
 const records = new WeakMap<Feature[], string | null>();
 
 function recordsOf(list: Feature[], tile: Node): string | null {
@@ -32,7 +32,7 @@ function recordsOf(list: Feature[], tile: Node): string | null {
             else chords.push({ a: [...worldPoint(tile, xy, 0), z[0]], b: [...worldPoint(tile, xy, 1), z[1]], tags, ...lanePaint(tags) });
         }
     }
-    known = ends.length ? `"ends":${JSON.stringify(ends)},"chords":${JSON.stringify(chords)}` : null;
+    known = ends.length || chords.length ? `"ends":${JSON.stringify(ends)},"chords":${JSON.stringify(chords)}` : null;
     records.set(list, known);
     return known;
 }
@@ -49,8 +49,8 @@ const squareOf = ({ level, x, y }: Node) => [x, y, x + 1, y + 1].map(v => v * 2 
 
 /**
  * The input of the bridge for `node` of its feature tile: the node's square and the tile's part records in world
- * units, each chord with the surface code and the lines of a way of each lane's class and surface; null for a tile without a
- * `tunnel-end`, which has no part.
+ * units, each chord with the surface code and the lines of a way of each lane's class and surface; null for a tile
+ * without part records.
  */
 export function partInput(list: Feature[], tile: Node, node: Node): string | null {
     const parts = recordsOf(list, tile);
@@ -65,12 +65,12 @@ export function partMeshes(input: string): StructureMesh | null {
     return out.length > 1 ? { vertices: out.slice(1, 1 + n).buffer, indices: out.slice(1 + n) } : null;
 }
 
-/** The volumes of each tile's built parts, as `volumes` of the bridge gives them, made once; null for a tile without an end. */
+/** The volumes of each tile's built parts, as `volumes` of the bridge gives them, made once; null for a tile without part records. */
 const tileVolumes = new WeakMap<Feature[], Float64Array | null>();
 
 /**
  * The boxes (`BOX` of obc-trailview-parts, `BOX` words each) and the floor segments (`FLOOR` words) of the parts near the square
- * of `node`, from the volumes of its feature tile; null for a tile without an end.
+ * of `node`, from the volumes of its feature tile; null for a tile without part records.
  */
 export function partVolumes(list: Feature[], tile: Node, node: Node): { boxes: Float64Array<ArrayBuffer>; floors: Float64Array<ArrayBuffer> } | null {
     bridge();

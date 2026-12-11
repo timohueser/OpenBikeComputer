@@ -22,7 +22,7 @@ import { CELL_LEVEL, cellOf, MODEL_ROW, nearCells, Records, type RecordsStats } 
 import { strokePipelines, Strokes, type StrokeJob } from './strokes';
 import { CELLS_BYTES, COARSEST_MESH, meshCells, Pieces, stampNodes, type PiecesStats } from '../plan/pieces';
 import { Structures } from '../structures/structures';
-import { BOX, BOX_GPU } from '../structures/node';
+import { BOX } from '../structures/node';
 
 /**
  * GPU memory for pages: the stored and the synthesized budgets of the desktop, in MiB. The feature masks
@@ -283,7 +283,7 @@ export class Terrain {
         this.plan = new Plan(features, (z, x, y) => this.pages.body(z, x, y), this.bounds, changed, stop, budget);
         this.water = new Water(this.stamps);
         this.structures = new Structures(this.stamps);
-        const pieces = this.pieces = new Pieces(node => this.stamps.get(node), (x, y) => this.structures.holds(x, y));
+        const pieces = this.pieces = new Pieces(node => this.stamps.get(node));
         const records = this.records = new Records(features, (z, x, y) => this.pages.body(z, x, y), changed, stop, mesh => pieces.add(mesh.node, mesh.bytes, mesh.block, mesh.mouths), node => pieces.remove(node), cache && { release: cache.release, version: cache.plan }, budget);
         // A near page waits for its cell's records. A page of the level that the meshes draw over also waits for its cell's mesh
         // to hold its heights: until then the coarser page draws, never the far look up close.
@@ -486,7 +486,7 @@ export class Terrain {
             probeGroup: group(L.probe, [{ buffer: r.points }, { buffer: r.probed }]),
             eyeGroup: device.createBindGroup({ layout: L.eye, entries: [{ binding: 2, resource: { buffer: frameUniform } }] }),
         };
-        this.piecesAttached = this.pieces.attach(gpu, frameUniform, r.cells, model, r.profiles, first);
+        this.piecesAttached = this.pieces.attach(gpu, frameUniform, r.cells, r.holes, model, r.profiles, first);
         // `attachParts` reports a failure.
         this.piecesAttached.catch(() => {});
     }
@@ -1342,25 +1342,37 @@ function auditPipelines(gpu: Gpu): Promise<GPUComputePipeline[]> {
 }
 
 /**
- * The boxes as `holes` of terrain.wgsl reads them, about the anchor; each box once (by its start and its way in),
- * MAX_HOLES at most, the nearest to the anchor first. A box whose start is not `drawn` is left
- * out: without its bore and facade the ground stays closed.
+ * The frame's cuts, nearest head first. A head opens only when its mesh draws and all its boxes fit.
+ * Several nodes can carry the same box, identified within a head by its start and way in.
  */
-function holes(lists: Float64Array[], anchor: Anchor, drawn: (x: number, y: number) => boolean): Float32Array<ArrayBuffer> {
-    const most = MAX_HOLES, out = new Float32Array(4 * (1 + 4 * most)), seen = new Set<string>();
-    const boxes = lists.flatMap(list => Array.from({ length: list.length / BOX }, (_, k) => list.subarray(BOX * k, BOX * (k + 1))));
-    const away = (box: Float64Array) => (box[0] - anchor.whole[0]) ** 2 + (box[1] - anchor.whole[1]) ** 2;
-    boxes.sort((a, b) => away(a) - away(b));
+export function holes(lists: Float64Array[], anchor: Anchor, drawn: (x: number, y: number) => boolean): Float32Array<ArrayBuffer> {
+    if (!lists.length) return new Float32Array(4);
+    const heads = new Map<string, { x: number; y: number; away: number; boxes: Float64Array[] }>();
+    for (const list of lists) {
+        for (let k = 0; k < list.length; k += BOX) {
+            const x = list[k + 14], y = list[k + 15], key = `${x},${y}`;
+            let head = heads.get(key);
+            if (!head) {
+                head = { x, y, away: (x - anchor.whole[0]) ** 2 + (y - anchor.whole[1]) ** 2, boxes: [] };
+                heads.set(key, head);
+            }
+            if (!head.boxes.some(b => b[0] === list[k] && b[1] === list[k + 1] && b[2] === list[k + 2] && b[3] === list[k + 3])) head.boxes.push(list.subarray(k, k + BOX));
+        }
+    }
+    const out = new Float32Array(4 + BOX * MAX_HOLES);
     let n = 0;
-    for (const box of boxes) {
-        if (n === most) break;
-        const name = `${box[0]},${box[1]},${box[2]},${box[3]}`;
-        if (seen.has(name) || !drawn(box[0], box[1])) continue;
-        seen.add(name);
-        out.set([box[0] - anchor.whole[0], box[1] - anchor.whole[1], ...box.subarray(2)], 4 + BOX_GPU * n++);
+    for (const { x, y, boxes } of [...heads.values()].sort((a, b) => a.away - b.away || a.x - b.x || a.y - b.y)) {
+        if (n === MAX_HOLES) break;
+        if (n + boxes.length > MAX_HOLES || !drawn(x, y)) continue;
+        for (const box of boxes) {
+            const at = 4 + BOX * n++;
+            out[at] = box[0] - anchor.whole[0];
+            out[at + 1] = box[1] - anchor.whole[1];
+            out.set(box.subarray(2, 14), at + 2);
+        }
     }
     out[0] = n;
-    return out;
+    return out.subarray(0, 4 + BOX * n);
 }
 
 /** Where a page lies: one of 8 × 8 tiles of a layer, as `in_layer` in drawn-height.wgsl has it. */

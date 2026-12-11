@@ -56,11 +56,14 @@ def mode(children, no_data=None):
     for (dx, dy), child in children.items():
         if child is not None:
             mosaic[dy * TILE:(dy + 1) * TILE, dx * TILE:(dx + 1) * TILE] = child
-    four = np.stack([mosaic[0::2, 0::2], mosaic[0::2, 1::2], mosaic[1::2, 0::2], mosaic[1::2, 1::2]])
-    counts = (four[:, None] == four[None, :]).sum(axis=1)
-    if no_data is not None:
-        counts[four == no_data] = 0
-    return np.take_along_axis(four, counts.argmax(axis=0)[None], axis=0)[0]
+    a, b, c, d = (mosaic[y::2, x::2] for y in (0, 1) for x in (0, 1))
+    # Among four samples the first repeated valid code wins, or the first valid if none repeat.
+    first = a if no_data is None else np.where(a != no_data, a, np.where(b != no_data, b, np.where(c != no_data, c, d)))
+    for code, repeated in ((c, c == d), (b, (b == c) | (b == d)), (a, (a == b) | (a == c) | (a == d))):
+        if no_data is not None:
+            repeated &= code != no_data
+        first = np.where(repeated, code, first)
+    return first
 
 
 def lossless(texels):
@@ -80,7 +83,7 @@ def lossless(texels):
 _job = None
 
 
-def _chunk(x, y):
+def _chunk(tile):
     """The encoded tiles of the chunk tile x/y and below it, and its texels, in a worker process."""
     job, found = _job, {}
 
@@ -94,7 +97,8 @@ def _chunk(x, y):
         keep(found, job, z, x, y, texels)
         return texels
 
-    return found, below(job["chunk"], x, y)
+    root = below(job["chunk"], *tile)
+    return found, root if job["bottom"] < job["chunk"] else None
 
 
 def intersects(bounds, z, x, y):
@@ -117,7 +121,6 @@ def pyramid(bounds, zooms, bake, parent, encode, output, metadata, workers=None)
     children {(dx, dy): texels or None}; `encode(texels)` the archives' bytes {name: (tile type,
     bytes)}, without an archive where the tile has no data. The tiles below each tile of the first zoom,
     or of CHUNK_ZOOM when the first zoom is 0, bake in a worker of `step_pool.pool`."""
-    from concurrent.futures import as_completed
     from pmtiles.tile import Compression, tileid_to_zxy
     from pmtiles.writer import Writer
 
@@ -128,39 +131,46 @@ def pyramid(bounds, zooms, bake, parent, encode, output, metadata, workers=None)
     output.mkdir(parents=True, exist_ok=True)
     # The encoded tiles wait in this file, and each archive takes them in tile order, so its bytes do not
     # depend on which chunk ends first.
-    found, texels, spill = {}, {}, tempfile.TemporaryFile(dir=output, prefix=".tiles-")
+    found, spill = {}, tempfile.TemporaryFile(dir=output, prefix=".tiles-")
 
     def store(tiles):
         for key, (tile_type, data) in tiles.items():
             found[key] = (tile_type, spill.tell(), len(data))
             spill.write(data)
 
+    # Submit in the same depth-first order as the reduction. Each parent consumes its four
+    # children as they arrive, so only a path to the root and the pool's lookahead stay live.
+    def chunks(z, x, y):
+        if not intersects(bounds, z, x, y):
+            return
+        if z == chunk:
+            yield x, y
+        else:
+            for dx in (0, 1):
+                for dy in (0, 1):
+                    yield from chunks(z + 1, 2 * x + dx, 2 * y + dy)
+
+    def above(z, x, y):
+        if not intersects(bounds, z, x, y):
+            return None
+        if z == chunk:
+            tiles, body = next(results)
+        else:
+            body = parent({(dx, dy): above(z + 1, 2 * x + dx, 2 * y + dy) for dx in (0, 1) for dy in (0, 1)})
+            tiles = {}
+            keep(tiles, _job, z, x, y, body)
+        store(tiles)
+        return body
+
     with spill:
         try:
-            pool = step_pool.pool(workers)
-            try:
-                futures = {pool.submit(_chunk, x, y): (x, y) for x, y in covered(bounds, chunk) if intersects(bounds, chunk, x, y)}
-                for done in as_completed(futures):
-                    tiles, body = done.result()
-                    store(tiles)
-                    if bottom < chunk:
-                        texels[futures[done]] = body
-            finally:
-                pool.shutdown(cancel_futures=True)
-
-            def above(z, x, y):
-                if z == chunk:
-                    return texels.pop((x, y), None)
-                if not intersects(bounds, z, x, y):
-                    return None
-                body = parent({(dx, dy): above(z + 1, 2 * x + dx, 2 * y + dy) for dx in (0, 1) for dy in (0, 1)})
-                tiles = {}
-                keep(tiles, _job, z, x, y, body)
-                store(tiles)
-                return body
-
-            if bottom < chunk:
-                above(0, 0, 0)
+            with step_pool.pool(workers) as pool:
+                results = pool.map(_chunk, chunks(0, 0, 0), buffersize=2 * step_pool.largest)
+                if bottom < chunk:
+                    above(0, 0, 0)
+                else:
+                    for tiles, _ in results:
+                        store(tiles)
         finally:
             _job = None
         e7 = lambda value: round(value * 1e7)

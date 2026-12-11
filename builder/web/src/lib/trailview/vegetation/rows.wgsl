@@ -228,7 +228,10 @@ fn plant(c: u32, cell: vec2i, f: FieldRows, index: vec2i, at: vec2i, thin: f32, 
     if (model == NO_MODEL) {
         return;
     }
-    model += mix_bits3(at.x, at.y, 2u) % max(word >> 18u, 1u);
+    model = model_slot(model + mix_bits3(at.x, at.y, 2u) % max(word >> 18u, 1u));
+    if (model == NO_SLOT) {
+        return;
+    }
     let m = models[model];
     if (crown_off(s, m.spread * height)) {
         return;

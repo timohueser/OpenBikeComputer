@@ -400,8 +400,7 @@ struct Piece {
 
 @group(0) @binding(1) var<storage, read> piece: array<u32>;
 @group(0) @binding(2) var<uniform> params: Piece;
-// The boxes of the tunnels' portals and parts that the cell meets (pieces.ts): x the count; then per box its words, as
-// portal-box.wgsl reads them, but the middle of its start in world units from the cell's origin.
+// The terrain's portal boxes, relative to the anchor. The first word gives the count.
 @group(0) @binding(4) var<storage, read> boxes: array<vec4f>;
 
 // As NO_LABEL of corners.wgsl: the plain terrain.
@@ -757,14 +756,10 @@ fn storey_caster(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f 
     return select(vec4f(0.0, 0.0, 2.0, 1.0), frame.view_proj * vec4f(corner_point(PieceVertex(u, lod_space(u), storey_height(k))), 1.0), all);
 }
 
-// Whether a point `u` units about the anchor at height `h` lies in a box of the cell, as the terrain's fragment tests
-// its boxes. A pixel of a piece's tail, which draws with CUT, drops there (`corridor_dropped`): the drawn point itself
-// is tested, at the heights of the drawn corners, so no ground of the mesh shows in a tunnel's room.
+// Only a tail tests its drawn point against the portal boxes, at the height of the drawn corners.
 fn in_box(u: vec2f, h: f32) -> bool {
-    let origin = vec2f(params.origin - surface.anchor);
     for (var i = 0u; i < u32(boxes[0].x); i++) {
-        let a = boxes[1u + 4u * i];
-        if (box_holds(vec4f(a.xy + origin, a.zw), boxes[2u + 4u * i], boxes[3u + 4u * i], boxes[4u + 4u * i], u, h)) {
+        if (box_holds(boxes[1u + 4u * i], boxes[2u + 4u * i], boxes[3u + 4u * i], boxes[4u + 4u * i], u, h)) {
             return true;
         }
     }

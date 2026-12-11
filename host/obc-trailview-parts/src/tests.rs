@@ -153,6 +153,7 @@ fn boxes_fit(name: &str, ends: &[End], chords: &[Chord]) -> (usize, usize) {
     let (mut room, mut solid) = (0, 0);
     for e in (0..net.holes.len()).filter(|&e| net.built_end(e)) {
         let list = boxes::boxes(&net, e);
+        assert!(list.iter().all(|b| b[14..] == ends[net.holes[e].record].at));
         let small: Vec<[f64; BOX]> = list.iter().map(|b| shrunk(b, MARGIN_M)).collect();
         let held = |boxes: &[[f64; BOX]], p: [f64; 3]| {
             boxes.iter().map(|b| outside(b, p)).fold(f64::INFINITY, f64::min) <= tol

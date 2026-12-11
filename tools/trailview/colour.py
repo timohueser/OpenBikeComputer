@@ -232,24 +232,36 @@ def quarters(prepared, z, x, y):
     return {q: t[rows, cols].repeat(1 << levels, axis=0).repeat(1 << levels, axis=1) for q, t in clean.items()}
 
 
+_LINEAR = (np.arange(256, dtype=np.float64) / 255.0) ** 2.2
+
+
 def average(children):
     """A coarser tile of the four quarters (4, H, W, 4) from its children: each texel the mean colour, in
     linear light, of the children that looked, without the black that `snow_free` leaves where no quarter
     was free of snow, and the mean NDVI of those that measured one; SNOW_MARK where more of them saw snow
     than measured."""
-    mosaic = np.zeros((4, 2 * tiles.TILE, 2 * tiles.TILE, 4), np.uint8)
+    out = np.zeros((4, tiles.TILE, tiles.TILE, 4), np.uint8)
+    half = tiles.TILE // 2
     for (dx, dy), child in children.items():
-        if child is not None:
-            mosaic[:, dy * tiles.TILE:(dy + 1) * tiles.TILE, dx * tiles.TILE:(dx + 1) * tiles.TILE] = child
-    four = np.stack([mosaic[:, 0::2, 0::2], mosaic[:, 0::2, 1::2], mosaic[:, 1::2, 0::2], mosaic[:, 1::2, 1::2]])
-    a = four[..., 3].astype(np.float32)
-    looked, measured = a > 0, a > SNOW_MARK
-    n, m = looked.sum(axis=0), measured.sum(axis=0)
-    coloured = looked & ~((a == SNOW_MARK) & (four[..., :3].max(axis=-1) == 0))
-    linear = ((four[..., :3] / 255.0) ** 2.2 * coloured[..., None]).sum(axis=0) / np.maximum(coloured.sum(axis=0), 1)[..., None]
-    code = np.round((a * measured).sum(axis=0) / np.maximum(m, 1))
-    alpha = np.where(n == 0, 0, np.where(n - m > m, SNOW_MARK, code))
-    return np.concatenate([np.round(255.0 * linear ** (1 / 2.2)), alpha[..., None]], axis=-1).astype(np.uint8)
+        if child is None:
+            continue
+        quadrant = out[:, dy * half:(dy + 1) * half, dx * half:(dx + 1) * half]
+        snow, measured, coloured = np.zeros((3, 4, half, half), np.uint8)
+        codes = np.zeros_like(snow, dtype=np.uint16)
+        linear = np.zeros((*snow.shape, 3), np.float64)
+        for y in (0, 1):
+            for x in (0, 1):
+                samples = child[:, y::2, x::2]
+                a, rgb = samples[..., 3], samples[..., :3]
+                valid = (a > 0) & ~((a == SNOW_MARK) & (rgb.max(axis=-1) == 0))
+                snow += a == SNOW_MARK
+                measured += a > SNOW_MARK
+                codes += a * (a > SNOW_MARK)
+                coloured += valid
+                linear += _LINEAR[rgb] * valid[..., None]
+        quadrant[..., 3] = np.where(snow > measured, SNOW_MARK, np.round(codes / np.maximum(measured, 1)))
+        quadrant[..., :3] = np.round(255.0 * (linear / np.maximum(coloured, 1)[..., None]) ** (1 / 2.2))
+    return out
 
 
 def stored_ndvi(alpha):

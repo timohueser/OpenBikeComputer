@@ -110,9 +110,17 @@ pub fn volumes(input_json: &str) -> Result<Vec<f64>, Error> {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn near_volumes(square: &[f64], volumes: &[f64]) -> Result<Vec<f64>, Error> {
     let square = square.try_into().map_err(|_| error("square: not 4 numbers".into()))?;
-    let n = (volumes.first().map(|&n| n as usize).filter(|&n| n < volumes.len()))
-        .ok_or_else(|| error("volumes: not as `volumes` gives them".into()))?;
+    let n = (volumes
+        .first()
+        .filter(|n| **n >= 0.0 && n.fract() == 0.0)
+        .map(|&n| n as usize)
+        .filter(|&n| n < volumes.len()))
+    .ok_or_else(|| error("volumes: not as `volumes` gives them".into()))?;
     let (boxes, floors) = volumes[1..].split_at(n);
+    if !boxes.len().is_multiple_of(obc_trailview_parts::BOX) || !floors.len().is_multiple_of(obc_trailview_parts::FLOOR)
+    {
+        return Err(error("volumes: incomplete box or floor segment".into()));
+    }
     Ok(packed(obc_trailview_parts::near_volumes(square, boxes, floors, Rules::embedded())))
 }
 
