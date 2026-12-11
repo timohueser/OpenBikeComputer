@@ -35,7 +35,7 @@ function unread(source: Source, layer: Body['layer']): string | undefined {
     return format === value ? undefined : `TrailView reads ${layer} ${key} ${value}, not ${format}.`;
 }
 /** An open archive of a layer, which fails where TrailView does not read its format. */
-const opened = (url: string, layer: Body['layer']) => openSource(url).then(source => {
+const opened = (url: string, layer: Body['layer'], stop: AbortSignal) => openSource(url, stop).then(source => {
     const why = unread(source, layer);
     if (why) throw new Error(why);
     return source;
@@ -65,6 +65,10 @@ export class GroundSource {
     /** `caps` of the budget: the bodies kept per archive, so a new device or a page that comes back builds again without a request, and the decoded images of each worker. */
     private constructor(readonly rules: Rules, ground: Source, private readonly urls: Partial<Record<string, string>>, private readonly workers: Worker[], private readonly stop: AbortSignal, private readonly caps: Budget['caps']) {
         this.archives = { ground: { source: ground, tiles: this.kept(ground) } };
+        stop.addEventListener('abort', () => {
+            for (const wait of this.waiting.values()) wait.reject(stop.reason);
+            this.waiting.clear();
+        });
         for (const worker of this.workers) {
             worker.onmessage = ({ data }) => {
                 const wait = this.waiting.get(data.id);
@@ -94,7 +98,7 @@ export class GroundSource {
         if (!config.trailview_rules || !urls[NAMES.ground]) return undefined;
         const opening = OPTIONAL.map(layer => {
             const url = urls[nameOf(layer)];
-            return url ? openSource(url) : undefined;
+            return url ? openSource(url, stop) : undefined;
         });
         // The ruleset, the archives and the workers' scripts load side by side.
         const workers = Array.from({ length: WORKERS }, () => new Worker(new URL('./ground-worker.ts', import.meta.url), { type: 'module' }));
@@ -105,9 +109,10 @@ export class GroundSource {
                     if (!response.ok) throw new Error(`The TrailView rules answered ${response.status}.`);
                     return rulesOf(await response.json());
                 }),
-                opened(urls[NAMES.ground]!, 'ground'),
+                opened(urls[NAMES.ground]!, 'ground', stop),
                 Promise.all(opening.map(open => open?.catch(() => undefined))),
             ]);
+            stop.throwIfAborted();
             const ground = new GroundSource(rules, source, urls, workers, stop, caps);
             // A worker that cannot decode the ground fails it once, not every tile.
             await Promise.all(workers.map(worker => ground.post(worker)));
@@ -174,6 +179,7 @@ export class GroundSource {
 
     /** The answer of a worker to a job, or without one to its first message: its cap and its decode probe. */
     private post(worker: Worker, job?: GroundJob, transfer: ArrayBuffer[] = []): Promise<GroundResult> {
+        this.stop.throwIfAborted();
         const id = this.next++;
         return new Promise((resolve, reject) => {
             this.waiting.set(id, { worker, resolve, reject });
@@ -201,7 +207,7 @@ export class GroundSource {
     private openLayer(layer: Optional, opening?: Promise<Source>): Promise<void> {
         const name = nameOf(layer), url = this.urls[name];
         this.opening.add(layer);
-        return (opening ?? (url ? openSource(url) : Promise.resolve(undefined))).then(source => {
+        return (opening ?? (url ? openSource(url, this.stop) : Promise.resolve(undefined))).then(source => {
             const why = source && unread(source, layer === SNOW ? 'snow' : 'colour');
             if (why) leftOut(name)(why);
             this.archives[layer] = source && !why ? { source, tiles: this.kept(source) } : null;

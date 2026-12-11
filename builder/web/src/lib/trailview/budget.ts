@@ -1,8 +1,11 @@
-/**
- * The device class of a page, chosen once from the address (`tierOf` of view.ts): `tier=phone` chooses `phone`, the tier
- * for the iOS app. Every other page is `desktop`, the planner's TrailView too.
- */
+/** The device class of a view, chosen once. The development page chooses explicitly (`tierOf` of view.ts). */
 export type Tier = 'desktop' | 'phone';
+
+/** Use the smaller pools on touch-first devices and where the browser reports at most 4 GiB of RAM. */
+export function plannerTier(): Tier {
+    const { deviceMemory } = navigator as Navigator & { deviceMemory?: number };
+    return matchMedia('(pointer: coarse)').matches || (deviceMemory !== undefined && deviceMemory <= 4) ? 'phone' : 'desktop';
+}
 
 export interface Budget {
     /** The frames per second that the engine draws while the view moves. */

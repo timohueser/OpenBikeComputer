@@ -166,7 +166,7 @@ export function featureTiles(config: PlannerConfig, stop = new AbortController()
     if (!url) return undefined;
     let source: Promise<Source | undefined> | undefined;
     const open = async () => {
-        const opened = await openSource(url);
+        const opened = await openSource(url, stop);
         // Format 4 is format 5 with no `level`: its words decode alike.
         if (opened.metadata.features_format === FORMAT || opened.metadata.features_format === 4) return opened;
         // Tiles of another format lie at another scale and zoom: drawn, they would be in the wrong place.
@@ -190,7 +190,7 @@ export function bakedNodes(config: PlannerConfig, stop: AbortSignal): ((z: numbe
     const url = (config.layers as Record<string, string | undefined>)['trailview-stamps'];
     if (!url) return undefined;
     const open = async () => {
-        const opened = await openSource(url);
+        const opened = await openSource(url, stop);
         if (opened.metadata.stamp_version === STAMP_VERSION) return opened;
         console.warn(`The TrailView stamp layer has stamp_version ${opened.metadata.stamp_version}, not ${STAMP_VERSION}. The stamp worker makes every node.`);
         return undefined;

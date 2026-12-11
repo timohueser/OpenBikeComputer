@@ -48,12 +48,13 @@ const EARTH_M = 6_378_137;
 const RAD = Math.PI / 180;
 
 /** Where the eye starts and where it looks, from the drop. A failed or slow load leaves the eye at the drop, looking north. */
-export async function firstView(config: PlannerConfig, at: Coordinate, near: Near): Promise<FirstView> {
+export async function firstView(config: PlannerConfig, at: Coordinate, near: Near, closed: AbortSignal): Promise<FirstView> {
     const radius = Math.min(ON_LINE_PX * near.metresPerPx, MAX_SNAP_M);
     const route = routeView(near.route, at, radius);
     if (route) return route;
     const deadline = new Promise<void>(resolve => setTimeout(resolve, DEADLINE_MS));
-    const [features, height] = await Promise.all([settled('roads and houses', dropFeatures(config, at), deadline), settled('terrain', terrainNear(config, at), deadline)]);
+    const [features, height] = await Promise.all([settled('roads and houses', dropFeatures(config, at, closed), deadline), settled('terrain', terrainNear(config, at, closed), deadline)]);
+    closed.throwIfAborted();
     const { eye, along } = features ? place(features, at, radius) : { eye: [0, 0] as Xy, along: undefined };
     const headings = along === undefined ? Array.from({ length: 36 }, (_, i) => i * 10) : [along, (along + 180) % 360];
     return { ...coordinateOf(at, eye), heading: height ? farthest(height, eye, headings) : along ?? 0 };
@@ -188,9 +189,9 @@ function coordinateOf(at: Coordinate, [east, north]: Xy): { lon: number; lat: nu
 }
 
 /** The features of the feature tile under `at`; none when the release has no feature layer. */
-async function dropFeatures(config: PlannerConfig, at: Coordinate): Promise<Feature[]> {
+async function dropFeatures(config: PlannerConfig, at: Coordinate, closed: AbortSignal): Promise<Feature[]> {
     const [x, y] = worldPixel(at, 2 ** FEATURE_ZOOM).map(Math.floor);
-    const body = await featureTiles(config)?.(FEATURE_ZOOM, x, y);
+    const body = await featureTiles(config, closed)?.(FEATURE_ZOOM, x, y);
     if (!body) return [];
     let bytes = new Uint8Array(body);
     // A tile service may hand over the gzip of the archive as it is.
@@ -224,10 +225,10 @@ export function localGeometry(features: Feature[], at: Coordinate): { lines: Xy[
 }
 
 /** The terrain height in metres at a point in metres from `at`, from the zoom 10 tiles within the reach; NaN where unknown. */
-async function terrainNear(config: PlannerConfig, at: Coordinate): Promise<(point: Xy) => number> {
+async function terrainNear(config: PlannerConfig, at: Coordinate, closed: AbortSignal): Promise<(point: Xy) => number> {
     const world = DEM_TILE * 2 ** TERRAIN_ZOOM, [x, y] = worldPixel(at, world), scale = metresPerUnit(at[1], world);
     const reach = (REACH_M + MAX_SNAP_M) / scale / DEM_TILE, tiles = new Map<string, Int16Array | null>();
-    const source = terrainHeights((z, x, y, signal) => fetchTile(config.terrain, z, x, y, signal));
+    const source = terrainHeights((z, x, y, signal) => fetchTile(config.terrain, z, x, y, AbortSignal.any([signal, closed])));
     const loads = [];
     for (let tx = Math.floor(x / DEM_TILE - reach); tx <= Math.floor(x / DEM_TILE + reach); tx++) {
         for (let ty = Math.floor(y / DEM_TILE - reach); ty <= Math.floor(y / DEM_TILE + reach); ty++) {
