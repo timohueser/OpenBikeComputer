@@ -135,6 +135,21 @@ export function marksAt(tree: Tree, zoom: number, [west, south, east, north] = [
     }));
 }
 
+/** The icons of the rows whose centre lies under a disc at `zoom`, each as the key of its mark and its index in it. Such
+ * an icon cannot be read, so the map does not draw it; it shows again from the zoom where it comes clear. */
+export function covered(marks: Mark[], zoom: number): Set<string> {
+    const scale = 512 * 2 ** zoom, at = (mark: Mark) => [tileColumn(mark.lon, 0) * scale, tileRow(mark.lat, 0) * scale];
+    const discs = marks.filter(mark => mark.disc).map(at), under = new Set<string>();
+    for (const mark of discs.length ? marks : []) {
+        if (mark.disc) continue;
+        const [x, y] = at(mark);
+        footprint(false, mark.icons.length).forEach(([dx, dy], index) => {
+            if (discs.some(([cx, cy]) => Math.hypot(x + dx - cx, y + dy - cy) < DISC / 2)) under.add(`${mark.key}/${index}`);
+        });
+    }
+    return under;
+}
+
 /** What a click on the places of one button does at a level: open the place, list the places, or zoom to them. */
 export function opens(places: TilePlace[], level: number): 'place' | 'list' | 'zoom' {
     return places.length === 1 ? 'place' : places.length <= 8 || level >= FIT_LEVEL ? 'list' : 'zoom';

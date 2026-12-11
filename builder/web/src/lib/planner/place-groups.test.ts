@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CELL, DISC, FIRST_LEVEL, LINE, PER_LINE, groupPlaces, marksAt, opens, type Mark, type TilePlace, type Tree } from './place-groups';
+import { CELL, DISC, FIRST_LEVEL, LINE, PER_LINE, covered, groupPlaces, marksAt, opens, type Mark, type TilePlace, type Tree } from './place-groups';
 import { tileColumn, tileRow } from './place-index';
 import { categoryIds, poiKinds, type PlaceCategory } from './poi-kinds';
 
@@ -140,6 +140,18 @@ describe('place marks', () => {
                 for (const icon of mark.icons) expect(icon.places.length && icon.places.every(p => p.category === icon.category)).toBe(true);
             }
         }
+    });
+
+    it('finds the icons of a row whose centre a disc covers, at that zoom only', () => {
+        // A row of water and a restaurant, and a shop 12 px beside the restaurant, the second icon of the row, at zoom 16.
+        const row = marksAt(groupPlaces([place(1, 'drinking_water', 0, 0), place(2, 'restaurant', 0, 0)], false), 16);
+        const disc = (x: number) => marksAt(groupPlaces([place(3, 'supermarket', ...offset(x, 0, 16))], true), 16);
+        expect(row[0].icons.map(icon => icon.category)).toEqual(['water', 'food']);
+        expect([...covered([...row, ...disc(CELL / 2 + 12)], 16)]).toEqual(['r1/1']);
+        // The edge of the disc at the centre of the icon covers nothing, and one zoom in the marks lie apart.
+        expect(covered([...row, ...disc(CELL / 2 + DISC / 2)], 16).size).toBe(0);
+        expect(covered([...row, ...disc(CELL / 2 + 12)], 17).size).toBe(0);
+        expect(covered(row, 16).size).toBe(0);
     });
 
     it('opens one place, lists up to eight, and zooms to more below level 17', () => {

@@ -1499,8 +1499,8 @@
        short map, and of the scale bar and the key of the credits. The map reaches the clicks beside a legend. The stack is a container: its width sets the layout of a pill
        (`MapLegends`). */
     .map-legends { position: absolute; left: 12px; right: 62px; bottom: 46px; z-index: 2; display: grid; gap: 8px; pointer-events: none; container-type: inline-size; }
-    /* The open credits of the map take the place of the legends. */
-    .map-area:has(:global(.maplibregl-compact-show)) .map-legends { visibility: hidden; }
+    /* The open credits of the map take the place of the legends, and so does a callout that the room over them would cut. */
+    .map-area:has(:global(:is(.maplibregl-compact-show, .map-callout.whole))) .map-legends { visibility: hidden; }
     .map-legends > :global(*) { pointer-events: auto; }
     .pane-scroll {
         flex: 1;

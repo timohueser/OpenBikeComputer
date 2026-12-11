@@ -26,7 +26,7 @@
     import { dayLook, pinLook, type Week } from "../../lib/planner/week";
     import { ICON_PATHS } from "../../lib/ui/Icon.svelte";
     import { speed, still, travel } from "../../lib/ui/motion";
-    import { lineTo, screenLine } from "../../lib/planner/line-draw";
+    import { lineFrom, lineTo, screenLine, shared, stretch } from "../../lib/planner/line-draw";
     import MapOverlayDetails from './MapOverlayDetails.svelte';
     import PlaceMarks from './PlaceMarks.svelte';
     import PlaceList from './PlaceList.svelte';
@@ -128,7 +128,10 @@
     let frameWidth = $state(0);
     let frameHeight = $state(0);
     // The scale and attribution strip, or a bar over the bottom of the map.
-    const bottomClear = $derived(Math.max(48, bottomInset + 12));
+    const strip = 48;
+    const bottomClear = $derived(Math.max(strip, bottomInset + 12));
+    // A status of the map stands over that bar, as far from it as one legend from the next.
+    const statusBottom = $derived(`${Math.max(strip - 2, bottomInset + 8)}px`);
     let popupContent: HTMLDivElement;
     let map = $state.raw<maplibregl.Map>();
     let ready = $state(false);
@@ -313,29 +316,40 @@
     // The router works, so the line that comes next is new.
     let waited = false;
     let drawFrame = 0;
+    // The line that the map shows, to find what a new line changes.
+    let shownLine: Coordinate[] = [];
 
-    /** Shows the line of the trip; a new line draws from its start to its finish in `speed.draw`, the days in their
-     * colours, and its gaps come at the end. */
+    /** Shows the line of the trip. Of a new line, the stretch that differs from the line before it and that the map
+     * shows draws itself in `speed.draw`, the days in their colours; the rest is there at once, and the gaps come at the
+     * end. */
     function showLine(drawn: boolean) {
         cancelAnimationFrame(drawFrame);
+        const before = shownLine;
+        shownLine = coordinates;
         const source = map?.getSource("trip") as GeoJSONSource | undefined;
         if (!map || !source) return;
         if (!drawn) return source.setData(tripData());
         const project = (coordinate: Coordinate): [number, number] => { const { x, y } = map!.project(coordinate); return [x, y]; };
+        const length = (line: Coordinate[]) => screenLine(line, project, 1.5).along.at(-1) ?? 0;
         let reach = 0;
         const parts = segments.map(segment => {
             const line = screenLine(segment.coordinates, project, 1.5, reach);
             reach = line.along.at(-1) ?? reach;
             return { segment, line };
         });
+        // From where the line leaves the line before it, or comes into the map, to where it joins it again, or leaves the map.
+        const [head, tail] = shared(before, coordinates), { clientWidth, clientHeight } = map.getContainer();
+        const view = stretch(parts.map(part => part.line), coordinate => { const [x, y] = project(coordinate); return x >= 0 && y >= 0 && x <= clientWidth && y <= clientHeight; });
+        const from = Math.max(length(coordinates.slice(0, head)), view?.[0] ?? reach), to = Math.min(reach - length(coordinates.slice(coordinates.length - tail)), view?.[1] ?? 0);
         const began = performance.now();
         const frame = (now: number) => {
             const t = (now - began) / speed.draw;
-            if (t >= 1 || !reach) {
+            if (t >= 1 || to - from < 1) {
                 drawFrame = 0;
                 return source.setData(tripData());
             }
-            const shown = parts.map(({ segment: { color, legEndId, leg, day }, line }) => lineFeature(lineTo(line, travel(t) * reach), { color, legEndId, leg, day }));
+            const at = from + travel(t) * (to - from);
+            const shown = parts.flatMap(({ segment: { color, legEndId, leg, day }, line }) => [lineTo(line, at), lineFrom(line, to)].map(part => lineFeature(part, { color, legEndId, leg, day })));
             source.setData(lineData(shown.filter(feature => feature.geometry.coordinates.length > 1)));
             drawFrame = requestAnimationFrame(frame);
         };
@@ -608,7 +622,8 @@
             if (import.meta.env.DEV) Object.assign(window, { plannerMap: map });
             // The callout fits clear of the controls column and the bottom strip.
             calloutPopup = mapCallout(map, popupContent, { offset: calloutOffset,
-                free: () => ({ left: 16, top: 16, right: container.clientWidth - controlsWidth, bottom: container.clientHeight - bottomClear }) });
+                // A callout that the bar over the bottom would cut takes the room of that bar.
+                free: whole => ({ left: 16, top: 16, right: container.clientWidth - controlsWidth, bottom: container.clientHeight - (whole ? strip : bottomClear) }) });
             overlayLayer = new RouteOverlays(map, config.overlays, (message, retry = false) => { overlayStatus = message; overlayRetry = retry; }, hint => routeHint = hint);
             growBounds();
             fitInitialRoute();
@@ -748,14 +763,14 @@
         }
     });
     // While the router works the shown line goes pale, and a line that the router began drawing is shown whole. The line
-    // that comes is at its full colour at once. After the effect of the line: a router that stops with no line, as on a
-    // failure, leaves no wait behind.
+    // that comes takes its full colour as fast as it went pale. After the effect of the line: a router that stops with no
+    // line, as on a failure, leaves no wait behind.
     $effect(() => {
         waited = routing;
         if (!map || !ready || !map.getLayer("trip-line")) return;
         if (routing && drawFrame) untrack(() => showLine(false));
         for (const [id, full] of TRIP_LINES) {
-            map.setPaintProperty(id, "line-opacity-transition", { duration: routing ? speed.tint : 0 });
+            map.setPaintProperty(id, "line-opacity-transition", { duration: speed.tint });
             map.setPaintProperty(id, "line-opacity", routing ? full * .3 : full);
         }
     });
@@ -1020,11 +1035,11 @@
         </div>
     {/if}
     {#if overlayStatus && !failure}
-        <div class="overlay-status" role="status">{overlayStatus}{#if overlayRetry}<button onclick={() => overlayLayer?.retry()}>Retry</button>{/if}</div>
+        <div class="overlay-status" role="status" style:bottom={statusBottom}>{overlayStatus}{#if overlayRetry}<button onclick={() => overlayLayer?.retry()}>Retry</button>{/if}</div>
     {/if}
-    {#if !ready && !failure}<div class="map-status" role="status">Loading map…</div>{/if}
+    {#if !ready && !failure}<div class="map-status" role="status" style:bottom={statusBottom}>Loading map…</div>{/if}
     {#if failure}
-        <div class="map-status" role="status">
+        <div class="map-status" role="status" style:bottom={statusBottom}>
             {failure} <button onclick={() => { failure = ""; errorDetail = ""; map?.setStyle(map!.getStyle()); }}>Retry map</button>
             {#if errorDetail}<details><summary>Error details</summary>{errorDetail}</details>{/if}
         </div>
@@ -1036,9 +1051,9 @@
     .map-frame { position: relative; min-height: 240px; height: 100%; background: var(--parchment); }
     .map-canvas { user-select: none; -webkit-user-select: none; width: 100%; height: 100%; min-height: 240px; }
     .popup-storage { display: none; }
-    .overlay-status { position: absolute; left: 12px; bottom: 46px; max-width: calc(100% - 80px); padding: 6px 10px; border: 1.5px solid var(--ink); border-radius: var(--radius-frame); color: var(--ink); background: var(--panel); font-size: 13px; }
+    .overlay-status { position: absolute; left: 12px; max-width: calc(100% - 80px); padding: 6px 10px; border: 1.5px solid var(--ink); border-radius: var(--radius-frame); color: var(--ink); background: var(--panel); font-size: 13px; }
     .overlay-status button { margin-left: 8px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-    .map-status { position: absolute; bottom: 46px; left: 12px; right: 12px; padding: 10px 12px; border: 1.5px solid var(--ink); border-radius: var(--radius-frame); background: var(--panel); color: var(--ink); font-size: 13px; }
+    .map-status { position: absolute; left: 12px; right: 12px; padding: 10px 12px; border: 1.5px solid var(--ink); border-radius: var(--radius-frame); background: var(--panel); color: var(--ink); font-size: 13px; }
     .map-status button { color: inherit; background: transparent; border: 0; text-decoration: underline; cursor: pointer; font: inherit; }
     /* The pins of the route. A shaping point, a stop and a night take the colour of their day. */
     :global(.planner-map-pin) { width: 28px; height: 28px; display: grid; place-items: center; box-sizing: border-box; padding: 0; border: 2px solid var(--panel); border-radius: 50%; background: var(--rust); color: var(--panel); font: 700 13px var(--sans); cursor: pointer; transition: box-shadow var(--tint) var(--arrive); }
@@ -1074,9 +1089,10 @@
     :global(.planner-map-pin:is(.place.matched, .named, .lone.highlighted)) { width: 30px; height: 30px; border: 1.5px solid var(--ink); background: var(--place-disc); color: var(--on-amber); }
     :global(.planner-map-pin.lone:is(.matched, .named, .highlighted)) { width: 22px; height: 22px; }
     :global(.planner-map-pin:is(.lone.highlighted, .named) span), :global(.planner-map-town.lit) { background: var(--panel); color: var(--ink); -webkit-text-stroke: 0; box-shadow: inset 0 0 0 1.5px var(--ink); }
-    /* Selected: the pin of the open callout has an ink ring around a gap, on any fill. Under the pointer, the ring is faint. */
-    :global(.planner-map-pin.selected) { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--ink); }
-    :global(.planner-map-pin.highlighted:not(.selected, .lone)) { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px color-mix(in srgb, var(--ink) 35%, transparent); }
+    /* Selected: the pin of the open callout has 1.5 px more of ink around it, on any fill: a place gets a heavy outline,
+       as a layer that is on has. A rim of the panel parts it from its neighbours. Under the pointer, that ink is faint. */
+    :global(.planner-map-pin.selected) { box-shadow: 0 0 0 1.5px var(--ink), 0 0 0 3.5px var(--panel); }
+    :global(.planner-map-pin.highlighted:not(.selected, .lone)) { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ink) 35%, transparent); }
     /* The name of a town beside its area. The padding is that of the note of the lit name, so the name stays in place. */
     :global(.planner-map-town) { padding: 2px 9px; border-radius: var(--radius-frame); color: var(--ink); font: 700 14px var(--sans); white-space: nowrap; paint-order: stroke; -webkit-text-stroke: 4px color-mix(in srgb, var(--panel) 92%, transparent); cursor: pointer; }
     :global(.planner-map-town.left) { translate: -100%; }
