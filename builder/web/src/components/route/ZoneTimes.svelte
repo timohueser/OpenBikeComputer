@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { clock } from '../../lib/planner/editor';
+    import { clock } from '../../lib/settings/format';
     import type { Channel } from '../../lib/ride/numbers';
     import { ROUTES } from '../../lib/routes';
 
@@ -34,7 +34,7 @@
         {#each zones as zone (zone.name)}
             {@const [figure, measure] = time(zone.seconds)}
             <li>
-                <i style:background={zone.colour}></i><span>{zone.name} <span class="range">{zone.range}</span></span>
+                <i style:background={zone.colour}></i><span>{zone.name} <span class="visually-hidden">{zone.range}</span></span>
                 <span class="track" aria-hidden="true"><span style:width={`${zone.seconds / longest * 100}%`} style:background={zone.colour}></span></span>
                 <b>{figure} <small>{measure}</small></b>
             </li>
@@ -71,14 +71,6 @@
     }
     li > span:first-of-type {
         font-family: var(--mono);
-    }
-    .range {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
     }
     /* The bar starts at the left edge of its track. */
     .track {

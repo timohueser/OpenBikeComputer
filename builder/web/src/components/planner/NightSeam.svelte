@@ -5,13 +5,13 @@
     import Icon from '../../lib/ui/Icon.svelte';
     import StayChip from './StayChip.svelte';
     import { dayColor } from '../../lib/planner/day-colors';
-    import { allStay, clock, duration, type Day, type Trip } from '../../lib/planner/editor';
+    import { allStay, duration, type Day, type Trip } from '../../lib/planner/editor';
     import type { NightChoices } from '../../lib/planner/night-stops.svelte';
     import { placeCategories } from '../../lib/planner/poi-kinds';
     import type { RoutingLine } from '../../lib/planner/routing';
     import { kindLabel, sleepIcon, stayIcon, stayKind } from '../../lib/planner/search/presentation';
     import { daysAround, evenStop, proposal, stayNouns, stopCounts, suitable, type Stop, type StopPlace } from '../../lib/planner/stops';
-    import { distanceIn } from '../../lib/settings/format';
+    import { clock, distanceIn } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
     import { speed, still, unfold } from '../../lib/ui/motion';
 
@@ -355,6 +355,8 @@
         padding-right: 6px;
     }
     .head .row { grid-template-columns: minmax(0, 1fr); }
+    /* The close key of an open stop keeps the width of a full square key. */
+    .head .obc-key.obc-square { width: 38px; }
     .head > .row.at { background: none; }
     .place {
         grid-template-columns: 16px minmax(0, 1fr) auto;

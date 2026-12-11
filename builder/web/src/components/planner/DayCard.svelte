@@ -7,7 +7,6 @@
     import type { NightChoices } from '../../lib/planner/night-stops.svelte';
     import { kindLabel, sleepIcon } from '../../lib/planner/search/presentation';
     import { stayNouns, stopCounts, suits } from '../../lib/planner/stops';
-    import { distanceIn } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
 
     /** The night that ends `day`, as the icon of its mark, its name and its sub line: the place that the rider set, else
@@ -32,8 +31,8 @@
     import NightButton from './NightButton.svelte';
     import { dayColor } from '../../lib/planner/day-colors';
     import { addDays, weekdayLabel } from '../../lib/planner/layers/data-layer';
-    import { clock, dayStage, type Trip } from '../../lib/planner/editor';
-    import { heightIn, heightUnit } from '../../lib/settings/format';
+    import { dayStage, type Trip } from '../../lib/planner/editor';
+    import { clock, distanceIn, heightIn, heightUnit } from '../../lib/settings/format';
 
     let { trip, day, from, to, last = false, foot = false, flash = false, theme, ascentKnown, nights, conflict, profile, onOpen, onShowEnd, onShowConflict, onSplit }: {
         trip: Trip;
@@ -107,7 +106,7 @@
 {#if foot}
     <div class="stage" style:--day={dayColor(day.number + 1, theme)}>
         <span class="spine" aria-hidden="true"><span class="node sleep" class:set={!!day.pinned}><Icon name={night.icon} size={14} /></span></span>
-        <div class="night" class:set={!!day.pinned} class:flash>
+        <div class="night" class:set={!!day.pinned} class:obc-flash={flash}>
             {#if day.pinned}
                 <button type="button" class="text" onclick={onShowEnd}>
                     <strong>{night.label}</strong>
@@ -116,7 +115,7 @@
             {:else}
                 <div class="text">
                     <strong>{night.label}</strong>
-                    <small><span class="sr-only">Suggested. </span>{night.sub}</small>
+                    <small><span class="visually-hidden">Suggested. </span>{night.sub}</small>
                 </div>
             {/if}
             <NightButton night={day.number} set={!!day.pinned} onclick={() => nights.choose(day.number)} />
@@ -265,6 +264,7 @@
         border-top: 1px solid var(--line);
     }
     .night {
+        --flash-colour: color-mix(in srgb, var(--amber) 40%, transparent);
         display: flex;
         align-items: center;
         gap: 10px;
@@ -291,23 +291,4 @@
     .night strong { font: 700 15px/1.3 var(--sans); }
     .night small { color: var(--ink-faint); }
     .kind::first-letter { text-transform: uppercase; }
-    .flash { animation: flash 1.2s var(--arrive); }
-    @keyframes flash {
-        from { background: color-mix(in srgb, var(--amber) 40%, transparent); }
-        to { background: transparent; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .flash {
-            animation: none;
-            background: color-mix(in srgb, var(--amber) 40%, transparent);
-        }
-    }
-    .sr-only {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
-    }
 </style>

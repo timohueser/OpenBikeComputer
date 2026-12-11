@@ -317,7 +317,7 @@
 </div>
 
 {#snippet option(row: Row, i: number)}
-    <button type="button" class="row" class:reading={!!row.to} class:active={i === active} role="option" id="search-option-{i}" tabindex="-1" aria-selected={i === active}
+    <button type="button" class="row obc-item" class:reading={!!row.to} class:active={i === active} role="option" id="search-option-{i}" tabindex="-1" aria-selected={i === active}
         aria-label={row.to ? row.text : undefined} onclick={event => { stop(); row.pick(event.currentTarget.getBoundingClientRect()); }}>
         {#if row.to}
             {#each row.to as { slot, labels } (slot.id)}
@@ -484,16 +484,7 @@
         display: flex;
         align-items: center;
         gap: 10px;
-        width: 100%;
-        min-height: 36px;
-        padding: 4px 10px;
-        border: 0;
-        border-radius: 3px;
-        background: none;
-        color: var(--ink);
         font: 600 15px/1.3 var(--sans);
-        text-align: left;
-        transition: background-color var(--tint) var(--arrive);
     }
     /* The marked values under the name of their slot, from edge to edge of the list. */
     .reading {
@@ -512,7 +503,7 @@
         margin-bottom: -4px;
         border-bottom: 0;
     }
-    .row:hover, .row.active {
+    .row.active {
         background: var(--tan-1);
     }
     .what {

@@ -56,6 +56,9 @@
     width: 38px;
     padding: 0;
 }
+.obc-key.obc-small.obc-square {
+    width: 32px;
+}
 /* A key with a name over its value. An unset value is quiet, such as "Choose". */
 .obc-key.obc-two-line {
     flex-direction: column;
@@ -218,7 +221,7 @@
     box-shadow: none;
 }
 /* A key over another goes down in place. */
-.obc-join.obc-column > .obc-key:not(:last-child):is(:active, [aria-pressed="true"], [aria-checked="true"], [aria-expanded="true"]) {
+.obc-join.obc-column > .obc-key:not(:last-child):is(:active, .obc-down, [aria-pressed="true"], [aria-checked="true"], [aria-expanded="true"]) {
     box-shadow: inset 0 2px 0 var(--sunken-ledge);
     transform: none;
 }
@@ -401,23 +404,34 @@ dl.obc-figs {
     border-left: 0;
 }
 
-/* The page says back in one line, and its one action is at the end. */
+/* The page says back in one line, and its one action is at the end. Its words take the room and may wrap anywhere; an
+   icon keeps its size. */
 .obc-line {
     display: flex;
     align-items: center;
     gap: 8px;
+    margin: 0;
     padding: 7px 10px;
     border-left: 3px solid var(--ink);
     background: var(--tan-1);
     font-size: 14px;
+    line-height: 1.4;
+}
+.obc-line > span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.obc-line > svg {
+    flex: none;
 }
 .obc-line.obc-warn {
     border-color: var(--coral);
 }
-/* Doubled, as the key. */
+/* Doubled, as the key. Its target is 24 px high or more, and the line keeps its height. */
 .obc-line.obc-line > button {
-    margin-left: auto;
-    padding: 0;
+    margin: -3px 0 -3px auto;
+    padding: 3px 0;
     border: 0;
     background: none;
     color: inherit;
@@ -451,6 +465,56 @@ dl.obc-figs {
     .obc-busy::after {
         width: 100%;
         opacity: .5;
+        animation: none;
+    }
+}
+
+/* A row of a menu or of a list over the page: tinted under the pointer, and while it is the chosen one. */
+.obc-item {
+    width: 100%;
+    min-height: 36px;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    color: var(--ink);
+    font-weight: 600;
+    text-align: left;
+    transition: background-color var(--tint) var(--arrive);
+}
+.obc-item:not(:disabled):hover,
+.obc-item:is([aria-current="true"], [aria-pressed="true"]) {
+    background: var(--tan-1);
+}
+.obc-item:disabled {
+    color: var(--key-off);
+}
+
+/* What has just changed lights once in `--flash-colour`, a tint by default, and fades. With less motion the tint stands
+   for the same time and goes at once. */
+.obc-flash {
+    animation: obc-flash var(--flash) var(--arrive);
+}
+@keyframes obc-flash {
+    from { background-color: var(--flash-colour, var(--tan-1)); }
+    to { background-color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .obc-flash {
+        animation-timing-function: step-end;
+    }
+}
+
+/* An icon that turns while the device syncs. */
+.obc-turning {
+    display: inline-grid;
+    animation: obc-turn 1.2s linear infinite;
+}
+@keyframes obc-turn {
+    to { transform: rotate(1turn); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .obc-turning {
         animation: none;
     }
 }

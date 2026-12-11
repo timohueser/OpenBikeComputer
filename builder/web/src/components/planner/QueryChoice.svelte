@@ -15,7 +15,7 @@
 </script>
 
 <div class="choice" class:on>
-    <button type="button" aria-pressed={on} {onclick}><Icon name={icon} {path} size={18} /><span class="label">{label}</span>{#if on}<Icon name="check" size={16} />{/if}</button>
+    <button type="button" class="obc-item" aria-pressed={on} {onclick}><Icon name={icon} {path} size={18} /><span class="label">{label}</span>{#if on}<Icon name="check" size={16} />{/if}</button>
     {#if on && children}<div class="under" transition:unfold>{@render children()}</div>{/if}
 </div>
 
@@ -27,20 +27,8 @@
         display: flex;
         align-items: center;
         gap: 10px;
-        width: 100%;
-        min-height: 36px;
         padding: 0 10px;
-        border: 0;
-        border-radius: 3px;
-        background: none;
-        color: var(--ink);
         font: 600 15px/1.3 var(--sans);
-        text-align: left;
-        cursor: pointer;
-        transition: background-color var(--tint) var(--arrive);
-    }
-    button:hover, .on > button {
-        background: var(--tan-1);
     }
     button:focus-visible {
         outline: 2px solid var(--ink);

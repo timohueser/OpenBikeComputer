@@ -434,7 +434,7 @@ describe('planner day views', () => {
         stop.click();
         expect([onHover.mock.lastCall, props.onInspect.mock.lastCall]).toEqual([['Olten'], [trip.points[2]]]);
         revealId = 'Olten'; await tick();
-        expect(stop.classList.contains('flash')).toBe(true);
+        expect(stop.classList.contains('obc-flash')).toBe(true);
 
         // A night that the rider set is its place, and a click on its row shows it on the map.
         const night = (number: number, label: string) => ({ id: `night-${number}`, kind: 'night' as const, night: number, coordinate: [7.6, 47] as [number, number], label, placeKind: 'alpine_hut', locality: 'Laufen' });
@@ -454,20 +454,22 @@ describe('planner day views', () => {
         mounted.push(mount(Itinerary, { target: document.body, props: { ...props, get expandedDay() { return day; } } }));
         await tick();
         const shown = () => document.querySelector('[aria-label="Day navigation"] strong')?.textContent;
+        // The day stepper of a date has keys of the same names.
+        const arrow = (name: 'Previous day' | 'Next day') => document.querySelector<HTMLButtonElement>(`[aria-label="Day navigation"] [aria-label="${name}"]`)!;
 
         document.querySelector<HTMLButtonElement>('[data-day="2"]')!.click(); await settle();
         expect(shown()).toBe('Day 2 of 3');
-        expect(document.activeElement).toBe(button('Next day'));
-        button('Next day').click(); await settle();
-        expect([shown(), button('Next day').disabled]).toEqual(['Day 3 of 3', true]);
-        expect(document.activeElement).toBe(button('Previous day'));
+        expect(document.activeElement).toBe(arrow('Next day'));
+        arrow('Next day').click(); await settle();
+        expect([shown(), arrow('Next day').disabled]).toEqual(['Day 3 of 3', true]);
+        expect(document.activeElement).toBe(arrow('Previous day'));
         expect(lineRows()).toEqual([['suggested', 'Night 2Night 2 · suggested', ''], ['add', 'To add a stop, click the map or search', ''],
             ['finish', 'Thun', formatAlong(props.days[2].distance * 1000)]]);
         lastRow().click();
         expect(props.onShowEnd).toHaveBeenCalledWith(props.days[2]);
 
-        button('Previous day').click(); await settle();
-        button('Previous day').click(); await settle();
+        arrow('Previous day').click(); await settle();
+        arrow('Previous day').click(); await settle();
         expect([shown(), lineRows()[0]]).toEqual(['Day 1 of 3', ['start', 'Basel', 'Start']]);
         button('All days').click(); await settle();
         expect(document.activeElement).toBe(document.querySelector('[data-day="1"]'));

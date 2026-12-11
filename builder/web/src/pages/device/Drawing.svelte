@@ -76,10 +76,6 @@
     .device {
         --h: var(--device-h, min(470px, 110vw));
         --u: calc(var(--h) / 470);
-        --body: #2f6350;
-        --rim: #8be3bc;
-        --knob: #2b2f36;
-        --bezel: #101317;
         --screen: #fff;
         --off: #b9bfae;
         position: relative;
@@ -87,8 +83,8 @@
         width: calc(308 * var(--u));
         height: var(--h);
         border-radius: calc(42 * var(--u));
-        outline: calc(6 * var(--u)) solid var(--rim);
-        background: var(--body);
+        outline: calc(6 * var(--u)) solid var(--housing-rim);
+        background: var(--housing);
     }
     .off canvas {
         background: var(--off);
@@ -100,7 +96,7 @@
         left: calc(18 * var(--u));
         padding: calc(16 * var(--u));
         border-radius: calc(26 * var(--u));
-        background: var(--bezel);
+        background: var(--housing-bezel);
     }
     canvas {
         display: block;
@@ -117,7 +113,7 @@
         bottom: calc(30 * var(--u));
         left: 0;
         padding-left: calc(308 * 0.05 * var(--u));
-        color: color-mix(in srgb, var(--rim) 28%, transparent);
+        color: color-mix(in srgb, var(--housing-rim) 28%, transparent);
         font: 700 calc(308 * 0.13 * var(--u)) / 1 var(--mono);
         letter-spacing: calc(308 * 0.05 * var(--u));
         text-align: center;
@@ -128,7 +124,7 @@
         width: calc(19 * var(--u));
         height: calc(66 * var(--u));
         border-radius: 2px;
-        background: var(--knob);
+        background: var(--housing-key);
     }
     .left { left: calc(-13 * var(--u)); }
     .right { right: calc(-13 * var(--u)); }

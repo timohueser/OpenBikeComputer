@@ -32,7 +32,7 @@
     /** The menu keeps EDGE_PX from the edges of the window and GAP_PX from its key, which is 2 px down while open. */
     const EDGE_PX = 8, GAP_PX = 6;
     let open = $state(false), root = $state<HTMLElement>(), button = $state<HTMLButtonElement>();
-    const square = $derived(iconOnPhone && (phone ??= new MediaQuery('max-width: 760px')).current);
+    const square = $derived(buttonClass.split(' ').includes('obc-square') || (iconOnPhone && (phone ??= new MediaQuery('max-width: 760px')).current));
 
     function place(menu: HTMLElement) {
         menu.showPopover();
@@ -57,14 +57,14 @@
 
 <div class="menu" bind:this={root}>
     <button type="button" class={[buttonClass, { 'obc-square': square }]} bind:this={button} aria-expanded={open} onclick={() => open = !open}>
-        {#if icon}<Icon name={icon} /><span class="name">{label}</span>{:else}{label}<Icon name="down" size={16} />{/if}
+        {#if icon}<Icon name={icon} /><span class:visually-hidden={square}>{label}</span>{:else}{label}<Icon name="down" size={16} />{/if}
     </button>
     {#if open}
         <menu class="obc-float" class:left popover="manual" use:place out:drop={{ leave: true }}>
             {#each items as item (item.label)}
                 <li class:rule={item.rule}>
                     {#if item.control}<div class="control">{@render item.control()}</div>{/if}
-                    <button type="button" class:danger={item.danger} aria-current={item.checked || undefined} disabled={item.disabled} onclick={() => { open = false; button?.focus(); item.run(); }}>
+                    <button type="button" class="obc-item" class:danger={item.danger} aria-current={item.checked || undefined} disabled={item.disabled} onclick={() => { open = false; button?.focus(); item.run(); }}>
                         <span>{item.label}{#if item.checked}<Icon name="check" size={16} />{/if}</span>
                         {#if item.note}<small>{item.note}</small>{/if}
                     </button>
@@ -77,14 +77,6 @@
 <style>
     .menu {
         position: relative;
-    }
-    .obc-square > .name {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
     }
     /* `place` sets the left and the top edge. In a window lower than the menu, the menu scrolls. */
     menu {
@@ -131,23 +123,7 @@
         display: flex;
         flex-direction: column;
         justify-content: center;
-        width: 100%;
-        min-height: 36px;
-        padding: 4px 10px;
-        border: 0;
-        border-radius: 3px;
-        background: none;
-        color: var(--ink);
-        font-weight: 600;
-        text-align: left;
         white-space: nowrap;
-        transition: background-color var(--tint) var(--arrive);
-    }
-    menu button:not(:disabled):hover, menu [aria-current="true"] {
-        background: var(--tan-1);
-    }
-    menu button:disabled {
-        color: var(--key-off);
     }
     menu .danger {
         color: var(--coral);

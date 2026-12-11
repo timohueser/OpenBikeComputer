@@ -13,7 +13,7 @@ function text(element: Element, skip: string) {
     copy.querySelectorAll(skip).forEach(part => part.remove());
     return copy.textContent!.replace(/\s+/g, ' ').trim();
 }
-const seen = () => [...document.querySelectorAll('.plan-totals dd')].map(value => text(value, '.spoken')).join(' · ');
+const seen = () => [...document.querySelectorAll('.plan-totals dd')].map(value => text(value, '.visually-hidden')).join(' · ');
 const heard = () => [...document.querySelectorAll('.plan-totals .obc-fig')]
     .map(figure => `${figure.querySelector('dt')!.textContent} ${text(figure.querySelector('dd')!, '[aria-hidden="true"]')}`).join(' · ');
 

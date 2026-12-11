@@ -50,7 +50,6 @@
 
 <style>
     .stepper { position: relative; flex: none; }
-    .obc-square { width: 32px; }
     .date { flex: 1; min-width: 84px; padding: 0 8px; gap: 6px; font-variant-numeric: tabular-nums; }
     .date :global(svg) { color: var(--ink-soft); }
     .popover { position: absolute; left: 0; bottom: calc(100% + 12px); z-index: 1; }

@@ -294,7 +294,7 @@
                     <!-- A grade that rounds to 0 has no direction. -->
                     {@const way = Math.round(hoverGrade) > 0 ? 'up' : Math.round(hoverGrade) < 0 ? 'down' : ''}
                     <span class="grade" aria-hidden="true"><i style:background={color(gradeBand(hoverGrade))}></i>{#if way}<Icon name={`triangle-${way}`} size={10} />{/if}<b>{formatPercent(Math.abs(hoverGrade))}</b></span>
-                    <span class="spoken">{formatPercent(Math.abs(hoverGrade))} {way}</span>
+                    <span class="visually-hidden">{formatPercent(Math.abs(hoverGrade))} {way}</span>
                 {/if}
                 {#if hoverDay}<span class="soft">Day {hoverDay.number}</span>{/if}
                 {#if hoverPushing && words.pushes}<span>Push bike</span>{:else if hoverPushing === null}<span>Access unverified</span>{/if}
@@ -365,7 +365,6 @@
     }
     .open .title { margin-bottom: 10px; }
     .fold { margin-left: auto; }
-    .fold.obc-square { width: 32px; }
     .fold :global(svg) { transition: transform var(--open) var(--arrive); }
     .elevation:not(.open) .fold :global(svg) { transform: rotate(180deg); }
     @media (prefers-reduced-motion: reduce) { .fold :global(svg) { transition: none; } }
@@ -559,7 +558,6 @@
     .readout .grade { display: inline-flex; align-items: center; gap: 5px; }
     .readout .grade i { width: 12px; height: 12px; border-radius: 2px; }
     .readout .soft { color: var(--ink-soft); }
-    .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .stage-span { position: absolute; top: 4px; text-align: center; pointer-events: none; container-type: inline-size; }
     .stage-span span { display: none; color: var(--ink-soft); font-size: 11px; line-height: 1.2; }
     @container (min-width: 64px) { .stage-span span { display: inline; } }

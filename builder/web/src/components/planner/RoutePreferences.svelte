@@ -51,7 +51,7 @@
 <div class="preferences" onkeydown={escape}>
     <button type="button" class="line" bind:this={button} title={summary} aria-expanded={open} aria-controls={id} onclick={() => open = !open}>
         <Icon name={ridingProfiles[bike].icon} size={20} />
-        <span class="text"><span class="sr-only">Route preferences:</span> {summary}</span>
+        <span class="text"><span class="visually-hidden">Route preferences:</span> {summary}</span>
         <Icon name={open ? 'down' : 'chevron'} size={16} />
     </button>
     {#if open}
@@ -108,7 +108,6 @@
         min-width: 0;
         padding: 10px 0;
     }
-    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .choices {
         display: grid;
         grid-template-columns: 64px minmax(0, 1fr);

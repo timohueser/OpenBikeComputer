@@ -792,7 +792,7 @@ describe('planner app transitions', () => {
         button('Choose night 1').click(); await tick();
         await vi.waitFor(() => document.querySelector<HTMLButtonElement>('.night-seam button.row')!.click()); await tick();
         button(`Sleep at ${tilePlace.label}`).click();
-        await vi.waitFor(() => expect(document.querySelector('.night.flash strong')?.textContent).toBe(tilePlace.label));
+        await vi.waitFor(() => expect(document.querySelector('.night.obc-flash strong')?.textContent).toBe(tilePlace.label));
         expect(document.querySelector('.night-seam')).toBeNull();
         expect(JSON.parse(written()!).points).toContainEqual(expect.objectContaining({ kind: 'night', night: 1, placeId: tilePlace.id }));
         button('Undo').click(); await tick();

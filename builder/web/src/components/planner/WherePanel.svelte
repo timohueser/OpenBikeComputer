@@ -5,14 +5,13 @@
      pointer names the one under it. -->
 <script lang="ts">
     import { tick, untrack } from 'svelte';
-    import { cubicOut } from 'svelte/easing';
     import { Tween } from 'svelte/motion';
     import { dayColor } from '../../lib/planner/day-colors';
     import { heightRange, profileHeightAt, profilePaths, profileSamples } from '../../lib/planner/profile-data';
     import { baseOf, kindWord, NEAREST, partOf, sameValue, stretchWhere, type Stretch } from '../../lib/planner/search/slots';
     import type { Quantity, SearchAnswer, SearchContext, Where } from '../../lib/planner/search/types';
     import { distanceIn, formatAlong, formatDistance } from '../../lib/settings/format';
-    import { still, unfold } from '../../lib/ui/motion';
+    import { arrive, speed, still, unfold } from '../../lib/ui/motion';
     import Segmented from '../../lib/ui/Segmented.svelte';
     import { appearance } from '../../lib/theme.svelte';
 
@@ -45,9 +44,9 @@
     /** The ends of the stretch and of its base as the profile shows them: they glide to a new area, and follow a drag
      * or a handle at once. */
     const ends = () => [from, to, ...base ?? [0, total]];
-    const shown = new Tween(untrack(ends), { easing: cubicOut });
+    const shown = new Tween(untrack(ends), { easing: arrive });
     let moving = false;
-    $effect.pre(() => { void shown.set(ends(), { duration: moving || still() ? 0 : 200 }); });
+    $effect.pre(() => { void shown.set(ends(), { duration: moving || still() ? 0 : speed.unfold }); });
     const [lo, hi, baseLo, baseHi] = $derived(shown.current);
     const share = (km: number) => `${km / total * 100}%`;
     /** The colours of the days from `a` to `b` km, at `strength` %, across a box that spans them. */

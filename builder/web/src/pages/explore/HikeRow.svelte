@@ -39,7 +39,7 @@
                 {@const met = row.met.includes(wish)}
                 {@const unknown = row.unknown.includes(wish)}
                 <span class:met>
-                    {#if met}<Icon name="check" size={13} />{:else if unknown}<span aria-hidden="true">?</span>{:else}<Icon name="close" size={11} /><span class="hidden">{'no '}</span>{/if}{wishLabel(wish, place, true)}{#if unknown}<span class="hidden">{': no data'}</span>{/if}
+                    {#if met}<Icon name="check" size={13} />{:else if unknown}<span aria-hidden="true">?</span>{:else}<Icon name="close" size={11} /><span class="visually-hidden">{'no '}</span>{/if}{wishLabel(wish, place, true)}{#if unknown}<span class="visually-hidden">{': no data'}</span>{/if}
                 </span>
             {/each}
         </span>
@@ -91,12 +91,5 @@
     }
     .ticks .met {
         color: var(--ink);
-    }
-    .hidden {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
     }
 </style>

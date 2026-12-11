@@ -1,7 +1,6 @@
 <script lang="ts">
     import Icon from '../../lib/ui/Icon.svelte';
-    import { clock } from '../../lib/planner/editor';
-    import { distanceIn, heightIn, heightUnit } from '../../lib/settings/format';
+    import { clock, distanceIn, heightIn, heightUnit } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
 
     /** The totals of the whole plan as four figures, each a number over its name. */
@@ -21,8 +20,8 @@
         <dt>{label}</dt>
         <dd>
             {#if icon}<Icon name={icon} />{/if}
-            {#if value === null}<span aria-hidden="true">—</span><span class="spoken">unknown</span>
-            {:else if said}<span aria-hidden="true">{value}</span><small aria-hidden="true">{unit}</small><span class="spoken">{said}</span>
+            {#if value === null}<span aria-hidden="true">—</span><span class="visually-hidden">unknown</span>
+            {:else if said}<span aria-hidden="true">{value}</span><small aria-hidden="true">{unit}</small><span class="visually-hidden">{said}</span>
             {:else}{value}<small>{' '}{unit}</small>{/if}
         </dd>
     </div>
@@ -36,7 +35,6 @@
 </dl>
 
 <style>
-    .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     /* No divider follows the last figure, so it needs no room on its right. */
     .plan-totals > .obc-fig:last-child { padding-right: 0; }
     /* On a phone the four figures and the key of the drawer share one row. */

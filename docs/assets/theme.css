@@ -64,13 +64,15 @@
     --radius-control: 5px;
     --radius-frame: 6px;
     /* Motion: four speeds and two curves. `open` takes `open-out` to leave. `arrive` is for what appears or grows,
-       `travel` for what goes from one place to another. A window rises in `rise`, an exception that Appendix B names. */
+       `travel` for what goes from one place to another. A window rises in `rise`, an exception that Appendix B names.
+       What has just changed lights once and fades in `flash`, so the eye finds it. */
     --press: 80ms;
     --tint: 120ms;
     --open: 160ms;
     --open-out: 100ms;
     --unfold: 240ms;
     --rise: 200ms;
+    --flash: 1200ms;
     --arrive: cubic-bezier(0.23, 1, 0.32, 1);
     --travel: cubic-bezier(0.65, 0, 0.35, 1);
     --sans: "Atkinson", system-ui, sans-serif;

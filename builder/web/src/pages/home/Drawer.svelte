@@ -215,18 +215,18 @@
         fill: var(--panel);
         stroke: var(--line-strong);
     }
-    /* The colours of the housing, the same in both looks, as on the Device page. */
+    /* The housing and its screen keep their colours in both looks. */
     .rim {
-        fill: #8be3bc;
+        fill: var(--housing-rim);
     }
     .body {
-        fill: #2f6350;
+        fill: var(--housing);
     }
     .key {
-        fill: #2b2f36;
+        fill: var(--housing-key);
     }
     .bezel {
-        fill: #101317;
+        fill: var(--housing-bezel);
     }
     .screen {
         fill: #f4f2eb;

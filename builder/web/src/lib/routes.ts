@@ -15,7 +15,6 @@ export const ROUTES = {
     device: "#/device",
     area: "#/device/area",
     settings: "#/settings",
-    advanced: "#/advanced",
 } as const;
 
 export type Route = keyof typeof ROUTES;

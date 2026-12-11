@@ -27,7 +27,11 @@
     const lon = $derived(Math.round(view.lon * 100) / 100), lat = $derived(Math.round(view.lat * 100) / 100);
     const day = $derived(new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }));
     const span = $derived(daylight([lon, lat], date, TIME_ZONE));
-    const sun = $derived(!span ? 'No sunrise' : span[0] === 0 && span[1] === 1440 ? 'Sun all day' : `Sunrise ${clock(span[0])} · Sunset ${clock(span[1])}`);
+    /** Below this width of the screen the card takes its short words: the month of the day, the daylight in one span. */
+    const NARROW_PX = 375;
+    let innerWidth = $state(1440);
+    const sun = $derived(!span ? 'No sunrise' : span[0] === 0 && span[1] === 1440 ? 'Sun all day'
+        : innerWidth < NARROW_PX ? `Daylight ${clock(span[0])}–${clock(span[1])}` : `Sunrise ${clock(span[0])} · Sunset ${clock(span[1])}`);
     // The track is night before sunrise and after sunset, day between, with 30 minutes of twilight at each edge.
     const track = $derived.by(() => {
         if (!span) return 'var(--water)';
@@ -55,9 +59,6 @@
     let draft = $state(720);
     $effect(() => { draft = minutes(time); });
     let draftDay = $derived(date);
-    /** Below this width of the screen the day's row has no room for the month in full beside "Today". */
-    const SHORT_MONTH_PX = 375;
-    let innerWidth = $state(1440);
     const dayText = (month: 'long' | 'short') => new Date(draftDay).toLocaleDateString('en-GB', { day: 'numeric', month, year: 'numeric', timeZone: 'UTC' });
     const longDay = $derived(dayText('long'));
     const sendTime = throttle(100, (time: string) => onChange({ time }));
@@ -99,7 +100,7 @@
                 <!-- "Today" keeps its place and the focus when the day is today, off: the arrows never move under the
                      pointer, and Escape still closes the card. -->
                 <div class="day">
-                    <div><DateStepper date={draftDay} text={innerWidth < SHORT_MONTH_PX ? dayText('short') : longDay} label={`Day: ${longDay}. Choose a day`} below onDate={pick} /></div>
+                    <div><DateStepper date={draftDay} text={innerWidth < NARROW_PX ? dayText('short') : longDay} label={`Day: ${longDay}. Choose a day`} below onDate={pick} /></div>
                     <button type="button" class="obc-key obc-small" aria-disabled={draftDay === today()} onclick={() => { if (draftDay !== today()) pick(today()); }}>Today</button>
                 </div>
             </section>
@@ -109,7 +110,7 @@
                     oninput={() => sendTime.set(clock(draft))} onchange={sendTime.flush} />
                 <div class="scale"><span>00:00</span><span>{sun}</span><span>24:00</span></div>
             </section>
-            <section aria-label="Weather">
+            <section class="weather" aria-label="Weather">
                 <h3>Weather</h3>
                 <Segmented label="Weather" options={WEATHER} value={view.weather} onChange={(weather) => onChange({ weather })} />
             </section>
@@ -220,6 +221,11 @@
         .card {
             right: max(12px, env(safe-area-inset-right));
             width: auto;
+        }
+    }
+    @media (max-width: 374px) {
+        .weather :global(.obc-key) {
+            padding: 0 8px;
         }
     }
 </style>

@@ -42,7 +42,7 @@
 
 <div class="surface">
     <strong>Surface</strong>
-    <span class="sr-only" id={helpId}>Use the arrow keys to inspect adjacent surface and access sections. Percentages refer to the stretch that the bar shows. {#if words.pushes}The Push strip marks sections where you must push your bike.{/if}</span>
+    <span class="visually-hidden" id={helpId}>Use the arrow keys to inspect adjacent surface and access sections. Percentages refer to the stretch that the bar shows. {#if words.pushes}The Push strip marks sections where you must push your bike.{/if}</span>
     <div class="row">
         <div class="bar" class:with-pushing={hasPushing} role="slider" tabindex={visible.length ? 0 : -1} aria-label={words.pushes ? 'Surface and pushing along route' : 'Surface along route'} aria-describedby={helpId} aria-disabled={!visible.length} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(at * 100)} aria-valuetext={description}
             onpointermove={(event) => { const box = event.currentTarget.getBoundingClientRect(); inspect(axisProgress(axis, event.clientX - box.left, box.width)); }}
@@ -87,5 +87,4 @@
     .bar i { position: absolute; top: 2px; bottom: 2px; width: 3px; transform: translateX(-50%); background: var(--ink); border: 1px solid var(--panel); border-radius: 2px; pointer-events: none; }
     .bar:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
     .bar[aria-disabled="true"] { cursor: default; }
-    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>

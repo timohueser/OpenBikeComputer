@@ -105,6 +105,14 @@ test('the Routes page lists the routes, filters them with a chip, shows the sele
   await expect(page.getByText('3 routes', { exact: true })).toBeVisible();
   await expect(filters.getByRole('button', { name: 'Length', exact: true })).toBeFocused();
 
+  // A route that cannot be read goes after the question, with no Undo.
+  await page.evaluate(() => { location.hash = '#/route/broken'; });
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('dialog', { name: 'Delete this route?' }).getByRole('button', { name: 'Delete' }).click();
+  await expect(page).toHaveURL(/#\/routes$/);
+  await expect(page.getByText('2 routes', { exact: true })).toBeVisible();
+  await expect(page.getByText('was deleted')).toHaveCount(0);
+
   await page.getByRole('link', { name: 'New route' }).click();
   await expect(page).toHaveURL(/#\/planner$/);
   await expect(page.locator('.maplibregl-canvas').first()).toBeVisible();

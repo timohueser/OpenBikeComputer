@@ -15,7 +15,8 @@
 
 <header>
     <a class="brand" href={ROUTES.home}><img src={`${siteBase}brand/app-icon.svg`} alt="" /><span>OpenBikeComputer</span></a>
-    <nav aria-label="Pages">
+    <!-- The browser scrolls a focused tab into view only when none of it shows, so a tab cut at the edge would stay cut. -->
+    <nav aria-label="Pages" onfocusin={(event) => (event.target as Element).scrollIntoView({ block: 'nearest', inline: 'nearest' })}>
         {#each links as link (link.href)}
             <a href={link.href} aria-current={link.current ? 'page' : undefined}>{link.label}</a>
         {/each}
@@ -26,7 +27,7 @@
                 <span class="dot" class:connected={device.connected}></span>{device.name}
             </a>
             {#if device.sync === 'running'}
-                <span class="sync turning" role="img" aria-label="Syncing"><Icon name="sync" /></span>
+                <span class="sync obc-turning" role="img" aria-label="Syncing"><Icon name="sync" /></span>
             {:else if device.sync === 'problem'}
                 <button type="button" class="sync problem" aria-label="Sync again" title="The last sync had a problem. Sync again." onclick={onsync}><Icon name="sync" /></button>
             {/if}
@@ -129,15 +130,6 @@
         border-radius: var(--radius-frame);
         background: none;
         color: inherit;
-    }
-    .turning :global(svg) {
-        animation: turn 1.2s linear infinite;
-    }
-    @keyframes turn {
-        to { transform: rotate(360deg); }
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .turning :global(svg) { animation: none; }
     }
     .problem {
         position: relative;

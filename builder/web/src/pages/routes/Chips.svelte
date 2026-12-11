@@ -113,7 +113,7 @@
                         <RangeSlider values={values(key)} range={chips[key]} onchange={range => put(key, range)} label={NAMES[key]} format={show(key)} />
                     {:else}
                         {#each options(key) as option (option.label)}
-                            <button type="button" aria-pressed={set && label(key) === option.label} onclick={() => choose(key, option.value)}>{option.label}</button>
+                            <button type="button" class="obc-item" aria-pressed={set && label(key) === option.label} onclick={() => choose(key, option.value)}>{option.label}</button>
                         {/each}
                     {/if}
                 </div>
@@ -162,19 +162,7 @@
         display: flex;
         flex-direction: column;
         justify-content: center;
-        min-height: 36px;
-        padding: 4px 10px;
-        border: 0;
-        border-radius: 3px;
-        background: none;
-        color: var(--ink);
-        font-weight: 600;
-        text-align: left;
         white-space: nowrap;
-        transition: background-color var(--tint) var(--arrive);
-    }
-    .menu button:hover, .menu [aria-pressed="true"] {
-        background: var(--tan-1);
     }
     /* On a phone a menu starts at the left of the row, so that it stays on the screen under a key at the right. */
     @media (max-width: 760px) {

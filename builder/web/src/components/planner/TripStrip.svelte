@@ -2,10 +2,10 @@
     import { untrack } from 'svelte';
     import type { Attachment } from 'svelte/attachments';
     import { dayColor } from '../../lib/planner/day-colors';
-    import { clock, type Day } from '../../lib/planner/editor';
+    import type { Day } from '../../lib/planner/editor';
     import { addDays } from '../../lib/planner/layers/data-layer';
     import { centredOn, end, home, step, type Week } from '../../lib/planner/week';
-    import { formatDistance, formatHeight } from '../../lib/settings/format';
+    import { clock, formatDistance, formatHeight } from '../../lib/settings/format';
 
     let { days, week, theme, startDate, onMove, onHover, dragging = $bindable(false) }: {
         days: Day[];

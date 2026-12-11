@@ -49,7 +49,7 @@
         <AnswerKey class="obc-key obc-amber" word="Save" answer="Saved" answering={answer} lasting={stored && !canSave} aria-disabled={!answer.on && (!ready || !canSave)} onclick={save} />
         <Menu label="More" items={more} buttonClass="obc-key" />
     </div>
-    {#if busy}<div class="busy obc-busy" role="status"><span class="sr-only">Calculating route…</span></div>{/if}
+    {#if busy}<div class="busy obc-busy" role="status"><span class="visually-hidden">Calculating route…</span></div>{/if}
 </div>
 
 <style>
@@ -116,13 +116,5 @@
         .trip-bar :global(.obc-key) { height: 32px; font-size: 14px; }
         .trip-bar .obc-square { width: 32px; }
         .save > :global(.obc-key) { padding: 0 12px; }
-    }
-    .sr-only {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
     }
 </style>

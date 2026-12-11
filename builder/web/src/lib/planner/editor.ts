@@ -93,11 +93,6 @@ export interface Figures {
 export function duration(hours: number): string {
     return formatMinutes(Math.round(hours * 60));
 }
-/** "5:20", the hours on a clock, as the panel shows a time. */
-export function clock(hours: number): string {
-    const minutes = Math.round(hours * 60);
-    return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
-}
 export interface Day extends Figures {
     number: number;
     from: number;

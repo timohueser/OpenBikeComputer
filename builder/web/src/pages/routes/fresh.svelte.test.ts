@@ -1,10 +1,17 @@
 // @vitest-environment happy-dom
 import { flushSync } from 'svelte';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { router } from '../../lib/router.svelte';
 import { fresh, newFirst, seen } from './fresh.svelte';
 
 describe('new entries', () => {
+    // The marks and the address are module state: each case starts on Routes with no mark.
+    beforeEach(() => {
+        fresh.clear();
+        router.replace('#/routes');
+        flushSync();
+    });
+
     it('are on top, each part in its order', () => {
         expect(newFirst(['a', 'b', 'c', 'd'], item => item === 'b' || item === 'd')).toEqual(['b', 'd', 'a', 'c']);
     });

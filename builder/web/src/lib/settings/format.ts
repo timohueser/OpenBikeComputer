@@ -55,6 +55,12 @@ export function formatCount(value: number): string {
 /** "5h 20m", from whole minutes. */
 export const formatMinutes = (minutes: number) => `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 
+/** "5:20", the hours on a clock, as the panel shows a time. */
+export function clock(hours: number): string {
+    const minutes = Math.round(hours * 60);
+    return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
+}
+
 /** "5h 20m", "1,105h": the hours of a total, in whole hours from 100 hours. */
 export function formatHours(seconds: number): string {
     if (!Number.isFinite(seconds)) return NONE;
