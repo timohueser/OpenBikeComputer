@@ -92,6 +92,7 @@ test('adds the rides and the routes of files and a ZIP file once, gives the reas
   await rows.first().click();
   const name = await rows.first().locator('.name').textContent();
   await page.getByRole('region', { name }).getByRole('link', { name }).click();
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   await page.goBack();
   await expect(rows.getByText('New', { exact: true })).toHaveCount(1);
   await expect(rows.filter({ hasText: name })).not.toContainText('New');
