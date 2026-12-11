@@ -63,9 +63,9 @@ export interface StoreyMesh {
 }
 
 /** The bytes that `cellMesh` reads: a cell's mesh, then its storeys' mesh where it has a storey corner. */
-export function meshBytes(mesh: Uint8Array, storeys?: Uint8Array): ArrayBuffer {
+export function meshBytes(mesh: Uint8Array, storeys: Uint8Array): ArrayBuffer {
     // A storey mesh's corner count follows its magic and its cell.
-    if (!storeys || !new Uint32Array(storeys.buffer, storeys.byteOffset, 4)[3]) {
+    if (!new Uint32Array(storeys.buffer, storeys.byteOffset, 4)[3]) {
         return mesh.byteOffset === 0 && mesh.byteLength === mesh.buffer.byteLength ? (mesh.buffer as ArrayBuffer) : mesh.slice().buffer;
     }
     const out = new Uint8Array(mesh.byteLength + storeys.byteLength);

@@ -12,8 +12,9 @@ use crate::{metres_per_unit, Design, Part, Section};
 /// a tube's do between its rings: a point `along` metres in lies the share `(along − start · c) / (depth + (end −
 /// start) · c)` of the way, and each height rises by that share of its rise times `depth`; so each end is level across.
 /// Over its spring the roof is round, a half-ellipse from the half-width to the roof; where the spring is the roof the
-/// box is flat.
-pub const BOX: usize = 14;
+/// box is flat. The last two words are the world point of the record that draws the head, shared by
+/// every box of every opening of that head.
+pub const BOX: usize = 16;
 
 /// How far hole e's part runs in from its frame line: its boxes, and its shell, which ends with a face (`closed`) or
 /// meets the shell of the tube's other end (`then`).
@@ -226,6 +227,7 @@ pub fn boxes(net: &Net, e: usize) -> Vec<[f64; BOX]> {
     let first = &net.chords[c0];
     let (front, ring) = (net.frame(e, -design.recess_m), net.frame(e, 0.0));
     let into = end.way_in();
+    let owner = net.records[end.record].at;
     let roof_of = |z: f64, h: f64, sp: f64, section: Section, grow: f64| {
         let roof = z + h + grow;
         (roof, if section == Section::Box { roof } else { z + sp })
@@ -248,6 +250,8 @@ pub fn boxes(net: &Net, e: usize) -> Vec<[f64; BOX]> {
         0.0,
         rise,
         rise,
+        owner[0],
+        owner[1],
     ];
     // A closed end has no opening.
     let mut out = if net.closed(e) { Vec::new() } else { vec![opening] };
@@ -311,6 +315,8 @@ pub fn boxes(net: &Net, e: usize) -> Vec<[f64; BOX]> {
             end,
             roof_rise,
             spring_rise,
+            owner[0],
+            owner[1],
         ]);
     }
     out

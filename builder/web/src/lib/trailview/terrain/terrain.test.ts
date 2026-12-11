@@ -4,9 +4,38 @@ import { anchorAt } from '../frame/space';
 import { TILE_ZOOM } from '../stream/terrain';
 import { CALM, cdlod, GRID, select, size } from './lod';
 import { MODE, type Page } from './pages';
-import { gridIndices, stampJobs, stepQuality, SYNTH_PAGES, SYNTHESIZED, Terrain } from './terrain';
+import { BOX } from '../structures/node';
+import { gridIndices, holes, stampJobs, stepQuality, SYNTH_PAGES, SYNTHESIZED, Terrain } from './terrain';
 
 const { least, morph } = BUDGETS.desktop.lod;
+
+describe('portal cuts', () => {
+    it('keeps the nearest resident boxes once, skipping a missing owner without closing its neighbour', () => {
+        const anchor = anchorAt(8.38, 46.8), [x, y] = anchor.whole;
+        const boxes = new Float64Array(BOX * 66);
+        for (let k = 0; k < 66; k++) {
+            boxes.set([x + 65 - k, y, 1, 0], BOX * k);
+            boxes.set([x + 65 - k + 500, y], BOX * k + 14);
+        }
+        const admitted = holes([boxes, boxes], anchor, east => east !== x + 501);
+        expect(admitted[0]).toBe(64);
+        expect(Array.from({ length: 64 }, (_, k) => admitted[4 + k * BOX])).toEqual([0, ...Array.from({ length: 63 }, (_, k) => k + 2)]);
+    });
+
+    it('never opens half a head when only one more box fits', () => {
+        const anchor = anchorAt(8.38, 46.8), [x, y] = anchor.whole;
+        const boxes = new Float64Array(BOX * 65);
+        for (let k = 0; k < 65; k++) {
+            boxes.set([x + 64 - k, y, 1, 0], BOX * k);
+            boxes.set([x + Math.min(k, 63), y], BOX * k + 14);
+        }
+        // The last two boxes start nearest to the eye but share the farthest head.
+        const admitted = holes([boxes], anchor, () => true);
+        expect(admitted[0]).toBe(63);
+        expect(admitted[4 + 62 * BOX]).toBe(2);
+        expect(holes([boxes], anchor, east => east !== x)[0]).toBe(64);
+    });
+});
 
 describe('the synthesized pool', () => {
     it('holds what the least range wants of the half of the world ahead, so no page is left out', () => {
