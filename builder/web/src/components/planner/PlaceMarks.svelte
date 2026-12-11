@@ -3,7 +3,7 @@
     import type { TransitionConfig } from 'svelte/transition';
     import type { GeoJSONSource, Map as MapLibre } from 'maplibre-gl';
     import type { FeatureCollection, Point } from 'geojson';
-    import { CELL, DISC, FIRST_LEVEL, LINE, PER_LINE, ROW_LEVEL, covered, groupPlaces, joined, marksAt, seatAt, type Mark, type TilePlace, type Tree } from '../../lib/planner/place-groups';
+    import { CELL, DISC, FIRST_LEVEL, LINE, PER_LINE, ROW_LEVEL, groupPlaces, joined, marksAt, seatAt, type Mark, type TilePlace, type Tree } from '../../lib/planner/place-groups';
     import { placeId, placeTile, placeTileKeys } from '../../lib/planner/place-index';
     import { placeCategories, poiKinds, type PlaceCategory } from '../../lib/planner/poi-kinds';
     import type { Coordinate } from '../../lib/planner/map-types';
@@ -43,9 +43,7 @@
     const pins = $derived([...pinned].sort().join(' '));
     const skipped = $derived(new Set(pins.split(' ')));
     const active = $derived(kinds.length > 0 && (level >= ROW_LEVEL || (!!highlight && level >= FIRST_LEVEL)));
-    // The icons of rows under a disc of the highlighted kind that come clear of it with more zoom: these are not drawn.
-    let under = $state.raw(new Set<string>());
-    const ids = $derived(shown.filter(mark => inView.has(mark.key)).flatMap(mark => mark.icons.map((_, index) => `${mark.key}/${index}`)).filter(id => !under.has(id)));
+    const ids = $derived(shown.filter(mark => inView.has(mark.key)).flatMap(mark => mark.icons.map((_, index) => `${mark.key}/${index}`)));
     // All marks in the map are one stop of the Tab key: the last focused button, or the first.
     const stop = $derived(ids.includes(focused) ? focused : ids[0]);
 
@@ -128,27 +126,16 @@
         }
         drawn = { discs, rows, zoom, joins: joins(zoom, discs, rows) };
         shown = marks;
-        cover(zoom);
         const view = map.getBounds();
         inView = new Set(shown.filter(mark => view.contains([mark.lon, mark.lat])).map(mark => mark.key));
-        showNames();
+        (map.getSource('place-marks') as GeoJSONSource | undefined)?.setData(names());
     }
 
-    const showNames = () => (map.getSource('place-marks') as GeoJSONSource | undefined)?.setData(names());
-
-    /** Finds the icons under a disc; true when they changed. A step of the zoom seldom changes them. */
-    function cover(zoom: number) {
-        const next = covered(shown, zoom, map.getMaxZoom()), same = next.size === under.size && [...next].every(id => under.has(id));
-        if (!same) under = next;
-        return !same;
-    }
-
-    /** A zoom changes the marks only where it crosses a join or a level, and the icons under a disc with each step. */
+    /** A zoom changes the marks only where it crosses a join or a level. */
     function zoomed() {
         const zoom = map.getZoom();
         level = levelOf();
         if (Math.floor(zoom) !== Math.floor(drawn.zoom) || joins(zoom, drawn.discs, drawn.rows) !== drawn.joins) render();
-        else if (cover(zoom)) showNames();
     }
 
     /** A mark that splits off slides out of the mark that it leaves, and a mark that joins another slides into it; both
@@ -169,7 +156,7 @@
                 const [width, height] = box(mark), only = mark.icons.length === 1 && mark.icons[0].places.length === 1 ? mark.icons[0].places[0] : undefined;
                 return {
                     type: 'Feature', geometry: { type: 'Point', coordinates: [mark.lon, mark.lat] },
-                    properties: { box: `place-box-${width}-${height}`, offset: [0, (height / 2 + 3) / 11], name: under.has(`${mark.key}/0`) ? '' : only?.name ?? '' },
+                    properties: { box: `place-box-${width}-${height}`, offset: [0, (height / 2 + 3) / 11], name: only?.name ?? '' },
                 };
             }),
         };
@@ -279,8 +266,8 @@
             <div class="row" style:width={`${Math.min(mark.icons.length, PER_LINE) * CELL}px`} {@attach track(mark)} transition:slide|global={mark}>
                 {#each mark.icons as { category, places }, index (category)}
                     {@const id = `${mark.key}/${index}`}
-                    <button type="button" class:under={under.has(id)} data-id={id} tabindex={!still && id === stop ? 0 : -1} aria-label={label(places, category)}>
-                        <span class="mark"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d={placeCategories[category].icon} /></svg></span>
+                    <button type="button" data-id={id} tabindex={!still && id === stop ? 0 : -1} aria-label={label(places, category)}>
+                        <span class="mark"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path class="halo" d={placeCategories[category].icon} /><path d={placeCategories[category].icon} /></svg></span>
                     </button>
                 {/each}
             </div>
@@ -299,17 +286,19 @@
     svg { display: block; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
 
     /* A row: lines of up to four marks, the block and a shorter last line centred on the point. A mark of a quiet kind is
-       white with an ink outline, the size of `CELL` of `place-groups.ts` less 2 px. */
+       its icon alone, over a thin halo of the map's paper; its button, a cell of `CELL` of `place-groups.ts`, takes the
+       click. Under the pointer and with the focus it has the disc of a selected place: faint, and whole with the focus. */
     .row { position: absolute; left: 0; top: 0; display: flex; flex-wrap: wrap; justify-content: center; }
-    .row button { display: grid; place-items: center; width: 28px; height: 28px; transition: opacity var(--tint) var(--arrive), visibility var(--tint); }
-    /* An icon under a disc keeps its place in the row and takes no click: its places are reached with more zoom. */
-    .row button.under { opacity: 0; visibility: hidden; }
+    .row button { display: grid; place-items: center; width: 28px; height: 28px; }
     .mark {
-        display: grid; place-items: center; box-sizing: border-box; width: 26px; height: 26px; border: 1px solid var(--ink); border-radius: 50%;
-        background: var(--key); color: var(--ink); transition: transform var(--tint) var(--arrive);
+        display: grid; place-items: center; box-sizing: border-box; width: 26px; height: 26px; border: 1px solid transparent; border-radius: 50%;
+        color: var(--ink-soft); transition: var(--tint) var(--arrive); transition-property: transform, color, background-color, border-color;
     }
     .mark svg { stroke-width: 1.9; }
+    .mark .halo { stroke: var(--parchment); stroke-width: 6; opacity: .85; transition: opacity var(--tint) var(--arrive); }
     .row button:active .mark { transform: scale(.95); }
+    .row button:focus-visible .mark { border-color: var(--ink); background: var(--key); color: var(--ink); }
+    .row button:focus-visible .halo { opacity: 0; }
     .row button:focus-visible .mark, .disc:focus-visible :global(.place-disc) { outline: 2px solid var(--ink); outline-offset: 2px; }
 
     /* A disc of the highlighted kind draws over the rows. */
@@ -317,7 +306,8 @@
     .disc:active :global(.place-disc) { transform: scale(.95); }
 
     @media (hover: hover) and (pointer: fine) {
-        .row button:hover .mark { transform: scale(1.1); }
+        .row button:hover .mark { border-color: color-mix(in srgb, var(--ink) 35%, transparent); background: var(--key); color: var(--ink); transform: scale(1.1); }
+        .row button:hover .halo { opacity: 0; }
         .row button:hover:active .mark { transform: scale(.95); }
     }
     @media (prefers-reduced-motion: reduce) {

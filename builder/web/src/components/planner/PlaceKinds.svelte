@@ -11,7 +11,7 @@
         {#if placeChoice.highlight}
             <span class="mark lit"><Icon path={placeCategories[placeChoice.highlight].icon} size={14} /></span>
         {:else}
-            <Icon name="sliders" />
+            <Icon name="place" />
         {/if}
     {/snippet}
     <div class="places">

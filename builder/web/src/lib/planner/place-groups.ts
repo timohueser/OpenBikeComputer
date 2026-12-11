@@ -21,7 +21,8 @@ export const ROW_LEVEL = 16;
 /** The deepest zoom of a fit of the map to the places of a mark. */
 export const FIT_LEVEL = 17;
 /** The sizes in pixels of a disc of the highlighted kind (`PlaceDisc`), and of a cell and a line of a row: a mark of a
- * quiet kind is 26 px, and a cell leaves 2 px between two. A line holds four cells. */
+ * quiet kind is an icon of 15 px in a cell that takes its click, and that holds the 26 px disc of the icon under the
+ * pointer with 2 px to the next. A line holds four cells. */
 export const DISC = 30, CELL = 28, LINE = 28, PER_LINE = 4;
 /** The count badge of a disc (`PlaceDisc`) is 14 px high, with its left end centred 13 px right of and 13 px above the
  * centre of the disc. Its widths for one digit, two digits and "99+" leave room for a wider font. */
@@ -133,25 +134,6 @@ export function marksAt(tree: Tree, zoom: number, [west, south, east, north] = [
             return of.length ? [{ category, places: of }] : [];
         }),
     }));
-}
-
-/** The icons of the rows whose centre lies under a disc at `zoom` and is clear of it at `highest`, the highest zoom of
- * the map: each as the key of its mark and its index in it. Such an icon cannot be read, so the map does not draw it; it
- * shows again from the zoom where it comes clear. An icon that never comes clear stays, so its places can be reached. */
-export function covered(marks: Mark[], zoom: number, highest: number): Set<string> {
-    const scale = 512 * 2 ** zoom, at = (mark: Mark) => [tileColumn(mark.lon, 0) * scale, tileRow(mark.lat, 0) * scale];
-    // The marks move apart with the zoom; an icon keeps its place in its row.
-    const apart = 2 ** (highest - zoom), under = (x: number, y: number) => Math.hypot(x, y) < DISC / 2;
-    const discs = marks.filter(mark => mark.disc).map(at), icons = new Set<string>();
-    for (const mark of discs.length ? marks : []) {
-        if (mark.disc) continue;
-        const [x, y] = at(mark);
-        footprint(false, mark.icons.length).forEach(([dx, dy], index) => {
-            const underOne = (grow: number) => discs.some(([cx, cy]) => under((x - cx) * grow + dx, (y - cy) * grow + dy));
-            if (underOne(1) && !underOne(apart)) icons.add(`${mark.key}/${index}`);
-        });
-    }
-    return icons;
 }
 
 /** What a click on the places of one button does at a level: open the place, list the places, or zoom to them. */
