@@ -217,11 +217,9 @@
     selected={ridden ? chosenRow?.rides.map(ride => ride.id) ?? [] : chosen ? [chosen.id] : []} together={id => rowOf(id)?.rides.map(ride => ride.id) ?? [id]} onselect={select} onview={next => view = next}
     card={chosen ? selectedCard : undefined}>
     {#snippet tabs()}
-        {#if records && rides}
-            <Tabs label="Planned or recorded" value={ridden ? 'ridden' : 'planned'}
-                options={[{ value: 'planned', label: 'Planned', count: records.length }, { value: 'ridden', label: 'Recorded', count: rides.length }]}
-                onChange={next => { keep(); location.hash = next === 'ridden' ? RECORDED : ROUTES.routes; }} />
-        {/if}
+        <Tabs title label="Planned or recorded" value={ridden ? 'ridden' : 'planned'}
+            options={[{ value: 'planned', label: 'Planned', count: records?.length }, { value: 'ridden', label: 'Recorded', count: rides?.length }]}
+            onChange={next => { keep(); location.hash = next === 'ridden' ? RECORDED : ROUTES.routes; }} />
     {/snippet}
     {#snippet actions(small: boolean)}
         <button type="button" class="obc-key" class:obc-small={small} onclick={() => adding = true}><Icon name="upload" size={small ? 15 : 18} />Add files</button>
