@@ -1,8 +1,8 @@
 # obc data registry
 
 The files under `data/` that people write for `obc data`: sources, regions, planner options
-and route descriptions. Also the settings of a target, and the state of each source that
-`obc data sources` gives.
+and route descriptions. Also the settings of a target, the state of each source, and the
+sources of an area that `obc data sources` and `obc data get` read.
 
 - Writers: people (`data/*.toml`).
 - Readers: `host/obc-data`, `tools/data_registry.py`, `tools/check_data_sources.py`, `obc-bake`
@@ -223,10 +223,11 @@ that holds a null, which the file gives as a real number.
 
 ## State of a source
 
-A fetch is a source id with its sorted `NAME=VALUE`s. `obc data sources` gives each target's policy for
-each source and the state of each fetch that its serving release reads. A target without a release uses the registry policies. A source with no fetches is `unused`.
-Otherwise its state is the least of its fetch states, in the order below. `obc data` and
-`obc data update` judge the fetches that the step lists read now in the same way.
+A fetch is a source id with its sorted `NAME=VALUE`s. A target has a policy for each source, and
+each fetch that its serving release reads has a state. A target without a release uses the
+registry policies. A source with no fetches is `unused`. Otherwise its state is the least of its
+fetch states, in the order below. `obc data` and `obc data update` judge the fetches that the step
+lists read now in this way.
 
 | State | When |
 | --- | --- |
@@ -240,58 +241,22 @@ its age is greater than `refresh`. An unchanged successful check does not change
 fetch stays due, but its state is `ok` until a later check finds a newer version. Probe cache
 age is separate from data age.
 
-Each fetch gives its params, serving version, state, reason, age and upstream observation. The
-observation gives the result, the latest probe time and the last successful probe time and
-version. A failed probe keeps the last success. A capture result has no probe time. The source row gives missing credentials, but a
-credential blocks only a new fetch.
+A failed probe keeps the last success. A missing credential blocks only a new fetch.
 
-### Source overview
+### Sources of an area
 
-`obc data sources` also tells how this machine holds the copy of each source that a bake reads.
-It reads only the [status of the archive](obc-data-archive.md#status) and its manifests, the versions and the
-manifests in the homes of the [prepared sources](obc-data-prepared.md#prepared-sources), the records of the store and
-the cached Geofabrik index. The holding needs no network fetch. The target states can probe the
-upstream sources read by their serving releases.
+`obc data sources` tells what a bake of an area reads of each source, and how this machine holds
+it. It reads only the [status of the archive](obc-data-archive.md#status) and its manifests, the versions and the
+manifests in the homes of the [prepared sources](obc-data-prepared.md#prepared-sources), the records of the store, the
+cached Geofabrik index and the runs of the store, and it fetches nothing.
 
 A source that only a prepare reads is a `data` source with `keep = "prepared"` that is not
 prepared, such as a `dtm-*` row. The prepared source that reads it stands for it in a bake. The
 producer of each prepared source names the sources that it can read.
 
-| Field of `held` | Meaning |
-| --- | --- |
-| `rule` | `keep` for `keep = "archive"`, `prepare` for `keep = "prepared"`, `live` for `keep = "store"` with a `refresh` in days (the OSM sources), else `store` |
-| `covers` | Where the source has data, in words: the region of each scope of the newest version of a prepared source, or `World`; else the `coverage` of its dataset; else the countries of its `areas` in the cached Geofabrik index, or the paths without an index; else the box of its `extent`, or `World` for no extent or one spanning all longitudes and at least 85° S to 85° N |
-| `status` | The status in the table below |
-| `where` | The archive root of its dataset, the home of the prepared source that holds it, `store`, or the host of an asset that R2 keeps; `null` when nothing is held |
-| `dataset`, `prepared_by` | The archive dataset that lists the source, or the prepared source that holds it, when applicable |
-| `bytes` | The bytes held: the verified files of the dataset, the newest version of a prepared source, or the newest record of each request or the newest version in the store |
-| `download_bytes` | For a dataset that is not complete, the listed bytes still missing or, with no listed files (including an absent or unreadable manifest), `bytes_estimate`. The store holding the source does not change this value. Otherwise `null` |
-| `date` | The day of the last `archive get`, of the newest version that holds it, or of the newest file in the store |
-| `archive_files` | The verified and the listed files of its dataset; `null` while no manifest lists a file |
-| `store_versions`, `store_requests` | The versions of the source in the store, and its sets of params |
-| `gap` | A `dtm-*` row that nothing holds: the terrain there is GLO-30 only |
-| `no_dataset` | `keep = "archive"`, and no dataset of `data/archive/` has the source |
-| `error` | Why its dataset or its prepared versions cannot be read |
-
-| Status | When |
-| --- | --- |
-| `archived` | The dataset of the source is `complete` |
-| `prepared` | A prepared source whose home has a version in the format of its producer; a source that only a prepare reads, which the newest such version, or a version whose region and scope its `extends` names, reads (its `inputs`; a manifest of such a version that cannot be read gives none); or an asset with `keep = "prepared"`, which R2 keeps |
-| `live` | The `rule` is `live`: a bake reads it upstream when it is due |
-| `held` | The store has a version of a source that a fetch takes whole and the archive holds no verified file of its dataset. A whole fetch has no params and its kind is outside `capture`, `glo30`, `dtm`, `installed` and `prepared` |
-| `partial` | The archive holds some files of its dataset, or the store holds requests or versions of another source |
-| `missing` | Nothing is held |
-
-The text output has one row per source in kind order, the tools under a heading of their own,
-with the columns SOURCE, LICENCE, RULE, COVERS, STATUS, WHERE, SIZE and DATE, and then the state of
-the source for each target.
-
-`--layer [LAYER]` gives each name of `used_by`, or LAYER only, with the `data` sources and assets
-whose `used_by` has it, but no source that only a prepare reads. It does not tell what a bake
-still downloads; `--region` does.
-
 `--region ID|PATH[,PATH…]` and `--box W,S,E,N` name a region as `update` does, with each optional
-part on. They need the products of `obc data`: `obc-data-plumbing` refuses. A Geofabrik area
+part on, and each `--source SOURCE@VERSION` names the version of a source that the step lists
+read, as `update --source` does. They need the products of `obc data`: `obc-data-plumbing` refuses. A Geofabrik area
 that the cached index lacks refuses. The output lists the step lists of the products for the region, as the [overview](obc-data-cli.md#overview) does, but with no fetch: the sources are
 the fetches that the step lists read, and the sources that only a prepare reads of the prepared
 sources among them, by their `extent`, the bounds of their `areas` in the index, and for a national
@@ -307,9 +272,9 @@ the product can read (`Product::reads`), that the listing did not reach and that
 as above, is listed with `after_stop`: its need is `unknown`, but a prepared source keeps the need
 of its coverage.
 
-Each source also says whether it needs a credential that this machine lacks
-(`credential_missing`), as `obc data sources` does. `for_region` gives what a bake of the region
-still needs of each source (`need`):
+Each source gives its `use` from `data/sources.toml`, and whether it needs a credential that this
+machine lacks (`credential_missing`). `for_region` gives what a bake of the region still needs of
+each source (`need`):
 
 | `need` | When |
 | --- | --- |
@@ -319,7 +284,42 @@ still needs of each source (`need`):
 | `unknown` | Coverage is undecided because the cached index lacks a scope’s Geofabrik area, or the step list stopped before it read a source other than a prepared source (`after_stop`) |
 
 A version covers the region when one of its scopes is `null`, or each box of the region is inside
-one box of a scope that names no countries or contains every country of a region with known countries. `for_region` also counts
-the fetches, the held fetches and their known bytes, the known bytes to download and the fetches
-of unknown size. Each layer takes the highest need of its direct source inputs, in order `held`, `download`, `prepare`, `unknown`. The
+one box of a scope that names no countries or contains every country of a region with known countries. `for_region` also gives
+the version that a bake reads (of a prepared source, the newest version in its home; of another
+source, the version of its fetches, the newest when they differ), and counts the fetches, the held
+fetches and their known bytes (of a prepared source whose need is `held`, the bytes of its newest
+version), the known bytes to download and the fetches of unknown size. A fetch that is not held
+has a known size when the manifest of an archive dataset lists each of its files with bytes, or
+when the store holds the files of another version of the fetch: it takes their size. Each layer takes the highest need of its direct source inputs, in order `held`, `download`, `prepare`, `unknown`. The
 output sums the known bytes to download, and names the sources of unknown size or need and the sources to prepare.
+
+Each source has one `state`. It is `on_disk` while its need is `held`. Else it is `running` while
+a run of this store that gets it runs, and `run` names that run: a `get` that names the source, or
+a `source prepare` or `source refresh` of it, or of the prepared source that reads it. Else it is
+`missing`. A source whose need is `unknown` gives `why`: the product whose step list stops, with
+its reason, or that the cached index lacks an area of a version.
+
+### Get
+
+`obc data get SOURCE…` gets what a bake of the area lacks of each SOURCE, with the versions of
+`--source`, as `obc data sources` judges it: each fetch that is not held of a source whose need is
+`download`, and the [prepare](obc-data-prepared.md#prepare) of the area of a prepared source whose need is
+`prepare`. It refuses a source that the bake does not read, one that only a prepare reads (the fix
+names the prepared source), one whose need is `held`, and one whose need is `unknown`
+(`blocked`, with its `why`).
+
+The review lists the `work` in order: the fetches, then the prepares, each in the order of the
+command. A fetch gives its version (`null` for the newest upstream), its number of fetches and
+their known bytes, `null` when one has no known size. A prepare gives the version that it makes,
+the bytes that go into its store and its review, as `source prepare --dry-run` writes it. The
+review sums the bytes into the store, and checks this machine: the disk of the store for them,
+and the refusals of each prepare. Its id is the first 12 hex digits of the SHA-256 of the
+canonical JSON of the region, its boxes and each work: its source, each fetch with its version and
+params, and the review id of a prepare. `--expect ID` starts the get only when the review has that
+id.
+
+The get is a detached [run](obc-data-layers.md#runs). It makes the review again and refuses one that is not
+`--expect`, then runs each fetch, then each prepare with the lock of its source, one after the
+other. A prepare of a get that meets the prepare of another run waits for it, and the status of
+the run says which run that is (`waiting`). A fetch or a prepare that fails ends the run. `obc data
+runs RUN --stop` stops the whole run; the same get again resumes a stopped prepare.

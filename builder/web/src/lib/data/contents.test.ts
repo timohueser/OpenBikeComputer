@@ -1,12 +1,12 @@
 import { expect, it } from "vitest";
 import { CONTENTS, judged, keptLayers, layerFlags, needs, TERRAIN, toggled, unshown } from "./contents";
-import type { Need, RegionSource, RegionSources } from "./holding";
 import type { Layer } from "./shapes";
+import type { Need, RegionSource, RegionSources } from "./sources";
 
 const card = (id: string) => CONTENTS.find((content) => content.id === id)!;
-/** A source of the answer of `sources --region`: prepared where the area needs nothing of it. */
+/** A source of the answer of `sources --region`: with a version where the area needs nothing of it. */
 const source = (id: string, need: Need, { read_by = null as string | null, credential_missing = false } = {}) =>
-    ({ source: id, held: { status: need === "held" ? "prepared" : "missing", date: "2026-10-24", covers: "CH" }, credential_missing, for_region: { need, read_by } }) as RegionSource;
+    ({ source: id, credential_missing, for_region: { need, read_by, version: need === "held" ? "2026-10-24" : null } }) as RegionSource;
 const region = (sources: RegionSource[], layers: RegionSources["layers"] = []) => ({ sources, layers }) as RegionSources;
 
 it("a card that needs a reference cannot bake until a version exists and a national model meets the area", () => {

@@ -19,7 +19,7 @@ use crate::lock::Held;
 use crate::prepared::{self, Job, Manifest, Opening, Prepared, Scope};
 use crate::settings::Settings;
 use crate::sources::{FetchKind, Registry, Source};
-use crate::store::{sha256_hex, Store};
+use crate::store::{sha256_hex, Lock, Store};
 use crate::target::Target;
 
 #[derive(Args)]
@@ -60,6 +60,8 @@ pub(super) struct Asked<'a> {
     pub scope: (Option<&'a str>, Option<&'a str>),
     pub expect: Option<&'a str>,
     pub languages: &'a [String],
+    /// Wait while another prepare runs in the store, as a prepare of `get` does; else refuse.
+    pub wait: bool,
 }
 
 /// The review of a prepare. Its id names the decisions, so `--expect ID` starts a prepare only when
@@ -168,18 +170,10 @@ pub fn command(root: &Path, prepared: &[&dyn Prepared], args: PrepareArgs, json:
         scope: (args.region.as_deref(), args.bbox.as_deref()),
         expect: args.expect.as_deref(),
         languages: &args.languages,
+        wait: false,
     };
     let print = |done: &Done| {
-        println!(
-            "{}@{} in {}: {} files, {}, manifest {}; this run moved {}",
-            done.source,
-            done.version,
-            done.root.display(),
-            done.files,
-            runs::bytes(done.bytes),
-            &done.manifest_sha256[..12],
-            done.uploaded
-        );
+        print_done(done);
         Ok(())
     };
     let work = |run: &mut Run| prepare(&context, &asked, &today, run);
@@ -187,19 +181,39 @@ pub fn command(root: &Path, prepared: &[&dyn Prepared], args: PrepareArgs, json:
         return done;
     }
     prepared::warn_shadowed(http.roots(), &args.id);
-    let mut review = plan(&context, &home(&http, &args.id)?, &asked, &today)?.review;
-    review.args = ["source", "prepare", &args.id].map(String::from).into();
-    args.region.iter().for_each(|region| review.args.extend(["--region".into(), region.clone()]));
-    args.bbox.iter().for_each(|bbox| review.args.extend(["--box".into(), bbox.clone()]));
-    if !review.languages.is_empty() {
-        review.args.extend(["--languages".into(), review.languages.join(",")]);
-    }
-    review.args.extend(["--expect".into(), review.id.clone()]);
+    let review = review(&context, &asked, &today)?;
     if args.dry_run {
         return print_review(&review, json);
     }
     check(&review, asked.expect)?;
     super::api::start(&store, &review.args, Some(&review.id), json)
+}
+
+pub(super) fn print_done(done: &Done) {
+    println!(
+        "{}@{} in {}: {} files, {}, manifest {}; this run moved {}",
+        done.source,
+        done.version,
+        done.root.display(),
+        done.files,
+        runs::bytes(done.bytes),
+        &done.manifest_sha256[..12],
+        done.uploaded
+    );
+}
+
+/// The review of the prepare of `asked`, with the arguments that start it.
+pub(super) fn review(context: &Context, asked: &Asked, today: &str) -> Result<PrepareReview, Error> {
+    let mut review = plan(context, &home(context.http, asked.id)?, asked, today)?.review;
+    review.args = ["source", "prepare", asked.id].map(String::from).into();
+    let (region, bbox) = asked.scope;
+    region.iter().for_each(|region| review.args.extend(["--region".into(), region.to_string()]));
+    bbox.iter().for_each(|bbox| review.args.extend(["--box".into(), bbox.to_string()]));
+    if !review.languages.is_empty() {
+        review.args.extend(["--languages".into(), review.languages.join(",")]);
+    }
+    review.args.extend(["--expect".into(), review.id.clone()]);
+    Ok(review)
 }
 
 /// The archive root of the home of `id` in the archive of `http`, as [`prepared::place`] chooses it.
@@ -513,11 +527,17 @@ pub(super) fn prepare(context: &Context, asked: &Asked, today: &str, run: &mut R
             return Err(update_cli::lost(&lock_names(id).0));
         }
         check(&planned.review, asked.expect)?;
-        make(context, &home, planned, (run, held))
+        make(context, &home, planned, asked.wait, (run, held))
     })
 }
 
-fn make(context: &Context, home: &Path, planned: Planned, (run, held): (&mut Run, &Held)) -> Result<Done, Error> {
+fn make(
+    context: &Context,
+    home: &Path,
+    planned: Planned,
+    wait: bool,
+    (run, held): (&mut Run, &Held),
+) -> Result<Done, Error> {
     let Planned { review, producer, source, sources, scope, fresh, made } = planned;
     let (id, version) = (source.id.as_str(), review.version.as_str());
     let folder = prepared::folder(home, id);
@@ -547,12 +567,9 @@ fn make(context: &Context, home: &Path, planned: Planned, (run, held): (&mut Run
         prepared::forget(context.store, id, version)?;
         return Ok(done(listed, 0));
     }
+    // The wait falls in `prepare`, and entering `build` ends it.
+    let _prepares = prepares(context.store, wait, (run, held), lock.0)?;
     update_cli::enter_as((run, held), lock, Phase::Build)?;
-    let Some(_prepares) = context.store.try_lock(PREPARES).map_err(|e| Code::Failed.error(e))? else {
-        return Err(Code::Blocked
-            .error("another prepare runs in this store; nothing changed")
-            .fix("Wait for it to end, then run the prepare again: `obc data runs` lists it."));
-    };
     if let Some(abandoned) = &review.abandoned {
         prepared::forget(context.store, id, abandoned)?;
     }
@@ -609,6 +626,40 @@ fn make(context: &Context, home: &Path, planned: Planned, (run, held): (&mut Run
     let listed = prepared::complete(&folder, &manifest)?;
     prepared::forget(context.store, id, version)?;
     Ok(Done { files: manifest.files.len(), ..done(listed, uploaded) })
+}
+
+/// The lock of the one prepare of `store`. While another run holds it, wait with `wait`, and say
+/// which run, else refuse.
+fn prepares(store: &Store, wait: bool, (run, held): (&mut Run, &Held), label: &str) -> Result<Lock, Error> {
+    let mut holder = None;
+    loop {
+        if let Some(lock) = store.try_lock(PREPARES).map_err(|e| Code::Failed.error(e))? {
+            // A prepare that waits names the run that holds the lock from this file.
+            std::fs::write(store.lock_path(PREPARES), run.id()).map_err(|e| Code::Failed.error(e.to_string()))?;
+            return Ok(lock);
+        }
+        if !wait {
+            return Err(Code::Blocked
+                .error("another prepare runs in this store; nothing changed")
+                .fix("Wait for it to end, then run the prepare again: `obc data runs` lists it."));
+        }
+        let now = std::fs::read_to_string(store.lock_path(PREPARES)).ok().filter(|id| !id.is_empty());
+        if holder.as_ref() != Some(&now) {
+            let reason = match &now {
+                Some(id) => format!("one prepare runs in a store at a time: run {id} prepares"),
+                None => "one prepare runs in a store at a time: another run prepares".into(),
+            };
+            run.record(&Event::Waiting { reason })?;
+            holder = Some(now);
+        }
+        if run.stopping() {
+            return Err(super::api::stopped());
+        }
+        if !held.holds()? {
+            return Err(update_cli::lost(label));
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
 }
 
 fn print_review(review: &PrepareReview, json: bool) -> Result<(), Error> {
@@ -698,7 +749,7 @@ pub(super) mod tests {
     use std::fs;
     use std::os::unix::fs::MetadataExt;
 
-    const SOURCES: &str = r#"
+    pub(in crate::cli) const SOURCES: &str = r#"
         [[source]]
         id = "head"
         kind = "data"
@@ -727,7 +778,7 @@ pub(super) mod tests {
     /// The test producer of the format of its number: three files of `head@1` and of the region.
     /// The file `fail-<path>` of the repository fails the run at that file, and the folder `gate`
     /// holds the first file until `gate/open` comes. `made` gets each file that it makes.
-    struct Sample(u32);
+    pub(in crate::cli) struct Sample(pub u32);
 
     impl Prepared for Sample {
         fn name(&self) -> &'static str {
@@ -1008,12 +1059,25 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn one_prepare_of_a_store_runs_at_a_time() {
+    fn one_prepare_of_a_store_runs_at_a_time_and_a_prepare_of_get_waits_for_it() {
         let (fixture, _, _) = setup("prepare-alone");
         let held = fixture.store.try_lock(PREPARES).unwrap();
+        fs::write(fixture.store.lock_path(PREPARES), "2026-10-01-080000").unwrap();
         assert_eq!(prepare(&fixture, "2026-10-01", Asked::default()).unwrap_err().code, Code::Blocked);
-        drop(held);
-        prepare(&fixture, "2026-10-01", Asked::default()).unwrap();
+        std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| prepare(&fixture, "2026-10-01", Asked { wait: true, ..Asked::default() }));
+            let newest = || runs::list(&fixture.store).unwrap().remove(0).id;
+            let log = || fs::read_to_string(fixture.store.run(&newest()).join("log")).unwrap_or_default();
+            let start = Instant::now();
+            while !log().contains("waiting: one prepare runs in a store at a time: run 2026-10-01-080000 prepares") {
+                assert!(start.elapsed().as_secs() < 30, "{}", log());
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            drop(held);
+            waiting.join().unwrap().unwrap();
+            let phases = runs::status(&fixture.store, &newest()).unwrap().phases;
+            assert!(phases.iter().all(|phase| phase.waiting.is_none()), "the build ends the wait: {phases:?}");
+        });
     }
 
     #[test]

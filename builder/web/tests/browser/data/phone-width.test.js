@@ -8,61 +8,47 @@ const ANSWERS = {
   '["setup"]': fixture('setup'),
   '["runs"]': fixture('runs'),
   '["areas"]': fixture('areas'),
-  '["sources"]': fixture('sources'),
-  '["sources","--layer"]': fixture('sources-layers'),
-  '["sources","--region","grimsel"]': fixture('sources-region'),
-  [JSON.stringify(['source', 'prepare', 'wiki', '--region', 'europe/dach', '--languages', 'en,de', '--dry-run'])]: fixture('prepare-review'),
   [JSON.stringify(['runs', running.id])]: running,
   [JSON.stringify(['runs', failed.id])]: failed,
   [JSON.stringify(['runs', planned.id])]: planned,
 };
-const WIKI = '#/sources/wiki/prepare?region=europe/dach';
+// Data names the road data day of today to `sources` and to the review of a get.
+const BY_COMMAND = { sources: fixture('sources-region'), get: fixture('get-review') };
+const DATA = '#/data?region=germany';
 // Each screen, and a text that it shows once its answers came.
 const SCREENS = [
-  ['#/', 'Past bakes'],
-  ['#/overview', 'Select a layer'],
+  ['#/', 'Choose an area'],
+  [DATA, 'Sources of Germany'],
+  ['#/bake', 'Past bakes'],
   ['#/releases', 'Kept for roll back'],
   [`#/bake?plan=${planned.id}`, 'The long steps'],
   [`#/bake?run=${running.id}`, 'Where the time went'],
-  ['#/sources', 'Map styles and tools'],
-  ['#/sources/geofabrik-extracts', 'Licence and credit'],
-  ['#/sources/forest', 'stopped without freeing the lock'],
-  ['#/sources?by=layer', 'By region tells'],
-  ['#/sources?by=region&region=grimsel', 'OSM per update'],
-  [WIKI, 'When it finishes'],
   [`#/runs/${running.id}`, 'Layers in this run'],
   [`#/runs/${failed.id}`, 'The next update reuses them'],
-  ['#/machine', 'What this machine can do'],
 ];
 
 test.use({ viewport: { width: 390, height: 844 } });
 
 test('every screen fits a phone with no horizontal page scroll', async ({ page }) => {
   await page.route('**/api/cli', route => {
-    const output = ANSWERS[JSON.stringify(route.request().postDataJSON().args)];
+    const args = route.request().postDataJSON().args;
+    const output = ANSWERS[JSON.stringify(args)] ?? BY_COMMAND[args[0]];
     return output ? route.fulfill({ json: { exit: 0, output } }) : route.abort();
   });
   await page.goto('/data.html');
   await expect(page.getByText('free', { exact: false }).first()).toBeVisible();
   for (const [hash, shows] of SCREENS) {
     await page.evaluate(next => { location.hash = next; }, hash);
-    if (hash === WIKI) {
-      await page.getByLabel('French').uncheck();
-      await page.getByLabel('Spanish').uncheck();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth), 'wiki options').toBeLessThanOrEqual(390);
-      await page.getByRole('button', { name: 'Review preparation' }).click();
-    }
     // A bake and the view of a run belong to Bake, whose link holds the last bake.
     const first = hash.replace(/^#\/?/, '').split(/[/?]/)[0];
-    const tab = { '': 'Bake', bake: 'Bake', runs: 'Bake', overview: 'Overview', releases: 'Releases', sources: 'Sources', machine: 'Machine' }[first];
+    const tab = { '': 'Data', data: 'Data', bake: 'Bake', runs: 'Bake', releases: 'Releases' }[first];
     await expect(page.locator('nav a[aria-current="page"]')).toHaveText(tab);
     await expect(page.getByText(shows).first()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth), hash).toBeLessThanOrEqual(390);
-    if (hash === WIKI) {
-      await expect(page.getByText(/· Cached/)).toBeVisible();
-      await expect(page.getByText(/Start downloads missing archives/)).toBeVisible();
-      await page.getByLabel('German').uncheck();
-      await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
+    if (hash === DATA) {
+      await page.getByRole('button', { name: 'Get the 3 missing' }).click();
+      await expect(page.getByText('Get the 3 missing sources of Germany')).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), 'the review of a get').toBeLessThanOrEqual(390);
     }
   }
 });

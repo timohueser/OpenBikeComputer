@@ -1,7 +1,7 @@
-//! The source overview of `obc data sources`: how this machine holds the copy of each source that
-//! a bake reads, by source, by layer and for a region. It reads only the archive manifests, the
-//! homes of the prepared sources, the records of the store and the cached Geofabrik index, and it
-//! fetches nothing.
+//! What a bake of an area reads, for `obc data sources --region|--box` and `obc data get`: the
+//! step lists of the products for the area, what each source still needs, and its state on this
+//! machine. It reads only the archive manifests, the homes of the prepared sources, the records of
+//! the store, the cached Geofabrik index and the runs of the store, and it fetches nothing.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -9,108 +9,22 @@ use std::path::{Path, PathBuf};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{bytes, listing, overview, table, Code, Error, Stored, StoredRequest};
-use crate::datasets::{ArchiveDataset, DatasetState};
+use super::{bytes, listing, overview, table, Code, Error};
+use crate::engine::runs;
 use crate::engine::Input;
-use crate::prepared::{Prepared, Read, Scope, Version};
+use crate::fetch::http::Http;
+use crate::prepared::{Prepared, Scope, Version};
 use crate::product::{Inputs, Product, RequestKey, Wanted};
 use crate::regions::{geofabrik, Bbox, Regions};
 use crate::settings::Settings;
-use crate::sources::{FetchKind, Keep, Kind, Refresh, Registry, Source};
+use crate::sources::{compare_versions, FetchKind, Keep, Kind, Registry, Source};
 use crate::store::Store;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum Rule {
-    /// `keep = "archive"`.
-    Keep,
-    /// `keep = "prepared"`.
-    Prepare,
-    /// `keep = "store"`.
-    Store,
-    /// `keep = "store"` with a `refresh` in days: the OSM sources.
-    Live,
-}
-
-/// How this machine holds a source.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum SourceStatus {
-    /// The dataset of the source is complete in the archive.
-    Archived,
-    /// A prepared version holds it, or R2 keeps our own asset.
-    Prepared,
-    /// A bake reads it upstream when it is due.
-    Live,
-    /// The store has a version of a source that a fetch takes whole.
-    Held,
-    /// The archive holds some files of its dataset, or the store some requests of it.
-    Partial,
-    /// Nothing is held.
-    Missing,
-}
-
-/// How this machine holds a source.
-#[derive(Debug, Clone, Serialize, JsonSchema)]
-pub struct Held {
-    pub rule: Rule,
-    /// Where the source has data, in words.
-    pub covers: String,
-    pub status: SourceStatus,
-    /// The archive root of its dataset, the home of the prepared source that holds it, `store`, or
-    /// the host of an asset that R2 keeps; `null` when nothing is held.
-    #[serde(rename = "where")]
-    pub place: Option<String>,
-    /// The dataset of `data/archive/` of the source.
-    pub dataset: Option<String>,
-    /// The prepared source whose versions hold it: itself, or the one that reads it.
-    pub prepared_by: Option<String>,
-    /// The bytes held; `null` when the source holds none of its own.
-    pub bytes: Option<u64>,
-    /// What an `archive get` still takes; `null` when unknown or nothing is to get.
-    pub download_bytes: Option<u64>,
-    /// `YYYY-MM-DD`: the last `archive get`, the newest version that holds it, or the newest file
-    /// in the store.
-    pub date: Option<String>,
-    /// The verified and the listed files of its dataset; `null` while no manifest lists a file.
-    pub archive_files: Option<Files>,
-    /// The versions of the source in the store.
-    pub store_versions: usize,
-    /// The requests of the source with params in the store, the newest of each set of params.
-    pub store_requests: usize,
-    /// A national terrain model that nothing holds: the terrain there is GLO-30 only.
-    pub gap: bool,
-    /// `keep = "archive"`, and no dataset of `data/archive/` has the source.
-    pub no_dataset: bool,
-    /// Why its dataset or its prepared versions cannot be read.
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct Files {
-    pub verified: usize,
-    pub listed: usize,
-}
-
-/// What the store holds of a source.
-#[derive(Default)]
-pub(super) struct InStore {
-    /// Its versions, the one fetched last first.
-    pub snapshots: Vec<Stored>,
-    pub requests: Vec<StoredRequest>,
-    /// The newest `retrieved` of its files.
-    pub retrieved: Option<String>,
-}
-
-/// The versions of a prepared source in its home, in the format of its producer.
+/// The newest version of a prepared source in its home, in the format of its producer.
 struct Home {
-    folder: PathBuf,
     newest: Version,
     /// The scopes of the newest version: those that it extends, then its own.
     scopes: Vec<Option<Scope>>,
-    /// Each source that the newest version or a version that it extends reads, with the newest
-    /// such version.
-    inputs: BTreeMap<String, String>,
 }
 
 /// A file that an archive manifest lists.
@@ -122,13 +36,11 @@ struct ArchiveFile {
 
 /// What this machine holds, read once.
 pub(super) struct Holdings {
-    datasets: Vec<ArchiveDataset>,
     /// The files of the manifests, by their path under the root.
     archive: HashMap<String, ArchiveFile>,
     homes: BTreeMap<String, Result<Home, String>>,
     /// The prepared source whose producer reads each source that only a prepare reads.
     readers: BTreeMap<String, String>,
-    pub stored: BTreeMap<String, InStore>,
     index: Option<BTreeMap<String, geofabrik::Area>>,
 }
 
@@ -137,19 +49,15 @@ impl Holdings {
         (root, roots): (&Path, &[PathBuf]),
         registry: &Registry,
         producers: &[&dyn Prepared],
-        stored: BTreeMap<String, InStore>,
         index: Option<BTreeMap<String, geofabrik::Area>>,
     ) -> Result<Self, Error> {
         let datasets = crate::datasets::load(root, registry).map_err(|e| Code::InvalidData.error(e))?;
         let mut archive = HashMap::new();
-        let datasets = datasets
-            .iter()
-            .map(|dataset| {
-                crate::datasets::row_with_files(dataset, roots, |path, bytes, verified| {
-                    archive.insert(path, ArchiveFile { bytes, verified });
-                })
-            })
-            .collect();
+        for dataset in &datasets {
+            crate::datasets::row_with_files(dataset, roots, |path, bytes, verified| {
+                archive.insert(path, ArchiveFile { bytes, verified });
+            });
+        }
         let (mut homes, mut readers) = (BTreeMap::new(), BTreeMap::new());
         for source in registry.sources.iter().filter(|source| source.fetch.kind == FetchKind::Prepared) {
             let producer = crate::prepared::producer(producers, &source.id);
@@ -160,160 +68,7 @@ impl Holdings {
                 readers.insert(input.id.clone(), source.id.clone());
             }
         }
-        Ok(Holdings { datasets, archive, homes, readers, stored, index })
-    }
-
-    pub fn held(&self, source: &Source) -> Held {
-        let mut held = self.by_prepare(source).unwrap_or_else(|| self.kept(source));
-        if let Some(stored) = self.stored.get(&source.id) {
-            (held.store_versions, held.store_requests) = (stored.snapshots.len(), stored.requests.len());
-        }
-        held
-    }
-
-    /// A prepared source, a source that a prepared version reads, or an asset that R2 keeps.
-    fn by_prepare(&self, source: &Source) -> Option<Held> {
-        let mut held = self.empty(source);
-        if source.fetch.kind == FetchKind::Prepared {
-            match self.homes.get(&source.id) {
-                Some(Ok(home)) => {
-                    held.status = SourceStatus::Prepared;
-                    held.place = Some(home.folder.display().to_string());
-                    held.prepared_by = Some(source.id.clone());
-                    held.bytes = Some(home.newest.bytes);
-                    held.date = Some(crate::prepared::day(&home.newest.version).into());
-                }
-                Some(Err(error)) => held.error = Some(error.clone()),
-                None => {}
-            }
-            return Some(held);
-        }
-        if let Some(&(reader, version, home)) = self.readers(source).last() {
-            held.status = SourceStatus::Prepared;
-            held.place = Some(home.folder.display().to_string());
-            held.prepared_by = Some(reader.into());
-            held.date = Some(crate::prepared::day(version).into());
-            return Some(held);
-        }
-        if source.keep == Keep::Prepared && source.kind == Kind::Asset {
-            held.status = SourceStatus::Prepared;
-            held.place = source.fetch.url.as_deref().and_then(host).map(|host| format!("R2 {host}"));
-            return Some(held);
-        }
-        None
-    }
-
-    /// A source that the archive or the store keeps, or that a bake reads live.
-    fn kept(&self, source: &Source) -> Held {
-        let mut held = self.empty(source);
-        let stored = self.stored.get(&source.id).filter(|stored| !stored.snapshots.is_empty());
-        let in_store = |held: &mut Held| {
-            if let Some(stored) = stored {
-                held.place = Some("store".into());
-                held.bytes = Some(match stored.requests.is_empty() {
-                    true => stored.snapshots[0].bytes,
-                    false => stored.requests.iter().map(|request| request.bytes).sum(),
-                });
-                held.date = stored.retrieved.as_ref().and_then(|time| time.get(..10)).map(str::to_string);
-            }
-        };
-        if held.rule == Rule::Live {
-            held.status = SourceStatus::Live;
-            in_store(&mut held);
-            return held;
-        }
-        let dataset = self.datasets.iter().find(|dataset| dataset.sources.contains(&source.id));
-        held.no_dataset = source.keep == Keep::Archive && dataset.is_none();
-        if let Some(dataset) = dataset {
-            held.dataset = Some(dataset.dataset.clone());
-            held.archive_files =
-                (dataset.listed > 0).then_some(Files { verified: dataset.verified, listed: dataset.listed });
-            held.error = dataset.error.clone();
-            if dataset.state == DatasetState::Complete {
-                (held.status, held.place, held.date) =
-                    (SourceStatus::Archived, dataset.root.clone(), dataset.got.clone());
-                held.bytes = Some(dataset.bytes);
-                return held;
-            }
-            held.download_bytes = match dataset.listed {
-                0 => dataset.bytes_estimate,
-                _ => Some(dataset.listed_bytes.saturating_sub(dataset.bytes)),
-            };
-            if dataset.verified > 0 {
-                (held.status, held.place, held.date) =
-                    (SourceStatus::Partial, dataset.root.clone(), dataset.got.clone());
-                held.bytes = Some(dataset.bytes);
-                return held;
-            }
-        }
-        if stored.is_some() {
-            held.status = if whole(source) { SourceStatus::Held } else { SourceStatus::Partial };
-            in_store(&mut held);
-            return held;
-        }
-        held.gap = source.id.starts_with("dtm-");
-        held
-    }
-
-    fn empty(&self, source: &Source) -> Held {
-        Held {
-            rule: rule(source),
-            covers: self.covers(source),
-            status: SourceStatus::Missing,
-            place: None,
-            dataset: None,
-            prepared_by: None,
-            bytes: None,
-            download_bytes: None,
-            date: None,
-            archive_files: None,
-            store_versions: 0,
-            store_requests: 0,
-            gap: false,
-            no_dataset: false,
-            error: None,
-        }
-    }
-
-    /// The prepared sources whose newest version or a version that it extends reads `source`
-    /// when only a prepare reads it, with the newest such version, in the order of their ids.
-    fn readers(&self, source: &Source) -> Vec<(&str, &str, &Home)> {
-        if !prepare_input(source) {
-            return Vec::new();
-        }
-        let homes = self.homes.iter().filter_map(|(reader, home)| Some((reader.as_str(), home.as_ref().ok()?)));
-        homes.filter_map(|(reader, home)| Some((reader, home.inputs.get(&source.id)?.as_str(), home))).collect()
-    }
-
-    fn covers(&self, source: &Source) -> String {
-        if let Some(Ok(home)) = self.homes.get(&source.id) {
-            let regions: Option<Vec<&str>> =
-                home.scopes.iter().map(|scope| scope.as_ref().map(|scope| scope.region.as_str())).collect();
-            return regions.map_or("World".into(), |regions| regions.join(" + "));
-        }
-        if let Some(dataset) = self.datasets.iter().find(|dataset| dataset.sources.contains(&source.id)) {
-            return dataset.coverage.clone();
-        }
-        if !source.areas.is_empty() {
-            let mut names: Vec<String> = Vec::new();
-            for area in &source.areas {
-                let codes = self.index.as_ref().and_then(|index| index.get(area)).map(|area| area.countries.clone());
-                for name in codes.filter(|codes| !codes.is_empty()).unwrap_or_else(|| vec![area.clone()]) {
-                    if !names.contains(&name) {
-                        names.push(name);
-                    }
-                }
-            }
-            return names.join(", ");
-        }
-        match source.extent {
-            Some([west, south, east, north])
-                if !(west <= -180.0 && east >= 180.0 && south <= -85.0 && north >= 85.0) =>
-            {
-                format!("box {west},{south},{east},{north}")
-            }
-            _ => "World".into(),
-        }
+        Ok(Holdings { archive, homes, readers, index })
     }
 
     /// Whether the scopes of `home` cover the region of `boxes` and `countries`: a `null` scope, or
@@ -348,19 +103,18 @@ impl Holdings {
     }
 }
 
-/// The parts of a version manifest that the overview reads; serde skips the others, such as
+/// The parts of a version manifest that say what it covers; serde skips the others, such as
 /// `files`.
 #[derive(Deserialize)]
 struct Chain {
-    inputs: Vec<Read>,
     scope: Option<Scope>,
     #[serde(default)]
     extends: Vec<Option<Scope>>,
 }
 
 /// The newest version of the prepared source `id` in the format `format`, or else in the format
-/// of its newest version, with the versions that it extends; `None` while no root has a home with
-/// such a version.
+/// of its newest version, with the scopes that it covers; `None` while no root has a home with such
+/// a version.
 fn home(roots: &[PathBuf], id: &str, format: Option<u32>) -> Result<Option<Home>, String> {
     let Some(root) = crate::prepared::home(roots, id) else { return Ok(None) };
     let folder = crate::prepared::folder(root, id);
@@ -368,48 +122,11 @@ fn home(roots: &[PathBuf], id: &str, format: Option<u32>) -> Result<Option<Home>
     let Some(format) = format.or(versions.last().map(|version| version.format)) else { return Ok(None) };
     versions.retain(|version| version.format == format);
     let Some(newest) = versions.last().cloned() else { return Ok(None) };
-    let chain = |version: &str| -> Result<Chain, String> {
-        let path = format!("{version}/{}", crate::prepared::MANIFEST);
-        let bytes = folder.get(&path)?.ok_or_else(|| format!("{id}/{path}: no manifest"))?;
-        serde_json::from_slice(&bytes).map_err(|e| format!("{id}/{path}: {e}"))
-    };
-    let last = chain(&newest.version)?;
-    let scopes: Vec<Option<Scope>> = last.extends.iter().cloned().chain([last.scope.clone()]).collect();
-    // Only the versions whose region a scope of `extends` names; one that cannot be read gives no
-    // inputs, and the newest version still serves.
-    let extended = |version: &&Version| {
-        last.extends.iter().any(|scope| scope.as_ref().map(|scope| scope.region.as_str()) == version.region.as_deref())
-    };
-    let mut inputs = BTreeMap::new();
-    for version in versions[..versions.len() - 1].iter().filter(extended) {
-        let Ok(earlier) = chain(&version.version) else { continue };
-        if last.extends.contains(&earlier.scope) {
-            inputs.extend(earlier.inputs.into_iter().map(|read| (read.source, version.version.clone())));
-        }
-    }
-    inputs.extend(last.inputs.into_iter().map(|read| (read.source, newest.version.clone())));
-    Ok(Some(Home { folder: crate::prepared::path(root, id), newest, scopes, inputs }))
-}
-
-fn rule(source: &Source) -> Rule {
-    match source.keep {
-        Keep::Archive => Rule::Keep,
-        Keep::Prepared => Rule::Prepare,
-        Keep::Store if matches!(source.refresh, Refresh::Days(_)) => Rule::Live,
-        Keep::Store => Rule::Store,
-    }
-}
-
-fn host(url: &str) -> Option<&str> {
-    url.strip_prefix("https://")?.split('/').next()
-}
-
-/// Whether a fetch takes `source` whole: it has no params, and is no capture, GLO-30, national
-/// model, installed tool or prepared source.
-fn whole(source: &Source) -> bool {
-    use FetchKind::{Capture, Dtm, Glo30, Installed, Prepared};
-    crate::fetch::params(source).is_empty()
-        && !matches!(source.fetch.kind, Capture | Glo30 | Dtm | Installed | Prepared)
+    let path = format!("{}/{}", newest.version, crate::prepared::MANIFEST);
+    let bytes = folder.get(&path)?.ok_or_else(|| format!("{id}/{path}: no manifest"))?;
+    let last: Chain = serde_json::from_slice(&bytes).map_err(|e| format!("{id}/{path}: {e}"))?;
+    let scopes = last.extends.into_iter().chain([last.scope]).collect();
+    Ok(Some(Home { newest, scopes }))
 }
 
 /// A source that only a prepare reads: the prepared source that reads it stands for it in a bake.
@@ -422,105 +139,28 @@ fn word(value: impl Serialize) -> String {
     serde_json::to_value(value).ok().and_then(|value| value.as_str().map(str::to_string)).unwrap_or_default()
 }
 
-fn count(n: usize, what: &str) -> String {
-    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
-}
-
-/// The status of a source, with what it holds or lacks and what a get still takes.
-fn status_text(held: &Held) -> String {
-    let mut text = word(held.status);
-    match (held.status, held.archive_files) {
-        (SourceStatus::Partial, Some(files)) if files.verified > 0 => {
-            text += &format!(", {} of {} files in the archive", files.verified, files.listed)
+/// The sources that the run of `args` gets: those of `get`, or the source of `source prepare` and
+/// `source refresh`.
+fn gets(args: &[String]) -> Vec<&str> {
+    match args {
+        [get, rest @ ..] if get == "get" => {
+            rest.iter().take_while(|arg| !arg.starts_with('-')).map(String::as_str).collect()
         }
-        (SourceStatus::Partial, _) if held.store_requests > 0 => {
-            text += &format!(", {} in the store", count(held.store_requests, "request"))
-        }
-        (SourceStatus::Partial, _) => text += &format!(", {} in the store", count(held.store_versions, "version")),
-        _ => {}
-    }
-    if held.gap {
-        text += ", gap: GLO-30 only";
-    }
-    if held.no_dataset {
-        text += ", no dataset in data/archive/";
-    }
-    if let Some(error) = &held.error {
-        text += &format!(", {error}");
-    }
-    if let Some(download) = held.download_bytes.filter(|bytes| *bytes > 0) {
-        text += &format!(", {} to get", bytes(download));
-    }
-    text
-}
-
-fn place_text(held: &Held) -> String {
-    match (&held.place, &held.dataset) {
-        (Some(place), Some(dataset)) if place != "store" => format!("{place} · {dataset}"),
-        (Some(place), _) => place.clone(),
-        (None, _) => "—".into(),
+        [source, verb, id, ..] if source == "source" && (verb == "prepare" || verb == "refresh") => vec![id],
+        _ => Vec::new(),
     }
 }
 
-/// RULE, COVERS, STATUS, WHERE, SIZE and DATE.
-pub(super) fn held_cells(held: &Held) -> Vec<String> {
-    vec![
-        word(held.rule),
-        held.covers.clone(),
-        status_text(held),
-        place_text(held),
-        held.bytes.map_or("—".into(), bytes),
-        held.date.clone().unwrap_or_else(|| "—".into()),
-    ]
-}
-
-/// What `sources --layer` writes.
-#[derive(Serialize, JsonSchema)]
-pub struct SourceLayers {
-    pub layers: Vec<LayerSources>,
-}
-
-/// A name of `used_by` and the sources that it reads. Whether a bake of a region still downloads
-/// or prepares is in `sources --region`.
-#[derive(Serialize, JsonSchema)]
-pub struct LayerSources {
-    pub layer: String,
-    /// The `data` sources and assets whose `used_by` has the layer, but no source that only a
-    /// prepare reads.
-    pub sources: Vec<HeldSource>,
-}
-
-#[derive(Serialize, JsonSchema)]
-pub struct HeldSource {
-    pub source: String,
-    pub held: Held,
-}
-
-pub(super) fn layers(holdings: &Holdings, sources: &[Source], only: Option<&str>) -> Result<SourceLayers, Error> {
-    let names: BTreeSet<&str> = sources.iter().flat_map(|source| source.used_by.iter().map(String::as_str)).collect();
-    if let Some(only) = only.filter(|only| !names.contains(only)) {
-        let known: Vec<&str> = names.into_iter().collect();
-        return Err(Code::Usage.error(format!("no layer `{only}`: the layers are {}", known.join(", "))));
-    }
-    let layers = names.into_iter().filter(|name| only.is_none_or(|only| only == *name)).map(|layer| {
-        let reads = sources.iter().filter(|source| {
-            source.kind != Kind::Tool && !prepare_input(source) && source.used_by.iter().any(|used| used == layer)
-        });
-        let sources = reads.map(|source| HeldSource { source: source.id.clone(), held: holdings.held(source) });
-        LayerSources { layer: layer.into(), sources: sources.collect() }
-    });
-    Ok(SourceLayers { layers: layers.collect() })
-}
-
-pub(super) fn print_layers(layers: &SourceLayers) {
-    let mut rows = vec![super::cells(["  SOURCE", "RULE", "COVERS", "STATUS", "WHERE", "SIZE", "DATE"])];
-    for layer in &layers.layers {
-        rows.push(vec![layer.layer.clone()]);
-        for source in &layer.sources {
-            rows.push([vec![format!("  {}", source.source)], held_cells(&source.held)].concat());
+/// The run of this store that gets each source while it runs, the newest first.
+fn running(store: &Store) -> Result<BTreeMap<String, String>, Error> {
+    let mut by = BTreeMap::new();
+    let runs = runs::list(store)?;
+    for run in runs.iter().filter(|run| matches!(run.state, runs::State::Starting | runs::State::Running)) {
+        for source in gets(&run.args) {
+            by.entry(source.to_string()).or_insert_with(|| run.id.clone());
         }
     }
-    print!("{}", table(&rows));
+    Ok(by)
 }
 
 /// What a bake of a region still needs of a source or a layer, from the least to the most.
@@ -536,6 +176,18 @@ pub enum Need {
     /// Unknown: a step list needs a snapshot that the store lacks, or the cached index lacks an
     /// area of a scope.
     Unknown,
+}
+
+/// A source on this machine, for a bake of the region.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceState {
+    /// Its need is `held`.
+    OnDisk,
+    /// A bake still needs it, and no run of this store gets it.
+    Missing,
+    /// A run of this store that gets it runs.
+    Running,
 }
 
 /// What `sources --region` and `sources --box` write.
@@ -588,33 +240,32 @@ pub struct RegionLayer {
 #[derive(Serialize, JsonSchema)]
 pub struct RegionSource {
     pub source: String,
-    /// How this machine holds the source.
-    pub held: Held,
+    /// What it is, in a few words: its `use` in `data/sources.toml`.
+    #[serde(rename = "use")]
+    pub about: Option<String>,
+    pub state: SourceState,
+    /// The run of this store that gets it while it is `running`: a `get` that names it, or a
+    /// `source prepare` or `source refresh` of it, or of the prepared source that reads it.
+    pub run: Option<String>,
+    /// Why its need is `unknown`.
+    pub why: Option<String>,
     /// Whether it needs a credential that this machine lacks.
     pub credential_missing: bool,
     pub for_region: ForRegion,
-}
-
-impl RegionSource {
-    fn new(holdings: &Holdings, source: &Source, for_region: ForRegion) -> Self {
-        RegionSource {
-            source: source.id.clone(),
-            held: holdings.held(source),
-            credential_missing: source.credential_missing(),
-            for_region,
-        }
-    }
 }
 
 /// What a bake of the region reads of a source, and what it still needs.
 #[derive(Debug, PartialEq, Serialize, JsonSchema)]
 pub struct ForRegion {
     pub need: Need,
+    /// The version that a bake reads: of a prepared source the newest version in its home, of
+    /// another the version of its fetches, the newest when they differ; `null` when not known.
+    pub version: Option<String>,
     /// The fetches of the source that the step lists read: one per set of params.
     pub requests: usize,
     /// Of them, those that the store or the archive holds.
     pub held_requests: usize,
-    /// The known bytes of the held ones.
+    /// The known bytes of the held ones; of a prepared source, the files of its newest version.
     pub held_bytes: u64,
     /// The known bytes to download.
     pub download_bytes: u64,
@@ -625,12 +276,30 @@ pub struct ForRegion {
     /// The step list of a product that reads it stopped before it read the source: its fetches
     /// are not known, and `need` is `unknown` but for a prepared source.
     pub after_stop: bool,
+    /// The fetches that are not held: what `get` downloads.
+    #[serde(skip)]
+    pub fetch: Vec<Wanted>,
+}
+
+impl RegionSource {
+    fn new(source: &Source, for_region: ForRegion) -> Self {
+        RegionSource {
+            source: source.id.clone(),
+            about: source.r#use.clone(),
+            state: SourceState::Missing,
+            run: None,
+            why: None,
+            credential_missing: source.credential_missing(),
+            for_region,
+        }
+    }
 }
 
 impl ForRegion {
     fn of(need: Need) -> Self {
         ForRegion {
             need,
+            version: None,
             requests: 0,
             held_requests: 0,
             held_bytes: 0,
@@ -638,15 +307,33 @@ impl ForRegion {
             unknown_requests: 0,
             read_by: None,
             after_stop: false,
+            fetch: Vec::new(),
         }
     }
+}
+
+/// An area as `--region` and `--box` name it.
+pub(super) type Area<'a> = (Option<&'a str>, Option<&'a str>);
+
+/// The sources that a bake of the area `(region, bbox)` reads, with the versions that `chosen`
+/// names, as `sources --region` gives them.
+pub(super) fn of_area(
+    (root, store, http): (&Path, &Store, &Http),
+    code: (&[&dyn Product], &[&dyn Prepared]),
+    area: Area,
+    chosen: &[(String, String)],
+) -> Result<RegionSources, Error> {
+    let registry = super::registry(root)?;
+    let index = super::cached_index(store)?.map(|(_, index)| index);
+    let holdings = Holdings::read((root, http.roots()), &registry, code.1, index)?;
+    region((&holdings, store, http.roots()), code, &registry.sources, (root, area, chosen))
 }
 
 pub(super) fn region(
     (holdings, store, roots): (&Holdings, &Store, &[PathBuf]),
     (products, producers): (&[&dyn Product], &[&dyn Prepared]),
     sources: &[Source],
-    (root, region, bbox): (&Path, Option<&str>, Option<&str>),
+    (root, (region, bbox), chosen): (&Path, Area, &[(String, String)]),
 ) -> Result<RegionSources, Error> {
     if products.is_empty() {
         return Err(Code::Usage
@@ -673,6 +360,8 @@ pub(super) fn region(
     }
 
     let mut inputs = Inputs { settings, ..Inputs::default() };
+    let asked = super::update_cli::Asked { sources: chosen.to_vec(), ..Default::default() };
+    super::update_cli::choose(&asked, sources, &mut inputs)?;
     let prepared: BTreeSet<RequestKey> = sources
         .iter()
         .filter(|source| source.fetch.kind == FetchKind::Prepared)
@@ -737,24 +426,37 @@ pub(super) fn region(
         if read.is_none() && !(after_stop && meets(holdings, source, &out.boxes, &out.countries)) {
             continue;
         }
+        let mut why = None;
         let mut for_region = match (source.fetch.kind, read) {
             (FetchKind::Prepared, _) => {
-                let need = match holdings.homes.get(&source.id) {
-                    Some(Ok(home)) => match holdings.covers_region(home, &out.boxes, &out.countries) {
-                        Some(true) => Need::Held,
-                        Some(false) => Need::Prepare,
-                        None => Need::Unknown,
-                    },
-                    _ => Need::Prepare,
+                let home = holdings.homes.get(&source.id).and_then(|home| home.as_ref().ok());
+                let need = match home.map(|home| holdings.covers_region(home, &out.boxes, &out.countries)) {
+                    Some(Some(true)) => Need::Held,
+                    Some(Some(false)) | None => Need::Prepare,
+                    Some(None) => {
+                        why = Some("the cached Geofabrik index lacks an area of a version of it".to_string());
+                        Need::Unknown
+                    }
                 };
-                ForRegion { requests: 1, held_requests: usize::from(need == Need::Held), ..ForRegion::of(need) }
+                let held = need == Need::Held;
+                ForRegion {
+                    version: home.map(|home| home.newest.version.clone()),
+                    requests: 1,
+                    held_requests: usize::from(held),
+                    held_bytes: home.filter(|_| held).map_or(0, |home| home.newest.bytes),
+                    ..ForRegion::of(need)
+                }
             }
             (_, Some(read)) => fetches(holdings, store, &inputs, source, read.iter())?,
-            (_, None) => ForRegion::of(Need::Unknown),
+            (_, None) => {
+                let reads = |(product, _): &&(&dyn Product, &str)| product.reads(root).contains(&source.id);
+                why = stopped.iter().find(reads).map(|(product, reason)| format!("{} stops: {reason}", product.name()));
+                ForRegion::of(Need::Unknown)
+            }
         };
         for_region.after_stop = after_stop;
         needs.insert(source.id.clone(), for_region.need);
-        out.sources.push(RegionSource::new(holdings, source, for_region));
+        out.sources.push(RegionSource { why, ..RegionSource::new(source, for_region) });
     }
     // A source that only a prepare reads has the need of the prepared source that reads it.
     for source in sources.iter().filter(|source| prepare_input(source)) {
@@ -764,7 +466,17 @@ pub(super) fn region(
             continue;
         }
         let for_region = ForRegion { read_by: Some(reader.clone()), ..ForRegion::of(need) };
-        out.sources.push(RegionSource::new(holdings, source, for_region));
+        out.sources.push(RegionSource::new(source, for_region));
+    }
+    let running = running(store)?;
+    for source in &mut out.sources {
+        let by = source.for_region.read_by.as_ref().unwrap_or(&source.source);
+        source.run = running.get(by).filter(|_| source.for_region.need != Need::Held).cloned();
+        source.state = match (source.for_region.need, &source.run) {
+            (Need::Held, _) => SourceState::OnDisk,
+            (_, Some(_)) => SourceState::Running,
+            (_, None) => SourceState::Missing,
+        };
     }
 
     let mut by_layer: BTreeMap<String, RegionLayer> = BTreeMap::new();
@@ -862,19 +574,44 @@ fn fetches<'a>(
             .and_then(|urls| {
                 urls.iter().map(|url| holdings.archive.get(&crate::fetch::archive::mirror_path(url)?)).collect()
             });
-        match (stored, listed) {
+        // Another version of the fetch in the store tells its size.
+        let earlier = |version: &str| {
+            let (source, params) = (source.id.clone(), params.clone());
+            let fetch =
+                crate::engine::plan::Fetch { source, version: version.into(), params, files: Vec::new(), bytes: None };
+            crate::engine::plan::fetch_bytes(store, &fetch, false)
+        };
+        let missing = match (stored, listed) {
             (Some(bytes), _) => {
-                (need.held_requests, need.held_bytes) = (need.held_requests + 1, need.held_bytes + bytes)
+                (need.held_requests, need.held_bytes) = (need.held_requests + 1, need.held_bytes + bytes);
+                false
             }
             (None, Some(files)) if files.iter().all(|file| file.verified) => {
                 need.held_requests += 1;
                 need.held_bytes += files.iter().filter_map(|file| file.bytes).sum::<u64>();
+                false
             }
             (None, Some(files)) if files.iter().all(|file| file.bytes.is_some()) => {
                 need.download_bytes +=
                     files.iter().filter(|file| !file.verified).filter_map(|file| file.bytes).sum::<u64>();
+                true
             }
-            (None, _) => need.unknown_requests += 1,
+            (None, _) => {
+                match version.as_deref().map(earlier).transpose()?.flatten() {
+                    Some(bytes) => need.download_bytes += bytes,
+                    None => need.unknown_requests += 1,
+                }
+                true
+            }
+        };
+        if missing {
+            need.fetch.push(Wanted { source: source.id.clone(), version: version.clone(), params: params.clone() });
+        }
+        if version
+            .as_ref()
+            .is_some_and(|v| need.version.as_ref().is_none_or(|newest| compare_versions(v, newest).is_gt()))
+        {
+            need.version = version;
         }
     }
     if need.held_requests < need.requests {
@@ -971,10 +708,18 @@ pub(super) fn print_region(region: &RegionSources) {
         rows.push(vec![layer.layer.clone(), word(layer.need) + &reason]);
     }
     rows.push(vec![String::new()]);
-    rows.push(super::cells(["SOURCE", "FOR THE REGION", "STATUS ON THIS MACHINE", "WHERE"]));
+    rows.push(super::cells(["SOURCE", "STATE", "VERSION", "FOR THE REGION"]));
     for source in &region.sources {
-        let held = &source.held;
-        rows.push(vec![source.source.clone(), need_text(&source.for_region), status_text(held), place_text(held)]);
+        let state = match &source.run {
+            Some(run) => format!("running in {run}"),
+            None => word(source.state).replace('_', " "),
+        };
+        let version = source.for_region.version.clone().unwrap_or_else(|| "—".into());
+        let mut need = need_text(&source.for_region);
+        if let Some(why) = &source.why {
+            need += &format!(": {why}");
+        }
+        rows.push(vec![source.source.clone(), state, version, need]);
     }
     print!("{}", table(&rows));
     if region.download_bytes > 0 {
@@ -1021,24 +766,6 @@ mod tests {
         scope(vec![region("box", Area::Box { bbox: bbox(edges) }, countries)], "box")
     }
 
-    fn dataset(id: &str, state: DatasetState, (listed, verified): (usize, usize)) -> ArchiveDataset {
-        ArchiveDataset {
-            dataset: id.into(),
-            sources: vec![id.into()],
-            coverage: "World".into(),
-            root: Some("/archive".into()),
-            state,
-            error: None,
-            version: None,
-            got: Some("2026-10-28".into()),
-            listed,
-            listed_bytes: 300,
-            verified,
-            bytes: 100 * verified as u64,
-            bytes_estimate: Some(500),
-        }
-    }
-
     fn version(name: &str, format: u32) -> Version {
         Version {
             version: name.into(),
@@ -1053,36 +780,11 @@ mod tests {
     const HANSEN: &str = "mirror/storage.googleapis.com/earthenginepartners-hansen/GFC-2023-v1.11/\
                           Hansen_GFC-2023-v1.11_treecover2000_50N_000E.tif";
 
-    /// The archive holds `land-polygons`, one of three files of `egdi-geology` and lists a Hansen
-    /// tile that it lacks; `terrain` has a version of a box in Switzerland that read `dtm-ch` and
-    /// GLO-30; the store has one tile of the capture `rocam-ad` and the file of `qrank`.
+    /// The archive lists a Hansen tile that it lacks and one that it holds; `terrain` has a version
+    /// of a box in Switzerland, whose producer reads `dtm-ch`.
     fn holdings() -> Holdings {
-        let inputs = ["dtm-ch", "copernicus-glo-30"].map(|id| (id.to_string(), "2026-10-28".to_string()));
-        let home = Home {
-            folder: "/archive/prepared/terrain".into(),
-            newest: version("2026-10-28", 3),
-            scopes: vec![box_scope([8.0, 46.0, 9.0, 47.0], &[])],
-            inputs: inputs.into(),
-        };
-        let request = StoredRequest {
-            params: vec![("tile".into(), "0001-0002".into())],
-            version: "2026-10-01".into(),
-            bytes: 40,
-            fetched: Some("2026-10-01T08:00:00Z".into()),
-        };
-        let stored = |version: &str, requests| InStore {
-            snapshots: vec![Stored { version: version.into(), bytes: 40 }],
-            requests,
-            retrieved: Some("2026-10-01T08:00:00Z".into()),
-        };
-        let mut glo30 = dataset("copernicus-glo-30", DatasetState::Absent, (0, 0));
-        glo30.root = None;
+        let home = Home { newest: version("2026-10-28", 3), scopes: vec![box_scope([8.0, 46.0, 9.0, 47.0], &[])] };
         Holdings {
-            datasets: vec![
-                dataset("land-polygons", DatasetState::Complete, (1, 1)),
-                dataset("egdi-geology", DatasetState::Incomplete, (3, 1)),
-                glo30,
-            ],
             archive: [
                 (HANSEN.to_string(), ArchiveFile { bytes: Some(100), verified: false }),
                 (HANSEN.replace("50N", "40N"), ArchiveFile { bytes: Some(30), verified: true }),
@@ -1090,102 +792,33 @@ mod tests {
             .into(),
             homes: [("terrain".to_string(), Ok(home))].into(),
             readers: [("dtm-ch".to_string(), "terrain".to_string())].into(),
-            stored: [
-                ("rocam-ad".to_string(), stored("2026-10-01", vec![request])),
-                ("qrank".to_string(), stored(&"a".repeat(64), Vec::new())),
-            ]
-            .into(),
             index: None,
         }
     }
 
     #[test]
-    fn each_source_has_one_status_from_the_archive_the_prepared_homes_and_the_store() {
-        let holdings = holdings();
-        let held = |id| holdings.held(source(id));
-        let status = |id| {
-            let held = held(id);
-            (held.status, held.place, held.download_bytes)
-        };
-        assert_eq!(status("land-polygons"), (SourceStatus::Archived, Some("/archive".into()), None));
-        assert_eq!(status("egdi-geology"), (SourceStatus::Partial, Some("/archive".into()), Some(200)));
-        assert_eq!(held("egdi-geology").archive_files, Some(Files { verified: 1, listed: 3 }));
-        assert_eq!(
-            status("copernicus-glo-30"),
-            (SourceStatus::Missing, None, Some(500)),
-            "a prepared version that reads a source of a bake is no copy of it"
-        );
-        let terrain = held("terrain");
-        assert_eq!((terrain.status, terrain.covers.as_str(), terrain.bytes), (SourceStatus::Prepared, "box", Some(7)));
-        let dtm = held("dtm-ch");
-        assert_eq!((dtm.status, dtm.prepared_by.as_deref()), (SourceStatus::Prepared, Some("terrain")));
-        assert_eq!(dtm.covers, "europe/switzerland, europe/liechtenstein", "the area paths without an index");
-        let dtm = held("dtm-fr");
-        assert_eq!((dtm.status, dtm.gap), (SourceStatus::Missing, true));
-        let rock = held("rocam-ad");
-        assert_eq!(
-            (rock.status, rock.store_requests, rock.place.as_deref()),
-            (SourceStatus::Partial, 1, Some("store"))
-        );
-        assert_eq!(held("qrank").status, SourceStatus::Held, "the store has it whole");
-        assert_eq!(held("osm-planet").status, SourceStatus::Live);
-        assert!(held("nasa-svs-moon").no_dataset);
-        assert_eq!(held("query-model").status, SourceStatus::Prepared, "R2 keeps our own asset");
-    }
-
-    #[test]
-    fn stored_archive_sources_still_show_their_missing_dataset() {
-        let mut holdings = holdings();
-        for (id, status) in [("nasa-svs-moon", SourceStatus::Held), ("hansen-gfc", SourceStatus::Partial)] {
-            let snapshots = vec![Stored { version: "v1".into(), bytes: 40 }];
-            holdings.stored.insert(id.into(), InStore { snapshots, ..InStore::default() });
-            let held = holdings.held(source(id));
-            assert_eq!((held.status, held.place.as_deref(), held.no_dataset), (status, Some("store"), true), "{id}");
-        }
-    }
-
-    #[test]
-    fn a_home_reads_the_newest_version_of_the_format_and_the_versions_that_it_extends() {
+    fn a_home_reads_the_newest_version_of_the_format_and_the_scopes_that_it_extends() {
         let dir = Scratch::new("holding-home");
         let folder = dir.0.join("prepared/terrain");
-        let (a, b, c) = (box_scope([0.0, 0.0, 1.0, 1.0], &[]), box_scope([1.0, 0.0, 2.0, 1.0], &[]), None);
-        let versions = [
-            ("v0", 3, None, &a, vec![]),
-            ("v1", 2, None, &a, vec![]),
-            ("v2", 3, None, &a, vec![]),
-            ("v3", 3, None, &c, vec![]),
-            ("v4", 3, Some("dtm-d"), &b, vec![a.clone()]),
-        ];
+        let (a, b) = (box_scope([0.0, 0.0, 1.0, 1.0], &[]), box_scope([1.0, 0.0, 2.0, 1.0], &[]));
+        let versions = [("v1", 3, &a, vec![]), ("v2", 3, &b, vec![a.clone()]), ("v3", 2, &a, vec![])];
         let mut listed = Vec::new();
-        for (name, format, extra, scope, extends) in versions {
+        for (name, format, scope, extends) in versions {
             std::fs::create_dir_all(folder.join(name)).unwrap();
-            let inputs: Vec<_> = [format!("dtm-{name}")].into_iter().chain(extra.map(str::to_string)).collect();
-            let inputs: Vec<_> =
-                inputs.iter().map(|id| serde_json::json!({"source": id, "version": "1", "digest": "x"})).collect();
-            let manifest =
-                serde_json::json!({"inputs": inputs, "scope": scope, "extends": extends, "files": [{"path": "a"}]});
+            let manifest = serde_json::json!({"scope": scope, "extends": extends, "files": [{"path": "a"}]});
             std::fs::write(folder.join(name).join("manifest.json"), manifest.to_string()).unwrap();
             listed.push(Version { region: scope.as_ref().map(|scope| scope.region.clone()), ..version(name, format) });
         }
-        // An earlier version whose manifest cannot be read gives no inputs, and the newest serves.
-        std::fs::write(folder.join("v0/manifest.json"), "{").unwrap();
         std::fs::write(folder.join("versions.json"), serde_json::to_vec(&listed).unwrap()).unwrap();
         let found = home(std::slice::from_ref(&dir.0), "terrain", Some(3)).unwrap().unwrap();
-        assert_eq!(found.newest.version, "v4");
-        assert_eq!(found.scopes, [a, b]);
-        let inputs: Vec<(&str, &str)> = found.inputs.iter().map(|(id, v)| (id.as_str(), v.as_str())).collect();
-        assert_eq!(
-            inputs,
-            [("dtm-d", "v4"), ("dtm-v2", "v2"), ("dtm-v4", "v4")],
-            "not v0 (unreadable), v1 (format 2) nor v3 (no chain)"
-        );
+        assert_eq!((found.newest.version.as_str(), found.scopes), ("v2", vec![a, b]), "not v3, of format 2");
         assert!(home(std::slice::from_ref(&dir.0), "terrain", Some(4)).unwrap().is_none(), "no version of the format");
     }
 
     #[test]
     fn a_scope_covers_a_region_by_its_boxes_its_countries_and_the_index() {
         let holdings = holdings();
-        let home = |scopes| Home { folder: "/h".into(), newest: version("v", 1), scopes, inputs: BTreeMap::new() };
+        let home = |scopes| Home { newest: version("v", 1), scopes };
         let inside = [bbox([8.2, 46.2, 8.5, 46.5])];
         let ch = ["CH".to_string()];
         let covers = |scopes, countries: &[String]| holdings.covers_region(&home(scopes), &inside, countries);
@@ -1205,24 +838,6 @@ mod tests {
         assert_eq!(covers(vec![scope(union, "both")], &ch), Some(true), "a box of a member of a union");
         let geofabrik = vec![region("ch", Area::Geofabrik { areas: vec!["europe/switzerland".into()] }, &[])];
         assert_eq!(covers(vec![scope(geofabrik, "ch")], &ch), None, "an area without an index");
-    }
-
-    #[test]
-    fn a_layer_reads_its_sources_but_not_those_that_only_a_prepare_reads() {
-        let holdings = holdings();
-        let layers = layers(&holdings, crate::sources::all(), Some("search")).unwrap();
-        let ids: Vec<&str> = layers.layers[0].sources.iter().map(|source| source.source.as_str()).collect();
-        assert!(ids.contains(&"wiki") && !ids.contains(&"wikidata"), "{ids:?}");
-        let all = super::layers(&holdings, crate::sources::all(), None).unwrap();
-        assert_eq!(
-            all.layers.iter().map(|layer| layer.layer.as_str()).collect::<Vec<_>>(),
-            ["device", "planner", "search", "trailview"]
-        );
-        assert!(
-            !all.layers.iter().flat_map(|layer| &layer.sources).any(|source| source.source == "planetiler"),
-            "a tool"
-        );
-        assert_eq!(super::layers(&holdings, crate::sources::all(), Some("nope")).err().unwrap().code, Code::Usage);
     }
 
     #[test]
@@ -1338,7 +953,7 @@ mod tests {
         );
         let store = Store::at(scratch.0.join("store"));
         let need = || {
-            let holdings = Holdings::read((&checkout, &roots), &registry, &[], BTreeMap::new(), None).unwrap();
+            let holdings = Holdings::read((&checkout, &roots), &registry, &[], None).unwrap();
             let params = vec![("tile".into(), "50N_000E".into())];
             let result =
                 fetches(&holdings, &store, &Inputs::default(), source("hansen-gfc"), [&params].into_iter()).unwrap();
@@ -1357,11 +972,12 @@ mod tests {
         let products: [&dyn Product; 2] = [&Reads, &Lacks];
         let region = |bbox| {
             let place = (&holdings, &fixture.store, &[][..]);
-            super::region(place, (&products, &[]), crate::sources::all(), (&fixture.root(), None, Some(bbox))).unwrap()
+            let area = (&*fixture.root(), (None, Some(bbox)), &[][..]);
+            super::region(place, (&products, &[]), crate::sources::all(), area).unwrap()
         };
         let place = (&holdings, &fixture.store, &[][..]);
-        let plumbing =
-            super::region(place, (&[], &[]), crate::sources::all(), (&fixture.root(), None, Some("8,46,9,47")));
+        let area = (&*fixture.root(), (None, Some("8,46,9,47")), &[][..]);
+        let plumbing = super::region(place, (&[], &[]), crate::sources::all(), area);
         assert_eq!(plumbing.err().unwrap().code, Code::Usage, "a binary without products");
         let out = region("8.2,46.2,8.5,46.5");
         let need = |id: &str| &out.sources.iter().find(|source| source.source == id).unwrap().for_region;
@@ -1370,7 +986,8 @@ mod tests {
         let counts =
             (hansen.need, hansen.held_requests, hansen.held_bytes, hansen.download_bytes, hansen.unknown_requests);
         assert_eq!(counts, (Need::Download, 1, 30, 100, 0), "the manifest has one tile verified and lists the other");
-        assert_eq!(need("terrain").need, Need::Held, "its scope covers the box");
+        let terrain = need("terrain");
+        assert_eq!((terrain.need, terrain.version.as_deref(), terrain.held_bytes), (Need::Held, Some("2026-10-28"), 7));
         assert_eq!((need("dtm-ch").need, need("dtm-ch").read_by.as_deref()), (Need::Held, Some("terrain")));
         let listed = |id: &str| out.sources.iter().any(|source| source.source == id);
         assert!(!listed("dtm-fr") && !listed("nasa-svs-moon") && !listed("copernicus-glo-30"));
@@ -1392,6 +1009,49 @@ mod tests {
         assert_eq!(need("terrain").need, Need::Prepare);
         assert_eq!(need("dtm-ch").need, Need::Prepare);
         assert_eq!(out.prepare, ["terrain", "climate"], "not the national model, which the prepare of terrain reads");
+    }
+
+    #[test]
+    fn a_source_is_on_disk_missing_or_running_by_the_version_that_the_bake_reads() {
+        let fixture = fixture("holding-states");
+        fixture.fetched_version("natural-earth", "c", "earth.zip", b"earth\n");
+        let holdings = holdings();
+        let products: [&dyn Product; 2] = [&Reads, &Lacks];
+        let region = |chosen: &[(String, String)]| {
+            let place = (&holdings, &fixture.store, &[][..]);
+            let area = (&*fixture.root(), (None, Some("8.2,46.2,8.5,46.5")), chosen);
+            super::region(place, (&products, &[]), crate::sources::all(), area).unwrap()
+        };
+        let state = |out: &RegionSources, id: &str| {
+            let at = out.sources.iter().find(|source| source.source == id).unwrap();
+            (at.state, at.run.clone(), at.for_region.version.clone())
+        };
+        let get =
+            runs::Run::create(&fixture.store, ["get", "hansen-gfc", "climate", "--box", "8.2,46.2,8.5,46.5"]).unwrap();
+        let out = region(&[]);
+        assert_eq!(state(&out, "natural-earth"), (SourceState::OnDisk, None, Some("c".into())));
+        assert_eq!(state(&out, "hansen-gfc").0, SourceState::Running);
+        assert_eq!(state(&out, "hansen-gfc").1.as_deref(), Some(get.id()));
+        assert_eq!(state(&out, "land-polygons").0, SourceState::Missing, "its need is unknown");
+        assert!(out
+            .sources
+            .iter()
+            .find(|at| at.source == "land-polygons")
+            .unwrap()
+            .why
+            .as_deref()
+            .unwrap()
+            .starts_with("lacks stops"));
+        drop(get);
+        assert_eq!(state(&region(&[]), "climate").0, SourceState::Missing, "the get ended");
+
+        // The road data day of the page: a version that the store lacks, sized from the one it has.
+        let day = "d".repeat(64);
+        let out = region(&[("natural-earth".into(), day.clone())]);
+        assert_eq!(state(&out, "natural-earth"), (SourceState::Missing, None, Some(day.clone())));
+        let earth = &out.sources.iter().find(|at| at.source == "natural-earth").unwrap().for_region;
+        assert_eq!((earth.need, earth.download_bytes, earth.unknown_requests), (Need::Download, 6, 0));
+        assert_eq!(earth.fetch, [Wanted { source: "natural-earth".into(), version: Some(day), params: Vec::new() }]);
     }
 
     #[test]

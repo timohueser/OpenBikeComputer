@@ -102,7 +102,7 @@ mod tests {
         assert_eq!(keys, obc_data::release::POINTERS);
     }
 
-    /// The source overview gives a source that only a prepare reads the need of its producer.
+    /// `obc data sources --region` gives a source that only a prepare reads the need of its producer.
     #[test]
     fn each_source_that_only_a_prepare_reads_has_one_producer() {
         use obc_data::sources::{FetchKind, Keep, Kind};

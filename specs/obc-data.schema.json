@@ -1,5 +1,12 @@
 {
   "$defs": {
+    "Action": {
+      "enum": [
+        "fetch",
+        "prepare"
+      ],
+      "type": "string"
+    },
     "AfterUpdate": {
       "properties": {
         "collects": {
@@ -630,39 +637,6 @@
       ],
       "type": "object"
     },
-    "Credential": {
-      "additionalProperties": false,
-      "description": "What a fetch needs before upstream answers: environment variables, or a file.",
-      "properties": {
-        "env": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "file": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "hint": {
-          "description": "What to copy there, in one line.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "register": {
-          "description": "Where a person gets the credential.",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "type": "object"
-    },
     "CredentialSet": {
       "additionalProperties": false,
       "description": "What `source credential` wrote. It never holds a value.",
@@ -989,63 +963,6 @@
       ],
       "type": "object"
     },
-    "Fetch": {
-      "additionalProperties": false,
-      "properties": {
-        "at_once": {
-          "description": "The most programs of a prepare that ask the source at the same time, 4 when it is not set:\nwhat its provider allows, or fewer for a service that answers slower under many requests.",
-          "format": "uint32",
-          "minimum": 1,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "kind": {
-          "$ref": "#/$defs/FetchKind"
-        },
-        "url": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "kind"
-      ],
-      "type": "object"
-    },
-    "FetchKind": {
-      "oneOf": [
-        {
-          "enum": [
-            "http",
-            "geofabrik",
-            "glo30",
-            "dtm",
-            "capture",
-            "github"
-          ],
-          "type": "string"
-        },
-        {
-          "const": "by-hand",
-          "description": "A person orders or downloads the files.",
-          "type": "string"
-        },
-        {
-          "const": "installed",
-          "description": "A person installs it, or another source's build brings it.",
-          "type": "string"
-        },
-        {
-          "const": "prepared",
-          "description": "`obc data source prepare` makes its versions in the archive.",
-          "type": "string"
-        }
-      ]
-    },
     "Fetched": {
       "description": "The requested files of a snapshot.",
       "properties": {
@@ -1126,25 +1043,6 @@
         }
       ]
     },
-    "Files": {
-      "properties": {
-        "listed": {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "verified": {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "verified",
-        "listed"
-      ],
-      "type": "object"
-    },
     "ForRegion": {
       "description": "What a bake of the region reads of a source, and what it still needs.",
       "properties": {
@@ -1159,7 +1057,7 @@
           "type": "integer"
         },
         "held_bytes": {
-          "description": "The known bytes of the held ones.",
+          "description": "The known bytes of the held ones; of a prepared source, the files of its newest version.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -1191,10 +1089,18 @@
           "format": "uint",
           "minimum": 0,
           "type": "integer"
+        },
+        "version": {
+          "description": "The version that a bake reads: of a prepared source the newest version in its home, of\nanother the version of its fetches, the newest when they differ; `null` when not known.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
         "need",
+        "version",
         "requests",
         "held_requests",
         "held_bytes",
@@ -1400,135 +1306,51 @@
       ],
       "type": "object"
     },
-    "Held": {
-      "description": "How this machine holds a source.",
+    "GetReview": {
+      "description": "The review of a get: what it starts, in order. Its id names that work, so `--expect ID` starts\na get only when it is the one that a person read.",
       "properties": {
-        "archive_files": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Files"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The verified and the listed files of its dataset; `null` while no manifest lists a file."
+        "args": {
+          "description": "The arguments after `obc data` that start the get of this review.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
-        "bytes": {
-          "description": "The bytes held; `null` when the source holds none of its own.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "covers": {
-          "description": "Where the source has data, in words.",
+        "id": {
+          "description": "The first 12 hex digits of the SHA-256 of the canonical JSON of the region, its boxes and\neach work: its source, each fetch with its version and params, and the review id of a\nprepare.",
           "type": "string"
         },
-        "dataset": {
-          "description": "The dataset of `data/archive/` of the source.",
-          "type": [
-            "string",
-            "null"
-          ]
+        "machine": {
+          "$ref": "#/$defs/MachineCheck"
         },
-        "date": {
-          "description": "`YYYY-MM-DD`: the last `archive get`, the newest version that holds it, or the newest file\nin the store.",
-          "type": [
-            "string",
-            "null"
-          ]
+        "name": {
+          "type": "string"
         },
-        "download_bytes": {
-          "description": "What an `archive get` still takes; `null` when unknown or nothing is to get.",
+        "region": {
+          "type": "string"
+        },
+        "store_bytes": {
+          "description": "What goes into the store: the known bytes of the fetches, and the store bytes of each\nprepare.",
           "format": "uint64",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "error": {
-          "description": "Why its dataset or its prepared versions cannot be read.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "gap": {
-          "description": "A national terrain model that nothing holds: the terrain there is GLO-30 only.",
-          "type": "boolean"
-        },
-        "no_dataset": {
-          "description": "`keep = \"archive\"`, and no dataset of `data/archive/` has the source.",
-          "type": "boolean"
-        },
-        "prepared_by": {
-          "description": "The prepared source whose versions hold it: itself, or the one that reads it.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "rule": {
-          "$ref": "#/$defs/Rule"
-        },
-        "status": {
-          "$ref": "#/$defs/SourceStatus"
-        },
-        "store_requests": {
-          "description": "The requests of the source with params in the store, the newest of each set of params.",
-          "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
-        "store_versions": {
-          "description": "The versions of the source in the store.",
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "where": {
-          "description": "The archive root of its dataset, the home of the prepared source that holds it, `store`, or\nthe host of an asset that R2 keeps; `null` when nothing is held.",
-          "type": [
-            "string",
-            "null"
-          ]
+        "work": {
+          "description": "The fetches, then the prepares, in the order of the command.",
+          "items": {
+            "$ref": "#/$defs/Work"
+          },
+          "type": "array"
         }
       },
       "required": [
-        "rule",
-        "covers",
-        "status",
-        "where",
-        "dataset",
-        "prepared_by",
-        "bytes",
-        "download_bytes",
-        "date",
-        "archive_files",
-        "store_versions",
-        "store_requests",
-        "gap",
-        "no_dataset",
-        "error"
-      ],
-      "type": "object"
-    },
-    "HeldSource": {
-      "properties": {
-        "held": {
-          "$ref": "#/$defs/Held"
-        },
-        "source": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "source",
-        "held"
+        "id",
+        "region",
+        "name",
+        "work",
+        "store_bytes",
+        "machine",
+        "args"
       ],
       "type": "object"
     },
@@ -1568,26 +1390,6 @@
         "reason"
       ],
       "type": "object"
-    },
-    "Keep": {
-      "description": "Where the copy of a source that a bake reads stays, so that no outage stops a bake.",
-      "oneOf": [
-        {
-          "const": "archive",
-          "description": "The archive (`OBC_DATA_ARCHIVE`) holds the whole dataset: a fetch reads it there first.",
-          "type": "string"
-        },
-        {
-          "const": "store",
-          "description": "The store keeps what each fetch took.",
-          "type": "string"
-        },
-        {
-          "const": "prepared",
-          "description": "We keep what we make: the archive keeps a prepared source and a source that only a prepare\nreads, and R2 keeps our own asset.",
-          "type": "string"
-        }
-      ]
     },
     "Kept": {
       "description": "A snapshot record, the layers of one step, or the objects that one kind of root names and no\nkept record or layer has.",
@@ -1633,26 +1435,6 @@
         "text"
       ],
       "type": "object"
-    },
-    "Kind": {
-      "description": "In the order `obc data sources` lists them.",
-      "oneOf": [
-        {
-          "const": "data",
-          "description": "An input that steps read.",
-          "type": "string"
-        },
-        {
-          "const": "asset",
-          "description": "A file that ships to users as it is.",
-          "type": "string"
-        },
-        {
-          "const": "tool",
-          "description": "Code that steps run; nothing of it ships.",
-          "type": "string"
-        }
-      ]
     },
     "LayerChange": {
       "description": "A layer that the update changes.",
@@ -1837,26 +1619,6 @@
           "type": "string"
         }
       ]
-    },
-    "LayerSources": {
-      "description": "A name of `used_by` and the sources that it reads. Whether a bake of a region still downloads\nor prepares is in `sources --region`.",
-      "properties": {
-        "layer": {
-          "type": "string"
-        },
-        "sources": {
-          "description": "The `data` sources and assets whose `used_by` has the layer, but no source that only a\nprepare reads.",
-          "items": {
-            "$ref": "#/$defs/HeldSource"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "layer",
-        "sources"
-      ],
-      "type": "object"
     },
     "LayerState": {
       "additionalProperties": false,
@@ -2317,38 +2079,6 @@
       ],
       "type": "object"
     },
-    "Observation": {
-      "properties": {
-        "checked_at": {
-          "description": "None for policy-derived capture results and sources without a probe.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "last_success": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Success"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "result": {
-          "$ref": "#/$defs/Upstream"
-        }
-      },
-      "required": [
-        "checked_at",
-        "result",
-        "last_success"
-      ],
-      "type": "object"
-    },
     "Overview": {
       "description": "What `obc data` writes.",
       "properties": {
@@ -2391,10 +2121,10 @@
           "type": "string"
         },
         "state": {
-          "$ref": "#/$defs/State2"
+          "$ref": "#/$defs/State"
         },
         "waiting": {
-          "description": "Why it waits: in `router-ready`, the last answer of the follower of the target.",
+          "description": "Why it waits: in `router-ready`, the last answer of the follower of the target; in `prepare`,\nthe run that prepares in the store.",
           "type": [
             "string",
             "null"
@@ -2751,47 +2481,6 @@
       ],
       "type": "object"
     },
-    "PreparedIn": {
-      "properties": {
-        "error": {
-          "description": "Why the versions or the lock of the source cannot be read; `null` when they can.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "lock": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Lock"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "root": {
-          "description": "The archive root of the home; `null` when no root of `OBC_DATA_ARCHIVE` has one.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "versions": {
-          "items": {
-            "$ref": "#/$defs/Version"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "root",
-        "versions",
-        "lock",
-        "error"
-      ],
-      "type": "object"
-    },
     "PreparedInput": {
       "properties": {
         "bytes": {
@@ -3121,17 +2810,40 @@
         "for_region": {
           "$ref": "#/$defs/ForRegion"
         },
-        "held": {
-          "$ref": "#/$defs/Held",
-          "description": "How this machine holds the source."
+        "run": {
+          "description": "The run of this store that gets it while it is `running`: a `get` that names it, or a\n`source prepare` or `source refresh` of it, or of the prepared source that reads it.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "source": {
           "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/SourceState"
+        },
+        "use": {
+          "description": "What it is, in a few words: its `use` in `data/sources.toml`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "why": {
+          "description": "Why its need is `unknown`.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
         "source",
-        "held",
+        "use",
+        "state",
+        "run",
+        "why",
         "credential_missing",
         "for_region"
       ],
@@ -3255,61 +2967,6 @@
         "reads",
         "machine",
         "time"
-      ],
-      "type": "object"
-    },
-    "RequestStatus": {
-      "properties": {
-        "age_days": {
-          "format": "int64",
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "observation": {
-          "$ref": "#/$defs/Observation"
-        },
-        "params": {
-          "items": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "type": "array"
-          },
-          "type": "array"
-        },
-        "reason": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "serving": {
-          "description": "The version that the serving release reads.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "state": {
-          "$ref": "#/$defs/State"
-        }
-      },
-      "required": [
-        "params",
-        "serving",
-        "observation",
-        "state",
-        "reason",
-        "age_days"
       ],
       "type": "object"
     },
@@ -3571,30 +3228,6 @@
         "next"
       ],
       "type": "object"
-    },
-    "Rule": {
-      "oneOf": [
-        {
-          "const": "keep",
-          "description": "`keep = \"archive\"`.",
-          "type": "string"
-        },
-        {
-          "const": "prepare",
-          "description": "`keep = \"prepared\"`.",
-          "type": "string"
-        },
-        {
-          "const": "store",
-          "description": "`keep = \"store\"`.",
-          "type": "string"
-        },
-        {
-          "const": "live",
-          "description": "`keep = \"store\"` with a `refresh` in days: the OSM sources.",
-          "type": "string"
-        }
-      ]
     },
     "RunError": {
       "properties": {
@@ -4021,21 +3654,6 @@
       ],
       "type": "object"
     },
-    "SourceLayers": {
-      "description": "What `sources --layer` writes.",
-      "properties": {
-        "layers": {
-          "items": {
-            "$ref": "#/$defs/LayerSources"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "layers"
-      ],
-      "type": "object"
-    },
     "SourceMove": {
       "properties": {
         "from": {
@@ -4125,247 +3743,25 @@
       ],
       "type": "object"
     },
-    "SourceRow": {
-      "description": "A source of `data/sources.toml`, what each target reads of it, and its versions in the store.",
-      "properties": {
-        "areas": {
-          "description": "The Geofabrik areas (`geofabrik-poly`) whose polygons hold the data inside `extent`. None\nmeans all of `extent`.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "attribution": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "credential": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Credential"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "credential_missing": {
-          "type": "boolean"
-        },
-        "extent": {
-          "description": "The box outside which the source has no data: west, south, east and north in degrees.",
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "maxItems": 4,
-          "minItems": 4,
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "fetch": {
-          "$ref": "#/$defs/Fetch"
-        },
-        "group": {
-          "description": "The heading under which the operator page lists a source that is not prepared.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "held": {
-          "$ref": "#/$defs/Held",
-          "description": "How this machine holds the copy that a bake reads."
-        },
-        "hosts": {
-          "description": "Hosts the fetch reaches besides the host of `fetch.url`. `*.example.org` is any subdomain.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "id": {
-          "type": "string"
-        },
-        "keep": {
-          "$ref": "#/$defs/Keep"
-        },
-        "kind": {
-          "$ref": "#/$defs/Kind"
-        },
-        "licence": {
-          "description": "An SPDX id or `LicenseRef-…`. Unset blocks a data source or an asset.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "licence_url": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "obligations": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "prepared": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PreparedIn"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "For a prepared source: its home in the archive, its complete versions there, and the run\nthat holds its lock. `null` for another source."
-        },
-        "publish_text": {
-          "description": "A prepared source of article text publishes the text in its versions, unless this is\n`false`: then the text stays on the machine that prepares.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "redistribute": {
-          "type": "boolean"
-        },
-        "refresh": {
-          "$ref": "#/$defs/Refresh",
-          "default": "manual"
-        },
-        "refreshable": {
-          "description": "Whether `source refresh` moves the source.",
-          "type": "boolean"
-        },
-        "requests": {
-          "description": "For a source fetched with params: the newest record in the local store of each set of\nparams, sorted by params.",
-          "items": {
-            "$ref": "#/$defs/StoredRequest"
-          },
-          "type": "array"
-        },
-        "snapshots": {
-          "description": "The versions in the local store, the one fetched last first.",
-          "items": {
-            "$ref": "#/$defs/Stored"
-          },
-          "type": "array"
-        },
-        "start": {
-          "description": "The version that a step list reads while no serving release reads the source. Without it,\nthe first fetch takes the newest version upstream.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "targets": {
-          "additionalProperties": {
-            "$ref": "#/$defs/SourceTarget"
-          },
-          "description": "By target: its policy, and the state of each request that its serving release reads.",
-          "type": "object"
-        },
-        "use": {
-          "description": "What `used_by` reads the source for, in one line.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "used_by": {
-          "description": "What reads the source: the products `device` and `planner`, or the `search` and `trailview`\nlayers of `planner`. `tools/check_data_sources.py` checks the names.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "version": {
-          "$ref": "#/$defs/VersionScheme"
-        }
-      },
-      "required": [
-        "id",
-        "kind",
-        "fetch",
-        "version",
-        "refresh",
-        "keep",
-        "redistribute",
-        "targets",
-        "snapshots",
-        "requests",
-        "credential_missing",
-        "refreshable",
-        "prepared",
-        "held"
-      ],
-      "type": "object"
-    },
-    "SourceStatus": {
-      "description": "How this machine holds a source.",
+    "SourceState": {
+      "description": "A source on this machine, for a bake of the region.",
       "oneOf": [
         {
-          "const": "archived",
-          "description": "The dataset of the source is complete in the archive.",
-          "type": "string"
-        },
-        {
-          "const": "prepared",
-          "description": "A prepared version holds it, or R2 keeps our own asset.",
-          "type": "string"
-        },
-        {
-          "const": "live",
-          "description": "A bake reads it upstream when it is due.",
-          "type": "string"
-        },
-        {
-          "const": "held",
-          "description": "The store has a version of a source that a fetch takes whole.",
-          "type": "string"
-        },
-        {
-          "const": "partial",
-          "description": "The archive holds some files of its dataset, or the store some requests of it.",
+          "const": "on_disk",
+          "description": "Its need is `held`.",
           "type": "string"
         },
         {
           "const": "missing",
-          "description": "Nothing is held.",
+          "description": "A bake still needs it, and no run of this store gets it.",
+          "type": "string"
+        },
+        {
+          "const": "running",
+          "description": "A run of this store that gets it runs.",
           "type": "string"
         }
       ]
-    },
-    "SourceTarget": {
-      "properties": {
-        "refresh": {
-          "$ref": "#/$defs/Refresh"
-        },
-        "requests": {
-          "items": {
-            "$ref": "#/$defs/RequestStatus"
-          },
-          "type": "array"
-        },
-        "state": {
-          "$ref": "#/$defs/State",
-          "description": "The least state of its requests; `unused` when the serving release reads none."
-        }
-      },
-      "required": [
-        "refresh",
-        "state",
-        "requests"
-      ],
-      "type": "object"
     },
     "SourceVersion": {
       "description": "A source version that a release read.",
@@ -4388,20 +3784,6 @@
         "source",
         "version",
         "retrieved"
-      ],
-      "type": "object"
-    },
-    "Sources": {
-      "properties": {
-        "sources": {
-          "items": {
-            "$ref": "#/$defs/SourceRow"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "sources"
       ],
       "type": "object"
     },
@@ -4452,24 +3834,6 @@
       "type": "object"
     },
     "State": {
-      "description": "The state of a source. The least of the states of its requests is the one to show for all of\nthem.",
-      "oneOf": [
-        {
-          "enum": [
-            "stale",
-            "blocked",
-            "ok"
-          ],
-          "type": "string"
-        },
-        {
-          "const": "unused",
-          "description": "No step of the target reads the source.",
-          "type": "string"
-        }
-      ]
-    },
-    "State2": {
       "oneOf": [
         {
           "enum": [
@@ -4587,7 +3951,7 @@
           "type": "string"
         },
         "state": {
-          "$ref": "#/$defs/State2",
+          "$ref": "#/$defs/State",
           "default": "starting"
         },
         "steps": {
@@ -4666,86 +4030,6 @@
       ],
       "type": "object"
     },
-    "Stored": {
-      "description": "A version of a source in the local store.",
-      "properties": {
-        "bytes": {
-          "description": "The size of its files.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "version": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "version",
-        "bytes"
-      ],
-      "type": "object"
-    },
-    "StoredRequest": {
-      "description": "A fetch of a source with params, as the local store records it.",
-      "properties": {
-        "bytes": {
-          "description": "The size of its files.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "fetched": {
-          "description": "When its newest file was retrieved, `YYYY-MM-DDTHH:MM:SSZ`; `null` for a fetch without\nfiles.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "params": {
-          "items": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "type": "array"
-          },
-          "type": "array"
-        },
-        "version": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "params",
-        "version",
-        "bytes",
-        "fetched"
-      ],
-      "type": "object"
-    },
-    "Success": {
-      "properties": {
-        "checked_at": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "version": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "checked_at",
-        "version"
-      ],
-      "type": "object"
-    },
     "Summary": {
       "description": "A run, as `obc data runs` lists it.",
       "properties": {
@@ -4798,7 +4082,7 @@
           "type": "string"
         },
         "state": {
-          "$ref": "#/$defs/State2"
+          "$ref": "#/$defs/State"
         },
         "switched": {
           "description": "The releases that it switched its target to.",
@@ -5153,68 +4437,6 @@
       ],
       "type": "object"
     },
-    "Upstream": {
-      "oneOf": [
-        {
-          "properties": {
-            "state": {
-              "const": "newest",
-              "type": "string"
-            },
-            "value": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "state",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "description": "The service captures current data on demand; no network probe establishes a version.",
-          "properties": {
-            "state": {
-              "const": "capture",
-              "type": "string"
-            }
-          },
-          "required": [
-            "state"
-          ],
-          "type": "object"
-        },
-        {
-          "description": "The source has no cheap upstream probe.",
-          "properties": {
-            "state": {
-              "const": "cannot_check",
-              "type": "string"
-            }
-          },
-          "required": [
-            "state"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "state": {
-              "const": "failed",
-              "type": "string"
-            },
-            "value": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "state",
-            "value"
-          ],
-          "type": "object"
-        }
-      ]
-    },
     "Verdict": {
       "oneOf": [
         {
@@ -5230,71 +4452,6 @@
         {
           "const": "stale",
           "description": "A build changes the layer.",
-          "type": "string"
-        }
-      ]
-    },
-    "Version": {
-      "additionalProperties": false,
-      "description": "An entry of `versions.json`, which lists the complete versions oldest first.",
-      "properties": {
-        "bytes": {
-          "description": "The size of its files.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "format": {
-          "description": "The format of the manifest: a target reads only a version of the format of its producer.",
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "manifest_sha256": {
-          "type": "string"
-        },
-        "region": {
-          "description": "The region of its scope; absent for a version of every place that the source covers.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "time": {
-          "description": "When it was complete, `YYYY-MM-DDTHH:MM:SSZ`.",
-          "type": "string"
-        },
-        "version": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "version",
-        "manifest_sha256",
-        "format",
-        "bytes",
-        "time"
-      ],
-      "type": "object"
-    },
-    "VersionScheme": {
-      "description": "How upstream names a version, and so what a version of the source looks like.",
-      "oneOf": [
-        {
-          "enum": [
-            "release",
-            "commit"
-          ],
-          "type": "string"
-        },
-        {
-          "const": "date",
-          "description": "`YYYY-MM-DD`: the only scheme that gives a version an age.",
-          "type": "string"
-        },
-        {
-          "const": "digest",
-          "description": "The SHA-256 of the file.",
           "type": "string"
         }
       ]
@@ -5405,7 +4562,7 @@
           "type": "string"
         },
         "state": {
-          "$ref": "#/$defs/State2",
+          "$ref": "#/$defs/State",
           "default": "starting"
         },
         "steps": {
@@ -5455,6 +4612,59 @@
         "log",
         "log_path",
         "review"
+      ],
+      "type": "object"
+    },
+    "Work": {
+      "description": "What a get does of one source.",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/Action"
+        },
+        "bytes": {
+          "description": "The known bytes that go into the store; `null` when a fetch has no known size.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "fetches": {
+          "description": "The fetches of a fetch: one per set of params; 0 for a prepare.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "prepare": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrepareReview"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The review of a prepare, as `source prepare --dry-run` writes it; `null` for a fetch."
+        },
+        "source": {
+          "type": "string"
+        },
+        "version": {
+          "description": "The version that the fetches get, `null` for the newest upstream; or the version that the\nprepare makes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "source",
+        "action",
+        "version",
+        "fetches",
+        "bytes",
+        "prepare"
       ],
       "type": "object"
     }

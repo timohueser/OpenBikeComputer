@@ -5,7 +5,7 @@
     import { flagsOf, planArgs, type Flags } from "../../lib/data/flags";
     import type { CliQuery } from "../../lib/data/query.svelte";
     import { againstRoads, day, heldText, roadDays } from "../../lib/data/releases";
-    import { bakeAt, bakeHash, bakeOf, offeredDay, ROAD_DATA, served, type BakeRoute } from "../../lib/data/screens";
+    import { bakeAt, bakeHash, bakeOf, offeredDay, ROAD_DATA, roadDay, served, type BakeRoute } from "../../lib/data/screens";
     import { capital, list, type RunState, type RunSummary, type Started, type Status } from "../../lib/data/shapes";
     import Icon from "../../lib/ui/Icon.svelte";
     import Action from "./Action.svelte";
@@ -65,7 +65,7 @@
     // The offered road data day never goes back from the one that this computer serves.
     const servedDay = $derived(target?.serving ? roadDays(target.serving).road : null);
     const newest = offeredDay(new Date());
-    const offered = $derived([newest, servedDay ?? ""].sort().at(-1)!);
+    const offered = $derived(roadDay(servedDay));
     /** The flags of the plan of `at`. An update of only some layers reads the road data day that
      *  this computer serves, and keeps every other layer anyway. */
     function flags(at: BakeRoute): Flags {
@@ -183,7 +183,7 @@
         <li class="step" class:now={step === "contents"} aria-current={step === "contents" ? "step" : undefined}>
             {@render header("contents", 2, "Contents", list(chosen), () => reopen("contents"))}
             {#if step === "contents" && route.area}
-                {#key `${route.area.flag} ${route.area.value}`}
+                {#key `${route.area.flag} ${route.area.value} ${route.only ? "" : (route.day ?? offered)}`}
                 <BakeContents
                     area={route.area}
                     serving={serves ? (target?.serving?.area ?? null) : null}

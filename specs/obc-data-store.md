@@ -304,8 +304,7 @@ Each `obc data` command except `ui`, `source credential` and `deploy credential`
 `credentials.env` when it starts, and its steps get the variables. A nonempty variable in the
 environment wins. `overridden` in the output names such variables: the new value serves only after they are removed from the environment.
 
-Each upstream probe has 15 seconds per URL. The store reuses its answer or failure for one hour
-unless `sources --check-now` forces a new probe.
+Each upstream probe has 15 seconds per URL. The store reuses its answer or failure for one hour.
 Equal normalized requests share a check. A changed acquisition URL or check kind invalidates
 the cached observation. Refresh policy changes do not invalidate acquisition evidence.
 

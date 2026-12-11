@@ -355,15 +355,6 @@ impl Store {
         Ok(snapshots)
     }
 
-    /// All snapshots for the source inventory, including version names with multiple path segments.
-    pub(crate) fn inventory_snapshots(&self, source: &str) -> Result<Vec<Snapshot>, String> {
-        let mut records = Vec::new();
-        for path in gc::files(&self.root.join("snapshots").join(source), &["json"])? {
-            records.extend(read_record::<Snapshot>(&path)?);
-        }
-        Ok(records)
-    }
-
     /// The snapshot records of `source` that a fetch without params made: no record of a fetch with
     /// params names their version, so a source that lost its params never reads an older box.
     pub fn paramless_snapshots(&self, source: &str) -> Result<Vec<Snapshot>, String> {

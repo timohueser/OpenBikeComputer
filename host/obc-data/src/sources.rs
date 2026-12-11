@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::date;
 use crate::fetch::upstream::Upstream;
 
-/// In the order `obc data sources` lists them.
+/// What a source is to the steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {

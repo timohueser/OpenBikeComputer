@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { boundsOf, extent, nameOf, parseBox, search, union, type Areas, type Bbox } from "../../lib/data/areas";
+    import { areaRows, boundsOf, extent, nameOf, parseBox, union, type Areas, type Bbox } from "../../lib/data/areas";
     import type { BakeRoute } from "../../lib/data/screens";
     import Icon from "../../lib/ui/Icon.svelte";
     import DataMap from "./DataMap.svelte";
@@ -41,29 +41,12 @@
     const same = (a: Area | null, b: Area | null) => !!a && !!b && a.flag === b.flag && a.value === b.value;
     const boxOf = (area: Area | null) => (!area ? null : area.flag === "--box" ? parseBox(area.value) : areas ? boundsOf(area.value, areas) : null);
     const asBox = ({ west, south, east, north }: Bbox): Area => ({ flag: "--box", value: [west, south, east, north].join(",") });
-    const typed = $derived.by(() => {
-        const box = parseBox(query.replace(/\s/g, ""));
-        return box && box.west < box.east && box.south < box.north && box.west >= -180 && box.east <= 180 && box.south >= -90 && box.north <= 90 ? box : null;
-    });
-    type Row = { area: Area; name: string; detail: string };
-    const rows = $derived.by((): Row[] => {
+    // The area that this computer serves comes first, with what it holds.
+    const rows = $derived.by(() => {
         if (!areas) return [];
-        const hits = query.trim()
-            ? search(query, areas, 30)
-            : areas.regions.map((region) => ({ id: region.id, name: region.name, detail: "" })).sort((a, b) => a.name.localeCompare(b.name));
-        const size = (id: string) => {
-            const box = boundsOf(id, areas);
-            return box ? extent(box) : "";
-        };
         const serves = (area: Area) => !!current && same(area, current.area);
-        const found = hits.map((hit) => {
-            const area = { flag: "--region" as const, value: hit.id };
-            return { area, name: hit.name, detail: serves(area) ? current!.detail : [hit.detail, size(hit.id)].filter(Boolean).join(" · ") };
-        });
-        return [
-            ...(typed ? [{ area: asBox(typed), name: "Typed box", detail: extent(typed) }] : []),
-            ...found.sort((a, b) => Number(serves(b.area)) - Number(serves(a.area))),
-        ];
+        const found = areaRows(query, areas).map((row) => (serves(row.area) ? { ...row, detail: current!.detail } : row));
+        return found.sort((a, b) => Number(serves(b.area)) - Number(serves(a.area)));
     });
     const box = $derived(boxOf(picked));
     const name = $derived(!picked ? "" : picked.flag === "--box" ? "A box on the map" : nameOf(picked.value, areas));

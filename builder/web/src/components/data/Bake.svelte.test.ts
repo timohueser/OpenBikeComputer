@@ -24,9 +24,13 @@ const areas = {
     ...areasExample,
     regions: [...areasExample.regions, { id: "central-switzerland", name: "Central Switzerland", countries: ["CH"], kind: "box", box: { west: 7.6, south: 46.46, east: 8.95, north: 47.25 } }],
 };
-// The colour covers the area, so TrailView can bake; no forest is prepared, and climate covers another box.
-const colour = { ...regionExample.sources[2], source: "colour" };
-const region = { ...regionExample, sources: [...regionExample.sources, colour] };
+// The colour covers the area, so TrailView can bake; no forest is prepared, and the version of the
+// climate covers another area.
+const versions: Record<string, [string, string | null]> = { colour: ["held", "2026-10-28"], forest: ["prepare", null], climate: ["prepare", "2026-10-28"] };
+const region = {
+    ...regionExample,
+    sources: regionExample.sources.map((at) => (at.source in versions ? { ...at, for_region: { ...at.for_region, need: versions[at.source][0], version: versions[at.source][1] } } : at)),
+};
 
 /** The server answers the reads, starts a plan run and a bake; the posts that act are kept. */
 function screen(hash: string, shown: Status = status as Status, plan: unknown = planned) {
@@ -91,8 +95,8 @@ it("walks area, contents, review and bake, each step from its URL", async () => 
 
     const contents = screen("#/bake?region=central-switzerland&on=trailview");
     await vi.waitFor(() => expect(text()).toContain("Colour · 2026-10-28 in the archive · covers this area."));
-    expect(contents.read()).toEqual([["sources", "--region", "central-switzerland"]]);
-    expect(text()).toContain("Climate · 2026-10-28 in the archive · covers box. Add this area");
+    expect(contents.read()).toEqual([["sources", "--region", "central-switzerland", "--source", `geofabrik-extracts@${offeredDay(new Date())}`]]);
+    expect(text()).toContain("Climate · 2026-10-28 in the archive · does not cover this area. Prepare it on Data");
     expect(card("TrailView forest").querySelector("input")!.disabled).toBe(true);
     button("Review").click();
     await vi.waitFor(() => expect(location.hash).toBe(`#/bake?region=central-switzerland&on=trailview&plan=${planned.id}`));

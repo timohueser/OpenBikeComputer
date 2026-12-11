@@ -51,7 +51,7 @@ pub trait Product: Sync {
     fn pointer(&self) -> Pointer;
 
     /// The sources that its step lists can read, for any region. When a listing stops before its
-    /// last step, the source overview names the others from it.
+    /// last step, `obc data sources --region` names the others from it.
     fn reads(&self, _root: &Path) -> Vec<String> {
         Vec::new()
     }

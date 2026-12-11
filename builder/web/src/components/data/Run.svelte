@@ -116,7 +116,6 @@
             {#if resume && bake}
                 <p class="title">
                     <a class="primary" href={bakeHash(bake)}>Resume…</a>
-                    <a href="#/machine">Clean the store…</a>
                     <span>A new review of the same update: <code class="resume">{command(resume)}</code></span>
                 </p>
             {/if}

@@ -111,7 +111,7 @@ impl UpdateArgs {
     }
 }
 
-fn named_version(text: &str) -> Result<(String, String), String> {
+pub(super) fn named_version(text: &str) -> Result<(String, String), String> {
     let (source, version) = text.split_once('@').ok_or("give SOURCE@VERSION")?;
     Ok((source.into(), version.into()))
 }
@@ -558,7 +558,7 @@ pub(super) fn prepare(
 /// Give `inputs` the versions that `asked` names: each `--source`, and under `--only` the version
 /// that the serving release read of each fetch of a source that is not prepared, and for a fetch
 /// that it did not read the newest version that it read of the source.
-fn choose(asked: &Asked, sources: &[Source], inputs: &mut Inputs) -> Result<(), Error> {
+pub(super) fn choose(asked: &Asked, sources: &[Source], inputs: &mut Inputs) -> Result<(), Error> {
     for (id, version) in &asked.sources {
         let flag = format!("--source {id}@{version}");
         let source = sources

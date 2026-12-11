@@ -1,12 +1,11 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { CONTENTS, judged, named, needs, shows, TERRAIN, toggled, unshown, withTerrain, type Content, type Judged, type Needs } from "../../lib/data/contents";
-    import type { RegionSources } from "../../lib/data/holding";
     import { CliQuery } from "../../lib/data/query.svelte";
     import { day as dayText } from "../../lib/data/releases";
-    import { prepareHash, type BakeRoute } from "../../lib/data/screens";
+    import { dataHash, type BakeRoute } from "../../lib/data/screens";
     import { capital, type Layer, type Started } from "../../lib/data/shapes";
-    import { referenceOf } from "../../lib/data/sources";
+    import { referenceOf, regionArgs, type RegionSources } from "../../lib/data/sources";
     import Action from "./Action.svelte";
     import Failure from "./Failure.svelte";
 
@@ -52,7 +51,7 @@
     } = $props();
 
     // svelte-ignore state_referenced_locally
-    const query = new CliQuery<RegionSources>(["sources", area.flag, area.value]);
+    const query = new CliQuery<RegionSources>(regionArgs(area, day || null));
     onMount(() => void query.refresh());
     const region = $derived(query.output);
 
@@ -70,7 +69,8 @@
     const readers = $derived(CONTENTS.filter((content) => content.terrain && on.includes(content.id)).map((content) => content.id));
     const blocked = $derived(cards.filter(({ content, blocks }) => on.includes(content.id) && blocks));
     const toggle = (id: string, checked: boolean) => change(toggled(on, id, checked));
-    const prepare = (source: string) => prepareHash(source, area);
+    // Data gets what the area lacks.
+    const data = $derived(dataHash(area));
     const kept = (id: string, stays: boolean) => (event: MouseEvent) => {
         // The button is in the label of the card: the click keeps its tick.
         event.preventDefault();
@@ -98,15 +98,16 @@
     {@const { source, required, without } = content.reference!}
     {@const about = referenceOf(source)}
     {@const at = needs.reference}
+    {@const version = at?.for_region.version?.slice(0, 10)}
     {#if about?.models && !needs.models.length}
         <span class="note {required ? 'missing' : 'soft'}">No {about.models.noun} covers this area{required ? "" : `: uses ${without}`}.</span>
-    {:else if at && at.held.status !== "missing" && at.for_region.need === "held"}
-        <span class="ready note">{about?.title} · {at.held.date} in the archive · covers this area.</span>
-    {:else if at && at.held.status !== "missing"}
-        <span class="stale note">{about?.title} · {at.held.date} in the archive · covers {at.held.covers}. <a href={prepare(source)}>Add this area</a></span>
+    {:else if version && at?.for_region.need === "held"}
+        <span class="ready note">{about?.title} · {version} in the archive · covers this area.</span>
+    {:else if version}
+        <span class="stale note">{about?.title} · {version} in the archive · does not cover this area. <a href={data}>Prepare it on Data</a></span>
     {:else}
         <span class="note {required ? 'missing' : 'stale'}">
-            {about?.title} · not prepared{required ? "" : `, uses ${without}`}. <a href={prepare(source)}>Prepare this area</a>
+            {about?.title} · not prepared{required ? "" : `, uses ${without}`}. <a href={data}>Prepare it on Data</a>
         </span>
     {/if}
 {/snippet}
@@ -142,17 +143,16 @@
         <b>Terrain here</b>
         {#if !terrain.models.length}
             <span class="soft">Copernicus 30 m: no national terrain model covers this area.</span>
-        {:else if terrain.reference && terrain.reference.held.status !== "missing"}
+        {:else if terrain.reference?.for_region.version && terrain.reference.for_region.need === "held"}
             <span class="ready">
-                National LiDAR models · {terrain.reference.held.date} in the archive · covers {terrain.reference.held.covers}. Where it has no tile, the bake uses
+                National LiDAR models · {terrain.reference.for_region.version.slice(0, 10)} in the archive · cover this area. Where they have no tile, the bake uses
                 Copernicus 30 m, and the review says where.
-                {#if terrain.reference.for_region.need !== "held"}<a href={prepare("terrain")}>Add this area</a>{/if}
             </span>
         {:else}
-            <span class="stale">No national LiDAR models yet, so the bake uses Copernicus 30 m. <a href={prepare("terrain")}>Add this area</a></span>
+            <span class="stale">No national LiDAR models of this area yet, so the bake uses Copernicus 30 m. <a href={data}>Prepare them on Data</a></span>
         {/if}
         {#each terrain.credentials as source (source)}
-            <span class="missing">Needs the login for {source}. <a href="#/machine">Credentials</a></span>
+            <span class="missing">Needs the access key of {source}. <a href={data}>Data</a> says how to set it.</span>
         {/each}
         <span class="soft">{readers.length ? `Read by ${named(readers)}.` : "Read by the bike computer maps, the planner map, TrailView and Sun."}</span>
         {#if terrainJudged}{@render standing(TERRAIN.id, terrainJudged)}{/if}
@@ -178,7 +178,7 @@
             {/if}
             {#if needs}
                 {#each needs.credentials as source (source)}
-                    <span class="missing note">Needs the login for {source}. <a href="#/machine">Credentials</a></span>
+                    <span class="missing note">Needs the access key of {source}. <a href={data}>Data</a> says how to set it.</span>
                 {/each}
                 {#if (!judgement || blocks) && content.reference}
                     {@render reference(content, needs)}

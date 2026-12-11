@@ -1128,7 +1128,8 @@ pub struct PhaseState {
     pub state: State,
     /// When it began, `YYYY-MM-DDTHH:MM:SSZ`.
     pub started: String,
-    /// Why it waits: in `router-ready`, the last answer of the follower of the target.
+    /// Why it waits: in `router-ready`, the last answer of the follower of the target; in `prepare`,
+    /// the run that prepares in the store.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting: Option<String>,
 }

@@ -44,7 +44,8 @@ need no commit.
 | `~/.config/openbikecomputer/cdse-s3.env` | CDSE S3 credentials for a selected snow fetch and a prepare of `colour` |
 | `~/.config/openbikecomputer/clms-key.json` | CLMS service key for the CORINE fetch; save the JSON of the token whole, mode 0600 |
 
-Set a source credential on the Machine screen, or pipe it to `obc data source credential ID`.
+Set a source credential in a terminal: `obc data source credential ID` reads its values on standard
+input. The Data screen of the page names each that the sources of an area need.
 Put other secrets, such as the R2 key, in `credentials.env`, never in `tools/obc.local`.
 
 ## Run
@@ -66,6 +67,7 @@ Put other secrets, such as the R2 key, in `credentials.env`, never in `tools/obc
 | `obc data publish prod --expect ID` | Publish the approved review to riders; asks, or `--yes` without a terminal. It waits up to 24 h until the follower serves the release |
 | `obc data rollback local` | Serve the rollback release again; a second rollback undoes it |
 | `obc data source refresh natural-earth` | Move a `digest` source to upstream's newest version |
+| `obc data get terrain copernicus-glo-30 --region dach --dry-run` | Review what a bake of the area lacks of these sources: the fetches, then the prepares, in one run that `--expect ID` starts |
 | `obc data source prepare ID --dry-run` | Review a prepare; the owner approves its id |
 | `obc data source prepare ID --expect ID` | Make a version of a prepared source in the archive; the same command resumes it |
 | `obc data source prepare wiki --region europe/dach --languages en,de --dry-run` | Review a DACH version with English and German articles |
@@ -90,11 +92,11 @@ run shows each download, then the review. **Start the bake** runs that plan. Whe
 is out than `local` serves, **Refresh road data** plans the same contents again and keeps TrailView
 and the terrain as baked.
 
-On the Wiki page, select `europe/dach` and article languages, then **Review preparation**.
-The review shows cached archives, missing downloads and their sizes. **Start** downloads missing
-inputs, then prepares the region. A stopped run resumes with the same selection and pinned inputs.
-Existing archives stay in place; the [wiki contract](../../specs/obc-data-producers.md#wiki) gives their names.
-Select **Worldwide** only for a global version. Changing the selection requires a new review.
+On the Data screen, choose the area: the table lists each source that its bake reads, on disk,
+missing or running, with the road data day that Bake offers. **Get the N missing** lists what it
+fetches and prepares, in order, and **Start** runs it as one `obc data get`. Stop on a running row
+stops that whole run; Resume gets a stopped source again. A prepare of some article languages only
+is a command of a terminal, such as the wiki row of the table above.
 
 The [page README](../../builder/web/src/components/data/README.md) covers the page.
 

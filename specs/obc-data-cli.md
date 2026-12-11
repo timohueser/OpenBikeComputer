@@ -38,9 +38,8 @@ approved.
 | `obc data rollback TARGET [--expect ID] [--yes] [--json]` | The [rollback](obc-data-targets.md#rollback) of a target. Writes the release that the target serves and its rollback |
 | `obc data router TARGET [--json]` | For an R2 target, asks the follower once, as [Router ready](obc-data-targets.md#router-ready) says, for the planner release of the serving release and of the rollback. Writes each answer, and the release that `planner/next.json` names. Changes nothing. Refuses a `dir` target |
 | `obc data unlock (TARGET \| --source ID) [--yes] [--json]` | Frees the [lock](obc-data-targets.md#lock) of a target, or with `--source` the lock of a [prepared source](obc-data-prepared.md#prepared-sources), whose run ended without freeing it. A run of this machine must be in this store and must not run. Asks first. Writes the holder that it removed |
-| `obc data sources [--check-now] [--json]` | Every source with licence, and for each target that serves a release its policy, its versions and its [state](obc-data-registry.md#state-of-a-source); the versions in the local store; for a prepared source the root of its home, its versions there and the run that holds its lock; and how this machine holds it, as the [source overview](obc-data-registry.md#source-overview) says. Rows are in kind order: data, then assets, then tools. An upstream check of the last hour serves, except with `--check-now` |
-| `obc data sources --layer [LAYER] [--json]` | For each layer, or LAYER, the sources that it reads with their status, as the [source overview](obc-data-registry.md#source-overview) says |
-| `obc data sources (--region ID\|PATH[,PATH…] \| --box W,S,E,N) [--json]` | The sources that a bake of the region reads, what each layer and each source still needs, and what a bake still downloads or prepares, as the [source overview](obc-data-registry.md#source-overview) says. Fetches nothing |
+| `obc data sources (--region ID\|PATH[,PATH…] \| --box W,S,E,N) [--source SOURCE@VERSION]… [--json]` | The sources that a bake of the area reads, what each layer and each source still needs, and whether each is on disk, missing or running, as [Sources of an area](obc-data-registry.md#sources-of-an-area) says. `--source` judges that version of a source, as `update --source` reads it. Fetches nothing |
+| `obc data get SOURCE… (--region ID\|PATH[,PATH…] \| --box W,S,E,N) [--source SOURCE@VERSION]… [--dry-run \| --expect ID] [--json]` | [Gets](obc-data-registry.md#get) what a bake of the area lacks of each SOURCE: its fetches, then its prepare, in one run. `--dry-run` writes the review. Else it starts a detached run and writes its log until it ends; with `--json`, it writes the run and the review id |
 | `obc data source refresh ID [--json]` | Fetches upstream's newest version of a `digest` source without `start` or params, and writes `refreshed/<source>.json` of the store with the versions that the targets serve: the next update of a target that serves one of them, or none, reads it, as [Versions](obc-data-layers.md#versions) says. Refuses another source. The fetch is a detached [run](obc-data-layers.md#runs): a terminal follows it, and `--json` writes `{run}` and ends |
 | `obc data source prepare ID [--region ID\|PATH[,PATH…] \| --box W,S,E,N] [--languages L,…] [--dry-run \| --expect ID] [--json]` | [Prepares](obc-data-prepared.md#prepare) a version of a prepared source in the archive. `--dry-run` writes the review. Else it starts a detached run and writes its log until it ends; with `--json`, it writes the run and the review id |
 | `obc data source copy ID --from TARGET [--dry-run] [--json]` | [Copies](obc-data-prepared.md#copy) the versions of a prepared source from a target into the archive. `--dry-run` writes the plan. Else it starts a detached run and writes its log until it ends; with `--json`, it writes `{run}` |
@@ -85,19 +84,15 @@ addition:
   `{"exit": STATUS, "output": JSON}`, the exit status and the JSON that the command wrote. When
   the command writes no JSON, `output` is a `failed` [error](#errors) and the status is not 0.
   A command runs to its end, and its output is read, also when the request ends first. The page
-  runs only `obc data` without a command, `obc data setup`, `obc data areas`, `obc data sources`, `obc data sources --layer`, `obc data sources --region ID`, `obc data sources --box W,S,E,N`, `obc data runs`, `obc data runs RUN`,
-  `obc data runs RUN --stop`, `obc data serve TARGET --detach`, `obc data update TARGET` with settings flags and then `--dry-run`,
-  `--plan` or `--expect ID`, `obc data rollback TARGET --expect ID`
-  (with `--yes`), `obc data publish TARGET --dry-run`, `obc data publish TARGET --expect ID --yes`
-  (with `--accept-format-change` before `--yes`), `obc data source refresh ID`, and
-  `obc data source prepare ID` with `--region`, `--box` and `--languages` and then `--dry-run` or
-  `--expect ID`, `obc data clean`, and `obc data clean --apply --yes`. The deploys and the old
-  data of an R2 target are commands of a terminal.
-- `POST /api/credential` with the body `{"args": ["source", "credential", ID], "values": [VALUE, …]}`: it runs
-  `obc data --json ARGS…` the same way, with each value on a line of its own on standard input,
-  and answers in the same form. A body that is not of this form, an ID that starts with `-`, or a
-  value with a line break gets HTTP 400 and the code `usage`. The page logs no body,
-  and no answer holds a value.
+  runs only `obc data` without a command, `obc data setup`, `obc data areas`,
+  `obc data sources --region ID` or `--box W,S,E,N` with `--source` flags,
+  `obc data get SOURCE…` with `--region ID` or `--box W,S,E,N` and `--source` flags and then
+  `--dry-run` or `--expect ID`, `obc data runs`, `obc data runs RUN`, `obc data runs RUN --stop`,
+  `obc data serve TARGET --detach`, `obc data update TARGET` with settings flags and then
+  `--dry-run`, `--plan` or `--expect ID`, `obc data rollback TARGET --expect ID` (with `--yes`),
+  `obc data publish TARGET --dry-run`, and `obc data publish TARGET --expect ID --yes` (with
+  `--accept-format-change` before `--yes`). The credentials, a clean, the deploys and the old data
+  of an R2 target are commands of a terminal.
 
 Each request has a `Host` of `127.0.0.1`, `localhost` or `[::1]` at any port; an `Origin`, when
 it has one, of `http://` and that `Host`; and, for a POST, the `Content-Type` `application/json`.
@@ -202,7 +197,7 @@ nothing.
 | `not_confirmed` | 1 | The person did not answer yes. | Nothing changed. Run the command again when you want the change. |
 | `invalid_data` | 1 | A file under `data/` is not valid. | Correct the file that the message names. `specs/obc-data-registry.md` gives its format. |
 | `fetch_failed` | 1 | A fetch or an upstream check failed. | Run the command again. A download continues where it stopped. |
-| `blocked` | 4 | A credential is missing: a fetch failed without the credential of its source, or the R2 variables are not set. Or a layer cannot be planned, the target cannot take the command, or this machine cannot do the work. | Set the credential that the message or `obc data sources` names, or correct what the message says a product needs, then run again. |
+| `blocked` | 4 | A credential is missing: a fetch failed without the credential of its source, or the R2 variables are not set. Or a layer cannot be planned, the target cannot take the command, or this machine cannot do the work. | Set the credential that the message or `obc data setup` names, or correct what the message says a product needs, then run again. |
 | `r2_failed` | 1 | R2 or rclone failed, or refused a key. | Check the key, the `OBC_R2_*` variables and that rclone is on PATH, then run again. |
 | `verify_failed` | 5 | A release failed its check before a target serves it, or after an upload the object in the bucket is not the file. | Upload the file again. |
 | `run_failed` | 1 | A run failed: the build, or the run that `runs RUN --follow` shows. | `obc data runs RUN` shows the step that failed and its error. |
@@ -225,10 +220,10 @@ types in `host/obc-data`. A test fails when this section or that file is not wha
 | `rollback` | `RolledBack` |
 | `router` | `Router` |
 | `unlock` | `Unlocked` |
-| `sources` | `Sources` |
-| `sources --layer` | `SourceLayers` |
 | `sources --region`, `sources --box` | `RegionSources` |
 | `source refresh`, `source copy`, `serve --detach`, `deploy WHAT --expect`, `r2 legacy --delete` | `Detached` |
+| `get` | `Started` |
+| `get --dry-run` | `GetReview` |
 | `source prepare` | `Started` |
 | `source prepare --dry-run` | `PrepareReview` |
 | `source copy --dry-run` | `CopyPlan` |

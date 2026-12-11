@@ -129,7 +129,7 @@ The manifest is compact JSON with the keys of each object in byte order:
 4. A detached run, as [Runs](obc-data-layers.md#runs) says, takes the lock of the source as an update takes the lock
    of a target. It makes the review again under the lock, and refuses a review that is not
    `--expect`. One prepare of a store runs at a time: another refuses (`blocked`) before it
-   writes.
+   writes, and a prepare of [`get`](obc-data-registry.md#get) waits for it.
 5. A run of a new version deletes leftover files under its own name and older version names in
    the home when they have no manifest. Before each 100 deletes, it checks that it still holds
    the lock. A version that `versions.json` lists and that has no manifest refuses the run: its

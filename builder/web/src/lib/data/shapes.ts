@@ -325,41 +325,12 @@ export interface Machine {
 /** `optional` is a missing thing that no main job needs. */
 export type Readiness = "ready" | "missing" | "optional";
 
-/** What `obc data setup --json` writes. It exits 0 also when tools or credentials are missing, so
- *  missing things are output, not an error. It walks the store for `used_bytes`, so it runs only
- *  when the Machine screen opens and on Check again. */
+/** What the page reads of `obc data setup --json`. It exits 0 also when tools are missing, so
+ *  missing things are output, not an error. It walks the store, so it runs when Data opens and on
+ *  Check again. */
 export interface Setup {
-    store: { path: string; used_bytes: number; free_bytes: number | null };
-    /** What this machine can do, and the reason when it cannot. */
-    jobs: { name: string; state: Readiness; reason: string }[];
     /** `detail` is the version found, or the command that installs the tool. */
     tools: { name: string; needed_for: string; state: Readiness; detail: string }[];
-    /** Only whether each credential is set; never its value. */
-    credentials: CredentialState[];
-}
-
-export interface CredentialState {
-    name: string;
-    needed_for: string;
-    state: Readiness;
-    /** The arguments of the command that sets it from standard input, such as
-     *  `source credential SOURCE`; null for the R2 key, which the page does not set. */
-    set: string[] | null;
-    /** The values that the command reads, in this order. */
-    fields: string[];
-    /** The `use` of each source that it serves. */
-    uses: string[];
-    register: string | null;
-    hint: string | null;
-}
-
-/** What `obc data source credential SOURCE --json` writes. It never holds a value. */
-export interface CredentialSet {
-    file: string;
-    names: string[];
-    sources: string[];
-    /** Names that the environment of the page sets: they win over the file. */
-    overridden: string[];
 }
 
 const UNITS = ["B", "KB", "MB", "GB", "TB", "PB"];
@@ -378,13 +349,6 @@ export const count = (n: number, one: string): string => `${n} ${one}${n === 1 ?
 
 export function free(bytes: number | null): string {
     return bytes === null ? "free space unknown" : `${size(bytes)} free`;
-}
-
-const OS: Record<string, string> = { linux: "Linux", macos: "macOS" };
-
-export function hardware(machine: Machine): string {
-    const memory = machine.memory_bytes === null ? [] : [`${size(machine.memory_bytes)} RAM`];
-    return [OS[machine.os] ?? machine.os, `${machine.cores} cores`, ...memory].join(" · ");
 }
 
 /** `YYYY-MM-DDTHH:MM:SSZ` as the local time of day, `09:31`. */
@@ -432,20 +396,4 @@ export function changes(args: readonly string[]): string | null {
 export function prepareOf(text: string): { id: string; region: string | null } | null {
     const found = /obc data source prepare ([\w-]+)(?: --region (\S+))?/.exec(text);
     return found ? { id: found[1], region: found[2] === "REGION" ? null : (found[2] ?? null) } : null;
-}
-
-/** What `obc data clean --json` writes: the plan, or with `--apply` what it removed. */
-export interface CleanPlan {
-    store: {
-        kept: { entry: string; bytes: number; because: string[] }[];
-        snapshots: string[];
-        objects: [string, number][];
-        remove_bytes: number;
-        keep_objects: number;
-        keep_copies: number;
-        keep_bytes: number;
-        partial_bytes: number;
-        /** The SHA-256 of the archive file and the size of each unpacked copy that goes. */
-        unpacked: [string, number][];
-    };
 }
