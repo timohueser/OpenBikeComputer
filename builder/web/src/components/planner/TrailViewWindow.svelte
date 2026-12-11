@@ -343,9 +343,6 @@
         max-width: 400px;
         margin: 0;
     }
-    .obc-line > :global(svg) {
-        flex: none;
-    }
     .close {
         position: absolute;
         top: max(12px, env(safe-area-inset-top));

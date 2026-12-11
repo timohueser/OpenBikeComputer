@@ -62,7 +62,7 @@
 
 {#snippet figureOf(figure: Omit<Figure, 'label'>)}
     {@const [value, unit] = split(figure.text)}
-    <span>{#if figure.climb}<Icon name="ascent" size={12} />{:else if figure.descent}<Icon name="descent" size={12} />{/if}{value}{#if unit}<small>{'\u00a0' + unit}</small>{/if}{#if figure.climb || figure.descent}<span class="hidden">{figure.climb ? ' up' : ' down'}</span>{/if}</span>
+    <span>{#if figure.climb}<Icon name="ascent" size={12} />{:else if figure.descent}<Icon name="descent" size={12} />{/if}{value}{#if unit}<small>{'\u00a0' + unit}</small>{/if}{#if figure.climb || figure.descent}<span class="visually-hidden">{figure.climb ? ' up' : ' down'}</span>{/if}</span>
 {/snippet}
 
 {#snippet metaOf(part: Part)}
@@ -169,14 +169,6 @@
     .figures :global(svg) {
         align-self: center;
         margin-right: 2px;
-    }
-    .hidden {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
     }
     .meta, .parts, .room {
         color: var(--ink-soft);

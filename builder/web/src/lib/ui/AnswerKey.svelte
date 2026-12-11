@@ -38,7 +38,7 @@
 <button type="button" {...rest} class={['answer', classes]}>
     <span aria-hidden={shown}>{word}</span><span aria-hidden={!shown}><Icon name="check" size={16} />{answer}</span>
 </button>
-<span class="status" role="status">{answering.on ? answer : ''}</span>
+<span class="visually-hidden" role="status">{answering.on ? answer : ''}</span>
 
 <style>
     /* Doubled, to outrank the display of the key. */
@@ -55,13 +55,5 @@
     }
     [aria-hidden="true"] {
         opacity: 0;
-    }
-    .status {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
     }
 </style>

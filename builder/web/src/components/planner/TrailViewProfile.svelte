@@ -121,7 +121,6 @@
         flex: none;
         margin-left: auto;
     }
-    .fold.obc-square { width: 32px; }
     svg {
         display: block;
         width: 100%;

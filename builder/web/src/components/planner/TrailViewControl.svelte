@@ -135,7 +135,7 @@
         width: 22px;
         height: 7px;
         border-radius: 50%;
-        background: radial-gradient(closest-side, rgb(28 27 20 / 0.45), rgb(28 27 20 / 0));
+        background: radial-gradient(closest-side, var(--dim), transparent);
         pointer-events: none;
     }
 </style>

@@ -87,7 +87,7 @@
     {/if}
 {/snippet}
 <div class="results" aria-busy={state.loading} bind:this={list} {@attach fade}>
-    <span class="sr-only" role="status">{announcement}</span>
+    <span class="visually-hidden" role="status">{announcement}</span>
     {#if state.loading}<div class="obc-busy busy" aria-hidden="true"></div>{/if}
     {#if state.loading && !answer}<p aria-hidden="true">Searching…</p>
     {/if}
@@ -137,11 +137,9 @@
     @keyframes dim { to { opacity: .55; } }
     /* At the top of the pane as it scrolls, over the padding, so nothing moves when it shows. */
     .busy { position: sticky; top: 0; z-index: 2; margin: -6px 0 3px; }
-    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     p { margin: 0 0 10px; color: var(--ink-soft); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
-    .results .obc-line { margin: 0 0 12px; color: var(--ink); font-size: 14px; line-height: 1.4; }
-    .obc-line > :global(svg) { flex: none; }
-    .done span { flex: 1; min-width: 0; text-wrap: balance; }
+    .results .obc-line { margin-bottom: 12px; color: var(--ink); }
+    .done span { text-wrap: balance; }
     .results > .obc-key { margin: 0 0 12px; }
     .results > .more { margin-top: 12px; }
     .result-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; padding-bottom: 6px; }

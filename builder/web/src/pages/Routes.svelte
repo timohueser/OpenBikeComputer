@@ -349,13 +349,7 @@
     }
     .deleted {
         flex: none;
-        margin: 0 0 12px;
-        line-height: 1.4;
-    }
-    .deleted span {
-        flex: 1;
-        min-width: 0;
-        overflow-wrap: anywhere;
+        margin-bottom: 12px;
     }
     .group {
         display: flex;

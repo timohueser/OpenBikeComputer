@@ -1,4 +1,4 @@
-import { clock } from '../planner/editor';
+import { clock } from '../settings/format';
 
 /** A figure, such as "6.3 km" with its name "Distance". A climb and a descent have their arrow. */
 export type Figure = { text: string; label: string; climb?: boolean; descent?: boolean };

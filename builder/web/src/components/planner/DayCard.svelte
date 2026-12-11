@@ -7,7 +7,6 @@
     import type { NightChoices } from '../../lib/planner/night-stops.svelte';
     import { kindLabel, sleepIcon } from '../../lib/planner/search/presentation';
     import { stayNouns, stopCounts, suits } from '../../lib/planner/stops';
-    import { distanceIn } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
 
     /** The night that ends `day`, as the icon of its mark, its name and its sub line: the place that the rider set, else
@@ -32,8 +31,8 @@
     import NightButton from './NightButton.svelte';
     import { dayColor } from '../../lib/planner/day-colors';
     import { addDays, weekdayLabel } from '../../lib/planner/layers/data-layer';
-    import { clock, dayStage, type Trip } from '../../lib/planner/editor';
-    import { heightIn, heightUnit } from '../../lib/settings/format';
+    import { dayStage, type Trip } from '../../lib/planner/editor';
+    import { clock, distanceIn, heightIn, heightUnit } from '../../lib/settings/format';
 
     let { trip, day, from, to, last = false, foot = false, flash = false, theme, ascentKnown, nights, conflict, profile, onOpen, onShowEnd, onShowConflict, onSplit }: {
         trip: Trip;
@@ -116,7 +115,7 @@
             {:else}
                 <div class="text">
                     <strong>{night.label}</strong>
-                    <small><span class="sr-only">Suggested. </span>{night.sub}</small>
+                    <small><span class="visually-hidden">Suggested. </span>{night.sub}</small>
                 </div>
             {/if}
             <NightButton night={day.number} set={!!day.pinned} onclick={() => nights.choose(day.number)} />
@@ -292,12 +291,4 @@
     .night strong { font: 700 15px/1.3 var(--sans); }
     .night small { color: var(--ink-faint); }
     .kind::first-letter { text-transform: uppercase; }
-    .sr-only {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
-    }
 </style>

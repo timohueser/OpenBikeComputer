@@ -84,8 +84,8 @@
         {#if index === 0 && last === 1}<RouteRow {...hint} />{/if}
     {/each}
 </ol>
-<span class="sr-only" id={helpId}>Drag to reorder. Use the up and down arrow keys when focused.</span>
-<span class="sr-only" role="status">{announcement}</span>
+<span class="visually-hidden" id={helpId}>Drag to reorder. Use the up and down arrow keys when focused.</span>
+<span class="visually-hidden" role="status">{announcement}</span>
 
 <style>
     .route {
@@ -117,5 +117,4 @@
     .handle:focus-visible { outline-offset: -2px; }
     .handle:active { cursor: grabbing; }
     .handle:hover:not(:disabled) { background: var(--tan-1); color: var(--ink-soft); }
-    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>

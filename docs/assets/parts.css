@@ -56,6 +56,9 @@
     width: 38px;
     padding: 0;
 }
+.obc-key.obc-small.obc-square {
+    width: 32px;
+}
 /* A key with a name over its value. An unset value is quiet, such as "Choose". */
 .obc-key.obc-two-line {
     flex-direction: column;
@@ -401,23 +404,34 @@ dl.obc-figs {
     border-left: 0;
 }
 
-/* The page says back in one line, and its one action is at the end. */
+/* The page says back in one line, and its one action is at the end. Its words take the room and may wrap anywhere; an
+   icon keeps its size. */
 .obc-line {
     display: flex;
     align-items: center;
     gap: 8px;
+    margin: 0;
     padding: 7px 10px;
     border-left: 3px solid var(--ink);
     background: var(--tan-1);
     font-size: 14px;
+    line-height: 1.4;
+}
+.obc-line > span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.obc-line > svg {
+    flex: none;
 }
 .obc-line.obc-warn {
     border-color: var(--coral);
 }
-/* Doubled, as the key. */
+/* Doubled, as the key. Its target is 24 px high or more, and the line keeps its height. */
 .obc-line.obc-line > button {
-    margin-left: auto;
-    padding: 0;
+    margin: -3px 0 -3px auto;
+    padding: 3px 0;
     border: 0;
     background: none;
     color: inherit;
@@ -453,6 +467,27 @@ dl.obc-figs {
         opacity: .5;
         animation: none;
     }
+}
+
+/* A row of a menu or of a list over the page: tinted under the pointer, and while it is the chosen one. */
+.obc-item {
+    width: 100%;
+    min-height: 36px;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    color: var(--ink);
+    font-weight: 600;
+    text-align: left;
+    transition: background-color var(--tint) var(--arrive);
+}
+.obc-item:not(:disabled):hover,
+.obc-item:is([aria-current="true"], [aria-pressed="true"]) {
+    background: var(--tan-1);
+}
+.obc-item:disabled {
+    color: var(--key-off);
 }
 
 /* What has just changed lights once in `--flash-colour`, a tint by default, and fades. With less motion the tint stands

@@ -483,9 +483,6 @@
     .obc-line {
         margin: 10px 0 0;
     }
-    .obc-line :global(svg) {
-        flex: none;
-    }
     .hint {
         margin: 8px 0 0;
         color: var(--ink-soft);

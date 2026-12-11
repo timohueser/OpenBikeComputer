@@ -64,7 +64,7 @@
     {#if open}
         <div class="options obc-float" id={`${id}-options`} role="listbox" aria-label={label} in:drop>
             {#each options as option, index (option.value)}
-                <button type="button" role="option" id={`${id}-${index}`} tabindex="-1" aria-selected={option.value === value}
+                <button type="button" class="obc-item" role="option" id={`${id}-${index}`} tabindex="-1" aria-selected={option.value === value}
                     class:active={index === active} onpointermove={() => active = index}
                     onmousedown={(event) => event.preventDefault()} onclick={() => choose(index)}>
                     <span class="label">{#if option.icon}<Icon name={option.icon} size={18} />{/if}{option.label}</span>
@@ -84,6 +84,6 @@
     .trigger > :global(svg) { margin-left: auto; color: var(--ink-faint); }
     /* As the menu of a key: rows on the panel, the one under the pointer or the keys tinted. */
     .options { position: absolute; top: calc(100% + 6px); left: 0; min-width: max(100%, 180px); padding: 4px; }
-    .options button { display: flex; align-items: center; justify-content: space-between; gap: 20px; width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-radius: 3px; background: none; color: var(--ink); font: 600 15px var(--sans); text-align: left; white-space: nowrap; cursor: pointer; transition: background-color var(--tint) var(--arrive); }
+    .options button { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 0 10px; font: 600 15px var(--sans); white-space: nowrap; }
     .options button.active { background: var(--tan-1); }
 </style>

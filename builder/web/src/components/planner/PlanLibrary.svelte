@@ -183,8 +183,7 @@
     span { font-family: var(--mono); font-size: 13px; }
     small { font-size: 12px; font-variant-numeric: tabular-nums; }
     .actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; padding: 0 2px; }
-    .deleted .obc-line { margin: 0; line-height: 1.4; }
-    .deleted span { flex: 1; min-width: 0; color: var(--ink); font: inherit; overflow-wrap: anywhere; }
+    .deleted span { color: var(--ink); font: inherit; }
     form { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px; }
     label { display: grid; gap: 5px; width: 100%; font-size: 13px; color: var(--ink-soft); }
     input { width: 100%; color: var(--ink); }

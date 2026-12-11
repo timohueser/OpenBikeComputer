@@ -27,7 +27,7 @@ button:disabled {
     cursor: default;
 }
 /* A key and a row of a menu draw their own off state. */
-button:disabled:not(.obc-key, menu button) {
+button:disabled:not(.obc-key, .obc-item) {
     opacity: .35;
 }
 button:focus-visible,
@@ -37,6 +37,16 @@ a:focus-visible,
 summary:focus-visible {
     outline: 2px solid var(--ink);
     outline-offset: 2px;
+}
+
+/* Read by a screen reader and not seen. */
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }
 
 /* A pin at a point of a route on the cover or the map: a waypoint is its number in a disc, a night a moon. A click shows

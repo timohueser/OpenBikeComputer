@@ -38,8 +38,8 @@
             {#if wishes}
                 <p class="tags">
                     {#each row.met as wish (wish)}<span><Icon name="check" size={13} />{wishLabel(wish, place, true)}</span>{/each}
-                    {#each row.missed as wish (wish)}<span class="no"><Icon name="close" size={11} /><span class="hidden">{'no '}</span>{wishLabel(wish, place, true)}</span>{/each}
-                    {#each row.unknown as wish (wish)}<span class="no"><span aria-hidden="true">?</span>{wishLabel(wish, place, true)}<span class="hidden">{': no data'}</span></span>{/each}
+                    {#each row.missed as wish (wish)}<span class="no"><Icon name="close" size={11} /><span class="visually-hidden">{'no '}</span>{wishLabel(wish, place, true)}</span>{/each}
+                    {#each row.unknown as wish (wish)}<span class="no"><span aria-hidden="true">?</span>{wishLabel(wish, place, true)}<span class="visually-hidden">{': no data'}</span></span>{/each}
                 </p>
             {/if}
         </div>
@@ -81,13 +81,6 @@
     }
     .tags .no {
         color: var(--ink-faint);
-    }
-    .hidden {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
     }
     /* Two columns of facts, one on a narrow card. */
     ul {

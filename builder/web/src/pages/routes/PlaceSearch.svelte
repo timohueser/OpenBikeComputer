@@ -52,7 +52,7 @@
     {#if failure || found}
         <div class="found" class:obc-float={float}>
             {#each found ?? [] as place (place.box.join() + place.name)}
-                <button type="button" onclick={() => choose(place)}>
+                <button type="button" class="obc-item" onclick={() => choose(place)}>
                     {place.name}<small>{[place.kind.replaceAll('_', ' '), place.region].filter(Boolean).join(' · ')}</small>
                 </button>
             {:else}
@@ -79,19 +79,7 @@
         display: flex;
         flex-direction: column;
         justify-content: center;
-        min-height: 36px;
-        padding: 4px 10px;
-        border: 0;
-        border-radius: 3px;
-        background: none;
-        color: var(--ink);
-        font-weight: 600;
-        text-align: left;
         white-space: nowrap;
-        transition: background-color var(--tint) var(--arrive);
-    }
-    button:hover {
-        background: var(--tan-1);
     }
     small, .note {
         color: var(--ink-soft);
