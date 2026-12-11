@@ -467,6 +467,7 @@ pub(super) fn prepare(
     choose(asked, &sources, &mut inputs)?;
 
     if let Some(run) = run.as_deref_mut() {
+        run.record(&Event::Settings { region: settings.region.clone(), parts: settings.layers.clone() })?;
         run.record(&Event::Phase { phase: Phase::Prepare })?;
     }
     let requests = freshness::discover(root, products, &inputs, &regions, store, http, &sources)?;
@@ -1383,7 +1384,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_plan_run_writes_the_review_that_its_view_gives_and_bakes_nothing() {
+    fn a_plan_run_writes_its_review_and_a_summary_of_what_it_bakes_and_bakes_nothing() {
         let fixture = fixture("update-plan");
         fixture.with_sources(&[]);
         let target = Target::Dir(fixture.scratch.0.join("local"));
@@ -1408,9 +1409,14 @@ pub(super) mod tests {
             plan(&root, &fixture.store, &Http::new(), ("local", &target), (&products, &[]), region, &args, &mut run);
         let review = crate::cli::api::finish_run(run, planned).unwrap();
         assert_eq!(review.args, ["update", "local", "--expect", &review.id]);
-        let view = runs::view(&fixture.store, &id).unwrap();
+        let view = runs::view(&fixture.store, &id, true).unwrap();
         assert_eq!(view.review.unwrap()["id"], review.id.as_str());
         assert!(release::serving(&target).unwrap().is_none(), "a plan bakes nothing");
+        // The list reads the summary of a run that ended, with what it bakes, and not its status.
+        std::fs::remove_file(fixture.store.run(&id).join("status.json")).unwrap();
+        let listed = runs::list(&fixture.store).unwrap().remove(0);
+        assert_eq!((listed.target.as_deref(), listed.state), (Some("local"), runs::State::Ok));
+        assert_eq!((listed.region, listed.parts), (Some(view.status.region.unwrap()), view.status.parts));
     }
 
     #[test]

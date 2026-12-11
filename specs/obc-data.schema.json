@@ -3114,6 +3114,10 @@
     "RegionSource": {
       "description": "A source that a bake of the region reads.",
       "properties": {
+        "credential_missing": {
+          "description": "Whether it needs a credential that this machine lacks.",
+          "type": "boolean"
+        },
         "for_region": {
           "$ref": "#/$defs/ForRegion"
         },
@@ -3128,6 +3132,7 @@
       "required": [
         "source",
         "held",
+        "credential_missing",
         "for_region"
       ],
       "type": "object"
@@ -3766,8 +3771,7 @@
           ]
         },
         "last_wall_ms": {
-          "default": null,
-          "description": "Its wall time in the newest earlier run that built it. `runs RUN` gives it.",
+          "description": "Its wall time in the newest earlier run that built it. Only the text of `obc data runs RUN`\ngives it: it reads the status of each earlier run.",
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -3853,8 +3857,7 @@
         "bytes_out",
         "reads",
         "error",
-        "users",
-        "last_wall_ms"
+        "users"
       ],
       "type": "object"
     },
@@ -4548,6 +4551,13 @@
           },
           "type": "array"
         },
+        "parts": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "phases": {
           "default": [],
           "description": "Each phase that it entered, in order.",
@@ -4562,6 +4572,14 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "region": {
+          "default": null,
+          "description": "The region and the parts that an update bakes; `null` and empty for another run, and until\nit has its settings.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "started": {
           "default": "",
@@ -4611,6 +4629,8 @@
         "fetches",
         "steps",
         "switched",
+        "region",
+        "parts",
         "bytes_fetched",
         "bytes_built",
         "error"
@@ -4746,8 +4766,32 @@
           "minimum": 0,
           "type": "integer"
         },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`null` unless it failed or stopped."
+        },
         "id": {
           "type": "string"
+        },
+        "parts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "region": {
+          "description": "The region and the parts that an update bakes.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "started": {
           "description": "`YYYY-MM-DDTHH:MM:SSZ`",
@@ -4755,6 +4799,20 @@
         },
         "state": {
           "$ref": "#/$defs/State2"
+        },
+        "switched": {
+          "description": "The releases that it switched its target to.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "target": {
+          "description": "The target that it changes: the TARGET of `update`, `publish` and `rollback`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "wall_ms": {
           "description": "`null` until it ends.",
@@ -4773,7 +4831,12 @@
         "state",
         "wall_ms",
         "bytes_fetched",
-        "bytes_built"
+        "bytes_built",
+        "target",
+        "region",
+        "parts",
+        "switched",
+        "error"
       ],
       "type": "object"
     },
@@ -5303,6 +5366,13 @@
           "description": "The path of that log on the machine of the run.",
           "type": "string"
         },
+        "parts": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "phases": {
           "default": [],
           "description": "Each phase that it entered, in order.",
@@ -5317,6 +5387,14 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "region": {
+          "default": null,
+          "description": "The region and the parts that an update bakes; `null` and empty for another run, and until\nit has its settings.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "review": {
           "description": "The review that a run of `update --plan` wrote, as `update --dry-run` writes it; `null`\nfor another run, and until the plan is done."
@@ -5369,6 +5447,8 @@
         "fetches",
         "steps",
         "switched",
+        "region",
+        "parts",
         "bytes_fetched",
         "bytes_built",
         "error",

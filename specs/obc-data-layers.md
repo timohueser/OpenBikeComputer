@@ -288,10 +288,17 @@ process never started.
   (when its first step started, steps done of the total, and for a tiled layer the leaves done,
   the leaves that bake now and the leaves whose steps are all unchanged), its fetches and steps
   with their start and end times in milliseconds after the start of the run, the releases that it
-  switched the target to, and its error with the code, the fix and the steps whose layers the
-  store keeps. A step marked `unchanged` has no start time. The run replaces the status with one
-  rename, immediately for phase, wait, switch and fetch events, and at most once a second for
-  ordinary step events. A reader ignores keys that it does not know.
+  switched the target to, the region and the parts that an update bakes (from its `settings`
+  event, which the update records when it has its settings; `null` and empty for another run),
+  and its error with the code, the fix and the steps whose layers the store keeps. A step marked
+  `unchanged` has no start time. The run replaces the status with one rename, immediately for
+  phase, wait, switch and fetch events, and at most once a second for ordinary step events. A
+  reader ignores keys that it does not know.
+- `summary.json` is what `obc data runs` gives of the run, written after each status with one
+  rename. The list reads it in place of the status; it reads the status of a run without a
+  summary, and of a run whose summary says `starting` or `running` while its lock is free. Such a
+  run that ended gets its summary then, once; a reserved run whose summary says `starting` gets
+  none, because a process can still take it.
 - `log` has one line per event, with the time, and the output of the process of a detached run:
   any bytes, which a reader reads as UTF-8 with replacements. After the builds, one line per
   tiled layer gives its leaves: `<layer>: <baked> of <total> leaves baked, <unchanged> unchanged`.

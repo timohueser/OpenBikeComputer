@@ -57,11 +57,19 @@ export interface RegionSources {
     products: { product: string; incomplete: boolean; reason: string | null }[];
     /** `reason` says why the step list of the layer cannot be listed. */
     layers: { layer: string; need: Need; sources: string[]; reason: string | null }[];
-    sources: { source: string; held: Held; for_region: ForRegion }[];
+    sources: RegionSource[];
     download_bytes: number;
     /** The sources with a download of unknown size, or whose need is unknown. */
     unknown: string[];
     prepare: string[];
+}
+
+export interface RegionSource {
+    source: string;
+    held: Held;
+    /** Whether it needs a credential that this machine lacks. */
+    credential_missing: boolean;
+    for_region: ForRegion;
 }
 
 export interface ForRegion {
@@ -135,8 +143,6 @@ export function fill(row: SourceRow): { text: string; command?: string[] } | nul
     if (held.status === "partial" || held.status === "missing") return { text: "A bake that needs it fetches it into the store." };
     return null;
 }
-
-type RegionSource = RegionSources["sources"][number];
 
 /** The layers of `region` that read `source`, or that read the prepared source that reads it. */
 export function neededFor(region: RegionSources, source: RegionSource): string[] {

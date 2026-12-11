@@ -307,7 +307,9 @@ the product can read (`Product::reads`), that the listing did not reach and that
 as above, is listed with `after_stop`: its need is `unknown`, but a prepared source keeps the need
 of its coverage.
 
-`for_region` gives what a bake of the region still needs of each source (`need`):
+Each source also says whether it needs a credential that this machine lacks
+(`credential_missing`), as `obc data sources` does. `for_region` gives what a bake of the region
+still needs of each source (`need`):
 
 | `need` | When |
 | --- | --- |

@@ -89,7 +89,20 @@ it("the roll back of production asks once, and a release that it rolled back fro
 
 it("a failed publish shows under the release that it copied, and a publish of an older release is no roll back", async () => {
     server();
-    const run = (id: string, args: string[], state: RunList["runs"][number]["state"]) => ({ id, args, started: `${id.slice(0, 10)}T12:00:00Z`, state, wall_ms: 1, bytes_fetched: 0, bytes_built: 0 });
+    const run = (id: string, args: string[], state: RunList["runs"][number]["state"]) => ({
+        id,
+        args,
+        started: `${id.slice(0, 10)}T12:00:00Z`,
+        state,
+        wall_ms: 1,
+        bytes_fetched: 0,
+        bytes_built: 0,
+        target: args[1],
+        region: null,
+        parts: [],
+        switched: [],
+        error: null,
+    });
     const publish = ["publish", "prod", "--expect", "7c41e09a2b33", "--yes"];
     // Run 2026-10-10 started before this computer baked 0d9e; run 2026-10-12 after.
     const before = screen(() => {}, { runs: [run("2026-10-10-120000", publish, "failed")] });

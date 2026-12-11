@@ -26,7 +26,7 @@ work of another. A relative `OBC_DATA_WORK` counts from the working directory of
 | `snapshots/<source>/<version>.json` | The snapshot record of one source version |
 | `layers/<key>.json` | The receipt of the layer with that key, see [Layers](obc-data-layers.md#layers) |
 | `requests/<source>/<sha256>.json` | The files that a fetch with `NAME=VALUE` gave: `version`, `params` and `files` (names). The name is the SHA-256 of the compact JSON `[version, params]`, with `params` sorted. A record with no files selects no file |
-| `runs/<id>/` | `status.json`, `log` and `stop` of one run, plus `review.json` for an update plan, see [Runs](obc-data-layers.md#runs) |
+| `runs/<id>/` | `status.json`, `summary.json`, `log` and `stop` of one run, plus `review.json` for an update plan, see [Runs](obc-data-layers.md#runs) |
 | `refreshed/<source>.json` | `{source, from, to}`: the version that `obc data source refresh` took last (`to`), and the versions that the targets served then (`from`) |
 | `upstream/<source>/<sha256>.json` | The acquisition check descriptors and observation of one normalized request. The name is the SHA-256 of compact JSON sorted params. The observation has `checked_at` (UTC seconds or `null`), `result` and `last_success` (UTC seconds and version, or `null`). The result has `state`: `newest` with `value`, `failed` with `value`, `capture`, or `cannot_check` |
 | `partial/` | Downloads that are not complete, the validators that resume them, and the layers that steps write. A collection empties it |

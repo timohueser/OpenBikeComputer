@@ -80,8 +80,9 @@ export interface Role {
 export interface Layer {
     layer: string;
     state: "ok" | "stale" | "off";
-    /** Why a stale layer is stale: `source` names a source that has a newer version. */
-    cause: { kind: string; source?: string } | null;
+    /** Why a stale layer is stale: a `version` of its steps (`from` is `null` for a layer that the
+     *  release lacks), a newer version of `source`, or an `input` that changed. */
+    cause: { kind: "version" | "source" | "input"; field?: "format" | "revision"; from?: number | string | null; to?: number | string | null; source?: string; name?: string } | null;
     /** Why a stale layer is stale, in a few words. */
     text: string | null;
     shape: "tiled" | "whole" | null;
@@ -119,6 +120,9 @@ export function version(format: number | null, revision: number | null): string 
 export function failure(target: Target): CliError | null {
     return target.error === null ? null : { code: "failed", message: target.error, fix: target.fix ?? "" };
 }
+
+/** `text` with a capital first letter, to start a sentence. */
+export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** `a, b, and c`, or `nothing`. */
 export function list(items: string[]): string {
@@ -174,7 +178,7 @@ export interface Review {
 /** A step of a review; `built` is `YYYY-MM-DDTHH:MM:SSZ`. */
 export interface Build {
     step: string;
-    estimate: { wall_ms: number; client_bytes: number } | null;
+    estimate: { wall_ms: number; client_bytes: number; peak_rss_bytes: number | null } | null;
     built: string | null;
 }
 
@@ -243,6 +247,15 @@ export interface RunSummary {
     wall_ms: number | null;
     bytes_fetched: number;
     bytes_built: number;
+    /** The target that it changes: the TARGET of `update`, `publish` and `rollback`. */
+    target: string | null;
+    /** The region and the parts that an update bakes. */
+    region: string | null;
+    parts: string[];
+    /** The releases that it switched its target to. */
+    switched: string[];
+    /** `kept` names the steps whose layers the store keeps for the next update. */
+    error: { code: string; message: string; fix: string; kept: string[] } | null;
 }
 
 /** What `obc data runs --json` writes. */
@@ -251,13 +264,11 @@ export interface RunList {
 }
 
 /** What `obc data runs RUN --json` writes, and `runs RUN --stop`. */
-export interface RunView extends RunSummary {
+export interface RunView extends Omit<RunSummary, "target"> {
     /** Each phase that it entered, in order. `waiting` says why it waits, as `Holder` does. */
     phases: { phase: Phase; state: RunState; started: string; waiting?: string }[];
     /** Each layer that it bakes. A tiled layer names its leaves `<i>-<j>`. */
     layers: { layer: string; total: number; done: number; leaves_done: string[]; leaves_baking: string[]; started: string | null }[];
-    /** The releases that it switched its target to. */
-    switched: string[];
     /** Each fetch that it started; `bytes` is `null` while it runs and when it failed. */
     fetches: {
         source: string;
@@ -272,8 +283,6 @@ export interface RunView extends RunSummary {
     }[];
     /** Each step that it started or kept. */
     steps: RunStep[];
-    /** `kept` names the steps whose layers the store keeps for the next update. */
-    error: { code: string; message: string; fix: string; kept: string[] } | null;
     /** The last lines of its log. */
     log: string[];
     /** The path of the log on the machine of the run. */
@@ -299,8 +308,6 @@ export interface RunStep {
     peak_rss_bytes: number | null;
     bytes_out: number | null;
     error: string | null;
-    /** Its wall time in the newest earlier run that built it. */
-    last_wall_ms?: number | null;
 }
 
 /** `os` is `linux` or `macos`. A size is `null` where the system does not tell. */

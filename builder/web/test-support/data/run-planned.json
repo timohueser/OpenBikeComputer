@@ -31,6 +31,8 @@
     ],
     "log_path": "/Users/rider/.cache/openbikecomputer/store/runs/2026-10-12-093055/log",
     "switched": [],
+    "region": "freiburg",
+    "parts": ["device", "map"],
     "review": {
         "id": "4c1e0d2a91b7",
         "target": "local",

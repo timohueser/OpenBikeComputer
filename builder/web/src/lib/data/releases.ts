@@ -1,14 +1,15 @@
 // What Releases says of a release that a target keeps, and when production gets the release of
 // this computer. No state is stored for it: the rules read what the targets serve.
-import { cardsOf, CONTENTS, TERRAIN } from "./contents";
+import { cardOf, cardsOf, CONTENTS, titleOf } from "./contents";
 import { ROAD_DATA } from "./screens";
-import { changes, count, list, short, size, type PublishReview, type ReleaseSummary, type RunSummary, type Target } from "./shapes";
+import { changes, count, list, short, size, type Layer, type PublishReview, type ReleaseSummary, type RunSummary, type Target } from "./shapes";
 
-/** `2026-12-01` as `1 Dec 2026`, or as `1 Dec` without the year. Another version stays as it is. */
-export function day(version: string, year = true): string {
+/** `2026-12-01` as `1 Dec 2026`, as `1 Dec` without the year, or as `1 December 2026` with the
+ *  long month. Another version stays as it is. */
+export function day(version: string, year = true, month: "short" | "long" = "short"): string {
     const date = new Date(`${version}T00:00:00Z`);
     if (!/^\d{4}-\d\d-\d\d$/.test(version) || Number.isNaN(date.getTime())) return version;
-    return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: year ? "numeric" : undefined, timeZone: "UTC" });
+    return date.toLocaleDateString("en-GB", { day: "numeric", month, year: year ? "numeric" : undefined, timeZone: "UTC" });
 }
 
 /** The countries of the ISO codes `codes` by name: `AT` is Austria. */
@@ -31,6 +32,34 @@ export function roadDays(summary: ReleaseSummary): { road: string | null; trailv
     return { road, trailview: lagging.map((read) => read.version).sort()[0] ?? null };
 }
 
+/** `layers` of a release with `reads`, judged against the road data day `road` of a plan: a layer
+ *  that reads the roads of another day is stale, and the refresh rule of the road data judges no
+ *  layer, nor a layer that follows one that it alone made stale. With `""` the update picks the
+ *  day, and the judgement of the overview stands. */
+export function againstRoads(layers: Layer[], reads: ReleaseSummary["reads"], road: string): Layer[] {
+    if (!road) return layers;
+    const settled = new Set<string>();
+    const judge = (layer: Layer): Layer => {
+        const { cause } = layer;
+        const aged = cause?.kind === "source" && cause.source === ROAD_DATA;
+        const follows = cause?.kind === "input" && settled.has(cause.name ?? "");
+        const own: Layer = aged || follows ? { ...layer, state: "ok", cause: null, text: null } : layer;
+        const read = reads.find((at) => at.source === ROAD_DATA && at.layers.includes(layer.layer))?.version;
+        if (!read || read === road || own.state === "off" || own.cause?.kind === "version") {
+            if (own !== layer) settled.add(layer.layer);
+            return own;
+        }
+        const stale = { kind: "source" as const, source: ROAD_DATA, from: read, to: road };
+        return { ...own, state: "stale", cause: stale, text: `its roads are of ${day(read, false, "long")}` };
+    };
+    let judged = layers.map(judge);
+    for (let size = 0; size !== settled.size; ) {
+        size = settled.size;
+        judged = layers.map(judge);
+    }
+    return judged;
+}
+
 /** `road data 1 Dec 2026, TrailView 1 Nov`; `null` without road data. */
 export function roadText(summary: ReleaseSummary): string | null {
     const { road, trailview } = roadDays(summary);
@@ -39,7 +68,12 @@ export function roadText(summary: ReleaseSummary): string | null {
 
 /** `Europe · 8 contents · road data 1 Dec 2026`. */
 export function contentsText(summary: ReleaseSummary): string {
-    return [summary.area, count(cardsOf(summary.parts).length, "content"), roadText(summary)].filter(Boolean).join(" · ");
+    return [summary.area, heldText(summary)].join(" · ");
+}
+
+/** `8 contents · road data 1 Dec 2026`. */
+export function heldText(summary: ReleaseSummary): string {
+    return [count(cardsOf(summary.parts).length, "content"), roadText(summary)].filter(Boolean).join(" · ");
 }
 
 /** A short line of `summary`: its area when it is not `area`, and its road data. */
@@ -71,12 +105,8 @@ export function rolledBack(target: Target, runs: RunSummary[] = []): boolean {
 /** The content that a person knows `layer` by, such as `Planner map` for `planner/basemap`; `null`
  *  for a layer that only the apps read, such as the catalogue. */
 export function contentOf(layer: string): string | null {
-    const [scope, name] = layer.split("/");
-    const title = (id: string) => CONTENTS.find((content) => content.id === id)?.title ?? null;
-    if (scope === "device") return title("device");
-    if (name === "basemap" || name === "places") return title("map");
-    if (name === "terrain") return TERRAIN.title;
-    return CONTENTS.find((content) => content.layers.includes(name))?.title ?? null;
+    const id = cardOf(layer);
+    return id && titleOf(id);
 }
 
 const titles = (layers: string[]) => [...new Set(layers.flatMap((layer) => contentOf(layer) ?? []))];

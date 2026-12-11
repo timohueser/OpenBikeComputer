@@ -1,16 +1,15 @@
 // What a bake contains, as a person names it. A card switches the optional layers of
 // `obc data update` that only make sense together. The bake adds what a card reads, such as the
 // terrain; `shownBy` names the cards that show it, without which it has no reader.
-import type { Bbox } from "./areas";
-import { globalModelOf, modelsOf, referenceOf, type SourceRow } from "./sources";
+import type { Need, RegionSource, RegionSources } from "./holding";
+import type { Layer } from "./shapes";
+import { referenceOf } from "./sources";
 
 export interface Content {
     id: string;
     title: string;
     about: string;
     layers: string[];
-    /** Sources that need a credential on this machine. */
-    credentials: string[];
     /** The reference that it reads, such as `forest`. A `required` reference needs a version, and a
      *  national model in the area when it has models; the others fall back to coarser data, `without`. */
     reference?: { source: string; required: boolean; without: string };
@@ -27,7 +26,6 @@ export const TERRAIN: Content = {
     title: "Terrain",
     about: "",
     layers: [],
-    credentials: [],
     reference: { source: "terrain", required: false, without: "Copernicus 30 m" },
 };
 
@@ -37,18 +35,16 @@ export const CONTENTS: Content[] = [
         title: "Bike computer maps",
         about: "Map, terrain, landmarks and peaks",
         layers: ["device"],
-        credentials: [],
         terrain: true,
     },
-    { id: "map", title: "Planner map", about: "Base map, terrain shading and places", layers: ["map"], credentials: [], terrain: true },
-    { id: "routing", title: "Routing", about: "Routes for each bike profile", layers: ["routing"], credentials: [] },
-    { id: "search", title: "Search", about: "Places and addresses by name", layers: ["search"], credentials: [] },
+    { id: "map", title: "Planner map", about: "Base map, terrain shading and places", layers: ["map"], terrain: true },
+    { id: "routing", title: "Routing", about: "Routes for each bike profile", layers: ["routing"] },
+    { id: "search", title: "Search", about: "Places and addresses by name", layers: ["search"] },
     {
         id: "trailview",
         title: "TrailView",
         about: "3D ground, roads, water and colour",
         layers: ["trailview-features", "trailview-rules", "trailview-ground", "trailview-colour"],
-        credentials: [],
         terrain: true,
         reference: { source: "colour", required: true, without: "no colour" },
     },
@@ -57,7 +53,6 @@ export const CONTENTS: Content[] = [
         title: "TrailView forest",
         about: "Tree height and leaf type",
         layers: ["trailview-canopy"],
-        credentials: [],
         reference: { source: "forest", required: true, without: "no trees" },
         shownBy: ["trailview"],
     },
@@ -66,7 +61,6 @@ export const CONTENTS: Content[] = [
         title: "Snow",
         about: "Typical snow cover through the year",
         layers: ["snow"],
-        credentials: [],
         reference: { source: "snow", required: true, without: "no snow" },
         shownBy: ["map", "trailview"],
     },
@@ -75,22 +69,22 @@ export const CONTENTS: Content[] = [
         title: "Climate",
         about: "Monthly temperature and rain",
         layers: ["climate"],
-        credentials: [],
         reference: { source: "climate", required: true, without: "no climate" },
         shownBy: ["map"],
     },
 ];
 
-const title = (id: string) => CONTENTS.find((content) => content.id === id)?.title ?? id;
+/** The title of card `id`, also of the terrain. */
+export const titleOf = (id: string): string => [...CONTENTS, TERRAIN].find((content) => content.id === id)?.title ?? id;
 
 /** Why `content` cannot be on with the cards `on`, or `null`: none of the cards that show it is on. */
 export function unshown(content: Content, on: string[]): string | null {
     if (!content.shownBy || content.shownBy.some((id) => on.includes(id))) return null;
-    return `Shows in ${new Intl.ListFormat("en", { type: "disjunction" }).format(content.shownBy.map(title))}: switch it on first.`;
+    return `Shows in ${named(content.shownBy, true, "disjunction")}: switch it on first.`;
 }
 
-/** The titles of the cards that `content` shows. */
-export const shows = (content: Content): string[] => CONTENTS.filter((other) => other.shownBy?.includes(content.id)).map((other) => other.title);
+/** The cards that `content` shows. */
+export const shows = (content: Content): string[] => CONTENTS.filter((other) => other.shownBy?.includes(content.id)).map((other) => other.id);
 
 /** `on` with `id` switched, and without the cards that no card that stays on shows. */
 export function toggled(on: string[], id: string, checked: boolean): string[] {
@@ -101,46 +95,42 @@ export function toggled(on: string[], id: string, checked: boolean): string[] {
     return next;
 }
 
-/** The reference of a card: its newest version in the archive, `null` while it has none, and the
- *  areas of the versions that a bake reads. */
-export interface Reference {
-    source: string;
-    version: { version: string } | null;
-    regions: string[];
-}
+const NEEDS: Need[] = ["held", "download", "prepare", "unknown"];
 
 export interface Needs {
-    /** Credentials that this machine lacks, by source. */
+    /** The sources whose credential this machine lacks, of those that the area still needs. */
     credentials: string[];
-    reference: Reference | null;
+    /** The reference of the card in the area. */
+    reference: RegionSource | null;
     /** The national models of the reference that meet the area. */
-    models: SourceRow[];
+    models: RegionSource[];
+    /** The most that a bake of the area still needs for the layers of the card; `null` when the
+     *  answer lists none of them. */
+    need: Need | null;
     /** Whether the card can bake here. */
     ready: boolean;
 }
 
-const meets = (extent: [number, number, number, number], area: Bbox) =>
-    extent[0] < area.east && area.west < extent[2] && extent[1] < area.north && area.south < extent[3];
-
-/** What `content` needs for `area` in `countries` on this machine, from `obc data sources`. A model
- *  is of any country when the area names none, such as a drawn box. A bake reads the versions of
- *  the archive. */
-export function needs(content: Content, area: Bbox | null, sources: SourceRow[], countries: string[] = []): Needs {
-    const credentials = content.credentials.filter((id) => sources.find((source) => source.id === id)?.credential_missing);
+/** What `content` needs in the area of `region`, as `obc data sources --region|--box` says it.
+ *  A bake reads the versions of the archive. */
+export function needs(content: Content, region: RegionSources): Needs {
     const id = content.reference?.source;
-    const row = id && sources.find((source) => source.id === id);
-    let reference: Reference | null = null;
-    if (row) {
-        const listed = row.prepared?.versions ?? [];
-        const newest = listed.at(-1);
-        const regions = [...new Set(listed.flatMap((version) => (version.region ? [version.region] : [])))];
-        reference = { source: row.id, version: newest ? { version: newest.version } : null, regions };
-    }
-    const national = id && area ? modelsOf(id, sources).filter(({ row, country }) => row.extent && meets(row.extent, area) && (!countries.length || countries.includes(country))) : [];
-    const everywhere = id && area ? globalModelOf(id, sources) : undefined;
-    const models = [...national.map(({ row }) => row), ...(everywhere?.extent && meets(everywhere.extent, area!) ? [everywhere] : [])];
-    const covered = (!!models.length || !referenceOf(id || "")?.models) && !!reference?.version;
-    return { credentials, reference, models, ready: !credentials.length && (!content.reference?.required || covered) };
+    const reference = region.sources.find((source) => source.source === id) ?? null;
+    const prefix = referenceOf(id ?? "")?.models?.prefix;
+    const models = prefix ? region.sources.filter((source) => source.for_region.read_by === id && source.source.startsWith(prefix)) : [];
+    const layers = region.layers.filter((layer) => cardOf(layer.layer) === content.id);
+    const need = NEEDS.filter((at) => layers.some((layer) => layer.need === at)).at(-1) ?? null;
+    const reads = new Set(layers.flatMap((layer) => layer.sources));
+    const read = region.sources.filter((source) => source === reference || reads.has(source.source) || (!!id && source.for_region.read_by === id));
+    const credentials = read.filter((source) => source.credential_missing && source.for_region.need !== "held").map((source) => source.source);
+    const covered = (!!models.length || !prefix) && !!reference && reference.held.status !== "missing";
+    return {
+        credentials,
+        reference,
+        models,
+        need,
+        ready: !credentials.length && (!content.reference?.required || covered),
+    };
 }
 
 /** The `--add` and `--remove` flags that switch on exactly the layers of the cards in `on`. */
@@ -148,11 +138,73 @@ export function layerFlags(on: string[]): [string, string][] {
     return CONTENTS.flatMap((content) => content.layers.map((layer): [string, string] => [on.includes(content.id) ? "--add" : "--remove", layer]));
 }
 
-/** The layers that a bake with the cards `on` keeps as the destination serves them: the terrain,
- *  and the 3D view of the TrailView cards. */
-export function keptLayers(on: string[]): string[] {
-    const trailview = CONTENTS.filter((content) => content.id.startsWith("trailview") && on.includes(content.id));
-    return ["planner/terrain", ...trailview.flatMap((content) => content.layers.map((layer) => `planner/${layer}`))];
+/** The cards of a release with the contents `on`: the planner makes the terrain with any of its
+ *  parts. */
+export const withTerrain = (on: string[]): string[] => [...(on.some((id) => id !== "device") ? [TERRAIN.id] : []), ...on];
+
+/** The cards that a refresh of the road data of the contents `on` keeps as baked: TrailView and the
+ *  terrain are baked once. */
+export const refreshKeeps = (on: string[]): string[] => [TERRAIN.id, "trailview", "trailview-canopy"].filter((id) => withTerrain(on).includes(id));
+
+/** The card of an output layer, such as `map` for `planner/basemap`; `null` for a layer that only
+ *  the apps read, such as the catalogue. */
+export function cardOf(layer: string): string | null {
+    const [scope, name] = layer.split("/");
+    if (scope === "device") return "device";
+    if (name === "basemap" || name === "places") return "map";
+    if (name === TERRAIN.id) return TERRAIN.id;
+    return CONTENTS.find((content) => content.layers.includes(name))?.id ?? null;
+}
+
+/** Cards `ids` in the middle of a sentence, `the bike computer maps, routing and TrailView`, or
+ *  without the article as a label, `bike computer maps`. */
+export function named(ids: string[], article = true, type: Intl.ListFormatType = "conjunction"): string {
+    const name = (id: string) => {
+        const title = titleOf(id);
+        if (title.startsWith("TrailView")) return title;
+        return `${article && /map|terrain/i.test(title) ? "the " : ""}${title.toLowerCase()}`;
+    };
+    return new Intl.ListFormat("en-GB", { type }).format(ids.map(name));
+}
+
+/** The layers of `layers` that `--keep` names for the kept cards `keep` that are on. */
+export function keptLayers(keep: string[], on: string[], layers: Layer[]): string[] {
+    const kept = (id: string | null) => !!id && keep.includes(id) && withTerrain(on).includes(id);
+    return layers.filter((layer) => layer.state !== "off" && kept(cardOf(layer.layer))).map((layer) => layer.layer);
+}
+
+/** How a card stands against a release: whether a layer of it is stale, why, and whether `--keep`
+ *  holds each cause back. */
+export interface Judged {
+    stale: boolean;
+    text: string;
+    keepable: boolean;
+}
+
+/** How card `id` stands against the release of `layers` while the cards `keep` stay as baked;
+ *  `null` when the release lacks it. `--keep` holds a newer source version, a revision, and an
+ *  input of other options or a source, or of a layer that does not bake: one that is not stale, or
+ *  one of a kept card that keep holds. It holds no new format, no layer that the release lacks, and
+ *  no layer that follows a layer that bakes, such as an operator layer. */
+export function judged(id: string, layers: Layer[], keep: string[] = [], seen: string[] = [id]): Judged | null {
+    const own = layers.filter((layer) => layer.state !== "off" && cardOf(layer.layer) === id);
+    if (!own.length) return null;
+    const stale = own.filter((layer) => layer.state === "stale");
+    const holds = ({ cause }: Layer): boolean => {
+        if (cause?.kind === "source") return true;
+        if (cause?.kind === "version") return cause.field === "revision" && cause.from != null;
+        if (cause?.kind !== "input" || !cause.name) return false;
+        if (cause.name === "options" || !cause.name.includes("/")) return true;
+        const read = layers.find((layer) => layer.layer === cause.name);
+        const card = cardOf(cause.name);
+        if (!read || !card) return false;
+        if (read.state !== "stale" || seen.includes(card)) return true;
+        return keep.includes(card) && !!judged(card, layers, keep, [...seen, card])?.keepable;
+    };
+    // A layer that follows another of the card says nothing new.
+    const why = stale.filter(({ cause }) => cause?.kind !== "input");
+    const text = [...new Set((why.length ? why : stale).flatMap((layer) => layer.text ?? []))].join("; ");
+    return { stale: !!stale.length, text, keepable: !!stale.length && stale.every(holds) };
 }
 
 /** The cards whose layers are all in `layers`, as the `--add` flags of a run name them. */

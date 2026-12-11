@@ -1,6 +1,6 @@
 // Hash routes, so that the page works behind any SSH tunnel port with no server rewrites.
-import { cardsOf } from "./contents";
-import type { Flags } from "./flags";
+import { cardOf, cardsOf, refreshKeeps } from "./contents";
+import { flagsOf, type Flags } from "./flags";
 import type { Target } from "./shapes";
 
 export const SCREENS = [
@@ -8,8 +8,9 @@ export const SCREENS = [
     { id: "overview", label: "Overview", hash: "#/overview" },
     { id: "releases", label: "Releases", hash: "#/releases" },
     { id: "sources", label: "Sources", hash: "#/sources" },
-    { id: "runs", label: "Runs", hash: "#/runs" },
     { id: "machine", label: "Machine", hash: "#/machine" },
+    // The view of one run, `#/runs/ID`, which Past bakes and other screens link to.
+    { id: "runs", label: "Run", hash: "#/runs", nav: false },
 ] as const;
 
 export type Screen = (typeof SCREENS)[number];
@@ -66,17 +67,17 @@ export function viewHash(by: SourceView, region: string | null = null): string {
 }
 
 /** What the Bake screen of this computer shows, from
- *  `#/bake?region=ID|box=W,S,E,N&on=CARD,…&day=DAY&keep=yes|no&only=LAYER,…&refresh=SOURCE=DAYS&plan=RUN&run=RUN`:
+ *  `#/bake?region=ID|box=W,S,E,N&on=CARD,…&day=DAY&keep=CARD,…&only=LAYER,…&refresh=SOURCE=DAYS&plan=RUN&run=RUN`:
  *  the URL keeps each choice, so that a reload or a link opens the same step. `only` and `refresh`
  *  come from a link of another screen and go to the plan as `--only` and `--refresh`. `day` is the
  *  road data day that the person chose, `""` for none: the update then picks it by its own rules.
- *  Without `day`, the page offers one. `keep` is whether the terrain and the 3D view stay as this
- *  computer serves them; without it, the page offers one. */
+ *  Without `day`, the page offers one. `keep` holds the cards that stay as this computer serves
+ *  them, also the terrain. */
 export interface BakeRoute {
     area: { flag: "--region" | "--box"; value: string } | null;
     on: string[];
     day: string | null;
-    keep: boolean | null;
+    keep: string[];
     only: string | null;
     refresh: string | null;
     plan: string | null;
@@ -101,7 +102,7 @@ export function bakeAt(hash: string): BakeRoute {
         area: region ? { flag: "--region", value: region } : box ? { flag: "--box", value: box } : null,
         on: params.get("on")?.split(",").filter(Boolean) ?? [],
         day: params.get("day"),
-        keep: params.has("keep") ? params.get("keep") === "yes" : null,
+        keep: params.get("keep")?.split(",").filter(Boolean) ?? [],
         only: params.get("only"),
         refresh: params.get("refresh"),
         plan: params.get("plan"),
@@ -114,7 +115,7 @@ export function bakeHash({ area, on, day, keep, only, refresh, plan, run }: Bake
     if (area) params.set(area.flag === "--region" ? "region" : "box", area.value);
     if (on.length) params.set("on", on.join(","));
     if (day !== null) params.set("day", day);
-    if (keep !== null) params.set("keep", keep ? "yes" : "no");
+    if (keep.length) params.set("keep", keep.join(","));
     if (only) params.set("only", only);
     if (refresh) params.set("refresh", refresh);
     if (plan) params.set("plan", plan);
@@ -126,13 +127,14 @@ export function bakeHash({ area, on, day, keep, only, refresh, plan, run }: Bake
 /** The Bake route that plans an update of this computer with the settings `flags`. A later flag
  *  wins, as when `obc data update` applies the flags of a run to the settings that it serves. */
 export function bakeOf(flags: Flags): BakeRoute {
-    const route: BakeRoute = { area: null, on: [], day: null, keep: null, only: null, refresh: null, plan: null, run: null };
+    const route: BakeRoute = { area: null, on: [], day: null, keep: [], only: null, refresh: null, plan: null, run: null };
     const parts = new Set<string>();
     for (const [flag, value] of flags) {
         if (flag === "--region" || flag === "--box") route.area = { flag, value };
         else if (flag === "--add") parts.add(value);
         else if (flag === "--remove") parts.delete(value);
         else if (flag === "--only") route.only = value;
+        else if (flag === "--keep") route.keep = [...new Set(value.split(",").flatMap((layer) => cardOf(layer) ?? []))];
         else if (flag === "--refresh") route.refresh = value;
         else if (flag === "--source" && value.startsWith(`${ROAD_DATA}@`)) route.day = value.slice(ROAD_DATA.length + 1);
     }
@@ -145,4 +147,13 @@ export function served(target: Target): Flags {
     const box = region === "box" ? target.area?.boxes[0] : undefined;
     const area: Flags = box ? [["--box", `${box.west},${box.south},${box.east},${box.north}`]] : region ? [["--region", region]] : [];
     return [...area, ...(target.serving?.parts ?? []).map((part): [string, string] => ["--add", part])];
+}
+
+/** The road data day of the update `args` with `parts` when it is a refresh of the road data, as
+ *  the road data line of Bake starts it: it names the day and keeps what a refresh keeps. */
+export function refreshOf(args: readonly string[], parts: string[]): string | null {
+    const { day, keep } = bakeOf(flagsOf(args));
+    const kept = refreshKeeps(cardsOf(parts));
+    const same = keep.length === kept.length && kept.every((id) => keep.includes(id));
+    return day && args.includes("--keep") && same ? day : null;
 }

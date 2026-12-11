@@ -590,7 +590,20 @@ pub struct RegionSource {
     pub source: String,
     /// How this machine holds the source.
     pub held: Held,
+    /// Whether it needs a credential that this machine lacks.
+    pub credential_missing: bool,
     pub for_region: ForRegion,
+}
+
+impl RegionSource {
+    fn new(holdings: &Holdings, source: &Source, for_region: ForRegion) -> Self {
+        RegionSource {
+            source: source.id.clone(),
+            held: holdings.held(source),
+            credential_missing: source.credential_missing(),
+            for_region,
+        }
+    }
 }
 
 /// What a bake of the region reads of a source, and what it still needs.
@@ -741,7 +754,7 @@ pub(super) fn region(
         };
         for_region.after_stop = after_stop;
         needs.insert(source.id.clone(), for_region.need);
-        out.sources.push(RegionSource { source: source.id.clone(), held: holdings.held(source), for_region });
+        out.sources.push(RegionSource::new(holdings, source, for_region));
     }
     // A source that only a prepare reads has the need of the prepared source that reads it.
     for source in sources.iter().filter(|source| prepare_input(source)) {
@@ -751,7 +764,7 @@ pub(super) fn region(
             continue;
         }
         let for_region = ForRegion { read_by: Some(reader.clone()), ..ForRegion::of(need) };
-        out.sources.push(RegionSource { source: source.id.clone(), held: holdings.held(source), for_region });
+        out.sources.push(RegionSource::new(holdings, source, for_region));
     }
 
     let mut by_layer: BTreeMap<String, RegionLayer> = BTreeMap::new();

@@ -3,6 +3,8 @@
 :root {
     --ready: #2e6b4a;
     --running: #2f5d86;
+    /* What runs, on the dark bar of the page in either theme. */
+    --running-on-dark: #94bde4;
     --missing: #a3301f;
     --stale: #8a4a00;
     --warn: color-mix(in srgb, var(--amber) 14%, var(--panel));

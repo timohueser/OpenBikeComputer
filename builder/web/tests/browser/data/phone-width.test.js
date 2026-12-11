@@ -19,17 +19,17 @@ const ANSWERS = {
 const WIKI = '#/sources/wiki/prepare?region=europe/dach';
 // Each screen, and a text that it shows once its answers came.
 const SCREENS = [
-  ['#/', 'Country, region or saved area'],
+  ['#/', 'Past bakes'],
   ['#/overview', 'Select a layer'],
   ['#/releases', 'Kept for roll back'],
-  [`#/bake?plan=${planned.id}`, 'reuses 1 from earlier bakes'],
+  [`#/bake?plan=${planned.id}`, 'The long steps'],
+  [`#/bake?run=${running.id}`, 'Where the time went'],
   ['#/sources', 'Map styles and tools'],
   ['#/sources/geofabrik-extracts', 'Licence and credit'],
   ['#/sources/forest', 'stopped without freeing the lock'],
   ['#/sources?by=layer', 'By region tells'],
   ['#/sources?by=region&region=grimsel', 'OSM per update'],
   [WIKI, 'When it finishes'],
-  ['#/runs', 'The runs of this machine'],
   [`#/runs/${running.id}`, 'Layers in this run'],
   [`#/runs/${failed.id}`, 'The next update reuses them'],
   ['#/machine', 'What this machine can do'],
@@ -43,7 +43,7 @@ test('every screen fits a phone with no horizontal page scroll', async ({ page }
     return output ? route.fulfill({ json: { exit: 0, output } }) : route.abort();
   });
   await page.goto('/data.html');
-  await expect(page.getByText('This page runs on')).toBeVisible();
+  await expect(page.getByText('free', { exact: false }).first()).toBeVisible();
   for (const [hash, shows] of SCREENS) {
     await page.evaluate(next => { location.hash = next; }, hash);
     if (hash === WIKI) {
@@ -52,8 +52,10 @@ test('every screen fits a phone with no horizontal page scroll', async ({ page }
       expect(await page.evaluate(() => document.documentElement.scrollWidth), 'wiki options').toBeLessThanOrEqual(390);
       await page.getByRole('button', { name: 'Review preparation' }).click();
     }
-    const tab = hash.startsWith('#/sources') ? '#/sources' : hash.split('/').slice(0, 2).join('/');
-    await expect(page.locator('nav a[aria-current="page"]')).toHaveAttribute('href', tab);
+    // A bake and the view of a run belong to Bake, whose link holds the last bake.
+    const first = hash.replace(/^#\/?/, '').split(/[/?]/)[0];
+    const tab = { '': 'Bake', bake: 'Bake', runs: 'Bake', overview: 'Overview', releases: 'Releases', sources: 'Sources', machine: 'Machine' }[first];
+    await expect(page.locator('nav a[aria-current="page"]')).toHaveText(tab);
     await expect(page.getByText(shows).first()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth), hash).toBeLessThanOrEqual(390);
     if (hash === WIKI) {

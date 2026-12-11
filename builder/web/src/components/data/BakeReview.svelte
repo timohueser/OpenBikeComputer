@@ -1,29 +1,33 @@
 <script lang="ts">
     import { onMount } from "svelte";
+    import { cardOf, cardsOf, CONTENTS, named, titleOf, withTerrain } from "../../lib/data/contents";
     import { CliQuery } from "../../lib/data/query.svelte";
-    import { count, list, size, span, type Review, type RunView, type Started, type Target } from "../../lib/data/shapes";
-    import type { SourceRow } from "../../lib/data/sources";
+    import { day } from "../../lib/data/releases";
+    import { ROAD_DATA } from "../../lib/data/screens";
+    import { capital, count, short, size, span, when, type Review, type RunView, type Started, type Target } from "../../lib/data/shapes";
     import Action from "./Action.svelte";
     import Failure from "./Failure.svelte";
     import ReviewNote from "./ReviewNote.svelte";
 
-    // The plan run: its downloads while it plans, then what the bake downloads, makes and costs
-    // against this machine. Start runs exactly the args of the review.
+    // The plan run: its downloads while it plans, then what the bake downloads, bakes again and
+    // keeps, and what it costs against this computer. Start runs exactly the args of the review.
     let {
         plan,
         target,
-        machine,
+        area,
+        again,
         memory,
         free,
-        sources,
         started,
     }: {
         plan: string;
         target: Target;
-        machine: string;
+        /** The name of the area of the bake. */
+        area: string;
+        /** Whether this computer serves the area: the bake bakes it again. */
+        again: boolean;
         memory: number | null;
         free: number | null;
-        sources: SourceRow[];
         started: (run: string) => void;
     } = $props();
 
@@ -45,45 +49,99 @@
         if (view && !live) stop();
     });
     const review = $derived(view?.state === "ok" ? (view.review as Review | null) : null);
-    const formats = $derived(review?.layers.filter((layer) => layer.format) ?? []);
     const blocked = $derived(!review || !!review.machine.refusals.length || !!(target.lock && !target.lock.ended));
-    const start = $derived(review?.args ?? []);
 
-    const use = (id: string) => sources.find((source) => source.id === id)?.use ?? "";
-    /** One row for each source version; a source fetched per tile or area counts its params. */
+    const sourceName = (id: string) => (id === ROAD_DATA ? "Road data" : id);
+    const layerOf = $derived(new Map(review?.layers.flatMap((layer) => layer.steps.map((step) => [step, layer.layer])) ?? []));
+    /** The card of a step that bakes, else its layer. */
+    function cardOfStep(step: string): string {
+        const layer = layerOf.get(step) ?? step.split("/").slice(0, 2).join("/");
+        return cardOf(layer) ?? layer;
+    }
+    const cards = (steps: string[]) => [...new Set(steps.map(cardOfStep))];
+
+    /** One line for each source version; a source fetched per tile or area counts its params. */
     const downloads = $derived.by(() => {
-        const rows = new Map<string, { source: string; parts: number; bytes: number | null }>();
+        const rows = new Map<string, { source: string; version: string; parts: number; bytes: number | null }>();
         for (const { source, version, params, bytes } of review?.fetches ?? []) {
             const key = `${source}@${version}`;
-            const row = rows.get(key) ?? { source, parts: 0, bytes: 0 };
+            const row = rows.get(key) ?? { source, version, parts: 0, bytes: 0 };
             row.parts += Math.max(params.length, 1);
             row.bytes = row.bytes === null || bytes === null ? null : row.bytes + bytes;
             rows.set(key, row);
         }
-        return [...rows.values()];
+        return [...rows.values()].map(({ source, version, parts, bytes }) =>
+            [sourceName(source), day(version), ...(parts > 1 ? [`${parts} parts`] : []), bytes === null ? "size unknown" : size(bytes)].join(" · "),
+        );
     });
-    const downloadBytes = $derived(downloads.reduce((total, row) => total + (row.bytes ?? 0), 0) + (review?.downloads.bytes ?? 0));
-    const reused = $derived(new Map((review?.reused ?? []).map((build) => [build.step, build])));
-    /** Whether the steps of `layer` build, or reuse the output of an earlier bake, with its date and
-     *  for R2 its upload. */
-    function how(layer: Review["layers"][number]): string {
-        if (!layer.steps.length) return "drop";
-        const old = layer.steps.flatMap((step) => reused.get(step) ?? []);
-        if (!old.length) return "build";
-        const built = old.map((build) => build.built ?? "").sort().at(-1)!.slice(0, 10);
-        const reuse = `(built ${built})`;
-        return old.length === layer.steps.length ? `reuse ${reuse}` : `build ${layer.steps.length - old.length} · reuse ${old.length} ${reuse}`;
-    }
-    const PRODUCTS: Record<string, string> = { device: "Bike computer", planner: "Planner" };
-    const makes = $derived(
-        Object.entries(PRODUCTS).map(([product, name]) => ({
-            name,
-            layers: review?.layers.filter((layer) => layer.layer.startsWith(`${product}/`)) ?? [],
-        })),
-    );
-    const unknown = $derived(review?.cost.unknown.estimate.length ?? 0);
-    const name = (layer: string) => (layer === "planner/terrain" ? "terrain" : layer.startsWith("planner/trailview") ? "3D view" : layer);
-    const kept = $derived([...new Set(review?.keep.map(({ layer }) => name(layer)))].sort());
+    const baking = $derived(review?.layers.filter((layer) => layer.steps.length) ?? []);
+    const bakes = $derived([...new Set(baking.flatMap((layer) => cardOf(layer.layer) ?? []))]);
+    /** `a and b: WHY · c` for the contents that bake, by the causes of their layers. A layer that
+     *  follows another says nothing new. */
+    const why = $derived.by(() => {
+        const texts = new Map<string, Set<string>>();
+        for (const layer of baking) {
+            const id = cardOf(layer.layer);
+            if (!id) continue;
+            const own = texts.get(id) ?? new Set();
+            if (!layer.text.startsWith("follows ")) own.add(layer.text);
+            texts.set(id, own);
+        }
+        const by = new Map<string, string[]>();
+        for (const [id, own] of texts) {
+            const text = [...own].join("; ");
+            by.set(text, [...(by.get(text) ?? []), id]);
+        }
+        return [...by].map(([text, ids]) => (text ? `${named(ids, false)}: ${text}` : named(ids, false))).join(" · ");
+    });
+    const gone = $derived([...new Set(review?.layers.filter((layer) => !layer.steps.length).flatMap((layer) => cardOf(layer.layer) ?? []) ?? [])]);
+    const on = $derived(review ? cardsOf(review.settings.layers) : []);
+    /** What stays as this computer serves it: each kept content with what it does not take, and the
+     *  rest as in the release. */
+    const stays = $derived.by(() => {
+        if (!review) return "";
+        const kept = new Map<string, Set<string>>();
+        for (const { layer, text } of review.keep) {
+            const id = cardOf(layer) ?? layer;
+            kept.set(id, (kept.get(id) ?? new Set()).add(text));
+        }
+        const rest = withTerrain(on).filter((id) => !bakes.includes(id) && !kept.has(id));
+        const same = rest.length ? [review.base ? `${named(rest, false)}: as in release ${short(review.base)}` : named(rest, false)] : [];
+        return [...[...kept].map(([id, texts]) => `${named([id], false)}: ${[...texts].join("; ")}`), ...same].join(" · ");
+    });
+    /** The three contents with the longest step, by its estimate. */
+    const long = $derived.by(() => {
+        const longest = new Map<string, number>();
+        for (const { step, estimate } of review?.bakes ?? []) {
+            if (estimate) longest.set(cardOfStep(step), Math.max(longest.get(cardOfStep(step)) ?? 0, estimate.wall_ms));
+        }
+        return [...longest].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, ms]) => `${named([id], false)} about ${span(ms)}`);
+    });
+    const heaviest = $derived.by(() => {
+        const steps = (review?.bakes ?? []).filter((build) => build.estimate?.peak_rss_bytes != null);
+        const top = steps.sort((a, b) => b.estimate!.peak_rss_bytes! - a.estimate!.peak_rss_bytes!)[0];
+        return top ? named([cardOfStep(top.step)], false) : null;
+    });
+    const unknown = $derived(review?.cost.unknown.estimate ?? []);
+    const guessed = $derived(review?.cost.unknown.guess ?? []);
+    const time = $derived.by(() => {
+        if (!review) return "";
+        if (review.bakes.length && unknown.length === review.bakes.length) return "time unknown";
+        return `${unknown.length ? "at least" : "about"} ${span(review.cost.wall_ms)}`;
+    });
+    const road = $derived(review?.sources.find((source) => source.source === ROAD_DATA)?.to ?? null);
+    /** `The bike computer maps change their format (19 → 20).` */
+    const formats = $derived.by(() => {
+        const changes = new Map<string, string[]>();
+        for (const { layer, format } of review?.layers ?? []) {
+            const id = cardOf(layer) ?? layer;
+            if (format) changes.set(id, [...(changes.get(id) ?? []), `${format.from} → ${format.to}`]);
+        }
+        if (!changes.size) return null;
+        const ids = [...changes.keys()];
+        const plural = ids.length > 1 || titleOf(ids[0]).endsWith("s");
+        return `${capital(named(ids))} ${plural ? "change their" : "changes its"} format (${[...changes.values()].flat().join("; ")}).`;
+    });
     const share = (part: number | null, whole: number | null) => (part === null || !whole ? null : Math.min(part / whole, 1));
 </script>
 
@@ -99,7 +157,7 @@
             <ul class="fetches">
                 {#each view.fetches as fetch, i (i)}
                     <li>
-                        <span>{use(fetch.source) || fetch.source}</span>
+                        <span>{sourceName(fetch.source)}</span>
                         <span class={fetch.error ? "missing" : fetch.bytes === null ? "running" : "soft"}
                             >{fetch.error ? fetch.error : fetch.bytes === null ? "downloading…" : size(fetch.bytes)}</span
                         >
@@ -116,20 +174,24 @@
 
 {#if review}
     <p class="lead">
-        <b>{review.bakes.length ? `Builds ${count(review.bakes.length, "step")}` : "Builds nothing"}</b>{#if review.bakes.length}{" "}({unknown ===
-                review.bakes.length
-                    ? "time unknown"
-                    : `${unknown ? "at least " : "about "}${span(review.cost.wall_ms)}`}){/if}
-        · reuses {review.reused.length} from earlier bakes · downloads {downloads.length || review.downloads.files ? size(downloadBytes) : "nothing new"}
-        {#if unknown}<span class="soft">· {unknown} of {review.bakes.length} steps never ran here</span>{/if}
-        {#if review.cost.unknown.guess.length}<span class="soft">· {review.cost.unknown.guess.length} guessed from other options</span>{/if}
+        {#if again}
+            <b>{bakes.length ? `Bakes ${bakes.length === 1 ? named(bakes) : count(bakes.length, "content")} of ${area} again` : `Nothing of ${area} bakes again`}</b>
+            with {road ? `the road data of ${day(road, false, "long")}` : "the data that this computer serves"}
+        {:else}
+            <b>Bakes {area}</b> · {on.length === CONTENTS.length ? `all ${on.length} contents` : count(on.length, "content")}{road ? ` · road data ${day(road)}` : ""}
+        {/if}
+        · {time}{#if review.cost.wall_ms && time !== "time unknown"}{" "}· done about {when(new Date(now + review.cost.wall_ms).toISOString())}{/if}
     </p>
     <dl class="cost">
         <div>
+            <dt>Time</dt>
+            <dd>{time}</dd>
+        </div>
+        <div>
             <dt>Peak memory</dt>
             <dd>
-                {review.cost.peak_rss_bytes === null ? "unknown" : `${review.cost.unknown.guess.length ? "about " : ""}${size(review.cost.peak_rss_bytes)}`}
-                {#if memory}<span class="soft">of {size(memory)}</span>{/if}
+                {review.cost.peak_rss_bytes === null ? "unknown" : `${guessed.length ? "about " : ""}${size(review.cost.peak_rss_bytes)}`}
+                <span class="soft">{memory ? `of ${size(memory)}` : ""}{heaviest ? ` · ${heaviest}` : ""}</span>
                 {#if share(review.cost.peak_rss_bytes, memory) !== null}
                     <meter min="0" max="1" low="0.6" high="0.85" optimum="0" value={share(review.cost.peak_rss_bytes, memory)}></meter>
                 {/if}
@@ -147,68 +209,44 @@
         </div>
     </dl>
 
-    {#each review.notes as note (note.text)}<ReviewNote {note} region={review.settings.region} tone="stale" />{/each}
-    {#if review.machine.refusals.length}<p class="missing">{machine} cannot bake this: {review.machine.refusals.join("; ")}</p>{/if}
+    <dl class="facts">
+        <dt>Downloads first</dt>
+        <dd>{downloads.length ? downloads.join(" · ") : "none: the data is on disk"}</dd>
+        {#if again}
+            <dt>Bakes again</dt>
+            <dd>{why || "nothing"}</dd>
+            {#if stays}<dt>Stays as baked</dt><dd>{stays}</dd>{/if}
+        {/if}
+        {#if gone.length}<dt>Leaves out</dt><dd>{named(gone, false)}</dd>{/if}
+        {#if long.length}<dt>The long steps</dt><dd>{long.join(" · ")}</dd>{/if}
+        {#if unknown.length || guessed.length}
+            <dt>Guessed times</dt>
+            <dd class="stale">
+                {#if unknown.length}{capital(named(cards(unknown)))} never baked here: the time leaves {unknown.length === 1 ? "it" : "them"} out.{/if}
+                {#if guessed.length}{capital(named(cards(guessed)))}: guessed from other options.{/if}
+            </dd>
+        {/if}
+        {#if review.notes.length}
+            <dt>Bakes without</dt>
+            <dd>{#each review.notes as note (note.text)}<ReviewNote {note} region={review.settings.region} tone="stale" />{/each}</dd>
+        {/if}
+        {#if formats}
+            <dt>Formats</dt>
+            <dd class="stale">{formats} The publish asks about the riders' apps.</dd>
+        {/if}
+        {#if !again && target.serving}
+            <dt>This computer</dt>
+            <dd>serves {target.serving.area} now, and {area} after the bake</dd>
+        {/if}
+    </dl>
 
-    {#if downloads.length}
-        <section aria-labelledby="downloads">
-            <h3 id="downloads">Downloads during the bake</h3>
-            <div class="table">
-                <table>
-                    <tbody>
-                        {#each downloads as row (row.source)}
-                            <tr>
-                                <td><b>{row.source}</b>{#if use(row.source)}<span class="soft"> · {use(row.source)}</span>{/if}</td>
-                                <td class="num">{row.parts > 1 ? `${row.parts} parts` : ""}</td>
-                                <td class="num">{row.bytes === null ? "size unknown" : size(row.bytes)}</td>
-                            </tr>
-                        {/each}
-                    </tbody>
-                </table>
-            </div>
-        </section>
-    {/if}
-
-    <section aria-labelledby="makes">
-        <h3 id="makes">Makes</h3>
-        <div class="makes">
-            {#each makes as product (product.name)}
-                <div>
-                    <b>{product.name}</b>
-                    {#if product.layers.length}
-                        <ul>
-                            {#each product.layers as layer (layer.layer)}
-                                <li>
-                                    {layer.layer.split("/").slice(1).join("/")} · <b>{how(layer)}</b>{" · "}<span class="soft"
-                                        >{layer.text}{layer.leaves.length ? ` · ${layer.leaves.length} tiles` : ""}</span
-                                    >
-                                </li>
-                            {/each}
-                        </ul>
-                    {:else}
-                        <p class="soft">nothing new</p>
-                    {/if}
-                </div>
-            {/each}
-        </div>
-        <p class="soft">Keeps {review.kept} outputs of what this computer serves now.</p>
-        {#if kept.length}<p>Stays as baked: {kept.join(", ")}. {kept.length === 1 ? "It keeps the road data of its" : "They keep the road data of their"} last bake.</p>{/if}
-    </section>
-
-    {#if formats.length}
-        <p class="stale">{list(formats.map((layer) => `${layer.layer} (${layer.format?.from} → ${layer.format?.to})`))} change format: the publish to production asks about it.</p>
-    {/if}
+    {#if review.machine.refusals.length}<p class="missing">This computer cannot bake this: {review.machine.refusals.join("; ")}</p>{/if}
     {#if target.lock && !target.lock.ended}<p class="missing">Another bake runs now. Start when it ends.</p>{/if}
 
-    <Action
-        label={`Bake on ${machine}`}
-        args={start}
-        primary
-        folded
-        disabled={blocked}
-        ondone={(output: Started) => started(output.run)}
-    />
-    <p class="soft">The bake keeps running when you close this page.</p>
+    <div class="start">
+        <Action label="Start the bake" args={review.args} primary folded disabled={blocked} ondone={(output: Started) => started(output.run)} />
+        <span class="soft">The bake runs on when you close this page.</span>
+    </div>
 {/if}
 
 <style>
@@ -229,15 +267,15 @@
         padding: 4px 0;
         border-bottom: 1px solid var(--line);
     }
+    .lead {
+        margin: 0;
+        font-size: 17px;
+    }
     .cost {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
         gap: 12px 24px;
         margin: 0;
-    }
-    .lead {
-        margin: 0;
-        font-size: 17px;
     }
     .cost dt {
         color: var(--ink-soft);
@@ -257,21 +295,31 @@
         height: 6px;
         margin-top: 6px;
     }
-    h3 {
-        margin: 0 0 8px;
-    }
-    .num {
-        text-align: right;
-        white-space: nowrap;
-        font-variant-numeric: tabular-nums;
-    }
-    .makes {
+    .facts {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-        gap: 12px 24px;
+        grid-template-columns: minmax(0, 10rem) minmax(0, 1fr);
+        gap: 8px 20px;
+        margin: 0;
     }
-    .makes ul {
-        margin: 4px 0 0;
-        padding-left: 18px;
+    .facts dt {
+        font-weight: 650;
+    }
+    .facts dd {
+        margin: 0;
+    }
+    .start {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 16px;
+    }
+    @media (max-width: 640px) {
+        .facts {
+            grid-template-columns: minmax(0, 1fr);
+            gap: 2px;
+        }
+        .facts dd {
+            margin-bottom: 8px;
+        }
     }
 </style>

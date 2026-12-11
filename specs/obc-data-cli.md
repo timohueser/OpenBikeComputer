@@ -51,8 +51,8 @@ approved.
 | `obc data archive verify DATASET [--json]` | [Verifies](obc-data-archive.md#verify) the dataset. Writes the status of the dataset |
 | `obc data areas [QUERY] [--json]` | The regions of `data/regions/` and the Geofabrik areas of the cached index whose id or name holds `QUERY`. Fetches nothing |
 | `obc data clean [--apply [--yes]] [--json]` | The plan of [Clean](obc-data-store.md#clean). `--apply` asks, then cleans. With `--json` and `--apply`, the plan goes to standard error, and the output is what it did |
-| `obc data runs [--json]` | Every run in the store, newest first: id, arguments, state, time, and the size of its fetches and of the layers that it built |
-| `obc data runs RUN [--json]` | One run: its status, with the users of each step and its time in the last run that built it, up to 50 lines from the last 20,000 bytes of its log, with its path, and the review of a run of `update --plan` |
+| `obc data runs [--json]` | Every run in the store, newest first: id, arguments, state, time, the size of its fetches and of the layers that it built, the target that it changes, the region and the parts that an update bakes, the releases that it switched to, and its error. It reads the `summary.json` of each run, as [Runs](obc-data-layers.md#runs) says |
+| `obc data runs RUN [--json]` | One run: its status, with the users of each step, up to 50 lines from the last 20,000 bytes of its log, with its path, and the review of a run of `update --plan`. The text also gives the time of each step in the last run that built it, which reads the status of each earlier run; the JSON does not |
 | `obc data runs RUN --follow [--json]` | The log of the run as it comes, until it ends; with `--json`, its status each time it changes. Ctrl-C ends only the following. The exit status is the one of the run |
 | `obc data runs RUN --stop [--json]` | Stops a run that runs, as [Runs](obc-data-layers.md#runs) says. With `--json`, writes the run as `runs RUN` does |
 | `obc data serve [TARGET] [--port N] [--detach] [--json]` | [Serves](obc-data-serve.md#serve) a target until Ctrl-C. Writes its origin on the machine, and for a `dir` target its origin on the network and how each app opens it. With `--detach`, it serves in a detached [run](obc-data-layers.md#runs) and writes `{run}`; `runs RUN --stop` stops it. That run does not hold the store for [Clean](obc-data-store.md#clean) |
@@ -85,7 +85,7 @@ addition:
   `{"exit": STATUS, "output": JSON}`, the exit status and the JSON that the command wrote. When
   the command writes no JSON, `output` is a `failed` [error](#errors) and the status is not 0.
   A command runs to its end, and its output is read, also when the request ends first. The page
-  runs only `obc data` without a command, `obc data setup`, `obc data areas`, `obc data sources`, `obc data sources --layer`, `obc data sources --region ID`, `obc data runs`, `obc data runs RUN`,
+  runs only `obc data` without a command, `obc data setup`, `obc data areas`, `obc data sources`, `obc data sources --layer`, `obc data sources --region ID`, `obc data sources --box W,S,E,N`, `obc data runs`, `obc data runs RUN`,
   `obc data runs RUN --stop`, `obc data serve TARGET --detach`, `obc data update TARGET` with settings flags and then `--dry-run`,
   `--plan` or `--expect ID`, `obc data rollback TARGET --expect ID`
   (with `--yes`), `obc data publish TARGET --dry-run`, `obc data publish TARGET --expect ID --yes`
