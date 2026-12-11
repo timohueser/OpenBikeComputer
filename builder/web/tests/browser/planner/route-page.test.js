@@ -130,9 +130,14 @@ test('the route page shows a stored route, renames, sends, opens in the planner,
   await page.getByRole('button', { name: 'Duplicate' }).click();
   await expect(page.getByRole('heading', { name: 'Lake loop (copy)', level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'More', exact: true }).click();
+  // A delete happens at once and leads to the planned tab, where the line has "Undo".
   await page.getByRole('button', { name: 'Delete' }).click();
-  await page.getByRole('dialog', { name: 'Delete this route?' }).getByRole('button', { name: 'Delete' }).click();
   await expect(page).toHaveURL(/#\/routes$/);
+  const deleted = page.getByRole('status').filter({ hasText: 'Lake loop (copy) was deleted.' });
+  await expect(deleted.getByRole('button', { name: 'Undo' })).toBeFocused();
+  await deleted.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('.list').getByRole('button', { name: /Lake loop \(copy\)/ })).toBeFocused();
+  await expect(deleted).toHaveCount(0);
   await page.evaluate(() => { location.hash = '#/route/lake'; });
   await expect(page.getByRole('heading', { name: 'Lake loop', level: 1 })).toBeVisible();
   expect(errors).toEqual([]);

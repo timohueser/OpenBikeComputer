@@ -293,12 +293,12 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
   await page.keyboard.press('Escape');
   await expect(page.locator('menu')).toHaveCount(0);
   await expect(popup).toHaveCount(1);
-  await page.getByRole('button', { name: 'More', exact: true }).click();
-  await page.getByRole('button', { name: 'Delete' }).click();
-  const deleting = page.getByRole('dialog', { name: 'Delete this route?' });
-  await expect(deleting).toBeVisible();
+  await page.getByRole('button', { name: 'Share or export' }).click();
+  await page.getByRole('button', { name: 'Share', exact: true }).click();
+  const sharing = page.getByRole('dialog', { name: 'Share' });
+  await expect(sharing).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(deleting).toHaveCount(0);
+  await expect(sharing).toHaveCount(0);
   await expect(popup).toHaveCount(1);
   await page.keyboard.press('Escape');
   await expect(popup).toHaveCount(0);

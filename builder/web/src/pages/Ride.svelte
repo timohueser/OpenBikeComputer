@@ -2,7 +2,6 @@
     import Icon from '../lib/ui/Icon.svelte';
     import Menu from '../lib/ui/Menu.svelte';
     import Segmented from '../lib/ui/Segmented.svelte';
-    import Window from '../lib/ui/Window.svelte';
     import Detail from '../components/route/Detail.svelte';
     import AddPhotos from '../components/route/AddPhotos.svelte';
     import Figures from '../lib/ui/Figures.svelte';
@@ -28,6 +27,7 @@
     import { fitSport, ridePoints, rideSamples } from '../lib/ride/samples';
     import { router } from '../lib/router.svelte';
     import { RECORDED } from '../lib/routes';
+    import { deleted } from './routes/fresh.svelte';
     import { distanceIn, formatAlong, formatClock, formatDistance, formatHeight, formatPercent, formatSpeed } from '../lib/settings/format';
     import { settings } from '../lib/settings/settings.svelte';
 
@@ -39,7 +39,7 @@
     let source = $state.raw<{ file: Blob; samples: FitSample[] } | null>();
     /** The pointer, as a share of the summary line from 0 to 1. */
     let share = $state<number>();
-    let deleting = $state(false), sharing = $state(false), failure = $state('');
+    let sharing = $state(false), failure = $state('');
     /** The selected part, from its first to its last sample, and its numbers. A drag changes the part with each move:
      * the numbers follow PART_MS after the last one. */
     let part = $state.raw<[number, number] | null>(null), partFacts = $state.raw<PartNumbers>();
@@ -84,7 +84,7 @@
         const target = key;
         let live = true, reading = false;
         record = source = undefined;
-        [share, deleting, sharing, failure, part, chosen, opened] = [undefined, false, false, '', null, undefined, undefined];
+        [share, sharing, failure, part, chosen, opened] = [undefined, false, '', null, undefined, undefined];
         const load = async () => {
             const ride = await library.ride(target);
             if (!live) return;
@@ -155,10 +155,10 @@
 
     const rename = (name: string) => act(() => library.saveRide({ ...record!, name }));
 
+    /** The delete happens at once. The recorded tab of Routes, where it leads, has the line with its Undo. */
     function remove() {
-        deleting = false;
         return act(async () => {
-            await library.removeRide(key);
+            deleted.entry = { key, name: record?.name ?? key, undo: await library.removeRide(key) };
             router.replace(RECORDED);
         });
     }
@@ -194,7 +194,7 @@
     onchange={event => { const files = [...event.currentTarget.files ?? []]; event.currentTarget.value = ''; if (files.length) chosen = files; }} />
 
 <Detail message={record === undefined ? 'Loading…' : record === null ? 'This track is not in the library.' : undefined}
-    name={record?.name ?? ''} nameLabel="Name" onrename={rename} more={[{ label: 'Delete', rule: true, danger: true, run: () => { deleting = true; } }]} {failure}>
+    name={record?.name ?? ''} nameLabel="Name" onrename={rename} more={[{ label: 'Delete', rule: true, danger: true, run: remove }]} {failure}>
     {#snippet tags()}<span class="obc-tag ride">{capital(noun)}</span>{/snippet}
     {#snippet meta()}
         {#if summary}
@@ -271,15 +271,6 @@
     {#if chosen && samples}<AddPhotos {library} ride={key} {noun} {samples} files={chosen} onClose={() => chosen = undefined} />{/if}
     {#if opened}<Photos {library} ride={key} card={record?.photo} photos={listed} first={opened} onClose={() => opened = undefined} />{/if}
     {#if sharing && record}<Share {library} id={key} name={record.name} summary={record.summary} {date} onClose={() => sharing = false} />{/if}
-    {#if deleting}
-        <Window title={`Delete this ${noun}?`} onClose={() => deleting = false}>
-            <p>“{record?.name}” and its file leave the library. You cannot undo this.</p>
-            <div class="window-buttons">
-                <button type="button" class="obc-key obc-quiet" onclick={() => deleting = false}>Cancel</button>
-                <button type="button" class="obc-key obc-danger" onclick={remove}>Delete</button>
-            </div>
-        </Window>
-    {/if}
 </Detail>
 
 <style>
