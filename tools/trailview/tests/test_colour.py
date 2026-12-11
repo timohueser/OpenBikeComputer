@@ -53,6 +53,7 @@ class ColourTest(unittest.TestCase):
         self.assertEqual(parent[0, 0, tiles.TILE // 2, 3], colour.SNOW_MARK)
         self.assertEqual(parent[0, tiles.TILE // 2, 0, 3], 0)
         self.assertEqual(parent[0, 0, 0, :3].tolist(), [128, 128, 128])
+        self.assertFalse(parent[:, tiles.TILE // 2:, tiles.TILE // 2:].any(), "a missing quadrant has no data")
 
     def test_a_coarser_texel_leaves_the_black_snow_filler_out_of_its_colour(self):
         # Each coarser texel has two glacier children, black as snow_free leaves them, and two of rock.

@@ -37,12 +37,13 @@ def box_m(west, south, east, north):
 class ArchiveTest(unittest.TestCase):
     def test_a_parent_takes_the_most_common_child_and_no_data_only_where_all_are(self):
         child = lambda *four: np.tile(np.array(four, np.uint8).reshape(2, 2), (tiles.TILE // 2, tiles.TILE // 2))
-        parent = tiles.mode({(0, 0): child(3, 3, 7, 5), (1, 0): child(7, 5, 9, 2), (0, 1): child(1, 1, 1, 1), (1, 1): None}, 128)
+        parent = tiles.mode({(0, 0): child(3, 7, 7, 3), (1, 0): child(7, 5, 9, 2), (0, 1): child(2, 1, 1, 1), (1, 1): None}, 128)
         self.assertEqual(parent[0, 0], 3)
         self.assertEqual(parent[0, -1], 7, "a tie goes to the first child in reading order")
         self.assertEqual(parent[-1, 0], 1)
         self.assertEqual(parent[-1, -1], 128, "a missing child is no data")
         self.assertEqual(tiles.mode({(0, 0): child(128, 128, 128, 4)}, 128)[0, 0], 4)
+        self.assertEqual(tiles.mode({(0, 0): child(128, 4, 7, 7)}, 128)[0, 0], 7)
 
     def test_a_coarser_material_texel_takes_the_mean_barren_share_of_its_children_with_data(self):
         child = lambda byte, *four: np.stack([np.tile(np.array(byte, np.uint8).reshape(2, 2), (tiles.TILE // 2, tiles.TILE // 2)),
