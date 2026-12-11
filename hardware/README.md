@@ -99,9 +99,8 @@ saved change of the board is in the next run. Refill the zones in KiCad before y
 
 `gnss_copper.py` is a study, not the board's antenna: a GNSS antenna that is one copper trace
 on a plain board of the main board's size, held inside the outline of the real board. It has
-three layouts (`--layout corner`, `--layout long`, and `long-right`: the long trace with its legs
-in the right corner, away from the flex), reports both bands without tuning parts, with the best
-lossless ones and with the best ones of a real quality. `--usb-link` adds a rough
+two layouts (`--layout corner`, `--layout long`), reports both bands without tuning parts, with
+the best lossless ones and with the best ones of a real quality. `--usb-link` adds a rough
 stand-in for the USB board under the antenna and measures its link to the main ground as a
 second port. The wires of the flex, each with its part, are added by calculation, so `--reuse`
 tries other wires without a field run: `--usb-link coil coil choke` is a coil in the power

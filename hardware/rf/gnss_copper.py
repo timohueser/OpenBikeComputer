@@ -5,14 +5,12 @@ ground on all layers except a cleared part of its bottom strip. The antenna is o
 front layer there, with a leg to the ground edge and a feed beside it. Its copper stays inside
 the real board: `outside` checks it against the outline of the KiCad file and the board screws.
 
-Three layouts:
+Two layouts:
 - corner: the trace is folded into the bottom right corner, the part of the strip that is free
   on the board as it is.
 - long: the trace starts in the left corner below the flex connector, passes the USB socket on
   its inner side and ends in the right corner. The flex connector sits on the back above the
   strip, the GNSS module leaves the strip, and the copper over the socket becomes an island.
-- long-right: the same trace with its legs in the right corner, away from the flex under the
-  left corner; the ground reaches down to them there, and the open end lies in the left corner.
 
 An efficiency is the share of the power sent to the antenna that leaves the board as radiation.
 It is given without tuning parts, with the best parts that lose nothing, and with the best parts
@@ -119,26 +117,20 @@ def corner(outline, trim=5.6, rows=6, pitch=1.45, width=0.75, feed=9.5):
                 ground_leg=(left - 0.5, top, left + 0.5, DISPLAY_Y), feed_leg=(feed - 0.4, top, feed + 0.4, DISPLAY_Y))
 
 
-def long(outline, width=1.0, legs="left"):
+def long(outline, width=1.0):
     """The trace runs along the lower edge of the strip and steps up to pass the socket."""
     x0, y0, x1, y1 = BOARD
     sx0, sx1, s_top = SOCKET
     patch = (sx0, y0, sx1, s_top)
     ground = [(x0, DISPLAY_Y, x1, y1), (x0, SLOT_Y, CLEAR_X, DISPLAY_Y), patch,
               (x0, s_top, -12.5, SLOT_Y)]    # the last: the corner left of the antenna, poured as on the board
-    low, cross = -28.9, -23.8
-    points = [(-11.3, low), (sx0 - 1.3, low), (sx0 - 1.3, cross), (sx1 + 1.3, cross), (sx1 + 1.3, low), (15.2, low)]
-    if legs == "left":
-        leg, feed = -11.3, -8.3
-        points.append((15.2, low + 5.0))
-    else:
-        leg, feed = 15.2, 12.2
-        ground.append((CLEAR_X, SLOT_Y, x1, DISPLAY_Y))
+    low, cross, leg, feed = -28.9, -23.8, -11.3, -8.3
+    points = [(leg, low), (sx0 - 1.3, low), (sx0 - 1.3, cross), (sx1 + 1.3, cross), (sx1 + 1.3, low), (15.2, low), (15.2, low + 5.0)]
     return dict(ground=ground, patch=patch, edge=SLOT_Y, fine_x=x0, arm=trace(points, width, 0.0), blocks=mb.BLOCKS,
                 ground_leg=(leg - 0.5, low, leg + 0.5, SLOT_Y), feed_leg=(feed - 0.4, low, feed + 0.4, SLOT_Y))
 
 
-LAYOUTS = {"corner": corner, "long": long, "long-right": lambda outline: long(outline, legs="right")}
+LAYOUTS = {"corner": corner, "long": long}
 
 
 def build(fine, eps_r, layout, active=0, copper_s_m=COPPER_S_M, usb=False, pcb=None, chosen=None):
