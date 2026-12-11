@@ -17,6 +17,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "./coverage-map.css";
 import { addBasemap } from "./basemap";
+import { ICON_PATHS } from "../ui/Icon.svelte";
 
 /** [lat, lon] degrees — Leaflet's own order. */
 export type DegPoint = [number, number];
@@ -55,6 +56,9 @@ export interface CoverageMapCallbacks {
     /** A hatched warning patch was clicked — zoom is the component's call. */
     onWarningClick(kind: "hole" | "partial"): void;
 }
+
+/** A named icon of `Icon.svelte`, as markup for a key that Leaflet makes. */
+const icon = (name: string) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICON_PATHS[name]}"/></svg>`;
 
 // The selection reads amber (a choice being made), warnings read coral, the shelf
 // reads quiet forest.
@@ -172,7 +176,8 @@ export class CoverageMapView {
         this.cb = cb;
         // boxZoom off: shift+drag stays free for a future gesture and never fights
         // the box tool.
-        this.map = L.map(el, { worldCopyJump: true, boxZoom: false, maxZoom: 18 }).setView([49, 9], 5);
+        this.map = L.map(el, { worldCopyJump: true, boxZoom: false, maxZoom: 18, zoomControl: false }).setView([49, 9], 5);
+        L.control.zoom({ zoomInText: icon("plus"), zoomOutText: icon("minus") }).addTo(this.map);
         void background(this.map);
 
         // Draw order bottom-up: the pale ground, shelf, selection, warnings on top of the

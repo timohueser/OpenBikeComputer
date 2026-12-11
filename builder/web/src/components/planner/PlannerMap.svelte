@@ -24,6 +24,9 @@
     import { nightView } from "../../lib/planner/view-change";
     import { mapCallout, type MapCallout } from "../../lib/planner/map-callout";
     import { dayLook, pinLook, type Week } from "../../lib/planner/week";
+    import { ICON_PATHS } from "../../lib/ui/Icon.svelte";
+    import { speed, still, travel } from "../../lib/ui/motion";
+    import { drawnStretch, lineFrom, lineTo } from "../../lib/planner/line-draw";
     import MapOverlayDetails from './MapOverlayDetails.svelte';
     import PlaceMarks from './PlaceMarks.svelte';
     import PlaceList from './PlaceList.svelte';
@@ -31,8 +34,9 @@
     let {
         segments = [], gaps = [], coordinates = [], highlightedLines = [], points = [], selectedId = null, hoveredId = null, callout = null,
         drawing = null, highlightedPlaceIds = [], theme = "light", contours = true, slopeAngle = false, wayLayer = null, pickMode = false,
+        routing = false, draw = false,
         showRoute = true, hoverProgress = null, center = [8.8, 48.65], zoom = 7,
-        placeKinds = [], highlightedKind = null, mapOverlays = { network: 'none', access: false }, accessMode = 'cycling', routingPackage, dataLayer, bottomInset = 0,
+        placeKinds = [], highlightedKind = null, mapOverlays = { network: 'none', access: false }, accessMode = 'cycling', routingPackage, dataLayer, bottomInset = 0, bottomKept = 0,
         lines = [], onPick = null, part = null, week = null, lit = null, towns = [], litStop = null,
         onStopHover, onStopOpen, onEmptyClick, onPointSelect, onPointHover, onPointMove, onPointPreview, onDayEndDrag, onLegClick, onInsert, onDrawn, onPlaceClick, onBounds, onRiderMove, onMoveStart, onZoom, onRouteHover, onDayClick, popup,
     }: {
@@ -50,6 +54,10 @@
         coordinates?: Coordinate[]; highlightedLines?: Coordinate[][]; points?: MapPoint[];
         selectedId?: string | null; callout?: Coordinate | null; drawing?: string | null; highlightedPlaceIds?: string[];
         hoveredId?: string | null;
+        /** The router works on a new line: the shown line is an earlier one and is pale. */
+        routing?: boolean;
+        /** The next new line draws itself from the start to the finish; otherwise it takes the place of the earlier one. */
+        draw?: boolean;
         /** While picking, any map click places the overnight; the line takes no edits. */
         pickMode?: boolean; showRoute?: boolean; theme?: "light" | "dark"; contours?: boolean; slopeAngle?: boolean;
         /** The layer of the ways that the map draws; the trail grade follows the travel mode. */
@@ -61,6 +69,8 @@
         dataLayer?: { layers: DataLayer[]; shown?: DataLayer; date: string; notes?: { coordinate: Coordinate; text: string }[] };
         /** Height of a bar over the bottom of the map that fits and callouts keep clear of. */
         bottomInset?: number;
+        /** Height of the part of that bar that stays when the rest gives way to a callout. */
+        bottomKept?: number;
         /** Travel mode, independent of the network chosen for display. */
         accessMode?: AccessMode;
         /** Routing package of the shown route. Overlays from another package stay hidden. */
@@ -120,7 +130,10 @@
     let frameWidth = $state(0);
     let frameHeight = $state(0);
     // The scale and attribution strip, or a bar over the bottom of the map.
-    const bottomClear = $derived(Math.max(48, bottomInset + 12));
+    const strip = 48;
+    const bottomClear = $derived(Math.max(strip, bottomInset + 12));
+    // A status of the map stands over that bar, as far from it as one legend from the next.
+    const statusBottom = $derived(`${Math.max(strip - 2, bottomInset + 8)}px`);
     let popupContent: HTMLDivElement;
     let map = $state.raw<maplibregl.Map>();
     let ready = $state(false);
@@ -295,9 +308,45 @@
         return { type: "FeatureCollection", features: lines };
     }
 
+    const gapLines = () => gaps.map(gap => lineFeature(gap, { leg: "gap" }));
+
     function tripData() {
-        return lineData([...segments.map(({ coordinates, color, legEndId, leg, day }) => lineFeature(coordinates, { color, legEndId, leg, day })),
-            ...gaps.map(gap => lineFeature(gap, { leg: "gap" }))]);
+        return lineData([...segments.map(({ coordinates, color, legEndId, leg, day }) => lineFeature(coordinates, { color, legEndId, leg, day })), ...gapLines()]);
+    }
+
+    // The layers of the line of the trip and their opacity, which goes to 30 % while the router works.
+    const TRIP_LINES = [["trip-line", 1], ["trip-casing", 1], ["trip-casing-drawn", 1], ["trip-gap", 1], ["trip-rest", .65]] as const;
+    // The router works, so the line that comes next is new.
+    let waited = false;
+    let drawFrame = 0;
+    // The segments of the line that the map shows, to find what a new line changes.
+    let shownLine: Coordinate[][] = [];
+
+    /** Shows the line of the trip. Of a new line, the stretch that differs from the line before it and that the map
+     * shows draws itself in `speed.draw`, the days in their colours; the rest and the gaps are there at once. */
+    function showLine(drawn: boolean) {
+        cancelAnimationFrame(drawFrame);
+        const before = shownLine;
+        shownLine = segments.map(segment => segment.coordinates);
+        const source = map?.getSource("trip") as GeoJSONSource | undefined;
+        if (!map || !source) return;
+        const { clientWidth, clientHeight } = map.getContainer();
+        const stretch = drawn && drawnStretch(shownLine, before.flat(), coordinate => { const { x, y } = map!.project(coordinate); return [x, y]; }, 1.5, [clientWidth, clientHeight]);
+        if (!stretch) return source.setData(tripData());
+        const { lines, from, to } = stretch, parts = segments.map((segment, index) => ({ segment, line: lines[index] })), rest = gapLines(), began = performance.now();
+        const frame = (now: number) => {
+            const t = (now - began) / speed.draw;
+            if (t >= 1) {
+                drawFrame = 0;
+                return source.setData(tripData());
+            }
+            const at = from + travel(t) * (to - from);
+            const shown = parts.flatMap(({ segment: { color, legEndId, leg, day }, line }) => [lineTo(line, at), lineFrom(line, to)].map(part => lineFeature(part, { color, legEndId, leg, day })));
+            source.setData(lineData([...shown.filter(feature => feature.geometry.coordinates.length > 1), ...rest]));
+            drawFrame = requestAnimationFrame(frame);
+        };
+        // The first frame now, so the old line never shows again.
+        frame(began);
     }
 
     function linesData() {
@@ -565,12 +614,15 @@
             if (import.meta.env.DEV) Object.assign(window, { plannerMap: map });
             // The callout fits clear of the controls column and the bottom strip.
             calloutPopup = mapCallout(map, popupContent, { offset: calloutOffset,
-                free: () => ({ left: 16, top: 16, right: container.clientWidth - controlsWidth, bottom: container.clientHeight - bottomClear }) });
+                // A callout that the bar over the bottom would cut takes the room of that bar, but for the part of it that stays.
+                free: whole => ({ left: 16, top: 16, right: container.clientWidth - controlsWidth, bottom: container.clientHeight - (whole ? Math.max(strip, bottomKept + 12) : bottomClear) }) });
             overlayLayer = new RouteOverlays(map, config.overlays, (message, retry = false) => { overlayStatus = message; overlayRetry = retry; }, hint => routeHint = hint);
             growBounds();
             fitInitialRoute();
-            map.addControl(new ClosedAttribution(), "bottom-right");
+            // A control at the bottom goes first in its corner: the scale bar stands left of the key of the credits.
+            map.addControl(new ClosedAttribution(), "bottom-left");
             map.addControl(new maplibregl.ScaleControl({ maxWidth: 90, unit: "metric" }), "bottom-left");
+            container.querySelector(".maplibregl-ctrl-attrib-button")?.append(markerIcon(ICON_PATHS.info));
             map.dragRotate.disable();
             map.touchZoomRotate.disableRotation();
             map.on("style.load", () => { ready = true; installTowns(); installRoute(); syncTerrainAndOverlays(); syncDataLayer(); });
@@ -670,6 +722,7 @@
             container.removeEventListener('dragstart', preventDrag);
             observer.disconnect();
             clearTimeout(refit);
+            cancelAnimationFrame(drawFrame);
             pins.forEach(({ marker }) => marker.remove());
             townNames.forEach(marker => marker.remove());
             insertDot.remove();
@@ -685,14 +738,32 @@
         if (!map || !ready || appliedTheme === theme) return;
         appliedTheme = theme;
         ready = false;
+        // The new style shows the line as it is: a drawing stops, and the line that comes back is not new.
+        cancelAnimationFrame(drawFrame);
+        drawFrame = 0;
+        waited = false;
         map.setStyle(mapStyle(theme, styleConfig, relief));
     });
     $effect(() => {
         coordinates;
         if (map && ready) {
             fitInitialRoute();
-            (map.getSource("trip") as GeoJSONSource | undefined)?.setData(tripData());
+            // After a drag, an undo or an open the new line takes the place of the earlier one.
+            showLine(untrack(() => waited && draw && !draggingPin) && !still());
+            waited = untrack(() => routing);
             reportView();
+        }
+    });
+    // While the router works the shown line goes pale, and a line that the router began drawing is shown whole. The line
+    // that comes takes its full colour as fast as it went pale. After the effect of the line: a router that stops with no
+    // line, as on a failure, leaves no wait behind.
+    $effect(() => {
+        waited = routing;
+        if (!map || !ready || !map.getLayer("trip-line")) return;
+        if (routing && drawFrame) untrack(() => showLine(false));
+        for (const [id, full] of TRIP_LINES) {
+            map.setPaintProperty(id, "line-opacity-transition", { duration: speed.tint });
+            map.setPaintProperty(id, "line-opacity", routing ? full * .3 : full);
         }
     });
     const lastDay = $derived(segments.at(-1)?.day ?? 0);
@@ -896,7 +967,8 @@
             const { id } = point, look = id === selectedId ? "shown" : pinLook(week, point);
             button.classList.toggle("selected", id === selectedId);
             button.classList.toggle('highlighted', id === hoveredId || (!!point.stop && point.stop === litStop));
-            button.classList.toggle("matched", highlightedPlaceIds.includes(id));
+            // A selected place of the highlighted kind stays amber, as its mark was.
+            button.classList.toggle("matched", highlightedPlaceIds.includes(id) || (!!highlightedKind && point.kind === "place" && point.category === highlightedKind));
             button.setAttribute("aria-pressed", String(id === selectedId));
             button.classList.toggle("dot", look === "dot");
             button.classList.toggle("off", look === "hidden");
@@ -955,11 +1027,11 @@
         </div>
     {/if}
     {#if overlayStatus && !failure}
-        <div class="overlay-status" role="status">{overlayStatus}{#if overlayRetry}<button onclick={() => overlayLayer?.retry()}>Retry</button>{/if}</div>
+        <div class="overlay-status" role="status" style:bottom={statusBottom}>{overlayStatus}{#if overlayRetry}<button onclick={() => overlayLayer?.retry()}>Retry</button>{/if}</div>
     {/if}
-    {#if !ready && !failure}<div class="map-status" role="status">Loading map…</div>{/if}
+    {#if !ready && !failure}<div class="map-status" role="status" style:bottom={statusBottom}>Loading map…</div>{/if}
     {#if failure}
-        <div class="map-status" role="status">
+        <div class="map-status" role="status" style:bottom={statusBottom}>
             {failure} <button onclick={() => { failure = ""; errorDetail = ""; map?.setStyle(map!.getStyle()); }}>Retry map</button>
             {#if errorDetail}<details><summary>Error details</summary>{errorDetail}</details>{/if}
         </div>
@@ -967,67 +1039,81 @@
 </div>
 
 <style>
-    .map-frame { position: relative; min-height: 240px; height: 100%; isolation: isolate; background: var(--parchment, #f4f2eb); }
+    /* No stacking context of its own, so a callout of the map can stand over the notes of the planner. */
+    .map-frame { position: relative; min-height: 240px; height: 100%; background: var(--parchment); }
     .map-canvas { user-select: none; -webkit-user-select: none; width: 100%; height: 100%; min-height: 240px; }
     .popup-storage { display: none; }
-    .overlay-status { position: absolute; left: 12px; bottom: 34px; max-width: calc(100% - 80px); padding: 7px 10px; border-radius: 6px; color: var(--ink); background: var(--panel); font-size: 12px; }
-    .overlay-status button { margin-left: 8px; border: 0; background: none; color: var(--link); font: inherit; text-decoration: underline; cursor: pointer; }
-    .map-status { position: absolute; bottom: 32px; left: 12px; right: 12px; padding: 10px 12px; background: var(--panel, white); color: var(--ink, #1c1b14); border: 1px solid var(--line-strong, #bcb9aa); font-size: 13px; }
+    .overlay-status { position: absolute; left: 12px; max-width: calc(100% - 80px); padding: 6px 10px; border: 1.5px solid var(--ink); border-radius: var(--radius-frame); color: var(--ink); background: var(--panel); font-size: 13px; }
+    .overlay-status button { margin-left: 8px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+    .map-status { position: absolute; left: 12px; right: 12px; padding: 10px 12px; border: 1.5px solid var(--ink); border-radius: var(--radius-frame); background: var(--panel); color: var(--ink); font-size: 13px; }
     .map-status button { color: inherit; background: transparent; border: 0; text-decoration: underline; cursor: pointer; font: inherit; }
-    :global(.planner-map-pin) { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 2px solid var(--panel, #fff); border-radius: 50%; background: #a4501e; color: #fff; font: 700 13px var(--sans, sans-serif); cursor: pointer; box-shadow: var(--planner-shadow, 0 6px 18px rgba(28, 27, 20, .12)); }
+    /* The pins of the route. A shaping point, a stop and a night take the colour of their day. */
+    :global(.planner-map-pin) { width: 28px; height: 28px; display: grid; place-items: center; box-sizing: border-box; padding: 0; border: 2px solid var(--panel); border-radius: 50%; background: var(--rust); color: var(--panel); font: 700 13px var(--sans); cursor: pointer; transition: box-shadow var(--tint) var(--arrive); }
     :global(.planner-map-pin.draggable) { cursor: grab; }
-    :global(.planner-map-pin:is(.start, .finish)) { color: var(--ink, #1c1b14); background: var(--panel, #fff); border: 1.5px solid var(--ink-soft, #5c5a2e); }
+    :global(.planner-map-pin:is(.start, .finish)) { color: var(--ink); background: var(--key); border: 1.5px solid var(--ink); }
     :global(.planner-map-pin.finish) { border-radius: 7px; }
     :global(.planner-map-pin:is(.start, .finish) svg) { width: 16px; height: 16px; }
-    :global(.planner-map-pin.via) { width: 20px; height: 20px; background: var(--pin-color, var(--route, #cc2a93)); }
-    :global(.planner-map-pin.pass) { width: 22px; height: 22px; background: var(--panel, #fff); border: 3px solid var(--pin-color, var(--route, #cc2a93)); }
-    :global(.planner-map-pin.marker) { width: 24px; height: 24px; background: #e7ecdf; border-color: var(--ink-soft, #5c5a2e); color: #1c1b14; }
+    :global(.planner-map-pin.via) { width: 20px; height: 20px; background: var(--pin-color, var(--route)); }
+    :global(.planner-map-pin.pass) { width: 22px; height: 22px; background: var(--panel); border: 3px solid var(--pin-color, var(--route)); }
+    :global(.planner-map-pin.marker) { width: 24px; height: 24px; background: var(--parchment-2); border: 1.5px solid var(--ink); color: var(--ink); }
     :global(.planner-map-pin.marker:empty)::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-    :global(.planner-map-pin.place) { width: 32px; height: 32px; color: var(--ink-soft, #5c5a2e); background: var(--panel, #fff); border-color: var(--line-strong, rgba(92, 90, 46, .32)); }
-    :global([data-theme="dark"] .planner-map-pin.place) { color: var(--cream, #fff2d1); }
+    /* The pin of a point of the kind `place`, such as the place of the open callout: a disc, white with an ink outline,
+       and amber when its kind is highlighted. A place with a pin has no mark of `PlaceMarks`. */
+    :global(.planner-map-pin.place) { width: 26px; height: 26px; border: 1px solid var(--ink); color: var(--ink); background: var(--key); }
+    :global(.planner-map-pin.place svg) { width: 15px; height: 15px; }
     :global(.planner-map-pin svg) { width: 21px; height: 21px; }
-    :global(.planner-map-pin.waypoint) { background: var(--ink-soft, #5c5a2e); }
-    :global(.planner-map-pin.suggested) { color: var(--ink-soft, #5c5a2e); background: #e7ecdf; border: 2px dashed var(--ink-soft, #5c5a2e); box-shadow: none; }
-    :global(.planner-map-pin.night:not(.suggested)) { color: var(--panel, #fff); background: var(--pin-color, var(--ink, #1c1b14)); }
-    :global(.planner-map-pin.dayend) { width: 24px; height: 24px; font: 600 11px var(--sans, sans-serif); color: var(--pin-color); background: var(--panel, #fff); border: 2px dashed var(--pin-color); }
+    :global(.planner-map-pin.waypoint) { background: var(--ink-soft); }
+    :global(.planner-map-pin.suggested) { color: var(--ink-soft); background: var(--parchment-2); border: 2px dashed var(--ink-soft); }
+    :global(.planner-map-pin.night:not(.suggested)) { color: var(--panel); background: var(--pin-color, var(--ink-soft)); }
+    :global(.planner-map-pin.dayend) { width: 24px; height: 24px; font: 600 11px var(--sans); color: var(--pin-color); background: var(--panel); border: 2px dashed var(--pin-color); }
     :global(.planner-map-pin.dayend.moved) { border-style: dotted; }
     :global(.planner-map-pin.dayend.moved)::after { content: ""; position: absolute; bottom: 2px; width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
     :global(.planner-map-pin.dayend.draggable) { cursor: ew-resize; }
     /* Outside the week a night mark is a small dot, and a shaping point is hidden. */
-    :global(.planner-map-pin.dot:is(.night, .dayend)) { width: 10px; height: 10px; border: 2px solid color-mix(in srgb, var(--ink-faint) 70%, var(--panel)); background: var(--panel); box-shadow: none; font-size: 0; cursor: pointer; }
+    :global(.planner-map-pin.dot:is(.night, .dayend)) { width: 10px; height: 10px; border: 2px solid color-mix(in srgb, var(--ink-faint) 70%, var(--panel)); background: var(--panel); font-size: 0; cursor: pointer; }
     :global(.planner-map-pin.dot > *), :global(.planner-map-pin.dot)::after { display: none; }
     :global(.planner-map-pin.off) { display: none; }
-    :global(.planner-map-pin.matched) { border: 3px solid var(--amber, #f4a81d); }
-    :global(.planner-map-pin.selected) { outline: 3px solid var(--amber, #f4a81d); outline-offset: 3px; }
-    :global(.planner-map-pin.highlighted) { outline: 3px solid var(--ink, #1c1b14); outline-offset: 3px; }
-    /* A place of the open stop of a night under the pointer has a soft ring: less than the ink of the selected one. */
-    :global(.planner-map-pin.option.highlighted:not(.named)) { outline: 0; box-shadow: 0 0 0 5px color-mix(in srgb, var(--ink) 20%, transparent); }
-    /* A lone place of a night is a small pin with its name in the style of a map label. Lit, both are ink. */
-    :global(.planner-map-pin.lone) { width: 18px; height: 18px; border: 1.5px solid var(--ink-soft); box-shadow: none; }
+    /* A lone place of a night is a small mark with its name in the style of a map label. */
+    :global(.planner-map-pin.lone) { width: 18px; height: 18px; border: 1px solid var(--ink); }
     :global(.planner-map-pin.lone svg) { width: 11px; height: 11px; }
-    :global(.planner-map-pin:is(.lone, .named) span) { position: absolute; left: 100%; margin-left: 1px; padding: 1px 5px; border-radius: 6px; color: var(--ink); font: 500 12.5px var(--sans); white-space: nowrap; paint-order: stroke; -webkit-text-stroke: 3.5px color-mix(in srgb, var(--panel) 92%, transparent); }
-    :global(.planner-map-pin:is(.lone.highlighted, .named)) { border-color: var(--ink); background: var(--ink); color: var(--panel); }
-    :global(.planner-map-pin.lone.highlighted:not(:focus-visible)) { outline: 0; }
-    :global(.planner-map-pin:is(.lone.highlighted, .named) span), :global(.planner-map-town.lit) { background: var(--ink); color: var(--panel); -webkit-text-stroke: 0; box-shadow: 0 2px 8px rgba(28, 27, 20, .25); }
-    /* The name of a town beside its area. The padding is that of the pill of the lit name, so the name stays in place. */
-    :global(.planner-map-town) { padding: 2px 9px; border-radius: 6px; color: var(--ink); font: 700 14px var(--sans); white-space: nowrap; paint-order: stroke; -webkit-text-stroke: 4px color-mix(in srgb, var(--panel) 92%, transparent); cursor: pointer; }
+    :global(.planner-map-pin:is(.lone, .named) span) { position: absolute; left: 100%; margin-left: 2px; padding: 1px 6px; border-radius: var(--radius-frame); color: var(--ink); font: 500 12.5px var(--sans); white-space: nowrap; paint-order: stroke; -webkit-text-stroke: 3.5px color-mix(in srgb, var(--panel) 92%, transparent); }
+    /* Highlighted: a place of the highlighted kind, a place of a stop under the pointer, and a named place are amber with
+       an ink outline, as a highlighted mark; a lit name is a note with an ink outline. Nothing is black. */
+    :global(.planner-map-pin:is(.place.matched, .named, .lone.highlighted)) { width: 30px; height: 30px; border: 1.5px solid var(--ink); background: var(--place-disc); color: var(--on-amber); }
+    :global(.planner-map-pin.lone:is(.matched, .named, .highlighted)) { width: 22px; height: 22px; }
+    :global(.planner-map-pin:is(.lone.highlighted, .named) span), :global(.planner-map-town.lit) { background: var(--panel); color: var(--ink); -webkit-text-stroke: 0; box-shadow: inset 0 0 0 1.5px var(--ink); }
+    /* Selected: the pin of the open callout has 1.5 px more of ink around it, on any fill: a place gets a heavy outline,
+       as a layer that is on has. A rim of the panel parts it from its neighbours. Under the pointer, that ink is faint. */
+    :global(.planner-map-pin.selected) { box-shadow: 0 0 0 1.5px var(--ink), 0 0 0 3.5px var(--panel); }
+    :global(.planner-map-pin.highlighted:not(.selected, .lone)) { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ink) 35%, transparent); }
+    /* The name of a town beside its area. The padding is that of the note of the lit name, so the name stays in place. */
+    :global(.planner-map-town) { padding: 2px 9px; border-radius: var(--radius-frame); color: var(--ink); font: 700 14px var(--sans); white-space: nowrap; paint-order: stroke; -webkit-text-stroke: 4px color-mix(in srgb, var(--panel) 92%, transparent); cursor: pointer; }
     :global(.planner-map-town.left) { translate: -100%; }
     :global(.planner-map-town.open) { pointer-events: none; }
     :global(.planner-map-town em) { margin-left: 5px; color: var(--ink-soft); font: 500 12.5px var(--sans); }
-    :global(.planner-map-town.lit em) { color: color-mix(in srgb, var(--panel) 75%, transparent); }
     :global(.planner-map-pin:hover) { filter: brightness(1.08); }
-    :global(.planner-map-pin:focus-visible) { outline: 3px solid var(--amber, #f4a81d); outline-offset: 3px; }
-    :global(.planner-map-note) { padding: 2px 8px; border-radius: 6px; color: var(--ink, #1c1b14); background: var(--panel, #fff); font: 600 12px/20px var(--sans, sans-serif); font-variant-numeric: tabular-nums; white-space: nowrap; box-shadow: var(--planner-shadow, 0 6px 18px rgba(28, 27, 20, .12)); pointer-events: none; }
-    .route-hint { position: absolute; display: flex; gap: 8px; box-sizing: border-box; }
+    :global(.planner-map-pin:focus-visible) { outline: 2px solid var(--ink); outline-offset: 5px; }
+    /* A note on the map, such as the value of a layer beside a night, has the outline of what floats. */
+    :global(.planner-map-note) { padding: 1px 7px; border: 1.5px solid var(--ink); border-radius: var(--radius-frame); color: var(--ink); background: var(--panel); font: 600 12px/20px var(--sans); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+    .route-hint { position: absolute; display: flex; align-items: center; gap: 8px; box-sizing: border-box; min-height: 32px; padding: 4px 11px; font-size: 14px; font-weight: 700; }
     .route-hint :is(b, span) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     /* A long route name gives way before the gesture does. */
     .route-hint b { flex-shrink: 1000; font-weight: inherit; }
-    .route-hint span { color: var(--ink-soft, #5c5a2e); font-weight: 400; }
-    :global(.planner-hover-dot) { width: 12px; height: 12px; border: 3px solid var(--panel, #fff); border-radius: 50%; background: var(--ink, #1c1b14); pointer-events: none; }
-    :global(.planner-insert-dot) { width: 14px; height: 14px; border: 2.5px solid var(--route, #cc2a93); border-radius: 50%; background: var(--panel, #fff); pointer-events: none; }
-    .map-frame :global(.maplibregl-ctrl-scale) { padding: 0 6px; border: 1px solid var(--line-strong, #bcb9aa); border-top: 0; background: var(--panel, white); font: 11px/18px var(--sans, sans-serif); color: var(--ink, #1c1b14); }
-    .map-frame :global(.maplibregl-ctrl-attrib) { background: var(--panel, white); font: 11px var(--sans, sans-serif); color: var(--ink-soft, #5c5a2e); }
-    .map-frame :global(.maplibregl-ctrl-attrib a) { color: var(--link, var(--ink-soft, #5c5a2e)); }
-    .map-frame :global(.maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button) { background-color: var(--parchment-2, #e7ecdf); }
-    .map-frame[data-map-theme="dark"] :global(.maplibregl-ctrl-attrib-button) { background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill-rule='evenodd' viewBox='0 0 20 20'%3E%3Cpath d='M4 10a6 6 0 1 0 12 0 6 6 0 1 0-12 0m5-3a1 1 0 1 0 2 0 1 1 0 1 0-2 0m0 3a1 1 0 1 1 2 0v3a1 1 0 1 1-2 0' fill='%23f2efe3'/%3E%3C/svg%3E"); }
+    .route-hint span { color: var(--ink-soft); font-weight: 400; }
+    :global(.planner-hover-dot) { width: 12px; height: 12px; border: 3px solid var(--panel); border-radius: 50%; background: var(--ink); pointer-events: none; }
+    :global(.planner-insert-dot) { width: 14px; height: 14px; border: 2.5px solid var(--route); border-radius: 50%; background: var(--panel); pointer-events: none; }
+    /* The scale bar and the key of the credits, side by side at the bottom left. */
+    .map-frame :global(.maplibregl-ctrl-bottom-left) { display: flex; align-items: center; gap: 14px; left: 14px; bottom: 10px; }
+    .map-frame :global(.maplibregl-ctrl-bottom-left .maplibregl-ctrl) { float: none; margin: 0; }
+    .map-frame :global(.maplibregl-ctrl-scale) { padding: 0 6px 3px; border: 2px solid var(--ink); border-top: 0; background: none; color: var(--ink); font: 700 13px/1.1 var(--mono); text-shadow: 0 0 3px var(--panel), 0 0 3px var(--panel); }
+    .map-frame :global(.maplibregl-ctrl-attrib.maplibregl-compact) { position: relative; width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 50%; background: none; color: var(--ink-soft); }
+    .map-frame :global(.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button) { position: static; display: grid; place-items: center; box-sizing: border-box; width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 50%; background: var(--key); color: var(--ink); transition: background-color var(--tint) var(--arrive); }
+    .map-frame :global(.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button:hover) { background: var(--key-over); }
+    .map-frame :global(.maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button) { background: var(--sunken); }
+    .map-frame :global(.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button:focus) { box-shadow: none; }
+    .map-frame :global(.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+    .map-frame :global(.maplibregl-ctrl-attrib-button svg) { width: 16px; height: 16px; }
+    /* Open, the credits are a note beside their key. */
+    .map-frame :global(.maplibregl-ctrl-attrib-inner) { position: absolute; left: 36px; bottom: 0; box-sizing: border-box; width: max-content; max-width: min(420px, calc(100vw - 210px)); max-height: calc(var(--map-height, 100vh) - 80px); overflow: auto; padding: 5px 10px; border: 1.5px solid var(--ink); border-radius: var(--radius-frame); background: var(--panel); font: 12px/1.4 var(--sans); }
+    .map-frame :global(.maplibregl-ctrl-attrib a) { color: var(--ink-soft); text-decoration: underline; text-underline-offset: 2px; }
 </style>

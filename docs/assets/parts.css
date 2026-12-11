@@ -199,6 +199,29 @@
     font-weight: 700;
     pointer-events: none;
 }
+/* Joined keys one over the other, such as the zoom keys of a map: only the lowest key has a ledge. */
+.obc-join.obc-column {
+    flex-direction: column;
+}
+.obc-join.obc-column > .obc-key {
+    margin: -1px 0 0;
+    border-radius: 0;
+}
+.obc-join.obc-column > .obc-key:first-child {
+    margin-top: 0;
+    border-radius: var(--radius-control) var(--radius-control) 0 0;
+}
+.obc-join.obc-column > .obc-key:last-child {
+    border-radius: 0 0 var(--radius-control) var(--radius-control);
+}
+.obc-join.obc-column > .obc-key:not(:last-child) {
+    box-shadow: none;
+}
+/* A key over another goes down in place. */
+.obc-join.obc-column > .obc-key:not(:last-child):is(:active, [aria-pressed="true"], [aria-checked="true"], [aria-expanded="true"]) {
+    box-shadow: inset 0 2px 0 var(--sunken-ledge);
+    transform: none;
+}
 
 /* A field: an icon, an input and keys in one outline. */
 .obc-field {

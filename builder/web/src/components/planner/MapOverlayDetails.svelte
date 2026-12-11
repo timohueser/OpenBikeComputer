@@ -54,7 +54,7 @@
             {/each}
         </dl>
         <p>{restriction.detail}</p>
-        <details><summary class="sub"><span>Mapped access details</span><Icon name="down" size={15} /></summary><dl class="tags">{#each Object.entries(selection.tags ?? {}) as [key, value] (key)}<dt>{key}</dt><dd>{value}</dd>{/each}</dl></details>
+        <details><summary class="sub obc-key obc-small obc-quiet"><span>Mapped access details</span><Icon name="down" size={15} /></summary><dl class="tags">{#each Object.entries(selection.tags ?? {}) as [key, value] (key)}<dt>{key}</dt><dd>{value}</dd>{/each}</dl></details>
         <p class="note"><a href={`https://www.openstreetmap.org/way/${selection.way}`} target="_blank" rel="noreferrer">OpenStreetMap</a> · Closure reports are not live.</p>
     {:else}
         <header>
@@ -85,14 +85,18 @@
     dl { margin: 0; overflow-wrap: anywhere; }
     dd { margin: 0; }
     .permissions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-    .permissions div { display: grid; gap: 2px; padding: 8px 10px; border-radius: 10px; background: var(--tile); font-size: 12px; }
+    .permissions div { display: grid; gap: 2px; padding: 8px 10px; border-radius: var(--radius-frame); background: var(--tan-1); font-size: 13px; }
     .permissions dt { color: var(--ink-soft); font-size: 11px; }
     .permissions dd { display: flex; align-items: center; gap: 5px; font-weight: 600; }
     .yes dd { color: var(--water); }
     .no dd { color: var(--coral); }
     summary { list-style: none; }
+    /* The whole width, as the row of a list. */
+    summary.sub { display: flex; }
     summary::-webkit-details-marker { display: none; }
+    summary :global(svg) { transition: transform var(--open) var(--arrive); }
     details[open] summary :global(svg) { transform: rotate(180deg); }
+    @media (prefers-reduced-motion: reduce) { summary :global(svg) { transition: none; } }
     .tags { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; padding: 8px 4px 0; font-size: 12px; }
     .tags dt { color: var(--ink-soft); }
     ul { display: grid; gap: 12px; margin: 0; padding: 0 4px; list-style: none; }
