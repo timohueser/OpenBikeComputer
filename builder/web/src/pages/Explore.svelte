@@ -642,7 +642,7 @@
 {/snippet}
 
 {#snippet dayOrLong()}
-    <Tabs label="Day routes or long trails" value={tab} onChange={next => tab = next}
+    <Tabs title label="Day routes or long trails" value={tab} onChange={next => tab = next}
         options={[{ value: 'day', label: 'Day routes', count: dayRows?.length }, { value: 'long', label: 'Long trails', count: longRows?.length }]} />
 {/snippet}
 
