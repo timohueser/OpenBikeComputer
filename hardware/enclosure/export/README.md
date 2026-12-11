@@ -1,24 +1,27 @@
 # Device model, exported from Fusion
 
 **Fusion is the master.** This folder is an export of the Autodesk Fusion design **"The Real
-Thing"** (project OpenBikeComputer), **version 32**, as it was open on the owner's machine: with
-unsaved changes on top of version 32, and with the timeline marker at item 330 of 334. Nobody
+Thing"** (project OpenBikeComputer), **version 34**, as it was open on the owner's machine: with
+unsaved changes on top of version 34, and with the timeline marker at item 353 of 357. Nobody
 edits these files. To change the device, change the Fusion design and export again.
 
 The export is the input of the radio simulation of the main board: the housing, the display, the
-battery and the mount around the two antennas. It holds no board parts; the boards come from
-KiCad (`hardware/projects/OBC_PCB`, `hardware/projects/USB_Baseboard`).
+battery, the mount and the USB flex around the two antennas. The boards come from KiCad
+(`hardware/projects/OBC_PCB`, `hardware/projects/USB_Baseboard`). Of their parts the export holds
+one: J3, the connector of the USB flex on the main board.
 
 | File | What |
 | --- | --- |
-| `assembly.step` | The whole device, 98 solid bodies, in millimetres. Each solid has the `name` of its entry in `manifest.json`; the components keep the names of the Fusion components. |
+| `assembly.step` | The whole device, 109 solid bodies, in millimetres. Each solid has the `name` of its entry in `manifest.json`; the components keep the names of the Fusion components. |
 | `bodies/` | Each body as a binary STL in millimetres, in the coordinates of the assembly. |
 | `manifest.json` | The source design, the coordinate system, one entry per body, and the groups of bodies that were left out. |
-| `views/` | 14 pictures: six standard views, an overview, two exploded views, two cuts through each antenna, and a map of the free height over the board. Each picture has its caption in the image. |
+| `views/` | 14 pictures: six standard views, an overview, two exploded views, two cuts through the GNSS antenna area, two through the Bluetooth antenna, and a map of the free height over the board. Each picture has its caption in the image. |
 
 ## How the export was made
 
-- The Fusion design was only read. Nothing in it was changed, hidden, shown or saved.
+- The export only read the Fusion design. Nothing in it was changed, hidden, shown or saved.
+- The unsaved changes on top of version 34 are the two boards, placed anew from the KiCad
+  projects, and the USB flex, built anew for the place of J3.
 - A script copied the chosen bodies, in world coordinates, into a new untitled Fusion document.
   That document made `assembly.step` and the pictures of the views, and was closed without
   saving.
@@ -27,7 +30,8 @@ KiCad (`hardware/projects/OBC_PCB`, `hardware/projects/USB_Baseboard`).
   the solid on thin round parts (springs, wires). `volume_mm3` in the manifest is the exact
   volume of the solid.
 - The cut pictures and the height map were drawn from the STL files. The dashed boxes in them are
-  board parts, taken as boxes from the KiCad models that Fusion holds.
+  board parts, taken as boxes from the KiCad models that Fusion holds. The red frame is the
+  Bluetooth antenna or the GNSS antenna area.
 - The state is the one on screen: the four timeline items after the marker (`Sketch2`,
   `Extrude2`, `OBC_Screen` and a screenshot canvas) are rolled back in Fusion and are not in the
   export.
@@ -45,8 +49,8 @@ Millimetres. The axes are the axes of the Fusion design.
 | Board outline | x −21.10 … 21.10, y −33.60 … 33.60. |
 | H1 | (−18.06, −30.70), KiCad (81.94, 130.70). Hole radius 0.90. |
 | H2 | (18.06, −30.70), KiCad (118.06, 130.70). Hole radius 0.90. |
-| Board front face | z = −3.850. This is the KiCad front: the processor, the shield cans, the GNSS module and both antennas. It faces the display. |
-| Board back face | z = −5.354. It faces the battery. |
+| Board front face | z = −3.850. This is the KiCad front: the processor, the shield cans and the Bluetooth antenna. It faces the display. |
+| Board back face | z = −5.354. It faces the battery: the GNSS module, the SD card socket, the switches and J3. |
 | Device | x −27.50 … 27.50, y −38.50 … 38.50, z −21.50 … 2.00. |
 
 The two face heights are the faces of the board body, which is 1.504 mm thick: the laminate
@@ -58,9 +62,10 @@ without the outer copper. The copper adds 0.035 mm on each side. A KiCad STEP of
 
 `manifest.json` gives each body's `shape`:
 
-- **As in Fusion** (68 bodies): both housings, the four buttons and their springs, the housing
+- **As in Fusion** (77 bodies): both housings, the four buttons and their springs, the housing
   gasket, the USB gasket, the display cradle, the display and backlight layers, the flat cables,
-  the battery with its protection board, tape, wires and plug.
+  the battery with its protection board, tape, wires and plug, the USB flex with its stiffener,
+  the 10 bodies of J3, and the body of the main board.
 - **Simple shape** (29 bodies): parts whose Fusion body is a maker's model or a model of unknown
   source. Each is a plain shape of the same outer size in the same place.
   - 8 housing screws and 2 USB board screws (McMaster-Carr models): two cylinders each, head
@@ -74,22 +79,28 @@ without the outer copper. The copper adds 0.035 mm on each side. A KiCad STEP of
     23.8 mm in diameter from z −21.5 to −16.5, cut back where it would enter the bottom housing.
     The two bayonet tabs, which reach a diameter of
     28.2 mm over the lowest 1.5 mm, and two 3.2 mm holes are left out.
-- **Derived** (1 body): `cover_glass_full`. The cover glass in Fusion is a printed test frame
-  with a window of 34.4 × 45.87 mm. The export fills the window: a full pane with the outline of
-  the frame (46.6 × 58.07 mm, corners as in the frame), 1.2 mm thick, at z 0.80 … 2.00. This
-  body does not exist in Fusion.
+- **Derived** (3 bodies):
+  - `cover_glass_full`. The cover glass in Fusion is a printed test frame with a window of
+    34.4 × 45.87 mm. The export fills the window: a full pane with the outline of the frame
+    (46.6 × 58.07 mm, corners as in the frame), 1.2 mm thick, at z 0.80 … 2.00. This body does
+    not exist in Fusion.
+  - `usb_board_bare` and `usb_board_tab`. Fusion holds the USB board as one body. The export
+    cuts it along x = −14.0 into the rectangle of the board and its tab; the two volumes add up
+    to the volume of the Fusion body.
 
 Left out, with the reason (`left_out` in the manifest has the counts):
 
-- Every part, pad and copper body of the two boards. The bare board bodies `main_board_bare` and
-  `usb_board_bare` are in the export as a reference for the position only.
+- Every part, pad and copper body of the two boards, except J3. The board bodies
+  `main_board_bare`, `usb_board_bare` and `usb_board_tab` are in the export as a reference for
+  the position only.
 - The two mould tools of the gasket (`RealMoldBotton`, `RealMoldTop`).
 - Old, hidden stand-ins: the display block `LS02187` with its connector, the board block `PCB`,
   the USB board block `USB_PCB` and a second copy of the USB socket.
+- A hidden study component with candidate routes of the USB flex and two assembly steps.
 
-Bodies that are hidden in Fusion but belong to the device are in the export, and the manifest
-marks them (`visible_in_fusion: false`): the housing gasket, the 8 housing screws, the 10
-inserts and the mount.
+`visible_in_fusion` is the state of the eye icon of a body when the export ran. The housing and
+the display were hidden on screen then, so 61 bodies carry `false`. The field says nothing
+about the device.
 
 **Materials.** No body has a material in Fusion: all carry the default of a new body ("Steel").
 So `material` is `unknown` for every body. `fusion_appearance` is the look that the designer
@@ -97,24 +108,47 @@ set, a hint only. `class` is read from the name, the role and the appearance of 
 
 ## The boards in Fusion and in KiCad
 
-Fusion holds a STEP of each board. Both were compared with a fresh export of the KiCad boards
-of this repository at the commit that added this folder (KiCad 10.0.4).
+Fusion holds a STEP of each board. Both are exports of the KiCad boards of this repository at
+the commit that added this export (KiCad 10.0.4, `kicad-cli pcb export step --subst-models`).
 
-- **Main board:** the same. The board body has the same volume (3200.12 mm³: outline, holes and
-  slots), and all 150 parts are in the same place within 0.011 mm. One difference: the box of
-  the display connector J1 (503566-2102) differs by 0.15 mm in y, because Fusion holds another
-  model of it. The Fusion copy also has bodies for copper, pads, vias, mask and silk.
-- **USB board:** the same. Board 24.0 × 8.75 × 1.11 mm at x −14.0 … 10.0, y −33.70 … −24.95,
-  z −11.60 … −10.49; its four parts are in place within 0.005 mm.
+- **Main board.** The board body has a volume of 3227.00 mm³ (outline, holes and slots). All 150
+  parts of the STEP are in the place of their Fusion bodies. One box differs: the display
+  connector J1 (503566-2102) by 0.15 mm in y, because Fusion holds another model of it. The
+  Fusion copy also has bodies for copper, pads, vias, mask and silk.
+- **USB board.** A rectangle of 24.0 × 8.75 mm at x −14.0 … 10.0, y −33.70 … −24.95, with a tab
+  at its −x end: x −18.1 … −14.0, y −27.70 … −24.95. Thickness 1.11 mm, z −11.60 … −10.49. The
+  tab lies under the lower left corner of the main board and has the lands of the USB flex on
+  its upper face.
 - KiCad has a keep-out "H2 metal screw head" at H2. Fusion has no screw and no insert at H1 or
   H2. Under each hole the bottom housing has a boss 6 mm in diameter with a 3.2 mm hole, from
   z −9.4 to −5.4.
 
-The board body has these openings besides H1 and H2: four slots 1.6 mm wide for the legs of the
-display cradle (near x ±12.5, y −14 and x ±12, y 23), a slot for the backlight tail (x −10.2 …
-−5.8, y −19.0 … −16.6), a slot for the display cable (x −4.8 … 3.8, y −20.85 … −18.05), three
-holes of the programming connector, and a notch in the edge at each of the 8 housing screws
-(x ±12, y ±34.5 and x ±22, y ±20.5).
+The outline of the main board is not a rectangle. It has its full width of 42.2 mm only near
+its four corners. Between y −23 and y 23 it is about 35 mm wide and passes inside the housing
+screws at x ±22, y ±20.5; between y −11 and y 11 it is about 29 mm wide, for the buttons. At
+each housing screw at x ±12, y ±34.5 the edge has a notch. The openings besides H1 and H2: four
+slots of 4.2 × 1.6 mm for the legs of the display cradle (at x ±12.5, y −14 and x ±12, y 23), a
+slot for the backlight tail (x −10.2 … −5.8, y −19.0 … −16.6), a slot for the display cable
+(x −4.8 … 3.8, y −20.85 … −18.05) and three holes of the programming connector.
+
+## The USB flex and J3
+
+The USB board and the main board are joined by a flat cable with four wires: ground, D−, D+
+and VBUS.
+
+- **J3** (Hirose FH34SRJ-6S-0.5SH, a drawing model) is on the back face of the main board in
+  the lower left corner and opens to −y. Housing: x −17.81 … −12.81, y −25.69 … −22.79,
+  z −6.44 … −5.48. Actuator: up to y −21.89. Six contacts 0.5 mm apart, x −16.56 … −14.06; pad 1
+  is the one at −x. Pads 1 and 2 are ground, 3 is D−, 4 is D+, 5 and 6 are VBUS. Two hold-downs
+  at x −17.56 and x −13.06 are soldered to ground.
+- **The flex** (`usb_flex`) is 3.5 mm wide (x −17.06 … −13.56; 3.8 mm at its lands) and 0.11 mm
+  thick. It is soldered to the tab of the USB board at z −10.49, rises in an S fold between
+  y −27.95 and y −22.63, and its tail goes into J3 from −y at z −5.80. The stiffener of the tail
+  (`usb_flex_stiffener`, 0.19 mm) is on the −z face, y −25.91 … −23.39. The shape of the fold is
+  a calculation from the outline of `hardware/projects/USB_Flex`, not a measured part.
+- **Room around it.** Battery pouch 3.21 mm, the two battery wires 9.0 mm and more, J3 to the
+  bottom housing 0.67 mm. The flex passes the Kapton tape of the battery at 0.03 mm, and its
+  lower bend touches the bottom housing (an overlap of 0.004 mm³).
 
 ## The display, layer by layer
 
@@ -149,25 +183,43 @@ Distances are between boxes, in millimetres. A board part is a box from its KiCa
 "Covers" is the share of the antenna's area that a body overlaps, seen from above, counted on a
 grid: good to a few percent.
 
-### GNSS antenna ANT1
+### The GNSS antenna area
 
-Taoglas GGBLA.125.A on the front face, lower right: box x 8.50 … 18.50, y −28.10 … −24.90,
-z −3.76 … −2.26. The KiCad zone "GNSS RF reservation" is x 5.0 … 20.3, y −27.95 … −18.0.
+The board has no GNSS antenna yet: no part and no copper. The KiCad rule area "Design 2 GNSS
+antenna area (study)" keeps the lower end of the board for it: x −21.5 … 21.5, y −34.5 … −18.5,
+which on the board is everything below y −18.5. The numbers below are for this area on the
+front face. The GNSS module U1 (MAX-F11N, a provisional envelope) is on the back face at
+x −9.75 … −0.05, y −1.55 … 8.55, down to z −7.90.
 
-| Direction | Nearest metal | Distance |
-| --- | --- | --- |
-| +x | None. | |
-| −x | U1, the GNSS module (its can) | 4.75 |
-| +y | A button retaining ring | 14.07 |
-| −y | `housing_screw3` | 4.90 |
-| +z | None. | |
-| −z | `usb_board_screw1` | 5.04 |
-| Any | `housing_screw2` 3.52, `threaded_insert2` 3.87, the shell of the USB socket on the USB board 4.02 | |
+Board parts inside the area: C27, C31, C32 and L7 on the front face; J3, L101 and L102 on the
+back face.
 
-- Above: air for 2.26 mm, then the top housing, 2.00 mm of plastic (z 0.00 … 2.00) over the
-  whole antenna. The display covers 0 % of it; the cover glass does not reach it.
-- Below: the board, then the bottom housing under the whole antenna. The USB board covers 11 %
-  of it, `usb_board_screw1` 7 %, `threaded_insert9` 3 %. The battery covers 0 %.
+| Where | Body | Covers | Thickness |
+| --- | --- | --- | --- |
+| Above | Top housing (plastic) | 100 % | 0.5 … 5.8 |
+| Above | Cover glass | 23 % | 1.20 |
+| Above | Housing gasket | 4 % | up to 0.5 |
+| Above | Display cable | 2 % | 0.10 |
+| Below | Bottom housing (plastic) | 100 % | 1.4 and more |
+| Below | Kapton tape of the battery | 27 % | |
+| Below | USB board with its tab | 27 % | 1.11 |
+| Below | Protection board of the battery | 17 % | 0.80 |
+| Below | Battery pouch (it ends at y −19.84) | 4 % | |
+| Below | USB flex | 3 % | |
+| Below | J3 | 2 % | |
+
+No layer of the display reaches the area: the TFT glass ends at y −18.73. The cover glass
+ends at y −22.27.
+
+Metal inside the outline of the area, seen from above:
+
+- Four housing screws with their inserts at its edges: at x ±12, y −34.5 and at x ±22, y −20.5.
+- The two USB board screws with their inserts at (±8, −26.95), z −14.4 … −8.8.
+- The metal of the battery's protection board and the two cell tabs: y −23.7 … −18.8,
+  z −11.4 … −11.1.
+- The contacts and hold-downs of J3, and the wires of the USB flex.
+- On the USB board, from KiCad: the shell of the USB socket, x ±5.0, y −33.70 … −25.94,
+  z −10.95 … −5.74.
 
 ### Bluetooth antenna AE2
 
@@ -180,7 +232,7 @@ it; that zone is named "provisional enclosure fit" and reaches 2.4 mm past the b
 | ±x, +y, +z | None in a straight line. | |
 | −y | SH1, the upper shield can (z up to −1.61) | 0.35 |
 | −z | The battery pouch (aluminium laminate) | 5.08 below the copper, under 73 % of it |
-| Any | J2, the SD card socket on the back face 2.56; `housing_screw8` 3.53; `housing_screw7` 3.80; `threaded_insert4` 3.87; `threaded_insert5` 4.14 | |
+| Any | J2, the SD card socket on the back face 2.55; `housing_screw8` 3.53; `housing_screw7` 3.80; `threaded_insert4` 3.87; `threaded_insert5` 4.14 | |
 
 Above the copper, from the board up:
 
@@ -205,13 +257,15 @@ EEMB LP453048 with a protection board, modelled by the designer.
   z −13.83 … −8.93. The gap from the back face of the board to the pouch is 3.57 mm.
 - Protection board at the −y end: x ±15.0, y −24.0 … −20.4, z −12.15 … −11.35, with the two
   cell tabs (aluminium and nickel by their names), and Kapton tape around that end.
-- Two wires (AWG28, outer diameter 0.63, "lead length provisional") go from the pads of the
-  protection board along the −x side (x −14.3 … −4.0, y −23.0 … 0.9, z −9.76 … −5.92) to the
-  plug at J4 on the back face (plug x −4.0 … −0.2, y ±1.3). The plug is a drawing model.
+- Two wires (AWG28, outer diameter 0.63, "lead length provisional") go from the protection
+  board in a loop over the +x half of the board to the plug at J4 on the back face. Black
+  (ground): x −4.52 … 13.32, y −22.79 … −3.18. Red: x −3.52 … 12.32, y −22.79 … −4.18. Both
+  z −9.93 … −5.92.
+- The plug at J4 (a drawing model): x 5.95 … 8.55, y −16.9 … −13.1, z −6.84 … −5.64.
 
 ## Metal parts
 
-In the export (`class: metal`, 48 bodies):
+In the export (`class: metal`, 56 bodies):
 
 | Part | Count | Where |
 | --- | --- | --- |
@@ -223,16 +277,16 @@ In the export (`class: metal`, 48 bodies):
 | Button retaining rings | 4 | x ±16.88 … ±17.48, 5.9 mm in diameter |
 | Battery: cell tabs, solder tabs, pads and leads of the protection board | 18 | y −23.7 … −18.8, z −11.4 … −11.1 |
 | Contacts of the battery plug | 2 | At J4 |
+| J3: six contacts and two hold-downs | 8 | x −17.76 … −12.86, y −25.59 … −22.41, z −6.29 … −5.44 |
 
 Conductors of another class: the battery pouch (`battery`); the two battery wires, the USB
 flex, the display cable and the backlight tail (`cable`); the copper of the three boards
 (`board`).
 
 On the boards, so not in the export, from the KiCad models: the two shield cans SH1 and SH2
-(each 16.9 × 16.9, z −3.76 … −1.61, at y 8.75 … 25.65 and y −12.45 … 4.45); the GNSS module U1
-(x −6.35 … 3.75, y −32.2 … −22.5, up to z −1.30); on the back face the SD socket J2, the buzzer
-BZ1, the four switches and the connectors; on the USB board the shell of the USB socket
-(x ±5.0, y −33.70 … −25.94, z −10.95 … −5.74).
+(each 16.9 × 16.9, z −3.76 … −1.61, at y 8.75 … 25.65 and y −12.45 … 4.45); on the back face the
+GNSS module U1, the SD socket J2, the buzzer BZ1, the four switches and the connectors; on the
+USB board the shell of the USB socket.
 
 The mount has no metal in Fusion, and no screws hold it.
 
@@ -262,19 +316,19 @@ Free height over the board, on a 1 mm grid, to the first body of the export
 
 | Face | First body | Share of the board | Free height |
 | --- | --- | --- | --- |
-| Front | Backlight reflector (assumed) | 65 % | 2.70 |
-| Front | Top housing | 24 % | 0.45 … 4.15, median 3.85 |
+| Front | Backlight reflector (assumed) | 64 % | 2.70 |
+| Front | Top housing | 27 % | 0.45 … 4.15, median 3.85 |
 | Front | Display cradle | 6 % | 0.05 … 2.39 |
-| Front | USB flex, at its connector J3 | 2 % | 0.44 |
 | Back | Battery pouch | 56 % | 3.57 |
 | Back | Bottom housing | 17 % | 0.05 … 8.15, median 6.65 |
 | Back | Kapton tape of the battery | 10 % | 3.54 … 5.60 |
-| Back | USB board | 6.5 % | 5.13 |
+| Back | USB board | 7 % | 5.13 |
 | Back | Display cable, backlight tail, battery plug, at their connectors | 6 % | 0.10 … 0.40 |
+| Back | J3 and the tail of the USB flex | 1 % | 0.09 … 0.75 |
 
 Tightest board parts: the shield cans, 0.46 under the backlight reflector; U4, 0.50 under the
-cradle; SW2, 0.43 to a battery wire. The GNSS module U1 has 1.60 to the top housing, the
-GNSS antenna 2.26. On the back face the buzzer has 1.39 and the SD socket 1.56 to the battery.
+cradle. On the back face the GNSS module U1 has 1.02, the buzzer 1.39 and the SD socket 1.56 to
+the battery; SW4 has 1.12 to a battery wire.
 
 ## Open points: every guess and gap
 
@@ -287,30 +341,35 @@ Guesses made for the export:
 3. The bore of the simple inserts (1.6 mm) and the closed shape of the retaining rings.
 4. The export takes the unsaved state on screen, not a clean saved version. Saving the design
    as a new version and exporting again would tie the folder to one version.
+5. The folded shape of the USB flex is a calculation, see above.
 
 Gaps in the Fusion design that a simulation must know:
 
-5. No material is set on any body.
-6. The display has no metal and its backlight is assumed. The real module may have a metal
+6. No material is set on any body.
+7. The display has no metal and its backlight is assumed. The real module may have a metal
    frame or a reflector foil; a drawing of the backlight would settle it.
-7. The mount is version 1 of an imported model, hidden, with no screws and no metal. A bike
+8. The mount is version 1 of an imported model, hidden, with no screws and no metal. A bike
    mount and a handlebar are not modelled.
-8. No screws at H1 and H2, although the bottom housing has bosses there and KiCad reserves a
+9. No screws at H1 and H2, although the bottom housing has bosses there and KiCad reserves a
    metal screw head at H2.
-9. The battery wires are provisional in length and route.
-10. The battery plug, the USB flex connector and the display cable are drawing models or have an
-    assumed thickness.
-11. The antenna keep-out of the Bluetooth antenna is named provisional in KiCad.
+10. The battery wires are provisional in length and route.
+11. The battery plug, J3 and the display cable are drawing models or have an assumed thickness.
+12. The GNSS antenna is not in KiCad yet, so neither design shows it. The antenna keep-out of
+    the Bluetooth antenna is named provisional in KiCad.
+13. Three items of the Fusion timeline carry a warning: two captured positions of an earlier
+    place of J3, and one pasted copy of the battery plug.
 
 Faults in the model, as found (overlaps of solids):
 
-12. The battery pouch enters the floor of the bottom housing by 0.33 mm (428 mm³, z −13.83 …
+14. The battery pouch enters the floor of the bottom housing by 0.33 mm (428 mm³, z −13.83 …
     −13.50); the Kapton tape by 0.31 mm.
-13. The gasket overlaps the top housing by 229 mm³ and the bottom housing by 9 mm³: it is
+15. The gasket overlaps the top housing by 229 mm³ and the bottom housing by 9 mm³: it is
     modelled uncompressed.
-14. The head of each housing screw enters the bottom housing by 0.5 mm (1.6 mm³ each).
-15. Small overlaps, each under 0.5 mm³: O-rings and springs with the housing and the buttons,
+16. The head of each housing screw enters the bottom housing by 0.5 mm (1.6 mm³ each).
+17. Small overlaps, each under 0.5 mm³: O-rings and springs with the housing and the buttons,
     the retaining rings with the buttons, the gasket with the 8 inserts, the battery tabs with
     the pouch and the protection board, the LED strip with the backlight tail.
-16. The connectors mate as overlapping boxes (plug in J4, flex in J3, display cable in J1); this
-    is the fit, not a fault.
+18. The lower bend of the USB flex touches the bottom housing, and the flex passes the Kapton
+    tape at 0.03 mm.
+19. The connectors mate as overlapping boxes (plug in J4, flex in J3, display cable in J1); this
+    is the fit, not a fault. The black battery wire ends in the housing of its plug.

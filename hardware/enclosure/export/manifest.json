@@ -3,10 +3,10 @@
   "master": "Autodesk Fusion design; this folder is an export and is never edited",
   "design": "The Real Thing",
   "project": "OpenBikeComputer",
-  "version": 32,
+  "version": 34,
   "unsaved_changes_at_export": true,
-  "timeline_items": 334,
-  "timeline_marker": 330,
+  "timeline_items": 357,
+  "timeline_marker": 353,
   "fusion_version": "2707.1.23",
   "data_file_id": "urn:adsk.wipprod:dm.lineage:bh9VQkidS9iZPzVRgmWsRg"
  },
@@ -83,7 +83,7 @@
    "fusion_appearance": "Celadon",
    "class": "plastic",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -25.985,
     -38.416,
@@ -96,7 +96,7 @@
    ],
    "volume_mm3": 23013.449,
    "stl_triangles": 45438,
-   "note": ""
+   "note": "hidden in Fusion"
   },
   {
    "name": "button1",
@@ -107,7 +107,7 @@
    "fusion_appearance": "Forest",
    "class": "plastic",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     16.0,
     1.325,
@@ -120,7 +120,7 @@
    ],
    "volume_mm3": 410.155,
    "stl_triangles": 2658,
-   "note": ""
+   "note": "hidden in Fusion"
   },
   {
    "name": "button1_o_ring",
@@ -131,7 +131,7 @@
    "fusion_appearance": "Rubber - Soft",
    "class": "other",
    "shape": "simple shape",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     19.25,
     5.625,
@@ -144,7 +144,7 @@
    ],
    "volume_mm3": 8.636,
    "stl_triangles": 2218,
-   "note": "simple shape: a torus of the same sizes; the Fusion body is a McMaster-Carr model and is not copied"
+   "note": "simple shape: a torus of the same sizes; the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion"
   },
   {
    "name": "button1_retaining_ring",
@@ -155,7 +155,7 @@
    "fusion_appearance": "Steel - Satin",
    "class": "metal",
    "shape": "simple shape",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     16.88,
     4.925,
@@ -168,7 +168,7 @@
    ],
    "volume_mm3": 12.711,
    "stl_triangles": 308,
-   "note": "simple shape: a closed flat ring of the outer sizes (5.90 mm outer, 2.30 mm inner diameter), cut to the box of the real part; the real part is an open clip; the Fusion body is a McMaster-Carr model and is not copied; the closed ring enters the button shaft by 0.5 mm3; the real open clip sits in a groove"
+   "note": "simple shape: a closed flat ring of the outer sizes (5.90 mm outer, 2.30 mm inner diameter), cut to the box of the real part; the real part is an open clip; the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion; the closed ring enters the button shaft by 0.5 mm3; the real open clip sits in a groove"
   },
   {
    "name": "button1_spring",
@@ -179,7 +179,7 @@
    "fusion_appearance": "Steel - Satin",
    "class": "metal",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     20.75,
     4.875,
@@ -192,7 +192,7 @@
    ],
    "volume_mm3": 16.963,
    "stl_triangles": 9242,
-   "note": "class metal from the appearance (Steel - Satin)"
+   "note": "hidden in Fusion; class metal from the appearance (Steel - Satin)"
   },
   {
    "name": "button2",
@@ -203,7 +203,7 @@
    "fusion_appearance": "Forest",
    "class": "plastic",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     16.0,
     -14.425,
@@ -216,7 +216,7 @@
    ],
    "volume_mm3": 410.155,
    "stl_triangles": 2658,
-   "note": ""
+   "note": "hidden in Fusion"
   },
   {
    "name": "button2_o_ring",
@@ -227,7 +227,7 @@
    "fusion_appearance": "Rubber - Soft",
    "class": "other",
    "shape": "simple shape",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     19.25,
     -10.125,
@@ -240,7 +240,7 @@
    ],
    "volume_mm3": 8.636,
    "stl_triangles": 2218,
-   "note": "simple shape: a torus of the same sizes; the Fusion body is a McMaster-Carr model and is not copied"
+   "note": "simple shape: a torus of the same sizes; the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion"
   },
   {
    "name": "button2_retaining_ring",
@@ -251,7 +251,7 @@
    "fusion_appearance": "Steel - Satin",
    "class": "metal",
    "shape": "simple shape",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     16.88,
     -10.825,
@@ -264,7 +264,7 @@
    ],
    "volume_mm3": 12.711,
    "stl_triangles": 308,
-   "note": "simple shape: a closed flat ring of the outer sizes (5.90 mm outer, 2.30 mm inner diameter), cut to the box of the real part; the real part is an open clip; the Fusion body is a McMaster-Carr model and is not copied; the closed ring enters the button shaft by 0.5 mm3; the real open clip sits in a groove"
+   "note": "simple shape: a closed flat ring of the outer sizes (5.90 mm outer, 2.30 mm inner diameter), cut to the box of the real part; the real part is an open clip; the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion; the closed ring enters the button shaft by 0.5 mm3; the real open clip sits in a groove"
   },
   {
    "name": "button2_spring",
@@ -275,7 +275,7 @@
    "fusion_appearance": "Steel - Satin",
    "class": "metal",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     20.75,
     -10.875,
@@ -288,7 +288,7 @@
    ],
    "volume_mm3": 16.963,
    "stl_triangles": 9242,
-   "note": "class metal from the appearance (Steel - Satin)"
+   "note": "hidden in Fusion; class metal from the appearance (Steel - Satin)"
   },
   {
    "name": "button3",
@@ -299,7 +299,7 @@
    "fusion_appearance": "Forest",
    "class": "plastic",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -27.5,
     1.325,
@@ -312,7 +312,7 @@
    ],
    "volume_mm3": 410.155,
    "stl_triangles": 2658,
-   "note": ""
+   "note": "hidden in Fusion"
   },
   {
    "name": "button3_o_ring",
@@ -323,7 +323,7 @@
    "fusion_appearance": "Rubber - Soft",
    "class": "other",
    "shape": "simple shape",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -20.25,
     5.625,
@@ -336,7 +336,7 @@
    ],
    "volume_mm3": 8.636,
    "stl_triangles": 2218,
-   "note": "simple shape: a torus of the same sizes; the Fusion body is a McMaster-Carr model and is not copied"
+   "note": "simple shape: a torus of the same sizes; the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion"
   },
   {
    "name": "button3_retaining_ring",
@@ -347,7 +347,7 @@
    "fusion_appearance": "Steel - Satin",
    "class": "metal",
    "shape": "simple shape",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -17.48,
     4.925,
@@ -360,7 +360,7 @@
    ],
    "volume_mm3": 12.711,
    "stl_triangles": 308,
-   "note": "simple shape: a closed flat ring of the outer sizes (5.90 mm outer, 2.30 mm inner diameter), cut to the box of the real part; the real part is an open clip; the Fusion body is a McMaster-Carr model and is not copied; the closed ring enters the button shaft by 0.5 mm3; the real open clip sits in a groove"
+   "note": "simple shape: a closed flat ring of the outer sizes (5.90 mm outer, 2.30 mm inner diameter), cut to the box of the real part; the real part is an open clip; the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion; the closed ring enters the button shaft by 0.5 mm3; the real open clip sits in a groove"
   },
   {
    "name": "button3_spring",
@@ -371,7 +371,7 @@
    "fusion_appearance": "Steel - Satin",
    "class": "metal",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -26.25,
     4.875,
@@ -384,7 +384,7 @@
    ],
    "volume_mm3": 16.963,
    "stl_triangles": 9242,
-   "note": "class metal from the appearance (Steel - Satin)"
+   "note": "hidden in Fusion; class metal from the appearance (Steel - Satin)"
   },
   {
    "name": "button4",
@@ -395,7 +395,7 @@
    "fusion_appearance": "Forest",
    "class": "plastic",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -27.5,
     -14.425,
@@ -408,7 +408,7 @@
    ],
    "volume_mm3": 410.155,
    "stl_triangles": 2658,
-   "note": ""
+   "note": "hidden in Fusion"
   },
   {
    "name": "button4_o_ring",
@@ -419,7 +419,7 @@
    "fusion_appearance": "Rubber - Soft",
    "class": "other",
    "shape": "simple shape",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -20.25,
     -10.125,
@@ -432,7 +432,7 @@
    ],
    "volume_mm3": 8.636,
    "stl_triangles": 2218,
-   "note": "simple shape: a torus of the same sizes; the Fusion body is a McMaster-Carr model and is not copied"
+   "note": "simple shape: a torus of the same sizes; the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion"
   },
   {
    "name": "button4_retaining_ring",
@@ -443,7 +443,7 @@
    "fusion_appearance": "Steel - Satin",
    "class": "metal",
    "shape": "simple shape",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -17.48,
     -10.825,
@@ -456,7 +456,7 @@
    ],
    "volume_mm3": 12.711,
    "stl_triangles": 308,
-   "note": "simple shape: a closed flat ring of the outer sizes (5.90 mm outer, 2.30 mm inner diameter), cut to the box of the real part; the real part is an open clip; the Fusion body is a McMaster-Carr model and is not copied; the closed ring enters the button shaft by 0.5 mm3; the real open clip sits in a groove"
+   "note": "simple shape: a closed flat ring of the outer sizes (5.90 mm outer, 2.30 mm inner diameter), cut to the box of the real part; the real part is an open clip; the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion; the closed ring enters the button shaft by 0.5 mm3; the real open clip sits in a groove"
   },
   {
    "name": "button4_spring",
@@ -467,7 +467,7 @@
    "fusion_appearance": "Steel - Satin",
    "class": "metal",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -26.25,
     -10.875,
@@ -480,7 +480,7 @@
    ],
    "volume_mm3": 16.963,
    "stl_triangles": 9242,
-   "note": "class metal from the appearance (Steel - Satin)"
+   "note": "hidden in Fusion; class metal from the appearance (Steel - Satin)"
   },
   {
    "name": "threaded_insert9",
@@ -563,7 +563,7 @@
    "fusion_appearance": "Forest",
    "class": "plastic",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -26.0,
     -38.5,
@@ -576,7 +576,7 @@
    ],
    "volume_mm3": 5609.723,
    "stl_triangles": 21830,
-   "note": ""
+   "note": "hidden in Fusion"
   },
   {
    "name": "threaded_insert1",
@@ -971,7 +971,7 @@
    "fusion_appearance": "Plastic - Glossy (Black)",
    "class": "glass",
    "shape": "derived from the Fusion body",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -23.3,
     -22.267,
@@ -984,7 +984,7 @@
    ],
    "volume_mm3": 3206.204,
    "stl_triangles": 524,
-   "note": "not in the Fusion model: the body in Fusion is a printed test frame with a 34.4 x 45.87 mm window; this body is that frame with the window filled (same outline, same 1.2 mm thickness, same place); class glass is the intent of the part; the Fusion appearance is black glossy plastic, which is the printed test frame"
+   "note": "not in the Fusion model: the body in Fusion is a printed test frame with a 34.4 x 45.87 mm window; this body is that frame with the window filled (same outline, same 1.2 mm thickness, same place); hidden in Fusion; class glass is the intent of the part; the Fusion appearance is black glossy plastic, which is the printed test frame"
   },
   {
    "name": "battery_cell_pouch_body",
@@ -1659,12 +1659,252 @@
    "note": "simple shape: two cylinders of the outer sizes (head 3.00 mm diameter, shank 1.60 mm diameter); the Fusion body is a McMaster-Carr model and is not copied"
   },
   {
+   "name": "j3_housing",
+   "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > FH34SRJ-6S-0.5SH_drawing_model (1):1 > Hirose_FH34SRJ_6S_0p5SH (1):1 > Grey_LCP_housing (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/j3_housing.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(164,170,173)",
+   "class": "plastic",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -17.81,
+    -25.69,
+    -6.439
+   ],
+   "max": [
+    -12.81,
+    -22.79,
+    -5.479
+   ],
+   "volume_mm3": 8.236,
+   "stl_triangles": 464,
+   "note": "a part of the main board, from its KiCad STEP: the connector of the USB flex, on the back face"
+  },
+  {
+   "name": "j3_actuator",
+   "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > FH34SRJ-6S-0.5SH_drawing_model (1):1 > Hirose_FH34SRJ_6S_0p5SH (1):1 > Black_actuator (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/j3_actuator.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(28,29,31)",
+   "class": "plastic",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -17.5,
+    -23.815,
+    -6.439
+   ],
+   "max": [
+    -13.12,
+    -21.89,
+    -6.109
+   ],
+   "volume_mm3": 2.099,
+   "stl_triangles": 288,
+   "note": "a part of the main board, from its KiCad STEP: the connector of the USB flex, on the back face"
+  },
+  {
+   "name": "j3_contact_pad6",
+   "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > FH34SRJ-6S-0.5SH_drawing_model (1):1 > Hirose_FH34SRJ_6S_0p5SH (1):1 > Gold_contact_01 (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/j3_contact_pad6.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -14.135,
+    -25.26,
+    -6.279
+   ],
+   "max": [
+    -13.985,
+    -22.41,
+    -5.439
+   ],
+   "volume_mm3": 0.062,
+   "stl_triangles": 108,
+   "note": "pad 6 of the KiCad footprint (VBUS); the pads count from -x; a part of the main board, from its KiCad STEP: the connector of the USB flex, on the back face"
+  },
+  {
+   "name": "j3_contact_pad5",
+   "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > FH34SRJ-6S-0.5SH_drawing_model (1):1 > Hirose_FH34SRJ_6S_0p5SH (1):1 > Gold_contact_02 (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/j3_contact_pad5.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -14.635,
+    -25.26,
+    -6.279
+   ],
+   "max": [
+    -14.485,
+    -22.41,
+    -5.439
+   ],
+   "volume_mm3": 0.062,
+   "stl_triangles": 108,
+   "note": "pad 5 of the KiCad footprint (VBUS); the pads count from -x; a part of the main board, from its KiCad STEP: the connector of the USB flex, on the back face"
+  },
+  {
+   "name": "j3_contact_pad4",
+   "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > FH34SRJ-6S-0.5SH_drawing_model (1):1 > Hirose_FH34SRJ_6S_0p5SH (1):1 > Gold_contact_03 (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/j3_contact_pad4.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -15.135,
+    -25.26,
+    -6.279
+   ],
+   "max": [
+    -14.985,
+    -22.41,
+    -5.439
+   ],
+   "volume_mm3": 0.062,
+   "stl_triangles": 108,
+   "note": "pad 4 of the KiCad footprint (D+); the pads count from -x; a part of the main board, from its KiCad STEP: the connector of the USB flex, on the back face"
+  },
+  {
+   "name": "j3_contact_pad3",
+   "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > FH34SRJ-6S-0.5SH_drawing_model (1):1 > Hirose_FH34SRJ_6S_0p5SH (1):1 > Gold_contact_04 (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/j3_contact_pad3.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -15.635,
+    -25.26,
+    -6.279
+   ],
+   "max": [
+    -15.485,
+    -22.41,
+    -5.439
+   ],
+   "volume_mm3": 0.062,
+   "stl_triangles": 108,
+   "note": "pad 3 of the KiCad footprint (D-); the pads count from -x; a part of the main board, from its KiCad STEP: the connector of the USB flex, on the back face"
+  },
+  {
+   "name": "j3_contact_pad2",
+   "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > FH34SRJ-6S-0.5SH_drawing_model (1):1 > Hirose_FH34SRJ_6S_0p5SH (1):1 > Gold_contact_05 (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/j3_contact_pad2.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -16.135,
+    -25.26,
+    -6.279
+   ],
+   "max": [
+    -15.985,
+    -22.41,
+    -5.439
+   ],
+   "volume_mm3": 0.062,
+   "stl_triangles": 108,
+   "note": "pad 2 of the KiCad footprint (GND); the pads count from -x; a part of the main board, from its KiCad STEP: the connector of the USB flex, on the back face"
+  },
+  {
+   "name": "j3_contact_pad1",
+   "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > FH34SRJ-6S-0.5SH_drawing_model (1):1 > Hirose_FH34SRJ_6S_0p5SH (1):1 > Gold_contact_06 (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/j3_contact_pad1.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -16.635,
+    -25.26,
+    -6.279
+   ],
+   "max": [
+    -16.485,
+    -22.41,
+    -5.439
+   ],
+   "volume_mm3": 0.062,
+   "stl_triangles": 108,
+   "note": "pad 1 of the KiCad footprint (GND); the pads count from -x; a part of the main board, from its KiCad STEP: the connector of the USB flex, on the back face"
+  },
+  {
+   "name": "j3_hold_down_2",
+   "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > FH34SRJ-6S-0.5SH_drawing_model (1):1 > Hirose_FH34SRJ_6S_0p5SH (1):1 > Tin_hold_down_1 (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/j3_hold_down_2.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -13.26,
+    -25.59,
+    -6.289
+   ],
+   "max": [
+    -12.86,
+    -24.79,
+    -5.439
+   ],
+   "volume_mm3": 0.206,
+   "stl_triangles": 36,
+   "note": "soldered to ground; a part of the main board, from its KiCad STEP: the connector of the USB flex, on the back face"
+  },
+  {
+   "name": "j3_hold_down_1",
+   "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > FH34SRJ-6S-0.5SH_drawing_model (1):1 > Hirose_FH34SRJ_6S_0p5SH (1):1 > Tin_hold_down_2 (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/j3_hold_down_1.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -17.76,
+    -25.59,
+    -6.289
+   ],
+   "max": [
+    -17.36,
+    -24.79,
+    -5.439
+   ],
+   "volume_mm3": 0.206,
+   "stl_triangles": 36,
+   "note": "soldered to ground; a part of the main board, from its KiCad STEP: the connector of the USB flex, on the back face"
+  },
+  {
    "name": "main_board_bare",
    "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > OBC_PCB_PCB (1):1",
    "fusion_body": "Body1",
    "file": "bodies/main_board_bare.stl",
    "material": "unknown",
-   "fusion_appearance": "Opaque(173,179,147)",
+   "fusion_appearance": "Opaque(71,111,94)",
    "class": "board",
    "shape": "as in Fusion",
    "visible_in_fusion": true,
@@ -1678,8 +1918,8 @@
     33.6,
     -3.85
    ],
-   "volume_mm3": 3200.122,
-   "stl_triangles": 2916,
+   "volume_mm3": 3227.001,
+   "stl_triangles": 2932,
    "note": "reference only: the bare board body from the KiCad STEP that is placed in Fusion; take the board and every part on it from the KiCad project hardware/projects/OBC_PCB; the copper is not in this body: the faces are the faces of the laminate without the outer copper"
   },
   {
@@ -1691,7 +1931,7 @@
    "fusion_appearance": "Opaque(232,125,38)",
    "class": "plastic",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -18.3,
     -18.8,
@@ -1704,7 +1944,7 @@
    ],
    "volume_mm3": 543.055,
    "stl_triangles": 1052,
-   "note": "class is a guess from the role of the part: a printed or moulded cradle"
+   "note": "hidden in Fusion; class is a guess from the role of the part: a printed or moulded cradle"
   },
   {
    "name": "backlight_reflector_assumed",
@@ -1715,7 +1955,7 @@
    "fusion_appearance": "Opaque(219,222,224)",
    "class": "display",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -16.9,
     -16.833,
@@ -1728,7 +1968,7 @@
    ],
    "volume_mm3": 123.708,
    "stl_triangles": 12,
-   "note": "marked ASSUMED in Fusion"
+   "note": "marked ASSUMED in Fusion; hidden in Fusion"
   },
   {
    "name": "backlight_lightguide_assumed",
@@ -1739,7 +1979,7 @@
    "fusion_appearance": "Opaque(176,214,235)",
    "class": "display",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -16.9,
     -16.833,
@@ -1752,7 +1992,7 @@
    ],
    "volume_mm3": 420.607,
    "stl_triangles": 12,
-   "note": "marked ASSUMED in Fusion"
+   "note": "marked ASSUMED in Fusion; hidden in Fusion"
   },
   {
    "name": "backlight_diffuser_assumed",
@@ -1763,7 +2003,7 @@
    "fusion_appearance": "Opaque(245,245,227)",
    "class": "display",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -16.9,
     -16.833,
@@ -1776,7 +2016,7 @@
    ],
    "volume_mm3": 139.172,
    "stl_triangles": 12,
-   "note": "marked ASSUMED in Fusion"
+   "note": "marked ASSUMED in Fusion; hidden in Fusion"
   },
   {
    "name": "backlight_led_strip_assumed",
@@ -1787,7 +2027,7 @@
    "fusion_appearance": "Opaque(209,133,41)",
    "class": "display",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -16.9,
     -17.933,
@@ -1800,7 +2040,7 @@
    ],
    "volume_mm3": 3.718,
    "stl_triangles": 12,
-   "note": "marked ASSUMED in Fusion"
+   "note": "marked ASSUMED in Fusion; hidden in Fusion"
   },
   {
    "name": "backlight_4_leds_illustrative_1",
@@ -1811,7 +2051,7 @@
    "fusion_appearance": "Opaque(209,133,41)",
    "class": "display",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -12.9,
     -17.783,
@@ -1824,7 +2064,7 @@
    ],
    "volume_mm3": 0.676,
    "stl_triangles": 12,
-   "note": "marked ILLUSTRATIVE in Fusion"
+   "note": "marked ILLUSTRATIVE in Fusion; hidden in Fusion"
   },
   {
    "name": "backlight_4_leds_illustrative_2",
@@ -1835,7 +2075,7 @@
    "fusion_appearance": "Opaque(209,133,41)",
    "class": "display",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -4.9,
     -17.783,
@@ -1848,7 +2088,7 @@
    ],
    "volume_mm3": 0.676,
    "stl_triangles": 12,
-   "note": "marked ILLUSTRATIVE in Fusion"
+   "note": "marked ILLUSTRATIVE in Fusion; hidden in Fusion"
   },
   {
    "name": "backlight_4_leds_illustrative_3",
@@ -1859,7 +2099,7 @@
    "fusion_appearance": "Opaque(209,133,41)",
    "class": "display",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     3.1,
     -17.783,
@@ -1872,7 +2112,7 @@
    ],
    "volume_mm3": 0.676,
    "stl_triangles": 12,
-   "note": "marked ILLUSTRATIVE in Fusion"
+   "note": "marked ILLUSTRATIVE in Fusion; hidden in Fusion"
   },
   {
    "name": "backlight_4_leds_illustrative_4",
@@ -1883,7 +2123,7 @@
    "fusion_appearance": "Opaque(209,133,41)",
    "class": "display",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     11.1,
     -17.783,
@@ -1896,7 +2136,7 @@
    ],
    "volume_mm3": 0.676,
    "stl_triangles": 12,
-   "note": "marked ILLUSTRATIVE in Fusion"
+   "note": "marked ILLUSTRATIVE in Fusion; hidden in Fusion"
   },
   {
    "name": "backlight_flex_tail_provisional_flex_solder",
@@ -1907,7 +2147,7 @@
    "fusion_appearance": "Opaque(209,133,41)",
    "class": "cable",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -9.7,
     -18.849,
@@ -1920,7 +2160,7 @@
    ],
    "volume_mm3": 5.799,
    "stl_triangles": 1308,
-   "note": "marked ASSUMED in Fusion; marked PROVISIONAL in Fusion"
+   "note": "marked ASSUMED in Fusion; marked PROVISIONAL in Fusion; hidden in Fusion"
   },
   {
    "name": "backlight_tail_provisional_3_mm_stiffener_solder",
@@ -1931,7 +2171,7 @@
    "fusion_appearance": "Opaque(209,133,41)",
    "class": "cable",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -9.7,
     -9.97,
@@ -1944,7 +2184,7 @@
    ],
    "volume_mm3": 1.02,
    "stl_triangles": 12,
-   "note": "marked ASSUMED in Fusion; marked PROVISIONAL in Fusion"
+   "note": "marked ASSUMED in Fusion; marked PROVISIONAL in Fusion; hidden in Fusion"
   },
   {
    "name": "soft_edge_seats_provisional_1",
@@ -1955,7 +2195,7 @@
    "fusion_appearance": "Opaque(76,79,84)",
    "class": "other",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -17.63,
     -15.0,
@@ -1968,7 +2208,7 @@
    ],
    "volume_mm3": 0.75,
    "stl_triangles": 12,
-   "note": "marked provisional in Fusion"
+   "note": "marked provisional in Fusion; hidden in Fusion"
   },
   {
    "name": "soft_edge_seats_provisional_2",
@@ -1979,7 +2219,7 @@
    "fusion_appearance": "Opaque(76,79,84)",
    "class": "other",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -17.63,
     20.0,
@@ -1992,7 +2232,7 @@
    ],
    "volume_mm3": 0.75,
    "stl_triangles": 12,
-   "note": "marked provisional in Fusion"
+   "note": "marked provisional in Fusion; hidden in Fusion"
   },
   {
    "name": "soft_edge_seats_provisional_3",
@@ -2003,7 +2243,7 @@
    "fusion_appearance": "Opaque(76,79,84)",
    "class": "other",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     17.13,
     -15.0,
@@ -2016,7 +2256,7 @@
    ],
    "volume_mm3": 0.75,
    "stl_triangles": 12,
-   "note": "marked provisional in Fusion"
+   "note": "marked provisional in Fusion; hidden in Fusion"
   },
   {
    "name": "soft_edge_seats_provisional_4",
@@ -2027,7 +2267,7 @@
    "fusion_appearance": "Opaque(76,79,84)",
    "class": "other",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     17.13,
     20.0,
@@ -2040,7 +2280,7 @@
    ],
    "volume_mm3": 0.75,
    "stl_triangles": 12,
-   "note": "marked provisional in Fusion"
+   "note": "marked provisional in Fusion; hidden in Fusion"
   },
   {
    "name": "lcd_tft_glass_35_4_x_48_6_x_0_200",
@@ -2051,7 +2291,7 @@
    "fusion_appearance": "Opaque(173,184,194)",
    "class": "glass",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -17.7,
     -18.733,
@@ -2064,7 +2304,7 @@
    ],
    "volume_mm3": 344.088,
    "stl_triangles": 12,
-   "note": ""
+   "note": "hidden in Fusion"
   },
   {
    "name": "lcd_cf_glass_35_4_x_47_7_x_0_200",
@@ -2075,7 +2315,7 @@
    "fusion_appearance": "Opaque(173,184,194)",
    "class": "glass",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -17.7,
     -17.833,
@@ -2088,7 +2328,7 @@
    ],
    "volume_mm3": 337.716,
    "stl_triangles": 12,
-   "note": ""
+   "note": "hidden in Fusion"
   },
   {
    "name": "lcd_rear_polarizer_34_8_x_45_6_x_0_258",
@@ -2099,7 +2339,7 @@
    "fusion_appearance": "Opaque(38,37,37)",
    "class": "display",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -17.4,
     -16.033,
@@ -2112,7 +2352,7 @@
    ],
    "volume_mm3": 409.415,
    "stl_triangles": 12,
-   "note": ""
+   "note": "hidden in Fusion"
   },
   {
    "name": "lcd_front_polarizer_border_nominal",
@@ -2123,7 +2363,7 @@
    "fusion_appearance": "Opaque(38,37,37)",
    "class": "display",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -17.4,
     -16.033,
@@ -2136,7 +2376,7 @@
    ],
    "volume_mm3": 47.174,
    "stl_triangles": 32,
-   "note": "marked nominal in Fusion"
+   "note": "marked nominal in Fusion; hidden in Fusion"
   },
   {
    "name": "lcd_active_area_32_4_x_43_2_visual",
@@ -2147,7 +2387,7 @@
    "fusion_appearance": "Opaque(173,179,147)",
    "class": "display",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -16.2,
     -14.833,
@@ -2160,7 +2400,7 @@
    ],
    "volume_mm3": 352.719,
    "stl_triangles": 12,
-   "note": "a visual region, not a separate physical layer"
+   "note": "a visual region, not a separate physical layer; hidden in Fusion"
   },
   {
    "name": "lcd_fpc_21_02_developed_0_10_assumed",
@@ -2171,7 +2411,7 @@
    "fusion_appearance": "Opaque(209,133,41)",
    "class": "cable",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -3.95,
     -21.005,
@@ -2184,7 +2424,7 @@
    ],
    "volume_mm3": 13.697,
    "stl_triangles": 1740,
-   "note": ""
+   "note": "hidden in Fusion"
   },
   {
    "name": "lcd_fpc_stiffener_3_50_long_0_20_total",
@@ -2195,7 +2435,7 @@
    "fusion_appearance": "Opaque(235,232,216)",
    "class": "cable",
    "shape": "as in Fusion",
-   "visible_in_fusion": true,
+   "visible_in_fusion": false,
    "min": [
     -3.95,
     -9.274,
@@ -2208,17 +2448,41 @@
    ],
    "volume_mm3": 2.375,
    "stl_triangles": 108,
-   "note": ""
+   "note": "hidden in Fusion"
+  },
+  {
+   "name": "usb_board_tab",
+   "component": "Electronics and display:1 > USB daughterboard - KiCad outline and protection:1 > USB_Baseboard 1:1 > USB_Baseboard_PCB (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/usb_board_tab.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(80,124,105)",
+   "class": "board",
+   "shape": "derived from the Fusion body",
+   "visible_in_fusion": true,
+   "min": [
+    -18.1,
+    -27.7,
+    -11.595
+   ],
+   "max": [
+    -14.0,
+    -24.95,
+    -10.485
+   ],
+   "volume_mm3": 10.733,
+   "stl_triangles": 32,
+   "note": "the tab at the left end of the USB board, under the lower left corner of the main board, with the four lands of the USB flex; the part of the board body left of x = -14.0; reference only: take the board and every part on it from the KiCad project hardware/projects/USB_Baseboard"
   },
   {
    "name": "usb_board_bare",
-   "component": "Electronics and display:1 > USB daughterboard - KiCad outline and protection:1 > USB_Baseboard 1:1 > USB_Baseboard_PCB:1",
+   "component": "Electronics and display:1 > USB daughterboard - KiCad outline and protection:1 > USB_Baseboard 1:1 > USB_Baseboard_PCB (1):1",
    "fusion_body": "Body1",
    "file": "bodies/usb_board_bare.stl",
    "material": "unknown",
    "fusion_appearance": "Opaque(80,124,105)",
    "class": "board",
-   "shape": "as in Fusion",
+   "shape": "derived from the Fusion body",
    "visible_in_fusion": true,
    "min": [
     -14.0,
@@ -2232,79 +2496,55 @@
    ],
    "volume_mm3": 186.877,
    "stl_triangles": 1224,
-   "note": "reference only: the bare board body from the KiCad STEP that is placed in Fusion; take the board and every part on it from the KiCad project hardware/projects/USB_Baseboard"
+   "note": "the board without its tab: Fusion holds the board as one body; the export cuts it along x = -14.0, its left edge without the tab, into usb_board_bare and usb_board_tab; reference only: the bare board body from the KiCad STEP that is placed in Fusion; take the board and every part on it from the KiCad project hardware/projects/USB_Baseboard"
   },
   {
-   "name": "usb_flex_polyimide_and_copper_stack_longer",
-   "component": "Electronics and display:1 > USB flex:1 > Formed flex and connector stiffener:1",
-   "fusion_body": "Polyimide and copper stack - longer compliant neck; R1.4 wrap",
-   "file": "bodies/usb_flex_polyimide_and_copper_stack_longer.stl",
+   "name": "usb_flex",
+   "component": "Electronics and display:1 > USB flex:1 > Formed flex - four wires, S fold into J3:1",
+   "fusion_body": "Flex 0.11 mm",
+   "file": "bodies/usb_flex.stl",
    "material": "unknown",
-   "fusion_appearance": "Opaque(242,140,33)",
+   "fusion_appearance": "Opaque(255,200,64)",
    "class": "cable",
    "shape": "as in Fusion",
    "visible_in_fusion": true,
    "min": [
-    -18.305,
-    -29.95,
-    -10.35
+    -17.21,
+    -27.95,
+    -10.486
    ],
    "max": [
-    -10.5,
-    -21.5,
-    -3.3
+    -13.41,
+    -22.625,
+    -5.799
    ],
-   "volume_mm3": 11.269,
-   "stl_triangles": 608,
-   "note": ""
+   "volume_mm3": 6.664,
+   "stl_triangles": 784,
+   "note": "the flat cable from the four lands on the tab of the USB board to J3, in its folded shape: 0.11 mm thick, soldered to the tab, folded in an S, its tail plugged into J3 from -y; the fold is a calculation from the outline of the KiCad project hardware/projects/USB_Flex, not a measured part; mates with j3_housing as an overlap (0.23 mm3): the fit of the plugged tail"
   },
   {
-   "name": "usb_flex_fh34srj_stiffener_2_5_mm_0_30_mm",
-   "component": "Electronics and display:1 > USB flex:1 > Formed flex and connector stiffener:1",
-   "fusion_body": "FH34SRJ stiffener - 2.5 mm; 0.30 mm total mating thickness",
-   "file": "bodies/usb_flex_fh34srj_stiffener_2_5_mm_0_30_mm.stl",
+   "name": "usb_flex_stiffener",
+   "component": "Electronics and display:1 > USB flex:1 > Tail stiffener:1",
+   "fusion_body": "Stiffener 0.19 mm",
+   "file": "bodies/usb_flex_stiffener.stl",
    "material": "unknown",
    "fusion_appearance": "Opaque(209,133,41)",
    "class": "cable",
    "shape": "as in Fusion",
    "visible_in_fusion": true,
    "min": [
-    -13.55,
-    -28.0,
-    -3.3
+    -17.06,
+    -25.914,
+    -6.101
    ],
    "max": [
-    -11.05,
-    -21.5,
-    -3.11
+    -13.56,
+    -23.39,
+    -5.909
    ],
-   "volume_mm3": 3.087,
-   "stl_triangles": 12,
-   "note": ""
-  },
-  {
-   "name": "battery_harness_vbat_red_awg28_od_0_63_mm_lead",
-   "component": "Electronics and display:1 > Battery harness - mating plug and service loop:1",
-   "fusion_body": "VBAT - red AWG28 - OD 0.63 mm - lead length provisional",
-   "file": "bodies/battery_harness_vbat_red_awg28_od_0_63_mm_lead.stl",
-   "material": "unknown",
-   "fusion_appearance": "VBAT - red AWG28",
-   "class": "cable",
-   "shape": "as in Fusion",
-   "visible_in_fusion": true,
-   "min": [
-    -13.315,
-    -23.015,
-    -9.76
-   ],
-   "max": [
-    -4.0,
-    -0.185,
-    -5.925
-   ],
-   "volume_mm3": 12.419,
-   "stl_triangles": 5876,
-   "note": "marked provisional in Fusion"
+   "volume_mm3": 1.677,
+   "stl_triangles": 20,
+   "note": "the stiffener of the tail of the flex, 0.19 mm thick, on the -z face of the tail; mates with j3_housing as an overlap (0.27 mm3): the fit of the plugged tail"
   },
   {
    "name": "battery_harness_gnd_black_awg28_od_0_63_mm_lead",
@@ -2317,17 +2557,41 @@
    "shape": "as in Fusion",
    "visible_in_fusion": true,
    "min": [
-    -14.315,
-    -23.015,
-    -9.76
+    -4.521,
+    -22.79,
+    -9.932
    ],
    "max": [
-    -4.0,
-    0.915,
+    13.315,
+    -3.179,
     -5.925
    ],
-   "volume_mm3": 12.764,
-   "stl_triangles": 5876,
+   "volume_mm3": 14.566,
+   "stl_triangles": 5394,
+   "note": "marked provisional in Fusion"
+  },
+  {
+   "name": "battery_harness_vbat_red_awg28_od_0_63_mm_lead",
+   "component": "Electronics and display:1 > Battery harness - mating plug and service loop:1",
+   "fusion_body": "VBAT - red AWG28 - OD 0.63 mm - lead length provisional",
+   "file": "bodies/battery_harness_vbat_red_awg28_od_0_63_mm_lead.stl",
+   "material": "unknown",
+   "fusion_appearance": "VBAT - red AWG28",
+   "class": "cable",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -3.52,
+    -22.79,
+    -9.932
+   ],
+   "max": [
+    12.315,
+    -4.18,
+    -5.921
+   ],
+   "volume_mm3": 13.763,
+   "stl_triangles": 5728,
    "note": "marked provisional in Fusion"
   },
   {
@@ -2341,13 +2605,13 @@
    "shape": "as in Fusion",
    "visible_in_fusion": true,
    "min": [
-    -4.0,
-    -1.3,
+    5.95,
+    -16.9,
     -6.84
    ],
    "max": [
-    -0.2,
-    1.3,
+    8.55,
+    -13.1,
     -5.64
    ],
    "volume_mm3": 8.232,
@@ -2365,13 +2629,13 @@
    "shape": "as in Fusion",
    "visible_in_fusion": true,
    "min": [
-    -3.3,
-    -0.82,
+    6.43,
+    -15.8,
     -6.09
    ],
    "max": [
-    -1.3,
-    -0.38,
+    6.87,
+    -13.8,
     -5.99
    ],
    "volume_mm3": 0.067,
@@ -2389,13 +2653,13 @@
    "shape": "as in Fusion",
    "visible_in_fusion": true,
    "min": [
-    -3.3,
-    0.38,
+    7.63,
+    -15.8,
     -6.09
    ],
    "max": [
-    -1.3,
-    0.82,
+    8.07,
+    -13.8,
     -5.99
    ],
    "volume_mm3": 0.067,
@@ -2442,16 +2706,28 @@
   },
   {
    "why": "main board part or copper: take the board from KiCad",
-   "bodies": 944,
+   "bodies": 262,
    "in": [
     "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1"
    ]
   },
   {
    "why": "USB board part or pad: take the board from KiCad",
-   "bodies": 50,
+   "bodies": 8,
    "in": [
     "Electronics and display:1 > USB daughterboard - KiCad outline and protection:1 > USB_Baseboard 1:1"
+   ]
+  },
+  {
+   "why": "study of issue 4614, hidden: two candidate routes of the USB flex and two assembly steps, not a part of the device",
+   "bodies": 598,
+   "in": [
+    "Issue 4614 - USB flex candidates (study):1 > A - board upright on the USB socket, flex plugged:1 > Main PCB - current KiCad STEP:4",
+    "Issue 4614 - USB flex candidates (study):1 > A - board 30 degrees from flat, folding down:1 > Main PCB - current KiCad STEP:5",
+    "Issue 4614 - USB flex candidates (study):1 > A - board upright on the USB socket, flex plugged:1 > Display and cradle:4",
+    "Issue 4614 - USB flex candidates (study):1 > A - board 30 degrees from flat, folding down:1 > Display and cradle:5",
+    "Issue 4614 - USB flex candidates (study):1 > B - folded down (J3 where it is today):1",
+    "Issue 4614 - USB flex candidates (study):1 > A - folded down:1"
    ]
   }
  ]
