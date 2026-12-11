@@ -14,13 +14,14 @@
     import type { RoutingLine, Surface as SurfaceKind } from '../../lib/planner/routing';
     import type { Day } from '../../lib/planner/editor';
     import { axisLeft, axisProgress } from '../../lib/planner/profile-axis';
+    import { wordsOf, type BikeType } from '../../lib/planner/riding-profiles';
     import { sleepIcon } from '../../lib/planner/search/presentation';
     import { distanceIn, formatDistance, formatPercent, heightIn, heightUnit } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
     type ProfileDay = Pick<Day, 'number' | 'from' | 'to' | 'pinned' | 'split'>;
 
     let {
-        lineData, total, days, walking = false, singleRoute = true, theme = 'light', activeNight, focus = null, height = 260, open = true,
+        lineData, total, days, bike, singleRoute = true, theme = 'light', activeNight, focus = null, height = 260, open = true,
         totals = null, onToggle, onNight, onDayEndDrag, onHover, strip, part = null, onPart, marker = null, surface = $bindable(),
         week = null, tripStrip, stageOf, dayRoute,
     }: {
@@ -32,7 +33,8 @@
         /** The places where a day starts and ends, by its number, for the rail over the plot. */
         dayRoute?: (day: number) => [from: string, to: string];
         singleRoute?: boolean;
-        walking?: boolean;
+        /** The activity of the plan. */
+        bike?: BikeType;
         theme?: 'light' | 'dark';
         activeNight: number;
         /** The open day. The profile stays on the trip, with the other days quiet, until the rider chooses the day in the
@@ -114,6 +116,7 @@
     const hoverIndex = $derived(hover === null ? -1 : Math.max(0, sampleIndex(samples, hover) - 1));
     const hoverGrade = $derived(grades[hoverIndex] ?? null);
     const hoverPushing = $derived(lineData?.edges.pushing?.[hoverIndex]);
+    const words = $derived(wordsOf(bike));
     const hoverDay = $derived(hover === null || days.length < 2 ? undefined : days.find(day => hover <= day.to) ?? days.at(-1));
     // The readout stands beside the pointer, on its left where the plot ends.
     const readoutLeft = $derived.by(() => {
@@ -294,7 +297,7 @@
                     <span class="spoken">{formatPercent(Math.abs(hoverGrade))} {way}</span>
                 {/if}
                 {#if hoverDay}<span class="soft">Day {hoverDay.number}</span>{/if}
-                {#if hoverPushing && !walking}<span>Push bike</span>{:else if hoverPushing === null}<span>Access unverified</span>{/if}
+                {#if hoverPushing && words.pushes}<span>Push bike</span>{:else if hoverPushing === null}<span>Access unverified</span>{/if}
             </div>
         {/if}
     </div>
@@ -304,7 +307,7 @@
             onpointer={point} part={seen && [share(seen[0]), share(seen[1])]} onpart={onPart && select} onclick={() => { if (seen) select(null); }}
             describedby={seen ? partId : undefined} />
     </div>
-    <Surface {walking} line={lineData} from={shown.from} to={shown.to} bind:lit={surface} onHover={inspect} />
+    <Surface {words} line={lineData} from={shown.from} to={shown.to} bind:lit={surface} onHover={inspect} />
     {@render strip?.(shown.from, shown.to, inspect)}
     </div></div>
     {/if}

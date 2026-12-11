@@ -11,6 +11,8 @@ export type AccessMode = 'cycling' | 'walking';
 export interface NetworkRoute { id: number; kind: string; network?: string; rank: number; name?: string; ref?: string; website?: string | null; symbol?: string; symbol_text?: string }
 export interface OverlaySelection {
     coordinate: Coordinate;
+    /** The mode whose access `status` is. */
+    mode: AccessMode;
     way: number;
     kind: string;
     name?: string;
@@ -70,7 +72,7 @@ export function overlaySelection(feature: Pick<MapGeoJSONFeature, 'id' | 'source
     catalog: Record<string, NetworkRoute>, mode: AccessMode): OverlaySelection {
     const p = feature.properties;
     const json = <T>(value: unknown): T | undefined => typeof value === 'string' ? JSON.parse(value) : undefined;
-    return { coordinate, way: Number(feature.id), kind: feature.sourceLayer ?? '', name: p.name, ref: p.ref, status: p[`${mode}_status`],
+    return { coordinate, mode, way: Number(feature.id), kind: feature.sourceLayer ?? '', name: p.name, ref: p.ref, status: p[`${mode}_status`],
         conditional: p.conditional, tags: json(p.tags), riding: json(p.riding), walking: json(p.walking), pushing: json(p.pushing),
         routes: json<number[]>(p.routes)?.map(id => catalog[id]).filter((route): route is NetworkRoute => !!route) };
 }

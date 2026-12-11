@@ -68,7 +68,7 @@
 {#if shown}
     <Window title={`Photo ${at + 1} of ${photos.length}`} wide {onClose}>
         <div class="photos">
-            <ul bind:this={list} aria-label="Photos of the ride">
+            <ul bind:this={list} aria-label="Photos">
                 {#each photos as photo, i (photo.id)}
                     <li><button type="button" aria-label={`Photo ${i + 1}`} aria-current={i === at} onclick={() => go(i)}><img src={photo.url} alt="" /></button></li>
                 {/each}

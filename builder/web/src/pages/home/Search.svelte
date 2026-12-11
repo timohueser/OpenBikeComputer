@@ -2,8 +2,10 @@
      opens the planner there, or the Routes page with the place as its chip. -->
 <script lang="ts">
     import { onDestroy } from 'svelte';
+    import { capital } from '../../lib/format';
+    import { wordsOf } from '../../lib/planner/riding-profiles';
     import { router } from '../../lib/router.svelte';
-    import { ROUTES } from '../../lib/routes';
+    import { RECORDED, ROUTES } from '../../lib/routes';
     import { formatDistance } from '../../lib/settings/format';
     import Icon from '../../lib/ui/Icon.svelte';
     import { findPlaces, results, type Box, type FoundPlace, type Item } from '../routes/filter';
@@ -49,7 +51,7 @@
         const chips = { place: { name, kind, box } };
         const routes = results(items.filter(item => item.kind === 'route'), chips, '').length;
         const rides = results(items.filter(item => item.kind === 'ride'), chips, '').length;
-        return { count: routes || rides, hash: routes ? ROUTES.routes : `${ROUTES.routes}/ridden`, chips };
+        return { count: routes || rides, hash: routes ? ROUTES.routes : RECORDED, chips };
     }
 </script>
 
@@ -58,7 +60,7 @@
 <div class="search" bind:this={box}>
     <label class="obc-field">
         <Icon name="search" size={20} />
-        <input type="search" aria-label="Search" placeholder={items.length ? 'Search your routes and rides, or a place' : 'Search a place'}
+        <input type="search" aria-label="Search" placeholder={items.length ? 'Search your routes and tracks, or a place' : 'Search a place'}
             bind:value={text} oninput={input} onfocus={() => open = true} onkeydown={event => { if (event.key === 'Escape') open = false; }} />
     </label>
     {#if open && text.trim()}
@@ -70,13 +72,13 @@
                         <li>
                             <a class="row" href={`${item.kind === 'ride' ? ROUTES.ride : ROUTES.route}/${item.id}`}>
                                 <strong>{item.name}</strong>
-                                <span class="meta">{[item.kind === 'ride' ? 'Ride' : 'Route', item.kind === 'ride' && day(item.at),
+                                <span class="meta">{[item.kind === 'ride' ? capital(wordsOf(item.summary.bike).one) : 'Route', item.kind === 'ride' && day(item.at),
                                     item.summary && formatDistance(item.summary.lengthM)].filter(Boolean).join(' · ')}</span>
                             </a>
                         </li>
                     {/each}
                 </ul>
-                {#each [['route', 'routes', ROUTES.routes], ['ride', 'rides', `${ROUTES.routes}/ridden`]] as const as [kind, noun, hash] (kind)}
+                {#each [['route', 'routes', ROUTES.routes], ['ride', 'tracks', RECORDED]] as const as [kind, noun, hash] (kind)}
                     {#if counts[kind]}
                         <button type="button" class="more obc-key obc-small obc-quiet" onclick={() => router.go(hash, { search: { chips: {}, text } })}>
                             Show all {counts[kind].toLocaleString('en')} {counts[kind] === 1 ? noun.slice(0, -1) : noun} in Routes ›

@@ -84,10 +84,10 @@
                         <span class="obc-field"><input bind:value={name} maxlength="64" autofocus /></span>
                     </label>
                     <div class="marker-row">
-                        <span class="small">Rider marker</span>
+                        <span class="small">Position marker</span>
                         <SkinColorControl
                             value={draft.marker_color}
-                            label="rider marker"
+                            label="position marker"
                             onchange={(value) => (draft.marker_color = value)}
                         />
                     </div>

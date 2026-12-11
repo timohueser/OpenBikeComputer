@@ -328,7 +328,7 @@
     const totals = $derived.by(() => {
         if (!visualRoute) return null;
         const known = visualRoute.unknownElevationKm === 0;
-        return { ...view.summary, ascent: known ? view.summary.ascent : null, descent: known ? view.summary.descent : null, walking: shown.trip.bike === 'hiking' };
+        return { ...view.summary, ascent: known ? view.summary.ascent : null, descent: known ? view.summary.descent : null };
     });
     const coordinates = $derived(view.coordinates);
     const total = $derived(view.total);
@@ -952,7 +952,7 @@
     }
 
     function splitDayAt(day: Day) {
-        if (evenDays.length >= maxRidingDays) notice = `${maxRidingDays} riding days is the most a trip can have`;
+        if (evenDays.length >= maxRidingDays) notice = `${maxRidingDays} days is the most a trip can have`;
         else commit(splitDay(trip, session.line, day));
     }
 
@@ -1286,7 +1286,7 @@
             {:else if !hasEndpoints}
                 <div class="start-plan obc-empty pane-scroll">
                     <Icon name="route" size={26} />
-                    <h2>{stops.length ? `Choose your ${nextEndpoint}` : 'Where would you like to ride?'}</h2>
+                    <h2>{stops.length ? `Choose your ${nextEndpoint}` : 'Where do you want to go?'}</h2>
                     <p>{stops.length ? `Now set your ${nextEndpoint}.` : 'Click the map or search to set your start.'}</p>
                     {#each stops as { point } (point.id)}
                         <button type="button" class="chosen-endpoint" onclick={() => inspectPoint(point)}>
@@ -1307,8 +1307,8 @@
                     <!-- The rider's trip, not `planned`: a change must not keep the suggested nights as day ends. -->
                     <div class="trip-settings"><TripRow {trip} line={session.line} onChange={changePlan} onShape={changeShape}
                         onDays={next => { changePlan(next); map?.fitRoute(); }}
-                        onLimit={() => notice = `${maxRidingDays} riding days is the most a trip can have`} />
-                        {#if multi && trip.days > partDays}<p class="device-parts">Goes to the bike computer in 2 parts</p>{/if}</div>
+                        onLimit={() => notice = `${maxRidingDays} days is the most a trip can have`} />
+                        {#if multi && trip.days > partDays}<p class="device-parts">Goes to the device in 2 parts</p>{/if}</div>
                 {/if}
                 <div class="pane-scroll" inert={multi && calculating}>
                     {#if itineraryShown}
@@ -1425,7 +1425,7 @@
                 </section>
             {:else}
             <Profile
-                lineData={visualRoute} walking={shown.trip.bike === 'hiking'} singleRoute={!multi} stageOf={day => dayStage(shown.trip, day)} height={drawerHeight} open={profileOpen} onToggle={() => profileOpen = !profileOpen} {total} {days} {theme}
+                lineData={visualRoute} bike={shown.trip.bike} singleRoute={!multi} stageOf={day => dayStage(shown.trip, day)} height={drawerHeight} open={profileOpen} onToggle={() => profileOpen = !profileOpen} {total} {days} {theme}
                 activeNight={focusedDay?.number ?? 0} {totals} {dayRoute}
                 focus={focusedDay ? { from: focusedDay.from, to: focusedDay.to, label: `Day ${focusedDay.number}` } : null}
                 onNight={openNight} onDayEndDrag={moveDayEnd} onHover={(progress) => hoverProgress = progress}

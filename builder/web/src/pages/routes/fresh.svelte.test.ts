@@ -12,11 +12,11 @@ describe('new entries', () => {
     it('lose the mark when their page opens, and keep it while the list changes', () => {
         fresh.add('ride-1');
         fresh.add('route-1');
-        router.replace('#/routes/ridden');
+        router.replace('#/routes/recorded');
         flushSync();
         expect([...fresh]).toEqual(['ride-1', 'route-1']);
 
-        router.replace('#/ride/ride-1');
+        router.replace('#/track/ride-1');
         flushSync();
         expect([...fresh]).toEqual(['route-1']);
         router.replace('#/planner/route-1');
@@ -28,7 +28,7 @@ describe('new entries', () => {
         fresh.add('day-1');
         fresh.add('day-2');
         seen(['day-1', 'day-2']);
-        router.replace('#/ride/day-1');
+        router.replace('#/track/day-1');
         flushSync();
         expect(fresh.size).toBe(0);
     });

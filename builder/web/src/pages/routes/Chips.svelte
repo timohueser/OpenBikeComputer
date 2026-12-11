@@ -27,7 +27,7 @@
         values: (key: 'length' | 'climb') => number[];
     } = $props();
 
-    const NAMES: Record<Key, string> = { bike: 'Bike', place: 'Place', length: 'Length', climb: 'Climb', days: 'Days', year: 'Year', grade: 'Grade', shape: 'Shape' };
+    const NAMES: Record<Key, string> = { bike: 'Activity', place: 'Place', length: 'Length', climb: 'Climb', days: 'Days', year: 'Year', grade: 'Grade', shape: 'Shape' };
     const DAYS: { value: Range; label: string }[] = [
         { value: [1, 2], label: 'One day' }, { value: [2, 5], label: '2 to 4 days' }, { value: [5, Infinity], label: '5 days or more' },
     ];

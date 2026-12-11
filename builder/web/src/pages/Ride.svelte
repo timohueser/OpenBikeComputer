@@ -19,14 +19,15 @@
     import type { Library } from '../lib/library/store';
     import { lineCoordinates } from '../lib/library/summary';
     import { townName } from '../lib/planner/point-names';
-    import { ridingProfiles } from '../lib/planner/riding-profiles';
+    import { capital } from '../lib/format';
+    import { ridingProfiles, wordsOf } from '../lib/planner/riding-profiles';
     import { rideAgain } from '../lib/ride/again';
     import { distanceAxis, lineShares, slice } from '../lib/ride/lines';
     import { channels, movingSpeed, partNumbers, rideClimbs, rideCsv, type PartNumbers, type RideClimb } from '../lib/ride/numbers';
     import { photoSample } from '../lib/ride/photos';
     import { fitSport, ridePoints, rideSamples } from '../lib/ride/samples';
     import { router } from '../lib/router.svelte';
-    import { ROUTES } from '../lib/routes';
+    import { RECORDED } from '../lib/routes';
     import { distanceIn, formatAlong, formatClock, formatDistance, formatHeight, formatPercent, formatSpeed } from '../lib/settings/format';
     import { settings } from '../lib/settings/settings.svelte';
 
@@ -64,6 +65,7 @@
     const speed = $derived(samples && movingSpeed(samples));
     const date = $derived(summary && new Date(summary.start * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }));
     const bike = $derived(summary && ridingProfiles[summary.bike]);
+    const noun = $derived(wordsOf(summary?.bike).one);
     const marks = $derived(shares ? photos.map(({ id, url, sample }) => ({ id, url, share: shares[sample] })) : []);
     /** For the photo window: the place of each photo on the distance axis, and its time of day. */
     const listed = $derived.by(() => {
@@ -157,7 +159,7 @@
         deleting = false;
         return act(async () => {
             await library.removeRide(key);
-            router.replace(`${ROUTES.routes}/ridden`);
+            router.replace(RECORDED);
         });
     }
 
@@ -191,9 +193,9 @@
 <input bind:this={picker} type="file" accept="image/*" multiple hidden
     onchange={event => { const files = [...event.currentTarget.files ?? []]; event.currentTarget.value = ''; if (files.length) chosen = files; }} />
 
-<Detail message={record === undefined ? 'Loading…' : record === null ? 'This ride is not in the library.' : undefined}
-    name={record?.name ?? ''} nameLabel="Ride name" onrename={rename} more={[{ label: 'Delete', rule: true, danger: true, run: () => { deleting = true; } }]} {failure}>
-    {#snippet tags()}<span class="obc-tag ride">Ride</span>{/snippet}
+<Detail message={record === undefined ? 'Loading…' : record === null ? 'This track is not in the library.' : undefined}
+    name={record?.name ?? ''} nameLabel="Name" onrename={rename} more={[{ label: 'Delete', rule: true, danger: true, run: () => { deleting = true; } }]} {failure}>
+    {#snippet tags()}<span class="obc-tag ride">{capital(noun)}</span>{/snippet}
     {#snippet meta()}
         {#if summary}
             {date} · {formatClock(summary.start)} to {formatClock(summary.start + summary.seconds)}
@@ -202,21 +204,21 @@
     {/snippet}
     {#snippet buttons()}
         <Menu label="Share or export" icon="share" iconOnPhone items={shareOrExport} />
-        <button type="button" class="obc-key obc-amber" disabled={!samples} onclick={() => act(() => rideAgain(library, record!, samples))}><Icon name="repeat" />Ride it again</button>
+        <button type="button" class="obc-key obc-amber" disabled={!samples} onclick={() => act(() => rideAgain(library, record!, samples))}><Icon name="repeat" />Go again</button>
     {/snippet}
     {#if summary}
         <div class="layout">
             <div class="main">
-                <Figures label="Whole ride" figures={[
+                <Figures label={`Whole ${noun}`} figures={[
                     { label: 'Distance', text: formatDistance(summary.lengthM) },
                     { label: 'Time moving', text: hours(summary.movingS) },
                     { label: 'Climb', text: formatHeight(summary.climbM), climb: true },
                     { label: 'Speed', text: speed === undefined ? '–' : formatSpeed(speed) },
                 ]} />
-                {#if source === null}<p class="note" role="alert">The file of this ride cannot be read.</p>{/if}
+                {#if source === null}<p class="note" role="alert">Its file cannot be read.</p>{/if}
                 {#if samples && shares}
                     {#key key}<RideLines {samples} {shares} {speed} channels={numbers} {climbs} {limits} {photos} onphoto={id => opened = id} mark={share}
-                        onpoint={next => share = next ?? undefined} {part} onpart={next => part = next} facts={partFacts} exports={partExports} />{/key}
+                        onpoint={next => share = next ?? undefined} {part} onpart={next => part = next} facts={partFacts} exports={partExports} {noun} />{/key}
                 {/if}
                 {#if climbs?.length}
                     <h2>Climbs</h2>
@@ -266,11 +268,11 @@
         </div>
     {/if}
     {#if dropping}<p class="drop">Drop to add photos</p>{/if}
-    {#if chosen && samples}<AddPhotos {library} ride={key} {samples} files={chosen} onClose={() => chosen = undefined} />{/if}
+    {#if chosen && samples}<AddPhotos {library} ride={key} {noun} {samples} files={chosen} onClose={() => chosen = undefined} />{/if}
     {#if opened}<Photos {library} ride={key} card={record?.photo} photos={listed} first={opened} onClose={() => opened = undefined} />{/if}
     {#if sharing && record}<Share {library} id={key} name={record.name} summary={record.summary} {date} onClose={() => sharing = false} />{/if}
     {#if deleting}
-        <Window title="Delete this ride?" onClose={() => deleting = false}>
+        <Window title={`Delete this ${noun}?`} onClose={() => deleting = false}>
             <p>“{record?.name}” and its file leave the library. You cannot undo this.</p>
             <div class="window-buttons">
                 <button type="button" class="obc-key obc-quiet" onclick={() => deleting = false}>Cancel</button>

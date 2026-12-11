@@ -457,17 +457,17 @@ describe('planner day views', () => {
 
         document.querySelector<HTMLButtonElement>('[data-day="2"]')!.click(); await settle();
         expect(shown()).toBe('Day 2 of 3');
-        expect(document.activeElement).toBe(button('Next riding day'));
-        button('Next riding day').click(); await settle();
-        expect([shown(), button('Next riding day').disabled]).toEqual(['Day 3 of 3', true]);
-        expect(document.activeElement).toBe(button('Previous riding day'));
+        expect(document.activeElement).toBe(button('Next day'));
+        button('Next day').click(); await settle();
+        expect([shown(), button('Next day').disabled]).toEqual(['Day 3 of 3', true]);
+        expect(document.activeElement).toBe(button('Previous day'));
         expect(lineRows()).toEqual([['suggested', 'Night 2Night 2 · suggested', ''], ['add', 'To add a stop, click the map or search', ''],
             ['finish', 'Thun', formatAlong(props.days[2].distance * 1000)]]);
         lastRow().click();
         expect(props.onShowEnd).toHaveBeenCalledWith(props.days[2]);
 
-        button('Previous riding day').click(); await settle();
-        button('Previous riding day').click(); await settle();
+        button('Previous day').click(); await settle();
+        button('Previous day').click(); await settle();
         expect([shown(), lineRows()[0]]).toEqual(['Day 1 of 3', ['start', 'Basel', 'Start']]);
         button('All days').click(); await settle();
         expect(document.activeElement).toBe(document.querySelector('[data-day="1"]'));

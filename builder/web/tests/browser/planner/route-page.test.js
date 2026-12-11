@@ -37,7 +37,7 @@ test('the route page shows a stored route, renames, sends, opens in the planner,
   await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Routes' })).toHaveAttribute('aria-current', 'page');
   // The map shows the relief, so the credit of the terrain is behind the button of credits.
   await expect(page.locator('.credits small')).toContainText('Terrain test data');
-  for (const [label, value] of [['Length', '22.2 km'], ['Climb', '400 m'], ['Time', '1:07 h'], ['Highest point', '700 m']]) {
+  for (const [label, value] of [['Length', '22.2 km'], ['Climb', '400 m'], ['Time moving', '1:07 h'], ['Highest point', '700 m']]) {
     await expect(facts.locator('dl > div').filter({ hasText: label })).toContainText(value);
   }
   await expect(facts.locator('.climb')).toContainText('km 0 · 11.1 km · 400 m up');

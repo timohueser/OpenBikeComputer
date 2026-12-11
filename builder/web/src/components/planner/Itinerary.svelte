@@ -175,9 +175,9 @@
     <nav class="day-nav" aria-label="Day navigation" style:top={week ? '50px' : undefined}>
         <button type="button" class="obc-key obc-small" onclick={overview}><Icon name="back" size={14} />All days</button>
         <div class="stepper" bind:this={stepper}>
-            <button type="button" class="obc-key obc-small obc-square" aria-label="Previous riding day" disabled={focused.number === 1} onclick={() => openDay(focused.number - 1)}><Icon path="m15 5-7 7 7 7" size={16} /></button>
+            <button type="button" class="obc-key obc-small obc-square" aria-label="Previous day" disabled={focused.number === 1} onclick={() => openDay(focused.number - 1)}><Icon path="m15 5-7 7 7 7" size={16} /></button>
             <strong>Day {focused.number} of {days.length}</strong>
-            <button type="button" class="obc-key obc-small obc-square" aria-label="Next riding day" disabled={focused.number === days.length} onclick={() => openDay(focused.number + 1)}><Icon name="chevron" size={16} /></button>
+            <button type="button" class="obc-key obc-small obc-square" aria-label="Next day" disabled={focused.number === days.length} onclick={() => openDay(focused.number + 1)}><Icon name="chevron" size={16} /></button>
         </div>
     </nav>
 {:else if chosen !== null}

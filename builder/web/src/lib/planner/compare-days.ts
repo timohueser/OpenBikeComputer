@@ -25,9 +25,9 @@ export function compareDays(trip: Trip, view: PlanView, proposals: Map<number, P
     });
 }
 
-/** One line about a version: "6 days · 3h 10m to 5h 40m of riding a day". */
+/** One line about a version: "6 days · 3h 10m to 5h 40m a day". */
 export function compareSummary(days: CompareDay[]): string {
     const hours = days.map(d => d.day.hours);
-    const range = hours.length ? `${duration(Math.min(...hours))} to ${duration(Math.max(...hours))} of riding a day` : '';
+    const range = hours.length ? `${duration(Math.min(...hours))} to ${duration(Math.max(...hours))} a day` : '';
     return [`${days.length} ${days.length === 1 ? 'day' : 'days'}`, range].filter(Boolean).join(' · ');
 }
