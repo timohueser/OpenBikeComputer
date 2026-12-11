@@ -326,8 +326,9 @@ describe("assembleCells", () => {
     it("splices the raster into the map and prices it exactly", async () => {
         const withRaster = await assembleCells(cells(), sidecar, skin, OPTIONS, undefined, [], terrain());
         const t = withRaster.summary.terrain as { bytes: number; cells: number; slots: number };
-        // 32-byte header + a 2 × 2 directory + three of four squares present.
-        expect(t.bytes).toBe(32 + 16 + 3 * 2048);
+        // A header, directory and cross-cell index padded to 1024 bytes, then three of four squares
+        // as indexed blocks of 3584 bytes, rebuilt from their published cells.
+        expect(t.bytes).toBe(1024 + 3 * 3584);
         expect([t.cells, t.slots]).toEqual([3, 4]);
         const bytes = withRaster.take();
         withRaster.release();

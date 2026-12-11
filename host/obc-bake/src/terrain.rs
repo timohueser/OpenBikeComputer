@@ -220,7 +220,7 @@ fn validate_doc(doc: &TerrainDoc) -> Result<(), String> {
 pub trait TerrainCutter {
     /// Identifies the rasterising recipe in the skip key.
     fn recipe(&self) -> String;
-    /// One cell's OBCT block and the reference sources it used.
+    /// One published cell (OBCT §11) and the reference sources it used.
     fn bake_cell(&self, ci: u32, cj: u32, posting_log2: u8, cell_log2: u8) -> Result<TerrainCell, String>;
     /// The reference archive tiles this cell's rule reads, as `"<ti>/<tj>=<sha256>"` in the
     /// window's own order — the per-cell half of the skip key. Empty when the cutter has no
@@ -239,9 +239,9 @@ pub trait TerrainCutter {
 /// What rasterising one cell produced.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TerrainCell {
-    /// The block, or `None` when every sample is `NODATA` — not an error but a fact about the
-    /// ground, and what the known-empty runs exist to publish.
-    pub block: Option<Vec<u8>>,
+    /// The published cell, or `None` when every sample it owns is `NODATA` — not an error but a
+    /// fact about the ground, and what the known-empty runs exist to publish.
+    pub cell: Option<Vec<u8>>,
     /// Keys of the reference sources the cell's crest lifts are derived from, sorted.
     pub reference_sources: Vec<String>,
     /// What the reference mirror owed this cell, or `None` when it owed nothing.
@@ -272,7 +272,7 @@ pub struct ShortReference {
     pub window_udeg: (i64, i64, i64, i64),
 }
 
-/// The real cutter: `obc-dem`'s own surface bake over a directory of source DEM tiles, with the
+/// The real cutter: `obc-dem`'s published cell over a directory of source DEM tiles, with the
 /// crest lifts of a reference archive mirror folded into the height it reads.
 ///
 /// Linked rather than shelled out, for the reason the cell bakery links the packer: the pure
@@ -319,12 +319,13 @@ impl TerrainCutter for DemCutter {
         // not in it either — the archive's content reaches the key per cell, through the digests of
         // the tiles that cell reads. The crest rule is in it: the rule is as much an input to a
         // baked sample as the tiles it reads.
-        format!("obc-dem surface-v3 crest-v{}", obc_dem::crest::CREST_RULE_VERSION)
+        format!("obc-dem crest-v{}", obc_dem::crest::CREST_RULE_VERSION)
     }
 
     fn bake_cell(&self, ci: u32, cj: u32, posting_log2: u8, cell_log2: u8) -> Result<TerrainCell, String> {
-        let (block, lift) =
+        let (cell, lift) =
             obc_dem::bake::published_cell(&self.mosaic, ci, cj, posting_log2, cell_log2, self.reference.as_ref())?;
+        let cell = cell.map(|cell| cell.encode());
         let reference_sources = lift.map.as_ref().map(|map| map.sources().to_vec()).unwrap_or_default();
         // The window goes with the shortfall, because the bakery has to be able to say which box to
         // mirror and only the rule knows how far past the cell it reads.
@@ -336,7 +337,7 @@ impl TerrainCutter for DemCutter {
                 window_udeg: (w.lat_lo, w.lon_lo, w.lat_hi, w.lon_hi),
             }
         });
-        Ok(TerrainCell { block, reference_sources, short_reference })
+        Ok(TerrainCell { cell, reference_sources, short_reference })
     }
 
     fn reference_digests(&self, ci: u32, cj: u32, posting_log2: u8, cell_log2: u8) -> Result<Vec<String>, String> {
@@ -583,7 +584,7 @@ impl TerrainBakery<'_> {
         let doc = &self.opts.doc;
         crate::hash::text(&format!(
             "terrain-recipe={TERRAIN_RECIPE_VERSION}\nobct={}\ndataset={}:{}\nposting={}\ncell={}\ncutter={}\n",
-            obc_formats::obct::VERSION,
+            obc_formats::obct::CELL_VERSION,
             doc.dataset_id,
             doc.dataset_version,
             doc.posting_log2,
@@ -666,7 +667,7 @@ impl TerrainBakery<'_> {
         let baked = self.cutter.bake_cell(ci, cj, doc.posting_log2, doc.cell_log2)?;
         short.record(cell, baked.short_reference);
         credited.extend(baked.reference_sources.iter().cloned());
-        let Some(block) = baked.block else {
+        let Some(published) = baked.cell else {
             // No object at all: a known-empty run says the square is canonically void, which is a
             // different statement from "not published".
             for path in [&artifact, &sidecar_path, &state_path] {
@@ -676,9 +677,7 @@ impl TerrainBakery<'_> {
             return Ok(TerrainCellOutcome { id: cell.to_string(), bytes: 0, status: TerrainCellStatus::Empty });
         };
 
-        // Written through `obc-dem`'s own container writer — one writer for the published cell and
-        // the assembled shard, which is what keeps them one format.
-        obc_dem::bake::write_cell_file(&artifact, doc.posting_log2, doc.cell_log2, ci, cj, &block)?;
+        obc_dem::bake::write_cell_file(&artifact, &published)?;
         let (bytes, sha256) = crate::hash::file(&artifact)?;
         let sidecar = TerrainCellSidecar {
             terrain_revision: doc.revision,
@@ -780,7 +779,7 @@ fn indices(cell: CellId) -> Result<(u32, u32), String> {
 }
 
 /// The box whose GLO-30 tiles the bake of `cells` reads: their squares, edges inclusive, because a
-/// surface also samples the north and east edge of a cell. `obc_dem::fetch::tiles_for` adds the
+/// published cell also holds the north and east edge of its square (OBCT §11.2). `obc_dem::fetch::tiles_for` adds the
 /// interpolation pad. `None` for no cell.
 pub fn source_bbox(cells: impl IntoIterator<Item = CellId>) -> Option<obc_dem::BboxUdeg> {
     let (min_lon, min_lat, max_lon, max_lat) = cells
@@ -1074,7 +1073,7 @@ mod tests {
         // over, because that is where a leak would appear.
         let text = format!(
             "terrain-recipe={TERRAIN_RECIPE_VERSION}\nobct={}\ndataset={}:{}\nposting={}\ncell={}\ncutter=test\n",
-            obc_formats::obct::VERSION,
+            obc_formats::obct::CELL_VERSION,
             doc().dataset_id,
             doc().dataset_version,
             doc().posting_log2,
