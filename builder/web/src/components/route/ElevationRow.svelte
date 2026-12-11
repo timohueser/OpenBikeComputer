@@ -1,14 +1,14 @@
 <script lang="ts">
-    import { gradeBands, gradePaths, profileGrades } from '../../lib/planner/grade-data';
+    import { profileGrades } from '../../lib/planner/grade-data';
     import { cumulative } from '../../lib/planner/geo';
     import { heightRange, profileHeightAt, profilePaths, profileSamples, sampleIndex, type ProfileLine } from '../../lib/planner/profile-data';
     import { formatHeight } from '../../lib/settings/format';
     import { appearance } from '../../lib/theme.svelte';
-    import ClimbFills from './ClimbFills.svelte';
+    import GradeColumns from '../planner/GradeColumns.svelte';
 
-    /** The heights of a stretch of a line as the planner profile draws them: a plain area, and the line in the colour of
-     * the steepness band of each segment, with the lowest and the highest height of the scale inside the box. Each climb
-     * fills its stretch under the line, with a rule on the floor and its text over the top. Shares are 0 to 1 of the line. */
+    /** The heights of a stretch of a line as the planner profile draws them: the area under the line in the colours of
+     * the steepness bands, and the line in ink, with the lowest and the highest height of the scale inside the box. Each
+     * climb has a rule on the floor of its stretch and its text over the top. Shares are 0 to 1 of the line. */
     let { line, from = 0, to = 1, climbs = [], lit, part = null, lines = [] }: {
         line: ProfileLine;
         from?: number;
@@ -17,7 +17,7 @@
         climbs?: { from: number; to: number; text: string; short: string }[];
         /** The index of the climb that shows in `--ink`. */
         lit?: number;
-        /** The selected part: the texts of the climbs outside it are pale and whole, over the pale layer of `Lanes`. */
+        /** The selected part: the texts of the climbs outside it are faint. */
         part?: [number, number] | null;
         /** Dashed vertical lines, such as the ends of the days. */
         lines?: number[];
@@ -32,8 +32,7 @@
     const span = $derived(Math.max(1e-6, to - from));
     // The scale fits the shown stretch, with the samples just outside it.
     const { low, high } = $derived(heightRange(samples.slice(Math.max(0, sampleIndex(samples, from) - 1), sampleIndex(samples, to) + 1)));
-    const area = $derived(profilePaths(samples, low, high).area);
-    const bands = $derived(gradePaths(samples, grades, low, high));
+    const paths = $derived(profilePaths(samples, low, high));
     const head = $derived(climbs.length ? HEAD : 0);
     const left = (share: number) => `${(share - from) / span * 100}%`;
     /** The CSS pixel row of a height in the box. */
@@ -77,11 +76,8 @@
 
 <div class="elevation" bind:clientWidth={width} bind:clientHeight={height}>
     <svg viewBox={`${from * 1000} ${-head} ${span * 1000} ${105 + head}`} preserveAspectRatio="none" aria-hidden="true">
-        <path class="area" d={area} />
-        <ClimbFills {area} climbs={shown} {lit} {head} />
-        {#each bands as path, band (band)}
-            {#if path}<path class="line" d={path} style:stroke={appearance.dark ? gradeBands[band].dark : gradeBands[band].color} />{/if}
-        {/each}
+        <GradeColumns {samples} {grades} area={paths.area} {from} {to} {width} dark={appearance.dark} />
+        <path class="line" d={paths.line} />
     </svg>
     <span class="scale" class:right={highSide === 'right'} style:top={`${highTop}px`}>{formatHeight(high)}</span>
     <span class="scale" class:right={lowSide === 'right'} style:bottom="2px">{formatHeight(low)}</span>
@@ -107,12 +103,10 @@
         height: 100%;
         overflow: hidden;
     }
-    .area {
-        fill: color-mix(in srgb, var(--ink-faint) 10%, var(--panel));
-    }
     .line {
         fill: none;
-        stroke-width: 2.5;
+        stroke: var(--ink);
+        stroke-width: 1.5;
         stroke-linejoin: round;
         vector-effect: non-scaling-stroke;
     }
@@ -147,15 +141,14 @@
     .floor.lit {
         background: var(--ink);
     }
-    /* Over the pale layer of `Lanes`, so that a text is never cut by the edge of a part. */
+    /* Over the part of `Lanes`, so that a text is never cut by the edge of a part. */
     .text {
         z-index: 3;
         color: var(--ink-soft);
         font-weight: 500;
     }
-    /* As pale as the rows under the pale layer of `Lanes`: the panel at its share `--pale` over `--ink-soft`. */
     .text.faint {
-        color: color-mix(in srgb, var(--panel) calc(var(--pale) * 100%), var(--ink-soft));
+        color: color-mix(in srgb, var(--ink-soft) 45%, var(--panel));
     }
     .text.lit {
         color: var(--ink);

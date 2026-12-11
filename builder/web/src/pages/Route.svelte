@@ -1,6 +1,8 @@
 <script lang="ts">
     import { untrack } from 'svelte';
+    import AnswerKey, { Answer } from '../lib/ui/AnswerKey.svelte';
     import Card from '../lib/ui/Card.svelte';
+    import Icon from '../lib/ui/Icon.svelte';
     import Window from '../lib/ui/Window.svelte';
     import Detail from '../components/route/Detail.svelte';
     import Menu from '../lib/ui/Menu.svelte';
@@ -18,10 +20,12 @@
     import { downloadPlan, isPlan, newPlan } from '../lib/planner/library';
     import type { RoutePlace } from '../lib/planner/place-index';
     import { routeFacts, routePins } from '../lib/planner/route-facts';
+    import { ridingProfiles } from '../lib/planner/riding-profiles';
     import { LegCache } from '../lib/planner/route-legs';
     import { calculateLine, routingKey, type RoutingLine } from '../lib/planner/routing';
     import { router } from '../lib/router.svelte';
     import { ROUTES } from '../lib/routes';
+    import { deleted } from './routes/fresh.svelte';
     import { deviceState, stateText, waitingWith } from './routes/state';
 
     let { library }: { library: Library; active: boolean } = $props();
@@ -56,6 +60,10 @@
     const pins = $derived(plan && summary ? routePins(plan.trip, lineCoordinates(summary), line) : []);
     const changed = $derived(!!plan && !!line && (!summary || Math.abs(planView(plan.trip, line).summary.distance * 1000 - summary.lengthM) > summary.lengthM / 100));
     const focus = $derived(part ?? day);
+    const bike = $derived(summary && ridingProfiles[summary.bike]);
+    /** "Send to device" answers in the key, until the route no longer waits for the device. */
+    const sending = new Answer();
+    $effect(() => { if (device !== 'waiting') untrack(() => sending.stop()); });
 
     $effect(() => {
         const target = id;
@@ -94,7 +102,10 @@
 
     const rename = (next: string) => act(() => library.renameRoute(id, next));
 
-    const send = (on: boolean) => act(() => library.changeState('waiting', waitingWith(id, on)));
+    async function send(on: boolean) {
+        await act(() => library.changeState('waiting', waitingWith(id, on)));
+        if (on && !failure) sending.start();
+    }
 
     function duplicate() {
         return act(async () => {
@@ -103,10 +114,14 @@
         });
     }
 
-    function remove() {
+    /** A route goes at once: the planned tab of Routes, where the delete leads, has the line with its Undo. A route that
+     * cannot be read goes after the question, with no Undo. */
+    function remove(undoable: boolean) {
         deleting = false;
+        const key = id, gone = name;
         return act(async () => {
-            await library.removeRoute(id);
+            const undo = await library.removeRoute(key);
+            if (undoable) deleted.entry = { key, name: gone, undo };
             router.replace(ROUTES.routes);
         });
     }
@@ -119,26 +134,33 @@
         { label: 'FIT', disabled: !facts, run: () => download(writeFitCourse({ ...course(), elapsedS: summary?.seconds ?? 0 }) as Uint8Array<ArrayBuffer>, 'application/vnd.ant.fit', name, 'fit') },
         { label: 'Plan file', run: () => downloadPlan(plan!) },
     ]);
-    const more = $derived<{ label: string; disabled?: boolean; rule?: boolean; danger?: boolean; run: () => void }[]>([
+    const shareOrExport = $derived([
         { label: 'Share', disabled: !summary, run: () => { sharing = true; } },
         ...exports.map((item, i) => ({ ...item, label: `Export ${item.label}`, rule: i === 0 })),
-        { label: 'Duplicate', rule: true, run: () => void duplicate() },
-        { label: 'Delete', danger: true, run: () => { deleting = true; } },
     ]);
+    const more = $derived(plan ? [
+        { label: 'Duplicate', run: () => void duplicate() },
+        { label: 'Delete', rule: true, danger: true, run: () => void remove(true) },
+    ] : []);
 </script>
 
 <Detail message={record === undefined ? 'Loading…' : record === null ? 'This route is not in the library.' : undefined}
-    {name} nameLabel="Route name" onrename={rename} {failure}>
+    {name} nameLabel="Route name" onrename={rename} {more} {failure}>
     {#snippet tags()}
         {#if summary && summary.days > 1}<span class="plain">{summary.days} days</span>{/if}
-        {#if device}<span class="tag">{stateText[device]}</span>{/if}
+        {#if device}<span class="obc-tag">{stateText[device]}</span>{/if}
+    {/snippet}
+    {#snippet meta()}
+        {#if bike}<Icon name={bike.icon} size={16} />{bike.label}{/if}
+        {#if drafted}{#if bike}·{/if} This route has unsaved changes in the planner.{/if}
     {/snippet}
     {#snippet buttons()}
         {#if plan}
-            <a class="button primary" href={`${ROUTES.planner}/${id}`}>Open in planner</a>
-            <button type="button" class="button" disabled={device === 'sent'} onclick={() => send(device !== 'waiting')}>{device === 'waiting' ? 'Do not send' : 'Send to device'}</button>
-            <Menu label="More" items={more} />
-            {#if drafted}<span class="drafted">This route has unsaved changes in the planner.</span>{/if}
+            <Menu label="Share or export" icon="share" iconOnPhone items={shareOrExport} />
+            <!-- While it answers, the key takes no click: the route already waits, so a click would take it back. -->
+            <AnswerKey class="obc-key" word={device === 'waiting' ? 'Do not send' : 'Send to device'} answer={stateText.waiting} answering={sending}
+                disabled={device === 'sent'} onclick={() => { if (!sending.on) send(device !== 'waiting'); }} />
+            <a class="obc-key obc-amber" href={`${ROUTES.planner}/${id}`}>Open in planner</a>
         {/if}
     {/snippet}
     {#snippet left()}
@@ -147,8 +169,8 @@
                 onpart={next => part = next} bind:hover />
         {:else}
             <Card>
-                <p>This route cannot be read.</p>
-                <button type="button" class="button danger" onclick={() => deleting = true}>Delete</button>
+                <p class="unread">This route cannot be read.</p>
+                <button type="button" class="obc-key obc-danger" onclick={() => deleting = true}>Delete</button>
             </Card>
         {/if}
     {/snippet}
@@ -166,17 +188,15 @@
         <Window title="Delete this route?" onClose={() => deleting = false}>
             <p>“{name}” goes. You cannot undo this.</p>
             <div class="window-buttons">
-                <button type="button" class="button" onclick={() => deleting = false}>Cancel</button>
-                <button type="button" class="button danger" onclick={remove}>Delete</button>
+                <button type="button" class="obc-key obc-quiet" onclick={() => deleting = false}>Cancel</button>
+                <button type="button" class="obc-key obc-danger" onclick={() => remove(false)}>Delete</button>
             </div>
         </Window>
     {/if}
 </Detail>
 
 <style>
-    .drafted {
-        align-self: center;
-        color: var(--ink-soft);
-        font-size: 13px;
+    .unread {
+        margin: 0 0 12px;
     }
 </style>

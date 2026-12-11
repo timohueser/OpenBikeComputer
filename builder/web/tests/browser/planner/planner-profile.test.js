@@ -71,13 +71,12 @@ test('the planner profile: a drag selects a part that is the search area, a pres
   await expect(page.locator('.results')).toContainText('Linde');
 
   const part = profile.locator('.title .part');
-  await profile.getByRole('radio', { name: 'Whole route' }).click();
   await drag(page, plot, 0.4, 0.6);
   // The ends of the stretch go out to a tenth of a km.
   await expect(part).toContainText(/^km\s6\.0 to km\s9\.2 · 3\.2\skm · \d+\sm up/);
-  await expect(profile.locator('.pale')).toHaveCount(2);
+  await expect(profile.locator('.selection .handle')).toHaveCount(2);
   // The part is the stretch of "Where", so the list of places along the route starts there.
-  await expect(page.locator('[data-slot="where"] strong')).toHaveText('6–9.2 km');
+  await expect(page.locator('[data-slot="where"] b')).toHaveText('6–9.2 km');
   await expect.poll(() => areas.at(-1)).toEqual({ along: { ref: 'km', from: { value: 6, unit: 'km' }, to: { value: 9.2, unit: 'km' } } });
   // The fit of the map to the part is no move of the map by the rider.
   const searchView = page.getByRole('button', { name: 'Search this map view' });
@@ -102,7 +101,7 @@ test('the planner profile: a drag selects a part that is the search area, a pres
   await page.mouse.move(handle.x + handle.width / 2 + 60, handle.y + handle.height / 2);
   await page.mouse.up();
   await expect(part).toHaveCount(0);
-  await expect(profile.locator('.pale')).toHaveCount(0);
+  await expect(profile.locator('.selection')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -120,7 +119,7 @@ test('"Where" on the profile: the places of "Find" are dots, a drag sets a stret
   const results = page.locator('.results');
   await expect(results).toContainText('Brunnen 13');
   await page.locator('[data-slot="where"]').click();
-  const panel = page.locator('#search-panel'), plot = panel.locator('.plot'), where = page.locator('[data-slot="where"] strong');
+  const panel = page.locator('#search-panel'), plot = panel.locator('.plot'), where = page.locator('[data-slot="where"] b');
   const dots = () => panel.locator('.dot').evaluateAll(all => all.map(dot => dot.classList.contains('in')));
   await expect.poll(dots).toEqual([true, true, true, true]);
   // The pointer names the place under it.

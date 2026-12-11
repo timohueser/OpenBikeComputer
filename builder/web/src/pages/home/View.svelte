@@ -5,6 +5,7 @@
     import { onMount } from 'svelte';
     import { router } from '../../lib/router.svelte';
     import { ROUTES } from '../../lib/routes';
+    import Icon from '../../lib/ui/Icon.svelte';
     import { imageUrl, loadManifest, viewAt, type Manifest } from './views';
 
     let { now, cards = [], shown = $bindable(false) }: {
@@ -36,7 +37,7 @@
 
 {#snippet dataCredits()}
     <details class="credits">
-        <summary>Data credits</summary>
+        <summary>Data credits <Icon name="down" size={14} /></summary>
         <p><CreditText text={credits.join(' · ')} /></p>
     </details>
 {/snippet}
@@ -44,16 +45,16 @@
 {#if chosen}
     <img class="backdrop" src={imageUrl(manifest!, chosen.view, chosen.slot)} alt="" decoding="async" onerror={failed} />
     <div class="shade"></div>
-    <aside class="box" aria-label="You look at">
+    <aside class="box obc-frame" aria-label="You look at">
         <h2>{chosen.view.name}</h2>
         <p class="region">{chosen.view.region}</p>
-        <button type="button" class="plan" onclick={() => router.go(`${ROUTES.planner}/new`, { place: { lon: chosen.view.lon, lat: chosen.view.lat } })}>
+        <button type="button" class="plan obc-key obc-small" onclick={() => router.go(`${ROUTES.planner}/new`, { place: { lon: chosen.view.lon, lat: chosen.view.lat } })}>
             Plan a route here
         </button>
         {#if credits.length}{@render dataCredits()}{/if}
     </aside>
 {:else}
-    {#if credits.length}<div class="box alone">{@render dataCredits()}</div>{/if}
+    {#if credits.length}<div class="box alone obc-frame">{@render dataCredits()}</div>{/if}
 {/if}
 
 <style>
@@ -68,18 +69,17 @@
         position: absolute;
         z-index: 1;
         right: 40px;
-        bottom: 32px;
+        bottom: 24px;
         display: grid;
         grid-template-columns: auto 1fr;
-        min-width: 260px;
-        max-width: 340px;
-        padding: 12px 16px;
-        border: 1px solid var(--line);
-        border-radius: 10px;
-        background: var(--panel);
+        min-width: 280px;
+        max-width: var(--box-width);
+        padding: 12px 14px;
         color: var(--ink);
-        box-shadow: 0 2px 10px rgb(28 27 20 / 0.16);
         text-shadow: none;
+    }
+    .box:not(.alone) {
+        border-color: var(--view-edge);
     }
     p {
         margin: 0;
@@ -95,63 +95,70 @@
         margin: 0 0 1px;
         font: 700 16px/1.3 var(--sans);
     }
-    /* A soft shade under the text, so that light text is readable on a bright view. */
+    /* A shade under the text, so that light text reads on a bright view. */
     .shade {
         position: absolute;
         inset: 0;
-        background: linear-gradient(100deg, rgb(0 0 0 / 0.5), rgb(0 0 0 / 0.24) 36%, transparent 62%);
+        background: linear-gradient(100deg, rgb(22 21 15 / 0.66), rgb(22 21 15 / 0.34) 36%, transparent 62%);
     }
     .alone {
         display: block;
         min-width: 0;
         padding: 4px 10px;
     }
-    .alone .credits {
-        margin: 0;
-    }
-    /* The one link of the box and the fold-out of the credits share a line; the open credits take the width under it. */
+    /* The one key of the box and the fold-out of the credits share a line; the open credits take the width under it. */
     .plan, .credits {
         grid-row: 3;
         margin-top: 10px;
-        line-height: 20px;
     }
     .plan {
         z-index: 1;
         grid-column: 1;
-        align-self: start;
-        padding: 0;
-        border: 0;
-        background: none;
-        color: var(--ink);
-        text-decoration: underline;
-        text-underline-offset: 3px;
-        white-space: nowrap;
+        justify-self: start;
     }
     .credits {
         grid-column: 1 / -1;
         color: var(--ink-soft);
-        font-size: 12px;
+        font-size: 13px;
     }
+    /* As wide as its text, so the key beside it never covers it. */
     .credits summary {
-        text-align: right;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        width: fit-content;
+        height: 32px;
+        margin-left: auto;
+        list-style: none;
         cursor: pointer;
     }
+    .credits summary::-webkit-details-marker {
+        display: none;
+    }
+    .credits[open] summary :global(svg) {
+        transform: rotate(180deg);
+    }
+    .alone .credits {
+        margin: 0;
+    }
     .alone summary {
-        text-align: left;
+        height: 24px;
+        margin-left: 0;
     }
     .credits p {
         max-height: 120px;
         margin-top: 4px;
         overflow: auto;
     }
-    /* On a phone the box has the width of the hero, at its bottom, in the place that the hero keeps free. */
+    /* On a phone the box has the width of the hero, at its bottom over the tabs of the drawer, in the place that the hero
+       keeps free. */
     @media (max-width: 760px) {
         .shade {
-            background: linear-gradient(180deg, rgb(0 0 0 / 0.5), rgb(0 0 0 / 0.24) 40%, transparent 65%);
+            background: linear-gradient(180deg, rgb(22 21 15 / 0.66), rgb(22 21 15 / 0.34) 40%, transparent 65%);
         }
         .box {
             right: 16px;
-            bottom: 16px;
+            bottom: 47px;
             left: 16px;
             max-width: none;
         }

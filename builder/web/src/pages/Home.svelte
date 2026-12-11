@@ -60,22 +60,38 @@
         flex-direction: column;
         height: 100%;
     }
-    /* The image fills a box that the layout sizes, so nothing moves while it loads. */
+    /* The image fills a box that the layout sizes, so nothing moves while it loads. The search stands at the top, the
+       text at the bottom over the tabs of the drawer. */
     .hero {
         position: relative;
         display: flex;
         flex: 1;
         flex-direction: column;
-        gap: 40px;
+        justify-content: space-between;
+        gap: 32px;
         min-height: 360px;
-        padding: 32px 40px;
+        padding: 28px 40px 58px;
         background: var(--parchment-2);
         color: var(--ink);
+        /* The edge of a field or a card on the view, which does not follow the look. */
+        --view-edge: rgb(28 27 20 / 0.5);
+        /* The widest the box of the view gets, with its credits open. */
+        --box-width: 340px;
     }
+    /* The view is a photograph, the same in both looks, and so are the colours on it. */
     .hero.shown {
-        background: #3a4640;
-        color: #fff;
+        background: rgb(58 70 64);
+        color: rgb(255 255 255);
         text-shadow: 0 1px 2px rgb(0 0 0 / 0.45);
+    }
+    .shown :global(.obc-figs > .obc-fig) {
+        border-color: rgb(255 255 255 / 0.4);
+    }
+    .shown :global(.obc-fig > span) {
+        color: inherit;
+    }
+    .shown .search :global(.obc-field:not(:focus-within)) {
+        border-color: var(--view-edge);
     }
     .hero > :global(.personal) {
         position: relative;
@@ -90,14 +106,21 @@
         margin: 16px 20px;
         color: var(--coral);
     }
+    /* The text keeps clear of the box of the view at the bottom right. */
+    @media (min-width: 761px) {
+        .hero > :global(.personal) {
+            max-width: min(640px, 100% - var(--box-width) - 32px);
+        }
+    }
     @media (max-width: 760px) {
         .home {
             height: auto;
         }
         .hero {
+            justify-content: flex-start;
             min-height: 78vh;
             /* The place of the view's box is kept free, so nothing moves when the view arrives. */
-            padding: 16px 16px 136px;
+            padding: 16px 16px 171px;
             gap: 24px;
         }
     }

@@ -3,6 +3,7 @@
      on a key focus, and stays open after a click or a tap. -->
 <script lang="ts">
     import { on } from 'svelte/events';
+    import Check from '../../lib/ui/Check.svelte';
     import Icon from '../../lib/ui/Icon.svelte';
     import { GRADE_TOP, type Query } from './search';
     import { GRADES } from './words';
@@ -52,7 +53,7 @@
 
 <div class="grade" bind:this={group}>
     <div class="head">
-        <button type="button" class="info" aria-expanded={kept !== undefined} onclick={event => { event.stopPropagation(); click(high); }}>
+        <button type="button" class="obc-key obc-small obc-quiet info" aria-expanded={kept !== undefined} onclick={event => { event.stopPropagation(); click(high); }}>
             <Icon name="info" size={16} />What the grades mean
         </button>
     </div>
@@ -72,14 +73,15 @@
         {/each}
     </div>
     {#if shown !== undefined}
-        <div class="drawing" role="tooltip">
+        <div class="drawing obc-float" role="tooltip">
             {@render sketch(shown)}
             <p><b>T{shown + 1} · {GRADES[shown][0]}</b>{GRADES[shown][1]}</p>
         </div>
     {/if}
     {#if limited && !upper}
-        <label class="unknown"><input type="checkbox" checked={query.ungraded} onchange={event => onchange({ ungraded: event.currentTarget.checked })} />
-            Include routes with an unknown grade<span class="count">{ungraded}</span></label>
+        <div class="unknown">
+            <Check label="Include routes with an unknown grade" checked={query.ungraded} onchange={ungraded => onchange({ ungraded })} /><span class="count">{ungraded}</span>
+        </div>
     {/if}
 </div>
 
@@ -115,20 +117,9 @@
         margin-bottom: 4px;
     }
     .info {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        min-height: 26px;
-        padding: 0 8px 0 5px;
-        border: 0;
-        border-radius: 6px;
-        background: none;
+        margin-right: -6px;
         color: var(--ink-soft);
-        font: 12.5px var(--sans);
-    }
-    .info:hover, .info[aria-expanded="true"] {
-        background: var(--parchment-2);
-        color: var(--ink);
+        font-size: 13px;
     }
     /* Two range inputs share one rail; only their thumbs take the pointer. */
     .rail {
@@ -146,7 +137,7 @@
     .rail::before {
         right: 0;
         left: 0;
-        background: var(--parchment-3);
+        background: var(--tan-1);
     }
     .rail::after {
         right: calc((5 - var(--high)) / 5 * 100%);
@@ -188,7 +179,11 @@
         outline: none;
     }
     .rail input:focus-visible::-webkit-slider-thumb {
-        outline: 2px solid var(--forest);
+        outline: 2px solid var(--ink);
+        outline-offset: 2px;
+    }
+    .rail input:focus-visible::-moz-range-thumb {
+        outline: 2px solid var(--ink);
         outline-offset: 2px;
     }
     .labels {
@@ -203,18 +198,19 @@
         height: 26px;
         padding: 0 4px;
         border: 0;
-        border-radius: 5px;
+        border-radius: 3px;
         background: none;
         color: var(--ink-soft);
-        font: 400 12.5px var(--sans);
+        font: 400 13px var(--mono);
         transform: translateX(-50%);
+        transition: background-color var(--tint) var(--arrive);
     }
     .labels .in {
         color: var(--ink);
-        font-weight: 600;
+        font-weight: 700;
     }
     .labels button:hover, .labels .showing {
-        background: var(--parchment-2);
+        background: var(--tan-1);
     }
     .drawing {
         position: absolute;
@@ -226,12 +222,8 @@
         flex-direction: column;
         gap: 8px;
         padding: 8px;
-        border: 1px solid var(--line);
-        border-radius: 10px;
-        background: var(--panel);
-        box-shadow: var(--planner-shadow);
         pointer-events: none;
-        animation: appear 140ms ease-out;
+        animation: appear var(--open) var(--arrive);
     }
     @keyframes appear {
         from { opacity: 0; }
@@ -240,13 +232,13 @@
         display: block;
         width: 100%;
         height: auto;
-        border-radius: 6px;
+        border-radius: 4px;
     }
     .sky {
-        fill: var(--parchment-2);
+        fill: var(--tan-1);
     }
     .hill {
-        fill: var(--parchment-3);
+        fill: var(--tan-2);
     }
     .path {
         fill: none;
@@ -280,16 +272,12 @@
         display: flex;
         align-items: center;
         gap: 9px;
-        min-height: 30px;
-        font-size: 13px;
-    }
-    .unknown input {
-        margin: 0;
-        accent-color: var(--ink);
+        min-height: 34px;
+        font-size: 14px;
     }
     .count {
         margin-left: auto;
         color: var(--ink-soft);
-        font-variant-numeric: tabular-nums;
+        font: 13px var(--mono);
     }
 </style>

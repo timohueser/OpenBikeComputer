@@ -7,21 +7,32 @@ export type MapCallout = { show(at: Coordinate | null): void; refit(pan: boolean
 /**
  * A popup with `content` on `map`, anchored where it fits inside `free()`, the free box of the map. Above and below its
  * point, its tip is under the part of the content marked `data-aim`, so that part is straight over the point. The content gets
- * the room of that box, less the offset and the tip, as `--callout-width` and `--callout-room`. A move of the map
+ * the room of that box, less the offset, the tip and the outline of the popup, as `--callout-width` and `--callout-room`.
+ * Content that this room would cut gets `free(true)`, the box with the room of what can give way to a popup, and the
+ * popup has the class `whole`. A move of the map
  * anchors it again; a change of the size of the content, and the end of the move that `show` starts, also pan the map
  * the least distance when it fits nowhere. A pan never starts from a move, so one pan does not start another.
  */
-export function mapCallout(map: maplibregl.Map, content: HTMLElement, { free, offset }: { free: () => Box; offset: number }): MapCallout {
+export function mapCallout(map: maplibregl.Map, content: HTMLElement, { free, offset }: { free: (whole?: boolean) => Box; offset: number }): MapCallout {
     let popup: maplibregl.Popup | undefined, at: Coordinate | null = null, shown: string | undefined;
 
     function refit(pan: boolean) {
         if (!popup || !at) return;
-        const box = free(), { x, y } = map.project(at);
-        content.style.setProperty('--callout-width', `${box.right - box.left}px`);
-        content.style.setProperty('--callout-room', `${box.bottom - box.top - offset - TIP}px`);
-        const width = content.offsetWidth, aim = content.querySelector<HTMLElement>('[data-aim]');
-        const tip = aim ? aim.getBoundingClientRect().left + aim.offsetWidth / 2 - content.getBoundingClientRect().left : width / 2;
-        const placed = placeCallout([x, y], [width, content.offsetHeight], box, offset, tip);
+        const { x, y } = map.project(at);
+        // The popup is the content in its outline: the outline counts in the room and in the size.
+        const frame = content.parentElement ?? content;
+        const outline = [frame.offsetWidth - content.offsetWidth, frame.offsetHeight - content.offsetHeight];
+        const room = (box: Box) => box.bottom - box.top - offset - TIP - outline[1];
+        let box = free();
+        content.style.setProperty('--callout-width', `${box.right - box.left - outline[0]}px`);
+        // The first part of the content is what the room limits: its full height says whether the room cuts it.
+        const whole = (content.firstElementChild?.scrollHeight ?? 0) > room(box);
+        if (whole) box = free(true);
+        popup.getElement()?.classList.toggle('whole', whole);
+        content.style.setProperty('--callout-room', `${room(box)}px`);
+        const width = frame.offsetWidth, aim = content.querySelector<HTMLElement>('[data-aim]');
+        const tip = aim ? aim.getBoundingClientRect().left + aim.offsetWidth / 2 - frame.getBoundingClientRect().left : width / 2;
+        const placed = placeCallout([x, y], [width, frame.offsetHeight], box, offset, tip);
         const key = `${placed.anchor} ${tip} ${width}`;
         if (key !== shown) {
             shown = key;

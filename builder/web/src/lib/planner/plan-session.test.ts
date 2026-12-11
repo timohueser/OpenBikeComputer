@@ -103,10 +103,16 @@ describe('plan session', () => {
         expect(await library.route(id)).toMatchObject({ name: 'Lake loop', trip: { points: moved(plan, 8.2).points } });
         await session.rename(session.plan, 'Lake round');
         await vi.waitFor(() => expect(session.plan.name).toBe('Lake round'));
-        expect(await session.remove(session.plan)).toBe(true);
-        expect(await library.route(id)).toBeUndefined();
+        const other = (await library.saveRoute({ ...newPlan(plan, 'Older'), updatedAt: 0 })).id;
+        const undo = await session.remove(session.plan);
+        expect([await library.route(id), session.plans.map(p => p.name)]).toEqual([undefined, ['Older']]);
         // The empty plan after a delete is a one-day route, also when the deleted route was a multi-day trip.
         expect(session.trip.mode).toBe('route');
+        // The Undo puts the stored route back at its place in the list, and the new plan stays open.
+        const open = session.plan.id;
+        expect(await undo!()).toBe(true);
+        expect([session.plans.map(p => p.id), session.plan.id]).toEqual([[id, other], open]);
+        expect(await library.route(id)).toMatchObject({ name: 'Lake round', trip: { points: moved(plan, 8.2).points } });
 
         session.commit({ ...plan, mode: 'trip' });
         await vi.waitFor(() => expect(session.line).toBeDefined());

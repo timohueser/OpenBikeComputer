@@ -5,7 +5,7 @@
 <script lang="ts">
     import type { FactsPlace } from '../../lib/planner/signed-routes';
     import Icon from '../../lib/ui/Icon.svelte';
-    import { pop, unfold } from '../../lib/ui/search-bar/motion';
+    import { pop, unfold } from '../../lib/ui/motion';
     import { wishesOf, type Query, type Wish } from './search';
     import { ROUTE_WISHES, WAY_WISHES, wishIcon, wishLabel } from './words';
 
@@ -57,12 +57,12 @@
     {@const none = !level && (count === null || (count === 0 && wish !== 'snow'))}
     <div class="wish" class:on={!!level}>
         <button type="button" class="pick" aria-pressed={!!level} disabled={none} onclick={() => set(wish, level ? undefined : 'must')}>
-            <span class="box"><Icon name="check" size={12} /></span><span class="icon"><Icon name={wishIcon(wish, place)} /></span><span class="label">{wishLabel(wish, place)}</span>
+            <span class="obc-box"><Icon name="check" size={14} /></span><span class="icon"><Icon name={wishIcon(wish, place)} /></span><span class="label">{wishLabel(wish, place)}</span>
         </button>
         {#if level}
-            <button type="button" class="must" aria-pressed={level === 'must'} title={level === 'must' ? 'Only hikes that have this' : 'Hikes that have this come first'}
+            <button type="button" class="obc-key obc-small must" aria-pressed={level === 'must'} title={level === 'must' ? 'Only hikes that have this' : 'Hikes that have this come first'}
                 in:pop onclick={() => set(wish, level === 'must' ? 'nice' : 'must')}>
-                <Icon name={level === 'must' ? 'lock' : 'unlock'} size={13} />Must
+                <Icon name={level === 'must' ? 'lock' : 'unlock'} size={14} />Must
             </button>
         {/if}
         <span class="count" title={count === null ? 'No data for the hikes here' : undefined}>{count === null ? 'no data' : count}</span>
@@ -77,7 +77,7 @@
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
         gap: 10px 18px;
-        width: 560px;
+        width: 580px;
         max-width: 100%;
         padding: 10px 12px 4px;
     }
@@ -89,7 +89,7 @@
     h3 {
         margin: 0;
         color: var(--ink-soft);
-        font: 400 12px var(--sans);
+        font: 400 13px var(--sans);
     }
     .hint {
         display: flex;
@@ -98,7 +98,7 @@
         margin: 4px 0 0;
         padding: 0 12px 10px;
         color: var(--ink-soft);
-        font-size: 12.5px;
+        font-size: 13px;
         line-height: 1.4;
     }
     section .hint {
@@ -109,17 +109,18 @@
         grid-column: 1 / -1;
         align-items: center;
         gap: 6px;
-        margin: -4px 0 6px 28px;
+        margin: -4px 0 6px 30px;
         color: var(--ink-soft);
-        font-size: 12.5px;
+        font-size: 13px;
     }
     .day input {
-        padding: 2px 4px;
+        height: 28px;
+        padding: 0 6px;
         border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
+        border-radius: var(--radius-control);
+        background: var(--key);
         color: var(--ink);
-        font: 600 12.5px var(--sans);
+        font: 600 13px var(--sans);
     }
     .wishes {
         display: flex;
@@ -132,57 +133,34 @@
         align-items: center;
         gap: 8px;
         padding: 0 8px;
-        border-radius: 8px;
-        transition: background 120ms;
+        border-radius: var(--radius-control);
+        transition: background-color var(--tint) var(--arrive);
     }
     .wish:hover:not(:has(.pick:disabled)) {
-        background: var(--parchment);
+        background: var(--tan-1);
     }
     .pick {
         display: flex;
         grid-column: 1;
         align-items: center;
-        gap: 10px;
+        gap: 8px;
         min-width: 0;
-        min-height: 36px;
+        min-height: 38px;
         padding: 0;
         border: 0;
         background: none;
         color: var(--ink);
-        font: 13.5px var(--sans);
+        font: 600 14px var(--sans);
         text-align: left;
+        cursor: pointer;
     }
+    .pick:focus-visible {
+        outline: none;
+    }
+    /* A wish that no hike here meets is off: its icon and its name are grey, and its box has the off look of `Check`. */
     .pick:disabled {
-        color: var(--ink-soft);
-    }
-    .box {
-        display: grid;
-        flex: none;
-        place-items: center;
-        width: 18px;
-        height: 18px;
-        border: 1.5px solid var(--line-strong);
-        border-radius: 5px;
-        background: var(--panel);
-        color: var(--panel);
-        transition: background 120ms, border-color 120ms;
-    }
-    .box :global(svg) {
-        opacity: 0;
-        transform: scale(0.6);
-        transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1), opacity 120ms;
-        stroke-width: 3;
-    }
-    .pick:hover:not(:disabled) .box {
-        border-color: var(--ink-soft);
-    }
-    [aria-pressed="true"] > .box {
-        border-color: var(--ink);
-        background: var(--ink);
-    }
-    [aria-pressed="true"] > .box :global(svg) {
-        opacity: 1;
-        transform: scale(1);
+        color: var(--key-off);
+        cursor: default;
     }
     .icon {
         display: flex;
@@ -191,56 +169,20 @@
     .on .icon {
         color: var(--ink);
     }
+    .pick:disabled .icon {
+        color: inherit;
+    }
     .label {
         overflow: hidden;
         text-overflow: ellipsis;
     }
-    .on .label {
-        font-weight: 600;
-    }
     .must {
-        display: inline-flex;
         grid-column: 2;
-        align-items: center;
-        gap: 5px;
-        height: 26px;
-        padding: 0 10px 0 8px;
-        border: 1px solid var(--line-strong);
-        border-radius: 13px;
-        background: none;
-        color: var(--ink-soft);
-        font: 600 12px var(--sans);
-        transition: background 140ms, border-color 140ms, color 140ms, transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
-    }
-    .must:hover {
-        border-color: var(--ink-faint);
-        color: var(--ink);
-    }
-    .must:active {
-        transform: scale(0.96);
-    }
-    /* Filled as the tick of its wish. */
-    .must[aria-pressed="true"] {
-        border-color: var(--ink);
-        background: var(--ink);
-        color: var(--panel);
-    }
-    .must[aria-pressed="true"]:hover {
-        border-color: var(--ink-soft);
-        background: var(--ink-soft);
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .box :global(svg) {
-            transition: opacity 120ms;
-        }
-        .must {
-            transition-property: background, border-color, color;
-        }
     }
     .count {
         grid-column: 3;
         color: var(--ink-soft);
-        font-size: 12.5px;
+        font: 13px var(--mono);
         font-variant-numeric: tabular-nums;
         text-align: right;
         white-space: nowrap;

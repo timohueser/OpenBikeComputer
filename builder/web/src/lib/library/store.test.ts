@@ -89,6 +89,42 @@ describe('library store', () => {
         await library.close();
     });
 
+    it('puts a deleted route back with its draft and its cover, at its place among the waiting routes and off the device again', async () => {
+        const library = new Library(new IDBFactory()), heard: string[] = [];
+        const draft = { id: 'a', updatedAt: 2, trip: { points: ['draft'] } }, cover = { id: 'a', lineKey: 'k', state: 'none' as const, tries: 0 };
+        await library.saveRoute(route('a'));
+        await library.saveDraft(draft);
+        await library.saveCover(cover);
+        await library.setState('waiting', ['b', 'a', 'c']);
+        await library.setState('sent', { a: { key: 'k', card: '1', days: ['7'], crcs: [0], gone: [], trips: [], tripKeys: [] } });
+        await library.setState('active', 'a');
+        const undo = await library.removeRoute('a');
+        expect([await library.state('waiting'), await library.state('leaving'), await library.cover('a')]).toEqual([['b', 'c'], ['a'], undefined]);
+        // A change after the delete stays.
+        await library.changeState('waiting', ids => [...ids ?? [], 'd']);
+        library.onChange((store, key) => heard.push(`${store}:${key}`));
+        await undo();
+        expect([await library.route('a'), await library.draft('a'), await library.cover('a')]).toEqual([route('a'), draft, cover]);
+        expect([await library.state('waiting'), await library.state('leaving'), await library.state('active')]).toEqual([['b', 'a', 'c', 'd'], [], null]);
+        expect(heard).toContain('routes:a');
+        await library.close();
+    });
+
+    it('puts a deleted ride back with its file, its cover and its photos in their order, and takes its key out of the deleted rides', async () => {
+        const library = new Library(new IDBFactory()), key = '20260801T070000Z', cover = { id: key, lineKey: 'k', state: 'none' as const, tries: 0 };
+        await library.addRide(ride(key, '1:5'), new Blob(['ride']));
+        for (const id of ['p1', 'p2']) await library.addPhoto(photo(id, key));
+        await library.setCardPhoto(key, 'p2');
+        await library.saveCover(cover);
+        const undo = await library.removeRide(key);
+        expect([await library.photoIds(), await library.state('deleted')]).toEqual([[], [{ key, device: '1:5' }]]);
+        await undo();
+        expect(await library.ride(key)).toEqual({ ...ride(key, '1:5'), photo: 'p2' });
+        expect([await (await library.rideFile(key))!.text(), await library.cover(key), await library.state('deleted')]).toEqual(['ride', cover, []]);
+        expect(await Promise.all((await library.photos(key)).map(async p => [p.id, await p.image.text()]))).toEqual([['p1', 'copy of p1'], ['p2', 'copy of p2']]);
+        await library.close();
+    });
+
     it('adds a ride once, and refuses a stored or a deleted key but keeps its device id', async () => {
         const library = new Library(new IDBFactory()), file = new Blob(['ride']);
         expect(await library.addRide(ride('20260801T070000Z'), file)).toBe(true);

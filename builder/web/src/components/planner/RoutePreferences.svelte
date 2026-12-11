@@ -8,6 +8,7 @@
     import { allStay, multiDay, type Stay, type Trip } from '../../lib/planner/editor';
     import { regionProfiles } from '../../lib/planner/routing';
     import { stayIcon, stayOptions } from '../../lib/planner/search/presentation';
+    import { unfold } from '../../lib/ui/motion';
 
     let { trip, onChange }: { trip: Trip; onChange: (change: Partial<Trip>) => void } = $props();
 
@@ -45,15 +46,16 @@
     }
 </script>
 
+<!-- A row of the frame of rows in the side panel; the choices open under it and push the page down. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="preferences" onkeydown={escape}>
     <button type="button" class="line" bind:this={button} title={summary} aria-expanded={open} aria-controls={id} onclick={() => open = !open}>
         <Icon name={ridingProfiles[bike].icon} size={20} />
-        <span class="text"><span class="sr-only">Route preferences:</span> {summary}</span>
-        <Icon name="down" size={14} />
+        <span class="text"><span class="visually-hidden">Route preferences:</span> {summary}</span>
+        <Icon name={open ? 'down' : 'chevron'} size={16} />
     </button>
     {#if open}
-        <div class="choices" role="group" aria-label="Choose route preferences" {id}>
+        <div class="choices" role="group" aria-label="Choose route preferences" {id} transition:unfold>
             <span>Activity</span>
             <Select label="Activity" value={bike} options={activities.map(([value, profile]) => ({ value, label: profile.label, icon: profile.icon }))} onChange={(value) => {
                 const next = value as BikeType;
@@ -71,7 +73,7 @@
                     {#each stayOptions as { kind, label } (kind)}
                         {@const on = stay.includes(kind)}
                         <!-- One kind stays on. -->
-                        <button type="button" aria-pressed={on} disabled={on && stay.length === 1} onclick={() => toggleStay(kind)}><Icon name={stayIcon(kind)} size={14} />{label}</button>
+                        <button type="button" class="obc-key obc-small obc-lamp" aria-pressed={on} disabled={on && stay.length === 1} onclick={() => toggleStay(kind)}><Icon name={stayIcon(kind)} size={16} />{label}</button>
                     {/each}
                 </div>
             {/if}
@@ -83,54 +85,41 @@
     .line {
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: 10px;
         width: 100%;
-        min-height: 40px;
-        padding: 8px 16px;
+        min-height: 42px;
+        padding: 0 12px;
         border: 0;
         background: none;
-        color: var(--ink-soft);
-        font: 13px var(--sans);
+        color: var(--ink);
+        font: 400 15px/1.3 var(--sans);
+        text-align: left;
         cursor: pointer;
+        transition: background-color var(--tint) var(--arrive);
     }
-    .line:hover, .line[aria-expanded="true"] { background: var(--parchment-2); color: var(--ink); }
+    .line:hover { background: var(--tan-1); }
+    .line[aria-expanded="true"] { font-weight: 600; }
     .line:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
     .line > :global(svg) { flex: none; }
-    .line > :global(svg:first-child) { color: var(--ink); }
+    .line > :global(svg:last-child) { color: var(--ink-faint); }
     /* The kinds of place to sleep make the line long: it wraps, so a narrow side panel hides none of them. */
     .text {
         flex: 1;
         min-width: 0;
-        text-align: left;
+        padding: 10px 0;
     }
-    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .choices {
         display: grid;
-        grid-template-columns: auto minmax(0, 1fr);
+        grid-template-columns: 64px minmax(0, 1fr);
         align-items: center;
-        gap: 8px 12px;
-        padding: 8px 16px 12px;
-        font-size: 13px;
+        gap: 8px 10px;
+        padding: 12px;
+        border-top: 1px solid var(--line);
+        font-size: 14px;
         color: var(--ink-soft);
     }
-    .choices :global(.trigger) { width: 100%; }
-    /* Beside the first line of the chips, which wrap. */
-    .stay-label { align-self: start; line-height: 32px; }
+    /* Beside the first line of the keys, which wrap. */
+    .stay-label { align-self: start; padding-top: 6px; }
     .stay { display: flex; flex-wrap: wrap; gap: 6px; }
-    .stay button {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        min-height: 32px;
-        padding: 0 11px 0 9px;
-        border: 1px solid var(--line-strong);
-        border-radius: 999px;
-        background: none;
-        color: var(--ink-soft);
-        font: 600 13px var(--sans);
-        cursor: pointer;
-    }
-    .stay button[aria-pressed="true"] { border-color: var(--ink); background: var(--parchment-2); color: var(--ink); }
-    .stay button:disabled { cursor: default; }
-    .stay button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+    .stay > [aria-pressed="false"] { color: var(--ink-soft); }
 </style>

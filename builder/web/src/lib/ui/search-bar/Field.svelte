@@ -1,9 +1,8 @@
-<!-- The text field of the search bar and its list under the bar. While the rider types, the field marks each phrase that
-     the table of the page knows, shows the glue words faint and underlines the unknown words. Enter sends each marked
-     phrase to its slot, and the unknown words stay; a page that reads the text itself at Enter gives the words that
-     stay. The list suggests values for the words in progress and places of the server for a typed name, and its first
-     row says which marked value goes to which slot; with an empty field, it offers the values often added next, the
-     last searches or examples. -->
+<!-- The text field of the search bar and its list under the bar. While the rider types, the field tints each phrase that
+     the table of the page knows and underlines the unknown words. Enter sends each marked phrase to its slot, and the
+     unknown words stay; a page that reads the text itself at Enter gives the words that stay. The list suggests values
+     for the words in progress and places of the server for a typed name, and its first row says which marked value
+     goes to which slot; with an empty field, it offers the values often added next, the last searches or examples. -->
 <script lang="ts" module>
     import type { Table, Value } from './read';
 
@@ -43,12 +42,12 @@
 </script>
 
 <script lang="ts" generics="V extends Value, P extends Place">
-    import { flushSync, untrack } from 'svelte';
+    import { flushSync, untrack, type Snippet } from 'svelte';
     import Icon from '../Icon.svelte';
-    import { drop, pop, still } from './motion';
+    import { drop, pop, still } from '../motion';
     import { fold, scan, suggest, typing, type Part } from './read';
 
-    let { table, label, placeholder, maxlength, examples, recent, often, changes, onvalues, read, places, onplace, placesLabel, onsearch, text = $bindable(), listing = $bindable(), slots, land }: FieldProps<V, P> & {
+    let { table, label, placeholder, maxlength, examples, recent, often, changes, onvalues, read, places, onplace, placesLabel, onsearch, text = $bindable(), listing = $bindable(), slots, land, end }: FieldProps<V, P> & {
         text: string;
         /** The list is open. */
         listing: boolean;
@@ -56,6 +55,8 @@
         slots: { id: string; icon: string; label: string }[];
         /** The words of a value fly from `from` to its slot after `delay` ms. */
         land: (value: Value, from: DOMRect | undefined, delay: number) => void;
+        /** The keys at the end of the field, after the key that sends. */
+        end?: Snippet;
     } = $props();
 
     /** A row of the list. Enter takes a row with `value` in place of the words in progress, with the rest of the text.
@@ -65,6 +66,8 @@
 
     const WAIT_MS = 300, KEY_MS = 48, SPACE_MS = 120;
     let input = $state<HTMLInputElement>(), mirror = $state<HTMLElement>(), listbox = $state<HTMLElement>();
+    /** The list under a wide bar is as wide as the field. */
+    let fieldWidth = $state(0);
     /** The places of the server, and the name and the search of the page that they answer. */
     let active = $state(-1), found = $state.raw<P[]>([]), answered = $state.raw<{ words: string; by: typeof places }>();
     /** At Enter the words in progress are done too, so the marks cover the whole text. */
@@ -294,9 +297,9 @@
 
 <svelte:window onkeydown={slash} />
 
-<div class="field">
+<div class="field obc-field" bind:offsetWidth={fieldWidth}>
     <label class="say">
-        <Icon name="search" size={17} />
+        <Icon name="search" size={20} />
         <span class="type">
             <span class="mirror" aria-hidden="true" bind:this={mirror}>{#each pieces as piece, i (i)}{#if piece.kind}<span class="m-{piece.kind}" data-part={piece.at}>{piece.text}</span>{:else}{piece.text}{/if}{/each}</span>
             <input bind:this={input} bind:value={text} type="text" role="combobox" aria-label={label} {placeholder} {maxlength} aria-expanded={shown && list.rows.length > 0} aria-controls="search-list"
@@ -306,24 +309,25 @@
         </span>
     </label>
     {#if text.trim()}
-        <button type="button" class="go" aria-label="Put the words in the slots" title="Enter" in:pop onpointerdown={event => event.preventDefault()} onclick={() => { stop(); enter(); }}>
-            <Icon name="arrow" size={15} />
+        <button type="button" class="go obc-key obc-amber obc-square" aria-label="Put the words in the slots" title="Enter" in:pop onpointerdown={event => event.preventDefault()} onclick={() => { stop(); enter(); }}>
+            <Icon name="arrow" size={16} />
         </button>
     {/if}
+    {@render end?.()}
 </div>
 
 {#snippet option(row: Row, i: number)}
-    <button type="button" class="row" class:reading={!!row.to} class:active={i === active} role="option" id="search-option-{i}" tabindex="-1" aria-selected={i === active}
+    <button type="button" class="row obc-item" class:reading={!!row.to} class:active={i === active} role="option" id="search-option-{i}" tabindex="-1" aria-selected={i === active}
         aria-label={row.to ? row.text : undefined} onclick={event => { stop(); row.pick(event.currentTarget.getBoundingClientRect()); }}>
         {#if row.to}
             {#each row.to as { slot, labels } (slot.id)}
                 <span class="to"><span class="slot"><Icon name={slot.icon} size={13} />{slot.label}</span><b>{labels.join(' · ')}</b></span>
             {/each}
             <!-- Enter does what this row does only with no words in progress and no other row chosen. -->
-            {#if !fragment && active <= 0}<kbd>Enter</kbd>{/if}
+            {#if !fragment && active <= 0}<kbd class="obc-kbd">Enter</kbd>{/if}
         {:else}
             <Icon name={row.icon} path={row.path} size={16} />
-            <span class="what">{#if row.typed}{row.text.slice(0, row.typed)}<b>{row.text.slice(row.typed)}</b>{:else}{row.text}{/if}{#if row.about}<i>{row.about}</i>{/if}</span>
+            <span class="what" class:typed={!!row.typed}>{#if row.typed}{row.text.slice(0, row.typed)}<b>{row.text.slice(row.typed)}</b>{:else}{row.text}{/if}{#if row.about}<i>{row.about}</i>{/if}</span>
             {#if row.side}<small>{row.side}</small>{/if}
         {/if}
     </button>
@@ -331,7 +335,8 @@
 
 {#if shown}
     <!-- A press in the list keeps the cursor in the field. -->
-    <div class="search-panel list" role="presentation" in:drop out:drop={{ leave: true }} onpointerdown={event => event.preventDefault()}>
+    <!-- Notes alone are lines under the bar, with no box around them. -->
+    <div class="search-panel list obc-float" class:alone={!list.rows.length && !list.title && !list.keys} style:--field="{fieldWidth}px" role="presentation" in:drop out:drop={{ leave: true }} onpointerdown={event => event.preventDefault()}>
         {#if list.title}<h3>{list.title}</h3>{/if}
         {#if list.rows.length}
             {@const cut = list.rows.length - list.places}
@@ -346,33 +351,21 @@
             </div>
         {/if}
         {#each list.lines as line (line.text)}
-            <p class="note">{line.text}{#if line.remove}<button type="button" onclick={() => remove(line.remove!)}>Remove</button>{/if}</p>
+            <p class="note obc-line" class:obc-warn={!!line.remove}>{line.text}{#if line.remove}<button type="button" onclick={() => remove(line.remove!)}>Remove</button>{/if}</p>
         {/each}
         {#if list.keys}
-            <p class="keys"><span><kbd>Enter</kbd> all to the slots</span><span><kbd>Tab</kbd> only this one</span><span><kbd>↑</kbd> <kbd>↓</kbd> choose</span></p>
+            <p class="keys"><span><kbd class="obc-kbd">Enter</kbd> all to the slots</span><span><kbd class="obc-kbd">Tab</kbd> only this one</span><span><kbd class="obc-kbd">↑</kbd> <kbd class="obc-kbd">↓</kbd> choose</span></p>
         {/if}
     </div>
 {/if}
 
 <style>
-    .field {
-        display: flex;
-        flex: 0 1 348px;
-        align-items: center;
-        gap: 6px;
-        min-width: 0;
-        padding: 0 10px 0 14px;
-    }
-    .field:has(input:focus-visible) {
-        box-shadow: inset 0 -2px 0 var(--forest);
-    }
     .say {
         display: flex;
         flex: 1;
         align-items: center;
-        gap: 9px;
+        gap: 10px;
         min-width: 0;
-        color: var(--ink-soft);
         cursor: text;
     }
     .type {
@@ -382,7 +375,7 @@
         height: 28px;
     }
     /* The field draws only the caret; the mirror under it draws the text with its marks. */
-    .mirror, input {
+    .type > :is(.mirror, input) {
         position: absolute;
         inset: 0;
         width: 100%;
@@ -390,7 +383,8 @@
         margin: 0;
         padding: 0 2px;
         border: 0;
-        font: 15px/28px var(--sans);
+        font: inherit;
+        line-height: 28px;
         letter-spacing: 0;
         white-space: pre;
     }
@@ -399,61 +393,49 @@
         color: var(--ink);
         pointer-events: none;
     }
-    input {
-        outline: 0;
+    /* Over `.obc-field input:focus-visible`, which gives the text its colour. */
+    .say .type > input {
         background: transparent;
         color: transparent;
-        caret-color: var(--rust);
-    }
-    input:focus-visible {
-        outline: 0;
-    }
-    input::placeholder {
-        color: var(--ink-faint);
-        opacity: 1;
+        caret-color: var(--ink);
     }
     input::selection {
-        background: color-mix(in srgb, var(--parchment-3) 75%, transparent);
+        background: color-mix(in srgb, var(--amber) 45%, transparent);
     }
     .m-value {
-        border-radius: 4px;
-        background: var(--parchment-3);
-        box-shadow: 0 0 0 1px var(--parchment-3);
-        animation: seen 200ms ease-out;
+        border-radius: 2px;
+        background: var(--tan-1);
+        box-shadow: 0 0 0 2px var(--tan-1);
+        animation: seen var(--tint) var(--arrive);
     }
     @keyframes seen {
-        from { background: transparent; box-shadow: 0 0 0 1px transparent; }
+        from { background: transparent; box-shadow: 0 0 0 2px transparent; }
     }
-    .m-glue {
-        color: var(--ink-faint);
+    /* The tan of the dark look is too close to its panel. */
+    :global(:root[data-theme="dark"]) .m-value {
+        background: var(--tan-2);
+        box-shadow: 0 0 0 2px var(--tan-2);
     }
     .m-unknown {
-        text-decoration: underline dotted var(--coral);
-        text-decoration-thickness: 1.5px;
+        text-decoration: underline dashed var(--coral);
         text-underline-offset: 4px;
     }
-    .go {
-        display: grid;
-        flex: none;
-        place-items: center;
-        width: 28px;
-        height: 28px;
-        padding: 0;
-        border: 0;
-        border-radius: 50%;
-        background: var(--amber);
-        color: var(--on-amber);
-        transition: background 120ms, transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+    .field .go.obc-key {
+        width: 30px;
+        height: 30px;
+        margin-right: -6px;
+        border-radius: 4px;
     }
-    .go:hover {
-        background: color-mix(in srgb, var(--amber) 86%, var(--ink));
-    }
-    .go:active {
-        transform: scale(0.94);
-    }
+    /* The list floats under the bar, with the rows of a menu. */
     .list {
         left: 0;
-        width: min(420px, 100%);
+        width: var(--field);
+        max-height: min(640px, max(200px, var(--below)));
+        overflow: auto;
+    }
+    .alone {
+        border: 0;
+        background: none;
     }
     .to {
         display: inline-flex;
@@ -468,16 +450,17 @@
         gap: 4px;
         color: var(--ink-soft);
         font-size: 12px;
+        font-weight: 400;
     }
     .reading b {
-        font-weight: 600;
+        font-weight: 700;
     }
     .reading kbd {
         display: none;
         margin-left: auto;
     }
     h3, .head {
-        margin: 10px 12px 2px;
+        margin: 10px 14px 2px;
         color: var(--ink-soft);
         font: 400 12px var(--sans);
     }
@@ -486,7 +469,7 @@
         flex-direction: column;
     }
     .head {
-        margin: 8px 8px 2px;
+        margin: 8px 10px 2px;
     }
     .row:not(.reading) + .places {
         margin-top: 4px;
@@ -500,20 +483,8 @@
     .row {
         display: flex;
         align-items: center;
-        gap: 9px;
-        width: 100%;
-        min-height: 38px;
-        padding: 6px 8px;
-        border: 0;
-        border-radius: 6px;
-        background: none;
-        color: var(--ink);
-        font: 14px var(--sans);
-        text-align: left;
-    }
-    .row > :global(svg) {
-        flex: none;
-        color: var(--ink-soft);
+        gap: 10px;
+        font: 600 15px/1.3 var(--sans);
     }
     /* The marked values under the name of their slot, from edge to edge of the list. */
     .reading {
@@ -522,19 +493,18 @@
         width: auto;
         min-height: 42px;
         margin: -4px -4px 4px;
-        padding: 8px 12px;
+        padding: 8px 14px;
         border-bottom: 1px solid var(--line);
         border-radius: 0;
         background: var(--parchment);
-        font-size: 13.5px;
-        transition: background 120ms;
+        font-size: 14px;
     }
     .reading:last-child {
         margin-bottom: -4px;
         border-bottom: 0;
     }
-    .row:hover, .row.active {
-        background: var(--parchment-2);
+    .row.active {
+        background: var(--tan-1);
     }
     .what {
         flex: 1;
@@ -546,11 +516,16 @@
     .what b {
         font-weight: 700;
     }
+    /* The letters typed, then the rest of the word. */
+    .typed {
+        font-weight: 400;
+    }
     .what i {
         margin-left: 8px;
         color: var(--ink-faint);
-        font-size: 12.5px;
+        font-size: 13px;
         font-style: normal;
+        font-weight: 400;
     }
     small {
         flex: none;
@@ -558,41 +533,22 @@
         overflow: hidden;
         color: var(--ink-faint);
         font-size: 12px;
+        font-weight: 400;
         text-overflow: ellipsis;
         white-space: nowrap;
     }
     .note {
-        margin: 0;
-        padding: 10px 12px;
-        color: var(--ink-soft);
-        font-size: 13px;
+        margin: 4px;
     }
-    .note + .note {
-        padding-top: 0;
-    }
-    .note button {
-        margin-left: 6px;
-        padding: 2px 8px;
-        border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
-        color: var(--ink);
-        font: 12.5px var(--sans);
-    }
-    .note button:hover {
-        background: var(--parchment-2);
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .go {
-            transition: background 120ms;
-        }
+    .alone .note {
+        margin: 0 0 4px;
     }
     .keys {
         display: none;
         flex-wrap: wrap;
         gap: 14px;
         margin: 0;
-        padding: 7px 12px;
+        padding: 7px 14px;
         border-top: 1px solid var(--line);
         color: var(--ink-faint);
         font-size: 12px;
@@ -602,23 +558,10 @@
             display: flex;
         }
         .reading kbd {
-            display: inline;
+            display: inline-block;
         }
-    }
-    kbd {
-        padding: 1px 5px;
-        border: 1px solid var(--line-strong);
-        border-radius: 4px;
-        background: var(--parchment);
-        color: var(--ink-soft);
-        font: 11.5px var(--sans);
     }
     @container (max-width: 720px) {
-        .field {
-            flex: 1 1 100%;
-            min-height: 45px;
-            padding-right: 46px;
-        }
         .list {
             width: auto;
         }

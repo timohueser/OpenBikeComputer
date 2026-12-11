@@ -35,38 +35,36 @@
     {#snippet children(close)}
         <form onsubmit={event => { event.preventDefault(); answer = asks ? value.trim() : ''; close(); }}>
             {#if asks}
-                <label class="field"><span>Name</span><!-- svelte-ignore a11y_autofocus -->
-                    <input bind:value maxlength="120" placeholder="Name of the route" autocomplete="off" autofocus onfocus={event => event.currentTarget.select()} /></label>
+                <label class="name"><span>Name</span><!-- svelte-ignore a11y_autofocus -->
+                    <input class="obc-field" bind:value maxlength="120" placeholder="Name of the route" autocomplete="off" autofocus onfocus={event => event.currentTarget.select()} /></label>
             {/if}
             <div class="window-buttons">
-                <button type="button" class="planner-action" onclick={close}>Cancel</button>
-                {#if mode === 'leave'}<button type="button" class="planner-action" onclick={() => { answer = false; close(); }}>Discard</button>{/if}
+                <button type="button" class="obc-key obc-quiet" onclick={close}>Cancel</button>
+                {#if mode === 'leave'}<button type="button" class="obc-key" onclick={() => { answer = false; close(); }}>Discard</button>{/if}
                 <!-- svelte-ignore a11y_autofocus -->
-                <button type="submit" class="planner-action primary" disabled={asks && !value.trim()} autofocus={!asks}>{action}</button>
+                <button type="submit" class="action obc-key obc-amber" disabled={asks && !value.trim()} autofocus={!asks}>{action}</button>
             </div>
         </form>
     {/snippet}
 </Window>
 
 <style>
-    .field {
+    .name {
         display: flex;
         flex-direction: column;
-        gap: 6px;
+        gap: 5px;
         font-size: 13px;
         color: var(--ink-soft);
     }
     input {
-        height: 38px;
-        padding: 0 10px;
-        border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
+        width: 100%;
         color: var(--ink);
-        font: 600 15px var(--sans);
     }
-    input::placeholder {
-        color: var(--ink-faint);
-        font-weight: 400;
+    /* The field draws its focus. */
+    input:focus-visible { outline: none; }
+    .action { padding: 0 22px; }
+    input::selection {
+        background: var(--amber);
+        color: var(--on-amber);
     }
 </style>

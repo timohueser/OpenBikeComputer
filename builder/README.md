@@ -32,6 +32,35 @@ Rust cores behind the bridges (`host/obcm-assemble`, `host/obc-ground-plan`,
 Before UI work, the `ui` skill (`.agents/skills/ui/SKILL.md`) routes to the design and motion
 skills in `.agents/ui/`.
 
+## The look
+
+The tokens (colours of light and dark, radii, the speeds and curves of motion) are in
+`docs/assets/theme.css`; the planner adds its own in `web/src/styles/tokens.css`. The parts are
+global `obc-` classes in `docs/assets/parts.css`: keys, joined keys, the field, the frame, what
+floats, the tag, figures, the notice line, the busy bar. The site shares both files, and the
+operator page the tokens. The planner's global rules, among them `visually-hidden`, are in
+`web/src/styles/shell.css`; a transition in script takes its speed and curve from
+`web/src/lib/ui/motion.ts`. Components take colour, depth and motion from these files; the paint
+of the maps, the canvases, TrailView, the drawings of the device and the operator page keep
+colours and times of their own. The guard `tools/check_style_literals.py` fails on a colour or a
+curve in a style outside the token files and its short list of exceptions.
+
+1. What you press has a ledge: a key stands on a 2 px ledge and goes down when pressed, and
+   nothing else has a shadow.
+2. Everything else is flat, with a 1 px hairline; the radius is 5 px on a control, 6 px on a frame.
+3. What floats (a menu, a callout, a window, a panel over the map) has an ink outline.
+4. One amber key per view: amber is the one action, and what is on.
+5. Joined keys set a value and folder tabs change what a panel shows; a key that can be on with
+   others shows a small amber lamp.
+6. Colour goes to the route, the days, the grade and the one action; a figure is a plain number
+   in the mono face with its name under it.
+7. The planner, Explore, Routes and Home share one search part: a field and joined two-line keys.
+8. Feedback is in place: a thin bar while it waits, a key that answers in itself, and a line with
+   "Undo" only after an action from the search results and after a delete. No toasts.
+
+The planner does not assume an activity: a text uses a neutral word where one fits ("go", not
+"ride"), else the word of the chosen activity.
+
 ## Run and test
 
 ```sh

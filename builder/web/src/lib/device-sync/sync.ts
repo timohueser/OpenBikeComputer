@@ -93,7 +93,7 @@ export async function syncDevice(client: SyncClient, serial: string, library: Li
             }
             let record;
             try { record = rideRecord(decodeRideObject(bytes), ref(entry)); } catch {
-                problems.push('A ride on the device cannot be read by this page. Reload the page to take it.');
+                problems.push('A track on the device cannot be read by this page. Reload the page to take it.');
                 continue;
             }
             if (!record) {
@@ -363,11 +363,11 @@ async function sendRoute(card: Card, id: string, legs: LegCache): Promise<{ trip
         if (needed > MENU.routes - card.count.routes && !await shrink(card, id, copy, parts, days, waits)) return;
         const free = Math.max(0, MENU.routes - card.count.routes);
         if (needed > free) {
-            problems.push(`${waits}the bike computer has room for ${free} more ${free === 1 ? 'route' : 'routes'}, it needs ${needed}. Remove ridden or unused routes on the bike computer.`);
+            problems.push(`${waits}the device has room for ${free} more ${free === 1 ? 'route' : 'routes'}, it needs ${needed}. Remove routes that you no longer need on the device.`);
             return;
         }
         if (parts && !copy.trips[p] && card.count.trips >= MENU.trips) {
-            problems.push(`${waits}the bike computer holds ${MENU.trips} trips, as many as it can. Remove a ridden or unused trip on the bike computer.`);
+            problems.push(`${waits}the device holds ${MENU.trips} trips, as many as it can. Remove a trip that you no longer need on the device.`);
             return;
         }
         for (const i of range) {
@@ -421,11 +421,11 @@ async function mark(client: SyncClient, catalog: Catalog, rides: CatalogEntry[],
     const metadata = catalog.entries.filter(entry => entry.kind === ObjectKind.Metadata && !(entry.flags & EntryFlags.Retained));
     let rows;
     try {
-        if (metadata.length > 1 || metadata.some(entry => entry.flags !== 0)) throw new Error('The device has invalid ride metadata.');
+        if (metadata.length > 1 || metadata.some(entry => entry.flags !== 0)) throw new Error('The device has invalid track metadata.');
         rows = metadata.length ? archivedRows((await client.get(metadata[0], { signal })).bytes, catalog.storeId) : [];
     } catch (error) {
         if (cut(error)) throw error;
-        problems.push(`No ride is marked as taken on the device: ${text(error)}`);
+        problems.push(`No track is marked as taken on the device: ${text(error)}`);
         return 0;
     }
     const stored = new Map((await library.rides()).flatMap(ride => ride.device ? [[ride.device, ride.key] as const] : []));

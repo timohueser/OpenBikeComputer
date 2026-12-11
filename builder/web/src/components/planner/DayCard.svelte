@@ -1,12 +1,12 @@
 <!-- A day of the day list: where it goes, its date, its figures and its climb, with the colour of its line on the map.
-     Its foot is the night that ends it, as a suggestion or as the place that the rider set. The card of the open day has
-     the descent too, and no foot. -->
+     The list hangs on the line of the route: the number of the day stands on it beside the card. Its foot is the night
+     that ends it, on the line under the card, as a suggestion or as the place that the rider set. The card of the open
+     day has the descent too, and no foot. -->
 <script lang="ts" module>
     import type { Day } from '../../lib/planner/editor';
     import type { NightChoices } from '../../lib/planner/night-stops.svelte';
     import { kindLabel, sleepIcon } from '../../lib/planner/search/presentation';
     import { stayNouns, stopCounts, suits } from '../../lib/planner/stops';
-    import { distanceIn } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
 
     /** The night that ends `day`, as the icon of its mark, its name and its sub line: the place that the rider set, else
@@ -31,15 +31,17 @@
     import NightButton from './NightButton.svelte';
     import { dayColor } from '../../lib/planner/day-colors';
     import { addDays, weekdayLabel } from '../../lib/planner/layers/data-layer';
-    import { dayStage, duration, type Trip } from '../../lib/planner/editor';
-    import { heightIn, heightUnit } from '../../lib/settings/format';
+    import { dayStage, type Trip } from '../../lib/planner/editor';
+    import { clock, distanceIn, heightIn, heightUnit } from '../../lib/settings/format';
 
-    let { trip, day, from, to, foot = false, flash = false, theme, ascentKnown, nights, conflict, profile, onOpen, onShowEnd, onShowConflict, onSplit }: {
+    let { trip, day, from, to, last = false, foot = false, flash = false, theme, ascentKnown, nights, conflict, profile, onOpen, onShowEnd, onShowConflict, onSplit }: {
         trip: Trip;
         day: Day;
         /** Where the day starts and ends: a town, or the start or the finish of the trip. */
         from: string;
         to: string;
+        /** The last day of the trip: the line ends at the finish under its card. */
+        last?: boolean;
         /** The card shows the night that ends the day. The last day has none, and an open night stands under its card. */
         foot?: boolean;
         /** The night lights up for a moment after the rider set it. */
@@ -66,42 +68,45 @@
 </script>
 
 {#snippet main()}
-    <span class="badge">{day.number}</span>
     <span class="title">
-        <strong>{from}<Icon name="arrow" size={14} />{to}</strong>
+        <strong>{from}<Icon name="arrow" size={16} />{to}</strong>
         {#if stage || trip.startDate}<small>{[stage && `Stage ${stage}`, trip.startDate && weekdayLabel(addDays(trip.startDate, day.number - 1), true)].filter(Boolean).join(' · ')}</small>{/if}
+        {#if onOpen}<Icon name="chevron" size={16} />{/if}
     </span>
-    <span class="figures" class:open={!onOpen}>
-        <span><b>{distanceIn(day.distance * 1000).toFixed(1)}</b><small>{settings.units}</small></span>
-        <span><Icon path="M4 18 10 9l4 5 6-9" size={14} /><b>{height(day.ascent)}</b><small>{heightUnit()}</small></span>
-        {#if onOpen}
-            <span><Icon name="clock" size={14} /><b>{duration(day.hours)}</b></span>
-            <Icon name="chevron" size={14} />
-        {:else}
-            <span><Icon path="M4 6 10 15l4-5 6 9" size={14} /><b>{height(day.descent)}</b><small>{heightUnit()}</small></span>
-            <span><Icon name="clock" size={14} /><b>{duration(day.hours)}</b></span>
-        {/if}
+    <span class="figures obc-figs" class:open={!onOpen}>
+        <span class="obc-fig"><b>{distanceIn(day.distance * 1000).toFixed(1)}<small>{settings.units}</small></b><span>Distance</span></span>
+        <span class="obc-fig"><b><Icon name="triangle-up" />{height(day.ascent)}<small>{heightUnit()}</small></b><span>Ascent</span></span>
+        {#if !onOpen}<span class="obc-fig"><b><Icon name="triangle-down" />{height(day.descent)}<small>{heightUnit()}</small></b><span>Descent</span></span>{/if}
+        <span class="obc-fig"><b>{clock(day.hours)}<small>h</small></b><span>Time moving</span></span>
     </span>
     {#if profile}
         <svg class="profile" viewBox={profile.view} preserveAspectRatio="none" aria-hidden="true"><path class="area" d={profile.area} /><path class="line" d={profile.line} /></svg>
     {/if}
 {/snippet}
 
-<article class="day" style:--day-color={dayColor(day.number, theme)} style:--day-deep={dayColor(day.number, 'light')}>
-    {#if onOpen}
-        <button type="button" class="main" data-day={day.number} onclick={onOpen} aria-label={`Open day ${day.number}: ${from} to ${to}${stage ? `, Stage ${stage}` : ''}`}>{@render main()}</button>
-    {:else}
-        <div class="main">{@render main()}</div>
-    {/if}
-    {#if conflict !== null}
-        <p class="warn"><Icon name="warning" size={15} />Ends before day {conflict}'s overnight · <button type="button" class="planner-action" onclick={onShowConflict}>Show</button></p>
-    {/if}
-    {#if onSplit}
-        <p class="actions"><button type="button" class="planner-action quiet" onclick={onSplit}>Split day</button></p>
-    {/if}
-    {#if foot}
-        <div class="night" class:set={!!day.pinned} class:flash>
-            <span class="mark" aria-hidden="true"><Icon name={night.icon} size={14} /></span>
+<div class="stage" style:--day={dayColor(day.number, theme)}>
+    <span class={['spine', { first: day.number === 1, last, alone: !onOpen }]} aria-hidden="true">
+        <span class="node">{day.number}</span>
+        {#if last}<span class="node end"><Icon name="flag" size={14} /></span>{/if}
+    </span>
+    <article class="day obc-frame">
+        {#if onOpen}
+            <button type="button" class="main" data-day={day.number} onclick={onOpen} aria-label={`Open day ${day.number}: ${from} to ${to}${stage ? `, Stage ${stage}` : ''}`}>{@render main()}</button>
+        {:else}
+            <div class="main">{@render main()}</div>
+        {/if}
+        {#if conflict !== null}
+            <p class="warn"><Icon name="warning" size={16} />Ends before day {conflict}'s overnight · <button type="button" class="obc-key obc-small" onclick={onShowConflict}>Show</button></p>
+        {/if}
+        {#if onSplit}
+            <p class="actions"><button type="button" class="obc-key obc-small obc-quiet" onclick={onSplit}>Split day</button></p>
+        {/if}
+    </article>
+</div>
+{#if foot}
+    <div class="stage" style:--day={dayColor(day.number + 1, theme)}>
+        <span class="spine" aria-hidden="true"><span class="node sleep" class:set={!!day.pinned}><Icon name={night.icon} size={14} /></span></span>
+        <div class="night" class:set={!!day.pinned} class:obc-flash={flash}>
             {#if day.pinned}
                 <button type="button" class="text" onclick={onShowEnd}>
                     <strong>{night.label}</strong>
@@ -110,28 +115,75 @@
             {:else}
                 <div class="text">
                     <strong>{night.label}</strong>
-                    <small><span class="sr-only">Suggested. </span>{night.sub}</small>
+                    <small><span class="visually-hidden">Suggested. </span>{night.sub}</small>
                 </div>
             {/if}
             <NightButton night={day.number} set={!!day.pinned} onclick={() => nights.choose(day.number)} />
         </div>
-    {/if}
-</article>
+    </div>
+{/if}
 
 <style>
-    /* The number of the day carries the colour of the light theme, which is deep enough for white text in both themes.
-       The climb carries the colour of the line on the map; the dark theme mutes it. */
-    .day {
-        --climb: var(--day-color);
-        --climb-fill: color-mix(in srgb, var(--day-color) 24%, transparent);
-        overflow: hidden;
-        border-radius: 12px;
-        background: color-mix(in srgb, var(--ink) 7%, var(--panel));
+    /* The list hangs on the line of the route, as the trip list of the device does: a column of the line, and the card or
+       the night beside it. The line reaches across the gap to the next part of the list. */
+    .stage {
+        display: grid;
+        grid-template-columns: 26px minmax(0, 1fr);
+        column-gap: 10px;
+    }
+    .spine {
+        position: relative;
+        display: flex;
+        justify-content: center;
+    }
+    .spine::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        bottom: -8px;
+        width: 3px;
+        background: var(--day);
+    }
+    .spine.first::before { top: 14px; }
+    .spine.last::before { bottom: 14px; }
+    /* The open day draws its own line under its card. */
+    .spine.alone::before { display: none; }
+    /* The day colours of both themes carry the panel colour as text. */
+    .node {
+        position: relative;
+        display: grid;
+        place-items: center;
+        box-sizing: border-box;
+        width: 24px;
+        height: 24px;
+        margin-top: 9px;
+        border-radius: 50%;
+        background: var(--day);
+        color: var(--panel);
+        font: 700 13px var(--mono);
+    }
+    .node.sleep {
+        margin-top: 11px;
+        border: 1.5px dashed var(--ink);
+        background: var(--panel);
         color: var(--ink);
     }
-    :global([data-theme="dark"]) .day {
-        --climb: color-mix(in srgb, var(--day-color) 62%, var(--panel));
-        --climb-fill: color-mix(in srgb, var(--day-color) 16%, transparent);
+    .node.sleep.set {
+        border: 0;
+        background: var(--ink);
+        color: var(--panel);
+    }
+    .node.end {
+        position: absolute;
+        bottom: 0;
+        margin: 0;
+        border-radius: var(--radius-control);
+        background: var(--ink);
+    }
+    .day {
+        min-width: 0;
+        overflow: hidden;
+        color: var(--ink);
     }
     button {
         border: 0;
@@ -140,79 +192,56 @@
         font: inherit;
         cursor: pointer;
     }
-    button:focus-visible {
-        outline: 2px solid var(--ink);
-        outline-offset: -2px;
-    }
+    button:focus-visible { outline-offset: -2px; }
     .main {
-        display: grid;
-        grid-template-columns: 24px minmax(0, 1fr);
-        gap: 8px 10px;
+        display: block;
         width: 100%;
         box-sizing: border-box;
-        padding: 12px;
-        border-radius: 12px;
+        padding: 10px 12px 0;
         text-align: left;
+        transition: background-color var(--tint) var(--arrive);
     }
-    button.main:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
-    .badge {
-        width: 24px;
-        height: 24px;
-        display: grid;
-        place-items: center;
-        border-radius: 50%;
-        background: var(--day-deep);
-        color: #fff;
-        font: 700 13px var(--sans);
-        font-variant-numeric: tabular-nums;
-    }
+    div.main { padding-bottom: 10px; }
+    div.main:has(.profile) { padding-bottom: 0; }
+    button.main:hover { background: var(--key-over); }
     .title {
         display: flex;
-        align-items: baseline;
+        align-items: center;
         gap: 8px;
         min-width: 0;
-        padding-top: 2px;
     }
     .title strong {
-        flex: 1;
         min-width: 0;
-        font: 600 15px/1.3 var(--sans);
+        font: 700 16px/1.35 var(--sans);
         overflow-wrap: anywhere;
     }
-    .title strong :global(svg) { margin: 0 4px -2px; }
-    .title :global(svg), .figures :global(svg) { color: var(--ink-faint); }
+    .title strong :global(svg) { margin: 0 6px -3px; }
+    .title :global(svg) { flex: none; color: var(--ink-faint); }
+    .title > :global(svg) { margin-left: auto; }
     small {
         font-size: 13px;
         color: var(--ink-soft);
     }
     .title small { flex: none; }
-    /* Each figure has its column, so the figures line up from card to card. */
-    .figures {
-        grid-column: 2;
-        display: grid;
-        grid-template-columns: 1.15fr 1fr 1fr 14px;
-        align-items: baseline;
-        white-space: nowrap;
-    }
-    /* Four figures share the line: the gaps between them take what is left. */
-    .figures.open { grid-template-columns: repeat(4, auto); justify-content: space-between; }
-    /* `font` resets the tabular figures, so they follow it. */
-    .figures b { font: 600 15px var(--sans); font-variant-numeric: tabular-nums; }
-    .figures small { margin-left: 2px; }
-    .figures span :global(svg) { margin: 0 3px -2px 0; }
-    .figures > :global(svg) { align-self: center; }
+    .figures { margin-top: 8px; white-space: nowrap; }
+    .figures .obc-fig { padding: 0 14px; }
+    .figures .obc-fig:first-child { padding-left: 0; }
+    .figures b { font-size: 18px; }
+    /* Four figures share the line of the open day. */
+    .figures.open .obc-fig { padding: 0 10px; }
+    .figures.open .obc-fig:first-child { padding-left: 0; }
+    .figures.open b { font-size: 16px; }
     /* The climb reaches the edges of the card. */
     .profile {
-        grid-column: 1 / -1;
         display: block;
         width: calc(100% + 24px);
-        height: 38px;
-        margin: 0 -12px -12px;
+        height: 34px;
+        margin: 10px -12px 0;
     }
-    .profile .area { fill: var(--climb-fill); }
+    .profile .area { fill: color-mix(in srgb, var(--day) 18%, transparent); }
     .profile .line {
         fill: none;
-        stroke: var(--climb);
+        stroke: var(--day);
         stroke-width: 2;
         stroke-linejoin: round;
         vector-effect: non-scaling-stroke;
@@ -223,75 +252,43 @@
         align-items: center;
         gap: 4px;
         margin: 0;
-        padding: 0 12px 10px 46px;
+        padding: 10px 12px;
+        border-top: 1px solid var(--line);
         font-size: 13px;
         color: var(--coral);
     }
     .warn :global(svg) { margin-right: 2px; }
     .actions {
         margin: 0;
-        padding: 8px 12px;
+        padding: 6px 8px;
         border-top: 1px solid var(--line);
     }
     .night {
+        --flash-colour: color-mix(in srgb, var(--amber) 40%, transparent);
         display: flex;
         align-items: center;
         gap: 10px;
-        min-height: 48px;
-        padding: 6px 12px;
-        border-top: 1px solid var(--line);
-    }
-    .mark {
-        width: 24px;
-        height: 24px;
-        flex: none;
-        display: grid;
-        place-items: center;
-        box-sizing: border-box;
-        border: 1.5px dashed var(--ink-soft);
-        border-radius: 50%;
-        color: var(--ink-soft);
-    }
-    .set .mark {
-        border: 0;
-        background: var(--ink);
-        color: var(--panel);
+        min-width: 0;
+        min-height: 46px;
+        border-radius: var(--radius-control);
     }
     .text {
         flex: 1;
         min-width: 0;
+        text-align: left;
     }
     button.text {
         margin: -4px 0 -4px -6px;
         padding: 4px 6px;
-        border-radius: 6px;
-        text-align: left;
+        border-radius: var(--radius-control);
+        transition: background-color var(--tint) var(--arrive);
     }
-    button.text:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+    button.text:hover { background: var(--tan-1); }
     .night strong, .night small {
         display: block;
         overflow-wrap: anywhere;
     }
-    .night strong { font: 500 14px/1.3 var(--sans); }
-    .set strong { font-weight: 600; }
+    .night strong { font: 700 15px/1.3 var(--sans); }
+    .night small { color: var(--ink-faint); }
     .kind::first-letter { text-transform: uppercase; }
-    .flash { animation: flash 1.2s ease-out; }
-    @keyframes flash {
-        from { background: color-mix(in srgb, var(--amber) 40%, transparent); }
-        to { background: transparent; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .flash {
-            animation: none;
-            background: color-mix(in srgb, var(--amber) 40%, transparent);
-        }
-    }
-    .sr-only {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
-    }
 </style>

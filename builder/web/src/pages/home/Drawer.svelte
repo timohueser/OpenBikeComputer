@@ -1,10 +1,11 @@
 <!-- The drawer under the home view: the newest routes or the newest rides as cards, or the previews of the features on a
-     first visit. -->
+     first visit. Its tabs stand on its top edge, over the view. -->
 <script lang="ts">
     import type { RideRecord, RouteRecord } from '../../lib/library/records';
     import type { Library } from '../../lib/library/store';
-    import Segmented from '../../lib/ui/Segmented.svelte';
-    import { ROUTES } from '../../lib/routes';
+    import Icon from '../../lib/ui/Icon.svelte';
+    import Tabs from '../../lib/ui/Tabs.svelte';
+    import { RECORDED, ROUTES } from '../../lib/routes';
     import { rideItem, routeItem } from '../routes/filter';
     import ItemCard from './ItemCard.svelte';
 
@@ -22,37 +23,33 @@
     const kind: Kind = $derived(rides.length && (chosen === 'rides' || !routes.length) ? 'rides' : 'routes');
     const items = $derived((kind === 'rides' ? rides.map(rideItem) : routes.map(route => routeItem(route))).sort((a, b) => b.at - a.at).slice(0, CARDS));
     const count = $derived(kind === 'rides' ? rides.length : routes.length);
+    const NAMES = { routes: 'Your routes', rides: 'Your tracks' } as const;
+    const tabs = $derived((['routes', 'rides'] as const).filter(value => (value === 'rides' ? rides : routes).length).map(value => ({ value, label: NAMES[value] })));
     let byCard = $state<Record<string, string[]>>({});
     $effect(() => { credits = [...new Set(items.flatMap(item => byCard[item.id] ?? []))]; });
     const PREVIEWS = [
-        { name: 'Plan a route', text: 'A day ride or a trip of many days, with nights and stops.' },
+        { name: 'Plan a route', text: 'A day out or a trip of many days, with nights and stops.' },
         { name: 'Look around before you go', text: 'TrailView shows the land along your route in 3-D.' },
-        { name: 'Keep routes and rides', text: 'Search them by place, year or activity.' },
+        { name: 'Keep routes and tracks', text: 'Search them by place, year or activity.' },
         { name: 'Take it with you', text: 'GPX and FIT for each device, or the OpenBikeComputer.' },
     ];
 </script>
 
-<section class="drawer" aria-labelledby="home-drawer">
+<section class="drawer" aria-label={count ? NAMES[kind] : 'What you can do here'}>
     {#if count}
-        <header>
-            <div class="title">
-                <h2 id="home-drawer" class:unseen={routes.length && rides.length}>{kind === 'rides' ? 'Your rides' : 'Your routes'}</h2>
-                {#if routes.length && rides.length}
-                    <Segmented label="Routes or rides" value={kind} onChange={next => chosen = next} compact
-                        options={[{ value: 'routes', label: 'Routes' }, { value: 'rides', label: 'Rides' }]} />
-                {/if}
-            </div>
-            <a class="all" href={kind === 'rides' ? `${ROUTES.routes}/ridden` : ROUTES.routes}>All {count.toLocaleString('en')} in Routes ›</a>
-        </header>
-        <ul class="cards items" style:--columns={Math.max(items.length, 4)}>
-            {#each items as item (item.id)}
-                <ItemCard {library} {item} oncredits={list => { if (JSON.stringify(list) !== JSON.stringify(byCard[item.id] ?? [])) byCard[item.id] = list; }} />
-            {/each}
-        </ul>
+        <Tabs label="Planned or recorded" options={tabs} value={kind} onChange={next => chosen = next} controls="home-items" />
+        <div class="row" id="home-items" role="tabpanel" aria-label={NAMES[kind]}>
+            <ul class="cards items">
+                {#each items as item (item.id)}
+                    <ItemCard {library} {item} oncredits={list => { if (JSON.stringify(list) !== JSON.stringify(byCard[item.id] ?? [])) byCard[item.id] = list; }} />
+                {/each}
+            </ul>
+            <a class="all" href={kind === 'rides' ? RECORDED : ROUTES.routes}>
+                <span>All {count.toLocaleString('en')}</span> <span>in Routes <Icon name="arrow" size={16} /></span>
+            </a>
+        </div>
     {:else}
-        <header>
-            <h2 id="home-drawer">What you can do here</h2>
-        </header>
+        <h2>What you can do here</h2>
         <ul class="cards">
             {#each PREVIEWS as preview, i (preview.name)}
                 <li class="preview">
@@ -95,53 +92,65 @@
 
 <style>
     .drawer {
+        position: relative;
         display: flex;
         flex: none;
         flex-direction: column;
         gap: 10px;
-        padding: 14px 40px 18px;
-        border-top: 1px solid var(--line);
+        padding: 16px 40px 18px;
+        border-top: 1px solid var(--line-strong);
         background: var(--panel);
     }
-    header {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 4px 16px;
-        min-height: 30px;
+    /* The tabs are larger than elsewhere and stand on the top edge; the open one covers the edge under it. */
+    .drawer > :global([role="tablist"]) {
+        position: absolute;
+        bottom: calc(100% + 1px);
+        left: 40px;
+    }
+    .drawer :global([role="tab"]) {
+        height: 32px;
+        border-color: var(--line-strong);
+        font-size: 15px;
+    }
+    .drawer :global([role="tab"][aria-selected="true"]) {
+        height: 35px;
+        margin-bottom: -1px;
     }
     h2 {
         margin: 0;
         font: 700 15px/1.3 var(--sans);
     }
-    .title {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px 14px;
-    }
-    /* The switch names the kind, so the heading is for a screen reader only. */
-    .unseen {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-    }
     .meta {
         margin: 0;
         color: var(--ink-soft);
-        font-size: 12px;
+        font-size: 13px;
+    }
+    /* The link to all stays in view beside the cards, which scroll where they do not fit. */
+    .row {
+        display: flex;
+        gap: 12px;
     }
     .all {
-        color: var(--ink-soft);
-        text-decoration: none;
-        white-space: nowrap;
+        display: flex;
+        flex: none;
+        flex-direction: column;
+        justify-content: center;
+        gap: 2px;
+        padding: 0 6px 0 10px;
+        color: var(--ink);
+        font-size: 14px;
+        font-weight: 600;
+        line-height: 1.3;
+        text-decoration: underline var(--line-strong);
+        text-underline-offset: 3px;
     }
     .all:hover {
-        color: var(--ink);
-        text-decoration: underline;
+        text-decoration-color: currentColor;
+    }
+    .all span {
+        display: flex;
+        align-items: center;
+        gap: 4px;
     }
     .cards {
         display: grid;
@@ -153,9 +162,11 @@
         overflow-x: auto;
         list-style: none;
     }
-    /* The cards share the row; fewer than four keep the width of one of four. */
+    /* Each card has the width of one of six, so fewer cards leave the rest of the row free. */
     .items {
-        grid-auto-columns: minmax(190px, calc((100% - (var(--columns) - 1) * 12px) / var(--columns)));
+        flex: 1;
+        min-width: 0;
+        grid-auto-columns: minmax(190px, calc((100% - 5 * 12px) / 6));
     }
     /* A preview is a picture with its text, with no frame: it is not a card to open. */
     .preview {
@@ -167,7 +178,7 @@
     .preview svg {
         height: 92px;
         margin-bottom: 6px;
-        border-radius: 8px;
+        border-radius: var(--radius-frame);
         background: var(--parchment-2);
     }
     .preview circle {
@@ -204,18 +215,18 @@
         fill: var(--panel);
         stroke: var(--line-strong);
     }
-    /* The colours of the housing, the same in both looks, as on the Device page. */
+    /* The housing and its screen keep their colours in both looks. */
     .rim {
-        fill: #8be3bc;
+        fill: var(--housing-rim);
     }
     .body {
-        fill: #2f6350;
+        fill: var(--housing);
     }
     .key {
-        fill: #2b2f36;
+        fill: var(--housing-key);
     }
     .bezel {
-        fill: #101317;
+        fill: var(--housing-bezel);
     }
     .screen {
         fill: #f4f2eb;
@@ -227,6 +238,21 @@
     @media (max-width: 760px) {
         .drawer {
             padding: 12px 16px 16px;
+        }
+        .drawer > :global([role="tablist"]) {
+            left: 16px;
+        }
+        /* The cards take the whole width; the link to all stands over them, at the right. */
+        .row {
+            flex-direction: column;
+            gap: 8px;
+        }
+        .all {
+            flex-direction: row;
+            order: -1;
+            align-self: flex-end;
+            gap: 4px;
+            padding: 0;
         }
     }
 </style>

@@ -8,6 +8,7 @@
         PreviewDragSession,
         wheelZoomFactor,
     } from "../../lib/skin/previewInteraction";
+    import Icon from "../../lib/ui/Icon.svelte";
 
     let {
         schemaJson,
@@ -210,7 +211,7 @@
     {/if}
 </div>
 <div class="controls" aria-label="Preview camera controls">
-    <button type="button" class="camera-button" aria-label="Zoom preview out" onclick={() => zoom(0.8)}>−</button>
+    <button type="button" class="obc-key obc-small obc-square" aria-label="Zoom preview out" onclick={() => zoom(0.8)}><Icon name="minus" size={16} /></button>
     <p id="skin-preview-status" class="caption small faint">
         Teningen
         {#if stats}
@@ -219,9 +220,9 @@
         {/if}
         · device colors
     </p>
-    <span class="sr-only" aria-live="polite">{announcedStatus}</span>
-    <button type="button" class="camera-button" aria-label="Zoom preview in" onclick={() => zoom(1.25)}>+</button>
-    <button type="button" class="reset-button small" onclick={resetCamera}>Reset view</button>
+    <span class="visually-hidden" aria-live="polite">{announcedStatus}</span>
+    <button type="button" class="obc-key obc-small obc-square" aria-label="Zoom preview in" onclick={() => zoom(1.25)}><Icon name="plus" size={16} /></button>
+    <button type="button" class="obc-key obc-small reset" onclick={resetCamera}>Reset view</button>
 </div>
 
 <style>
@@ -231,8 +232,8 @@
         aspect-ratio: 1;
         overflow: hidden;
         background: var(--parchment-2);
-        border: 1px solid var(--parchment-3);
-        border-radius: 13px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-frame);
     }
 
     canvas {
@@ -257,7 +258,7 @@
         padding: 22px;
         text-align: center;
         color: var(--ink-faint);
-        background: rgba(243, 240, 223, 0.9);
+        background: color-mix(in srgb, var(--parchment) 90%, transparent);
     }
 
     .state.error {
@@ -266,10 +267,10 @@
 
     .controls {
         display: grid;
-        grid-template-columns: 30px minmax(0, 1fr) 30px;
+        grid-template-columns: 32px minmax(0, 1fr) 32px;
         align-items: center;
-        gap: 5px;
-        margin-top: 7px;
+        gap: 5px 8px;
+        margin-top: 8px;
     }
 
     .caption {
@@ -277,30 +278,9 @@
         text-align: center;
     }
 
-    .camera-button,
-    .reset-button {
-        min-height: 30px;
-        padding: 2px 7px;
-        color: var(--ink);
-        background: var(--parchment-2);
-        border: 1px solid var(--line);
-        border-radius: 8px;
-    }
-
-    .reset-button {
+    .reset {
         grid-column: 1 / -1;
         justify-self: center;
     }
 
-    .sr-only {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        padding: 0;
-        margin: -1px;
-        overflow: hidden;
-        clip: rect(0, 0, 0, 0);
-        white-space: nowrap;
-        border: 0;
-    }
 </style>

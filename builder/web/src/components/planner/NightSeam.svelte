@@ -1,7 +1,7 @@
-<!-- The night between two day cards: the stops where the day can end, in route order on the line of the route. A stop opens
-     in place to its places to sleep, and one button ends the day there. -->
+<!-- The night between two day cards: the stops where the day can end, in route order on the line of the route. The stop
+     where the day ends in view takes the colour of the day. A stop opens in place to its places to sleep, and one key ends
+     the day there. -->
 <script lang="ts">
-    import { untrack } from 'svelte';
     import Icon from '../../lib/ui/Icon.svelte';
     import StayChip from './StayChip.svelte';
     import { dayColor } from '../../lib/planner/day-colors';
@@ -11,9 +11,9 @@
     import type { RoutingLine } from '../../lib/planner/routing';
     import { kindLabel, sleepIcon, stayIcon, stayKind } from '../../lib/planner/search/presentation';
     import { daysAround, evenStop, proposal, stayNouns, stopCounts, suitable, type Stop, type StopPlace } from '../../lib/planner/stops';
-    import { distanceIn } from '../../lib/settings/format';
+    import { clock, distanceIn } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
-    import { still, unfold } from '../../lib/ui/search-bar/motion';
+    import { speed, still, unfold } from '../../lib/ui/motion';
 
     let { trip, line, day, theme, nights, hoveredId = null, onHover, onEnd }: {
         trip: Trip;
@@ -94,7 +94,7 @@
         return rows.find(({ stop }) => stop.name === pinned.label || stop.sleep.some(p => p.place.id === pinned.placeId));
     });
     const viewed = $derived(open ?? rows.find(row => row.stop.id === nights.lit));
-    // The row of the day end in view carries the mark.
+    // The row of the day end in view takes the colour of the day.
     const at = $derived(viewed ?? current);
     $effect(() => {
         onEnd(viewed ? { km: selected?.km ?? viewed.km, town: viewed.stop.name } : null);
@@ -116,49 +116,12 @@
         if ((place ?? undefined) === selected) select(place);
     }
 
-    let root = $state<HTMLElement>();
-    /** Where the mark stands and the rail changes colour, in px from the top: at the node of the row in view; with no such
-     * row, between the stops before the day end and the stops after it. Offsets, so a row that glides counts at its place. */
-    function level(): number {
-        const node = root!.querySelector<HTMLElement>('.at > .node'), list = root!.querySelector('ul');
-        if (!node) {
-            const next = list?.children[rows.filter(row => row.days[0].distance <= day.distance).length] as HTMLElement | undefined;
-            return next ? next.offsetTop : list ? list.offsetTop + list.offsetHeight : root!.offsetHeight / 2;
-        }
-        let top = node.offsetHeight / 2;
-        for (let part: Element | null = node; part instanceof HTMLElement && part !== root; part = part.offsetParent) top += part.offsetTop;
-        return top;
-    }
-    // The mark glides for 160 ms to the row of a choice: an opened stop or a selected place. It goes at once to the row
-    // under the pointer, and stays on its row when the rows around it move.
-    let y = $state(0), glides = $state(false);
-    let marked: string | null | undefined, chosen = '', glideEnd = 0;
-    function place(row: string | null) {
-        const choice = `${open?.stop.id ?? ''} ${selected?.place.id ?? ''}`;
-        if (marked !== undefined && row !== marked && choice !== chosen) glideEnd = performance.now() + 160;
-        chosen = choice;
-        marked = row;
-        glides = performance.now() < glideEnd;
-        y = level();
-    }
-    const markId = $derived(at ? `${at.stop.id} ${selected?.place.id ?? ''}` : null);
-    $effect(() => {
-        void [rows, sheltersOpen];
-        const row = markId;
-        untrack(() => place(row));
-    });
-    $effect(() => {
-        const observer = new ResizeObserver(() => place(marked ?? null));
-        observer.observe(root!);
-        return () => observer.disconnect();
-    });
-
     /** A new row fades in after the rows above it. Its parts fade, not the row, so its node stays over the rail. */
     function appear(row: HTMLElement) {
         if (still()) return;
         const delay = Math.min([...row.parentElement!.children].indexOf(row), 8) * 20;
         for (const part of (row.querySelector('.row') ?? row).children) {
-            if (part.tagName !== 'INPUT') part.animate({ opacity: [0, 1] }, { duration: 180, delay, easing: 'cubic-bezier(.23, 1, .32, 1)', fill: 'backwards' });
+            if (part.tagName !== 'INPUT') part.animate({ opacity: [0, 1] }, { duration: speed.open, delay, easing: getComputedStyle(row).getPropertyValue('--arrive'), fill: 'backwards' });
         }
     }
 </script>
@@ -174,9 +137,7 @@
 {/snippet}
 
 <!-- `data-glide` marks what the day list moves when a stop opens or closes. -->
-<section class="night-seam" class:glides bind:this={root} aria-labelledby="{id}-title" style:--day={dayColor(night, theme)} style:--next={dayColor(night + 1, theme)}>
-    <span class="rail" aria-hidden="true"><i style:transform={`translateY(${y}px)`}></i></span>
-    {#if at}<span class="mark" aria-hidden="true" style:transform={`translateY(${y}px)`}>{night}</span>{/if}
+<section class="night-seam" aria-labelledby="{id}-title" style:--day={dayColor(night, theme)}>
     <header>
         <h2 id="{id}-title">Where day {night} ends</h2>
         <StayChip value={kinds} label={`Places to sleep on night ${night}`} onChange={kinds => nights.setKinds(night, kinds)}
@@ -190,10 +151,10 @@
                 {#each rows as row (row.stop.id)}
                     {@const { stop, lone, days } = row}
                     {@const title = lone ? nameOf(lone) : stop.name}
-                    <li class:open={row === open} data-glide {@attach appear}>
+                    <li data-glide {@attach appear}>
                         {#if row === open}
                             <!-- svelte-ignore a11y_interactive_supports_focus -->
-                            <div role="radiogroup" aria-label={`Where you sleep on night ${night}`}
+                            <div class="stop" role="radiogroup" aria-label={`Where you sleep on night ${night}`}
                                 onkeydown={event => { if (event.key === 'Escape') { event.stopPropagation(); close(row); } }}>
                                 <div class="head">
                                     <label class="row" class:lone class:at={!!lone || !selected}>
@@ -202,20 +163,20 @@
                                         <span class="node"></span>
                                         <span class="text"><strong>{title}</strong><small class="about">{lone ? near(row) : `Anywhere in ${stop.name}, or a place:`}</small></span>
                                     </label>
-                                    <button type="button" class="close" aria-label={`Close ${title}`} onclick={() => close(row)}><Icon name="up" size={16} /></button>
+                                    <button type="button" class="close obc-key obc-small obc-quiet obc-square" aria-label={`Close ${title}`} onclick={() => close(row)}><Icon name="up" size={16} /></button>
                                 </div>
                                 {#if !lone}
                                     {#each folded ? row.places.filter(p => !isShelter(p)) : row.places as p (p.place.id)}{@render option(p)}{/each}
                                     {#if folded}
                                         {@const shown = sheltersOpen || (!!selected && isShelter(selected))}
                                         <button type="button" class="row place fold" aria-expanded={shown} onclick={() => sheltersOpen = !shown}>
-                                            <span></span><Icon name={stayIcon('shelter')} size={16} /><span class="text">{shelters.length} shelters</span><Icon name={shown ? 'up' : 'chevron'} size={14} />
+                                            <Icon name={stayIcon('shelter')} size={16} /><span class="text">{shelters.length} shelters</span><Icon name={shown ? 'up' : 'chevron'} size={14} />
                                         </button>
                                         {#if shown}<div transition:unfold>{#each shelters as p (p.place.id)}{@render option(p)}{/each}</div>{/if}
                                     {/if}
                                 {/if}
                                 <div class="foot">
-                                    <button type="button" class="confirm" onclick={() => selected ? nights.stay(night, selected.place) : nights.endHere(night, stop)}>
+                                    <button type="button" class="confirm obc-key obc-amber" onclick={() => selected ? nights.stay(night, selected.place) : nights.endHere(night, stop)}>
                                         Sleep {selected ? `at ${named(selected) ? selected.place.label : `this ${kindOf(selected)}`}` : `in ${stop.name}`}
                                     </button>
                                 </div>
@@ -227,14 +188,14 @@
                                 aria-label={`${title}, ${lone ? near(row) : stopCounts(stop, kinds)}. Day ${night} ${duration(days[0].hours)}, day ${night + 1} ${duration(days[1].hours)}${stop === even ? '. Even days' : ''}`}>
                                 <span class="node"></span>
                                 <span class="text">
-                                    <strong>{title}{#if stop === even}<em>Even days</em>{/if}</strong>
+                                    <strong>{title}{#if stop === even}<em class="obc-tag">Even days</em>{/if}</strong>
                                     {#if lone}
                                         <small class="about">{near(row)}</small>
                                     {:else}
                                         <small class="counts">{#each counts(row.places) as { icon, count } (icon)}<span><Icon name={icon} size={13} />{count}</span>{/each}</small>
                                     {/if}
                                 </span>
-                                <span class="fig"><b>{length(days[0].distance)}<small>{settings.units}</small></b><small>{duration(days[0].hours)}</small></span>
+                                <span class="fig"><b>{length(days[0].distance)}<small>{settings.units}</small></b><small>{clock(days[0].hours)} h</small></span>
                             </button>
                         {/if}
                     </li>
@@ -249,85 +210,48 @@
         <p class="state" role="status" data-glide>Finding towns with somewhere to sleep…</p>
     {/if}
     <p class="actions" data-glide>
-        {#if window && found?.state === 'error'}<button type="button" class="planner-action" onclick={() => nights.retry(night)}>Retry</button>{/if}
-        <button type="button" class="planner-action quiet" onclick={() => nights.pick()}>Pick on the map</button>
-        {#if day.pinned || day.split}<button type="button" class="planner-action quiet" onclick={() => nights.release(night)}>Let the planner choose</button>{/if}
-        <button type="button" class="planner-action quiet" onclick={() => nights.join(night)}>Join with next day</button>
+        {#if window && found?.state === 'error'}<button type="button" class="obc-key obc-small" onclick={() => nights.retry(night)}>Retry</button>{/if}
+        <button type="button" class="obc-key obc-small" onclick={() => nights.pick()}><Icon name="pin" size={14} />Pick on the map</button>
+        {#if day.pinned || day.split}<button type="button" class="obc-key obc-small obc-quiet" onclick={() => nights.release(night)}>Let the planner choose</button>{/if}
+        <button type="button" class="obc-key obc-small obc-quiet" onclick={() => nights.join(night)}>Join with next day</button>
     </p>
 </section>
 
 <style>
-    /* The seam reaches its two cards across the gaps of the day list. The rail runs through the centre of the day numbers
-       of the cards, over the fills of the rows and under their nodes. */
+    /* The stops hang on the line of the route in the colour of the day, under the card of the day and on to the card of
+       the next day. */
     .night-seam {
         position: relative;
-        isolation: isolate;
-        margin: -8px 0;
         color: var(--ink);
-    }
-    .rail {
-        position: absolute;
-        z-index: 1;
-        top: 0;
-        bottom: 0;
-        left: 22px;
-        width: 4px;
-        overflow: hidden;
-        background: var(--next);
-    }
-    .rail i {
-        position: absolute;
-        inset: auto 0 100%;
-        height: 100%;
-        background: var(--day);
-    }
-    .mark {
-        position: absolute;
-        z-index: 5;
-        top: -13px;
-        left: 11px;
-        box-sizing: border-box;
-        width: 26px;
-        height: 26px;
-        display: grid;
-        place-items: center;
-        border: 2px dashed var(--day);
-        border-radius: 50%;
-        background: var(--panel);
-        color: var(--day);
-        font: 700 12px var(--sans);
-        pointer-events: none;
-    }
-    @media (prefers-reduced-motion: no-preference) {
-        .glides :is(.rail i, .mark) { transition: transform 160ms cubic-bezier(.23, 1, .32, 1); }
     }
     header {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
-        gap: 6px 8px;
-        min-height: 44px;
-        padding: 12px 4px 4px 50px;
+        gap: 8px;
+        padding: 6px 0 12px;
     }
-    h2 { margin: 0; font: 600 14px var(--sans); }
+    h2 { margin: 0; font: 700 15px var(--sans); }
     ul { margin: 0; padding: 0; list-style: none; }
     /* A part that glides covers what it passes: the day list lifts it over the others. So each part is a sheet with its
-       own piece of the rail. A sheet reaches one pixel under the next one, so no line shows between two that glide. */
+       own piece of the line. A sheet reaches one pixel under the next one, so no gap shows between two that glide. */
     li, .state, .actions {
         position: relative;
-        background: var(--panel);
-        box-shadow: 0 1px var(--panel);
+        background: var(--parchment);
+        box-shadow: 0 1px var(--parchment);
     }
-    :is(li, .state, .actions)::after {
+    :is(li, .state, .actions)::before {
         content: "";
         position: absolute;
         top: 0;
         bottom: -1px;
-        left: 22px;
-        width: 4px;
-        background: var(--next);
+        left: 12px;
+        width: 3px;
+        background: var(--day);
     }
+    /* The line goes on to the card of the next day, across the gap of the day list. */
+    .actions::before { bottom: -8px; }
     button {
         border: 0;
         background: none;
@@ -339,49 +263,56 @@
         outline: 2px solid var(--ink);
         outline-offset: -2px;
     }
+    /* A row starts right of the line; its node stands on the line. */
     .row {
         position: relative;
         box-sizing: border-box;
         display: grid;
-        grid-template-columns: 28px minmax(0, 1fr) auto;
-        column-gap: 12px;
-        align-items: center;
-        width: 100%;
-        min-height: 54px;
-        padding: 5px 10px;
-        border-radius: 10px;
+        grid-template-columns: minmax(0, 1fr) auto;
+        column-gap: 10px;
+        align-items: start;
+        width: calc(100% - 15px);
+        margin-left: 15px;
+        padding: 7px 10px 7px 20px;
         text-align: left;
         cursor: pointer;
+        transition: background-color var(--tint) var(--arrive);
     }
-    .row.lone { min-height: 42px; }
-    button.row:hover, button.row.at { background: var(--parchment-2); }
+    button.row:hover, .row.at { background: var(--tan-1); }
     .row input {
         position: absolute;
         opacity: 0;
         pointer-events: none;
     }
     .node {
-        position: relative;
-        z-index: 2;
-        justify-self: center;
+        position: absolute;
+        top: 14px;
+        left: -6.5px;
         box-sizing: border-box;
-        width: 16px;
-        height: 16px;
-        border: 3px solid var(--ink);
+        width: 10px;
+        height: 10px;
+        border: 2px solid var(--ink);
         border-radius: 50%;
         background: var(--panel);
     }
-    .lone .node, .place .node {
-        width: 10px;
-        height: 10px;
-        border: 2px solid var(--ink-soft);
+    .at > .node {
+        top: 11px;
+        left: -9.5px;
+        width: 16px;
+        height: 16px;
+        border-color: var(--panel);
+        background: var(--day);
+        box-shadow: 0 0 0 1.5px var(--day);
     }
     strong {
-        display: block;
-        font: 600 15px/1.3 var(--sans);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 2px 8px;
+        font: 700 15px/1.45 var(--sans);
         overflow-wrap: anywhere;
     }
-    .lone strong, .place strong { font-weight: 500; font-size: 14px; }
+    .lone strong, .place strong { font-weight: 600; font-size: 14px; }
     small { font-size: 13px; color: var(--ink-soft); }
     .about { display: block; overflow-wrap: anywhere; }
     .about::first-letter { text-transform: uppercase; }
@@ -389,97 +320,74 @@
         display: flex;
         flex-wrap: wrap;
         gap: 2px 10px;
-        font-variant-numeric: tabular-nums;
+        font-family: var(--mono);
     }
     .counts span {
         display: inline-flex;
         align-items: center;
-        gap: 4px;
+        gap: 3px;
     }
-    em {
-        margin-left: 8px;
-        padding: 1px 7px;
-        border-radius: 999px;
-        background: color-mix(in srgb, var(--amber) 24%, transparent);
-        color: var(--forest-deep);
-        font: 600 12px var(--sans);
-        white-space: nowrap;
-    }
+    .text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    em { font-style: normal; }
     .fig {
-        text-align: right;
-        font-variant-numeric: tabular-nums;
+        display: grid;
+        justify-items: end;
         white-space: nowrap;
     }
-    .fig b { display: block; font: 700 15px var(--sans); }
-    .fig b small { margin-left: 2px; font-weight: 400; }
-    .lone .fig b, .place .fig b { font-weight: 600; font-size: 14px; }
+    .fig b { font: 700 13px/1.65 var(--mono); }
+    .fig b small { margin-left: 4px; font: inherit; color: inherit; }
+    .fig > small { font: 12px var(--mono); }
 
-    .open {
-        margin: 2px 0;
-        border-radius: 12px;
-        background: var(--parchment-2);
+    /* An open stop is a frame on the line: its town, its places to sleep, and the key that ends the day there. */
+    .stop {
+        margin: 4px 0 4px 15px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-frame);
+        background: var(--panel);
     }
+    .stop .row { width: 100%; margin-left: 0; }
+    .stop .node { left: -7.5px; }
+    .stop .at > .node { left: -10.5px; }
     .head {
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto;
         align-items: center;
+        padding-right: 6px;
     }
-    .head .row { min-height: 50px; }
-    .close {
-        width: 36px;
-        height: 36px;
-        margin-right: 6px;
-        display: grid;
-        place-items: center;
-        border-radius: 8px;
-        color: var(--ink-soft);
-    }
-    .close:hover { color: var(--ink); }
+    .head .row { grid-template-columns: minmax(0, 1fr); }
+    /* The close key of an open stop keeps the width of a full square key. */
+    .head .obc-key.obc-square { width: 38px; }
+    .head > .row.at { background: none; }
     .place {
-        grid-template-columns: 28px 18px minmax(0, 1fr) auto;
-        column-gap: 10px;
-        min-height: 46px;
+        grid-template-columns: 16px minmax(0, 1fr) auto;
+        align-items: center;
+        padding-left: 12px;
     }
     .place > :global(svg) { color: var(--ink-soft); }
+    .place > .node { display: none; }
     /* The place under the pointer, here or on the map: lighter than the selected one. */
-    .place.lit:not(.at) { border-radius: 10px; background: color-mix(in srgb, var(--panel) 60%, transparent); }
-    /* The selected row keeps its node on the rail inside its ring. */
-    label.at {
-        width: calc(100% - 8px);
-        margin: 0 4px;
-        padding-left: 6px;
-        padding-right: 6px;
-        background: var(--panel);
-        box-shadow: inset 0 0 0 1.5px var(--ink);
-    }
-    label.at strong { font-weight: 600; }
-    .fold { color: var(--ink-soft); font: 500 14px var(--sans); }
+    .place.lit:not(.at) { background: color-mix(in srgb, var(--tan-1) 50%, transparent); }
+    .place.at { box-shadow: inset 3px 0 var(--day); }
+    .fold { color: var(--ink-soft); font: 600 14px var(--sans); }
     .fold > :global(svg:last-child) { color: var(--ink-faint); }
-    /* Sticky inside the scrolling side panel, so the one way to confirm stays in view. It stands right of the rail, inside
-       the rim of the block, and over the rows that scroll under it. */
+    /* Sticky inside the scrolling side panel, so the one way to confirm stays in view, over the rows that scroll under it. */
     .foot {
         position: sticky;
         bottom: 0;
         z-index: 3;
-        margin: 0 1px 1px 50px;
-        padding: 8px 9px 9px 0;
-        border-radius: 0 0 11px;
-        background: var(--parchment-2);
+        padding: 8px 10px 10px;
+        border-top: 1px solid var(--line);
+        border-radius: 0 0 var(--radius-frame) var(--radius-frame);
+        background: var(--panel);
     }
     .confirm {
         width: 100%;
-        min-height: 40px;
-        padding: 8px 12px;
-        border-radius: 8px;
-        background: var(--amber);
-        color: var(--on-amber);
-        font: 600 14.5px var(--sans);
+        white-space: normal;
         overflow-wrap: anywhere;
     }
-    .confirm:hover { background: color-mix(in srgb, var(--amber) 86%, var(--ink)); }
     .state {
         margin: 0;
-        padding: 4px 10px 8px 50px;
+        padding: 4px 10px 8px 35px;
         font-size: 13px;
         color: var(--ink-soft);
     }
@@ -488,7 +396,6 @@
         flex-wrap: wrap;
         gap: 8px;
         margin: 0;
-        padding: 8px 10px 20px 50px;
-        font-size: 13px;
+        padding: 14px 0 4px 35px;
     }
 </style>

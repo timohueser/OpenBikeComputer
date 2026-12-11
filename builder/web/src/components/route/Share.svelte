@@ -1,4 +1,5 @@
 <script lang="ts">
+    import AnswerKey, { Answer } from '../../lib/ui/AnswerKey.svelte';
     import Segmented from '../../lib/ui/Segmented.svelte';
     import Switch from '../../lib/ui/Switch.svelte';
     import Window from '../../lib/ui/Window.svelte';
@@ -12,8 +13,9 @@
     import { download, fileName } from './download';
 
     /** The window "Share": the share card as the file will be, and beside it the format, the switches of its parts
-     * and the buttons that the browser can do: "Download", "Copy" and "Share". The window keeps the file of the card
-     * that shows, so a click on a button waits for nothing. It remembers no format and no switch. */
+     * and the buttons that the browser can do: "Download", "Copy" and "Share". "Copy" answers in the key; a failure
+     * says one sentence over the keys. The window keeps the file of the card that shows, so a click on a button waits
+     * for nothing. It remembers no format and no switch. */
     let { library, id, name, summary, date, onClose }: {
         library: Library;
         /** The id of a route or the key of a ride. */
@@ -36,8 +38,9 @@
     /** The cover of the line of today, and the picture of the map that the window makes when it opens with no cover. */
     let cover = $state.raw<Ground>(), map = $state.raw<Ground>();
     let canvas = $state<HTMLCanvasElement>(), file = $state.raw<Blob>();
-    /** What the last "Copy" or "Share" did. */
+    /** What the last "Copy" or "Share" failed to do. */
     let said = $state('');
+    const copied = new Answer();
     /** The text of the card leaves room for the profile. */
     let profileFits = $state(true);
 
@@ -114,6 +117,7 @@
         if (!target) return;
         let live = true;
         [file, said] = [undefined, ''];
+        copied.stop();
         const draw = () => {
             if (!live) return;
             profileFits = drawCard(target, shape, content).profileFits;
@@ -133,7 +137,8 @@
         const png = new Promise<Blob>((resolve, reject) => canvas!.toBlob(made => made ? resolve(made) : reject(new Error('The card has no image.')), 'image/png'));
         try {
             await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
-            said = 'Copied.';
+            said = '';
+            copied.start();
         } catch {
             said = 'The browser did not copy the image.';
         }
@@ -167,9 +172,9 @@
             </div>
             <p class="said" role="status">{said}</p>
             <div class="window-buttons">
-                <button type="button" class="button primary" disabled={!file} onclick={() => file && download(file, 'image/jpeg', name, 'jpg')}>Download</button>
-                {#if canCopy}<button type="button" class="button" disabled={!file} onclick={copy}>Copy</button>{/if}
-                {#if canShare}<button type="button" class="button" disabled={!file} onclick={share}>Share</button>{/if}
+                {#if canShare}<button type="button" class="obc-key" disabled={!file} onclick={share}>Share</button>{/if}
+                {#if canCopy}<AnswerKey class="obc-key" word="Copy" answer="Copied" answering={copied} disabled={!file} onclick={copy} />{/if}
+                <button type="button" class="obc-key obc-amber" disabled={!file} onclick={() => file && download(file, 'image/jpeg', name, 'jpg')}>Download</button>
             </div>
         </div>
     </div>
@@ -222,9 +227,9 @@
     .side .window-buttons {
         margin-top: 8px;
     }
-    /* The file of a changed card is ready in a moment: a button gets pale only when it takes longer. */
-    .window-buttons button:disabled {
-        transition: opacity 150ms 300ms;
+    /* The file of a changed card is ready in a moment: a key turns off only when it takes longer. */
+    .window-buttons :disabled {
+        transition: color 0s 300ms, background-color 0s 300ms, border-color 0s 300ms, box-shadow 0s 300ms;
     }
     @media (max-width: 760px) {
         .share {

@@ -1,10 +1,11 @@
 /** The personal text of the Home page: the open plan, else the rides of this year, else the slogan. */
 import type { RideRecord, RouteRecord } from '../../lib/library/records';
 import { yearTotals, type Totals } from '../../lib/library/statistics';
+import { wordsOf } from '../../lib/planner/riding-profiles';
 
 export type HomeText =
     | { kind: 'continue'; route: RouteRecord; ago: string }
-    | { kind: 'year'; totals: { bike: Totals; foot: Totals }; last: RideRecord; hike: boolean; ago: string }
+    | { kind: 'year'; totals: { bike: Totals; foot: Totals }; last: RideRecord; noun: string; ago: string }
     | { kind: 'slogan' };
 
 /** The open plan shows only when it changed in this time. */
@@ -28,7 +29,7 @@ export function homeText(routes: RouteRecord[], rides: RideRecord[], active: str
     const totals = yearTotals(rides, now.getFullYear());
     if (totals.bike.count + totals.foot.count) {
         const last = rides.reduce((newest, ride) => ride.summary.start > newest.summary.start ? ride : newest);
-        return { kind: 'year', totals, last, hike: last.summary.bike === 'hiking', ago: ago(last.summary.start * 1000, now) };
+        return { kind: 'year', totals, last, noun: wordsOf(last.summary.bike).one, ago: ago(last.summary.start * 1000, now) };
     }
     return { kind: 'slogan' };
 }

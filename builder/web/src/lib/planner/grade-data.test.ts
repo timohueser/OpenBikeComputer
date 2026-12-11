@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatGrade, gradeBand, profileGrades } from './grade-data';
+import { gradeBand, gradeColumns, profileGrades } from './grade-data';
 import cases from './grade-cases.json';
 
 describe('terrain grade display', () => {
@@ -32,9 +32,11 @@ describe('terrain grade display', () => {
         expect([-50, -20, -15, -10, -6, -3, 0, 3, 6, 10, 15, 20, 50, null].map(gradeBand)).toEqual([0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11]);
         for (const grade of [2.94, 2.96, 6, 9.99999, 15, 19.96, 50]) expect(gradeBand(-grade) + gradeBand(grade)).toBe(10);
         expect(gradeBand(9.999999)).toBe(gradeBand(10));
-        expect(formatGrade(null)).toBe('Grade unknown');
-        expect(formatGrade(-.01)).toBe('0.0% grade');
-        expect(formatGrade(-10.25)).toBe('−10.2% grade');
-        expect(formatGrade(6.1)).toBe('+6.1% grade');
+    });
+    it('gives each column of a stretch the band with the most length in it, and none where no heights reach it', () => {
+        const samples = [0, .35, .45, .7, .8, 1].map((progress, i) => ({ progress, height: i === 4 ? null : progress * 100 }));
+        const grades = [8, 2, 12, null, -4];
+        expect(gradeColumns(samples, grades, 0, 1, 5)).toEqual([7, 7, 8, 8, -1]);
+        expect(gradeColumns(samples, grades, .5, 1, 2)).toEqual([8, -1]);
     });
 });

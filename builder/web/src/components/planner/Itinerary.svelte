@@ -5,14 +5,15 @@
     import DayCard from './DayCard.svelte';
     import DayLine from './DayLine.svelte';
     import NightSeam from './NightSeam.svelte';
-    import { orderedRoutePoints, type Day, type RoutePoint, type Trip } from '../../lib/planner/editor';
+    import type { Day, RoutePoint, Trip } from '../../lib/planner/editor';
+    import { dayEnds, nightTowns } from '../../lib/planner/day-names';
     import type { NightChoices } from '../../lib/planner/night-stops.svelte';
     import { heightRange, profilePaths, profileSamples, sampleSlice } from '../../lib/planner/profile-data';
     import { daysAround } from '../../lib/planner/stops';
     import type { RoutingLine } from '../../lib/planner/routing';
     import { step } from '../../lib/planner/week';
     import { formatDistance, formatHeight } from '../../lib/settings/format';
-    import { still } from '../../lib/ui/search-bar/motion';
+    import { speed, still } from '../../lib/ui/motion';
 
     let {
         trip, line, days, theme, expandedDay, nights, conflicts, revealId, hoveredId = null, onHover,
@@ -56,21 +57,11 @@
     let end = $state<{ km: number; town: string } | null>(null);
     const around = $derived(chosen !== null && end ? daysAround(trip, line, chosen, end.km) : null);
     const shown = (day: Day) => around?.[day.number - chosen!] ?? day;
-    const ends = $derived(orderedRoutePoints(trip));
-    /** The town of each night by the number of its day: of the day end in view, of the place that the rider set, else of
-     * the suggestion. */
-    const nightTowns = $derived(days.map(day => around && day.number === chosen ? end!.town
-        : day.pinned ? day.pinned.locality ?? day.pinned.label : nights.around(day.number)?.stop.name ?? lastTown(day.number)));
-    // A night keeps the town of its last suggestion until its stops are found again, so that a title does not read
-    // "Night 1" for the moment in which the route is calculated.
+    // The town of each night, but the town of the day end in view on the seam.
     const towns = new Map<number, string>();
-    function lastTown(night: number) {
-        const state = nights.found(night)?.state;
-        return state === 'ready' || state === 'error' ? undefined : towns.get(night);
-    }
-    $effect(() => { for (const day of days) { const town = nights.around(day.number)?.stop.name; if (town) towns.set(day.number, town); } });
-    const fromOf = (day: Day) => day.number === 1 ? ends[0]?.label ?? '' : nightTowns[day.number - 2] ?? `Night ${day.number - 1}`;
-    const toOf = (day: Day) => day.number === days.length ? (trip.loop ? ends[0] : ends.at(-1))?.label ?? '' : nightTowns[day.number - 1] ?? `Night ${day.number}`;
+    const endsOf = $derived(dayEnds(trip, days.length, nightTowns(days, nights, towns).map((town, i) => around && i + 1 === chosen ? end!.town : town)));
+    const fromOf = (day: Day) => endsOf(day.number)[0];
+    const toOf = (day: Day) => endsOf(day.number)[1];
     const samples = $derived(profileSamples(line));
     const heights = $derived(heightRange(samples));
     const profileOf = (day: Day) => samples.length
@@ -119,7 +110,7 @@
             // A part that glides passes over the others.
             part.style.zIndex = by ? '4' : '';
             if (!by) continue;
-            const move = part.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.23, 1, .32, 1)' });
+            const move = part.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: speed.unfold, easing: getComputedStyle(part).getPropertyValue('--arrive') });
             move.onfinish = () => part.style.zIndex = '';
             glides.set(part, move);
         }
@@ -174,29 +165,29 @@
 
 {#if week && chosen === null}
     <nav class="week" aria-label="Week">
-        <button type="button" class="icon" aria-label="7 days back" disabled={week.start === 1} onclick={() => onWeek?.(step(days.length, week.start, -7))}><Icon path="m15 5-7 7 7 7" size={16} /></button>
+        <button type="button" class="obc-key obc-small obc-square" aria-label="7 days back" disabled={week.start === 1} onclick={() => onWeek?.(step(days.length, week.start, -7))}><Icon path="m15 5-7 7 7 7" size={16} /></button>
         <strong>Days {week.start}–{week.end}</strong>
         <span>{formatDistance(weekDays.reduce((sum, day) => sum + day.distance, 0) * 1000)}{line?.unknownElevationKm === 0 ? ` · ↑ ${formatHeight(weekDays.reduce((sum, day) => sum + day.ascent, 0))}` : ''}</span>
-        <button type="button" class="icon" aria-label="7 days on" disabled={week.end === days.length} onclick={() => onWeek?.(step(days.length, week.start, 7))}><Icon name="chevron" size={16} /></button>
+        <button type="button" class="obc-key obc-small obc-square" aria-label="7 days on" disabled={week.end === days.length} onclick={() => onWeek?.(step(days.length, week.start, 7))}><Icon name="chevron" size={16} /></button>
     </nav>
 {/if}
 {#if focused}
-    <nav class="day-nav" aria-label="Day navigation" style:top={week ? '36px' : undefined}>
-        <button type="button" class="overview" onclick={overview}><Icon name="back" size={16} />All days</button>
+    <nav class="day-nav" aria-label="Day navigation" style:top={week ? '50px' : undefined}>
+        <button type="button" class="obc-key obc-small" onclick={overview}><Icon name="back" size={14} />All days</button>
         <div class="stepper" bind:this={stepper}>
-            <button type="button" class="icon" aria-label="Previous riding day" disabled={focused.number === 1} onclick={() => openDay(focused.number - 1)}><Icon path="m15 5-7 7 7 7" size={16} /></button>
+            <button type="button" class="obc-key obc-small obc-square" aria-label="Previous day" disabled={focused.number === 1} onclick={() => openDay(focused.number - 1)}><Icon path="m15 5-7 7 7 7" size={16} /></button>
             <strong>Day {focused.number} of {days.length}</strong>
-            <button type="button" class="icon" aria-label="Next riding day" disabled={focused.number === days.length} onclick={() => openDay(focused.number + 1)}><Icon name="chevron" size={16} /></button>
+            <button type="button" class="obc-key obc-small obc-square" aria-label="Next day" disabled={focused.number === days.length} onclick={() => openDay(focused.number + 1)}><Icon name="chevron" size={16} /></button>
         </div>
     </nav>
 {:else if chosen !== null}
-    <nav class="day-nav" aria-label="Night navigation">
-        <button type="button" class="overview" bind:this={back} onclick={() => nights.choose(null)}><Icon name="back" size={16} />All days</button>
+    <nav class="day-nav night-nav" aria-label="Night navigation">
+        <button type="button" class="obc-key obc-small" bind:this={back} onclick={() => nights.choose(null)}><Icon name="back" size={14} />All days</button>
     </nav>
 {:else if nights.campsites}
-    <div class="keep">
+    <div class="keep obc-frame">
         <p id="keep-campsites"><strong>{nights.campsites} {nights.campsites === 1 ? 'campsite' : 'campsites'} suggested</strong></p>
-        <button type="button" class="keep-all" aria-describedby="keep-campsites" onclick={() => nights.keepCampsites()}>{nights.campsites === 1 ? 'Keep it' : nights.campsites === 2 ? 'Keep both' : `Keep all ${nights.campsites}`}</button>
+        <button type="button" class="obc-key obc-small obc-amber" aria-describedby="keep-campsites" onclick={() => nights.keepCampsites()}>{nights.campsites === 1 ? 'Keep it' : nights.campsites === 2 ? 'Keep both' : `Keep all ${nights.campsites}`}</button>
     </div>
 {/if}
 <div class="itinerary" bind:this={root}>
@@ -208,13 +199,13 @@
     {:else}
         {#each visible as day (day.number)}
             {@const conflict = conflictOf(day.number)}
-            <div class="slot" data-glide in:fade={{ duration: ms(160) }} out:fade={{ duration: ms(120) }}>
-                <DayCard {trip} day={shown(day)} from={fromOf(day)} to={toOf(day)} foot={chosen === null && day.number !== days.length} flash={revealId === `night-${day.number}`}
+            <div class="slot" data-glide in:fade={{ duration: ms(speed.open) }} out:fade={{ duration: ms(speed.tint) }}>
+                <DayCard {trip} day={shown(day)} from={fromOf(day)} to={toOf(day)} last={day.number === days.length} foot={chosen === null && day.number !== days.length} flash={revealId === `night-${day.number}`}
                     {theme} ascentKnown={line?.unknownElevationKm === 0} {nights} conflict={conflict ? conflict[0].night! : null} profile={profileOf(shown(day))}
                     onOpen={() => openDay(day.number)} onShowEnd={() => onShowEnd(day)} onShowConflict={() => conflict && onShowConflict(conflict)} />
             </div>
             {#if day.number === chosen}
-                <div class="seam" data-glide in:fade={{ duration: ms(180) }} out:fade={{ duration: ms(120) }}>
+                <div class="seam" data-glide in:fade={{ duration: ms(speed.open) }} out:fade={{ duration: ms(speed.tint) }}>
                     <NightSeam {trip} {line} {day} {theme} {nights} {hoveredId} {onHover} onEnd={value => end = value} />
                 </div>
             {/if}
@@ -231,10 +222,11 @@
         justify-content: space-between;
         align-items: center;
         gap: 8px;
-        padding: 8px 16px;
-        border-bottom: 1px solid var(--line);
-        background: var(--panel);
+        padding: 2px 16px 14px;
+        background: var(--parchment);
     }
+    /* Under an open night the search and the preferences leave: the night starts at the top of the side panel. */
+    .night-nav { padding-top: 16px; }
     .week {
         position: sticky;
         top: 0;
@@ -242,53 +234,30 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        height: 36px;
-        padding: 0 12px;
-        border-bottom: 1px solid var(--line);
-        background: var(--panel);
+        height: 50px;
+        padding: 0 16px 6px;
+        box-sizing: border-box;
+        background: var(--parchment);
         font-size: 13px;
     }
     .week strong, .stepper strong { font: 600 14px var(--sans); }
     .week span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-soft); }
-    .week .icon { width: 28px; height: 28px; border: 1px solid var(--line-strong); }
-    .overview, .stepper { display: flex; align-items: center; gap: 8px; }
-    .overview { min-height: 36px; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); color: var(--ink); font-size: 13px; font-weight: 600; }
-    .overview:hover { background: var(--parchment-2); }
-    .stepper { gap: 2px; }
-    .keep { display: flex; align-items: center; gap: 12px; margin: 4px 12px 8px; padding: 10px 12px; border-radius: 8px; background: var(--parchment-2); }
+    .stepper { display: flex; align-items: center; gap: 8px; }
+    /* The arrows of the week and of a day keep the width of a full square key. */
+    nav .obc-key.obc-square { width: 38px; }
+    .stepper strong { color: var(--ink-soft); font-weight: 400; }
+    .keep { display: flex; align-items: center; gap: 12px; margin: 0 16px 14px; padding: 10px 12px; }
     .keep p { flex: 1; min-width: 0; margin: 0; }
     .keep strong { font: 600 14px/1.3 var(--sans); }
-    .keep-all { flex: none; min-height: 32px; padding: 0 14px; border: 0; border-radius: 6px; background: var(--amber); color: var(--on-amber); font: inherit; font-weight: 600; cursor: pointer; }
-    .keep-all:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
     .itinerary {
         position: relative;
         display: flex;
         flex-direction: column;
         gap: 8px;
-        padding: 4px 12px 16px;
+        padding: 0 16px 16px;
     }
     /* A card glides over a card that leaves and over the seam. */
-    .slot { position: relative; z-index: 1; }
+    .slot { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 8px; }
     .slot:global([inert]) { z-index: 0; }
-    button {
-        border: 0;
-        background: none;
-        color: inherit;
-        font: inherit;
-        cursor: pointer;
-    }
-    .icon {
-        display: grid;
-        place-items: center;
-        width: 30px;
-        height: 30px;
-        border-radius: 6px;
-        color: var(--ink-soft);
-    }
-    .icon:hover:not(:disabled) {
-        background: var(--parchment-2);
-        color: var(--ink);
-    }
-    .icon:disabled { opacity: .4; cursor: default; }
 </style>

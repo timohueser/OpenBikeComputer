@@ -3,11 +3,12 @@
     import Icon from '../../lib/ui/Icon.svelte';
     import DateStepper from './DateStepper.svelte';
     import Segmented from '../../lib/ui/Segmented.svelte';
+    import { drop } from '../../lib/ui/motion';
     import { clock, daylight } from '../../lib/planner/solar';
     import { TIME_ZONE, today, type View, type Weather } from '../../lib/trailview/view';
 
     type Conditions = Pick<View, 'date' | 'time' | 'weather'>;
-    /** A chip with the day, the time and the weather of the view; a click opens a card that changes them. */
+    /** A key with the day, the time and the weather of the view; a click opens a panel under it that changes them. */
     let { view, onChange }: { view: View; onChange: (change: Partial<Conditions>) => void } = $props();
 
     const WEATHER: { value: Weather; label: string; icon: string }[] = [
@@ -26,7 +27,11 @@
     const lon = $derived(Math.round(view.lon * 100) / 100), lat = $derived(Math.round(view.lat * 100) / 100);
     const day = $derived(new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }));
     const span = $derived(daylight([lon, lat], date, TIME_ZONE));
-    const sun = $derived(!span ? 'No sunrise' : span[0] === 0 && span[1] === 1440 ? 'Sun all day' : `Sunrise ${clock(span[0])} · Sunset ${clock(span[1])}`);
+    /** Below this width of the screen the card takes its short words: the month of the day, the daylight in one span. */
+    const NARROW_PX = 375;
+    let innerWidth = $state(1440);
+    const sun = $derived(!span ? 'No sunrise' : span[0] === 0 && span[1] === 1440 ? 'Sun all day'
+        : innerWidth < NARROW_PX ? `Daylight ${clock(span[0])}–${clock(span[1])}` : `Sunrise ${clock(span[0])} · Sunset ${clock(span[1])}`);
     // The track is night before sunrise and after sunset, day between, with 30 minutes of twilight at each edge.
     const track = $derived.by(() => {
         if (!span) return 'var(--water)';
@@ -54,7 +59,8 @@
     let draft = $state(720);
     $effect(() => { draft = minutes(time); });
     let draftDay = $derived(date);
-    const longDay = $derived(new Date(draftDay).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }));
+    const dayText = (month: 'long' | 'short') => new Date(draftDay).toLocaleDateString('en-GB', { day: 'numeric', month, year: 'numeric', timeZone: 'UTC' });
+    const longDay = $derived(dayText('long'));
     const sendTime = throttle(100, (time: string) => onChange({ time }));
     const sendDay = throttle(300, (date: string) => onChange({ date }));
     function pick(day: string) {
@@ -73,7 +79,7 @@
     }
 </script>
 
-<svelte:window onpointerdown={(event) => { if (open && !root.contains(event.target as Node)) open = false; }} />
+<svelte:window bind:innerWidth onpointerdown={(event) => { if (open && !root.contains(event.target as Node)) open = false; }} />
 
 <!-- Keys in the card stop here: the engine reads the arrow keys on `window`. An Escape whose default runs closes the window. -->
 <div class="conditions" bind:this={root} role="presentation" onkeydown={(event) => {
@@ -83,16 +89,20 @@
         hide();
     } else if (card?.contains(event.target as Node)) event.stopPropagation();
 }}>
-    <button type="button" class="chip" bind:this={chip} aria-expanded={open} aria-controls="trailview-conditions"
+    <button type="button" class="chip obc-key" bind:this={chip} aria-expanded={open} aria-controls="trailview-conditions"
         aria-label={`${day}, ${time}, ${view.weather}. Change the day, the time and the weather`} onclick={() => open ? hide() : show()}>
         <Icon name={WEATHER.find(weather => weather.value === view.weather)?.icon} />{day} · {time}<Icon name={open ? 'up' : 'down'} size={14} />
     </button>
     {#if open}
-        <div class="card" id="trailview-conditions" role="group" aria-label="Day, time and weather" bind:this={card}>
+        <div class="card obc-float" id="trailview-conditions" role="group" aria-label="Day, time and weather" bind:this={card} in:drop out:drop={{ leave: true }}>
             <section aria-label="Day">
                 <h3>Day</h3>
-                <DateStepper date={draftDay} text={longDay} label={`Day: ${longDay}. Choose a day`} below onDate={pick} />
-                <button type="button" class="today" disabled={draftDay === today()} onclick={() => pick(today())}>Today</button>
+                <!-- "Today" keeps its place and the focus when the day is today, off: the arrows never move under the
+                     pointer, and Escape still closes the card. -->
+                <div class="day">
+                    <div><DateStepper date={draftDay} text={innerWidth < NARROW_PX ? dayText('short') : longDay} label={`Day: ${longDay}. Choose a day`} below onDate={pick} /></div>
+                    <button type="button" class="obc-key obc-small" aria-disabled={draftDay === today()} onclick={() => { if (draftDay !== today()) pick(today()); }}>Today</button>
+                </div>
             </section>
             <section>
                 <label class="head" for="trailview-time"><span>Time</span><strong>{clock(draft)}</strong></label>
@@ -100,7 +110,7 @@
                     oninput={() => sendTime.set(clock(draft))} onchange={sendTime.flush} />
                 <div class="scale"><span>00:00</span><span>{sun}</span><span>24:00</span></div>
             </section>
-            <section aria-label="Weather">
+            <section class="weather" aria-label="Weather">
                 <h3>Weather</h3>
                 <Segmented label="Weather" options={WEATHER} value={view.weather} onChange={(weather) => onChange({ weather })} />
             </section>
@@ -113,30 +123,7 @@
         position: absolute;
         top: max(12px, env(safe-area-inset-top));
         left: max(12px, env(safe-area-inset-left));
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        height: 38px;
-        padding: 0 12px;
-        border: 1px solid var(--line-strong);
-        border-radius: 8px;
-        background: var(--panel);
-        color: var(--ink);
-        font: 700 14px var(--sans);
         font-variant-numeric: tabular-nums;
-        box-shadow: var(--planner-shadow);
-        cursor: pointer;
-    }
-    .chip :global(svg:last-child) {
-        color: var(--ink-soft);
-    }
-    .chip:hover,
-    .chip[aria-expanded="true"] {
-        background: var(--parchment-2);
-    }
-    .chip:focus-visible {
-        outline: 2px solid var(--forest);
-        outline-offset: 2px;
     }
     .card {
         position: absolute;
@@ -146,12 +133,9 @@
         flex-direction: column;
         gap: 16px;
         width: 340px;
+        box-sizing: border-box;
         padding: 16px;
-        border-radius: 8px;
-        background: var(--panel);
-        color: var(--ink);
-        font: 14px var(--sans);
-        box-shadow: var(--planner-shadow);
+        font-size: 14px;
     }
     section {
         display: flex;
@@ -159,28 +143,20 @@
         gap: 6px;
     }
     h3,
-    .head span,
-    .scale {
+    .head span {
         margin: 0;
         color: var(--ink-soft);
-        font: 12px var(--sans);
+        font: 13px var(--sans);
     }
-    .today {
-        align-self: flex-start;
-        padding: 4px 10px;
-        border: 1px solid var(--line-strong);
-        border-radius: 14px;
-        background: var(--panel);
-        color: var(--ink);
-        font: 12px var(--sans);
-        cursor: pointer;
+    /* The stepper takes the room that "Today" leaves. Where the two do not fit one row, "Today" falls under the date. */
+    .day {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
     }
-    .today:hover:not(:disabled) {
-        background: var(--parchment-2);
-    }
-    .today:disabled {
-        color: var(--ink-faint);
-        cursor: default;
+    .day > div {
+        display: grid;
+        flex: 1 0 auto;
     }
     .head {
         display: flex;
@@ -188,6 +164,7 @@
         align-items: baseline;
     }
     .head strong {
+        font: 700 14px var(--mono);
         font-variant-numeric: tabular-nums;
     }
     input {
@@ -211,37 +188,44 @@
     }
     input::-webkit-slider-thumb {
         -webkit-appearance: none;
+        box-sizing: border-box;
         width: 18px;
         height: 18px;
         margin-top: -6px;
-        border: 3px solid var(--panel);
+        border: 2px solid var(--ink);
         border-radius: 50%;
-        background: var(--rust);
-        box-shadow: 0 1px 3px rgba(28, 27, 20, .4);
+        background: var(--panel);
     }
     input::-moz-range-thumb {
-        width: 12px;
-        height: 12px;
-        border: 3px solid var(--panel);
+        box-sizing: border-box;
+        width: 18px;
+        height: 18px;
+        border: 2px solid var(--ink);
         border-radius: 50%;
-        background: var(--rust);
-        box-shadow: 0 1px 3px rgba(28, 27, 20, .4);
+        background: var(--panel);
     }
-    :is(.today, input):focus-visible {
-        outline: 2px solid var(--forest);
+    input:focus-visible {
+        outline: 2px solid var(--ink);
         outline-offset: 2px;
     }
     .scale {
         display: flex;
         justify-content: space-between;
         gap: 8px;
-        font-size: 11px;
+        margin: 0;
+        color: var(--ink-soft);
+        font: 12px var(--mono);
         font-variant-numeric: tabular-nums;
     }
     @media (max-width: 760px) {
         .card {
             right: max(12px, env(safe-area-inset-right));
             width: auto;
+        }
+    }
+    @media (max-width: 374px) {
+        .weather :global(.obc-key) {
+            padding: 0 8px;
         }
     }
 </style>
