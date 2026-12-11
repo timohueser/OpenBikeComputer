@@ -7,16 +7,9 @@ layer 2, and on up to the front where the front layer is poured. A layer below l
 pour differs from it is not in the model: copper that only layer 2 has stands through the
 whole board.
 
-Each antenna is built like its reference case, so that the two can be compared:
-
-- `--antenna bluetooth`: the printed 2.4 GHz antenna (AE2) of lossless copper, fed like
-  `ti_ifa.py` through a port from layer 2 up to its feed leg.
-- `--antenna gnss`: the Taoglas GGBLA.125.A (ANT1), built like `taoglas_ggbla125.py`: a port
-  at the feed and one across the gap from the feed pad to each end pad; the part and the
-  tuning parts are added by calculation. The board's tuning parts have the values of the data
-  sheet's corner layout. The copper next to the part is not laid out as on any board the
-  part was fitted to, so the GNSS numbers of this model are no forecast. Each is printed with
-  how far the solver's balance of power may put it off, and with the figure by the ports.
+Both printed antennas are fed from layer 2 to their feed pads. GNSS uses a copper sheet
+and the four lumped matching parts at the feed. Its reference plane excludes the future
+feed line, test pads and receiver. The display faces +z.
 
 `--device` puts the device around the board: "none" is the bare board on the device's grid,
 "all" the device with the middle of each range, and "name=value,..." changes one item of
@@ -27,14 +20,12 @@ radiation.
 """
 
 import argparse
-import itertools
 import os
 
 import numpy as np
 
 import common
 import device
-import taoglas_ggbla125 as taoglas
 import ti_ifa
 from board import Board, bounds, clipped
 
@@ -143,58 +134,35 @@ def build_bluetooth(pcb, fine, no_ground=(), chosen=None):
     return fdtd, [port]
 
 
-def build_gnss(pcb, fine, active, no_ground=(), chosen=None):
-    """Port 1 is the feed, port 2 the gap from the feed pad to the end pad of pin 3, port 3 the
-    gap to the end pad of pin 2: the order of `taoglas_ggbla125.py`, whose right end pad is
-    pin 3. `active` (0 to 2) is the driven port."""
-    fdtd, csx = common.new_model(taoglas.F_LO, taoglas.F_HI)
+# Candidate values from ANT1 towards U1. Q is an estimate near 1.4 GHz.
+GNSS_TUNING = [("L across", 3.3e-9), ("C in line", 12e-12), ("C across", 10e-12), ("C in line", 22e-12)]
+COIL_Q, CAP_Q = 60.0, 250.0
+COPPER_MM, COPPER_S_M = 0.035, 5.8e7
+F_LO, F_HI = 1.0e9, 1.8e9
+FREQS = np.linspace(F_LO, F_HI, 161)
+RADIATED = np.unique(np.concatenate([np.arange(20, 141, 5), [33, 35, 38, 112, 115, 118, 121]]))
+
+
+def build_gnss(pcb, fine, no_ground=(), chosen=None):
+    fdtd, csx = common.new_model(F_LO, F_HI)
     ground, hull = bare_board(csx, pcb, 1.4e9, no_ground, laminate(chosen))
     part = pcb.part("ANT1")
-    clear = pcb.keepout("GNSS RF reservation")
-    feed_pad, stem = sorted((bounds(s) for s in part["pads"]["1"]), key=lambda b: b[0] - b[2])
-    # The feed trace ends at the edge of the cleared area, where the ground begins. As in the
-    # reference model, the feed port fills one cell between that edge and the trace.
-    edge = stem[3]
-    assert abs(edge - clear[3]) < 0.01, "the feed trace does not end at the edge of the cleared area"
-    pads = csx.AddMetal("pads")
-    shapes = [[(stem[0], stem[1]), (stem[2], stem[1]), (stem[2], edge - 2 * fine / 3), (stem[0], edge - 2 * fine / 3)]]
-    shapes += [s for s in part["pads"]["1"] if bounds(s) != stem]
-    shapes += [outer(s) for pin in "23" for s in part["pads"][pin]]
-    for shape in shapes:
-        common.sheet(pads, shape, FRONT)
-    ground.AddBox([stem[0], edge, LAYER_2], [stem[2], edge + fine, FRONT], priority=10)
-    ports = [fdtd.AddLumpedPort(1, common.Z0, [stem[0], edge, FRONT], [stem[2], edge - fine, FRONT],
-                                "y", float(active == 0), priority=5)]
-    middle = (feed_pad[1] + feed_pad[3]) / 2
-    for number, pin in ((2, "3"), (3, "2")):
-        end_pad = min((bounds(s) for s in part["pads"][pin]), key=lambda b: abs((b[0] + b[2]) / 2 - part["at"][0]))
-        side = np.sign(end_pad[0] - feed_pad[0])
-        # From the grid line inside the end pad to the one inside the feed pad.
-        start = (end_pad[0] if side > 0 else end_pad[2]) + side * fine / 3
-        stop = (feed_pad[2] if side > 0 else feed_pad[0]) - side * fine / 3
-        ports.append(fdtd.AddLumpedPort(number, common.Z0, [start, middle - 0.5, FRONT], [stop, middle + 0.5, FRONT],
-                                        "x", float(active == number - 1), priority=5))
-    # The 0 ohm links from the end pins to ground. No track joins them to the antenna copper
-    # yet, so each gets a straight piece of copper to it.
-    for ref, pin in (("R26", "2"), ("R27", "3")):
-        link = pcb.part(ref)
-        signal, = [n for n, net in link["nets"].items() if net != "GND"]
-        both = bounds([p for shape in link["pads"].values() for s in shape for p in s])
-        pads.AddBox([both[0], both[1], FRONT], [both[2], both[3], FRONT], priority=10)
-        gx0, gy0, gx1, gy1 = bounds(link["pads"]["2" if signal == "1" else "1"][0])
-        ground.AddBox([gx0, gy0, LAYER_2], [gx1, gy1, FRONT], priority=10)
-        sx0, sy0, sx1, sy1 = bounds(link["pads"][signal][0])
-        centre = (sx0 + sx1) / 2
-        near = min((p for s in part["pads"][pin] for p in s), key=lambda p: abs(p[0] - centre) + abs(p[1] - (sy0 + sy1) / 2))
-        reach = near[0] - 0.2 * np.sign(centre - near[0])
-        pads.AddBox([min(reach, centre), sy0, FRONT], [max(reach, centre), sy1, FRONT], priority=10)
-
-    xs, ys = map(list, zip(*(common.edge_lines(s, fine) for s in shapes)))
-    common.mesh(fdtd, csx, taoglas.F_LO, taoglas.F_HI, None, fine,
-                fine_lines=([clear[0], hull[0][1], *itertools.chain(*xs)],
-                            [clear[1], clear[3], middle - 0.5, middle + 0.5, *itertools.chain(*ys)], Z_LINES),
-                hull_lines=with_device(csx, chosen, 1.4e9, hull), mid=1.5)
-    return fdtd, ports
+    arm, = part["copper"]
+    feed, = part["pads"]["1"]
+    metal = csx.AddConductingSheet("antenna", conductivity=COPPER_S_M, thickness=COPPER_MM * 1e-3)
+    common.sheet(metal, arm, FRONT)
+    common.sheet(metal, feed, FRONT)
+    x0, y0, x1, y1 = bounds(part["pads"]["2"][0])
+    ground.AddBox([x0, y0, LAYER_2], [x1, y1, FRONT], priority=10)
+    # The pad straddles the ground edge. Only its inboard end is over In1.
+    x0, _, x1, y1 = bounds(feed)
+    edge = part["at"][1]
+    port = fdtd.AddLumpedPort(1, common.Z0, [x0, edge, LAYER_2], [x1, y1, FRONT], "z", 1.0, priority=5)
+    xs, ys = common.edge_lines(arm, fine)
+    common.mesh(fdtd, csx, F_LO, F_HI, None, fine,
+                fine_lines=([*xs, *hull[0][:2]], [*ys, hull[1][0], edge, y1, pcb.keepout("GNSS radiator")[3]], Z_LINES),
+                hull_lines=with_device(csx, chosen, 1.4e9, hull))
+    return fdtd, [port]
 
 
 def part_impedance(kind, value, w, coil_q, cap_q):
@@ -251,27 +219,46 @@ def best_tuning(freqs, z_antenna, share, coil_q=np.inf, cap_q=np.inf):
     return [(f"{kinds[i][0]} {place}", kinds[i][1]) for i, place in zip(best[1], places) if i]
 
 
+def sky_rhcp(far):
+    """Fraction of total radiation in RHCP above a horizontal display, splitting the horizon bin."""
+    theta, phi = far[:, 0], far[:, 1]
+    weight = np.sin(np.radians(common.THETA))
+    sky = np.clip((90 - common.THETA) / common.THETA[1] + 0.5, 0, 1)
+    # openEMS nf2ff_results.E_cprh, omitting the phase factor of unit magnitude.
+    right = np.abs(theta + 1j * phi) ** 2 / 2
+    total = np.abs(theta) ** 2 + np.abs(phi) ** 2
+    return (right.sum(axis=2) @ (sky * weight)) / (total.sum(axis=2) @ weight)
+
+
 def gnss(pcb, args):
-    freqs = np.linspace(taoglas.F_LO, taoglas.F_HI, 161)
     if args.reuse:
         result = common.load_json(args.out + ".json")
+        if result.get("layout") != "ANT1":
+            raise SystemExit("--reuse requires a main board run with printed ANT1")
     else:
-        result = common.run(lambda active: build_gnss(pcb, args.fine, active, args.no_ground, args.device), 3, freqs,
-                            radiated_hz=freqs[20:141:5])
-    s11, efficiency = taoglas.with_part(result, tuning=taoglas.CORNER["tuning"])
-    z_antenna, share = taoglas.antenna(result)
-    best = best_tuning(freqs, z_antenna, share)
-    best_s11, best_efficiency = taoglas.with_part(result, tuning=best)
-    result.update(s11=s11, efficiency=efficiency, radiated_share=share, best_tuning=best,
-                  best_s11=best_s11, best_efficiency=best_efficiency)
+        result = common.run(lambda _: build_gnss(pcb, args.fine, args.no_ground, args.device),
+                            1, FREQS, radiated_hz=FREQS[RADIATED])
+        result["layout"] = "ANT1"
+    freqs, sampled = result["freq_hz"], result["radiated_hz"]
+    bare = result["s"][:, 0, 0]
+    z = common.Z0 * (1 + bare) / (1 - bare)
+    radiated = result["radiated"][:, 0, 0].real
+    share = np.interp(freqs, sampled, radiated / np.interp(sampled, freqs, 1 - np.abs(bare) ** 2))
+    s11, efficiency = with_tuning(freqs, z, share, GNSS_TUNING, COIL_Q, CAP_Q)
+    best = best_tuning(freqs, z, share, COIL_Q, CAP_Q)
+    best_s11, best_efficiency = with_tuning(freqs, z, share, best, COIL_Q, CAP_Q)
+    sky = sky_rhcp(result["far"][0]) * np.interp(sampled, freqs, efficiency)
+    result.update(s11=s11, efficiency=efficiency, radiated_share=share, tuning=GNSS_TUNING,
+                  sky_rhcp_efficiency=sky, best_tuning=best, best_s11=best_s11, best_efficiency=best_efficiency)
     print("best tuning parts, from the antenna outwards:", ", ".join(f"{kind} {value:.2g}" for kind, value in best))
     for band, (lo, hi) in GNSS_BANDS.items():
         pick = (freqs >= lo) & (freqs <= hi)
-        print(f"{band}: {common.db(s11)[pick].mean():.1f} dB reflected. With the board's tuning parts "
-              f"{taoglas.figures(result, pick, taoglas.CORNER['tuning'])}; with the best ones "
-              f"{taoglas.figures(result, pick, best)}; if nothing came back {taoglas.figures(result, pick)}")
+        above = sky[(sampled >= lo) & (sampled <= hi)]
+        print(f"{band}: fixed match {100 * efficiency[pick].mean():.1f} % total, "
+              f"{100 * above.mean():.1f} % sky RHCP, worst S11 {common.db(s11[pick]).max():.1f} dB, "
+              f"retuned {100 * best_efficiency[pick].mean():.1f} % total")
     common.plot(args.out + ".png", f"GNSS antenna on the main board, {args.where}",
-                {"the board's tuning parts": (freqs, common.db(s11)), "best tuning parts": (freqs, common.db(best_s11))}, {},
+                {"fixed match": (freqs, common.db(s11)), "retuned": (freqs, common.db(best_s11))}, {},
                 marks=[(*band, name) for name, band in GNSS_BANDS.items()])
     return result
 
@@ -288,10 +275,10 @@ def bluetooth(pcb, args):
 def main():
     args = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     args.add_argument("--antenna", choices=["gnss", "bluetooth"], required=True)
-    args.add_argument("--fine", type=float, help="largest cell across the antenna, mm (gnss 0.3, bluetooth 0.2)")
-    args.add_argument("--device", type=device.options, metavar="none|all|NAME=VALUE,...",
+    args.add_argument("--fine", type=float, help="largest cell across the antenna, mm (default 0.2)")
+    args.add_argument("--device", metavar="none|all|NAME=VALUE,...",
                       help="put the device around the board: " + "; ".join(
-                          f"{name}: {'|'.join(values)} ({default})" for name, (default, values) in device.OPTIONS.items()))
+                          f"{name}: {'|'.join(values)}" for name, (_, values) in device.OPTIONS.items()))
     args.add_argument("--board", default=BOARD_FILE, help="KiCad board file")
     args.add_argument("--no-ground", action="append", default=[], metavar="X0,Y0,X1,Y1",
                       type=lambda text: tuple(float(v) for v in text.split(",")),
@@ -301,9 +288,13 @@ def main():
     args = args.parse_args()
     if args.reuse and (args.antenna == "bluetooth" or args.fine or args.no_ground or args.device):
         raise SystemExit("--reuse reads the gnss board of an earlier run: it takes no --fine, --no-ground or --device")
+    if args.device:
+        args.device = (device.gnss_options if args.antenna == "gnss" else device.options)(args.device)
+        if args.antenna == "gnss" and args.device["patch"] != "off":
+            raise SystemExit("The ground comes from KiCad. Use gnss_copper.py to vary the patch.")
     if args.device and args.device["link"] == "port":
         raise SystemExit("link=port is a port of gnss_copper.py; here the link is coils, metal or loose")
-    args.fine = args.fine or (0.2 if args.antenna == "bluetooth" else 0.3)
+    args.fine = args.fine or 0.2
     args.out = args.out or f"main_board_{args.antenna}"
     if args.reuse:
         args.device = common.load_json(args.out + ".json").get("device")

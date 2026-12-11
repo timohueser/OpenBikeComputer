@@ -38,8 +38,10 @@ OPTIONS = {
     # flex: the backlight's LED strip and tail, metal and tied to the board; foil: and a metal reflector.
     "backlight": ("flex", ("off", "flex", "foil")),
     # floating: the cell and its protection board; leads: joined to the board by its wires.
-    "battery": ("leads", ("off", "floating", "leads")),
+    "battery": ("leads", ("off", "floating", "leads", "loop")),
     "metal": ("on", ("off", "on")),                         # housing screws, inserts, springs, retaining rings
+    # H1/H2 are absent from the export. Try floating heads on either side of the board.
+    "board_screws": ("off", ("off", "front", "back")),
     # The USB board with its socket, screws and flex. It is not routed yet. bare: no copper but a
     # ground track from the drawn path's flex to the socket's shell; ground: poured, and tied to
     # its screws.
@@ -129,6 +131,12 @@ BATTERY_LEADS = [
     (7.25, -20.5, -7.5, 7.25, -15.4, -7.5),
     (7.25, -15.4, -7.5, 7.25, -15.4, BACK),                 # the plug in J4
 ]
+# Common-mode approximation of the two provisional harness wires as one stepped line.
+# The export ends above the PCM. Extend it to the PCM and J4 to close the return path.
+LOOP = [(-3.7, -22.5, -11.3), (-3.7, -22.5, -8.45), (-3.7, -4.0, -8.45),
+        (12.5, -4.0, -8.45), (12.5, -9.0, -8.45), (9.5, -9.0, -8.45),
+        (9.5, -9.0, -7.5), (7.25, -9.0, -7.5), (7.25, -12.0, -7.5),
+        (7.25, -12.0, -6.25), (7.25, -15.4, -6.25), (7.25, -15.4, BACK)]
 SHELL = (-5.0, -33.7, -10.95, 5.0, -25.94, -5.74)          # the socket's shell, on the USB board's ground
 # The flex from the USB board's lands to J3 on the back of the main board. Its four wires and the
 # USB board's ground on its other face are one sheet 3.5 mm wide, as the antenna sees them. Its
@@ -204,6 +212,11 @@ def options(text):
     if chosen["usb"] == "bare" and chosen["path"] != "drawn":
         raise SystemExit("usb=bare has its ground track for the drawn path only")
     return chosen
+
+
+def gnss_options(text):
+    """Use the corner flex, L102 ground jumper and provisional harness for printed GNSS."""
+    return options("path=corner,link=metal,patch=off,battery=loop,board_screws=front," + text)
 
 
 def describe(chosen):
@@ -323,8 +336,11 @@ def add(csx, chosen, f_ref, back, front):
         lo, hi = np.array(bodies[name]["min"]), np.array(bodies[name]["max"])
         for axis in range(3):
             lines[axis].append(float((lo[axis] + hi[axis]) / 2))
+    leads = BATTERY_LEADS
+    if chosen["battery"] == "loop":
+        leads = [a + b for a, b in zip(LOOP, LOOP[1:])]
     # Every path's lines, so that the paths share one grid.
-    for x0, y0, z0, x1, y1, z1 in (DISPLAY_CABLE + BACKLIGHT + [REFLECTOR] + BATTERY + BATTERY_LEADS + [SHELL, USB_TRACK]
+    for x0, y0, z0, x1, y1, z1 in (DISPLAY_CABLE + BACKLIGHT + [REFLECTOR] + BATTERY + leads + [SHELL, USB_TRACK]
                                    + [*J3_BODY.values()] + flex + s_fold + part):
         lines[0] += [x0, x1]
         lines[1] += [y0, y1]
@@ -360,7 +376,17 @@ def add(csx, chosen, f_ref, back, front):
     if chosen["battery"] != "off":
         stl(metal, ["battery_cell_pouch_body"], METAL_OVER)
         stl(_dielectric(csx, "tape", FILM, f_ref), ["battery_kapton_tape"], -3)
-        _boxes(metal, BATTERY + (BATTERY_LEADS if chosen["battery"] == "leads" else []), back, front, METAL_OVER)
+        _boxes(metal, BATTERY + (leads if chosen["battery"] != "floating" else []), back, front, METAL_OVER)
+    if chosen["board_screws"] != "off":
+        # Sensitivity case only. The head radius comes from the H2 mechanical envelope.
+        face, end = (front, front + 1.0) if chosen["board_screws"] == "front" else (back, back - 1.0)
+        for x in (-18.05721, 18.05721):
+            y = -30.70096
+            metal.AddCylinder([x, y, back], [x, y, front], 0.8, priority=METAL_OVER)
+            metal.AddCylinder([x, y, face], [x, y, end], 2.2, priority=METAL_OVER)
+            lines[0].append(x)
+            lines[1].append(y)
+        lines[2].append(end)
     if chosen["metal"] == "on":
         stl(metal, METAL, METAL_OVER)
         for name in SPRINGS:
@@ -435,8 +461,7 @@ def add(csx, chosen, f_ref, back, front):
         lines[1] += [y0, y1]
         lines[2] += [z0, z1]
 
-    # Lines closer than a cell would only make small cells away from the antenna. The flex's
-    # levels stay where they are, and so does the battery's wire half a millimetre over the spacer.
+    # The service loop snaps to the existing line one cell above the pouch.
     fixed = [[], [], [usb_top, pouch_top, on_battery, pouch_top + SPACER, BATTERY_LEADS[1][2], CORNER_MID, UNDER]]
     thinned = []
     for axis, keep_here in zip(lines, fixed):

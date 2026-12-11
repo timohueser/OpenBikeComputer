@@ -10,7 +10,7 @@ Two layouts:
   on the board as it is.
 - long: the trace starts in the left corner below the flex connector, passes the USB socket on
   its inner side and ends in the right corner. The flex connector sits on the back above the
-  strip, the GNSS module leaves the strip, and the copper over the socket becomes an island.
+  strip, the GNSS module leaves the strip, and the optional patch over the socket is a separate island.
 
 An efficiency is the share of the power sent to the antenna that leaves the board as radiation.
 It is given without tuning parts, with the best parts that lose nothing, and with the best parts
@@ -41,15 +41,13 @@ BOARD = (-21.1, -33.6, 21.1, 33.6)
 DISPLAY_Y = -18.5                   # ground edge at the lower edge of the display
 SLOT_Y = -21.5                      # ground edge below the slots of the display cables
 CLEAR_X = 5.0                       # the corner layout clears right of this, beside the USB socket
-SOCKET = (-5.0, 5.0, -26.0)         # the long layout keeps copper over the socket: x0, x1, top
-EDGE_GAP = 0.4                      # copper stays this far inside the real board edge
+SOCKET = (-5.0, 5.0, -26.0)         # the long layout can add copper over the socket: x0, x1, top
+EDGE_GAP = 0.5                      # copper stays this far inside the real board edge
 PATCH_TIE = 1.0                     # width of the back-layer strip that ties the copper over the socket
 SCREWS = ((18.06, -30.7), (-18.06, -30.7))
 SCREW_GAP = 2.6                     # no copper within this radius of a board screw
-COPPER_MM, COPPER_S_M = 0.035, 5.8e7  # the outer copper: thickness, and the conductivity of pure, smooth copper
-# Quality of the tuning parts near 1.4 GHz: wire-wound 0402 coils and C0G capacitors, chosen
-# from typical data sheet values, not measured.
-COIL_Q, CAP_Q = 60.0, 250.0
+COPPER_MM, COPPER_S_M = mb.COPPER_MM, mb.COPPER_S_M
+COIL_Q, CAP_Q = mb.COIL_Q, mb.CAP_Q
 
 # The USB board and the shell of its socket, from the enclosure export: outline, height of the
 # board's upper face, outline of the shell and height of its top, and where the flex lands.
@@ -57,10 +55,7 @@ USB_BOARD, USB_Z = (-14.0, -33.6, 10.0, -24.95), mb.BACK - 5.13
 SHELL, SHELL_Z = (-4.47, -33.6, 4.47, -26.3), mb.BACK - 1.0
 FLEX = (-14.0, -26.0, -12.5, -24.95)
 
-F_LO, F_HI = 1.0e9, 1.8e9
-FREQS = np.linspace(F_LO, F_HI, 161)
-# Where the radiated power is taken: every 25 MHz, and closer in and beside the two bands.
-RADIATED = np.unique(np.concatenate([np.arange(20, 141, 5), [33, 35, 38, 112, 115, 118, 121]]))
+F_LO, F_HI, FREQS, RADIATED = mb.F_LO, mb.F_HI, mb.FREQS, mb.RADIATED
 
 
 def outside(boxes, outline, ground):
@@ -124,8 +119,8 @@ def long(outline, width=1.0):
     patch = (sx0, y0, sx1, s_top)
     ground = [(x0, DISPLAY_Y, x1, y1), (x0, SLOT_Y, CLEAR_X, DISPLAY_Y), patch,
               (x0, s_top, -12.5, SLOT_Y)]    # the last: the corner left of the antenna, poured as on the board
-    low, cross, leg, feed = -28.9, -23.8, -11.3, -8.3
-    points = [(leg, low), (sx0 - 1.3, low), (sx0 - 1.3, cross), (sx1 + 1.3, cross), (sx1 + 1.3, low), (15.2, low), (15.2, low + 5.0)]
+    low, cross, leg, feed = -28.8, -23.8, -11.3, -8.3
+    points = [(leg, low), (sx0 - 1.3, low), (sx0 - 1.3, cross), (sx1 + 1.3, cross), (sx1 + 1.3, low), (15.2, low), (15.2, -23.9)]
     return dict(ground=ground, patch=patch, edge=SLOT_Y, fine_x=x0, arm=trace(points, width, 0.0), blocks=mb.BLOCKS,
                 ground_leg=(leg - 0.5, low, leg + 0.5, SLOT_Y), feed_leg=(feed - 0.4, low, feed + 0.4, SLOT_Y))
 
@@ -147,6 +142,8 @@ def build(fine, eps_r, layout, active=0, copper_s_m=COPPER_S_M, usb=False, pcb=N
         fr4.AddBox([x0, y0, mb.BACK], [x1, y1, mb.FRONT], priority=1)
         ground = csx.AddMetal("ground")
         for gx0, gy0, gx1, gy1 in layout["ground"]:
+            if (gx0, gy0, gx1, gy1) == layout.get("patch"):
+                continue
             ground.AddBox([gx0, gy0, mb.BACK], [gx1, gy1, mb.FRONT], priority=10)
     else:
         patch = layout.get("patch")
@@ -283,14 +280,14 @@ def evaluate(result, wires=None):
 
 def main():
     args = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    args.add_argument("--layout", choices=LAYOUTS, default="corner")
+    args.add_argument("--layout", choices=LAYOUTS, default="long")
     args.add_argument("--fine", type=float, default=0.2, help="largest cell across the antenna, mm")
     args.add_argument("--eps", type=float, default=mb.FR4_EPS, help="permittivity of the board material")
     args.add_argument("--copper", type=float, default=COPPER_S_M, help="conductivity of the antenna trace, S/m; 0: no loss")
     args.add_argument("--usb-link", nargs="+", metavar="WIRE",
                       help="add the USB board; one word per flex wire: " + ", ".join(FLEX_PARTS)
                            + ', or a value like 600 (ohm), 22nH, 1pF; "metal" alone: a plain metal link; "loose" alone: none')
-    args.add_argument("--device", type=device.options, help="put the device around the real board: none, all, name=value,...")
+    args.add_argument("--device", type=device.gnss_options, help="put the device around the real board: none, all, name=value,...")
     args.add_argument("--reuse", action="store_true", help="no field run: evaluate an earlier run's file again")
     args.add_argument("--out", default="gnss_copper")
     args = args.parse_args()
