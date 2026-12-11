@@ -351,7 +351,7 @@
 
 <div class="rows">
     <Lanes label="Profile" {ticks} ticksAfter={ELEVATION_ROW + 1} {header} pointer={mark !== undefined && inside(mark) ? x(mark) : undefined}
-        chip={pointer} onpointer={point} part={shownPart} onclick={click}
+        chip={pointer} onpointer={point} part={shownPart} onclick={click} valuetext={part ? partText : undefined}
         onpart={next => onpart(next && [shown.from + next[0] * span, shown.from + next[1] * span])}
         rows={[
             { label: 'Waypoints', draw: waypoints, height: LOW_ROW_PX },

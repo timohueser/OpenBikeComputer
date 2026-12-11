@@ -71,9 +71,11 @@ test('the ride page shows a stored ride with its numbers and zones, renames, exp
   // With no values in the ride, the zones use the settings.
   await page.evaluate(() => localStorage.setItem('obc-settings', JSON.stringify({ units: 'km', maxHr: { value: 185, at: 0, device: false }, ftp: { value: 250, at: 0, device: false } })));
   await page.reload();
-  await expect(page.getByRole('img', { name: /Z4 · 148–166 bpm · 0h 17m/ })).toBeVisible();
+  const zone = name => page.locator('aside .zones li').filter({ hasText: name });
+  await expect(zone('Z4')).toHaveText('Z4 0:17 h');
+  await expect(zone('Z4')).toHaveAttribute('title', '148–166 bpm');
   await zonesOf('Power');
-  await expect(page.getByRole('img', { name: /Z5 · 263\+ W/ })).toBeVisible();
+  await expect(zone('Z5')).toHaveAttribute('title', '263+ W');
 
   await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('button', { name: 'Rename' }).click();
@@ -144,6 +146,7 @@ test('the lines of a ride: a row for each line with values, the pointer, and a p
   const lanes = page.locator('.lanes'), chips = page.getByRole('group', { name: 'Shown lines' }).getByRole('button');
   const pointer = page.locator('.lines .chip'), part = page.locator('.lines .part'), figures = page.locator('dl[aria-label="Whole ride"] > div');
   const partFigure = label => part.locator('.obc-fig').filter({ hasText: label });
+  const zone = name => page.locator('aside .zones li').filter({ hasText: name });
   await expect(chips).toHaveText(['Elevation', 'Speed']);
   await expect(lanes.locator('.label')).toHaveText(['Elevation', 'Speed18.0 km/h']);
   await expect(page.getByRole('heading', { name: 'Time in each zone' })).toHaveCount(0);
@@ -164,7 +167,7 @@ test('the lines of a ride: a row for each line with values, the pointer, and a p
   // A hidden line keeps its zones.
   await chips.filter({ hasText: 'Heart rate' }).click();
   await expect(lanes.locator('.label')).toHaveCount(4);
-  await expect(page.getByRole('img', { name: /Z4 · 148–166 bpm · 0h 17m/ })).toBeVisible();
+  await expect(zone('Z4')).toHaveText('Z4 0:17 h');
   await chips.filter({ hasText: 'Heart rate' }).click();
 
   // The pointer shows the value of each line at its place, after the row.
@@ -180,7 +183,7 @@ test('the lines of a ride: a row for each line with values, the pointer, and a p
   await label.click();
   await expect(large.getByText('Z4 from 148 bpm')).toBeVisible();
   await expect(large.getByRole('heading', { name: 'Time in each zone' })).toBeVisible();
-  await expect(large.locator('li')).toHaveText(['Z1 0h 0m', 'Z2 0h 0m', 'Z3 0h 17m', 'Z4 0h 17m', 'Z5 0h 0m']);
+  await expect(large.locator('li')).toHaveText(['Z1 0:00 h', 'Z2 0:00 h', 'Z3 0:17 h', 'Z4 0:17 h', 'Z5 0:00 h']);
   await expect(large.locator('dl > div')).toHaveText(['Average150 bpm', 'Highest160 bpm']);
   await expect(whole).toHaveCount(0);
   // A drag across the line shows that stretch large: the ticks, the numbers and the zone times are of the stretch,
@@ -196,7 +199,7 @@ test('the lines of a ride: a row for each line with values, the pointer, and a p
   await dragLine();
   await expect(large.locator('.ticks span')).toHaveText(['km 7.0', 'km 9.0', 'km 7.5', 'km 8.0', 'km 8.5']);
   await expect(large.getByText('km 7.0 to km 9.0 · 2.0 km')).toBeVisible();
-  await expect(large.locator('li')).toHaveText(['Z1 0m 0s', 'Z2 0m 0s', 'Z3 0m 0s', 'Z4 6m 30s', 'Z5 0m 0s']);
+  await expect(large.locator('li')).toHaveText(['Z1 0:00 min', 'Z2 0:00 min', 'Z3 0:00 min', 'Z4 6:30 min', 'Z5 0:00 min']);
   await expect(large.locator('dl > div')).toHaveText(['Average160 bpm', 'Highest160 bpm']);
   // "Whole ride" beside the title shows the whole line again, and is there only for a stretch.
   await whole.click();
@@ -231,8 +234,8 @@ test('the lines of a ride: a row for each line with values, the pointer, and a p
   }
   await expect(figures.filter({ hasText: 'Distance' })).toContainText('10.0 km');
   // The zones are those of the part: all of it is in Z4.
-  await expect(page.getByRole('img', { name: /Z3 · 130–147 bpm · 0h 0m/ })).toBeVisible();
-  await expect(page.getByRole('img', { name: /Z4 · 148–166 bpm · 0h 17m/ })).toBeVisible();
+  await expect(zone('Z3')).toHaveText('Z3 0:00 h');
+  await expect(zone('Z4')).toHaveText('Z4 0:17 h');
   // "Share or export" exports the whole ride, "Export this part" only the part.
   const gpx = async menu => {
     // The menu that closed before may still be leaving: the item is that of the open menu.
@@ -247,7 +250,7 @@ test('the lines of a ride: a row for each line with values, the pointer, and a p
   // The large line opens on the part: its range, its numbers and its zone times.
   await label.click();
   await expect(large.getByText('km 5.0 to km 10.0 · 5.0 km')).toBeVisible();
-  await expect(large.locator('li')).toHaveText(['Z1 0h 0m', 'Z2 0h 0m', 'Z3 0h 0m', 'Z4 0h 17m', 'Z5 0h 0m']);
+  await expect(large.locator('li')).toHaveText(['Z1 0:00 h', 'Z2 0:00 h', 'Z3 0:00 h', 'Z4 0:17 h', 'Z5 0:00 h']);
   await expect(large.locator('dl > div')).toHaveText(['Average160 bpm', 'Highest160 bpm']);
   // A click on the line takes the focus out of the window: Escape still acts on the window only. In the whole ride
   // the part shows as in the rows, with no edge at the end, because the part reaches the end of the line. The second
@@ -269,6 +272,11 @@ test('the lines of a ride: a row for each line with values, the pointer, and a p
   await page.getByRole('button', { name: 'Distance axis, change to time' }).click();
   await expect(ticks.first()).toHaveText(/^\d\d:\d\d$/);
   for (const tick of await ticks.allTextContents()) expect(tick).toMatch(/^\d\d:\d\d$/);
+  // On the time axis the ends of a part are times, and its distance is one of its figures.
+  await page.locator('.climbs').getByRole('button').click();
+  await expect(partFigure('Part').locator('dd')).toHaveText(/^\d\d:\d\d to \d\d:\d\d$/);
+  await expect(partFigure('Distance').locator('dd')).toHaveText('4.9 km');
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Time axis, change to distance' }).click();
   await expect(ticks.nth(1)).toHaveText('10.0 km');
 

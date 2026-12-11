@@ -29,7 +29,6 @@
     const answer = new Answer();
     // A stored route has changes to save exactly when it can be saved.
     const saved = $derived(answer.on || (stored && !canSave));
-    $effect(() => () => answer.stop());
     // A change ends the answer at once.
     $effect(() => {
         if (canSave) untrack(() => answer.stop());

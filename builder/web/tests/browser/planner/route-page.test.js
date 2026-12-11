@@ -51,12 +51,14 @@ test('the route page shows a stored route, renames, sends, opens in the planner,
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Lake loop', level: 1 })).toBeVisible();
 
-  // The key answers for a moment, then offers to take the route back.
+  // The key answers for a moment, and a click on it then does not take the route back; after it, the key offers that.
+  const tag = page.locator('.title .obc-tag');
   await page.getByRole('button', { name: 'Send to device' }).click();
-  await expect(page.getByRole('button', { name: 'Will be sent' })).toBeVisible();
-  await expect(page.getByText('Waits for the device')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Waits for the device' })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Waits for the device' }).click();
+  await expect(tag).toHaveText('Waits for the device');
   await page.getByRole('button', { name: 'Do not send' }).click();
-  await expect(page.getByText('Waits for the device')).toHaveCount(0);
+  await expect(tag).toHaveCount(0);
 
   await page.getByRole('link', { name: 'Open in planner' }).click();
   await expect(page.getByRole('heading', { name: 'Lake loop', exact: true })).toBeVisible();
@@ -106,6 +108,7 @@ test('the route page shows a stored route, renames, sends, opens in the planner,
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await share.getByRole('button', { name: 'Copy' }).click();
   await expect(share.getByRole('button', { name: 'Copied' })).toBeVisible();
+  await expect(share.getByRole('status').filter({ hasText: 'Copied' })).toHaveCount(1);
   expect(await page.evaluate(async () => {
     const [item] = await navigator.clipboard.read();
     const image = await createImageBitmap(await item.getType('image/png'));
@@ -114,7 +117,7 @@ test('the route page shows a stored route, renames, sends, opens in the planner,
   // A copy that the browser refuses says one sentence in the window.
   await page.evaluate(() => { navigator.clipboard.write = () => Promise.reject(new DOMException('refused', 'NotAllowedError')); });
   await share.getByRole('button', { name: 'Copy' }).click();
-  await expect(share.getByRole('status')).toHaveText('The browser did not copy the image.');
+  await expect(share.getByText('The browser did not copy the image.')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(share).toHaveCount(0);
 

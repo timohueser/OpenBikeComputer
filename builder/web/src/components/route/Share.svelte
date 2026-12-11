@@ -41,7 +41,6 @@
     /** What the last "Copy" or "Share" failed to do. */
     let said = $state('');
     const copied = new Answer();
-    $effect(() => () => copied.stop());
     /** The text of the card leaves room for the profile. */
     let profileFits = $state(true);
 

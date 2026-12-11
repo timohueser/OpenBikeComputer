@@ -1,3 +1,10 @@
+<script module lang="ts">
+    import { MediaQuery } from 'svelte/reactivity';
+
+    /** The width of a phone, made once a key asks for it. */
+    let phone: MediaQuery | undefined;
+</script>
+
 <script lang="ts">
     import type { Snippet } from 'svelte';
     import Icon from './Icon.svelte';
@@ -7,7 +14,7 @@
      * under its key and moves up or to the side where it would leave the window. A click outside the menu, Escape or
      * a new size of the window closes it. The key stays down while the menu is open, and comes up as the menu starts
      * to leave. */
-    let { label, items, left = false, buttonClass = 'obc-key', icon }: {
+    let { label, items, left = false, buttonClass = 'obc-key', icon, iconOnPhone = false }: {
         label: string;
         /** `rule` draws a line over the item; `checked` marks the chosen item of a choice; `danger` is an action that
          * removes something. `control` stands over the item: a control for it and the items after it, such as a
@@ -19,10 +26,13 @@
         buttonClass?: string;
         /** The key shows this icon before its label, and no arrow; a square key shows the icon alone. */
         icon?: string;
+        /** On a phone, the key is square and shows its icon alone. */
+        iconOnPhone?: boolean;
     } = $props();
     /** The menu keeps EDGE_PX from the edges of the window and GAP_PX from its key, which is 2 px down while open. */
     const EDGE_PX = 8, GAP_PX = 6;
     let open = $state(false), root = $state<HTMLElement>(), button = $state<HTMLButtonElement>();
+    const square = $derived(iconOnPhone && (phone ??= new MediaQuery('max-width: 760px')).current);
 
     function place(menu: HTMLElement) {
         menu.showPopover();
@@ -46,7 +56,7 @@
     onkeydowncapture={escape} onresize={() => open = false} />
 
 <div class="menu" bind:this={root}>
-    <button type="button" class={buttonClass} bind:this={button} aria-expanded={open} onclick={() => open = !open}>
+    <button type="button" class={[buttonClass, { 'obc-square': square }]} bind:this={button} aria-expanded={open} onclick={() => open = !open}>
         {#if icon}<Icon name={icon} /><span class="name">{label}</span>{:else}{label}<Icon name="down" size={16} />{/if}
     </button>
     {#if open}

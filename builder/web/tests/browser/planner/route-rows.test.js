@@ -132,6 +132,9 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
   await drag(0.4, 0.6);
   await expect(part).toContainText('km 6.1 to km 9.1 · 3.0 km');
   await expect(lanes.locator('.selection .handle')).toHaveCount(2);
+  // A drag from an end of the part moves that end and keeps the other.
+  await drag(0.6, 0.8);
+  await expect(part).toContainText(/^km\s6\.1 to km\s12\.\d/);
   await page.keyboard.press('Escape');
   await expect(part).toHaveCount(0);
   await drag(0.4, 0.6);

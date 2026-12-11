@@ -200,7 +200,7 @@
         {/if}
     {/snippet}
     {#snippet buttons()}
-        <Menu label="Share or export" icon="share" items={shareOrExport} />
+        <Menu label="Share or export" icon="share" iconOnPhone items={shareOrExport} />
         <button type="button" class="obc-key obc-amber" disabled={!samples} onclick={() => act(() => rideAgain(library, record!, samples))}><Icon name="repeat" />Ride it again</button>
     {/snippet}
     {#if summary}
@@ -432,19 +432,21 @@
         }
     }
     @media (max-width: 760px) {
-        /* The name of a climb over its numbers. */
+        /* The name of a climb and its stretch on one line, its numbers on the next, ending at the right edge. */
         .climbs button, .powered button {
-            grid-template-columns: repeat(4, max-content);
+            grid-template-columns: repeat(4, minmax(0, 1fr));
             row-gap: 2px;
-            justify-content: space-between;
             height: auto;
             padding: 8px 4px;
         }
-        .powered button {
-            grid-template-columns: repeat(5, max-content);
-        }
         .climbs b {
-            grid-column: 1 / -1;
+            grid-column: 1 / 3;
+        }
+        .climbs span:nth-of-type(1) {
+            grid-column: 3 / 5;
+        }
+        .climbs:not(.powered) span:nth-of-type(2) {
+            grid-column-start: 2;
         }
     }
 </style>

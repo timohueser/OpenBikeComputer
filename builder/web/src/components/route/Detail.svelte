@@ -206,26 +206,15 @@
         .fill {
             height: auto;
         }
-        /* The key back and the other keys on one line, the title under them. */
-        .title {
+        /* The key back, the title and its line under it, then the other keys, on as many lines as they need. */
+        .title, .keys {
             flex-basis: 100%;
-            order: 1;
+        }
+        .keys {
+            margin-left: 0;
         }
         h1, .name input {
             font-size: 21px;
-        }
-        /* A menu key with an icon shows the icon only, so that the keys keep to the line of the key back. */
-        .keys :global(.obc-key:has(> .name)) {
-            width: 38px;
-            padding: 0;
-        }
-        .keys :global(.obc-key > .name) {
-            position: absolute;
-            width: 1px;
-            height: 1px;
-            overflow: hidden;
-            clip-path: inset(50%);
-            white-space: nowrap;
         }
         h1 {
             white-space: normal;

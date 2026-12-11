@@ -2,10 +2,14 @@
     /** How long a key answers. */
     const ANSWER_MS = 1500;
 
-    /** The answer of a key: `on` from `start` for ANSWER_MS, or until `stop`, such as when the reason of the answer goes. */
+    /** The answer of a key: `on` from `start` for ANSWER_MS, or until `stop`, such as when the reason of the answer goes.
+     * Made while a component starts, it stops when the component goes. */
     export class Answer {
         on = $state(false);
         #timer: ReturnType<typeof setTimeout> | undefined;
+        constructor() {
+            $effect(() => () => this.stop());
+        }
         start() {
             clearTimeout(this.#timer);
             this.on = true;
@@ -23,20 +27,22 @@
     import Icon from './Icon.svelte';
 
     /** A key that answers in itself: it shows `word`, or with `answered` a check and `answer`. Both words hold one place,
-     * so the key keeps its width when the word swaps, and its name is the word that shows. */
+     * so the key keeps its width when the word swaps, and its name is the word that shows. A hidden status beside it
+     * says the answer once. */
     let { word, answer, answered, class: classes, ...rest }: { word: string; answer: string; answered: boolean } & HTMLButtonAttributes = $props();
 </script>
 
 <button type="button" {...rest} class={['answer', classes]}>
     <span aria-hidden={answered}>{word}</span><span aria-hidden={!answered}><Icon name="check" size={16} />{answer}</span>
 </button>
+<span class="status" role="status">{answered ? answer : ''}</span>
 
 <style>
     /* Doubled, to outrank the display of the key. */
     .answer.answer {
         display: inline-grid;
     }
-    span {
+    .answer span {
         display: inline-flex;
         grid-area: 1 / 1;
         align-items: center;
@@ -46,5 +52,13 @@
     }
     [aria-hidden="true"] {
         opacity: 0;
+    }
+    .status {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
     }
 </style>
