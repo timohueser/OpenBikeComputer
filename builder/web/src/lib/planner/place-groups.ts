@@ -135,19 +135,23 @@ export function marksAt(tree: Tree, zoom: number, [west, south, east, north] = [
     }));
 }
 
-/** The icons of the rows whose centre lies under a disc at `zoom`, each as the key of its mark and its index in it. Such
- * an icon cannot be read, so the map does not draw it; it shows again from the zoom where it comes clear. */
-export function covered(marks: Mark[], zoom: number): Set<string> {
+/** The icons of the rows whose centre lies under a disc at `zoom` and is clear of it at `highest`, the highest zoom of
+ * the map: each as the key of its mark and its index in it. Such an icon cannot be read, so the map does not draw it; it
+ * shows again from the zoom where it comes clear. An icon that never comes clear stays, so its places can be reached. */
+export function covered(marks: Mark[], zoom: number, highest: number): Set<string> {
     const scale = 512 * 2 ** zoom, at = (mark: Mark) => [tileColumn(mark.lon, 0) * scale, tileRow(mark.lat, 0) * scale];
-    const discs = marks.filter(mark => mark.disc).map(at), under = new Set<string>();
+    // The marks move apart with the zoom; an icon keeps its place in its row.
+    const apart = 2 ** (highest - zoom), under = (x: number, y: number) => Math.hypot(x, y) < DISC / 2;
+    const discs = marks.filter(mark => mark.disc).map(at), icons = new Set<string>();
     for (const mark of discs.length ? marks : []) {
         if (mark.disc) continue;
         const [x, y] = at(mark);
         footprint(false, mark.icons.length).forEach(([dx, dy], index) => {
-            if (discs.some(([cx, cy]) => Math.hypot(x + dx - cx, y + dy - cy) < DISC / 2)) under.add(`${mark.key}/${index}`);
+            const underOne = (grow: number) => discs.some(([cx, cy]) => under((x - cx) * grow + dx, (y - cy) * grow + dy));
+            if (underOne(1) && !underOne(apart)) icons.add(`${mark.key}/${index}`);
         });
     }
-    return under;
+    return icons;
 }
 
 /** What a click on the places of one button does at a level: open the place, list the places, or zoom to them. */

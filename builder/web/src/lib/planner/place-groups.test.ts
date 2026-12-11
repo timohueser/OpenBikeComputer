@@ -142,16 +142,19 @@ describe('place marks', () => {
         }
     });
 
-    it('finds the icons of a row whose centre a disc covers, at that zoom only', () => {
+    it('finds the icons of a row that a disc covers at a zoom and that come clear of it by the highest zoom', () => {
         // A row of water and a restaurant, and a shop 12 px beside the restaurant, the second icon of the row, at zoom 16.
         const row = marksAt(groupPlaces([place(1, 'drinking_water', 0, 0), place(2, 'restaurant', 0, 0)], false), 16);
         const disc = (x: number) => marksAt(groupPlaces([place(3, 'supermarket', ...offset(x, 0, 16))], true), 16);
         expect(row[0].icons.map(icon => icon.category)).toEqual(['water', 'food']);
-        expect([...covered([...row, ...disc(CELL / 2 + 12)], 16)]).toEqual(['r1/1']);
+        expect([...covered([...row, ...disc(CELL / 2 + 12)], 16, 18)]).toEqual(['r1/1']);
         // The edge of the disc at the centre of the icon covers nothing, and one zoom in the marks lie apart.
-        expect(covered([...row, ...disc(CELL / 2 + DISC / 2)], 16).size).toBe(0);
-        expect(covered([...row, ...disc(CELL / 2 + 12)], 17).size).toBe(0);
-        expect(covered(row, 16).size).toBe(0);
+        expect(covered([...row, ...disc(CELL / 2 + DISC / 2)], 16, 18).size).toBe(0);
+        expect(covered([...row, ...disc(CELL / 2 + 12)], 17, 18).size).toBe(0);
+        expect(covered(row, 16, 18).size).toBe(0);
+        // A disc so near the row that it still covers the icon at the highest zoom: the icon stays, at every zoom.
+        for (const zoom of [16, 17, 18]) expect(covered([...row, ...disc(CELL / 8)], zoom, 18).size).toBe(0);
+        expect(covered([...row, ...disc(CELL / 2 + 12)], 16, 16).size).toBe(0);
     });
 
     it('opens one place, lists up to eight, and zooms to more below level 17', () => {

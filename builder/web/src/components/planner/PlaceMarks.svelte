@@ -43,7 +43,7 @@
     const pins = $derived([...pinned].sort().join(' '));
     const skipped = $derived(new Set(pins.split(' ')));
     const active = $derived(kinds.length > 0 && (level >= ROW_LEVEL || (!!highlight && level >= FIRST_LEVEL)));
-    // The icons of rows under a disc of the highlighted kind: these are not drawn.
+    // The icons of rows under a disc of the highlighted kind that come clear of it with more zoom: these are not drawn.
     let under = $state.raw(new Set<string>());
     const ids = $derived(shown.filter(mark => inView.has(mark.key)).flatMap(mark => mark.icons.map((_, index) => `${mark.key}/${index}`)).filter(id => !under.has(id)));
     // All marks in the map are one stop of the Tab key: the last focused button, or the first.
@@ -138,7 +138,7 @@
 
     /** Finds the icons under a disc; true when they changed. A step of the zoom seldom changes them. */
     function cover(zoom: number) {
-        const next = covered(shown, zoom), same = next.size === under.size && [...next].every(id => under.has(id));
+        const next = covered(shown, zoom, map.getMaxZoom()), same = next.size === under.size && [...next].every(id => under.has(id));
         if (!same) under = next;
         return !same;
     }
@@ -302,7 +302,7 @@
        white with an ink outline, the size of `CELL` of `place-groups.ts` less 2 px. */
     .row { position: absolute; left: 0; top: 0; display: flex; flex-wrap: wrap; justify-content: center; }
     .row button { display: grid; place-items: center; width: 28px; height: 28px; transition: opacity var(--tint) var(--arrive), visibility var(--tint); }
-    /* An icon under a disc keeps its place in the row and takes no click. */
+    /* An icon under a disc keeps its place in the row and takes no click: its places are reached with more zoom. */
     .row button.under { opacity: 0; visibility: hidden; }
     .mark {
         display: grid; place-items: center; box-sizing: border-box; width: 26px; height: 26px; border: 1px solid var(--ink); border-radius: 50%;

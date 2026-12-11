@@ -3,13 +3,16 @@ import type { Coordinate } from './map-types';
 /** A line as the screen shows it: its points, each with its distance from the start of the route in pixels. */
 export interface ScreenLine { coordinates: Coordinate[]; along: number[] }
 
+type Point = [x: number, y: number];
+
 /** The points of a line that starts `start` px along the route, without each point that lies within `tolerance` px of
- * the point kept before it, so that a long route draws in few points. The last point stays. */
-export function screenLine(coordinates: Coordinate[], project: (coordinate: Coordinate) => [number, number], tolerance: number, start = 0): ScreenLine {
+ * the point kept before it, so that a long route draws in few points. The last point stays. `points` are the places of
+ * the coordinates on the screen. */
+export function screenLine(coordinates: Coordinate[], points: Point[], tolerance: number, start = 0): ScreenLine {
     const line: ScreenLine = { coordinates: [], along: [] };
-    let last: [number, number] | undefined;
+    let last: Point | undefined;
     coordinates.forEach((coordinate, index) => {
-        const point = project(coordinate), step = last ? Math.hypot(point[0] - last[0], point[1] - last[1]) : 0;
+        const point = points[index], step = last ? Math.hypot(point[0] - last[0], point[1] - last[1]) : 0;
         if (last && step < tolerance && index < coordinates.length - 1) return;
         line.coordinates.push(coordinate);
         line.along.push((line.along.at(-1) ?? start) + step);
@@ -44,10 +47,31 @@ export function shared(before: Coordinate[], next: Coordinate[]): [head: number,
     return [head, tail];
 }
 
-/** The stretch of the route that `inside` holds, in px along it: from the point before the first such point to the
- * point after the last, so the line comes in over the edge and leaves over it. */
-export function stretch(lines: ScreenLine[], inside: (coordinate: Coordinate) => boolean): [from: number, to: number] | undefined {
-    const along = lines.flatMap(line => line.along), held = lines.flatMap(line => line.coordinates.map(inside));
-    const first = held.indexOf(true), last = held.lastIndexOf(true);
-    return first < 0 ? undefined : [along[Math.max(first - 1, 0)], along[Math.min(last + 1, along.length - 1)]];
+/** What a new route draws: the lines of its segments as a screen of `width` by `height` px shows them, and the stretch
+ * to draw, in px along the route. The stretch starts where the route leaves the line `before` it or comes into the
+ * view, with the point before that, and ends where it joins that line again or leaves the view, with the point after.
+ * Nothing when the stretch is under one pixel. Each coordinate is projected once. */
+export function drawnStretch(segments: Coordinate[][], before: Coordinate[], project: (coordinate: Coordinate) => Point, tolerance: number,
+    [width, height]: [number, number]): { lines: ScreenLine[]; from: number; to: number } | undefined {
+    const lines: ScreenLine[] = [];
+    // Of each point of the route: how far along the route the point kept at or before it is, and whether the view holds it.
+    const along: number[] = [], held: boolean[] = [];
+    let reach = 0;
+    for (const coordinates of segments) {
+        const points = coordinates.map(project), line = screenLine(coordinates, points, tolerance, reach);
+        let kept = 0;
+        coordinates.forEach((coordinate, index) => {
+            if (line.coordinates[kept + 1] === coordinate) kept++;
+            along.push(line.along[kept]);
+            const [x, y] = points[index];
+            held.push(x >= 0 && y >= 0 && x <= width && y <= height);
+        });
+        reach = line.along.at(-1) ?? reach;
+        lines.push(line);
+    }
+    const first = held.indexOf(true), last = held.lastIndexOf(true), [head, tail] = shared(before, segments.flat());
+    if (first < 0) return undefined;
+    const from = Math.max(head ? along[head - 1] : 0, along[Math.max(first - 1, 0)]);
+    const to = Math.min(tail ? along[along.length - tail] : reach, along[Math.min(last + 1, along.length - 1)]);
+    return to - from < 1 ? undefined : { lines, from, to };
 }

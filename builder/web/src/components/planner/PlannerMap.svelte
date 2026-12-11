@@ -26,7 +26,7 @@
     import { dayLook, pinLook, type Week } from "../../lib/planner/week";
     import { ICON_PATHS } from "../../lib/ui/Icon.svelte";
     import { speed, still, travel } from "../../lib/ui/motion";
-    import { lineFrom, lineTo, screenLine, shared, stretch } from "../../lib/planner/line-draw";
+    import { drawnStretch, lineFrom, lineTo } from "../../lib/planner/line-draw";
     import MapOverlayDetails from './MapOverlayDetails.svelte';
     import PlaceMarks from './PlaceMarks.svelte';
     import PlaceList from './PlaceList.svelte';
@@ -36,7 +36,7 @@
         drawing = null, highlightedPlaceIds = [], theme = "light", contours = true, slopeAngle = false, wayLayer = null, pickMode = false,
         routing = false, draw = false,
         showRoute = true, hoverProgress = null, center = [8.8, 48.65], zoom = 7,
-        placeKinds = [], highlightedKind = null, mapOverlays = { network: 'none', access: false }, accessMode = 'cycling', routingPackage, dataLayer, bottomInset = 0,
+        placeKinds = [], highlightedKind = null, mapOverlays = { network: 'none', access: false }, accessMode = 'cycling', routingPackage, dataLayer, bottomInset = 0, bottomKept = 0,
         lines = [], onPick = null, part = null, week = null, lit = null, towns = [], litStop = null,
         onStopHover, onStopOpen, onEmptyClick, onPointSelect, onPointHover, onPointMove, onPointPreview, onDayEndDrag, onLegClick, onInsert, onDrawn, onPlaceClick, onBounds, onRiderMove, onMoveStart, onZoom, onRouteHover, onDayClick, popup,
     }: {
@@ -69,6 +69,8 @@
         dataLayer?: { layers: DataLayer[]; shown?: DataLayer; date: string; notes?: { coordinate: Coordinate; text: string }[] };
         /** Height of a bar over the bottom of the map that fits and callouts keep clear of. */
         bottomInset?: number;
+        /** Height of the part of that bar that stays when the rest gives way to a callout. */
+        bottomKept?: number;
         /** Travel mode, independent of the network chosen for display. */
         accessMode?: AccessMode;
         /** Routing package of the shown route. Overlays from another package stay hidden. */
@@ -306,9 +308,10 @@
         return { type: "FeatureCollection", features: lines };
     }
 
+    const gapLines = () => gaps.map(gap => lineFeature(gap, { leg: "gap" }));
+
     function tripData() {
-        return lineData([...segments.map(({ coordinates, color, legEndId, leg, day }) => lineFeature(coordinates, { color, legEndId, leg, day })),
-            ...gaps.map(gap => lineFeature(gap, { leg: "gap" }))]);
+        return lineData([...segments.map(({ coordinates, color, legEndId, leg, day }) => lineFeature(coordinates, { color, legEndId, leg, day })), ...gapLines()]);
     }
 
     // The layers of the line of the trip and their opacity, which goes to 30 % while the router works.
@@ -316,41 +319,30 @@
     // The router works, so the line that comes next is new.
     let waited = false;
     let drawFrame = 0;
-    // The line that the map shows, to find what a new line changes.
-    let shownLine: Coordinate[] = [];
+    // The segments of the line that the map shows, to find what a new line changes.
+    let shownLine: Coordinate[][] = [];
 
     /** Shows the line of the trip. Of a new line, the stretch that differs from the line before it and that the map
-     * shows draws itself in `speed.draw`, the days in their colours; the rest is there at once, and the gaps come at the
-     * end. */
+     * shows draws itself in `speed.draw`, the days in their colours; the rest and the gaps are there at once. */
     function showLine(drawn: boolean) {
         cancelAnimationFrame(drawFrame);
         const before = shownLine;
-        shownLine = coordinates;
+        shownLine = segments.map(segment => segment.coordinates);
         const source = map?.getSource("trip") as GeoJSONSource | undefined;
         if (!map || !source) return;
-        if (!drawn) return source.setData(tripData());
-        const project = (coordinate: Coordinate): [number, number] => { const { x, y } = map!.project(coordinate); return [x, y]; };
-        const length = (line: Coordinate[]) => screenLine(line, project, 1.5).along.at(-1) ?? 0;
-        let reach = 0;
-        const parts = segments.map(segment => {
-            const line = screenLine(segment.coordinates, project, 1.5, reach);
-            reach = line.along.at(-1) ?? reach;
-            return { segment, line };
-        });
-        // From where the line leaves the line before it, or comes into the map, to where it joins it again, or leaves the map.
-        const [head, tail] = shared(before, coordinates), { clientWidth, clientHeight } = map.getContainer();
-        const view = stretch(parts.map(part => part.line), coordinate => { const [x, y] = project(coordinate); return x >= 0 && y >= 0 && x <= clientWidth && y <= clientHeight; });
-        const from = Math.max(length(coordinates.slice(0, head)), view?.[0] ?? reach), to = Math.min(reach - length(coordinates.slice(coordinates.length - tail)), view?.[1] ?? 0);
-        const began = performance.now();
+        const { clientWidth, clientHeight } = map.getContainer();
+        const stretch = drawn && drawnStretch(shownLine, before.flat(), coordinate => { const { x, y } = map!.project(coordinate); return [x, y]; }, 1.5, [clientWidth, clientHeight]);
+        if (!stretch) return source.setData(tripData());
+        const { lines, from, to } = stretch, parts = segments.map((segment, index) => ({ segment, line: lines[index] })), rest = gapLines(), began = performance.now();
         const frame = (now: number) => {
             const t = (now - began) / speed.draw;
-            if (t >= 1 || to - from < 1) {
+            if (t >= 1) {
                 drawFrame = 0;
                 return source.setData(tripData());
             }
             const at = from + travel(t) * (to - from);
             const shown = parts.flatMap(({ segment: { color, legEndId, leg, day }, line }) => [lineTo(line, at), lineFrom(line, to)].map(part => lineFeature(part, { color, legEndId, leg, day })));
-            source.setData(lineData(shown.filter(feature => feature.geometry.coordinates.length > 1)));
+            source.setData(lineData([...shown.filter(feature => feature.geometry.coordinates.length > 1), ...rest]));
             drawFrame = requestAnimationFrame(frame);
         };
         // The first frame now, so the old line never shows again.
@@ -622,8 +614,8 @@
             if (import.meta.env.DEV) Object.assign(window, { plannerMap: map });
             // The callout fits clear of the controls column and the bottom strip.
             calloutPopup = mapCallout(map, popupContent, { offset: calloutOffset,
-                // A callout that the bar over the bottom would cut takes the room of that bar.
-                free: whole => ({ left: 16, top: 16, right: container.clientWidth - controlsWidth, bottom: container.clientHeight - (whole ? strip : bottomClear) }) });
+                // A callout that the bar over the bottom would cut takes the room of that bar, but for the part of it that stays.
+                free: whole => ({ left: 16, top: 16, right: container.clientWidth - controlsWidth, bottom: container.clientHeight - (whole ? Math.max(strip, bottomKept + 12) : bottomClear) }) });
             overlayLayer = new RouteOverlays(map, config.overlays, (message, retry = false) => { overlayStatus = message; overlayRetry = retry; }, hint => routeHint = hint);
             growBounds();
             fitInitialRoute();
