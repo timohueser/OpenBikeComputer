@@ -159,7 +159,7 @@ fn rocks_of(@builtin(global_invocation_id) id: vec3u) {
     let slope = sqrt(max(1.0 - n.z * n.z, 0.0)) / max(n.z, 0.1);
     let scale = rock_kept(pick, rock_densities(cell, slope));
     // Snow covers the loose stones as it does the low plants; the outcrop rocks stand out of it.
-    if (scale <= 0.0 || kept_off(s, ROAD_CLEAR_M) || (scale < 1.0 && unit_float(mix_bits(h + 11u)) < snow_at(s))) {
+    if (scale <= 0.0 || (scale < 1.0 && unit_float(mix_bits(h + 11u)) < snow_at(s))) {
         return;
     }
     let ground = stand_height(s, at);
@@ -175,14 +175,18 @@ fn rocks_of(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     let shape = select(SLABS + mix_bits(h + 4u) % SLABS, mix_bits(h + 5u) % SLABS, rock_slab(h));
-    stand_rock(shape, s, cell, ground, tall, rock_yaw(h), 0.85 + 0.3 * unit_float(mix_bits(h + 9u)));
+    stand_rock(shape, s, cell, ground, ROAD_CLEAR_M, tall, rock_yaw(h), 0.85 + 0.3 * unit_float(mix_bits(h + 9u)));
 }
 
 // Emits a rock model of `shape` (SLABS slabs, then boulders) on ground of `cell` (cell_at at the level of `s`), tied
 // to the colour of the ground under it (rock_colour) in the same page as `cell`.
-fn stand_rock(shape: u32, s: vec2f, cell: vec4u, z: f32, tall: f32, yaw: f32, tint: f32) {
+fn stand_rock(shape: u32, s: vec2f, cell: vec4u, z: f32, clear: f32, tall: f32, yaw: f32, tint: f32) {
+    let model = model_slot(dressing.rock_model + shape);
+    if (model == NO_SLOT || kept_off(s, max(clear, models[model].spread * tall))) {
+        return;
+    }
     let colour = rock_colour(cell, albedo_held(held_at(s, u32(ceil(lod(s))))));
-    emit_tree(model_slot(dressing.rock_model + shape), s, z, tall, yaw, 1.0, tint, 1.0, 0.0, 0.0, pick_of(yaw, tall), 0.0, colour, 0.0);
+    emit_tree(model, s, z, tall, yaw, 1.0, tint, 1.0, 0.0, 0.0, pick_of(yaw, tall), 0.0, colour, 0.0);
 }
 
 // Stones: a point of a grid of STONE_SHIFT keeps a stone by the stones share of its material, in stretches of more and
@@ -222,7 +226,7 @@ fn stones_of(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     let coarse = units_height(at, u32(ceil(lod(s))));
-    if (!known(coarse) || !visible(render_at(s, coarse), 1.0) || kept_off(s, 0.3) || drawn_normal(s).z < STONE_STEEPEST_Z) {
+    if (!known(coarse) || !visible(render_at(s, coarse), 1.0) || drawn_normal(s).z < STONE_STEEPEST_Z) {
         return;
     }
     let ground = stand_height(s, at);
@@ -232,7 +236,7 @@ fn stones_of(@builtin(global_invocation_id) id: vec3u) {
     let slab = unit_float(mix_bits(h + 6u)) < 0.25;
     let shape = select(SLABS + mix_bits(h + 4u) % SLABS, mix_bits(h + 5u) % SLABS, slab);
     let size = tall * smoothstep(end, 0.75 * end, d) * select(1.0, 0.45, slab);
-    stand_rock(shape, s, cell, ground, size, rock_yaw(h), 0.75 + 0.5 * unit_float(mix_bits(h + 9u)));
+    stand_rock(shape, s, cell, ground, 0.3, size, rock_yaw(h), 0.75 + 0.5 * unit_float(mix_bits(h + 9u)));
 }
 
 // Stretches of more and fewer stones about 2^11 units across (52 m at 47° N), 0 to 1: the bilinear of hashes of whole

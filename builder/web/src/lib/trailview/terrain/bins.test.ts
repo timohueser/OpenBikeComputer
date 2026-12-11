@@ -695,7 +695,7 @@ describe('a town', () => {
     });
 
     it('fronts a house with its wall that faces the road, but for a house that a road reaches or none comes near', () => {
-        const frontOf = (gap: number) => fronts([road, house(gap)], tile)[0];
+        const frontOf = (gap: number) => fronts([road, house(gap)], tile)[0].front;
         expect(frontOf(15)).toEqual([0, -1]);
         expect(frontOf(1)).toBeUndefined();
         expect(frontOf(25)).toBeUndefined();

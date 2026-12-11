@@ -429,15 +429,20 @@ export function linesNear(shapes: Shapes, x: number, y: number, reach: number): 
     return nearBoxes(tileIndex(shapes).lines, [x, y, x, y], reach + 1);
 }
 
-/** The fronts of each decoded tile, made once: the house records of its quarters read them. */
-const frontsMade = new WeakMap<Feature[], { tile: string; fronts: Front[] }>();
+interface Frontage {
+    front: Front;
+    /** Nearby ground segments cleared by the original ring, in world units. */
+    clear?: [number, number, number, number, number][];
+}
+/** Made once per decoded tile for all its quarters. */
+const frontsMade = new WeakMap<Feature[], { tile: string; fronts: Frontage[] }>();
 
 /**
  * Per building of a tile, in the order of its list, its front (faceRoads), from the tile's roads and paths on the ground alone.
  * Their lines leave out what only the stamps need, the sidewalks' test against the other beds and the approaches, whose
  * cuts move a line by at most one world unit.
  */
-export function fronts(list: Feature[], tile: Node): Front[] {
+export function fronts(list: Feature[], tile: Node): Frontage[] {
     const name = `${tile.level}/${tile.x}/${tile.y}`;
     let known = frontsMade.get(list);
     if (known?.tile !== name) {
@@ -812,8 +817,9 @@ type Front = [number, number] | undefined;
  * path within REACHED_M, fronts that road with its nearest wall that faces it. Only the house and the lines
  * near it decide, so each tile that holds them all draws it alike.
  */
-function faceRoads(lines: Line[], town: Town): Front[] {
-    // Per building, the least gap to the edge of a road and that road; -Infinity where a road or a path reaches it.
+function faceRoads(lines: Line[], town: Town): Frontage[] {
+    const result: Frontage[] = town.rings.map(() => ({ front: undefined }));
+    // The nearest road, with a gap of -Infinity where a road or a path reaches the building.
     const nearest = town.rings.map(() => ({ gap: BUILT_M, road: undefined as Line | undefined }));
     for (const line of lines) {
         if (line.kind !== ROAD && line.kind !== PATH) continue;
@@ -827,12 +833,16 @@ function faceRoads(lines: Line[], town: Town): Front[] {
                 const apart = Math.sqrt(gx * gx + gy * gy) * unit - line.h;
                 if (apart >= REACHED_M && (!road || apart >= it.gap)) return;
                 const gap = ringDistance(town.rings[b], ax, ay, bx, by) * unit - line.h;
+                if (!line.gallery && apart < REACHED_M && gap >= 0) (result[b].clear ??= []).push([ax, ay, bx, by, line.h / unit]);
                 if (gap < REACHED_M) it.gap = -Infinity;
                 else if (road && gap < it.gap) [it.gap, it.road] = [gap, line];
             });
         }
     }
-    return nearest.map(({ gap, road }, b) => (gap >= REACHED_M && road ? frontOf(town.rings[b], road) : undefined));
+    nearest.forEach(({ gap, road }, b) => {
+        if (gap >= REACHED_M && road) result[b].front = frontOf(town.rings[b], road);
+    });
+    return result;
 }
 
 /** The outward direction of the nearest wall of a building's outer ring that faces a road; none where no wall faces it. */
@@ -864,14 +874,17 @@ function closest(line: Line, x: number, y: number): { x: number; y: number } {
     return best;
 }
 
-/** The distance between a ring and a segment that does not cross it, in their units. */
-function ringDistance(ring: number[], ax: number, ay: number, bx: number, by: number): number {
-    let best = Infinity;
+/** The distance from a segment to a filled ring, in their units. */
+export function ringDistance(ring: number[], ax: number, ay: number, bx: number, by: number): number {
+    let best = Infinity, inside = false;
     for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+        const x = ring[i], y = ring[i + 1], u = ring[j], v = ring[j + 1];
+        if ((y > ay) !== (v > ay) && ax < x + (ay - y) * (u - x) / (v - y)) inside = !inside;
+        if (crosses([ax, ay], [bx, by], [x, y, u, v])) return 0;
         best = Math.min(best, segmentDistance(ring[i], ring[i + 1], ax, ay, bx, by), segmentDistance(ax, ay, ring[j], ring[j + 1], ring[i], ring[i + 1]),
             segmentDistance(bx, by, ring[j], ring[j + 1], ring[i], ring[i + 1]));
     }
-    return best;
+    return inside ? 0 : best;
 }
 
 /** The lines whose shared vertices are junctions of the road cores: roads, tracks, bridges and tunnels. */
