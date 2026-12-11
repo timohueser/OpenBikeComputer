@@ -305,6 +305,8 @@ def main():
         raise SystemExit("link=port is a port of gnss_copper.py; here the link is coils, metal or loose")
     args.fine = args.fine or (0.2 if args.antenna == "bluetooth" else 0.3)
     args.out = args.out or f"main_board_{args.antenna}"
+    if args.reuse:
+        args.device = common.load_json(args.out + ".json").get("device")
     args.where = "bare" if args.device is None else "in the device: " + device.describe(args.device)
     print(args.where)
     result = (bluetooth if args.antenna == "bluetooth" else gnss)(Board(args.board), args)

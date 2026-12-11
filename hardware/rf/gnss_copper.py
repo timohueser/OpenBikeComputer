@@ -304,6 +304,8 @@ def main():
             sound = False
         if not sound:
             raise SystemExit(f"--usb-link {' '.join(wires)}: not a list of flex wires")
+    if args.reuse and args.device:
+        raise SystemExit("--reuse evaluates the device of the saved run: it takes no --device")
     if args.device and (wires is not None) != (args.device["link"] == "port"):
         raise SystemExit("--device brings its own USB board: --usb-link goes with link=port, and only with it")
     if args.device and args.device["link"] == "port" and "off" in (args.device["usb"], args.device["flex"]):

@@ -124,6 +124,7 @@ its ground reaches the main ground as the board draws it, through a track 0.1 mm
 In6 and a 0 Ω part. Until the export is on `develop`, unpack it from its branch:
 
 ```sh
+mkdir -p target/enclosure
 git archive origin/hardware/enclosure-export hardware/enclosure/export | tar -x -C target/enclosure
 export OBC_RF_DEVICE=$PWD/target/enclosure/hardware/enclosure/export
 hardware/rf/run main_board.py --antenna bluetooth --device all
