@@ -185,11 +185,14 @@ figure.fig {
 }
 figure.fig svg { display: block; width: 100%; height: auto; }
 .diagram-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
-.diagram-scroll svg { min-width: var(--diagram-width, 720px); }
 .diagram-scroll:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.diagram-hint { margin-top: 8px; color: var(--ink-soft); font-size: 12px; }
-@media (min-width: 821px) {
-  .diagram-hint { display: none; }
+.diagram-hint { display: none; margin-top: 8px; color: var(--ink-soft); font-size: 12px; }
+/* A diagram fits its card. In a card too narrow to read it, it keeps its drawn width and scrolls.
+   The card decides, not the window: the column is narrower with the contents list beside it. */
+figure.fig { container-type: inline-size; }
+@container (max-width: 600px) {
+  .diagram-scroll svg { min-width: var(--diagram-width, 720px); }
+  .diagram-hint { display: block; }
 }
 figure.fig figcaption {
   margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line);
