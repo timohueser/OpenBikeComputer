@@ -8,7 +8,8 @@ and the owner examines pictures of the result before the merge.
 The firmware pin map is not here. It is in `firmware/obc-fw-nrf54l/src/board.rs`, and it follows
 the nRF54LM20 development kit, not the main board. The pins must be ported before the firmware
 runs on `OBC_PCB`; the [main board README](projects/OBC_PCB/README.md) has the GPIO map of the
-board. Enclosure CAD is not in the repository yet.
+board. The enclosure is designed in Fusion, outside the repository; `enclosure/export/` holds an
+export of the device model.
 
 ## Where to start
 
@@ -21,6 +22,7 @@ board. Enclosure CAD is not in the repository yet.
 | `libraries/` | `obc.kicad_sym`, `obc.pretty/` and `3dmodels/` ([README](libraries/3dmodels/README.md): units, origin, source of each model). |
 | `bom.py` | The combined parts list of the main board and the USB board. |
 | `rf/` | Field simulations of antennas: the main board, and a reference case for each of its two antennas. See [Simulate the antennas](#simulate-the-antennas). |
+| `enclosure/export/` | The device model out of Fusion: housing, display, battery, mount and USB flex as STEP and STL. Its [README](enclosure/export/README.md) has the coordinate system and the open points. Fusion is the master; nobody edits the files. |
 
 `OBC_PCB`, `USB_Baseboard` and `USB_Flex` each hold a PDF of their schematic, named after the
 project, for readers without KiCad; after a schematic change, re-export it with
@@ -107,7 +109,7 @@ tries other wires without a field run: `--usb-link coil coil choke` is a coil in
 wire, one in the ground wire and a choke on the data pair.
 
 `--device` of both models puts the device around the board (`device.py`), from the bodies of the
-Fusion export (a snapshot of the Fusion design, on its own branch until it is on `develop`). The
+Fusion export (`enclosure/export/`, a snapshot of the Fusion design). The
 export sets no material, so `device.py` says what each body is made of and what it is tied to, and
 gives each unknown a range: `--device none` is the bare board on the grid of the device, `--device
 all` the device with its defaults, `--device all,housing=high` one end of one range. In the device
@@ -121,12 +123,9 @@ foam spacer, `flex=off` leaves it out, and `path=left` takes it from the USB boa
 north, left of the antenna's ground leg. `path=corner` puts J3 in the board's lower left corner
 and folds a straight flex in an S from a tab of the USB board up into it, beside the battery;
 its ground reaches the main ground as the board draws it, through a track 0.1 mm under the plane
-In6 and a 0 Ω part. Until the export is on `develop`, unpack it from its branch:
+In6 and a 0 Ω part.
 
 ```sh
-mkdir -p target/enclosure
-git archive origin/hardware/enclosure-export hardware/enclosure/export | tar -x -C target/enclosure
-export OBC_RF_DEVICE=$PWD/target/enclosure/hardware/enclosure/export
 hardware/rf/run main_board.py --antenna bluetooth --device all
 ```
 
