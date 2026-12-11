@@ -9,6 +9,7 @@
     import { formatDistance, formatHeight } from '../../lib/settings/format';
     import type { Item } from './filter';
     import RouteCard from './RouteCard.svelte';
+    import { seen } from './fresh.svelte';
     import { dayText, rowBike, tripDates, type Row } from './rows';
     import { stateText, waitingWith, type DeviceState } from './state';
 
@@ -57,20 +58,21 @@
     const takeOut = () => act(() => library.changeState('apart', apart => [...apart ?? [], item.id]));
 </script>
 
-<RouteCard name={row?.name ?? item.name} href={`${item.kind === 'ride' ? ROUTES.ride : ROUTES.route}/${item.id}`} icon={activity?.icon} {meta} {numbers}
+<RouteCard name={row?.name ?? item.name} href={`${item.kind === 'ride' ? ROUTES.ride : ROUTES.route}/${item.id}`}
+    onopen={() => row && seen(row.rides.map(ride => ride.id))} icon={activity?.icon} {meta} {numbers}
     profile={summary ?? undefined} state={device && stateText[device]} {failure} {onclose}>
     {#snippet picture()}<Cover {library} id={item.id} place="card" bind:credits />{/snippet}
     {#snippet buttons()}
         {#if item.kind === 'route'}
-            {#if item.plan}<a class="button primary" href={`${ROUTES.planner}/${item.id}`}>Open in planner</a>{/if}
+            {#if item.plan}<a class="obc-key obc-amber" href={`${ROUTES.planner}/${item.id}`}>Open in planner</a>{/if}
             {#if summary}
-                <button type="button" class="button quiet" disabled={device === 'sent'} onclick={() => send(device !== 'waiting')}>
+                <button type="button" class="obc-key obc-quiet" disabled={device === 'sent'} onclick={() => send(device !== 'waiting')}>
                     {device === 'waiting' ? 'Do not send' : 'Send to device'}
                 </button>
             {/if}
         {:else if item.kind === 'ride' && !trip}
-            <button type="button" class="button" onclick={again}>Ride it again</button>
-            {#if row?.kind === 'group' || inGroup}<button type="button" class="button quiet" onclick={takeOut}>Take out of the group</button>{/if}
+            <button type="button" class="obc-key obc-amber" onclick={again}>Ride it again</button>
+            {#if row?.kind === 'group' || inGroup}<button type="button" class="obc-key obc-quiet" onclick={takeOut}>Take out of the group</button>{/if}
         {/if}
     {/snippet}
 </RouteCard>

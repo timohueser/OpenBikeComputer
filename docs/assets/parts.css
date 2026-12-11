@@ -122,8 +122,10 @@
 .obc-key.obc-quiet:hover:not(:active, [aria-pressed="true"], [aria-checked="true"], [aria-expanded="true"]) {
     background: var(--tan-1);
 }
-/* Down: pressed, on, the chosen one of joined keys, or open while its menu or panel is open. */
+/* Down: pressed, on, the chosen one of joined keys, open while its menu or panel is open, or set (`obc-down`), such as a
+   filter with a value. */
 .obc-key:active,
+.obc-key.obc-down,
 .obc-key[aria-pressed="true"],
 .obc-key[aria-checked="true"],
 .obc-key[aria-expanded="true"] {
@@ -260,6 +262,12 @@
     color: var(--ink-soft);
     font: 700 12px/1 var(--sans);
     white-space: nowrap;
+}
+/* A mark that is on, such as "New". */
+.obc-tag.obc-amber {
+    border-color: var(--amber-deep);
+    background: var(--amber);
+    color: var(--on-amber);
 }
 .obc-kbd {
     display: inline-block;

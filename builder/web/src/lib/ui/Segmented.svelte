@@ -1,12 +1,15 @@
 <script module lang="ts">
-    /** Arrow keys choose the next or previous radio of a radio group, or tab of a tab list, wrapping at the ends, and focus it. */
+    /** Arrow keys choose the next or previous radio of a radio group, or tab of a tab list, wrapping at the ends and stepping
+     * past one that is off, and focus it. */
     export function radioKey(event: KeyboardEvent, index: number, count: number, choose: (index: number) => void): void {
         const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
         if (!step) return;
         event.preventDefault();
-        const next = (index + step + count) % count;
+        const keys = (event.currentTarget as HTMLElement).closest('[role="radiogroup"], [role="tablist"]')?.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"]');
+        let next = (index + step + count) % count;
+        while (next !== index && keys?.[next]?.matches(':disabled')) next = (next + step + count) % count;
         choose(next);
-        (event.currentTarget as HTMLElement).closest('[role="radiogroup"], [role="tablist"]')?.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"]')[next]?.focus();
+        keys?.[next]?.focus();
     }
 </script>
 
@@ -16,7 +19,7 @@
     let { label, options, value, onChange, compact = false, columns = 0, wrap = false }: {
         label: string;
         /** `name` is the name of an option for a screen reader when its label is short, such as "Sunday" for "Sun". */
-        options: { value: T; label: string; icon?: string; name?: string }[];
+        options: { value: T; label: string; icon?: string; name?: string; disabled?: boolean }[];
         value: T;
         onChange: (value: T) => void;
         compact?: boolean;
@@ -40,6 +43,7 @@
             role="radio"
             aria-checked={value === option.value}
             aria-label={option.name}
+            disabled={option.disabled}
             tabindex={stop === option.value ? 0 : -1}
             onclick={() => onChange(option.value)}
             onkeydown={(event) => radioKey(event, index, options.length, next => onChange(options[next].value))}

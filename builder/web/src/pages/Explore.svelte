@@ -775,13 +775,13 @@
     @media (prefers-reduced-motion: reduce) {
         .spinner { animation-duration: 3s; }
     }
-    /* Under the zoom buttons of the map, as wide as they and the control together: the credits of the map end before
-       the control, so the notice is never over the open credits. The numbers are the zoom buttons of MapLibre: 59 px
-       high and 29 px wide, with margins of 10 px. */
+    /* Under the zoom keys of the map, as wide as they and the control together: the credits of the map end before
+       the control, so the notice is never over the open credits. The numbers are the zoom keys of the map: 12 px from
+       the corner, 77 px high with their ledge and 38 px wide, 10 px right of the control. */
     .trailview-notice {
         position: absolute;
-        top: 65px;
-        right: -39px;
+        top: 83px;
+        right: -48px;
         left: 0;
         margin: 0;
         padding: 6px 10px;
@@ -801,10 +801,10 @@
         list-style: none;
     }
     /* A row outside the list box skips its layout and paint. It keeps the height that it had, else that of its picture
-       box and the 7 px padding of `RouteRow` above and below. */
+       box and the 10 px padding of `RouteRow` above and below. */
     li {
         content-visibility: auto;
-        contain-intrinsic-size: auto calc(var(--row-picture-height) + 14px);
+        contain-intrinsic-size: auto calc(var(--row-picture-height) + 20px);
     }
     /* A hike row has more lines than its picture, and as many as its wishes need: it draws, so the list has its real
        height when it scrolls to the selected row. */
@@ -867,8 +867,8 @@
         display: grid;
         grid-template-columns: var(--row-picture-width) 1fr;
         align-items: start;
-        gap: 14px;
-        padding: 7px;
+        gap: 12px;
+        padding: 10px;
         animation: wait 1.1s ease-in-out infinite alternate;
     }
     @keyframes wait {

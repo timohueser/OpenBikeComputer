@@ -45,7 +45,7 @@
         height: 100%;
     }
     .area {
-        fill: var(--parchment-2);
+        fill: var(--tan-1);
     }
     .top {
         fill: none;
