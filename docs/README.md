@@ -16,6 +16,7 @@ contracts (`specs/`), and the code of the landing-page demo (`sim/web-demo`).
 | `content/nav.json` | The sections, order and titles of the guide. A page is published only if this file lists it. |
 | `content/` | The guide pages and, under `blog/<slug>/`, the posts. |
 | `templates/`, `assets/` | The page shells, the shared header `_sitehead.html`, the CSS, the fonts, and the diagrams in `assets/diagrams/`. |
+| `assets/theme.css`, `assets/parts.css` | The tokens and the parts that the site shares with the planner: a change shows on both. [The look](../builder/README.md#the-look) has their rules. |
 | `index.html`, `Trunk.toml` | The landing page and the site build. Trunk runs `build_docs.py` first, then builds `sim/web-demo` to WebAssembly. |
 | `wrangler.toml`, `_headers` | The host: a Cloudflare Worker with static assets and no script, and its cache rules. |
 | [BLOG.md](BLOG.md) | How to write a post: scaffold, images, the `compare` and `model` fences. |
