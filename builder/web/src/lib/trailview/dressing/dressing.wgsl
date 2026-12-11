@@ -182,7 +182,7 @@ fn rocks_of(@builtin(global_invocation_id) id: vec3u) {
 // to the colour of the ground under it (rock_colour) in the same page as `cell`.
 fn stand_rock(shape: u32, s: vec2f, cell: vec4u, z: f32, tall: f32, yaw: f32, tint: f32) {
     let colour = rock_colour(cell, albedo_held(held_at(s, u32(ceil(lod(s))))));
-    emit_tree(dressing.rock_model + shape, s, z, tall, yaw, 1.0, tint, 1.0, 0.0, 0.0, pick_of(yaw, tall), 0.0, colour, 0.0);
+    emit_tree(model_slot(dressing.rock_model + shape), s, z, tall, yaw, 1.0, tint, 1.0, 0.0, 0.0, pick_of(yaw, tall), 0.0, colour, 0.0);
 }
 
 // Stones: a point of a grid of STONE_SHIFT keeps a stone by the stones share of its material, in stretches of more and

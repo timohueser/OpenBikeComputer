@@ -315,7 +315,7 @@ fn tree(cell: vec2i, r: u32, ground_near: f32, slope: f32) {
     if (leaf == 3u) {
         leaf = select(1u, 2u, unit_float(mix_bits(h + 7u)) < 0.5);
     }
-    let model = species_of(region, band, leaf, unit_float(mix_bits(h + 11u)));
+    let model = model_slot(species_of(region, band, leaf, unit_float(mix_bits(h + 11u))));
     // A road or a path is a lane through the forest: a crown reaches over it by its radius less its clearance.
     if (model == 0xffffffffu || crown_off(s, CLEAR * models[model].spread * height)) {
         return;

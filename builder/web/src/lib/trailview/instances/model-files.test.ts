@@ -35,4 +35,22 @@ describe('the model files', () => {
         // toStrictEqual compares the classes of the typed arrays too.
         expect(again![0]).toStrictEqual(model);
     });
+
+    it('releases the decoded mesh only after its last shape leaves and reuses the pending cache bytes', async () => {
+        vi.stubGlobal('caches', new FakeCaches());
+        const bytes = await encodeModels([pack([triangle])]);
+        const fetch = vi.fn(async () => new Response(bytes));
+        vi.stubGlobal('fetch', fetch);
+        const files = new ModelFiles({} as Models, () => {}, new AbortController().signal);
+        const first = await files.load('fern');
+        expect(await files.load('fern')).toBe(first);
+        files.release('fern');
+        expect(files.done('fern')).toBe(true);
+        files.release('fern');
+        expect(files.done('fern')).toBe(false);
+        const again = await files.load('fern');
+        expect(again).not.toBe(first);
+        expect(again).toStrictEqual(first);
+        expect(fetch).toHaveBeenCalledTimes(1);
+    });
 });

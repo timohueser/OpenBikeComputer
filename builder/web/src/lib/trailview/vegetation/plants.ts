@@ -6,6 +6,7 @@ import { wgsl } from '../gpu/wgsl';
 import { COVER_ORDER } from '../ground/rules';
 import { EYE, Instances, VIEWS, type ModelSpec, type Producer, type Surfaces } from '../instances/instances';
 import type { ModelFiles } from '../instances/model-files';
+import { RegionalModels } from '../instances/regional-models';
 import { f16 } from '../instances/points';
 import type { Models, Packed } from '../models/model-file';
 import { bits, named, seasonOf, type Region, type Rules, type Season, type Vocabulary } from '../rules/regions';
@@ -63,17 +64,10 @@ export class Plants implements Producer {
     private resources?: Resources;
     private readonly list: Model[] = [];
     private readonly indexes: number[] = [];
-    /**
-     * Per model of the list: the regions that plant it, and the seasons that its mesh was asked for, that it holds and whose
-     * file failed. A failed file (ModelFiles tried it again where that can help) counts as done.
-     */
+    /** Per model of the list, the regions that plant it. */
     private readonly users: Set<number>[] = [];
-    private readonly asked: (Season | undefined)[] = [];
-    private readonly built: (Season | undefined)[] = [];
-    private readonly failed: (Season | undefined)[] = [];
+    private readonly modelsInReach: RegionalModels;
     private readonly data: Uint32Array<ArrayBuffer>;
-    /** The files that load. */
-    private loading = 0;
     private season?: Season;
     private reach: Reach = { reach: new Set(), near: new Set() };
     private surface?: GPUBindGroup;
@@ -82,6 +76,7 @@ export class Plants implements Producer {
 
     constructor(rules: Rules, trees: TreeModels, private readonly instances: Instances, private readonly files: ModelFiles) {
         instances.produce(this);
+        this.modelsInReach = new RegionalModels(instances, files);
         const { plants } = files.models;
         const { materials } = rules.vocabulary;
         const data = new Uint32Array(64 + rules.regions.length * REGION_WORDS * 4).fill(NONE), floats = new Float32Array(data.buffer);
@@ -114,12 +109,12 @@ export class Plants implements Producer {
     }
 
     get idle(): boolean {
-        return this.loading === 0 && this.list.every((_, i) => this.asked[i] === this.season || !this.plants(i, this.reach.reach));
+        return this.modelsInReach.idle;
     }
 
     /** Whether the models of the near regions hold their meshes of the season; a file that failed counts as done. */
     get nearIdle(): boolean {
-        return this.list.every((_, i) => this.built[i] === this.season || this.failed[i] === this.season || !this.plants(i, this.reach.near));
+        return this.modelsInReach.nearIdle;
     }
 
     /** The first of SEEDS models of a plant that stands in rows (rows.ts) of region `region`, in its own colour; ask before the first update. */
@@ -170,13 +165,11 @@ export class Plants implements Producer {
         this.season = season;
         this.reach = reach;
         // The near regions' models first, then the others in reach, each in the season.
-        for (const regions of asking ? [reach.near, reach.reach] : []) {
+        for (const near of asking ? [true, false] : []) {
             for (const [i, entry] of this.list.entries()) {
-                if (this.asked[i] === season || !this.plants(i, regions)) continue;
-                this.asked[i] = season;
-                const url = this.files.models.plants[entry.model]?.seasons[entry.evergreen ? 'summer' : season];
-                this.loading++;
-                void (url ? this.files.load(url) : Promise.resolve(undefined)).then(models => this.land(i, season, models?.[entry.seed - 1]));
+                if (near !== this.plants(i, reach.near)) continue;
+                const url = this.plants(i, reach.reach) ? this.files.models.plants[entry.model]?.seasons[entry.evergreen ? 'summer' : season] : undefined;
+                this.modelsInReach.want(this.indexes[i], url, near, 1, models => [spec(entry, models[entry.seed - 1])]);
             }
         }
         const r = this.resources;
@@ -191,19 +184,6 @@ export class Plants implements Producer {
         new Float32Array(params.buffer)[8] = Math.max(0, above);
         this.sides = [params[2], params[6]];
         r.gpu.device.queue.writeBuffer(r.params, 0, params);
-    }
-
-    /** Gives a model of the list its mesh of a season, while the season lasts; a season without a model draws nothing, as a failed file does. */
-    private land(i: number, season: Season, model: Packed | undefined): void {
-        this.loading--;
-        if (season !== this.season) return;
-        if (!model) {
-            this.instances.replace(this.indexes[i], { tiers: [] });
-            this.built[i] = undefined;
-            return void (this.failed[i] = season);
-        }
-        this.instances.replace(this.indexes[i], spec(this.list[i], model));
-        this.built[i] = season;
     }
 
     encode(pass: GPUComputePassEncoder, ground: GPUBindGroup, view: number): void {
