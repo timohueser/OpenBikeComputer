@@ -123,11 +123,11 @@ test('the ride page shows a stored ride with its numbers and zones, renames, exp
     await page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Delete' }).click();
     await expect(page).toHaveURL(/#\/routes\/recorded$/);
   }
-  const deleted = page.getByRole('status').filter({ hasText: 'Above Engelberg was deleted.' });
+  const deleted = page.getByRole('status').filter({ hasText: 'Trübsee was deleted.' });
   await remove();
   await expect(deleted.getByRole('button', { name: 'Undo' })).toBeFocused();
   await deleted.getByRole('button', { name: 'Undo' }).click();
-  await expect(page.locator('.list').getByRole('button', { name: /Above Engelberg/ })).toBeFocused();
+  await expect(page.locator('.list').getByRole('button', { name: /Trübsee/ })).toBeFocused();
   await page.evaluate(k => { location.hash = `#/track/${k}`; }, key);
   await expect(figures.filter({ hasText: 'Distance' })).toContainText('10.0 km');
   await remove();
