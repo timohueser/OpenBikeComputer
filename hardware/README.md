@@ -107,8 +107,8 @@ tries other wires without a field run: `--usb-link coil coil choke` is a coil in
 wire, one in the ground wire and a choke on the data pair.
 
 `--device` of both models puts the device around the board (`device.py`), from the bodies of the
-Fusion export (`hardware/enclosure/export`, a snapshot of the Fusion design). The export sets no
-material, so `device.py` says what each body is made of and what it is tied to, and gives each
+Fusion export (a snapshot of the Fusion design, on its own branch until it is on `develop`). The
+export sets no material, so `device.py` says what each body is made of and what it is tied to, and gives each
 unknown a range: `--device none` is the bare board on the grid of the device, `--device all` the
 device with its defaults, `--device all,housing=high` one end of one range. In the device the
 copper antenna's board has the real outline, with J3 on the back as the board places it. `link`
