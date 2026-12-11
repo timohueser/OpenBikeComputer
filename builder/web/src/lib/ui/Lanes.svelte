@@ -8,9 +8,10 @@
      * the rows; the pointer's `chip` stands at the end of the header bar. Without one, the rows are bare, with the chip
      * at the foot of the pointer and the scale after the rows. A row with `open` has its name as a button. With
      * `onpart`, a drag, a drag of a handle of the part, or Shift with an arrow key selects a part of the axis, as an
-     * amber tint with ink edges; Escape clears it. Without it, the part is only lit, as a quiet tint. On a phone the names stand above their rows, and `corner` stands under the ticks. A
-     * row with `grow` takes the free height of a parent that is a flex column. */
-    let { rows, ticks, ticksAfter, header, label, pointer, onpointer, chip, part = null, onpart, onclick, corner, marks, valuetext }: {
+     * amber tint with ink edges; Escape clears it. Without it, the part is only lit, as a quiet tint. On a phone the
+     * names stand above their rows, and `corner` stands under the ticks. A row with `grow` takes the free height of a
+     * parent that is a flex column. */
+    let { rows, ticks, ticksAfter, header, label, pointer, onpointer, chip, part = null, onpart, onclick, corner, marks, describedby }: {
         rows: { label: string; draw: Snippet; height?: number; note?: string; color?: string; scale?: [high: string, low: string]; grow?: boolean;
             /** The value at the pointer, such as "143 bpm". */
             value?: string;
@@ -38,8 +39,8 @@
         onpart?: (part: [number, number] | null) => void;
         /** A click or a tap with no drag, or Enter; `row` as for `onpointer`. Without it, a click clears the part. */
         onclick?: (x: number, row?: number | null) => void;
-        /** What the keys of the axis say for its value, such as the ends of the part. */
-        valuetext?: string;
+        /** The id of the text that describes the axis to the keys, such as the numbers of the part. */
+        describedby?: string;
     } = $props();
 
     /** A drag starts after DRAG_PX; a press within HANDLE_PX of an end of the part, or TOUCH_HANDLE_PX for a finger,
@@ -51,6 +52,8 @@
     const framed = $derived(!!header);
     const split = $derived(Math.min(rows.length, ticksAfter ?? rows.length));
     const gridRow = (i: number) => i < split ? i + 1 : i + 2;
+    /** The end of the part farther from `x`: it stays while the other end moves. */
+    const farther = (part: [number, number], x: number) => Math.abs(part[1] - x) < Math.abs(part[0] - x) ? part[0] : part[1];
     const gridRows = $derived.by(() => {
         if (!rows.some(row => row.grow)) return undefined;
         const sizes = rows.map(row => row.grow ? 'minmax(0, 1fr)' : 'auto');
@@ -87,10 +90,10 @@
         const { x, px, row } = place(event);
         // A button, a link or a panel (`data-panel`) in a lane keeps its own press.
         if (!onpart || x < 0 || x > 1 || event.button || (event.target as Element).closest('button, a, [data-panel]')) return;
-        // A press on a handle keeps the other end of the part.
+        // A press on a handle keeps the end farther from it: a part narrower than two handles moves at either end.
         const width = layer!.getBoundingClientRect().width, zone = event.pointerType === 'touch' ? TOUCH_HANDLE_PX : HANDLE_PX;
-        const near = (end: number) => part && Math.abs(x - part[end]) * width <= zone;
-        const anchor = near(0) ? part![1] : near(1) ? part![0] : x;
+        const anchor = part && Math.min(Math.abs(x - part[0]), Math.abs(x - part[1])) * width <= zone
+            ? farther(part, x) : x;
         down = { x, anchor, px, row, moved: false, before: part };
         (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
     }
@@ -117,7 +120,7 @@
         const next = Math.min(1, Math.max(0, at + step));
         if (event.shiftKey && onpart) {
             // The end of the part away from the pointer stays.
-            const anchor = !part ? at : Math.abs(part[1] - at) < Math.abs(part[0] - at) ? part[0] : part[1];
+            const anchor = part ? farther(part, at) : at;
             onpart([Math.min(anchor, next), Math.max(anchor, next)]);
         }
         onpointer(next, null);
@@ -177,7 +180,7 @@
     <!-- The pointer layer is the slider of the keys: it holds no button. Shift with an arrow grows a part, Enter clicks
          at the pointer. -->
     <div class="over" bind:this={layer} style:grid-row={`1 / span ${split < rows.length ? rows.length + 1 : rows.length}`}
-        role="slider" tabindex="0" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((pointer ?? 0) * 100)} aria-valuetext={valuetext}
+        role="slider" tabindex="0" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((pointer ?? 0) * 100)} aria-describedby={describedby}
         onkeydown={key} onblur={() => onpointer(null)}>
         {#if part}
             <!-- An end beyond the shown stretch has no edge and no handle. -->

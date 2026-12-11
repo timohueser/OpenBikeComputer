@@ -173,7 +173,7 @@
             <p class="said" role="status">{said}</p>
             <div class="window-buttons">
                 {#if canShare}<button type="button" class="obc-key" disabled={!file} onclick={share}>Share</button>{/if}
-                {#if canCopy}<AnswerKey class="obc-key" word="Copy" answer="Copied" answered={copied.on} disabled={!file} onclick={copy} />{/if}
+                {#if canCopy}<AnswerKey class="obc-key" word="Copy" answer="Copied" answering={copied} disabled={!file} onclick={copy} />{/if}
                 <button type="button" class="obc-key obc-amber" disabled={!file} onclick={() => file && download(file, 'image/jpeg', name, 'jpg')}>Download</button>
             </div>
         </div>

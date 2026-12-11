@@ -27,8 +27,6 @@
 
     const title = $derived(name || planTitle(trip));
     const answer = new Answer();
-    // A stored route has changes to save exactly when it can be saved.
-    const saved = $derived(answer.on || (stored && !canSave));
     // A change ends the answer at once.
     $effect(() => {
         if (canSave) untrack(() => answer.stop());
@@ -46,8 +44,9 @@
     <button type="button" class="obc-key obc-square" disabled={!canRedo} onclick={onRedo} aria-label="Redo" title="Redo"><Icon name="redo" /></button>
     <div class="save">
         <!-- One key that stays in the page, so it keeps the focus after a save. Lit while it answers a save, off while
-             there is nothing to save. -->
-        <AnswerKey class="obc-key obc-amber" word="Save" answer="Saved" answered={saved} aria-disabled={!answer.on && (!ready || !canSave)} onclick={save} />
+             there is nothing to save. A stored route has changes to save exactly when it can be saved: until then it
+             shows "Saved". -->
+        <AnswerKey class="obc-key obc-amber" word="Save" answer="Saved" answering={answer} lasting={stored && !canSave} aria-disabled={!answer.on && (!ready || !canSave)} onclick={save} />
         <Menu label="More" items={more} buttonClass="obc-key" />
     </div>
     {#if busy}<div class="busy obc-busy" role="status"><span class="sr-only">Calculating route…</span></div>{/if}

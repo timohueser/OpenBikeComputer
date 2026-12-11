@@ -52,6 +52,7 @@ test('the ride page shows a stored ride with its numbers and zones, renames, exp
   await page.goto(`/planner.html#/ride/${key}`);
   const figures = page.locator('dl[aria-label="Whole ride"] > div'), zonesOf = name => page.getByRole('radio', { name }).click();
   await expect(page.getByRole('heading', { name: 'Above Engelberg', level: 1 })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Routes' })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByText('24 October 2026')).toBeVisible();
   for (const [label, value] of [['Distance', '10.0 km'], ['Climb', '200 m'], ['Time moving', '0:33 h'], ['Speed', '18.0 km/h']]) {
     await expect(figures.filter({ hasText: label })).toContainText(value);
@@ -72,10 +73,10 @@ test('the ride page shows a stored ride with its numbers and zones, renames, exp
   await page.evaluate(() => localStorage.setItem('obc-settings', JSON.stringify({ units: 'km', maxHr: { value: 185, at: 0, device: false }, ftp: { value: 250, at: 0, device: false } })));
   await page.reload();
   const zone = name => page.locator('aside .zones li').filter({ hasText: name });
-  await expect(zone('Z4')).toHaveText('Z4 0:17 h');
-  await expect(zone('Z4')).toHaveAttribute('title', '148–166 bpm');
+  // A row reads the range of its zone, which does not show.
+  await expect(zone('Z4')).toHaveText('Z4 148–166 bpm 0:17 h');
   await zonesOf('Power');
-  await expect(zone('Z5')).toHaveAttribute('title', '263+ W');
+  await expect(zone('Z5')).toContainText('Z5 263+ W');
 
   await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('button', { name: 'Rename' }).click();
@@ -147,6 +148,8 @@ test('the lines of a ride: a row for each line with values, the pointer, and a p
   const pointer = page.locator('.lines .chip'), part = page.locator('.lines .part'), figures = page.locator('dl[aria-label="Whole ride"] > div');
   const partFigure = label => part.locator('.obc-fig').filter({ hasText: label });
   const zone = name => page.locator('aside .zones li').filter({ hasText: name });
+  /** The rows of the heart rate zones with these times. */
+  const zoneRows = (...times) => times.map((time, i) => `Z${i + 1} ${['0–110', '111–129', '130–147', '148–166', '167+'][i]} bpm ${time}`);
   await expect(chips).toHaveText(['Elevation', 'Speed']);
   await expect(lanes.locator('.label')).toHaveText(['Elevation', 'Speed18.0 km/h']);
   await expect(page.getByRole('heading', { name: 'Time in each zone' })).toHaveCount(0);
@@ -167,7 +170,7 @@ test('the lines of a ride: a row for each line with values, the pointer, and a p
   // A hidden line keeps its zones.
   await chips.filter({ hasText: 'Heart rate' }).click();
   await expect(lanes.locator('.label')).toHaveCount(4);
-  await expect(zone('Z4')).toHaveText('Z4 0:17 h');
+  await expect(zone('Z4')).toHaveText('Z4 148–166 bpm 0:17 h');
   await chips.filter({ hasText: 'Heart rate' }).click();
 
   // The pointer shows the value of each line at its place, after the row.
@@ -183,7 +186,7 @@ test('the lines of a ride: a row for each line with values, the pointer, and a p
   await label.click();
   await expect(large.getByText('Z4 from 148 bpm')).toBeVisible();
   await expect(large.getByRole('heading', { name: 'Time in each zone' })).toBeVisible();
-  await expect(large.locator('li')).toHaveText(['Z1 0:00 h', 'Z2 0:00 h', 'Z3 0:17 h', 'Z4 0:17 h', 'Z5 0:00 h']);
+  await expect(large.locator('li')).toHaveText(zoneRows('0:00 h', '0:00 h', '0:17 h', '0:17 h', '0:00 h'));
   await expect(large.locator('dl > div')).toHaveText(['Average150 bpm', 'Highest160 bpm']);
   await expect(whole).toHaveCount(0);
   // A drag across the line shows that stretch large: the ticks, the numbers and the zone times are of the stretch,
@@ -199,7 +202,7 @@ test('the lines of a ride: a row for each line with values, the pointer, and a p
   await dragLine();
   await expect(large.locator('.ticks span')).toHaveText(['km 7.0', 'km 9.0', 'km 7.5', 'km 8.0', 'km 8.5']);
   await expect(large.getByText('km 7.0 to km 9.0 · 2.0 km')).toBeVisible();
-  await expect(large.locator('li')).toHaveText(['Z1 0:00 min', 'Z2 0:00 min', 'Z3 0:00 min', 'Z4 6:30 min', 'Z5 0:00 min']);
+  await expect(large.locator('li')).toHaveText(zoneRows('0:00 min', '0:00 min', '0:00 min', '6:30 min', '0:00 min'));
   await expect(large.locator('dl > div')).toHaveText(['Average160 bpm', 'Highest160 bpm']);
   // "Whole ride" beside the title shows the whole line again, and is there only for a stretch.
   await whole.click();
@@ -234,8 +237,8 @@ test('the lines of a ride: a row for each line with values, the pointer, and a p
   }
   await expect(figures.filter({ hasText: 'Distance' })).toContainText('10.0 km');
   // The zones are those of the part: all of it is in Z4.
-  await expect(zone('Z3')).toHaveText('Z3 0:00 h');
-  await expect(zone('Z4')).toHaveText('Z4 0:17 h');
+  await expect(zone('Z3')).toHaveText('Z3 130–147 bpm 0:00 h');
+  await expect(zone('Z4')).toHaveText('Z4 148–166 bpm 0:17 h');
   // "Share or export" exports the whole ride, "Export this part" only the part.
   const gpx = async menu => {
     // The menu that closed before may still be leaving: the item is that of the open menu.
@@ -250,7 +253,7 @@ test('the lines of a ride: a row for each line with values, the pointer, and a p
   // The large line opens on the part: its range, its numbers and its zone times.
   await label.click();
   await expect(large.getByText('km 5.0 to km 10.0 · 5.0 km')).toBeVisible();
-  await expect(large.locator('li')).toHaveText(['Z1 0:00 h', 'Z2 0:00 h', 'Z3 0:00 h', 'Z4 0:17 h', 'Z5 0:00 h']);
+  await expect(large.locator('li')).toHaveText(zoneRows('0:00 h', '0:00 h', '0:00 h', '0:17 h', '0:00 h'));
   await expect(large.locator('dl > div')).toHaveText(['Average160 bpm', 'Highest160 bpm']);
   // A click on the line takes the focus out of the window: Escape still acts on the window only. In the whole ride
   // the part shows as in the rows, with no edge at the end, because the part reaches the end of the line. The second

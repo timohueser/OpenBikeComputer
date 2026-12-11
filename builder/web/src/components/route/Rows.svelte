@@ -121,6 +121,7 @@
     const hoveredClimb = $derived(onProfile === undefined ? -1 : climbAt(shown.from + onProfile * span));
     const litClimb = $derived(climbs.findIndex(climb => same(hover, climb)));
     const lit = $derived(litClimb >= 0 ? litClimb : chosenClimb >= 0 ? chosenClimb : undefined);
+    const partId = $props.id();
     // A climb gives its own length and gain, as the left card does; a profile with no heights gives no gain.
     const partText = $derived.by(() => {
         if (!part) return '';
@@ -346,12 +347,12 @@
         ...categoryIds.map(id => ({ label: placeCategories[id].label, checked: category === id, run: () => { category = id; listed = undefined; } })),
         ...category ? [{ label: 'Hide places', rule: true, run: () => { category = ''; listed = undefined; } }] : [],
     ]} />
-    {#if part && partText}<SelectedPart text={partText} onclear={() => onpart(null)} />{/if}
+    {#if part && partText}<SelectedPart id={partId} text={partText} onclear={() => onpart(null)} />{/if}
 {/snippet}
 
 <div class="rows">
     <Lanes label="Profile" {ticks} ticksAfter={ELEVATION_ROW + 1} {header} pointer={mark !== undefined && inside(mark) ? x(mark) : undefined}
-        chip={pointer} onpointer={point} part={shownPart} onclick={click} valuetext={part ? partText : undefined}
+        chip={pointer} onpointer={point} part={shownPart} onclick={click} describedby={part && partText ? partId : undefined}
         onpart={next => onpart(next && [shown.from + next[0] * span, shown.from + next[1] * span])}
         rows={[
             { label: 'Waypoints', draw: waypoints, height: LOW_ROW_PX },

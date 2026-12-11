@@ -26,16 +26,19 @@
     import type { HTMLButtonAttributes } from 'svelte/elements';
     import Icon from './Icon.svelte';
 
-    /** A key that answers in itself: it shows `word`, or with `answered` a check and `answer`. Both words hold one place,
-     * so the key keeps its width when the word swaps, and its name is the word that shows. A hidden status beside it
-     * says the answer once. */
-    let { word, answer, answered, class: classes, ...rest }: { word: string; answer: string; answered: boolean } & HTMLButtonAttributes = $props();
+    /** A key that answers in itself: it shows `word`, or while `answering` is on a check and `answer`. Both words hold
+     * one place, so the key keeps its width when the word swaps, and its name is the word that shows. A hidden status
+     * beside it says the answer once. With `lasting`, the key shows the answer without saying it, as a state, such as
+     * a stored route with nothing to save. */
+    let { word, answer, answering, lasting = false, class: classes, ...rest }:
+        { word: string; answer: string; answering: Answer; lasting?: boolean } & HTMLButtonAttributes = $props();
+    const shown = $derived(answering.on || lasting);
 </script>
 
 <button type="button" {...rest} class={['answer', classes]}>
-    <span aria-hidden={answered}>{word}</span><span aria-hidden={!answered}><Icon name="check" size={16} />{answer}</span>
+    <span aria-hidden={shown}>{word}</span><span aria-hidden={!shown}><Icon name="check" size={16} />{answer}</span>
 </button>
-<span class="status" role="status">{answered ? answer : ''}</span>
+<span class="status" role="status">{answering.on ? answer : ''}</span>
 
 <style>
     /* Doubled, to outrank the display of the key. */

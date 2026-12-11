@@ -740,6 +740,8 @@ describe('save', () => {
     const saveButton = () => document.querySelector<HTMLButtonElement>('.trip-bar .save > button')!;
     /** The word that the key shows, and whether it is off. */
     const saveKey = () => [saveButton().querySelector('span:not([aria-hidden="true"])')?.textContent, saveButton().getAttribute('aria-disabled')];
+    /** What the hidden status of the key says. */
+    const said = () => document.querySelector('.trip-bar .save [role="status"]')?.textContent;
 
     it.each([
         ['a new empty route', { stored: false, canSave: false }, 'Save', true],
@@ -750,11 +752,12 @@ describe('save', () => {
         bar(props);
         await tick();
         expect(saveKey()).toEqual([label, String(disabled)]);
+        expect(said()).toBe('');
         // Only a stored route has a title that renames it.
         expect(!!document.querySelector('.trip-bar h1 button')).toBe(props.stored);
     });
 
-    it('answers a save lit for 1.5 s, then stays "Saved" and off, and a change ends the answer at once', async () => {
+    it('answers a save lit for 1.5 s and says it, then stays "Saved" and off, and a change ends the answer at once', async () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
         onTestFinished(() => { vi.useRealTimers(); });
         let canSave = $state(true);
@@ -765,8 +768,14 @@ describe('save', () => {
 
         await press();
         expect(saveKey()).toEqual(['Saved', 'false']);
+        expect(said()).toBe('Saved');
         vi.advanceTimersByTime(1500); await tick();
         expect(saveKey()).toEqual(['Saved', 'true']);
+        expect(said()).toBe('');
+        // An undo back to the saved route shows "Saved" again without saying it.
+        canSave = true; await tick();
+        canSave = false; await tick();
+        expect([...saveKey(), said()]).toEqual(['Saved', 'true', '']);
         canSave = true; await tick();
         await press();
         canSave = true; await tick();

@@ -29,14 +29,14 @@
 {#if !channel.zones}
     <p class="note">Set your {missing} in <a href={ROUTES.settings}>Settings</a> to see zones.</p>
 {:else}
-    <!-- The range of a zone is the title of its row; the bar says nothing more. -->
+    <!-- The range of a zone is read with its name and not shown; the bar says nothing more. -->
     <ul class="zones">
         {#each zones as zone (zone.name)}
-            {@const [figure, unit] = time(zone.seconds)}
-            <li title={zone.range}>
-                <i style:background={zone.colour}></i><span>{zone.name}</span>
+            {@const [figure, measure] = time(zone.seconds)}
+            <li>
+                <i style:background={zone.colour}></i><span>{zone.name} <span class="range">{zone.range}</span></span>
                 <span class="track" aria-hidden="true"><span style:width={`${zone.seconds / longest * 100}%`} style:background={zone.colour}></span></span>
-                <b>{figure} <small>{unit}</small></b>
+                <b>{figure} <small>{measure}</small></b>
             </li>
         {/each}
     </ul>
@@ -71,6 +71,14 @@
     }
     li > span:first-of-type {
         font-family: var(--mono);
+    }
+    .range {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
     }
     /* The bar starts at the left edge of its track. */
     .track {

@@ -172,13 +172,15 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
   await expect(lanes.locator('.lit')).not.toHaveCount(0);
   await page.mouse.move(0, 0);
 
-  // The keys: an arrow moves the pointer, Shift with an arrow grows a part, Enter clears it, then Enter selects the
-  // climb at the pointer.
-  await page.getByRole('slider', { name: 'Profile' }).focus();
+  // The keys: an arrow moves the pointer, Shift with an arrow grows a part, which describes the profile, Enter clears
+  // it, then Enter selects the climb at the pointer.
+  const slider = page.getByRole('slider', { name: 'Profile' });
+  await slider.focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('.rows .chip')).toContainText(/^15\d\sm/);
   for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight');
   await expect(part).toContainText('km 0.2 to km 0.9');
+  await expect(slider).toHaveAccessibleDescription(/^km\s0\.2\sto\skm\s0\.9\s·/);
   await page.keyboard.press('Enter');
   await expect(part).toHaveCount(0);
   await page.keyboard.press('Enter');

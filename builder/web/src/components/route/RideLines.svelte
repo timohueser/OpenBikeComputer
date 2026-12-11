@@ -109,16 +109,14 @@
     const pointer = $derived(mark === undefined ? undefined
         : over && shares[sampleAt(xs, over.x)] === mark ? over.x : xs[sampleAt(shares, mark)]);
     const shownPart = $derived<[number, number] | null>(part && [xs[part[0]], xs[part[1]]]);
+    const partId = $props.id();
     /** The figures of the part: its ends by the distance or by the time of day, then its numbers once they are counted;
-     * with its ends as times, its distance is one of them. */
-    const ends = $derived.by(() => {
-        if (!part) return undefined;
-        const tenths = (share: number) => distanceIn(share * axis.lengthM).toFixed(1);
-        return byTime ? { value: `${formatClock(samples[part[0]].timeS)} to ${formatClock(samples[part[1]].timeS)}`, unit: '' }
-            : { value: `${tenths(axis.xs[part[0]])} to ${tenths(axis.xs[part[1]])}`, unit: settings.units };
-    });
+     * with its ends as times, its distance is one of them. They describe the lines to the keys. */
     const partFigures = $derived.by(() => {
-        if (!ends) return [];
+        if (!part) return [];
+        const tenths = (share: number) => distanceIn(share * axis.lengthM).toFixed(1);
+        const ends = byTime ? { value: `${formatClock(samples[part[0]].timeS)} to ${formatClock(samples[part[1]].timeS)}`, unit: '' }
+            : { value: `${tenths(axis.xs[part[0]])} to ${tenths(axis.xs[part[1]])}`, unit: settings.units };
         const sensor = (key: 'hr' | 'power') => facts?.channels[key] ? [{ label: series[key].label, value: series[key].format(facts.channels[key].mean) }] : [];
         return [{ label: 'Part', ...ends }, ...facts ? [
             ...byTime ? [{ label: 'Distance', value: formatDistance(facts.lengthM) }] : [],
@@ -274,7 +272,7 @@
 {/snippet}
 
 {#snippet partKeys()}<Menu label="Export this part" icon="share" buttonClass="obc-key obc-small" items={exports} />{/snippet}
-{#snippet figures()}<Figures label="Selected part" figures={partFigures} small />{/snippet}
+{#snippet figures()}<Figures figures={partFigures} small />{/snippet}
 
 {#if large}
     {@const key = large}
@@ -286,8 +284,8 @@
 <div class="lines" style:cursor={hovered >= 0 ? 'pointer' : undefined}>
     <Lanes label="Lines of the ride" {rows} {ticks} {header} {pointer} {chip} part={shownPart} onclick={click} {corner} {marks}
         onpointer={(x, row) => { over = x === null ? null : { x, row }; onpoint(x === null ? null : shares[sampleAt(xs, x)]); }}
-        onpart={next => onpart(next && partOf(next))} valuetext={ends && `${ends.value} ${ends.unit}`.trim()} />
-    {#if part}<SelectedPart row clear="Whole ride" onclear={() => onpart(null)} {figures} keys={partKeys} />{/if}
+        onpart={next => onpart(next && partOf(next))} describedby={part ? partId : undefined} />
+    {#if part}<SelectedPart id={partId} row clear="Whole ride" onclear={() => onpart(null)} {figures} keys={partKeys} />{/if}
 </div>
 
 <style>

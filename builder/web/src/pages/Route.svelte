@@ -153,7 +153,7 @@
         {#if plan}
             <Menu label="Share or export" icon="share" iconOnPhone items={shareOrExport} />
             <!-- While it answers, the key takes no click: the route already waits, so a click would take it back. -->
-            <AnswerKey class="obc-key" word={device === 'waiting' ? 'Do not send' : 'Send to device'} answer={stateText.waiting} answered={sending.on}
+            <AnswerKey class="obc-key" word={device === 'waiting' ? 'Do not send' : 'Send to device'} answer={stateText.waiting} answering={sending}
                 disabled={device === 'sent'} onclick={() => { if (!sending.on) send(device !== 'waiting'); }} />
             <a class="obc-key obc-amber" href={`${ROUTES.planner}/${id}`}>Open in planner</a>
         {/if}

@@ -34,6 +34,7 @@ test('the route page shows a stored route, renames, sends, opens in the planner,
   await expect(page.getByText('This route has unsaved changes in the planner.')).toBeVisible();
   const facts = page.locator('.facts');
   await expect(page.getByRole('heading', { name: 'Lake test', level: 1 })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Routes' })).toHaveAttribute('aria-current', 'page');
   // The map shows the relief, so the credit of the terrain is behind the button of credits.
   await expect(page.locator('.credits small')).toContainText('Terrain test data');
   for (const [label, value] of [['Length', '22.2 km'], ['Climb', '400 m'], ['Time', '1:07 h'], ['Highest point', '700 m']]) {
@@ -51,14 +52,18 @@ test('the route page shows a stored route, renames, sends, opens in the planner,
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Lake loop', level: 1 })).toBeVisible();
 
-  // The key answers for a moment, and a click on it then does not take the route back; after it, the key offers that.
-  const tag = page.locator('.title .obc-tag');
-  await page.getByRole('button', { name: 'Send to device' }).click();
+  // The key answers for a moment, and a click on it then does not take the route back: after the answer, the key
+  // offers that, as the route still waits.
+  const tag = page.locator('.title .obc-tag'), sendKey = page.locator('button.answer');
+  await sendKey.click();
   await expect(page.getByRole('status').filter({ hasText: 'Waits for the device' })).toHaveCount(1);
-  await page.getByRole('button', { name: 'Waits for the device' }).click();
+  await expect(sendKey).toHaveAccessibleName('Waits for the device');
+  await sendKey.click();
+  await expect(sendKey).toHaveAccessibleName('Do not send');
   await expect(tag).toHaveText('Waits for the device');
-  await page.getByRole('button', { name: 'Do not send' }).click();
+  await sendKey.click();
   await expect(tag).toHaveCount(0);
+  await expect(sendKey).toHaveAccessibleName('Send to device');
 
   await page.getByRole('link', { name: 'Open in planner' }).click();
   await expect(page.getByRole('heading', { name: 'Lake loop', exact: true })).toBeVisible();
@@ -117,7 +122,7 @@ test('the route page shows a stored route, renames, sends, opens in the planner,
   // A copy that the browser refuses says one sentence in the window.
   await page.evaluate(() => { navigator.clipboard.write = () => Promise.reject(new DOMException('refused', 'NotAllowedError')); });
   await share.getByRole('button', { name: 'Copy' }).click();
-  await expect(share.getByText('The browser did not copy the image.')).toBeVisible();
+  await expect(share.getByRole('status').filter({ hasText: 'did not copy' })).toHaveText('The browser did not copy the image.');
   await page.keyboard.press('Escape');
   await expect(share).toHaveCount(0);
 

@@ -3,8 +3,9 @@
 
     /** A selected part of a line: its numbers as `text` or as `figures`, the key that clears the part and the `keys`
      * after it. With `row`, it is a row of its own under the lines, on the paper, with the tag "Selected"; without, a
-     * line of text in the head of the planner's profile. */
-    let { text, figures, clear = 'Clear', onclear, keys, row = false }: {
+     * line of text in the head of the planner's profile. The numbers have the `id`, so that the line can name them as
+     * its description. */
+    let { text, figures, clear = 'Clear', onclear, keys, row = false, id }: {
         text?: string;
         figures?: Snippet;
         /** The name of the key that clears the part, such as "Whole ride". */
@@ -12,11 +13,12 @@
         onclear: () => void;
         keys?: Snippet;
         row?: boolean;
+        id?: string;
     } = $props();
 </script>
 
 <!-- On one line: a space between the parts would show in the text of the part. -->
-<div class="part" class:row>{#if row}<span class="obc-tag">Selected</span>{/if}{#if figures}{@render figures()}{:else}<span class="text">{text}</span>{/if}<span class="keys"><button type="button" class={row ? 'obc-key obc-small' : 'clear'} onclick={onclear}>{clear}</button>{@render keys?.()}</span></div>
+<div class="part" class:row>{#if row}<span class="obc-tag">Selected</span>{/if}<div {id} class="numbers">{#if figures}{@render figures()}{:else}<span class="text">{text}</span>{/if}</div><span class="keys"><button type="button" class={row ? 'obc-key obc-small' : 'clear'} onclick={onclear}>{clear}</button>{@render keys?.()}</span></div>
 
 <style>
     .part {
@@ -34,6 +36,10 @@
         border: 1px solid var(--line);
         border-radius: var(--radius-frame);
         background: var(--parchment);
+    }
+    /* The numbers lay out as items of the part. */
+    .numbers {
+        display: contents;
     }
     .text {
         font-size: 13px;
