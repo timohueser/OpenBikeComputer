@@ -309,9 +309,14 @@ format.
   `obc data source prepare terrain --box 8.10,46.75,8.30,46.95 --dry-run` for `ch`.
 - Last, `ingest.py index-terrain` writes `index.json`, one for the two pools: the index of the
   version before, where the tiles of each block that the run made replace the tiles of that block,
-  and the facts of each model that the run read with `fetched`, the date of the version. The facts
-  of a model hold `glo30_bias_m`, its bias in metres: the bias of the version before, else the one
-  that the run measured (`--biases`). The index is compact JSON with the keys in byte order:
+  and the facts of each model that the run read. Its `fetched`, which dates its `attribution`, is
+  the date of the version where the files of a block that holds a tile of the model, in this
+  version or the one before, differ from those of the version before; else it is the `fetched` of
+  the version before, so a run that changes no block with a tile of a model keeps its facts. The
+  rule is per block: a model that shares a changed block takes the new date. A block that
+  another GDAL build writes counts as changed: the same pixels can deflate into other bytes. The
+  facts of a model hold `glo30_bias_m`, its bias in metres: the bias of the version before, else
+  the one that the run measured (`--biases`). The index is compact JSON with the keys in byte order:
 
   ```json
   {"block_log2":18,"contributors":{"3410/2882":["ch","es"]},

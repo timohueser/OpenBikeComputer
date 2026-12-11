@@ -1277,7 +1277,7 @@
 			)
 			(embedded_fonts no)
 		)
-		(symbol "obc:USB_FLEX_SOLDER_6"
+		(symbol "obc:USB_FLEX_SOLDER_4"
 			(pin_names
 				(offset 0.762)
 			)
@@ -1304,7 +1304,7 @@
 					(justify left)
 				)
 			)
-			(property "Footprint" "obc:USB_Flex_Solder_6"
+			(property "Footprint" "obc:USB_Flex_Solder_4"
 				(at 0 0 0)
 				(hide yes)
 				(effects
@@ -1324,7 +1324,7 @@
 					(justify left)
 				)
 			)
-			(property "Description" "Six-net solder overlap between the rigid USB board and the separate flex"
+			(property "Description" "Four-net solder overlap (VBUS, D+, D-, GND) between the rigid USB board and the separate flex"
 				(at 0 0 0)
 				(hide yes)
 				(effects
@@ -1334,10 +1334,10 @@
 					(justify left)
 				)
 			)
-			(symbol "USB_FLEX_SOLDER_6_0_1"
+			(symbol "USB_FLEX_SOLDER_4_0_1"
 				(rectangle
-					(start -7.62 8.89)
-					(end 2.54 -8.89)
+					(start -7.62 6.35)
+					(end 2.54 -6.35)
 					(stroke
 						(width 0.254)
 						(type default)
@@ -1347,11 +1347,11 @@
 					)
 				)
 			)
-			(symbol "USB_FLEX_SOLDER_6_1_1"
+			(symbol "USB_FLEX_SOLDER_4_1_1"
 				(pin passive line
-					(at 5.08 6.35 180)
+					(at 5.08 3.81 180)
 					(length 2.54)
-					(name "GND"
+					(name "VBUS"
 						(effects
 							(font
 								(size 1 1)
@@ -1359,24 +1359,6 @@
 						)
 					)
 					(number "1"
-						(effects
-							(font
-								(size 1 1)
-							)
-						)
-					)
-				)
-				(pin passive line
-					(at 5.08 3.81 180)
-					(length 2.54)
-					(name "CC1"
-						(effects
-							(font
-								(size 1 1)
-							)
-						)
-					)
-					(number "2"
 						(effects
 							(font
 								(size 1 1)
@@ -1394,7 +1376,7 @@
 							)
 						)
 					)
-					(number "3"
+					(number "2"
 						(effects
 							(font
 								(size 1 1)
@@ -1412,7 +1394,7 @@
 							)
 						)
 					)
-					(number "4"
+					(number "3"
 						(effects
 							(font
 								(size 1 1)
@@ -1423,32 +1405,14 @@
 				(pin passive line
 					(at 5.08 -3.81 180)
 					(length 2.54)
-					(name "CC2"
+					(name "GND"
 						(effects
 							(font
 								(size 1 1)
 							)
 						)
 					)
-					(number "5"
-						(effects
-							(font
-								(size 1 1)
-							)
-						)
-					)
-				)
-				(pin passive line
-					(at 5.08 -6.35 180)
-					(length 2.54)
-					(name "VBUS"
-						(effects
-							(font
-								(size 1 1)
-							)
-						)
-					)
-					(number "6"
+					(number "4"
 						(effects
 							(font
 								(size 1 1)
@@ -1457,6 +1421,147 @@
 					)
 				)
 			)
+		)
+		(symbol "Device:R_Small"
+			(pin_numbers
+				(hide yes)
+			)
+			(pin_names
+				(offset 0.254)
+				(hide yes)
+			)
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(in_pos_files yes)
+			(duplicate_pin_numbers_are_jumpers no)
+			(property "Reference" "R"
+				(at 0 0 90)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.016 1.016)
+					)
+				)
+			)
+			(property "Value" "R_Small"
+				(at 1.778 0 90)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Footprint" ""
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Datasheet" ""
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Description" "Resistor, small symbol"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_keywords" "R resistor"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_fp_filters" "R_*"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(symbol "R_Small_0_1"
+				(rectangle
+					(start -0.762 1.778)
+					(end 0.762 -1.778)
+					(stroke
+						(width 0.2032)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+			)
+			(symbol "R_Small_1_1"
+				(pin passive line
+					(at 0 2.54 270)
+					(length 0.762)
+					(name ""
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 0 -2.54 90)
+					(length 0.762)
+					(name ""
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
 		)
 		(symbol "power:GND"
 			(power global)
@@ -1904,7 +2009,7 @@
 		)
 	)
 	(symbol
-		(lib_id "obc:USB_FLEX_SOLDER_6")
+		(lib_id "obc:USB_FLEX_SOLDER_4")
 		(at 215.9 71.12 0)
 		(unit 1)
 		(exclude_from_sim no)
@@ -1920,7 +2025,7 @@
 				)
 			)
 		)
-		(property "Footprint" "obc:USB_Flex_Solder_6"
+		(property "Footprint" "obc:USB_Flex_Solder_4"
 			(at 0 0 0)
 			(hide yes)
 			(effects
@@ -1940,7 +2045,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "Six-net solder overlap between the rigid USB board and the separate flex"
+		(property "Description" "Four-net solder overlap (VBUS, D+, D-, GND) between the rigid USB board and the separate flex"
 			(at 0 0 0)
 			(hide yes)
 			(effects
@@ -1980,34 +2085,7 @@
 		(pin "4"
 			(uuid "03271048-db1e-432a-b0b4-ea01e6ae1562")
 		)
-		(pin "5"
-			(uuid "f7fe7fab-901a-457b-9e7c-074f1331314e")
-		)
-		(pin "6"
-			(uuid "d6481472-f7ca-40a9-b068-f79fe69b4822")
-		)
 		(mirror y)
-	)
-	(wire
-		(pts
-			(xy 210.82 64.77)
-			(xy 198.12 64.77)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "e6db97c6-84a1-4049-a114-aa75345c0541")
-	)
-	(label "GND"
-		(at 198.12 64.77 0)
-		(effects
-			(font
-				(size 1 1)
-			)
-			(justify right bottom)
-		)
-		(uuid "ea12ff5e-9c07-4cff-a7f1-526fe5fc784b")
 	)
 	(wire
 		(pts
@@ -2020,7 +2098,7 @@
 		)
 		(uuid "dd74a154-fd57-46d4-bfd6-bbeb9baf2eae")
 	)
-	(label "CC1"
+	(label "VBUS"
 		(at 198.12 67.31 0)
 		(effects
 			(font
@@ -2083,7 +2161,7 @@
 		)
 		(uuid "fccf8a40-c078-408e-9485-ca4d2303c57e")
 	)
-	(label "CC2"
+	(label "GND"
 		(at 198.12 74.93 0)
 		(effects
 			(font
@@ -2092,27 +2170,6 @@
 			(justify right bottom)
 		)
 		(uuid "a02d5c54-6acd-4e50-a1eb-7e6a203c6249")
-	)
-	(wire
-		(pts
-			(xy 210.82 77.47)
-			(xy 198.12 77.47)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "e8091aaf-9433-49f5-93c7-2bb92d6dd1dc")
-	)
-	(label "VBUS"
-		(at 198.12 77.47 0)
-		(effects
-			(font
-				(size 1 1)
-			)
-			(justify right bottom)
-		)
-		(uuid "d9976b35-ab59-4e9f-bc97-1f939db1028d")
 	)
 	(wire
 		(pts
@@ -2823,7 +2880,7 @@
 		)
 		(uuid "d81bf7fe-559c-44b5-ab71-9ec4c97b7af9")
 	)
-	(label "CC1"
+	(label "USB_DM"
 		(at 109.22 96.52 0)
 		(effects
 			(font
@@ -2844,7 +2901,7 @@
 		)
 		(uuid "93f29599-26d5-4f36-9313-7c9111d5569c")
 	)
-	(label "CC2"
+	(label "CC1"
 		(at 119.38 96.52 0)
 		(effects
 			(font
@@ -2865,7 +2922,7 @@
 		)
 		(uuid "7f61bec3-cb14-4244-a6cb-31bc6b1a980c")
 	)
-	(label "USB_DP"
+	(label "CC2"
 		(at 129.54 96.52 0)
 		(effects
 			(font
@@ -2886,7 +2943,7 @@
 		)
 		(uuid "a29d802f-bf23-40b5-954c-37f91af6a0d5")
 	)
-	(label "USB_DM"
+	(label "USB_DP"
 		(at 139.7 96.52 0)
 		(effects
 			(font
@@ -3412,6 +3469,564 @@
 			(uuid "f0adfb6b-16bf-4127-9c61-a11f79c2a74a")
 		)
 	)
+	(symbol
+		(lib_id "Device:R_Small")
+		(at 165.1 104.14 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(uuid "7ad3aa21-6172-4564-a05b-9c631fd0396e")
+		(property "Reference" "R101"
+			(at 167.1 102.87 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "5.1k"
+			(at 167.1 105.41 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" "Resistor_SMD:R_0402_1005Metric"
+			(at 170.18 149.86 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Datasheet" "https://www.digikey.com/en/resources/datasheets/yageo/rc-series-l-suffix-datasheet"
+			(at 170.18 151.13 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Description" "USB-C plug-detect pull-down on CC1, 5.1k, 1%, 0402"
+			(at 170.18 152.4 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Tolerance" "1%"
+			(at 170.18 153.67 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Power" "62.5mW"
+			(at 71.12 45.72 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Voltage" "50V"
+			(at 71.12 45.72 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Technology" "Thick film"
+			(at 71.12 45.72 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "MPN" "RC0402FR-075K1L"
+			(at 0 0 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Manufacturer" "YAGEO"
+			(at 0 0 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(pin "1"
+			(uuid "0f516625-e333-48e0-bfaf-f935c843064f")
+		)
+		(pin "2"
+			(uuid "261d6d72-9085-4be3-b57a-2f47325c68fe")
+		)
+		(instances
+			(project "USB_Baseboard"
+				(path "/10e38f64-4447-47dc-969c-f592cdec8231"
+					(reference "R101")
+					(unit 1)
+				)
+			)
+		)
+		(property "Mouser" "https://www.mouser.de/en/ProductDetail/YAGEO/RC0402FR-075K1L?qs=I1mnnYJTTsxUoNwrUsQExA%3D%3D"
+			(at 165.1 104.14 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price source" "https://www.mouser.de/en/ProductDetail/YAGEO/RC0402FR-075K1L?qs=I1mnnYJTTsxUoNwrUsQExA%3D%3D"
+			(at 165.1 104.14 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price breaks EUR" "1:0.086;10:0.009;100:0.006;1000:0.005;2500:0.003"
+			(at 165.1 104.14 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price checked" "2026-10-02"
+			(at 165.1 104.14 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+	)
+	(symbol
+		(lib_id "power:GND")
+		(at 165.1 109.22 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "7eb654be-da04-4803-ba8f-c5469e30f514")
+		(instances
+			(project "USB_Baseboard"
+				(path "/10e38f64-4447-47dc-969c-f592cdec8231"
+					(reference "#PWR28101")
+					(unit 1)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Datasheet" ""
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Reference" "#PWR28101"
+			(at 167.64 106.68 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "GND"
+			(at 167.64 107.95 0)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(pin "1"
+			(uuid "5f2dee6c-b740-4595-968c-7456e3bd3241")
+		)
+	)
+	(label "CC1"
+		(at 165.1 96.52 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left bottom)
+		)
+		(uuid "17490f4a-8747-4668-b034-c2f0a0bf9a4d")
+	)
+	(wire
+		(pts
+			(xy 165.1 101.6)
+			(xy 165.1 96.52)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "b5464e4c-48ef-4667-b25a-cc822ac53721")
+	)
+	(wire
+		(pts
+			(xy 165.1 106.68)
+			(xy 165.1 109.22)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "fff6dc09-bfec-4b16-875f-0102653c50b7")
+	)
+	(symbol
+		(lib_id "Device:R_Small")
+		(at 177.8 104.14 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(uuid "b2226323-e3ce-44eb-aea6-42e7cc2f10fd")
+		(property "Reference" "R102"
+			(at 179.8 102.87 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "5.1k"
+			(at 179.8 105.41 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" "Resistor_SMD:R_0402_1005Metric"
+			(at 182.88 149.86 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Datasheet" "https://www.digikey.com/en/resources/datasheets/yageo/rc-series-l-suffix-datasheet"
+			(at 182.88 151.13 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Description" "USB-C plug-detect pull-down on CC2, 5.1k, 1%, 0402"
+			(at 182.88 152.4 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Tolerance" "1%"
+			(at 182.88 153.67 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Power" "62.5mW"
+			(at 83.82 45.72 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Voltage" "50V"
+			(at 83.82 45.72 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Technology" "Thick film"
+			(at 83.82 45.72 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "MPN" "RC0402FR-075K1L"
+			(at 0 0 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Manufacturer" "YAGEO"
+			(at 0 0 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(pin "1"
+			(uuid "06e90acc-9057-468c-8d8d-d42a8c17cffe")
+		)
+		(pin "2"
+			(uuid "cac2ae76-cc0c-4873-9caf-82ebebc37fb0")
+		)
+		(instances
+			(project "USB_Baseboard"
+				(path "/10e38f64-4447-47dc-969c-f592cdec8231"
+					(reference "R102")
+					(unit 1)
+				)
+			)
+		)
+		(property "Mouser" "https://www.mouser.de/en/ProductDetail/YAGEO/RC0402FR-075K1L?qs=I1mnnYJTTsxUoNwrUsQExA%3D%3D"
+			(at 177.8 104.14 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price source" "https://www.mouser.de/en/ProductDetail/YAGEO/RC0402FR-075K1L?qs=I1mnnYJTTsxUoNwrUsQExA%3D%3D"
+			(at 177.8 104.14 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price breaks EUR" "1:0.086;10:0.009;100:0.006;1000:0.005;2500:0.003"
+			(at 177.8 104.14 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price checked" "2026-10-02"
+			(at 177.8 104.14 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+	)
+	(symbol
+		(lib_id "power:GND")
+		(at 177.8 109.22 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "05a79496-7843-4760-b300-eaab66b8b0ce")
+		(instances
+			(project "USB_Baseboard"
+				(path "/10e38f64-4447-47dc-969c-f592cdec8231"
+					(reference "#PWR28102")
+					(unit 1)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Datasheet" ""
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Reference" "#PWR28102"
+			(at 180.34 106.68 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "GND"
+			(at 180.34 107.95 0)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(pin "1"
+			(uuid "f820b3a9-527b-49a8-9f37-f9023a110738")
+		)
+	)
+	(label "CC2"
+		(at 177.8 96.52 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left bottom)
+		)
+		(uuid "ca7781d2-271b-4d5f-9fa5-e10dced01b0e")
+	)
+	(wire
+		(pts
+			(xy 177.8 101.6)
+			(xy 177.8 96.52)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "82c0bca9-e77b-472f-9904-6c00aa41c141")
+	)
+	(wire
+		(pts
+			(xy 177.8 106.68)
+			(xy 177.8 109.22)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "8079fc2d-97dc-4d21-928c-2d5bd7f7eef1")
+	)
 	(text "USB-C / ESD PROTECTION / SOLDERED FLEX"
 		(at 30.48 25.4 0)
 		(effects
@@ -3422,7 +4037,7 @@
 		)
 		(uuid "64bf0e4d-d8b6-4975-bcaf-4f9723e593a4")
 	)
-	(text "Route D+/D- and CC through the U8 clamp nodes at J3. Keep ground returns short.\nJoin duplicate D+/D- pins at J3. Bond all shell tabs to GND.\nThe main-board nPM1300 supplies the CC pull-downs."
+	(text "Route D+/D- and CC through the U8 clamp nodes at J3. Keep ground returns short.\nJoin duplicate D+/D- pins at J3. Bond all shell tabs to GND.\nR101 and R102 are the CC pull-downs. CC1 and CC2 end on this board."
 		(at 30.48 137.16 0)
 		(effects
 			(font
@@ -3432,7 +4047,7 @@
 		)
 		(uuid "41744382-dcab-4d45-a6ce-aec59a75bf3f")
 	)
-	(text "J1 is a six-pad solder overlap. The flex carries no protection components.\nRigid board: 1.20mm. Main-board USB input setting: 1.2A maximum."
+	(text "J1 is a four-pad solder overlap: VBUS, D+, D-, GND. The flex carries no components.\nRigid board: 1.20mm. Charging: 0.5A maximum. The nPM1300 starts at 100mA; 500mA needs firmware that raises the input limit after USB configuration."
 		(at 30.48 152.4 0)
 		(effects
 			(font

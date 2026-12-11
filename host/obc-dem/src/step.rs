@@ -56,13 +56,10 @@ pub fn terrain(request: &Request) -> Result<(), String> {
     let width = obc_elevation::grid::id_width(cell_log2);
     let (mut empty, mut used) = (Vec::new(), BTreeSet::new());
     for (ci, cj) in cells {
-        let (block, lift) = published_cell(&mosaic, ci, cj, posting_log2, cell_log2, reference.as_ref())?;
+        let (cell, lift) = published_cell(&mosaic, ci, cj, posting_log2, cell_log2, reference.as_ref())?;
         used.extend(lift.map.iter().flat_map(|map| map.sources().iter().cloned()));
-        match block {
-            Some(block) => {
-                let path = dir.join(format!("{ci:0width$}/{cj:0width$}.obcd"));
-                write_cell_file(&path, posting_log2, cell_log2, ci, cj, &block)?;
-            }
+        match cell {
+            Some(cell) => write_cell_file(&dir.join(format!("{ci:0width$}/{cj:0width$}.obcd")), &cell.encode())?,
             None => empty.push(format!("{cell_log2}/{ci:0width$}/{cj:0width$}")),
         }
     }
