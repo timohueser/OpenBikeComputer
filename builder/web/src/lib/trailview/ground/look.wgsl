@@ -34,11 +34,11 @@ const OPEN_LOW: f32 = 0.15;
 const OPEN_SPAN: f32 = 1.225;
 
 // A node coarser than level 16 that its distance keeps from splitting (terrain.ts) draws without the
-// road paint, the blades and the bushes' dots: the compiler drops them, and with them the registers
+// road paint, the finest grain and the bushes' dots: the compiler drops them, and with them the registers
 // that they take from every pixel. Such a node lies at least the least range of the tier from the
 // eye (`lod` of budget.ts): 4.6 nodes of level 16 on the desktop. At 71° N on a canvas 2880 pixels
 // tall, an output pixel there spans 0.37 m or more at the screen's centre, and 0.22 m at a corner of a
-// 16:9 frame. That is past the fade of the blades (0.18 m). The dots of a patch fade at 0.1 × size_m:
+// 16:9 frame. That is past the fade of the grain (0.12 m). The dots of a patch fade at 0.1 × size_m:
 // the 3 m that rules.py allows fade before such a node up to 64° N. The phone's 3.7 nodes keep both:
 // its largest frame, an iPad of 2752 pixels in portrait (3:4), gives about 0.22 m at a corner.
 // Blotches do not fade: rules.py keeps them two such pixels across.
@@ -124,7 +124,7 @@ struct Ground {
     patches: vec2f,
     green: f32,
     // The slope (normal z) below which the ground is bare rock; land that no quarter sees green; the
-    // sward's share where it grows blades; the rock's banded share.
+    // sward's share; the rock's banded share.
     bare_from: f32,
     barren: f32,
     blades: f32,
@@ -661,20 +661,6 @@ fn row_integral(x: f32, share: f32) -> f32 {
     return floor(x) * share + clamp(fract(x) - 0.5 + 0.5 * share, 0.0, share);
 }
 
-// Blades of grass: BLADE_WIDTH wide and BLADE_LENGTH long in metres.
-const BLADE_WIDTH: f32 = 0.025;
-const BLADE_LENGTH: f32 = 0.3;
-
-// Rows of blades along the direction `angle`, fixed to the ground; each blade tapers to a lighter tip.
-fn blade_rows(world: vec2f, angle: f32) -> f32 {
-    let d = vec2f(cos(angle), sin(angle));
-    let across = dot(world, vec2f(-d.y, d.x)) / BLADE_WIDTH;
-    let row = floor(across);
-    let along = dot(world, d) / BLADE_LENGTH + hash(vec2f(row, 3.0));
-    let shape = 1.0 - smoothstep(0.35 - 0.3 * fract(along), 0.5 - 0.3 * fract(along), abs(fract(across) - 0.5));
-    return mix(-0.25, hash(vec2f(row, floor(along))) - 0.5 + 0.5 * (fract(along) - 0.5), shape);
-}
-
 // Value noise and its slope along x and y, per unit of q.
 fn noised(q: vec2f) -> vec3f {
     let i = floor(q);
@@ -829,6 +815,24 @@ fn rock_fixed(s: vec2f, altitude: f32, d: mat2x3f, n: vec3f, habit: u32) -> Rock
     return out;
 }
 
+// The sward: the layer of the rock picture that holds blades of grass in tufts (picture-make.wgsl), at one fixed span of
+// the world, in the plane of the map. The span is one thing in the world, so a blade stays where it is as the eye moves,
+// and the picture's own smaller levels fade it once a pixel spans it: no distance from the eye is read.
+//
+// The units of the span as a power of two: 2^6 units are 1.6 m at 47° N, with blades 1 to 2 cm wide and 2.5 cm apart in
+// tufts of 11 cm.
+const SWARD_SPAN: u32 = 6u;
+
+// The sward at the point `u` in units: x its hollow about 0, y its tone about 0. `pixel` is the longer side of a render
+// pixel in units. The level is half a level finer than that side: a read without anisotropy. The picture's largest
+// level is not read: its bytes cost every pixel at the feet time, and the next level still holds a blade in two texels.
+fn sward_at(u: vec2f, pixel: f32) -> vec2f {
+    let side = f32(1u << SWARD_SPAN);
+    let q = (vec2f(surface.anchor & vec2i((1 << SWARD_SPAN) - 1)) + u) / side;
+    let t = textureSampleLevel(rock_picture, rock_sampler, q, SWARD_LAYER, max(log2(pixel * 512.0 / side) - 0.5, 1.0));
+    return vec2f(t.z / SWARD_MEAN.x - 1.0, t.w - SWARD_MEAN.y);
+}
+
 // The colour of the ground at a point: `s` in LOD space, `relative` in render space about the eye,
 // `altitude` above sea level, on a node of `level`, in linear light with the haze, at the screen's `pixel`.
 // The sizes of a pixel are those of an output pixel, so the detail follows the canvas at any render scale.
@@ -918,21 +922,15 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     // Ground that is all wall shows none of its own detail: the wall's face takes its place below. A painted wall's
     // crags hold turf, which is the ground's.
     if (walled < 1.0 || paint > 0.0) {
-        // The ground is mottled at every scale a pixel can show: patches tens of metres across, tussocks
-        // and bare patches, and near the eye the sward's blades. Each scale fades to its mean once a pixel spans it.
-        // The share of the sward in tussocks and low shrubs that its material gives. Within about 50 m the
-        // plant models stand instead.
-        var clumped = 0.0;
-        if (g.blades > 0.0 && r > 25.0 && road.cover < 1.0) {
-            clumped = traits.y * g.blades * (1.0 - road.cover) * smoothstep(25.0, 50.0, r);
-        }
+        // The ground is mottled at every scale a pixel can show: soft patches tens of metres across down to under a
+        // metre. Each scale fades to its mean once a pixel spans it.
         var n15 = 0.5;
         var n25 = 0.5;
         var n08 = 0.5;
         if (footprint < 16.0) {
             n15 = noise(world / 15.0);
         }
-        if (footprint < select(2.0, 6.0, clumped > 0.0)) {
+        if (footprint < 2.0) {
             n25 = noise(world / 2.5);
         }
         if (footprint < 2.0) {
@@ -951,62 +949,13 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
             }
             albedo *= 1.0 + stony * grain;
         }
-        // Tussocks and low shrubs, more in some stretches about 60 m across than in others: tufts about 1 m,
-        // shrubs about 3 m and thickets about 15 m across on the mottle's highs, and bushes 1 to 5 m long,
-        // each darker and more olive than the sward. Each fades to its mean once a pixel spans it. The ground
-        // between them is lighter, so the sward keeps its mean colour.
-        if (clumped > 0.0) {
-            clumped = min(clumped * (0.5 + noise(world / 60.0 + 23.0)), 0.75);
-            // Value noise lies above this on about `clumped` of the ground.
-            let above = 0.5 + (0.5 - clumped) / 1.65;
-            let tuft = mix(smoothstep(above, above + 0.06, n08), clumped, smoothstep(0.3, 1.0, footprint));
-            let shrub = mix(smoothstep(above + 0.04, above + 0.1, n25), 0.85 * clumped, smoothstep(1.5, 6.0, footprint));
-            let thicket = mix(smoothstep(above + 0.08, above + 0.14, n15), 0.7 * clumped, smoothstep(4.0, 16.0, footprint));
-            // A bush covers 0.1 of its cell on average, and stands in about 0.6 × clumped of the cells.
-            let area = 0.06 * clumped;
-            var bush = area;
-            if (DETAIL && footprint < 2.5) {
-                // At most one bush in each 8 m cell, its middle inside its cell, so no neighbour is read. The
-                // cells are turned and warped by the mottle's noise, so the bushes lie off any grid with ragged
-                // outlines; the 15 m noise gathers them in groups. A bush is longer along the contour.
-                let turn = mat2x2f(0.8, 0.6, -0.6, 0.8);
-                let q = turn * world + 6.0 * (n15 - 0.5) * vec2f(1.0, 0.6) + 3.0 * (n25 - 0.5) * vec2f(-0.5, 1.0);
-                let cell = floor(q / 8.0);
-                let h = hash(cell + 41.0);
-                let fade = smoothstep(0.5, 2.5, footprint);
-                bush = area * fade;
-                if (fract(h * 3.71) < 1.2 * clumped * smoothstep(0.35, 0.65, n15)) {
-                    let d = q - (cell + 0.3 + 0.4 * fract(h * vec2f(7.13, 13.7))) * 8.0;
-                    let size = fract(h * 31.3);
-                    let radius = (0.5 + 1.9 * size * size) * (0.75 + 0.5 * n08);
-                    let along = normalize(turn * vec2f(-n.y, n.x) * 3.0 + fract(h * vec2f(5.17, 2.93)) - 0.5);
-                    let dist = length(vec2f(dot(d, along) / (1.0 + 0.6 * fract(h * 11.3)), dot(d, vec2f(-along.y, along.x))));
-                    bush = mix((0.75 + 0.5 * fract(h * 17.9)) * (1.0 - smoothstep(radius - 0.3, radius + 0.3, dist)), area, fade);
-                }
-            }
-            let dark = min(0.45 * tuft + 0.45 * shrub + 0.35 * thicket, 0.85);
-            albedo *= mix(vec3f(1.0), vec3f(0.42, 0.5, 0.35), dark) * mix(1.0, 0.45, bush) / ((1.0 - 0.56 * clumped) * (1.0 - 0.55 * area));
-        }
-        // Blades: rows of strokes fixed to the ground, so they stay in place when the eye moves. A pixel
-        // takes the rows of the one or two of 32 directions nearest its line from the eye, so a blade
-        // stands upright on the screen. Only near the eye, on ground it looks along: a bank that faces it
-        // would stretch them tall.
-        if (DETAIL && r < 45.0) {
-            let blades = (1.0 - smoothstep(0.4, 0.8, lateral / BLADE_WIDTH)) * (1.0 - smoothstep(0.25, 0.6, footprint / BLADE_LENGTH))
-                * (1.0 - smoothstep(25.0, 45.0, r)) * (1.0 - smoothstep(0.45, 0.75, dot(n, normalize(-relative)))) * g.blades;
-            if (blades > 0.0) {
-                let sector = atan2(relative.y, relative.x) / 6.2831853 * 32.0;
-                let first = floor(sector);
-                let w = smoothstep(0.35, 0.65, sector - first);
-                var blade = 0.0;
-                if (w < 1.0) {
-                    blade = blade_rows(world, first * 6.2831853 / 32.0);
-                }
-                if (w > 0.0) {
-                    blade = mix(blade, blade_rows(world, (first + 1.0) * 6.2831853 / 32.0), w);
-                }
-                albedo *= 1.0 + 0.3 * blade * blades;
-            }
+        // The sward (sward_at): a blade's tip is lighter and drier than its root, and the gaps between blades are dark.
+        // Ground with more of its sward in tussocks and low shrubs (the material's clumps) has stronger tufts, and the
+        // mottle makes one stretch tuftier than the next, so the span's repeat does not show.
+        let turf = g.blades * (1.0 - road.cover);
+        if (turf > 0.0) {
+            let sward = turf * mix(0.9, 1.5, traits.y) * (0.5 + n25) * sward_at(units_of(s), footprint / (scale * surface.unit));
+            albedo *= (1.0 + sward.y * vec3f(0.42, 0.36, 0.18)) * (1.0 + 0.25 * sward.x);
         }
         // The materials planted in rows paint the rows of their fields (fields.wgsl), where a pixel can show
         // them: darker where the plants stand than in the alleys, so the ground keeps its mean.

@@ -219,11 +219,60 @@ fn rock_surface(at: vec2i, habit: u32) -> vec2f {
     return vec2f(h, tone);
 }
 
+// The sward, in the layer SWARD, as the ground lies: blades of grass, thin strokes that taper to a point, combed one way
+// that turns a little from place to place, each with a tone of its own and lightest at its tip; and the soft mounds of
+// the tufts that the blades stand in, a few blades across. sward_at of ground/look.wgsl reads it.
+const SWARD: u32 = 7u;
+// The blades and the tufts along the picture each way.
+const BLADES: i32 = 64;
+const TUFTS: i32 = 14;
+
+fn sward_surface(at: vec2i) -> vec2f {
+    let count = vec2i(BLADES);
+    let size = f32(SIDE) / f32(BLADES);
+    let p = vec2f(at) + 5.0 * (vec2f(smooth_at(at, 9, 201u), smooth_at(at, 9, 202u)) - 0.5);
+    let g = p / size;
+    let base = vec2i(floor(g));
+    let comb = 0.9 + 1.8 * (smooth_at(at, 3, 203u) - 0.5) + 0.8 * (smooth_at(at, 13, 204u) - 0.5);
+    var h = 0.0;
+    var tone = 0.22;
+    for (var k = 0; k < 49; k++) {
+        let c = base + vec2i(k % 7, k / 7) - 3;
+        let w = wrapped(c, count);
+        let v = g - (vec2f(c) + vec2f(hashed(w, 205u), hashed(w, 206u)));
+        let angle = comb + 1.2 * (hashed(w, 207u) - 0.5);
+        let way = vec2f(cos(angle), sin(angle));
+        // Half the blade's length and its greatest half width, in cells.
+        let long = 1.0 + 0.9 * hashed(w, 208u);
+        let wide = 0.2 + 0.14 * hashed(w, 209u);
+        // 0 at the root, 1 at the tip.
+        let t = (dot(v, way) / long) * 0.5 + 0.5;
+        if (t <= 0.0 || t >= 1.0) {
+            continue;
+        }
+        // A blade: widest a fifth of the way up, a point at its tip.
+        let half = wide * min(t / 0.2, (1.0 - t) / 0.8 + 0.08);
+        let across = abs(dot(v, vec2f(-way.y, way.x))) / max(half, 1e-3);
+        if (across >= 1.0) {
+            continue;
+        }
+        let stand = (0.4 + 0.6 * hashed(w, 210u)) * (0.3 + 0.7 * t);
+        if (stand > h) {
+            h = stand;
+            tone = 0.5 + 0.5 * (hashed(w, 211u) - 0.5) + 0.25 * (t - 0.5);
+        }
+    }
+    let tuft = 0.65 * smooth_at(at, TUFTS, 212u) + 0.35 * smooth_at(at, 2 * TUFTS + 3, 213u) - 0.5;
+    return vec2f(2.5 * h + 5.0 * tuft, tone + 0.45 * tuft + 0.2 * (smooth_at(at, 4, 214u) - 0.5));
+}
+
 @compute @workgroup_size(8, 8, 1)
 fn make_surface(@builtin(global_invocation_id) id: vec3u) {
     var made = vec2f(0.0);
     if (id.z == 0u) {
         made = flat_surface(vec2i(id.xy));
+    } else if (id.z == SWARD) {
+        made = sward_surface(vec2i(id.xy));
     } else {
         made = rock_surface(vec2i(id.xy), id.z - 1u);
     }
