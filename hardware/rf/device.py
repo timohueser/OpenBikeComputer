@@ -50,9 +50,13 @@ OPTIONS = {
     # wires, as drawn; loose: not at all; port: a second port, so that any link comes by
     # calculation (`gnss_copper.py --usb-link`).
     "link": ("coils", ("metal", "coils", "loose", "port")),
-    # The flex from the USB board to J3. on: lying on the battery; spaced: half a millimetre over
-    # the battery's foil, in air; off: left out, the USB board hangs free.
+    # The flex from the USB board to J3. on: lying on the battery; spaced: on a foam spacer of
+    # SPACER mm over the battery's foil, taken as air; off: left out, the USB board hangs free.
     "flex": ("on", ("off", "spaced", "on")),
+    # Its way from the USB board onto the battery. drawn: as the assembly draws it, under the
+    # GNSS antenna's legs; left: from the USB board's left end straight north, left of the
+    # antenna's ground leg and under the board's corner ground, then west to the fold.
+    "path": ("drawn", ("drawn", "left")),
     # A USB cable in the socket: a wire on its shell, straight out of the USB end and through
     # the edge of the model, as a long cable whose far end returns nothing.
     "cable": ("off", ("off", "on")),
@@ -130,6 +134,7 @@ FLEX_HALF = 1.75
 RISE_Y = -22.8
 FOLD_X = -16.78
 FLEX_Y = -17.9                  # the run over the battery and the tail in J3
+LEFT_X = -14.8                  # the left path's north run: its edge a cell clear of the battery's wire at x -12.5
 J3_BODY = (-14.35, -20.4, -6.39, -10.55, -15.4, BACK)      # plastic, LCP
 LCP = (3.5, 0.003)
 # J3's contacts between the flex's tail and the board: where the coils join the flex to the board.
@@ -139,6 +144,7 @@ LINK = (-11.85, -19.4, -11.35, -16.4)
 # pouch's foil. The grid cannot hold that gap: the flex lies a cell higher, over a filler of the
 # same capacitance.
 ON_BATTERY = 0.12
+SPACER = 1.0
 CELL = 0.5                      # the thinnest cell between the device's lines
 # The chosen parts (Coilcraft 0603DC-47N twice, Wuerth 744233900) side by side, as one resistor,
 # coil and capacitor fitted over 1.1 to 1.7 GHz; at 2.4 GHz the fit is about 10 % off.
@@ -214,10 +220,13 @@ def _arc(cx, cy, r, a0, a1, n):
     return list(zip(cx + r * np.cos(a), cy + r * np.sin(a)))
 
 
-def _flex_outline():
+def _flex_outline(path):
     """The flex's outline in the plane, from the USB board's lands to the fold."""
-    line = np.array([(-12.0, -29.0), *_arc(-10.4, -25.8, 1.6, 180, 135, 4),
-                     *_arc(-9.41, FLEX_Y - 2.0, 2.0, -45, 90, 10), (FOLD_X, FLEX_Y)])
+    if path == "drawn":
+        line = [(-12.0, -29.0), *_arc(-10.4, -25.8, 1.6, 180, 135, 4), *_arc(-9.41, FLEX_Y - 2.0, 2.0, -45, 90, 10)]
+    else:
+        line = [(LEFT_X, -29.0), *_arc(LEFT_X - 1.9, FLEX_Y - 1.9, 1.9, 0, 90, 8)]
+    line = np.array([*line, (FOLD_X, FLEX_Y)])
     d = np.gradient(line, axis=0)
     side = np.c_[-d[:, 1], d[:, 0]] * FLEX_HALF / np.hypot(d[:, 0], d[:, 1])[:, None]
     return np.r_[line + side, (line - side)[::-1]]
@@ -246,12 +255,17 @@ def add(csx, chosen, f_ref, back, front):
     usb_top = bodies["usb_board_bare"]["max"][2] - 0.02
     pouch_top = bodies["battery_cell_pouch_body"]["max"][2] - 0.02
     on_battery = pouch_top + CELL
-    outline = _flex_outline()
+    level = on_battery if chosen["flex"] == "on" else pouch_top + SPACER
+    rises = {}
+    for path in OPTIONS["path"][1]:
+        low = _clip(_flex_outline(path), RISE_Y, False)
+        rises[path] = low[np.isclose(low[:, 1], RISE_Y), 0]
+    outline = _flex_outline(chosen["path"])
     low, high = _clip(outline, RISE_Y, False), _clip(outline, RISE_Y, True)
-    rise = low[np.isclose(low[:, 1], RISE_Y), 0]
+    rise = rises[chosen["path"]]
     across = (FLEX_Y - FLEX_HALF, FLEX_Y + FLEX_HALF)
-    flex = [(rise.min(), RISE_Y, usb_top, rise.max(), RISE_Y, on_battery),
-            (FOLD_X, across[0], on_battery, FOLD_X, across[1], UNDER),
+    flex = [(rise.min(), RISE_Y, usb_top, rise.max(), RISE_Y, level),
+            (FOLD_X, across[0], level, FOLD_X, across[1], UNDER),
             (FOLD_X, across[0], UNDER, LINK[2], across[1], UNDER)]
     link = (LINK[0], LINK[1], UNDER, LINK[2], LINK[3], BACK)
 
@@ -271,6 +285,8 @@ def add(csx, chosen, f_ref, back, front):
         lines[0] += [x0, x1]
         lines[1] += [y0, y1]
         lines[2] += [z for z in (z0, z1) if z not in (BACK, FRONT)]
+    for rise in rises.values():         # every path's lines, so that the paths share one grid
+        lines[0] += [rise.min(), rise.max()]
     for x0, y0, x1, y1 in LAYER.values():
         lines[0] += [x0, x1]
         lines[1] += [y0, y1]
@@ -327,7 +343,7 @@ def add(csx, chosen, f_ref, back, front):
     if chosen["usb"] != "off" and chosen["flex"] != "off":
         _boxes(metal, flex, back, front, METAL_OVER)
         metal.AddPolygon(low.T, "z", usb_top, priority=METAL_OVER)
-        metal.AddPolygon(high.T, "z", on_battery, priority=METAL_OVER)
+        metal.AddPolygon(high.T, "z", level, priority=METAL_OVER)
         if chosen["link"] == "metal":
             _boxes(metal, [link], back, front, METAL_OVER)
         elif chosen["link"] == "coils":
@@ -362,8 +378,8 @@ def add(csx, chosen, f_ref, back, front):
         lines[2] += [z0, z1]
 
     # Lines closer than a cell would only make small cells away from the antenna. The flex's
-    # levels stay where they are.
-    fixed = [[], [], [usb_top, pouch_top, on_battery, UNDER]]
+    # levels stay where they are, and so does the battery's wire half a millimetre over the spacer.
+    fixed = [[], [], [usb_top, pouch_top, on_battery, pouch_top + SPACER, BATTERY_LEADS[1][2], UNDER]]
     thinned = []
     for axis, keep_here in zip(lines, fixed):
         keep = []

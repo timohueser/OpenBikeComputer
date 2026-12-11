@@ -116,8 +116,10 @@ says how the USB board's flex joins the main board at J3: through the coils and 
 long layout needs, by plain wires as drawn, not at all, or through a second port, so that
 `--usb-link` tries any wires by calculation. `cable=on` plugs a long USB cable into the socket. The
 flex lies on the battery a tenth of a millimetre over its foil; the grid holds it a cell higher,
-over a filler of the same capacitance. `flex=spaced` holds it there in air, `flex=off` leaves it
-out. Until the export is on `develop`, unpack it from its branch:
+over a filler of the same capacitance. `flex=spaced` holds it a millimetre over the foil on a
+foam spacer, `flex=off` leaves it out, and `path=left` takes it from the USB board's left end
+north, left of the antenna's ground leg. Until the export is on `develop`, unpack it from its
+branch:
 
 ```sh
 git archive origin/hardware/enclosure-export hardware/enclosure/export | tar -x -C target/enclosure
