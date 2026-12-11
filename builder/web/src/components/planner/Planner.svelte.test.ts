@@ -784,18 +784,18 @@ describe('save', () => {
         expect(saveKey()).toEqual(['Save', 'false']);
     });
 
-    it('lists "Save a copy…", "Discard changes" and "Compare routes…" in the "More" menu', async () => {
-        const compare = vi.fn();
-        bar({ stored: true, canSave: false, more: [{ label: 'Save a copy…', run: vi.fn() },
-            { label: 'Discard changes', disabled: true, run: vi.fn() }, { label: 'Compare routes…', run: compare }] });
+    it('lists "Save a copy…" and "Discard changes" in the "More" menu', async () => {
+        const copy = vi.fn();
+        bar({ stored: true, canSave: false, more: [{ label: 'Save a copy…', run: copy },
+            { label: 'Discard changes', disabled: true, run: vi.fn() }] });
         await tick();
         button('More').click();
         await tick();
         expect([...document.querySelectorAll('menu button')].map(item => [item.textContent?.trim(), (item as HTMLButtonElement).disabled]))
-            .toEqual([['Save a copy…', false], ['Discard changes', true], ['Compare routes…', false]]);
-        button('Compare routes…').click();
+            .toEqual([['Save a copy…', false], ['Discard changes', true]]);
+        button('Save a copy…').click();
         await tick();
-        expect([compare.mock.calls.length, document.querySelector('menu')]).toEqual([1, null]);
+        expect([copy.mock.calls.length, document.querySelector('menu')]).toEqual([1, null]);
     });
 
     /** The name field and the buttons of the save window for `trip`. */

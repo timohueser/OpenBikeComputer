@@ -37,12 +37,9 @@
         routing = false, draw = false,
         showRoute = true, hoverProgress = null, center = [8.8, 48.65], zoom = 7,
         placeKinds = [], highlightedKind = null, mapOverlays = { network: 'none', access: false }, accessMode = 'cycling', routingPackage, dataLayer, bottomInset = 0, bottomKept = 0,
-        lines = [], onPick = null, part = null, week = null, lit = null, towns = [], litStop = null,
+        onPick = null, part = null, week = null, lit = null, towns = [], litStop = null,
         onStopHover, onStopOpen, onEmptyClick, onPointSelect, onPointHover, onPointMove, onPointPreview, onDayEndDrag, onLegClick, onInsert, onDrawn, onPlaceClick, onBounds, onRiderMove, onMoveStart, onZoom, onRouteHover, onDayClick, popup,
     }: {
-        /** Lines that take no edits, such as the days of two saved routes, each in its colour and width; a later line
-         * draws on top. */
-        lines?: { coordinates: Coordinate[]; color: string; width: number }[];
         /**
          * While set, a click on the map or a pin goes to it alone, with the coordinate and its viewport point: no place,
          * line, overlay or route takes the click. Enter on the focused map gives it the map's centre.
@@ -349,10 +346,6 @@
         frame(began);
     }
 
-    function linesData() {
-        return lineData(lines.map(({ coordinates, color, width }, order) => ({ ...lineFeature(coordinates), properties: { color, width, order } })));
-    }
-
     function highlightData() {
         return lineData(highlightedLines.filter(line => line.length >= 2).map(line => lineFeature(line)));
     }
@@ -450,10 +443,6 @@
         map.addLayer({ id: "trip-line", type: "line", source: "trip", filter: ["!=", ["get", "leg"], "gap"], layout: round, paint: { "line-color": look(["get", "color"], dark ? "#6f6a55" : "#a9a593"), "line-width": look(4, 2.5, 6) } }, labels);
         map.addSource("trip-rest", { type: "geojson", data: restData() });
         map.addLayer({ id: "trip-rest", type: "line", source: "trip-rest", layout: round, paint: { "line-color": casing, "line-width": 5, "line-opacity": .65 } }, labels);
-        map.addSource("lines", { type: "geojson", data: linesData() });
-        const sorted: maplibregl.LineLayerSpecification["layout"] = { ...round, "line-sort-key": ["get", "order"] };
-        map.addLayer({ id: "lines-casing", type: "line", source: "lines", layout: sorted, paint: { "line-color": casing, "line-width": ["+", ["get", "width"], 3] } }, labels);
-        map.addLayer({ id: "lines", type: "line", source: "lines", layout: sorted, paint: { "line-color": ["get", "color"], "line-width": ["get", "width"] } }, labels);
         map.addSource("planner-sketch", { type: "geojson", data: lineData([]) });
         map.addLayer({ id: "planner-sketch", type: "line", source: "planner-sketch", layout: round, paint: { "line-color": dark ? "#f175c5" : "#cc2a93", "line-width": 3, "line-dasharray": [1.5, 1.5] } }, labels);
         syncRouteVisibility();
@@ -787,7 +776,6 @@
     $effect(() => { contours; if (ready) syncTerrain(); });
     $effect(() => { const options = { ...mapOverlays }; const mode = accessMode; if (ready) { overlaySelection = null; overOverlay = false; overlayLayer?.set(options, mode); } });
     $effect(() => { void showRoute; if (ready) syncRouteVisibility(); });
-    $effect(() => { void lines; if (ready) (map?.getSource("lines") as GeoJSONSource | undefined)?.setData(linesData()); });
     function syncDataLayer() {
         if (!map || !dataLayer) return;
         const { layers, shown, date } = dataLayer;

@@ -14,7 +14,6 @@
     import TripStrip from './TripStrip.svelte';
     import TripRow from './TripRow.svelte';
     import RouteList from './RouteList.svelte';
-    import CompareScreen from './CompareScreen.svelte';
     import QueryResults from './QueryResults.svelte';
     import MapCallout, { type CalloutKind, type EditableKind } from './MapCallout.svelte';
     import MapSettings from './MapSettings.svelte';
@@ -120,9 +119,6 @@
     const routingMessage = $derived(session.dragging ? session.previewStatus : currentRoute
         ? [currentRoute.unroutedKm && `${distance(currentRoute.unroutedKm)} manual / access unverified`, currentRoute.unknownElevationKm && 'elevation incomplete'].filter(Boolean).join(' · ')
         : '');
-    // The compare screen of saved routes replaces the trip bar and the planner below it.
-    let comparing = $state(false);
-
     let searching = $state(false);
     let night = $state(1);
     let expandedDay = $state<number | null>(null);
@@ -1168,29 +1164,13 @@
         });
     }
 
-    async function compare() {
-        if (!await session.listPlans()) {
-            notice = session.libraryError;
-            return;
-        }
-        clearSelection();
-        exitSearch();
-        comparing = true;
-    }
-
-    /** Back in the planner, the menu button that opened the compare screen takes the focus. */
-    async function endCompare() {
-        comparing = false;
-        await focusMore();
-    }
-
     async function focusMore() {
         await tick();
         document.querySelector<HTMLElement>('.trip-bar .menu > button')?.focus();
     }
 
     function keyboard(event: KeyboardEvent) {
-        if (!active || comparing || asking || (event.target as HTMLElement)?.closest('input, select, textarea')) return;
+        if (!active || asking || (event.target as HTMLElement)?.closest('input, select, textarea')) return;
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
             event.preventDefault();
             if (event.shiftKey) redo();
@@ -1237,11 +1217,6 @@
 <svelte:window onkeydown={keyboard} bind:innerHeight={viewportHeight} bind:innerWidth={viewportWidth} />
 
 <div class="planner-shell" style:--side-width={`${Math.min(sideWidth, maxSide)}px`}>
-    {#if comparing}
-    <CompareScreen routes={session.plans.filter(plan => endpointsChosen(plan.trip))} first={session.stored ? session.plan.id : undefined} changed={session.changed}
-        lines={session.foundLines} {theme} onBack={endCompare} onOpen={async id => { comparing = false; await openPlan(id); await endCompare(); }}
-        onFindLines={(trips, retry) => session.findLines(trips, retry)} />
-    {:else}
     {#key planId}
     <TripBar
         {trip} name={session.plan.name} stored={session.stored} canSave={session.canSave} ready={session.ready && !session.busy} busy={calculating}
@@ -1251,7 +1226,6 @@
             { label: 'Open route…', run: openLibrary },
             { label: 'Save a copy…', rule: true, disabled: !trip.points.length, run: saveCopy },
             { label: 'Discard changes', disabled: !session.changed, run: discard },
-            { label: 'Compare routes…', rule: true, run: compare },
         ]}
     />
     {/key}
@@ -1438,7 +1412,6 @@
             {/if}
         </section>
     </main>
-    {/if}
     {#if asking}
         <SaveWindow mode={asking.mode} name={session.plan.name} stored={session.stored} {trip} onAnswer={answer => { asking?.answer(answer); asking = null; }} />
     {/if}
