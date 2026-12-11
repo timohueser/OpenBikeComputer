@@ -3,15 +3,16 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Pointer } from '../../lib/trailview/frame/controls';
 import { defaultView } from '../../lib/trailview/view';
-import TrailViewWindow from './TrailViewWindow.svelte';
+import TrailViewWindow, { caught } from './TrailViewWindow.svelte';
 
 const engine = {
     view: defaultView([8.3, 47, 8.31, 47.01]), attribution: [] as string[],
     showRoutes: vi.fn(), boldRoute: vi.fn(), routeAt: vi.fn(), destroy: vi.fn(),
 };
 let pointer: Pointer = {};
-// Whether the view stays unsettled until the window closes.
+// Whether the view stays unsettled until the window closes or `settle` runs.
 let waiting = false;
+let settle: (() => void) | undefined;
 vi.mock('../../lib/planner/trailview', async original => ({
     ...await original<typeof import('../../lib/planner/trailview')>(),
     loadTrailView: async () => ({
@@ -20,7 +21,10 @@ vi.mock('../../lib/planner/trailview', async original => ({
             return engine;
         },
         viewSettled: (_engine: unknown, signal: AbortSignal) => waiting
-            ? new Promise(resolve => signal.addEventListener('abort', () => resolve(false)))
+            ? new Promise(resolve => {
+                signal.addEventListener('abort', () => resolve(false));
+                settle = () => resolve(true);
+            })
             : Promise.resolve(true),
     }),
 }));
@@ -86,4 +90,34 @@ it('stops the needle when the window closes while the view loads', async () => {
     expect(spin!.cancel).toHaveBeenCalled();
     animate.mockRestore();
     waiting = false;
+});
+
+it('takes the cover away when the rider asks for less motion while the view loads', async () => {
+    waiting = true;
+    settle = undefined;
+    let reduced = false;
+    const media = vi.spyOn(window, 'matchMedia').mockImplementation(() => ({ matches: reduced }) as MediaQueryList);
+    // As in a browser, an animation that is cancelled never finishes.
+    const animate = vi.spyOn(Element.prototype, 'animate').mockImplementation(() =>
+        ({ finished: new Promise(() => {}), cancel() {}, pause() {}, currentTime: 500 }) as unknown as Animation);
+    shown = mount(TrailViewWindow, { target: document.body, props: { routes: [], view: engine.view, origin: [0, 0], onClose: () => {} } });
+    await vi.waitFor(() => expect(settle).toBeDefined());
+    reduced = true;
+    settle!();
+    await vi.waitFor(() => expect(document.querySelector('.cover')!.classList).toContain('gone'));
+    animate.mockRestore();
+    media.mockRestore();
+    waiting = false;
+});
+
+it('runs the needle from where it is on to the heading, a quarter turn at least, and brings it to rest there', () => {
+    for (const [from, heading] of [[0, 0], [0, 89], [0, 90], [200, 150], [359, 0], [30, 300]]) {
+        const { run, duration, angle } = caught(from, heading);
+        const travel = angle(run) - from;
+        expect(angle(0)).toBe(from);
+        expect(travel).toBeGreaterThanOrEqual(90);
+        expect(travel).toBeLessThan(450);
+        expect(((angle(run) - heading) % 360 + 360) % 360).toBeCloseTo(0);
+        expect(angle(duration)).toBeCloseTo(angle(run));
+    }
 });

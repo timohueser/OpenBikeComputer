@@ -55,7 +55,11 @@
     let draft = $state(720);
     $effect(() => { draft = minutes(time); });
     let draftDay = $derived(date);
-    const longDay = $derived(new Date(draftDay).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }));
+    /** Below this width of the screen the day's row has no room for the month in full beside "Today". */
+    const SHORT_MONTH_PX = 375;
+    let innerWidth = $state(1440);
+    const dayText = (month: 'long' | 'short') => new Date(draftDay).toLocaleDateString('en-GB', { day: 'numeric', month, year: 'numeric', timeZone: 'UTC' });
+    const longDay = $derived(dayText('long'));
     const sendTime = throttle(100, (time: string) => onChange({ time }));
     const sendDay = throttle(300, (date: string) => onChange({ date }));
     function pick(day: string) {
@@ -74,7 +78,7 @@
     }
 </script>
 
-<svelte:window onpointerdown={(event) => { if (open && !root.contains(event.target as Node)) open = false; }} />
+<svelte:window bind:innerWidth onpointerdown={(event) => { if (open && !root.contains(event.target as Node)) open = false; }} />
 
 <!-- Keys in the card stop here: the engine reads the arrow keys on `window`. An Escape whose default runs closes the window. -->
 <div class="conditions" bind:this={root} role="presentation" onkeydown={(event) => {
@@ -92,10 +96,11 @@
         <div class="card obc-float" id="trailview-conditions" role="group" aria-label="Day, time and weather" bind:this={card} in:drop out:drop={{ leave: true }}>
             <section aria-label="Day">
                 <h3>Day</h3>
-                <!-- "Today" keeps its place when the day is today, off: the arrows never move under the pointer. -->
+                <!-- "Today" keeps its place and the focus when the day is today, off: the arrows never move under the
+                     pointer, and Escape still closes the card. -->
                 <div class="day">
-                    <DateStepper date={draftDay} text={longDay} label={`Day: ${longDay}. Choose a day`} below onDate={pick} />
-                    <button type="button" class="obc-key obc-small" disabled={draftDay === today()} onclick={() => pick(today())}>Today</button>
+                    <div><DateStepper date={draftDay} text={innerWidth < SHORT_MONTH_PX ? dayText('short') : longDay} label={`Day: ${longDay}. Choose a day`} below onDate={pick} /></div>
+                    <button type="button" class="obc-key obc-small" aria-disabled={draftDay === today()} onclick={() => { if (draftDay !== today()) pick(today()); }}>Today</button>
                 </div>
             </section>
             <section>
@@ -142,11 +147,15 @@
         color: var(--ink-soft);
         font: 13px var(--sans);
     }
-    /* The stepper takes the room that "Today" leaves. */
+    /* The stepper takes the room that "Today" leaves. Where the two do not fit one row, "Today" falls under the date. */
     .day {
-        display: grid;
-        grid-template-columns: 1fr auto;
+        display: flex;
+        flex-wrap: wrap;
         gap: 8px;
+    }
+    .day > div {
+        display: grid;
+        flex: 1 0 auto;
     }
     .head {
         display: flex;
