@@ -4,7 +4,8 @@ The JSON contract between the central cell bakery and map-building consumers. Th
 catalog, selects the [OBCA](obca-assembly.md) cells, and feeds them to the assembler. The device does not read OBCC.
 
 - Version: `"schema_version": 4`. Consumers MUST reject any other value before interpreting the rest
-  of the document.
+  of the document. A consumer MAY also read version 3: its root has no `extracts` (§3.2), and its
+  entries carry a `url` and a `sources` list, which the consumer ignores.
 - Writers: `host/obc-pack` generates the catalog for the `device/catalog` step of `obc data`,
   and generates bake-tree catalogs through `obc-pack catalog` or `obc-bake`.
 - Readers: the web app (`builder/web/src/lib/catalog/`).

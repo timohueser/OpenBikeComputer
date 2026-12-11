@@ -747,19 +747,21 @@ export function parseRoot(body: string): Catalog {
 
     // Before any other field: a document from another envelope may spell
     // everything below differently, so nothing else is worth reading.
-    if (root.schema_version !== CATALOG_SCHEMA_VERSION) {
+    // Version 3 has no `extracts`, and the `url` and `sources` of its entries are not read.
+    const version = root.schema_version;
+    if (version !== CATALOG_SCHEMA_VERSION && version !== 3) {
         fail(
-            `schema_version ${JSON.stringify(root.schema_version)} is not supported ` +
-                `(this client reads ${CATALOG_SCHEMA_VERSION})`,
+            `schema_version ${JSON.stringify(version)} is not supported ` +
+                `(this client reads 3 and ${CATALOG_SCHEMA_VERSION})`,
         );
     }
     const schema = parseSchema(root.schema, "catalog.schema");
     const bandIds = new Set(schema.bands.map((b) => b.id));
     const terrain = parseTerrain(root.terrain, "catalog.terrain");
     return {
-        schema_version: CATALOG_SCHEMA_VERSION,
+        schema_version: version,
         source: parseSource(root.source, "catalog.source"),
-        extracts: parseExtracts(root.extracts, "catalog.extracts"),
+        extracts: version === 3 ? [] : parseExtracts(root.extracts, "catalog.extracts"),
         schema,
         skins: parseSkins(root.skins, "catalog.skins", schema),
         regions: parseRegions(root.regions, "catalog.regions", bandIds, root.articles != null),

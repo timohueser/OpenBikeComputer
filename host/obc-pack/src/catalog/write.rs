@@ -133,14 +133,20 @@ pub(super) fn write(gathered: Gathered) -> Result<(Catalog, Vec<Satellite>), Str
         })
         .transpose()?;
     let core = schema.bands.iter().find(|band| band.role == BandRole::Core).ok_or("schema has no core band")?;
+    let band_indexes = indexes
+        .iter()
+        .map(|(band, doc)| Ok((band.as_str(), lookup(&doc.cells, |cell| &cell.id, &doc.known_empty)?)))
+        .collect::<Result<BTreeMap<_, _>, String>>()?;
+    let terrain_index =
+        terrain.as_ref().map(|(_, doc)| lookup(&doc.cells, |cell| &cell.id, &doc.known_empty)).transpose()?;
     let mut regions = Vec::new();
     for pick in picks {
         regions.push(price(
             pick,
             &schema,
             &core.id,
-            &indexes,
-            terrain.as_ref().map(|(_, doc)| doc),
+            &band_indexes,
+            terrain_index.as_ref(),
             articles.as_ref(),
             &mut satellites,
         )?);
@@ -175,24 +181,20 @@ fn price(
     pick: Pick,
     schema: &SchemaEntry,
     core: &str,
-    indexes: &BTreeMap<String, CellIndexDocument>,
-    terrain: Option<&TerrainIndexDocument>,
+    indexes: &BTreeMap<&str, CoverageIndex<'_, CellEntry>>,
+    terrain: Option<&CoverageIndex<'_, TerrainCellEntry>>,
     articles: Option<&BTreeMap<String, ArticleCellEntry>>,
     satellites: &mut Vec<Satellite>,
 ) -> Result<RegionEntry, String> {
     let at = |what: String| format!("region `{}`: {what}", pick.id);
-    if let Some(band) = pick.cells.keys().find(|band| !indexes.contains_key(*band)) {
+    if let Some(band) = pick.cells.keys().find(|band| !indexes.contains_key(band.as_str())) {
         return Err(at(format!("band `{band}` is not in the schema")));
     }
     let (mut cells, mut bytes_by_band, mut cell_count, mut partial_by_band) =
         (BTreeMap::new(), BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
     let mut article_bytes = 0;
     for band in &schema.bands {
-        let doc = &indexes[&band.id];
-        let index = CoverageIndex::new(
-            doc.cells.iter().map(|cell| (cell.id.as_str(), cell)),
-            doc.known_empty.iter().map(|run| (run.start.as_str(), run.end.as_str())),
-        )?;
+        let index = &indexes[band.id.as_str()];
         let ids = sorted(pick.cells.get(&band.id).cloned().unwrap_or_default()).map_err(&at)?;
         let (mut bytes, mut partial) = (0, 0);
         for id in &ids {
@@ -219,11 +221,7 @@ fn price(
     let footprint = match terrain {
         None if terrain_ids.is_empty() => None,
         None => return Err(at("selects terrain cells, but the store has no terrain".into())),
-        Some(doc) => {
-            let index = CoverageIndex::new(
-                doc.cells.iter().map(|cell| (cell.id.as_str(), cell)),
-                doc.known_empty.iter().map(|run| (run.start.as_str(), run.end.as_str())),
-            )?;
+        Some(index) => {
             let mut footprint = RegionTerrain { cell_count: 0, known_empty_count: 0, bytes: 0 };
             for id in &terrain_ids {
                 match index.get(id)? {
@@ -260,6 +258,18 @@ fn price(
         cells_bytes,
         cells_sha256,
     })
+}
+
+/// The artifacts and known-empty runs of one index, for lookups by cell id.
+fn lookup<'a, T>(
+    cells: &'a [T],
+    id: impl Fn(&'a T) -> &'a String,
+    known_empty: &[KnownEmptyRun],
+) -> Result<CoverageIndex<'a, T>, String> {
+    CoverageIndex::new(
+        cells.iter().map(|cell| (id(cell).as_str(), cell)),
+        known_empty.iter().map(|run| (run.start.as_str(), run.end.as_str())),
+    )
 }
 
 fn pin<T: Serialize>(satellites: &mut Vec<Satellite>, rel_path: String, doc: &T) -> (u64, String) {

@@ -8,7 +8,8 @@
 
 import { describe, expect, it } from "vitest";
 import { CatalogFormatError, coreBand, parseRoot } from "./manifest";
-import { EXAMPLE_ROOT } from "./testdata";
+import { parseCellIndex } from "./satellites";
+import { EXAMPLE_CELL_INDEX, EXAMPLE_ROOT } from "./testdata";
 
 type LooseDoc = any; // deliberately loose: these cases break the shape on purpose
 
@@ -95,8 +96,27 @@ describe("parseRoot", () => {
         expect(parseRoot(doc).regions).toHaveLength(2);
     });
 
+    it("reads version 3: no extracts, and the url and sources of its entries unread", () => {
+        const root = parseRoot(
+            mutated((d) => {
+                d.schema_version = 3;
+                delete d.extracts;
+                for (const ref of d.cell_index) ref.url = `/objects/${ref.sha256}`;
+            }),
+        );
+        expect([root.schema_version, root.extracts]).toEqual([3, []]);
+        const index = JSON.parse(EXAMPLE_CELL_INDEX) as LooseDoc;
+        index.schema_version = 3;
+        for (const cell of index.cells) {
+            cell.url = `/objects/${cell.sha256}`;
+            cell.sources = [{ extract_id: "europe/switzerland", snapshot: "2026-07-19" }];
+        }
+        const fine = root.cell_index.find((ref) => ref.band === "fine")!;
+        expect(parseCellIndex(JSON.stringify(index), root, fine).cells).toHaveLength(2);
+    });
+
     it.each<[string, (d: LooseDoc) => void]>([
-        ["an envelope version it does not implement", (d) => (d.schema_version = 3)],
+        ["an envelope version it does not implement", (d) => (d.schema_version = 2)],
         ["a missing schema_version", (d) => delete d.schema_version],
         ["a missing schema", (d) => delete d.schema],
         ["no extracts", (d) => (d.extracts = [])],
