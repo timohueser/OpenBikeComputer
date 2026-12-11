@@ -93,6 +93,8 @@
     const trip = $derived(session.trip);
     const planId = $derived(session.plan.id);
     let fitPlan = $state(false);
+    // The next line of the router draws itself on the map: after an edit, not after a drag, an undo or another plan.
+    let drawNext = $state(false);
     let libraryOpen = $state(false);
     let dropping = $state(false);
     const hasEndpoints = $derived(endpointsChosen(trip));
@@ -193,6 +195,7 @@
         ...(dataLayer ? [{ label: dataLayer.label, ...(dataLayer.error ? { text: dataLayer.error } : dataLayer.source ? { legend: dataLayer.legend(theme) } : { text: 'Loading…' }) }] : []),
     ]);
     let legendsHeight = $state(0);
+    let dateBarHeight = $state(0);
     let here = $state<{ coordinate: Coordinate; at: number } | undefined>();
     let applyingQuery = $state(false);
     let queryApplyError = $state('');
@@ -543,6 +546,7 @@
         clearSelection();
         exitSearch();
         showRoute = true;
+        drawNext = false;
         night = 1;
         expandedDay = null;
         stopChoosing();
@@ -683,6 +687,7 @@
 
     function commit(next: Trip) {
         session.commit(next);
+        drawNext = true;
         afterEdit();
     }
 
@@ -717,6 +722,7 @@
     }
 
     function afterHistory() {
+        drawNext = false;
         clearSelection();
         clampNight();
         notice = '';
@@ -902,6 +908,7 @@
     function insert(legEndId: string, coordinate: Coordinate, dragged = false) {
         clearSelection();
         commit((dragged ? dragPointOut : insertPoint)(trip, legEndId, coordinate));
+        drawNext = !dragged;
     }
 
     function drawn(legEndId: string, line: Coordinate[]) {
@@ -1026,6 +1033,7 @@
 
     function movePoint(id: string, coordinate: Coordinate) {
         session.movePoint(id, coordinate);
+        drawNext = false;
         afterEdit();
         const point = trip.points.find(p => p.id === id);
         if (point) { void session.nameVisit(point); void nameEndpoint(point); }
@@ -1323,10 +1331,11 @@
                 ondragleave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) dropping = false; }}>
                 <PlannerMap
                     bind:this={map} {part} {segments} gaps={gaps.map(gap => gap.coordinates)} {coordinates} points={mapPoints} {selectedId} {hoveredId} onPointHover={(id) => hoveredId = id} callout={calloutCoordinate} {drawing}
-                    {theme} {contours} {slopeAngle} {wayLayer} {mapOverlays} dataLayer={{ layers: dataLayers, shown: dataLayer, date: shownDate, notes: layerNotes }} bottomInset={legends.length ? legendsHeight + 34 : 0} onZoom={zoom => mapZoom = zoom} accessMode={trip.bike === 'hiking' ? 'walking' : 'cycling'} {showRoute} {hoverProgress} highlightedLines={highlighted} pickMode={picking} routingPackage={currentRoute?.package}
+                    {theme} {contours} {slopeAngle} {wayLayer} {mapOverlays} dataLayer={{ layers: dataLayers, shown: dataLayer, date: shownDate, notes: layerNotes }} bottomInset={legends.length ? legendsHeight + 46 : 0} bottomKept={legends.length && dataLayer && layerYear ? dateBarHeight + 46 : 0} onZoom={zoom => mapZoom = zoom} accessMode={trip.bike === 'hiking' ? 'walking' : 'cycling'} {showRoute} {hoverProgress} highlightedLines={highlighted} pickMode={picking} routingPackage={currentRoute?.package}
                     onPick={mapMode?.kind === 'look' ? openTrailView : null}
                     highlightedPlaceIds={searching ? results.map(result => result.place.id) : []}
                     placeKinds={placeChoice.kinds} highlightedKind={placeChoice.highlight}
+                    routing={calculating} draw={drawNext}
                     onBounds={(bounds, preserveSearch) => { viewBounds = bounds; if (!preserveSearch) searchViewRevision++; }} onEmptyClick={emptyClick} onPointSelect={selectPoint} onPointMove={movePoint} onPointPreview={(id, coordinate) => coordinate ? session.previewMove(id, coordinate) : session.cancelPreview()} onDayEndDrag={moveDayEnd}
                     onLegClick={legClick} onInsert={(legEndId, coordinate) => insert(legEndId, coordinate, true)} onDrawn={drawn} onPlaceClick={choosePlace}
                     onRiderMove={() => nightToShow = null} onMoveStart={() => fitWeek = false} onRouteHover={progress => mapHover = progress}
@@ -1364,27 +1373,25 @@
                     {/snippet}
                 </PlannerMap>
                 <div class="map-controls" aria-label="Map controls">
-                    <div class="control-group">
-                        <button type="button" onclick={() => map?.zoomBy(1)} aria-label="Zoom in"><Icon name="plus" /></button>
-                        <button type="button" onclick={() => map?.zoomBy(-1)} aria-label="Zoom out"><Icon name="minus" /></button>
+                    <div class="obc-join obc-column">
+                        <button type="button" class="obc-key obc-square" onclick={() => map?.zoomBy(1)} aria-label="Zoom in"><Icon name="plus" /></button>
+                        <button type="button" class="obc-key obc-square" onclick={() => map?.zoomBy(-1)} aria-label="Zoom out"><Icon name="minus" /></button>
                     </div>
-                    <div class="control-group">
-                        <button type="button" disabled={!trip.points.length} onclick={() => focusedDay ? showDay(focusedDay.number) : coordinates.length ? map?.fitRoute() : map?.fitCoordinates(trip.points.map(p => p.coordinate))} aria-label={focusedDay ? `Show day ${focusedDay.number} on map` : 'Show whole route'}><Icon name="fit" /></button>
-                        <button type="button" disabled={!hasEndpoints} class:chosen={showRoute} aria-label={showRoute ? 'Hide route' : 'Show route'} aria-pressed={showRoute} onclick={() => showRoute = !showRoute}><Icon name="eye" /></button>
-                    </div>
+                    <button type="button" class="obc-key obc-square" disabled={!trip.points.length} onclick={() => focusedDay ? showDay(focusedDay.number) : coordinates.length ? map?.fitRoute() : map?.fitCoordinates(trip.points.map(p => p.coordinate))} aria-label={focusedDay ? `Show day ${focusedDay.number} on map` : 'Show whole route'}><Icon name="fit" /></button>
+                    <button type="button" class="obc-key obc-square" disabled={!hasEndpoints} aria-label={showRoute ? 'Hide route' : 'Show route'} aria-pressed={showRoute} onclick={() => showRoute = !showRoute}><Icon name="eye" /></button>
                     <MapSettings {theme} {dataLayers} bind:shownLayer={shownLayerId} bind:mapOverlays bind:contours bind:slopeAngle ways={!!config.layers.ways} bind:wayLayer />
                     <PlaceKinds />
                     {#if hasTrailView(config)}
-                        <div class="control-group">
-                            <TrailViewControl bind:this={trailViewControl} active={mapMode?.kind === 'look'} onActivate={binoculars}
-                                onDrop={(x, y) => { const at = map?.coordinateAtScreen(x, y); if (at) openTrailView(at, [x, y]); return !!at; }} />
-                        </div>
+                        <TrailViewControl bind:this={trailViewControl} active={mapMode?.kind === 'look'} onActivate={binoculars}
+                            onDrop={(x, y) => { const at = map?.coordinateAtScreen(x, y); if (at) openTrailView(at, [x, y]); return !!at; }} />
                     {/if}
                 </div>
                 {#if legends.length}
                     <div class="map-legends" bind:clientHeight={legendsHeight} style:--line-share={`${networkShare.line * 100}%`} style:--band-share={`${networkShare.band * 100}%`}>
                         <MapLegends {legends} />
-                        {#if dataLayer && layerYear}<LayerDateBar date={shownDate} year={layerYear} variable={dataLayer.variable} onDate={(date) => layerDate = date} />{/if}
+                        {#if dataLayer && layerYear}
+                            <div bind:clientHeight={dateBarHeight}><LayerDateBar date={shownDate} year={layerYear} variable={dataLayer.variable} onDate={(date) => layerDate = date} /></div>
+                        {/if}
                     </div>
                 {/if}
                 {#if dropping}
@@ -1392,14 +1399,14 @@
                 {/if}
                 <div class="map-chips">
                     {#if mapMode}
-                        <div class="mode-chip" role="status">
+                        <div class="mode-chip obc-float" role="status">
                             {mapMode.kind === 'night' ? `Click the route or the map to end day ${night} here · Esc`
                                 : mapMode.kind === 'draw' ? 'Drawing the leg · Esc cancels' : 'Click the map to open TrailView · Enter opens the map centre · Esc'}
                             <button type="button" onclick={() => mapMode = null}>Cancel</button>
                         </div>
                     {/if}
                     {#if session.saveError || notice || routingMessage}
-                        <div class="map-note" class:save-error={!!session.saveError} role="status">
+                        <div class="map-note obc-line" class:obc-warn={!!session.saveError} role="status">
                             {session.saveError || [notice, routingMessage].filter(Boolean).join(' · ')}
                             {#if session.saveError}<button type="button" onclick={() => session.download()}>Download plan file</button>{/if}
                         </div>
@@ -1488,9 +1495,12 @@
     .back-to-routes { display: flex; align-items: center; gap: 6px; min-height: 32px; margin: -6px 10px 8px; padding: 0 6px; border-radius: var(--radius-control); color: var(--ink-soft); font-size: 13px; text-align: left; transition: background-color var(--tint) var(--arrive); }
     .back-to-routes:hover { background: var(--tan-1); color: var(--ink); }
     /* The legends, and the date bar of the conditions layer under them. Clear of the map controls column, which reaches the bottom on a
-       short map, and of the scale bar. The map reaches the clicks beside a legend. The stack is a container: its width sets the layout of a pill
+       short map, and of the scale bar and the key of the credits. The map reaches the clicks beside a legend. The stack is a container: its width sets the layout of a pill
        (`MapLegends`). */
-    .map-legends { position: absolute; left: 16px; right: 68px; bottom: 34px; z-index: 2; display: grid; gap: 8px; pointer-events: none; container-type: inline-size; }
+    .map-legends { position: absolute; left: 12px; right: 62px; bottom: 46px; z-index: 2; display: grid; gap: 8px; pointer-events: none; container-type: inline-size; }
+    /* The open credits of the map take the place of the legends and the date bar. A callout that the room over them would
+       cut takes the place of the legends only: the date bar is a control, and it stays. */
+    .map-area:has(:global(.maplibregl-compact-show)) .map-legends, .map-area:has(:global(.map-callout.whole)) .map-legends > :global(.pill) { visibility: hidden; }
     .map-legends > :global(*) { pointer-events: auto; }
     .pane-scroll {
         flex: 1;
@@ -1516,7 +1526,7 @@
         place-content: center;
         gap: 4px;
         border: 3px dashed var(--rust);
-        border-radius: 14px;
+        border-radius: var(--radius-frame);
         background: color-mix(in srgb, var(--panel) 85%, transparent);
         color: var(--ink);
         text-align: center;
@@ -1524,45 +1534,21 @@
     }
     .drop-frame strong { font-size: 18px; }
     .drop-frame span { color: var(--ink-soft); }
+    /* A column of square keys; a key that opens a panel opens it to the left of the column, over the notes. */
     .map-controls {
         position: absolute;
-        top: 16px;
-        right: 16px;
-        z-index: 3;
+        top: 12px;
+        right: 12px;
+        z-index: 4;
         display: flex;
         flex-direction: column;
         gap: 8px;
     }
-    .control-group {
-        border-radius: 8px;
-        background: var(--panel);
-        box-shadow: var(--planner-shadow);
-    }
-    /* Global, so that the button of a control component takes the same look; the global button rule gives the cursor. */
-    .control-group :global(button) {
-        display: grid;
-        place-items: center;
-        width: 36px;
-        height: 36px;
-        padding: 0;
-        border: 0;
-        background: none;
-        color: var(--ink);
-    }
-    .control-group :global(button:hover) {
-        color: var(--link);
-    }
-    .control-group button + button {
-        border-top: 1px solid var(--line);
-    }
-    .control-group :global(.chosen) {
-        color: var(--link);
-    }
     .map-chips {
         position: absolute;
-        top: 16px;
-        left: 16px;
-        right: 68px;
+        top: 12px;
+        left: 12px;
+        right: 62px;
         z-index: 3;
         display: flex;
         flex-direction: column;
@@ -1571,28 +1557,19 @@
         pointer-events: none;
     }
     .mode-chip, .map-note {
+        pointer-events: auto;
+    }
+    /* A mode of the map says how to use it and how to leave it, as a note over the map. */
+    .mode-chip {
         display: flex;
         align-items: center;
         gap: 12px;
-        padding: 6px 12px;
-        border-radius: 6px;
-        box-shadow: var(--planner-shadow);
-        pointer-events: auto;
+        min-height: 32px;
+        padding: 4px 11px;
+        font-weight: 700;
     }
-    .mode-chip {
-        background: var(--ink);
-        color: var(--panel);
-        font: 600 13px var(--sans);
-    }
-    .map-note {
-        background: var(--panel);
-        color: var(--ink-soft);
-        font-size: 12px;
-    }
-    .map-note.save-error { color: var(--coral); }
-    .mode-chip button, .map-note button {
+    .mode-chip button {
         color: inherit;
-        font-weight: 600;
         text-decoration: underline;
         text-underline-offset: 3px;
     }

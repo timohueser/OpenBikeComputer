@@ -124,15 +124,15 @@
 </script>
 
 {#snippet tile(t: Tile)}
-    <button type="button" class={['tile', t.go && 'go', t.danger && 'danger']} aria-label={t.name ?? t.label} aria-describedby="{uid}-{t.id}" aria-keyshortcuts={t.key === 'Delete' ? 'Delete Backspace' : t.key}
+    <button type="button" class={['obc-key obc-tile', t.go && 'obc-amber go', t.danger && 'obc-danger']} aria-label={t.name ?? t.label} aria-describedby="{uid}-{t.id}" aria-keyshortcuts={t.key === 'Delete' ? 'Delete Backspace' : t.key}
         data-hint={t.note} data-key={t.key} data-aim={t.aim ? '' : undefined} disabled={t.disabled} onclick={t.run}>
-        <Icon name={t.icon} path={t.path} size={21} />{t.label}<span id="{uid}-{t.id}" hidden>{t.note}</span>
+        <Icon name={t.icon} path={t.path} size={20} />{t.label}<span id="{uid}-{t.id}" hidden>{t.note}</span>
     </button>
 {/snippet}
 <!-- The line of the part under the pointer, or of the usual tile. A screen reader has it as the description of each tile. -->
 {#snippet says(hint: Hint | null, usual: Hint)}
     {@const shown = hint ?? usual}
-    <p class="hint" aria-hidden="true"><span>{shown.text}</span>{#if shown.key}<kbd>{shown.key}</kbd>{/if}</p>
+    <p class="hint" aria-hidden="true"><span>{shown.text}</span>{#if shown.key}<kbd class="obc-kbd">{shown.key}</kbd>{/if}</p>
 {/snippet}
 {#snippet title()}
     {#if point}
@@ -163,15 +163,9 @@
     {#snippet children(hint)}
         {#if kind === 'add'}
             <header>
-                <span class="glyph"><Icon name={hasEndpoints ? 'plus' : 'pin'} size={16} /></span>
+                <span class="glyph"><Icon name={hasEndpoints ? 'plus' : 'pin'} size={18} /></span>
                 <div><h2>{hasEndpoints ? 'Add a point' : 'Plan from here'}</h2></div>
             </header>
-            {#if hasEndpoints && onEndpoint}
-                <div class="subs">
-                    <button type="button" class="sub" data-hint="The start moves here." onclick={() => onEndpoint('start')}><Icon path={START} size={15} />Start here</button>
-                    <button type="button" class="sub" data-hint="The finish moves here." onclick={() => onEndpoint('finish')}><Icon name="flag" size={15} />Finish here</button>
-                </div>
-            {/if}
             {@render extra?.()}
             <div class="dock">
                 {#if hasEndpoints}
@@ -181,6 +175,12 @@
                             {@render tile({ id: type.value, label: type.label, icon: type.icon, note: type.note, key: type.key, go: i === 0, aim: i === 0, run: () => onAddHere(type.value) })}
                         {/each}
                     </div>
+                    {#if onEndpoint}
+                        <div class="subs">
+                            <button type="button" class="sub obc-key obc-small obc-quiet" data-hint="The start moves here." onclick={() => onEndpoint('start')}><Icon path={START} size={15} />Start here</button>
+                            <button type="button" class="sub obc-key obc-small obc-quiet" data-hint="The finish moves here." onclick={() => onEndpoint('finish')}><Icon name="flag" size={15} />Finish here</button>
+                        </div>
+                    {/if}
                 {:else if onEndpoint}
                     {@render says(hint, { text: hasStart ? 'The route ends here.' : 'The route starts here.', key: 'Enter' })}
                     <div class="tiles" style:--n={2}>
@@ -194,11 +194,11 @@
                 <span class="glyph on-route"><Icon name="route" size={16} /></span>
                 <div><h2>This leg</h2></div>
             </header>
-            <div class="track" role="radiogroup" aria-label="Leg mode" style:--n={3}>
+            <div class="track obc-join" role="radiogroup" aria-label="Leg mode" style:--n={3}>
                 {#each legModes as mode, i (mode.value)}
-                    <button type="button" class="tile" role="radio" aria-checked={legMode === mode.value} tabindex={legMode === mode.value ? 0 : -1} data-hint={mode.note}
+                    <button type="button" class="obc-key obc-tile" role="radio" aria-checked={legMode === mode.value} tabindex={legMode === mode.value ? 0 : -1} data-hint={mode.note}
                         onclick={() => onLegMode(mode.value)} onkeydown={(event) => radioKey(event, i, legModes.length, next => onLegMode(legModes[next].value))}>
-                        <Icon name={mode.icon} size={21} />{mode.label}
+                        <Icon name={mode.icon} size={20} />{mode.label}
                     </button>
                 {/each}
             </div>
@@ -214,7 +214,7 @@
         {:else if kind === 'dayend'}
             {@const day = days[night - 1]}
             <header>
-                <span class="glyph" style:background={dayColor(night)} style:color="#fff">{night}</span>
+                <span class="glyph day" style:--day={dayColor(night)}>{night}</span>
                 <div><h2>Day {night} ends here</h2><p class="meta">For now{day ? ` · ${figures(day)}` : ''}</p></div>
             </header>
             <div class="dock">
@@ -229,17 +229,17 @@
                 <PlaceDetails {place} error={detailsError} />
             {:else}
                 <header>
-                    <span class="glyph"><Icon name="camp" size={16} /></span>
+                    <span class="glyph"><Icon name="camp" size={18} /></span>
                     <div><h2>Overnight spot</h2></div>
                 </header>
             {/if}
             {#if sleeps}
                 {@const pinned = days[sleepDay - 1]?.pinned}
                 <div class="night">
-                    <span class="stepper">
-                        <button type="button" aria-label="Earlier day" disabled={sleepDay <= sleepNights[0]} onclick={() => stepped = sleepDay - 1}><Icon name="chevron" size={13} /></button>
-                        <span>Day {sleepDay}</span>
-                        <button type="button" aria-label="Later day" disabled={sleepDay >= sleepNights[sleepNights.length - 1]} onclick={() => stepped = sleepDay + 1}><Icon name="chevron" size={13} /></button>
+                    <span class="stepper obc-join">
+                        <button type="button" class="obc-key obc-small" aria-label="Earlier day" disabled={sleepDay <= sleepNights[0]} onclick={() => stepped = sleepDay - 1}><Icon name="chevron" size={14} /></button>
+                        <span class="obc-key obc-small obc-value">Day {sleepDay}</span>
+                        <button type="button" class="obc-key obc-small" aria-label="Later day" disabled={sleepDay >= sleepNights[sleepNights.length - 1]} onclick={() => stepped = sleepDay + 1}><Icon name="chevron" size={14} /></button>
                     </span>
                     <span class="meta" role="status">
                         {#if pinned}replaces {pinned.label}{/if}{#if preview}{pinned ? ' · ' : 'would be '}<b>{figures(preview)}</b>{/if}
@@ -261,25 +261,25 @@
                 <PlaceDetails {place} {title} error={detailsError} />
             {:else}
                 <header>
-                    <span class="glyph"><Icon name={pointIcons[point.kind] ?? 'flag'} path={point.kind === 'start' ? START : undefined} size={16} /></span>
+                    <span class="glyph"><Icon name={pointIcons[point.kind] ?? 'flag'} path={point.kind === 'start' ? START : undefined} size={18} /></span>
                     <div>{@render title()}</div>
                 </header>
             {/if}
             {#if point.kind === 'finish' && hasEndpoints}
                 <div class="subs" style:--n={1}>
-                    <button type="button" class="sub" data-hint="The route returns to the start, and this point is the last stop." onclick={onLoop}><Icon name="loop" size={15} />Back to start</button>
+                    <button type="button" class="sub obc-key obc-small obc-quiet" data-hint="The route returns to the start, and this point is the last stop." onclick={onLoop}><Icon name="loop" size={15} />Back to start</button>
                 </div>
             {/if}
             <div class="dock">
                 {#if typed}
                     {@render says(hint, { text: types.find(type => type.value === point.kind)?.note ?? '' })}
                     <div class="split">
-                        <div class="track" role="radiogroup" aria-label="Point type" style:--n={types.length}>
+                        <div class="track obc-join" role="radiogroup" aria-label="Point type" style:--n={types.length}>
                             {#each types as type, i (type.value)}
-                                <button type="button" class="tile" role="radio" aria-checked={point.kind === type.value} tabindex={point.kind === type.value || (i === 0 && !types.some(t => t.value === point.kind)) ? 0 : -1}
+                                <button type="button" class="obc-key obc-tile" role="radio" aria-checked={point.kind === type.value} tabindex={point.kind === type.value || (i === 0 && !types.some(t => t.value === point.kind)) ? 0 : -1}
                                     data-hint={type.note} data-aim={point.kind === type.value ? '' : undefined}
                                     onclick={() => onKind(type.value)} onkeydown={(event) => radioKey(event, i, types.length, next => onKind(types[next].value))}>
-                                    <Icon name={type.icon} size={21} />{type.label}
+                                    <Icon name={type.icon} size={20} />{type.label}
                                 </button>
                             {/each}
                         </div>
@@ -309,11 +309,12 @@
         width: 24px;
         height: 24px;
         margin-block: -2px;
-        border-radius: 6px;
+        padding: 0;
+        border-radius: 4px;
         color: var(--ink-soft);
     }
     .icon:hover {
-        background: var(--tile);
+        background: var(--tan-1);
         color: var(--ink);
     }
     /* The field takes the place of the title, with its text where the title was. */
@@ -324,47 +325,28 @@
         margin: -4px 0 -4px -7px;
         padding: 0 6px;
         border: 1px solid var(--line-strong);
-        border-radius: 6px;
+        border-radius: var(--radius-control);
         background: var(--panel);
         color: var(--ink);
-        font: 600 15px var(--sans);
+        font: 700 15px var(--sans);
     }
     /* The day of the night: one click on an arrow for each day, and what the day would be. */
     .night {
         display: flex;
         align-items: center;
         gap: 10px;
-        padding: 0 4px;
     }
     .night b {
         color: var(--ink);
-        font-weight: 600;
+        font-weight: 700;
     }
     .stepper {
-        display: inline-flex;
         flex: none;
-        align-items: center;
-        gap: 2px;
-        padding: 2px;
-        border-radius: 9px;
-        background: var(--track);
-        font: 600 12px var(--sans);
         font-variant-numeric: tabular-nums;
     }
-    .stepper span {
-        padding: 0 8px;
-    }
     .stepper button {
-        display: grid;
-        place-items: center;
-        width: 28px;
-        height: 28px;
-        border-radius: 7px;
-        background: var(--knob);
-        box-shadow: inset 0 0 0 1px var(--lit-ring);
-    }
-    .stepper button:disabled {
-        opacity: .35;
+        width: 32px;
+        padding: 0;
     }
     .stepper button:first-child :global(svg) {
         transform: scaleX(-1);
