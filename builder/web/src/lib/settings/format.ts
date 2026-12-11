@@ -75,5 +75,11 @@ export function formatSpeed(metresPerSecond: number): string {
     return settings.units === 'mi' ? `${number(metresPerSecond * 3600 / MILE, 1)}${SPACE}mph` : `${number(metresPerSecond * 3.6, 1)}${SPACE}km/h`;
 }
 
+/** A formatted value apart from its unit, which keeps its space: "18.7 km" is "18.7" and " km". */
+export function unitApart(text: string): [value: string, unit: string] {
+    const at = text.search(/\s\S+$/);
+    return at < 0 ? [text, ''] : [text.slice(0, at), text.slice(at)];
+}
+
 /** "09:05": the time of day of a Unix time in seconds, in the zone of the browser. */
 export const formatClock = (seconds: number): string => new Date(seconds * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });

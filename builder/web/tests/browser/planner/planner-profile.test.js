@@ -74,7 +74,7 @@ test('the planner profile: a drag selects a part that is the search area, a pres
   await drag(page, plot, 0.4, 0.6);
   // The ends of the stretch go out to a tenth of a km.
   await expect(part).toContainText(/^km\s6\.0 to km\s9\.2 · 3\.2\skm · \d+\sm up/);
-  await expect(profile.locator('.pale')).toHaveCount(2);
+  await expect(profile.locator('.selection .handle')).toHaveCount(2);
   // The part is the stretch of "Where", so the list of places along the route starts there.
   await expect(page.locator('[data-slot="where"] b')).toHaveText('6–9.2 km');
   await expect.poll(() => areas.at(-1)).toEqual({ along: { ref: 'km', from: { value: 6, unit: 'km' }, to: { value: 9.2, unit: 'km' } } });
@@ -101,7 +101,7 @@ test('the planner profile: a drag selects a part that is the search area, a pres
   await page.mouse.move(handle.x + handle.width / 2 + 60, handle.y + handle.height / 2);
   await page.mouse.up();
   await expect(part).toHaveCount(0);
-  await expect(profile.locator('.pale')).toHaveCount(0);
+  await expect(profile.locator('.selection')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

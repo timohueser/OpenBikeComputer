@@ -20,3 +20,6 @@ export function truncateUtf8(text: string, maxBytes: number): string {
     }
     return out;
 }
+
+/** A word at the start of a sentence or a name. */
+export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

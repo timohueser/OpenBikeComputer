@@ -1,4 +1,5 @@
 <script lang="ts">
+    import Check from '../../lib/ui/Check.svelte';
     import Icon from '../../lib/ui/Icon.svelte';
     import MapControlPanel from './MapControlPanel.svelte';
     import { categoryIds, placeCategories } from '../../lib/planner/poi-kinds';
@@ -8,62 +9,57 @@
 <MapControlPanel label="Kinds of places">
     {#snippet button()}
         {#if placeChoice.highlight}
-            <span class="mark lit"><Icon path={placeCategories[placeChoice.highlight].icon} size={12} /></span>
+            <span class="mark lit"><Icon path={placeCategories[placeChoice.highlight].icon} size={14} /></span>
         {:else}
-            <Icon name="sliders" />
+            <Icon name="place" />
         {/if}
     {/snippet}
-    <div class="head"><strong>Places</strong><span aria-hidden="true">Highlight</span></div>
-    <ul>
-        {#each categoryIds as kind (kind)}
-            {@const { icon, plural } = placeCategories[kind]}
-            {@const lit = placeChoice.highlight === kind}
-            <li>
-                <label>
-                    <input type="checkbox" checked={placeChoice.kinds.includes(kind)} onchange={() => toggleKind(kind)} />
-                    <Icon path={icon} size={15} />{plural}
-                </label>
-                <button type="button" class="highlight" aria-pressed={lit} aria-label={`Highlight ${plural}`} onclick={() => toggleHighlight(kind)}>
-                    <span class="mark" class:lit><Icon path={icon} size={12} /></span>
-                </button>
-            </li>
-        {/each}
-    </ul>
-    <p>Icons show when you zoom in. A highlighted kind shows from further out.</p>
+    <div class="places">
+        <div class="head" aria-hidden="true"><span>Show</span><strong>Places</strong><span class="end">Highlight</span></div>
+        <ul>
+            {#each categoryIds as kind (kind)}
+                {@const { icon, plural } = placeCategories[kind]}
+                {@const shown = placeChoice.kinds.includes(kind)}
+                <li>
+                    <Check checked={shown} label={plural} onchange={() => toggleKind(kind)} />
+                    <!-- The highlight key is the mark of the kind on the map. -->
+                    <button type="button" class="highlight" aria-pressed={placeChoice.highlight === kind} aria-label={`Highlight ${plural}`} onclick={() => toggleHighlight(kind)}>
+                        <span class="mark" class:lit={placeChoice.highlight === kind} class:hidden={!shown}><Icon path={icon} size={15} /></span>
+                    </button>
+                </li>
+            {/each}
+        </ul>
+        <p>Icons show when you zoom in. A highlighted kind shows from further out.</p>
+    </div>
 </MapControlPanel>
 
 <style>
-    button { padding: 0; border: 0; background: none; cursor: pointer; }
-
-    /* The look of a mark on the map: an empty ring, or the rust disc of the highlighted kind. */
-    .mark {
-        display: grid; place-items: center; width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%;
-        border: 1.5px solid var(--line-strong); color: var(--ink-soft);
-        transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
-    }
-    .mark :global(svg) { opacity: .55; stroke-width: 2; }
-    .mark.lit { border: 0; background: var(--place-disc); color: #fff; }
-    .mark.lit :global(svg) { opacity: 1; }
-
-    .head { display: flex; align-items: baseline; justify-content: space-between; padding-bottom: 4px; }
-    .head strong { font-weight: 600; }
-    .head span { font-size: 11px; color: var(--ink-soft); }
+    .places { width: 250px; max-width: 100%; box-sizing: border-box; padding: 6px 4px; }
+    .head { display: flex; align-items: center; height: 24px; padding: 0 10px; color: var(--ink-soft); font-size: 12px; }
+    .head strong { margin-left: 4px; color: var(--ink); font-size: 15px; }
+    .head .end { margin-left: auto; }
     ul { margin: 0; padding: 0; list-style: none; }
-    li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    label { display: flex; flex: 1; align-items: center; gap: 8px; min-height: 32px; color: var(--ink); cursor: pointer; }
-    label :global(svg) { flex-shrink: 0; color: var(--ink-soft); }
-    input { width: 18px; height: 18px; margin: 0; accent-color: var(--link); cursor: pointer; }
-    .highlight { display: grid; place-items: center; width: 40px; height: 32px; margin-right: -6px; border-radius: 6px; }
-    .highlight:active .mark { transform: scale(0.95); }
-    p { margin: 8px 0 0; font-size: 12px; line-height: 1.45; color: var(--ink-soft); }
+    li { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; font-size: 14px; }
+    li > :global(label) { flex: 1; min-width: 0; }
+
+    /* The highlight key of a kind, and the key of the panel while a kind is highlighted: a disc, white with a hairline,
+       or amber with an ink outline, as a place of the highlighted kind on the map. */
+    .mark {
+        display: grid; flex: none; place-items: center; box-sizing: border-box; width: 26px; height: 26px; border-radius: 50%;
+        border: 1px solid var(--line-strong); background: var(--key); color: var(--ink-soft);
+        transition: transform var(--press) var(--arrive);
+    }
+    .mark.lit { border: 1.5px solid var(--ink); background: var(--amber); color: var(--on-amber); }
+    .mark.hidden { opacity: .45; }
+    .highlight { display: grid; place-items: center; width: 32px; height: 32px; margin-right: -3px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+    .highlight:active .mark { transform: scale(.95); }
+    p { margin: 6px 10px 4px; font-size: 12px; line-height: 1.45; color: var(--ink-soft); }
 
     @media (hover: hover) and (pointer: fine) {
-        .highlight:hover .mark { transform: scale(1.1); border-color: var(--ink-soft); }
-        .highlight:hover .mark :global(svg) { opacity: .9; }
-        .highlight:hover .mark.lit :global(svg) { opacity: 1; }
-        .highlight:hover:active .mark { transform: scale(0.95); }
+        .highlight:hover .mark:not(.lit) { border-color: var(--ink-soft); color: var(--ink); }
     }
     @media (prefers-reduced-motion: reduce) {
-        .mark { transform: none !important; }
+        .mark { transition: none; }
+        .highlight:active .mark { transform: none; }
     }
 </style>

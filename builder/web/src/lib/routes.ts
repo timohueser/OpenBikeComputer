@@ -11,7 +11,7 @@ export const ROUTES = {
     route: "#/route",
     signed: "#/signed",
     trail: "#/trail",
-    ride: "#/ride",
+    ride: "#/track",
     device: "#/device",
     area: "#/device/area",
     settings: "#/settings",
@@ -19,6 +19,10 @@ export const ROUTES = {
 } as const;
 
 export type Route = keyof typeof ROUTES;
+
+/** The recorded tab of Routes. It is the id `recorded` of the Routes page, not a route of its own, so the page stays
+ * when the tab changes. */
+export const RECORDED = `${ROUTES.routes}/recorded`;
 
 // The parameters after `?` are a page's own, such as the query of the Explore page: they name no route.
 const segments = (hash: string) => hash.replace(/^#?\/?/, "").replace(/\?.*$/, "").split("/").filter(Boolean);

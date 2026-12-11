@@ -3,8 +3,8 @@
 import { cubicInOut, quintOut } from 'svelte/easing';
 import { slide, type TransitionConfig } from 'svelte/transition';
 
-/** The four speeds in milliseconds; `open` leaves in `openOut`. */
-export const speed = { press: 80, tint: 120, open: 160, openOut: 100, unfold: 240 } as const;
+/** The speeds in milliseconds; `open` leaves in `openOut`. A new route on the map draws itself in `draw`. */
+export const speed = { press: 80, tint: 120, open: 160, openOut: 100, unfold: 240, draw: 400 } as const;
 /** The two curves: these easings are within 2 % of the cubic-bezier of `--arrive` and `--travel`. */
 export const arrive = quintOut, travel = cubicInOut;
 

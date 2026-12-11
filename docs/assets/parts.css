@@ -122,8 +122,10 @@
 .obc-key.obc-quiet:hover:not(:active, [aria-pressed="true"], [aria-checked="true"], [aria-expanded="true"]) {
     background: var(--tan-1);
 }
-/* Down: pressed, on, the chosen one of joined keys, or open while its menu or panel is open. */
+/* Down: pressed, on, the chosen one of joined keys, open while its menu or panel is open, or set (`obc-down`), such as a
+   filter with a value. */
 .obc-key:active,
+.obc-key.obc-down,
 .obc-key[aria-pressed="true"],
 .obc-key[aria-checked="true"],
 .obc-key[aria-expanded="true"] {
@@ -197,6 +199,29 @@
     font-weight: 700;
     pointer-events: none;
 }
+/* Joined keys one over the other, such as the zoom keys of a map: only the lowest key has a ledge. */
+.obc-join.obc-column {
+    flex-direction: column;
+}
+.obc-join.obc-column > .obc-key {
+    margin: -1px 0 0;
+    border-radius: 0;
+}
+.obc-join.obc-column > .obc-key:first-child {
+    margin-top: 0;
+    border-radius: var(--radius-control) var(--radius-control) 0 0;
+}
+.obc-join.obc-column > .obc-key:last-child {
+    border-radius: 0 0 var(--radius-control) var(--radius-control);
+}
+.obc-join.obc-column > .obc-key:not(:last-child) {
+    box-shadow: none;
+}
+/* A key over another goes down in place. */
+.obc-join.obc-column > .obc-key:not(:last-child):is(:active, [aria-pressed="true"], [aria-checked="true"], [aria-expanded="true"]) {
+    box-shadow: inset 0 2px 0 var(--sunken-ledge);
+    transform: none;
+}
 
 /* A field: an icon, an input and keys in one outline. */
 .obc-field {
@@ -261,6 +286,12 @@
     font: 700 12px/1 var(--sans);
     white-space: nowrap;
 }
+/* A mark that is on, such as "New". */
+.obc-tag.obc-amber {
+    border-color: var(--amber-deep);
+    background: var(--amber);
+    color: var(--on-amber);
+}
 .obc-kbd {
     display: inline-block;
     padding: 1px 5px;
@@ -269,6 +300,50 @@
     background: var(--tan-1);
     color: var(--ink);
     font: 700 11px/1.4 var(--mono);
+}
+
+/* The box of a check: on, it is amber. It draws the check box before it, or the pressed button that holds it. Off and
+   disabled, it cannot be turned on; on and disabled, or `obc-locked`, it is on and cannot be turned off. */
+.obc-box {
+    display: grid;
+    flex: none;
+    place-items: center;
+    box-sizing: border-box;
+    width: 20px;
+    height: 20px;
+    border: 1px solid var(--line-strong);
+    border-radius: 4px;
+    background: var(--key);
+    color: var(--on-amber);
+    transition: background-color var(--tint) var(--arrive);
+}
+.obc-box > svg {
+    visibility: hidden;
+}
+:checked + .obc-box,
+[aria-pressed="true"] > .obc-box {
+    border-color: var(--amber-deep);
+    background: var(--amber);
+}
+:checked + .obc-box > svg,
+[aria-pressed="true"] > .obc-box > svg,
+.obc-box.obc-locked > svg {
+    visibility: visible;
+}
+:disabled:not(:checked) + .obc-box,
+:disabled:not([aria-pressed="true"]) > .obc-box {
+    border-color: var(--tan-2);
+}
+:checked:disabled + .obc-box,
+.obc-box.obc-locked {
+    border-color: var(--amber-off-line);
+    background: var(--amber-off);
+    color: var(--amber-off-text);
+}
+:focus-visible + .obc-box,
+:focus-visible > .obc-box {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
 }
 
 /* A figure is a number and its name under it, nothing around it: <b>26.3<small>km</small></b><span>Distance</span>,

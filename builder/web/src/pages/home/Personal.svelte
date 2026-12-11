@@ -2,6 +2,7 @@
 <script lang="ts">
     import { initCore } from '../../lib/core/bridge';
     import type { Library } from '../../lib/library/store';
+    import { activityWords as words } from '../../lib/planner/riding-profiles';
     import { ROUTES } from '../../lib/routes';
     import { formatDistance, formatHeight } from '../../lib/settings/format';
     import { routeItem } from '../routes/filter';
@@ -41,23 +42,23 @@
             <!-- The two lengths never add, and neither leads: side by side in one size, each with its word and its count. -->
             <p class="over">This year</p>
             <h1 class="obc-figs year">
-                {@render figure(formatDistance(bike.lengthM), `by bike · ${count(bike.count, 'ride')}`)}
-                {@render figure(formatDistance(foot.lengthM), `on foot · ${count(foot.count, 'hike')}`)}
+                {@render figure(formatDistance(bike.lengthM), `${words.bike.by} · ${count(bike.count, words.bike.one)}`)}
+                {@render figure(formatDistance(foot.lengthM), `${words.foot.by} · ${count(foot.count, words.foot.one)}`)}
             </h1>
         {:else}
-            {@const main = bike.count ? bike : foot}
-            <p class="over">This year, {bike.count ? 'by bike' : 'on foot'}</p>
-            <h1 class="obc-figs year one">{@render figure(formatDistance(main.lengthM))}</h1>
-            <p class="numbers">{count(main.count, bike.count ? 'ride' : 'hike')}</p>
+            {@const group = bike.count ? 'bike' : 'foot'}
+            <p class="over">This year, {words[group].by}</p>
+            <h1 class="obc-figs year one">{@render figure(formatDistance(text.totals[group].lengthM))}</h1>
+            <p class="numbers">{count(text.totals[group].count, words[group].one)}</p>
         {/if}
-        <p>Your last {text.hike ? 'hike' : 'ride'} was {text.last.name}, {text.ago}.</p>
+        <p>Your last {text.noun} was {text.last.name}, {text.ago}.</p>
         <nav class="buttons" aria-label="This year">
             <a class="obc-key obc-amber obc-large" href={`${ROUTES.ride}/${text.last.key}`}>Look back at it</a>
             <a class="obc-key obc-large" href={`${ROUTES.planner}/new`}>Plan a route</a>
         </nav>
     {:else}
         <h1>Where do you want to go?</h1>
-        <p class="lead">Plan a route by bike or on foot. Keep your rides. Take both with you.</p>
+        <p class="lead">Plan a route by bike or on foot. Keep your tracks. Take both with you.</p>
         <p>Free. No account is necessary. Your routes stay in this browser.</p>
         <nav class="buttons" aria-label="Start">
             <a class="obc-key obc-amber obc-large" href={`${ROUTES.planner}/new`}>Plan a route</a>

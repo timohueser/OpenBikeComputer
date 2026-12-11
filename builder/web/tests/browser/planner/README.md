@@ -31,3 +31,7 @@ node planner/tile-pictures.mjs --base http://127.0.0.1:5316 [--only cycling,cont
 
 The script writes `src/components/planner/tiles/<id>-<light|dark>.jpg`. It needs the network of
 the planner release. The pictures `steepness` and `trail-grade` need a release with `ways`.
+
+## Pinned boxes
+
+`routes.test.js` holds the boxes that CI measures in Chromium on Linux, where bold Atkinson is wider than on a Mac, so on a Mac the test fails at 1440 and 390 px; its failure prints each box it measured.

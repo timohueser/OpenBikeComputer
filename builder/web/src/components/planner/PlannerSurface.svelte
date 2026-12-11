@@ -4,8 +4,10 @@
     import type { RoutingLine, Surface } from '../../lib/planner/routing';
     import { axisLeft, axisProgress, axisWidth } from '../../lib/planner/profile-axis';
     import { noteDistance } from '../../lib/planner/route-closures';
-    let { line, from, to, walking = false, lit = $bindable(), onHover }: {
-        walking?: boolean; line?: RoutingLine; from: number; to: number;
+    import type { ActivityWords } from '../../lib/planner/riding-profiles';
+    let { line, from, to, words, lit = $bindable(), onHover }: {
+        /** The words of the plan's activity. */
+        words: ActivityWords; line?: RoutingLine; from: number; to: number;
         /** The surface of the legend entry under the pointer or with the focus. */
         lit?: Surface;
         onHover: (progress: number | null) => void;
@@ -15,12 +17,12 @@
     const runs = $derived(surfaceRuns(line));
     const visible = $derived(surfaceWindow(runs, from, to));
     const shares = $derived(surfaceShares(visible));
-    const hasPushing = $derived(!walking && runs.some(run => run.pushing));
+    const hasPushing = $derived(words.pushes && runs.some(run => run.pushing));
     const pushingDistance = $derived(noteDistance(line?.pushingKm ?? 0));
     let position = $state<number | null>(null);
     const at = $derived(Math.max(from, Math.min(to, position ?? from)));
     const current = $derived(visible.find(run => run.to > at) ?? visible.at(-1));
-    const access = $derived(current?.pushing == null ? 'Access unverified' : walking ? 'Walking' : current.pushing ? 'Push bike' : 'Riding');
+    const access = $derived(current?.pushing == null ? 'Access unverified' : current.pushing && words.pushes ? 'Push bike' : words.moving);
     const description = $derived(current ? `${current.surface === 'Unknown' ? 'Unknown surface' : current.surface} · ${shares.find(share => share.surface === current.surface)?.percent || '<1'}% of the shown stretch · ${access}` : 'No surface data');
     function inspect(value: number) { if (!visible.length) return; position = Math.max(from, Math.min(to, value)); onHover(position); }
     function leave(event: PointerEvent) { if (document.activeElement !== event.currentTarget) { position = null; onHover(null); } }
@@ -40,9 +42,9 @@
 
 <div class="surface">
     <strong>Surface</strong>
-    <span class="sr-only" id={helpId}>Use the arrow keys to inspect adjacent surface and access sections. Percentages refer to the stretch that the bar shows. {#if !walking}The Push strip marks sections where you must push your bike.{/if}</span>
+    <span class="sr-only" id={helpId}>Use the arrow keys to inspect adjacent surface and access sections. Percentages refer to the stretch that the bar shows. {#if words.pushes}The Push strip marks sections where you must push your bike.{/if}</span>
     <div class="row">
-        <div class="bar" class:with-pushing={hasPushing} role="slider" tabindex={visible.length ? 0 : -1} aria-label={walking ? 'Surface along route' : 'Surface and pushing along route'} aria-describedby={helpId} aria-disabled={!visible.length} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(at * 100)} aria-valuetext={description}
+        <div class="bar" class:with-pushing={hasPushing} role="slider" tabindex={visible.length ? 0 : -1} aria-label={words.pushes ? 'Surface and pushing along route' : 'Surface along route'} aria-describedby={helpId} aria-disabled={!visible.length} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(at * 100)} aria-valuetext={description}
             onpointermove={(event) => { const box = event.currentTarget.getBoundingClientRect(); inspect(axisProgress(axis, event.clientX - box.left, box.width)); }}
             onclick={(event) => { const box = event.currentTarget.getBoundingClientRect(); inspect(axisProgress(axis, event.clientX - box.left, box.width)); }}
             onpointerleave={leave} onfocus={() => inspect(from)} onblur={() => { position = null; onHover(null); }} onkeydown={key}>

@@ -1,6 +1,5 @@
 <script lang="ts">
     import { untrack } from 'svelte';
-    import Card from '../../lib/ui/Card.svelte';
     import Segmented from '../../lib/ui/Segmented.svelte';
     import OpeningHours from '../planner/OpeningHours.svelte';
     import SurfaceLegend from '../planner/SurfaceLegend.svelte';
@@ -10,6 +9,7 @@
     import { placeAside } from './PlacePopup.svelte';
     import PlaceDisc from '../planner/PlaceDisc.svelte';
     import Lanes from '../../lib/ui/Lanes.svelte';
+    import SelectedPart from '../../lib/ui/SelectedPart.svelte';
     import { distanceTicks, fitTicks } from './ticks';
     import type { RouteSummary } from '../../lib/library/records';
     import { lineCoordinates } from '../../lib/library/summary';
@@ -28,9 +28,10 @@
     import { surfaceBarColors, surfaceRuns, surfaceShares, surfaceWindow } from '../../lib/planner/surface-data';
     import { formatDistance, formatHeight, formatPercent } from '../../lib/settings/format';
 
-    /** The bottom card of the Route page: the waypoints, the heights, the surface and the places along the route or one
-     * day of it, on one axis. Shares are 0 to 1 of the route. Without the calculated line, the rows that the summary
-     * holds show. A drag selects a part; with no part, a click on a climb in the elevation row selects the climb. */
+    /** The rows of the Route page in one frame: the waypoints, the heights, the surface and the places along the route
+     * or one day of it, on one axis. Shares are 0 to 1 of the route. Without the calculated line, the rows that the
+     * summary holds show. A drag selects a part, whose numbers stand in the head of the frame, so the rows keep their
+     * place under the pointer; with no part, a click on a climb in the elevation row selects the climb. */
     let { summary, trip, line, failed = false, facts, pins, mark, onpoint, part, onpart, hover = $bindable(null), onday,
         routePlaces = $bindable([]), litPlaces = $bindable([]), openPlaceId = $bindable(null) }: {
         summary: RouteSummary;
@@ -59,9 +60,9 @@
     /** Places load for at most PLACES_KM of the shown stretch. A place icon is ICON_PX wide and a count after it about
      * COUNT_CHAR_PX for each figure; icons that would touch join into one, whose list shows at most LIST_NAMES names. */
     const PLACES_KM = 300, ICON_PX = 24, COUNT_CHAR_PX = 7, LIST_NAMES = 30, PANEL_PX = 260;
-    /** The elevation row is ELEVATION_PX high in a window at least WIDE_PX wide and TALL_PX high. The disc of a night keeps
-     * NIGHT_PX from the middle of a waypoint pin. */
-    const ELEVATION_PX = 120, WIDE_PX = 1200, TALL_PX = 800, ELEVATION_ROW = 1, NIGHT_PX = 20;
+    /** The elevation row is ELEVATION_PX high in a window at least WIDE_PX wide and TALL_PX high; the waypoints and the
+     * places are LOW_ROW_PX high. The disc of a night keeps NIGHT_PX from the middle of a waypoint pin. */
+    const ELEVATION_PX = 120, WIDE_PX = 1200, TALL_PX = 800, ELEVATION_ROW = 1, NIGHT_PX = 20, LOW_ROW_PX = 36;
     const searchable = /^(?:[nwr]|Q)[1-9]\d*$/;
 
     /** The pointer on the axis of the shown stretch while it is over the elevation row or moved by the keys. */
@@ -120,6 +121,7 @@
     const hoveredClimb = $derived(onProfile === undefined ? -1 : climbAt(shown.from + onProfile * span));
     const litClimb = $derived(climbs.findIndex(climb => same(hover, climb)));
     const lit = $derived(litClimb >= 0 ? litClimb : chosenClimb >= 0 ? chosenClimb : undefined);
+    const partId = $props.id();
     // A climb gives its own length and gain, as the left card does; a profile with no heights gives no gain.
     const partText = $derived.by(() => {
         if (!part) return '';
@@ -238,7 +240,7 @@
     {@const website = websiteLink(found?.website ?? own.website)}
     {@const phone = found?.phone ?? own.phone}
     {@const hours = found?.opening_hours ?? own.openingHours}
-    <div class="panel" data-panel style:left={`${shift}px`}>
+    <div class="obc-float panel" data-panel style:left={`${shift}px`}>
         <strong>{point.label}</strong>
         {#if point.placeKind}<small>{kindLabel(point.placeKind)}</small>{/if}
         {#if point.note}<p>{point.note}</p>{/if}
@@ -285,10 +287,12 @@
 {/snippet}
 
 {#snippet surface()}
+    <div class="surface">
     <div class="bar">
         {#each runs as run, i (i)}<span class:dim={litSurface && run.surface !== litSurface} style:left={`${x(run.from) * 100}%`} style:width={`${(run.to - run.from) / span * 100}%`} style:background={surfaceBarColors[run.surface]}></span>{/each}
     </div>
     {#if line}<SurfaceLegend shares={surfaceShares(runs)} bind:lit={litSurface} />{:else}<div class="legend-space"></div>{/if}
+    </div>
 {/snippet}
 
 {#snippet placeRow()}
@@ -318,7 +322,7 @@
                         {#if several}<span class="count">{ids.length}</span>{/if}
                     </button>
                     {#if listed === i}
-                        <div class="panel list" data-panel style:left={`${shift}px`}>
+                        <div class="obc-float panel list" data-panel style:left={`${shift}px`}>
                             {#each group.places.slice(0, LIST_NAMES) as item (item.place.id)}
                                 <button type="button" onpointerenter={() => litPlaces = [item.place.id]} onpointerleave={() => litPlaces = []}
                                     onclick={() => openPlace(item.place.id)}><span>{item.place.label}</span><small>{placeAside(item)}</small></button>
@@ -339,25 +343,24 @@
         <Segmented compact label="Shown days" value={day} onChange={value => { day = value; onpart(null); }}
             options={[{ value: 'all', label: days.length === 2 ? 'Both days' : 'All days' }, ...days.map(item => ({ value: String(item.number), label: `Day ${item.number}` }))]} />
     {/if}
-    <Menu label="Places" left items={[
+    <Menu label="Places" left buttonClass="obc-key obc-small" items={[
         ...categoryIds.map(id => ({ label: placeCategories[id].label, checked: category === id, run: () => { category = id; listed = undefined; } })),
         ...category ? [{ label: 'Hide places', rule: true, run: () => { category = ''; listed = undefined; } }] : [],
     ]} />
+    {#if part && partText}<SelectedPart id={partId} text={partText} onclear={() => onpart(null)} />{/if}
 {/snippet}
 
 <div class="rows">
-    <Card>
-        <Lanes label="Profile" {ticks} ticksAfter={ELEVATION_ROW + 1} {header} pointer={mark !== undefined && inside(mark) ? x(mark) : undefined}
-            chip={pointer} onpointer={point} part={shownPart} {partText} onclick={click}
-            onpart={next => onpart(next && [shown.from + next[0] * span, shown.from + next[1] * span])}
-            rows={[
-                { label: 'Waypoints', draw: waypoints, height: 24 },
-                { label: 'Elevation', draw: elevation, height: elevationHeight },
-                // The lane waits for the calculated line, so the answer moves nothing.
-                ...runs.length || (!line && !failed) ? [{ label: 'Surface', draw: surface }] : [],
-                ...category ? [{ label: placeCategories[category].label, draw: placeRow, height: 28 }] : [],
-            ]} />
-    </Card>
+    <Lanes label="Profile" {ticks} ticksAfter={ELEVATION_ROW + 1} {header} pointer={mark !== undefined && inside(mark) ? x(mark) : undefined}
+        chip={pointer} onpointer={point} part={shownPart} onclick={click} describedby={part && partText ? partId : undefined}
+        onpart={next => onpart(next && [shown.from + next[0] * span, shown.from + next[1] * span])}
+        rows={[
+            { label: 'Waypoints', draw: waypoints, height: LOW_ROW_PX },
+            { label: 'Elevation', draw: elevation, height: elevationHeight },
+            // The lane waits for the calculated line, so the answer moves nothing.
+            ...runs.length || (!line && !failed) ? [{ label: 'Surface', draw: surface }] : [],
+            ...category ? [{ label: placeCategories[category].label, draw: placeRow, height: LOW_ROW_PX }] : [],
+        ]} />
 </div>
 
 <style>
@@ -405,9 +408,6 @@
         width: max-content;
         max-width: min(260px, 90vw);
         padding: 10px 12px;
-        border: 1px solid var(--line-strong);
-        border-radius: 8px;
-        background: var(--panel);
         font-size: 13px;
     }
     /* Covers the gap above the panel, so that the pointer does not leave the pin on its way to a link. */
@@ -440,14 +440,17 @@
         color: var(--forest);
         overflow-wrap: anywhere;
     }
+    .surface {
+        padding: 8px 0;
+    }
     /* The bar stands beside its label; its legend follows under it. */
     .bar {
         position: relative;
         height: 10px;
         margin: 3px 0;
         overflow: hidden;
-        border-radius: 5px;
-        background: var(--parchment-2);
+        border-radius: 2px;
+        background: var(--tan-1);
     }
     .bar span {
         position: absolute;
@@ -486,6 +489,7 @@
         color: var(--ink);
     }
     .place :global(.place-disc) {
+        --disc-size: 22px;
         margin: 0 1px;
     }
     .place svg {
@@ -523,13 +527,14 @@
         gap: 1px;
         padding: 6px 8px;
         border: 0;
-        border-radius: 5px;
+        border-radius: 3px;
         background: none;
         color: var(--ink);
         text-align: left;
+        transition: background-color var(--tint) var(--arrive);
     }
     .list button:hover {
-        background: var(--parchment-2);
+        background: var(--tan-1);
     }
     .list .more {
         margin: 0;

@@ -99,7 +99,7 @@ export async function applyQueryChanges(
     } else if (change.op === 'route') {
       if (change.perDay?.unit === 'h')
         throw new Error(
-          'Use kilometres per day until riding-time data is connected.',
+          'Give the day in kilometres. Hours a day do not work yet.',
         );
       const resolved = change.points!;
       const points = resolved.map((p, i) =>
@@ -123,7 +123,7 @@ export async function applyQueryChanges(
       const days = Math.max(1, typed ?? 1);
       if (days > maxRidingDays)
         throw new Error(
-          `This request needs more than ${maxRidingDays} riding days. Increase the daily distance.`,
+          `This request needs more than ${maxRidingDays} days. Increase the daily distance.`,
         );
       trip = { ...withDays(trip, days), daysSet: typed === undefined ? undefined : true, mode: days > 1 ? 'trip' : 'route' };
     } else throw new Error('This edit is not available. Search again.');

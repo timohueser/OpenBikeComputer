@@ -5,7 +5,7 @@
     import { settings } from '../../lib/settings/settings.svelte';
 
     /** The totals of the whole plan as four figures, each a number over its name. */
-    let { distance, ascent, descent, hours, walking = false }: { distance: number; ascent: number | null; descent: number | null; walking?: boolean; hours: number | null } = $props();
+    let { distance, ascent, descent, hours }: { distance: number; ascent: number | null; descent: number | null; hours: number | null } = $props();
     const minutes = $derived(hours === null ? null : Math.round(hours * 60));
     const km = $derived(distanceIn(distance * 1000).toFixed(1));
     const up = $derived(ascent === null ? null : Math.round(heightIn(ascent)));
@@ -32,7 +32,7 @@
     {@render figure('Distance', km, settings.units)}
     {@render figure('Ascent', up, heightUnit(), 'triangle-up')}
     {@render figure('Descent', down, heightUnit(), 'triangle-down')}
-    {@render figure(walking ? 'Walking time' : 'Riding time', hours === null ? null : clock(hours), 'h', undefined, minutes === null ? undefined : spoken(minutes))}
+    {@render figure('Time moving', hours === null ? null : clock(hours), 'h', undefined, minutes === null ? undefined : spoken(minutes))}
 </dl>
 
 <style>

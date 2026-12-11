@@ -26,9 +26,9 @@
         align-items: center;
         gap: 8px 16px;
         padding: 10px 16px 6px;
-        border-radius: 8px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-frame);
         background: var(--panel);
-        box-shadow: var(--planner-shadow);
     }
     .variable { flex: none; }
     /* On a narrow map the year takes its own line under the date and the switch. */

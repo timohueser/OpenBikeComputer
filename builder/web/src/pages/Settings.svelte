@@ -65,7 +65,7 @@
         } catch (error) {
             if (noPhotos || !(error instanceof TooLarge) || !(await library.photoIds()).length) throw error;
             noPhotos = true;
-            return 'With its photos, the library is too large for one backup file. A backup with no photos holds the routes and the rides.';
+            return 'With its photos, the library is too large for one backup file. A backup with no photos holds the routes and the tracks.';
         }
     });
 
@@ -75,8 +75,8 @@
         void run(async () => {
             const added = await loadBackup(library, chosen);
             if (added.settings) updateSettings(readSettings(added.settings));
-            return added.photos ? `Added ${plural(added.routes, 'route')}, ${plural(added.rides, 'ride')} and ${plural(added.photos, 'photo')}.`
-                : `Added ${plural(added.routes, 'route')} and ${plural(added.rides, 'ride')}.`;
+            return added.photos ? `Added ${plural(added.routes, 'route')}, ${plural(added.rides, 'track')} and ${plural(added.photos, 'photo')}.`
+                : `Added ${plural(added.routes, 'route')} and ${plural(added.rides, 'track')}.`;
         });
     }
 
@@ -109,11 +109,11 @@
     {#each values as { key, label, unit, zones } (key)}
         <RiderValue id={key} {label} {unit} value={settings[key]} range={RANGES[key]} {zones} onSet={value => setValue(key, value)} />
     {/each}
-    <p class="note">A new ride from the OpenBikeComputer brings the values of the device, and they replace these. A ride keeps its values when you change them later.</p>
+    <p class="note">A new track from the OpenBikeComputer brings the values of the device, and they replace these. A track keeps its values when you change them later.</p>
     <section aria-labelledby={heading}>
         <h3 id={heading}>Your library</h3>
         <p class="count">
-            {#if counts}{plural(counts.routes, 'route')} and {plural(counts.rides, 'ride')} are saved in this browser only.{/if}
+            {#if counts}{plural(counts.routes, 'route')} and {plural(counts.rides, 'track')} are saved in this browser only.{/if}
         </p>
         <div class="buttons">
             <button type="button" class="obc-key obc-small" onclick={save} disabled={busy || !counts || counts.routes + counts.rides === 0}>{noPhotos ? 'Save a backup with no photos' : 'Save a backup file'}</button>
@@ -128,7 +128,7 @@
 {#if confirming}
     <Window title="Delete all?" onClose={() => { confirming = false; failure = ''; }}>
         {#snippet children(close)}
-        <p>Your routes and rides leave this browser. The device keeps its own, and its rides come in again at the next connection. Close other tabs of this app first.</p>
+        <p>Your routes and tracks leave this browser. The device keeps its own, and its tracks come in again at the next connection. Close other tabs of this app first.</p>
         {#if failure}<p class="message" role="alert">{failure}</p>{/if}
         <div class="window-buttons">
             <button type="button" class="obc-key obc-quiet" onclick={close}>Cancel</button>

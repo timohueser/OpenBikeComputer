@@ -186,7 +186,7 @@
                         {#if side.open}<span class="open">Open now</span>{:else}<button type="button" class="obc-key obc-small open-route" onclick={() => onOpen(side.id)}>Open in planner</button>{/if}
                         {#if s}
                             <p>{compareSummary(s.days)}</p>
-                            <p class="totals">{km(distanceIn(s.view.summary.distance * 1000))} {settings.units}{side.line?.unknownElevationKm === 0 ? ` · ↑ ${km(heightIn(s.view.summary.ascent))} ${heightUnit()}` : ''} · {duration(s.view.summary.hours)} riding</p>
+                            <p class="totals">{km(distanceIn(s.view.summary.distance * 1000))} {settings.units}{side.line?.unknownElevationKm === 0 ? ` · ↑ ${km(heightIn(s.view.summary.ascent))} ${heightUnit()}` : ''} · {duration(s.view.summary.hours)} moving</p>
                             {#if failed[i].length}
                                 <p role="alert">Some towns for the nights could not load, so some nights end at even points.</p>
                                 <button type="button" class="obc-key obc-small" onclick={() => failed[i].forEach(key => finders[i].retry(key))}>Retry</button>
@@ -236,7 +236,7 @@
                     {/each}
                     <p>{focus ? `${sides[focus.side].title} in its day colours, ${sides[1 - focus.side].title} in grey.` : 'Point at a route to see its days. Click it to keep it.'}</p>
                 </div>
-                <div class="zoom">
+                <div class="zoom obc-join obc-column">
                     <button type="button" class="obc-key obc-square" onclick={() => map?.zoomBy(1)} aria-label="Zoom in"><Icon name="plus" /></button>
                     <button type="button" class="obc-key obc-square" onclick={() => map?.zoomBy(-1)} aria-label="Zoom out"><Icon name="minus" /></button>
                 </div>
@@ -258,7 +258,7 @@
                             </svg>
                             {#each drawn.days.slice(0, -1) as day (day.number)}<span class="night" style:left={`${x(i, day.to) / 10}%`}></span>{/each}
                             {#if drawn.top}<span class="top" style:left={`${x(i, drawn.top.progress) / 10}%`} style:top={`${y(drawn.top.height) / 112 * 100}%`}>{km(heightIn(drawn.top.height!))} {heightUnit()}</span>{/if}
-                            <span class="caption"><span class="dot" style:background={tone(i)}></span><strong>{side.title}</strong> · {km(distanceIn(shown[i].view.summary.distance * 1000))} {settings.units} ridden</span>
+                            <span class="caption"><span class="dot" style:background={tone(i)}></span><strong>{side.title}</strong> · {km(distanceIn(shown[i].view.summary.distance * 1000))} {settings.units}</span>
                         </div>
                     {/if}
                 {/each}
@@ -313,10 +313,7 @@
     .chip.focused:not([aria-pressed="true"]) { background: var(--key-over); }
     .chip strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
     .chip small { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--ink-soft); }
-    /* Joined one over the other, as the map keys of the planner: the upper key has no ledge. */
-    .zoom { position: absolute; top: 16px; right: 16px; z-index: 3; display: flex; flex-direction: column; }
-    .zoom .obc-key:first-child { border-radius: var(--radius-control) var(--radius-control) 0 0; box-shadow: none; }
-    .zoom .obc-key + .obc-key { margin-top: -1px; border-radius: 0 0 var(--radius-control) var(--radius-control); }
+    .zoom { position: absolute; top: 16px; right: 16px; z-index: 3; }
     .profiles { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 24px 8px 24px; border-top: 1px solid var(--line); }
     .profile { position: relative; height: 84px; }
     svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }

@@ -111,7 +111,8 @@
         if (pale && band) view.setGrid(cellSize(band.cell_log2) / 1e6, GRID_ORIGIN / 1e6);
         // The zoom buttons of Leaflet are two joined keys of the page; without `leaflet-bar` no rule of Leaflet draws them.
         const zoom = mapEl.querySelector(".leaflet-control-zoom");
-        zoom?.classList.remove("leaflet-bar");
+        zoom?.classList.replace("leaflet-bar", "obc-join");
+        zoom?.classList.add("obc-column");
         zoom?.querySelectorAll("a").forEach((key) => key.classList.add("obc-key", "obc-square"));
     });
 
@@ -767,20 +768,4 @@
         top: 116px;
     }
 
-    /* Joined one over the other, as the map keys of the planner: the upper key has no ledge. */
-    .map-wrap :global(.leaflet-control-zoom) {
-        display: flex;
-        flex-direction: column;
-    }
-    .map-wrap :global(.leaflet-control-zoom .obc-key) {
-        font: 400 22px/1 var(--sans);
-    }
-    .map-wrap :global(.leaflet-control-zoom .obc-key:first-child) {
-        border-radius: var(--radius-control) var(--radius-control) 0 0;
-        box-shadow: none;
-    }
-    .map-wrap :global(.leaflet-control-zoom .obc-key + .obc-key) {
-        margin-top: -1px;
-        border-radius: 0 0 var(--radius-control) var(--radius-control);
-    }
 </style>

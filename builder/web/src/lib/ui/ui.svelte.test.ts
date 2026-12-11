@@ -2,6 +2,7 @@
 import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import Check from './Check.svelte';
+import Segmented from './Segmented.svelte';
 import Switch from './Switch.svelte';
 import Tabs from './Tabs.svelte';
 import Window from './Window.svelte';
@@ -51,14 +52,26 @@ it('a check box gives its state to the binding', () => {
 });
 
 it('tabs show the chosen tab, and an arrow key chooses and focuses the next one, wrapping at the end', () => {
-    const props = $state({ label: 'Routes or rides', value: 'ridden', options: [{ value: 'planned', label: 'Planned', count: 14 }, { value: 'ridden', label: 'Ridden' }],
+    const props = $state({ label: 'Planned or recorded', value: 'ridden', options: [{ value: 'planned', label: 'Planned', count: 14 }, { value: 'ridden', label: 'Recorded' }],
         onChange: (value: string) => { props.value = value; } });
     shown = mount(Tabs, { target: document.body, props });
     const tabs = () => [...document.querySelectorAll<HTMLButtonElement>('[role="tablist"] [role="tab"]')];
-    expect(tabs().map(tab => [tab.textContent, tab.getAttribute('aria-selected'), tab.tabIndex])).toEqual([['Planned 14', 'false', -1], ['Ridden', 'true', 0]]);
+    expect(tabs().map(tab => [tab.textContent, tab.getAttribute('aria-selected'), tab.tabIndex])).toEqual([['Planned 14', 'false', -1], ['Recorded', 'true', 0]]);
     tabs()[1].focus();
     tabs()[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     flushSync();
     expect(props.value).toBe('planned');
     expect(document.activeElement).toBe(tabs()[0]);
+});
+
+it('an arrow key steps past an option that is off', () => {
+    const props = $state({ label: 'Kind', value: 'ride', options: [{ value: 'ride', label: 'Ride' }, { value: 'route', label: 'Planned route', disabled: true }, { value: 'photo', label: 'Photo' }],
+        onChange: (value: string) => { props.value = value; } });
+    shown = mount(Segmented, { target: document.body, props });
+    const radios = [...document.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    radios[0].focus();
+    radios[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    flushSync();
+    expect(props.value).toBe('photo');
+    expect(document.activeElement).toBe(radios[2]);
 });

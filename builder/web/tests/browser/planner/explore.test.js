@@ -36,8 +36,8 @@ test('the Explore page searches the day hikes of the map view, plans one and com
   await page.getByRole('option', { name: /^Freiburg/ }).click();
   // The least paved first; the long route is no row, the bike routes are not for hiking, and the stage is there and back.
   await expect(list.getByRole('heading')).toHaveText('2 hikes');
-  await expect(rows).toHaveText([/^\s*Schlossberg loop\s*Loop · 1\.2\skm · 150\sm up · T2\s*PLarge car park\s*$/,
-    /^\s*Westweg 2\s*There and back · 5\.0\skm · 100\sm up · 2h 50m · T1\s*No car park\s*$/]);
+  await expect(rows).toHaveText([/^\s*Schlossberg loop\s*1\.2\skm 150\sm up\s*Loop T2\s*PLarge car park\s*$/,
+    /^\s*Westweg 2\s*5\.0\skm 100\sm up 2:50\sh\s*There and back T1\s*No car park\s*$/]);
   // "Sort by" orders the rows and marks its order.
   await list.getByRole('button', { name: 'Sort by: Best match' }).click();
   await page.getByRole('button', { name: 'Climb' }).click();
@@ -175,7 +175,10 @@ test('the text field sends each typed phrase to its slot, takes one suggestion w
   expect(errors).toEqual([]);
 });
 
-test('the name on the card of a hike opens the page of the route, and Back and "‹ Explore" open the card again', async ({ page }) => {
+/** The key back to Explore of the page of a route or a trail; the bar of the pages has a link "Explore" too. */
+const backKey = page => page.locator('.detail').getByRole('link', { name: 'Explore', exact: true });
+
+test('the name on the card of a hike opens the page of the route, and Back and the key "Explore" open the card again', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const open = await openCard(page, 'Westweg 2', 1440, 900);
@@ -194,33 +197,33 @@ test('the name on the card of a hike opens the page of the route, and Back and "
   await open.getByRole('link', { name: 'Westweg 2' }).click();
   await expect(page).toHaveURL(/#\/signed\/9-267-177\/202$/);
   await expect(page.getByRole('heading', { name: 'Westweg 2' })).toBeVisible();
-  // The Time is the stored time of the record, before and after the routing answer, whose own time is a few minutes.
-  const time = page.locator('.numbers div', { hasText: 'Time' }).locator('dd');
-  await expect(time).toHaveText('1h 30m');
+  // The time moving is the stored time of the record, before and after the routing answer, whose own time is a few minutes.
+  const time = page.locator('.numbers div', { hasText: 'Time moving' }).locator('dd');
+  await expect(time).toHaveText('1:30 h');
   await expect(page.getByText('Finding the climbs…')).toBeVisible();
   answer();
   await expect(page.getByText('Finding the climbs…')).toHaveCount(0);
-  await expect(time).toHaveText('1h 30m');
+  await expect(time).toHaveText('1:30 h');
   await expect(page.locator('.title')).toContainText('Stage 2 of 2 · Westweg');
   await expect(page.getByRole('button', { name: 'Plan this route' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Explore', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Explore' })).toHaveAttribute('aria-current', 'page');
 
   await page.goBack();
   await expect(open.getByRole('link', { name: 'Westweg 2' })).toBeVisible();
   await open.getByRole('link', { name: 'Westweg 2' }).click();
   await expect(page).toHaveURL(/#\/signed\/9-267-177\/202$/);
-  // Coming from the row, "‹ Explore" is Back.
-  await page.getByRole('link', { name: '‹ Explore' }).click();
+  // Coming from the row, the key "Explore" is Back.
+  await backKey(page).click();
   await expect(open.getByRole('link', { name: 'Westweg 2' })).toBeVisible();
   await page.goForward();
   await expect(page).toHaveURL(/#\/signed\/9-267-177\/202$/);
 
-  // After a reload, "‹ Explore" opens the search of the browser on the route; the test build has no far files, so it is a day route.
+  // After a reload, the key "Explore" opens the search of the browser on the route; the test build has no far files, so it is a day route.
   for (const [name, address] of [['Westweg 2', '9-267-177/202'], ['Schlossberg loop', '9-267-177/101']]) {
     await page.goto(`/planner.html#/signed/${address}`);
     await page.reload();
     await expect(page.getByRole('heading', { name })).toBeVisible();
-    await page.getByRole('link', { name: '‹ Explore' }).click();
+    await backKey(page).click();
     await expect(page).toHaveURL(/#\/explore(\?.*)?$/);
     await expect(currentRow(page)).toContainText(name);
     await expect(page.getByRole('region', { name })).toBeVisible();
@@ -233,7 +236,7 @@ test('the name on the card of a hike opens the page of the route, and Back and "
   await expect(page).toHaveURL(/must=peak/);
   await page.goto('/planner.html#/signed/9-267-177/202');
   await page.reload();
-  await page.getByRole('link', { name: '‹ Explore' }).click();
+  await backKey(page).click();
   await expect(currentRow(page)).toContainText('Westweg 2');
   await expect(slotText(page, 'way')).toHaveText('Anything');
 
@@ -241,7 +244,7 @@ test('the name on the card of a hike opens the page of the route, and Back and "
   await page.evaluate(() => localStorage.setItem('explore-day-query', 'start=10.2,49.6'));
   await page.goto('/planner.html#/signed/9-267-177/101');
   await page.reload();
-  await page.getByRole('link', { name: '‹ Explore' }).click();
+  await backKey(page).click();
   await expect(currentRow(page)).toContainText('Schlossberg loop');
   await expect(slotText(page, 'from')).toHaveText('Anywhere on the map');
 
@@ -417,7 +420,7 @@ test('the trail name on a stage page opens the page of the trail, whose rows ope
   await expect(page.locator('.title')).toContainText('1 of 3 stages');
   // Stage 1 is a gap; stage 3 is outside the release and has no row.
   const rows = page.locator('.facts li');
-  await expect(rows).toHaveText([/^Stage 1.*Not in the map data/, /^Stage 2.*1h 30m/]);
+  await expect(rows).toHaveText([/^Stage 1.*Not in the map data/, /^Stage 2.*1:30\sh/]);
   await expect(rows.nth(0)).toHaveClass(/\bgap\b/);
   await expect(rows.nth(0).getByRole('link')).toHaveCount(0);
 
@@ -426,12 +429,12 @@ test('the trail name on a stage page opens the page of the trail, whose rows ope
   await page.goBack();
   await expect(page).toHaveURL(/#\/trail\/300$/);
   await expect(rows).toHaveCount(2);
-  // After a reload no page is before this one: "‹ Explore" opens Explore on the trail, in the box of its stage lines. The
+  // After a reload no page is before this one: the key "Explore" opens Explore on the trail, in the box of its stage lines. The
   // click writes that state at once; Explore writes its own state later.
   await page.reload();
   await expect(page.locator('.routes-map')).toBeVisible();
   const state = await page.evaluate(() => {
-    [...document.querySelectorAll('a')].find(link => link.textContent === '‹ Explore').click();
+    document.querySelector('.detail .back').click();
     return history.state.explore;
   });
   expect(state).toEqual({ view: [7.88, 47.98, 7.91, 48].map(value => expect.closeTo(value, 6)), tab: 'long', trail: 300 });

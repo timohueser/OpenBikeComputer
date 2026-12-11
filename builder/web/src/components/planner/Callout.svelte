@@ -7,13 +7,13 @@
     import { onMount, type Snippet } from 'svelte';
     import Icon from '../../lib/ui/Icon.svelte';
 
-    /** The frame of a map popup: a palette on the panel colour of the theme, with a close button, Escape, and the focus,
-     * which it takes on mount unless `takeFocus` is false and gives back to the opener on close, or to its map when the
-     * opener has gone. It never takes the focus from a control that the rider chose before its first frame. Its style
-     * gives the parts of each popup one look: a `header` with a `.glyph`, the title and a `.meta` line, `.facts`,
-     * `.subs` of second actions, and a `.dock` at the bottom with the `.hint` line and the `.tiles`. The part marked
-     * `data-aim` is straight over the point of the popup. A part with `data-hint` gives its text to `children` while
-     * the pointer or the focus is on it, and one with `data-key` takes that key; Enter takes the `.go` tile. */
+    /** The frame of a map popup, with a close button, Escape, and the focus, which it takes on mount unless `takeFocus`
+     * is false and gives back to the opener on close, or to its map when the opener has gone. It never takes the focus
+     * from a control that the rider chose before its first frame. Its style gives the parts of each popup one look: a
+     * `header` with a `.glyph`, the title and a `.meta` line, `.facts`, `.subs` of second actions, `.rows` of a list, and
+     * a `.dock` at the bottom with the `.hint` line and the `.tiles`, which are tile keys. The part marked `data-aim` is
+     * straight over the point of the popup. A part with `data-hint` gives its text to `children` while the pointer or the
+     * focus is on it, and one with `data-key` takes that key; Enter takes the `.go` tile. */
     let { label, onClose, takeFocus = true, children }: {
         label: string;
         onClose: () => void;
@@ -71,51 +71,31 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div class="callout" bind:this={root} tabindex="-1" role="dialog" aria-label={label} onkeydown={key}
     onpointerover={aim} onfocusin={aim} onpointerleave={() => hint = null} onfocusout={() => hint = null}>
-    <button type="button" class="close" onclick={close} aria-label="Close"><Icon name="close" size={14} /></button>
+    <button type="button" class="close" onclick={close} aria-label="Close"><Icon name="close" size={16} /></button>
     {@render children(hint)}
 </div>
 
 <style>
-    /* The map sets the free room; the content scrolls as a last resort. */
+    /* The map sets the free room; the content scrolls as a last resort. With the outline of the popup it is 318 px wide. */
     .callout {
         position: relative;
         display: flex;
         flex-direction: column;
-        gap: 8px;
-        width: 320px;
+        gap: 10px;
+        width: 315px;
         max-width: var(--callout-width);
         max-height: var(--callout-room);
+        box-sizing: border-box;
         overflow-y: auto;
-        padding: 10px 10px 0;
-        border-radius: 14px;
+        padding: 12px 12px 0;
         color: var(--ink);
-        font: 400 13px/1.4 var(--sans);
+        font: 400 14px/1.4 var(--sans);
         outline: none;
-        /* The ground of a tile, of the track of a choice, of the chosen tile in it, and of a small button in a track. */
-        --tile: var(--parchment-2);
-        --tile-over: var(--parchment-3);
-        --track: var(--parchment-2);
-        --lit: var(--panel);
-        --on-lit: var(--ink);
-        --lit-ring: var(--line-strong);
-        --knob: var(--panel);
-    }
-    /* On the dark panel the greens of the page are too near it: the tiles are lighter than the panel, the track is
-       darker, and the chosen tile is the light one. */
-    :global(:root[data-theme="dark"]) .callout {
-        --tile: rgb(255 255 255 / .09);
-        --tile-over: rgb(255 255 255 / .16);
-        --track: rgb(0 0 0 / .28);
-        --lit: var(--ink);
-        --on-lit: var(--panel);
-        --lit-ring: transparent;
-        --knob: var(--tile);
     }
     .callout > :global(*) {
         flex: none;
     }
-    .callout :global(button),
-    .callout :global(a.sub) {
+    .callout :global(button:where(:not(.obc-key))) {
         border: 0;
         background: none;
         color: inherit;
@@ -128,18 +108,20 @@
     }
     .close {
         position: absolute;
-        top: 10px;
-        right: 10px;
+        top: 12px;
+        right: 12px;
         z-index: 2;
         display: grid;
         place-items: center;
         width: 28px;
         height: 28px;
-        border-radius: 7px;
+        padding: 0;
+        border-radius: 4px;
         color: var(--ink-soft);
+        transition: background-color var(--tint) var(--arrive);
     }
     .close:hover {
-        background: var(--tile);
+        background: var(--tan-1);
         color: var(--ink);
     }
 
@@ -147,9 +129,10 @@
     .callout :global(header) {
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: 8px;
         min-width: 0;
-        padding: 2px 30px 2px 4px;
+        min-height: 28px;
+        padding-right: 34px;
     }
     .callout :global(header > div) {
         flex: 1;
@@ -159,16 +142,20 @@
         display: grid;
         place-items: center;
         flex: none;
+        color: var(--ink);
+    }
+    /* The symbol of a thing of the map is its mark: a place, a warning, the route, the end of a day. */
+    .callout :global(.glyph:is(.place, .warn, .on-route, .day)) {
+        box-sizing: border-box;
         width: 30px;
         height: 30px;
         border-radius: 50%;
-        background: var(--tile);
         font: 700 13px var(--sans);
     }
-    /* The symbol in the colour of its thing on the map: a place, a warning, the route. */
     .callout :global(.glyph.place) {
+        border: 1.5px solid var(--ink);
         background: var(--place-disc);
-        color: #fff;
+        color: var(--on-amber);
     }
     .callout :global(.glyph.warn) {
         background: var(--coral);
@@ -176,11 +163,15 @@
     }
     .callout :global(.glyph.on-route) {
         background: var(--route);
-        color: #fff;
+        color: var(--panel);
+    }
+    .callout :global(.glyph.day) {
+        border: 2px dashed var(--day);
+        background: var(--panel);
     }
     .callout :global(h2) {
         margin: 0;
-        font: 600 15px/1.25 var(--sans);
+        font: 700 15px/1.25 var(--sans);
         overflow-wrap: anywhere;
     }
     .callout :global(p) {
@@ -188,12 +179,8 @@
     }
     .callout :global(.meta) {
         color: var(--ink-soft);
-        font-size: 12px;
+        font-size: 13px;
         font-variant-numeric: tabular-nums;
-    }
-    .callout > :global(p),
-    .callout > :global(section) {
-        padding: 0 4px;
     }
     .callout :global(a) {
         color: var(--ink);
@@ -203,69 +190,25 @@
         color: var(--link);
     }
 
-    /* A tile is an action: a symbol over one word. The amber tile is the usual one. */
+    /* A tile is an action: a symbol over one word. The amber tile is the usual one. The tiles share the width. */
     .callout :global(.tiles) {
         display: grid;
         grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr));
         gap: 6px;
     }
-    .callout :global(.tile) {
-        display: grid;
-        justify-items: center;
-        align-content: center;
-        gap: 5px;
-        min-height: 66px;
-        padding: 10px 2px 9px;
-        border-radius: 10px;
-        background: var(--tile);
-        font: 600 12px/1.2 var(--sans);
+    .callout :global(.obc-tile) {
+        min-width: 0;
+        padding: 0 4px;
+        line-height: 1.15;
         text-align: center;
+        white-space: normal;
     }
-    .callout :global(.tile:hover:not(:disabled)) {
-        background: var(--tile-over);
-    }
-    .callout :global(.tile.go) {
-        background: var(--amber);
-        color: var(--on-amber);
-    }
-    .callout :global(.tile.go:hover:not(:disabled)) {
-        background: color-mix(in srgb, var(--amber) 88%, #fff);
-    }
-    .callout :global(.tile.danger) {
-        background: color-mix(in srgb, var(--coral) 16%, transparent);
-        color: var(--coral);
-    }
-    .callout :global(.tile.danger:hover) {
-        background: color-mix(in srgb, var(--coral) 28%, transparent);
-    }
-    .callout :global(.tile:disabled) {
-        opacity: .4;
-    }
-    /* A choice of one: the tiles share a track, and the chosen one is lit. */
+    /* A choice of one: joined tile keys, the chosen one down. */
     .callout :global(.track) {
         display: grid;
         grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr));
-        gap: 2px;
-        padding: 3px;
-        border-radius: 12px;
-        background: var(--track);
     }
-    .callout :global(.track .tile) {
-        min-height: 60px;
-        border-radius: 9px;
-        background: none;
-        color: var(--ink-soft);
-    }
-    .callout :global(.track .tile:hover) {
-        background: none;
-        color: var(--ink);
-    }
-    .callout :global(.track .tile[aria-checked="true"]) {
-        background: var(--lit);
-        color: var(--on-lit);
-        box-shadow: inset 0 0 0 1px var(--lit-ring);
-    }
-    /* The track and, at the far end, the tile that removes. */
+    /* The choice and, at the far end, the tile that removes. */
     .callout :global(.split) {
         display: grid;
         grid-template-columns: minmax(0, 1fr) 66px;
@@ -278,22 +221,11 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        min-height: 20px;
-        padding: 0 4px;
+        min-height: 22px;
         color: var(--ink-soft);
-        font-size: 12px;
     }
-    .callout :global(kbd) {
-        display: inline-grid;
-        place-items: center;
-        min-width: 18px;
-        height: 18px;
+    .callout :global(.hint kbd) {
         margin-left: auto;
-        padding: 0 4px;
-        border-radius: 5px;
-        box-shadow: inset 0 0 0 1px var(--line), inset 0 -2px 0 var(--line);
-        color: var(--ink-soft);
-        font: 600 10px var(--mono);
     }
     /* The usual actions stay in view at the bottom while a long popup scrolls. */
     .callout :global(.dock) {
@@ -302,30 +234,20 @@
         display: grid;
         gap: 8px;
         /* Its ground starts over the hint, so the text that scrolls under it ends clear of the line. */
-        margin: -8px -10px 0;
-        padding: 8px 10px 10px;
+        margin: -8px -12px 0;
+        padding: 8px 12px 12px;
         background: var(--panel);
     }
 
-    /* A second action is a row as high as a button. */
+    /* A second action is a small quiet key with its symbol before its name. */
     .callout :global(.subs) {
         display: grid;
         grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr));
         gap: 6px;
     }
     .callout :global(.sub) {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        min-height: 34px;
-        padding: 0 10px;
-        border-radius: 9px;
-        box-shadow: inset 0 0 0 1px var(--line);
-        font: 600 12px var(--sans);
-        text-align: left;
-    }
-    .callout :global(.sub:hover) {
-        background: var(--tile);
+        justify-content: flex-start;
+        min-width: 0;
     }
     .callout :global(.sub svg) {
         flex: none;
@@ -349,15 +271,15 @@
         align-items: center;
         gap: 10px;
         width: 100%;
-        min-height: 42px;
-        padding: 0 10px;
-        border-radius: 10px;
-        background: var(--tile);
-        font: 600 13px var(--sans);
+        min-height: 40px;
+        padding: 0 8px;
+        border-radius: var(--radius-control);
+        font: 600 14px var(--sans);
         text-align: left;
+        transition: background-color var(--tint) var(--arrive);
     }
     .callout :global(.row:hover) {
-        background: var(--tile-over);
+        background: var(--tan-1);
     }
     .callout :global(.row svg) {
         flex: none;
@@ -374,7 +296,7 @@
         flex-shrink: 100;
         margin-left: auto;
         color: var(--ink-soft);
-        font: 400 12px var(--sans);
+        font: 400 13px var(--sans);
     }
 
     /* Facts with a symbol each, one to a line. */
@@ -382,7 +304,7 @@
         display: grid;
         gap: 6px;
         margin: 0;
-        padding: 0 4px;
+        padding: 0;
         list-style: none;
         font-variant-numeric: tabular-nums;
     }
@@ -406,21 +328,16 @@
     /* The last part holds the room under it: the dock fills that room, and a negative margin would move it as it sticks.
        After the rules of the parts, so that it sets their margin. */
     .callout > :global(:last-child) {
-        margin-bottom: 10px;
+        margin-bottom: 12px;
     }
     .callout > :global(.dock:last-child) {
         margin-bottom: 0;
     }
-    .callout :global(:focus-visible) {
-        outline: 2px solid var(--amber);
+    .callout :global(:focus-visible:where(:not(.obc-key))) {
+        outline: 2px solid var(--ink);
         outline-offset: 2px;
     }
-    .callout :global(.tile:focus-visible),
-    .callout :global(.row:focus-visible),
-    .callout :global(.sub:focus-visible) {
+    .callout :global(.row:focus-visible) {
         outline-offset: -2px;
-    }
-    .callout :global(.tile.go:focus-visible) {
-        outline-color: var(--ink);
     }
 </style>

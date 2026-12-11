@@ -95,6 +95,6 @@
     .mark { position: absolute; top: 3px; height: 16px; padding: 0 4px; transform: translateX(-50%); border-radius: 3px; background: var(--panel); box-shadow: 0 0 0 1px var(--line-strong); font-size: 11px; font-weight: 600; line-height: 16px; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
     .bar i { position: absolute; top: 0; bottom: 0; width: 3px; transform: translateX(-50%); background: var(--ink); border: 1px solid var(--panel); border-radius: 2px; pointer-events: none; }
     .bar:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-    .popover { position: fixed; z-index: 20; border-radius: 8px; background: var(--panel); box-shadow: var(--planner-shadow); pointer-events: none; }
+    .popover { position: fixed; z-index: 20; border: 1.5px solid var(--ink); border-radius: var(--radius-frame); background: var(--panel); pointer-events: none; }
     @container (max-width: 640px) { .key, .hint { display: none; } }
 </style>

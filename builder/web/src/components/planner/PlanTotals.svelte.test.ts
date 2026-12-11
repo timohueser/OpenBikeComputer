@@ -23,7 +23,7 @@ describe('plan totals', () => {
         flushSync();
         expect(document.querySelector('dl')?.getAttribute('aria-label')).toBe('Whole plan');
         expect(seen()).toBe('138.3 km · 4128 m · 2351 m · 10:08h');
-        expect(heard()).toBe('Distance 138.3 km · Ascent 4128 m · Descent 2351 m · Riding time 10 h 8 m');
+        expect(heard()).toBe('Distance 138.3 km · Ascent 4128 m · Descent 2351 m · Time moving 10 h 8 m');
         settings.units = 'mi';
         onTestFinished(() => { settings.units = 'km'; });
         flushSync();
@@ -31,9 +31,9 @@ describe('plan totals', () => {
         settings.units = 'km';
         await unmount(totals);
 
-        totals = mount(PlanTotals, { target: document.body, props: { distance: 3, ascent: null, descent: null, hours: null, walking: true } });
+        totals = mount(PlanTotals, { target: document.body, props: { distance: 3, ascent: null, descent: null, hours: null } });
         flushSync();
         expect(seen()).toBe('3.0 km · — · — · —');
-        expect(heard()).toBe('Distance 3.0 km · Ascent unknown · Descent unknown · Walking time unknown');
+        expect(heard()).toBe('Distance 3.0 km · Ascent unknown · Descent unknown · Time moving unknown');
     });
 });

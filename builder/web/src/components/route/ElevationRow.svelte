@@ -17,7 +17,7 @@
         climbs?: { from: number; to: number; text: string; short: string }[];
         /** The index of the climb that shows in `--ink`. */
         lit?: number;
-        /** The selected part: the texts of the climbs outside it are pale and whole, over the pale layer of `Lanes`. */
+        /** The selected part: the texts of the climbs outside it are faint. */
         part?: [number, number] | null;
         /** Dashed vertical lines, such as the ends of the days. */
         lines?: number[];
@@ -141,15 +141,14 @@
     .floor.lit {
         background: var(--ink);
     }
-    /* Over the pale layer of `Lanes`, so that a text is never cut by the edge of a part. */
+    /* Over the part of `Lanes`, so that a text is never cut by the edge of a part. */
     .text {
         z-index: 3;
         color: var(--ink-soft);
         font-weight: 500;
     }
-    /* As pale as the rows under the pale layer of `Lanes`: the panel at its share `--pale` over `--ink-soft`. */
     .text.faint {
-        color: color-mix(in srgb, var(--panel) calc(var(--pale) * 100%), var(--ink-soft));
+        color: color-mix(in srgb, var(--ink-soft) 45%, var(--panel));
     }
     .text.lit {
         color: var(--ink);

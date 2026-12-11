@@ -16,7 +16,6 @@
     const levelColor = (rank: number) => networkLevels.find(level => level.rank === Math.min(rank, 3))?.[theme === 'dark' ? 'dark' : 'color'];
     const access: Record<string, { title: string; detail: string }> = {
         construction: { title: 'Under construction', detail: 'OSM maps this section as construction. The router excludes it.' },
-        closed: { title: 'No access', detail: 'The mapped rules exclude this travel mode. This is not just a requirement to dismount.' },
         private: { title: 'Private access', detail: 'Permission is required. The router avoids this road where it can, and the route notes it.' },
         limited: { title: 'Limited access', detail: 'Access is limited, for example to destinations, farm traffic or permit holders. The router avoids this road where it can, and the route notes it.' },
         push: { title: 'Dismount and push', detail: 'Riding is not allowed here. You can push your bike; the router can include this as a walking section.' },
@@ -24,7 +23,14 @@
         directional: { title: 'Directional access', detail: 'Access differs by direction. Check the mapped rules below.' },
         conditional: { title: 'Conditional access', detail: 'Access depends on conditions. The router does not evaluate them; the route notes them.' },
     };
-    const restriction = $derived(access[selection.status ?? ''] ?? access.closed);
+    /** The ways to pass that the access data of each mode holds, with their bit in `conditional`, and the text of a road
+     * that the mode may not pass. */
+    const modes = {
+        cycling: { ways: [['Riding', 'riding', 1], ['Pushing', 'pushing', 4], ['Walking', 'walking', 2]], closed: 'Cycling is not allowed here, and pushing the bike is not either.' },
+        walking: { ways: [['Walking', 'walking', 2]], closed: 'Walking is not allowed here.' },
+    } as const;
+    const mode = $derived(modes[selection.mode]);
+    const restriction = $derived(access[selection.status ?? ''] ?? { title: 'No access', detail: mode.closed });
     const title = $derived(selection.kind === 'access'
         ? restriction.title
         : routeKindTitles[selection.kind]);
@@ -32,7 +38,7 @@
         if ((selection.conditional ?? 0) & bit) return 'Conditional';
         return values?.every(Boolean) ? 'Allowed' : values?.some(Boolean) ? 'One direction' : 'Not allowed';
     }
-    const permissions = $derived([['Riding', permission(selection.riding, 1)], ['Pushing', permission(selection.pushing, 4)], ['Walking', permission(selection.walking, 2)]]);
+    const permissions = $derived(mode.ways.map(([way, key, bit]) => [way, permission(selection[key], bit)]));
 </script>
 
 <Callout label={title} onClose={onclose}>
@@ -48,7 +54,7 @@
             {/each}
         </dl>
         <p>{restriction.detail}</p>
-        <details><summary class="sub"><span>Mapped access details</span><Icon name="down" size={15} /></summary><dl class="tags">{#each Object.entries(selection.tags ?? {}) as [key, value] (key)}<dt>{key}</dt><dd>{value}</dd>{/each}</dl></details>
+        <details><summary class="sub obc-key obc-small obc-quiet"><span>Mapped access details</span><Icon name="down" size={15} /></summary><dl class="tags">{#each Object.entries(selection.tags ?? {}) as [key, value] (key)}<dt>{key}</dt><dd>{value}</dd>{/each}</dl></details>
         <p class="note"><a href={`https://www.openstreetmap.org/way/${selection.way}`} target="_blank" rel="noreferrer">OpenStreetMap</a> · Closure reports are not live.</p>
     {:else}
         <header>
@@ -79,14 +85,18 @@
     dl { margin: 0; overflow-wrap: anywhere; }
     dd { margin: 0; }
     .permissions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-    .permissions div { display: grid; gap: 2px; padding: 8px 10px; border-radius: 10px; background: var(--tile); font-size: 12px; }
+    .permissions div { display: grid; gap: 2px; padding: 8px 10px; border-radius: var(--radius-frame); background: var(--tan-1); font-size: 13px; }
     .permissions dt { color: var(--ink-soft); font-size: 11px; }
     .permissions dd { display: flex; align-items: center; gap: 5px; font-weight: 600; }
     .yes dd { color: var(--water); }
     .no dd { color: var(--coral); }
     summary { list-style: none; }
+    /* The whole width, as the row of a list. */
+    summary.sub { display: flex; }
     summary::-webkit-details-marker { display: none; }
+    summary :global(svg) { transition: transform var(--open) var(--arrive); }
     details[open] summary :global(svg) { transform: rotate(180deg); }
+    @media (prefers-reduced-motion: reduce) { summary :global(svg) { transition: none; } }
     .tags { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; padding: 8px 4px 0; font-size: 12px; }
     .tags dt { color: var(--ink-soft); }
     ul { display: grid; gap: 12px; margin: 0; padding: 0 4px; list-style: none; }

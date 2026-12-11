@@ -62,24 +62,43 @@ async function open(page) {
   await expect(page.getByText('5 files read')).toBeVisible();
 }
 
-test('adds the rides and the routes of files and a ZIP file once, and gives the reason for a file it cannot read', async ({ page }) => {
+test('adds the rides and the routes of files and a ZIP file once, gives the reason for a file it cannot read, and marks the new ones', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await open(page);
-  await expect(page.locator('dl > div')).toHaveText(['rides2', 'planned routes2', 'photos0', 'are in your library already0', 'not readable1']);
-  await expect(page.getByRole('listitem').filter({ hasText: 'old.tcx' })).toContainText('not readable: TCX files cannot be read');
+  // Each file that can be read has a row with its form; a file with no times can only be a planned route.
+  const forms = page.getByRole('dialog').getByRole('radio', { checked: true });
+  await expect(forms).toHaveText(['Track', 'Planned route', 'Planned route', 'Track']);
+  await expect(page.getByRole('radiogroup', { name: 'route: track or planned route' }).getByRole('radio', { name: 'Track' })).toBeDisabled();
+  await expect(page.getByRole('listitem').filter({ hasText: 'old.tcx' })).toHaveCount(0);
+  await expect(page.getByText('old.tcx is not readable: TCX files cannot be read. It is not added.')).toBeVisible();
   // A GPX file with times can also be a planned route.
-  const form = page.getByRole('radiogroup', { name: 'ride: ride or planned route' });
-  await form.getByRole('radio', { name: 'planned route' }).click();
-  await expect(page.locator('dl > div')).toHaveText(['ride1', 'planned routes3', 'photos0', 'are in your library already0', 'not readable1']);
-  await form.getByRole('radio', { name: 'ride', exact: true }).click();
-  await expect(page.locator('dl > div')).toHaveText(['rides2', 'planned routes2', 'photos0', 'are in your library already0', 'not readable1']);
+  const form = page.getByRole('radiogroup', { name: 'ride: track or planned route' });
+  await form.getByRole('radio', { name: 'Planned route' }).click();
+  await expect(forms).toHaveText(['Planned route', 'Planned route', 'Planned route', 'Track']);
+  await form.getByRole('radio', { name: 'Track', exact: true }).click();
+  await expect(forms).toHaveText(['Track', 'Planned route', 'Planned route', 'Track']);
+  // The window closes, and the new ones are on top of the list with the tag "New", the others still come in.
   await page.getByRole('button', { name: 'Add 4 to the library' }).click();
-  await expect(page.getByRole('status')).toHaveText('Added 2 rides and 2 planned routes.');
-  await page.keyboard.press('Escape');
-  // The Routes page shows the planned routes only.
-  await expect(page.getByRole('radio', { name: 'Planned 2' })).toBeChecked();
-  await expect(page.locator('ul').getByRole('button')).toHaveCount(2);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Planned 2' })).toHaveAttribute('aria-selected', 'true');
+  const rows = page.locator('.list .row');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.getByText('New', { exact: true })).toHaveCount(2);
+  await page.getByRole('tab', { name: 'Recorded 2' }).click();
+  await expect(rows.first().getByText('New', { exact: true })).toBeVisible();
+  // The page of an entry takes its mark; a load of the app takes them all.
+  await page.getByRole('tab', { name: 'Planned 2' }).click();
+  await rows.first().click();
+  const name = await rows.first().locator('.name').textContent();
+  await page.getByRole('region', { name }).getByRole('link', { name }).click();
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+  await page.goBack();
+  await expect(rows.getByText('New', { exact: true })).toHaveCount(1);
+  await expect(rows.filter({ hasText: name })).not.toContainText('New');
+  await page.reload();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.getByText('New', { exact: true })).toHaveCount(0);
 
   await page.goto('/planner.html?cover=none');
   await page.waitForFunction(() => window.coverTest);
@@ -90,7 +109,7 @@ test('adds the rides and the routes of files and a ZIP file once, and gives the 
   expect(stored).toEqual({ rides: ['20260801T070000Z', '20260802T070000Z'], routes: [['file-', 1, 'route'], ['file-', 1, 'route']] });
 
   await open(page);
-  await expect(page.locator('dl > div')).toHaveText(['rides0', 'planned routes0', 'photos0', 'are in your library already4', 'not readable1']);
+  await expect(page.getByRole('dialog').getByText('in your library already')).toHaveCount(4);
   await expect(page.getByRole('button', { name: 'Add 0 to the library' })).toBeDisabled();
   expect(errors).toEqual([]);
 });
@@ -105,11 +124,11 @@ test('adds the photos of a ride file to that ride, and names a photo that fits n
   await page.getByLabel('Choose files').setInputFiles([files[0], photoFile(jpeg, 'top.jpg', start + 600), photoFile(jpeg, 'lake.jpg', start + 1200),
     photoFile(jpeg, 'home.jpg', start + 86_400)]);
   await expect(page.getByText('4 files read')).toBeVisible();
-  await expect(page.locator('dl > div')).toHaveText(['ride1', 'planned routes0', 'photos2', 'are in your library already0', 'not readable0']);
   await expect(page.getByRole('listitem').filter({ hasText: 'top.jpg' })).toContainText('photo of ride');
-  await expect(page.getByText('home.jpg fits no ride. It is not added.')).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'lake.jpg' })).toContainText('photo of ride');
+  await expect(page.getByText('home.jpg fits no track. It is not added.')).toBeVisible();
   await page.getByRole('button', { name: 'Add 3 to the library' }).click();
-  await expect(page.getByRole('status')).toHaveText('Added 1 ride, 0 planned routes and 2 photos.');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
   await page.goto('/planner.html?cover=none');
   await page.waitForFunction(() => window.coverTest);
@@ -126,25 +145,24 @@ test('uses the next matching ride or excludes the photo when its GPX is added as
   await page.getByLabel('Choose files').setInputFiles([files[0], backup, photoFile(jpeg, 'top.jpg', start + 60), photoFile(jpeg, 'lake.jpg', start + 600)]);
   const top = page.getByRole('listitem').filter({ hasText: 'top.jpg' });
   const lake = page.getByRole('listitem').filter({ hasText: 'lake.jpg' });
-  const form = page.getByRole('radiogroup', { name: 'ride: ride or planned route' });
-  const ride = form.getByRole('radio', { name: 'ride', exact: true });
-  const planned = form.getByRole('radio', { name: 'planned route' });
+  const form = page.getByRole('radiogroup', { name: 'ride: track or planned route' });
+  const ride = form.getByRole('radio', { name: 'Track', exact: true });
+  const planned = form.getByRole('radio', { name: 'Planned route' });
   await expect(top).toContainText('photo of ride');
   await expect(lake).toContainText('photo of ride');
   await ride.press('ArrowRight');
-  await expect(top).toContainText('fits no ride');
+  await expect(top).toContainText('fits no track');
   await expect(lake).toContainText('photo of backup');
   await expect(planned).toBeFocused();
   await expect(page.getByText('4 files read')).toBeVisible();
-  await expect(page.locator('dl > div')).toHaveText(['ride1', 'planned route1', 'photo1', 'are in your library already0', 'not readable0']);
+  await expect(page.getByRole('button', { name: 'Add 3 to the library' })).toBeEnabled();
   await ride.click();
   await expect(top).toContainText('photo of ride');
   await expect(lake).toContainText('photo of ride');
   await expect(page.getByRole('button', { name: 'Add 4 to the library' })).toBeEnabled();
   await planned.click();
   await page.getByRole('button', { name: 'Add 3 to the library' }).click();
-  await expect(page.getByRole('status')).toHaveText('Added 1 ride, 1 planned route and 1 photo.');
-  await expect(top).toContainText('fits no ride');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
   await page.goto('/planner.html?cover=none');
   await page.waitForFunction(() => window.coverTest);

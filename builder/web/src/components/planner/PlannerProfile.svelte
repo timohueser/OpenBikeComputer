@@ -14,13 +14,14 @@
     import type { RoutingLine, Surface as SurfaceKind } from '../../lib/planner/routing';
     import type { Day } from '../../lib/planner/editor';
     import { axisLeft, axisProgress } from '../../lib/planner/profile-axis';
+    import { wordsOf, type BikeType } from '../../lib/planner/riding-profiles';
     import { sleepIcon } from '../../lib/planner/search/presentation';
     import { distanceIn, formatDistance, formatPercent, heightIn, heightUnit } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
     type ProfileDay = Pick<Day, 'number' | 'from' | 'to' | 'pinned' | 'split'>;
 
     let {
-        lineData, total, days, walking = false, singleRoute = true, theme = 'light', activeNight, focus = null, height = 260, open = true,
+        lineData, total, days, bike, singleRoute = true, theme = 'light', activeNight, focus = null, height = 260, open = true,
         totals = null, onToggle, onNight, onDayEndDrag, onHover, strip, part = null, onPart, marker = null, surface = $bindable(),
         week = null, tripStrip, stageOf, dayRoute,
     }: {
@@ -32,7 +33,8 @@
         /** The places where a day starts and ends, by its number, for the rail over the plot. */
         dayRoute?: (day: number) => [from: string, to: string];
         singleRoute?: boolean;
-        walking?: boolean;
+        /** The activity of the plan. */
+        bike?: BikeType;
         theme?: 'light' | 'dark';
         activeNight: number;
         /** The open day. The profile stays on the trip, with the other days quiet, until the rider chooses the day in the
@@ -66,7 +68,7 @@
     /** The drawer height counts one title row: its top padding, the row of figures and the gap under it. A wrapped title
      * row takes its height from the map, so the plot keeps its size. */
     const HEAD_PX = 64;
-    const bodyId = $props.id();
+    const bodyId = $props.id(), partId = `${bodyId}-part`;
     const foldName = $derived(open ? 'Hide the profile' : 'Show the profile');
     const steps = `steps at ${gradeThresholds.slice(0, -1).join(', ')} and ${gradeThresholds.at(-1)} %`;
     const bodyHeight = $derived(height - HEAD_PX);
@@ -114,6 +116,7 @@
     const hoverIndex = $derived(hover === null ? -1 : Math.max(0, sampleIndex(samples, hover) - 1));
     const hoverGrade = $derived(grades[hoverIndex] ?? null);
     const hoverPushing = $derived(lineData?.edges.pushing?.[hoverIndex]);
+    const words = $derived(wordsOf(bike));
     const hoverDay = $derived(hover === null || days.length < 2 ? undefined : days.find(day => hover <= day.to) ?? days.at(-1));
     // The readout stands beside the pointer, on its left where the plot ends.
     const readoutLeft = $derived.by(() => {
@@ -196,7 +199,7 @@
                 options={[{ value: 'day', label: focus.label }, { value: 'route', label: week ? `Days ${week.start}–${week.end}` : 'Whole route' }]} />{/if}
             {#if seen}
                 <!-- Clear leaves the document, so the focus goes to the profile. -->
-                <div class="selected"><SelectedPart text={partText} onclear={() => { select(null); rows?.querySelector<HTMLElement>('[role="slider"]')?.focus(); }} /></div>
+                <div class="selected"><SelectedPart id={partId} text={partText} onclear={() => { select(null); rows?.querySelector<HTMLElement>('[role="slider"]')?.focus(); }} /></div>
             {/if}
             <!-- The ramp takes the room that is left; where it is short, the steps go first. -->
             <span class="ramp-room" class:filled={showGrade}>
@@ -294,16 +297,17 @@
                     <span class="spoken">{formatPercent(Math.abs(hoverGrade))} {way}</span>
                 {/if}
                 {#if hoverDay}<span class="soft">Day {hoverDay.number}</span>{/if}
-                {#if hoverPushing && !walking}<span>Push bike</span>{:else if hoverPushing === null}<span>Access unverified</span>{/if}
+                {#if hoverPushing && words.pushes}<span>Push bike</span>{:else if hoverPushing === null}<span>Access unverified</span>{/if}
             </div>
         {/if}
     </div>
     {/snippet}
     <div class="plot-rows" bind:this={rows}>
         <Lanes label="Profile" rows={[{ label: '', draw: profile, grow: true }]} {ticks} pointer={hover === null ? undefined : share(hover)}
-            onpointer={point} part={seen && [share(seen[0]), share(seen[1])]} onpart={onPart && select} onclick={() => { if (seen) select(null); }} />
+            onpointer={point} part={seen && [share(seen[0]), share(seen[1])]} onpart={onPart && select} onclick={() => { if (seen) select(null); }}
+            describedby={seen ? partId : undefined} />
     </div>
-    <Surface {walking} line={lineData} from={shown.from} to={shown.to} bind:lit={surface} onHover={inspect} />
+    <Surface {words} line={lineData} from={shown.from} to={shown.to} bind:lit={surface} onHover={inspect} />
     {@render strip?.(shown.from, shown.to, inspect)}
     </div></div>
     {/if}
@@ -450,15 +454,6 @@
         /* The strips scroll before the profile gets too flat to read: 72 px of plot over the ticks. */
         min-height: 94px;
         margin-left: 62px;
-    }
-    /* The axis in the figures of the profile. */
-    .plot-rows :global(.ticks) {
-        color: var(--ink-faint);
-        font-family: var(--mono);
-    }
-    /* The pointer of `Lanes` as the boards draw it on a profile. */
-    .plot-rows :global(.over > i) {
-        border-left: 1.5px dashed var(--ink);
     }
     .plot {
         position: relative;
