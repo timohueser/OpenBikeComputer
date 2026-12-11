@@ -46,7 +46,7 @@ pub const TILE_LIST: &str = "copernicus-glo-30-tiles";
 pub static DEVICE_TERRAIN: Layer = Layer {
     name: "device/terrain",
     shape: obc_data::engine::Shape::Tiled,
-    format: obct::SURFACE_VERSION as u32,
+    format: obct::CELL_VERSION as u32,
     revision: 2,
     readers: &[&readers::DEVICE, &readers::MAP_BUILDER],
     cache: false,
@@ -443,7 +443,8 @@ struct LeafCells {
 }
 
 /// The map cells of every band in one leaf, from the OSM of the leaf, the land polygons and, when
-/// the bytes of a band read heights, the terrain of the leaf.
+/// the bytes of a band read heights, the terrain cells of the leaf: not its credits, so a terrain
+/// that changes only its credits keeps the key of the map.
 fn map_cells(config: &Config, leaf: LeafId, map: &LeafCells, land_polygons: &str) -> Step {
     let land_polygons =
         Input::Snapshot { source: LAND.into(), version: land_polygons.into(), params: Vec::new(), files: Vec::new() };
@@ -453,7 +454,7 @@ fn map_cells(config: &Config, leaf: LeafId, map: &LeafCells, land_polygons: &str
         inputs.push(land_polygons);
     }
     if map.bands.iter().any(|(band, _)| obc_bake::cut::reads_terrain(config, band)) {
-        inputs.push(Input::step(leaf_layer("device/terrain", leaf)));
+        inputs.push(Input::Step { name: leaf_layer("device/terrain", leaf), files: vec!["terrain/".into()] });
     }
     let cells: serde_json::Map<_, _> = map
         .bands
@@ -938,14 +939,38 @@ pub(crate) mod tests {
 
     pub(crate) static FAKE: Function = Function { name: "test/terrain", run: fake };
 
+    /// The same terrain cell for each request, and the credits that the option `credits` holds.
     fn fake(request: &Request) -> Result<(), String> {
-        std::fs::create_dir(request.output.join("terrain")).map_err(|e| e.to_string())?;
-        std::fs::create_dir(request.output.join("metadata")).map_err(|e| e.to_string())?;
-        std::fs::write(request.output.join("metadata/empty.json"), "[]").map_err(|e| e.to_string())
+        let write = |path: &str, text: &str| {
+            let path = request.output.join(path);
+            std::fs::create_dir_all(path.parent().expect("a file has a folder")).map_err(|e| e.to_string())?;
+            std::fs::write(path, text).map_err(|e| e.to_string())
+        };
+        write("terrain/0600/0526.obcd", "cell")?;
+        write("metadata/empty.json", "[]")?;
+        write("metadata/credits.json", &request.options["credits"].to_string())
     }
 
     fn builds(plan: &Plan) -> Vec<&str> {
         plan.groups.iter().flat_map(|group| &group.builds).map(|build| build.step.as_str()).collect()
+    }
+
+    /// Plan `steps` and build them in one run: each step, and whether it kept its key.
+    fn build(store: &Store, steps: &[Step]) -> Vec<(String, bool)> {
+        let (root, http, kept) = (root(), Http::new(), Kept::new());
+        let context = Context {
+            store,
+            root: &root,
+            sources: &[],
+            http: &http,
+            kept: &kept,
+            served: &Default::default(),
+            limits: Limits::machine(),
+        };
+        let mut run = RunLog::create(store, ["build", "test"]).unwrap();
+        let built = run.build(&context, steps, &plan(store, steps).unwrap()).unwrap();
+        run.finish(None).unwrap();
+        built.into_iter().map(|built| (built.receipt.step, built.reused)).collect()
     }
 
     fn tiles(step: &Step) -> Vec<&str> {
@@ -974,7 +999,7 @@ pub(crate) mod tests {
         };
         assert_eq!(params, &[("area".into(), "europe/test".into())]);
         let catalog = listed.steps.iter().find(|step| step.name == catalog::LAYER).unwrap();
-        assert_eq!(catalog.options["sources"][0]["extract_id"], "europe/test");
+        assert_eq!(catalog.options["extracts"][0]["extract_id"], "europe/test");
         let primary = catalog.options["picks"]
             .as_array()
             .unwrap()
@@ -1032,7 +1057,7 @@ pub(crate) mod tests {
         }
         let catalog = listed.steps.iter().find(|step| step.name == catalog::LAYER).unwrap();
         assert_eq!(
-            catalog.options["sources"],
+            catalog.options["extracts"],
             serde_json::json!([
             {"extract_id":"europe/second", "snapshot":"2"}, {"extract_id":"europe/test", "snapshot":"1"}])
         );
@@ -1075,24 +1100,38 @@ pub(crate) mod tests {
         let west = "Copernicus_DSM_COG_10_N46_00_E007_00_DEM";
         glo30_fetched(&store, &steps(OLD), OLD, |tile| format!("{tile} 1"));
 
-        let (root, http) = (root(), Http::new());
-        let kept = Kept::new();
-        let context = Context {
-            store: &store,
-            root: &root,
-            sources: &[],
-            http: &http,
-            kept: &kept,
-            served: &Default::default(),
-            limits: Limits::machine(),
-        };
-        let first = plan(&store, &steps(OLD)).unwrap();
-        assert_eq!(builds(&first), names);
-        let mut run = RunLog::create(&store, ["build", "test"]).unwrap();
-        run.build(&context, &steps(OLD), &first).unwrap();
-        run.finish(None).unwrap();
+        assert_eq!(builds(&plan(&store, &steps(OLD)).unwrap()), names);
+        build(&store, &steps(OLD));
         glo30_fetched(&store, &steps(NEW), NEW, |tile| format!("{tile} {}", if tile == west { 2 } else { 1 }));
         assert_eq!(builds(&plan(&store, &steps(NEW)).unwrap()), [&names[0]], "the new tile is west of the edge");
+    }
+
+    #[test]
+    fn a_terrain_that_changes_only_its_credits_keeps_the_key_of_the_map() {
+        let temp = temp("credits");
+        let store = Store::at(temp.0.join("store"));
+        let (inputs, regions) = freiburg(&store);
+        with_osm(&store);
+        // The terrain and the map of the leaf, with the terrain input of the map as it is declared:
+        // `PASS` copies the one file that it reads.
+        let steps = |credits: &str| -> Vec<Step> {
+            let mut steps = map_steps(&root(), &inputs, &regions, &store).unwrap().steps;
+            steps.retain(|step| ["device/terrain/0037-0032", "device/map/0037-0032"].contains(&step.name.as_str()));
+            let [terrain, map] = &mut steps[..] else { panic!("the leaf has a terrain and a map") };
+            terrain.inputs.clear();
+            terrain.options["credits"] = credits.into();
+            terrain.run = Run::Rust(&FAKE);
+            map.inputs.retain(|input| matches!(input, Input::Step { name, .. } if name == &terrain.name));
+            map.options = serde_json::json!({"path": "cell"});
+            map.outputs = vec!["cell".into()];
+            map.run = Run::Rust(&obc_data::engine::PASS);
+            steps
+        };
+        let first = build(&store, &steps("© swisstopo 2026"));
+        assert!(first.iter().all(|(_, reused)| !reused), "{first:?}");
+        let again = build(&store, &steps("© swisstopo 2027"));
+        let again: BTreeMap<&str, bool> = again.iter().map(|(step, reused)| (step.as_str(), *reused)).collect();
+        assert_eq!(again, [("device/map/0037-0032", true), ("device/terrain/0037-0032", false)].into());
     }
 
     #[test]
@@ -1141,7 +1180,7 @@ pub(crate) mod tests {
                 || name.starts_with("planner/source/")
         };
         assert!(steps.iter().all(|step| step.client.is_none() == intermediate(&step.name)));
-        assert_eq!(reads("device/map/0037-0032"), [osm, LAND, "device/terrain/0037-0032 []"]);
+        assert_eq!(reads("device/map/0037-0032"), [osm, LAND, r#"device/terrain/0037-0032 ["terrain/"]"#]);
         let map = steps.iter().find(|step| step.name == "device/map/0037-0032").unwrap();
         let bands: Vec<&String> = map.options["cells"].as_object().unwrap().keys().collect();
         assert_eq!(bands, ["coarse", "mid", "fine", "network"]);

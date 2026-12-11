@@ -65,7 +65,8 @@ class BasemapTest(unittest.TestCase):
             snapshots["protomaps-basemaps"] = {"basemap.jar": str(jar)}
             request = {"output": str(output), "snapshots": snapshots,
                        "layers": {"planner/osm/bounds": {"osm.pbf": str(osm)}},
-                       "options": {"bounds": [7, 47, 8, 48], "attribution": "credits"}}
+                       "options": {"areas": [[7, 47, 7.5, 47.25], [-105.3, 39.9, -105.2, 40.0]],
+                                   "attribution": "credits"}}
 
             def bake(argv, *, cwd, check):
                 self.assertIn("-Xmx4096m", argv, "at least 4 GiB")
@@ -73,7 +74,14 @@ class BasemapTest(unittest.TestCase):
                 self.assertIn("--download=false", argv)
                 self.assertNotIn("--download", argv)
                 self.assertIn(f"--osm-path={osm}", argv)
-                self.assertIn("--bounds=7,47,8,48", argv)
+                # Planetiler ignores the polygon beside --bounds.
+                self.assertFalse(any(arg.startswith("--bounds") for arg in argv))
+                self.assertIn(f"--polygon={cwd / 'reach.poly'}", argv)
+                self.assertEqual((cwd / "reach.poly").read_text(),
+                                 "reach\n"
+                                 "1\n 7 47\n 7.5 47\n 7.5 47.25\n 7 47.25\n 7 47\nEND\n"
+                                 "2\n -105.3 39.9\n -105.2 39.9\n -105.2 40.0\n -105.3 40.0\n -105.3 39.9\nEND\n"
+                                 "END\n")
                 self.assertIn("--attribution=credits", argv)
                 self.assertTrue(check)
                 for source, name in basemap.SOURCES.items():

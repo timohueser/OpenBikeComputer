@@ -28,7 +28,8 @@ import {
     obj,
     optionalStr,
     PATH_ID,
-    pinnedUrlStr,
+    DATE,
+    realDate,
     SHA256,
     str,
 } from "./parse";
@@ -36,7 +37,7 @@ import {
 export { CatalogFormatError };
 
 /** The envelope version this client implements. Checked before any other field. */
-export const CATALOG_SCHEMA_VERSION = 3;
+export const CATALOG_SCHEMA_VERSION = 4;
 
 /** Which physical file of a volume set a band's content assembles into. */
 export type BandRole = "core" | "coarse" | "geometry";
@@ -113,7 +114,6 @@ export interface SkinStyle {
 }
 
 export interface SkinPreview {
-    url: string;
     bytes: number;
     sha256: string;
 }
@@ -152,7 +152,6 @@ export interface RegionEntry {
     bytes_by_band: Record<string, number>;
     cell_count: Record<string, number>;
     partial_cell_count_by_band: Record<string, number>;
-    cells_url: string;
     cells_bytes: number;
     cells_sha256: string;
 }
@@ -166,7 +165,6 @@ export interface CellIndexRef {
     known_empty_count: number;
     bytes: number;
     sha256: string;
-    url: string;
 }
 
 /** A region's terrain price. Deliberately **not** part of `bytes` /
@@ -217,7 +215,6 @@ export interface TerrainIndexRef {
     known_empty_count: number;
     bytes: number;
     sha256: string;
-    url: string;
 }
 
 /** What the cells derive from, and the licence the published store — a
@@ -231,19 +228,25 @@ export interface SourceEntry {
     license_url: string;
 }
 
+/** One extract the store was baked from, with its snapshot date. */
+export interface ExtractEntry {
+    extract_id: string;
+    snapshot: string;
+}
+
 export interface Catalog {
     schema_version: number;
     /** `null` only for older catalogs; every current producer writes it. */
     source: SourceEntry | null;
+    /** The extracts of every cell and known-empty run, named once. */
+    extracts: ExtractEntry[];
     schema: SchemaEntry;
     skins: SkinEntry[];
     regions: RegionEntry[];
     cell_index: CellIndexRef[];
     /** `null` for a catalog that publishes no raster. */
     terrain: TerrainEntry | null;
-    /** The terrain revision the network band's baked ascents were integrated
-     *  from, or `null` when the store was baked with no terrain. Root level and
-     *  deliberately not in `SchemaEntry`. */
+    /** The detached article index, or `null`. */
     articles: ArtifactPin | null;
 }
 
@@ -482,8 +485,7 @@ function parseSkins(v: unknown, where: string, schema: SchemaEntry): SkinEntry[]
                     : (() => {
                           const pat = `${at}.preview`;
                           const p = obj(o.preview, pat);
-                          const sha256 = str(p, "sha256", pat, SHA256);
-                          return { url: pinnedUrlStr(p, "url", sha256, pat), bytes: int(p, "bytes", pat, 0), sha256 };
+                          return { bytes: int(p, "bytes", pat, 0), sha256: str(p, "sha256", pat, SHA256) };
                       })(),
         };
         return skin;
@@ -554,7 +556,6 @@ function parseRegions(v: unknown, where: string, bandIds: Set<string>, hasArticl
                 fail(`${at}: partial_cell_count_by_band.${band} ${count} exceeds that band's ${bandCells} cells`);
             }
         }
-        const cellsSha256 = str(o, "cells_sha256", at, SHA256);
         // Optional, because a terrain-less catalog is complete — but its bytes are
         // separate from `bytes` on purpose, so nothing here folds them into the sum
         // checked above.
@@ -582,9 +583,8 @@ function parseRegions(v: unknown, where: string, bandIds: Set<string>, hasArticl
             article_bytes: articleBytes,
             cell_count: cellCount,
             partial_cell_count_by_band: partialByBand,
-            cells_url: pinnedUrlStr(o, "cells_url", cellsSha256, at),
             cells_bytes: int(o, "cells_bytes", at, 0),
-            cells_sha256: cellsSha256,
+            cells_sha256: str(o, "cells_sha256", at, SHA256),
         };
     });
     for (const region of regions) {
@@ -614,15 +614,13 @@ function parseCellIndexRefs(v: unknown, where: string, bands: BandEntry[]): Cell
         if (cellLog2 !== owner.cell_log2) {
             fail(`${at}: cell_log2 ${cellLog2} disagrees with band "${band}"'s ${owner.cell_log2}`);
         }
-        const sha256 = str(o, "sha256", at, SHA256);
         return {
             band,
             cell_log2: cellLog2,
             cell_count: int(o, "cell_count", at, 0, U32),
             known_empty_count: int(o, "known_empty_count", at, 0, U32),
             bytes: int(o, "bytes", at, 0),
-            sha256,
-            url: pinnedUrlStr(o, "url", sha256, at),
+            sha256: str(o, "sha256", at, SHA256),
         };
     });
     for (const band of bands) {
@@ -652,7 +650,6 @@ function parseTerrain(v: unknown, where: string): TerrainEntry | null {
     const o = obj(v, where);
     const refAt = `${where}.cell_index`;
     const ref = obj(o.cell_index, refAt);
-    const sha256 = str(ref, "sha256", refAt, SHA256);
     // A producer MUST NOT publish an empty attribution, and a consumer that
     // displays terrain MUST take the string from here. An empty one would ship
     // derived Copernicus raster with no credit at all, which is a licence problem
@@ -672,8 +669,7 @@ function parseTerrain(v: unknown, where: string): TerrainEntry | null {
             cell_count: int(ref, "cell_count", refAt, 0, U32),
             known_empty_count: int(ref, "known_empty_count", refAt, 0, U32),
             bytes: int(ref, "bytes", refAt, 0),
-            sha256,
-            url: pinnedUrlStr(ref, "url", sha256, refAt),
+            sha256: str(ref, "sha256", refAt, SHA256),
         },
     };
 }
@@ -726,24 +722,46 @@ function parseSource(v: unknown, where: string): SourceEntry | null {
     return entry;
 }
 
+/** The store's extracts: non-empty, sorted by id then snapshot, no pair twice (§3.2). */
+function parseExtracts(v: unknown, where: string): ExtractEntry[] {
+    const extracts = arr(v, where).map((entry, n) => {
+        const at = `${where}[${n}]`;
+        const o = obj(entry, at);
+        const snapshot = str(o, "snapshot", at, DATE);
+        realDate(snapshot, `${at}.snapshot`);
+        return { extract_id: str(o, "extract_id", at, PATH_ID), snapshot };
+    });
+    if (!extracts.length) fail(`${where}: a store is baked from at least one extract`);
+    for (let n = 1; n < extracts.length; n++) {
+        const [a, b] = [extracts[n - 1], extracts[n]];
+        if (b.extract_id < a.extract_id || (b.extract_id === a.extract_id && b.snapshot <= a.snapshot)) {
+            fail(`${where}: not sorted by extract_id and snapshot, or a pair appears twice`);
+        }
+    }
+    return extracts;
+}
+
 /** Parse the current catalog root, or throw. */
 export function parseRoot(body: string): Catalog {
     const root = obj(json(body, "catalog"), "catalog");
 
     // Before any other field: a document from another envelope may spell
     // everything below differently, so nothing else is worth reading.
-    if (root.schema_version !== CATALOG_SCHEMA_VERSION) {
+    // Version 3 has no `extracts`, and the `url` and `sources` of its entries are not read.
+    const version = root.schema_version;
+    if (version !== CATALOG_SCHEMA_VERSION && version !== 3) {
         fail(
-            `schema_version ${JSON.stringify(root.schema_version)} is not supported ` +
-                `(this client reads ${CATALOG_SCHEMA_VERSION})`,
+            `schema_version ${JSON.stringify(version)} is not supported ` +
+                `(this client reads 3 and ${CATALOG_SCHEMA_VERSION})`,
         );
     }
     const schema = parseSchema(root.schema, "catalog.schema");
     const bandIds = new Set(schema.bands.map((b) => b.id));
     const terrain = parseTerrain(root.terrain, "catalog.terrain");
     return {
-        schema_version: CATALOG_SCHEMA_VERSION,
+        schema_version: version,
         source: parseSource(root.source, "catalog.source"),
+        extracts: version === 3 ? [] : parseExtracts(root.extracts, "catalog.extracts"),
         schema,
         skins: parseSkins(root.skins, "catalog.skins", schema),
         regions: parseRegions(root.regions, "catalog.regions", bandIds, root.articles != null),

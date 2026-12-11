@@ -40,6 +40,15 @@ def heap_mib(osm):
     return max(min(heap, int(memory)) if memory else heap, 4 << 30) >> 20
 
 
+def poly(areas):
+    """The boxes `areas` as a `.poly` of one ring each. Planetiler unions the rings."""
+    rings = []
+    for number, (w, s, e, n) in enumerate(areas, 1):
+        corners = "".join(f" {lon} {lat}\n" for lon, lat in ((w, s), (e, s), (e, n), (w, n), (w, s)))
+        rings.append(f"{number}\n{corners}END\n")
+    return "reach\n" + "".join(rings) + "END\n"
+
+
 def step(request):
     output = Path(request["output"]).absolute()
     jar = one(step_request.files(request, "protomaps-basemaps"), "protomaps-basemaps")
@@ -50,9 +59,13 @@ def step(request):
         work = Path(temporary)
         (work / "data").mkdir()
         step_request.view(inputs, work / "data/sources")
-        bounds = ",".join(map(str, request["options"]["bounds"]))
+        # Planetiler emits only the tiles that meet the reach. Not with `--bounds`: Planetiler 0.10.2 fixes the tiles
+        # of `--bounds` before it reads `--polygon`, and then ignores the polygon. The archive bounds are the polygon's
+        # box, the bounds of the region: the reach meets them on each side.
+        reach = work / "reach.poly"
+        reach.write_text(poly(request["options"]["areas"]))
         subprocess.run(["java", f"-Xmx{heap_mib(osm)}m", "-jar", str(jar), "--storage=mmap", "--download=false",
-                        f"--osm-path={osm}", f"--output={output / 'basemap.pmtiles'}", f"--bounds={bounds}",
+                        f"--osm-path={osm}", f"--output={output / 'basemap.pmtiles'}", f"--polygon={reach}",
                         "--maxzoom=14", f"--threads={os.cpu_count() or 1}",
                         "--attribution=" + request["options"]["attribution"]], cwd=work, check=True)
 
