@@ -1,11 +1,11 @@
 <script lang="ts">
     import { counts, matches, sizeOf, STATUSES, statusNote, whereOf, type HeldStatus } from "../../lib/data/holding";
-    import { list, type Status } from "../../lib/data/shapes";
+    import { list } from "../../lib/data/shapes";
     import { coverage, daysOld, daysText, due, GROUPS, groupOf, type SourceRow } from "../../lib/data/sources";
 
     // Every source, by group, with how this machine holds it. A status of the summary filters the
     // list; what needs a hand comes first in its group.
-    let { rows, status }: { rows: SourceRow[]; status: Status | null } = $props();
+    let { rows }: { rows: SourceRow[] } = $props();
 
     let query = $state("");
     let shown = $state<HeldStatus[]>([]);
@@ -19,7 +19,7 @@
         const lock = coverage(row);
         return [
             ...(row.credential_missing ? [{ tone: "missing", text: `Needs a login: ${list(row.credential?.env ?? [row.credential?.file ?? ""])}. Set it on Machine.`, href: "#/machine" }] : []),
-            ...due(row, status).map((text) => ({ tone: "stale", text })),
+            ...due(row).map((text) => ({ tone: "stale", text })),
             ...(lock === "lock" ? [{ tone: "missing", text: "A run stopped without freeing the lock." }] : []),
             ...(lock === "preparing" ? [{ tone: "running", text: "Being prepared." }] : []),
         ];

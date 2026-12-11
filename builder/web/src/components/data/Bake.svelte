@@ -5,7 +5,7 @@
     import { flagsOf, type Flags } from "../../lib/data/flags";
     import { CliQuery } from "../../lib/data/query.svelte";
     import { bakeAt, bakeHash, bakeOf, offeredDay, ROAD_DATA, served, type BakeRoute } from "../../lib/data/screens";
-    import { list, type Status } from "../../lib/data/shapes";
+    import { list, PLACES, type Status } from "../../lib/data/shapes";
     import type { SourceRow } from "../../lib/data/sources";
     import BakeArea from "./BakeArea.svelte";
     import BakeContents from "./BakeContents.svelte";
@@ -26,7 +26,8 @@
     });
 
     const route = $derived(bakeAt(hash));
-    const target = $derived(status?.targets.find((at) => at.target === route.to) ?? null);
+    const destinations = $derived(status?.targets.filter((at) => PLACES[at.target]) ?? []);
+    const target = $derived(destinations.find((at) => at.target === route.to) ?? null);
     const machine = $derived(status?.machine.name ?? "this machine");
     const go = (next: Partial<BakeRoute>) => (location.hash = bakeHash({ ...route, ...next }));
 
@@ -50,8 +51,6 @@
         route.area ? (route.area.flag === "--box" ? "A box on the map" : nameOf(route.area.value, areas.output)) : "",
     );
     const chosen = $derived(CONTENTS.filter((content) => route.on.includes(content.id)).map((content) => content.title));
-    const destinations = $derived(status?.targets ?? []);
-    const where = (kind: string) => (kind === "r2" ? "Production" : "This computer");
     // Another run holds the lock of the destination: its bake shows here.
     const busy = $derived(target?.lock && !target.lock.ended ? target.lock.run : null);
 
@@ -102,7 +101,7 @@
                 role="radio"
                 aria-checked={at.target === route.to}
                 disabled={!!route.run}
-                onclick={() => go({ to: at.target, plan: null, run: null })}>{where(at.kind)}</button
+                onclick={() => go({ to: at.target, plan: null, run: null })}>{PLACES[at.target]}</button
             >
         {/each}
     </div>
@@ -143,7 +142,7 @@
                 chosen={route.area}
                 keep
                 served={target?.area?.boxes ?? []}
-                serving={target?.region ? `${target.region === "box" ? "the box" : nameOf(target.region, areas.output)} on ${target.kind === "r2" ? "production" : "this computer"}` : null}
+                serving={target?.region ? `${target.region === "box" ? "the box" : nameOf(target.region, areas.output)} on ${PLACES[target.target]?.toLowerCase()}` : null}
                 choose={chooseArea}
             />
         {/if}
@@ -159,7 +158,7 @@
                 on={route.on}
                 {extra}
                 {day}
-                serves={target && servedDay ? `${where(target.kind)} serves the road data of ${servedDay}.` : null}
+                serves={target && servedDay ? `${PLACES[target.target]} serves the road data of ${servedDay}.` : null}
                 changeDay={(day) => go({ day, plan: null, run: null })}
                 {keep}
                 changeKeep={(keep) => go({ keep, plan: null, run: null })}

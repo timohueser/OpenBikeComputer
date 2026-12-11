@@ -190,6 +190,9 @@ export interface Started {
     review: string | null;
 }
 
+/** The targets that the page bakes, as a person names them. The tune's folders are not the page's. */
+export const PLACES: Partial<Record<string, string>> = { local: "This computer", prod: "Production" };
+
 /** The run that holds the lock of a target, from its `lock.json`. */
 export interface Holder {
     machine: string;

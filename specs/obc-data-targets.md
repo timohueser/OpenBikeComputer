@@ -31,8 +31,9 @@ One table per target. The name of the table is the name of the target, in lowerc
 | `dir` | string | `dir` only, optional: an absolute path, or a path that starts with `~/` for the home directory. Without it, the folder with the name of the target beside the store |
 | `device` | boolean | `dir` only, optional, `true` without it. `false`: the target needs no device part, so a release may hold the planner catalogue alone. An `r2` target always needs both |
 
-The file has `prod`, the public bucket, and `local` and `local-2`, folders on each machine: the
-two slots of the [tune](../tune/README.md#the-tune-machine), with `device = false`. The directories of
+The file has `prod`, the public bucket, and three folders on each machine, each with
+`device = false`: `local`, this computer, and `tune-1` and `tune-2`, the two slots of the
+[tune](../tune/README.md#the-tune-machine). The directories of
 `dir` targets and the store must be disjoint after resolving links.
 
 `obc data` reads an R2 target through the S3 API when it has the credentials, because the public

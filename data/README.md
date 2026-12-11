@@ -14,7 +14,7 @@ The engine that reads these files is `host/obc-data`; the products and steps are
 | --- | --- | --- |
 | `sources.toml` | One row for each external dataset, asset or tool: licence, credit, fetch, version, refresh, `keep`. | [obc-data-registry](../specs/obc-data-registry.md) |
 | `regions/` | Presets; the id is the path without `.toml`. Named regions at the top, Geofabrik paths under `europe/` and `north-america/`, TrailView tune boxes under `trailview/`. | obc-data-registry |
-| `targets.toml` | Where releases go: `prod` (the public bucket), `local` and `local-2` (folders; the planner alone is enough there). | [obc-data-targets](../specs/obc-data-targets.md) |
+| `targets.toml` | Where releases go: `prod` (the public bucket), `local` (this computer) and `tune-1` and `tune-2` (the slots of the tune); the folders may hold the planner alone. | [obc-data-targets](../specs/obc-data-targets.md) |
 | `archive/` | The datasets of the archive of whole datasets. | [obc-data-archive](../specs/obc-data-archive.md) |
 | `routes/` | Which layers and fields of a route source make a route. | obc-data-registry |
 | `planner.toml` | Planner options that are the same for each region. | obc-data-registry |
@@ -119,9 +119,9 @@ An update can download a lot: the planet is about 84 GB, the Copernicus terrain 
 - The public bucket gets client files only. No prepared source goes to a target, because an
   output that no client reads can derive from a source that may not be given to others.
 - A target `prefix` must be under `test/`, because a collection deletes keys.
-- `local` and `local-2` have `device = false`, so a TrailView tune box bakes without the device
-  maps. `local` is also the target of the owner's phone and simulator: after a bake with
-  `--remove device` it serves no device maps.
+- `local`, `tune-1` and `tune-2` have `device = false`: a release may hold the planner alone, and
+  the contents of a bake decide. The tune bakes into `tune-1` and `tune-2`, never into `local`: a
+  box would replace what this computer serves, which its phone and simulator read.
 - `obc data deploy services` refuses an uncommitted change of `planner-runtime.toml`.
 - Source credentials live in `~/.config/openbikecomputer/`. Never print them. Set one with
   `obc data source credential ID`, which reads standard input.

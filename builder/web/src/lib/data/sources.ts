@@ -1,6 +1,6 @@
 // What `obc data sources --json` and `source prepare --dry-run --json` write.
 import type { Held } from "./holding";
-import { list, type Holder, type Status } from "./shapes";
+import { list, PLACES, type Holder } from "./shapes";
 
 export type SourceState = "blocked" | "stale" | "ok" | "unused";
 
@@ -104,15 +104,14 @@ export const GROUPS = ["Prepared", "OpenStreetMap", "Elevation", "Wikimedia", "C
 export const groupOf = (row: SourceRow): string => row.group ?? (isReference(row) ? "Prepared" : "Other");
 
 /** Where `target` is, as a person names it. */
-export const placeOf = (target: string, status: Status | null): string =>
-    (status?.targets.find((at) => at.target === target)?.kind ?? (target === "prod" ? "r2" : "dir")) === "r2" ? "Production" : "This computer";
+export const placeOf = (target: string): string => PLACES[target] ?? target;
 
 /** What a person acts on: a release that reads an old or blocked version, by where it is. */
-export const due = (row: SourceRow, status: Status | null): string[] =>
+export const due = (row: SourceRow): string[] =>
     Object.entries(row.targets).flatMap(([target, at]) =>
         at.requests
             .filter((request) => request.state === "stale" || request.state === "blocked")
-            .map((request) => `Due again for ${placeOf(target, status).toLowerCase()}: ${request.reason ?? request.state}`),
+            .map((request) => `Due again for ${placeOf(target).toLowerCase()}: ${request.reason ?? request.state}`),
     );
 
 /** The hosts that a fetch of `row` reaches. */

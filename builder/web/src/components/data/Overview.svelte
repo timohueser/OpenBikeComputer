@@ -3,7 +3,7 @@
     import { bands, followers, sourcesOf } from "../../lib/data/graph";
     import type { CliQuery } from "../../lib/data/query.svelte";
     import { bakeHash, bakeOf, served } from "../../lib/data/screens";
-    import { age, causes, failure, LAYER_MARK, layerText, list, short, version, when, type Status } from "../../lib/data/shapes";
+    import { age, causes, failure, LAYER_MARK, layerText, list, PLACES, short, version, when, type Status } from "../../lib/data/shapes";
     import Failure from "./Failure.svelte";
 
     // The layers of a target as a graph: the sources, then a band for each product with a column
@@ -65,7 +65,7 @@
         {/each}
     </div>
     <span class="grow"></span>
-    {#if target}<a class="primary" href={bakeHash(bakeOf(target.target, served(target)))}>Bake {target.target}…</a>{/if}
+    {#if target && PLACES[target.target]}<a class="primary" href={bakeHash(bakeOf(target.target, served(target)))}>Bake {target.target}…</a>{/if}
 </div>
 
 {#if target}
