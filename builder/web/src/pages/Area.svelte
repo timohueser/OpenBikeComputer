@@ -30,7 +30,7 @@
     let failure = $state('');
     /** The error of a Done that did not write. */
     let unsaved = $state('');
-    let tool = $state<Tool | 'none'>('region');
+    let tool = $state<Tool>('region');
     let colours = $state(false);
     let creditsOpen = $state(false);
     let mapBox = $state<HTMLElement>(), dataCredits = $state<HTMLElement>();
@@ -125,7 +125,7 @@
     {:else}
         <div class="cards">
             <div class="map" class:credits-open={creditsOpen} bind:this={mapBox}>
-                {#if store}<CoverageMap {store} {active} bind:tool rail={false} pale routes={lines} />{/if}
+                {#if store}<CoverageMap {store} {active} bind:tool pale routes={lines} />{/if}
                 <p class="leaflet-control data-credits" bind:this={dataCredits}>{#each credits as credit, i (i)}{#if i}{' · '}{/if}{#if typeof credit === 'string'}{credit}{:else}<a href={credit.href} target="_blank" rel="noreferrer">{credit.text}</a>{/if}{/each}</p>
                 <!-- Leaflet has no compact credit: this button shows and hides all credits, as MapLibre's button does. -->
                 <button type="button" class="credits-button" aria-label="Toggle attribution" aria-expanded={creditsOpen} onclick={() => creditsOpen = !creditsOpen}>
@@ -134,7 +134,7 @@
             </div>
             {#if store}
                 <section class="side obc-frame" aria-label="The area">
-                    <Segmented label="How to choose the area" options={tools} value={tool === 'box' ? 'box' : 'region'} onChange={value => tool = value} />
+                    <Segmented label="How to choose the area" options={tools} value={tool} onChange={value => tool = value} />
                     <p class="hint">{tool === 'box' ? 'Drag on the map to draw a box.' : 'Click the map to add a region.'}</p>
                     {#if parts.length}
                         <ul class="parts">
