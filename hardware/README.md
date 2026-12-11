@@ -118,8 +118,10 @@ long layout needs, by plain wires as drawn, not at all, or through a second port
 flex lies on the battery a tenth of a millimetre over its foil; the grid holds it a cell higher,
 over a filler of the same capacitance. `flex=spaced` holds it a millimetre over the foil on a
 foam spacer, `flex=off` leaves it out, and `path=left` takes it from the USB board's left end
-north, left of the antenna's ground leg. Until the export is on `develop`, unpack it from its
-branch:
+north, left of the antenna's ground leg. `path=corner` puts J3 in the board's lower left corner
+and folds a straight flex in an S from a tab of the USB board up into it, beside the battery;
+its ground reaches the main ground as the board draws it, through a track 0.1 mm under the plane
+In6 and a 0 Ω part. Until the export is on `develop`, unpack it from its branch:
 
 ```sh
 git archive origin/hardware/enclosure-export hardware/enclosure/export | tar -x -C target/enclosure

@@ -47,16 +47,19 @@ OPTIONS = {
     "usb_size": ("today", ("today", "larger")),
     # How the flex joins the USB board to the main board at J3. coils: through the parts the
     # owner chose, a coil in VBUS and in GND and a common-mode choke on D+ and D-; metal: plain
-    # wires, as drawn; loose: not at all; port: a second port, so that any link comes by
-    # calculation (`gnss_copper.py --usb-link`).
+    # wires, as drawn, on the corner path the ground through its 0 ohm part; loose: not at all;
+    # port: a second port, so that any link comes by calculation (`gnss_copper.py --usb-link`).
     "link": ("coils", ("metal", "coils", "loose", "port")),
     # The flex from the USB board to J3. on: lying on the battery; spaced: on a foam spacer of
     # SPACER mm over the battery's foil, taken as air; off: left out, the USB board hangs free.
+    # The corner path keeps its own heights: on and spaced draw it alike.
     "flex": ("on", ("off", "spaced", "on")),
-    # Its way from the USB board onto the battery. drawn: as the assembly draws it, under the
-    # GNSS antenna's legs; left: from the USB board's left end straight north, left of the
-    # antenna's ground leg and under the board's corner ground, then west to the fold.
-    "path": ("drawn", ("drawn", "left")),
+    # Its way from the USB board to J3. drawn: as the assembly draws it, under the GNSS
+    # antenna's legs, then onto the battery; left: from the USB board's left end straight north,
+    # left of the antenna's ground leg and under the board's corner ground, then west onto the
+    # battery; corner: J3 in the board's lower left corner, opening south, and a straight flex
+    # folded in an S from a tab of the USB board up into J3, beside the battery.
+    "path": ("drawn", ("drawn", "left", "corner")),
     # A USB cable in the socket: a wire on its shell, straight out of the USB end and through
     # the edge of the model, as a long cable whose far end returns nothing.
     "cable": ("off", ("off", "on")),
@@ -135,11 +138,33 @@ RISE_Y = -22.8
 FOLD_X = -16.78
 FLEX_Y = -17.9                  # the run over the battery and the tail in J3
 LEFT_X = -14.8                  # the left path's north run: its edge a cell clear of the battery's wire at x -12.5
-J3_BODY = (-14.35, -20.4, -6.39, -10.55, -15.4, BACK)      # plastic, LCP
+# J3, of plastic (LCP), and its contacts between the flex's tail and the board, where the flex's
+# ground joins the board, by path. On the drawn and the left path the coils sit on the front
+# beside J3; the few millimetres from the contacts to them are left out.
+J3_BODY = {"drawn": (-14.35, -20.4, -6.39, -10.55, -15.4, BACK), "corner": (-17.81, -25.69, -6.44, -12.81, -22.79, -5.48)}
+LINK = {"drawn": (-11.85, -19.4, -11.35, -16.4), "corner": (-16.71, -23.09, -15.91, -22.29)}
+J3_BODY["left"], LINK["left"] = J3_BODY["drawn"], LINK["drawn"]
 LCP = (3.5, 0.003)
-# J3's contacts between the flex's tail and the board: where the coils join the flex to the board.
-# The coils sit on the front beside J3; the few millimetres from the contacts to them are left out.
-LINK = (-11.85, -19.4, -11.35, -16.4)
+# The corner path. The flex's edges, and the tab on the USB board's left end that it lies on;
+# the export lacks the tab.
+CORNER_X = (-17.06, -13.56)
+CORNER_TAB = (-18.1, -27.3, -14.0, -24.95)
+# The S with the board folded down, as the grid holds it: three arms joined by square bends,
+# where the drawn bends have a radius of 1.1 mm, two cells. The lower arm lies on the tab from
+# the flex's end and runs north past the tab's edge; the middle one runs back south, at its
+# mean height, to the housing wall; the upper one runs north into J3, a cell under the board,
+# to the flex's tip. J3's ground contacts run on from the tip under their lands.
+CORNER_END, CORNER_TIP = -27.30, -23.39
+CORNER_BENDS = (-22.72, -27.89)     # y of the northern and the southern bend
+CORNER_MID = -8.16
+# From J3's ground lands a track runs north on the back layer to the 0 ohm part L102, whose far
+# pad lies in the back pour. Around the lands, the track and L102's near pad the back layer has
+# no pour, and the ground plane In6 lies PLANE mm over them. (x0, y0, x1, y1), as the board draws
+# them: the lands, the track, the near pad.
+CORNER_BACK = [LINK["corner"], (-16.21, -22.39, -15.91, -20.84), (-16.78, -21.28, -15.84, -20.40)]
+CORNER_PART = (-16.71, -20.85, -15.91, -19.25)  # L102, 0603: the current runs down its ends and along its top
+CORNER_BARE = (-17.3, -23.3, -13.7, -20.1)
+PLANE = 0.0994
 # The flex lies on the battery with about 0.12 mm of polyimide and tape between its copper and the
 # pouch's foil. The grid cannot hold that gap: the flex lies a cell higher, over a filler of the
 # same capacitance.
@@ -257,17 +282,28 @@ def add(csx, chosen, f_ref, back, front):
     on_battery = pouch_top + CELL
     level = on_battery if chosen["flex"] == "on" else pouch_top + SPACER
     rises = {}
-    for path in OPTIONS["path"][1]:
+    for path in ("drawn", "left"):
         low = _clip(_flex_outline(path), RISE_Y, False)
         rises[path] = low[np.isclose(low[:, 1], RISE_Y), 0]
-    outline = _flex_outline(chosen["path"])
-    low, high = _clip(outline, RISE_Y, False), _clip(outline, RISE_Y, True)
-    rise = rises[chosen["path"]]
-    across = (FLEX_Y - FLEX_HALF, FLEX_Y + FLEX_HALF)
-    flex = [(rise.min(), RISE_Y, usb_top, rise.max(), RISE_Y, level),
-            (FOLD_X, across[0], level, FOLD_X, across[1], UNDER),
-            (FOLD_X, across[0], UNDER, LINK[2], across[1], UNDER)]
-    link = (LINK[0], LINK[1], UNDER, LINK[2], LINK[3], BACK)
+    lx0, ly0, lx1, ly1 = LINK[chosen["path"]]
+    link = (lx0, ly0, UNDER, lx1, ly1, BACK)
+    (cx0, cx1), (north, south), (gx0, _, gx1, gy1) = CORNER_X, CORNER_BENDS, LINK["corner"]
+    s = [(CORNER_END, usb_top), (north, usb_top), (north, CORNER_MID), (south, CORNER_MID), (south, UNDER), (CORNER_TIP, UNDER)]
+    s_fold = [(cx0, min(ya, yb), min(za, zb), cx1, max(ya, yb), max(za, zb)) for (ya, za), (yb, zb) in zip(s, s[1:])]
+    s_fold.append((gx0, CORNER_TIP, UNDER, gx1, gy1, UNDER))
+    px0, py0, px1, py1 = CORNER_PART
+    part = [(px0, py0, UNDER, px1, py0, BACK), (px0, py0, UNDER, px1, py1, UNDER), (px0, py1, UNDER, px1, py1, BACK)]
+    corner = chosen["path"] == "corner"
+    if corner:
+        flex = s_fold
+    else:
+        outline = _flex_outline(chosen["path"])
+        low, high = _clip(outline, RISE_Y, False), _clip(outline, RISE_Y, True)
+        rise = rises[chosen["path"]]
+        across = (FLEX_Y - FLEX_HALF, FLEX_Y + FLEX_HALF)
+        flex = [(rise.min(), RISE_Y, usb_top, rise.max(), RISE_Y, level),
+                (FOLD_X, across[0], level, FOLD_X, across[1], UNDER),
+                (FOLD_X, across[0], UNDER, lx1, across[1], UNDER)]
 
     def stl(material, names, priority):
         for name in names:
@@ -281,16 +317,21 @@ def add(csx, chosen, f_ref, back, front):
         lo, hi = np.array(bodies[name]["min"]), np.array(bodies[name]["max"])
         for axis in range(3):
             lines[axis].append(float((lo[axis] + hi[axis]) / 2))
-    for x0, y0, z0, x1, y1, z1 in DISPLAY_CABLE + BACKLIGHT + [REFLECTOR] + BATTERY + BATTERY_LEADS + [SHELL, J3_BODY, link, USB_TRACK] + flex:
+    # Every path's lines, so that the paths share one grid.
+    for x0, y0, z0, x1, y1, z1 in (DISPLAY_CABLE + BACKLIGHT + [REFLECTOR] + BATTERY + BATTERY_LEADS + [SHELL, USB_TRACK]
+                                   + [*J3_BODY.values()] + flex + s_fold + part):
         lines[0] += [x0, x1]
         lines[1] += [y0, y1]
         lines[2] += [z for z in (z0, z1) if z not in (BACK, FRONT)]
-    for rise in rises.values():         # every path's lines, so that the paths share one grid
+    for rise in rises.values():
         lines[0] += [rise.min(), rise.max()]
-    for x0, y0, x1, y1 in LAYER.values():
+    for x0, y0, x1, y1 in [*LAYER.values(), *LINK.values(), CORNER_TAB, CORNER_BARE, *CORNER_BACK]:
         lines[0] += [x0, x1]
         lines[1] += [y0, y1]
     lines[2].append(DISPLAY_Z)
+    # The plane over the corner path's track lies closer to the back than a cell: its line and the
+    # back's go into the grid as they are, where the mesh keeps them.
+    csx.GetGrid().AddLine("z", [back, back + PLANE])
 
     metal = csx.AddMetal("device metal")
     if chosen["housing"] != "off":
@@ -322,7 +363,7 @@ def add(csx, chosen, f_ref, back, front):
     if chosen["usb"] != "off":
         stl(metal, USB, METAL_OVER)
         _boxes(metal, [SHELL], back, front, METAL_OVER)
-        _boxes(_dielectric(csx, "J3", LCP, f_ref), [J3_BODY], back, front, -2)
+        _boxes(_dielectric(csx, "J3", LCP, f_ref), [J3_BODY[chosen["path"]]], back, front, -2)
         if chosen["cable"] == "on":
             x0, y0, z0, x1, _, z1 = SHELL
             x, z = (x0 + x1) / 2, (z0 + z1) / 2
@@ -330,26 +371,37 @@ def add(csx, chosen, f_ref, back, front):
             lines[0] += [x - CABLE_RADIUS, x + CABLE_RADIUS]
             lines[2] += [z - CABLE_RADIUS, z + CABLE_RADIUS]
         board = metal if chosen["usb"] == "ground" else _dielectric(csx, "usb board", FR4["mid"], f_ref)
-        stl(board, ["usb_board_bare"], METAL_OVER if board is metal else -2)
+        on_board = METAL_OVER if board is metal else -2
+        stl(board, ["usb_board_bare"], on_board)
         if chosen["usb"] == "bare":
             _boxes(metal, [USB_TRACK], back, front, METAL_OVER)
+        (x0, _, z0), (x1, y1, z1) = bodies["usb_board_bare"]["min"], bodies["usb_board_bare"]["max"]
         if chosen["usb_size"] == "larger":
-            (x0, _, z0), (x1, y1, z1) = bodies["usb_board_bare"]["min"], bodies["usb_board_bare"]["max"]
             y0 = bodies["housing_screw3"]["max"][1]
             for gx0, gx1 in ((x0 - USB_GROWN, x0), (x1, x1 + USB_GROWN)):
-                board.AddBox([gx0, y0, z0], [gx1, y1, z1], priority=METAL_OVER if board is metal else -2)
+                board.AddBox([gx0, y0, z0], [gx1, y1, z1], priority=on_board)
             lines[0] += [x0 - USB_GROWN, x1 + USB_GROWN]
             lines[1].append(y0)
+        if corner:
+            tx0, ty0, tx1, ty1 = CORNER_TAB
+            board.AddBox([tx0, ty0, z0], [tx1, ty1, z1], priority=on_board)
     if chosen["usb"] != "off" and chosen["flex"] != "off":
         _boxes(metal, flex, back, front, METAL_OVER)
-        metal.AddPolygon(low.T, "z", usb_top, priority=METAL_OVER)
-        metal.AddPolygon(high.T, "z", level, priority=METAL_OVER)
+        if corner:
+            # The bare back layer lies over the board's pours (3) and under its openings (5).
+            x0, y0, x1, y1 = CORNER_BARE
+            _dielectric(csx, "bare back layer", FR4[chosen["fr4"]], f_ref).AddBox([x0, y0, back], [x1, y1, back + PLANE], priority=4)
+            metal.AddBox([x0, y0, back + PLANE], [x1, y1, back + PLANE], priority=METAL_OVER)
+            _boxes(metal, [(x0, y0, BACK, x1, y1, BACK) for x0, y0, x1, y1 in CORNER_BACK] + part, back, front, METAL_OVER)
+        else:
+            metal.AddPolygon(low.T, "z", usb_top, priority=METAL_OVER)
+            metal.AddPolygon(high.T, "z", level, priority=METAL_OVER)
         if chosen["link"] == "metal":
             _boxes(metal, [link], back, front, METAL_OVER)
         elif chosen["link"] == "coils":
             x0, y0, z0, x1, y1, _ = link
             csx.AddLumpedElement("usb link", ny="z", caps=True, **COILS).AddBox([x0, y0, z0], [x1, y1, back], priority=METAL_OVER)
-        if chosen["battery"] != "off" and chosen["flex"] == "on":
+        if chosen["battery"] != "off" and chosen["flex"] == "on" and not corner:
             (px0, py0, _), (px1, py1, _) = bodies["battery_cell_pouch_body"]["min"], bodies["battery_cell_pouch_body"]["max"]
             over = high
             for at, above, axis in ((px0, True, 0), (px1, False, 0), (py0, True, 1), (py1, False, 1)):
@@ -379,7 +431,7 @@ def add(csx, chosen, f_ref, back, front):
 
     # Lines closer than a cell would only make small cells away from the antenna. The flex's
     # levels stay where they are, and so does the battery's wire half a millimetre over the spacer.
-    fixed = [[], [], [usb_top, pouch_top, on_battery, pouch_top + SPACER, BATTERY_LEADS[1][2], UNDER]]
+    fixed = [[], [], [usb_top, pouch_top, on_battery, pouch_top + SPACER, BATTERY_LEADS[1][2], CORNER_MID, UNDER]]
     thinned = []
     for axis, keep_here in zip(lines, fixed):
         keep = []

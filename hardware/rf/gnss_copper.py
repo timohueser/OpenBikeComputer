@@ -169,7 +169,7 @@ def build(fine, eps_r, layout, active=0, copper_s_m=COPPER_S_M, usb=False, pcb=N
 
     x_lines, z_lines = [x0], [mb.BACK]
     if chosen is not None and chosen["link"] == "port":
-        lx0, ly0, lx1, ly1 = device.LINK
+        lx0, ly0, lx1, ly1 = device.LINK[chosen["path"]]
         ports.append(fdtd.AddLumpedPort(2, common.Z0, [lx0, ly0, device.UNDER], [lx1, ly1, mb.BACK], "z", float(active == 1), priority=5))
     elif usb:
         metal_usb = csx.AddMetal("usb")
