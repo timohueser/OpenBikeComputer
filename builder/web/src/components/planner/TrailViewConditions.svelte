@@ -225,7 +225,7 @@
     }
     @media (max-width: 374px) {
         .weather :global(.obc-key) {
-            padding: 0 10px;
+            padding: 0 8px;
         }
     }
 </style>
