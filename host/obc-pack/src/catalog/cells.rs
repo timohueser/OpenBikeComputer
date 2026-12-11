@@ -9,13 +9,13 @@ use obc_formats::obcm::VERSION as OBCM_VERSION;
 
 use obc_map_core::grid::CellId;
 
-use super::coverage::{inclusive_run_count, CoverageIndex, IndexedCoverage};
+use super::coverage::inclusive_run_count;
 use super::model::{BandEntry, CellEntry, CellSource, KnownEmptyRun};
 use super::schema::SchemaDoc;
 use super::validate::{parse_strict_id, validate_date, validate_region_id, validate_timestamp};
 use super::{
-    content_addressed_rel_path, file_name, hash_file, read_obcm_header, rel_url_path, sorted_entries, PinnedArtifact,
-    CELLS_DIR, CELL_INDEX_NAME, KNOWN_EMPTY_STATE_NAME, SCHEMA_DOC, TERRAIN_DIR,
+    file_name, hash_file, read_obcm_header, rel_url_path, sorted_entries, PinnedArtifact, CELLS_DIR, CELL_INDEX_NAME,
+    KNOWN_EMPTY_STATE_NAME, SCHEMA_DOC, TERRAIN_DIR,
 };
 
 pub(super) const CELL_EXT: &str = ".obcm";
@@ -29,11 +29,12 @@ pub(super) const CELL_SIDECAR_EXT: &str = ".obcm.json";
 pub(super) struct Cells {
     pub(super) by_band: BTreeMap<String, Vec<CellEntry>>,
     pub(super) known_empty_by_band: BTreeMap<String, Vec<KnownEmptyRun>>,
+    /// Every extract a cell's sidecar or a known-empty run names.
+    pub(super) extracts: BTreeSet<CellSource>,
     pub(super) obcm_version: u8,
     /// The terrain revision every cell in the store was baked against, read from the sidecars the
     /// way `obcm_version` is read from the headers. `None` when the store was baked with no terrain;
     /// a store where some cells sampled terrain and others did not is refused rather than published.
-    /// sidecars the way `obcm_version` is read from the headers. `None` when the store
     pub(super) terrain_revision: Option<u32>,
     pub(super) pinned_artifacts: Vec<PinnedArtifact>,
 }
@@ -54,19 +55,6 @@ pub(super) struct LegacyEmptyRun {
     pub(super) end: String,
     pub(super) built_at: String,
     pub(super) sources: Vec<CellSource>,
-}
-
-pub(super) type BandIndex<'a> = CoverageIndex<'a, CellEntry>;
-pub(super) type IndexedCell<'a> = IndexedCoverage<'a, CellEntry>;
-
-pub(super) fn build_band_index<'a>(
-    cells: &'a [CellEntry],
-    known_empty: &[KnownEmptyRun],
-) -> Result<BandIndex<'a>, String> {
-    CoverageIndex::new(
-        cells.iter().map(|cell| (cell.id.as_str(), cell)),
-        known_empty.iter().map(|run| (run.start.as_str(), run.end.as_str())),
-    )
 }
 
 /// The facts a cell's bytes cannot state. Band is not among them: band membership is a property of
@@ -90,7 +78,7 @@ struct CellSidecar {
     terrain_revision: Option<u32>,
 }
 
-pub(super) fn read_cells(tree: &Path, schema: &SchemaDoc, base_url: &str) -> Result<Cells, String> {
+pub(super) fn read_cells(tree: &Path, schema: &SchemaDoc) -> Result<Cells, String> {
     let root = tree.join(CELLS_DIR);
     if !root.is_dir() {
         return Err(format!("{}: no `{CELLS_DIR}/` directory — is this a bake tree?", root.display()));
@@ -98,6 +86,7 @@ pub(super) fn read_cells(tree: &Path, schema: &SchemaDoc, base_url: &str) -> Res
     let bands: BTreeMap<&str, &BandEntry> = schema.bands.iter().map(|b| (b.id.as_str(), b)).collect();
     let mut by_band: BTreeMap<String, Vec<CellEntry>> = BTreeMap::new();
     let mut known_empty_by_band: BTreeMap<String, Vec<KnownEmptyRun>> = BTreeMap::new();
+    let mut extracts = BTreeSet::new();
     let mut obcm_version = None;
     let mut terrain_revision: Option<Option<u32>> = None;
     let mut pinned_artifacts = Vec::new();
@@ -124,7 +113,7 @@ pub(super) fn read_cells(tree: &Path, schema: &SchemaDoc, base_url: &str) -> Res
         })?;
 
         let mut entries = Vec::new();
-        let known_empty = read_known_empty_state(&band_dir.join(KNOWN_EMPTY_STATE_NAME), band, schema)?;
+        let known_empty = read_known_empty_state(&band_dir.join(KNOWN_EMPTY_STATE_NAME), band, schema, &mut extracts)?;
         for i_dir in sorted_entries(&band_dir)? {
             let name = file_name(&i_dir)?;
             if name.starts_with('.') || name == CELL_INDEX_NAME {
@@ -143,15 +132,15 @@ pub(super) fn read_cells(tree: &Path, schema: &SchemaDoc, base_url: &str) -> Res
                 band,
                 tree,
                 schema,
-                base_url,
-                &mut entries,
-                &mut obcm_version,
-                &mut terrain_revision,
-                &mut pinned_artifacts,
+                &mut Row {
+                    entries: &mut entries,
+                    extracts: &mut extracts,
+                    obcm_version: &mut obcm_version,
+                    terrain_revision: &mut terrain_revision,
+                    pinned_artifacts: &mut pinned_artifacts,
+                },
             )?;
         }
-        entries.sort_by(|a, b| a.id.cmp(&b.id));
-        reject_known_empty_artifact_overlap(&band_dir, &entries, &known_empty)?;
         by_band.insert(band.id.clone(), entries);
         known_empty_by_band.insert(band.id.clone(), known_empty);
     }
@@ -163,24 +152,29 @@ pub(super) fn read_cells(tree: &Path, schema: &SchemaDoc, base_url: &str) -> Res
     Ok(Cells {
         by_band,
         known_empty_by_band,
+        extracts,
         obcm_version: obcm_version.expect("a cell was read"),
         terrain_revision: terrain_revision.expect("a cell was read"),
         pinned_artifacts,
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+/// What one row of the walk appends to and agrees with.
+struct Row<'a> {
+    entries: &'a mut Vec<CellEntry>,
+    extracts: &'a mut BTreeSet<CellSource>,
+    obcm_version: &'a mut Option<u8>,
+    terrain_revision: &'a mut Option<Option<u32>>,
+    pinned_artifacts: &'a mut Vec<PinnedArtifact>,
+}
+
 fn read_cell_row(
     dir: &Path,
     i_text: &str,
     band: &BandEntry,
     tree: &Path,
     schema: &SchemaDoc,
-    base_url: &str,
-    out: &mut Vec<CellEntry>,
-    obcm_version: &mut Option<u8>,
-    terrain_revision: &mut Option<Option<u32>>,
-    pinned_artifacts: &mut Vec<PinnedArtifact>,
+    row: &mut Row<'_>,
 ) -> Result<(), String> {
     let mut sidecars: Vec<String> = Vec::new();
     let mut artifacts: Vec<(String, PathBuf)> = Vec::new();
@@ -233,8 +227,8 @@ fn read_cell_row(
                 header.version
             ));
         }
-        match obcm_version {
-            None => *obcm_version = Some(header.version),
+        match row.obcm_version {
+            None => *row.obcm_version = Some(header.version),
             Some(v) if *v != header.version => {
                 return Err(format!("{}: cell is OBCM v{} but the store is v{v}", path.display(), header.version));
             }
@@ -244,8 +238,8 @@ fn read_cell_row(
         // The OBCM store as a whole was baked against one terrain revision or against none. Two
         // cells disagreeing means half the nav graph's ascents came from one raster and half from
         // another: a router that is right nowhere.
-        match terrain_revision {
-            None => *terrain_revision = Some(sidecar.terrain_revision),
+        match row.terrain_revision {
+            None => *row.terrain_revision = Some(sidecar.terrain_revision),
             Some(have) if *have != sidecar.terrain_revision => {
                 let name = |v: Option<u32>| v.map_or("none".to_string(), |r| r.to_string());
                 return Err(format!(
@@ -278,16 +272,9 @@ fn read_cell_row(
         let (bytes, sha256) = hash_file(&path)?;
         let rel = path.strip_prefix(tree).map_err(|_| format!("{}: cell is outside the tree root", path.display()))?;
         let rel_path = rel_url_path(rel)?;
-        let published_rel_path = content_addressed_rel_path(&rel_path, &sha256);
-        out.push(CellEntry {
-            id: id.to_string(),
-            bytes,
-            sha256: sha256.clone(),
-            url: format!("{base_url}/{published_rel_path}"),
-            sources: sidecar.sources,
-            partial: sidecar.partial,
-        });
-        pinned_artifacts.push(PinnedArtifact { rel_path, published_rel_path, bytes, sha256 });
+        row.extracts.extend(sidecar.sources);
+        row.entries.push(CellEntry { id: id.to_string(), bytes, sha256: sha256.clone(), partial: sidecar.partial });
+        row.pinned_artifacts.push(PinnedArtifact { rel_path, bytes, sha256 });
     }
 
     if let Some(orphan) = sidecars.first() {
@@ -330,7 +317,12 @@ fn validate_sources(path: &Path, sources: &mut [CellSource]) -> Result<(), Strin
     Ok(())
 }
 
-fn read_known_empty_state(path: &Path, band: &BandEntry, schema: &SchemaDoc) -> Result<Vec<KnownEmptyRun>, String> {
+fn read_known_empty_state(
+    path: &Path,
+    band: &BandEntry,
+    schema: &SchemaDoc,
+    extracts: &mut BTreeSet<CellSource>,
+) -> Result<Vec<KnownEmptyRun>, String> {
     if !path.is_file() {
         return Ok(Vec::new());
     }
@@ -411,40 +403,13 @@ fn read_known_empty_state(path: &Path, band: &BandEntry, schema: &SchemaDoc) -> 
         }
         previous = Some((end, run.clone()));
     }
-    let mut published: Vec<KnownEmptyRun> = Vec::new();
-    for run in state.known_empty {
-        if let Some(previous) = published.last_mut() {
-            let end = parse_strict_id(&previous.end)?;
-            let start = parse_strict_id(&run.start)?;
-            if end.i == start.i && end.j + 1 == start.j && previous.sources == run.sources {
-                previous.end = run.end;
-                continue;
-            }
-        }
-        published.push(KnownEmptyRun { start: run.start, end: run.end, sources: run.sources });
-    }
-    known_empty_count(&published)?;
-    Ok(published)
-}
-
-pub(super) fn known_empty_count(runs: &[KnownEmptyRun]) -> Result<u32, String> {
-    inclusive_run_count(runs.iter().map(|run| (run.start.as_str(), run.end.as_str())))
-}
-
-fn reject_known_empty_artifact_overlap(
-    band_dir: &Path,
-    entries: &[CellEntry],
-    runs: &[KnownEmptyRun],
-) -> Result<(), String> {
-    let index = build_band_index(&[], runs)?;
-    for entry in entries {
-        if matches!(index.get(&entry.id)?, Some(IndexedCell::KnownEmpty)) {
-            return Err(format!(
-                "{}: cell `{}` is both an OBCM artifact and known empty",
-                band_dir.display(),
-                entry.id
-            ));
-        }
-    }
-    Ok(())
+    inclusive_run_count(state.known_empty.iter().map(|run| (run.start.as_str(), run.end.as_str())))?;
+    Ok(state
+        .known_empty
+        .into_iter()
+        .map(|run| {
+            extracts.extend(run.sources);
+            KnownEmptyRun { start: run.start, end: run.end }
+        })
+        .collect())
 }

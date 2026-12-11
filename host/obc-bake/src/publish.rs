@@ -19,7 +19,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use obc_pack::catalog::{CatalogOptions, DEFAULT_MANIFEST_NAME};
+use obc_pack::catalog::DEFAULT_MANIFEST_NAME;
 
 use crate::util::human_bytes;
 
@@ -29,7 +29,7 @@ pub const MANIFEST_CACHE_CONTROL: &str = "public, max-age=60, must-revalidate";
 /// Mutable producer metadata is not referenced by a catalog root, but it keeps a short TTL so
 /// direct inspection never presents an old sidecar as current.
 pub const MUTABLE_CACHE_CONTROL: &str = "public, max-age=3600, must-revalidate";
-/// Every root-referenced object carries its SHA-256 in the published key. Such a key is immutable:
+/// Every root-referenced object is published at `objects/<sha256>`. Such a key is immutable:
 /// a later root points at a different key, while a browser still using the previous root can finish
 /// against the previous bytes without a mixed-generation digest failure.
 pub const PINNED_CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
@@ -44,11 +44,15 @@ pub enum ObjectKind {
     Manifest,
 }
 
+/// Where a published tree keeps its root and the root's named records, beside the object pool
+/// `objects/`: the layout of an `obc data` target (`obcc-catalog.md` §9).
+pub const ROOT_DIR: &str = "cell-catalog";
+
 /// One object to upload.
 #[derive(Debug, Clone)]
 pub struct PlannedObject {
-    /// Key relative to the publish root. Pinned content uses the immutable path named by the
-    /// catalog; `path` remains its stable local bake-tree source.
+    /// Key relative to the publish root: `objects/<sha256>` for pinned content, else under
+    /// [`ROOT_DIR`]. `path` remains its stable local bake-tree source.
     pub key: String,
     pub path: PathBuf,
     pub bytes: u64,
@@ -141,7 +145,7 @@ fn collect(
             continue;
         }
         let bytes = std::fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?.len();
-        out.push(PlannedObject { key, path, bytes, kind });
+        out.push(PlannedObject { key: format!("{ROOT_DIR}/{key}"), path, bytes, kind });
     }
     Ok(())
 }
@@ -174,23 +178,18 @@ pub fn check_publishable_tree(tree: &Path) -> Result<(), String> {
 /// other and land in phase 1, while the root — the only document that claims they exist with a
 /// given digest — is the single object swapped in last. [`plan`] already puts `catalog.json` last
 /// by construction, so the satellites need only be on disk before the plan is built.
-pub fn publish(
-    tree: &Path,
-    store: &dyn ObjectStore,
-    opts: &CatalogOptions,
-    publish_opts: PublishOptions,
-) -> Result<PublishReport, String> {
+pub fn publish(tree: &Path, store: &dyn ObjectStore, publish_opts: PublishOptions) -> Result<PublishReport, String> {
     check_publishable_tree(tree)?;
     // Publishing an existing tree is enough to pick up a new preview renderer: previews contain no
     // cell data, so requiring a multi-hour rebake would couple presentation to geometry by
     // accident.
-    let seed = obc_pack::catalog::generate(tree, opts)?;
+    let seed = obc_pack::catalog::generate(tree)?;
     // The supported production schema owns the canonical Teningen scene. The lower-level library
     // stays useful for synthetic and test catalogs, for which previews are optional.
     if seed.root.schema.id == "bikepacking" {
         crate::previews::generate(tree, &seed.root)?;
     }
-    let generated = obc_pack::catalog::generate(tree, opts)?;
+    let generated = obc_pack::catalog::generate(tree)?;
     obc_pack::catalog::write_all_atomic(tree, &generated)?;
 
     let objects = plan(tree, &generated)?;
@@ -309,8 +308,7 @@ fn duration(value: std::time::Duration) -> String {
 /// `previews/`, `landmarks/` and `schema.json` — the last of which is not optional, because it is the document
 /// the generator reads the style-id assignment out of and the one a re-generation on another
 /// machine needs. Walking the tree means a future producer document cannot be forgotten here.
-/// Root-referenced cells, previews and satellites are replaced in that walk by the digest-addressed
-/// keys the generator returns.
+/// Root-referenced cells, previews and satellites leave that walk for `objects/<sha256>`.
 pub fn plan(tree: &Path, generated: &obc_pack::catalog::GeneratedCatalog) -> Result<Vec<PlannedObject>, String> {
     let mut objects = Vec::new();
     let skipped: BTreeSet<String> = generated
@@ -327,13 +325,18 @@ pub fn plan(tree: &Path, generated: &obc_pack::catalog::GeneratedCatalog) -> Res
     for artifact in &generated.pinned_artifacts {
         let path = tree.join(artifact.rel_path.replace('/', std::path::MAIN_SEPARATOR_STR));
         let bytes = verify_generated_pin(&path, artifact.bytes, &artifact.sha256)?;
-        objects.push(PlannedObject { key: artifact.published_rel_path.clone(), path, bytes, kind: ObjectKind::Pinned });
+        objects.push(PlannedObject {
+            key: format!("objects/{}", artifact.sha256),
+            path,
+            bytes,
+            kind: ObjectKind::Pinned,
+        });
     }
     for satellite in &generated.satellites {
         let path = tree.join(satellite.rel_path.replace('/', std::path::MAIN_SEPARATOR_STR));
         let bytes = verify_generated_pin(&path, satellite.bytes, &satellite.sha256)?;
         objects.push(PlannedObject {
-            key: satellite.published_rel_path.clone(),
+            key: format!("objects/{}", satellite.sha256),
             path,
             bytes,
             kind: ObjectKind::Pinned,
@@ -348,15 +351,17 @@ pub fn plan(tree: &Path, generated: &obc_pack::catalog::GeneratedCatalog) -> Res
         let path = tree.join(name);
         if path.is_file() {
             let bytes = std::fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?.len();
-            objects.push(PlannedObject { key: name.into(), path, bytes, kind: ObjectKind::Mutable });
+            objects.push(PlannedObject { key: format!("{ROOT_DIR}/{name}"), path, bytes, kind: ObjectKind::Mutable });
         }
     }
     objects.sort_by(|a, b| a.key.cmp(&b.key));
+    // Two pins of the same bytes are one object.
+    objects.dedup_by(|a, b| a.key == b.key);
 
     let root = tree.join(DEFAULT_MANIFEST_NAME);
     let bytes = std::fs::metadata(&root).map_err(|e| format!("{}: {e}", root.display()))?.len();
     objects.push(PlannedObject {
-        key: DEFAULT_MANIFEST_NAME.to_string(),
+        key: format!("{ROOT_DIR}/{DEFAULT_MANIFEST_NAME}"),
         path: root,
         bytes,
         kind: ObjectKind::Manifest,
@@ -431,10 +436,10 @@ impl ObjectStore for DirStore {
     }
 }
 
-/// Publish to R2 through the `obc-data` R2 client, under `OBC_R2_PREFIX` in the bucket.
+/// Publish to R2 through the `obc-data` R2 client, at the bucket's root: the root's folder and
+/// `objects/` are siblings (`obcc-catalog.md` §9).
 pub struct R2Store {
     bucket: obc_data::r2::Bucket,
-    prefix: String,
 }
 
 impl R2Store {
@@ -442,24 +447,14 @@ impl R2Store {
     /// Refused once the bucket has the `release.json` of `obc data`.
     pub fn from_env() -> Result<Self, String> {
         let bucket = obc_data::r2::Bucket::from_env(obc_data::r2::Credentials::Main)?;
-        let prefix = std::env::var("OBC_R2_PREFIX").unwrap_or_default().trim_matches('/').to_string();
         obc_data::r2::refuse_older_publish(&bucket)?;
-        Ok(Self { bucket, prefix })
-    }
-
-    fn key(&self, key: &str) -> String {
-        if self.prefix.is_empty() {
-            key.to_string()
-        } else {
-            format!("{}/{key}", self.prefix)
-        }
+        Ok(Self { bucket })
     }
 }
 
 impl ObjectStore for R2Store {
     fn describe(&self) -> String {
-        let where_ = if self.prefix.is_empty() { String::new() } else { format!(" under {}/", self.prefix) };
-        format!("{}{where_}", self.bucket.describe())
+        self.bucket.describe().to_string()
     }
 
     fn put(&self, object: &PlannedObject) -> Result<(), String> {
@@ -468,12 +463,11 @@ impl ObjectStore for R2Store {
             content_type: Some(object.content_type()),
             immutable: false,
         };
-        self.bucket.put(&object.path, &self.key(&object.key), &upload).map(drop)
+        self.bucket.put(&object.path, &object.key, &upload).map(drop)
     }
 
     fn head(&self, key: &str) -> Result<Option<u64>, String> {
-        let key = self.key(key);
-        Ok(self.bucket.stat(std::slice::from_ref(&key))?.remove(&key).map(|object| object.bytes))
+        Ok(self.bucket.stat(&[key.to_string()])?.remove(key).map(|object| object.bytes))
     }
 }
 
