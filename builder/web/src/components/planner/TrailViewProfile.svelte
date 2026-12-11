@@ -149,7 +149,7 @@
         .profile {
             left: max(12px, env(safe-area-inset-left));
             right: max(12px, env(safe-area-inset-right));
-            bottom: calc(max(12px, env(safe-area-inset-bottom)) + 152px);
+            bottom: calc(max(12px, env(safe-area-inset-bottom)) + 112px);
         }
         /* The readout takes a line of its own under the keys. */
         .head {

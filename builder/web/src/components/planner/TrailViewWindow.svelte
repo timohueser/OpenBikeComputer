@@ -27,11 +27,12 @@
     import { defaultView, formatView, type View } from '../../lib/trailview/view';
 
     /** The window grows from the binoculars in GROW_MS. While the view loads, the needle turns as the device's does,
-     * at 240° a second. When the view has settled it swings to the heading: each step is an offset from the heading
-     * and the time it is reached. The cover fades REST_MS after the needle rests. */
-    const GROW_MS = 420, SPIN_MS = 1500, REST_MS = 300;
-    const SWING = [[38, 185], [-24, 340], [15, 480], [-9, 605], [5, 715], [-2, 815], [0, 900]] as const;
-    const SWING_MS = SWING.at(-1)![1];
+     * at SPIN degrees a second. When the view has settled, the heading catches the needle as north catches the needle
+     * of a compass: it runs on to the heading, LEAD degrees at least, and gathers speed evenly up to CATCH. There the
+     * caption names the direction, and the needle swings past the heading and back, once in SWING_MS and each time
+     * less far, for WOBBLE_MS. The cover fades REST_MS later: the last swings are under a degree, so the needle has
+     * looked at rest for twice as long by then. */
+    const GROW_MS = 420, SPIN = 240, LEAD = 90, CATCH = 960, SWING_MS = 300, WOBBLE_MS = 750, REST_MS = 150;
     const DIRECTIONS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 
     type None<T> = { [K in keyof T]?: undefined };
@@ -123,22 +124,32 @@
     };
     const choose = (next: RouteLook) => { look = look === next ? 'day' : next; drawRoute(); };
 
-    /** The needle swings to `heading`, on in the way it turns, and wobbles to rest; with reduced motion it stands on
-     * the heading at once. The cover goes REST_MS after the needle rests. */
+    /** The needle's angle `ms` after the heading catches it at `from`, with a run of `ahead` degrees in `run` ms: an
+     * even pull, then a swing that dies away. No token curve draws this: the speed has no step from the spin to the rest. */
+    function caught(from: number, ahead: number, run: number, ms: number) {
+        const swung = ms - run;
+        if (swung < 0) return from + (SPIN + (CATCH - SPIN) * ms / run / 2) * ms / 1000;
+        return from + ahead + CATCH * SWING_MS / 2000 / Math.PI * (1 - swung / WOBBLE_MS) ** 2 * Math.sin(swung / SWING_MS * 2 * Math.PI);
+    }
+    const wait = (ms: number) => new Promise(resolve => rest = setTimeout(resolve, ms));
+
+    /** The heading catches the needle, the caption names it when the needle is there, and the cover goes after the
+     * needle rests. With reduced motion the needle stands on the heading at once. */
     async function swing(heading: number) {
-        const from = (Number(turning?.currentTime) || 0) % SPIN_MS / SPIN_MS * 360;
-        const to = from + ((heading - from) % 360 + 360) % 360;
+        const from = (Number(turning?.currentTime) || 0) * SPIN / 1000 % 360;
+        const ahead = ((heading - from - LEAD) % 360 + 360) % 360 + LEAD, run = ahead / (SPIN + CATCH) * 2000;
         turning?.cancel();
-        settled = heading;
-        const turn = (angle: number) => ({ transform: `rotate(${angle}deg)` });
-        if (still()) needle.style.transform = turn(heading).transform;
+        const turn = (angle: number) => `rotate(${angle}deg)`;
+        if (still()) needle.style.transform = turn(heading);
         else {
-            const wobble = curve(needle, '--travel');
-            turning = needle.animate([{ ...turn(from), easing: curve(needle, '--arrive') }, ...SWING.map(([offset, ms]) => ({ ...turn(to + offset), offset: ms / SWING_MS, easing: wobble }))],
-                { duration: SWING_MS, fill: 'forwards' });
-            await turning.finished;
+            const duration = run + WOBBLE_MS, frames = Math.ceil(duration / 8);
+            turning = needle.animate({ transform: Array.from({ length: frames + 1 }, (_, i) => turn(caught(from, ahead, run, i / frames * duration))) },
+                { duration, fill: 'forwards' });
+            await Promise.race([wait(run), turning.finished]);
         }
-        await new Promise(resolve => rest = setTimeout(resolve, REST_MS));
+        settled = heading;
+        await turning?.finished;
+        await wait(REST_MS);
         shown = true;
     }
 
@@ -149,7 +160,7 @@
         dialog.style.transformOrigin = `${props.origin[0] - box.left}px ${props.origin[1] - box.top}px`;
         dialog.animate(still() ? [{ opacity: 0 }, { opacity: 1 }] : [{ transform: 'scale(0.04)' }, { transform: 'none' }],
             { duration: still() ? speed.tint : GROW_MS, easing: curve(dialog, '--arrive') });
-        if (!still()) turning = needle.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: SPIN_MS, iterations: Infinity });
+        if (!still()) turning = needle.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: 360_000 / SPIN, iterations: Infinity });
 
         const abort = new AbortController();
         let stop: (() => void) | undefined;
@@ -345,9 +356,9 @@
         .card {
             left: max(12px, env(safe-area-inset-left));
             right: max(12px, env(safe-area-inset-right));
-            bottom: calc(max(12px, env(safe-area-inset-bottom)) + 152px);
+            bottom: calc(max(12px, env(safe-area-inset-bottom)) + 112px);
             /* The room between the controls at the top and the small map: a long text scrolls inside the card. */
-            --card-height: calc(100dvh - 236px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+            --card-height: calc(100dvh - 196px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
         }
     }
 </style>
