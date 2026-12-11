@@ -138,7 +138,7 @@
 
 <div class="routes-page">
     <header>
-        <h1 class:away={tabs}>{title}</h1>
+        <h1 class:visually-hidden={tabs}>{title}</h1>
         {#if tabs}<div class="tabs">{@render tabs()}</div>{/if}
         {#if actions}<nav class="buttons" aria-label={title}>{@render actions(phone.current)}</nav>{/if}
     </header>
@@ -191,16 +191,6 @@
     }
     h1, .tabs :global([role="tab"]) {
         padding: 16px 0 22px;
-    }
-    h1.away {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        padding: 0;
-        border: 0;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
     }
     .buttons {
         display: flex;
