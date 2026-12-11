@@ -105,9 +105,9 @@ struct Style {
     storeys: f32,
     windows: f32,
     chimney: u32,
-    // Exclusive ends of the six colour lists, 5 bits each.
-    ends: u32,
-    // render, wood, roof, door, shutter, plinth, packed consecutively as 0xbbggrr.
+    // The lengths of the six colour lists, 4 bits each.
+    counts: u32,
+    // render, wood, roof, door, shutter, plinth: four each, as 0xbbggrr.
     colours: array<vec4u, 6>,
 }
 
@@ -385,11 +385,8 @@ fn kind_table(kind: u32) -> Kind {
 
 // A colour of list `list` of style `style`, by the house's seed, in sRGB.
 fn pick(style: u32, list: u32, seed: u32) -> vec3f {
-    let ends = params.styles[style].ends;
-    let first = ((ends << 5u) >> (5u * list)) & 31u;
-    let end = (ends >> (5u * list)) & 31u;
-    let i = min(first + u32(seeded(seed, list) * f32(end - first)), end - 1u);
-    return unpack4x8unorm(params.styles[style].colours[i / 4u][i % 4u]).rgb;
+    let n = max(1u, (params.styles[style].counts >> (4u * list)) & 15u);
+    return unpack4x8unorm(params.styles[style].colours[list][min(u32(seeded(seed, list) * f32(n)), n - 1u)]).rgb;
 }
 
 // What a house's style and footprint make of it.

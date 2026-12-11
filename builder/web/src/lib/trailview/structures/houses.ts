@@ -112,13 +112,8 @@ export function styleWords(rules: Rules): { styles: Uint32Array<ArrayBuffer>; re
         f.set([style.pitch[0], style.pitch[1], style.eave, style.verge, style.hip], at);
         u.set([Math.max(0, TIMBER.indexOf(style.timber)), flags, style.chimneys], at + 5);
         f.set([style.storeys ?? 0, style.windows ?? 1], at + 8);
-        u[at + 10] = colour(palette.chimney);
-        let end = 0;
-        lists.forEach((list, k) => {
-            if (!list.length || end + list.length > STYLE_WORDS - 12) throw new Error(`Invalid palette for ${style.name}`);
-            for (const hex of list) u[at + 12 + end++] = colour(hex);
-            u[at + 11] |= end << (5 * k);
-        });
+        u.set([colour(palette.chimney), lists.reduce((n, c, k) => n | (Math.min(c.length, 4) << (4 * k)), 0)], at + 10);
+        lists.forEach((c, k) => c.slice(0, 4).forEach((hex, j) => (u[at + 12 + 4 * k + j] = colour(hex))));
     });
     return { styles: u, regions: Uint32Array.from(rules.regions.flatMap(({ houses }) => houses)) };
 }

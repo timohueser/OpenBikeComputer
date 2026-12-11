@@ -18,16 +18,10 @@ describe('the style table of the houses', () => {
         expect(words(2)[6]).toBe(BALCONIES | FLOWERS);
         expect(f32(words(0))[9]).toBe(0.75);
         expect(f32(words(2))[9]).toBe(1);
-        expect(words(0)[11] >> 25).toBe(7);
-        expect(Array.from(words(0).subarray(17, 19))).toEqual([0x030201, 0x060504]);
-        expect(words(2)[11] >> 25).toBe(6);
-        expect(words(2)[17]).toBe(0x302010);
-    });
-
-    it('keeps seven render colours and the lists that follow them within the same style', () => {
-        const palette = { ...style({}).palette, render: [...Array<string>(6).fill('#010101'), '#aabbcc'], wood: ['#ccddee'] };
-        const { styles } = styleWords({ styles: [style({ palette })], regions: [] } as unknown as Rules);
-        expect(Array.from({ length: 6 }, (_, i) => (styles[11] >> (5 * i)) & 31)).toEqual([7, 8, 9, 10, 11, 12]);
-        expect(Array.from(styles.subarray(18, 20))).toEqual([0xccbbaa, 0xeeddcc]);
+        // The sixth list: its length at bits 20 to 23 of `counts`, its colours as 0xbbggrr after the other five lists.
+        expect((words(0)[11] >> 20) & 15).toBe(2);
+        expect(Array.from(words(0).subarray(32, 34))).toEqual([0x030201, 0x060504]);
+        expect((words(2)[11] >> 20) & 15).toBe(1);
+        expect(words(2)[32]).toBe(0x302010);
     });
 });
