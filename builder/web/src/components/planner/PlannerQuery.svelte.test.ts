@@ -106,7 +106,7 @@ describe('the planner search',()=>{
         const { target, enter, slot, words, press } = await setup();
         const label = () => slot('find').querySelector('.label')!.textContent;
         await enter('route to the next supermarket');
-        expect([label(), words('find'), words('where')]).toEqual(['Route to', 'Supermarket', 'Nearest to me']);
+        expect([label(), words('find'), words('where')]).toEqual(['Route to', 'Supermarket', 'Ahead of me']);
         expect(sent(fetch).at(-1).request).toEqual({ type: 'places', what: ['supermarket'], where: NEAREST });
         // An action is on a place: its panel offers no fact of the route.
         slot('find').click(); await tick();
@@ -173,8 +173,8 @@ describe('the planner search',()=>{
         expect(words('where')).toBe('Start of today');
         expect(await search('Selected point')).toEqual({ anchor: [7.9, 48] });
         expect(words('where')).toBe('Near the selected point');
-        expect(await search('Nearest to me')).toEqual({ along: { ref: 'here', from: { value: 0, unit: 'km' }, to: { value: 20, unit: 'km' } } });
-        expect(words('where')).toBe('Nearest to me');
+        expect(await search('Ahead of me')).toEqual({ along: { ref: 'here', from: { value: 0, unit: 'km' }, to: { value: 20, unit: 'km' } } });
+        expect(words('where')).toBe('Ahead of me');
     });
 
     it('says in the panel of "Where" that "Near me" has no location, and offers no part of an area off the route', async () => {

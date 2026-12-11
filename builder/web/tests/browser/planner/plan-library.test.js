@@ -114,13 +114,42 @@ test('plans survive new, switch and reload, and a downloaded file opens again', 
   expect(errors).toEqual([]);
 });
 
+test('a point preview leaves the saved trip alone and Visit reuses its route', async ({ page }) => {
+  const routes = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().endsWith('/v1/route')) routes.push(request.postDataJSON());
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await start(page);
+  await importFile(page, planFile('Preview'));
+  await expect(page.locator('.planner-map-pin.start')).toBeVisible();
+  await expect(page.getByLabel('Route map')).toHaveAttribute('aria-busy', 'false');
+  const map = await page.locator('.map-area').boundingBox();
+  await page.mouse.click(map.x + map.width * .32, map.y + map.height * .25);
+  const action = name => dialog(page).getByRole('button', { name, exact: true });
+  await action('Visit').hover();
+  await expect.poll(() => routes.at(-1)?.turnarounds).toEqual([1]);
+  await expect(saveButton(page)).toHaveAccessibleName('Saved');
+  await action('Marker').hover();
+  await expect(page.locator('.action-preview.marker')).toBeVisible();
+  await expect(page.locator('.planner-map-pin.waypoint')).toHaveCount(0);
+  await action('Visit').click();
+  await expect(page.locator('.planner-map-pin.waypoint:not(.action-preview)')).toBeVisible();
+  await expect(saveButton(page)).toHaveAccessibleName('Save');
+  expect(routes).toHaveLength(2);
+});
+
 test('GPX files open as a new trip and leave the open plan in the library', async ({ page }) => {
   const gpx = (name, line) => ({ name, mimeType: 'application/gpx+xml', buffer: Buffer.from(`<gpx><trk><name>${name.replace('.gpx', '')} ride</name><trkseg>${
     line.map(([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`).join('')}</trkseg></trk></gpx>`) });
   await start(page);
   await openLibrary(page);
   await importFile(page, planFile('Keep me'));
-  await page.getByLabel('Import plan or GPX files').setInputFiles([
+  await expect(row(page, 'Keep me')).toBeVisible();
+  await library(page).getByRole('button', { name: 'Close My routes' }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await more(page, 'Import GPX or plan…');
+  await (await chooser).setFiles([
     gpx('north.gpx', [[7.8, 48], [7.82, 48.01], [7.85, 48]]), gpx('south.gpx', [[7.9, 47.95], [7.92, 47.96]])]);
   await expect(library(page).getByRole('region', { name: 'Import GPX' })).toContainText('New trip · 2 days');
   await page.getByRole('button', { name: "Keep the file's line", exact: true }).click();

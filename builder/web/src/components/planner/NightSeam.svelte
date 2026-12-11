@@ -1,12 +1,10 @@
-<!-- The night between two day cards: the stops where the day can end, in route order on the line of the route. The stop
-     where the day ends in view takes the colour of the day. A stop opens in place to its places to sleep, and one key ends
-     the day there. -->
+<!-- A stop expands to its accommodation choices. Only a selection previews a different day end. -->
 <script lang="ts">
     import Icon from '../../lib/ui/Icon.svelte';
     import StayChip from './StayChip.svelte';
     import { dayColor } from '../../lib/planner/day-colors';
-    import { allStay, duration, type Day, type Trip } from '../../lib/planner/editor';
-    import type { NightChoices } from '../../lib/planner/night-stops.svelte';
+    import { allStay, duration, planView, provisionalDays, type Day, type Trip } from '../../lib/planner/editor';
+    import type { NightChoices, NightPreview } from '../../lib/planner/night-stops.svelte';
     import { placeCategories } from '../../lib/planner/poi-kinds';
     import type { RoutingLine } from '../../lib/planner/routing';
     import { kindLabel, sleepIcon, stayIcon, stayKind } from '../../lib/planner/search/presentation';
@@ -25,8 +23,7 @@
         /** The place of the open stop under the pointer, in the list or on the map. */
         hoveredId?: string | null;
         onHover?: (id: string | null) => void;
-        /** Tells where the day ends in view, in km, and the town there; null is the day end of the trip. */
-        onEnd: (end: { km: number; town: string } | null) => void;
+        onEnd: (preview: NightPreview | null) => void;
     } = $props();
 
     interface Row {
@@ -93,15 +90,15 @@
         if (!pinned) return rows.find(row => row.stop.id === nights.around(night)?.stop.id);
         return rows.find(({ stop }) => stop.name === pinned.label || stop.sleep.some(p => p.place.id === pinned.placeId));
     });
-    const viewed = $derived(open ?? rows.find(row => row.stop.id === nights.lit));
-    // The row of the day end in view takes the colour of the day.
-    const at = $derived(viewed ?? current);
+    const at = $derived(open ?? current);
     $effect(() => {
-        onEnd(viewed ? { km: selected?.km ?? viewed.km, town: viewed.stop.name } : null);
+        const total = planView(trip, line).total;
+        if (!open || !total) return;
+        const km = selected?.km ?? open.km;
+        onEnd({ night, town: open.stop.name, placeId: selected?.place.id, days: provisionalDays(trip, line, night, km / total), off: selected?.off ?? 0 });
         return () => onEnd(null);
     });
 
-    // The stop whose block closed, so its row takes the focus back.
     let returnTo: string | null = null;
     function close(row: Row) {
         returnTo = row.stop.id;
@@ -155,13 +152,18 @@
                         {#if row === open}
                             <!-- svelte-ignore a11y_interactive_supports_focus -->
                             <div class="stop" role="radiogroup" aria-label={`Where you sleep on night ${night}`}
-                                onkeydown={event => { if (event.key === 'Escape') { event.stopPropagation(); close(row); } }}>
+                                onkeydown={event => {
+                                    if (event.key !== 'Escape') return;
+                                    event.stopPropagation();
+                                    if (nights.shownId) nights.selectPlace(null);
+                                    else close(row);
+                                }}>
                                 <div class="head">
                                     <label class="row" class:lone class:at={!!lone || !selected}>
                                         <input type="radio" name={id} checked={!!lone || !selected} onchange={() => select(null)} onclick={() => again(lone ?? null)}
                                             {@attach node => node.focus({ preventScroll: true })} />
                                         <span class="node"></span>
-                                        <span class="text"><strong>{title}</strong><small class="about">{lone ? near(row) : `Anywhere in ${stop.name}, or a place:`}</small></span>
+                                        <span class="text"><strong>{title}</strong><small class="about">{lone ? near(row) : `Anywhere in ${stop.name}`}</small></span>
                                     </label>
                                     <button type="button" class="close obc-key obc-small obc-quiet obc-square" aria-label={`Close ${title}`} onclick={() => close(row)}><Icon name="up" size={16} /></button>
                                 </div>
@@ -177,18 +179,18 @@
                                 {/if}
                                 <div class="foot">
                                     <button type="button" class="confirm obc-key obc-amber" onclick={() => selected ? nights.stay(night, selected.place) : nights.endHere(night, stop)}>
-                                        Sleep {selected ? `at ${named(selected) ? selected.place.label : `this ${kindOf(selected)}`}` : `in ${stop.name}`}
+                                        {selected ? `Pin ${named(selected) ? selected.place.label : `this ${kindOf(selected)}`}` : day.pinned ? `Pin day end in ${stop.name}` : `End day in ${stop.name}`}
                                     </button>
                                 </div>
                             </div>
                         {:else}
-                            <button type="button" class="row" class:lone class:at={row === at} onclick={() => nights.open(stop.id)}
+                            <button type="button" class="row" class:lone class:at={row === at} class:lit={nights.lit === stop.id} onclick={() => nights.open(stop.id)}
                                 onmouseenter={() => nights.light(stop.id)} onmouseleave={() => nights.light(null)} onfocus={() => nights.light(stop.id)} onblur={() => nights.light(null)}
                                 {@attach node => { if (stop.id === returnTo) { returnTo = null; node.focus(); } }}
-                                aria-label={`${title}, ${lone ? near(row) : stopCounts(stop, kinds)}. Day ${night} ${duration(days[0].hours)}, day ${night + 1} ${duration(days[1].hours)}${stop === even ? '. Even days' : ''}`}>
+                                aria-label={`${title}, ${lone ? near(row) : stopCounts(stop, kinds)}. Day ${night} ${duration(days[0].hours)}, day ${night + 1} ${duration(days[1].hours)}${stop === even ? '. Balanced days' : ''}`}>
                                 <span class="node"></span>
                                 <span class="text">
-                                    <strong>{title}{#if stop === even}<em class="obc-tag">Even days</em>{/if}</strong>
+                                    <strong>{title}{#if stop === even}<em class="obc-tag">Balanced days</em>{/if}</strong>
                                     {#if lone}
                                         <small class="about">{near(row)}</small>
                                     {:else}
@@ -210,6 +212,9 @@
         <p class="state" role="status" data-glide>Finding towns with somewhere to sleep…</p>
     {/if}
     <p class="actions" data-glide>
+        {#if found?.state === 'ready' && !rows.length && found.stops.some(stop => suitable(stop, allStay).length)}
+            <button type="button" class="obc-key obc-small" onclick={() => nights.setKinds(night, allStay)}>Show all kinds</button>
+        {/if}
         {#if window && found?.state === 'error'}<button type="button" class="obc-key obc-small" onclick={() => nights.retry(night)}>Retry</button>{/if}
         <button type="button" class="obc-key obc-small" onclick={() => nights.pick()}><Icon name="pin" size={14} />Pick on the map</button>
         {#if day.pinned || day.split}<button type="button" class="obc-key obc-small obc-quiet" onclick={() => nights.release(night)}>Let the planner choose</button>{/if}
@@ -218,8 +223,6 @@
 </section>
 
 <style>
-    /* The stops hang on the line of the route in the colour of the day, under the card of the day and on to the card of
-       the next day. */
     .night-seam {
         position: relative;
         color: var(--ink);
@@ -250,8 +253,6 @@
         width: 3px;
         background: var(--day);
     }
-    /* The line goes on to the card of the next day, across the gap of the day list. */
-    .actions::before { bottom: -8px; }
     button {
         border: 0;
         background: none;
@@ -278,7 +279,7 @@
         cursor: pointer;
         transition: background-color var(--tint) var(--arrive);
     }
-    button.row:hover, .row.at { background: var(--tan-1); }
+    button.row:hover, button.row.lit, .row.at { background: var(--tan-1); }
     .row input {
         position: absolute;
         opacity: 0;

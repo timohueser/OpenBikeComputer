@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { centredOn, containing, dayLook, end, pinLook, step, weekOf } from './week';
+import { dayGroups } from './day-groups';
 import type { MapPoint } from './map-types';
 
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
@@ -9,6 +10,15 @@ describe('week in focus', () => {
         expect(weekOf(14, 1)).toBeNull();
         expect(weekOf(15, 1)).toEqual({ start: 1, end: 7, nights: range(1, 7) });
         expect(weekOf(15, 4)).toEqual({ start: 4, end: 10, nights: range(3, 10) });
+    });
+
+    it('groups colliding day ends at the current scale and keeps the selected and open nights visible', () => {
+        const points = range(1, 5).map((night): MapPoint => ({ id: String(night), kind: night === 1 ? 'night' : 'dayend', night, label: '', coordinate: [night, 0] }));
+        const groups = (scale: number, selected: string | null = null, active: number | null = null) =>
+            dayGroups(points, ([x]) => ({ x: x * scale, y: 0 }), null, selected, active);
+        expect(groups(5)).toMatchObject([{ label: '1–5', x: 15 }]);
+        expect(groups(5, '2', 4)).toMatchObject([{ label: '×3', nights: [1, 3, 5], offset: -30 }]);
+        expect(groups(32)).toEqual([]);
     });
 
     it('moves inside the trip', () => {

@@ -23,6 +23,7 @@
     import { syncWays, type WayLayer } from "../../lib/planner/way-layers";
     import { nightView } from "../../lib/planner/view-change";
     import { mapCallout, type MapCallout } from "../../lib/planner/map-callout";
+    import { dayGroups } from "../../lib/planner/day-groups";
     import { dayLook, pinLook, type Week } from "../../lib/planner/week";
     import { ICON_PATHS } from "../../lib/ui/Icon.svelte";
     import { speed, still, travel } from "../../lib/ui/motion";
@@ -32,12 +33,12 @@
     import PlaceList from './PlaceList.svelte';
 
     let {
-        segments = [], gaps = [], coordinates = [], highlightedLines = [], points = [], selectedId = null, hoveredId = null, callout = null,
+        segments = [], gaps = [], coordinates = [], highlightedLines = [], points = [], action, selectedId = null, hoveredId = null, callout = null,
         drawing = null, highlightedPlaceIds = [], theme = "light", contours = true, slopeAngle = false, wayLayer = null, pickMode = false,
         routing = false, draw = false,
         showRoute = true, hoverProgress = null, center = [8.8, 48.65], zoom = 7,
         placeKinds = [], highlightedKind = null, mapOverlays = { network: 'none', access: false }, accessMode = 'cycling', routingPackage, dataLayer, bottomInset = 0, bottomKept = 0,
-        onPick = null, part = null, week = null, lit = null, towns = [], litStop = null,
+        onPick = null, part = null, week = null, activeNight = null, lit = null, towns = [], litStop = null,
         onStopHover, onStopOpen, onEmptyClick, onPointSelect, onPointHover, onPointMove, onPointPreview, onDayEndDrag, onLegClick, onInsert, onDrawn, onPlaceClick, onBounds, onRiderMove, onMoveStart, onZoom, onRouteHover, onDayClick, popup,
     }: {
         /**
@@ -48,7 +49,7 @@
         segments?: MapSegment[];
         /** Dashed connectors from the route to points that it does not reach. */
         gaps?: Coordinate[][];
-        coordinates?: Coordinate[]; highlightedLines?: Coordinate[][]; points?: MapPoint[];
+        coordinates?: Coordinate[]; highlightedLines?: Coordinate[][]; points?: MapPoint[]; action?: MapPoint["kind"];
         selectedId?: string | null; callout?: Coordinate | null; drawing?: string | null; highlightedPlaceIds?: string[];
         hoveredId?: string | null;
         /** The router works on a new line: the shown line is an earlier one and is pale. */
@@ -80,6 +81,7 @@
         week?: Week | null;
         /** The riding day that the strip lights. */
         lit?: number | null;
+        activeNight?: number | null;
         /** The towns of the open night, and the stop of that night that is lit: a town or the place of a lone pin. */
         towns?: MapTown[]; litStop?: string | null;
         /** The stop of the night under the pointer: a town by its area or its name, a lone place by its pin. */
@@ -140,6 +142,7 @@
     let errorDetail = $state("");
     type Pin = { marker: maplibregl.Marker; button: HTMLButtonElement; key: string; point: MapPoint; draggable: boolean; title: string };
     const pins = new Map<string, Pin>();
+    let settledZoom = $state(0);
     let madePins = $state.raw<Pin[]>([]);
     let draggingPin = $state(false);
     let calloutPopup: MapCallout | undefined;
@@ -209,8 +212,8 @@
         if (!map) return;
         wholeRoute = false;
         // A tall map shows the place below the centre, so its callout opens above it; a short one keeps it centred.
-        const height = map.getContainer().clientHeight;
-        const below = height >= 560 ? Math.min(150, height / 5) : 0;
+        const height = map.getContainer().clientHeight - bottomClear;
+        const below = (height >= 560 ? Math.min(150, height / 5) : 0) - bottomClear / 2;
         map.flyTo({ center: coordinate, zoom: detail, offset: [-25, below], duration: motionDuration() }, { preserveSearch: true });
     }
 
@@ -678,6 +681,7 @@
             });
             map.on("movestart", (event) => { onMoveStart?.(); if (event.originalEvent) { wholeRoute = false; onRiderMove?.(); } overOverlay = false; overlayLayer?.hover(); });
             map.on("moveend", reportView);
+            map.on("zoomend", () => settledZoom = map!.getZoom());
             map.on("zoom", drawTowns);
             map.on("zoom", () => onZoom?.(map!.getZoom()));
             onZoom?.(map.getZoom());
@@ -700,9 +704,11 @@
         const observer = new ResizeObserver(() => {
             map?.resize();
             growBounds();
-            if (!wholeRoute) return;
             clearTimeout(refit);
-            refit = setTimeout(() => { if (wholeRoute) fitRoute(); }, 150);
+            refit = setTimeout(() => {
+                if (wholeRoute) fitRoute();
+                calloutPopup?.refit(true);
+            }, 150);
         });
         observer.observe(container);
         const preventDrag = (event: DragEvent) => event.preventDefault();
@@ -884,6 +890,17 @@
     const pinnedPlaces = $derived(pinPoints.filter(point => point.id === selectedId || pinLook(week, point) !== "hidden")
         .flatMap(point => point.placeId ?? (point.kind === "place" ? [point.id] : [])));
 
+    $effect(() => {
+        if (!map || !action || !callout) return;
+        const element = document.createElement("div");
+        element.className = `planner-map-pin ${action} action-preview`;
+        element.setAttribute("aria-hidden", "true");
+        if (action === "waypoint") element.append(markerIcon(visitIcon));
+        if (action === "night") element.append(markerIcon(placeCategories.camp.icon));
+        const marker = new maplibregl.Marker({ element }).setLngLat(callout).addTo(map);
+        return () => marker.remove();
+    });
+
     // Keep unchanged marker elements mounted through searches and day selection.
     $effect(() => {
         if (!map || draggingPin) return;
@@ -950,6 +967,49 @@
         madePins = [...pins.values()];
     });
     $effect(() => {
+        const view = map;
+        if (!view || draggingPin || onPick) return;
+        void settledZoom;
+        const groups = dayGroups(madePins.map(pin => pin.point), at => view.project(at), week, selectedId, activeNight);
+        const markers = groups.map(({ x, y, members, label, nights, offset }) => {
+            const buttons = members.map(p => pins.get(p.id)!.button);
+            for (const button of buttons) button.classList.add("grouped");
+            const key = document.createElement("button");
+            key.type = "button";
+            key.className = "planner-day-group";
+            key.textContent = label;
+            key.title = `Show day ends ${nights.join(", ")}`;
+            key.setAttribute("aria-label", key.title);
+            const holder = document.createElement("div");
+            holder.append(key);
+            const marker = new maplibregl.Marker({ element: holder, offset: [0, offset] }).setLngLat(view.unproject([x, y])).addTo(view);
+            key.onclick = event => {
+                event.stopPropagation();
+                const region = members.map(p => p.coordinate);
+                if (view.getZoom() < view.getMaxZoom() - .1
+                    && region.some(([lng, lat]) => lng !== region[0][0] || lat !== region[0][1])) {
+                    wholeRoute = false;
+                    fitBounds(region, view.getMaxZoom(), motionDuration(), true, 28);
+                } else {
+                    // Coincident nights cannot be separated by zooming.
+                    const choices = members.map(point => {
+                        const choice = document.createElement("button");
+                        choice.type = "button";
+                        choice.className = "planner-day-group";
+                        choice.textContent = String(point.night);
+                        choice.setAttribute("aria-label", `Day ${point.night}: ${point.label}`);
+                        choice.onclick = event => { event.stopPropagation(); onPointSelect?.(point.id); };
+                        return choice;
+                    });
+                    holder.replaceChildren(...choices);
+                    choices[0].focus({ preventScroll: true });
+                }
+            };
+            return () => { marker.remove(); for (const button of buttons) button.classList.remove("grouped"); };
+        });
+        return () => markers.forEach(remove => remove());
+    });
+    $effect(() => {
         for (const { point, marker, button, draggable, title } of madePins) {
             // The selected pin stays shown, so its callout never points at a hidden pin.
             const { id } = point, look = id === selectedId ? "shown" : pinLook(week, point);
@@ -965,7 +1025,7 @@
         }
     });
     $effect(() => {
-        void bottomClear;
+        void [bottomClear, bottomKept];
         untrack(() => {
             if (wholeRoute) fitRoute();
             calloutPopup?.refit(true);
@@ -1037,6 +1097,7 @@
     .map-status button { color: inherit; background: transparent; border: 0; text-decoration: underline; cursor: pointer; font: inherit; }
     /* The pins of the route. A shaping point, a stop and a night take the colour of their day. */
     :global(.planner-map-pin) { width: 28px; height: 28px; display: grid; place-items: center; box-sizing: border-box; padding: 0; border: 2px solid var(--panel); border-radius: 50%; background: var(--rust); color: var(--panel); font: 700 13px var(--sans); cursor: pointer; transition: box-shadow var(--tint) var(--arrive); }
+    :global(.planner-map-pin.action-preview) { pointer-events: none; }
     :global(.planner-map-pin.draggable) { cursor: grab; }
     :global(.planner-map-pin:is(.start, .finish)) { color: var(--ink); background: var(--key); border: 1.5px solid var(--ink); }
     :global(.planner-map-pin.finish) { border-radius: 7px; }
@@ -1060,7 +1121,12 @@
     /* Outside the week a night mark is a small dot, and a shaping point is hidden. */
     :global(.planner-map-pin.dot:is(.night, .dayend)) { width: 10px; height: 10px; border: 2px solid color-mix(in srgb, var(--ink-faint) 70%, var(--panel)); background: var(--panel); font-size: 0; cursor: pointer; }
     :global(.planner-map-pin.dot > *), :global(.planner-map-pin.dot)::after { display: none; }
-    :global(.planner-map-pin.off) { display: none; }
+    :global(.planner-day-group) {
+        background: var(--panel); color: var(--ink); font: 700 12px var(--sans); cursor: pointer;
+        border: 1.5px solid var(--ink); border-radius: 14px; height: 26px; padding: 0 7px;
+    }
+    :global(.planner-day-group:hover) { background: var(--amber); color: var(--on-amber); }
+    :global(.planner-map-pin.grouped), :global(.planner-map-pin.off) { display: none; }
     /* A lone place of a night is a small mark with its name in the style of a map label. */
     :global(.planner-map-pin.lone) { width: 18px; height: 18px; border: 1px solid var(--ink); }
     :global(.planner-map-pin.lone svg) { width: 11px; height: 11px; }

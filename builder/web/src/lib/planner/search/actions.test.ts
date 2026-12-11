@@ -120,12 +120,13 @@ describe('the action on a place of the search list', () => {
         const trip = (points: Trip['points'], loop?: boolean): Trip => ({ ...emptyTrip(), points, ...loop ? { loop: true } : {} });
         const start = { id: 'start', kind: 'start' as const, label: 'Freiburg', coordinate: [8, 48] as Coordinate };
         const finish = { ...start, id: 'finish', kind: 'finish' as const, label: 'Konstanz', coordinate: [8.2, 48] as Coordinate };
-        const at = (kind: RoutePoint['kind']) => trip([start, { ...start, id: 'p', kind, label: 'Rewe', placeId: 'n/1' }, finish]);
+        const at = (kind: RoutePoint['kind']) => trip([start, { ...start, id: 'p', kind, night: kind === 'night' ? 1 : undefined, label: 'Rewe', placeId: 'n/1' }, finish]);
         const late = place({ along: 9, distance: 0 });
         expect(placeCheck('end_day', place({ along: 3, distance: 0 }), plan, trip([start, finish]))).toEqual({});
         expect(placeCheck('end_day', late, plan, trip([start, finish]))).toEqual({ reason: 'The last day ends at the finish.' });
         expect([placeCheck('add_point', late, plan, at('waypoint')), placeCheck('add_point', late, plan, at('night')), placeCheck('end_day', late, plan, at('waypoint'))])
-            .toEqual([{ point: 'Stop on Day 2' }, { point: 'Night of Day 2' }, { reason: 'The last day ends at the finish.' }]);
+            .toEqual([{ point: 'Stop on Day 2' }, { point: 'Night of Day 1' }, { reason: 'The last day ends at the finish.' }]);
+        expect(placeCheck('add_point', late, { ...plan, days: plan.days.slice(0, 1) }, at('night'))).toEqual({ point: 'Stop on the route' });
         // A loop has a start and no finish.
         expect(placeCheck('add_point', late, plan, trip([start], true))).toEqual({});
         expect(placeCheck('add_point', place(), plan, trip([start]))).toEqual({ reason: 'Choose a start and finish first.' });

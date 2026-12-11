@@ -112,7 +112,7 @@
     /** An area by a place off the route has no part. */
     const loose = $derived(!!where.near || ['here', 'nearest', 'anchor'].includes(around));
     const areas = $derived([
-        ...total ? [{ value: 'route', label: 'Whole route' }] : [], { value: 'here', label: 'Near me' }, ...total ? [{ value: 'nearest', label: 'Nearest to me' }] : [],
+        { value: 'here', label: 'Near me' }, ...total ? [{ value: 'nearest', label: 'Ahead of me' }] : [],
         ...where.anchor || selection ? [{ value: 'anchor', label: 'Selected point' }] : [],
     ]);
     function setAround(next: string) {
@@ -153,24 +153,24 @@
             <input type="range" min="0" max={total} step="any" value={lo} style:z-index={from > total / 2 ? 1 : 0} aria-label="Start of the stretch" aria-valuetext={formatAlong(from * 1000)} oninput={event => end(event, false)} />
             <input type="range" min="0" max={total} step="any" value={hi} aria-label="End of the stretch" aria-valuetext={formatAlong(to * 1000)} oninput={event => end(event, true)} />
         </div>
-        {#if days.length > 1}
-            <div class="days obc-join">
+        <div class="days obc-join">
+            <button type="button" class="obc-key obc-small" aria-pressed={around === 'route'} onclick={() => setAround('route')}>Whole route</button>
+            {#if days.length > 1}
                 {#each days as day (day.number)}
                     <button type="button" class="obc-key obc-small" style:flex-grow={day.to - day.from} aria-pressed={where.day === day.number} aria-label={days.length > WORDS_DAYS ? `Day ${day.number}` : undefined}
                         onclick={() => setDay(day.number)}>{days.length > WORDS_DAYS ? day.number : `Day ${day.number}`}</button>
                 {/each}
-            </div>
-        {/if}
+            {/if}
+        </div>
         <fieldset disabled={loose}>
             <h3>Within it</h3>
             <Segmented label="Part" value={where.part ?? 'any'} onChange={setPart}
                 options={[{ value: 'any', label: 'Anywhere' }, { value: 'start', label: 'Start' }, { value: 'middle', label: 'Middle' }, { value: 'end', label: 'End' }]} />
         </fieldset>
-        <h3>Or by where you are</h3>
     {:else}
         <p class="note">With a route, the panel shows its profile and days.</p>
     {/if}
-    <Segmented label="Area" value={around} onChange={setAround} columns={areas.length > 3 ? 2 : 0} options={areas} />
+    <Segmented label="Area" value={around} onChange={setAround} options={areas} />
     {#if problem}<p class="note" in:unfold>{problem}</p>{/if}
     {#if radius}
         <label class="radius">Within, in km<input type="number" min="0.1" max="100" step="0.1" value={radius.value}
@@ -356,10 +356,12 @@
     .days {
         display: flex;
         margin: 2px 9px 0;
+        overflow-x: auto;
     }
+    .days button:first-child { flex: 0 0 auto; padding: 0 9px; }
     .days button {
         flex: 1 1 0;
-        min-width: 0;
+        min-width: max-content;
         padding: 0 4px;
         overflow: hidden;
     }

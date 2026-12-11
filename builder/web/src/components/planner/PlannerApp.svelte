@@ -50,6 +50,7 @@
         type Day, type LegMode, type Place, type PlaceRef, type RoutePoint, type Trip,
     } from '../../lib/planner/editor';
     import { coordinateAt, nearestProgress, routeSlice, type Coordinate } from '../../lib/planner/geo';
+    import type { PlaceCategory } from '../../lib/planner/poi-kinds';
     import { placeChoice } from '../../lib/planner/place-choice.svelte';
     import { config } from '../../lib/planner/map-data';
     import { beforeReload } from '../../lib/planner/release';
@@ -57,7 +58,7 @@
     import { dayColor } from '../../lib/planner/day-colors';
     import { dayEnds, nightTowns } from '../../lib/planner/day-names';
     import { profileSamples, sampleIndex } from '../../lib/planner/profile-data';
-    import { StopFinder, stretchKey, type NightChoices } from '../../lib/planner/night-stops.svelte';
+    import { StopFinder, stretchKey, type NightChoices, type NightPreview } from '../../lib/planner/night-stops.svelte';
     import { nightKinds, nightWindows, proposal, proposeNights, suitable, suits, withProposals, type Proposal, type Stop } from '../../lib/planner/stops';
     import { searchPlan } from '../../lib/planner/search/plan';
     import { ACTS, sameValue, stretchOf, type Slots } from '../../lib/planner/search/slots';
@@ -96,6 +97,8 @@
     // The next line of the router draws itself on the map: after an edit, not after a drag, an undo or another plan.
     let drawNext = $state(false);
     let libraryOpen = $state(false);
+    let picker: HTMLInputElement;
+    const pickFiles = () => picker.click();
     let dropping = $state(false);
     const hasEndpoints = $derived(endpointsChosen(trip));
     const nextEndpoint = $derived(trip.points.some(p => p.kind === 'start') ? 'finish' : 'start');
@@ -128,8 +131,6 @@
     let nightToShow = $state<number | null>(null);
     let stopId = $state<string | null>(null);
     let litStop = $state<string | null>(null);
-    // The place that the rider selected in the open stop of a night.
-    let seamPlace = $state<string | null>(null);
     const stopFinder = new StopFinder();
     let selectedId = $state<string | null>(null);
     // The point whose panel row lights up for a moment after it was added or pinned.
@@ -144,6 +145,7 @@
     const picking = $derived(mapMode?.kind === 'night');
     const drawing = $derived(mapMode?.kind === 'draw' ? mapMode.legEndId : null);
     // Where an add or leg callout opened; a leg callout also names its leg.
+    let placePreview = $state<PlaceCategory | null>(null);
     let spot = $state<{ coordinate: Coordinate; legEndId?: string } | null>(null);
     // The selected place when it is not a fixture: a basemap place.
     let mapPlace = $state<Place | null>(null);
@@ -182,7 +184,7 @@
         return () => { current = false; };
     });
     /** The end of the name of a pill: a layer draws from `zoom`, and one that comes from the heights names coarse terrain. */
-    const pillNote = (zoom: number, heights: boolean) => mapZoom < zoom ? { note: 'zoom in', faint: true }
+    const pillNote = (zoom: number, heights: boolean) => mapZoom < zoom ? { zoomIn: () => map?.zoomBy(zoom - mapZoom) }
         : heights && coarse ? { note: 'coarse terrain here', hint: 'The heights here come from a 30 m model. Steep places can be wrong.' } : {};
     /** The legends of the layers that are on, from the top of their stack on the map. */
     const legends = $derived<MapLegend[]>([
@@ -282,6 +284,12 @@
     });
     function moveWeek(start: number) {
         weekStart = start;
+        if (week && ((expandedDay !== null && (expandedDay < week.start || expandedDay > week.end))
+            || (choosingNight !== null && !week.nights.includes(choosingNight)))) {
+            expandedDay = null;
+            stopChoosing();
+            if (!searching) clearSelection();
+        }
         fitWeek = true;
     }
     /** Moves the week the least that puts day `day` inside it. */
@@ -335,7 +343,10 @@
     // A suggested night is not a day end the rider moved.
     const days = $derived(view.days.map(day => day.split && trip.splits?.[day.number] === undefined ? { ...day, split: false } : day));
     // The stretch of the week on the shown line, with the suggested nights.
-    const weekShown = $derived(week && { ...week, from: days[week.start - 1]?.from ?? 0, to: days[week.end - 1]?.to ?? 1 });
+    let preview = $state.raw<NightPreview | null>(null);
+    const nightView = $derived(preview?.night === seamNight && preview.days.length === days.length ? preview : null);
+    const displayDays = $derived(nightView?.days ?? days);
+    const weekShown = $derived(week && { ...week, from: displayDays[week.start - 1]?.from ?? 0, to: displayDays[week.end - 1]?.to ?? 1 });
     const focusedDay = $derived(multi && !searching ? days.find(d => d.number === expandedDay) ?? null : null);
     const itineraryShown = $derived(multi && !!visualRoute && (!!currentRoute || calculating));
     const queryPlan = $derived(searchPlan(trip, view));
@@ -376,13 +387,14 @@
     const nights: NightChoices = {
         get choosing() { return seamNight; },
         get stopId() { return openStop?.id ?? null; },
-        get shownId() { return openStop ? seamPlace : selectedId; },
+        get shownId() { return selectedId; },
         get lit() { return litStop; },
         light: id => litStop = id,
         found: nightStops,
         window: night => stopWindows[night] ?? null,
         kinds: night => nightKinds(trip, night),
         setKinds: (night, kinds) => {
+            if (calloutKind === 'stay') clearSelection();
             const { [night]: _, ...others } = trip.nightStay ?? {}, stay = trip.stay ?? allStay;
             const same = !kinds || (kinds.length === stay.length && kinds.every(kind => stay.includes(kind)));
             commit({ ...trip, nightStay: same ? others : { ...others, [night]: kinds } });
@@ -398,20 +410,50 @@
         get campsites() { return campsites.length; },
         keepCampsites: () => keepCampsites(),
         // The chosen night is the one a place callout and a map pick end. Its seam takes the place of an open day.
-        choose: number => { choosingNight = nightToShow = number; stopId = litStop = seamPlace = null; clearSelection(); if (number !== null) { night = number; expandedDay = null; } },
-        open: id => { stopId = id; litStop = seamPlace = null; clearSelection(); const stop = seamNight !== null ? readyStops(seamNight).find(s => s.id === id) : undefined; if (stop) map?.showStop(suitable(stop, nights.kinds(seamNight!)).map(p => p.place.coordinate)); },
+        choose: number => {
+            choosingNight = nightToShow = number;
+            stopId = litStop = null;
+            clearSelection();
+            if (number !== null) { showRoute = true; night = number; expandedDay = null; }
+        },
+        open: id => {
+            stopId = id;
+            litStop = null;
+            clearSelection();
+            if (!openStop || seamNight === null) return;
+            const places = suitable(openStop, nights.kinds(seamNight));
+            if (places.length === 1) selectedId = places[0].place.id;
+            map?.showStop(places.map(p => p.place.coordinate));
+        },
         endHere: (night, stop) => endDayIn(night, stop),
         stay: (night, place) => stayAt(night, place),
-        // The place selected in an open stop is named on the map; it has no callout, and the map stays on the stop.
-        selectPlace: place => { clearSelection(); seamPlace = place?.id ?? null; },
+        selectPlace: place => { clearSelection(); selectedId = place?.id ?? null; },
         pick: () => pickOnMap(),
         retry: night => { const window = stopWindows[night]; if (window) stopFinder.retry(stretchKey(routeKey, window)); },
     };
     // Where each day starts and ends, as the day list names it, for the rail of the profile.
     const keptTowns = new Map<number, string>();
-    const dayRoute = $derived(dayEnds(planned, days.length, nightTowns(days, nights, keptTowns)));
+    const dayRoute = $derived(dayEnds(planned, days.length, nightTowns(days, nights, keptTowns).map((town, i) => nightView?.night === i + 1 ? nightView.town : town)));
     // One stretch per leg and day, so the map can tell legs apart and colour days.
-    const segments = $derived<MapSegment[]>(daySegments(view).map(segment => ({ ...segment, color: dayColor(segment.day, theme) })));
+    // Point actions only borrow the map. A stop permits a turnaround, so its line can differ from Shape.
+    let probe = $state.raw<{ kind: EditableKind; night?: number } | null>(null);
+    let probeView = $state.raw<ReturnType<typeof planView> | null>(null);
+    $effect(() => {
+        probeView = null;
+        if (!probe || !spot || selectedId !== 'add' || !showRoute || !currentRoute || gaps.length || probe.kind === 'marker') return;
+        const { kind, night } = probe, { coordinate } = spot;
+        if (kind === 'night' && !night) return;
+        const draft = kind === 'night' ? pinNight(trip, currentRoute, night!, coordinate, '')
+            : addClickedPoint(trip, currentRoute, { id: 'preview', label: '', coordinate, kind });
+        const controller = new AbortController();
+        const timer = setTimeout(() => {
+            session.calculate(draft, controller.signal).then(line => {
+                if (!controller.signal.aborted && !line.gapLegs.length) probeView = planView(draft, line);
+            }).catch(() => { /* Keep the saved line if the preview is unavailable. */ });
+        }, 300);
+        return () => { clearTimeout(timer); controller.abort(); };
+    });
+    const segments = $derived<MapSegment[]>(daySegments(probeView ?? { ...view, days: displayDays }).map(segment => ({ ...segment, color: dayColor(segment.day, theme) })));
     const results = $derived((searchState.answer?.results ?? []).map(result => ({ place: asPlace(result) })));
     // The map shows the stops of the open night as the list does: a town as an area and a lone place as a pin. The open stop
     // is alone on the map, with a pin for each of its places.
@@ -456,7 +498,7 @@
         // A shaping point of the way back lies on a stop of the way out: the map draws the stop only.
         const stops = trip.points.filter(p => p.kind !== 'via' && p.kind !== 'marker');
         const covered = (p: RoutePoint) => p.kind === 'via' && stops.some(stop => stop.coordinate[0] === p.coordinate[0] && stop.coordinate[1] === p.coordinate[1]);
-        const pins: MapPoint[] = trip.points.filter(p => !covered(p)).map(p => ({
+        const pins: MapPoint[] = trip.points.filter(p => !covered(p) && !(probeView && probe?.kind === 'night' && p.night === probe.night)).map(p => ({
             ...p,
             day: pointDays.get(p.id),
             kind: !multi && p.kind === 'night' ? 'waypoint' : p.kind,
@@ -470,14 +512,14 @@
         const places = [...new Map([...visiblePlaces, ...(selectedPlace ? [selectedPlace] : [])].map(place => [place.id, place])).values()];
         const lone = new Map(openStop ? [] : seamStops.flatMap(stop => stop.places.length === 1 ? [[stop.places[0].id, stop.id] as const] : []));
         for (const p of places) {
-            if (p.id === selectedId || !pins.some(pin => pin.coordinate[0] === p.coordinate[0] && pin.coordinate[1] === p.coordinate[1])) pins.push({ ...p, stop: lone.get(p.id), named: p.id === seamPlace || undefined, appearance: openStop && !searching ? 'option' : undefined });
+            if (p.id === selectedId || !pins.some(pin => pin.coordinate[0] === p.coordinate[0] && pin.coordinate[1] === p.coordinate[1])) pins.push({ ...p, stop: lone.get(p.id), named: p.id === nightView?.placeId || undefined, appearance: openStop && !searching ? 'option' : undefined });
         }
         if (pending) pins.push({ id: 'pending', coordinate: pending, label: 'Overnight spot', kind: 'place', appearance: 'suggested' });
         // Day ends come last, so they stay on top of a candidate place at the same spot and can be dragged.
-        for (const day of multi && visualRoute ? days.slice(0, -1) : []) {
-            if (day.pinned || trip.points.some(point => point.kind === 'night' && point.night === day.number)) continue;
+        for (const day of multi && visualRoute ? (probeView?.days ?? displayDays).slice(0, -1) : []) {
+            if (day.pinned || (day.number === nightView?.night && nightView.placeId) || trip.points.some(point => point.kind === 'night' && point.night === day.number)) continue;
             pins.push({
-                id: `dayend-${day.number}`, kind: 'dayend', night: day.number, coordinate: coordinateAt(coordinates, day.to),
+                id: `dayend-${day.number}`, kind: 'dayend', night: day.number, coordinate: coordinateAt(probeView?.coordinates ?? coordinates, day.to),
                 label: `Day ${day.number} ends here for now`, markerLabel: String(day.number), color: dayColor(day.number, theme),
                 appearance: day.split ? 'moved' : undefined,
             });
@@ -488,12 +530,13 @@
         selectedId === 'add' || selectedId === 'leg' ? selectedId
         : selectedId?.startsWith('dayend-') ? 'dayend'
         : selectedPoint ? 'point'
+        : selectedPlace && openStop && !mapPlace ? 'stay'
         : selectedPlace || selectedId === 'pending' ? 'place'
         : null,
     );
     const calloutCoordinate = $derived.by(() => {
         if (calloutKind === 'add' || calloutKind === 'leg') return spot?.coordinate ?? null;
-        if (calloutKind === 'place') return previewCoordinate;
+        if (calloutKind === 'place' || calloutKind === 'stay') return previewCoordinate;
         if (!showRoute && selectedPoint?.kind !== 'marker') return null;
         return mapPoints.find(p => p.id === selectedId)?.coordinate ?? null;
     });
@@ -509,6 +552,9 @@
     });
     const routeSamples = $derived(dataLayer && visualRoute && lineSamples?.layer === dataLayer && lineSamples.line === visualRoute ? lineSamples.samples : null);
     const layerYear = $derived(dataLayer?.year?.(routeSamples, { date: shownDate, theme }));
+    const dateHeight = $derived(dataLayer && layerYear ? dateBarHeight : 0);
+    // Keep the controls column and the calendar above the date bar inside the map.
+    const mapMin = $derived(Math.max(330, dateHeight + 46 + 280));
     // The night after day n falls n − 1 days after the layer date.
     const layerNotes = $derived.by(() => {
         if (!multi || !dataLayer?.nights || !routeSamples || !visualRoute) return [];
@@ -702,9 +748,11 @@
     function deselect() {
         hoveredId = null;
         selectedId = null;
+        mapPlace = null;
         pending = null;
         pendingSource = null;
         spot = null;
+        probe = null;
     }
 
     function clearSelection() {
@@ -729,6 +777,7 @@
 
     /** Opens the day a point lies in and lights its row for a moment. */
     function reveal(id: string, day: number | null) {
+        showRoute = true;
         if (day !== null && multi) {
             showInWeek(day);
             night = day;
@@ -771,6 +820,7 @@
 
     /** Opens a day and fits its route on the map. */
     function showDay(number: number) {
+        showRoute = true;
         showInWeek(number);
         night = number;
         expandedDay = number;
@@ -791,6 +841,7 @@
     }
 
     function showAllDays() {
+        showRoute = true;
         expandedDay = null;
         stopChoosing();
         clearSelection();
@@ -818,10 +869,13 @@
     function selectPoint(id: string) {
         if (id === 'pending') return;
         const place = visiblePlaces.find(p => p.id === id) ?? (mapPlace?.id === id ? mapPlace : undefined);
-        // A pin of an open night selects its place in the list, or opens the stop of a lone place.
-        const stop = place && seamNight !== null ? openStop ?? seamStops.find(stop => stop.places.some(p => p.id === id)) : undefined;
-        if (stop) { if (openStop) seamPlace = id; else nights.open(stop.id); return; }
-        if (place) { choosePlace(place); return; }
+        if (place) {
+            const stop = seamStops.find(stop => stop.places.some(p => p.id === id));
+            if (!stop) choosePlace(place);
+            else if (openStop) nights.selectPlace(place);
+            else nights.open(stop.id);
+            return;
+        }
         clearSelection();
         selectedId = id;
         const number = id.startsWith('dayend-') ? Number(id.slice('dayend-'.length)) : trip.points.find(p => p.id === id)?.night;
@@ -835,6 +889,7 @@
     }
 
     function inspectPoint(point: RoutePoint) {
+        if (point.kind !== 'marker') showRoute = true;
         selectPoint(point.id);
         map?.showPlace(point.coordinate, 12);
     }
@@ -924,9 +979,9 @@
     // A kept night moves to the town and stays kept.
     function endDayIn(number: number, stop: Stop) {
         if (!total) return;
-        const end = proposal(stop, nightKinds(trip, number)), place = end.place?.place;
+        const end = proposal(stop, nightKinds(trip, number));
         const next = days[number - 1].pinned
-            ? pinNight(trip, session.line, number, place?.coordinate ?? coordinateAt(coordinates, end.km / total), place?.label ?? stop.name, undefined, place ? placeRef(place) : {})
+            ? pinNight(trip, session.line, number, coordinateAt(coordinates, end.km / total), stop.name, undefined, {})
             : setSplit(trip, session.line, number, end.km / total);
         commit(next);
         stopChoosing();
@@ -950,6 +1005,7 @@
     }
 
     function stopChoosing() {
+        if (calloutKind === 'stay') clearSelection();
         choosingNight = nightToShow = null;
         stopId = litStop = null;
     }
@@ -979,6 +1035,7 @@
     function showNightArea(number: number) {
         const area = nightArea(number), window = stopWindows[number];
         if (!area) return;
+        showRoute = true;
         const towns = area[1].slice(0, 3).flat();
         map?.fitCoordinates(towns.length || !window ? [area[0], ...towns]
             : routeSlice(coordinates, Math.max(0, window[0] / total - .02), Math.min(1, window[1] / total + .02)));
@@ -1011,7 +1068,8 @@
         commit(addClickedPoint(trip, session.line, point));
         clearSelection();
         selectedId = point.id;
-        if (kind !== 'via') reveal(point.id, dayOf(point.coordinate));
+        if (kind === 'via') showRoute = true;
+        else reveal(point.id, dayOf(point.coordinate));
         void session.nameVisit(point);
     }
 
@@ -1045,7 +1103,7 @@
     function chooseEndpoint(kind: 'start' | 'finish') {
         const coordinate = spot?.coordinate ?? selectedPlace?.coordinate;
         if (!coordinate) return;
-        commit(setEndpoint(trip, kind, coordinate, selectedPlace?.label));
+        commit(setEndpoint(trip, kind, coordinate, selectedPlace?.label, selectedPlace && placeRef(selectedPlace)));
         void nameEndpoint(trip.points.find(p => p.kind === kind)!);
         showRoute = true;
         clearSelection();
@@ -1216,7 +1274,7 @@
 
 <svelte:window onkeydown={keyboard} bind:innerHeight={viewportHeight} bind:innerWidth={viewportWidth} />
 
-<div class="planner-shell" style:--side-width={`${Math.min(sideWidth, maxSide)}px`}>
+<div class="planner-shell" style:--side-width={`${Math.min(sideWidth, maxSide)}px`} style:--map-min={`${mapMin}px`} style:--drawer-min={`${drawerOpen ? minProfile : DRAWER_CLOSED}px`}>
     {#key planId}
     <TripBar
         {trip} name={session.plan.name} stored={session.stored} canSave={session.canSave} ready={session.ready && !session.busy} busy={calculating}
@@ -1224,16 +1282,22 @@
         onSave={save} onRename={renameRoute} more={[
             { label: 'New route', disabled: !trip.points.length, run: newPlan },
             { label: 'Open route…', run: openLibrary },
+            { label: 'Import GPX or plan…', run: pickFiles },
             { label: 'Save a copy…', rule: true, disabled: !trip.points.length, run: saveCopy },
             { label: 'Discard changes', disabled: !session.changed, run: discard },
         ]}
     />
     {/key}
     <main aria-busy={!session.ready}>
+        <input hidden type="file" multiple accept=".obcplan,.gpx,application/json,application/gpx+xml" aria-label="Import plan or GPX files" bind:this={picker} onchange={() => {
+            const files = [...picker.files ?? []];
+            picker.value = '';
+            if (files.length) void importFiles(files);
+        }} />
         {#if libraryOpen}
             <LibraryPanel plans={session.plans} unreadable={session.unreadable} onDeleteUnreadable={() => { if (window.confirm('Delete the saved routes that cannot be read? This cannot be undone.')) void session.removeUnreadable(); }} activeId={planId} busy={session.busy} error={session.libraryError}
                 onClose={() => libraryOpen = false} onOpen={plan => openPlan(plan.id)} onRename={(plan, name) => session.rename(plan, name)} onDuplicate={duplicate}
-                onDelete={plan => session.remove(plan)} onImport={importFiles} gpxNames={session.gpxLines?.map(line => line.name) ?? null}
+                onDelete={plan => session.remove(plan)} onImport={pickFiles} gpxNames={session.gpxLines?.map(line => line.name) ?? null}
                 onGpx={roads => roads === null ? session.gpxLines = null : importGpx(roads)} onDownload={plan => session.download(plan)} />
         {/if}
         <aside class="planner-pane" aria-label="Trip planning" inert={!session.ready || session.busy}>
@@ -1284,7 +1348,7 @@
                 <div class="pane-scroll" inert={multi && calculating}>
                     {#if itineraryShown}
                         <Itinerary
-                            bind:this={itinerary} trip={planned} line={visualRoute} {days} {theme} {expandedDay} {nights} {conflicts} {revealId} {hoveredId} onHover={(id) => hoveredId = id}
+                            bind:this={itinerary} bind:preview trip={planned} line={visualRoute} {days} {theme} {expandedDay} {nights} {conflicts} {revealId} {hoveredId} onHover={(id) => hoveredId = id}
                             week={weekShown} onWeek={moveWeek}
                             onToggle={showDay} onOverview={showAllDays}
                             onInspect={inspectPoint}
@@ -1305,26 +1369,26 @@
             <div class="map-area" bind:clientHeight={mapHeight} style:--map-height={`${mapHeight}px`} ondragover={dragOver} ondrop={drop}
                 ondragleave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) dropping = false; }}>
                 <PlannerMap
-                    bind:this={map} {part} {segments} gaps={gaps.map(gap => gap.coordinates)} {coordinates} points={mapPoints} {selectedId} {hoveredId} onPointHover={(id) => hoveredId = id} callout={calloutCoordinate} {drawing}
-                    {theme} {contours} {slopeAngle} {wayLayer} {mapOverlays} dataLayer={{ layers: dataLayers, shown: dataLayer, date: shownDate, notes: layerNotes }} bottomInset={legends.length ? legendsHeight + 46 : 0} bottomKept={legends.length && dataLayer && layerYear ? dateBarHeight + 46 : 0} onZoom={zoom => mapZoom = zoom} accessMode={trip.bike === 'hiking' ? 'walking' : 'cycling'} {showRoute} {hoverProgress} highlightedLines={highlighted} pickMode={picking} routingPackage={currentRoute?.package}
+                    bind:this={map} {part} {segments} gaps={gaps.map(gap => gap.coordinates)} {coordinates} points={mapPoints} action={selectedId === 'add' ? probe?.kind : undefined} {selectedId} {hoveredId} onPointHover={(id) => hoveredId = id} callout={calloutCoordinate} {drawing}
+                    {theme} {contours} {slopeAngle} {wayLayer} {mapOverlays} dataLayer={{ layers: dataLayers, shown: dataLayer, date: shownDate, notes: layerNotes }} bottomInset={legends.length ? legendsHeight + 46 : 0} bottomKept={dateHeight ? dateHeight + 46 : 0} onZoom={zoom => mapZoom = zoom} accessMode={trip.bike === 'hiking' ? 'walking' : 'cycling'} {showRoute} {hoverProgress} highlightedLines={highlighted} pickMode={picking} routingPackage={currentRoute?.package}
                     onPick={mapMode?.kind === 'look' ? openTrailView : null}
                     highlightedPlaceIds={searching ? results.map(result => result.place.id) : []}
-                    placeKinds={placeChoice.kinds} highlightedKind={placeChoice.highlight}
+                    placeKinds={placeChoice.kinds} highlightedKind={placePreview ?? placeChoice.highlight}
                     routing={calculating} draw={drawNext}
                     onBounds={(bounds, preserveSearch) => { viewBounds = bounds; if (!preserveSearch) searchViewRevision++; }} onEmptyClick={emptyClick} onPointSelect={selectPoint} onPointMove={movePoint} onPointPreview={(id, coordinate) => coordinate ? session.previewMove(id, coordinate) : session.cancelPreview()} onDayEndDrag={moveDayEnd}
                     onLegClick={legClick} onInsert={(legEndId, coordinate) => insert(legEndId, coordinate, true)} onDrawn={drawn} onPlaceClick={choosePlace}
                     onRiderMove={() => nightToShow = null} onMoveStart={() => fitWeek = false} onRouteHover={progress => mapHover = progress}
-                    {week} lit={week ? litDay : null} onDayClick={showDay}
+                    {week} activeNight={seamNight ?? focusedDay?.number ?? null} lit={week ? litDay : null} onDayClick={showDay}
                     {towns} {litStop} onStopHover={id => litStop = id} onStopOpen={id => nights.open(id)}
                 >
                     {#snippet popup()}
                         {#if calloutKind}
                             {#key selectedId}
                                 <MapCallout
-                                    kind={calloutKind} trip={withProposals(trip, session.line, proposals)} line={session.line} {days} {night} {legMode}
-                                    onEndpoint={chooseEndpoint} point={selectedPoint} place={selectedPoint ? pointPlace : selectedPlace} coordinate={previewCoordinate} {detailsError}
+                                    kind={calloutKind} takeFocus={calloutKind !== 'stay'} trip={withProposals(trip, session.line, proposals)} line={session.line} {days} {night} {legMode}
+                                    onEndpoint={chooseEndpoint} point={selectedPoint} place={selectedPoint ? pointPlace : selectedPlace} coordinate={calloutKind === 'add' ? spot?.coordinate : previewCoordinate} {detailsError}
                                     onClose={clearSelection}
-                                    onAddHere={addHere}
+                                    onAddHere={addHere} onProbe={(kind, night) => probe = kind ? { kind, night } : null}
                                     onLegMode={setLeg}
                                     onInsert={() => insert(spot!.legEndId!, spot!.coordinate)}
                                     onLoop={closeToStart}
@@ -1352,10 +1416,15 @@
                         <button type="button" class="obc-key obc-square" onclick={() => map?.zoomBy(1)} aria-label="Zoom in"><Icon name="plus" /></button>
                         <button type="button" class="obc-key obc-square" onclick={() => map?.zoomBy(-1)} aria-label="Zoom out"><Icon name="minus" /></button>
                     </div>
-                    <button type="button" class="obc-key obc-square" disabled={!trip.points.length} onclick={() => focusedDay ? showDay(focusedDay.number) : coordinates.length ? map?.fitRoute() : map?.fitCoordinates(trip.points.map(p => p.coordinate))} aria-label={focusedDay ? `Show day ${focusedDay.number} on map` : 'Show whole route'}><Icon name="fit" /></button>
+                    <button type="button" class="obc-key obc-square" disabled={!trip.points.length} onclick={() => {
+                        showRoute = true;
+                        if (focusedDay) showDay(focusedDay.number);
+                        else if (coordinates.length) map?.fitRoute();
+                        else map?.fitCoordinates(trip.points.map(p => p.coordinate));
+                    }} aria-label={focusedDay ? `Show day ${focusedDay.number} on map` : 'Show whole route'}><Icon name="fit" /></button>
                     <button type="button" class="obc-key obc-square" disabled={!hasEndpoints} aria-label={showRoute ? 'Hide route' : 'Show route'} aria-pressed={showRoute} onclick={() => showRoute = !showRoute}><Icon name="eye" /></button>
                     <MapSettings {theme} {dataLayers} bind:shownLayer={shownLayerId} bind:mapOverlays bind:contours bind:slopeAngle ways={!!config.layers.ways} bind:wayLayer />
-                    <PlaceKinds />
+                    <PlaceKinds bind:preview={placePreview} />
                     {#if hasTrailView(config)}
                         <TrailViewControl bind:this={trailViewControl} active={mapMode?.kind === 'look'} onActivate={binoculars}
                             onDrop={(x, y) => { const at = map?.coordinateAtScreen(x, y); if (at) openTrailView(at, [x, y]); return !!at; }} />
@@ -1363,7 +1432,7 @@
                 </div>
                 {#if legends.length}
                     <div class="map-legends" bind:clientHeight={legendsHeight} style:--line-share={`${networkShare.line * 100}%`} style:--band-share={`${networkShare.band * 100}%`}>
-                        <MapLegends {legends} />
+                        <MapLegends {legends} room={mapHeight - 46 - (dateHeight ? dateHeight + 8 : 0)} reserve={trip.points.length ? 210 : 16} />
                         {#if dataLayer && layerYear}
                             <div bind:clientHeight={dateBarHeight}><LayerDateBar date={shownDate} year={layerYear} variable={dataLayer.variable} onDate={(date) => layerDate = date} /></div>
                         {/if}
@@ -1376,7 +1445,7 @@
                     {#if mapMode}
                         <div class="mode-chip obc-float" role="status">
                             {mapMode.kind === 'night' ? `Click the route or the map to end day ${night} here · Esc`
-                                : mapMode.kind === 'draw' ? 'Drawing the leg · Esc cancels' : 'Click the map to open TrailView · Enter opens the map centre · Esc'}
+                                : mapMode.kind === 'draw' ? 'Drag to draw · Release to finish · Esc cancels' : 'Click the map to open TrailView · Enter opens the map centre · Esc'}
                             <button type="button" onclick={() => mapMode = null}>Cancel</button>
                         </div>
                     {/if}
@@ -1396,14 +1465,14 @@
                 </section>
             {:else}
             <Profile
-                lineData={visualRoute} bike={shown.trip.bike} singleRoute={!multi} stageOf={day => dayStage(shown.trip, day)} height={drawerHeight} open={profileOpen} onToggle={() => profileOpen = !profileOpen} {total} {days} {theme}
+                lineData={visualRoute} bike={shown.trip.bike} singleRoute={!multi} stageOf={day => dayStage(shown.trip, day)} height={drawerHeight} open={profileOpen} onToggle={() => profileOpen = !profileOpen} {total} days={displayDays} {theme}
                 activeNight={focusedDay?.number ?? 0} {totals} {dayRoute}
                 focus={focusedDay ? { from: focusedDay.from, to: focusedDay.to, label: `Day ${focusedDay.number}` } : null}
                 onNight={openNight} onDayEndDrag={moveDayEnd} onHover={(progress) => hoverProgress = progress}
                 {part} onPart={next => { if (active && (next || part)) searchBox?.setStretch(next && [next[0] * total, next[1] * total]); }} marker={mapHover} bind:surface={litSurface} week={weekShown}
             >
                 {#snippet tripStrip()}
-                    {#if week}<TripStrip {days} {week} {theme} startDate={trip.startDate} onMove={moveWeek} onHover={day => litDay = day} bind:dragging={stripDragging} />{/if}
+                    {#if week}<TripStrip days={displayDays} {week} {theme} startDate={trip.startDate} onMove={moveWeek} onHover={day => litDay = day} bind:dragging={stripDragging} />{/if}
                 {/snippet}
                 {#snippet strip(from, to, onHover)}
                     {#if dataLayer?.strip}<LayerStrip layer={dataLayer} line={visualRoute} samples={routeSamples} {total} date={shownDate} {theme} {from} {to} {onHover} />{/if}
@@ -1449,7 +1518,8 @@
         flex-direction: column;
         height: 100%;
         min-width: 760px;
-        min-height: 580px;
+        /* Trip bar, map, separator and the minimum drawer height. */
+        min-height: max(580px, calc(56px + var(--map-min) + 1px + var(--drawer-min)));
     }
     main {
         position: relative;
@@ -1474,8 +1544,8 @@
     .map-legends { position: absolute; left: 12px; right: 62px; bottom: 46px; z-index: 2; display: grid; gap: 8px; pointer-events: none; container-type: inline-size; }
     /* The open credits of the map take the place of the legends and the date bar. A callout that the room over them would
        cut takes the place of the legends only: the date bar is a control, and it stays. */
-    .map-area:has(:global(.maplibregl-compact-show)) .map-legends, .map-area:has(:global(.map-callout.whole)) .map-legends > :global(.pill) { visibility: hidden; }
-    .map-legends > :global(*) { pointer-events: auto; }
+    .map-area:has(:global(.maplibregl-compact-show)) .map-legends, .map-area:has(:global(.map-callout.whole)) .map-legends > :global(.legends) { visibility: hidden; }
+    .map-legends > div { pointer-events: auto; }
     .pane-scroll {
         flex: 1;
         min-height: 0;
@@ -1490,7 +1560,7 @@
     .map-area {
         position: relative;
         flex: 1;
-        min-height: 170px;
+        min-height: var(--map-min);
     }
     .drop-frame {
         position: absolute;

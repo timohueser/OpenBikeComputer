@@ -86,12 +86,12 @@
     const grades = $derived(profileGrades(samples, total));
     const color = (band: number) => theme === 'dark' ? gradeBands[band].dark : gradeBands[band].color;
     let plot = $state<HTMLDivElement>(), plotWidth = $state(0), readoutWidth = $state(0);
-    let drag = $state<{ night: number; progress: number; moved: boolean } | null>(null);
+    let drag = $state<{ night: number; progress: number; startX: number; moved: boolean } | null>(null);
     let body = $state<HTMLDivElement>();
     let rows = $state<HTMLDivElement>();
     let content = $state<HTMLDivElement>();
     // More content below the visible part shows as a fade at the bottom edge.
-    let more = $state(false);
+    let more = $state(false), searched = $state(false);
     function measure() { if (body) more = body.scrollTop + body.clientHeight < body.scrollHeight - 1; }
     $effect(() => {
         if (!body || !content) return;
@@ -151,7 +151,7 @@
     }
 
     function track(event: PointerEvent) {
-        if (!drag) return;
+        if (!drag || (!drag.moved && Math.abs(event.clientX - drag.startX) <= 4)) return;
         const day = days[drag.night - 1];
         drag.progress = Math.max(day.from + .005, Math.min(days[drag.night].to - .005, progressAt(event)));
         drag.moved = true;
@@ -166,6 +166,7 @@
     }
 
     function select(next: [number, number] | null) {
+        if (next) searched = true;
         onPart?.(next && [shown.from + next[0] * span, shown.from + next[1] * span]);
     }
 
@@ -178,14 +179,16 @@
         if (event.button !== 0) return;
         event.preventDefault();
         (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-        drag = day.pinned ? null : { night: day.number, progress: day.to, moved: false };
+        drag = day.pinned ? null : { night: day.number, progress: day.to, startX: event.clientX, moved: false };
         if (day.pinned) onNight(day.number);
     }
 
-    function release() {
+    function release(cancelled = false) {
         if (!drag) return;
         const { night, progress, moved } = drag;
         drag = null;
+        inspect(null);
+        if (cancelled) return;
         if (moved) onDayEndDrag(night, progress);
         else onNight(night);
     }
@@ -227,7 +230,7 @@
     {#if days.length > 1}
         <!-- The days over the plot. A night is the handle of its day end, to drag along the route. -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="rail" onpointermove={track} onpointerup={release} onpointercancel={() => drag = null}>
+        <div class="rail" onpointermove={track} onpointerup={() => release()} onpointercancel={() => release(true)}>
             {#each shownDays as { day } (day.number)}
                 {@const [from, to] = dayRoute?.(day.number) ?? []}
                 <div class="leg" class:after-night={day.number > 1} class:before-night={day.number < days.length}
@@ -246,8 +249,8 @@
                     class:moved={day.split}
                     class:active={activeNight === day.number}
                     style:left={left}
-                    title={day.pinned ? 'Pinned · Change overnight in the day' : `${day.split ? 'Day end you moved' : 'Day end suggested'} · drag along the route`}
-                    aria-label={`Day ${day.number} ends here${day.pinned ? ', pinned' : day.split ? ', moved by you' : ', suggested'}. Show the day.`}
+                    title={day.pinned ? 'Change overnight stop' : 'Choose an overnight stop or drag to move the day end'}
+                    aria-label={`Day ${day.number} ends here${day.pinned ? ', pinned' : day.split ? ', moved by you' : ', suggested'}. Choose an overnight stop.`}
                     onpointerdown={(event) => press(event, day)}
                     onclick={(event) => { if (event.detail === 0) onNight(day.number); }}
                 ><Icon name={day.pinned ? sleepIcon(day.pinned.placeKind) : 'moon'} size={12} /></button>
@@ -296,13 +299,16 @@
                     <span class="grade" aria-hidden="true"><i style:background={color(gradeBand(hoverGrade))}></i>{#if way}<Icon name={`triangle-${way}`} size={10} />{/if}<b>{formatPercent(Math.abs(hoverGrade))}</b></span>
                     <span class="visually-hidden">{formatPercent(Math.abs(hoverGrade))} {way}</span>
                 {/if}
+                {#if onPart && pointer !== null && !drag && !searched && !part && plotWidth > 420}
+                    <span class="soft">↔ Drag to search</span>
+                {/if}
                 {#if hoverDay}<span class="soft">Day {hoverDay.number}</span>{/if}
                 {#if hoverPushing && words.pushes}<span>Push bike</span>{:else if hoverPushing === null}<span>Access unverified</span>{/if}
             </div>
         {/if}
     </div>
     {/snippet}
-    <div class="plot-rows" bind:this={rows}>
+    <div class="plot-rows" class:searchable={!!onPart} bind:this={rows}>
         <Lanes label="Profile" rows={[{ label: '', draw: profile, grow: true }]} {ticks} pointer={hover === null ? undefined : share(hover)}
             onpointer={point} part={seen && [share(seen[0]), share(seen[1])]} onpart={onPart && select} onclick={() => { if (seen) select(null); }}
             describedby={seen ? partId : undefined} />
@@ -310,11 +316,17 @@
     <Surface {words} line={lineData} from={shown.from} to={shown.to} bind:lit={surface} onHover={inspect} />
     {@render strip?.(shown.from, shown.to, inspect)}
     </div></div>
+    {#if more}
+        <button type="button" class="more-strips obc-key obc-small obc-square" aria-label="Show more profile details" aria-controls={bodyId}
+            onclick={() => { if (body) body.scrollTop += body.clientHeight * .8; }}><Icon name="down" size={16} /></button>
+    {/if}
     {/if}
 </section>
 
 <style>
+    .more-strips { position: absolute; bottom: 4px; right: 12px; z-index: 2; }
     .elevation {
+        position: relative;
         /* The grey of a quiet day on the map. */
         --quiet: color-mix(in srgb, var(--ink-faint) 55%, var(--panel));
         display: flex;
@@ -443,9 +455,11 @@
         font: 12px var(--mono);
         font-style: normal;
     }
-    /* A short day keeps its disc: the name goes first, then the length. */
+    /* Leave the night handles clear, even between very short days. */
     @container (max-width: 150px) { .leg span { display: none; } }
     @container (max-width: 100px) { .leg em { display: none; } }
+    @container (width < 20px) { .leg b { display: none; } }
+    .plot-rows.searchable { cursor: crosshair; }
     .plot-rows {
         display: flex;
         flex: 1;
@@ -514,6 +528,19 @@
         touch-action: none;
     }
     .handle.moved { border-style: dotted; }
+    .handle:not(.pinned):is(:hover, :focus-visible, :active) {
+        z-index: 2;
+        border-style: solid;
+        background: var(--amber);
+        color: var(--on-amber);
+        &::before, &::after {
+            content: "";
+            position: absolute;
+            border-block: 4px solid transparent;
+        }
+        &::before { right: calc(100% + 4px); border-right: 5px solid var(--ink); }
+        &::after { left: calc(100% + 4px); border-left: 5px solid var(--ink); }
+    }
     .handle.pinned {
         border-style: solid;
         cursor: pointer;

@@ -36,7 +36,7 @@
 
 <div class="days obc-join" role="group" aria-label="Number of days">
     <button type="button" class="obc-key obc-square" aria-label="One day fewer" bind:this={fewerButton} disabled={days === 1} onclick={fewer}><Icon name="minus" /></button>
-    <span class="count obc-key obc-value"><span class:guess={days > 1 && !trip.daysSet}>{text(days)}</span></span>
+    <span class="count obc-key obc-value"><span>{text(days)}</span>{#if days > 1 && !trip.daysSet}{' '}<small>Auto</small>{/if}</span>
     <!-- At the most days the + stays in the focus order, so a press can say why it adds no day. -->
     <button type="button" class="obc-key obc-square" aria-label="One day more" bind:this={moreButton} aria-disabled={days >= maxRidingDays} onclick={more}><Icon name="plus" /></button>
 </div>
@@ -52,10 +52,6 @@
         min-width: 0;
         font-variant-numeric: tabular-nums;
     }
-    /* A guessed count: the planner set it, the rider did not. */
-    .count .guess {
-        color: var(--ink-soft);
-        text-decoration: underline dotted 1.5px;
-        text-underline-offset: 4px;
-    }
+    .count:has(small) { flex-direction: column; gap: 0; line-height: 1.1; }
+    small { font: 600 12px/1 var(--sans); color: var(--ink-soft); }
 </style>

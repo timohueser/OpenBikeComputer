@@ -133,8 +133,8 @@ export function hasEndpoints(trip: Trip): boolean {
 }
 
 /** A finish opens a loop: the route ends at the new finish instead of returning to the start. */
-export function setEndpoint(trip: Trip, kind: 'start' | 'finish', coordinate: Coordinate, label?: string): Trip {
-    const name = label === undefined ? { label: endpointLabel(kind), autoLabel: true } : { label };
+export function setEndpoint(trip: Trip, kind: 'start' | 'finish', coordinate: Coordinate, label?: string, place?: PlaceRef): Trip {
+    const name = label === undefined ? { label: endpointLabel(kind), autoLabel: true } : { label, ...place };
     if (kind === 'finish' && trip.loop) {
         const point: RoutePoint = { id: crypto.randomUUID(), kind, coordinate: [...coordinate], ...name };
         return { ...trip, loop: undefined, splits: undefined, routeOrder: orderedRoutePoints(trip).slice(1, -1).map(p => p.id),

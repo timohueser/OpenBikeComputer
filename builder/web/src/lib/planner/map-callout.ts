@@ -16,6 +16,7 @@ export type MapCallout = { show(at: Coordinate | null): void; refit(pan: boolean
 export function mapCallout(map: maplibregl.Map, content: HTMLElement, { free, offset }: { free: (whole?: boolean) => Box; offset: number }): MapCallout {
     let popup: maplibregl.Popup | undefined, at: Coordinate | null = null, shown: string | undefined;
 
+    let pending = false;
     function refit(pan: boolean) {
         if (!popup || !at) return;
         const { x, y } = map.project(at);
@@ -44,34 +45,42 @@ export function mapCallout(map: maplibregl.Map, content: HTMLElement, { free, of
             popup.getElement()?.style.setProperty('--callout-tip', `${tip}px`);
         }
         const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 400;
-        // The planner keeps its search through a move of this pan.
-        if (pan && (placed.pan[0] || placed.pan[1])) map.panBy(placed.pan, { duration }, { preserveSearch: true });
+        // A pan cancels a flight to the selected place. Measure again at the destination instead.
+        if (pan && map.isMoving()) pending = true;
+        else if (pan && (placed.pan[0] || placed.pan[1])) map.panBy(placed.pan, { duration }, { preserveSearch: true });
     }
 
     const move = () => refit(false);
-    const observer = new ResizeObserver(() => requestAnimationFrame(() => refit(true)));
+    const settle = () => requestAnimationFrame(() => refit(true));
+    const end = () => {
+        if (pending) settle();
+        pending = false;
+    };
+    const observer = new ResizeObserver(settle);
     map.on('move', move);
+    map.on('moveend', end);
     observer.observe(content);
 
     return {
         show(next) {
+            pending = false;
             at = next;
             if (!at) {
                 popup?.remove();
                 [popup, shown] = [undefined, undefined];
                 return;
             }
-            popup ??= new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset, maxWidth: 'none', anchor: 'bottom', className: 'map-callout' })
+            // Callout manages focus. A place preview must leave the arrow keys in the overnight list.
+            popup ??= new maplibregl.Popup({ focusAfterOpen: false, closeButton: false, closeOnClick: false, offset, maxWidth: 'none', anchor: 'bottom', className: 'map-callout' })
                 .setDOMContent(content);
             popup.setLngLat(at).addTo(map);
             refit(false);
-            const settle = () => requestAnimationFrame(() => refit(true));
-            if (map.isMoving()) map.once('moveend', settle);
-            else settle();
+            settle();
         },
         refit,
         remove() {
             map.off('move', move);
+            map.off('moveend', end);
             observer.disconnect();
             popup?.remove();
             // A frame or a moveend that is still queued then pans nothing.

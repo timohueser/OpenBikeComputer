@@ -95,7 +95,13 @@ test('a mark opens the popup of its place, or a list of its places, under the pi
   await kinds.getByRole('checkbox', { name: 'Eating' }).check();
   await expect(bistro).toBeVisible();
   await expect(marks.locator('.disc')).toHaveCount(0);
-  await kinds.getByRole('button', { name: 'Highlight Water' }).click();
+  const water = kinds.getByRole('button', { name: 'Highlight Water' });
+  await water.hover();
+  await expect(fountain).toHaveClass(/disc/);
+  await expect(water).toHaveAttribute('aria-pressed', 'false');
+  await kinds.getByRole('checkbox', { name: 'Eating' }).hover();
+  await expect(marks.locator('.disc')).toHaveCount(0);
+  await water.click();
   await expect(marks.locator('.disc')).not.toHaveCount(0);
   await expect(fountain).toHaveClass(/disc/);
 });

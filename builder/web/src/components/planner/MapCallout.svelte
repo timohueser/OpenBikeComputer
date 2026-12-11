@@ -1,7 +1,7 @@
 <script lang="ts" module>
     import type { PointKind } from '../../lib/planner/editor';
 
-    export type CalloutKind = 'point' | 'place' | 'dayend' | 'add' | 'leg';
+    export type CalloutKind = 'point' | 'stay' | 'place' | 'dayend' | 'add' | 'leg';
     export type EditableKind = Extract<PointKind, 'via' | 'pass' | 'waypoint' | 'night' | 'marker'>;
 </script>
 
@@ -20,7 +20,7 @@
 
     let {
         kind, trip, line, days, detailsError = '', night, point, place, coordinate, legMode, takeFocus = true,
-        onClose, onEndpoint, onAddHere, onLegMode, onInsert, onLoop, onLoopStart, onPick, onChooseNight, onStay, onAddVisit, onRename, onKind, onRemove, extra,
+        onClose, onEndpoint, onAddHere, onProbe, onLegMode, onInsert, onLoop, onLoopStart, onPick, onChooseNight, onStay, onAddVisit, onRename, onKind, onRemove, extra,
     }: {
         detailsError?: string;
         kind: CalloutKind;
@@ -40,6 +40,7 @@
         takeFocus?: boolean;
         onEndpoint?: (kind: 'start' | 'finish') => void;
         onClose: () => void;
+        onProbe?: (kind: EditableKind | null, night?: number) => void;
         onAddHere: (kind: EditableKind) => void;
         onLegMode: (mode: LegMode) => void;
         onInsert: () => void;
@@ -70,12 +71,6 @@
     const hasEndpoints = $derived(endpointsChosen(trip));
     const hasStart = $derived(trip.points.some(p => p.kind === 'start'));
     const multi = $derived(multiDay(trip));
-    const types = $derived(([
-        { value: 'via', label: 'Shape', icon: 'route', note: 'The route passes here.', key: 'S' },
-        { value: 'waypoint', label: 'Visit', icon: 'flag', note: 'A stop on the route.', key: 'V' },
-        { value: 'night', label: 'Sleep', icon: 'camp', note: 'The end of a day.', key: 'N' },
-        { value: 'marker', label: 'Marker', icon: 'pin', note: 'A note beside the route.', key: 'M' },
-    ] as { value: EditableKind; label: string; icon: string; note: string; key: string }[]).filter(type => multi || type.value !== 'night'));
     const legModes: { value: LegMode; label: string; icon: string; note: string }[] = [
         { value: 'routed', label: 'Roads', icon: 'route', note: 'The leg follows roads and paths.' },
         { value: 'straight', label: 'Straight', icon: 'straight', note: 'A straight line between its two points.' },
@@ -93,6 +88,12 @@
     /** The night the rider stepped to, else the day the rider works on when the spot can end it, else the nearer end of its day. */
     const sleepDay = $derived([stepped, night].find(n => n !== undefined && sleepNights.includes(n))
         ?? sleepNights.reduce((a, b) => Math.abs(days[b - 1].to - progress!) < Math.abs(days[a - 1].to - progress!) ? b : a, sleepNights[0]));
+    const types = $derived(([
+        { value: 'via', label: 'Shape', icon: 'route', note: 'The route passes here.', key: 'S' },
+        { value: 'waypoint', label: 'Visit', icon: 'flag', note: 'A stop on the route.', key: 'V' },
+        { value: 'night', label: 'Sleep', icon: 'camp', note: sleepDay ? `Day ${sleepDay} ends here.` : 'The end of a day.', key: 'N' },
+        { value: 'marker', label: 'Marker', icon: 'pin', note: 'Leaves the route unchanged.', key: 'M' },
+    ] as { value: EditableKind; label: string; icon: string; note: string; key: string }[]).filter(type => multi || type.value !== 'night'));
     const sleeps = $derived(hasEndpoints && sleepNights.length > 0);
     /** A spot picked for the night, or a place with beds or pitches: the night is its likely use. */
     const sleepFirst = $derived(!place || ['camp', 'hotel', 'shelter'].includes(place.category));
@@ -101,7 +102,8 @@
     const figures = (day: { distance: number; ascent: number }) => `${distanceIn(day.distance * 1000).toFixed(1)} ${settings.units} ↑ ${Math.round(heightIn(day.ascent))} ${heightUnit()}`;
 
     const startTile = (short: boolean): Tile => ({ id: 'start', label: short ? 'Start' : 'Start here', name: 'Start here', path: START, note: 'The route starts here.', run: () => onEndpoint?.('start') });
-    const finishTile = (short: boolean): Tile => ({ id: 'finish', label: short ? 'Finish' : 'Finish here', name: 'Finish here', icon: 'flag', note: 'The route ends here.', run: () => onEndpoint?.('finish') });
+    const finishHint = $derived(trip.loop ? 'Open the loop and finish here.' : trip.points.some(p => p.kind === 'finish') ? 'The previous finish becomes a stop.' : 'The route ends here.');
+    const finishTile = (short: boolean): Tile => ({ id: 'finish', label: short ? 'Finish' : 'Finish here', name: 'Finish here', icon: 'flag', note: finishHint, run: () => onEndpoint?.('finish') });
     const over = $derived(place?.category === 'peak' || place?.category === 'pass');
     /** The tiles of a place in their fixed order: Visit, Sleep, Start, Finish. Before the route has its two ends, only the ends. */
     const placeTiles = $derived.by((): Tile[] => {
@@ -123,8 +125,10 @@
     }
 </script>
 
-{#snippet tile(t: Tile)}
+{#snippet tile(t: Tile, action?: EditableKind)}
     <button type="button" class={['obc-key obc-tile', t.go && 'obc-amber go', t.danger && 'obc-danger']} aria-label={t.name ?? t.label} aria-describedby="{uid}-{t.id}" aria-keyshortcuts={t.key === 'Delete' ? 'Delete Backspace' : t.key}
+        onpointerenter={() => action && onProbe?.(action, sleepDay)} onpointerleave={() => action && onProbe?.(null)}
+        onfocus={() => action && onProbe?.(action, sleepDay)} onblur={() => action && onProbe?.(null)}
         data-hint={t.note} data-key={t.key} data-aim={t.aim ? '' : undefined} disabled={t.disabled} onclick={t.run}>
         <Icon name={t.icon} path={t.path} size={20} />{t.label}<span id="{uid}-{t.id}" hidden>{t.note}</span>
     </button>
@@ -172,13 +176,13 @@
                     {@render says(hint, { text: types[0].note, key: types[0].key })}
                     <div class="tiles" style:--n={types.length}>
                         {#each types as type, i (type.value)}
-                            {@render tile({ id: type.value, label: type.label, icon: type.icon, note: type.note, key: type.key, go: i === 0, aim: i === 0, run: () => onAddHere(type.value) })}
+                            {@render tile({ id: type.value, label: type.label, icon: type.icon, note: type.note, key: type.key, go: i === 0, aim: i === 0, run: () => onAddHere(type.value) }, type.value)}
                         {/each}
                     </div>
                     {#if onEndpoint}
                         <div class="subs">
                             <button type="button" class="sub obc-key obc-small obc-quiet" data-hint="The start moves here." onclick={() => onEndpoint('start')}><Icon path={START} size={15} />Start here</button>
-                            <button type="button" class="sub obc-key obc-small obc-quiet" data-hint="The finish moves here." onclick={() => onEndpoint('finish')}><Icon name="flag" size={15} />Finish here</button>
+                            <button type="button" class="sub obc-key obc-small obc-quiet" data-hint={finishHint} onclick={() => onEndpoint('finish')}><Icon name="flag" size={15} />Finish here</button>
                         </div>
                     {/if}
                 {:else if onEndpoint}
@@ -224,6 +228,8 @@
                     {@render tile({ id: 'pick', label: 'Pick on the map', icon: 'map', note: 'Click the spot of the night on the map.', run: onPick })}
                 </div>
             </div>
+        {:else if kind === 'stay' && place}
+            <PlaceDetails {place} error={detailsError} />
         {:else if kind === 'place'}
             {#if place}
                 <PlaceDetails {place} error={detailsError} />

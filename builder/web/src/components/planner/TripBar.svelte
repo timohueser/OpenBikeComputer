@@ -46,7 +46,7 @@
         <!-- One key that stays in the page, so it keeps the focus after a save. Lit while it answers a save, off while
              there is nothing to save. A stored route has changes to save exactly when it can be saved: until then it
              shows "Saved". -->
-        <AnswerKey class="obc-key obc-amber" word="Save" answer="Saved" answering={answer} lasting={stored && !canSave} aria-disabled={!answer.on && (!ready || !canSave)} onclick={save} />
+        <AnswerKey class="obc-key obc-amber" title={stored && !canSave ? "Saved in this browser" : "Save in this browser"} word="Save" answer="Saved" answering={answer} lasting={stored && !canSave} aria-disabled={!answer.on && (!ready || !canSave)} onclick={save} />
         <Menu label="More" items={more} buttonClass="obc-key" />
     </div>
     {#if busy}<div class="busy obc-busy" role="status"><span class="visually-hidden">Calculating route…</span></div>{/if}

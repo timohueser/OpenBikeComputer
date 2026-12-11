@@ -28,7 +28,6 @@
     onMount(() => {
         opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
         // The map moves this content into its popup after mounting.
-        // MapLibre can focus the close button as it adds the popup.
         const frame = requestAnimationFrame(() => {
             if (!takeFocus) return;
             const at = document.activeElement;
