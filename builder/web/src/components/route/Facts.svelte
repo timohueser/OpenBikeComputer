@@ -118,7 +118,7 @@
                     { label: 'Length', text: summary ? formatDistance(summary.lengthM) : '–' },
                     { label: 'Climb', text: summary ? formatHeight(summary.climbM) : '–', climb: true },
                     ...days ? [] : [
-                        { label: 'Time', text: summary?.seconds ? hours(summary.seconds) : '–' },
+                        { label: 'Time moving', text: summary?.seconds ? hours(summary.seconds) : '–' },
                         { label: 'Highest point', text: summary?.highestM != null ? formatHeight(summary.highestM) : '–' },
                     ],
                 ]} />

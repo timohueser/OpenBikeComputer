@@ -1,14 +1,26 @@
+/** The words that a text takes from the activity: one recording (`one`; many add an "s"), the way of moving along the
+ * route (`moving`), the group that the statistics count apart (`by`), and whether a route has stretches where one pushes
+ * the bike (`pushes`). Each activity has the words of its group. */
+export const activityWords = {
+    bike: { one: 'ride', moving: 'Riding', by: 'by bike', pushes: true },
+    foot: { one: 'hike', moving: 'Walking', by: 'on foot', pushes: false },
+};
+export type ActivityWords = typeof activityWords.bike;
+
 /** `kmh` is the speed on the flat at Moderate, chosen by the owner for each activity. `engineKmh` is the speed on the
  * flat of the route engine for the activity (`specs/route-api.md`, `cycling_pace` in route-engine `model.rs`), which times
  * a manual leg before the pace. */
 export const ridingProfiles = {
-    road: { icon: 'road', label: 'Road bike', kmh: 25, engineKmh: 19 },
-    gravel: { icon: 'gravel', label: 'Gravel bike', kmh: 21, engineKmh: 19 },
-    touring: { icon: 'touring', label: 'Touring bike', kmh: 19, engineKmh: 19 },
-    mtb: { icon: 'mtb', label: 'Mountain bike', kmh: 15.6, engineKmh: 15.6 },
-    hiking: { icon: 'hiking', label: 'Hiking', kmh: 4.5, engineKmh: 4.5 },
+    road: { icon: 'road', label: 'Road bike', kmh: 25, engineKmh: 19, words: activityWords.bike },
+    gravel: { icon: 'gravel', label: 'Gravel bike', kmh: 21, engineKmh: 19, words: activityWords.bike },
+    touring: { icon: 'touring', label: 'Touring bike', kmh: 19, engineKmh: 19, words: activityWords.bike },
+    mtb: { icon: 'mtb', label: 'Mountain bike', kmh: 15.6, engineKmh: 15.6, words: activityWords.bike },
+    hiking: { icon: 'hiking', label: 'Hiking', kmh: 4.5, engineKmh: 4.5, words: activityWords.foot },
 };
 export type BikeType = keyof typeof ridingProfiles;
+
+/** The words of the activity of a plan or a recording; one with no activity is on a touring bike. */
+export const wordsOf = (bike: BikeType = 'touring'): ActivityWords => ridingProfiles[bike].words;
 
 /** The speed of each pace against Moderate: a touring bike rides at 15, 19, 23 or 27 km/h on the flat. */
 export const paces = {

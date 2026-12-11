@@ -13,9 +13,9 @@
     import { yearTotals } from '../lib/library/statistics';
     import type { Library } from '../lib/library/store';
     import { trips } from '../lib/library/trips';
-    import { ridingProfiles } from '../lib/planner/riding-profiles';
+    import { activityWords, ridingProfiles } from '../lib/planner/riding-profiles';
     import { router } from '../lib/router.svelte';
-    import { ROUTES } from '../lib/routes';
+    import { RECORDED, ROUTES } from '../lib/routes';
     import { distanceIn, formatDistance, formatHeight, heightIn } from '../lib/settings/format';
     import Chips from './routes/Chips.svelte';
     import ListAndMap from './routes/ListAndMap.svelte';
@@ -44,7 +44,7 @@
     let grouped = $state.raw(new Map<string, string>()), opened = $state<string>();
 
     /** The view of the address. The page keeps it while the address goes to another page. */
-    let ridden = $state(router.id === 'ridden');
+    let ridden = $state(router.id === 'recorded');
     const routeItems = $derived(records?.map(record => routeItem(record, naming)) ?? []);
     const rideItems = $derived(rides?.map(rideItem) ?? []);
     const items: Item[] = $derived(ridden ? rideItems : routeItems);
@@ -67,14 +67,14 @@
     const states = $derived(new Map(records?.map(record => [record.id, deviceState(record, waiting, sent)])));
     const times = $derived([...grouped.values()].reduce((counts, id) => counts.set(id, (counts.get(id) ?? 0) + 1), new Map<string, number>()));
     const count = (n: number, one: string) => `${n.toLocaleString('en')} ${one}${n === 1 ? '' : 's'}`;
-    const noun = $derived(ridden ? 'ride' : 'route');
+    const noun = $derived(ridden ? 'track' : 'route');
     const listed = $derived((ridden ? rides : records) !== undefined);
     const years = $derived([...new Set(rideItems.map(item => new Date(item.at).getFullYear()))].sort((a, b) => b - a));
     const year = $derived(chips.year ?? new Date().getFullYear());
     const totals = $derived(yearTotals(rides ?? [], year));
     /** The year by bike, and on foot after it when the year has hikes. A year with no ride shows by bike. */
-    const yearText = $derived([...totals.bike.count || !totals.foot.count ? [formatDistance(totals.bike.lengthM), count(totals.bike.count, 'ride')] : [],
-        ...totals.foot.count ? [formatDistance(totals.foot.lengthM), count(totals.foot.count, 'hike')] : []]);
+    const yearText = $derived([...totals.bike.count || !totals.foot.count ? [formatDistance(totals.bike.lengthM), count(totals.bike.count, activityWords.bike.one)] : [],
+        ...totals.foot.count ? [formatDistance(totals.foot.lengthM), count(totals.foot.count, activityWords.foot.one)] : []]);
 
     // The map fits the results when the list first shows, after a chip change and in the other view, unless it keeps its
     // view. A reload of the library after a write does not move it.
@@ -91,7 +91,7 @@
 
     // Each view has its own entry of the history, with its own search.
     $effect(() => {
-        const next = router.id === 'ridden';
+        const next = router.id === 'recorded';
         if (router.route !== 'routes' || next === untrack(() => ridden)) return;
         ridden = next;
         untrack(() => { [chips, text, selected, opened] = [search()?.chips ?? {}, search()?.text ?? '', undefined, undefined]; });
@@ -170,7 +170,7 @@
     function rideLine(row: Row) {
         const first = row.rides[0];
         if (row.kind === 'trip') return { figures: [{ text: formatDistance(row.rides.reduce((sum, ride) => sum + ride.summary.lengthM, 0)) }], tags: [count(row.days!, 'day')], date: tripDates(row) };
-        if (row.kind === 'group') return { figures: [{ text: formatDistance(first.summary.lengthM) }], date: `last on ${dayText(first.at)}`, room: `${count(row.rides.length, 'ride')} ›` };
+        if (row.kind === 'group') return { figures: [{ text: formatDistance(first.summary.lengthM) }], date: `last on ${dayText(first.at)}`, room: `${count(row.rides.length, 'track')} ›` };
         return { figures: [{ text: formatDistance(first.summary.lengthM) }, { text: formatHeight(first.summary.climbM), climb: true }], date: dayText(first.at) };
     }
 
@@ -188,9 +188,9 @@
     card={chosen ? selectedCard : undefined}>
     {#snippet tabs()}
         {#if records && rides}
-            <Tabs label="Routes or rides" value={ridden ? 'ridden' : 'planned'}
-                options={[{ value: 'planned', label: 'Planned', count: records.length }, { value: 'ridden', label: 'Ridden', count: rides.length }]}
-                onChange={next => { keep(); location.hash = next === 'ridden' ? `${ROUTES.routes}/ridden` : ROUTES.routes; }} />
+            <Tabs label="Planned or recorded" value={ridden ? 'ridden' : 'planned'}
+                options={[{ value: 'planned', label: 'Planned', count: records.length }, { value: 'ridden', label: 'Recorded', count: rides.length }]}
+                onChange={next => { keep(); location.hash = next === 'ridden' ? RECORDED : ROUTES.routes; }} />
         {/if}
     {/snippet}
     {#snippet actions(small: boolean)}
@@ -202,22 +202,22 @@
             <p class="note">Loading…</p>
         {:else if !items.length}
             <p class="note empty">
-                <strong>{ridden ? 'No rides yet.' : 'No routes yet.'}</strong>
+                <strong>{ridden ? 'Nothing recorded yet.' : 'No routes yet.'}</strong>
                 {ridden ? 'Connect the device, or add GPX and FIT files.' : 'Plan one, or add GPX and FIT files.'}
             </p>
         {:else}
             <label class="obc-field">
                 <Icon name="search" size={18} />
-                <input type="search" aria-label={ridden ? 'Search your rides' : 'Search your routes'}
-                    placeholder={ridden ? 'Search your rides, or a place' : 'Search your routes, or a place'}
+                <input type="search" aria-label={ridden ? 'Search your tracks' : 'Search your routes'}
+                    placeholder={ridden ? 'Search your tracks, or a place' : 'Search your routes, or a place'}
                     bind:value={text} onkeydown={event => { if (event.key === 'Enter' && text.trim()) void understand(); }} />
             </label>
             <!-- Each view has its own filters, so its menus start closed. -->
             {#key ridden}<Chips bind:chips {view} keys={[...KEYS[ridden ? 'ridden' : 'planned']]} {years} {values} />{/key}
             {#if group}
                 <p class="group">
-                    <button type="button" class="obc-key obc-small obc-quiet" onclick={() => { opened = undefined; selected = undefined; }}>‹ All rides</button>
-                    · {group.name} · {count(group.rides.length, 'ride')}
+                    <button type="button" class="obc-key obc-small obc-quiet" onclick={() => { opened = undefined; selected = undefined; }}>‹ All tracks</button>
+                    · {group.name} · {count(group.rides.length, 'track')}
                 </p>
             {/if}
             <ul>
@@ -231,11 +231,11 @@
                                 {#snippet picture()}<Cover {library} id={first.id} />{/snippet}
                             </RouteRow>
                             {#if row.kind === 'group'}
-                                <button type="button" class="open" onclick={() => { opened = row.id; selected = undefined; }}>{count(row.rides.length, 'ride')} ›</button>
+                                <button type="button" class="open" onclick={() => { opened = row.id; selected = undefined; }}>{count(row.rides.length, 'track')} ›</button>
                             {/if}
                         </li>
                     {:else}
-                        <li class="note">No ride matches. Remove a chip or change the text.</li>
+                        <li class="note">No track matches. Remove a chip or change the text.</li>
                     {/each}
                 {:else}
                     {#each shown as item (item.id)}

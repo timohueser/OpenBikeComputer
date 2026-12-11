@@ -68,16 +68,16 @@ test('adds the rides and the routes of files and a ZIP file once, gives the reas
   await open(page);
   // Each file that can be read has a row with its form; a file with no times can only be a planned route.
   const forms = page.getByRole('dialog').getByRole('radio', { checked: true });
-  await expect(forms).toHaveText(['Ride', 'Planned route', 'Planned route', 'Ride']);
-  await expect(page.getByRole('radiogroup', { name: 'route: ride or planned route' }).getByRole('radio', { name: 'Ride' })).toBeDisabled();
+  await expect(forms).toHaveText(['Track', 'Planned route', 'Planned route', 'Track']);
+  await expect(page.getByRole('radiogroup', { name: 'route: track or planned route' }).getByRole('radio', { name: 'Track' })).toBeDisabled();
   await expect(page.getByRole('listitem').filter({ hasText: 'old.tcx' })).toHaveCount(0);
   await expect(page.getByText('old.tcx is not readable: TCX files cannot be read. It is not added.')).toBeVisible();
   // A GPX file with times can also be a planned route.
-  const form = page.getByRole('radiogroup', { name: 'ride: ride or planned route' });
+  const form = page.getByRole('radiogroup', { name: 'ride: track or planned route' });
   await form.getByRole('radio', { name: 'Planned route' }).click();
-  await expect(forms).toHaveText(['Planned route', 'Planned route', 'Planned route', 'Ride']);
-  await form.getByRole('radio', { name: 'Ride', exact: true }).click();
-  await expect(forms).toHaveText(['Ride', 'Planned route', 'Planned route', 'Ride']);
+  await expect(forms).toHaveText(['Planned route', 'Planned route', 'Planned route', 'Track']);
+  await form.getByRole('radio', { name: 'Track', exact: true }).click();
+  await expect(forms).toHaveText(['Track', 'Planned route', 'Planned route', 'Track']);
   // The window closes, and the new ones are on top of the list with the tag "New", the others still come in.
   await page.getByRole('button', { name: 'Add 4 to the library' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -85,7 +85,7 @@ test('adds the rides and the routes of files and a ZIP file once, gives the reas
   const rows = page.locator('.list .row');
   await expect(rows).toHaveCount(2);
   await expect(rows.getByText('New', { exact: true })).toHaveCount(2);
-  await page.getByRole('tab', { name: 'Ridden 2' }).click();
+  await page.getByRole('tab', { name: 'Recorded 2' }).click();
   await expect(rows.first().getByText('New', { exact: true })).toBeVisible();
   // The page of an entry takes its mark; a load of the app takes them all.
   await page.getByRole('tab', { name: 'Planned 2' }).click();
@@ -126,7 +126,7 @@ test('adds the photos of a ride file to that ride, and names a photo that fits n
   await expect(page.getByText('4 files read')).toBeVisible();
   await expect(page.getByRole('listitem').filter({ hasText: 'top.jpg' })).toContainText('photo of ride');
   await expect(page.getByRole('listitem').filter({ hasText: 'lake.jpg' })).toContainText('photo of ride');
-  await expect(page.getByText('home.jpg fits no ride. It is not added.')).toBeVisible();
+  await expect(page.getByText('home.jpg fits no track. It is not added.')).toBeVisible();
   await page.getByRole('button', { name: 'Add 3 to the library' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
@@ -145,13 +145,13 @@ test('uses the next matching ride or excludes the photo when its GPX is added as
   await page.getByLabel('Choose files').setInputFiles([files[0], backup, photoFile(jpeg, 'top.jpg', start + 60), photoFile(jpeg, 'lake.jpg', start + 600)]);
   const top = page.getByRole('listitem').filter({ hasText: 'top.jpg' });
   const lake = page.getByRole('listitem').filter({ hasText: 'lake.jpg' });
-  const form = page.getByRole('radiogroup', { name: 'ride: ride or planned route' });
-  const ride = form.getByRole('radio', { name: 'Ride', exact: true });
+  const form = page.getByRole('radiogroup', { name: 'ride: track or planned route' });
+  const ride = form.getByRole('radio', { name: 'Track', exact: true });
   const planned = form.getByRole('radio', { name: 'Planned route' });
   await expect(top).toContainText('photo of ride');
   await expect(lake).toContainText('photo of ride');
   await ride.press('ArrowRight');
-  await expect(top).toContainText('fits no ride');
+  await expect(top).toContainText('fits no track');
   await expect(lake).toContainText('photo of backup');
   await expect(planned).toBeFocused();
   await expect(page.getByText('4 files read')).toBeVisible();

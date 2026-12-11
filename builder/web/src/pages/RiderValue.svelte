@@ -44,7 +44,7 @@
     <div class="head">
         <div>
             <label for={id}><strong>{label}</strong></label>
-            {#if value?.device}<p id={`${id}-from`}>From the OpenBikeComputer, with the ride of {day(value.at)}</p>{/if}
+            {#if value?.device}<p id={`${id}-from`}>From the OpenBikeComputer, with the track of {day(value.at)}</p>{/if}
         </div>
         <span class="obc-field value">
             <input bind:this={field} {id} type="number" inputmode="numeric" min={range.min} max={range.max} placeholder="–"

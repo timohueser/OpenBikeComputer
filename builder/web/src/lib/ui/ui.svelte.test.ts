@@ -52,11 +52,11 @@ it('a check box gives its state to the binding', () => {
 });
 
 it('tabs show the chosen tab, and an arrow key chooses and focuses the next one, wrapping at the end', () => {
-    const props = $state({ label: 'Routes or rides', value: 'ridden', options: [{ value: 'planned', label: 'Planned', count: 14 }, { value: 'ridden', label: 'Ridden' }],
+    const props = $state({ label: 'Planned or recorded', value: 'ridden', options: [{ value: 'planned', label: 'Planned', count: 14 }, { value: 'ridden', label: 'Recorded' }],
         onChange: (value: string) => { props.value = value; } });
     shown = mount(Tabs, { target: document.body, props });
     const tabs = () => [...document.querySelectorAll<HTMLButtonElement>('[role="tablist"] [role="tab"]')];
-    expect(tabs().map(tab => [tab.textContent, tab.getAttribute('aria-selected'), tab.tabIndex])).toEqual([['Planned 14', 'false', -1], ['Ridden', 'true', 0]]);
+    expect(tabs().map(tab => [tab.textContent, tab.getAttribute('aria-selected'), tab.tabIndex])).toEqual([['Planned 14', 'false', -1], ['Recorded', 'true', 0]]);
     tabs()[1].focus();
     tabs()[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     flushSync();

@@ -28,7 +28,7 @@ describe('query edits', () => {
         expect(line?.stops.map(stop => stop.id)).toEqual(next.points.map(p => p.id));
         expect(line?.unroutedKm).toBe(0);
         expect(empty.points).toEqual([]);
-        await expect(applyQueryChanges(empty, undefined, [{ op: 'route', points, days: maxRidingDays + 1 }], refresh)).rejects.toThrow('riding days');
+        await expect(applyQueryChanges(empty, undefined, [{ op: 'route', points, days: maxRidingDays + 1 }], refresh)).rejects.toThrow(`more than ${maxRidingDays} days`);
     });
     it('keeps the rider preset without a goal and drops the name of the replaced route', async () => {
         vi.stubGlobal('fetch', vi.fn(routeService()));

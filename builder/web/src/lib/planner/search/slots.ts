@@ -1,5 +1,6 @@
 /** The three slots of the planner search, "Find", "Where" and "When": the fields of a request that each slot holds, the
  * request that the slots give, their words, and how the request of an answer of the query model fills them. */
+import { capital } from '../../format';
 import { contract, kindLabel, pointLabel } from './presentation';
 import type { Along, QueryDay, QueryPoint, QueryRequest, Quantity, SearchContext, Where } from './types';
 
@@ -179,7 +180,6 @@ export const ACTS: Record<Act, { label: string; button: string; icon: string }> 
     end_day: { label: 'End the day at', button: 'End the day here', icon: 'moon' },
 };
 
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 /** The name of a kind of place, such as "Drinking water". */
 export const kindWord = (kind: string) => kind === 'atm' ? 'ATM' : capital(kindLabel(kind));
 

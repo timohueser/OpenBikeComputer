@@ -86,7 +86,7 @@
     }
     const report = $derived(deviceSync.report);
     const did = $derived(report ? [
-        report.rides && `${plural(report.rides, 'ride')} came in`,
+        report.rides && `${plural(report.rides, 'track')} came in`,
         report.sent && `${plural(report.sent, 'route')} sent`,
         report.trips && `${plural(report.trips, 'trip')} sent`,
         report.removed && `${plural(report.removed, 'route')} removed`,
@@ -96,7 +96,7 @@
     const parts = $derived(device ? [
         { label: 'Map', bytes: device.bytes.map, colour: 'var(--water)' },
         { label: 'Routes', bytes: device.bytes.routes, colour: 'var(--route)' },
-        { label: 'Rides', bytes: device.bytes.rides, colour: 'var(--rust)' },
+        { label: 'Tracks', bytes: device.bytes.rides, colour: 'var(--rust)' },
     ] : []);
     const storage = $derived(session?.store?.storeId === device?.storeId ? device?.storage : null);
     const otherUsed = $derived(storage ? Math.max(0,
@@ -288,7 +288,7 @@
                         </div>
                         {/if}
                         <div class="row">
-                            <span class="label">Rides</span>
+                            <span class="label">Tracks</span>
                             <div>
                                 <p>{held.rides ? `${held.rides} in your library came from this device` : 'None in your library came from this device'}</p>
                                 {#if held.last !== null}<p class="second">The last on {day(new Date(held.last * 1000))}</p>{/if}
@@ -349,8 +349,8 @@
                 <h1>{device ? deviceName(device.serial) : 'Device'}</h1>
             {:else if view === 'cannot'}
                 <h1>This browser cannot connect to the device</h1>
-                <p class="lead">The cable connection works in Chrome and in Edge. Your routes and rides are stored in this browser, and another browser does not have them.</p>
-                <div class="aside"><b>What works here</b><p>Plan routes, keep rides, and export GPX and FIT files. Only the cable connection is missing.</p></div>
+                <p class="lead">The cable connection works in Chrome and in Edge. Your routes and tracks are stored in this browser, and another browser does not have them.</p>
+                <div class="aside"><b>What works here</b><p>Plan routes, keep tracks, and export GPX and FIT files. Only the cable connection is missing.</p></div>
             {:else}
                 <h1>Connect your OpenBikeComputer</h1>
                 <p class="lead">{!other ? 'Connect it with the USB cable. Then press the button, and choose the device in the window of the browser.'
@@ -370,7 +370,7 @@
 {#if erasing}
     <Window title={`Format the memory card of ${deviceName(erasing.serial)}?`} onClose={() => erasing = null}>
         {#snippet children(close)}
-            <p>The format erases the map, the routes and the rides on the memory card. The device then starts again.</p>
+            <p>The format erases the map, the routes and the tracks on the memory card. The device then starts again.</p>
             <div class="window-buttons">
                 <button type="button" class="obc-key obc-quiet" onclick={close}>Cancel</button>
                 <button type="button" class="obc-key obc-danger" onclick={() => void format()} disabled={busy}>Format</button>

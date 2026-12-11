@@ -21,7 +21,7 @@
      * numbers and the zone times are of the view. "Whole ride" beside the title, Escape or a double click shows the
      * whole line again. The window opens on a selected part; in a longer view the part shows as in the rows, and a
      * click on it makes it the view. */
-    let { title, color, format, xs, lengthM, values, of, unit = '', missing = '', grades = false, part, start, onClose }: {
+    let { title, color, format, xs, lengthM, values, of, unit = '', missing = '', grades = false, part, start, noun, onClose }: {
         title: string;
         color: string;
         format: (value: number) => string;
@@ -42,6 +42,8 @@
         part: [number, number] | null;
         /** The name of the start of the axis. */
         start: string;
+        /** The word of the activity for one recording, "ride" or "hike". */
+        noun: string;
         onClose: () => void;
     } = $props();
 
@@ -182,7 +184,7 @@
 {#snippet beside()}
     {#if zoomed}
         <button type="button" class="obc-key obc-small whole" onclick={showWhole}>
-            <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M1.5 3v8M12.5 3v8M4 7h6M6 5 4 7l2 2M8 5l2 2-2 2" /></svg>Whole ride
+            <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M1.5 3v8M12.5 3v8M4 7h6M6 5 4 7l2 2M8 5l2 2-2 2" /></svg>Whole {noun}
         </button>
     {/if}
 {/snippet}

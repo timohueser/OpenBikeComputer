@@ -31,7 +31,7 @@
     const readers: Readers = { gpx: readGpx, fit: readFit };
     /** The kinds of the bar and of the counts. A file that cannot be read has a line of its own. */
     const KINDS = [
-        { kind: 'ride', one: 'ride', label: 'rides' },
+        { kind: 'ride', one: 'track', label: 'tracks' },
         { kind: 'route', one: 'planned route', label: 'planned routes' },
         { kind: 'photo', one: 'photo', label: 'photos' },
         { kind: 'known', one: 'is in your library already', label: 'are in your library already' },
@@ -195,7 +195,7 @@
         if (!signal.aborted) close();
     }
 
-    const FORMS = [{ value: 'ride', label: 'Ride' }, { value: 'route', label: 'Planned route' }] as const;
+    const FORMS = [{ value: 'ride', label: 'Track' }, { value: 'route', label: 'Planned route' }] as const;
 
     /** A GPX file with times becomes a ride or a planned route, as the rider chooses. */
     async function swap(i: number): Promise<void> {
@@ -252,7 +252,7 @@
             <Icon name="upload" size={20} />
             <span class="what">
                 Drop files or a folder here
-                {#if phase === 'empty'}<small>GPX and FIT files, photos of your rides, or the ZIP file with all your data from Strava, Komoot or Garmin.</small>{/if}
+                {#if phase === 'empty'}<small>GPX and FIT files, photos you took on the way, or the ZIP file with all your data from Strava, Komoot or Garmin.</small>{/if}
             </span>
             <button type="button" class="obc-key obc-small" onclick={() => input.click()} disabled={phase === 'adding'}>Choose files</button>
             <input bind:this={input} type="file" multiple hidden aria-label="Choose files"
@@ -282,11 +282,11 @@
                                 <i aria-hidden="true"></i>
                                 {#if file.kind === 'ride' || file.kind === 'route'}
                                     <span class="file"><b title={file.file}>{file.name}</b><span class="facts">{factsOf(file)}</span></span>
-                                    <Segmented compact label={`${file.name}: ride or planned route`} options={forms(file)} value={file.kind}
+                                    <Segmented compact label={`${file.name}: track or planned route`} options={forms(file)} value={file.kind}
                                         onChange={kind => { if (kind !== file.kind) void swap(i); }} />
                                 {:else if file.kind === 'photo'}
                                     {@const match = photoSearches.get(file)?.match}
-                                    <span class="file"><b title={file.file}>{file.name}</b><span class="facts">{match ? `photo of ${match.ride.record.name}` : phase === 'matching' ? 'matching…' : 'fits no ride'}</span></span>
+                                    <span class="file"><b title={file.file}>{file.name}</b><span class="facts">{match ? `photo of ${match.ride.record.name}` : phase === 'matching' ? 'matching…' : 'fits no track'}</span></span>
                                 {:else}
                                     <span class="file"><b title={file.file}>{file.name}</b></span>
                                     <span class="obc-tag">in your library already</span>
@@ -302,8 +302,8 @@
                     <p class="obc-line obc-warn"><Icon name="warning" size={18} /><span><b>{names(files)}</b>
                         {files.length === 1 ? 'is' : 'are'} not readable: {reason}. {files.length === 1 ? 'It is' : 'They are'} not added.</span></p>
                 {/each}
-                {#if choice}<p class="hint">A file with times comes in as a ride. You can change it to a planned route.</p>{/if}
-                {#if unplaced.length}<p class="hint">{names(unplaced)} {unplaced.length === 1 ? 'fits no ride. It is' : 'fit no ride. They are'} not added.</p>{/if}
+                {#if choice}<p class="hint">A file with times comes in as a track. You can change it to a planned route.</p>{/if}
+                {#if unplaced.length}<p class="hint">{names(unplaced)} {unplaced.length === 1 ? 'fits no track. It is' : 'fit no track. They are'} not added.</p>{/if}
             </section>
         {/if}
 

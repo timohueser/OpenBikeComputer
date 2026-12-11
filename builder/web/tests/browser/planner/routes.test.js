@@ -122,7 +122,7 @@ const LAYOUT = {
   1024: { header: [0, 56, 1024, 63], chips: [24, 187, 400, 32], rows: [[14, 225, 420, 104], [14, 329, 420, 105], [14, 434, 420, 105]],
     card: [453, 829, 534, 213], picture: [464, 840, 179, 119], text: [659, 840, 317, 47], figures: [659, 898, 317, 20], profile: [464, 975, 512, 56],
     buttons: [659, 927, 317, 38] },
-  390: { header: [0, 56, 390, 94], chips: [16, 214, 358, 32], rows: [[6, 252, 378, 104], [6, 356, 378, 105], [6, 461, 378, 105]],
+  390: { header: [0, 56, 390, 94], chips: [16, 214, 358, 68], rows: [[6, 288, 378, 104], [6, 392, 378, 105], [6, 497, 378, 105]],
     card: [12, 612, 366, 220], picture: [23, 623, 120, 80], text: [159, 623, 208, 43], figures: [159, 681, 208, 20], profile: [23, 765, 344, 56],
     buttons: [23, 715, 303, 38] },
 };
@@ -189,7 +189,7 @@ function ride(name, line, lengthM, month, day, bike = 'road', at = year) {
   };
 }
 
-test('the ridden view shows a trip, a group of rides on a route, a ride taken out of it, and the year', async ({ page }) => {
+test('the recorded view shows a trip, a group of tracks on a route, a track taken out of it, and the year', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route(url => url.hostname !== '127.0.0.1', request => {
@@ -197,9 +197,9 @@ test('the ridden view shows a trip, a group of rides on a route, a ride taken ou
     const response = respond(request.request());
     return response ? request.fulfill(response) : request.abort();
   });
-  await page.goto('/planner.html#/routes/ridden');
-  await expect(page.getByText('No rides yet.')).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Ridden 0' })).toHaveAttribute('aria-selected', 'true');
+  await page.goto('/planner.html#/routes/recorded');
+  await expect(page.getByText('Nothing recorded yet.')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Recorded 0' })).toHaveAttribute('aria-selected', 'true');
 
   // Four rides of the lake route and a trip of two days along the coast.
   const rides = [...[0, 1, 2, 3].map(month => ride(`Lake ${month + 1}`, lake, 37_000, month, 5)),
@@ -212,10 +212,10 @@ test('the ridden view shows a trip, a group of rides on a route, a ride taken ou
     for (const ride of rides) await library.addRide(ride, new Blob(['ride']));
   }, { rides, route: { id: 'lake', name: 'Lake test', updatedAt: 1, trip: trip(1), summary: { ...rides[0].summary, days: 1 } } });
 
-  await page.goto('/planner.html#/routes/ridden');
-  await expect(page.getByRole('tab', { name: 'Ridden 6' })).toHaveAttribute('aria-selected', 'true');
+  await page.goto('/planner.html#/routes/recorded');
+  await expect(page.getByRole('tab', { name: 'Recorded 6' })).toHaveAttribute('aria-selected', 'true');
   const list = page.locator('.list ul');
-  await expect(list.locator('li')).toHaveText([/Coast, day 1 76.0\skm 2 days Road bike 1 to 2 Jun \d+/, /Lake test 4 rides › 37.0\skm Road bike last on 5 Apr \d+ 4 rides ›/]);
+  await expect(list.locator('li')).toHaveText([/Coast, day 1 76.0\skm 2 days Road bike 1 to 2 Jun \d+/, /Lake test 4 tracks › 37.0\skm Road bike last on 5 Apr \d+ 4 tracks ›/]);
   // The button that opens the group lies on the hidden room of its row.
   const [open, room] = await Promise.all([list.locator('button.open'), list.locator('.room')].map(part => part.boundingBox()));
   expect(Math.abs(open.x - room.x)).toBeLessThan(1);
@@ -226,24 +226,24 @@ test('the ridden view shows a trip, a group of rides on a route, a ride taken ou
   await list.locator('.row', { hasText: 'Coast, day 1' }).click();
   const coast = page.getByRole('region', { name: 'Coast, day 1' });
   await expect(coast).toContainText('2 days');
-  await expect(coast.getByRole('link', { name: 'Coast, day 1' })).toHaveAttribute('href', `#/ride/${rides[4].key}`);
+  await expect(coast.getByRole('link', { name: 'Coast, day 1' })).toHaveAttribute('href', `#/track/${rides[4].key}`);
   await list.locator('.row', { hasText: 'Lake test' }).click();
   await page.getByRole('region', { name: 'Lake test' }).getByRole('button', { name: 'Take out of the group' }).click();
-  await expect(list.locator('li')).toHaveText([/Coast, day 1/, /Lake 4 37.0\skm 100\sm up Road bike 5 Apr \d+/, /Lake test.*last on 5 Mar.*3 rides ›/]);
+  await expect(list.locator('li')).toHaveText([/Coast, day 1/, /Lake 4 37.0\skm 100\sm up Road bike 5 Apr \d+/, /Lake test.*last on 5 Mar.*3 tracks ›/]);
 
-  await list.getByRole('button', { name: '3 rides ›' }).click();
+  await list.getByRole('button', { name: '3 tracks ›' }).click();
   await expect(list.locator('li')).toHaveText([/Lake 3/, /Lake 2/, /Lake 1/]);
   // In an open group, each ride can leave the group.
   await list.locator('.row', { hasText: 'Lake 1' }).click();
   await page.getByRole('region', { name: 'Lake 1' }).getByRole('button', { name: 'Take out of the group' }).click();
   await expect(list.locator('li')).toHaveText([/Lake 3/, /Lake 2/]);
-  await page.getByRole('button', { name: '‹ All rides' }).click();
+  await page.getByRole('button', { name: '‹ All tracks' }).click();
   await expect(list.locator('li')).toHaveCount(4);
 
   await page.getByRole('tab', { name: 'Planned 1' }).click();
   await expect(page).toHaveURL(/#\/routes$/);
   await page.locator('ul').getByRole('button', { name: /Lake test/ }).click();
-  await expect(page.getByRole('region', { name: 'Lake test' })).toContainText('ridden 2 times');
+  await expect(page.getByRole('region', { name: 'Lake test' })).toContainText('recorded 2 times');
   expect(errors).toEqual([]);
 });
 
@@ -263,7 +263,7 @@ test('the line of the year opens the statistics: the years, the months of a year
   }, rides);
 
   // The line never adds the ride by bike and the hike.
-  await page.goto('/planner.html#/routes/ridden');
+  await page.goto('/planner.html#/routes/recorded');
   await expect(page.locator('.totals')).toHaveText(new RegExp(`${year} · 80.0\\skm · 1 ride · 12.0\\skm · 1 hike`));
   await page.locator('.totals').click();
   const statistics = page.getByRole('dialog', { name: 'Statistics' });
@@ -290,6 +290,6 @@ test('the line of the year opens the statistics: the years, the months of a year
 
   await statistics.getByRole('radio', { name: 'By bike' }).click();
   await statistics.getByRole('link', { name: /Longest ride/ }).click();
-  await expect(page).toHaveURL(new RegExp(`#/ride/${rides[1].key}$`));
+  await expect(page).toHaveURL(new RegExp(`#/track/${rides[1].key}$`));
   await expect(statistics).toHaveCount(0);
 });

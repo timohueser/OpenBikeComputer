@@ -5,7 +5,8 @@
     import type { RideRecord } from '../../lib/library/records';
     import { byKind, byMonth, byYear, inYear, largest, onFoot, sum, type Measure, type Totals } from '../../lib/library/statistics';
     import type { Trip } from '../../lib/library/trips';
-    import { ridingProfiles } from '../../lib/planner/riding-profiles';
+    import { capital } from '../../lib/format';
+    import { activityWords, ridingProfiles } from '../../lib/planner/riding-profiles';
     import { ROUTES } from '../../lib/routes';
     import { distanceIn, formatCount, formatDistance, formatHeight, formatHours, heightIn, heightUnit } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
@@ -32,6 +33,7 @@
     const both = $derived(rides.some(onFoot) && rides.some(ride => !onFoot(ride)));
     const walks = $derived(foot || !rides.some(ride => !onFoot(ride)));
     const mine = $derived(rides.filter(ride => onFoot(ride) === walks));
+    const words = $derived(activityWords[walks ? 'foot' : 'bike']);
     const years = $derived(byYear(mine, new Date().getFullYear()));
     /** A statistic with rides in one year has no level of years. */
     const only = $derived(years.filter(part => part.totals.count).length === 1 ? years.find(part => part.totals.count)!.year : undefined);
@@ -45,7 +47,7 @@
     const kinds = $derived(byKind(shown));
     const best = $derived(largest(mine, trips, shownYear));
 
-    const labels = $derived<Record<Measure, string>>({ lengthM: 'Distance', climbM: 'Climb', movingS: 'Time', count: walks ? 'Hikes' : 'Rides' });
+    const labels = $derived<Record<Measure, string>>({ lengthM: 'Distance', climbM: 'Climb', movingS: 'Time', count: `${capital(words.one)}s` });
     /** The value of a measure in the units of the rider, for the height of a bar and the number over it. */
     const amount = (key: Measure, of: Totals) =>
         key === 'lengthM' ? distanceIn(of.lengthM) : key === 'climbM' ? heightIn(of.climbM) : key === 'movingS' ? of.movingS / 3600 : of.count;
@@ -106,8 +108,8 @@
             <div class="scope">
                 <h3>{shownYear ?? 'All years'}</h3>
                 {#if both}
-                    <Segmented compact label="By bike or on foot" value={walks ? 'foot' : 'bike'}
-                        options={[{ value: 'bike', label: 'By bike' }, { value: 'foot', label: 'On foot' }]}
+                    <Segmented compact label={`${capital(activityWords.bike.by)} or ${activityWords.foot.by}`} value={walks ? 'foot' : 'bike'}
+                        options={[{ value: 'bike', label: capital(activityWords.bike.by) }, { value: 'foot', label: capital(activityWords.foot.by) }]}
                         onChange={next => { foot = next === 'foot'; [year, active] = [undefined, undefined]; }} />
                 {/if}
             </div>
@@ -144,7 +146,7 @@
                 {#if !walks && order.length > 1}
                     <table>
                         <thead>
-                            <tr><td></td><th scope="col">{settings.units}</th><th scope="col">{heightUnit()} up</th><th scope="col">rides</th></tr>
+                            <tr><td></td><th scope="col">{settings.units}</th><th scope="col">{heightUnit()} up</th><th scope="col">{words.one}s</th></tr>
                         </thead>
                         <tbody>
                             {#each order as bike, index (bike)}
@@ -162,7 +164,7 @@
             </div>
 
             <div class="largest">
-                {#if best.ride}{@render record(walks ? 'Longest hike' : 'Longest ride', formatDistance(best.ride.summary.lengthM), best.ride, close)}{/if}
+                {#if best.ride}{@render record(`Longest ${words.one}`, formatDistance(best.ride.summary.lengthM), best.ride, close)}{/if}
                 {#if best.day}{@render record('Most climb in one day', formatHeight(best.day.climbM), best.day.ride, close)}{/if}
                 {#if best.trip}
                     {@const { trip, rides: own, lengthM, days } = best.trip}

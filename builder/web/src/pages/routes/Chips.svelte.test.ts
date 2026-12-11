@@ -51,19 +51,19 @@ describe('chips', () => {
 
     it('gives the focus back to the key after a choice in its menu', async () => {
         const { now, group } = show({}, ['bike']);
-        group('Bike').querySelector('button')!.click();
+        group('Activity').querySelector('button')!.click();
         flushSync();
         [...document.querySelectorAll<HTMLButtonElement>('.menu button')].find(option => option.textContent === 'Road bike')!.click();
         flushSync();
         await tick();
         expect(now().bike).toBe('road');
-        expect(document.activeElement).toBe(group('Bike').querySelector('button'));
+        expect(document.activeElement).toBe(group('Activity').querySelector('button'));
     });
 
     it('removes a set filter at once with its cross, and its value still opens the menu', async () => {
         const { now, group } = show({ bike: 'road' }, ['bike', 'length']);
-        const [value, cross] = group('Bike').querySelectorAll('button');
-        expect([value.textContent, cross.getAttribute('aria-label')]).toEqual(['Road bike', 'Remove bike']);
+        const [value, cross] = group('Activity').querySelectorAll('button');
+        expect([value.textContent, cross.getAttribute('aria-label')]).toEqual(['Road bike', 'Remove activity']);
         value.click();
         flushSync();
         expect([value.getAttribute('aria-expanded'), document.querySelectorAll('.menu').length]).toEqual(['true', 1]);
@@ -72,14 +72,14 @@ describe('chips', () => {
         flushSync();
         await tick();
         expect(now().bike).toBeUndefined();
-        expect(document.activeElement).toBe(group('Bike').querySelector('button'));
-        expect(document.activeElement!.textContent).toBe('Bike');
-        expect(group('Bike').querySelectorAll('button')).toHaveLength(1);
+        expect(document.activeElement).toBe(group('Activity').querySelector('button'));
+        expect(document.activeElement!.textContent).toBe('Activity');
+        expect(group('Activity').querySelectorAll('button')).toHaveLength(1);
     });
 
     it('closes the menu with Escape and gives the focus back to its key', async () => {
         const { group } = show({}, ['bike']);
-        const key = group('Bike').querySelector('button')!;
+        const key = group('Activity').querySelector('button')!;
         key.click();
         flushSync();
         document.querySelector<HTMLButtonElement>('.menu button')!.focus();
