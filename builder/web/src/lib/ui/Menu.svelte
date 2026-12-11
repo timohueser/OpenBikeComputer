@@ -32,7 +32,7 @@
     /** The menu keeps EDGE_PX from the edges of the window and GAP_PX from its key, which is 2 px down while open. */
     const EDGE_PX = 8, GAP_PX = 6;
     let open = $state(false), root = $state<HTMLElement>(), button = $state<HTMLButtonElement>();
-    const square = $derived(iconOnPhone && (phone ??= new MediaQuery('max-width: 760px')).current);
+    const square = $derived(buttonClass.split(' ').includes('obc-square') || (iconOnPhone && (phone ??= new MediaQuery('max-width: 760px')).current));
 
     function place(menu: HTMLElement) {
         menu.showPopover();
