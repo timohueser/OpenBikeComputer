@@ -168,7 +168,7 @@ def build(fine, eps_r, layout, active=0, copper_s_m=COPPER_S_M, usb=False, pcb=N
                                 "y", float(active == 0), priority=5)]
 
     x_lines, z_lines = [x0], [mb.BACK]
-    if chosen is not None and chosen["link"] == "port" and chosen["flex"] != "off":
+    if chosen is not None and chosen["link"] == "port":
         lx0, ly0, lx1, ly1 = device.LINK
         ports.append(fdtd.AddLumpedPort(2, common.Z0, [lx0, ly0, device.UNDER], [lx1, ly1, mb.BACK], "z", float(active == 1), priority=5))
     elif usb:
@@ -306,6 +306,8 @@ def main():
             raise SystemExit(f"--usb-link {' '.join(wires)}: not a list of flex wires")
     if args.device and (wires is not None) != (args.device["link"] == "port"):
         raise SystemExit("--device brings its own USB board: --usb-link goes with link=port, and only with it")
+    if args.device and args.device["link"] == "port" and "off" in (args.device["usb"], args.device["flex"]):
+        raise SystemExit("link=port is a port at the end of the flex: it needs usb and flex")
     pcb = Board(mb.BOARD_FILE)
     outline = pcb.outline
     layout = LAYOUTS[args.layout](outline)
@@ -326,7 +328,7 @@ def main():
             result["device"] = args.device
     evaluate(result, wires)
     common.save_json(args.out + ".json", result)
-    where = f"in the device: {device.describe(args.device)}" if args.device else "on a plain board of 42.2 x 67.2 mm"
+    where = f"in the device: {device.describe(result['device'])}" if "device" in result else "on a plain board of 42.2 x 67.2 mm"
     common.plot(args.out + ".png", f"Copper GNSS antenna ({args.layout}) {where}",
                 {"without tuning parts": (FREQS, common.db(result["bare_s11"])),
                  "with the best real tuning parts": (FREQS, common.db(result["real_s11"]))},

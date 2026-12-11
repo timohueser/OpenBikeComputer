@@ -58,11 +58,10 @@ OPTIONS = {
     "cable": ("off", ("off", "on")),
     # The long copper antenna's copper over the USB socket: joined to nothing, gone, or tied to
     # the main ground by a strip on the back layer under the trace. Other antennas have none.
-    "patch": ("floating", ("off", "floating", "tied")),
+    "patch": ("floating", ("floating", "off", "tied")),
     "mount": ("none", ("none", "plastic", "metal")),        # the holder on the bike; metal comes with a handlebar
     "hand": ("off", ("off", "on")),
     "fr4": ("mid", ("low", "mid", "high")),                 # the main board's laminate
-    "copper": ("lossless", ("lossless", "real")),           # the antenna copper
 }
 
 # Relative permittivity and loss tangent.
@@ -72,7 +71,6 @@ FR4 = {"low": (4.0, 0.015), "mid": (4.2, 0.02), "high": (4.4, 0.025)}
 LCD_GLASS = (5.5, 0.005)        # display glass, free of alkali
 FILM = (3.0, 0.01)              # polarizers, light guide, sheets, tape, rubber
 HAND = (40.0, 1.0)              # permittivity and conductivity (S/m): skin, muscle and bone together
-COPPER = (5.8e7, 35e-6)         # conductivity (S/m) and thickness (m)
 # The device's metal lies over the board's pours (3) and openings (5), so its cables pass the slots.
 METAL_OVER = 6
 
@@ -163,6 +161,8 @@ def options(text):
         if item == "all":
             continue
         name, value = item.split("=")
+        if name not in OPTIONS:
+            raise SystemExit(f"no device option {name}: {', '.join(OPTIONS)}")
         if value not in OPTIONS[name][1]:
             raise SystemExit(f"{name} is one of {', '.join(OPTIONS[name][1])}, not {value}")
         chosen[name] = value
@@ -203,10 +203,6 @@ def _dielectric(csx, name, eps_tan, f_ref):
     return common.lossy(csx, name, *eps_tan, f_ref)
 
 
-def _overlaps(body, rect):
-    return rect is not None and all(body["min"][a] < rect[a + 2] and body["max"][a] > rect[a] for a in (0, 1))
-
-
 def _boxes(material, boxes, back, front, priority):
     faces = {BACK: back, FRONT: front}
     for x0, y0, z0, x1, y1, z1 in boxes:
@@ -227,22 +223,22 @@ def _flex_outline():
     return np.r_[line + side, (line - side)[::-1]]
 
 
-def _clip(outline, y, above):
-    """The part of an outline above or below the line at `y`."""
+def _clip(outline, at, above, axis=1):
+    """The part of an outline above or below the line at `at` (a y line, or with axis=0 an x line)."""
     out = []
     for a, b in zip(outline, np.roll(outline, -1, axis=0)):
-        if (a[1] >= y) == above:
+        if (a[axis] >= at) == above:
             out.append(a)
-        if (a[1] >= y) != (b[1] >= y):
-            out.append((a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]), y))
+        if (a[axis] >= at) != (b[axis] >= at):
+            out.append(a + (b - a) * (at - a[axis]) / (b[axis] - a[axis]))
     return np.array(out)
 
 
-def add(csx, chosen, f_ref, back, front, clear=None):
+def add(csx, chosen, f_ref, back, front):
     """Puts the device's bodies into a model and returns grid lines (xs, ys, zs) at their faces.
     The lines of every body of the export come back whatever is chosen, so that the variants
-    share one grid; the holder, the handlebar and the hand add theirs only when present. Metal
-    parts that would reach into the rectangle `clear` (x0, y0, x1, y1) of a board are left out."""
+    share one grid; the cable, the larger USB board, the holder, the handlebar and the hand add
+    theirs only when present."""
     bodies = _manifest()
     lines = [[], [], []]
     # The flex's levels: a line just inside the top of the USB board's metal and of the battery's
@@ -303,7 +299,7 @@ def add(csx, chosen, f_ref, back, front, clear=None):
         stl(_dielectric(csx, "tape", FILM, f_ref), ["battery_kapton_tape"], -3)
         _boxes(metal, BATTERY + (BATTERY_LEADS if chosen["battery"] == "leads" else []), back, front, METAL_OVER)
     if chosen["metal"] == "on":
-        stl(metal, [n for n in METAL if not _overlaps(bodies[n], clear)], METAL_OVER)
+        stl(metal, METAL, METAL_OVER)
         for name in SPRINGS:
             (x0, y0, z0), (x1, y1, z1) = bodies[name]["min"], bodies[name]["max"]
             metal.AddCylinder([x0, (y0 + y1) / 2, (z0 + z1) / 2], [x1, (y0 + y1) / 2, (z0 + z1) / 2], (y1 - y0) / 2, priority=METAL_OVER)
@@ -339,9 +335,11 @@ def add(csx, chosen, f_ref, back, front, clear=None):
             csx.AddLumpedElement("usb link", ny="z", caps=True, **COILS).AddBox([x0, y0, z0], [x1, y1, back], priority=METAL_OVER)
         if chosen["battery"] != "off" and chosen["flex"] == "on":
             (px0, py0, _), (px1, py1, _) = bodies["battery_cell_pouch_body"]["min"], bodies["battery_cell_pouch_body"]["max"]
-            (fx0, fy0), (fx1, fy1) = high.min(axis=0), high.max(axis=0)
+            over = high
+            for at, above, axis in ((px0, True, 0), (px1, False, 0), (py0, True, 1), (py1, False, 1)):
+                over = _clip(over, at, above, axis)
             filler = _dielectric(csx, "flex on the battery", (FILM[0] * CELL / ON_BATTERY, FILM[1]), f_ref)
-            filler.AddBox([max(px0, fx0), max(py0, fy0), pouch_top], [min(px1, fx1), min(py1, fy1), on_battery], priority=-1)
+            common.slab(filler, over, pouch_top, on_battery, priority=-1)
     if chosen["mount"] != "none":
         radius, bottom, top = HOLDER
         holder = metal if chosen["mount"] == "metal" else _dielectric(csx, "holder", PLASTIC["mid"], f_ref)

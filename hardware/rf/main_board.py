@@ -9,16 +9,14 @@ whole board.
 
 Each antenna is built like its reference case, so that the two can be compared:
 
-- `--antenna bluetooth`: the printed 2.4 GHz antenna (AE2), fed like `ti_ifa.py` through a
-  port from layer 2 up to its feed leg.
+- `--antenna bluetooth`: the printed 2.4 GHz antenna (AE2) of lossless copper, fed like
+  `ti_ifa.py` through a port from layer 2 up to its feed leg.
 - `--antenna gnss`: the Taoglas GGBLA.125.A (ANT1), built like `taoglas_ggbla125.py`: a port
   at the feed and one across the gap from the feed pad to each end pad; the part and the
   tuning parts are added by calculation. The board's tuning parts have the values of the data
   sheet's corner layout. The copper next to the part is not laid out as on any board the
   part was fitted to, so the GNSS numbers of this model are no forecast. Each is printed with
   how far the solver's balance of power may put it off, and with the figure by the ports.
-- `--antenna gnss-test`: the same part in the data sheet's corner layout, which its stand-in
-  holds for, in the lower right corner along the long edge: a test antenna for the device.
 
 `--device` puts the device around the board: "none" is the bare board on the device's grid,
 "all" the device with the middle of each range, and "name=value,..." changes one item of
@@ -112,15 +110,11 @@ def outer(shape):
     return out
 
 
-def rectangle(x0, y0, x1, y1):
-    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-
-
-def with_device(csx, chosen, f_ref, hull, clear=None):
+def with_device(csx, chosen, f_ref, hull):
     """The grid lines of the board and, with `chosen` options, the device around it."""
     if chosen is None:
         return hull
-    return [h + d for h, d in zip(hull, device.add(csx, chosen, f_ref, BACK, FRONT, clear))]
+    return [h + d for h, d in zip(hull, device.add(csx, chosen, f_ref, BACK, FRONT))]
 
 
 def laminate(chosen):
@@ -132,12 +126,7 @@ def build_bluetooth(pcb, fine, no_ground=(), chosen=None):
     ground, hull = bare_board(csx, pcb, 2.45e9, no_ground, laminate(chosen))
     part = pcb.part("AE2")
     shape = outer(part["copper"][0])
-    if chosen and chosen["copper"] == "real":
-        conductivity, thickness = device.COPPER
-        copper = csx.AddConductingSheet("antenna", conductivity=conductivity, thickness=thickness)
-    else:
-        copper = csx.AddMetal("antenna")
-    common.sheet(copper, shape, FRONT)
+    common.sheet(csx.AddMetal("antenna"), shape, FRONT)
     x0, y0, x1, y1 = bounds(part["pads"]["2"][0])       # the via of the leg to ground
     ground.AddBox([x0, y0, LAYER_2], [x1, y1, FRONT], priority=10)
     x0, y0, x1, y1 = bounds(part["pads"]["1"][0])       # the end of the feed leg
@@ -208,57 +197,6 @@ def build_gnss(pcb, fine, active, no_ground=(), chosen=None):
     return fdtd, ports
 
 
-def build_gnss_test(pcb, fine, active, chosen=None):
-    """The part in the data sheet's corner layout (`taoglas.CORNER`), in the lower right corner
-    along the long edge. No place on our outline holds that layout unchanged, so the board is
-    ours with its ground poured everywhere, widened in that corner to the data sheet's straight
-    edges, 2 mm past the cleared area. Two housing screws would sit on that corner; the device
-    leaves them out. The ports are those of `taoglas.build`, turned; the copper and the ports
-    rank above the cut that clears the area, in the order of `taoglas.build`."""
-    layout = taoglas.CORNER
-    _, edge_y, edge_x, _ = bounds(pcb.outline)
-
-    def at(x, y):
-        # The data sheet's x runs along the edge towards the corner (here -y), its y out of the
-        # board (here +x).
-        return edge_x + y, edge_y + taoglas.CORNER_EDGE - x
-
-    def box(x0, y0, x1, y1):
-        (ax, ay), (bx, by) = at(x0, y0), at(x1, y1)
-        return min(ax, bx), min(ay, by), max(ax, bx), max(ay, by)
-
-    clear_left, clear_right, clear_y = layout["clear"]
-    fdtd, csx = common.new_model(taoglas.F_LO, taoglas.F_HI)
-    corner = box(clear_left - 2, clear_y - 2, taoglas.CORNER_EDGE, 0)
-    ground, hull = bare_board(csx, pcb, 1.4e9, [box(clear_left, clear_y, taoglas.CORNER_EDGE, 0)], laminate(chosen),
-                             plain=[pcb.outline, rectangle(*corner)])
-    feed, end = taoglas.FEED_PAD, taoglas.END_PAD
-    stem_left, stem_right = layout["stem"]
-    pads = csx.AddMetal("pads")
-    for shape in [feed, (stem_left, clear_y + 2 * fine / 3, stem_right, taoglas.PAD_BOTTOM), end,
-                  (-end[2], end[1], -end[0], end[3]), *layout["copper"]]:
-        x0, y0, x1, y1 = box(*shape)
-        pads.AddBox([x0, y0, FRONT], [x1, y1, FRONT], priority=30)
-    x, y, inner, outer_radius = layout["bend"]
-    arc = np.linspace(0, np.pi / 2, 13)
-    common.sheet(pads, [at(x + r * np.sin(a), y + r * np.cos(a)) for r, turn in ((outer_radius, arc), (inner, arc[::-1])) for a in turn], FRONT, 30)
-    links = csx.AddMetal("links")
-    for shape in layout["links"]:
-        x0, y0, x1, y1 = box(*shape)
-        links.AddBox([x0, y0, FRONT], [x1, y1, FRONT], priority=30)
-    ports = [fdtd.AddLumpedPort(1, common.Z0, [*at(stem_left, clear_y), FRONT], [*at(stem_right, clear_y + fine), FRONT],
-                                "x", float(active == 0), priority=25)]
-    for number, side in ((2, 1), (3, -1)):
-        ports.append(fdtd.AddLumpedPort(
-            number, common.Z0, [*at(side * (end[0] + fine / 3), taoglas.GAP_Y[0]), FRONT],
-            [*at(side * (feed[2] - fine / 3), taoglas.GAP_Y[1]), FRONT], "y", float(active == number - 1), priority=25))
-    common.mesh(fdtd, csx, taoglas.F_LO, taoglas.F_HI, pads, fine,
-                fine_lines=([edge_x + v for v in (clear_y, *taoglas.GAP_Y, 0.0)],
-                            [edge_y + taoglas.CORNER_EDGE - v for v in (clear_left, clear_right)], Z_LINES),
-                hull_lines=with_device(csx, chosen, 1.4e9, hull, corner), mid=1.5)
-    return fdtd, ports
-
-
 def part_impedance(kind, value, w, coil_q, cap_q):
     """A coil ("L") or capacitor ("C") with a loss resistance of its reactance over its quality."""
     reactance = w * value if kind == "L" else -1 / (w * value)
@@ -317,8 +255,6 @@ def gnss(pcb, args):
     freqs = np.linspace(taoglas.F_LO, taoglas.F_HI, 161)
     if args.reuse:
         result = common.load_json(args.out + ".json")
-    elif args.antenna == "gnss-test":
-        result = common.run(lambda active: build_gnss_test(pcb, args.fine, active, args.device), 3, freqs, radiated_hz=freqs[20:141:5])
     else:
         result = common.run(lambda active: build_gnss(pcb, args.fine, active, args.no_ground, args.device), 3, freqs,
                             radiated_hz=freqs[20:141:5])
@@ -351,7 +287,7 @@ def bluetooth(pcb, args):
 
 def main():
     args = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    args.add_argument("--antenna", choices=["gnss", "gnss-test", "bluetooth"], required=True)
+    args.add_argument("--antenna", choices=["gnss", "bluetooth"], required=True)
     args.add_argument("--fine", type=float, help="largest cell across the antenna, mm (gnss 0.3, bluetooth 0.2)")
     args.add_argument("--device", type=device.options, metavar="none|all|NAME=VALUE,...",
                       help="put the device around the board: " + "; ".join(
@@ -363,8 +299,8 @@ def main():
     args.add_argument("--reuse", action="store_true", help="gnss: no field run, the board comes from an earlier run's file")
     args.add_argument("--out")
     args = args.parse_args()
-    if args.reuse and (args.antenna == "bluetooth" or args.fine or args.no_ground):
-        raise SystemExit("--reuse reads the gnss board of an earlier run: it takes no --fine and no --no-ground")
+    if args.reuse and (args.antenna == "bluetooth" or args.fine or args.no_ground or args.device):
+        raise SystemExit("--reuse reads the gnss board of an earlier run: it takes no --fine, --no-ground or --device")
     if args.device and args.device["link"] == "port":
         raise SystemExit("link=port is a port of gnss_copper.py; here the link is coils, metal or loose")
     args.fine = args.fine or (0.2 if args.antenna == "bluetooth" else 0.3)

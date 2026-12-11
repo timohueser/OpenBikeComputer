@@ -117,10 +117,7 @@ long layout needs, by plain wires as drawn, not at all, or through a second port
 `--usb-link` tries any wires by calculation. `cable=on` plugs a long USB cable into the socket. The
 flex lies on the battery a tenth of a millimetre over its foil; the grid holds it a cell higher,
 over a filler of the same capacitance. `flex=spaced` holds it there in air, `flex=off` leaves it
-out. `--antenna gnss-test` is the GNSS part in the data sheet's corner layout, which its black box
-holds for, in the lower right corner along the long edge. No place on our outline holds that layout
-unchanged, so that board is widened in the corner, and the two housing screws there are left out.
-Until the export is on `develop`, unpack it from its branch:
+out. Until the export is on `develop`, unpack it from its branch:
 
 ```sh
 git archive origin/hardware/enclosure-export hardware/enclosure/export | tar -x -C target/enclosure
