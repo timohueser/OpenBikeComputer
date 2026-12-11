@@ -9,9 +9,9 @@
     import Failure from "./Failure.svelte";
     import Machine from "./Machine.svelte";
     import Overview from "./Overview.svelte";
+    import Releases from "./Releases.svelte";
     import Runs from "./Runs.svelte";
     import Sources from "./Sources.svelte";
-    import TargetScreen from "./Target.svelte";
 
     const status = new CliQuery<Status>([]);
     const runs = new CliQuery<RunList>(["runs"]);
@@ -84,8 +84,8 @@
         <Runs id={runAt(hash)} {runs} {status} />
     {:else if screen.id === "overview"}
         <Overview {status} />
-    {:else if screen.id === "prod" || screen.id === "local"}
-        {#key screen.id}<TargetScreen name={screen.id} {status} {runs} />{/key}
+    {:else if screen.id === "releases"}
+        <Releases {status} {runs} />
     {:else}
         <Sources {hash} {status} />
     {/if}

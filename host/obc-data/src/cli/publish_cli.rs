@@ -244,11 +244,7 @@ fn review(
         let leaves = regions.leaves(&release.settings.region).unwrap_or_default();
         leaves.iter().filter_map(|leaf| regions.get(leaf)).flat_map(|region| region.countries.clone()).collect()
     };
-    let area_name = |release: &Release| {
-        let region = &release.settings.region;
-        let name = regions(release).and_then(|regions| Some(regions.get(region)?.name.clone()));
-        Some(name.unwrap_or_else(|| region.clone()))
-    };
+    let area_name = |release: &Release| Some(super::overview::area_name(release));
     let (now, then) = (serving.as_ref().map(countries).unwrap_or_default(), countries(&next));
     let mut args: Vec<String> = ["publish", name, "--expect", &review_id].map(String::from).into();
     let layers = layer_moves(serving.as_ref(), &next);

@@ -77,7 +77,7 @@
         {:else}
             <span class="stale">No national LiDAR models yet, so the bake uses Copernicus 30 m. <a href={prepare("terrain")}>Add this area</a></span>
         {/if}
-        <span class="soft">{readers.length ? `Read by ${new Intl.ListFormat("en").format(readers)}.` : "Read by the bike computer maps, the planner map, Trail View and Sun."}</span>
+        <span class="soft">{readers.length ? `Read by ${new Intl.ListFormat("en").format(readers)}.` : "Read by the bike computer maps, the planner map, TrailView and Sun."}</span>
     </div>
 {/if}
 

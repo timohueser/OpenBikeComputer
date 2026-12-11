@@ -2211,22 +2211,6 @@
       ],
       "type": "object"
     },
-    "Made": {
-      "properties": {
-        "machine": {
-          "type": "string"
-        },
-        "time": {
-          "description": "`YYYY-MM-DDTHH:MM:SSZ`.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "machine",
-        "time"
-      ],
-      "type": "object"
-    },
     "Moved": {
       "oneOf": [
         {
@@ -3227,6 +3211,48 @@
       ],
       "type": "object"
     },
+    "ReleaseSummary": {
+      "description": "What a release that a target keeps holds, and who made it when.",
+      "properties": {
+        "area": {
+          "description": "The name of the region; its id when the registry has no such region.",
+          "type": "string"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "parts": {
+          "description": "The parts that it has on, as `--add` names them.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "reads": {
+          "description": "Each source version that its layers read, by source and version.",
+          "items": {
+            "$ref": "#/$defs/SourceRead"
+          },
+          "type": "array"
+        },
+        "region": {
+          "type": "string"
+        },
+        "time": {
+          "description": "When it was made, `YYYY-MM-DDTHH:MM:SSZ`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "region",
+        "area",
+        "parts",
+        "reads",
+        "machine",
+        "time"
+      ],
+      "type": "object"
+    },
     "RequestStatus": {
       "properties": {
         "age_days": {
@@ -4073,6 +4099,29 @@
       ],
       "type": "object"
     },
+    "SourceRead": {
+      "properties": {
+        "layers": {
+          "description": "The layers whose outputs read it, sorted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "source": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "version",
+        "layers"
+      ],
+      "type": "object"
+    },
     "SourceRow": {
       "description": "A source of `data/sources.toml`, what each target reads of it, and its versions in the store.",
       "properties": {
@@ -4805,17 +4854,6 @@
             "null"
           ]
         },
-        "made": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Made"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The machine that made the serving release, and when; `null` while it serves nothing."
-        },
         "next": {
           "description": "The command to run next, or the run to wait for while it holds the lock; `null` when the\ntarget serves its settings as the steps make them now. For an R2 target, the command is the\nreview: its update needs the id that the owner approved.",
           "type": [
@@ -4830,20 +4868,6 @@
           },
           "type": "array"
         },
-        "parts": {
-          "description": "The parts that the serving release has on, as `--add` names them.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "region": {
-          "description": "The region of the serving release.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "release": {
           "anyOf": [
             {
@@ -4855,6 +4879,17 @@
           ],
           "description": "What `release.json` of the target says; `null` while it serves nothing."
         },
+        "rollback": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReleaseSummary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the rollback release holds; `null` while the target has none."
+        },
         "serve": {
           "anyOf": [
             {
@@ -4865,6 +4900,17 @@
             }
           ],
           "description": "Where `obc data serve` serves a dir target, and how each app opens it; `null` for an R2\ntarget."
+        },
+        "serving": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReleaseSummary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the serving release holds; `null` while the target serves nothing."
         },
         "sources": {
           "description": "Each source version that the serving release read.",
@@ -4882,12 +4928,11 @@
         "kind",
         "at",
         "release",
-        "made",
+        "serving",
+        "rollback",
         "serve",
         "lock",
         "lock_error",
-        "region",
-        "parts",
         "area",
         "sources",
         "layers",

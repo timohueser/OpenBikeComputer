@@ -11,8 +11,6 @@ const ANSWERS = {
   '["sources"]': fixture('sources'),
   '["sources","--layer"]': fixture('sources-layers'),
   '["sources","--region","grimsel"]': fixture('sources-region'),
-  '["router","prod"]': fixture('router'),
-  '["deploy"]': fixture('deploy'),
   [JSON.stringify(['source', 'prepare', 'wiki', '--region', 'europe/dach', '--languages', 'en,de', '--dry-run'])]: fixture('prepare-review'),
   [JSON.stringify(['runs', running.id])]: running,
   [JSON.stringify(['runs', failed.id])]: failed,
@@ -23,8 +21,7 @@ const WIKI = '#/sources/wiki/prepare?region=europe/dach';
 const SCREENS = [
   ['#/', 'Country, region or saved area'],
   ['#/overview', 'Select a layer'],
-  ['#/prod', 'Router · serves'],
-  ['#/local', 'Serve local'],
+  ['#/releases', 'Kept for roll back'],
   [`#/bake?plan=${planned.id}`, 'reuses 1 from earlier bakes'],
   ['#/sources', 'Map styles and tools'],
   ['#/sources/geofabrik-extracts', 'Licence and credit'],

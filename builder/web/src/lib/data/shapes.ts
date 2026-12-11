@@ -18,15 +18,13 @@ export interface Target {
     at: string;
     /** `null` while it serves nothing. */
     release: { serving: Role; rollback: Role | null } | null;
-    /** The machine that made the serving release, and when. */
-    made: { machine: string; time: string } | null;
+    /** What the serving release and the rollback hold. */
+    serving: ReleaseSummary | null;
+    rollback: ReleaseSummary | null;
     /** How `obc data serve` gives a dir target to each app; `null` for an R2 target. */
     serve: Listening | null;
     lock: Holder | null;
     lock_error: string | null;
-    region: string | null;
-    /** The parts that the serving release has on, as `--add` names them. */
-    parts: string[];
     /** The area of the serving release as boxes: a box region, and the bounds of Geofabrik areas. */
     area: { name: string; boxes: Bbox[]; missing: string | null } | null;
     /** Each source version that the serving release read; `retrieved` is when a machine first
@@ -52,18 +50,17 @@ export interface Listening {
     links: { app: string; how: string }[];
 }
 
-/** What `obc data router TARGET --json` writes: the answer of the follower of an R2 target for
- *  each release; `reason` is `null` when it serves it. */
-export interface Router {
-    target: string;
-    serving: Answer | null;
-    rollback: Answer | null;
-    next: Role | null;
-}
-
-export interface Answer {
-    release: string;
-    reason: string | null;
+/** What a release that a target keeps holds, and who made it when. `area` is the name of
+ *  `region`. */
+export interface ReleaseSummary {
+    region: string;
+    area: string;
+    /** The parts that it has on, as `--add` names them. */
+    parts: string[];
+    /** Each source version that its layers read. */
+    reads: { source: string; version: string; layers: string[] }[];
+    machine: string;
+    time: string;
 }
 
 /** What a layer bakes without, such as a prepared source that no target lists yet. */
@@ -179,6 +176,30 @@ export interface Build {
     step: string;
     estimate: { wall_ms: number; client_bytes: number } | null;
     built: string | null;
+}
+
+/** What `obc data publish TARGET --dry-run --json` writes: what riders get when the target gets
+ *  the release of this computer. */
+export interface PublishReview {
+    /** Start the publish with `--expect ID`. */
+    id: string;
+    target: string;
+    release: string;
+    /** What the target serves now. */
+    serving: string | null;
+    /** The name of the area of the target now, and of the release. */
+    area: { from: string | null; to: string | null };
+    countries: { gained: string[]; lost: string[] };
+    layers: { layer: string; change: "new" | "changed" | "gone"; format: { from: number; to: number } | null }[];
+    sources: { source: string; from: string[]; to: string[] }[];
+    upload: { keys: number; bytes: number };
+    /** What the target needs and the release lacks: the publish refuses. */
+    refusals: string[];
+    /** Why the services of prod cannot serve the release. */
+    services: string[];
+    after: Review["after"];
+    /** The arguments that start the publish of this review; the page adds `--yes`. */
+    args: string[];
 }
 
 /** What `update --json` writes: the run that it started. */
@@ -366,7 +387,7 @@ export function clock(time: string): string {
 
 /** `YYYY-MM-DDTHH:MM:SSZ` as the local day and time, `12 Oct, 09:31`. */
 export function when(time: string): string {
-    return `${new Date(time).toLocaleDateString([], { day: "numeric", month: "short" })}, ${clock(time)}`;
+    return `${new Date(time).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${clock(time)}`;
 }
 
 /** How long ago `time` was, coarsely: `40 min`, `5 h`, `12 d`. */
@@ -398,63 +419,6 @@ export function title(args: readonly string[]): string {
 /** The target that a run changes: `update`, `publish` and `rollback` name it first. */
 export function changes(args: readonly string[]): string | null {
     return ["update", "publish", "rollback"].includes(args[0]) && args[1] ? args[1] : null;
-}
-
-/** One thing that a prod action needs, checked now, with its fix. */
-export interface Check {
-    name: string;
-    /** Why it fails; null when it passes. */
-    problem: string | null;
-    /** What to do about the problem, and where the commands run. */
-    fix: string | null;
-    commands: string[];
-    /** The arguments of the command that applies the fix, which the page runs after a confirm. */
-    action: string[] | null;
-    /** Whether the action waits for it. */
-    blocks: boolean;
-}
-
-/** What the follower or the tiles Worker runs, and what a deploy of it needs. */
-export interface Running {
-    url: string;
-    commit: string | null;
-    /** Why it cannot serve a release of `obc data`; null when it answers. */
-    reason: string | null;
-    checks: Check[];
-    credential: CredentialState;
-}
-
-/** What `obc data deploy --json` writes. */
-export interface Deployed {
-    /** The commit of this checkout: what a deploy puts in place. */
-    checkout: string;
-    /** What `publish prod` and the delete of its old data need. */
-    publish: Check[];
-    services: Running;
-    tiles: Running;
-}
-
-/** The first check that fails and that the action waits for. */
-export function blocking(checks: Check[]): Check | null {
-    return checks.find((check) => check.problem !== null && check.blocks) ?? null;
-}
-
-/** What `obc data deploy WHAT --dry-run --json` writes. */
-export interface DeployPlan {
-    what: "services" | "tiles";
-    commit: string;
-    text: string;
-    commands: string[];
-    /** The arguments that start it; the page adds `--yes`. */
-    args: string[];
-}
-
-/** What `obc data r2 legacy TARGET --json` writes: the keys of the legacy pipelines that the target
- *  does not use, and the digest that a delete expects. */
-export interface Legacy {
-    target: string;
-    folders: Record<string, { key: string; bytes: number }[]>;
-    digest: string;
 }
 
 /** The prepared source and its region that a note names with `obc data source prepare ID --region R`. */
