@@ -22,7 +22,7 @@ of the planner](obc-data-products.md#planner).
 | `region` | Lowercase region ID, with letters, digits, and hyphens |
 | `name` | Region display name for an applied grid publication |
 | `bounds` | `[west,south,east,north]` in degrees |
-| `areas` | The ground of the release near its area outlines: a list of boxes `[west,south,east,north]` inside `bounds`, in whole µdeg. The route files, far files, facts files and search shards are those of the cells that overlap a box with a positive area |
+| `areas` | The ground of the release near its area outlines: a list of boxes `[west,south,east,north]` inside `bounds`, in whole µdeg. The route files, far files, facts files and search shards are those of the cells that overlap a box with a positive area. The basemap has only the tiles that meet a box |
 | `osm_sha256` | Hash of the common OSM PBF |
 | `routing_package` | SHA-256 of `routing/directory.bin`, the identity of the [route package](route-package.md) |
 | `profiles` | Sorted routing profile IDs |
