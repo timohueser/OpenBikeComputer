@@ -1,6 +1,6 @@
 /** What the list of the Routes page gets from other pages, in memory only. The routes and rides that the rider added from
  * files since the app loaded show on top with the tag "New": a mark goes when the page of its entry opens, and all go with a
- * load. A ride that the rider deleted on its page comes with its Undo to the recorded tab, where the delete leads. */
+ * load. A route or a ride that the rider deleted on its page comes with its Undo to its tab, where the delete leads. */
 import { untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
 import type { Restore } from '../../lib/library/store';
@@ -8,9 +8,9 @@ import { router } from '../../lib/router.svelte';
 
 export const fresh = new SvelteSet<string>();
 
-/** The ride that the rider deleted on its page, with its Undo, for the recorded tab of Routes that the delete leads to.
- * That page takes it, so it lives only as long as the page. */
-export const deleted: { ride?: { key: string; name: string; undo: Restore } } = {};
+/** The route or the ride that the rider deleted on its page, with its Undo, for the tab of Routes that the delete leads
+ * to. That page takes it, so it lives only as long as the page. */
+export const deleted: { entry?: { key: string; name: string; undo: Restore } } = {};
 
 // The page of a route or a ride, and the planner, has the id of its entry in the address.
 $effect.root(() => {

@@ -43,10 +43,10 @@
     let onlyView = $state(false), view = $state.raw<Box>(), selected = $state<string>(), fit = $state(0), adding = $state(false), statistics = $state(false);
     /** The ride groups by ride key, once `groups` ends; until then each ride is its own group. */
     let grouped = $state.raw(new Map<string, string>()), opened = $state<string>();
-    /** The ride that the rider deleted on its page, for the line over the list that puts it back. The next change of the
-     * list or of the view ends the line, and so does leaving the page. */
-    let deleted = $state.raw(handed.ride);
-    handed.ride = undefined;
+    /** The route or the ride that the rider deleted on its page, for the line over the list that puts it back. The next
+     * change of the library or of the tab ends the line, and so does leaving the page. */
+    let deleted = $state.raw(handed.entry);
+    handed.entry = undefined;
     const lineId = $props.id();
 
     /** The view of the address. The page keeps it while the address goes to another page. */
@@ -168,7 +168,7 @@
     const focusList = (row?: HTMLElement | null) => (row ?? document.querySelector<HTMLElement>('.list input[type="search"]')
         ?? document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]'))?.focus();
 
-    /** Puts the deleted ride back. Its row takes the focus from "Undo", which goes with the line. */
+    /** Puts the deleted route or ride back. Its row takes the focus from "Undo", which goes with the line. */
     async function undo({ key, undo }: { key: string; undo: () => Promise<void> }) {
         failure = '';
         try {
@@ -179,8 +179,8 @@
             return;
         }
         await tick();
-        const row = rowOf(key);
-        focusList(row && document.querySelector<HTMLElement>(`.list li[data-id="${CSS.escape(`${row.kind}:${row.id}`)}"] .row`));
+        const line = ridden ? rowOf(key)?.rides[0].id : key;
+        focusList(line ? document.querySelector<HTMLElement>(`.list .row[data-line="${CSS.escape(line)}"]`) : null);
     }
 
     /** A click on a line selects its route, or the row that holds the ride. */

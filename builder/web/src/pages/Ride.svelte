@@ -158,7 +158,7 @@
     /** The delete happens at once. The recorded tab of Routes, where it leads, has the line with its Undo. */
     function remove() {
         return act(async () => {
-            deleted.ride = { key, name: record?.name ?? key, undo: await library.removeRide(key) };
+            deleted.entry = { key, name: record?.name ?? key, undo: await library.removeRide(key) };
             router.replace(RECORDED);
         });
     }

@@ -25,6 +25,7 @@
     import { calculateLine, routingKey, type RoutingLine } from '../lib/planner/routing';
     import { router } from '../lib/router.svelte';
     import { ROUTES } from '../lib/routes';
+    import { deleted } from './routes/fresh.svelte';
     import { deviceState, stateText, waitingWith } from './routes/state';
 
     let { library }: { library: Library; active: boolean } = $props();
@@ -113,10 +114,14 @@
         });
     }
 
-    function remove() {
+    /** A route goes at once: the planned tab of Routes, where the delete leads, has the line with its Undo. A route that
+     * cannot be read goes after the question, with no Undo. */
+    function remove(undoable: boolean) {
         deleting = false;
+        const gone = name;
         return act(async () => {
-            await library.removeRoute(id);
+            const undo = await library.removeRoute(id);
+            if (undoable) deleted.entry = { key: id, name: gone, undo };
             router.replace(ROUTES.routes);
         });
     }
@@ -135,7 +140,7 @@
     ]);
     const more = $derived(plan ? [
         { label: 'Duplicate', run: () => void duplicate() },
-        { label: 'Delete', rule: true, danger: true, run: () => { deleting = true; } },
+        { label: 'Delete', rule: true, danger: true, run: () => void remove(true) },
     ] : []);
 </script>
 
@@ -184,7 +189,7 @@
             <p>“{name}” goes. You cannot undo this.</p>
             <div class="window-buttons">
                 <button type="button" class="obc-key obc-quiet" onclick={() => deleting = false}>Cancel</button>
-                <button type="button" class="obc-key obc-danger" onclick={remove}>Delete</button>
+                <button type="button" class="obc-key obc-danger" onclick={() => remove(false)}>Delete</button>
             </div>
         </Window>
     {/if}
