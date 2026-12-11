@@ -8,7 +8,7 @@
 <script lang="ts">
     import type { Snippet } from 'svelte';
     import Icon from '../../lib/ui/Icon.svelte';
-    import { split, type Figure } from './figure';
+    import { split, type Figure } from '../../lib/ui/figure';
 
     let { name, icon, activity, current, line, onclick, fresh = false, figures, tags = [], date, lead = '', parts, tail, badge, room, picture, children }: {
         name: string;

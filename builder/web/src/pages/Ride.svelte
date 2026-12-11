@@ -5,7 +5,8 @@
     import Window from '../lib/ui/Window.svelte';
     import Detail from '../components/route/Detail.svelte';
     import AddPhotos from '../components/route/AddPhotos.svelte';
-    import Figures, { clockFigure } from '../components/route/Figures.svelte';
+    import Figures from '../lib/ui/Figures.svelte';
+    import { hours } from '../lib/ui/figure';
     import Photos from '../components/route/Photos.svelte';
     import Picture from '../components/route/Picture.svelte';
     import RideLines from '../components/route/RideLines.svelte';
@@ -207,10 +208,10 @@
         <div class="layout">
             <div class="main">
                 <Figures label="Whole ride" figures={[
-                    { label: 'Distance', value: formatDistance(summary.lengthM) },
-                    { label: 'Time moving', value: clockFigure(summary.movingS) },
-                    { label: 'Climb', value: formatHeight(summary.climbM), icon: 'triangle-up' },
-                    { label: 'Speed', value: speed === undefined ? '–' : formatSpeed(speed) },
+                    { label: 'Distance', text: formatDistance(summary.lengthM) },
+                    { label: 'Time moving', text: hours(summary.movingS) },
+                    { label: 'Climb', text: formatHeight(summary.climbM), climb: true },
+                    { label: 'Speed', text: speed === undefined ? '–' : formatSpeed(speed) },
                 ]} />
                 {#if source === null}<p class="note" role="alert">The file of this ride cannot be read.</p>{/if}
                 {#if samples && shares}
@@ -227,7 +228,7 @@
                                     <span>{settings.units} {tenths(climb.from)} to {tenths(climb.to)}</span>
                                     <span><Icon name="triangle-up" size={9} />{formatHeight(climb.ascent)}</span>
                                     <span>{climbGrade(climb)}</span>
-                                    <span>{clockFigure(climb.seconds)}</span>
+                                    <span>{hours(climb.seconds)}</span>
                                     {#if climb.powerW !== undefined}<span>{Math.round(climb.powerW)} W</span>{/if}
                                 </button>
                             </li>

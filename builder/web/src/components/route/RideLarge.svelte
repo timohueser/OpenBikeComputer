@@ -3,7 +3,8 @@
     import Window from '../../lib/ui/Window.svelte';
     import Lanes from '../../lib/ui/Lanes.svelte';
     import { arrive, speed, still } from '../../lib/ui/motion';
-    import Figures from './Figures.svelte';
+    import Figures from '../../lib/ui/Figures.svelte';
+    import type { Figure } from '../../lib/ui/figure';
     import Plot from './Plot.svelte';
     import { distanceTicks, fitTicks } from './ticks';
     import ZoneTimes from './ZoneTimes.svelte';
@@ -31,7 +32,7 @@
         values: (number | undefined)[];
         /** The zones of the line, its sensor for the time in each zone and the numbers under the line: of a stretch of
          * the axis, which can be `part`, else of the whole ride. */
-        of: (stretch: [number, number] | null) => { zones?: Zone[]; times?: Channel; numbers: { label: string; value: string }[] };
+        of: (stretch: [number, number] | null) => { zones?: Zone[]; times?: Channel; numbers: Figure[] };
         /** The unit of the zones, and the limit that they need (`ZoneTimes`). */
         unit?: string;
         missing?: string;

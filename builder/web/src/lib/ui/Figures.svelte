@@ -1,18 +1,12 @@
-<script module lang="ts">
-    import { clock } from '../../lib/planner/editor';
-    import { unitApart } from '../../lib/settings/format';
-
-    /** A time as a figure: the hours on a clock, "1:33 h". */
-    export const clockFigure = (seconds: number) => `${clock(seconds / 3600)}\u00a0h`;
-</script>
-
 <script lang="ts">
-    import Icon from '../../lib/ui/Icon.svelte';
+    import type { Figure } from './figure';
+    import Icon from './Icon.svelte';
+    import { unitApart } from '../settings/format';
 
-    /** A row of figures (`obc-figs`), each a name under its value. A value is a formatted text, such as "18.7 km": its
-     * unit after the last space is small, unless the figure gives its `unit`. `small` figures stand in a row of keys. */
+    /** A row of figures (`obc-figs`), each a name under its value. The unit of a text, such as "18.7 km", is small with
+     * the space before it, unless the figure gives its `unit`. `small` figures stand in a row of keys. */
     let { figures, label, small = false }: {
-        figures: { label: string; value: string; unit?: string; icon?: string }[];
+        figures: (Figure & { unit?: string })[];
         label?: string;
         small?: boolean;
     } = $props();
@@ -20,8 +14,8 @@
 
 <dl class="obc-figs" class:small aria-label={label}>
     {#each figures as figure (figure.label)}
-        {@const [value, unit] = figure.unit === undefined ? unitApart(figure.value) : [figure.value, figure.unit && ` ${figure.unit}`]}
-        <div class="obc-fig"><dt>{figure.label}</dt><dd>{#if figure.icon}<Icon name={figure.icon} />{/if}{value}{#if unit}<small>{unit}</small>{/if}</dd></div>
+        {@const [value, unit] = figure.unit === undefined ? unitApart(figure.text) : [figure.text, figure.unit && ` ${figure.unit}`]}
+        <div class="obc-fig"><dt>{figure.label}</dt><dd>{#if figure.climb || figure.descent}<Icon name={figure.climb ? 'triangle-up' : 'triangle-down'} />{/if}{value}{#if unit}<small>{unit}</small>{/if}</dd></div>
     {/each}
 </dl>
 

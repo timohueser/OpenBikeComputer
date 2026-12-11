@@ -3,7 +3,8 @@
     import Card from '../../lib/ui/Card.svelte';
     import Icon from '../../lib/ui/Icon.svelte';
     import ClimbShape from './ClimbShape.svelte';
-    import Figures, { clockFigure } from './Figures.svelte';
+    import Figures from '../../lib/ui/Figures.svelte';
+    import { hours } from '../../lib/ui/figure';
     import { townName } from '../../lib/planner/point-names';
     import type { RouteSummary } from '../../lib/library/records';
     import { distanceIn, formatAlong, formatDistance, formatHeight, formatPercent } from '../../lib/settings/format';
@@ -96,11 +97,11 @@
     <p class="note">{formatAlong(climb.from * 1000)} to {formatAlong(climb.to * 1000)}</p>
     <div class="numbers">
         <Figures figures={[
-            { label: 'Length', value: formatDistance((climb.to - climb.from) * 1000) },
-            { label: 'Climb', value: formatHeight(climb.ascent), icon: 'triangle-up' },
-            { label: 'Mean grade', value: grade(climb) },
-            { label: `Steepest ${formatDistance(STEEPEST_KM * 1000)}`, value: formatPercent(climb.steepest) },
-            { label: 'Top', value: top === null ? '–' : formatHeight(top) },
+            { label: 'Length', text: formatDistance((climb.to - climb.from) * 1000) },
+            { label: 'Climb', text: formatHeight(climb.ascent), climb: true },
+            { label: 'Mean grade', text: grade(climb) },
+            { label: `Steepest ${formatDistance(STEEPEST_KM * 1000)}`, text: formatPercent(climb.steepest) },
+            { label: 'Top', text: top === null ? '–' : formatHeight(top) },
         ]} />
     </div>
     {#if facts && facts.climbs.length > 1}{@render climbList(facts.climbs)}{/if}
@@ -114,11 +115,11 @@
             {#if lead}<p class="lead-line">{lead}</p>{/if}
             <div class="numbers">
                 <Figures figures={[
-                    { label: 'Length', value: summary ? formatDistance(summary.lengthM) : '–' },
-                    { label: 'Climb', value: summary ? formatHeight(summary.climbM) : '–', icon: 'triangle-up' },
+                    { label: 'Length', text: summary ? formatDistance(summary.lengthM) : '–' },
+                    { label: 'Climb', text: summary ? formatHeight(summary.climbM) : '–', climb: true },
                     ...days ? [] : [
-                        { label: 'Time', value: summary?.seconds ? clockFigure(summary.seconds) : '–' },
-                        { label: 'Highest point', value: summary?.highestM != null ? formatHeight(summary.highestM) : '–' },
+                        { label: 'Time', text: summary?.seconds ? hours(summary.seconds) : '–' },
+                        { label: 'Highest point', text: summary?.highestM != null ? formatHeight(summary.highestM) : '–' },
                     ],
                 ]} />
             </div>

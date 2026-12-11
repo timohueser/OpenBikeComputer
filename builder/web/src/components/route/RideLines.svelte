@@ -3,7 +3,8 @@
     import Lanes from '../../lib/ui/Lanes.svelte';
     import Menu from '../../lib/ui/Menu.svelte';
     import SelectedPart from '../../lib/ui/SelectedPart.svelte';
-    import Figures, { clockFigure } from './Figures.svelte';
+    import Figures from '../../lib/ui/Figures.svelte';
+    import { hours } from '../../lib/ui/figure';
     import Plot from './Plot.svelte';
     import RideLarge from './RideLarge.svelte';
     import { distanceTicks, fitTicks } from './ticks';
@@ -115,14 +116,14 @@
     const partFigures = $derived.by(() => {
         if (!part) return [];
         const tenths = (share: number) => distanceIn(share * axis.lengthM).toFixed(1);
-        const ends = byTime ? { value: `${formatClock(samples[part[0]].timeS)} to ${formatClock(samples[part[1]].timeS)}`, unit: '' }
-            : { value: `${tenths(axis.xs[part[0]])} to ${tenths(axis.xs[part[1]])}`, unit: settings.units };
-        const sensor = (key: 'hr' | 'power') => facts?.channels[key] ? [{ label: series[key].label, value: series[key].format(facts.channels[key].mean) }] : [];
+        const ends = byTime ? { text: `${formatClock(samples[part[0]].timeS)} to ${formatClock(samples[part[1]].timeS)}`, unit: '' }
+            : { text: `${tenths(axis.xs[part[0]])} to ${tenths(axis.xs[part[1]])}`, unit: settings.units };
+        const sensor = (key: 'hr' | 'power') => facts?.channels[key] ? [{ label: series[key].label, text: series[key].format(facts.channels[key].mean) }] : [];
         return [{ label: 'Part', ...ends }, ...facts ? [
-            ...byTime ? [{ label: 'Distance', value: formatDistance(facts.lengthM) }] : [],
-            { label: 'Time moving', value: clockFigure(facts.movingS) },
-            { label: 'Climb', value: formatHeight(facts.climbM), icon: 'triangle-up' },
-            ...facts.speed === undefined ? [] : [{ label: 'Speed', value: formatSpeed(facts.speed) }],
+            ...byTime ? [{ label: 'Distance', text: formatDistance(facts.lengthM) }] : [],
+            { label: 'Time moving', text: hours(facts.movingS) },
+            { label: 'Climb', text: formatHeight(facts.climbM), climb: true },
+            ...facts.speed === undefined ? [] : [{ label: 'Speed', text: formatSpeed(facts.speed) }],
             ...sensor('hr'), ...sensor('power'),
         ] : []];
     });
@@ -194,9 +195,9 @@
         // line. For the speed it is the largest mean over SMOOTH_S, as the scale of its row.
         const found = extent(inside ? values[key].slice(inside[0], inside[1] + 1) : values[key]);
         const text = (value?: number) => value === undefined ? '–' : format(value);
-        const numbers = key === 'elevation' ? [{ label: 'Lowest', value: text(found?.low) }, { label: 'Highest', value: text(found?.high) }]
-            : key === 'speed' ? [{ label: 'Average', value: text(facts ? facts.speed : speed) }, { label: 'Highest', value: text(found?.high) }]
-                : [{ label: 'Average', value: text(sensor?.mean) }, { label: 'Highest', value: text(sensor?.max) }];
+        const numbers = key === 'elevation' ? [{ label: 'Lowest', text: text(found?.low) }, { label: 'Highest', text: text(found?.high) }]
+            : key === 'speed' ? [{ label: 'Average', text: text(facts ? facts.speed : speed) }, { label: 'Highest', text: text(found?.high) }]
+                : [{ label: 'Average', text: text(sensor?.mean) }, { label: 'Highest', text: text(sensor?.max) }];
         // The zones of the line are those of the whole ride, also when the stretch has no value of the sensor. A sensor
         // with no limit keeps its link to the Settings then.
         return { times: limit ? sensor ?? (whole?.zones ? undefined : whole) : undefined, numbers, zones: whole?.zones?.map(({ zone }) => zone) };
