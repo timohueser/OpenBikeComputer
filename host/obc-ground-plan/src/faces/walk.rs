@@ -357,6 +357,8 @@ pub(crate) struct Stroke {
     half: Vec<f64>,
     bx: [f64; 4],
     segs: Vec<[f64; 4]>,
+    /// Segments at each end whose stroke can reach the end line.
+    flat: [usize; 2],
 }
 
 /// The box of points a and b grown by g.
@@ -373,6 +375,24 @@ impl Stroke {
         Stroke::wide(line, line.h.clone())
     }
 
+    /// An interior sample close to an abutment must not round the deck back over the approach.
+    pub(crate) fn deck(line: &WayLine) -> Stroke {
+        let mut stroke = Self::of(line);
+        for end in 0..2 {
+            let mut along = 0.0;
+            for step in 0..stroke.segs.len() {
+                let i = if end == 0 { step } else { stroke.segs.len() - 1 - step };
+                let [a, b] = [stroke.pts[i], stroke.pts[i + 1]];
+                if along > stroke.half[i].max(stroke.half[i + 1]) {
+                    break;
+                }
+                stroke.flat[end] = step + 1;
+                along += libm::hypot(b[0] - a[0], b[1] - a[1]);
+            }
+        }
+        stroke
+    }
+
     /// A line's stroke with `half` its half-width at each point.
     fn wide(line: &WayLine, half: Vec<f64>) -> Stroke {
         let pts: Vec<[f64; 2]> = line.p.iter().map(|p| [f64::from(p[0]), f64::from(p[1])]).collect();
@@ -381,7 +401,7 @@ impl Stroke {
         let bx = segs.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, s| {
             [b[0].min(s[0]), b[1].min(s[1]), b[2].max(s[2]), b[3].max(s[3])]
         });
-        Stroke { pts, half, bx, segs }
+        Stroke { pts, half, bx, segs, flat: [1, 1] }
     }
 
     /// Whether q lies inside by more than `margin` units: within the half-width of a segment's foot that falls
@@ -400,7 +420,11 @@ impl Stroke {
         let (u, v) = ([b[0] - a[0], b[1] - a[1]], [q[0] - a[0], q[1] - a[1]]);
         let l2 = u[0] * u[0] + u[1] * u[1];
         let t = if l2 > 0.0 { (u[0] * v[0] + u[1] * v[1]) / l2 } else { 0.0 };
-        let flat = (i == 0 && t <= 0.0) || (i + 2 == n && t >= 1.0);
+        let behind = |a: usize, b: usize| {
+            let (p, r) = (pts[a], pts[b]);
+            (q[0] - p[0]) * (r[0] - p[0]) + (q[1] - p[1]) * (r[1] - p[1]) <= 0.0
+        };
+        let flat = (i < self.flat[0] && behind(0, 1)) || (n - 2 - i < self.flat[1] && behind(n - 1, n - 2));
         let t = t.clamp(0.0, 1.0);
         let d = libm::hypot(v[0] - t * u[0], v[1] - t * u[1]);
         !flat && d < half[i] + t * (half[i + 1] - half[i]) - margin
@@ -655,9 +679,13 @@ enum Run {
 const STUB_M: f64 = 5.0;
 
 pub(super) fn carries_walks(g: &WayGraph, w: u32) -> bool {
+    walk_stubs(g, w).is_some()
+}
+
+pub(super) fn walk_stubs(g: &WayGraph, w: u32) -> Option<[u32; 2]> {
     let way = &g.ways[w as usize];
     if way.level != Level::Deck || way.family != Family::Road || g.parts[way.part as usize].level != Level::Deck {
-        return false;
+        return None;
     }
     let walks = |a: &crate::graph::Arm, pos: P| {
         let road = &g.ways[a.way as usize];
@@ -670,13 +698,13 @@ pub(super) fn carries_walks(g: &WayGraph, w: u32) -> bool {
             road.samples.contains(&k) && k + 1 < road.samples.end && g.samples[k as usize].walk & 3 == 3
         })
     };
-    let mut ends = [false; 2];
+    let mut ends = [None; 2];
     for joint in &g.joints {
         let Some(k) = joint.arms.iter().position(|a| a.way == w) else { continue };
         let stub = &joint.arms[1 - k];
         let road = &g.ways[stub.way as usize];
         if stub.level != Level::Ground || road.part != way.part || stub.room_m > STUB_M {
-            return false;
+            return None;
         }
         let through = match stub.next {
             Some(PointRef::Joint(i)) => {
@@ -691,11 +719,11 @@ pub(super) fn carries_walks(g: &WayGraph, w: u32) -> bool {
             _ => false,
         };
         if !through {
-            return false;
+            return None;
         }
-        ends[usize::from(joint.arms[k].dir < 0)] = true;
+        ends[usize::from(joint.arms[k].dir < 0)] = Some(stub.way);
     }
-    ends == [true; 2]
+    Some([ends[0]?, ends[1]?])
 }
 
 pub(super) fn bridge_stub(g: &WayGraph, w: u32) -> bool {
@@ -746,7 +774,7 @@ fn deck_points(ctx: &Ctx, input: &CellInput, lines: &[WayLine], bx: [i32; 4]) ->
         .map(|(pos, ways)| DeckPoint {
             pos,
             through: ways.iter().copied().find(|&w| carries_walks(g, w)),
-            strokes: decks.iter().filter(|d| ways.contains(&d.way)).map(Stroke::of).collect(),
+            strokes: decks.iter().filter(|d| ways.contains(&d.way)).map(Stroke::deck).collect(),
         })
         .collect()
 }
@@ -1613,6 +1641,24 @@ mod tests {
         let c = built(&[main, road(&[[-20.0, H + W + half - 0.5], [40.0, H + W + half - 0.5]])]);
         assert!(!c.walks([0.0, H + 0.3]) && !c.walks([0.0, H + W - 0.7]));
         assert!(c.walks([-60.0, H + 0.3]) && c.walks([-60.0, H + W - 0.05]));
+    }
+
+    #[test]
+    fn a_deck_sample_near_the_end_does_not_cut_the_approach_walk() {
+        let deck = line(
+            "road",
+            &[("highway", "residential"), ("bridge", "yes"), ("deck", "1")],
+            &[[0.0, 0.0], [0.2, 0.0], [9.8, 0.0], [10.0, 0.0]],
+        );
+        let rules = Rules::embedded();
+        let input = input_of(cell(), &[deck]);
+        let graph = build(cell(), &input, &rules.sections);
+        let decks = crate::faces::ceiling_lines(&graph, &input, rules, cell());
+        let stroke = super::Stroke::deck(&decks[0]);
+        for (x, inside) in [(-0.2, false), (0.2, true), (9.8, true), (10.2, false)] {
+            let p = cell().local(at([x, H])).unwrap();
+            assert_eq!(stroke.holds([p.x.into(), p.y.into()], 0.0), inside);
+        }
     }
 
     #[test]

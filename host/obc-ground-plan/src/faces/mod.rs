@@ -1555,6 +1555,9 @@ fn candidates<'a>(
         walk::Walk::default()
     };
     cands.extend(walk.cands);
+    if deck {
+        deck::pave_mouths(&ctx, input, &mut cands);
+    }
     for c in &mut cands {
         c.rings = prepare(&c.rings);
     }

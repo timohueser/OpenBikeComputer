@@ -5,7 +5,7 @@
 use super::geom::P;
 use super::{stroke, Cand, Ctx, Owner, Surface, WayLine, SLOPE};
 use crate::frame::GlobalPoint;
-use crate::graph::{level_tags, point, s_at, u_at, Family, Level, PointRef, WayGraph};
+use crate::graph::{level_tags, point, s_at, u_at, Arm, Family, Level, PointRef, WayGraph};
 use crate::sections::Finish;
 use crate::CellInput;
 use i_overlay::core::overlay_rule::OverlayRule;
@@ -16,7 +16,7 @@ pub(super) fn mouths<'a>(
     g: &'a WayGraph,
     input: &'a CellInput,
     rules: &'a super::Rules,
-) -> impl Iterator<Item = (&'a crate::graph::Arm, P, u32, f64)> {
+) -> impl Iterator<Item = (&'a Arm, P, u32, f64)> {
     g.joints.iter().filter_map(move |joint| {
         let deck = joint.arms.iter().find(|a| super::on_deck(g, a.way))?;
         let way = &g.ways[deck.way as usize];
@@ -43,6 +43,48 @@ pub(super) fn mouths<'a>(
         let half = paved + rules.structures.edge_band_m;
         (stub.room_m < half).then_some((deck, joint.pos, id, half))
     })
+}
+
+/// Give the corner crossed by a side street to the deck's carriageway. The ground apron
+/// stops at the deck edge, so a full-width raised slab there would block the turn.
+pub(super) fn pave_mouths(ctx: &Ctx, input: &CellInput, cands: &mut [Cand]) {
+    let g = ctx.graph;
+    for (deck, origin, id, half) in mouths(g, input, ctx.rules) {
+        let surface = |c: &Cand, s| c.label.material == Some(deck.way) && c.label.surface == s;
+        if !cands.iter().any(|c| surface(c, Surface::Sidewalk)) {
+            continue;
+        }
+        let junction = &g.junctions[id as usize];
+        let mut apron = Vec::new();
+        for arm in junction.arms.iter().filter(|a| !a.host && a.level == Level::Ground) {
+            let way = &g.ways[arm.way as usize];
+            if way.family != Family::Road {
+                continue;
+            }
+            let f = &input.features[g.parts[way.part as usize].feature.0 as usize];
+            let width = ctx.rules.sections.way(&f.kind, &f.tags, false).half_m;
+            let mut k = g.sample_near(arm.way, junction.pos);
+            let (mut pts, mut widths) = (Vec::new(), Vec::new());
+            while way.samples.contains(&k) {
+                let s = &g.samples[k as usize];
+                pts.push(s.pos);
+                widths.push(ctx.units(width + s.widen_m, s.pos));
+                let distance = libm::hypot(f64::from(s.pos[0] - origin[0]), f64::from(s.pos[1] - origin[1]));
+                if distance > ctx.units(half + width, origin) {
+                    break;
+                }
+                k = k.wrapping_add_signed(i32::from(arm.dir));
+            }
+            stroke::pieces_along(&pts, &widths, &[], [&[], &[]], [false; 2], false, &mut apron);
+        }
+        let Some(edge) = cands.iter().find(|c| surface(c, Surface::DeckEdge)) else { continue };
+        let paved = stroke::boolean(&apron, &edge.rings, OverlayRule::Intersect, origin);
+        if !paved.is_empty() {
+            if let Some(c) = cands.iter_mut().find(|c| surface(c, Surface::Carriageway)) {
+                c.rings = stroke::boolean(&c.rings, &paved, OverlayRule::Union, origin);
+            }
+        }
+    }
 }
 
 /// Cut only a connected junction's arms where its apron would overlap the deck. A small
@@ -209,6 +251,8 @@ pub struct Storeys {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeckWay {
+    /// Matched ground ways at the ends of a deck carrying sidewalks.
+    pub(crate) walk_stubs: Option<[u32; 2]>,
     /// Its storey over the ground.
     pub storey: i8,
     /// The slab under the deck's top: the tile's `deck` depth, on ladder step 2 down to the class's least.
@@ -284,6 +328,7 @@ impl DeckWay {
         };
         let paved_top = matches!(sec.finish, Some(Finish::Main | Finish::Road | Finish::Oneway));
         DeckWay {
+            walk_stubs: None,
             storey: decks.storey[w as usize],
             depth_m,
             railing: sec.railing || !beam_road || width < rules.structures.railing_width_m,
@@ -344,6 +389,7 @@ mod tests {
     #[test]
     fn a_deck_stands_clear_past_the_band_and_over_an_unknown_terrain() {
         let way = |clear: Vec<[f64; 2]>| DeckWay {
+            walk_stubs: None,
             storey: 1,
             depth_m: 1.0,
             railing: true,

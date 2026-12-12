@@ -951,7 +951,7 @@ pub fn sidewalk_on_decks(plan: &FacePlan, graph: &WayGraph, input: &crate::CellI
     // The decks' strokes as the slabs' deck rule takes them (`walk::Stroke`).
     let strokes: Vec<_> = (super::ceiling_lines(graph, input, rules, plan.cell).iter())
         .filter(|l| l.p.iter().any(|&p| near(p)))
-        .map(super::walk::Stroke::of)
+        .map(super::walk::Stroke::deck)
         .collect();
     let mut out = Vec::new();
     for f in plan.faces.iter().filter(|f| f.surface == Surface::Sidewalk) {
