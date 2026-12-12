@@ -2,9 +2,10 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { decodeFeatures, unitScale, type Feature } from '../stream/features';
-import { features, metresPerUnit, TUNNEL, worldPoint, type Line } from '../terrain/bins';
+import { features, metresPerUnit, portalDepth, TUNNEL, worldPoint, type Line } from '../terrain/bins';
+import { PARAPET_M } from './clearance';
 import { MeshBuilder, rgb, STRUCTURE_VERTEX } from './mesh';
-import { portalBox, tunnels } from './tunnels';
+import { boreHalf, portalBox, roadOpenings, tunnels } from './tunnels';
 
 /** A zoom 13 tile at Engelberg: its footway tunnel steepens inside the boxes of its portals. About 0.2 m per tile unit. */
 const TILE = { level: 13, x: 4287, y: 2887 };
@@ -28,15 +29,21 @@ function expectAroundBore(line: Line) {
 
 describe('the box of a portal', () => {
     it('sets only the facing wing on the edge of a descending ramp within the portal height', () => {
-        const head = (height: number) => features([
+        const head = (height: number, converging = false) => features([
             way('road', { highway: 'motorway', bridge: 'yes' }, [7900, 8000, 8000, 8000], [1000, 1000]),
             way('tunnel', { highway: 'motorway', tunnel: 'yes', parts: 'none free' }, [8000, 8000, 8500, 8000], [1000, 1000]),
-            way('road', { highway: 'motorway_link', bridge: 'yes', width: '6' }, [7900, 7975, 8100, 7935], [height + 1, height - 1]),
+            way('road', { highway: 'motorway_link', bridge: 'yes', width: '6' }, converging ? [7900, 7935, 8100, 7975] : [7900, 7975, 8100, 7935], [height + 1, height - 1]),
         ], TILE).lines.find(l => l.kind === TUNNEL)!;
         const adjacent = head(997);
-        const projected = 45 * unitScale(TILE.level) * metresPerUnit(adjacent.xy[1]) - 3 * Math.hypot(1, 0.2);
+        const projected = 45 * unitScale(TILE.level) * metresPerUnit(adjacent.xy[1]) - (3 + PARAPET_M) * Math.hypot(1, 0.2);
         expect(adjacent.portalRoom![0][1]).toBeCloseTo(projected, 5);
-        expect(adjacent.portalDrop![0]).toEqual([0, 3]);
+        const depth = portalDepth(adjacent.xy[1]);
+        expect(adjacent.portalDrop![0][1]).toBeCloseTo(3 + depth / (100 * unitScale(TILE.level) * metresPerUnit(adjacent.xy[1])), 5);
+        // Where the ramp converges, its far end constrains the wall, even if the wing fits.
+        const narrowing = head(997, true);
+        expect(narrowing.portalRoom![0][1]).toBeCloseTo(projected - depth * 0.2, 5);
+        expect(boreHalf(narrowing)).toBeGreaterThanOrEqual(narrowing.h / 2);
+        expect(portalBox(narrowing, 0, narrowing.z.length - 1)[1]).toBeLessThanOrEqual(narrowing.portalRoom![0][1]);
         expect(head(990).portalRoom).toBeUndefined();
     });
 
@@ -51,6 +58,38 @@ describe('the box of a portal', () => {
         const spacing = Math.abs(adjacent[0].xy[1] - adjacent[1].xy[1]) * metresPerUnit(adjacent[0].xy[1]);
         expect(width(adjacent)).toBeLessThan(spacing);
         expect(width(stacked)).toBeGreaterThan(spacing);
+    });
+
+    it('shares one entrance across overlapping staggered roads without chaining between levels', () => {
+        const mouths = (step: number) => features([0, 1, 2].flatMap(i => {
+            const x = 8000 + i * 26, y = 8000 + i * 38, z = 1000 + i * step;
+            return [
+                way('road', { highway: 'motorway' }, [7900, y, x, y], [z, z]),
+                way('tunnel', { highway: 'motorway', tunnel: 'yes', parts: 'none free' }, [x, y, 8500, y], [z, z]),
+            ];
+        }), TILE).lines.filter(l => l.kind === TUNNEL);
+        const lines = mouths(0.25), heads = roadOpenings(lines);
+        expect(heads.size).toBe(3);
+        expect(lines.map(l => !!heads.get(l)?.[0].head)).toEqual([true, false, false]);
+        expect(heads.get(lines[1])![0].open).toEqual([-1, 1]);
+        expect(heads.get(lines[0])![0].head!.half).toBeGreaterThan(metresPerUnit(lines[0].xy[1]) * 38 * unitScale(TILE.level));
+        expect(roadOpenings(mouths(0.75)).size).toBe(2);
+        expect(roadOpenings(mouths(6)).size).toBe(0);
+    });
+
+    it('contains both edges and stays below both floors through a divergent entrance', () => {
+        const y = 2 ** 29, m = 1 / metresPerUnit(y);
+        const bore = (h: number, x: number, offset: number, turn: number, z: number): Line => ({
+            kind: TUNNEL, h, deck: 5, abut: [true, false], code: 1, profile: 1, parts: 'none free',
+            xy: [x * m, y - offset * m, (x + 100) * m, y - (offset + turn) * m], z: [z, z - 2],
+        });
+        const main = bore(10, 0, 0, 0, 1000), narrow = bore(2, 1, 1, 0, 999.25);
+        const shared = roadOpenings([main, narrow]).get(main)![0].head!;
+        expect(shared.half - Math.abs(shared.shift)).toBeGreaterThanOrEqual(boreHalf(main));
+        expect(shared.floor).toBeLessThan(999.25 - 0.02 * (shared.depth - 1));
+        const a = bore(6, 0, 0, 0, 1000), b = bore(6, 7, 8, 14, 1000);
+        const head = roadOpenings([b, a]).get(a)![0].head!;
+        expect(head.shift + head.half).toBeGreaterThan(8 + 0.14 * (head.depth - 7) + b.h);
     });
 
     it('leaves a footway open only where the measured uncovered collar spans the whole access leg', () => {

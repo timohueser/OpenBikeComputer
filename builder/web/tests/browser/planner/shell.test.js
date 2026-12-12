@@ -47,14 +47,19 @@ test('a focused tab that the narrow top bar cuts scrolls into the bar', async ({
   expect(right(shown)).toBeLessThanOrEqual(right(bar));
 });
 
-test('the credits of the planner map open only at their button', async ({ page }) => {
+test('the planner credits open and close in place even when the text wraps', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await start(page, '/planner.html#/planner');
   const credits = page.locator('.maplibregl-ctrl-attrib');
   const text = credits.locator('.maplibregl-ctrl-attrib-inner');
   await expect(credits).toHaveClass(/maplibregl-compact( |$)/);
   await expect(text).toBeHidden();
-  await credits.getByLabel('Toggle attribution').click();
+  const button = credits.getByLabel('Toggle attribution');
+  await button.hover();
+  await expect(text).toBeHidden();
+  const box = await button.boundingBox();
+  await button.click();
   await expect(text).toBeVisible();
-  await credits.getByLabel('Toggle attribution').click();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(text).toBeHidden();
 });

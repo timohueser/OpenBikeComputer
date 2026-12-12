@@ -1,6 +1,6 @@
 /** The days, the climbs and the waypoints of a plan along its calculated line, as the Route page lists them. */
 import { dayStops, planView, stopKinds, type Day, type RoutePoint, type Trip } from './editor';
-import { coordinateAt, cumulative, nearestProgress, type Coordinate } from './geo';
+import { cumulative, nearestProgress, type Coordinate } from './geo';
 import { profileHeightAt, profileSamples, sampleIndex } from './profile-data';
 import type { RoutingLine } from './routing';
 import { routeSegments } from './search/segments';
@@ -8,9 +8,16 @@ import { routeSegments } from './search/segments';
 /** A waypoint of the route, numbered from 1 in route order, with its kilometres from the start. */
 export interface Waypoint { point: RoutePoint; number: number; km: number }
 
-/** A climb by the rule of the device, in kilometres from the start, with its mean grade in percent, the mean grade of its
- * steepest STEEPEST_KM, and its top. */
-export interface Climb { from: number; to: number; ascent: number; gradient: number; steepest: number; top: Coordinate }
+/** Distances in km from the start. The profile and map use shares of the whole route for both stretches. */
+export interface Climb {
+    from: number; to: number; ascent: number; gradient: number;
+    stretch: [number, number];
+    steepest?: { stretch: [number, number]; gradient: number };
+}
+
+export function selectedClimb(facts: RouteFacts | undefined, part: [number, number] | null) {
+    return part ? facts?.climbs.find(c => c.stretch.every((end, i) => Math.abs(end - part[i]) < 1e-9)) : undefined;
+}
 
 /** The length of the stretch that `Climb.steepest` measures. Chosen: a shorter stretch shows the errors of single heights,
  * such as a bridge in the terrain model. */
@@ -20,7 +27,7 @@ const EPSILON = 5e-4;
 
 export interface RouteFacts {
     /** The days, each with its waypoints. */
-    days: (Day & { stops: Waypoint[] })[];
+    days: (Day & { stops: Waypoint[]; climbs: Climb[] })[];
     climbs: Climb[];
     stops: Waypoint[];
 }
@@ -32,22 +39,28 @@ export function routeFacts(trip: Trip, line: RoutingLine): RouteFacts {
     const view = planView(trip, line);
     const stops = dayStops(trip, line, { from: 0, to: 1 }).map(({ point, km }, i) => ({ point, km, number: i + 1 }));
     const byId = new Map(stops.map(stop => [stop.point.id, stop]));
-    const days = view.days.map(day => ({ ...day, stops: dayStops(trip, line, day).map(({ point }) => byId.get(point.id)!) }));
     const km = cumulative(line.coordinates), samples = profileSamples(line), total = km.at(-1) || 1;
+    const stretch = (a: number, b: number): [number, number] => [Math.max(0, a / total), Math.min(1, b / total)];
     // The heights are linear between the points, so the steepest window starts or ends at a point.
-    const steepest = (from: number, to: number, gradient: number) => {
-        let most = -Infinity;
-        // `routeSegments` rounds the ends of a climb to 1 m.
+    const steepest = (from: number, to: number) => {
+        let best: Climb['steepest'];
         const first = sampleIndex(samples, (from - EPSILON) / total), last = sampleIndex(samples, (to + EPSILON) / total);
         for (const start of km.slice(first, last).flatMap(at => [at, at - STEEPEST_KM])) {
             if (start < from - EPSILON || start + STEEPEST_KM > to + EPSILON) continue;
             const low = profileHeightAt(start / total, samples), high = profileHeightAt((start + STEEPEST_KM) / total, samples);
-            if (low !== null && high !== null) most = Math.max(most, (high - low) / STEEPEST_KM / 10);
+            if (low === null || high === null) continue;
+            const gradient = (high - low) / STEEPEST_KM / 10;
+            if (!best || gradient > best.gradient) best = { gradient, stretch: stretch(start, start + STEEPEST_KM) };
         }
-        return Number.isFinite(most) ? most : gradient;
+        return best;
     };
     const climbs = routeSegments(line).filter(segment => segment.kind === 'climb').map(({ from, to, ascent, gradient }) =>
-        ({ from, to, ascent: ascent!, gradient: gradient!, steepest: steepest(from, to, gradient!), top: coordinateAt(line.coordinates, view.total ? to / view.total : 0) }));
+        ({ from, to, ascent: ascent!, gradient: gradient!, stretch: stretch(from, to), steepest: steepest(from, to) }));
+    // A climb spanning a night belongs to the day it starts, including a start rounded onto the night.
+    const days = view.days.map(day => ({
+        ...day, stops: dayStops(trip, line, day).map(({ point }) => byId.get(point.id)!),
+        climbs: climbs.filter(c => c.from >= day.from * total - EPSILON && c.from < day.to * total - EPSILON),
+    }));
     return { days, climbs, stops };
 }
 

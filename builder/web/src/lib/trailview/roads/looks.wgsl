@@ -445,7 +445,9 @@ fn trail_look(region: u32, su: vec2f, w: WayPixel, slope: f32, altitude: f32) ->
     let room = min(max(w.half - 0.35, 0.05), 0.65);
     let centre = room * 0.45 * (noise(p / 13.0 + 1.0) - 0.5) + 0.08 * (noise(p / 4.0 + 2.0) - 0.5);
     let tread = min(0.23 + 0.16 * noise(p / 5.0 + 3.0) + 0.1 * rocky, w.half - 0.05);
-    let d = frayed(p, tread - abs(w.across - centre), 0.22, w.pw);
+    // At a footbridge, centre the tread and fan it out within the same plant clearance.
+    let landing = min(TREAD_CLEAR_M, w.half - 0.05) - abs(w.across);
+    let d = frayed(p, mix(tread - abs(w.across - centre), landing, w.open), 0.22, w.pw);
     // A trampled margin: grass with soil showing through in clumps, which keep its mean once a pixel spans them.
     let solid = smoothstep(-0.03, 0.05, d);
     let patches = mix(1.0, 0.5 + smoothstep(0.35, 0.65, 0.6 * noise(p / 0.07) + 0.4 * noise(p / 0.2)), seen(0.07, w.pw));

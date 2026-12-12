@@ -66,7 +66,7 @@
         {@render children()}
         {#if plot}
             <p class="readout">
-                {#if hover === null}Hover to follow the route{:else}<span>{distanceIn(hover * total * 1000).toFixed(1)} {settings.units}{height === null ? '' : ` · ${Math.round(heightIn(height))} ${heightUnit()}`}</span>{/if}
+                {#if hover !== null}<span>{distanceIn(hover * total * 1000).toFixed(1)} {settings.units}{height === null ? '' : ` · ${Math.round(heightIn(height))} ${heightUnit()}`}</span>{/if}
             </p>
         {/if}
         {#if shown}
@@ -99,6 +99,7 @@
     .head {
         display: flex;
         align-items: center;
+        flex-wrap: wrap;
         gap: 8px;
     }
     .readout {
@@ -150,14 +151,9 @@
             right: max(12px, env(safe-area-inset-right));
             bottom: calc(max(12px, env(safe-area-inset-bottom)) + 112px);
         }
-        /* The readout takes a line of its own under the keys. */
-        .head {
-            flex-wrap: wrap;
-        }
-        .readout {
-            flex-basis: 100%;
+        .head :global([role="radiogroup"]) {
             order: 1;
-            text-align: left;
+            flex-basis: 100%;
         }
     }
 </style>

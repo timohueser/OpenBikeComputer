@@ -138,11 +138,20 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
   await page.keyboard.press('Escape');
   await expect(part).toHaveCount(0);
   await drag(0.4, 0.6);
+  await page.getByRole('button', { name: 'Zoom to selection' }).click();
+  await expect(lanes.locator('.ticks span').first()).toHaveText('6.1 km');
+  await drag(0.25, 0.75);
+  await expect(part).toContainText(/km\s6\.8 to km\s8\.[34] · 1\.5\skm/);
+  await page.getByRole('button', { name: 'Reset zoom' }).click();
+  await expect(lanes.locator('.selection .handle')).toHaveCount(2);
   await part.getByRole('button', { name: 'Clear' }).click();
   await expect(part).toHaveCount(0);
 
   // The pointer on a climb in the left card lights it in the profile, and the pointer on it in the profile lights its row.
   const climbRow = page.locator('.facts .climb').first();
+  await expect(lanes.locator('.floor').first()).toBeVisible();
+  const pill = lanes.getByRole('button', { name: 'Zoom to climb +200 m · 5.3 %' });
+  await expect(pill).toBeVisible();
   await climbRow.hover();
   await expect(lanes.locator('.floor.lit')).toHaveCount(1);
   await page.mouse.move(0, 0);
@@ -153,14 +162,18 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
 
   // A click on the climb in the profile and a click on it in the left card give the same part.
   await page.mouse.click(elevation.x + elevation.width * 0.1, elevation.y + elevation.height / 2);
-  await expect(page.getByRole('button', { name: 'Climbs', exact: true })).toBeVisible();
-  await expect(page.locator('.facts dl > div').filter({ hasText: 'Steepest' })).toContainText('5 %');
+  await expect(climbRow.locator('button')).toHaveAttribute('aria-pressed', 'true');
+  await expect(lanes.locator('.peak')).toHaveText('Steepest 500 m · 5.3 %');
+  await expect(lanes.locator('.ticks span').nth(1)).toHaveText('3.8 km');
   const climb = await part.locator('.text').textContent();
   expect(climb).toMatch(/^km\s0.0 to km\s3.8 · 3.8\skm · 200\sm up/);
   // The map fits the climb: the pins beyond it leave the map.
   await expect(mapPins.locator('button')).toHaveText(['1']);
-  await page.getByRole('button', { name: 'Climbs', exact: true }).click();
+  await page.getByRole('button', { name: 'Reset zoom' }).click();
   await expect(part).toHaveCount(0);
+  await pill.click();
+  await expect(part.locator('.text')).toHaveText(climb);
+  await page.keyboard.press('Escape');
   await page.locator('.facts .climb button').first().click();
   await expect(part.locator('.text')).toHaveText(climb);
   // While a part is selected, a climb under the pointer does not light up, and a click on it only clears the part.
@@ -189,7 +202,8 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
   // Another day clears the part.
   await page.getByRole('radio', { name: 'Day 2' }).click();
   await expect(part).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Climbs', exact: true })).toHaveCount(0);
+  await expect(climbRow).toHaveCount(0);
+  await expect(lanes.locator('.peak')).toHaveCount(0);
   await page.getByRole('radio', { name: 'Both days' }).click();
 
   // In a low window the page does not scroll as a whole, and the whole Places menu is in view, over the card.
@@ -312,7 +326,6 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
   await page.keyboard.press('Escape');
   await expect(mapPins.locator('.route-pin-label')).toHaveCount(0);
   await expect(popup).toHaveCount(1);
-  await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('button', { name: 'Rename' }).click();
   await page.getByRole('textbox', { name: 'Route name' }).focus();
   await page.keyboard.press('Escape');

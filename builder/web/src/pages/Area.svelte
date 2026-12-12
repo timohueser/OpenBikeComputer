@@ -126,10 +126,10 @@
         <div class="cards">
             <div class="map" class:credits-open={creditsOpen} bind:this={mapBox}>
                 {#if store}<CoverageMap {store} {active} bind:tool pale routes={lines} />{/if}
-                <p class="leaflet-control data-credits" bind:this={dataCredits}>{#each credits as credit, i (i)}{#if i}{' · '}{/if}{#if typeof credit === 'string'}{credit}{:else}<a href={credit.href} target="_blank" rel="noreferrer">{credit.text}</a>{/if}{/each}</p>
+                <p class="leaflet-control data-credits map-credit-text" bind:this={dataCredits}>{#each credits as credit, i (i)}{#if i}{' · '}{/if}{#if typeof credit === 'string'}{credit}{:else}<a href={credit.href} target="_blank" rel="noreferrer">{credit.text}</a>{/if}{/each}</p>
                 <!-- Leaflet has no compact credit: this button shows and hides all credits, as MapLibre's button does. -->
-                <button type="button" class="credits-button" aria-label="Toggle attribution" aria-expanded={creditsOpen} onclick={() => creditsOpen = !creditsOpen}>
-                    <svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M4 10a6 6 0 1 0 12 0 6 6 0 1 0-12 0m5-3a1 1 0 1 0 2 0 1 1 0 1 0-2 0m0 3a1 1 0 1 1 2 0v3a1 1 0 1 1-2 0" /></svg>
+                <button type="button" class="credits-button map-credit-key" aria-label="Toggle attribution" aria-expanded={creditsOpen} onclick={() => creditsOpen = !creditsOpen}>
+                    <Icon name={creditsOpen ? 'close' : 'info'} size={16} />
                 </button>
             </div>
             {#if store}
@@ -251,11 +251,8 @@
     /* The credit of the map has the letters and the colours of the page, and opens beside its button. */
     .map :global(.leaflet-control-attribution), .data-credits {
         margin: 0 40px 10px 0 !important;
-        padding: 2px 8px;
-        border-radius: 12px;
         background: var(--panel) !important;
         color: var(--ink-soft) !important;
-        font: 11px/20px var(--sans);
     }
     .data-credits {
         margin-bottom: 4px !important;
@@ -272,22 +269,6 @@
         z-index: 2;
         right: 10px;
         bottom: 10px;
-        display: grid;
-        place-items: center;
-        width: 24px;
-        height: 24px;
-        padding: 0;
-        border: 0;
-        border-radius: 12px;
-        background: var(--panel);
-        color: var(--ink);
-    }
-    .credits-button svg {
-        width: 24px;
-        height: 24px;
-    }
-    .map :global(.leaflet-control-attribution a), .data-credits a {
-        color: inherit;
     }
     .map :global(.leaflet-attribution-flag) {
         display: none !important;

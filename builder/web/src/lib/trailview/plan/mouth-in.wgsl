@@ -42,7 +42,8 @@ fn corridor_in(in: PieceOut) -> PieceOut {
     var out = in;
     out.word = look_word(look.x, look.y, mouth.place.z) | select(open, 0u, soil_look(look.x));
     out.road = mouth.place.xz;
-    out.along = mouth.place.y;
+    // A soil trail uses this channel for the bridge flare, never longitudinal metres.
+    out.along = select(mouth.place.y, 0.0, look.x == LOOK_TRAIL);
     return out;
 }
 

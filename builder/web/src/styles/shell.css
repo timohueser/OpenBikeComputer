@@ -146,3 +146,62 @@ summary:focus-visible {
     align-self: flex-start;
     margin-left: calc(var(--callout-tip, 50%) - 6px);
 }
+
+/* The same disclosure on MapLibre, Leaflet and pictures of the map. */
+.maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact {
+    min-height: 28px;
+    padding: 0;
+    background: none;
+}
+.maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact-show {
+    padding-right: 46px;
+    padding-left: 0;
+}
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib-button {
+    top: auto;
+    bottom: 0;
+}
+.maplibregl-map .maplibregl-ctrl-top-left .maplibregl-ctrl-attrib.maplibregl-compact-show {
+    padding-right: 0;
+    padding-left: 36px;
+}
+.map-credit-key, .maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button {
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--key);
+    color: var(--ink);
+    cursor: pointer;
+}
+.maplibregl-ctrl-attrib-button svg { width: 16px; height: 16px; }
+.maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact:not([open]) .maplibregl-ctrl-attrib-button {
+    position: static;
+}
+.map-credit-key:hover, .maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button:hover {
+    background: var(--key-over);
+}
+.map-credit-key:focus-visible, .maplibregl-map .maplibregl-ctrl-attrib-button:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+}
+.map-credit-text, .maplibregl-map .maplibregl-ctrl-attrib-inner, .leaflet-container .leaflet-control-attribution {
+    box-sizing: border-box;
+    max-width: 420px;
+    padding: 5px 10px;
+    border: 1.5px solid var(--ink);
+    border-radius: var(--radius-frame);
+    background: var(--panel);
+    color: var(--ink-soft);
+    font: 12px/1.4 var(--sans);
+    overflow-wrap: anywhere;
+}
+.map-credit-text a, .maplibregl-map .maplibregl-ctrl-attrib a, .leaflet-container .leaflet-control-attribution a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}

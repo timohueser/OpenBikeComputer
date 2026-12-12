@@ -40,13 +40,12 @@ test('the route page shows a stored route, renames, sends, opens in the planner,
   for (const [label, value] of [['Length', '22.2 km'], ['Climb', '400 m'], ['Time moving', '1:07 h'], ['Highest point', '700 m']]) {
     await expect(facts.locator('dl > div').filter({ hasText: label })).toContainText(value);
   }
-  await expect(facts.locator('.climb')).toContainText('km 0 · 11.1 km · 400 m up');
-  await expect(facts.locator('.climb .grade')).toHaveText('4 %');
+  await expect(facts.locator('.climb strong span')).toHaveText(['+400 m', '11.1 km', '3.6 % avg']);
+  await expect(facts.locator('.climb small span')).toHaveText(['km 0.0', 'Steepest 500 m · 3.6 %']);
   await expect(facts.locator('.stop')).toContainText('Viewpoint');
   await expect(facts.locator('.stop')).toContainText('km 11');
   await expect(facts).not.toContainText('Changed since the last save');
 
-  await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('button', { name: 'Rename' }).click();
   await page.getByRole('textbox', { name: 'Route name' }).fill('Lake loop');
   await page.keyboard.press('Enter');

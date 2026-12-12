@@ -27,11 +27,9 @@
     const lon = $derived(Math.round(view.lon * 100) / 100), lat = $derived(Math.round(view.lat * 100) / 100);
     const day = $derived(new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }));
     const span = $derived(daylight([lon, lat], date, TIME_ZONE));
-    /** Below this width of the screen the card takes its short words: the month of the day, the daylight in one span. */
+    /** Below this width of the screen the card takes its short words: the month of the day. */
     const NARROW_PX = 375;
     let innerWidth = $state(1440);
-    const sun = $derived(!span ? 'No sunrise' : span[0] === 0 && span[1] === 1440 ? 'Sun all day'
-        : innerWidth < NARROW_PX ? `Daylight ${clock(span[0])}–${clock(span[1])}` : `Sunrise ${clock(span[0])} · Sunset ${clock(span[1])}`);
     // The track is night before sunrise and after sunset, day between, with 30 minutes of twilight at each edge.
     const track = $derived.by(() => {
         if (!span) return 'var(--water)';
@@ -108,7 +106,6 @@
                 <label class="head" for="trailview-time"><span>Time</span><strong>{clock(draft)}</strong></label>
                 <input id="trailview-time" type="range" min="0" max="1435" step="5" bind:value={draft} aria-valuetext={clock(draft)} style:--track={track}
                     oninput={() => sendTime.set(clock(draft))} onchange={sendTime.flush} />
-                <div class="scale"><span>00:00</span><span>{sun}</span><span>24:00</span></div>
             </section>
             <section class="weather" aria-label="Weather">
                 <h3>Weather</h3>
@@ -207,15 +204,6 @@
     input:focus-visible {
         outline: 2px solid var(--ink);
         outline-offset: 2px;
-    }
-    .scale {
-        display: flex;
-        justify-content: space-between;
-        gap: 8px;
-        margin: 0;
-        color: var(--ink-soft);
-        font: 12px var(--mono);
-        font-variant-numeric: tabular-nums;
     }
     @media (max-width: 760px) {
         .card {

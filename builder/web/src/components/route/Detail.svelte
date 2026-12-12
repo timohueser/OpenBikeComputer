@@ -18,7 +18,7 @@
         name: string;
         /** The label of the name field, such as "Route name". */
         nameLabel?: string;
-        /** Gets a new name that differs from `name`, at most 120 characters. With it, the menu "More" starts with Rename. */
+        /** Gets a new name that differs from `name`, at most 120 characters. */
         onrename?: (name: string) => void;
         /** The items of the menu "More", the first key at the end of the head. */
         more?: ComponentProps<typeof Menu>['items'];
@@ -38,7 +38,6 @@
     } = $props();
 
     let renaming = $state(false), input = $state<HTMLInputElement>();
-    const items = $derived([...onrename ? [{ label: 'Rename', run: () => void startRename() }] : [], ...more]);
 
     // A new record ends a rename; a page shows its message while the next record loads.
     $effect(() => { void [name, message]; renaming = false; });
@@ -77,14 +76,17 @@
                     {:else}
                         {@render mark?.()}
                         <h1>{name}</h1>
+                        {#if onrename}
+                            <button type="button" class="obc-key obc-quiet obc-small obc-square" aria-label="Rename" title="Rename" onclick={startRename}><Icon name="pencil" size={16} /></button>
+                        {/if}
                     {/if}
                     {@render tags?.()}
                 </div>
                 {#if meta}<p class="meta">{@render meta()}</p>{/if}
             </div>
-            {#if items.length || buttons}
+            {#if more.length || buttons}
                 <nav class="keys" aria-label="Actions">
-                    {#if items.length}<Menu label="More" icon="more" buttonClass="obc-key obc-square" {items} />{/if}
+                    {#if more.length}<Menu label="More" icon="more" buttonClass="obc-key obc-square" items={more} />{/if}
                     {@render buttons?.()}
                 </nav>
             {/if}

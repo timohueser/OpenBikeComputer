@@ -447,7 +447,7 @@
 <!-- The map takes this box as a control, after its own credit. The credits of the terrain and `credits` open with the
      credit of the map, at its button. -->
 <div class="maplibregl-ctrl more-credits" bind:this={moreCredits}>
-    <p>{#each more as credit, i (i)}{#if i}{' | '}{/if}{#if credit.includes('<a ')}{@html credit}{:else}<CreditText text={credit} />{/if}{/each}</p>
+    <p class="map-credit-text">{#each more as credit, i (i)}{#if i}{' · '}{/if}{#if credit.includes('<a ')}{@html credit}{:else}<CreditText text={credit} />{/if}{/each}</p>
 </div>
 
 <style>
@@ -514,17 +514,6 @@
     :global(:root[data-theme="dark"]) .routes-map :global(.maplibregl-ctrl-group .maplibregl-ctrl-icon) {
         filter: invert(1);
     }
-    /* The credit in the letters and the colours of the page, as on the map of a route. */
-    .routes-map :global(.maplibregl-ctrl-attrib), .more-credits {
-        border-radius: 12px;
-        background: var(--panel);
-        color: var(--ink-soft);
-        font: 11px/20px var(--sans);
-    }
-    .routes-map :global(.maplibregl-ctrl-attrib a), .more-credits :global(a) {
-        color: inherit;
-        text-decoration: none;
-    }
     /* The other credits open and close with the credit of the map, under it. */
     .more-credits {
         clear: both;
@@ -533,7 +522,6 @@
     .more-credits p {
         display: none;
         margin: 0;
-        padding: 4px 10px;
     }
     :global(.maplibregl-compact-show) + .more-credits p {
         display: block;
@@ -570,14 +558,5 @@
         overflow: hidden;
         text-overflow: ellipsis;
         font-weight: 700;
-    }
-    :global(:root[data-theme="dark"]) .routes-map :global(.maplibregl-ctrl-attrib-button) {
-        filter: invert(1);
-    }
-    /* The button of the credit is light in both themes: `--rust` is dark on it in both. */
-    .routes-map :global(.maplibregl-ctrl-attrib-button:focus-visible) {
-        outline: 2px solid var(--rust);
-        outline-offset: -2px;
-        box-shadow: none;
     }
 </style>

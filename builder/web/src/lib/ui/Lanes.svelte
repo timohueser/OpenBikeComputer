@@ -92,8 +92,7 @@
         if (!onpart || x < 0 || x > 1 || event.button || (event.target as Element).closest('button, a, [data-panel]')) return;
         // A press on a handle keeps the end farther from it: a part narrower than two handles moves at either end.
         const width = layer!.getBoundingClientRect().width, zone = event.pointerType === 'touch' ? TOUCH_HANDLE_PX : HANDLE_PX;
-        const anchor = part && Math.min(Math.abs(x - part[0]), Math.abs(x - part[1])) * width <= zone
-            ? farther(part, x) : x;
+        const anchor = part && part.some(end => end > 0 && end < 1 && Math.abs(x - end) * width <= zone) ? farther(part, x) : x;
         down = { x, anchor, px, row, moved: false, before: part };
         (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
     }

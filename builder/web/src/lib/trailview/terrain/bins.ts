@@ -7,6 +7,7 @@ import { addPlan, curveOf, PATH_SAG, planPart, ROAD_SAG, type Curve, type Plan }
 import CLASS_RULES from '../../../../../../data/trailview/roads.json' with { type: 'json' };
 import WATERWAY_RULES from '../../../../../../data/trailview/waterways.json' with { type: 'json' };
 import PLAN_RULES from '../../../../../../data/trailview/plan.json' with { type: 'json' };
+import { PARAPET_M, ROAD_PORTAL } from '../structures/clearance';
 import { approaches } from './approaches';
 import { along, BUILT_M, builtNear, gridOf, LEFT, near, RIGHT, townOf, type Grid, type Town } from './town';
 
@@ -30,6 +31,7 @@ export const INSIDE = 1 << 30;
 export const ROAD = 1, PATH = 2, EDGE = 3, LAKE = 4, JUNCTION = 5, RIVER = 6, STREAM = 7, BRIDGE = 8, TUNNEL = 9, RAIL = 10, PAD = 11, AREA = 12, SEA = 13, CORNER = 14;
 /** Road flags: the round caps of the core and the cone at the start and the end. */
 const CORE_A = 2, CORE_B = 4, CONE_A = 8, CONE_B = 16;
+const PORTAL_A = 32, PORTAL_B = 64;
 /** No stamp reaches further than the feature tiles' buffer, so a primitive goes to each cell within it. */
 const REACH_M = 40;
 /** The levels whose pages get the feature mask: they bin every road, also one that their level cannot show. */
@@ -678,6 +680,9 @@ export const headWays = (way: string) => {
     return Array.from({ length: v.length / 2 }, (_, w) => `${v[2 * w] / 16},${v[2 * w + 1] / 16}`);
 };
 
+/** On level 17 the slope over a bore ends within PORTAL_CELLS plus a diagonal of mesh cells. */
+export const portalDepth = (y: number) => (RULES.PORTAL_CELLS + Math.SQRT2) * RULES.MESH_TEXELS * 32 * metresPerUnit(y) + 1;
+
 /** Mouths of open bores, with their unit direction into the hill. */
 export function tunnelMouths(lines: Line[], take: (line: Line) => boolean) {
     return lines.filter(line => line.kind === TUNNEL && line.abut && take(line)).flatMap(line => [0, 1].filter(end => line.abut![end]).map(end => {
@@ -730,27 +735,41 @@ function abutments(lines: Line[], list: Feature[]): void {
         if (a.line === b.line || Math.abs(a.z - b.z) >= BORE_M || a.ux * b.ux + a.uy * b.uy < 0.9) continue;
         const unit = metresPerUnit(a.y), x = (b.x - a.x) * unit, y = (b.y - a.y) * unit, cross = x * a.uy - y * a.ux;
         const width = a.line.h + b.line.h;
-        if (Math.abs(x * a.ux + y * a.uy) > Math.min(a.line.h, b.line.h) || Math.abs(cross) < width / 2 || Math.abs(cross) > width + 2 * BORE_M) continue;
-        reserve(a, cross, Math.abs(cross) * a.line.h / width);
+        if (Math.abs(cross) < width / 2 || Math.abs(cross) > width + 2 * BORE_M) continue;
+        const along = x * a.ux + y * a.uy, room = Math.abs(cross) * a.line.h / width;
+        if (Math.abs(along) <= Math.min(a.line.h, b.line.h)) reserve(a, cross, room);
+        // Where a staggered opening runs beside the next portal, trim only that portal's
+        // facing wing. Its full carriageway and the thickness of its wall still fit.
+        else if (along < 0 && along >= -2 * portalDepth(a.y) && Math.abs(a.z - b.z) <= 1) {
+            reserve(a, cross, Math.max(room, a.line.h + ROAD_PORTAL.margin + ROAD_PORTAL.wall));
+        }
     }
-    // At a split before a portal a neighbouring ramp can pass through its wing. Measure
-    // the deck's whole projected width at the facade, excluding the approach itself.
+    // Reserve the whole corridor beside the portal, including the ramp's parapet. The nearest
+    // edge of a straight segment is at one of the two ends of its overlap with the box.
     if (!mouths.length) return;
     for (const { kind, xy, z, h, code } of lines) {
         if (kind !== BRIDGE || code >= RAIL_CODE) continue;
-        for (const a of mouths) for (let i = 1; i < z.length; i++) {
-            const x = xy[2 * i - 2] - a.x, y = xy[2 * i - 1] - a.y;
-            const dx = xy[2 * i] - a.x - x, dy = xy[2 * i + 1] - a.y - y;
-            const along = dx * a.ux + dy * a.uy;
-            if (!along) continue;
-            const u = -(x * a.ux + y * a.uy) / along;
-            if (u < 0 || u > 1) continue;
-            const drop = a.z - z[i - 1] - u * (z[i] - z[i - 1]);
-            if (Math.abs(drop) >= BORE_M) continue;
-            const cosine = Math.abs(along) / Math.hypot(dx, dy);
-            const cross = ((x + u * dx) * a.uy - (y + u * dy) * a.ux) * metresPerUnit(a.y);
-            const space = Math.abs(cross) - h / cosine;
-            if (cosine > 0.8 && space >= a.line.h / 2 && space < a.line.h + BORE_M) reserve(a, cross, space, drop);
+        for (const a of mouths) {
+            const unit = metresPerUnit(a.y), depth = portalDepth(a.y);
+            for (let i = 1; i < z.length; i++) {
+                const x = (xy[2 * i - 2] - a.x) * unit, y = (xy[2 * i - 1] - a.y) * unit;
+                const dx = (xy[2 * i] - a.x) * unit - x, dy = (xy[2 * i + 1] - a.y) * unit - y;
+                const start = x * a.ux + y * a.uy, along = dx * a.ux + dy * a.uy;
+                if (Math.max(start, start + along) < 0 || Math.min(start, start + along) > depth || !along) continue;
+                const cosine = Math.abs(along) / Math.hypot(dx, dy);
+                if (cosine <= 0.8) continue;
+                const edge = (s: number) => {
+                    const u = Math.max(0, Math.min(1, (s - start) / along));
+                    const cross = (x + u * dx) * a.uy - (y + u * dy) * a.ux;
+                    return { cross, drop: a.z - z[i - 1] - u * (z[i] - z[i - 1]) };
+                };
+                const first = edge(0), last = edge(depth);
+                const space = Math.min(Math.abs(first.cross), Math.abs(last.cross)) - (h + PARAPET_M) / cosine;
+                // A deck through the axis is the approach, or a crossing on a different level.
+                if (first.cross * last.cross <= 0 || space < a.line.h / 2 || space >= a.line.h + BORE_M) continue;
+                if (Math.min(first.drop, last.drop) >= BORE_M || Math.max(first.drop, last.drop) <= -BORE_M) continue;
+                reserve(a, first.cross, space, Math.max(first.drop, last.drop));
+            }
         }
     }
 }
@@ -1317,6 +1336,8 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
         const stream = line.kind === STREAM;
         if ((stream && (!areas || !shapes.areas.length)) || ((!stamps || way) && node.level < NEAR)) continue;
         const reach = reachOf(line, node.level), n = line.z.length, end = (v: number) => v === 0 || v === n - 1;
+        // Only a fallback road portal has a full-width sill. Measured parts fit the existing hill.
+        const portals = node.level >= 17 && line.kind === TUNNEL && line.deck === BORE_M && !parts?.built.has(line) && line.abut;
         // A bridge's or a tunnel's metres from its start at each vertex: it rests on its abutments, or runs on the ground into its portal, a few mesh cells from an end that meets the ground.
         const along = [0];
         for (let v = 1; v < n; v++) along.push(along[v - 1] + Math.hypot(line.xy[2 * v] - line.xy[2 * v - 2], line.xy[2 * v + 1] - line.xy[2 * v - 1]) * metresPerUnit(line.xy[2 * v + 1]));
@@ -1339,7 +1360,8 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
             }
             const [mx, my] = mitre(line, v), [nx, ny] = mitre(line, v + 1);
             const dead = (w: number) => end(w) && !(PAVED_CODES.includes(line.code) ? runsOnOf : joinsOf)(lines).has(`${line.xy[2 * w]},${line.xy[2 * w + 1]}`);
-            const flags = line.kind === BRIDGE || line.kind === TUNNEL ? 0 : (dead(v) ? CORE_A : 0) | (dead(v + 1) ? CORE_B : 0) | (end(v) ? CONE_A : 0) | (end(v + 1) ? CONE_B : 0);
+            const flags = portals ? (v === 0 && portals[0] ? PORTAL_A : 0) | (v === n - 2 && portals[1] ? PORTAL_B : 0)
+                : line.kind === BRIDGE || line.kind === TUNNEL ? 0 : (dead(v) ? CORE_A : 0) | (dead(v + 1) ? CORE_B : 0) | (end(v) ? CONE_A : 0) | (end(v + 1) ? CONE_B : 0);
             // The deck, the bore or the roof in decimetres; the top bit marks a gallery whose hill is on its right.
             const deck = Math.min(line.gallery ? 127 : 255, Math.round(10 * (line.deck ?? 0))) | (line.gallery === -1 ? 128 : 0);
             // A bridge's or a tunnel's metres from its ends where they meet the ground, a gallery's from its ends, a track's sleepers; else a road's tilts.
