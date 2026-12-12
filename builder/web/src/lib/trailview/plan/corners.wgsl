@@ -63,6 +63,9 @@ const LOOK_WALL_SIDE: u32 = 268435456u;
 const LOOK_BRIDGE_SIDE: u32 = 536870912u;
 const SIDE_SHIFT: u32 = 28u;
 const DECK_SHIFT: u32 = 29u;
+// CF_NO_LEFT_LINE and CF_NO_RIGHT_LINE of roads/looks.wgsl at FLAGS_SHIFT of piece.wgsl.
+const OPEN_LEFT: u32 = 8u << 11u;
+const OPEN_RIGHT: u32 = 16u << 11u;
 const S_CORNER_FILL: u32 = 5u;
 const S_PLATFORM: u32 = 8u;
 // A face without a frame has no edge in its look: this far across a way this wide on each side, as a junction's faces in section.ts.
@@ -270,16 +273,13 @@ fn sidewalk_look(q: vec2i, label: u32, line: u32, wall: u32, mpu: f32) -> vec2u 
 // platform are one surface without edges. A water face is water. Every other face is ground.
 fn corner_look(q: vec2i, label: u32, mpu: f32) -> vec2u {
     let ground = vec2u(MAT_GROUND, 0u);
-    // A culvert's zone is ground, though its material is its way's line.
-    if (label != M_NONE && (mw(m_label(params.block, label)) & 0xffu) == S_ZONE) {
-        return ground;
-    }
-    if (!may_pave(label)) {
-        return ground;
-    }
     let lw = m_label(params.block, label);
     let w0 = mw(lw);
     let surface_code = w0 & 0xffu;
+    // A culvert's zone is ground, though its material is its way's line.
+    if (surface_code == S_ZONE) {
+        return ground;
+    }
     let shoulder = surface_code == S_SHOULDER;
     let line = mw(lw + 2u);
     let lines = params.block + mw(params.block + 6u);
@@ -315,6 +315,7 @@ fn corner_look(q: vec2i, label: u32, mpu: f32) -> vec2u {
     }
     let jr = m_junction(params.block, label);
     var f: vec3f;
+    var open = 0u;
     if (jr == M_NONE) {
         f = line_frame(q, label, mpu);
     } else {
@@ -324,6 +325,17 @@ fn corner_look(q: vec2i, label: u32, mpu: f32) -> vec2u {
         f = arm.place;
         if (f.x != M_FAR && (finish & M_MARKED) != 0u && countOneBits(arms) == 2u) {
             f = marked_junction(jr, arms, lines, arm);
+            // A three-arm deck has no ground mask to open its guest side. The arms are
+            // sorted by angle, so the guest after the forward arm is on its positive side.
+            if (params.offsets != 0u && (mw(jr + 2u) & 255u) == 3u) {
+                let guest = firstTrailingBit(~arms);
+                let prev = m_arm(jr, (guest + 2u) % 3u);
+                let next = m_arm(jr, (guest + 1u) % 3u);
+                let span = mw(prev + 1u);
+                if ((mw(prev) & 65535u) == (mw(next) & 65535u)) {
+                    open = select(OPEN_RIGHT, OPEN_LEFT, (span & 65535u) < (span >> 16u));
+                }
+            }
         }
     }
     if (f.x == M_FAR) {
@@ -331,7 +343,7 @@ fn corner_look(q: vec2i, label: u32, mpu: f32) -> vec2u {
     }
     // Inside a carriageway its pixels keep the frame within the half-width (piece.wgsl), so the look draws no
     // verge there; between the corners the frame stays linear, so its lines stay straight.
-    let inside = select(PIECE_INSIDE, 0u, soil || shoulder);
+    let inside = select(PIECE_INSIDE | open, 0u, soil || shoulder);
     // A bed counts its sleepers along, wrapped below place_word's clamp: its look paints them where the near ones stand.
     let sleepers = f.y / SLEEPER_M - 16384.0 * floor(f.y / (16384.0 * SLEEPER_M));
     return vec2u(look_word(mat, drawn, f.z) | inside | wall, place_word(f.x, select(f.y, sleepers, surface_code == S_RAILBED)));
@@ -365,7 +377,8 @@ fn corners(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) gr
     var taps = array(vec2i(0), vec2i(step, 0), vec2i(-step, 0), vec2i(0, -step), vec2i(0, step));
     let cell = vec2i(i32(M_CELL));
     var h = NONE;
-    if (makes && (tap == 0u || (!terrain_only && may_pave(label))) && (!terrain_only || label == M_NONE)) {
+    let pave = makes && !terrain_only && may_pave(label);
+    if (makes && (tap == 0u || pave) && (!terrain_only || label == M_NONE)) {
         h = height_of(clamp(q + taps[tap], vec2i(0), cell), label, params.offsets != 0u);
     }
     corner_heights[lane] = h;
@@ -381,7 +394,7 @@ fn corners(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) gr
         return;
     }
     var look = vec2u(MAT_GROUND, 0u);
-    if (makes) {
+    if (pave) {
         look = corner_look(q, label, mpu);
     }
     // A terrain vertex, or a corner of a ground face: ground, with its nearest way for the ground terms; a shoulder takes

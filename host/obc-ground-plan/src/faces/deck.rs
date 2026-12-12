@@ -198,6 +198,11 @@ impl Decks {
 /// A continuous sidewalk replaces the paved shoulder, starting at the same kerb as on the approach.
 /// The parapet band is always outside the walking surface.
 pub(super) fn deck_bands(line: &mut WayLine, ctx: &Ctx) {
+    // A footbridge joins other decks at actual joints and junctions. Its surface has
+    // no earth bank to blend toward a parallel road or railway.
+    if line.sec.path {
+        line.sec.return_grade = 0.0;
+    }
     let walks = super::walk::carries_walks(ctx.graph, line.way);
     for i in 0..line.p.len() {
         let units = |m| ctx.units(m, line.p[i]);
@@ -389,6 +394,32 @@ pub(crate) fn clearance(g: &WayGraph, input: &CellInput, rules: &super::Rules, w
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "storeys")]
+    #[test]
+    fn a_footbridge_stays_level_beside_a_higher_rail_bridge() {
+        use crate::faces::{
+            heights, records,
+            tests::{cell, input_of, line},
+            Rules,
+        };
+        let deck = [("bridge", "yes"), ("deck", "0.5")];
+        let span = |y| [[-30.0, y], [30.0, y]];
+        let path = line("path", &[deck[0], deck[1], ("highway", "path")], &span(0.0));
+        let mut rail = line("railway", &[deck[0], deck[1], ("railway", "rail")], &span(4.0));
+        rail.z.fill(501.0);
+        let input = input_of(cell(), &[path, rail]);
+        let rules = Rules::embedded();
+        let graph = crate::graph::build_levelled(cell(), &input, &rules.sections, rules.structures.edge_band_m);
+        let mut words = records::near(&graph, &input, rules, cell(), 0, true).1.words;
+        let decks = records::storeys(&graph, &input, rules, cell(), &mut words);
+        let faces = &decks.plans[0].faces;
+        let path = faces.iter().position(|f| f.surface == Surface::Carriageway).unwrap();
+        let label = crate::mesh::face_labels(faces, &words)[path].unwrap();
+        let mid = crate::frame::CELL_UNITS as f64 / 2.0;
+        let h = heights::height_at(&words, [mid; 2], Some(label), 490.0);
+        assert!((h.h - 500.0).abs() < 0.001, "{}", h.h);
+    }
 
     #[test]
     fn a_deck_stands_clear_past_the_band_and_over_an_unknown_terrain() {

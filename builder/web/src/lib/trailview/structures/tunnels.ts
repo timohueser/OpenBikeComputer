@@ -7,7 +7,7 @@
 // no collar), a dark face that always draws closes the bore, as a part's closed end has, so the eye inside
 // sees no sky past it.
 import { LIFT_M, metresPerUnit, PATH, RAIL_CODE, RULES, TUNNEL, tunnelMouths, type Line } from '../terrain/bins';
-import { BORE, curveStops, LAMP, MeshBuilder, PAINT, paintOf, posts, rgb, station, VOID, type Corner, type Station } from './mesh';
+import { BORE, curveStops, INSIDE, LAMP, MeshBuilder, PAINT, paintOf, posts, rgb, station, VOID, type Corner, type Station } from './mesh';
 import type { Owns } from './node';
 
 /** A portal of a road and of a path: the bore's margin past the road and the facade's wings past the opening. */
@@ -34,7 +34,8 @@ const ARCH = 8;
 const FACADE = rgb('#a5a299'), BOX = rgb('#8f8c84'), DARK = rgb('#0a0a0b', VOID), SHUT = rgb('#0a0a0b');
 const ROCK_FACADE = rgb('#77716a'), ROCK_BOX = rgb('#6a655e');
 const TILES = rgb('#dcdad3', BORE), ARCH_LINING = rgb('#7f7e7a', BORE), WALK = rgb('#a3a19b', BORE), LIGHT = rgb('#fff3d6', LAMP);
-const ROCK = rgb('#6f6a62', BORE), ROCK_FLOOR = rgb('#7d7262', BORE), LINING = rgb('#8a877f', BORE);
+const ROCK = rgb('#6f6a62', BORE | INSIDE), ROCK_FLOOR = rgb('#7d7262', BORE), LINING = rgb('#8a877f', BORE);
+const PASSAGE = rgb('#726f67', BORE | INSIDE);
 
 /** The half-width of a tunnel's bore, to its walls. */
 export function boreHalf(line: Line): number {
@@ -140,7 +141,7 @@ export function tunnels(b: MeshBuilder, lines: Line[], owns: Owns, keep: (line: 
         const n = line.z.length, road = line.deck! > 3, size = road ? ROAD_PORTAL : PATH_PORTAL;
         const stops = curveStops(line);
         if (line.ramp) {
-            if (owns(stops[0].x, stops[0].y)) ramp(b, stops, boreHalf(line), true);
+            if (owns(stops[0].x, stops[0].y)) ramp(b, stops, boreHalf(line), WALL_M, true);
             continue;
         }
         for (let k = 0; k + 1 < stops.length; k++) if (owns(stops[k].x, stops[k].y)) bore(b, stops[k], stops[k + 1], line, boreHalf(line), road, stops[k + 1].along - stops[k].along);
@@ -174,14 +175,17 @@ function approach(b: MeshBuilder, lines: Line[], line: Line, from: number): void
             if (m > 20 || path.z[w] - path.z[w - step] < d * 0.1) break;
             stops.push(station(path, w));
         }
-        if (stops.at(-1)!.z - stops[0].z > line.deck!) ramp(b, stops, Math.max(path.h, boreHalf(line)), false);
+        if (stops.at(-1)!.z - stops[0].z <= line.deck!) continue;
+        const head = station(line, from), direction = from === 0 ? -step : step;
+        stops[0] = { ...head, ax: head.ax * direction, ay: head.ay * direction };
+        ramp(b, stops, Math.max(path.h, boreHalf(line)), line.deck!, false);
     }
 }
 
 /** Retaining walls meet the pavement flush at the high end. Surface paths already have a floor. */
-function ramp(b: MeshBuilder, stops: Station[], half: number, floor: boolean): void {
+function ramp(b: MeshBuilder, stops: Station[], half: number, rise: number, floor: boolean): void {
     const top = Math.max(stops[0].z, stops.at(-1)!.z);
-    const height = (s: Station) => Math.min(Math.max(0, top - s.z) + 0.08, floor ? WALL_M : 2);
+    const height = (s: Station) => Math.min(Math.max(0, top - s.z) + 0.08, rise);
     for (let k = 1; k < stops.length; k++) {
         const s = stops[k - 1], t = stops[k];
         if (floor) b.strip(s, t, [half, LIFT_M], [-half, LIFT_M], ROCK_FLOOR, [0, 1]);
@@ -217,6 +221,7 @@ function portal(b: MeshBuilder, line: Line, from: number, to: number, size: type
     const front = at(0), face = at(FACADE_M), inside = at(VOID_M), back = at(boxDepth(line.xy[2 * from + 1]));
     const half = boreHalf(line) + pair.widen, height = line.deck!, top = height + WALL_M;
     const room = line.portalRoom?.[from ? 1 : 0];
+    const foot = (side: number) => -SINK_M - Math.max(0, line.portalDrop?.[from ? 1 : 0][side > 0 ? 1 : 0] ?? 0);
     const wing = (side: number) => side * Math.max(half + WALL_M, Math.min(half + size.wings, room?.[side > 0 ? 1 : 0] ?? Infinity));
     const facade = road ? FACADE : ROCK_FACADE, body = road ? BOX : ROCK_BOX, arch = outline(half, height);
     // Out of the tunnel, east, north and up.
@@ -226,15 +231,15 @@ function portal(b: MeshBuilder, line: Line, from: number, to: number, size: type
     quad(front, [[-half, -SINK_M], [half, -SINK_M], [half, LIFT_M], [-half, LIFT_M]], body, away);
     // The facade, out and in: the wings beside the opening and the wall over the arch; then its top and its ends.
     for (const [st, dir] of [[front, away], [face, [-away[0], -away[1], 0]]] as [Station, [number, number, number]][]) {
-        for (const side of [1, -1]) quad(st, [[side * half, -SINK_M], [wing(side), -SINK_M], [wing(side), top], [side * half, top]], facade, dir);
+        for (const side of [1, -1]) quad(st, [[side * half, foot(side)], [wing(side), foot(side)], [wing(side), top], [side * half, top]], facade, dir);
         for (let k = 0; k < ARCH; k++) quad(st, [arch[k], arch[k + 1], [arch[k + 1][0], top], [arch[k][0], top]], facade, dir);
     }
     b.strip(front, face, [wing(-1), top], [wing(1), top], facade, [0, 1]);
-    for (const side of [1, -1]) b.strip(front, face, [wing(side), top], [wing(side), -SINK_M], facade, [side, 0]);
+    for (const side of [1, -1]) b.strip(front, face, [wing(side), top], [wing(side), foot(side)], facade, [side, 0]);
     fan(b, inside, half, height, DARK, away);
     // The box of the bore behind the facade: its walls and its roof. The bore runs on through it.
     const outer = half + WALL_M;
-    for (const side of [1, -1]) b.strip(face, back, [side * outer, -SINK_M], [side * outer, top], body, [side, 0]);
+    for (const side of [1, -1]) b.strip(face, back, [side * outer, foot(side)], [side * outer, top], body, [side, 0]);
     b.strip(face, back, [-outer, top], [outer, top], body, [0, 1]);
 }
 
@@ -248,6 +253,10 @@ function bore(b: MeshBuilder, s: Station, t: Station, line: Line, half: number, 
             b.strip(s, t, [side * h, LIFT_M], [side * h, KERB_M], WALK, [-side, 0]);
             b.strip(s, t, [side * h, KERB_M], [side * half, KERB_M], WALK, [0, 1]);
         }
+    } else if (line.code < RAIL_CODE) {
+        // The unlit floor uses the same panel joints as a measured passage.
+        const floor = (p: Station, x: number) => b.at(p, [x, LIFT_M], PASSAGE, x + half, 2 * half);
+        b.quad([floor(s, half), floor(s, -half), floor(t, -half), floor(t, half)], b.outward(s, t, [0, 1]));
     } else {
         b.strip(s, t, [half, LIFT_M], [-half, LIFT_M], ROCK_FLOOR, [0, 1]);
     }

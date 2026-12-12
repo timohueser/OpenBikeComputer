@@ -350,7 +350,8 @@ fn piece_look(in: PieceOut, su: vec2f, d: mat2x3f) -> PieceLook {
     // draws its edge only where the frame's edge is the paved outline's, which the far look draws too (the paint).
     var open = 0.0;
     let inside = in.road.y - abs(in.road.x);
-    if (PIECE && inside < EDGE_LOOK_M) {
+    // The paint mask only describes ground roads. A crossing underneath cannot open a deck edge.
+    if (PIECE && (in.word & STOREY_TOP) == 0u && inside < EDGE_LOOK_M) {
         open = smoothstep(OPEN_FROM_M, OPEN_TO_M, -paved_edge(su, u32(ceil(lod(su)))) - inside);
     }
     let way = WayPixel(p, across, in.road.y, in.along, pw, cw, aw, open);

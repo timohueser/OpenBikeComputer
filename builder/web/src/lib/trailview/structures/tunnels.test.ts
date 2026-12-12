@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { decodeFeatures, type Feature } from '../stream/features';
+import { decodeFeatures, unitScale, type Feature } from '../stream/features';
 import { features, metresPerUnit, TUNNEL, worldPoint, type Line } from '../terrain/bins';
 import { MeshBuilder, rgb, STRUCTURE_VERTEX } from './mesh';
 import { portalBox, tunnels } from './tunnels';
@@ -27,6 +27,19 @@ function expectAroundBore(line: Line) {
 }
 
 describe('the box of a portal', () => {
+    it('sets only the facing wing on the edge of a descending ramp within the portal height', () => {
+        const head = (height: number) => features([
+            way('road', { highway: 'motorway', bridge: 'yes' }, [7900, 8000, 8000, 8000], [1000, 1000]),
+            way('tunnel', { highway: 'motorway', tunnel: 'yes', parts: 'none free' }, [8000, 8000, 8500, 8000], [1000, 1000]),
+            way('road', { highway: 'motorway_link', bridge: 'yes', width: '6' }, [7900, 7975, 8100, 7935], [height + 1, height - 1]),
+        ], TILE).lines.find(l => l.kind === TUNNEL)!;
+        const adjacent = head(997);
+        const projected = 45 * unitScale(TILE.level) * metresPerUnit(adjacent.xy[1]) - 3 * Math.hypot(1, 0.2);
+        expect(adjacent.portalRoom![0][1]).toBeCloseTo(projected, 5);
+        expect(adjacent.portalDrop![0]).toEqual([0, 3]);
+        expect(head(990).portalRoom).toBeUndefined();
+    });
+
     it('fits parallel portals between neighbouring bores on the same level', () => {
         const road = (y: number, z: number) => [
             way('road', { highway: 'motorway' }, [7900, y, 8000, y], [z, z]),
