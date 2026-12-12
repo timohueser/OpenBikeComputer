@@ -39,7 +39,7 @@
     import { apply, changes, EXAMPLES, ignored, often, phraseTable, type Choice } from './explore/phrases';
     import { effectiveQuery, resetSlot, slotSet, slotWords, type SlotId } from './explore/slots';
     import Wishes from './explore/Wishes.svelte';
-    import { addMarkerLayers, MARKER_LAYERS, mapData, markerClick, markerTip, myLocation, startAt } from './explore/search-map';
+    import { addMarkerLayers, MARKER_LAYERS, mapData, markerChoice, myLocation, startAt } from './explore/search-map';
     import type { MapOverlay } from './routes/RoutesMap.svelte';
     import { hikeFigures, hikeGrade, hikes, LENGTH_TOP_M, SORT_WORDS, suggestionText } from './explore/words';
     import { bikeOf, signedHref } from './explore/signed-page';
@@ -448,11 +448,10 @@
     const pick = $derived(searching && picking
         ? { text: 'Choose your start', cancel: () => picking = false, onpick: (at: [number, number]) => { picking = false; setQuery({ start: startAt(at), pin: undefined }); } }
         : undefined);
-    /** The markers of the search: the row under the pointer, else the open row, shows its places. A new query or new loaded
-     * routes give a new value, so the map asks for new tips. */
+    /** The markers of the search: the row under the pointer, else the open row, shows its places. */
     const overlay = $derived.by<MapOverlay | undefined>(() => {
         if (!searching) return undefined;
-        const [now, files, rows, open] = [dayQuery, loaded, found, opened];
+        const [now, place, rows, open] = [dayQuery, placeById, found, opened];
         const cards = previewsById;
         const rowOf = (id: string) => cards.get(id) ?? rows.find(row => String(row.record.id) === id);
         return {
@@ -463,8 +462,14 @@
                 const text = [hikeGrade(row), ...hikeFigures(row).map(f => f.text + (f.climb ? ' ↑' : f.descent ? ' ↓' : ''))].filter(Boolean).join(' · ');
                 return { title: signedOf(row.record).name, text };
             },
-            data: hovered => mapData(rows, now, (hovered === undefined ? undefined : rowOf(hovered)) ?? open, id => catalog.place(id), [...cards.values()]),
-            add: addMarkerLayers, hit: MARKER_LAYERS, tip: id => markerTip(id, now, files), onclick: id => setQuery(markerClick(id, now, id => catalog.place(id))),
+            data: hovered => mapData(rows, now, (hovered === undefined ? undefined : rowOf(hovered)) ?? open, place, [...cards.values()]),
+            add: addMarkerLayers, hit: MARKER_LAYERS,
+            choice: id => {
+                const choice = markerChoice(id, now, place);
+                if (!choice) return;
+                const { change, ...details } = choice;
+                return { ...details, apply: () => setQuery(change) };
+            },
         };
     });
 

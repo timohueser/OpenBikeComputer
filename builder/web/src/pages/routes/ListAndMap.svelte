@@ -251,7 +251,7 @@
         gap: 16px;
         min-height: 0;
     }
-    @media (min-width: 1000px) {
+    @media (min-width: 1000px) and (height > 480px) {
         .cards.wide {
             grid-template-columns: min(56%, 850px) minmax(0, 1fr);
         }

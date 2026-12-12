@@ -81,9 +81,8 @@ test('the Explore page searches the day hikes of the map view, plans one and com
   const card = page.getByRole('region', { name: 'Westweg 2' });
   await expect(card).toContainText('There and back, 2.5 km each way');
   await expect(card.getByRole('link', { name: 'Westweg 2' })).toHaveAttribute('href', '#/signed/9-267-177/202');
-  // The card with its long text leaves a part of the map free, and the map moves the route there. The page writes the
-  // view into its address and its history entry at the same time.
-  await expect.poll(() => viewOf(page)).not.toEqual(wide);
+  // Inspecting a route leaves the search area in the address and history intact.
+  expect(viewOf(page)).toEqual(wide);
   const kept = await page.evaluate(() => history.state.explore);
   expect(kept.query).toBe('shapes=back,liftDown,liftUp');
 
@@ -110,11 +109,10 @@ test('the Explore page searches the day hikes of the map view, plans one and com
   await page.keyboard.press('Escape');
   await expect(card).toHaveCount(0);
 
-  // Explore searches hikes only: the bike kinds are greyed out.
-  await openSlot(page, 'hike');
-  await page.locator('#search-panel').getByRole('button', { name: /^Kind/ }).click();
-  await expect(page.getByRole('radio', { name: 'Hiking' })).toBeChecked();
-  await expect(page.getByRole('radio', { name: 'Mountain bike' })).toBeDisabled();
+  const activity = page.getByRole('radiogroup', { name: 'Activity' });
+  await expect(activity.getByRole('radio', { name: 'Hiking' })).toBeChecked();
+  await expect(activity.getByRole('radio', { name: 'Cycling' })).toBeEnabled();
+  await expect(activity.getByRole('radio', { name: 'MTB' })).toBeEnabled();
 
   // The cross empties the search, and "Undo" brings it back.
   await page.getByRole('button', { name: 'Clear the search' }).click();
@@ -138,7 +136,7 @@ test('the text field sends each typed phrase to its slot, takes one suggestion w
   await field.fill('loop with a summit, sunny');
   await expect(page.locator('.mirror .m-value')).toHaveText(['loop', 'summit']);
   // The first line of the list names the slot of each marked phrase.
-  await expect(page.locator('.reading .to')).toHaveText([/^Hike\s*Loop$/, /^On the way\s*Summit$/]);
+  await expect(page.locator('.reading .to')).toHaveText([/^Route\s*Loop$/, /^On the way\s*Summit$/]);
   // Enter never takes a place of the server: each marked phrase goes to its slot, and the unknown word stays.
   await expect(page.getByRole('option', { name: /^Freiburg/ })).toBeVisible();
   await field.press('Enter');
@@ -150,7 +148,7 @@ test('the text field sends each typed phrase to its slot, takes one suggestion w
 
   // Tab takes one suggestion for the words in progress, and the other words stay.
   await field.fill('sunny 2');
-  await expect(page.getByRole('option').first()).toHaveText(/Under 2\skm\s*Hike/);
+  await expect(page.getByRole('option').first()).toHaveText(/Under 2\skm\s*Route/);
   await field.press('Tab');
   await expect(slotText(page, 'hike')).toHaveText(/^Loop · Under 2\skm$/);
   await expect(field).toHaveValue('sunny ');
@@ -259,7 +257,7 @@ test('with a start point, a view of more than 12 cells searches the cells in rea
   await stub(page);
   // The whole area of the test build. At Freiburg the drive is at most 40 km; the stage is 2 km away and has no car park.
   await page.goto('/planner.html#/explore?start=7.85,47.99&car=1&drive=45&view=7.45,47.5,10.5,49.85');
-  await expect(slotText(page, 'from')).toHaveText('Start point · By car, up to 40 km');
+  await expect(slotText(page, 'from')).toHaveText('Car ≤ 40 km');
   await expect(rowsOf(page)).toHaveText([/Schlossberg loop/]);
   expect(errors).toEqual([]);
 });
@@ -272,19 +270,18 @@ test('the map asks for the hikes that pass a place, pins a car park as the only 
   await expect(rows).toHaveCount(2);
   await expect(page.locator('.routes-map')).toHaveAttribute('data-loaded', 'true');
 
-  // A selected row moves the map only to show its route over the card: it pans or zooms out, never in, so the list keeps
-  // its rows. Whether the card covers the loop depends on the height of its text, so the test asks only for that rule.
+  // Inspecting a route keeps the search area and the rows, even when the map frames the line above the card.
   await expect(page).toHaveURL(/view=/);
   await page.waitForTimeout(500);
-  const shown = viewOf(page), span = ([west, south, east, north]) => [east - west, north - south];
+  const shown = viewOf(page);
   await rows.filter({ hasText: 'Schlossberg loop' }).click();
   await expect(page.getByRole('region', { name: 'Schlossberg loop' })).toBeVisible();
   await page.waitForTimeout(500);
-  span(viewOf(page)).forEach((size, i) => expect(size).toBeGreaterThanOrEqual(span(shown)[i] - 1e-4));
+  expect(viewOf(page)).toEqual(shown);
   await expect(rows).toHaveCount(2);
   await page.getByRole('button', { name: 'Close' }).click();
 
-  // A summit shows on the map while Summit is a wish; a click on it asks for the hikes that pass it.
+  // A marker can be inspected and dismissed without committing to a place or changing the search.
   await openSlot(page, 'way');
   await page.locator('.wish', { hasText: 'Summit' }).getByRole('button', { name: 'Summit' }).click();
   await page.locator('.wish', { hasText: 'Summit' }).getByRole('button', { name: 'Must' }).click();
@@ -294,40 +291,49 @@ test('the map asks for the hikes that pass a place, pins a car park as the only 
   await expect(async () => {
     await page.mouse.move(summit.x, summit.y + 1);
     await page.mouse.move(summit.x, summit.y);
-    await expect(page.locator('.tip')).toHaveText(/^Schlossberg 460\sm\s*1 hike passes here\s*Click: only hikes that pass here$/, { timeout: 500 });
+    await expect(page.locator('.tip')).toHaveText(/^Schlossberg 460\sm$/, { timeout: 500 });
   }).toPass();
+  const choice = page.getByRole('dialog'), beforePlace = page.url();
   await page.mouse.click(summit.x, summit.y);
+  await expect(choice).toContainText('Schlossberg');
+  await expect(page).toHaveURL(beforePlace);
+  await page.keyboard.press('Escape');
+  await expect(choice).toHaveCount(0);
+  await expect(rows).toHaveCount(2);
+  await page.mouse.click(summit.x, summit.y);
+  await choice.getByRole('button', { name: 'Only routes that pass here' }).click();
   await expect(rows).toHaveText([/Schlossberg loop/]);
   await expect(slotText(page, 'way')).toHaveText('Summit if possible · Passes Schlossberg');
   await expect(page).toHaveURL(/must=via:n1&/);
-  // The tip after the click says what the next click does.
-  await expect(async () => {
-    await page.mouse.move(summit.x, summit.y + 1);
-    await page.mouse.move(summit.x, summit.y);
-    await expect(page.locator('.tip')).toHaveText(/1 hike passes here\s*Click: show all hikes again$/, { timeout: 500 });
-  }).toPass();
   await page.mouse.click(summit.x, summit.y);
+  await choice.getByRole('button', { name: 'Remove place filter' }).click();
   await expect(rows).toHaveCount(2);
 
-  // The car park that the loop names is a marker; a click pins it as the only start, and Unpin gives the others back.
   const park = await pointOf(page, 7.85, 47.989);
   await page.mouse.click(park.x, park.y);
+  await expect(choice).toContainText('car park');
+  await expect(page).not.toHaveURL(/pin=/);
+  await choice.getByRole('button', { name: 'Start here' }).click();
   await expect(rows).toHaveText([/Schlossberg loop/]);
   await expect(page).toHaveURL(/pin=w2&/);
   await openSlot(page, 'from');
   await expect(page.getByText('Pinned on the map')).toBeVisible();
   // The map fits the walk and the last walk around the pin: 4 km on each side.
-  await expect.poll(() => { const [west, south, east, north] = viewOf(page); return west < 7.85 && 7.85 < east && Math.abs(south - 47.953) < 0.005 && Math.abs(north - 48.025) < 0.005; }).toBe(true);
+  await expect.poll(() => {
+    const [west, south, east, north] = viewOf(page);
+    const spanKm = Math.min((east - west) * Math.cos(47.989 * Math.PI / 180), north - south) * 111;
+    return Math.abs((west + east) / 2 - 7.85) < 0.001 && Math.abs((south + north) / 2 - 47.989) < 0.001 && Math.abs(spanKm - 8) < 0.1;
+  }).toBe(true);
   await page.getByRole('button', { name: 'Unpin' }).click();
   await expect(rows).toHaveCount(2);
 
   // "Pick on the map" closes the panel and takes the next click as the start point.
   await page.getByRole('button', { name: 'Pick on the map' }).click();
   await expect(page.locator('#search-panel')).toHaveCount(0);
-  await expect(page.getByText('Click the map where you start. Esc cancels.')).toBeVisible();
+  await expect(page.getByText('Choose your start')).toBeVisible();
   const picked = await pointOf(page, 7.9, 47.985);
   await page.mouse.click(picked.x, picked.y);
-  await expect(slotText(page, 'from')).toHaveText(/^Start point · On foot, up to 1\skm$/);
+  await expect(slotText(page, 'from')).toHaveText(/^Walk ≤ 1\skm$/);
   await expect(rows).toHaveText([/Westweg 2/]);
   await expect(page).toHaveURL(/start=/);
   const [lon, lat] = new URL(page.url()).hash.match(/start=([\d.]+,[\d.]+)/)[1].split(',').map(Number);
@@ -353,16 +359,16 @@ test('the map asks for the hikes that pass a place, pins a car park as the only 
   await expect(page).toHaveURL(/start=7\.851,47\.991&/);
   await expect(rows).toHaveText([/Schlossberg loop/]);
 
-  // A row whose route runs out of the view pans or zooms the map out until the route shows, never in.
+  // Even a route that extends beyond the search area leaves that area intact.
   await page.goto('/planner.html#/explore?view=7.875,47.975,7.895,47.99');
   await page.reload();
   await expect(rows.filter({ hasText: 'Westweg 2' })).toHaveCount(1);
   await expect(page.locator('.routes-map')).toHaveAttribute('data-loaded', 'true');
   await page.waitForTimeout(500);
-  const height = ([, south, , north]) => north - south, before = height(viewOf(page));
+  const before = viewOf(page);
   await rows.filter({ hasText: 'Westweg 2' }).click();
-  await expect.poll(() => viewOf(page)[3]).toBeGreaterThan(48);
-  expect(height(viewOf(page))).toBeGreaterThanOrEqual(before - 1e-4);
+  await expect(page.getByRole('region', { name: 'Westweg 2' })).toBeVisible();
+  expect(viewOf(page)).toEqual(before);
   expect(errors).toEqual([]);
 });
 
