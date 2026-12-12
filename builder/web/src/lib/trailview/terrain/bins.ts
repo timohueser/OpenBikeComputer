@@ -7,6 +7,7 @@ import { addPlan, curveOf, PATH_SAG, planPart, ROAD_SAG, type Curve, type Plan }
 import CLASS_RULES from '../../../../../../data/trailview/roads.json' with { type: 'json' };
 import WATERWAY_RULES from '../../../../../../data/trailview/waterways.json' with { type: 'json' };
 import PLAN_RULES from '../../../../../../data/trailview/plan.json' with { type: 'json' };
+import { PARAPET_M, ROAD_PORTAL } from '../structures/clearance';
 import { approaches } from './approaches';
 import { along, BUILT_M, builtNear, gridOf, LEFT, near, RIGHT, townOf, type Grid, type Town } from './town';
 
@@ -679,6 +680,9 @@ export const headWays = (way: string) => {
     return Array.from({ length: v.length / 2 }, (_, w) => `${v[2 * w] / 16},${v[2 * w + 1] / 16}`);
 };
 
+/** On level 17 the slope over a bore ends within PORTAL_CELLS plus a diagonal of mesh cells. */
+export const portalDepth = (y: number) => (RULES.PORTAL_CELLS + Math.SQRT2) * RULES.MESH_TEXELS * 32 * metresPerUnit(y) + 1;
+
 /** Mouths of open bores, with their unit direction into the hill. */
 export function tunnelMouths(lines: Line[], take: (line: Line) => boolean) {
     return lines.filter(line => line.kind === TUNNEL && line.abut && take(line)).flatMap(line => [0, 1].filter(end => line.abut![end]).map(end => {
@@ -731,27 +735,41 @@ function abutments(lines: Line[], list: Feature[]): void {
         if (a.line === b.line || Math.abs(a.z - b.z) >= BORE_M || a.ux * b.ux + a.uy * b.uy < 0.9) continue;
         const unit = metresPerUnit(a.y), x = (b.x - a.x) * unit, y = (b.y - a.y) * unit, cross = x * a.uy - y * a.ux;
         const width = a.line.h + b.line.h;
-        if (Math.abs(x * a.ux + y * a.uy) > Math.min(a.line.h, b.line.h) || Math.abs(cross) < width / 2 || Math.abs(cross) > width + 2 * BORE_M) continue;
-        reserve(a, cross, Math.abs(cross) * a.line.h / width);
+        if (Math.abs(cross) < width / 2 || Math.abs(cross) > width + 2 * BORE_M) continue;
+        const along = x * a.ux + y * a.uy, room = Math.abs(cross) * a.line.h / width;
+        if (Math.abs(along) <= Math.min(a.line.h, b.line.h)) reserve(a, cross, room);
+        // Where a staggered opening runs beside the next portal, trim only that portal's
+        // facing wing. Its full carriageway and the thickness of its wall still fit.
+        else if (along < 0 && along >= -2 * portalDepth(a.y) && Math.abs(a.z - b.z) <= 1) {
+            reserve(a, cross, Math.max(room, a.line.h + ROAD_PORTAL.margin + ROAD_PORTAL.wall));
+        }
     }
-    // At a split before a portal a neighbouring ramp can pass through its wing. Measure
-    // the deck's whole projected width at the facade, excluding the approach itself.
+    // Reserve the whole corridor beside the portal, including the ramp's parapet. The nearest
+    // edge of a straight segment is at one of the two ends of its overlap with the box.
     if (!mouths.length) return;
     for (const { kind, xy, z, h, code } of lines) {
         if (kind !== BRIDGE || code >= RAIL_CODE) continue;
-        for (const a of mouths) for (let i = 1; i < z.length; i++) {
-            const x = xy[2 * i - 2] - a.x, y = xy[2 * i - 1] - a.y;
-            const dx = xy[2 * i] - a.x - x, dy = xy[2 * i + 1] - a.y - y;
-            const along = dx * a.ux + dy * a.uy;
-            if (!along) continue;
-            const u = -(x * a.ux + y * a.uy) / along;
-            if (u < 0 || u > 1) continue;
-            const drop = a.z - z[i - 1] - u * (z[i] - z[i - 1]);
-            if (Math.abs(drop) >= BORE_M) continue;
-            const cosine = Math.abs(along) / Math.hypot(dx, dy);
-            const cross = ((x + u * dx) * a.uy - (y + u * dy) * a.ux) * metresPerUnit(a.y);
-            const space = Math.abs(cross) - h / cosine;
-            if (cosine > 0.8 && space >= a.line.h / 2 && space < a.line.h + BORE_M) reserve(a, cross, space, drop);
+        for (const a of mouths) {
+            const unit = metresPerUnit(a.y), depth = portalDepth(a.y);
+            for (let i = 1; i < z.length; i++) {
+                const x = (xy[2 * i - 2] - a.x) * unit, y = (xy[2 * i - 1] - a.y) * unit;
+                const dx = (xy[2 * i] - a.x) * unit - x, dy = (xy[2 * i + 1] - a.y) * unit - y;
+                const start = x * a.ux + y * a.uy, along = dx * a.ux + dy * a.uy;
+                if (Math.max(start, start + along) < 0 || Math.min(start, start + along) > depth || !along) continue;
+                const cosine = Math.abs(along) / Math.hypot(dx, dy);
+                if (cosine <= 0.8) continue;
+                const edge = (s: number) => {
+                    const u = Math.max(0, Math.min(1, (s - start) / along));
+                    const cross = (x + u * dx) * a.uy - (y + u * dy) * a.ux;
+                    return { cross, drop: a.z - z[i - 1] - u * (z[i] - z[i - 1]) };
+                };
+                const first = edge(0), last = edge(depth);
+                const space = Math.min(Math.abs(first.cross), Math.abs(last.cross)) - (h + PARAPET_M) / cosine;
+                // A deck through the axis is the approach, or a crossing on a different level.
+                if (first.cross * last.cross <= 0 || space < a.line.h / 2 || space >= a.line.h + BORE_M) continue;
+                if (Math.min(first.drop, last.drop) >= BORE_M || Math.max(first.drop, last.drop) <= -BORE_M) continue;
+                reserve(a, first.cross, space, Math.max(first.drop, last.drop));
+            }
         }
     }
 }

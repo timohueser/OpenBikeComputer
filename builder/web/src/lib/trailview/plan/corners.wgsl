@@ -251,14 +251,13 @@ fn marked_junction(jr: u32, arms: u32, lines: u32, arm: ArmFrame) -> vec3f {
     return vec3f(-arm.place.x, abs(along), arm.place.z);
 }
 
-// The look and place words of a sidewalk corner of `label` on host line `line`: paving, the slab's width there as its
+// The look and place words of a sidewalk corner with `frame` on host line `line`: paving, the slab's width there as its
 // half, and its frame: the metres from its kerb (the paved outline's edge: the carriageways that rank before the
 // sidewalks) and the host's metres along.
-fn sidewalk_look(q: vec2i, label: u32, line: u32, wall: u32, mpu: f32) -> vec2u {
+fn sidewalk_look(q: vec2i, frame: vec3f, line: u32, wall: u32, mpu: f32) -> vec2u {
     let block = params.block;
     let row = h_walk_row(block, line);
     let w = select(0.0, h_walk_width(block, row, vec2f(q), mpu, false), row != 0u);
-    let frame = line_frame(q, label, mpu);
     // The ground outline can run under a bridge. The deck's kerb follows its own road.
     var d = abs(frame.x) - frame.z;
     if (params.offsets == 0u) {
@@ -289,15 +288,13 @@ fn corner_look(q: vec2i, label: u32, mpu: f32) -> vec2u {
     if (surface_code == S_WATER) {
         return vec2u(look_word(MAT_WATER, 0u, 0.0), 0u);
     }
-    if (surface_code == S_SIDEWALK && line != M_NONE) {
-        return sidewalk_look(q, label, line, wall, mpu);
-    }
+    let walk = surface_code == S_SIDEWALK && line != M_NONE;
     // A shoulder of storey 0 looks like ground; its nearest way decides whether a step beside it is a wall. A deck's
     // shoulder takes its line's look.
     if (shoulder && params.offsets == 0u) {
         return vec2u(look_word(MAT_GROUND, CODE_ROAD_SURFACE, 0.0), 0u);
     }
-    if (line != M_NONE && code == 0u && surface_code != S_RAILBED) {
+    if (!walk && line != M_NONE && code == 0u && surface_code != S_RAILBED) {
         return ground;
     }
     var look = line_look(finish);
@@ -316,8 +313,11 @@ fn corner_look(q: vec2i, label: u32, mpu: f32) -> vec2u {
     let jr = m_junction(params.block, label);
     var f: vec3f;
     var open = 0u;
-    if (jr == M_NONE) {
+    if (walk || jr == M_NONE) {
         f = line_frame(q, label, mpu);
+        if (walk) {
+            return sidewalk_look(q, f, line, wall, mpu);
+        }
     } else {
         // Each soil way keeps its tread through the junction: the nearest of all its arms.
         let arms = m_arms_with(jr, select(M_ARM_HOST, 0u, soil));
@@ -340,6 +340,20 @@ fn corner_look(q: vec2i, label: u32, mpu: f32) -> vec2u {
     }
     if (f.x == M_FAR) {
         return uniform;
+    }
+    // Soil trails have no longitudinal pattern. Carry the landing flare in that channel,
+    // fading over one path width away from the deck end (records::DECK).
+    if (mat == LOOK_TRAIL && params.offsets == 0u) {
+        let along = f.y;
+        f.y = 0.0;
+        if (jr == M_NONE && (finish & M_BRIDGE_GROUND) != 0u) {
+            let row = lines + M_LINE * line;
+            let first = params.block + mw(params.block + 7u) + M_SAMPLE * mw(row + 2u);
+            let last = first + M_SAMPLE * (mw(row + 3u) - 1u);
+            let a = select(M_FAR, abs(along - mf(first + 3u)), mw(row + 12u) == 3u);
+            let b = select(M_FAR, abs(along - mf(last + 3u)), mw(row + 13u) == 3u);
+            f.y = 1.0 - smoothstep(0.0, max(2.0 * f.z, 0.01), min(a, b));
+        }
     }
     // Inside a carriageway its pixels keep the frame within the half-width (piece.wgsl), so the look draws no
     // verge there; between the corners the frame stays linear, so its lines stay straight.
