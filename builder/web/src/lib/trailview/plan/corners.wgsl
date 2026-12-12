@@ -221,6 +221,33 @@ fn may_pave(label: u32) -> bool {
     return m_paved(params.block, label) || surface_code == S_SHOULDER || surface_code == S_CORNER_FILL || surface_code == S_PLATFORM || surface_code == S_WATER || surface_code == S_SIDEWALK;
 }
 
+// Two through ways can both start or end at the node. Interpolating their opposite
+// signs across a triangle draws a spurious centre line. Keep the larger dash origin
+// and continue its coordinate system over the other arm.
+fn marked_junction(jr: u32, arms: u32, lines: u32, arm: ArmFrame) -> vec3f {
+    let a = m_arm(jr, firstTrailingBit(arms));
+    let b = m_arm(jr, firstLeadingBit(arms));
+    let la = mw(a) & 65535u;
+    let lb = mw(b) & 65535u;
+    let sa = mw(a + 1u);
+    let sb = mw(b + 1u);
+    if (la == lb || ((sa & 65535u) < (sa >> 16u)) != ((sb & 65535u) < (sb >> 16u))) {
+        return arm.place;
+    }
+    let base = params.block + mw(params.block + 7u) + 3u;
+    let pa = base + M_SAMPLE * mw(lines + M_LINE * la + 2u);
+    let pb = base + M_SAMPLE * mw(lines + M_LINE * lb + 2u);
+    let x = mf(pa + M_SAMPLE * (sa & 65535u));
+    let y = mf(pb + M_SAMPLE * (sb & 65535u));
+    if (arm.line != select(la, lb, x >= y)) {
+        return arm.place;
+    }
+    let next = select(pb + M_SAMPLE * (sb >> 16u), pa + M_SAMPLE * (sa >> 16u), x >= y);
+    let d = abs(arm.place.y - min(x, y));
+    let along = max(x, y) + select(d, -d, mf(next) > max(x, y));
+    return vec3f(-arm.place.x, abs(along), arm.place.z);
+}
+
 // The look and place words of a sidewalk corner of `label` on host line `line`: paving, the slab's width there as its
 // half, and its frame: the metres from its kerb (the paved outline's edge: the carriageways that rank before the
 // sidewalks) and the host's metres along.
@@ -292,7 +319,12 @@ fn corner_look(q: vec2i, label: u32, mpu: f32) -> vec2u {
         f = line_frame(q, label, mpu);
     } else {
         // Each soil way keeps its tread through the junction: the nearest of all its arms.
-        f = m_junction_frame(params.block, jr, vec2f(q), m_arms_with(jr, select(M_ARM_HOST, 0u, soil)), line, mpu).place;
+        let arms = m_arms_with(jr, select(M_ARM_HOST, 0u, soil));
+        let arm = m_junction_frame(params.block, jr, vec2f(q), arms, line, mpu);
+        f = arm.place;
+        if (f.x != M_FAR && (finish & M_MARKED) != 0u && countOneBits(arms) == 2u) {
+            f = marked_junction(jr, arms, lines, arm);
+        }
     }
     if (f.x == M_FAR) {
         return uniform;

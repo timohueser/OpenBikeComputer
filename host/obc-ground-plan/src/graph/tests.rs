@@ -1007,6 +1007,26 @@ fn a_tunnel_way_has_no_levels_where_it_ends_at_a_way_on_top() {
 }
 
 #[test]
+fn only_a_contained_island_on_the_deck_is_part_of_its_surface() {
+    let crossing = |reach: f64, layer: &'static str| {
+        let mut deck = road(&[[-40.0, 0.0], [0.0, 0.0], [40.0, 0.0]], 7.0);
+        deck.tags.extend([("bridge", "yes"), ("layer", "1"), ("levels", "D")]);
+        let mut path = footway(&[[0.0, -reach], [0.0, 0.0], [0.0, reach]], 7.0);
+        path.tags.extend([("footway", "traffic_island"), ("layer", layer)]);
+        let mut input = input_of(cell(), &[deck, path]);
+        input.terrain = crate::faces::tests::plane(cell(), &|_, _| 0.0);
+        let band = crate::faces::Rules::embedded().structures.edge_band_m;
+        build_levelled(input.key, &input, Sections::embedded(), band).ways
+    };
+    let ways = crossing(1.0, "1");
+    assert_eq!(ways.len(), 1);
+    assert_eq!(ways[0].level, Level::Deck);
+    for ways in [crossing(10.0, "1"), crossing(1.0, "0")] {
+        assert!(ways.iter().any(|w| w.family == Family::Path));
+    }
+}
+
+#[test]
 fn a_reader_ignores_levels_on_a_tunnel_way() {
     // In the graph of the storeys, a `levels` tag that lays the middle of a road on a deck splits the road; on a tunnel
     // way, as older tiles carry it, it leaves the way whole.

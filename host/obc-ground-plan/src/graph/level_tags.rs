@@ -449,9 +449,54 @@ fn ground_junctions_once(
             && arms.iter().any(|a| plan.pieces[a.0].level == Level::Ground)
             && arms.iter().any(|a| raised(&plan.pieces[a.0]))
     };
+    // A short traffic island drawn entirely on a through bridge is part of its surface.
+    // Giving it a ground junction would split the deck and pull it down to the banks.
+    let island = |arms: &[NodeArm]| {
+        if arms.len() != 4 {
+            return None;
+        }
+        let &(i, _, at, _) = arms.iter().find(|a| plan.pieces[a.0].level == Level::Ground)?;
+        let path = &plan.pieces[i];
+        let tags = &feature(path).tags;
+        let layer = tags.get("layer")?;
+        if parts[path.part].family != Family::Path
+            || parts[path.part].level != Level::Ground
+            || tags.contains_key("bridge")
+            || tags.get("footway").map(String::as_str) != Some("traffic_island")
+            || arms.iter().filter(|a| a.0 == i && a.1 == 2).count() != 2
+        {
+            return None;
+        }
+        let reach = |end: &Station| super::points::between(parts, &at, end);
+        let radius = reach(&path.from).max(reach(&path.to)) + half_m(path);
+        let mut roads = arms.iter().filter(|a| a.0 != i);
+        let (a, b) = (roads.next()?, roads.next()?);
+        if a.3[0] * b.3[0] + a.3[1] * b.3[1] > -libm::cos(FLAT_TURN_DEG.to_radians()) {
+            return None;
+        }
+        for &(k, _, _, _) in [a, b] {
+            let road = &plan.pieces[k];
+            let f = feature(road);
+            if !raised(road)
+                || parts[road.part].family != Family::Road
+                || f.tags.get("layer") != Some(layer)
+                || radius > sections.way(&f.kind, &f.tags, false).half_m
+            {
+                return None;
+            }
+        }
+        Some(i)
+    };
+    let points = nodes(&plan);
+    let covered: Vec<usize> = points.iter().filter_map(|arms| island(arms)).collect();
+    if !covered.is_empty() {
+        let pieces =
+            plan.pieces.into_iter().enumerate().filter_map(|(i, p)| (!covered.contains(&i)).then_some(p)).collect();
+        return Plan { pieces, ..plan };
+    }
     // A deck that runs through such a node ends there.
     let mut cuts: Vec<(usize, Station)> = Vec::new();
-    for arms in nodes(&plan).iter().filter(|arms| mixed(arms, &plan)) {
+    for arms in points.iter().filter(|arms| mixed(arms, &plan)) {
         for a in arms.iter().filter(|a| a.1 == 2 && raised(&plan.pieces[a.0])) {
             if !cuts.contains(&(a.0, a.2)) {
                 // In order along the piece: a few cuts.

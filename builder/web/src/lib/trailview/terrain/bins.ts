@@ -429,10 +429,26 @@ export function linesNear(shapes: Shapes, x: number, y: number, reach: number): 
     return nearBoxes(tileIndex(shapes).lines, [x, y, x, y], reach + 1);
 }
 
-/** Whether a segment supplies the level of a mapped water area. Include its ends where it enters or leaves the area. */
+/** Intersect the channel line with all rings. Even-odd pairs give wet intervals along the line, excluding islands. */
 export function flowsThrough(rings: number[][], xy: number[], v: number): boolean {
     const i = 2 * v, ax = xy[i], ay = xy[i + 1], bx = xy[i + 2], by = xy[i + 3];
-    return insideRings(rings, (ax + bx) / 2, (ay + by) / 2) || insideRings(rings, ax, ay) || insideRings(rings, bx, by);
+    // At a shared bank the endpoint belongs to the same side as the stamp's inside test.
+    if (insideRings(rings, ax, ay) || insideRings(rings, bx, by)) return true;
+    const dx = bx - ax, dy = by - ay;
+    const cuts: number[] = [];
+    for (const ring of rings) {
+        let x = ring[ring.length - 2] - ax, y = ring[ring.length - 1] - ay, side = dx * y - dy * x;
+        for (let j = 0; j < ring.length; j += 2) {
+            const u = ring[j] - ax, w = ring[j + 1] - ay, next = dx * w - dy * u;
+            if ((side > 0) !== (next > 0)) cuts.push((x * w - y * u) / (next - side));
+            x = u;
+            y = w;
+            side = next;
+        }
+    }
+    cuts.sort((a, b) => a - b);
+    for (let j = 1; j < cuts.length; j += 2) if (Math.max(0, cuts[j - 1]) < Math.min(1, cuts[j])) return true;
+    return false;
 }
 
 interface Frontage {
