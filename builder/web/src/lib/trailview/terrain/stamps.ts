@@ -76,7 +76,7 @@ export class Stamps implements StampSource {
     private queue: Node[] = [];
     /** The owner nodes that are known without their structure meshes, whether one's meshes are on their way, and the last frame's rank. */
     private readonly unbuilt = new Map<string, Node>();
-    private building = false;
+    private readonly building = new Set<number>();
     private rank: (node: Node, meshes?: boolean) => number = () => 0;
     /** The feature tiles of the frame's wishes, and of the near levels' nodes that the frame read and the frame before. */
     private queued = new Set<string>();
@@ -161,7 +161,7 @@ export class Stamps implements StampSource {
 
     /**
      * The stamp wishes and the structure meshes of the owner nodes go in one order, the last frame's rank. The structure
-     * meshes of a node are a job of their own, one at a time, which goes once no stamp wish of a lower rank waits or is on
+     * meshes of a node are a job of their own, one per worker at a time, sent once no stamp wish of a lower rank waits or is on
      * its way: the tunnels and parts about the eye wait only for the far stamps already on their way, `loads.stamps` a worker at most,
      * and the stamps of a lower rank wait for no structure job of their frame. Each worker takes its jobs in turn, so a
      * stamp wish of a later frame waits for one structure job at most.
@@ -177,13 +177,18 @@ export class Stamps implements StampSource {
             this.request(node);
             return false;
         });
-        if (this.building) return;
-        let next: Node | undefined;
-        for (const node of this.unbuilt.values()) if (!next || this.rank(node, true) < this.rank(next, true)) next = node;
-        if (!next) return;
-        // A request reaches a worker only after its device cache read, and a job at once: one sent with it would pass it.
-        const rank = this.rank(next, true);
-        if ([...this.pending.values(), ...this.queue.slice(0, 1)].every(node => rank < this.rank(node))) this.build(next);
+        if (!this.unbuilt.size || this.building.size === this.workers.length) return;
+        // A mesh job posts immediately, so it must also yield to stamps still reading the device cache.
+        let limit = this.queue.length ? this.rank(this.queue[0]) : Infinity;
+        for (const node of this.pending.values()) limit = Math.min(limit, this.rank(node));
+        const next = new Map<number, Node>();
+        for (const node of this.unbuilt.values()) {
+            const worker = of(node);
+            if (this.building.has(worker)) continue;
+            const best = next.get(worker);
+            if (this.rank(node, true) < (best ? this.rank(best, true) : limit)) next.set(worker, node);
+        }
+        for (const [worker, node] of next) this.build(node, worker);
     }
 
     private request(node: Node): void {
@@ -256,9 +261,9 @@ export class Stamps implements StampSource {
      * The structure meshes of an owner node from a worker: the node is whole when they come. A job that fails gives
      * none for this session and is not kept on the device: the next load asks again.
      */
-    private build(node: Node): void {
+    private build(node: Node, worker: number): void {
         const name = key(node);
-        this.building = true;
+        this.building.add(worker);
         this.ask<NodeMeshes>(featureTile(node)!, node, 'meshes').catch(error => {
             if (!stopped(error)) console.warn(`The structure meshes of ${name}: ${error instanceof Error ? error.message : error}`);
             this.failed++;
@@ -271,7 +276,7 @@ export class Stamps implements StampSource {
             // The worker's answer is never the constant itself.
             if (meshes !== EMPTY_MESHES) this.save(node, built);
         }).finally(() => {
-            this.building = false;
+            this.building.delete(worker);
             this.unbuilt.delete(name);
             this.refill();
             this.changed();

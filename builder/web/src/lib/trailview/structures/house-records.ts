@@ -303,7 +303,18 @@ export function* fittedHomes(list: Feature[], tile: Node, owned?: Node) {
         const { front, clear } = faces[building];
         if (!owned && !front) continue;
         // Metres east and north of the first vertex.
-        const x0 = part.xy[0], y0 = part.xy[1], unit = metresPerUnit((top + y0) * scale), m = unit * scale;
+        const x0 = part.xy[0], y0 = part.xy[1];
+        // The first vertex projects to zero, so the fitted centre is within half the maximum
+        // vertex radius on each rotated axis. Its Manhattan bound safely skips distant quarters.
+        if (owned) {
+            const gap = Math.max(west - x0, x0 - west - size, north - y0, y0 - north - size);
+            if (gap > 0) {
+                let radius = 0;
+                for (let i = 2; i < part.xy.length; i += 2) radius = Math.max(radius, Math.abs(part.xy[i] - x0) + Math.abs(part.xy[i + 1] - y0));
+                if (gap > radius) continue;
+            }
+        }
+        const unit = metresPerUnit((top + y0) * scale), m = unit * scale;
         let ring: number[][] = [];
         for (let i = 0; i < part.xy.length; i += 2) ring.push([(part.xy[i] - x0) * m, -(part.xy[i + 1] - y0) * m]);
         if (twiceArea(ring) < 0) ring = ring.reverse();

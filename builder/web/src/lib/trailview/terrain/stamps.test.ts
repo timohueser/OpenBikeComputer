@@ -149,6 +149,25 @@ describe('the stamped-node cache', () => {
 });
 
 describe('the stamp workers', () => {
+    it('build independent tiles together, with only one mesh job per worker ahead of new wishes', async () => {
+        const { jobs, answer, answerJob } = fakeWorker(true);
+        const stamps = new Stamps(async () => new ArrayBuffer(8), () => {}, new AbortController().signal);
+        const [a, b, east] = [0, 1, 4].map(dx => ({ ...L15, x: L15.x + dx }));
+        for (const node of [b, a, east]) stamps.get(node);
+        stamps.send((node, meshes) => meshes ? node.x : 0);
+        await settle();
+        answer();
+        await settle();
+        const mesh = (node: Node) => `meshes ${name(node)}`;
+        expect(jobs.slice(3).sort()).toEqual([mesh(a), mesh(east)].sort());
+        answerJob(mesh(a));
+        await settle();
+        expect(jobs.slice(5)).toEqual([mesh(b)]);
+        answer();
+        await settle();
+        expect(stamps.loading).toBe(false);
+    });
+
     it('take each job on the worker of its tile, each with `loads.stamps` on their way at most', async () => {
         const { posts, answerJob } = fakeWorker(true);
         const budget = { ...BUDGETS.desktop, stampWorkers: 3, loads: { ...BUDGETS.desktop.loads, stamps: 2 } };

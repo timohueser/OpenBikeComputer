@@ -122,7 +122,7 @@ export function structureMeshes(list: Feature[], tile: Node, node: Node): NodeMe
     const out: Build = { far, near, owns, place, shapes, cores: coresOf(shapes), taken: [], cornered: (x, y) => !!cornerAt(lines, x, y) };
     for (const feature of list) {
         kind = feature.kind;
-        KINDS.get(kind)?.build(placed(feature, tile), out);
+        KINDS.get(kind)?.build?.(placed(feature, tile), out);
     }
     kind = 'road';
     streetLamps(out);

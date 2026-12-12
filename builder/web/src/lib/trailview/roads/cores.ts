@@ -75,7 +75,7 @@ export function coresOf(shapes: Shapes): Cores {
 }
 
 /** The stations of a way, each with the way's half-width there. */
-export function stationsIn(cores: Cores, line: Line): Station[] {
+export function stationsIn(cores: Pick<Cores, 'partners'>, line: Line): Station[] {
     return stationsByLine.get(line) ?? stationsByLine.set(line, stationsOf(line, v => halfAt(line, v, cores.partners))).get(line)!;
 }
 

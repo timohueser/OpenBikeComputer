@@ -72,9 +72,10 @@ export function stationsOf(line: Line, half: (v: number) => number): Station[] {
             [x, y] = [nx, ny];
             // A line ends on a station, as does each vertex of the tile, and each side of a change of its sidewalks has one.
             const forced = k === fine && (v + 2 === n || (line.anchors?.[v + 1] ?? true) || line.sidewalks?.[v] !== line.sidewalks?.[v + 1]);
-            const turn = Math.abs(angle(t - kept)) + Math.abs(angle(t - before));
-            before = t;
-            if (!forced && run + d <= STEP_M && (run + d <= MIN_STEP_M || turn <= MAX_TURN)) continue;
+            if (!forced && run + d <= STEP_M && (run + d <= MIN_STEP_M || Math.abs(angle(t - kept)) + Math.abs(angle(t - before)) <= MAX_TURN)) {
+                before = t;
+                continue;
+            }
             run = 0;
             kept = before = t;
             place(v, u, metres, nx, ny, c?.z ?? z1, t);
