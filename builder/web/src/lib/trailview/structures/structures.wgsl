@@ -7,6 +7,7 @@
 // #include ../terrain/portal-box.wgsl
 // #include ../ground/look.wgsl
 // #include ../plan/cells.wgsl
+// #include concrete.wgsl
 
 // As Frame and Node of terrain.wgsl, which share their buffers.
 struct Frame {
@@ -224,6 +225,7 @@ fn anchored(v: AnchoredIn, first: u32) -> StructureOut {
     out.relative = p;
     out.altitude = p.z + frame.eye;
     out.colour = v.colour;
+    out.daylight = -1.0;
     return out;
 }
 
@@ -256,14 +258,19 @@ fn structure_fragment(in: StructureOut) -> @location(0) vec4f {
     let flags = u32(round(in.colour.a * 255.0));
     var albedo = in.colour.rgb * in.colour.rgb;
     let w = max(length(dpdx(in.relative)), length(dpdy(in.relative)));
-    // A pixel's span along a track: the rate of its count of sleepers.
-    let along_w = max(abs(dpdx(in.sleepers)), abs(dpdy(in.sleepers))) * SLEEPER_SPACING_M;
+    // Keep a line sharp looking along the deck: a foreshortened pixel spans more along it than across.
+    let cross_w = max(length(vec2f(dpdx(in.road.x), dpdy(in.road.x))), 1e-4);
+    let along_w = max(length(vec2f(dpdx(in.sleepers), dpdy(in.sleepers))), 1e-4);
     if ((flags & ROAD_FACE) != 0u) {
         let across = abs(in.road.x);
         let code = u32(round(in.colour.r * 255.0));
-        // A road's dashes fade far off as on the ground: its faces have no sleepers to tell.
-        let road_w = select(along_w, w, code < RAIL_CODE);
-        albedo = road_surface(region_at(lod_space(in.u)), code, max(in.road.y - across, 0.0), across, in.road.y, in.sleepers, look.place.xy + in.relative.xy, w, w, road_w, in.colour.g > 0.0).rgb;
+        let road_w = along_w * select(1.0, SLEEPER_SPACING_M, code >= RAIL_CODE);
+        albedo = road_surface(region_at(lod_space(in.u)), code, max(in.road.y - across, 0.0), across, in.road.y, in.sleepers, look.place.xy + in.relative.xy, w, cross_w, road_w, in.colour.g > 0.0).rgb;
+    } else if (BRIDGES || (in.daylight >= 0.0 && flags == 0u) || flags == (BORE_FACE | INSIDE_FACE)) {
+        // A part stores daylight on its exterior too. Keep the contrast of the frame and coping,
+        // and carry the weathering onto the cast passage's sill and lining.
+        let tone = cast_tone(vec3f(look.place.xy + in.relative.xy, in.altitude), n.z, w * look.screen.z, !BRIDGES && flags == 0u);
+        albedo *= tone * select(0.73, 0.9, BRIDGES || flags != 0u);
     }
     if ((flags & STONE_FACE) != 0u) {
         let su = lod_space(in.u);

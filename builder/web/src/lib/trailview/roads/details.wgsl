@@ -2,6 +2,7 @@
 // way_look of looks.wgsl calls it.
 // #include ../ground/look.wgsl
 // #include looks.wgsl
+// #include ../structures/concrete.wgsl
 
 // As MAT of section.ts.
 const MAT_RAIL: u32 = 40u;
@@ -18,6 +19,8 @@ const MAT_TIMBER: u32 = 51u;
 const MAT_STEEL: u32 = 52u;
 const MAT_PLANKS: u32 = 53u;
 const MAT_WOOD: u32 = 54u;
+const MAT_DECK: u32 = 55u;
+const MAT_PIER: u32 = 56u;
 const TIMBER: vec3f = vec3f(0.133, 0.071, 0.035);
 const STEEL: vec3f = vec3f(0.084, 0.091, 0.098);
 const PLANK: vec3f = vec3f(0.24, 0.13, 0.057);
@@ -139,7 +142,7 @@ fn rubble(p: vec3f, aw: f32, vw: f32, foot: f32) -> Rubble {
 }
 
 // The look of a face of a detail, of material `mat`.
-fn detail_look(mat: u32, su: vec2f, w: WayPixel, altitude: f32) -> WayLook {
+fn detail_look(mat: u32, su: vec2f, w: WayPixel, altitude: f32, nz: f32) -> WayLook {
     var out = WayLook(vec3f(0.5), vec3f(0.0), 0.0, 0.0, 0.0);
     let p = w.p;
     switch mat {
@@ -177,19 +180,26 @@ fn detail_look(mat: u32, su: vec2f, w: WayPixel, altitude: f32) -> WayLook {
             let shown = 1.0 - smoothstep(0.3, 1.0, w.aw / PLANK_M);
             out.albedo = PLANK * mix(1.0, tone * (1.0 - 0.6 * gap), shown) * (0.9 + 0.2 * noise(p / 0.5));
         }
-        default: {
+        case MAT_WALL: {
             // The local rock's brightness and a hint of its hue.
             let cell = cell_at(su, u32(ceil(lod(su))));
             let rock = clamp(rule(cell.b, slot_lithologies() + i32(cell.g)).rgb / vec3f(0.3101, 0.3189, 0.2929), vec3f(0.6), vec3f(1.4));
             let tint = mix(vec3f(dot(rock, vec3f(0.333))), rock, 0.35);
-            if (mat == MAT_WALL) {
-                // A wall's `across` is its height above its foot (slot_vertex of plan/piece.wgsl).
-                let r = rubble(vec3f(p, altitude), w.aw, max(length(vec2f(dpdx(altitude), dpdy(altitude))), 1e-4), w.across);
-                out.albedo = tint * r.colour;
-                out.bump = r.bump;
-            } else {
-                out.albedo = tint * vec3f(0.5, 0.49, 0.46) * (0.9 + 0.1 * noise(p / 0.3));
+            // A wall's `across` is its height above its foot (slot_vertex of plan/piece.wgsl).
+            let r = rubble(vec3f(p, altitude), w.aw, max(length(vec2f(dpdx(altitude), dpdy(altitude))), 1e-4), w.across);
+            out.albedo = tint * r.colour;
+            out.bump = r.bump;
+        }
+        default: {
+            // Concrete at an abutment's foot, the joint between slab and parapet, or under the slab on a pier.
+            var contact = smoothstep(0.0, 0.55, w.across);
+            if (mat == MAT_DECK) {
+                contact = select(smoothstep(0.0, 0.16, abs(w.across)), 1.0, nz > 0.9);
+            } else if (mat == MAT_PIER) {
+                contact = smoothstep(0.0, 0.2, 1.0 - w.across) * smoothstep(0.18, 0.55, w.across);
             }
+            let tone = cast_tone(vec3f(p, altitude), nz, w.pw, mat != MAT_DECK);
+            out.albedo = vec3f(0.31, 0.30, 0.275) * tone * mix(0.57, 1.0, contact);
         }
     }
     return out;

@@ -712,26 +712,36 @@ fn storey_vertex(@builtin(vertex_index) index: u32) -> PieceOut {
     let b = corner_at(piece[t + 1u]);
     let c = corner_at(piece[t + 2u]);
     let deck = piece[params.out + 4u * piece[t] + 1u] >> DECK_SHIFT;
-    let build = select(select(MAT_CAP, MAT_STEEL, (deck & 3u) == 2u), MAT_TIMBER, (deck & 3u) == 1u);
+    let build = select(select(MAT_DECK, MAT_STEEL, (deck & 3u) == 2u), MAT_TIMBER, (deck & 3u) == 1u);
     var out: PieceOut;
     if (i < params.top) {
         let o = params.out + 4u * k;
         var word = (piece[o + 1u] & ~(7u << DECK_SHIFT)) | STOREY_TOP;
         if ((deck & 4u) != 0u) {
             word = (word & ~MAT_BITS) | MAT_PLANKS;
+        } else if ((word & MAT_BITS) == MAT_GROUND) {
+            // The unpaved band under a railing is the deck's exposed edge.
+            word = (word & ~MAT_BITS) | build;
         }
         out = piece_out(v, word, place_at(k), octahedral(unpack2x16snorm(piece[o + 3u])));
     } else {
         // Counter-clockwise from outside in lod space (east, north, up): the normal points out.
         let n = normalize(cross(vec3f(b.s - a.s, b.h - a.h), vec3f(c.s - a.s, c.h - a.h)) + vec3f(0.0, 0.0, 1e-9));
         var mat = select(build, select(MAT_STEEL, MAT_WOOD, build == MAT_TIMBER), i >= params.railings);
-        mat = select(mat, MAT_CAP, i >= params.piers);
+        mat = select(mat, MAT_PIER, i >= params.piers);
         mat = select(mat, MAT_RAIL, i >= params.rails);
         // A delineator's band: a triangle whose corners' offsets lie between 0.74 and 0.9 m (DELI_UP_M of mesh/edges.rs).
         let up = bitcast<f32>(piece[params.offsets + piece[t]]) + bitcast<f32>(piece[params.offsets + piece[t + 1u]]) + bitcast<f32>(piece[params.offsets + piece[t + 2u]]);
         mat = select(mat, select(MAT_DELI, MAT_DELI_BAND, up > 3.0 * 0.74 && up < 3.0 * 0.9), i >= params.delineators);
         let word = mat | (480u << HALF_SHIFT);
-        out = piece_out(v, word, CornerPlace(vec2f(v.h, half_of(word)), v.s.x + v.s.y), n);
+        // Height relative to the deck. A pier's upright faces interpolate from 0 at the buried
+        // foot to 1 under the slab, independent of the deck's thickness and the ground label.
+        var height = bitcast<f32>(piece[params.offsets + k]);
+        if (mat == MAT_PIER) {
+            let mid = 0.5 * (min(a.h, min(b.h, c.h)) + max(a.h, max(b.h, c.h)));
+            height = select(0.0, 1.0, v.h > mid);
+        }
+        out = piece_out(v, word, CornerPlace(vec2f(height, half_of(word)), v.s.x + v.s.y), n);
     }
     // A storey stands on no terrain vertex: a triangle with a corner of no height yet draws nothing.
     if (!known(a.h) || !known(b.h) || !known(c.h)) {

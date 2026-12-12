@@ -103,13 +103,13 @@ fn pebbles(p: vec2f, size: f32, pw: f32) -> vec3f {
 
 // The asphalt's own texture: tone patches, aggregate, chips. Mean about 1.
 fn asphalt_grain(p: vec2f, pw: f32) -> f32 {
-    var t = 0.94 + 0.08 * noise(p / 9.0) + 0.04 * noise(p / 37.0 + 11.0);
+    var t = 0.87 + 0.16 * noise(p / 3.5) + 0.10 * noise(p / 15.0 + 11.0);
     let fine = seen(0.03, pw);
     let mid = seen(0.12, pw);
     t *= 1.0 + 0.16 * mid * (noise(p / 0.05 + 3.0) - 0.5) + 0.3 * fine * (noise(p / 0.011) - 0.5);
     // Light chips of aggregate, about 1 cm.
     let chip = step(0.9, hash(floor(p / 0.012)));
-    t *= 1.0 + fine * (0.5 * chip - 0.05);
+    t *= 1.0 + fine * (0.32 * chip - 0.032);
     return t;
 }
 
@@ -188,10 +188,16 @@ fn paved_look(mat: u32, code: u32, region: u32, w: WayPixel, flags: u32) -> WayL
         return out;
     }
     var c = asphalt(code, region, p, w.pw);
+    // Grit gathers in a broken strip outside the edge line, skipping the mouths of junctions.
+    let dust = noise(p / 0.4);
+    if (edge < 0.3) {
+        let rim = (1.0 - opens(w, flags)) * (1.0 - smoothstep(0.0, 0.06 + 0.24 * dust, edge));
+        c = mix(c, surface_colour(region, CODE_GRAVEL), 0.32 * rim * seen(0.8, w.pw));
+    }
     if (mat != LOOK_ASPHALT) {
         let paint = markings(mat, code == CODE_ONEWAY, region, w, flags);
-        let worn = 1.0 - 0.45 * seen(0.02, w.pw) * smoothstep(0.6, 0.7, noise(p / 0.018) * 0.6 + noise(p / 0.4) * 0.5);
-        c = mix(c, rule(region, slot_road_line()).rgb * 1.08, paint * worn);
+        let worn = 1.0 - 0.28 * seen(0.4, w.pw) * dust - 0.4 * seen(0.02, w.pw) * smoothstep(0.6, 0.7, noise(p / 0.018) * 0.6 + dust * 0.5);
+        c = mix(c, rule(region, slot_road_line()).rgb, paint * worn);
     }
     out.albedo = c;
     // A narrow way without a shoulder: grass creeps over its edges.
@@ -501,7 +507,7 @@ fn ballast_look(code: u32, w: WayPixel) -> WayLook {
 // ground plan.
 fn way_look(mat: u32, code: u32, region: u32, su: vec2f, w: WayPixel, flags: u32, slope: f32, altitude: f32, piece: bool) -> WayLook {
     if (mat >= DETAIL_MATS) {
-        return detail_look(mat, su, w, altitude);
+        return detail_look(mat, su, w, altitude, slope);
     }
     switch mat {
         case MAT_KERB: {
