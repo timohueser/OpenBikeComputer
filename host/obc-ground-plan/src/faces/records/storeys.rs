@@ -83,6 +83,20 @@ fn merge(main: &[u32], sub: &[u32], storey: i8, bits: &dyn Fn(u32) -> u32) -> Ve
     w[1] += sub[1];
     w[2] += sub[2];
     w[3] += sub[3];
+    // Deck sidewalks have a full-width class row and no taper rules. Keep the ground rules
+    // after the enlarged row table, leaving empty rows for intervening ceiling lines.
+    if sub[sub[5] as usize..sub[6] as usize].chunks(LABEL).any(|l| l[0] & 255 == super::super::Surface::Sidewalk as u32)
+    {
+        let t = main[15] as usize;
+        let s = sub[15] as usize;
+        let first = t + 3 + super::WALK_LINE * main[t + 2] as usize;
+        w.truncate(first);
+        w.resize(t + 3 + super::WALK_LINE * n0 as usize, 0);
+        w.extend(&sub[s + 3..s + 3 + super::WALK_LINE * sub[s + 2] as usize]);
+        w[t + 2] = n0 + sub[s + 2];
+        w.extend(&main[first..main[4] as usize]);
+        w[4] = w.len() as u32;
+    }
     // Candidates: the label, the line and the offsets into the extras.
     w.extend(&main[main[4] as usize..main[5] as usize]);
     let sub_cands = &sub[sub[4] as usize..sub[5] as usize];

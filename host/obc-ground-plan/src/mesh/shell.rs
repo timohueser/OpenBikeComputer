@@ -431,6 +431,9 @@ fn stub_label(lines: &Lines, l: u32, p: P, mpu: f64, shared: Option<&Option<u32>
         .flatten()
         .filter(|&g| {
             let s = records::label(words, g)[0] & 0xff;
+            if records::label(words, l)[0] & 0xff == Surface::Sidewalk as u32 {
+                return s == Surface::Sidewalk as u32;
+            }
             [Surface::Carriageway, Surface::RailBed, Surface::Crossing].iter().any(|&x| x as u32 == s)
                 || (shoulder(g) && shoulder(l))
         })
@@ -476,6 +479,38 @@ fn align_ends(plan: &FacePlan, ground: &[(u64, u32)]) -> BTreeMap<u32, P> {
         }
     }
     moved
+}
+
+/// At a slight bend, ground and deck normals differ. Match the two corners of each
+/// carried sidewalk to the stub's slab, with at most half a kerb top of adjustment.
+fn align_walks(plan: &FacePlan, storeys: &Storeys, words: &[u32], moved: &mut BTreeMap<u32, P>) {
+    let slab = |f: u32| f != OUTSIDE && plan.faces[f as usize].surface == Surface::Sidewalk;
+    for e in plan.edges.iter().filter(|e| e.kind == EdgeKind::DeckEdge && (slab(e.left) || slab(e.right))) {
+        for v in [e.a, e.b] {
+            let p = plan.vertices[v as usize];
+            if on_square(p) {
+                continue;
+            }
+            let distance = |q: P| libm::hypot(f64::from(q[0] - p[0]), f64::from(q[1] - p[1]));
+            let mpu = metres_per_unit_at(plan.cell.origin().y as f64 + f64::from(p[1]));
+            let near = storeys
+                .ground_ends
+                .iter()
+                .filter_map(|(&[a, b], &l)| {
+                    let label = records::label(words, l?);
+                    if label[0] & 0xff != Surface::Sidewalk as u32 {
+                        return None;
+                    }
+                    let q = if distance(a) < distance(b) { a } else { b };
+                    let top = crate::faces::heights::kerb::class(words, label[2])[2];
+                    (!on_square(q) && distance(q) * mpu < 0.5 * top).then_some(q)
+                })
+                .min_by(|&a, &b| distance(a).total_cmp(&distance(b)));
+            if let Some(q) = near {
+                moved.insert(v, q);
+            }
+        }
+    }
 }
 
 #[test]
@@ -629,7 +664,8 @@ pub fn mesh_storeys(
         let way = |l: u32| lines.way(l).and_then(|w| storeys.way(w));
         let depth = |l: u32| way(l).map_or(0.0, |w| w.depth_m);
         // The face edges of the sheet in pieces.
-        let moved = align_ends(plan, &ground_ends);
+        let mut moved = align_ends(plan, &ground_ends);
+        align_walks(plan, storeys, words, &mut moved);
         let vertex = |v: u32| moved.get(&v).copied().unwrap_or(plan.vertices[v as usize]);
         let mut pieces: Vec<(P, P, u32, u32, EdgeKind)> = Vec::new();
         for e in plan.edges.iter().filter(|e| sheet(e.left) || sheet(e.right)) {
