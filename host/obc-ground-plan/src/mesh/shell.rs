@@ -206,27 +206,53 @@ fn area2(ring: &[P]) -> i64 {
     (0..ring.len()).map(|i| cross([0, 0], ring[i], ring[(i + 1) % ring.len()])).sum()
 }
 
-/// The points of `points` (`yx` keys, sorted) within a unit of the segment a → b and strictly between its ends, in
-/// order from a.
-fn on_segment(points: &[(u64, u32)], a: P, b: P) -> Vec<P> {
+/// The ground points strictly between a and b, in order from a. A rounded bend of up to
+/// one grid step belongs to this edge only when the ground pieces connect both ends.
+fn on_segment(points: &[(u64, u32)], a: P, b: P, storeys: &Storeys) -> Vec<P> {
     let d = [f64::from(b[0] - a[0]), f64::from(b[1] - a[1])];
     let l2 = d[0] * d[0] + d[1] * d[1];
     if l2 <= 0.0 {
         return Vec::new();
     }
-    let (lo, hi) = (yx([i32::MIN, a[1].min(b[1]) - 1]), yx([i32::MAX, a[1].max(b[1]) + 1]));
+    let pad = ON_EDGE_UNITS as i32;
+    let (lo, hi) = (yx([i32::MIN, a[1].min(b[1]) - pad]), yx([i32::MAX, a[1].max(b[1]) + pad]));
     let first = points.partition_point(|p| p.0 < lo);
-    let mut out: Vec<(f64, P)> = Vec::new();
+    let mut out: Vec<(f64, P, f64)> = Vec::new();
     for p in points[first..].iter().take_while(|p| p.0 <= hi).map(|p| of_yx(p.0)).filter(|&p| p != a && p != b) {
         let w = [f64::from(p[0] - a[0]), f64::from(p[1] - a[1])];
         let t = (w[0] * d[0] + w[1] * d[1]) / l2;
-        if t > 0.0 && t < 1.0 && (w[0] * d[1] - w[1] * d[0]).abs() / l2.sqrt() <= 1.0 {
+        let off = (w[0] * d[1] - w[1] * d[0]).abs() / l2.sqrt();
+        if t > 0.0 && t < 1.0 && (off <= 1.0 || (off <= ON_EDGE_UNITS && !on_square(p))) {
             // A few points an edge: in order of t as they come.
             let at = out.iter().position(|x| x.0 > t).unwrap_or(out.len());
-            out.insert(at, (t, p));
+            out.insert(at, (t, p, off));
+        }
+    }
+    if out.iter().any(|x| x.2 > 1.0) {
+        let mut last = a;
+        let joined = out.iter().map(|x| x.1).chain([b]).all(|p| {
+            let shared = storeys.ground_ends.contains_key(&[last, p]);
+            last = p;
+            shared
+        });
+        if !joined {
+            out.retain(|x| x.2 <= 1.0);
         }
     }
     out.into_iter().map(|x| x.1).collect()
+}
+
+#[test]
+fn a_rounded_stub_subdivision_needs_a_continuous_joint() {
+    let (a, mid, bend, b) = ([20, 32], [40, 42], [64, 56], [84, 64]);
+    let points = [(yx(mid), 0), (yx(bend), 0)];
+    let mut storeys = Storeys::default();
+    for (p, q) in [(a, mid), (mid, bend)] {
+        storeys.ground_ends.insert([p, q], Some(1));
+    }
+    assert_eq!(on_segment(&points, a, b, &storeys), [mid]);
+    storeys.ground_ends.insert([bend, b], Some(1));
+    assert_eq!(on_segment(&points, a, b, &storeys), [mid, bend]);
 }
 
 /// Whether a and b lie on one line of the cell square.
@@ -739,7 +765,7 @@ pub fn mesh_storeys(
             let len = libm::hypot(f64::from(pb[0] - pa[0]), f64::from(pb[1] - pa[1])) * mpu(mid);
             // An end line of the free outline takes storey 0's points on it, where it has any.
             let ground = if e.kind == EdgeKind::DeckEdge && sheet(e.left) != sheet(e.right) {
-                on_segment(&ground_ends, pa, pb)
+                on_segment(&ground_ends, pa, pb, storeys)
             } else {
                 Vec::new()
             };

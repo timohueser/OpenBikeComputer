@@ -2,11 +2,11 @@
 // a road that leaves its end, a pure function of the tile's lines. The bridges (structures/bridges.ts) and the point
 // placement (cores.ts) read it.
 import { BRIDGE, isPath, junctionWays, metresPerUnit, PATH, ROAD, walkOf, type Line } from '../terrain/bins';
+import { PARAPET_M } from '../structures/clearance';
 import { LEFT, RIGHT } from '../terrain/town';
 import { stationsOf, type Station } from '../structures/stations';
 
-/** A road's parapet: its width. */
-export const PARAPET_M = 0.35;
+export { PARAPET_M };
 /** A deck that leaves a road or a deck at a T starts at its edge, if its two ends together lose at most this share of its length. */
 const TEE_SHARE = 0.5;
 /** As `w.half < 2.0` of paved_look of looks.wgsl. */

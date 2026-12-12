@@ -341,6 +341,20 @@ fn corner_look(q: vec2i, label: u32, mpu: f32) -> vec2u {
     if (f.x == M_FAR) {
         return uniform;
     }
+    // Soil trails have no longitudinal pattern. Carry the landing flare in that channel,
+    // fading over one path width away from the deck end (records::DECK).
+    if (mat == LOOK_TRAIL && params.offsets == 0u) {
+        let along = f.y;
+        f.y = 0.0;
+        if (jr == M_NONE && (finish & M_BRIDGE_GROUND) != 0u) {
+            let row = lines + M_LINE * line;
+            let first = params.block + mw(params.block + 7u) + M_SAMPLE * mw(row + 2u);
+            let last = first + M_SAMPLE * (mw(row + 3u) - 1u);
+            let a = select(M_FAR, abs(along - mf(first + 3u)), mw(row + 12u) == 3u);
+            let b = select(M_FAR, abs(along - mf(last + 3u)), mw(row + 13u) == 3u);
+            f.y = 1.0 - smoothstep(0.0, max(2.0 * f.z, 0.01), min(a, b));
+        }
+    }
     // Inside a carriageway its pixels keep the frame within the half-width (piece.wgsl), so the look draws no
     // verge there; between the corners the frame stays linear, so its lines stay straight.
     let inside = select(PIECE_INSIDE | open, 0u, soil || shoulder);
