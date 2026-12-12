@@ -35,7 +35,8 @@ pub fn storeys(graph: &WayGraph, input: &CellInput, rules: &Rules, cell: CellKey
         for w in faces.faces.iter().filter_map(|f| f.material) {
             if let Err(k) = out.ways.binary_search_by_key(&w, |x| x.0) {
                 let clear = clearance(graph, input, rules, w);
-                out.ways.insert(k, (w, DeckWay { clear, ..DeckWay::of(graph, input, rules, w, &decks) }));
+                let walk_stubs = crate::faces::walk::walk_stubs(graph, w);
+                out.ways.insert(k, (w, DeckWay { clear, walk_stubs, ..DeckWay::of(graph, input, rules, w, &decks) }));
             }
         }
         out.plans.push(faces);

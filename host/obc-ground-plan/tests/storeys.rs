@@ -434,6 +434,10 @@ fn the_service_road_meets_the_bridge_beside_the_stream_without_crossing_its_deck
         let rise = deck_height(6.0, side, Surface::Sidewalk) - deck_height(6.0, 0.0, Surface::Carriageway);
         assert!((rise - 0.12).abs() < 0.005, "midspan kerb {rise}");
     }
+    // The turn is flush with the road across the deck's corner. The opposite kerb continues.
+    let turn = deck_height(1.8, -5.1, Surface::Carriageway);
+    let kerb = deck_height(1.8, 5.1, Surface::Sidewalk);
+    assert!((kerb - turn - 0.12).abs() < 0.01, "turn {turn}, kerb {kerb}");
     for (d, dir, side) in [(0.0, 1.0, 4.3), (len, -1.0, 4.3), (len, -1.0, -4.3)] {
         let q = at(d - dir * 0.05, side);
         let ground = height_at(&b.records, q, find(&b.records, q), 500.0).h;
