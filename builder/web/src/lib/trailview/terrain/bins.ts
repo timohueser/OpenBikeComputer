@@ -30,6 +30,7 @@ export const INSIDE = 1 << 30;
 export const ROAD = 1, PATH = 2, EDGE = 3, LAKE = 4, JUNCTION = 5, RIVER = 6, STREAM = 7, BRIDGE = 8, TUNNEL = 9, RAIL = 10, PAD = 11, AREA = 12, SEA = 13, CORNER = 14;
 /** Road flags: the round caps of the core and the cone at the start and the end. */
 const CORE_A = 2, CORE_B = 4, CONE_A = 8, CONE_B = 16;
+const PORTAL_A = 32, PORTAL_B = 64;
 /** No stamp reaches further than the feature tiles' buffer, so a primitive goes to each cell within it. */
 const REACH_M = 40;
 /** The levels whose pages get the feature mask: they bin every road, also one that their level cannot show. */
@@ -1317,6 +1318,8 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
         const stream = line.kind === STREAM;
         if ((stream && (!areas || !shapes.areas.length)) || ((!stamps || way) && node.level < NEAR)) continue;
         const reach = reachOf(line, node.level), n = line.z.length, end = (v: number) => v === 0 || v === n - 1;
+        // Only a fallback road portal has a full-width sill. Measured parts fit the existing hill.
+        const portals = node.level >= 17 && line.kind === TUNNEL && line.deck === BORE_M && !parts?.built.has(line) && line.abut;
         // A bridge's or a tunnel's metres from its start at each vertex: it rests on its abutments, or runs on the ground into its portal, a few mesh cells from an end that meets the ground.
         const along = [0];
         for (let v = 1; v < n; v++) along.push(along[v - 1] + Math.hypot(line.xy[2 * v] - line.xy[2 * v - 2], line.xy[2 * v + 1] - line.xy[2 * v - 1]) * metresPerUnit(line.xy[2 * v + 1]));
@@ -1339,7 +1342,8 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
             }
             const [mx, my] = mitre(line, v), [nx, ny] = mitre(line, v + 1);
             const dead = (w: number) => end(w) && !(PAVED_CODES.includes(line.code) ? runsOnOf : joinsOf)(lines).has(`${line.xy[2 * w]},${line.xy[2 * w + 1]}`);
-            const flags = line.kind === BRIDGE || line.kind === TUNNEL ? 0 : (dead(v) ? CORE_A : 0) | (dead(v + 1) ? CORE_B : 0) | (end(v) ? CONE_A : 0) | (end(v + 1) ? CONE_B : 0);
+            const flags = portals ? (v === 0 && portals[0] ? PORTAL_A : 0) | (v === n - 2 && portals[1] ? PORTAL_B : 0)
+                : line.kind === BRIDGE || line.kind === TUNNEL ? 0 : (dead(v) ? CORE_A : 0) | (dead(v + 1) ? CORE_B : 0) | (end(v) ? CONE_A : 0) | (end(v + 1) ? CONE_B : 0);
             // The deck, the bore or the roof in decimetres; the top bit marks a gallery whose hill is on its right.
             const deck = Math.min(line.gallery ? 127 : 255, Math.round(10 * (line.deck ?? 0))) | (line.gallery === -1 ? 128 : 0);
             // A bridge's or a tunnel's metres from its ends where they meet the ground, a gallery's from its ends, a track's sleepers; else a road's tilts.

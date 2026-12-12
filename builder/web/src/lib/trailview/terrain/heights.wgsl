@@ -160,7 +160,10 @@ fn h_known_word(i: u32) -> f32 {
 }
 
 fn h_sample(block: u32, ln: HLine, i: u32, mpu: f32) -> HSample {
-    let at = block + mw(block + 7u) + M_SAMPLE * (ln.first + i);
+    return h_sample_at(block + mw(block + 7u) + M_SAMPLE * (ln.first + i), mpu);
+}
+
+fn h_sample_at(at: u32, mpu: f32) -> HSample {
     return HSample(vec2f(mi(at), mi(at + 1u)), mf(at + 2u) * mpu, mf(at + 5u) - H_BASE, mf(at + 6u), mf(at + 7u));
 }
 
@@ -1283,10 +1286,12 @@ fn h_ceiling(block: u32, q: vec2f, mpu: f32, at: vec2u) -> f32 {
     for (var k = 1u; k <= at.y; k++) {
         let item = mw(at.x - k);
         let lw = lines + M_LINE * (item & 0xffffu);
-        let ln = h_line(block, item & 0xffffu);
+        // A ceiling uses the sample range and drop alone. Its end normals occupy the road profile words.
+        let first = samples + M_SAMPLE * mw(lw + 2u);
+        let last = mw(lw + 3u) - 1u;
         let i = item >> 16u;
-        let sa = h_sample(block, ln, i, mpu);
-        let sb = h_sample(block, ln, i + 1u, mpu);
+        let sa = h_sample_at(first + M_SAMPLE * i, mpu);
+        let sb = h_sample_at(first + M_SAMPLE * (i + 1u), mpu);
         let ab = sb.p - sa.p;
         let len = length(ab);
         if (len <= 0.0) {
@@ -1298,20 +1303,18 @@ fn h_ceiling(block: u32, q: vec2f, mpu: f32, at: vec2u) -> f32 {
         let lateral = -m_cross(u, v) * mpu;
         var f = clamp(t / len, 0.0, 1.0);
         var across = length(v - f * ab) * mpu;
-        if ((i == 0u && t < 0.0) || (i + 2u == ln.count && t > len)) {
+        if ((i == 0u && t < 0.0) || (i + 1u == last && t > len)) {
             f = select(1.0, 0.0, t < 0.0);
             across = abs(lateral);
         }
         let half = sa.h + f * (sb.h - sa.h);
-        let last = ln.count - 1u;
-        let along = samples + M_SAMPLE * ln.first + 3u;
+        let along = first + 3u;
         var past = 0.0;
         if (mf(along + M_SAMPLE * i) - mf(along) <= sa.h + H.ceiling_release) {
-            let a = samples + M_SAMPLE * ln.first;
-            past = max(past, -dot(q - vec2f(mi(a), mi(a + 1u)), h_unit(unpack2x16snorm(mw(lw + 4u)))) * mpu);
+            past = max(past, -dot(q - vec2f(mi(first), mi(first + 1u)), h_unit(unpack2x16snorm(mw(lw + 4u)))) * mpu);
         }
         if (mf(along + M_SAMPLE * last) - mf(along + M_SAMPLE * (i + 1u)) <= sb.h + H.ceiling_release) {
-            let a = samples + M_SAMPLE * (ln.first + last);
+            let a = first + M_SAMPLE * last;
             past = max(past, -dot(q - vec2f(mi(a), mi(a + 1u)), h_unit(unpack2x16snorm(mw(lw + 5u)))) * mpu);
         }
         let out = length(vec2f(max(across - half, 0.0), past));
@@ -1320,7 +1323,7 @@ fn h_ceiling(block: u32, q: vec2f, mpu: f32, at: vec2u) -> f32 {
         }
         let len_m = len * mpu;
         let z = h_hermite(sa.z, sb.z, sa.grade * len_m, sb.grade * len_m, f) + (sa.bank + f * (sb.bank - sa.bank)) * clamp(lateral, -half, half);
-        best = min(best, z - ln.ret + H.face_max * out + h_release(out, H.ceiling_release).y);
+        best = min(best, z - mf(lw + 10u) + H.face_max * out + h_release(out, H.ceiling_release).y);
     }
     return best;
 }
