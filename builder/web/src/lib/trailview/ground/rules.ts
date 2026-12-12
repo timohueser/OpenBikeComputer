@@ -73,7 +73,7 @@ const lerp = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] 
  * ground in tussocks and low shrubs, 1 where its rows are hedges, and its stones share (rocks.wgsl); a colour per lithology, alpha 1 where it is banded; the cliff
  * (alpha 1 where named), the colour of each patch (alpha its share), the terrain scalars (outcrops,
  * cos turf_deg, 0), the bedding normal (alpha the season's bare_luma, 0 for none) and the
- * palette snap; the sea's deep and shallow colours; per patch its size and 1 for dots; the paint of
+ * palette snap; the sea's deep and shallow colours; per patch its size and 1 for a tint; the paint of
  * the turf (alpha 1 where it has one); the road surfaces with the kerb, the edge line of main roads, concrete,
  * setts, a zebra's paint and on setts, the give-way form and the dashes. Then the vocabulary: per material its cover, the patches over it as bits, rocky and rough;
  * per lithology its hardness, the share of its rock that rough ground over it shows and its habit on a wall (rock/habits.ts); per material the metres across its rows and along them (fields.wgsl), 0 where it has none.
@@ -90,12 +90,12 @@ export function slots(vocabulary: Vocabulary) {
 }
 
 /**
- * The patches of a look in the order that they draw: dots, then blotches, each form by name. The
+ * The patches of a look in the order that they draw: tints, then blotches, each form by name. The
  * order of keys is no rule: rules.json sorts them, and JavaScript puts keys like integers first.
  */
 export function patchesOf(look: Region['look']): Patch[] {
     const listed = Object.entries(look.patches ?? {}).flatMap(([name, patch]) => (patch ? [{ name, patch }] : []));
-    const rank = ({ name, patch }: (typeof listed)[number]) => `${patch.form === 'dots' ? 0 : 1}${name}`;
+    const rank = ({ name, patch }: (typeof listed)[number]) => `${patch.form === 'tint' ? 0 : 1}${name}`;
     return listed.sort((a, b) => (rank(a) < rank(b) ? -1 : 1)).map(({ patch }) => patch).slice(0, PATCHES);
 }
 
@@ -138,7 +138,7 @@ export function packRules(regions: Region[], vocabulary: Vocabulary, season: num
         });
         set(SLOT.cliff, linear(look.cliff ?? '#000000'), look.cliff ? 1 : 0);
         patches.forEach((patch, k) => set(SLOT.patches + k, ...paint(inSeason(patch.colour, season), patch.share)));
-        const shape = (k: number) => [patches[k]?.size_m ?? 1, +(patches[k]?.form === 'dots')];
+        const shape = (k: number) => [patches[k]?.size_m ?? 1, +(patches[k]?.form === 'tint')];
         set(SLOT.shapes, [...shape(0), shape(1)[0]], shape(1)[1]);
         set(SLOT.turf, ...paint(inSeason(look.turf ? look.materials?.[look.turf]?.colour : undefined, season), 1));
         set(SLOT.terrain, [look.outcrops, Math.cos(look.turf_deg * Math.PI / 180), 0], 0);

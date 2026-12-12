@@ -8,7 +8,7 @@
  "look": {
   "hazeKm": 70,
   "ramps": {"needle": {"spring": ["#24342a", "#243628", "#223626"], "summer": ["#24342a", "#243628", "#223626"], "autumn": ["#24342a", "#243628", "#223626"]}, "broad": {"spring": ["#3c5230", "#3a542c", "#38542a"], "summer": ["#34482a", "#324a28", "#304a26"]}, "grass": {"spring": ["#8a9058", "#7a8a4a", "#668040"], "summer": ["#707a48", "#626f40", "#52663a"], "autumn": ["#9a8a52", "#8c8048", "#7a7442"]}, "bare": ["#7e746c", "#84786e", "#7c7268"], "moss": ["#7c7c5c", "#727454", "#686c4c"]},
-  "patches": {"sphagnum": {"on": ["#moor"], "colour": {"spring": "#7e4430", "summer": "#8a4632", "autumn": "#843a2a"}, "share": 0.35, "size_m": 3, "form": "blotches"}, "hummock": {"on": ["#moor"], "colour": "#a89040", "share": 0.2, "size_m": 1.5, "form": "dots"}},
+  "patches": {"sphagnum": {"on": ["#moor"], "colour": {"spring": "#7e4430", "summer": "#8a4632", "autumn": "#843a2a"}, "share": 0.35, "size_m": 3, "form": "blotches"}, "hummock": {"on": ["#moor"], "colour": "#a89040", "share": 0.2, "form": "tint"}},
   "materials": {"bog": {"colour": {"spring": "#8a8a50", "summer": "#9a9a52", "autumn": "#9a7a48"}, "satellite": 0.3}},
   "rock": "#857a72",
   "grade": {"shadow": [-0.004, -0.002, 0.01], "light": [0.004, 0.002, -0.004], "saturation": 0.82},

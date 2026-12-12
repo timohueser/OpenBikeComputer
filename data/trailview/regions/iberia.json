@@ -28,7 +28,7 @@
    "shrub": ["#7c765a", "#646848", "#4c5a38"],
    "bare": ["#c8b69c", "#b2a48c", "#9a8f78"]
   },
-  "patches": { "steppe": { "on": ["sparse", "bare-soil"], "colour": "#7c7a60", "share": 0.3, "size_m": 1.5, "form": "dots" } },
+  "patches": { "steppe": { "on": ["sparse", "bare-soil"], "colour": "#7c7a60", "share": 0.3, "form": "tint" } },
   "materials": {
    "olive-grove": { "colour": "#6e6e48", "satellite": 0.2 },
    "vineyard": { "colour": { "winter": "#7a6a50", "spring": "#66663a", "summer": "#6a6c3e", "autumn": "#76603c" }, "satellite": 0.6 }

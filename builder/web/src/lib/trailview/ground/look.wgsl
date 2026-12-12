@@ -37,13 +37,12 @@ const OPEN_LOW: f32 = 0.15;
 const OPEN_SPAN: f32 = 1.225;
 
 // A node coarser than level 16 that its distance keeps from splitting (terrain.ts) draws without the
-// road paint, the finest grain and the bushes' dots: the compiler drops them, and with them the registers
+// road paint and the finest grain: the compiler drops them, and with them the registers
 // that they take from every pixel. Such a node lies at least the least range of the tier from the
 // eye (`lod` of budget.ts): 4.6 nodes of level 16 on the desktop. At 71° N on a canvas 2880 pixels
 // tall, an output pixel there spans 0.37 m or more at the screen's centre, and 0.22 m at a corner of a
-// 16:9 frame. That is past the fade of the grain (0.12 m). The dots of a patch fade at 0.1 × size_m:
-// the 3 m that rules.py allows fade before such a node up to 64° N. The phone's 3.7 nodes keep both:
-// its largest frame, an iPad of 2752 pixels in portrait (3:4), gives about 0.22 m at a corner.
+// 16:9 frame. That is past the fade of the grain (0.12 m). The phone's 3.7 nodes keep it so: its largest
+// frame, an iPad of 2752 pixels in portrait (3:4), gives about 0.22 m at a corner.
 // Blotches do not fade: rules.py keeps them two such pixels across.
 override DETAIL: bool = true;
 // The ground of the ground plan's mesh: the ground beside a road, shaped by it, under no paint and with facets of its own.
@@ -623,28 +622,21 @@ fn voronoi(p: vec2f, size: f32) -> vec3f {
     return vec3f(hash(id + 5.0), d2 - d1, hash(id + 9.0));
 }
 
-// A patch of `colour` (alpha its share) over the share `under` of the ground, `r` metres from the eye,
-// where the normal leans `north`.
-// Dots: bushes `shape.x` metres across where a pixel can show them, their share of colour beyond.
-// Else blotches about `shape.x` and 5.75 × `shape.x` metres across.
-fn patched(albedo: vec3f, colour: vec4f, shape: vec2f, under: f32, world: vec2f, north: f32, r: f32, surface_size: f32) -> vec3f {
+// A patch of `colour` (alpha its share) over the share `under` of the ground, where the normal leans `north`: blotches
+// about `shape.x` and 5.75 × `shape.x` metres across, or a tint, even but for a slow swell and the slope's aspect. A tint
+// scales the ground's colour toward `colour` from `base`, its colour without detail, so the detail shows through it.
+fn patched(albedo: vec3f, base: vec3f, colour: vec4f, shape: vec2f, under: f32, world: vec2f, north: f32) -> vec3f {
     if (colour.a <= 0.0 || under <= 0.0) {
         return albedo;
     }
-    let size = shape.x;
     if (shape.y < 0.5) {
+        let size = shape.x;
         let blotches = noise(world / size) * 0.55 + noise(world / (5.75 * size)) * 0.45;
         return mix(albedo, colour.rgb, under * smoothstep(1.0 - colour.a, 1.1 - colour.a, blotches));
     }
     // Slopes facing north stay moister and carry more scrub than slopes facing the sun.
-    let cover = colour.a * under * (0.6 + 0.8 * noise(world / 90.0)) * (1.0 + clamp(3.0 * north, -0.3, 0.6)) * smoothstep(40.0, 70.0, r);
-    let dotted = 1.0 - smoothstep(0.03 * size, 0.1 * size, surface_size);
-    var dots = cover;
-    if (DETAIL && dotted > 0.0) {
-        let bush = voronoi(world, size);
-        dots = mix(cover, step(bush.x, min(cover * 1.6, 1.0)) * smoothstep(0.18, 0.3, bush.y), dotted);
-    }
-    return mix(albedo, colour.rgb, 0.85 * dots);
+    let cover = colour.a * under * (0.6 + 0.8 * noise(world / 90.0)) * (1.0 + clamp(3.0 * north, -0.3, 0.6));
+    return albedo * mix(vec3f(1.0), colour.rgb / max(base, vec3f(0.02)), 0.85 * cover);
 }
 
 // The plants of a row take ROW_SHARE of its pitch across, and darken the ground by ROW_DARK of their share.
@@ -918,7 +910,6 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     // A piece's wall that stands as rock (`road.wall`) is all rock, as a vertical face holds no soil, snow or ground
     // detail, whose texels vary along a wall and not up it.
     let walled = max(steep * (1.0 - g.tree) * (1.0 - road.cover), road.wall);
-    let r = length(relative.xy);
     let far = length(relative);
     let traits = rule(region, slot_traits() + i32(g.material));
     var albedo = g.albedo;
@@ -981,10 +972,10 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
             let planted = row_cover(p.y, ROW_SHARE, w.y) * row_cover(p.x, lengthwise, w.x) * inside;
             albedo *= 1.0 + ROW_DARK * (ROW_SHARE * lengthwise - planted) * (1.0 - road.cover);
         }
-        // The patches of the region in their order: per patch its size and 1 for dots.
+        // The patches of the region in their order: per patch its size and 1 for a tint.
         let shapes = rule(region, slot_cliff() + 8);
-        albedo = patched(albedo, rule(region, slot_cliff() + 1), shapes.xy, g.patches.x, world, n.y, r, surface_size);
-        albedo = patched(albedo, rule(region, slot_cliff() + 2), shapes.zw, g.patches.y, world, n.y, r, surface_size);
+        albedo = patched(albedo, g.albedo, rule(region, slot_cliff() + 1), shapes.xy, g.patches.x, world, n.y);
+        albedo = patched(albedo, g.albedo, rule(region, slot_cliff() + 2), shapes.zw, g.patches.y, world, n.y);
         // Rough ground shows the share of its rock that the lithology says, such as a young lava flow under thin moss: at
         // every distance, as the patches, so it moves the mean colour of a whole lava field too.
         let shows = rule(region, slot_hardness() + i32(g.lithology)).y;
