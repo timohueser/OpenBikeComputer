@@ -802,14 +802,40 @@ pub fn mesh_storeys(
                 let ok: Vec<bool> = (inner.iter().enumerate())
                     .map(|(i, q)| !paved_at(plan, [f64::from(q[0]), f64::from(q[1])]) && clear(i))
                     .collect();
+                // A side road can meet the band between two samples. Leave a gap only at its
+                // own grade: a road running underneath needs the barrier above it.
+                let arms = lines.way(ls[0]).and_then(|w| storeys.mouths.get(&w));
+                let stands = |i: usize| {
+                    if !ok[i] || !ok[i + 1] {
+                        return false;
+                    }
+                    let Some(arms) = arms else {
+                        return true;
+                    };
+                    !(1..4).any(|k| {
+                        let q = part_of(pts[i], pts[i + 1], k, 4).map(f64::from);
+                        let Some(l) = find(words, q) else { return false };
+                        if !lines.way(l).is_some_and(|w| arms.contains(&w)) {
+                            return false;
+                        }
+                        let surface = records::label(words, l)[0] & 0xff;
+                        if surface != Surface::Carriageway as u32 && surface != Surface::Crossing as u32 {
+                            return false;
+                        }
+                        lines
+                            .foot(l, q)
+                            .zip(lines.foot(ls[i], q))
+                            .is_some_and(|(a, b)| (a.2 - b.2).abs() <= STUB_STEP_M)
+                    })
+                };
                 let mut k = 0;
                 while k + 1 < pts.len() {
-                    if !(ok[k] && ok[k + 1]) {
+                    if !stands(k) {
                         k += 1;
                         continue;
                     }
                     let mut e = k + 1;
-                    while e + 1 < pts.len() && ok[e + 1] {
+                    while e + 1 < pts.len() && stands(e) {
                         e += 1;
                     }
                     let (p, q, l) = (&pts[k..=e], &inner[k..=e], &ls[k..=e]);

@@ -1627,6 +1627,9 @@ fn candidates<'a>(
     let (mut seams, cuts) = seams_on_carriageways(&mut cands, &seams);
     seams.retain(|&[a, b]| geom::meets(win, a, b));
     blend_bands(plan, &lines, (&points, &rounded), &cuts, &mut cands);
+    if STOREYS && level == 0 {
+        deck::cut_mouths(&ctx, input, &mut cands);
+    }
     // The seams and rings split at grid lines of `step`, as `grid_points` puts their points.
     let split = |seams: &[[P; 2]], step: i64| -> Vec<[P; 2]> {
         (seams.iter())

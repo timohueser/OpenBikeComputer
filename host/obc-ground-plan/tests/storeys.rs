@@ -386,6 +386,35 @@ fn shell_part(m: &StoreyMesh, t: usize) -> &'static str {
 }
 
 #[test]
+fn the_service_road_meets_the_bridge_beside_the_stream_without_crossing_its_deck() {
+    let key = CellKey { x: 34296, y: 23099 };
+    let rules = Rules::embedded();
+    let mut fix = Fixture::open(&default_dir());
+    let b = build_storeys(fix.request(key), &mut fix.cache, rules, &mut || 0.0).unwrap();
+    let mesh = mesh_storeys(key, &b.storeys, &b.records, &rules.structures).unwrap();
+    let surface = |q| find(&b.records, q).map(|l| records::label(&b.records, l)[0] & 0xff);
+    // At the west end of the Engelberg bridge the service road joins on the north side.
+    // Only the stream and banks run beneath the roadway. The opposite parapet stays intact.
+    let lane = [166960., 28856.];
+    let mouth = [168063., 25990.];
+    let opposite = [167217., 31186.];
+    assert_eq!(surface([168110., 25710.]), Some(Surface::Carriageway as u32));
+    assert!(surface(lane).is_none_or(|s| s != Surface::Shoulder as u32 && s != Surface::Carriageway as u32));
+    let parapet = |q: [f64; 2]| {
+        mesh.part(3).any(|t| {
+            let p = mesh.triangles[t].map(|i| mesh.corner(i as usize).0.map(f64::from));
+            let turns = [0, 1, 2].map(|i| {
+                let [a, b] = [p[i], p[(i + 1) % 3]];
+                (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])
+            });
+            turns.iter().all(|&d| d > 0.0) || turns.iter().all(|&d| d < 0.0)
+        })
+    };
+    assert!(!parapet(mouth));
+    assert!(parapet(opposite));
+}
+
+#[test]
 fn the_storeys_close_stand_on_their_sheets_meet_their_neighbours_and_leave_storey_0_as_it_was() {
     let mut fix = Fixture::open(&default_dir());
     let rules = Rules::embedded();

@@ -6,7 +6,7 @@
 
 use super::{encode, BEYOND, BLEND, CAND, DISC, HEADER, JR, JR_ARM, LABEL, LEG_SHIFT, LINE, SAMPLE, STOREY};
 use super::{BINS, JUNCTION};
-use crate::faces::deck::{clearance, DeckWay, Decks, Storeys, PIER_NEAR_M};
+use crate::faces::deck::{clearance, mouths, DeckWay, Decks, Storeys, PIER_NEAR_M};
 use crate::faces::{candidates, window, Rules, Sliced, LAYERS};
 use crate::frame::CellKey;
 use crate::graph::WayGraph;
@@ -41,6 +41,10 @@ pub fn storeys(graph: &WayGraph, input: &CellInput, rules: &Rules, cell: CellKey
         out.plans.push(faces);
     }
     if !out.plans.is_empty() {
+        for (deck, _, id, _) in mouths(graph, input, rules) {
+            let arms = graph.junctions[id as usize].arms.iter().filter(|a| a.level == crate::graph::Level::Ground);
+            out.mouths.entry(deck.way).or_default().extend(arms.map(|a| a.way));
+        }
         let o = cell.origin();
         let near_m = window(cell, PIER_NEAR_M);
         for f in input.features.iter().filter(|f| f.kind == "bridge-pier" && f.geometry == Geometry::Point) {
