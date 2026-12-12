@@ -1,4 +1,4 @@
-// Storey 0's track and step details near the eye (`mesh/details.rs` of obc-ground-plan): each part built in the
+// Track and step details near the eye (`mesh/details.rs` of obc-ground-plan): each part built in the
 // vertex stage from its rings, corners of the cell's storey mesh (plan/details.wgsl). A level-18 node's parts draw
 // while its square lies within REACH_M of the eye, and cast within CAST_M; from DETAIL_M on they fade out by a
 // dither, and the bed's look paints the sleepers and rails past them (roads/track-looks.wgsl).

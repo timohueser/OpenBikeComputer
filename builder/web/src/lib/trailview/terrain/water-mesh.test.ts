@@ -89,6 +89,10 @@ describe('the water mesh of a node', () => {
         expect(flowsThrough(rings, [0, 0, 10, 0], 0)).toBe(true);
         expect(flowsThrough(rings, [17, 0, 13, 0], 0)).toBe(false);
         expect(flowsThrough(rings, [0, -5, 20, 15], 0)).toBe(false);
+        for (const [a, b] of [[0, 100], [100, 0]]) {
+            expect(flowsThrough(rings, [a, -5, b, -5], 0)).toBe(true);
+            expect(flowsThrough(rings, [a, 5, b, 5], 0)).toBe(false);
+        }
     });
 
     it('holds a stream area to its solved level even with another stream alongside it', () => {

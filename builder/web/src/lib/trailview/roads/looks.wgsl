@@ -103,7 +103,7 @@ fn pebbles(p: vec2f, size: f32, pw: f32) -> vec3f {
 
 // The asphalt's own texture: tone patches, aggregate, chips. Mean about 1.
 fn asphalt_grain(p: vec2f, pw: f32) -> f32 {
-    var t = 0.94 + 0.08 * noise(p / 9.0) + 0.04 * noise(p / 37.0 + 11.0);
+    var t = 0.86 + 0.19 * noise(p / 9.0) + 0.09 * noise(p / 37.0 + 11.0);
     let fine = seen(0.03, pw);
     let mid = seen(0.12, pw);
     t *= 1.0 + 0.16 * mid * (noise(p / 0.05 + 3.0) - 0.5) + 0.3 * fine * (noise(p / 0.011) - 0.5);
@@ -188,7 +188,19 @@ fn paved_look(mat: u32, code: u32, region: u32, w: WayPixel, flags: u32) -> WayL
         return out;
     }
     var c = asphalt(code, region, p, w.pw);
-    if (mat != LOOK_ASPHALT) {
+    // A compacted edge separates narrow asphalt paths from the carriageway.
+    // On residential roads the two wheel paths per lane polish the aggregate.
+    if (mat == LOOK_ASPHALT) {
+        let closed = (1.0 - opens(w, flags)) * seen(0.8, w.cw);
+        if (w.half < 2.0) {
+            let rim = 1.0 - smoothstep(0.08, 0.18 + w.cw, edge);
+            c *= 1.23 + closed * (0.50 * rim - 0.16 * (1.0 - smoothstep(0.12, 0.4, edge)));
+        } else {
+            let wheel = abs(abs(abs(w.across) - 0.5 * w.half) - 0.73);
+            let wear = 1.0 - smoothstep(0.05, 0.51, wheel);
+            c *= 1.0 + closed * (0.18 * (1.0 - smoothstep(0.0, 0.34, edge)) - 0.065 * wear);
+        }
+    } else {
         let paint = markings(mat, code == CODE_ONEWAY, region, w, flags);
         let worn = 1.0 - 0.45 * seen(0.02, w.pw) * smoothstep(0.6, 0.7, noise(p / 0.018) * 0.6 + noise(p / 0.4) * 0.5);
         c = mix(c, rule(region, slot_road_line()).rgb * 1.08, paint * worn);
@@ -480,7 +492,7 @@ fn ballast_look(code: u32, w: WayPixel) -> WayLook {
     out.bump = vec3f(0.9 * seen(0.038, w.pw) * facet, 0.0);
     // Past the bed: the formation's dirt, weeds and the ground.
     out.ground = gives_way(smoothstep(0.0, 0.35, frayed(p, x - w.half, 0.25, w.pw)), w.half + SPILL_M - x, PAVED_REACH_M);
-    if (detail_painted(length(p - look.place.xy)) && x < w.half - 0.3) {
+    if (length(p - look.place.xy) >= DETAIL_M && x < w.half - 0.3) {
         // Sleepers 0.26 m wide, rail heads 6 cm, rusty sides, a rack between.
         let reach = sleeper_half(code);
         let off = (fract(w.along + 0.5) - 0.5) * SLEEPER_SPACING_M;
