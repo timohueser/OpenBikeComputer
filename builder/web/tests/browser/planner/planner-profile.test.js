@@ -83,6 +83,8 @@ test('the planner profile: a drag selects a part that is the search area, a pres
   const profile = page.locator('.elevation');
   const plot = profile.locator('.plot');
   await expect(plot).toBeVisible();
+  const [axis, surface] = await Promise.all([plot.boundingBox(), profile.locator('.surface .track').boundingBox()]);
+  expect([surface.x, surface.width]).toEqual([axis.x, axis.width]);
   // The map reports its view once when it has loaded; that report would count as a move after the search.
   await expect(page.getByLabel('Route map')).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 });
   await page.getByRole('combobox', { name: 'Find a place or ask about the route' }).fill('cafes');

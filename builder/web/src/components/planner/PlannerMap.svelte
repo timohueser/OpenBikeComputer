@@ -33,7 +33,7 @@
     import PlaceList from './PlaceList.svelte';
 
     let {
-        segments = [], gaps = [], coordinates = [], highlightedLines = [], points = [], action, selectedId = null, hoveredId = null, callout = null,
+        segments = [], gaps = [], coordinates = [], highlightedLines = [], surfaceHighlight = false, points = [], action, selectedId = null, hoveredId = null, callout = null,
         drawing = null, highlightedPlaceIds = [], theme = "light", contours = true, slopeAngle = false, wayLayer = null, pickMode = false,
         routing = false, draw = false,
         showRoute = true, hoverProgress = null, center = [8.8, 48.65], zoom = 7,
@@ -49,7 +49,7 @@
         segments?: MapSegment[];
         /** Dashed connectors from the route to points that it does not reach. */
         gaps?: Coordinate[][];
-        coordinates?: Coordinate[]; highlightedLines?: Coordinate[][]; points?: MapPoint[]; action?: MapPoint["kind"];
+        coordinates?: Coordinate[]; highlightedLines?: Coordinate[][]; surfaceHighlight?: boolean; points?: MapPoint[]; action?: MapPoint["kind"];
         selectedId?: string | null; callout?: Coordinate | null; drawing?: string | null; highlightedPlaceIds?: string[];
         hoveredId?: string | null;
         /** The router works on a new line: the shown line is an earlier one and is pale. */
@@ -350,7 +350,8 @@
     }
 
     function highlightData() {
-        return lineData(highlightedLines.filter(line => line.length >= 2).map(line => lineFeature(line)));
+        const properties = surfaceHighlight ? { surface: 1 } : undefined;
+        return lineData(highlightedLines.filter(line => line.length >= 2).map(line => lineFeature(line, properties)));
     }
 
     function restData() {
@@ -437,7 +438,11 @@
         const casingWidth = look(8, 5.5, 9);
         const labels = firstSymbol(map);
         map.addSource("trip-highlight", { type: "geojson", data: highlightData() });
-        map.addLayer({ id: "trip-highlight", type: "line", source: "trip-highlight", layout: round, paint: { "line-color": dark ? "#5a4622" : "#fbe6b8", "line-width": 14 } }, labels);
+        const amber = getComputedStyle(map.getContainer()).getPropertyValue("--amber").trim();
+        map.addLayer({ id: "trip-highlight", type: "line", source: "trip-highlight", layout: round, paint: {
+            "line-color": ["case", ["has", "surface"], amber, dark ? "#5a4622" : "#fbe6b8"],
+            "line-width": ["case", ["has", "surface"], 16, 14],
+        } }, labels);
         map.addSource("trip", { type: "geojson", data: tripData(), promoteId: "day" });
         looks.clear();
         map.addLayer({ id: "trip-casing", type: "line", source: "trip", filter: ["==", ["get", "leg"], "routed"], layout: round, paint: { "line-color": casing, "line-width": casingWidth } }, labels);
