@@ -77,6 +77,21 @@ describe('the box of a portal', () => {
         expect(roadOpenings(mouths(6)).size).toBe(0);
     });
 
+    it('contains both edges and stays below both floors through a divergent entrance', () => {
+        const y = 2 ** 29, m = 1 / metresPerUnit(y);
+        const bore = (h: number, x: number, offset: number, turn: number, z: number): Line => ({
+            kind: TUNNEL, h, deck: 5, abut: [true, false], code: 1, profile: 1, parts: 'none free',
+            xy: [x * m, y - offset * m, (x + 100) * m, y - (offset + turn) * m], z: [z, z - 2],
+        });
+        const main = bore(10, 0, 0, 0, 1000), narrow = bore(2, 1, 1, 0, 999.25);
+        const shared = roadOpenings([main, narrow]).get(main)![0].head!;
+        expect(shared.half - Math.abs(shared.shift)).toBeGreaterThanOrEqual(boreHalf(main));
+        expect(shared.floor).toBeLessThan(999.25 - 0.02 * (shared.depth - 1));
+        const a = bore(6, 0, 0, 0, 1000), b = bore(6, 7, 8, 14, 1000);
+        const head = roadOpenings([b, a]).get(a)![0].head!;
+        expect(head.shift + head.half).toBeGreaterThan(8 + 0.14 * (head.depth - 7) + b.h);
+    });
+
     it('leaves a footway open only where the measured uncovered collar spans the whole access leg', () => {
         const path = (collar: string) => tunnel([
             way('path', { highway: 'footway' }, [7950, 8000, 8000, 8000], [1000, 1000]),

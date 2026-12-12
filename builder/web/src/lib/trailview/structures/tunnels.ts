@@ -78,7 +78,7 @@ export function twins(lines: Line[]): Map<Line, [Twin?, Twin?]> {
     return out;
 }
 
-type Head = { shift: number; half: number; depth: number; room: number[]; drop: number[] };
+type Head = { floor: number; shift: number; half: number; depth: number; room: number[]; drop: number[] };
 type Opening = { head?: Head; open: number[]; depth: number; merge: boolean };
 const openingsByTile = new WeakMap<Line[], Map<Line, Opening[]>>();
 
@@ -94,7 +94,7 @@ export function roadOpenings(lines: Line[]): Map<Line, Opening[]> {
         .sort((a, b) => a.x - b.x || a.y - b.y || a.z - b.z);
     if (mouths.length < 2) return out;
     type Mouth = typeof mouths[number];
-    const project = (a: Mouth, b: Mouth) => {
+    const project = (a: Mouth, b: Pick<Mouth, 'x' | 'y'>) => {
         const unit = metresPerUnit(a.y), x = (b.x - a.x) * unit, y = (b.y - a.y) * unit;
         return { along: x * a.ux + y * a.uy, across: x * a.uy - y * a.ux };
     };
@@ -114,12 +114,27 @@ export function roadOpenings(lines: Line[]): Map<Line, Opening[]> {
     for (const group of new Set(groups.values())) {
         if (group.length < 2) continue;
         const a = group.reduce((a, b) => project(a, b).along < 0 ? b : a);
-        const spans = group.map(m => ({ m, ...project(a, m), half: boreHalf(m.line) })).sort((p, q) => p.across - q.across);
-        const limits = [spans[0], spans.at(-1)!];
-        const edges = limits.map(({ across, half }, i) => half + (i ? across : -across));
-        const half = (edges[0] + edges[1]) / 2, shift = half - edges[0];
-        const depth = portalDepth(a.y) + Math.max(...spans.map(s => s.along));
-        const room = limits.map(({ m, half: h }, i) => (m.line.portalRoom?.[m.end][i] ?? Infinity) - h + half);
+        const depth = portalDepth(a.y) + Math.max(...group.map(m => project(a, m).along));
+        let floor = Infinity;
+        // Bound both edges of the actual strips, including the first cross-section beyond the back.
+        // A narrower bore need not own either outer edge, even when its centre lies further out.
+        const spans = group.map(m => {
+            const { along, across } = project(a, m), h = boreHalf(m.line);
+            const edges = [h - across, h + across], stops = curveStops(m.line);
+            if (m.end) stops.reverse();
+            for (const p of stops) {
+                const q = project(a, p);
+                const radius = h * metresPerUnit(a.y) * Math.abs(p.ax * a.uy - p.ay * a.ux);
+                edges[0] = Math.max(edges[0], radius - q.across);
+                edges[1] = Math.max(edges[1], radius + q.across);
+                floor = Math.min(floor, p.z - LIFT_M);
+                if (q.along >= depth) break;
+            }
+            return { m, along, across, edges };
+        });
+        const limits = [0, 1].map(i => spans.reduce((p, q) => p.edges[i] >= q.edges[i] ? p : q));
+        const half = (limits[0].edges[0] + limits[1].edges[1]) / 2, shift = half - limits[0].edges[0];
+        const room = limits.map(({ m, across }, i) => Math.max(half, (m.line.portalRoom?.[m.end][i] ?? Infinity) + (i ? 1 : -1) * (across - shift)));
         const drop = limits.map(({ m }, i) => m.line.portalDrop?.[m.end][i] ?? 0);
         // Do not put an inner wall down the carriageway where two bores become one.
         const far = (m: Mouth) => m.end ? 0 : m.line.xy.length - 2;
@@ -128,7 +143,7 @@ export function roadOpenings(lines: Line[]): Map<Line, Opening[]> {
         // The individual linings overlap the back of the shared arch, including on a slight bend.
         for (const { m, along } of spans) {
             const open = limits.flatMap((s, i) => s.m === m ? [] : [(i ? 1 : -1) * (m.end ? -1 : 1)]);
-            const head = m === a ? { shift, half, depth, room, drop } : undefined;
+            const head = m === a ? { floor, shift, half, depth, room, drop } : undefined;
             (out.get(m.line) ?? out.set(m.line, []).get(m.line)!)[m.end] = { head, open, depth: depth - along - WALL_M * 2, merge };
         }
     }
@@ -292,7 +307,7 @@ function portal(b: MeshBuilder, line: Line, from: number, to: number, size: type
     const ex = front.x - inside.x, ey = front.y - inside.y, el = Math.hypot(ex, ey) || 1, away: [number, number, number] = [ex / el, -ey / el, 0];
     const quad = (s: Station, corners: Corner[], colour: number, dir: [number, number, number]) => b.quad(corners.map(c => b.at(s, c, colour)) as [number, number, number, number], dir);
     // Close the sill below the floor where a sloping approach meets the opening at an angle.
-    const sill = head ? -LIFT_M : LIFT_M;
+    const sill = head ? head.floor - front.z : LIFT_M;
     quad(front, [[-half, -SINK_M], [half, -SINK_M], [half, sill], [-half, sill]], body, away);
     // The facade, out and in: the wings beside the opening and the wall over the arch; then its top and its ends.
     for (const [st, dir] of [[front, away], [face, [-away[0], -away[1], 0]]] as [Station, [number, number, number]][]) {
@@ -304,7 +319,7 @@ function portal(b: MeshBuilder, line: Line, from: number, to: number, size: type
     fan(b, inside, half, height, DARK, away);
     if (head) {
         // A staggered opening can span the gap between the ends of two different approach decks.
-        const pavement = (p: Station, w: number) => b.at(p, [w, sill], paintOf(line, PAINT | BORE), 0, half);
+        const pavement = (p: Station, w: number) => b.at(p, [w, head.floor - p.z], paintOf(line, PAINT | BORE), 0, half);
         b.quad([pavement(front, -half), pavement(front, half), pavement(back, half), pavement(back, -half)], [0, 0, 1]);
         for (const side of [-1, 1]) b.strip(front, back, [side * half, -SINK_M], [side * half, height * SPRING], TILES, [-side, 0]);
         for (let k = 0; k < ARCH; k++) b.strip(front, back, arch[k], arch[k + 1], ARCH_LINING, [0, -1]);
