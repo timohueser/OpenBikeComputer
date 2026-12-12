@@ -316,8 +316,11 @@ fn tree(cell: vec2i, r: u32, ground_near: f32, slope: f32) {
         leaf = select(1u, 2u, unit_float(mix_bits(h + 7u)) < 0.5);
     }
     let model = model_slot(species_of(region, band, leaf, unit_float(mix_bits(h + 11u))));
+    // Narrow trees lose their lower branches first. Keep the same proportions through the mesh tiers and impostor.
+    let form = unit_float(mix_bits(h + 29u));
+    let breadth = mix(1.14, 0.84, form);
     // A road or a path is a lane through the forest: a crown reaches over it by its radius less its clearance.
-    if (model == 0xffffffffu || crown_off(s, CLEAR * models[model].spread * height)) {
+    if (model == 0xffffffffu || crown_off(s, CLEAR * models[model].spread * height * breadth)) {
         return;
     }
     if (known(coarse)) {
@@ -330,8 +333,10 @@ fn tree(cell: vec2i, r: u32, ground_near: f32, slope: f32) {
     // Kept trees stand wider, so the forest keeps its cover as it thins. In a closed stand the crowns
     // grow narrow and high: their reach shrinks to NARROW of the height as the lift rises.
     let closed = smoothstep(0.5, 0.9, cover_of(code));
-    let width = min(2.0, inverseSqrt(min(1.0, forest.thin * (1.0 - 0.5 * FADE) / (max(d, 1.0) * forest.density)))) * mix(1.0, min(1.0, NARROW / models[model].spread), closed);
-    let lift = (LIFT + LIFT_SPREAD * unit_float(mix_bits(h + 29u))) * closed;
+    let reach = mix(breadth, min(breadth, NARROW / models[model].spread), closed);
+    let widen = inverseSqrt(clamp(forest.thin * (1.0 - 0.5 * FADE) / (max(d, 1.0) * forest.density), 0.25, 1.0));
+    let width = min(2.0, reach * widen);
+    let lift = (LIFT + LIFT_SPREAD * form) * closed;
     let m = models[model];
     let low = stood.x + height * select(m.crown, lift, m.trunk != 0.0 && lift > m.crown);
     let spread = EYE_CLEAR_SPREAD_M * unit_float(mix_bits(h + 37u));

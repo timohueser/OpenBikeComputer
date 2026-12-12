@@ -11,21 +11,23 @@ const GRASS: Record<Season, Ramp> = {
 };
 
 /**
- * Nine blades, each bent once at its middle: three stand in the middle and nod, and six shorter ones leave the
- * foot at a slant and bow over round them, so the tuft is a small fountain.
+ * Three sheaves from one foot, each with a tall blade between two that bow out. They lean together at the tips.
  */
 function grass(season: Season, rand: () => number): Geometry {
-    const colour = byHeight(ramp(GRASS[season]), 0.9);
+    const colour = byHeight(ramp(GRASS[season]), 0.9), lean = 0.1 + 0.25 * rand();
     const parts: Geometry[] = [];
-    for (let k = 0; k < 9; k++) {
-        const inner = k < 3, a = (inner ? k / 3 : (k + 0.5) / 6) * 2 * Math.PI + rand() * 0.6;
-        const [c, s] = [Math.cos(a), Math.sin(a)], half = (inner ? 0.5 : 0.42) * (1 + 0.25 * rand());
-        const [rise, bow] = inner ? [0.05 + 0.2 * rand(), 0.35 + 0.25 * rand()] : [0.4 + 0.25 * rand(), 1.1 + 0.3 * rand()];
-        const d = inner ? 0 : 0.05, reach = half * (Math.sin(rise) + Math.sin(bow));
-        const middle: Vec = [(d + half * Math.sin(rise)) * c, (d + half * Math.sin(rise)) * s, half * Math.cos(rise)];
-        const tip: Vec = [(d + reach) * c, (d + reach) * s, half * (Math.cos(rise) + Math.cos(bow))];
-        const width = 0.1 + 0.03 * rand();
-        parts.push(paint(ribbon([[d * c, d * s, 0], middle, tip], [-s, c, 0], (t) => width * (1 - t * t), 2), colour));
+    for (let k = 0; k < 3; k++) {
+        const out = (k / 3) * 2 * Math.PI + rand(), height = 0.7 + 0.45 * rand();
+        const root: Vec = [0.1 * Math.cos(out), 0.1 * Math.sin(out), -0.06];
+        for (const side of [-1, 0, 1]) {
+            const a = out + side * (0.4 + 0.55 * rand()), c = Math.cos(a), s = Math.sin(a);
+            const h = height * (side ? 0.4 + 0.4 * rand() : 1);
+            const reach = side ? 0.38 + 0.25 * rand() : 0.12 + 0.2 * rand();
+            const middle: Vec = [root[0] + 0.3 * reach * c, root[1] + 0.3 * reach * s, 0.62 * h];
+            const tip: Vec = [root[0] + reach * c + lean * h, root[1] + reach * s, h];
+            const width = 0.08 + 0.07 * rand();
+            parts.push(paint(ribbon([root, middle, tip], [-s, c, 0], t => width * (1 - t * t), 2), colour));
+        }
     }
     return merge(parts);
 }

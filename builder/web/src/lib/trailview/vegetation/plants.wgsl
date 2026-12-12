@@ -91,6 +91,13 @@ fn grid_point(cell: vec2i, units: i32) -> vec2i {
     return cell * units + vec2i(vec2f(plant_hash(cell, 1u), plant_hash(cell, 2u)) * f32(units));
 }
 
+// Neighbours sometimes draw from the same seed, keeping the pack's odds for each species.
+// Spread the edges of a six-cell patch over three cells with the plant's own jitter.
+fn patch_cell(u: vec2i, units: i32) -> vec2i {
+    let jitter = u & vec2i(units - 1);
+    return (u + 3 * jitter) / (6 * units);
+}
+
 // Metres from the eye to a point of LOD space on the ground about the eye's own.
 fn reach_of(s: vec2f) -> f32 {
     return length(vec3f(s, plants.above));
@@ -123,6 +130,8 @@ fn ground_plants(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     let region = ground.b * REGION_WORDS;
+    let neighbours = patch_cell(u, GROUND_UNITS);
+    let source = select(cell, neighbours, plant_hash(cell, 26u) < 0.45);
     // The rarer plants come first in the list, so the common one does not take every spot.
     var pick = NO_PLANT;
     var plant = vec4u(0u);
@@ -133,7 +142,7 @@ fn ground_plants(@builtin(global_invocation_id) id: vec3u) {
         }
         let grows = holds(data.regions[region + 2u * k + 1u].xy, ground.r);
         let share = bitcast<f32>(p.z) * select(1.0, 2.5 * smoothstep(0.55, 0.7, stand_of(u, f32(p.y >> 16u))), (p.y & CLUMPED) != 0u);
-        if (grows && plant_hash(cell, 10u + k) < share) {
+        if (grows && plant_hash(source, 10u + k) < share) {
             pick = p.x & 0xffffu;
             plant = p;
             break;
@@ -144,8 +153,10 @@ fn ground_plants(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     let heights = unpack2x16float(plant.w);
-    let height = mix(heights.x, heights.y, plant_hash(cell, 4u)) / sqrt(sqrt(thin)) * size;
-    let seed = mix_bits3(cell.x, cell.y, 11u) % SEEDS;
+    let vigour = plant_hash(neighbours, 27u);
+    let growth = mix(plant_hash(cell, 4u), vigour, 0.6);
+    let height = mix(heights.x, heights.y, growth) / sqrt(sqrt(thin)) * size;
+    let seed = mix_bits3(source.x, source.y, 28u) % SEEDS;
     let model = model_slot(pick + seed);
     if (model == NO_SLOT || kept_off(s, max(0.3, models[model].spread * height))) {
         return;
@@ -160,7 +171,10 @@ fn ground_plants(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     let yaw = 6.2831853 * plant_hash(cell, 5u);
-    emit_tree(model, s, h, height, yaw, 1.0, 0.88 + 0.24 * plant_hash(cell, 6u), 1.0, 0.0, 0.0, pick_of(yaw, height), 0.0, ground_albedo(t), h);
+    let tint = 0.8 + 0.2 * (vigour + plant_hash(cell, 6u));
+    // Bury the downhill edge of the tuft's foot on sloping ground.
+    let root = h - height * 0.1 * min(stood.y, 1.0);
+    emit_tree(model, s, root, height, yaw, 1.0, tint, 1.0, 0.0, 0.0, pick_of(yaw, height), 0.0, ground_albedo(t), h);
 }
 
 @compute @workgroup_size(8, 8)
@@ -208,7 +222,8 @@ fn shrubs(@builtin(global_invocation_id) id: vec3u) {
         total += bitcast<f32>(p.z) * vec2f(f32(h >= band.x && h <= band.y), 1.0);
     }
     let banded = total.x > 0.0;
-    var left = plant_hash(cell, 7u) * select(total.y, total.x, banded);
+    let source = select(cell, patch_cell(u, SHRUB_UNITS), plant_hash(cell, 26u) < 0.55);
+    var left = plant_hash(source, 7u) * select(total.y, total.x, banded);
     var pick = vec4u(NO_PLANT);
     for (var k = 0u; k < SLOTS; k++) {
         let p = data.regions[region + k];

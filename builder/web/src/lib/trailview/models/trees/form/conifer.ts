@@ -14,10 +14,12 @@ function scallop(geo: Geometry, lobes: number, droop: number, seed: number): Geo
     const p = geo.position;
     for (let i = 0; i < p.length; i += 3) {
         const [x, y, z] = [p[i], p[i + 1], p[i + 2]];
-        const rim = smooth(0.55, 0.95, Math.hypot(x, y));
-        const tip = 0.5 + 0.5 * Math.cos(Math.atan2(y, x) * lobes + seed);
-        const grow = 1 + 0.08 * rim * (tip - 0.4);
-        p.splice(i, 3, x * grow, y * grow, z - droop * rim * tip);
+        const rim = smooth(0.3, 0.95, Math.hypot(x, y)), a = Math.atan2(y, x);
+        // Long branches hang below their neighbours. A slow bend across the whorl breaks its level rim.
+        const bend = Math.sin(2 * a + seed);
+        const tip = 0.5 + 0.5 * Math.cos(a * lobes + seed + bend);
+        const grow = 1 + rim * (0.32 * (tip - 0.65) + 0.08 * bend);
+        p.splice(i, 3, x * grow, y * grow, z - rim * (droop * tip + 0.1 * bend));
     }
     return geo;
 }
