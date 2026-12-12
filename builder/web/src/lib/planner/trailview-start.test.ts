@@ -9,7 +9,7 @@ import type { PlannerConfig } from './config';
 import * as drop from './trailview-first';
 import { startTrailView, trailViewOpen } from './trailview-start';
 
-const canvas = {} as HTMLCanvasElement, config = {} as PlannerConfig, view = { lon: 8, lat: 46 } as View;
+const canvas = {} as HTMLCanvasElement, config = { layers: {} } as PlannerConfig, view = { lon: 8, lat: 46 } as View;
 
 afterEach(() => {
     vi.restoreAllMocks();
@@ -48,11 +48,14 @@ it('reuses the pending device on immediate reopen and ignores a late first view'
     const waiting = open(first);
     first.abort();
     let arrive!: (result: drop.FirstView) => void;
-    vi.spyOn(drop, 'firstView').mockReturnValue(new Promise(resolve => { arrive = resolve; }));
+    const firstView = vi.spyOn(drop, 'firstView').mockReturnValue(new Promise(resolve => { arrive = resolve; }));
+    const features = vi.fn();
+    vi.spyOn(terrain, 'featureTiles').mockReturnValue(features);
     const pending = open(second, {} as drop.Near);
     await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
-    expect(start.mock.calls[0][5]).toMatchObject({ tier: 'phone', signal: second.signal });
+    expect(firstView.mock.calls[0][4]).toBe(features);
+    expect(start.mock.calls[0][5]).toMatchObject({ tier: 'phone', signal: second.signal, features });
     second.abort();
     expect(await open(last)).toBe(engine);
     arrive({ lat: 0, lon: 0, heading: 90 });

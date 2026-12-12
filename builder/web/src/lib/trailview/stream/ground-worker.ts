@@ -1,6 +1,7 @@
 // Decodes the ground, colour and snow tiles of a ground tile and builds its pages, off the main thread.
 import { colourTexels, groundPages, type GroundDate, type Raster } from './ground-pages';
 import { wasmPixels, type Pixels } from './exact-pixels';
+import { imagePixels } from '../../planner/layers/terrain';
 
 /** A tile body of a layer of specs/trailview-tiles.md. */
 export interface Body { key: string; z: number; x: number; y: number; body: ArrayBuffer; layer: 'ground' | 'colour' | 'snow' }
@@ -61,34 +62,33 @@ async function exact(decode: (body: ArrayBuffer) => Promise<Pixels>): Promise<bo
     return [0, 1, 2, 255].every((alpha, i) => [200, 100, 50, alpha].every((byte, c) => data[4 * i + c] === byte));
 }
 
-let straight: Promise<(body: ArrayBuffer) => Promise<Pixels>> | undefined;
+// Probe while the release metadata loads. The first message reports a failure to the caller.
+const straight = exact(webglPixels).then(async browser => {
+    if (browser) return webglPixels;
+    console.info('TrailView decodes the ground tiles in WASM: this browser does not decode the colour under a low alpha exactly.');
+    if (!(await exact(wasmPixels))) throw new Error('This browser does not decode the RGB under a low alpha exactly, which the ground needs.');
+    return wasmPixels;
+});
+straight.catch(() => {});
 
-/** The exact decode of the ground tiles: the browser's through WebGL where it is exact, else WASM. */
-function straightDecode(): Promise<(body: ArrayBuffer) => Promise<Pixels>> {
-    straight ??= exact(webglPixels).then(async browser => {
-        if (browser) return webglPixels;
-        console.info('TrailView decodes the ground tiles in WASM: this browser does not decode the colour under a low alpha exactly.');
-        if (!(await exact(wasmPixels))) throw new Error('This browser does not decode the RGB under a low alpha exactly, which the ground needs.');
-        return wasmPixels;
-    });
-    return straight;
+// Opaque tiles need no alpha recovery. Keep their readbacks off the GPU that draws the scene.
+async function opaquePixels(body: ArrayBuffer): Promise<Pixels> {
+    const { width, data } = await imagePixels(new Uint8Array(body));
+    return { size: width, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
 }
-
-/** Fails where this worker has no exact decode. */
-const probe = (): Promise<unknown> => straightDecode();
 
 /** The bytes of a tile as `groundPages` reads them. */
 async function decode({ body, layer }: Body): Promise<{ size: number; channels: number; data: Uint8Array }> {
     if (layer === 'colour') {
         // The NDVI tile, then the colour: the RIFF header of the NDVI tile gives its length.
         const split = 8 + new DataView(body).getUint32(4, true);
-        const [ndvi, rgb] = await Promise.all([webglPixels(body.slice(0, split)), webglPixels(body.slice(split))]);
+        const [ndvi, rgb] = await Promise.all([opaquePixels(body.slice(0, split)), opaquePixels(body.slice(split))]);
         if (ndvi.size !== 256 || rgb.size !== 512) throw new Error(`A colour tile has a ${ndvi.size} px NDVI tile and ${rgb.size} px colour.`);
         return { size: rgb.size, channels: 4, data: colourTexels(ndvi.data, rgb.data) };
     }
     // Only the ground carries data under an alpha below 255; the colour and snow images are opaque, which every browser decodes exactly.
-    if (layer === 'ground') return { channels: 4, ...(await (await straightDecode())(body)) };
-    const { size, data } = await webglPixels(body);
+    if (layer === 'ground') return { channels: 4, ...(await (await straight)(body)) };
+    const { size, data } = await opaquePixels(body);
     // A snow tile is a run image: the first band in red, the last band in green.
     const run = new Uint8Array(2 * size * size);
     for (let i = 0; i < size * size; i++) {
@@ -131,7 +131,7 @@ self.onmessage = async ({ data: { id, job, bytes } }: MessageEvent<{ id: number;
     try {
         if (!job) {
             cap = bytes!;
-            await probe();
+            await straight;
             return void self.postMessage({ id });
         }
         // A tile of a layer other than the ground that does not decode leaves that layer out, and the pages are not complete.

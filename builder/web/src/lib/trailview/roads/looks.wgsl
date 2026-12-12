@@ -501,7 +501,7 @@ fn ballast_look(code: u32, w: WayPixel) -> WayLook {
 // ground plan.
 fn way_look(mat: u32, code: u32, region: u32, su: vec2f, w: WayPixel, flags: u32, slope: f32, altitude: f32, piece: bool) -> WayLook {
     if (mat >= DETAIL_MATS) {
-        return detail_look(mat, su, w, altitude);
+        return detail_look(mat, su, w, altitude, slope);
     }
     switch mat {
         case MAT_KERB: {

@@ -9,8 +9,8 @@
      * at SPIN degrees a second. When the view has settled, the heading catches the needle as north catches the needle
      * of a compass: it runs on to the heading, LEAD degrees at least, and gathers speed evenly up to CATCH. There the
      * caption names the direction, and the needle swings past the heading and back, once in SWING_MS and each time
-     * less far, for WOBBLE_MS. The cover fades REST_MS later: the last swings are under a degree, so the needle has
-     * looked at rest for twice as long by then. The swing has a keyframe every FRAME_MS, a frame of a fast screen. */
+     * less far, for WOBBLE_MS. The cover starts fading REST_MS after the caption appears, while the needle settles.
+     * The swing has a keyframe every FRAME_MS, a frame of a fast screen. */
     const GROW_MS = 420, SPIN = 240, LEAD = 90, CATCH = 960, SWING_MS = 300, WOBBLE_MS = 750, REST_MS = 150, FRAME_MS = 8;
 
     /** The needle's way once the heading catches it at `from` degrees: `angle(ms)` runs to the heading in `run` ms
@@ -139,8 +139,7 @@
 
     const wait = (ms: number) => new Promise(resolve => rest = setTimeout(resolve, ms));
 
-    /** The heading catches the needle, the caption names it when the needle is there, and the cover goes after the
-     * needle rests. With reduced motion the needle stands on the heading at once. */
+    /** The caption names the heading when the needle reaches it. With reduced motion that happens at once. */
     async function swing(heading: number) {
         const { run, duration, angle } = caught((Number(turning?.currentTime) || 0) * SPIN / 1000 % 360, heading);
         // A spin that is cancelled never finishes: nothing may wait for it.
@@ -154,7 +153,6 @@
             await Promise.race([wait(run), turning.finished]);
         }
         settled = heading;
-        await turning?.finished;
         await wait(REST_MS);
         shown = true;
     }
