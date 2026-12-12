@@ -1,7 +1,7 @@
 // #include water-cut.wgsl
 // The water: the meshes of water-mesh.ts, hidden where the terrain stands above them. Each drawn node
 // draws the mesh of the node whose page it draws and keeps the part over its own square. A lake lies
-// at its level, a river area on the mesh (water_ground). A river or a stream is a
+// at its level, a river area at the level of its channel or on the mesh (water_ground). A river or a stream is a
 // ribbon on it at its width, at least RIBBON_PIXELS wide, and fades with its share of that width. The
 // shading is water-look.wgsl's. The water mirrors the land from the last frame's picture (mirror_at), and a
 // lake shows its shore by the depth of the water over its bed (water_shore). The sea's body is the deep
@@ -67,8 +67,6 @@ struct WaterIn {
 
 // The draw of the sea.
 override SEA_DRAW: bool = false;
-// The draw of the lakes: the terrain under a lake is its bed (bed_depth of stamp-core.wgsl).
-override BED_DRAW: bool = false;
 // The sea lies at this share of the lift of water over the terrain: under a lake at sea level. A river
 // area or a ribbon in the sea lies on its bed, under it, on the levels that cut the sea.
 const SEA_LIFT: f32 = 0.5;
