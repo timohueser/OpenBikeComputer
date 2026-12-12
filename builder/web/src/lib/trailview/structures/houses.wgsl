@@ -25,7 +25,7 @@ struct House {
     // Metres per world unit at the house.
     unit: f32,
     // The kind (4 bits), the roof that OSM names (2), the shape (1) at bit 6, a flat roof (1), the front wall + 1
-    // (3, 0 for none) at bit 8, over a tunnel part's room at bit 11, a seed at bit 16.
+    // (3, 0 for none) at bit 8, over a tunnel part's room at bit 11, residential at bit 12, a seed at bit 16.
     bits: u32,
 }
 
@@ -69,7 +69,7 @@ struct Drawn {
     storey: f32,
     storeys: f32,
     // The kind (4 bits), the form (4) at bit 4, the timber (2) at bit 8, shutters at bit 10, the front wall (2) at bit 11, over a
-    // tunnel part at bit 13, the seed at bit 16.
+    // tunnel part at bit 13, the chalet variant at bit 14, the seed at bit 16.
     bits: u32,
     // The windows' size as a share of the kind's.
     windows: f32,
@@ -389,8 +389,13 @@ fn pick(style: u32, list: u32, seed: u32) -> vec3f {
     return unpack4x8unorm(params.styles[style].colours[list][min(u32(seeded(seed, list) * f32(n)), n - 1u)]).rgb;
 }
 
-// What a house's style and footprint make of it.
+// Residential variants in the chalet style. Zero uses the regional defaults.
+const PLASTER: u32 = 1u;
+const LODGE: u32 = 2u;
+const BAYS: u32 = 3u;
+
 struct Shape {
+    variant: u32,
     kind: u32,
     form: u32,
     // Along and across: half its sides; the wall to the eaves, a storey and the storeys.
@@ -435,6 +440,11 @@ fn shape_of(h: House, index: u32) -> Shape {
     s.storey = s.wall / s.storeys;
     s.pitch = select(mix((*style).pitch.x, (*style).pitch.y, seeded(seed, 7u)), mix(10.0, 16.0, seeded(seed, 7u)), greenhouse);
     let roof = (h.bits >> 4u) & 3u;
+    // The local chalet style has projecting balconies under a straight gable.
+    let alpine = (*style).timber == 1u && (flags & BALCONIES) != 0u && (*style).hip == 0.0;
+    let home = (h.bits & (1u << 12u)) != 0u;
+    let family = seeded(seed, 22u);
+    s.variant = select(0u, select(select(LODGE, PLASTER, family < 0.33), BAYS, family > 0.7), alpine && home);
     s.hip = select(select(select(select(0.5, 1.0, roof == 2u), 0.0, roof == 1u), (*style).hip, roof == 0u), 0.0, greenhouse);
     // A church is of masonry, or all of wood in a style of wooden churches.
     s.wooden = church && (flags & WOODEN) != 0u;
@@ -455,6 +465,22 @@ fn shape_of(h: House, index: u32) -> Shape {
     s.balconies = (flags & BALCONIES) != 0u && !plain && s.kind != BLOCK && seeded(seed, 14u) < SHARES.y;
     s.flowers = (flags & FLOWER_BOXES) != 0u && seeded(seed, 15u) < SHARES.z;
     s.dormers = (flags & DORMERS) != 0u && !plain;
+    if (s.variant != 0u) {
+        let lodge = s.variant == LODGE;
+        s.timber = select(0u, 1u, lodge);
+        s.shutters = s.variant == PLASTER;
+        s.balconies = lodge || (s.variant == BAYS && mixed > 0.4);
+        s.flowers = lodge;
+        if (roof == 0u) {
+            if (s.variant == PLASTER) {
+                s.hip = 0.75;
+                s.pitch += 7.0;
+            } else if (lodge && h.width > 9.0) {
+                s.pitch += 5.0;
+                s.dormers = true;
+            }
+        }
+    }
     // A flat roof flattens any kind but a church, which keeps its tower; a style's own roof
     // takes any kind but a church, a greenhouse and a granary, and a cone none of blocks and halls.
     let flat = ((h.bits >> 7u) & 1u) == 1u;
@@ -557,7 +583,7 @@ fn slots_of(s: Shape, index: u32, bottom: f32) -> Slots {
         let pair = select(0.0, 1.0, dormers >= 2.0);
         let front = vec3f(w.y, w.y + 0.25, w.y + 0.02);
         // Half a balcony's length: most of a short front, and no more than BALCONY_HALF_M of a long one.
-        let balcony = min(0.6 * w.x, BALCONY_HALF_M);
+        let balcony = select(min(0.6 * w.x, BALCONY_HALF_M), min(0.86 * w.x, 11.0), s.variant == LODGE);
         let flowers = select(0.0, 1.0, s.flowers);
         let boxes = BALCONY_PARTS_M.z * flowers;
         // A chimney's shaft is CHIMNEY_M square.
@@ -757,24 +783,40 @@ fn fit(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) loc
     d.storey = s.storey;
     d.storeys = s.storeys;
     d.windows = select(params.styles[out.style].windows, 1.0, params.styles[out.style].windows <= 0.0);
-    let below = out.ground;
+    // A half turn puts the gallery on the long wall facing the street. Rotate its foot samples too.
+    let entry = (h.bits >> 8u) & 7u;
+    let turn = entry == 3u && !outline && s.variant != 0u && (s.balconies || s.dormers);
+    d.turn = select(d.turn, -d.turn, turn);
+    let below = select(out.ground, out.ground.zwxy, turn);
+    if (s.variant == BAYS) {
+        d.windows *= 0.84;
+    }
     d.ground = vec2u(pack2x16float(below.xy), pack2x16float(below.zw));
     // The door is in the wall that faces the road, else in the wall whose ground lies nearest the floor.
     let mids = abs(0.5 * (below + below.yzwx));
     let nearest = min(min(mids.x, mids.y), min(mids.z, mids.w));
-    let walked = (h.bits >> 8u) & 7u;
+    let walked = select(entry, 1u, turn);
     let front = select(select(select(select(3u, 2u, mids.z == nearest), 1u, mids.y == nearest), 0u, mids.x == nearest), walked - 1u, walked != 0u);
-    d.bits = s.kind | (s.form << 4u) | (s.timber << 8u) | (u32(s.shutters) << 10u) | (front << 11u) | select(0u, PARTED, ((h.bits >> 11u) & 1u) == 1u) | (h.bits & 0xffff0000u);
+    d.bits = s.kind | (s.form << 4u) | (s.timber << 8u) | (u32(s.shutters) << 10u) | (front << 11u) | select(0u, PARTED, ((h.bits >> 11u) & 1u) == 1u)
+        | (s.variant << 14u) | (h.bits & 0xffff0000u);
     let seed = h.bits >> 16u;
-    let wood = pick(out.style, 1u, seed);
-    let shutter = select(pick(out.style, 4u, seed), wood, s.timber == 3u);
+    let wood = pick(out.style, 1u, seed) * select(1.0, 1.15, s.variant == LODGE);
+    var shutter = select(pick(out.style, 4u, seed), wood, s.timber == 3u);
     // A greenhouse is one sheet, walls and roof; a wooden church is of its wood under shingles.
     var sheets = SHEETS;
     let sheet = sheets[min(u32(seeded(seed, 5u) * 4.0), 3u)];
     // No two houses weather alike: each wall and each roof is a little lighter or darker than its colour.
     let weather = vec2f(mix(WEATHER.x, WEATHER.y, seeded(seed, 17u)), mix(WEATHER.z, WEATHER.w, seeded(seed, 18u)));
-    let render = min(vec3f(1.0), select(select(pick(out.style, 0u, seed), wood, s.wooden), sheet, s.kind == GREENHOUSE) * weather.x);
-    let roof = min(vec3f(1.0), select(select(select(pick(out.style, 2u, seed), FLAT_ROOF, s.form == T_FLAT), wood * 0.7, s.wooden), sheet, s.kind == GREENHOUSE) * weather.y);
+    var render = min(vec3f(1.0), select(select(pick(out.style, 0u, seed), wood, s.wooden), sheet, s.kind == GREENHOUSE) * weather.x);
+    var roof = min(vec3f(1.0), select(select(select(pick(out.style, 2u, seed), FLAT_ROOF, s.form == T_FLAT), wood * 0.7, s.wooden), sheet, s.kind == GREENHOUSE) * weather.y);
+    if (s.variant == PLASTER) {
+        render *= mix(vec3f(0.92, 0.84, 0.69), vec3f(0.93, 0.94, 0.92), seeded(seed, 23u));
+        shutter = mix(shutter, vec3f(0.27, 0.29, 0.26), 0.48);
+        roof *= vec3f(1.18, 0.86, 0.73);
+    } else if (s.variant != 0u) {
+        render *= 0.92;
+        roof = mix(roof, vec3f(0.24, 0.26, 0.28), 0.65);
+    }
     d.colours = array<u32, 8>(
         pack4x8unorm(vec4f(render, 1.0)), pack4x8unorm(vec4f(wood, 1.0)), pack4x8unorm(vec4f(roof, 1.0)),
         pack4x8unorm(vec4f(select(pick(out.style, 3u, seed), wood * 0.55, s.kind == BARN || s.kind == GRANARY), 1.0)), pack4x8unorm(vec4f(shutter, 1.0)),
@@ -893,9 +935,9 @@ fn template_at(vertex: u32, instance: u32) -> Placed {
 
 struct OutlineIn {
     @location(0) at: vec2i,
-    // The house, 1 << 31 at the top of the wall, 1 << 30 on the roof.
+    // House index (16 bits), wall length in decimetres (13), entrance (1), roof (1), top (1).
     @location(1) bits: u32,
-    // On a wall the metres along the outline; on the roof the metres inward from the walls.
+    // On a wall the metres from its corner; on the roof the metres inward from the walls.
     @location(2) along: f32,
 }
 
@@ -923,7 +965,7 @@ fn outline_caster(o: OutlineIn) -> @builtin(position) vec4f {
 }
 
 fn outline_at(o: OutlineIn) -> Placed {
-    let v = lists[LISTS + DRAWS * draw_of.capacity + (o.bits & 0x3fffffffu)];
+    let v = lists[LISTS + DRAWS * draw_of.capacity + (o.bits & 0xffffu)];
     if (v == NO_DRAW) {
         return Placed(v, vec2f(0.0), vec3f(0.0), 0u);
     }
@@ -936,7 +978,7 @@ fn outline_at(o: OutlineIn) -> Placed {
     let t = drawn[v].turn;
     let off = s - drawn[v].centre;
     let local = vec3f(vec2f(dot(off, t), dot(off, vec2f(-t.y, t.x))) / dot(t, t), select(slot(v, Z_SLOTS), drawn[v].wall, (o.bits >> 31u) == 1u) + select(0.0, o.along * rise, roofed));
-    return Placed(v, s, local, select(M_WALL, select(M_ROOF, M_FLAT, rise == 0.0), roofed) | (4u << 4u));
+    return Placed(v, s, local, select(M_WALL, select(M_ROOF, M_FLAT, rise == 0.0), roofed) | (4u << 4u) | (o.bits & 0x3fff0000u));
 }
 
 fn srgb(c: vec3f) -> vec3f {
@@ -1023,11 +1065,11 @@ fn ground_under(d: Drawn, at: vec2f) -> f32 {
 }
 
 // The paint of wall `wall`, `len` metres long, at `u` metres along it and `z` above F, over the ground
-// `grounds` below F at its two ends; `w` is the size of a pixel in metres, and `first` the number of the
-// wall's first window. Windows and doors are cells of a grid, as in the prototype. A window is a surround
+// `grounds` below F at its two ends; `w` is the size of a pixel in metres.
+// Windows and doors are cells of a grid, as in the prototype. A window is a surround
 // and a sill on the wall, the wall's depth in shade, a frame, and panes between its bars. Alpha: how much
 // the cell shines at night.
-fn facade(d: Drawn, wall: u32, first: u32, u: f32, len: f32, z: f32, front: bool, grounds: vec2f, w: f32) -> vec4f {
+fn facade(d: Drawn, wall: u32, u: f32, len: f32, z: f32, front: bool, grounds: vec2f, w: f32) -> vec4f {
     let kind = d.bits & 15u;
     let timber = (d.bits >> 8u) & 3u;
     // Smaller windows stand farther apart, their sills higher and their lintels lower.
@@ -1035,8 +1077,17 @@ fn facade(d: Drawn, wall: u32, first: u32, u: f32, len: f32, z: f32, front: bool
     let seed = d.bits >> 16u;
     k.window *= vec2f(d.windows, rhythm(seed) / d.windows);
     k.opening = mix(vec2f(dot(k.opening, vec2f(0.5))), k.opening, d.windows);
+    let variant = (d.bits >> 14u) & 3u;
     let wood = colour_of(d, C_WOOD);
     let plinth = colour_of(d, C_PLINTH);
+    // Keep room for shutters on both sides. A timber bay holds a wider, taller group of panes.
+    if (variant == PLASTER) {
+        k.window.x *= 0.79;
+        k.opening = vec2f(0.27, 0.83);
+    } else if (variant != 0u) {
+        k.opening = vec2f(0.21, 0.84);
+        k.window.x *= select(1.18, 1.74, variant == BAYS);
+    }
     let n = max(1.0, floor(len / k.window.y));
     let column = clamp(floor(u / len * n), 0.0, n - 1.0);
     let centre = len * (column + 0.5) / n;
@@ -1056,12 +1107,29 @@ fn facade(d: Drawn, wall: u32, first: u32, u: f32, len: f32, z: f32, front: bool
     // Whether the window of the pixel's cell shines, and the share of its cell that it fills: far off,
     // a pixel shows one window's light at that share, so a far village is lit dots of the same light.
     let storey = clamp(floor(z / d.storey), lowest, d.storeys - 1.0);
-    let shows = z >= lowest * d.storey;
-    let lit = select(0.0, 1.0, lived && shows && seeded(seed ^ (wall << 20u) ^ (u32(storey + 16.0) << 24u), first + u32(column)) < LIT);
+    let shows = z >= lowest * d.storey && len > k.window.x + 0.35;
+    let lit = select(0.0, 1.0, lived && shows && seeded(seed ^ (wall << 20u) ^ (u32(storey + 16.0) << 24u), u32(column)) < LIT);
     let share = k.window.x / k.window.y * (k.opening.y - k.opening.x);
     let off = abs(u - centre);
     let ww = 0.5 * k.window.x;
     var base = select(colour_of(d, C_RENDER), wood, (timber == 2u && z >= 0.0) || (timber == 1u && z > d.storey));
+    if (variant != 0u) {
+        let upper = z > d.storey;
+        let seam = abs(z - round(z / d.storey) * d.storey);
+        let band = 1.0 - smoothstep(0.065, 0.11 + w, seam);
+        if (variant == BAYS && upper) {
+            let bay = 1.0 - smoothstep(ww + 0.12, ww + 0.16 + w, off);
+            base = mix(base, wood * 1.25, bay);
+        } else if (variant == LODGE && upper) {
+            base *= 1.0 + 0.14 * (bands(z / 0.46, w / 0.46) - 0.5);
+        } else if (variant == PLASTER) {
+            let corner = min(u, len - u);
+            base = mix(base, min(vec3f(1.0), base * 1.12), select(0.0, 1.0, wall < 4u && corner < 0.45));
+        }
+        let foot = mix(plinth, base, 0.48);
+        base = select(base, foot, z < d.storey && kind == BLOCK);
+        base *= 1.0 - 0.19 * band * (1.0 - smoothstep(0.12, 0.4, w));
+    }
     if (timber == 3u && d.storeys > 1.5 && z > d.storey) {
         let post = abs(u - round(u * n / len) * len / n) < 0.5 * BEAM_M;
         let beam = fract(z / d.storey) * d.storey < BEAM_M || z > d.wall - BEAM_M;
@@ -1081,7 +1149,7 @@ fn facade(d: Drawn, wall: u32, first: u32, u: f32, len: f32, z: f32, front: bool
     let shutters = ((d.bits >> 10u) & 1u) == 1u;
     // A window that would meet the door is left out.
     let at_door = front && sill < door_z + door_high + 0.3 && lintel > door_z - 0.3 && abs(centre - door_at) < 0.5 * k.door + select(1.0, 1.9, shutters) * ww + 0.15;
-    let open = select(0.0, 1.0, sill > ground + 0.1 && !at_door);
+    let open = select(0.0, 1.0, len > k.window.x + 0.35 && sill > ground + 0.1 && !at_door);
     // The thin parts give way with the distance: a far window is its glass, as its cell's mean has it.
     let fine = 1.0 - smoothstep(DETAIL_M.x, DETAIL_M.y, w);
     let trim = mix(base, trim_of(base), fine);
@@ -1109,7 +1177,22 @@ fn facade(d: Drawn, wall: u32, first: u32, u: f32, len: f32, z: f32, front: bool
     let crossed = select(0.0, 1.0, leaves <= 2.0 && head - foot >= TRANSOM_FROM_M);
     let pane = open * opening(off, z, ww - 0.4 * WINDOW_M.x - rim, foot, head, w, arched) * within(abs(across), -1.0, 0.5 * leaf - bar, w)
         * (1.0 - crossed * within(z, across_at - bar, across_at + bar, w));
-    colour = mix(colour, GLASS, pane);
+    var glazing = GLASS;
+    if (variant != 0u) {
+        // The lintel shadows the upper pane. Some rooms have a light blind drawn part way.
+        let room = seeded(seed ^ (wall << 20u) ^ u32(storey + 16.0), u32(column));
+        let height = (z - sill) / (lintel - sill);
+        glazing = mix(vec3f(0.13, 0.15, 0.16), vec3f(0.41, 0.51, 0.58), room * 0.55 + 0.4 * height);
+        let shade = smoothstep(0.7, 1.0, height);
+        glazing *= 1.0 - 0.48 * shade;
+        if (variant == BAYS) {
+            let curtain = smoothstep(ww * 0.55, ww * 0.72 + w, off);
+            glazing = mix(glazing, vec3f(0.68, 0.63, 0.55), curtain * smoothstep(0.25, 0.6, room));
+        }
+        let blind = smoothstep(0.49, 0.54 + w, height) * smoothstep(0.72, 0.84, room);
+        glazing = mix(glazing, mix(colour_of(d, C_RENDER), wood, 0.35), blind);
+    }
+    colour = mix(colour, glazing, pane);
     glow = lit * pane;
     if (front) {
         // The door: a surround on the wall, a stone sill, and the leaf by the kind of the building.
@@ -1117,6 +1200,11 @@ fn facade(d: Drawn, wall: u32, first: u32, u: f32, len: f32, z: f32, front: bool
         let up = z - door_z;
         let half = 0.5 * k.door;
         let high = door_high;
+        if (variant != 0u) {
+            // The dark recess under the lintel and a stone step distinguish the entrance from the glazing.
+            colour = mix(colour, wood * 0.66, within(abs(x), -1.0, half + 0.22, w) * within(up, -0.07, high + 0.26, w));
+            colour = mix(colour, plinth, within(abs(x), -1.0, half + 0.32, w) * within(up, -0.19, 0.05, w));
+        }
         colour = mix(colour, trim, within(abs(x), -1.0, half + WINDOW_M.y, w) * within(up, -1.0, high + WINDOW_M.y, w));
         let leaf = door_leaf(d, kind, x, up, half, high, w, frame_paint, lived && seeded(seed, 98u) < DOOR_LIT);
         let door = within(abs(x), -1.0, half, w) * within(up, -1.0, high, w);
@@ -1188,7 +1276,7 @@ fn house_fragment(in: HouseOut) -> @location(0) vec4f {
             var u = in.along;
             var len = 1e9;
             var grounds = vec2f(-0.5);
-            var first = 0u;
+            var front = wall == ((d.bits >> 11u) & 3u) && (d.bits & 15u) != CHURCH;
             if (wall < 4u) {
                 // A church's nave starts past its tower.
                 let lo = -d.half.x + d.side;
@@ -1199,27 +1287,51 @@ fn house_fragment(in: HouseOut) -> @location(0) vec4f {
                 let below = vec4f(unpack2x16float(d.ground.x), unpack2x16float(d.ground.y));
                 grounds = vec2f(below[wall], below[(wall + 1u) % 4u]);
             } else {
-                // An outline: its windows repeat along it, over the ground between the footprint's corners.
-                let spacing = kind_table(d.bits & 15u).window.y * rhythm(d.bits >> 16u) / d.windows;
-                len = spacing;
-                first = u32(floor(in.along / spacing));
-                u = in.along - f32(first) * spacing;
+                // Centre the grid on each wall so a corner never splits a window.
+                len = max(0.1, f32((in.face >> 16u) & 8191u) * 0.1);
+                front = (in.face & (1u << 29u)) != 0u;
                 let start = in.local.xy - run * u;
                 grounds = vec2f(ground_under(d, start), ground_under(d, start + run * len));
             }
             // A church's door is in its tower.
-            let painted = facade(d, wall, first, u, len, in.local.z, wall == ((d.bits >> 11u) & 3u) && (d.bits & 15u) != CHURCH, grounds, w);
+            let painted = facade(d, wall, u, len, in.local.z, front, grounds, w);
             colour = painted.rgb;
+            if (((d.bits >> 14u) & 3u) != 0u) {
+                let ground = mix(grounds.x, grounds.y, u / len);
+                let shade = 1.0 - smoothstep(vec2f(0.0), vec2f(0.9, 1.35), vec2f(in.local.z - ground, d.wall - in.local.z));
+                colour *= 1.0 - dot(shade, vec2f(0.23, select(0.28, 0.08, facing.x > 0.9)));
+                if (wall == 0u) {
+                    // The simple shadow mesh lacks the recessed strip below each projecting gallery.
+                    let above = vec2f(d.storey, 2.0 * d.storey) - in.local.z;
+                    let reach = vec2f(slot(in.house, 8u), slot(in.house, 9u)) - abs(x);
+                    let shadow = smoothstep(vec2f(0.0), vec2f(0.3), reach) * (1.0 - smoothstep(vec2f(0.0), vec2f(1.25), abs(above)));
+                    colour *= 1.0 - 0.4 * (shadow.x + shadow.y);
+                }
+            }
             glow = painted.a;
         }
         case M_GABLE: {
             colour = select(colour, colour_of(d, C_WOOD), timber == 1u || timber == 2u);
+            let variant = (d.bits >> 14u) & 3u;
+            let headroom = min(slot(in.house, Z_SLOTS + 5u) - d.wall, (d.half.y - 1.4) * slot(in.house, Y_SLOTS + PITCH_SLOT));
+            if (variant != 0u && headroom > 1.7) {
+                let z = in.local.z - d.wall;
+                let off = abs(abs(y) - 0.81);
+                colour = mix(colour, FRAME, within(off, -1.0, 0.55, w) * within(z, 0.15, 1.45, w));
+                colour = mix(colour, GLASS, within(off, -1.0, 0.47, w) * within(z, 0.24, 1.36, w));
+            }
         }
         case M_ROOF: {
             // The courses give way with the distance, as the frames of the windows do.
             let course = bands(in.local.z / (ROOF_COURSE_M * max(length(n.xy), 0.05)), w / ROOF_COURSE_M) - 0.5;
             // An outline's roof is one sheet: seen from below, it is the boards under its eaves.
             colour = select(colour_of(d, C_ROOF) * (1.0 + ROOF_COURSE * course * (1.0 - smoothstep(DETAIL_M.x, DETAIL_M.y, w))), colour_of(d, C_WOOD) * 0.75, wall == 4u && n.z < -0.05);
+            if (((d.bits >> 14u) & 3u) != 0u && n.z > 0.05) {
+                let row = in.local.z / (0.37 * max(length(n.xy), 0.05));
+                let joint = fract(select(x, y, facing.x > facing.y) / 0.28 + 0.5 * floor(row));
+                let grout = max(1.0 - smoothstep(0.0, 0.14, joint), 1.0 - smoothstep(0.0, 0.14, fract(row)));
+                colour *= 1.0 - 0.2 * grout * (1.0 - smoothstep(0.06, 0.22, w));
+            }
         }
         case M_EDGE: {
             colour = colour_of(d, C_ROOF) * 0.8;
@@ -1237,6 +1349,12 @@ fn house_fragment(in: HouseOut) -> @location(0) vec4f {
             // The boards of a railing stand upright: bands on every face but the tops.
             let boards = bands(select(y, x, facing.y > 0.5) / BOARD_M, w / BOARD_M) * (1.0 - smoothstep(DETAIL_M.x, DETAIL_M.y, w)) * select(1.0, 0.0, facing.z > 0.5);
             colour = colour_of(d, C_BALCONY) * (1.0 - 0.14 * boards);
+            if (((d.bits >> 14u) & 3u) != 0u) {
+                let up = in.local.z - round(in.local.z / d.storey) * d.storey;
+                let rail = within(up, 0.79, 0.91, w) + within(up, 0.03, 0.14, w);
+                let post = within(abs(fract(x / 1.8) - 0.5), 0.46, 1.0, w / 1.8);
+                colour *= mix(0.78 + 0.52 * rail, 0.57, post);
+            }
         }
         case M_FLOWERS: {
             // Blooms among leaves: of every FLOWER_M along the box, most hold a bloom. From afar, their mean.
