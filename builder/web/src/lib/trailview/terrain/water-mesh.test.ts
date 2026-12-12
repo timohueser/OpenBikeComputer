@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EXTENT, unitScale, type Feature } from '../stream/features';
-import { features, GRID, nodeStamps, RECORD, STREAM } from './bins';
+import { features, flowsThrough, GRID, nodeStamps, RECORD, STREAM } from './bins';
 import { DRAPED, longestEdge, WATER_VERTEX, waterMesh } from './water-mesh';
 
 /** A zoom-12 tile at Engelberg, 16384 tile units of about 0.4 m; world units per tile unit. */
@@ -83,10 +83,18 @@ describe('the water mesh of a node', () => {
         expect(covered / (6000 * 2000 * SCALE * SCALE)).toBeCloseTo(1, 5);
     });
 
+    it('takes a channel through a narrow area but not one on an island or touching just a corner', () => {
+        const rings = [[10, -5, 20, -5, 20, 5, 10, 5], [12, -2, 18, -2, 18, 2, 12, 2]];
+        expect(flowsThrough(rings, [0, 0, 100, 0], 0)).toBe(true);
+        expect(flowsThrough(rings, [0, 0, 10, 0], 0)).toBe(true);
+        expect(flowsThrough(rings, [17, 0, 13, 0], 0)).toBe(false);
+        expect(flowsThrough(rings, [0, -5, 20, 15], 0)).toBe(false);
+    });
+
     it('holds a stream area to its solved level even with another stream alongside it', () => {
         const node = { level: 18, x: TILE.x * 64, y: TILE.y * 64 };
         const stream = (y: number, h: number, end = 250) => ({ kind: 'stream', tags: {}, parts: [{ outer: false, xy: new Int32Array([0, y, end, y]), z: new Float32Array([h, h]) }] });
-        const area = { kind: 'river-area', tags: {}, parts: [{ outer: true, xy: new Int32Array([0, 100, 250, 100, 250, 120, 0, 120]) }] };
+        const area = { kind: 'river-area', tags: {}, parts: [{ outer: true, xy: new Int32Array([20, 100, 80, 100, 80, 120, 20, 120]) }] };
         const list = [stream(110, 512), stream(121, 519), stream(115, 530, 0), area] as Feature[];
         const m = waterMesh(list, TILE, node)!, levels = new Float32Array(m.vertices);
         const points = new Set(m.indices.slice(m.ribbons));
