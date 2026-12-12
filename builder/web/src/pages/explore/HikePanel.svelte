@@ -53,7 +53,7 @@
                 <Icon name={row.icon} size={16} /><span>{row.label}</span><em class:set={!!row.value}>{row.value ?? 'Any'}</em><Icon name="down" size={14} />
             </button>
             {#if open === row.id && !row.off}
-                <div class="body" transition:unfold>
+                <div class="body" transition:unfold|global>
                     {#if row.id === 'shape'}
                         <Shapes {query} {lifts} {onchange} />
                     {:else if row.id === 'length'}

@@ -494,6 +494,11 @@ test('on a phone, the card of a hike with a long text and no profile stays on th
   await expect.poll(() => card.evaluate(node => [!node.querySelector('.profile'), node.getBoundingClientRect().height <= innerHeight - 96]))
     .toEqual([true, true]);
   await textScrolls(page, card, 1);
+  const showMap = page.getByRole('button', { name: 'Show map' });
+  await page.getByRole('button', { name: 'Back to results' }).click();
+  await expect(showMap).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.routes-map canvas')).toBeFocused();
 });
 
 test('a hike card with a profile hides the strip and scrolls two lines of text in landscape', async ({ page }) => {

@@ -58,21 +58,27 @@
     const phone = new MediaQuery('max-width: 760px');
     let cardHeight = $state(0);
     let mapBox: HTMLElement, backTo: number | undefined;
-    function showMap() {
+    let mapButton = $state<HTMLButtonElement>();
+    function scrollToMap() {
         mapBox.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
+    function showMap() {
+        scrollToMap();
+        mapBox.querySelector('canvas')?.focus({ preventScroll: true });
     }
     function showResults() {
         backTo = undefined;
         pick?.cancel();
         if (card) onselect(undefined);
         window.scrollTo({ top: 0, behavior: 'instant' });
+        mapButton?.focus({ preventScroll: true });
     }
     // A phone has only one column. Keep the results' scroll position while inspecting a route or moving the start.
     const inspecting = $derived(phone.current && !!overlay && !!(card || pick));
     $effect(() => {
         if (inspecting) {
             backTo = window.scrollY;
-            showMap();
+            scrollToMap();
         } else if (backTo !== undefined) {
             window.scrollTo({ top: backTo, behavior: 'instant' });
             backTo = undefined;
@@ -167,7 +173,7 @@
             <nav class="buttons" aria-label={title}>
                 {@render actions(phone.current)}
                 {#if phone.current && overlay}
-                    <button class="obc-key obc-small obc-square" type="button" aria-label="Show map" title="Show map" onclick={showMap}><Icon name="map" size={18}/></button>
+                    <button bind:this={mapButton} class="obc-key obc-small obc-square" type="button" aria-label="Show map" title="Show map" onclick={showMap}><Icon name="map" size={18}/></button>
                 {/if}
             </nav>
         {/if}

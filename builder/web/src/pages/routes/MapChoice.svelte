@@ -36,7 +36,7 @@
 </script>
 
 <svelte:window onkeydown={event => {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault();
         dismiss();
     }

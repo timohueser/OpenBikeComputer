@@ -213,7 +213,7 @@
         map.fitBounds(bounds, { padding: { top: side, left: side, right: side, bottom: Math.min(160, height / 3) }, maxZoom: 13, animate: false });
     }
 
-    // Ignore the camera moves that frame a day route and restore the original search area.
+    // Only a move outside inspection replaces the search area. Another route may interrupt the return animation.
     let overview: { center: maplibregl.LngLat; zoom: number } | undefined;
     const inspection = { routeInspection: true };
     const cameraMotion = () => ({ duration: reducedMotion() || document.activeElement?.matches(':focus-visible') ? 0 : speed.unfold, easing: travel });
@@ -409,11 +409,8 @@
         const ids = selected, bottom = covered, key = `${ids.join()}|${bottom}`;
         if (!ready) return;
         if (!ids.length) {
+            if (revealed && overview) map!.easeTo({ ...overview, ...cameraMotion() }, inspection);
             revealed = '';
-            if (overview) {
-                map!.easeTo({ ...overview, ...cameraMotion() }, inspection);
-                overview = undefined;
-            }
             return;
         }
         if (key === revealed || (overlay && !bottom)) return;

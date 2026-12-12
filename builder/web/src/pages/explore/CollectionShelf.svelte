@@ -42,7 +42,10 @@
                 <strong title={item.name}>{item.name}</strong>
                 <span class="figures">
                     {#each hikeFigures(row) as figure}
-                        <span>{#if figure.climb}<Icon name="ascent" size={14} />{:else if figure.descent}<Icon name="descent" size={14} />{:else if figure.label !== 'Distance'}<Icon name="clock" size={14} />{/if}{figure.text}</span>
+                        <span>
+                            <span class="visually-hidden">{figure.label} </span>
+                            {#if figure.climb}<Icon name="ascent" size={14} />{:else if figure.descent}<Icon name="descent" size={14} />{:else if figure.label !== 'Distance'}<Icon name="clock" size={14} />{/if}{figure.text}
+                        </span>
                     {/each}
                 </span>
                 <span class="access">
@@ -65,7 +68,7 @@
         border-bottom: 1px solid var(--line);
         container-type: inline-size;
     }
-    header, h2, .figures, .access, .figures span, .access span {
+    header, h2, .figures, .access, .figures > span, .access span {
         display: flex;
         align-items: center;
         gap: 4px;
@@ -118,7 +121,7 @@
         font-size: 16px;
     }
     .figures, .access { flex-wrap: wrap; gap: 4px 10px; font-size: 13px; }
-    .figures { font-weight: 600; }
+    .figures { font: 700 13px/1.45 var(--mono); }
     .access { color: var(--ink-soft); }
     b { background: var(--water); color: var(--panel); padding: 0 3px; border-radius: 3px; }
     .row:is(:hover, :global([data-hover]), [aria-current="true"]) .picture { box-shadow: 0 0 0 3px var(--amber); }
