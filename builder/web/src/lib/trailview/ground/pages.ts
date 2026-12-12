@@ -307,7 +307,7 @@ export class GroundPages {
         return { level, x: node.x >> shift, y: node.y >> shift };
     };
 
-    private regionAt(ux: number, uy: number): number | undefined {
+    regionAt(ux: number, uy: number): number | undefined {
         for (let level = this.finest; level >= COARSEST; level--) {
             const tx = Math.floor(ux / 2 ** (22 - level)), ty = Math.floor(uy / 2 ** (22 - level));
             const page = this.pages.get(`${level}/${tx >> 8}/${ty >> 8}`);

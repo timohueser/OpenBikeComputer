@@ -28,10 +28,17 @@ fn stand(@builtin(global_invocation_id) id: vec3u) {
     }
     let p = points[id.x];
     let s = lod_space(vec2f(p.at - surface.anchor));
+    let bed = (p.height >> 16u) == 0x100u;
+    if (bed && length(s) > 280.0) {
+        return;
+    }
     let stood = stand_ground(s, p.at);
     var ground = stood.x;
     let beside = p.height >> 16u;
-    if (beside != 0u && length(s) < MESH_HEIGHT_M) {
+    if (bed && stood.y > 0.13) {
+        return;
+    }
+    if (!bed && beside != 0u && length(s) < MESH_HEIGHT_M) {
         // Beside a way the eye sees the drawn mesh with its snap, which stand_ground leaves out, and on the
         // band also the band's row where that lies over the mesh. Away from the ways the two meshes agree.
         ground = drawn_height(s);

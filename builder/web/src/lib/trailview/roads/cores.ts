@@ -75,7 +75,7 @@ export function coresOf(shapes: Shapes): Cores {
 }
 
 /** The stations of a way, each with the way's half-width there. */
-function stationsIn(cores: Cores, line: Line): Station[] {
+export function stationsIn(cores: Cores, line: Line): Station[] {
     return stationsByLine.get(line) ?? stationsByLine.set(line, stationsOf(line, v => halfAt(line, v, cores.partners))).get(line)!;
 }
 
@@ -184,6 +184,32 @@ function boxNear(ring: number[], x: number, y: number, reach: number): boolean {
         y1 = Math.max(y1, ring[i + 1]);
     }
     return x0 - reach < x && x1 + reach > x && y0 - reach < y && y1 + reach > y;
+}
+
+
+/** A mapped walk can already occupy the proposed verge. */
+export function walkAt(cores: Cores, x: number, y: number): Foot | undefined {
+    return deepest(cores, sidesNear(cores, line => line.kind === PATH, x, y, 1.2), x, y, (_, edge) => edge + 1.2);
+}
+
+/** Cover the whole street bed with three discs. Query the neighbourhood once per site. */
+export function vergeClear(cores: Cores, x: number, y: number, yaw: number, cornered: (x: number, y: number) => boolean): boolean {
+    const unit = metresPerUnit(y), reach = 2.8 / unit, { shapes, town } = cores;
+    const ways = sidesNear(cores, isWay, x, y, 2.8);
+    for (const q of [0, -1.6, 1.6]) {
+        const u = x + Math.cos(yaw) * q / unit, v = y - Math.sin(yaw) * q / unit;
+        if (cornered(u, v) || deepest(cores, ways, u, v, (_, edge) => edge + 1.2)) return false;
+    }
+    let blocked = false;
+    near(town, x, y, x, y, reach, b => {
+        const { rings } = shapes.buildings[b];
+        blocked ||= insideRings(rings, x, y) || ringsDistance(rings, x, y) <= reach;
+    });
+    if (blocked || waterNear(cores, x, y, reach).some(r => insideRings(r, x, y) || ringsDistance(r, x, y) <= reach)) return false;
+    return !sidesNear(cores, l => !isWay(l), x, y, 6).some(k => {
+        const line = shapes.lines[k];
+        return lineMetres(line, x, y) < line.h + 2.8 + (isWater(line) ? WATER_M : 3);
+    });
 }
 
 /** The rings of the tile's lakes, seas and river areas that have a ring whose box comes within `reach` world units of world point x, y, in the tile's order. */

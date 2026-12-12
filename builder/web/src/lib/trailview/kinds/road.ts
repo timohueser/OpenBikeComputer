@@ -1,4 +1,7 @@
 // Roads: their street lamps. The ground plan's mesh or the paint draws the road itself.
 import { lampKind } from '../roads/lamps';
 
-export default lampKind;
+import { streets } from '../models/streets';
+
+const models = Object.fromEntries(Object.entries(streets).map(([name, model]) => [name, model.spec]));
+export default { ...lampKind, models: { ...lampKind.models, ...models } };
