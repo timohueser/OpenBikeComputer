@@ -60,6 +60,8 @@ const CORE_A: u32 = 2u;
 const CORE_B: u32 = 4u;
 const CONE_A: u32 = 8u;
 const CONE_B: u32 = 16u;
+const PORTAL_A: u32 = 32u;
+const PORTAL_B: u32 = 64u;
 // A segment's low byte holds the sides with a sidewalk, as LEFT and RIGHT of town.ts: its left and its right.
 const LEFT_WALK: u32 = 16u;
 const RIGHT_WALK: u32 = 32u;
@@ -421,6 +423,7 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
     var cone_hi_road = false;
     // Whether p lies under the road of a deck.
     var under_deck = false;
+    var portal_cut = INF;
     let first_entry = offset & 0xffffffu;
     let last_entry = word(data + HEAD + u32(c) + 1u) & 0xffffffu;
     for (var e = first_entry; e < last_entry; e++) {
@@ -534,6 +537,22 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
             // that its edge lies out at the segment's start and end taper it to a partner's at a joint.
             let taper = bitcast<i32>(shape);
             let h = own + mix(f32((taper << 8u) >> 24u), f32(taper >> 24u), clamp(g.da / max(g.da + g.db, 1e-6), 0.0, 1.0)) * 0.02;
+            // Let the hill meet the portal below its crown. Measure from the whole sill
+            // on both sides of the facade, even past a short first segment.
+            let portals = (flags >> 8u) & (PORTAL_A | PORTAL_B);
+            if (shows && portals != 0u) {
+                let ab = vec2f(point(r + 2u) - point(r));
+                let axis = ab / max(length(ab), 1.0);
+                let reach = min(COVER_REACH_M, reach_limit(texel) - own);
+                for (var e = 0u; e < 2u; e++) {
+                    if ((portals & (PORTAL_A << e)) == 0u) { continue; }
+                    let offset = vec2f(p - point(r + 2u * e)) * unit;
+                    let across = abs(axis.x * offset.y - axis.y * offset.x);
+                    let d = length(vec2f(dot(axis, offset), max(0.0, across - own)));
+                    let crown = real(r + 6u + e) + f32(flags >> 24u) * 0.1;
+                    portal_cut = min(portal_cut, crown - COVER_M + widen(d, reach, 1.0));
+                }
+            }
             // A bridge past its abutments holds the ground under its deck.
             let bridge = kind == BRIDGE;
             let into = min(real(r + 14u) + g.da, real(r + 15u) + g.db) / (MESH_TEXELS * texel);
@@ -639,6 +658,7 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
     // A bank or a cut digs no deeper than a bore's cover: a lake's shore ramp, a river's bank and the cut
     // of a road or a path leave a tunnel buried.
     hi[BANKS] = max(hi[BANKS], lo[COVER]);
+    hi[TROUGH] = min(hi[TROUGH], max(portal_cut, lo[COVER]));
     if (lo[COVER] > hi[CONES]) {
         hi[CONES] = lo[COVER];
         cone_hi_road = false;

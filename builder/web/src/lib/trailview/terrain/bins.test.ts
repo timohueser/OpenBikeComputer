@@ -569,6 +569,31 @@ describe('a junction', () => {
 });
 
 describe('the ends of bridges and tunnels', () => {
+    it('cuts the hill only at the exposed ends of an unmeasured road bore', () => {
+        const tile = { level: 13, x: 4287, y: 2889 };
+        const way = (kind: string, xs: number[], highway = 'tertiary') => ({
+            kind, tags: { highway }, geometry: 'line' as const,
+            parts: [{ outer: false, xy: Int32Array.from(xs.flatMap(x => [x, 4000])), z: new Float32Array(xs.length).fill(500) }],
+        });
+        const flags = (highway: string, measured: boolean) => {
+            const list = [way('road', [4090, 4100]), way('tunnel', [4100, 4102, 4140, 4160], highway), way('road', [4160, 4170])];
+            const line = features(list, tile).lines.find(l => l.kind === TUNNEL)!;
+            const span = PAGE * 2 ** (22 - 17);
+            const node = { level: 17, x: Math.floor(line.xy[0] / span), y: Math.floor(line.xy[1] / span) };
+            const parts = { built: new Set(measured ? [line] : []), stops: new Map(), taken: [] };
+            const data = nodeStamps(list, tile, node, true, parts).data!;
+            const start = 2 + GRID * GRID + 1 + data[1];
+            return Array.from({ length: data[0] }, (_, i) => start + i * RECORD)
+                .filter(r => data[r + 4] === TUNNEL && ((data[r + 5] >> 8) & 255))
+                .map(r => [data[r], data[r + 2], (data[r + 5] >> 8) & 255]);
+        };
+        const ends = flags('tertiary', false);
+        expect(ends.map(([, , flag]) => flag)).toEqual([32, 64]);
+        expect(ends[0][1]).toBeLessThan(ends[1][0]);
+        expect(flags('tertiary', true)).toEqual([]);
+        expect(flags('footway', false)).toEqual([]);
+    });
+
     it('meet the ground at a road on it and where a bridge runs into a tunnel, not where a tunnel runs on', () => {
         const way = (kind: string, tags: Record<string, string>, x0: number, x1: number) =>
             ({ kind, tags: { highway: 'motorway', ...tags }, geometry: 'line' as const, parts: [{ outer: false, xy: Int32Array.from([x0, 4000, x1, 4000]), z: Float32Array.from([500, 500]) }] });
