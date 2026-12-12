@@ -1248,21 +1248,26 @@ fn height_relative(block: u32, q: vec2f, label: u32, t: f32, start: u32) -> vec2
     return vec2f(min(h.x, h_ceiling(block, q, mpu, at)), h.y);
 }
 
-// The word after q's bin's height segment items and the count of the ceiling lines' items among them, last
-// (records::CEILING): 0 where none.
+// As ceiling_segs in faces/heights: storey segments follow the ceilings in a merged block.
+// Return the word past the ceilings and their count.
 fn h_ceilings(block: u32, q: vec2f, start: u32) -> vec2u {
     let head = m_bin_head(block, q);
     if (head == 0u) {
         return vec2u(0u);
     }
-    let end = select(h_heights_start(block, q), start, start != 0u) + (mw(head + 2u) >> 16u);
+    let first = select(h_heights_start(block, q), start, start != 0u);
+    var end = first + (mw(head + 2u) >> 16u);
     let lines = block + mw(block + 6u);
     var n = 0u;
-    loop {
-        if (n == (mw(head + 2u) >> 16u) || (mw(lines + M_LINE * (mw(end - n - 1u) & 0xffffu) + 1u) & M_CEILING) == 0u) {
+    while (end - n > first) {
+        let finish = mw(lines + M_LINE * (mw(end - n - 1u) & 0xffffu) + 1u);
+        if ((finish & M_STOREY) != 0u) {
+            end--;
+        } else if ((finish & M_CEILING) != 0u) {
+            n++;
+        } else {
             break;
         }
-        n++;
     }
     return vec2u(end, n);
 }
