@@ -386,7 +386,9 @@ fn gpu_check(out: &std::path::Path, places: &[(String, f64, f64)], dir: &std::pa
                     let Ok(input) = fix.try_cell(key) else { continue };
                     // As the device builds a cell: with the openings of its built tunnel ends.
                     let graph = obc_ground_plan::cell::cell_graph(key, &input, rules);
-                    let words = records::build(&graph, &input, rules, key, 0, true).near.words;
+                    let mut words = records::build(&graph, &input, rules, key, 0, true).near.words;
+                    // Storey segments follow the ceilings in the viewer's height bins.
+                    records::storeys(&graph, &input, rules, key, &mut words);
                     e.insert((blocks.len(), input));
                     blocks.extend(words);
                 }
