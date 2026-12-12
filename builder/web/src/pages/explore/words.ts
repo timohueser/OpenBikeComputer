@@ -49,6 +49,12 @@ export const SHAPE_WORDS: Record<Shape, { label: string; tag: string }> = {
     liftUp: { label: 'Lift up, hike down', tag: 'Lift up' },
 };
 
+export function shapeLabel(shape: Shape, activity: Query['activity']) {
+    if (activity !== 'hiking' && shape === 'liftDown') return 'Ride up, lift down';
+    if (activity !== 'hiking' && shape === 'liftUp') return 'Lift up, ride down';
+    return SHAPE_WORDS[shape].label;
+}
+
 /** The orders of "Sort by". */
 export const SORT_WORDS: Record<Sort, string> = {
     match: 'Best match', name: 'Name', shape: 'Shape', length: 'Length', climb: 'Climb', time: 'Time', grade: 'Grade', access: 'Getting there',
@@ -59,11 +65,11 @@ export function hikeFigures(row: Row): Figure[] {
     const lift = row.shape === 'liftDown' || row.shape === 'liftUp';
     return [{ text: formatDistance(row.length_m), label: 'Distance' }, { text: formatHeight(row.ascent_m), label: 'Climb', climb: true },
         ...lift ? [{ text: formatHeight(row.descent_m), label: 'Descent', descent: true }] : [],
-        ...row.moving_s === undefined ? [] : [{ text: hours(row.moving_s), label: 'Walking' }]];
+        ...row.moving_s === undefined ? [] : [{ text: hours(row.moving_s), label: row.record.kind === 'bicycle' || row.record.kind === 'mtb' ? 'Riding' : 'Walking' }]];
 }
 
 /** "T3", the hardest grade of a row, or undefined for a route with no grade. */
-export const hikeGrade = (row: Row) => row.record.hardest === undefined ? undefined : gradeName('hiking', row.record.hardest);
+export const hikeGrade = (row: Row) => row.record.kind === 'bicycle' || row.record.hardest === undefined ? undefined : gradeName(row.record.kind, row.record.hardest);
 
 /** The name and the description of each hiking grade, T1 to T6. */
 export const GRADES: [name: string, about: string][] = [
@@ -141,8 +147,8 @@ export function accessText(row: Row, place: Place): string {
 /** What the shape means for the rider, with the numbers that a row does not show. A loop needs no more than its word. */
 export function shapeText(row: Row): string {
     if (row.shape === 'back') return `There and back, ${formatDistance(row.length_m / 2)} each way; length and climb count both ways`;
-    if (row.shape === 'liftDown') return `Hike up ${formatHeight(row.ascent_m)} and down ${formatHeight(row.descent_m)}, then the lift down; park at the valley station`;
-    if (row.shape === 'liftUp') return `The lift up, then hike down ${formatHeight(row.descent_m)} and up ${formatHeight(row.ascent_m)}; park at the valley station`;
+    if (row.shape === 'liftDown') return `Go up ${formatHeight(row.ascent_m)} and down ${formatHeight(row.descent_m)}, then the lift down; park at the valley station`;
+    if (row.shape === 'liftUp') return `The lift up, then go down ${formatHeight(row.descent_m)} and up ${formatHeight(row.ascent_m)}; park at the valley station`;
     return '';
 }
 
@@ -173,9 +179,10 @@ export function suggestionText(suggestion: Suggestion, query: Query, place: Plac
         case 'car': return 'Take the car';
         case 'lifts': return 'Take lifts';
         case 'unpin': return 'Unpin the start';
-        case 'shape': return `${SHAPE_WORDS[suggestion.shape].label} too`;
+        case 'shape': return `${shapeLabel(suggestion.shape, query.activity)} too`;
         case 'length': return `Length ${rangeText(next.length!, shortDistance).toLowerCase()}`;
     }
 }
 
-export const hikes = (count: number) => `${count.toLocaleString('en')} ${count === 1 ? 'hike' : 'hikes'}`;
+export const hikes = (count: number, activity: Query['activity'] = 'hiking') =>
+    `${count.toLocaleString('en')} ${activity === 'hiking' ? 'hike' : 'ride'}${count === 1 ? '' : 's'}`;

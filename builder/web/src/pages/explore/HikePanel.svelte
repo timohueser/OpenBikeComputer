@@ -1,13 +1,9 @@
-<!-- The panel of "Hike": the kind, the shape, the length, the climb and the path difficulty. Each row shows its value; a
-     click shows its control under it and closes the row that was open. Only hiking can be chosen. On the long trails tab
-     only the hiking difficulty applies. -->
+<!-- Long trails keep only the upper hiking grade. -->
 <script lang="ts">
-    import { ridingProfiles, type BikeType } from '../../lib/planner/riding-profiles';
     import { distanceIn, formatHeight, heightIn, heightUnit } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
     import Icon from '../../lib/ui/Icon.svelte';
     import { unfold } from '../../lib/ui/motion';
-    import Segmented from '../../lib/ui/Segmented.svelte';
     import { rangeText, scale, type Range } from '../routes/filter';
     import RangeSlider from '../routes/RangeSlider.svelte';
     import GradeRange from './GradeRange.svelte';
@@ -31,8 +27,7 @@
         onchange: (change: Partial<Query>) => void;
     } = $props();
 
-    type Row = 'kind' | 'shape' | 'length' | 'climb' | 'grade';
-    const KINDS: BikeType[] = ['hiking', 'road', 'gravel', 'touring', 'mtb'];
+    type Row = 'shape' | 'length' | 'climb' | 'grade';
     let open = $state<Row>();
 
     /** A value in the units of the rider: "12.5 km", "1,500 m". */
@@ -43,7 +38,6 @@
 
     const grade = $derived(gradeText(query));
     const rows = $derived<{ id: Row; icon: string; label: string; value?: string; off?: boolean }[]>([
-        { id: 'kind', icon: 'hiking', label: 'Kind', value: trails ? 'All activities' : ridingProfiles.hiking.label, off: trails },
         { id: 'shape', icon: 'loop', label: 'Shape', value: shapesSet(query).map(shape => SHAPE_WORDS[shape].tag).join(', ') || undefined, off: trails },
         { id: 'length', icon: 'route', label: 'Length', value: query.length && rangeText(query.length, shortDistance), off: trails },
         { id: 'climb', icon: 'ascent', label: 'Climb', value: query.climb && rangeText(query.climb, formatHeight), off: trails },
@@ -52,7 +46,7 @@
 </script>
 
 <div class="rows">
-    {#each rows as row (row.id)}
+    {#each rows.filter(row => row.id !== 'grade' || query.activity === 'hiking') as row (row.id)}
         <div class="row" class:open={open === row.id}>
             <button type="button" class="head" disabled={row.off} aria-expanded={open === row.id} title={row.off ? 'Not for long trails' : undefined}
                 onclick={() => open = open === row.id ? undefined : row.id}>
@@ -60,11 +54,7 @@
             </button>
             {#if open === row.id && !row.off}
                 <div class="body" transition:unfold>
-                    {#if row.id === 'kind'}
-                        <Segmented label="Kind of route" value="hiking" onChange={() => {}} compact wrap
-                            options={KINDS.map(kind => ({ value: kind, label: ridingProfiles[kind].label, icon: ridingProfiles[kind].icon, disabled: kind !== 'hiking' }))} />
-                        <p class="hint">Bike routes come later.</p>
-                    {:else if row.id === 'shape'}
+                    {#if row.id === 'shape'}
                         <Shapes {query} {lifts} {onchange} />
                     {:else if row.id === 'length'}
                         <!-- The sliders keep one scale while the loaded hikes change. -->

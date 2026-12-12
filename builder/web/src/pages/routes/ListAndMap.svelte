@@ -12,8 +12,9 @@
     import type { MapOverlay } from './RoutesMap.svelte';
     import { HoverState } from './hover.svelte';
 
-    let { title, failure, items, shown, selected, marked, fit, place, look, credits, together, onselect, onview, overlay, pick, tabs, actions, bar, list, mapButtons, card }: {
+    let { title, wide = false, failure, items, shown, selected, marked, fit, place, look, credits, together, onselect, onview, overlay, pick, tabs, actions, bar, list, mapButtons, card }: {
         title: string;
+        wide?: boolean;
         failure?: string;
         /** The props of the map. */
         items: Item[];
@@ -145,7 +146,7 @@
     <div class="body">
         {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
         {@render bar?.()}
-        <div class="cards">
+        <div class="cards" class:wide>
             <div class="list" bind:this={listBox}>{@render list()}</div>
             <div class="map" style:--map-buttons={mapButtons ? `${buttonsWidth + 10}px` : null}>
                 {#await import('./RoutesMap.svelte') then { default: RoutesMap }}
@@ -217,6 +218,11 @@
         grid-template-rows: minmax(0, 1fr);
         gap: 16px;
         min-height: 0;
+    }
+    @media (min-width: 1000px) {
+        .cards.wide {
+            grid-template-columns: min(56%, 850px) minmax(0, 1fr);
+        }
     }
     .list {
         display: flex;

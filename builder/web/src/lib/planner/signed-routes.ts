@@ -95,6 +95,10 @@ export interface CatalogFacts {
     big_road_pct: number;
     water_pct: number;
     canopy_pct?: number;
+    ridge_m?: number;
+    ridge_longest_m?: number;
+    /** Forest share of the retained ridge sections alone. */
+    ridge_canopy_pct?: number;
     /** A lift whose valley station is at one end of the route and whose top station is at the other, and the end at the valley. */
     lift_ends?: [lift: string, valley: 'start' | 'end'];
     /** The moving time in the other direction, in seconds. */

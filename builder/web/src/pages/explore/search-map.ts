@@ -170,10 +170,10 @@ export function markerTip(id: string, query: Query, loaded: Loaded): { title: st
     if (at.kind === 'parking' || at.kind === 'lift') {
         const count = find({ ...query, pin: id }, loaded).length;
         const what = at.kind === 'lift' ? 'Top station' : at.size === 'large' ? 'Large car park' : 'Small car park';
-        return { title: placeName(at), text: `${what} · ${hikes(count)} within a ${shortDistance(query.walk)} walk`, action: query.pin === id ? 'Click: unpin' : 'Click: only hikes from here' };
+        return { title: placeName(at), text: `${what} · ${hikes(count, query.activity)} within a ${shortDistance(query.walk)} walk`, action: query.pin === id ? 'Click: unpin' : `Click: only ${query.activity === 'hiking' ? 'hikes' : 'rides'} from here` };
     }
     const on = query.wishes[`via:${id}`] === 'must', count = find({ ...query, wishes: { ...query.wishes, [`via:${id}`]: 'must' } }, loaded).length;
-    return { title: label(at), text: `${hikes(count)} ${count === 1 ? 'passes' : 'pass'} here`, action: on ? 'Click: show all hikes again' : 'Click: only hikes that pass here' };
+    return { title: label(at), text: `${hikes(count, query.activity)} ${count === 1 ? 'passes' : 'pass'} here`, action: on ? 'Click: show all routes again' : 'Click: only routes that pass here' };
 }
 
 /** A start point as the page address keeps it. */

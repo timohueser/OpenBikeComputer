@@ -2,8 +2,9 @@
      the facts of the route. -->
 <script lang="ts">
     import type { FactsPlace } from '../../lib/planner/signed-routes';
-    import { formatHeight } from '../../lib/settings/format';
+    import { formatDistance, formatHeight } from '../../lib/settings/format';
     import Icon from '../../lib/ui/Icon.svelte';
+    import { ridge } from './collections';
     import type { Row } from './search';
     import { placeName, shapeText, snowText, wishLabel } from './words';
 
@@ -22,6 +23,8 @@
         const passes = names.length > 5 ? `${names.slice(0, 5).join(', ')} and ${names.length - 5} more` : names.join(', ');
         return [
             highest !== null && { icon: 'mountain', text: `Highest point ${formatHeight(highest)}` },
+            facts && ridge(row) && { icon: 'route', text: `${formatDistance(facts.ridge_m!)} on ridges · longest stretch ${formatDistance(facts.ridge_longest_m!)}`
+                + (facts.ridge_canopy_pct === undefined ? '' : ` · ${facts.ridge_canopy_pct}% wooded`) },
             snow && { icon: 'snow', text: snow },
             facts && { icon: 'paved', text: `${facts.paved_pct} % paved` },
             facts?.canopy_pct !== undefined && { icon: 'tree', text: `${facts.canopy_pct} % forest` },

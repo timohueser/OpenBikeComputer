@@ -40,6 +40,7 @@ export function effectiveQuery(query: Query, off: Off, today: string): Query {
     if (off.from) next = resetSlot(next, 'from', today);
     if (off.way) next = resetSlot(next, 'way', today);
     if (off.trails) next = { ...next, shapes: [...SHAPES], length: undefined, climb: undefined, grade: [0, next.grade[1]], ungraded: true };
+    if (query.activity !== 'hiking') next = { ...next, grade: [0, GRADE_TOP], ungraded: true };
     return next;
 }
 
@@ -48,9 +49,10 @@ const dayText = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateStri
 
 function fromWords(query: Query, place: (id: string) => FactsPlace | undefined): string[] {
     if (!query.start && !query.pin && !query.lift) return [];
-    const words = [query.pin ? placeName(place(query.pin)) : query.start ? 'Start point' : 'Anywhere on the map'];
-    if (query.pin) words.push(`Walk up to ${walked(query.walk)}`);
-    else if (query.start) words.push(query.car ? `By car, up to ${driveOf(query)} km` : `On foot, up to ${walked(query.walk)}`);
+    const words: string[] = [];
+    if (query.pin) words.push(placeName(place(query.pin)), `Walk up to ${walked(query.walk)}`);
+    else if (query.start) words.push(query.car ? `Car ≤ ${driveOf(query)} km` : `Walk ≤ ${walked(query.walk)}`);
+    else words.push('Anywhere on the map');
     if (query.lift) words.push(query.lift === 'always' ? 'Always a lift' : 'Lifts');
     return words;
 }

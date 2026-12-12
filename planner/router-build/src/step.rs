@@ -135,7 +135,7 @@ pub fn source(request: &Request) -> Result<(), String> {
     guard.write(request, json!({}))
 }
 
-/// The roads step. It reads the source layer, the GLO-30 tiles of its bounds and, when the request
+/// The roads step. It reads the source layer, the terrain of its bounds and, when the request
 /// has it, the layer `planner/reference`: the heights of the planner terrain without its shapes.
 /// The options are `bounds`, `terrain_attribution`, the credit of GLO-30, and `cell_sizes`
 /// (`partition::check_sizes`). The layer `roads/` holds the junctions and the roads in their final
@@ -470,7 +470,9 @@ pub fn facts(request: &Request) -> Result<(), String> {
     };
     let canopy = archive("planner/trailview-canopy", "trailview-canopy.pmtiles")?;
     let snow = archive("planner/snow", "snow-seasons.pmtiles")?;
-    let entries = crate::facts::entries(&routes, &places, &roads, [canopy.as_ref(), snow.as_ref()])?;
+    let reference = obc_dem::step::reference(request)?;
+    let terrain = Terrain::open(&obc_dem::step::glo30(request, bounds), &credit, reference.as_deref(), bounds)?;
+    let entries = crate::facts::entries(&routes, &places, &roads, &terrain, [canopy.as_ref(), snow.as_ref()])?;
     Guard::stage("write");
     let output = request.output.join("facts");
     fs::create_dir(&output).map_err(|e| format!("{}: {e}", output.display()))?;

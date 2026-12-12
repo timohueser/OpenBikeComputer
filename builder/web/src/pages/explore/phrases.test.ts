@@ -68,7 +68,7 @@ describe('the words of Explore', () => {
     });
 
     it('keep a word that they do not know, bike words and the values of a slot that is off, with a note', () => {
-        expect(enter('sunny loop by gravel bike')).toMatchObject({ hike: ['Loop'], stays: [['sunny', undefined], ['gravel', 'Explore searches hikes only for now.'], ['bike', 'Explore searches hikes only for now.']] });
+        expect(enter('sunny loop by gravel bike')).toMatchObject({ hike: ['Loop'], stays: [['sunny', undefined], ['gravel', 'Choose Cycling or MTB in the activity selector.'], ['bike', 'Choose Cycling or MTB in the activity selector.']] });
     });
 
     it('keep the words of a value that the page does not search, with a note', () => {
