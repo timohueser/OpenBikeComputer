@@ -709,6 +709,9 @@ pub(super) fn bridge_stub(g: &WayGraph, w: u32) -> bool {
 pub(super) fn bridge_approaches(g: &WayGraph, lines: &mut [WayLine]) {
     for line in lines.iter_mut().filter(|l| l.deck.contains(&true) && bridge_stub(g, l.way)) {
         line.walk.fill(3);
+        // Height records use the two side widths to locate the outer ends of the abutment.
+        line.sec.shoulder_m = line.sec.sidewalk_m;
+        line.sec.verge_m = 0.0;
     }
 }
 
