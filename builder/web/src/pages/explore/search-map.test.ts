@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { kmPerDegree, type Coordinate } from '../../lib/planner/geo';
 import type { CatalogFacts, CatalogRecord, FactsPlace } from '../../lib/planner/signed-routes';
-import { defaultQuery, find, type Loaded, type Query } from './search';
+import { defaultQuery, find, type Loaded, type Query, type Row } from './search';
 import { MARKER_LAYERS, mapData, markerClick, markers } from './search-map';
 
 const START: Coordinate = [8, 47];
@@ -58,6 +58,14 @@ describe('markers', () => {
 });
 
 describe('the layers of the markers', () => {
+    it('keeps access points clickable while emphasising the preview or hovered route and its cable', () => {
+        const rows = find(query(), loaded);
+        const muted = (hot?: Row) => mapData(rows, query(), hot, loaded.place, [rows[0]]).features
+            .filter(feature => feature.properties!.muted).map(feature => feature.properties!.id ?? feature.properties!.role);
+        expect(muted()).toEqual(['w4', 'cable', 'valley']);
+        expect(muted(rows[1])).toEqual(['n2']);
+    });
+
     it('keeps the start point out of the click, lets places hide each other, and keeps the used car parks', () => {
         const roles = (change: Partial<Query>) => mapData(find(query(change), loaded), query(change), undefined, id => places[id]).features
             .map(({ properties }) => `${properties!.role} ${properties!.id ?? ''}`.trim());

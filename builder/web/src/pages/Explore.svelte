@@ -41,7 +41,7 @@
     import Wishes from './explore/Wishes.svelte';
     import { addMarkerLayers, MARKER_LAYERS, mapData, markerClick, markerTip, myLocation, startAt } from './explore/search-map';
     import type { MapOverlay } from './routes/RoutesMap.svelte';
-    import { hikes, LENGTH_TOP_M, SORT_WORDS, suggestionText } from './explore/words';
+    import { hikeFigures, hikeGrade, hikes, LENGTH_TOP_M, SORT_WORDS, suggestionText } from './explore/words';
     import { bikeOf, signedHref } from './explore/signed-page';
     import { farOrder, farTrailId, findPlaces, nearTrails, PROFILE_STEP_M, results, scale, showAt, signedItem, splitDay, trailItem, type FoundPlace, type Item, type SignedItem,
         type TrailItem } from './routes/filter';
@@ -152,9 +152,10 @@
     /** For an empty list, the changes that help; the length widens by one step of its slider. */
     const helps = $derived(searching && dayReady && !group && !found.length && loaded.records.length
         ? suggestions(dayQuery, loaded, Math.round(scale([distanceIn(LENGTH_TOP_M)]).step / distanceIn(1))) : []);
+    const previewsById = $derived(new Map(browsing ? shelves.flatMap(one => one.cards).map(row => [String(row.record.id), row]) : []));
     /** The row of the selected route: in the selected shape, else in its first shape. */
     const opened = $derived(selected === undefined ? undefined
-        : (browsing ? shelves.flatMap(one => one.cards).find(row => String(row.record.id) === selected && row.shape === shape) : undefined)
+        : (previewsById.get(selected)?.shape === shape ? previewsById.get(selected) : undefined)
         ?? found.find(row => String(row.record.id) === selected && row.shape === shape) ?? found.find(row => String(row.record.id) === selected));
     /** The routes of the rows, each once, in the order of the rows. */
     const foundItems = $derived([...new Set(found.map(row => row.record))].map(record => signedOf(record)));
@@ -326,7 +327,7 @@
     /** Selects in the open tab. In the long trails tab, a trail row or line opens its card, and a stage line opens the card of
      * its trail, or its own card when its trail is the selected one. */
     function select(id: string | undefined) {
-        if (tab === 'day') return void ([selected, shape] = [id, undefined]);
+        if (tab === 'day') return void ([selected, shape] = [id, id === undefined ? undefined : previewsById.get(id)?.shape]);
         const item = id === undefined ? undefined : trailItems.find(item => item.id === id) ?? stageItems.find(item => item.id === id);
         opener = item?.kind === 'signed' ? item.record.id : undefined;
         if (item?.kind === 'trail') return void openTrail(item.entry.id, item.entry);
@@ -445,16 +446,24 @@
     }
 
     const pick = $derived(searching && picking
-        ? { text: 'Click the map where you start. Esc cancels.', onpick: (at: [number, number]) => { picking = false; setQuery({ start: startAt(at), pin: undefined }); } }
+        ? { text: 'Choose your start', cancel: () => picking = false, onpick: (at: [number, number]) => { picking = false; setQuery({ start: startAt(at), pin: undefined }); } }
         : undefined);
     /** The markers of the search: the row under the pointer, else the open row, shows its places. A new query or new loaded
      * routes give a new value, so the map asks for new tips. */
     const overlay = $derived.by<MapOverlay | undefined>(() => {
         if (!searching) return undefined;
         const [now, files, rows, open] = [dayQuery, loaded, found, opened];
-        const cards = browsing ? shelves.flatMap(one => one.cards) : [];
+        const cards = previewsById;
+        const rowOf = (id: string) => cards.get(id) ?? rows.find(row => String(row.record.id) === id);
         return {
-            data: hovered => mapData(rows, now, (hovered === undefined ? undefined : cards.find(row => String(row.record.id) === hovered) ?? rows.find(row => String(row.record.id) === hovered)) ?? open, id => catalog.place(id)),
+            previews: [...cards.keys()],
+            lineTip: id => {
+                const row = rowOf(id);
+                if (!row) return;
+                const text = [hikeGrade(row), ...hikeFigures(row).map(f => f.text + (f.climb ? ' ↑' : f.descent ? ' ↓' : ''))].filter(Boolean).join(' · ');
+                return { title: signedOf(row.record).name, text };
+            },
+            data: hovered => mapData(rows, now, (hovered === undefined ? undefined : rowOf(hovered)) ?? open, id => catalog.place(id), [...cards.values()]),
             add: addMarkerLayers, hit: MARKER_LAYERS, tip: id => markerTip(id, now, files), onclick: id => setQuery(markerClick(id, now, id => catalog.place(id))),
         };
     });
@@ -578,7 +587,7 @@
 <ListAndMap title="Explore" items={mapItems} shown={mapShown} {place} fit={0} look="signed" credits={covers ? [...coverCredits, ...credits] : credits}
     selected={tab === 'day' ? chosen ? [chosen.id] : [] : staged ? [staged.id] : []} {marked} {together} {overlay} {pick} onselect={select} onview={next => setView(wrapped(next))}
     card={tab === 'day' ? chosen ? card : undefined : staged ? stageCard : trailAbout ? trailCard : undefined}
-    mapButtons={hasTrailView(config) && tab === 'day' && dayShown.length && !dayClosed ? mapButtons : undefined} tabs={config.trails ? dayOrLong : undefined}
+    mapButtons={!pick && hasTrailView(config) && tab === 'day' && dayShown.length && !dayClosed ? mapButtons : undefined} tabs={config.trails ? dayOrLong : undefined}
     actions={activities} wide bar={searchBar} {list} />
 
 {#snippet activities(small: boolean)}

@@ -56,18 +56,20 @@ function ring([lon, lat]: Coordinate, km: number): Coordinate[] {
 }
 
 /** The features of the map: the markers, the cable of each marked lift, the start point and the ring of its first leg. */
-export function mapData(rows: Row[], query: Query, hot: Row | undefined, place: Place): FeatureCollection {
+export function mapData(rows: Row[], query: Query, hot: Row | undefined, place: Place, previews: Row[] = []): FeatureCollection {
+    const featured = !hot && previews.length ? markers(previews, query, undefined, place) : undefined;
     const features: Feature[] = [];
     const add = (role: string, geometry: Feature['geometry'], properties: Record<string, unknown> = {}) => features.push({ type: 'Feature', properties: { role, ...properties }, geometry });
     for (const [id, level] of markers(rows, query, hot, place)) {
         const at = place(id)!, top = point(at.at_udeg);
         // With no start point each row names a car park or a lift, so a wide view holds too many.
+        const muted = level === 'quiet' && (!!hot || (!!featured && !featured.has(id)));
         const used = at.kind === 'parking' || at.kind === 'lift';
         const role = level === 'pin' ? 'pin' : !used ? 'places' : level === 'hot' ? 'hot' : query.start ? 'used' : 'trailhead';
-        add(role, { type: 'Point', coordinates: top }, { id, icon: `explore-${at.kind}${level === 'pin' ? '-pin' : ''}`, level, label: level === 'quiet' ? '' : label(at) });
+        add(role, { type: 'Point', coordinates: top }, { id, muted, icon: `explore-${at.kind}${level === 'pin' ? '-pin' : ''}`, level, label: level === 'quiet' ? '' : label(at) });
         if (at.kind === 'lift' && at.valley_udeg) {
-            add('cable', { type: 'LineString', coordinates: [point(at.valley_udeg), top] });
-            add('valley', { type: 'Point', coordinates: point(at.valley_udeg) });
+            add('cable', { type: 'LineString', coordinates: [point(at.valley_udeg), top] }, { muted });
+            add('valley', { type: 'Point', coordinates: point(at.valley_udeg) }, { muted });
         }
     }
     const pinned = query.pin ? place(query.pin) : undefined;
@@ -131,10 +133,11 @@ export function addMarkerLayers(map: maplibregl.Map, colour: (name: string) => s
     const ink = colour('--ink');
     map.addLayer({ id: 'explore-reach', type: 'line', source: 'overlay', filter: role('reach'),
         paint: { 'line-color': ink, 'line-width': 1.5, 'line-dasharray': [3, 3], 'line-opacity': 0.55 } });
+    const opacity: maplibregl.ExpressionSpecification = ['case', ['==', ['get', 'muted'], true], 0.35, 1];
     map.addLayer({ id: 'explore-cable', type: 'line', source: 'overlay', filter: role('cable'), layout: { 'line-cap': 'round' },
-        paint: { 'line-color': ink, 'line-width': 2, 'line-dasharray': [0.1, 2.5] } });
+        paint: { 'line-color': ink, 'line-width': 2, 'line-opacity': opacity, 'line-dasharray': [0.1, 2.5] } });
     map.addLayer({ id: 'explore-valley', type: 'circle', source: 'overlay', filter: role('valley'),
-        paint: { 'circle-radius': 3, 'circle-color': colour('--panel'), 'circle-stroke-color': ink, 'circle-stroke-width': 1.5 } });
+        paint: { 'circle-radius': 3, 'circle-opacity': opacity, 'circle-stroke-opacity': opacity, 'circle-color': colour('--panel'), 'circle-stroke-color': ink, 'circle-stroke-width': 1.5 } });
     // A higher layer places its labels first. The start point takes no click.
     for (const id of [...MARKER_LAYERS, 'explore-start']) {
         const places = id === 'explore-places';
@@ -147,7 +150,7 @@ export function addMarkerLayers(map: maplibregl.Map, colour: (name: string) => s
                 'symbol-sort-key': ['match', ['get', 'level'], 'hot', 0, 1],
                 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Medium'], 'text-size': 12, 'text-anchor': 'left', 'text-offset': [1.2, 0], 'text-optional': true,
             },
-            paint: { 'text-color': ink, 'text-halo-color': colour('--panel'), 'text-halo-width': 1.5 },
+            paint: { 'icon-opacity': opacity, 'text-color': ink, 'text-halo-color': colour('--panel'), 'text-halo-width': 1.5 },
         });
     }
 }
