@@ -4,6 +4,8 @@
  * region and the place whose values it takes, or null where its region is gone.
  */
 
+import STREETS from '../../../../../../data/trailview/streets.json' with { type: 'json' };
+
 export type Season = 'winter' | 'spring' | 'summer' | 'autumn';
 export const SEASONS: readonly Season[] = ['winter', 'spring', 'summer', 'autumn'];
 
@@ -74,6 +76,7 @@ export interface Region {
     look: Look;
     /** Indexes in `styles` of the region's pack: its house style, and the style of its cottages and houses. */
     houses: [number, number];
+    streets?: { built: Ramp; garden: string[]; border: string[]; planting: string[]; paving: string[]; centre: string[] };
     /** The trees of the region's pack, by species. */
     trees: TreeRule[];
     /** The herds of the region's pack. */
@@ -240,7 +243,7 @@ export function rulesOf(json: {
         const ramps = Object.assign({}, ...files.map(file => (file.look as Look | undefined)?.ramps));
         const merged = resolved.look as Record<string, unknown>;
         const look = { ...merged, ramps, ...Object.fromEntries(BY_PLACE.map(key => [key, local(merged[key], place)])) } as Look;
-        return { id, chain, leaf: resolved.leaf as Region['leaf'], look, houses: styleOf(resolved.pack, place),
+        return { id, chain, streets: local(STREETS, place) as Region['streets'], leaf: resolved.leaf as Region['leaf'], look, houses: styleOf(resolved.pack, place),
             trees: entriesOf<TreeRule>(json.packs, resolved.pack, 'trees'), herds: entriesOf<HerdRule>(json.packs, resolved.pack, 'herds'),
             ground: entriesOf<GroundRule>(json.packs, resolved.pack, 'ground'), rows: rowsOf(json.packs, resolved.pack) };
     });

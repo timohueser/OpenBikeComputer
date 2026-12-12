@@ -17,6 +17,8 @@ struct Plants {
     shrubs: vec4i,
     // The eye's height above the ground in metres.
     above: f32,
+    // Short grass around entrances. Each row packs 128 cells of 128 world units.
+    lawns: array<vec4u, 128>,
 }
 
 // Per material code (4 to a vec4) its cover, as COVER_ORDER of ground/rules.ts, and at bit 16 the
@@ -103,6 +105,10 @@ fn ground_plants(@builtin(global_invocation_id) id: vec3u) {
     }
     let cell = plants.ground.xy + vec2i(id.xy);
     let u = grid_point(cell, GROUND_UNITS);
+    let lawn = (vec2u(u) >> vec2u(7)) & vec2u(127);
+    if ((plants.lawns[lawn.y][lawn.x >> 5u] & (1u << (lawn.x & 31u))) != 0u) {
+        return;
+    }
     let s = lod_space(vec2f(u - surface.anchor));
     let d = reach_of(s);
     if (d > GROUND_M || d < CLEAR_M + CLEAR_SPREAD_M * plant_hash(cell, 8u) || !roughly_visible(s, length(s))) {

@@ -59,7 +59,12 @@ export function pointOn({ dx, dy, px, py, qx, qy, z0, z1, g0, g1, rise, length }
  */
 function cuts(chords: (u: number) => number): number[] {
     const sums = [0], out: number[] = [];
-    for (let k = 0; k < SAMPLES; k++) sums.push(sums[k] + (chords(k / SAMPLES) + chords((k + 1) / SAMPLES)) / 2 / SAMPLES);
+    let previous = chords(0);
+    for (let k = 1; k <= SAMPLES; k++) {
+        const next = chords(k / SAMPLES);
+        sums.push(sums[k - 1] + (previous + next) / 2 / SAMPLES);
+        previous = next;
+    }
     const count = Math.ceil(sums[SAMPLES]);
     for (let cut = 1, k = 0; cut < count; cut++) {
         const goal = sums[SAMPLES] * cut / count;

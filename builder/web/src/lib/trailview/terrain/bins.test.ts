@@ -719,6 +719,14 @@ describe('a town', () => {
         expect([...t.values()].map(({ ways }) => ways)).toEqual([3]);
     });
 
+    it('gives gardens and houses identical wall directions and clearances across sidewalk and approach cuts', () => {
+        const list = fixture(tile.level, tile.x, tile.y);
+        const houses = fronts(list.slice(), tile);
+        expect(houses.some(h => h.front)).toBe(true);
+        features(list, tile);
+        expect(fronts(list, tile)).toEqual(houses);
+    });
+
     it('fronts a house with its wall that faces the road, but for a house that a road reaches or none comes near', () => {
         const frontOf = (gap: number) => fronts([road, house(gap)], tile)[0].front;
         expect(frontOf(15)).toEqual([0, -1]);

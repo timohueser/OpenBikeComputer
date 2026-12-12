@@ -287,7 +287,7 @@ function zebraTagged(tags: Record<string, string>): boolean {
 }
 
 /** The shapes of each decoded tile, made once: the stamps and the water of each of its nodes read them. */
-const shapes = new WeakMap<Feature[], Shapes & { tile: string }>();
+const shapes = new WeakMap<Feature[], Shapes & { tile: string; frontLines?: FrontLine[] }>();
 
 /**
  * The lines that a node reads at a level where no line shows: the water mesh draws the rivers and streams, and lifts
@@ -304,9 +304,10 @@ export function features(list: Feature[], tile: Node): Shapes {
     const name = `${tile.level}/${tile.x}/${tile.y}`;
     let known = shapes.get(list);
     if (known?.tile !== name) {
-        const made = shapesOf(list, tile);
+        const roads: FrontLine[] | undefined = tile.level === DEEPEST && frontsMade.get(list)?.tile !== name ? [] : undefined;
+        const made = shapesOf(list, tile, roads);
         if (tile.level < DEEPEST && !linesShow(tile.level + 1)) made.lines = made.lines.filter(({ kind }) => COARSE_KINDS.includes(kind));
-        shapes.set(list, (known = { tile: name, ...made }));
+        shapes.set(list, (known = { tile: name, ...made, frontLines: roads }));
     }
     return known;
 }
@@ -468,6 +469,8 @@ interface Frontage {
     /** Nearby ground segments cleared by the original ring, in world units. */
     clear?: [number, number, number, number, number][];
 }
+// Only the ground lines before the sidewalk and approach cuts give exactly the same fronts as the house worker.
+type FrontLine = Pick<Line, 'xy' | 'kind' | 'gallery' | 'h'>;
 /** Made once per decoded tile for all its quarters. */
 const frontsMade = new WeakMap<Feature[], { tile: string; fronts: Frontage[] }>();
 
@@ -480,12 +483,19 @@ export function fronts(list: Feature[], tile: Node): Frontage[] {
     const name = `${tile.level}/${tile.x}/${tile.y}`;
     let known = frontsMade.get(list);
     if (known?.tile !== name) {
-        const frame = frameOf(tile), town = townOf(frame.buildings(list)), lines: Line[] = [];
-        list.forEach((feature, f) => {
-            const type = lineType(feature.kind, feature.tags);
-            if (type === ROAD || type === PATH) addLines(lines, [], f, feature, type, frame, town);
-        });
-        frontsMade.set(list, (known = { tile: name, fronts: faceRoads(lines, town) }));
+        const built = shapes.get(list);
+        if (built?.tile === name && built.frontLines) {
+            known = { tile: name, fronts: faceRoads(built.frontLines, townOf(built.buildings)) };
+            built.frontLines = undefined;
+        } else {
+            const frame = frameOf(tile), town = townOf(frame.buildings(list)), roads: Line[] = [];
+            list.forEach((feature, f) => {
+                const type = lineType(feature.kind, feature.tags);
+                if (type === ROAD || type === PATH) addLines(roads, [], f, feature, type, frame, town);
+            });
+            known = { tile: name, fronts: faceRoads(roads, town) };
+        }
+        frontsMade.set(list, known);
     }
     return known.fronts;
 }
@@ -538,7 +548,7 @@ function lineType(kind: string, tags: Record<string, string>): number | undefine
  * Adds the lines of feature `feature` of the list, of primitive kind `type`. In a town, a road's sidewalk keeps out of the
  * `beds` of the other lines where they are given.
  */
-function addLines(lines: Line[], bridges: Shapes['bridges'], feature: number, { kind, tags, parts }: Feature, type: number, { world, drawn }: Frame, town: Town, beds?: () => Beds): void {
+function addLines(lines: Line[], bridges: Shapes['bridges'], feature: number, { kind, tags, parts }: Feature, type: number, { world, drawn }: Frame, town: Town, beds?: () => Beds, roads?: FrontLine[]): void {
     const river = type === RIVER || type === STREAM, bridge = type === BRIDGE, bore = type === TUNNEL, path = Object.hasOwn(PATH_HALF, tags.highway), track = isTrack(tags);
     const surface = track ? trackSurface(tags) : surfaceOf(tags), h = halfOf(kind, tags), code = river ? 0 : Object.keys(SURFACES).indexOf(surface) + 1;
     const profile = profileOf(kind === 'tunnel' || kind === 'gallery' ? (path ? 'path' : 'road') : kind, river ? waterwayOf(kind, tags) : classOf(tags));
@@ -569,7 +579,8 @@ function addLines(lines: Line[], bridges: Shapes['bridges'], feature: number, { 
             if (heights.length >= 2) {
                 const start = end - heights.length;
                 const whole: Shape = 'anchors' in curve ? { xy: run, z: heights, anchors: curve.anchors.slice(start, end), plan: planPart(curve.plan, start, end) } : smoothed(run, heights);
-                const [shape, sides] = sidewalk || paving ? townPieces(whole, town, sidewalk && beds ? clearOf(beds, feature, h, sidewalk) : undefined, sidewalk && h + sidewalk) : [whole, []];
+                const front = roads && sidewalk ? [whole.xy[0], whole.xy[1]] : undefined;
+                const [shape, sides] = sidewalk || paving ? townPieces(whole, town, sidewalk && beds ? clearOf(beds, feature, h, sidewalk) : undefined, sidewalk && h + sidewalk, front) : [whole, []];
                 const n = shape.z.length, paved = (v: number) => paving && sides[v] !== 0, sideWays = sideWaysOf?.(shape.xy);
                 const stroke = part.plan && (type === ROAD || type === BRIDGE || type === TUNNEL) ? strokeAt(part.plan, xy, start, world) : undefined;
                 for (let from = 0, to = 1; to < n; to++) {
@@ -581,6 +592,7 @@ function addLines(lines: Line[], bridges: Shapes['bridges'], feature: number, { 
                         parts: bore ? tags.parts : undefined,
                     };
                     if (type === RAIL) line.sleepers = sleepers(line);
+                    if (roads && (type === ROAD || type === PATH)) roads.push({ xy: front ?? line.xy, kind: type, gallery: line.gallery, h: line.h });
                     lines.push(line);
                     from = to;
                 }
@@ -599,7 +611,7 @@ function addLines(lines: Line[], bridges: Shapes['bridges'], feature: number, { 
     }
 }
 
-function shapesOf(list: Feature[], tile: Node): Shapes {
+function shapesOf(list: Feature[], tile: Node, roads?: FrontLine[]): Shapes {
     const frame = frameOf(tile), { world, drawn, area } = frame;
     const lines: Line[] = [], lakes: Lake[] = [], seas: Lake[] = [], areas: Shapes['areas'] = [], pads: Lake[] = [], crossings: Shapes['crossings'] = [];
     const bridges: Shapes['bridges'] = [];
@@ -628,7 +640,7 @@ function shapesOf(list: Feature[], tile: Node): Shapes {
             continue;
         }
         const type = lineType(kind, tags);
-        if (type !== undefined) addLines(lines, bridges, feature, list[feature], type, frame, town, beds);
+        if (type !== undefined) addLines(lines, bridges, feature, list[feature], type, frame, town, beds, buildings.length ? roads : undefined);
     }
     approaches(lines);
     junctionPlanes(lines);
@@ -814,16 +826,25 @@ function cramped({ xy, plan }: Pick<Line, 'xy' | 'plan'>, edge: number): number[
  * change; the cuts keep its shape. Where a sidewalk's outer edge lies `edge` metres out, a tight bend
  * takes it off its inside (cramped): within ROOM_ALONG_M, which the tile's buffer holds.
  */
-function townPieces({ xy, z, anchors, plan }: Shape, town: Town, clear?: Clear, edge = 0): [Shape, number[]] {
+function townPieces({ xy, z, anchors, plan }: Shape, town: Town, clear?: Clear, edge = 0, front?: number[]): [Shape, number[]] {
     const out: Shape = { xy: [xy[0], xy[1]], z: [z[0]], anchors: [anchors[0]], plan: plan && planPart(plan, 0, 1) }, sides: number[] = [];
     const cut = edge ? cramped({ xy, plan }, edge) : [];
     for (let v = 0; v + 1 < z.length; v++) {
         const [ax, ay, bx, by] = xy.slice(2 * v, 2 * v + 4), dx = bx - ax, dy = by - ay, unit = metresPerUnit(ay), count = Math.max(1, Math.ceil(Math.hypot(dx, dy) * unit / PIECE_M));
+        let previous = false;
         const pieces = Array.from({ length: count }, (_, k) => {
             const x = ax + dx * (k + 0.5) / count, y = ay + dy * (k + 0.5) / count;
-            if (!builtNear(town, x, y, BUILT_M / unit)) return 0;
+            const built = builtNear(town, x, y, BUILT_M / unit);
+            // The house worker has no other beds to test. Record those cuts before applying clearance.
+            if (front) {
+                const here = built && cut[v] !== (LEFT | RIGHT);
+                if (k && here !== previous) front.push(Math.round(ax + dx * k / count), Math.round(ay + dy * k / count));
+                previous = here;
+            }
+            if (!built) return 0;
             return (clear ? (clear(x, y, dx, dy, LEFT) ? LEFT : 0) | (clear(x, y, dx, dy, RIGHT) ? RIGHT : 0) : LEFT | RIGHT) & ~(cut[v] ?? 0);
         });
+        front?.push(bx, by);
         for (let k = 1; k <= count; k++) {
             if (k < count && pieces[k] === pieces[k - 1]) continue;
             sides.push(pieces[k - 1]);
@@ -923,14 +944,14 @@ type Front = [number, number] | undefined;
  * path within REACHED_M, fronts that road with its nearest wall that faces it. Only the house and the lines
  * near it decide, so each tile that holds them all draws it alike.
  */
-function faceRoads(lines: Line[], town: Town): Frontage[] {
+function faceRoads(lines: FrontLine[], town: Town): Frontage[] {
     const result: Frontage[] = town.rings.map(() => ({ front: undefined }));
     // The nearest road, with a gap of -Infinity where a road or a path reaches the building.
-    const nearest = town.rings.map(() => ({ gap: BUILT_M, road: undefined as Line | undefined }));
+    const nearest = town.rings.map(() => ({ gap: BUILT_M, road: undefined as FrontLine | undefined }));
     for (const line of lines) {
         if (line.kind !== ROAD && line.kind !== PATH) continue;
         const road = line.kind === ROAD && !line.gallery;
-        for (let v = 0; v + 1 < line.z.length; v++) {
+        for (let v = 0; 2 * v + 3 < line.xy.length; v++) {
             const ax = line.xy[2 * v], ay = line.xy[2 * v + 1], bx = line.xy[2 * v + 2], by = line.xy[2 * v + 3], unit = metresPerUnit(ay);
             near(town, ax, ay, bx, by, (line.h + (road ? BUILT_M : REACHED_M)) / unit, b => {
                 // The gap of the boxes bounds the ring's: a ring that this segment can neither reach nor come nearer to stays.
@@ -952,7 +973,7 @@ function faceRoads(lines: Line[], town: Town): Frontage[] {
 }
 
 /** The outward direction of the nearest wall of a building's outer ring that faces a road; none where no wall faces it. */
-function frontOf(ring: number[], road: Line): Front {
+function frontOf(ring: number[], road: FrontLine): Front {
     const n = ring.length / 2, unit = metresPerUnit(ring[1]);
     // The ring's outside lies right of each edge (y south) where its area is positive. About its first vertex: products of world units lose float64 bits.
     let twice = 0;
@@ -970,9 +991,9 @@ function frontOf(ring: number[], road: Line): Front {
 }
 
 /** The point of a line nearest to x, y. */
-function closest(line: Line, x: number, y: number): { x: number; y: number } {
+function closest(line: FrontLine, x: number, y: number): { x: number; y: number } {
     let best = { d: Infinity, x, y };
-    for (let v = 0; v + 1 < line.z.length; v++) {
+    for (let v = 0; 2 * v + 3 < line.xy.length; v++) {
         const ax = line.xy[2 * v], ay = line.xy[2 * v + 1], dx = line.xy[2 * v + 2] - ax, dy = line.xy[2 * v + 3] - ay;
         const t = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))), px = ax + t * dx, py = ay + t * dy, d = (px - x) ** 2 + (py - y) ** 2;
         if (d < best.d) best = { d, x: px, y: py };
@@ -986,7 +1007,7 @@ export function ringDistance(ring: number[], ax: number, ay: number, bx: number,
     for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
         const x = ring[i], y = ring[i + 1], u = ring[j], v = ring[j + 1];
         if ((y > ay) !== (v > ay) && ax < x + (ay - y) * (u - x) / (v - y)) inside = !inside;
-        if (crosses([ax, ay], [bx, by], [x, y, u, v])) return 0;
+        if (crossesEdge(ax, ay, bx, by, x, y, u, v)) return 0;
         best = Math.min(best, segmentDistance(ring[i], ring[i + 1], ax, ay, bx, by), segmentDistance(ax, ay, ring[j], ring[j + 1], ring[i], ring[i + 1]),
             segmentDistance(bx, by, ring[j], ring[j + 1], ring[i], ring[i + 1]));
     }
@@ -1214,6 +1235,10 @@ export function insideRings(rings: number[][], x: number, y: number): boolean {
 
 /** As crosses() of stamp-core.wgsl: whether the way from origin o to p crosses edge a-b, with p moved by ε(1, ε). */
 export function crosses([ox, oy]: number[], [px, py]: number[], [ax, ay, bx, by]: number[]): boolean {
+    return crossesEdge(ox, oy, px, py, ax, ay, bx, by);
+}
+
+function crossesEdge(ox: number, oy: number, px: number, py: number, ax: number, ay: number, bx: number, by: number): boolean {
     const left = (ux: number, uy: number, wx: number, wy: number) => ux * wy > uy * wx || (ux * wy === uy * wx && (uy < 0 || (uy === 0 && ux > 0)));
     const one = (bx - ax) * (oy - ay) - (by - ay) * (ox - ax) > 0;
     return left(ax - ox, ay - oy, px - ox, py - oy) !== left(bx - ox, by - oy, px - ox, py - oy) && one !== left(bx - ax, by - ay, px - ax, py - ay);

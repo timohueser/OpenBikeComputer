@@ -261,6 +261,12 @@ export class Ground {
         return this.pages.changes;
     }
 
+    /** Region of the resident page at a point in world units. */
+    regionAt(x: number, y: number) {
+        const index = this.pages.regionAt(x, y);
+        return index === undefined ? undefined : this.rules.regions[index];
+    }
+
     /** The regions of the resident pages within `metres` of a point, across or along. */
     regionsNear(lon: number, lat: number, metres: number): Set<number> {
         return this.pages.regionsNear(lon, lat, metres);
