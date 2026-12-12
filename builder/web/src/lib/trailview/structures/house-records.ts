@@ -21,8 +21,6 @@ const SKIPPED = new Set(['roof', 'ruins', 'construction', 'carport', 'storage_ta
 const SHEDS = new Set(['barn', 'farm_auxiliary', 'shed', 'garage', 'garages', 'stable', 'cowshed', 'hut', 'sty', 'boathouse']);
 /** Granaries this small stand raised on pillars, as hórreos and stabbur do; larger ones are barns. */
 const GRANARY_M2 = 60;
-/** A greenhouse's walls in metres, as its kind in houses.wgsl. */
-const GREENHOUSE_WALL_M = 3.5;
 const CHURCHES = new Set(['church', 'chapel', 'cathedral']);
 const BLOCKS = new Set([
     'apartments', 'residential', 'hotel', 'commercial', 'retail', 'office', 'industrial', 'warehouse', 'school', 'public', 'civic',
@@ -35,11 +33,11 @@ const LOW = new Set(['industrial', 'warehouse', 'supermarket', 'retail', 'manufa
 const INDUSTRIES = new Set(['industrial', 'warehouse', 'manufacture']);
 const STOREY_M = 2.8;
 /**
- * A footprint that fills this much of its rectangle draws as that rectangle. A footprint that fills
- * less draws as at most PARTS rectangles where its sides meet at right angles (an L, a T, a U), and
- * else along its outline.
+ * A rectangle may add at most a quarter of the building's area. Beyond that, fit the wings
+ * with up to PARTS rectangles. Allow a looser fit to keep a tower or an explicit roof that
+ * an outline cannot draw.
  */
-const RECTANGULAR = 0.7;
+const RECTANGULAR = 0.8, SPECIAL = 0.7;
 const PARTS = 4;
 /** Sides of a footprint within this many degrees of its rectangle's sides, and corners closer than SNAP_M, count as square. */
 const SQUARE_DEG = 12, SNAP_M = 0.5;
@@ -119,8 +117,6 @@ const NARROW_M = 2.5, MISSED = 0.08;
  * plane: more than the rounding of two parts' middles to world units moves them apart.
  */
 const INSET_M = 0.04;
-/** The wall of an outline without levels or a height. */
-const OUTLINE_WALL_M = 8;
 
 export interface TileHouses {
     records: Uint32Array<ArrayBuffer>;
@@ -274,9 +270,11 @@ export function tileHouses(list: Feature[], tile: Node, owned: Node = tile): Til
         if (SKIPPED.has(tag) || !part || part.xy.length < 6) continue;
         // Metres east and north of the first vertex.
         const x0 = part.xy[0], y0 = part.xy[1], unit = metresPerUnit((top + y0) * scale), m = unit * scale;
-        let ring: number[][] = [];
-        for (let i = 0; i < part.xy.length; i += 2) ring.push([(part.xy[i] - x0) * m, -(part.xy[i + 1] - y0) * m]);
-        if (twiceArea(ring) < 0) ring = ring.reverse();
+        const points = ({ xy, outer }: Feature['parts'][number]) => {
+            const ring = Array.from({ length: xy.length / 2 }, (_, i) => [(xy[2 * i] - x0) * m, -(xy[2 * i + 1] - y0) * m]);
+            return (twiceArea(ring) > 0) === outer ? ring : ring.reverse();
+        };
+        const ring = points(part);
         const area = twiceArea(ring) / 2, fit = rectangle(ring);
         if (area <= 0 || fit.width <= 0 || fit.depth <= 0) continue;
         const tx = x0 + fit.x / m, ty = y0 - fit.y / m;
@@ -285,44 +283,61 @@ export function tileHouses(list: Feature[], tile: Node, owned: Node = tile): Til
         // A large footprint without a kind is a hall or a barn more often than flats.
         const low = LOW.has(tag) || kind === INDUSTRIAL || (kind === BLOCK && !BLOCKS.has(tag));
         const wall = levels > 0 ? levels * STOREY_M : height > 0 ? 0.65 * height : low ? 7 : 0;
-        const rectangular = area >= RECTANGULAR * fit.width * fit.depth;
-        let template = rectangular;
-        if (template && clear) {
-            // A bounding rectangle can fill a cut corner or courtyard that a way runs through.
+        const holes = [];
+        for (let i = feature.parts.indexOf(part) + 1; i < feature.parts.length && !feature.parts[i].outer; i++) {
+            const hole = points(feature.parts[i]);
+            if (twiceArea(hole) < 0) holes.push(hole);
+        }
+        const flatRoof = feature.tags['roof:shape'] === 'flat', roof = ROOFS[feature.tags['roof:shape'] ?? ''] ?? 0;
+        // A rectangle can fill a cut corner that a way runs through, even on a snapped wing.
+        const blocksWay = ({ x, y, width, depth }: Part) => {
+            if (!clear) return false;
             const c = Math.cos(fit.angle), s = Math.sin(fit.angle);
             const box = [[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([a, b]) => [
-                (left + tx) * scale + (a * fit.width * c - b * fit.depth * s) / (2 * unit),
-                (top + ty) * scale - (a * fit.width * s + b * fit.depth * c) / (2 * unit),
+                (left + x0) * scale + (x + (a * width * c - b * depth * s) / 2) / unit,
+                (top + y0) * scale - (y + (a * width * s + b * depth * c) / 2) / unit,
             ]);
-            template = !clear.some(([ax, ay, bx, by, half]) => ringDistance(box, ax, ay, bx, by) < half);
+            return clear.some(([ax, ay, bx, by, half]) => ringDistance(box, ax, ay, bx, by) < half);
+        };
+        const fill = area / (fit.width * fit.depth);
+        const safe = !holes.length && fill >= SPECIAL && !blocksWay(fit);
+        let pieces: Part[] | null = null;
+        if (safe && (fill >= RECTANGULAR || kind === CHURCH)) pieces = [fit];
+        else if (!holes.length) {
+            pieces = parts(ring, fit);
+            if (pieces?.some(blocksWay)) pieces = null;
+            if (!pieces && safe && roof) pieces = [fit];
         }
-        const pieces = template ? [fit] : parts(ring, fit), outline = !pieces;
-        // All parts of a building take the seed of its rectangle, so they share its colours and its pitch.
-        const seed = seedOf(Math.round((left + tx) * scale), Math.round((top + ty) * scale));
-        const flatRoof = feature.tags['roof:shape'] === 'flat', roof = ROOFS[feature.tags['roof:shape'] ?? ''] ?? 0;
+        const outline = !pieces;
+        // Half the houses follow their neighbourhood (about 100 m across in the Alps), the rest their own seed.
+        // The entire building, including wings across a cell boundary, shares both.
+        const wx = Math.round((left + tx) * scale), wy = Math.round((top + ty) * scale);
+        const seed = seedOf(wx, wy), family = Math.min(3, 1 + (((seed & 4) ? seed : seedOf(wx >> 12, wy >> 12)) & 3));
         const index = records.length / RECORD_WORDS;
         for (const piece of pieces ?? [fit]) {
             const [L, W, angle] = piece.width >= piece.depth ? [piece.width, piece.depth, fit.angle] : [piece.depth, piece.width, fit.angle + Math.PI / 2];
             const x = Math.round((left + x0 + piece.x / m) * scale), y = Math.round((top + y0 - piece.y / m) * scale);
             const cx = x0 + piece.x / m, cy = y0 - piece.y / m, reach = Math.hypot(L, W) / 2 + PART_REACH_M;
             const over = rooms.some(([ax, ay, bx, by, half]) => segmentMetres(cx, cy, ax, ay, bx, by, m) <= MITRE * half + reach);
-            records.push(x, y, f32(angle), f32(L), f32(W), f32(outline && !rectangular ? wall || (kind === GREENHOUSE ? GREENHOUSE_WALL_M : OUTLINE_WALL_M) : wall), f32(unit),
-                (kind | (roof << 4) | (+outline << 6) | (+flatRoof << 7) | (door(angle, front) << 8) | (+over << 11) | (seed << 16)) >>> 0);
+            records.push(x, y, f32(angle), f32(L), f32(W), f32(wall), f32(unit),
+                (kind | (roof << 4) | (+outline << 6) | (+flatRoof << 7) | (door(angle, front) << 8) | (+over << 11) | (family << 14) | (seed << 16)) >>> 0);
         }
         if (!outline) continue;
         // The walls, from the bottom to the top, with the metres along the outline; then the roof, whose vertices carry
         // their metres inward from the walls: houses.wgsl lifts them by the roof's pitch, or by nothing for a flat roof.
         const place = ([ex, ny]: number[]) => [Math.round((left + x0 + ex / m) * scale), Math.round((top + y0 - ny / m) * scale)];
-        const world = ring.map(place);
         const vertex = ([wx, wy]: number[], up: number, roofed: number, u: number) => outlines.push(wx, wy, (index | (up << 31) | (roofed << 30)) >>> 0, f32(u));
-        let along = 0;
-        ring.forEach((a, i) => {
-            const j = (i + 1) % ring.length, b = ring[j], length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-            for (const [k, up, u] of [[i, 0, along], [j, 0, along + length], [j, 1, along + length], [i, 0, along], [j, 1, along + length], [i, 1, along]]) vertex(world[k], up, 0, u);
-            along += length;
-        });
+        for (const wallRing of [ring, ...holes]) {
+            const world = wallRing.map(place);
+            let along = 0;
+            wallRing.forEach((a, i) => {
+                const j = (i + 1) % wallRing.length, b = wallRing[j], length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+                for (const [k, up, u] of [[i, 0, along], [j, 0, along + length], [j, 1, along + length], [i, 0, along], [j, 1, along + length], [i, 1, along]]) vertex(world[k], up, 0, u);
+                along += length;
+            });
+        }
         // A roof that the map calls flat, and one about a courtyard, has no slopes.
-        const hip = flatRoof || feature.parts.some(p => !p.outer) ? null : hipped(ring, Math.min(fit.width, fit.depth) / 2), cap = hip ? hip.top : ring, run = hip?.run ?? 0;
+        const hip = flatRoof || holes.length ? null : hipped(ring, Math.min(fit.width, fit.depth) / 2), cap = hip ? hip.top : [...ring], run = hip?.run ?? 0;
         if (hip) {
             const { walls, eaves, over, bands } = hip;
             // The underside of the eaves, then each band's slopes: the first starts at the eaves.
@@ -338,7 +353,12 @@ export function tileHouses(list: Feature[], tile: Node, owned: Node = tile): Til
                 });
             });
         }
-        const triangles = earcut(cap.flat());
+        const starts = holes.map(hole => {
+            const start = cap.length;
+            cap.push(...hole);
+            return start;
+        });
+        const triangles = earcut(cap.flat(), starts);
         for (let t = 0; t < triangles.length; t += 3) {
             const [a, b, c] = [triangles[t], triangles[t + 1], triangles[t + 2]];
             const turn = twiceArea([cap[a], cap[b], cap[c]]) >= 0 ? [a, b, c] : [a, c, b];

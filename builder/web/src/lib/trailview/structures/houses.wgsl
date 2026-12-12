@@ -25,7 +25,7 @@ struct House {
     // Metres per world unit at the house.
     unit: f32,
     // The kind (4 bits), the roof that OSM names (2), the shape (1) at bit 6, a flat roof (1), the front wall + 1
-    // (3, 0 for none) at bit 8, over a tunnel part's room at bit 11, a seed at bit 16.
+    // (3, 0 for none) at bit 8, over a tunnel part's room at bit 11, the family at bit 14, a seed at bit 16.
     bits: u32,
 }
 
@@ -69,7 +69,7 @@ struct Drawn {
     storey: f32,
     storeys: f32,
     // The kind (4 bits), the form (4) at bit 4, the timber (2) at bit 8, shutters at bit 10, the front wall (2) at bit 11, over a
-    // tunnel part at bit 13, the seed at bit 16.
+    // tunnel part at bit 13, the family at bit 14, the seed at bit 16.
     bits: u32,
     // The windows' size as a share of the kind's.
     windows: f32,
@@ -209,6 +209,10 @@ const WOODEN: u32 = 16u;
 const CONE_ROOF: u32 = 32u;
 const FLAT_ROOF_STYLE: u32 = 64u;
 const FLOWER_BOXES: u32 = 128u;
+// Families of the regional chalet style. Zero keeps the style's own proportions.
+const LOG: u32 = 1u;
+const STUCCO: u32 = 2u;
+const CHALET: u32 = 3u;
 // Materials, as models/house.ts.
 const M_WALL: u32 = 0u;
 const M_GABLE: u32 = 1u;
@@ -400,6 +404,7 @@ struct Shape {
     storeys: f32,
     pitch: f32,
     hip: f32,
+    family: u32,
     timber: u32,
     shutters: bool,
     chimneys: u32,
@@ -433,33 +438,43 @@ fn shape_of(h: House, index: u32) -> Shape {
     s.wall = select(select(k.storey * (select(k.storeys, (*style).storeys, named) + other), h.wall, h.wall > 0.0), clamp(0.6 * h.width, 3.0, 14.0), church);
     s.storeys = max(1.0, round(s.wall / k.storey));
     s.storey = s.wall / s.storeys;
-    s.pitch = select(mix((*style).pitch.x, (*style).pitch.y, seeded(seed, 7u)), mix(10.0, 16.0, seeded(seed, 7u)), greenhouse);
+    // A broad, low timber house, a rendered villa with a tighter roof, or a chalet with a gallery.
+    let regional = s.kind <= FARMHOUSE && (*style).timber == 1u && (flags & BALCONIES) != 0u;
+    s.family = select(0u, (h.bits >> 14u) & 3u, regional);
+    let pitch = seeded(seed, 7u);
+    let slope = select(select(pitch, 0.55 * pitch, s.family == LOG), 0.5 + 0.5 * pitch, s.family == STUCCO);
+    s.pitch = select(mix((*style).pitch.x, (*style).pitch.y, slope), mix(10.0, 16.0, pitch), greenhouse);
     let roof = (h.bits >> 4u) & 3u;
-    s.hip = select(select(select(select(0.5, 1.0, roof == 2u), 0.0, roof == 1u), (*style).hip, roof == 0u), 0.0, greenhouse);
+    let hip = select((*style).hip, 0.5, s.family == STUCCO && (*style).hip == 0.0 && pitch > 0.3);
+    s.hip = select(select(select(select(0.5, 1.0, roof == 2u), 0.0, roof == 1u), hip, roof == 0u), 0.0, greenhouse);
     // A church is of masonry, or all of wood in a style of wooden churches.
     s.wooden = church && (flags & WOODEN) != 0u;
     // A village of a timbered style mixes its houses: where the upper storey is of wood, some houses are all of wood and
     // some all rendered; among half-timbered houses, some are rendered.
     let mixed = seeded(seed, 12u);
     var timbered = (*style).timber;
-    if (dwelling && timbered == 1u) {
+    if (regional) {
+        timbered = select(select(1u, 2u, s.family == LOG), 0u, s.family == STUCCO);
+    } else if (dwelling && timbered == 1u) {
         timbered = select(select(1u, 0u, mixed > 1.0 - TIMBER_MIX.y), 2u, mixed < TIMBER_MIX.x);
     } else if (dwelling && timbered == 3u && mixed < TIMBER_MIX.z) {
         timbered = 0u;
     }
     s.timber = select(select(select(timbered, 2u, store && (*style).timber != 0u), 0u, s.kind == BLOCK || church || greenhouse), 2u, s.wooden);
     let plain = store || church || greenhouse;
-    s.shutters = (flags & SHUTTERS) != 0u && !plain;
+    s.shutters = (flags & SHUTTERS) != 0u && !plain && s.family != LOG;
     // Not every house of a style has all that the style has: a chimney less, no balcony, no flowers.
     s.chimneys = select((*style).chimneys - select(0u, 1u, (*style).chimneys > 0u && seeded(seed, 13u) < SHARES.x), 0u, plain);
-    s.balconies = (flags & BALCONIES) != 0u && !plain && s.kind != BLOCK && seeded(seed, 14u) < SHARES.y;
+    let balconies = select(select(SHARES.y, 0.95, s.family == CHALET), 0.25, s.family == STUCCO);
+    s.balconies = (flags & BALCONIES) != 0u && !plain && s.kind != BLOCK && seeded(seed, 14u) < balconies;
     s.flowers = (flags & FLOWER_BOXES) != 0u && seeded(seed, 15u) < SHARES.z;
     s.dormers = (flags & DORMERS) != 0u && !plain;
     // A flat roof flattens any kind but a church, which keeps its tower; a style's own roof
     // takes any kind but a church, a greenhouse and a granary, and a cone none of blocks and halls.
     let flat = ((h.bits >> 7u) & 1u) == 1u;
     let cones = (flags & CONE_ROOF) != 0u && s.kind != BLOCK && s.kind != INDUSTRIAL;
-    let own = select(select(select(select(T_GABLE, T_DORMERS, s.dormers), T_FLAT, flat), T_CONES, cones), T_TERRACE, (flags & FLAT_ROOF_STYLE) != 0u);
+    let regional_roof = select(select(T_GABLE, T_CONES, cones), T_TERRACE, (flags & FLAT_ROOF_STYLE) != 0u);
+    let own = select(select(select(regional_roof, T_GABLE, roof != 0u), T_DORMERS, s.dormers), T_FLAT, flat);
     let tower = select(select(T_SPIRE, T_ONION, (flags & ONION_DOME) != 0u), T_DOMES, s.wooden);
     s.form = select(select(select(own, T_GABLE, greenhouse), T_GRANARY, s.kind == GRANARY), tower, church);
     return s;
@@ -473,8 +488,9 @@ fn tower_of(s: Shape) -> vec2f {
 
 fn slots_of(s: Shape, index: u32, bottom: f32) -> Slots {
     let greenhouse = s.kind == GREENHOUSE;
-    let eave_m = select(params.styles[index].eave, 0.1, greenhouse);
-    let verge = select(params.styles[index].verge, 0.1, greenhouse);
+    let overhang = select(1.0, 0.6, s.family == STUCCO);
+    let eave_m = select(params.styles[index].eave * overhang, 0.1, greenhouse);
+    let verge = select(params.styles[index].verge * overhang, 0.1, greenhouse);
     var o: Slots;
     // A wide hall's roof keeps a low pitch, and a style of 0° a near-flat one; a greenhouse's rise
     // stays under its cap at any width.
@@ -556,8 +572,8 @@ fn slots_of(s: Shape, index: u32, bottom: f32) -> Slots {
         let middle = select(0.0, 1.0, dormers == 1.0 || dormers == 3.0);
         let pair = select(0.0, 1.0, dormers >= 2.0);
         let front = vec3f(w.y, w.y + 0.25, w.y + 0.02);
-        // Half a balcony's length: most of a short front, and no more than BALCONY_HALF_M of a long one.
-        let balcony = min(0.6 * w.x, BALCONY_HALF_M);
+        // A chalet's gallery spans most of the front.
+        let balcony = select(min(0.6 * w.x, BALCONY_HALF_M), min(0.87 * w.x, 8.0), s.family == CHALET);
         let flowers = select(0.0, 1.0, s.flowers);
         let boxes = BALCONY_PARTS_M.z * flowers;
         // A chimney's shaft is CHIMNEY_M square.
@@ -757,6 +773,7 @@ fn fit(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) loc
     d.storey = s.storey;
     d.storeys = s.storeys;
     d.windows = select(params.styles[out.style].windows, 1.0, params.styles[out.style].windows <= 0.0);
+    d.windows *= select(select(1.0, 1.18, s.family == LOG), 0.91, s.family == STUCCO);
     let below = out.ground;
     d.ground = vec2u(pack2x16float(below.xy), pack2x16float(below.zw));
     // The door is in the wall that faces the road, else in the wall whose ground lies nearest the floor.
@@ -764,7 +781,8 @@ fn fit(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) loc
     let nearest = min(min(mids.x, mids.y), min(mids.z, mids.w));
     let walked = (h.bits >> 8u) & 7u;
     let front = select(select(select(select(3u, 2u, mids.z == nearest), 1u, mids.y == nearest), 0u, mids.x == nearest), walked - 1u, walked != 0u);
-    d.bits = s.kind | (s.form << 4u) | (s.timber << 8u) | (u32(s.shutters) << 10u) | (front << 11u) | select(0u, PARTED, ((h.bits >> 11u) & 1u) == 1u) | (h.bits & 0xffff0000u);
+    d.bits = s.kind | (s.form << 4u) | (s.timber << 8u) | (u32(s.shutters) << 10u) | (front << 11u)
+        | select(0u, PARTED, ((h.bits >> 11u) & 1u) == 1u) | (s.family << 14u) | (h.bits & 0xffff0000u);
     let seed = h.bits >> 16u;
     let wood = pick(out.style, 1u, seed);
     let shutter = select(pick(out.style, 4u, seed), wood, s.timber == 3u);
@@ -963,6 +981,12 @@ fn bands(x: f32, w: f32) -> f32 {
     return clamp((abs(fract(x) - 0.5) - 0.25) / w + 0.5, 0.0, 1.0);
 }
 
+// Paired courses of horizontal boards, one catching a little more light.
+fn boards(wood: vec3f, z: f32, w: f32) -> vec3f {
+    let course = bands(z / 0.44, w / 0.44) - 0.5;
+    return wood * (1.0 + 0.11 * course * (1.0 - smoothstep(DETAIL_M.x, DETAIL_M.y, w)));
+}
+
 // The share of a pixel in an opening `2 half` wide from `lo` to `hi` at `off` from its middle: with `arched`, under a round head.
 fn opening(off: f32, z: f32, half: f32, lo: f32, hi: f32, w: f32, arched: bool) -> f32 {
     let head = max(z - (hi - half), 0.0);
@@ -1061,7 +1085,10 @@ fn facade(d: Drawn, wall: u32, first: u32, u: f32, len: f32, z: f32, front: bool
     let share = k.window.x / k.window.y * (k.opening.y - k.opening.x);
     let off = abs(u - centre);
     let ww = 0.5 * k.window.x;
-    var base = select(colour_of(d, C_RENDER), wood, (timber == 2u && z >= 0.0) || (timber == 1u && z > d.storey));
+    var base = colour_of(d, C_RENDER);
+    if ((timber == 2u && z >= 0.0) || (timber == 1u && z > d.storey)) {
+        base = boards(wood, z, w);
+    }
     if (timber == 3u && d.storeys > 1.5 && z > d.storey) {
         let post = abs(u - round(u * n / len) * len / n) < 0.5 * BEAM_M;
         let beam = fract(z / d.storey) * d.storey < BEAM_M || z > d.wall - BEAM_M;
@@ -1091,7 +1118,9 @@ fn facade(d: Drawn, wall: u32, first: u32, u: f32, len: f32, z: f32, front: bool
     colour = mix(colour, trim, open * opening(off, z, ww + WINDOW_M.y, sill, lintel + WINDOW_M.y, w, arched));
     colour = mix(colour, mix(trim, vec3f(1.0), 0.25), open * within(off, -1.0, ww + 2.0 * WINDOW_M.y, w) * within(z, sill - WINDOW_M.y, sill, w));
     if (shutters) {
-        colour = mix(colour, colour_of(d, C_SHUTTER), open * within(off, ww, 1.9 * ww, w) * within(z, sill, lintel, w));
+        let panel = within(off, ww + 0.055, 1.9 * ww - 0.055, w) * within(z, sill + 0.08, lintel - 0.08, w);
+        let paint = colour_of(d, C_SHUTTER) * (1.0 - 0.19 * panel * fine);
+        colour = mix(colour, paint, open * within(off, ww, 1.9 * ww, w) * within(z, sill, lintel, w));
     }
     // The opening: the wall's depth in shade, most of it under the lintel; the rim; the panes
     // between its bars, one leaf per LEAF_M of width.
@@ -1213,7 +1242,15 @@ fn house_fragment(in: HouseOut) -> @location(0) vec4f {
             glow = painted.a;
         }
         case M_GABLE: {
-            colour = select(colour, colour_of(d, C_WOOD), timber == 1u || timber == 2u);
+            colour = select(colour, boards(colour_of(d, C_WOOD), in.local.z, w), timber == 1u || timber == 2u);
+            // The hayloft has two small openings, set back under the peak.
+            if (((d.bits >> 14u) & 3u) == CHALET && ((d.bits >> 4u) & 15u) == T_GABLE && slot(in.house, Z_SLOTS + 5u) - d.wall > 1.65) {
+                let z = in.local.z - d.wall;
+                let off = abs(abs(y) - 0.48);
+                let fade = 1.0 - smoothstep(0.1, 0.4, w);
+                colour = mix(colour, trim_of(colour), fade * within(off, -1.0, 0.34, w) * within(z, 0.23, 1.05, w));
+                colour = mix(colour, GLASS, fade * within(off, -1.0, 0.27, w) * within(z, 0.3, 0.98, w));
+            }
         }
         case M_ROOF: {
             // The courses give way with the distance, as the frames of the windows do.
@@ -1267,6 +1304,16 @@ fn house_fragment(in: HouseOut) -> @location(0) vec4f {
         // A darker frame runs across the roof every FRAME_M.
         let rib = material == M_ROOF && abs(fract(x / FRAME_M + 0.5) - 0.5) * FRAME_M < 0.1;
         colour = colour_of(d, C_RENDER) * select(1.0, 0.8, rib);
+    } else if ((material == M_WALL || material == M_GABLE) && (d.bits & 15u) != GRANARY) {
+        // The foot follows the sloping ground. At a gable the contact follows the roof, up to the hip.
+        var top = d.wall;
+        let form = (d.bits >> 4u) & 15u;
+        if (facing.x > 0.9 && wall < 4u && (form == T_GABLE || form == T_DORMERS)) {
+            top = min(slot(in.house, Z_SLOTS + 5u), d.wall + (d.half.y - abs(y)) * slot(in.house, Y_SLOTS + PITCH_SLOT));
+        }
+        let gap = vec2f(in.local.z - ground_under(d, in.local.xy), top - in.local.z);
+        let shade = 1.0 - smoothstep(vec2f(0.0), vec2f(0.85, 1.15), gap);
+        colour *= 1.0 - dot(shade, vec2f(0.16, 0.19)) * (1.0 - smoothstep(WINDOWS_FADE_M.x, WINDOWS_FADE_M.y, w));
     }
     let lit = light_up(srgb(colour), n, sun_share(in.sun, in.relative, n, LIFT_SOLID), 1.0, look.horizon.w);
     // Lamplight after the haze, which would turn it blue at night: it fades with the distance instead.

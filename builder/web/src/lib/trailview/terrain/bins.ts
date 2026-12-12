@@ -819,6 +819,12 @@ type Front = [number, number] | undefined;
  */
 function faceRoads(lines: Line[], town: Town): Frontage[] {
     const result: Frontage[] = town.rings.map(() => ({ front: undefined }));
+    // A fitted rectangle's corner combines projections of two vertices. It can reach past the ring's
+    // east or west edge by |sin(angle) cos(angle)| times its north-south span, at most half that span.
+    const bounds = gridOf(town.boxes.map(([x0, y0, x1, y1]) => {
+        const dx = (y1 - y0) / 2, dy = (x1 - x0) / 2;
+        return [x0 - dx, y0 - dy, x1 + dx, y1 + dy];
+    }));
     // The nearest road, with a gap of -Infinity where a road or a path reaches the building.
     const nearest = town.rings.map(() => ({ gap: BUILT_M, road: undefined as Line | undefined }));
     for (const line of lines) {
@@ -826,9 +832,9 @@ function faceRoads(lines: Line[], town: Town): Frontage[] {
         const road = line.kind === ROAD && !line.gallery;
         for (let v = 0; v + 1 < line.z.length; v++) {
             const ax = line.xy[2 * v], ay = line.xy[2 * v + 1], bx = line.xy[2 * v + 2], by = line.xy[2 * v + 3], unit = metresPerUnit(ay);
-            near(town, ax, ay, bx, by, (line.h + (road ? BUILT_M : REACHED_M)) / unit, b => {
+            near(bounds, ax, ay, bx, by, (line.h + (road ? BUILT_M : REACHED_M)) / unit, b => {
                 // The gap of the boxes bounds the ring's: a ring that this segment can neither reach nor come nearer to stays.
-                const box = town.boxes[b], it = nearest[b];
+                const box = bounds.boxes[b], it = nearest[b];
                 const gx = Math.max(0, box[0] - Math.max(ax, bx), Math.min(ax, bx) - box[2]), gy = Math.max(0, box[1] - Math.max(ay, by), Math.min(ay, by) - box[3]);
                 const apart = Math.sqrt(gx * gx + gy * gy) * unit - line.h;
                 if (apart >= REACHED_M && (!road || apart >= it.gap)) return;

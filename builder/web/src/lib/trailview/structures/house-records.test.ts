@@ -38,12 +38,55 @@ describe('the house records of a feature tile', () => {
     });
 
     it('keeps a recessed corner that a ground road enters, without cutting the house for a bridge', () => {
-        const ell = building('house', [3000, 3100, 3100, 3100, 3100, 3000, 3200, 3000, 3200, 3200, 3000, 3200]);
+        const ell = building('house', [3000, 3080, 3080, 3080, 3080, 3000, 3200, 3000, 3200, 3200, 3000, 3200]);
         const road: Feature = { kind: 'road', tags: { highway: 'residential' }, geometry: 'line',
             parts: [{ outer: false, xy: new Int32Array([2700, 3050, 3050, 3050]), z: new Float32Array([1000, 1000]) }] };
         expect(tileHouses([ell], TILE).records.length).toBe(RECORD_WORDS);
         expect(tileHouses([ell, road], TILE).records.length).toBe(2 * RECORD_WORDS);
         expect(tileHouses([ell, { ...road, tags: { ...road.tags, bridge: 'yes' } }], TILE).records.length).toBe(RECORD_WORDS);
+    });
+
+    it('checks a rotated corner against a path more than 2 m outside the original bounds', () => {
+        const house = building('house', [3000, 2900, 3100, 3000, 3000, 3100, 2950, 3050, 2950, 2950]);
+        const path: Feature = { kind: 'path', tags: { highway: 'path' }, geometry: 'line',
+            parts: [{ outer: false, xy: new Int32Array([2920, 2800, 2920, 3200]), z: new Float32Array([1000, 1000]) }] };
+        expect(tileHouses([house], TILE).outlines.length).toBe(0);
+        const { outlines } = tileHouses([house, path], TILE);
+        expect(outlines.length).toBeGreaterThan(0);
+        const walls = outlines.filter((_, i) => i % OUTLINE_WORDS === 0 && !(outlines[i + 2] & (1 << 30)));
+        expect(Math.min(...walls) / 8 - TILE.x * EXTENT).toBe(2950);
+    });
+
+    it('keeps both wings of a deep notch and their shared family, roof and levels across a neighbourhood boundary', () => {
+        const ell = building('house', [2950, 3050, 3050, 3050, 3050, 2950, 3150, 2950, 3150, 3150, 2950, 3150]);
+        ell.tags['roof:shape'] = 'gabled';
+        ell.tags['building:levels'] = '3';
+        const { records } = tileHouses([ell], TILE);
+        expect(records.length).toBe(2 * RECORD_WORDS);
+        expect(records[7] >>> 14).toBe(records[RECORD_WORDS + 7] >>> 14);
+        for (const i of [0, RECORD_WORDS]) {
+            expect((records[i + 7] >> 4) & 15).toBe(1);
+            expect(new Float32Array(records.buffer)[i + 5]).toBeCloseTo(8.4);
+        }
+        const other = building('yes', rectangle(12000, 12000, 50, 50, 0));
+        expect(tileHouses([other, ell], TILE, { level: 14, x: TILE.x * 2, y: TILE.y * 2 }).records).toEqual(records);
+    });
+
+    it('leaves a courtyard open through a flat roof and gives it inner walls', () => {
+        const block = building('apartments', rectangle(3000, 3000, 200, 200, 0));
+        block.tags['roof:shape'] = 'flat';
+        block.parts.push({ outer: false, xy: new Int32Array(rectangle(3000, 3000, 80, 80, 0)), z: null });
+        const { outlines, records } = tileHouses([block], TILE);
+        expect((records[7] >> 6) & 3).toBe(3);
+        let walls = 0, roof = 0;
+        for (let i = 0; i < outlines.length; i += OUTLINE_WORDS * 3) {
+            if (!(outlines[i + 2] & (1 << 30))) { walls++; continue; }
+            const [a, b, c] = [i, i + OUTLINE_WORDS, i + 2 * OUTLINE_WORDS];
+            const area = (outlines[b] - outlines[a]) * (outlines[c + 1] - outlines[a + 1]) - (outlines[c] - outlines[a]) * (outlines[b + 1] - outlines[a + 1]);
+            roof += Math.abs(area) / (2 * 8 ** 2);
+        }
+        expect(walls).toBe(16);
+        expect(roof).toBe(200 ** 2 - 80 ** 2);
     });
 
     it('marks a house whose footprint comes near the room of a tunnel part, and no other', () => {
