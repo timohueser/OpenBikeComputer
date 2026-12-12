@@ -16,6 +16,7 @@ const cache = new WeakMap<Shapes, Site[]>();
 /** Sample both sides on the stroke's metre grid, including the tile buffer for agreement at cuts.
  * Keep gaps for entrances and reject a site when any of its three overlapping discs meets a way. */
 function sites({ shapes, cores }: Pick<Build, 'shapes' | 'cores'>): Site[] {
+    if (!shapes.buildings.length) return [];
     const { town } = cores, found: Site[] = [], grid = gridOf([]);
     for (const line of shapes.lines) {
         if (line.kind !== ROAD || line.gallery || line.roundabout || !LOCAL.has(classOf(line)) || line.z.length < 2) continue;

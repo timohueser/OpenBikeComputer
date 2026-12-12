@@ -945,7 +945,7 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
             slab.x += 0.5 * (floor(slab.y) % 2.0);
             let edge = (0.5 - abs(fract(slab) - 0.5)) / vec2f(1.6, 2.8);
             let joint = 1.0 - smoothstep(0.004, 0.013 + 0.5 * surface_size, min(edge.x, edge.y));
-            let dry = 1.0 - smoothstep(0.004, 0.044, g.albedo.g - g.albedo.r);
+            let dry = (1.0 - g.blades) * (1.0 - smoothstep(0.0, 0.023, g.albedo.g - g.albedo.r));
             let weight = dry * (1.0 - smoothstep(0.055, 0.22, surface_size));
             albedo *= 1.0 + weight * (0.19 * (hash(floor(slab)) - 0.5) - 0.23 * joint);
         }

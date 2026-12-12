@@ -186,7 +186,6 @@ function boxNear(ring: number[], x: number, y: number, reach: number): boolean {
     return x0 - reach < x && x1 + reach > x && y0 - reach < y && y1 + reach > y;
 }
 
-
 /** A mapped walk can already occupy the proposed verge. */
 export function walkAt(cores: Cores, x: number, y: number): Foot | undefined {
     return deepest(cores, sidesNear(cores, line => line.kind === PATH, x, y, 1.2), x, y, (_, edge) => edge + 1.2);
@@ -203,7 +202,9 @@ export function vergeClear(cores: Cores, x: number, y: number, yaw: number, corn
     let blocked = false;
     near(town, x, y, x, y, reach, b => {
         const { rings } = shapes.buildings[b];
-        blocked ||= insideRings(rings, x, y) || ringsDistance(rings, x, y) <= reach;
+        // A tree's crown reaches further across the verge than the ends of the bed.
+        blocked ||= insideRings(rings, x, y) || ringsDistance(rings, x, y) * unit < 2.15
+            || [-1.6, 1.6].some(q => ringsDistance(rings, x + Math.cos(yaw) * q / unit, y - Math.sin(yaw) * q / unit) * unit < 1.2);
     });
     if (blocked || waterNear(cores, x, y, reach).some(r => insideRings(r, x, y) || ringsDistance(r, x, y) <= reach)) return false;
     return !sidesNear(cores, l => !isWay(l), x, y, 6).some(k => {
