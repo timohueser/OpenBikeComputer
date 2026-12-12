@@ -45,6 +45,9 @@ pub const KNOTS: usize = 16;
 pub const HEADING_M: f64 = 8.0;
 /// GP3's longest read along an arm: a return ramp of 4.5 m at the road grade 0.15.
 pub const ROOM_MAX_M: f64 = 30.0;
+/// Limit the footprint of a shallow fork. Two approach ramps carry its shared grade.
+const PLATFORM_MAX_M: f64 = 2.0 * ROOM_MAX_M;
+const APPROACH_M: f64 = 1.5 * ROOM_MAX_M;
 /// A snap reads this far: `HALF_MAX_M` 15 m, `snap_m` and 4 m of widening.
 pub const SNAP_REACH_M: f64 = 20.0;
 /// The half-length of a synthetic deck: a deck over water up to 76 m wide at 90°.
@@ -560,8 +563,96 @@ fn build_with(cell: CellKey, input: &CellInput, rules: &Sections, levelled: Opti
         None => plan,
     };
     let mut g = points::assemble(cell, area, parts, &part_rules, samples, plan, stats);
+    if levelled.is_some() {
+        deck_junctions(&mut g, input, rules);
+    }
     open_culverts(&mut g, input, rules);
     g
+}
+
+/// Roads sharing a deck need one platform until their paved widths have parted. A falling
+/// ramp otherwise cuts a slot through the adjoining lane. Work from the original node heights,
+/// blending adjacent nodes of the same slab and keeping the abutments fixed.
+fn deck_junctions(g: &mut WayGraph, input: &CellInput, rules: &Sections) {
+    let way = |w: u32| &g.ways[w as usize];
+    let feature = |w| &input.features[g.parts[way(w).part as usize].feature.0 as usize];
+    let mut nodes = Vec::new();
+    for j in &mut g.junctions {
+        let Some(id) = way(j.arms[0].way).deck else { continue };
+        if !j.arms.iter().all(|a| way(a.way).deck == Some(id) && way(a.way).family == Family::Road) {
+            continue;
+        }
+        // A tangent exit must not take the ring's paint across the junction.
+        let ring = |a: &Arm| feature(a.way).tags.get("junction").is_some_and(|s| s == "roundabout");
+        if j.arms.iter().filter(|a| ring(a)).count() == 2 {
+            for a in &mut j.arms {
+                a.host = ring(a);
+            }
+        }
+        let mut radius: f64 = 0.0;
+        for (i, a) in j.arms.iter().enumerate() {
+            let f = feature(a.way);
+            let sec = rules.way(&f.kind, &f.tags, false);
+            for b in &j.arms[i + 1..] {
+                let sin = libm::sin((a.angle - b.angle) / 2.0).abs();
+                radius = radius.max((sec.half_m / sin).clamp(ROOM_MAX_M, PLATFORM_MAX_M));
+            }
+        }
+        nodes.push((id, j.pos, j.arms[0].way, radius));
+    }
+    if nodes.is_empty() {
+        return;
+    }
+    let heights: Vec<_> = nodes.iter().map(|&(_, p, w, _)| g.samples[g.sample_near(w, p) as usize].z_m).collect();
+    let mut ends = Vec::new();
+    for j in &g.joints {
+        if let Some(a) = j.arms.iter().find(|a| a.level == Level::Deck) {
+            if j.arms.iter().any(|a| a.level != Level::Deck) {
+                ends.push((way(a.way).deck, j.pos, g.samples[g.sample_near(a.way, j.pos) as usize].z_m));
+            }
+        }
+    }
+    for w in &g.ways {
+        let Some(id) = w.deck else { continue };
+        if w.family != Family::Road || !nodes.iter().any(|n| n.0 == id) {
+            continue;
+        }
+        for s in &mut g.samples[w.samples.start as usize..w.samples.end as usize] {
+            let mpu = metres_per_unit(g.cell.origin().y + i64::from(s.pos[1]));
+            let distance = |q: [i32; 2]| libm::hypot(f64::from(q[0] - s.pos[0]), f64::from(q[1] - s.pos[1])) * mpu;
+            let mut sum = 0.0;
+            let mut total = 0.0;
+            let mut blend: f64 = 0.0;
+            for (&(deck, p, _, radius), &h) in nodes.iter().zip(&heights) {
+                if id == deck {
+                    let weight = (1.0 + (radius - distance(p)) / APPROACH_M).clamp(0.0, 1.0);
+                    sum += weight * h;
+                    total += weight;
+                    blend = blend.max(weight);
+                }
+            }
+            if total == 0.0 {
+                continue;
+            }
+            // Taper toward the ground. Inverse distance keeps each end fixed even when
+            // two approaches are shorter than the taper.
+            let mut target = sum / total;
+            let mut mass = 1.0;
+            for &(deck, p, h) in &ends {
+                if deck != Some(id) {
+                    continue;
+                }
+                if s.pos == p {
+                    blend = 0.0;
+                    break;
+                }
+                let weight = (APPROACH_M / distance(p) - 0.5).max(0.0);
+                target += h * weight;
+                mass += weight;
+            }
+            s.z_m += (target / mass - s.z_m) * blend;
+        }
+    }
 }
 
 /// The water of a short mapped culvert chain (tunnel water ways that meet end to end, up to its row's
@@ -688,6 +779,14 @@ pub fn reach_rows(culvert_max_m: f64) -> Vec<Reach> {
             &[("HALF_MAX_M", crate::sections::HALF_MAX_M), ("PLACE_M", PLACE_M), ("HEADING_M", HEADING_M)],
         ),
         chain("graph synthetic deck", &[("DECK_HALF_MAX_M", DECK_HALF_MAX_M), ("its stretch", DECK_HALF_MAX_M)]),
+        // Only the graph for rendering reads the platform. The bake's levels precede it.
+        Reach {
+            owner: "storeys",
+            ..chain(
+                "deck junction",
+                &[("platform", PLATFORM_MAX_M), ("approach", APPROACH_M), ("heading or snap", snap_foot)],
+            )
+        },
         chain("graph culvert chain", &[("culvert_max_m", culvert_max_m)]),
         chain("graph shared run", &[("one shared span", 0.0), ("HEADING_M at its ends", HEADING_M)]),
         chain("graph spike", &[("a vertex in the grown cell and its two spans", 0.0)]),

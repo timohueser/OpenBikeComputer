@@ -159,6 +159,14 @@ impl Finish {
         if GRASS.contains(&surface) {
             return Finish::Grass;
         }
+        if surface.is_empty()
+            && highway == "footway"
+            && tag("footway") == "sidewalk"
+            && tag("material") != "wood"
+            && tag("bridge:material") != "wood"
+        {
+            return Finish::Road;
+        }
         if town && TOWN_PATHS.contains(&highway) {
             return Finish::Paving;
         }
@@ -375,7 +383,10 @@ impl WidthRules {
         let rank = self.classes.iter().position(|(name, _)| name == class).unwrap_or(fallback);
         let row = self.classes[rank].1;
         let finish = Finish::of(tags, town);
-        let caps = self.finishes[finish as usize];
+        // An inferred sidewalk surface says nothing about width. Keep the path footprint
+        // used to place the ends of bridges unless a surface or width is mapped.
+        let inferred = finish == Finish::Road && class == "footway" && tags.get("surface").is_none_or(String::is_empty);
+        let caps = self.finishes[if inferred { Finish::Path } else { finish } as usize];
         let width = (!is_track(tags)).then(|| tags.get("width").and_then(|w| leading_number(w))).flatten();
         let half_m = match width {
             Some(width) => (width / 2.0).max(HALF_MIN_M),
@@ -1004,6 +1015,9 @@ mod tests {
         assert_eq!(way("road", &[("highway", "track")], false), (Finish::Grass, 1.25, 0.2));
         assert_eq!(way("road", &[("highway", "track"), ("tracktype", "grade1")], false), (Finish::Road, 3.0, 0.4));
         assert_eq!(way("path", &[("highway", "path"), ("surface", "gravel")], false), (Finish::Gravel, 1.0, 0.0));
+        let walk = [("highway", "footway"), ("footway", "sidewalk")];
+        assert_eq!(way("path", &walk, false), (Finish::Road, 0.6, 0.0));
+        assert_eq!(way("path", &[walk[0], walk[1], ("surface", "gravel")], false).0, Finish::Gravel);
         assert_eq!(way("path", &[("highway", "pedestrian")], true), (Finish::Paving, 1.25, 0.0));
         assert_eq!(way("path", &[("highway", "cycleway")], false), (Finish::Road, 1.5, 0.0));
         assert_eq!(way("railway", &[("railway", "rail"), ("gauge", "1000")], false), (Finish::Narrow, 1.5, 0.35));

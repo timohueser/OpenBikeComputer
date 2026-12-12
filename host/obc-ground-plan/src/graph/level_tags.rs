@@ -380,6 +380,7 @@ pub(crate) fn ground_junctions(
     samples: &[Vec<Sample>],
     mut plan: Plan,
 ) -> Plan {
+    carry_galleries(parts, input, sections, samples, &mut plan.pieces);
     // A mouth can land on another node of the deck (a junction of two decks near the ground's): it lies on the
     // ground then too. Each round only lowers deck to the ground at the samples of the decks, so the rounds end.
     loop {
@@ -388,6 +389,78 @@ pub(crate) fn ground_junctions(
             return plan;
         }
         plan = next;
+    }
+}
+
+/// A gallery between decks can itself span a lower road. Filling to the gallery height there buries the lower road.
+fn carry_galleries(
+    parts: &[Part],
+    input: &CellInput,
+    sections: &Sections,
+    samples: &[Vec<Sample>],
+    pieces: &mut [Piece],
+) {
+    let feature = |p: &Piece| &input.features[parts[p.part].feature.0 as usize];
+    let section = |p: &Piece| sections.way(&feature(p).kind, &feature(p).tags, false);
+    let run = |p: &Piece| {
+        let s = &samples[p.part];
+        let lo = s.partition_point(|t| (t.span, t.u) < key(&p.from));
+        let hi = s.partition_point(|t| (t.span, t.u) <= key(&p.to));
+        &s[lo..hi]
+    };
+    for i in 0..pieces.len() {
+        let p = &pieces[i];
+        if p.level != Level::Ground
+            || parts[p.part].family != Family::Road
+            || feature(p).kind != "gallery"
+            || super::points::between(parts, &p.from, &p.to) > 2.0 * super::DECK_HALF_MAX_M
+        {
+            continue;
+        }
+        // A bridge's short approach may reach into the covered span. Only take it up to its own deck.
+        let deck = |at: Station| {
+            let pos = super::points::position(parts, &at);
+            let mut touching = pieces
+                .iter()
+                .enumerate()
+                .filter(|(k, a)| *k != i && [a.from, a.to].iter().any(|st| super::points::position(parts, st) == pos));
+            let (j, q) = touching.next()?;
+            if touching.next().is_some() || parts[q.part].level != Level::Deck || parts[q.part].family != Family::Road {
+                return None;
+            }
+            if q.level == Level::Deck
+                || (super::points::between(parts, &q.from, &q.to) <= section(p).outer_m()
+                    && pieces
+                        .iter()
+                        .any(|a| a.part == q.part && a.level == Level::Deck && (a.to == q.from || a.from == q.to)))
+            {
+                Some(j)
+            } else {
+                None
+            }
+        };
+        let (Some(a), Some(b)) = (deck(p.from), deck(p.to)) else { continue };
+        let upper = section(p);
+        let unit = metres_per_unit_at(exact(parts, &p.from)[1]);
+        let below = pieces.iter().any(|q| {
+            if q.level != Level::Ground || parts[q.part].family != Family::Road || q.part == p.part {
+                return false;
+            }
+            let lower = section(q);
+            let radius = (upper.outer_m() + lower.outer_m()) / unit;
+            let ground = run(q);
+            run(p).iter().any(|s| {
+                ground.iter().any(|t| {
+                    let delta = |k: usize| f64::from(s.pos[k]) - f64::from(t.pos[k]);
+                    s.z_m - t.z_m >= lower.clearance_m + upper.deck_least_m && libm::hypot(delta(0), delta(1)) < radius
+                })
+            })
+        });
+        if below {
+            for k in [a, i, b] {
+                pieces[k].level = Level::Deck;
+            }
+        }
     }
 }
 
@@ -474,13 +547,15 @@ fn ground_junctions_once(
         if a.3[0] * b.3[0] + a.3[1] * b.3[1] > -libm::cos(FLAT_TURN_DEG.to_radians()) {
             return None;
         }
-        for &(k, _, _, _) in [a, b] {
+        for &(k, end, node, _) in [a, b] {
             let road = &plan.pieces[k];
             let f = feature(road);
             if !raised(road)
                 || parts[road.part].family != Family::Road
                 || f.tags.get("layer") != Some(layer)
                 || radius > sections.way(&f.kind, &f.tags, false).half_m
+                || (end != 0 && radius > super::points::between(parts, &node, &road.from))
+                || (end != 1 && radius > super::points::between(parts, &node, &road.to))
             {
                 return None;
             }
