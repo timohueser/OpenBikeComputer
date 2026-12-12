@@ -1132,15 +1132,16 @@ impl Sliced {
         let mut plan = output(cell, level, &map, &labels, stats);
         plan.corners = c.corners.clone();
         plan.mouths = c.mouths.clone();
-        // A deck's end passes the rounded corners of every layer of its stroke.
-        let tol = if level != 0 { DECK_END_UNITS } else { END_UNITS };
-        let on = |v: P, e: &[f64; 5]| {
+        // A sidewalk's outer corner rounds independently on both sides of the deck joint.
+        let walk = |f: u32| plan.faces.get(f as usize).is_some_and(|face| face.surface == Surface::Sidewalk);
+        let on = |v: P, e: &[f64; 5], tol: f64| {
             let r = [f64::from(v[0]) - e[0], f64::from(v[1]) - e[1]];
             (r[0] * e[2] + r[1] * e[3]).abs() <= tol && (r[1] * e[2] - r[0] * e[3]).abs() <= e[4] + tol
         };
         for e in plan.edges.iter_mut().filter(|e| e.kind == EdgeKind::Continuous) {
             let (a, b) = (plan.vertices[e.a as usize], plan.vertices[e.b as usize]);
-            if c.ends.iter().any(|end| on(a, end) && on(b, end)) {
+            let tol = if level != 0 || walk(e.left) || walk(e.right) { DECK_END_UNITS } else { END_UNITS };
+            if c.ends.iter().any(|end| on(a, end, tol) && on(b, end, tol)) {
                 e.kind = EdgeKind::DeckEdge;
             }
         }
