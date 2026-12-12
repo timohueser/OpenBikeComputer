@@ -128,15 +128,12 @@
 
     const course = () => routeCourse(name, line!, facts!.stops);
 
-    const exports = $derived([
-        { label: 'GPX', disabled: !facts, run: () => download(writeGpx(course()), 'application/gpx+xml', name, 'gpx') },
-        // The stored time is at the pace of the route.
-        { label: 'FIT', disabled: !facts, run: () => download(writeFitCourse({ ...course(), elapsedS: summary?.seconds ?? 0 }) as Uint8Array<ArrayBuffer>, 'application/vnd.ant.fit', name, 'fit') },
-        { label: 'Plan file', run: () => downloadPlan(plan!) },
-    ]);
     const shareOrExport = $derived([
         { label: 'Share', disabled: !summary, run: () => { sharing = true; } },
-        ...exports.map((item, i) => ({ ...item, label: `Export ${item.label}`, rule: i === 0 })),
+        { label: 'Export GPX track', rule: true, disabled: !facts, run: () => download(writeGpx(course()), 'application/gpx+xml', name, 'gpx') },
+        // The stored time is at the pace of the route.
+        { label: 'Export FIT course', disabled: !facts, run: () => download(writeFitCourse({ ...course(), elapsedS: summary?.seconds ?? 0 }) as Uint8Array<ArrayBuffer>, 'application/vnd.ant.fit', name, 'fit') },
+        { label: 'Download editable plan', run: () => downloadPlan(plan!) },
     ]);
     const more = $derived(plan ? [
         { label: 'Duplicate', run: () => void duplicate() },

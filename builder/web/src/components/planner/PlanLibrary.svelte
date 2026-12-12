@@ -22,7 +22,7 @@
         onDuplicate: (plan: Plan) => void; onDownload: (plan: Plan) => void;
         /** Deletes at once, and resolves with the Undo of the delete, or null when it failed. */
         onDelete: (plan: Plan) => Promise<Undo | null>;
-        onImport: (files: File[]) => void;
+        onImport: () => void;
         /** `true` plans the files on roads, `false` keeps their lines, `null` cancels. */
         onGpx: (roads: boolean | null) => void;
     } = $props();
@@ -47,7 +47,6 @@
     let renaming = $state<string | null>(null);
     let name = $state('');
     let panel: HTMLElement;
-    let picker: HTMLInputElement;
     let closer: HTMLButtonElement;
     let keep = $state<HTMLButtonElement>();
 
@@ -110,12 +109,7 @@
         <button type="button" class="close" aria-label="Close My routes" bind:this={closer} onclick={onClose}><Icon name="close" /></button>
     </header>
     <p class="storage">Saved in this browser. Download a plan file to keep a backup or move it to another device.</p>
-    <input class="file" type="file" multiple accept=".obcplan,.gpx,application/json,application/gpx+xml" aria-label="Import plan or GPX files" bind:this={picker} onchange={() => {
-        const files = [...picker.files ?? []];
-        if (files.length) onImport(files);
-        picker.value = '';
-    }} />
-    <button type="button" class="import obc-key obc-small" disabled={busy} onclick={() => picker.click()}>Import plan or GPX files</button>
+    <button type="button" class="import obc-key obc-small" disabled={busy} onclick={onImport}>Import plan or GPX files</button>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if unreadable}
         <p class="error">{unreadable === 1 ? '1 saved route cannot be read. It is not in the list.' : `${unreadable} saved routes cannot be read. They are not in the list.`}
@@ -176,7 +170,6 @@
     .close:hover { background: var(--tan-1); color: var(--ink); }
     .storage, .empty { margin: 16px 16px 12px; color: var(--ink-soft); line-height: 1.5; }
     .import { margin: 0 16px; }
-    .file { display: none; }
     .error { margin: 12px 16px; color: var(--coral); line-height: 1.5; }
     .gpx { display: grid; justify-items: start; gap: 8px; margin: 16px 16px 0; padding: 12px; }
     h3 { margin: 0; overflow-wrap: anywhere; font: 700 16px var(--sans); }

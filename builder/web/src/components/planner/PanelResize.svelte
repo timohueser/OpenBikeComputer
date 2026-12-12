@@ -75,6 +75,17 @@
         position: absolute;
         inset: -4px 0;
     }
+    div:not(.vertical)::after {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        width: 36px;
+        height: 3px;
+        border-radius: 2px;
+        background: var(--ink-faint);
+    }
     .vertical {
         width: 1px;
         height: 100%;

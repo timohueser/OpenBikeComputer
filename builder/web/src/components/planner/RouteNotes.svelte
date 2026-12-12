@@ -8,6 +8,17 @@
 
     let { notes, shown, onShow }: { notes: RouteNote[]; shown?: RouteNote; onShow: (note: RouteNote) => void } = $props();
     let open = $state(false);
+    const icons = { access: 'lock', alpine: 'mountain', gap: 'flag', unrouted: 'flag' };
+    const summary = $derived.by(() => {
+        if (notes.length === 1) return notes[0].label;
+        const counts = new Map<RouteNote['kind'], number>();
+        for (const { kind } of notes) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+        return [...counts].map(([kind, n]) => {
+            const s = n === 1 ? '' : 's';
+            return { access: `${n} access warning${s}`, alpine: `${n} alpine path${s}`,
+                gap: `${n} route gap${s}`, unrouted: `${n} section${s} with no legal path` }[kind];
+        }).join(' · ');
+    });
     const along = (km: number) => distanceIn(km * 1000).toFixed(1);
     // A merged note whose start and end print the same shows its length instead.
     function place(note: RouteNote) {
@@ -19,13 +30,13 @@
 {#if notes.length}
     <div class="route-notes">
         <button type="button" class="toggle" aria-expanded={open} onclick={() => open = !open}>
-            <Icon name="warning" size={20} /><span>{notes.length} {notes.length === 1 ? 'thing' : 'things'} to check</span><Icon name={open ? 'down' : 'chevron'} size={16} />
+            <Icon name="warning" size={20} /><span>{summary}</span><Icon name={open ? 'down' : 'chevron'} size={16} />
         </button>
         {#if open}
             <ul transition:unfold>
                 {#each notes as note}
                     <li><button type="button" class="note" aria-pressed={note === shown} onclick={() => onShow(note)}>
-                        <Icon name={note.icon} size={16} /><span>{note.label}</span><small>{place(note)}</small>
+                        <Icon name={icons[note.kind]} size={16} /><span>{note.label}</span><small>{place(note)}</small>
                     </button></li>
                 {/each}
             </ul>

@@ -22,7 +22,7 @@
     const sleeps = $derived(multiDay(trip));
     const stay = $derived(trip.stay ?? allStay);
     const stayLabels = (kinds: Stay[]) => stayOptions.filter(option => kinds.includes(option.kind)).map(option => option.label).join(', ');
-    const summary = $derived(`${ridingProfiles[bike].label} · ${planPreset(bike, trip.preset)} · ${paces[planPace(trip)].label} pace${sleeps && trip.stay ? ` · ${stayLabels(stay)}` : ''}`);
+    const summary = $derived(`${ridingProfiles[bike].label} · ${planPreset(bike, trip.preset)} · ${paces[planPace(trip)].label} pace${sleeps ? ` · ${trip.stay ? stayLabels(stay) : 'All stays'}` : ''}`);
     let open = $state(false);
     let button: HTMLButtonElement;
 
@@ -104,6 +104,7 @@
     .line > :global(svg:last-child) { color: var(--ink-faint); }
     /* The kinds of place to sleep make the line long: it wraps, so a narrow side panel hides none of them. */
     .text {
+        text-wrap: balance;
         flex: 1;
         min-width: 0;
         padding: 10px 0;

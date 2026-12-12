@@ -183,7 +183,7 @@ describe('planner day views', () => {
         expect(props.onToggle).toHaveBeenCalledWith(2);
     });
 
-    it('opens a night as the seam between the cards of its two days, with the stops of the kinds of the night, and goes back one level', async () => {
+    it('opens a night with a comparison of both days, with the stops of the kinds of the night, and goes back one level', async () => {
         const props = itineraryProps(null), total = props.days.at(-1)!.to * planView(props.trip, props.line).total;
         const bern = town('Bern', total * .45, sleep('Bern', 'Eichholz', 'campsite', total * .46), sleep('Bern', 'Hotel Bären', 'hotel', total * .45));
         const stops = [town('Laufen', total * .2), { ...town('Olten', total * .3), sleep: [sleep('Olten', 'Hotel Olten', 'hotel', total * .3)] }, bern];
@@ -194,11 +194,11 @@ describe('planner day views', () => {
         mounted.push(mount(Itinerary, { target: document.body, props }));
         await settle();
 
-        // The two cards stay, without their nights, and the seam stands between them.
+        // Both days stay together above the choices.
         expect(cards()).toEqual([expect.stringMatching(/^Open day 1: .+ to Bern$/), expect.stringMatching(/^Open day 2: Bern to /)]);
         const [first, second] = document.querySelectorAll('[data-day]');
         expect(first.compareDocumentPosition(seam()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        expect(second.compareDocumentPosition(seam()) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+        expect(second.compareDocumentPosition(seam()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         expect(document.querySelector('.night')).toBeNull();
         expect(document.querySelector('.keep')).toBeNull();
         expect(document.activeElement).toBe(button('All days'));
@@ -206,24 +206,23 @@ describe('planner day views', () => {
 
         // A stop with one place of the kinds of the night is that place; the day ends at the suggested stop.
         const [laufen, town2] = stopRows();
-        expect(stopRows().map(row => row.querySelector('strong')?.textContent)).toEqual(['Laufen camping', 'BernEven days']);
+        expect(stopRows().map(row => row.querySelector('strong')?.textContent)).toEqual(['Laufen camping', 'BernBalanced days']);
         expect([laufen.classList.contains('lone'), laufen.querySelector('small')?.textContent]).toEqual([true, 'campsite · near Laufen']);
-        expect(town2.getAttribute('aria-label')).toMatch(/^Bern, 2 campsites\. Day 1 \d+h \d+m, day 2 \d+h \d+m\. Even days$/);
+        expect(town2.getAttribute('aria-label')).toMatch(/^Bern, 2 campsites\. Day 1 \d+h \d+m, day 2 \d+h \d+m\. Balanced days$/);
         expect(seam().querySelector('.at')).toBe(town2);
 
-        // The cards show the days that end at the stop under the pointer or the focus.
-        const distance = () => first.querySelector('.figures b')?.firstChild?.textContent;
+        // Hover and focus light a stop without changing the comparison.
+        const distance = () => first.querySelector('b')!.firstChild!.textContent;
         const even = distance();
         for (const event of ['mouseenter', 'focus']) {
             laufen.dispatchEvent(new Event(event)); await settle();
-            expect(cards()).toEqual([expect.stringMatching(/^Open day 1: .+ to Laufen$/), expect.stringMatching(/^Open day 2: Laufen to /)]);
-            expect([distance(), seam().querySelector('.at')]).toEqual([laufen.querySelector('.fig b')?.firstChild?.textContent, laufen]);
+            expect([distance(), seam().querySelector('.lit')]).toEqual([even, laufen]);
             laufen.dispatchEvent(new Event(event === 'focus' ? 'blur' : 'mouseleave')); await settle();
             expect([distance(), seam().querySelector('.at')]).toEqual([even, town2]);
         }
         // The stop under the pointer on the map is in view as well.
         nights.lit = 'Laufen'; await settle();
-        expect([distance(), seam().querySelector('.at')]).toEqual([laufen.querySelector('.fig b')?.firstChild?.textContent, laufen]);
+        expect([distance(), seam().querySelector('.lit')]).toEqual([even, laufen]);
         nights.lit = null; await settle();
 
         // A stop opens in place, and Escape closes it first.
@@ -260,7 +259,7 @@ describe('planner day views', () => {
             window: () => [0, total * .6], endHere, stay, selectPlace });
         mounted.push(mount(Itinerary, { target: document.body, props }));
         await settle();
-        const distance = () => document.querySelector('[data-day] .figures b')?.firstChild?.textContent;
+        const distance = () => document.querySelector('[data-day].figures b')?.firstChild?.textContent;
 
         expect(seam().querySelector('[role="radiogroup"]')?.getAttribute('aria-label')).toBe('Where you sleep on night 1');
         expect(option('Anywhere in Bern').checked).toBe(true);
@@ -268,7 +267,7 @@ describe('planner day views', () => {
         const places = [...seam().querySelectorAll('label.place')];
         expect(places.map(row => [row.querySelector('strong')?.textContent, row.querySelector('small')?.textContent])).toEqual([
             ['Hotel Bären', 'hotel · 1.0 km off the route'], ['Bern camping', 'campsite · 0.2 km off the route'], ['Unnamed campsite', '0.5 km off the route']]);
-        expect(confirm().textContent?.trim()).toBe('Sleep in Bern');
+        expect(confirm().textContent?.trim()).toBe('End day in Bern');
         confirm().click();
         expect(endHere).toHaveBeenCalledWith(1, bern);
 
@@ -277,7 +276,8 @@ describe('planner day views', () => {
         expect(selectPlace).toHaveBeenCalledExactlyOnceWith(hotel.place);
         expect([distance(), seam().querySelector('.at')]).toEqual([places[0].querySelector('.fig b')?.firstChild?.textContent, places[0]]);
         expect(distance()).not.toBe(inTown);
-        expect(confirm().textContent?.trim()).toBe('Sleep at Hotel Bären');
+        expect(document.querySelector('.night-nav small')?.textContent).toBe('Preview');
+        expect(confirm().textContent?.trim()).toBe('Pin Hotel Bären');
         confirm().click();
         expect(stay).toHaveBeenCalledWith(1, hotel.place);
         // A click on the checked place shows it on the map again.
@@ -286,12 +286,12 @@ describe('planner day views', () => {
         option('Anywhere in Bern').click(); await settle();
         expect(selectPlace).toHaveBeenLastCalledWith(null);
         option('Unnamed campsite').click(); await settle();
-        expect(confirm().textContent?.trim()).toBe('Sleep at this campsite');
+        expect(confirm().textContent?.trim()).toBe('Pin this campsite');
 
         option('Hotel Bären').click(); await settle();
         kinds = ['camp']; await settle();
         expect(option('Anywhere in Bern').checked).toBe(true);
-        expect(confirm().textContent?.trim()).toBe('Sleep in Bern');
+        expect(confirm().textContent?.trim()).toBe('End day in Bern');
     });
 
     it('opens a place on its own with that place selected, folds the shelters of a town, and marks the stop of a set night', async () => {
@@ -312,7 +312,7 @@ describe('planner day views', () => {
         stopRows()[0].click(); await settle();
         expect(option('Laufen camping').checked).toBe(true);
         expect(shown()).toEqual([]);
-        expect(confirm().textContent?.trim()).toBe('Sleep at Laufen camping');
+        expect(confirm().textContent?.trim()).toBe('Pin Laufen camping');
         confirm().click();
         expect(stay).toHaveBeenCalledWith(1, laufen.sleep[0].place);
 
@@ -381,7 +381,7 @@ describe('planner day views', () => {
         await tick();
 
         const night = document.querySelector('.night')!;
-        expect([night.querySelector('strong')?.textContent, night.querySelector('small')?.textContent]).toEqual(['Laufen camping', 'Suggested.Laufen · 0.2 km off the route']);
+        expect([night.querySelector('strong')?.textContent, night.querySelector('small')?.textContent]).toEqual(['Laufen camping', 'Suggested · Laufen · 0.2 km off the route']);
         button('Keep both').click();
         expect(keepCampsites).toHaveBeenCalledOnce();
     });
@@ -397,7 +397,7 @@ describe('planner day views', () => {
         expect(labels[0]).toMatch(/^Open day 1: .+ to Laufen$/);
         expect(labels[1]).toBe('Open day 2: Laufen to Zwingen');
         const [set, suggested] = document.querySelectorAll('.night');
-        expect([set.querySelector('strong')?.textContent, set.querySelector('small')?.textContent]).toEqual(['Fuxxbau', 'alpine hut · Laufen']);
+        expect([set.querySelector('strong')?.textContent, set.querySelector('small')?.textContent]).toEqual(['Fuxxbau', 'Pinned · alpine hut · Laufen']);
         expect(suggested.querySelector('strong')?.textContent).toBe('Sleep near Zwingen');
         expect(button('Change night 1')).toBeDefined();
     });
@@ -556,7 +556,7 @@ describe('trip pace', () => {
         await tick();
         const firstDay = () => document.querySelector('[data-day="1"]')!.textContent;
         const moderate = firstDay();
-        document.querySelector<HTMLButtonElement>('button[aria-expanded="false"][title$="Moderate pace"]')!.click();
+        document.querySelector<HTMLButtonElement>('button[aria-expanded="false"][title$="Moderate pace · All stays"]')!.click();
         await tick();
         button('Pace').click();
         await tick();

@@ -201,7 +201,7 @@
     });
 </script>
 
-<div class="planner-query">
+<div class="planner-query" class:stretch={!!slots.where?.along && !named}>
     <SearchBar label="Search the route" slots={bar} {field} folds={!searching} bind:open bind:text={typed} empty={!slots.find && !slots.act && !slots.where && !slots.radius && !slots.open && !planned}
         onreset={id => set(resetSlot(slots, id as SlotId))} onclear={clear}>
         {#snippet panel(id)}
@@ -219,7 +219,10 @@
 </div>
 
 <style>
+    /* The wide panels extend across both resize handles. */
+    .planner-query:has(:global(.search-panel)) { position: relative; z-index: 7; }
     .planner-query { padding: 16px 16px 12px; color: var(--ink); }
+    .stretch :global([data-slot="where"]:not([aria-expanded="true"])) { background: var(--tan-1); border-color: var(--ink-soft); }
     .planner-query .search-view.obc-key { display: flex; width: 100%; margin-top: 10px; }
     .note { margin: 8px 0 0; color: var(--ink-soft); font-size: 13px; line-height: 1.45; }
 </style>

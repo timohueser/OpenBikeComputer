@@ -37,7 +37,7 @@ export function stretchWhere([from, to]: Stretch): Where {
     const start = Math.floor(from * 10 + 1e-6) / 10, end = Math.max(Math.ceil(to * 10 - 1e-6) / 10, start + .1);
     return { along: { ref: 'km', from: { value: start, unit: 'km' }, to: { value: Math.round(end * 10) / 10, unit: 'km' } } };
 }
-/** How far ahead of the rider "Nearest to me" searches, in km. The owner has not chosen this length yet. */
+/** How far ahead of the rider "Ahead of me" searches, in km. The owner has not chosen this length yet. */
 const NEAREST_KM = 20;
 /** The route ahead of the rider, from the place of the rider on it; the server ends it at the end of the route. */
 export const NEAREST: Where = { along: { ref: 'here', from: { value: 0, unit: 'km' }, to: { value: NEAREST_KM, unit: 'km' } } };
@@ -205,7 +205,7 @@ export function whereWords(where: Where | undefined): string[] {
         where.scope === 'here' && 'Near me',
         where.scope === 'view' && 'In this map view',
         where.near && `${where.near.length > 1 ? 'Between' : 'Near'} ${where.near.map(pointLabel).join(' and ')}`,
-        where.along && (sameValue(where, NEAREST) ? 'Nearest to me' : where.part ? `${capital(where.part)} of ${pointLabel({ along: where.along })}` : pointLabel({ along: where.along })),
+        where.along && (sameValue(where, NEAREST) ? 'Ahead of me' : where.part ? `${capital(where.part)} of ${pointLabel({ along: where.along })}` : pointLabel({ along: where.along })),
         where.before && `Before ${pointLabel(where.before)}`,
         where.after && `After ${pointLabel(where.after)}`,
     ];

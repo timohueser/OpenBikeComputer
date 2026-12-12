@@ -52,6 +52,25 @@ async function drag(page, box, from, to) {
   await page.mouse.up();
 }
 
+test('overnight details follow the arrow keys without taking focus or pinning a stay', async ({ page }) => {
+  const stays = [6, 7].map((km, i) => ({ ...FOUNTAINS[i], source: `n${i + 1}`, kind: 'hotel', city: 'Bühl',
+    name: ['Park Hotel', 'Hotel Linde'][i], lon: 8 + km / 75.9, position: { along: km, distance: 0.1 } }));
+  await openPlan(page, ({ request, source }) => ({ type: 'places', request,
+    results: source ? [{ source, website: `https://${source}.example/` }] : stays }));
+  await page.getByRole('button', { name: 'Change night 1' }).click();
+  await page.locator('.night-seam button.row').click();
+  const hotels = page.locator('.night-seam label.place input');
+  for (const [i, stay] of stays.entries()) {
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('.callout a')).toHaveAttribute('href', `https://${stay.source}.example/`);
+    await expect(hotels.nth(i)).toBeFocused();
+  }
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.callout')).toHaveCount(0);
+  await expect(hotels.last()).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Pin Hotel Linde' })).toBeVisible();
+});
+
 test('the planner profile: a drag selects a part that is the search area, a press on a day-end handle selects none, and Clear ends it', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -71,6 +90,9 @@ test('the planner profile: a drag selects a part that is the search area, a pres
   await expect(page.locator('.results')).toContainText('Linde');
 
   const part = profile.locator('.title .part');
+  await plot.hover();
+  await expect(plot).toHaveCSS('cursor', 'crosshair');
+  await expect(profile.locator('.readout')).toContainText('Drag to search');
   await drag(page, plot, 0.4, 0.6);
   // The ends of the stretch go out to a tenth of a km.
   await expect(part).toContainText(/^km\s6\.0 to km\s9\.2 · 3\.2\skm · \d+\sm up/);
@@ -84,6 +106,10 @@ test('the planner profile: a drag selects a part that is the search area, a pres
   await expect(searchView).toHaveCount(0);
   await part.getByRole('button', { name: 'Clear' }).click();
   await expect(part).toHaveCount(0);
+
+  await plot.hover();
+  await expect(profile.locator('.readout')).toBeVisible();
+  await expect(profile.locator('.readout')).not.toContainText('Drag to search');
 
   // A move of the map by the rider offers the search of the new view.
   const map = await page.locator('.maplibregl-canvas').boundingBox();

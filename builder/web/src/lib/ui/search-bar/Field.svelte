@@ -223,7 +223,11 @@
         sealed = false;
         const answer = await read!(sentence);
         if (!answer) return;
-        if (text === sentence) text = kept = answer.kept;
+        if (text === sentence) {
+            text = kept = answer.kept;
+            // Leave the results clear. A click or ArrowDown offers the next refinements.
+            if (!text) listing = false;
+        }
         answer.values.forEach((value, i) => land(value, from.get(value.slot), i * 70));
         session = true;
         onsearch();

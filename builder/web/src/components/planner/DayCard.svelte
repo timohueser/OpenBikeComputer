@@ -110,12 +110,12 @@
             {#if day.pinned}
                 <button type="button" class="text" onclick={onShowEnd}>
                     <strong>{night.label}</strong>
-                    <small class="kind">{night.sub}</small>
+                    <small class="kind">Pinned · {night.sub}</small>
                 </button>
             {:else}
                 <div class="text">
                     <strong>{night.label}</strong>
-                    <small><span class="visually-hidden">Suggested. </span>{night.sub}</small>
+                    <small>{day.split ? 'Day end set · ' : nights.around(day.number) ? 'Suggested · ' : ''}{night.sub}</small>
                 </div>
             {/if}
             <NightButton night={day.number} set={!!day.pinned} onclick={() => nights.choose(day.number)} />

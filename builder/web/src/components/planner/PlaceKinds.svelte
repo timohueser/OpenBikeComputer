@@ -2,8 +2,26 @@
     import Check from '../../lib/ui/Check.svelte';
     import Icon from '../../lib/ui/Icon.svelte';
     import MapControlPanel from './MapControlPanel.svelte';
-    import { categoryIds, placeCategories } from '../../lib/planner/poi-kinds';
+    import { categoryIds, placeCategories, type PlaceCategory } from '../../lib/planner/poi-kinds';
     import { placeChoice, toggleHighlight, toggleKind } from '../../lib/planner/place-choice.svelte';
+
+    let { preview = $bindable(null) }: { preview?: PlaceCategory | null } = $props();
+
+    function highlight(button: HTMLButtonElement, kind: PlaceCategory) {
+        let timer: ReturnType<typeof setTimeout>;
+        const show = () => {
+            clearTimeout(timer);
+            timer = setTimeout(() => preview = kind, 200);
+        };
+        const clear = () => {
+            clearTimeout(timer);
+            if (preview === kind) preview = null;
+        };
+        button.onpointerenter = button.onfocus = show;
+        button.onpointerleave = button.onblur = clear;
+        button.onclick = () => { clear(); toggleHighlight(kind); };
+        return clear;
+    }
 </script>
 
 <MapControlPanel label="Kinds of places">
@@ -23,8 +41,8 @@
                 <li>
                     <Check checked={shown} label={plural} onchange={() => toggleKind(kind)} />
                     <!-- The highlight key is the mark of the kind on the map. -->
-                    <button type="button" class="highlight" aria-pressed={placeChoice.highlight === kind} aria-label={`Highlight ${plural}`} onclick={() => toggleHighlight(kind)}>
-                        <span class="mark" class:lit={placeChoice.highlight === kind} class:hidden={!shown}><Icon path={icon} size={15} /></span>
+                    <button type="button" class="highlight" aria-pressed={placeChoice.highlight === kind} aria-label={`Highlight ${plural}`} {@attach button => highlight(button, kind)}>
+                        <span class="mark" class:lit={(preview ?? placeChoice.highlight) === kind} class:hidden={!shown && preview !== kind}><Icon path={icon} size={15} /></span>
                     </button>
                 </li>
             {/each}
