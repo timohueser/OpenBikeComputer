@@ -750,7 +750,18 @@ fn graph_points(
         let rail = arms.iter().all(|(_, l)| lines[*l].rail);
         // The last tie goes by the arm's global key at the node: way ids are the cell's own.
         let global = |(a, l): &&(&crate::graph::Arm, usize)| lines[*l].key[sample_at(g, &lines[*l], &a.at, j.pos)];
-        let best = arms.iter().min_by_key(|x| (lines[x.1].rail != rail, class(x.1), !x.0.host, global(x))).unwrap();
+        // A marked deck continuing through the junction owns its paint, even if an exit
+        // ranks higher. Mixing the exit's frame into the deck folds stripes across the lanes.
+        let through = |(a, l): &&(&crate::graph::Arm, usize)| {
+            a.level == Level::Deck
+                && a.host
+                && lines[*l].sec.marked
+                && arms.iter().any(|(b, m)| b.host && m == l && b.dir != a.dir)
+        };
+        let best = arms
+            .iter()
+            .min_by_key(|x| (lines[x.1].rail != rail, !through(x), class(x.1), !x.0.host, global(x)))
+            .unwrap();
         let at = sample_at(g, &lines[best.1], &best.0.at, j.pos);
         let (mut label, rank) = way_label(ctx.rules, &lines[best.1], legs::leg(&lines[best.1].cuts, at, best.0.dir));
         label.owner = Owner::Junction(id as u32);

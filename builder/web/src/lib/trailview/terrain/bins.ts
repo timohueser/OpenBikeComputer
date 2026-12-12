@@ -219,6 +219,8 @@ export interface Line {
     ramp?: boolean;
     /** Space from the bore axis to the neighbouring portal, per end and side (right, left). */
     portalRoom?: [number[], number[]];
+    /** Drop to the nearest deck by each wing of the portal. */
+    portalDrop?: [number[], number[]];
     /** A track's count of sleepers from its start at each vertex, whole at its OSM vertices; whether a contact wire hangs over it. */
     sleepers?: number[]; wire?: boolean;
     /** A town road's sides with a sidewalk per segment, LEFT and RIGHT of town.ts, as townPieces decides them. */
@@ -718,13 +720,38 @@ function abutments(lines: Line[], list: Feature[]): void {
     // At adjacent parallel road mouths share the available width in proportion to the two roads.
     // Only fallback bores need this: the measured parts already have common heads.
     const mouths = tunnelMouths(lines, l => l.deck === BORE_M && !!l.parts?.includes('none'));
+    const reserve = (a: typeof mouths[number], cross: number, space: number, drop = 0) => {
+        const room = (a.line.portalRoom ??= [[Infinity, Infinity], [Infinity, Infinity]])[a.end], side = cross > 0 ? 1 : 0;
+        if (space >= room[side]) return;
+        room[side] = space;
+        if (drop > 0 || a.line.portalDrop) (a.line.portalDrop ??= [[0, 0], [0, 0]])[a.end][side] = drop;
+    };
     for (const a of mouths) for (const b of mouths) {
         if (a.line === b.line || Math.abs(a.z - b.z) >= BORE_M || a.ux * b.ux + a.uy * b.uy < 0.9) continue;
         const unit = metresPerUnit(a.y), x = (b.x - a.x) * unit, y = (b.y - a.y) * unit, cross = x * a.uy - y * a.ux;
         const width = a.line.h + b.line.h;
         if (Math.abs(x * a.ux + y * a.uy) > Math.min(a.line.h, b.line.h) || Math.abs(cross) < width / 2 || Math.abs(cross) > width + 2 * BORE_M) continue;
-        const room = (a.line.portalRoom ??= [[Infinity, Infinity], [Infinity, Infinity]])[a.end], side = cross > 0 ? 1 : 0;
-        room[side] = Math.min(room[side], Math.abs(cross) * a.line.h / width);
+        reserve(a, cross, Math.abs(cross) * a.line.h / width);
+    }
+    // At a split before a portal a neighbouring ramp can pass through its wing. Measure
+    // the deck's whole projected width at the facade, excluding the approach itself.
+    if (!mouths.length) return;
+    for (const { kind, xy, z, h, code } of lines) {
+        if (kind !== BRIDGE || code >= RAIL_CODE) continue;
+        for (const a of mouths) for (let i = 1; i < z.length; i++) {
+            const x = xy[2 * i - 2] - a.x, y = xy[2 * i - 1] - a.y;
+            const dx = xy[2 * i] - a.x - x, dy = xy[2 * i + 1] - a.y - y;
+            const along = dx * a.ux + dy * a.uy;
+            if (!along) continue;
+            const u = -(x * a.ux + y * a.uy) / along;
+            if (u < 0 || u > 1) continue;
+            const drop = a.z - z[i - 1] - u * (z[i] - z[i - 1]);
+            if (Math.abs(drop) >= BORE_M) continue;
+            const cosine = Math.abs(along) / Math.hypot(dx, dy);
+            const cross = ((x + u * dx) * a.uy - (y + u * dy) * a.ux) * metresPerUnit(a.y);
+            const space = Math.abs(cross) - h / cosine;
+            if (cosine > 0.8 && space >= a.line.h / 2 && space < a.line.h + BORE_M) reserve(a, cross, space, drop);
+        }
     }
 }
 

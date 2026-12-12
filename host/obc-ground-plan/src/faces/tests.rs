@@ -472,6 +472,22 @@ fn a_junction_of_one_class_takes_a_host_arms_material() {
     }
 }
 
+#[cfg(feature = "storeys")]
+#[test]
+fn a_marked_deck_keeps_its_paint_at_a_higher_ranked_exit() {
+    let deck =
+        |class, points: &[[f64; 2]]| line("main-road", &[("highway", class), ("bridge", "yes"), ("deck", "1")], points);
+    let through = deck("primary", &[[-80.0, 0.0], [0.0, 0.0], [80.0, 0.0]]);
+    let exit = deck("motorway_link", &[[0.0, 0.0], [40.0, 60.0]]);
+    let input = input_of(cell(), &[through, exit]);
+    let rules = Rules::embedded();
+    let g = crate::graph::build_levelled(cell(), &input, &rules.sections, rules.structures.edge_band_m);
+    let plan = super::build(&g, &input, rules, cell(), 1, true);
+    let face = plan.faces.iter().find(|f| matches!(f.owner, Owner::Junction(_))).unwrap();
+    let way = &g.ways[face.material.unwrap() as usize];
+    assert_eq!(g.parts[way.part as usize].feature.0, 0);
+}
+
 #[test]
 fn outline_rounds_depend_on_no_order_of_rings_or_ring_starts() {
     // A primary road's edge runs from a square inward corner X of a paved outline, past a vertex at
