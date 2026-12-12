@@ -21,7 +21,7 @@
     type ProfileDay = Pick<Day, 'number' | 'from' | 'to' | 'pinned' | 'split'>;
 
     let {
-        lineData, total, days, bike, singleRoute = true, theme = 'light', activeNight, focus = null, height = 260, open = true,
+        lineData, total, days, bike, singleRoute = true, theme = 'light', activeNight, focus = null, height = 280, open = true,
         totals = null, onToggle, onNight, onDayEndDrag, onHover, strip, part = null, onPart, marker = null, surface = $bindable(),
         week = null, tripStrip, stageOf, dayRoute,
     }: {
@@ -313,7 +313,7 @@
             onpointer={point} part={seen && [share(seen[0]), share(seen[1])]} onpart={onPart && select} onclick={() => { if (seen) select(null); }}
             describedby={seen ? partId : undefined} />
     </div>
-    <Surface {words} line={lineData} from={shown.from} to={shown.to} bind:lit={surface} onHover={inspect} />
+    <Surface {words} line={lineData} {total} from={shown.from} to={shown.to} bind:lit={surface} onHover={inspect} />
     {@render strip?.(shown.from, shown.to, inspect)}
     </div></div>
     {#if more}

@@ -652,7 +652,7 @@ describe('profile access', () => {
         };
         const onHover = vi.fn();
         mounted.push(mount(Profile, { target: document.body, props: {
-            lineData: line, total: .15, days: [], activeNight: 0,
+            lineData: line, total: .15, days: [], activeNight: 0, focus: { from: 0, to: .7, label: 'Day 1' },
             onToggle: vi.fn(), onNight: vi.fn(), onDayEndDrag: vi.fn(), onHover,
         } }));
         await tick();
@@ -668,6 +668,9 @@ describe('profile access', () => {
         expect(document.querySelector('.readout')?.textContent).toContain('Push bike');
         expect(document.querySelector('.push-track span')).not.toBeNull();
         expect(onHover).toHaveBeenLastCalledWith(expect.closeTo(.75));
+        button('Day 1').click(); await tick();
+        slider.blur(); await tick();
+        expect(document.querySelector('.hint')?.textContent).toContain('30 m pushing');
     });
 
     it('gives the surface shares of the shown stretch, and the focus on a legend entry lights its surface', async () => {
