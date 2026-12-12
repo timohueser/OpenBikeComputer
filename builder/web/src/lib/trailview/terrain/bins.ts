@@ -21,10 +21,10 @@ const OFFSETS = GRID * GRID + 1;
 /** A cell entry of a lake marker: the lake's cell centre lies inside it. */
 export const INSIDE = 1 << 30;
 /**
- * Primitive kinds, as in stamp-core.wgsl for those that have records. A stream shapes no terrain: only its water
- * draws. The records draw the roads, paths and tracks. A bridge holds the ground under its deck, and a tunnel holds
+ * Primitive kinds, as in stamp-core.wgsl for those that have records. A stream stamps only a mapped water area.
+ * The records draw the roads, paths and tracks. A bridge holds the ground under its deck, and a tunnel holds
  * the ground over its bore. A pad holds the ground inside its edges under its level, as a platform does. An area, a
- * building or a river area, holds no ground: the mask takes its inside, where nothing stands. The sea holds the
+ * building or a river area, gives the mask its inside, where nothing stands. The sea holds the
  * ground inside it under its bed, as a lake does, and leaves the land as it is.
  */
 export const ROAD = 1, PATH = 2, EDGE = 3, LAKE = 4, JUNCTION = 5, RIVER = 6, STREAM = 7, BRIDGE = 8, TUNNEL = 9, RAIL = 10, PAD = 11, AREA = 12, SEA = 13, CORNER = 14;
@@ -247,7 +247,7 @@ export interface Shapes {
  * The numbers of stamp-core.wgsl that the gates of a line, the shore samples of the audit, the edges
  * of the water mesh and the reach of the sea use. bins.test.ts holds them equal to the shader's.
  */
-export const RULES = { BUFFER_M: 40, MESH_TEXELS: 4, GATE_COS: 0.70710678, SHORE_CELLS: 1.5, PORTAL_CELLS: 2, LIFT_M: 0.03, LIFT: 0.02, SHORE_SLOPE: 0.5, BED_DEPTH: 4 } as const;
+export const RULES = { BUFFER_M: 40, MESH_TEXELS: 4, GATE_COS: 0.70710678, SHORE_CELLS: 1.5, PORTAL_CELLS: 2, LIFT_M: 0.03, LIFT: 0.02, SHORE_SLOPE: 0.5, BED_DEPTH: 4, RIVER_BANK_M: 3 } as const;
 /** The bed of a lake and of the sea slopes over this many metres to its depth. */
 const BED_M = RULES.BED_DEPTH / RULES.SHORE_SLOPE;
 /** As MASK_RANGE of stamp.wgsl: the mask reads a road this far past its edge. */
@@ -427,6 +427,12 @@ export function nearBoxes(grid: Grid, [x0, y0, x1, y1]: number[], reach: number)
  */
 export function linesNear(shapes: Shapes, x: number, y: number, reach: number): number[] {
     return nearBoxes(tileIndex(shapes).lines, [x, y, x, y], reach + 1);
+}
+
+/** Whether a segment supplies the level of a mapped water area. Include its ends where it enters or leaves the area. */
+export function flowsThrough(rings: number[][], xy: number[], v: number): boolean {
+    const i = 2 * v, ax = xy[i], ay = xy[i + 1], bx = xy[i + 2], by = xy[i + 3];
+    return insideRings(rings, (ax + bx) / 2, (ay + by) / 2) || insideRings(rings, ax, ay) || insideRings(rings, bx, by);
 }
 
 interface Frontage {
@@ -1215,6 +1221,8 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
     let heights = false;
     // The inner cells that the records' ways reach.
     const ways = new Set<number>();
+    // A stream's stamp reaches only the cells of the water area through which it flows.
+    const streams = new Map<number[][], { at: number; touched: number[] }[]>();
     // A record holds a number of its line in 16 bits, which groups the line's segments in a cell (stamp-core.wgsl): its
     // index in the tile, or, in a tile with more lines, its place among the node's lines with records. A node with more
     // than 2^16 of those passes STAMP_WORDS with their records alone, so it stamps nothing.
@@ -1225,15 +1233,23 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
         // The records shape the ways on the near levels only (model.wgsl), and the ground under a bridge
         // there (the decks' ceilings): its deck terms stay off those levels.
         const way = (line.kind === ROAD || line.kind === PATH || line.kind === RAIL || (line.kind === BRIDGE && node.level >= NEAR));
-        if (line.kind === STREAM || ((!stamps || way) && node.level < NEAR)) continue;
+        const stream = line.kind === STREAM;
+        if ((stream && (!areas || !shapes.areas.length)) || ((!stamps || way) && node.level < NEAR)) continue;
         const reach = reachOf(line, node.level), n = line.z.length, end = (v: number) => v === 0 || v === n - 1;
         // A bridge's or a tunnel's metres from its start at each vertex: it rests on its abutments, or runs on the ground into its portal, a few mesh cells from an end that meets the ground.
         const along = [0];
         for (let v = 1; v < n; v++) along.push(along[v - 1] + Math.hypot(line.xy[2 * v] - line.xy[2 * v - 2], line.xy[2 * v + 1] - line.xy[2 * v - 1]) * metresPerUnit(line.xy[2 * v + 1]));
         for (let v = 0; v + 1 < n; v++) {
             const [ax, ay, bx, by] = line.xy.slice(2 * v, 2 * v + 4);
-            const touched = within([Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)], reach);
+            if ((stream || line.kind === RIVER) && ax === bx && ay === by) continue;
+            const box = [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)];
+            const touched = within(box, reach);
             if (!touched.length) continue;
+            // Inside an area the ground plan leaves the bed to the stamp. The stream still owns its line outside.
+            const { outlines } = index;
+            const pooled = stream ? nearBoxes(outlines, box, 0).filter(k => k >= outlines.areasFrom && k < outlines.buildingsFrom
+                && flowsThrough(shapes.areas[k - outlines.areasFrom].rings, line.xy, v)) : undefined;
+            if (pooled && !pooled.length) continue;
             const number = way || !numbers ? id : (numbers.get(id) ?? numbers.set(id, numbers.size).get(id)!);
             heights ||= stamps;
             if (way) {
@@ -1259,7 +1275,12 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
             const bare = stop ? dm(stop[0] - along[v]) | (dm(stop[1] - (along[n - 1] - along[v + 1])) << 16) : 0;
             const at = record([ax, ay, bx, by, line.kind, ((line.sidewalks?.[v] ?? 0) << 4) | (flags << 8) | (line.profile << 16) | (deck << 24), f(line.z[v]), f(line.z[v + 1]), f(line.h),
                 pair(mx, my), pair(nx, ny), pair(rise(v), rise(v + 1)), bare, number | (taper(v) << 16) | (taper(v + 1) << 24), ...ends]);
-            for (const c of touched) cells[2][c].push(at);
+            if (pooled) {
+                for (const k of pooled) {
+                    const rings = shapes.areas[k - outlines.areasFrom].rings;
+                    (streams.get(rings) ?? streams.set(rings, []).get(rings)!).push({ at, touched });
+                }
+            } else for (const c of touched) cells[2][c].push(at);
         }
     }
     // The stamps of a node read only the cells inside its apron.
@@ -1269,12 +1290,13 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
     const { outlines } = index, all = Array.from({ length: GRID * GRID }, (_, c) => c);
     // No outline acts farther than REACH_M past its box.
     const item = (kind: number, box: number[], lake: Lake, river = false) => {
-        // An area acts only inside it: its edges go to the cells that they cross, so a village's cells stay
+        // A river includes the bank outside it. A building's edges go only to cells they cross, so a village's cells stay
         // short. The sea acts no farther than the end of its bed's slope from its coast, so its long coasts
         // stay short too: BED_M past sea_band of stamp-core.wgsl, in units at most a shore band and the
         // buffer less BED_M, a metre and two texels.
         const band = Math.min(RULES.SHORE_CELLS * RULES.MESH_TEXELS * 2 ** shift, Math.max(0, (RULES.BUFFER_M - 1 - BED_M) * units - 2 * 2 ** shift));
-        const metres = kind === AREA ? 0 : kind === SEA ? BED_M + band / units : REACH_M, reach = metres * units;
+        const bank = river && node.level >= NEAR ? RULES.RIVER_BANK_M : 0;
+        const metres = kind === AREA ? bank : kind === SEA ? BED_M + band / units : REACH_M, reach = metres * units;
         if (box[2] < x0 - reach || box[0] > x0 + span + reach || box[3] < y0 - reach || box[1] > y0 + span + reach) return [];
         const edges = new Map<number, number[]>();
         for (const ring of lake.rings) for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
@@ -1284,12 +1306,12 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
             const at = record([ax, ay, bx, by, EDGE]);
             for (const c of touched) (edges.get(c) ?? edges.set(c, []).get(c)!).push(at);
         }
-        const cells = kind === AREA ? within(box, 0) : all;
+        const cells = kind === AREA ? within(box, bank) : all;
         return [{ lake, kind, edges, cells, river }];
     };
     const near = nearBoxes(outlines, square, REACH_M * units + 1).flatMap(k => {
         const kind = k < outlines.seasFrom ? LAKE : k < outlines.padsFrom ? SEA : k < outlines.areasFrom ? PAD : AREA, box = outlines.boxes[k];
-        // A river's area reaches every level, as its river's stamp does: the river stamps nothing in it (stamp-core.wgsl).
+        // A river's area reaches every level, as its river's stamp does.
         const river = kind === AREA && k < outlines.buildingsFrom;
         if ((kind === SEA && !seaShows(node.level)) || (kind === PAD && node.level < PAD_LEVEL) || (kind === AREA && (!areas || (!river && node.level < NEAR)))) return [];
         const lake = kind === LAKE ? lakes[k] : kind === SEA ? seas[k - outlines.seasFrom] : kind === PAD ? pads[k - outlines.padsFrom]
@@ -1324,14 +1346,22 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
         // Without an edge in the node, every cell lies on the side of the first.
         const marker = record([0, 0, 0, 0, kind, river ? 1 : 0, f(lake.level)]);
         const side = edges.size || !reached.length ? undefined : insideRings(lake.rings, ...origins[reached[0]]);
+        const segments = river && streams.get(lake.rings);
+        const wet = segments && new Set<number>();
         let used = false;
         for (const c of reached) {
             const inside = side ?? insideRings(lake.rings, ...origins[c]);
             if (!inside && !edges.has(c)) continue;
             cells[1][c].push(...(edges.get(c) ?? []), marker | (inside ? INSIDE : 0));
+            if (wet) wet.add(c);
             used ||= inner(c);
             // A lake takes its inside, where nothing grows; the open sea needs no mask.
             mask ||= inner(c) && (edges.has(c) || kind === AREA || kind === LAKE);
+        }
+        if (segments && wet) for (const { at, touched } of segments) for (const c of touched) {
+            if (!wet.has(c)) continue;
+            cells[2][c].push(at);
+            heights ||= inner(c);
         }
         // The box of a sea polygon covers much land, where it stamps nothing.
         heights ||= used && kind !== AREA;

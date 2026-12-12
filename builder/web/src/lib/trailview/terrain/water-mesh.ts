@@ -1,13 +1,13 @@
 // The water mesh of a node: each lake and each polygon of the sea that reaches the node's square cut to
 // it and into triangles at its level, each river area cut the same way into triangles of AREA_CELLS
 // mesh cells at most, and each river and stream a ribbon along its line. The stamp worker makes it with
-// the node's stamps; water.wgsl draws it on the node's square, a river area and a ribbon on the drawn
-// surface.
+// the node's stamps. A river area takes its channel's level where known near the eye, otherwise it
+// drapes on the drawn surface like a ribbon.
 import earcut from 'earcut';
 import { CURVATURE } from '../frame/frame';
 import type { Feature } from '../stream/features';
 import { PAGE } from '../stream/heights';
-import { features, metresPerUnit, mitre, nearBoxes, RIVER, RULES, STREAM, tileIndex, type Line, type Node } from './bins';
+import { features, flowsThrough, metresPerUnit, mitre, nearBoxes, NEAR, RIVER, RULES, STREAM, tileIndex, type Line, type Node } from './bins';
 
 /** Words of a vertex, as `WaterIn` of water.wgsl: x, y (int32 world units), level, across x and y, signed half-width. */
 export const WATER_VERTEX = 6;
@@ -74,9 +74,21 @@ export function waterMesh(list: Feature[], tile: Node, node: Node): WaterMesh | 
         if (run.length) ribbon(line, run);
     }
     // Each outer ring with its holes, cut to the square, in triangles no longer than `edge`: a lake's and
-    // the sea's at their level, a river area's AREA_CELLS mesh cells at most, so that it follows the
-    // smooth water surface of the terrain that it lies on.
+    // the sea's at their level, a river area's AREA_CELLS mesh cells at most to follow its channel.
     const surface = (rings: number[][], outer: boolean[], level: number, edge: number, into: number[]) => {
+        const river = level === DRAPED && node.level >= NEAR;
+        const reach = RULES.BUFFER_M / metresPerUnit(y0 + side / 2);
+        const channels: number[][] = [];
+        if (river) for (const id of nearBoxes(index.lines, box, reach)) {
+            const { kind, xy, z } = lines[id];
+            if (kind !== RIVER && kind !== STREAM) continue;
+            for (let v = 0; v + 1 < z.length; v++) {
+                const [x, y, a, b] = xy.slice(2 * v, 2 * v + 4);
+                if (x === a && y === b) continue;
+                if (Math.max(x, a) + reach < box[0] || Math.min(x, a) - reach > box[2] || Math.max(y, b) + reach < box[1] || Math.min(y, b) - reach > box[3]) continue;
+                if (flowsThrough(rings, xy, v)) channels.push([x, y, a - x, b - y, z[v], z[v + 1] - z[v]]);
+            }
+        }
         const cut = (ring: number[]) => clipped(ring, box);
         for (let r = 0; r < rings.length; r++) {
             const flat = outer[r] ? cut(rings[r]) : [], holes: number[] = [];
@@ -89,7 +101,10 @@ export function waterMesh(list: Feature[], tile: Node, node: Node): WaterMesh | 
             }
             const triangles = refined(flat, earcut(flat.map((v, i) => v - (i % 2 ? y0 : x0)), holes), edge);
             const first = words.length / WATER_VERTEX;
-            for (let i = 0; i < flat.length; i += 2) vertex(flat[i], flat[i + 1], level);
+            for (let i = 0; i < flat.length; i += 2) {
+                const x = flat[i], y = flat[i + 1];
+                vertex(x, y, channels.length ? channelLevel(channels, x, y, reach) : level);
+            }
             // Not a spread: the sea over a coarse node has more triangles than a call takes arguments.
             for (const i of triangles) into.push(first + i);
         }
@@ -105,6 +120,21 @@ export function waterMesh(list: Feature[], tile: Node, node: Node): WaterMesh | 
     const vertices = new ArrayBuffer(words.length * 4), floats = new Float32Array(vertices), ints = new Int32Array(vertices);
     words.forEach((word, i) => (i % WATER_VERTEX < 2 ? (ints[i] = word) : (floats[i] = word)));
     return { vertices, indices: new Uint32Array([...ribbons, ...surfaces, ...sea, ...drapes]), ribbons: ribbons.length, lakes: surfaces.length, seas: sea.length };
+}
+
+/** A river must not climb a bridge approach with the terrain. Use its nearest solved segment within the tile buffer. */
+function channelLevel(channels: number[][], x: number, y: number, reach: number): number {
+    let best = reach * reach, level = DRAPED;
+    for (const [ax, ay, dx, dy, z, dz] of channels) {
+        const u = x - ax, v = y - ay;
+        const t = Math.max(0, Math.min(1, (u * dx + v * dy) / (dx * dx + dy * dy)));
+        const d = (u - t * dx) ** 2 + (v - t * dy) ** 2;
+        if (d < best) {
+            best = d;
+            level = z + t * dz;
+        }
+    }
+    return level;
 }
 
 /**

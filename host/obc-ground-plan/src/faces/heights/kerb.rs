@@ -6,7 +6,7 @@ use crate::faces::records::{WALK_LINE, WALK_RULE};
 use crate::faces::walk::{width, End};
 
 /// The words of a record line's row in the sidewalks' table, and the rules' first word; None where the block has
-/// no table (the far block) or no row for the line (a ceiling line, a storey's line).
+/// no table (the far block) or no row for the line.
 fn row(w: &[u32], line: u32) -> Option<(&[u32], usize)> {
     let t = w[15] as usize;
     let n = if t == 0 { 0 } else { w[t + 2] as usize };

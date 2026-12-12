@@ -386,6 +386,71 @@ fn shell_part(m: &StoreyMesh, t: usize) -> &'static str {
 }
 
 #[test]
+fn the_service_road_meets_the_bridge_beside_the_stream_without_crossing_its_deck() {
+    let key = CellKey { x: 34296, y: 23099 };
+    let rules = Rules::embedded();
+    let mut fix = Fixture::open(&default_dir());
+    let b = build_storeys(fix.request(key), &mut fix.cache, rules, &mut || 0.0).unwrap();
+    let mesh = mesh_storeys(key, &b.storeys, &b.records, &rules.structures).unwrap();
+    let surface = |q| find(&b.records, q).map(|l| records::label(&b.records, l)[0] & 0xff);
+    // The Engelberg bridge endpoints in cell units. Distances along the deck run east,
+    // positive offsets south. The service road occupies the north-west sidewalk mouth.
+    let [start, end] = [[166562., 28416.], [174368., 29688.]];
+    let mpu = metres_per_unit(key.origin().y + CELL_UNITS / 2);
+    let len = libm::hypot(end[0] - start[0], end[1] - start[1]) * mpu;
+    let [x, y] = [0, 1].map(|i| (end[i] - start[i]) / len);
+    let at = |along: f64, side: f64| [start[0] + x * along - y * side, start[1] + y * along + x * side];
+    let lane = at(0.7, 0.6);
+    assert_eq!(surface(at(1.8, -5.9)), Some(Surface::Carriageway as u32));
+    assert!(surface(lane).is_none_or(|s| s != Surface::Shoulder as u32 && s != Surface::Carriageway as u32));
+    // Probe both edges of the slabs at and beyond each short approach.
+    for side in [3.4, 5.1] {
+        for d in [0.05, 0.8, 1.7, 3.2] {
+            for q in [at(-d, side), at(len + d, side), at(len + d, -side)] {
+                assert_eq!(surface(q), Some(Surface::Sidewalk as u32), "gap at {q:?}");
+            }
+        }
+        assert_eq!(surface(at(-0.2, -side)), Some(Surface::Carriageway as u32));
+        assert_eq!(surface(at(-4.5, -side)), Some(Surface::Sidewalk as u32));
+    }
+    let covering = |part, q: [f64; 2]| {
+        mesh.part(part).find(|&t| {
+            let p = mesh.triangles[t].map(|i| mesh.corner(i as usize).0.map(f64::from));
+            let turns = [0, 1, 2].map(|i| {
+                let [a, b] = [p[i], p[(i + 1) % 3]];
+                (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])
+            });
+            turns.iter().all(|&d| d > 0.0) || turns.iter().all(|&d| d < 0.0)
+        })
+    };
+    let deck_height = |d, side, expected: Surface| {
+        let q = at(d, side);
+        let t = covering(0, q).expect("deck top");
+        let label = mesh.corner(mesh.triangles[t][0] as usize).1;
+        assert_eq!(records::label(&b.records, label)[0] & 0xff, expected as u32);
+        height_at(&b.records, q, Some(label), 500.0).h
+    };
+    for side in [-4.3, 4.3] {
+        let rise = deck_height(6.0, side, Surface::Sidewalk) - deck_height(6.0, 0.0, Surface::Carriageway);
+        assert!((rise - 0.12).abs() < 0.005, "midspan kerb {rise}");
+    }
+    // The turn is flush with the road across the deck's corner. The opposite kerb continues.
+    let turn = deck_height(1.8, -5.1, Surface::Carriageway);
+    let kerb = deck_height(1.8, 5.1, Surface::Sidewalk);
+    assert!((kerb - turn - 0.12).abs() < 0.01, "turn {turn}, kerb {kerb}");
+    for (d, dir, side) in [(0.0, 1.0, 4.3), (len, -1.0, 4.3), (len, -1.0, -4.3)] {
+        let q = at(d - dir * 0.05, side);
+        let ground = height_at(&b.records, q, find(&b.records, q), 500.0).h;
+        let deck = deck_height(d + dir * 0.05, side, Surface::Sidewalk);
+        assert!((ground - deck).abs() < 0.01, "sidewalk seam {ground} to {deck}");
+    }
+    let parapet = |q| covering(3, q).is_some();
+    assert!(!parapet(at(1.8, -5.55)));
+    assert!(parapet(at(1.8, 5.55)));
+    assert!(parapet(at(6.0, -5.55)));
+}
+
+#[test]
 fn the_storeys_close_stand_on_their_sheets_meet_their_neighbours_and_leave_storey_0_as_it_was() {
     let mut fix = Fixture::open(&default_dir());
     let rules = Rules::embedded();

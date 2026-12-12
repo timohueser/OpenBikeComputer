@@ -7,6 +7,9 @@
 // (metres of a pixel per metre of distance) and `curvature` are the frame's. Linear light, before the haze.
 // #include ../ground/look.wgsl
 
+// For lakes the terrain is a bed with its own shore shading (bed_depth of stamp-core.wgsl).
+override BED_DRAW: bool = false;
+
 // The body of the water in linear light.
 const BODY: vec3f = vec3f(0.025, 0.098, 0.175);
 // The water turns white where it falls more steeply than FOAM_LOW along its flow, up to FOAM_MOST at FOAM_HIGH.
@@ -88,6 +91,9 @@ fn water_look(relative: vec3f, s: vec2f, fall: f32, sea: bool, at: WaterSurface,
     let sun = sun_share(sun_held(held), relative, vec3f(0.0, 0.0, 1.0), LIFT_GROUND);
     let lit = look.ambient.rgb + 0.8 * look.sun_colour.rgb * max(look.sun.z, 0.0) * sun;
     var body = 0.55 * select(BODY, look.sea.rgb, sea) * lit;
+    // At steep viewing angles the mirror nearly vanishes. Sun-facing ripples still scatter more light.
+    let ripple = clamp(2.5 * dot(at.up.xy, look.sun.xy), -0.3, 0.3);
+    body *= 1.0 + select(0.0, ripple * sun * at.calm, !sea && !BED_DRAW);
     var foam = FOAM_MOST * smoothstep(FOAM_LOW, FOAM_HIGH, fall) * (0.6 + 0.4 * noise(world / 0.8));
     // The share of the shore's width.
     let x = shore / SHORE_M;
