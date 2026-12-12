@@ -4,7 +4,7 @@
 <script lang="ts">
     import { SHAPES, type Query, type Shape } from './search';
     import ShapeIcon from './ShapeIcon.svelte';
-    import { SHAPE_WORDS } from './words';
+    import { shapeLabel } from './words';
 
     let { query, lifts, onchange }: {
         query: Query;
@@ -28,7 +28,7 @@
     {#each SHAPES.filter(shape => lifts || !lift(shape)) as shape (shape)}
         {@const pressed = on.includes(shape)}
         <button type="button" class="obc-key obc-lamp tile" aria-pressed={pressed} title={pressed && on.length === 1 ? 'Keep at least one shape' : undefined}
-            onclick={() => toggle(shape)}><ShapeIcon {shape} />{SHAPE_WORDS[shape].label}</button>
+            onclick={() => toggle(shape)}><ShapeIcon {shape} />{shapeLabel(shape, query.activity)}</button>
     {/each}
 </div>
 

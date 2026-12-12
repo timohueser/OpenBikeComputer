@@ -31,7 +31,8 @@ pub static PLANNER_ROUTING: Layer = Layer {
 };
 /// The facts of the catalog routes for the search of the Explore page, `specs/route-catalog.md`,
 /// section "Facts files". Its format is `FORMAT` of `planner_router_build::facts`.
-pub static PLANNER_ROUTE_FACTS: Layer = whole(step::FACTS, planner_router_build::facts::FORMAT, &[&WEB_PLANNER]);
+pub static PLANNER_ROUTE_FACTS: Layer =
+    Layer { revision: 2, ..whole(step::FACTS, planner_router_build::facts::FORMAT, &[&WEB_PLANNER]) };
 /// The steepness and the trail grades of the ways. Its format is `ways_format` of
 /// `specs/planner-release.md`.
 pub static PLANNER_WAYS: Layer = whole("planner/ways", 1, &[&WEB_PLANNER]);
@@ -219,7 +220,7 @@ pub(super) fn route_source_step(
 pub(super) fn route_facts(
     bounds: [f64; 4],
     areas: &[[f64; 4]],
-    glo30: Vec<Input>,
+    terrain: Vec<Input>,
     [canopy, snow]: [bool; 2],
 ) -> [Step; 2] {
     let reads = [BOUNDED_OSM, step::SOURCE, "planner/routing"].map(Input::step);
@@ -228,7 +229,7 @@ pub(super) fn route_facts(
     let facts = Step {
         layer: &PLANNER_ROUTE_FACTS,
         name: step::FACTS.into(),
-        inputs: reads.into_iter().chain(glo30).chain(canopy).chain(snow).collect(),
+        inputs: reads.into_iter().chain(terrain).chain(canopy).chain(snow).collect(),
         options: json!({"bounds": bounds, "areas": areas, "terrain_attribution": attribution(GLO30)}),
         outputs: vec!["facts".into()],
         run: Run::Rust(&functions::ROUTE_FACTS),

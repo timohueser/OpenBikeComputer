@@ -361,9 +361,9 @@ impl Planner {
             true => routing::route_source_step(root, inputs, store, (countries.as_slice(), bounds), &mut wanted)?,
             false => None,
         };
-        let road_heights =
-            heights(&areas).into_iter().chain(reference.iter().map(|step| Input::step(&step.name))).collect();
-        let routing = routing::steps(&config.routing, name, bounds, &areas, road_heights, route_sources.as_ref());
+        let reference_name = reference.as_ref().map(|step| step.name.clone());
+        let road_heights = || heights(&areas).into_iter().chain(reference_name.as_deref().map(Input::step)).collect();
+        let routing = routing::steps(&config.routing, name, bounds, &areas, road_heights(), route_sources.as_ref());
         let assets =
             python(&PLANNER_BASEMAP, "planner/assets", assets, json!({}), ("tools.planner_assets", None), &["assets"]);
         let content = crate::device::content_declarations(inputs, store, &selection)?;
@@ -405,7 +405,7 @@ impl Planner {
         if on("route-facts") {
             let listed =
                 ["planner/trailview-canopy", "planner/snow"].map(|name| steps.iter().any(|step| step.name == name));
-            steps.extend(routing::route_facts(bounds, &areas, heights(&areas), listed));
+            steps.extend(routing::route_facts(bounds, &areas, road_heights(), listed));
         }
         steps.extend(routing::ways(bounds));
         grids::finish(&mut steps, region, name, bounds, &areas, origins);

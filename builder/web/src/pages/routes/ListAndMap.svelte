@@ -7,13 +7,15 @@
     import { on } from 'svelte/events';
     import { MediaQuery } from 'svelte/reactivity';
     import type { TransitionConfig } from 'svelte/transition';
+    import Icon from '../../lib/ui/Icon.svelte';
     import { arrive, speed, still } from '../../lib/ui/motion';
     import type { Box, Item } from './filter';
     import type { MapOverlay } from './RoutesMap.svelte';
     import { HoverState } from './hover.svelte';
 
-    let { title, failure, items, shown, selected, marked, fit, place, look, credits, together, onselect, onview, overlay, pick, tabs, actions, bar, list, mapButtons, card }: {
+    let { title, wide = false, failure, items, shown, selected, marked, fit, place, look, credits, together, onselect, onview, overlay, pick, tabs, actions, bar, list, mapButtons, card }: {
         title: string;
+        wide?: boolean;
         failure?: string;
         /** The props of the map. */
         items: Item[];
@@ -31,7 +33,7 @@
         onselect: (id: string | undefined) => void;
         onview: (view: Box) => void;
         overlay?: MapOverlay;
-        pick?: { text: string; onpick: (at: [number, number]) => void };
+        pick?: { text: string; cancel: () => void; onpick: (at: [number, number]) => void };
         /** `Tabs` with `title`: they stand for the title, which stays for a screen reader. */
         tabs?: Snippet;
         /** The keys at the end of the head: small ones (`obc-small`) when `small` is true. */
@@ -55,6 +57,33 @@
     // The phone layout of the styles: the keys have a row of their own, with small keys.
     const phone = new MediaQuery('max-width: 760px');
     let cardHeight = $state(0);
+    let mapBox: HTMLElement, backTo: number | undefined;
+    let mapButton = $state<HTMLButtonElement>();
+    function scrollToMap() {
+        mapBox.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
+    function showMap() {
+        scrollToMap();
+        mapBox.querySelector('canvas')?.focus({ preventScroll: true });
+    }
+    function showResults() {
+        backTo = undefined;
+        pick?.cancel();
+        if (card) onselect(undefined);
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        mapButton?.focus({ preventScroll: true });
+    }
+    // A phone has only one column. Keep the results' scroll position while inspecting a route or moving the start.
+    const inspecting = $derived(phone.current && !!overlay && !!(card || pick));
+    $effect(() => {
+        if (inspecting) {
+            backTo = window.scrollY;
+            scrollToMap();
+        } else if (backTo !== undefined) {
+            window.scrollTo({ top: backTo, behavior: 'instant' });
+            backTo = undefined;
+        }
+    });
     /** The width of the buttons of the page on the map: the credits of the map end before them. */
     let buttonsWidth = $state(0);
     let listBox = $state<HTMLElement>();
@@ -140,14 +169,24 @@
     <header>
         <h1 class:visually-hidden={tabs}>{title}</h1>
         {#if tabs}<div class="tabs">{@render tabs()}</div>{/if}
-        {#if actions}<nav class="buttons" aria-label={title}>{@render actions(phone.current)}</nav>{/if}
+        {#if actions}
+            <nav class="buttons" aria-label={title}>
+                {@render actions(phone.current)}
+                {#if phone.current && overlay}
+                    <button bind:this={mapButton} class="obc-key obc-small obc-square" type="button" aria-label="Show map" title="Show map" onclick={showMap}><Icon name="map" size={18}/></button>
+                {/if}
+            </nav>
+        {/if}
     </header>
     <div class="body">
         {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
         {@render bar?.()}
-        <div class="cards">
+        <div class="cards" class:wide>
             <div class="list" bind:this={listBox}>{@render list()}</div>
-            <div class="map" style:--map-buttons={mapButtons ? `${buttonsWidth + 10}px` : null}>
+            {#if phone.current && overlay}
+                <button class="obc-key obc-small obc-quiet return" type="button" onclick={showResults}><Icon name="up" size={16}/>Back to results</button>
+            {/if}
+            <div class="map" bind:this={mapBox} style:--map-buttons={mapButtons ? `${buttonsWidth + 10}px` : null}>
                 {#await import('./RoutesMap.svelte') then { default: RoutesMap }}
                     <RoutesMap {items} {shown} {selected} {marked} {fit} {place} covered={card && cardHeight ? cardHeight + 12 : 0} {credits}
                         {look} {together} {overlay} {pick} hovered={lead} onhover={id => id === undefined ? hover.leave('map') : hover.point(id, 'map')} {onselect} {onview} />
@@ -217,6 +256,11 @@
         grid-template-rows: minmax(0, 1fr);
         gap: 16px;
         min-height: 0;
+    }
+    @media (min-width: 1000px) and (height > 480px) {
+        .cards.wide {
+            grid-template-columns: min(56%, 850px) minmax(0, 1fr);
+        }
     }
     .list {
         display: flex;
@@ -306,6 +350,7 @@
             column-gap: clamp(16px, 25vw - 64px, 26px);
         }
         .buttons {
+            flex-wrap: wrap;
             box-sizing: border-box;
             width: 100%;
             margin: 0;
@@ -324,6 +369,13 @@
             /* Some browsers give a size container layout containment, which makes the map the containing block of the
                fixed card. */
             container-type: normal;
+        }
+        .return {
+            justify-self: start;
+        }
+        .wide .map {
+            height: calc(100svh - 80px);
+            scroll-margin-top: 64px;
         }
         /* The map is under the list, so a card over the map is below the screen after a tap on a row. */
         .selected {

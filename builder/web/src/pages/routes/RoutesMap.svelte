@@ -6,20 +6,24 @@
     import type { FeatureCollection as Features } from 'geojson';
     import type * as gl from 'maplibre-gl';
 
-    /** The points and lines that a page draws over the routes, from its own data, and the tip and the click of its markers. */
+    import type { Choice } from './MapChoice.svelte';
+
     export interface MapOverlay {
+        /** Routes featured in the current collection previews and the details of a line under the pointer. */
+        previews: string[];
+        lineTip(id: string): { title: string; text: string } | undefined;
         /** The features of the source `overlay`, for the lead line of the lit row. */
         data(hovered: string | undefined): Features;
         /** Adds the layers of the source `overlay` and their images to a new style. `colour` reads a colour of the theme. */
         add(map: gl.Map, colour: (name: string) => string): void;
         /** The layers whose features have an `id` that takes a click and shows a tip. */
         hit: string[];
-        tip(id: string): { title: string; text: string; action: string } | undefined;
-        onclick(id: string): void;
+        choice(id: string): Choice | undefined;
     }
 </script>
 
 <script lang="ts">
+    import MapChoice from './MapChoice.svelte';
     import CreditText from '../../components/planner/CreditText.svelte';
     import { onMount, untrack } from 'svelte';
     import * as maplibregl from 'maplibre-gl';
@@ -30,6 +34,7 @@
     import { terrainRetry } from '../../lib/planner/map-terrain';
     import { SIGNED_GROUND } from '../../lib/planner/route-colors';
     import type { Coordinate } from '../../lib/planner/geo';
+    import { speed, still as reducedMotion, travel } from '../../lib/ui/motion';
     import { appearance } from '../../lib/theme.svelte';
     import { lineColor, type Box, type Item } from './filter';
     import { chevronImage, startOf } from './start';
@@ -71,7 +76,7 @@
         borders?: { points: Coordinate[]; colour: string };
         overlay?: MapOverlay;
         /** While set, a click on the map gives its point and selects nothing; `text` says so over the map. */
-        pick?: { text: string; onpick: (at: Coordinate) => void };
+        pick?: { text: string; cancel: () => void; onpick: (at: Coordinate) => void };
     } = $props();
 
     const LINE_ZOOM = 8;
@@ -79,10 +84,11 @@
     /** A zoom in steps ends a move after each step. The page gets the view of a still map, so that such a gesture gives
      * one view, at its end. */
     const STILL_MS = 100;
-    let container: HTMLElement;
+    let container: HTMLElement = $state()!;
     let map = $state.raw<maplibregl.Map>(), ready = $state(false), loaded = $state(false);
-    /** The tip of the marker under the pointer, at its point in the map. */
-    let tip = $state.raw<{ x: number; y: number; title: string; text: string; action: string }>();
+    let highlights: maplibregl.Point[] = [];
+    let tip = $state.raw<{ x: number; y: number; title: string; text?: string }>();
+    let popup = $state.raw<{ x: number; y: number; choice: Choice; overlay: MapOverlay; route?: { title: string; open(): void } }>();
     const theme = $derived(appearance.dark ? 'dark' : 'light');
     let styled: typeof theme, styledLook: typeof look, fitted = 0, relief: Relief;
     /** The credits of the terrain and `credits`, which open with the credit of the map. */
@@ -125,8 +131,15 @@
      * is the light edge of the dark theme, on both sides. */
     const signedWidth = (edge = 0): maplibregl.ExpressionSpecification => ['interpolate', ['linear'], ['zoom'],
         9, 2 + edge, 12, 3 + edge, 15, 4 + edge];
-    /** While a signed route is selected, the other lines dim. */
-    const signedOpacity = (dim: boolean) => dim ? 0.35 : 0.9;
+    /** Keep every result clickable, with the routes in the collection cards easiest to trace. */
+    function signedOpacity(dim: boolean): number | maplibregl.ExpressionSpecification {
+        if (!overlay) return dim ? 0.35 : 0.9;
+        if (dim || (hovered && shownIds.has(hovered))) return 0.22;
+        const ids = overlay.previews;
+        if (!ids.length) return ['interpolate', ['linear'], ['zoom'], 9, 0.68, 12, 0.9];
+        const featured: maplibregl.ExpressionSpecification = ['in', ['get', 'id'], ['literal', ids]];
+        return ['interpolate', ['linear'], ['zoom'], 9, ['case', featured, 1, 0.29], 12, ['case', featured, 1, 0.6]];
+    }
 
     function addLayers() {
         if (!map) return;
@@ -200,12 +213,21 @@
         map.fitBounds(bounds, { padding: { top: side, left: side, right: side, bottom: Math.min(160, height / 3) }, maxZoom: 13, animate: false });
     }
 
-    /** Moves the map only when a selected line is under the card or outside the view: it pans, or zooms out. */
+    // Only a move outside inspection replaces the search area. Another route may interrupt the return animation.
+    let overview: { center: maplibregl.LngLat; zoom: number } | undefined;
+    const inspection = { routeInspection: true };
+    const cameraMotion = () => ({ duration: reducedMotion() || document.activeElement?.matches(':focus-visible') ? 0 : speed.unfold, easing: travel });
     function reveal(ids: string[], bottom: number) {
         const bounds = new maplibregl.LngLatBounds();
         for (const { id, summary } of untrack(() => items)) if (summary && ids.includes(id)) bounds.extend(summary.bounds);
         const { clientWidth: width, clientHeight: height } = container, side = Math.min(48, width / 8);
         if (bounds.isEmpty() || !map || height - bottom < 2 * side) return;
+        if (overlay) {
+            overview ??= { center: map.getCenter(), zoom: map.getZoom() };
+            map.fitBounds(bounds, { padding: { top: Math.min(68, (height - bottom) / 3), left: side, right: side, bottom: bottom + side / 2 },
+                maxZoom: Math.max(map.getZoom(), 14), linear: true, ...cameraMotion() }, inspection);
+            return;
+        }
         const sw = map.project(bounds.getSouthWest()), ne = map.project(bounds.getNorthEast());
         if (sw.x >= 0 && ne.x <= width && ne.y >= 0 && sw.y <= height - bottom) return;
         map.fitBounds(bounds, { padding: { top: side, left: side, right: side, bottom: bottom + side / 2 }, maxZoom: map.getZoom() });
@@ -244,26 +266,48 @@
         created.once('style.load', () => onview(view()));
         created.on('load', () => { loaded = true; });
         let still: ReturnType<typeof setTimeout> | undefined;
-        created.on('movestart', () => clearTimeout(still));
-        created.on('moveend', () => {
+        created.on('movestart', event => {
+            popup = undefined;
+            if ('routeInspection' in event) return;
+            overview = undefined;
             clearTimeout(still);
-            still = setTimeout(() => onview(view()), STILL_MS);
+        });
+        created.on('moveend', event => {
+            if ('routeInspection' in event) return;
+            clearTimeout(still);
+            const bounds = view();
+            still = setTimeout(() => onview(bounds), STILL_MS);
         });
         /** The first feature of `layers` at a point. */
         const featureAt = (at: maplibregl.PointLike, layers: string[]) => {
             const present = layers.filter(layer => created.getLayer(layer));
             return present.length ? created.queryRenderedFeatures(at, { layers: present })[0] : undefined;
         };
-        /** The words of the last tip, for the marker under the pointer. A click, a move or the pointer leaving forgets them, and
-         * so does a new overlay, which a new query gives. */
-        let told: { overlay: MapOverlay; id: string; about: ReturnType<MapOverlay['tip']> } | undefined;
-        // A marker of the overlay lies over the lines, so it takes the click first.
+        // MapLibre includes the entire label in a symbol hit. A name crossing a route must leave the line clickable.
+        const markerAt = (at: maplibregl.Point) => {
+            const feature = overlay && featureAt(at, overlay.hit);
+            if (feature?.geometry.type !== 'Point') return;
+            const centre = created.project(feature.geometry.coordinates as Coordinate);
+            return at.dist(centre) <= 13 ? feature : undefined;
+        };
         created.on('click', event => {
-            tip = told = undefined;
+            tip = undefined;
             if (pick) return pick.onpick([event.lngLat.lng, event.lngLat.lat]);
-            const marker = overlay && featureAt(event.point, overlay.hit)?.properties.id;
-            if (marker !== undefined) return overlay!.onclick(String(marker));
+            const marker = markerAt(event.point);
             const line = featureAt(event.point, ['routes-hit']);
+            if (overlay && marker) {
+                const choice = overlay.choice(String(marker.properties.id));
+                // A station can sit directly on a route. Keep that route reachable underneath the symbol.
+                const id = line?.properties.id;
+                const title = id && !selected.includes(id) && overlay.lineTip(id)?.title;
+                const route = title ? { title, open: () => onselect(id) } : undefined;
+                if (choice) popup = { x: event.point.x, y: event.point.y, overlay, choice, route };
+                return;
+            }
+            if (popup) {
+                popup = undefined;
+                if (!line) return;
+            }
             if (line) onselect(line.properties.id);
             else if (!featureAt(event.point, ['selected-casing', 'bubbles'])) onselect(undefined);
         });
@@ -278,22 +322,27 @@
             const hover = (id?: string) => {
                 if (id !== sent) onhover?.(sent = id);
             };
-            created.on('mousemove', 'routes-hit', event => hover(event.features?.[0]?.properties.id));
-            created.on('mouseleave', 'routes-hit', () => hover());
-            // A move of the map takes the line from under the pointer with no mouse event.
-            created.on('movestart', () => hover());
-            let onMarker = false;
-            created.on('mousemove', event => {
-                const part = pick ? undefined : overlay, found = part && featureAt(event.point, part.hit)?.properties.id;
-                const id = found === undefined ? undefined : String(found);
-                if (id !== undefined && (told?.overlay !== part || told?.id !== id)) told = { overlay: part!, id, about: part!.tip(id) };
-                const about = id === undefined ? undefined : told!.about;
-                // The tip stays inside the map.
-                tip = about && { x: Math.min(Math.max(event.point.x, 130), container.clientWidth - 130), y: Math.max(event.point.y, 76), ...about };
-                // The lines set the cursor too: only a change of the marker under the pointer sets it.
-                if ((id !== undefined) !== onMarker) created.getCanvas().style.cursor = (onMarker = id !== undefined) ? 'pointer' : '';
+            let from: maplibregl.Point | undefined;
+            created.on('mousemove', ({ point }) => {
+                if (pick || popup) return;
+                const marker = markerAt(point);
+                const line = featureAt(point, ['routes-hit'])?.properties.id;
+                // Allow a 10 px detour on the way from the line to a highlight, with no deadline for a slow pointer.
+                const origin = from;
+                const crossing = origin && !line && highlights.some(to => origin.dist(point) + point.dist(to) <= origin.dist(to) + 10);
+                if (!crossing && marker?.properties.level !== 'hot') {
+                    from = line && overlay ? point : undefined;
+                    hover(line);
+                }
+                if (!overlay) return;
+                const about = marker ? { title: marker.properties.label } : line && !selected.includes(line) ? overlay.lineTip(line) : undefined;
+                tip = about && { x: Math.min(Math.max(point.x, 130), container.clientWidth - 130), y: Math.max(point.y, 76), ...about };
+                created.getCanvas().style.cursor = marker || line ? 'pointer' : '';
             });
-            for (const event of ['mouseout', 'movestart'] as const) created.on(event, () => { tip = told = undefined; });
+            for (const event of ['mouseout', 'movestart'] as const) created.on(event, () => {
+                tip = from = undefined;
+                hover();
+            });
         }
         const terrainError = terrainRetry(created);
         created.on('error', event => {
@@ -315,6 +364,9 @@
         }
     });
     $effect(() => {
+        if (popup && (popup.overlay !== overlay || pick)) popup = undefined;
+    });
+    $effect(() => {
         if (ready) map!.getSource<maplibregl.GeoJSONSource>('routes')?.setData(lines);
     });
     $effect(() => {
@@ -327,7 +379,17 @@
             const style = getComputedStyle(container);
             part.add(map!, name => style.getPropertyValue(name).trim());
         }
-        map!.getSource<maplibregl.GeoJSONSource>('overlay')?.setData(part?.data(hovered) ?? { type: 'FeatureCollection', features: [] });
+        const data = part?.data(hovered);
+        highlights = [];
+        if (data && hovered) {
+            const bounds = map!.getBounds();
+            for (const { properties, geometry } of data.features) {
+                if (properties?.level !== 'hot' || geometry.type !== 'Point') continue;
+                const at = geometry.coordinates as Coordinate;
+                if (bounds.contains(at)) highlights.push(map!.project(at));
+            }
+        }
+        map!.getSource<maplibregl.GeoJSONSource>('overlay')?.setData(data ?? { type: 'FeatureCollection', features: [] });
     });
     $effect(() => {
         if (!ready) return;
@@ -345,7 +407,13 @@
     let revealed = '';
     $effect(() => {
         const ids = selected, bottom = covered, key = `${ids.join()}|${bottom}`;
-        if (!ready || !ids.length || key === revealed) return;
+        if (!ready) return;
+        if (!ids.length) {
+            if (revealed && overview) map!.easeTo({ ...overview, ...cameraMotion() }, inspection);
+            revealed = '';
+            return;
+        }
+        if (key === revealed || (overlay && !bottom)) return;
         revealed = key;
         untrack(() => reveal(ids, bottom));
     });
@@ -365,9 +433,13 @@
 </script>
 
 <div class="routes-map" class:picking={!!pick} data-loaded={loaded} bind:this={container}></div>
-{#if pick}<p class="pick obc-float">{pick.text}</p>{/if}
-{#if tip}
-    <p class="tip obc-float" style:left="{tip.x}px" style:top="{tip.y}px"><b>{tip.title}</b>{tip.text}<em>{tip.action}</em></p>
+{#if pick}
+    <p class="pick obc-float">{pick.text} <button type="button" class="obc-key obc-quiet obc-small" onclick={pick.cancel}>Cancel</button></p>
+{/if}
+{#if popup}
+    <MapChoice {container} {covered} x={popup.x} y={popup.y} choice={popup.choice} route={popup.route} close={() => popup = undefined} />
+{:else if tip && !pick}
+    <p class="tip obc-float" style:left="{tip.x}px" style:top="{tip.y}px"><b>{tip.title}</b>{tip.text ?? ''}</p>
 {/if}
 <!-- The map takes this box as a control, after its own credit. The credits of the terrain and `credits` open with the
      credit of the map, at its button. -->
@@ -439,7 +511,6 @@
     :global(:root[data-theme="dark"]) .routes-map :global(.maplibregl-ctrl-group .maplibregl-ctrl-icon) {
         filter: invert(1);
     }
-    /* The credit in the letters and the colours of the page, as on the map of a route. */
     /* The other credits open and close with the credit of the map, under it. */
     .more-credits {
         clear: both;
@@ -466,7 +537,8 @@
     .pick {
         top: 12px;
         left: 50%;
-        padding: 6px 12px;
+        padding: 3px 4px 3px 10px;
+        pointer-events: auto;
         white-space: nowrap;
         transform: translateX(-50%);
     }
@@ -477,14 +549,11 @@
         white-space: nowrap;
         transform: translate(-50%, calc(-100% - 14px));
     }
-    .tip b, .tip em {
-        display: block;
-    }
     .tip b {
+        display: block;
+        max-width: 232px;
+        overflow: hidden;
+        text-overflow: ellipsis;
         font-weight: 700;
-    }
-    .tip em {
-        color: var(--ink-soft);
-        font-style: normal;
     }
 </style>

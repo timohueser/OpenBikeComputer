@@ -64,7 +64,7 @@
                     </span>
                 </div>
             {:else}
-                <p class="hint">No start point: every hike in the map view counts.</p>
+                <p class="hint">No start point: every route in the map view counts.</p>
                 <div class="start-buttons">
                     <button type="button" class="obc-key obc-small" aria-pressed={picking} onclick={() => onpicking(!picking)}><Icon name="pin" size={16} />Pick on the map</button>
                     <button type="button" class="obc-key obc-small" aria-busy={located === 'asking'} onclick={locate}><Icon name="locate" size={16} />My location</button>

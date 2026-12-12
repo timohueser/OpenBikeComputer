@@ -488,6 +488,8 @@ An entry:
 | `places` | Each peak, hut, lake and waterfall within 150 m of the route |
 | `paved_pct`, `big_road_pct`, `water_pct` | The shares of the samples that are paved, near a big road and by water |
 | `canopy_pct` | The share of the samples with a canopy value that are in forest. Absent when fewer than 90 % of the samples have a canopy value, or without a canopy archive |
+| `ridge_m`, `ridge_longest_m` | Total and longest sustained ridge length in whole metres. Only on walking routes with a measured ridge |
+| `ridge_canopy_pct` | Forest share at the retained ridge samples only, with the same coverage rule as `canopy_pct` |
 | `snow_free` | `[first, last]`: the first and the last day step of the snow window (see below); `[]` when no day step is free. Absent when more than 20 % of the samples have fewer than 5 seasons with data, or without `snow-seasons` |
 | `lift_ends` | Route that is not a loop only: `[place id, "start"]` or `[place id, "end"]` (see below) |
 | `back_s` | Route that is not a loop only: the moving time in the other direction, in whole seconds (see below) |
@@ -497,7 +499,15 @@ nearest point of `line_udeg`, in whole metres. The distance of an area is to its
 when the line enters the area. A list is in the order of the distance, then of the place id. An
 empty list is absent. A share is a whole percent of the samples, rounded to the nearest.
 
-The samples of a route are points along `line_udeg` at `i × 100` m,
+For ridge lengths, divide the line into equally long bins, rounding `length_m / 25` to the
+nearest integer. At each centre take the perpendicular to the chord from 80 m before to 80 m
+after, clipped to the line. Chords under 30 m fail. At 80, 120, 180 and 240 m on both sides,
+the lower of the two drops must reach 10, 16, 24 and 32 m respectively on at least two scales.
+It must also reach −5 m at 80 m and 0 m at 120 m. Require 60 % passing within four bins either
+side including the centre. Bridge interior gaps up to 100 m and retain runs of at least 200 m.
+Missing heights and the ends of the line bound each pass, even on a loop.
+
+The other samples of a route are points along `line_udeg` at `i × 100` m,
 with the line scaled to `length_m`, and at its end. A sample is:
 
 - Paved when the nearest way of the routing source within 15 m that has a `highway` class of the

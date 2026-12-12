@@ -68,7 +68,7 @@
     const way = $derived(row && accessText(row, id => catalog.place(id)));
     const grade = $derived(row ? hikeGrade(row) : gradeOf(record));
     // A row says that its grade is unknown.
-    const gradeFigures = $derived(grade ? [gradeFigure(grade)] : row ? [{ text: '–', label: 'Grade unknown' }] : []);
+    const gradeFigures = $derived(grade ? [gradeFigure(grade)] : row && row.record.kind !== 'bicycle' ? [{ text: '–', label: 'Grade unknown' }] : []);
     const figures = $derived([...row ? hikeFigures(row) : signedFigures(record), ...gradeFigures]);
 </script>
 

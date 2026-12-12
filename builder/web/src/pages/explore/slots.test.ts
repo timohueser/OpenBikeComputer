@@ -19,7 +19,7 @@ describe('the words of the slots', () => {
 
     it('name each value of a slot in a fixed order, a nice wish "if possible", and the day of "Free of snow"', () => {
         expect(plain(slotWords(full, place, TODAY))).toEqual({
-            from: ['Start point', 'By car, up to 30 km', 'Always a lift'],
+            from: ['Car ≤ 30 km', 'Always a lift'],
             hike: ['Loop', 'Lift up', '6 km to 16 km', 'Under 600 m climb', 'A T2 part, up to T3'],
             way: ['Summit', 'Lake if possible', 'Free of snow on 12 Dec', 'Passes Pilatus'],
         });

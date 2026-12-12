@@ -158,7 +158,7 @@ export function phraseTable(loaded: Loaded, off: Off): Table<Choice> {
     add(['near me', 'from here', 'my location', 'nearby', 'close to me', 'around me'], HERE);
     add(['by car', 'car'], CAR);
     add(['lift', 'with lifts', 'cable car', 'gondola', 'chairlift'], LIFTS);
-    add(BIKES, 'Explore searches hikes only for now.');
+    add(BIKES, 'Choose Cycling or MTB in the activity selector.');
     const named = new Map<string, string>();
     for (const record of loaded.records) {
         for (const [id] of loaded.factsOf(record.id)?.places ?? []) {
