@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EXTENT, unitScale, type Feature } from '../stream/features';
-import { features, STREAM } from './bins';
+import { features, GRID, nodeStamps, RECORD, STREAM } from './bins';
 import { DRAPED, longestEdge, WATER_VERTEX, waterMesh } from './water-mesh';
 
 /** A zoom-12 tile at Engelberg, 16384 tile units of about 0.4 m; world units per tile unit. */
@@ -81,6 +81,22 @@ describe('the water mesh of a node', () => {
             covered += Math.abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay)) / 2;
         }
         expect(covered / (6000 * 2000 * SCALE * SCALE)).toBeCloseTo(1, 5);
+    });
+
+    it('holds a stream area to its solved level even with another stream alongside it', () => {
+        const node = { level: 18, x: TILE.x * 64, y: TILE.y * 64 };
+        const stream = (y: number, h: number, end = 250) => ({ kind: 'stream', tags: {}, parts: [{ outer: false, xy: new Int32Array([0, y, end, y]), z: new Float32Array([h, h]) }] });
+        const area = { kind: 'river-area', tags: {}, parts: [{ outer: true, xy: new Int32Array([0, 100, 250, 100, 250, 120, 0, 120]) }] };
+        const list = [stream(110, 512), stream(121, 519), stream(115, 530, 0), area] as Feature[];
+        const m = waterMesh(list, TILE, node)!, levels = new Float32Array(m.vertices);
+        const points = new Set(m.indices.slice(m.ribbons));
+        expect(points.size).toBeGreaterThan(0);
+        for (const v of points) expect(levels[WATER_VERTEX * v + 2]).toBe(512);
+        const { data, heights } = nodeStamps(list, TILE, node);
+        expect(heights).toBe(true);
+        const start = 2 + GRID * GRID + 1 + data![1];
+        const kinds = Array.from({ length: data![0] }, (_, i) => data![start + RECORD * i + 4]);
+        expect(kinds.filter(k => k === STREAM)).toHaveLength(1);
     });
 
     it('keeps the sea on a coarse node to a few times the triangles of its outline: its lift allows long edges', () => {

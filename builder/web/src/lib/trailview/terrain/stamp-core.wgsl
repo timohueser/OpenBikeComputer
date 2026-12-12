@@ -47,6 +47,7 @@ const NO_DATA: u32 = 0xffffffffu;
 const EDGE: u32 = 3u;
 const LAKE: u32 = 4u;
 const RIVER: u32 = 6u;
+const STREAM: u32 = 7u;
 const BRIDGE: u32 = 8u;
 const TUNNEL: u32 = 9u;
 const PAD: u32 = 11u;
@@ -99,6 +100,8 @@ const BUFFER_M: f32 = 40.0;
 // its texel at 45° N, so that a feature shows on all of a level or on none of it.
 const GATE_COS: f32 = 0.70710678;
 const MESH_TEXELS: f32 = 4.0;
+// Room for a bank on either side of the waterline, about two near mesh cells.
+const RIVER_BANK_M: f32 = 3.0;
 // A lake's bed falls from its shore at SHORE_SLOPE to BED_DEPTH (bed_depth). On the levels that can hold it, the
 // terrain about the lake stays under a ramp that rises from the shore at SHORE_SLOPE over SHORE_CELLS
 // mesh cells, then widens until it stops binding at the buffer. So every mesh triangle across a shore
@@ -398,7 +401,8 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
     var water_in = -1e30;
     var in_lake = false;
     // In a river's area: the sums of its river segments' weights, and of their levels and tolerances by weight.
-    var in_river_area = false;
+    // Signed metres to the river bank. The worker keeps the bank's edges within RIVER_BANK_M.
+    var river_d = INF;
     var area_river = vec3f(0.0);
     // The bounds of the water's edge, and whether p lies on a bridge's abutment, which keeps its ground against them.
     var edge = vec2f(-INF, INF);
@@ -427,6 +431,7 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
             let b = point(r + 2u);
             crossed = crossed != crosses(vec2f(0.0), vec2f(p - centre), vec2f(a - centre), vec2f(b - centre));
             shore = min(shore, segment_distance(vec2f(p - a), vec2f(0.0), vec2f(b - a)) * unit);
+            continue;
         } else if (kind == PAD) {
             // A platform holds the ground inside it under its top.
             if (((entry & INSIDE) != 0u) != crossed) {
@@ -434,12 +439,16 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
             }
             crossed = false;
             shore = INF;
+            continue;
         } else if (kind == AREA) {
             let inside = ((entry & INSIDE) != 0u) != crossed;
             out.taken = out.taken || inside;
-            in_river_area = in_river_area || (inside && word(r + 5u) == 1u);
+            if (word(r + 5u) == 1u) {
+                river_d = min(river_d, select(shore, -shore, inside));
+            }
             crossed = false;
             shore = INF;
+            continue;
         } else if (kind == LAKE || kind == SEA) {
             // bins.ts lists the sea's coast only where its bed slopes: farther off, `shore` may exceed the
             // distance to the coast, and the bed is at its depth either way.
@@ -472,32 +481,37 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
             }
             crossed = false;
             shore = INF;
-        } else if (kind == RIVER) {
+            continue;
+        }
+        let own = real(r + 8u);
+        let rule = stamp_rules.profiles[(word(r + 5u) >> 16u) & 0xffu];
+        let g = along(r, p, unit);
+        let shows = road_shows(own, rule, level);
+        if (kind == RIVER || kind == STREAM) {
             // A river holds its level over its width as a road holds its height, with banks for cones.
             // In a lake the lake's bed holds: its river line runs on through it. In a river's area a level holds
             // over the whole area, whose water lies on the ground: a level over the line's width alone would leave
             // banks inside the area, whose tops show through its water. The level blends the segments' levels by a
             // weight that falls smoothly to 0 at the reach, so where lines of other levels share the area no ridge
-            // stands between them. The cell lists its outlines before its lines, so in_lake and in_river_area are
+            // stands between them. The cell lists its outlines before its lines, so in_lake and river_d are
             // final here.
-            let h = real(r + 8u);
-            let rule = stamp_rules.profiles[(word(r + 5u) >> 16u) & 0xffu];
-            let g = along(r, p, unit);
-            if (g.lateral >= INF || in_lake || !road_shows(h, rule, level)) {
+            if (g.lateral >= INF || in_lake || (kind == RIVER && !shows)) {
                 continue;
             }
-            if (in_river_area) {
+            if (river_d < RIVER_BANK_M) {
                 let w = max(0.0, 1.0 - g.lateral / reach_limit(texel)) / (g.lateral + 1.0);
                 area_river += w * w * vec3f(1.0, g.z, rule.tol);
+            }
+            if (river_d <= 0.0 || kind == STREAM) {
                 continue;
             }
-            let x = g.lateral - h;
+            let x = g.lateral - own;
             if (g.core && x <= 0.0) {
                 lo[WATER] = max(lo[WATER], g.z - rule.tol);
                 hi[WATER] = min(hi[WATER], g.z + rule.tol);
                 water_in = max(water_in, g.z);
             }
-            let reach = cone_reach(h, rule, texel);
+            let reach = cone_reach(own, rule, texel);
             if (g.cone && max(x, 0.0) < reach) {
                 lo[BANKS] = max(lo[BANKS], g.z - (rule.tol + widen(max(x, 0.0), reach, rule.fill)));
                 hi[BANKS] = min(hi[BANKS], g.z + (rule.tol + widen(max(x, 0.0), reach, rule.cut)));
@@ -512,16 +526,13 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
                 line_near = false;
                 line_held = false;
             }
-            let rule = stamp_rules.profiles[(word(r + 5u) >> 16u) & 0xffu];
-            let g = along(r, p, unit);
             // The line's own half-width gates it on every segment alike. Beside the line's index, the 2 cm steps
             // that its edge lies out at the segment's start and end taper it to a partner's at a joint.
-            let own = real(r + 8u);
             let taper = bitcast<i32>(word(r + 13u));
             let h = own + mix(f32((taper << 8u) >> 24u), f32(taper >> 24u), clamp(g.da / max(g.da + g.db, 1e-6), 0.0, 1.0)) * 0.02;
             // A bridge past its abutments holds the ground under its deck.
             let bridge = kind == BRIDGE;
-            if (bridge && g.lateral < INF && road_shows(own, rule, level)
+            if (bridge && g.lateral < INF && shows
                 && min(real(r + 14u) + g.da, real(r + 15u) + g.db) >= ABUTMENT_CELLS * MESH_TEXELS * texel) {
                 let x = max(0.0, g.lateral - h - TROUGH_M);
                 let reach = min(TROUGH_REACH_M, reach_limit(texel) - h - TROUGH_M);
@@ -540,7 +551,7 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
                 continue;
             }
             // A tunnel past its portals holds the ground over its bore.
-            if (kind == TUNNEL && g.lateral < INF && road_shows(own, rule, level)
+            if (kind == TUNNEL && g.lateral < INF && shows
                 && min(real(r + 14u) + g.da, real(r + 15u) + g.db) >= PORTAL_CELLS * MESH_TEXELS * texel) {
                 let x = max(0.0, g.lateral - h - BORE_WALL_M);
                 let reach = min(COVER_REACH_M, reach_limit(texel) - h - BORE_WALL_M);
@@ -549,14 +560,14 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
             }
             // A town road's sidewalk lies at the height of its edge: its core reaches past it.
             let walk = select(0.0, rule.walk, (word(r + 5u) & select(LEFT_WALK, RIGHT_WALK, g.side > 0.0)) != 0u);
-            if (road_shows(own, rule, level) && (g.beside <= h + walk || (g.core && g.lateral <= h + walk))) {
+            if (shows && (g.beside <= h + walk || (g.core && g.lateral <= h + walk))) {
                 line_near = true;
                 line_held = line_held || (g.core && g.lateral <= h + walk);
             }
             if (g.lateral >= INF) {
                 continue;
             }
-            if (road_shows(own, rule, level)) {
+            if (shows) {
                 let tol = rule.tol;
                 let core_half = h + walk;
                 if (g.core && g.lateral <= core_half) {
@@ -587,9 +598,15 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
     if (area_river.x > 0.0) {
         let z = area_river.y / area_river.x;
         let tol = area_river.z / area_river.x;
-        lo[WATER] = max(lo[WATER], z - tol);
-        hi[WATER] = min(hi[WATER], z + tol);
-        water_in = max(water_in, z);
+        if (river_d <= 0.0) {
+            // A submerged bed gives the triangles across the bank room to cross the waterline.
+            let bed = z + select(0.0, max(-0.6, SHORE_SLOPE * river_d), level >= 16u);
+            lo[WATER] = max(lo[WATER], bed - tol);
+            hi[WATER] = min(hi[WATER], bed + tol);
+            water_in = max(water_in, z);
+        } else if (level >= 16u) {
+            hi[BANKS] = min(hi[BANKS], z + widen(river_d, RIVER_BANK_M, SHORE_SLOPE));
+        }
     }
     out.conflict = out.conflict || (line_near && !line_held);
     out.water = water_in;
