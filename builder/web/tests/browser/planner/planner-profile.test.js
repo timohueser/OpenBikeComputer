@@ -94,7 +94,7 @@ test('the planner profile: a drag selects a part that is the search area, a pres
   const part = profile.locator('.title .part');
   await plot.hover();
   await expect(plot).toHaveCSS('cursor', 'crosshair');
-  await expect(profile.locator('.readout')).toContainText('Drag to search');
+  await expect(profile.locator('.readout')).toContainText('Drag to select');
   await drag(page, plot, 0.4, 0.6);
   // The ends of the stretch go out to a tenth of a km.
   await expect(part).toContainText(/^km\s6\.0 to km\s9\.2 · 3\.2\skm · \d+\sm up/);
@@ -106,12 +106,18 @@ test('the planner profile: a drag selects a part that is the search area, a pres
   const searchView = page.getByRole('button', { name: 'Search this map view' });
   await page.waitForTimeout(500);
   await expect(searchView).toHaveCount(0);
+  await profile.getByRole('button', { name: 'Zoom to selection' }).click();
+  await expect(profile.locator('.ticks span').first()).toHaveText('6.0 km');
+  await expect(profile.locator('.ticks span').last()).toHaveText('9.2 km');
+  await expect(page.locator('[data-slot="where"] b')).toHaveText('6–9.2 km');
+  await profile.getByRole('button', { name: 'Reset zoom' }).click();
+  await expect(profile.locator('.ticks span').first()).toHaveText('0 km');
   await part.getByRole('button', { name: 'Clear' }).click();
   await expect(part).toHaveCount(0);
 
   await plot.hover();
   await expect(profile.locator('.readout')).toBeVisible();
-  await expect(profile.locator('.readout')).not.toContainText('Drag to search');
+  await expect(profile.locator('.readout')).not.toContainText('Drag to select');
 
   // A move of the map by the rider offers the search of the new view.
   const map = await page.locator('.maplibregl-canvas').boundingBox();

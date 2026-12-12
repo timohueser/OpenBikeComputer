@@ -68,11 +68,11 @@ export function formatHours(seconds: number): string {
     return minutes >= 6000 ? `${number(minutes / 60, 0)}h` : formatMinutes(minutes);
 }
 
-/** "7 %", "−4 %": a grade in whole percent. */
-export function formatPercent(percent: number): string {
+/** Grades normally use whole percentages. Climbs show tenths for comparison. */
+export function formatPercent(percent: number, digits: 0 | 1 = 0): string {
     if (!Number.isFinite(percent)) return NONE;
-    const rounded = Math.round(percent) + 0;
-    return `${rounded < 0 ? '−' : ''}${Math.abs(rounded)} %`;
+    const rounded = Math.round(percent * 10 ** digits) / 10 ** digits;
+    return `${rounded < 0 ? '−' : ''}${number(Math.abs(rounded), digits)} %`;
 }
 
 /** "19.0 km/h", "11.8 mph". */

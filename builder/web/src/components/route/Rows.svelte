@@ -16,17 +16,19 @@
     import { phoneLink, phoneNumbers, websiteLabel, websiteLink } from '../../lib/planner/contact-links';
     import { orderedRoutePoints, planView, type Place, type RoutePoint, type Trip } from '../../lib/planner/editor';
     import { cumulative, nearestProgress, routeSlice } from '../../lib/planner/geo';
+    import { profileZoom } from '../../lib/planner/profile-zoom.svelte';
     import { profileGrades } from '../../lib/planner/grade-data';
     import { config } from '../../lib/planner/map-data';
     import { corridorPlaces, type RoutePlace } from '../../lib/planner/place-index';
     import { categoryIds, placeCategories, type PlaceCategory } from '../../lib/planner/poi-kinds';
-    import { formatPart, profileAscent, profileHeightAt, profileSamples, sampleIndex } from '../../lib/planner/profile-data';
-    import type { Pin, RouteFacts } from '../../lib/planner/route-facts';
+    import { formatPart, profileAscent, profileDigits, profileHeightAt, profileSamples, sampleIndex } from '../../lib/planner/profile-data';
+    import { selectedClimb, STEEPEST_KM, type Pin, type RouteFacts } from '../../lib/planner/route-facts';
     import type { RoutingLine, Surface } from '../../lib/planner/routing';
     import { kindLabel } from '../../lib/planner/search/presentation';
     import { placeDetails, type SearchPlace } from '../../lib/planner/search/types';
     import { surfaceBarColors, surfaceRuns, surfaceShares, surfaceWindow } from '../../lib/planner/surface-data';
-    import { formatDistance, formatHeight, formatPercent } from '../../lib/settings/format';
+    import { settings } from '../../lib/settings/settings.svelte';
+    import { distanceIn, formatDistance, formatHeight, formatPercent } from '../../lib/settings/format';
 
     /** The rows of the Route page in one frame: the waypoints, the heights, the surface and the places along the route
      * or one day of it, on one axis. Shares are 0 to 1 of the route. Without the calculated line, the rows that the
@@ -82,7 +84,10 @@
     const grades = $derived(profileGrades(samples, cumulative(profile.coordinates).at(-1) ?? 0));
     const totalM = $derived(line ? planView(trip, line).total * 1000 : summary.lengthM);
     const days = $derived(facts?.days ?? []);
-    const shown = $derived(days.find(item => String(item.number) === day) ?? { from: 0, to: 1 });
+    const chosenDay = $derived(days.find(item => String(item.number) === day));
+    const range = $derived(chosenDay ?? { from: 0, to: 1 });
+    const zoom = profileZoom(() => range, () => part, () => profile);
+    const shown = $derived(zoom.shown);
     const span = $derived(Math.max(1e-6, shown.to - shown.from));
     const x = (share: number) => (share - shown.from) / span;
     const inside = (share: number) => share >= shown.from && share <= shown.to;
@@ -95,20 +100,26 @@
     const tooLong = $derived(span * totalM / 1000 > PLACES_KM);
 
     // The start, the end, the nights, then the distances.
+    const digits = $derived(zoom.active ? profileDigits(span * totalM) : 0);
+    const distanceAt = (at: number) => digits ? `${distanceIn(at * totalM).toFixed(digits)}\u00a0${settings.units}` : formatDistance(at * totalM);
     const ticks = $derived.by(() => {
         const nightName = (share: number) => pins.find(pin => !pin.number && Math.abs(pin.share - share) < 1e-6)?.label || 'Night';
         return fitTicks([
-            { at: 0, label: shown.from ? nightName(shown.from) : orderedRoutePoints(trip)[0]?.label ?? '' },
-            { at: 1, label: formatDistance(shown.to * totalM) },
+            { at: 0, label: zoom.active ? distanceAt(shown.from) : shown.from ? nightName(shown.from) : orderedRoutePoints(trip)[0]?.label ?? '' },
+            { at: 1, label: distanceAt(shown.to) },
             ...nights.filter(share => share > shown.from && share < shown.to).map(share => ({ at: x(share), label: nightName(share) })),
-            ...distanceTicks(shown.from * totalM, shown.to * totalM, width),
+            ...distanceTicks(shown.from * totalM, shown.to * totalM, width, zoom.active),
         ], width);
     });
 
-    const climbs = $derived(facts?.climbs.map(climb => ({
-        from: climb.from * 1000 / totalM, to: climb.to * 1000 / totalM,
-        text: `${formatDistance((climb.to - climb.from) * 1000)} · ${formatPercent(climb.gradient)}`, short: formatPercent(climb.gradient),
-    })) ?? []);
+    const listedClimbs = $derived((chosenDay ?? facts)?.climbs ?? []);
+    const climbs = $derived(listedClimbs.map(climb => ({
+        from: climb.stretch[0], to: climb.stretch[1],
+        text: `+${formatHeight(climb.ascent)} · ${formatPercent(climb.gradient, 1)}`, short: formatPercent(climb.gradient, 1),
+    })));
+    const chosenClimb = $derived(selectedClimb(facts, part));
+    $effect.pre(() => { if (chosenClimb) zoom.focus(chosenClimb.stretch); });
+    const peak = $derived(chosenClimb?.steepest);
     const shownPart = $derived.by((): [number, number] | null => {
         if (!part || part[1] <= shown.from || part[0] >= shown.to) return null;
         return [Math.max(0, x(part[0])), Math.min(1, x(part[1]))];
@@ -116,18 +127,20 @@
     // While the rows show a selected part, a click only clears it: no climb is under the pointer, to select or to light.
     // A part outside the shown day does not count, because the rows do not show it.
     const climbAt = (share: number) => shownPart ? -1 : climbs.findIndex(climb => share >= climb.from && share <= climb.to);
-    const same = (a: [number, number] | null, b: { from: number; to: number }) => !!a && Math.abs(a[0] - b.from) < 1e-9 && Math.abs(a[1] - b.to) < 1e-9;
-    const chosenClimb = $derived(climbs.findIndex(climb => same(part, climb)));
-    const hoveredClimb = $derived(onProfile === undefined ? -1 : climbAt(shown.from + onProfile * span));
-    const litClimb = $derived(climbs.findIndex(climb => same(hover, climb)));
-    const lit = $derived(litClimb >= 0 ? litClimb : chosenClimb >= 0 ? chosenClimb : undefined);
+    let label = $state<number>();
+    const hoveredClimb = $derived(shownPart ? -1 : label ?? (onProfile === undefined ? -1 : climbAt(shown.from + onProfile * span)));
+    const lit = $derived.by(() => {
+        const climb = selectedClimb(facts, hover);
+        return climb ? listedClimbs.indexOf(climb) : -1;
+    });
     const partId = $props.id();
     // A climb gives its own length and gain, as the left card does; a profile with no heights gives no gain.
     const partText = $derived.by(() => {
         if (!part) return '';
-        const climb = chosenClimb >= 0 ? facts?.climbs[chosenClimb] : undefined;
+        const climb = chosenClimb;
         const gain = climb ? climb.ascent : samples.some(sample => sample.height !== null) ? profileAscent(part[0], part[1], profile) : null;
-        return formatPart(part[0] * totalM, part[1] * totalM, gain, climb ? (climb.to - climb.from) * 1000 : undefined);
+        const text = formatPart(part[0] * totalM, part[1] * totalM, gain, climb ? (climb.to - climb.from) * 1000 : undefined);
+        return climb ? `${text} · ${formatPercent(climb.gradient, 1)} avg` : text;
     });
     const elevationHeight = $derived(innerWidth >= WIDE_PX && innerHeight >= TALL_PX ? ELEVATION_PX : 96);
 
@@ -135,7 +148,7 @@
         if (mark === undefined) return '';
         const height = profileHeightAt(mark, samples);
         const grade = grades[Math.max(0, sampleIndex(samples, mark) - 1)] ?? null;
-        return [formatDistance(mark * totalM), height === null ? '' : formatHeight(height), grade === null ? '' : formatPercent(grade)].filter(Boolean).join(' · ');
+        return [distanceAt(mark), height === null ? '' : formatHeight(height), grade === null ? '' : formatPercent(grade)].filter(Boolean).join(' · ');
     });
 
     /** The places of the chosen category, joined where their icons with the count would touch. */
@@ -151,8 +164,8 @@
         return joined;
     });
 
-    $effect(() => { hover = hoveredClimb >= 0 ? [climbs[hoveredClimb].from, climbs[hoveredClimb].to] : null; });
-    $effect(() => { onday(day === 'all' ? null : [shown.from, shown.to]); });
+    $effect(() => { hover = listedClimbs[hoveredClimb]?.stretch ?? null; });
+    $effect(() => { onday(day === 'all' ? null : [range.from, range.to]); });
     // `listed` points into `groups`: new groups, after a resize or another day, close it.
     $effect(() => { void groups; listed = undefined; });
 
@@ -197,7 +210,12 @@
      * and each click while the rows show a part, clears the part. */
     function click(at: number, row?: number | null) {
         const index = row === ELEVATION_ROW || row === null ? climbAt(shown.from + at * span) : -1;
-        onpart(index >= 0 ? [climbs[index].from, climbs[index].to] : null);
+        select(index);
+    }
+
+    function select(index: number) {
+        label = undefined;
+        onpart(listedClimbs[index]?.stretch ?? null);
     }
 
     function point(at: number | null, row?: number | null) {
@@ -263,7 +281,7 @@
         {#if pin.number}
             <!-- A link in the panel takes the focus: the panel closes only when the focus leaves the pin and its panel. -->
             <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <span class="pin" style:left={`${x(pin.share) * 100}%`}
+            <span class="pin" style:left={`clamp(12px, ${x(pin.share) * 100}%, 100% - 12px)`}
                 onpointerenter={event => { if (event.pointerType === 'mouse') show(event.currentTarget, pin.number); }}
                 onpointerleave={event => { if (event.pointerType === 'mouse' && !event.currentTarget.contains(document.activeElement)) open = undefined; }}
                 onfocusout={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) open = undefined; }}
@@ -282,14 +300,30 @@
     {/each}
 {/snippet}
 
+{#snippet steepest(showLabel: boolean)}
+    {#if peak}
+        {@const a = Math.max(0, x(peak.stretch[0]))}
+        {@const b = Math.min(1, x(peak.stretch[1]))}
+        <span class="steepest" style:left={`${a * 100}%`} style:width={`${(b - a) * 100}%`}></span>
+        {#if showLabel}
+            <span class="peak" style:left={`${(a + b) * 50}%`} style:transform={`translateX(-${(a + b) * 50}%)`}>
+                Steepest {formatDistance(STEEPEST_KM * 1000)} · {formatPercent(peak.gradient, 1)}
+            </span>
+        {/if}
+    {/if}
+{/snippet}
+
 {#snippet elevation()}
-    <ElevationRow line={profile} from={shown.from} to={shown.to} {climbs} {lit} {part} lines={nights} />
+    <ElevationRow line={profile} from={shown.from} to={shown.to} climbs={chosenClimb ? [] : climbs} {lit} {part}
+        lines={nights} bind:label onclimb={select} />
+    {@render steepest(true)}
 {/snippet}
 
 {#snippet surface()}
     <div class="surface">
     <div class="bar">
         {#each runs as run, i (i)}<span class:dim={litSurface && run.surface !== litSurface} style:left={`${x(run.from) * 100}%`} style:width={`${(run.to - run.from) / span * 100}%`} style:background={surfaceBarColors[run.surface]}></span>{/each}
+        {@render steepest(false)}
     </div>
     {#if line}<SurfaceLegend shares={surfaceShares(runs)} bind:lit={litSurface} />{:else}<div class="legend-space"></div>{/if}
     </div>
@@ -347,10 +381,12 @@
         ...categoryIds.map(id => ({ label: placeCategories[id].label, checked: category === id, run: () => { category = id; listed = undefined; } })),
         ...category ? [{ label: 'Hide places', rule: true, run: () => { category = ''; listed = undefined; } }] : [],
     ]} />
-    {#if part && partText}<SelectedPart id={partId} text={partText} onclear={() => onpart(null)} />{/if}
+    {#if part && partText}
+        <SelectedPart zoom={chosenClimb ? undefined : zoom} clear={chosenClimb ? 'Reset zoom' : 'Clear'} id={partId} text={partText} onclear={() => onpart(null)} />
+    {/if}
 {/snippet}
 
-<div class="rows">
+<div class="rows" class:focused={!!peak}>
     <Lanes label="Profile" {ticks} ticksAfter={ELEVATION_ROW + 1} {header} pointer={mark !== undefined && inside(mark) ? x(mark) : undefined}
         chip={pointer} onpointer={point} part={shownPart} onclick={click} describedby={part && partText ? partId : undefined}
         onpart={next => onpart(next && [shown.from + next[0] * span, shown.from + next[1] * span])}
@@ -439,6 +475,32 @@
     .contacts a {
         color: var(--forest);
         overflow-wrap: anywhere;
+    }
+    .focused :global(.selection) {
+        background: none;
+    }
+    .focused :global(.elevation) {
+        top: 18px;
+        height: calc(100% - 18px);
+    }
+    .steepest, .peak {
+        position: absolute;
+        top: 0;
+        pointer-events: none;
+    }
+    .steepest {
+        bottom: 0;
+        border-inline: 1px solid var(--ink);
+        background: color-mix(in srgb, var(--amber) 22%, transparent);
+    }
+    .peak {
+        z-index: 3;
+        padding: 1px 5px;
+        border-radius: 3px;
+        background: var(--amber);
+        color: var(--on-amber);
+        font: 600 12px/16px var(--sans);
+        white-space: nowrap;
     }
     .surface {
         padding: 8px 0;

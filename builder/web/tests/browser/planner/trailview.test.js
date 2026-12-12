@@ -43,7 +43,10 @@ test('Esc stops a drag of the binoculars, a drop on the map opens TrailView, and
   await expect(view).toBeVisible();
   await expect(view.getByRole('alert')).toHaveText('TrailView cannot use the graphics card of this device.');
   await expect(view.getByText('Terrain test data')).toBeHidden();
-  await view.getByRole('button', { name: 'Credits' }).hover();
+  const credits = view.getByRole('button', { name: 'Credits' });
+  await credits.hover();
+  await expect(view.getByText('Terrain test data')).toBeHidden();
+  await credits.click();
   await expect(view.getByText('Terrain test data')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(view).toHaveCount(0);

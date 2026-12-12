@@ -3,7 +3,7 @@
     import * as maplibregl from "maplibre-gl";
     import type { GeoJSONSource } from "maplibre-gl";
     import type { Feature, FeatureCollection, LineString, Polygon } from "geojson";
-    import { ClosedAttribution, styleConfig, terrain, useMapProtocols } from "../../lib/planner/map-setup";
+    import { ClosedAttribution, markerIcon, styleConfig, terrain, useMapProtocols } from "../../lib/planner/map-setup";
     import { config } from "../../lib/planner/map-data";
     import { regionPlace } from "../../lib/planner/config";
     import { terrainRetry } from "../../lib/planner/map-terrain";
@@ -23,9 +23,7 @@
     import { syncWays, type WayLayer } from "../../lib/planner/way-layers";
     import { nightView } from "../../lib/planner/view-change";
     import { mapCallout, type MapCallout } from "../../lib/planner/map-callout";
-    import { dayGroups } from "../../lib/planner/day-groups";
     import { dayLook, pinLook, type Week } from "../../lib/planner/week";
-    import { ICON_PATHS } from "../../lib/ui/Icon.svelte";
     import { speed, still, travel } from "../../lib/ui/motion";
     import { drawnStretch, lineFrom, lineTo } from "../../lib/planner/line-draw";
     import MapOverlayDetails from './MapOverlayDetails.svelte';
@@ -142,7 +140,7 @@
     let errorDetail = $state("");
     type Pin = { marker: maplibregl.Marker; button: HTMLButtonElement; key: string; point: MapPoint; draggable: boolean; title: string };
     const pins = new Map<string, Pin>();
-    let settledZoom = $state(0);
+    let overview = $state(false);
     let madePins = $state.raw<Pin[]>([]);
     let draggingPin = $state(false);
     let calloutPopup: MapCallout | undefined;
@@ -616,10 +614,8 @@
             overlayLayer = new RouteOverlays(map, config.overlays, (message, retry = false) => { overlayStatus = message; overlayRetry = retry; }, hint => routeHint = hint);
             growBounds();
             fitInitialRoute();
-            // A control at the bottom goes first in its corner: the scale bar stands left of the key of the credits.
-            map.addControl(new ClosedAttribution(), "bottom-left");
+            map.addControl(new ClosedAttribution(), "bottom-right");
             map.addControl(new maplibregl.ScaleControl({ maxWidth: 90, unit: "metric" }), "bottom-left");
-            container.querySelector(".maplibregl-ctrl-attrib-button")?.append(markerIcon(ICON_PATHS.info));
             map.dragRotate.disable();
             map.touchZoomRotate.disableRotation();
             map.on("style.load", () => { ready = true; installTowns(); installRoute(); syncTerrainAndOverlays(); syncDataLayer(); });
@@ -686,10 +682,14 @@
             });
             map.on("movestart", (event) => { onMoveStart?.(); if (event.originalEvent) { wholeRoute = false; onRiderMove?.(); } overOverlay = false; overlayLayer?.hover(); });
             map.on("moveend", reportView);
-            map.on("zoomend", () => settledZoom = map!.getZoom());
             map.on("zoom", drawTowns);
-            map.on("zoom", () => onZoom?.(map!.getZoom()));
-            onZoom?.(map.getZoom());
+            const reportZoom = () => {
+                const level = map!.getZoom();
+                overview = level < 9;
+                onZoom?.(level);
+            };
+            map.on("zoom", reportZoom);
+            reportZoom();
             map.on("moveend", drawTowns);
             map.on("idle", () => loading = false);
             map.on("dataloading", () => loading = true);
@@ -860,21 +860,6 @@
         if (map) map.getCanvas().style.cursor = dragging || draggingPin ? "grabbing" : drawing || picking ? "crosshair" : hover || overOverlay || overStop ? "pointer" : "grab";
     });
 
-    function markerIcon(path: string) {
-        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-        svg.setAttribute("viewBox", "0 0 24 24");
-        svg.setAttribute("draggable", "false");
-        svg.setAttribute("aria-hidden", "true");
-        svg.setAttribute("fill", "none");
-        svg.setAttribute("stroke", "currentColor");
-        svg.setAttribute("stroke-width", "1.7");
-        svg.setAttribute("stroke-linecap", "round");
-        svg.setAttribute("stroke-linejoin", "round");
-        const element = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        element.setAttribute("d", path);
-        svg.append(element);
-        return svg;
-    }
 
     const visitIcon = "M6 21V3m0 1c4-3 8 3 12 0v9c-4 3-8-3-12 0";
     // The start plays and the finish waves a chequered flag, as in the iPhone planner. A loop has only its start.
@@ -891,8 +876,11 @@
 
     // The route points have pins only while the route shows.
     const pinPoints = $derived(points.filter((point) => showRoute || point.kind === "place" || point.kind === "marker"));
+    const multiDay = $derived(points.some(point => point.night !== undefined));
+    const lookOf = (point: MapPoint) => point.id === selectedId || point.night === activeNight
+        ? "shown" : pinLook(week, point, overview && multiDay);
     // A place that a shown pin stands for, such as a visit, has no mark, so no group counts it.
-    const pinnedPlaces = $derived(pinPoints.filter(point => point.id === selectedId || pinLook(week, point) !== "hidden")
+    const pinnedPlaces = $derived(pinPoints.filter(point => lookOf(point) !== "hidden")
         .flatMap(point => point.placeId ?? (point.kind === "place" ? [point.id] : [])));
 
     $effect(() => {
@@ -972,52 +960,9 @@
         madePins = [...pins.values()];
     });
     $effect(() => {
-        const view = map;
-        if (!view || draggingPin || onPick) return;
-        void settledZoom;
-        const groups = dayGroups(madePins.map(pin => pin.point), at => view.project(at), week, selectedId, activeNight);
-        const markers = groups.map(({ x, y, members, label, nights, offset }) => {
-            const buttons = members.map(p => pins.get(p.id)!.button);
-            for (const button of buttons) button.classList.add("grouped");
-            const key = document.createElement("button");
-            key.type = "button";
-            key.className = "planner-day-group";
-            key.textContent = label;
-            key.title = `Show day ends ${nights.join(", ")}`;
-            key.setAttribute("aria-label", key.title);
-            const holder = document.createElement("div");
-            holder.append(key);
-            const marker = new maplibregl.Marker({ element: holder, offset: [0, offset] }).setLngLat(view.unproject([x, y])).addTo(view);
-            key.onclick = event => {
-                event.stopPropagation();
-                const region = members.map(p => p.coordinate);
-                if (view.getZoom() < view.getMaxZoom() - .1
-                    && region.some(([lng, lat]) => lng !== region[0][0] || lat !== region[0][1])) {
-                    wholeRoute = false;
-                    fitBounds(region, view.getMaxZoom(), motionDuration(), true, 28);
-                } else {
-                    // Coincident nights cannot be separated by zooming.
-                    const choices = members.map(point => {
-                        const choice = document.createElement("button");
-                        choice.type = "button";
-                        choice.className = "planner-day-group";
-                        choice.textContent = String(point.night);
-                        choice.setAttribute("aria-label", `Day ${point.night}: ${point.label}`);
-                        choice.onclick = event => { event.stopPropagation(); onPointSelect?.(point.id); };
-                        return choice;
-                    });
-                    holder.replaceChildren(...choices);
-                    choices[0].focus({ preventScroll: true });
-                }
-            };
-            return () => { marker.remove(); for (const button of buttons) button.classList.remove("grouped"); };
-        });
-        return () => markers.forEach(remove => remove());
-    });
-    $effect(() => {
         for (const { point, marker, button, draggable, title } of madePins) {
             // The selected pin stays shown, so its callout never points at a hidden pin.
-            const { id } = point, look = id === selectedId ? "shown" : pinLook(week, point);
+            const { id } = point, look = lookOf(point);
             button.classList.toggle("selected", id === selectedId);
             button.classList.toggle('highlighted', id === hoveredId || (!!point.stop && point.stop === litStop));
             // A selected place of the highlighted kind stays amber, as its mark was.
@@ -1126,12 +1071,7 @@
     /* Outside the week a night mark is a small dot, and a shaping point is hidden. */
     :global(.planner-map-pin.dot:is(.night, .dayend)) { width: 10px; height: 10px; border: 2px solid color-mix(in srgb, var(--ink-faint) 70%, var(--panel)); background: var(--panel); font-size: 0; cursor: pointer; }
     :global(.planner-map-pin.dot > *), :global(.planner-map-pin.dot)::after { display: none; }
-    :global(.planner-day-group) {
-        background: var(--panel); color: var(--ink); font: 700 12px var(--sans); cursor: pointer;
-        border: 1.5px solid var(--ink); border-radius: 14px; height: 26px; padding: 0 7px;
-    }
-    :global(.planner-day-group:hover) { background: var(--amber); color: var(--on-amber); }
-    :global(.planner-map-pin.grouped), :global(.planner-map-pin.off) { display: none; }
+    :global(.planner-map-pin.off) { display: none; }
     /* A lone place of a night is a small mark with its name in the style of a map label. */
     :global(.planner-map-pin.lone) { width: 18px; height: 18px; border: 1px solid var(--ink); }
     :global(.planner-map-pin.lone svg) { width: 11px; height: 11px; }
@@ -1161,18 +1101,7 @@
     .route-hint span { color: var(--ink-soft); font-weight: 400; }
     :global(.planner-hover-dot) { width: 12px; height: 12px; border: 3px solid var(--panel); border-radius: 50%; background: var(--ink); pointer-events: none; }
     :global(.planner-insert-dot) { width: 14px; height: 14px; border: 2.5px solid var(--route); border-radius: 50%; background: var(--panel); pointer-events: none; }
-    /* The scale bar and the key of the credits, side by side at the bottom left. */
-    .map-frame :global(.maplibregl-ctrl-bottom-left) { display: flex; align-items: center; gap: 14px; left: 14px; bottom: 10px; }
-    .map-frame :global(.maplibregl-ctrl-bottom-left .maplibregl-ctrl) { float: none; margin: 0; }
+    .map-frame :global(.maplibregl-ctrl-bottom-left) { left: 14px; bottom: 16px; }
+    .map-frame :global(.maplibregl-ctrl-bottom-left .maplibregl-ctrl) { margin: 0; }
     .map-frame :global(.maplibregl-ctrl-scale) { padding: 0 6px 3px; border: 2px solid var(--ink); border-top: 0; background: none; color: var(--ink); font: 700 13px/1.1 var(--mono); text-shadow: 0 0 3px var(--panel), 0 0 3px var(--panel); }
-    .map-frame :global(.maplibregl-ctrl-attrib.maplibregl-compact) { position: relative; width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 50%; background: none; color: var(--ink-soft); }
-    .map-frame :global(.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button) { position: static; display: grid; place-items: center; box-sizing: border-box; width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 50%; background: var(--key); color: var(--ink); transition: background-color var(--tint) var(--arrive); }
-    .map-frame :global(.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button:hover) { background: var(--key-over); }
-    .map-frame :global(.maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button) { background: var(--sunken); }
-    .map-frame :global(.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button:focus) { box-shadow: none; }
-    .map-frame :global(.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
-    .map-frame :global(.maplibregl-ctrl-attrib-button svg) { width: 16px; height: 16px; }
-    /* Open, the credits are a note beside their key. */
-    .map-frame :global(.maplibregl-ctrl-attrib-inner) { position: absolute; left: 36px; bottom: 0; box-sizing: border-box; width: max-content; max-width: min(420px, calc(100vw - 210px)); max-height: calc(var(--map-height, 100vh) - 80px); overflow: auto; padding: 5px 10px; border: 1.5px solid var(--ink); border-radius: var(--radius-frame); background: var(--panel); font: 12px/1.4 var(--sans); }
-    .map-frame :global(.maplibregl-ctrl-attrib a) { color: var(--ink-soft); text-decoration: underline; text-underline-offset: 2px; }
 </style>

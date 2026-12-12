@@ -16,8 +16,9 @@ describe('route notes', () => {
             { kind: 'gap', label: 'Ends 590 m before your point', km: 113.9, coordinates: [[[8, 47], [8, 47.005]]] },
             { kind: 'access', label: 'May be closed Oct–May', km: 104.62, end: 118.31, length: 9.4, coordinates: [[[9, 46], [9.01, 46]], [[9.03, 46], [9.04, 46]]] },
         ];
+        let preview: RouteNote | undefined;
         let shown = $state.raw<RouteNote>();
-        notes = mount(RouteNotes, { target: document.body, props: { notes: list, get shown() { return shown; }, onShow: (note: RouteNote) => shown = note } });
+        notes = mount(RouteNotes, { target: document.body, props: { notes: list, onPreview: (item?: RouteNote) => preview = item, get shown() { return shown; }, onShow: (note: RouteNote) => shown = note } });
         flushSync();
         const toggle = document.querySelector<HTMLButtonElement>('[aria-expanded]')!;
         expect(toggle.textContent).toBe('2 access warnings · 1 route gap');
@@ -30,6 +31,10 @@ describe('route notes', () => {
         expect(entries.map(entry => entry.textContent)).toEqual(['Customers onlykm 41.2 · 339 m', 'Ends 590 m before your pointkm 113.9',
             'May be closed Oct–Maykm 104.6 – 118.3']);
         entries[0].click(); flushSync();
+        entries[2].dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
+        expect(preview).toBe(list[2]);
+        entries[2].dispatchEvent(new PointerEvent('pointerleave'));
+        expect(preview).toBeUndefined();
         expect(shown).toBe(list[0]);
         expect(entries.map(entry => entry.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false']);
         settings.units = 'mi';

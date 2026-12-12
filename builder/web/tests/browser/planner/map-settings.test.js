@@ -57,7 +57,7 @@ test('the map settings show their pictures, and the legend of a data layer stand
   expect(legendBox.x >= dateBox.x && legendBox.x + legendBox.width <= dateBox.x + dateBox.width).toBe(true);
 });
 
-test('the legends of the signed routes, the roads, the slope angle and the snow layer stand over the date bar, clear of the map controls and of the scale bar', async ({ page }) => {
+test('the route legend sits by the scale, with the date bar and other legends above', async ({ page }) => {
   const { popup, requested } = await settings(page);
   await popup.getByRole('button', { name: 'Slope angle', exact: true }).click();
   await popup.getByRole('button', { name: 'Snow', exact: true }).click();
@@ -82,10 +82,12 @@ test('the legends of the signed routes, the roads, the slope angle and the snow 
   await expect(roads.getByRole('list', { name: 'Steepness colours' }).getByRole('listitem')).toHaveCount(7);
   await expect.poll(ways).toBeGreaterThan(1);
 
-  const stack = [routes, roads, slope, snow, page.getByRole('group', { name: 'Layer date' })];
+  const stack = [roads, slope, snow, page.getByRole('group', { name: 'Layer date' }), routes];
   const [map, controls, scale, ...boxes] = await Promise.all([page.locator('.map-area'), page.getByLabel('Map controls'), page.locator('.maplibregl-ctrl-scale'), ...stack].map(part => part.boundingBox()));
   for (const box of boxes) expect(inside(box, map) && !overlap(box, controls) && !overlap(box, scale)).toBe(true);
-  // From the top: the signed routes, the roads, the slope angle, the conditions layer, its date bar.
+  const network = boxes.at(-1);
+  expect(network.x).toBeGreaterThan(scale.x + scale.width);
+  expect(network.y + network.height).toBeGreaterThan(scale.y);
   expect(boxes.slice(1).every((box, i) => boxes[i].y + boxes[i].height <= box.y)).toBe(true);
 });
 

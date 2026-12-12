@@ -13,12 +13,12 @@
     import type { RoutePlace } from '../../lib/planner/place-index';
     import { placeCategories } from '../../lib/planner/poi-kinds';
     import { basemapStyle, type Relief } from '../../lib/planner/map-style';
-    import { ClosedAttribution, styleConfig, terrain, useMapProtocols } from '../../lib/planner/map-setup';
+    import { styleConfig, terrain, useMapProtocols } from '../../lib/planner/map-setup';
     import { terrainRetry } from '../../lib/planner/map-terrain';
     import { appearance } from '../../lib/theme.svelte';
 
     /** A map that the rider can move, with the summary line of a route or a ride and the mark. A share is 0 to 1 along the line. */
-    let { summary, ride = false, mark, pins = [], photos = [], onphoto, onpoint, fitTo, lit,
+    let { summary, ride = false, mark, pins = [], photos = [], onphoto, onpoint, fitTo, lit, peak,
         routePlaces = [], litPlaces = $bindable([]), openPlaceId = $bindable(null), corner = [0, 0] }: {
         summary: Summary;
         /** The line is a ride, in `--ride`. */
@@ -35,6 +35,8 @@
         fitTo?: [number, number] | null;
         /** The stretch in the colour of the line; the rest of the line is paler. */
         lit?: [number, number] | null;
+        /** The steepest stretch of the selected climb. */
+        peak?: [number, number];
         /** Places that the map draws as dots. A lit place and the open place are discs; the open place has its popup. */
         routePlaces?: RoutePlace[];
         litPlaces?: string[];
@@ -96,15 +98,19 @@
         if (!map) return;
         const { panel, line, pale, disc } = colours();
         map.addSource('route', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates } } });
-        map.addSource('lit', { type: 'geojson', data: lineOf(lit) });
         map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' },
             paint: { 'line-color': panel, 'line-width': 7 } });
         map.addLayer({ id: 'route', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' },
             paint: { 'line-color': lit ? pale : line, 'line-width': 4 } });
-        map.addLayer({ id: 'lit-casing', type: 'line', source: 'lit', layout: { 'line-join': 'round', 'line-cap': 'round' },
-            paint: { 'line-color': panel, 'line-width': 8 } });
-        map.addLayer({ id: 'lit', type: 'line', source: 'lit', layout: { 'line-join': 'round', 'line-cap': 'round' },
-            paint: { 'line-color': line, 'line-width': 5 } });
+        const style = getComputedStyle(container);
+        for (const id of ['lit', 'peak']) {
+            const layout = { 'line-join': 'round', 'line-cap': 'round' } as const;
+            map.addSource(id, { type: 'geojson', data: lineOf(id === 'lit' ? lit : peak) });
+            map.addLayer({ id: id + '-casing', type: 'line', source: id, layout,
+                paint: { 'line-color': id === 'lit' ? panel : style.getPropertyValue('--on-amber').trim(), 'line-width': 8 } });
+            map.addLayer({ id, type: 'line', source: id, layout,
+                paint: { 'line-color': id === 'lit' ? line : style.getPropertyValue('--amber').trim(), 'line-width': 5 } });
+        }
         // Quiet at the zoom of a long day, readable at the zoom of a town.
         const quiet = ['interpolate', ['linear'], ['zoom'], 9, .6, 12, 1] as maplibregl.ExpressionSpecification;
         map.addSource('places', { type: 'geojson', data: placeData(routePlaces) });
@@ -156,7 +162,6 @@
             container, style: basemapStyle(shown = theme, styleConfig, relief), bounds: bounds(), fitBoundsOptions: { padding: 32 },
             attributionControl: false, maxPitch: 0, renderWorldCopies: false,
         });
-        created.addControl(new ClosedAttribution());
         created.dragRotate.disable();
         created.touchZoomRotate.disableRotation();
         created.on('style.load', addLine);
@@ -185,6 +190,10 @@
         source.setData(lineOf(stretch));
         const { line, pale } = colours();
         map.setPaintProperty('route', 'line-color', stretch ? pale : line);
+    });
+    $effect(() => {
+        const stretch = peak;
+        map?.getSource<maplibregl.GeoJSONSource>('peak')?.setData(lineOf(stretch));
     });
     $effect(() => {
         void fitTo?.[0]; void fitTo?.[1];
@@ -303,18 +312,6 @@
     }
     .route-map :global(.map-callout) {
         z-index: 3;
-    }
-    /* The credit in the letters and the colours of the page, as on the map of the planner. */
-    .route-map :global(.maplibregl-ctrl-attrib) {
-        background: var(--panel);
-        color: var(--ink-soft);
-        font: 11px/20px var(--sans);
-    }
-    .route-map :global(.maplibregl-ctrl-attrib a) {
-        color: inherit;
-    }
-    :global(:root[data-theme="dark"]) .route-map :global(.maplibregl-ctrl-attrib-button) {
-        filter: invert(1);
     }
     :global(.route-map-mark) {
         width: 14px;

@@ -19,7 +19,7 @@
     import { hasEndpoints, planTitle, planView } from '../lib/planner/editor';
     import { downloadPlan, isPlan, newPlan } from '../lib/planner/library';
     import type { RoutePlace } from '../lib/planner/place-index';
-    import { routeFacts, routePins } from '../lib/planner/route-facts';
+    import { routeFacts, routePins, selectedClimb } from '../lib/planner/route-facts';
     import { ridingProfiles } from '../lib/planner/riding-profiles';
     import { LegCache } from '../lib/planner/route-legs';
     import { calculateLine, routingKey, type RoutingLine } from '../lib/planner/routing';
@@ -162,7 +162,7 @@
     {/snippet}
     {#snippet left()}
         {#if plan}
-            <Facts {summary} trip={plan.trip} {line} {facts} {error} {changed} {part}
+            <Facts {summary} {day} trip={plan.trip} {line} {facts} {error} {changed} {part}
                 onpart={next => part = next} bind:hover />
         {:else}
             <Card>
@@ -173,7 +173,7 @@
     {/snippet}
     {#snippet picture()}
         {#if summary}<Picture {library} {id} {summary} {pins} mark={share} onpoint={next => share = next ?? undefined}
-            part={focus} lit={hover ?? focus} {routePlaces} bind:litPlaces bind:openPlaceId />{/if}
+            part={focus} lit={hover ?? focus} peak={selectedClimb(facts, part)?.steepest?.stretch} {routePlaces} bind:litPlaces bind:openPlaceId />{/if}
     {/snippet}
     {#if plan && summary}
         {#key id}<Rows {summary} trip={plan.trip} {line} failed={!!error} {facts} {pins} mark={share} onpoint={next => share = next ?? undefined}

@@ -7,7 +7,7 @@ import TrailViewWindow, { caught } from './TrailViewWindow.svelte';
 
 const engine = {
     view: defaultView([8.3, 47, 8.31, 47.01]), attribution: [] as string[],
-    showRoutes: vi.fn(), boldRoute: vi.fn(), routeAt: vi.fn(), destroy: vi.fn(),
+    showRoutes: vi.fn(), showPins: vi.fn(), showMarker: vi.fn(), boldRoute: vi.fn(), routeAt: vi.fn(), destroy: vi.fn(),
 };
 let pointer: Pointer = {};
 // Whether the view stays unsettled until the window closes or `settle` runs.
@@ -65,6 +65,26 @@ it('selects the route under a click, clears the selection with a click beside th
     document.querySelector('canvas')!.dispatchEvent(new Event('pointerleave'));
     flushSync();
     expect(engine.boldRoute).toHaveBeenLastCalledWith(1);
+});
+
+it('hides the line independently of its colour and restores the chosen colour', async () => {
+    const line: [number, number][] = [[8.3, 47], [8.31, 47.01]];
+    const colours = { day: ['#cc2a93'], grade: ['#e0662a'], surface: ['#5b8fd6'] };
+    const profile = [{ progress: 0, height: 400 }, { progress: 1, height: 500 }];
+    shown = mount(TrailViewWindow, { target: document.body, props: {
+        at: line[0], near: { route: line, metresPerPx: 1, overlay: { colours, profile, nights: [] } }, origin: [0, 0], onClose: () => {},
+    } });
+    const check = () => document.querySelector<HTMLInputElement>('input[type=checkbox]')!;
+    await vi.waitFor(() => expect(check()).toBeTruthy());
+    document.querySelectorAll<HTMLButtonElement>('[aria-label="Route colour"] [role=radio]')[1].click();
+    flushSync();
+    expect(engine.showRoutes).toHaveBeenLastCalledWith([{ line, colours: colours.grade }]);
+    check().click();
+    flushSync();
+    expect(engine.showRoutes).toHaveBeenLastCalledWith([]);
+    check().click();
+    flushSync();
+    expect(engine.showRoutes).toHaveBeenLastCalledWith([{ line, colours: colours.grade }]);
 });
 
 it('names the direction of the view once it has settled', async () => {

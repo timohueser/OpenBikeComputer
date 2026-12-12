@@ -1,6 +1,7 @@
 /** The style config and the MapLibre worker and protocols that each map of the app needs. */
 import * as maplibregl from 'maplibre-gl';
 import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+import { ICON_PATHS } from '../ui/Icon.svelte';
 import { Protocol } from 'pmtiles';
 import { config } from './map-data';
 import { terrainSource } from './map-terrain';
@@ -16,8 +17,33 @@ export const creditsWith = (layers: string[]) =>
 /** The one terrain source of the app: each map with the relief shares its cache of terrain tiles. */
 export const terrain = terrainSource(config.terrain);
 
+export function markerIcon(path: string) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("draggable", "false");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.7");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    const element = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    element.setAttribute("d", path);
+    svg.append(element);
+    return svg;
+}
+
 /** MapLibre's compact credits control, which starts closed and opens only at its button. */
 export class ClosedAttribution extends maplibregl.AttributionControl {
+    override onAdd(map: maplibregl.Map) {
+        const control = super.onAdd(map);
+        this._compactButton.append(markerIcon(ICON_PATHS.info));
+        control.addEventListener('toggle', () => {
+            this._compactButton.replaceChildren(markerIcon(control.hasAttribute('open') ? ICON_PATHS.close : ICON_PATHS.info));
+        });
+        return control;
+    }
+
     constructor() {
         super({ compact: true });
         // MapLibre opens the control when its first text arrives, and closes it only on a drag. This wraps

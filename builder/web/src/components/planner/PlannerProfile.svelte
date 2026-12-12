@@ -10,9 +10,10 @@
     import SelectedPart from '../../lib/ui/SelectedPart.svelte';
     import { gradeBand, gradeBands, gradeThresholds, profileGrades } from '../../lib/planner/grade-data';
     import { dayColor } from '../../lib/planner/day-colors';
-    import { formatPart, heightRange, profileAscent, profileHeightAt, profilePaths, profileSamples, sampleIndex, sampleSlice } from '../../lib/planner/profile-data';
+    import { formatPart, heightRange, profileAscent, profileDigits, profileHeightAt, profilePaths, profileSamples, sampleIndex, sampleSlice } from '../../lib/planner/profile-data';
     import type { RoutingLine, Surface as SurfaceKind } from '../../lib/planner/routing';
     import type { Day } from '../../lib/planner/editor';
+    import { profileZoom } from '../../lib/planner/profile-zoom.svelte';
     import { axisLeft, axisProgress } from '../../lib/planner/profile-axis';
     import { wordsOf, type BikeType } from '../../lib/planner/riding-profiles';
     import { sleepIcon } from '../../lib/planner/search/presentation';
@@ -72,9 +73,15 @@
     const foldName = $derived(open ? 'Hide the profile' : 'Show the profile');
     const steps = `steps at ${gradeThresholds.slice(0, -1).join(', ')} and ${gradeThresholds.at(-1)} %`;
     const bodyHeight = $derived(height - HEAD_PX);
+    // The open day that the rider chose to see alone. Another day, and the same day when it opens again, show the trip.
+    let chosen = $state<string>();
+    $effect.pre(() => { if (focus?.label !== chosen) chosen = undefined; });
+    const alone = $derived(focus && chosen === focus.label ? focus : null);
+    const zoom = profileZoom(() => alone ?? week ?? { from: 0, to: 1 }, () => part, () => lineData);
+    const shown = $derived(zoom.shown);
     const samples = $derived(profileSamples(lineData));
     const known = $derived(samples.flatMap(s => s.height === null ? [] : [s.height]));
-    const { low, high } = $derived(heightRange(samples));
+    const { low, high } = $derived(heightRange(zoom.active ? sampleSlice(samples, shown.from, shown.to) : samples));
     const paths = $derived(profilePaths(samples, low, high));
     // A route of one day is that day, in the colour of the route on the map.
     const parts = $derived<ProfileDay[]>(days.length ? days : [{ number: 1, from: 0, to: 1, pinned: undefined }]);
@@ -101,17 +108,13 @@
         return () => observer.disconnect();
     });
 
-    // The open day that the rider chose to see alone. Another day, and the same day when it opens again, show the trip.
-    let chosen = $state<string>();
-    $effect.pre(() => { if (focus?.label !== chosen) chosen = undefined; });
-    const alone = $derived(focus && chosen === focus.label ? focus : null);
-    const shown = $derived(alone ?? week ?? { from: 0, to: 1 });
     const origin = $derived(alone?.from ?? 0);
     const quiet = (day: ProfileDay) => !!focus && day.number !== activeNight;
     const span = $derived(Math.max(1e-6, shown.to - shown.from));
     const shownDays = $derived(parts.flatMap((day, i) => day.to > shown.from && day.from < shown.to ? [{ day, paths: dayPaths[i] }] : []));
     // The pointer in the profile, else the pointer on the map while it is in the shown stretch.
-    const hover = $derived(pointer ?? (marker !== null && marker >= shown.from && marker <= shown.to ? marker : null));
+    const at = $derived(pointer ?? marker);
+    const hover = $derived(at !== null && at >= shown.from && at <= shown.to ? at : null);
     const hoverHeight = $derived(hover === null ? null : profileHeightAt(hover, samples));
     const hoverIndex = $derived(hover === null ? -1 : Math.max(0, sampleIndex(samples, hover) - 1));
     const hoverGrade = $derived(grades[hoverIndex] ?? null);
@@ -123,9 +126,9 @@
         const x = share(hover ?? 0) * plotWidth;
         return x + 10 + readoutWidth <= plotWidth ? x + 10 : Math.max(0, x - 10 - readoutWidth);
     });
-    // Ticks less than 1 unit apart need a decimal, or the labels repeat.
+    const precision = $derived(profileDigits(span * total * 1000));
     const ticks = $derived([0, .25, .5, .75, 1].map(t => ({ at: t,
-        label: `${distanceIn((shown.from + t * span - origin) * total * 1000).toFixed(distanceIn(span * total * 1000) / 4 < 1 ? 1 : 0)} ${settings.units}` })));
+        label: `${distanceIn((shown.from + t * span - origin) * total * 1000).toFixed(precision)} ${settings.units}` })));
     const endAt = (day: ProfileDay) => drag?.night === day.number ? drag.progress : day.to;
     const startAt = (day: ProfileDay) => drag?.night === day.number - 1 ? drag.progress : day.from;
     const share = (progress: number) => Math.min(1, Math.max(0, (progress - shown.from) / span));
@@ -139,7 +142,7 @@
     const handles = $derived.by(() => {
         const ends = days.slice(0, -1).map(day => ({ day, at: endAt(day) }));
         const inside = ends.filter(end => end.at >= shown.from && end.at <= shown.to).map(end => ({ ...end, left: axisLeft(shown, end.at) }));
-        if (inside.length) return inside;
+        if (inside.length || zoom.active) return inside;
         const before = ends.filter(end => end.at < shown.from).at(-1);
         const after = ends.find(end => end.at > shown.to);
         return [...(before ? [{ ...before, left: '0%' }] : []), ...(after ? [{ ...after, left: '100%' }] : [])];
@@ -202,7 +205,7 @@
                 options={[{ value: 'day', label: focus.label }, { value: 'route', label: week ? `Days ${week.start}–${week.end}` : 'Whole route' }]} />{/if}
             {#if seen}
                 <!-- Clear leaves the document, so the focus goes to the profile. -->
-                <div class="selected"><SelectedPart id={partId} text={partText} onclear={() => { select(null); rows?.querySelector<HTMLElement>('[role="slider"]')?.focus(); }} /></div>
+                <SelectedPart {zoom} id={partId} text={partText} onclear={() => { select(null); rows?.querySelector<HTMLElement>('[role="slider"]')?.focus(); }} />
             {/if}
             <!-- The ramp takes the room that is left; where it is short, the steps go first. -->
             <span class="ramp-room" class:filled={showGrade}>
@@ -290,7 +293,7 @@
         {#if hover !== null}
             {#if hoverHeight !== null}<i class="dot" style:left={`${share(hover) * 100}%`} style:top={`${top(hoverHeight) * 100}%`}></i>{/if}
             <div class="readout obc-float" bind:offsetWidth={readoutWidth} style:left={`${readoutLeft}px`}>
-                <b>{distanceIn((hover - origin) * total * 1000).toFixed(1)} {settings.units}</b>
+                <b>{distanceIn((hover - origin) * total * 1000).toFixed(Math.max(1, precision))} {settings.units}</b>
                 {#if hoverHeight === null}<span>Elevation unknown</span>{:else}<b>{Math.round(heightIn(hoverHeight))} {heightUnit()}</b>{/if}
                 {#if hoverGrade === null}<span>Grade unknown</span>
                 {:else}
@@ -300,7 +303,7 @@
                     <span class="visually-hidden">{formatPercent(Math.abs(hoverGrade))} {way}</span>
                 {/if}
                 {#if onPart && pointer !== null && !drag && !searched && !part && plotWidth > 420}
-                    <span class="soft">↔ Drag to search</span>
+                    <span class="soft">↔ Drag to select</span>
                 {/if}
                 {#if hoverDay}<span class="soft">Day {hoverDay.number}</span>{/if}
                 {#if hoverPushing && words.pushes}<span>Push bike</span>{:else if hoverPushing === null}<span>Access unverified</span>{/if}
