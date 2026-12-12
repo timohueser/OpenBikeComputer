@@ -86,6 +86,7 @@
     const STILL_MS = 100;
     let container: HTMLElement = $state()!;
     let map = $state.raw<maplibregl.Map>(), ready = $state(false), loaded = $state(false);
+    let highlights: maplibregl.Point[] = [];
     let tip = $state.raw<{ x: number; y: number; title: string; text?: string }>();
     let popup = $state.raw<{ x: number; y: number; choice: Choice; overlay: MapOverlay; route?: { title: string; open(): void } }>();
     const theme = $derived(appearance.dark ? 'dark' : 'light');
@@ -321,18 +322,27 @@
             const hover = (id?: string) => {
                 if (id !== sent) onhover?.(sent = id);
             };
-            created.on('mousemove', 'routes-hit', event => { if (!popup && !pick) hover(event.features?.[0]?.properties.id); });
-            created.on('mouseleave', 'routes-hit', () => hover());
-            // A move of the map takes the line from under the pointer with no mouse event.
-            created.on('movestart', () => hover());
-            created.on('mousemove', event => {
-                if (pick || popup || !overlay) return;
-                const marker = markerAt(event.point);
-                const about = marker ? { title: marker.properties.label } : sent && !selected.includes(sent) ? overlay.lineTip(sent) : undefined;
-                tip = about && { x: Math.min(Math.max(event.point.x, 130), container.clientWidth - 130), y: Math.max(event.point.y, 76), ...about };
-                created.getCanvas().style.cursor = marker || sent ? 'pointer' : '';
+            let from: maplibregl.Point | undefined;
+            created.on('mousemove', ({ point }) => {
+                if (pick || popup) return;
+                const marker = markerAt(point);
+                const line = featureAt(point, ['routes-hit'])?.properties.id;
+                // Allow a 10 px detour on the way from the line to a highlight, with no deadline for a slow pointer.
+                const origin = from;
+                const crossing = origin && !line && highlights.some(to => origin.dist(point) + point.dist(to) <= origin.dist(to) + 10);
+                if (!crossing && marker?.properties.level !== 'hot') {
+                    from = line && overlay ? point : undefined;
+                    hover(line);
+                }
+                if (!overlay) return;
+                const about = marker ? { title: marker.properties.label } : line && !selected.includes(line) ? overlay.lineTip(line) : undefined;
+                tip = about && { x: Math.min(Math.max(point.x, 130), container.clientWidth - 130), y: Math.max(point.y, 76), ...about };
+                created.getCanvas().style.cursor = marker || line ? 'pointer' : '';
             });
-            for (const event of ['mouseout', 'movestart'] as const) created.on(event, () => { tip = undefined; });
+            for (const event of ['mouseout', 'movestart'] as const) created.on(event, () => {
+                tip = from = undefined;
+                hover();
+            });
         }
         const terrainError = terrainRetry(created);
         created.on('error', event => {
@@ -369,7 +379,17 @@
             const style = getComputedStyle(container);
             part.add(map!, name => style.getPropertyValue(name).trim());
         }
-        map!.getSource<maplibregl.GeoJSONSource>('overlay')?.setData(part?.data(hovered) ?? { type: 'FeatureCollection', features: [] });
+        const data = part?.data(hovered);
+        highlights = [];
+        if (data && hovered) {
+            const bounds = map!.getBounds();
+            for (const { properties, geometry } of data.features) {
+                if (properties?.level !== 'hot' || geometry.type !== 'Point') continue;
+                const at = geometry.coordinates as Coordinate;
+                if (bounds.contains(at)) highlights.push(map!.project(at));
+            }
+        }
+        map!.getSource<maplibregl.GeoJSONSource>('overlay')?.setData(data ?? { type: 'FeatureCollection', features: [] });
     });
     $effect(() => {
         if (!ready) return;

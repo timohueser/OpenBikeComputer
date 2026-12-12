@@ -274,6 +274,16 @@ test('the map asks for the hikes that pass a place, pins a car park as the only 
   await expect(page).toHaveURL(/view=/);
   await page.waitForTimeout(500);
   const shown = viewOf(page);
+  // Cross the inside of the loop to its summit. With no wish set, only the hovered route supplies this marker.
+  const west = await pointOf(page, 7.8525, 47.995), summit = await pointOf(page, 7.86, 47.995);
+  await page.mouse.move(west.x, west.y);
+  await expect(page.locator('.tip')).toContainText('Schlossberg loop');
+  await page.mouse.move(summit.x, summit.y, { steps: 24 });
+  await page.mouse.click(summit.x, summit.y);
+  await expect(page.getByRole('dialog')).toContainText('Schlossberg');
+  await page.keyboard.press('Escape');
+  await expect(rows).toHaveCount(2);
+
   await rows.filter({ hasText: 'Schlossberg loop' }).click();
   await expect(page.getByRole('region', { name: 'Schlossberg loop' })).toBeVisible();
   await page.waitForTimeout(500);
@@ -286,7 +296,6 @@ test('the map asks for the hikes that pass a place, pins a car park as the only 
   await page.locator('.wish', { hasText: 'Summit' }).getByRole('button', { name: 'Summit' }).click();
   await page.locator('.wish', { hasText: 'Summit' }).getByRole('button', { name: 'Must' }).click();
   await page.keyboard.press('Escape');
-  const summit = await pointOf(page, 7.86, 47.995);
   // The tip follows the pointer: it moves until the marker has drawn.
   await expect(async () => {
     await page.mouse.move(summit.x, summit.y + 1);
