@@ -188,12 +188,13 @@
         : heights && coarse ? { note: 'coarse terrain here', hint: 'The heights here come from a 30 m model. Steep places can be wrong.' } : {};
     /** The legends of the layers that are on, from the top of their stack on the map. */
     const legends = $derived<MapLegend[]>([
-        ...(mapOverlays.network !== 'none' ? [{ label: routeKindTitles[mapOverlays.network], legend: networkLegend(theme) }] : []),
         ...(wayLayer ? [{ ...wayLegend(wayLayer, trip.bike === 'hiking', theme), ...pillNote(WAYS_ZOOM, wayLayer === 'steepness') }] : []),
         ...(slopeAngle ? [{ label: 'Slope angle', legend: slopeLegend, ...pillNote(SLOPE_ANGLE_ZOOM, true) }] : []),
         ...(dataLayer ? [{ label: dataLayer.label, ...(dataLayer.error ? { text: dataLayer.error } : dataLayer.source ? { legend: dataLayer.legend(theme) } : { text: 'Loading…' }) }] : []),
     ]);
-    let legendsHeight = $state(0);
+    const network = $derived(mapOverlays.network === 'none' ? null : { label: routeKindTitles[mapOverlays.network], legend: networkLegend(theme) });
+    let legendsHeight = $state(0), networkHeight = $state(0);
+    const legendBottom = $derived(network ? networkHeight + 18 : 46);
     let dateBarHeight = $state(0);
     let here = $state<{ coordinate: Coordinate; at: number } | undefined>();
     let applyingQuery = $state(false);
@@ -377,12 +378,13 @@
     const routeNotes = $derived(notesOf(gaps, gapLegs, closureStretches(visualRoute), alpineStretches(visualRoute)));
     // Plan edits rebuild the notes without a new route, so the shown note is kept by key; a route without it marks nothing.
     let shownKey = $state<string | null>(null);
+    let previewNote = $state.raw<RouteNote>();
     const shownNote = $derived(routeNotes.find(note => noteKey(note) === shownKey));
     function showNote(note: RouteNote) {
         shownKey = note === shownNote ? null : noteKey(note);
         if (shownKey) map?.fitCoordinates(note.coordinates.flat());
     }
-    const highlighted = $derived(litSurface ? surfaceLines(visualRoute, litSurface) : shownNote?.coordinates ?? []);
+    const highlighted = $derived(litSurface ? surfaceLines(visualRoute, litSurface) : (previewNote ?? shownNote)?.coordinates ?? []);
     const openStop = $derived(seamNight !== null ? readyStops(seamNight).find(stop => stop.id === stopId && suits(stop, nightKinds(trip, seamNight))) : undefined);
     const nights: NightChoices = {
         get choosing() { return seamNight; },
@@ -554,7 +556,7 @@
     const layerYear = $derived(dataLayer?.year?.(routeSamples, { date: shownDate, theme }));
     const dateHeight = $derived(dataLayer && layerYear ? dateBarHeight : 0);
     // Keep the controls column and the calendar above the date bar inside the map.
-    const mapMin = $derived(Math.max(330, dateHeight + 46 + 280));
+    const mapMin = $derived(Math.max(368, dateHeight + legendBottom + 280));
     // The night after day n falls n − 1 days after the layer date.
     const layerNotes = $derived.by(() => {
         if (!multi || !dataLayer?.nights || !routeSamples || !visualRoute) return [];
@@ -1305,7 +1307,7 @@
             {#if !searching && seamNight === null}
                 <div class="settings obc-frame">
                     {#key planId}<RoutePreferences {trip} onChange={edit} />{/key}
-                    {#if hasEndpoints && !focusedDay}<RouteNotes notes={routeNotes} shown={shownNote} onShow={showNote} />{/if}
+                    {#if hasEndpoints && !focusedDay}<RouteNotes notes={routeNotes} shown={shownNote} onShow={showNote} onPreview={note => previewNote = note} />{/if}
                 </div>
             {/if}
             {#if exploreBack && hasEndpoints && !searching && seamNight === null}
@@ -1370,7 +1372,7 @@
                 ondragleave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) dropping = false; }}>
                 <PlannerMap
                     bind:this={map} {part} {segments} gaps={gaps.map(gap => gap.coordinates)} {coordinates} points={mapPoints} action={selectedId === 'add' ? probe?.kind : undefined} {selectedId} {hoveredId} onPointHover={(id) => hoveredId = id} callout={calloutCoordinate} {drawing}
-                    {theme} {contours} {slopeAngle} {wayLayer} {mapOverlays} dataLayer={{ layers: dataLayers, shown: dataLayer, date: shownDate, notes: layerNotes }} bottomInset={legends.length ? legendsHeight + 46 : 0} bottomKept={dateHeight ? dateHeight + 46 : 0} onZoom={zoom => mapZoom = zoom} accessMode={trip.bike === 'hiking' ? 'walking' : 'cycling'} {showRoute} {hoverProgress} highlightedLines={highlighted} surfaceHighlight={!!litSurface} pickMode={picking} routingPackage={currentRoute?.package}
+                    {theme} {contours} {slopeAngle} {wayLayer} {mapOverlays} dataLayer={{ layers: dataLayers, shown: dataLayer, date: shownDate, notes: layerNotes }} bottomInset={legends.length ? legendsHeight + legendBottom : legendBottom - 8} bottomKept={dateHeight ? dateHeight + legendBottom : 0} onZoom={zoom => mapZoom = zoom} accessMode={trip.bike === 'hiking' ? 'walking' : 'cycling'} {showRoute} {hoverProgress} highlightedLines={highlighted} surfaceHighlight={!!litSurface} pickMode={picking} routingPackage={currentRoute?.package}
                     onPick={mapMode?.kind === 'look' ? openTrailView : null}
                     highlightedPlaceIds={searching ? results.map(result => result.place.id) : []}
                     placeKinds={placeChoice.kinds} highlightedKind={placePreview ?? placeChoice.highlight}
@@ -1431,11 +1433,16 @@
                     {/if}
                 </div>
                 {#if legends.length}
-                    <div class="map-legends" bind:clientHeight={legendsHeight} style:--line-share={`${networkShare.line * 100}%`} style:--band-share={`${networkShare.band * 100}%`}>
-                        <MapLegends {legends} room={mapHeight - 46 - (dateHeight ? dateHeight + 8 : 0)} reserve={trip.points.length ? 210 : 16} />
+                    <div class="map-legends" bind:clientHeight={legendsHeight} style:bottom={`${legendBottom}px`}>
+                        <MapLegends {legends} room={mapHeight - legendBottom - (dateHeight ? dateHeight + 8 : 0)} reserve={trip.points.length ? 210 : 16} />
                         {#if dataLayer && layerYear}
                             <div bind:clientHeight={dateBarHeight}><LayerDateBar date={shownDate} year={layerYear} variable={dataLayer.variable} onDate={(date) => layerDate = date} /></div>
                         {/if}
+                    </div>
+                {/if}
+                {#if network}
+                    <div class="map-legends network" bind:clientHeight={networkHeight} style:--line-share={`${networkShare.line * 100}%`} style:--band-share={`${networkShare.band * 100}%`}>
+                        <MapLegends legends={[network]} room={mapHeight} reserve={0} />
                     </div>
                 {/if}
                 {#if dropping}
@@ -1541,7 +1548,8 @@
     /* The legends, and the date bar of the conditions layer under them. Clear of the map controls column, which reaches the bottom on a
        short map, and of the scale bar and the key of the credits. The map reaches the clicks beside a legend. The stack is a container: its width sets the layout of a pill
        (`MapLegends`). */
-    .map-legends { position: absolute; left: 12px; right: 62px; bottom: 46px; z-index: 2; display: grid; gap: 8px; pointer-events: none; container-type: inline-size; }
+    .map-legends { position: absolute; left: 12px; right: 62px; z-index: 2; display: grid; gap: 8px; pointer-events: none; container-type: inline-size; }
+    .map-legends.network { left: 118px; bottom: 10px; }
     /* The open credits of the map take the place of the legends and the date bar. A callout that the room over them would
        cut takes the place of the legends only: the date bar is a control, and it stays. */
     .map-area:has(:global(.maplibregl-compact-show)) .map-legends, .map-area:has(:global(.map-callout.whole)) .map-legends > :global(.legends) { visibility: hidden; }

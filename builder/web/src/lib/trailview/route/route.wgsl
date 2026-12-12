@@ -1,7 +1,7 @@
 // The routes: a ribbon LIFT_M above the drawn surface through the points of route.ts, drawn after
 // the terrain. Near, it lies on the ground BODY_M to each side, its edges draped on the surface; where
-// lying would show it thinner than BODY_PIXELS it turns to face the eye. A crisp body with a lighter middle
-// covers the ground, and a narrow glow beyond its edges adds light. Its depth moves toward the eye by
+// lying would show it thinner than BODY_PIXELS it turns to face the eye. A pale casing and dark seam
+// keep each colour legible on both light and dark terrain. Its depth moves toward the eye by
 // PULL_M and PULL_PIXELS, so that the ground between two points does not hide it. It is not lit.
 // One triangle strip holds all routes: a break point between two routes has no width, so no ribbon joins
 // them. The first and the last point of a route are its caps: copies of its ends that move half the
@@ -54,20 +54,15 @@ struct Pin {
 @group(0) @binding(5) var<uniform> bold: u32;
 
 const LIFT_M: f32 = 0.3;
-// The half-width of the body, in metres and at least in output pixels, and the width of the glow beyond it in output pixels.
+// A narrow ribbon on the ground, with a constant screen-space casing even in the distance.
 const BODY_M: f32 = 1.0;
-const BODY_PIXELS: f32 = 1.5;
-const GLOW_PIXELS: f32 = 2.0;
+const BODY_PIXELS: f32 = 2.0;
+const CASING_PIXELS: f32 = 1.75;
+const OPACITY: f32 = 0.95;
 // The body of the bold route over that of the others, in metres and in pixels.
 const BOLD: f32 = 2.5;
 // As MITRE of route.ts.
 const MITRE: f32 = 3.0;
-// The body's light over the line's colour: LIGHTER more in the middle, DARKER less at the edge.
-const BODY_GAIN: f32 = 1.2;
-const LIGHTER: f32 = 0.6;
-const DARKER: f32 = 0.35;
-const OPACITY: f32 = 0.95;
-const GLOW_GAIN: f32 = 0.8;
 // The route fades in from FADE_NEAR_M to FADE_FAR_M from the eye, so that it does not cover the road under a walking eye.
 const FADE_NEAR_M: f32 = 2.0;
 const FADE_FAR_M: f32 = 12.0;
@@ -190,7 +185,7 @@ fn route_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) instance
     // With no width, both vertices of the point stand at its centre.
     let wide = width(i, instance);
     let body = max(BODY_M, BODY_PIXELS * metre) * wide;
-    let half = body + GLOW_PIXELS * metre * min(wide, 1.0);
+    let half = body + CASING_PIXELS * metre * min(wide, 1.0);
     // The half-width in pixels that the body shows when it lies on the ground.
     let lying_pixels = BODY_M * length(cross(left, c)) / (distance * metre);
     let lying = 1.0 - smoothstep(1.0, 2.0, BODY_PIXELS / max(lying_pixels, 1e-6));
@@ -221,7 +216,7 @@ fn route_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) instance
     return out;
 }
 
-// Premultiplied: the body covers what lies behind it, the glow adds to it.
+// A pale edge separates the line from shadows. A darker seam keeps light grades legible against snow.
 @fragment
 fn route_fragment(in: RouteOut) -> @location(0) vec4f {
     let t = length(vec2f(in.side, in.beyond));
@@ -230,12 +225,11 @@ fn route_fragment(in: RouteOut) -> @location(0) vec4f {
         discard;
     }
     let cover = clamp((in.body - t) / aa + 0.5, 0.0, 1.0);
-    let inner = min(t / in.body, 1.0);
-    let shade = BODY_GAIN * mix(1.0 + LIGHTER, 1.0 - DARKER, inner * inner);
-    let outer = clamp((t - in.body) / max(1.0 - in.body, 1e-6), 0.0, 1.0);
-    let glow = GLOW_GAIN * (1.0 - outer) * (1.0 - outer);
-    let light = in.colour * (shade * cover * OPACITY + glow * (1.0 - cover));
-    return vec4f(light, cover * OPACITY) * in.fade;
+    let edge = clamp((1.0 - t) / aa, 0.0, 1.0);
+    let seam = smoothstep(0.0, aa, in.body - t);
+    let ribbon = in.colour * mix(0.55, 1.0, seam);
+    let colour = mix(vec3f(0.92), ribbon, cover);
+    return vec4f(colour, 1.0) * (edge * OPACITY * in.fade);
 }
 
 struct PinOut {

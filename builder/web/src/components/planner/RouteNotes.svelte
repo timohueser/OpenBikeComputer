@@ -6,8 +6,12 @@
     import { settings } from '../../lib/settings/settings.svelte';
     import { unfold } from '../../lib/ui/motion';
 
-    let { notes, shown, onShow }: { notes: RouteNote[]; shown?: RouteNote; onShow: (note: RouteNote) => void } = $props();
+    let { notes, shown, onShow, onPreview }: { onPreview?: (note?: RouteNote) => void; notes: RouteNote[]; shown?: RouteNote; onShow: (note: RouteNote) => void } = $props();
     let open = $state(false);
+    $effect(() => {
+        void [notes, open];
+        return () => onPreview?.();
+    });
     const icons = { access: 'lock', alpine: 'mountain', gap: 'flag', unrouted: 'flag' };
     const summary = $derived.by(() => {
         if (notes.length === 1) return notes[0].label;
@@ -35,7 +39,11 @@
         {#if open}
             <ul transition:unfold>
                 {#each notes as note}
-                    <li><button type="button" class="note" aria-pressed={note === shown} onclick={() => onShow(note)}>
+                    <li><button type="button" class="note" aria-pressed={note === shown}
+                        onpointerenter={event => { if (event.pointerType !== 'touch') onPreview?.(note); }}
+                        onpointerleave={() => onPreview?.()}
+                        onfocus={event => { if (event.currentTarget.matches(':focus-visible')) onPreview?.(note); }}
+                        onblur={() => onPreview?.()} onclick={() => onShow(note)}>
                         <Icon name={icons[note.kind]} size={16} /><span>{note.label}</span><small>{place(note)}</small>
                     </button></li>
                 {/each}

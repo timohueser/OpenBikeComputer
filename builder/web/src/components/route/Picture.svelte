@@ -16,7 +16,7 @@
      * places. An open place makes the small map large, and a click on the small cover closes the place. The pointer is
      * a share of the summary line from 0 to 1, so the cover and the map mark the same place. A signed route brings its own
      * cover, and the picture reads no library. With `map`, the map takes the large place first. */
-    let { library, id, signed, summary, ride = false, map = false, pins = [], photos = [], onphoto, mark, onpoint, part, lit,
+    let { library, id, signed, summary, ride = false, map = false, pins = [], photos = [], onphoto, mark, onpoint, part, lit, peak,
         routePlaces = [], litPlaces = $bindable([]), openPlaceId = $bindable(null) }: {
         library?: Library;
         /** The id of a route or the key of a ride. */
@@ -37,6 +37,7 @@
         part?: [number, number] | null;
         /** The stretch that the cover and the map mark, with the rest of the line paler. */
         lit?: [number, number] | null;
+        peak?: [number, number];
         routePlaces?: RoutePlace[];
         litPlaces?: string[];
         openPlaceId?: string | null;
@@ -102,13 +103,12 @@
             </div>
         {/if}
         <div class="slot map">
-            <RouteMap {summary} {ride} pins={mapShown ? pins : []} photos={mapShown ? photos : []} {onphoto} {mark} {onpoint} fitTo={part} {lit}
+            <RouteMap {summary} {ride} pins={mapShown ? pins : []} photos={mapShown ? photos : []} {onphoto} {mark} {onpoint} fitTo={part} {lit} {peak}
                 routePlaces={mapShown ? routePlaces : []} bind:litPlaces bind:openPlaceId {corner} />
             {#if !side && !mapLarge}<button type="button" class="swap" aria-label="Show the map large" onclick={() => swapped = !map}></button>{/if}
         </div>
-        <!-- The map has the credit of the base map behind its own button; this button has the rest, such as the terrain. -->
         <!-- On a phone it can stand over a link of the popup of a place. -->
-        {#if !openPlaceId}<Credits {credits} side="left" />{/if}
+        {#if !openPlaceId}<Credits {credits} side={covered ? 'left' : 'right'} />{/if}
     </div>
 </div>
 
@@ -147,10 +147,6 @@
         width: 180px;
         height: 110px;
         border: 1.5px solid var(--ink);
-    }
-    /* The attribution shows with the map in the large place. */
-    .picture:not(.map-large, .side) .map :global(.maplibregl-ctrl-attrib) {
-        display: none;
     }
     .swap {
         position: absolute;

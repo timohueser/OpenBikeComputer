@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { config } from '../../lib/planner/map-data';
     import Icon from '../../lib/ui/Icon.svelte';
     import CreditText from './CreditText.svelte';
     /** The credits of an image of the map data, behind a button in a lower corner of the positioned parent. A credit
@@ -12,25 +13,27 @@
 <svelte:window onclick={event => { if (open && !box?.contains(event.target as Node)) open = false; }} />
 
 {#if credits.length}
-    <!-- Touch has no hover, so a tap toggles the credits. -->
-    <div class="credits {side}" class:open bind:this={box}>
-        <small {id} role="tooltip">
-            {#each credits as credit, i (i)}{#if i}{' · '}{/if}{#if typeof credit === 'string'}<CreditText text={credit} />{:else}<a href={credit.href} target="_blank" rel="noreferrer">{credit.text}</a>{/if}{/each}
-        </small>
-        <button type="button" class="obc-key obc-square" aria-label="Credits" aria-describedby={id}
-            onclick={event => { if ('pointerType' in event && event.pointerType === 'touch') open = !open; }}>
-            <Icon name="info" size={16} />
+    <div class="credits {side}" bind:this={box}>
+        <button type="button" class="map-credit-key" aria-label="Credits" aria-controls={id} aria-expanded={open} onclick={() => open = !open}>
+            <Icon name={open ? 'close' : 'info'} size={16} />
         </button>
+        <small {id} class="map-credit-text" hidden={!open}>
+            {#each credits as credit, i (i)}
+                {@const text = typeof credit === 'string' ? credit : credit.text}
+                {@const href = typeof credit !== 'string' ? credit.href : text === config.attribution ? 'https://www.openstreetmap.org/copyright' : text === 'Protomaps' ? 'https://protomaps.com' : null}
+                {#if i}{' · '}{/if}{#if href}<a {href} target="_blank" rel="noreferrer">{text}</a>{:else}<CreditText {text} />{/if}
+            {/each}
+        </small>
     </div>
 {/if}
 
 <style>
     .credits {
         position: absolute;
-        z-index: 2;
+        z-index: 3;
         bottom: max(10px, env(safe-area-inset-bottom));
         display: flex;
-        flex-direction: column;
+        flex-direction: column-reverse;
         gap: 4px;
     }
     .right {
@@ -42,32 +45,8 @@
         align-items: flex-start;
     }
     small {
-        display: none;
         max-width: min(320px, 70vw);
-        padding: 5px 10px;
-        border: 1.5px solid var(--ink);
-        border-radius: var(--radius-frame);
-        background: var(--panel);
-        color: var(--ink-soft);
-        font: 12px/1.4 var(--sans);
-    }
-    a {
-        color: inherit;
-    }
-    /* A round key, flat on the picture. Doubled, as the key. */
-    .obc-key.obc-key {
-        width: 28px;
-        height: 28px;
-        border-radius: 50%;
-        box-shadow: none;
-    }
-    /* A tap leaves :hover and :focus on the button: only a real hover and keyboard focus show the credits. */
-    .credits:is(.open, :has(:focus-visible)) small {
-        display: block;
-    }
-    @media (hover: hover) {
-        .credits:hover small {
-            display: block;
-        }
+        max-height: 40vh;
+        overflow: auto;
     }
 </style>

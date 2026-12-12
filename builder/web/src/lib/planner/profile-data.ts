@@ -1,4 +1,5 @@
-import { formatAlong, formatDistance, formatHeight, heightIn } from '../settings/format';
+import { settings } from '../settings/settings.svelte';
+import { distanceIn, formatAlong, formatDistance, formatHeight, heightIn } from '../settings/format';
 import type { RoutingLine } from './routing';
 import { cumulative, firstIndex } from './geo';
 
@@ -90,8 +91,13 @@ export function profileHeightAt(progress: number, samples: readonly ProfileSampl
     return a.height + (b.height - a.height) * (progress - a.progress) / (b.progress - a.progress || 1);
 }
 
+/** Decimal places that distinguish ticks a quarter of the shown stretch apart. */
+export const profileDigits = (metres: number) => Math.min(3, Math.max(0, Math.ceil(-Math.log10(distanceIn(metres) / 4))));
+
 /** The numbers of a selected part, such as "km 6.1 to km 9.1 · 3.0 km · 200 m up"; a null gain is left out. */
 export function formatPart(fromM: number, toM: number, gainM: number | null, lengthM = toM - fromM): string {
-    return [`${formatAlong(fromM)} to ${formatAlong(toM)}`, formatDistance(lengthM), gainM === null ? '' : `${formatHeight(gainM)} up`]
+    const digits = profileDigits(lengthM);
+    const along = (m: number) => digits ? `${settings.units}\u00a0${distanceIn(m).toFixed(digits)}` : formatAlong(m);
+    return [`${along(fromM)} to ${along(toM)}`, formatDistance(lengthM), gainM === null ? '' : `${formatHeight(gainM)} up`]
         .filter(Boolean).join(' · ');
 }

@@ -20,7 +20,7 @@
     import type { RoutePlace } from '../lib/planner/place-index';
     import { catalog } from '../lib/planner/route-catalog';
     import { routeColor } from '../lib/planner/route-colors';
-    import { routeFacts, routePins } from '../lib/planner/route-facts';
+    import { routeFacts, routePins, selectedClimb } from '../lib/planner/route-facts';
     import { LegCache } from '../lib/planner/route-legs';
     import { routeWebsite } from '../lib/planner/route-overlays';
     import { calculateLine, type RoutingLine } from '../lib/planner/routing';
@@ -200,14 +200,14 @@
         {/snippet}
         {#snippet left()}
             {#if trip && summary}
-                <Facts {summary} {trip} {line} {facts} {error} changed={false} {part} {lead} more={about} {foot}
+                <Facts {summary} {day} {trip} {line} {facts} {error} changed={false} {part} {lead} more={about} {foot}
                     onpart={next => part = next} bind:hover />
             {/if}
         {/snippet}
         {#snippet picture()}
             {#if laid && summary && item && colour}
                 <Picture {summary} {pins} signed={{ cover: cover && { ...cover, summary: item.summary }, colour, credits: record?.credit ? [record.credit] : [] }}
-                    mark={share} onpoint={next => share = next ?? undefined} part={focus} lit={hover ?? focus} {routePlaces} bind:litPlaces bind:openPlaceId />
+                    mark={share} onpoint={next => share = next ?? undefined} part={focus} lit={hover ?? focus} peak={selectedClimb(facts, part)?.steepest?.stretch} {routePlaces} bind:litPlaces bind:openPlaceId />
             {:else}
                 <div class="waiting"></div>
             {/if}

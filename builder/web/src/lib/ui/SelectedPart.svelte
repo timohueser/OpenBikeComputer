@@ -5,7 +5,7 @@
      * after it. With `row`, it is a row of its own under the lines, on the paper, with the tag "Selected"; without, a
      * line of text in the head of the planner's profile. The numbers have the `id`, so that the line can name them as
      * its description. */
-    let { text, figures, clear = 'Clear', onclear, keys, row = false, id }: {
+    let { text, figures, clear = 'Clear', onclear, keys, row = false, id, zoom }: {
         text?: string;
         figures?: Snippet;
         /** The name of the key that clears the part, such as "Whole ride". */
@@ -13,12 +13,17 @@
         onclear: () => void;
         keys?: Snippet;
         row?: boolean;
+        zoom?: { active: boolean; canZoom: boolean; apply: () => void; reset: () => void };
         id?: string;
     } = $props();
 </script>
 
 <!-- On one line: a space between the parts would show in the text of the part. -->
 <div class="part" class:row>{#if row}<span class="obc-tag">Selected</span>{/if}<div {id} class="numbers">{#if figures}{@render figures()}{:else}<span class="text">{text}</span>{/if}</div><span class="keys"><button type="button" class={row ? 'obc-key obc-small' : 'clear'} onclick={onclear}>{clear}</button>{@render keys?.()}</span></div>
+{#if zoom?.active || zoom?.canZoom}
+    <button type="button" class="obc-key obc-small" onclick={zoom.canZoom ? zoom.apply : zoom.reset}>{zoom.canZoom ? 'Zoom to selection' : 'Reset zoom'}</button>
+    {#if zoom.active && zoom.canZoom}<button type="button" class="obc-key obc-small" onclick={zoom.reset}>Reset zoom</button>{/if}
+{/if}
 
 <style>
     .part {

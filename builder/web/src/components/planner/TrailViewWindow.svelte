@@ -28,6 +28,8 @@
 
 <script lang="ts">
     import { onMount, untrack, type Snippet } from 'svelte';
+    import Check from '../../lib/ui/Check.svelte';
+    import Segmented from '../../lib/ui/Segmented.svelte';
     import Icon from '../../lib/ui/Icon.svelte';
     import { curve, speed, still } from '../../lib/ui/motion';
     import TrailViewConditions from './TrailViewConditions.svelte';
@@ -97,6 +99,7 @@
     const line = [...near?.route ?? []];
     let routeShown = $state(true), look = $state<RouteLook>('day'), position = $state<number | null>(null);
     const nightPins = near?.overlay.nights.map(night => ({ coordinate: night.coordinate, colour: night.color, badge: nightBadge(night) })) ?? [];
+    const miniRoutes = $derived(routes ?? (near && hasRoute && routeShown ? [{ line, colours: near.overlay.colours[look] }] : []));
     // The route under the pointer is bold; with none, the selected route.
     let hovered: number | null = null, bolded: number | null | undefined;
     const bold = () => {
@@ -135,7 +138,6 @@
         const colours = near.overlay.colours[look], edge = Math.max(sampleIndex(near.overlay.profile, position ?? 0) - 1, 0);
         engine?.showMarker(!routeShown || position === null ? null : coordinateAt(line, position), colours[Math.min(edge, colours.length - 1)]);
     };
-    const choose = (next: RouteLook) => { look = look === next ? 'day' : next; drawRoute(); };
 
     const wait = (ms: number) => new Promise(resolve => rest = setTimeout(resolve, ms));
 
@@ -242,16 +244,17 @@
         {:else}<p class="caption" role="status">{settled === undefined ? 'Loading the view' : `Looking ${DIRECTIONS[Math.round((settled % 360 + 360) % 360 / 45) % 8]}`}</p>{/if}
     </div>
     {#if !failure && view}
-        <TrailViewMiniMap lat={view.lat} lon={view.lon} heading={view.heading} />
+        <TrailViewMiniMap lat={view.lat} lon={view.lon} heading={view.heading} routes={miniRoutes} />
         <TrailViewConditions {view} onChange={change} />
         {#if hasRoute && near}
             <TrailViewProfile profile={near.overlay.profile} colours={near.overlay.colours[look]} total={cumulative(line).at(-1) ?? 0} shown={routeShown}
                 onHover={progress => { position = progress; drawMarker(); }}>
-                <div class="obc-join" role="group" aria-label="Route">
-                    <button type="button" class="obc-key obc-small" aria-pressed={routeShown} onclick={() => { routeShown = !routeShown; position = null; drawRoute(); }}><Icon name="route" size={16} />Route</button>
-                    <button type="button" class="obc-key obc-small" aria-pressed={look === 'grade'} disabled={!routeShown} onclick={() => choose('grade')}><Icon name="mountain" size={16} />Grade</button>
-                    <button type="button" class="obc-key obc-small" aria-pressed={look === 'surface'} disabled={!routeShown} onclick={() => choose('surface')}><Icon name="layers" size={16} />Surface</button>
-                </div>
+                <Check label="Show route" bind:checked={() => routeShown, visible => { routeShown = visible; position = null; drawRoute(); }} />
+                {#if routeShown}
+                    <Segmented compact label="Route colour" value={look} onChange={value => { look = value; drawRoute(); }}
+                        options={[{ value: 'day', label: near.overlay.nights.length ? 'Day' : 'Solid' },
+                            { value: 'grade', label: 'Grade' }, { value: 'surface', label: 'Surface' }]} />
+                {/if}
             </TrailViewProfile>
         {/if}
     {/if}

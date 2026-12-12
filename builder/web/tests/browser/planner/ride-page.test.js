@@ -78,7 +78,6 @@ test('the ride page shows a stored ride with its numbers and zones, renames, exp
   await zonesOf('Power');
   await expect(zone('Z5')).toContainText('Z5 263+ W');
 
-  await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('button', { name: 'Rename' }).click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Trübsee');
   await page.keyboard.press('Enter');
