@@ -1,6 +1,7 @@
 // The entry of the engine's chunk: only `loadTrailView()` imports it.
 import { TrailView } from '../trailview/engine';
-import { plannerTier } from '../trailview/budget';
+import { BUDGETS, plannerTier } from '../trailview/budget';
+import { featureTiles } from '../trailview/stream/terrain';
 import type { Pointer } from '../trailview/frame/controls';
 import { Gpu } from '../trailview/gpu/device';
 import { scaleOf } from '../trailview/resolve/targets';
@@ -53,14 +54,17 @@ export async function startTrailView(canvas: HTMLCanvasElement, config: PlannerC
     closed.throwIfAborted();
     setWindowOpen(true);
     closed.addEventListener('abort', () => setWindowOpen(false), { once: true });
+    const tier = plannerTier(), budget = BUDGETS[tier];
+    // The drop and the renderer read the same feature tile. Each gets its own transferable copy.
+    const features = near && featureTiles(config, closed, budget.caps.featureBodies);
     // The first view cannot reject: a throw after the start would leave a running engine that no caller holds.
-    const first = near && firstView(config, [view.lon, view.lat], near, closed).catch((error: unknown) => {
+    const first = near && firstView(config, [view.lon, view.lat], near, closed, features).catch((error: unknown) => {
         if (!closed.aborted) console.info('TrailView first view falls back to the drop:', error);
     });
     const gpu = await requestGpu();
     closed.throwIfAborted();
     if (!gpu) return undefined;
-    const engine = await TrailView.start(canvas, gpu, config, view, scaleOf(''), { ...pointer, tier: plannerTier(), signal: closed });
+    const engine = await TrailView.start(canvas, gpu, config, view, scaleOf(''), { ...pointer, tier, signal: closed, features });
     const moved = await first;
     closed.throwIfAborted();
     if (moved) engine.view = { ...engine.view, ...moved };

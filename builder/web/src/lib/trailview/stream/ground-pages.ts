@@ -70,6 +70,7 @@ const clampIndex = (v: number, size: number) => Math.min(size - 1, Math.max(0, v
 
 /** Values per raster pixel, resampled bilinearly onto the grid; the raster's edge repeats. */
 function bilinear(raster: Raster, values: Float32Array, z: number, x: number, y: number): Float32Array {
+    if (raster.z === z && raster.x === x && raster.y === y && raster.size === TILE) return values;
     const u = axis(raster, z, x, 'x'), v = axis(raster, z, y, 'y'), n = raster.size, out = new Float32Array(TILE * TILE);
     // The columns are the same in every row.
     const fxs = new Float64Array(TILE), c0s = new Int32Array(TILE), c1s = new Int32Array(TILE);

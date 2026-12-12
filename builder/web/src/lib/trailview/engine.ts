@@ -103,13 +103,13 @@ export interface Stats {
 const first: ((gpu: Gpu) => Promise<unknown>)[] = [terrainPipelines, groundPipelines, skyPipeline, resolvePipeline];
 const firstFrames = (gpu: Gpu) => Promise.all(first.map(make => gpu.once(make)));
 /**
- * The longest from the attach that the other passes wait for the view about the eye: a view whose eye has no ground
- * draws none. Their compile, which takes about a second on a desktop, would stall the view about the eye.
+ * Give terrain a head start for up to the duration of the planner's settling allowance.
+ * A slow road build should not hold back the rest of the scene.
  */
-const REST_WAIT_MS = 5000;
+const REST_WAIT_MS = 1500;
 
 /** The options of `TrailView.start`. */
-interface StartOptions extends Pointer { finest?: number; tier?: Tier; size?: [number, number]; signal?: AbortSignal }
+interface StartOptions extends Pointer { finest?: number; tier?: Tier; size?: [number, number]; signal?: AbortSignal; features?: EyeTiles['features'] }
 
 /** Where the eye stands: a height, and whether it lies in a tunnel. */
 interface Feet { z: number; tunnel: boolean; floor: boolean }
@@ -249,11 +249,11 @@ export class TrailView {
      * in place of the element's size on the screen. `onclick` and `onhover` get a click and a move with no button on the canvas, in CSS pixels (`Pointer`).
      * All but the attach run while `gpu` comes: the frames before it ask for the view's records and stamps.
      */
-    static async start(canvas: HTMLCanvasElement, gpu: Gpu | Promise<Gpu>, config: PlannerConfig, view: View, scale: number, { finest = FINEST, tier = 'desktop', size, onclick, onhover, signal }: StartOptions = {}): Promise<TrailView> {
+    static async start(canvas: HTMLCanvasElement, gpu: Gpu | Promise<Gpu>, config: PlannerConfig, view: View, scale: number, { finest = FINEST, tier = 'desktop', size, onclick, onhover, signal, features }: StartOptions = {}): Promise<TrailView> {
         signal?.throwIfAborted();
         const budget = BUDGETS[tier], stop = new AbortController();
         signal?.addEventListener('abort', () => stop.abort(), { signal: stop.signal });
-        const tiles = eyeTiles(config, [view.lon, view.lat], budget.caps, stop.signal);
+        const tiles = eyeTiles(config, [view.lon, view.lat], budget.caps, stop.signal, features);
         const ground = await GroundSource.open(config, budget.caps, stop.signal).catch(error => {
             if (!stop.signal.aborted) console.warn(`TrailView draws no ground: ${error instanceof Error ? error.message : error}`);
         });
