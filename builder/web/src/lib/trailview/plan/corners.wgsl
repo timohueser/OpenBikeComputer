@@ -228,8 +228,13 @@ fn sidewalk_look(q: vec2i, label: u32, line: u32, wall: u32, mpu: f32) -> vec2u 
     let block = params.block;
     let row = h_walk_row(block, line);
     let w = select(0.0, h_walk_width(block, row, vec2f(q), mpu, false), row != 0u);
-    let d = m_outline_metres(block, q, mpu);
-    return vec2u(look_word(MAT_SIDEWALK, 0u, w) | wall, place_word(max(d, 0.0), line_frame(q, label, mpu).y));
+    let frame = line_frame(q, label, mpu);
+    // The ground outline can run under a bridge. The deck's kerb follows its own road.
+    var d = abs(frame.x) - frame.z;
+    if (params.offsets == 0u) {
+        d = m_outline_metres(block, q, mpu);
+    }
+    return vec2u(look_word(MAT_SIDEWALK, 0u, w) | wall, place_word(max(d, 0.0), frame.y));
 }
 
 // The look word and the place word of a corner with a label. A paved face takes its way's look and a frame:

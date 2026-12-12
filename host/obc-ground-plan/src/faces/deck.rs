@@ -32,7 +32,14 @@ pub(super) fn mouths<'a>(
         }
         let feature = &input.features[g.parts[way.part as usize].feature.0 as usize];
         let sec = rules.sections.way(&feature.kind, &feature.tags, false);
-        let paved = sec.half_m + if sec.shoulder_paved { sec.shoulder_m } else { 0.0 };
+        let paved = sec.half_m
+            + if super::walk::carries_walks(g, deck.way) {
+                sec.sidewalk_m
+            } else if sec.shoulder_paved {
+                sec.shoulder_m
+            } else {
+                0.0
+            };
         let half = paved + rules.structures.edge_band_m;
         (stub.room_m < half).then_some((deck, joint.pos, id, half))
     })
@@ -146,13 +153,15 @@ impl Decks {
     }
 }
 
-/// A deck's stroke on a line of storey k ≥ 1: its carriageway, its paved shoulder and the band (`band`, units at
-/// a vertex) in the slope's place; the shoulder, the verge and the bank are 0 wide. A deck is one leg and ends
-/// square.
-pub(crate) fn deck_bands(line: &mut WayLine, band: &dyn Fn(P) -> f64) {
+/// A continuous sidewalk replaces the paved shoulder, starting at the same kerb as on the approach.
+/// The parapet band is always outside the walking surface.
+pub(super) fn deck_bands(line: &mut WayLine, ctx: &Ctx) {
+    let walks = super::walk::carries_walks(ctx.graph, line.way);
     for i in 0..line.p.len() {
-        let paved = line.bands[i][0];
-        line.bands[i] = [paved, paved, paved, paved, paved + band(line.p[i])];
+        let units = |m| ctx.units(m, line.p[i]);
+        let paved = if walks { line.h[i] } else { line.bands[i][0] };
+        let edge = if walks { paved + units(line.sec.sidewalk_m) } else { paved };
+        line.bands[i] = [paved, edge, edge, edge, edge + units(ctx.rules.structures.edge_band_m)];
     }
     line.cuts.clear();
     line.spans.clear();

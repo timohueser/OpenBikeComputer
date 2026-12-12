@@ -374,6 +374,7 @@ fn lines<'a>(
         line.spans = line.spans.iter().map(|&(a, b)| (line.index[a], line.index[b])).collect();
     }
     approach::widen(ctx, &mut out);
+    walk::bridge_approaches(ctx.graph, &mut out);
     in_areas(ctx, input, &mut out);
     let grow =
         |b: [i32; 4], p: P, h: i32| [b[0].min(p[0] - h), b[1].min(p[1] - h), b[2].max(p[0] + h), b[3].max(p[1] + h)];
@@ -1030,8 +1031,10 @@ fn deck_lines<'a>(ctx: &Ctx<'a>, input: &CellInput, keep: &dyn Fn(u32) -> bool, 
     for line in &mut out {
         line.cuts.clear();
         line.spans.clear();
+        let walks = walk::carries_walks(ctx.graph, line.way);
         for i in 0..line.p.len() {
-            line.h[i] = line.bands[i][VERGE] + ctx.units(deck_m, line.p[i]);
+            let edge = if walks { line.h[i] + ctx.units(line.sec.sidewalk_m, line.p[i]) } else { line.bands[i][VERGE] };
+            line.h[i] = edge + ctx.units(deck_m, line.p[i]);
         }
     }
     out
@@ -1058,7 +1061,7 @@ pub(crate) fn level_lines<'a>(
 /// The layers of a storey's lines: a deck's stroke over the ground.
 fn storey_bands(ctx: &Ctx, lines: &mut [WayLine]) {
     for line in lines {
-        deck::deck_bands(line, &|p| ctx.units(ctx.rules.structures.edge_band_m, p));
+        deck::deck_bands(line, ctx);
     }
 }
 
@@ -1165,13 +1168,18 @@ const END_UNITS: f64 = 2.0;
 const DECK_END_UNITS: f64 = 4.0;
 
 /// A line's deck end lines: the end point, the unit direction into the line and the half-width of its core (units).
-fn deck_ends(line: &WayLine) -> Vec<[f64; 5]> {
+fn deck_ends(ctx: &Ctx, line: &WayLine) -> Vec<[f64; 5]> {
     let n = line.p.len();
     let end = |at: usize, next: usize| {
         let (p, q) = (line.p[at], line.p[next]);
         let d = [f64::from(q[0] - p[0]), f64::from(q[1] - p[1])];
         let len = libm::hypot(d[0], d[1]).max(1e-9);
-        [f64::from(p[0]), f64::from(p[1]), d[0] / len, d[1] / len, line.bands[at][VERGE]]
+        let half = if walk::bridge_stub(ctx.graph, line.way) {
+            line.h[at] + ctx.units(line.sec.sidewalk_m, p)
+        } else {
+            line.bands[at][VERGE]
+        };
+        [f64::from(p[0]), f64::from(p[1]), d[0] / len, d[1] / len, half]
     };
     let mut out = Vec::new();
     if n >= 2 && line.deck[0] {
@@ -1677,7 +1685,7 @@ fn candidates<'a>(
     let ways = lines.iter().take_while(|l| !l.sec.water).count();
     let ends: Vec<[f64; 5]> = match &decks {
         Some(d) => lines.iter().flat_map(|l| deck::open_ends(l, d.open[l.way as usize])).collect(),
-        None => lines.iter().flat_map(deck_ends).collect(),
+        None => lines.iter().flat_map(|l| deck_ends(&ctx, l)).collect(),
     };
     Candidates { lines, ways, cands, seams, win, cover, corners, mouths, ends, walk_ends: walk.ends, stats }
 }
@@ -1809,7 +1817,9 @@ const BAND_LABELS: [(Rank, Surface, HeightRule); LAYERS] = [
 /// The label of band layer k; on a deck, the slope's place holds the deck's edge band, of the sheet's lowest rank,
 /// at its way's height.
 fn band_label(k: usize, deck: bool) -> (Rank, Surface, HeightRule) {
-    if deck && k == SLOPE {
+    if deck && k == SHOULDER {
+        (Rank::Sidewalk, Surface::Sidewalk, HeightRule::KerbOffset)
+    } else if deck && k == SLOPE {
         (Rank::Slope, Surface::DeckEdge, HeightRule::Owner)
     } else {
         BAND_LABELS[k]

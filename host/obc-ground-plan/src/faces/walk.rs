@@ -16,7 +16,7 @@ use super::points::{Arm, Rounded, TwoFoot, INSET};
 use super::stroke::{boolean, left, pie_between, pieces_along, push_positive, side_along, union, unit, Rings, STEPS};
 use super::{Cand, Ctx, Label, Owner, Point, Rank, WayLine, TERRAIN, VERGE};
 use crate::faces::{HeightRule, Surface};
-use crate::graph::Level;
+use crate::graph::{Family, Level, PointRef, WayGraph};
 use crate::CellInput;
 
 /// A width rule of a line side: from a point of the line (frame units) along the line's unit direction `dir`, the
@@ -650,9 +650,77 @@ enum Run {
     Partner(Arm, f64, f64),
 }
 
+/// A short piece split from a bridge inherits the paths on the through road. Never
+/// infer them from a side arm, or across a longer interruption in the mapped walks.
+const STUB_M: f64 = 5.0;
+
+pub(super) fn carries_walks(g: &WayGraph, w: u32) -> bool {
+    let way = &g.ways[w as usize];
+    if way.level != Level::Deck || way.family != Family::Road || g.parts[way.part as usize].level != Level::Deck {
+        return false;
+    }
+    let walks = |a: &crate::graph::Arm, pos: P| {
+        let road = &g.ways[a.way as usize];
+        if road.level != Level::Ground || road.class != way.class || road.family != Family::Road {
+            return false;
+        }
+        let i = g.sample_near(a.way, pos);
+        let seg = if a.dir > 0 { Some(i) } else { i.checked_sub(1) };
+        seg.is_some_and(|k| {
+            road.samples.contains(&k) && k + 1 < road.samples.end && g.samples[k as usize].walk & 3 == 3
+        })
+    };
+    let mut ends = [false; 2];
+    for joint in &g.joints {
+        let Some(k) = joint.arms.iter().position(|a| a.way == w) else { continue };
+        let stub = &joint.arms[1 - k];
+        let road = &g.ways[stub.way as usize];
+        if stub.level != Level::Ground || road.part != way.part || stub.room_m > STUB_M {
+            return false;
+        }
+        let through = match stub.next {
+            Some(PointRef::Joint(i)) => {
+                let j = &g.joints[i as usize];
+                j.arms.iter().any(|a| a.way != stub.way && walks(a, j.pos))
+            }
+            Some(PointRef::Junction(i)) => {
+                let j = &g.junctions[i as usize];
+                j.arms.iter().any(|a| a.way == stub.way && a.host)
+                    && j.arms.iter().any(|a| a.way != stub.way && a.host && walks(a, j.pos))
+            }
+            _ => false,
+        };
+        if !through {
+            return false;
+        }
+        ends[usize::from(joint.arms[k].dir < 0)] = true;
+    }
+    ends == [true; 2]
+}
+
+pub(super) fn bridge_stub(g: &WayGraph, w: u32) -> bool {
+    g.joints.iter().any(|j| {
+        j.arms.iter().any(|a| a.way == w && a.level == Level::Ground)
+            && j.arms.iter().any(|a| a.level == Level::Deck && carries_walks(g, a.way))
+    })
+}
+
+/// Establish both sidewalk bits before junction corners choose their radii.
+pub(super) fn bridge_approaches(g: &WayGraph, lines: &mut [WayLine]) {
+    for line in lines.iter_mut().filter(|l| l.deck.contains(&true) && bridge_stub(g, l.way)) {
+        line.walk.fill(3);
+    }
+}
+
+struct DeckPoint {
+    pos: P,
+    through: Option<u32>,
+    strokes: Vec<Stroke>,
+}
+
 /// The points of the cell's ground level where a deck starts, each with the strokes of its deck arms
 /// (`deck_lines`: their paved layers and `edge_band_m`, as the ceilings').
-fn deck_points(ctx: &Ctx, input: &CellInput, lines: &[WayLine], bx: [i32; 4]) -> Vec<(P, Vec<Stroke>)> {
+fn deck_points(ctx: &Ctx, input: &CellInput, lines: &[WayLine], bx: [i32; 4]) -> Vec<DeckPoint> {
     let g = ctx.graph;
     let arms = (g.junctions.iter().map(|j| (j.pos, &j.arms[..]))).chain(g.joints.iter().map(|j| (j.pos, &j.arms[..])));
     let found: Vec<(P, Vec<u32>)> = arms
@@ -672,7 +740,11 @@ fn deck_points(ctx: &Ctx, input: &CellInput, lines: &[WayLine], bx: [i32; 4]) ->
     let wanted: Vec<u32> = found.iter().flat_map(|f| f.1.iter().copied()).collect();
     let decks = super::deck_lines(ctx, input, &|w| wanted.contains(&w) && super::on_deck(g, w), bx);
     (found.into_iter())
-        .map(|(pos, ways)| (pos, decks.iter().filter(|d| ways.contains(&d.way)).map(Stroke::of).collect()))
+        .map(|(pos, ways)| DeckPoint {
+            pos,
+            through: ways.iter().copied().find(|&w| carries_walks(g, w)),
+            strokes: decks.iter().filter(|d| ways.contains(&d.way)).map(Stroke::of).collect(),
+        })
         .collect()
 }
 
@@ -885,11 +957,14 @@ pub(super) fn build(
     let (k, r) = ramp;
     let units = |m: f64, p: [f64; 2]| ctx.units(m, round(p));
     let mpu = |p: [f64; 2]| 1.0 / units(1.0, p);
+    let decks = deck_points(ctx, input, lines, bx);
     // The pieces from the bits, inside the read box: a run of segments with the bit; a taper at each end, but at
-    // the box's edge.
+    // the box's edge and where the slab continues over a deck.
     let mut pieces: Vec<Vec<Piece>> = vec![Vec::new(); 2 * lines.len()];
     for (l, line) in lines.iter().enumerate() {
         let Some((first, last)) = runs[l].filter(|_| full_m(line) > 0.0) else { continue };
+        let through =
+            |i: usize, e: usize| line.deck[e] && decks.iter().any(|d| d.pos == line.p[i] && d.through.is_some());
         for side in [1.0, -1.0] {
             let mut i = first;
             while i + 1 < last {
@@ -901,8 +976,8 @@ pub(super) fn build(
                 while j + 1 < last && walks_seg(line, j, side) {
                     j += 1;
                 }
-                let lo = if i == first && first > 0 { Tip::Open } else { Tip::Taper };
-                let hi = if j + 1 == last && last < line.p.len() { Tip::Open } else { Tip::Taper };
+                let lo = if i == first && (first > 0 || through(i, 0)) { Tip::Open } else { Tip::Taper };
+                let hi = if j + 1 == last && (last < line.p.len() || through(j, 1)) { Tip::Open } else { Tip::Taper };
                 pieces[side_of(l, side)].push(Piece { x: [i as f64, j as f64], tip: [lo, hi], into: [0.0; 2] });
                 i = j;
             }
@@ -911,7 +986,6 @@ pub(super) fn build(
     if pieces.iter().all(Vec::is_empty) {
         return Walk::default();
     }
-    let decks = deck_points(ctx, input, lines, bx);
     let mut cuts: Vec<Vec<Cut>> = (0..pieces.len()).map(|_| Vec::new()).collect();
     let mut rings: Vec<Rings> = vec![Vec::new(); pieces.len()];
     let mut joins: Vec<Join> = Vec::new();
@@ -948,7 +1022,7 @@ pub(super) fn build(
             rounded[pi].two_foot.iter().map(|t| (Some(t), t.arms[0], t.arms[1])).collect()
         };
         // No ring or join where a deck leaves the ground: the cut-out below ends the slabs there.
-        let deck = decks.iter().any(|d| d.0 == pt.pos);
+        let deck = decks.iter().any(|d| d.pos == pt.pos);
         for (round_of, a, b) in pairs {
             let (arm_a, arm_b) = (pt.arms[a], pt.arms[b]);
             let (sa, sb) = (f64::from(arm_a.dir), -f64::from(arm_b.dir));
@@ -1039,10 +1113,10 @@ pub(super) fn build(
             false => (Some(l.way), l.sec.group == "road", Stroke::of(l)),
         })
         .collect();
-    for (_, strokes) in decks {
-        for s in strokes {
+    for deck in decks {
+        for s in deck.strokes {
             if !all.iter().any(|f| f.2.pts == s.pts) {
-                all.push((None, true, s));
+                all.push((deck.through, true, s));
             }
         }
     }

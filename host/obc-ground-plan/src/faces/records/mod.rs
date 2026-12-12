@@ -988,7 +988,8 @@ fn encode(
     // The ceiling lines after them, each one leg (`faces::ceiling_lines`), with the drop in word 10.
     let heights = &rules.plan.heights;
     // The ground ways' deck end lines: their end point, the unit direction into the way.
-    let ends: Vec<[f64; 5]> = lines.iter().flat_map(super::deck_ends).collect();
+    let ctx = super::Ctx { graph, rules, origin };
+    let ends: Vec<[f64; 5]> = lines.iter().flat_map(|l| super::deck_ends(&ctx, l)).collect();
     let unit = |v: [f64; 2]| {
         let len = libm::hypot(v[0], v[1]);
         (len > 1e-9).then(|| [v[0] / len, v[1] / len])
@@ -1491,7 +1492,7 @@ fn encode(
     words[3] = (rec.len() + ceilings.len()) as u32;
     words[10] = (origin.y / CELL_UNITS) as u32;
     words.extend(rules.plan.heights.words());
-    // The sidewalks' table before the candidates: a storey's merge keeps every word before them.
+    // The sidewalk rows precede the taper rules so a storey can append its constant-width rows.
     words[15] = words.len() as u32;
     let w = &rules.plan.walk;
     let mut rows = vec![f(w.end_slope), f(w.end_round_m), rec.len() as u32];
