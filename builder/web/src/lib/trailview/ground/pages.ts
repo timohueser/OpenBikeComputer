@@ -405,10 +405,11 @@ const touches = (node: Node, read: Node) => node.level === read.level && Math.ab
  * a texel of that level, and where a level does not know a height it reads a coarser one there.
  */
 export function marches(page: Node, node: Node): boolean {
-    const c = page.level - node.level, texel = 2 ** c, side = PAGE * texel;
+    if (node.level > page.level) return false;
+    const texel = 2 ** (page.level - node.level), side = PAGE * texel;
     const reach = Math.min(20 * texel, HORIZON_M / texelMetres(page)) + texel;
     const meets = (p: number, n: number) => n * side < (p + 1) * PAGE + reach && (n + 1) * side > p * PAGE - reach;
-    return c >= 0 && meets(page.x, node.x) && meets(page.y, node.y);
+    return meets(page.x, node.x) && meets(page.y, node.y);
 }
 
 /** Metres per texel of a node's page at its latitude. */

@@ -4,7 +4,7 @@ import { WALK_EYE } from '../trailview/frame/camera';
 import { CURVATURE } from '../trailview/frame/frame';
 import { curveOf, PATH_SAG } from '../trailview/stream/curve';
 import { decodeFeatures, EXTENT, unitScale, type Feature, type FeaturePart } from '../trailview/stream/features';
-import { featureTiles } from '../trailview/stream/terrain';
+import type { EyeTiles } from '../trailview/stream/terrain';
 import type { PlannerConfig } from './config';
 import { kilometres, nearestOnLine, type Coordinate } from './geo';
 import { fetchTile } from './layers/archive';
@@ -48,12 +48,12 @@ const EARTH_M = 6_378_137;
 const RAD = Math.PI / 180;
 
 /** Where the eye starts and where it looks, from the drop. A failed or slow load leaves the eye at the drop, looking north. */
-export async function firstView(config: PlannerConfig, at: Coordinate, near: Near, closed: AbortSignal): Promise<FirstView> {
+export async function firstView(config: PlannerConfig, at: Coordinate, near: Near, closed: AbortSignal, tiles: EyeTiles['features']): Promise<FirstView> {
     const radius = Math.min(ON_LINE_PX * near.metresPerPx, MAX_SNAP_M);
     const route = routeView(near.route, at, radius);
     if (route) return route;
     const deadline = new Promise<void>(resolve => setTimeout(resolve, DEADLINE_MS));
-    const [features, height] = await Promise.all([settled('roads and houses', dropFeatures(config, at, closed), deadline), settled('terrain', terrainNear(config, at, closed), deadline)]);
+    const [features, height] = await Promise.all([settled('roads and houses', dropFeatures(tiles, at), deadline), settled('terrain', terrainNear(config, at, closed), deadline)]);
     closed.throwIfAborted();
     const { eye, along } = features ? place(features, at, radius) : { eye: [0, 0] as Xy, along: undefined };
     const headings = along === undefined ? Array.from({ length: 36 }, (_, i) => i * 10) : [along, (along + 180) % 360];
@@ -189,9 +189,9 @@ function coordinateOf(at: Coordinate, [east, north]: Xy): { lon: number; lat: nu
 }
 
 /** The features of the feature tile under `at`; none when the release has no feature layer. */
-async function dropFeatures(config: PlannerConfig, at: Coordinate, closed: AbortSignal): Promise<Feature[]> {
+async function dropFeatures(tiles: EyeTiles['features'], at: Coordinate): Promise<Feature[]> {
     const [x, y] = worldPixel(at, 2 ** FEATURE_ZOOM).map(Math.floor);
-    const body = await featureTiles(config, closed)?.(FEATURE_ZOOM, x, y);
+    const body = await tiles?.(FEATURE_ZOOM, x, y);
     if (!body) return [];
     let bytes = new Uint8Array(body);
     // A tile service may hand over the gzip of the archive as it is.

@@ -164,8 +164,8 @@ export interface EyeTiles {
  * once: they load while the engine opens the ground and compiles its pipelines. The first fetch of the
  * terrain tile takes its body. `caps` of the budget size the feature bodies kept. An abort of `stop` ends every request.
  */
-export function eyeTiles(config: PlannerConfig, lonLat: [number, number], caps: Budget['caps'], stop: AbortSignal): EyeTiles {
-    const fetch = releaseTiles(config, stop), features = featureTiles(config, stop, caps.featureBodies), at = (z: number) => worldPixel(lonLat, 2 ** z).map(Math.floor);
+export function eyeTiles(config: PlannerConfig, lonLat: [number, number], caps: Budget['caps'], stop: AbortSignal, features = featureTiles(config, stop, caps.featureBodies)): EyeTiles {
+    const fetch = releaseTiles(config, stop), at = (z: number) => worldPixel(lonLat, 2 ** z).map(Math.floor);
     const [ex, ey] = at(TILE_ZOOM), [fx, fy] = at(DEEPEST);
     let early: Promise<ArrayBuffer | undefined> | undefined = fetch(TILE_ZOOM, ex, ey);
     // The features keep their body; a view that never asks for the terrain tile leaves its failure unseen.
