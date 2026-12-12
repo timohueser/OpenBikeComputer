@@ -5,12 +5,13 @@ import { stationAt } from '../structures/stations';
 import { stationsIn, vergeClear, walkAt } from './cores';
 import { classOf, sideOf } from './section';
 
-const LOCAL = new Set(['secondary', 'tertiary', 'residential', 'living_street', 'unclassified', 'pedestrian']);
+export const LOCAL = new Set(['secondary', 'tertiary', 'residential', 'living_street', 'unclassified', 'pedestrian']);
 const SPACING = 8, RADIUS = 2.6;
 /** Model numbers reserved for candidates. Only the renderer has the regional ground pages to pick a model. */
-export const GARDEN = 0xfffe, CENTRE = 0xffff;
+export const STREET_KINDS = ['paving', 'border', 'planting', 'garden', 'centre'] as const;
+export const PAVING = 0x10000 - STREET_KINDS.length, BORDER = PAVING + 1, PLANTING = PAVING + 2, GARDEN = PAVING + 3, CENTRE = PAVING + 4;
 
-interface Site { x: number; y: number; yaw: number; model: number }
+export interface Site { x: number; y: number; yaw: number; model: number; height?: number; tint?: number }
 const cache = new WeakMap<Shapes, Site[]>();
 
 /** Sample both sides on the stroke's metre grid, including the tile buffer for agreement at cuts.
@@ -27,7 +28,7 @@ function sites({ shapes, cores }: Pick<Build, 'shapes' | 'cores'>): Site[] {
             const s = stationAt(st, d), unit = metresPerUnit(s.y);
             if (Math.abs(stationAt(st, d - 2).z - stationAt(st, d + 2).z) > 0.32) continue;
             const cover = houseCover(town, s.x, s.y, unit, shapes.square, RULES.BUFFER_M / unit);
-            if (cover < 0.06) continue;
+            if (cover < 0.245) continue;
             for (const side of [-1, 1] as const) {
                 const { edge } = sideOf(line, side, s.v, s.h), a = (edge + 1.65) * side;
                 let x = s.x + s.ax * a, y = s.y + s.ay * a;
@@ -43,7 +44,7 @@ function sites({ shapes, cores }: Pick<Build, 'shapes' | 'cores'>): Site[] {
                 let busy = false;
                 near(grid, x, y, x, y, 2 * RADIUS / unit, i => (busy ||= Math.hypot(found[i].x - x, found[i].y - y) * unit < 2 * RADIUS));
                 if (busy) continue;
-                found.push({ x, y, yaw: Math.atan2(-side * s.ax, -side * s.ay), model: cover >= 0.245 ? CENTRE : GARDEN });
+                found.push({ x, y, yaw: Math.atan2(-side * s.ax, -side * s.ay), model: CENTRE });
                 add(grid, [x, y, x, y]);
             }
         }
@@ -51,9 +52,12 @@ function sites({ shapes, cores }: Pick<Build, 'shapes' | 'cores'>): Site[] {
     return found;
 }
 
+export function townSites(out: Pick<Build, 'shapes' | 'cores'>) {
+    return cache.get(out.shapes) ?? cache.set(out.shapes, sites(out)).get(out.shapes)!;
+}
+
 export function frontages(out: Pick<Build, 'shapes' | 'cores' | 'owns' | 'cornered' | 'taken'>): Site[] {
-    const all = cache.get(out.shapes) ?? cache.set(out.shapes, sites(out)).get(out.shapes)!;
-    return all.filter(({ x, y, yaw }) => {
+    return townSites(out).filter(({ x, y, yaw }) => {
         if (!out.owns(x, y)) return false;
         const unit = metresPerUnit(y);
         if (out.taken.some(([u, v, r]) => Math.hypot(u - x, v - y) * unit < RADIUS + r)) return false;

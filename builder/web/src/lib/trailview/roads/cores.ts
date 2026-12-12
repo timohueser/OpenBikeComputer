@@ -192,19 +192,19 @@ export function walkAt(cores: Cores, x: number, y: number): Foot | undefined {
 }
 
 /** Cover the whole street bed with three discs. Query the neighbourhood once per site. */
-export function vergeClear(cores: Cores, x: number, y: number, yaw: number, cornered: (x: number, y: number) => boolean): boolean {
+export function vergeClear(cores: Cores, x: number, y: number, yaw: number, cornered: (x: number, y: number) => boolean, narrow = false): boolean {
     const unit = metresPerUnit(y), reach = 2.8 / unit, { shapes, town } = cores;
-    const ways = sidesNear(cores, isWay, x, y, 2.8);
+    const ways = sidesNear(cores, isWay, x, y, 2.8), radius = narrow ? 0.98 : 1.2;
     for (const q of [0, -1.6, 1.6]) {
         const u = x + Math.cos(yaw) * q / unit, v = y - Math.sin(yaw) * q / unit;
-        if (cornered(u, v) || deepest(cores, ways, u, v, (_, edge) => edge + 1.2)) return false;
+        if (cornered(u, v) || deepest(cores, ways, u, v, (_, edge) => edge + radius)) return false;
     }
     let blocked = false;
     near(town, x, y, x, y, reach, b => {
         const { rings } = shapes.buildings[b];
         // A tree's crown reaches further across the verge than the ends of the bed.
-        blocked ||= insideRings(rings, x, y) || ringsDistance(rings, x, y) * unit < 2.15
-            || [-1.6, 1.6].some(q => ringsDistance(rings, x + Math.cos(yaw) * q / unit, y - Math.sin(yaw) * q / unit) * unit < 1.2);
+        blocked ||= insideRings(rings, x, y) || ringsDistance(rings, x, y) * unit < (narrow ? radius : 2.15)
+            || [-1.6, 1.6].some(q => ringsDistance(rings, x + Math.cos(yaw) * q / unit, y - Math.sin(yaw) * q / unit) * unit < radius);
     });
     if (blocked || waterNear(cores, x, y, reach).some(r => insideRings(r, x, y) || ringsDistance(r, x, y) <= reach)) return false;
     return !sidesNear(cores, l => !isWay(l), x, y, 6).some(k => {
@@ -214,7 +214,7 @@ export function vergeClear(cores: Cores, x: number, y: number, yaw: number, corn
 }
 
 /** The rings of the tile's lakes, seas and river areas that have a ring whose box comes within `reach` world units of world point x, y, in the tile's order. */
-function waterNear({ shapes }: Cores, x: number, y: number, reach: number): number[][][] {
+export function waterNear({ shapes }: Cores, x: number, y: number, reach: number): number[][][] {
     const { outlines } = tileIndex(shapes), { seasFrom, padsFrom, areasFrom, buildingsFrom } = outlines, found: number[][][] = [];
     // The outlines hold the pads between the seas and the river areas, and the buildings after them. One unit more for the rounding.
     for (const k of nearBoxes(outlines, [x, y, x, y], reach + 1)) {

@@ -1,6 +1,7 @@
 import { KINDS, POINT_MODELS } from '../kinds';
 import { placed, type Build, type Placement } from '../kinds/kind';
-import { frontages } from '../roads/frontages';
+import { gardens } from '../roads/gardens';
+import { frontages, townSites } from '../roads/frontages';
 import { coresOf } from '../roads/cores';
 import { packPoints, type Point } from '../instances/points';
 import type { Feature } from '../stream/features';
@@ -126,6 +127,7 @@ export function structureMeshes(list: Feature[], tile: Node, node: Node): NodeMe
     kind = 'road';
     streetLamps(out);
     for (const site of frontages(out)) points.push({ ...site, height: 1, tint: 1 });
+    for (const site of gardens(out, list, tile, townSites(out))) points.push({ height: 1, tint: 1, ...site });
     const meshes = ({ mesh, anchored }: typeof far): Meshes => ({ structures: mesh.mesh(), anchored: anchored.mesh() });
     const kept = points.filter(p => p.model >= 0), off = new Set(kept.filter(p => parts.taken.some(ring => insideRings([ring], p.x, p.y))));
     const packed = points.length ? packPoints(off.size ? [...kept.filter(p => !off.has(p)), ...off] : kept) : null;

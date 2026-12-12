@@ -37,6 +37,20 @@ describe('the house records of a feature tile', () => {
         expect((records[7] >> 6) & 1).toBe(TEMPLATE);
     });
 
+    it('draws the taller of two buildings with the same outer walls once, keeping the adjoining building', () => {
+        const school = building('school', [3000, 3000, 3200, 3000, 3200, 3200, 3000, 3200]);
+        school.tags['building:levels'] = '3';
+        const low = building('yes', [3200, 3200, 3200, 3000, 3000, 3000, 3000, 3200]);
+        low.tags.height = '7.5';
+        low.tags['roof:shape'] = 'flat';
+        low.parts.push({ outer: false, xy: new Int32Array(rectangle(3100, 3100, 60, 60, 0)), z: null });
+        const next = building('house', rectangle(3300, 3100, 200, 200, 0));
+        const expected = tileHouses([school, next], TILE);
+        expect(expected.records.length).toBe(2 * RECORD_WORDS);
+        expect(tileHouses([school, low, next], TILE)).toEqual(expected);
+        expect(tileHouses([low, school, next], TILE)).toEqual(expected);
+    });
+
     it('keeps a recessed corner that a ground road enters, without cutting the house for a bridge', () => {
         const ell = building('house', [3000, 3100, 3100, 3100, 3100, 3000, 3200, 3000, 3200, 3200, 3000, 3200]);
         const road: Feature = { kind: 'road', tags: { highway: 'residential' }, geometry: 'line',

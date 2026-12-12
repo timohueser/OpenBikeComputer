@@ -729,7 +729,7 @@ export class TrailView {
         const reach = this.reach();
         this.trees.update(this.extras.date, reach);
         this.forest.update(lonLat);
-        this.plants.update(lonLat, this.extras.date, place.above, reach);
+        this.plants.update(lonLat, this.extras.date, place.above, reach, this.kindPoints.lawns);
         this.rows.update(lonLat);
         this.dressing.update(lonLat, reach);
         const group = this.groundLook.group;

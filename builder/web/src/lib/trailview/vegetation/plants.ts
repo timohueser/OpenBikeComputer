@@ -72,6 +72,7 @@ export class Plants implements Producer {
     private reach: Reach = { reach: new Set(), near: new Set() };
     private surface?: GPUBindGroup;
     private features?: GPUBindGroup;
+    private lawns?: Uint32Array;
     private sides: [number, number] = [0, 0];
 
     constructor(rules: Rules, trees: TreeModels, private readonly instances: Instances, private readonly files: ModelFiles) {
@@ -145,7 +146,8 @@ export class Plants implements Producer {
         this.resources = undefined;
         const { device } = gpu;
         const data = gpu.buffer('vegetation', this.data.byteLength, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
-        const params = gpu.buffer('vegetation', 64, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+        this.lawns = undefined;
+        const params = gpu.buffer('vegetation', 48 + 2048, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
         device.queue.writeBuffer(data, 0, this.data);
         const [groundPlants, shrubs] = await gpu.once(plantPipelines);
         this.resources = {
@@ -160,7 +162,7 @@ export class Plants implements Producer {
      * The models of the date's season for the regions in reach, and the windows of the grids about the eye at (lon, lat), `above`
      * metres over the ground.
      */
-    update(lonLat: [number, number], date: string, above: number, reach: Reach): void {
+    update(lonLat: [number, number], date: string, above: number, reach: Reach, lawns: Uint32Array<ArrayBuffer>): void {
         const season = seasonOf(date), asking = season !== this.season || reach !== this.reach;
         this.season = season;
         this.reach = reach;
@@ -184,6 +186,10 @@ export class Plants implements Producer {
         new Float32Array(params.buffer)[8] = Math.max(0, above);
         this.sides = [params[2], params[6]];
         r.gpu.device.queue.writeBuffer(r.params, 0, params);
+        if (this.lawns !== lawns) {
+            r.gpu.device.queue.writeBuffer(r.params, 48, lawns);
+            this.lawns = lawns;
+        }
     }
 
     encode(pass: GPUComputePassEncoder, ground: GPUBindGroup, view: number): void {

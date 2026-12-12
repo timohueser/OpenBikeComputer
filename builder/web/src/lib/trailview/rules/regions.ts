@@ -76,7 +76,7 @@ export interface Region {
     look: Look;
     /** Indexes in `styles` of the region's pack: its house style, and the style of its cottages and houses. */
     houses: [number, number];
-    streets?: { built: Ramp; garden: string[]; centre: string[] };
+    streets?: { built: Ramp; garden: string[]; border: string[]; planting: string[]; paving: string[]; centre: string[] };
     /** The trees of the region's pack, by species. */
     trees: TreeRule[];
     /** The herds of the region's pack. */
