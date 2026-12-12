@@ -1,4 +1,4 @@
-// Storey 0's track and step details (`mesh/details.rs` of obc-ground-plan): each part built here from its rings,
+// Track and step details (`mesh/details.rs` of obc-ground-plan): each part built here from its rings,
 // corners of the cell's storey mesh at their heights from corners.wgsl, as culvert_vertex builds a mouth; an instance
 // is a part and a vertex one of its corners, which its draw's triangles share (details.ts). They shade with the
 // pieces' fragment stage without PIECE: by their facets, each triangle with the look

@@ -27,6 +27,30 @@ function expectAroundBore(line: Line) {
 }
 
 describe('the box of a portal', () => {
+    it('fits parallel portals between neighbouring bores on the same level', () => {
+        const road = (y: number, z: number) => [
+            way('road', { highway: 'motorway' }, [7900, y, 8000, y], [z, z]),
+            way('tunnel', { highway: 'motorway', tunnel: 'yes', parts: 'arch none' }, [8000, y, 8500, y], [z, z]),
+        ];
+        const pair = (z: number) => features([...road(8000, 1000), ...road(8054, z)], TILE).lines.filter(l => l.kind === TUNNEL);
+        const adjacent = pair(1000), stacked = pair(1010);
+        const width = (lines: Line[]) => lines.reduce((w, l) => w + portalBox(l, 0, l.z.length - 1)[1], 0);
+        const spacing = Math.abs(adjacent[0].xy[1] - adjacent[1].xy[1]) * metresPerUnit(adjacent[0].xy[1]);
+        expect(width(adjacent)).toBeLessThan(spacing);
+        expect(width(stacked)).toBeGreaterThan(spacing);
+    });
+
+    it('leaves a footway open only where the measured uncovered collar spans the whole access leg', () => {
+        const path = (collar: string) => tunnel([
+            way('path', { highway: 'footway' }, [7950, 8000, 8000, 8000], [1000, 1000]),
+            way('tunnel', { highway: 'footway', tunnel: 'yes', parts: 'box none' }, [8000, 8000, 8050, 8000], [1000, 998]),
+            way('path', { highway: 'footway' }, [8050, 8000, 8050, 8200], [998, 998]),
+            { kind: 'tunnel-end', geometry: 'point', parts: [], tags: { part: 'box', shift: '0', collar, way: worldPoint(TILE, [8000, 8000], 0).map(v => v * 16).join(' ') } },
+        ]);
+        expect(path('12').ramp).toBe(true);
+        expect(path('3').ramp).toBeFalsy();
+    });
+
     it('keeps its foot under the bore floor and its roof over the crown, and ends at the other end of a short tunnel where that is a portal', () => {
         expectAroundBore(tunnel(decodeFeatures(new Uint8Array(gunzipSync(readFileSync(new URL(`../../../../tests/browser/trailview/fixture/features/13/${TILE.x}/${TILE.y}.bin`, import.meta.url)))))));
         // Flat for a metre, then 15 % up, 10 m long: a path meets the ground at its first end, and at the other end in `both`.

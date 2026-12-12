@@ -265,7 +265,7 @@ fn stamped_ground(base: f32, s: Stamp) -> f32 {
 
 // The height of a record over that ground: a paved one keeps its height, every other one keeps within the bounds.
 fn stamp_bounded(h: f32, paved: bool, s: Stamp) -> f32 {
-    return select(clamp(h, s.lo, s.hi), h, paved);
+    return select(clamp(h, s.bank, s.hi), h, paved);
 }
 
 fn word(at: u32) -> u32 {
@@ -353,6 +353,8 @@ fn crosses(c: vec2f, p: vec2f, a: vec2f, b: vec2f) -> bool {
 struct Stamp {
     lo: f32,
     hi: f32,
+    // The lower bound before tunnel cover. A paved cut may need its own slope below it.
+    bank: f32,
     conflict: bool,
     water: f32,
     // The nearest lake shore alone, negative in a lake.
@@ -372,7 +374,7 @@ struct Stamp {
 // The stamp of world point p, a texel centre of a node of `level` whose first texel is `first`, from
 // the node's data at `data`.
 fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
-    var out = Stamp(-INF, INF, false, -1e30, INF, false, false, INF, INF, false, vec2f(1.0, 0.0));
+    var out = Stamp(-INF, INF, -INF, false, -1e30, INF, false, false, INF, INF, false, vec2f(1.0, 0.0));
     if (data == NO_DATA) {
         return out;
     }
@@ -484,7 +486,8 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
             continue;
         }
         let own = real(r + 8u);
-        let rule = stamp_rules.profiles[(word(r + 5u) >> 16u) & 0xffu];
+        let flags = word(r + 5u);
+        let rule = stamp_rules.profiles[(flags >> 16u) & 0xffu];
         let g = along(r, p, unit);
         let shows = road_shows(own, rule, level);
         if (kind == RIVER || kind == STREAM) {
@@ -520,23 +523,25 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
                 edge = vec2f(max(edge.x, g.z - rule.tol - edge_cap(x, texel)), min(edge.y, g.z + rule.tol + edge_cap(x, texel)));
             }
         } else {
-            if ((word(r + 13u) & 0xffffu) != line) {
+            let shape = word(r + 13u);
+            if ((shape & 0xffffu) != line) {
                 out.conflict = out.conflict || (line_near && !line_held);
-                line = word(r + 13u) & 0xffffu;
+                line = shape & 0xffffu;
                 line_near = false;
                 line_held = false;
             }
             // The line's own half-width gates it on every segment alike. Beside the line's index, the 2 cm steps
             // that its edge lies out at the segment's start and end taper it to a partner's at a joint.
-            let taper = bitcast<i32>(word(r + 13u));
+            let taper = bitcast<i32>(shape);
             let h = own + mix(f32((taper << 8u) >> 24u), f32(taper >> 24u), clamp(g.da / max(g.da + g.db, 1e-6), 0.0, 1.0)) * 0.02;
             // A bridge past its abutments holds the ground under its deck.
             let bridge = kind == BRIDGE;
-            if (bridge && g.lateral < INF && shows
-                && min(real(r + 14u) + g.da, real(r + 15u) + g.db) >= ABUTMENT_CELLS * MESH_TEXELS * texel) {
+            let into = min(real(r + 14u) + g.da, real(r + 15u) + g.db) / (MESH_TEXELS * texel);
+            if (bridge && g.lateral < INF && shows && into >= ABUTMENT_CELLS) {
                 let x = max(0.0, g.lateral - h - TROUGH_M);
-                let reach = min(TROUGH_REACH_M, reach_limit(texel) - h - TROUGH_M);
-                hi[TROUGH] = min(hi[TROUGH], g.z - f32(word(r + 5u) >> 24u) * 0.1 - CLEAR_M + widen(x, reach, 1.0));
+                // Taper the cut laterally at the abutment so it cannot slice across a hillside.
+                let reach = min(min(TROUGH_REACH_M, reach_limit(texel) - h - TROUGH_M), (into - ABUTMENT_CELLS) * MESH_TEXELS * texel);
+                hi[TROUGH] = min(hi[TROUGH], g.z - f32(flags >> 24u) * 0.1 - CLEAR_M + widen(x, reach, 1.0));
                 if (g.lateral <= h) {
                     hi[DECK] = min(hi[DECK], g.z - DECK_GAP_M);
                     under_deck = true;
@@ -546,31 +551,34 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
             // A tunnel that draws as parts stamps nothing from its openings to the start of its parts' cover: the ground
             // there is the ground that the bake's measure read to fit the parts. Word 12 holds the decimetres of that stretch from
             // the segment's start and from its end (`nodeStamps` of bins.ts).
-            let bare = word(r + 12u);
-            if (kind == TUNNEL && bare != 0u && g.lateral < INF && (g.da < f32(bare & 0xffffu) * 0.1 || g.db < f32(bare >> 16u) * 0.1)) {
-                continue;
-            }
-            // A tunnel past its portals holds the ground over its bore.
-            if (kind == TUNNEL && g.lateral < INF && shows
-                && min(real(r + 14u) + g.da, real(r + 15u) + g.db) >= PORTAL_CELLS * MESH_TEXELS * texel) {
-                let x = max(0.0, g.lateral - h - BORE_WALL_M);
-                let reach = min(COVER_REACH_M, reach_limit(texel) - h - BORE_WALL_M);
-                lo[COVER] = max(lo[COVER], g.z + f32(word(r + 5u) >> 24u) * 0.1 + COVER_M - widen(x, reach, 1.0));
-                continue;
+            if (kind == TUNNEL && g.lateral < INF) {
+                let bare = word(r + 12u);
+                if (bare != 0u && (g.da < f32(bare & 0xffffu) * 0.1 || g.db < f32(bare >> 16u) * 0.1)) {
+                    continue;
+                }
+                // Keep the first texel level at the threshold. Inside a fallback portal's
+                // cut box the ground can rise to the roof without a vertical step in the hill.
+                if (shows && into >= select(PORTAL_CELLS, 1.0 / MESH_TEXELS, level >= 17u && bare == 0u)) {
+                    let x = max(0.0, g.lateral - h - BORE_WALL_M);
+                    let reach = min(COVER_REACH_M, reach_limit(texel) - h - BORE_WALL_M);
+                    let rise = (f32(flags >> 24u) * 0.1 + COVER_M) * min(1.0, into / PORTAL_CELLS);
+                    lo[COVER] = max(lo[COVER], g.z + rise - widen(x, reach, 1.0));
+                    continue;
+                }
             }
             // A town road's sidewalk lies at the height of its edge: its core reaches past it.
-            let walk = select(0.0, rule.walk, (word(r + 5u) & select(LEFT_WALK, RIGHT_WALK, g.side > 0.0)) != 0u);
-            if (shows && (g.beside <= h + walk || (g.core && g.lateral <= h + walk))) {
+            let core_half = h + select(0.0, rule.walk, (flags & select(LEFT_WALK, RIGHT_WALK, g.side > 0.0)) != 0u);
+            let held = g.core && g.lateral <= core_half;
+            if (shows && (g.beside <= core_half || held)) {
                 line_near = true;
-                line_held = line_held || (g.core && g.lateral <= h + walk);
+                line_held = line_held || held;
             }
             if (g.lateral >= INF) {
                 continue;
             }
             if (shows) {
                 let tol = rule.tol;
-                let core_half = h + walk;
-                if (g.core && g.lateral <= core_half) {
+                if (held) {
                     let bucket = select(ROAD_CORE, PORTAL_CORE, kind == TUNNEL);
                     lo[bucket] = max(lo[bucket], g.z - tol);
                     hi[bucket] = min(hi[bucket], g.z + tol);
@@ -578,7 +586,8 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
                 }
                 let x = max(0.0, g.lateral - core_half);
                 let reach = cone_reach(core_half, rule, texel);
-                if (g.cone && x < reach) {
+                // The facade retains the hill beside a portal. Keep lateral cuts for open ramps.
+                if (g.cone && x < reach && (kind != TUNNEL || into < 0.0)) {
                     let l = g.z - (tol + widen(x, reach, rule.fill));
                     let u = g.z + tol + widen(x, reach, rule.cut);
                     if (l > lo[CONES] || (l == lo[CONES] && x < cone_lo_x)) {
@@ -638,6 +647,8 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
     // cones and the road cores, and a bucket outside the interval pulls it to its nearest end. So the height has no step
     // where a conflict begins.
     for (var b = 0u; b < BUCKETS; b++) {
+        // COVER comes last. Its roof lifts the base ground, but cannot leave a vertical lip beside a path.
+        out.bank = out.lo;
         if (lo[b] <= -INF && hi[b] >= INF) {
             continue;
         }

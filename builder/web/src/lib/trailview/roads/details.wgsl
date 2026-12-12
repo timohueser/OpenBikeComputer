@@ -29,8 +29,8 @@ const PLANK: vec3f = vec3f(0.24, 0.13, 0.057);
 const PLANK_M: f32 = 0.2;
 const PLANK_GAP: f32 = 0.06;
 // A stone of a wall: its cell along the ground and up. Stones lie flat.
-const STONE_LONG_M: f32 = 0.267;
-const STONE_HIGH_M: f32 = 0.125;
+const STONE_LONG_M: f32 = 0.87;
+const STONE_HIGH_M: f32 = 0.32;
 // The share of a stone that a pixel spans along the wall where its length starts to double: seen along a wall, stones
 // merge along it long before they merge up it. Single stones flicker sooner than 2 pixels, measured on a walk beside the wall.
 const STONE_FROM: f32 = 0.25;
@@ -59,57 +59,27 @@ fn hash3(q: vec3f) -> vec3f {
     return fract((p.xxy + p.yxx) * p.zyx);
 }
 
-// The stone of rubble masonry at q (cell units): its hash, the gap to its edge and the way from its middle to the
-// point (cell units). The stones fill space and a wall cuts them, so they go on around any bend of a wall, and the cut
-// shows them large and small. A stone's middle keeps STONE_EDGE from its cell's faces: the eight cells about q then hold
-// the two nearest middles wherever a joint shows, but for rare stones, and cost a third of the 27 that hold them always.
-const STONE_EDGE: f32 = 0.2;
-
-struct Stone {
-    hash: vec3f,
-    gap: f32,
-    off: vec3f,
-}
-
-fn rubble_stone(q: vec3f) -> Stone {
-    let i = floor(q - 0.5);
-    // The squares of the two least distances.
-    var d1 = 64.0;
-    var d2 = 64.0;
-    var id = i;
-    var to = vec3f(0.0);
-    for (var k = 0u; k < 8u; k++) {
-        let cell = i + vec3f(vec3u(k, k >> 1u, k >> 2u) & vec3u(1u));
-        let r = cell + STONE_EDGE + (1.0 - 2.0 * STONE_EDGE) * hash3(cell) - q;
-        let d = dot(r, r);
-        if (d < d1) {
-            d2 = d1;
-            d1 = d;
-            id = cell;
-            to = r;
-        } else if (d < d2) {
-            d2 = d;
-        }
-    }
-    return Stone(hash3(id + 3.7), 0.5 * (sqrt(d2) - sqrt(d1)), -to);
-}
-
-// A wall's colour without its light, and the bump of its normal.
 struct Rubble {
     colour: vec3f,
     bump: vec3f,
 }
 
-// Stones each of its own tone between a cool and a warm grey, each face tilted its own way and falling to its joints,
-// which are dark and recessed and widen with `pixel`, the larger cells that a pixel spans: a thin joint would flicker,
-// and so would a face that a pixel spans.
+// Stagger courses in both horizontal directions so the joints wrap around corners.
+// Using the distance to each block face leaves a narrow bevel and a recessed mortar bed.
 fn rubble_stones(q: vec3f, pixel: f32) -> Rubble {
-    let c = rubble_stone(q);
-    let tone = mix(vec3f(0.35, 0.345, 0.335), vec3f(0.45, 0.42, 0.37), c.hash.y) * (0.8 + 0.4 * c.hash.x);
-    let rust = mix(vec3f(1.0), vec3f(1.1, 0.94, 0.78), step(0.88, c.hash.z));
-    let joint = mix(0.35, 1.0, smoothstep(0.015 - pixel, 0.06 + pixel, c.gap));
-    let bump = STONE_TILT * (c.hash - 0.5) + STONE_FALL * c.off * (1.0 - smoothstep(0.0, 0.18, c.gap));
-    return Rubble(tone * rust * joint * (0.92 + 0.16 * noise(q.xz * 6.0 + q.y)), bump * (1.0 - smoothstep(0.1, 0.3, pixel)));
+    let grain = noise(q.xy * 5.0 + q.z) - 0.5;
+    let z = q.z + grain * 0.085;
+    let row = hash3(vec3f(floor(z), 1.7, 5.3));
+    let cell = vec3f(q.xy + row.xy + grain * 0.025, z);
+    let stone = hash3(floor(cell));
+    let off = fract(cell) - 0.5;
+    let edge = (0.5 - abs(off)) * vec3f(2.5, 2.5, 1.0);
+    let joint = smoothstep(0.005 - pixel, 0.07 + pixel, min(edge.z, min(edge.x, edge.y)));
+    let bevel = 1.0 - smoothstep(vec3f(0.0), vec3f(0.13), edge);
+    let bump = STONE_TILT * (stone - 0.5) + STONE_FALL * sign(off) * bevel;
+    let tone = mix(vec3f(0.27, 0.28, 0.29), vec3f(0.44, 0.41, 0.36), stone.y);
+    let colour = tone * (0.84 + 0.32 * stone.x + 0.23 * grain) * mix(0.38, 1.0, joint);
+    return Rubble(colour, bump * (1.0 - smoothstep(0.1, 0.3, pixel)));
 }
 
 // Rubble masonry at p (world metres) by a pixel's two reaches on the wall, `foot` metres above the wall's foot. A wall

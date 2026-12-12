@@ -6,8 +6,8 @@
 // void fills the opening. At an end that the bake's `tunnel-end` closes (`shut` of bins.ts: a free part with
 // no collar), a dark face that always draws closes the bore, as a part's closed end has, so the eye inside
 // sees no sky past it.
-import { LIFT_M, metresPerUnit, RAIL_CODE, RULES, TUNNEL, type Line } from '../terrain/bins';
-import { BORE, curveStops, LAMP, MeshBuilder, PAINT, paintOf, posts, rgb, VOID, type Corner, type Station } from './mesh';
+import { LIFT_M, metresPerUnit, PATH, RAIL_CODE, RULES, TUNNEL, tunnelMouths, type Line } from '../terrain/bins';
+import { BORE, curveStops, LAMP, MeshBuilder, PAINT, paintOf, posts, rgb, station, VOID, type Corner, type Station } from './mesh';
 import type { Owns } from './node';
 
 /** A portal of a road and of a path: the bore's margin past the road and the facade's wings past the opening. */
@@ -37,7 +37,12 @@ const TILES = rgb('#dcdad3', BORE), ARCH_LINING = rgb('#7f7e7a', BORE), WALK = r
 const ROCK = rgb('#6f6a62', BORE), ROCK_FLOOR = rgb('#7d7262', BORE), LINING = rgb('#8a877f', BORE);
 
 /** The half-width of a tunnel's bore, to its walls. */
-export const boreHalf = (line: Line) => line.h + (line.deck! > 3 ? ROAD_PORTAL : PATH_PORTAL).margin;
+export function boreHalf(line: Line): number {
+    const half = line.h + (line.deck! > 3 ? ROAD_PORTAL : PATH_PORTAL).margin;
+    if (!line.portalRoom) return half;
+    const space = Math.min(...line.portalRoom[0], ...line.portalRoom[1]) - WALL_M;
+    return Math.min(half, Math.max(line.h / 2 + ROAD_PORTAL.margin, space));
+}
 
 /** Two tracks in one bore: their tunnels' ends that meet the ground lie at most this far apart, side by side. */
 const TWIN_M = 8;
@@ -59,16 +64,12 @@ const paired = new WeakMap<Line[], Map<Line, [Twin?, Twin?]>>();
 export function twins(lines: Line[]): Map<Line, [Twin?, Twin?]> {
     const known = paired.get(lines);
     if (known) return known;
-    const ends = lines.filter(line => line.kind === TUNNEL && line.abut && line.code >= RAIL_CODE).flatMap(line => [0, 1].filter(end => line.abut![end]).map(end => {
-        const n = line.z.length, v = end ? n - 1 : 0, w = end ? n - 2 : 1, x = line.xy[2 * v], y = line.xy[2 * v + 1];
-        const dx = line.xy[2 * w] - x, dy = line.xy[2 * w + 1] - y, l = Math.hypot(dx, dy) || 1;
-        return { line, end, x, y, into: [dx / l, dy / l] };
-    }));
+    const ends = tunnelMouths(lines, line => line.code >= RAIL_CODE);
     const pairs: { a: (typeof ends)[number]; b: (typeof ends)[number]; d: number; across: number }[] = [];
     for (const a of ends) for (const b of ends) {
         if (a.line === b.line || a.x > b.x || (a.x === b.x && a.y >= b.y)) continue;
         const unit = metresPerUnit(a.y), ox = (b.x - a.x) * unit, oy = (b.y - a.y) * unit, d = Math.hypot(ox, oy);
-        if (d <= TWIN_M && a.into[0] * b.into[0] + a.into[1] * b.into[1] >= 0.9) pairs.push({ a, b, d, across: ox * a.into[1] - oy * a.into[0] });
+        if (d <= TWIN_M && a.ux * b.ux + a.uy * b.uy >= 0.9) pairs.push({ a, b, d, across: ox * a.uy - oy * a.ux });
     }
     const out = new Map<Line, [Twin?, Twin?]>(), taken = new Set<(typeof ends)[number]>();
     for (const { a, b, across } of pairs.sort((p, q) => p.d - q.d)) {
@@ -138,15 +139,64 @@ export function tunnels(b: MeshBuilder, lines: Line[], owns: Owns, keep: (line: 
         if (line.kind !== TUNNEL || !line.abut || !keep(line)) continue;
         const n = line.z.length, road = line.deck! > 3, size = road ? ROAD_PORTAL : PATH_PORTAL;
         const stops = curveStops(line);
+        if (line.ramp) {
+            if (owns(stops[0].x, stops[0].y)) ramp(b, stops, boreHalf(line), true);
+            continue;
+        }
         for (let k = 0; k + 1 < stops.length; k++) if (owns(stops[k].x, stops[k].y)) bore(b, stops[k], stops[k + 1], line, boreHalf(line), road, stops[k + 1].along - stops[k].along);
         for (const [end, from, to] of [[0, 0, n - 1], [1, n - 1, 0]]) {
             const x = line.xy[2 * from], y = line.xy[2 * from + 1];
             const pair = twin.get(line)?.[end];
             if (!owns(x, y)) continue;
-            if (line.abut[end] && pair !== null) portal(b, line, from, to, size, road, pair);
+            if (line.abut[end] && pair !== null) {
+                portal(b, line, from, to, size, road, pair);
+                if (!road) approach(b, lines, line, from);
+            }
             if (line.shut?.[end]) {
                 const w = from + Math.sign(to - from);
                 fan(b, along(line, from, to, 0), boreHalf(line), line.deck!, SHUT, [line.xy[2 * w] - x, y - line.xy[2 * w + 1], 0]);
+            }
+        }
+    }
+}
+
+/** A steep footway climbing out of an underpass retains the sides of the cut until it levels out. */
+function approach(b: MeshBuilder, lines: Line[], line: Line, from: number): void {
+    const x = line.xy[2 * from], y = line.xy[2 * from + 1];
+    for (const path of lines) {
+        if (path.kind !== PATH) continue;
+        const n = path.z.length, first = path.xy[0] === x && path.xy[1] === y;
+        if (!first && (path.xy[2 * n - 2] !== x || path.xy[2 * n - 1] !== y)) continue;
+        const v = first ? 0 : n - 1, step = first ? 1 : -1, stops = [station(path, v)];
+        for (let w = v + step, m = 0; w >= 0 && w < n; w += step) {
+            const d = segment(path, Math.min(w, w - step));
+            m += d;
+            if (m > 20 || path.z[w] - path.z[w - step] < d * 0.1) break;
+            stops.push(station(path, w));
+        }
+        if (stops.at(-1)!.z - stops[0].z > line.deck!) ramp(b, stops, Math.max(path.h, boreHalf(line)), false);
+    }
+}
+
+/** Retaining walls meet the pavement flush at the high end. Surface paths already have a floor. */
+function ramp(b: MeshBuilder, stops: Station[], half: number, floor: boolean): void {
+    const top = Math.max(stops[0].z, stops.at(-1)!.z);
+    const height = (s: Station) => Math.min(Math.max(0, top - s.z) + 0.08, floor ? WALL_M : 2);
+    for (let k = 1; k < stops.length; k++) {
+        const s = stops[k - 1], t = stops[k];
+        if (floor) b.strip(s, t, [half, LIFT_M], [-half, LIFT_M], ROCK_FLOOR, [0, 1]);
+        for (const side of [-1, 1]) {
+            const x = side * half, edge = side * (half + WALL_M);
+            const face = (a: number, c: number, bottom: boolean, dir: Corner, colour: number) => {
+                const at = (p: Station, w: number, low: boolean) => b.at(p, [w, low ? -SINK_M : height(p)], colour);
+                b.quad([at(s, a, bottom), at(s, c, false), at(t, c, false), at(t, a, bottom)], b.outward(s, t, dir));
+            };
+            face(x, x, true, [-side, 0], ROCK_BOX);
+            face(x, edge, false, [0, 1], ROCK_FACADE);
+            face(edge, edge, true, [side, 0], ROCK_BOX);
+            for (const p of [s, t]) if (p === stops[0] || p === stops.at(-1)) {
+                const q = p === s ? t : s;
+                b.quad([b.at(p, [x, -SINK_M], ROCK_BOX), b.at(p, [x, height(p)], ROCK_BOX), b.at(p, [edge, height(p)], ROCK_BOX), b.at(p, [edge, -SINK_M], ROCK_BOX)], [p.x - q.x, q.y - p.y, 0]);
             }
         }
     }
@@ -165,18 +215,22 @@ function portal(b: MeshBuilder, line: Line, from: number, to: number, size: type
         return { ...st, x: st.x + st.ax * pair.shift, y: st.y + st.ay * pair.shift };
     };
     const front = at(0), face = at(FACADE_M), inside = at(VOID_M), back = at(boxDepth(line.xy[2 * from + 1]));
-    const half = boreHalf(line) + pair.widen, height = line.deck!, wing = half + size.wings, top = height + WALL_M;
+    const half = boreHalf(line) + pair.widen, height = line.deck!, top = height + WALL_M;
+    const room = line.portalRoom?.[from ? 1 : 0];
+    const wing = (side: number) => side * Math.max(half + WALL_M, Math.min(half + size.wings, room?.[side > 0 ? 1 : 0] ?? Infinity));
     const facade = road ? FACADE : ROCK_FACADE, body = road ? BOX : ROCK_BOX, arch = outline(half, height);
     // Out of the tunnel, east, north and up.
     const ex = front.x - inside.x, ey = front.y - inside.y, el = Math.hypot(ex, ey) || 1, away: [number, number, number] = [ex / el, -ey / el, 0];
     const quad = (s: Station, corners: Corner[], colour: number, dir: [number, number, number]) => b.quad(corners.map(c => b.at(s, c, colour)) as [number, number, number, number], dir);
+    // Close the sill below the floor where a sloping approach meets the opening at an angle.
+    quad(front, [[-half, -SINK_M], [half, -SINK_M], [half, LIFT_M], [-half, LIFT_M]], body, away);
     // The facade, out and in: the wings beside the opening and the wall over the arch; then its top and its ends.
     for (const [st, dir] of [[front, away], [face, [-away[0], -away[1], 0]]] as [Station, [number, number, number]][]) {
-        for (const side of [1, -1]) quad(st, [[side * half, -SINK_M], [side * wing, -SINK_M], [side * wing, top], [side * half, top]], facade, dir);
+        for (const side of [1, -1]) quad(st, [[side * half, -SINK_M], [wing(side), -SINK_M], [wing(side), top], [side * half, top]], facade, dir);
         for (let k = 0; k < ARCH; k++) quad(st, [arch[k], arch[k + 1], [arch[k + 1][0], top], [arch[k][0], top]], facade, dir);
     }
-    b.strip(front, face, [-wing, top], [wing, top], facade, [0, 1]);
-    for (const side of [1, -1]) b.strip(front, face, [side * wing, top], [side * wing, -SINK_M], facade, [side, 0]);
+    b.strip(front, face, [wing(-1), top], [wing(1), top], facade, [0, 1]);
+    for (const side of [1, -1]) b.strip(front, face, [wing(side), top], [wing(side), -SINK_M], facade, [side, 0]);
     fan(b, inside, half, height, DARK, away);
     // The box of the bore behind the facade: its walls and its roof. The bore runs on through it.
     const outer = half + WALL_M;
@@ -186,7 +240,7 @@ function portal(b: MeshBuilder, line: Line, from: number, to: number, size: type
 
 /** The bore from station s to t, `length` metres long, `half` metres wide on each side, seen from inside. */
 function bore(b: MeshBuilder, s: Station, t: Station, line: Line, half: number, road: boolean, length: number): void {
-    const h = line.h, height = line.deck!, spring = SPRING * height, arch = outline(half, height);
+    const h = Math.min(line.h, half - ROAD_PORTAL.margin), height = line.deck!, spring = SPRING * height, arch = outline(half, height);
     if (road) {
         const paint = paintOf(line, PAINT | BORE);
         b.quad([b.at(s, [-h, LIFT_M], paint, -h, h), b.at(s, [h, LIFT_M], paint, h, h), b.at(t, [h, LIFT_M], paint, h, h), b.at(t, [-h, LIFT_M], paint, -h, h)], b.outward(s, t, [0, 1]));

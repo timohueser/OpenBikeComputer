@@ -1,4 +1,4 @@
-//! Storey 0's track and step details near the eye (`place`, in the cell build): a track's rails, sleepers, rack,
+//! Track and step details near the eye (`place`, in the cell build): a track's rails, sleepers, rack,
 //! haul cable and its rollers, and a flight's treads or logs. Each part stands on rings: storey corners with the label
 //! that the cell's block finds at their point, so a ring takes the height of the face under it as the cell mesh's
 //! corners do. The viewer builds each part from its rings (`plan/details.wgsl`).
@@ -306,6 +306,8 @@ type Key = (u32, u32);
 struct Cx<'a> {
     g: &'a WayGraph,
     words: &'a [u32],
+    /// Rail-bed label of the current elevated track. The spatial bins only index the ground.
+    deck: Option<u32>,
     origin: V,
     out: Details,
     tracks: (Grid, Vec<Bed>),
@@ -333,7 +335,7 @@ impl Cx<'_> {
     }
 
     fn station(&self, at: At) -> Station {
-        let (stands, label) = match find(self.words, at.p) {
+        let (stands, label) = match self.deck.or_else(|| find(self.words, at.p)) {
             Some(l) => {
                 let s = records::label(self.words, l)[0] & 0xff;
                 (s == Surface::RailBed as u32 || s == Surface::Crossing as u32, l)
@@ -443,7 +445,7 @@ impl Cx<'_> {
     /// `top_m` toward `FLUSH_M` by the stroke metres to a crossing.
     fn offset(&self, at: &At, key: Key, top_m: f64, zones: &[(f64, f64)]) -> f64 {
         let ramp = (crossing_m(zones, at.along) / RAMP_M).min(1.0);
-        let stack = if self.lowered(at.p, key) { -STACK_M } else { 0.0 };
+        let stack = if self.deck.is_none() && self.lowered(at.p, key) { -STACK_M } else { 0.0 };
         stack - (top_m - FLUSH_M) * (1.0 - ramp)
     }
 
@@ -548,7 +550,11 @@ impl Cx<'_> {
         let r = (RAMP_M + GAUGE_M[0] + RING_M) / mpu;
         let [x, y] = self.origin;
         let meets = |b: &[f64; 4]| b[2] >= x - r && b[0] <= x + c + r && b[3] >= y - r && b[1] <= y + c + r;
-        let zones: Vec<(f64, f64)> = self.zones(w, meets).into_iter().map(|z| (z.0, z.1)).collect();
+        let zones: Vec<(f64, f64)> = if self.deck.is_some() {
+            Vec::new()
+        } else {
+            self.zones(w, meets).into_iter().map(|z| (z.0, z.1)).collect()
+        };
         // The way's points and a point where the ramp bends: at each zone's ends, a ramp past them, and midway
         // between two zones nearer than two ramps; so a line takes the ramp exactly and a ring on the crossing face.
         // Each by its span, in the order the points read. A bend within a centimetre past another bend or of a way's
@@ -823,7 +829,12 @@ pub fn place(g: &WayGraph, input: &crate::CellInput, rules: &Rules, words: &[u32
         let way = &g.ways[w];
         way.family == family && way.level == Level::Ground && way.samples.len() >= 2
     };
-    let tracks: Vec<usize> = (0..g.ways.len()).filter(|&w| ground(w, Family::Rail)).collect();
+    let tracks: Vec<usize> = (0..g.ways.len())
+        .filter(|&w| {
+            let way = &g.ways[w];
+            way.family == Family::Rail && matches!(way.level, Level::Ground | Level::Deck) && way.samples.len() >= 2
+        })
+        .collect();
     let steps: Vec<usize> =
         (0..g.ways.len()).filter(|&w| ground(w, Family::Path) && section(w).class == "steps").collect();
     if tracks.is_empty() && steps.is_empty() {
@@ -835,7 +846,7 @@ pub fn place(g: &WayGraph, input: &crate::CellInput, rules: &Rules, words: &[u32
     order.iter().enumerate().for_each(|(i, &w)| key[w as usize] = i as u32);
     let samples = |w: usize| &g.samples[g.ways[w].samples.start as usize..g.ways[w].samples.end as usize];
     let mut beds = Vec::new();
-    for &w in &tracks {
+    for &w in tracks.iter().filter(|&&w| ground(w, Family::Rail)) {
         let narrow = matches!(section(w).finish, Some(Finish::Narrow | Finish::NarrowRack));
         for s in samples(w).windows(2).filter(|s| s[1].span <= s[0].span + 1) {
             let ends = [s[0].pos, s[1].pos].map(|p| p.map(f64::from));
@@ -876,6 +887,7 @@ pub fn place(g: &WayGraph, input: &crate::CellInput, rules: &Rules, words: &[u32
     let mut cx = Cx {
         g,
         words,
+        deck: None,
         origin,
         out: Details::default(),
         tracks: (Grid::of(8192.0, &bed_boxes), beds),
@@ -885,11 +897,25 @@ pub fn place(g: &WayGraph, input: &crate::CellInput, rules: &Rules, words: &[u32
         own,
     };
     for w in tracks {
+        cx.deck = None;
+        if g.ways[w].level == Level::Deck {
+            cx.deck = (0..words[2]).find(|&id| {
+                let l = records::label(words, id);
+                l[0] & 0xff == Surface::RailBed as u32 && l[2] != u32::MAX && {
+                    let line = &words[words[6] as usize + LINE * l[2] as usize..];
+                    line[0] == w as u32 && line[1] & records::STOREY != 0
+                }
+            });
+            if cx.deck.is_none() {
+                continue;
+            }
+        }
         let s = section(w);
         if let Some(finish) = s.finish {
             cx.track(&s, finish, (key[w], w as u32));
         }
     }
+    cx.deck = None;
     for w in steps {
         let s = section(w);
         if s.frays() {
@@ -1006,6 +1032,27 @@ mod tests {
         }
         let (f, r) = (along(a, &da), along(a, &dr));
         assert!(f.len() == r.len() && f.iter().zip(&r).all(|(x, y)| (x - y).abs() < 0.01), "reversed sleepers");
+    }
+
+    #[test]
+    fn a_rail_bridge_keeps_its_rails_above_a_crossing_road() {
+        let deck =
+            line("railway", &[("railway", "rail"), ("bridge", "yes"), ("levels", "D")], &[[-40.0, 0.0], [40.0, 0.0]]);
+        let mut road = line("road", &[("highway", "residential")], &[[0.0, -30.0], [0.0, 30.0]]);
+        road.z.fill(492.0);
+        let key = cell();
+        let mut input = input_of(key, &[deck, road]);
+        input.terrain = plane(key, &|_, _| 492.0);
+        let rules = Rules::embedded();
+        let g = crate::graph::build_levelled(key, &input, &rules.sections, rules.structures.edge_band_m);
+        let mut words = records::build(&g, &input, rules, key, 0, true).near.words;
+        records::storeys(&g, &input, rules, key, &mut words);
+        let d = place(&g, &input, rules, &words);
+        assert!(of(&d, SLEEPER).count() > 100);
+        for r in &d.rings {
+            assert_eq!(r.offset, 0.0);
+            assert!((height_at(&words, r.p.map(f64::from), Some(r.label), 492.0).h - 500.0).abs() < 0.01);
+        }
     }
 
     #[test]

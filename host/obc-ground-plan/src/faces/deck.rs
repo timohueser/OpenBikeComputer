@@ -318,10 +318,14 @@ impl DeckWay {
         let text = |key: &str| feature.tags.get(key).map_or("", String::as_str);
         let (covered, cable) = (text("bridge") == "covered", CABLES.contains(&text("bridge:structure")));
         let rail = sec.group == "rail";
+        let sidewalk = text("footway") == "sidewalk" && sec.finish == Some(Finish::Road);
         let beam_road = !covered && !cable && !sec.path;
         let build = if cable {
             Build::Steel
-        } else if rail || beam_road {
+        } else if rail
+            || beam_road
+            || (sidewalk && !covered && text("material") != "wood" && text("bridge:material") != "wood")
+        {
             Build::Concrete
         } else {
             Build::Timber

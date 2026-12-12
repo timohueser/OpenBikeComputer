@@ -69,7 +69,11 @@ export function portalBoxes(list: Feature[], tile: Node, node: Node): Float64Arr
             // A portal over two tracks: its middle moves to the left of the way in, as `portal` of tunnels.ts moves it.
             const dx = line.xy[2 * w] - x, dy = line.xy[2 * w + 1] - y, l = Math.hypot(dx, dy) || 1, shift = (pair?.shift ?? 0) / metresPerUnit(y);
             const [depth, half, roof, floor, rise] = portalBox(line, v, end ? 0 : line.z.length - 1, pair?.widen);
-            out.push(x + dy / l * shift, y - dx / l * shift, dx / l, dy / l, depth, half, roof, floor, rise, roof, 0, 0, rise, rise, x, y);
+            // A road's approach may end in an oblique retaining step. Clear it across the
+            // opening, keeping the pavement below the cut and the owner at the actual portal.
+            const lip = line.deck! > 3 && line.parts?.includes('none') ? 0.1 : 0;
+            const lead = lip / metresPerUnit(y), ceiling = roof - lip * rise;
+            out.push(x + (dy * shift - dx * lead) / l, y - (dx * shift + dy * lead) / l, dx / l, dy / l, depth + lip, half, ceiling, floor - lip * rise, rise, ceiling, 0, 0, rise, rise, x, y);
         }
     }
     const volumes = partVolumes(list, tile, node);

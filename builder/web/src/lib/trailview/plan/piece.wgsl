@@ -46,8 +46,7 @@ const WALL_FILL: u32 = 128u;
 // In a piece's concrete word, the next code bit, which its look does not read: the dark inside of a culvert's mouth
 // (plan/piece.wgsl), this colour.
 const CULVERT_DARK: u32 = 256u;
-// In a piece's word, the fine offset's top bit, which no corner of a cell's mesh sets: a storey's top
-// (plan/piece.wgsl), whose way paints its details at any distance (DETAIL_EVERYWHERE).
+// The fine offset's top bit distinguishes a deck from the ground in the slab shader.
 const STOREY_TOP: u32 = 2147483648u;
 const CULVERT_INSIDE: vec3f = vec3f(0.018, 0.02, 0.018);
 
@@ -279,7 +278,6 @@ fn piece_fragment(raw: PieceOut) -> @location(0) vec4f {
         }
     }
     let mat = in.word & MAT_BITS;
-    DETAIL_EVERYWHERE = PIECE && (in.word & STOREY_TOP) != 0u;
     if (!PIECE && mat >= LOOK_TREAD && mat <= LOOK_LOG && dither(in.clip.xy + DETAIL_DITHER) < detail_fade(length(in.relative.xy))) {
         discard;
     }
@@ -393,7 +391,7 @@ struct Piece {
     // The first triangle of storey 0's guard rails and of its delineators.
     rails: u32,
     delineators: u32,
-    // The first word of storey 0's details' rings and of their items (plan/details.wgsl).
+    // The first word of the detail rings and their items (plan/details.wgsl).
     rings: u32,
     items: u32,
 }

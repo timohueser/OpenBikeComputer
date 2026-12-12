@@ -141,6 +141,7 @@ export function surfaceOf(tags: Record<string, string>, town = false): Surface {
     if (['gravel', 'compacted', 'fine_gravel', 'pebblestone'].includes(surface)) return 'gravel';
     if (['dirt', 'ground', 'earth', 'mud', 'unpaved', 'sand'].includes(surface)) return 'dirt';
     if (['grass', 'grass_paver'].includes(surface)) return 'grass';
+    if (!surface && highway === 'footway' && tags.footway === 'sidewalk' && tags.material !== 'wood' && tags['bridge:material'] !== 'wood') return 'road';
     if (town && TOWN_PATHS.includes(highway)) return 'paving';
     // A path without a `surface` tag is a path's, but a cycleway is paved.
     if (Object.hasOwn(PATH_HALF, highway) && highway !== 'cycleway') return 'path';
@@ -163,6 +164,7 @@ const HALF_MAX_M = 15;
 export function halfWidth(tags: Record<string, string>, surface: Surface): number {
     const width = parseFloat(tags.width ?? '');
     if (Number.isFinite(width)) return Math.min(Math.max(width / 2, 0.4), HALF_MAX_M);
+    if (surface === 'road' && tags.highway === 'footway' && !tags.surface) return SURFACES.path;
     const half = ['main', 'oneway', 'road'].includes(surface) && PAVED[tags.highway] ? PAVED[tags.highway] : SURFACES[surface];
     return Math.min(half, PATH_HALF[tags.highway] ?? half);
 }
@@ -213,6 +215,10 @@ export interface Line {
      * and whether those of a tunnel are shut in the hill, as `abutments` has it.
      */
     deck?: number; style?: BridgeStyle; gallery?: 1 | -1; abut?: [boolean, boolean]; shut?: [boolean, boolean];
+    /** A pedestrian access leg that reaches the next open junction before the first measured cover. */
+    ramp?: boolean;
+    /** Space from the bore axis to the neighbouring portal, per end and side (right, left). */
+    portalRoom?: [number[], number[]];
     /** A track's count of sleepers from its start at each vertex, whole at its OSM vertices; whether a contact wire hangs over it. */
     sleepers?: number[]; wire?: boolean;
     /** A town road's sides with a sidewalk per segment, LEFT and RIGHT of town.ts, as townPieces decides them. */
@@ -435,12 +441,14 @@ export function flowsThrough(rings: number[][], xy: number[], v: number): boolea
     // At a shared bank the endpoint belongs to the same side as the stamp's inside test.
     if (insideRings(rings, ax, ay) || insideRings(rings, bx, by)) return true;
     const dx = bx - ax, dy = by - ay;
+    // On a collinear bank use the same half-open side as insideRings, independent of flow direction.
+    const sign = dy > 0 || (dy === 0 && dx < 0) ? -1 : 1;
     const cuts: number[] = [];
     for (const ring of rings) {
         let x = ring[ring.length - 2] - ax, y = ring[ring.length - 1] - ay, side = dx * y - dy * x;
         for (let j = 0; j < ring.length; j += 2) {
             const u = ring[j] - ax, w = ring[j + 1] - ay, next = dx * w - dy * u;
-            if ((side > 0) !== (next > 0)) cuts.push((x * w - y * u) / (next - side));
+            if ((sign * side > 0) !== (sign * next > 0)) cuts.push((x * w - y * u) / (next - side));
             x = u;
             y = w;
             side = next;
@@ -668,6 +676,15 @@ export const headWays = (way: string) => {
     return Array.from({ length: v.length / 2 }, (_, w) => `${v[2 * w] / 16},${v[2 * w + 1] / 16}`);
 };
 
+/** Mouths of open bores, with their unit direction into the hill. */
+export function tunnelMouths(lines: Line[], take: (line: Line) => boolean) {
+    return lines.filter(line => line.kind === TUNNEL && line.abut && take(line)).flatMap(line => [0, 1].filter(end => line.abut![end]).map(end => {
+        const n = line.z.length, v = end ? n - 1 : 0, w = end ? n - 2 : 1, x = line.xy[2 * v], y = line.xy[2 * v + 1];
+        const dx = line.xy[2 * w] - x, dy = line.xy[2 * w + 1] - y, l = Math.hypot(dx, dy) || 1;
+        return { line, end, x, y, z: line.z[v], ux: dx / l, uy: dy / l };
+    }));
+}
+
 /**
  * The ends of the bridges and the tunnels that meet the ground: an abutment, a portal. An end meets the
  * ground where it meets a road, a path or a track on it, and where a bridge and a tunnel meet: in the hillside.
@@ -677,16 +694,37 @@ export const headWays = (way: string) => {
 function abutments(lines: Line[], list: Feature[]): void {
     const vertices = (kinds: number[]) => new Set(lines.filter(({ kind }) => kinds.includes(kind)).flatMap(({ xy }) => xy.filter((_, i) => i % 2 === 0).map((x, v) => `${x},${xy[2 * v + 1]}`)));
     const bridge = vertices([ROAD, PATH, RAIL, TUNNEL]), tunnel = vertices([ROAD, PATH, RAIL, BRIDGE]);
-    const closed = new Set<string>();
+    const closed = new Set<string>(), boxes = new Map<string, number>();
     for (const { kind, tags } of list) {
-        if (kind !== 'tunnel-end' || !tags.way || tags.part !== 'free' || tags.collar.split(' ').some(c => Number(c) !== 0)) continue;
-        for (const key of headWays(tags.way)) closed.add(key);
+        if (kind !== 'tunnel-end' || !tags.way) continue;
+        if (tags.part === 'box' && tags.shift === '0') boxes.set(headWays(tags.way)[0], Number(tags.collar));
+        if (tags.part === 'free' && tags.collar.split(' ').every(c => Number(c) === 0)) {
+            for (const key of headWays(tags.way)) closed.add(key);
+        }
     }
     for (const line of lines) {
         if (line.kind !== BRIDGE && line.kind !== TUNNEL) continue;
         const n = line.z.length, ground = line.kind === BRIDGE ? bridge : tunnel, ends = [`${line.xy[0]},${line.xy[1]}`, `${line.xy[2 * n - 2]},${line.xy[2 * n - 1]}`];
         line.abut = [ground.has(ends[0]), ground.has(ends[1])];
         if (line.kind === TUNNEL) line.shut = [!line.abut[0] && closed.has(ends[0]), !line.abut[1] && closed.has(ends[1])];
+        if (line.kind === TUNNEL && line.deck === BORE_PATH_M && line.abut.every(Boolean) && line.parts?.includes('none')) {
+            const collar = Math.max(...ends.map(key => boxes.get(key) ?? 0));
+            const { xy } = line;
+            let length = 0;
+            for (let v = 2; v < xy.length; v += 2) length += Math.hypot(xy[v] - xy[v - 2], xy[v + 1] - xy[v - 1]) * metresPerUnit(xy[v - 1]);
+            if (collar > 0 && collar >= length) line.ramp = true;
+        }
+    }
+    // At adjacent parallel road mouths share the available width in proportion to the two roads.
+    // Only fallback bores need this: the measured parts already have common heads.
+    const mouths = tunnelMouths(lines, l => l.deck === BORE_M && !!l.parts?.includes('none'));
+    for (const a of mouths) for (const b of mouths) {
+        if (a.line === b.line || Math.abs(a.z - b.z) >= BORE_M || a.ux * b.ux + a.uy * b.uy < 0.9) continue;
+        const unit = metresPerUnit(a.y), x = (b.x - a.x) * unit, y = (b.y - a.y) * unit, cross = x * a.uy - y * a.ux;
+        const width = a.line.h + b.line.h;
+        if (Math.abs(x * a.ux + y * a.uy) > Math.min(a.line.h, b.line.h) || Math.abs(cross) < width / 2 || Math.abs(cross) > width + 2 * BORE_M) continue;
+        const room = (a.line.portalRoom ??= [[Infinity, Infinity], [Infinity, Infinity]])[a.end], side = cross > 0 ? 1 : 0;
+        room[side] = Math.min(room[side], Math.abs(cross) * a.line.h / width);
     }
 }
 
@@ -1278,7 +1316,8 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
             // The deck, the bore or the roof in decimetres; the top bit marks a gallery whose hill is on its right.
             const deck = Math.min(line.gallery ? 127 : 255, Math.round(10 * (line.deck ?? 0))) | (line.gallery === -1 ? 128 : 0);
             // A bridge's or a tunnel's metres from its ends where they meet the ground, a gallery's from its ends, a track's sleepers; else a road's tilts.
-            const ends = line.abut ? [line.abut[0] ? along[v] : 1e30, line.abut[1] ? along[n - 1] - along[v + 1] : 1e30].map(f)
+            // An open ramp stays in the portal core for its whole length.
+            const ends = line.ramp ? [f(-1e30), f(-1e30)] : line.abut ? [line.abut[0] ? along[v] : 1e30, line.abut[1] ? along[n - 1] - along[v + 1] : 1e30].map(f)
                 : line.gallery ? [along[v], along[n - 1] - along[v + 1]].map(f) : line.sleepers ? [line.sleepers[v], line.sleepers[v + 1]].map(f)
                     : [line.tilt?.[2 * v] ?? 0, line.tilt?.[2 * v + 1] ?? 0];
             // Word 5 holds the sides with a sidewalk in bits 4 and 5. Word 13 holds, beside the line's index, in

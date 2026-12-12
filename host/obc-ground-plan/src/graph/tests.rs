@@ -1007,10 +1007,48 @@ fn a_tunnel_way_has_no_levels_where_it_ends_at_a_way_on_top() {
 }
 
 #[test]
+fn a_falling_exit_shares_the_deck_at_the_fork_and_keeps_its_ground_height() {
+    let deck = [("highway", "residential"), ("bridge", "yes"), ("deck", "1")];
+    let through = line("road", &deck, &[[-60.0, 0.0], [0.0, 0.0], [90.0, 0.0]], 10.0);
+    let mut exit = line("road", &deck, &[[0.0, 0.0], [20.0, 3.0], [65.0, 18.0]], 10.0);
+    exit.z = vec![Some(10.0), Some(8.0), Some(4.0)];
+    let input = input_of(cell(), &[through, exit, road(&[[65.0, 18.0], [100.0, 32.0]], 4.0)]);
+    let band = crate::faces::Rules::embedded().structures.edge_band_m;
+    let g = build_levelled(input.key, &input, Sections::embedded(), band);
+    let w = g.ways.iter().find(|w| g.parts[w.part as usize].feature.0 == 1).unwrap();
+    let exit = &g.samples[w.samples.start as usize..w.samples.end as usize];
+    let fork = exit.iter().find(|s| s.s_m > 16.0).unwrap();
+    let through = g.ways.iter().find(|w| g.parts[w.part as usize].feature.0 == 0).unwrap();
+    let next_lane = &g.samples[g.sample_near(through.id, fork.pos) as usize];
+    assert!((fork.z_m - next_lane.z_m).abs() < 0.5);
+    assert_eq!(exit.last().unwrap().z_m, 4.0);
+}
+
+#[test]
+fn a_gallery_between_decks_only_carries_on_over_a_lower_road() {
+    let level = |offset: f64, drop: f64| {
+        let deck = [("highway", "residential"), ("bridge", "yes"), ("deck", "1")];
+        let lines = [
+            line("road", &deck, &[[-60.0, 0.0], [-20.0, 0.0]], 10.0),
+            line("gallery", &[("highway", "residential")], &[[-20.0, 0.0], [20.0, 0.0]], 10.0),
+            line("road", &deck, &[[20.0, 0.0], [60.0, 0.0]], 10.0),
+            road(&[[-60.0, offset], [60.0, offset]], 10.0 - drop),
+        ];
+        let input = input_of(cell(), &lines);
+        let band = crate::faces::Rules::embedded().structures.edge_band_m;
+        let g = build_levelled(input.key, &input, Sections::embedded(), band);
+        g.ways.iter().find(|w| g.parts[w.part as usize].feature.0 == 1).unwrap().level
+    };
+    assert_eq!(level(4.0, 10.0), Level::Deck);
+    assert_eq!(level(4.0, 1.0), Level::Ground);
+    assert_eq!(level(20.0, 10.0), Level::Ground);
+}
+
+#[test]
 fn only_a_contained_island_on_the_deck_is_part_of_its_surface() {
-    let crossing = |reach: f64, layer: &'static str| {
+    let crossing = |reach: f64, layer: &'static str, levels: &'static str| {
         let mut deck = road(&[[-40.0, 0.0], [0.0, 0.0], [40.0, 0.0]], 7.0);
-        deck.tags.extend([("bridge", "yes"), ("layer", "1"), ("levels", "D")]);
+        deck.tags.extend([("bridge", "yes"), ("layer", "1"), ("levels", levels)]);
         let mut path = footway(&[[0.0, -reach], [0.0, 0.0], [0.0, reach]], 7.0);
         path.tags.extend([("footway", "traffic_island"), ("layer", layer)]);
         let mut input = input_of(cell(), &[deck, path]);
@@ -1018,10 +1056,10 @@ fn only_a_contained_island_on_the_deck_is_part_of_its_surface() {
         let band = crate::faces::Rules::embedded().structures.edge_band_m;
         build_levelled(input.key, &input, Sections::embedded(), band).ways
     };
-    let ways = crossing(1.0, "1");
+    let ways = crossing(1.0, "1", "D");
     assert_eq!(ways.len(), 1);
     assert_eq!(ways[0].level, Level::Deck);
-    for ways in [crossing(10.0, "1"), crossing(1.0, "0")] {
+    for ways in [crossing(10.0, "1", "D"), crossing(1.0, "0", "D"), crossing(1.0, "1", "O 39 A D 41 A O")] {
         assert!(ways.iter().any(|w| w.family == Family::Path));
     }
 }
