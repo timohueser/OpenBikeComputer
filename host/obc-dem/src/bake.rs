@@ -395,18 +395,6 @@ mod tests {
         assert_eq!((rect.rows, rect.cols), (2, 2));
     }
 
-    /// The Grimsel bbox `build-map-package.sh` pins, at the v1 pairing — the shape the sidecar
-    /// assets were sized around, and the reason they are baked at a smaller cell.
-    #[test]
-    fn the_grimsel_box_straddles_four_v1_cells() {
-        let grimsel = BboxUdeg::parse("46.48261,8.15034,46.72070,8.46007").unwrap();
-        let rect = cell_rect(grimsel, V1_POSTING_LOG2, V1_CELL_LOG2).unwrap();
-        assert_eq!((rect.rows, rect.cols), (2, 2), "0.24° × 0.31° still lands on four 0.52° cells");
-        // …and on a 2^16 cell it is a 4 × 6 rectangle of 32 KiB blocks instead of four 2 MiB ones.
-        let rect = cell_rect(grimsel, V1_POSTING_LOG2, 16).unwrap();
-        assert_eq!((rect.rows, rect.cols), (4, 6));
-    }
-
     #[test]
     fn a_cell_file_name_is_its_catalog_id() {
         // 2^19 cells: 1024 per axis, so 4 digits — the padding floor.

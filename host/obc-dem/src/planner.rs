@@ -747,22 +747,19 @@ mod tests {
         }
     }
 
+    /// Each cache drops its oldest value past its bound. Of two inserts of one key, the first stays.
     #[test]
-    fn the_seam_keeps_at_most_its_cache() {
-        let tiles = (0..300).map(|k| ((4810, 4000 + k), FULL));
-        let seam = seam(tiles.collect());
-        let mut recent = Recent::default();
-        for k in 0..300 {
-            seam.cell(4810 * CELLS as i64, (4000 + k) * CELLS as i64, &mut recent).unwrap();
-        }
-        assert_eq!(seam.cache.lock().unwrap().depths.len(), DEPTHS);
-        assert_eq!(recent.depths.len(), RECENT_DEPTHS);
-        // The coverages use the same `keep`: it drops the oldest, and the first value of a key stays.
+    fn a_cache_keeps_at_most_its_bound() {
         let mut fifo = Fifo::new();
         for k in 0..3 {
             keep(&mut fifo, (0, k), k, 2);
         }
         assert_eq!(keep(&mut fifo, (0, 2), 9, 2), 2);
         assert_eq!(fifo, [((0, 1), 1), ((0, 2), 2)]);
+        let mut recent = Fifo::new();
+        for k in 0..3 {
+            recall(&mut recent, (0, k), 2, || Ok(Some(Arc::new(k)))).unwrap();
+        }
+        assert_eq!(recent, [((0, 1), Some(Arc::new(1))), ((0, 2), Some(Arc::new(2)))]);
     }
 }

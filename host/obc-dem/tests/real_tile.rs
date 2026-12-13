@@ -32,7 +32,7 @@ mod common;
 
 use common::Scratch;
 use obc_dem::bake::{bake_shard, BakeParams, V1_POSTING_LOG2};
-use obc_dem::fetch::fetch_tiles;
+use obc_dem::fetch::{fetch_tiles, TileId};
 use obc_dem::geotiff::{DemMosaic, DemTile};
 use obc_dem::BboxUdeg;
 use obc_elevation::{TerrainReader, TileCache, DEFAULT_TILE_SLOTS};
@@ -57,15 +57,38 @@ fn a_real_glo30_tile_decodes_bakes_and_reads_back_at_surveyed_elevations() {
     let dir = sources_dir();
     let paths =
         fetch_tiles(bbox, &dir, |tile, outcome| println!("  {} {outcome:?}", tile.stem())).expect("fetching GLO-30");
-    assert_eq!(paths.len(), 1, "the Grimsel box lives inside one 1° tile");
+    assert_eq!(paths, vec![dir.join(TileId { lat: 46, lon: 8 }.file_name())], "the box lives inside one 1° tile");
 
-    // Built from the tiles the box needs, not from everything in the cache directory: the same cache
+    let tile = DemTile::open(&paths[0]).expect("pure-Rust decode of a GLO-30 COG");
+    let (rows, cols) = tile.shape();
+    // The column count varies with the latitude band on this mirror (3600 up to 50 °N, 1800 above
+    // it), so nothing downstream may assume one global post lattice.
+    assert_eq!((rows, cols), (3600, 3600), "a 1° tile at 1 arcsecond, in this latitude band");
+    let (step_lat, step_lon) = tile.step_deg();
+    assert!((step_lat - 1.0 / 3600.0).abs() < 1e-15 && (step_lon - 1.0 / 3600.0).abs() < 1e-15);
+
+    // `PixelIsPoint`, pinned by where post (0, 0) lands. The file's tie point is (8.0, 47.0); with
+    // `PixelIsPoint` that is the centre of the north-west post, so the south-west post — post (0, 0)
+    // after the ingest flip — is exactly 3599 steps below it. Under `PixelIsArea` it would sit half
+    // a step inside on both axes instead, and every sample in the bake would be about 15 m out.
+    let (south, west) = tile.south_west_deg();
+    assert!((west - 8.0).abs() < 1e-12, "west edge {west}");
+    assert!((south - (47.0 - 3599.0 / 3600.0)).abs() < 1e-9, "south edge {south}");
+    println!("  {rows}×{cols} posts, south-west post at ({south:.6}, {west:.6})");
+
+    // Built from the tile the box needs, not from everything in the cache directory: the same cache
     // also holds the Teningen tile once `build-map-package.sh terrain` has run.
     let mut mosaic = DemMosaic::default();
-    for path in &paths {
-        mosaic.push(DemTile::open(path).expect("pure-Rust decode of a GLO-30 COG"));
-    }
-    assert_eq!(mosaic.len(), 1);
+    mosaic.push(tile);
+
+    // Orientation and water flattening, in one number of the source. Lago Maggiore sits in the far
+    // south-east of this square, outside the baked box, and is regulated at about 193 m; GLO-30
+    // flattens it, so the tile reads exactly 193 over the whole lake. A raster ingested without the
+    // row flip would answer the height at 46.87 °N instead — the Schächental, well over a kilometre
+    // up.
+    let maggiore = mosaic.height(46.13, 8.72).expect("covered");
+    println!("  Lago Maggiore  surveyed     193 m   source {maggiore:>8.2} m (flattened)");
+    assert_eq!(maggiore, 193.0, "a flattened lake surface must arrive exactly, not nearly");
 
     let scratch = Scratch::new("real-tile");
     let shard = scratch.join("grimsel.obcd");
