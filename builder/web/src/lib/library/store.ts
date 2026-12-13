@@ -45,10 +45,12 @@ function changeList<K extends 'waiting' | 'leaving' | 'deleted'>(tx: IDBTransact
     };
 }
 
-/** Writes are ordered within a tab. Between tabs, the later write wins. */
+/** With the database open, each call creates its transaction before the page handles another event, and IndexedDB runs
+ * the transactions that share a store in the order of their creation. So the writes of a tab to one store run in the
+ * order of their calls, a read sees each write called before it, and no write waits in the page when the page closes.
+ * Between tabs, the later write wins. */
 export class Library {
     private database?: Promise<IDBDatabase>;
-    private pending: Promise<unknown> = Promise.resolve();
     private listeners = new Set<(store: StoreName, key: string) => void>();
     private written = false;
     private cleared = false;
@@ -105,19 +107,15 @@ export class Library {
         });
     }
 
-    /** A write in the order of this tab. `changed` names each record that it writes, for the listeners of `onChange`. */
-    private write<T>(stores: StoreName[], work: (tx: IDBTransaction, fail: Fail, changed: Changed) => () => T,
+    /** A write. `changed` names each record that it writes, for the listeners of `onChange`. */
+    private async write<T>(stores: StoreName[], work: (tx: IDBTransaction, fail: Fail, changed: Changed) => () => T,
         durability?: IDBTransactionDurability): Promise<T> {
-        const result = this.pending.then(async () => {
-            if (this.cleared) throw new Error('The library was deleted. Reload the page.');
-            const changes: [StoreName, string][] = [];
-            const value = await this.run(stores, 'readwrite', (tx, fail) => work(tx, fail, (store, key) => changes.push([store, key])), durability);
-            for (const [store, key] of changes) for (const listener of this.listeners) listener(store, key);
-            if (!this.written) { this.written = true; void this.persist(); }
-            return value;
-        });
-        this.pending = result.catch(() => {});
-        return result;
+        if (this.cleared) throw new Error('The library was deleted. Reload the page.');
+        const changes: [StoreName, string][] = [];
+        const value = await this.run(stores, 'readwrite', (tx, fail) => work(tx, fail, (store, key) => changes.push([store, key])), durability);
+        for (const [store, key] of changes) for (const listener of this.listeners) listener(store, key);
+        if (!this.written) { this.written = true; void this.persist(); }
+        return value;
     }
 
     /** Asks the browser to keep the library when the disk is full. Firefox asks the rider. */
@@ -132,13 +130,11 @@ export class Library {
     }
 
     async routes(): Promise<RouteRecord[]> {
-        await this.pending;
         return (await this.read('routes') as unknown[]).filter(isRouteRecord);
     }
 
     /** The ids of the records of `routes` that are not route records. `routes()` and a backup leave them out. */
-    async unreadableRoutes(): Promise<string[]> {
-        await this.pending;
+    unreadableRoutes(): Promise<string[]> {
         return this.run(['routes'], 'readonly', tx => {
             const keys = tx.objectStore('routes').getAllKeys(), values = tx.objectStore('routes').getAll();
             return () => keys.result.filter((_, i) => !isRouteRecord(values.result[i])) as string[];
@@ -193,8 +189,7 @@ export class Library {
     }
 
     /** The drafts of routes that are not stored whose trip is `usable`, newest first. */
-    async unstoredDrafts(usable: (trip: unknown) => boolean): Promise<DraftRecord[]> {
-        await this.pending;
+    unstoredDrafts(usable: (trip: unknown) => boolean): Promise<DraftRecord[]> {
         return this.run(['routes', 'drafts'], 'readonly', tx => {
             const routes = tx.objectStore('routes').getAllKeys(), drafts = tx.objectStore('drafts').getAll();
             return () => (drafts.result as unknown[]).filter(isDraftRecord)
@@ -203,25 +198,23 @@ export class Library {
         });
     }
 
+    /** Writes a draft and asks for the commit at once. A browser drops a transaction of a closed page unless the page
+     * asked for its commit, and without `commit` the page asks only after it has handled the answer of the request. */
     saveDraft(draft: DraftRecord): Promise<void> {
         const record = structuredClone(draft);
         return this.write(['drafts'], tx => {
             tx.objectStore('drafts').put(record);
+            tx.commit();
             return () => {};
         });
     }
 
-    /** Deletes the draft of `id`; with `updatedAt`, only while the draft is still that write. True when it deleted. */
-    removeDraft(id: string, updatedAt?: number): Promise<boolean> {
+    /** Deletes the draft of `id`, with the commit of `saveDraft`. */
+    removeDraft(id: string): Promise<void> {
         return this.write(['drafts'], tx => {
-            const store = tx.objectStore('drafts'), request = store.get(id);
-            let removed = false;
-            request.onsuccess = () => {
-                if (updatedAt !== undefined && request.result?.updatedAt !== updatedAt) return;
-                store.delete(id);
-                removed = true;
-            };
-            return () => removed;
+            tx.objectStore('drafts').delete(id);
+            tx.commit();
+            return () => {};
         });
     }
 
@@ -305,7 +298,6 @@ export class Library {
     }
 
     async rides(): Promise<RideRecord[]> {
-        await this.pending;
         return (await this.read('rides') as unknown[]).filter(isRideRecord);
     }
 
@@ -391,8 +383,7 @@ export class Library {
     }
 
     /** The photos of a ride, in the order of their ids. The browser reads the bytes of an image only when the image is used. */
-    async photos(ride: string): Promise<PhotoRecord[]> {
-        await this.pending;
+    photos(ride: string): Promise<PhotoRecord[]> {
         return this.run(['photos'], 'readonly', tx => {
             const request = tx.objectStore('photos').index('ride').getAll(ride);
             return () => request.result as PhotoRecord[];
@@ -404,8 +395,7 @@ export class Library {
     }
 
     /** The ids of all photos. */
-    async photoIds(): Promise<string[]> {
-        await this.pending;
+    photoIds(): Promise<string[]> {
         return this.run(['photos'], 'readonly', tx => {
             const request = tx.objectStore('photos').getAllKeys();
             return () => request.result as string[];
@@ -556,13 +546,15 @@ export class Library {
         }, 'strict');
     }
 
-    /** Empties all stores after the writes before it. After it commits, this object refuses each write, so a later save
-     * of a page brings nothing back: the page reloads. */
+    /** Empties all stores after the writes before it. From this call on, this object refuses each write, so a later
+     * save of a page brings nothing back: the page reloads. After a failed clear it takes writes again. */
     clear(): Promise<void> {
-        return this.write(STORES, tx => {
+        const cleared = this.write(STORES, tx => {
             for (const store of STORES) tx.objectStore(store).clear();
-            return () => { this.cleared = true; };
+            return () => {};
         });
+        this.cleared = true;
+        return cleared.catch(error => { this.cleared = false; throw error; });
     }
 
     async close(): Promise<void> { (await this.database)?.close(); }

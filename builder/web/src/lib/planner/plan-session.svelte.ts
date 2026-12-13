@@ -236,7 +236,7 @@ export class PlanSession {
     }
 
     /** Stores the open state, and deletes its draft. `name` names a route that is not stored; a stored route keeps its
-     * name. The open step becomes the only clean step before the write: a draft write queued before runs first, and a
+     * name. The open step becomes the only clean step before the write: a draft write called before runs first, and a
      * line that arrives during the save writes no draft. A failed save gives the flags of before back. True when the
      * route is stored. */
     save(name = ''): Promise<boolean> {
@@ -261,7 +261,9 @@ export class PlanSession {
         await this.saving;
     }
 
-    /** Waits for the last write; true when it and every write before it succeeded. */
+    /** Waits for the last write; true when it succeeded and no write before it left its error. A write to another
+     * store can still be on its way: the browser ends a draft write without the page, and a later open writes the
+     * summary and the active route again. */
     saved(): Promise<boolean> {
         return this.lastWrite.then(() => !this.saveError, () => false);
     }
@@ -484,8 +486,8 @@ export class PlanSession {
         }
     }
 
-    /** Runs a write of the open route. Writes run in order. A failed write shows its error until a later write of the
-     * same route succeeds. */
+    /** Runs a write of the open route. The writes that share a store run in order. A failed write shows its error until
+     * a later write of the same route succeeds. */
     private write<T>(work: (library: Library) => Promise<T>, clears = true): Promise<T> {
         const id = this.plan.id;
         if (!this.library) {
