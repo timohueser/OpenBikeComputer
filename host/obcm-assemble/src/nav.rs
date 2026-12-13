@@ -665,9 +665,7 @@ pub(crate) fn merge(
     global_bbox: UBox,
     scratch: &dyn ScratchStore,
     budget: usize,
-    clock: &dyn crate::Clock,
 ) -> Result<MergedNav> {
-    clock.nav_phase("start");
     let mut stats = NavStats::default();
     // What one streaming buffer may hold. Several are alive at once in every pass below, so the
     // share is deliberately small.
@@ -847,9 +845,7 @@ pub(crate) fn merge(
 
     // 3/4. Deduplicate from the keys the collection handed over, then prune islands over the
     // spilled stream itself.
-    clock.nav_phase("collect");
     let dead = dedup(dups, &mut deltas, &mut stats)?;
-    clock.nav_phase("dedup");
     let pruned = prune::prune(
         scratch,
         share,
@@ -863,7 +859,6 @@ pub(crate) fn merge(
     )?;
     drop(cell_base);
     drop(seam_id);
-    clock.nav_phase("prune");
 
     // 5. Renumber densely by (lat, lon) ascending — deterministic and content-derived.
     //
@@ -877,7 +872,6 @@ pub(crate) fn merge(
         renumber(scratch, budget, share, node_file, pruned.node_comp, &pruned.keep, &deltas)?;
     drop(deltas);
     stats.nodes = node_count as usize;
-    clock.nav_phase("renumber");
 
     // 5 (cont.). Attach the dense ids by merge join rather than by lookup. The endpoint coordinates
     // come across with the ids, because the neighbour deltas are measured from them.
@@ -890,7 +884,6 @@ pub(crate) fn merge(
     drop(dead);
     let by_emit = join_second(scratch, budget, share, by_b, dense_by_id, &mut stats)?;
     scratch.remove(dense_by_id)?;
-    clock.nav_phase("endpoint_joins");
 
     // 6/7. Lay the edge pool out and explode the adjacency, in one walk of the emission order.
     //
@@ -970,7 +963,6 @@ pub(crate) fn merge(
     // The tail pads to a whole chunk, because `Edge Chunk Count` measures the pool in chunks.
     let pool_len = at.div_ceil(NAV_CHUNK_SIZE as u64) * NAV_CHUNK_SIZE as u64;
     let (pool, pool_count) = pool_out.seal()?;
-    clock.nav_phase("edge_placement_and_anchors");
     debug_assert_eq!(pool_count as usize, stats.edges, "one pool entry per kept edge");
 
     // Anchor records are fixed-width, so they are sorted into tree order with their bytes, then run
@@ -1009,9 +1001,7 @@ pub(crate) fn merge(
 
     // 7 (cont.). The junction records and the node quadtree over the assembly bbox, both laid out
     // here so a shard's size is known before its header is written.
-    clock.nav_phase("snap_index");
     let flat = emit_nodes(scratch, budget, share, nodes_file, node_count, adj, global_bbox, &mut stats)?;
-    clock.nav_phase("adjacency_and_node_index");
     let (snap, snap_node_count, snap_chunk_count, snap_index_len) = match snap_flat {
         Some(flat) => (
             Some(SnapFiles { index: flat.index, chunks: flat.chunks }),
@@ -1675,8 +1665,7 @@ mod tests {
         let mut out: Option<Merged> = None;
         for budget in [1usize, 24, 200, 1 << 20] {
             let scratch = MemoryScratch::new();
-            let nav = merge(cells, band_log2, min_component_edges, bbox, &scratch, budget, &crate::NoClock)
-                .expect("the merge succeeds");
+            let nav = merge(cells, band_log2, min_component_edges, bbox, &scratch, budget).expect("the merge succeeds");
             let got = Merged { section: serialized(&nav, &[], 0, cells, &scratch), stats: nav.stats.clone() };
             nav.release(&scratch);
             assert_eq!(scratch.resident_bytes(), 0, "budget {budget}: the merge left a scratch file behind");
