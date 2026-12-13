@@ -1,6 +1,7 @@
 //! OSM place classification and coordinates shared by host builders.
 
 pub mod hours;
+pub mod links;
 pub mod metadata;
 pub mod name;
 pub mod osm;
