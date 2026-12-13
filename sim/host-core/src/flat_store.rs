@@ -291,6 +291,11 @@ impl ObjectSource {
         self.0.store_id
     }
 
+    /// This object as the source identity a route attributes.
+    pub fn route_key(&self) -> obc_formats::obcr::RouteSourceKey {
+        obc_formats::obcr::RouteSourceKey { store: self.store_id().0, object: self.id().0, revision: self.revision().0 }
+    }
+
     pub fn id(&self) -> ObjectId {
         self.0.handle.as_ref().unwrap().id()
     }

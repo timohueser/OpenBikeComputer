@@ -7,14 +7,14 @@ description = "Shared std host glue for the three rendering hosts (obc-sim deskt
 
 [features]
 external-fixtures = []
-# Exposes `test_support` (the counted byte source) to a dependent's `[dev-dependencies]`.
+# Exposes `test_support` (the counted byte source) and the memory stores to a dependent's
+# `[dev-dependencies]`.
 test-support = []
 
 [dependencies]
 obc-app = { workspace = true }
 # Semantic replay and track ports shared by both desktop and browser hosts.
 obc-ports = { workspace = true }
-obc-map-scene = { workspace = true }
 obc-reader = { workspace = true, features = ["alloc"] }
 obc-storage = { workspace = true }
 obc-crc = { workspace = true }
@@ -36,6 +36,7 @@ obc-render = { workspace = true }
 embedded-graphics = { workspace = true }
 
 [dev-dependencies]
+obc-map-scene = { workspace = true }
 obc-map-core = { workspace = true }
 obc-draw = { workspace = true }
 obc-network = { workspace = true }

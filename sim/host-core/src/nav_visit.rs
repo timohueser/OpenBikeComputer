@@ -276,6 +276,7 @@ impl VisitPlan {
     pub fn original_anchors(&self) -> [u32; 3] {
         self.builder.original_anchors()
     }
+    #[cfg(test)]
     pub fn searches(&self) -> u8 {
         self.choice.searches()
     }
