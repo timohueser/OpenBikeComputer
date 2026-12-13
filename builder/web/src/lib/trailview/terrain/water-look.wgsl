@@ -2,7 +2,7 @@
 // (plan/piece.wgsl) share. The water is still. Gusts ruffle it in patches, and ripples tilt it near the eye
 // (`water_surface`). It is dark from above and a mirror toward the horizon: of the sky, and of the land where the
 // caller has its image (`seen`). The sun glints on it, small near the eye and a path far away. At a lake's shore the
-// bed shows through, the water is pale, and foam lies at its edge and in lines along it. It foams where it falls
+// bed shows through and broken foam lies at its edge. It foams where it falls
 // steeply along its flow (`fall`, rise per metre). `sea`: the deep colour of the regions about the eye. `pixel`
 // (metres of a pixel per metre of distance) and `curvature` are the frame's. Linear light, before the haze.
 // #include ../ground/look.wgsl
@@ -19,13 +19,10 @@ const FOAM_MOST: f32 = 0.35;
 // The wind blows along WIND. The long ripples run across it, the short ones across WIND_2.
 const WIND: vec2f = vec2f(0.8, 0.6);
 const WIND_2: vec2f = vec2f(0.38, 0.925);
-// The shore's colours and foam end this far from the water's edge: no farther than a lake's bed falls
-// (SHELF_M of stamp-core.wgsl).
-const SHORE_M: f32 = 24.0;
+// Only the first slope of the lake bed shows through (BED_DEPTH / SHORE_SLOPE in stamp-core.wgsl).
+const SHORE_M: f32 = 8.0;
 // The distance to the shore of water that shows none.
 const NO_SHORE: f32 = 1e6;
-// The colour of water a metre deep over a pale bed.
-const SHALLOW: vec3f = vec3f(0.03, 0.2, 0.2);
 // The pale bed of a shore, which the ground's own colour tints.
 const PEBBLES: vec3f = vec3f(0.34, 0.32, 0.26);
 
@@ -95,27 +92,23 @@ fn water_look(relative: vec3f, s: vec2f, fall: f32, sea: bool, at: WaterSurface,
     let ripple = clamp(2.5 * dot(at.up.xy, look.sun.xy), -0.3, 0.3);
     body *= 1.0 + select(0.0, ripple * sun * at.calm, !sea && !BED_DRAW);
     var foam = FOAM_MOST * smoothstep(FOAM_LOW, FOAM_HIGH, fall) * (0.6 + 0.4 * noise(world / 0.8));
-    // The share of the shore's width.
     let x = shore / SHORE_M;
     if (x < 1.0) {
         let near = shore_near(relative, s, pixel);
-        // The bed shows through shallow water: the ground's colour there, wet and pale. Then the water turns from a
-        // pale green to its deep colour.
+        // The lake absorbs the red of the bed first. Let the bottom fade into the local
+        // water colour, with a little variation along the bank.
         let ground = albedo_held(held);
-        let bed = mix(select(PEBBLES, ground, dot(ground, vec3f(1.0)) > 0.0), PEBBLES, 0.6) * vec3f(0.62, 0.74, 0.7) * lit;
-        let shallow = mix(bed, SHALLOW * lit, smoothstep(0.0, 0.3, x));
-        body = mix(body, mix(shallow, body, smoothstep(0.12, 1.0, x)), near);
+        let bed = mix(select(PEBBLES, ground, dot(ground, vec3f(1.0)) > 0.0), PEBBLES, 0.6);
+        let wash = noise(world / 6.0 + 7.0);
+        let depth = x * (1.3 - 0.3 * wash);
+        let clear = near * (1.0 - smoothstep(0.0, 1.0, depth));
+        body = mix(body, bed * vec3f(0.44, 0.64, 0.74) * lit, clear * (0.45 + 0.35 * wash));
         // Less of the sky mirrors where the bed shows.
-        fresnel *= 1.0 - 0.5 * near * (1.0 - smoothstep(0.0, 0.25, x));
+        fresnel *= 1.0 - 0.4 * clear;
         // A broken line of foam at the water's edge, at least a pixel wide.
-        let width = max(0.25 + 0.35 * noise(world / 0.9), 1.2 * pixel * length(relative));
-        foam = max(foam, (1.0 - smoothstep(0.3 * width, width, shore)) * (0.45 + 0.55 * noise(world / 0.35 + 3.0)) * near);
-        if (x < 0.38) {
-            // Lines of foam along the shore, as small waves leave them: each follows a depth, bent and broken by the noise.
-            let lines = pow(max(sin(shore * 1.7 - 0.9 + 3.0 * noise(world / 13.0) + 1.5 * noise(world / 3.7)), 0.0), 12.0);
-            let lace = smoothstep(0.3, 0.7, noise(world / 0.45 + 5.0)) * smoothstep(0.25, 0.55, noise(world / 6.0 + 7.0));
-            foam = max(foam, 0.6 * lines * lace * (1.0 - smoothstep(0.12, 0.38, x)) * smoothstep(0.02, 0.06, x) * near);
-        }
+        let width = max(0.22 + 0.35 * noise(world / 0.9), pixel * length(relative));
+        let lace = smoothstep(0.36, 0.78, noise(world / 0.35 + 3.0)) * wash;
+        foam = max(foam, 0.65 * lace * (1.0 - smoothstep(0.0, width, shore)) * clear);
     }
     // Ruffled water mirrors the sky from higher up, and less of it. The land's image lies over the sky's, fainter
     // on ruffled water.
