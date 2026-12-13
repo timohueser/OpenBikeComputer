@@ -28,10 +28,10 @@
 //! feature, [`seal`] closes a chunk with its single `0xFF` sentinel, and the file builders'
 //! `chunk_region` lays sealed chunks out behind their offset table.
 
+pub mod articles;
 /// Throwaway temp paths for tests — not an OBCM concern, but this crate is the one dev-dep every
 /// host tool and shell already shares, which makes it the cheapest common home (the alternative,
 /// `obc-host-core`, drags the whole device render path into a CLI tool's test build).
-pub mod articles;
 pub mod scratch;
 pub mod terrain;
 
@@ -44,14 +44,14 @@ pub type Style = (u8, i8, u16, u8, u8, bool, Option<u16>);
 // serializer/parser, preserving the testkit as an independent oracle.
 pub use obc_formats::obcm::{
     nav_edge_id, BRANCH_BIT, EMPTY_LEAF, FILLER, HEADER_LEN, LOD_ENTRY_LEN, NAV_CHUNK_SIZE, NAV_DIR_LEN,
-    NAV_EDGE_FIXED_LEN, NAV_NEIGHBOR_LEN, NAV_NODE_FIXED_LEN, NAV_PROFILE_LEN, NAV_PROFILE_NAME_LEN,
-    POI_CATEGORY_COUNT, POI_CAT_ENTRY_LEN, POI_CHUNK_SIZE, POI_DIR_POOL_FIELDS_LEN, POI_HOURS_BLOB_LEN, POI_NAME_LEN,
-    POI_RECORD_LEN,
+    NAV_EDGE_FIXED_LEN, NAV_NEIGHBOR_LEN, NAV_NODE_FIXED_LEN, NAV_PROFILE_LEN, POI_CATEGORY_COUNT, POI_HOURS_BLOB_LEN,
+    POI_NAME_LEN, POI_RECORD_LEN,
 };
 use obc_formats::obcm::{
     CHUNK_END, FEATURE_FLAG_16BIT, FEATURE_FLAG_HOLES, FEATURE_FLAG_POLYGON, FEATURE_FLAG_WIDE,
     HEADER_DARK_MARKER_COLOR_OFF, HEADER_DARK_STYLE_OFFSET_OFF, HEADER_TERRAIN_LENGTH_OFF, HEADER_TERRAIN_OFFSET_OFF,
-    MAGIC, OFFSET_SCALE_DEFAULT, STYLE_DASHED_BIT, STYLE_HAS_COLOR2_BIT, STYLE_PRIORITY_MASK, VERSION,
+    MAGIC, NAV_PROFILE_NAME_LEN, OFFSET_SCALE_DEFAULT, POI_CAT_ENTRY_LEN, POI_CHUNK_SIZE, POI_DIR_POOL_FIELDS_LEN,
+    STYLE_DASHED_BIT, STYLE_HAS_COLOR2_BIT, STYLE_PRIORITY_MASK, VERSION,
 };
 /// Distinctive (non-default) marker color baked into [`build_file`]'s header, so the
 /// reader's round-trip test is meaningful.
@@ -129,27 +129,24 @@ fn style_table(styles: &[Style]) -> Vec<u8> {
     style_bytes
 }
 
-/// The fixed OBCM header, shared by both file builders. The version byte is `VERSION`, so this
-/// builds whatever the reader currently reads.
+/// The fixed OBCM header and the filler that carries it to the style table's unit boundary: the
+/// first [`STYLE_OFFSET`] bytes of every file this kit builds. The version byte is `VERSION`, so
+/// this builds whatever the reader currently reads.
 ///
 /// `<4sBiiiiIBIHIIBII`: magic, ver, min_lat, min_lon, max_lat, max_lon, style_off, lod_count,
 /// lod_table_off, marker_color, poi_section_off, nav_section_off, offset_scale, terrain_off,
 /// terrain_len. `bbox` is `(min_lon, min_lat, max_lon, max_lat)`.
 ///
 /// Every offset argument is a byte offset and is [`scaled`] here, so a caller passing one that is
-/// not on a unit boundary panics at the point of the mistake. `terrain` is the terrain region as
-/// `(byte offset, byte length)`, both unit-aligned; `None` writes the `(0, 0)` pair that means this
-/// map carries no elevation.
-#[allow(clippy::too_many_arguments)]
-fn obcm_header(
+/// not on a unit boundary panics at the point of the mistake. The terrain pair is `(0, 0)`, which
+/// means no elevation; [`splice_terrain`] patches it.
+fn header_block(
     bbox: (i32, i32, i32, i32),
-    style_off: usize,
     lod_count: u8,
     lod_tab_off: usize,
     marker: u16,
     poi_section_off: usize,
     nav_section_off: usize,
-    terrain: Option<(usize, usize)>,
 ) -> Vec<u8> {
     let mut f = Vec::new();
     f.extend_from_slice(&MAGIC);
@@ -158,21 +155,20 @@ fn obcm_header(
     f.extend_from_slice(&bbox.0.to_le_bytes()); // min_lon
     f.extend_from_slice(&bbox.3.to_le_bytes()); // max_lat
     f.extend_from_slice(&bbox.2.to_le_bytes()); // max_lon
-    f.extend_from_slice(&scaled(style_off).to_le_bytes());
+    f.extend_from_slice(&scaled(STYLE_OFFSET).to_le_bytes());
     f.push(lod_count);
     f.extend_from_slice(&scaled(lod_tab_off).to_le_bytes());
     f.extend_from_slice(&marker.to_le_bytes());
     f.extend_from_slice(&scaled(poi_section_off).to_le_bytes());
     f.extend_from_slice(&scaled(nav_section_off).to_le_bytes());
     f.push(OFFSET_SCALE);
-    let (terrain_off, terrain_len) = terrain.unwrap_or((0, 0));
-    f.extend_from_slice(&scaled(terrain_off).to_le_bytes());
-    f.extend_from_slice(&scaled(terrain_len).to_le_bytes());
+    f.extend_from_slice(&[0; 8]); // terrain offset and length
     f.extend_from_slice(&[0; 16]);
     // The dark presentation is appended after the rest of the map and patched there.
     f.extend_from_slice(&0u32.to_le_bytes());
     f.extend_from_slice(&DARK_MARKER.to_le_bytes());
     assert_eq!(f.len(), HEADER_LEN, "header length follows the normative constant");
+    f.resize(STYLE_OFFSET, FILLER);
     f
 }
 
@@ -186,22 +182,6 @@ pub fn append_dark_styles(map: &mut Vec<u8>, styles: &[Style], marker: u16) -> u
     map[HEADER_DARK_STYLE_OFFSET_OFF..HEADER_DARK_STYLE_OFFSET_OFF + 4].copy_from_slice(&scaled(offset).to_le_bytes());
     map[HEADER_DARK_MARKER_COLOR_OFF..HEADER_DARK_MARKER_COLOR_OFF + 2].copy_from_slice(&marker.to_le_bytes());
     offset
-}
-
-/// The header plus the filler that carries it to the style table's unit boundary — the first
-/// [`STYLE_OFFSET`] bytes of every file this kit builds.
-#[allow(clippy::too_many_arguments)]
-fn header_block(
-    bbox: (i32, i32, i32, i32),
-    lod_count: u8,
-    lod_tab_off: usize,
-    marker: u16,
-    poi_section_off: usize,
-    nav_section_off: usize,
-) -> Vec<u8> {
-    let mut f = obcm_header(bbox, STYLE_OFFSET, lod_count, lod_tab_off, marker, poi_section_off, nav_section_off, None);
-    f.resize(STYLE_OFFSET, FILLER);
-    f
 }
 
 /// A recognisable, deterministic stand-in for a baked OBCT container: `len` bytes of
@@ -347,7 +327,7 @@ pub fn nav_directory(
 /// Pack one profile record (56 bytes): a `0xFF`-padded 12-byte name, 32 highway and 8 surface
 /// multipliers (`u8` 1/16 fixed-point), the `climb_weight` byte and 3 reserved zero bytes. `name`
 /// is truncated to 12 bytes.
-pub fn nav_profile_record(name: &str, highway: [u8; 32], surface: [u8; 8], climb_weight: u8) -> Vec<u8> {
+fn nav_profile_record(name: &str, highway: [u8; 32], surface: [u8; 8], climb_weight: u8) -> Vec<u8> {
     let mut rec = Vec::with_capacity(NAV_PROFILE_LEN);
     let nb = name.as_bytes();
     let n = nb.len().min(NAV_PROFILE_NAME_LEN);
@@ -888,10 +868,7 @@ fn chunk_region(chunks: &[Vec<u8>], index_len: usize) -> Vec<u8> {
 
 /// A line feature with 8-bit deltas. Exterior point count = `1 + deltas.len()`.
 pub fn pack_line(style_id: u8, ax: i32, ay: i32, deltas: &[(i8, i8)]) -> Vec<u8> {
-    // line, 8-bit deltas — no flags set
-    let mut v = feature_header(style_id, (1 + deltas.len()) as u16, ax, ay, 0);
-    push_deltas8(&mut v, deltas);
-    v
+    pack_line_decl(style_id, ax, ay, (1 + deltas.len()) as u16, deltas)
 }
 
 /// A line feature with 16-bit deltas (flag bit 0).
@@ -905,23 +882,13 @@ pub fn pack_line16(style_id: u8, ax: i32, ay: i32, deltas: &[(i16, i16)]) -> Vec
 /// A hole-free polygon with 8-bit deltas. `deltas` are the points after the anchor, so
 /// the stored exterior point count is `1 + deltas.len()`.
 pub fn pack_poly(style_id: u8, ax: i32, ay: i32, deltas: &[(i8, i8)]) -> Vec<u8> {
-    // polygon, no holes, 8-bit deltas
-    let mut v = feature_header(style_id, (1 + deltas.len()) as u16, ax, ay, FEATURE_FLAG_POLYGON);
-    push_deltas8(&mut v, deltas);
-    v
+    pack_poly_decl(style_id, ax, ay, (1 + deltas.len()) as u16, deltas)
 }
 
 /// A polygon with one hole, 8-bit deltas. Hole vertices are all deltas (first relative
 /// to the anchor), so its stored point count == `hole_deltas.len()`.
 pub fn pack_poly_hole(style_id: u8, ax: i32, ay: i32, ext_deltas: &[(i8, i8)], hole_deltas: &[(i8, i8)]) -> Vec<u8> {
-    // polygon | has-holes, 8-bit deltas
-    let mut v =
-        feature_header(style_id, (1 + ext_deltas.len()) as u16, ax, ay, FEATURE_FLAG_POLYGON | FEATURE_FLAG_HOLES);
-    push_deltas8(&mut v, ext_deltas);
-    v.push(1u8); // hole count
-    v.extend_from_slice(&(hole_deltas.len() as u16).to_le_bytes());
-    push_deltas8(&mut v, hole_deltas);
-    v
+    pack_poly_holes(style_id, ax, ay, ext_deltas, &[hole_deltas.to_vec()])
 }
 
 /// A hole-free polygon with 16-bit deltas — the polygon analogue of [`pack_line16`]. Lets a test
@@ -970,9 +937,8 @@ pub fn build_repaint_map() -> Vec<u8> {
 
 /// Bounding box of [`build_bench_map`] (µdeg, `(min_lon, min_lat, max_lon, max_lat)`): a 54 000 µdeg
 /// square near 47° N (≈ 6 km of latitude, ≈ 4.1 km of ground longitude at that latitude's aspect).
-/// Divisible by 8 on both axes so the depth-3 quadtree subdivides into uniform leaves. Public so the
-/// bench aims its camera at the fixture's center without re-deriving it.
-pub const BENCH_BBOX: (i32, i32, i32, i32) = (8_500_000, 47_000_000, 8_554_000, 47_054_000);
+/// Divisible by 8 on both axes so the depth-3 quadtree subdivides into uniform leaves.
+const BENCH_BBOX: (i32, i32, i32, i32) = (8_500_000, 47_000_000, 8_554_000, 47_054_000);
 
 /// A quadtree-node bbox in the builders' `(min_lon, min_lat, max_lon, max_lat)` µdeg spelling.
 type LeafBox = (i32, i32, i32, i32);
