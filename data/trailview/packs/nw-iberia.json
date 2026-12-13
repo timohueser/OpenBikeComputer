@@ -31,9 +31,9 @@
  "ground": {
   "heather": {},
   "heather-bloom": {},
-  "bracken": {},
+  "bracken": { "on": ["shrub"] },
   "bilberry": {},
-  "fern": {},
+  "fern": { "on": ["tree"] },
   "mat-grass": { "on": ["grass"], "height": [0.15, 0.35], "share": 0.15 },
   "white-asphodel": { "model": "alpine-flowers", "latin": "Asphodelus albus", "on": ["grass"], "height": [0.5, 1.0], "share": 0.04, "clumped": true }
  },

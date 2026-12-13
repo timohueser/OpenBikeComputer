@@ -1,23 +1,25 @@
 <script lang="ts">
-    import { gradeBands, gradePaths, profileGrades } from '../../lib/planner/grade-data';
+    import { profileGrades } from '../../lib/planner/grade-data';
     import { cumulative } from '../../lib/planner/geo';
-    import { heightRange, profileHeightAt, profilePaths, profileSamples, sampleIndex, type ProfileLine } from '../../lib/planner/profile-data';
+    import { heightRange, profileHeightAt, profilePaths, profileSamples, sampleIndex, sampleSlice, type ProfileLine } from '../../lib/planner/profile-data';
     import { formatHeight } from '../../lib/settings/format';
     import { appearance } from '../../lib/theme.svelte';
-    import ClimbFills from './ClimbFills.svelte';
+    import GradeColumns from '../planner/GradeColumns.svelte';
 
-    /** The heights of a stretch of a line as the planner profile draws them: a plain area, and the line in the colour of
-     * the steepness band of each segment, with the lowest and the highest height of the scale inside the box. Each climb
-     * fills its stretch under the line, with a rule on the floor and its text over the top. Shares are 0 to 1 of the line. */
-    let { line, from = 0, to = 1, climbs = [], lit, part = null, lines = [] }: {
+    /** The heights of a stretch of a line as the planner profile draws them: the area under the line in the colours of
+     * the steepness bands, and the line in ink, with the lowest and the highest height of the scale inside the box. Each
+     * climb has a rule on the floor of its stretch and its text over the top. Shares are 0 to 1 of the line. */
+    let { line, from = 0, to = 1, climbs = [], lit, part = null, lines = [], label = $bindable(), onclimb }: {
         line: ProfileLine;
         from?: number;
         to?: number;
-        /** Stretches with a long and a short text, such as "3.0 km · 7 %" and "7 %". */
+        /** Stretches with a long and a short text, such as "+210 m · 7.0 %" and "7.0 %". */
         climbs?: { from: number; to: number; text: string; short: string }[];
+        label?: number;
+        onclimb?: (index: number) => void;
         /** The index of the climb that shows in `--ink`. */
         lit?: number;
-        /** The selected part: the texts of the climbs outside it are pale and whole, over the pale layer of `Lanes`. */
+        /** The selected part: the texts of the climbs outside it are faint. */
         part?: [number, number] | null;
         /** Dashed vertical lines, such as the ends of the days. */
         lines?: number[];
@@ -31,13 +33,13 @@
     const grades = $derived(profileGrades(samples, cumulative(line.coordinates).at(-1) ?? 0));
     const span = $derived(Math.max(1e-6, to - from));
     // The scale fits the shown stretch, with the samples just outside it.
-    const { low, high } = $derived(heightRange(samples.slice(Math.max(0, sampleIndex(samples, from) - 1), sampleIndex(samples, to) + 1)));
-    const area = $derived(profilePaths(samples, low, high).area);
-    const bands = $derived(gradePaths(samples, grades, low, high));
+    const { low, high } = $derived(heightRange(sampleSlice(samples, from, to)));
+    const paths = $derived(profilePaths(samples, low, high));
     const head = $derived(climbs.length ? HEAD : 0);
+    const foot = $derived(climbs.length ? 7 : 0);
     const left = (share: number) => `${(share - from) / span * 100}%`;
     /** The CSS pixel row of a height in the box. */
-    const yOf = (metres: number) => (head + 105 - (metres - low) / (high - low) * 100) / (105 + head) * height;
+    const yOf = (metres: number) => (head + 105 - (metres - low) / (high - low) * 100) / (105 + head) * (height - foot);
 
     /** A scale label stands at the left end of the box, or at the right end where the line would cross it at the left. */
     function scaleSide(top: number, floor: boolean) {
@@ -48,7 +50,7 @@
     }
     const highTop = $derived(Math.max(0, yOf(high) - 7));
     const highSide = $derived(width ? scaleSide(highTop, false) : 'left');
-    const lowSide = $derived(width ? scaleSide(height - 16, true) : 'left');
+    const lowSide = $derived(width ? scaleSide(height - foot - 16, true) : 'left');
 
     /** The climbs in the shown stretch, each with the text that fits, the long or the short one or none. A text ends over
      * the top of its climb, over the rising line, and moves off a dashed line. */
@@ -58,17 +60,17 @@
         return climbs.map((climb, index) => ({ ...climb, index })).filter(climb => climb.to > from && climb.from < to).map(climb => {
             const a = Math.max(from, climb.from), b = Math.min(to, climb.to), top = (b - from) / span * width;
             const fits = (size: number) => {
-                let start = Math.max(0, Math.min(width - size, top - size));
+                let start = Math.max(0, end + TEXT_GAP_PX, top - size);
                 const dash = dashes.find(d => d > start - 4 && d < start + size + 4);
                 if (dash !== undefined) start = dash - start < size / 2 ? dash + 5 : dash - 5 - size;
-                return start >= end + TEXT_GAP_PX ? start : null;
+                return start >= Math.max(0, end + TEXT_GAP_PX) && start <= top && start + size <= width ? start : null;
             };
             let text = '', start = 0;
             for (const candidate of [climb.text, climb.short]) {
-                const at = fits(candidate.length * CHAR_PX);
-                if (at !== null) { [text, start, end] = [candidate, at, at + candidate.length * CHAR_PX]; break; }
+                const at = fits(candidate.length * CHAR_PX + 6);
+                if (at !== null) { [text, start, end] = [candidate, at, at + candidate.length * CHAR_PX + 6]; break; }
             }
-            const peak = profileHeightAt(climb.to, samples);
+            const peak = profileHeightAt(b, samples);
             const inside = !part || (climb.from >= part[0] - 1e-9 && climb.to <= part[1] + 1e-9);
             return { a, b, index: climb.index, text, start, inside, y: peak === null ? 0 : yOf(peak) };
         });
@@ -76,22 +78,23 @@
 </script>
 
 <div class="elevation" bind:clientWidth={width} bind:clientHeight={height}>
-    <svg viewBox={`${from * 1000} ${-head} ${span * 1000} ${105 + head}`} preserveAspectRatio="none" aria-hidden="true">
-        <path class="area" d={area} />
-        <ClimbFills {area} climbs={shown} {lit} {head} />
-        {#each bands as path, band (band)}
-            {#if path}<path class="line" d={path} style:stroke={appearance.dark ? gradeBands[band].dark : gradeBands[band].color} />{/if}
-        {/each}
+    <svg style:height={`calc(100% - ${foot}px)`} viewBox={`${from * 1000} ${-head} ${span * 1000} ${105 + head}`} preserveAspectRatio="none" aria-hidden="true">
+        <GradeColumns {samples} {grades} area={paths.area} {from} {to} {width} dark={appearance.dark} />
+        <path class="line" d={paths.line} />
     </svg>
     <span class="scale" class:right={highSide === 'right'} style:top={`${highTop}px`}>{formatHeight(high)}</span>
-    <span class="scale" class:right={lowSide === 'right'} style:bottom="2px">{formatHeight(low)}</span>
+    <span class="scale" class:right={lowSide === 'right'} style:bottom={`${foot + 2}px`}>{formatHeight(low)}</span>
     {#each lines as share, i (i)}
         {#if share > from && share <= to}<i style:left={left(share)}></i>{/if}
     {/each}
     {#each shown as climb (climb.index)}
         <b class="floor" class:lit={lit === climb.index} style:left={left(climb.a)} style:width={`${(climb.b - climb.a) / span * 100}%`}></b>
         {#if climb.text}
-            <span class="text" class:lit={lit === climb.index} class:faint={!climb.inside} style:left={`${climb.start}px`} style:top={`${Math.max(0, climb.y - 17)}px`}>{climb.text}</span>
+            <button type="button" class="text" class:lit={lit === climb.index} class:faint={!climb.inside}
+                style:left={`${climb.start}px`} style:top={`${Math.max(0, climb.y - 17)}px`}
+                aria-label={`Zoom to climb ${climbs[climb.index].text}`} disabled={!!part}
+                onpointerenter={() => label = climb.index} onpointerleave={() => label = undefined}
+                onclick={() => onclimb?.(climb.index)}>{climb.text}</button>
         {/if}
     {/each}
 </div>
@@ -107,12 +110,10 @@
         height: 100%;
         overflow: hidden;
     }
-    .area {
-        fill: color-mix(in srgb, var(--ink-faint) 10%, var(--panel));
-    }
     .line {
         fill: none;
-        stroke-width: 2.5;
+        stroke: var(--ink);
+        stroke-width: 1.5;
         stroke-linejoin: round;
         vector-effect: non-scaling-stroke;
     }
@@ -127,6 +128,8 @@
     .scale {
         left: 4px;
         color: var(--ink-faint);
+        background: color-mix(in srgb, var(--panel) 85%, transparent);
+        border-radius: 2px;
     }
     .scale.right {
         right: 4px;
@@ -141,24 +144,36 @@
     .floor {
         position: absolute;
         bottom: 0;
-        height: 2px;
-        background: var(--ink-faint);
+        min-width: 3px;
+        height: 5px;
+        border-block: 1px solid var(--panel);
+        background: var(--ink);
+        pointer-events: none;
     }
     .floor.lit {
-        background: var(--ink);
+        height: 7px;
+        background: var(--amber);
+        border-color: var(--ink);
     }
-    /* Over the pale layer of `Lanes`, so that a text is never cut by the edge of a part. */
+    /* Over the part of `Lanes`, so that a text is never cut by the edge of a part. */
     .text {
         z-index: 3;
-        color: var(--ink-soft);
-        font-weight: 500;
-    }
-    /* As pale as the rows under the pale layer of `Lanes`: the panel at its share `--pale` over `--ink-soft`. */
-    .text.faint {
-        color: color-mix(in srgb, var(--panel) calc(var(--pale) * 100%), var(--ink-soft));
-    }
-    .text.lit {
+        padding: 0 3px;
+        border: 0;
+        border-radius: 3px;
+        background: var(--tan-1);
         color: var(--ink);
         font-weight: 600;
+    }
+    .text:enabled {
+        pointer-events: auto;
+        cursor: pointer;
+    }
+    .text.faint {
+        color: color-mix(in srgb, var(--ink-soft) 45%, var(--panel));
+    }
+    .text.lit {
+        background: var(--amber);
+        color: var(--on-amber);
     }
 </style>

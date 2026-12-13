@@ -1,0 +1,6 @@
+name = "TrailView po: Lio Piccolo"
+kind = "box"
+# west, south, east, north
+box = [12.16, 45.3, 12.72, 45.7]
+countries = ["IT"]
+time_zone = "Europe/Rome"

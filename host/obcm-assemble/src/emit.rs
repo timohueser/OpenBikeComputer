@@ -149,8 +149,6 @@ pub struct MapPlan {
     /// Optional landmark region, including its final unit padding.
     pub landmark_bytes: u64,
     pub peak_bytes: u64,
-    /// Surface tiles start on SD block boundaries in the complete map.
-    pub surface_terrain: bool,
 
     /// Total bytes, computable before the write and re-checked after it.
     pub bytes: u64,
@@ -193,11 +191,11 @@ impl MapPlan {
         let landmark_end = landmark_end.checked_add(self.peak_bytes).ok_or_else(|| self.past_u64())?;
         // Terrain sits last, so that splicing it moves no other offset. A map with no raster ends
         // after its landmarks and writes `(0, 0)`, which is unambiguous because byte 0 is the
-        // header itself.
+        // header itself. The raster's tiles start on SD block boundaries (OBCT §8.4).
         let (terrain_offset, terrain_len, light_total) = if self.terrain_bytes == 0 {
             (0, 0, landmark_end)
         } else {
-            let at = if self.surface_terrain { (landmark_end + 511) & !511 } else { align_up(landmark_end) };
+            let at = (landmark_end + 511) & !511;
             let end = at.checked_add(self.terrain_bytes).ok_or_else(|| self.past_u64())?;
             let total = align_up(end);
             (at, total - at, total)
@@ -306,7 +304,7 @@ pub fn write(
     peaks: &crate::peaks::PeakSection<'_>,
     nav: &MergedNav,
     profile_table: &[u8],
-    terrain: Option<&crate::terrain::TerrainRegion<'_>>,
+    terrain: Option<&mut crate::terrain::TerrainRegion<'_>>,
     scratch: &dyn ScratchStore,
     sink: &mut dyn FnMut(&[u8]) -> Result<()>,
 ) -> Result<(u64, [u8; 32])> {
@@ -320,11 +318,8 @@ pub fn write(
     if plan.landmark_bytes != landmarks.section_len() || plan.peak_bytes != peaks.section_len() {
         return Err(Error::Verify("landmark section differs from the map plan".into()));
     }
-    debug_assert_eq!(
-        plan.terrain_bytes,
-        terrain.map_or(0, |t| t.bytes()),
-        "the plan's raster length is the raster it is handed"
-    );
+    let terrain_bytes = terrain.as_ref().map_or(0, |t| t.bytes());
+    debug_assert_eq!(plan.terrain_bytes, terrain_bytes, "the plan's raster length is the raster it is handed");
     fits_ceiling(l.total, "the map")?;
     // The one producer rule: the scale must cover the file it writes. Stated where the bytes are,
     // because a reader that never resolves the last section never sees a thing wrong and the
@@ -405,8 +400,8 @@ pub fn write(
         landmarks.emit(&mut w)?;
         peaks.emit(&mut w)?;
 
-        // 7. The raster: the filler that carries the nav section to the region's unit boundary, the
-        //    OBCT container verbatim, then the filler `Terrain Length`'s unit count rounds up to.
+        // 7. The raster: the filler that carries the nav section to the region's block boundary, the
+        //    OBCT container, then the filler `Terrain Length`'s unit count rounds up to.
         if let Some(region) = terrain {
             w.pad(
                 l.terrain_offset
@@ -691,7 +686,6 @@ mod tests {
             landmark_bytes: 0,
             peak_bytes: 0,
             terrain_bytes: 0,
-            surface_terrain: false,
             bytes: 1234,
             sha256: [0; 32],
         }

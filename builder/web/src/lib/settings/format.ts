@@ -55,6 +55,12 @@ export function formatCount(value: number): string {
 /** "5h 20m", from whole minutes. */
 export const formatMinutes = (minutes: number) => `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 
+/** "5:20", the hours on a clock, as the panel shows a time. */
+export function clock(hours: number): string {
+    const minutes = Math.round(hours * 60);
+    return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
+}
+
 /** "5h 20m", "1,105h": the hours of a total, in whole hours from 100 hours. */
 export function formatHours(seconds: number): string {
     if (!Number.isFinite(seconds)) return NONE;
@@ -62,17 +68,23 @@ export function formatHours(seconds: number): string {
     return minutes >= 6000 ? `${number(minutes / 60, 0)}h` : formatMinutes(minutes);
 }
 
-/** "7 %", "−4 %": a grade in whole percent. */
-export function formatPercent(percent: number): string {
+/** Grades normally use whole percentages. Climbs show tenths for comparison. */
+export function formatPercent(percent: number, digits: 0 | 1 = 0): string {
     if (!Number.isFinite(percent)) return NONE;
-    const rounded = Math.round(percent) + 0;
-    return `${rounded < 0 ? '−' : ''}${Math.abs(rounded)} %`;
+    const rounded = Math.round(percent * 10 ** digits) / 10 ** digits;
+    return `${rounded < 0 ? '−' : ''}${number(Math.abs(rounded), digits)} %`;
 }
 
 /** "19.0 km/h", "11.8 mph". */
 export function formatSpeed(metresPerSecond: number): string {
     if (!Number.isFinite(metresPerSecond)) return NONE;
     return settings.units === 'mi' ? `${number(metresPerSecond * 3600 / MILE, 1)}${SPACE}mph` : `${number(metresPerSecond * 3.6, 1)}${SPACE}km/h`;
+}
+
+/** A formatted value apart from its unit, which keeps its space: "18.7 km" is "18.7" and " km". */
+export function unitApart(text: string): [value: string, unit: string] {
+    const at = text.search(/\s\S+$/);
+    return at < 0 ? [text, ''] : [text.slice(0, at), text.slice(at)];
 }
 
 /** "09:05": the time of day of a Unix time in seconds, in the zone of the browser. */

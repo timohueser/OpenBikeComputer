@@ -4,6 +4,8 @@ import json
 import sys
 from pathlib import Path
 
+from . import step_pool
+
 
 def read():
     """The request that the engine writes to standard input."""
@@ -18,13 +20,16 @@ def files(request, source):
 
 
 def metrics(request, values):
-    """Write the JSON object `values` as the metrics of the step."""
+    """Write the JSON object `values` as the metrics of the step, with `workers`, the workers of its largest
+    `step_pool.pool`, when it started one."""
+    if step_pool.largest:
+        values = {**values, "workers": step_pool.largest}
     Path(request["metrics"]).write_text(json.dumps(values, sort_keys=True))
 
 
 def view(files, directory):
     """Link each file of `files` ({path: object}) into the new `directory`, for a tool that reads a
-    directory. Make it beside the output: the engine removes that directory when the step ends."""
+    directory. Make it in `TMPDIR` or beside the output: the engine removes both when the step ends."""
     directory = Path(directory)
     directory.mkdir()
     for name, target in files.items():

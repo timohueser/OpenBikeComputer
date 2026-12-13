@@ -20,7 +20,7 @@
 // flight too: the flight must look down on known terrain. --audit N waits until every Nth frame is
 // idle and adds up its invariant audit (`trailView.audit()`). --resolve names the expected median of the
 // `resolve` pass, a fixed load per pixel: a flight past RESOLVE_DRIFT_MS prints `valid: false`. --gpu
-// draws 2560 × 1600 pixels on the machine's GPU, headless on Linux and in a window on macOS, with exact
+// draws 2560 × 1600 pixels on the machine's GPU, headless on Linux and macOS, with exact
 // timestamps. Without it SwiftShader draws on the CPU, and its times say nothing about a GPU. A line holds the
 // cells whose meshes draw, their triangles and slots in view, and their bytes.
 // --query Q appends `&Q` to the start view of each flight, such as `finest=17`.

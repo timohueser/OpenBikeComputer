@@ -29,15 +29,15 @@
   "grey-willow": { "leaf": "broadleaved", "cover": "shrub", "elevation": [0, 300], "weight": 1 },
   "gorse": { "leaf": "broadleaved", "cover": "shrub", "elevation": [0, 600], "weight": 2 },
   "common-broom": { "leaf": "broadleaved", "cover": "shrub", "elevation": [0, 600], "weight": 2 },
-  "common-juniper": { "leaf": "needleleaved", "cover": "shrub", "elevation": [0, 300], "weight": 1 }
+  "common-juniper": { "leaf": "needleleaved", "cover": "shrub", "elevation": [0, 300], "weight": 2 }
  },
  "ground": {
   "heather": {},
   "heather-bloom": {},
-  "moor-grass": {},
-  "bracken": {},
+  "moor-grass": { "on": ["#moor"] },
+  "bracken": { "on": ["bracken", "scrub"] },
   "fern": {},
-  "bilberry": {},
+  "bilberry": { "on": ["#moor"] },
   "common-reed": { "on": ["wetland"], "height": [1.5, 2.5], "share": 0.5, "clumped": true },
   "marram-grass": { "model": "esparto", "latin": "Ammophila arenaria", "on": ["bare"], "height": [0.5, 1.0], "share": 0.3 }
  },

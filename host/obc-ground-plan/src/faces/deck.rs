@@ -3,11 +3,149 @@
 //! stroke of a deck: its paved layers and the band about them (`edge_band_m`, `Surface::DeckEdge`).
 
 use super::geom::P;
-use super::{WayLine, SLOPE};
+use super::{stroke, Cand, Ctx, Owner, Surface, WayLine, SLOPE};
 use crate::frame::GlobalPoint;
-use crate::graph::{level_tags, point, s_at, u_at, Family, Level, WayGraph};
+use crate::graph::{level_tags, point, s_at, u_at, Arm, Family, Level, PointRef, WayGraph};
 use crate::sections::Finish;
 use crate::CellInput;
+use i_overlay::core::overlay_rule::OverlayRule;
+
+/// Only a ground stub split from the same road shares the deck's end line. A junction
+/// within a deck half-width can reach across it.
+pub(super) fn mouths<'a>(
+    g: &'a WayGraph,
+    input: &'a CellInput,
+    rules: &'a super::Rules,
+) -> impl Iterator<Item = (&'a Arm, P, u32, f64)> {
+    g.joints.iter().filter_map(move |joint| {
+        let deck = joint.arms.iter().find(|a| super::on_deck(g, a.way))?;
+        let way = &g.ways[deck.way as usize];
+        let stub = joint.arms.iter().find(|a| a.level == Level::Ground && g.ways[a.way as usize].part == way.part)?;
+        let PointRef::Junction(id) = stub.next? else { return None };
+        if way.family != Family::Road
+            || !g.junctions[id as usize]
+                .arms
+                .iter()
+                .any(|a| a.way != stub.way && !a.host && g.ways[a.way as usize].family == Family::Road)
+        {
+            return None;
+        }
+        let feature = &input.features[g.parts[way.part as usize].feature.0 as usize];
+        let sec = rules.sections.way(&feature.kind, &feature.tags, false);
+        let paved = sec.half_m
+            + if super::walk::carries_walks(g, deck.way) {
+                sec.sidewalk_m
+            } else if sec.shoulder_paved {
+                sec.shoulder_m
+            } else {
+                0.0
+            };
+        let half = paved + rules.structures.edge_band_m;
+        (stub.room_m < half).then_some((deck, joint.pos, id, half))
+    })
+}
+
+/// Give the corner crossed by a side street to the deck's carriageway. The ground apron
+/// stops at the deck edge, so a full-width raised slab there would block the turn.
+pub(super) fn pave_mouths(ctx: &Ctx, input: &CellInput, cands: &mut [Cand]) {
+    let g = ctx.graph;
+    for (deck, origin, id, half) in mouths(g, input, ctx.rules) {
+        let surface = |c: &Cand, s| c.label.material == Some(deck.way) && c.label.surface == s;
+        if !cands.iter().any(|c| surface(c, Surface::Sidewalk)) {
+            continue;
+        }
+        let junction = &g.junctions[id as usize];
+        let mut apron = Vec::new();
+        for arm in junction.arms.iter().filter(|a| !a.host && a.level == Level::Ground) {
+            let way = &g.ways[arm.way as usize];
+            if way.family != Family::Road {
+                continue;
+            }
+            let f = &input.features[g.parts[way.part as usize].feature.0 as usize];
+            let width = ctx.rules.sections.way(&f.kind, &f.tags, false).half_m;
+            let mut k = g.sample_near(arm.way, junction.pos);
+            let (mut pts, mut widths) = (Vec::new(), Vec::new());
+            while way.samples.contains(&k) {
+                let s = &g.samples[k as usize];
+                pts.push(s.pos);
+                widths.push(ctx.units(width + s.widen_m, s.pos));
+                let distance = libm::hypot(f64::from(s.pos[0] - origin[0]), f64::from(s.pos[1] - origin[1]));
+                if distance > ctx.units(half + width, origin) {
+                    break;
+                }
+                k = k.wrapping_add_signed(i32::from(arm.dir));
+            }
+            stroke::pieces_along(&pts, &widths, &[], [&[], &[]], [false; 2], false, &mut apron);
+        }
+        let Some(edge) = cands.iter().find(|c| surface(c, Surface::DeckEdge)) else { continue };
+        let paved = stroke::boolean(&apron, &edge.rings, OverlayRule::Intersect, origin);
+        if !paved.is_empty() {
+            if let Some(c) = cands.iter_mut().find(|c| surface(c, Surface::Carriageway)) {
+                c.rings = stroke::boolean(&c.rings, &paved, OverlayRule::Union, origin);
+            }
+        }
+    }
+}
+
+/// Cut only a connected junction's arms where its apron would overlap the deck. A small
+/// overlap at the band's outer rim keeps the surfaces joined after integer rounding.
+pub(super) fn cut_mouths(ctx: &Ctx, input: &CellInput, cands: &mut [Cand]) {
+    let g = ctx.graph;
+    let mut affected = std::collections::BTreeMap::<Owner, Vec<usize>>::new();
+    let mut cuts = Vec::new();
+    for (deck, origin, id, half) in mouths(g, input, ctx.rules) {
+        let way = &g.ways[deck.way as usize];
+        let mut pts = Vec::new();
+        let mut widths = Vec::new();
+        let samples = way.samples.clone();
+        for i in 0..samples.len() as u32 {
+            let k = if deck.dir > 0 { samples.start + i } else { samples.end - 1 - i };
+            let s = &g.samples[k as usize];
+            pts.push(s.pos);
+            widths.push(ctx.units(half + s.widen_m, s.pos) - super::DECK_END_UNITS);
+            if libm::hypot(f64::from(s.pos[0] - origin[0]), f64::from(s.pos[1] - origin[1]))
+                > ctx.units(ctx.rules.plan.extent_m, origin)
+            {
+                break;
+            }
+        }
+        // Preserve the actual end line and its height samples on both sides.
+        if pts.len() < 2 {
+            continue;
+        }
+        for k in 0..2 {
+            pts[0][k] += libm::round(deck.heading[k] * (2.0 * super::DECK_END_UNITS)) as i32;
+        }
+        let mut mask = Vec::new();
+        stroke::pieces_along(&pts, &widths, &[Some(deck.heading)], [&[], &[]], [false; 2], false, &mut mask);
+        if mask.is_empty() {
+            continue;
+        }
+        affected.entry(Owner::Junction(id)).or_default().push(cuts.len());
+        for a in &g.junctions[id as usize].arms {
+            affected.entry(Owner::Way(a.way)).or_default().push(cuts.len());
+        }
+        cuts.push((origin, mask));
+    }
+    if cuts.is_empty() {
+        return;
+    }
+    for c in cands {
+        if !matches!(c.label.surface, Surface::Shoulder | Surface::Carriageway) || c.relabel.is_some() {
+            continue;
+        }
+        let owner = match c.label.owner {
+            Owner::Terrain => c.label.material.map_or(Owner::Terrain, Owner::Way),
+            o => o,
+        };
+        if let Some(indices) = affected.get(&owner) {
+            for &i in indices {
+                let (origin, mask) = &cuts[i];
+                c.rings = stroke::boolean(&c.rings, mask, OverlayRule::Difference, *origin);
+            }
+        }
+    }
+}
 
 /// The number of a tag of the feature of way w.
 fn tag(g: &WayGraph, input: &CellInput, w: u32, key: &str) -> Option<f64> {
@@ -30,12 +168,27 @@ impl Decks {
             let x = &g.ways[w as usize];
             x.level == Level::Deck && x.family != Family::Water
         };
-        let storey: Vec<i8> = (0..g.ways.len() as u32)
+        let mut storey: Vec<i8> = (0..g.ways.len() as u32)
             .map(|w| match () {
                 _ if deck_way(w) => tag(g, input, w, level_tags::STOREY).map_or(1, |s| s as i8),
                 _ => 0,
             })
             .collect();
+        // A crossing on the lower bridge's short ground stub can still overlap the slab.
+        // The baked storey only counts crossings inside both slabs.
+        for c in &g.crossings {
+            let Some(d) = c.deck else { continue };
+            if g.parts[c.under.part as usize].level != Level::Deck {
+                continue;
+            }
+            let deck = &g.decks[d as usize];
+            if deck.ways.iter().all(|&w| storey[w as usize] == 1 && tag(g, input, w, "layer").is_some_and(|l| l > 1.0))
+            {
+                for &way in &deck.ways {
+                    storey[way as usize] = 2;
+                }
+            }
+        }
         let mut decks = Decks { storey, open: vec![[false; 2]; g.ways.len()] };
         let mut open = vec![[false; 2]; g.ways.len()];
         for arms in g.junctions.iter().map(|j| &j.arms[..]).chain(g.joints.iter().map(|j| &j.arms[..])) {
@@ -57,13 +210,20 @@ impl Decks {
     }
 }
 
-/// A deck's stroke on a line of storey k ≥ 1: its carriageway, its paved shoulder and the band (`band`, units at
-/// a vertex) in the slope's place; the shoulder, the verge and the bank are 0 wide. A deck is one leg and ends
-/// square.
-pub(crate) fn deck_bands(line: &mut WayLine, band: &dyn Fn(P) -> f64) {
+/// A continuous sidewalk replaces the paved shoulder, starting at the same kerb as on the approach.
+/// The parapet band is always outside the walking surface.
+pub(super) fn deck_bands(line: &mut WayLine, ctx: &Ctx) {
+    // A footbridge joins other decks at actual joints and junctions. Its surface has
+    // no earth bank to blend toward a parallel road or railway.
+    if line.sec.path {
+        line.sec.return_grade = 0.0;
+    }
+    let walks = super::walk::carries_walks(ctx.graph, line.way);
     for i in 0..line.p.len() {
-        let paved = line.bands[i][0];
-        line.bands[i] = [paved, paved, paved, paved, paved + band(line.p[i])];
+        let units = |m| ctx.units(m, line.p[i]);
+        let paved = if walks { line.h[i] } else { line.bands[i][0] };
+        let edge = if walks { paved + units(line.sec.sidewalk_m) } else { paved };
+        line.bands[i] = [paved, edge, edge, edge, edge + units(ctx.rules.structures.edge_band_m)];
     }
     line.cuts.clear();
     line.spans.clear();
@@ -95,13 +255,14 @@ pub(crate) fn open_ends(line: &WayLine, open: [bool; 2]) -> Vec<[f64; 5]> {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Storeys {
     pub plans: Vec<super::FacePlan>,
+    /// Ground arms at each deck's adjoining junctions where a parapet might block a turn.
+    pub mouths: std::collections::BTreeMap<u32, Vec<u32>>,
     /// Per deck way of the plans, by way: its slab, its edge feature and its piers.
     pub ways: Vec<(u32, DeckWay)>,
     /// The baked piers (`bridge-pier`) within `PIER_NEAR_M` of the cell, frame units from its origin.
     pub piers: Vec<[i32; 2]>,
-    /// Storey 0's mesh points on its end lines (`EdgeKind::DeckEdge`, `mesh::points::edge_points`): a deck's end on
-    /// such a line takes the same points.
-    pub ground_ends: Vec<[i32; 2]>,
+    /// Both directions of each ground mesh edge on a deck end, with the ground label to its left.
+    pub ground_ends: std::collections::BTreeMap<[[i32; 2]; 2], Option<u32>>,
     /// Storey 0's guard rails and delineators, which the shell meshes with the storeys (`mesh::edges`).
     pub edges: crate::mesh::edges::Edges,
     /// Storey 0's track and step details, whose rings are corners of the storey mesh (`mesh::details`).
@@ -110,6 +271,8 @@ pub struct Storeys {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeckWay {
+    /// Matched ground ways at the ends of a deck carrying sidewalks.
+    pub(crate) walk_stubs: Option<[u32; 2]>,
     /// Its storey over the ground.
     pub storey: i8,
     /// The slab under the deck's top: the tile's `deck` depth, on ladder step 2 down to the class's least.
@@ -175,16 +338,21 @@ impl DeckWay {
         let text = |key: &str| feature.tags.get(key).map_or("", String::as_str);
         let (covered, cable) = (text("bridge") == "covered", CABLES.contains(&text("bridge:structure")));
         let rail = sec.group == "rail";
+        let sidewalk = text("footway") == "sidewalk" && sec.finish == Some(Finish::Road);
         let beam_road = !covered && !cable && !sec.path;
         let build = if cable {
             Build::Steel
-        } else if rail || beam_road {
+        } else if rail
+            || beam_road
+            || (sidewalk && !covered && text("material") != "wood" && text("bridge:material") != "wood")
+        {
             Build::Concrete
         } else {
             Build::Timber
         };
         let paved_top = matches!(sec.finish, Some(Finish::Main | Finish::Road | Finish::Oneway));
         DeckWay {
+            walk_stubs: None,
             storey: decks.storey[w as usize],
             depth_m,
             railing: sec.railing || !beam_road || width < rules.structures.railing_width_m,
@@ -243,8 +411,88 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_crossing_on_a_bridge_stub_keeps_the_upper_deck_and_its_sidewalks_together() {
+        use crate::faces::{
+            tests::{cell, input_of, line},
+            Rules,
+        };
+        let upper = line(
+            "road",
+            &[
+                ("highway", "unclassified"),
+                ("layer", "2"),
+                ("bridge", "yes"),
+                ("deck", "1"),
+                ("levels", "O 2 A D 58 A O"),
+            ],
+            &[[-30.0, 0.0], [30.0, 0.0]],
+        );
+        let mut lower = line(
+            "road",
+            &[("highway", "trunk"), ("layer", "1"), ("bridge", "yes"), ("deck", "1"), ("levels", "O 5 A D 19 A O")],
+            &[[0.0, -4.0], [0.0, 20.0]],
+        );
+        lower.z.fill(494.0);
+        let walk = |y, layer| {
+            let mut path = line(
+                "path",
+                &[("highway", "footway"), ("footway", "sidewalk"), ("layer", layer)],
+                &[[-30.0, y], [0.0, y], [30.0, y]],
+            );
+            path.z[1] = 490.0;
+            path
+        };
+        let rules = Rules::embedded();
+        for (layer, separate) in [("1", false), ("0", false), ("1", true)] {
+            let mut input = input_of(cell(), &[upper.clone(), lower.clone(), walk(3.75, layer), walk(-3.75, "1")]);
+            if separate {
+                input.features[2].tags.insert("bridge".into(), "yes".into());
+                input.features[2].tags.insert("deck".into(), "0.5".into());
+                input.features[0].tags.insert("storey".into(), "3".into());
+            }
+            let g = crate::graph::build_levelled(cell(), &input, &rules.sections, rules.structures.edge_band_m);
+            let decks = Decks::of(&g, &input);
+            let way = |f| {
+                g.ways.iter().find(|w| w.level == Level::Deck && g.parts[w.part as usize].feature.0 == f).unwrap().id
+            };
+            assert_eq!(decks.storey[way(0) as usize], if separate { 3 } else { 2 });
+            assert_eq!(decks.storey[way(1) as usize], 1);
+            let paired = layer == "1" && !separate;
+            assert_eq!(crate::faces::walk::carries_walks(&g, way(0)), paired);
+            assert_eq!(g.parts.iter().any(|p| p.family == Family::Path), !paired);
+        }
+    }
+
+    #[cfg(feature = "storeys")]
+    #[test]
+    fn a_footbridge_stays_level_beside_a_higher_rail_bridge() {
+        use crate::faces::{
+            heights, records,
+            tests::{cell, input_of, line},
+            Rules,
+        };
+        let deck = [("bridge", "yes"), ("deck", "0.5")];
+        let span = |y| [[-30.0, y], [30.0, y]];
+        let path = line("path", &[deck[0], deck[1], ("highway", "path")], &span(0.0));
+        let mut rail = line("railway", &[deck[0], deck[1], ("railway", "rail")], &span(4.0));
+        rail.z.fill(501.0);
+        let input = input_of(cell(), &[path, rail]);
+        let rules = Rules::embedded();
+        let graph = crate::graph::build_levelled(cell(), &input, &rules.sections, rules.structures.edge_band_m);
+        let mut words = records::near(&graph, &input, rules, cell(), 0, true).1.words;
+        let decks = records::storeys(&graph, &input, rules, cell(), &mut words);
+        let faces = &decks.plans[0].faces;
+        let path = faces.iter().position(|f| f.surface == Surface::Carriageway).unwrap();
+        let label = crate::mesh::face_labels(faces, &words)[path].unwrap();
+        let mid = crate::frame::CELL_UNITS as f64 / 2.0;
+        let h = heights::height_at(&words, [mid; 2], Some(label), 490.0);
+        assert!((h.h - 500.0).abs() < 0.001, "{}", h.h);
+    }
+
+    #[test]
     fn a_deck_stands_clear_past_the_band_and_over_an_unknown_terrain() {
         let way = |clear: Vec<[f64; 2]>| DeckWay {
+            walk_stubs: None,
             storey: 1,
             depth_m: 1.0,
             railing: true,

@@ -8,6 +8,7 @@ import { abgr } from './colour';
 import type { Legend } from './data-layer';
 import { latitudeAt } from './mercator';
 import { Raster, SLOPE_ANGLE } from './raster';
+import { heightOf } from '../../trailview/stream/heights';
 import { imagePixels } from './terrain';
 
 const TILE = 256;
@@ -31,13 +32,10 @@ const PALETTE = Uint32Array.from([0, ...CLASSES.map(({ color }) => abgr(color))]
 
 export const slopeLegend: Legend = { swatches: CLASSES.map(({ color, label }) => ({ color, label })) };
 
-/**
- * Metres with the fraction, R × 256 + G + B / 256 − 32768, and NaN where the height is not known. Whole metres
- * change a slope near 30° by up to 2°.
- */
+/** Metres with the fraction, and NaN where the height is not known. Whole metres change a slope near 30° by up to 2°. */
 export function exactHeights(rgba: ArrayLike<number>, count: number): Float32Array {
     const out = new Float32Array(count);
-    for (let i = 0; i < count; i++) out[i] = rgba[4 * i + 3] === 255 ? rgba[4 * i] * 256 + rgba[4 * i + 1] + rgba[4 * i + 2] / 256 - 32768 : NaN;
+    for (let i = 0; i < count; i++) out[i] = heightOf(rgba, 4 * i);
     return out;
 }
 

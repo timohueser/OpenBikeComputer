@@ -3,12 +3,13 @@
 <script lang="ts">
     import Cover from '../../lib/covers/Cover.svelte';
     import type { Library } from '../../lib/library/store';
-    import { duration } from '../../lib/planner/editor';
+    import { hours } from '../../lib/ui/figure';
     import { ridingProfiles } from '../../lib/planner/riding-profiles';
     import { ROUTES } from '../../lib/routes';
     import { formatDistance, formatHeight } from '../../lib/settings/format';
     import type { Item } from './filter';
     import RouteCard from './RouteCard.svelte';
+    import { seen } from './fresh.svelte';
     import { dayText, rowBike, tripDates, type Row } from './rows';
     import { stateText, waitingWith, type DeviceState } from './state';
 
@@ -19,7 +20,7 @@
         /** The row of the ridden view: a ride, a group, whose newest ride `item` is, or a trip, whose first day `item` is. */
         row?: Row;
         device?: DeviceState;
-        /** The route of a group, which "Ride it again" opens. */
+        /** The route of a group, which "Go again" opens. */
         route?: string;
         /** The number of rides on the route. */
         runs?: number;
@@ -33,16 +34,17 @@
     let failure = $state('');
     const sum = (key: 'lengthM' | 'climbM' | 'movingS') => row!.rides.reduce((total, ride) => total + ride.summary[key], 0);
     const trip = $derived(row?.kind === 'trip');
-    // A trip shows the profile and the numbers of all its days.
+    // A trip shows the profile and the figures of all its days.
     const summary = $derived(trip ? { ...item.summary!, line: row!.rides.flatMap(r => r.summary.line), heights: row!.rides.flatMap(r => r.summary.heights),
         lengthM: sum('lengthM'), climbM: sum('climbM'), movingS: sum('movingS') } : item.summary);
     const bike = $derived(row ? rowBike(row) : item.summary?.bike), activity = $derived(bike && ridingProfiles[bike]);
     const meta: (string | false)[] = $derived([activity ? activity.label : false, ...row?.kind === 'trip' ? [tripDates(row), `${row.days} days`]
-        : row?.kind === 'group' ? [`${row.rides.length} rides`, `last on ${dayText(item.at)}`]
+        : row?.kind === 'group' ? [`${row.rides.length} tracks`, `last on ${dayText(item.at)}`]
         : item.kind === 'ride' ? [dayText(item.at)]
-        : item.summary ? [item.summary.days > 1 && `${item.summary.days} days`, runs > 0 && (runs === 1 ? 'ridden once' : `ridden ${runs} times`)] : []]);
-    const numbers = $derived(summary ? [formatDistance(summary.lengthM), `${formatHeight(summary.climbM)} up`,
-        ...'movingS' in summary ? [duration(summary.movingS / 3600)] : []] : []);
+        : item.summary ? [item.summary.days > 1 && `${item.summary.days} days`, runs > 0 && (runs === 1 ? 'recorded once' : `recorded ${runs} times`)] : []]);
+    const figures = $derived(summary ? [{ text: formatDistance(summary.lengthM), label: 'Distance' },
+        { text: formatHeight(summary.climbM), label: 'Climb', climb: true },
+        ...'movingS' in summary ? [{ text: hours(summary.movingS), label: 'Time moving' }] : []] : []);
 
     async function act(work: () => Promise<unknown>) {
         failure = '';
@@ -57,20 +59,21 @@
     const takeOut = () => act(() => library.changeState('apart', apart => [...apart ?? [], item.id]));
 </script>
 
-<RouteCard name={row?.name ?? item.name} href={`${item.kind === 'ride' ? ROUTES.ride : ROUTES.route}/${item.id}`} icon={activity?.icon} {meta} {numbers}
+<RouteCard name={row?.name ?? item.name} href={`${item.kind === 'ride' ? ROUTES.ride : ROUTES.route}/${item.id}`}
+    onopen={() => row && seen(row.rides.map(ride => ride.id))} icon={activity?.icon} {meta} {figures}
     profile={summary ?? undefined} state={device && stateText[device]} {failure} {onclose}>
     {#snippet picture()}<Cover {library} id={item.id} place="card" bind:credits />{/snippet}
     {#snippet buttons()}
         {#if item.kind === 'route'}
-            {#if item.plan}<a class="button primary" href={`${ROUTES.planner}/${item.id}`}>Open in planner</a>{/if}
+            {#if item.plan}<a class="obc-key obc-amber" href={`${ROUTES.planner}/${item.id}`}>Open in planner</a>{/if}
             {#if summary}
-                <button type="button" class="button quiet" disabled={device === 'sent'} onclick={() => send(device !== 'waiting')}>
+                <button type="button" class="obc-key obc-quiet" disabled={device === 'sent'} onclick={() => send(device !== 'waiting')}>
                     {device === 'waiting' ? 'Do not send' : 'Send to device'}
                 </button>
             {/if}
         {:else if item.kind === 'ride' && !trip}
-            <button type="button" class="button" onclick={again}>Ride it again</button>
-            {#if row?.kind === 'group' || inGroup}<button type="button" class="button quiet" onclick={takeOut}>Take out of the group</button>{/if}
+            <button type="button" class="obc-key obc-amber" onclick={again}>Go again</button>
+            {#if row?.kind === 'group' || inGroup}<button type="button" class="obc-key obc-quiet" onclick={takeOut}>Take out of the group</button>{/if}
         {/if}
     {/snippet}
 </RouteCard>

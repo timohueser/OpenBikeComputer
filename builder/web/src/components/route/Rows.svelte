@@ -1,6 +1,5 @@
 <script lang="ts">
     import { untrack } from 'svelte';
-    import Card from '../../lib/ui/Card.svelte';
     import Segmented from '../../lib/ui/Segmented.svelte';
     import OpeningHours from '../planner/OpeningHours.svelte';
     import SurfaceLegend from '../planner/SurfaceLegend.svelte';
@@ -10,27 +9,31 @@
     import { placeAside } from './PlacePopup.svelte';
     import PlaceDisc from '../planner/PlaceDisc.svelte';
     import Lanes from '../../lib/ui/Lanes.svelte';
+    import SelectedPart from '../../lib/ui/SelectedPart.svelte';
     import { distanceTicks, fitTicks } from './ticks';
     import type { RouteSummary } from '../../lib/library/records';
     import { lineCoordinates } from '../../lib/library/summary';
     import { phoneLink, phoneNumbers, websiteLabel, websiteLink } from '../../lib/planner/contact-links';
     import { orderedRoutePoints, planView, type Place, type RoutePoint, type Trip } from '../../lib/planner/editor';
     import { cumulative, nearestProgress, routeSlice } from '../../lib/planner/geo';
+    import { profileZoom } from '../../lib/planner/profile-zoom.svelte';
     import { profileGrades } from '../../lib/planner/grade-data';
     import { config } from '../../lib/planner/map-data';
     import { corridorPlaces, type RoutePlace } from '../../lib/planner/place-index';
     import { categoryIds, placeCategories, type PlaceCategory } from '../../lib/planner/poi-kinds';
-    import { formatPart, profileAscent, profileHeightAt, profileSamples, sampleIndex } from '../../lib/planner/profile-data';
-    import type { Pin, RouteFacts } from '../../lib/planner/route-facts';
+    import { formatPart, profileAscent, profileDigits, profileHeightAt, profileSamples, sampleIndex } from '../../lib/planner/profile-data';
+    import { selectedClimb, STEEPEST_KM, type Pin, type RouteFacts } from '../../lib/planner/route-facts';
     import type { RoutingLine, Surface } from '../../lib/planner/routing';
     import { kindLabel } from '../../lib/planner/search/presentation';
     import { placeDetails, type SearchPlace } from '../../lib/planner/search/types';
     import { surfaceBarColors, surfaceRuns, surfaceShares, surfaceWindow } from '../../lib/planner/surface-data';
-    import { formatDistance, formatHeight, formatPercent } from '../../lib/settings/format';
+    import { settings } from '../../lib/settings/settings.svelte';
+    import { distanceIn, formatDistance, formatHeight, formatPercent } from '../../lib/settings/format';
 
-    /** The bottom card of the Route page: the waypoints, the heights, the surface and the places along the route or one
-     * day of it, on one axis. Shares are 0 to 1 of the route. Without the calculated line, the rows that the summary
-     * holds show. A drag selects a part; with no part, a click on a climb in the elevation row selects the climb. */
+    /** The rows of the Route page in one frame: the waypoints, the heights, the surface and the places along the route
+     * or one day of it, on one axis. Shares are 0 to 1 of the route. Without the calculated line, the rows that the
+     * summary holds show. A drag selects a part, whose numbers stand in the head of the frame, so the rows keep their
+     * place under the pointer; with no part, a click on a climb in the elevation row selects the climb. */
     let { summary, trip, line, failed = false, facts, pins, mark, onpoint, part, onpart, hover = $bindable(null), onday,
         routePlaces = $bindable([]), litPlaces = $bindable([]), openPlaceId = $bindable(null) }: {
         summary: RouteSummary;
@@ -59,9 +62,9 @@
     /** Places load for at most PLACES_KM of the shown stretch. A place icon is ICON_PX wide and a count after it about
      * COUNT_CHAR_PX for each figure; icons that would touch join into one, whose list shows at most LIST_NAMES names. */
     const PLACES_KM = 300, ICON_PX = 24, COUNT_CHAR_PX = 7, LIST_NAMES = 30, PANEL_PX = 260;
-    /** The elevation row is ELEVATION_PX high in a window at least WIDE_PX wide and TALL_PX high. The disc of a night keeps
-     * NIGHT_PX from the middle of a waypoint pin. */
-    const ELEVATION_PX = 120, WIDE_PX = 1200, TALL_PX = 800, ELEVATION_ROW = 1, NIGHT_PX = 20;
+    /** The elevation row is ELEVATION_PX high in a window at least WIDE_PX wide and TALL_PX high; the waypoints and the
+     * places are LOW_ROW_PX high. The disc of a night keeps NIGHT_PX from the middle of a waypoint pin. */
+    const ELEVATION_PX = 120, WIDE_PX = 1200, TALL_PX = 800, ELEVATION_ROW = 1, NIGHT_PX = 20, LOW_ROW_PX = 36;
     const searchable = /^(?:[nwr]|Q)[1-9]\d*$/;
 
     /** The pointer on the axis of the shown stretch while it is over the elevation row or moved by the keys. */
@@ -81,7 +84,10 @@
     const grades = $derived(profileGrades(samples, cumulative(profile.coordinates).at(-1) ?? 0));
     const totalM = $derived(line ? planView(trip, line).total * 1000 : summary.lengthM);
     const days = $derived(facts?.days ?? []);
-    const shown = $derived(days.find(item => String(item.number) === day) ?? { from: 0, to: 1 });
+    const chosenDay = $derived(days.find(item => String(item.number) === day));
+    const range = $derived(chosenDay ?? { from: 0, to: 1 });
+    const zoom = profileZoom(() => range, () => part, () => profile);
+    const shown = $derived(zoom.shown);
     const span = $derived(Math.max(1e-6, shown.to - shown.from));
     const x = (share: number) => (share - shown.from) / span;
     const inside = (share: number) => share >= shown.from && share <= shown.to;
@@ -94,20 +100,26 @@
     const tooLong = $derived(span * totalM / 1000 > PLACES_KM);
 
     // The start, the end, the nights, then the distances.
+    const digits = $derived(zoom.active ? profileDigits(span * totalM) : 0);
+    const distanceAt = (at: number) => digits ? `${distanceIn(at * totalM).toFixed(digits)}\u00a0${settings.units}` : formatDistance(at * totalM);
     const ticks = $derived.by(() => {
         const nightName = (share: number) => pins.find(pin => !pin.number && Math.abs(pin.share - share) < 1e-6)?.label || 'Night';
         return fitTicks([
-            { at: 0, label: shown.from ? nightName(shown.from) : orderedRoutePoints(trip)[0]?.label ?? '' },
-            { at: 1, label: formatDistance(shown.to * totalM) },
+            { at: 0, label: zoom.active ? distanceAt(shown.from) : shown.from ? nightName(shown.from) : orderedRoutePoints(trip)[0]?.label ?? '' },
+            { at: 1, label: distanceAt(shown.to) },
             ...nights.filter(share => share > shown.from && share < shown.to).map(share => ({ at: x(share), label: nightName(share) })),
-            ...distanceTicks(shown.from * totalM, shown.to * totalM, width),
+            ...distanceTicks(shown.from * totalM, shown.to * totalM, width, zoom.active),
         ], width);
     });
 
-    const climbs = $derived(facts?.climbs.map(climb => ({
-        from: climb.from * 1000 / totalM, to: climb.to * 1000 / totalM,
-        text: `${formatDistance((climb.to - climb.from) * 1000)} · ${formatPercent(climb.gradient)}`, short: formatPercent(climb.gradient),
-    })) ?? []);
+    const listedClimbs = $derived((chosenDay ?? facts)?.climbs ?? []);
+    const climbs = $derived(listedClimbs.map(climb => ({
+        from: climb.stretch[0], to: climb.stretch[1],
+        text: `+${formatHeight(climb.ascent)} · ${formatPercent(climb.gradient, 1)}`, short: formatPercent(climb.gradient, 1),
+    })));
+    const chosenClimb = $derived(selectedClimb(facts, part));
+    $effect.pre(() => { if (chosenClimb) zoom.focus(chosenClimb.stretch); });
+    const peak = $derived(chosenClimb?.steepest);
     const shownPart = $derived.by((): [number, number] | null => {
         if (!part || part[1] <= shown.from || part[0] >= shown.to) return null;
         return [Math.max(0, x(part[0])), Math.min(1, x(part[1]))];
@@ -115,17 +127,20 @@
     // While the rows show a selected part, a click only clears it: no climb is under the pointer, to select or to light.
     // A part outside the shown day does not count, because the rows do not show it.
     const climbAt = (share: number) => shownPart ? -1 : climbs.findIndex(climb => share >= climb.from && share <= climb.to);
-    const same = (a: [number, number] | null, b: { from: number; to: number }) => !!a && Math.abs(a[0] - b.from) < 1e-9 && Math.abs(a[1] - b.to) < 1e-9;
-    const chosenClimb = $derived(climbs.findIndex(climb => same(part, climb)));
-    const hoveredClimb = $derived(onProfile === undefined ? -1 : climbAt(shown.from + onProfile * span));
-    const litClimb = $derived(climbs.findIndex(climb => same(hover, climb)));
-    const lit = $derived(litClimb >= 0 ? litClimb : chosenClimb >= 0 ? chosenClimb : undefined);
+    let label = $state<number>();
+    const hoveredClimb = $derived(shownPart ? -1 : label ?? (onProfile === undefined ? -1 : climbAt(shown.from + onProfile * span)));
+    const lit = $derived.by(() => {
+        const climb = selectedClimb(facts, hover);
+        return climb ? listedClimbs.indexOf(climb) : -1;
+    });
+    const partId = $props.id();
     // A climb gives its own length and gain, as the left card does; a profile with no heights gives no gain.
     const partText = $derived.by(() => {
         if (!part) return '';
-        const climb = chosenClimb >= 0 ? facts?.climbs[chosenClimb] : undefined;
+        const climb = chosenClimb;
         const gain = climb ? climb.ascent : samples.some(sample => sample.height !== null) ? profileAscent(part[0], part[1], profile) : null;
-        return formatPart(part[0] * totalM, part[1] * totalM, gain, climb ? (climb.to - climb.from) * 1000 : undefined);
+        const text = formatPart(part[0] * totalM, part[1] * totalM, gain, climb ? (climb.to - climb.from) * 1000 : undefined);
+        return climb ? `${text} · ${formatPercent(climb.gradient, 1)} avg` : text;
     });
     const elevationHeight = $derived(innerWidth >= WIDE_PX && innerHeight >= TALL_PX ? ELEVATION_PX : 96);
 
@@ -133,7 +148,7 @@
         if (mark === undefined) return '';
         const height = profileHeightAt(mark, samples);
         const grade = grades[Math.max(0, sampleIndex(samples, mark) - 1)] ?? null;
-        return [formatDistance(mark * totalM), height === null ? '' : formatHeight(height), grade === null ? '' : formatPercent(grade)].filter(Boolean).join(' · ');
+        return [distanceAt(mark), height === null ? '' : formatHeight(height), grade === null ? '' : formatPercent(grade)].filter(Boolean).join(' · ');
     });
 
     /** The places of the chosen category, joined where their icons with the count would touch. */
@@ -149,8 +164,8 @@
         return joined;
     });
 
-    $effect(() => { hover = hoveredClimb >= 0 ? [climbs[hoveredClimb].from, climbs[hoveredClimb].to] : null; });
-    $effect(() => { onday(day === 'all' ? null : [shown.from, shown.to]); });
+    $effect(() => { hover = listedClimbs[hoveredClimb]?.stretch ?? null; });
+    $effect(() => { onday(day === 'all' ? null : [range.from, range.to]); });
     // `listed` points into `groups`: new groups, after a resize or another day, close it.
     $effect(() => { void groups; listed = undefined; });
 
@@ -195,7 +210,12 @@
      * and each click while the rows show a part, clears the part. */
     function click(at: number, row?: number | null) {
         const index = row === ELEVATION_ROW || row === null ? climbAt(shown.from + at * span) : -1;
-        onpart(index >= 0 ? [climbs[index].from, climbs[index].to] : null);
+        select(index);
+    }
+
+    function select(index: number) {
+        label = undefined;
+        onpart(listedClimbs[index]?.stretch ?? null);
     }
 
     function point(at: number | null, row?: number | null) {
@@ -205,9 +225,9 @@
 
     /** One Escape closes one thing: an open dialog or menu first, and a field, a pin of the map or the popup that has the
      * focus, which close themselves; then a panel or the list, then the popup of a place, then the part, which `Lanes`
-     * clears. The focus goes back to the place. */
+     * clears. The focus goes back to the place. A menu that leaves has its key up already. */
     function closeOnEscape(event: KeyboardEvent) {
-        if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog:modal, menu')) return;
+        if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog:modal, [aria-expanded="true"] + menu')) return;
         if ((event.target as Element).closest?.('input, .route-pin, .map-callout') || (open === undefined && listed === undefined && !openPlaceId)) return;
         event.preventDefault();
         if (listed !== undefined) focusGroup();
@@ -238,7 +258,7 @@
     {@const website = websiteLink(found?.website ?? own.website)}
     {@const phone = found?.phone ?? own.phone}
     {@const hours = found?.opening_hours ?? own.openingHours}
-    <div class="panel" data-panel style:left={`${shift}px`}>
+    <div class="obc-float panel" data-panel style:left={`${shift}px`}>
         <strong>{point.label}</strong>
         {#if point.placeKind}<small>{kindLabel(point.placeKind)}</small>{/if}
         {#if point.note}<p>{point.note}</p>{/if}
@@ -261,7 +281,7 @@
         {#if pin.number}
             <!-- A link in the panel takes the focus: the panel closes only when the focus leaves the pin and its panel. -->
             <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <span class="pin" style:left={`${x(pin.share) * 100}%`}
+            <span class="pin" style:left={`clamp(12px, ${x(pin.share) * 100}%, 100% - 12px)`}
                 onpointerenter={event => { if (event.pointerType === 'mouse') show(event.currentTarget, pin.number); }}
                 onpointerleave={event => { if (event.pointerType === 'mouse' && !event.currentTarget.contains(document.activeElement)) open = undefined; }}
                 onfocusout={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) open = undefined; }}
@@ -280,15 +300,33 @@
     {/each}
 {/snippet}
 
+{#snippet steepest(showLabel: boolean)}
+    {#if peak}
+        {@const a = Math.max(0, x(peak.stretch[0]))}
+        {@const b = Math.min(1, x(peak.stretch[1]))}
+        <span class="steepest" style:left={`${a * 100}%`} style:width={`${(b - a) * 100}%`}></span>
+        {#if showLabel}
+            <span class="peak" style:left={`${(a + b) * 50}%`} style:transform={`translateX(-${(a + b) * 50}%)`}>
+                Steepest {formatDistance(STEEPEST_KM * 1000)} · {formatPercent(peak.gradient, 1)}
+            </span>
+        {/if}
+    {/if}
+{/snippet}
+
 {#snippet elevation()}
-    <ElevationRow line={profile} from={shown.from} to={shown.to} {climbs} {lit} {part} lines={nights} />
+    <ElevationRow line={profile} from={shown.from} to={shown.to} climbs={chosenClimb ? [] : climbs} {lit} {part}
+        lines={nights} bind:label onclimb={select} />
+    {@render steepest(true)}
 {/snippet}
 
 {#snippet surface()}
+    <div class="surface">
     <div class="bar">
         {#each runs as run, i (i)}<span class:dim={litSurface && run.surface !== litSurface} style:left={`${x(run.from) * 100}%`} style:width={`${(run.to - run.from) / span * 100}%`} style:background={surfaceBarColors[run.surface]}></span>{/each}
+        {@render steepest(false)}
     </div>
     {#if line}<SurfaceLegend shares={surfaceShares(runs)} bind:lit={litSurface} />{:else}<div class="legend-space"></div>{/if}
+    </div>
 {/snippet}
 
 {#snippet placeRow()}
@@ -318,7 +356,7 @@
                         {#if several}<span class="count">{ids.length}</span>{/if}
                     </button>
                     {#if listed === i}
-                        <div class="panel list" data-panel style:left={`${shift}px`}>
+                        <div class="obc-float panel list" data-panel style:left={`${shift}px`}>
                             {#each group.places.slice(0, LIST_NAMES) as item (item.place.id)}
                                 <button type="button" onpointerenter={() => litPlaces = [item.place.id]} onpointerleave={() => litPlaces = []}
                                     onclick={() => openPlace(item.place.id)}><span>{item.place.label}</span><small>{placeAside(item)}</small></button>
@@ -339,25 +377,26 @@
         <Segmented compact label="Shown days" value={day} onChange={value => { day = value; onpart(null); }}
             options={[{ value: 'all', label: days.length === 2 ? 'Both days' : 'All days' }, ...days.map(item => ({ value: String(item.number), label: `Day ${item.number}` }))]} />
     {/if}
-    <Menu label="Places" left items={[
+    <Menu label="Places" left buttonClass="obc-key obc-small" items={[
         ...categoryIds.map(id => ({ label: placeCategories[id].label, checked: category === id, run: () => { category = id; listed = undefined; } })),
         ...category ? [{ label: 'Hide places', rule: true, run: () => { category = ''; listed = undefined; } }] : [],
     ]} />
+    {#if part && partText}
+        <SelectedPart zoom={chosenClimb ? undefined : zoom} clear={chosenClimb ? 'Reset zoom' : 'Clear'} id={partId} text={partText} onclear={() => onpart(null)} />
+    {/if}
 {/snippet}
 
-<div class="rows">
-    <Card>
-        <Lanes label="Profile" {ticks} ticksAfter={ELEVATION_ROW + 1} {header} pointer={mark !== undefined && inside(mark) ? x(mark) : undefined}
-            chip={pointer} onpointer={point} part={shownPart} {partText} onclick={click}
-            onpart={next => onpart(next && [shown.from + next[0] * span, shown.from + next[1] * span])}
-            rows={[
-                { label: 'Waypoints', draw: waypoints, height: 24 },
-                { label: 'Elevation', draw: elevation, height: elevationHeight },
-                // The lane waits for the calculated line, so the answer moves nothing.
-                ...runs.length || (!line && !failed) ? [{ label: 'Surface', draw: surface }] : [],
-                ...category ? [{ label: placeCategories[category].label, draw: placeRow, height: 28 }] : [],
-            ]} />
-    </Card>
+<div class="rows" class:focused={!!peak}>
+    <Lanes label="Profile" {ticks} ticksAfter={ELEVATION_ROW + 1} {header} pointer={mark !== undefined && inside(mark) ? x(mark) : undefined}
+        chip={pointer} onpointer={point} part={shownPart} onclick={click} describedby={part && partText ? partId : undefined}
+        onpart={next => onpart(next && [shown.from + next[0] * span, shown.from + next[1] * span])}
+        rows={[
+            { label: 'Waypoints', draw: waypoints, height: LOW_ROW_PX },
+            { label: 'Elevation', draw: elevation, height: elevationHeight },
+            // The lane waits for the calculated line, so the answer moves nothing.
+            ...runs.length || (!line && !failed) ? [{ label: 'Surface', draw: surface }] : [],
+            ...category ? [{ label: placeCategories[category].label, draw: placeRow, height: LOW_ROW_PX }] : [],
+        ]} />
 </div>
 
 <style>
@@ -405,9 +444,6 @@
         width: max-content;
         max-width: min(260px, 90vw);
         padding: 10px 12px;
-        border: 1px solid var(--line-strong);
-        border-radius: 8px;
-        background: var(--panel);
         font-size: 13px;
     }
     /* Covers the gap above the panel, so that the pointer does not leave the pin on its way to a link. */
@@ -440,14 +476,43 @@
         color: var(--forest);
         overflow-wrap: anywhere;
     }
+    .focused :global(.selection) {
+        background: none;
+    }
+    .focused :global(.elevation) {
+        top: 18px;
+        height: calc(100% - 18px);
+    }
+    .steepest, .peak {
+        position: absolute;
+        top: 0;
+        pointer-events: none;
+    }
+    .steepest {
+        bottom: 0;
+        border-inline: 1px solid var(--ink);
+        background: color-mix(in srgb, var(--amber) 22%, transparent);
+    }
+    .peak {
+        z-index: 3;
+        padding: 1px 5px;
+        border-radius: 3px;
+        background: var(--amber);
+        color: var(--on-amber);
+        font: 600 12px/16px var(--sans);
+        white-space: nowrap;
+    }
+    .surface {
+        padding: 8px 0;
+    }
     /* The bar stands beside its label; its legend follows under it. */
     .bar {
         position: relative;
         height: 10px;
         margin: 3px 0;
         overflow: hidden;
-        border-radius: 5px;
-        background: var(--parchment-2);
+        border-radius: 2px;
+        background: var(--tan-1);
     }
     .bar span {
         position: absolute;
@@ -486,6 +551,7 @@
         color: var(--ink);
     }
     .place :global(.place-disc) {
+        --disc-size: 22px;
         margin: 0 1px;
     }
     .place svg {
@@ -523,13 +589,14 @@
         gap: 1px;
         padding: 6px 8px;
         border: 0;
-        border-radius: 5px;
+        border-radius: 3px;
         background: none;
         color: var(--ink);
         text-align: left;
+        transition: background-color var(--tint) var(--arrive);
     }
     .list button:hover {
-        background: var(--parchment-2);
+        background: var(--tan-1);
     }
     .list .more {
         margin: 0;

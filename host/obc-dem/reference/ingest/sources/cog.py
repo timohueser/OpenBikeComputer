@@ -25,7 +25,8 @@ from rasterio.errors import RasterioIOError
 from rasterio.windows import Window, from_bounds
 
 from ..lattice import Refuse
-from .base import HTTP_TIMEOUT, OPENER, RASTER_SUFFIXES, USER_AGENT, Source, http_download, unpack, with_retry
+from .base import (HTTP_TIMEOUT, OPENER, RASTER_SUFFIXES, USER_AGENT, Source, http_download, refusal, unpack,
+                   with_retry)
 from .grid import grid_squares
 from .protocols import projected_box, request_boxes
 
@@ -39,6 +40,8 @@ REMOTE = {
     "CPL_VSIL_CURL_ALLOWED_EXTENSIONS": ".tif,.tiff",
     "GDAL_HTTP_MAX_RETRY": "3",
     "GDAL_HTTP_RETRY_DELAY": "2",
+    # GDAL also asks a 429 again by default; a refusal ends the block.
+    "GDAL_HTTP_RETRY_CODES": refusal.GDAL_RETRY_CODES,
 }
 
 

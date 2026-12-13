@@ -1,0 +1,6 @@
+name = "TrailView pindus: Gropa"
+kind = "box"
+# west, south, east, north
+box = [21.24, 39.20, 21.72, 39.62]
+countries = ["GR"]
+time_zone = "Europe/Athens"

@@ -1,0 +1,6 @@
+name = "TrailView aegean: Lafkos"
+kind = "box"
+# west, south, east, north
+box = [22.95, 39.05, 23.35, 39.35]
+countries = ["GR"]
+time_zone = "Europe/Athens"

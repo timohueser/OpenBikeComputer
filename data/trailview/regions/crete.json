@@ -4,5 +4,52 @@
  "extends": "world",
  "about": "Limestone mountains over a blue sea: grey phrygana of thorny burnet and thyme on stony hills grazed by goats and sheep, olive groves in every valley round flat-roofed white and ochre villages, carob and oleander low down, Calabrian pine on the south and east slopes, cypress and kermes oak forests in the gorges of the White Mountains, and bare summits with snow into spring on the Lefka Ori, Psiloritis and Dikti, with fields on the Omalos and Lasithi plateaus. No split: the wet west and the dry east, the plateaus and the gorges differ in Sentinel-2 colour and NDVI, the forest belts and the bare high ground follow the tree elevation bands, the barren rule and the snowline, and the island is narrow with the sea in view almost everywhere, so one haze, one weather and one grade serve all of it.",
  "leaf": "mixed",
- "pack": "crete"
+ "pack": "crete",
+ "look": {
+  "snap": 0.8,
+  "outcrops": 0.12,
+  "ramps": {
+   "grass": {
+    "winter": ["#a49c68", "#8e9458", "#76884c"],
+    "spring": ["#bca464", "#a09a58", "#7e904c"],
+    "summer": ["#c8a066", "#ae8452", "#8e6c46"],
+    "autumn": ["#c09a64", "#a68050", "#8a6a46"]
+   },
+   "crop": {
+    "spring": ["#c8b07a", "#aca066", "#8c9050"],
+    "summer": ["#c2a878", "#a89668", "#868056"],
+    "autumn": ["#aa9070", "#9a8a64", "#808054"]
+   },
+   "broad": {
+    "winter": ["#4a5038", "#444c34", "#3e4630"],
+    "spring": ["#4c5438", "#465034", "#404a30"],
+    "summer": ["#4c5038", "#464a34", "#3e4430"],
+    "autumn": ["#4c5038", "#464c34", "#404630"]
+   },
+   "needle": {
+    "summer": ["#3c4634", "#3a4532", "#364230"]
+   },
+   "shrub": ["#6a6246", "#5a543e", "#4a4834"],
+   "bare": ["#aa9884", "#aa7454", "#946446"]
+  },
+  "materials": {
+   "pasture": {"colour": {"winter": "#8a8a5a", "spring": "#a08a56", "summer": "#a88a5c", "autumn": "#a4885a"}, "satellite": 0.3, "mosaic": 0},
+   "grassland": {"colour": {"winter": "#8e8e5c", "spring": "#a68c56", "summer": "#a8845a", "autumn": "#a48258"}, "satellite": 0.15},
+   "rough-grass": {"colour": {"winter": "#8e8e5c", "spring": "#a68c56", "summer": "#a8845a", "autumn": "#a48258"}, "satellite": 0.15},
+   "sclerophyllous-scrub": {"colour": "#7c6e4e", "satellite": 0.3},
+   "scrub": {"colour": "#7a6a4a", "satellite": 0.3},
+   "sparse": {"colour": {"winter": "#9a8466", "spring": "#a6845c", "summer": "#ac7650", "autumn": "#a67450"}, "satellite": 0.3},
+   "bare-soil": {"colour": "#a8643e", "satellite": 0.3}
+  },
+  "rock": "#a69888",
+  "sea": { "deep": "#0a52a0", "shallow": "#1a8cc8" },
+  "grade": {
+   "shadow": [0.009, -0.004, 0.007],
+   "light": [0.012, 0.006, -0.008],
+   "saturation": 1.0
+  },
+  "weather": {
+   "sunny": { "zenith": "#1c58c4", "horizon": "#90b8e6", "grey": 0.6 }
+  }
+ }
 }

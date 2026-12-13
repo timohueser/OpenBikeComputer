@@ -28,7 +28,7 @@ def run(binary, *args):
 def union(binary, inputs, output):
     if not inputs:
         raise ValueError("No area extracts selected")
-    with tempfile.TemporaryDirectory(dir=output.parent.parent) as temporary:
+    with tempfile.TemporaryDirectory() as temporary:
         history = Path(temporary) / "union.osh.pbf"
         run(binary, "merge", "--with-history", "-F", "pbf", "--generator=obc-region-osm", "-o", history, *inputs)
         info = json.loads(run(binary, "fileinfo", "--extended", "--json", history))

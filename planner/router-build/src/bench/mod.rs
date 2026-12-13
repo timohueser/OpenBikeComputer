@@ -13,9 +13,8 @@ use crate::base::Topology;
 use crate::junction::Junctions;
 use crate::Graph;
 use net::Net;
-use obc_dem::planner::{Recent, Terrain};
+use obc_dem::planner::Terrain;
 use panel::{Pair, Panel, Spec};
-use planner_router::model::Point;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::Path;
@@ -86,11 +85,10 @@ fn import(pbf: &Path, dem: &Path, bounds: [f64; 4]) -> Result<Graph, String> {
         return Err(format!("{}: no GLO-30 tile of the bounds", dem.display()));
     }
     let terrain = Terrain::open(&tiles, "", None, bounds)?;
-    let mut recent = Recent::default();
-    let mut height = |point: Point| terrain.height(point.lat, point.lon, &mut recent);
+    let heights = crate::terrain::heights(&terrain);
     // The bench reads no cells: the largest cell size makes one cell of a region of up to
     // 2^24 - 1 junctions.
-    crate::osm::import(&[pbf.to_path_buf()], bounds, &[(1 << 24) - 1], Some(&mut height))
+    crate::osm::import(&[pbf.to_path_buf()], bounds, &[(1 << 24) - 1], Some(&heights))
 }
 
 fn signed_rows(signed: &signed::Signed, walking: bool) -> [Vec<Row>; 2] {

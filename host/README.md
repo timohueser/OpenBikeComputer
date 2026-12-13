@@ -13,15 +13,19 @@ workspace.
 | Group | Crates |
 | --- | --- |
 | `obc data` | [`obc-data`](obc-data/README.md): the engine, store, registry, targets, releases, serve and the commands; it knows no product. `obc-data-steps`: the `obc-data` binary, the products `device` and `planner`, the producers of prepared sources and the operator page. |
-| Device map | `obc-bake` (the bakery and the catalog tree; the `obc-pack` binary is here), `obc-pack` (content, [landmarks and peaks](obc-pack/src/landmarks/README.md), catalog), `obc-draw`, `obc-network`, `obc-map-core` (config, grid, framing), `obc-pbf` (PBF scans, polygons, GEOS), `obc-tree-walk`, `obcm-assemble` (cells to one `.obcm`). |
-| Sources | [`obc-dem`](obc-dem/README.md) (terrain to OBCT; [`reference/`](obc-dem/reference/README.md) is the national terrain archive), `obc-osm` (Osmium steps). |
-| Places and search | `obc-places`, [`obc-search-bake`](obc-search-bake/README.md). |
+| Device map | `obc-bake` (the bakery and the catalog tree; the `obc-pack` binary is here), `obc-pack` (content, [landmarks and peaks](obc-pack/src/landmarks/README.md), catalog), [`obc-draw`](obc-draw/README.md), [`obc-network`](obc-network/README.md), [`obc-map-core`](obc-map-core/README.md) (config, grid, framing), [`obc-pbf`](obc-pbf/README.md) (PBF scans, polygons, GEOS), `obc-tree-walk`, `obcm-assemble` (cells to one `.obcm`). |
+| Sources | [`obc-dem`](obc-dem/README.md) (terrain to OBCT; [`reference/`](obc-dem/reference/README.md) is the national terrain archive), [`obc-osm`](obc-osm/README.md) (Osmium steps). |
+| Places and search | [`obc-places`](obc-places/README.md), [`obc-search-bake`](obc-search-bake/README.md). |
 | TrailView | [`obc-trailview-features`](obc-trailview-features/README.md), [`obc-ground-plan`](obc-ground-plan/README.md), `obc-trailview-parts`. |
 | Tools and oracles | `obc-inspect` (`obc inspect FILE`), `obc-mkimage` (wrap and sign an update), `obc-vectors` (the builders of `specs/vectors/`), `obcm-testkit` (hand-written OBCM bytes), `obc-fixtures` (the fixture paths), `obc-file-source` (a file behind `ByteSource`), `obc-fit` (FIT for the web). |
 
 In `obc-data`, open `src/product.rs` (the `Product` trait) and `src/engine.rs` (`Layer`, `Step`,
 `Run`, `Function`). In `obc-data-steps`, open `src/device.rs`, `src/planner.rs` and
-`src/functions.rs`. The contracts are the `specs/obc-data-*.md` files.
+`src/functions.rs`. `src/planner.rs` assembles the planner graph: the sources, the optional parts
+and the order. The layers and steps of each part are modules of `src/planner/` (`routing.rs`,
+`search.rs`, `terrain.rs`, `climate.rs`, `snow.rs`, `trailview.rs`, `grids.rs`), with their own
+tests; the tests of the whole graph are in `src/planner/tests.rs`. The contracts are the
+`specs/obc-data-*.md` files.
 
 ## Run and test
 
@@ -86,6 +90,22 @@ Before you add a step or a product:
 - `obc-dem --bbox` is latitude first, the opposite of `obc-pack --bbox` and of the region
   boxes in `data/`. For an Alpine box both orders look plausible, so nothing catches a mix-up.
 - The fixtures of the `obc-bake` ingest tests are in `builder/tests/corpus/`.
+- The coast and summit shapes of `obc-dem` (`Terrain::shaped`) are applied only by the planner's
+  terrain step (`obc-dem/src/step.rs`). The router opens the terrain without them, so a shape rule
+  moves no route slope.
+- `GOLDEN` in `obc-data-steps/tests/cells_fixture.rs` holds Linux digests; macOS bakes some cells
+  differently, so take the values from `obc ci --pr N`. A presentation value in
+  `builder/presets/schema.json` is in every cell's bake key: an edit re-bakes every cell.
+- A rule of the ground plan that the features bake must mirror (such as `snap_m`) comes through
+  `CLASS_FIELDS` of `obc-trailview-features/src/kinds.rs`, so it is part of the step's key. The
+  width rule `Widths` holds only widths.
+- A committed TrailView fixture cannot be baked again byte for byte: it needs the owner's OSM and
+  the terrain outside the box. Measure a bake change by baking develop and the branch from the
+  same inputs. `planner-dem` without `--reference` makes the terrain of a fixture folder in
+  seconds.
+- Servers answer `HEAD` and `GET` differently. On a 403 to `HEAD`, `obc data` reads the headers
+  of a `GET`. A `GET` without `Last-Modified` passes only when the expected SHA-256 or the listed
+  size identifies it (`obc-data/src/fetch/http.rs`).
 
 ## Decisions
 
@@ -105,3 +125,11 @@ Before you add a step or a product:
   the device.
 - `obc bake terrain` is its own command: it needs terrain tiles and no OSM, and must never be a
   step of a re-bake after a schema change.
+- R2 stores the device map and terrain cells Brotli-encoded (`Product::brotli`); the catalog and
+  the release name the decoded size and SHA-256. A directory target keeps plain files.
+- The follower's gate (`obc-data/src/serve/gate.rs`) gives each client a fair share of each
+  service. Search and downloads work on after their client leaves, so the gate keeps their slot
+  until they answer; otherwise a client that aborts and resends gets past it.
+- On a cliffed coast the land rises from the coastline no steeper than `COAST_RISE`
+  (`obc-dem/src/shape.rs`): a vertical step at the line draws as flutes in TrailView
+  ([#4340](https://github.com/timohueser/OpenBikeComputer/pull/4340)).

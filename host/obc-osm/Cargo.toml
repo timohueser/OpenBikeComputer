@@ -11,3 +11,4 @@ obc-data = { workspace = true }
 obc-formats = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+tempfile = { workspace = true }

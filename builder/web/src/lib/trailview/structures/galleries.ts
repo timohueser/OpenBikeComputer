@@ -1,45 +1,102 @@
-// The galleries of a node: over the road of each gallery line, a wall on the side of the hill, a roof that
-// slopes down to the valley, and pillars on the open side. The road under it is the road on the ground.
-import { metresPerUnit, ROAD, type Line } from '../terrain/bins';
-import { INSIDE, MeshBuilder, posts, rgb, station, type Corner, type Station } from './mesh';
+// Covered ways have a retaining wall on the hill side and open bays on a continuous sill on the valley side.
+import PLAN from '../../../../../../data/trailview/plan.json' with { type: 'json' };
+import { BRIDGE, junctionWays, metresPerUnit, ROAD, type JunctionWay, type Line } from '../terrain/bins';
+import { INSIDE, MeshBuilder, mix, rgb, station, type Corner, type Station } from './mesh';
 import type { Owns } from './node';
 
-/** A gallery of a road and of a path: the margin of its walls past the road, its pillars' spacing. Its roof's top at the hill is the line's `deck`. */
-const ROAD_GALLERY = { margin: 0.4, spacing: 4.5 }, PATH_GALLERY = { margin: 0.2, spacing: 3 };
-/** The walls' and the pillars' thickness, the roof's thickness at the hill and at the valley, how far it reaches into the hill, and how deep the walls stand in the ground. */
-const WALL_M = 0.6, ROOF = [1.2, 0.6], TUCK_M = 1.5, SINK_M = 0.5;
+const CONCRETE = rgb('#b9b9b3'), LIP = rgb('#d1d1cb'), PLINTH = rgb('#838885'), ROOF = rgb('#797f74');
+const WALL = rgb('#929896', INSIDE), SOFFIT = rgb('#777e80', INSIDE), REVEAL = rgb('#505957', INSIDE);
 
-const WALL = rgb('#c4c1b8', INSIDE), ROOF_TOP = rgb('#8c8a83'), ROOF_UNDER = rgb('#a9a69e', INSIDE), PILLAR = rgb('#aeaba2');
-
-export function galleries(b: MeshBuilder, lines: Line[], owns: Owns): void {
-    for (const line of lines) {
-        if (!line.gallery) continue;
-        const n = line.z.length, size = line.kind === ROAD ? ROAD_GALLERY : PATH_GALLERY;
-        const stations = new Map<number, Station>(), at = (v: number) => stations.get(v) ?? stations.set(v, station(line, v)).get(v)!;
-        for (let v = 0; v + 1 < n; v++) {
-            if (!owns(line.xy[2 * v], line.xy[2 * v + 1])) continue;
-            const length = Math.hypot(line.xy[2 * v + 2] - line.xy[2 * v], line.xy[2 * v + 3] - line.xy[2 * v + 1]) * metresPerUnit(line.xy[2 * v + 1]);
-            segment(b, at(v), at(v + 1), line.h, line.gallery, line.deck! - ROOF[0], size, length);
-        }
+// The deck tapers at a joint with a narrower bridge (faces::taper). Follow that slope with the whole frame,
+// so both end piers sit on the deck. A split within a span keeps the span's node owner.
+function frames(line: Line, joints: JunctionWay[][], outer: number) {
+    const n = line.z.length, ends = [outer, outer];
+    for (const pair of joints) {
+        if (pair.length !== 2) continue;
+        const here = pair.find(a => a.line === line), deck = pair.find(a => a.line.kind === BRIDGE);
+        if (!here || !deck || deck.line.h >= line.h) continue;
+        ends[here.v === 0 ? 0 : 1] = outer - (line.h - deck.line.h);
     }
+    const along = [0];
+    for (let v = 1; v < n; v++) {
+        const i = v * 2, xy = line.xy;
+        along.push(along[v - 1] + Math.hypot(xy[i] - xy[i - 2], xy[i + 1] - xy[i - 1]) * metresPerUnit(xy[i - 1]));
+    }
+    const total = along[n - 1], rate = PLAN.taper_rate;
+    const cuts = [(outer - ends[0]) / rate, total - (outer - ends[1]) / rate];
+    if (cuts[0] > cuts[1]) cuts.splice(0, 2, (cuts[0] + cuts[1]) / 2);
+    return along.flatMap((d, v) => {
+        const a = station(line, v);
+        return [d, ...cuts.filter(x => x > d && x < along[v + 1])].map(x => {
+            const s = x === d ? a : mix(a, station(line, v + 1), (x - d) / (along[v + 1] - d));
+            const scale = Math.min(outer, ends[0] + rate * x, ends[1] + rate * (total - x)) / outer;
+            return { ...s, ax: s.ax * scale, ay: s.ay * scale, owner: v };
+        });
+    });
 }
 
-/** A gallery from station s to t over a road of half-width h, with the hill on `side` (1 left). */
-function segment(b: MeshBuilder, s: Station, t: Station, h: number, side: 1 | -1, top: number, size: typeof ROAD_GALLERY, length: number): void {
-    const inner = h + size.margin, outer = inner + WALL_M, [hill, valley] = ROOF;
-    const c = (across: number, up: number): Corner => [side * across, up];
-    // The wall against the hill, its face to the road and its top under the roof.
-    b.strip(s, t, c(inner, -SINK_M), c(inner, top), WALL, [-side, 0]);
-    // The roof: its underside over the road, its top from the hill down to the valley, its edge on the valley side.
-    b.strip(s, t, c(outer + TUCK_M, top), c(-outer, top), ROOF_UNDER, [0, -1]);
-    b.strip(s, t, c(-outer, top + valley), c(outer + TUCK_M, top + hill), ROOF_TOP, [0, 1]);
-    b.strip(s, t, c(-outer, top), c(-outer, top + valley), ROOF_TOP, [-side, 0]);
-    // A pillar every so many metres on the valley side.
-    posts(s, t, length, (p, q) => {
-        for (const [a, o] of [[inner, side], [outer, -side]] as [number, number][]) b.strip(p, q, c(-a, -SINK_M), c(-a, top), PILLAR, [o, 0]);
-        for (const [st, sign] of [[p, -1], [q, 1]] as [Station, number][]) {
-            const dx = t.x - s.x, dy = t.y - s.y, l = Math.hypot(dx, dy) || 1;
-            b.quad([b.at(st, c(-inner, -SINK_M), PILLAR), b.at(st, c(-outer, -SINK_M), PILLAR), b.at(st, c(-outer, top), PILLAR), b.at(st, c(-inner, top), PILLAR)], [sign * dx / l, -sign * dy / l, 0]);
+export function galleries(b: MeshBuilder, lines: Line[], owns: Owns): void {
+    let joints: JunctionWay[][] | undefined;
+    for (const line of lines) {
+        if (!line.gallery || !line.z.some((_, v) => v + 1 < line.z.length && owns(line.xy[2 * v], line.xy[2 * v + 1]))) continue;
+        const side = line.gallery, road = line.kind === ROAD;
+        const inner = line.h + (road ? 0.4 : 0.2), outer = inner + (road ? 0.65 : 0.45);
+        const eave = outer + 0.4, back = outer + 1.5, roof = line.deck!, clear = roof - 1.2;
+        const sill = road ? 0.95 : 0.65, chamfer = road ? 0.65 : 0.3;
+        const c = (across: number, up: number): Corner => [side * across, up];
+        const stations = frames(line, road ? (joints ??= junctionWays(lines)) : [], outer), n = stations.length;
+
+        // A section facing along the way. Only the ends of the line need caps, never an internal node boundary.
+        const cap = (s: Station, end: number, a: Corner, d: Corner, e: Corner, f: Corner, colour: number) => {
+            const v = (p: Corner) => b.at(s, p, colour);
+            b.quad([v(a), v(d), v(e), v(f)], [-end * s.ay, -end * s.ax, 0]);
+        };
+        for (let v = 0; v + 1 < n; v++) {
+            const s = stations[v], t = stations[v + 1];
+            if (!owns(line.xy[2 * s.owner], line.xy[2 * s.owner + 1])) continue;
+            const length = Math.hypot(t.x - s.x, t.y - s.y) * metresPerUnit(s.y);
+            if (!length) continue;
+            // Each strip is a side of the solid in section. The slope drains over a projecting lip.
+            const strip = (a: Corner, d: Corner, colour: number, across: number, up = 0) => b.strip(s, t, a, d, colour, [side * across, up]);
+            strip(c(inner, -0.4), c(inner, sill), PLINTH, -1);
+            strip(c(inner, sill), c(inner, clear - chamfer), WALL, -1);
+            strip(c(inner, clear - chamfer), c(inner - chamfer, clear), REVEAL, -1, -1);
+            strip(c(outer, -0.4), c(outer, clear), CONCRETE, 1);
+            strip(c(inner - chamfer, clear), c(-eave, clear), SOFFIT, 0, -1);
+            strip(c(outer, clear), c(back, clear), SOFFIT, 0, -1);
+            strip(c(back, clear), c(back, roof), PLINTH, 1);
+            strip(c(-eave, roof - 0.4), c(back, roof), ROOF, 0, 1);
+            strip(c(-eave, clear), c(-eave, roof - 0.6), CONCRETE, -1);
+            strip(c(-eave, roof - 0.6), c(-eave, roof - 0.4), LIP, -1);
+            strip(c(-inner, -0.4), c(-inner, sill), PLINTH, 1);
+            strip(c(-outer, -0.4), c(-outer, sill), PLINTH, -1);
+            strip(c(-inner, sill), c(-outer, sill), LIP, 0, 1);
+            for (const end of [-1, 1]) {
+                if (end < 0 ? v !== 0 : v !== n - 2) continue;
+                const p = end < 0 ? s : t;
+                cap(p, end, c(-eave, clear), c(back, clear), c(back, roof - 0.2), c(-eave, roof - 0.6), CONCRETE);
+                cap(p, end, c(-eave, roof - 0.6), c(back, roof - 0.2), c(back, roof), c(-eave, roof - 0.4), LIP);
+                cap(p, end, c(inner, -0.4), c(outer, -0.4), c(outer, clear - chamfer), c(inner, clear - chamfer), CONCRETE);
+                cap(p, end, c(inner, clear - chamfer), c(outer, clear - chamfer), c(outer, clear), c(inner - chamfer, clear), CONCRETE);
+                cap(p, end, c(-inner, -0.4), c(-outer, -0.4), c(-outer, sill), c(-inner, sill), PLINTH);
+            }
+            // Divide each span into equal bays. A shared column has one owner even at a tile seam.
+            const bays = Math.max(1, Math.round(length / (road ? 5 : 3)));
+            const width = Math.min(road ? 0.8 : 0.5, length / (2 * bays));
+            for (let k = 0; k < bays + Number(v === n - 2); k++) {
+                const u = k / bays * (1 - width / length);
+                const p = mix(s, t, u), q = mix(s, t, u + width / length);
+                const foot = c(-inner, sill), outside = c(-outer, sill), head = c(-inner + chamfer, clear);
+                const knee = c(-inner, clear - chamfer), edge = c(-outer, clear);
+                b.strip(p, q, outside, edge, CONCRETE, [-side, 0]);
+                b.strip(p, q, foot, knee, WALL, [side, 0]);
+                b.strip(p, q, knee, head, REVEAL, [side, -1]);
+                for (const end of [-1, 1]) {
+                    const st = end < 0 ? p : q;
+                    cap(st, end, foot, outside, c(-outer, clear - chamfer), knee, CONCRETE);
+                    cap(st, end, knee, c(-outer, clear - chamfer), edge, head, CONCRETE);
+                }
+            }
         }
-    }, WALL_M, size.spacing);
+    }
 }

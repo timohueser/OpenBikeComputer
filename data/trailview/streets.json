@@ -1,0 +1,10 @@
+{
+  "ch": {
+    "built": ["#aaa298", "#7d9655", "#568345"],
+    "garden": ["hedge", "fence", "hedge"],
+    "border": ["border"],
+    "planting": ["orchard", "border", "border"],
+    "paving": ["paving"],
+    "centre": ["seat", "linden", "flowers", "linden"]
+  }
+}

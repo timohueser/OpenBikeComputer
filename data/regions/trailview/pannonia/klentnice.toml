@@ -1,0 +1,6 @@
+name = "TrailView pannonia: Pálava"
+kind = "box"
+# west, south, east, north
+box = [16.36, 48.65, 16.92, 49.05]
+countries = ["CZ", "AT"]
+time_zone = "Europe/Prague"

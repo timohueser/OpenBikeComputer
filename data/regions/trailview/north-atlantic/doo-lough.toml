@@ -1,0 +1,6 @@
+name = "TrailView north-atlantic: Doo Lough"
+kind = "box"
+# west, south, east, north
+box = [-10.1, 53.5, -9.5, 53.8]
+countries = ["IE"]
+time_zone = "Europe/Dublin"

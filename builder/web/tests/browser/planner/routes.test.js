@@ -38,8 +38,10 @@ test('the Routes page lists the routes, filters them with a chip, shows the sele
 
   await page.goto('/planner.html#/routes');
   const list = page.locator('ul').filter({ hasText: 'Lake test' });
-  await expect(page.getByRole('radio', { name: 'Planned 3' })).toBeChecked();
-  await expect(list.getByRole('button')).toHaveText([/Lake test.*Waits/, /Start → Finish.*3 days · 150\skm.*Changed/, /Route that cannot be read/]);
+  await expect(page.getByRole('tab', { name: 'Planned 3' })).toHaveAttribute('aria-selected', 'true');
+  // The tabs stand for the title, which stays for a screen reader.
+  await expect(page.getByRole('heading', { name: 'Routes', level: 1 })).toBeAttached();
+  await expect(list.getByRole('button')).toHaveText([/Lake test.*Waits/, /Start → Finish 150\skm 400\sm up 3 days Touring bike Changed/, /Route that cannot be read/]);
 
   await list.getByRole('button', { name: 'Route that cannot be read' }).click();
   const card = page.getByRole('region', { name: 'Route that cannot be read' });
@@ -84,10 +86,11 @@ test('the Routes page lists the routes, filters them with a chip, shows the sele
   await expect(page).toHaveURL(/#\/routes$/);
 
   // The lengths 22 and 150 km give the slider the step 10 km: the upper handle at 100 km keeps the short route.
-  await page.getByText('+ Length').click();
+  const filters = page.locator('.chips');
+  await filters.getByRole('button', { name: 'Length', exact: true }).click();
   await page.getByRole('slider', { name: 'Length, to' }).fill('100');
   await expect(page.getByText('1 of 3 routes')).toBeVisible();
-  await page.locator('summary', { hasText: 'Under' }).click();
+  await filters.getByRole('button', { name: /^Under/ }).click();
   await expect(list.getByRole('button')).toHaveText([/Lake test/]);
   await expect(plan).toHaveCount(0);
 
@@ -97,6 +100,18 @@ test('the Routes page lists the routes, filters them with a chip, shows the sele
   await expect(page.getByRole('heading', { name: 'Lake test', level: 1 })).toBeVisible();
   await page.goBack();
   await expect(page.getByText('1 of 3 routes')).toBeVisible();
+  // The cross of a set filter removes it at once, and the focus stays on the filter's free key.
+  await filters.getByRole('button', { name: 'Remove length' }).click();
+  await expect(page.getByText('3 routes', { exact: true })).toBeVisible();
+  await expect(filters.getByRole('button', { name: 'Length', exact: true })).toBeFocused();
+
+  // A route that cannot be read goes after the question, with no Undo.
+  await page.evaluate(() => { location.hash = '#/route/broken'; });
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('dialog', { name: 'Delete this route?' }).getByRole('button', { name: 'Delete' }).click();
+  await expect(page).toHaveURL(/#\/routes$/);
+  await expect(page.getByText('2 routes', { exact: true })).toBeVisible();
+  await expect(page.getByText('was deleted')).toHaveCount(0);
 
   await page.getByRole('link', { name: 'New route' }).click();
   await expect(page).toHaveURL(/#\/planner$/);
@@ -109,14 +124,17 @@ test('the Routes page lists the routes, filters them with a chip, shows the sele
 // the bottom of the screen, which is 844 px high. With save-data on, the cover job makes no
 // picture, so the card shows the line on a plain ground.
 const PARTS = { header: '.routes-page > header', chips: '.chips', rows: '.list .row', card: '.selected .card',
-  picture: '.selected .picture', text: '.selected .text', profile: '.selected .profile', buttons: '.selected .buttons' };
+  picture: '.selected .picture', text: '.selected .text', figures: '.selected .figures', profile: '.selected .profile', buttons: '.selected .buttons' };
 const LAYOUT = {
-  1440: { header: [20, 62, 1400, 36], chips: [31, 173, 458, 24], rows: [[31, 205, 458, 114], [31, 319, 458, 114], [31, 433, 458, 114]],
-    card: [527, 819, 880, 222], picture: [538, 830, 300, 200], text: [858, 830, 367, 75], profile: [858, 917, 538, 112], buttons: [1245, 830, 151, 78] },
-  1024: { header: [20, 62, 984, 36], chips: [31, 173, 358, 24], rows: [[31, 205, 358, 114], [31, 319, 358, 114], [31, 433, 358, 114]],
-    card: [427, 826, 564, 214], picture: [438, 837, 190, 126], text: [644, 837, 336, 69], profile: [438, 974, 542, 56], buttons: [644, 930, 336, 34] },
-  390: { header: [16, 60, 358, 80], chips: [27, 214, 336, 24], rows: [[27, 246, 336, 94], [27, 340, 336, 94], [27, 434, 336, 94]],
-    card: [12, 616, 366, 216], picture: [23, 627, 120, 80], text: [159, 627, 208, 69], profile: [23, 765, 344, 56], buttons: [23, 719, 242, 34] },
+  1440: { header: [0, 56, 1440, 63], chips: [24, 187, 400, 32], rows: [[14, 225, 420, 104], [14, 329, 420, 105], [14, 434, 420, 105]],
+    card: [453, 846, 950, 196], picture: [468, 861, 250, 166], text: [736, 861, 443, 47], figures: [736, 957, 178, 42], profile: [932, 953, 456, 46],
+    buttons: [1197, 861, 191, 82] },
+  1024: { header: [0, 56, 1024, 63], chips: [24, 187, 400, 32], rows: [[14, 225, 420, 104], [14, 329, 420, 105], [14, 434, 420, 105]],
+    card: [453, 829, 534, 213], picture: [464, 840, 179, 119], text: [659, 840, 317, 47], figures: [659, 898, 317, 20], profile: [464, 975, 512, 56],
+    buttons: [659, 927, 317, 38] },
+  390: { header: [0, 56, 390, 97], chips: [16, 217, 358, 68], rows: [[6, 291, 378, 104], [6, 395, 378, 105], [6, 500, 378, 105]],
+    card: [12, 612, 366, 220], picture: [23, 623, 120, 80], text: [159, 623, 208, 43], figures: [159, 681, 208, 20], profile: [23, 765, 344, 56],
+    buttons: [23, 715, 303, 38] },
 };
 const layout = page => page.evaluate(parts => {
   const box = node => { const r = node.getBoundingClientRect(); return r.width ? [r.x, r.y + scrollY, r.width, r.height] : null; };
@@ -126,6 +144,13 @@ const layout = page => page.evaluate(parts => {
 /** Each number within 1 px of the expected one. */
 const near = (actual, expected) => expected === null ? actual === null
   : Array.isArray(expected) && actual?.length === expected.length && expected.every((value, i) => Array.isArray(value) ? near(actual[i], value) : Math.abs(actual[i] - value) <= 1);
+const round = value => Array.isArray(value) ? value.map(round) : value === null ? null : Math.round(value);
+/** The parts out of place at `width`, each with its expected box and its measured one in whole pixels, so that a failure
+ * on another system shows the numbers of that system. */
+const misplaced = async (page, width) => {
+  const actual = await layout(page);
+  return Object.keys(PARTS).filter(key => !near(actual[key], LAYOUT[width][key])).map(key => ({ width, key, expected: LAYOUT[width][key], measured: round(actual[key]) }));
+};
 
 test('the Routes page with a selected route, at the width of a computer and of a phone', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(NetworkInformation.prototype, 'saveData', { get: () => true }));
@@ -146,13 +171,13 @@ test('the Routes page with a selected route, at the width of a computer and of a
   await page.locator('.list .row', { hasText: 'Start → Finish' }).click();
   await expect(page.getByRole('region', { name: 'Start → Finish' }).locator('svg polyline')).toHaveCount(1);
   // The pale fills are below the threshold of the pictures, so the test reads them.
-  await expect(page.locator('.list .row[aria-current="true"]')).toHaveCSS('background-color', 'rgb(231, 236, 223)');
+  await expect(page.locator('.list .row[aria-current="true"]')).toHaveCSS('background-color', 'rgb(239, 237, 218)');
   await expect(page.locator('.list .thumb .cover').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await page.evaluate(() => document.fonts.ready);
   for (const width of [1440, 1024, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 1100 });
-    await expect.poll(async () => { const actual = await layout(page); return Object.keys(PARTS).filter(key => !near(actual[key], LAYOUT[width][key])); },
-      { message: `parts out of place at ${width} px` }).toEqual([]);
+    // Soft, so that a failure shows the parts of every width.
+    await expect.soft.poll(() => misplaced(page, width), { message: `parts out of place at ${width} px` }).toEqual([]);
   }
   // In a low window, the picture of the card is lower, so the card holds it.
   await page.setViewportSize({ width: 1440, height: 320 });
@@ -174,7 +199,7 @@ function ride(name, line, lengthM, month, day, bike = 'road', at = year) {
   };
 }
 
-test('the ridden view shows a trip, a group of rides on a route, a ride taken out of it, and the year', async ({ page }) => {
+test('the recorded view shows a trip, a group of tracks on a route, a track taken out of it, and the year', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route(url => url.hostname !== '127.0.0.1', request => {
@@ -182,9 +207,9 @@ test('the ridden view shows a trip, a group of rides on a route, a ride taken ou
     const response = respond(request.request());
     return response ? request.fulfill(response) : request.abort();
   });
-  await page.goto('/planner.html#/routes/ridden');
-  await expect(page.getByText('No rides yet.')).toBeVisible();
-  await expect(page.getByRole('radio', { name: 'Ridden 0' })).toBeChecked();
+  await page.goto('/planner.html#/routes/recorded');
+  await expect(page.getByText('Nothing recorded yet.')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Recorded 0' })).toHaveAttribute('aria-selected', 'true');
 
   // Four rides of the lake route and a trip of two days along the coast.
   const rides = [...[0, 1, 2, 3].map(month => ride(`Lake ${month + 1}`, lake, 37_000, month, 5)),
@@ -197,10 +222,10 @@ test('the ridden view shows a trip, a group of rides on a route, a ride taken ou
     for (const ride of rides) await library.addRide(ride, new Blob(['ride']));
   }, { rides, route: { id: 'lake', name: 'Lake test', updatedAt: 1, trip: trip(1), summary: { ...rides[0].summary, days: 1 } } });
 
-  await page.goto('/planner.html#/routes/ridden');
-  await expect(page.getByRole('radio', { name: 'Ridden 6' })).toBeChecked();
+  await page.goto('/planner.html#/routes/recorded');
+  await expect(page.getByRole('tab', { name: 'Recorded 6' })).toHaveAttribute('aria-selected', 'true');
   const list = page.locator('.list ul');
-  await expect(list.locator('li')).toHaveText([/Coast, day 1 1 to 2 Jun \d+ · 2 days · 76.0\skm/, /Lake test 37.0\skm · last on 5 Apr \d+ 4 rides ›/]);
+  await expect(list.locator('li')).toHaveText([/Coast, day 1 76.0\skm 2 days Road bike 1 to 2 Jun \d+/, /Lake test 4 tracks › 37.0\skm Road bike last on 5 Apr \d+ 4 tracks ›/]);
   // The button that opens the group lies on the hidden room of its row.
   const [open, room] = await Promise.all([list.locator('button.open'), list.locator('.room')].map(part => part.boundingBox()));
   expect(Math.abs(open.x - room.x)).toBeLessThan(1);
@@ -211,24 +236,24 @@ test('the ridden view shows a trip, a group of rides on a route, a ride taken ou
   await list.locator('.row', { hasText: 'Coast, day 1' }).click();
   const coast = page.getByRole('region', { name: 'Coast, day 1' });
   await expect(coast).toContainText('2 days');
-  await expect(coast.getByRole('link', { name: 'Coast, day 1' })).toHaveAttribute('href', `#/ride/${rides[4].key}`);
+  await expect(coast.getByRole('link', { name: 'Coast, day 1' })).toHaveAttribute('href', `#/track/${rides[4].key}`);
   await list.locator('.row', { hasText: 'Lake test' }).click();
   await page.getByRole('region', { name: 'Lake test' }).getByRole('button', { name: 'Take out of the group' }).click();
-  await expect(list.locator('li')).toHaveText([/Coast, day 1/, /Lake 4 5 Apr \d+ · 37.0\skm · 100\sm up/, /Lake test.*last on 5 Mar.*3 rides ›/]);
+  await expect(list.locator('li')).toHaveText([/Coast, day 1/, /Lake 4 37.0\skm 100\sm up Road bike 5 Apr \d+/, /Lake test.*last on 5 Mar.*3 tracks ›/]);
 
-  await list.getByRole('button', { name: '3 rides ›' }).click();
+  await list.getByRole('button', { name: '3 tracks ›' }).click();
   await expect(list.locator('li')).toHaveText([/Lake 3/, /Lake 2/, /Lake 1/]);
   // In an open group, each ride can leave the group.
   await list.locator('.row', { hasText: 'Lake 1' }).click();
   await page.getByRole('region', { name: 'Lake 1' }).getByRole('button', { name: 'Take out of the group' }).click();
   await expect(list.locator('li')).toHaveText([/Lake 3/, /Lake 2/]);
-  await page.getByRole('button', { name: '‹ All rides' }).click();
+  await page.getByRole('button', { name: '‹ All tracks' }).click();
   await expect(list.locator('li')).toHaveCount(4);
 
-  await page.getByRole('radio', { name: 'Planned 1' }).click();
+  await page.getByRole('tab', { name: 'Planned 1' }).click();
   await expect(page).toHaveURL(/#\/routes$/);
   await page.locator('ul').getByRole('button', { name: /Lake test/ }).click();
-  await expect(page.getByRole('region', { name: 'Lake test' })).toContainText('ridden 2 times');
+  await expect(page.getByRole('region', { name: 'Lake test' })).toContainText('recorded 2 times');
   expect(errors).toEqual([]);
 });
 
@@ -248,7 +273,7 @@ test('the line of the year opens the statistics: the years, the months of a year
   }, rides);
 
   // The line never adds the ride by bike and the hike.
-  await page.goto('/planner.html#/routes/ridden');
+  await page.goto('/planner.html#/routes/recorded');
   await expect(page.locator('.totals')).toHaveText(new RegExp(`${year} · 80.0\\skm · 1 ride · 12.0\\skm · 1 hike`));
   await page.locator('.totals').click();
   const statistics = page.getByRole('dialog', { name: 'Statistics' });
@@ -275,6 +300,6 @@ test('the line of the year opens the statistics: the years, the months of a year
 
   await statistics.getByRole('radio', { name: 'By bike' }).click();
   await statistics.getByRole('link', { name: /Longest ride/ }).click();
-  await expect(page).toHaveURL(new RegExp(`#/ride/${rides[1].key}$`));
+  await expect(page).toHaveURL(new RegExp(`#/track/${rides[1].key}$`));
   await expect(statistics).toHaveCount(0);
 });

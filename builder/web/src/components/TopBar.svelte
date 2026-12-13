@@ -15,22 +15,25 @@
 
 <header>
     <a class="brand" href={ROUTES.home}><img src={`${siteBase}brand/app-icon.svg`} alt="" /><span>OpenBikeComputer</span></a>
-    <nav aria-label="Pages">
+    <!-- The browser scrolls a focused tab into view only when none of it shows, so a tab cut at the edge would stay cut. -->
+    <nav aria-label="Pages" onfocusin={(event) => (event.target as Element).scrollIntoView({ block: 'nearest', inline: 'nearest' })}>
         {#each links as link (link.href)}
             <a href={link.href} aria-current={link.current ? 'page' : undefined}>{link.label}</a>
         {/each}
     </nav>
-    {#if device}
-        <a class="chip" href={ROUTES.device} title={device.connected ? 'Connected' : 'Not connected'}>
-            <span class="dot" class:connected={device.connected}></span>{device.name}
-        </a>
-        {#if device.sync === 'running'}
-            <span class="sync turning" role="img" aria-label="Syncing"><Icon name="sync" /></span>
-        {:else if device.sync === 'problem'}
-            <button type="button" class="sync problem" aria-label="Sync again" title="The last sync had a problem. Sync again." onclick={onsync}><Icon name="sync" /></button>
+    <div class="end">
+        {#if device}
+            <a class="chip" href={ROUTES.device} title={device.connected ? 'Connected' : 'Not connected'}>
+                <span class="dot" class:connected={device.connected}></span>{device.name}
+            </a>
+            {#if device.sync === 'running'}
+                <span class="sync obc-turning" role="img" aria-label="Syncing"><Icon name="sync" /></span>
+            {:else if device.sync === 'problem'}
+                <button type="button" class="sync problem" aria-label="Sync again" title="The last sync had a problem. Sync again." onclick={onsync}><Icon name="sync" /></button>
+            {/if}
         {/if}
-    {/if}
-    <a class="settings" href={ROUTES.settings} aria-label="Settings" aria-current={settings ? 'page' : undefined}><Icon name="gear" /></a>
+        <a class="settings" href={ROUTES.settings} aria-label="Settings" aria-current={settings ? 'page' : undefined}><Icon name="gear" size={22} /></a>
+    </div>
 </header>
 
 <style>
@@ -38,9 +41,9 @@
         display: flex;
         align-items: center;
         gap: 28px;
-        height: 48px;
+        height: 56px;
         flex: none;
-        padding: 0 20px;
+        padding: 0 24px;
         background: var(--rust);
         color: var(--cream);
     }
@@ -48,59 +51,64 @@
         display: flex;
         flex: none;
         align-items: center;
-        gap: 10px;
+        gap: 11px;
         color: inherit;
         text-decoration: none;
     }
     .brand img {
-        width: 28px;
-        height: 28px;
-        border-radius: 6px;
+        width: 30px;
+        height: 30px;
+        border-radius: var(--radius-frame);
     }
     .brand span {
         font: 700 17px var(--mono);
     }
+    /* The pages are folder tabs that stand on the page: the current one takes the colour of the page. */
     nav {
         display: flex;
-        align-items: center;
-        gap: 24px;
-        height: 100%;
+        align-self: stretch;
+        align-items: flex-end;
+        gap: 4px;
         min-width: 0;
         overflow-x: auto;
-        font-size: 13px;
+        font-size: 15px;
         white-space: nowrap;
     }
     nav a {
         display: flex;
         align-items: center;
-        height: 100%;
+        height: 40px;
+        padding: 0 15px;
+        border-radius: var(--radius-frame) var(--radius-frame) 0 0;
         color: inherit;
         text-decoration: none;
+        transition: background-color var(--tint) var(--arrive);
     }
-    nav a:hover {
-        text-decoration: underline;
-        text-underline-offset: 4px;
+    nav a:hover, .chip:hover, .settings:hover, .settings[aria-current="page"] {
+        background: color-mix(in srgb, var(--rust) 80%, var(--on-amber));
     }
     nav a[aria-current="page"] {
+        background: var(--parchment);
+        color: var(--ink);
         font-weight: 700;
-        border-bottom: 3px solid var(--amber);
     }
-    nav a[aria-current="page"]:hover { text-decoration: none; }
-    .chip {
+    .end {
         display: flex;
         flex: none;
         align-items: center;
-        gap: 7px;
+        gap: 8px;
         margin-left: auto;
+    }
+    .chip {
+        display: flex;
+        align-items: center;
+        gap: 7px;
         padding: 4px 10px;
         border: 1px solid color-mix(in srgb, var(--cream) 70%, transparent);
-        border-radius: 6px;
+        border-radius: var(--radius-frame);
         color: inherit;
         font-size: 13px;
         text-decoration: none;
-    }
-    .chip:hover {
-        background: color-mix(in srgb, var(--rust) 80%, var(--on-amber));
     }
     .dot {
         width: 8px;
@@ -114,25 +122,14 @@
     }
     .sync {
         display: grid;
-        flex: none;
         place-items: center;
         width: 32px;
         height: 32px;
-        margin: 0 -16px 0 -8px;
         padding: 0;
         border: 0;
-        border-radius: 6px;
+        border-radius: var(--radius-frame);
         background: none;
         color: inherit;
-    }
-    .turning :global(svg) {
-        animation: turn 1.2s linear infinite;
-    }
-    @keyframes turn {
-        to { transform: rotate(360deg); }
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .turning :global(svg) { animation: none; }
     }
     .problem {
         position: relative;
@@ -151,21 +148,14 @@
         background: var(--cream);
         content: '';
     }
-    .chip + .settings, .sync + .settings {
-        margin-left: 0;
-    }
     .settings {
         display: grid;
-        flex: none;
         place-items: center;
-        width: 32px;
-        height: 32px;
-        margin-left: auto;
-        border-radius: 6px;
+        width: 40px;
+        height: 40px;
+        border-radius: var(--radius-frame);
         color: inherit;
-    }
-    .settings:hover, .settings[aria-current="page"] {
-        background: color-mix(in srgb, var(--rust) 80%, var(--on-amber));
+        transition: background-color var(--tint) var(--arrive);
     }
     @media (max-width: 1150px) {
         .brand span { font-size: 14px; }
@@ -173,6 +163,11 @@
     @media (max-width: 760px) {
         header { gap: 12px; padding-inline: 12px; }
         .brand span { display: none; }
-        nav { gap: 16px; }
+        nav { gap: 2px; font-size: 13px; }
+        nav a { padding: 0 9px; }
+    }
+    /* A low window, such as a phone on its side, keeps its height for the page. */
+    @media (max-height: 480px) {
+        header { height: 48px; }
     }
 </style>

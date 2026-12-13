@@ -89,7 +89,7 @@ are searched when needed. So:
 - Never print `tools/obc.local` or the files in `~/.config/openbikecomputer/`: they hold operator
   settings and secrets. List the names with `grep -oE '^\s*(export\s+)?[A-Za-z0-9_]+=' FILE`.
 - Production: publish only with a review ID that the owner approved
-  (`obc data update prod --yes --expect ID`), and never run two publications or deployments at
+  (`obc data publish prod --yes --expect ID`), and never run two publications or deployments at
   the same time. [data/README.md](data/README.md) has what follows a production update.
 
 ## How reviews work

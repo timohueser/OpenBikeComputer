@@ -86,7 +86,7 @@
     }
     const report = $derived(deviceSync.report);
     const did = $derived(report ? [
-        report.rides && `${plural(report.rides, 'ride')} came in`,
+        report.rides && `${plural(report.rides, 'track')} came in`,
         report.sent && `${plural(report.sent, 'route')} sent`,
         report.trips && `${plural(report.trips, 'trip')} sent`,
         report.removed && `${plural(report.removed, 'route')} removed`,
@@ -96,7 +96,7 @@
     const parts = $derived(device ? [
         { label: 'Map', bytes: device.bytes.map, colour: 'var(--water)' },
         { label: 'Routes', bytes: device.bytes.routes, colour: 'var(--route)' },
-        { label: 'Rides', bytes: device.bytes.rides, colour: 'var(--rust)' },
+        { label: 'Tracks', bytes: device.bytes.rides, colour: 'var(--rust)' },
     ] : []);
     const storage = $derived(session?.store?.storeId === device?.storeId ? device?.storage : null);
     const otherUsed = $derived(storage ? Math.max(0,
@@ -188,10 +188,10 @@
 
 {#snippet connectButton(label: string)}
     {#if other && !other.formatted}
-        <button type="button" class="button primary" onclick={askFormat} disabled={busy}>{formatting ? 'Formatting' : 'Format'}</button>
+        <button type="button" class="obc-key obc-amber" onclick={askFormat} disabled={busy}>{formatting ? 'Formatting' : 'Format'}</button>
     {:else}
-        <button type="button" class="button primary" onclick={connect} disabled={status === 'connecting'}>
-            {status === 'connecting' ? 'Connecting' : other ? `Use ${other.name}` : label}
+        <button type="button" class="obc-key obc-amber" onclick={connect} disabled={status === 'connecting'}>
+            <Icon name="plug" />{status === 'connecting' ? 'Connecting' : other ? `Use ${other.name}` : label}
         </button>
     {/if}
 {/snippet}
@@ -206,7 +206,7 @@
         <div>
             {#if step}
                 {@const share = step.phase === 'download' || step.phase === 'send' ? step.percent : 0}
-                <p class="syncing"><span class="turning"><Icon name="sync" size={16} /></span>{stepText(step)}</p>
+                <p class="syncing"><span class="obc-turning"><Icon name="sync" size={16} /></span>{stepText(step)}</p>
                 <div class="progress" role="progressbar" aria-label="The send of the map" aria-valuemin={0} aria-valuemax={100} aria-valuenow={share}>
                     <span style:width={`${share}%`}></span>
                 </div>
@@ -221,9 +221,9 @@
             {/if}
         </div>
         {#if step}
-            <div><button type="button" class="button map" onclick={() => deviceSync.stop()} disabled={step.storing}>Stop</button></div>
+            <div><button type="button" class="obc-key obc-small map" onclick={() => deviceSync.stop()} disabled={step.storing}>Stop</button></div>
         {:else if held.next && connected}
-            <div><button type="button" class="button map" onclick={sendMap} disabled={busy}>Send the map</button></div>
+            <div><button type="button" class="obc-key obc-small map" onclick={sendMap} disabled={busy}>Send the map</button></div>
         {/if}
     </div>
 {/snippet}
@@ -232,7 +232,8 @@
     {#each routes as route, i (route.id)}{#if i}{' · '}{/if}<a href={`${ROUTES.route}/${route.id}`}>{route.name}</a>{/each}
 {/snippet}
 
-<main>
+<!-- With no remembered device the page loads into the intro, so the loading view has its layout. -->
+<main class:intro={view === 'never' || view === 'cannot' || (view === 'loading' && !device)}>
     <div class="stage">{#key view === 'connected'}<Drawing live={view === 'connected'} />{/key}</div>
     {#if (view === 'connected' || view === 'before') && device}
         {@const connected = view === 'connected'}
@@ -242,7 +243,7 @@
                 <span class="state"><span class="dot" class:on={connected}></span>{connected ? 'Connected' : released ? 'Disconnected' : 'Not connected'}</span>
                 <span class="actions">
                     {#if connected}
-                        <button type="button" class="button" onclick={release} disabled={busy}>Disconnect</button>
+                        <button type="button" class="obc-key" onclick={release} disabled={busy}>Disconnect</button>
                     {:else}
                         {@render connectButton('Connect')}
                     {/if}
@@ -260,7 +261,7 @@
                         <span class="label">Sync</span>
                         <div>
                             {#if connected && deviceSync.running}
-                                <p class="syncing"><span class="turning"><Icon name="sync" size={16} /></span>Syncing</p>
+                                <p class="syncing"><span class="obc-turning"><Icon name="sync" size={16} /></span>Syncing</p>
                                 <p class="second">{lastSync(device.at)}</p>
                             {:else if deviceSync.problem}
                                 {#if !connected}<p>{lastSync(device.at)}</p>{/if}
@@ -273,7 +274,7 @@
                             {/if}
                         </div>
                         {#if connected}
-                            <div><button type="button" class="button" onclick={() => deviceSync.run()} disabled={busy}>{deviceSync.problem ? 'Try again' : 'Sync now'}</button></div>
+                            <div><button type="button" class="obc-key obc-small" onclick={() => deviceSync.run()} disabled={busy}>{deviceSync.problem ? 'Try again' : 'Sync now'}</button></div>
                         {/if}
                     </div>
                     {#if connected}
@@ -287,7 +288,7 @@
                         </div>
                         {/if}
                         <div class="row">
-                            <span class="label">Rides</span>
+                            <span class="label">Tracks</span>
                             <div>
                                 <p>{held.rides ? `${held.rides} in your library came from this device` : 'None in your library came from this device'}</p>
                                 {#if held.last !== null}<p class="second">The last on {day(new Date(held.last * 1000))}</p>{/if}
@@ -308,7 +309,7 @@
                                 {/if}
                                 <!-- In the place of the legend, so the row keeps its height. -->
                                 {#if formatting}
-                                    <p class="second syncing"><span class="turning"><Icon name="sync" size={16} /></span>Formatting</p>
+                                    <p class="second syncing"><span class="obc-turning"><Icon name="sync" size={16} /></span>Formatting</p>
                                 {:else if device.at !== null}
                                     <p class="second legend">
                                         {#each parts as part (part.label)}<span><i style:background={part.colour}></i>{part.label} {formatBytes(part.bytes)}</span>{/each}
@@ -316,7 +317,7 @@
                                 {/if}
                                 {#if formatProblem}<p class="second problem" role="alert">{formatProblem}</p>{/if}
                             </div>
-                            <div><button type="button" class="button" onclick={askFormat} disabled={busy}>Format</button></div>
+                            <div><button type="button" class="obc-key obc-small" onclick={askFormat} disabled={busy}>Format</button></div>
                         </div>
                         {@render mapRow(true)}
                         {#if session?.client}
@@ -343,23 +344,23 @@
             </Card>
         </div>
     {:else}
-        <div class="side" class:intro={view !== 'loading'}>
+        <div class="side">
             {#if view === 'loading'}
                 <h1>{device ? deviceName(device.serial) : 'Device'}</h1>
             {:else if view === 'cannot'}
                 <h1>This browser cannot connect to the device</h1>
-                <p>The cable connection works in Chrome and in Edge. Your routes and rides are stored in this browser, and another browser does not have them.</p>
-                <div class="aside"><strong>What works here</strong>Plan routes, keep rides, and export GPX and FIT files. Only the cable connection is missing.</div>
+                <p class="lead">The cable connection works in Chrome and in Edge. Your routes and tracks are stored in this browser, and another browser does not have them.</p>
+                <div class="aside"><b>What works here</b><p>Plan routes, keep tracks, and export GPX and FIT files. Only the cable connection is missing.</p></div>
             {:else}
                 <h1>Connect your OpenBikeComputer</h1>
-                <p>{!other ? 'Connect it with the USB cable. Then press the button, and choose the device in the window of the browser.'
+                <p class="lead">{!other ? 'Connect it with the USB cable. Then press the button, and choose the device in the window of the browser.'
                     : other.formatted ? `${other.name} is on the cable.` : `${other.name} is on the cable. Its memory card needs a format.`}</p>
                 {@render connectButton('Connect a device')}
                 {#if error || formatProblem}<p class="problem" role="alert">{error ?? formatProblem}</p>{/if}
                 <div class="aside">
-                    <strong>You have no OpenBikeComputer?</strong>
-                    All of this product works without one. Take a route to another device as a GPX or FIT file from its page.
-                    <a href={siteBase}>What the OpenBikeComputer is</a>
+                    <b>You have no OpenBikeComputer?</b>
+                    <p>All of this product works without one. Take a route to another device as a GPX or FIT file from its page.</p>
+                    <a href={siteBase}>What the OpenBikeComputer is<Icon name="arrow" size={16} /></a>
                 </div>
             {/if}
         </div>
@@ -369,10 +370,10 @@
 {#if erasing}
     <Window title={`Format the memory card of ${deviceName(erasing.serial)}?`} onClose={() => erasing = null}>
         {#snippet children(close)}
-            <p>The format erases the map, the routes and the rides on the memory card. The device then starts again.</p>
+            <p>The format erases the map, the routes and the tracks on the memory card. The device then starts again.</p>
             <div class="window-buttons">
-                <button type="button" class="button" onclick={close}>Cancel</button>
-                <button type="button" class="button danger" onclick={() => void format()} disabled={busy}>Format</button>
+                <button type="button" class="obc-key obc-quiet" onclick={close}>Cancel</button>
+                <button type="button" class="obc-key obc-danger" onclick={() => void format()} disabled={busy}>Format</button>
             </div>
         {/snippet}
     </Window>
@@ -383,8 +384,8 @@
         {#snippet children(close)}
             <p>This browser saves data. The map is a download of {formatBytes(held.next!.bytes)}.</p>
             <div class="window-buttons">
-                <button type="button" class="button" onclick={close}>Not now</button>
-                <button type="button" class="button primary" onclick={() => { close(); deviceSync.sendMap(); }}>Download and send</button>
+                <button type="button" class="obc-key obc-quiet" onclick={close}>Not now</button>
+                <button type="button" class="obc-key obc-amber" onclick={() => { close(); deviceSync.sendMap(); }}>Download and send</button>
             </div>
         {/snippet}
     </Window>
@@ -400,18 +401,34 @@
         justify-content: center;
         padding: clamp(24px, 10vh, 96px) 24px 32px;
     }
+    /* Before a first connection a small device and the text stand side by side in a band under the bar. */
+    main.intro {
+        grid-template-columns: auto 400px;
+        gap: 90px;
+        align-items: center;
+        min-height: 500px;
+        padding-block: 0;
+    }
     /* The rim and the buttons of the drawing lie outside its box. */
     .stage {
         padding: 6px 19px 0;
+    }
+    .intro .stage {
+        --device-h: 290px;
     }
     .side {
         display: flex;
         flex-direction: column;
         gap: 14px;
     }
+    .intro .side {
+        align-items: start;
+        gap: 0;
+    }
     h1 {
         margin: 0;
-        font: 700 26px/1.2 var(--sans);
+        font: 800 28px/1.45 var(--sans);
+        letter-spacing: -.01em;
     }
     p {
         margin: 0;
@@ -419,32 +436,41 @@
     a {
         color: var(--ink);
     }
-    .button {
-        min-height: 34px;
-        padding: 5px 14px;
-        border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
-        color: var(--ink);
-        white-space: nowrap;
-    }
-    .button:hover:not(:disabled) {
-        background: var(--parchment-2);
-    }
-    .primary, .primary:hover:not(:disabled) {
-        border-color: var(--rust);
-        background: var(--rust);
-        color: var(--cream);
-    }
-    .button:disabled {
-        opacity: .6;
-    }
-    .danger {
-        border-color: var(--coral);
-        color: var(--coral);
-    }
     .problem {
         color: var(--coral);
+    }
+
+    .lead {
+        margin-top: 8px;
+        color: var(--ink-soft);
+    }
+    .intro .obc-key {
+        margin-top: 16px;
+    }
+    .intro .problem {
+        margin-top: 12px;
+    }
+    .aside {
+        display: flex;
+        flex-direction: column;
+        align-items: start;
+        align-self: stretch;
+        margin-top: 24px;
+        padding-top: 16px;
+        border-top: 1px solid var(--line);
+    }
+    .aside p {
+        margin-top: 2px;
+        color: var(--ink-soft);
+        font-size: 14px;
+    }
+    .aside a {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 6px;
+        font-weight: 700;
+        text-underline-offset: 3px;
     }
 
     header {
@@ -493,7 +519,7 @@
         color: var(--ink-soft);
     }
     .second, .hint {
-        font-size: 13.5px;
+        font-size: 13px;
     }
     .second {
         margin-top: 4px;
@@ -508,18 +534,14 @@
         padding: 14px 0 16px;
         border-top: 1px solid var(--line);
     }
-    /* A button is as high as the two lines beside it, so it does not make its row higher. */
-    .row .button {
+    /* A key is as high as the two lines beside it, so it does not make its row higher. */
+    .row .obc-key {
         margin: -3px 0;
     }
     .syncing {
         display: flex;
         align-items: center;
         gap: 6px;
-    }
-    .turning {
-        display: inline-grid;
-        animation: turn 1.2s linear infinite;
     }
     /* "Send the map" and "Stop" have one width, and the bar stands where the link of the row is: the row and the
        rows under it do not move when a send starts. */
@@ -531,18 +553,12 @@
         margin: 12px 0 7px;
         overflow: hidden;
         border-radius: 2px;
-        background: var(--parchment-2);
+        background: var(--tan-2);
     }
     .progress span {
         display: block;
         height: 100%;
         background: var(--water);
-    }
-    @keyframes turn {
-        to { transform: rotate(360deg); }
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .turning { animation: none; }
     }
     /* The used parts only: the cable reports no card size. A small part keeps a few pixels. */
     .bar {
@@ -576,43 +592,24 @@
         border-radius: 2px;
     }
 
-    /* Before a first connection the text stands beside the middle of the device. */
-    .intro {
-        align-self: center;
-        align-items: start;
-        max-width: 440px;
-    }
-    .intro p {
-        color: var(--ink-soft);
-    }
-    .aside {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        align-self: stretch;
-        margin-top: 14px;
-        padding-top: 16px;
-        border-top: 1px solid var(--line);
-        color: var(--ink-soft);
-        font-size: 13.5px;
-    }
-    .aside strong {
-        color: var(--ink);
-    }
     @media (max-width: 900px) {
-        main {
+        main, main.intro {
             grid-template-columns: minmax(0, 1fr);
             gap: 20px;
+            min-height: 0;
             padding: 16px 16px 24px;
         }
-        /* The name and the button come first, then the device, smaller, then the rows. */
+        /* The name and the key come first, then the device, smaller, then the rows. */
         .known { display: contents; }
         .known header, .known .note { order: -1; }
         .stage {
             --device-h: 300px;
             justify-self: center;
         }
-        .intro { justify-self: center; }
+        .intro .side {
+            justify-self: center;
+            max-width: 400px;
+        }
         .row { grid-template-columns: minmax(0, 1fr) auto; }
         .label { grid-column: 1 / -1; }
     }

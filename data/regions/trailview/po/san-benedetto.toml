@@ -1,0 +1,6 @@
+name = "TrailView po: San Benedetto Po"
+kind = "box"
+# west, south, east, north
+box = [10.75, 44.96, 11.0, 45.18]
+countries = ["IT"]
+time_zone = "Europe/Rome"

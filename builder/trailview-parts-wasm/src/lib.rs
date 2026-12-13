@@ -40,8 +40,13 @@ struct Input {
 }
 
 fn numbers<const N: usize>(v: &Value, what: &str) -> Result<[f64; N], String> {
-    let list: Option<Vec<f64>> = v.as_array().map(|a| a.iter().filter_map(Value::as_f64).collect());
-    list.and_then(|l| l.try_into().ok()).ok_or(format!("{what}: not {N} numbers"))
+    let invalid = || format!("{what}: not {N} numbers");
+    let list = v.as_array().filter(|a| a.len() == N).ok_or_else(invalid)?;
+    let mut result = [0.0; N];
+    for (number, value) in result.iter_mut().zip(list) {
+        *number = value.as_f64().ok_or_else(invalid)?;
+    }
+    Ok(result)
 }
 
 fn tags(v: &Value) -> Result<Tags, String> {
@@ -55,8 +60,9 @@ fn tags(v: &Value) -> Result<Tags, String> {
 fn input(text: &str) -> Result<Input, String> {
     let rules = Rules::embedded();
     let v: Value = serde_json::from_str(text).map_err(|e| format!("input: {e}"))?;
-    let list = |name: &str| v[name].as_array().cloned().unwrap_or_default();
-    let ends = (list("ends").iter())
+    let list = |name: &str| v[name].as_array().map(Vec::as_slice).unwrap_or_default();
+    let ends = list("ends")
+        .iter()
         .map(|e| {
             End::from_tags(
                 numbers(&e["at"], "at")?,
@@ -66,7 +72,8 @@ fn input(text: &str) -> Result<Input, String> {
             )
         })
         .collect::<Result<_, String>>()?;
-    let chords = (list("chords").iter())
+    let chords = list("chords")
+        .iter()
         .map(|c| {
             let mut chord =
                 Chord::from_tags(numbers(&c["a"], "a")?, numbers(&c["b"], "b")?, &tags(&c["tags"])?, rules)?;
@@ -110,14 +117,26 @@ pub fn volumes(input_json: &str) -> Result<Vec<f64>, Error> {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn near_volumes(square: &[f64], volumes: &[f64]) -> Result<Vec<f64>, Error> {
     let square = square.try_into().map_err(|_| error("square: not 4 numbers".into()))?;
-    let n = (volumes.first().map(|&n| n as usize).filter(|&n| n < volumes.len()))
-        .ok_or_else(|| error("volumes: not as `volumes` gives them".into()))?;
+    let n = (volumes
+        .first()
+        .filter(|n| **n >= 0.0 && n.fract() == 0.0)
+        .map(|&n| n as usize)
+        .filter(|&n| n < volumes.len()))
+    .ok_or_else(|| error("volumes: not as `volumes` gives them".into()))?;
     let (boxes, floors) = volumes[1..].split_at(n);
+    if !boxes.len().is_multiple_of(obc_trailview_parts::BOX) || !floors.len().is_multiple_of(obc_trailview_parts::FLOOR)
+    {
+        return Err(error("volumes: incomplete box or floor segment".into()));
+    }
     Ok(packed(obc_trailview_parts::near_volumes(square, boxes, floors, Rules::embedded())))
 }
 
 fn packed(v: Volumes) -> Vec<f64> {
-    [vec![v.boxes.len() as f64], v.boxes, v.floors].concat()
+    let mut out = Vec::with_capacity(1 + v.boxes.len() + v.floors.len());
+    out.push(v.boxes.len() as f64);
+    out.extend(v.boxes);
+    out.extend(v.floors);
+    out
 }
 
 /// The rings of the built ends of the input: their count, then per ring its count of points and their x, y.

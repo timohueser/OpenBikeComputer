@@ -11,14 +11,14 @@ import { EXAMPLE_ROOT, exampleCatalog, fixtureIndices } from "./testdata";
 const id = "18/1204/1052";
 const far = "18/1304/1152";
 const rootUrl = "https://maps.example.org/maps/catalog.json";
-const pin = { bytes: 3, sha256: "a".repeat(64), url: `/maps/objects/${"a".repeat(64)}` };
+const pin = { bytes: 3, sha256: "a".repeat(64) };
 const document = () => ({ schema_version: exampleCatalog.schema_version, cells: [{ id, landmarks: pin }, { id: far, peaks: pin }] });
 
 async function digest(body: string) {
     const bytes = new TextEncoder().encode(body);
     const hash = await crypto.subtle.digest("SHA-256", bytes);
     const sha256 = [...new Uint8Array(hash)].map((v) => v.toString(16).padStart(2, "0")).join("");
-    return { bytes: bytes.length, sha256, url: `/maps/objects/${sha256}` };
+    return { bytes: bytes.length, sha256 };
 }
 
 function selection(catalog = exampleCatalog) {
@@ -44,6 +44,7 @@ describe("detached article catalog", () => {
         const verified = await digest(body);
         const delivered: string[] = [];
         await downloadCells({ ...plan, items: [{ band: null, article: "landmarks", cell: { id, ...verified } }], totalBytes: 3 }, {
+            object: (sha256) => `https://maps.example.org/objects/${sha256}`,
             fetchImpl: async () => new Response(body),
             onCell: (item, bytes) => { delivered.push(`${item.article}:${new TextDecoder().decode(bytes)}`); },
         });
@@ -55,7 +56,6 @@ describe("detached article catalog", () => {
         ["wrong grid", (doc: ReturnType<typeof document>) => { doc.cells[0].id = "19/0602/0526"; }],
         ["noncanonical id", (doc: ReturnType<typeof document>) => { doc.cells[0].id = "18/01204/1052"; }],
         ["missing collections", (doc: ReturnType<typeof document>) => { delete (doc.cells[0] as { landmarks?: unknown }).landmarks; }],
-        ["wrong URL digest", (doc: ReturnType<typeof document>) => { doc.cells[0].landmarks = { ...pin, url: `/maps/objects/${"b".repeat(64)}` }; }],
     ])("rejects %s", (_name, edit) => {
         const doc = document();
         edit(doc);

@@ -2,6 +2,9 @@
     import { onDestroy, untrack } from 'svelte';
     import Window from '../../lib/ui/Window.svelte';
     import Lanes from '../../lib/ui/Lanes.svelte';
+    import { arrive, speed, still } from '../../lib/ui/motion';
+    import Figures from '../../lib/ui/Figures.svelte';
+    import type { Figure } from '../../lib/ui/figure';
     import Plot from './Plot.svelte';
     import { distanceTicks, fitTicks } from './ticks';
     import ZoneTimes from './ZoneTimes.svelte';
@@ -18,7 +21,7 @@
      * numbers and the zone times are of the view. "Whole ride" beside the title, Escape or a double click shows the
      * whole line again. The window opens on a selected part; in a longer view the part shows as in the rows, and a
      * click on it makes it the view. */
-    let { title, color, format, xs, lengthM, values, of, unit = '', missing = '', grades = false, part, start, onClose }: {
+    let { title, color, format, xs, lengthM, values, of, unit = '', missing = '', grades = false, part, start, noun, onClose }: {
         title: string;
         color: string;
         format: (value: number) => string;
@@ -29,7 +32,7 @@
         values: (number | undefined)[];
         /** The zones of the line, its sensor for the time in each zone and the numbers under the line: of a stretch of
          * the axis, which can be `part`, else of the whole ride. */
-        of: (stretch: [number, number] | null) => { zones?: Zone[]; times?: Channel; numbers: { label: string; value: string }[] };
+        of: (stretch: [number, number] | null) => { zones?: Zone[]; times?: Channel; numbers: Figure[] };
         /** The unit of the zones, and the limit that they need (`ZoneTimes`). */
         unit?: string;
         missing?: string;
@@ -39,16 +42,18 @@
         part: [number, number] | null;
         /** The name of the start of the axis. */
         start: string;
+        /** The word of the activity for one recording, "ride" or "hike". */
+        noun: string;
         onClose: () => void;
     } = $props();
 
     /** The line is PLOT_PX high, and LOW_PLOT_PX in a window up to NARROW_PX wide. */
     const PLOT_PX = 280, LOW_PLOT_PX = 200, NARROW_PX = 760;
     /** The view is never shorter than MIN_M. A drag shorter than DRAG_PX is no stretch. The view moves to a new stretch
-     * in ZOOM_MS, so that the eye sees where the stretch was; the numbers follow NUMBERS_MS after its last move. A pinch
+     * in the time of an unfold, so that the eye sees where the stretch was; the numbers follow NUMBERS_MS after its last move. A pinch
      * changes the length of the view by PINCH for each pixel. The scale of a view is never less than LEAST_RANGE of the
      * scale of the whole line, so a flat stretch stays flat. */
-    const MIN_M = 200, DRAG_PX = 12, ZOOM_MS = 220, NUMBERS_MS = 150, PINCH = .01, LEAST_RANGE = .25;
+    const MIN_M = 200, DRAG_PX = 12, NUMBERS_MS = 150, PINCH = .01, LEAST_RANGE = .25;
     type Stretch = [number, number];
     const WHOLE: Stretch = [0, 1];
     let width = $state(0), innerWidth = $state(1280), pointer = $state<number>(), frame = $state<HTMLElement>();
@@ -74,7 +79,7 @@
         { at: 1, label: view[1] < 1 ? formatAlong(view[1] * lengthM) : formatDistance(lengthM) },
         ...distanceTicks(view[0] * lengthM, view[1] * lengthM, width, zoomed),
     ], width));
-    /** The pale layers: the stretch of a drag, else the selected part where the view shows more than the part. */
+    /** The part on the line: the stretch of a drag, else the selected part where the view shows more than the part. */
     const band = $derived.by((): Stretch | null => {
         if (drag) return drag;
         if (!part) return null;
@@ -105,9 +110,9 @@
         cancelAnimationFrame(moving);
         aim = to;
         const from = view, began = performance.now();
-        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return void (view = to);
+        if (still()) return void (view = to);
         const step = (now: number) => {
-            const t = Math.min(1, (now - began) / ZOOM_MS), eased = 1 - (1 - t) ** 3;
+            const t = Math.min(1, (now - began) / speed.unfold), eased = arrive(t);
             view = t === 1 ? to : [from[0] + (to[0] - from[0]) * eased, from[1] + (to[1] - from[1]) * eased];
             if (t < 1) moving = requestAnimationFrame(step);
         };
@@ -178,8 +183,8 @@
 
 {#snippet beside()}
     {#if zoomed}
-        <button type="button" class="whole" onclick={showWhole}>
-            <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M1.5 3v8M12.5 3v8M4 7h6M6 5 4 7l2 2M8 5l2 2-2 2" /></svg>Whole ride
+        <button type="button" class="obc-key obc-small whole" onclick={showWhole}>
+            <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M1.5 3v8M12.5 3v8M4 7h6M6 5 4 7l2 2M8 5l2 2-2 2" /></svg>Whole {noun}
         </button>
     {/if}
 {/snippet}
@@ -194,14 +199,12 @@
             {#if shown.times?.zones}
                 <section>
                     <h3>Time in each zone</h3>
-                    <ZoneTimes channel={shown.times} {unit} {missing} list />
+                    <ZoneTimes channel={shown.times} {unit} {missing} />
                 </section>
             {/if}
         </div>
         <div class="foot">
-            <dl>
-                {#each shown.numbers as number (number.label)}<div><dt>{number.label}</dt><dd>{number.value}</dd></div>{/each}
-            </dl>
+            <Figures figures={shown.numbers} />
             {#if stretchText}<p>{stretchText}</p>{/if}
         </div>
         <!-- The link opens the Settings, which are a window too: this window closes first. -->
@@ -213,23 +216,7 @@
 </Window>
 
 <style>
-    /* The way back is a button of the pages, at the size of the title row. It comes in from the title, so the eye
-       finds it at the end of a drag. */
-    .whole {
-        display: inline-flex;
-        gap: 6px;
-        align-items: center;
-        padding: 4px 10px;
-        border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
-        color: var(--ink);
-        font: 13px/16px var(--sans);
-        white-space: nowrap;
-    }
-    .whole:hover {
-        background: var(--parchment-2);
-    }
+    /* The way back comes in from the title, so the eye finds it at the end of a drag. */
     .whole svg {
         width: 14px;
         height: 14px;
@@ -241,7 +228,7 @@
     }
     @media (prefers-reduced-motion: no-preference) {
         .whole {
-            animation: arrive 200ms cubic-bezier(.2, .8, .2, 1);
+            animation: arrive var(--rise) var(--arrive);
         }
     }
     @keyframes arrive {
@@ -277,20 +264,6 @@
         gap: 6px 40px;
         align-items: flex-end;
         margin-top: 18px;
-    }
-    dl {
-        display: flex;
-        gap: 40px;
-        margin: 0;
-    }
-    dt {
-        color: var(--ink-soft);
-        font: 13px/1.3 var(--sans);
-    }
-    dd {
-        margin: 1px 0 0;
-        font: 600 21px/1.2 var(--sans);
-        font-variant-numeric: tabular-nums;
     }
     .foot p {
         margin: 0 0 3px;

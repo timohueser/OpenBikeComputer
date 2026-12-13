@@ -1,6 +1,7 @@
 """The tool preparation and offline source boundary of the basemap step."""
 
 import io
+import os
 from pathlib import Path
 import tarfile
 import tempfile
@@ -64,22 +65,40 @@ class BasemapTest(unittest.TestCase):
             snapshots["protomaps-basemaps"] = {"basemap.jar": str(jar)}
             request = {"output": str(output), "snapshots": snapshots,
                        "layers": {"planner/osm/bounds": {"osm.pbf": str(osm)}},
-                       "options": {"bounds": [7, 47, 8, 48], "attribution": "credits"}}
+                       "options": {"areas": [[7, 47, 7.5, 47.25], [-105.3, 39.9, -105.2, 40.0]],
+                                   "attribution": "credits"}}
 
             def bake(argv, *, cwd, check):
+                self.assertIn("-Xmx4096m", argv, "at least 4 GiB")
+                self.assertIn("--storage=mmap", argv)
                 self.assertIn("--download=false", argv)
                 self.assertNotIn("--download", argv)
                 self.assertIn(f"--osm-path={osm}", argv)
-                self.assertIn("--bounds=7,47,8,48", argv)
+                # Planetiler ignores the polygon beside --bounds.
+                self.assertFalse(any(arg.startswith("--bounds") for arg in argv))
+                self.assertIn(f"--polygon={cwd / 'reach.poly'}", argv)
+                self.assertEqual((cwd / "reach.poly").read_text(),
+                                 "reach\n"
+                                 "1\n 7 47\n 7.5 47\n 7.5 47.25\n 7 47.25\n 7 47\nEND\n"
+                                 "2\n -105.3 39.9\n -105.2 39.9\n -105.2 40.0\n -105.3 40.0\n -105.3 39.9\nEND\n"
+                                 "END\n")
                 self.assertIn("--attribution=credits", argv)
                 self.assertTrue(check)
                 for source, name in basemap.SOURCES.items():
                     self.assertEqual((cwd / "data/sources" / name).resolve(), (root / source).resolve())
                 (output / "basemap.pmtiles").write_bytes(b"PMTiles")
 
-            with patch.object(basemap.subprocess, "run", side_effect=bake):
+            with patch.object(basemap.subprocess, "run", side_effect=bake), \
+                    patch.dict(basemap.os.environ, {"OBC_DATA_MEMORY_BYTES": str(10 << 30)}):
                 basemap.step(request)
             self.assertEqual((output / "basemap.pmtiles").read_bytes(), b"PMTiles")
+            os.truncate(osm, 12 << 30)
+            with patch.dict(basemap.os.environ, {"OBC_DATA_MEMORY_BYTES": str(10 << 30)}):
+                self.assertEqual(basemap.heap_mib(osm), 6144, "half of the extract")
+            with patch.dict(basemap.os.environ, {"OBC_DATA_MEMORY_BYTES": str(5 << 30)}):
+                self.assertEqual(basemap.heap_mib(osm), 5120, "no more than the memory that the step gets")
+            with patch.dict(basemap.os.environ, {"OBC_DATA_MEMORY_BYTES": str(1 << 30)}):
+                self.assertEqual(basemap.heap_mib(osm), 4096, "at least 4 GiB, even past that memory")
             for source in basemap.SOURCES:
                 with self.subTest(source=source):
                     path = root / source

@@ -19,6 +19,9 @@
     let shown = $state(false), failure = $state(''), credits = $state<string[]>([]);
     const items = $derived([...routes?.map(route => routeItem(route)) ?? [], ...rides?.map(rideItem) ?? []].sort((a, b) => b.at - a.at));
 
+    const start = $derived(text?.kind === 'start');
+    const empty = $derived(start && !items.length);
+
     async function load() {
         try {
             const [nextRoutes, nextRides, active] = await Promise.all([library.routes(), library.rides(), library.state('active')]);
@@ -42,14 +45,20 @@
 </script>
 
 <div class="home">
-    <section class="hero" class:shown aria-label="Home">
+    <section class="hero" class:shown class:start class:empty aria-label="Home">
         <View {now} cards={credits} bind:shown />
+        {#if start}
+            <header>
+                <h1>{empty ? 'Where to?' : 'Where next?'}</h1>
+                {#if empty}<p>Plan a day out or a longer trip by bike or on foot.</p>{/if}
+            </header>
+        {/if}
         <div class="search"><Search {items} /></div>
-        {#if text}<Personal {library} {text} />{/if}
+        {#if text}<Personal {library} {text} {empty} />{/if}
     </section>
     {#if failure}
         <p class="failure" role="alert">{failure}</p>
-    {:else if routes && rides}
+    {:else if routes && rides && items.length}
         <Drawer {library} {routes} {rides} bind:credits />
     {/if}
 </div>
@@ -60,45 +69,106 @@
         flex-direction: column;
         height: 100%;
     }
-    /* The image fills a box that the layout sizes, so nothing moves while it loads. */
+    /* Reserve the view even while its image loads. */
     .hero {
         position: relative;
         display: flex;
-        flex: 1;
+        flex: 1 0 auto;
         flex-direction: column;
-        gap: 40px;
+        justify-content: space-between;
+        gap: 32px;
         min-height: 360px;
-        padding: 32px 40px;
+        padding: 28px 40px 58px;
         background: var(--parchment-2);
         color: var(--ink);
+        /* The edge of a field or a card on the view, which does not follow the look. */
+        --view-edge: rgb(28 27 20 / 0.5);
+        --box-width: 340px;
+        --caption-bottom: 26px;
     }
+    /* The view is a photograph, the same in both looks, and so are the colours on it. */
     .hero.shown {
-        background: #3a4640;
-        color: #fff;
+        background: rgb(58 70 64);
+        color: rgb(255 255 255);
         text-shadow: 0 1px 2px rgb(0 0 0 / 0.45);
+    }
+    .shown :global(.obc-figs > .obc-fig) {
+        border-color: rgb(255 255 255 / 0.4);
+    }
+    .shown :global(.obc-fig > span) {
+        color: inherit;
+    }
+    .shown .search :global(.obc-field:not(:focus-within)) {
+        border-color: var(--view-edge);
     }
     .hero > :global(.personal) {
         position: relative;
     }
-    /* The search and the text are one column, at one left edge. */
+    .hero.start {
+        justify-content: center;
+        gap: 16px;
+    }
+    .hero.empty {
+        padding-left: clamp(40px, 7vw, 128px);
+        padding-bottom: max(80px, 12vh);
+    }
+    header {
+        position: relative;
+    }
+    h1 {
+        margin: 0;
+        font: 800 clamp(44px, 6vw, 80px)/1.04 var(--sans);
+        letter-spacing: -0.03em;
+    }
+    header p {
+        margin: 8px 0 6px;
+        font-size: 20px;
+        text-wrap: balance;
+    }
     .search {
         position: relative;
         z-index: 2;
         width: min(520px, 100%);
     }
+    .start .search, .start > :global(.personal) {
+        width: min(440px, 100%);
+    }
+    .shown :global(.personal a:focus-visible), .shown :global(.personal button:focus-visible) {
+        outline-color: rgb(255 255 255);
+    }
     .failure {
         margin: 16px 20px;
         color: var(--coral);
+    }
+    /* The text keeps clear of the box of the view at the bottom right. */
+    @media (min-width: 761px) {
+        .start .search, .start header, .hero > :global(.personal) {
+            max-width: min(640px, 100% - var(--box-width) - 32px);
+        }
     }
     @media (max-width: 760px) {
         .home {
             height: auto;
         }
         .hero {
+            justify-content: flex-start;
             min-height: 78vh;
-            /* The place of the view's box is kept free, so nothing moves when the view arrives. */
-            padding: 16px 16px 136px;
+            /* Reserve the caption and the drawer tabs before the landscape loads. */
+            padding: 16px 16px 200px;
             gap: 24px;
+            --caption-bottom: 42px;
+        }
+        .hero.start {
+            justify-content: flex-start;
+            padding-top: 36px;
+        }
+        .hero.empty {
+            min-height: calc(100svh - var(--head-h) - 48px);
+            padding: 8svh 16px 160px;
+            --caption-bottom: 16px;
+        }
+        header p {
+            font-size: 18px;
         }
     }
 </style>

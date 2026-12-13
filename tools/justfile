@@ -283,15 +283,15 @@ inspect *args:
 
 # Data targets and the store: a bare `obc data` shows what each target serves and what to run
 # next. `obc data update TARGET` bakes what is stale and switches the target to the new release;
-# `--region`, `--box`, `--add`, `--remove` and `--refresh` change its settings, and `--only LAYER`
-# bakes a layer again. `obc data sources` lists every source with licence, how this machine holds
-# it and its state per target, and with `--layer` or `--region` what a layer or a region bake
-# reads and still needs; `obc data areas` lists regions and Geofabrik areas;
+# `--region`, `--box`, `--add` and `--remove` change its settings, `--source SOURCE@VERSION` names
+# a version, and `--only LAYER` bakes a layer again. `obc data sources --region ID` lists what a bake of the area reads of each
+# source and whether it is on disk, missing or running, and `obc data get SOURCE… --region ID`
+# fetches and prepares what it lacks; `obc data areas` lists regions and Geofabrik areas;
 # `obc data fetch` puts a source version in the store; `obc data clean` cleans the store.
 # `obc data serve` serves `local` to the apps and follows its updates. `obc data setup` shows
-# what this machine can do; `obc data ui` serves its page, and `obc data open MACHINE` opens the
-# page of another machine. Every command takes `--json`. Read commands change nothing.
-[doc("Data targets, sources and the store. Args: update TARGET [--region ID | --box W,S,E,N] [--add L] [--remove L] [--refresh SOURCE=DAYS|manual] [--only L,…] | sources | areas [QUERY] | fetch SOURCE[@VERSION] | runs [RUN] | serve [TARGET] | clean [--apply [--yes]] | setup | ui | open MACHINE [--json]")]
+# what this machine can do; `obc data ui` serves its page, and `obc data open HOST` opens the
+# page of the machine HOST. Every command takes `--json`. Read commands change nothing.
+[doc("Data targets, sources and the store. Args: update TARGET [--region ID | --box W,S,E,N] [--add L] [--remove L] [--source S@V] [--only L,…] | sources --region ID|--box W,S,E,N | get SOURCE… --region ID|--box W,S,E,N [--dry-run | --expect ID] | areas [QUERY] | fetch SOURCE[@VERSION] | runs [RUN] | serve [TARGET] | clean [--apply [--yes]] | setup | ui | open HOST [--json]")]
 [group('maps')]
 data *args:
     #!/usr/bin/env bash
@@ -316,8 +316,9 @@ data *args:
 #   obc bake clean-r2                 # dry-run removal of the complete maps bucket
 #   obc bake clean-r2 --apply         # purge that bucket before a fresh publish
 #
-# Publish reads its public URL from tools/obc.local or the environment, and the R2
-# key from ~/.config/openbikecomputer/credentials.env or the environment. The clean
+# Publish puts the root at cell-catalog/ and each pinned object at objects/<sha256> of the
+# bucket, and reads the R2 key from ~/.config/openbikecomputer/credentials.env or the
+# environment. The clean
 # command verifies the configured bucket by reading the live catalog at OBC_R2_PREFIX,
 # then deletes every object under that prefix through the
 # R2 client (`obc data r2`), which asks first and logs each object in removed.jsonl.
@@ -351,23 +352,6 @@ bake *args:
         shift
         publish_tree="$tree"
         if (( $# )) && [[ "$1" != -* ]]; then publish_tree="$1"; shift; fi
-        maps_base="${OBC_MAPS_BASE_URL:-}"
-        if [[ -z "$maps_base" && -n "${OBC_CATALOG_URL:-}" ]]; then
-          case "$OBC_CATALOG_URL" in
-            */catalog.json) maps_base="${OBC_CATALOG_URL%/catalog.json}" ;;
-            *)
-              _err "OBC_CATALOG_URL must end in /catalog.json: $OBC_CATALOG_URL"
-              exit 1 ;;
-          esac
-        fi
-        if [[ -z "$maps_base" ]]; then
-          prefix="${OBC_R2_PREFIX:-cell-catalog}"; prefix="${prefix#/}"; prefix="${prefix%/}"
-          [[ -n "$prefix" ]] || { _err "OBC_R2_PREFIX may not be empty"; exit 1; }
-          export OBC_R2_PREFIX="$prefix"
-          maps_base="https://maps.openbikecomputer.com/$prefix"
-          _say "using production catalog base: $maps_base"
-        fi
-        export OBC_MAPS_BASE_URL="$maps_base"
         _run "$bin" publish "$publish_tree" "$@" ;;
       clean-r2)
         shift

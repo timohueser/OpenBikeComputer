@@ -34,7 +34,7 @@ async function settings(page, width = 390) {
 /** Five steps in from zoom 7, where the map starts. */
 async function zoomTo12(page) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  const button = page.getByRole('button', { name: 'Zoom in' });
+  const button = page.getByRole('button', { name: 'Zoom in', exact: true });
   for (let i = 0; i < 5; i++) await button.click();
   await page.emulateMedia({ reducedMotion: null });
 }
@@ -57,7 +57,7 @@ test('the map settings show their pictures, and the legend of a data layer stand
   expect(legendBox.x >= dateBox.x && legendBox.x + legendBox.width <= dateBox.x + dateBox.width).toBe(true);
 });
 
-test('the legends of the signed routes, the roads, the slope angle and the snow layer stand over the date bar, clear of the map controls and of the scale bar', async ({ page }) => {
+test('the route legend sits by the scale, with the date bar and other legends above', async ({ page }) => {
   const { popup, requested } = await settings(page);
   await popup.getByRole('button', { name: 'Slope angle', exact: true }).click();
   await popup.getByRole('button', { name: 'Snow', exact: true }).click();
@@ -68,7 +68,7 @@ test('the legends of the signed routes, the roads, the slope angle and the snow 
   // The slope angle draws from zoom 12; the map starts at zoom 7.
   await expect(slope).toHaveText(/Slope angle · zoom in/);
   await expect(slope.getByRole('list', { name: 'Slope angle colours' }).getByRole('listitem')).toHaveCount(4);
-  await zoomTo12(page);
+  await slope.getByRole('button', { name: 'Zoom in to show Slope angle' }).click();
   await expect(slope).not.toHaveText(/zoom in/);
   await expect(snow).toBeVisible();
 
@@ -82,11 +82,54 @@ test('the legends of the signed routes, the roads, the slope angle and the snow 
   await expect(roads.getByRole('list', { name: 'Steepness colours' }).getByRole('listitem')).toHaveCount(7);
   await expect.poll(ways).toBeGreaterThan(1);
 
-  const stack = [routes, roads, slope, snow, page.getByRole('group', { name: 'Layer date' })];
+  const stack = [roads, slope, snow, page.getByRole('group', { name: 'Layer date' }), routes];
   const [map, controls, scale, ...boxes] = await Promise.all([page.locator('.map-area'), page.getByLabel('Map controls'), page.locator('.maplibregl-ctrl-scale'), ...stack].map(part => part.boundingBox()));
   for (const box of boxes) expect(inside(box, map) && !overlap(box, controls) && !overlap(box, scale)).toBe(true);
-  // From the top: the signed routes, the roads, the slope angle, the conditions layer, its date bar.
+  const network = boxes.at(-1);
+  expect(network.x).toBeGreaterThan(scale.x + scale.width);
+  expect(network.y + network.height).toBeGreaterThan(scale.y);
   expect(boxes.slice(1).every((box, i) => boxes[i].y + boxes[i].height <= box.y)).toBe(true);
+});
+
+test('a short map fits the route above the layer date and finishes zooming to a stop before placing its popup', async ({ page }) => {
+  const { popup } = await settings(page, 1024);
+  const press = name => page.getByRole('button', { name, exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1024, height: 720 });
+  const map = page.locator('.map-area');
+  await map.click({ position: { x: 180, y: 180 } });
+  await press('Start here');
+  await map.click({ position: { x: 420, y: 300 } });
+  await press('Finish here');
+  await expect(page.locator('.elevation')).toBeVisible();
+  await press('Map settings');
+  for (const name of ['Weather', 'Steepness', 'Slope angle']) await popup.getByRole('button', { name, exact: true }).click();
+  await page.keyboard.press('Escape');
+  await press('Map legend');
+  await expect(page.getByRole('status').filter({ hasText: 'Steepness' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await press('Zoom in');
+  await press('Show whole route');
+  const pins = page.locator('.planner-map-pin');
+  const date = page.getByRole('group', { name: 'Layer date' });
+  await expect.poll(async () => {
+    const box = await map.boundingBox(), bar = await date.boundingBox();
+    const points = await pins.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+    return points.length === 2 && points.every(pin => inside(pin, box) && pin.bottom < bar.y);
+  }).toBe(true);
+
+  await press('Hide route');
+  await page.locator('.route button.stop').first().click();
+  const details = page.getByRole('dialog', { name: 'Map details' });
+  await expect(details).toBeVisible();
+  // The slope layer only turns on at zoom 12, the target of the flight.
+  const slope = page.getByRole('status', { includeHidden: true }).filter({ hasText: 'Slope angle' });
+  await expect(slope).toHaveCount(1);
+  await expect(slope).not.toHaveText(/zoom in/);
+  await expect.poll(async () => {
+    const box = await details.boundingBox();
+    return inside(box, await map.boundingBox()) && !overlap(box, await date.boundingBox());
+  }).toBe(true);
 });
 
 // The map fits a route clear of the pills, so a pill whose height follows the zoom would move the zoom across 12 again.

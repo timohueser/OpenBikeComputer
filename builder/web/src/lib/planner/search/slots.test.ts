@@ -58,7 +58,7 @@ describe('the slots of the planner search', () => {
         const slots = { find: { kind: 'water' }, where: { day: 1, part: 'start' } };
         expect(requestOf(slots, plan)?.where).toEqual({ along: { ref: 'km', from: { value: 0, unit: 'km' }, to: { value: 10, unit: 'km' } } });
         expect(requestOf(slots, { km: [], days: [] })?.where).toEqual({ day: 1, part: 'start' });
-        expect(slotWords({ where: NEAREST }).where).toEqual(['Nearest to me']);
+        expect(slotWords({ where: NEAREST }).where).toEqual(['Ahead of me']);
     });
 
     it('keeps a stretch within the route, and sends its ends out to a tenth of a km', () => {

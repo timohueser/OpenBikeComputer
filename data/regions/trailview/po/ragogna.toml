@@ -1,0 +1,6 @@
+name = "TrailView po: Ragogna"
+kind = "box"
+# west, south, east, north
+box = [12.68, 45.98, 13.24, 46.38]
+countries = ["IT"]
+time_zone = "Europe/Rome"

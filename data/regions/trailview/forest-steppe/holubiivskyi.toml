@@ -1,0 +1,6 @@
+name = "TrailView forest-steppe: Holubiivskyi"
+kind = "box"
+# west, south, east, north
+box = [28.84, 49.47, 29.48, 49.91]
+countries = ["UA"]
+time_zone = "Europe/Kyiv"

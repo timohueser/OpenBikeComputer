@@ -94,6 +94,9 @@ const CLEAR: f32 = 0.8;
 const EYE_TRUNK_M: f32 = 3.0;
 // A far tree fades out over this share of its own distance, drawn on a share of its pixels.
 const FADE: f32 = 0.1;
+// The rise per metre, about 37°, past which no tree stands on ground of a rocky material: such ground
+// turns bare between 36° and 40° (`bare_rock` in look.wgsl).
+const ROCK_BARE_RISE: f32 = 0.766;
 // A tree takes its species by the region of a ground page of REGION_LEVEL, the region layer's own zoom
 // (specs/trailview-tiles.md), or finer, where each page holds the same regions, and by the terrain of BAND_LEVEL (emit.wgsl), so it keeps its species
 // at every distance.
@@ -294,11 +297,12 @@ fn tree(cell: vec2i, r: u32, ground_near: f32, slope: f32) {
         return;
     }
     let whole = held.t.whole + vec2i(held.t.part >= vec2f(0.5));
-    let found = textureLoad(cells, in_page(held.page, whole & vec2i(255)), page_layer(held.page), 0);
+    let found = cell_codes(in_page(held.page, whole & vec2i(255)), page_layer(held.page));
     let region = found.b;
     if (region >= data.choices[0] || (holds(forest.planted, found.r) && held.level == look.codes.x)) {
         return;
     }
+    let rocky = rule(region, slot_kinds() + i32(found.r)).z > 0.5;
     // The drawn ground costs the most of a tree: it comes last, for the trees that stand.
     let coarse = units_height(at, BAND_LEVEL);
     var stood = vec2f(NONE, 0.0);
@@ -311,7 +315,7 @@ fn tree(cell: vec2i, r: u32, ground_near: f32, slope: f32) {
     if (leaf == 3u) {
         leaf = select(1u, 2u, unit_float(mix_bits(h + 7u)) < 0.5);
     }
-    let model = species_of(region, band, leaf, unit_float(mix_bits(h + 11u)));
+    let model = model_slot(species_of(region, band, leaf, unit_float(mix_bits(h + 11u))));
     // A road or a path is a lane through the forest: a crown reaches over it by its radius less its clearance.
     if (model == 0xffffffffu || crown_off(s, CLEAR * models[model].spread * height)) {
         return;
@@ -319,7 +323,8 @@ fn tree(cell: vec2i, r: u32, ground_near: f32, slope: f32) {
     if (known(coarse)) {
         stood = stand_ground(s, at);
     }
-    if (!known(stood.x)) {
+    // A canopy cell is wider than a crag: no tree stands where the ground of a rocky material is bare.
+    if (!known(stood.x) || (rocky && stood.y > ROCK_BARE_RISE)) {
         return;
     }
     // Kept trees stand wider, so the forest keeps its cover as it thins. In a closed stand the crowns

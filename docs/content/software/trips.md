@@ -112,11 +112,6 @@ The planner stores a route at "Save"; the first save asks for its name. Until th
 in the browser as a draft. Before another route opens, the planner asks to save or discard
 them.
 
-### Compare routes
-
-"Compare routes…" in "More" shows two saved routes on one map, their days side by side with
-riding times, and both elevation profiles on one scale.
-
 ### Transfers
 
 A day end is a transfer when the next day starts more than 200 m from it: the rider takes a train,

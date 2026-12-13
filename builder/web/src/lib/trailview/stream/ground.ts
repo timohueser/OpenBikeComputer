@@ -19,7 +19,8 @@ const QUARTERS = ['q1', 'q2', 'q3', 'q4'] as const;
 const SNOW = 'snow';
 /** The archives that fail only the loads that read them: the colour quarters and the snow. */
 type Optional = (typeof QUARTERS)[number] | typeof SNOW;
-const OPTIONAL: Optional[] = [...QUARTERS, SNOW];
+// The first quarter gives the colour variant and zooms. The others open only for a date that uses them.
+const INITIAL: Optional[] = ['q1', SNOW];
 const nameOf = (layer: Optional) => (layer === SNOW ? SNOW : NAMES[layer]);
 /** The metadata key and the value of the format of each archive that TrailView reads. */
 const FORMATS = { ground: ['trailview_format', 3], colour: ['trailview_format', 2], snow: ['snow_format', 1] } as const;
@@ -35,7 +36,7 @@ function unread(source: Source, layer: Body['layer']): string | undefined {
     return format === value ? undefined : `TrailView reads ${layer} ${key} ${value}, not ${format}.`;
 }
 /** An open archive of a layer, which fails where TrailView does not read its format. */
-const opened = (url: string, layer: Body['layer']) => openSource(url).then(source => {
+const opened = (url: string, layer: Body['layer'], stop: AbortSignal) => openSource(url, stop).then(source => {
     const why = unread(source, layer);
     if (why) throw new Error(why);
     return source;
@@ -50,6 +51,7 @@ interface Archive { source: Source; tiles: Tiles<ArrayBuffer> }
  * workers that build the ground pages of a ground tile on a date.
  */
 export class GroundSource {
+    onAttribution?: () => void;
     requests = 0;
     bytes = 0;
     failed = 0;
@@ -57,6 +59,7 @@ export class GroundSource {
     private readonly archives: Partial<Record<Layer | Optional, Archive | null>>;
     /** The colour quarters and the snow whose archive opens. */
     private readonly opening = new Set<Optional>();
+    private readonly first = new Map<Optional, Promise<void>>();
     /** The colour quarters and the snow whose archive failed to open. The ground tiles that came without one wait too, and their waits ask for the frames. */
     private readonly failures = new Failures(() => {});
     private readonly waiting = new Map<number, { worker: Worker; resolve: (data: GroundResult) => void; reject: (error: Error) => void }>();
@@ -65,6 +68,10 @@ export class GroundSource {
     /** `caps` of the budget: the bodies kept per archive, so a new device or a page that comes back builds again without a request, and the decoded images of each worker. */
     private constructor(readonly rules: Rules, ground: Source, private readonly urls: Partial<Record<string, string>>, private readonly workers: Worker[], private readonly stop: AbortSignal, private readonly caps: Budget['caps']) {
         this.archives = { ground: { source: ground, tiles: this.kept(ground) } };
+        stop.addEventListener('abort', () => {
+            for (const wait of this.waiting.values()) wait.reject(stop.reason);
+            this.waiting.clear();
+        });
         for (const worker of this.workers) {
             worker.onmessage = ({ data }) => {
                 const wait = this.waiting.get(data.id);
@@ -92,9 +99,9 @@ export class GroundSource {
     static async open(config: PlannerConfig, caps: Budget['caps'], stop = new AbortController().signal): Promise<GroundSource | undefined> {
         const urls = config.layers as Partial<Record<string, string>>;
         if (!config.trailview_rules || !urls[NAMES.ground]) return undefined;
-        const opening = OPTIONAL.map(layer => {
+        const opening = INITIAL.map(layer => {
             const url = urls[nameOf(layer)];
-            return url ? openSource(url) : undefined;
+            return url ? openSource(url, stop) : undefined;
         });
         // The ruleset, the archives and the workers' scripts load side by side.
         const workers = Array.from({ length: WORKERS }, () => new Worker(new URL('./ground-worker.ts', import.meta.url), { type: 'module' }));
@@ -105,13 +112,14 @@ export class GroundSource {
                     if (!response.ok) throw new Error(`The TrailView rules answered ${response.status}.`);
                     return rulesOf(await response.json());
                 }),
-                opened(urls[NAMES.ground]!, 'ground'),
+                opened(urls[NAMES.ground]!, 'ground', stop),
                 Promise.all(opening.map(open => open?.catch(() => undefined))),
             ]);
+            stop.throwIfAborted();
             const ground = new GroundSource(rules, source, urls, workers, stop, caps);
             // A worker that cannot decode the ground fails it once, not every tile.
             await Promise.all(workers.map(worker => ground.post(worker)));
-            await Promise.all(OPTIONAL.map((layer, k) => ground.openLayer(layer, opening[k])));
+            await Promise.all(INITIAL.map((layer, k) => ground.openLayer(layer, opening[k])));
             return ground;
         } catch (error) {
             for (const worker of workers) worker.terminate();
@@ -161,9 +169,17 @@ export class GroundSource {
         // The first quarter gives the zooms of the colour.
         const colour = open(QUARTERS[0])?.source, zc = Math.min(z, colour?.maxZoom ?? -1);
         const coloured = colour !== undefined && zc >= colour.minZoom;
+        const quarter = async (q: number) => {
+            const layer = QUARTERS[q];
+            if (layer !== 'q1' && this.archives[layer] === undefined) {
+                if (!this.first.has(layer)) this.first.set(layer, this.openLayer(layer));
+                await this.first.get(layer);
+            }
+            return at(layer, open(layer), zc, 'colour');
+        };
         const [ground, a, b, snow] = await Promise.all([
             at('ground', this.archives.ground, z, 'ground'),
-            ...(coloured ? quarters.map(q => optional(at(QUARTERS[q], open(QUARTERS[q]), zc, 'colour'))) : [undefined, undefined]),
+            ...(coloured ? quarters.map(q => optional(quarter(q))) : [undefined, undefined]),
             optional(this.snowBody(open(SNOW), z, x, y)),
         ]);
         const job: GroundJob = { z, x, y, ground, quarters: coloured ? [a, b] : undefined, snow, date, world, regionCount: this.rules.regions.length };
@@ -174,6 +190,7 @@ export class GroundSource {
 
     /** The answer of a worker to a job, or without one to its first message: its cap and its decode probe. */
     private post(worker: Worker, job?: GroundJob, transfer: ArrayBuffer[] = []): Promise<GroundResult> {
+        this.stop.throwIfAborted();
         const id = this.next++;
         return new Promise((resolve, reject) => {
             this.waiting.set(id, { worker, resolve, reject });
@@ -201,11 +218,12 @@ export class GroundSource {
     private openLayer(layer: Optional, opening?: Promise<Source>): Promise<void> {
         const name = nameOf(layer), url = this.urls[name];
         this.opening.add(layer);
-        return (opening ?? (url ? openSource(url) : Promise.resolve(undefined))).then(source => {
+        return (opening ?? (url ? openSource(url, this.stop) : Promise.resolve(undefined))).then(source => {
             const why = source && unread(source, layer === SNOW ? 'snow' : 'colour');
             if (why) leftOut(name)(why);
             this.archives[layer] = source && !why ? { source, tiles: this.kept(source) } : null;
             this.failures.arrived(layer);
+            if (this.archives[layer] && !this.stop.aborted) this.onAttribution?.();
         }, error => {
             leftOut(name)(error);
             this.failures.failed(layer);

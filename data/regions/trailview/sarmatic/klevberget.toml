@@ -1,0 +1,6 @@
+name = "TrailView sarmatic: Kinda"
+kind = "box"
+# west, south, east, north
+box = [15.25, 57.95, 16.05, 58.4]
+countries = ["SE"]
+time_zone = "Europe/Stockholm"

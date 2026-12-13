@@ -15,7 +15,7 @@ import { BUDGETS } from '../budget';
  * per frame, and pages whose horizons alone follow them: old horizons draw until then, so a small
  * budget holds down the cost of a frame.
  */
-const ARRIVALS = 8, REFRESHES = 8, MARCHES = 2;
+export const ARRIVALS = 8, REFRESHES = 8, MARCHES = 2;
 /** HORIZON_M of ground.wgsl: how far a horizon's march reaches. */
 const HORIZON_M = 50_000;
 /** Levels that every view keeps: the ground under every other page while its own loads. */
@@ -46,7 +46,7 @@ export interface Slot {
     used: number;
     /** The date of the content, or -1 before the first upload. */
     date: number;
-    /** The region of each texel, for the look at the eye, and of each block of texels where they all hold one, else MIXED. */
+    /** A region per block or MIXED. Only a page with a mixed block needs the texels too. */
     regions?: Uint8Array;
     blocks?: Uint16Array;
     /** A layer of the content failed to load: the page loads again after its tile's wait. */
@@ -209,13 +209,16 @@ export class GroundPages {
             if (horizons) this.marching.delete(page);
             page.date = date;
             page.partial = partial;
-            page.regions ??= new Uint8Array(PAGE * PAGE);
             const blocks = (page.blocks ??= new Uint16Array(BLOCKS * BLOCKS));
             for (let i = 0; i < PAGE * PAGE; i++) {
                 // The first texel of a block, in this order, is its top left one.
-                const region = (page.regions[i] = data.cells[4 * i + 2]), b = ((i >> 12) << 4) | ((i & 255) >> 4);
+                const region = data.cells[4 * i + 2], b = ((i >> 12) << 4) | ((i & 255) >> 4);
                 blocks[b] = (i & 0xf0f) === 0 || blocks[b] === region ? region : MIXED;
             }
+            if (blocks.includes(MIXED)) {
+                const regions = (page.regions ??= new Uint8Array(PAGE * PAGE));
+                for (let i = 0; i < regions.length; i++) regions[i] = data.cells[4 * i + 2];
+            } else page.regions = undefined;
             this.changes++;
             this.refresh.delete(page);
             work.uploads.push({ page, data, horizons });
@@ -279,14 +282,14 @@ export class GroundPages {
     regionsNear(lon: number, lat: number, metres: number): Set<number> {
         const [ux, uy] = worldPixel([lon, lat], UNITS), reach = metres / anchorAt(lon, lat).unit, seen = new Uint8Array(256);
         for (const { node, regions, blocks } of this.pages.values()) {
-            if (!regions || !blocks) continue;
+            if (!blocks) continue;
             const side = size(node.level), texel = side / PAGE, x = ux - node.x * side, y = uy - node.y * side;
             const i0 = Math.max(0, Math.floor((x - reach) / texel) - 1), i1 = Math.min(PAGE - 1, Math.floor((x + reach) / texel) + 1);
             const j0 = Math.max(0, Math.floor((y - reach) / texel) - 1), j1 = Math.min(PAGE - 1, Math.floor((y + reach) / texel) + 1);
             for (let bj = j0 >> 4; i0 <= i1 && bj <= j1 >> 4; bj++) for (let bi = i0 >> 4; bi <= i1 >> 4; bi++) {
                 const block = blocks[bj * BLOCKS + bi];
                 if (block !== MIXED) seen[block] = 1;
-                else for (let j = Math.max(j0, 16 * bj); j <= Math.min(j1, 16 * bj + 15); j++) for (let i = Math.max(i0, 16 * bi); i <= Math.min(i1, 16 * bi + 15); i++) seen[regions[j * PAGE + i]] = 1;
+                else for (let j = Math.max(j0, 16 * bj); j <= Math.min(j1, 16 * bj + 15); j++) for (let i = Math.max(i0, 16 * bi); i <= Math.min(i1, 16 * bi + 15); i++) seen[regions![j * PAGE + i]] = 1;
             }
         }
         return new Set([...seen.keys()].filter(region => seen[region]));
@@ -304,11 +307,11 @@ export class GroundPages {
         return { level, x: node.x >> shift, y: node.y >> shift };
     };
 
-    private regionAt(ux: number, uy: number): number | undefined {
+    regionAt(ux: number, uy: number): number | undefined {
         for (let level = this.finest; level >= COARSEST; level--) {
             const tx = Math.floor(ux / 2 ** (22 - level)), ty = Math.floor(uy / 2 ** (22 - level));
             const page = this.pages.get(`${level}/${tx >> 8}/${ty >> 8}`);
-            if (page?.regions) return page.regions[(ty & 255) * PAGE + (tx & 255)];
+            if (page?.blocks) return page.regions?.[(ty & 255) * PAGE + (tx & 255)] ?? page.blocks[((ty & 255) >> 4) * BLOCKS + ((tx & 255) >> 4)];
         }
         return undefined;
     }
@@ -402,10 +405,11 @@ const touches = (node: Node, read: Node) => node.level === read.level && Math.ab
  * a texel of that level, and where a level does not know a height it reads a coarser one there.
  */
 export function marches(page: Node, node: Node): boolean {
-    const c = page.level - node.level, texel = 2 ** c, side = PAGE * texel;
+    if (node.level > page.level) return false;
+    const texel = 2 ** (page.level - node.level), side = PAGE * texel;
     const reach = Math.min(20 * texel, HORIZON_M / texelMetres(page)) + texel;
     const meets = (p: number, n: number) => n * side < (p + 1) * PAGE + reach && (n + 1) * side > p * PAGE - reach;
-    return c >= 0 && meets(page.x, node.x) && meets(page.y, node.y);
+    return meets(page.x, node.x) && meets(page.y, node.y);
 }
 
 /** Metres per texel of a node's page at its latitude. */

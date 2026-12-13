@@ -465,9 +465,8 @@ pub fn verify_cell_tree(tree: &Path, opts: CellTreeVerifyOptions) -> Result<Cell
                         format!("{}: sha256 {sha} but the catalog pinned {}", path.display(), entry.sha256),
                         &mut report.problems,
                     ),
-                    // The real reader, not a header sniff: `TerrainSet::open` is the same
-                    // `obc-elevation` parse the packer and the device run, so a container that
-                    // reads here reads everywhere.
+                    // The real reader, not a header sniff: `TerrainSet::open` decodes the published
+                    // cell and parses its heights with `obc-elevation`, as the packer does.
                     Ok(_) => {
                         if let Err(e) = obc_map_core::terrain::TerrainSet::open(&path) {
                             problem(e, &mut report.problems);

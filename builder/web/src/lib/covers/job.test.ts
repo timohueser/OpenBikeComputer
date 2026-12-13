@@ -127,7 +127,7 @@ describe('the cover job', () => {
         const cover = await library.cover('a');
         expect(cover).toMatchObject({ state: 'done', lineKey: coverKey(route('a')), tries: 0, credits: ['Terrain test data'] });
         expect(cover?.points?.x).toEqual(Float32Array.of(10, 20));
-        expect(first.stills[0].job).toMatchObject({ width: 1920, height: 1280, view: { date: '2026-08-15', time: '10:00', weather: 'sunny' } });
+        expect(first.stills[0].job).toMatchObject({ width: 1920, height: 1280, sideLight: true, view: { date: '2026-08-15', time: '10:00', weather: 'sunny' } });
     });
 
     it('waits while the page is hidden', async () => {

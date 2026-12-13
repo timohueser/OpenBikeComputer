@@ -44,7 +44,7 @@
         width: 30px;
         height: 24px;
         border: 1px dashed var(--line-strong);
-        border-radius: 6px;
+        border-radius: var(--radius-control);
         background: linear-gradient(to top right, transparent 47%, var(--line-strong) 49%, var(--line-strong) 51%, transparent 53%);
     }
 

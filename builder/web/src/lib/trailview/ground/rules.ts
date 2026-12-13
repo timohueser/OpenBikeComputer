@@ -4,6 +4,7 @@
  * `palette.ts` and the mosaic calendar of `calendar.ts`. Colours are linear RGB.
  */
 
+import { habitOf } from '../rock/habits';
 import { named, SEASONS, type Patch, type Ramp, type Region, type Season, type Vocabulary } from '../rules/regions';
 import { KERB } from '../terrain/town';
 
@@ -69,13 +70,13 @@ const lerp = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] 
 /**
  * The slots: three ramp colours per cover; a paint per material, alpha 1 where the region names one;
  * per material its traits: the share of the satellite's hue that its paint keeps, its share of
- * ground in tussocks and low shrubs, 1 where its rows are hedges, and its stones share (rocks.wgsl); a colour per lithology, alpha 1 where it is banded; the cliff
+ * ground in tussocks and low shrubs, 1 for rows of hedges or −1 for paved yards, and its stones share (rocks.wgsl); a colour per lithology, alpha 1 where it is banded; the cliff
  * (alpha 1 where named), the colour of each patch (alpha its share), the terrain scalars (outcrops,
  * cos turf_deg, 0), the bedding normal (alpha the season's bare_luma, 0 for none) and the
  * palette snap; the sea's deep and shallow colours; per patch its size and 1 for dots; the paint of
  * the turf (alpha 1 where it has one); the road surfaces with the kerb, the edge line of main roads, concrete,
  * setts, a zebra's paint and on setts, the give-way form and the dashes. Then the vocabulary: per material its cover, the patches over it as bits, rocky and rough;
- * per lithology its hardness and the share of its rock that rough ground over it shows; per material the metres across its rows and along them (fields.wgsl), 0 where it has none.
+ * per lithology its hardness, the share of its rock that rough ground over it shows and its habit on a wall (rock/habits.ts); per material the metres across its rows and along them (fields.wgsl), 0 where it has none.
  * Last, from the look again: per material the share of its ground that takes the mosaic's own colour.
  */
 export function slots(vocabulary: Vocabulary) {
@@ -108,6 +109,7 @@ export function ramps(season: number, region: Region): number[][] {
         return now ? [[cover, now]] : [];
     }));
     const table: Record<string, Ramp> = { ...FIXED, ...SEASONAL[season], ...own };
+    if (region.streets) table.built = region.streets.built;
     const tree = table.needle.map((needle, i) => lerp(linear(needle), linear(table.broad[i]), DECIDUOUS[region.leaf]));
     return COVER_ORDER.flatMap(cover => (cover === 'tree' ? tree : table[cover].map(linear)));
 }
@@ -124,7 +126,7 @@ export function packRules(regions: Region[], vocabulary: Vocabulary, season: num
         ramps(season, region).forEach((c, i) => set(i, c, 1));
         vocabulary.materials.forEach(({ id, cover, clumps, stones, tags = [], rows }, i) => {
             set(SLOT.materials + i, ...paint(inSeason(look.materials?.[id]?.colour, season), 1));
-            set(SLOT.traits + i, [look.materials?.[id]?.satellite ?? 0, look.materials?.[id]?.clumps ?? clumps ?? 0, +!!rows?.hedge], look.materials?.[id]?.stones ?? stones ?? 0);
+            set(SLOT.traits + i, [look.materials?.[id]?.satellite ?? 0, look.materials?.[id]?.clumps ?? clumps ?? 0, cover === 'built' && region.streets ? -1 : +!!rows?.hedge], look.materials?.[id]?.stones ?? stones ?? 0);
             set(SLOT.mosaic + i, [look.materials?.[id]?.mosaic ?? 0, 0, 0], 1);
             const patched = under.reduce((bits, codes, k) => bits | (codes.includes(i) ? 1 << k : 0), 0);
             set(SLOT.kinds + i, [COVER_ORDER.indexOf(cover as (typeof COVER_ORDER)[number]), patched, +tags.includes('rocky')], +tags.includes('rough'));
@@ -133,7 +135,7 @@ export function packRules(regions: Region[], vocabulary: Vocabulary, season: num
         vocabulary.lithologies.forEach(({ id, hardness, shows }, i) => {
             const rock = look.lithology?.[id];
             set(SLOT.lithologies + i, linear(rock?.colour ?? look.rock), rock?.banded ? 1 : 0);
-            set(SLOT.hardness + i, [hardness, shows ?? 0, 0], 1);
+            set(SLOT.hardness + i, [hardness, shows ?? 0, habitOf(id)], 1);
         });
         set(SLOT.cliff, linear(look.cliff ?? '#000000'), look.cliff ? 1 : 0);
         patches.forEach((patch, k) => set(SLOT.patches + k, ...paint(inSeason(patch.colour, season), patch.share)));

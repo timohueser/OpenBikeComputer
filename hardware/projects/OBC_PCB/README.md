@@ -8,6 +8,24 @@ kicad-cli sch erc --format json -o /tmp/obc-erc.json OBC_PCB.kicad_sch
 kicad-cli pcb drc --schematic-parity --format json -o /tmp/obc-drc.json OBC_PCB.kicad_pcb
 ```
 
+## Before routing
+
+ANT1 is a printed inverted-F. Its two pads are joined at DC. Keep the cleared strip free
+on every layer, including the area over the USB socket. The shorting hole belongs to
+the footprint. Keep both board fasteners within the reserved areas.
+
+- Keep USB west of H3. Pass the GNSS feed east of H3 and west of the backlight slot
+  on In5 between In4 and In6 ground. Confirm both impedances with the fabricator.
+  Give each transition a close ground return. Keep J8 inline with R40 and C31.
+- Give L7 and C32 local ground vias. The front fill below the slot needs a return to
+  the reference plane. Keep C17 and C3 close to U2 pin 4 and reserve direct paths
+  from pins 3 and 5 to L1 and L2. Check the C4 connection and both PVSS returns.
+- Remove R40 to measure at J8. Tune L1 and L5 together in the closed device with a
+  fixed set of parts across USB, display, charging and mount variants. Compare receiver
+  C/N₀ with the display, SD card, backlight and buzzer active and idle.
+- Keep the BMP581 port clear and confirm the enclosure vents it. Verify compass
+  readings with the final fasteners, mount, charge current and buzzer.
+
 ## Board GPIO map
 
 This table describes the main PCB. The [firmware README](../../../firmware/obc-fw-nrf54l/README.md)

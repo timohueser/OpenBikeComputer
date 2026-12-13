@@ -2,7 +2,9 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::Write;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::{BufWriter, Write};
+use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 use obc_data::pmtiles::{zoom, Entry};
@@ -88,34 +90,110 @@ fn directories(entries: &[Entry], room: usize) -> (Vec<u8>, Vec<u8>) {
     }
 }
 
-/// Write the archive of `tiles` (tile id, bytes) with the JSON `metadata`; the bytes of the archive.
-/// Equal tiles share their bytes, and a run of them that follow one another shares one entry.
+/// Tiles arriving in any order. Keep only the directory and a fingerprint per distinct body in RAM.
+pub struct Spool {
+    file: File,
+    length: u64,
+    offsets: HashMap<u64, (u64, usize)>,
+    tiles: Vec<(u64, (u64, usize))>,
+}
+
+impl Spool {
+    pub fn new() -> Result<Self, String> {
+        let file = tempfile::tempfile().map_err(|e| e.to_string())?;
+        Ok(Self { file, length: 0, offsets: HashMap::new(), tiles: Vec::new() })
+    }
+
+    pub fn push(&mut self, id: u64, data: &[u8]) -> std::io::Result<()> {
+        let mut hash = DefaultHasher::new();
+        data.hash(&mut hash);
+        // A fingerprint is only a lookup key. Compare the actual bytes, also for nonadjacent repeats.
+        let mut key = hash.finish();
+        while let Some(&(offset, length)) = self.offsets.get(&key) {
+            if length == data.len() {
+                let mut held = vec![0; length];
+                self.file.read_exact_at(&mut held, offset)?;
+                if held == data {
+                    self.tiles.push((id, (offset, length)));
+                    return Ok(());
+                }
+            }
+            key = key.wrapping_add(1);
+        }
+        let location = (self.length, data.len());
+        self.file.write_all(data)?;
+        self.length += data.len() as u64;
+        self.offsets.insert(key, location);
+        self.tiles.push((id, location));
+        Ok(())
+    }
+
+    pub fn len(&self) -> usize {
+        self.tiles.len()
+    }
+
+    pub fn write(self, path: &Path, header: &Header, metadata: &str) -> Result<u64, String> {
+        let Self { file, mut tiles, offsets, .. } = self;
+        drop(offsets);
+        tiles.sort_unstable_by_key(|&(id, _)| id);
+        let mut body = Vec::new();
+        archive(
+            path,
+            tiles.into_iter(),
+            header,
+            metadata,
+            |(_, length)| length,
+            |out, (offset, length)| {
+                body.resize(length, 0);
+                file.read_exact_at(&mut body, offset)?;
+                out.write_all(&body)
+            },
+        )
+    }
+}
+
 pub fn write(path: &Path, tiles: &[(u64, Vec<u8>)], header: &Header, metadata: &str) -> Result<u64, String> {
+    let tiles = tiles.iter().map(|(id, data)| (*id, data.as_slice()));
+    archive(path, tiles, header, metadata, <[u8]>::len, |out, data| out.write_all(data))
+}
+
+/// Equal bodies share a key (their bytes or their location in a spool). Assign offsets on first
+/// use in tile order, so the order the workers finished in never enters the archive.
+fn archive<T: Copy + Eq + Hash>(
+    path: &Path,
+    tiles: impl ExactSizeIterator<Item = (u64, T)>,
+    header: &Header,
+    metadata: &str,
+    size: impl Fn(T) -> usize,
+    mut copy: impl FnMut(&mut BufWriter<File>, T) -> std::io::Result<()>,
+) -> Result<u64, String> {
     let mut entries: Vec<Entry> = Vec::new();
-    let mut offsets: HashMap<&[u8], u64> = HashMap::new();
-    let mut contents: Vec<&[u8]> = Vec::new();
+    let mut offsets = HashMap::new();
+    let mut contents = Vec::new();
+    let addressed = tiles.len();
     let (mut length, mut clustered) = (0u64, true);
     for (id, data) in tiles {
-        if entries.last().is_some_and(|last| *id < last.tile_id) {
+        if entries.last().is_some_and(|last| id < last.tile_id) {
             clustered = false;
         }
-        match offsets.get(&data[..]) {
+        match offsets.get(&data) {
             Some(&found) => {
                 let last = entries.last_mut().expect("a tile before an equal one");
-                if *id == last.tile_id + last.run_length && last.offset == found {
+                if id == last.tile_id + last.run_length && last.offset == found {
                     last.run_length += 1;
                 } else {
-                    entries.push(Entry { tile_id: *id, offset: found, length: data.len() as u64, run_length: 1 });
+                    entries.push(Entry { tile_id: id, offset: found, length: size(data) as u64, run_length: 1 });
                 }
             }
             None => {
-                entries.push(Entry { tile_id: *id, offset: length, length: data.len() as u64, run_length: 1 });
+                entries.push(Entry { tile_id: id, offset: length, length: size(data) as u64, run_length: 1 });
                 offsets.insert(data, length);
                 contents.push(data);
-                length += data.len() as u64;
+                length += size(data) as u64;
             }
         }
     }
+    drop(offsets);
     if entries.is_empty() {
         return Err("an archive needs a tile".into());
     }
@@ -138,7 +216,7 @@ pub fn write(path: &Path, tiles: &[(u64, Vec<u8>)], header: &Header, metadata: &
         leaves.len() as u64,
         data_offset,
         length,
-        tiles.len() as u64,
+        addressed as u64,
         count as u64,
         contents.len() as u64,
     ];
@@ -154,7 +232,7 @@ pub fn write(path: &Path, tiles: &[(u64, Vec<u8>)], header: &Header, metadata: &
         put(part)?;
     }
     for data in contents {
-        put(data)?;
+        copy(&mut file, data).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     file.flush().map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(data_offset + length)
@@ -178,7 +256,16 @@ mod tests {
             ids.iter().zip([&a, &a, &b, &b, &a]).map(|(&id, data)| (id, data.clone())).collect();
         let header =
             Header { tile_type: 0, tile_compression: 2, bounds_e7: [1, 2, 3, 4], center_zoom: 2, center_e7: [5, 6] };
-        let size = write(&path, &tiles, &header, r#"{"name": "test"}"#).unwrap();
+        let metadata = r#"{"name": "test"}"#;
+        let size = write(&path, &tiles, &header, metadata).unwrap();
+        let mut spool = Spool::new().unwrap();
+        for i in [3, 0, 4, 1, 2] {
+            spool.push(tiles[i].0, &tiles[i].1).unwrap();
+        }
+        assert_eq!(spool.length, (a.len() + b.len()) as u64);
+        let streamed = dir.join("streamed.pmtiles");
+        assert_eq!(spool.write(&streamed, &header, metadata).unwrap(), size);
+        assert_eq!(std::fs::read(streamed).unwrap(), std::fs::read(&path).unwrap());
         assert_eq!(size, std::fs::metadata(&path).unwrap().len());
         let archive = Archive::open(&path).unwrap();
         let entry =

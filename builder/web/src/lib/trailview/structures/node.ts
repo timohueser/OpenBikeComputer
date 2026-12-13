@@ -1,5 +1,7 @@
 import { KINDS, POINT_MODELS } from '../kinds';
 import { placed, type Build, type Placement } from '../kinds/kind';
+import { gardens } from '../roads/gardens';
+import { frontages, townSites } from '../roads/frontages';
 import { coresOf } from '../roads/cores';
 import { packPoints, type Point } from '../instances/points';
 import type { Feature } from '../stream/features';
@@ -49,11 +51,10 @@ export function floorsOf(list: Feature[], tile: Node, node: Node): Float64Array<
 /**
  * Words of a box in which the ground does not draw (`BOX` of obc-trailview-parts): the middle of its start in world units,
  * its unit way in, and its depth, half-width, roof, floor, the floor's rise, spring, the slopes of its two ends and the
- * rises of its roof and its spring. A portal's box is its `portalBox` with the spring at its roof, one rise and slopes 0.
+ * rises of its roof and its spring. The last two words hold the world point that owns the head, also for a
+ * shifted portal or several openings. They occupy the last vec4's unused words on the GPU (portal-box.wgsl).
  */
-export const BOX = 14;
-/** Words of a box on the GPU: four vec4 (portal-box.wgsl). */
-export const BOX_GPU = 16;
+export const BOX = 16;
 
 /**
  * The boxes of the tunnels' portals within REACH_M of a node's square, where the terrain draws nothing, and those of the
@@ -70,11 +71,18 @@ export function portalBoxes(list: Feature[], tile: Node, node: Node): Float64Arr
             // A portal over two tracks: its middle moves to the left of the way in, as `portal` of tunnels.ts moves it.
             const dx = line.xy[2 * w] - x, dy = line.xy[2 * w + 1] - y, l = Math.hypot(dx, dy) || 1, shift = (pair?.shift ?? 0) / metresPerUnit(y);
             const [depth, half, roof, floor, rise] = portalBox(line, v, end ? 0 : line.z.length - 1, pair?.widen);
-            out.push(x + dy / l * shift, y - dx / l * shift, dx / l, dy / l, depth, half, roof, floor, rise, roof, 0, 0, rise, rise);
+            // A road's approach may end in an oblique retaining step. Clear it across the
+            // opening, keeping the pavement below the cut and the owner at the actual portal.
+            const lip = line.deck! > 3 && line.parts?.includes('none') ? 0.1 : 0;
+            const lead = lip / metresPerUnit(y), ceiling = roof - lip * rise;
+            out.push(x + (dy * shift - dx * lead) / l, y - (dx * shift + dy * lead) / l, dx / l, dy / l, depth + lip, half, ceiling, floor - lip * rise, rise, ceiling, 0, 0, rise, rise, x, y);
         }
     }
     const volumes = partVolumes(list, tile, node);
-    if (volumes) out.push(...volumes.boxes);
+    if (volumes) {
+        if (volumes.boxes.length % BOX) throw new Error('Incomplete tunnel box from the parts bridge');
+        out.push(...volumes.boxes);
+    }
     return out.length ? new Float64Array(out) : null;
 }
 
@@ -107,14 +115,19 @@ export function structureMeshes(list: Feature[], tile: Node, node: Node): NodeMe
     rails(far.mesh, far.anchored, near.anchored, list, tile, lines, owns, [x0, y0, x0 + side, y0 + side]);
     const points: Point[] = [];
     let kind = '';
-    const place = ({ model, tint = 1, ...at }: Placement) => points.push({ ...at, tint, model: POINT_MODELS.indexOf(`${kind}/${model}`) });
+    const place = ({ model, tint = 1, ...at }: Placement) => {
+        if (kind === 'road') out.taken.push([at.x, at.y, 0.25]);
+        points.push({ ...at, tint, model: POINT_MODELS.indexOf(`${kind}/${model}`) });
+    };
     const out: Build = { far, near, owns, place, shapes, cores: coresOf(shapes), taken: [], cornered: (x, y) => !!cornerAt(lines, x, y) };
     for (const feature of list) {
         kind = feature.kind;
-        KINDS.get(kind)?.build(placed(feature, tile), out);
+        KINDS.get(kind)?.build?.(placed(feature, tile), out);
     }
     kind = 'road';
     streetLamps(out);
+    for (const site of frontages(out)) points.push({ ...site, height: 1, tint: 1 });
+    for (const site of gardens(out, list, tile, townSites(out))) points.push({ height: 1, tint: 1, ...site });
     const meshes = ({ mesh, anchored }: typeof far): Meshes => ({ structures: mesh.mesh(), anchored: anchored.mesh() });
     const kept = points.filter(p => p.model >= 0), off = new Set(kept.filter(p => parts.taken.some(ring => insideRings([ring], p.x, p.y))));
     const packed = points.length ? packPoints(off.size ? [...kept.filter(p => !off.has(p)), ...off] : kept) : null;

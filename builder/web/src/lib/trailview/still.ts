@@ -2,6 +2,7 @@ import type { PlannerConfig } from '../planner/config';
 import { TrailView } from './engine';
 import type { Gpu } from './gpu/device';
 import { MAX_SCALE } from './resolve/targets';
+import { routeLight } from './still-view';
 import type { View } from './view';
 
 /**
@@ -13,7 +14,14 @@ import type { View } from './view';
 export interface StillPoints { x: Float32Array; y: Float32Array; distance: Float32Array; visible: Uint8Array }
 
 /** A view (with `debug: 'off'`) to draw at a size in pixels and, for a cover, a line of [lon, lat] points. */
-export interface StillJob { view: View; width: number; height: number; line?: [number, number][] }
+export interface StillJob {
+    view: View;
+    width: number;
+    height: number;
+    line?: [number, number][];
+    /** A planned route can use afternoon light. A recorded ride keeps its own time. */
+    sideLight?: boolean;
+}
 
 /** `credits` are those of the release and of the engine once the view is complete: the engine adds a layer's credit when it opens the layer. */
 export interface Still { image: Blob; points?: StillPoints; credits: string[] }
@@ -54,7 +62,8 @@ export async function still(gpu: Gpu, config: PlannerConfig, job: StillJob, { si
         signal?.addEventListener('abort', aborted, { signal: done.signal });
         gpu.onLost(info => fail('device-lost', `The WebGPU device was lost: ${info.message}`), done.signal);
     });
-    const started = TrailView.start(document.createElement('canvas'), gpu, config, job.view, MAX_SCALE, { size: [job.width, job.height] });
+    const view = job.sideLight ? routeLight(job.view) : job.view;
+    const started = TrailView.start(document.createElement('canvas'), gpu, config, view, MAX_SCALE, { size: [job.width, job.height] });
     try {
         return await Promise.race([failed, started.then(async engine => {
             await engine.waitForIdle();

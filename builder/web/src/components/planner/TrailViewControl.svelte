@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onDestroy } from 'svelte';
     import Icon from '../../lib/ui/Icon.svelte';
+    import { curve, speed } from '../../lib/ui/motion';
     import { dragPx, dropPoint, loadTrailView, settle, swing } from '../../lib/planner/trailview';
 
     let { active, onActivate, onDrop }: {
@@ -85,7 +86,7 @@
         drag.returning = true;
         const box = button.getBoundingClientRect();
         const back = `translate(${box.left + box.width / 2}px, ${box.top + 4}px) translateX(-50%) rotate(0deg) scale(0.6)`;
-        hanging.animate([{ transform: hanging.style.transform }, { transform: back, opacity: 0.3 }], { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' })
+        hanging.animate([{ transform: hanging.style.transform }, { transform: back, opacity: 0.3 }], { duration: speed.unfold, easing: curve(hanging, '--travel') })
             .finished.finally(() => { if (drag?.returning) drag = null; });
     }
 </script>
@@ -94,20 +95,21 @@
 <svelte:window onkeydowncapture={event => { if (event.key === 'Escape' && drag && !drag.returning) { event.stopPropagation(); cancel(); } }} onblur={cancel} />
 
 <!-- A pointer activates on its release (see `up`); a click with detail 0 comes from Enter or Space. -->
-<button type="button" bind:this={button} class:chosen={active} aria-pressed={active} aria-label="Drag onto the map to open TrailView" title="Drag onto the map to open TrailView"
+<button type="button" class="obc-key obc-square" bind:this={button} aria-pressed={active} aria-label="Drag onto the map to open TrailView" title="Drag onto the map to open TrailView"
     onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={cancel} onlostpointercapture={cancel}
     onclick={event => { if (event.detail === 0) onActivate(); }}>
     <Icon name="binoculars" />
 </button>
 {#if drag}
     {#if drop && !drag.returning}<div class="shadow" style:transform={`translate(${drop[0]}px, ${drop[1]}px) translate(-50%, -50%)`}></div>{/if}
-    <div class="hanging" bind:this={hanging} style:transform={`translate(${drag.x}px, ${drag.y}px) translateX(-50%) rotate(${drag.angle}deg)`}>
+    <div class="hanging obc-float" bind:this={hanging} style:transform={`translate(${drag.x}px, ${drag.y}px) translateX(-50%) rotate(${drag.angle}deg)`}>
         <Icon name="binoculars" size={22} />
     </div>
 {/if}
 
 <style>
-    button {
+    /* Doubled, as the key, which sets the pointer. */
+    .obc-key.obc-key {
         cursor: grab;
         touch-action: none;
     }
@@ -117,14 +119,11 @@
         top: 0;
         left: 0;
         z-index: 20;
+        box-sizing: border-box;
         display: grid;
         place-items: center;
         width: 36px;
         height: 36px;
-        border-radius: 8px;
-        background: var(--panel);
-        color: var(--ink);
-        box-shadow: var(--planner-shadow);
         transform-origin: 50% 0;
         pointer-events: none;
     }
@@ -136,7 +135,7 @@
         width: 22px;
         height: 7px;
         border-radius: 50%;
-        background: radial-gradient(closest-side, rgb(28 27 20 / 0.45), rgb(28 27 20 / 0));
+        background: radial-gradient(closest-side, var(--dim), transparent);
         pointer-events: none;
     }
 </style>

@@ -114,6 +114,8 @@ jobs:
         run: python3 firmware/tools/check_memory_x.py
       - name: Pages, links and named tasks
         run: python3 tools/check_paths.py
+      - name: The colours and curves of the styles are tokens
+        run: python3 tools/check_style_literals.py
       - uses: actions/setup-python@v5
         with:
           python-version-file: .python-version

@@ -1,0 +1,541 @@
+/* The parts that the site and the planner share, on the tokens of theme.css. What you press has a ledge, as a key of
+   the device has, and goes down when pressed. Everything else is flat with a hairline; what floats has an ink outline.
+   A part is a global class, so a key is a plain <button> or <a> on any page. */
+
+/* A key. The class is doubled to outrank the scoped `button` rule of a component, which is a class and an element. */
+.obc-key.obc-key {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 38px;
+    padding: 0 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+    background: var(--key);
+    box-shadow: 0 2px 0 var(--ledge);
+    color: var(--ink);
+    font: 600 15px/1.2 var(--sans);
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: transform var(--press) var(--arrive), box-shadow var(--press) var(--arrive), background-color var(--tint) var(--arrive);
+}
+.obc-key.obc-amber {
+    border-color: var(--amber-deep);
+    background: var(--amber);
+    box-shadow: 0 2px 0 var(--rust);
+    color: var(--on-amber);
+    font-weight: 700;
+}
+.obc-key.obc-quiet {
+    border-color: transparent;
+    background: none;
+    box-shadow: none;
+}
+.obc-key.obc-danger {
+    color: var(--coral);
+}
+.obc-key.obc-small {
+    height: 32px;
+    padding: 0 11px;
+    font-size: 14px;
+}
+.obc-key.obc-small.obc-quiet {
+    gap: 5px;
+    padding: 0 6px;
+}
+.obc-key.obc-large {
+    height: 52px;
+    padding: 0 24px;
+    font-size: 18px;
+    font-weight: 700;
+}
+.obc-key.obc-square {
+    width: 38px;
+    padding: 0;
+}
+.obc-key.obc-small.obc-square {
+    width: 32px;
+}
+/* A key with a name over its value. An unset value is quiet, such as "Choose". */
+.obc-key.obc-two-line {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+    min-width: 0;
+    height: 50px;
+    padding: 0 12px;
+    line-height: 1.25;
+}
+.obc-two-line > small {
+    color: var(--ink-soft);
+    font-size: 12px;
+    font-weight: 400;
+}
+.obc-two-line > b {
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 700;
+    text-overflow: ellipsis;
+}
+.obc-two-line > b.obc-unset {
+    color: var(--ink-faint);
+    font-weight: 400;
+}
+/* An off key greys its name and its value. */
+.obc-two-line:is(:disabled, [aria-disabled="true"]) > :is(small, b) {
+    color: inherit;
+}
+/* A key with an icon over its name. */
+.obc-key.obc-tile {
+    flex-direction: column;
+    gap: 3px;
+    min-width: 72px;
+    height: 60px;
+    padding: 0 10px;
+    font-size: 13px;
+}
+/* A key that can be on together with others shows a lamp when it is on. */
+.obc-key.obc-lamp[aria-pressed="true"] {
+    position: relative;
+    padding-right: 20px;
+}
+.obc-key.obc-lamp[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    top: 5px;
+    right: 6px;
+    box-sizing: border-box;
+    width: 8px;
+    height: 8px;
+    border: 1px solid var(--amber-deep);
+    border-radius: 50%;
+    background: var(--amber);
+}
+
+.obc-key:hover {
+    background: var(--key-over);
+}
+.obc-key.obc-amber:hover {
+    background: var(--amber-over);
+}
+.obc-key.obc-quiet:hover:not(:active, [aria-pressed="true"], [aria-checked="true"], [aria-expanded="true"]) {
+    background: var(--tan-1);
+}
+/* Down: pressed, on, the chosen one of joined keys, open while its menu or panel is open, or set (`obc-down`), such as a
+   filter with a value. */
+.obc-key:active,
+.obc-key.obc-down,
+.obc-key[aria-pressed="true"],
+.obc-key[aria-checked="true"],
+.obc-key[aria-expanded="true"] {
+    background: var(--sunken);
+    box-shadow: inset 0 2px 0 var(--sunken-ledge);
+    transform: translateY(2px);
+}
+/* A lamp key that is on and cannot be turned off, such as the last kind that is on, stays down. */
+.obc-key.obc-lamp[aria-pressed="true"]:is(:disabled, [aria-disabled="true"]) {
+    background: var(--sunken);
+    box-shadow: inset 0 2px 0 var(--sunken-ledge);
+    color: var(--ink);
+    transform: translateY(2px);
+}
+/* An amber key that is down stays amber; its ledge closes. */
+.obc-key.obc-amber:is(:active, [aria-pressed="true"], [aria-checked="true"], [aria-expanded="true"]) {
+    background: var(--amber);
+    box-shadow: none;
+}
+.obc-key:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+}
+.obc-key:is(:disabled, [aria-disabled="true"]) {
+    color: var(--key-off);
+    cursor: default;
+    transform: none;
+}
+.obc-key:not(.obc-quiet):is(:disabled, [aria-disabled="true"]) {
+    border-color: var(--tan-2);
+    background: var(--key);
+    box-shadow: 0 2px 0 var(--key-off-ledge);
+}
+.obc-key.obc-quiet:is(:disabled, [aria-disabled="true"]) {
+    background: none;
+    box-shadow: none;
+}
+.obc-key.obc-amber:is(:disabled, [aria-disabled="true"]) {
+    border-color: var(--amber-off-line);
+    background: var(--amber-off);
+    box-shadow: 0 2px 0 var(--amber-off-ledge);
+    color: var(--amber-off-text);
+}
+@media (prefers-reduced-motion: reduce) {
+    .obc-key.obc-key {
+        transition-property: background-color;
+    }
+}
+
+/* Joined keys set a value. A value between them, such as "2 days", is a key that cannot be pressed. */
+.obc-join {
+    display: inline-flex;
+}
+.obc-join > .obc-key {
+    position: relative;
+    margin-left: -1px;
+    border-radius: 0;
+}
+.obc-join > .obc-key:first-child {
+    margin-left: 0;
+    border-radius: var(--radius-control) 0 0 var(--radius-control);
+}
+.obc-join > .obc-key:last-child {
+    border-radius: 0 var(--radius-control) var(--radius-control) 0;
+}
+.obc-join > .obc-key:focus-visible {
+    z-index: 1;
+}
+.obc-join > .obc-value {
+    font-family: var(--mono);
+    font-weight: 700;
+    pointer-events: none;
+}
+/* Joined keys one over the other, such as the zoom keys of a map: only the lowest key has a ledge. */
+.obc-join.obc-column {
+    flex-direction: column;
+}
+.obc-join.obc-column > .obc-key {
+    margin: -1px 0 0;
+    border-radius: 0;
+}
+.obc-join.obc-column > .obc-key:first-child {
+    margin-top: 0;
+    border-radius: var(--radius-control) var(--radius-control) 0 0;
+}
+.obc-join.obc-column > .obc-key:last-child {
+    border-radius: 0 0 var(--radius-control) var(--radius-control);
+}
+.obc-join.obc-column > .obc-key:not(:last-child) {
+    box-shadow: none;
+}
+/* A key over another goes down in place. */
+.obc-join.obc-column > .obc-key:not(:last-child):is(:active, .obc-down, [aria-pressed="true"], [aria-checked="true"], [aria-expanded="true"]) {
+    box-shadow: inset 0 2px 0 var(--sunken-ledge);
+    transform: none;
+}
+
+/* A field: an icon, an input and keys in one outline. */
+.obc-field {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 44px;
+    padding: 0 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-control);
+    background: var(--panel);
+    color: var(--ink-faint);
+    font: 400 15px/1.45 var(--sans);
+}
+.obc-field:focus-within {
+    border-color: var(--ink);
+    box-shadow: 0 0 0 1px var(--ink);
+}
+.obc-field.obc-large {
+    height: 52px;
+    font-size: 17px;
+}
+.obc-field input,
+.obc-field input:focus-visible {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+}
+.obc-field input::placeholder {
+    color: var(--ink-faint);
+    opacity: 1;
+}
+
+.obc-frame {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-frame);
+    background: var(--panel);
+}
+/* What floats over the page: a menu, a callout, a window, a panel over the map. */
+.obc-float {
+    border: 1.5px solid var(--ink);
+    border-radius: var(--radius-frame);
+    background: var(--panel);
+    color: var(--ink);
+}
+
+.obc-tag {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 6px;
+    border: 1px solid var(--line-strong);
+    border-radius: 3px;
+    color: var(--ink-soft);
+    font: 700 12px/1 var(--sans);
+    white-space: nowrap;
+}
+/* A mark that is on, such as "New". */
+.obc-tag.obc-amber {
+    border-color: var(--amber-deep);
+    background: var(--amber);
+    color: var(--on-amber);
+}
+.obc-kbd {
+    display: inline-block;
+    padding: 1px 5px;
+    border: 1px solid var(--line-strong);
+    border-radius: 3px;
+    background: var(--tan-1);
+    color: var(--ink);
+    font: 700 11px/1.4 var(--mono);
+}
+
+/* The box of a check: on, it is amber. It draws the check box before it, or the pressed button that holds it. Off and
+   disabled, it cannot be turned on; on and disabled, or `obc-locked`, it is on and cannot be turned off. */
+.obc-box {
+    display: grid;
+    flex: none;
+    place-items: center;
+    box-sizing: border-box;
+    width: 20px;
+    height: 20px;
+    border: 1px solid var(--line-strong);
+    border-radius: 4px;
+    background: var(--key);
+    color: var(--on-amber);
+    transition: background-color var(--tint) var(--arrive);
+}
+.obc-box > svg {
+    visibility: hidden;
+}
+:checked + .obc-box,
+[aria-pressed="true"] > .obc-box {
+    border-color: var(--amber-deep);
+    background: var(--amber);
+}
+:checked + .obc-box > svg,
+[aria-pressed="true"] > .obc-box > svg,
+.obc-box.obc-locked > svg {
+    visibility: visible;
+}
+:disabled:not(:checked) + .obc-box,
+:disabled:not([aria-pressed="true"]) > .obc-box {
+    border-color: var(--tan-2);
+}
+:checked:disabled + .obc-box,
+.obc-box.obc-locked {
+    border-color: var(--amber-off-line);
+    background: var(--amber-off);
+    color: var(--amber-off-text);
+}
+:focus-visible + .obc-box,
+:focus-visible > .obc-box {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+}
+
+/* A figure is a number and its name under it, nothing around it: <b>26.3<small>km</small></b><span>Distance</span>,
+   or in a `dl`: <dt>Distance</dt><dd>26.3<small> km</small></dd>. */
+.obc-fig {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+.obc-fig > b,
+.obc-fig > dd {
+    display: flex;
+    align-items: baseline;
+    gap: 3px;
+    font: 700 20px/1.2 var(--mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.obc-fig > b small,
+.obc-fig > dd small {
+    font-size: 12px;
+    font-weight: 700;
+}
+.obc-fig > b svg,
+.obc-fig > dd svg {
+    align-self: center;
+    width: 11px;
+    height: 11px;
+    margin-right: 1px;
+}
+.obc-fig > span,
+.obc-fig > dt {
+    color: var(--ink-soft);
+    font-size: 13px;
+    line-height: 1.3;
+}
+/* In a `dl` of figures the name comes first, so a screen reader says it first, and stands under its value. */
+.obc-fig > dt {
+    order: 1;
+}
+.obc-fig > dd,
+dl.obc-figs {
+    margin: 0;
+}
+.obc-figs {
+    display: flex;
+}
+.obc-figs > .obc-fig {
+    padding: 0 18px;
+    border-left: 1px solid var(--line);
+}
+.obc-figs > .obc-fig:first-child {
+    padding-left: 0;
+    border-left: 0;
+}
+
+/* The page says back in one line, and its one action is at the end. Its words take the room and may wrap anywhere; an
+   icon keeps its size. */
+.obc-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 7px 10px;
+    border-left: 3px solid var(--ink);
+    background: var(--tan-1);
+    font-size: 14px;
+    line-height: 1.4;
+}
+.obc-line > span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.obc-line > svg {
+    flex: none;
+}
+.obc-line.obc-warn {
+    border-color: var(--coral);
+}
+/* Doubled, as the key. Its target is 24 px high or more, and the line keeps its height. */
+.obc-line.obc-line > button {
+    margin: -3px 0 -3px auto;
+    padding: 3px 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+/* Waiting: a thin bar under the title, never a spinner. */
+.obc-busy {
+    position: relative;
+    height: 3px;
+    overflow: hidden;
+    background: var(--tan-2);
+}
+.obc-busy::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 34%;
+    background: var(--amber-deep);
+    animation: obc-busy 1.1s cubic-bezier(0.4, 0, 0.6, 1) infinite alternate;
+}
+@keyframes obc-busy {
+    from { transform: translateX(-20%); }
+    to { transform: translateX(215%); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .obc-busy::after {
+        width: 100%;
+        opacity: .5;
+        animation: none;
+    }
+}
+
+/* A row of a menu or of a list over the page: tinted under the pointer, and while it is the chosen one. */
+.obc-item {
+    width: 100%;
+    min-height: 36px;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    color: var(--ink);
+    font-weight: 600;
+    text-align: left;
+    transition: background-color var(--tint) var(--arrive);
+}
+.obc-item:not(:disabled):hover,
+.obc-item:is([aria-current="true"], [aria-pressed="true"]) {
+    background: var(--tan-1);
+}
+.obc-item:disabled {
+    color: var(--key-off);
+}
+
+/* What has just changed lights once in `--flash-colour`, a tint by default, and fades. With less motion the tint stands
+   for the same time and goes at once. */
+.obc-flash {
+    animation: obc-flash var(--flash) var(--arrive);
+}
+@keyframes obc-flash {
+    from { background-color: var(--flash-colour, var(--tan-1)); }
+    to { background-color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .obc-flash {
+        animation-timing-function: step-end;
+    }
+}
+
+/* An icon that turns while the device syncs. */
+.obc-turning {
+    display: inline-grid;
+    animation: obc-turn 1.2s linear infinite;
+}
+@keyframes obc-turn {
+    to { transform: rotate(1turn); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .obc-turning {
+        animation: none;
+    }
+}
+
+/* Nothing yet: an icon, a title and one line. */
+.obc-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+}
+.obc-empty > svg {
+    width: 26px;
+    height: 26px;
+    margin-bottom: 6px;
+    color: var(--ink-faint);
+}
+.obc-empty > b {
+    font-size: 19px;
+    font-weight: 700;
+}
+.obc-empty > span {
+    color: var(--ink-soft);
+}

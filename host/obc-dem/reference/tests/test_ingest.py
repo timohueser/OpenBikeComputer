@@ -7,6 +7,7 @@ maximum of the source pixels whose centres lie in it, which is what lets a 7 m a
 carry a one-pixel rock tower without spreading it over its neighbours.
 """
 
+from http.server import BaseHTTPRequestHandler
 import hashlib
 import io
 import json
@@ -29,6 +30,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ingest  # noqa: E402
 import ingest.cli  # noqa: E402
 import merge  # noqa: E402
+import ingest.sources.cog  # noqa: E402
+from http_serving import serve  # noqa: E402
 
 LV95 = CRS.from_epsg(2056)
 # A 200 m square of 1 m posts near Engelberg, high enough that no rounding hides a defect.
@@ -558,8 +561,8 @@ class Fetch(ArchiveCase):
         blocks.write_text(json.dumps(["1203/1055"]), encoding="utf-8")
         biases.write_text(json.dumps({"ch": -1.25}), encoding="utf-8")
         self.assertEqual(ingest.main(["index-terrain", "--fetched", "2026-10-01", "--keys", str(keys),
-                                      "--blocks", str(blocks), "--models", "ch", "--biases", str(biases), "--missing", str(missing),
-                                      "--out", str(index)]), 0)
+                                      "--blocks", str(blocks), "--changed", str(blocks), "--models", "ch",
+                                      "--biases", str(biases), "--missing", str(missing), "--out", str(index)]), 0)
         text = index.read_text(encoding="utf-8")
         index = json.loads(text)
         self.assertEqual(sorted(index), ["block_log2", "contributors", "sources", "step_log2", "tile_log2"])
@@ -580,14 +583,73 @@ class Fetch(ArchiveCase):
         biases.write_text(json.dumps({"nl": 0.5}), encoding="utf-8")
         self.stand_in("nl")
         self.assertEqual(ingest.main(["index-terrain", "--base", str(before), "--fetched", "2026-10-24",
-                                      "--keys", str(keys), "--blocks", str(blocks), "--models", "nl",
-                                      "--biases", str(biases), "--missing", str(missing), "--out", str(later)]), 0)
+                                      "--keys", str(keys), "--blocks", str(blocks), "--changed", str(blocks),
+                                      "--models", "nl", "--biases", str(biases), "--missing", str(missing),
+                                      "--out", str(later)]), 0)
         later = json.loads(later.read_text(encoding="utf-8"))
         self.assertEqual(later["missing"], {"4800/4000": ["ch a.tif"], "4812/4223": ["ch c.tif"]})
         self.assertEqual(later["contributors"], {"4800/4000": ["ch"], "4812/4222": ["nl", "ch"]})
         self.assertEqual((later["sources"]["ch"]["fetched"], later["sources"]["nl"]["fetched"]),
                          ("2026-10-01", "2026-10-24"))
         self.assertEqual((later["sources"]["ch"]["glo30_bias_m"], later["sources"]["nl"]["glo30_bias_m"]), (-1.25, 0.5))
+
+        # A run that makes both blocks again from both models keeps the day of a model where it
+        # changes the files of no block with a tile of it, so the index is as it was.
+        before.write_text(json.dumps(later), encoding="utf-8")
+        keys.write_text(json.dumps(later["contributors"]), encoding="utf-8")
+        blocks.write_text(json.dumps(["1200/1000", "1203/1055"]), encoding="utf-8")
+        missing.write_text(json.dumps(later["missing"]), encoding="utf-8")
+        changed, again = self.root / "changed.json", self.root / "again.json"
+
+        def index_again(made_other_files):
+            changed.write_text(json.dumps(made_other_files), encoding="utf-8")
+            self.assertEqual(ingest.main(["index-terrain", "--base", str(before), "--fetched", "2026-11-05",
+                                          "--keys", str(keys), "--blocks", str(blocks), "--changed", str(changed),
+                                          "--models", "ch,nl", "--biases", str(biases), "--missing", str(missing),
+                                          "--out", str(again)]), 0)
+            return json.loads(again.read_text(encoding="utf-8"))
+
+        self.assertEqual(index_again([]), later)
+        dated = index_again(["1200/1000"])["sources"]
+        self.assertEqual((dated["ch"]["fetched"], dated["nl"]["fetched"]), ("2026-11-05", "2026-10-24"),
+                         "only `ch` has a tile in the block")
+
+    def test_a_refusal_ends_the_block_with_its_own_exit_code_and_is_not_asked_again(self):
+        """A refusal, of a request or of a GDAL read, ends `fetch` with 75: `obc data` starts no
+        more blocks. A stand-in answers the one byte that shows a square is published, and the
+        status of its path to every other request."""
+
+        asked = []
+
+        class Refusing(BaseHTTPRequestHandler):
+            def answer(self):
+                asked.append(self.path)
+                if self.path.endswith("/read.tif") and self.headers.get("Range") == "bytes=0-0":
+                    self.send_response(206)
+                    self.send_header("Content-Range", "bytes 0-0/1000")
+                    self.send_header("Content-Length", "1")
+                    self.end_headers()
+                    self.wfile.write(b"I")
+                else:
+                    self.send_error(int(self.path.split("/")[1]))
+
+            do_GET = do_HEAD = answer
+
+            def log_message(self, *args):
+                pass
+
+        class Cogs(ingest.sources.cog.CogWindows):
+            def urls(self, bbox):
+                return [("a", self.base)]
+
+        port = serve(self, Refusing).server_address[1]
+        for how in ("asked", "read"):
+            asked.clear()
+            self.serve(Cogs("ch", "Testland", "cogs", 1.0, "CC0", "EGM2008",
+                            base=f"http://127.0.0.1:{port}/429/{how}.tif", epsg=4326))
+            self.assertEqual(self.fetch("ch", "4812-4222")[0], 75, how)
+            # The byte, then at most GDAL's open and its first read, each once.
+            self.assertLessEqual(len(asked), 1 if how == "asked" else 3, (how, asked))
 
     def test_a_tile_with_no_height_without_a_missing_file_keeps_its_ledger_entry(self):
         """A file can meet a tile only at the coast, so the tile has no source, and the run goes on."""

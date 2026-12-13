@@ -1,0 +1,6 @@
+name = "TrailView pannonia: Fruška Gora"
+kind = "box"
+# west, south, east, north
+box = [19.62, 44.95, 20.18, 45.35]
+countries = ["RS"]
+time_zone = "Europe/Belgrade"

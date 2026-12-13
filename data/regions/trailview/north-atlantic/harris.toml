@@ -1,0 +1,6 @@
+name = "TrailView north-atlantic: Harris"
+kind = "box"
+# west, south, east, north
+box = [-7.25, 57.72, -6.7, 58.02]
+countries = ["GB"]
+time_zone = "Europe/London"

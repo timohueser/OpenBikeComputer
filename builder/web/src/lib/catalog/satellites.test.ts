@@ -35,15 +35,11 @@ describe("parseCellIndex", () => {
         expect(doc.cells.map((c) => c.id)).toEqual(["18/1204/1052", "18/1204/1053"]);
         expect(doc.cells[0].bytes).toBe(583);
         expect(doc.cells[0].cell).toEqual({ log2: 18, i: 1204, j: 1052 });
-        expect(doc.cells[1].sources.map((s) => s.extract_id)).toEqual([
-            "europe/germany/baden-wuerttemberg",
-            "europe/switzerland",
-        ]);
         expect(doc.byId.get("18/1204/1052")).toBe(doc.cells[0]);
         expect(doc.known_empty.map((run) => [run.start, run.end])).toEqual([
             ["18/1204/1055", "18/1204/1055"],
         ]);
-        expect(knownEmptyAt(doc, "18/1204/1055")?.sources[0].extract_id).toBe("planet");
+        expect(knownEmptyAt(doc, "18/1204/1055")?.start).toBe("18/1204/1055");
         expect(cellIndexHas(doc, "18/1204/1055")).toBe(true);
         expect(cellIndexHas(doc, "18/1204/1054")).toBe(false);
     });
@@ -59,24 +55,18 @@ describe("parseCellIndex", () => {
         ["cells out of (i, j) order", (d) => d.cells.reverse()],
         ["a duplicated cell", (d) => (d.cells[1].id = d.cells[0].id)],
         ["more cells than the root pinned", (d) => d.cells.push(JSON.parse(JSON.stringify(d.cells[0])))],
-        ["a cell with no source extract", (d) => (d.cells[0].sources = [])],
-        ["sources out of extract_id order", (d) => d.cells[1].sources.reverse()],
-        ["a snapshot date that does not exist", (d) => (d.cells[0].sources[0].snapshot = "2026-02-30")],
         ["a missing partial flag", (d) => delete d.cells[0].partial],
         ["a truncated sha256", (d) => (d.cells[0].sha256 = "abc")],
-        ["a cell URL carrying another digest", (d) => (d.cells[0].sha256 = "0".repeat(64))],
         // A malformed id is a malformed *document*, and must arrive as one: the
         // grid's own `GridError` would sail straight past the handler that
         // catches a bad catalog and land as a blank screen instead.
         ["an id the grid does not admit", (d) => (d.cells[0].id = "18/2048/1052")],
         ["an id that is not three numbers", (d) => (d.cells[0].id = "fine/1204/1052")],
-        ["a url that is neither absolute nor root-relative", (d) => (d.cells[0].url = "cells/x.obcm")],
         ["a known-empty range in another band size", (d) => (d.known_empty[0].start = "19/0602/0527")],
         ["a known-empty range crossing rows", (d) => (d.known_empty[0].end = "18/1205/1055")],
         ["a backwards known-empty range", (d) => (d.known_empty[0].end = "18/1204/1053")],
         ["a known-empty range with a noncanonical id", (d) => (d.known_empty[0].start = "18/1204/054")],
         ["a known-empty range overlapping an artifact", (d) => (d.known_empty[0].start = "18/1204/1053")],
-        ["a known-empty range with no source", (d) => (d.known_empty[0].sources = [])],
         ["a known-empty count that disagrees with the root", (d) => (d.known_empty[0].end = "18/1204/1056")],
         ["a missing known-empty list", (d) => delete d.known_empty],
     ])("rejects %s", (_what, edit) => {

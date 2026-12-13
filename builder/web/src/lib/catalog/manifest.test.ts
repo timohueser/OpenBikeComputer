@@ -8,7 +8,8 @@
 
 import { describe, expect, it } from "vitest";
 import { CatalogFormatError, coreBand, parseRoot } from "./manifest";
-import { EXAMPLE_ROOT } from "./testdata";
+import { parseCellIndex } from "./satellites";
+import { EXAMPLE_CELL_INDEX, EXAMPLE_ROOT } from "./testdata";
 
 type LooseDoc = any; // deliberately loose: these cases break the shape on purpose
 
@@ -21,7 +22,7 @@ function mutated(edit: (doc: LooseDoc) => void): string {
 describe("parseRoot", () => {
     it("accepts the root obc-pack actually writes", () => {
         const catalog = parseRoot(EXAMPLE_ROOT);
-        expect(catalog.schema_version).toBe(3);
+        expect(catalog.schema_version).toBe(4);
         expect(catalog.schema.id).toBe("bikepacking");
         expect(catalog.schema.sha256).toMatch(/^[a-f0-9]{64}$/);
         // The generated example is self-sourced from the format crate's version constant, so this
@@ -33,9 +34,12 @@ describe("parseRoot", () => {
         expect(catalog.skins[1].preview).toMatchObject({
             bytes: 19,
         });
-        expect(catalog.skins[1].preview?.url).toMatch(
-            /^https:\/\/maps\.example\.org\/catalog\/previews\/default\.[0-9a-f]{64}\.png$/,
-        );
+        expect(catalog.skins[1].preview?.sha256).toMatch(/^[0-9a-f]{64}$/);
+        expect(catalog.extracts.map((e) => e.extract_id)).toEqual([
+            "europe/germany/baden-wuerttemberg",
+            "europe/switzerland",
+            "planet",
+        ]);
         expect(catalog.regions.map((r) => r.id)).toEqual([
             "europe/switzerland",
             "europe/switzerland/basel-stadt",
@@ -92,19 +96,33 @@ describe("parseRoot", () => {
         expect(parseRoot(doc).regions).toHaveLength(2);
     });
 
-    it("rejects mutable or incorrectly pinned object URLs", () => {
-        const body = mutated((d) => {
-            d.cell_index[0].url = "https://maps.example.org/catalog/cells/coarse/index.json";
-            d.regions[0].cells_url = "https://maps.example.org/catalog/regions/europe/switzerland/cells.json";
-            d.skins[1].preview.url = "https://maps.example.org/catalog/previews/default.png";
-        });
-        expect(() => parseRoot(body)).toThrow(CatalogFormatError);
+    it("reads version 3: no extracts, and the url and sources of its entries unread", () => {
+        const root = parseRoot(
+            mutated((d) => {
+                d.schema_version = 3;
+                delete d.extracts;
+                for (const ref of d.cell_index) ref.url = `/objects/${ref.sha256}`;
+            }),
+        );
+        expect([root.schema_version, root.extracts]).toEqual([3, []]);
+        const index = JSON.parse(EXAMPLE_CELL_INDEX) as LooseDoc;
+        index.schema_version = 3;
+        for (const cell of index.cells) {
+            cell.url = `/objects/${cell.sha256}`;
+            cell.sources = [{ extract_id: "europe/switzerland", snapshot: "2026-07-19" }];
+        }
+        const fine = root.cell_index.find((ref) => ref.band === "fine")!;
+        expect(parseCellIndex(JSON.stringify(index), root, fine).cells).toHaveLength(2);
     });
 
     it.each<[string, (d: LooseDoc) => void]>([
-        ["an envelope version it does not implement", (d) => (d.schema_version = 4)],
+        ["an envelope version it does not implement", (d) => (d.schema_version = 2)],
         ["a missing schema_version", (d) => delete d.schema_version],
         ["a missing schema", (d) => delete d.schema],
+        ["no extracts", (d) => (d.extracts = [])],
+        ["extracts out of order", (d) => d.extracts.reverse()],
+        ["an extract listed twice", (d) => d.extracts.push(d.extracts.at(-1))],
+        ["an extract snapshot that does not exist", (d) => (d.extracts[0].snapshot = "2026-02-30")],
     ])("rejects %s", (_what, edit) => {
         expect(() => parseRoot(mutated(edit))).toThrow(CatalogFormatError);
     });
@@ -157,9 +175,7 @@ describe("parseRoot", () => {
             ["a colour outside RGB565", (d) => (d.skins[0].styles[0].color = 70_000)],
             ["two skins sharing an id", (d) => (d.skins[1].id = d.skins[0].id)],
             ["no skins at all", (d) => (d.skins = [])],
-            ["a preview URL that cannot be resolved", (d) => (d.skins[1].preview.url = "default.png")],
             ["a truncated preview digest", (d) => (d.skins[1].preview.sha256 = "abc")],
-            ["a preview URL carrying another digest", (d) => (d.skins[1].preview.sha256 = "0".repeat(64))],
             ["a negative preview size", (d) => (d.skins[1].preview.bytes = -1)],
         ])("rejects %s", (_what, edit) => {
             expect(() => parseRoot(mutated(edit))).toThrow(CatalogFormatError);
@@ -184,9 +200,6 @@ describe("parseRoot", () => {
             ["two regions sharing an id", (d) => (d.regions[1].id = d.regions[0].id)],
             ["a parent that is not in the catalog", (d) => (d.regions[1].parent = "europe/atlantis")],
             ["a truncated cells_sha256", (d) => (d.regions[0].cells_sha256 = "abc")],
-            ["a cells URL carrying another digest", (d) => (d.regions[0].cells_sha256 = "0".repeat(64))],
-            ["a cells_url that is neither absolute nor root-relative", (d) => (d.regions[0].cells_url = "cells.json")],
-            ["a cells_url with a query", (d) => (d.regions[0].cells_url += "?download=1")],
             ["a missing partial-cell split", (d) => delete d.regions[0].partial_cell_count_by_band],
             ["an unclosed boundary ring", (d) => d.regions[0].boundary.rings[0].pop()],
             ["a boundary point that is not [lat, lon]", (d) => (d.regions[0].boundary.rings[0][0] = [1, 2, 3])],
@@ -208,7 +221,6 @@ describe("parseRoot", () => {
             ["a cell_log2 that disagrees with its band", (d) => (d.cell_index[0].cell_log2 = 18)],
             ["entries out of descending cell_log2 order", (d) => d.cell_index.reverse()],
             ["a truncated sha256", (d) => (d.cell_index[0].sha256 = "abc")],
-            ["an index URL carrying another digest", (d) => (d.cell_index[0].sha256 = "0".repeat(64))],
             ["a negative known-empty count", (d) => (d.cell_index[0].known_empty_count = -1)],
             ["a known-empty count larger than uint32", (d) => (d.cell_index[0].known_empty_count = 2 ** 32)],
             ["a missing known-empty count", (d) => delete d.cell_index[2].known_empty_count],

@@ -476,7 +476,7 @@ pub fn assemble_full(
     // 4. The raster, prepared before anything is laid out. Its region pointer is a header field,
     // so the map cannot be laid out until every cell has been checked and placed: a bad terrain
     // cell must abort before the header commits to a region that will not be there.
-    let terrain_region = match &terrain {
+    let mut terrain_region = match &terrain {
         None => None,
         Some(job) => {
             let plan = terrain::TerrainPlan::over(job.params, assembly)?;
@@ -500,7 +500,6 @@ pub fn assemble_full(
         assembly,
         chunk_size,
         terrain_region.as_ref().map_or(0, |r| r.bytes()),
-        terrain_region.as_ref().is_some_and(|r| r.has_surface()),
         (style_len, poi_len, nav_projection, landmark_section.section_len(), peak_section.section_len()),
     )?;
     let t_plan = clock.now_us();
@@ -593,7 +592,7 @@ pub fn assemble_full(
             &peak_section,
             &merged_nav,
             &profile_table,
-            terrain_region.as_ref(),
+            terrain_region.as_mut(),
             scratch,
             &mut sink,
         )?;
@@ -725,13 +724,11 @@ fn plan_map(
     assembly: AlignedBox,
     chunk_size: usize,
     terrain_bytes: u64,
-    surface_terrain: bool,
     lens: (usize, u64, nav::NavProjection, u64, u64),
 ) -> Result<MapPlan> {
     let (style_len, poi_len, nav_projection, landmark_bytes, peak_bytes) = lens;
     let all_lods: Vec<usize> = (0..schema.lods.len()).collect();
     let mut plan = build_map(schema, cells, assembly, chunk_size, &all_lods, terrain_bytes)?;
-    plan.surface_terrain = surface_terrain;
     plan.landmark_bytes = landmark_bytes;
     plan.peak_bytes = peak_bytes;
     plan.bytes = emit::projected_bytes(&plan, style_len, poi_len, nav_projection)?;
@@ -766,14 +763,5 @@ fn build_map(
             .collect();
         plans.push(graft::plan_lod(i, entry.max_mpp, chunk_size, box_, band.cell_log2, &present, cells)?);
     }
-    Ok(MapPlan {
-        box_,
-        lods: plans,
-        landmark_bytes: 0,
-        peak_bytes: 0,
-        terrain_bytes,
-        surface_terrain: false,
-        bytes: 0,
-        sha256: [0; 32],
-    })
+    Ok(MapPlan { box_, lods: plans, landmark_bytes: 0, peak_bytes: 0, terrain_bytes, bytes: 0, sha256: [0; 32] })
 }

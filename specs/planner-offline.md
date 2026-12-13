@@ -81,9 +81,9 @@ each side by the half-sizes of the snap window of 1 km at the corner of the area
 That window is the largest of any point of the area, so no point of the area is `missing_region`.
 Long roads do not count. The phone selects these cells from `routing/directory.bin`.
 
-The download service reads `offline/catalog.json` when it starts, and the cell files of each
-request. An entry is a step index entry: the decoded `bytes` and `sha256`, and the `transport`
-above.
+The download service reads `offline/catalog.json` when it starts. It reads the file of a cell the
+first time that a request covers it, and again to build a bundle that holds the cell. An entry is a
+step index entry: the decoded `bytes` and `sha256`, and the `transport` above.
 
 | `offline/catalog.json` field | Value |
 | --- | --- |
@@ -103,10 +103,10 @@ above.
 | `files` | The search databases and the route catalog file of the cell, each mapped to its entry |
 | `packs` | The map packs that an area of the cell takes, each mapped to its entry |
 
-The `packs` of a cell are the basemap, places, overlay and terrain packs of its `bounds`. Terrain
-adds one ring of tiles. They omit the zoom 13 terrain
-packs. The service selects these objects and writes only the selection manifests. It does not
-rebuild routing, SQLite databases, or map payloads.
+The `packs` of a cell are the basemap, places, overlay and terrain packs of its `bounds`. They omit
+the zoom 13 terrain packs. Terrain takes no ring of neighbour tiles, so shading and contours end at
+the edge of an area with a seam of one tile. The service selects these objects and writes only the
+selection manifests. It does not rebuild routing, SQLite databases, or map payloads.
 
 A selection keeps every glyph range path, `maps/assets/fonts/STACK/RANGE.pbf`. All range paths of
 one font stack share `offline/fonts/STACK.pbf`. This file joins the stack's range files in range
@@ -143,7 +143,10 @@ Without `downloads`, it calls `/planner-offline` of the API origin. A job `sourc
 
 The ID hashes the selection format (`8`), the publication catalog, the bounds of the grid cells
 that the request overlaps, the SHA-256 of each of their cell files, and the URL of the object pool.
-A cell of the catalog without its cell file is an error. Repeated selections reuse metadata.
+A cell of the catalog without its cell file is an error when the service reads it. A request whose
+box covers more than 200 cells of the grid is refused before the service reads a file. The service
+keeps the digest and the bounds of each cell file that it read until it stops, so a repeated
+selection whose bundle is in the cache reads no cell file.
 Cancellation stops the client request. Error responses contain `message`. Selections outside the
 release bounds are rejected.
 

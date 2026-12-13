@@ -30,7 +30,10 @@ class PatientSource implements RangeSource {
             void response.body?.cancel().catch(() => {});
             throw new Error(`${this.url} does not serve byte ranges.`);
         }
-        return { data: await response.arrayBuffer() };
+        const data = await response.arrayBuffer();
+        // Only the initial header probe can legitimately extend past the end of the archive.
+        if (offset > 0 && data.byteLength !== length) throw new Error(`Incomplete range from ${this.url}.`);
+        return { data };
     }
 }
 
@@ -141,8 +144,8 @@ export interface Source { metadata: Record<string, unknown>; minZoom: number; ma
  * A hosted region serves TileJSON (with the archive metadata at the top level) and tiles from the
  * tile service; a local region reads the PMTiles archive.
  */
-export async function openSource(url: string): Promise<Source> {
-    const signal = requestSignal();
+export async function openSource(url: string, stop?: AbortSignal): Promise<Source> {
+    const signal = stop ? AbortSignal.any([requestSignal(), stop]) : requestSignal();
     if (new URL(url).pathname.endsWith('.json')) {
         const response = await releaseFetch(url, { signal });
         if (!response.ok) throw new Error(`TileJSON answered ${response.status}.`);
@@ -150,7 +153,7 @@ export async function openSource(url: string): Promise<Source> {
         const template: string = json.tiles[0];
         return { metadata: json, minZoom: json.minzoom, maxZoom: json.maxzoom, bounds: json.bounds, get: (z, x, y, signal) => fetchTile(template, z, x, y, signal) };
     }
-    const tiles = patientArchive(url);
+    const tiles = patientArchive(url, stop);
     // PMTiles reads its header without a signal.
     const [header, metadata] = await waiting(Promise.all([tiles.getHeader(), tiles.getMetadata() as Promise<Record<string, unknown>>]), signal);
     return {

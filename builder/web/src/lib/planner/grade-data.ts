@@ -28,37 +28,45 @@ export function profileGrades(samples: readonly { progress: number; height: numb
     return grades;
 }
 
+const band = (label: string, color: string, dark = color) => ({ label, color, dark });
+
+/** The steepness bands, from the steepest descent through flat to the steepest climb, and Unknown last. Only flat and
+ * Unknown differ between the light and the dark theme. */
 export const gradeBands = [
-    { label: '20%+', color: '#7030a0', dark: '#d79bef' },
-    { label: '15–20%', color: '#5757b6', dark: '#b4a1ed' },
-    { label: '10–15%', color: '#356cc1', dark: '#8eacf1' },
-    { label: '6–10%', color: '#2187bb', dark: '#6fc4ee' },
-    { label: '3–6%', color: '#349eac', dark: '#68d0d9' },
-    { label: 'Flat · <3%', color: '#38834b', dark: '#86ca8f' },
-    { label: '3–6%', color: '#78a528', dark: '#b5d76c' },
-    { label: '6–10%', color: '#c4ac16', dark: '#eed558' },
-    { label: '10–15%', color: '#ec5036', dark: '#ff987d' },
-    { label: '15–20%', color: '#c72232', dark: '#ff7080' },
-    { label: '20%+', color: '#95162c', dark: '#ed4967' },
-    { label: 'Unknown', color: '#77746a', dark: '#b8b5ac' },
+    band('20%+', '#253f73'),
+    band('15–20%', '#2a6f8f'),
+    band('10–15%', '#3f9da3'),
+    band('6–10%', '#7fc4ba'),
+    band('3–6%', '#bfe0d6'),
+    band('Flat · <3%', '#dfdcb4', '#57543e'),
+    band('3–6%', '#f2dc5d'),
+    band('6–10%', '#f4a81d'),
+    band('10–15%', '#e8782a'),
+    band('15–20%', '#c9401f'),
+    band('20%+', '#7e1f2b'),
+    band('Unknown', '#77746a', '#b8b5ac'),
 ];
 
 export const gradeThresholds = [3, 6, 10, 15, 20];
 
-/** SVG paths of the line of a profile, one for each band of `gradeBands`, in the box of `profilePaths`. */
-export function gradePaths(samples: readonly { progress: number; height: number | null }[], grades: readonly (number | null)[], low: number, high: number): string[] {
-    const paths = gradeBands.map(() => '');
-    const y = (height: number) => 105 - (height - low) / (high - low) * 100;
-    let previous = -1;
-    for (let i = 0; i < grades.length; i++) {
+/** The band of each of `count` equal columns of the stretch `from`–`to` of a profile: the band of `gradeBands` with the
+ * most length in the column, or -1 where no segment with known heights reaches it. */
+export function gradeColumns(samples: readonly { progress: number; height: number | null }[], grades: readonly (number | null)[],
+    from: number, to: number, count: number): number[] {
+    const width = (to - from) / count, length = new Float64Array(count * gradeBands.length);
+    for (let i = 0; i < grades.length && width > 0; i++) {
         const a = samples[i], b = samples[i + 1];
-        if (a.height === null || b.height === null) { previous = -1; continue; }
-        const band = gradeBand(grades[i]);
-        if (band !== previous) paths[band] += `M${a.progress * 1000} ${y(a.height)}`;
-        paths[band] += `L${b.progress * 1000} ${y(b.height)}`;
-        previous = band;
+        if (a.height === null || b.height === null) continue;
+        const start = Math.max(from, a.progress), end = Math.min(to, b.progress), band = gradeBand(grades[i]);
+        for (let column = Math.floor((start - from) / width); column < count && from + column * width < end; column++) {
+            length[column * gradeBands.length + band] += Math.min(end, from + (column + 1) * width) - Math.max(start, from + column * width);
+        }
     }
-    return paths;
+    return Array.from({ length: count }, (_, column) => {
+        const bands = length.subarray(column * gradeBands.length, (column + 1) * gradeBands.length);
+        const most = bands.indexOf(Math.max(...bands));
+        return bands[most] > 0 ? most : -1;
+    });
 }
 
 export function gradeBand(grade: number | null): number {
@@ -67,10 +75,4 @@ export function gradeBand(grade: number | null): number {
     let level = 0;
     while (level < gradeThresholds.length && magnitude >= gradeThresholds[level]) level++;
     return 5 + (grade < 0 ? -level : level);
-}
-
-export function formatGrade(grade: number | null): string {
-    if (grade === null) return 'Grade unknown';
-    const rounded = Math.round(grade * 10) / 10;
-    return `${rounded > 0 ? '+' : rounded < 0 ? '−' : ''}${Math.abs(rounded).toFixed(1)}% grade`;
 }

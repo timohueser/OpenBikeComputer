@@ -1,91 +1,95 @@
 <script lang="ts">
-    import { duration } from '../../lib/planner/editor';
+    import { clock } from '../../lib/settings/format';
     import type { Channel } from '../../lib/ride/numbers';
     import { ROUTES } from '../../lib/routes';
 
-    /** The time in each zone of a sensor of a ride: one bar of five parts, or with `list` one row for each zone, the
-     * hardest first, with its bar and its time. The times are in hours and minutes; where the longest is under
-     * SHORT_S, as in a short stretch of a ride, they are in minutes and seconds. A sensor with no limit shows the link
-     * to the Settings. */
-    let { channel, unit, missing, list = false }: {
+    /** The time in each zone of a sensor of a ride: one row for each zone, the easiest first, with the colour and the name
+     * of the zone, a bar of its time against the longest, and the time, as "0:13 h"; where the longest is under SHORT_S,
+     * as in a short stretch of a ride, in minutes and seconds, as "6:30 min". A sensor with no limit
+     * shows the link to the Settings. */
+    let { channel, unit, missing }: {
         channel: Channel;
         /** The unit of the zones: "bpm" or "W". */
         unit: string;
         /** The limit that the zones need, such as "maximum heart rate". */
         missing: string;
-        list?: boolean;
     } = $props();
 
     const SHORT_S = 600;
     const longest = $derived(Math.max(1, ...(channel.zones ?? []).map(zone => zone.seconds)));
     const time = $derived(longest < SHORT_S
-        ? (seconds: number) => `${Math.floor(Math.round(seconds) / 60)}m ${Math.round(seconds) % 60}s`
-        : (seconds: number) => duration(seconds / 3600));
+        ? (seconds: number) => [clock(seconds / 60), 'min']
+        : (seconds: number) => [clock(seconds / 3600), 'h']);
     const zones = $derived((channel.zones ?? []).map(({ zone, seconds }, i) => ({
         name: zone.name, seconds, colour: `var(--zone-${i + 1})`,
-        text: `${zone.name} · ${Number.isFinite(zone.to) ? `${zone.from}–${zone.to}` : `${zone.from}+`} ${unit} · ${time(seconds)}`,
+        range: `${Number.isFinite(zone.to) ? `${zone.from}–${zone.to}` : `${zone.from}+`} ${unit}`,
     })));
 </script>
 
 {#if !channel.zones}
     <p class="note">Set your {missing} in <a href={ROUTES.settings}>Settings</a> to see zones.</p>
-{:else if list}
-    <ul>
-        {#each [...zones].reverse() as zone (zone.name)}
-            <li title={zone.text}><span>{zone.name}</span><i style:width={`${zone.seconds / longest * 100}%`} style:background={zone.colour}></i><small>{time(zone.seconds)}</small></li>
+{:else}
+    <!-- The range of a zone is read with its name and not shown; the bar says nothing more. -->
+    <ul class="zones">
+        {#each zones as zone (zone.name)}
+            {@const [figure, measure] = time(zone.seconds)}
+            <li>
+                <i style:background={zone.colour}></i><span>{zone.name} <span class="visually-hidden">{zone.range}</span></span>
+                <span class="track" aria-hidden="true"><span style:width={`${zone.seconds / longest * 100}%`} style:background={zone.colour}></span></span>
+                <b>{figure} <small>{measure}</small></b>
+            </li>
         {/each}
     </ul>
-{:else}
-    <div class="bar" role="img" aria-label={zones.map(zone => zone.text).join(', ')}>
-        {#each zones as zone (zone.name)}<span style:flex-grow={zone.seconds} style:background={zone.colour} title={zone.text}></span>{/each}
-    </div>
 {/if}
 
 <style>
     .note {
-        margin: 2px 0 0;
+        margin: 0;
         color: var(--ink-soft);
-        font-size: 12.5px;
-        text-align: left;
+        font-size: 13px;
     }
     .note a {
         color: inherit;
     }
-    .bar {
-        display: flex;
-        height: 8px;
-        overflow: hidden;
-        border-radius: 3px;
-        background: var(--parchment-2);
-    }
-    .bar span {
-        flex-basis: 0;
-        min-width: 0;
-    }
     ul {
-        display: grid;
-        gap: 12px;
         margin: 0;
         padding: 0;
         list-style: none;
     }
     li {
         display: grid;
-        grid-template-columns: 22px minmax(0, 1fr) 54px;
+        grid-template-columns: 10px 22px minmax(0, 1fr) 68px;
         gap: 8px;
         align-items: center;
-        font-size: 13px;
+        height: 30px;
+        font-size: 14px;
     }
-    /* A zone with no time keeps a mark of its colour. */
     i {
-        min-width: 2px;
+        width: 10px;
         height: 10px;
-        border-radius: 3px;
+        border-radius: 2px;
     }
-    small {
-        color: var(--ink-soft);
-        font-size: 12.5px;
+    li > span:first-of-type {
+        font-family: var(--mono);
+    }
+    /* The bar starts at the left edge of its track. */
+    .track {
+        height: 12px;
+        overflow: hidden;
+        border-radius: 2px;
+        background: var(--tan-1);
+    }
+    .track span {
+        display: block;
+        height: 100%;
+    }
+    b {
+        font: 700 14px var(--mono);
         font-variant-numeric: tabular-nums;
         text-align: right;
+        white-space: nowrap;
+    }
+    b small {
+        font-size: 11px;
     }
 </style>

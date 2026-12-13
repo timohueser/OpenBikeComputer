@@ -1,0 +1,6 @@
+name = "TrailView sw-iberia: Arrábida"
+kind = "box"
+# west, south, east, north
+box = [-9.25, 38.32, -8.75, 38.66]
+countries = ["PT"]
+time_zone = "Europe/Lisbon"

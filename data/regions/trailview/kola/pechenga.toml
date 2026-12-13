@@ -1,0 +1,6 @@
+name = "TrailView kola: Pechenga"
+kind = "box"
+# west, south, east, north
+box = [31.1, 69.38, 32.55, 69.92]
+countries = ["RU"]
+time_zone = "Europe/Moscow"

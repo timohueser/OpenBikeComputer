@@ -1,16 +1,18 @@
 //! The facts of each catalog route for the search of the Explore page: the car parks, the lifts
-//! and the places near it, its shares of paved length, big road, canopy and water, its snow
+//! and the places near it, its ridge stretches and shares of paved length, big road, canopy and water, its snow
 //! window, and for a one-way route the lift between its ends and the time back. The section "Facts files" of
 //! `specs/route-catalog.md` defines the files.
 
 pub mod geometry;
 pub mod places;
+mod ridge;
 pub mod shares;
 pub mod snow;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use obc_data::pmtiles::Archive;
+use obc_dem::planner::{Recent, Terrain};
 use planner_router::model::Pace;
 use planner_router::shape::P;
 use rayon::prelude::*;
@@ -150,6 +152,7 @@ pub struct Entry {
     pub lifts: Vec<(Id, u32)>,
     pub places: Vec<(Id, u32)>,
     pub shares: Shares,
+    pub ridge: ridge::Ridge,
     /// None without a snow archive.
     pub snow: Option<Snow>,
     /// One-way routes only: the lift whose valley station lies at one end of the line and whose
@@ -182,6 +185,13 @@ impl Entry {
         }
         if let Some(canopy) = shares.canopy_pct() {
             entry["canopy_pct"] = json!(canopy);
+        }
+        if self.ridge.metres > 0 {
+            entry["ridge_m"] = json!(self.ridge.metres);
+            entry["ridge_longest_m"] = json!(self.ridge.longest);
+            if let Some(cover) = self.ridge.canopy_pct {
+                entry["ridge_canopy_pct"] = json!(cover);
+            }
         }
         match self.snow.map(|snow| snow.window) {
             Some(Window::Free(first, last)) => entry["snow_free"] = json!([first, last]),
@@ -272,6 +282,7 @@ pub fn back_s(route: &Route) -> u64 {
 /// each None without its archive.
 #[derive(Clone, Copy, Default)]
 struct Layers<'a> {
+    ridge: ridge::Ridge,
     forest: Option<&'a [Option<bool>]>,
     snow: Option<&'a [Option<Steps>]>,
 }
@@ -305,6 +316,7 @@ fn entry(route: &Route, samples: &[P], places: &Places, roads: &Roads, layers: L
         parking: nearest(parking, 2 * NEAREST),
         lifts: nearest(lifts, NEAREST),
         places: nearest(nearby.filter_map(|place| metres(place, PLACE_M)).collect(), usize::MAX),
+        ridge: layers.ridge,
         shares: Shares::new(samples, roads, places, layers.forest),
         snow: layers.snow.map(snow::window),
         lift_ends: one_way.then(|| lift_ends(&route.line, stations.into_iter())).flatten(),
@@ -318,12 +330,30 @@ pub fn entries(
     routes: &[Route],
     places: &Places,
     roads: &Roads,
+    terrain: &Terrain,
     [canopy, snow]: [Option<&Archive>; 2],
 ) -> Result<BTreeMap<i64, Entry>, String> {
     let samples: Vec<Vec<P>> = routes.par_iter().map(|route| shares::samples(&route.line, route.length_m)).collect();
-    let all = samples.concat();
-    let forest = canopy.map(|archive| shares::forest(archive, &all)).transpose()?;
+    let mut ridges: Vec<_> = routes
+        .par_iter()
+        .map_init(Recent::default, |recent, route| {
+            if !matches!(route.kind.as_str(), "hiking" | "foot") {
+                return Ok(Default::default());
+            }
+            ridge::measure(&route.line, route.length_m, |[lon, lat]| terrain.height(lat, lon, recent))
+        })
+        .collect::<Result<_, String>>()?;
+    let mut all = samples.concat();
     let snow = snow.map(|archive| snow::read(archive, &all)).transpose()?;
+    let mut offsets = vec![all.len()];
+    // Only the forest lookup needs the retained ridge centres after the regular samples.
+    for (_, points) in &mut ridges {
+        if canopy.is_some() {
+            all.extend(std::mem::take(points));
+        }
+        offsets.push(all.len());
+    }
+    let forest = canopy.map(|archive| shares::forest(archive, &all)).transpose()?;
     drop(all);
     let mut starts = vec![0];
     starts.extend(samples.iter().scan(0, |start, samples| {
@@ -332,7 +362,12 @@ pub fn entries(
     }));
     let layers = |i: usize| {
         let range = starts[i]..starts[i + 1];
+        let mut ridge = ridges[i].0;
+        if let Some(forest) = &forest {
+            ridge.cover(&forest[offsets[i]..offsets[i + 1]]);
+        }
         Layers {
+            ridge,
             forest: forest.as_ref().map(|forest| &forest[range.clone()]),
             snow: snow.as_ref().map(|snow| &snow[range]),
         }
@@ -479,12 +514,14 @@ mod tests {
             lifts,
             places,
             shares,
+            ridge: Default::default(),
             snow: None,
             lift_ends: None,
             back_s: Some(100),
         };
         let mut entries =
             BTreeMap::from([(-501, entry(vec![(Id::Way(5), 0)], vec![])), (7, entry(vec![], vec![(Id::Way(1), 40)]))]);
+        entries.get_mut(&7).unwrap().ridge = ridge::Ridge { metres: 1200, longest: 900, canopy_pct: Some(0) };
         entries.get_mut(&7).unwrap().snow = Some(Snow { window: Window::Never, left_out: 0 });
         let cells =
             BTreeMap::from([("9-1-1".into(), vec![-501, 7]), ("9-1-2".into(), vec![7]), ("9-1-3".into(), vec![])]);
@@ -492,7 +529,7 @@ mod tests {
         let lift = json!({"kind": "lift", "at_udeg": top, "valley_udeg": valley, "parking": "w4"});
         let parking = json!({"kind": "parking", "size": "small", "at_udeg": [east(100.0), LAT]});
         let route = json!({"lifts": [["w1", 40]], "paved_pct": 30, "big_road_pct": 0, "water_pct": 0, "snow_free": [],
-                           "back_s": 100});
+                           "ridge_m": 1200, "ridge_longest_m": 900, "ridge_canopy_pct": 0, "back_s": 100});
         assert_eq!(files["9-1-2"], json!({"format": 1, "places": {"w1": lift, "w4": parking}, "routes": {"7": route}}));
         let keys = |value: &Value| value.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
         assert_eq!(

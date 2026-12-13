@@ -1,5 +1,6 @@
 //! Runs: a run fetches and builds a plan, as many steps at a time as the machine allows. It keeps
-//! its status in `runs/<id>/status.json` of the store, and its log in `runs/<id>/log`.
+//! its status in `runs/<id>/status.json` of the store, the summary of it that the list of runs
+//! reads in `runs/<id>/summary.json`, and its log in `runs/<id>/log`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
@@ -7,7 +8,7 @@ use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use schemars::JsonSchema;
@@ -19,7 +20,7 @@ use crate::date;
 use crate::fetch::{self, http::Http};
 use crate::release::Output;
 use crate::sources::Source;
-use crate::store::{Lock, Store};
+use crate::store::{Lock, Store, RESERVE};
 
 /// How many steps run at a time.
 #[derive(Debug, Clone, Copy)]
@@ -76,6 +77,11 @@ pub struct Context<'a> {
 pub enum Event {
     Phase {
         phase: Phase,
+    },
+    /// The region and the parts of the settings that an update bakes.
+    Settings {
+        region: String,
+        parts: Vec<String>,
     },
     /// The switch of the target to `release`.
     Switched {
@@ -144,8 +150,10 @@ impl std::fmt::Display for Phase {
 
 /// The status file and the log file of a run.
 const STATUS: &str = "status.json";
+/// The [`Summary`] of the status, which the list of runs reads in place of the status.
+const SUMMARY: &str = "summary.json";
 const LOG: &str = "log";
-/// The review that a run of `update --plan` wrote.
+/// The review that a run of `update --dry-run` wrote.
 pub const REVIEW: &str = "review.json";
 /// The file whose presence stops a run: `obc data runs RUN --stop` writes it.
 const STOP: &str = "stop";
@@ -174,8 +182,6 @@ pub struct Run {
     /// The index in `status.layers` and the leaf of each step that the plan bakes.
     planned: HashMap<String, (usize, Option<String>)>,
     leaf_steps: HashMap<(usize, String), HashMap<String, LeafStep>>,
-    /// Set when another run took the lock of the target of this run.
-    stop: Arc<AtomicBool>,
     /// Whether another process reserved the run, and this one runs it without a terminal.
     detached: bool,
     _lock: Lock,
@@ -207,10 +213,19 @@ pub fn reserve(store: &Store, args: &[String]) -> Result<String, String> {
     unreachable!("the ids never run out")
 }
 
-/// Write `status` into the folder `dir` of its run, with one rename.
+/// Write `status` and its summary into the folder `dir` of its run, each with one rename.
 fn write_status(dir: &Path, status: &Status) -> Result<(), String> {
-    let bytes = serde_json::to_vec_pretty(status).map_err(|e| e.to_string())?;
-    let (path, part) = (dir.join(STATUS), dir.join(format!(".{STATUS}.part")));
+    write_file(dir, STATUS, serde_json::to_vec_pretty(status).map_err(|e| e.to_string())?)?;
+    write_summary(dir, &Summary::of(status))
+}
+
+fn write_summary(dir: &Path, summary: &Summary) -> Result<(), String> {
+    write_file(dir, SUMMARY, serde_json::to_vec(summary).map_err(|e| e.to_string())?)
+}
+
+/// Write the file `name` of the folder `dir` of a run with one rename.
+fn write_file(dir: &Path, name: &str, bytes: Vec<u8>) -> Result<(), String> {
+    let (path, part) = (dir.join(name), dir.join(format!(".{name}.part")));
     fs::write(&part, bytes).and_then(|()| fs::rename(&part, &path)).map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -249,7 +264,6 @@ impl Run {
             unsaved: false,
             planned: HashMap::new(),
             leaf_steps: HashMap::new(),
-            stop: Arc::new(AtomicBool::new(false)),
             detached,
             _lock: lock,
             using: Some(using),
@@ -354,6 +368,11 @@ impl Run {
                 let started = date::timestamp(date::now());
                 status.phases.push(PhaseState { phase, state: State::Running, started, waiting: None });
                 format!("phase {phase}")
+            }
+            Event::Settings { region, parts } => {
+                let line = format!("settings: region {region}, parts {}", parts.join(","));
+                (status.region, status.parts) = (Some(region), parts);
+                line
             }
             Event::Waiting { reason } => {
                 let line = format!("waiting: {reason}");
@@ -461,8 +480,9 @@ impl Run {
 
     /// The layers of the steps that `plan` bakes, with the leaves of a tiled layer.
     fn plan_layers(&mut self, plan: &Plan, steps: &[&Step]) -> Result<(), String> {
+        let by_name: HashMap<&str, &Step> = steps.iter().map(|step| (step.name.as_str(), *step)).collect();
         for build in plan.builds() {
-            let Some(step) = steps.iter().find(|step| step.name == build.step) else { continue };
+            let Some(&step) = by_name.get(build.step.as_str()) else { continue };
             if self.planned.contains_key(&step.name) {
                 continue;
             }
@@ -500,23 +520,20 @@ impl Run {
     }
 
     pub fn check_stop(&self, store: &Store) -> Result<(), String> {
-        if self.stop.load(Ordering::Relaxed) {
-            return Err("the run stopped: another run took the lock of its target".into());
-        }
+        self.check_stopped()?;
+        crate::store::check_free(store.root(), 0)
+    }
+
+    fn check_stopped(&self) -> Result<(), String> {
         if self.stopping() {
             return Err("the run stopped on a signal or `obc data runs RUN --stop`; it keeps what it baked".into());
         }
-        crate::store::check_free(store.root(), 0)
+        Ok(())
     }
 
     /// Whether a signal or `obc data runs RUN --stop` stops the run.
     pub fn stopping(&self) -> bool {
         signalled() || self.dir.join(STOP).exists()
-    }
-
-    /// The flag that stops the run before its next fetch or step.
-    pub fn stopper(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.stop)
     }
 
     /// Write the status and flush the log.
@@ -536,7 +553,9 @@ impl Run {
             return Err("the limit of jobs is 0; it must be 1 or more".into());
         }
         let ordered = order(steps)?;
-        if let Some(build) = plan.builds().find(|build| !ordered.iter().any(|step| step.name == build.step)) {
+        let position: HashMap<&str, usize> =
+            ordered.iter().enumerate().map(|(i, step)| (step.name.as_str(), i)).collect();
+        if let Some(build) = plan.builds().find(|build| !position.contains_key(build.step.as_str())) {
             return Err(format!("the plan builds `{}`, which no step makes", build.step));
         }
         self.plan_layers(plan, &ordered)?;
@@ -557,8 +576,6 @@ impl Run {
                 needed.extend(step.reads());
             }
         }
-        let position: HashMap<&str, usize> =
-            ordered.iter().enumerate().map(|(i, step)| (step.name.as_str(), i)).collect();
         let mut pending: Vec<&Step> = ordered.into_iter().filter(|step| needed.contains(step.name.as_str())).collect();
         longest_first(&mut pending, &planned);
         let outdated = "the plan is outdated; plan again";
@@ -567,20 +584,27 @@ impl Run {
         let mut built = Vec::new();
         let mut failure: Option<String> = None;
         let (mut running, mut reserved) = (0, 0);
+        let (disks, mut taken) = (Disks::of(store), [0, 0]);
         let (sender, receiver) = mpsc::channel();
         // Set when the run stops: the process group of each step that runs gets SIGTERM.
         let steps_stop = AtomicBool::new(false);
         std::thread::scope(|scope| loop {
-            if failure.is_none() {
-                failure = self.check_stop(store).err();
-            }
+            // A disk that cannot tell its free bytes fails the run: no step starts.
+            let free = match pending.is_empty() {
+                true => [0, 0],
+                false => disks.free().unwrap_or_else(|error| {
+                    failure.get_or_insert(error);
+                    [0, 0]
+                }),
+            };
             let (mut i, mut held) = (0, false);
             while failure.is_none() && i < pending.len() {
-                if let Err(error) = self.check_stop(store) {
-                    failure = Some(error);
-                    break;
-                }
                 let step = pending[i];
+                // A prepared step that cannot start waits without another look.
+                if (running >= limits.jobs || held) && ready.contains_key(step.name.as_str()) {
+                    i += 1;
+                    continue;
+                }
                 if !step.reads().all(|name| done.contains_key(name)) {
                     i += 1;
                     continue;
@@ -660,18 +684,44 @@ impl Run {
                     _ => 0,
                 };
                 let over = limits.memory_bytes.is_some_and(|memory| reserved + cost > memory);
+                let mut need = disks.need(build.estimate);
+                let short = Disks::short(free, taken, need);
+                if let Some(disk) = short.filter(|_| running == 0) {
+                    self.failed(step, disks.lacks(disk, free, need), &mut failure);
+                    break;
+                }
                 // A step that does not fit holds back the steps after it, so that it starts first.
-                held |= running > 0 && over;
+                held |= running > 0 && (over || short.is_some());
                 if running >= limits.jobs || held {
                     ready.insert(step.name.as_str(), prepared);
                     i += 1;
                     continue;
                 }
+                // `Disks::short` checked the disks.
+                if let Err(error) = self.check_stopped() {
+                    failure = Some(error);
+                    break;
+                }
                 pending.remove(i);
-                // The files of the steps that it reads; a kept step's come from the target.
-                let prepared = prepared.and_then(|(receipt, request)| {
+                // Optional cache space comes after the other steps' output and scratch estimates.
+                let cache = step.options.get("cache_bytes").and_then(|n| n.as_u64()).is_some_and(|bytes| {
+                    let disk = usize::from(disks.work.is_some());
+                    let later = pending
+                        .iter()
+                        .filter_map(|s| planned.get(s.name.as_str()))
+                        .map(|b| disks.need(b.estimate)[disk])
+                        .fold(0u64, u64::saturating_add);
+                    Disks::reserve_cache(free[disk], taken[disk], &mut need[disk], later, bytes)
+                });
+                // The files of the steps that it reads; a kept step's come from the target. A step
+                // reads a symbolic-link object through its archive file.
+                let prepared = prepared.and_then(|(receipt, mut request)| {
                     for file in request.layer_files.values().flatten() {
                         store.ensure(&file.sha256)?;
+                    }
+                    let inputs = request.snapshots.values_mut().chain(request.layers.values_mut());
+                    for path in inputs.flat_map(BTreeMap::values_mut) {
+                        *path = crate::store::readable(path)?;
                     }
                     Ok((receipt, request))
                 });
@@ -683,12 +733,14 @@ impl Run {
                         scope.spawn(move || {
                             // The loop waits for every step that it started, also one that panics.
                             let result = panic::catch_unwind(AssertUnwindSafe(|| {
-                                build_step(store, root, step, receipt, request, again, stop)
+                                build_step(store, root, step, (receipt, request), cache, again, stop)
                             }));
-                            let _ = sender.send((step, cost, result.unwrap_or_else(|payload| Err(panicked(payload)))));
+                            let result = result.unwrap_or_else(|payload| Err(panicked(payload)));
+                            let _ = sender.send((step, (cost, need), result));
                         });
                         running += 1;
                         reserved += cost;
+                        taken = [taken[0] + need[0], taken[1] + need[1]];
                     }
                     Err(e) => self.failed(step, e, &mut failure),
                 }
@@ -696,9 +748,9 @@ impl Run {
             if running == 0 {
                 break;
             }
-            let (step, cost, result) = loop {
+            let (step, (cost, need), result) = loop {
                 let received = receiver.recv_timeout(SAVE);
-                if self.stop.load(Ordering::Relaxed) || self.stopping() {
+                if self.stopping() {
                     steps_stop.store(true, Ordering::Relaxed);
                 }
                 match received {
@@ -713,6 +765,7 @@ impl Run {
             };
             running -= 1;
             reserved -= cost;
+            taken = [taken[0] - need[0], taken[1] - need[1]];
             match result {
                 Ok(result) => {
                     learn(&mut measured, &result.receipt);
@@ -881,7 +934,7 @@ struct Measured {
 
 /// What an unmeasured step reserves: a part for its process, and a part per input byte. A step that
 /// parses OSM data can peak at 15 times the bytes that it reads.
-const UNMEASURED: (u64, u64) = (512 << 20, 16);
+pub(super) const UNMEASURED: (u64, u64) = (512 << 20, 16);
 
 /// The memory that a step that reads `bytes_in` reserves: the peak of its estimate. For a guess, or
 /// an estimate without a peak, the larger of that peak and what the measured runs of the step tell:
@@ -897,6 +950,69 @@ fn reservation(estimate: Option<Estimate>, measured: Option<&Measured>, bytes_in
         smallest.max((bytes_in as f64 * most as f64 / read as f64).ceil() as u64)
     });
     peak.max(learned).unwrap_or_else(|| UNMEASURED.0.saturating_add(bytes_in.saturating_mul(UNMEASURED.1)))
+}
+
+/// The disks that steps write: that of the store, which takes their output, and that of the work
+/// folder, which takes their work files, when it is another.
+struct Disks<'a> {
+    store: &'a Path,
+    work: Option<&'a Path>,
+}
+
+impl<'a> Disks<'a> {
+    fn of(store: &'a Store) -> Self {
+        Self { store: store.root(), work: Some(store.work_folder()).filter(|work| !same_disk(store.root(), work)) }
+    }
+
+    /// The bytes that a step with `estimate` writes on each disk.
+    fn need(&self, estimate: Option<Estimate>) -> [u64; 2] {
+        let Some(Estimate { bytes_out, work_bytes, .. }) = estimate else { return [0, 0] };
+        if self.work.is_some() {
+            [bytes_out, work_bytes]
+        } else {
+            [bytes_out.saturating_add(work_bytes), 0]
+        }
+    }
+
+    /// The free bytes of each disk; `u64::MAX` where the system does not tell.
+    fn free(&self) -> Result<[u64; 2], String> {
+        let free =
+            |folder: &Path| Ok::<_, String>(crate::store::free_bytes(folder)?.map_or(u64::MAX, |(_, free)| free));
+        Ok([free(self.store)?, self.work.map_or(Ok(u64::MAX), free)?])
+    }
+
+    /// The disk whose `free` bytes cannot take `need` beside `taken` and keep [`RESERVE`] free.
+    fn short(free: [u64; 2], taken: [u64; 2], need: [u64; 2]) -> Option<usize> {
+        (0..2).find(|&disk| taken[disk].saturating_add(need[disk]).saturating_add(RESERVE) > free[disk])
+    }
+
+    fn reserve_cache(free: u64, taken: u64, need: &mut u64, later: u64, bytes: u64) -> bool {
+        let spare = free.saturating_sub(RESERVE).saturating_sub(taken).saturating_sub(*need).saturating_sub(later);
+        if free == u64::MAX || bytes == 0 || bytes > spare {
+            return false;
+        }
+        *need += bytes;
+        true
+    }
+
+    /// Why a step that needs `need` does not fit on `disk` alone.
+    fn lacks(&self, disk: usize, free: [u64; 2], need: [u64; 2]) -> String {
+        let folder = if disk == 0 { self.store } else { self.work.unwrap_or(self.store) };
+        crate::store::short_of(folder, free[disk], need[disk])
+    }
+}
+
+/// Whether `a` and `b`, or their nearest existing folders, are on one file system.
+#[cfg(unix)]
+fn same_disk(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let device = |path: &Path| path.ancestors().find_map(|path| fs::metadata(path).ok()).map(|found| found.dev());
+    device(a) == device(b)
+}
+
+#[cfg(not(unix))]
+fn same_disk(_: &Path, _: &Path) -> bool {
+    true
 }
 
 /// The step without its leaf: the leaves of a tiled step run one program.
@@ -918,8 +1034,7 @@ fn learn(measured: &mut HashMap<String, Measured>, receipt: &Receipt) {
 /// Whether a step with `key` keeps `output` of the serving release: the keys are the same, and the
 /// store has each file that no client reads, so a step that reads it finds every file.
 fn keeps(store: &Store, output: &Output, key: &str) -> bool {
-    output.key == key
-        && output.files.iter().all(|file| output.client.includes(&file.path) || store.object(&file.sha256).is_file())
+    output.key == key && output.files.iter().all(|file| output.client.includes(&file.path) || store.has(&file.sha256))
 }
 
 /// Set by SIGINT or SIGTERM.
@@ -1000,6 +1115,10 @@ pub struct Status {
     pub steps: Vec<RunStep>,
     /// The releases that the run switched the target to.
     pub switched: Vec<String>,
+    /// The region and the parts that an update bakes; `null` and empty for another run, and until
+    /// it has its settings.
+    pub region: Option<String>,
+    pub parts: Vec<String>,
     /// The size of the files of its fetches.
     pub bytes_fetched: u64,
     /// The size of the layers that it built; a reused layer is not counted.
@@ -1028,7 +1147,8 @@ pub struct PhaseState {
     pub state: State,
     /// When it began, `YYYY-MM-DDTHH:MM:SSZ`.
     pub started: String,
-    /// Why it waits: in `router-ready`, the last answer of the follower of the target.
+    /// Why it waits: in `router-ready`, the last answer of the follower of the target; in `prepare`,
+    /// the run that prepares in the store.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting: Option<String>,
 }
@@ -1103,6 +1223,9 @@ pub struct RunStep {
     pub wall_ms: Option<u64>,
     /// User plus system CPU time; `null` as `wall_ms` is, and when the system does not report it.
     pub cpu_ms: Option<u64>,
+    /// The highest anonymous memory of the step with all its processes, as in its receipt; `null`
+    /// when it ended before the first sample. A block of a prepare run has the peak resident set of
+    /// its largest process.
     pub peak_rss_bytes: Option<u64>,
     pub bytes_out: Option<u64>,
     /// The inputs that it read.
@@ -1110,7 +1233,9 @@ pub struct RunStep {
     pub error: Option<String>,
     /// The steps of this run that read it. `runs RUN` gives it; the status file has none.
     pub users: Vec<String>,
-    /// Its wall time in the newest earlier run that built it. `runs RUN` gives it.
+    /// Its wall time in the newest earlier run that built it. Only the text of `obc data runs RUN`
+    /// gives it: it reads the status of each earlier run.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub last_wall_ms: Option<u64>,
 }
 
@@ -1136,7 +1261,7 @@ impl Status {
 }
 
 /// A run, as `obc data runs` lists it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 pub struct Summary {
     pub id: String,
     /// The arguments after `obc data` that started the run.
@@ -1148,6 +1273,35 @@ pub struct Summary {
     pub wall_ms: Option<u64>,
     pub bytes_fetched: u64,
     pub bytes_built: u64,
+    /// The target that it changes: the TARGET of `update`, `publish` and `rollback`.
+    pub target: Option<String>,
+    /// The region and the parts that an update bakes.
+    pub region: Option<String>,
+    pub parts: Vec<String>,
+    /// The releases that it switched its target to.
+    pub switched: Vec<String>,
+    /// `null` unless it failed or stopped.
+    pub error: Option<RunError>,
+}
+
+impl Summary {
+    fn of(status: &Status) -> Summary {
+        let changes = ["update", "publish", "rollback"].contains(&status.args.first().map_or("", String::as_str));
+        Summary {
+            id: status.id.clone(),
+            args: status.args.clone(),
+            started: status.started.clone(),
+            state: status.state,
+            wall_ms: status.wall_ms,
+            bytes_fetched: status.bytes_fetched,
+            bytes_built: status.bytes_built,
+            target: status.args.get(1).filter(|_| changes).cloned(),
+            region: status.region.clone(),
+            parts: status.parts.clone(),
+            switched: status.switched.clone(),
+            error: status.error.clone(),
+        }
+    }
 }
 
 /// A run as `obc data runs RUN` gives it: its status, with the users and the earlier times of its
@@ -1160,23 +1314,13 @@ pub struct View {
     pub log: Vec<String>,
     /// The path of that log on the machine of the run.
     pub log_path: String,
-    /// The review that a run of `update --plan` wrote, as `update --dry-run` writes it; `null`
-    /// for another run, and until the plan is done.
+    /// The review that a run of `update --dry-run` wrote; `null` for another run, and until the
+    /// review is done.
     pub review: Option<serde_json::Value>,
 }
 
 /// How many lines of the log a [`View`] gives.
 const TAIL: usize = 50;
-
-/// The progress of each layer in the status file `file` of a run; none when it cannot be read.
-pub fn progress(file: &Path) -> Vec<crate::lock::Progress> {
-    let status = fs::read(file).ok().and_then(|bytes| serde_json::from_slice::<Status>(&bytes).ok());
-    let layers = status.map(|status| status.layers).unwrap_or_default();
-    layers
-        .into_iter()
-        .map(|layer| crate::lock::Progress { layer: layer.layer, done: layer.done, total: layer.total })
-        .collect()
-}
 
 /// The status of run `id`. A run whose process ended before it finished has failed.
 pub fn status(store: &Store, id: &str) -> Result<Status, String> {
@@ -1240,9 +1384,14 @@ const ENDED: &str = "A process that ends without an error was often stopped by t
 /// session runs, such as a program of a step: it cannot free the lock that it holds, so the next
 /// run takes the lock over.
 pub fn died(store: &Store, holder: &crate::lock::Holder) -> bool {
+    ended(store, holder) && status(store, &holder.run).is_ok_and(|status| !session_alive(status.pid))
+}
+
+/// Whether the run that holds a lock is a run of this machine in `store` that does not run: it ended
+/// without freeing the lock.
+pub fn ended(store: &Store, holder: &crate::lock::Holder) -> bool {
     holder.machine == crate::machine()
-        && status(store, &holder.run)
-            .is_ok_and(|status| !matches!(status.state, State::Running | State::Starting) && !session_alive(status.pid))
+        && status(store, &holder.run).is_ok_and(|status| !matches!(status.state, State::Running | State::Starting))
 }
 
 /// Whether a process of the session `pid` runs. A detached run leads its session, so the programs
@@ -1274,42 +1423,59 @@ fn alive(pid: u32) -> bool {
     false
 }
 
-/// Every run in the store, newest first.
+/// Every run in the store, newest first. It reads the summary of each run, and the status only of a
+/// run without a summary, or of a run that ran when it last wrote its summary and whose process no
+/// longer holds it. Such a run that ended gets its summary then, once: its status no longer
+/// changes. A reserved run that no process took yet can still start, so it gets none.
 pub fn list(store: &Store) -> Result<Vec<Summary>, String> {
-    let summary = |status: Status| Summary {
-        id: status.id,
-        args: status.args,
-        started: status.started,
-        state: status.state,
-        wall_ms: status.wall_ms,
-        bytes_fetched: status.bytes_fetched,
-        bytes_built: status.bytes_built,
+    let summary = |id: &String| -> Result<Summary, String> {
+        let read = fs::read(store.run(id).join(SUMMARY)).ok();
+        let found = read.and_then(|bytes| serde_json::from_slice::<Summary>(&bytes).ok());
+        let ended = |state: State| !matches!(state, State::Starting | State::Running);
+        match found {
+            Some(summary) if ended(summary.state) => Ok(summary),
+            Some(summary) if store.is_locked(&format!("run-{id}"))? => Ok(summary),
+            found => {
+                let summary = Summary::of(&status(store, id)?);
+                if ended(summary.state) && found.is_none_or(|found| found.state != State::Starting) {
+                    // A summary that cannot be written leaves the read of the status to the next list.
+                    let _ = write_summary(&store.run(id), &summary);
+                }
+                Ok(summary)
+            }
+        }
     };
-    Ok(all(store)?.into_iter().rev().map(summary).collect())
+    ids(store)?.iter().rev().map(summary).collect()
 }
 
-/// Run `id`, with the users of each step, its time in an earlier run, and the end of its log.
-pub fn view(store: &Store, id: &str) -> Result<View, String> {
-    let runs = all(store)?;
-    let at = runs.iter().position(|run| run.id == id).ok_or_else(|| format!("no run `{id}`"))?;
-    let mut status = runs[at].clone();
-    let names: HashSet<&str> = runs[at].steps.iter().map(|step| step.step.as_str()).collect();
-    let mut users: BTreeMap<&str, Vec<String>> = BTreeMap::new();
-    for step in &runs[at].steps {
+/// Run `id`, with the users of each step and the end of its log. With `last`, each step has its
+/// time in the newest earlier run that built it, which reads the status of each earlier run.
+pub fn view(store: &Store, id: &str, last: bool) -> Result<View, String> {
+    let mut run = status(store, id)?;
+    let names: HashSet<String> = run.steps.iter().map(|step| step.step.clone()).collect();
+    let mut users: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for step in &run.steps {
         for read in step.reads.iter().filter(|read| names.contains(read.as_str())) {
-            users.entry(read).or_default().push(step.step.clone());
+            users.entry(read.clone()).or_default().push(step.step.clone());
         }
     }
-    for step in &mut status.steps {
-        step.users = users.get(step.step.as_str()).cloned().unwrap_or_default();
-        step.last_wall_ms = runs[..at]
+    let earlier = match last {
+        true => {
+            let ids = ids(store)?;
+            let at = ids.iter().position(|run| run == id).unwrap_or(ids.len());
+            ids[..at].iter().rev().map(|id| status(store, id)).collect::<Result<Vec<_>, _>>()?
+        }
+        false => Vec::new(),
+    };
+    for step in &mut run.steps {
+        step.users = users.get(&step.step).cloned().unwrap_or_default();
+        step.last_wall_ms = earlier
             .iter()
-            .rev()
             .find_map(|run| run.steps.iter().find(|earlier| earlier.step == step.step && !earlier.reused)?.wall_ms);
     }
     let path = store.run(id).join(LOG);
     let review = fs::read(store.run(id).join(REVIEW)).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
-    Ok(View { status, log: tail(&path), log_path: path.display().to_string(), review })
+    Ok(View { status: run, log: tail(&path), log_path: path.display().to_string(), review })
 }
 
 /// The last [`TAIL`] lines of the log at `path`, from its last bytes only. The output of a step
@@ -1328,8 +1494,8 @@ fn tail(path: &Path) -> Vec<String> {
     lines[lines.len().saturating_sub(TAIL)..].iter().map(|line| line.to_string()).collect()
 }
 
-/// Every run, oldest first.
-fn all(store: &Store) -> Result<Vec<Status>, String> {
+/// The id of every run, oldest first.
+fn ids(store: &Store) -> Result<Vec<String>, String> {
     let dir = store.root().join("runs");
     let mut ids: Vec<String> = match fs::read_dir(&dir) {
         Ok(entries) => entries
@@ -1343,7 +1509,7 @@ fn all(store: &Store) -> Result<Vec<Status>, String> {
         let (time, suffix) = id.split_at(17);
         (time.to_string(), suffix.trim_start_matches('-').parse::<u32>().unwrap_or(1))
     });
-    ids.iter().map(|id| status(store, id)).collect()
+    Ok(ids)
 }
 
 /// Follow run `id` until it ends, or until SIGINT or SIGTERM come: give `each` the lines that its
@@ -1554,7 +1720,7 @@ pub(crate) mod tests {
         assert_eq!(runs[1].bytes_built, 10 + 1, "joined.txt and count/lines.txt");
         assert_eq!(runs[0].bytes_built, 10, "test/count is reused");
 
-        let resumed = view(&fixture.store, &runs[1].id).unwrap().status;
+        let resumed = view(&fixture.store, &runs[1].id, true).unwrap().status;
         let steps: Vec<(&str, &[String])> =
             resumed.steps.iter().map(|s| (s.step.as_str(), s.users.as_slice())).collect();
         assert_eq!(steps, [("test/join", &["test/count".to_string()][..]), ("test/count", &[][..])]);
@@ -1562,10 +1728,10 @@ pub(crate) mod tests {
             resumed.steps.iter().all(|step| step.start_ms <= step.end_ms && step.start_ms.is_some()),
             "{resumed:?}"
         );
-        let last = view(&fixture.store, &runs[0].id).unwrap();
+        let last = view(&fixture.store, &runs[0].id, true).unwrap();
         assert_eq!(last.status.steps[0].last_wall_ms, resumed.steps[0].wall_ms);
         assert_eq!(last.log.last().map(|line| &line[9..18]), Some("finished "));
-        let error = view(&fixture.store, &failed.id).unwrap().status.steps[1].error.clone();
+        let error = view(&fixture.store, &failed.id, true).unwrap().status.steps[1].error.clone();
         assert_eq!(error.as_deref(), Some(&err["step `test/join`: ".len()..]));
     }
 
@@ -1838,6 +2004,8 @@ pub(crate) mod tests {
         let id = run.id().to_string();
         drop(run);
         assert_eq!(list(&fixture.store).unwrap()[0].state, State::Failed);
+        let saved = std::fs::read(fixture.store.run(&id).join(SUMMARY)).unwrap();
+        assert_eq!(serde_json::from_slice::<Summary>(&saved).unwrap().state, State::Failed, "the list saved its end");
         assert_eq!(status(&fixture.store, &id).unwrap().phases[0].state, State::Failed);
         let ended = follow(&fixture.store, &id, |_, _| Ok(())).unwrap().unwrap();
         assert_eq!(ended.error.unwrap().message, "its process ended before it finished, while it built test/upper");
@@ -1847,6 +2015,51 @@ pub(crate) mod tests {
         assert_eq!((empty.id.as_str(), empty.state), ("2026-01-01-000000", State::Failed));
         assert_eq!(check_id("../x").unwrap_err(), "`../x` is not a run id: YYYY-MM-DD-HHMMSS");
         assert!(status(&fixture.store, "2026-01-01-000000-x").is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_run_of_a_thousand_steps_spends_little_time_in_its_bookkeeping() {
+        use crate::engine::plan::Group;
+        let fixture = fixture("runs-thousands");
+        let steps: Vec<Step> = (0..1000)
+            .map(|i| step(&format!("test/{i}"), vec![snapshot("head", "1", &[])], "out.txt", StepRun::Rust(&NAMED)))
+            .collect();
+        // The store has the layer of each step, so a step that starts ends at once, reused. The
+        // receipts are written without the fsync of `put_layer`, which would take most of the test.
+        let layers = fixture.store.root().join("layers");
+        std::fs::create_dir_all(&layers).unwrap();
+        for step in &steps {
+            let receipt = crate::engine::prepare(&fixture.store, step, &HashMap::new()).unwrap().0;
+            std::fs::write(layers.join(format!("{}.json", receipt.key)), serde_json::to_vec(&receipt).unwrap())
+                .unwrap();
+        }
+        let build = |step: &Step| Build {
+            step: step.name.clone(),
+            recipe: String::new(),
+            key: None,
+            estimate: None,
+            again: false,
+            built: None,
+        };
+        let builds = steps.iter().map(build).collect();
+        let plan = Plan { groups: vec![Group { builds, ..Group::new("all".into(), None) }] };
+        // The bookkeeping runs on this thread, the steps on threads of their own.
+        let cpu = || {
+            // SAFETY: rusage is plain data, and getrusage fills it.
+            let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+            assert_eq!(unsafe { libc::getrusage(libc::RUSAGE_THREAD, &mut usage) }, 0);
+            let time = |t: libc::timeval| Duration::new(t.tv_sec as u64, t.tv_usec as u32 * 1000);
+            time(usage.ru_utime) + time(usage.ru_stime)
+        };
+        let before = cpu();
+        // One job: each step that ends lets the run look at every step that waits.
+        let built = fixture.run(&steps, &plan, Limits { jobs: 1, memory_bytes: None }).unwrap();
+        let spent = cpu() - before;
+        assert_eq!(built.len(), steps.len());
+        assert!(built.iter().all(|built| built.reused), "no step ran");
+        // Measured in a debug build: about 0.3 s, and 3.4 s with a stop check per waiting step.
+        assert!(spent < Duration::from_millis(1500), "{spent:?}");
     }
 
     #[test]
@@ -1862,7 +2075,8 @@ pub(crate) mod tests {
     }
 
     /// Waits until each of the `argv[1]` steps of the run started, for 0.3 s at most: steps that
-    /// run together end at once, and a step that runs alone waits the whole time.
+    /// run together end at once, and a step that runs alone waits the whole time. Then it runs on
+    /// until `argv[2]` seconds after its start.
     const MEET: &str = "import json, os, sys, time
 request = json.load(sys.stdin)
 start = time.time()
@@ -1870,18 +2084,21 @@ os.makedirs('started', exist_ok=True)
 open(os.path.join('started', request['step'].replace('/', '-')), 'w').close()
 while len(os.listdir('started')) < int(sys.argv[1]) and time.time() < start + 0.3:
     time.sleep(0.005)
+time.sleep(max(0, start + float(sys.argv[2]) - time.time()))
 open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time()}')
 ";
 
     /// Run the independent command steps `test/<name>`, in this order, each with its estimate or
-    /// none, with `memory_bytes`. Gives the start and end of each.
+    /// none, with `memory_bytes`, and each for `seconds` at least. Gives the start and end of each.
     fn spans(
         fixture: &crate::engine::tests::Fixture,
         steps: &[(&str, Option<Estimate>)],
         memory_bytes: u64,
+        seconds: f64,
     ) -> HashMap<String, (f64, f64)> {
         write(&fixture.root().join("meet.py"), MEET);
-        let command = || StepRun::Command(vec!["python3".into(), "meet.py".into(), steps.len().to_string()]);
+        let argv = ["python3".into(), "meet.py".into(), steps.len().to_string(), seconds.to_string()];
+        let command = || StepRun::Command(argv.to_vec());
         let estimates: HashMap<String, _> =
             steps.iter().map(|(name, estimate)| (format!("test/{name}"), *estimate)).collect();
         let steps: Vec<Step> = steps
@@ -1902,7 +2119,7 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
     }
 
     fn estimate(wall_ms: u64, peak_rss_bytes: Option<u64>) -> Option<Estimate> {
-        Some(Estimate { wall_ms, bytes_out: 0, client_bytes: 0, peak_rss_bytes, guess: false })
+        Some(Estimate { wall_ms, bytes_out: 0, work_bytes: 0, client_bytes: 0, peak_rss_bytes, guess: false })
     }
 
     fn overlap(a: (f64, f64), b: (f64, f64)) -> bool {
@@ -1911,7 +2128,7 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
 
     /// Whether two independent command steps with these estimated peaks ran at the same time.
     fn together(fixture: &crate::engine::tests::Fixture, peaks: [Option<u64>; 2], memory_bytes: u64) -> bool {
-        let spans = spans(fixture, &[("a", estimate(0, peaks[0])), ("b", estimate(0, peaks[1]))], memory_bytes);
+        let spans = spans(fixture, &[("a", estimate(0, peaks[0])), ("b", estimate(0, peaks[1]))], memory_bytes, 0.0);
         overlap(spans["a"], spans["b"])
     }
 
@@ -1948,6 +2165,7 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
                 cpu_ms: None,
                 peak_rss_bytes: Some(peak),
                 own_process: true,
+                work_bytes: None,
                 bytes_in: 5,
                 bytes_out: 0,
                 metrics: BTreeMap::new(),
@@ -1966,6 +2184,38 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
     }
 
     #[test]
+    fn an_optional_cache_only_reserves_space_left_after_the_planned_builds() {
+        let mut need = 30;
+        assert!(!Disks::reserve_cache(RESERVE + 100, 10, &mut need, 20, 41));
+        assert_eq!(need, 30);
+        assert!(Disks::reserve_cache(RESERVE + 100, 10, &mut need, 20, 40));
+        assert_eq!(need, 70);
+    }
+
+    #[test]
+    fn a_step_that_does_not_fit_on_the_disk_waits_for_the_steps_that_run_and_alone_fails_the_run() {
+        // Two thirds of the room each: one fits beside nothing, and the second waits.
+        let (free, part) = ([RESERVE + 90, RESERVE + 90], 60);
+        assert_eq!(Disks::short(free, [0, 0], [part, 0]), None);
+        assert_eq!(Disks::short(free, [part, 0], [part, 0]), Some(0));
+        assert_eq!(Disks::short(free, [part, 0], [0, part]), None, "the other disk");
+        assert_eq!(Disks::short(free, [0, part], [0, part]), Some(1));
+
+        let fixture = fixture("runs-disk");
+        let Some((_, free)) = crate::store::free_bytes(fixture.store.root()).unwrap() else { return };
+        let argv = ["python3", "meet.py", "1", "0"].map(String::from).to_vec();
+        let c = step("test/c", vec![snapshot("head", "1", &[])], "out.txt", StepRun::Command(argv));
+        let mut plan = fixture.plan(std::slice::from_ref(&c)).unwrap();
+        for build in plan.groups.iter_mut().flat_map(|group| &mut group.builds) {
+            build.estimate = Some(Estimate { work_bytes: free.saturating_mul(2), ..estimate(0, None).unwrap() });
+        }
+        let failed = fixture.run(&[c], &plan, Limits::machine()).unwrap_err();
+        let expected = format!("step `test/c`: {} has ", fixture.store.root().display());
+        assert!(failed.starts_with(&expected) && failed.contains("this needs"), "{failed}");
+        assert!(!fixture.root().join("started/test-c").exists(), "it fails before it starts");
+    }
+
+    #[test]
     fn a_guess_reserves_also_what_the_measured_runs_tell_of_its_input_bytes() {
         // A run measured 100 bytes for 10 bytes of input; the step reads 50 now.
         let measured = Measured { smallest: 100, largest: (10, 100) };
@@ -1978,7 +2228,8 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
     #[test]
     fn the_first_leaf_of_an_unmeasured_step_runs_alone_and_the_others_reserve_its_peak() {
         let (memory, [a, b, c]) = (UNMEASURED.0 * 3 / 2, ["a/0000-0000", "a/0000-0001", "a/0000-0002"]);
-        let spans = spans(&fixture("runs-memory-learn"), &[(a, None), (b, None), (c, None)], memory);
+        // Each leaf runs past the first sample of its memory.
+        let spans = spans(&fixture("runs-memory-learn"), &[(a, None), (b, None), (c, None)], memory, 1.5);
         assert!(!overlap(spans[a], spans[b]) && !overlap(spans[a], spans[c]), "{spans:?}");
         assert!(overlap(spans[b], spans[c]), "{spans:?}");
     }
@@ -2010,7 +2261,7 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(os.environ['OBC_DATA
     fn the_longest_step_starts_first_and_holds_back_the_steps_after_it_until_it_fits() {
         let steps =
             [("c", estimate(1000, Some(100))), ("b", estimate(2000, Some(600))), ("a", estimate(3000, Some(600)))];
-        let spans = spans(&fixture("runs-longest"), &steps, 1000);
+        let spans = spans(&fixture("runs-longest"), &steps, 1000, 0.0);
         assert!(spans["b"].0 > spans["a"].1, "b does not fit beside a: {spans:?}");
         assert!(spans["c"].0 > spans["a"].1, "c waits for b, which is longer: {spans:?}");
         assert!(overlap(spans["b"], spans["c"]), "{spans:?}");

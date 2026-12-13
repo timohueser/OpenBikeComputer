@@ -96,11 +96,20 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
         expect([rounded(10.8, cut(5)), rounded(9.2, fill(5))]).toEqual([10, 10]);
         // It never falls as the base rises.
         for (let base = 8; base < 12; base += 0.05) expect(rounded(base + 0.05, cut(5))).toBeGreaterThanOrEqual(rounded(base, cut(5)) - 1e-9);
-        // The stamp pass takes the ground from it, then clamps, and `stamp_heights` lays the records over it.
-        expect(functionOf(shader, 'stamped_ground')).toMatch(/return clamp\(rounded\(base, s\), s\.lo, s\.hi\);/);
+        // The stamp pass takes the ground from it, and `stamp_heights` lays the records over it.
+        expect(functionOf(shader, 'stamped_ground')).toContain('let h = rounded(base, s);');
         const stamp = readFileSync(new URL('./stamp.wgsl', import.meta.url), 'utf8');
         expect(functionOf(stamp, 'heights_ground')).toMatch(/return select\(NONE, stamped_ground\(base, s\), known\(base\)\);/);
         expect(functionOf(stamp, 'stamp_heights')).toContain('ground = heights_ground(job, id, t, s);');
+    });
+
+    it("gives the metres from a lake's shore back from the depth of its bed, out to the shelf's end", () => {
+        const { bed_depth: depth, bed_shore: shore } = shaderFunctions<{ bed_depth: (d: number, lake: boolean) => number; bed_shore: (depth: number) => number }>(shader, ['bed_depth', 'bed_shore']);
+        for (const d of [0, 0.5, 3, 8, 8.5, 16, 24]) expect(shore(depth(d, true)), `${d} m`).toBeCloseTo(d, 6);
+        // Past the shelf a lake's bed keeps its depth, under the sea's.
+        expect(shore(depth(40, true))).toBeCloseTo(24, 6);
+        expect(depth(40, true)).toBeGreaterThan(depth(40, false));
+        expect(depth(40, false)).toBe(RULES.BED_DEPTH);
     });
 
     it('packs the metres of a sidewalk and its shoulder, trodden and marked bits in one byte, which the snap and the mask read', () => {
@@ -293,7 +302,20 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
         expect(seen.size).toBe(2);
     });
 
-    it('holds the ground in the sea under its bed, sloping from a shore band inside the coast, and leaves the land and the islands as they are', () => {
+    it('brings the ground down to the sea over the shore band inside the coast, without a step', () => {
+        const { stamped_ground } = shaderFunctions<{ stamped_ground: (base: number, s: object) => number }>(shader, ['rounded', 'stamped_ground']);
+        // The stamp of a point in a sea at level 0, by the share of its height that it keeps and the fall of the shelf there.
+        const ground = (base: number, share: number, shelf: number, hi = Infinity) => stamped_ground(base, { cut: false, fill: false, lo: -Infinity, hi, sea: { x: share, y: -shelf } });
+        // Land keeps its height, and so does the ground at the coast: the land meets the band without a step.
+        expect([ground(12, 1, 0), ground(-2, 1, 0)]).toEqual([12, -2]);
+        // In the band it keeps a share of its height, less the shelf; at the band's end no height counts.
+        expect(ground(12, 0.75, 0.5)).toBeCloseTo(8.5, 6);
+        expect([ground(12, 0, 1), ground(0, 0, 1)]).toEqual([-1, -1]);
+        // Past the band the bed mirrors the ground under its bound, and ground under the sea stays where it is.
+        expect([ground(12, -0.5, 1), ground(12, -0.5, 1, -8), ground(-9, 0.5, 1)]).toEqual([-7, -8, -9]);
+    });
+
+    it('holds the ground in the sea under its bed, sloping from the end of the shore band inside the coast, and leaves the land and the islands as they are', () => {
         // The western half of a level-17 node is sea, with an island of 100 tile units; the node four nodes east is land, the node four west open sea.
         const NODE = { level: 17, x: TILE.x * 16 + 8, y: TILE.y * 16 + 8 }, coast = 8704, ring = (x0: number, y0: number, x1: number, y1: number) => Int32Array.from([x0, y0, x1, y0, x1, y1, x0, y1]);
         const list = [{ kind: 'sea', tags: {}, geometry: 'area' as const, parts: [
@@ -310,7 +332,7 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
         // Metres per tile unit, and the shore band of the node's level.
         const unit = metresPerUnit(point(coast, 8900)[1]), metres = scale * unit, band = RULES.SHORE_CELLS * RULES.MESH_TEXELS * unit * 2 ** (22 - NODE.level);
         expect(bound(8250, 8900)).toBe(-RULES.BED_DEPTH);
-        expect(bound(coast - band / 2 / metres, 8900)).toBeCloseTo(0, 6);
+        expect(bound(coast - band / 2 / metres, 8900)).toBe(Infinity);
         expect(bound(coast - (band + 2) / metres, 8900)).toBeCloseTo(-RULES.SHORE_SLOPE * 2, 2);
         for (const [x, y] of [[coast + 1, 8900], [coast + 0.5 / metres, 8300], [9100, 8250], [8350, 8650], [8301, 8601]]) expect(bound(x, y), `${x}, ${y}`).toBe(Infinity);
         // The eye stands on the sea's level, and on the ground of the land and the island.
@@ -330,8 +352,7 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
         expect(metresPerUnit(TILE.y * EXTENT * scale) * scale * 420).toBeGreaterThan(RULES.BUFFER_M);
         for (let ty = 64; ty < 8192; ty += 128) for (let tx = 8192 + 32; tx < EXTENT; tx += 128) {
             const p = [(TILE.x * EXTENT + tx) * scale, (TILE.y * EXTENT + ty) * scale], sea = tx > 16000 && ty > 4000;
-            expect(seaBound(data!, NODE, p) < Infinity, `${tx}, ${ty}`).toBe(sea);
-            expect(waterAt(data!, NODE, p[0], p[1])).toBe(sea ? 0 : -Infinity);
+            expect(waterAt(data!, NODE, p[0], p[1]), `${tx}, ${ty}`).toBe(sea ? 0 : -Infinity);
         }
     });
 
@@ -390,7 +411,7 @@ function seaBound(data: Uint32Array, node: { level: number; x: number; y: number
             shore = Math.min(shore, ringsDistance([[ax, ay, bx, by]], p[0], p[1]) * unit);
             continue;
         }
-        if (kind === SEA && ((entry & INSIDE) !== 0) !== crossed) hi = Math.min(hi, -Math.min(RULES.BED_DEPTH, RULES.SHORE_SLOPE * Math.max(0, shore - band)));
+        if (kind === SEA && ((entry & INSIDE) !== 0) !== crossed && shore >= band) hi = Math.min(hi, -Math.min(RULES.BED_DEPTH, RULES.SHORE_SLOPE * (shore - band)));
         crossed = false;
         shore = Infinity;
     }
@@ -548,6 +569,31 @@ describe('a junction', () => {
 });
 
 describe('the ends of bridges and tunnels', () => {
+    it('cuts the hill only at the exposed ends of an unmeasured road bore', () => {
+        const tile = { level: 13, x: 4287, y: 2889 };
+        const way = (kind: string, xs: number[], highway = 'tertiary') => ({
+            kind, tags: { highway }, geometry: 'line' as const,
+            parts: [{ outer: false, xy: Int32Array.from(xs.flatMap(x => [x, 4000])), z: new Float32Array(xs.length).fill(500) }],
+        });
+        const flags = (highway: string, measured: boolean) => {
+            const list = [way('road', [4090, 4100]), way('tunnel', [4100, 4102, 4140, 4160], highway), way('road', [4160, 4170])];
+            const line = features(list, tile).lines.find(l => l.kind === TUNNEL)!;
+            const span = PAGE * 2 ** (22 - 17);
+            const node = { level: 17, x: Math.floor(line.xy[0] / span), y: Math.floor(line.xy[1] / span) };
+            const parts = { built: new Set(measured ? [line] : []), stops: new Map(), taken: [] };
+            const data = nodeStamps(list, tile, node, true, parts).data!;
+            const start = 2 + GRID * GRID + 1 + data[1];
+            return Array.from({ length: data[0] }, (_, i) => start + i * RECORD)
+                .filter(r => data[r + 4] === TUNNEL && ((data[r + 5] >> 8) & 255))
+                .map(r => [data[r], data[r + 2], (data[r + 5] >> 8) & 255]);
+        };
+        const ends = flags('tertiary', false);
+        expect(ends.map(([, , flag]) => flag)).toEqual([32, 64]);
+        expect(ends[0][1]).toBeLessThan(ends[1][0]);
+        expect(flags('tertiary', true)).toEqual([]);
+        expect(flags('footway', false)).toEqual([]);
+    });
+
     it('meet the ground at a road on it and where a bridge runs into a tunnel, not where a tunnel runs on', () => {
         const way = (kind: string, tags: Record<string, string>, x0: number, x1: number) =>
             ({ kind, tags: { highway: 'motorway', ...tags }, geometry: 'line' as const, parts: [{ outer: false, xy: Int32Array.from([x0, 4000, x1, 4000]), z: Float32Array.from([500, 500]) }] });
@@ -673,8 +719,16 @@ describe('a town', () => {
         expect([...t.values()].map(({ ways }) => ways)).toEqual([3]);
     });
 
+    it('gives gardens and houses identical wall directions and clearances across sidewalk and approach cuts', () => {
+        const list = fixture(tile.level, tile.x, tile.y);
+        const houses = fronts(list.slice(), tile);
+        expect(houses.some(h => h.front)).toBe(true);
+        features(list, tile);
+        expect(fronts(list, tile)).toEqual(houses);
+    });
+
     it('fronts a house with its wall that faces the road, but for a house that a road reaches or none comes near', () => {
-        const frontOf = (gap: number) => fronts([road, house(gap)], tile)[0];
+        const frontOf = (gap: number) => fronts([road, house(gap)], tile)[0].front;
         expect(frontOf(15)).toEqual([0, -1]);
         expect(frontOf(1)).toBeUndefined();
         expect(frontOf(25)).toBeUndefined();

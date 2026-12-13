@@ -18,7 +18,7 @@ use obc_data::sources::Source;
 use planner_router_build::grid::tile_bounds;
 
 use crate::device::box_poly;
-use crate::prepared_tiles::{self, outlines, planned, read_on_day, reuse, Tile, BATCH, IN_A_ROW, RUNNING};
+use crate::prepared_tiles::{self, outlines, planned, read_on_day, reuse, Tile, AT_ONCE, BATCH, IN_A_ROW, RUNNING};
 
 /// The id of the prepared source.
 pub const ID: &str = "snow";
@@ -100,7 +100,7 @@ impl Prepared for SnowReference {
         }
         let seasons = u64::try_from(seasons()?.count()).expect("few seasons");
         // The files of the programs that run at once, and a batch that waits for its move into the home.
-        let running = held.as_ref().map_or(RUNNING, |blocks| blocks.len().min(RUNNING)) as u64;
+        let running = held.as_ref().map_or(AT_ONCE, |blocks| blocks.len().min(AT_ONCE)) as u64;
         let work_bytes = (running * seasons + BATCH as u64) * FILE_BYTES;
         Ok(Plan { inputs, files: held.map(|blocks| blocks.len() as u64 * seasons), work_bytes })
     }
@@ -118,8 +118,6 @@ impl Prepared for SnowReference {
         let defined = defined_tiles(job.root)?;
         let named: Vec<_> = manifest.files.iter().filter_map(|file| Some((file, modis_file(&file.path)?))).collect();
         let lists = job.state.join("modis");
-        // The programs share the connections that CDSE allows a user: `CDSE_CONNECTIONS` of the tool.
-        let slots = job.state.join("cdse");
         std::fs::create_dir_all(&lists).map_err(|e| format!("{}: {e}", lists.display()))?;
         let (mut tiles, mut args, mut read) = (Vec::new(), BTreeMap::new(), BTreeMap::new());
         for block in region {
@@ -143,13 +141,12 @@ impl Prepared for SnowReference {
                 }
             };
             let seasons = lacking.iter().map(u16::to_string).collect::<Vec<_>>().join(",");
-            let (list, slots) = (list.display().to_string(), slots.display().to_string());
-            let named =
-                ["--block", &name, "--seasons", &seasons, "--modis", &list, "--canopy", &canopy, "--slots", &slots];
+            let list = list.display().to_string();
+            let named = ["--block", &name, "--seasons", &seasons, "--modis", &list, "--canopy", &canopy];
             args.insert(name.clone(), named.map(String::from));
             let files =
                 lacking.iter().map(|&season| (path(season, block), format!("{name}.{season}.sha256"))).collect();
-            tiles.push(Tile { name, files, marks: Vec::new(), limits: Vec::new() });
+            tiles.push(Tile { name, files, marks: Vec::new(), sources: vec![HR_WSI.into()] });
         }
         let digests = prepared_tiles::make(job, &tiles, RUNNING, IN_A_ROW, |job, name| {
             let mut command = (self.tool)(job.root)?;
@@ -435,7 +432,7 @@ stac = [{ search = "https://example.org/search", sas = "https://example.org/sas"
     /// The tool as a script: each file of a block holds its season and block, and its mark the
     /// same; `made` gets the block, its seasons and the count of the MODIS files of its list.
     const TOOL: &str = r#"block=$3; shift 3
-while [ $# -gt 0 ]; do case "$1" in --seasons) seasons=$2; shift 2;; --modis) modis=$2; shift 2;; --canopy|--slots) shift 2;; --out) out=$2; shift 2;; esac; done
+while [ $# -gt 0 ]; do case "$1" in --seasons) seasons=$2; shift 2;; --modis) modis=$2; shift 2;; --canopy) shift 2;; --out) out=$2; shift 2;; esac; done
 x=${block%-*}; y=${block#*-}
 for season in $(echo "$seasons" | tr , ' '); do mkdir -p "$out/$season/$x" && echo "$season $block" > "$out/$season/$x/$y.pmtiles" && echo "$season $block" > "$out/$block.$season.sha256"; done
 echo "$block $seasons $(awk 'END {print NR}' "$modis")" >> made

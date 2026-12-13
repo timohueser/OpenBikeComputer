@@ -328,10 +328,12 @@ impl Target {
     }
 }
 
-/// Give `path`, which must not exist, the bytes of `file`: a hard link, or on another file system
-/// a copy under a [`part`] name that is then linked. Nothing opens an existing file for writing:
-/// it can be a link to an object of the store.
+/// Give `path`, which must not exist, the bytes of `file`, or of the archive file that a symbolic
+/// link `file` names: a hard link, or on another file system a copy under a [`part`] name that is
+/// then linked. Nothing opens an existing file for writing: it can be a link to an object of the
+/// store.
 pub(crate) fn link(file: &Path, path: &Path) -> std::io::Result<()> {
+    let file = &crate::store::readable(file).map_err(std::io::Error::other)?;
     match fs::hard_link(file, path) {
         Err(e) if e.kind() == ErrorKind::CrossesDevices => {
             let part = part(path);
@@ -568,8 +570,8 @@ mod tests {
         assert_eq!(targets["prod"], Target::R2(prod));
         assert_eq!(targets["local"], Target::Dir(beside.join("local")), "beside the store");
         let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let device = ["prod", "local", "local-2"].map(|name| needs_device(&repository, name));
-        assert_eq!(device, [true, false, false], "the tune slots may publish the planner catalogue alone");
+        let device = ["prod", "local", "tune-1", "tune-2"].map(|name| needs_device(&repository, name));
+        assert_eq!(device, [true, false, false, false], "a folder may hold the planner catalogue alone");
         let r2 = "kind = \"r2\"\npublic = \"https://maps.example\"\nbucket = \"maps\"\n";
         let folder = parse(&format!("[t]\n{r2}prefix = \"test/run-1\"\n"), None);
         let test =

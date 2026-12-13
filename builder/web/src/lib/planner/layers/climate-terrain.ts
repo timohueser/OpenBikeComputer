@@ -1,4 +1,4 @@
-// Terrain heights for the temperature map, read from the same Terrarium tiles as the map's terrain source.
+// Terrain heights for the temperature map, read from the same terrain tiles as the map's terrain source.
 import { DEM_MAX_ZOOM, DEM_TILE } from '../map-style';
 import type { Coordinate } from '../map-types';
 import { worldPixel } from './mercator';

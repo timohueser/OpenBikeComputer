@@ -71,9 +71,10 @@ const WALL_STEPS_MAX: usize = 14;
 /// and rings end short rim pieces, whose heights fade to the faces beside them and whose ends that a lower face meets
 /// cover no fan, on the revision 23 fixture, and with each way's own shoulders, whose rims end at each seam of a
 /// junction, where its band's painter meets the arm's own line, and on the revision 45 fixture a joint's face that
-/// blends its arms, whose edges to the slope meet a field that bends near another way: the count must not grow.
+/// blends its arms, whose edges to the slope meet a field that bends near another way, and on the fixture whose
+/// terrain tiles hold whole decimetres (format 3 of `planner/terrain`): the count must not grow.
 const SLOPE_STEP_GRADE: f64 = 0.1;
-const SLOPE_STEPS_MAX: usize = 13161;
+const SLOPE_STEPS_MAX: usize = 13168;
 /// A tile's water vertex whose level lies more than this off the terrain at the vertex has a level that
 /// the bake holds away from its line (a pit, or the low ground beside it): the design keeps the water at
 /// most `freeboard_m` (0.8 m) under its bank and `depth_m` (1 m) deep.

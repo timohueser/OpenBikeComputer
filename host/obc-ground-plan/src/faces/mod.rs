@@ -374,6 +374,7 @@ fn lines<'a>(
         line.spans = line.spans.iter().map(|&(a, b)| (line.index[a], line.index[b])).collect();
     }
     approach::widen(ctx, &mut out);
+    walk::bridge_approaches(ctx.graph, &mut out);
     in_areas(ctx, input, &mut out);
     let grow =
         |b: [i32; 4], p: P, h: i32| [b[0].min(p[0] - h), b[1].min(p[1] - h), b[2].max(p[0] + h), b[3].max(p[1] + h)];
@@ -749,7 +750,18 @@ fn graph_points(
         let rail = arms.iter().all(|(_, l)| lines[*l].rail);
         // The last tie goes by the arm's global key at the node: way ids are the cell's own.
         let global = |(a, l): &&(&crate::graph::Arm, usize)| lines[*l].key[sample_at(g, &lines[*l], &a.at, j.pos)];
-        let best = arms.iter().min_by_key(|x| (lines[x.1].rail != rail, class(x.1), !x.0.host, global(x))).unwrap();
+        // A marked deck continuing through the junction owns its paint, even if an exit
+        // ranks higher. Mixing the exit's frame into the deck folds stripes across the lanes.
+        let through = |(a, l): &&(&crate::graph::Arm, usize)| {
+            a.level == Level::Deck
+                && a.host
+                && lines[*l].sec.marked
+                && arms.iter().any(|(b, m)| b.host && m == l && b.dir != a.dir)
+        };
+        let best = arms
+            .iter()
+            .min_by_key(|x| (lines[x.1].rail != rail, !through(x), class(x.1), !x.0.host, global(x)))
+            .unwrap();
         let at = sample_at(g, &lines[best.1], &best.0.at, j.pos);
         let (mut label, rank) = way_label(ctx.rules, &lines[best.1], legs::leg(&lines[best.1].cuts, at, best.0.dir));
         label.owner = Owner::Junction(id as u32);
@@ -1030,8 +1042,10 @@ fn deck_lines<'a>(ctx: &Ctx<'a>, input: &CellInput, keep: &dyn Fn(u32) -> bool, 
     for line in &mut out {
         line.cuts.clear();
         line.spans.clear();
+        let walks = walk::carries_walks(ctx.graph, line.way);
         for i in 0..line.p.len() {
-            line.h[i] = line.bands[i][VERGE] + ctx.units(deck_m, line.p[i]);
+            let edge = if walks { line.h[i] + ctx.units(line.sec.sidewalk_m, line.p[i]) } else { line.bands[i][VERGE] };
+            line.h[i] = edge + ctx.units(deck_m, line.p[i]);
         }
     }
     out
@@ -1058,7 +1072,7 @@ pub(crate) fn level_lines<'a>(
 /// The layers of a storey's lines: a deck's stroke over the ground.
 fn storey_bands(ctx: &Ctx, lines: &mut [WayLine]) {
     for line in lines {
-        deck::deck_bands(line, &|p| ctx.units(ctx.rules.structures.edge_band_m, p));
+        deck::deck_bands(line, ctx);
     }
 }
 
@@ -1129,15 +1143,12 @@ impl Sliced {
         let mut plan = output(cell, level, &map, &labels, stats);
         plan.corners = c.corners.clone();
         plan.mouths = c.mouths.clone();
-        // A deck's end passes the rounded corners of every layer of its stroke.
-        let tol = if level != 0 { DECK_END_UNITS } else { END_UNITS };
-        let on = |v: P, e: &[f64; 5]| {
-            let r = [f64::from(v[0]) - e[0], f64::from(v[1]) - e[1]];
-            (r[0] * e[2] + r[1] * e[3]).abs() <= tol && (r[1] * e[2] - r[0] * e[3]).abs() <= e[4] + tol
-        };
+        // A sidewalk's outer corner rounds independently on both sides of the deck joint.
+        let walk = |f: u32| plan.faces.get(f as usize).is_some_and(|face| face.surface == Surface::Sidewalk);
         for e in plan.edges.iter_mut().filter(|e| e.kind == EdgeKind::Continuous) {
             let (a, b) = (plan.vertices[e.a as usize], plan.vertices[e.b as usize]);
-            if c.ends.iter().any(|end| on(a, end) && on(b, end)) {
+            let tol = if level != 0 || walk(e.left) || walk(e.right) { DECK_END_UNITS } else { END_UNITS };
+            if c.ends.iter().any(|end| on_end(a, end, tol) && on_end(b, end, tol)) {
                 e.kind = EdgeKind::DeckEdge;
             }
         }
@@ -1164,14 +1175,24 @@ const END_UNITS: f64 = 2.0;
 /// own: they lie a few units apart.
 const DECK_END_UNITS: f64 = 4.0;
 
+fn on_end(v: P, e: &[f64; 5], tol: f64) -> bool {
+    let r = [f64::from(v[0]) - e[0], f64::from(v[1]) - e[1]];
+    (r[0] * e[2] + r[1] * e[3]).abs() <= tol && (r[1] * e[2] - r[0] * e[3]).abs() <= e[4] + tol
+}
+
 /// A line's deck end lines: the end point, the unit direction into the line and the half-width of its core (units).
-fn deck_ends(line: &WayLine) -> Vec<[f64; 5]> {
+fn deck_ends(ctx: &Ctx, line: &WayLine) -> Vec<[f64; 5]> {
     let n = line.p.len();
     let end = |at: usize, next: usize| {
         let (p, q) = (line.p[at], line.p[next]);
         let d = [f64::from(q[0] - p[0]), f64::from(q[1] - p[1])];
         let len = libm::hypot(d[0], d[1]).max(1e-9);
-        [f64::from(p[0]), f64::from(p[1]), d[0] / len, d[1] / len, line.bands[at][VERGE]]
+        let half = if walk::bridge_stub(ctx.graph, line.way) {
+            line.h[at] + ctx.units(line.sec.sidewalk_m, p)
+        } else {
+            line.bands[at][VERGE]
+        };
+        [f64::from(p[0]), f64::from(p[1]), d[0] / len, d[1] / len, half]
     };
     let mut out = Vec::new();
     if n >= 2 && line.deck[0] {
@@ -1547,6 +1568,9 @@ fn candidates<'a>(
         walk::Walk::default()
     };
     cands.extend(walk.cands);
+    if deck {
+        deck::pave_mouths(&ctx, input, &mut cands);
+    }
     for c in &mut cands {
         c.rings = prepare(&c.rings);
     }
@@ -1570,8 +1594,17 @@ fn candidates<'a>(
     paved.extend(outer_paved);
     let circles: Vec<&Circle> = rounded.iter().flat_map(|r| r.circles.iter().chain(&r.corners)).collect();
     let r_max = rules::inner_max_m(&rules.sections);
+    let ends: Vec<[f64; 5]> = match &decks {
+        Some(d) => lines.iter().flat_map(|l| deck::open_ends(l, d.open[l.way as usize])).collect(),
+        None => lines.iter().flat_map(|l| deck_ends(&ctx, l)).collect(),
+    };
     let near_win = reach(0.0);
     let beyond = |p: P| {
+        // The pavement runs on across a deck end. Rounding this apparent corner
+        // would push a curved strip of shoulder up through the adjoining slab.
+        if ends.iter().any(|e| on_end(p, e, DECK_END_UNITS)) {
+            return f64::INFINITY;
+        }
         let w = near_win;
         let d = (w[0] - p[0]).max(p[0] - w[2]).max(w[1] - p[1]).max(p[1] - w[3]).max(0);
         f64::from(d) * metres_per_unit(ctx.origin.y + i64::from(p[1]))
@@ -1627,6 +1660,9 @@ fn candidates<'a>(
     let (mut seams, cuts) = seams_on_carriageways(&mut cands, &seams);
     seams.retain(|&[a, b]| geom::meets(win, a, b));
     blend_bands(plan, &lines, (&points, &rounded), &cuts, &mut cands);
+    if STOREYS && level == 0 {
+        deck::cut_mouths(&ctx, input, &mut cands);
+    }
     // The seams and rings split at grid lines of `step`, as `grid_points` puts their points.
     let split = |seams: &[[P; 2]], step: i64| -> Vec<[P; 2]> {
         (seams.iter())
@@ -1672,10 +1708,6 @@ fn candidates<'a>(
         }
     }
     let ways = lines.iter().take_while(|l| !l.sec.water).count();
-    let ends: Vec<[f64; 5]> = match &decks {
-        Some(d) => lines.iter().flat_map(|l| deck::open_ends(l, d.open[l.way as usize])).collect(),
-        None => lines.iter().flat_map(deck_ends).collect(),
-    };
     Candidates { lines, ways, cands, seams, win, cover, corners, mouths, ends, walk_ends: walk.ends, stats }
 }
 
@@ -1806,7 +1838,9 @@ const BAND_LABELS: [(Rank, Surface, HeightRule); LAYERS] = [
 /// The label of band layer k; on a deck, the slope's place holds the deck's edge band, of the sheet's lowest rank,
 /// at its way's height.
 fn band_label(k: usize, deck: bool) -> (Rank, Surface, HeightRule) {
-    if deck && k == SLOPE {
+    if deck && k == SHOULDER {
+        (Rank::Sidewalk, Surface::Sidewalk, HeightRule::KerbOffset)
+    } else if deck && k == SLOPE {
         (Rank::Slope, Surface::DeckEdge, HeightRule::Owner)
     } else {
         BAND_LABELS[k]

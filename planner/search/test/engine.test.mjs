@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {search,norm,simpleRequest,rank,routePositions,distance} from '../web/engine.mjs';
 import {streetNorm,compact} from '../web/text.mjs';
 import {lengths} from '../web/geography.mjs';
+import {federate} from '../federation.mjs';
+import {DatabaseSync} from 'node:sqlite';
 
 import {database} from './database.mjs';
 const {db,conn,records}=database();
@@ -63,6 +65,14 @@ test('spacing and punctuation work across arbitrary names, including explicit ci
   for(const q of ['Silber Fuchs','Silber-Fuchs','SilberFuchs'])
     assert.equal(search(db,{q,view}).results[0]?.source,'n24',q);
   assert.equal(search(db,{q:'Rathauspl. Freiburg',view}).results[0]?.source,'s26');
+});
+test('a search prepares the same statements in every view',()=>{
+  const {file,conn}=database(),connection=new DatabaseSync(':memory:'),prepared=new Set();
+  connection.prepare('ATTACH DATABASE ? AS c0').run(file);
+  const cells=federate({groups:()=>[['c0']],run:(group,sql,params)=>{prepared.add(sql);return connection.prepare(sql).all(...params);}});
+  const statements=view=>{prepared.clear();search(cells,{q:'Kandel',view});return [...prepared].sort();};
+  assert.deepEqual(statements([8.1,49,8.3,49.2]),statements(view));
+  connection.close();conn.close();
 });
 test('spelling retrieval tolerates first-letter errors and two edits without a prefix lock',()=>{
   for(const [q,source] of [['NediaMarkt','n22'],['Mdeia Mrkt','n22'],['Silbr Fxchs','n24']]) {

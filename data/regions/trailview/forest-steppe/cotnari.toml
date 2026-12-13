@@ -1,0 +1,6 @@
+name = "TrailView forest-steppe: Cotnari"
+kind = "box"
+# west, south, east, north
+box = [26.62, 47.18, 27.26, 47.62]
+countries = ["RO"]
+time_zone = "Europe/Bucharest"

@@ -1,5 +1,6 @@
 <script lang="ts">
     import { tick } from 'svelte';
+    import Check from '../../lib/ui/Check.svelte';
     import Icon from '../../lib/ui/Icon.svelte';
     import { allStay, type Stay } from '../../lib/planner/editor';
     import { stayIcon, stayOptions } from '../../lib/planner/search/presentation';
@@ -35,51 +36,34 @@
 
 <svelte:window onpointerdown={(event) => { if (expanded && !root?.contains(event.target as Node)) expanded = false; }} />
 
-<!-- The panel is a flex item of the wrapping row around the chip, so it takes a full line below it and never overflows a narrow side panel. -->
+<!-- The panel is a flex item of the wrapping row around the key, so it takes a full line below it and never overflows a narrow side panel. -->
 <div class="stay-chip" bind:this={root}>
-    <button bind:this={trigger} type="button" class="planner-chip" aria-label={`${label}: ${text}`} aria-expanded={expanded} onclick={toggle}>
+    <button bind:this={trigger} type="button" class="obc-key obc-small" aria-label={`${label}: ${text}`} aria-expanded={expanded} onclick={toggle}>
         <Icon name={chosen.length === allStay.length ? 'sliders' : stayIcon(chosen[0]?.kind)} size={14} />{text}
     </button>
     {#if expanded}
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-        <div class="panel" bind:this={panel} role="group" aria-label={label} onkeydown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); close(); } }}>
+        <div class="panel obc-frame" bind:this={panel} role="group" aria-label={label} onkeydown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); close(); } }}>
             {#each stayOptions as option (option.kind)}
                 {@const on = value.includes(option.kind)}
-                <label><input type="checkbox" checked={on} disabled={on && value.length === 1} onchange={() => onChange(allStay.filter(k => k === option.kind ? !on : value.includes(k)))} /><Icon name={stayIcon(option.kind)} size={14} />{option.label}</label>
+                <Check checked={on} label={option.label} icon={stayIcon(option.kind)} disabled={on && value.length === 1}
+                    onchange={() => onChange(allStay.filter(k => k === option.kind ? !on : value.includes(k)))} />
             {/each}
-            {#if onReset}<button type="button" class="planner-action reset" onclick={() => { onReset(); close(); }}>{resetLabel}</button>{/if}
+            {#if onReset}<button type="button" class="obc-key obc-small reset" onclick={() => { onReset(); close(); }}>{resetLabel}</button>{/if}
         </div>
     {/if}
 </div>
 
 <style>
     .stay-chip { display: contents; }
-    .planner-chip { --chip-ink: var(--place-disc); white-space: nowrap; }
     .panel {
         order: 2;
         flex-basis: 100%;
         display: flex;
         flex-direction: column;
-        padding: 6px;
-        border: 1px solid var(--line-strong);
-        border-radius: 8px;
-        background: var(--panel);
-        font: 600 13px var(--sans);
-        color: var(--ink);
+        gap: 10px;
+        padding: 12px;
+        font-size: 14px;
     }
-    label {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        min-height: 32px;
-        padding: 0 6px;
-        border-radius: 6px;
-        cursor: pointer;
-    }
-    label:hover { background: var(--parchment-2); }
-    label :global(svg) { color: var(--ink-soft); }
-    input { width: 14px; height: 14px; margin: 0; accent-color: var(--ink); }
-    input:disabled { cursor: default; }
-    input:focus-visible, .reset:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-    .reset { align-self: flex-start; margin-top: 6px; }
+    .reset { align-self: flex-start; }
 </style>

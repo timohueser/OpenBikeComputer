@@ -1,0 +1,6 @@
+name = "TrailView kola: Teriberka"
+kind = "box"
+# west, south, east, north
+box = [34.45, 68.92, 35.75, 69.38]
+countries = ["RU"]
+time_zone = "Europe/Moscow"

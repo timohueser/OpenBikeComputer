@@ -20,18 +20,19 @@ use crate::{functions, python};
 /// change of their content their revision: of the import rules the source, of the split, the order
 /// or the terrain the roads, of the cost code the costs.
 pub static PLANNER_ROUTING_SOURCE: Layer = Layer { revision: 2, ..work(step::SOURCE) };
-pub static PLANNER_ROUTING_ROADS: Layer = work(step::ROADS);
+pub static PLANNER_ROUTING_ROADS: Layer = Layer { revision: 2, ..work(step::ROADS) };
 pub static PLANNER_ROUTING_COSTS: Layer = Layer { revision: 4, ..work(step::COSTS) };
 /// `ways.sqlite` holds no router types: its format is its `user_version`.
 pub static PLANNER_ROUTING_WAYS: Layer = Layer { format: 1, ..work(step::WAYS) };
 /// The routing package, its grid and the route network overlays.
 pub static PLANNER_ROUTING: Layer = Layer {
-    revision: 37,
+    revision: 38,
     ..whole("planner/routing", planner_router::cells::FORMAT, &[&ROUTER_SERVICE, &IOS_OFFLINE_ROUTER])
 };
 /// The facts of the catalog routes for the search of the Explore page, `specs/route-catalog.md`,
 /// section "Facts files". Its format is `FORMAT` of `planner_router_build::facts`.
-pub static PLANNER_ROUTE_FACTS: Layer = whole(step::FACTS, planner_router_build::facts::FORMAT, &[&WEB_PLANNER]);
+pub static PLANNER_ROUTE_FACTS: Layer =
+    Layer { revision: 2, ..whole(step::FACTS, planner_router_build::facts::FORMAT, &[&WEB_PLANNER]) };
 /// The steepness and the trail grades of the ways. Its format is `ways_format` of
 /// `specs/planner-release.md`.
 pub static PLANNER_WAYS: Layer = whole("planner/ways", 1, &[&WEB_PLANNER]);
@@ -219,7 +220,7 @@ pub(super) fn route_source_step(
 pub(super) fn route_facts(
     bounds: [f64; 4],
     areas: &[[f64; 4]],
-    glo30: Vec<Input>,
+    terrain: Vec<Input>,
     [canopy, snow]: [bool; 2],
 ) -> [Step; 2] {
     let reads = [BOUNDED_OSM, step::SOURCE, "planner/routing"].map(Input::step);
@@ -228,7 +229,7 @@ pub(super) fn route_facts(
     let facts = Step {
         layer: &PLANNER_ROUTE_FACTS,
         name: step::FACTS.into(),
-        inputs: reads.into_iter().chain(glo30).chain(canopy).chain(snow).collect(),
+        inputs: reads.into_iter().chain(terrain).chain(canopy).chain(snow).collect(),
         options: json!({"bounds": bounds, "areas": areas, "terrain_attribution": attribution(GLO30)}),
         outputs: vec!["facts".into()],
         run: Run::Rust(&functions::ROUTE_FACTS),
@@ -250,7 +251,6 @@ pub(super) fn route_facts(
 
 #[cfg(test)]
 mod tests {
-    use super::super::TERRAIN_OSM;
     use super::*;
     use crate::device::tests::{fetched, root, temp};
     use crate::planner::fixtures::{inputs, regions, store, AREA};
@@ -310,8 +310,6 @@ mod tests {
             fetched(&store, "geofabrik-poly", "2026-10-01", &params, &[(format!("europe/{area}.poly"), poly)]);
             let name = format!("europe/{area}-2026-10-01.osm.pbf");
             crate::device::tests::extracted(&store, "2026-10-01", &params, &name);
-            let pbf = include_bytes!("../../tests/data/planner.osm.pbf").to_vec();
-            crate::device::tests::stored(&store, TERRAIN_OSM, "2026-10-01", &params, &[(name, pbf)]);
         }
         let region = |id: &str, area: &str, country: &str| {
             let text = format!(

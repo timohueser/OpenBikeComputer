@@ -6,23 +6,23 @@ Caddy sends `/planner-api/*` of `releases.openbikecomputer.com` to it. The follo
 client a fair share of each service by the last address of `X-Forwarded-For`, which Caddy writes
 ([spec](../../specs/obc-data-serve.md#serve)). Behind another proxy, such as Cloudflare, that
 address is the proxy's, and every client behind it is one client. Data never comes from this
-folder: `obc data update prod` publishes it.
+folder: `obc data publish prod` publishes it.
 
 ## Setup
 
-`obc data deploy`, and Services on the prod screen of `obc data ui`, check the one-time setup over
+`obc data deploy` checks the one-time setup over
 SSH and print each missing step with its command: the user `obc-data`, `/opt/obc-data`, Rust,
 uv and the uv Python of [`.python-version`](../../.python-version) of that user, `build-essential`,
 Node of [`data/planner-runtime.toml`](../../data/planner-runtime.toml), the unit, and after the
 first deploy the Caddy route. The site block imports `/etc/caddy/planner/*.caddy`.
 
-The machine of the page logs in as root with an SSH key, without a prompt. The screen shows the
-line of its public key to add on the VPS, and the fingerprint of the host key to compare with the
-console of the hosting provider before it trusts the key.
+The machine that deploys logs in as root with an SSH key, without a prompt. `obc data deploy` shows
+the line of its public key to add on the VPS, and the fingerprint of the host key to compare with
+the console of the hosting provider before `obc data deploy trust --expect FINGERPRINT` trusts it.
 
 ## Deploy
 
-Deploy from the prod screen of `obc data ui`, Services, or with the same commands in a terminal:
+Deploy in a terminal:
 
 ```sh
 obc data deploy                                  # the commit that runs, and what a deploy lacks
@@ -30,8 +30,8 @@ obc data deploy services --dry-run               # the commit of this checkout, 
 obc data deploy services --expect COMMIT         # deploy it in a run
 ```
 
-`OBC_VPS_SSH` is an SSH host that logs in as root. The screen sets it, or
-`obc data deploy credential services` from standard input. The deploy runs:
+`OBC_VPS_SSH` is an SSH host that logs in as root; `obc data deploy credential services` sets it
+from standard input. The deploy runs:
 
 ```sh
 tools/vps/deploy-services.sh --dry-run HOST   # print the commands, run none
@@ -49,9 +49,10 @@ tools/vps/deploy-services.sh HOST [COMMIT]     # COMMIT defaults to HEAD
   obc-data-serve` shows its message. Install the sysctl file and run `sysctl --system`: the
   follower starts the service again at its next retry, with no download.
 - `/opt/obc-data/previous` keeps the build before. To go back, deploy that commit again.
-- A planner release in a format that the services do not read does not start. Deploy services
-  that read it before `obc data update prod` publishes it: the update waits up to 24 h for the
-  follower, and then leaves prod as it was.
+- A release in a format that the services do not read does not start. Deploy services that read
+  it before `obc data publish prod` publishes it: the publish refuses a follower that answers
+  another release manifest format, and waits up to 24 h for a follower that cannot read a layer,
+  then leaves prod as it was.
 - The follower keeps the objects of the releases that prod names, and nothing else, in
   `/var/lib/obc-data/store/follower/prod/`.
 - The follower keeps the installed files in `/var/lib/obc-data/store/serve/prod/`. A restart

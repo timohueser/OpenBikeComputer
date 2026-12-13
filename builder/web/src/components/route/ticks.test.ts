@@ -10,6 +10,7 @@ describe('the ticks of a stretch of a line', () => {
 
     it('have steps under one kilometre for a short stretch only when the ticks are fine', () => {
         expect(distanceTicks(16_500, 17_900, 730, true).map(tick => tick.label)).toEqual(['km 16.6', 'km 16.8', 'km 17.0', 'km 17.2', 'km 17.4', 'km 17.6', 'km 17.8']);
+        expect(distanceTicks(125_010, 125_050, 330, true).map(tick => tick.label)).toEqual(['km 125.01', 'km 125.02', 'km 125.03', 'km 125.04']);
         expect(distanceTicks(16_500, 17_900, 730).map(tick => tick.label)).toEqual(['km 17']);
     });
 });

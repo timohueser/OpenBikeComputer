@@ -10,13 +10,14 @@
   <link rel="icon" type="image/png" sizes="180x180" href="../docs/assets/brand/apple-touch-icon.png" />
   <script src="../docs/assets/theme.js"></script>
   <link rel="stylesheet" href="../docs/assets/theme.css" />
+  <link rel="stylesheet" href="../docs/assets/parts.css" />
   <link rel="stylesheet" href="../docs/assets/site-header.css" />
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; min-height: 100svh; display: flex; flex-direction: column; background: var(--parchment); color: var(--ink); font-family: var(--sans); line-height: 1.6; }
     a { color: var(--forest); text-underline-offset: 3px; }
     a:hover { color: var(--forest-deep); }
-    :focus-visible { outline: 2px solid var(--forest); outline-offset: 4px; }
+    :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
     ::selection { background: var(--amber); color: var(--on-amber); }
     .site-head .theme-toggle { margin-left: auto; }
     main, footer { width: min(42rem, 100% - 40px); margin-inline: auto; }
@@ -26,18 +27,16 @@
     section { margin-top: 36px; padding-top: 28px; border-top: 1px solid var(--line-strong); }
     h2 { margin: 0 0 8px; font-size: 1.25rem; }
     section p { max-width: 40ch; margin: 0 0 28px; font-size: 1.125rem; }
-    .docs-link { display: inline-block; padding: 12px 20px; border-radius: 6px; background: var(--amber); color: var(--on-amber); font-weight: 700; text-decoration: none; }
-    .docs-link:hover { color: var(--on-amber); text-decoration: underline; }
-    footer { margin-top: auto; padding-block: 24px; border-top: 1px solid var(--line); }
-    footer nav { display: flex; flex-wrap: wrap; gap: 8px 24px; }
-    footer a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink-soft); }
+    footer { margin-top: auto; padding-block: 24px; border-top: 1px solid var(--line-strong); color: var(--ink-faint); }
+    footer nav { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+    footer a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; }
   </style>
 </head>
 <body>
   <header class="site-head">
     <div class="head-inner">
       <a class="brand" href="../" aria-label="OpenBikeComputer home">
-        <img class="mark" src="../docs/assets/brand/app-icon.svg" width="32" height="32" alt="" />
+        <img class="mark" src="../docs/assets/brand/app-icon.svg" width="30" height="30" alt="" />
         <span class="name">OpenBikeComputer</span>
         <span class="short-name" aria-hidden="true">OBC</span>
       </a>
@@ -55,7 +54,7 @@
     <section aria-labelledby="continue-title">
       <h2 id="continue-title">Continue on your OBC</h2>
       <p>On the QR code screen, press <strong>BACK</strong> to continue setup.</p>
-      <a class="docs-link" href="../docs/#start-here">Explore the documentation</a>
+      <a class="obc-key obc-amber obc-large" href="../docs/#start-here">Explore the documentation</a>
     </section>
   </main>
   <footer>

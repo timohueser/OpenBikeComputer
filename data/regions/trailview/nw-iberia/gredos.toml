@@ -1,0 +1,6 @@
+name = "TrailView nw-iberia: Gredos"
+kind = "box"
+# west, south, east, north
+box = [-5.5, 40.07, -4.98, 40.47]
+countries = ["ES"]
+time_zone = "Europe/Madrid"

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { kmPerDegree, type Coordinate } from '../../lib/planner/geo';
 import type { CatalogFacts, CatalogRecord, FactsPlace } from '../../lib/planner/signed-routes';
-import { defaultQuery, find, type Loaded, type Query } from './search';
-import { MARKER_LAYERS, mapData, markerClick, markers } from './search-map';
+import { defaultQuery, find, type Loaded, type Query, type Row } from './search';
+import { mapData, mapStart, markerChoice, markers } from './search-map';
 
 const START: Coordinate = [8, 47];
 const at = (east: number, north = 0): Coordinate => [START[0] + east / (kmPerDegree * Math.cos(47 * Math.PI / 180)), START[1] + north / kmPerDegree];
@@ -58,30 +58,44 @@ describe('markers', () => {
 });
 
 describe('the layers of the markers', () => {
-    it('keeps the start point out of the click, lets places hide each other, and keeps the used car parks', () => {
+    it('only dims unrelated access points and cables when a route has focus', () => {
+        const rows = find(query(), loaded);
+        const muted = (hot?: Row) => mapData(rows, query(), hot, loaded.place).features
+            .filter(feature => feature.properties!.muted).map(feature => feature.properties!.id ?? feature.properties!.role);
+        expect(muted()).toEqual([]);
+        expect(muted(rows[0])).toEqual(['w4', 'cable', 'valley']);
+        expect(muted(rows[1])).toEqual(['n2']);
+    });
+
+    it('separates parking from lifts so the overview can show lifts and the focused car park', () => {
         const roles = (change: Partial<Query>) => mapData(find(query(change), loaded), query(change), undefined, id => places[id]).features
             .map(({ properties }) => `${properties!.role} ${properties!.id ?? ''}`.trim());
         expect(roles({ start: at(5, 2.1), car: true, wishes: { peak: 'nice', 'via:w7': 'nice' } }))
-            .toEqual(['used n1', 'places n5', 'pin w7', 'start', 'reach']);
-        expect(roles({ wishes: {} })).toEqual(['trailhead n2', 'trailhead w4', 'cable', 'valley']);
-        // A layer that takes a click holds only features with an id.
-        expect(MARKER_LAYERS.map(layer => layer.slice(8))).not.toContain('start');
+            .toEqual(['parking n1', 'places n5', 'pin w7', 'reach']);
+        expect(roles({ wishes: {} })).toEqual(['parking n2', 'lift w4', 'cable', 'valley']);
+    });
+
+    it('places the start control at the pin while it overrides the chosen point', () => {
+        expect(mapStart(query({ start: START, pin: 'n2' }), loaded.place)).toEqual({ at: places.n2.at_udeg.map(v => v / 1e6), pinned: true });
+        expect(mapStart(query({ start: START }), loaded.place)).toEqual({ at: START, pinned: false });
     });
 });
 
-describe('a click on a marker', () => {
-    const place = (id: string) => places[id];
+describe('the action offered for a marker', () => {
+    const change = (id: string, query: Query) => markerChoice(id, query, loaded.place)?.change;
 
     it('pins a car park or a top station as the only start, and unpins it', () => {
-        expect(markerClick('n3', query(), place)).toEqual({ pin: 'n3' });
-        expect(markerClick('w4', query({ pin: 'n3' }), place)).toEqual({ pin: 'w4' });
-        expect(markerClick('n3', query({ pin: 'n3' }), place)).toEqual({ pin: undefined });
+        expect(change('n3', query())).toEqual({ pin: 'n3' });
+        expect(markerChoice('w4', query({ pin: 'n3' }), loaded.place)).toMatchObject({
+            action: 'Replace current start', text: expect.stringContaining('top station'), change: { pin: 'w4' },
+        });
+        expect(change('n3', query({ pin: 'n3' }))).toEqual({ pin: undefined });
     });
 
     it('asks for the routes that pass a place, and gives the others back', () => {
-        expect(markerClick('n5', query({ wishes: { hut: 'nice' } }), place)).toEqual({ wishes: { hut: 'nice', 'via:n5': 'must' } });
-        expect(markerClick('n5', query({ wishes: { 'via:n5': 'must' } }), place)).toEqual({ wishes: {} });
+        expect(change('n5', query({ wishes: { hut: 'nice' } }))).toEqual({ wishes: { hut: 'nice', 'via:n5': 'must' } });
+        expect(change('n5', query({ wishes: { 'via:n5': 'must' } }))).toEqual({ wishes: {} });
         // A "Passes" wish that is nice becomes a must.
-        expect(markerClick('n5', query({ wishes: { 'via:n5': 'nice' } }), place)).toEqual({ wishes: { 'via:n5': 'must' } });
+        expect(change('n5', query({ wishes: { 'via:n5': 'nice' } }))).toEqual({ wishes: { 'via:n5': 'must' } });
     });
 });

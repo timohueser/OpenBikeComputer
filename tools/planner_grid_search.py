@@ -1,4 +1,5 @@
-"""Partition one planner search component into immutable grid databases."""
+"""Pack one planner search component: its whole database for the search server, and the grid
+databases cut from it for the offline download of a phone."""
 
 import argparse
 from contextlib import closing
@@ -70,15 +71,16 @@ def search_shard(source, lookup, output, bounds, metadata):
 
 def step(request):
     layer, = request["layers"].values()
-    source, = layer.values()
+    (database, source), = layer.items()
     source = Path(source)
     output = Path(request["output"])
     metadata = search_metadata(source, full=True)
     component = request["options"]["component"]
     if metadata["component"] != component or metadata["bounds"] != request["options"]["bounds"]:
         raise ValueError("Search component or coverage differs")
-    files, cells = {}, []
-    with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
+    files = {f"search/{database}": offline.pack_file(source, output / "objects")}
+    cells = []
+    with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary)
         lookup = work / "lookup.sqlite"
         search_lookup(source, lookup)

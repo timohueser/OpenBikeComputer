@@ -1,0 +1,6 @@
+name = "TrailView dinaric: Fužine"
+kind = "box"
+# west, south, east, north
+box = [14.40, 45.10, 15.04, 45.54]
+countries = ["HR", "SI"]
+time_zone = "Europe/Zagreb"

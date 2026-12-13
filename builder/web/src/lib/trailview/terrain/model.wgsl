@@ -18,6 +18,7 @@ const M_REGION: u32 = 2u;
 const S_CARRIAGEWAY: u32 = 2u;
 const S_CROSSING: u32 = 6u;
 const S_RAILBED: u32 = 7u;
+const S_SIDEWALK: u32 = 14u;
 // The candidates that cover a point at most, and those whose edge lies near enough to change its paint.
 const M_COVER: u32 = 24u;
 const M_NEAR: u32 = 8u;
@@ -58,6 +59,10 @@ fn m_past(at: u32, q: vec2i) -> bool {
 
 fn m_surface(block: u32, id: u32) -> u32 {
     return select(mw(m_label(block, id)) & 0xffu, 0u, id == M_NONE);
+}
+
+fn m_core(kind: u32, surface: u32) -> bool {
+    return surface == S_SIDEWALK || (kind == M_BAND && surface != M_SURFACE_SLOPE && surface != M_SURFACE_WATER && surface != M_SURFACE_BANK);
 }
 
 // Whether a label is paved: a carriageway, a crossing or a rail bed, which the paint draws.
@@ -298,9 +303,9 @@ fn model_point(block: u32, q: vec2i, reach: f32) -> ModelPoint {
             count++;
         }
         let label = mw(k + 3u);
-        // The core is a way's: line water is no way, so its face and its bank stay out of the mask.
+        // A sidewalk is a way candidate outside the carriageway outline. Its slab belongs to the core too.
         let surface = m_surface(block, label);
-        if (kind == M_BAND && surface != M_SURFACE_SLOPE && surface != M_SURFACE_WATER && surface != M_SURFACE_BANK) {
+        if (m_core(kind, surface)) {
             out.core = min(out.core, sd * mpu);
         }
         // The paved outline holds the carriageways; the paint draws the rail beds too.

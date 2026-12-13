@@ -6,7 +6,7 @@
 
 use super::{encode, BEYOND, BLEND, CAND, DISC, HEADER, JR, JR_ARM, LABEL, LEG_SHIFT, LINE, SAMPLE, STOREY};
 use super::{BINS, JUNCTION};
-use crate::faces::deck::{clearance, DeckWay, Decks, Storeys, PIER_NEAR_M};
+use crate::faces::deck::{clearance, mouths, DeckWay, Decks, Storeys, PIER_NEAR_M};
 use crate::faces::{candidates, window, Rules, Sliced, LAYERS};
 use crate::frame::CellKey;
 use crate::graph::WayGraph;
@@ -35,12 +35,17 @@ pub fn storeys(graph: &WayGraph, input: &CellInput, rules: &Rules, cell: CellKey
         for w in faces.faces.iter().filter_map(|f| f.material) {
             if let Err(k) = out.ways.binary_search_by_key(&w, |x| x.0) {
                 let clear = clearance(graph, input, rules, w);
-                out.ways.insert(k, (w, DeckWay { clear, ..DeckWay::of(graph, input, rules, w, &decks) }));
+                let walk_stubs = crate::faces::walk::walk_stubs(graph, w);
+                out.ways.insert(k, (w, DeckWay { clear, walk_stubs, ..DeckWay::of(graph, input, rules, w, &decks) }));
             }
         }
         out.plans.push(faces);
     }
     if !out.plans.is_empty() {
+        for (deck, _, id, _) in mouths(graph, input, rules) {
+            let arms = graph.junctions[id as usize].arms.iter().filter(|a| a.level == crate::graph::Level::Ground);
+            out.mouths.entry(deck.way).or_default().extend(arms.map(|a| a.way));
+        }
         let o = cell.origin();
         let near_m = window(cell, PIER_NEAR_M);
         for f in input.features.iter().filter(|f| f.kind == "bridge-pier" && f.geometry == Geometry::Point) {
@@ -79,6 +84,20 @@ fn merge(main: &[u32], sub: &[u32], storey: i8, bits: &dyn Fn(u32) -> u32) -> Ve
     w[1] += sub[1];
     w[2] += sub[2];
     w[3] += sub[3];
+    // Deck sidewalks have a full-width class row and no taper rules. Keep the ground rules
+    // after the enlarged row table, leaving empty rows for intervening ceiling lines.
+    if sub[sub[5] as usize..sub[6] as usize].chunks(LABEL).any(|l| l[0] & 255 == super::super::Surface::Sidewalk as u32)
+    {
+        let t = main[15] as usize;
+        let s = sub[15] as usize;
+        let first = t + 3 + super::WALK_LINE * main[t + 2] as usize;
+        w.truncate(first);
+        w.resize(t + 3 + super::WALK_LINE * n0 as usize, 0);
+        w.extend(&sub[s + 3..s + 3 + super::WALK_LINE * sub[s + 2] as usize]);
+        w[t + 2] = n0 + sub[s + 2];
+        w.extend(&main[first..main[4] as usize]);
+        w[4] = w.len() as u32;
+    }
     // Candidates: the label, the line and the offsets into the extras.
     w.extend(&main[main[4] as usize..main[5] as usize]);
     let sub_cands = &sub[sub[4] as usize..sub[5] as usize];

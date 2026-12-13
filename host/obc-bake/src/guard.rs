@@ -45,7 +45,7 @@ impl GuardOutcome {
                      published cells are a different version.\n\nAn OBCM bump invalidates every baked cell \
                      (obcc-catalog.md §10): every assembly from the catalog is unreadable to this firmware until the bakery \
                      re-runs. Re-bake and re-publish:\n\n    obc-bake bake --out <tree> --force\n    obc-bake \
-                     publish <tree> --base-url <url> --target r2\n\nStale schemas:\n",
+                     publish <tree> --target r2\n\nStale schemas:\n",
                     found.len()
                 );
                 for (region, version) in found.iter().take(20) {
@@ -82,7 +82,8 @@ pub fn evaluate(body: &str) -> Result<GuardOutcome, String> {
     // into this build's model at all, and "missing field `x`" hides the one fact that explains it.
     let envelope: serde_json::Value = serde_json::from_str(body).map_err(|e| format!("catalog: {e}"))?;
     let published = envelope.get("schema_version").and_then(serde_json::Value::as_u64);
-    if published != Some(u64::from(obc_pack::catalog::CATALOG_SCHEMA_VERSION)) {
+    // Version 3 is readable too (obcc-catalog.md, header), and has the fields read below.
+    if published != Some(u64::from(obc_pack::catalog::CATALOG_SCHEMA_VERSION)) && published != Some(3) {
         return Err(format!(
             "catalog: schema_version {} — this build implements {}. Re-bake and publish the catalog.",
             published.map_or_else(|| "absent".into(), |v| v.to_string()),
@@ -176,7 +177,7 @@ impl CellStoreOutcome {
             "cell-store guard: FAILED — {} problem(s).\n\nA cell store is lockstep: every cell in an assembly must \
              share one OBCM version and one schema revision, because assembly copies chunk bytes between files and \
              that is only meaningful within one revision. Re-bake the store:\n\n    \
-             obc-bake bake --out <tree> --base-url <url> --force <region…>\n",
+             obc-bake bake --out <tree> --force <region…>\n",
             self.problems.len()
         );
         for p in self.problems.iter().take(30) {
@@ -529,13 +530,13 @@ mod tests {
         assert!(text.contains("obc-bake bake"), "the failure must say what to do: {text}");
     }
 
-    /// A catalog of the previous envelope version does not parse into this build's model at all.
-    /// The reader must name the version, not the field.
+    /// A catalog of an envelope version this build cannot read need not parse into its model at
+    /// all. The reader must name the version, not the field.
     #[test]
     fn an_older_envelope_reports_its_version_and_asks_for_a_re_bake() {
         let stale = serde_json::from_str::<serde_json::Value>(obc_pack::catalog::CATALOG_EXAMPLE_JSON)
             .map(|mut v| {
-                v["schema_version"] = serde_json::json!(obc_pack::catalog::CATALOG_SCHEMA_VERSION - 1);
+                v["schema_version"] = serde_json::json!(2);
                 v["skins"][0]["styles"][0]
                     .as_object_mut()
                     .map(|s| s.remove("line_style").and_then(|_| s.insert("dashed".into(), false.into())));

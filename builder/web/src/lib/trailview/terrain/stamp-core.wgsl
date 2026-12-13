@@ -47,6 +47,7 @@ const NO_DATA: u32 = 0xffffffffu;
 const EDGE: u32 = 3u;
 const LAKE: u32 = 4u;
 const RIVER: u32 = 6u;
+const STREAM: u32 = 7u;
 const BRIDGE: u32 = 8u;
 const TUNNEL: u32 = 9u;
 const PAD: u32 = 11u;
@@ -59,6 +60,8 @@ const CORE_A: u32 = 2u;
 const CORE_B: u32 = 4u;
 const CONE_A: u32 = 8u;
 const CONE_B: u32 = 16u;
+const PORTAL_A: u32 = 32u;
+const PORTAL_B: u32 = 64u;
 // A segment's low byte holds the sides with a sidewalk, as LEFT and RIGHT of town.ts: its left and its right.
 const LEFT_WALK: u32 = 16u;
 const RIGHT_WALK: u32 = 32u;
@@ -99,16 +102,30 @@ const BUFFER_M: f32 = 40.0;
 // its texel at 45° N, so that a feature shows on all of a level or on none of it.
 const GATE_COS: f32 = 0.70710678;
 const MESH_TEXELS: f32 = 4.0;
-// A lake's bed falls from its shore at SHORE_SLOPE to BED_DEPTH. On the levels that can hold it, the
+// Room for a bank on either side of the waterline, about two near mesh cells.
+const RIVER_BANK_M: f32 = 3.0;
+// A lake's bed falls from its shore at SHORE_SLOPE to BED_DEPTH (bed_depth). On the levels that can hold it, the
 // terrain about the lake stays under a ramp that rises from the shore at SHORE_SLOPE over SHORE_CELLS
 // mesh cells, then widens until it stops binding at the buffer. So every mesh triangle across a shore
-// crosses the level at the shore, and the lake's outline is the water's edge. The sea's bed falls as a
-// lake's from a shore band inside its coast, and the land beside it keeps its height: a cliff keeps its
-// face down to the coast, and a mesh triangle from low land to the bed crosses the sea level inside it.
-// The band ends its slope within the buffer, where every node sees the same coast.
+// crosses the level at the shore, and the lake's outline is the water's edge. The land beside the sea
+// keeps its height: a cliff keeps its face down to the coast, and dry land never dips under the sea. A
+// step down at the coast would be finer than the mesh, whose triangles across it would stand in turn as
+// teeth. So inside the coast the ground comes down over a shore band (`Stamp.sea`): it keeps a share of
+// its height above the sea that falls smoothly from all at the coast to none at the band's end, and it
+// falls from the coast at SHELF_SLOPE besides, so ground at the sea's level goes under it. Past the band
+// the share turns negative: the ground runs on down under the sea at the slope that it reached it with,
+// under a bed that falls at SHORE_SLOPE to BED_DEPTH. So every mesh triangle across the band's end crosses the sea level
+// there, and the waterline is a smooth line within a band of the coast. The band ends its slope within
+// the buffer, where every node sees the same coast.
 const SHORE_SLOPE: f32 = 0.5;
 const SHORE_CELLS: f32 = 1.5;
 const BED_DEPTH: f32 = 4.0;
+// Past BED_DEPTH a lake's bed falls on evenly, SHELF_FALL more at SHELF_M from the shore. The fall is small, as a
+// frame costs more over a deeper bed: the centimetres by which a 16-bit page of an alpine range rounds a height
+// are under a metre from the shore.
+const SHELF_FALL: f32 = 0.5;
+const SHELF_M: f32 = 24.0;
+const SHELF_SLOPE: f32 = 0.25;
 // The least widening that a level must fit past the ramp.
 const SHORE_EASE: f32 = 4.0;
 // Water lies LIFT_M plus LIFT of a mesh cell above the terrain that it meets, so that the mesh between
@@ -172,7 +189,7 @@ fn sea_shows(level: u32) -> bool {
     return water_lift(gate_texel(level)) < BED_DEPTH;
 }
 
-// How far inside its coast the sea's bed starts to slope.
+// How far inside its coast the sea's bed starts to slope: the band over which the ground comes down to the sea.
 fn sea_band(texel: f32) -> f32 {
     return clamp(reach_limit(texel) - BED_DEPTH / SHORE_SLOPE, 0.0, shore_band(texel));
 }
@@ -186,6 +203,21 @@ fn shore_shows(level: u32) -> bool {
 // How far water lies above the terrain that it meets, on a level with texels of this size.
 fn water_lift(texel: f32) -> f32 {
     return LIFT_M + LIFT * MESH_TEXELS * texel;
+}
+
+// The depth of the bed d metres inside the shore: it falls at SHORE_SLOPE to BED_DEPTH, as the ramp of the land
+// rises, so a mesh triangle across a shore crosses the level there. A lake's falls on to SHELF_M, so the depth of
+// its water tells the distance to the shore that far (bed_shore).
+fn bed_depth(d: f32, lake: bool) -> f32 {
+    let steep = BED_DEPTH / SHORE_SLOPE;
+    let shelf = SHELF_FALL * clamp((d - steep) / (SHELF_M - steep), 0.0, 1.0);
+    return min(BED_DEPTH, SHORE_SLOPE * d) + select(0.0, shelf, lake);
+}
+
+// Metres from the shore to where a lake's bed is this deep: SHELF_M where the bed is at its depth.
+fn bed_shore(depth: f32) -> f32 {
+    let steep = BED_DEPTH / SHORE_SLOPE;
+    return min(depth, BED_DEPTH) / SHORE_SLOPE + (SHELF_M - steep) * clamp((depth - BED_DEPTH) / SHELF_FALL, 0.0, 1.0);
 }
 
 // The most that the terrain may rise d metres from a lake's shore.
@@ -226,14 +258,16 @@ fn rounded(base: f32, s: Stamp) -> f32 {
     return h;
 }
 
-// The ground at a point after the stamps: a known base rounded at a bound of the cones, then clamped to them.
+// The ground at a point after the stamps: a known base rounded at a bound of the cones, brought down to the
+// sea inside its coast, then clamped to the bounds.
 fn stamped_ground(base: f32, s: Stamp) -> f32 {
-    return clamp(rounded(base, s), s.lo, s.hi);
+    let h = rounded(base, s);
+    return clamp(min(h, s.sea.x * h + s.sea.y), s.lo, s.hi);
 }
 
 // The height of a record over that ground: a paved one keeps its height, every other one keeps within the bounds.
 fn stamp_bounded(h: f32, paved: bool, s: Stamp) -> f32 {
-    return select(clamp(h, s.lo, s.hi), h, paved);
+    return select(clamp(h, s.bank, s.hi), h, paved);
 }
 
 fn word(at: u32) -> u32 {
@@ -321,6 +355,8 @@ fn crosses(c: vec2f, p: vec2f, a: vec2f, b: vec2f) -> bool {
 struct Stamp {
     lo: f32,
     hi: f32,
+    // The lower bound before tunnel cover. A paved cut may need its own slope below it.
+    bank: f32,
     conflict: bool,
     water: f32,
     // The nearest lake shore alone, negative in a lake.
@@ -333,12 +369,14 @@ struct Stamp {
     cut_x: f32,
     // Whether p lies in water or in a building, where nothing stands.
     taken: bool,
+    // Inside the sea's coast the ground stands no higher than x of its height plus y: (1, 0) elsewhere.
+    sea: vec2f,
 }
 
 // The stamp of world point p, a texel centre of a node of `level` whose first texel is `first`, from
 // the node's data at `data`.
 fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
-    var out = Stamp(-INF, INF, false, -1e30, INF, false, false, INF, INF, false);
+    var out = Stamp(-INF, INF, -INF, false, -1e30, INF, false, false, INF, INF, false, vec2f(1.0, 0.0));
     if (data == NO_DATA) {
         return out;
     }
@@ -367,7 +405,8 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
     var water_in = -1e30;
     var in_lake = false;
     // In a river's area: the sums of its river segments' weights, and of their levels and tolerances by weight.
-    var in_river_area = false;
+    // Signed metres to the river bank. The worker keeps the bank's edges within RIVER_BANK_M.
+    var river_d = INF;
     var area_river = vec3f(0.0);
     // The bounds of the water's edge, and whether p lies on a bridge's abutment, which keeps its ground against them.
     var edge = vec2f(-INF, INF);
@@ -384,6 +423,7 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
     var cone_hi_road = false;
     // Whether p lies under the road of a deck.
     var under_deck = false;
+    var portal_cut = INF;
     let first_entry = offset & 0xffffffu;
     let last_entry = word(data + HEAD + u32(c) + 1u) & 0xffffffu;
     for (var e = first_entry; e < last_entry; e++) {
@@ -396,6 +436,7 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
             let b = point(r + 2u);
             crossed = crossed != crosses(vec2f(0.0), vec2f(p - centre), vec2f(a - centre), vec2f(b - centre));
             shore = min(shore, segment_distance(vec2f(p - a), vec2f(0.0), vec2f(b - a)) * unit);
+            continue;
         } else if (kind == PAD) {
             // A platform holds the ground inside it under its top.
             if (((entry & INSIDE) != 0u) != crossed) {
@@ -403,21 +444,36 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
             }
             crossed = false;
             shore = INF;
+            continue;
         } else if (kind == AREA) {
             let inside = ((entry & INSIDE) != 0u) != crossed;
             out.taken = out.taken || inside;
-            in_river_area = in_river_area || (inside && word(r + 5u) == 1u);
+            if (word(r + 5u) == 1u) {
+                river_d = min(river_d, select(shore, -shore, inside));
+            }
             crossed = false;
             shore = INF;
+            continue;
         } else if (kind == LAKE || kind == SEA) {
             // bins.ts lists the sea's coast only where its bed slopes: farther off, `shore` may exceed the
             // distance to the coast, and the bed is at its depth either way.
             let water = real(r + 6u);
             let lake = kind == LAKE;
             if (((entry & INSIDE) != 0u) != crossed) {
-                let bed = select(max(0.0, shore - sea_band(texel)), shore, lake);
-                let bucket = select(SEA_BED, WATER, lake);
-                hi[bucket] = min(hi[bucket], water - min(BED_DEPTH, SHORE_SLOPE * bed));
+                let band = select(sea_band(texel), 0.0, lake);
+                if (shore >= band) {
+                    let bucket = select(SEA_BED, WATER, lake);
+                    hi[bucket] = min(hi[bucket], water - bed_depth(shore - band, lake));
+                }
+                if (band > 0.0) {
+                    // The share is 1 at the coast, 0 at the band's end and negative past it, to -1 at most and
+                    // only as far as the bed slopes, where `shore` is the distance to the coast.
+                    let u = 1.0 - min(shore, band + min(band, BED_DEPTH / SHORE_SLOPE)) / band;
+                    let share = u * (2.0 - abs(u));
+                    if (share < out.sea.x) {
+                        out.sea = vec2f(share, (1.0 - share) * water - SHELF_SLOPE * min(shore, band));
+                    }
+                }
                 water_in = max(water_in, water);
                 in_lake = true;
                 out.lake = select(out.lake, min(out.lake, -shore), lake);
@@ -430,32 +486,38 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
             }
             crossed = false;
             shore = INF;
-        } else if (kind == RIVER) {
+            continue;
+        }
+        let own = real(r + 8u);
+        let flags = word(r + 5u);
+        let rule = stamp_rules.profiles[(flags >> 16u) & 0xffu];
+        let g = along(r, p, unit);
+        let shows = road_shows(own, rule, level);
+        if (kind == RIVER || kind == STREAM) {
             // A river holds its level over its width as a road holds its height, with banks for cones.
             // In a lake the lake's bed holds: its river line runs on through it. In a river's area a level holds
             // over the whole area, whose water lies on the ground: a level over the line's width alone would leave
             // banks inside the area, whose tops show through its water. The level blends the segments' levels by a
             // weight that falls smoothly to 0 at the reach, so where lines of other levels share the area no ridge
-            // stands between them. The cell lists its outlines before its lines, so in_lake and in_river_area are
+            // stands between them. The cell lists its outlines before its lines, so in_lake and river_d are
             // final here.
-            let h = real(r + 8u);
-            let rule = stamp_rules.profiles[(word(r + 5u) >> 16u) & 0xffu];
-            let g = along(r, p, unit);
-            if (g.lateral >= INF || in_lake || !road_shows(h, rule, level)) {
+            if (g.lateral >= INF || in_lake || (kind == RIVER && !shows)) {
                 continue;
             }
-            if (in_river_area) {
+            if (river_d < RIVER_BANK_M) {
                 let w = max(0.0, 1.0 - g.lateral / reach_limit(texel)) / (g.lateral + 1.0);
                 area_river += w * w * vec3f(1.0, g.z, rule.tol);
+            }
+            if (river_d <= 0.0 || kind == STREAM) {
                 continue;
             }
-            let x = g.lateral - h;
+            let x = g.lateral - own;
             if (g.core && x <= 0.0) {
                 lo[WATER] = max(lo[WATER], g.z - rule.tol);
                 hi[WATER] = min(hi[WATER], g.z + rule.tol);
                 water_in = max(water_in, g.z);
             }
-            let reach = cone_reach(h, rule, texel);
+            let reach = cone_reach(own, rule, texel);
             if (g.cone && max(x, 0.0) < reach) {
                 lo[BANKS] = max(lo[BANKS], g.z - (rule.tol + widen(max(x, 0.0), reach, rule.fill)));
                 hi[BANKS] = min(hi[BANKS], g.z + (rule.tol + widen(max(x, 0.0), reach, rule.cut)));
@@ -464,26 +526,41 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
                 edge = vec2f(max(edge.x, g.z - rule.tol - edge_cap(x, texel)), min(edge.y, g.z + rule.tol + edge_cap(x, texel)));
             }
         } else {
-            if ((word(r + 13u) & 0xffffu) != line) {
+            let shape = word(r + 13u);
+            if ((shape & 0xffffu) != line) {
                 out.conflict = out.conflict || (line_near && !line_held);
-                line = word(r + 13u) & 0xffffu;
+                line = shape & 0xffffu;
                 line_near = false;
                 line_held = false;
             }
-            let rule = stamp_rules.profiles[(word(r + 5u) >> 16u) & 0xffu];
-            let g = along(r, p, unit);
             // The line's own half-width gates it on every segment alike. Beside the line's index, the 2 cm steps
             // that its edge lies out at the segment's start and end taper it to a partner's at a joint.
-            let own = real(r + 8u);
-            let taper = bitcast<i32>(word(r + 13u));
+            let taper = bitcast<i32>(shape);
             let h = own + mix(f32((taper << 8u) >> 24u), f32(taper >> 24u), clamp(g.da / max(g.da + g.db, 1e-6), 0.0, 1.0)) * 0.02;
+            // Let the hill meet the portal below its crown. Measure from the whole sill
+            // on both sides of the facade, even past a short first segment.
+            let portals = (flags >> 8u) & (PORTAL_A | PORTAL_B);
+            if (shows && portals != 0u) {
+                let ab = vec2f(point(r + 2u) - point(r));
+                let axis = ab / max(length(ab), 1.0);
+                let reach = min(COVER_REACH_M, reach_limit(texel) - own);
+                for (var e = 0u; e < 2u; e++) {
+                    if ((portals & (PORTAL_A << e)) == 0u) { continue; }
+                    let offset = vec2f(p - point(r + 2u * e)) * unit;
+                    let across = abs(axis.x * offset.y - axis.y * offset.x);
+                    let d = length(vec2f(dot(axis, offset), max(0.0, across - own)));
+                    let crown = real(r + 6u + e) + f32(flags >> 24u) * 0.1;
+                    portal_cut = min(portal_cut, crown - COVER_M + widen(d, reach, 1.0));
+                }
+            }
             // A bridge past its abutments holds the ground under its deck.
             let bridge = kind == BRIDGE;
-            if (bridge && g.lateral < INF && road_shows(own, rule, level)
-                && min(real(r + 14u) + g.da, real(r + 15u) + g.db) >= ABUTMENT_CELLS * MESH_TEXELS * texel) {
+            let into = min(real(r + 14u) + g.da, real(r + 15u) + g.db) / (MESH_TEXELS * texel);
+            if (bridge && g.lateral < INF && shows && into >= ABUTMENT_CELLS) {
                 let x = max(0.0, g.lateral - h - TROUGH_M);
-                let reach = min(TROUGH_REACH_M, reach_limit(texel) - h - TROUGH_M);
-                hi[TROUGH] = min(hi[TROUGH], g.z - f32(word(r + 5u) >> 24u) * 0.1 - CLEAR_M + widen(x, reach, 1.0));
+                // Taper the cut laterally at the abutment so it cannot slice across a hillside.
+                let reach = min(min(TROUGH_REACH_M, reach_limit(texel) - h - TROUGH_M), (into - ABUTMENT_CELLS) * MESH_TEXELS * texel);
+                hi[TROUGH] = min(hi[TROUGH], g.z - f32(flags >> 24u) * 0.1 - CLEAR_M + widen(x, reach, 1.0));
                 if (g.lateral <= h) {
                     hi[DECK] = min(hi[DECK], g.z - DECK_GAP_M);
                     under_deck = true;
@@ -493,31 +570,34 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
             // A tunnel that draws as parts stamps nothing from its openings to the start of its parts' cover: the ground
             // there is the ground that the bake's measure read to fit the parts. Word 12 holds the decimetres of that stretch from
             // the segment's start and from its end (`nodeStamps` of bins.ts).
-            let bare = word(r + 12u);
-            if (kind == TUNNEL && bare != 0u && g.lateral < INF && (g.da < f32(bare & 0xffffu) * 0.1 || g.db < f32(bare >> 16u) * 0.1)) {
-                continue;
-            }
-            // A tunnel past its portals holds the ground over its bore.
-            if (kind == TUNNEL && g.lateral < INF && road_shows(own, rule, level)
-                && min(real(r + 14u) + g.da, real(r + 15u) + g.db) >= PORTAL_CELLS * MESH_TEXELS * texel) {
-                let x = max(0.0, g.lateral - h - BORE_WALL_M);
-                let reach = min(COVER_REACH_M, reach_limit(texel) - h - BORE_WALL_M);
-                lo[COVER] = max(lo[COVER], g.z + f32(word(r + 5u) >> 24u) * 0.1 + COVER_M - widen(x, reach, 1.0));
-                continue;
+            if (kind == TUNNEL && g.lateral < INF) {
+                let bare = word(r + 12u);
+                if (bare != 0u && (g.da < f32(bare & 0xffffu) * 0.1 || g.db < f32(bare >> 16u) * 0.1)) {
+                    continue;
+                }
+                // Keep the first texel level at the threshold. Inside a fallback portal's
+                // cut box the ground can rise to the roof without a vertical step in the hill.
+                if (shows && into >= select(PORTAL_CELLS, 1.0 / MESH_TEXELS, level >= 17u && bare == 0u)) {
+                    let x = max(0.0, g.lateral - h - BORE_WALL_M);
+                    let reach = min(COVER_REACH_M, reach_limit(texel) - h - BORE_WALL_M);
+                    let rise = (f32(flags >> 24u) * 0.1 + COVER_M) * min(1.0, into / PORTAL_CELLS);
+                    lo[COVER] = max(lo[COVER], g.z + rise - widen(x, reach, 1.0));
+                    continue;
+                }
             }
             // A town road's sidewalk lies at the height of its edge: its core reaches past it.
-            let walk = select(0.0, rule.walk, (word(r + 5u) & select(LEFT_WALK, RIGHT_WALK, g.side > 0.0)) != 0u);
-            if (road_shows(own, rule, level) && (g.beside <= h + walk || (g.core && g.lateral <= h + walk))) {
+            let core_half = h + select(0.0, rule.walk, (flags & select(LEFT_WALK, RIGHT_WALK, g.side > 0.0)) != 0u);
+            let held = g.core && g.lateral <= core_half;
+            if (shows && (g.beside <= core_half || held)) {
                 line_near = true;
-                line_held = line_held || (g.core && g.lateral <= h + walk);
+                line_held = line_held || held;
             }
             if (g.lateral >= INF) {
                 continue;
             }
-            if (road_shows(own, rule, level)) {
+            if (shows) {
                 let tol = rule.tol;
-                let core_half = h + walk;
-                if (g.core && g.lateral <= core_half) {
+                if (held) {
                     let bucket = select(ROAD_CORE, PORTAL_CORE, kind == TUNNEL);
                     lo[bucket] = max(lo[bucket], g.z - tol);
                     hi[bucket] = min(hi[bucket], g.z + tol);
@@ -525,7 +605,8 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
                 }
                 let x = max(0.0, g.lateral - core_half);
                 let reach = cone_reach(core_half, rule, texel);
-                if (g.cone && x < reach) {
+                // The facade retains the hill beside a portal. Keep lateral cuts for open ramps.
+                if (g.cone && x < reach && (kind != TUNNEL || into < 0.0)) {
                     let l = g.z - (tol + widen(x, reach, rule.fill));
                     let u = g.z + tol + widen(x, reach, rule.cut);
                     if (l > lo[CONES] || (l == lo[CONES] && x < cone_lo_x)) {
@@ -545,9 +626,15 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
     if (area_river.x > 0.0) {
         let z = area_river.y / area_river.x;
         let tol = area_river.z / area_river.x;
-        lo[WATER] = max(lo[WATER], z - tol);
-        hi[WATER] = min(hi[WATER], z + tol);
-        water_in = max(water_in, z);
+        if (river_d <= 0.0) {
+            // A submerged bed gives the triangles across the bank room to cross the waterline.
+            let bed = z + select(0.0, max(-0.6, SHORE_SLOPE * river_d), level >= 16u);
+            lo[WATER] = max(lo[WATER], bed - tol);
+            hi[WATER] = min(hi[WATER], bed + tol);
+            water_in = max(water_in, z);
+        } else if (level >= 16u) {
+            hi[BANKS] = min(hi[BANKS], z + widen(river_d, RIVER_BANK_M, SHORE_SLOPE));
+        }
     }
     out.conflict = out.conflict || (line_near && !line_held);
     out.water = water_in;
@@ -571,6 +658,7 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
     // A bank or a cut digs no deeper than a bore's cover: a lake's shore ramp, a river's bank and the cut
     // of a road or a path leave a tunnel buried.
     hi[BANKS] = max(hi[BANKS], lo[COVER]);
+    hi[TROUGH] = min(hi[TROUGH], max(portal_cut, lo[COVER]));
     if (lo[COVER] > hi[CONES]) {
         hi[CONES] = lo[COVER];
         cone_hi_road = false;
@@ -579,11 +667,17 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
     // cones and the road cores, and a bucket outside the interval pulls it to its nearest end. So the height has no step
     // where a conflict begins.
     for (var b = 0u; b < BUCKETS; b++) {
+        // COVER comes last. Its roof lifts the base ground, but cannot leave a vertical lip beside a path.
+        out.bank = out.lo;
         if (lo[b] <= -INF && hi[b] >= INF) {
             continue;
         }
         var l = lo[b];
         var u = hi[b];
+        // The sea holds against the buckets below its bed in its shore band too: their floor comes down as the ground does.
+        if (b > SEA_BED) {
+            l = min(l, out.sea.x * l + out.sea.y);
+        }
         // A portal, the ground under a deck and the cover of a tunnel yield to the buckets above them without a conflict.
         if ((b == PORTAL_CORE || b == TROUGH || b == COVER) && (l > out.hi || u < out.lo)) {
             continue;

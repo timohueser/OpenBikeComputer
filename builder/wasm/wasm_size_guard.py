@@ -14,7 +14,7 @@ from pathlib import Path
 
 
 # Measured in CI on the release build of `build-wasm-bridges.sh` (default features), wasm-pack 0.15.0, rustc 1.100.0.
-GROUND_PLAN_MEASURED = {"gzipped": 913_788, "raw_wasm": 2_338_603}
+GROUND_PLAN_MEASURED = {"gzipped": 931_474, "raw_wasm": 2_388_624}
 # Chosen by the owner for toolchain and dependency noise, not code growth; raw gets the same fraction as gzipped.
 GROUND_PLAN_MARGIN_GZIPPED = 8 * 1024
 GROUND_PLAN_MARGIN = {

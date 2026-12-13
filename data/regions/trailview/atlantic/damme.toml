@@ -1,0 +1,6 @@
+name = "TrailView atlantic: Damme"
+kind = "box"
+# west, south, east, north
+box = [3.00, 51.08, 3.60, 51.40]
+countries = ["BE", "NL"]
+time_zone = "Europe/Brussels"

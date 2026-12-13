@@ -1,4 +1,4 @@
-"""Map archives cover their contour neighbours."""
+"""A map archive keeps the tiles of its bounds and every selected vector byte or terrain pixel."""
 
 import io
 import math
@@ -7,48 +7,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools import planner_geo as geo
 from tools import planner_map_archive as archive
 
 
 class PlannerMaps(unittest.TestCase):
-    def test_terrain_covers_contour_neighbours_at_every_supported_zoom(self):
-        for region in [[5.95, 45.8, 10.5, 49.85], [148.8, -37.2, 149.1, -36.5]]:
-            west, south, east, north = geo.terrain_bounds(region)
-            for zoom in range(10, 16):
-                count = 1 << zoom
-                for lon in [region[0], region[2]]:
-                    for lat in [region[1], region[3]]:
-                        x = math.floor((lon + 180) / 360 * count)
-                        y = math.floor((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * count)
-                        for dx in [-1, 0, 1]:
-                            for dy in [-1, 0, 1]:
-                                scale = 1 << max(0, zoom - 12)
-                                dem_x, dem_y = (x + dx) // scale, (y + dy) // scale
-                                dem_count = count // scale
-                                center_lon = (dem_x + 0.5) / dem_count * 360 - 180
-                                center_lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (dem_y + 0.5) / dem_count))))
-                                self.assertTrue(west < center_lon < east and south < center_lat < north,
-                                                (region, zoom, dem_x, dem_y))
-
-    def test_per_zoom_halo_covers_contour_overzoom_without_growing_high_zoom_padding(self):
-        for region in [[5.95, 45.8, 10.5, 49.85], [148.8, -37.2, 149.1, -36.5], [-180, 0, -179, 1], [179, -1, 180, 0]]:
-            for zoom in range(10, 16):
-                left, top, right, bottom = archive.tile_window(region, zoom)
-                scale = 1 << max(0, zoom - 12)
-                dem_zoom = min(zoom, 12)
-                for x in (left, right - 1):
-                    for y in (top, bottom - 1):
-                        for dx in (-1, 0, 1):
-                            for dy in (-1, 0, 1):
-                                dem_x = ((x + dx) // scale) % (1 << dem_zoom)
-                                dem_y = (y + dy) // scale
-                                if 0 <= dem_y < (1 << dem_zoom):
-                                    self.assertTrue(archive.selected((dem_zoom, dem_x, dem_y), region, terrain=True))
-            left, top, right, bottom = archive.tile_window(region, 12)
-            self.assertFalse(archive.selected((12, (left - 2) % 4096, top), region, terrain=True))
-            self.assertFalse(archive.selected((12, left, bottom + 1), region, terrain=True))
-
     def test_tile_boundary_has_no_extra_intersecting_tile(self):
         latitude = lambda y: math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / 16))))
         self.assertEqual(archive.tile_window([0, latitude(8), 22.5, latitude(7)], 4), (8, 7, 9, 8))
@@ -78,7 +40,7 @@ class PlannerMaps(unittest.TestCase):
                         writer.write_tile(zxy_to_tileid(*zxy), payload)
                     writer.finalize(header, {"attribution": "Test source"})
                 result = archive.extract(source, target, [1, 1, 2, 2], terrain=terrain)
-                self.assertEqual(result["verified_tiles"], 3 if terrain else 2)
+                self.assertEqual(result["verified_tiles"], 2)
                 self.assertEqual(result["output_bytes"], target.stat().st_size)
                 content = target.read_bytes()
                 reader = Reader(lambda offset, length: content[offset:offset + length])

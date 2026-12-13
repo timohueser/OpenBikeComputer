@@ -15,11 +15,11 @@ request on standard input. Their product logic belongs to `host/` and `data/`.
 | --- | --- |
 | The `obc` command | `obc` (the wrapper), `justfile` (every task), `obc-dev.sh` (the shell helpers of the recipes), `tasks.py` (the listing) |
 | Test selection | `test_plan.py` (the selector and the table of CI jobs), `testing/suites.toml` (what Cargo cannot see), `ready.py` (`obc ready`), `ci/*.sh` (the body of each CI job), `ci_aggregate.py` (the final CI gate) |
-| Guards | `check_paths.py` (pages, links, named tasks), `check_data_sources.py`, `check_obc_data_licence.py`, `check_fixture_policy.py`, `check_height_shaders.mjs` (inlined WGSL, Node 22.18+); the firmware guards are in `firmware/tools/` |
+| Guards | `check_paths.py` (pages, links, named tasks), `check_data_sources.py`, `check_obc_data_licence.py`, `check_fixture_policy.py`, `check_height_shaders.mjs` (inlined WGSL, Node 22.18+), `check_style_literals.py` (colours and curves of the web styles); the firmware guards are in `firmware/tools/` |
 | Reading GitHub | `ci_log.py` (`obc ci`), the `pr` recipe |
 | Fixtures | `fixtures.py` (see [`fixtures/README.md`](../fixtures/README.md)), `fixture_catalog.py` and `loopback_port.mjs` for the browser suites |
 | Steps of `obc data` | `step_request.py`, `step_pool.py`, `data_registry.py`; `planner_runtime.py` is the hub of the planner bake |
-| Boards and machines | `board.py`, `install-geos.sh`, `install-riscv.sh`, [`vps/`](vps/README.md) |
+| Boards and machines | `board.py`, `install-geos.sh`, `install-riscv.sh`, [`vps/`](vps/README.md) (the planner server and its Cloudflare shield) |
 | Licences | `licenses/` (`gen-third-party.sh`, `deny.toml`) |
 | The weekly dream job | `dream/` (`collect.py`, `brief.md`, `publish.py`), [`dream.yml`](../.github/workflows/dream.yml) |
 
@@ -42,6 +42,7 @@ obc pr view                  # also list, body, comments, checks
 obc clean                    # a dry run; --apply removes old scratch and cargo artifacts
 uv run --locked --group dev --group planner-snow --group forest-reference --group route-sources \
   python -m unittest discover -s tools/tests    # the tests of this directory
+uv run --locked --group dev --group trailview python -m unittest discover -s tools/trailview/tests
 ```
 
 `obc` needs `just`; the plan tools need `uv`; `obc ci` and `obc pr` need `gh`. `obc doctor`
@@ -82,7 +83,11 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
   places that change together: `JOBS` in `test_plan.py`, the job in `ci.yml`, and the `needs`
   of the job `ci`.
 - `obc ready` and several suites call `obc` by name. It must be on PATH; `./tools/obc ready`
-  alone is not enough.
+  alone is not enough. Without `obc setup`, run `PATH="$PWD/tools:$PATH" obc ready`.
+- `obc test` needs `cargo-nextest`. Where it is missing, `obc exec cargo test --locked -p CRATE`
+  runs the same tests.
+- The selector reads four Cargo roots. `firmware/fuzz` and `sim/m33-profile` are standalone roots
+  outside them: a manual suite owns each by path, and no pull request check builds them.
 - A test target that a suite owns (`targets` in `suites.toml`, such as `cells_fixture` or
   `fixture_census`) runs in CI only when the plan selects that suite. A new input of such a
   target needs a trigger, or a change of the input runs nothing.
@@ -99,11 +104,12 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
 - `obc pr comments` holds the conversation only. Review threads on lines need the GitHub
   connector.
 - `obc clean --days` below 2 can remove Cargo units that are in use.
-- `obc data update prod` and `obc data deploy` act on production. See
+- `obc data publish prod` and `obc data deploy` act on production. See
   [`data/README.md`](../data/README.md) and [`planner/README.md`](../planner/README.md).
 - `check_paths.py` reads backticked paths in `AGENTS.md` and the READMEs. A path with two or
   more segments that starts at a real directory must exist; a build output must be ignored by
   git. A rename can so fail on a page far from the change: fix the page in the same change.
+  The first segment must match the directory's exact spelling, also on a case-insensitive disk.
 - The dream step has the API key only, and no shell and no network. `tests/test_dream_workflow.py`
   holds these guards.
 - The next dream run finds its start from the head branch dream/pages and the line
@@ -125,6 +131,8 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
   Do not add a `Requirements:` line.
 - Slow checks that guard no pull request run in `test-weekly.yml`: the iOS Release build with
   its mock-marker grep, the website screenshot check, and the fuzz targets.
+- State that a weekly job keeps from run to run, such as the fuzz corpus, goes in an artifact:
+  GitHub drops a cache entry after seven days without a read, and scheduled runs start late.
 - A selection of the whole graph is CI's work: it does not say that one machine should compile
   the whole repository again.
 - Each script of `ci/` is the one definition of the steps of its CI job; `obc check NAME` runs the

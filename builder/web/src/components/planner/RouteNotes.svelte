@@ -4,9 +4,25 @@
     import type { RouteNote } from '../../lib/planner/route-notes';
     import { distanceIn } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
+    import { unfold } from '../../lib/ui/motion';
 
-    let { notes, shown, onShow }: { notes: RouteNote[]; shown?: RouteNote; onShow: (note: RouteNote) => void } = $props();
+    let { notes, shown, onShow, onPreview }: { onPreview?: (note?: RouteNote) => void; notes: RouteNote[]; shown?: RouteNote; onShow: (note: RouteNote) => void } = $props();
     let open = $state(false);
+    $effect(() => {
+        void [notes, open];
+        return () => onPreview?.();
+    });
+    const icons = { access: 'lock', alpine: 'mountain', gap: 'flag', unrouted: 'flag' };
+    const summary = $derived.by(() => {
+        if (notes.length === 1) return notes[0].label;
+        const counts = new Map<RouteNote['kind'], number>();
+        for (const { kind } of notes) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+        return [...counts].map(([kind, n]) => {
+            const s = n === 1 ? '' : 's';
+            return { access: `${n} access warning${s}`, alpine: `${n} alpine path${s}`,
+                gap: `${n} route gap${s}`, unrouted: `${n} section${s} with no legal path` }[kind];
+        }).join(' · ');
+    });
     const along = (km: number) => distanceIn(km * 1000).toFixed(1);
     // A merged note whose start and end print the same shows its length instead.
     function place(note: RouteNote) {
@@ -18,13 +34,17 @@
 {#if notes.length}
     <div class="route-notes">
         <button type="button" class="toggle" aria-expanded={open} onclick={() => open = !open}>
-            <Icon name="warning" size={16} /><span>{notes.length} {notes.length === 1 ? 'thing' : 'things'} to check</span><Icon name="down" size={14} />
+            <Icon name="warning" size={20} /><span>{summary}</span><Icon name={open ? 'down' : 'chevron'} size={16} />
         </button>
         {#if open}
-            <ul>
+            <ul transition:unfold>
                 {#each notes as note}
-                    <li><button type="button" class="note" aria-pressed={note === shown} onclick={() => onShow(note)}>
-                        <Icon name={note.icon} size={15} /><span>{note.label}</span><small>{place(note)}</small>
+                    <li><button type="button" class="note" aria-pressed={note === shown}
+                        onpointerenter={event => { if (event.pointerType !== 'touch') onPreview?.(note); }}
+                        onpointerleave={() => onPreview?.()}
+                        onfocus={event => { if (event.currentTarget.matches(':focus-visible')) onPreview?.(note); }}
+                        onblur={() => onPreview?.()} onclick={() => onShow(note)}>
+                        <Icon name={icons[note.kind]} size={16} /><span>{note.label}</span><small>{place(note)}</small>
                     </button></li>
                 {/each}
             </ul>
@@ -33,17 +53,17 @@
 {/if}
 
 <style>
-    .route-notes { margin: 0 10px 12px; border-top: 1px solid var(--line); }
-    button { display: flex; align-items: center; width: 100%; border: 0; border-radius: 6px; background: none; color: var(--ink); font-size: 13px; text-align: left; }
-    button:hover, .note[aria-pressed="true"] { background: var(--parchment-2); }
+    /* A row of the frame of rows in the side panel, under the preferences. */
+    .route-notes { border-top: 1px solid var(--line); }
+    button { display: flex; align-items: center; width: 100%; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background-color var(--tint) var(--arrive); }
+    button:hover, .note[aria-pressed="true"] { background: var(--tan-1); }
+    button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
     button :global(svg) { flex: none; }
     span { flex: 1; min-width: 0; }
-    .toggle { gap: 8px; min-height: 36px; padding: 0 6px; font-weight: 600; }
-    .toggle > :global(svg:first-child) { color: var(--forest); }
-    .toggle > :global(svg:last-child) { color: var(--ink-soft); transition: transform .15s; }
-    .toggle[aria-expanded="true"] > :global(svg:last-child) { transform: rotate(180deg); }
-    ul { margin: 0; padding: 0; list-style: none; }
-    .note { gap: 10px; min-height: 32px; padding: 7px 6px; }
+    .toggle { gap: 10px; min-height: 42px; padding: 0 12px; font-weight: 700; }
+    .toggle > :global(svg:last-child) { color: var(--ink-faint); }
+    ul { margin: 0; padding: 0 0 4px; list-style: none; }
+    .note { gap: 10px; min-height: 34px; padding: 6px 12px 6px 42px; font-size: 14px; }
     .note > :global(svg) { color: var(--ink-soft); }
-    small { font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    small { font: 12px var(--mono); color: var(--ink-soft); white-space: nowrap; }
 </style>

@@ -1,4 +1,4 @@
-//! The master terrain: Terrarium WebP tiles of 512 px, R × 256 + G + B / 256 − 32768 metres,
+//! The master terrain: WebP tiles of 512 px, R × 65536 + G × 256 + B − 100000 decimetres,
 //! unknown unless opaque. A point reads the deepest zoom that knows its four pixels: f32 bilinear
 //! heights from the grid of `planner/terrain`, or from a `planner-dem` MBTiles for a direct bake.
 
@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use obc_data::pmtiles::Archive;
+use obc_ground_plan::terrain::height;
 
 use crate::Terrain;
 
@@ -216,24 +217,14 @@ impl Terrain for Tiles {
     }
 }
 
-/// The heights of a Terrarium WebP tile, NaN where it is not opaque.
+/// The heights of a terrain WebP tile, NaN where it is not opaque.
 fn decode(data: &[u8]) -> Result<Vec<f32>, String> {
     let image = image::load_from_memory_with_format(data, image::ImageFormat::WebP).map_err(|e| e.to_string())?;
     let rgba = image.to_rgba8();
     if rgba.dimensions() != (TILE as u32, TILE as u32) {
         return Err(format!("the tile is {:?} pixels, not {TILE}", rgba.dimensions()));
     }
-    Ok(rgba
-        .pixels()
-        .map(|p| {
-            let [r, g, b, a] = p.0.map(f32::from);
-            if a < 255.0 {
-                f32::NAN
-            } else {
-                r * 256.0 + g + b / 256.0 - 32768.0
-            }
-        })
-        .collect())
+    Ok((0..TILE * TILE).map(|p| height(rgba.as_raw(), 4 * p).unwrap_or(f32::NAN)).collect())
 }
 
 #[cfg(test)]
@@ -243,12 +234,12 @@ mod tests {
     use obc_data::pmtiles::tile_id;
     use std::io::Write;
 
-    /// A tile of heights h(i, j) metres at pixel (i, j), transparent where h is None.
+    /// A tile of heights h(i, j) metres, to the decimetre, at pixel (i, j), transparent where h is None.
     fn webp(h: impl Fn(usize, usize) -> Option<f64>) -> Vec<u8> {
         let mut rgba = Vec::with_capacity(TILE * TILE * 4);
         for j in 0..TILE {
             for i in 0..TILE {
-                let code = ((h(i, j).unwrap_or(0.0) + 32768.0) * 256.0).round() as u32;
+                let code = ((h(i, j).unwrap_or(0.0) * 10.0).round() as i64 + 100_000) as u32;
                 rgba.extend([
                     (code >> 16) as u8,
                     (code >> 8) as u8,
@@ -262,6 +253,25 @@ mod tests {
             .encode(&rgba, TILE as u32, TILE as u32, image::ExtendedColorType::Rgba8)
             .unwrap();
         out
+    }
+
+    /// A tile of the TrailView fixture in the Terrarium encoding of format 2, R × 256 + G + B / 256 −
+    /// 32768 m, and as the fixture holds it: each pixel has the same decimetre, or is unknown in both.
+    #[test]
+    fn a_fixture_tile_reads_the_decimetres_of_its_terrarium_tile() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let read = |path: &str| std::fs::read(root.join(path)).unwrap();
+        let old = read("tests/fixtures/terrarium-10-536-361.webp");
+        let old = image::load_from_memory_with_format(&old, image::ImageFormat::WebP).unwrap().to_rgba8();
+        let new = decode(&read("../../builder/web/tests/browser/trailview/fixture/terrain/10/536/361.webp")).unwrap();
+        let mut known = 0;
+        for (pixel, height) in old.pixels().zip(new) {
+            let [r, g, b, a] = pixel.0.map(f64::from);
+            let was = (a == 255.0).then(|| ((r * 256.0 + g + b / 256.0 - 32768.0) * 10.0).round());
+            assert_eq!(was, (!height.is_nan()).then(|| (f64::from(height) * 10.0).round()));
+            known += usize::from(was.is_some());
+        }
+        assert!(known > 1000, "{known} known pixels");
     }
 
     fn scratch(name: &str) -> PathBuf {

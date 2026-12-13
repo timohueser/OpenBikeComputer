@@ -1,17 +1,16 @@
 {
-    "machine": {"name": "laptop", "colour": "#262624", "os": "macos", "cores": 10, "memory_bytes": 34359738368, "store_free_bytes": 442381631488, "load": 6.2, "memory_available_bytes": 12884901888},
+    "machine": {"name": "laptop", "os": "macos", "cores": 10, "memory_bytes": 34359738368, "store_free_bytes": 442381631488, "load": 6.2, "memory_available_bytes": 12884901888},
     "targets": [
         {
             "target": "local",
             "kind": "dir",
             "at": "/Users/rider/.cache/openbikecomputer/local",
-            "release": {"serving": {"id": "0d9e444444444444444444444444444444444444444444444444444444444444", "since": "2026-10-11T18:17:22Z"}, "rollback": null},
-            "made": {"machine": "laptop", "time": "2026-10-11T18:10:00Z"},
+            "release": {"serving": {"id": "0d9e444444444444444444444444444444444444444444444444444444444444", "since": "2026-10-11T18:17:22Z"}, "rollback": {"id": "7f3a111111111111111111111111111111111111111111111111111111111111", "since": "2026-10-11T18:17:22Z"}},
+            "serving": {"region": "freiburg", "area": "Freiburg", "parts": ["device", "map"], "reads": [{"source": "copernicus-glo-30", "version": "2021", "layers": ["device/terrain"]}, {"source": "geofabrik-extracts", "version": "2026-10-05", "layers": ["device/map"]}, {"source": "geofabrik-poly", "version": "2026-10-05", "layers": ["device/map"]}, {"source": "land-polygons", "version": "2026-09-28", "layers": ["device/map"]}, {"source": "terrain", "version": "2026-08-20", "layers": ["device/terrain"]}], "machine": "laptop", "time": "2026-10-11T18:10:00Z"},
+            "rollback": {"region": "dach", "area": "Germany, Austria and Switzerland", "parts": ["device", "map", "routing", "search"], "reads": [{"source": "copernicus-glo-30", "version": "2021", "layers": ["device/terrain", "planner/terrain"]}, {"source": "era5-land", "version": "2025", "layers": ["planner/climate"]}, {"source": "geofabrik-extracts", "version": "2026-10-08", "layers": ["device/landmarks", "device/map", "planner/basemap", "planner/routing", "planner/search"]}, {"source": "geofabrik-poly", "version": "2026-10-08", "layers": ["device/map"]}, {"source": "land-polygons", "version": "2026-09-28", "layers": ["device/map", "planner/basemap"]}, {"source": "natural-earth", "version": "9f2c1a", "layers": ["planner/basemap"]}, {"source": "terrain", "version": "2026-08-20", "layers": ["device/terrain"]}, {"source": "wiki", "version": "2026-06-01", "layers": ["device/landmarks", "planner/search"]}], "machine": "hetzner-bake-1", "time": "2026-10-09T06:40:00Z"},
             "serve": {"target": "local", "url": "http://127.0.0.1:8710", "network": "http://192.168.1.20:8710", "links": [{"app": "web planner", "how": "cd '/home/rider/OpenBikeComputer/builder/web' && VITE_PLANNER_CATALOG=http://127.0.0.1:8710/planner/catalog.json npm run dev -- --mode planner, then open /planner.html; once before: npm ci && npm run build:wasm"}, {"app": "map builder", "how": "VITE_PLANNER_CATALOG=http://127.0.0.1:8710/planner/catalog.json obc site"}, {"app": "simulator", "how": "obc sim MAP.obcm, with a map that the map builder assembles"}, {"app": "iPhone", "how": "the Debug app with the launch argument -OBCPlannerCatalog http://192.168.1.20:8710/planner/catalog.json"}]},
             "lock": null,
             "lock_error": null,
-            "region": "freiburg",
-            "parts": ["device", "map"],
             "area": {"name": "Freiburg", "boxes": [{"west": 7.7, "south": 47.9, "east": 8.0, "north": 48.1}], "missing": null},
             "sources": [
                 {"source": "copernicus-glo-30", "version": "2021", "retrieved": "2026-09-02T10:00:00Z"},
@@ -37,12 +36,11 @@
             "kind": "r2",
             "at": "https://maps.openbikecomputer.com",
             "release": {"serving": {"id": "7f3a111111111111111111111111111111111111111111111111111111111111", "since": "2026-10-09T08:00:00Z"}, "rollback": {"id": "2c91555555555555555555555555555555555555555555555555555555555555", "since": "2026-10-09T08:00:00Z"}},
-            "made": {"machine": "hetzner-bake-1", "time": "2026-10-09T06:40:00Z"},
+            "serving": {"region": "dach", "area": "Germany, Austria and Switzerland", "parts": ["device", "map", "routing", "search"], "reads": [{"source": "copernicus-glo-30", "version": "2021", "layers": ["device/terrain", "planner/terrain"]}, {"source": "era5-land", "version": "2025", "layers": ["planner/climate"]}, {"source": "geofabrik-extracts", "version": "2026-10-08", "layers": ["device/landmarks", "device/map", "planner/basemap", "planner/routing", "planner/search"]}, {"source": "geofabrik-poly", "version": "2026-10-08", "layers": ["device/map"]}, {"source": "land-polygons", "version": "2026-09-28", "layers": ["device/map", "planner/basemap"]}, {"source": "natural-earth", "version": "9f2c1a", "layers": ["planner/basemap"]}, {"source": "terrain", "version": "2026-08-20", "layers": ["device/terrain"]}, {"source": "wiki", "version": "2026-06-01", "layers": ["device/landmarks", "planner/search"]}], "machine": "hetzner-bake-1", "time": "2026-10-09T06:40:00Z"},
+            "rollback": {"region": "dach", "area": "Germany, Austria and Switzerland", "parts": ["device", "map", "routing", "search"], "reads": [{"source": "copernicus-glo-30", "version": "2021", "layers": ["device/terrain", "planner/terrain"]}, {"source": "era5-land", "version": "2025", "layers": ["planner/climate"]}, {"source": "geofabrik-extracts", "version": "2026-09-01", "layers": ["device/landmarks", "device/map", "planner/basemap", "planner/routing", "planner/search"]}, {"source": "geofabrik-poly", "version": "2026-09-01", "layers": ["device/map"]}, {"source": "land-polygons", "version": "2026-09-28", "layers": ["device/map", "planner/basemap"]}, {"source": "natural-earth", "version": "9f2c1a", "layers": ["planner/basemap"]}, {"source": "terrain", "version": "2026-08-20", "layers": ["device/terrain"]}, {"source": "wiki", "version": "2026-06-01", "layers": ["device/landmarks", "planner/search"]}], "machine": "hetzner-bake-1", "time": "2026-09-03T06:10:00Z"},
             "serve": null,
-            "lock": {"machine": "hetzner-bake-1", "run": "2026-10-12-093112", "review": "4c1e0d2a91b7", "phase": "router-ready", "heartbeat": "2026-10-12T10:14:04Z", "progress": [{"layer": "device/landmarks", "done": 1, "total": 1}, {"layer": "device/map", "done": 1284, "total": 1284}, {"layer": "planner/search", "done": 5, "total": 5}, {"layer": "planner/index", "done": 1, "total": 1}], "waiting": "the planner release is starting", "stale": false, "died": false},
+            "lock": {"machine": "laptop", "run": "2026-10-12-093112", "ended": false, "died": false},
             "lock_error": null,
-            "region": "dach",
-            "parts": ["device", "map", "routing", "search"],
             "area": {"name": "Germany, Austria and Switzerland", "boxes": [{"west": 5.86, "south": 47.27, "east": 15.04, "north": 55.06}, {"west": 9.53, "south": 46.37, "east": 17.16, "north": 49.02}, {"west": 5.95, "south": 45.81, "east": 10.49, "north": 47.81}], "missing": null},
             "sources": [
                 {"source": "copernicus-glo-30", "version": "2021", "retrieved": "2026-09-02T10:00:00Z"},

@@ -1,0 +1,6 @@
+name = "TrailView atlantic: Etretat"
+kind = "box"
+# west, south, east, north
+box = [-0.04, 49.50, 0.55, 49.84]
+countries = ["FR"]
+time_zone = "Europe/Paris"

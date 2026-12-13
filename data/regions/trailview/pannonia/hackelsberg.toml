@@ -1,0 +1,6 @@
+name = "TrailView pannonia: Hackelsberg and Lake Neusiedl"
+kind = "box"
+# west, south, east, north
+box = [16.5, 47.75, 17.04, 48.15]
+countries = ["AT", "HU"]
+time_zone = "Europe/Vienna"

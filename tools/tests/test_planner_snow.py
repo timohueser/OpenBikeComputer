@@ -232,7 +232,7 @@ class BlockTest(unittest.TestCase):
         meets = lambda part: part[0] < west + 0.3 and part[2] > west and part[1] < north and part[3] > north - 0.3
         empty = np.full((1, 2, 2, 2), snow.NO_DATA, np.uint8), self.grid
         season = lambda files, part, days: (self.hr, self.grid) if meets(part) else empty
-        making = snow.Making({"SCO": ["x"]}, (self.modis, self.modis_grid), 365, bounds, 2016, None)
+        making = snow.Making({"SCO": ["x"]}, (self.modis, self.modis_grid), 365, bounds, 2016, snow.step_pool.lock())
         with tempfile.TemporaryDirectory() as out, mock.patch.object(snow, "copernicus_season", side_effect=season):
             snow.make_season((33, 22), making, Path(out))
             return read_archive(Path(out, "2016/33/22.pmtiles"))
@@ -287,26 +287,6 @@ class CatalogueTest(unittest.TestCase):
         files, asked = self.listing({}, {2016: ["T32UNA"], 2017: ["T32UNA"]})
         self.assertEqual((sorted(files), asked), ([2016, 2017], 2))
         self.assertEqual(self.listing({}, {}), ({}, 2), "a block outside HR-WSI has no product")
-
-    def test_the_programs_share_four_connections(self):
-        import threading
-        from contextlib import ExitStack
-
-        with tempfile.TemporaryDirectory() as directory, ExitStack() as held:
-            for _ in range(snow.CDSE_CONNECTIONS):
-                held.enter_context(snow.cdse_slot(Path(directory)))
-            entered = threading.Event()
-
-            def fifth():
-                with snow.cdse_slot(Path(directory)):
-                    entered.set()
-
-            thread = threading.Thread(target=fifth)
-            thread.start()
-            self.assertFalse(entered.wait(0.5), "a fifth reader waits")
-            held.close()
-            self.assertTrue(entered.wait(5))
-            thread.join()
 
 
 class StepTest(unittest.TestCase):

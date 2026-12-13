@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::cli::{print_json, print_table, Code, Error};
+use crate::cli::{print_table, Code, Error};
 use crate::engine::plan::{Build, Cause, Fetch, Kept, Plan};
 use crate::engine::state::{self, Field, LayerState, Verdict};
 use crate::engine::{leaf, partition, Input, Reader, Shape, Step};
@@ -35,6 +35,8 @@ pub struct Review {
     pub layers: Vec<LayerChange>,
     /// Each fetch that a baked step reads at another version than the serving release.
     pub sources: Vec<SourceMove>,
+    /// Each layer of `--keep` that a bake would change.
+    pub keep: Vec<KeptLayer>,
     /// The number of outputs that the release keeps by reference.
     pub kept: usize,
     /// What this machine fetches into its store.
@@ -56,10 +58,6 @@ pub struct Review {
     pub optional: Vec<String>,
     /// What layers bake without, such as a prepared source that no target lists yet.
     pub notes: Vec<Note>,
-    /// For `prod`: why its follower or its tiles Worker cannot serve the release, each with its
-    /// fix. The update waits at router-ready for a follower, and refuses a tiles Worker that cannot
-    /// read the grid of the release.
-    pub services: Vec<String>,
 }
 
 /// A layer that the update changes.
@@ -108,6 +106,14 @@ pub struct SourceMove {
     /// `null` when the serving release does not read the fetch.
     pub from: Option<String>,
     pub to: String,
+}
+
+/// A layer of `--keep` that stays as the serving release has it.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct KeptLayer {
+    pub layer: String,
+    /// `stays as baked`, with the first change that the layer does not take.
+    pub text: String,
 }
 
 #[derive(Debug, Default, Clone, Copy, Serialize, JsonSchema)]
@@ -179,6 +185,16 @@ pub struct Collects {
     pub bytes: u64,
 }
 
+/// What the collection after a switch deletes at most of the rollback `id`: its files that no
+/// release of `kept` names, and its manifest.
+pub fn collects(id: &str, rollback: &Files, kept: &[&Files]) -> Collects {
+    let named: BTreeSet<String> = kept.iter().flat_map(|files| files.files()).map(|file| file.key).collect();
+    let only_rollback = rollback.files().into_iter().filter(|file| !named.contains(&file.key));
+    // The manifest is a key too; its size is not counted.
+    let (keys, bytes) = only_rollback.fold((1, 0), |(keys, bytes), file| (keys + 1, bytes + file.size));
+    Collects { release: id.into(), keys, bytes }
+}
+
 /// What [`review`] reads.
 pub struct Parts<'a> {
     pub target: &'a str,
@@ -195,11 +211,14 @@ pub struct Parts<'a> {
     pub layers: &'a [LayerState],
     /// The steps that bake only because the target does not hold files of them.
     pub unheld: &'a BTreeSet<String>,
+    /// Each kept layer that a bake would change, with the first cause that the keep dropped.
+    pub keep: &'a [(String, state::Cause)],
     pub downloads: Downloads,
     pub machine: &'a MachineCheck,
     /// The tools that the planner steps need and the machine lacks, as `obc data setup` names them.
     /// The review asks only when it bakes planner steps: the probe starts each tool.
     pub planner_missing: fn() -> Vec<String>,
+    pub store: &'a Store,
 }
 
 /// The review of an update from `parts`.
@@ -216,9 +235,11 @@ pub fn review(parts: Parts) -> Review {
         kept,
         layers,
         unheld,
+        keep,
         downloads,
         machine,
         planner_missing,
+        store,
     } = parts;
     let outputs = serving.iter().flat_map(|(release, _)| &release.outputs);
     let baked: Vec<&Step> = steps.iter().filter(|step| !kept.contains_key(&step.name)).collect();
@@ -352,7 +373,10 @@ pub fn review(parts: Parts) -> Review {
     let mut cost = ReviewCost::default();
     for fetch in &fetches {
         match fetch.bytes {
-            Some(bytes) => cost.store_bytes += bytes,
+            Some(bytes) => {
+                let growth = crate::engine::plan::fetch_bytes(store, fetch, true).ok().flatten();
+                cost.store_bytes += growth.unwrap_or(bytes)
+            }
             None => cost.unknown.size.push(format!("{}@{}", fetch.source, fetch.version)),
         }
     }
@@ -376,21 +400,16 @@ pub fn review(parts: Parts) -> Review {
         }
     }
     let mut machine = machine.clone();
-    let planner = bakes.iter().any(|build| build.step.starts_with("planner/"));
+    let planner = bakes_planner(&bakes, steps);
     machine.refusals = refusals(&machine, (&bakes, planner.then(planner_missing)), cost.store_bytes);
 
     let changes_settings = serving.is_some_and(|(serving, _)| serving.settings != *settings);
     let switches = !changes.is_empty() || changes_settings;
     let after = AfterUpdate {
         rollback: base.filter(|_| switches).map(|(base, _)| base.serving.id.clone()),
-        collects: rollback.filter(|_| switches).map(|(id, rollback)| {
-            let named: BTreeSet<String> =
-                serving.iter().flat_map(|(_, files)| files.files()).map(|file| file.key).collect();
-            let only_rollback = rollback.files().into_iter().filter(|file| !named.contains(&file.key));
-            // The manifest is a key too; its size is not counted.
-            let (keys, bytes) = only_rollback.fold((1, 0), |(keys, bytes), file| (keys + 1, bytes + file.size));
-            Collects { release: id.into(), keys, bytes }
-        }),
+        collects: rollback
+            .filter(|_| switches)
+            .map(|(id, rollback)| collects(id, rollback, &serving.iter().map(|(_, files)| *files).collect::<Vec<_>>())),
     };
     Review {
         id,
@@ -399,6 +418,7 @@ pub fn review(parts: Parts) -> Review {
         settings: settings.clone(),
         layers: changes,
         sources,
+        keep: keep.iter().map(|(layer, cause)| KeptLayer { layer: layer.clone(), text: stays(cause) }).collect(),
         kept: kept.len(),
         fetches,
         bakes,
@@ -410,8 +430,14 @@ pub fn review(parts: Parts) -> Review {
         args: Vec::new(),
         optional: Vec::new(),
         notes: Vec::new(),
-        services: Vec::new(),
     }
+}
+
+/// Whether `bakes` bake a step of a planner layer. The layer tells, not the step name: the device
+/// maps bake `planner/osm`, of the layer `osm`, too.
+fn bakes_planner(bakes: &[Build], steps: &[Step]) -> bool {
+    let layer: BTreeMap<&str, &str> = steps.iter().map(|step| (step.name.as_str(), step.layer.name)).collect();
+    bakes.iter().any(|build| layer.get(build.step.as_str()).is_some_and(|layer| layer.starts_with("planner/")))
 }
 
 /// Why `machine` cannot bake `bakes` and write `store_bytes`; with `planner_missing`, the tools
@@ -464,40 +490,23 @@ pub fn expect(what: &str, id: &str, expect: Option<&str>) -> Result<(), Error> {
     }
 }
 
-/// Refuse an update whose review is not `expect`, that changes a format without
-/// `accept_format_change`, or that this machine cannot do.
-pub fn check(review: &Review, expect: Option<&str>, accept_format_change: bool) -> Result<(), Error> {
+/// Refuse an update whose review is not `expect`, or that this machine cannot do. A format change
+/// is the publish's to accept: riders meet the format there.
+pub fn check(review: &Review, expect: Option<&str>) -> Result<(), Error> {
     self::expect(&review.target, &review.id, expect)?;
-    let formats: Vec<String> = review
-        .layers
-        .iter()
-        .filter_map(|layer| {
-            let FormatChange { from, to, .. } = layer.format.as_ref()?;
-            Some(format!("{} {from} → {to} (read by {})", layer.layer, layer.readers.join(", ")))
-        })
-        .collect();
-    if !formats.is_empty() && !accept_format_change {
-        return Err(Code::Usage
-            .error(format!(
-                "the update changes the format of {}: old readers keep what they have and get no new data until they \
-                 update; nothing changed",
-                formats.join("; ")
-            ))
-            .fix("Start it with `--accept-format-change` when the readers can read the new format."));
-    }
     if !review.machine.refusals.is_empty() {
         return Err(Code::Blocked
-            .error(format!("this machine cannot do the update: {}; nothing changed", review.machine.refusals.join("; ")))
-            .fix("Run the update on a machine with more memory or disk, such as the bake VPS, or release space with `obc data clean`."));
+            .error(format!(
+                "this machine cannot do the update: {}; nothing changed",
+                review.machine.refusals.join("; ")
+            ))
+            .fix("Free space with `obc data clean`, or bake a smaller area."));
     }
     Ok(())
 }
 
 /// Write `review` to standard output.
-pub fn print(review: &Review, json: bool) -> Result<(), Error> {
-    if json {
-        return print_json(review);
-    }
+pub fn print(review: &Review) -> Result<(), Error> {
     let short = |id: &str| id[..12].to_string();
     println!("review {} of {}", review.id, review.target);
     let cost = &review.cost;
@@ -542,11 +551,11 @@ pub fn print(review: &Review, json: bool) -> Result<(), Error> {
             format!("{from} → {}", crate::prepared::show(&source.to)),
         ]);
     }
+    for kept in &review.keep {
+        rows.push(vec!["  keep".into(), kept.layer.clone(), kept.text.clone()]);
+    }
     for note in &review.notes {
         rows.push(vec!["  note".into(), note.layer.clone(), note.text.clone()]);
-    }
-    for problem in &review.services {
-        rows.push(vec!["  services".into(), problem.clone()]);
     }
     rows.push(vec!["  keep".into(), format!("{} outputs by reference", review.kept)]);
     let mut text = format!(
@@ -556,7 +565,9 @@ pub fn print(review: &Review, json: bool) -> Result<(), Error> {
         size(cost.store_bytes)
     );
     if let Some(peak) = cost.peak_rss_bytes {
-        text += &format!(", peak {} memory", size(peak));
+        // The peak of a guess is copied from its build, not scaled: the true peak can be higher.
+        let about = if cost.unknown.guess.is_empty() { "" } else { "about " };
+        text += &format!(", peak {about}{} memory", size(peak));
     }
     let Unknown { estimate, peak, guess, size: sizes } = &cost.unknown;
     let unknown: Vec<String> = [
@@ -606,6 +617,16 @@ fn text(cause: &Cause) -> String {
     }
 }
 
+/// The text of a kept layer that does not take `cause`.
+fn stays(cause: &state::Cause) -> String {
+    match cause {
+        state::Cause::Source { source, to, .. } => {
+            format!("stays as baked; does not take {source} {}", crate::prepared::show(to))
+        }
+        cause => format!("stays as baked ({})", cause.text()),
+    }
+}
+
 /// `bytes` in GiB or MiB.
 fn size(bytes: u64) -> String {
     match bytes {
@@ -624,5 +645,22 @@ mod tests {
         let refused = refusals(&machine, (&[], Some(vec!["Java 21+".into(), "Maven".into()])), 0);
         assert_eq!(refused, ["the planner steps need Java 21+, Maven; `obc data setup` shows how to install them"]);
         assert!(refusals(&machine, (&[], None), 0).is_empty(), "an update without planner steps");
+    }
+
+    #[test]
+    fn a_device_update_that_bakes_planner_osm_needs_no_planner_tool() {
+        use crate::engine::tests::{step, TEST};
+        use crate::engine::{Layer, Run, PASS};
+        static OSM: Layer = Layer { name: "osm", ..TEST };
+        let osm = Step { layer: &OSM, ..step("planner/osm", Vec::new(), "osm.pbf", Run::Rust(&PASS)) };
+        let build = |step: &str| Build {
+            step: step.into(),
+            recipe: String::new(),
+            key: None,
+            estimate: None,
+            again: false,
+            built: None,
+        };
+        assert!(!bakes_planner(&[build("planner/osm")], &[osm]));
     }
 }

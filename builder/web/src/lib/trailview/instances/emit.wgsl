@@ -103,6 +103,15 @@ struct Occlusion {
 // that draws itself all year.
 @group(0) @binding(7) var<uniform> phases: array<vec4u, 256>;
 
+// The producer tables keep catalogue ids. Each w holds three draw slots plus one: zero is absent.
+const NO_SLOT = 0xffffffffu;
+fn model_slot(id: u32) -> u32 {
+    if (id >= 3u * 256u) {
+        return NO_SLOT;
+    }
+    return ((phases[id / 3u].w >> (10u * (id % 3u))) & 1023u) - 1u;
+}
+
 // Draws per model: three mesh tiers and the far tier, as TIERS of instances.ts.
 const TIERS: u32 = 4u;
 // The mesh tiers that draw without the dither (WHOLE_TIERS of instances.ts), and the slopes of the sink
@@ -179,7 +188,7 @@ fn byte_of(share: f32) -> u32 {
 // `height` metres tall, turned by `yaw` and `width` times as wide as its model, its colour times `tint` (0.75 to 1.25), and drawn on
 // the share `appear` of its pixels. Its yaw and height pick where in a tier's fade it switches tiers.
 fn emit(model: u32, s: vec2f, z: f32, height: f32, yaw: f32, width: f32, tint: f32, appear: f32) {
-    emit_tree(model, s, z, height, yaw, width, tint, appear, 0.0, 0.0, pick_of(yaw, height), 0.0, vec3f(0.0), 0.0);
+    emit_tree(model_slot(model), s, z, height, yaw, width, tint, appear, 0.0, 0.0, pick_of(yaw, height), 0.0, vec3f(0.0), 0.0);
 }
 
 // A share 0 to 1 that is stable per instance, from its yaw and height.
@@ -218,7 +227,7 @@ fn sink_at(m: Model, k: u32) -> f32 {
 // of the tree's phase on the date, by its pick and its `elevation` in metres, which a producer keeps
 // the same at every distance (BAND_LEVEL).
 fn emit_tree(species: u32, s: vec2f, z: f32, height: f32, yaw: f32, width: f32, tint: f32, appear: f32, lift: f32, slope: f32, pick: f32, snow: f32, ground: vec3f, elevation: f32) {
-    if (appear <= 0.0) {
+    if (species == NO_SLOT || appear <= 0.0) {
         return;
     }
     let base = render_at(s, z);

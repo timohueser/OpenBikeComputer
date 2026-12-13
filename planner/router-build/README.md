@@ -85,8 +85,8 @@ The bake keeps its large tables in memory-mapped work files and sorts them on di
 
 | Setting | Value |
 | --- | --- |
-| Work folder | `OBC_DATA_WORK`, else `TMPDIR`, else the temporary folder of the system; `obc data` sets `TMPDIR` to a folder beside the output |
-| Bake folder | `obc-router-build-<process ID>-<n>` in the work folder, with the first free `n`; a step removes it at the end, also after an error. A step moves the columns that it keeps into its layer by a rename |
+| Work folder | `TMPDIR`, else the temporary folder of the system; `obc data` sets `TMPDIR` to the work folder of the step |
+| Bake folder | `obc-router-build-<process ID>-<n>` in the work folder, with the first free `n`; a step removes it at the end, also after an error. A step moves the columns that it keeps into its layer by a rename, or by a copy when the work folder is on another disk |
 | Page budget | The smallest of the free memory of the bake's cgroup v2 or of a parent (`memory.max` less `anon`), `MemAvailable`, and `OBC_DATA_MEMORY_BYTES` less the bake's own `RssAnon`; read once at the start, and printed with its source; a value that is not a number of bytes stops the bake |
 | Sort run | A quarter of the page budget, from 1 MiB to 4 GiB |
 | Order buckets | The roads of one bucket, with their shapes before and after the terrain, take about one sort run; 1 to 256 buckets |
@@ -103,9 +103,10 @@ leaves its bake folder; remove it. A bake that the memory guard stops also leave
 
 The costs layer holds the columns and the cost tables of each profile, with the bytes above.
 The page budget changes only the speed of the bake, never its bytes. Each step prints the time and
-the peak own memory of each stage: `import` (source and roads), `partition` and `emit` (roads),
-`open`, `way-bases`, `road-pass`, `snap` and `tables` (costs), `open`, `cells`, `overlays` and
-`catalog` (package).
+the peak own memory of each stage, and writes them into its metrics as `stages`: `import` (source
+and roads), `partition` and `emit` (roads), `open`, `way-bases`, `road-pass`, `snap` and `tables`
+(costs), `open` and `ways` (ways), `open`, `cells`, `overlays`, `catalog`, `usable ways`,
+`road index`, `off-road cut` and `merge` (package), `routes`, `places`, `shares` and `write` (facts).
 
 ## Route catalog
 
@@ -122,11 +123,14 @@ and `routes/long/`; the metric `trail_files` gives their sizes.
 
 ## Terrain
 
-The import samples the terrain while it puts the roads into their final order (`layout::Buckets`).
-`terrain::sample` takes a height callback. The step reads heights from the Copernicus GLO-30 tiles
-of the bounds through `obc-dem`. Terrain samples are at most 20 m apart. A symmetric 20 m filter
-leaves junction heights and missing samples intact. Bridges and tunnels interpolate between their
-endpoints. Without a height, climb and slope remain unknown.
+The import samples the terrain while it puts the roads into their final order (`layout::Buckets`):
+all cores sample the roads of one GLO-30 square at a time, and the two directions of a way in one
+bucket share one sampling. A road and its reverse get the same points in reverse order.
+`terrain::sample` takes a height callback, and each task gets its own (`terrain::Heights`). The step
+reads heights from the Copernicus GLO-30 tiles of the bounds through `obc-dem`. Terrain samples are
+at most 20 m apart. A symmetric 20 m filter leaves junction heights and missing samples intact.
+Bridges and tunnels interpolate between their endpoints. Without a height, climb and slope remain
+unknown.
 
 ## Supported import policy
 

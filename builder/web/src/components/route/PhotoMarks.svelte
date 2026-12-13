@@ -28,7 +28,8 @@
 {/each}
 
 <style>
-    /* The white edge and the shadow of a pin, in both looks: the mark stands on a picture, not on the panel. */
+    /* The white edge of a pin, in both looks, as the mark stands on a picture, not on the panel; the ink edge around it
+       as on the small map. */
     .photo-mark {
         position: absolute;
         width: 30px;
@@ -37,7 +38,7 @@
         border: 2px solid #fff;
         border-radius: 7px;
         background: #fff;
-        box-shadow: 0 1px 4px rgb(28 27 20 / 0.35);
+        box-shadow: 0 0 0 1.5px var(--ink);
         transform: translate(-50%, -50%);
         pointer-events: auto;
     }

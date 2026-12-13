@@ -14,6 +14,7 @@ use super::grids::map_grid;
 use super::{layer_files, prepared, snapshot, survey_dates, whole, TrailView, WORLDCOVER_GRID};
 use crate::device::invalid;
 use crate::readers::{self, WEB_PLANNER};
+use crate::region_sources::MERGED;
 use crate::{functions, python};
 
 /// Its format is `features_format` of `specs/trailview-features.md`. Its step `planner/trailview-stamps`
@@ -28,20 +29,14 @@ pub static PLANNER_TRAILVIEW_RULES: Layer =
 /// The TrailView ground tiles: the material, the lithology and the region in one tile. Its format is
 /// `trailview_format` of the ground archive in `specs/trailview-tiles.md`.
 pub static PLANNER_TRAILVIEW_GROUND: Layer =
-    Layer { revision: 3, ..whole("planner/trailview-ground", 3, &[&WEB_PLANNER]) };
+    Layer { revision: 5, ..whole("planner/trailview-ground", 3, &[&WEB_PLANNER]) };
 /// The TrailView colour tiles. Its format is `trailview_format` of a colour archive in
 /// `specs/trailview-tiles.md`.
 pub static PLANNER_TRAILVIEW_COLOUR: Layer = whole("planner/trailview-colour", 2, &[&WEB_PLANNER]);
 /// Its format is `canopy_format` of `specs/trailview-tiles.md`.
 pub static PLANNER_TRAILVIEW_CANOPY: Layer = whole("planner/trailview-canopy", 1, &[&WEB_PLANNER]);
 
-pub(super) fn features(
-    root: &Path,
-    inputs: &Inputs,
-    store: &Store,
-    bounds: [f64; 4],
-    wanted: &mut Vec<Wanted>,
-) -> Result<[Step; 2], Unplanned> {
+pub(super) fn features(root: &Path, bounds: [f64; 4], sea: Input) -> Result<[Step; 2], Unplanned> {
     let kinds: serde_json::Value = serde_json::from_str(include_str!("../../../../data/trailview/kinds.json"))
         .map_err(|e| Unplanned::Failed(format!("data/trailview/kinds.json: {e}")))?;
     let roads: serde_json::Value = serde_json::from_str(include_str!("../../../../data/trailview/roads.json"))
@@ -54,7 +49,6 @@ pub(super) fn features(
         .map_err(|e| Unplanned::Failed(format!("data/trailview/parts.json: {e}")))?;
     // The heights of roads, rivers and lakes come from the master terrain, by the class rules of the
     // roads; the sea, which OSM maps only as coastlines, from the water polygons.
-    let sea = snapshot(inputs, store, "water-polygons", Vec::new(), wanted)?;
     let plan: serde_json::Value = serde_json::from_str(include_str!("../../../../data/trailview/plan.json"))
         .map_err(|e| Unplanned::Failed(format!("data/trailview/plan.json: {e}")))?;
     // The rules of the ground plan's levels that the bake runs, as the solver's rows of the roads.
@@ -66,7 +60,7 @@ pub(super) fn features(
     let features = Step {
         layer: &PLANNER_TRAILVIEW_FEATURES,
         name: "planner/trailview-features".into(),
-        inputs: vec![Input::step("planner/osm"), Input::step("planner/terrain/grid"), sea],
+        inputs: vec![Input::step(MERGED), Input::step("planner/terrain/grid"), sea],
         options: json!({"bounds": bounds, "kinds": kinds, "roads": roads, "finishes": finishes,
                     "waterways": waterways, "levels": levels, "parts": parts,
                     "attribution": attribution("osm-planet")}),
@@ -80,6 +74,7 @@ pub(super) fn features(
         inputs: vec![Input::step("planner/trailview-features")],
         // A change of the stamp code stales this step only; the feature tiles stay.
         options: json!({"bounds": bounds, "attribution": attribution("osm-planet"),
+                    "cache_bytes": obc_trailview_features::stamps::CACHE_BYTES,
                     "stamp_sources": stamp_sources(root).map_err(Unplanned::Failed)?}),
         outputs: vec!["trailview-stamps.pmtiles".into()],
         run: Run::Rust(&functions::TRAILVIEW_STAMPS),
@@ -231,7 +226,7 @@ pub(super) fn layers(
             for step in ground_sources(chain, bounds)? {
                 let id = step.source.as_str();
                 reads.push(match id {
-                    "osm-planet" => layer_files("planner/osm", &["osm.pbf"]),
+                    "osm-planet" => layer_files(MERGED, &["osm.pbf"]),
                     "esa-worldcover" => snapshot(inputs, store, id, tiles.clone(), wanted)?,
                     crate::colour_reference::ID => colour_input(),
                     _ if step.per_box() => {
@@ -248,7 +243,9 @@ pub(super) fn layers(
         };
         let lithology_output = layer_files("planner/trailview-lithology", &["lithology.pmtiles"]);
         let chain_rules = || layer_files("planner/trailview-rules", &["materials.json", "ground.json"]);
-        let material = read(&chains.material.sources, vec![chain_rules(), lithology_output])?;
+        // The heights find the face of a mapped cliff.
+        let heights = Input::step("planner/terrain/grid");
+        let material = read(&chains.material.sources, vec![chain_rules(), lithology_output, heights])?;
         let lithology = read(&chains.lithology.sources, vec![chain_rules()])?;
         let dates = survey_dates::dates(store, &material, wanted)?;
         let parts = [("material", material), ("lithology", lithology), ("region", vec![rules("regions.json")])];
@@ -293,19 +290,42 @@ fn ruleset(root: &Path) -> Result<String, String> {
     Ok(obc_data::engine::digest(files.iter().map(|(name, sha256)| (name.as_str(), sha256.as_str()))))
 }
 
-/// The digest of the files that the TrailView stamp code can read, by their paths in the repository: the
-/// TypeScript of `builder/web/src/lib/trailview/` but its tests and generated packages, the JSON of
-/// `data/trailview/`, the tracked sources of the parts bridge that it inlines, the bake module, the stamp process and
-/// the npm lock. It changes with each change of the stamp version, and with more: the exact version needs Node and the
-/// npm packages, which a plan has not.
-fn stamp_sources(root: &Path) -> Result<String, String> {
+const STAMP_PROCESS: &str = "builder/web/scripts/trailview-stamps.mjs";
+
+/// The version of the emitted bake (including the inlined parts bridge by source), plus the files
+/// outside that bundle. Plans without Node, npm packages or the bridge use the wider source set.
+fn stamp_sources(root: &Path) -> Result<serde_json::Value, String> {
+    let version = std::process::Command::new("node")
+        .args(["--max-old-space-size=1024", STAMP_PROCESS, "--version"])
+        .current_dir(root)
+        .output()
+        .ok()
+        .filter(|result| result.status.success())
+        .and_then(|result| String::from_utf8(result.stdout).ok())
+        .filter(|version| version.len() == 16 && version.bytes().all(|b| b.is_ascii_hexdigit()));
+    stamp_identity(root, version.as_deref())
+}
+
+fn stamp_identity(root: &Path, version: Option<&str>) -> Result<serde_json::Value, String> {
     let mut files = Vec::new();
+    if version.is_none() {
+        possible_stamp_sources(root, &mut files)?;
+    }
+    for name in ["builder/web/vite/stamp-bundle.ts", STAMP_PROCESS, "builder/web/package-lock.json"] {
+        let bytes = std::fs::read(root.join(name)).map_err(|e| format!("{name}: {e}"))?;
+        files.push((name.to_string(), obc_data::store::sha256_hex(&bytes)));
+    }
+    let digest = obc_data::engine::digest(files.iter().map(|(name, hash)| (name.as_str(), hash.as_str())));
+    Ok(json!({"version": version, "digest": digest}))
+}
+
+fn possible_stamp_sources(root: &Path, files: &mut Vec<(String, String)>) -> Result<(), String> {
     let typescript = |path: &Path| {
         let name = path.to_string_lossy();
         name.ends_with(".ts") && !name.ends_with(".test.ts") && !path.components().any(|part| part.as_os_str() == "pkg")
     };
-    walk(&root.join("builder/web/src/lib/trailview"), root, &typescript, &mut files)?;
-    walk(&root.join("data/trailview"), root, &|path| path.extension().is_some_and(|e| e == "json"), &mut files)?;
+    walk(&root.join("builder/web/src/lib/trailview"), root, &typescript, files)?;
+    walk(&root.join("data/trailview"), root, &|path| path.extension().is_some_and(|e| e == "json"), files)?;
     // The tracked sources of the parts bridge but their Markdown, as `partsSources` of the stamp bundle takes them.
     let listed = std::process::Command::new("git")
         .args(["ls-files", "-z", "--", "host/obc-trailview-parts", "builder/trailview-parts-wasm", ":(exclude)*.md"])
@@ -320,15 +340,7 @@ fn stamp_sources(root: &Path) -> Result<String, String> {
         let bytes = std::fs::read(root.join(&name)).map_err(|e| format!("{name}: {e}"))?;
         files.push((name, obc_data::store::sha256_hex(&bytes)));
     }
-    for name in [
-        "builder/web/vite/stamp-bundle.ts",
-        "builder/web/scripts/trailview-stamps.mjs",
-        "builder/web/package-lock.json",
-    ] {
-        let bytes = std::fs::read(root.join(name)).map_err(|e| format!("{name}: {e}"))?;
-        files.push((name.to_string(), obc_data::store::sha256_hex(&bytes)));
-    }
-    Ok(obc_data::engine::digest(files.iter().map(|(name, sha256)| (name.as_str(), sha256.as_str()))))
+    Ok(())
 }
 
 /// The SHA-256 of each file under `dir` that `keep` takes, by its path from `base`.
@@ -419,10 +431,38 @@ mod tests {
         let options = &features.options;
         assert!(options["finishes"]["gravel"]["shoulder_m"].is_number() && options["roads"][0]["half_m"].is_number());
         let stamps = steps.iter().find(|step| step.name == "planner/trailview-stamps").unwrap();
-        assert_eq!(stamps.options["stamp_sources"], json!(stamp_sources(&root()).unwrap()));
+        let sources = &stamps.options["stamp_sources"];
+        assert_eq!(sources, &stamp_identity(&root(), sources["version"].as_str()).unwrap());
         assert!(["planner/trailview-features/grid", "planner/trailview-stamps/grid"]
             .iter()
             .all(|name| steps.iter().any(|step| step.name == *name)));
+    }
+
+    #[test]
+    fn stamp_identity_tracks_the_bundle_and_its_build_inputs_only() {
+        let temp = temp("stamp-identity");
+        let write = |name: &str, bytes: &str| {
+            let path = temp.0.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        };
+        let files = ["builder/web/vite/stamp-bundle.ts", STAMP_PROCESS, "builder/web/package-lock.json"];
+        for file in files {
+            write(file, "initial");
+        }
+        let identity = |version| stamp_identity(&temp.0, Some(version)).unwrap();
+        let first = identity("bundle");
+        write("builder/web/src/lib/trailview/viewer.ts", "unrelated");
+        assert_eq!(first, identity("bundle"));
+        assert_ne!(first, identity("other"));
+        for file in files {
+            write(file, "changed");
+            assert_ne!(first, identity("bundle"));
+            write(file, "initial");
+        }
+        let fallback = stamp_identity(&root(), None).unwrap();
+        assert!(fallback["version"].is_null());
+        assert_ne!(fallback["digest"], stamp_identity(&root(), Some("bundle")).unwrap()["digest"]);
     }
 
     /// `prepare` makes only the blocks that the outlines meet, so a bake of a region whose box holds
@@ -559,6 +599,7 @@ mod tests {
             [
                 r#"planner/trailview-rules["materials.json", "ground.json"]"#,
                 r#"planner/trailview-lithology["lithology.pmtiles"]"#,
+                "planner/terrain/grid[]",
                 r#"esa-worldcover[("tile", "N45E006")]"#,
                 "colour[]",
                 r#"planner/osm["osm.pbf"]"#,

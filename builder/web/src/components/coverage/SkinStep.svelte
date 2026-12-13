@@ -7,6 +7,8 @@
     import type { SkinEntry } from "../../lib/catalog/manifest";
     import { isCustomSkinId } from "../../lib/skin/custom";
     import { renderSkinPreviewFrames, type SkinPreviewFrame } from "../../lib/skin/preview";
+    import Icon from "../../lib/ui/Icon.svelte";
+    import Segmented from "../../lib/ui/Segmented.svelte";
     import Window from "../../lib/ui/Window.svelte";
 
     /** `plain`: each skin with its name and no note, for a window of the shell. */
@@ -17,6 +19,7 @@
     /** The custom skin of the question before a delete. */
     let doomed = $state<SkinEntry | null>(null);
     let mode = $state<"light" | "dark">("light");
+    const modes: { value: "light" | "dark"; label: string }[] = [{ value: "light", label: "Day" }, { value: "dark", label: "Night" }];
     const visibleSkins = $derived(mode === "light" ? store.lightSkins : store.darkSkins);
     const selected = $derived(mode === "light" ? store.lightSkin : store.darkSkin);
 
@@ -72,10 +75,7 @@
 
 </script>
 
-<div class="theme-tabs" aria-label="Map style theme">
-    <button type="button" aria-pressed={mode === "light"} class:active={mode === "light"} onclick={() => (mode = "light")}>Day</button>
-    <button type="button" aria-pressed={mode === "dark"} class:active={mode === "dark"} onclick={() => (mode = "dark")}>Night</button>
-</div>
+<div class="theme"><Segmented label="Map style theme" options={modes} value={mode} onChange={(value) => (mode = value)} compact /></div>
 {#if !plain}<p class="small faint theme-note">Light and dark styles are included.</p>{/if}
 <div class="cards" class:plain>
     {#each visibleSkins as skin (skin.id)}
@@ -106,9 +106,10 @@
             {:else}
                 <span class="shot placeholder" aria-hidden="true"></span>
             {/if}
+            {#if selected.id === skin.id}<span class="tick" aria-hidden="true"><Icon name="check" size={12} /></span>{/if}
             {#if plain || isCustomSkinId(skin.id)}
                 <span class="label-line">
-                    <span class="name">{skin.name}</span>
+                    <span>{skin.name}</span>
                     {#if isCustomSkinId(skin.id)}<span class="custom-tag">custom</span>{/if}
                 </span>
             {/if}
@@ -116,9 +117,9 @@
     {/each}
 </div>
 <div class="actions">
-    <button type="button" class="action" onclick={() => (editing = selected)}>Edit the colours</button>
+    <button type="button" class="obc-key obc-small" onclick={() => (editing = selected)}>Edit the colours</button>
     {#if isCustomSkinId(selected.id)}
-        <button type="button" class="action delete" onclick={() => (doomed = selected)}>Delete</button>
+        <button type="button" class="obc-key obc-small obc-quiet obc-danger" onclick={() => (doomed = selected)}><Icon name="trash" size={16} />Delete</button>
     {/if}
 </div>
 
@@ -132,14 +133,19 @@
         {#snippet children(close)}
             <p>These colours leave this browser. A map on the device keeps them.</p>
             <div class="window-buttons">
-                <button type="button" class="action" onclick={close}>Cancel</button>
-                <button type="button" class="action danger" onclick={() => { close(); store.deleteCustomSkin(id); }}>Delete</button>
+                <button type="button" class="obc-key obc-quiet" onclick={close}>Cancel</button>
+                <button type="button" class="obc-key obc-danger" onclick={() => { close(); store.deleteCustomSkin(id); }}>Delete</button>
             </div>
         {/snippet}
     </Window>
 {/if}
 
 <style>
+    /* The switch is as wide as its two keys. */
+    .theme {
+        display: flex;
+    }
+
     .cards {
         display: flex;
         flex-wrap: wrap;
@@ -150,98 +156,78 @@
         margin-top: 12px;
     }
 
-    .theme-tabs {
-        display: inline-flex;
-        padding: 3px;
-        border: 1px solid var(--parchment-3);
-        border-radius: 9px;
-        background: var(--parchment-2);
-    }
-
-    .theme-tabs button {
-        min-width: 72px;
-        padding: 6px 12px;
-        border: 0;
-        border-radius: 6px;
-        background: transparent;
-        color: var(--ink-faint);
-        font-weight: 600;
-    }
-
-    .theme-tabs button.active {
-        color: var(--ink);
-        background: var(--panel);
-        box-shadow: 0 1px 4px rgba(27, 36, 23, 0.12);
-    }
-
     .theme-note {
         margin: 7px 0 10px;
     }
 
+    /* A picture tile: the chosen one has an ink frame and an amber disc with a tick at its corner. */
     .skin {
+        position: relative;
         width: min(100%, 144px);
         display: flex;
         flex-direction: column;
-        align-items: flex-start;
-        gap: 9px;
-        text-align: left;
-        background: var(--parchment);
-        border: 1px solid var(--parchment-3);
-        border-radius: 12px;
-        padding: 5px;
-        transition:
-            border-color 0.15s,
-            box-shadow 0.15s;
-    }
-
-    .skin:hover {
-        border-color: var(--wood);
-    }
-
-    .skin.selected {
-        border: 2px solid var(--forest);
-        padding: 4px;
+        align-items: center;
+        gap: 3px;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--ink);
+        font-size: 13px;
+        font-weight: 600;
     }
 
     .shot {
         display: block;
+        box-sizing: border-box;
         width: 100%;
         aspect-ratio: 1;
         height: auto;
+        overflow: hidden;
         object-fit: cover;
-        border-radius: 8px;
-        border: 1px solid var(--parchment-3);
+        border: 1px solid var(--line-strong);
+        border-radius: 4px;
         background: var(--parchment-2);
+    }
+
+    .skin:hover .shot {
+        border-color: var(--ink);
+    }
+
+    .selected .shot {
+        border: 2px solid var(--ink);
+    }
+
+    .tick {
+        position: absolute;
+        top: -5px;
+        right: -5px;
+        display: grid;
+        place-items: center;
+        box-sizing: border-box;
+        width: 18px;
+        height: 18px;
+        border: 1.5px solid var(--ink);
+        border-radius: 50%;
+        background: var(--amber);
+        color: var(--on-amber);
     }
 
     .placeholder {
         background: linear-gradient(135deg, var(--parchment-2), var(--parchment-3));
     }
 
-    .shot {
-        overflow: hidden;
-    }
-
     .label-line {
         display: flex;
         align-items: center;
-        justify-content: space-between;
+        justify-content: center;
         width: 100%;
         gap: 6px;
     }
 
-    .name {
-        font-weight: 600;
-        font-size: 14px;
-        color: var(--ink);
-        padding: 0 5px;
-    }
-
     /* Tells a style of the rider from a ready-made style with the same name. */
     .custom-tag {
-        margin-right: 5px;
         color: var(--ink-soft);
-        font-size: 12.5px;
+        font-weight: 400;
     }
 
     .actions {
@@ -251,28 +237,8 @@
         margin-top: 16px;
     }
 
-    .action {
-        min-height: 34px;
-        padding: 5px 14px;
-        border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
-        color: var(--ink);
-    }
-
-    .action:hover {
-        background: var(--parchment-2);
-    }
-
-    .danger {
-        border-color: var(--coral);
-        color: var(--coral);
-    }
-
-    /* Beside the edit button the delete is plain text at the far end; its window asks before it deletes. */
-    .delete {
+    /* Beside the edit key the delete is quiet, at the far end; its window asks before it deletes. */
+    .actions .obc-danger {
         margin-left: auto;
-        border-color: transparent;
-        color: var(--coral);
     }
 </style>

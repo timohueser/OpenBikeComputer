@@ -1,0 +1,6 @@
+name = "TrailView nw-iberia: Demanda"
+kind = "box"
+# west, south, east, north
+box = [-3.42, 41.95, -2.88, 42.35]
+countries = ["ES"]
+time_zone = "Europe/Madrid"

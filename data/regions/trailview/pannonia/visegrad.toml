@@ -1,0 +1,6 @@
+name = "TrailView pannonia: Visegrád and the Danube Bend"
+kind = "box"
+# west, south, east, north
+box = [18.7, 47.6, 19.26, 48.0]
+countries = ["HU", "SK"]
+time_zone = "Europe/Budapest"

@@ -87,7 +87,7 @@
         flex: 1;
         height: calc(6px + var(--share) * (100% - 6px));
         border-radius: 2px 2px 0 0;
-        background: var(--parchment-3);
+        background: var(--line);
     }
     .bars .empty {
         height: 3px;
@@ -97,7 +97,7 @@
     }
     /* Stripes mark a last bar that holds values above the scale; its height is still its count. */
     .bars .more {
-        background: repeating-linear-gradient(135deg, var(--parchment-3) 0 3px, transparent 3px 6px);
+        background: repeating-linear-gradient(135deg, var(--line) 0 3px, transparent 3px 6px);
     }
     .bars .more.on {
         background: repeating-linear-gradient(135deg, var(--ink-soft) 0 3px, transparent 3px 6px);
@@ -124,7 +124,7 @@
     .rail::before {
         left: 0;
         right: 0;
-        background: var(--parchment-2);
+        background: var(--tan-1);
     }
     .rail::after {
         left: calc(var(--low) / var(--steps) * 100%);
@@ -166,11 +166,11 @@
         outline: none;
     }
     .rail input:focus-visible::-webkit-slider-thumb {
-        outline: 2px solid var(--forest);
+        outline: 2px solid var(--ink);
         outline-offset: 2px;
     }
     .rail input:focus-visible::-moz-range-thumb {
-        outline: 2px solid var(--forest);
+        outline: 2px solid var(--ink);
         outline-offset: 2px;
     }
 </style>

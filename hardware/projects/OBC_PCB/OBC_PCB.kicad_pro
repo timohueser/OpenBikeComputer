@@ -811,14 +811,6 @@
       {
         "netclass": "RF_Matching",
         "pattern": "/GNSS/GNSS_RF_FEED"
-      },
-      {
-        "netclass": "RF_Matching",
-        "pattern": "/GNSS/GNSS_FTE1"
-      },
-      {
-        "netclass": "RF_Matching",
-        "pattern": "/GNSS/GNSS_FTE2"
       }
     ]
   },

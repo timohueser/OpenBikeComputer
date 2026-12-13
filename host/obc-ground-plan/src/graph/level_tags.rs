@@ -380,6 +380,7 @@ pub(crate) fn ground_junctions(
     samples: &[Vec<Sample>],
     mut plan: Plan,
 ) -> Plan {
+    carry_galleries(parts, input, sections, samples, &mut plan.pieces);
     // A mouth can land on another node of the deck (a junction of two decks near the ground's): it lies on the
     // ground then too. Each round only lowers deck to the ground at the samples of the decks, so the rounds end.
     loop {
@@ -388,6 +389,78 @@ pub(crate) fn ground_junctions(
             return plan;
         }
         plan = next;
+    }
+}
+
+/// A gallery between decks can itself span a lower road. Filling to the gallery height there buries the lower road.
+fn carry_galleries(
+    parts: &[Part],
+    input: &CellInput,
+    sections: &Sections,
+    samples: &[Vec<Sample>],
+    pieces: &mut [Piece],
+) {
+    let feature = |p: &Piece| &input.features[parts[p.part].feature.0 as usize];
+    let section = |p: &Piece| sections.way(&feature(p).kind, &feature(p).tags, false);
+    let run = |p: &Piece| {
+        let s = &samples[p.part];
+        let lo = s.partition_point(|t| (t.span, t.u) < key(&p.from));
+        let hi = s.partition_point(|t| (t.span, t.u) <= key(&p.to));
+        &s[lo..hi]
+    };
+    for i in 0..pieces.len() {
+        let p = &pieces[i];
+        if p.level != Level::Ground
+            || parts[p.part].family != Family::Road
+            || feature(p).kind != "gallery"
+            || super::points::between(parts, &p.from, &p.to) > 2.0 * super::DECK_HALF_MAX_M
+        {
+            continue;
+        }
+        // A bridge's short approach may reach into the covered span. Only take it up to its own deck.
+        let deck = |at: Station| {
+            let pos = super::points::position(parts, &at);
+            let mut touching = pieces
+                .iter()
+                .enumerate()
+                .filter(|(k, a)| *k != i && [a.from, a.to].iter().any(|st| super::points::position(parts, st) == pos));
+            let (j, q) = touching.next()?;
+            if touching.next().is_some() || parts[q.part].level != Level::Deck || parts[q.part].family != Family::Road {
+                return None;
+            }
+            if q.level == Level::Deck
+                || (super::points::between(parts, &q.from, &q.to) <= section(p).outer_m()
+                    && pieces
+                        .iter()
+                        .any(|a| a.part == q.part && a.level == Level::Deck && (a.to == q.from || a.from == q.to)))
+            {
+                Some(j)
+            } else {
+                None
+            }
+        };
+        let (Some(a), Some(b)) = (deck(p.from), deck(p.to)) else { continue };
+        let upper = section(p);
+        let unit = metres_per_unit_at(exact(parts, &p.from)[1]);
+        let below = pieces.iter().any(|q| {
+            if q.level != Level::Ground || parts[q.part].family != Family::Road || q.part == p.part {
+                return false;
+            }
+            let lower = section(q);
+            let radius = (upper.outer_m() + lower.outer_m()) / unit;
+            let ground = run(q);
+            run(p).iter().any(|s| {
+                ground.iter().any(|t| {
+                    let delta = |k: usize| f64::from(s.pos[k]) - f64::from(t.pos[k]);
+                    s.z_m - t.z_m >= lower.clearance_m + upper.deck_least_m && libm::hypot(delta(0), delta(1)) < radius
+                })
+            })
+        });
+        if below {
+            for k in [a, i, b] {
+                pieces[k].level = Level::Deck;
+            }
+        }
     }
 }
 
@@ -449,9 +522,56 @@ fn ground_junctions_once(
             && arms.iter().any(|a| plan.pieces[a.0].level == Level::Ground)
             && arms.iter().any(|a| raised(&plan.pieces[a.0]))
     };
+    // A short traffic island drawn entirely on a through bridge is part of its surface.
+    // Giving it a ground junction would split the deck and pull it down to the banks.
+    let island = |arms: &[NodeArm]| {
+        if arms.len() != 4 {
+            return None;
+        }
+        let &(i, _, at, _) = arms.iter().find(|a| plan.pieces[a.0].level == Level::Ground)?;
+        let path = &plan.pieces[i];
+        let tags = &feature(path).tags;
+        let layer = tags.get("layer")?;
+        if parts[path.part].family != Family::Path
+            || parts[path.part].level != Level::Ground
+            || tags.contains_key("bridge")
+            || tags.get("footway").map(String::as_str) != Some("traffic_island")
+            || arms.iter().filter(|a| a.0 == i && a.1 == 2).count() != 2
+        {
+            return None;
+        }
+        let reach = |end: &Station| super::points::between(parts, &at, end);
+        let radius = reach(&path.from).max(reach(&path.to)) + half_m(path);
+        let mut roads = arms.iter().filter(|a| a.0 != i);
+        let (a, b) = (roads.next()?, roads.next()?);
+        if a.3[0] * b.3[0] + a.3[1] * b.3[1] > -libm::cos(FLAT_TURN_DEG.to_radians()) {
+            return None;
+        }
+        for &(k, end, node, _) in [a, b] {
+            let road = &plan.pieces[k];
+            let f = feature(road);
+            if !raised(road)
+                || parts[road.part].family != Family::Road
+                || f.tags.get("layer") != Some(layer)
+                || radius > sections.way(&f.kind, &f.tags, false).half_m
+                || (end != 0 && radius > super::points::between(parts, &node, &road.from))
+                || (end != 1 && radius > super::points::between(parts, &node, &road.to))
+            {
+                return None;
+            }
+        }
+        Some(i)
+    };
+    let points = nodes(&plan);
+    let covered: Vec<usize> = points.iter().filter_map(|arms| island(arms)).collect();
+    if !covered.is_empty() {
+        let pieces =
+            plan.pieces.into_iter().enumerate().filter_map(|(i, p)| (!covered.contains(&i)).then_some(p)).collect();
+        return Plan { pieces, ..plan };
+    }
     // A deck that runs through such a node ends there.
     let mut cuts: Vec<(usize, Station)> = Vec::new();
-    for arms in nodes(&plan).iter().filter(|arms| mixed(arms, &plan)) {
+    for arms in points.iter().filter(|arms| mixed(arms, &plan)) {
         for a in arms.iter().filter(|a| a.1 == 2 && raised(&plan.pieces[a.0])) {
             if !cuts.contains(&(a.0, a.2)) {
                 // In order along the piece: a few cuts.

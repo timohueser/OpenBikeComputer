@@ -15,16 +15,17 @@
   "dwarf-birch": { "latin": "Betula nana", "leaf": "broadleaved", "cover": "shrub", "elevation": [0, 1100], "weight": 1 }
  },
  "ground": {
-  "bilberry": {},
+  "bilberry": { "on": ["tree"] },
   "lingonberry": { "model": "bilberry", "latin": "Vaccinium vitis-idaea", "on": ["tree", "shrub", "moss"], "height": [0.1, 0.25], "share": 0.2 },
-  "crowberry": { "on": ["tree", "moss", "wetland"], "share": 0.15 },
-  "reindeer-lichen": { "latin": "Cladonia rangiferina, Cladonia stellaris", "on": ["moss", "bare"], "height": [0.05, 0.12], "share": 0.3 },
-  "heather": {},
+  "crowberry": { "on": ["tree", "moss", "wetland", "#moor"], "share": 0.15 },
+  "reindeer-lichen": { "latin": "Cladonia rangiferina, Cladonia stellaris", "on": ["moss", "bare"], "height": [0.05, 0.12], "share": 0.12 },
+  "heather": { "share": 0.2 },
   "fern": {},
   "labrador-tea": { "model": "alpenrose", "latin": "Rhododendron tomentosum", "on": ["wetland", "moss"], "height": [0.3, 0.8], "share": 0.12, "clumped": true },
   "bog-cotton": {},
-  "bottle-sedge": { "model": "moor-grass", "latin": "Carex rostrata", "on": ["wetland"], "height": [0.4, 0.8], "share": 0.3 },
-  "fireweed": { "model": "alpine-flowers", "latin": "Chamerion angustifolium", "on": ["grass", "shrub"], "height": [0.6, 1.2], "share": 0.05, "clumped": true }
+  "bottle-sedge": { "model": "moor-grass", "latin": "Carex rostrata", "on": ["wetland", "#moor"], "height": [0.3, 0.6], "share": 0.3 },
+  "fireweed": { "model": "alpine-flowers", "latin": "Chamerion angustifolium", "on": ["grass", "shrub"], "off": ["#moor"], "height": [0.6, 1.2], "share": 0.05, "clumped": true },
+  "grass": { "off": ["#moor"] }
  },
  "herds": {
   "dairy-cattle": { "groups": 2, "size": [3, 12], "on": ["pasture", "grassland", "arable"] },

@@ -68,7 +68,7 @@ describe('kinds', () => {
         const stand = (kind: string, lines: Line[], x: number, at: number, { cornered = (() => false) as Build['cornered'], buildings = [] as Shapes['buildings'] } = {}) => {
             const placed: Placement[] = [], shapes = tileOf(lines, buildings);
             const out = { owns: () => true, place: (p: Placement) => placed.push(p), shapes, cores: coresOf(shapes), taken: [], cornered } as unknown as Build;
-            KINDS.get(kind)!.build({ tags: {}, parts: [{ outer: false, xy: [x, at] }] }, out);
+            KINDS.get(kind)!.build!({ tags: {}, parts: [{ outer: false, xy: [x, at] }] }, out);
             return placed[0];
         };
         // The model's front (−y), east and north.
@@ -138,7 +138,7 @@ describe('kinds', () => {
         it('a moved model keeps clear of a model that the node placed before', () => {
             const placed: Placement[] = [], shapes = tileOf(east);
             const out = { owns: () => true, place: (p: Placement) => placed.push(p), shapes, cores: coresOf(shapes), taken: [], cornered: () => false } as unknown as Build;
-            for (const kind of ['bench', 'drinking-water']) KINDS.get(kind)!.build({ tags: {}, parts: [{ outer: false, xy: [0, y + m] }] }, out);
+            for (const kind of ['bench', 'drinking-water']) KINDS.get(kind)!.build!({ tags: {}, parts: [{ outer: false, xy: [0, y + m] }] }, out);
             // The bench reaches 0.8 m along its seat.
             expect(Math.hypot(placed[0].x - placed[1].x, placed[0].y - placed[1].y) / m).toBeGreaterThan(0.8);
         });

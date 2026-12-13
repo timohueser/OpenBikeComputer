@@ -1,0 +1,20 @@
+# The site and the web app: static files with no script. deploy-site.yml builds `dist` and deploys it
+# on each push to `develop`. Requests that only serve a file run no Worker code and are not billed.
+name = "obc-site"
+compatibility_date = "2026-09-30"
+workers_dev = false
+preview_urls = false
+# Cloudflare refuses a custom domain while the hostname has DNS records of its own (error 100117).
+routes = [{ pattern = "openbikecomputer.com", custom_domain = true }]
+
+[assets]
+directory = "dist"
+not_found_handling = "404-page"
+
+# No stored logs or traces: the privacy notice says that the host of the site keeps no access data.
+[observability]
+enabled = false
+[observability.logs]
+enabled = false
+[observability.traces]
+enabled = false

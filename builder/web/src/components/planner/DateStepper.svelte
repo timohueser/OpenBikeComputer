@@ -38,26 +38,20 @@
 
 <svelte:window onpointerdown={(event) => { if (open && !picker.contains(event.target as Node)) open = false; }} />
 
-<div class="stepper" bind:this={picker}>
-    <button type="button" aria-label="Previous day" onclick={() => onDate(addDays(date, -1))}><Icon path="m15 5-7 7 7 7" /></button>
-    <button type="button" class="date" bind:this={toggle} aria-haspopup="dialog" aria-expanded={open} aria-label={label}
+<div class="stepper obc-join" bind:this={picker}>
+    <button type="button" class="obc-key obc-small obc-square" aria-label="Previous day" onclick={() => onDate(addDays(date, -1))}><Icon path="m15 5-7 7 7 7" /></button>
+    <button type="button" class="date obc-key obc-small" bind:this={toggle} aria-haspopup="dialog" aria-expanded={open} aria-label={label}
         title="Choose a day. Arrow keys change the day, Shift the week" onclick={() => open = !open} onkeydown={(event) => dayKey(event, date, onDate)}>{text}<Icon name="calendar" size={14} /></button>
-    <button type="button" aria-label="Next day" onclick={() => onDate(addDays(date, 1))}><Icon name="chevron" /></button>
+    <button type="button" class="obc-key obc-small obc-square" aria-label="Next day" onclick={() => onDate(addDays(date, 1))}><Icon name="chevron" /></button>
     {#if open}
         <div class="popover" class:below><DateCalendar {date} onPick={(day) => { onDate(day); close(); }} onClose={close} /></div>
     {/if}
 </div>
 
 <style>
-    .stepper { position: relative; display: flex; align-items: center; flex: none; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); }
-    button { display: grid; place-items: center; width: 32px; height: 34px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; cursor: pointer; }
-    button:hover { background: var(--parchment-2); }
-    button:first-child { border-radius: 7px 0 0 7px; }
-    button:nth-child(3) { border-radius: 0 7px 7px 0; }
-    .date { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 6px; width: auto; min-width: 84px; padding: 0 8px; border-inline: 1px solid var(--line); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .stepper { position: relative; flex: none; }
+    .date { flex: 1; min-width: 84px; padding: 0 8px; gap: 6px; font-variant-numeric: tabular-nums; }
     .date :global(svg) { color: var(--ink-soft); }
-    .date[aria-expanded="true"] { background: var(--parchment-2); }
-    .date:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
     .popover { position: absolute; left: 0; bottom: calc(100% + 12px); z-index: 1; }
     .popover.below { top: calc(100% + 8px); bottom: auto; }
 </style>

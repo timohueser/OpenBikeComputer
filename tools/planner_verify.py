@@ -205,11 +205,9 @@ def verify(source):
     if found != named.keys():
         raise ValueError('The planner descriptor does not name each grid index')
     options = {key: document[key] for key in index.RELEASE_OPTIONS}
-    files, release, _, search = index.compose(indexes, options)
-    grid = f"search/{document['region']}.grid.json"
-    if set(document['files']) != {grid} or document != index.document(release, named, document['files']):
+    files, release, cells = index.compose(indexes, options)
+    if document != index.document(release, named):
         raise ValueError('Planner descriptor differs from its grid indexes')
-    files = {**files, **document['files']}
     previous = json.loads((source / 'previous.json').read_bytes())['files'] if (source / 'previous.json').exists() else None
     changed = lambda name: previous is None or previous.get(name) != files[name]
     selected = {name: entry for name, entry in files.items() if changed(name) or name.endswith('.json')}
@@ -224,26 +222,25 @@ def verify(source):
             raise ValueError('Public pointer identity differs')
     output = source / 'runtime'
     offline.materialize(source, output, {'files': selected}, ('',))
-    catalog, cells = grid_offline.compose({kind: item for kind, item in indexes.items() if kind != 'offline'}, options)
-    documents = {'offline/catalog.json': catalog, **{f'offline/cells/{name}.json': cell for name, cell in cells.items()}}
+    catalog, offline_cells = grid_offline.compose({kind: item for kind, item in indexes.items() if kind != 'offline'}, options)
+    documents = {'offline/catalog.json': catalog, **{f'offline/cells/{name}.json': cell for name, cell in offline_cells.items()}}
     if (set(indexes['offline']['files']) != documents.keys()
-            or any(json.loads((output / name).read_bytes()) != item for name, item in documents.items())
-            or json.loads((output / grid).read_bytes()) != search):
-        raise ValueError('Offline or search catalog differs from its grid indexes')
+            or any(json.loads((output / name).read_bytes()) != item for name, item in documents.items())):
+        raise ValueError('Offline catalog differs from its grid indexes')
     # An unchanged directory is not in `runtime/`; the release that changed it checked its bytes.
     directory = output / 'routing/directory.bin'
     if changed('routing/directory.bin') and runtime.digest(directory) != document['routing_package']:
         raise ValueError('Routing package differs from the planner descriptor')
-    for cell in search['cells']:
-        for name in cell['files']:
-            if not changed('search/' + name): continue
-            path = output / 'search' / name
-            metadata = search_metadata(path, full=True)
-            component = Path(name).parts[1]
-            if (metadata['component'] != component or metadata['bounds'] != cell['bounds']
-                    or metadata['osm_sha256'] != document['osm_sha256']
-                    or metadata['time_zone'] != search['metadata']['time_zone']):
-                raise ValueError('Search shard source, component or coverage differs')
+    # The two whole search databases of the server and the cells of a phone.
+    databases = [(f"search/{component}/{document['region']}.sqlite", document['bounds']) for component in ('pois', 'addresses')]
+    databases += [(name, cell['bounds']) for cell in cells for name in cell['files'] if name.startswith('search/')]
+    for name, bounds in databases:
+        if not changed(name): continue
+        metadata = search_metadata(output / name, full=True)
+        if (metadata['component'] != Path(name).parts[-2] or metadata['bounds'] != bounds
+                or metadata['osm_sha256'] != document['osm_sha256']
+                or metadata['time_zone'] != indexes['pois']['metadata']['time_zone']):
+            raise ValueError('Search database source, component or coverage differs')
     needs_vector = any(name.endswith('.pmtiles') and changed(name) and Path(name).parts[2] in {'basemap', 'places', 'overlays'} for name in files)
     with vector_reader() if needs_vector else nullcontext() as vector:
         for name in files:

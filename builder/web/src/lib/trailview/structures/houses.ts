@@ -261,8 +261,8 @@ export class Houses {
     update(lonLat: [number, number], camera: HouseCamera | undefined): void {
         this.newContent = false;
         this.camera = camera;
-        const r = this.resources;
-        if (!r || !this.features) return;
+        // The worker can prepare records while the terrain draws and the house pipelines compile.
+        if (!this.features || (!this.resources && !camera)) return;
         const n = 2 ** ZOOM, ex = (lonLat[0] + 180) / 360 * n, lat = lonLat[1] * Math.PI / 180;
         const ey = (1 - Math.log(Math.tan(lat) + 1 / Math.cos(lat)) / Math.PI) / 2 * n;
         const reach = RADIUS_M / (EARTH_M * Math.cos(lat) / n), wanted: { name: string; x: number; y: number; d: number }[] = [];
@@ -288,6 +288,8 @@ export class Houses {
         }
         const tileMetres = EARTH_M * Math.cos(lat) / n;
         this.nearPending = wanted.some(({ name, d }) => d * tileMetres <= NEAR_M && !this.tiles.has(name) && !this.failures.waits(name));
+        const r = this.resources;
+        if (!r) return;
         // The set of tiles decides a re-upload, their distance which of them fit.
         const known = wanted.filter(({ name }) => this.tiles.get(name)).map(({ name }) => name), drawn = [...known].sort().join(' ');
         if (drawn === this.drawn) return;

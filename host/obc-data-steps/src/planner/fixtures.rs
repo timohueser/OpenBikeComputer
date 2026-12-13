@@ -78,7 +78,7 @@ pub(super) fn regions() -> Regions {
 
 /// A store with what the step list of `AREA` reads: its `.poly`, a box near Freiburg; the
 /// tile list, which names the two squares west of 8°; the land polygons; a version of `wiki`;
-/// and the extract of each of `days`, of `geofabrik-extracts` and of `terrain-osm`.
+/// and the extract of `geofabrik-extracts` of each of `days`.
 pub(super) fn store(temp: &Temp, days: &[&str]) -> Store {
     let store = Store::at(temp.0.join("store"));
     crate::device::tests::with_index(&store);
@@ -106,8 +106,6 @@ pub(super) fn store(temp: &Temp, days: &[&str]) -> Store {
     }
     for day in days {
         crate::device::tests::extracted(&store, day, &area, &format!("{AREA}-{day}.osm.pbf"));
-        let pbf = include_bytes!("../../tests/data/planner.osm.pbf").to_vec();
-        crate::device::tests::stored(&store, TERRAIN_OSM, day, &area, &[(format!("{AREA}-{day}.osm.pbf"), pbf)]);
     }
     store
 }
@@ -147,39 +145,4 @@ pub(super) fn prepared_manifest(source: &str, format: u32, paths: impl IntoItera
         time: "2026-10-01T00:00:00Z".into(),
         cost: obc_data::prepared::Cost { wall_ms: 0, peak_rss_bytes: None },
     }
-}
-
-/// The key of each OSM step and of the terrain in a plan of `region`. The store gets the GLO-30
-/// tiles of the terrain, and the layers of the `terrain-osm` steps, which the key of the terrain
-/// reads.
-pub(super) fn terrain_keys(store: &Store, region: &str, regions: &Regions) -> BTreeMap<String, Option<String>> {
-    let steps = Planner.steps_with_tool(&root(), &inputs(region, &[]), regions, store, Ok(())).unwrap().steps;
-    let terrain = steps.iter().find(|step| step.name == "planner/terrain").unwrap();
-    let Input::Snapshot { version, params, .. } = &terrain.inputs[0] else { panic!("the GLO-30 tiles") };
-    let tiles: Vec<_> = params.iter().map(|(_, tile)| (format!("{tile}.tif"), tile.clone().into_bytes())).collect();
-    crate::device::tests::stored(store, GLO30, version, params, &tiles);
-    let read = |name: &str| {
-        ["planner/source/", "planner/terrain-osm"].iter().any(|prefix| name.starts_with(prefix))
-            || name == "planner/terrain"
-    };
-    let (mut shapes, rest): (Vec<Step>, Vec<Step>) = steps
-        .into_iter()
-        .filter(|step| read(&step.name))
-        .partition(|step| step.name.starts_with("planner/terrain-osm/"));
-    let (root, http, kept) = (root(), obc_data::fetch::http::Http::new(), obc_data::engine::plan::Kept::new());
-    let context = obc_data::engine::runs::Context {
-        store,
-        root: &root,
-        sources: &[],
-        http: &http,
-        kept: &kept,
-        served: &Default::default(),
-        limits: obc_data::engine::runs::Limits::machine(),
-    };
-    let mut run = obc_data::engine::runs::Run::create(store, ["build", "test"]).unwrap();
-    run.build(&context, &shapes, &obc_data::engine::plan::plan(store, &shapes).unwrap()).unwrap();
-    run.finish(None).unwrap();
-    shapes.extend(rest);
-    let plan = obc_data::engine::plan::plan(store, &shapes).unwrap();
-    plan.builds().map(|build| (build.step.clone(), build.key.clone())).collect()
 }

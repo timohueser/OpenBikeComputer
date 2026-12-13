@@ -43,9 +43,9 @@ struct StructureIn {
     @location(1) z: f32,
     // rgb: the colour in sRGB; for a road face, r is its surface code. a: the flags.
     @location(2) colour: vec4f,
-    // A road face's metres across from its middle and its half-width, over ROAD_RANGE_M.
+    // A road face's metres across and half-width, or a passage wall's metres up and height, over ROAD_RANGE_M.
     @location(3) road: vec2f,
-    // A track's sleepers from its start; a road's metres along its stroke; NO_SLEEPERS elsewhere.
+    // A track's sleepers from its start, metres along a road or passage wall, NO_SLEEPERS elsewhere.
     @location(4) sleepers: f32,
     // A part's share of daylight from 0 to 1; -1 where the boxes of the portals give it.
     @location(5) daylight: f32,
@@ -279,17 +279,30 @@ fn structure_fragment(in: StructureOut) -> @location(0) vec4f {
         discard;
     }
     var lit = light_up(albedo, n, sun_share(sun_at(lod_space(in.u)), in.relative, n, LIFT_SOLID), 1.0, look.horizon.w);
-    if ((flags & INSIDE_FACE) != 0u) {
-        lit = albedo * GALLERY_LIGHT;
-    }
     if ((flags & BORE_FACE) != 0u) {
-        let lamps = albedo * TUNNEL_LIGHT * (0.8 + 0.2 * n.z) * mix(DIM, 1.0, exp(-length(in.relative) / DIM_M));
         // A part's face has its share of daylight; another bore's face takes it from the portals' boxes.
         var day = in.daylight;
         if (day < 0.0) {
             day = daylight(in.u, in.altitude);
         }
-        lit = lamps + day * light_up(albedo, n, 0.0, 1.0, look.horizon.w);
+        let sky = light_up(albedo, n, 0.0, 1.0, look.horizon.w);
+        if ((flags & INSIDE_FACE) != 0u) {
+            // A narrow cast passage has no row of lamps. Daylight falls off quickly behind its frame.
+            let opening = day / (1.0 + 48.0 * (1.0 - day));
+            lit = sky * opening + albedo * dot(sky, vec3f(0.33)) * (0.7 + 0.3 * n.z);
+            if (in.road.y > 0.0) {
+                let gap = min(in.road.x, in.road.y - in.road.x);
+                let panel = vec2f(2.0, 0.6);
+                let joint = abs(fract(vec2f(in.sleepers, in.road.x) / panel + 0.5) - 0.5) * panel;
+                let seam = 1.0 - smoothstep(0.0, 0.012 + w, min(joint.x, joint.y));
+                lit *= (0.5 + 0.5 * smoothstep(0.0, 0.36, gap)) * (1.0 - 0.35 * seam * (1.0 - smoothstep(0.01, 0.06, w)));
+            }
+        } else {
+            let lamps = albedo * TUNNEL_LIGHT * (0.8 + 0.2 * n.z) * mix(DIM, 1.0, exp(-length(in.relative) / DIM_M));
+            lit = lamps + day * sky;
+        }
+    } else if ((flags & INSIDE_FACE) != 0u) {
+        lit = albedo * GALLERY_LIGHT;
     }
     if ((flags & (VOID_FACE | LAMP_FACE)) != 0u) {
         lit = albedo;

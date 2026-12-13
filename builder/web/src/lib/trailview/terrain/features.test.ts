@@ -6,6 +6,14 @@ const features = readFileSync(new URL('./features.wgsl', import.meta.url), 'utf8
 const value = (source: string, name: string) => Number(new RegExp(`const ${name}: f32 = ([\\d.]+);`).exec(source)?.[1]);
 
 describe('the feature mask', () => {
+    it('counts a sidewalk way in the placement core without extending to a slope or a bank', () => {
+        const source = ['records', 'model'].map(name => readFileSync(new URL(`./${name}.wgsl`, import.meta.url), 'utf8')).join('\n');
+        const { m_core: core } = shaderFunctions<{ m_core: (kind: number, surface: number) => boolean }>(source, ['m_core']);
+        // Way candidate, sidewalk surface. Band candidates for slope, shoulder, water and bank.
+        expect(core(0, 14)).toBe(true);
+        expect([1, 3, 9, 10].map(surface => core(3, surface))).toEqual([false, true, false, false]);
+    });
+
     it('keeps a thing off a way by the distance to its core only within the reach of a bin of the records', () => {
         const reach = value(features, 'CORE_REACH_M');
         expect(reach).toBe(value(readFileSync(new URL('./records.wgsl', import.meta.url), 'utf8'), 'M_MARGIN'));

@@ -1,0 +1,6 @@
+name = "TrailView central-europe: Orheiul Vechi"
+kind = "box"
+# west, south, east, north
+box = [28.67, 47.1, 29.27, 47.5]
+countries = ["MD"]
+time_zone = "Europe/Chisinau"

@@ -29,7 +29,9 @@ describe('routeFacts', () => {
         expect(facts.climbs).toHaveLength(1);
         expect(facts.climbs[0]).toMatchObject({ from: 0, ascent: 200 });
         expect(facts.climbs[0].to).toBeCloseTo(3.8, 1);
-        expect(facts.climbs[0].top[0]).toBeCloseTo(8.05, 3);
+        expect(facts.days[0].climbs).toEqual(facts.climbs);
+        expect(facts.days[1].climbs).toEqual([]);
+        expect(facts.climbs[0].stretch[1]).toBeCloseTo(.25, 3);
     });
 
     it('gives a climb the grade of its steepest 500 m, which a spike of one height does not raise', async () => {
@@ -45,8 +47,8 @@ describe('routeFacts', () => {
 
         expect(facts.climbs).toHaveLength(1);
         expect(facts.climbs[0].gradient).toBeCloseTo(4.6, 1);
-        expect(facts.climbs[0].steepest).toBeGreaterThan(7.8);
-        expect(facts.climbs[0].steepest).toBeLessThan(10);
+        expect(facts.climbs[0].steepest?.gradient).toBeGreaterThan(7.8);
+        expect(facts.climbs[0].steepest?.gradient).toBeLessThan(10);
     });
 
     it('finds the steepest 500 m at the top of a climb, whose end is rounded to 1 m', async () => {
@@ -58,7 +60,18 @@ describe('routeFacts', () => {
             { ...finish, drawn: [[8.05, 47, 400], [8.09, 47, 520], [8.0965932, 47, 570]] },
         ] };
         const [climb] = routeFacts(trip, await calculateLine(trip, new AbortController().signal, new LegCache())).climbs;
-        expect(climb.steepest).toBeCloseTo(10, 0);
+        expect(climb.steepest?.gradient).toBeCloseTo(10, 0);
+        expect(climb.steepest?.stretch[1]).toBeCloseTo(1, 4);
+        expect(climb.steepest?.stretch[0]).toBeCloseTo(.09 / .0965932, 4);
+    });
+
+    it('does not label the average of a short climb as a 500 m stretch', async () => {
+        const finish = point('finish', 'finish', 8.006, 400, 490);
+        const trip: Trip = { ...emptyTrip('route'), days: 1, points: [
+            point('start', 'start', 8, 400, 400), { ...finish, drawn: [[8, 47, 400], [8.006, 47, 490]] },
+        ] };
+        const [climb] = routeFacts(trip, await calculateLine(trip, new AbortController().signal, new LegCache())).climbs;
+        expect(climb.steepest).toBeUndefined();
     });
 
     it('places the waypoints and the nights on the calculated line, and with no line at the nearest points of the summary line', async () => {

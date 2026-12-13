@@ -1,0 +1,6 @@
+name = "TrailView sw-iberia: Caldeirão"
+kind = "box"
+# west, south, east, north
+box = [-8.22, 37.0, -7.72, 37.42]
+countries = ["PT"]
+time_zone = "Europe/Lisbon"

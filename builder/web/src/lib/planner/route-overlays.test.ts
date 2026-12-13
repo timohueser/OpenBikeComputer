@@ -148,7 +148,7 @@ it('opens route details from the tile catalogue, and access rules of the travel 
     expect(view.layer.hit(event)).toMatchObject({ kind: 'hiking', routes: [route] });
     expect(view.map.querySourceFeatures).toHaveBeenLastCalledWith('route-overlays', { sourceLayer: 'routes', filter: ['in', ['id'], ['literal', [42]]] });
     underPointer = [restriction, trail, symbol];
-    expect(view.layer.hit(event)).toEqual({ coordinate: [8, 48], way: 13, kind: 'access', name: 'Steg', ref: undefined, status: 'closed', conditional: 0,
+    expect(view.layer.hit(event)).toEqual({ coordinate: [8, 48], mode: 'walking', way: 13, kind: 'access', name: 'Steg', ref: undefined, status: 'closed', conditional: 0,
         tags: { foot: 'no' }, riding: [false, false], walking: [true, false], pushing: [true, true], routes: undefined });
     underPointer = [restriction];
     expect(view.layer.hit(event)).toBeNull();

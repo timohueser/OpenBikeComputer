@@ -41,31 +41,47 @@
 </script>
 
 <!-- Esc closes a modal dialog by itself, and each way in which the rider closes the window ends in `onclose`. -->
-<dialog bind:this={dialog} class:large={page} class:wide aria-labelledby={heading} onclose={onClose} onpointerdown={page ? event => pressedOutside = outside(event) : undefined}
+<dialog bind:this={dialog} class="obc-float" class:large={page} class:wide aria-labelledby={heading} onclose={onClose} onpointerdown={page ? event => pressedOutside = outside(event) : undefined}
     onclick={page ? event => { if (pressedOutside && outside(event)) close(); } : undefined}>
     <header>
         <h2 id={heading}>{title}</h2>
         {@render beside?.()}
         <button type="button" class="close" aria-label="Close" onclick={close}><Icon name="close" /></button>
     </header>
-    {@render children(close)}
+    <div class="body">{@render children(close)}</div>
 </dialog>
 
 <style>
     dialog {
         width: min(560px, calc(100vw - 32px));
         max-height: calc(100dvh - 64px);
-        padding: 0 20px 20px;
-        border: 0;
-        border-radius: 14px;
-        background: var(--panel);
-        color: var(--ink);
+        padding: 0;
         font-family: var(--sans);
-        box-shadow: 0 18px 48px rgb(28 27 20 / 0.35);
+    }
+    /* The window rises from the centre, because it belongs to the page, while the page behind it dims. It goes at
+       once: its owner removes it at `close`, and a window held for a leave would not open again within it. */
+    dialog[open] {
+        transition: opacity var(--rise) var(--arrive), transform var(--rise) var(--arrive);
+    }
+    dialog[open]::backdrop {
+        transition: opacity var(--open) var(--arrive);
+    }
+    @starting-style {
+        dialog[open] {
+            opacity: 0;
+            transform: translateY(8px);
+        }
+        dialog[open]::backdrop {
+            opacity: 0;
+        }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        dialog[open], dialog[open]::backdrop {
+            transition: opacity var(--tint) var(--arrive);
+        }
     }
     .large {
         overscroll-behavior: contain;
-        width: min(640px, calc(100vw - 48px));
         max-height: calc(100dvh - 48px);
     }
     .wide {
@@ -78,45 +94,53 @@
             height: 100dvh;
             max-height: none;
             margin: 0;
+            border: 0;
             border-radius: 0;
         }
     }
-    dialog::backdrop { background: rgb(28 27 20 / 0.7); }
-    :global([data-theme="dark"]) dialog::backdrop { background: rgb(0 0 0 / 0.55); }
-    /* The text starts under the title, and the row of buttons ends the window: the same in each window. */
-    dialog > :global(p) { margin: 0; }
+    dialog::backdrop {
+        background: var(--dim);
+    }
+    /* The text starts under the title, and the row of keys ends the window, on the right: the same in each window. */
+    .body {
+        padding: 16px;
+    }
+    .body > :global(p) { margin: 0; }
     dialog :global(.window-buttons) {
         display: flex;
         justify-content: flex-end;
         gap: 8px;
-        margin-top: 20px;
+        margin-top: 16px;
     }
     /* The header stays at the top while the window scrolls. */
     header {
         position: sticky;
         top: 0;
         z-index: 1;
-        background: var(--panel);
         display: flex;
         align-items: center;
         gap: 12px;
-        padding: 16px 0 12px;
+        height: 48px;
+        padding: 0 8px 0 16px;
+        border-bottom: 1px solid var(--line);
+        background: var(--panel);
     }
     h2 {
         margin: 0;
-        font: 600 17px/1.3 var(--sans);
+        font: 700 17px/1.3 var(--sans);
     }
     .close {
         display: grid;
         place-items: center;
-        width: 32px;
-        height: 32px;
+        width: 28px;
+        height: 28px;
         margin-left: auto;
         padding: 0;
         border: 0;
-        border-radius: 6px;
+        border-radius: 4px;
         background: none;
         color: var(--ink-soft);
+        transition: background-color var(--tint) var(--arrive);
     }
-    .close:hover { background: var(--parchment-2); color: var(--ink); }
+    .close:hover { background: var(--tan-1); color: var(--ink); }
 </style>

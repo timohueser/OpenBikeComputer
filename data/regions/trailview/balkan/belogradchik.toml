@@ -1,0 +1,6 @@
+name = "TrailView balkan: Belogradchik"
+kind = "box"
+# west, south, east, north
+box = [22.36, 43.40, 23.00, 43.84]
+countries = ["BG", "RS"]
+time_zone = "Europe/Sofia"

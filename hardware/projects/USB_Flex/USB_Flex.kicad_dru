@@ -1,0 +1,5 @@
+(version 1)
+
+(rule "Contact fingers reach the tip of the tail"
+  (condition "A.memberOfFootprint('J2')")
+  (constraint edge_clearance (min 0mm)))

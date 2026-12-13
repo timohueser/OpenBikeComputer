@@ -1,0 +1,6 @@
+name = "TrailView pontic: Beșalma"
+kind = "box"
+# west, south, east, north
+box = [28.30, 46.00, 28.86, 46.40]
+countries = ["MD", "UA"]
+time_zone = "Europe/Chisinau"

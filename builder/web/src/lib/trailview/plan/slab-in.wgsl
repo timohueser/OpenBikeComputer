@@ -11,7 +11,7 @@ fn slab_pixel(in: PieceOut) -> f32 {
 
 fn slab_across(u: vec2f, word: u32, across: f32, pixel: f32) -> f32 {
     let top = KERB_TOP_M + 2.0 * pixel;
-    if ((word & MAT_BITS) != MAT_SIDEWALK || across >= top) {
+    if ((word & MAT_BITS) != MAT_SIDEWALK || across >= top || (word & STOREY_TOP) != 0u) {
         return across;
     }
     let q = (u - vec2f(params.origin - surface.anchor)) * 16.0;

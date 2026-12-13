@@ -115,6 +115,15 @@ pub(crate) fn status(line: &str) {
     obc_platform::debug_link::dfu_status(line);
 }
 
+/// Format and push one status line, truncating at the stream's own 96-byte cap.
+macro_rules! statusf {
+    ($($arg:tt)*) => {{
+        let mut s: heapless::String<96> = heapless::String::new();
+        let _ = write!(s, $($arg)*);
+        status(&s);
+    }};
+}
+
 /// Capture the running image's OBCU version for the identity strings, and whether this boot is an
 /// unkept trial. Called once, from `main`, as soon as the settings store exists and long before the
 /// BLE and USB planes are spawned. A record names the running image only when its bounded length
@@ -374,6 +383,10 @@ fn check_package(store: &Flat, package: PackageRef) -> Result<(), ScanError> {
     })
 }
 
+/// Image bytes per rollback reserve request. A request is one synchronous card write in the storage
+/// task, so the watchdog is fed between pieces and no other task waits longer than one piece.
+const RESERVE_PIECE_BYTES: usize = 64 * 1024;
+
 /// Write the running image into a fresh rollback reserve and resolve the reserve's extents.
 ///
 /// The reserve is one `RESERVED` entry of kind 8: the store owns the extents and never serves their
@@ -390,6 +403,7 @@ fn check_package(store: &Flat, package: PackageRef) -> Result<(), ScanError> {
 async fn write_rollback(
     store: &'static Flat,
     writer: &Writer,
+    wdt: &mut Option<wdt::WatchdogHandle>,
     installed: &ImageHeader,
     image: &'static [u8],
 ) -> Result<Option<StagedRef>, ScanError> {
@@ -401,16 +415,23 @@ async fn write_rollback(
     let header = installed.unsigned();
     let bytes = (HEADER_LEN + image.len()) as u64;
 
-    let Ok(Outcome::Allocated(allocation)) = writer.call(Request::Allocate { bytes }, &ARM_REPLY).await else {
+    let Ok(Outcome::Allocated(mut allocation)) = writer.call(Request::Allocate { bytes }, &ARM_REPLY).await else {
         defmt::warn!("dfu: no room for a {=u64} B rollback reserve — arm aborted", bytes);
         return Err(ScanError::Io);
     };
-    let request = Request::WriteRollback { allocation, header: header.encode(), image };
-    let Ok(Outcome::Wrote(allocation)) = writer.call(request, &ARM_REPLY).await else {
-        let _ = writer.call(Request::Cancel { allocation }, &ARM_REPLY).await;
-        defmt::warn!("dfu: rollback reserve write failed — arm aborted");
-        return Err(ScanError::Io);
-    };
+    let started = embassy_time::Instant::now();
+    let mut encoded = Some(header.encode());
+    for piece in image.chunks(RESERVE_PIECE_BYTES) {
+        let request = Request::WriteRollback { allocation, header: encoded.take(), image: piece };
+        let Ok(Outcome::Wrote(advanced)) = writer.call(request, &ARM_REPLY).await else {
+            let _ = writer.call(Request::Cancel { allocation }, &ARM_REPLY).await;
+            defmt::warn!("dfu: rollback reserve write failed — arm aborted");
+            return Err(ScanError::Io);
+        };
+        allocation = advanced;
+        pet(wdt);
+    }
+    statusf!("rollback reserve: {} B in {} ms", bytes, started.elapsed().as_millis());
 
     let mut batch: heapless::Vec<Mutation, { obc_storage::flat::store::MAX_BATCH }> = heapless::Vec::new();
     let mut listing_failed = false;
@@ -501,15 +522,6 @@ fn commit_arm(
     Ok(ArmReport { generation: ticket.generation, rollback: ticket.rollback, staged_version, staged_len, extent_count })
 }
 
-/// Format and push one status line, truncating at the stream's own 96-byte cap.
-macro_rules! statusf {
-    ($($arg:tt)*) => {{
-        let mut s: heapless::String<96> = heapless::String::new();
-        let _ = write!(s, $($arg)*);
-        status(&s);
-    }};
-}
-
 /// Run a drained install request end to end: status lines per phase, the rollback reserve, the two
 /// RRAM writes, then, on success, a brief beat so the `D`-lines flush to the host, and
 /// the reset into the bootloader.
@@ -561,10 +573,10 @@ pub(crate) async fn run_install(
     }
     let current = settings.read_boot_state();
     let rollback = match rollback_source(&current).and_then(|installed| Some((installed, running_image(&installed)?))) {
-        Some((installed, image)) => match write_rollback(store, writer, &installed, image).await {
+        Some((installed, image)) => match write_rollback(store, writer, wdt, &installed, image).await {
             Ok(rollback) => {
-                // The reserve is the arm's longest card stretch, so feed the dog before the page
-                // writes and the reset tail.
+                // The reserve's listing and seal follow its last piece; feed the dog before the
+                // page writes and the reset tail.
                 pet(wdt);
                 rollback
             }

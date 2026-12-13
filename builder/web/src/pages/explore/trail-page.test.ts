@@ -29,7 +29,7 @@ const freiamt: TrailPart[] = [
 describe('trailRows', () => {
     it('gives a row for each stage in the catalog and for each gap, and none for a stage outside the release', () => {
         expect(rowsOf(viaAlpina)).toEqual([
-            ['Stage 58', '13.3 km · 898 m up · 5h 25m · T1', `#/signed/${CELL}/58`, false],
+            ['Stage 58', '13.3 km · 898 m up · 5:25 h · T1', `#/signed/${CELL}/58`, false],
             ['Stage 69', '6.7 km · Not in the map data', undefined, true],
             ['Stage 74', '10.0 km · 500 m up', `#/signed/${CELL}/74`, false],
         ]);

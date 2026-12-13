@@ -7,13 +7,15 @@ has the keys, the manifest and the times of the images. Run the commands from
 
 ## The list
 
-`home-views.json` is `{date, views}`. A view is `{id, name, region, view, night?}`.
+[`builder/web/src/lib/trailview/home-views.json`](../../../src/lib/trailview/home-views.json) is `{date, views}`.
+A view is `{id, name, region, view, elevation?, night?}`. The compass follows the camera heading.
 
 | Field | Value |
 | --- | --- |
 | `date` | The date of the set. Use the 15th of the middle month of the season. |
 | `id` | Lowercase letters, digits and hyphens: the folder of the images |
 | `view` | The address that Ctrl+C copies in the TrailView page; the list keeps the part from the `?`. Its date and time are not used. |
+| `elevation` | Add `{metres, source}` for a named summit or pass with a published elevation. Use an HTTPS link to the source. Never use the camera altitude. |
 | `night` | `true` adds an image at 23:00. Use it only where lights show. |
 
 ## Steps
@@ -64,6 +66,13 @@ For a new season, change `date`, then do steps 4 to 7.
 function, uploads the covers and the set that names them, and makes a set the live set.
 [specs/route-pictures.md](../../../../../specs/route-pictures.md) has the keys, the files and the
 key of a cover. Run the commands from `builder/web/tests/browser`.
+
+For each camera change, compare the same routes in the same light at row, card and detail sizes.
+Include short loops by a lake, in forest and over a summit (Lungerersee, Brennwald, Pazolastock),
+a flat river path, a valley and a high pass (Emmenuferweg, Talboden Bike, Gottardo Bike), and
+multi-day trips. For the latter, pass joined stages to `coverView` as one line, as the library
+does, for example the three stages of Herzschlaufe Napf or Gletsch–Meiringen–Sarnen–Zug.
+Check the full frame and both ends of each line as well as how the terrain reads at thumbnail size.
 
 ## Steps of the first run
 

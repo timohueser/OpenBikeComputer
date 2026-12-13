@@ -13,16 +13,14 @@ import {
     type SkinEntry,
 } from "./manifest";
 import { fail } from "./parse";
-import { parseArticleIndex, type ArticleIndexDocument, type ArtifactPin } from "./articles";
+import { parseArticleIndex, type ArticleIndexDocument } from "./articles";
 import {
     assertRegionCellsIndexed,
     parseCellIndex,
     parseRegionCells,
     parseTerrainIndex,
-    type CellEntry,
     type CellIndexDocument,
     type RegionCellsDocument,
-    type TerrainCellEntry,
     type TerrainIndexDocument,
 } from "./satellites";
 
@@ -59,8 +57,8 @@ function decode(bytes: Uint8Array, where: string): string {
 export class CatalogClient {
     /** The parsed, self-consistent root. */
     readonly catalog: Catalog;
-    /** Where the root was fetched from; every relative `url` in it resolves
-     *  against this and nothing else. */
+    /** Where the root was fetched from; every pinned object resolves against this
+     *  and nothing else. */
     readonly baseUrl: string;
     /** The host's byte transport, also reused by the cell download plan. */
     readonly fetchImpl: typeof fetch;
@@ -116,8 +114,8 @@ export class CatalogClient {
     /**
      * Build a client from a root body already in hand, for hosts that already fetched the
      * catalog root and must not fetch it again. `url` is where the body actually came
-     * from: every relative satellite `url` resolves against it, so handing a body with the
-     * wrong origin would fetch satellites from the wrong place.
+     * from: every pinned object resolves against it, so handing a body with the wrong
+     * origin would fetch satellites from the wrong place.
      */
     static fromBody(body: string, url: string, opts: CatalogClientOptions = {}): CatalogClient {
         let base: string;
@@ -129,9 +127,9 @@ export class CatalogClient {
         return new CatalogClient(parseRoot(body), base, opts);
     }
 
-    /** Absolute URL of a `url` field in the root or a satellite. */
-    resolve(url: string): string {
-        return new URL(url, this.baseUrl).toString();
+    /** Absolute URL of the object a pin names: `../objects/<sha256>` from the root (OBCC §9). */
+    object(sha256: string): string {
+        return new URL(`../objects/${sha256}`, this.baseUrl).toString();
     }
 
     /** A skin's canonical PNG, admitted only after its root pin matches. */
@@ -141,8 +139,7 @@ export class CatalogClient {
         if (!skin.preview) return Promise.resolve(null);
         const cached = this.previews.get(skinId);
         if (cached) return cached;
-        const url = this.resolve(skin.preview.url);
-        const inflight = fetchVerified(url, skin.preview, this.downloadOptions()).catch((e: unknown) => {
+        const inflight = fetchVerified(this.object(skin.preview.sha256), skin.preview, this.downloadOptions()).catch((e: unknown) => {
             this.previews.delete(skinId);
             throw e;
         });
@@ -185,11 +182,9 @@ export class CatalogClient {
         const block = this.catalog.terrain;
         if (!block) return Promise.resolve(null);
         const inflight = (async () => {
-            const bytes = await fetchVerified(this.resolve(block.cell_index.url), block.cell_index, this.downloadOptions());
-            const doc = parseTerrainIndex(decode(bytes, "terrain index"), this.catalog, block);
-            // Resolved once, here, exactly as a band cell's url is.
-            const cells = doc.cells.map((c): TerrainCellEntry => ({ ...c, url: this.resolve(c.url) }));
-            return { ...doc, cells, byId: new Map(cells.map((c) => [c.id, c])) };
+            const pin = block.cell_index;
+            const bytes = await fetchVerified(this.object(pin.sha256), pin, this.downloadOptions());
+            return parseTerrainIndex(decode(bytes, "terrain index"), this.catalog, block);
         })().catch((e: unknown) => {
             this.terrainIndex = null;
             throw e;
@@ -204,11 +199,8 @@ export class CatalogClient {
         const pin = this.catalog.articles;
         if (!pin) return Promise.resolve(null);
         const inflight = (async () => {
-            const bytes = await fetchVerified(this.resolve(pin.url), pin, this.downloadOptions());
-            const doc = parseArticleIndex(decode(bytes, "article index"), this.catalog);
-            const resolve = (pin: ArtifactPin | null) => pin && ({ ...pin, url: this.resolve(pin.url) });
-            const cells = doc.cells.map((cell) => ({ ...cell, landmarks: resolve(cell.landmarks), peaks: resolve(cell.peaks) }));
-            return { cells, byId: new Map(cells.map((cell) => [cell.id, cell])) };
+            const bytes = await fetchVerified(this.object(pin.sha256), pin, this.downloadOptions());
+            return parseArticleIndex(decode(bytes, "article index"), this.catalog);
         })().catch((e: unknown) => {
             this.articleIndex = null;
             throw e;
@@ -239,20 +231,15 @@ export class CatalogClient {
     }
 
     private async loadCellIndex(ref: CellIndexRef): Promise<CellIndexDocument> {
-        const url = this.resolve(ref.url);
-        const bytes = await fetchVerified(url, ref, this.downloadOptions());
+        const bytes = await fetchVerified(this.object(ref.sha256), ref, this.downloadOptions());
         const doc = parseCellIndex(decode(bytes, `cell index (${ref.band})`), this.catalog, ref);
-        // A cell's own `url` is resolved once, here, so nothing downstream holds
-        // a reference that means different things depending on where it is read.
-        const cells = doc.cells.map((c): CellEntry => ({ ...c, url: this.resolve(c.url) }));
-        const resolved = { ...doc, cells, byId: new Map(cells.map((c) => [c.id, c])) };
-        this.loaded.set(ref.band, resolved);
-        return resolved;
+        this.loaded.set(ref.band, doc);
+        return doc;
     }
 
     private async loadRegionCells(entry: RegionEntry): Promise<RegionCellsDocument> {
-        const url = this.resolve(entry.cells_url);
-        const bytes = await fetchVerified(url, { bytes: entry.cells_bytes, sha256: entry.cells_sha256 }, this.downloadOptions());
+        const pin = { bytes: entry.cells_bytes, sha256: entry.cells_sha256 };
+        const bytes = await fetchVerified(this.object(pin.sha256), pin, this.downloadOptions());
         const doc = parseRegionCells(decode(bytes, `region cells (${entry.id})`), this.catalog, entry);
         assertRegionCellsIndexed(doc, this.loaded);
         return doc;

@@ -34,6 +34,14 @@ describe('rulesOf', () => {
         expect(insubric.look.roadLine).toBe('#d6d4cc');
     });
 
+    it('resolves an id that no region holds as world', () => {
+        const rules = rulesOf({
+            format: 3, materials, ids: [['alps', '*'], null, ['world', '*']],
+            regions: { alps: { extends: 'world', leaf: 'needleleaved', look }, world: { leaf: 'mixed', look } },
+        });
+        expect(rules.regions.map(region => region.id)).toEqual(['alps', 'world', 'world']);
+    });
+
     it('takes a zebra by the place of the region id, a subdivision by its country', () => {
         const rules = rulesOf({
             format: 3, materials, ids: [['world', '*'], ['world', 'ch'], ['world', 'ch-ti']],

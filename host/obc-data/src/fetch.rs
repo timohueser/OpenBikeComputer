@@ -7,7 +7,6 @@ pub mod http;
 pub mod osm;
 mod pace;
 mod tools;
-pub mod upstream;
 
 pub use tools::basemap_jar;
 
@@ -176,9 +175,7 @@ fn newest_stored(store: &Store, source: &str, params: &[(String, String)]) -> Re
             found.extend(recorded(store, source, &request.version, params)?);
         }
     }
-    found.retain(|snapshot| {
-        !snapshot.files.is_empty() && snapshot.files.iter().all(|f| store.object(&f.sha256).is_file())
-    });
+    found.retain(|snapshot| !snapshot.files.is_empty() && snapshot.files.iter().all(|f| store.has(&f.sha256)));
     Ok(found.into_iter().max_by_key(|snapshot| snapshot.files.iter().map(|file| file.retrieved.clone()).max()))
 }
 
@@ -194,7 +191,7 @@ fn recorded(
     let Some(mut snapshot) = store.snapshot(source, version)? else { return Ok(None) };
     let files = names.iter().map(|name| snapshot.files.iter().find(|file| &file.name == name).cloned());
     match files.collect::<Option<Vec<_>>>() {
-        Some(files) if !files.is_empty() && files.iter().all(|f| store.object(&f.sha256).is_file()) => {
+        Some(files) if !files.is_empty() && files.iter().all(|f| store.has(&f.sha256)) => {
             snapshot.files = files;
             Ok(Some(snapshot))
         }
@@ -263,17 +260,15 @@ fn files(root: &Path, store: &Store, http: &Http, request: &Request) -> Result<S
     // The day of the newest file names a date version, so a file already in the store needs no download.
     let version = match &request.version {
         None if source.version == VersionScheme::Date => {
-            // One retry, as a HEAD is cheap and a failure stops the whole fetch.
             let days: Result<Vec<_>, _> = urls
                 .iter()
                 .map(|url| match archive.and_then(|archive| archive.find(url)).and_then(|held| held.day) {
                     Some(day) => Ok(Some(day)),
                     None => {
-                        let head = |url| http.head(url);
-                        let head = head(url).or_else(|e| if http::not_found(&e) { Err(e) } else { head(url) })?;
+                        let head = http.head_again(url)?;
                         if head.bare() && source.keep == Keep::Archive {
                             return Err(format!(
-                                "source `{}`: upstream gives no day of {}, so only the archive gives it: run `obc data archive get {}`, then fetch it without --refresh",
+                                "source `{}`: upstream gives no day of {}, so only the archive gives it: run `obc data archive get {}`, then fetch it with `obc data fetch`, which reads the archive",
                                 source.id,
                                 http::shown(url),
                                 dataset_of(root, &source.id)
@@ -321,7 +316,7 @@ fn get(
         Some(version) => store.snapshot(&source.id, version)?.and_then(|snapshot| snapshot.file(url).cloned()),
         None => None,
     };
-    if let Some(file) = known.as_ref().filter(|file| store.object(&file.sha256).is_file()) {
+    if let Some(file) = known.as_ref().filter(|file| store.has(&file.sha256)) {
         return Ok(file.clone());
     }
     if pinned_only && known.is_none() {
@@ -527,12 +522,12 @@ pub(crate) mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
     }
 
-    use crate::fetch::upstream::Upstream;
-    use crate::sources::{parse_sources, Refresh};
+    use crate::sources::parse_sources;
     use crate::store::tests::Scratch;
     use crate::store::{hash_file, sha256_hex};
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
+    use std::os::unix::fs::MetadataExt;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
@@ -599,7 +594,7 @@ pub(crate) mod tests {
     pub(crate) fn source(url: &str, version: &str) -> Source {
         let text = format!(
             "[[source]]\nid = \"land\"\nkind = \"data\"\nfetch = {{ kind = \"http\", url = \"https://example.org/x\" }}\n\
-             version = \"{version}\"\nrefresh = \"manual\"\nkeep = \"store\"\nredistribute = true\n"
+             version = \"{version}\"\nkeep = \"store\"\nredistribute = true\n"
         );
         let mut source = parse_sources(&text).unwrap().remove(0);
         source.fetch.url = Some(url.to_string());
@@ -710,13 +705,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_refused_head_is_asked_again() {
-        let (url, log) = serve(|index, _| match index {
-            0 => Reply { status: 429, ..not_found() },
-            _ => whole(b""),
-        });
-        assert_eq!(quick().head(&url).unwrap().etag.as_deref(), Some("\"v1\""));
-        assert_eq!(log.lock().unwrap().len(), 2);
+    fn a_refusal_is_never_asked_again() {
+        let (url, log) = serve(|_, _| Reply { status: 429, ..not_found() });
+        let error = quick().head(&url).unwrap_err();
+        assert!(http::refused(&error) && error.contains("127.0.0.1"), "it names the host: {error}");
+        let scratch = Scratch::new("refused");
+        let error = quick().download_to(&scratch.0.join("file.bin"), &url, &Expect::default()).unwrap_err();
+        assert!(http::refused(&error), "{error}");
+        assert_eq!(log.lock().unwrap().len(), 2, "one HEAD, one GET");
     }
 
     #[test]
@@ -726,7 +722,7 @@ pub(crate) mod tests {
         let client = quick();
         assert!(client.text(&url, "text/plain").unwrap_err().ends_with("HTTP 503"));
         let error = client.text(&url, "text/plain").unwrap_err();
-        assert!(http::outage(&error) && error.contains("asked to wait"), "{error}");
+        assert!(error.contains("asked to wait"), "{error}");
         assert_eq!(log.lock().unwrap().len(), 1);
     }
 
@@ -866,75 +862,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_upstream_check_is_kept_for_an_hour() {
-        let (url, log) = serve(|_, _| whole(b""));
-        let scratch = Scratch::new("upstream");
-        let store = Store::at(&scratch.0);
-        let land = source(&url, "date");
-        let newest = Upstream::Newest("2026-10-05".into());
-        assert_eq!(upstream::newest(&store, &quick(), &land, upstream::CACHE), newest);
-        assert_eq!(upstream::newest(&store, &quick(), &land, upstream::CACHE), newest);
-        assert_eq!(log.lock().unwrap().len(), 1);
-        assert_eq!(upstream::newest(&store, &quick(), &land, 0), newest);
-        assert_eq!(log.lock().unwrap().len(), 2, "an older answer than asked for is checked again");
-    }
-
-    #[test]
-    fn request_checks_normalize_params_and_keep_success_history_after_failure() {
-        let (url, log) = serve(|index, headers| {
-            if index >= 2 {
-                return not_found();
-            }
-            let mut reply = whole(b"");
-            let day = if header(headers, ":path").unwrap().contains("/a/") {
-                "Mon, 05 Oct 2026 03:43:59 GMT"
-            } else {
-                "Sun, 04 Oct 2026 03:43:59 GMT"
-            };
-            reply.headers = vec![("Last-Modified", day.into())];
-            reply
-        });
-        let scratch = Scratch::new("upstream-requests");
-        let store = Store::at(&scratch.0);
-        let mut land = source(&url.replace("data/file.bin", "{area}/{file}"), "date");
-        let a = vec![("file".into(), "outline".into()), ("area".into(), "a".into())];
-        let b = vec![("area".into(), "b".into()), ("file".into(), "outline".into())];
-        let first = upstream::observe(&store, &quick(), &land, &a, upstream::CACHE, 100);
-        assert_eq!(first.result, Upstream::Newest("2026-10-05".into()));
-        assert_eq!(
-            upstream::observe(&store, &quick(), &land, &b, upstream::CACHE, 100).result,
-            Upstream::Newest("2026-10-04".into())
-        );
-        let reversed = a.iter().rev().cloned().collect::<Vec<_>>();
-        land.refresh = Refresh::Days(7);
-        assert_eq!(
-            upstream::observe(&store, &quick(), &land, &reversed, upstream::CACHE, 3699),
-            first,
-            "normalized requests share a check; policy edits do not change acquisition"
-        );
-        assert_eq!(log.lock().unwrap().len(), 2);
-        let failed = upstream::observe(&store, &quick(), &land, &a, upstream::CACHE, 3700);
-        assert!(matches!(failed.result, Upstream::Failed(_)));
-        assert_eq!(failed.checked_at, Some(3700));
-        assert_eq!(failed.last_success, first.last_success);
-        assert_eq!(upstream::observe(&store, &quick(), &land, &a, upstream::CACHE, 3701), failed);
-        let count = log.lock().unwrap().len();
-        land.fetch.url = Some(url.replace("data/file.bin", "changed/{area}/{file}"));
-        let changed = upstream::observe(&store, &quick(), &land, &a, upstream::CACHE, 3701);
-        assert!(matches!(changed.result, Upstream::Failed(_)));
-        assert_eq!(changed.last_success, None, "a changed acquisition descriptor invalidates old evidence");
-        assert!(log.lock().unwrap().len() > count);
-        let count = log.lock().unwrap().len();
-        land.fetch.kind = FetchKind::Glo30;
-        let changed_kind = upstream::observe(&store, &quick(), &land, &a, upstream::CACHE, 3702);
-        assert_eq!(changed_kind.checked_at, Some(3702));
-        assert!(log.lock().unwrap().len() > count, "fetch kind changes invalidate the same rendered probe");
-        land.fetch.kind = FetchKind::Capture;
-        let capture = upstream::observe(&store, &quick(), &land, &a, 0, 4000);
-        assert_eq!((capture.result, capture.checked_at, capture.last_success), (Upstream::Capture, None, None));
-    }
-
-    #[test]
     fn a_newest_only_url_refuses_an_older_date_version() {
         let (url, log) = serve(|_, _| whole(b"polygons"));
         let scratch = Scratch::new("older");
@@ -1024,21 +951,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_latest_redirect_names_the_newest_day() {
-        let (url, log) = serve(|_, _| Reply {
-            status: 302,
-            headers: vec![("Location", "/pbf/planet-260928.osm.pbf".into())],
-            body: vec![],
-            length: 0,
-        });
-        let scratch = Scratch::new("latest");
-        let store = Store::at(&scratch.0);
-        let planet = source(&url.replace("data/file.bin", "pbf/planet-{yymmdd}.osm.pbf"), "date");
-        assert_eq!(upstream::newest(&store, &quick(), &planet, 0), Upstream::Newest("2026-09-28".into()));
-        assert_eq!(header(&log.lock().unwrap()[0], ":path"), Some("/pbf/planet-latest.osm.pbf"));
-    }
-
-    #[test]
     fn a_geofabrik_extract_is_the_file_of_the_day_of_its_data() {
         let (url, log) = serve(|_, headers| match header(headers, ":path").unwrap_or_default() {
             "/europe/monaco/updates/state.txt" => whole(b"sequenceNumber=4928\ntimestamp=2026-10-03T20\\:20\\:50Z\n"),
@@ -1118,8 +1030,6 @@ pub(crate) mod tests {
         let (url, _) = serve(|_, _| Reply { status: 500, headers: vec![], body: vec![], length: 0 });
         let error = quick().head(&url).unwrap_err();
         assert!(!http::unreachable(&error) && !http::not_found(&error), "{error}");
-        assert!(http::outage(&error), "a server error is an outage: {error}");
-        assert!(!http::outage("GET https://h/x: HTTP 403") && !http::outage("partial/x: No space left on device"));
     }
 
     /// The dated file of the newest day can come after its `state.txt`. Offline, the newest stored
@@ -1150,7 +1060,7 @@ pub(crate) mod tests {
     fn a_conflict_in_one_record_of_a_capture_writes_none() {
         let scratch = Scratch::new("capture-conflict");
         let store = Store::at(&scratch.0);
-        let land = Source { refresh: Refresh::Days(90), ..located(FetchKind::Capture, "https://example.org/land") };
+        let land = located(FetchKind::Capture, "https://example.org/land");
         let mut sea = land.clone();
         (sea.id, sea.fetch.url) = ("sea".into(), Some("https://example.org/sea".into()));
         let version = date::format(date::today());
@@ -1191,7 +1101,7 @@ pub(crate) mod tests {
     fn a_capture_is_split_into_records_and_another_day_comes_only_from_the_store() {
         let scratch = Scratch::new("capture");
         let store = Store::at(&scratch.0);
-        let land = Source { refresh: Refresh::Days(90), ..located(FetchKind::Capture, "https://example.org/land") };
+        let land = located(FetchKind::Capture, "https://example.org/land");
         let mut sea = land.clone();
         (sea.id, sea.fetch.url) = ("sea".into(), Some("https://example.org/sea".into()));
         let sources = [&land, &sea];
@@ -1255,7 +1165,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_ground_capture_refuses_a_digest_that_its_entry_lacks_and_an_archived_map_that_the_archive_lacks() {
+    fn a_ground_capture_refuses_a_digest_that_its_entries_lack_and_an_archived_map_that_the_archive_lacks() {
         let scratch = Scratch::new("ground-digest");
         let store = Store::at(scratch.0.join("store"));
         let root = scratch.0.join("repository");
@@ -1263,26 +1173,28 @@ pub(crate) mod tests {
         map.id = "map".into();
         let entry = r#"{"source": "map", "protocol": "archive-features", "layer": "a", "field": "F"}"#;
         std::fs::create_dir_all(root.join("data/trailview")).unwrap();
-        let ground = format!(r#"{{"material": {{"sources": [{entry}]}}, "lithology": {{"sources": []}}}}"#);
+        let rock = r#"{"source": "map", "protocol": "archive-features", "layer": "a", "field": "F", "legend": {"match": "code", "classes": [["1", "sand"]]}}"#;
+        let ground = format!(r#"{{"material": {{"sources": [{entry}]}}, "lithology": {{"sources": [{rock}]}}}}"#);
         std::fs::write(root.join("data/trailview/ground.json"), ground).unwrap();
         let request = |digest: &str| {
             let params = vec![("bbox".into(), "7,46,8,47".into()), ("ground".into(), digest.into())];
             Request { refresh: false, source: &map, version: None, params }
         };
         let err = capture::run(&root, &store, None, &request("000000000000")).unwrap_err();
-        assert!(err.contains("is not the digest of its entry"), "{err}");
-        let digest = crate::ground::Ground::load(&root).unwrap().entry("map").unwrap().capture_digest();
+        assert!(err.contains("is the digest of no entry"), "{err}");
         let archive = Archive::new(vec![scratch.0.join("archive")]);
-        for archive in [None, Some(&archive)] {
-            let err = capture::run(&root, &store, archive, &request(&digest)).unwrap_err();
-            assert!(err.contains("reads https://example.org/map.zip from the archive"), "{err}");
+        for entry in crate::ground::Ground::load(&root).unwrap().entries() {
+            for archive in [None, Some(&archive)] {
+                let err = capture::run(&root, &store, archive, &request(&entry.capture_digest())).unwrap_err();
+                assert!(err.contains("reads https://example.org/map.zip from the archive"), "{err}");
+            }
         }
     }
 
     #[cfg(unix)]
     #[test]
-    fn a_manual_capture_resumes_a_failed_run_and_joins_only_a_started_version() {
-        let scratch = Scratch::new("manual-capture");
+    fn a_capture_resumes_a_failed_run_and_joins_only_a_started_version() {
+        let scratch = Scratch::new("capture-resume");
         let store = Store::at(&scratch.0);
         let model = located(FetchKind::Dtm, "https://example.org/model");
         let run = |query: &str, version: Option<&str>, script: &'static str| {
@@ -1380,20 +1292,23 @@ pub(crate) mod tests {
         std::fs::hard_link(root.join(&path), &part).unwrap();
         let before = log.lock().unwrap().len();
         let snapshot = fetch(&tooling_root(), &store, &http(), &request(&land)).unwrap();
-        assert_eq!(std::fs::read(root.join(&path)).unwrap(), b"land", "the copy leaves the archive file whole");
+        assert_eq!(std::fs::read(root.join(&path)).unwrap(), b"land", "the link leaves the archive file whole");
         assert_eq!(log.lock().unwrap().len(), before, "upstream is not asked, and a bad manifest only warns");
         assert_eq!(snapshot.version, "2026-10-05", "the day of the archived file");
         let file = &snapshot.files[0];
         assert_eq!((file.url.as_str(), file.archive.as_deref()), (url.as_str(), Some(path.as_str())));
-        assert_eq!(std::fs::read(store.object(&file.sha256)).unwrap(), b"land");
-        assert!(!std::fs::metadata(root.join(&path)).unwrap().permissions().readonly(), "a copy, not a link");
+        let object = std::fs::metadata(store.object(&file.sha256)).unwrap();
+        let archived = std::fs::metadata(root.join(&path)).unwrap();
+        assert_eq!(object.ino(), archived.ino(), "a hard link, no second copy");
+        assert!(archived.permissions().readonly(), "the read-only object keeps the archive file whole");
 
-        std::fs::write(root.join(&path), b"lane").unwrap();
+        // An archive file is replaced by a rename, and the store keeps the bytes that it linked.
+        crate::store::write_atomic(&root.join(&path), b"lane").unwrap();
         let err = fetch(&tooling_root(), &Store::at(scratch.0.join("other")), &http(), &request(&land)).unwrap_err();
         assert!(archive::mismatch(&err), "{err}");
         let stored = Request { version: Some("2026-10-05".into()), ..request(&land) };
         fetch(&tooling_root(), &store, &http(), &stored).expect("the store serves before the archive");
-        std::fs::write(root.join(&path), b"longer").unwrap();
+        crate::store::write_atomic(&root.join(&path), b"longer").unwrap();
         let err = fetch(&tooling_root(), &Store::at(scratch.0.join("third")), &http(), &request(&land)).unwrap_err();
         assert!(err.ends_with("HTTP 404"), "a file of another size only warns: {err}");
     }
@@ -1419,7 +1334,7 @@ pub(crate) mod tests {
     }
 
     /// A server that does not answer `HEAD` gives a bare head. Of a `keep = "archive"` source, such a
-    /// file comes only from the archive, with the day of its manifest: also not with `--refresh`.
+    /// file comes only from the archive, with the day of its manifest: also not for `source refresh`.
     #[test]
     fn a_file_without_a_day_upstream_comes_only_from_the_archive() {
         let scratch = Scratch::new("archive-bare");

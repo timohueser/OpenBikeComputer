@@ -20,7 +20,7 @@
     import type { RoutePlace } from '../lib/planner/place-index';
     import { catalog } from '../lib/planner/route-catalog';
     import { routeColor } from '../lib/planner/route-colors';
-    import { routeFacts, routePins } from '../lib/planner/route-facts';
+    import { routeFacts, routePins, selectedClimb } from '../lib/planner/route-facts';
     import { LegCache } from '../lib/planner/route-legs';
     import { routeWebsite } from '../lib/planner/route-overlays';
     import { calculateLine, type RoutingLine } from '../lib/planner/routing';
@@ -179,7 +179,7 @@
 </script>
 
 <div class="signed" style:--route={colour}>
-    <Detail {message} {name} back={{ label: '‹ Explore', href: ROUTES.explore, onclick: record ? event => toExplore(event) : undefined }}>
+    <Detail {message} {name} back={{ label: 'Explore', href: ROUTES.explore, onclick: record ? event => toExplore(event) : undefined }}>
         {#snippet action()}
             {#if gone && address}
                 <a class="action" href={ROUTES.explore} onclick={event => { event.preventDefault(); router.go(ROUTES.explore, { explore: { view: address.box } }); }}>Show this area on Explore</a>
@@ -194,20 +194,20 @@
             {/if}
         {/snippet}
         {#snippet buttons()}
-            <button type="button" class="button primary" onclick={plan}>Plan this route</button>
-            {#if website}<a class="button" href={website} target="_blank" rel="noopener noreferrer">Official page ↗</a>{/if}
+            <button type="button" class="obc-key obc-amber" onclick={plan}>Plan this route</button>
+            {#if website}<a class="obc-key" href={website} target="_blank" rel="noopener noreferrer">Official page ↗</a>{/if}
             <Menu label="Export" items={exports} />
         {/snippet}
         {#snippet left()}
             {#if trip && summary}
-                <Facts {summary} {trip} {line} {facts} {error} changed={false} {part} {lead} more={about} {foot}
+                <Facts {summary} {day} {trip} {line} {facts} {error} changed={false} {part} {lead} more={about} {foot}
                     onpart={next => part = next} bind:hover />
             {/if}
         {/snippet}
         {#snippet picture()}
             {#if laid && summary && item && colour}
                 <Picture {summary} {pins} signed={{ cover: cover && { ...cover, summary: item.summary }, colour, credits: record?.credit ? [record.credit] : [] }}
-                    mark={share} onpoint={next => share = next ?? undefined} part={focus} lit={hover ?? focus} {routePlaces} bind:litPlaces bind:openPlaceId />
+                    mark={share} onpoint={next => share = next ?? undefined} part={focus} lit={hover ?? focus} peak={selectedClimb(facts, part)?.steepest?.stretch} {routePlaces} bind:litPlaces bind:openPlaceId />
             {:else}
                 <div class="waiting"></div>
             {/if}

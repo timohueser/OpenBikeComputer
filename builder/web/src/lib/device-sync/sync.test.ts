@@ -329,7 +329,7 @@ describe('syncDevice', () => {
         for (let i = 0; i < 60; i++) rig.device.seed({ kind: ObjectKind.Route, displayName: 'Phone', bytes: new Uint8Array(64) });
         const alps = longTrip(10);
         await send(alps);
-        expect((await sync()).problem).toBe('“Alps” waits: the bike computer has room for 4 more routes, it needs 10. Remove ridden or unused routes on the bike computer.');
+        expect((await sync()).problem).toBe('“Alps” waits: the device has room for 4 more routes, it needs 10. Remove routes that you no longer need on the device.');
         expect([routes().length, trips().length, await library.state('waiting'), await library.state('sent')]).toEqual([60, 0, [alps.id], undefined]);
         await rig.close();
     });
@@ -563,7 +563,7 @@ describe('syncDevice', () => {
         };
 
         // Part 1 needs 32 routes and a trip, and the menu has room for 34 routes: it goes. Part 2 needs 8 routes.
-        expect((await step(alps)).problem).toBe('Part 2 of “Alps” waits: the bike computer has room for 2 more routes, it needs 8. Remove ridden or unused routes on the bike computer.');
+        expect((await step(alps)).problem).toBe('Part 2 of “Alps” waits: the device has room for 2 more routes, it needs 8. Remove routes that you no longer need on the device.');
         expect([routes().length, trips().map(trip => trip.displayName), await library.state('waiting')]).toEqual([62, ['Alps', 'Alps 1/2'], [alps.id]]);
 
         // The rider rides days 1 to 20 and deletes them on the device.

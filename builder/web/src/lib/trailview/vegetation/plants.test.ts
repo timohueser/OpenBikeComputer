@@ -69,17 +69,17 @@ describe('the plant models', () => {
         const instances = { produce: () => {}, add: (...added: ModelSpec[]) => specs.push(...added) - added.length, replace: (m: number, spec: ModelSpec) => (specs[m] = spec) };
         const rules = { vocabulary, regions: [{ ground: [{ id: 'grass', model: 'grass' }], trees: [] }], styles: [] } as unknown as Rules;
         const models = { plants: { grass: { ground: PLANTS.grass.ground, seasons: { summer: 'grass/summer', winter: 'grass/winter' } } }, trees: {} };
-        const plants = new Plants(rules, {} as TreeModels, instances as unknown as Instances, { models, load } as unknown as ModelFiles);
-        const reach = { reach: new Set([0]), near: new Set([0]) }, shape = (k: number) => ({ tiers: [{ vertices: new Uint8Array(16 * k), index: new Uint32Array(3) }], shape: {} }) as unknown as Packed;
-        plants.update([8.4, 46.8], '2026-07-01', 0, reach);
+        const plants = new Plants(rules, {} as TreeModels, instances as unknown as Instances, { models, load, release: () => {} } as unknown as ModelFiles);
+        const lawns = new Uint32Array(512), reach = { reach: new Set([0]), near: new Set([0]) }, shape = (k: number) => ({ tiers: [{ vertices: new Uint8Array(16 * k), index: new Uint16Array(3) }], shape: {} }) as unknown as Packed;
+        plants.update([8.4, 46.8], '2026-07-01', 0, reach, lawns);
         expect(files.map(({ url }) => url)).toEqual(['grass/summer', 'grass/summer', 'grass/summer']);
         // A file of a season that passed while it loaded changes nothing.
-        plants.update([8.4, 46.8], '2026-01-20', 0, reach);
+        plants.update([8.4, 46.8], '2026-01-20', 0, reach, lawns);
         await Promise.all(files.slice(0, 3).map(file => file.answer([shape(1), shape(2), shape(3)])));
         expect(specs.every(spec => !spec.tiers.length)).toBe(true);
         await Promise.all(files.slice(3).map(file => file.answer(undefined)));
         expect([plants.idle, plants.nearIdle]).toEqual([true, true]);
-        plants.update([8.4, 46.8], '2026-07-01', 0, reach);
+        plants.update([8.4, 46.8], '2026-07-01', 0, reach, lawns);
         expect(files.length).toBe(9);
     });
 
@@ -90,13 +90,13 @@ describe('the plant models', () => {
         const instances = { produce: () => {}, add: (...added: ModelSpec[]) => specs.push(...added) - added.length, replace: (m: number, spec: ModelSpec) => (specs[m] = spec) };
         const rules = { vocabulary, regions: [{ ground: [{ id: 'grass', model: 'grass' }], trees: [] }], styles: [] } as unknown as Rules;
         const models = { plants: { grass: { ground: PLANTS.grass.ground, seasons: { summer: 'grass/summer', winter: 'grass/winter' } } }, trees: {} };
-        const plants = new Plants(rules, {} as TreeModels, instances as unknown as Instances, { models, load } as unknown as ModelFiles);
-        const reach = { reach: new Set([0]), near: new Set([0]) }, shape = { tiers: [{ vertices: new Uint8Array(16), index: new Uint32Array(3) }], shape: {} } as unknown as Packed;
-        plants.update([8.4, 46.8], '2026-07-01', 0, reach);
+        const plants = new Plants(rules, {} as TreeModels, instances as unknown as Instances, { models, load, release: () => {} } as unknown as ModelFiles);
+        const lawns = new Uint32Array(512), reach = { reach: new Set([0]), near: new Set([0]) }, shape = { tiers: [{ vertices: new Uint8Array(16), index: new Uint16Array(3) }], shape: {} } as unknown as Packed;
+        plants.update([8.4, 46.8], '2026-07-01', 0, reach, lawns);
         answers.splice(0).forEach(answer => answer([shape, shape, shape]));
         await new Promise(resolve => setTimeout(resolve));
         expect(specs.every(spec => spec.tiers.length === 1)).toBe(true);
-        plants.update([8.4, 46.8], '2026-01-20', 0, reach);
+        plants.update([8.4, 46.8], '2026-01-20', 0, reach, lawns);
         answers.splice(0).forEach(answer => answer(undefined));
         await new Promise(resolve => setTimeout(resolve));
         expect([specs.every(spec => !spec.tiers.length), plants.nearIdle]).toEqual([true, true]);

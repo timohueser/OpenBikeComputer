@@ -31,8 +31,8 @@
     {#if content.photo}
         {#if content.photo.online_url && !wanted}
             <div class="subs">
-                <button type="button" class="sub" onclick={() => asked = content.photo?.source_url}>Show photo</button>
-                <button type="button" class="sub" onclick={() => updateSettings({ photos: 'always' })}>Always show photos</button>
+                <button type="button" class="sub obc-key obc-small obc-quiet" onclick={() => asked = content.photo?.source_url}>Show photo</button>
+                <button type="button" class="sub obc-key obc-small obc-quiet" onclick={() => updateSettings({ photos: 'always' })}>Always show photos</button>
             </div>
             <p class="credit">The photo comes from Wikimedia Commons in the USA, which receives your IP address.
                 <a href={LINKS.privacy} target="_blank" rel="noopener">Privacy notice</a></p>
@@ -57,5 +57,5 @@
     img { display: block; width: 100%; max-height: 240px; object-fit: contain; }
     .credit { font-size: 11px; line-height: 1.5; color: var(--ink-soft); }
     a { color: inherit; text-underline-offset: 2px; }
-    a:focus-visible { outline: 2px solid var(--ochre); outline-offset: 2px; }
+    a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 </style>

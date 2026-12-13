@@ -12,7 +12,7 @@ const button = (label: string) => document.querySelector<HTMLButtonElement>(`but
 const count = () => document.querySelector('.count span')!;
 
 describe('day count', () => {
-    it('makes a route a trip with a dashed guess, steps it, and makes it a route again at its lowest count', async () => {
+    it('marks an automatic count until the rider steps it and returns to a route at the lowest count', async () => {
         const base = testTrip();
         let trip = $state.raw<Trip>({ ...base, mode: 'route', daysSet: undefined });
         row = mount(DayCount, { target: document.body, props: { get trip() { return trip; }, line: testLine(base),
@@ -24,11 +24,11 @@ describe('day count', () => {
         button('One day more').click(); flushSync();
         expect(trip).toMatchObject({ mode: 'trip', days: 2 });
         expect(count().textContent).toBe('2 days');
-        expect(count().classList.contains('guess')).toBe(true);
+        expect(document.querySelector('.count small')?.textContent).toBe('Auto');
 
         button('One day more').click(); flushSync();
         expect(trip).toMatchObject({ days: 3, daysSet: true });
-        expect(count().classList.contains('guess')).toBe(false);
+        expect(document.querySelector('.count small')).toBeNull();
         button('One day fewer').click(); flushSync();
         button('One day fewer').focus();
         button('One day fewer').click(); flushSync();

@@ -9,7 +9,7 @@ const SCRIPT = new URL('./home-views.mjs', import.meta.url).pathname;
 const CONFIG = JSON.parse(readFileSync(new URL('./fixture/config.json', import.meta.url), 'utf8'));
 // Inside the fixture.
 const ENGELBERG = { id: 'engelberg', name: 'Engelberg', region: 'Central Switzerland', view: '?lat=46.820500&lon=8.403000&heading=160.0&pitch=5.0&eye=1.6&date=2026-08-15&time=15:00&weather=sunny', night: true };
-const TRUBSEE = { id: 'trubsee', name: 'Trübsee', region: 'Central Switzerland', view: '?lat=46.790000&lon=8.390000&heading=0.0&pitch=-10.0&alt=2500.0' };
+const TRUBSEE = { id: 'trubsee', name: 'Trübsee', region: 'Central Switzerland', elevation: { metres: 1764, source: 'https://example.org/truebsee' }, view: '?lat=46.790000&lon=8.390000&heading=0.0&pitch=-10.0&alt=2500.0' };
 const LIST = { date: '2026-07-15', views: [ENGELBERG, TRUBSEE] };
 const CREDITS = { engelberg: ['terrain', 'sky'], trubsee: ['terrain', 'snow', 'sky'] };
 const RELEASE = 'release-1';
@@ -57,8 +57,8 @@ test('a fixed list gives the manifest of the spec, with each credit one time', (
     expect(manifestOf(LIST, CREDITS)).toEqual({
         format: 1, set: '', date: '2026-07-15', width: 2560, height: 1440, credits: ['terrain', 'sky', 'snow'],
         views: [
-            { id: 'engelberg', name: 'Engelberg', region: 'Central Switzerland', lat: 46.8205, lon: 8.403, sunrise: '05:50', sunset: '21:20', night: true },
-            { id: 'trubsee', name: 'Trübsee', region: 'Central Switzerland', lat: 46.79, lon: 8.39, sunrise: '05:50', sunset: '21:20', night: false },
+            { id: 'engelberg', name: 'Engelberg', region: 'Central Switzerland', lat: 46.8205, lon: 8.403, heading: 160, sunrise: '05:50', sunset: '21:20', night: true },
+            { id: 'trubsee', name: 'Trübsee', region: 'Central Switzerland', lat: 46.79, lon: 8.39, heading: 0, elevation: TRUBSEE.elevation, sunrise: '05:50', sunset: '21:20', night: false },
         ],
     });
     expect(times(ENGELBERG, LIST.date).slots).toEqual({ morning: '06:50', noon: '13:32', evening: '20:20', night: '23:00' });

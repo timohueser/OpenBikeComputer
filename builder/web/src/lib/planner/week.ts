@@ -42,7 +42,8 @@ export function dayLook(week: Week | null, lit: number | null, day: number): 'co
 const shaping = new Set<MapPoint['kind']>(['via', 'waypoint', 'pass']);
 
 /** How the map shows a pin outside the week: a night mark as a dot, a shaping point not at all. */
-export function pinLook(week: Week | null, point: MapPoint): 'shown' | 'dot' | 'hidden' {
+export function pinLook(week: Week | null, point: MapPoint, overview = false): 'shown' | 'dot' | 'hidden' {
+    if (overview && (point.kind === 'night' || point.kind === 'dayend' || shaping.has(point.kind))) return 'hidden';
     if (!week) return 'shown';
     if (point.kind === 'night' || point.kind === 'dayend') return week.nights.includes(point.night!) ? 'shown' : 'dot';
     return shaping.has(point.kind) && point.day !== undefined && !inside(week, point.day) ? 'hidden' : 'shown';

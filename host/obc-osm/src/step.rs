@@ -41,8 +41,8 @@ pub fn osm(request: &Request) -> Result<(), String> {
     let extract = one_file(request, &osmium)?;
     let osm = request.output.join("osm");
     std::fs::create_dir(&osm).map_err(|e| format!("{}: {e}", osm.display()))?;
-    // The halves and the Osmium configs go beside the output: they are not part of the layer.
-    crate::split(&osmium, extract, &leaves, &request.output.with_file_name("extract"), &osm)
+    let work = tempfile::tempdir().map_err(|e| format!("a work folder: {e}"))?;
+    crate::split(&osmium, extract, &leaves, &work.path().join("extract"), &osm)
 }
 
 /// The option `polygon` is a GeoJSON polygon or multipolygon. The step reads the one file of its
@@ -53,8 +53,8 @@ pub fn cut(request: &Request) -> Result<(), String> {
     if !polygon["type"].as_str().is_some_and(|kind| kind.ends_with("Polygon")) {
         return Err("option `polygon` is not a GeoJSON polygon".into());
     }
-    // The polygon goes beside the output: it is not part of the layer.
-    let file = request.output.with_file_name("polygon.geojson");
+    let work = tempfile::tempdir().map_err(|e| format!("a work folder: {e}"))?;
+    let file = work.path().join("polygon.geojson");
     let feature = serde_json::json!({"type": "Feature", "properties": {}, "geometry": polygon});
     std::fs::write(&file, feature.to_string()).map_err(|e| format!("{}: {e}", file.display()))?;
     osmium.cut(one_file(request, &osmium)?, &request.output.join("osm.pbf"), &file)

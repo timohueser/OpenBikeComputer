@@ -1,0 +1,6 @@
+name = "TrailView pontic: Bărăgan"
+kind = "box"
+# west, south, east, north
+box = [26.70, 44.56, 27.34, 44.96]
+countries = ["RO"]
+time_zone = "Europe/Bucharest"

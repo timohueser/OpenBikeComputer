@@ -3,6 +3,9 @@
 import os
 import sys
 
+# The workers of the largest `pool` of this process: `step_request.metrics` writes it.
+largest = 0
+
 
 def cores():
     """The cores that this process may use."""
@@ -11,21 +14,21 @@ def cores():
 
 def free_memory():
     """The bytes of memory that this step may take, 0 or more: what is free past a quarter of the machine's memory, as
-    other work shares the machine and its memory grows while the step runs, and no more than `obc data` reserves for
-    the step."""
+    other work shares the machine and its memory grows while the step runs, and no more than `OBC_DATA_MEMORY_BYTES`,
+    what the steps that run beside it do not reserve."""
     try:
         with open("/proc/meminfo") as meminfo:
             sizes = {line.split(":")[0]: int(line.split()[1]) << 10 for line in meminfo}
         free = sizes["MemAvailable"] - sizes["MemTotal"] // 4
     except (OSError, KeyError):
         return None
-    # `obc data` reserves only the largest process of a step.
     return max(0, min(free, int(os.environ.get("OBC_DATA_MEMORY_BYTES", free))))
 
 
 def worker_count(memory=1 << 30):
     """One worker for each core that this process can use, and one at most for each `memory` bytes of `free_memory`.
-    The default is a GB: the steps that use it have not measured their workers."""
+    The default is a GB: the steps that use it have not measured their workers. Their receipts hold `workers` beside
+    `peak_rss_bytes` for that."""
     free = free_memory()
     return cores() if free is None else max(1, min(cores(), free // memory))
 
@@ -41,14 +44,26 @@ def end_with(parent):
         os._exit(1)
 
 
+def lock():
+    """A lock that the workers of a `pool` share."""
+    import multiprocessing
+    import threading
+
+    return multiprocessing.get_context("fork").Lock() if sys.platform == "linux" else threading.Lock()
+
+
 def pool(workers=None, memory=1 << 30):
     """`workers` processes, by default `worker_count(memory)`, that fork from this process and end with it. A fork is
     not safe on macOS: there the pool runs `workers` threads, by default 4."""
     import multiprocessing
     from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
-    if sys.platform == "linux":
-        return ProcessPoolExecutor(workers or worker_count(memory), mp_context=multiprocessing.get_context("fork"),
-                                   initializer=end_with, initargs=(os.getpid(),))
-    return ThreadPoolExecutor(workers or 4)
+    global largest
+    linux = sys.platform == "linux"
+    workers = workers or (worker_count(memory) if linux else 4)
+    largest = max(largest, workers)
+    if linux:
+        return ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork"), initializer=end_with,
+                                   initargs=(os.getpid(),))
+    return ThreadPoolExecutor(workers)
 

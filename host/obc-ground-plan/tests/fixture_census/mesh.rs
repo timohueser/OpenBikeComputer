@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use obc_ground_plan::cell::cell_graph;
 use obc_ground_plan::faces::{records, FacePlan, Rules};
 use obc_ground_plan::frame::CellKey;
 use obc_ground_plan::graph;
@@ -19,14 +20,16 @@ use crate::Census;
 /// steepest beside a deck end: the count must not grow.
 const STEEP_NEAR_END_MAX: usize = 52;
 
-/// The faces and near words of a cell as the device builds it, where they are not the census's records; and their rim.
+/// The same check on the levelled graph, measured on the revision 16 fixture with the viewer's cell_graph.
+const VIEWER_STEEP_MAX: usize = 91;
+
+/// The faces and near words where they differ from the bake graph, and the rim.
 pub struct Found {
     own: Option<(FacePlan, Vec<u32>)>,
     rim: Rim,
 }
 
-/// As the device builds a cell: the ways of the built tunnel ends on the ground up to their openings. Without a
-/// built end, that graph is `graph::build`'s, so the census's records are the device's.
+/// The bake graph with the tunnel ends brought to their openings, before levels and forecourts.
 pub fn cell(key: CellKey, input: &CellInput, built: &records::Built) -> Found {
     let rules = Rules::embedded();
     let ends = openings::built(input);
@@ -41,13 +44,29 @@ pub fn cell(key: CellKey, input: &CellInput, built: &records::Built) -> Found {
 }
 
 pub fn every_fixture_cell_meshes_validly_with_the_records_labels_and_agrees_with_its_neighbours(census: &Census) {
+    check_meshes(census, &BTreeMap::new(), STEEP_NEAR_END_MAX);
+    // Exercise the same graph as the viewer, with the tile's levels and the forecourts of clear openings.
+    let cells: Vec<_> = census.cells.iter().collect();
+    let viewer = crate::fixture::map_items(&cells, |&(&key, cell)| {
+        let rules = Rules::embedded();
+        let graph = cell_graph(key, &cell.input, rules);
+        let (faces, near, _) = records::near(&graph, &cell.input, rules, key, 0, true);
+        let rim = Rim::of(&faces);
+        (key, Found { own: Some((faces, near.words)), rim })
+    });
+    check_meshes(census, &viewer.into_iter().collect(), VIEWER_STEEP_MAX);
+}
+
+fn check_meshes(census: &Census, viewer: &BTreeMap<CellKey, Found>, steep_max: usize) {
     let built: Vec<(CellKey, &FacePlan, &Vec<u32>, _)> = (census.cells.iter())
         .map(|(&key, c)| {
-            let (plan, words) = c.mesh.own.as_ref().map_or((&c.built.faces, &c.built.near.words), |o| (&o.0, &o.1));
+            let mesh = viewer.get(&key).unwrap_or(&c.mesh);
+            let (plan, words) = mesh.own.as_ref().map_or((&c.built.faces, &c.built.near.words), |o| (&o.0, &o.1));
             (key, plan, words, &c.input.terrain)
         })
         .collect();
-    let rims: BTreeMap<CellKey, Rim> = census.cells.iter().map(|(&k, c)| (k, c.mesh.rim.clone())).collect();
+    let rims: BTreeMap<CellKey, Rim> =
+        census.cells.iter().map(|(&k, c)| (k, viewer.get(&k).unwrap_or(&c.mesh).rim.clone())).collect();
     let meshed = crate::fixture::map_items(&built, |&(key, plan, words, _)| {
         let around: Vec<Rim> = (-1..=1i64)
             .flat_map(|dy| {
@@ -104,7 +123,7 @@ pub fn every_fixture_cell_meshes_validly_with_the_records_labels_and_agrees_with
         meshes.len()
     );
     assert!(end_faces > 0, "no end face in the fixture");
-    assert!(steeps <= STEEP_NEAR_END_MAX, "{steeps} steep ground triangles near a deck end line");
+    assert!(steeps <= steep_max, "{steeps} steep ground triangles near a deck end line");
     assert!(faults.is_empty(), "{} faults: {:#?}", faults.len(), &faults[..faults.len().min(20)]);
     assert_eq!(labels.ground_wrong, 0, "{:#?}", labels.first);
 }

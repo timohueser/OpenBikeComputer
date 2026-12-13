@@ -1,0 +1,6 @@
+name = "TrailView nw-iberia: Zezere"
+kind = "box"
+# west, south, east, north
+box = [-7.83, 40.13, -7.33, 40.53]
+countries = ["PT"]
+time_zone = "Europe/Lisbon"

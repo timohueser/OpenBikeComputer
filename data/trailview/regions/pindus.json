@@ -4,5 +4,104 @@
  "extends": "world",
  "leaf": "mixed",
  "pack": "pindus",
+ "look": {
+  "hazeKm": 13,
+  "snap": 0.7,
+  "grade": {
+   "light": [
+    0.01,
+    0.004,
+    -0.008
+   ],
+   "shadow": [
+    0.006,
+    -0.004,
+    0.006
+   ],
+   "saturation": 0.94
+  },
+  "weather": {
+   "sunny": {
+    "zenith": "#2458b8",
+    "horizon": "#a8c0dc",
+    "grey": 0.8
+   }
+  },
+  "ramps": {
+   "grass": {
+    "spring": [
+     "#7e9a52",
+     "#649044",
+     "#548638"
+    ],
+    "summer": [
+     "#b4a674",
+     "#a09466",
+     "#888454"
+    ],
+    "autumn": [
+     "#aa966a",
+     "#948a5c",
+     "#7c7e4c"
+    ]
+   }
+  },
+  "materials": {
+   "rough-grass": {
+    "colour": {
+     "winter": "#7a7252",
+     "spring": "#6e8e44",
+     "summer": "#ae9f6a",
+     "autumn": "#9c8a5a"
+    },
+    "satellite": 0.15
+   },
+   "grassland": {
+    "colour": {
+     "winter": "#72704c",
+     "spring": "#6a8c44",
+     "summer": "#aa9e72",
+     "autumn": "#948454"
+    },
+    "satellite": 0.15
+   },
+   "pasture": {
+    "colour": {
+     "winter": "#6e6c4a",
+     "spring": "#688a42",
+     "summer": "#9c9458",
+     "autumn": "#948250"
+    },
+    "satellite": 0.3,
+    "mosaic": 1
+   },
+   "heath": {
+    "colour": {
+     "winter": "#665a48",
+     "spring": "#648040",
+     "summer": "#8a8250",
+     "autumn": "#86704c"
+    },
+    "satellite": 0.35
+   },
+   "bare-rock": {
+    "satellite": 0.5
+   },
+   "scree": {
+    "colour": "#aeaaa0"
+   }
+  },
+  "rock": "#a29e94",
+  "cliff": "#8e8a80",
+  "lithology": {
+   "limestone": {
+    "colour": "#b2aea3"
+   },
+   "dolomite": {
+    "colour": "#b6b2a7"
+   }
+  },
+  "outcrops": 0.08
+ },
  "about": "Grey limestone walls and green flysch ridges from the mountains of eastern Albania and Lake Ohrid over Epirus, the Agrafa and the Tzoumerka to the high massifs of the Peloponnese: oak and oriental hornbeam scrub in the valleys, dark forests of beech, Greek fir and black pine above, Bosnian pine and juniper at the tree line, and wide summer pastures that turn straw-coloured, scree and bare karst summits above them; gravel roads cut into the slopes, stone villages with tile or stone-slab roofs, and large flocks of sheep and goats. No split: one mountain haze, weather and grade fit the whole region; the summer-dry southern ranges and the Peloponnese differ from the green north in Sentinel-2 colour and the NDVI ramps, the forest belts, the high pastures and the bare summits in the tree elevation bands, the barren rule and the snowline, and the houses in culture by country."
 }

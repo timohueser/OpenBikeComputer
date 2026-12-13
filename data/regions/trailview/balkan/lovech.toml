@@ -1,0 +1,6 @@
+name = "TrailView balkan: Lovech"
+kind = "box"
+# west, south, east, north
+box = [23.93, 42.89, 24.57, 43.33]
+countries = ["BG"]
+time_zone = "Europe/Sofia"

@@ -1074,35 +1074,64 @@
 			)
 			(embedded_fonts no)
 		)
-		(symbol "obc:GGBLA.125.A"
+		(symbol "Device:Antenna_Shield"
+			(pin_numbers
+				(hide yes)
+			)
+			(pin_names
+				(offset 1.016)
+				(hide yes)
+			)
 			(exclude_from_sim no)
 			(in_bom yes)
 			(on_board yes)
 			(in_pos_files yes)
 			(duplicate_pin_numbers_are_jumpers no)
-			(property "Reference" "ANT"
-				(at -10.16 10.16 0)
+			(property "Reference" "AE"
+				(at -1.905 4.445 0)
 				(show_name no)
 				(do_not_autoplace no)
 				(effects
 					(font
 						(size 1.27 1.27)
 					)
-					(justify left)
+					(justify right)
 				)
 			)
-			(property "Value" "GGBLA.125.A"
-				(at -10.16 7.62 0)
+			(property "Value" "Antenna_Shield"
+				(at -1.905 2.54 0)
 				(show_name no)
 				(do_not_autoplace no)
 				(effects
 					(font
 						(size 1.27 1.27)
 					)
-					(justify left)
+					(justify right)
 				)
 			)
-			(property "Footprint" "obc:Taoglas_GGBLA125A_10x3.2mm_Corner"
+			(property "Footprint" ""
+				(at 0 2.54 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Datasheet" ""
+				(at 0 2.54 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Description" "Antenna with extra pin for shielding"
 				(at 0 0 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -1111,10 +1140,9 @@
 					(font
 						(size 1.27 1.27)
 					)
-					(justify left)
 				)
 			)
-			(property "Datasheet" "https://www.taoglas.com/datasheets/GGBLA.125.A.pdf"
+			(property "ki_keywords" "antenna"
 				(at 0 0 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -1123,108 +1151,24 @@
 					(font
 						(size 1.27 1.27)
 					)
-					(justify left)
 				)
 			)
-			(property "Description" "L1/L2/L5/L6 ceramic loop antenna; two fine-tuning returns"
-				(at 0 0 0)
-				(show_name no)
-				(do_not_autoplace no)
-				(hide yes)
-				(effects
-					(font
-						(size 1.27 1.27)
-					)
-					(justify left)
-				)
-			)
-			(property "Manufacturer" "Taoglas"
-				(at 0 0 0)
-				(show_name no)
-				(do_not_autoplace no)
-				(hide yes)
-				(effects
-					(font
-						(size 1.27 1.27)
-					)
-					(justify left)
-				)
-			)
-			(property "MPN" "GGBLA.125.A"
-				(at 0 0 0)
-				(show_name no)
-				(do_not_autoplace no)
-				(hide yes)
-				(effects
-					(font
-						(size 1.27 1.27)
-					)
-					(justify left)
-				)
-			)
-			(property "Polarization" "Linear"
-				(at 0 0 0)
-				(show_name no)
-				(do_not_autoplace no)
-				(hide yes)
-				(effects
-					(font
-						(size 1.27 1.27)
-					)
-					(justify left)
-				)
-			)
-			(property "Keepout" "Reserve 15.3 x 9.8mm for corner integration; follow datasheet section 11.14"
-				(at 0 0 0)
-				(show_name no)
-				(do_not_autoplace no)
-				(hide yes)
-				(effects
-					(font
-						(size 1.27 1.27)
-					)
-					(justify left)
-				)
-			)
-			(property "Tuning" "Corner reference network; tune with PCB, display, battery and enclosure fitted"
-				(at 0 0 0)
-				(show_name no)
-				(do_not_autoplace no)
-				(hide yes)
-				(effects
-					(font
-						(size 1.27 1.27)
-					)
-					(justify left)
-				)
-			)
-			(property "Footprint status" "Contact lands only. Reproduce section 11.13 corner copper extensions and clearance during PCB layout."
-				(at 0 0 0)
-				(show_name no)
-				(do_not_autoplace no)
-				(hide yes)
-				(effects
-					(font
-						(size 1.27 1.27)
-					)
-					(justify left)
-				)
-			)
-			(symbol "GGBLA.125.A_0_1"
-				(rectangle
-					(start -10.16 5.08)
-					(end 10.16 -5.08)
+			(symbol "Antenna_Shield_0_1"
+				(arc
+					(start 0 -2.667)
+					(mid -0.8485 -2.1032)
+					(end -0.508 -1.143)
 					(stroke
-						(width 0.254)
+						(width 0)
 						(type default)
 					)
 					(fill
-						(type background)
+						(type none)
 					)
 				)
 				(polyline
 					(pts
-						(xy -10.16 2.54) (xy -7.62 -1.27) (xy -5.08 2.54) (xy -10.16 2.54)
+						(xy 0 5.08) (xy 0 -3.81)
 					)
 					(stroke
 						(width 0.254)
@@ -1236,7 +1180,54 @@
 				)
 				(polyline
 					(pts
-						(xy -7.62 -1.27) (xy -7.62 -5.08)
+						(xy 0 -2.54) (xy 0 0)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(arc
+					(start 0.508 -1.143)
+					(mid 0.8046 -2.0885)
+					(end 0 -2.667)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 0.762 -1.905) (xy 2.54 -1.905)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(circle
+					(center 0.762 -1.905)
+					(radius 0.1778)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type outline)
+					)
+				)
+				(polyline
+					(pts
+						(xy 1.27 5.08) (xy 0 0) (xy -1.27 5.08)
 					)
 					(stroke
 						(width 0.254)
@@ -1246,58 +1237,52 @@
 						(type none)
 					)
 				)
+				(polyline
+					(pts
+						(xy 2.54 -2.54) (xy 2.54 -1.905)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
 			)
-			(symbol "GGBLA.125.A_1_1"
-				(pin passive line
-					(at -7.62 -7.62 90)
+			(symbol "Antenna_Shield_1_1"
+				(pin input line
+					(at 0 -5.08 90)
 					(length 2.54)
-					(name "~"
+					(name "A"
 						(effects
 							(font
-								(size 1 1)
+								(size 1.27 1.27)
 							)
 						)
 					)
 					(number "1"
 						(effects
 							(font
-								(size 1 1)
+								(size 1.27 1.27)
 							)
 						)
 					)
 				)
-				(pin passive line
-					(at 0 -7.62 90)
+				(pin input line
+					(at 2.54 -5.08 90)
 					(length 2.54)
-					(name "FTE"
+					(name "Shield"
 						(effects
 							(font
-								(size 1 1)
+								(size 1.27 1.27)
 							)
 						)
 					)
 					(number "2"
 						(effects
 							(font
-								(size 1 1)
-							)
-						)
-					)
-				)
-				(pin passive line
-					(at 7.62 -7.62 90)
-					(length 2.54)
-					(name "FTE"
-						(effects
-							(font
-								(size 1 1)
-							)
-						)
-					)
-					(number "3"
-						(effects
-							(font
-								(size 1 1)
+								(size 1.27 1.27)
 							)
 						)
 					)
@@ -1894,7 +1879,7 @@
 		)
 		(uuid "1f0be957-7d9f-45a5-8689-cfd2bff4f044")
 	)
-	(text "50R feed; place matching / FTE parts at ANT1.\nTaoglas corner reference values: tune with enclosure fitted."
+	(text "50 ohm feed from U1 to the network at ANT1.\nTune both bands together with the case and display fitted."
 		(exclude_from_sim no)
 		(at 21.59 109.22 0)
 		(effects
@@ -1905,7 +1890,7 @@
 		)
 		(uuid "8855f4c0-e53f-4f47-bd96-6903eb577d4d")
 	)
-	(text "GNSS / MAX-F11N + L1/L5 CHIP ANTENNA"
+	(text "GNSS / MAX-F11N + L1/L5 PCB ANTENNA"
 		(exclude_from_sim no)
 		(at 18.6 18.88 0)
 		(effects
@@ -1928,7 +1913,7 @@
 		)
 		(uuid "b92111b6-25e4-4c3a-bbef-588686870f25")
 	)
-	(text "Reserve 15.3 x 9.8mm at long-edge corner; no display / metal.\nCopy Taoglas Sec. 11 copper extensions and all-layer clearance."
+	(text "ANT1 joins feed to ground at DC. Keep the antenna area clear on all layers.\nKeep the USB flex to the left of the shorting leg."
 		(exclude_from_sim no)
 		(at 21.59 116.84 0)
 		(effects
@@ -2048,16 +2033,6 @@
 			(type default)
 		)
 		(uuid "0e33fecd-804d-4f61-a863-72f7d182b745")
-	)
-	(wire
-		(pts
-			(xy 142.24 55.88) (xy 142.24 58.42)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "109a1418-7fdc-4491-8774-f58fd94a0f39")
 	)
 	(wire
 		(pts
@@ -2191,16 +2166,6 @@
 	)
 	(wire
 		(pts
-			(xy 139.7 55.88) (xy 142.24 55.88)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "76eb3d26-8fb2-480e-94b2-4298cb341593")
-	)
-	(wire
-		(pts
 			(xy 26.67 43.18) (xy 38.1 43.18)
 		)
 		(stroke
@@ -2291,7 +2256,7 @@
 	)
 	(wire
 		(pts
-			(xy 132.08 55.88) (xy 132.08 58.42)
+			(xy 127 55.88) (xy 127 60.96)
 		)
 		(stroke
 			(width 0)
@@ -2389,16 +2354,6 @@
 		)
 		(uuid "fcc1662f-2eec-429a-9b9a-ca203e2d1ecc")
 	)
-	(label "GNSS_FTE1"
-		(at 132.08 58.18 0)
-		(effects
-			(font
-				(size 1 1)
-			)
-			(justify left bottom)
-		)
-		(uuid "03ffa17f-ec90-4268-85f2-a55bbafd2ac1")
-	)
 	(label "GNSS_RF_TEST"
 		(at 88.9 83.82 0)
 		(effects
@@ -2418,16 +2373,6 @@
 			(justify left bottom)
 		)
 		(uuid "9766a35b-fdd5-4597-9b4f-8e780768ac72")
-	)
-	(label "GNSS_FTE2"
-		(at 142.24 58.18 0)
-		(effects
-			(font
-				(size 1 1)
-			)
-			(justify left bottom)
-		)
-		(uuid "b6336977-6563-4f21-bba4-d665c61caf98")
 	)
 	(label "GNSS_RF_MATCH"
 		(at 101.6 71.12 0)
@@ -2472,14 +2417,14 @@
 		(uuid "efd8ba31-a4a0-460e-b13b-11ede5f48ba0")
 	)
 	(symbol
-		(lib_id "obc:GGBLA.125.A")
-		(at 132.08 48.26 0)
+		(lib_id "Device:Antenna_Shield")
+		(at 124.46 50.8 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
-		(in_bom yes)
+		(in_bom no)
 		(on_board yes)
-		(in_pos_files yes)
+		(in_pos_files no)
 		(dnp no)
 		(fields_autoplaced yes)
 		(uuid "08855a41-a61c-418f-95ea-e79e9a7dfa2e")
@@ -2494,7 +2439,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "GGBLA.125.A"
+		(property "Value" "L1/L5 PCB IFA"
 			(at 121.92 40.64 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2505,7 +2450,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "obc:Taoglas_GGBLA125A_10x3.2mm_Corner"
+		(property "Footprint" "obc:GNSS_L1_L5_IFA"
 			(at 227 13.97 0)
 			(hide yes)
 			(show_name no)
@@ -2517,7 +2462,7 @@
 				(justify left top)
 			)
 		)
-		(property "Datasheet" "https://www.taoglas.com/datasheets/GGBLA.125.A.pdf"
+		(property "Datasheet" ""
 			(at 327 13.97 0)
 			(hide yes)
 			(show_name no)
@@ -2529,8 +2474,8 @@
 				(justify left top)
 			)
 		)
-		(property "Description" "L1/L2/L5/L6 ceramic loop antenna; two fine-tuning returns"
-			(at 132.08 48.26 0)
+		(property "Description" "Dual-band GNSS printed inverted-F antenna"
+			(at 124.46 50.8 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2538,78 +2483,6 @@
 				(font
 					(size 1.27 1.27)
 				)
-			)
-		)
-		(property "Manufacturer" "Taoglas"
-			(at -317.5 -7.62 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "MPN" "GGBLA.125.A"
-			(at -317.5 -7.62 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Polarization" "Linear"
-			(at -317.5 -7.62 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Keepout" "Reserve 15.3 x 9.8mm for corner integration; follow datasheet section 11.14"
-			(at -317.5 -7.62 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Tuning" "Corner reference network; tune with PCB, display, battery and enclosure fitted"
-			(at -317.5 -7.62 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Footprint status" "Contact lands only. Reproduce section 11.13 corner copper extensions and clearance during PCB layout."
-			(at -317.5 -7.62 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
 			)
 		)
 		(pin "1"
@@ -2618,9 +2491,6 @@
 		(pin "2"
 			(uuid "0ae4d18a-483e-4951-a792-10f7f006972f")
 		)
-		(pin "3"
-			(uuid "9e9951e6-f8ac-4d58-bf4c-26903b05a941")
-		)
 		(instances
 			(project "OBC_PCB"
 				(path "/57e91c39-b072-457b-b097-52c5b44e61c8/5a14f605-48aa-4460-a539-747803f1a190"
@@ -2628,31 +2498,6 @@
 					(unit 1)
 				)
 			)
-		)
-		(property "Mouser" "https://eu.mouser.com/en/ProductDetail/Taoglas/GGBLA.125.A?qs=P1JMDcb91o7M3V2B6%2FBWYg%3D%3D"
-			(at 132.08 48.26 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Sourcing notes" "645 in stock shown; further stock expected. 1000-piece reel EUR 1.74 each; request firm quote for volume builds."
-			(at 132.08 48.26 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price source" "https://eu.mouser.com/en/ProductDetail/Taoglas/GGBLA.125.A?qs=P1JMDcb91o7M3V2B6%2FBWYg%3D%3D"
-			(at 132.08 48.26 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price breaks EUR" "1:3.47;10:2.73;25:2.59;100:2.31;250:2.19;500:2.03;1000@1000:1.74;2000@1000:1.66"
-			(at 132.08 48.26 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price checked" "2026-10-02"
-			(at 132.08 48.26 0)
-			(hide yes)
-			(effects (font (size 1 1)))
 		)
 	)
 	(symbol
@@ -2917,7 +2762,7 @@
 	)
 	(symbol
 		(lib_id "power:GND")
-		(at 132.08 63.5 0)
+		(at 127 60.96 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -2964,7 +2809,7 @@
 			)
 		)
 		(property "Datasheet" "~"
-			(at 134.62 63.5 0)
+			(at 134.62 60.96 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3353,7 +3198,7 @@
 				)
 			)
 		)
-		(property "Value" "47p"
+		(property "Value" "22p"
 			(at 97.79 68.58 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3375,7 +3220,7 @@
 				(justify left)
 			)
 		)
-		(property "Datasheet" "https://www.mouser.com/datasheet/2/281/1/GRM0335C1H470JA01_01A-1980894.pdf"
+		(property "Datasheet" ""
 			(at 100.33 71.12 0)
 			(hide yes)
 			(show_name no)
@@ -3387,7 +3232,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "RF matching capacitor; Taoglas corner reference value"
+		(property "Description" "GNSS matching series capacitor"
 			(at 100.33 72.39 0)
 			(hide yes)
 			(show_name no)
@@ -3411,7 +3256,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "GRM0335C1H470JA01D"
+		(property "MPN" "GJM0335C1E220JB01D"
 			(at -317.5 -7.62 0)
 			(hide yes)
 			(show_name no)
@@ -3423,7 +3268,7 @@
 				(justify left)
 			)
 		)
-		(property "Voltage" "50V"
+		(property "Voltage" "25V"
 			(at 97.79 74.93 90)
 			(hide yes)
 			(show_name no)
@@ -3457,7 +3302,7 @@
 				(justify left)
 			)
 		)
-		(property "Tuning" "Retune on final assembled PCB"
+		(property "Tuning" "Initial value. Tune L1 and L5 together in the assembled device."
 			(at -317.5 -7.62 0)
 			(hide yes)
 			(show_name no)
@@ -3483,22 +3328,7 @@
 				)
 			)
 		)
-		(property "Mouser" "https://eu.mouser.com/en/ProductDetail/Murata-Electronics/GRM0335C1H470JA01D?qs=WjGk7BNrzSH8vhng0u%2Fhcw%3D%3D"
-			(at 97.79 71.12 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price source" "https://eu.mouser.com/en/ProductDetail/Murata-Electronics/GRM0335C1H470JA01D?qs=WjGk7BNrzSH8vhng0u%2Fhcw%3D%3D"
-			(at 97.79 71.12 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price breaks EUR" "1:0.086;10:0.008;100:0.007;500:0.005;1000:0.004;2500:0.003"
-			(at 97.79 71.12 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price checked" "2026-10-02"
+		(property "DigiKey" "https://www.digikey.de/en/products/detail/murata-electronics/GJM0335C1E220JB01D/4904162"
 			(at 97.79 71.12 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -3815,7 +3645,7 @@
 				)
 			)
 		)
-		(property "Datasheet" "https://www.taoglas.com/datasheets/GGBLA.125.A.pdf"
+		(property "Datasheet" ""
 			(at 76.2 83.82 0)
 			(hide yes)
 			(show_name no)
@@ -4429,7 +4259,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "3.9nH"
+		(property "Value" "3.3nH"
 			(at 129.54 83.82 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4451,7 +4281,7 @@
 				)
 			)
 		)
-		(property "Datasheet" "https://www.taoglas.com/datasheets/GGBLA.125.A.pdf"
+		(property "Datasheet" ""
 			(at 127 83.82 0)
 			(hide yes)
 			(show_name no)
@@ -4462,7 +4292,7 @@
 				)
 			)
 		)
-		(property "Description" "RF shunt matching inductor; Taoglas corner reference value"
+		(property "Description" "GNSS matching shunt inductor"
 			(at 127 83.82 0)
 			(hide yes)
 			(show_name no)
@@ -4473,7 +4303,7 @@
 				)
 			)
 		)
-		(property "MPN" "LQW15AN3N9B00D"
+		(property "MPN" "LQW15AN3N3B00D"
 			(at -317.5 -7.62 0)
 			(hide yes)
 			(show_name no)
@@ -4509,7 +4339,7 @@
 				(justify left)
 			)
 		)
-		(property "Tuning" "Reference value only; optimize in assembled enclosure"
+		(property "Tuning" "Initial value. Tune L1 and L5 together in the assembled device."
 			(at -317.5 -7.62 0)
 			(hide yes)
 			(show_name no)
@@ -4546,31 +4376,6 @@
 					(unit 1)
 				)
 			)
-		)
-		(property "Mouser" "https://www.mouser.com/en/ProductDetail/Murata-Electronics/LQW15AN3N9B00D?qs=vUCcR7KLSqHEoh9yXhJqlg%3D%3D"
-			(at 127 83.82 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "DigiKey" "https://www.digikey.de/en/products/detail/murata-electronics/LQW15AN3N9B00D/2594909"
-			(at 127 83.82 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price source" "https://www.digikey.de/en/products/detail/murata-electronics/LQW15AN3N9B00D/2594909"
-			(at 127 83.82 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price breaks EUR" "1:0.10;10:0.082;100:0.0671;1000:0.05513;5000:0.04809"
-			(at 127 83.82 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price checked" "2026-10-02"
-			(at 127 83.82 0)
-			(hide yes)
-			(effects (font (size 1 1)))
 		)
 	)
 	(symbol
@@ -4678,7 +4483,7 @@
 				)
 			)
 		)
-		(property "Value" "10p"
+		(property "Value" "12p"
 			(at 116.84 68.58 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4699,7 +4504,7 @@
 				)
 			)
 		)
-		(property "Datasheet" "https://pim.murata.com/asset/pim4/ceramicCapacitorSMD/GJM0335C1E100JB01-31A-EN_PDF_CERAMICCAPACITORSMD"
+		(property "Datasheet" ""
 			(at 116.84 71.12 0)
 			(hide yes)
 			(show_name no)
@@ -4710,7 +4515,7 @@
 				)
 			)
 		)
-		(property "Description" "RF matching capacitor; Taoglas corner reference value"
+		(property "Description" "GNSS matching series capacitor"
 			(at 116.84 71.12 0)
 			(hide yes)
 			(show_name no)
@@ -4733,7 +4538,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "GJM0335C1E100JB01D"
+		(property "MPN" "GJM0335C1E120JB01D"
 			(at -317.5 -7.62 0)
 			(hide yes)
 			(show_name no)
@@ -4779,7 +4584,7 @@
 				(justify left)
 			)
 		)
-		(property "Tuning" "Retune on final assembled PCB"
+		(property "Tuning" "Initial value. Tune L1 and L5 together in the assembled device."
 			(at -317.5 -7.62 0)
 			(hide yes)
 			(show_name no)
@@ -4805,214 +4610,8 @@
 				)
 			)
 		)
-		(property "Mouser" "https://www.mouser.com/ProductDetail/Murata-Electronics/GJM0335C1E100JB01D?qs=ui%252B2d9lVEI5TM1XwD%252BIIWw%3D%3D"
+		(property "DigiKey" "https://www.digikey.com/en/products/detail/murata-electronics/GJM0335C1E120JB01D/4904150"
 			(at 116.84 71.12 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "DigiKey" "https://www.digikey.de/en/products/detail/murata-electronics/GJM0335C1E100JB01D/5973328"
-			(at 116.84 71.12 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price source" "https://www.digikey.de/en/products/detail/murata-electronics/GJM0335C1E100JB01D/5973328"
-			(at 116.84 71.12 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price breaks EUR" "1:0.09;10:0.027;50:0.0184;100:0.0156;500:0.011"
-			(at 116.84 71.12 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price checked" "2026-10-02"
-			(at 116.84 71.12 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-	)
-	(symbol
-		(lib_id "Device:R_Small")
-		(at 132.08 60.96 0)
-		(unit 1)
-		(body_style 1)
-		(exclude_from_sim no)
-		(in_bom yes)
-		(on_board yes)
-		(in_pos_files yes)
-		(dnp no)
-		(uuid "a58dab25-7999-461c-ad5f-f3e537b55db6")
-		(property "Reference" "R26"
-			(at 134.62 59.42 0)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1 1)
-				)
-				(justify left)
-			)
-		)
-		(property "Value" "0R"
-			(at 134.62 61.96 0)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1 1)
-				)
-				(justify left)
-			)
-		)
-		(property "Footprint" "Resistor_SMD:R_0402_1005Metric"
-			(at 134.62 59.69 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Datasheet" "https://www.digikey.com/en/resources/datasheets/yageo/rc-series-l-suffix-datasheet"
-			(at 134.62 60.96 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Description" "Antenna fine-tuning return; 0R corner reference fit"
-			(at 134.62 62.23 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Tolerance" "Jumper"
-			(at 134.62 63.5 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1 1)
-				)
-				(justify left)
-			)
-		)
-		(property "Power" "62.5mW"
-			(at -106.68 -41.91 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Voltage" "50V"
-			(at -106.68 -41.91 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Technology" "Thick film"
-			(at -106.68 -41.91 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Manufacturer" "YAGEO"
-			(at -317.5 -7.62 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "MPN" "RC0402JR-070RL"
-			(at -317.5 -7.62 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(pin "1"
-			(uuid "464ac13c-f832-40e0-a2f1-4a12a80e82ac")
-		)
-		(pin "2"
-			(uuid "153aff53-a91f-4edf-a8f4-c89784673d6b")
-		)
-		(instances
-			(project "OBC_PCB"
-				(path "/57e91c39-b072-457b-b097-52c5b44e61c8/5a14f605-48aa-4460-a539-747803f1a190"
-					(reference "R26")
-					(unit 1)
-				)
-			)
-		)
-		(property "Rated Current" "1A"
-			(at 132.08 60.96 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Resistance max" "50mOhm"
-			(at 132.08 60.96 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Mouser" "https://eu.mouser.com/en/ProductDetail/YAGEO/RC0402JR-070RL?qs=5Bml4Cp94iv7ykKkzPrwpQ%3D%3D"
-			(at 132.08 60.96 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price source" "https://eu.mouser.com/en/ProductDetail/YAGEO/RC0402JR-070RL?qs=5Bml4Cp94iv7ykKkzPrwpQ%3D%3D"
-			(at 132.08 60.96 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price breaks EUR" "1:0.086;10:0.005;100:0.003"
-			(at 132.08 60.96 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price checked" "2026-10-02"
-			(at 132.08 60.96 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
@@ -5364,7 +4963,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "4.3p"
+		(property "Value" "10p"
 			(at 107.95 83.82 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5386,7 +4985,7 @@
 				)
 			)
 		)
-		(property "Datasheet" "https://datasheet.octopart.com/GJM0335C1H4R3BB01D-Murata-datasheet-140568717.pdf"
+		(property "Datasheet" "https://pim.murata.com/asset/pim4/ceramicCapacitorSMD/GJM0335C1E100JB01-31A-EN_PDF_CERAMICCAPACITORSMD"
 			(at 105.41 83.82 0)
 			(hide yes)
 			(show_name no)
@@ -5397,7 +4996,7 @@
 				)
 			)
 		)
-		(property "Description" "RF matching capacitor; Taoglas corner reference value"
+		(property "Description" "GNSS matching shunt capacitor"
 			(at 105.41 83.82 0)
 			(hide yes)
 			(show_name no)
@@ -5420,7 +5019,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "GJM0335C1H4R3BB01D"
+		(property "MPN" "GJM0335C1E100JB01D"
 			(at -317.5 -7.62 0)
 			(hide yes)
 			(show_name no)
@@ -5432,7 +5031,7 @@
 				(justify left)
 			)
 		)
-		(property "Voltage" "50V"
+		(property "Voltage" "25V"
 			(at 107.95 86.36 0)
 			(hide yes)
 			(show_name no)
@@ -5456,7 +5055,7 @@
 				(justify left)
 			)
 		)
-		(property "Tolerance" "0.1pF"
+		(property "Tolerance" "5%"
 			(at -317.5 -7.62 0)
 			(hide yes)
 			(show_name no)
@@ -5468,7 +5067,7 @@
 				(justify left)
 			)
 		)
-		(property "Tuning" "Retune on final assembled PCB"
+		(property "Tuning" "Initial value. Tune L1 and L5 together in the assembled device."
 			(at -317.5 -7.62 0)
 			(hide yes)
 			(show_name no)
@@ -5494,209 +5093,23 @@
 				)
 			)
 		)
-		(property "Mouser" "https://eu.mouser.com/ProductDetail/Murata-Electronics/GJM0335C1H4R3BB01D?qs=QzBtWTOodeWBWgB%252B8u3T1Q%3D%3D"
+		(property "DigiKey" "https://www.digikey.de/en/products/detail/murata-electronics/GJM0335C1E100JB01D/5973328"
 			(at 105.41 83.82 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price source" "https://eu.mouser.com/ProductDetail/Murata-Electronics/GJM0335C1H4R3BB01D?qs=QzBtWTOodeWBWgB%252B8u3T1Q%3D%3D"
+		(property "Price source" "https://www.digikey.de/en/products/detail/murata-electronics/GJM0335C1E100JB01D/5973328"
 			(at 105.41 83.82 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price breaks EUR" "1:0.086;10:0.04;50:0.028;100:0.024;500:0.017;4000:0.015;10000:0.009"
+		(property "Price breaks EUR" "1:0.09;10:0.027;50:0.0184;100:0.0156;500:0.011"
 			(at 105.41 83.82 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
 		(property "Price checked" "2026-10-02"
 			(at 105.41 83.82 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-	)
-	(symbol
-		(lib_id "Device:R_Small")
-		(at 142.24 60.96 0)
-		(unit 1)
-		(body_style 1)
-		(exclude_from_sim no)
-		(in_bom yes)
-		(on_board yes)
-		(in_pos_files yes)
-		(dnp no)
-		(uuid "d895244b-1553-4cea-8370-eed17b404825")
-		(property "Reference" "R27"
-			(at 144.78 59.42 0)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1 1)
-				)
-				(justify left)
-			)
-		)
-		(property "Value" "0R"
-			(at 144.78 61.96 0)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1 1)
-				)
-				(justify left)
-			)
-		)
-		(property "Footprint" "Resistor_SMD:R_0402_1005Metric"
-			(at 144.78 59.69 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Datasheet" "https://www.digikey.com/en/resources/datasheets/yageo/rc-series-l-suffix-datasheet"
-			(at 144.78 60.96 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Description" "Antenna fine-tuning return; 0R corner reference fit"
-			(at 144.78 62.23 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Tolerance" "Jumper"
-			(at 144.78 63.5 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1 1)
-				)
-				(justify left)
-			)
-		)
-		(property "Power" "62.5mW"
-			(at -96.52 -41.91 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Voltage" "50V"
-			(at -96.52 -41.91 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Technology" "Thick film"
-			(at -96.52 -41.91 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Manufacturer" "YAGEO"
-			(at -317.5 -7.62 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "MPN" "RC0402JR-070RL"
-			(at -317.5 -7.62 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(pin "1"
-			(uuid "717f972e-05cd-4058-b89c-fb68d9b8de23")
-		)
-		(pin "2"
-			(uuid "6ca777ec-92f0-4bae-8d58-8262bab022c2")
-		)
-		(instances
-			(project "OBC_PCB"
-				(path "/57e91c39-b072-457b-b097-52c5b44e61c8/5a14f605-48aa-4460-a539-747803f1a190"
-					(reference "R27")
-					(unit 1)
-				)
-			)
-		)
-		(property "Rated Current" "1A"
-			(at 142.24 60.96 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Resistance max" "50mOhm"
-			(at 142.24 60.96 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Mouser" "https://eu.mouser.com/en/ProductDetail/YAGEO/RC0402JR-070RL?qs=5Bml4Cp94iv7ykKkzPrwpQ%3D%3D"
-			(at 142.24 60.96 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price source" "https://eu.mouser.com/en/ProductDetail/YAGEO/RC0402JR-070RL?qs=5Bml4Cp94iv7ykKkzPrwpQ%3D%3D"
-			(at 142.24 60.96 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price breaks EUR" "1:0.086;10:0.005;100:0.003"
-			(at 142.24 60.96 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price checked" "2026-10-02"
-			(at 142.24 60.96 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
@@ -5780,90 +5193,6 @@
 			(project "OBC_PCB"
 				(path "/57e91c39-b072-457b-b097-52c5b44e61c8/5a14f605-48aa-4460-a539-747803f1a190"
 					(reference "#PWR3202")
-					(unit 1)
-				)
-			)
-		)
-	)
-	(symbol
-		(lib_id "power:GND")
-		(at 142.24 63.5 0)
-		(unit 1)
-		(body_style 1)
-		(exclude_from_sim no)
-		(in_bom yes)
-		(on_board yes)
-		(in_pos_files yes)
-		(dnp no)
-		(fields_autoplaced yes)
-		(uuid "fb73cd87-8a8e-41f2-ac0c-d5e0585c6363")
-		(property "Reference" "#PWR3210"
-			(at 144.78 59.69 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Value" "GND"
-			(at 144.78 60.96 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Footprint" ""
-			(at 144.78 62.23 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Datasheet" "~"
-			(at 144.78 63.5 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Description" ""
-			(at 144.78 64.77 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(pin "1"
-			(uuid "c6135899-54e1-4adb-907a-77107db81497")
-		)
-		(instances
-			(project "OBC_PCB"
-				(path "/57e91c39-b072-457b-b097-52c5b44e61c8/5a14f605-48aa-4460-a539-747803f1a190"
-					(reference "#PWR3210")
 					(unit 1)
 				)
 			)

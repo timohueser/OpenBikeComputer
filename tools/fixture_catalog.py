@@ -4,8 +4,9 @@
 `web_assemble()` is the journey's catalog, where every artifact is real, so a region download
 from it assembles the checked-in cells into the checked-in map.
 
-Every `bytes`, `sha256` and `url` is computed from the bytes this module serves, never copied from
-a document.
+Every `bytes` and `sha256` is computed from the bytes this module serves, never copied from a
+document. The root is at `/catalog/catalog.json` and each pinned object at `/objects/<sha256>`, where
+`../objects/` from the root resolves (`obcc-catalog.md` §9).
 
 Run it as a server for a browser test; it prints its origin first:
 
@@ -43,19 +44,16 @@ def content_type(path: str) -> str:
     return CONTENT_TYPES.get(Path(path).suffix, "application/octet-stream")
 
 
-def pin(objects: dict[str, bytes], path: str, body: bytes) -> dict:
-    """Publish `body` at `path` with its digest before the extension, and return the reference a
-    document carries for it (`obcc-catalog.md` §9)."""
+def pin(objects: dict[str, bytes], body: bytes) -> dict:
+    """Publish `body` at `/objects/<sha256>`, and return the pin a document carries for it."""
 
     digest = hashlib.sha256(body).hexdigest()
-    stem, _, extension = path.rpartition(".")
-    url = f"{stem}.{digest}.{extension}"
-    objects[url] = body
-    return {"url": url, "bytes": len(body), "sha256": digest}
+    objects[f"/objects/{digest}"] = body
+    return {"bytes": len(body), "sha256": digest}
 
 
-def _document(objects: dict[str, bytes], path: str, document: object) -> dict:
-    return pin(objects, path, json.dumps(document).encode())
+def _json(document: object) -> bytes:
+    return json.dumps(document, separators=(",", ":")).encode()
 
 
 # The catalog of the browser journeys.
@@ -77,12 +75,7 @@ REGION_ID = "bridge-fixture"
 REGION_NAME = "Bridge Fixture"
 DATASET_ID = "fixture-raster"
 DATASET_VERSION = "1"
-SOURCES = [{"extract_id": "fixture", "snapshot": "2026-07-19"}]
-
-
-def _cell_path(band: str, cell_id: str, extension: str) -> str:
-    _log2, i, j = cell_id.split("/")
-    return f"{PREFIX}/cells/{band}/{i}/{j}.{extension}"
+EXTRACTS = [{"extract_id": "fixture", "snapshot": "2026-07-19"}]
 
 
 def web_assemble() -> dict[str, bytes]:
@@ -106,7 +99,7 @@ def web_assemble() -> dict[str, bytes]:
         styles=[{"id": s["id"], "feature_type": FEATURE_TYPES[s["id"]]} for s in styles],
     )
     schema["routing"] = {**schema.get("routing", {}), "profiles": []}
-    schema_body = json.dumps(schema).encode()
+    schema_body = _json(schema)
     objects[f"{PREFIX}/schema.json"] = schema_body
     schema["sha256"] = hashlib.sha256(schema_body).hexdigest()
 
@@ -146,30 +139,27 @@ def web_assemble() -> dict[str, bytes]:
     by_band: dict[str, list[dict]] = {band["id"]: [] for band in schema["bands"]}
     for cell in sidecar["cells"]:
         body = (ASSEMBLE_FIXTURE / cell["path"]).read_bytes()
-        entry = {"id": cell["id"], "sources": SOURCES, "partial": cell["partial"]}
-        entry.update(pin(objects, _cell_path(cell["band"], cell["id"], "obcm"), body))
+        entry = {"id": cell["id"], **pin(objects, body), "partial": cell["partial"]}
         by_band[cell["band"]].append(entry)
 
     cell_index = []
     for band in sorted(schema["bands"], key=lambda b: -b["cell_log2"]):
         cells = by_band[band["id"]]
         document = {
-            "schema_version": 3, "schema_sha256": schema["sha256"], "band": band["id"],
+            "schema_version": 4, "schema_sha256": schema["sha256"], "band": band["id"],
             "cells": cells, "known_empty": [],
         }
         ref = {"band": band["id"], "cell_log2": band["cell_log2"],
                "cell_count": len(cells), "known_empty_count": 0}
-        ref.update(_document(objects, f"{PREFIX}/cells/{band['id']}/index.json", document))
+        ref.update(pin(objects, _json(document)))
         cell_index.append(ref)
 
     terrain_cells = []
     for cell in terrain_doc["cells"]:
         body = (ASSEMBLE_FIXTURE / cell["path"]).read_bytes()
-        entry = {"id": cell["id"]}
-        entry.update(pin(objects, _cell_path("terrain", cell["id"], "obcd"), body))
-        terrain_cells.append(entry)
+        terrain_cells.append({"id": cell["id"], **pin(objects, body)})
     terrain_index = {
-        "schema_version": 3,
+        "schema_version": 4,
         "dataset_id": DATASET_ID, "dataset_version": DATASET_VERSION,
         "posting_log2": terrain_doc["posting_log2"], "cell_log2": terrain_doc["cell_log2"],
         "cells": terrain_cells, "known_empty": [],
@@ -179,11 +169,11 @@ def web_assemble() -> dict[str, bytes]:
         "posting_log2": terrain_doc["posting_log2"], "cell_log2": terrain_doc["cell_log2"],
         "attribution": "Synthetic raster cut by builder/wasm/examples/fixture.rs.",
         "cell_index": {"cell_count": len(terrain_cells), "known_empty_count": 0,
-                       **_document(objects, f"{PREFIX}/cells/terrain/index.json", terrain_index)},
+                       **pin(objects, _json(terrain_index))},
     }
 
     region_cells = {
-        "schema_version": 3, "schema_sha256": schema["sha256"], "region_id": REGION_ID,
+        "schema_version": 4, "schema_sha256": schema["sha256"], "region_id": REGION_ID,
         "cells": {band: [cell["id"] for cell in cells] for band, cells in by_band.items() if cells},
         "terrain": [cell["id"] for cell in terrain_cells],
     }
@@ -206,24 +196,25 @@ def web_assemble() -> dict[str, bytes]:
         "terrain": {"cell_count": len(terrain_cells), "known_empty_count": 0,
                     "bytes": sum(cell["bytes"] for cell in terrain_cells)},
     }
-    pinned = _document(objects, f"{PREFIX}/regions/{REGION_ID}/cells.json", region_cells)
+    pinned = pin(objects, _json(region_cells))
     region.update({f"cells_{key}": value for key, value in pinned.items()})
 
     catalog = {
-        "schema_version": 3,
+        "schema_version": 4,
         "source": {
             "dataset_id": "fixture",
             "attribution": "Synthetic geometry cut by builder/wasm/examples/fixture.rs.",
             "license": "CC0-1.0",
             "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
         },
+        "extracts": EXTRACTS,
         "schema": schema,
         "skins": [light_skin, dark_skin],
         "regions": [region],
         "cell_index": cell_index,
         "terrain": terrain,
     }
-    objects[f"{PREFIX}/catalog.json"] = json.dumps(catalog).encode()
+    objects[f"{PREFIX}/catalog.json"] = _json(catalog)
     return objects
 
 
@@ -236,6 +227,9 @@ class CatalogServer(ThreadingHTTPServer):
     """Serves a pinned object set on loopback."""
 
     daemon_threads = True
+    # The default listen queue is 5. On macOS a full queue resets the next connection, and a map build fetches its cells
+    # at once.
+    request_queue_size = 128
 
     def __init__(self, objects: dict[str, bytes], port: int = 0) -> None:
         super().__init__(("127.0.0.1", port), _Handler)

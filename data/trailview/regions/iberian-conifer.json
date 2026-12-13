@@ -4,5 +4,41 @@
  "extends": "world",
  "leaf": "needleleaved",
  "pack": "iberian-conifer",
+ "look": {
+  "hazeKm": 25,
+  "ramps": {
+   "grass": {
+    "spring": ["#8a9a54", "#708a44", "#5a7a3a"],
+    "summer": ["#c2ad86", "#a49870", "#76804c"],
+    "autumn": ["#bca878", "#a09466", "#78824c"]
+   },
+   "crop": {
+    "spring": ["#a09a62", "#848c52", "#6c7e44"],
+    "summer": ["#ccb48e", "#a89a70", "#647a3c"],
+    "autumn": ["#c0a682", "#a29470", "#6a7c40"]
+   },
+   "shrub": ["#7c765a", "#646848", "#4c5a38"],
+   "bare": ["#b0a084", "#988c74", "#7e7666"]
+  },
+  "materials": {
+   "pasture": { "colour": { "winter": "#8a8058", "spring": "#7a8a48", "summer": "#8a7c4a", "autumn": "#8c7a4a" }, "satellite": 0.5 }
+  },
+  "rock": "#c2b294",
+  "cliff": "#948f86",
+  "snap": 0.25,
+  "bare_luma": [0.17, 0.2, 0.22, 0.19],
+  "weather": { "sunny": { "zenith": "#2458b8", "horizon": "#a6c2e0", "grey": 0.85 } },
+  "lithology": {
+   "limestone": { "colour": "#d3c6a6" },
+   "dolomite": { "colour": "#b2a894" },
+   "marl-clay": { "colour": "#c4ae96" },
+   "sandstone": { "colour": "#b07a58" },
+   "conglomerate": { "colour": "#a99878" },
+   "quartzite": { "colour": "#bfb9ae" },
+   "granite": { "colour": "#b5aba0" },
+   "schist-slate-shale": { "colour": "#6e6a66" },
+   "alluvium-colluvium": { "colour": "#c2ad88" }
+  }
+ },
  "about": "The pine and juniper sierras of Spain: dense black pine over the pale limestone rims and gorges of the Serranía de Cuenca, the Alto Tajo and the Cazorla and Segura sierras, Scots pine on the granite Guadarrama and the high Montes Universales, maritime pine on the red sandstone of Albarracín, Spanish juniper woodland and straw-coloured pastures with creeping juniper on the high plateaus of the Universales and the Maestrazgo, and the bare, tawny schist of the Sierra Nevada above its pine plantations; between the sierras lie cereal páramos with holm and Portuguese oak, and stone or whitewashed villages under low tile roofs. No split: the pieces are separate mountain blocks with one continental Mediterranean climate, so one haze, weather and grade fit all of them; the bare crests of the Sierra Nevada and the Guadarrama take the barren rule and the snowline, the belts from holm oak and Aleppo pine through black and Scots pine to creeping juniper and broom take the tree elevation bands, the summer-straw pastures and the farmland of the Alcarria take Sentinel-2 colour and the seasonal ramps, limestone, granite, sandstone and schist take their rock colour by lithology, and the white Andalusian villages take the house style by subdivision."
 }
