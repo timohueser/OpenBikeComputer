@@ -3,7 +3,8 @@
 The iPhone host's device core: the shared firmware application and renderer over one persistent
 card, with the phone's GPS, compass, barometer and battery on the sensor ports. `src/ffi.rs` is the
 hand-written C ABI the app links, `include/obc_ios_host.h` declares it, and
-`include/module.modulemap` lets Swift do `import OBCHost`.
+`include/module.modulemap` lets Swift do `import OBCHost`. The library also links the companion's
+store client (`companion-ios/store-client`), and the framework packages its header beside these.
 
 ## Build
 

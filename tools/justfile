@@ -167,7 +167,7 @@ flash-boot *args:
     # `if`, not a trailing `[[ … ]] && …`: as the recipe's LAST statement, a false test would be the
     # script's exit status, so `flash-boot build` would "fail" after building perfectly.
     if [[ "$action" == run ]]; then
-      _say "power-cycle the DK: one short LED0 blink (bootloader), then the app"
+      _say "power-cycle the DK: one short LED1 blink (bootloader), then the app"
     fi
 
 # Drive a debug-uart board over VCOM (obc-usb-host). A GPX is optional: without one, the feeder's

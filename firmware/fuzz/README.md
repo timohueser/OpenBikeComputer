@@ -63,8 +63,9 @@ runner. An x86 32-bit target does not build: it aligns a `u64` to four bytes, an
 asserts the sizes its caches have on the device.
 
 The device's release build has no overflow checks, so an overflow that panics here wraps there;
-the bounds checks stay. A panic in the app is a watchdog reset. A panic in `obc-boot` parks the
-core until the board is reflashed.
+the bounds checks stay. A panic in the app or in `obc-boot` resets the device. Repeated panics
+before the app clears the failed-boot count at the ten-minute keep point can lead to safe mode,
+rollback or a park.
 
 ## A finding
 
