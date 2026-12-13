@@ -23,7 +23,6 @@
 //! Two scanners gather a store: [`engine`] from the receipts of `obc data`, [`generate`] from a bake
 //! tree. One writer, `write`, builds every document from what they gather.
 
-use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -56,8 +55,8 @@ mod write;
 pub use landmarks::{artifact_dirs as landmark_artifact_dirs, LANDMARKS_DIR};
 pub use model::*;
 pub use schema::{
-    catalog_schema, catalog_schema_json, CATALOG_EXAMPLE_JSON, CATALOG_SCHEMA_JSON, CELL_INDEX_EXAMPLE_JSON,
-    REGION_CELLS_EXAMPLE_JSON, TERRAIN_INDEX_EXAMPLE_JSON,
+    catalog_schema, catalog_schema_json, check_skin, check_skin_document, feature_type_ids, CATALOG_EXAMPLE_JSON,
+    CATALOG_SCHEMA_JSON, CELL_INDEX_EXAMPLE_JSON, REGION_CELLS_EXAMPLE_JSON, TERRAIN_INDEX_EXAMPLE_JSON,
 };
 pub use validate::{format_timestamp, now_timestamp, parse_strict_id, validate_date, validate_timestamp};
 pub use write::Pick;
@@ -227,8 +226,7 @@ pub fn generate(tree: &Path) -> Result<GeneratedCatalog, String> {
         }),
         picks,
         skins,
-        landmarks: landmarks
-            .map(|store| LandmarkEntry { attribution: crate::landmarks::attribution(), artifacts: store.artifacts }),
+        landmarks: landmarks.map(|artifacts| LandmarkEntry { attribution: crate::landmarks::attribution(), artifacts }),
         articles: None,
     };
     let (root, satellites) = write(gathered)?;
@@ -302,7 +300,6 @@ fn document_json<T: Serialize>(doc: &T) -> String {
 }
 
 fn hash_str(body: &str) -> (u64, String) {
-    use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
     hasher.update(body.as_bytes());
     (body.len() as u64, hex(&hasher.finalize()))
@@ -317,33 +314,11 @@ fn hash_str(body: &str) -> (u64, String) {
 pub fn write_all_atomic(tree: &Path, generated: &GeneratedCatalog) -> Result<(), String> {
     for satellite in &generated.satellites {
         let path = tree.join(satellite.rel_path.replace('/', std::path::MAIN_SEPARATOR_STR));
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        }
         write_atomic_bytes(&path, &satellite.body)?;
     }
     // The human-readable licence twin, at its stable key beside the root.
     write_atomic_bytes(&tree.join(LICENSE_NAME), &license_txt(&generated.root, &crate::landmarks::attribution()))?;
     write_atomic_bytes(&tree.join(DEFAULT_MANIFEST_NAME), &root_json(&generated.root))
-}
-
-/// A config's canonical `feature_type -> style id` assignment.
-///
-/// Public because producers must use the same 1-based document order the cell feature headers carry.
-pub fn feature_type_ids(config: &Config) -> BTreeMap<String, u8> {
-    schema::feature_type_ids(config)
-}
-
-/// Prove that `skin` is a presentation-only skin over `schema`: it has exactly
-/// the same feature types and style ids.
-pub fn check_skin(schema: &Config, skin: &Config) -> Result<(), String> {
-    schema::check_skin(schema, skin)
-}
-
-/// Refuse schema-producing keys in a skin document before parsing erases the
-/// difference between an absent key and a restated default.
-pub fn check_skin_document(json: &str, at: &str) -> Result<(), String> {
-    schema::check_skin_document(json, at)
 }
 
 struct ObcmHeader {

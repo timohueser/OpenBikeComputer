@@ -342,6 +342,7 @@ fn view_of(
         let fact = serde_json::json!({"entity":entity});
         let mut articles = Vec::new();
         let mut images = Vec::new();
+        let mut candidates = Vec::new();
         for (language, _) in locale::languages() {
             let Some(title) = fact["entity"]["sitelinks"][format!("{language}wiki")]["title"].as_str() else {
                 continue;
@@ -353,20 +354,9 @@ fn view_of(
             };
             if article["status"] == "present" {
                 articles.push(serde_json::json!({"language":language,"title":article["title"],"path":needed.path(facts, &key),"revision":article["revision"],"url":article["url"],"compact":true,"requested_title":title,"aliases":article["aliases"]}));
-            }
-        }
-        let mut candidates = Vec::new();
-        for article in &articles {
-            let language = article["language"].as_str().unwrap();
-            let key = (
-                "article".into(),
-                format!(
-                    "{language}:{}",
-                    fact["entity"]["sitelinks"][format!("{language}wiki")]["title"].as_str().unwrap()
-                ),
-            );
-            if let Some(filename) = facts.get(&key).as_ref().and_then(lead_image) {
-                candidates.push((filename, "wikipedia-lead", article["language"].clone()));
+                if let Some(filename) = lead_image(&article) {
+                    candidates.push((filename, "wikipedia-lead", Value::from(language)));
+                }
             }
         }
         for filename in

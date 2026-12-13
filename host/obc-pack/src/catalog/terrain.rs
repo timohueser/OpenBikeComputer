@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use obc_dem::published::CellHeader;
 use obc_formats::obct;
@@ -61,7 +61,7 @@ struct TerrainCellSidecar {
 }
 
 /// Local, un-published state behind the published all-`NODATA` runs.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TerrainKnownEmptyState {
     terrain_revision: u32,
@@ -80,7 +80,7 @@ pub(super) struct TerrainStore {
 }
 
 /// One run of the local known-empty state.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Deserialize)]
 struct LegacyTerrainEmptyRun {
     start: String,
     end: String,

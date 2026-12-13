@@ -78,7 +78,7 @@ pub fn build(request: &Request) -> Result<(), String> {
                 let definition = schema.bands.iter().find(|b| b.id == band).ok_or("unknown cell band")?;
                 let (cells, empty) = bands.get_mut(band).expect("every schema band is gathered");
                 if tail == "empty.json" {
-                    for id in ids(path)? {
+                    for id in json_file::<Vec<String>>(path)? {
                         let id = parse_strict_id(&id)?;
                         if id.log2 != u32::from(definition.cell_log2)
                             || options.coverage.get(band).and_then(|cells| cells.get(&id.to_string())) != Some(&false)
@@ -105,7 +105,7 @@ pub fn build(request: &Request) -> Result<(), String> {
             } else if let Some(tail) = logical.strip_prefix("terrain/") {
                 match tail {
                     "empty.json" => {
-                        for id in ids(path)? {
+                        for id in json_file::<Vec<String>>(path)? {
                             let id = parse_strict_id(&id)?;
                             if id.log2 != u32::from(options.terrain_cell_log2) {
                                 return Err("invalid empty terrain cell".into());
@@ -218,10 +218,6 @@ pub fn build(request: &Request) -> Result<(), String> {
 
 fn json_file<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
     serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?).map_err(|e| format!("{}: {e}", path.display()))
-}
-
-fn ids(path: &Path) -> Result<Vec<String>, String> {
-    json_file(path)
 }
 
 fn write_named(request: &Request, name: &str, body: String) -> Result<(), String> {

@@ -23,18 +23,6 @@ pub type Ring = Vec<[i32; 2]>;
 /// country's border at every zoom the builder draws it at.
 pub const DEFAULT_TOLERANCE_UDEG: i32 = 2_000;
 
-/// A ring straight out of the `.poly` file: degrees, and whether the file marked it
-/// as subtracted (`!`).
-#[derive(Debug, Clone, PartialEq)]
-struct PolyRing {
-    /// Osmosis marks a subtracted ring with a leading `!`. Kept for the diagnostic below; the hole
-    /// assignment is GEOS's even-odd nesting rule, which is what the packer already trusts for OSM
-    /// multipolygon relations and what makes a mis-flagged file assemble correctly anyway.
-    subtracted: bool,
-    /// `(lon, lat)` degrees, closed.
-    points: Vec<(f64, f64)>,
-}
-
 /// Parse an Osmosis polygon filter file (Geofabrik's `<region>.poly`).
 ///
 /// ```text
@@ -48,12 +36,16 @@ struct PolyRing {
 ///
 /// Strict on purpose: a `.poly` is machine-written, and a silently half-parsed
 /// outline would draw a region as a wedge of itself with no error anywhere.
-fn parse_poly(text: &str) -> Result<Vec<PolyRing>, String> {
+///
+/// The rings come back as `(lon, lat)` degrees, closed. A `!` subtracted-ring marker is not kept: the
+/// hole assignment is GEOS's even-odd nesting rule, which is what the packer already trusts for OSM
+/// multipolygon relations and what makes a mis-flagged file assemble correctly anyway.
+fn parse_poly(text: &str) -> Result<Vec<Vec<(f64, f64)>>, String> {
     let mut rings = Vec::new();
     let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty()).enumerate();
     let (_, _name) = lines.next().ok_or_else(|| "empty .poly file".to_string())?;
 
-    let mut current: Option<PolyRing> = None;
+    let mut current: Option<Vec<(f64, f64)>> = None;
     let mut ended = false;
     for (n, line) in lines {
         let lineno = n + 1;
@@ -66,14 +58,14 @@ fn parse_poly(text: &str) -> Result<Vec<PolyRing>, String> {
                 if line.eq_ignore_ascii_case("END") {
                     ended = true;
                 } else {
-                    current = Some(PolyRing { subtracted: line.starts_with('!'), points: Vec::new() });
+                    current = Some(Vec::new());
                 }
             }
             Some(ring) => {
                 if line.eq_ignore_ascii_case("END") {
                     let mut ring = current.take().expect("inside a section");
-                    close_ring(&mut ring.points);
-                    if ring.points.len() < 4 {
+                    close_ring(&mut ring);
+                    if ring.len() < 4 {
                         return Err(format!("line {lineno}: a ring needs at least 3 distinct points"));
                     }
                     rings.push(ring);
@@ -88,7 +80,7 @@ fn parse_poly(text: &str) -> Result<Vec<PolyRing>, String> {
                 if !lon.is_finite() || !lat.is_finite() || lon.abs() > 180.0 || lat.abs() > 90.0 {
                     return Err(format!("line {lineno}: ({lon}, {lat}) is not a geographic coordinate"));
                 }
-                ring.points.push((lon, lat));
+                ring.push((lon, lat));
             }
         }
     }
@@ -106,17 +98,13 @@ fn parse_poly(text: &str) -> Result<Vec<PolyRing>, String> {
 
 /// Close a ring if the file left it open. Geofabrik writes closed rings, but the
 /// format does not require it and an unclosed ring is not a linear ring to GEOS.
-fn close_ring(points: &mut Vec<(f64, f64)>) {
-    dedup_consecutive(points);
+fn close_ring<T: PartialEq + Copy>(points: &mut Vec<T>) {
+    points.dedup();
     if let (Some(&first), Some(&last)) = (points.first(), points.last()) {
         if first != last {
             points.push(first);
         }
     }
-}
-
-fn dedup_consecutive<T: PartialEq>(points: &mut Vec<T>) {
-    points.dedup();
 }
 
 /// The `.poly`'s rings at full resolution, `(lon, lat)` degrees, closed.
@@ -125,7 +113,7 @@ fn dedup_consecutive<T: PartialEq>(points: &mut Vec<T>) {
 /// a cell set, so the bakery, which does have to decide one, reads the rings from here instead: one
 /// parser, two consumers, and no chance of the drawn border and the baked coverage disagreeing.
 pub fn poly_rings(poly_text: &str) -> Result<Vec<Vec<(f64, f64)>>, String> {
-    Ok(parse_poly(poly_text)?.into_iter().map(|r| r.points).collect())
+    parse_poly(poly_text)
 }
 
 /// The `.poly` at full resolution as one GeoJSON MultiPolygon: the even-odd assembly that the
@@ -183,8 +171,7 @@ pub fn simplified_rings(poly_text: &str, tolerance_udeg: i32) -> Result<Vec<Ring
     if tolerance_udeg <= 0 {
         return Err(format!("boundary tolerance {tolerance_udeg} µdeg must be positive"));
     }
-    let parsed = parse_poly(poly_text)?;
-    let members: Vec<Vec<(f64, f64)>> = parsed.iter().map(|r| r.points.clone()).collect();
+    let members = parse_poly(poly_text)?;
 
     // Even-odd assembly, the same primitive the packer uses for OSM multipolygon
     // relations: nesting decides what is a hole, so a `.poly` whose `!` flags
@@ -193,7 +180,7 @@ pub fn simplified_rings(poly_text: &str, tolerance_udeg: i32) -> Result<Vec<Ring
     if assembled.is_empty() {
         return Err(format!(
             "the {} ring(s) in this .poly do not assemble into a polygon — is the outline self-intersecting?",
-            parsed.len()
+            members.len()
         ));
     }
 
@@ -231,12 +218,7 @@ pub fn simplified_rings(poly_text: &str, tolerance_udeg: i32) -> Result<Vec<Ring
 /// rounding creates and re-close. `None` if what survives is not a ring.
 fn to_udeg_ring(points: &[(f64, f64)]) -> Option<Ring> {
     let mut ring: Ring = points.iter().map(|&(lon, lat)| [udeg(lat), udeg(lon)]).collect();
-    dedup_consecutive(&mut ring);
-    if let (Some(&first), Some(&last)) = (ring.first(), ring.last()) {
-        if first != last {
-            ring.push(first);
-        }
-    }
+    close_ring(&mut ring);
     // 3 distinct points + the closing repeat is the smallest thing that has an inside.
     (ring.len() >= 4).then_some(ring)
 }
@@ -340,18 +322,16 @@ END
     fn parses_the_osmosis_shape() {
         let rings = parse_poly(SQUARE_WITH_HOLE_AND_ISLAND).expect("parses");
         assert_eq!(rings.len(), 3);
-        assert!(!rings[0].subtracted);
-        assert!(rings[1].subtracted, "a `!` section is the file's hole marker");
-        assert_eq!(rings[0].points.first(), Some(&(7.0, 47.0)));
-        assert_eq!(rings[0].points.last(), Some(&(7.0, 47.0)), "rings come back closed");
+        assert_eq!(rings[0].first(), Some(&(7.0, 47.0)));
+        assert_eq!(rings[0].last(), Some(&(7.0, 47.0)), "rings come back closed");
     }
 
     #[test]
     fn an_unclosed_ring_is_closed_rather_than_rejected() {
         let text = "region\n1\n   7.0 47.0\n   8.0 47.0\n   8.0 48.0\nEND\nEND\n";
         let rings = parse_poly(text).expect("parses");
-        assert_eq!(rings[0].points.len(), 4);
-        assert_eq!(rings[0].points.first(), rings[0].points.last());
+        assert_eq!(rings[0].len(), 4);
+        assert_eq!(rings[0].first(), rings[0].last());
     }
 
     #[test]

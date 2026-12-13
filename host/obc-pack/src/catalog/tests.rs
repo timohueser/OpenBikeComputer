@@ -7,7 +7,7 @@
 //! preview, and a terrain artifact class on its own revision track.
 
 use obc_map_core::config::LineStyle;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 use serde_json::Value;
