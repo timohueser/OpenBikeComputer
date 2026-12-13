@@ -185,8 +185,11 @@ export class Structures {
             // the probe over the reach, tapering to zero reach at the sides of the opening.
             let z = za + (zb - za) * Math.max(0, Math.min(1, t));
             if (z < low || z > high) continue;
-            if (past > 0 && ground !== undefined && ground >= low && ground <= high) {
-                const u = Math.min(1, past / (REACH_M * (1 - across / half)));
+            if (past > 0 && ground !== undefined && ground >= low && ground <= high && high > low) {
+                // A steep approach can enter the height window partway along the reach.
+                // Fade the extension out over a vertical step as well as over its length.
+                const step = (high - low) / 2;
+                const u = Math.min(1, Math.max(past / (REACH_M * (1 - across / half)), Math.abs(ground - z) / step));
                 z += (ground - z) * u * u * (3 - 2 * u);
             }
             if (past === nearest && best !== undefined && z <= best) continue;
