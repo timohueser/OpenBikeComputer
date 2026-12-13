@@ -87,6 +87,8 @@ export interface Row {
     record: CatalogRecord;
     facts?: CatalogFacts;
     shape: Shape;
+    /** The self-powered leg runs against the catalogue line. */
+    reverse?: boolean;
     length_m: number;
     ascent_m: number;
     descent_m: number;
@@ -284,7 +286,7 @@ function graded({ hardest }: CatalogRecord, { grade: [min, max], ungraded }: Que
 function rowsOf(record: CatalogRecord, search: Search): Omit<Row, 'met' | 'missed' | 'unknown'>[] {
     const { query, loaded } = search, facts = loaded.factsOf(record.id), rows: Omit<Row, 'met' | 'missed' | 'unknown'>[] = [];
     if (!graded(record, query)) return rows;
-    const add = (shape: Shape, numbers: Pick<Row, 'length_m' | 'ascent_m' | 'descent_m' | 'moving_s'>, ways: () => Way[]) => {
+    const add = (shape: Shape, numbers: Pick<Row, 'length_m' | 'ascent_m' | 'descent_m' | 'moving_s' | 'reverse'>, ways: () => Way[]) => {
         if (!query.shapes.includes(shape) || !within(numbers.length_m, query.length) || !within(numbers.ascent_m, query.climb)) return;
         const found = ways();
         if (found.length) rows.push({ record, facts, shape, ...numbers, ways: found });
@@ -299,7 +301,7 @@ function rowsOf(record: CatalogRecord, search: Search): Omit<Row, 'met' | 'misse
         () => routeWays(record, facts, search));
     if (query.lift && facts?.lift_ends) {
         const [lift, valley] = facts.lift_ends;
-        const forward = { length_m, ascent_m, descent_m, moving_s }, backward = { length_m, ascent_m: descent_m, descent_m: ascent_m, moving_s: back_s };
+        const forward = { length_m, ascent_m, descent_m, moving_s }, backward = { length_m, ascent_m: descent_m, descent_m: ascent_m, moving_s: back_s, reverse: true };
         const ways = () => valleyWays(lift, search);
         // Hike up from the valley and ride down; ride up and hike down from the top.
         add('liftDown', valley === 'start' ? forward : backward, ways);

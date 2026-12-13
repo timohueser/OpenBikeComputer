@@ -143,13 +143,12 @@ export function longTrailId(record: CatalogRecord, recordOf: (id: number) => Cat
 }
 
 /** The plan of a route record: start, shaping points and finish, and the plan indices where it turns back on purpose. */
-export function routePlan(route: RouteRecord): { points: Coordinate[]; turnarounds: number[] } {
+export function routePlan(route: RouteRecord, reverse = false): { points: Coordinate[]; turnarounds: number[] } {
     const line = decodeCoordinates(route.line_udeg);
     const via = route.via;
-    return {
-        points: [line[0], ...via.map(index => line[index]), line[line.length - 1]],
-        // Vertex 0 is plan index 0 of a loop that turns back at its own start; a one-way route cannot turn back at its start.
-        // The route request sends interior indices only.
-        turnarounds: (route.turnarounds ?? []).filter(index => index > 0 || route.loop).map(index => index === 0 ? 0 : via.indexOf(index) + 1),
-    };
+    const points = [line[0], ...via.map(index => line[index]), line[line.length - 1]];
+    // Only a loop can turn back at its start.
+    const turnarounds = (route.turnarounds ?? []).filter(index => index > 0 || route.loop).map(index => index === 0 ? 0 : via.indexOf(index) + 1);
+    if (reverse) return { points: points.reverse(), turnarounds: turnarounds.map(index => points.length - 1 - index) };
+    return { points, turnarounds };
 }

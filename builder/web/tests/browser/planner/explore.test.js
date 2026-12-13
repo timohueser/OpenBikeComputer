@@ -86,9 +86,12 @@ test('the Explore page searches the day hikes of the map view, plans one and com
   const kept = await page.evaluate(() => history.state.explore);
   expect(kept.query).toBe('shapes=back,liftDown,liftUp');
 
+  const planned = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/v1/route'));
   await card.getByRole('button', { name: 'Plan this route' }).click();
   await expect(page).toHaveURL(/#\/planner$/);
   await expect(page.locator('.trip-bar h1')).toHaveText('Westweg 2');
+  const outward = [[7.88, 47.98], [7.9, 47.985], [7.91, 48]];
+  expect((await planned).postDataJSON()).toMatchObject({ points: [...outward, outward[1], outward[0]], turnarounds: [2] });
   // The planned route is not stored until the rider saves it.
   await expect(page.locator('.trip-bar .save > button')).toHaveAccessibleName('Save');
   expect(await page.evaluate(() => new Promise(resolve => {
@@ -349,13 +352,21 @@ test('the map asks for the hikes that pass a place, pins a car park as the only 
   expect(lon).toBeCloseTo(7.9, 2);
   expect(lat).toBeCloseTo(47.985, 2);
 
-  // The start point takes no click: it asks for nothing.
+  // Both the label and the dot move the start. Cancel keeps the current search.
   await expect.poll(() => { const [west, south, east, north] = viewOf(page); return Math.abs((south + north) / 2 - lat) < 0.002 && west < lon && lon < east; }).toBe(true);
+  const original = page.url();
+  await page.getByRole('button', { name: 'Move start' }).click();
+  await expect(page.getByText('Choose a new start')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(original);
   const start = await pointOf(page, lon, lat);
   await page.mouse.click(start.x, start.y);
-  await page.waitForTimeout(300);
-  await expect(page).not.toHaveURL(/via:/);
-  await expect(rows).toHaveText([/Westweg 2/]);
+  await expect(page.getByText('Choose a new start')).toBeVisible();
+  const next = await pointOf(page, 7.86, 47.995);
+  await page.mouse.click(next.x, next.y);
+  await expect(rows).toHaveText([/Schlossberg loop/]);
+  await expect(page).not.toHaveURL(original);
+  await expect(choice).toHaveCount(0);
 
   // "My location" asks the browser: a refusal gives a short note, a position the start point.
   await openSlot(page, 'from');

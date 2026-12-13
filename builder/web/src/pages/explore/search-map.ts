@@ -59,14 +59,19 @@ function ring([lon, lat]: Coordinate, km: number): Coordinate[] {
     return Array.from({ length: 65 }, (_, i) => [lon + dx * Math.cos(i * Math.PI / 32), lat + dy * Math.sin(i * Math.PI / 32)]);
 }
 
-/** The features of the map: the markers, the cable of each marked lift, the start point and the ring of its first leg. */
-export function mapData(rows: Row[], query: Query, hot: Row | undefined, place: Place, previews: Row[] = []): FeatureCollection {
-    const featured = !hot && previews.length ? markers(previews, query, undefined, place) : undefined;
+/** A pinned car park or lift takes the place of the start until unpinned. */
+export function mapStart(query: Query, place: Place) {
+    const pinned = query.pin && place(query.pin);
+    return pinned ? { at: point(pinned.at_udeg), pinned: true } : query.start && { at: query.start, pinned: false };
+}
+
+/** The markers, the cable of each marked lift and the ring of the first leg. */
+export function mapData(rows: Row[], query: Query, hot: Row | undefined, place: Place): FeatureCollection {
     const features: Feature[] = [];
     const add = (role: string, geometry: Feature['geometry'], properties: Record<string, unknown> = {}) => features.push({ type: 'Feature', properties: { role, ...properties }, geometry });
     for (const [id, level] of markers(rows, query, hot, place)) {
         const at = place(id)!, top = point(at.at_udeg);
-        const muted = level === 'quiet' && (!!hot || (!!featured && !featured.has(id)));
+        const muted = level === 'quiet' && !!hot;
         const role = level === 'pin' ? 'pin'
             : at.kind !== 'parking' && at.kind !== 'lift' ? 'places'
             : level === 'hot' ? 'hot' : at.kind;
@@ -76,10 +81,8 @@ export function mapData(rows: Row[], query: Query, hot: Row | undefined, place: 
             add('valley', { type: 'Point', coordinates: point(at.valley_udeg) }, { muted });
         }
     }
-    const pinned = query.pin ? place(query.pin) : undefined;
-    if (query.start && !pinned) add('start', { type: 'Point', coordinates: query.start }, { icon: 'explore-start', level: 'pin', label: 'Start' });
-    const centre = pinned ? point(pinned.at_udeg) : query.start;
-    if (centre) add('reach', { type: 'LineString', coordinates: ring(centre, pinned || !query.car ? query.walk / 1000 : driveOf(query)) });
+    const start = mapStart(query, place);
+    if (start) add('reach', { type: 'LineString', coordinates: ring(start.at, start.pinned || !query.car ? query.walk / 1000 : driveOf(query)) });
     return { type: 'FeatureCollection', features };
 }
 
@@ -87,22 +90,21 @@ export function mapData(rows: Row[], query: Query, hot: Row | undefined, place: 
 export const MARKER_LAYERS = ['explore-parking', 'explore-lift', 'explore-places', 'explore-hot', 'explore-pin'];
 const PARKING_ZOOM = 11;
 
-/** The images of the markers: the glyph of each kind on a disc, the car park as a P on a square, and the start point. A
- * pinned one is rust. */
-function markerImage(kind: FactsPlace['kind'] | 'start', pinned: boolean, colour: (name: string) => string): ImageData {
+/** The glyph of each kind on a disc, the car park as a P on a square. A pinned one is rust. */
+function markerImage(kind: FactsPlace['kind'], pinned: boolean, colour: (name: string) => string): ImageData {
     const size = 22, ratio = 2, canvas = document.createElement('canvas');
     canvas.width = canvas.height = size * ratio;
     const context = canvas.getContext('2d')!;
     context.scale(ratio, ratio);
-    const fill = kind === 'start' || pinned ? colour('--rust') : kind === 'parking' ? colour('--water') : colour('--panel');
-    const ink = kind === 'start' || pinned || kind === 'parking' ? '#fff' : colour('--ink');
+    const fill = pinned ? colour('--rust') : kind === 'parking' ? colour('--water') : colour('--panel');
+    const ink = pinned || kind === 'parking' ? '#fff' : colour('--ink');
     context.beginPath();
     if (kind === 'parking') context.roundRect(2, 2, 18, 18, 4);
-    else context.arc(11, 11, kind === 'start' ? 7 : 9, 0, Math.PI * 2);
+    else context.arc(11, 11, 9, 0, Math.PI * 2);
     context.fillStyle = fill;
     context.fill();
-    context.lineWidth = kind === 'start' ? 2.5 : 1.5;
-    context.strokeStyle = kind === 'start' || pinned || kind === 'parking' ? '#fff' : ink;
+    context.lineWidth = 1.5;
+    context.strokeStyle = ink;
     context.stroke();
     if (kind === 'parking') {
         context.fillStyle = ink;
@@ -110,7 +112,7 @@ function markerImage(kind: FactsPlace['kind'] | 'start', pinned: boolean, colour
         context.textAlign = 'center';
         context.textBaseline = 'middle';
         context.fillText('P', 11, 11.5);
-    } else if (kind !== 'start') {
+    } else {
         const ICONS = { lift: 'lift', peak: 'mountain', hut: 'hut', lake: 'lake', waterfall: 'waterfall' } as const;
         context.translate(5, 5);
         context.scale(0.5, 0.5);
@@ -124,8 +126,8 @@ function markerImage(kind: FactsPlace['kind'] | 'start', pinned: boolean, colour
 
 /** Adds the layers of the source `overlay` and their images, over the routes. `colour` reads a colour of the theme. */
 export function addMarkerLayers(map: maplibregl.Map, colour: (name: string) => string) {
-    for (const kind of ['parking', 'lift', 'peak', 'hut', 'lake', 'waterfall', 'start'] as const) {
-        for (const pinned of kind === 'start' ? [false] : [false, true]) {
+    for (const kind of ['parking', 'lift', 'peak', 'hut', 'lake', 'waterfall'] as const) {
+        for (const pinned of [false, true]) {
             const id = `explore-${kind}${pinned ? '-pin' : ''}`;
             if (!map.hasImage(id)) map.addImage(id, markerImage(kind, pinned, colour), { pixelRatio: 2 });
         }
@@ -139,9 +141,8 @@ export function addMarkerLayers(map: maplibregl.Map, colour: (name: string) => s
         paint: { 'line-color': ink, 'line-width': 1.6, 'line-opacity': opacity, 'line-dasharray': [0.1, 3] } });
     map.addLayer({ id: 'explore-valley', type: 'circle', source: 'overlay', filter: role('valley'),
         paint: { 'circle-radius': 2.5, 'circle-opacity': opacity, 'circle-stroke-opacity': opacity, 'circle-color': colour('--panel'), 'circle-stroke-color': ink, 'circle-stroke-width': 1.5 } });
-    // Reserve room for the start and selected markers before placing the quieter symbols.
-    for (const id of [...MARKER_LAYERS, 'explore-start']) {
-        const priority = id === 'explore-hot' || id === 'explore-pin' || id === 'explore-start';
+    for (const id of MARKER_LAYERS) {
+        const priority = id === 'explore-hot' || id === 'explore-pin';
         map.addLayer({
             id, type: 'symbol', source: 'overlay', filter: role(id.slice(8)), minzoom: id === 'explore-parking' ? PARKING_ZOOM : 0,
             layout: {

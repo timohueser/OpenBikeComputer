@@ -57,7 +57,7 @@
     // The phone layout of the styles: the keys have a row of their own, with small keys.
     const phone = new MediaQuery('max-width: 760px');
     let cardHeight = $state(0);
-    let mapBox: HTMLElement, backTo: number | undefined;
+    let mapBox: HTMLElement, backTo: (() => void) | undefined;
     let mapButton = $state<HTMLButtonElement>();
     function scrollToMap() {
         mapBox.scrollIntoView({ block: 'start', behavior: 'instant' });
@@ -73,14 +73,16 @@
         window.scrollTo({ top: 0, behavior: 'instant' });
         mapButton?.focus({ preventScroll: true });
     }
-    // A phone has only one column. Keep the results' scroll position while inspecting a route or moving the start.
+    // On a phone, moving the start can change the height of the list above the map.
     const inspecting = $derived(phone.current && !!overlay && !!(card || pick));
     $effect(() => {
         if (inspecting) {
-            backTo = window.scrollY;
+            const top = window.scrollY;
+            backTo = mapBox.getBoundingClientRect().top < window.innerHeight / 2
+                ? scrollToMap : () => window.scrollTo({ top, behavior: 'instant' });
             scrollToMap();
-        } else if (backTo !== undefined) {
-            window.scrollTo({ top: backTo, behavior: 'instant' });
+        } else if (backTo) {
+            backTo();
             backTo = undefined;
         }
     });
@@ -259,7 +261,7 @@
     }
     @media (min-width: 1000px) and (height > 480px) {
         .cards.wide {
-            grid-template-columns: min(56%, 850px) minmax(0, 1fr);
+            grid-template-columns: min(52%, clamp(640px, 46%, 720px)) minmax(0, 1fr);
         }
     }
     .list {
@@ -290,6 +292,9 @@
         flex-direction: column;
         align-items: flex-end;
         gap: 6px;
+    }
+    @container (min-width: 480px) {
+        .map-buttons { flex-direction: row; }
     }
     /* The whole card with its close button stays in the map: its long text scrolls inside it. A card with a long text
        leaves a third of the map free for the line of its route, unless that leaves the card too little room. */

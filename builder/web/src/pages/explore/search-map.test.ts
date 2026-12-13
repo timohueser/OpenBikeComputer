@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { kmPerDegree, type Coordinate } from '../../lib/planner/geo';
 import type { CatalogFacts, CatalogRecord, FactsPlace } from '../../lib/planner/signed-routes';
 import { defaultQuery, find, type Loaded, type Query, type Row } from './search';
-import { MARKER_LAYERS, mapData, markerChoice, markers } from './search-map';
+import { mapData, mapStart, markerChoice, markers } from './search-map';
 
 const START: Coordinate = [8, 47];
 const at = (east: number, north = 0): Coordinate => [START[0] + east / (kmPerDegree * Math.cos(47 * Math.PI / 180)), START[1] + north / kmPerDegree];
@@ -58,11 +58,12 @@ describe('markers', () => {
 });
 
 describe('the layers of the markers', () => {
-    it('keeps access points clickable while emphasising the preview or hovered route and its cable', () => {
+    it('only dims unrelated access points and cables when a route has focus', () => {
         const rows = find(query(), loaded);
-        const muted = (hot?: Row) => mapData(rows, query(), hot, loaded.place, [rows[0]]).features
+        const muted = (hot?: Row) => mapData(rows, query(), hot, loaded.place).features
             .filter(feature => feature.properties!.muted).map(feature => feature.properties!.id ?? feature.properties!.role);
-        expect(muted()).toEqual(['w4', 'cable', 'valley']);
+        expect(muted()).toEqual([]);
+        expect(muted(rows[0])).toEqual(['w4', 'cable', 'valley']);
         expect(muted(rows[1])).toEqual(['n2']);
     });
 
@@ -70,10 +71,13 @@ describe('the layers of the markers', () => {
         const roles = (change: Partial<Query>) => mapData(find(query(change), loaded), query(change), undefined, id => places[id]).features
             .map(({ properties }) => `${properties!.role} ${properties!.id ?? ''}`.trim());
         expect(roles({ start: at(5, 2.1), car: true, wishes: { peak: 'nice', 'via:w7': 'nice' } }))
-            .toEqual(['parking n1', 'places n5', 'pin w7', 'start', 'reach']);
+            .toEqual(['parking n1', 'places n5', 'pin w7', 'reach']);
         expect(roles({ wishes: {} })).toEqual(['parking n2', 'lift w4', 'cable', 'valley']);
-        // A layer that takes a click holds only features with an id.
-        expect(MARKER_LAYERS.map(layer => layer.slice(8))).not.toContain('start');
+    });
+
+    it('places the start control at the pin while it overrides the chosen point', () => {
+        expect(mapStart(query({ start: START, pin: 'n2' }), loaded.place)).toEqual({ at: places.n2.at_udeg.map(v => v / 1e6), pinned: true });
+        expect(mapStart(query({ start: START }), loaded.place)).toEqual({ at: START, pinned: false });
     });
 });
 

@@ -35,11 +35,11 @@
     import HikeRow from './explore/HikeRow.svelte';
     import Journey from './explore/Journey.svelte';
     import { counts, defaultQuery, DRIVE_KM, driveCap, find, GRADE_TOP, keepQuery, keepSearch, loadBox, openingQuery, queryParams, reachBox, readQuery, storedQuery,
-        storedSearches, suggestions, wishesOf, type Loaded, type Query, type Shape, type Sort } from './explore/search';
+        storedSearches, suggestions, wishesOf, type Loaded, type Query, type Row, type Shape, type Sort } from './explore/search';
     import { apply, changes, EXAMPLES, ignored, often, phraseTable, type Choice } from './explore/phrases';
     import { effectiveQuery, resetSlot, slotSet, slotWords, type SlotId } from './explore/slots';
     import Wishes from './explore/Wishes.svelte';
-    import { addMarkerLayers, MARKER_LAYERS, mapData, markerChoice, myLocation, startAt } from './explore/search-map';
+    import { addMarkerLayers, MARKER_LAYERS, mapData, mapStart, markerChoice, myLocation, startAt } from './explore/search-map';
     import type { MapOverlay } from './routes/RoutesMap.svelte';
     import { hikeFigures, hikeGrade, hikes, LENGTH_TOP_M, SORT_WORDS, suggestionText } from './explore/words';
     import { bikeOf, signedHref } from './explore/signed-page';
@@ -445,9 +445,17 @@
         else setQuery({ start: at, pin: undefined });
     }
 
+    function moveStart(at?: [number, number]) {
+        selected = openSlot = undefined;
+        picking = !at;
+        if (at) setQuery({ start: startAt(at), pin: undefined });
+    }
+    const origin = $derived(mapStart(dayQuery, placeById));
     const pick = $derived(searching && picking
-        ? { text: 'Choose your start', cancel: () => picking = false, onpick: (at: [number, number]) => { picking = false; setQuery({ start: startAt(at), pin: undefined }); } }
+        ? { text: origin ? 'Choose a new start' : 'Choose your start', cancel: () => picking = false, onpick: moveStart }
         : undefined);
+    const canSetStart = $derived(facts && !origin);
+    const canOpenTrailView = $derived(hasTrailView(config) && searching && dayShown.length > 0 && !dayClosed);
     /** The markers of the search: the row under the pointer, else the open row, shows its places. */
     const overlay = $derived.by<MapOverlay | undefined>(() => {
         if (!searching) return undefined;
@@ -455,14 +463,14 @@
         const cards = previewsById;
         const rowOf = (id: string) => cards.get(id) ?? rows.find(row => String(row.record.id) === id);
         return {
-            previews: [...cards.keys()],
+            start: origin && { ...origin, move: moveStart },
             lineTip: id => {
                 const row = rowOf(id);
                 if (!row) return;
                 const text = [hikeGrade(row), ...hikeFigures(row).map(f => f.text + (f.climb ? ' ↑' : f.descent ? ' ↓' : ''))].filter(Boolean).join(' · ');
                 return { title: signedOf(row.record).name, text };
             },
-            data: hovered => mapData(rows, now, (hovered === undefined ? undefined : rowOf(hovered)) ?? open, place, [...cards.values()]),
+            data: hovered => mapData(rows, now, (hovered === undefined ? undefined : rowOf(hovered)) ?? open, place),
             add: addMarkerLayers, hit: MARKER_LAYERS,
             choice: id => {
                 const choice = markerChoice(id, now, place);
@@ -563,9 +571,9 @@
     }
 
     /** The planner makes the plan; "Find another route" there brings this state back. */
-    function plan(item: SignedItem) {
+    function plan(item: SignedItem, row?: Row) {
         const route = item.record as RouteRecord;
-        openSigned(route, routePlan(route));
+        openSigned(route, { ...routePlan(route, row?.reverse), outAndBack: row?.shape === 'back' });
     }
 
     async function planStretch(record: CatalogRecord, parts: TrailPart[], reverse: boolean, loop: boolean, active: () => boolean) {
@@ -592,7 +600,7 @@
 <ListAndMap title="Explore" items={mapItems} shown={mapShown} {place} fit={0} look="signed" credits={covers ? [...coverCredits, ...credits] : credits}
     selected={tab === 'day' ? chosen ? [chosen.id] : [] : staged ? [staged.id] : []} {marked} {together} {overlay} {pick} onselect={select} onview={next => setView(wrapped(next))}
     card={tab === 'day' ? chosen ? card : undefined : staged ? stageCard : trailAbout ? trailCard : undefined}
-    mapButtons={!pick && hasTrailView(config) && tab === 'day' && dayShown.length && !dayClosed ? mapButtons : undefined} tabs={config.trails ? dayOrLong : undefined}
+    mapButtons={!pick && (canSetStart || canOpenTrailView) ? mapButtons : undefined} tabs={config.trails ? dayOrLong : undefined}
     actions={activities} wide bar={searchBar} {list} />
 
 {#snippet activities(small: boolean)}
@@ -636,7 +644,7 @@
         </ul>
     {:else if listed}
         <!-- The rows of the last view stay until the answer for this view comes. -->
-        <ul bind:this={rows} onscroll={drawMore} aria-busy={busy}>
+        <ul bind:this={rows} class:browsing onscroll={drawMore} aria-busy={busy}>
             {#if browsing}
                 {#each shelves as shelf (shelf.id)}
                     <li>
@@ -695,7 +703,7 @@
         {#snippet panel(id)}
             {#if id === 'from'}
                 <Journey query={dayQuery} cap={start ? driveCap(start[1]) : DRIVE_KM.max} place={placeById} {picking}
-                    onpicking={on => { picking = on; if (on) openSlot = undefined; }} onchange={setQuery} />
+                    onpicking={on => { if (on) moveStart(); else picking = false; }} onchange={setQuery} />
             {:else if id === 'hike'}
                 <HikePanel query={shownQuery} trails={tab === 'long'} lifts={!!config.facts} ungraded={tally?.ungraded ?? 0} {lengths} {climbs} onchange={setHike} />
             {:else}
@@ -706,7 +714,7 @@
 {/snippet}
 
 {#snippet card(refocus: () => void)}
-    <SignedCard item={chosen!} row={opened} href={linkOf(chosen!.record)} {oncover} onplan={() => plan(chosen!)} onclose={() => { refocus(); selected = undefined; }} />
+    <SignedCard item={chosen!} row={opened} href={linkOf(chosen!.record)} {oncover} onplan={() => plan(chosen!, opened)} onclose={() => { refocus(); selected = undefined; }} />
 {/snippet}
 
 {#snippet dayOrLong()}
@@ -727,10 +735,15 @@
 {/snippet}
 
 {#snippet mapButtons()}
-    <button type="button" class="obc-key trailview" bind:this={trailViewButton} aria-busy={opening} title={trailViewTitle} onclick={openTrailView}>
-        {#if opening}<span class="spinner" aria-hidden="true"></span>{:else}<Icon name="binoculars" size={18} />{/if}TrailView
-    </button>
-    {#if notice && notice.view === view}<p class="trailview-notice obc-float" role="status">{notice.text}</p>{/if}
+    {#if canSetStart}
+        <button type="button" class="obc-key" onclick={() => moveStart()}><Icon name="pin" />Set start</button>
+    {/if}
+    {#if canOpenTrailView}
+        <button type="button" class="obc-key trailview" bind:this={trailViewButton} aria-busy={opening} title={trailViewTitle} onclick={openTrailView}>
+            {#if opening}<span class="spinner" aria-hidden="true"></span>{:else}<Icon name="binoculars" size={18} />{/if}TrailView
+        </button>
+        {#if notice && notice.view === view}<p class="trailview-notice obc-float" role="status">{notice.text}</p>{/if}
+    {/if}
 {/snippet}
 
 {#if trailView}
@@ -925,6 +938,9 @@
         margin-top: 10px;
         background: linear-gradient(var(--parchment-2), var(--parchment-2)) 0 0 / 62% 12px no-repeat,
             linear-gradient(var(--parchment-2), var(--parchment-2)) 0 100% / 38% 10px no-repeat;
+    }
+    @media (min-width: 761px) {
+        ul.browsing { container-type: size; }
     }
     @media (max-width: 760px) {
         ul {

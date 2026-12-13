@@ -1,10 +1,10 @@
-import { emptyTrip, loopTrip, routeToTrip, type RoutePoint, type Trip } from './editor';
+import { emptyTrip, loopTrip, routeToTrip, thereAndBack, type RoutePoint, type Trip } from './editor';
 import type { Coordinate } from './geo';
 import type { BikeType } from './riding-profiles';
 import { routePlan, type CatalogRecord, type RouteRecord, type TrailPart } from './signed-routes';
 
 /** Index 0 in `turnarounds` marks a loop start where the route turns back. The route request sends only interior indices, so it counts once "Start the loop here" moves the start. */
-export interface RoutePlan { points: Coordinate[]; turnarounds: number[] }
+export interface RoutePlan { points: Coordinate[]; turnarounds: number[]; outAndBack?: boolean }
 
 /** The stage plans of a long route in one plan, each stage finish joined to the next stage start. */
 export function joinedPlan(stages: RoutePlan[]): RoutePlan {
@@ -28,7 +28,7 @@ export function routeBase(route: CatalogRecord, trip: Trip): Trip {
 }
 
 /** A plan of `base` that follows `plan`, from the route's own start. At a turnaround the route turns back. A loop plan ends at its start. */
-export function planTrip(base: Trip, { points, turnarounds }: RoutePlan, loop: boolean): Trip {
+export function planTrip(base: Trip, { points, turnarounds, outAndBack }: RoutePlan, loop: boolean): Trip {
     const shape = (point: RoutePoint, index: number): RoutePoint => turnarounds.includes(index) ? { ...point, turnaround: true } : point;
     if (loop) {
         const trip = loopTrip(base, points.slice(0, -1));
@@ -37,9 +37,10 @@ export function planTrip(base: Trip, { points, turnarounds }: RoutePlan, loop: b
     const last = points.length - 1;
     const route = points.map((coordinate, i): RoutePoint => shape({
         id: crypto.randomUUID(), coordinate: [...coordinate],
-        ...i === 0 ? { kind: 'start', label: 'Start' } : i === last ? { kind: 'finish', label: 'Finish' } : { kind: 'via', label: 'Shaping point' },
+        ...i === 0 ? { kind: 'start', label: 'Start' } : i === last ? { kind: 'finish', label: outAndBack ? 'Turnaround' : 'Finish' } : { kind: 'via', label: 'Shaping point' },
     }, i));
-    return { ...base, loop: undefined, splits: undefined, points: route, routeOrder: route.slice(1, -1).map(point => point.id) };
+    const trip = { ...base, loop: undefined, splits: undefined, points: route, routeOrder: route.slice(1, -1).map(point => point.id) };
+    return outAndBack ? thereAndBack(trip) : trip;
 }
 
 /** The index of the first point of the appended plan. */
@@ -75,11 +76,7 @@ export function stretchPlan(parts: StretchPart[], reverse = false, loop = false)
         const nextIndex = plan.points.length;
         let start: number | undefined;
         if (record) {
-            const stage = routePlan(record);
-            if (!!part.backwards !== reverse) {
-                stage.points.reverse();
-                stage.turnarounds = stage.turnarounds.map(index => stage.points.length - 1 - index);
-            }
+            const stage = routePlan(record, !!part.backwards !== reverse);
             start = appendPlan(plan, stage, !before?.missing);
         }
         if (!before || (!(reverse ? part.cut : before.cut) && before.stage !== part.stage)) {
