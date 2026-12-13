@@ -219,6 +219,25 @@ struct RideState {
     pending_append_crc: u32,
 }
 
+impl RideState {
+    /// A ride that has recorded nothing yet: the state a ride start leaves before its first checkpoint.
+    fn start(entry: &Entry) -> Self {
+        RideState {
+            id: entry.meta.id,
+            revision: entry.meta.revision,
+            ranges: entry.ranges,
+            flushed: 0,
+            next_sequence: 1,
+            tail_len: 0,
+            payload_crc: 0,
+            resume: [0; RIDE_RESUME_LEN],
+            pending_proof: 0,
+            pending_append_len: 0,
+            pending_append_crc: 0,
+        }
+    }
+}
+
 struct SlotWrite<'a> {
     sequence: u64,
     flushed: u64,
@@ -428,6 +447,11 @@ impl<'a, 'b, D: BlockDevice> BodyWriter<'a, 'b, D> {
         }
         Ok(self.digest.finalize())
     }
+}
+
+/// The entry of `revision` in the retained and head pair that [`FlatStore::find`] returns.
+fn of_revision(found: (Option<Entry>, Option<Entry>), revision: Revision) -> Option<Entry> {
+    [found.0, found.1].into_iter().flatten().find(|entry| entry.meta.revision == revision)
 }
 
 /// One resolved mutation: what it will write, what it displaces, and what it gives back.
@@ -816,12 +840,7 @@ impl<D: BlockDevice> FlatStore<D> {
         if !self.mode().readable() {
             return Err(StoreError::ReadOnly);
         }
-        let (retained, head) = self.find(id)?;
-        let entry = [retained, head]
-            .into_iter()
-            .flatten()
-            .find(|entry| entry.meta.revision == revision)
-            .ok_or(StoreError::NotFound)?;
+        let entry = of_revision(self.find(id)?, revision).ok_or(StoreError::NotFound)?;
         let blocks = self.geometry.extent_blocks();
         let mut count = 0usize;
         for (first, extents) in entry.ranges.iter() {
@@ -926,8 +945,8 @@ impl<D: BlockDevice> FlatStore<D> {
         // extents allocated until the next mount. A failed read is not evidence the entry is gone:
         // freeing a live entry's extents would let the next allocation overlap it, and an overlap is a
         // rule only a mount checks.
-        let Ok((retained, head)) = self.find(hold.id) else { return };
-        let live = [retained, head].into_iter().flatten().find(|entry| entry.meta.revision == hold.revision);
+        let Ok(found) = self.find(hold.id) else { return };
+        let live = of_revision(found, hold.revision);
         let mut free = self.free.borrow_mut();
         for (first, count) in hold.ranges.iter() {
             // A range may end at extent 65,535, so its end does not fit the index type.
@@ -1133,19 +1152,7 @@ impl<D: BlockDevice> FlatStore<D> {
             *candidate =
                 Slot::decode(&block, slot, &self.store, self.extents).ok().filter(|decoded| decoded.describes(entry));
         }
-        let mut ride = RideState {
-            id: entry.meta.id,
-            revision: entry.meta.revision,
-            ranges: entry.ranges,
-            flushed: 0,
-            next_sequence: 1,
-            tail_len: 0,
-            payload_crc: 0,
-            resume: [0; RIDE_RESUME_LEN],
-            pending_proof: 0,
-            pending_append_len: 0,
-            pending_append_crc: 0,
-        };
+        let mut ride = RideState::start(entry);
         while let Some(index) = candidates
             .iter()
             .enumerate()
@@ -1176,9 +1183,7 @@ impl<D: BlockDevice> FlatStore<D> {
                 // The logical gate is durable before this copy. A cut here leaves the same logical
                 // gate and proof for the next boot to retry.
                 if self.repair_rollover(entry.ranges, &proof).is_err() {
-                    let mut served = self.served.get();
-                    served.mode = Mode::CatalogUnreadable;
-                    self.served.set(served);
+                    self.served.set(Served { mode: Mode::CatalogUnreadable, ..self.served.get() });
                     self.ride.set(None);
                     self.recovered.set(None);
                     return;
@@ -1358,12 +1363,7 @@ impl<D: BlockDevice> FlatStore<D> {
     fn resolve(&self, mutation: &Mutation) -> Result<Resolved, StoreError> {
         match mutation {
             Mutation::Remove { id, revision } => {
-                let (retained, head) = self.find(*id)?;
-                let existing = [retained, head]
-                    .into_iter()
-                    .flatten()
-                    .find(|entry| entry.meta.revision == *revision)
-                    .ok_or(StoreError::NotFound)?;
+                let existing = of_revision(self.find(*id)?, *revision).ok_or(StoreError::NotFound)?;
                 Ok(Resolved {
                     key: (*id, *revision),
                     entry: None,
@@ -1382,8 +1382,7 @@ impl<D: BlockDevice> FlatStore<D> {
                     return Err(StoreError::ReadOnly);
                 }
                 let (retained, head) = self.find(meta.id)?;
-                let existing =
-                    [retained, head].into_iter().flatten().find(|entry| entry.meta.revision == meta.revision);
+                let existing = of_revision((retained, head), meta.revision);
                 match source {
                     PutSource::Amend => {
                         let existing = existing.ok_or(StoreError::NotFound)?;
@@ -1715,7 +1714,7 @@ impl<D: BlockDevice> Store for FlatStore<D> {
         let (retained, head) = self.find(id)?;
         let entry = match revision {
             None => head,
-            Some(revision) => [retained, head].into_iter().flatten().find(|entry| entry.meta.revision == revision),
+            Some(revision) => of_revision((retained, head), revision),
         }
         .ok_or(StoreError::NotFound)?;
         // The store did not write a reserve's bytes, so there is nothing here to serve.
@@ -1849,16 +1848,11 @@ impl<D: BlockDevice> Store for FlatStore<D> {
             ride.resume = *checkpoint.resume;
             ride.pending_proof = proof_sequence;
             ride.pending_append_len = checkpoint.append.len() as u32;
-            let mut append_digest = Crc32::new();
-            append_digest.update(checkpoint.append);
-            ride.pending_append_crc = append_digest.finalize();
+            ride.pending_append_crc = super::raw::crc32(checkpoint.append);
             // Both gates are now authoritative. Publish the pending state before the fallible page
             // copy so a same-boot retry repairs from the proof without touching either gate.
             self.ride.set(Some(ride));
             self.repair_rollover(ride.ranges, &proof)?;
-            ride.pending_proof = 0;
-            ride.pending_append_len = 0;
-            ride.pending_append_crc = 0;
         } else {
             let following_sequence = ride.next_sequence.checked_add(1).ok_or(StoreError::ReadOnly)?;
             self.write_ride_slot(
@@ -1893,12 +1887,10 @@ impl<D: BlockDevice> FlatStore<D> {
         // Both gates already include the caller's delta, so applying `append` again would double it.
         // The retry proves it is asking for exactly that logical checkpoint through the full payload
         // CRC and resume anchor.
-        let mut append_digest = Crc32::new();
-        append_digest.update(checkpoint.append);
         if checkpoint.payload_crc != ride.payload_crc
             || checkpoint.resume != &ride.resume
             || checkpoint.append.len() != ride.pending_append_len as usize
-            || append_digest.finalize() != ride.pending_append_crc
+            || super::raw::crc32(checkpoint.append) != ride.pending_append_crc
         {
             return Err(StoreError::Invalid);
         }
@@ -2098,19 +2090,7 @@ impl<D: BlockDevice> FlatStore<D> {
             plan.iter().filter_map(|resolved| resolved.entry).find(|entry| entry.meta.flags.has(EntryFlags::RECORDING));
         if let Some(entry) = started {
             let same = self.ride.get().filter(|ride| (ride.id, ride.revision) == (entry.meta.id, entry.meta.revision));
-            self.ride.set(Some(RideState {
-                id: entry.meta.id,
-                revision: entry.meta.revision,
-                ranges: entry.ranges,
-                flushed: same.map_or(0, |ride| ride.flushed),
-                next_sequence: same.map_or(1, |ride| ride.next_sequence),
-                tail_len: same.map_or(0, |ride| ride.tail_len),
-                payload_crc: same.map_or(0, |ride| ride.payload_crc),
-                resume: same.map_or([0; RIDE_RESUME_LEN], |ride| ride.resume),
-                pending_proof: same.map_or(0, |ride| ride.pending_proof),
-                pending_append_len: same.map_or(0, |ride| ride.pending_append_len),
-                pending_append_crc: same.map_or(0, |ride| ride.pending_append_crc),
-            }));
+            self.ride.set(Some(RideState { ranges: entry.ranges, ..same.unwrap_or(RideState::start(&entry)) }));
             // `recovered` is a mount-time offer, not a mirror of the active ride. Manufacturing a
             // zero-length recovery here would make a later recorder construction offer that new ride
             // as if it had survived a reset.
