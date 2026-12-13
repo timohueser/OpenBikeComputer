@@ -396,10 +396,7 @@ impl<'a> Reader<'a> {
         should_decode: impl Fn(u8) -> bool,
         visit: impl FnMut(FeatureRef),
     ) -> Result<DecodeStatus, MapReadError> {
-        let l = match self.lods().get(lod) {
-            Some(l) => l,
-            None => return Err(MapReadError::Malformed),
-        };
+        let l = self.lods().get(lod).ok_or(MapReadError::Malformed)?;
         // Resolve the chunk's extent from the offset table first: that read borrows the cache, so
         // it must finish before the `load_chunk` borrow. `chunk_range` validates the pair.
         let (start, len) = self.chunk_range(l, chunk_id)?;
@@ -409,10 +406,7 @@ impl<'a> Reader<'a> {
             return Err(MapReadError::Cache(CacheError::Busy));
         }
         let mut cache = self.cache.try_borrow_mut().map_err(MapReadError::Cache)?;
-        let loc = match cache.load_chunk(self.src, lod as u8, chunk_id, start, len, node) {
-            Ok(loc) => loc,
-            Err(error) => return Err(MapReadError::Source(error)),
-        };
+        let loc = cache.load_chunk(self.src, lod as u8, chunk_id, start, len, node).map_err(MapReadError::Source)?;
         let chunk = match loc {
             ChunkLoc::Slot(i) => &cache.chunks[i].buf[..len],
             ChunkLoc::Scratch => &cache.scratch[..len],
@@ -844,7 +838,7 @@ fn read_ring<const P: usize>(
 /// Parse the `lod_count` LOD-table entries. It validates that each layer's index, table and chunk
 /// region lie within the file, so `for_each_chunk` and `decode_chunk` can skip bounds math, and
 /// that its `chunk_size` fits the decode scratch ([`MAX_CHUNK_BYTES`]). The table's last entry is
-/// the layer's total chunk bytes ([`Lod::chunk_bytes_total`]), which bounds the region here and
+/// the layer's total chunk bytes ([`Lod::chunk_units_total`]), which bounds the region here and
 /// every later per-chunk offset pair with no further reads.
 pub(crate) fn parse_lod_table(
     src: &dyn ByteSource,

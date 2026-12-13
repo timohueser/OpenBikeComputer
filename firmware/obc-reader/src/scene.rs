@@ -118,16 +118,7 @@ impl MapScene for Reader<'_> {
             }
             report.chunks_visited += 1;
             match self.for_each_feature_filtered(lod, cid, &node, points, ring_lens, &should_decode, |feature| {
-                visit(Candidate {
-                    token: token(cid, feature.offset()),
-                    feature: Feature::new(
-                        feature.style_id,
-                        feature.kind,
-                        feature.points(),
-                        feature.ring_lens(),
-                        feature.bbox(),
-                    ),
-                });
+                visit(Candidate { token: token(cid, feature.offset()), feature: scene_feature(&feature) });
             }) {
                 Ok(status) => {
                     report.capacity_dropped = report.capacity_dropped.saturating_add(status.capacity_dropped);
@@ -171,16 +162,7 @@ impl MapScene for Reader<'_> {
             let (cid, offset) = token_parts(token);
             match self.decode_cached_feature_at(lod, cid, offset, points, ring_lens) {
                 Ok(Some(feature)) => {
-                    let admitted = selected.decoded(
-                        i,
-                        Feature::new(
-                            feature.style_id,
-                            feature.kind,
-                            feature.points(),
-                            feature.ring_lens(),
-                            feature.bbox(),
-                        ),
-                    );
+                    let admitted = selected.decoded(i, scene_feature(&feature));
                     if admitted && !cached_chunks.contains(&cid) {
                         let _ = cached_chunks.push(cid);
                     }
@@ -211,16 +193,7 @@ impl MapScene for Reader<'_> {
                 }
                 match self.decode_feature_at(lod, cid, offset, &node, points, ring_lens) {
                     Ok(feature) => {
-                        refetched |= selected.decoded(
-                            i,
-                            Feature::new(
-                                feature.style_id,
-                                feature.kind,
-                                feature.points(),
-                                feature.ring_lens(),
-                                feature.bbox(),
-                            ),
-                        );
+                        refetched |= selected.decoded(i, scene_feature(&feature));
                     }
                     Err(error) => {
                         let _ = selected.failed(i, feature_error(error));
@@ -236,4 +209,8 @@ impl MapScene for Reader<'_> {
         }
         report
     }
+}
+
+fn scene_feature<'a>(feature: &crate::FeatureRef<'a>) -> Feature<'a> {
+    Feature::new(feature.style_id, feature.kind, feature.points(), feature.ring_lens(), feature.bbox())
 }

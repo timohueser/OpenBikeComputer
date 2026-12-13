@@ -42,8 +42,8 @@ use heapless::Vec;
 use crate::Error;
 use obc_formats::io::{rd_i32, rd_u16, rd_u32, ByteSource};
 use obc_formats::obcm::{
-    OffsetScale, ScaledOffset, HEADER_DARK_MARKER_COLOR_OFF, HEADER_DARK_STYLE_OFFSET_OFF, HEADER_LEN,
-    HEADER_OFFSET_SCALE_OFF, HEADER_TERRAIN_LENGTH_OFF, HEADER_TERRAIN_OFFSET_OFF, LOD_ENTRY_LEN, NAV_MAX_PROFILES,
+    OffsetScale, HEADER_DARK_MARKER_COLOR_OFF, HEADER_DARK_STYLE_OFFSET_OFF, HEADER_LEN, HEADER_OFFSET_SCALE_OFF,
+    HEADER_TERRAIN_LENGTH_OFF, HEADER_TERRAIN_OFFSET_OFF, LOD_ENTRY_LEN, NAV_MAX_PROFILES,
 };
 use obc_formats::obcm::{
     BRANCH_BIT, EMPTY_LEAF, STYLE_DASHED_BIT, STYLE_FIXED_WIDTH_BIT, STYLE_HAS_COLOR2_BIT, STYLE_PRIORITY_MASK,
@@ -99,13 +99,6 @@ fn index_end(index_offset: u64, node_count: usize) -> Option<u64> {
 #[inline]
 fn aligned_index_end(scale: OffsetScale, index_offset: u64, node_count: usize) -> Option<u64> {
     scale.align_up(index_end(index_offset, node_count)?)
-}
-
-/// Resolve one stored scaled offset field to a byte position in this file. The scale rides inside
-/// [`ScaledOffset`], so an offset read from one file cannot be resolved against another's unit.
-#[inline]
-pub(crate) fn resolve(offset: ScaledOffset) -> u64 {
-    offset.bytes()
 }
 
 /// Byte range `[start, end)` of chunk `chunk_id` in a section whose chunks lie a fixed
@@ -183,7 +176,7 @@ pub(crate) fn parse_header(h: &[u8; HEADER_LEN]) -> Result<MapHeader, Error> {
     let terrain = if terrain_offset.is_zero() {
         None
     } else {
-        Some(TerrainRegion { offset: resolve(terrain_offset), len: resolve(terrain_len) })
+        Some(TerrainRegion { offset: terrain_offset.bytes(), len: terrain_len.bytes() })
     };
     Ok(MapHeader { version, bbox: BBox { min_lon, min_lat, max_lon, max_lat }, marker_colors, scale, terrain })
 }
@@ -226,7 +219,7 @@ pub(crate) fn parse_prologue(src: &dyn ByteSource) -> Result<HeaderPrologue, Err
     src.read_at(0, &mut header).map_err(Error::Source)?;
     let map = parse_header(&header)?;
     let lod_count = header[25] as usize;
-    let lod_table_offset = resolve(map.scale.offset(rd_u32(&header, 26)));
+    let lod_table_offset = map.scale.offset(rd_u32(&header, 26)).bytes();
     if lod_count == 0 {
         return Err(Error::BadOffset);
     }
@@ -297,10 +290,10 @@ impl MapTables {
     pub fn parse_in_place<'a>(src: &dyn ByteSource, slot: &'a mut MaybeUninit<Self>) -> Result<&'a Self, Error> {
         let HeaderPrologue { header, map, lod_count, lod_table_offset, total } = parse_prologue(src)?;
         let MapHeader { version, bbox, marker_colors, scale, terrain } = map;
-        let style_offset = resolve(scale.offset(rd_u32(&header, 21)));
-        let dark_style_offset = resolve(scale.offset(rd_u32(&header, HEADER_DARK_STYLE_OFFSET_OFF)));
-        let poi_section_offset = resolve(scale.offset(rd_u32(&header, 32)));
-        let nav_section_offset = resolve(scale.offset(rd_u32(&header, 36)));
+        let style_offset = scale.offset(rd_u32(&header, 21)).bytes();
+        let dark_style_offset = scale.offset(rd_u32(&header, HEADER_DARK_STYLE_OFFSET_OFF)).bytes();
+        let poi_section_offset = scale.offset(rd_u32(&header, 32)).bytes();
+        let nav_section_offset = scale.offset(rd_u32(&header, 36)).bytes();
 
         // The style table does not start at the header's end: the header is no whole number of
         // units, so the table begins at the first unit boundary past it and the gap is filler.
@@ -398,11 +391,6 @@ impl MapTables {
     /// parsed tables.
     pub fn nav_profiles(&self) -> &[MapProfile] {
         &self.profiles
-    }
-
-    #[inline]
-    pub fn backdrop_style(&self) -> Option<&Style> {
-        self.backdrops[MapStyleSet::Light.index()].as_ref()
     }
 
     /// Whether the map carries a non-empty nav graph.
