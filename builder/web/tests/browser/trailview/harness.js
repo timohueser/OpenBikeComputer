@@ -10,14 +10,15 @@ export const SWIFTSHADER = ['--enable-unsafe-webgpu', '--enable-features=Vulkan'
 export const EXECUTABLE = process.env.OBC_CHROMIUM || undefined;
 /** WebGPU on the machine's GPU. Chromium on Linux gives no adapter without Vulkan. */
 export const GPU = ['--enable-webgpu-developer-features', ...(process.platform === 'linux' ? ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=vulkan', '--ignore-gpu-blocklist'] : [])];
-/**
- * The browser of a script: with `gpu` the machine's GPU, else SwiftShader. Only a GPU `window` is not
- * headless, and macOS keeps one by default: its GPU is proven in a window only. With OBC_BROWSER_WS set,
- * it connects to that Playwright browser server instead; closing it then only disconnects.
- */
-export function launch(gpu, window = process.platform !== 'linux') {
+/** Headless WebGPU on macOS needs full Chromium because the headless shell exposes no Metal adapter. */
+export function launchOptions(gpu, window = process.platform === 'win32') {
+    const channel = gpu && !window && process.platform === 'darwin' && !EXECUTABLE ? 'chromium' : undefined;
+    return { executablePath: EXECUTABLE, channel, headless: !(gpu && window), args: gpu ? GPU : SWIFTSHADER };
+}
+/** With OBC_BROWSER_WS set, closing the browser only disconnects from its Playwright server. */
+export function launch(gpu, window) {
     if (process.env.OBC_BROWSER_WS) return chromium.connect(process.env.OBC_BROWSER_WS);
-    return chromium.launch({ executablePath: EXECUTABLE, headless: !(gpu && window), args: gpu ? GPU : SWIFTSHADER });
+    return chromium.launch(launchOptions(gpu, window));
 }
 export const DIST = new URL('../../../dist/trailview/', import.meta.url).pathname;
 const FIXTURE = new URL('./fixture/terrain/', import.meta.url).pathname;
