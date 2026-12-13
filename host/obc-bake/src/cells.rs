@@ -945,6 +945,9 @@ impl CellBakery<'_> {
     /// is dropped from the list and reported, rather than named in a document the generator would
     /// then refuse whole. Returns whether the region's selection came out complete.
     fn write_region(&self, r: &Resolved, progress: &Progress) -> Result<bool, String> {
+        let dir = r.region.segments().iter().fold(self.opts.out.join(REGIONS_DIR), |p, seg| p.join(seg));
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+
         let mut cells: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut missing = 0usize;
         for band in &self.opts.bands.bands {
