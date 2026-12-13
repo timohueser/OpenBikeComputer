@@ -657,7 +657,6 @@ fn decode_one_feature<'b, const P: usize, const R: usize>(
 
     let anchor = (node.min_lon.wrapping_add(ax), node.min_lat.wrapping_add(ay));
 
-    // Seeded inverted, widened per vertex.
     let mut bounds = BBox { min_lon: i32::MAX, min_lat: i32::MAX, max_lon: i32::MIN, max_lat: i32::MIN };
 
     let mut failure = None;
