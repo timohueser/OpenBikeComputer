@@ -152,8 +152,6 @@ pub struct MapPlan {
 
     /// Total bytes, computable before the write and re-checked after it.
     pub bytes: u64,
-    /// Filled by [`write`].
-    pub sha256: [u8; 32],
 }
 
 impl MapPlan {
@@ -252,21 +250,16 @@ struct Layout {
 }
 
 /// Compute a map's total size without writing it, so an over-size file is refused rather than
-/// emitted.
-pub fn projected_bytes(plan: &MapPlan, style_len: usize, poi_len: u64, nav: crate::nav::NavProjection) -> Result<u64> {
-    Ok(plan.layout(style_len, poi_len, nav)?.total)
-}
-
-/// The nav section's exact bytes in `plan`, for the assembly report. Kept beside
-/// [`projected_bytes`] so reporting and the write use the same absolute-offset arithmetic.
-pub fn projected_nav_bytes(
+/// emitted, and beside it the nav section's exact bytes for the assembly report: both from the
+/// absolute-offset arithmetic the write uses.
+pub fn projected_bytes(
     plan: &MapPlan,
     style_len: usize,
     poi_len: u64,
     nav: crate::nav::NavProjection,
-) -> Result<u64> {
+) -> Result<(u64, u64)> {
     let layout = plan.layout(style_len, poi_len, nav)?;
-    Ok(nav.bytes_at(layout.nav_offset))
+    Ok((layout.total, nav.bytes_at(layout.nav_offset)))
 }
 
 /// Write the map: header, style table, LOD table, every LOD region, the POI section, the nav
@@ -321,16 +314,6 @@ pub fn write(
     let terrain_bytes = terrain.as_ref().map_or(0, |t| t.bytes());
     debug_assert_eq!(plan.terrain_bytes, terrain_bytes, "the plan's raster length is the raster it is handed");
     fits_ceiling(l.total, "the map")?;
-    // The one producer rule: the scale must cover the file it writes. Stated where the bytes are,
-    // because a reader that never resolves the last section never sees a thing wrong and the
-    // producer is the only party positioned to notice.
-    if !SCALE.covers(l.total) {
-        return Err(Error::Capacity(format!(
-            "the map would be {} bytes, past the interior `Offset Scale` {} addresses (OBCM §1.1)",
-            l.total,
-            SCALE.log2()
-        )));
-    }
 
     let mut hasher = Sha256::new();
     // The bytes the sink actually received, counted independently of where the cursor thinks it is.
@@ -680,15 +663,7 @@ mod tests {
     }
 
     fn plan() -> MapPlan {
-        MapPlan {
-            box_: bx(),
-            lods: Vec::new(),
-            landmark_bytes: 0,
-            peak_bytes: 0,
-            terrain_bytes: 0,
-            bytes: 1234,
-            sha256: [0; 32],
-        }
+        MapPlan { box_: bx(), lods: Vec::new(), landmark_bytes: 0, peak_bytes: 0, terrain_bytes: 0, bytes: 1234 }
     }
 
     /// One wall, and it is the format's: the number a producer may write and the number a reader
@@ -734,7 +709,7 @@ mod tests {
         let nav = MergedNav::empty(Default::default());
         let nav_projection = nav.projection(&[]);
 
-        let projected = projected_bytes(&p, 0, poi.section_len(), nav_projection).expect("a u64 holds it");
+        let (projected, _) = projected_bytes(&p, 0, poi.section_len(), nav_projection).expect("a u64 holds it");
         assert!(projected > u32::MAX as u64, "the projection is past 4 GiB: {projected}");
         assert!(fits_ceiling(projected, "the map").is_ok(), "…and inside the format's interior");
         // Nothing wrapped: the total is the sum of its parts computed in u64.
@@ -769,7 +744,7 @@ mod tests {
         let nav = MergedNav::empty(Default::default());
         let nav_projection = nav.projection(&[]);
 
-        let projected = projected_bytes(&p, 0, poi.section_len(), nav_projection).expect("a u64 holds it");
+        let (projected, _) = projected_bytes(&p, 0, poi.section_len(), nav_projection).expect("a u64 holds it");
         assert!(projected > FILE_CEILING);
 
         let mut sink = |_: &[u8]| -> Result<()> { panic!("a refused map writes no bytes") };
