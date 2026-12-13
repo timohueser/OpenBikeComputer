@@ -3,6 +3,7 @@
 pub(crate) mod assemble;
 mod connector;
 mod long;
+pub(crate) mod loops;
 mod merge;
 pub mod sources;
 pub mod trails;
@@ -394,6 +395,7 @@ pub struct Report {
     pub seconds: f64,
     /// What became of the jobs of each second source, by its id; null without one.
     pub sources: Value,
+    pub generated: Value,
 }
 
 /// The median, the 90th percentile and the maximum.
@@ -454,6 +456,9 @@ impl Report {
         if !self.sources.is_null() {
             report["sources"] = self.sources.clone();
         }
+        if !self.generated.is_null() {
+            report["generated"] = self.generated.clone();
+        }
         report
     }
 }
@@ -471,11 +476,12 @@ pub fn check(profiles: &[Profile]) -> Result<(), String> {
 /// package is installed whole into a work folder for the time of the catalog. A router holds only
 /// its search, so the workers are the CPUs. Returns each trail, as `trails::trails` gives it, and
 /// the report.
-pub fn write(
+pub(crate) fn write(
     directory: &Path,
     cells: &Path,
     osm: Data,
     sources: Option<&Path>,
+    walks: Option<loops::Candidates>,
 ) -> Result<(Vec<(Value, Value)>, Report), String> {
     let started = Instant::now();
     let sources = sources.map(sources::read).transpose()?.unwrap_or_default();
@@ -488,7 +494,10 @@ pub fn write(
     eprintln!("Installed {} files of {} bytes for the route catalog", installed.files, installed.bytes);
     let region = planner_router::open(&target, false).map_err(|e| e.to_string())?;
     let workers = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let (records, mut report) = catalog(&region, osm, sources, workers, SECTION_M)?;
+    let (mut records, mut report) = catalog(&region, osm, sources, workers, SECTION_M)?;
+    if let Some(walks) = walks {
+        loops::select(&region, walks, &mut records, &mut report)?;
+    }
     let trails = trails::trails(&records);
     report.trails_by_hours =
         trails.iter().filter(|(_, record)| record["stage_count"].as_u64().is_none_or(|count| count < 2)).count();
@@ -1271,7 +1280,11 @@ fn planned<H: Host>(
     // An out-and-back spur retraces its nodes; its tip is a turnaround.
     let tips: Vec<usize> = (1..line.len().saturating_sub(1)).filter(|&k| line[k - 1] == line[k + 1]).collect();
     let mut limits = Limits { control: Control::default(), max_calls: SEARCH_CALLS * profiles.len(), calls: 0 };
-    let plan = shape::shape(router, profiles, line, &tips, length, closed, &mut limits);
+    let plan = if header.contains_key("made") {
+        loops::plan(router, profiles[0], line, &tips, &mut limits)
+    } else {
+        shape::shape(router, profiles, line, &tips, length, closed, &mut limits)
+    };
     *calls += limits.calls;
     let plan = plan.map_err(|failure| match failure {
         Failure::TooManyPoints => Reason::TooManyPoints,
@@ -1292,6 +1305,9 @@ fn planned<H: Host>(
     // Every vertex of the plan route: a simple line can cut across a small piece of France.
     let french = crate::country::in_france(&geometry);
     let mut record = header.clone();
+    if record.contains_key("made") {
+        loops::check(&plan, line, &mut record)?;
+    }
     if french {
         record.remove("symbol");
     }

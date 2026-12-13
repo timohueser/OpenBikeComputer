@@ -40,7 +40,8 @@ The store keeps only the work layer of each step and options that a run used las
 | `region`, `attribution`, `download_level` | Package, facts |
 | The GLO-30 tiles or the reference, `cell_sizes`, or the revision of `planner/routing-roads` | Roads, costs, ways, package, facts |
 | The OSM cut, the bounds, the format of the work layers, or the revision of `planner/routing-source` | All six |
-| The canopy archive, `snow-seasons`, or the revision of `planner/route-facts` | Facts |
+| The canopy archive with `route-facts` | Package, facts |
+| `snow-seasons` or the revision of `planner/route-facts` | Facts |
 
 A change of the bytes of a work layer changes its format, of its content its revision. A column
 is one file of little-endian values; `layout.json` gives its type and count (`column::Layout`).
@@ -117,6 +118,12 @@ the dropped relations by reason and the shaping points. The builder leaves out c
 `gravel`, `mtb/technical` and `hiking/alpine` profiles. A route in France has no route mark. The
 builder checks the profiles before the import. The catalog routes on an install of all cells of the
 package of its bake, with one router for each CPU; each router holds only its search.
+
+With `route-facts`, the routing step also reads the bounded OSM extract, road terrain and optional
+canopy. `src/catalog/loops/` finds marked hiking circuits, scores the complete outing and checks
+its plan against the installed package before it joins the same catalog and facts files. Inspect
+the `generated` metrics for losses to quality checks, existing routes, similar walks, density
+and routing. Walks up to T2 also need the `hiking` profile for the planner replay.
 
 The step also writes the [trail files](../../specs/route-catalog.md#trail-files) into `routes/trails/`
 and `routes/long/`; the metric `trail_files` gives their sizes.

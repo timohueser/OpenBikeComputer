@@ -300,7 +300,18 @@ pub fn step(request: &Request) -> Result<(), String> {
     Guard::exempt("catalog");
     eprintln!("Writing the route catalog");
     let sources = request.layers.get(ROUTE_SOURCES).and_then(|files| files.get(catalog::sources::FILE));
-    let (trails, report) = catalog::write(&routing, &cells, osm, sources.map(PathBuf::as_path))?;
+    let walks = if let Some(files) = request.layers.get("planner/osm/bounds") {
+        let pbf = files.get("osm.pbf").ok_or("missing bounded osm.pbf")?;
+        let credit = text(options, "terrain_attribution")?;
+        let reference = obc_dem::step::reference(request)?;
+        let terrain = Terrain::open(&obc_dem::step::glo30(request, bounds), &credit, reference.as_deref(), bounds)?;
+        let mut recent = Recent::default();
+        let canopy = archive(request, "planner/trailview-canopy", "trailview-canopy.pmtiles")?;
+        Some(catalog::loops::candidates(&osm, pbf, canopy.as_ref(), |p| terrain.height(p[1], p[0], &mut recent))?)
+    } else {
+        None
+    };
+    let (trails, report) = catalog::write(&routing, &cells, osm, sources.map(PathBuf::as_path), walks)?;
     let cells = grid::cells_in(bounds, &areas, grid::ZOOM);
     let catalog = fs::read(routing.join(catalog::FILE)).map_err(|e| e.to_string())?;
     let catalog: Value = serde_json::from_slice(&catalog).map_err(|e| e.to_string())?;
@@ -436,6 +447,11 @@ fn catalog(files: &BTreeMap<String, PathBuf>, cells: impl IntoIterator<Item = St
     Ok(catalog)
 }
 
+fn archive(request: &Request, layer: &str, file: &str) -> Result<Option<Archive>, String> {
+    let path = request.layers.get(layer).and_then(|files| files.get(file));
+    path.map(|path| Archive::open(path).map_err(|e| format!("{}: {e}", path.display()))).transpose()
+}
+
 /// The route facts step. It reads the OSM extract of `planner/osm/bounds`, the source layer, the
 /// cell files of `planner/routing`, the GLO-30 tiles of its bounds and, when the request has them,
 /// the canopy archive of `planner/trailview-canopy` and `snow-seasons.pmtiles` of `planner/snow`.
@@ -464,12 +480,8 @@ pub fn facts(request: &Request) -> Result<(), String> {
     Guard::stage("shares");
     let osm = Data::open(&folder(request, SOURCE)?)?;
     let roads = Roads::new(&osm);
-    let archive = |layer: &str, file: &str| {
-        let path = request.layers.get(layer).and_then(|files| files.get(file));
-        path.map(|path| Archive::open(path).map_err(|e| format!("{}: {e}", path.display()))).transpose()
-    };
-    let canopy = archive("planner/trailview-canopy", "trailview-canopy.pmtiles")?;
-    let snow = archive("planner/snow", "snow-seasons.pmtiles")?;
+    let canopy = archive(request, "planner/trailview-canopy", "trailview-canopy.pmtiles")?;
+    let snow = archive(request, "planner/snow", "snow-seasons.pmtiles")?;
     let reference = obc_dem::step::reference(request)?;
     let terrain = Terrain::open(&obc_dem::step::glo30(request, bounds), &credit, reference.as_deref(), bounds)?;
     let entries = crate::facts::entries(&routes, &places, &roads, &terrain, [canopy.as_ref(), snow.as_ref()])?;

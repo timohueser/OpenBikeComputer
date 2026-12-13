@@ -2,14 +2,15 @@
 
 The route catalog lists the signed routes of a region: OSM route relations for hiking, foot, bicycle
 and mountain-bike routes, and, when the target has the part `route-sources`, the routes of the
-second sources of the region's countries (see [Second sources](#second-sources)). Each route record
-also holds the plan that reproduces the route.
+second sources of the region's countries (see [Second sources](#second-sources)). With the part
+`route-facts`, the catalog can also hold [generated walks](#generated-walks). Each route record
+holds the plan that reproduces the route.
 
 - Version: `format` `1`. A new field does not change the format. A reader ignores a field that it
   does not know.
 - Writers: the `planner/routing` step of `planner/router-build` (`src/catalog/mod.rs`,
   `src/catalog/connector.rs`, `src/catalog/sources.rs`, `src/catalog/merge.rs`,
-  `src/catalog/trails.rs`, `src/grid.rs`); the facts files: `src/facts/`. The routes of the second
+  `src/catalog/trails.rs`, `src/catalog/loops/`, `src/grid.rs`); the facts files: `src/facts/`. The routes of the second
   sources come from `route-sources.json` of the step `planner/route-sources`
   ([obc-data-products.md](obc-data-products.md#route-sources)).
 - Readers: the planner search, online and offline: the web planner
@@ -73,6 +74,33 @@ inside round brackets or at the start or the end.
 
 A route record has a main line of at least 1 km.
 
+### Generated walks
+
+The builder joins marked walking ways at shared OSM nodes. It accepts the local yellow diamond,
+red bar and blue bar markings and numbered green routes of the Swiss walking network. A generated
+walk starts at public parking, a rail or bus stop, or an upper lift station. An approach of up to
+100 m each way may use other walking ways. The walk follows a circuit of at least two marked
+routes, with optional shared stretches and a short summit branch. It has a named destination or
+a sustained stretch of alpine, ridge, open highland, forest or waterside walking.
+
+Both traversals of a shared stretch count towards the retrace limit. It rises linearly from the
+lesser of 8% or 600 m at 150 m of relief and below to the lesser of 32% or 3200 m at 800 m and
+above. The builder prefers less paving, especially on descents. The steeper sustained leg goes up.
+It checks the closed walk with the hiking plan profile, including each turn back, and replays
+walks up to T2 with the Balanced profile. A candidate
+leaves when at least 80% of each line lies within 30 m of the other line for an existing walking
+record or an already selected walk. Selection never removes an original record.
+
+The record has `kind: "hiking"`, `rank: 0`, `loop: true`, a generated name and description, and
+the object `made`. Readers distinguish these combinations from the routes of their sources.
+
+| Field of `made` | Value |
+| --- | --- |
+| `access`, `start` | OSM place ID and display label of the starting point. The label makes no claim about current service. |
+| `objective` | Place ID or a key for the experience and locality |
+| `relations` | Sorted distinct OSM relation IDs that mark the walking ways |
+| `unknown`, `graded` | Whole percentages of distance with unknown surface and with explicit hiking grade, respectively |
+
 ## Records
 
 A record is a route record or a long route. A field with no value is absent. Coordinates are integer
@@ -80,7 +108,7 @@ microdegrees, longitude before latitude. Lengths and heights are integer metres.
 
 | Field | Value |
 | --- | --- |
-| `id` | The key of the origin of the record's line: OSM relation ID; for a section, −(relation ID × 100 + `section`); for a record of a second source, −(origin × 10¹² + key × 100 + stage) (see [Ids](#ids)). A negative `id` is no OSM relation ID: no reader builds an OSM link from it |
+| `id` | OSM relation ID or a negative key for a section, second source or generated walk (see [Ids](#ids)). No reader builds an OSM link from a negative ID |
 | `kind` | The OSM `route` value: `hiking`, `foot`, `bicycle` or `mtb`; for a record of a second source, the kind of its route: `hiking`, `bicycle` or `mtb` |
 | `name`, `ref` | The OSM tag text; for a record of a second source, the text of the source |
 | `operator` | The OSM tag text; for a record of a second source, the text of the source, else by [Words](#words) |
@@ -572,7 +600,7 @@ step `planner/route-sources` reads the sources of the region into `route-sources
 ([obc-data-products.md](obc-data-products.md#route-sources)). The builder makes a record of a
 source route as it makes one of an OSM relation, and merges the routes of all origins by the rules
 below. A region with no second source, or a target without the part `route-sources`, has the
-catalog of its OSM relations only.
+catalog of its OSM relations and any generated walks.
 
 ### Origins
 
@@ -587,6 +615,11 @@ and then OSM. "Earlier" means earlier in this rank.
 | Section | −(relation ID × 100 + section) | −10¹² < `id` < 0, with relation IDs below 10¹⁰ |
 | Record of a second source | −(origin × 10¹² + key × 100 + stage) | −(9007 × 10¹²) < `id` ≤ −10¹² |
 | Source trail | −(origin × 10¹² + key × 100): the `id` of stage 0 of its route | as above |
+| Generated walk | −(9007 × 10¹² + hash mod 199254740992) | −(2⁵³ − 1) ≤ `id` ≤ −(9007 × 10¹²) |
+
+The hash is the first eight bytes of SHA-256 read as an unsigned little-endian integer. Its input
+is the sorted list of traversed OSM node pairs, including repeats, smaller ID first in each pair.
+Each ID takes eight little-endian bytes. Reversal and rotation preserve the ID.
 
 - The origin is 1 to 9006, the key of a route is below 10¹⁰, and the stage is 0 (a route) to 99.
 - A reader that needs the number of a section reads `-id % 100` of an `id` in the first range only.
