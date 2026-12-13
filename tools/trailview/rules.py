@@ -157,15 +157,15 @@ def ground_names(materials):
 
 
 def patch(v, p):
-    """A whole patch of a region's look, after its chain merged it. The far nodes draw without the dots
-    (DETAIL of ground/look.wgsl): with bushes up to 3 m and up to 64° N, the dots fade out before them.
-    Blotches have no such fade, so their fine noise, size_m across, must span two pixels where the far
-    nodes start: 2 × 0.37 m (the output pixel there that DETAIL of ground/look.wgsl names)."""
-    if missing := [key for key in ("on", "colour", "share", "size_m", "form") if key not in v]:
+    """A whole patch of a region's look, after its chain merged it. A tint is even and has no size. The fine noise
+    of blotches, size_m across, must span two pixels where the far nodes start: 2 × 0.37 m (the output pixel there
+    that DETAIL of ground/look.wgsl names)."""
+    sized = v.get("form") == "blotches"
+    if missing := [key for key in ("on", "colour", "share", "form") + (("size_m",) if sized else ()) if key not in v]:
         return wrong(p, f"has no {', '.join(missing)}")
-    if v["form"] == "dots" and v["size_m"] > 3:
-        return wrong(f"{p}.size_m", f"{said(v['size_m'])} is above 3: the dots of larger bushes stop where the far nodes start")
-    if v["form"] == "blotches" and v["size_m"] < 2 * 0.37:
+    if not sized and "size_m" in v:
+        return wrong(f"{p}.size_m", "a tint has no size")
+    if sized and v["size_m"] < 2 * 0.37:
         return wrong(f"{p}.size_m", f"{said(v['size_m'])} is below 0.74: finer blotches shimmer before the far nodes start")
     return []
 
@@ -184,7 +184,7 @@ def tables(materials):
         "softness": number(0, 1), "gradient": number(0, 1),
         "ramps": each(RAMP_COVERS, lambda v, p: ramp(v, p) if isinstance(v, list) else each(SEASONS, ramp)(v, p)),
         "patches": entries(obj({"on": ground_names(materials), "colour": paint, "share": number(0, 1), "size_m": number(0.1, 100),
-                                "form": one_of("blotches", "dots")})),
+                                "form": one_of("blotches", "tint")})),
         "turf": one_of(*materials["materials"]),
         "materials": each(materials["materials"], obj({"colour": paint, "satellite": number(0, 1), "mosaic": number(0, 1), "stones": number(0, 1),
                                                        "clumps": number(0, 1)})),

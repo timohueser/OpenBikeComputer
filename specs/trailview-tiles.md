@@ -253,7 +253,7 @@ with these rules:
   that takes the colour of the satellite's mosaic in place of its cover's ramp: farmed ground, whose
   fields differ by crop and state. A `colour` of the region paints over it.
 - In a pack, `trees`, `ground` and `herds` are keyed by species, and in a look, `patches` by
-  name. A child adds or changes one, and `null` drops one. The patches draw dots first, then
+  name. A child adds or changes one, and `null` drops one. The patches draw tints first, then
   blotches, each form in the order of the names; the order of keys means nothing.
 - A list of ground (`on` and `off` of a ground plant, `on` of a herd and of a look's patch) names
   covers, materials by id, and the `tags` of materials in `materials.json` as `#tag`.

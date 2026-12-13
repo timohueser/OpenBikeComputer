@@ -15,7 +15,7 @@
    "built": ["#cfc4ac", "#c0b69c", "#a8a084"]
   },
   "patches": {
-   "scrub": { "on": ["#rough"], "colour": "#5a5c40", "share": 0.35, "size_m": 1.5, "form": "dots" }
+   "scrub": { "on": ["#rough"], "colour": "#5a5c40", "share": 0.35, "form": "tint" }
   },
   "snap": 0.35,
   "bare_luma": [0.22, 0.21, 0.22, 0.22],

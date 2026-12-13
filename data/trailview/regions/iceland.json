@@ -28,7 +28,7 @@
    "bare-soil": {"clumps": 0.3}
   },
   "patches": {
-   "moss": {"on": ["beach", "sparse", "bare-soil"], "colour": "#5e5e3e", "share": 0.3, "size_m": 3, "form": "dots"}
+   "moss": {"on": ["beach", "sparse", "bare-soil"], "colour": "#5e5e3e", "share": 0.3, "form": "tint"}
   },
   "weather": {
    "sunny": {"cover": 0.4, "base": 1300},

@@ -23,7 +23,7 @@
    "broad": {"summer": ["#506634", "#4a6830", "#44662c"]}
   },
   "patches": {
-   "lichen": { "on": ["#moor"], "colour": "#c8c486", "share": 0.3, "size_m": 2, "form": "dots" },
+   "lichen": { "on": ["#moor"], "colour": "#c8c486", "share": 0.3, "form": "tint" },
    "heather": { "on": ["#moor"], "colour": "#6a5232", "share": 0.12, "size_m": 4, "form": "blotches" }
   },
   "materials": { "beach": { "colour": "#d2c8b0" } },
