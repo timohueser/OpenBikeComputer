@@ -1,7 +1,7 @@
 import type { PlannerConfig } from '../planner/config';
 import { worldPixel } from '../planner/layers/mercator';
 import { clock, instantAt, solarPosition, solarTerms } from '../planner/solar';
-import { MAX_ALTITUDE, VFOV } from './frame/camera';
+import { MAX_ALTITUDE, NEAR, VFOV } from './frame/camera';
 import { CURVATURE, frameAt } from './frame/frame';
 import { terrainPixels } from './stream/exact-pixels';
 import { heightOf } from './stream/heights';
@@ -25,8 +25,6 @@ const POINT_M = 1;
 const OWN_CELLS = 2;
 /** A route less than this many metres across has no view: the frame would hold it with the eye on it. */
 const LEAST_M = 10;
-/** The farthest that the search moves the eye from its aim, in metres. */
-const FARTHEST_M = 2_000_000;
 /** The grid reaches this share of the route's box beyond it on each side: the eye of a low tilt stands outside the route. */
 const PAD = 0.8;
 /** Terrain tiles of the tile service: their pixels, the deepest zoom, and the most tiles that the search loads. */
@@ -43,7 +41,7 @@ const separation = (a: number, b: number) => Math.abs(((a - b) % 360 + 540) % 36
 /** Sun behind the camera hides the shadows that give a ridge its shape. Keep the
  * framing and try the afternoon only when it lights the slope from the side. */
 export function routeLight(view: View): View {
-    if (view.time !== '10:00') return view;
+    if (view.time !== '10:00' && view.time !== '10:00:00') return view;
     const sun = (minutes: number) => solarPosition([view.lon, view.lat], solarTerms(instantAt(view.date, minutes, TIME_ZONE)));
     if (separation(view.heading, sun(10 * 60).bearing / RAD) < 150) return view;
     const afternoon = 15 * 60 + 30, { bearing, altitude } = sun(afternoon);
@@ -119,15 +117,17 @@ export function chooseView(lines: readonly (readonly [number, number][])[], grid
         return z > 0 ? [dot(v, right) / z / tanH, dot(v, up) / z / tanV] : [Infinity, Infinity];
     });
     /** The nearest eye on the line of sight through `aim` that holds every point inside the margins. */
-    const fit = (aim: Vec, axes: Axes) => {
-        const eyeAt = (d: number): Vec => [aim[0] - axes.forward[0] * d, aim[1] - axes.forward[1] * d, aim[2] - axes.forward[2] * d];
-        let near = 0, far = FARTHEST_M;
-        for (let i = 0; i < 24; i++) {
-            const mid = (near + far) / 2;
-            if (project(eyeAt(mid), axes).every(([x, y]) => Math.abs(x) < FILL && y > -FILL && y < FILL - headroom)) far = mid;
-            else near = mid;
+    const fit = (aim: Vec, { forward, right, up }: Axes) => {
+        // Moving the eye back adds the same depth to every point without changing its lateral offsets.
+        let distance = 0;
+        for (const { at } of points) {
+            const v: Vec = [at[0] - aim[0], at[1] - aim[1], at[2] - aim[2]];
+            const x = dot(v, right) / tanH, y = dot(v, up) / tanV;
+            const depth = Math.max(NEAR, Math.abs(x) / FILL, -y / FILL, y / (FILL - headroom));
+            distance = Math.max(distance, depth - dot(v, forward));
         }
-        return { eye: eyeAt(far), distance: far };
+        const eye = aim.map((a, i) => a - forward[i] * distance) as Vec;
+        return { eye, distance };
     };
     const base = points.reduce((sum, { at }) => sum + at[2], 0) / points.length;
     /** The view at a heading and a tilt: the aim moves until the route's extent on the screen is centred. */

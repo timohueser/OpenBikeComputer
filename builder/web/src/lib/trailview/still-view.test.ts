@@ -48,6 +48,7 @@ describe('the cover view', () => {
         const view = { lon: CENTRE[0], lat: CENTRE[1], heading: 300, pitch: -23, height: 3100, mode: 'fly',
             date: '2026-07-15', time: '10:00', weather: 'sunny', debug: 'off', plan: 'off' } as const;
         expect(routeLight(view)).toEqual({ ...view, time: '15:30' });
+        expect(routeLight({ ...view, time: '10:00:00' })).toEqual(routeLight(view));
         expect(routeLight({ ...view, heading: 270 }).time).toBe('10:00');
         expect(routeLight({ ...view, date: '2026-12-15', heading: 330 }).time).toBe('10:00');
     });
