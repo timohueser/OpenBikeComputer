@@ -824,7 +824,6 @@ pub(crate) fn merge(
         &dead,
         &cell_base,
         &seam_id,
-        id_count,
         min_component_edges,
         &mut stats,
     )?;
