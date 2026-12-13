@@ -253,10 +253,7 @@ impl PlaceQuery {
         out: &mut Vec<CorridorPoi, N>,
     ) -> Result<(), Error> {
         let mut search = match self.window {
-            PlaceWindow::Nearby { position: (lon, lat), radius_m } => crate::corridor::inflate_bbox(
-                BBox { min_lon: lon, max_lon: lon, min_lat: lat, max_lat: lat },
-                radius_m as f32,
-            ),
+            PlaceWindow::Nearby { position: (lon, lat), radius_m } => around((lon, lat), radius_m as f32),
             PlaceWindow::Corridor { from_m, to_m, half_width_m } => {
                 let (from_m, to_m) = self.scan_bounds(from_m, to_m);
                 let Some(route) = route else {
@@ -281,13 +278,8 @@ impl PlaceQuery {
                     Some(search) => search,
                     None => {
                         if let Some((position, radius_m)) = self.within {
-                            let area = crate::corridor::inflate_bbox(
-                                BBox {
-                                    min_lon: position.0,
-                                    max_lon: position.0,
-                                    min_lat: position.1,
-                                    max_lat: position.1,
-                                },
+                            let area = around(
+                                position,
                                 radius_m as f32
                                     + self.settlement_width_m.unwrap_or(half_width_m).max(half_width_m) as f32,
                             );
@@ -342,10 +334,7 @@ impl PlaceQuery {
                 search = crate::corridor::inflate_bbox(search, width as f32);
             }
             if let Some((position, radius_m)) = self.within {
-                let area = crate::corridor::inflate_bbox(
-                    BBox { min_lon: position.0, max_lon: position.0, min_lat: position.1, max_lat: position.1 },
-                    radius_m as f32,
-                );
+                let area = around(position, radius_m as f32);
                 if !area.intersects(&search) {
                     self.next_category();
                     return Ok(());
@@ -359,7 +348,7 @@ impl PlaceQuery {
             }
             self.category_search = Some(search);
         }
-        self.coverage_complete &= contains(reader.bbox, search);
+        self.coverage_complete &= reader.bbox.contains(&search);
         let Some(entry) = reader.tables.pois.entries.iter().find(|e| e.category_id == category && !e.is_empty()) else {
             self.next_category();
             return Ok(());
@@ -429,18 +418,7 @@ impl PlaceQuery {
     }
     fn node_bbox(&self, mut bbox: BBox) -> BBox {
         for node in self.stack.iter().skip(1) {
-            let lon = (i64::from(bbox.min_lon) + i64::from(bbox.max_lon)).div_euclid(2) as i32;
-            let lat = (i64::from(bbox.min_lat) + i64::from(bbox.max_lat)).div_euclid(2) as i32;
-            if node.quadrant & 1 == 0 {
-                bbox.max_lon = lon;
-            } else {
-                bbox.min_lon = lon;
-            }
-            if node.quadrant < 2 {
-                bbox.min_lat = lat;
-            } else {
-                bbox.max_lat = lat;
-            }
+            bbox = super::quadrants(bbox)[usize::from(node.quadrant & 3)];
         }
         bbox
     }
@@ -698,10 +676,7 @@ fn nearest_encounter_cached(
     radius_m: u16,
     near_m: u32,
 ) -> Result<Option<EncounterRange>, Error> {
-    let area = crate::corridor::inflate_bbox(
-        BBox { min_lon: position.0, max_lon: position.0, min_lat: position.1, max_lat: position.1 },
-        radius_m as f32,
-    );
+    let area = around(position, radius_m as f32);
     let mut best = None;
     let mut before = [None; 2];
     let mut after = [None; 2];
@@ -762,11 +737,9 @@ fn nearest_encounter_cached(
     }))
 }
 
-fn contains(outer: BBox, inner: BBox) -> bool {
-    outer.min_lon <= inner.min_lon
-        && outer.min_lat <= inner.min_lat
-        && outer.max_lon >= inner.max_lon
-        && outer.max_lat >= inner.max_lat
+/// The box that holds every point within `radius_m` of `position`.
+fn around((lon, lat): (i32, i32), radius_m: f32) -> BBox {
+    crate::corridor::inflate_bbox(BBox { min_lon: lon, max_lon: lon, min_lat: lat, max_lat: lat }, radius_m)
 }
 
 impl Reader<'_> {
