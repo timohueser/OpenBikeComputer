@@ -10,6 +10,8 @@ const { maps } = vi.hoisted(() => ({ maps: [] as { layers: Map<string, { minzoom
 vi.mock('maplibre-gl', () => ({
     Map: class {
         layers = new Map<string, { minzoom?: number; maxzoom?: number }>();
+        canvas = document.createElement('canvas');
+        getCanvas() { return this.canvas; }
         load = () => {};
         dragRotate = { disable() {} };
         touchZoomRotate = { disableRotation() {} };
@@ -36,7 +38,7 @@ vi.mock('../../lib/planner/map-setup', () => ({
 }));
 vi.mock('../../lib/planner/map-terrain', () => ({ terrainRetry: () => () => false }));
 vi.mock('../../lib/planner/map-style', () => ({ basemapStyle: () => ({}) }));
-// The DOM of the tests has no canvas.
+// The test canvas lacks a drawing context.
 vi.mock('./start', async original => ({ ...await original<typeof import('./start')>(), chevronImage: () => ({}) }));
 
 let map: ReturnType<typeof mount> | undefined;

@@ -9,8 +9,7 @@
     import type { Choice } from './MapChoice.svelte';
 
     export interface MapOverlay {
-        /** Routes featured in the current collection previews and the details of a line under the pointer. */
-        previews: string[];
+        start?: { at: [number, number]; pinned: boolean; move(at?: [number, number]): void };
         lineTip(id: string): { title: string; text: string } | undefined;
         /** The features of the source `overlay`, for the lead line of the lit row. */
         data(hovered: string | undefined): Features;
@@ -24,6 +23,7 @@
 
 <script lang="ts">
     import MapChoice from './MapChoice.svelte';
+    import StartMarker from './StartMarker.svelte';
     import CreditText from '../../components/planner/CreditText.svelte';
     import { onMount, untrack } from 'svelte';
     import * as maplibregl from 'maplibre-gl';
@@ -131,14 +131,11 @@
      * is the light edge of the dark theme, on both sides. */
     const signedWidth = (edge = 0): maplibregl.ExpressionSpecification => ['interpolate', ['linear'], ['zoom'],
         9, 2 + edge, 12, 3 + edge, 15, 4 + edge];
-    /** Keep every result clickable, with the routes in the collection cards easiest to trace. */
+    /** All matches share one weight until the rider focuses a route. */
     function signedOpacity(dim: boolean): number | maplibregl.ExpressionSpecification {
         if (!overlay) return dim ? 0.35 : 0.9;
         if (dim || (hovered && shownIds.has(hovered))) return 0.22;
-        const ids = overlay.previews;
-        if (!ids.length) return ['interpolate', ['linear'], ['zoom'], 9, 0.68, 12, 0.9];
-        const featured: maplibregl.ExpressionSpecification = ['in', ['get', 'id'], ['literal', ids]];
-        return ['interpolate', ['linear'], ['zoom'], 9, ['case', featured, 1, 0.29], 12, ['case', featured, 1, 0.6]];
+        return ['interpolate', ['linear'], ['zoom'], 9, 0.68, 12, 0.9];
     }
 
     function addLayers() {
@@ -290,6 +287,9 @@
             const centre = created.project(feature.geometry.coordinates as Coordinate);
             return at.dist(centre) <= 13 ? feature : undefined;
         };
+        created.getCanvas().addEventListener('keydown', event => {
+            if (event.key === 'Enter' && pick) pick.onpick(created.getCenter().toArray());
+        });
         created.on('click', event => {
             tip = undefined;
             if (pick) return pick.onpick([event.lngLat.lng, event.lngLat.lat]);
@@ -323,8 +323,12 @@
                 if (id !== sent) onhover?.(sent = id);
             };
             let from: maplibregl.Point | undefined;
-            created.on('mousemove', ({ point }) => {
+            created.on('mousemove', ({ point, originalEvent }) => {
                 if (pick || popup) return;
+                if (overlay?.start && (originalEvent.target !== created.getCanvas() || originalEvent.buttons)) {
+                    tip = from = undefined;
+                    return hover();
+                }
                 const marker = markerAt(point);
                 const line = featureAt(point, ['routes-hit'])?.properties.id;
                 // Allow a 10 px detour on the way from the line to a highlight, with no deadline for a slow pointer.
@@ -365,6 +369,10 @@
     });
     $effect(() => {
         if (popup && (popup.overlay !== overlay || pick)) popup = undefined;
+    });
+    const picking = $derived(!!pick);
+    $effect(() => {
+        if (picking) map?.getCanvas().focus({ preventScroll: true });
     });
     $effect(() => {
         if (ready) map!.getSource<maplibregl.GeoJSONSource>('routes')?.setData(lines);
@@ -432,9 +440,15 @@
     });
 </script>
 
-<div class="routes-map" class:picking={!!pick} data-loaded={loaded} bind:this={container}></div>
+<div class="routes-map" class:picking data-loaded={loaded} bind:this={container}></div>
+{#if map && overlay?.start && !pick}
+    <StartMarker {map} start={overlay.start} />
+{/if}
 {#if pick}
-    <p class="pick obc-float">{pick.text} <button type="button" class="obc-key obc-quiet obc-small" onclick={pick.cancel}>Cancel</button></p>
+    <p class="pick obc-float" role="status">
+        {pick.text}<span>Arrows to pan, Enter to set</span>
+        <button type="button" class="obc-key obc-quiet obc-small" onclick={pick.cancel}>Cancel</button>
+    </p>
 {/if}
 {#if popup}
     <MapChoice {container} {covered} x={popup.x} y={popup.y} choice={popup.choice} route={popup.route} close={() => popup = undefined} />
@@ -526,6 +540,21 @@
     .picking :global(canvas) {
         cursor: crosshair !important;
     }
+    .picking:has(:global(canvas:focus-visible))::after {
+        content: "";
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        width: 10px;
+        height: 10px;
+        border: 2px solid var(--panel);
+        border-radius: 50%;
+        background: var(--rust);
+        pointer-events: none;
+    }
+    .pick span { display: none; color: var(--ink-soft); }
+    .picking:has(:global(canvas:focus-visible)) ~ .pick span { display: block; }
     /* What floats over the map has the ink outline. */
     .pick, .tip {
         position: absolute;

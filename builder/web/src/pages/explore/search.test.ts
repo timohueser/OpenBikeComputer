@@ -88,6 +88,7 @@ describe('rows', () => {
             [3, 'loop', 10_000, 600, 600, 14_400],
         ]);
         expect(rows(find(query(), loaded))).toEqual(['1 loop', '2 back', '3 loop']);
+        expect(found.filter(row => row.reverse).map(row => row.shape)).toEqual(['liftDown']);
         expect(rows(find(query({ lift: 'helps', shapes: ['liftUp'] }), loaded))).toEqual(['2 liftUp']);
         expect(rows(find(query({ length: [6000, 12_000] }), loaded))).toEqual(['1 loop', '3 loop']);
     });

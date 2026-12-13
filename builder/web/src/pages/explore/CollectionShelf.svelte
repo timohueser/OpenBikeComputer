@@ -64,7 +64,7 @@
 <style>
     section {
         margin: 0 10px;
-        padding: 18px 0 20px;
+        padding: 12px 0;
         border-bottom: 1px solid var(--line);
         container-type: inline-size;
     }
@@ -75,16 +75,17 @@
     }
     header {
         justify-content: space-between;
-        margin-bottom: 12px;
+        margin-bottom: 8px;
     }
     header button { flex: none; }
-    h2 { gap: 8px; margin: 0; font-size: 20px; letter-spacing: -.02em; }
-    p { margin: 5px 0 0; font-size: 13px; color: var(--ink-soft); }
-    .previews { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    h2 { gap: 8px; margin: 0; font-size: 18px; line-height: 1.2; letter-spacing: -.02em; }
+    p { margin: 2px 0 0; font-size: 13px; color: var(--ink-soft); }
+    .previews { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
     .row {
         display: flex;
         flex-direction: column;
-        gap: 5px;
+        min-width: 0;
+        gap: 3px;
         padding: 0;
         border: none;
         background: none;
@@ -97,10 +98,10 @@
         position: relative;
         display: block;
         width: 100%;
-        aspect-ratio: 1.76;
+        aspect-ratio: 2;
         overflow: hidden;
         border-radius: var(--radius-frame);
-        margin-bottom: 4px;
+        margin-bottom: 2px;
     }
     .grade {
         position: absolute;
@@ -118,16 +119,20 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        font-size: 16px;
+        font-size: 15px;
+        line-height: 1.25;
     }
-    .figures, .access { flex-wrap: wrap; gap: 4px 10px; font-size: 13px; }
-    .figures { font: 700 13px/1.45 var(--mono); }
+    .figures, .access { flex-wrap: wrap; gap: 2px 6px; font-size: 13px; }
+    .figures { font: 700 12px/1.35 var(--mono); }
     .access { color: var(--ink-soft); }
     b { background: var(--water); color: var(--panel); padding: 0 3px; border-radius: 3px; }
     .row:is(:hover, :global([data-hover]), [aria-current="true"]) .picture { box-shadow: 0 0 0 3px var(--amber); }
-    @container (max-width: 610px) {
+    /* Each shelf gets half the list, less its heading, figures and spacing. */
+    @media (min-width: 761px) {
+        .picture { max-height: clamp(72px, 50cqh - 148px, 120px); }
+    }
+    @container (width < 540px) {
         .previews { display: flex; overflow-x: auto; scroll-snap-type: x proximity; margin: -4px; padding: 4px; }
-        .row { flex: 0 0 min(78%, 240px); min-width: 0; scroll-snap-align: center; }
-        h2 { font-size: 18px; }
+        .row { flex: 0 0 min(78%, 240px); scroll-snap-align: center; }
     }
 </style>
