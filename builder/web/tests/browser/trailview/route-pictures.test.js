@@ -70,8 +70,8 @@ test('the grid cells of the fixture are the zoom 9 cells that its bounds overlap
 
 test('the key of a cover comes from the look and the line, with the light of the camera and no month: it changes with the line', () => {
     const hash = text => createHash('sha256').update(text).digest('hex').slice(0, 16);
-    expect(LOOK).toBe('1|0715-1000|960|640');
-    expect(keyOf(VALLEY)).toBe(hash(`1|0715-1000|960|640|${VALLEY.line_udeg.join(',')}`));
+    expect(LOOK).toBe('2|0715-1000|960|640');
+    expect(keyOf(VALLEY)).toBe(hash(`2|0715-1000|960|640|${VALLEY.line_udeg.join(',')}`));
     expect(keyOf({ ...VALLEY, line_udeg: [...VALLEY.line_udeg.slice(0, -1), -2000] })).not.toBe(keyOf(VALLEY));
 });
 

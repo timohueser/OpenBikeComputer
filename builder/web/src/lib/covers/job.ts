@@ -35,7 +35,7 @@ export interface Renderer {
 }
 
 /** Changes when the covers of a line change, so that the job makes them again; map pictures keep theirs. */
-const COVER_VERSION = 2;
+const COVER_VERSION = 3;
 
 /** The key that a cover keeps in its field `lineKey`: the line of the record and COVER_VERSION. */
 export const coverKey = (item: RouteRecord | RideRecord) => `${lineKey(item)}/${COVER_VERSION}`;
@@ -194,7 +194,7 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
                 return 'next';
             }
             if (controller.signal.aborted) return 'stay';
-            const { image, points, credits } = await loaded.still({ view, width: WIDTH, height: HEIGHT, line }, controller.signal);
+            const { image, points, credits } = await loaded.still({ view, width: WIDTH, height: HEIGHT, line, sideLight: !('key' in item) }, controller.signal);
             await library.saveCover({ id, lineKey: key, state: 'done', image, points: pack(points!), credits, tries: 0 });
             return 'next';
         } catch (error) {
