@@ -150,18 +150,12 @@ pub(crate) fn place(roots: &[PathBuf], id: &str) -> Result<PathBuf, String> {
     roomy.cloned().ok_or_else(|| "no root of OBC_DATA_ARCHIVE has 4 GiB free".into())
 }
 
-/// The home of `id` and a later root whose folder `prepared/<id>/` holds files too: the later one
-/// does not serve. A test root named first does this on purpose.
-pub(crate) fn shadowed<'a>(roots: &'a [PathBuf], id: &str) -> Option<(&'a PathBuf, &'a PathBuf)> {
+/// The warning when a later root than the home of `id` holds files in its folder `prepared/<id>/`
+/// too: the later one does not serve. A test root named first does this on purpose.
+pub(crate) fn shadow_warning(roots: &[PathBuf], id: &str) -> Option<String> {
     let home = home(roots, id)?;
     let holds = |root: &&PathBuf| fs::read_dir(path(root, id)).is_ok_and(|mut entries| entries.next().is_some());
     let later = roots.iter().skip_while(|root| *root != home).skip(1).filter(|root| *root != home).find(holds)?;
-    Some((home, later))
-}
-
-/// The warning when [`shadowed`] finds a second folder of `id`.
-pub(crate) fn shadow_warning(roots: &[PathBuf], id: &str) -> Option<String> {
-    let (home, later) = shadowed(roots, id)?;
     let (home, later) = (path(home, id), path(later, id));
     Some(format!("warning: {} and {} both hold `{id}`; only the first serves", home.display(), later.display()))
 }
@@ -466,11 +460,7 @@ pub(crate) fn job_dir(store: &Store, id: &str, version: &str) -> PathBuf {
 /// when there are more.
 pub(crate) fn started(store: &Store, id: &str) -> Result<Option<String>, String> {
     let dir = store.root().join(PREPARED).join(id);
-    let entries = match fs::read_dir(&dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(format!("{}: {e}", dir.display())),
-    };
+    let Some(entries) = crate::store::entries_of(&dir)? else { return Ok(None) };
     let names = entries.filter_map(|entry| entry.ok()?.file_name().into_string().ok());
     Ok(names.filter(|name| order(name).is_some()).max_by_key(|name| order(name)))
 }

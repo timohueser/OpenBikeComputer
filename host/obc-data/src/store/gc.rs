@@ -400,11 +400,7 @@ fn records(store: &Store) -> Result<Vec<(String, String)>, String> {
 /// The names in `dir`, or none when `dir` does not exist. Hidden names, such as a temporary record,
 /// are skipped.
 fn names(dir: &Path) -> Result<Vec<String>, String> {
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(format!("{}: {e}", dir.display())),
-    };
+    let Some(entries) = super::entries_of(dir)? else { return Ok(Vec::new()) };
     let mut names = Vec::new();
     for entry in entries {
         let name = entry.map_err(|e| format!("{}: {e}", dir.display()))?.file_name().to_string_lossy().into_owned();
@@ -421,11 +417,7 @@ pub(super) fn files(dir: &Path, extensions: &[&str]) -> Result<Vec<PathBuf>, Str
     let mut found = Vec::new();
     let mut pending = vec![dir.to_path_buf()];
     while let Some(current) = pending.pop() {
-        let entries = match fs::read_dir(&current) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == ErrorKind::NotFound => continue,
-            Err(e) => return Err(format!("{}: {e}", current.display())),
-        };
+        let Some(entries) = super::entries_of(&current)? else { continue };
         for entry in entries {
             let entry = entry.map_err(|e| format!("{}: {e}", current.display()))?;
             let path = entry.path();

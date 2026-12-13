@@ -632,6 +632,7 @@ fn prepare(store: &Store, step: &Step, layers: &HashMap<&str, Output>) -> Result
                 if let Some(path) = missing.first() {
                     return Err(format!("step `{name}` has no file {path}"));
                 }
+                request.layer_files.insert(name.clone(), files.iter().map(|file| (*file).clone()).collect());
                 let files = files.into_iter().map(|file| (file.path.clone(), file.sha256.clone(), file.size));
                 let mut selected = selected.clone();
                 selected.sort();
@@ -640,13 +641,6 @@ fn prepare(store: &Store, step: &Step, layers: &HashMap<&str, Output>) -> Result
         };
         let digest = digest(files.iter().map(|(name, sha256, _)| (name.as_str(), sha256.as_str())));
         let record = InputRecord { kind, name: name.clone(), digest, files: selected };
-        if kind == InputKind::Step {
-            let metadata = files
-                .iter()
-                .map(|(path, sha256, size)| LayerFile { path: path.clone(), sha256: sha256.clone(), size: *size })
-                .collect();
-            request.layer_files.insert(name.clone(), metadata);
-        }
         let mut paths = BTreeMap::new();
         // A run takes the objects of a kept step from the target before the step runs.
         for (name, sha256, size) in files {

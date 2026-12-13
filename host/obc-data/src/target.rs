@@ -406,16 +406,12 @@ impl Target {
     pub fn list(&self) -> Result<Vec<Listed>, String> {
         let dir = match self {
             Target::Dir(dir) => dir,
-            Target::R2(remote) => return r2_list(remote),
+            Target::R2(_) => return Ok([self.list_under("objects")?, self.list_under("releases")?].concat()),
         };
         let mut listed = Vec::new();
         let mut pending = vec![dir.clone()];
         while let Some(folder) = pending.pop() {
-            let entries = match fs::read_dir(&folder) {
-                Ok(entries) => entries,
-                Err(e) if e.kind() == ErrorKind::NotFound => continue,
-                Err(e) => return Err(format!("{}: {e}", folder.display())),
-            };
+            let Some(entries) = crate::store::entries_of(&folder)? else { continue };
             for entry in entries {
                 let path = entry.map_err(|e| format!("{}: {e}", folder.display()))?.path();
                 let found = fs::symlink_metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -510,18 +506,6 @@ pub(crate) fn missing_in(
         }
     }
     Ok(missing)
-}
-
-/// The keys of the R2 target `remote` under `objects/` and `releases/`, sorted.
-fn r2_list(remote: &r2::Remote) -> Result<Vec<Listed>, String> {
-    let bucket = remote.writer()?.bucket()?;
-    let mut listed = Vec::new();
-    for folder in ["objects", "releases"] {
-        let objects = bucket.list(folder)?;
-        listed.extend(objects.into_iter().map(|object| Listed { key: object.key, size: object.bytes }));
-    }
-    listed.sort_by(|a, b| a.key.cmp(&b.key));
-    Ok(listed)
 }
 
 /// The client of the reads of an R2 target: one for the process, so its connections stay open.

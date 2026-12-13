@@ -296,11 +296,7 @@ fn list(http: &Http, dataset: &Dataset, root: &Path) -> Result<Vec<Item>, String
 
 fn walk(dir: &Path, root: &Path, items: &mut Vec<Item>) -> Result<(), String> {
     // Only a folder that is not there has no files: a folder that cannot be read fails the get.
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(format!("{}: {e}", dir.display())),
-    };
+    let Some(entries) = crate::store::entries_of(dir)? else { return Ok(()) };
     for entry in entries {
         let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
         let (path, kind) = (entry.path(), entry.file_type().map_err(|e| e.to_string())?);

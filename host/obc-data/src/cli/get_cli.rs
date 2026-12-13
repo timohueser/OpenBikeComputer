@@ -199,14 +199,8 @@ fn review(context: &Context, products: &[&dyn Product], asked: &Asked, today: &s
     for work in &work {
         let refusals = work.prepare.iter().flat_map(|review| &review.machine.refusals);
         machine.refusals.extend(refusals.map(|refusal| format!("the prepare of `{}`: {refusal}", work.source)));
-        let credential = sources.iter().find(|source| source.id == work.source).and_then(|s| s.credential.as_ref());
-        if let Some(credential) = credential.filter(|credential| work.action == Action::Fetch && !credential.present())
-        {
-            machine.refusals.push(format!(
-                "`{}` needs {}, which this machine lacks",
-                work.source,
-                credential.describe()
-            ));
+        if work.action == Action::Fetch {
+            machine.refusals.extend(prepare_cli::lacks_credential(&sources, &work.source));
         }
     }
     let decisions = serde_json::json!({

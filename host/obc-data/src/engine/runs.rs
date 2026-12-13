@@ -1490,14 +1490,9 @@ fn tail(path: &Path) -> Vec<String> {
 /// The id of every run, oldest first.
 fn ids(store: &Store) -> Result<Vec<String>, String> {
     let dir = store.root().join("runs");
-    let mut ids: Vec<String> = match fs::read_dir(&dir) {
-        Ok(entries) => entries
-            .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-            .filter(|id| check_id(id).is_ok())
-            .collect(),
-        Err(e) if e.kind() == ErrorKind::NotFound => Vec::new(),
-        Err(e) => return Err(format!("{}: {e}", dir.display())),
-    };
+    let Some(entries) = crate::store::entries_of(&dir)? else { return Ok(Vec::new()) };
+    let names = entries.filter_map(|entry| entry.ok()?.file_name().into_string().ok());
+    let mut ids: Vec<String> = names.filter(|id| check_id(id).is_ok()).collect();
     ids.sort_by_key(|id| {
         let (time, suffix) = id.split_at(17);
         (time.to_string(), suffix.trim_start_matches('-').parse::<u32>().unwrap_or(1))
