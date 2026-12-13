@@ -374,11 +374,8 @@ fn publish_image<D: BlockDevice>(
     if let Some(meta) = accepted {
         batch.push(Mutation::Put { meta, source: PutSource::Amend }).unwrap();
     }
-    let result = store.commit(&batch);
-    if let Err(error) = result {
-        if store.mode() == super::Mode::RemountRequired {
-            return Err(Error::RemountRequired);
-        }
+    if let Err(error) = store.commit(&batch) {
+        check_mode(store)?;
         store.cancel(allocation);
         return Err(error.into());
     }
@@ -512,9 +509,7 @@ pub fn archive_ride<D: BlockDevice>(
     if store.store_id() != expected || expected.0 == [0; 16] {
         return Err(Error::WrongStore);
     }
-    if store.mode() == super::Mode::RemountRequired {
-        return Err(Error::RemountRequired);
-    }
+    check_mode(store)?;
     if id.0 == 0 || revision.0 == 0 || payload_len == 0 {
         return Err(Error::Stale);
     }
@@ -784,9 +779,7 @@ fn check_scope<D: BlockDevice>(store: &FlatStore<D>, expected: StoreId, sequence
     if store.store_id() != expected {
         return Err(Error::WrongStore);
     }
-    if store.mode() == super::Mode::RemountRequired {
-        return Err(Error::RemountRequired);
-    }
+    check_mode(store)?;
     if store.sequence() != sequence {
         return Err(Error::Stale);
     }

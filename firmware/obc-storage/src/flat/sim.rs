@@ -291,12 +291,7 @@ impl BlockDevice for &SparseDisk {
         // straight to the durable image.
         if let Some((taken, tear, durable)) = self.cut_inside(op).filter(|(taken, _, _)| *taken < blocks) {
             if durable {
-                let mut image = self.durable.borrow_mut();
-                for index in 0..taken {
-                    let mut block = [0u8; BLOCK];
-                    block.copy_from_slice(&buf[index as usize * BLOCK..(index as usize + 1) * BLOCK]);
-                    image.insert(lba + index, block);
-                }
+                self.install(lba, &buf[..taken as usize * BLOCK]);
             }
             if tear {
                 self.tear(lba + taken, 1);
