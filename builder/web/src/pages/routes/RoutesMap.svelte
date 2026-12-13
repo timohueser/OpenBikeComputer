@@ -370,8 +370,9 @@
     $effect(() => {
         if (popup && (popup.overlay !== overlay || pick)) popup = undefined;
     });
+    const picking = $derived(!!pick);
     $effect(() => {
-        if (pick) map?.getCanvas().focus({ preventScroll: true });
+        if (picking) map?.getCanvas().focus({ preventScroll: true });
     });
     $effect(() => {
         if (ready) map!.getSource<maplibregl.GeoJSONSource>('routes')?.setData(lines);
@@ -439,7 +440,7 @@
     });
 </script>
 
-<div class="routes-map" class:picking={!!pick} data-loaded={loaded} bind:this={container}></div>
+<div class="routes-map" class:picking data-loaded={loaded} bind:this={container}></div>
 {#if map && overlay?.start && !pick}
     <StartMarker {map} start={overlay.start} />
 {/if}

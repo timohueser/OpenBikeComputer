@@ -305,6 +305,7 @@ test('the map asks for the hikes that pass a place, pins a car park as the only 
     await page.mouse.move(summit.x, summit.y);
     await expect(page.locator('.tip')).toHaveText(/^Schlossberg 460\sm$/, { timeout: 500 });
   }).toPass();
+  await expect(page).toHaveURL(/nice=peak&/);
   const choice = page.getByRole('dialog'), beforePlace = page.url();
   await page.mouse.click(summit.x, summit.y);
   await expect(choice).toContainText('Schlossberg');

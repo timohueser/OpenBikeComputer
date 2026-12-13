@@ -4,13 +4,14 @@
     import type { MapOverlay } from './RoutesMap.svelte';
 
     let { map, start }: { map: Map; start: NonNullable<MapOverlay['start']> } = $props();
+    // A catalogue refresh can replace start mid-drag without changing either coordinate.
+    const lon = $derived(start.at[0]), lat = $derived(start.at[1]), pinned = $derived(start.pinned);
 
     function attach(element: HTMLButtonElement) {
         // Leave the pinned car park or lift clickable for its own actions.
         const marker = new Marker({ element, anchor: 'bottom', draggable: true });
-        $effect(() => {
-            marker.setOffset([0, start.pinned ? -16 : -10]).setLngLat(start.at);
-        });
+        $effect(() => { marker.setOffset([0, pinned ? -16 : -10]); });
+        $effect(() => { marker.setLngLat([lon, lat]); });
         marker.setLngLat(start.at).addTo(map);
         marker.on('dragend', () => start.move(marker.getLngLat().toArray()));
         return { destroy: () => marker.remove() };
@@ -30,9 +31,9 @@
         border-color: var(--on-amber);
         cursor: grab;
         /* MapLibre positions the marker with a transform on every move. */
-        transition: background-color var(--tint) var(--arrive);
+        transition: translate var(--press) var(--arrive), background-color var(--tint) var(--arrive);
     }
-    .start:active { cursor: grabbing; }
+    .start:active { cursor: grabbing; translate: 0 2px; }
     .start:not(.pinned)::after {
         content: "";
         position: absolute;
