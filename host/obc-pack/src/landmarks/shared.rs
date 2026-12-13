@@ -215,42 +215,25 @@ struct ViewSource {
 }
 
 /// The compiler input of a view, which [`View::write`] writes once as `manifest.json`.
+#[derive(Serialize)]
 struct View {
+    schema: u32,
     sources: Vec<ViewSource>,
     places: Vec<Value>,
     aliases: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     omissions: Vec<Value>,
     coverage: serde_json::Map<String, Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     peaks: Option<Value>,
 }
 
 impl View {
     fn write(&self, root: &Path) -> Result<(), String> {
-        #[derive(Serialize)]
-        struct Manifest<'a> {
-            schema: u32,
-            sources: &'a [ViewSource],
-            places: &'a [Value],
-            aliases: &'a BTreeMap<String, String>,
-            #[serde(skip_serializing_if = "<[Value]>::is_empty")]
-            omissions: &'a [Value],
-            coverage: &'a serde_json::Map<String, Value>,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            peaks: Option<&'a Value>,
-        }
-        let manifest = Manifest {
-            schema: 2,
-            sources: &self.sources,
-            places: &self.places,
-            aliases: &self.aliases,
-            omissions: &self.omissions,
-            coverage: &self.coverage,
-            peaks: self.peaks.as_ref(),
-        };
         let path = root.join("manifest.json");
         let mut file =
             std::io::BufWriter::new(fs::File::create(&path).map_err(|e| format!("{}: {e}", path.display()))?);
-        serde_json::to_writer(&mut file, &manifest).map_err(|e| e.to_string())?;
+        serde_json::to_writer(&mut file, self).map_err(|e| e.to_string())?;
         std::io::Write::flush(&mut file).map_err(|e| format!("{}: {e}", path.display()))
     }
 }
@@ -339,12 +322,11 @@ fn view_of(
         needed.classes.extend(entity_ids(&entity, "P31"));
         needed.locales.extend(entity_ids(&entity, "P131").into_iter().chain(entity_ids(&entity, "P17")));
         needed.entities.extend([id.clone(), canonical.clone()]);
-        let fact = serde_json::json!({"entity":entity});
         let mut articles = Vec::new();
         let mut images = Vec::new();
         let mut candidates = Vec::new();
         for (language, _) in locale::languages() {
-            let Some(title) = fact["entity"]["sitelinks"][format!("{language}wiki")]["title"].as_str() else {
+            let Some(title) = entity["sitelinks"][format!("{language}wiki")]["title"].as_str() else {
                 continue;
             };
             let key = ("article".into(), format!("{language}:{title}"));
@@ -359,13 +341,11 @@ fn view_of(
                 }
             }
         }
-        for filename in
-            claims(&fact["entity"], "P18").filter_map(|claim| claim["mainsnak"]["datavalue"]["value"].as_str())
-        {
+        for filename in claims(&entity, "P18").filter_map(|claim| claim["mainsnak"]["datavalue"]["value"].as_str()) {
             candidates.push((filename.into(), "P18", Value::Null));
         }
         let mut listings = Vec::new();
-        for category in categories(&fact["entity"]) {
+        for category in categories(&entity) {
             let key = ("category".into(), category.clone());
             let Some(listing) = facts.get(&key) else {
                 lacks(&mut absent, "category");
@@ -407,12 +387,11 @@ fn view_of(
                             fs::create_dir_all(target.parent().unwrap()).map_err(|e| e.to_string())?;
                             fs::write(target, &data).map_err(|e| e.to_string())?;
                             if listed.insert(path.clone()) {
-                                let url = "https://commons.wikimedia.org/w/api.php".into();
                                 sources.push(ViewSource {
                                     path: path.clone(),
                                     sha256: hash(&data),
                                     bytes: data.len() as u64,
-                                    url,
+                                    url: "https://commons.wikimedia.org/w/api.php".into(),
                                 });
                             }
                             image[format!("{witness}_path")] = serde_json::json!(path);
@@ -482,7 +461,7 @@ fn view_of(
     listing.extend(sources);
     let coverage = serde_json::json!({"entity_coverage_complete":true,"asset_phase_complete":true});
     let coverage = coverage.as_object().cloned().unwrap_or_default();
-    Ok((absent, View { sources: listing, places, aliases, omissions: Vec::new(), coverage, peaks: None }))
+    Ok((absent, View { schema: 2, sources: listing, places, aliases, omissions: Vec::new(), coverage, peaks: None }))
 }
 
 pub fn landmark_view(

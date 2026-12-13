@@ -40,7 +40,11 @@ pub const DEFAULT_TOLERANCE_UDEG: i32 = 2_000;
 /// The rings come back as `(lon, lat)` degrees, closed. A `!` subtracted-ring marker is not kept: the
 /// hole assignment is GEOS's even-odd nesting rule, which is what the packer already trusts for OSM
 /// multipolygon relations and what makes a mis-flagged file assemble correctly anyway.
-fn parse_poly(text: &str) -> Result<Vec<Vec<(f64, f64)>>, String> {
+///
+/// This is the parse without the reduction. [`simplified_rings`] is presentation and must not decide
+/// a cell set, so the bakery, which does have to decide one, reads the rings from here instead: one
+/// parser, two consumers, and no chance of the drawn border and the baked coverage disagreeing.
+pub fn poly_rings(text: &str) -> Result<Vec<Vec<(f64, f64)>>, String> {
     let mut rings = Vec::new();
     let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty()).enumerate();
     let (_, _name) = lines.next().ok_or_else(|| "empty .poly file".to_string())?;
@@ -107,15 +111,6 @@ fn close_ring<T: PartialEq + Copy>(points: &mut Vec<T>) {
     }
 }
 
-/// The `.poly`'s rings at full resolution, `(lon, lat)` degrees, closed.
-///
-/// This is the parse without the reduction. [`simplified_rings`] is presentation and must not decide
-/// a cell set, so the bakery, which does have to decide one, reads the rings from here instead: one
-/// parser, two consumers, and no chance of the drawn border and the baked coverage disagreeing.
-pub fn poly_rings(poly_text: &str) -> Result<Vec<Vec<(f64, f64)>>, String> {
-    parse_poly(poly_text)
-}
-
 /// The `.poly` at full resolution as one GeoJSON MultiPolygon: the even-odd assembly that the
 /// cell selection takes, holes and all. This is the boundary of a landmark or peak capture.
 pub fn geojson(poly_text: &str) -> Result<String, String> {
@@ -171,7 +166,7 @@ pub fn simplified_rings(poly_text: &str, tolerance_udeg: i32) -> Result<Vec<Ring
     if tolerance_udeg <= 0 {
         return Err(format!("boundary tolerance {tolerance_udeg} µdeg must be positive"));
     }
-    let members = parse_poly(poly_text)?;
+    let members = poly_rings(poly_text)?;
 
     // Even-odd assembly, the same primitive the packer uses for OSM multipolygon
     // relations: nesting decides what is a hole, so a `.poly` whose `!` flags
@@ -188,18 +183,11 @@ pub fn simplified_rings(poly_text: &str, tolerance_udeg: i32) -> Result<Vec<Ring
     let mut polygons: Vec<Vec<Ring>> = Vec::new();
     for polygon in &assembled {
         for Polygon { exterior, interiors } in topology_preserve_simplify(polygon, tol_deg) {
-            let mut rings = Vec::new();
-            if let Some(ring) = to_udeg_ring(&exterior) {
-                rings.push(ring);
-            } else {
-                // The exterior collapsed at this tolerance: the whole piece is
-                // sub-tolerance (a rock in the North Sea), so its holes are moot too.
-                continue;
-            }
+            // A collapsed exterior is a sub-tolerance piece (a rock in the North Sea): its holes are moot too.
+            let Some(exterior) = to_udeg_ring(&exterior) else { continue };
             let mut holes: Vec<Ring> = interiors.iter().filter_map(|r| to_udeg_ring(r)).collect();
             holes.sort_by_key(ring_key);
-            rings.extend(holes);
-            polygons.push(rings);
+            polygons.push(std::iter::once(exterior).chain(holes).collect());
         }
     }
     if polygons.is_empty() {
@@ -320,7 +308,7 @@ END
 
     #[test]
     fn parses_the_osmosis_shape() {
-        let rings = parse_poly(SQUARE_WITH_HOLE_AND_ISLAND).expect("parses");
+        let rings = poly_rings(SQUARE_WITH_HOLE_AND_ISLAND).expect("parses");
         assert_eq!(rings.len(), 3);
         assert_eq!(rings[0].first(), Some(&(7.0, 47.0)));
         assert_eq!(rings[0].last(), Some(&(7.0, 47.0)), "rings come back closed");
@@ -329,7 +317,7 @@ END
     #[test]
     fn an_unclosed_ring_is_closed_rather_than_rejected() {
         let text = "region\n1\n   7.0 47.0\n   8.0 47.0\n   8.0 48.0\nEND\nEND\n";
-        let rings = parse_poly(text).expect("parses");
+        let rings = poly_rings(text).expect("parses");
         assert_eq!(rings[0].len(), 4);
         assert_eq!(rings[0].first(), rings[0].last());
     }
@@ -347,7 +335,7 @@ END
             ("region\nEND\n1\n", "after the file's final END"),
             ("region\nEND\n", "no rings"),
         ] {
-            let err = parse_poly(bad).expect_err(&format!("{bad:?} must fail"));
+            let err = poly_rings(bad).expect_err(&format!("{bad:?} must fail"));
             assert!(err.contains(want), "{bad:?}: got `{err}`, wanted `{want}`");
         }
     }

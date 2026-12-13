@@ -7,9 +7,8 @@ use std::path::Path;
 use obc_data::engine::Request;
 use serde::{Deserialize, Serialize};
 
-use super::coverage::CoverageIndex;
 use super::schema::{parse_schema_doc, skin_styles};
-use super::write::{write, Gathered, GatheredTerrain};
+use super::write::{lookup, write, Gathered, GatheredTerrain};
 use super::*;
 use obc_map_core::grid::BandTable;
 
@@ -159,10 +158,7 @@ pub fn build(request: &Request) -> Result<(), String> {
     }
     // Every cell the selection covers is an artifact or known empty.
     for (band, (cells, empty)) in &bands {
-        let index = CoverageIndex::new(
-            cells.iter().map(|cell| (cell.id.as_str(), cell)),
-            empty.iter().map(|run| (run.start.as_str(), run.end.as_str())),
-        )?;
+        let index = lookup(cells, |cell| &cell.id, empty)?;
         for id in options.coverage.get(band).ok_or("missing band coverage")?.keys() {
             if index.get(id)?.is_none() {
                 return Err(format!("band `{band}` has no coverage for `{id}`"));
@@ -171,19 +167,7 @@ pub fn build(request: &Request) -> Result<(), String> {
     }
     let skins = skins(&schema)?;
     let (root, satellites) = write(Gathered {
-        schema: SchemaEntry {
-            id: schema.id,
-            sha256: schema.sha256,
-            name: schema.name,
-            description: schema.description,
-            obcm_version: obc_formats::obcm::VERSION,
-            grid: GridEntry { origin_udeg: GRID_ORIGIN_UDEG, world_side_udeg: WORLD_SIDE_UDEG },
-            lods: schema.lods,
-            bands: schema.bands,
-            styles: schema.styles,
-            routing: schema.routing,
-            chunk_size: schema.chunk_size,
-        },
+        schema: schema.entry(obc_formats::obcm::VERSION),
         source: options.credits.source.clone(),
         extracts: options.extracts,
         bands,

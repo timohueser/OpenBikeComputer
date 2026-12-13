@@ -15,9 +15,9 @@ use obc_map_core::config::Config;
 use obc_map_core::grid::{MAX_CELL_LOG2, MIN_CELL_LOG2};
 
 use super::model::{
-    ArticleIndexDocument, BandEntry, BandRole, BandSection, Catalog, CellIndexDocument, LodEntry, RegionCellsDocument,
-    RoutingEntry, SkinEntry, SkinPreview, SkinStyle, StyleAssignment, TerrainIndexDocument, GRID_ORIGIN_UDEG,
-    WORLD_SIDE_UDEG,
+    ArticleIndexDocument, BandEntry, BandRole, BandSection, Catalog, CellIndexDocument, GridEntry, LodEntry,
+    RegionCellsDocument, RoutingEntry, SchemaEntry, SkinEntry, SkinPreview, SkinStyle, StyleAssignment,
+    TerrainIndexDocument, GRID_ORIGIN_UDEG, WORLD_SIDE_UDEG,
 };
 use super::validate::validate_id;
 use super::{
@@ -295,6 +295,24 @@ pub(super) struct SchemaDoc {
     pub(super) chunk_size: u32,
     /// Feature type → its style values, for checking a skin covers exactly this set.
     pub(super) feature_types: BTreeMap<String, u8>,
+}
+
+impl SchemaDoc {
+    pub(super) fn entry(self, obcm_version: u8) -> SchemaEntry {
+        SchemaEntry {
+            id: self.id,
+            sha256: self.sha256,
+            name: self.name,
+            description: self.description,
+            obcm_version,
+            grid: GridEntry { origin_udeg: GRID_ORIGIN_UDEG, world_side_udeg: WORLD_SIDE_UDEG },
+            lods: self.lods,
+            bands: self.bands,
+            styles: self.styles,
+            routing: self.routing,
+            chunk_size: self.chunk_size,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]

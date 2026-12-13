@@ -68,7 +68,6 @@ pub(super) fn read_landmarks(
         }
         artifacts.push(read_artifact(id, dir)?);
     }
-    artifacts.sort_by(|a, b| a.region_id.cmp(&b.region_id));
     Ok(Some(artifacts))
 }
 

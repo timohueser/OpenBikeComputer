@@ -58,7 +58,7 @@ pub use schema::{
     catalog_schema, catalog_schema_json, check_skin, check_skin_document, feature_type_ids, CATALOG_EXAMPLE_JSON,
     CATALOG_SCHEMA_JSON, CELL_INDEX_EXAMPLE_JSON, REGION_CELLS_EXAMPLE_JSON, TERRAIN_INDEX_EXAMPLE_JSON,
 };
-pub use validate::{format_timestamp, now_timestamp, parse_strict_id, validate_date, validate_timestamp};
+pub use validate::{format_timestamp, now_timestamp, parse_strict_id};
 pub use write::Pick;
 
 use cells::read_cells;
@@ -143,9 +143,7 @@ pub fn generate(tree: &Path) -> Result<GeneratedCatalog, String> {
 
     let (skins, mut pinned_artifacts) = read_skins(&tree.join(SKINS_DIR), &tree.join(PREVIEWS_DIR), &schema)?;
     pinned_artifacts.extend(cells.pinned_artifacts.iter().cloned());
-    if let Some(store) = &terrain {
-        pinned_artifacts.extend(store.pinned_artifacts.iter().cloned());
-    }
+    pinned_artifacts.extend(terrain.iter().flat_map(|store| store.pinned_artifacts.iter().cloned()));
     for band in &schema.bands {
         let empty = |map: Option<&Vec<_>>| map.is_none_or(Vec::is_empty);
         if cells.by_band.get(&band.id).is_none_or(Vec::is_empty) && empty(cells.known_empty_by_band.get(&band.id)) {
@@ -191,19 +189,7 @@ pub fn generate(tree: &Path) -> Result<GeneratedCatalog, String> {
 
     let mut known_empty = cells.known_empty_by_band;
     let gathered = Gathered {
-        schema: SchemaEntry {
-            id: schema.id,
-            sha256: schema.sha256,
-            name: schema.name,
-            description: schema.description,
-            obcm_version: cells.obcm_version,
-            grid: GridEntry { origin_udeg: GRID_ORIGIN_UDEG, world_side_udeg: WORLD_SIDE_UDEG },
-            lods: schema.lods,
-            bands: schema.bands,
-            styles: schema.styles,
-            routing: schema.routing,
-            chunk_size: schema.chunk_size,
-        },
+        schema: schema.entry(cells.obcm_version),
         source: osm_source(),
         extracts: cells.extracts.into_iter().collect(),
         bands: cells
@@ -399,19 +385,6 @@ fn file_name(path: &Path) -> Result<String, String> {
         .and_then(|name| name.to_str())
         .map(str::to_string)
         .ok_or_else(|| format!("{}: non-UTF-8 filename", path.display()))
-}
-
-fn rel_url_path(rel: &Path) -> Result<String, String> {
-    let mut parts = Vec::new();
-    for component in rel.components() {
-        match component {
-            std::path::Component::Normal(segment) => {
-                parts.push(segment.to_str().ok_or_else(|| format!("{}: non-UTF-8 path", rel.display()))?)
-            }
-            _ => return Err(format!("{}: unexpected path component", rel.display())),
-        }
-    }
-    Ok(parts.join("/"))
 }
 
 fn write_atomic_bytes(path: &Path, body: &str) -> Result<(), String> {
