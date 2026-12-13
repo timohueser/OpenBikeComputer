@@ -14,12 +14,12 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::api::{confirm, Detached};
+use super::api::{confirm, follow_detached};
 use super::setup_cli::{CredentialState, Readiness};
 use super::{print_json, print_table, Code, Error};
 use crate::engine::runs;
 use crate::fetch::http::Http;
-use crate::serve::http::Version;
+use crate::serve::{http::Version, short};
 use crate::sources::Credential;
 use crate::store::Store;
 use checks::Check;
@@ -165,7 +165,7 @@ pub fn command(root: &Path, command: Option<DeployCommand>, json: bool) -> Resul
     let store = Store::open()?;
     let expect = args.expect.clone().unwrap_or_default();
     let work = |run: &mut runs::Run| deploy(root, &store, what, &expect, run);
-    if let Some(done) = super::api::detached(&store, work, |()| Ok(())) {
+    if let Some(done) = super::api::detached(&store, work, |()| {}) {
         return done;
     }
     let plan = plan(root, what)?;
@@ -179,12 +179,7 @@ pub fn command(root: &Path, command: Option<DeployCommand>, json: bool) -> Resul
     };
     expected(what, &plan.commit, expect)?;
     confirm(&format!("Deploy commit {} to {}?", short(&plan.commit), what.label()), args.yes)?;
-    let run = runs::detach(&store, &[&plan.args[..], &["--yes".into()]].concat())?;
-    if json {
-        return print_json(&Detached { run });
-    }
-    eprintln!("obc data: run {run}");
-    super::runs_cli::follow(&store, &run, false)
+    follow_detached(&store, &[&plan.args[..], &["--yes".into()]].concat(), json)
 }
 
 /// What a deploy of `what` does now, or why this machine cannot do it.
@@ -284,7 +279,7 @@ fn status(root: &Path, json: bool) -> Result<(), Error> {
     let python = std::fs::read_to_string(root.join(".python-version"))
         .map_err(|e| Code::InvalidData.error(format!(".python-version: {e}")))?;
     let versions = (python.trim(), runtime.target.node.as_str());
-    let ([follows, works], services, (token, merged, publish)) = std::thread::scope(|scope| {
+    let ([follows, works], mut services, (token, merged, publish)) = std::thread::scope(|scope| {
         let ask = |url: &str| {
             let url = url.to_string();
             scope.spawn(move || ask(&Http::new(), &url))
@@ -301,7 +296,6 @@ fn status(root: &Path, json: bool) -> Result<(), Error> {
         let joined = (token.join().ok().flatten(), merged.join().expect("a check does not panic"), publish);
         ([follows, works], services.join().expect("a check does not panic"), joined)
     });
-    let mut services = services;
     services.extend([checks::clean(root, What::Services), merged.clone()]);
     let mut tiles = vec![checks::credential(What::Tiles)];
     tiles.extend(token);
@@ -524,10 +518,6 @@ fn git(root: &Path, args: &[&str]) -> Result<String, Error> {
             .error(format!("`git {}` failed in {}", args.join(" "), root.display()))
             .fix("A deploy deploys a commit: run it in a git checkout.")),
     }
-}
-
-fn short(commit: &str) -> &str {
-    &commit[..commit.len().min(12)]
 }
 
 #[cfg(test)]

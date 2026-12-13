@@ -105,7 +105,7 @@ pub fn command(root: &Path, args: ServeArgs, json: bool) -> Result<(), Error> {
             served => served,
         }
     };
-    if let Some(done) = super::api::detached(&store, work, |()| Ok(())) {
+    if let Some(done) = super::api::detached(&store, work, |()| {}) {
         return done;
     }
     serve(root, &store, &args.target, &target, args.port, json)
@@ -135,7 +135,11 @@ fn serve(root: &Path, store: &Store, name: &str, target: &Target, port: u16, jso
     if json {
         print_json(&listening)?;
     } else if dir.is_some() {
-        print_links(&listening, port);
+        println!("obc data serve: {} at {}", listening.target, listening.url);
+        for Link { app, how } in &listening.links {
+            println!("  {app:<12} {how}");
+        }
+        println!("Other machines on the local network can reach port {port} while it runs. Ctrl-C stops it.");
     } else {
         println!("obc data serve: the planner API of {} at {}", listening.target, listening.url);
     }
@@ -207,15 +211,6 @@ fn serve(root: &Path, store: &Store, name: &str, target: &Target, port: u16, jso
     }
     services::stop(&mut tile_server);
     ended
-}
-
-/// The command that opens each app on the target.
-fn print_links(listening: &Listening, port: u16) {
-    println!("obc data serve: {} at {}", listening.target, listening.url);
-    for Link { app, how } in &listening.links {
-        println!("  {app:<12} {how}");
-    }
-    println!("Other machines on the local network can reach port {port} while it runs. Ctrl-C stops it.");
 }
 
 /// Follow `target` until `stop`: each second the follower checks the services, and gives `shared`

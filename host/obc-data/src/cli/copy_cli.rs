@@ -75,7 +75,6 @@ pub fn command(root: &Path, args: CopyArgs, json: bool) -> Result<(), Error> {
             plan.source,
             plan.root.display()
         );
-        Ok(())
     };
     let work = |run: &mut Run| copy(root, &store, &http, &args, run);
     if let Some(done) = super::api::detached(&store, work, print) {
@@ -86,12 +85,8 @@ pub fn command(root: &Path, args: CopyArgs, json: bool) -> Result<(), Error> {
     if args.dry_run {
         return print_plan(&plan, json);
     }
-    let run = runs::detach(&store, &["source".into(), "copy".into(), args.id.clone(), "--from".into(), args.from])?;
-    if json {
-        return print_json(&super::api::Detached { run });
-    }
-    eprintln!("obc data: run {run}");
-    super::runs_cli::follow(&store, &run, false)
+    let run = ["source".into(), "copy".into(), args.id.clone(), "--from".into(), args.from];
+    super::api::follow_detached(&store, &run, json)
 }
 
 /// The folder of the source on the target, the home, and each version of the target with the files

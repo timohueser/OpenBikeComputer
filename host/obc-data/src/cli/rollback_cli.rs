@@ -49,7 +49,8 @@ pub fn command(root: &Path, args: RollbackArgs, json: bool, products: &[&dyn Pro
         let question = format!("Serve the rollback release of `{}` ({}) to riders again?", args.target, remote.url(""));
         super::confirm(&question, args.yes)?;
     }
-    let mut run = super::api::start_run(&store, &["rollback", &args.target])?;
+    let mut run = crate::engine::runs::Run::create(&store, ["rollback", args.target.as_str()])?;
+    eprintln!("obc data: run {}; `obc data runs {0}` shows it", run.id());
     let follower = matches!(target, Target::R2(_));
     let result = rollback(&store, (&args.target, &target), args.expect.as_deref(), &mut run, follower, products);
     let rolled = super::api::finish_run(run, result)?;
