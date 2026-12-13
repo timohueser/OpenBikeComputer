@@ -142,12 +142,12 @@ unknown.
 | Access and direction | Separate cycling, walking and pushing; pushing follows foot access unless `bicycle:pushing` restricts it |
 | Node identity | Shared OSM node IDs create junctions; geometry crossings do not |
 | Via-node turn restrictions | Mode-specific forbidden transitions |
-| Via-way restrictions | Exclude affected member roads for the restricted mode |
+| Any other turn restriction: via ways, several `from` or `to` ways, `no_entry`, `no_exit`, a missing member, an unknown value | Closes each member way to the restricted mode and to pushing, in both directions; the warnings count each reason, once for each restricted mode, and the closed ways |
 | `yes`, `designated`, `official`, `permissive`, `mtb`, `optional_sidepath` | Keep the mode |
 | `no`; `dismount` for riding | Exclude the mode |
-| Any other access value, on a way or a node | Keep the mode at three times the road cost, or 300 more at a node; the route reports a possible closure (`planner_router_build::source::classify`) |
+| Any other access value, on a way or a node | Keep the mode at three times the road cost, or 300 more at a node; the route reports a possible closure (`planner_router_build::source::classify`). `agricultural` and `forestry` cost a rider nothing more: the owner decided that farm and forest roads are open to bikes. Pushing and walking pay, and the route still reports the closure |
 | Conditional access | Keep the mode; the route reports a possible closure |
-| Conditional turns | Ignored; a turn restriction never closes its member roads |
+| Conditional turns | Ignored; a conditional restriction never closes its member roads |
 | Barrier nodes | Pass gates, bollards, toll booths, cattle grids, kerbs and blocks; stiles admit walkers; unknown barriers admit walking and pushing, and the route reports them |
 | Bridge and tunnel | Preserve structure flag for terrain |
 | Source data | All tags, way node IDs, relation members and roles feed costs, closures, overlays and the catalog |
@@ -186,14 +186,31 @@ profiles.
 | Steps and via ferrata | Cycling profiles never use steps; no profile uses a via ferrata |
 
 Touring, gravel, MTB and hiking use separate surface and road-class tables, and add smoothness,
-track grade, trail grade and traffic. Hiking also adds trail visibility. Touring, gravel and MTB
-give a `path` or `footway` with `bicycle=designated` and no `mtb:scale` or `sac_scale` the class
-of a cycleway. Touring and gravel have a less-climbing variant with triple climb cost. A signed
-cycle route takes away only the class preference above the physical and traffic cost, in the
-direction that its member role gives: all of it in touring, at each level of the network, and
-0.125 of it for each level in gravel (0.04 in MTB and road). So touring follows a signed route on
-any kind of road, and leaves a busy signed main road only for a quiet way of similar length.
-Access rules apply to every variant. MTB permits S2 at most and `mtb/technical` every grade; hiking
+track grade, trail grade and traffic. Hiking also adds trail visibility. Touring and gravel have a
+less-climbing variant with triple climb cost. A signed cycle route takes away only the class
+preference above the physical and traffic cost, in the direction that its member role gives: all
+of it in touring, at each level of the network, and 0.125 of it for each level in gravel (0.04 in
+MTB and road). So touring follows a signed route on any kind of road. It leaves a busy signed
+main road for a cycleway or a signed quiet way, and for a quiet road with no route only where
+that road is shorter.
+
+Touring, gravel and MTB read the surface and the class of a way for a rider (`src/suitability.rs`).
+The package keeps the surface class of the import, which the planner shows.
+
+| Way | Cost for touring, gravel and MTB |
+| --- | --- |
+| `surface` of `sett`, `cobblestone:flattened`, `metal`, `metal_grid` or `wood` | The surface weight of a compacted surface |
+| `surface` of `cobblestone` or `unhewn_cobblestone` | The surface weight of gravel |
+| `surface=unpaved` with a `tracktype` | The plausible surfaces of the track grade, as with no `surface` tag |
+| No `surface` tag | The surface of `cycleway:surface`. Without a known one, a way with the class of a cycleway and no `tracktype` is paved |
+| A `path` or `footway` with `bicycle=designated` and no `mtb:scale` or `sac_scale` | The class of a cycleway |
+| Another `path` or `footway` that the rider may ride, with a `surface` that the import classes as paved and no `mtb:scale` or `sac_scale` | The class preference of a track |
+| A main road with a cycle track in the travel direction | No class preference; with a cycle lane, 0.65 of the preference above 1 |
+| A way made for cycling (`highway=cycleway`, or a `path`, `footway` or `track` with `bicycle=designated`), or a signed cycle route in the travel direction, where the rider cycles | Touring pays a tenth of the cost of the surface, the smoothness and the track grade above 1; gravel and MTB pay all of it |
+
+The owner chose the tenth: a designation or a signed route says that a gravel path is decent, so
+it costs touring little more than asphalt, and other gravel keeps its cost. Access rules apply to
+every variant. MTB permits S2 at most and `mtb/technical` every grade; hiking
 permits T2 at most and `hiking/alpine` every known grade up to T6.
 
 The package holds the roads, their geometry and possible closures, the turns, the costs and snap
@@ -208,9 +225,9 @@ tracker. No road has a cost for a bend inside it.
 
 | Rule | Cost |
 | --- | --- |
-| Turn | 100 m × (1 − cosine of the change of heading): onto the road back always, which is 200 m, and elsewhere where two or more roads other than the road back depart and the next road is not the through road. The headings are taken over the last and the first 15 m |
-| Through road | The next road is of the same way, its way has the same `name`, or both ways are members of one signed cycle route. The road back is never the through road |
-| Signalled junction | 60 m where a road enters a signal group from outside it. A group is the signal nodes that roads of at most 40 m in total join, in any direction, with the junctions on those roads; the joins chain |
+| Turn | 100 m × (1 − cosine of the change of heading): onto the road back always, which is 200 m, and elsewhere where two or more roads other than the road back depart and the next road is of another way. The headings are taken over the last and the first 15 m |
+| Through road | A turn onto another way costs half where the two ways have the same `name` or are members of one signed cycle route. The next road of the same way costs nothing. The road back always pays in full |
+| Signalled junction | 30 m where a road enters a signal group from outside it. A group is the signal nodes that roads of at most 40 m in total join, in any direction, with the junctions on those roads; the joins chain |
 
 ## Route bench
 

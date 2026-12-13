@@ -5,9 +5,7 @@ use std::path::{Path, PathBuf};
 
 use obc_data::engine::Request;
 
-use obc_map_core::config::{Config, CELL_SCHEMA as SCHEMA};
 use obc_map_core::grid::CellId;
-use obc_map_core::progress::{CancelToken, Progress};
 
 /// The prepared source of the shared Wikimedia content: geographic shards of its facts and photos.
 pub const WIKI: &str = "wiki";
@@ -93,24 +91,23 @@ fn metrics(request: &Request, absent: &crate::landmarks::shared::Absent) -> Resu
     std::fs::write(&request.metrics, metrics.to_string()).map_err(|e| format!("{}: {e}", request.metrics.display()))
 }
 
+/// The landmark links of one leaf ([`obc_places::links`]): an output of its map step that only
+/// [`landmarks`] reads.
+pub const LANDMARK_LINKS: &str = "landmark-links.bin";
+
 /// The landmark artifacts of one leaf: `landmarks/<i>/<j>.bin` for each cell of the option `cells`
 /// (`[i, j]` on the grid of the option `cell_log2`) that owns a landmark of the compiled content,
-/// joined to the OSM objects of the one `.osm.pbf` that name it.
+/// joined to the OSM objects of [`LANDMARK_LINKS`] that name it.
 pub fn landmarks(request: &Request) -> Result<(), String> {
     let cells = artifact_cells(request)?;
-    let files: BTreeMap<&String, &PathBuf> = request.layers.values().flatten().collect();
-    let pbfs: Vec<String> = files
-        .iter()
-        .filter(|(path, _)| path.ends_with(".osm.pbf"))
-        .map(|(_, object)| object.to_string_lossy().into_owned())
-        .collect();
-    if pbfs.len() != 1 {
-        return Err(format!("the step reads {} .osm.pbf files, not one", pbfs.len()));
-    }
+    let files: Vec<&PathBuf> =
+        request.layers.values().flatten().filter(|(path, _)| *path == LANDMARK_LINKS).map(|(_, file)| file).collect();
+    let [links] = files[..] else {
+        return Err(format!("the step reads {} {LANDMARK_LINKS} files, not one", files.len()));
+    };
+    let links = std::fs::read(links).map_err(|e| format!("{}: {e}", links.display()))?;
     let content = content_views(request, "landmarks", crate::landmarks::CONTENT_DOC)?;
-    let progress = Progress::new(CancelToken::new(), |_, line| eprintln!("{line}"));
-    let places = obc_places::osm::harvest(&pbfs, &Config::parse(SCHEMA)?, &progress)?;
-    let artifacts = crate::landmark_map::artifacts(&content, &places.links, &cells)?;
+    let artifacts = crate::landmark_map::artifacts(&content, &obc_places::links::decode(&links)?, &cells)?;
     write_artifacts(request, "landmarks", artifacts)
 }
 

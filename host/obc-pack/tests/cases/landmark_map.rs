@@ -81,14 +81,12 @@ fn source_join_content_pool_and_independent_photo_readback() {
     let links = [
         LandmarkLink {
             metadata: PoiMetadata { source: SourceId::osm(1, 1), approach: None },
-            position: None,
             wikidata: Some("Q1".into()),
             wikipedia: None,
             hours: None,
         },
         LandmarkLink {
             metadata: linked,
-            position: None,
             wikidata: Some("Q1".into()),
             wikipedia: None,
             hours: obc_places::hours::parse("Mo-Fr 09:00-17:00"),

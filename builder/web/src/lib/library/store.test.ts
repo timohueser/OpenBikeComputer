@@ -1,5 +1,5 @@
-import { IDBFactory } from 'fake-indexeddb';
-import { describe, expect, it } from 'vitest';
+import { IDBDatabase, IDBFactory, IDBTransaction } from 'fake-indexeddb';
+import { describe, expect, it, vi } from 'vitest';
 import type { PhotoRecord, RideRecord, RouteRecord, RouteSummary } from './records';
 import { Library } from './store';
 import { summarize } from './summary';
@@ -141,15 +141,35 @@ describe('library store', () => {
         await library.close();
     });
 
+    it('creates each transaction at the call and asks for the commit of a draft, so the writes of a draft run in call order', async () => {
+        const library = new Library(new IDBFactory()), draft = (updatedAt: number) => ({ id: 'a', updatedAt, trip: { points: [] } });
+        await library.saveDraft(draft(1));
+        const created = vi.spyOn(IDBDatabase.prototype, 'transaction'), committed = vi.spyOn(IDBTransaction.prototype, 'commit');
+        const writes = [library.addRide(ride('20260801T070000Z'), new Blob(['ride'])), library.saveDraft(draft(2)), library.removeDraft('a'), library.saveDraft(draft(3))];
+        // Only microtasks ran: a page that closes now has handled no event since the calls.
+        await Promise.resolve();
+        expect([created.mock.calls.map(([stores]) => stores), committed.mock.calls.length])
+            .toEqual([[['rides', 'ride-files', 'state'], ['drafts'], ['drafts'], ['drafts']], 3]);
+        vi.restoreAllMocks();
+        const read = library.draft('a');
+        await Promise.all(writes);
+        expect(await read).toEqual(draft(3));
+        await library.removeDraft('a');
+        expect(await library.draft('a')).toBeUndefined();
+        await library.close();
+    });
+
     it('clears all stores after the writes before it, and then refuses each write', async () => {
         const factory = new IDBFactory(), library = new Library(factory);
         await library.saveRoute(route('a'));
         await library.addRide(ride('20260801T070000Z'), new Blob(['ride']));
         await library.saveCover({ id: 'a', lineKey: 'k', state: 'none', tries: 0 });
         await library.setState('active', 'a');
-        const before = library.saveRoute(route('b'));
-        await library.clear();
+        const before = library.saveRoute(route('b')), cleared = library.clear(), after = library.saveRoute(route('c'));
+        await expect(after).rejects.toThrow('deleted');
+        await cleared;
         await expect(before).resolves.toMatchObject({ id: 'b' });
+        await expect(library.clear()).rejects.toThrow('deleted');
         await expect(library.saveRoute(route('c'))).rejects.toThrow('deleted');
         const fresh = new Library(factory), contents = await fresh.contents();
         expect([contents.routes, contents.rides, contents.files.size, contents.state, await fresh.cover('a')])
