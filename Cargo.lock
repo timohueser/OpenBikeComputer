@@ -4146,6 +4146,7 @@ dependencies = [
  "flate2",
  "geo",
  "obc-data",
+ "obc-draw",
  "obc-formats",
  "obc-map-core",
  "obc-places",

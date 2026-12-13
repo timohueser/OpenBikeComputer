@@ -296,6 +296,27 @@ describe('save and draft', () => {
         session.close();
     });
 
+    it('keeps the error of a draft write when a write that was called before it succeeds after it', async () => {
+        const routes = service();
+        const { session, library } = await open();
+        routes.hold();
+        session.commit(plan);
+        const saving = session.save('Lake loop');
+        let end!: () => void;
+        const summary = vi.spyOn(library, 'setSummary').mockImplementationOnce(() => new Promise(resolve => end = resolve));
+        routes.release();
+        await saving;
+        await vi.waitFor(() => expect(summary).toHaveBeenCalled());
+        routes.hold();
+        vi.spyOn(library, 'saveDraft').mockRejectedValueOnce(Object.assign(new Error('Full'), { name: 'QuotaExceededError' }));
+        session.commit(moved(plan, 8.2));
+        expect(await session.saved()).toBe(false);
+        end();
+        await summary.mock.results[0].value;
+        expect(session.saveError).toBe('Browser storage is full. Delete routes you do not need, then save again.');
+        session.close();
+    });
+
     it('gives an imported route its summary with no draft', async () => {
         service();
         const { session, library } = await open();

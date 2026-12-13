@@ -18,9 +18,10 @@ fn device_and_search_keep_the_same_shared_places_and_search_metadata() {
         ["builder/tests/corpus/data/poi.osm.pbf", "host/obc-search-bake/tests/data/places.osm.pbf"].iter().enumerate()
     {
         let source = root.join(source);
-        let device = obc_places::osm::harvest(
+        let (device, _) = obc_draw::ingest::ingest_osm_ways(
             &[source.to_str().unwrap().to_owned()],
             &config,
+            None,
             &obc_map_core::progress::Progress::silent(),
         )
         .unwrap();

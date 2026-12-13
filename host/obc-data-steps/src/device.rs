@@ -5,7 +5,8 @@
 //! `device/osm` writes the OSM of each leaf, `device/reference/<i>-<j>` the national terrain models
 //! (`terrain`) that the terrain cells of the leaf read, and
 //! `device/landmark-content` and `device/peak-content` the landmarks and peaks of the region, compiled
-//! from the `wiki` shards.
+//! from the `wiki` shards. No client reads the landmark links of a map leaf either: its landmarks
+//! join them.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
@@ -27,7 +28,7 @@ use obc_formats::{obcm, obct};
 use obc_map_core::config::{Config, CELL_SCHEMA};
 use obc_map_core::grid::{id_width, Band, BandTable, CellId};
 use obc_osm::LeafId;
-use obc_pack::step::WIKI;
+use obc_pack::step::{LANDMARK_LINKS, WIKI};
 
 use crate::{functions, readers};
 
@@ -57,7 +58,7 @@ pub static DEVICE_MAP: Layer = Layer {
     name: "device/map",
     shape: obc_data::engine::Shape::Tiled,
     format: obcm::VERSION as u32,
-    revision: 1,
+    revision: 2,
     readers: &[&readers::DEVICE, &readers::MAP_BUILDER],
     cache: false,
 };
@@ -360,12 +361,12 @@ fn content_layer(collection: &str) -> String {
 }
 
 /// The landmark or peak artifacts of the network `cells` of one leaf. A landmark joins the OSM
-/// objects that name it, so the landmarks read the OSM of the leaf too.
+/// objects that name it, so the landmarks read the landmark links of the map of the leaf too.
 fn artifacts(collection: &str, leaf: LeafId, cells: &[CellId]) -> Step {
     let mut inputs = Vec::new();
     let run = match collection {
         "landmarks" => {
-            inputs.push(Input::Step { name: "device/osm".into(), files: vec![obc_osm::step::leaf_pbf(leaf)] });
+            inputs.push(Input::Step { name: leaf_layer("device/map", leaf), files: vec![LANDMARK_LINKS.into()] });
             &functions::LANDMARKS
         }
         _ => &functions::PEAKS,
@@ -421,7 +422,7 @@ fn snapshot_version(
 }
 
 /// The OSM of each leaf: the extract of the region, cut to the square of the leaf and a halo. Only
-/// the map cells read it.
+/// the map steps read it.
 fn osm(leaves: &BTreeSet<LeafId>) -> Step {
     Step {
         layer: &crate::region_sources::OSM,
@@ -444,7 +445,8 @@ struct LeafCells {
 
 /// The map cells of every band in one leaf, from the OSM of the leaf, the land polygons and, when
 /// the bytes of a band read heights, the terrain cells of the leaf: not its credits, so a terrain
-/// that changes only its credits keeps the key of the map.
+/// that changes only its credits keeps the key of the map. The ingest of that OSM also gives the
+/// landmark links of the leaf, for its landmarks.
 fn map_cells(config: &Config, leaf: LeafId, map: &LeafCells, land_polygons: &str) -> Step {
     let land_polygons =
         Input::Snapshot { source: LAND.into(), version: land_polygons.into(), params: Vec::new(), files: Vec::new() };
@@ -470,9 +472,9 @@ fn map_cells(config: &Config, leaf: LeafId, map: &LeafCells, land_polygons: &str
             "cells": cells,
             "partial_cells": map.partial,
         }),
-        outputs: vec!["cells".into()],
+        outputs: vec!["cells".into(), LANDMARK_LINKS.into()],
         run: Run::Rust(&functions::MAP),
-        client: Client::All,
+        client: Client::Paths(vec!["cells".into()]),
     }
 }
 
@@ -1124,6 +1126,7 @@ pub(crate) mod tests {
             map.inputs.retain(|input| matches!(input, Input::Step { name, .. } if name == &terrain.name));
             map.options = serde_json::json!({"path": "cell"});
             map.outputs = vec!["cell".into()];
+            map.client = Client::All;
             map.run = Run::Rust(&obc_data::engine::PASS);
             steps
         };
@@ -1208,7 +1211,7 @@ pub(crate) mod tests {
         let content = [EXTRACTS, POLY, "wiki common.tar.zst cells/0301-0263.tar.zst"];
         assert_eq!(reads("device/landmark-content"), content);
         assert_eq!(reads("device/peak-content"), content);
-        assert_eq!(reads("device/landmarks/0037-0032"), ["device/osm", "device/landmark-content"]);
+        assert_eq!(reads("device/landmarks/0037-0032"), ["device/map/0037-0032", "device/landmark-content"]);
         assert_eq!(reads("device/peaks/0037-0032"), ["device/peak-content"]);
         let map = steps.iter().find(|step| step.name == "device/map/0037-0032").unwrap();
         let landmarks = steps.iter().find(|step| step.name == "device/landmarks/0037-0032").unwrap();
@@ -1291,7 +1294,11 @@ pub(crate) mod tests {
             .map(|layer| (layer.layer.as_str(), layer.text.as_deref().unwrap()))
             .collect();
         let text = format!("format {older} → {}: readers need new data", obcm::VERSION);
-        assert_eq!(stale, [("device/map", text.as_str()), ("device/catalog", "follows device/map")]);
+        let follows = "follows device/map";
+        assert_eq!(
+            stale,
+            [("device/landmarks", follows), ("device/map", &text), ("device/catalog", "follows device/landmarks")]
+        );
     }
 
     /// A refresh rebuilds the layers that read the refreshed source: a step that reads none of it,
