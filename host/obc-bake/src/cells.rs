@@ -306,14 +306,6 @@ impl CellRunSummary {
         self.failures().is_empty() && self.uncovered_regions.is_empty()
     }
 
-    pub fn total_bytes(&self) -> u64 {
-        self.bands.iter().map(|b| b.bytes).sum()
-    }
-
-    fn region_areas(&self) -> String {
-        self.regions.iter().map(|r| format!("{} {:.0}", r.id, r.km2)).collect::<Vec<_>>().join(", ")
-    }
-
     /// The run report, loud end first, density table included.
     pub fn render(&self) -> String {
         use std::fmt::Write;
@@ -351,7 +343,8 @@ impl CellRunSummary {
             self.failures().len()
         );
 
-        let _ = writeln!(s, "\ncovered ground: {:.0} km² ({})", self.covered_km2, self.region_areas());
+        let areas: Vec<String> = self.regions.iter().map(|r| format!("{} {:.0}", r.id, r.km2)).collect();
+        let _ = writeln!(s, "\ncovered ground: {:.0} km² ({})", self.covered_km2, areas.join(", "));
         let _ = writeln!(s, "band       size    cells  partial        bytes   MiB/1000km²");
         for b in &self.bands {
             let _ = writeln!(
@@ -366,7 +359,13 @@ impl CellRunSummary {
             );
         }
         let whole: f64 = self.bands.iter().map(|b| b.mib_per_1000km2(self.covered_km2)).sum();
-        let _ = writeln!(s, "{:<10} {:>32}  {:>12.2}", "whole map", human_bytes(self.total_bytes()), whole);
+        let _ = writeln!(
+            s,
+            "{:<10} {:>32}  {:>12.2}",
+            "whole map",
+            human_bytes(self.bands.iter().map(|b| b.bytes).sum()),
+            whole
+        );
 
         for w in &self.warnings {
             let _ = writeln!(s, "\nwarning: {w}");
@@ -642,19 +641,9 @@ impl CellBakery<'_> {
         let coverage = Coverage::union(&sources.iter().map(|r| &r.coverage).collect::<Vec<_>>());
         // The edge set of the plan's combined coverage, once per cell size rather than once per
         // cell: it is one walk over every ring and thousands of cells ask.
-        let boundaries: BTreeMap<u32, BTreeSet<CellId>> = match &coverage {
-            None => BTreeMap::new(),
-            Some(c) => self
-                .opts
-                .bands
-                .bands
-                .iter()
-                .map(|b| b.cell_log2)
-                .collect::<BTreeSet<u32>>()
-                .into_iter()
-                .map(|log2| (log2, c.boundary_cells(log2)))
-                .collect(),
-        };
+        let sizes: BTreeSet<u32> = self.opts.bands.bands.iter().map(|b| b.cell_log2).collect();
+        let boundaries: BTreeMap<u32, BTreeSet<CellId>> =
+            coverage.iter().flat_map(|c| sizes.iter().map(|&log2| (log2, c.boundary_cells(log2)))).collect();
         // Every plan crops, single-source plans included: without a crop, an interior plan ingests
         // its whole extract per bucket. The box is the plan's supercell square and not its cells'
         // union, because the bucket is a pure function of each cell, so a cell's crop — and
@@ -674,8 +663,7 @@ impl CellBakery<'_> {
                 // presence of artifact and sidecar, and the artifact's digest all agree.
                 match read_current_cell(&self.opts.out, &band.id, *cell, &pack_key).ok().flatten() {
                     Some(state) if !self.opts.force => {
-                        let outcome = self.refresh_sidecar(*cell, &band.id, state, &want)?;
-                        done.push(outcome);
+                        done.push(self.refresh_sidecar(*cell, &band.id, state, &want)?);
                     }
                     _ => stale.push(*cell),
                 }
@@ -695,7 +683,6 @@ impl CellBakery<'_> {
         let opts = CutOptions {
             bands: self.opts.bands.clone(),
             select: stale.clone(),
-            only_bands: Vec::new(),
             // Provenance without a coverage box: a country is not a box, so the canonical/`partial`
             // decision is taken here against the real polygons and the cutter is told only who the
             // sources are.
@@ -707,17 +694,13 @@ impl CellBakery<'_> {
                     coverage: None,
                 })
                 .collect(),
-            chunk_size: None,
-            no_land: false,
-            land: None,
             // The terrain already published in this tree, or nothing. A tree with no terrain bakes
             // `Ascent M = 0` throughout, which is a decode-valid map.
             terrain: self.opts.terrain.as_ref().map(|t| t.dir.clone()),
             landmarks,
             peaks: self.opts.peaks.as_slice().to_vec(),
             bbox: crop.as_deref().map(Bbox::parse).transpose()?,
-            source_extent: None,
-            spill: None,
+            ..CutOptions::default()
         };
         let summary = self.cutter.cut(&pbfs, &self.schema.config, &tmp, &opts, progress).inspect_err(|_| {
             let _ = std::fs::remove_dir_all(&tmp);
@@ -744,13 +727,11 @@ impl CellBakery<'_> {
             ));
         }
 
-        let mut installed = Vec::new();
         for artifact in &summary.cells {
             let sidecar = self.sidecar_for(artifact.id, &sources, coverage.as_ref(), &boundaries);
-            installed.push(self.install_cell(&tmp, artifact, &sidecar, &pack_key, progress)?);
+            done.push(self.install_cell(&tmp, artifact, &sidecar, &pack_key, progress)?);
         }
         let _ = std::fs::remove_dir_all(&tmp);
-        done.extend(installed);
         self.clear_known_empty(plan, known_empty)?;
         Ok(done)
     }
@@ -939,11 +920,17 @@ impl CellBakery<'_> {
         })
     }
 
-    /// Write `regions/<a>/…/{region.json, boundary.poly}`.
+    /// Write `regions/<a>/…/{region.json, boundary.poly}`, preserving the terrain selection.
     ///
     /// The cell list is what the region selects and what exists: a cell the run failed to produce
     /// is dropped from the list and reported, rather than named in a document the generator would
     /// then refuse whole. Returns whether the region's selection came out complete.
+    ///
+    /// Read-modify-write rather than a plain write, because two stages own different keys of one
+    /// document: this one owns `cells`, [`crate::terrain`] owns `terrain`. A stage that rewrote the
+    /// whole file would silently drop the other's work whenever they ran in the wrong order — and
+    /// wrong order here means baking terrain on Monday and refreshing the map on Tuesday, which is
+    /// the point of separate revision tracks.
     fn write_region(&self, r: &Resolved, progress: &Progress) -> Result<bool, String> {
         let dir = r.region.segments().iter().fold(self.opts.out.join(REGIONS_DIR), |p, seg| p.join(seg));
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -968,7 +955,17 @@ impl CellBakery<'_> {
             ));
         }
 
-        write_region_selection(&self.opts.out, &r.region, &r.poly, cells)?;
+        let path = dir.join(REGION_DOC);
+        let mut doc: serde_json::Value = match std::fs::read_to_string(&path) {
+            Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?,
+            Err(_) => serde_json::json!({}),
+        };
+        let object =
+            doc.as_object_mut().ok_or_else(|| format!("{}: a region document is a JSON object", path.display()))?;
+        object.insert("name".into(), serde_json::Value::String(r.region.name.clone()));
+        object.insert("cells".into(), serde_json::to_value(cells).map_err(|e| e.to_string())?);
+        write_json(&path, &doc)?;
+        std::fs::write(dir.join(REGION_POLY), &r.poly).map_err(|e| format!("{}: {e}", dir.display()))?;
         Ok(missing == 0)
     }
 
@@ -1064,34 +1061,6 @@ fn check_schema_id(schema: &StyleDoc, opts: &CellBakeOptions) -> Result<(), Stri
         ));
     }
     Ok(())
-}
-
-/// Write `regions/<a>/…/{region.json, boundary.poly}`, preserving the terrain selection.
-///
-/// Read-modify-write rather than a plain write, because two stages own different keys of one
-/// document: this one owns `cells`, [`crate::terrain`] owns `terrain`. A stage that rewrote the
-/// whole file would silently drop the other's work whenever they ran in the wrong order — and
-/// wrong order here means baking terrain on Monday and refreshing the map on Tuesday, which is the
-/// point of separate revision tracks.
-fn write_region_selection(
-    out: &Path,
-    region: &Region,
-    poly: &str,
-    cells: BTreeMap<String, Vec<String>>,
-) -> Result<(), String> {
-    let dir = region.segments().iter().fold(out.join(REGIONS_DIR), |path, segment| path.join(segment));
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let path = dir.join(REGION_DOC);
-    let mut doc: serde_json::Value = match std::fs::read_to_string(&path) {
-        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?,
-        Err(_) => serde_json::json!({}),
-    };
-    let object =
-        doc.as_object_mut().ok_or_else(|| format!("{}: a region document is a JSON object", path.display()))?;
-    object.insert("name".into(), serde_json::Value::String(region.name.clone()));
-    object.insert("cells".into(), serde_json::to_value(cells).map_err(|e| e.to_string())?);
-    write_json(&path, &doc)?;
-    std::fs::write(dir.join(REGION_POLY), poly).map_err(|e| format!("{}: {e}", dir.display()))
 }
 
 fn is_path_parent(parent: &str, child: &str) -> bool {

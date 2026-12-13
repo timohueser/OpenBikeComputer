@@ -180,6 +180,11 @@ impl Flags {
         self.values.iter().rev().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
     }
 
+    /// A flag that takes a number, when it was given.
+    fn number<T: std::str::FromStr>(&self, name: &str) -> Result<Option<T>, String> {
+        self.get(name).map(|value| value.parse().map_err(|_| format!("--{name} needs a number"))).transpose()
+    }
+
     fn all(&self, name: &str) -> Vec<String> {
         self.values.iter().filter(|(k, _)| k == name).map(|(_, v)| v.clone()).collect()
     }
@@ -199,11 +204,9 @@ fn run_regions(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// The Geofabrik regions narrowed by positional ids, or all of them.
-fn select_regions(
-    all: Vec<obc_bake::regions::Region>,
-    wanted: &[String],
-) -> Result<Vec<obc_bake::regions::Region>, String> {
+/// The Geofabrik regions of `--regions` narrowed by positional ids, or all of them.
+fn select_regions(flags: &Flags, wanted: &[String]) -> Result<Vec<obc_bake::regions::Region>, String> {
+    let all = obc_bake::regions::load(flags.get("regions").map(Path::new))?;
     if wanted.is_empty() {
         return Ok(all);
     }
@@ -238,11 +241,10 @@ fn run_bake(args: &[String]) -> Result<(), String> {
     )?;
     let out = PathBuf::from(flags.get("out").unwrap_or("obc-bake"));
 
-    let all_regions = obc_bake::regions::load(flags.get("regions").map(Path::new))?;
     // Region ids are positional, which also reads as "these regions are baked together" — and for
     // cells that is not cosmetic, because co-baked neighbours are what complete each other's border
     // cells.
-    let regions = select_regions(all_regions, &positional)?;
+    let regions = select_regions(&flags, &positional)?;
 
     // The schema is one packer config plus a revision and a band table; skins restyle it without
     // changing a style id.
@@ -261,10 +263,7 @@ fn run_bake(args: &[String]) -> Result<(), String> {
         Some(path) => obc_map_core::grid::BandTable::load(path)?,
         None => obc_map_core::grid::BandTable::recommended(),
     };
-    let revision: u32 = match flags.get("schema-revision") {
-        Some(v) => v.parse().map_err(|_| "--schema-revision needs a number".to_string())?,
-        None => 1,
-    };
+    let revision: u32 = flags.number("schema-revision")?.unwrap_or(1);
 
     let cache = flags.get("cache").map(PathBuf::from).unwrap_or_else(default_cache_dir);
     let source = obc_bake::source::from_spec(flags.get("source"))?;
@@ -282,27 +281,13 @@ fn run_bake(args: &[String]) -> Result<(), String> {
         } else {
             terrain_document(&flags)?
         };
-        let sources = match flags.get("dem-sources") {
-            Some(dir) => PathBuf::from(dir),
-            None => ensure_dem_sources(&regions, source.as_ref(), &cache, doc.cell_log2)?,
+        let opts = obc_bake::terrain::TerrainBakeOptions {
+            out: out.clone(),
+            doc,
+            force: false,
+            allow_short_reference: flags.has("allow-short-reference"),
         };
-        let reference = flags.get("reference").map(PathBuf::from);
-        let dem = obc_bake::terrain::DemCutter::open(&sources, reference.as_deref())?;
-        println!("{} source DEM tile(s) from {}", dem.tiles(), sources.display());
-        report_reference(&dem, reference.as_deref());
-        let summary = obc_bake::terrain::TerrainBakery {
-            regions: &regions,
-            source: source.as_ref(),
-            cutter: &dem,
-            opts: obc_bake::terrain::TerrainBakeOptions {
-                out: out.clone(),
-                doc,
-                force: false,
-                allow_short_reference: flags.has("allow-short-reference"),
-            },
-        }
-        .run(&obc_map_core::progress::Progress::stdout())?;
-        print!("{}", summary.render());
+        bake_terrain(&regions, source.as_ref(), &cache, flags.get("dem-sources"), flags.get("reference"), opts)?;
         // The credit is a licence obligation, printed wherever the dataset was used.
         println!("{}\n", obc_data::sources::attribution("copernicus-glo-30"));
     }
@@ -310,10 +295,7 @@ fn run_bake(args: &[String]) -> Result<(), String> {
     let cutter = obc_bake::cells::ObcCutter {
         no_land: flags.has("no-land"),
         land: Default::default(),
-        chunk_size: match flags.get("chunk-size") {
-            Some(v) => Some(v.parse().map_err(|_| "--chunk-size needs a number".to_string())?),
-            None => None,
-        },
+        chunk_size: flags.number("chunk-size")?,
     };
 
     let bakery = obc_bake::cells::CellBakery {
@@ -405,13 +387,32 @@ fn report_reference(cutter: &obc_bake::terrain::DemCutter, root: Option<&Path>) 
     }
 }
 
-fn terrain_document(flags: &Flags) -> Result<obc_bake::terrain::TerrainDoc, String> {
-    let number = |name: &str, default: u32| -> Result<u32, String> {
-        match flags.get(name) {
-            Some(value) => value.parse().map_err(|_| format!("--{name} needs a number")),
-            None => Ok(default),
-        }
+/// The terrain stage of `bake` and of `terrain`: open the DEM, bake, print the summary. Without a
+/// `sources` directory it fetches the GLO-30 tiles of the curated coverage.
+fn bake_terrain(
+    regions: &[obc_bake::regions::Region],
+    source: &dyn obc_bake::source::ExtractSource,
+    cache: &Path,
+    sources: Option<&str>,
+    reference: Option<&str>,
+    opts: obc_bake::terrain::TerrainBakeOptions,
+) -> Result<(), String> {
+    let sources = match sources {
+        Some(dir) => PathBuf::from(dir),
+        None => ensure_dem_sources(regions, source, cache, opts.doc.cell_log2)?,
     };
+    let reference = reference.map(Path::new);
+    let cutter = obc_bake::terrain::DemCutter::open(&sources, reference)?;
+    println!("{} source DEM tile(s) from {}", cutter.tiles(), sources.display());
+    report_reference(&cutter, reference);
+    let summary = obc_bake::terrain::TerrainBakery { regions, source, cutter: &cutter, opts }
+        .run(&obc_map_core::progress::Progress::stdout())?;
+    print!("{}", summary.render());
+    Ok(())
+}
+
+fn terrain_document(flags: &Flags) -> Result<obc_bake::terrain::TerrainDoc, String> {
+    let number = |name: &str, default: u32| Ok::<u32, String>(flags.number(name)?.unwrap_or(default));
     let log2 = |name: &str, default: u8| -> Result<u8, String> {
         u8::try_from(number(name, u32::from(default))?).map_err(|_| format!("--{name} is out of range"))
     };
@@ -459,34 +460,19 @@ fn run_terrain(args: &[String]) -> Result<(), String> {
     )?;
     let out = PathBuf::from(flags.get("out").unwrap_or("obc-bake"));
 
-    let regions = select_regions(obc_bake::regions::load(flags.get("regions").map(Path::new))?, &positional)?;
+    let regions = select_regions(&flags, &positional)?;
 
     let doc = terrain_document(&flags)?;
     let cache = flags.get("cache").map(PathBuf::from).unwrap_or_else(default_cache_dir);
     let source = obc_bake::source::from_spec(flags.get("source"))?;
-    // No --sources: fetch the curated coverage's GLO-30 tiles ourselves, exactly as `bake` does.
-    let sources = match flags.get("sources") {
-        Some(dir) => PathBuf::from(dir),
-        None => ensure_dem_sources(&regions, source.as_ref(), &cache, doc.cell_log2)?,
+    let attribution = doc.attribution.clone();
+    let opts = obc_bake::terrain::TerrainBakeOptions {
+        out: out.clone(),
+        doc,
+        force: flags.has("force"),
+        allow_short_reference: flags.has("allow-short-reference"),
     };
-    let reference = flags.get("reference").map(PathBuf::from);
-    let cutter = obc_bake::terrain::DemCutter::open(&sources, reference.as_deref())?;
-    println!("{} source DEM tile(s) from {}", cutter.tiles(), sources.display());
-    report_reference(&cutter, reference.as_deref());
-
-    let bakery = obc_bake::terrain::TerrainBakery {
-        regions: &regions,
-        source: source.as_ref(),
-        cutter: &cutter,
-        opts: obc_bake::terrain::TerrainBakeOptions {
-            out: out.clone(),
-            doc,
-            force: flags.has("force"),
-            allow_short_reference: flags.has("allow-short-reference"),
-        },
-    };
-    let summary = bakery.run(&obc_map_core::progress::Progress::stdout())?;
-    print!("{}", summary.render());
+    bake_terrain(&regions, source.as_ref(), &cache, flags.get("sources"), flags.get("reference"), opts)?;
 
     // The catalog generator reads the tree's `schema.json`, the cell store's document, which a tree
     // that has only ever been terrained does not have. Regenerating is right when the cells are
@@ -500,7 +486,7 @@ fn run_terrain(args: &[String]) -> Result<(), String> {
     };
     // Unconditional, and before the `?`: the credit is a licence obligation of the data that was
     // just written, so it cannot be something only a fully successful catalog pass gets to print.
-    println!("\n{}", bakery.opts.doc.attribution);
+    println!("\n{attribution}");
     finished
 }
 
@@ -508,7 +494,7 @@ fn run_terrain(args: &[String]) -> Result<(), String> {
 /// cannot be inspected is worse than one that visibly has holes.
 fn finish_tree(out: &Path) -> Result<(), String> {
     let seed = obc_pack::catalog::generate(out)?;
-    let previews = obc_bake::previews::generate(out, &seed.root)?;
+    obc_bake::previews::generate(out, &seed.root)?;
     let generated = obc_pack::catalog::generate(out)?;
     for w in &generated.warnings {
         eprintln!("warning: {w}");
@@ -522,7 +508,7 @@ fn finish_tree(out: &Path) -> Result<(), String> {
         generated.root.cell_index.len(),
         generated.root.regions.len(),
         generated.root.skins.len(),
-        previews.skins,
+        seed.root.skins.len(),
         generated.satellites.len()
     );
 
@@ -533,10 +519,7 @@ fn finish_tree(out: &Path) -> Result<(), String> {
 fn run_verify(args: &[String]) -> Result<(), String> {
     let (flags, positional) = Flags::parse(args, &[], &["sample"])?;
     let tree = PathBuf::from(positional.first().ok_or_else(|| format!("verify needs a cell tree\n\n{USAGE}"))?);
-    let sample = match flags.get("sample") {
-        Some(v) => v.parse().map_err(|_| "--sample needs a number".to_string())?,
-        None => obc_bake::verify::CellTreeVerifyOptions::default().sample,
-    };
+    let sample = flags.number("sample")?.unwrap_or_else(|| obc_bake::verify::CellTreeVerifyOptions::default().sample);
     let guard = obc_bake::guard::check_cell_store(&tree)?;
     print!("{}", guard.render());
     let report = obc_bake::verify::verify_cell_tree(&tree, obc_bake::verify::CellTreeVerifyOptions { sample })?;
@@ -609,7 +592,7 @@ fn default_cache_dir() -> PathBuf {
 /// `obc-bake landmarks [REGION…]` — the landmark artifact class, per curated region.
 fn run_landmark_stage(args: &[String]) -> Result<(), String> {
     let (flags, positional) = Flags::parse(args, &["force", "no-capture"], &["out", "regions", "source", "cache"])?;
-    let regions = select_regions(obc_bake::regions::load(flags.get("regions").map(Path::new))?, &positional)?;
+    let regions = select_regions(&flags, &positional)?;
     let out = PathBuf::from(flags.get("out").unwrap_or("obc-bake"));
     let cache = flags.get("cache").map(PathBuf::from).unwrap_or_else(default_cache_dir);
     let source = obc_bake::source::from_spec(flags.get("source"))?;

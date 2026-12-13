@@ -183,8 +183,6 @@ pub struct CellArtifact {
     pub nav_edges: usize,
     /// The serialized band carries no geometry, POIs, or navigation content. `dropped > 0` always
     /// makes this false: losing oversized source content is not proof that the cell is empty.
-    /// `dropped > 0` always makes this false: losing oversized source content is
-    /// not proof that the canonical cell is semantically empty.
     pub empty: bool,
 }
 
@@ -295,10 +293,10 @@ pub fn cut_ingested(
     let peaks = obc_pack::peak_map::load(&opts.peaks)?;
     // Opened once for the whole run and shared by every cell: validating a hundred containers per
     // cell would dominate a cut. `sampler_for` is the per-cell part.
-    let terrain_set = match &opts.terrain {
-        Some(path) if selected_bands(opts).any(|band| reads_terrain(config, band)) => Some(TerrainSet::open(path)?),
-        _ => None,
-    };
+    let terrain_set = (opts.terrain.as_deref())
+        .filter(|_| selected_bands(opts).any(|band| reads_terrain(config, band)))
+        .map(TerrainSet::open)
+        .transpose()?;
     let styles = config.styles();
     let semantic_scheme = config.semantic_scheme();
     // Build the same finer-to-coarser semantic ladder as the monolithic packer before it is clipped
@@ -392,10 +390,7 @@ pub fn cut_ingested(
                 // an `ElevationSource` is `&mut` by design (it caches tiles), so it cannot be shared
                 // across rayon workers. A cell outside the supplied terrain gets an empty sampler,
                 // which answers `None` everywhere.
-                let mut sampler = match band_terrain {
-                    None => None,
-                    Some(set) => Some(set.sampler_for(Some(cell.square()))?),
-                };
+                let mut sampler = band_terrain.map(|set| set.sampler_for(Some(cell.square()))).transpose()?;
                 let mut null = NullElevation;
                 let terrain: &mut dyn ElevationSource = match &mut sampler {
                     Some(s) => s,

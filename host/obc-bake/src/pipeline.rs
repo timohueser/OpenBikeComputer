@@ -16,8 +16,9 @@ use crate::serialize::serialize_lods_streaming;
 use obc_draw::geom::{footprint_below, strip_small_holes, topology_preserve_simplify, Geom};
 use obc_draw::ingest::compute_bbox;
 use obc_draw::land::add_land;
-use obc_draw::merge::report_merge;
-use obc_draw::merge::{merge_classes, merge_fills_with, merge_line_classes, merge_line_trails_with, merge_lines_with};
+use obc_draw::merge::{
+    merge_classes, merge_fills_with, merge_line_classes, merge_line_trails_with, merge_lines_with, report_merge,
+};
 use obc_draw::quadtree::build_lod_with;
 use obc_draw::semantic::build_semantic_levels;
 use obc_draw::serialize::serialize_tree;
@@ -140,10 +141,7 @@ fn run(
     let line_classes = merge_line_classes(&styles);
     // Terrain, if the operator supplied any: opened before the output file so a bad `--terrain`
     // fails the run rather than leaving a half-written map behind.
-    let terrain_set = match &opts.terrain {
-        None => None,
-        Some(path) => Some(TerrainSet::open(path)?),
-    };
+    let terrain_set = opts.terrain.as_deref().map(TerrainSet::open).transpose()?;
     // Contours are traced out of that same terrain and appended to `ingested` as ordinary line
     // features before anything looks at a LOD, so everything downstream treats them as geometry it
     // has always had.
@@ -213,7 +211,6 @@ fn run(
             let cull_mpp = (lod.min_area_px > 0.0).then(|| config.lods.get(i + 1).and_then(|l| l.max_mpp)).flatten();
             let culled = std::sync::atomic::AtomicUsize::new(0);
             let holes_stripped = std::sync::atomic::AtomicUsize::new(0);
-            let min_area_px = lod.min_area_px;
             // Per-feature simplify, footprint cull and sub-pixel hole trim. Each call runs wholly on
             // one thread using that thread's own GEOS context, so no geometry crosses threads, and
             // rayon's `collect` preserves order. The quadtree build stays sequential.
@@ -229,13 +226,13 @@ fn run(
                 let mut g =
                     if feature_tol > 0.0 { topology_preserve_simplify(geom, feature_tol) } else { geom.clone() };
                 if let Some(mpp) = cull_mpp {
-                    if footprint_below(&g, mpp, min_area_px) {
+                    if footprint_below(&g, mpp, lod.min_area_px) {
                         culled.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         return None;
                     }
                     // Survivors: trim sub-pixel holes, which frees a ring and its vertices in
                     // the render scratch at the same tier gate and threshold as the cull.
-                    let n = strip_small_holes(&mut g, mpp, min_area_px);
+                    let n = strip_small_holes(&mut g, mpp, lod.min_area_px);
                     if n > 0 {
                         holes_stripped.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
                     }
@@ -248,9 +245,15 @@ fn run(
             // independently (seam cracks for fills, a retained junction vertex for lines). The two
             // passes are orthogonal, polygon against line kind, so they compose.
             //
-            // The post-stitch length cull runs only where `merge_lines` just ran, because it is
-            // only meaningful on a stitched record (see [`obc_draw::geom::line_below`]).
-            let cull_short_lines = |feats: Vec<(u8, Geom)>| -> Vec<(u8, Geom)> {
+            // The length cull follows the stitch, because it is only meaningful on a stitched record
+            // (see [`obc_draw::geom::line_below`]).
+            let stitch_lines = |feats: Vec<(u8, Geom)>| -> Vec<(u8, Geom)> {
+                let (feats, m) = if lod.merge_line_trails {
+                    merge_line_trails_with(feats, &line_classes, progress)
+                } else {
+                    merge_lines_with(feats, &line_classes, progress)
+                };
+                report_merge(progress, m, "line fragment", "into");
                 if lod.min_line_km <= 0.0 {
                     return feats;
                 }
@@ -288,13 +291,7 @@ fn run(
                     .map(|f| (f.style_id, f.geom.clone()))
                     .collect();
                 if config.merge_lines {
-                    let (merged, m) = if lod.merge_line_trails {
-                        merge_line_trails_with(passthrough, &line_classes, progress)
-                    } else {
-                        merge_lines_with(passthrough, &line_classes, progress)
-                    };
-                    report_merge(progress, m, "line fragment", "into");
-                    passthrough = cull_short_lines(merged);
+                    passthrough = stitch_lines(passthrough);
                 }
                 let mut level: Vec<(u8, Geom)> =
                     passthrough.par_iter().filter_map(|(sid, geom)| simplify_cull(*sid, geom)).collect();
@@ -316,13 +313,7 @@ fn run(
                     feats = merged;
                 }
                 if config.merge_lines {
-                    let (merged, m) = if lod.merge_line_trails {
-                        merge_line_trails_with(feats, &line_classes, progress)
-                    } else {
-                        merge_lines_with(feats, &line_classes, progress)
-                    };
-                    report_merge(progress, m, "line fragment", "into");
-                    feats = cull_short_lines(merged);
+                    feats = stitch_lines(feats);
                 }
                 feats.par_iter().filter_map(|(sid, g)| simplify_cull(*sid, g)).collect()
             } else {

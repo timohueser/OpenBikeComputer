@@ -53,14 +53,13 @@ pub struct Verified {
 /// disagrees with its id would land its geometry somewhere else, silently.
 pub fn verify_cell(path: &Path, square: (i64, i64, i64, i64)) -> Result<Verified, String> {
     let verified = walk(path)?;
-    let (min_lon, min_lat, max_lon, max_lat) = square;
     let got = (
         verified.bbox.min_lon as i64,
         verified.bbox.min_lat as i64,
         verified.bbox.max_lon as i64,
         verified.bbox.max_lat as i64,
     );
-    if got != (min_lon, min_lat, max_lon, max_lat) {
+    if got != square {
         return Err(format!(
             "{}: header bbox {got:?} is not the cell's grid square {square:?} (lon/lat µdeg). A cell's bbox MUST be \
              exactly its square (obca-assembly.md §3.1) — that is what lets an assembler copy its chunk bytes verbatim.",

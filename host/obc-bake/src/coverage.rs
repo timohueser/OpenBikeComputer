@@ -94,10 +94,12 @@ impl Coverage {
     }
 
     fn from_polys(polys: Vec<Polygon>) -> Self {
-        let mut rings: Vec<URing> = Vec::new();
-        for poly in &polys {
-            collect_rings(poly, &mut rings);
-        }
+        // A hole is a ring like any other here: even-odd ray casting counts it, so the inside of a
+        // hole comes out outside the coverage, which is what a hole means.
+        let rings: Vec<URing> = (polys.iter())
+            .flat_map(|poly| std::iter::once(&poly.exterior).chain(&poly.interiors))
+            .filter_map(|ring| to_udeg_ring(ring))
+            .collect();
         let mut bbox = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
         for ring in &rings {
             for &(lat, lon) in ring {
@@ -238,18 +240,6 @@ impl Coverage {
     }
 }
 
-/// Flatten a polygon's exterior and interiors into closed microdegree rings.
-///
-/// A hole is a ring like any other here: even-odd ray casting counts it, so the inside of a hole
-/// comes out outside the coverage, which is what a hole means.
-fn collect_rings(polygon: &Polygon, out: &mut Vec<URing>) {
-    for ring in std::iter::once(&polygon.exterior).chain(&polygon.interiors) {
-        if let Some(closed) = to_udeg_ring(ring) {
-            out.push(closed);
-        }
-    }
-}
-
 /// `(lon, lat)` degrees → a closed `(lat, lon)` microdegree ring, with the duplicate points
 /// rounding creates removed. `None` if what survives has no inside.
 fn to_udeg_ring(points: &[(f64, f64)]) -> Option<URing> {
@@ -280,17 +270,10 @@ fn segment_cells(a: (i64, i64), b: (i64, i64), log2: u32, out: &mut BTreeSet<Cel
     push(out, a.0, a.1);
     push(out, b.0, b.1);
 
-    let mut cuts: Vec<(i64, i64)> = Vec::new();
-    for c in lines_strictly_between(a.0, b.0, log2) {
-        if let Some(p) = segment_crossing(a, b, Axis::Lat, c) {
-            cuts.push(p);
-        }
-    }
-    for c in lines_strictly_between(a.1, b.1, log2) {
-        if let Some(p) = segment_crossing(a, b, Axis::Lon, c) {
-            cuts.push(p);
-        }
-    }
+    let mut cuts: Vec<(i64, i64)> = lines_strictly_between(a.0, b.0, log2)
+        .filter_map(|c| segment_crossing(a, b, Axis::Lat, c))
+        .chain(lines_strictly_between(a.1, b.1, log2).filter_map(|c| segment_crossing(a, b, Axis::Lon, c)))
+        .collect();
     if cuts.is_empty() {
         return;
     }
@@ -306,8 +289,6 @@ fn segment_cells(a: (i64, i64), b: (i64, i64), log2: u32, out: &mut BTreeSet<Cel
     chain.extend(cuts);
     chain.push(b);
     for w in chain.windows(2) {
-        // Midpoints of the halves as well as of the whole piece: a piece can be one µdeg long,
-        // where the single midpoint rounds onto an endpoint.
         push(out, (w[0].0 + w[1].0).div_euclid(2), (w[0].1 + w[1].1).div_euclid(2));
     }
 }
