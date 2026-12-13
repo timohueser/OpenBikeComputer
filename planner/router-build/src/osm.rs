@@ -138,8 +138,8 @@ fn crossing(tags: &Tags, counts: &mut Counts) -> u8 {
     modes
 }
 
-/// `facts` holds one row for each way of `ways`. A restriction that is no `Rule` takes its modes
-/// from each routable member way, in both directions, and pushing with them.
+/// `facts` holds one row for each way of `ways`. A restriction of a mode that is no `Rule` takes
+/// that mode and pushing from each routable member way, in both directions.
 fn relation_rules(
     relation: &source::Relation,
     ways: &Table<Ways>,

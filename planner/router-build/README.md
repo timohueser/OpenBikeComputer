@@ -142,12 +142,12 @@ unknown.
 | Access and direction | Separate cycling, walking and pushing; pushing follows foot access unless `bicycle:pushing` restricts it |
 | Node identity | Shared OSM node IDs create junctions; geometry crossings do not |
 | Via-node turn restrictions | Mode-specific forbidden transitions |
-| Any other turn restriction: via ways, several `from` or `to` ways, `no_entry`, `no_exit`, a missing member, an unknown value | Closes each member way to the restricted mode and to pushing, in both directions; the warnings count each shape and the closed ways |
+| Any other turn restriction: via ways, several `from` or `to` ways, `no_entry`, `no_exit`, a missing member, an unknown value | Closes each member way to the restricted mode and to pushing, in both directions; the warnings count each reason, once for each restricted mode, and the closed ways |
 | `yes`, `designated`, `official`, `permissive`, `mtb`, `optional_sidepath` | Keep the mode |
 | `no`; `dismount` for riding | Exclude the mode |
 | Any other access value, on a way or a node | Keep the mode at three times the road cost, or 300 more at a node; the route reports a possible closure (`planner_router_build::source::classify`) |
 | Conditional access | Keep the mode; the route reports a possible closure |
-| Conditional turns | Ignored; a turn restriction never closes its member roads |
+| Conditional turns | Ignored; a conditional restriction never closes its member roads |
 | Barrier nodes | Pass gates, bollards, toll booths, cattle grids, kerbs and blocks; stiles admit walkers; unknown barriers admit walking and pushing, and the route reports them |
 | Bridge and tunnel | Preserve structure flag for terrain |
 | Source data | All tags, way node IDs, relation members and roles feed costs, closures, overlays and the catalog |
