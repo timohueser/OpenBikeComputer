@@ -97,9 +97,9 @@ with exit code 75, also through GDAL, so the prepare starts no more blocks. A 40
 only where the registry says a name is arithmetic, such as a grid square outside its state. A WCS
 2.0.1 request is clipped to the envelope `DescribeCoverage` states; a subset outside it is refused.
 
-A `TiledService` row's `gap` paces its requests across all blocks of a prepare, by a file lock in
-the shared folder; `fr` sets it, for IGN's stated limit. A source that overrides `request` skips
-that pace unless it passes `wait_turn` to `http_get` as `turn`.
+A `TiledService` row's `gap` paces raster requests across all blocks of a prepare using a file
+lock in the shared folder. It leaves `DescribeCoverage` requests unpaced. A source that overrides
+`request` must pass `wait_turn` to `http_get` as `turn` to keep that pace, as `fr` does.
 
 ## Sources
 

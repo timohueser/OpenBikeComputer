@@ -37,7 +37,7 @@ The store keeps only the work layer of each step and options that a run used las
 | --- | --- |
 | A stop or a crash in a step | That step and the steps after it |
 | The profile list, or the revision of `planner/routing-costs` | Costs, package, facts |
-| `region`, `areas`, `attribution`, `download_level` | Package, facts |
+| `region`, `attribution`, `download_level`, or `areas` with unchanged bounds, OSM cut and terrain inputs | Package, facts |
 | The GLO-30 tiles or the reference, `cell_sizes`, or the revision of `planner/routing-roads` | Roads, costs, ways, package, facts |
 | The OSM cut, the bounds, the format of the work layers, or the revision of `planner/routing-source` | All six |
 | The canopy archive, `snow-seasons`, or the revision of `planner/route-facts` | Facts |
