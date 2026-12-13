@@ -1,7 +1,8 @@
 //! The ways of a solve as arrays: its variables, vertices and segments.
 
-use super::{Classes, Feature, APPROACH_M, APPROACH_PATH_M, RAMP_M, VERTEX_M};
+use super::{Classes, Feature, APPROACH_M, APPROACH_PATH_M, BESIDE_MIN_M, PARALLEL_COS, RAMP_M, VERTEX_M};
 use crate::metres;
+use obc_ground_plan::mesh::details::capsule;
 
 /// Two ways out run on in the look when they open at least this far: the cosine of their angle.
 const LOOK_COS: f64 = -0.3;
@@ -70,7 +71,17 @@ pub(crate) struct Sides {
     pub occurrence: Vec<usize>,
     pub step: Vec<i64>,
     pub distance: Vec<f64>,
+    pub fork: Vec<Option<Fork>>,
     pub through: Vec<[Option<(usize, i64)>; 2]>,
+}
+
+/// The extended approach's length, cut segment and offset in walking order, and the inclusive OSM range of its through arm.
+#[derive(Clone, Copy)]
+pub(crate) struct Fork {
+    pub length: f64,
+    segment: usize,
+    offset: f64,
+    pub arm: (usize, usize),
 }
 
 /// The points of a part without a vertex that repeats the one before it: it has no length to solve along.
@@ -228,9 +239,12 @@ impl Network {
         let mut approach: Vec<(usize, f64)> = Vec::new();
         for i in 0..net.sides.occurrence.len() {
             let (occurrence, step, distance) = (net.sides.occurrence[i], net.sides.step[i], net.sides.distance[i]);
-            let s = segment_of[if step == 1 { occurrence } else { occurrence - 1 }];
-            if lengths[s] > distance + 1.0 {
-                approach.push((s, if step == 1 { distance / lengths[s] } else { 1.0 - distance / lengths[s] }));
+            let first = segment_of[if step == 1 { occurrence } else { occurrence - 1 }];
+            let fork = net.fork(i, classes, &segment_of, &lengths);
+            let (s, cut) = fork.map_or((first, distance), |f| (f.segment, f.offset));
+            net.sides.fork.push(fork);
+            if cut > 1.0 && lengths[s] > cut + 1.0 {
+                approach.push((s, if step == 1 { cut / lengths[s] } else { 1.0 - cut / lengths[s] }));
             }
         }
         approach.sort_by(|p, q| p.partial_cmp(q).unwrap());
@@ -296,6 +310,71 @@ impl Network {
             }
         }
         Some(net)
+    }
+
+    /// At a shallow fork, extend the approach only over the connected overlap from the junction.
+    fn fork(&self, i: usize, classes: &Classes, segment_of: &[usize], lengths: &[f64]) -> Option<Fork> {
+        let (start, step) = (self.sides.occurrence[i], self.sides.step[i]);
+        let side = self.osm_way[start];
+        let ground = |w: usize| !self.free[w] && !self.indoor[w] && !classes.rows[self.rule[w]].rail;
+        if !ground(side) {
+            return None;
+        }
+        let dir = self.way_out(start, step);
+        let (_, (a, forward)) = self.sides.through[i]
+            .iter()
+            .flatten()
+            .map(|&(o, st)| (dot(dir, self.way_out(o, st)), (o, st)))
+            .filter(|&(cos, _)| cos >= PARALLEL_COS)
+            .max_by(|a, b| a.0.total_cmp(&b.0))?;
+        let through = self.osm_way[a];
+        if !ground(through) || self.layer[side] != self.layer[through] {
+            return None;
+        }
+        let unit = metres(self.osm_xy[start][1]);
+        let radius = (self.half[side] + self.outer[through]) / unit;
+        let walk = |mut o: usize, step: i64| {
+            let mut left = BESIDE_MIN_M;
+            std::iter::from_fn(move || {
+                let next = (o as i64 + step) as usize;
+                if left <= 0.0 || self.osm_way.get(next) != Some(&self.osm_way[o]) {
+                    return None;
+                }
+                let s = segment_of[o.min(next)];
+                let edge = (o, next, s);
+                left -= lengths[s];
+                o = next;
+                if self.junction[self.osm_var[o]] {
+                    left = 0.0;
+                }
+                Some(edge)
+            })
+        };
+        let b = walk(a, forward).last()?.1;
+        let arm = (a.min(b), a.max(b));
+        let mut along = 0.0;
+        let mut spans = Vec::new();
+        let mut side = walk(start, step).peekable();
+        while let Some((u, v, s)) = side.next() {
+            let p = self.osm_xy[u];
+            let d = sub(self.osm_xy[v], p);
+            spans.clear();
+            spans.extend((arm.0..arm.1).filter_map(|k| capsule(p, d, self.osm_xy[k], self.osm_xy[k + 1], radius)));
+            spans.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            let mut end = 0.0_f64;
+            for &(lo, hi) in &spans {
+                if lo > end {
+                    break;
+                }
+                end = end.max(hi);
+            }
+            let offset = (end * lengths[s]).min(BESIDE_MIN_M - along);
+            along += offset;
+            if end < 1.0 || along >= BESIDE_MIN_M || side.peek().is_none() {
+                return (along > self.sides.distance[i]).then_some(Fork { length: along, segment: s, offset, arm });
+            }
+        }
+        None
     }
 
     /// The side directions of the junctions and the through road of each, and the through roads of

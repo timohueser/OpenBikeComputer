@@ -34,7 +34,8 @@ impl<const K: usize> Pins<K> {
 
 /// Per side direction of a junction, the rows that put its vertices within its approach distance on
 /// the surface of the through road: z_P − (1 − τ)·z_J − τ·z_Q = 0, with Q the next vertex of the
-/// through direction that the side leans along most and τ ≥ 0 the place of P along J-Q. A side pins
+/// through direction that the side leans along most and τ ≥ 0 the place of P along J-Q. For a fork
+/// J-Q is the segment under the foot of P, which can move along the through arm. A side pins
 /// only the vertices at least a metre nearer to its junction than to the next junction along its
 /// way, so that the two ends of a short link do not pin one vertex. Also, per segment, whether it
 /// lies within the approach distance of a junction where its way is a side, and the through roads
@@ -76,7 +77,10 @@ pub(crate) fn approaches(net: &Network, classes: &Classes) -> (Pins<3>, Vec<bool
         }
         // Walk the side to the next junction, or as far as it can decide a pin.
         let unit = metres(net.vertex_xy[j][1]);
-        let reach = net.sides.distance[i] + 1.01;
+        let fork = net.sides.fork[i];
+        let short = net.sides.distance[i] + 1.01;
+        let reach = fork.map_or(short, |f| (f.length + 1.01).min(BESIDE_MIN_M + PRECISION_M));
+        let ramp_end = RAMP_M + fork.map_or(0.0, |f| f.length);
         let (mut p, mut along, mut run) = (j, 0.0, f64::INFINITY);
         let (mut walking, mut inside, mut steps, mut link) = (true, true, 0, false);
         // (segment, metres along at its far end) within the approach distance, and the walked segments.
@@ -90,7 +94,7 @@ pub(crate) fn approaches(net: &Network, classes: &Classes) -> (Pins<3>, Vec<bool
             if inside && walking && along <= reach {
                 near.push((segment[p.min(ahead)], along));
             }
-            if ramps && walking && along - hypot(sub(net.vertex_xy[ahead], net.vertex_xy[p])) * unit < RAMP_M {
+            if ramps && walking && along - hypot(sub(net.vertex_xy[ahead], net.vertex_xy[p])) * unit < ramp_end {
                 walked.push(segment[p.min(ahead)]);
             }
             p = ahead;
@@ -101,7 +105,7 @@ pub(crate) fn approaches(net: &Network, classes: &Classes) -> (Pins<3>, Vec<bool
             if meets && run.is_infinite() {
                 run = along;
             }
-            link |= back && along <= 2.0 * reach + 1.0;
+            link |= back && along <= 2.0 * short + 1.0;
             inside &= walking && !meets && along <= reach;
             if found.len() <= steps {
                 found.push(Vec::new());
@@ -110,7 +114,7 @@ pub(crate) fn approaches(net: &Network, classes: &Classes) -> (Pins<3>, Vec<bool
                 found[steps].push((sides.len(), p, along));
             }
             steps += 1;
-            walking &= !ends && along <= (2.0 * reach + 1.0).max(RAMP_M);
+            walking &= !ends && along <= (2.0 * reach + 1.0).max(ramp_end);
         }
         let held: Vec<usize> = near.iter().filter(|&&(_, along)| 2.0 * along + 1.0 <= run).map(|&(s, _)| s).collect();
         for &(s, _) in &near {
@@ -119,17 +123,34 @@ pub(crate) fn approaches(net: &Network, classes: &Classes) -> (Pins<3>, Vec<bool
         for s in walked {
             ramp[s] |= !held.contains(&s);
         }
-        sides.push((j, q, run));
+        sides.push((j, q, run, fork.map(|f| f.arm)));
     }
     let mut pins = Pins::default();
     for (i, p, along) in found.into_iter().flatten() {
-        let (j, q, run) = sides[i];
+        let (j, q, run, fork) = sides[i];
         if 2.0 * along + 1.0 > run {
             continue;
         }
-        let origin = net.vertex_xy[j];
-        let axis = sub(net.vertex_xy[q], origin);
-        let tau = (dot(sub(net.vertex_xy[p], origin), axis) / dot(axis, axis).max(1e-300)).max(0.0);
+        let foot = |a, b| {
+            let axis = sub(net.vertex_xy[b], net.vertex_xy[a]);
+            let delta = sub(net.vertex_xy[p], net.vertex_xy[a]);
+            (dot(delta, axis) / dot(axis, axis).max(1e-300)).max(0.0)
+        };
+        let (j, q, tau) = if let Some((first, last)) = fork {
+            let (_, a, t) = (net.osm_position[first]..net.osm_position[last])
+                .map(|a| {
+                    let t = foot(a, a + 1).min(1.0);
+                    let d = sub(net.vertex_xy[a + 1], net.vertex_xy[a]);
+                    let delta = sub(net.vertex_xy[p], net.vertex_xy[a]);
+                    let offset = sub(delta, [t * d[0], t * d[1]]);
+                    (dot(offset, offset), a, t)
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .unwrap();
+            (a, a + 1, t)
+        } else {
+            (j, q, foot(j, q))
+        };
         pins.push([net.vertex_var[p], net.vertex_var[j], net.vertex_var[q]], [1.0, -(1.0 - tau), -tau], 0.0);
     }
     (pins, approached, ramp)
