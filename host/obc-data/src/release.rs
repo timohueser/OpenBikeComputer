@@ -148,14 +148,6 @@ pub struct FetchedFile {
     pub retrieved: String,
 }
 
-impl FetchedFile {
-    /// Whether `other` has the same name and bytes. Where and when a machine retrieved it do not
-    /// count.
-    pub fn same(&self, other: &FetchedFile) -> bool {
-        (&self.name, self.size, &self.sha256) == (&other.name, other.size, &other.sha256)
-    }
-}
-
 /// The files of one step: its receipt, what it read of each source, and what a client reads.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]

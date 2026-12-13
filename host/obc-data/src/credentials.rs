@@ -80,17 +80,12 @@ fn variable(line: &str) -> Option<(String, String)> {
     Some((name.trim().to_string(), unquoted.unwrap_or(value).to_string()))
 }
 
-/// [`load`] under `$HOME`; without `HOME`, nothing.
+/// Set each variable of the credentials file under `$HOME` that the environment does not set: a
+/// variable from `tools/obc.local` or the shell wins. Without `HOME`, nothing.
 pub fn load_home() {
-    if let Some(home) = std::env::var_os("HOME") {
-        load(Path::new(&home));
-    }
-}
-
-/// Set each variable of the credentials file under `home` that the environment does not set: a
-/// variable from `tools/obc.local` or the shell wins.
-pub fn load(home: &Path) {
-    for (name, value) in unset(env_file(home), |name| std::env::var_os(name).is_some_and(|v| !v.is_empty())) {
+    let Some(home) = std::env::var_os("HOME") else { return };
+    let set = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+    for (name, value) in unset(env_file(Path::new(&home)), set) {
         std::env::set_var(name, value);
     }
 }

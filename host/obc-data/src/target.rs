@@ -190,7 +190,7 @@ impl Target {
     pub fn missing(&self, files: &[(String, u64)]) -> Result<Vec<String>, String> {
         let dir = match self {
             Target::Dir(dir) => dir,
-            Target::R2(remote) => return r2_missing(remote, files, &BTreeSet::new()),
+            Target::R2(remote) => return missing_in(&remote.writer()?.bucket()?, files, &BTreeSet::new()),
         };
         let mut missing = Vec::new();
         for (key, size) in files {
@@ -218,7 +218,7 @@ impl Target {
         brotli: &BTreeSet<String>,
     ) -> Result<Vec<String>, String> {
         match self {
-            Target::R2(remote) => r2_missing(remote, files, brotli),
+            Target::R2(remote) => missing_in(&remote.writer()?.bucket()?, files, brotli),
             Target::Dir(_) => self.missing(files),
         }
     }
@@ -488,11 +488,6 @@ impl Target {
             Target::R2(remote) => Ok(remote.writer()?.head(crate::release::SERVING)?.1),
         }
     }
-}
-
-/// The keys of `files` that the R2 target `remote` lacks; a key with another size is refused.
-fn r2_missing(remote: &r2::Remote, files: &[(String, u64)], brotli: &BTreeSet<String>) -> Result<Vec<String>, String> {
-    missing_in(&remote.writer()?.bucket()?, files, brotli)
 }
 
 pub(crate) fn missing_in(

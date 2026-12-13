@@ -654,24 +654,14 @@ impl<'a> Job<'a> {
         let receipt = crate::engine::Receipt {
             layer: self.id.clone(),
             step: step.into(),
-            format: 0,
-            revision: 0,
-            cache: false,
-            key: String::new(),
-            inputs: Vec::new(),
-            options: serde_json::Value::Null,
-            digest: String::new(),
-            files: Vec::new(),
             built: crate::date::timestamp(crate::date::now()),
-            used: None,
             wall_ms: usage.wall_ms,
             cpu_ms: usage.cpu_ms,
             peak_rss_bytes: usage.peak_rss_bytes,
             work_bytes: usage.work_bytes,
             own_process: true,
-            bytes_in: 0,
             bytes_out,
-            metrics: BTreeMap::new(),
+            ..Default::default()
         };
         let event = crate::engine::runs::Event::StepFinished {
             step: step.into(),
@@ -705,10 +695,7 @@ impl<'a> Job<'a> {
     /// The newest complete version of the source in the home before this one, in `format`: the
     /// version that this one extends, so its manifest names the scopes of that version.
     pub fn extend(&mut self, format: u32) -> Result<Option<Manifest>, String> {
-        let listed: Vec<Version> = match self.folder.get(VERSIONS)? {
-            Some(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("{}/{VERSIONS}: {e}", self.id))?,
-            None => Vec::new(),
-        };
+        let listed = versions(&self.folder, &self.id)?;
         let before =
             listed.iter().filter(|entry| entry.format == format && order(&entry.version) < order(&self.version));
         let Some(entry) = before.max_by_key(|entry| order(&entry.version)) else { return Ok(None) };

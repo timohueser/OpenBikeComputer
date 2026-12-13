@@ -137,7 +137,7 @@ pub fn plan(store: &Store, roots: &Roots) -> Result<Plan, String> {
     // The same for each request: a fetch of one Geofabrik area on an older day is the newest
     // file of that area.
     let mut kept: HashSet<(String, String)> = HashSet::new();
-    for source in names(&store.root().join("requests"), "")? {
+    for source in names(&store.root().join("requests"))? {
         let requests = store.requests_of(&source)?;
         // Params, then the latest retrieval and its version.
         let mut newest_of = HashMap::<_, (Option<String>, String)>::new();
@@ -235,8 +235,8 @@ pub fn plan(store: &Store, roots: &Roots) -> Result<Plan, String> {
     plan.kept.extend(steps.into_iter().map(inputs_kept));
     // The number and size of the objects that only a root of each kind keeps.
     let mut only_named = BTreeMap::<&str, (u64, u64)>::new();
-    for prefix in names(&store.root().join("objects"), "")? {
-        for sha256 in names(&store.root().join("objects").join(prefix), "")? {
+    for prefix in names(&store.root().join("objects"))? {
+        for sha256 in names(&store.root().join("objects").join(prefix))? {
             let size = size(&store.object(&sha256))?;
             let root = named.get(sha256.as_str()).filter(|_| !reached.contains(&sha256));
             if let Some(why) = root {
@@ -258,7 +258,7 @@ pub fn plan(store: &Store, roots: &Roots) -> Result<Plan, String> {
     plan.objects.sort();
     plan.snapshots.sort();
     let (mut copies, mut bytes) = (0, 0);
-    for sha256 in names(&store.root().join("unpacked"), "")? {
+    for sha256 in names(&store.root().join("unpacked"))? {
         let size = size(&store.unpacked(&sha256))?;
         match &roots.archived {
             Some(archived) if !archived.contains(&sha256) => {
@@ -283,7 +283,7 @@ pub fn plan(store: &Store, roots: &Roots) -> Result<Plan, String> {
 fn unfinished(store: &Store) -> Result<Vec<PathBuf>, String> {
     let mut paths = Vec::new();
     for folder in [store.root().join("partial").as_path(), store.work_folder()] {
-        paths.extend(names(folder, "")?.into_iter().map(|name| folder.join(name)));
+        paths.extend(names(folder)?.into_iter().map(|name| folder.join(name)));
     }
     Ok(paths)
 }
@@ -344,14 +344,14 @@ pub fn apply(store: &Store, roots: &Roots, confirmed: &Plan) -> Result<Option<Pl
 /// store of `obc data serve`.
 pub fn keep_only(store: &Store, keep: &BTreeSet<String>, parts: &[String]) -> Result<(), String> {
     let objects = store.root().join("objects");
-    for prefix in names(&objects, "")? {
-        for sha256 in names(&objects.join(&prefix), "")? {
+    for prefix in names(&objects)? {
+        for sha256 in names(&objects.join(&prefix))? {
             if !keep.contains(&sha256) {
                 remove(&objects.join(&prefix).join(sha256))?;
             }
         }
     }
-    for name in names(&store.root().join("partial"), "")? {
+    for name in names(&store.root().join("partial"))? {
         let path = store.partial(&name);
         match parts.iter().any(|part| name.starts_with(part.as_str())) {
             true => {}
@@ -386,7 +386,7 @@ fn remove(path: &Path) -> Result<(), String> {
 /// `(source, version)` of every snapshot record. A version may have several segments.
 fn records(store: &Store) -> Result<Vec<(String, String)>, String> {
     let mut records = Vec::new();
-    for source in names(&store.root().join("snapshots"), "")? {
+    for source in names(&store.root().join("snapshots"))? {
         let dir = store.root().join("snapshots").join(&source);
         for path in files(&dir, &["json"])? {
             let relative = path.strip_prefix(&dir).expect("below dir").with_extension("");
@@ -397,9 +397,9 @@ fn records(store: &Store) -> Result<Vec<(String, String)>, String> {
     Ok(records)
 }
 
-/// The names in `dir` without the extension `extension` (all names when it is empty), or none
-/// when `dir` does not exist. Hidden names, such as a temporary record, are skipped.
-fn names(dir: &Path, extension: &str) -> Result<Vec<String>, String> {
+/// The names in `dir`, or none when `dir` does not exist. Hidden names, such as a temporary record,
+/// are skipped.
+fn names(dir: &Path) -> Result<Vec<String>, String> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
@@ -408,12 +408,8 @@ fn names(dir: &Path, extension: &str) -> Result<Vec<String>, String> {
     let mut names = Vec::new();
     for entry in entries {
         let name = entry.map_err(|e| format!("{}: {e}", dir.display()))?.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
-            continue;
-        }
-        match extension {
-            "" => names.push(name),
-            extension => names.extend(name.strip_suffix(&format!(".{extension}")).map(str::to_string)),
+        if !name.starts_with('.') {
+            names.push(name);
         }
     }
     Ok(names)

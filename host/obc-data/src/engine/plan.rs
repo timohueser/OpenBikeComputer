@@ -143,8 +143,7 @@ pub(super) fn walk<'a>(store: &Store, steps: &'a [Step], kept: &Kept) -> Result<
         let (mut key, mut bytes_in, mut stored, mut built) = (None, None, None, None);
         if fetches.is_empty() && step.reads().all(|name| reused.contains_key(name)) {
             let (receipt, _) = prepare(store, step, &reused).map_err(named)?;
-            stored = reusable(store, &receipt.key)?.map(|mut stored| {
-                stored.inputs = receipt.inputs;
+            stored = reusable(store, &receipt)?.map(|stored| {
                 built = Some(stored.built.clone());
                 Output::new(&stored, step)
             });

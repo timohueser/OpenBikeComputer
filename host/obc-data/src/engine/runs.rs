@@ -618,14 +618,7 @@ impl Run {
                         continue;
                     }
                     let reused = prepare(store, step, &done)
-                        .and_then(|(receipt, _)| {
-                            reusable(store, &receipt.key).map(|stored| {
-                                stored.map(|mut stored| {
-                                    stored.inputs = receipt.inputs;
-                                    stored
-                                })
-                            })
-                        })
+                        .and_then(|(receipt, _)| reusable(store, &receipt))
                         .and_then(|stored| stored.ok_or(outdated.into()));
                     match reused {
                         Ok(receipt) => {
@@ -1558,11 +1551,7 @@ pub fn detach(store: &Store, args: &[String]) -> Result<String, String> {
     let log = log.map_err(|e| format!("{}: {e}", dir.join(LOG).display()))?;
     // On Linux, the image of this process, also when its file was replaced since: the run does the
     // review that this process made.
-    #[cfg(target_os = "linux")]
-    let program = PathBuf::from("/proc/self/exe");
-    #[cfg(not(target_os = "linux"))]
-    let program = std::env::current_exe().map_err(|e| format!("the program of `obc data`: {e}"))?;
-    let mut command = std::process::Command::new(program);
+    let mut command = std::process::Command::new(super::process::this_binary()?);
     command.args(args).env(RUN, &id).stdin(std::process::Stdio::null());
     command.stdout(log.try_clone().map_err(|e| e.to_string())?).stderr(log);
     #[cfg(unix)]

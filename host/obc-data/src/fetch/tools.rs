@@ -48,7 +48,6 @@ pub(super) fn basemap(root: &Path, store: &Store, http: &Http, request: &Request
             .args(["-m", "tools.basemap_tool"])
             .arg(input)
             .arg(&jar)
-            .current_dir(root)
             .stdout(Stdio::from(std::io::stderr()))
             .status()
             .map_err(|e| format!("basemap tool preparation: {e}"))?;

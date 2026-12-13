@@ -280,11 +280,11 @@ fn list(http: &Http, dataset: &Dataset, root: &Path) -> Result<Vec<Item>, String
         });
     }
     for s3 in &dataset.s3 {
-        items.extend(list_s3(s3, |url| http.listing(url))?);
+        items.extend(list_s3(s3, |url| http.listing(url, "application/xml"))?);
     }
     // The short CMR listing first: its failure then costs no long STAC listing.
     for cmr in &dataset.cmr {
-        items.extend(list_cmr(cmr, |url| http.listing_json(url))?);
+        items.extend(list_cmr(cmr, |url| http.listing(url, "application/json"))?);
     }
     for stac in &dataset.stac {
         items.extend(list_stac(stac, |url, body| http.post_listing(url, body))?);
@@ -608,7 +608,7 @@ pub fn get(
     let recorded = recorded(dataset, &old);
     let results: Mutex<Vec<Option<Result<Listed, String>>>> = Mutex::new(items.iter().map(|_| None).collect());
     let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
-    let text = |url: &str| http.listing_json(url);
+    let text = |url: &str| http.listing(url, "application/json");
     let sas = Sas { get: &text, tokens: Mutex::default() };
     let save = || {
         let manifest = assemble(dataset, &items, &results.lock().unwrap(), &old, &recorded, &root, &today);
