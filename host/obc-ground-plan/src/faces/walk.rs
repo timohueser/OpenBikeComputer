@@ -718,7 +718,9 @@ pub(super) fn walk_stubs(g: &WayGraph, w: u32) -> Option<[u32; 2]> {
             }
             _ => false,
         };
-        if !through {
+        // The bake gives walk bits only to ground roads. On a deck they mark two
+        // traced sidewalks carried by the slab itself, including its landings.
+        if !through && !g.parts[way.part as usize].vertices.iter().all(|v| v.walk == 3) {
             return None;
         }
         ends[usize::from(joint.arms[k].dir < 0)] = Some(stub.way);

@@ -168,12 +168,27 @@ impl Decks {
             let x = &g.ways[w as usize];
             x.level == Level::Deck && x.family != Family::Water
         };
-        let storey: Vec<i8> = (0..g.ways.len() as u32)
+        let mut storey: Vec<i8> = (0..g.ways.len() as u32)
             .map(|w| match () {
                 _ if deck_way(w) => tag(g, input, w, level_tags::STOREY).map_or(1, |s| s as i8),
                 _ => 0,
             })
             .collect();
+        // A crossing on the lower bridge's short ground stub can still overlap the slab.
+        // The baked storey only counts crossings inside both slabs.
+        for c in &g.crossings {
+            let Some(d) = c.deck else { continue };
+            if g.parts[c.under.part as usize].level != Level::Deck {
+                continue;
+            }
+            let deck = &g.decks[d as usize];
+            if deck.ways.iter().all(|&w| storey[w as usize] == 1 && tag(g, input, w, "layer").is_some_and(|l| l > 1.0))
+            {
+                for &way in &deck.ways {
+                    storey[way as usize] = 2;
+                }
+            }
+        }
         let mut decks = Decks { storey, open: vec![[false; 2]; g.ways.len()] };
         let mut open = vec![[false; 2]; g.ways.len()];
         for arms in g.junctions.iter().map(|j| &j.arms[..]).chain(g.joints.iter().map(|j| &j.arms[..])) {
@@ -394,6 +409,59 @@ pub(crate) fn clearance(g: &WayGraph, input: &CellInput, rules: &super::Rules, w
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_crossing_on_a_bridge_stub_keeps_the_upper_deck_and_its_sidewalks_together() {
+        use crate::faces::{
+            tests::{cell, input_of, line},
+            Rules,
+        };
+        let upper = line(
+            "road",
+            &[
+                ("highway", "unclassified"),
+                ("layer", "2"),
+                ("bridge", "yes"),
+                ("deck", "1"),
+                ("levels", "O 2 A D 58 A O"),
+            ],
+            &[[-30.0, 0.0], [30.0, 0.0]],
+        );
+        let mut lower = line(
+            "road",
+            &[("highway", "trunk"), ("layer", "1"), ("bridge", "yes"), ("deck", "1"), ("levels", "O 5 A D 19 A O")],
+            &[[0.0, -4.0], [0.0, 20.0]],
+        );
+        lower.z.fill(494.0);
+        let walk = |y, layer| {
+            let mut path = line(
+                "path",
+                &[("highway", "footway"), ("footway", "sidewalk"), ("layer", layer)],
+                &[[-30.0, y], [0.0, y], [30.0, y]],
+            );
+            path.z[1] = 490.0;
+            path
+        };
+        let rules = Rules::embedded();
+        for (layer, separate) in [("1", false), ("0", false), ("1", true)] {
+            let mut input = input_of(cell(), &[upper.clone(), lower.clone(), walk(3.75, layer), walk(-3.75, "1")]);
+            if separate {
+                input.features[2].tags.insert("bridge".into(), "yes".into());
+                input.features[2].tags.insert("deck".into(), "0.5".into());
+                input.features[0].tags.insert("storey".into(), "3".into());
+            }
+            let g = crate::graph::build_levelled(cell(), &input, &rules.sections, rules.structures.edge_band_m);
+            let decks = Decks::of(&g, &input);
+            let way = |f| {
+                g.ways.iter().find(|w| w.level == Level::Deck && g.parts[w.part as usize].feature.0 == f).unwrap().id
+            };
+            assert_eq!(decks.storey[way(0) as usize], if separate { 3 } else { 2 });
+            assert_eq!(decks.storey[way(1) as usize], 1);
+            let paired = layer == "1" && !separate;
+            assert_eq!(crate::faces::walk::carries_walks(&g, way(0)), paired);
+            assert_eq!(g.parts.iter().any(|p| p.family == Family::Path), !paired);
+        }
+    }
 
     #[cfg(feature = "storeys")]
     #[test]

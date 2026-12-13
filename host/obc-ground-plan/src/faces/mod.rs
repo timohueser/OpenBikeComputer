@@ -1145,14 +1145,10 @@ impl Sliced {
         plan.mouths = c.mouths.clone();
         // A sidewalk's outer corner rounds independently on both sides of the deck joint.
         let walk = |f: u32| plan.faces.get(f as usize).is_some_and(|face| face.surface == Surface::Sidewalk);
-        let on = |v: P, e: &[f64; 5], tol: f64| {
-            let r = [f64::from(v[0]) - e[0], f64::from(v[1]) - e[1]];
-            (r[0] * e[2] + r[1] * e[3]).abs() <= tol && (r[1] * e[2] - r[0] * e[3]).abs() <= e[4] + tol
-        };
         for e in plan.edges.iter_mut().filter(|e| e.kind == EdgeKind::Continuous) {
             let (a, b) = (plan.vertices[e.a as usize], plan.vertices[e.b as usize]);
             let tol = if level != 0 || walk(e.left) || walk(e.right) { DECK_END_UNITS } else { END_UNITS };
-            if c.ends.iter().any(|end| on(a, end, tol) && on(b, end, tol)) {
+            if c.ends.iter().any(|end| on_end(a, end, tol) && on_end(b, end, tol)) {
                 e.kind = EdgeKind::DeckEdge;
             }
         }
@@ -1178,6 +1174,11 @@ const END_UNITS: f64 = 2.0;
 /// The same for a deck's end on its end line, whose corners are those of each layer of its stroke, each rounded on its
 /// own: they lie a few units apart.
 const DECK_END_UNITS: f64 = 4.0;
+
+fn on_end(v: P, e: &[f64; 5], tol: f64) -> bool {
+    let r = [f64::from(v[0]) - e[0], f64::from(v[1]) - e[1]];
+    (r[0] * e[2] + r[1] * e[3]).abs() <= tol && (r[1] * e[2] - r[0] * e[3]).abs() <= e[4] + tol
+}
 
 /// A line's deck end lines: the end point, the unit direction into the line and the half-width of its core (units).
 fn deck_ends(ctx: &Ctx, line: &WayLine) -> Vec<[f64; 5]> {
@@ -1593,8 +1594,17 @@ fn candidates<'a>(
     paved.extend(outer_paved);
     let circles: Vec<&Circle> = rounded.iter().flat_map(|r| r.circles.iter().chain(&r.corners)).collect();
     let r_max = rules::inner_max_m(&rules.sections);
+    let ends: Vec<[f64; 5]> = match &decks {
+        Some(d) => lines.iter().flat_map(|l| deck::open_ends(l, d.open[l.way as usize])).collect(),
+        None => lines.iter().flat_map(|l| deck_ends(&ctx, l)).collect(),
+    };
     let near_win = reach(0.0);
     let beyond = |p: P| {
+        // The pavement runs on across a deck end. Rounding this apparent corner
+        // would push a curved strip of shoulder up through the adjoining slab.
+        if ends.iter().any(|e| on_end(p, e, DECK_END_UNITS)) {
+            return f64::INFINITY;
+        }
         let w = near_win;
         let d = (w[0] - p[0]).max(p[0] - w[2]).max(w[1] - p[1]).max(p[1] - w[3]).max(0);
         f64::from(d) * metres_per_unit(ctx.origin.y + i64::from(p[1]))
@@ -1698,10 +1708,6 @@ fn candidates<'a>(
         }
     }
     let ways = lines.iter().take_while(|l| !l.sec.water).count();
-    let ends: Vec<[f64; 5]> = match &decks {
-        Some(d) => lines.iter().flat_map(|l| deck::open_ends(l, d.open[l.way as usize])).collect(),
-        None => lines.iter().flat_map(|l| deck_ends(&ctx, l)).collect(),
-    };
     Candidates { lines, ways, cands, seams, win, cover, corners, mouths, ends, walk_ends: walk.ends, stats }
 }
 
