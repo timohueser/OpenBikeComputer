@@ -84,7 +84,7 @@ function terrainPacks(manifest: string, signal: () => AbortSignal, stop?: AbortS
 export function releaseTiles(config: PlannerConfig, stop = new AbortController().signal): TerrainSource['fetch'] {
     const signal = () => AbortSignal.any([requestSignal(), stop]);
     const pack = config.manifest ? terrainPacks(config.manifest, signal, stop) : undefined;
-    const cache = pack && DeviceCache.open('terrain', '', 'z13-v1', CAPS.terrain).catch(() => undefined);
+    const cache = pack && DeviceCache.open('terrain', '', 'z13-v2', CAPS.terrain).catch(() => undefined);
     const pending = new Map<string, Promise<ArrayBuffer | undefined>>();
     const read = async (x: number, y: number) => {
         const source = await pack!(x, y);
