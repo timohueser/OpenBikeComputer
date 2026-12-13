@@ -24,9 +24,6 @@ const RESUME_OFFSET: usize = 96;
 const FLAGS_OFFSET: usize = RESUME_OFFSET + RIDE_RESUME_LEN;
 const PROOF_SEQUENCE_OFFSET: usize = 200;
 const FLAG_PROOF: u16 = 1;
-/// One tail slot, in bytes. Its header is stored separately.
-#[cfg(test)]
-pub const SLOT_LEN: usize = TAIL_CAPACITY;
 /// The pad between the tail and the end of the slot, in read-only memory: a slot is written in whole
 /// blocks and its CRC covers the pad, so both the writer and a verifier need zeros to hand over. Eight
 /// blocks at a time keeps the pad of a small tail to four card writes rather than thirty-two.

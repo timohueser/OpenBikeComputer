@@ -38,10 +38,10 @@ pub use corridor::{CorridorPoi, PoiCategorySet, RoutePath, CORRIDOR_HALF_WIDTH_M
 pub use hours::{weekday_from_ymd, Interval, WeeklySchedule};
 // The byte-I/O seam is owned by `obc-formats`, re-exported here because the reader's public API
 // traffics in it. Its `Error` is not re-exported, because it would shadow the map-parse [`Error`].
-pub use obc_formats::io::{ByteSink, ByteSource, SliceSource};
-// The POI category and subtype types the reader's `Poi` surfaces; the normative table and its
-// lookups are imported from `obc_formats`.
-pub use obc_formats::obcm::{PoiCategory, PoiSubtype};
+pub use obc_formats::io::{ByteSource, SliceSource};
+// The POI category type the reader's `Poi` surfaces; the normative table and its lookups are
+// imported from `obc_formats`.
+pub use obc_formats::obcm::PoiCategory;
 pub use reader::{
     CacheError, CacheStats, CapacityError, DecodeStatus, FeatureDecodeError, FeatureReadError, FeatureRef, Lod,
     MapCache, MapProfile, MapReadError, MapStyleSet, MapTables, NavCacheStats, NavDirectory, NavEdgeCandidate,

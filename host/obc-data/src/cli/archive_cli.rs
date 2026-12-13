@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
 
+use super::api::word;
 use super::{print_json, registry, Code, Error};
 use crate::datasets::{self, ArchiveDataset, ArchiveStatus, Dataset};
 use crate::engine::runs::bytes;
@@ -119,8 +120,7 @@ fn print_status(status: &ArchiveStatus) {
 }
 
 fn line(row: &ArchiveDataset) -> String {
-    let state =
-        serde_json::to_value(row.state).ok().and_then(|value| value.as_str().map(str::to_string)).unwrap_or_default();
+    let state = word(row.state);
     let mut line = format!(
         "{:<34} {state:<10} {}/{} files, {}, version {}",
         row.dataset,

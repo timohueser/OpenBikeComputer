@@ -172,12 +172,8 @@ pub fn command(root: &Path, prepared: &[&dyn Prepared], args: PrepareArgs, json:
         languages: &args.languages,
         wait: false,
     };
-    let print = |done: &Done| {
-        print_done(done);
-        Ok(())
-    };
     let work = |run: &mut Run| prepare(&context, &asked, &today, run);
-    if let Some(done) = super::api::detached(&store, work, print) {
+    if let Some(done) = super::api::detached(&store, work, print_done) {
         return done;
     }
     prepared::warn_shadowed(http.roots(), &args.id);
@@ -455,15 +451,8 @@ fn stale(root: &Path, store: &Store, id: &str, version: &str) -> Result<Vec<Stal
 /// Refuse a prepare whose review is not `expect`, or that this machine cannot do.
 fn check(review: &PrepareReview, expect: Option<&str>) -> Result<(), Error> {
     update_cli::expect(&review.source, &review.id, expect)?;
-    if !review.machine.refusals.is_empty() {
-        return Err(Code::Blocked
-            .error(format!(
-                "this machine cannot do the prepare: {}; nothing changed",
-                review.machine.refusals.join("; ")
-            ))
-            .fix("Run it on a machine with the memory, the disk and the credentials that it needs, or release space with `obc data clean`."));
-    }
-    Ok(())
+    let fix = "Run it on a machine with the memory, the disk and the credentials that it needs, or release space with `obc data clean`.";
+    review.machine.refuse("prepare", fix)
 }
 
 /// Refuse a prepare of `id` while a target of `data/targets.toml` lists a version in its legacy
@@ -714,10 +703,7 @@ fn print_review(review: &PrepareReview, json: bool) -> Result<(), Error> {
         text += &format!(", peak {} memory", runs::bytes(peak));
     }
     rows.push(vec!["  cost".into(), text]);
-    let mut machine = match review.machine.refusals.as_slice() {
-        [] => "this machine can do it".to_string(),
-        refusals => format!("this machine cannot do it: {}", refusals.join("; ")),
-    };
+    let mut machine = review.machine.text();
     if !cost.unknown.is_empty() {
         machine += &format!("; input sizes unknown: {}", cost.unknown.join(", "));
     }

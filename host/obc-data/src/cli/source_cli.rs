@@ -9,7 +9,7 @@ use std::path::Path;
 
 use clap::Subcommand;
 
-use super::{fetched, find, print_json, registry, releases, Code, Error};
+use super::{fetched, find, registry, releases, Code, Error};
 use crate::engine::runs;
 use crate::fetch::{self, http::Http, Request};
 use crate::prepared::Prepared;
@@ -58,34 +58,23 @@ pub fn run(root: &Path, prepared: &[&dyn Prepared], command: SourceCommand, json
             "{source} {}: the next update of a target that serves it moves to {version} ({size})",
             from.join(", ")
         );
-        Ok(())
     };
     if let Some(done) = super::api::detached(&store, work, print) {
         return done;
     }
     refreshable(&registry(root)?, &id)?;
-    let run = runs::detach(&store, &["source".into(), "refresh".into(), id])?;
-    if json {
-        return print_json(&super::api::Detached { run });
-    }
-    eprintln!("obc data: run {run}");
-    super::runs_cli::follow(&store, &run, false)
+    super::api::follow_detached(&store, &["source".into(), "refresh".into(), id], json)
 }
 
 /// Source `id` of `registry` when `source refresh` can move it.
 fn refreshable<'a>(registry: &'a crate::sources::Registry, id: &str) -> Result<&'a crate::sources::Source, Error> {
     let source = find(registry, id)?;
-    if !moves(source) {
+    if !(source.version == VersionScheme::Digest && source.start.is_none() && fetch::params(source).is_empty()) {
         return Err(Code::Usage
             .error(format!("`source refresh` moves a `digest` source without a `start` or params, and `{id}` is not one"))
             .fix("An update moves another source with `--source SOURCE@VERSION`; a source with a `start` moves with its `start` in data/sources.toml too."));
     }
     Ok(source)
-}
-
-/// Whether `source refresh` moves `source`: a `digest` source without a `start` or params.
-pub(super) fn moves(source: &crate::sources::Source) -> bool {
-    source.version == VersionScheme::Digest && source.start.is_none() && fetch::params(source).is_empty()
 }
 
 /// Fetch the newest version of the `digest` source `id`, and record it with the versions that the

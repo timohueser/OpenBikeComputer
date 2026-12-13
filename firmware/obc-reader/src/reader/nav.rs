@@ -5,8 +5,7 @@ mod cache;
 pub use cache::{NavCacheStats, NavTileCache};
 
 use super::{
-    aligned_index_end, fixed_chunk_range, quadrants, resolve, spend_node, MapReadError, QuadIndex, Reader,
-    MAX_QUADTREE_DEPTH,
+    aligned_index_end, fixed_chunk_range, quadrants, spend_node, MapReadError, QuadIndex, Reader, MAX_QUADTREE_DEPTH,
 };
 use crate::Error;
 use heapless::Vec;
@@ -880,15 +879,15 @@ pub(super) fn parse_nav_directory(
     let mut d = [0u8; NAV_DIR_LEN];
     src.read_at(offset, &mut d).map_err(Error::Source)?;
     let dir = NavDirectory {
-        index_offset: resolve(scale.offset(rd_u32(&d, 0))),
+        index_offset: scale.offset(rd_u32(&d, 0)).bytes(),
         node_count: rd_u32(&d, 4) as usize,
         chunk_count: rd_u32(&d, 8) as usize,
-        edge_pool_offset: resolve(scale.offset(rd_u32(&d, 12))),
+        edge_pool_offset: scale.offset(rd_u32(&d, 12)).bytes(),
         edge_chunk_count: rd_u32(&d, 16) as usize,
         chunk_size: rd_u16(&d, 20) as usize,
-        profile_table_offset: resolve(scale.offset(rd_u32(&d, 22))),
+        profile_table_offset: scale.offset(rd_u32(&d, 22)).bytes(),
         profile_count: d[26] as usize,
-        snap_index_offset: resolve(scale.offset(rd_u32(&d, 28))),
+        snap_index_offset: scale.offset(rd_u32(&d, 28)).bytes(),
         snap_node_count: rd_u32(&d, 32) as usize,
         snap_chunk_count: rd_u32(&d, 36) as usize,
         scale,
