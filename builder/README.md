@@ -24,7 +24,7 @@ Rust cores behind the bridges (`host/obcm-assemble`, `host/obc-ground-plan`,
 | [`wasm/`](wasm/README.md) (`obc-builder-bridge`) | The core in the browser: conversion, assembly, preview, the device client. |
 | [`ground-plan-wasm/`](ground-plan-wasm/README.md), [`trailview-parts-wasm/`](trailview-parts-wasm/README.md), [`webp-wasm/`](webp-wasm/README.md) | The TrailView bridges. |
 | [`usb/`](usb/README.md) (`obc-usb`) | The native USB transport and `obc format-card`. |
-| `web/tests/browser/` | Playwright suites ([planner](web/tests/browser/planner/README.md), data, [trailview](web/tests/browser/trailview/README.md)), the [UX study](web/tests/browser/ux-study/README.md), and the scripts that render home views and route pictures. |
+| `web/tests/browser/` | Playwright suites ([planner](web/tests/browser/planner/README.md), data, [trailview](web/tests/browser/trailview/README.md)), and the scripts that render home views and route pictures. |
 | [`web/tests/device-smoke/`](web/tests/device-smoke/README.md) | The upload smoke test on a real board. |
 | `presets/` | The default pack config of `obc pack`, and the skins. |
 | [`tests/corpus/`](tests/corpus/README.md) | OSM fixtures of the `host/obc-bake` ingest tests. Not for the web app. |
@@ -70,12 +70,11 @@ obc site                                          # build the planner as the dep
 npm run test:planner --prefix builder/web/tests/browser   # CI runs it; also test:data, test:trailview
 obc test -p obc-builder-bridge                    # also obc-usb, obc-ground-plan-bridge
 python3 builder/wasm/wasm_size_guard.py           # the size budget of the bridges
-obc ux                                            # a UX study; a person starts it, it costs money
 ```
 
 `obc suites prepare` installs the npm projects and builds the bridges of the web suites. The
-suites are `web.builder-vitest`, `web.planner-requests`, `web.data-page`, `web.trailview-smoke`
-and `web.ux-study`; `web.trailview-gpu` is manual and needs a GPU.
+suites are `web.builder-vitest`, `web.planner-requests`, `web.data-page` and `web.trailview-smoke`;
+`web.trailview-gpu` is manual and needs a GPU.
 
 ## Gotchas
 
@@ -154,9 +153,6 @@ and `web.ux-study`; `web.trailview-gpu` is manual and needs a GPU.
   compare the phone's WebGPU features between the two runs.
 - A slower TrailView first frame can be pure ordering in the GPU process. Take a Chromium
   trace of the GPU main thread before you look for more work.
-- The checks of the UX study read the record shape of the library (`lib/library/records.ts`)
-  and the points of a plan (`lib/planner/editor.ts`). No test of the study imports them. A
-  change of the shape shows only as studies that never end as done.
 - `obc data ui` refuses an `Origin` that is not its own host, so the dev proxy keeps the Host
   header.
 - The Linux udev rule of [`usb/README.md`](usb/README.md) is needed for WebUSB too.

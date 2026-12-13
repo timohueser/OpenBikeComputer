@@ -53,8 +53,8 @@ npm run test:data --prefix builder/web/tests/browser
 npm run test:trailview --prefix builder/web/tests/browser
 ```
 
-The [planner](tests/browser/planner/README.md), [TrailView](tests/browser/trailview/README.md)
-and [UX study](tests/browser/ux-study/README.md) READMEs have the details.
+The [planner](tests/browser/planner/README.md) and
+[TrailView](tests/browser/trailview/README.md) READMEs have the details.
 
 ## Environment
 
