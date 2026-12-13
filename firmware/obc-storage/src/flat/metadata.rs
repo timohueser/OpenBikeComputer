@@ -375,9 +375,7 @@ fn publish_image<D: BlockDevice>(
         batch.push(Mutation::Put { meta, source: PutSource::Amend }).unwrap();
     }
     if let Err(error) = store.commit(&batch) {
-        if store.mode() == super::Mode::RemountRequired {
-            return Err(Error::RemountRequired);
-        }
+        check_mode(store)?;
         store.cancel(allocation);
         return Err(error.into());
     }

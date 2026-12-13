@@ -513,9 +513,7 @@ impl<D: BlockDevice> FlatStore<D> {
             return Err(StoreError::Invalid);
         }
         let mut rows = self.reservations.borrow_mut();
-        if row_of(&rows, allocation).is_none() {
-            return Err(StoreError::Invalid);
-        }
+        row_of(&rows, allocation).ok_or(StoreError::Invalid)?;
         let row = rows[allocation.slot as usize].as_mut().expect("the row was just validated");
         let partial = (row.written % BLOCK as u64) as usize;
         let staged_at = row.written - partial as u64;
@@ -1184,8 +1182,6 @@ impl<D: BlockDevice> FlatStore<D> {
                 // gate and proof for the next boot to retry.
                 if self.repair_rollover(entry.ranges, &proof).is_err() {
                     self.served.set(Served { mode: Mode::CatalogUnreadable, ..self.served.get() });
-                    self.ride.set(None);
-                    self.recovered.set(None);
                     return;
                 }
             }
@@ -1526,21 +1522,17 @@ impl<D: BlockDevice> Store for FlatStore<D> {
             return Err(StoreError::ReadOnly);
         }
         let mut rows = self.reservations.borrow_mut();
-        if row_of(&rows, allocation).is_none() {
-            return Err(StoreError::Invalid);
-        }
+        row_of(&rows, allocation).ok_or(StoreError::Invalid)?;
         if allocation.written + bytes.len() as u64 > allocation.reserved {
             return Err(StoreError::Invalid);
         }
-        let dev = &self.dev;
-        let geometry = self.geometry;
         let row = rows[allocation.slot as usize].as_mut().expect("the row was just validated");
         // A fragmented allocation is several writes, so one of them can fail with the others already
         // on the card. The row's cursor goes back where it was: it is the reservation's identity as
         // much as its position, so a cursor left ahead of the caller's would wedge the row and its
         // extents until the next mount, `cancel` included.
         let start = row.written;
-        if let Err(error) = fill(dev, geometry, row, bytes) {
+        if let Err(error) = fill(&self.dev, self.geometry, row, bytes) {
             row.written = start;
             return Err(error);
         }
@@ -1981,8 +1973,6 @@ impl<D: BlockDevice> FlatStore<D> {
                     &mut block,
                 )?;
                 source_digest.as_mut().expect("a source created its digest").update(&block);
-            } else {
-                block.fill(0);
             }
             if source_len < block_start + block.len() {
                 block[source_len.saturating_sub(block_start)..].fill(0);
