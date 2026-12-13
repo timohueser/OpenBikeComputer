@@ -138,8 +138,8 @@ fn crossing(tags: &Tags, counts: &mut Counts) -> u8 {
     modes
 }
 
-/// `facts` holds one row for each way of `ways`. A via-way restriction takes its modes from the
-/// facts of its routable member ways.
+/// `facts` holds one row for each way of `ways`. A restriction of a mode that is no `Rule` takes
+/// that mode and pushing from each routable member way, in both directions.
 fn relation_rules(
     relation: &source::Relation,
     ways: &Table<Ways>,
@@ -174,28 +174,23 @@ fn relation_rules(
     let from: Vec<_> = relation.members().filter(|(_, role)| *role == "from").filter_map(|(m, _)| m.way()).collect();
     let to: Vec<_> = relation.members().filter(|(_, role)| *role == "to").filter_map(|(m, _)| m.way()).collect();
     let via: Vec<_> = relation.members().filter(|(_, role)| *role == "via").map(|(member, _)| member).collect();
-    let via_node = if let [Id::Node(id)] = via.as_slice() { Some(*id) } else { None };
-    let supported_shape = from.len() == 1 && to.len() == 1 && via_node.is_some();
+    let shape = unsupported_shape(from.len(), to.len(), &via);
     let mut excluded = 0;
     for (walking, value) in mode_rules {
-        let supported_rule = matches!(
-            value,
-            "no_left_turn"
-                | "no_right_turn"
-                | "no_straight_on"
-                | "no_u_turn"
-                | "only_left_turn"
-                | "only_right_turn"
-                | "only_straight_on"
-                | "only_u_turn"
-        );
-        if !supported_shape || !supported_rule {
+        let unsupported = shape.or(match value {
+            "no_left_turn" | "no_right_turn" | "no_straight_on" | "no_u_turn" => None,
+            "only_left_turn" | "only_right_turn" | "only_straight_on" | "only_u_turn" => None,
+            "no_entry" | "no_exit" => Some("no_entry or no_exit"),
+            _ => Some("unknown value"),
+        });
+        if let Some(reason) = unsupported {
+            count(counts, &format!("excluded restrictions: {reason}"));
             excluded |= if walking { FOOT | PUSH } else { BIKE | PUSH };
-        } else {
+        } else if let [Id::Node(via)] = via[..] {
             rules.push(Rule {
                 from: from[0],
                 to: to[0],
-                via: via_node.unwrap(),
+                via,
                 only: u8::from(value.starts_with("only_")),
                 u_turn: u8::from(value.ends_with("u_turn")),
                 walking: u8::from(walking),
@@ -203,15 +198,26 @@ fn relation_rules(
             });
         }
     }
-    if excluded != 0 {
-        count(counts, "conservatively excluded unsupported restriction relations");
-        for id in members {
-            if let Some(row) = find(facts, id) {
-                for mode in &mut facts[row].access {
-                    *mode &= !excluded;
-                }
+    for id in members {
+        if let Some(row) = find(facts, id).filter(|&row| facts[row].access.iter().any(|mode| mode & excluded != 0)) {
+            count(counts, "ways closed by excluded restrictions");
+            for mode in &mut facts[row].access {
+                *mode &= !excluded;
             }
         }
+    }
+}
+
+/// Why a restriction with this many `from` and `to` ways and the members `via` is no `Rule`, or
+/// `None` for one `from` way, one `via` node and one `to` way.
+fn unsupported_shape(from: usize, to: usize, via: &[Id]) -> Option<&'static str> {
+    match via {
+        _ if from == 0 || to == 0 => Some("no from or no to way"),
+        [] => Some("no via member"),
+        [Id::Node(_)] if from == 1 && to == 1 => None,
+        [Id::Node(_)] => Some("several from or to ways"),
+        _ if via.iter().all(|member| member.way().is_some()) => Some("via ways"),
+        _ => Some("other via members"),
     }
 }
 
@@ -1156,19 +1162,64 @@ mod tests {
         assert!(graph.permits_turn(from, to, false));
     }
 
+    /// The whole way closes, also to a rider who never takes the restricted turn.
     #[test]
-    fn via_way_restriction_exclusion_is_explicit_and_mode_specific() {
-        let (ways, mut facts) = routable(&[10, 20, 30]);
-        let relation = relation(
-            &[("type", "restriction"), ("restriction", "no_right_turn")],
-            &[(Id::Way(10), "from"), (Id::Way(20), "via"), (Id::Way(30), "to")],
-        );
-        let mut counts = Counts::new();
-        let mut rules = Column::default();
-        relation_rules(&relation.iter().next().unwrap(), &ways, &mut facts, &mut rules, &mut counts);
-        assert!(rules.is_empty());
-        assert!(facts.iter().all(|w| w.access == [FOOT; 2]));
-        assert_eq!(counts["conservatively excluded unsupported restriction relations"], 1);
+    fn a_restriction_that_is_no_rule_closes_its_member_ways_to_its_mode() {
+        let all = BIKE | FOOT | PUSH;
+        let (from, to) = (|id| (Id::Way(id), "from"), |id| (Id::Way(id), "to"));
+        let (node, way) = ((Id::Node(2), "via"), (Id::Way(20), "via"));
+        let generic = |value| vec![("type", "restriction"), ("restriction", value)];
+        let give_way = vec![("type", "restriction"), ("restriction:bicycle", "give_way")];
+        let on_foot = vec![("type", "restriction:foot"), ("restriction", "no_left_turn")];
+        // The modes that the ways 10, 20, 30 and 40 keep.
+        for (tags, members, reason, open) in [
+            (generic("no_u_turn"), vec![from(10), way, to(30)], "via ways", [FOOT, FOOT, FOOT, all]),
+            (
+                generic("no_entry"),
+                vec![from(10), from(20), node, to(30)],
+                "several from or to ways",
+                [FOOT, FOOT, FOOT, all],
+            ),
+            (
+                generic("no_exit"),
+                vec![from(10), node, to(20), to(30)],
+                "several from or to ways",
+                [FOOT, FOOT, FOOT, all],
+            ),
+            (generic("no_entry"), vec![from(10), node, to(20)], "no_entry or no_exit", [FOOT, FOOT, all, all]),
+            (give_way, vec![from(10), node, to(20)], "unknown value", [FOOT, FOOT, all, all]),
+            (generic("no_left_turn"), vec![node, to(20)], "no from or no to way", [all, FOOT, all, all]),
+            (generic("no_left_turn"), vec![from(10), to(20)], "no via member", [FOOT, FOOT, all, all]),
+            (
+                generic("only_u_turn"),
+                vec![from(10), node, (Id::Node(3), "via"), to(10)],
+                "other via members",
+                [FOOT, all, all, all],
+            ),
+            (on_foot, vec![from(10), way, to(30)], "via ways", [BIKE, BIKE, BIKE, all]),
+        ] {
+            let (ways, mut facts) = routable(&[10, 20, 30, 40]);
+            let (mut rules, mut counts) = (Column::default(), Counts::new());
+            relation_rules(
+                &relation(&tags, &members).iter().next().unwrap(),
+                &ways,
+                &mut facts,
+                &mut rules,
+                &mut counts,
+            );
+            assert!(rules.is_empty(), "{reason}");
+            assert_eq!(
+                facts.iter().map(|way| way.access).collect::<Vec<_>>(),
+                open.map(|modes| [modes; 2]),
+                "{reason}"
+            );
+            let closed = open.iter().filter(|&&modes| modes != all).count();
+            let expected = [
+                (format!("excluded restrictions: {reason}"), 1),
+                ("ways closed by excluded restrictions".into(), closed),
+            ];
+            assert_eq!(counts, Counts::from(expected), "{reason}");
+        }
     }
 
     #[test]
