@@ -1,7 +1,7 @@
 //! Optional JSONL observations of one headless session. Each record is written immediately.
 use std::{cell::RefCell, fs::OpenOptions, io::Write, rc::Rc, time::Instant};
 
-use obc_host_core::trace::{FeederCall, FeederKind, ObjectKind, TraceSink};
+use obc_host_core::trace::{FeederCall, FeederKind, TraceSink};
 use serde_json::{json, Value};
 
 #[derive(Clone, Default)]
@@ -98,21 +98,6 @@ impl TraceSink for Diagnostics {
 
     fn feeder(&mut self, call: FeederCall) {
         self.record("feeder", json!({"call": format!("{call:?}")}));
-    }
-
-    fn feeder_object(
-        &mut self,
-        feeder: FeederKind,
-        scope: &'static str,
-        kind: ObjectKind,
-        id: obc_app::CatalogObjectId,
-        len: usize,
-    ) {
-        self.record(
-            "feeder",
-            json!({"kind": format!("{feeder:?}"), "scope": scope,
-            "object_kind": format!("{kind:?}"), "object": format!("{id:?}"), "len": len}),
-        );
     }
 
     fn feeder_revision(&mut self, feeder: FeederKind, scope: &'static str, revision: u16, len: usize) {
