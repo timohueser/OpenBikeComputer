@@ -169,6 +169,7 @@ describe('library store', () => {
         await expect(after).rejects.toThrow('deleted');
         await cleared;
         await expect(before).resolves.toMatchObject({ id: 'b' });
+        await expect(library.clear()).rejects.toThrow('deleted');
         await expect(library.saveRoute(route('c'))).rejects.toThrow('deleted');
         const fresh = new Library(factory), contents = await fresh.contents();
         expect([contents.routes, contents.rides, contents.files.size, contents.state, await fresh.cover('a')])

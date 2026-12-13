@@ -132,6 +132,9 @@ export class PlanSession {
     // The calculation in flight, or the one that failed, so a label edit neither restarts nor clears it.
     private request?: { key: string; abort: AbortController };
     private lastWrite: Promise<unknown> = Promise.resolve();
+    /** The number of writes called, and the call number of the latest one that failed. */
+    private writes = 0;
+    private failed = 0;
     // The save in flight. Each open of a route, each discard and each later save waits for it, so a save always
     // ends on the route that it started with, and a failed save shows on that route.
     private saving: Promise<unknown> = Promise.resolve();
@@ -487,17 +490,19 @@ export class PlanSession {
     }
 
     /** Runs a write of the open route. The writes that share a store run in order. A failed write shows its error until
-     * a later write of the same route succeeds. */
+     * a write of the same route called after it succeeds: writes to different stores end in any order. */
     private write<T>(work: (library: Library) => Promise<T>, clears = true): Promise<T> {
         const id = this.plan.id;
         if (!this.library) {
             this.saveError = 'Browser storage is unavailable. Download the plan file to keep your route.';
             return Promise.reject(new Error(this.saveError));
         }
-        const result = work(this.library);
+        const result = work(this.library), call = ++this.writes;
         this.lastWrite = result;
-        result.then(() => { if (clears && this.plan.id === id) this.saveError = ''; },
-            error => { if (this.plan.id === id) this.saveError = storageError(error); });
+        result.then(() => { if (clears && this.plan.id === id && call > this.failed) this.saveError = ''; }, error => {
+            this.failed = Math.max(this.failed, call);
+            if (this.plan.id === id) this.saveError = storageError(error);
+        });
         return result;
     }
 

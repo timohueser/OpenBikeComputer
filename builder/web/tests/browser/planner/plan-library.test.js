@@ -233,19 +233,19 @@ test('a new route is stored only at Save, with the name of the window, and a rel
   await expect.poll(() => records(page, 'drafts')).toEqual([]);
 });
 
-test('a page that leaves in the task of an edit keeps the edit in the draft, and a discard of that task deletes the draft', async ({ page }) => {
-  /** Clicks the buttons in one task of the page and reloads the page in that task, with a busy main thread while it
-   * goes: the page handles no event after the clicks. */
-  const leaveAfter = async (...buttons) => {
+test('a page that leaves in the task of its edits keeps the last edit in the draft, and a discard of that task deletes the draft', async ({ page }) => {
+  /** Clicks the buttons in one task of the page and leaves the page in that task, to `url` or with a reload, with a
+   * busy main thread while it goes: the page handles no event after the clicks. */
+  const leaveAfter = async (url, ...buttons) => {
     const handles = await Promise.all(buttons.map(button => button.elementHandle()));
-    await Promise.all([page.waitForEvent('load'), page.evaluate(async buttons => {
+    await Promise.all([page.waitForEvent('load'), page.evaluate(async ([url, ...buttons]) => {
       for (const button of buttons) button.click();
       // The writes of the clicks start in microtasks.
       for (let i = 0; i < 50; i++) await null;
-      location.reload();
+      if (url) location.assign(url); else location.reload();
       const end = performance.now() + 400;
       while (performance.now() < end);
-    }, handles).catch(() => {})]);
+    }, [url, ...handles]).catch(() => {})]);
     await expect(page.locator('main')).toHaveAttribute('aria-busy', 'false');
   };
   const oneDayMore = dayCount(page).getByRole('button', { name: 'One day more' });
@@ -253,10 +253,11 @@ test('a page that leaves in the task of an edit keeps the edit in the draft, and
   await openLibrary(page);
   await importFile(page, planFile('First'));
   await library(page).getByRole('button', { name: 'Close My routes' }).click();
-  await toTrip(page);
-  await expect.poll(() => records(page, 'drafts')).toHaveLength(1);
+  await leaveAfter('planner.html?again#/planner', oneDayMore, oneDayMore, oneDayMore);
+  await expect(dayCount(page)).toContainText('4 days');
+  expect((await records(page, 'drafts')).map(draft => draft.trip.days)).toEqual([4]);
   await page.getByRole('button', { name: 'More', exact: true }).click();
-  await leaveAfter(oneDayMore, page.getByRole('button', { name: 'Discard changes', exact: true }));
+  await leaveAfter(null, oneDayMore, page.getByRole('button', { name: 'Discard changes', exact: true }));
   await expect(page.getByRole('heading', { name: 'First', exact: true })).toBeVisible();
   await expect(dayCount(page)).toHaveText('1 day');
   await expect(saveButton(page)).toHaveAccessibleName('Saved');
@@ -267,7 +268,7 @@ test('a page that leaves in the task of an edit keeps the edit in the draft, and
   await expect(page.getByRole('heading', { name: 'New route', exact: true })).toBeVisible();
   const { x, y, width, height } = await page.locator('.maplibregl-canvas').boundingBox();
   await page.mouse.click(x + width * 0.3, y + height * 0.5);
-  await leaveAfter(page.getByRole('button', { name: /Start here/ }));
+  await leaveAfter(null, page.getByRole('button', { name: /Start here/ }));
   await expect(saveButton(page)).toBeEnabled();
   expect((await records(page, 'drafts')).map(draft => draft.trip.points.map(point => point.kind))).toEqual([['start']]);
 });

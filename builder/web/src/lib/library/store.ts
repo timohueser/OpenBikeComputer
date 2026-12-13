@@ -198,7 +198,7 @@ export class Library {
         });
     }
 
-    /** Writes a draft and asks for the commit at once. A browser drops a transaction of a closed page unless the page
+    /** Writes a draft and asks for the commit at once. Chromium drops a transaction of a closed page unless the page
      * asked for its commit, and without `commit` the page asks only after it has handled the answer of the request. */
     saveDraft(draft: DraftRecord): Promise<void> {
         const record = structuredClone(draft);
@@ -549,12 +549,12 @@ export class Library {
     /** Empties all stores after the writes before it. From this call on, this object refuses each write, so a later
      * save of a page brings nothing back: the page reloads. After a failed clear it takes writes again. */
     clear(): Promise<void> {
-        const cleared = this.write(STORES, tx => {
+        const first = !this.cleared, cleared = this.write(STORES, tx => {
             for (const store of STORES) tx.objectStore(store).clear();
             return () => {};
         });
         this.cleared = true;
-        return cleared.catch(error => { this.cleared = false; throw error; });
+        return cleared.catch(error => { if (first) this.cleared = false; throw error; });
     }
 
     async close(): Promise<void> { (await this.database)?.close(); }
