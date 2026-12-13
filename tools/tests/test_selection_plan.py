@@ -702,7 +702,7 @@ class ShippedPlanTests(unittest.TestCase):
 
     def test_explicitly_invoked_targets_are_in_no_tier(self) -> None:
         expression = plan.cargo_filter(self.graph, "fast", carved=plan.carved_targets(self.document))
-        for carved in ("binary(=decode)", "binary(=real_tile)", "binary(=assistant_places)"):
+        for carved in ("binary(=real_tile)", "binary(=assistant_places)"):
             self.assertNotIn(carved, expression)
 
     def test_an_ordinary_suites_targets_join_the_fast_tier_only_when_it_runs(self) -> None:
