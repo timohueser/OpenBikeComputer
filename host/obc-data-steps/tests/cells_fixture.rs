@@ -29,7 +29,7 @@ use obc_map_core::config::Config;
 use obc_map_core::grid::{BandTable, CellId};
 use obc_map_core::progress::Progress;
 use obc_osm::LeafId;
-use obc_pack::step::WIKI;
+use obc_pack::step::{LANDMARK_LINKS, WIKI};
 
 const STEM: &str = "Copernicus_DSM_COG_10_N46_00_E008_00_DEM";
 const VERSION: &str = "2022-05-09";
@@ -45,6 +45,8 @@ const GOLDEN: [(&str, &str); 4] = [
     ("cells/mid/0600/0528.obcm", "7af98d3629dbfa7535b7208827d5906a7084838294ec00becf486c4b6b9d3ec2"),
     ("cells/network/1201/1056.obcm", "094d707d8d18aaed86ac364df3ce078aed7e30ebe1605aa289d3f1a3a898a901"),
 ];
+/// The SHA-256 of the landmark artifact of the summit's network cell.
+const LANDMARKS: &str = "1a5a384be0ed96378e9fa431df5f4634882f805518bd091edd6937becb5b91ab";
 
 struct Temp(PathBuf);
 
@@ -298,14 +300,17 @@ fn a_build_writes_the_cells_of_one_cut_of_the_leaf_and_they_open_in_the_reader()
         let read = &source.snapshots[name];
         assert_eq!((read.version.as_str(), read.params.as_slice()), (VERSION, &[("area".into(), AREA.into())][..]));
     }
-    assert!(
-        files
-            .outputs
-            .iter()
-            .filter(|output| output.step.starts_with("device/terrain/") || output.step.starts_with("device/map/"))
-            .all(|output| output.client_files().count() == output.files.len()),
-        "a target holds the metadata of each leaf, which the catalog reads"
-    );
+    for output in &files.outputs {
+        let held: BTreeSet<&str> = output.client_files().map(|file| file.path.as_str()).collect();
+        let unheld = output.files.iter().map(|file| file.path.as_str()).filter(|path| !held.contains(path));
+        match output.step.split('/').nth(1) {
+            Some("terrain") => assert_eq!(unheld.count(), 0, "a target holds the metadata, which the catalog reads"),
+            Some("map") => {
+                assert_eq!(unheld.collect::<Vec<_>>(), [LANDMARK_LINKS], "only the landmarks read the links")
+            }
+            _ => {}
+        }
+    }
 
     // One cut of every band over the leaf, as the planet bake cuts a leaf.
     let leaf = CellId::new(23, 37, 33).unwrap();
@@ -372,6 +377,7 @@ fn a_build_writes_the_cells_of_one_cut_of_the_leaf_and_they_open_in_the_reader()
         std::fs::read(&objects(layer)[&path]).unwrap()
     };
     let landmarks = artifact("device/landmarks/0037-0033", "landmarks");
+    assert_eq!(obc_data::store::sha256_hex(&landmarks), LANDMARKS, "other bytes are other device data");
     assert_eq!(u32::from_le_bytes(landmarks[..4].try_into().unwrap()), 1);
     let record = &landmarks[SECTION_HEADER_LEN..SECTION_HEADER_LEN + RECORD_LEN];
     let record = LandmarkRecord::decode(record.try_into().unwrap()).unwrap();
