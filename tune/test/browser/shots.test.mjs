@@ -10,6 +10,7 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 import { ROOT, spotsOf } from '../../catalog.mjs';
 import { RENDER, frames, studio } from '../../pictures.mjs';
+import { viewOf } from '../../shoot.mjs';
 import { folder, png } from '../support.mjs';
 
 const CLI = new URL('../../cli.mjs', import.meta.url).pathname;
@@ -56,7 +57,7 @@ test('shoot pairs the render of a spot with its photograph, each cut to the same
     const [image] = JSON.parse(readFileSync(join(out, 'images.json'), 'utf8'));
     assert.deepEqual({ ...image, view: undefined }, { file: 'dinaric-sedlo.webp', name: spot.name, golden: 'dinaric/dinaric-sedlo', view: undefined,
         photo: { credit: spot.photo.credit, page: 'https://commons.wikimedia.org/wiki/File:Durmitor_Sedlo_Pass_-_1.jpg' } });
-    assert.match(image.view, /^\?lat=43\.\d+&lon=19\.\d+&heading=[\d.]+&pitch=-?[\d.]+&eye=1\.6&date=2026-07-15&time=14:00&weather=sunny$/);
+    assert.equal(image.view, viewOf(spot));
 
     const pictures = await studio();
     try {

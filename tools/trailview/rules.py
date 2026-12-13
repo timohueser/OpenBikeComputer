@@ -6,8 +6,9 @@
 The `obc data` step `planner/trailview-rules` (`--step`) checks the ruleset and writes `rules.json`
 for the engine, and `regions.json`, `materials.json` and `ground.json` for the ground tiles.
 
-A region id is a region and a place: the region's own id, then one id per country or subdivision
-that a value by place in its chain names.
+A region id is a region and a place: one for the region itself, and one per country or subdivision
+that a value by place in its chain names. `ids.json` holds each at its id for good, so that a new
+region or place leaves the ids of the others, and the region tiles that hold them, as they are.
 """
 
 import hashlib
@@ -253,7 +254,7 @@ def load(root=RULESET):
     vocabulary, places = read(root, "materials.json"), read(root, "countries.json")
     return {
         "materials": vocabulary, "ground": read(root, "ground.json"), "ecoregions": read(root, "ecoregions.json")["regions"],
-        "places": places["countries"] + places["subdivisions"],
+        "places": places["countries"] + places["subdivisions"], "ids": read(root, "ids.json"),
         "regions": folder("regions"), "packs": folder("packs"), "styles": folder("styles"),
     }
 
@@ -331,27 +332,38 @@ def ground_problems(ground, ids):
 
     out = []
     material, lithology = one_of(*ids["materials"]), one_of(*ids["lithologies"])
-    heath = needs(("material", "on", "green_red", "ndvi", "peak", "spring_green_red", "spring_on"), obj({
-        "source": source, "rule": one_of("satellite-heath"), "about": text, "material": material, "on": listed(material),
-        "green_red": positive, "ndvi": number(-1, 1), "peak": number(0, 2), "spring_green_red": positive, "spring_on": listed(lithology)}))
+    rules = {
+        "satellite-heath": needs(("material", "on", "green_red", "ndvi", "peak", "spring_green_red", "spring_on"), obj({
+            "source": source, "rule": one_of("satellite-heath"), "about": text, "material": material, "on": listed(material),
+            "green_red": positive, "ndvi": number(-1, 1), "peak": number(0, 2), "spring_green_red": positive,
+            "spring_on": listed(lithology)})),
+        "cliff-face": needs(("material", "on", "reach_m", "steep_deg"), obj({
+            "source": one_of("osm-planet"), "rule": one_of("cliff-face"), "about": text, "material": material,
+            "on": listed(material), "reach_m": positive, "steep_deg": number(1, 89), "bare": one_of(True)})),
+    }
+    rule = lambda v, p: rules[v["rule"]](v, p) if v["rule"] in rules else [f"{p}.rule: expected one of {sorted(rules)}"]
     out += obj({"about": text, "material": lambda v, p: [], "lithology": lambda v, p: []})(ground, "")
     for layer, name, names in (("material", material, "materials"), ("lithology", lithology, "lithologies")):
         entry = needs(("source", "protocol", "combine", "legend"), obj({
             "source": source, "protocol": one_of(*sources.PROTOCOLS), "layer": text, "field": text, "member": text,
             "datetime": text, "px_m": positive, "values": entries(text), "parts": part_bounds, "on": listed(name),
             "mask": needs(("source", "values"), obj({"source": source, "values": listed(mask_value)})),
-            "combine": one_of(*sources.COMBINES), "reach_m": positive, "survey": text, "about": text, "legend": legend(name)}))
+            "combine": one_of(*sources.COMBINES), "reach_m": positive, "survey": text, "about": text, "legend": legend(name),
+            # The lithology's tiles carry no satellite.
+            **({"bare": one_of(True)} if layer == "material" else {})}))
         spec = ground.get(layer, {})
         out += obj({"about": text, "refines": each(ids[names], listed(name)),
                     "sources": lambda v, p: []})(spec, layer)
         earlier_rasters = set()
         for i, found in enumerate(spec.get("sources", [])):
             at = f"{layer}.sources[{i}]"
-            out += (heath if layer == "material" and "rule" in found else entry)(found, at)
+            out += (rule if layer == "material" and "rule" in found else entry)(found, at)
             protocol, fetch = found.get("protocol"), data_registry.SOURCES.get(found.get("source"), {}).get("fetch", {})
             if "on" in found and "rule" not in found and (
                     found.get("combine") != "authority" or "survey" in found or "reach_m" in found):
                 out.append(f"{at}.on: only a stand-alone authority can restrict the materials it replaces")
+            if "bare" in found and "survey" in found:
+                out.append(f"{at}.bare: the members of a survey make one step, which no member can gate")
             if "mask" in found and (protocol != "raster" or not isinstance(found["mask"], dict)
                                     or not isinstance(found["mask"].get("source"), str)
                                     or found["mask"].get("source") not in earlier_rasters):
@@ -363,7 +375,7 @@ def ground_problems(ground, ids):
                     out.append(f"{at}: has no {key}, which the protocol {protocol} needs")
             if "parts" in found and (protocol not in ("vector", "raster") or "{part}" not in fetch.get("url", "")):
                 out.append(f"{at}.parts: expected a vector or raster source with a {{part}} URL template")
-            if "reach_m" in found and protocol not in sources.VECTOR:
+            if "reach_m" in found and "rule" not in found and protocol not in sources.VECTOR:
                 out.append(f"{at}.reach_m: only a vector source reaches")
             if "values" in found and protocol != "raster":
                 out.append(f"{at}.values: only a raster source has values")
@@ -415,7 +427,7 @@ def validate(ruleset):
     if len(styles) > MAX_STYLES:
         out.append(f"styles/: {len(styles)} house styles, more than the {MAX_STYLES} that the engine's style table holds")
     # The packs' trees and the places resolve through the chains, which must be sound first.
-    return out or model_problems(regions, packs) + look_problems(regions) + place_problems(ruleset)
+    return out or model_problems(regions, packs) + look_problems(regions) + id_problems(ruleset)
 
 
 def chain(table, name):
@@ -496,7 +508,7 @@ def merged(table, name):
 
 
 def region_ids(ruleset):
-    """Each region id as [region, place]: per region by name, "*" and then each country or
+    """Each [region, place] that needs a region id: per region by name, "*" and then each country or
     subdivision that its pack's `style` or a value by place of its look names."""
     out = []
     for name in sorted(ruleset["regions"]):
@@ -508,19 +520,31 @@ def region_ids(ruleset):
     return out
 
 
-def place_problems(ruleset):
-    ids = region_ids(ruleset)
+def numbered(ruleset):
+    """The ids of `ids.json`, each its [region, place], or None where its region is gone. A place
+    that its region no longer names keeps its id: its texels take the region's values for "*"."""
+    return [pair if pair[0] in ruleset["regions"] else None for pair in ruleset["ids"]["ids"]]
+
+
+def id_problems(ruleset):
+    """`ids.json` holds [region, place] pairs; each that the ruleset names is a place, and has one id."""
+    if out := [f"ids.json: {problem}" for problem in obj({"about": text, "ids": listed(listed(text, 2))})(ruleset["ids"], "")]:
+        return out
+    named, ids = region_ids(ruleset), ruleset["ids"]["ids"]
     known = {place["iso"] for place in ruleset["places"]}
-    out = [f"regions/{name}.json: {place} is not a place of countries.json" for name, place in ids if place != "*" and place not in known]
+    out = [f"regions/{name}.json: {place} is not a place of countries.json" for name, place in named if place != "*" and place not in known]
+    out += [f"ids.json: ids[{i}]: {said(pair)} is also ids[{ids.index(pair)}]" for i, pair in enumerate(ids) if ids.index(pair) != i]
+    out += [f"regions/{name}.json: {name} {place} has no region id: append {said([name, place])} to ids.json"
+            for name, place in named if [name, place] not in ids]
     if len(ids) > MAX_REGION_IDS:
-        out.append(f"regions/: {len(ids)} region ids, more than the {MAX_REGION_IDS} that one byte of the region tiles holds")
+        out.append(f"ids.json: {len(ids)} region ids, more than the {MAX_REGION_IDS} that one byte of the region tiles holds")
     return out
 
 
 def bundle(ruleset):
     """`rules.json` and `regions.json`: a region id is its index in `ids`."""
     plain = lambda data: {key: value for key, value in data.items() if key not in ("about", "where")}
-    ids = region_ids(ruleset)
+    ids = numbered(ruleset)
     rules = {
         "format": FORMAT, "materials": ruleset["materials"], "ids": ids,
         "regions": {name: plain(data) for name, data in ruleset["regions"].items()},

@@ -2,13 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PlannerConfig } from '../planner/config';
 import { latitudeAt } from '../planner/layers/mercator';
 import { CURVATURE, frameAt } from './frame/frame';
-import { chooseView, coverView, pointCounts, type Camera, type HeightGrid } from './still-view';
+import { chooseView, coverView, pointCounts, routeLight, type Camera, type HeightGrid } from './still-view';
 
-// The terrain tiles of `coverView`: every tile is flat at 1,000 m (Terrarium 131, 232, 0).
+// The terrain tiles of `coverView`: every tile is flat at 1,000 m (1, 173, 176: code 110000, 10000 decimetres).
 vi.mock('./stream/terrain', () => ({ releaseTiles: () => async () => new ArrayBuffer(1) }));
 vi.mock('../planner/layers/terrain', async original => ({
     ...(await original<object>()),
-    imagePixels: async () => ({ width: 512, data: new Uint8ClampedArray(512 * 512 * 4).map((_, i) => [131, 232, 0, 255][i % 4]) }),
+    imagePixels: async () => ({ width: 512, data: new Uint8ClampedArray(512 * 512 * 4).map((_, i) => [1, 173, 176, 255][i % 4]) }),
 }));
 
 const CENTRE: [number, number] = [8.4, 46.8];
@@ -44,11 +44,28 @@ function screen(view: Camera, points: [number, number][], height: number): [numb
 }
 
 describe('the cover view', () => {
-    it('looks into a valley over its walls', () => {
+    it('can side-light a ridge without moving the camera or looking into the afternoon sun', () => {
+        const view = { lon: CENTRE[0], lat: CENTRE[1], heading: 300, pitch: -23, height: 3100, mode: 'fly',
+            date: '2026-07-15', time: '10:00', weather: 'sunny', debug: 'off', plan: 'off' } as const;
+        expect(routeLight(view)).toEqual({ ...view, time: '15:30' });
+        expect(routeLight({ ...view, time: '10:00:00' })).toEqual(routeLight(view));
+        expect(routeLight({ ...view, heading: 270 }).time).toBe('10:00');
+        expect(routeLight({ ...view, date: '2026-12-15', heading: 330 }).time).toBe('10:00');
+    });
+
+    it('keeps the valley road in sight, looking along the valley or over its walls', () => {
+        const terrain = grid(10, valley);
         for (const sun of [90, 0, 135, 270]) {
-            const plain = chooseView([road], grid(10, () => 1000), { ...SIZE, sun })!, view = chooseView([road], grid(10, valley), { ...SIZE, sun })!;
-            // The walls hide the road from the lowest tilts.
-            expect(view.pitch, `sun ${sun}`).toBeLessThan(plain.pitch - 10);
+            const view = chooseView([road], terrain, { ...SIZE, sun })!;
+            const [eye] = frame.local(view.lon, view.lat);
+            // The valley has a straight slope up to each lip, so only the lip can block the view from above.
+            const lip = Math.sign(eye) * 1900;
+            const visible = road.filter(point => {
+                const [x] = frame.local(...point);
+                return Math.abs(eye) <= Math.abs(lip) || 1000 + (view.height - 1000) * (lip - x) / (eye - x) >= valley(lip);
+            });
+            expect(view.height).toBeGreaterThan(valley(eye));
+            expect(visible.length / road.length, `sun ${sun}`).toBeGreaterThanOrEqual(0.9);
         }
     });
 
@@ -77,13 +94,17 @@ describe('the cover view', () => {
         expect(ms).toBeLessThan(200);
     });
 
-    it('gives one line the view of the valley that it had as the only line', () => {
-        const view = chooseView([road], grid(10, valley), { ...SIZE, sun: 90 })!;
-        expect(view.pitch).toBe(-39);
-        expect(view.lat).toBeCloseTo(46.839457654, 8);
-        expect(view.lon).toBeCloseTo(8.452726137, 8);
-        expect(view.heading).toBeCloseTo(240.038456798, 6);
-        expect(view.height).toBeCloseTo(4647.764, 2);
+    it('keeps a short loop large and leaves room above it for the horizon', () => {
+        const loop = line([[-1200, -800], [1200, -800], [1200, 800], [-1200, 800], [-1200, -800]]);
+        const view = chooseView([loop], grid(12, () => 1000), { ...SIZE, sun: 90 })!;
+        const points = screen(view, loop, 1000), xs = points.map(([x]) => x);
+        expect(view.pitch).toBeGreaterThan(-30);
+        expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(1.3);
+        for (const [x, y] of points) {
+            expect(Math.abs(x)).toBeLessThan(0.9);
+            expect(y).toBeGreaterThan(-0.9);
+            expect(y).toBeLessThan(0.55);
+        }
     });
 
     it('holds each point of two lines 6 km apart inside the frame', () => {

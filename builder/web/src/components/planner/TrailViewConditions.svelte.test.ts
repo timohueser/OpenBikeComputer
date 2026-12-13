@@ -1,0 +1,39 @@
+// @vitest-environment happy-dom
+import { mount, unmount } from 'svelte';
+import { afterEach, expect, it, vi } from 'vitest';
+import { defaultView } from '../../lib/trailview/view';
+import TrailViewConditions from './TrailViewConditions.svelte';
+
+// happy-dom has no Web Animations, which the card's transition needs.
+Element.prototype.animate ??= () => ({ cancel() {} }) as unknown as Animation;
+
+let shown: ReturnType<typeof mount> | undefined;
+afterEach(() => {
+    if (shown) unmount(shown);
+    shown = undefined;
+    document.body.replaceChildren();
+});
+
+it('keeps the focus on "Today" after a press, so that Escape closes the card and not the window', async () => {
+    shown = mount(TrailViewConditions, { target: document.body, props: { view: { ...defaultView([8.3, 47, 8.31, 47.01]), date: '2001-07-01' }, onChange: () => {} } });
+    const chip = document.querySelector<HTMLButtonElement>('.chip')!;
+    chip.click();
+    const today = await vi.waitFor(() => {
+        const key = [...document.querySelectorAll('button')].find(button => button.textContent === 'Today');
+        expect(key).toBeDefined();
+        return key!;
+    });
+    today.focus();
+    today.click();
+    await vi.waitFor(() => expect(today.getAttribute('aria-disabled')).toBe('true'));
+    // A disabled key would drop the focus to the page.
+    expect(today.disabled).toBe(false);
+    expect(document.activeElement).toBe(today);
+
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    today.dispatchEvent(escape);
+    // The window closes on an Escape whose default runs.
+    expect(escape.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(chip.getAttribute('aria-expanded')).toBe('false'));
+    expect(document.activeElement).toBe(chip);
+});

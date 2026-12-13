@@ -2,6 +2,7 @@
 
 import argparse
 import gzip
+from itertools import chain
 import json
 from pathlib import Path, PurePosixPath
 import tempfile
@@ -40,19 +41,22 @@ def archive_texts(archives, fields=LABEL_KEYS):
 
 
 def map_texts(tiles):
-    """Yield the label strings of the basemap and places archives below `tiles`, and the route
-    references of its overlay archives: `network-{cycling,hiking,mtb}-labels` in
+    """Yield the label strings of the basemap and places archives of `tiles` ({name: archive}), and
+    the route references of its overlay archives: `network-{cycling,hiking,mtb}-labels` in
     `route-overlays.ts` draw only the overlay `ref`."""
-    archives = lambda kind: sorted((tiles / kind).glob("*.pmtiles"))
+    archives = lambda kind: [path for name, path in sorted(tiles.items()) if name.startswith(f"maps/tiles/{kind}/")]
     yield from archive_texts(archives("basemap") + archives("places"))
     yield from archive_texts(archives("overlays"), {"ref"})
 
 
 def glyph_ranges(texts):
-    """Return the indices (code point // 256) of the glyph ranges that `texts` use."""
+    """Return the indices (code point // 256) of the glyph ranges that `texts` use. It keeps their characters, not the
+    texts, so its memory does not grow with the labels of the map."""
     # MapLibre requests the glyphs of the drawn text: the style upper-cases some labels, and Arabic
-    # letters become presentation forms U+FB50-U+FEFF.
-    ranges = {ord(character) >> 8 for text in set(texts) for character in text + text.upper()}
+    # letters become presentation forms U+FB50-U+FEFF. `str.upper` maps each character on its own, so the upper
+    # case of each character gives the upper case of a text.
+    characters = set(chain.from_iterable(texts))
+    ranges = {ord(c) >> 8 for character in characters for c in character + character.upper()}
     return ranges | ({251, 252, 253, 254} if ranges & {6, 7, 8} else set())
 
 
@@ -78,14 +82,17 @@ def offline_fonts(ranges, source, names, work):
 
 
 def step(request):
-    with tempfile.TemporaryDirectory(dir=Path(request["output"]).parent) as temporary:
+    with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary)
-        source = work / "source"
+        source, tiles = work / "source", {}
         for number, files in enumerate(request["layers"].values()):
             grid = step_request.view(files, work / f"grid-{number}")
             index = json.loads((grid / "index.json").read_bytes())
-            offline.materialize(grid, source, index, ("maps/tiles/", "maps/assets/fonts/"))
-        ranges = glyph_ranges(map_texts(source / "maps/tiles"))
+            offline.materialize(grid, source, index, ("maps/assets/fonts/",))
+            # `pack_file` stores a `.pmtiles` file as is, so its object is the archive.
+            tiles.update({name: grid / "objects" / entry["transport"]["sha256"] for name, entry in index["files"].items()
+                          if name.startswith("maps/tiles/") and name.endswith(".pmtiles")})
+        ranges = glyph_ranges(map_texts(tiles))
         names = [path.relative_to(source).as_posix() for path in (source / "maps/assets/fonts").rglob("*.pbf")]
         joined = offline_fonts(ranges, source, names, work)
         files = {f"offline/fonts/{path.name}": path for path in joined}

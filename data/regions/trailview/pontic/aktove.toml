@@ -1,0 +1,6 @@
+name = "TrailView pontic: Aktove and the Mertvovod"
+kind = "box"
+# west, south, east, north
+box = [31.20, 47.50, 31.84, 47.90]
+countries = ["UA"]
+time_zone = "Europe/Kyiv"

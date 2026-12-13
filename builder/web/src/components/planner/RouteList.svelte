@@ -84,20 +84,20 @@
         {#if index === 0 && last === 1}<RouteRow {...hint} />{/if}
     {/each}
 </ol>
-<span class="sr-only" id={helpId}>Drag to reorder. Use the up and down arrow keys when focused.</span>
-<span class="sr-only" role="status">{announcement}</span>
+<span class="visually-hidden" id={helpId}>Drag to reorder. Use the up and down arrow keys when focused.</span>
+<span class="visually-hidden" role="status">{announcement}</span>
 
 <style>
     .route {
         margin: 0;
-        padding: 4px 12px 16px;
+        padding: 0 16px 16px;
         list-style: none;
     }
     /* Each row keeps the column of the handle, so the distances line up. */
     .route > :global(li) { grid-template-columns: minmax(0, 1fr) 24px; }
-    .route > :global(li.dragging) { z-index: 1; transform: translateY(var(--drag-y)); background: var(--panel); box-shadow: var(--planner-shadow); pointer-events: none; }
+    .route > :global(li.dragging) { z-index: 1; transform: translateY(var(--drag-y)); border-radius: var(--radius-control); background: var(--panel); outline: 1.5px solid var(--ink); pointer-events: none; }
     .route > :global(li.dragging::before) { display: none; }
-    .route > :global(li.drop-before::after), .route > :global(li.drop-after::after) { content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--forest); }
+    .route > :global(li.drop-before::after), .route > :global(li.drop-after::after) { content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--ink); }
     .route > :global(li.drop-before::after) { top: -1px; }
     .route > :global(li.drop-after::after) { bottom: -1px; }
     .handle {
@@ -107,15 +107,14 @@
         height: 36px;
         padding: 0;
         border: 0;
-        border-radius: 6px;
+        border-radius: var(--radius-control);
         background: none;
         color: var(--ink-faint);
         font: inherit;
         cursor: grab;
         touch-action: none;
     }
-    .handle:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+    .handle:focus-visible { outline-offset: -2px; }
     .handle:active { cursor: grabbing; }
-    .handle:hover:not(:disabled) { background: var(--parchment-2); color: var(--ink-soft); }
-    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .handle:hover:not(:disabled) { background: var(--tan-1); color: var(--ink-soft); }
 </style>

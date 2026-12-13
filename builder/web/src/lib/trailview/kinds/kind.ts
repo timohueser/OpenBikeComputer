@@ -53,7 +53,7 @@ export interface Build {
 export interface ModelSource { tiers: { mesh: FloatMesh; until: number }[]; casts?: boolean }
 
 export interface Kind {
-    build(feature: Placed, out: Build): void;
+    build?(feature: Placed, out: Build): void;
     /** The models that `place` names, each 1 tall with its base at the origin: the build makes their model files (models/bake.ts). */
     models?: Record<string, () => ModelSource>;
     /** The light that a model sheds on the ground about it at night, by the model's name. */

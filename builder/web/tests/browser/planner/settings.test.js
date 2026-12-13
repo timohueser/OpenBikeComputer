@@ -92,7 +92,7 @@ test('the settings set the look and the units, and a backup brings the library b
   page.on('pageerror', error => errors.push(error.message));
   await stub(page);
   await open(page);
-  await expect(counts(page)).toHaveText('0 routes and 0 rides are saved in this browser only.');
+  await expect(counts(page)).toHaveText('0 routes and 0 tracks are saved in this browser only.');
   await expect(page.getByRole('button', { name: 'Save a backup file' })).toBeDisabled();
   await page.getByRole('radio', { name: 'Dark' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -116,7 +116,7 @@ test('the settings set the look and the units, and a backup brings the library b
       summary: { ...summary, start: 1_785_481_200, movingS: 280 } }, new Blob(['ride']));
   }, summary);
   await open(page);
-  await expect(counts(page)).toContainText('1 route and 1 ride');
+  await expect(counts(page)).toContainText('1 route and 1 track');
 
   const saved = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save a backup file' }).click();
@@ -128,12 +128,12 @@ test('the settings set the look and the units, and a backup brings the library b
   const confirm = page.getByRole('dialog', { name: 'Delete all?' });
   await expect(confirm).toContainText('Close other tabs of this app first.');
   await Promise.all([page.waitForEvent('load'), confirm.getByRole('button', { name: 'Delete all' }).click()]);
-  await expect(counts(page)).toContainText('0 routes and 0 rides');
+  await expect(counts(page)).toContainText('0 routes and 0 tracks');
   await expect(page.getByRole('radio', { name: 'Miles' })).toHaveAttribute('aria-checked', 'true');
 
   await page.locator('input[type="file"]').setInputFiles(await backup.path());
-  await expect(page.getByRole('dialog', { name: 'Settings' }).getByRole('status')).toHaveText('Added 1 route and 1 ride.');
-  await expect(counts(page)).toContainText('1 route and 1 ride');
+  await expect(page.getByRole('dialog', { name: 'Settings' }).getByRole('status')).toHaveText('Added 1 route and 1 track.');
+  await expect(counts(page)).toContainText('1 route and 1 track');
   await expect(page.getByRole('radio', { name: 'Kilometres' })).toHaveAttribute('aria-checked', 'true');
   expect(errors).toEqual([]);
 });

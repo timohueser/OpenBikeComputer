@@ -5,7 +5,7 @@ import { instantAt } from '../planner/solar';
 import { eyeAltitude, follow, groundOf, MIN_CLEARANCE, move, VFOV, viewProjection, type Footing, type Pose } from './frame/camera';
 import { Controls, type Pointer } from './frame/controls';
 import { CURVATURE, frameAt, type Frame } from './frame/frame';
-import { UNITS } from './frame/space';
+import { anchorAt, UNITS } from './frame/space';
 import { Gpu } from './gpu/device';
 import { PassTimes } from './gpu/timing';
 import { Ground, groundPipelines, type GroundStats } from './ground/ground';
@@ -43,11 +43,11 @@ import { Route, type RouteLine, type RoutePin } from './route/route';
 import type { PlanStats } from './plan/plan';
 import { sampleDistances, terrainHides } from './sight';
 import { Pacer } from './pacer';
-import { BUDGETS, type Budget, type Tier } from './budget';
+import { BUDGETS, canvasSize, type Budget, type Tier } from './budget';
 import type { StillPoints } from './still';
 import { DEBUG_VIEWS, TIME_ZONE, type View } from './view';
 
-const PASSES = ['terrain', 'ground', 'strokes', 'stamp', 'houses', 'vegetation', 'casters', 'shadow', 'far-casters', 'far-shadow', 'mips', 'resolve', 'pieces'];
+const PASSES = ['terrain', 'ground', 'strokes', 'stamp', 'houses', 'vegetation', 'casters', 'shadow', 'far-casters', 'far-shadow', 'mips', 'resolve', 'pieces', 'under', 'seen', 'mark', 'once'];
 /** Metres to a view that is at another place. */
 const NEW_PLACE = 1000;
 /** A step of the footing this small no longer moves the view about the eye: `eyeReady` counts it as settled. */
@@ -58,7 +58,6 @@ const EYE_WAIT_MS = 1000;
 const RED = { r: 1, g: 0, b: 0, a: 1 };
 /** `Frame` in terrain.wgsl. */
 const FRAME_BYTES = 96;
-const MAX_PIXEL_RATIO = 2;
 const RAD = Math.PI / 180;
 /** A walking eye steps up or down this far onto a floor; on a floor this far under the terrain it is in a tunnel. */
 const STEP_M = 1, HEADROOM_M = 2;
@@ -104,13 +103,13 @@ export interface Stats {
 const first: ((gpu: Gpu) => Promise<unknown>)[] = [terrainPipelines, groundPipelines, skyPipeline, resolvePipeline];
 const firstFrames = (gpu: Gpu) => Promise.all(first.map(make => gpu.once(make)));
 /**
- * The longest from the attach that the other passes wait for the view about the eye: a view whose eye has no ground
- * draws none. Their compile, which takes about a second on a desktop, would stall the view about the eye.
+ * Give terrain a head start for up to the duration of the planner's settling allowance.
+ * A slow road build should not hold back the rest of the scene.
  */
-const REST_WAIT_MS = 5000;
+const REST_WAIT_MS = 1500;
 
 /** The options of `TrailView.start`. */
-interface StartOptions extends Pointer { finest?: number; tier?: Tier; size?: [number, number] }
+interface StartOptions extends Pointer { finest?: number; tier?: Tier; size?: [number, number]; signal?: AbortSignal; features?: EyeTiles['features'] }
 
 /** Where the eye stands: a height, and whether it lies in a tunnel. */
 interface Feet { z: number; tunnel: boolean; floor: boolean }
@@ -124,6 +123,7 @@ interface Eye extends Place { z: number }
 export class TrailView {
     /** Called with the view after it changes. */
     onView?: (view: View) => void;
+    onAttribution?: () => void;
     recoveries = 0;
     /** Picks the display frames that draw: `pacer.rate` is the frame rate. */
     readonly pacer: Pacer;
@@ -181,8 +181,11 @@ export class TrailView {
     private picked?: { sight: Pick<Grabbed, 'viewProj' | 'eye'>; picks: readonly (Float64Array | undefined)[]; width: number; height: number; screen: (Float32Array | undefined)[] };
     private drawnExtras = '';
     private rendered: (() => void)[] = [];
-    /** The last frame that drew, for occlusion culling: its depth, pixels and view projection, and its eye. */
-    private lastFrame?: Omit<LastFrame, 'moved'> & { eye: number[] };
+    /**
+     * The last frame that drew, and its eye. For occlusion culling: its depth, pixels and view projection. For the water's
+     * mirror: its view projection without the jitter (`plain`) and the version of the targets that hold its picture.
+     */
+    private lastFrame?: Omit<LastFrame, 'moved'> & { eye: number[]; plain: Float32Array; version: number };
     /** Whether the last frame that placed the instances moved or changed: the next one places them again, culled by a depth of the same view. */
     private unrest = true;
     /** A capture that waits for the last jittered frame of the view. */
@@ -194,7 +197,7 @@ export class TrailView {
      */
     private skyMagnitude = DARK_SKY;
 
-    private constructor(private readonly canvas: HTMLCanvasElement, config: PlannerConfig, view: View, ground: GroundSource | undefined, tiles: EyeTiles, private readonly stop: AbortController, private readonly scale: number, finest: number, budget: Budget, pointer: Pointer, private readonly output?: [number, number]) {
+    private constructor(private readonly canvas: HTMLCanvasElement, config: PlannerConfig, view: View, ground: GroundSource | undefined, tiles: EyeTiles, private readonly stop: AbortController, private readonly scale: number, finest: number, private readonly budget: Budget, pointer: Pointer, private readonly output?: [number, number]) {
         // `destroy()` aborts it: it ends the tile requests, the workers and the listeners.
         const { signal } = stop;
         this.context = canvas.getContext('webgpu')!;
@@ -206,6 +209,7 @@ export class TrailView {
         // The release ID, and the tile URLs for a config without one.
         const release = JSON.stringify([config.id, config.manifest, config.terrain, config.layers]);
         this.terrain = new Terrain(this.frame, { fetch: tiles.terrain, decode: pageDecoder(signal) }, features, config.bounds, () => this.request(), signal, budget, finest, tiles.stamps, { release, version: STAMP_VERSION, plan: PLAN_VERSION });
+        if (ground) ground.onAttribution = () => this.onAttribution?.();
         this.groundLook = new Ground(ground, budget, () => this.request());
         this.houses = new Houses(this.frame, features, this.groundLook.rules, () => this.request(), signal, budget, { release, version: HOUSE_VERSION });
         this.models = new ModelFiles(MODELS, () => this.request(), signal);
@@ -245,17 +249,31 @@ export class TrailView {
      * in place of the element's size on the screen. `onclick` and `onhover` get a click and a move with no button on the canvas, in CSS pixels (`Pointer`).
      * All but the attach run while `gpu` comes: the frames before it ask for the view's records and stamps.
      */
-    static async start(canvas: HTMLCanvasElement, gpu: Gpu | Promise<Gpu>, config: PlannerConfig, view: View, scale: number, { finest = FINEST, tier = 'desktop', size, onclick, onhover }: StartOptions = {}): Promise<TrailView> {
-        const budget = BUDGETS[tier], stop = new AbortController(), tiles = eyeTiles(config, [view.lon, view.lat], budget.caps, stop.signal);
-        const ground = await GroundSource.open(config, budget.caps, stop.signal).catch(error => void console.warn(`TrailView draws no ground: ${error instanceof Error ? error.message : error}`));
+    static async start(canvas: HTMLCanvasElement, gpu: Gpu | Promise<Gpu>, config: PlannerConfig, view: View, scale: number, { finest = FINEST, tier = 'desktop', size, onclick, onhover, signal, features }: StartOptions = {}): Promise<TrailView> {
+        signal?.throwIfAborted();
+        const budget = BUDGETS[tier], stop = new AbortController();
+        signal?.addEventListener('abort', () => stop.abort(), { signal: stop.signal });
+        const tiles = eyeTiles(config, [view.lon, view.lat], budget.caps, stop.signal, features);
+        const ground = await GroundSource.open(config, budget.caps, stop.signal).catch(error => {
+            if (!stop.signal.aborted) console.warn(`TrailView draws no ground: ${error instanceof Error ? error.message : error}`);
+        });
+        stop.signal.throwIfAborted();
         const engine = new TrailView(canvas, config, view, ground ?? undefined, tiles, stop, scale, finest, budget, { onclick, onhover }, size);
         engine.request();
         // No caller holds an engine whose start fails, so it ends itself: its workers and listeners run already.
-        await Promise.resolve(gpu).then(device => engine.attach(device)).catch(error => {
+        try {
+            const device = await gpu;
+            stop.signal.throwIfAborted();
+            await engine.attach(device);
+            // End loads immediately, but only release the scope once the first pipelines have finished attaching.
+            stop.signal.throwIfAborted();
+            stop.signal.addEventListener('abort', () => engine.destroy(), { once: true });
+            await Promise.race([tiles.arrived, new Promise(resolve => setTimeout(resolve, EYE_WAIT_MS))]);
+            stop.signal.throwIfAborted();
+        } catch (error) {
             engine.destroy();
             throw error;
-        });
-        await Promise.race([tiles.arrived, new Promise(resolve => setTimeout(resolve, EYE_WAIT_MS))]);
+        }
         engine.starting = false;
         engine.request();
         return engine;
@@ -603,7 +621,7 @@ export class TrailView {
         const at = this.frame.lonLat(this.pose.east, this.pose.north), feet = this.feet?.z ?? terrain;
         const floor = this.pose.mode === 'fly'
             ? this.pose.height < terrain ? this.terrain.floorAt(at, this.pose.height - BORE_M, this.pose.height) : undefined
-            : this.terrain.floorAt(at, feet - STEP_M, feet + STEP_M) ?? (this.feet?.tunnel ? feet : undefined);
+            : this.terrain.floorAt(at, feet - STEP_M, feet + STEP_M, terrain) ?? (this.feet?.tunnel ? feet : undefined);
         const z = floor ?? terrain;
         return { z, tunnel: z < terrain - HEADROOM_M, floor: floor !== undefined };
     }
@@ -703,15 +721,15 @@ export class TrailView {
         this.terrain.plan.debug = this.extras.plan === 'faces';
         this.terrain.update({ lonLat, above: place.above, z: eye?.z, viewProj, pixels: targets.viewport(this.scale)[1], ahead: ahead(this.pose) }, this.groundLook.reads);
         this.models.update();
-        this.kindPoints.update(this.terrain.kindPoints);
-        this.lightPools.set(this.kindPoints.lights);
         const { drawn, wanted, arrived, origins } = this.terrain.selected;
         this.groundLook.update(drawn, wanted, arrived, origins, this.extras.date, lonLat, this.forest.regionPages(lonLat));
+        this.kindPoints.update(this.terrain.kindPoints, this.groundLook, anchorAt(...lonLat));
+        this.lightPools.set(this.kindPoints.lights);
         this.houses.update(lonLat, eye && { viewProj, eye: [eye.east, eye.north, eye.z] });
         const reach = this.reach();
         this.trees.update(this.extras.date, reach);
         this.forest.update(lonLat);
-        this.plants.update(lonLat, this.extras.date, place.above, reach);
+        this.plants.update(lonLat, this.extras.date, place.above, reach, this.kindPoints.lawns);
         this.rows.update(lonLat);
         this.dressing.update(lonLat, reach);
         const group = this.groundLook.group;
@@ -753,6 +771,9 @@ export class TrailView {
             gpu.device.queue.writeBuffer(uniform, 0, this.uniforms(eye, jittered(viewProj, ndc), pixel, light));
             const near = this.regionLook(eye);
             gpu.device.queue.writeBuffer(this.gpuState.look, 0, this.look(eye, near, lights, aspect, ndc, scale, step?.sample ?? 0));
+            // The last picture shows this view from where the eye was, however fast it flies, unless the targets are new; a view at a new place forgets it.
+            const was = this.lastFrame?.version === targets.version ? this.lastFrame : undefined;
+            this.terrain.mirror(targets, was && { viewProj: was.plain, moved: [eye.east - was.eye[0], eye.north - was.eye[1], eye.z - was.eye[2]] });
             const { cover } = near.weather, night = lightAt(lights.sunAltitude).night;
             this.sky.write(gpu, {
                 stars: lights.stars, moon: lights.drawnMoon, moonRadius: lights.moonRadius, moonAir: lights.moonAir, moonLight: lights.share > 0,
@@ -784,16 +805,32 @@ export class TrailView {
             }).end();
         } else if (step) {
             // The frame at the render scale in the top left of the targets; a still view that has all its frames draws none.
-            const pass = encoder.beginRenderPass({
-                colorAttachments: [{ view: targets.scene!.createView(), loadOp: 'clear', storeOp: 'store', clearValue: this.extras.debug === 'cracks' ? RED : [0, 0, 0, 1] }],
-                depthStencilAttachment: { view: targets.depth!.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
-                timestampWrites: times.writes('terrain'),
-            });
-            pass.setViewport(0, 0, width, height, 0, 1);
-            // Before the terrain: the ground that the trees hide fails the depth test. The owned view draws the meshes and the terrain only.
             const owned = this.extras.debug === 'owned';
+            // The terrain is coloured once per pixel (terrain.once): what draws before the terrain has a pass of its own, the
+            // terrain its passes, and the frame's pass goes on from them. A debug view, and the frames before the pipelines
+            // of `once` compile, colour the terrain with its mesh's own pixel shader.
+            const once = this.extras.debug === 'off' && this.terrain.sees;
+            const begin = (first: boolean, label: string) => {
+                const pass = encoder.beginRenderPass({
+                    colorAttachments: [{ view: targets.scene!.createView(), loadOp: first ? 'clear' : 'load', storeOp: 'store', clearValue: this.extras.debug === 'cracks' ? RED : [0, 0, 0, 1] }],
+                    depthStencilAttachment: { view: targets.depth!.createView(), depthClearValue: 0, depthLoadOp: first ? 'clear' : 'load', depthStoreOp: 'store' },
+                    timestampWrites: times.writes(label),
+                });
+                pass.setViewport(0, 0, width, height, 0, 1);
+                return pass;
+            };
+            let pass = begin(true, once ? 'under' : 'terrain');
+            // Before the terrain: the ground that the trees hide fails the depth test. The owned view draws the meshes and the terrain only.
             if (!owned) this.instances.draw(pass, group);
-            this.terrain.draw(pass, group, owned);
+            if (once) {
+                this.terrain.draw(pass, group, owned, 'under');
+                pass.end();
+                this.terrain.once(encoder, targets, [width, height], group, name => times.writes(name));
+                pass = begin(false, 'terrain');
+                this.terrain.draw(pass, group, owned, 'over');
+            } else {
+                this.terrain.draw(pass, group, owned);
+            }
             if (!owned) this.houses.draw(pass, group);
             if (this.extras.debug !== 'cracks' && !owned) this.sky.draw(pass, group);
             // After the sky, which draws where nothing did: the route and its pins write no depth.
@@ -807,7 +844,7 @@ export class TrailView {
                 this.terrain.plan.draw.encode(encoder, canvas, targets.depth!, [width / targets.width, height / targets.height], this.terrain.surface, this.terrain.features);
             }
             targets.swap();
-            this.lastFrame = { depth: targets.depth!, pixels: [width, height], viewProj: jittered(viewProj, ndc), eye: [eye.east, eye.north, eye.z] };
+            this.lastFrame = { depth: targets.depth!, pixels: [width, height], viewProj: jittered(viewProj, ndc), eye: [eye.east, eye.north, eye.z], plain: viewProj, version: targets.version };
             if (this.grab && !this.converging) grabbed = this.copy(encoder, { viewProj, eye: [eye.east, eye.north, eye.z], pixel });
         }
         const read = times.resolve(encoder, { ...this.terrain.stats.jobs, frame: start });
@@ -889,8 +926,7 @@ export class TrailView {
     /** The canvas's size in pixels: the size of `start`, or the element's size on the screen. */
     private size(): [number, number] {
         if (this.output) return this.output;
-        const ratio = Math.min(devicePixelRatio, MAX_PIXEL_RATIO);
-        return [Math.max(1, Math.round(this.canvas.clientWidth * ratio)), Math.max(1, Math.round(this.canvas.clientHeight * ratio))];
+        return canvasSize(this.canvas.clientWidth, this.canvas.clientHeight, devicePixelRatio, this.budget);
     }
 
     /** Encodes the copy of the canvas, in rows of a multiple of 256 bytes. */

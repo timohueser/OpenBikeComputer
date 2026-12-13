@@ -15,7 +15,7 @@ export async function rideSamples(ride: RideRecord, file: Blob): Promise<FitSamp
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (ride.format === 'obcride') return deviceSamples(decodeRideObject(bytes));
     const read = readFit(bytes, ride.name);
-    if (!('samples' in read)) throw new Error('The file is a course, not a ride.');
+    if (!('samples' in read)) throw new Error('The file is a planned course, not a recording.');
     return read.samples;
 }
 

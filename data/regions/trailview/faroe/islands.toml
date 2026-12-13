@@ -1,0 +1,6 @@
+name = "TrailView faroe: Islands"
+kind = "box"
+# west, south, east, north
+box = [-7.7, 61.85, -6.45, 62.4]
+countries = ["FO"]
+time_zone = "Atlantic/Faroe"

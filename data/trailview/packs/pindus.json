@@ -29,12 +29,12 @@
   "juniper": { "model": "dwarf-juniper", "leaf": "needleleaved", "cover": "shrub", "elevation": [1700, 2500], "weight": 4, "evergreen": true }
  },
  "ground": {
-  "bracken": {},
+  "bracken": { "on": ["scrub"], "share": 0.05 },
   "fern": {},
-  "alpine-flowers": {},
+  "alpine-flowers": { "on": ["#moor"], "share": 0.1 },
   "mat-grass": { "on": ["grass"], "height": [0.15, 0.35], "share": 0.15 },
   "rush-leaved-moor-grass": { "model": "moor-grass", "latin": "Sesleria juncifolia", "on": ["grass", "bare"], "height": [0.15, 0.35], "share": 0.25 },
-  "white-asphodel": { "model": "alpine-flowers", "latin": "Asphodelus albus", "on": ["grass"], "height": [0.5, 1.0], "share": 0.04, "clumped": true }
+  "white-asphodel": { "model": "alpine-flowers", "latin": "Asphodelus albus", "on": ["grass"], "height": [0.5, 1.0], "share": 0.005, "clumped": true }
  },
  "herds": {
   "sheep": { "groups": 3, "size": [30, 150], "on": ["pasture", "grassland", "arable", "rough-grass", "wet-grassland", "heath"] },

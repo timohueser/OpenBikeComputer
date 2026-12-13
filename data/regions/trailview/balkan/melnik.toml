@@ -1,0 +1,6 @@
+name = "TrailView balkan: Melnik"
+kind = "box"
+# west, south, east, north
+box = [23.08, 41.30, 23.72, 41.74]
+countries = ["BG", "GR"]
+time_zone = "Europe/Sofia"

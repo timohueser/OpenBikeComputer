@@ -1,6 +1,5 @@
 <script lang="ts">
     import { onMount, untrack } from 'svelte';
-    import { cubicOut } from 'svelte/easing';
     import type { TransitionConfig } from 'svelte/transition';
     import type { GeoJSONSource, Map as MapLibre } from 'maplibre-gl';
     import type { FeatureCollection, Point } from 'geojson';
@@ -8,7 +7,7 @@
     import { placeId, placeTile, placeTileKeys } from '../../lib/planner/place-index';
     import { placeCategories, poiKinds, type PlaceCategory } from '../../lib/planner/poi-kinds';
     import type { Coordinate } from '../../lib/planner/map-types';
-    import { still as reducedMotion } from '../../lib/ui/search-bar/motion';
+    import { speed, still as reducedMotion, travel } from '../../lib/ui/motion';
     import PlaceDisc from './PlaceDisc.svelte';
 
     let { map, ready, theme, url, kinds, highlight, pinned, still, onOpen }: {
@@ -144,13 +143,16 @@
     function slide(_node: Element, mark: Shown): TransitionConfig {
         if (!mark.partner) return {};
         const from = map.project([mark.lon, mark.lat]), to = map.project(mark.partner), [x, y] = reducedMotion() ? [0, 0] : [to.x - from.x, to.y - from.y];
-        return { duration: 200, easing: cubicOut, css: (t, u) => `opacity: ${t}; translate: ${x * u}px ${y * u}px` };
+        return { duration: reducedMotion() ? speed.tint : speed.open, easing: travel, css: (t, u) => `opacity: ${t}; translate: ${x * u}px ${y * u}px` };
     }
 
+    /** The size in pixels of the icon of a quiet kind. */
+    const ICON = 15;
     const lines = (mark: Mark) => Math.ceil(mark.icons.length / PER_LINE);
-    const box = (mark: Mark) => mark.disc ? [DISC, DISC] : [Math.min(mark.icons.length, PER_LINE) * CELL, lines(mark) * LINE];
+    /** What a mark shows: a disc, or the icons of a row with 1 px around them. The cells of a row are larger, for the click. */
+    const box = (mark: Mark) => mark.disc ? [DISC, DISC] : [(Math.min(mark.icons.length, PER_LINE) - 1) * CELL + ICON + 2, (lines(mark) - 1) * LINE + ICON + 2];
 
-    /** A clear box as large as each mark keeps the labels of the map off it; a mark of one place has its name below. */
+    /** A clear box as large as what each mark shows keeps the labels of the map off it; a mark of one place has its name below. */
     function names(): FeatureCollection<Point> {
         return {
             type: 'FeatureCollection', features: shown.map(mark => {
@@ -253,7 +255,7 @@
     $effect(() => { if (ready) untrack(installNames); });
 </script>
 
-<div class="place-marks" class:dark={theme === 'dark'} class:still bind:this={root} role="group" aria-label="Places on the map"
+<div class="place-marks" class:still bind:this={root} role="group" aria-label="Places on the map"
     onfocusin={event => focused = (event.target as HTMLElement).dataset.id ?? ''}>
     {#each shown as mark (mark.key)}
         {#if mark.disc}
@@ -268,7 +270,7 @@
                 {#each mark.icons as { category, places }, index (category)}
                     {@const id = `${mark.key}/${index}`}
                     <button type="button" data-id={id} tabindex={!still && id === stop ? 0 : -1} aria-label={label(places, category)}>
-                        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d={placeCategories[category].icon} /></svg>
+                        <span class="mark"><svg viewBox="0 0 24 24" width={ICON} height={ICON} aria-hidden="true"><path class="halo" d={placeCategories[category].icon} /><path d={placeCategories[category].icon} /></svg></span>
                     </button>
                 {/each}
             </div>
@@ -278,42 +280,40 @@
 
 <style>
     .place-marks {
-        --quiet: #59604d; --paper: #f4f2eb;
-        --ease: cubic-bezier(0.23, 1, 0.32, 1);
         /* `clip`, unlike `hidden`, makes no scroll container: a focus or a script cannot scroll the marks off their places. */
         position: absolute; inset: 0; isolation: isolate; overflow: clip; pointer-events: none;
     }
-    .place-marks.dark { --quiet: #b9bfae; --paper: #181d19; }
     button { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
     .still button { pointer-events: none; }
     button:focus { outline: none; }
     svg { display: block; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
 
-    /* A row: lines of up to four cells, the block and a shorter last line centred on the point. */
+    /* A row: lines of up to four marks, the block and a shorter last line centred on the point. A mark of a quiet kind is
+       its icon alone, over a thin halo of the map's paper; its button, a cell of `CELL` of `place-groups.ts`, takes the
+       click. Under the pointer and with the focus it has the disc of a selected place: faint, and whole with the focus. */
     .row { position: absolute; left: 0; top: 0; display: flex; flex-wrap: wrap; justify-content: center; }
-    .row button { position: relative; display: grid; place-items: center; width: 16px; height: 18px; color: var(--quiet); }
-    .row svg { position: relative; stroke-width: 1.9; transition: transform 120ms var(--ease); }
-    /* The hover disc ends where the icon of the next cell starts, and does not grow with the icon. */
-    .row button::before {
-        content: ''; position: absolute; left: -1px; top: 0; width: 18px; height: 18px; border-radius: 50%;
-        background: var(--panel, #fff); opacity: 0; transition: opacity 120ms var(--ease);
+    .row button { display: grid; place-items: center; width: 28px; height: 28px; }
+    .mark {
+        display: grid; place-items: center; box-sizing: border-box; width: 26px; height: 26px; border: 1px solid transparent; border-radius: 50%;
+        color: var(--ink-soft); transition: var(--tint) var(--arrive); transition-property: transform, color, background-color, border-color;
     }
-    .row button:active svg { transform: scale(0.95); }
-    .row button:focus-visible { color: var(--ink, #1c1b14); }
-    .row button:focus-visible::before { opacity: 1; box-shadow: 0 0 0 2px var(--amber, #f4a81d); }
+    .mark svg { stroke-width: 1.9; }
+    .mark .halo { stroke: var(--parchment); stroke-width: 6; opacity: .85; transition: opacity var(--tint) var(--arrive); }
+    .row button:active .mark { transform: scale(.95); }
+    .row button:focus-visible .mark { border-color: var(--ink); background: var(--key); color: var(--ink); }
+    .row button:focus-visible .halo { opacity: 0; }
+    .row button:focus-visible .mark, .disc:focus-visible :global(.place-disc) { outline: 2px solid var(--ink); outline-offset: 2px; }
 
     /* A disc of the highlighted kind draws over the rows. */
     .disc { position: absolute; left: 0; top: 0; z-index: 1; }
-    .disc:active :global(.place-disc) { transform: scale(0.95); }
-    .disc:focus-visible :global(.place-disc) { box-shadow: 0 0 0 1.5px var(--paper), 0 0 0 3.5px var(--amber, #f4a81d); }
+    .disc:active :global(.place-disc) { transform: scale(.95); }
 
     @media (hover: hover) and (pointer: fine) {
-        .row button:hover { color: var(--ink, #1c1b14); }
-        .row button:hover::before { opacity: 1; }
-        .row button:hover svg { transform: scale(1.15); }
-        .row button:hover:active svg { transform: scale(0.95); }
+        .row button:hover .mark { border-color: color-mix(in srgb, var(--ink) 35%, transparent); background: var(--key); color: var(--ink); transform: scale(1.1); }
+        .row button:hover .halo { opacity: 0; }
+        .row button:hover:active .mark { transform: scale(.95); }
     }
     @media (prefers-reduced-motion: reduce) {
-        .row svg { transform: none !important; }
+        .mark { transform: none !important; }
     }
 </style>

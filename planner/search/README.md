@@ -61,9 +61,9 @@ cache, pass `OBC_SEARCH_DATA` and `OBC_SEARCH_REGIONS=baden-wuerttemberg` to the
 | `OBC_SEARCH_REGIONS` | `baden-wuerttemberg` |
 | `OBC_SEARCH_ORIGINS` | Loopback origins only when unset |
 
-One process serves the one region that `OBC_SEARCH_REGIONS` names. `node server.mjs --formats`
-prints the formats that it reads, such as `{"planner/search":7,"planner/index":5}`, and opens no
-data.
+One process serves the one region that `OBC_SEARCH_REGIONS` names, from its two whole databases
+`pois/REGION.sqlite` and `addresses/REGION.sqlite` in `OBC_SEARCH_DATA`. `node server.mjs --formats`
+prints the formats that it reads, such as `{"planner/search":7}`, and opens no data.
 
 `POST /api/planner-search/reverse` accepts `[longitude, latitude]` in `coordinate`. It returns
 `label` for the nearest mapped house within 100 metres, or `null`.

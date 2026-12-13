@@ -6,23 +6,23 @@ Caddy sends `/planner-api/*` of `releases.openbikecomputer.com` to it. The follo
 client a fair share of each service by the last address of `X-Forwarded-For`, which Caddy writes
 ([spec](../../specs/obc-data-serve.md#serve)). Behind another proxy, such as Cloudflare, that
 address is the proxy's, and every client behind it is one client. Data never comes from this
-folder: `obc data update prod` publishes it.
+folder: `obc data publish prod` publishes it.
 
 ## Setup
 
-`obc data deploy`, and Services on the prod screen of `obc data ui`, check the one-time setup over
+`obc data deploy` checks the one-time setup over
 SSH and print each missing step with its command: the user `obc-data`, `/opt/obc-data`, Rust,
 uv and the uv Python of [`.python-version`](../../.python-version) of that user, `build-essential`,
 Node of [`data/planner-runtime.toml`](../../data/planner-runtime.toml), the unit, and after the
 first deploy the Caddy route. The site block imports `/etc/caddy/planner/*.caddy`.
 
-The machine of the page logs in as root with an SSH key, without a prompt. The screen shows the
-line of its public key to add on the VPS, and the fingerprint of the host key to compare with the
-console of the hosting provider before it trusts the key.
+The machine that deploys logs in as root with an SSH key, without a prompt. `obc data deploy` shows
+the line of its public key to add on the VPS, and the fingerprint of the host key to compare with
+the console of the hosting provider before `obc data deploy trust --expect FINGERPRINT` trusts it.
 
 ## Deploy
 
-Deploy from the prod screen of `obc data ui`, Services, or with the same commands in a terminal:
+Deploy in a terminal:
 
 ```sh
 obc data deploy                                  # the commit that runs, and what a deploy lacks
@@ -30,8 +30,8 @@ obc data deploy services --dry-run               # the commit of this checkout, 
 obc data deploy services --expect COMMIT         # deploy it in a run
 ```
 
-`OBC_VPS_SSH` is an SSH host that logs in as root. The screen sets it, or
-`obc data deploy credential services` from standard input. The deploy runs:
+`OBC_VPS_SSH` is an SSH host that logs in as root; `obc data deploy credential services` sets it
+from standard input. The deploy runs:
 
 ```sh
 tools/vps/deploy-services.sh --dry-run HOST   # print the commands, run none
@@ -49,9 +49,10 @@ tools/vps/deploy-services.sh HOST [COMMIT]     # COMMIT defaults to HEAD
   obc-data-serve` shows its message. Install the sysctl file and run `sysctl --system`: the
   follower starts the service again at its next retry, with no download.
 - `/opt/obc-data/previous` keeps the build before. To go back, deploy that commit again.
-- A planner release in a format that the services do not read does not start. Deploy services
-  that read it before `obc data update prod` publishes it: the update waits up to 24 h for the
-  follower, and then leaves prod as it was.
+- A release in a format that the services do not read does not start. Deploy services that read
+  it before `obc data publish prod` publishes it: the publish refuses a follower that answers
+  another release manifest format, and waits up to 24 h for a follower that cannot read a layer,
+  then leaves prod as it was.
 - The follower keeps the objects of the releases that prod names, and nothing else, in
   `/var/lib/obc-data/store/follower/prod/`.
 - The follower keeps the installed files in `/var/lib/obc-data/store/serve/prod/`. A restart
@@ -75,6 +76,60 @@ tools/vps/deploy-services.sh HOST [COMMIT]     # COMMIT defaults to HEAD
   package, this can take hours.
 - `/planner-api/version` gives the commit of the build, the layer formats that its services read
   and the format of the release manifest that it reads.
+
+## The shield
+
+While a flood overloads the server, Cloudflare can stand in front of
+`releases.openbikecomputer.com`. It takes floods larger than the line of the server, and the rate
+rule of the zone caps each address. It does not stop many addresses that each send a few heavy requests; the fair turns of
+the follower are the defence against those. The shield is off otherwise: the privacy notice
+(section 7.1) promises that search text and routes reach only this server, except during an
+attack.
+
+Turn it on in this order:
+
+1. Caddy takes the client address from Cloudflare; `caddy version` must say 2.7 or later. Add the
+   `servers` lines to the one global options block at the top of `/etc/caddy/Caddyfile`, with the
+   IPv4 and IPv6 ranges of <https://www.cloudflare.com/ips/>:
+
+   ```caddyfile
+   {
+   	servers {
+   		trusted_proxies static 173.245.48.0/20 103.21.244.0/22 … 2400:cb00::/32 …
+   		client_ip_headers CF-Connecting-IP
+   	}
+   }
+   ```
+
+   In `/etc/caddy/planner/obc-data-serve.caddy`, and in every other `reverse_proxy` of
+   `releases.` to the follower, pass the client address on:
+
+   ```caddyfile
+   reverse_proxy 127.0.0.1:8710 {
+   	header_up X-Forwarded-For {client_ip}
+   }
+   ```
+
+   Then `systemctl reload caddy`. Without these lines, the follower sees each Cloudflare location
+   as one client, and its riders share one turn. The setup of the VPS writes
+   `obc-data-serve.caddy` again: repeat this step after it while the shield is on.
+2. On the free plan, the rate rule counts `releases.` once it is proxied. With a host list (Pro),
+   add `"releases.openbikecomputer.com"` to it ([tiles](../../planner/tiles/README.md#rate-limit-rule)).
+3. Set SSL/TLS of the zone to Full (strict) first: with Flexible, the redirect of Caddy to HTTPS
+   loops. Then set every A and AAAA record of `releases` to Proxied. Leave Under Attack mode and
+   Bot Fight Mode off: the web app and the phone cannot answer a challenge.
+4. After the TTL of the records, allow TCP ports 80 and 443 of the VPS only from Cloudflare's IPv4
+   and IPv6 ranges, and close UDP port 443 (HTTP/3), in the firewall of the VPS or of the hosting
+   provider. Reject the rest rather than drop it, so open connections end at once. Otherwise the
+   flood goes around the proxy to the address of the server, which DNS showed before. A request
+   through another Cloudflare account still passes the firewall. Authenticated Origin Pulls closes
+   that path only with a certificate of our own: Cloudflare's default one is the same for every
+   account.
+
+Turn it off when the rate rule has blocked no request to `releases.` for a day, in the reverse
+order: open the firewall, set the records to DNS only, and after their TTL take `releases.` out
+of the rule if you added it, and the lines out of Caddy. Caddy renews its certificate when a third
+of its lifetime is left, so a shield of some days does not touch it.
 
 ## Reference
 

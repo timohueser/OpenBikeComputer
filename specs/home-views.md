@@ -6,7 +6,7 @@ the manifest of a set of views, and how the page chooses an image.
 
 - Version: manifest `format` `1`. A reader refuses every other `format`.
 - Writers: `home-views.mjs` (`builder/web/tests/browser/trailview/`), from the list
-  `home-views.json` beside it.
+  `builder/web/src/lib/trailview/home-views.json`.
 - Readers: the Home page of the web app.
 - Code authority: `builder/web/tests/browser/trailview/home-views.mjs` (the sizes, the slots and
   their times).
@@ -53,6 +53,8 @@ A UTF-8 JSON object.
 | `name` | Name of the viewpoint, a string with at least one non-whitespace character |
 | `region` | Region of the viewpoint, a string with at least one non-whitespace character |
 | `lat`, `lon` | The eye |
+| `heading` | Optional camera direction in degrees clockwise from north, from 0 inclusive to 360 exclusive |
+| `elevation` | Optional object with `metres` and an HTTPS `source` for the elevation of the named place |
 | `sunrise`, `sunset` | `HH:MM` on `date` |
 | `night` | `true` when the view has a `night` image |
 
@@ -86,3 +88,5 @@ active production release.
 3. The page reads `home-views/manifest.json` and then the image at
    `home-views/<set>/<id>/<slot>.webp`, with no query string. On the first image error, the page
    reloads the manifest and tries the image only if the set changed.
+4. The visitor can switch to another available slot until they leave Home. If the replacement
+   fails to load, the current image stays visible.

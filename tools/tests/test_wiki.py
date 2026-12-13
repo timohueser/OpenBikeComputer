@@ -167,7 +167,7 @@ class Wiki(unittest.TestCase):
 
     def test_a_title_cut_inside_a_character_does_not_stop_the_import(self):
         data = sql("langlinks", "ll_from ll_lang ll_title", b"(1,'bn','\xe0\xa6\xb8\xe0'),\n(1,'de','Burg')")
-        self.assertEqual(list(dumps.rows(BytesIO(data), "langlinks", ("ll_lang", "ll_title"))),
+        self.assertEqual([row for _, row in dumps.rows(BytesIO(data), "langlinks", ("ll_lang", "ll_title"))],
                          [["bn", "\u09b8\ufffd"], ["de", "Burg"]])
 
     def test_a_redirect_to_an_item_missing_from_the_dump_is_missing(self):
@@ -229,7 +229,30 @@ class Wiki(unittest.TestCase):
         self.assertIn("revision", reasons["en:Castle"])
         self.assertEqual(reasons["wikipedia:en:Old_Castle"], reasons["en:Old Castle"])
 
-    def test_an_interrupted_import_starts_again_and_a_changed_input_never_resumes(self):
+    def test_a_stopped_import_goes_on_after_the_bytes_of_its_last_batch(self):
+        self.subjects(dict(osm="n1", wikidata="Q1"))
+        path = self.dump()
+        claimed, seen = catalog.claimed, []
+
+        def stopping(raw, prop, at=None):
+            seen.extend([raw["id"]] if raw["id"] not in seen else [])
+            if len(seen) == at:
+                raise RuntimeError("stopped")
+            return claimed(raw, prop)
+
+        # Pass 1 decodes Q1, Q4 and Q2 of the dump, and commits after each two lines.
+        with patch.object(catalog, "BATCH", 2), patch.object(catalog, "claimed", lambda *args: stopping(*args, at=3)):
+            with self.assertRaisesRegex(RuntimeError, "stopped"):
+                catalog.wikidata(self.db, self.work, path, dumps.sha(path))
+        self.assertEqual(seen, ["Q1", "Q4", "Q2"])
+        seen.clear()
+        with patch.object(catalog, "claimed", stopping):
+            catalog.wikidata(self.db, self.work, path, dumps.sha(path))
+        self.assertEqual(seen, ["Q2"], "the resume reads the dump after the last batch")
+        # Q5 is a locale through the edge of Q4 of the first run, Q3 a class through that of Q2.
+        self.assertEqual([catalog.fact(self.db, "entity", qid)["status"] for qid in ("Q5", "Q3")], ["present", "present"])
+
+    def test_an_import_stopped_before_its_first_batch_starts_again_and_a_changed_input_never_resumes(self):
         self.subjects(dict(osm="n1", wikidata="Q1"))
         self.wikidata()
         catalog.want(self.db, self.work, ["Q1"])

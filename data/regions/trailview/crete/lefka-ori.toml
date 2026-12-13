@@ -1,0 +1,6 @@
+name = "TrailView crete: Lefka Ori"
+kind = "box"
+# west, south, east, north
+box = [23.55, 35.05, 24.45, 35.65]
+countries = ["GR"]
+time_zone = "Europe/Athens"

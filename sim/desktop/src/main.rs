@@ -1888,7 +1888,7 @@ fn main() {
             obc_render::MAX_FRAME_RINGS,
         );
         if let Some(seed) = args.safe_mode {
-            seed.screen().draw(&mut fb, args.width as i32, args.height as i32, device_rgb888);
+            seed.screen().draw(&mut fb, args.width as i32, args.height as i32, device_rgb888, 0);
         }
         if let Err(e) = write_png(&fb, args.scale, path) {
             eprintln!("{e}");

@@ -9,6 +9,8 @@ export class Gpu {
     /** A scope inherits this map, so the pipelines compiled on the device are shared by every engine on it. */
     private readonly made = new Map<(gpu: Gpu) => unknown, unknown>();
     private readonly loss = new AbortController();
+    /** The Gpu that `request()` made: a scope inherits it. */
+    private readonly root: Gpu = this;
 
     private constructor(private readonly gpuAdapter: GPUAdapter, readonly device: GPUDevice, readonly format: GPUTextureFormat) {
         void device.lost.then(info => this.loss.abort(info));
@@ -38,10 +40,11 @@ export class Gpu {
 
     /**
      * What `make` makes from the device alone, made once per device: the layouts and the pipelines,
-     * which `TrailView.prepare()` can compile before an engine takes them.
+     * which `TrailView.prepare()` can compile before an engine takes them. `make` gets the device's own Gpu:
+     * a buffer or texture that it makes lives as long as the device, past the engine that asked first.
      */
     once<T>(make: (gpu: Gpu) => T): T {
-        if (!this.made.has(make)) this.made.set(make, make(this));
+        if (!this.made.has(make)) this.made.set(make, make(this.root));
         return this.made.get(make) as T;
     }
 

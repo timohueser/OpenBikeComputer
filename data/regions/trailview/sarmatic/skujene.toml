@@ -1,0 +1,6 @@
+name = "TrailView sarmatic: Skujene"
+kind = "box"
+# west, south, east, north
+box = [25.1, 56.85, 25.85, 57.3]
+countries = ["LV"]
+time_zone = "Europe/Riga"

@@ -65,6 +65,7 @@ pub mod fetch;
 pub mod geotiff;
 #[cfg(all(feature = "geotiff", feature = "fetch"))]
 pub mod planner;
+pub mod published;
 #[cfg(feature = "geotiff")]
 pub mod reference;
 #[cfg(all(feature = "geotiff", feature = "fetch"))]
@@ -73,8 +74,8 @@ pub mod shape;
 pub mod step;
 pub mod surface;
 /// The planner map terrain writer. Its own feature, because only it needs a WebP encoder and SQLite.
-#[cfg(feature = "terrarium")]
-pub mod terrarium;
+#[cfg(feature = "terrain-rgb")]
+pub mod terrain_rgb;
 
 /// A geographic box in integer microdegrees — the unit every OBC coordinate is in, so the box that
 /// selects cells is exact rather than a float that nearly lands on a cell boundary.

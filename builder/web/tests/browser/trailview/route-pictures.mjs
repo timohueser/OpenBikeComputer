@@ -39,7 +39,7 @@ const WIDTH = 960, HEIGHT = 640;
 const ROW = 2, ROW_QUALITY = 0.8;
 if (WIDTH % ROW || HEIGHT % ROW) throw new Error(`The size ${WIDTH} × ${HEIGHT} of a cover is not a multiple of ${ROW}.`);
 /** The version of the camera rule, and the light `MMDD-HHMM` with which `coverView` chooses the camera of a cover for each month of it: a change of one gives each line a new key. */
-const CAMERA = 1, CAMERA_LIGHT = '0715-1000';
+const CAMERA = 2, CAMERA_LIGHT = '0715-1000';
 export const LOOK = `${CAMERA}|${CAMERA_LIGHT}|${WIDTH}|${HEIGHT}`;
 /** The one month of the set, and the light of its images. */
 const MONTH = '07', LIGHT = '0715-1000';
@@ -219,7 +219,7 @@ const shoot = (page, job) => page.evaluate(async ({ line, camera, cameraLight, l
             return { failure: 'tiles-failed', message: `the camera failed: ${error.message}` };
         }
         if (!view) return { none: true };
-        const { image, points, credits } = await still({ view: { ...view, ...light }, width, height, line }, { timeoutMs });
+        const { image, points, credits } = await still({ view: { ...view, ...light }, width, height, line, sideLight: true }, { timeoutMs });
         if (image.type !== 'image/webp') return { failure: 'type', message: `the browser encoded ${image.type}, not WebP` };
         const url = await new Promise(resolve => {
             const reader = new FileReader();

@@ -1,11 +1,11 @@
-<!-- The home view behind the hero, and the box that names it. With no live set, nothing: the hero keeps its plain ground.
-     The data credits of the view and of the pictures of the cards are in the box, else in a fold-out alone. -->
 <script lang="ts">
-    import CreditText from '../../components/planner/CreditText.svelte';
     import { onMount } from 'svelte';
-    import { router } from '../../lib/router.svelte';
-    import { ROUTES } from '../../lib/routes';
-    import { imageUrl, loadManifest, viewAt, type Manifest } from './views';
+    import { fade } from 'svelte/transition';
+    import CreditText from '../../components/planner/CreditText.svelte';
+    import Icon from '../../lib/ui/Icon.svelte';
+    import { speed, still } from '../../lib/ui/motion';
+    import Caption from './Caption.svelte';
+    import { imageUrl, loadManifest, viewAt, type Manifest, type Slot } from './views';
 
     let { now, cards = [], shown = $bindable(false) }: {
         now: Date;
@@ -20,138 +20,179 @@
     const chosen = $derived(manifest && !broken ? viewAt(manifest, now) : undefined);
     const credits = $derived([...new Set([...chosen ? manifest!.credits : [], ...cards])]);
 
+    // Key by request. A rider can select the same slot again while its image is still fading out.
+    type Picture = { slot: Slot };
+    let active = $derived(chosen && { slot: chosen.slot });
+    let pending = $state.raw<Picture>(), problem = $state(false);
+    let sceneHeight = $state(0), captionHeight = $state(0);
+
+    function leave(image: HTMLImageElement) {
+        return fade(image, { duration: still() || !image.naturalWidth ? 0 : speed.draw });
+    }
+
+    function choose(slot: Slot) {
+        problem = false;
+        pending = slot === active?.slot ? undefined : { slot };
+    }
+
+    // Keep the current picture until its replacement is ready to paint, even without the fade.
+    async function loaded(picture: Picture, image: HTMLImageElement) {
+        if (picture !== pending) return;
+        try {
+            await image.decode();
+        } catch {
+            await failed(picture);
+            return;
+        }
+        if (picture !== pending) return;
+        active = picture;
+        pending = undefined;
+    }
+
     $effect(() => { shown = !!chosen; });
     onMount(() => { void loadManifest().then(next => { manifest = next; }); });
 
-    /** An image that fails means that its set is no longer live: a new set shows, the same set or none gives the plain ground. */
-    async function failed() {
+    async function failed(picture: Picture) {
+        if (picture === pending) {
+            problem = true;
+            pending = undefined;
+            return;
+        }
+        if (picture !== active) return;
+        // The initial image may belong to a set that is no longer live.
+        pending = undefined;
         const before = manifest?.set;
         if (retried) return void (broken = true);
         retried = true;
         const next = await loadManifest(true);
+        if (picture !== active) return;
         if (next && next.set !== before) manifest = next;
         else broken = true;
     }
 </script>
 
 {#snippet dataCredits()}
-    <details class="credits">
-        <summary>Data credits</summary>
-        <p><CreditText text={credits.join(' · ')} /></p>
-    </details>
+    {#if credits.length || chosen?.view.elevation}
+        <details class="credits">
+            <summary>Data credits <Icon name="down" size={14} /></summary>
+            <div class="sources">
+                {#if chosen?.view.elevation}
+                    <a href={chosen.view.elevation.source} target="_blank" rel="noreferrer">Elevation source</a>
+                {/if}
+                <p><CreditText text={credits.join(' · ')} /></p>
+            </div>
+        </details>
+    {/if}
 {/snippet}
 
-{#if chosen}
-    <img class="backdrop" src={imageUrl(manifest!, chosen.view, chosen.slot)} alt="" decoding="async" onerror={failed} />
+{#if chosen && active}
+    <div class="scene" bind:clientHeight={sceneHeight}>
+        {#each pending ? [active, pending] : [active] as picture (picture)}
+            <img class="backdrop" class:loading={picture !== active} src={imageUrl(manifest!, chosen.view, picture.slot)} alt="" decoding="async"
+                onload={event => loaded(picture, event.currentTarget as HTMLImageElement)} onerror={() => failed(picture)} out:leave />
+        {/each}
+    </div>
     <div class="shade"></div>
-    <aside class="box" aria-label="You look at">
-        <h2>{chosen.view.name}</h2>
-        <p class="region">{chosen.view.region}</p>
-        <button type="button" class="plan" onclick={() => router.go(`${ROUTES.planner}/new`, { place: { lon: chosen.view.lon, lat: chosen.view.lat } })}>
-            Plan a route here
-        </button>
-        {#if credits.length}{@render dataCredits()}{/if}
+    <aside class="box" aria-label="You look at" bind:clientHeight={captionHeight} style:--space="{sceneHeight - captionHeight}px">
+        <Caption view={chosen.view} active={active.slot} pending={!!pending} {problem} {choose}>{@render dataCredits()}</Caption>
     </aside>
-{:else}
-    {#if credits.length}<div class="box alone">{@render dataCredits()}</div>{/if}
+{:else if credits.length}
+    <div class="box alone obc-frame">{@render dataCredits()}</div>
 {/if}
 
 <style>
-    .backdrop {
+    .scene, .backdrop, .shade, .box {
         position: absolute;
+    }
+    .scene, .shade {
         inset: 0;
+    }
+    .scene {
+        isolation: isolate;
+    }
+    .backdrop {
         width: 100%;
         height: 100%;
         object-fit: cover;
     }
+    .loading {
+        visibility: hidden;
+    }
+    /* The outgoing image fades over its replacement. */
+    .backdrop:global([inert]) {
+        z-index: 1;
+    }
+    .shade {
+        --scrim: rgb(22 21 15 / 0.66);
+        --caption: linear-gradient(0deg, var(--scrim) 165px, transparent 290px);
+        background: linear-gradient(90deg, var(--scrim) min(500px, 48%), transparent 75%), var(--caption);
+    }
     .box {
-        position: absolute;
         z-index: 1;
         right: 40px;
-        bottom: 32px;
-        display: grid;
-        grid-template-columns: auto 1fr;
-        min-width: 260px;
-        max-width: 340px;
-        padding: 12px 16px;
-        border: 1px solid var(--line);
-        border-radius: 10px;
-        background: var(--panel);
-        color: var(--ink);
-        box-shadow: 0 2px 10px rgb(28 27 20 / 0.16);
-        text-shadow: none;
+        bottom: var(--caption-bottom);
+        max-width: var(--box-width);
     }
-    p {
-        margin: 0;
+    .box:has(details[open]) {
+        z-index: 3;
     }
-    h2, .region {
-        grid-column: 1 / -1;
-    }
-    .region {
-        color: var(--ink-soft);
+    .credits {
+        border-top: 1px solid var(--line);
+        margin-top: 12px;
         font-size: 13px;
     }
-    h2 {
-        margin: 0 0 1px;
-        font: 700 16px/1.3 var(--sans);
+    summary {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px;
+        min-height: 36px;
+        font-size: 14px;
+        font-weight: 600;
+        list-style: none;
+        cursor: pointer;
     }
-    /* A soft shade under the text, so that light text is readable on a bright view. */
-    .shade {
-        position: absolute;
-        inset: 0;
-        background: linear-gradient(100deg, rgb(0 0 0 / 0.5), rgb(0 0 0 / 0.24) 36%, transparent 62%);
+    summary::-webkit-details-marker {
+        display: none;
+    }
+    .credits[open] summary :global(svg) {
+        transform: rotate(180deg);
+    }
+    .sources {
+        overflow-wrap: anywhere;
+    }
+    p {
+        margin: 6px 0;
+    }
+    a {
+        color: var(--link);
     }
     .alone {
-        display: block;
-        min-width: 0;
         padding: 4px 10px;
     }
     .alone .credits {
         margin: 0;
-    }
-    /* The one link of the box and the fold-out of the credits share a line; the open credits take the width under it. */
-    .plan, .credits {
-        grid-row: 3;
-        margin-top: 10px;
-        line-height: 20px;
-    }
-    .plan {
-        z-index: 1;
-        grid-column: 1;
-        align-self: start;
-        padding: 0;
         border: 0;
-        background: none;
-        color: var(--ink);
-        text-decoration: underline;
-        text-underline-offset: 3px;
-        white-space: nowrap;
     }
-    .credits {
-        grid-column: 1 / -1;
-        color: var(--ink-soft);
-        font-size: 12px;
-    }
-    .credits summary {
-        text-align: right;
-        cursor: pointer;
-    }
-    .alone summary {
-        text-align: left;
-    }
-    .credits p {
+    .alone .sources {
+        position: absolute;
+        bottom: calc(100% + 6px);
+        right: 0;
+        width: min(var(--box-width), 100vw - 32px);
         max-height: 120px;
-        margin-top: 4px;
+        padding: 10px;
         overflow: auto;
+        border-radius: var(--radius-frame);
+        background: var(--panel);
+        color: var(--ink);
     }
-    /* On a phone the box has the width of the hero, at its bottom, in the place that the hero keeps free. */
     @media (max-width: 760px) {
         .shade {
-            background: linear-gradient(180deg, rgb(0 0 0 / 0.5), rgb(0 0 0 / 0.24) 40%, transparent 65%);
+            --caption: linear-gradient(0deg, var(--scrim) 184px, transparent 310px);
+            background: linear-gradient(180deg, var(--scrim) 50%, transparent 78%), var(--caption);
         }
         .box {
             right: 16px;
-            bottom: 16px;
             left: 16px;
             max-width: none;
         }

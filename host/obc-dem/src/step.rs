@@ -56,13 +56,10 @@ pub fn terrain(request: &Request) -> Result<(), String> {
     let width = obc_elevation::grid::id_width(cell_log2);
     let (mut empty, mut used) = (Vec::new(), BTreeSet::new());
     for (ci, cj) in cells {
-        let (block, lift) = published_cell(&mosaic, ci, cj, posting_log2, cell_log2, reference.as_ref())?;
+        let (cell, lift) = published_cell(&mosaic, ci, cj, posting_log2, cell_log2, reference.as_ref())?;
         used.extend(lift.map.iter().flat_map(|map| map.sources().iter().cloned()));
-        match block {
-            Some(block) => {
-                let path = dir.join(format!("{ci:0width$}/{cj:0width$}.obcd"));
-                write_cell_file(&path, posting_log2, cell_log2, ci, cj, &block)?;
-            }
+        match cell {
+            Some(cell) => write_cell_file(&dir.join(format!("{ci:0width$}/{cj:0width$}.obcd")), &cell.encode())?,
             None => empty.push(format!("{cell_log2}/{ci:0width$}/{cj:0width$}")),
         }
     }
@@ -93,7 +90,7 @@ pub fn terrain(request: &Request) -> Result<(), String> {
 /// `reference/`; another layer, when the request has one, is one OSM PBF, whose coastlines and
 /// summits correct GLO-30. The layer is `terrain.mbtiles`: the bytes that `planner-dem` writes from the same GLO-30 tiles,
 /// archive and OSM. With OSM, the metrics name the Osmium version.
-#[cfg(feature = "terrarium")]
+#[cfg(feature = "terrain-rgb")]
 pub fn planner_terrain(request: &Request) -> Result<(), String> {
     let bounds = bounds(&request.options)?;
     let text = |name: &str| request.options[name].as_str().ok_or(format!("option `{name}` is not a string"));
@@ -110,17 +107,16 @@ pub fn planner_terrain(request: &Request) -> Result<(), String> {
         _ => return Err("the request reads more than one OSM layer".into()),
     };
     if let Some(pbf) = pbf {
-        let work = request.output.with_file_name("shapes");
-        std::fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
+        let work = tempfile::tempdir().map_err(|e| format!("a work folder: {e}"))?;
         let osmium = obc_osm::OsmiumRunner::default();
-        terrain = terrain.shaped(crate::shape::read(&osmium, pbf, bounds, &work)?, text("osm_attribution")?);
+        terrain = terrain.shaped(crate::shape::read(&osmium, pbf, bounds, work.path())?, text("osm_attribution")?);
         let metrics = serde_json::json!({"osmium": osmium.version()?});
         std::fs::write(&request.metrics, metrics.to_string())
             .map_err(|e| format!("{}: {e}", request.metrics.display()))?;
     }
     let text = bounds.map(|value| value.to_string()).join(",");
     let areas = boxes(&request.options, "areas")?;
-    crate::terrarium::write(&mut terrain, bounds, &areas, &text, &request.output.join("terrain.mbtiles"))
+    crate::terrain_rgb::write(&mut terrain, bounds, &areas, &text, &request.output.join("terrain.mbtiles"))
 }
 
 /// The step of the mean archive of the national models that the planner reads.

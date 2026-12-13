@@ -1,5 +1,6 @@
 <script lang="ts">
     import Icon from '../../lib/ui/Icon.svelte';
+    import { drop } from '../../lib/ui/motion';
 
     let { label, value, options, onChange }: {
         label: string;
@@ -55,19 +56,19 @@
 <svelte:window onpointerdown={(event) => { if (!root.contains(event.target as Node)) open = false; }} onblur={() => open = false} />
 
 <div class="selector" class:open bind:this={root}>
-    <button type="button" class="trigger" role="combobox" aria-label={label} aria-expanded={open}
+    <button type="button" class="trigger obc-key obc-small" role="combobox" aria-label={label} aria-expanded={open}
         aria-controls={`${id}-options`} aria-haspopup="listbox" aria-activedescendant={open ? `${id}-${active}` : undefined}
         onclick={() => open ? open = false : show()} onkeydown={keydown} onblur={() => open = false}>
-        <span class="label">{#if options[selected]?.icon}<Icon name={options[selected].icon} size={20} />{/if}{options[selected]?.label ?? value}</span><Icon name="down" size={14} />
+        <span class="label">{#if options[selected]?.icon}<Icon name={options[selected].icon} size={16} />{/if}{options[selected]?.label ?? value}</span><Icon name="down" size={14} />
     </button>
     {#if open}
-        <div class="options" id={`${id}-options`} role="listbox" aria-label={label}>
+        <div class="options obc-float" id={`${id}-options`} role="listbox" aria-label={label} in:drop>
             {#each options as option, index (option.value)}
-                <button type="button" role="option" id={`${id}-${index}`} tabindex="-1" aria-selected={option.value === value}
+                <button type="button" class="obc-item" role="option" id={`${id}-${index}`} tabindex="-1" aria-selected={option.value === value}
                     class:active={index === active} onpointermove={() => active = index}
                     onmousedown={(event) => event.preventDefault()} onclick={() => choose(index)}>
-                    <span class="label">{#if option.icon}<Icon name={option.icon} size={20} />{/if}{option.label}</span>
-                    {#if option.value === value}<Icon name="check" size={15} />{/if}
+                    <span class="label">{#if option.icon}<Icon name={option.icon} size={18} />{/if}{option.label}</span>
+                    {#if option.value === value}<Icon name="check" size={16} />{/if}
                 </button>
             {/each}
         </div>
@@ -75,17 +76,14 @@
 </div>
 
 <style>
-    .label { display: inline-flex; align-items: center; gap: 7px; }
+    .label { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
     .label :global(svg) { flex: none; }
     .selector { position: relative; flex: none; min-width: 0; }
     .selector.open { z-index: 40; }
-    button { font: 600 13px var(--sans); color: var(--ink); cursor: pointer; }
-    .trigger { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; padding: 6px 9px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); }
-    .trigger:hover, .open .trigger { border-color: var(--ink-faint); background: var(--parchment-2); }
-    .trigger > :global(svg) { flex: none; color: var(--ink-soft); }
-    .options { position: absolute; top: calc(100% + 6px); left: 0; min-width: max(100%, 180px); padding: 4px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); box-shadow: var(--planner-shadow); }
-    .options button { display: flex; align-items: center; justify-content: space-between; gap: 20px; width: 100%; min-height: 36px; padding: 8px; border: 0; border-radius: 4px; background: transparent; text-align: left; white-space: nowrap; font-weight: 400; }
-    .options button.active { background: var(--parchment-2); }
-    .options button[aria-selected="true"] { font-weight: 600; }
-    .options :global(svg) { color: var(--forest); }
+    .trigger { justify-content: flex-start; width: 100%; }
+    .trigger > :global(svg) { margin-left: auto; color: var(--ink-faint); }
+    /* As the menu of a key: rows on the panel, the one under the pointer or the keys tinted. */
+    .options { position: absolute; top: calc(100% + 6px); left: 0; min-width: max(100%, 180px); padding: 4px; }
+    .options button { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 0 10px; font: 600 15px var(--sans); white-space: nowrap; }
+    .options button.active { background: var(--tan-1); }
 </style>

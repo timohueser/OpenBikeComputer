@@ -58,8 +58,22 @@ pub(super) fn dist(a: P, b: P, p: [f64; 2]) -> f64 {
     libm::hypot(w[0] - t * e[0], w[1] - t * e[1])
 }
 
-/// The points of face edge e of a plan in the mesh, from its first to its last: it splits into equal pieces no
-/// longer than the `l_max_m` of its two faces. A storey's end on an end line takes them too (`mesh::shell`).
+/// Rounded subdivisions of the two long sides of a sliver can cross near their common tip.
+/// Keep the original straight edge when its first piece has less than two rounding units of room.
+fn thin(a: P, b: P, c: P, n: i64) -> bool {
+    let d = [0, 1].map(|i| i64::from(b[i] - a[i]));
+    let cross = d[0] * i64::from(c[1] - a[1]) - d[1] * i64::from(c[0] - a[0]);
+    cross.abs() < 2 * n * d[0].abs().max(d[1].abs())
+}
+
+#[test]
+fn narrow_wedge_preserves_both_sides_at_the_tip() {
+    let (a, b, c) = ([4032, 0], [0, 7324], [3748, 512]);
+    assert!(thin(a, b, c, 5) && thin(c, b, a, 5));
+    assert!(!thin(a, b, [3700, 512], 5));
+}
+
+/// A storey's end on an end line takes the same pieces as the ground (`mesh::shell`).
 pub fn edge_points(plan: &FacePlan, e: &Edge, origin_y: f64) -> Vec<P> {
     let (a, b) = (plan.vertices[e.a as usize], plan.vertices[e.b as usize]);
     let mid = [(a[0] + b[0]).div_euclid(2), (a[1] + b[1]).div_euclid(2)];
@@ -73,6 +87,16 @@ pub fn edge_points(plan: &FacePlan, e: &Edge, origin_y: f64) -> Vec<P> {
     let len =
         libm::hypot(f64::from(b[0] - a[0]), f64::from(b[1] - a[1])) * metres_per_unit_at(origin_y + f64::from(mid[1]));
     let n = (len / l).ceil().max(1.0) as i64;
+    if n > 1
+        && [e.left, e.right].iter().any(|&f| {
+            let rings = &plan.faces[f as usize].rings;
+            rings.len() == 1
+                && rings[0].len() == 3
+                && rings[0].iter().any(|&v| v != e.a && v != e.b && thin(a, b, plan.vertices[v as usize], n))
+        })
+    {
+        return vec![a, b];
+    }
     let mut out = vec![a];
     for k in 1..=n {
         let p = if k == n { b } else { part(a, b, k, n) };

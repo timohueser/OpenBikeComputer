@@ -26,7 +26,8 @@ struct PlannerServiceTests {
             try await service.route(points: [a, b], activity: .gravel, preference: .lessClimbing, release: release)
         }
     }
-    @Test(arguments: [(422, "no_path", PlannerFailure.noRoad), (503, "busy", .busy),
+    /// A refusal that the retries gave up on is `busy`, also without a code.
+    @Test(arguments: [(422, "no_path", PlannerFailure.noRoad), (503, "busy", .busy), (429, "limited", .busy),
                       (422, "missing_region", .outsideRegion), (422, "limit", .routeTooLong)])
     func reportsFailuresWithoutSubstituteGeometry(_ status: Int, _ code: String, _ failure: PlannerFailure) async throws {
         let service = client(route: code, status: status), release = try await service.release()
@@ -332,7 +333,8 @@ private final class StubHTTP: URLProtocol, @unchecked Sendable {
                 data = try! JSONSerialization.data(withJSONObject: ["routes": [route]])
             }
         }
-        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        let headers = [429, 503].contains(code) ? ["Retry-After": "0"] : nil
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: headers)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data)
         client?.urlProtocolDidFinishLoading(self)
     }

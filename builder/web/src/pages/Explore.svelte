@@ -1,6 +1,4 @@
-<!-- The Explore page: the signed hikes of the map view, on the map, and the selected one in a card that opens it as a plan
-     in the planner. One search bar, a text field and three slots, holds the search. The day routes are a search, with its
-     rows in the list beside the map. With trail files, a second tab lists the long trails there. -->
+<!-- Day routes share a search across collections, list and map. Long trails use the activity and upper hiking grade. -->
 <script lang="ts">
     import { tick, untrack } from 'svelte';
     import { keepInHistory } from '../lib/keep-in-history.svelte';
@@ -22,25 +20,28 @@
     import Icon from '../lib/ui/Icon.svelte';
     import Menu from '../lib/ui/Menu.svelte';
     import type { FieldProps, Place as NamedPlace } from '../lib/ui/search-bar/Field.svelte';
-    import { rise, still } from '../lib/ui/search-bar/motion';
+    import { curve, rise, speed, still } from '../lib/ui/motion';
     import SearchBar, { type Slot } from '../lib/ui/search-bar/SearchBar.svelte';
     import Segmented from '../lib/ui/Segmented.svelte';
+    import CollectionShelf from './explore/CollectionShelf.svelte';
+    import { collections, previews } from './explore/collections';
+    import Tabs from '../lib/ui/Tabs.svelte';
     import type { TrailViewRoute } from '../components/planner/TrailViewWindow.svelte';
-    import SignedCard from './explore/SignedCard.svelte';
+    import SignedCard, { signedFigures } from './explore/SignedCard.svelte';
     import SignedPicture from './explore/SignedPicture.svelte';
-    import TrailCard, { trailParts } from './explore/TrailCard.svelte';
+    import TrailCard, { trailTags } from './explore/TrailCard.svelte';
     import { firstRows, ROWS } from './explore/rows';
     import HikePanel from './explore/HikePanel.svelte';
     import HikeRow from './explore/HikeRow.svelte';
     import Journey from './explore/Journey.svelte';
     import { counts, defaultQuery, DRIVE_KM, driveCap, find, GRADE_TOP, keepQuery, keepSearch, loadBox, openingQuery, queryParams, reachBox, readQuery, storedQuery,
-        storedSearches, suggestions, wishesOf, type Loaded, type Query, type Shape, type Sort } from './explore/search';
+        storedSearches, suggestions, wishesOf, type Loaded, type Query, type Row, type Shape, type Sort } from './explore/search';
     import { apply, changes, EXAMPLES, ignored, often, phraseTable, type Choice } from './explore/phrases';
     import { effectiveQuery, resetSlot, slotSet, slotWords, type SlotId } from './explore/slots';
     import Wishes from './explore/Wishes.svelte';
-    import { addMarkerLayers, MARKER_LAYERS, mapData, markerClick, markerTip, myLocation, startAt } from './explore/search-map';
+    import { addMarkerLayers, MARKER_LAYERS, mapData, mapStart, markerChoice, myLocation, startAt } from './explore/search-map';
     import type { MapOverlay } from './routes/RoutesMap.svelte';
-    import { hikes, LENGTH_TOP_M, SORT_WORDS, suggestionText } from './explore/words';
+    import { hikeFigures, hikeGrade, hikes, LENGTH_TOP_M, SORT_WORDS, suggestionText } from './explore/words';
     import { bikeOf, signedHref } from './explore/signed-page';
     import { farOrder, farTrailId, findPlaces, nearTrails, PROFILE_STEP_M, results, scale, showAt, signedItem, splitDay, trailItem, type FoundPlace, type Item, type SignedItem,
         type TrailItem } from './routes/filter';
@@ -51,7 +52,7 @@
      * signed route gives `show`, the id of the route record to show: the first answer decides its tab and its card. The page
      * of a trail gives the long trails tab and the trail. `query` is the search of the day routes (`queryParams`), and `shape`
      * the shape of its selected row. */
-    interface Kept { query?: string; view?: Box; tab?: Tab; selected?: string; shape?: Shape; trail?: number; stage?: string; show?: number }
+    interface Kept { collection?: string; all?: boolean; query?: string; view?: Box; tab?: Tab; selected?: string; shape?: Shape; trail?: number; stage?: string; show?: number }
     type Place = { lon: number; lat: number; box?: Box };
     type Tab = 'day' | 'long';
     /** The files of a view: the records and the trails of a near view, or the trails of a far view. `trails` is null when
@@ -77,6 +78,8 @@
     /** The place that the map shows: the kept view, a place of the search field, or the reach of the search. */
     let place = $state.raw<Place | undefined>(firstView && placeOf(firstView));
     let query = $state.raw<Query>(first.query), sort = $state<Sort>('match'), shape = $state(kept?.shape);
+    let all = $state(kept?.all ?? false), collection = $state(kept?.collection);
+    const hiking = $derived(query.activity === 'hiking');
     /** The answer of the last load for this view. Both tabs read it, so with no start point a tab change loads nothing. */
     let answer = $state.raw<Answer>(), failed = $state(false);
     /** The selected trail of the long trails tab, and its selected stage. The trail stays through a change between the far
@@ -119,34 +122,41 @@
         return item;
     }
     const split = $derived(answered?.records ? splitDay(answered.records, answered.all, recordOf) : { day: [], long: [] });
-    const dayItems = $derived(split.day.filter(record => kinds.hiking.includes(record.kind)).map(record => signedOf(record)));
+    const dayItems = $derived(split.day.filter(record => kinds[query.activity].includes(record.kind)).map(record => signedOf(record)));
     /** The stages and single routes of the trails of a near view, in the colour of their trail. */
     const stageItems = $derived(split.long.map(record => signedOf(record, String(farTrailId(record, answered!.all, recordOf)))));
     const trailItems = $derived((!answered?.trails ? [] : answered.far ? answered.trails : nearTrails(answered.trails, answered.all, split.long, recordOf))
-        .map(trailOf));
+        .filter(entry => kinds[query.activity].includes(entry.kind)).map(trailOf));
     /** The answer is for another view: until the load of the new view ends, each tab shows its rows in the new view. */
     const stale = $derived(!!answer && (answer.view !== view || answer.from !== from));
     const inViewOf = <T extends Item>(items: T[]) => stale ? results(items, {}, '', view) as T[] : items;
     const dayInView = $derived(inViewOf(dayItems)), longInView = $derived(inViewOf(trailItems));
     // The long trails keep the hardest grade of the search; its other values are for day routes.
-    const longList = $derived(longInView.filter(item => query.grade[1] === GRADE_TOP ||
-        (kinds.hiking.includes(item.entry.kind) && (item.entry.hardest ?? 0) <= query.grade[1])).sort(farOrder));
+    const longList = $derived(longInView.filter(item => !hiking || (item.entry.hardest ?? 0) <= query.grade[1]).sort(farOrder));
     const wide = $derived(far && (!config.trails || trailsTooWide(view!)));
     const dayReady = $derived(!!answered && !dayClosed && !(stale && !dayInView.length));
     /** The loaded day routes with their facts, and the rows of the search in their order. */
     const loaded = $derived<Loaded>({ records: dayInView.map(item => item.record), factsOf: id => catalog.factsOf(id), place: id => catalog.place(id) });
-    const found = $derived(searching && dayReady ? find(dayQuery, loaded, sort) : []);
-    const tally = $derived(searching && dayReady ? counts(dayQuery, loaded, found) : undefined);
+    const matches = $derived(searching && dayReady ? find(dayQuery, loaded, sort) : []);
+    const total = $derived(new Set(matches.map(row => row.record.id)).size);
+    const groups = $derived(collections(matches, placeById, sort));
+    const shelves = $derived(previews(groups, total));
+    const group = $derived(groups.find(one => one.id === collection));
+    const browsing = $derived(searching && !all && !group && shelves.length > 0);
+    const found = $derived(group?.rows ?? matches);
+    const tally = $derived(searching && dayReady ? counts(dayQuery, loaded, matches) : undefined);
     /** The rows that the other values keep, for the bars of the Length and Climb sliders. */
-    const without = (key: 'length' | 'climb') => !dayQuery[key] ? found : searching && dayReady ? find({ ...dayQuery, [key]: undefined }, loaded) : [];
+    const without = (key: 'length' | 'climb') => !dayQuery[key] ? matches : searching && dayReady ? find({ ...dayQuery, [key]: undefined }, loaded) : [];
     const lengths = $derived(without('length').map(row => distanceIn(row.length_m)));
     const climbs = $derived(without('climb').map(row => heightIn(row.ascent_m)));
     /** For an empty list, the changes that help; the length widens by one step of its slider. */
-    const helps = $derived(searching && dayReady && !found.length && loaded.records.length
+    const helps = $derived(searching && dayReady && !group && !found.length && loaded.records.length
         ? suggestions(dayQuery, loaded, Math.round(scale([distanceIn(LENGTH_TOP_M)]).step / distanceIn(1))) : []);
+    const previewsById = $derived(new Map(browsing ? shelves.flatMap(one => one.cards).map(row => [String(row.record.id), row]) : []));
     /** The row of the selected route: in the selected shape, else in its first shape. */
     const opened = $derived(selected === undefined ? undefined
-        : found.find(row => String(row.record.id) === selected && row.shape === shape) ?? found.find(row => String(row.record.id) === selected));
+        : (previewsById.get(selected)?.shape === shape ? previewsById.get(selected) : undefined)
+        ?? found.find(row => String(row.record.id) === selected && row.shape === shape) ?? found.find(row => String(row.record.id) === selected));
     /** The routes of the rows, each once, in the order of the rows. */
     const foundItems = $derived([...new Set(found.map(row => row.record))].map(record => signedOf(record)));
     const dayShown = $derived(foundItems);
@@ -154,7 +164,7 @@
     const dayRows = $derived(searching && dayReady ? found : undefined);
     const longRows = $derived(answered && !wide && !(stale && !longInView.length) ? longList : undefined);
     const open = $derived(tab === 'day'
-        ? { rows: dayRows, inView: dayInView as Item[], closed: dayClosed, zoom: 'Zoom in to search.', loading: 'Loading the hikes…', none: 'No hike in this map view.' }
+        ? { rows: dayRows, inView: dayInView as Item[], closed: dayClosed, zoom: 'Zoom in to search.', loading: 'Loading routes…', none: hiking ? 'No hike in this map view.' : 'No ride in this map view.' }
         : { rows: longRows, inView: longInView as Item[], closed: wide, zoom: 'Zoom in to see the long trails.', loading: 'Loading the routes…', none: 'No long trail in this map view.' });
     const shown = $derived<(SignedItem | TrailItem)[]>(tab === 'day' ? dayShown : longList);
     const chosen = $derived(dayShown.find(item => item.id === selected));
@@ -191,10 +201,11 @@
         if (credits) coverCredits = credits;
         covers += credits ? 1 : -1;
     }
-    const counted = (rows: unknown[] | undefined) => rows ? ` ${rows.length.toLocaleString('en')}` : '';
     /** No row to show yet: the first load, or a new view with no row of the last answer in it. */
     const waiting = $derived(!failed && !open.closed && !open.rows);
     const listed = $derived(!failed && !open.closed && !!open.rows && open.inView.length > 0);
+    /** The files of this view or search load: the busy bar runs, and the rows of the last answer stay, dimmed. */
+    const busy = $derived(!failed && !open.closed && (waiting || stale));
     // The tabs show the counts of the long trails; the day routes show theirs over the list, with "Sort by".
     const status = $derived(failed ? 'The routes could not load.' : open.closed ? open.zoom : waiting || stale ? open.loading : !open.inView.length ? open.none : '');
     const nice = $derived(wishesOf(dayQuery, 'nice'));
@@ -263,7 +274,11 @@
     let rows = $state<HTMLElement>(), rowLimit = $state(ROWS);
     const dayDrawn = $derived(found.slice(0, rowLimit)), longDrawn = $derived(longList.slice(0, rowLimit));
     /** The index of the row of the selected route or trail of the open tab, or -1. */
-    const chosenAt = $derived(tab === 'day' ? opened ? found.indexOf(opened) : -1 : longList.findIndex(item => item.id === currentId));
+    const chosenAt = $derived.by(() => {
+        if (!searching) return longList.findIndex(item => item.id === currentId);
+        if (!opened) return -1;
+        return browsing ? 0 : found.indexOf(opened);
+    });
     function drawMore() {
         if (rows && rowLimit < (tab === 'day' ? found : longList).length && rows.scrollTop + rows.clientHeight > rows.scrollHeight - 600) rowLimit += ROWS;
     }
@@ -274,7 +289,7 @@
     }
     // A new tab, a new search or order of the day routes, or a new grade of the long trails starts the list again.
     $effect.pre(() => {
-        void [tab, query.grade, searching && query, sort];
+        void [tab, query.activity, query.grade, searching && query, sort, all, collection];
         untrack(restart);
     });
     // So does a new answer, unless it holds the selected row: a selection that moves the map keeps the list where it is.
@@ -285,7 +300,7 @@
     // A new search or order, and a list that comes, show as a short fade of the list.
     $effect(() => {
         void [searching && query, sort];
-        if (!still()) rows?.animate({ opacity: [0.55, 1] }, { duration: 180, easing: 'ease-out' });
+        if (rows && !still()) rows.animate({ opacity: [0.55, 1] }, { duration: speed.open, easing: curve(rows, '--arrive') });
     });
     // The selected route has its row and shows it: after a selection on the map or in TrailView, and in a new list,
     // which can move the route. Only the list scrolls, not the page.
@@ -312,7 +327,7 @@
     /** Selects in the open tab. In the long trails tab, a trail row or line opens its card, and a stage line opens the card of
      * its trail, or its own card when its trail is the selected one. */
     function select(id: string | undefined) {
-        if (tab === 'day') return void ([selected, shape] = [id, undefined]);
+        if (tab === 'day') return void ([selected, shape] = [id, id === undefined ? undefined : previewsById.get(id)?.shape]);
         const item = id === undefined ? undefined : trailItems.find(item => item.id === id) ?? stageItems.find(item => item.id === id);
         opener = item?.kind === 'signed' ? item.record.id : undefined;
         if (item?.kind === 'trail') return void openTrail(item.entry.id, item.entry);
@@ -363,8 +378,8 @@
     const words = $derived(slotWords(shownQuery, placeById, day));
     const offText = $derived(tab === 'long' ? 'Not for long trails' : !config.facts ? 'No data for this map' : undefined);
     const slots = $derived<Slot[]>([
-        { id: 'from', icon: 'locate', label: 'From', words: words.from, unset: 'Anywhere on the map', set: slotSet(shownQuery, 'from', day), off: offText },
-        { id: 'hike', icon: searching ? 'hiking' : 'route', label: searching ? 'Hike' : 'Trail', words: words.hike, unset: tab === 'long' ? 'All activities' : 'Any length and shape', set: slotSet(shownQuery, 'hike', day) },
+        { id: 'from', icon: 'locate', label: 'Getting there', words: words.from, unset: 'Anywhere on the map', set: slotSet(shownQuery, 'from', day), off: offText },
+        { id: 'hike', icon: 'route', label: searching ? 'Route' : 'Trail', words: words.hike, unset: tab === 'long' ? hiking ? 'Any grade' : 'All grades' : 'Any length and shape', off: !searching && !hiking ? 'Hiking grades only' : undefined, set: slotSet(shownQuery, 'hike', day) },
         { id: 'way', icon: 'mountain', label: 'On the way', words: words.way, unset: 'Anything', set: slotSet(shownQuery, 'way', day), off: offText },
     ]);
     /** The open panel of the bar, and the query before the cross for its "Undo". */
@@ -392,10 +407,14 @@
      * for places, which move the map. */
     let searches = $state(storedSearches());
     /** The words of a choice that the open tab does not search stay in the field, with the text of what is off. */
-    const off = $derived(offText ? ignored(shownOf, offText, day) : () => undefined);
+    const off = $derived(offText || !hiking ? ignored(next => shownOf({ ...next, activity: query.activity }), offText ?? 'Hiking grades only', day) : () => undefined);
     const phrases = $derived(phraseTable(loaded, off));
     /** The words of the slots of a query; a search with none is no last search. */
-    const summary = (kept: Query) => Object.values(slotWords(kept, placeById, day)).flat().join(' · ');
+    const summary = (kept: Query) => {
+        const words = Object.values(slotWords(shownOf(kept), placeById, day)).flat();
+        if (words.length && kept.activity !== 'hiking') words.unshift(kept.activity === 'mtb' ? 'MTB' : 'Cycling');
+        return words.join(' · ');
+    };
     /** The places of the server for a name, the ones in the map view first: a new view is a new search. */
     const named = $derived.by(() => {
         const box = view ?? [-180, -85, 180, 85];
@@ -403,7 +422,7 @@
             .then(found => found.map(one => ({ ...one, about: [one.kind.replaceAll('_', ' '), one.region].filter(Boolean).join(' · ') })));
     });
     const field = $derived<FieldProps<Choice, FoundPlace & NamedPlace>>({
-        table: phrases, label: 'Say what you want', placeholder: 'Say what you want, such as “loop with a hut”', examples: searches.length ? [] : EXAMPLES,
+        table: phrases, label: 'Say what you want', placeholder: 'Try “loop with a hut”', examples: searches.length ? [] : EXAMPLES.filter(text => hiking || !text.includes('T3')),
         // The search that the slots show is no last search.
         recent: searches.flatMap(text => {
             const kept = readQuery(text, day).query, words = summary(kept);
@@ -426,17 +445,39 @@
         else setQuery({ start: at, pin: undefined });
     }
 
+    function moveStart(at?: [number, number]) {
+        selected = openSlot = undefined;
+        picking = !at;
+        if (at) setQuery({ start: startAt(at), pin: undefined });
+    }
+    const origin = $derived(mapStart(dayQuery, placeById));
     const pick = $derived(searching && picking
-        ? { text: 'Click the map where you start. Esc cancels.', onpick: (at: [number, number]) => { picking = false; setQuery({ start: startAt(at), pin: undefined }); } }
+        ? { text: origin ? 'Choose a new start' : 'Choose your start', cancel: () => picking = false, onpick: moveStart }
         : undefined);
-    /** The markers of the search: the row under the pointer, else the open row, shows its places. A new query or new loaded
-     * routes give a new value, so the map asks for new tips. */
+    const canSetStart = $derived(facts && !origin);
+    const canOpenTrailView = $derived(hasTrailView(config) && searching && dayShown.length > 0 && !dayClosed);
+    /** The markers of the search: the row under the pointer, else the open row, shows its places. */
     const overlay = $derived.by<MapOverlay | undefined>(() => {
         if (!searching) return undefined;
-        const [now, files, rows, open] = [dayQuery, loaded, found, opened];
+        const [now, place, rows, open] = [dayQuery, placeById, found, opened];
+        const cards = previewsById;
+        const rowOf = (id: string) => cards.get(id) ?? rows.find(row => String(row.record.id) === id);
         return {
-            data: hovered => mapData(rows, now, (hovered === undefined ? undefined : rows.find(row => String(row.record.id) === hovered)) ?? open, id => catalog.place(id)),
-            add: addMarkerLayers, hit: MARKER_LAYERS, tip: id => markerTip(id, now, files), onclick: id => setQuery(markerClick(id, now, id => catalog.place(id))),
+            start: origin && { ...origin, move: moveStart },
+            lineTip: id => {
+                const row = rowOf(id);
+                if (!row) return;
+                const text = [hikeGrade(row), ...hikeFigures(row).map(f => f.text + (f.climb ? ' ↑' : f.descent ? ' ↓' : ''))].filter(Boolean).join(' · ');
+                return { title: signedOf(row.record).name, text };
+            },
+            data: hovered => mapData(rows, now, (hovered === undefined ? undefined : rowOf(hovered)) ?? open, place),
+            add: addMarkerLayers, hit: MARKER_LAYERS,
+            choice: id => {
+                const choice = markerChoice(id, now, place);
+                if (!choice) return;
+                const { change, ...details } = choice;
+                return { ...details, apply: () => setQuery(change) };
+            },
         };
     });
 
@@ -450,10 +491,14 @@
         // An answer for another view or reach, as while a reset search loads, decides nothing.
         if (show === undefined || !answer || stale || (facts && !answer.facts)) return;
         const id = show, record = answer.records?.find(one => one.id === id), at = record && showAt(record, answer.all, recordOf);
+        if (record && bikeOf(record) !== query.activity) {
+            query = { ...query, activity: bikeOf(record) };
+            return;
+        }
         // A last search that leaves out a day route, also by a start point elsewhere, gives way to the default search in the
         // view of the route; without a start point, the next answer holds the route. A stage of a trail keeps the search.
         if (searching && (at ? at.tab === 'day' && !find(dayQuery, { ...loaded, records: [record!] }).length : !!(query.start || query.pin))) {
-            query = defaultQuery(day);
+            query = { ...defaultQuery(day), activity: query.activity };
             if (!at) return;
         }
         show = undefined;
@@ -469,7 +514,7 @@
 
     // Back from another page brings the view, the search and the selection again. While the search shows, the page
     // address holds its query and the view.
-    const keep = keepInHistory('explore', (): Kept => ({ query: queryParams(query, day), view, tab, selected, shape, trail: trail?.id, stage }),
+    const keep = keepInHistory('explore', (): Kept => ({ query: queryParams(query, day), view, tab, all, collection, selected, shape, trail: trail?.id, stage }),
         () => searching ? [ROUTES.explore, queryParams(query, day, view)].filter(Boolean).join('?') : ROUTES.explore);
     $effect(() => keepQuery(query, day));
     if (kept?.trail !== undefined) void openTrail(kept.trail).then(() => { if (trail?.id === kept.trail) stage = kept.stage; });
@@ -526,9 +571,9 @@
     }
 
     /** The planner makes the plan; "Find another route" there brings this state back. */
-    function plan(item: SignedItem) {
+    function plan(item: SignedItem, row?: Row) {
         const route = item.record as RouteRecord;
-        openSigned(route, routePlan(route));
+        openSigned(route, { ...routePlan(route, row?.reverse), outAndBack: row?.shape === 'back' });
     }
 
     async function planStretch(record: CatalogRecord, parts: TrailPart[], reverse: boolean, loop: boolean, active: () => boolean) {
@@ -544,7 +589,7 @@
 
     function openSigned(route: CatalogRecord, plan: RoutePlan, ends?: StageEnd[]) {
         keep();
-        router.go(`${ROUTES.planner}/new`, { signed: { route, plan, ends, back: $state.snapshot({ query: queryParams(query, day), view, tab, selected, shape, trail: trail?.id, stage }) } });
+        router.go(`${ROUTES.planner}/new`, { signed: { route, plan, ends, back: $state.snapshot({ query: queryParams(query, day), view, tab, all, collection, selected, shape, trail: trail?.id, stage }) } });
     }
 </script>
 
@@ -555,16 +600,36 @@
 <ListAndMap title="Explore" items={mapItems} shown={mapShown} {place} fit={0} look="signed" credits={covers ? [...coverCredits, ...credits] : credits}
     selected={tab === 'day' ? chosen ? [chosen.id] : [] : staged ? [staged.id] : []} {marked} {together} {overlay} {pick} onselect={select} onview={next => setView(wrapped(next))}
     card={tab === 'day' ? chosen ? card : undefined : staged ? stageCard : trailAbout ? trailCard : undefined}
-    mapButtons={hasTrailView(config) && tab === 'day' && dayShown.length && !dayClosed ? mapButtons : undefined} tabs={config.trails ? dayOrLong : undefined}
-    bar={searchBar} {list} />
+    mapButtons={!pick && (canSetStart || canOpenTrailView) ? mapButtons : undefined} tabs={config.trails ? dayOrLong : undefined}
+    actions={activities} wide bar={searchBar} {list} />
+
+{#snippet activities(small: boolean)}
+    <Segmented label="Activity" value={query.activity} compact={small}
+        options={[{ value: 'hiking', label: 'Hiking', icon: 'hiking' }, { value: 'touring', label: 'Cycling', icon: 'road' }, { value: 'mtb', label: 'MTB', icon: 'mtb' }]}
+        onChange={activity => {
+            if (activity === query.activity) return;
+            selected = stage = collection = undefined;
+            trail = undefined;
+            if (sort === 'grade') sort = 'match';
+            setQuery({ activity });
+        }} />
+{/snippet}
 
 {#snippet list()}
     {#if searching && listed}
         <div class="top">
-            <h2 aria-live="polite">{#key found.length}<span in:rise>{hikes(found.length)}</span>{/key}</h2>
-            {#if found.length}
-                <Menu label="Sort by: {SORT_WORDS[sort]}" buttonClass="sort"
-                    items={Object.entries(SORT_WORDS).map(([value, label]) => ({ label, checked: value === sort, run: () => sort = value as Sort }))} />
+            {#if group}
+                <button type="button" class="obc-key obc-quiet obc-small" onclick={() => collection = undefined}><Icon name="back" size={16}/> Collections</button>
+                <h2>{group.title} · {group.count}</h2>
+            {:else if shelves.length}
+                <Segmented label="Show results" compact value={all ? 'all' : 'collections'} onChange={value => all = value === 'all'}
+                    options={[{ value: 'collections', label: 'Collections' }, { value: 'all', label: 'All ' + total }]} />
+            {:else}
+                <h2 aria-live="polite">{#key found.length}<span in:rise>{hikes(found.length, query.activity)}</span>{/key}</h2>
+            {/if}
+            {#if found.length && !browsing}
+                <Menu label="Sort by: {SORT_WORDS[sort]}" buttonClass="obc-key obc-small obc-quiet"
+                    items={Object.entries(SORT_WORDS).filter(([id]) => id !== 'grade' || query.activity !== 'touring').map(([value, label]) => ({ label, checked: value === sort, run: () => sort = value as Sort }))} />
             {/if}
         </div>
     {:else}
@@ -572,14 +637,22 @@
             {status}{#if failed}{' '}<button type="button" class="retry" onclick={retry}>Retry</button>{/if}
         </p>
     {/if}
+    {#if busy}<div class="obc-busy busy" aria-hidden="true"></div>{/if}
     {#if waiting}
         <ul class="waiting" aria-hidden="true">
             {#each { length: 5 }}<li><span class="thumb"></span><span class="lines"></span></li>{/each}
         </ul>
     {:else if listed}
         <!-- The rows of the last view stay until the answer for this view comes. -->
-        <ul bind:this={rows} onscroll={drawMore}>
-            {#if searching}
+        <ul bind:this={rows} class:browsing onscroll={drawMore} aria-busy={busy}>
+            {#if browsing}
+                {#each shelves as shelf (shelf.id)}
+                    <li>
+                        <CollectionShelf group={shelf} {signedOf} place={placeById} {opened} {oncover}
+                            onopen={row => [selected, shape] = [String(row.record.id), row.shape]} onall={() => collection = shelf.id} />
+                    </li>
+                {/each}
+            {:else if searching}
                 {#each dayDrawn as row (`${row.record.id}/${row.shape}`)}
                     <li class="hike">
                         <HikeRow {row} item={signedOf(row.record)} {nice} place={placeById} current={row === opened} {oncover}
@@ -591,7 +664,8 @@
             {:else}
                 {#each longDrawn as item (item.id)}
                     <li>
-                        <RouteRow name={item.name} current={item.id === currentId} line={item.id} onclick={() => select(item.id)} parts={trailParts(item.entry)}>
+                        <RouteRow name={item.name} current={item.id === currentId} line={item.id} onclick={() => select(item.id)}
+                            figures={signedFigures(item.entry)} tags={trailTags(item.entry)}>
                             {#snippet picture()}<SignedPicture {item} {oncover} row />{/snippet}
                         </RouteRow>
                     </li>
@@ -604,27 +678,32 @@
 {/snippet}
 
 {#snippet empty()}
-    <strong>No hike fits all of this.</strong>
-    {#if helps.length}
-        <span>One change would help:</span>
-        <span class="helps">
-            {#each helps as help, i (i)}
-                <button type="button" onclick={() => fromEmpty(() => setQuery(help.query))}>{suggestionText(help, dayQuery, placeById)}<span class="n">{hikes(help.count)}</span></button>
-            {/each}
-        </span>
+    {#if group}
+        <strong>No routes in this collection match your search.</strong>
+        <button type="button" class="obc-key obc-small" onclick={() => { collection = undefined; all = true; }}>All routes</button>
     {:else}
-        <span>{dayQuery.length || dayQuery.climb ? 'Widen the length or the climb.' : 'One change is not enough.'}</span>
+        <strong>No {hiking ? 'hike' : 'ride'} fits all of this.</strong>
+        {#if helps.length}
+            <span>One change would help:</span>
+            <span class="helps">
+                {#each helps as help, i (i)}
+                    <button type="button" class="obc-key obc-small" onclick={() => fromEmpty(() => setQuery(help.query))}>{suggestionText(help, dayQuery, placeById)}<span class="n">{hikes(help.count, query.activity)}</span></button>
+                {/each}
+            </span>
+        {:else}
+            <span>{dayQuery.length || dayQuery.climb ? 'Widen the length or the climb.' : 'One change is not enough.'}</span>
+        {/if}
+        <button type="button" class="obc-key obc-small obc-quiet clear" onclick={() => fromEmpty(() => bar?.clear())}>Clear the search</button>
     {/if}
-    <button type="button" class="text" onclick={() => fromEmpty(() => bar?.clear())}>Clear the search</button>
 {/snippet}
 
 {#snippet searchBar()}
-    <SearchBar bind:this={bar} label="Search the hikes" {slots} {field} bind:open={openSlot} empty={!slots.some(slot => slot.set && !slot.off)} onreset={id => setQuery(reset(id as SlotId, query))}
+    <SearchBar bind:this={bar} label="Search routes" {slots} {field} bind:open={openSlot} empty={!slots.some(slot => slot.set && !slot.off)} onreset={id => setQuery(reset(id as SlotId, query))}
         onclear={clear} onundo={() => { if (cleared) query = cleared; }}>
         {#snippet panel(id)}
             {#if id === 'from'}
                 <Journey query={dayQuery} cap={start ? driveCap(start[1]) : DRIVE_KM.max} place={placeById} {picking}
-                    onpicking={on => { picking = on; if (on) openSlot = undefined; }} onchange={setQuery} />
+                    onpicking={on => { if (on) moveStart(); else picking = false; }} onchange={setQuery} />
             {:else if id === 'hike'}
                 <HikePanel query={shownQuery} trails={tab === 'long'} lifts={!!config.facts} ungraded={tally?.ungraded ?? 0} {lengths} {climbs} onchange={setHike} />
             {:else}
@@ -635,12 +714,12 @@
 {/snippet}
 
 {#snippet card(refocus: () => void)}
-    <SignedCard item={chosen!} row={opened} href={linkOf(chosen!.record)} {oncover} onplan={() => plan(chosen!)} onclose={() => { refocus(); selected = undefined; }} />
+    <SignedCard item={chosen!} row={opened} href={linkOf(chosen!.record)} {oncover} onplan={() => plan(chosen!, opened)} onclose={() => { refocus(); selected = undefined; }} />
 {/snippet}
 
 {#snippet dayOrLong()}
-    <Segmented label="Day routes or long trails" value={tab} onChange={next => tab = next}
-        options={[{ value: 'day', label: `Day routes${counted(dayRows)}` }, { value: 'long', label: `Long trails${counted(longRows)}` }]} />
+    <Tabs title label="Day routes or long trails" value={tab} onChange={next => tab = next}
+        options={[{ value: 'day', label: 'Day routes', count: dayRows ? total : undefined }, { value: 'long', label: 'Long trails', count: longRows?.length }]} />
 {/snippet}
 
 {#snippet stageCard(refocus: () => void)}
@@ -656,13 +735,15 @@
 {/snippet}
 
 {#snippet mapButtons()}
-    <!-- In the look of the map's own controls, beside its zoom buttons. -->
-    <div class="maplibregl-ctrl maplibregl-ctrl-group">
-        <button type="button" class="trailview" bind:this={trailViewButton} aria-busy={opening} aria-disabled={opening} title={trailViewTitle} onclick={openTrailView}>
+    {#if canSetStart}
+        <button type="button" class="obc-key" onclick={() => moveStart()}><Icon name="pin" />Set start</button>
+    {/if}
+    {#if canOpenTrailView}
+        <button type="button" class="obc-key trailview" bind:this={trailViewButton} aria-busy={opening} title={trailViewTitle} onclick={openTrailView}>
             {#if opening}<span class="spinner" aria-hidden="true"></span>{:else}<Icon name="binoculars" size={18} />{/if}TrailView
         </button>
-    </div>
-    {#if notice && notice.view === view}<p class="trailview-notice" role="status">{notice.text}</p>{/if}
+        {#if notice && notice.view === view}<p class="trailview-notice obc-float" role="status">{notice.text}</p>{/if}
+    {/if}
 {/snippet}
 
 {#if trailView}
@@ -678,14 +759,17 @@
     .count {
         font-size: 13px;
     }
-    /* As high as the button of "Sort by", so the rows do not move when it goes or when the count comes. */
+    /* As high as the key of "Sort by", so the rows do not move when it goes or when the count comes. */
     .top, p.note {
         display: flex;
+        flex: none;
         align-items: center;
         gap: 12px;
-        min-height: 30px;
+        min-height: 40px;
     }
     .top {
+        flex-wrap: wrap;
+        padding-bottom: 8px;
         justify-content: space-between;
     }
     p.note {
@@ -700,24 +784,6 @@
     /* A box, so the new count can rise into its place. */
     h2 span {
         display: inline-block;
-    }
-    /* Quiet buttons: the button of "Sort by" and "Clear the search". */
-    .top :global(.sort), .text {
-        min-height: 30px;
-        padding: 0 8px;
-        border: 0;
-        border-radius: 6px;
-        background: none;
-        color: var(--ink-soft);
-        font-size: 13px;
-        transition: background 120ms, color 120ms;
-    }
-    .top :global(.sort) {
-        margin-right: -8px;
-    }
-    .top :global(.sort:hover), .top :global(.sort[aria-expanded="true"]), .text:hover {
-        background: var(--parchment-2);
-        color: var(--ink);
     }
     /* The tabs show the counts: the line keeps its place for the screen reader and takes no room. */
     .empty {
@@ -736,28 +802,9 @@
     .retry:hover {
         text-decoration-color: currentColor;
     }
-    /* The map's controls keep their light look in both themes; this is the colour of their icons and text. */
-    .trailview {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        width: auto;
-        padding: 0 10px 0 8px;
-        color: #333;
-        font: 600 13px/1 var(--sans);
-        transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
-    }
-    .trailview:active {
-        transform: scale(0.97);
-    }
-    /* Not `disabled` while it loads, so that the button keeps the focus. */
-    .trailview[aria-disabled="true"] {
+    /* Busy is not off: the key keeps its look and its focus while TrailView opens, and a click waits for it. */
+    .trailview[aria-busy="true"] {
         cursor: progress;
-    }
-    @media (pointer: coarse) {
-        .trailview {
-            height: 40px;
-        }
     }
     /* With its margin, the spinner has the box of the icon. */
     .spinner {
@@ -775,36 +822,53 @@
     @media (prefers-reduced-motion: reduce) {
         .spinner { animation-duration: 3s; }
     }
-    /* Under the zoom buttons of the map, as wide as they and the control together: the credits of the map end before
-       the control, so the notice is never over the open credits. The numbers are the zoom buttons of MapLibre: 59 px
-       high and 29 px wide, with margins of 10 px. */
+    /* Under the zoom keys of the map, as wide as they and the control together: the credits of the map end before
+       the control, so the notice is never over the open credits. The numbers are the zoom keys of the map: 12 px from
+       the corner, 77 px high with their ledge and 38 px wide, 10 px right of the control. */
     .trailview-notice {
         position: absolute;
-        top: 65px;
-        right: -39px;
+        top: 83px;
+        right: -48px;
         left: 0;
         margin: 0;
         padding: 6px 10px;
-        border-radius: 6px;
-        background: var(--panel);
         color: var(--ink-soft);
         font-size: 13px;
-        box-shadow: var(--planner-shadow);
     }
+    /* Over the line under the head and as wide as it, so nothing moves when it shows. */
+    .busy {
+        position: relative;
+        z-index: 1;
+        flex: none;
+        margin: 0 -10px -3px;
+    }
+    /* The rows reach 10 px past the column, so the light of a row has room around its picture. */
     ul {
         flex: 1;
         min-height: 0;
-        margin: 0 -6px;
-        padding: 4px 0 0;
+        margin: 0 -10px;
+        padding: 0;
         overflow: auto;
         border-top: 1px solid var(--line);
         list-style: none;
+        transition: opacity var(--open) var(--arrive);
+    }
+    /* A load that takes long dims the rows that it replaces, after a moment, so a short one does not flicker. They
+       light again as the answer comes. */
+    ul[aria-busy="true"] {
+        opacity: .55;
+        transition-delay: var(--unfold);
+    }
+    @media (prefers-reduced-motion: reduce) {
+        ul {
+            transition-duration: var(--tint);
+        }
     }
     /* A row outside the list box skips its layout and paint. It keeps the height that it had, else that of its picture
-       box and the 7 px padding of `RouteRow` above and below. */
+       box and the 10 px padding of `RouteRow` above and below. */
     li {
         content-visibility: auto;
-        contain-intrinsic-size: auto calc(var(--row-picture-height) + 14px);
+        contain-intrinsic-size: auto calc(var(--row-picture-height) + 20px);
     }
     /* A hike row has more lines than its picture, and as many as its wishes need: it draws, so the list has its real
        height when it scrolls to the selected row. */
@@ -812,7 +876,7 @@
         content-visibility: visible;
     }
     li.note {
-        padding: 6px;
+        padding: 10px;
     }
     /* The changes that help an empty list. */
     .none {
@@ -820,7 +884,7 @@
         flex-direction: column;
         align-items: flex-start;
         gap: 10px;
-        padding: 14px 6px;
+        padding: 14px 10px;
         color: var(--ink-soft);
         content-visibility: visible;
     }
@@ -831,33 +895,26 @@
     /* As wide as the longest change, with the counts in one column. */
     .helps {
         display: grid;
-        gap: 6px;
+        gap: 8px;
         max-width: 100%;
     }
-    .helps button {
-        display: flex;
+    /* A long change takes two lines. */
+    .helps .obc-key {
         justify-content: space-between;
         gap: 16px;
+        height: auto;
         min-height: 32px;
-        align-items: center;
-        padding: 0 12px;
-        border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
-        color: var(--ink);
-        font-size: 13px;
+        padding-block: 5px;
         text-align: left;
-        transition: background 120ms;
-    }
-    .helps button:hover {
-        background: var(--parchment-2);
+        white-space: normal;
     }
     .n {
         color: var(--ink-soft);
+        font-weight: 400;
         white-space: nowrap;
     }
-    .text {
-        margin-left: -8px;
+    .clear {
+        margin-left: -6px;
     }
     .waiting {
         overflow: hidden;
@@ -867,19 +924,12 @@
         display: grid;
         grid-template-columns: var(--row-picture-width) 1fr;
         align-items: start;
-        gap: 14px;
-        padding: 7px;
-        animation: wait 1.1s ease-in-out infinite alternate;
-    }
-    @keyframes wait {
-        to { opacity: 0.5; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .waiting li { animation: none; }
+        gap: 12px;
+        padding: 10px;
     }
     .waiting .thumb {
         height: var(--row-picture-height);
-        border-radius: 6px;
+        border-radius: 4px;
         background: var(--parchment-2);
     }
     /* Two bars, where the name and the numbers of a row are. */
@@ -888,6 +938,9 @@
         margin-top: 10px;
         background: linear-gradient(var(--parchment-2), var(--parchment-2)) 0 0 / 62% 12px no-repeat,
             linear-gradient(var(--parchment-2), var(--parchment-2)) 0 100% / 38% 10px no-repeat;
+    }
+    @media (min-width: 761px) {
+        ul.browsing { container-type: size; }
     }
     @media (max-width: 760px) {
         ul {

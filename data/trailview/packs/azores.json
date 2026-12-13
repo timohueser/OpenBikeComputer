@@ -16,7 +16,8 @@
  },
  "ground": {
   "bracken": {},
-  "heather": {},
+  "heather": { "on": ["#moor", "marsh"], "share": 0.45 },
+  "bilberry": { "latin": "Vaccinium cylindraceum", "on": ["marsh", "heath"], "share": 0.15, "clumped": true },
   "kahili-ginger": { "model": "bracken", "latin": "Hedychium gardnerianum", "on": ["tree", "shrub"], "height": [1.0, 1.8], "share": 0.15, "clumped": true },
   "chain-fern": { "model": "fern", "latin": "Woodwardia radicans", "on": ["tree"], "height": [0.6, 1.5], "share": 0.2 },
   "hydrangea": { "model": "alpenrose", "latin": "Hydrangea macrophylla", "on": ["grass", "shrub"], "height": [0.8, 1.6], "share": 0.03, "clumped": true },

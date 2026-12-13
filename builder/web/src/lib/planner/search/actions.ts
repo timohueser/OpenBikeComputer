@@ -99,7 +99,7 @@ export async function applyQueryChanges(
     } else if (change.op === 'route') {
       if (change.perDay?.unit === 'h')
         throw new Error(
-          'Use kilometres per day until riding-time data is connected.',
+          'Give the day in kilometres. Hours a day do not work yet.',
         );
       const resolved = change.points!;
       const points = resolved.map((p, i) =>
@@ -123,7 +123,7 @@ export async function applyQueryChanges(
       const days = Math.max(1, typed ?? 1);
       if (days > maxRidingDays)
         throw new Error(
-          `This request needs more than ${maxRidingDays} riding days. Increase the daily distance.`,
+          `This request needs more than ${maxRidingDays} days. Increase the daily distance.`,
         );
       trip = { ...withDays(trip, days), daysSet: typed === undefined ? undefined : true, mode: days > 1 ? 'trip' : 'route' };
     } else throw new Error('This edit is not available. Search again.');
@@ -146,10 +146,12 @@ export function placeCheck(act: Act, place: SearchPlace, plan: SearchContext['pl
   if (act === 'route') return {};
   const day = dayOf(place, plan);
   if (!day || !hasEndpoints(trip)) return { reason: 'Choose a start and finish first.' };
-  const kind = act === 'add_point' ? trip.points.find((p) => p.placeId === place.source)?.kind : undefined;
+  const point = act === 'add_point' ? trip.points.find((p) => p.placeId === place.source) : undefined;
   const stop = plan.days.length > 1 ? `Stop on Day ${day.number}` : 'Stop on the route';
-  const words: Partial<Record<RoutePoint['kind'], string>> = { start: 'Start', finish: 'Finish', night: `Night of Day ${day.number}`, waypoint: stop, pass: stop, via: stop };
-  if (kind && words[kind]) return { point: words[kind] };
+  // The search distance can round past the day end. A pinned night already knows its day.
+  const night = plan.days.length > 1 ? `Night of Day ${point?.night ?? day.number}` : stop;
+  const words: Partial<Record<RoutePoint['kind'], string>> = { start: 'Start', finish: 'Finish', night, waypoint: stop, pass: stop, via: stop };
+  if (point && words[point.kind]) return { point: words[point.kind] };
   return act === 'end_day' && day === plan.days.at(-1) ? { reason: 'The last day ends at the finish.' } : {};
 }
 

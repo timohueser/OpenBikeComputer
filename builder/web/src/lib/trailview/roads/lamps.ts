@@ -1,11 +1,12 @@
 // Street lamps from the stations of a lit road: on its sidewalk, or behind its shoulder (section.ts).
 import { BRIDGE, cores, insideRings, isCore, junctions, linesNear, metresPerUnit, PATH, ringsDistance, ROAD, RULES, TUNNEL, walkOf, type Line, type Shapes } from '../terrain/bins';
-import { halfAt, partnersOf } from '../terrain/corners';
+import { partnersOf } from '../terrain/corners';
 import { add, along, BUILT_M, builtNear, gridOf, houseCover, LEFT, near, RIGHT, townOf, type Grid, type Town } from '../terrain/town';
 import { LANTERN, LANTERN_GLASS, streetLamp, streetLantern } from '../models/amenities';
 import { unitModel, type Build, type Kind, type Placement } from '../kinds/kind';
 import { classOf, shoulderOf } from './section';
-import { stationAt, stationsOf, type Station } from '../structures/stations';
+import { stationsIn } from './cores';
+import { stationAt, type Station } from '../structures/stations';
 
 /**
  * A lamp stands SPACING_M from the next, moved up to SEARCH_M along to a free place: on the sidewalk at
@@ -28,7 +29,6 @@ const MAIN = new Set(['trunk', 'trunk_link', 'primary', 'primary_link']), OLD_CO
 
 /** The kind of the lit roads. `streetLamps` places their lamps, from the road's stations. */
 export const lampKind: Kind = {
-    build() {},
     models: { lamp: lamp.spec, lantern: lantern.spec },
     lights: { lamp: { colour: '#ffc98a', radius: 16, at: LANTERN, housed: true }, lantern: { colour: '#ffc98a', radius: 10, at: LANTERN_GLASS, housed: true } },
 };
@@ -107,7 +107,7 @@ function lampsOf(out: Pick<Build, 'shapes' | 'cornered'>): Placement[] {
     const widest = (list: { h: number }[]) => list.reduce((most, { h }) => Math.max(most, h), 0);
     const places: Places = { out, town: townOf(buildings), half: widest(ways), mouths: spotsOf(mouths), wide: widest(mouths), lamps: spotsOf(lamps) };
     for (const line of roads) {
-        const st = stationsOf(line, v => halfAt(line, v, partners)), total = st[st.length - 1].along;
+        const st = stationsIn({ partners }, line), total = st[st.length - 1].along;
         for (let metres = SPACING_M / 2; metres < total; ) {
             let placed: Placement | undefined;
             for (let d = 0; d <= SEARCH_M && !placed; d += 2) {

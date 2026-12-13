@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { config } from '../../lib/planner/map-data';
+    import Icon from '../../lib/ui/Icon.svelte';
     import CreditText from './CreditText.svelte';
     /** The credits of an image of the map data, behind a button in a lower corner of the positioned parent. A credit
      * with `href` is a link, such as the licence of a source. */
@@ -11,25 +13,27 @@
 <svelte:window onclick={event => { if (open && !box?.contains(event.target as Node)) open = false; }} />
 
 {#if credits.length}
-    <!-- Touch has no hover, so a tap toggles the credits. -->
-    <div class="credits {side}" class:open bind:this={box}>
-        <small {id} role="tooltip">
-            {#each credits as credit, i (i)}{#if i}{' · '}{/if}{#if typeof credit === 'string'}<CreditText text={credit} />{:else}<a href={credit.href} target="_blank" rel="noreferrer">{credit.text}</a>{/if}{/each}
-        </small>
-        <button type="button" aria-label="Credits" aria-describedby={id}
-            onclick={event => { if ('pointerType' in event && event.pointerType === 'touch') open = !open; }}>
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M4 10a6 6 0 1 0 12 0 6 6 0 1 0-12 0m5-3a1 1 0 1 0 2 0 1 1 0 1 0-2 0m0 3a1 1 0 1 1 2 0v3a1 1 0 1 1-2 0" /></svg>
+    <div class="credits {side}" bind:this={box}>
+        <button type="button" class="map-credit-key" aria-label="Credits" aria-controls={id} aria-expanded={open} onclick={() => open = !open}>
+            <Icon name={open ? 'close' : 'info'} size={16} />
         </button>
+        <small {id} class="map-credit-text" hidden={!open}>
+            {#each credits as credit, i (i)}
+                {@const text = typeof credit === 'string' ? credit : credit.text}
+                {@const href = typeof credit !== 'string' ? credit.href : text === config.attribution ? 'https://www.openstreetmap.org/copyright' : text === 'Protomaps' ? 'https://protomaps.com' : null}
+                {#if i}{' · '}{/if}{#if href}<a {href} target="_blank" rel="noreferrer">{text}</a>{:else}<CreditText {text} />{/if}
+            {/each}
+        </small>
     </div>
 {/if}
 
 <style>
     .credits {
         position: absolute;
-        z-index: 2;
+        z-index: 3;
         bottom: max(10px, env(safe-area-inset-bottom));
         display: flex;
-        flex-direction: column;
+        flex-direction: column-reverse;
         gap: 4px;
     }
     .right {
@@ -41,39 +45,8 @@
         align-items: flex-start;
     }
     small {
-        display: none;
         max-width: min(320px, 70vw);
-        padding: 3px 8px;
-        border-radius: 8px;
-        background: var(--panel);
-        color: var(--ink-soft);
-        font: 11px var(--sans);
-    }
-    a {
-        color: inherit;
-    }
-    button {
-        display: grid;
-        place-items: center;
-        width: 24px;
-        height: 24px;
-        padding: 0;
-        border: 0;
-        border-radius: 12px;
-        background: var(--panel);
-        color: var(--ink);
-    }
-    /* A tap leaves :hover and :focus on the button: only a real hover and keyboard focus show the credits. */
-    .credits:is(.open, :has(:focus-visible)) small {
-        display: block;
-    }
-    @media (hover: hover) {
-        .credits:hover small {
-            display: block;
-        }
-    }
-    svg {
-        width: 24px;
-        height: 24px;
+        max-height: 40vh;
+        overflow: auto;
     }
 </style>

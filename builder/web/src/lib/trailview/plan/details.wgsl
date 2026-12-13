@@ -1,4 +1,4 @@
-// Storey 0's track and step details (`mesh/details.rs` of obc-ground-plan): each part built here from its rings,
+// Track and step details (`mesh/details.rs` of obc-ground-plan): each part built here from its rings,
 // corners of the cell's storey mesh at their heights from corners.wgsl, as culvert_vertex builds a mouth; an instance
 // is a part and a vertex one of its corners, which its draw's triangles share (details.ts). They shade with the
 // pieces' fragment stage without PIECE: by their facets, each triangle with the look
@@ -216,7 +216,13 @@ fn d_vertex(index: u32, item: u32) -> DVertex {
 
 // Point k of the section of a swept part at ring r, on its line: the ring's offset sinks it toward a crossing.
 fn d_swept(kind: u32, bits: u32, r: DRing, k: u32, code: u32) -> DVertex {
-    let p = d_section(kind, k);
+    var p = d_section(kind, k);
+    // A flush rail has a dark flangeway inset into the crossing. Spread the two
+    // shoulders of the same section just under the rail head as the web sinks.
+    if (kind == D_RAIL && (k == 4u || k == 7u)) {
+        let inset = smoothstep(0.10, 0.16, -r.offset);
+        p = mix(p, vec2f(sign(p.x) * 0.112, 0.123), inset);
+    }
     let scale = select(1.0, D_RAIL_SCALE, kind == D_RAIL && (bits & 2u) == 0u);
     let up = D_SLEEPER_UP_M + p.y * scale;
     // A rail's frame across is the track's: its middle lies a gauge to the side of the rail's.

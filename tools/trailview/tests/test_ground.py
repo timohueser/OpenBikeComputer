@@ -37,12 +37,13 @@ def box_m(west, south, east, north):
 class ArchiveTest(unittest.TestCase):
     def test_a_parent_takes_the_most_common_child_and_no_data_only_where_all_are(self):
         child = lambda *four: np.tile(np.array(four, np.uint8).reshape(2, 2), (tiles.TILE // 2, tiles.TILE // 2))
-        parent = tiles.mode({(0, 0): child(3, 3, 7, 5), (1, 0): child(7, 5, 9, 2), (0, 1): child(1, 1, 1, 1), (1, 1): None}, 128)
+        parent = tiles.mode({(0, 0): child(3, 7, 7, 3), (1, 0): child(7, 5, 9, 2), (0, 1): child(2, 1, 1, 1), (1, 1): None}, 128)
         self.assertEqual(parent[0, 0], 3)
         self.assertEqual(parent[0, -1], 7, "a tie goes to the first child in reading order")
         self.assertEqual(parent[-1, 0], 1)
         self.assertEqual(parent[-1, -1], 128, "a missing child is no data")
         self.assertEqual(tiles.mode({(0, 0): child(128, 128, 128, 4)}, 128)[0, 0], 4)
+        self.assertEqual(tiles.mode({(0, 0): child(128, 4, 7, 7)}, 128)[0, 0], 7)
 
     def test_a_coarser_material_texel_takes_the_mean_barren_share_of_its_children_with_data(self):
         child = lambda byte, *four: np.stack([np.tile(np.array(byte, np.uint8).reshape(2, 2), (tiles.TILE // 2, tiles.TILE // 2)),
@@ -79,17 +80,6 @@ class ArchiveTest(unittest.TestCase):
         self.assertEqual(sorted(np.unique(parent).tolist()), [3, ground.REGION_NO_DATA])
 
     def test_the_ground_tile_holds_the_lithology_and_the_region_of_the_texel_under_each_centre(self):
-        from pmtiles.tile import Compression, TileType, zxy_to_tileid
-        from pmtiles.writer import Writer
-
-        def archive(path, found):
-            with path.open("wb") as stream:
-                writer = Writer(stream)
-                for (z, x, y), texels in sorted(found.items(), key=lambda item: zxy_to_tileid(*item[0])):
-                    writer.write_tile(zxy_to_tileid(z, x, y), tiles.lossless(texels)[1])
-                writer.finalize({"tile_type": TileType.WEBP, "tile_compression": Compression.NONE}, {})
-            return path
-
         ramp = (np.arange(tiles.TILE)[:, None] // 8 + np.arange(tiles.TILE)[None, :] // 8).astype(np.uint8)
         share, ids = np.full((tiles.TILE, tiles.TILE), 9, np.uint8), ramp % 7
         cells = np.stack([ramp, share], axis=-1)
@@ -111,6 +101,40 @@ class ArchiveTest(unittest.TestCase):
         size, row, col = tiles.TILE >> k, (Y % (1 << k)) * (tiles.TILE >> k), (X % (1 << k)) * (tiles.TILE >> k)
         under = lambda values: values[row:row + size, col:col + size].repeat(1 << k, 0).repeat(1 << k, 1)
         self.assertTrue((finer[..., 2] == under(ramp)).all() and (finer[..., 3] == under(ids)).all())
+
+    def test_the_heights_of_a_tile_without_one_of_zoom_13_are_those_of_zoom_12_under_it(self):
+        def tile(metres, known):
+            code = metres * 10 + 100000
+            return np.stack([code >> 16, (code >> 8) & 255, code & 255, np.where(known, 255, 0)], axis=-1).astype(np.uint8)
+
+        columns = np.arange(tiles.TILE)[None, :].repeat(tiles.TILE, 0)
+        half = ((X ^ 1) & 1) * 256
+        packs = {f"13/9-{X >> 4}-{Y >> 4}": {(Z, X, Y): tile(columns * 0 + 5, columns >= 0)},
+                 f"9-{X >> 4}-{Y >> 4}": {(12, X >> 1, Y >> 1): tile(columns, columns != half)}}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = {f"objects/{i}": archive(root / f"{i}.pmtiles", found) for i, found in enumerate(packs.values())}
+            index = {f"maps/tiles/terrain/{name}.pmtiles": {"sha256": str(i)} for i, name in enumerate(packs)}
+            (root / "index.json").write_text(json.dumps({"files": index}))
+            heights = ground.Heights({"index.json": root / "index.json", **files})
+            own, filled = heights(Z, X, Y), heights(Z, X ^ 1, Y)
+            self.assertIsNone(heights(Z, X, Y + 16))
+        self.assertTrue((own == 5).all())
+        self.assertTrue(np.isnan(filled[:, :2]).all(), "the texel of zoom 12 has no height")
+        self.assertTrue((filled[:, 2:] == half + columns[:, 2:] // 2).all())
+
+
+def archive(path, found):
+    """A PMTiles archive of lossless WebP tiles {(z, x, y): texels}."""
+    from pmtiles.tile import Compression, TileType, zxy_to_tileid
+    from pmtiles.writer import Writer
+
+    with path.open("wb") as stream:
+        writer = Writer(stream)
+        for (z, x, y), texels in sorted(found.items(), key=lambda item: zxy_to_tileid(*item[0])):
+            writer.write_tile(zxy_to_tileid(z, x, y), tiles.lossless(texels)[1])
+        writer.finalize({"tile_type": TileType.WEBP, "tile_compression": Compression.NONE}, {})
+    return path
 
 
 def raster(path, bounds, values, dtype="int16", nodata=-32768):
@@ -241,7 +265,7 @@ class MaterialTest(unittest.TestCase):
             bounds = [west, south, west + 0.9 * (east - west), north]
             steps = sources.chain("material", GROUND, VOCABULARY, files.get, bounds, osm)
             no_rock = lambda z, x, y: np.zeros((tiles.TILE, tiles.TILE), np.uint8)
-            texels = ground.Material(bounds, steps, colour.Prepared(files["colour"], 2025), no_rock)(Z, X, Y)
+            texels = ground.Material(bounds, steps, colour.Prepared(files["colour"], 2025), no_rock, lambda z, x, y: None)(Z, X, Y)
         n, w, s, e = 100, 100, 412, 300
         self.assertEqual(texels[n, w].tolist(), [M["needleleaf-forest"], 0])
         self.assertEqual(texels[s, w, 0], M["forest"], "heath does not name a forest more precisely")
@@ -273,16 +297,17 @@ class RegionTest(unittest.TestCase):
         # The ecoregion ends 15 km west of the tile; the subregion is a box 1 to 4 km into the tile.
         edge = west - 15 * km
         regions = {
-            "ids": [["alps", "*"], ["alps.sub", "*"], ["world", "*"]],
+            # Id 1 is one that no region holds now.
+            "ids": [["alps", "*"], None, ["alps.sub", "*"], ["world", "*"]],
             "regions": {"alps": {"extends": "world"}, "alps.sub": {"extends": "alps", "where": [[west + 1 * km, south, west + 4 * km, north]]}, "world": {}},
             "ecoregions": [{"short": "alps", "polygons": [[[[edge - 1, south - 1], [edge, south - 1], [edge, north + 1], [edge - 1, north + 1]]]]}],
             "places": [],
         }
         region = ground.Region(regions, [west, south, east, north])(z, x, y)
         column = lambda lon: int((lon - west) / (east - west) * tiles.TILE)
-        self.assertEqual(region[256, column(west + 2 * km)], 1)
+        self.assertEqual(region[256, column(west + 2 * km)], 2)
         self.assertEqual(region[256, column(west + 6 * km)], 0, "21 km from the ecoregion")
-        self.assertEqual(region[256, column(west + 15 * km)], 2, "30 km from the ecoregion")
+        self.assertEqual(region[256, column(west + 15 * km)], 3, "30 km from the ecoregion")
 
     def test_a_texel_takes_the_id_of_its_subdivision_else_of_its_country_else_of_its_region(self):
         z, x, y = 10, *map(int, geo.mercator(8.40, 46.82, 10))

@@ -1,0 +1,6 @@
+name = "TrailView sarmatic: Izborsk"
+kind = "box"
+# west, south, east, north
+box = [27.75, 57.55, 28.4, 57.92]
+countries = ["RU"]
+time_zone = "Europe/Moscow"

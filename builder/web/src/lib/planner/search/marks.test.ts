@@ -17,7 +17,7 @@ describe('the words of the planner search', () => {
     });
 
     it('marks an action as the label of "Find", and "the next" of a place as the nearest one ahead, not a stretch', () => {
-        expect(marked('route to the next supermarket')).toEqual([['route to', 'Route to', 'find'], ['next', 'Nearest to me', 'where'], ['supermarket', 'Supermarket', 'find']]);
+        expect(marked('route to the next supermarket')).toEqual([['route to', 'Route to', 'find'], ['next', 'Ahead of me', 'where'], ['supermarket', 'Supermarket', 'find']]);
         expect(applied('route to the next supermarket')).toEqual({ act: 'route', find: { kind: 'supermarket' }, where: NEAREST });
         expect(marked('add a stop at a bakery')).toEqual([['add a stop at', 'Add a stop at', 'find'], ['bakery', 'Bakery', 'find']]);
         expect(marked('sleep at a campsite')).toEqual([['sleep at', 'End the day at', 'find'], ['campsite', 'Campsite', 'find']]);

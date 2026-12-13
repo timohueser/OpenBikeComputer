@@ -229,8 +229,8 @@ pub const FRAME_DEADLINE: Duration = Duration::from_millis(250);
 /// 5 ms poll periods, so a full second only expires when the core did not come up at all.
 const ALIVE_DEADLINE: Duration = Duration::from_millis(1000);
 
-/// Why [`launch_flpr`] gave up, surfaced so a panel that cannot come up degrades to a heartbeat
-/// idle rather than driving an un-launched FLPR.
+/// Why [`launch_flpr`] gave up, surfaced so a device whose panel cannot come up runs on without it
+/// rather than driving an un-launched FLPR.
 #[derive(defmt::Format)]
 pub enum FlprError {
     /// The FLPR booted but the control-block magic mismatched: a memory-map drift between
@@ -246,6 +246,10 @@ pub enum FlprError {
 /// The caller owns parking the hart first. Re-copying the blob under a live core is the one thing
 /// this must never do.
 fn start_flpr() {
+    #[cfg(feature = "debug-uart")]
+    if crate::fault_inject::panel_dead() {
+        return;
+    }
     unsafe {
         core::ptr::copy_nonoverlapping(FLPR_BLOB.as_ptr(), FLPR_RAM_BASE as *mut u8, FLPR_BLOB.len());
         // Make the blob + the control block visible to the other core before we release it.

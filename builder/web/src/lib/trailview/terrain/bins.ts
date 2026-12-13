@@ -7,8 +7,9 @@ import { addPlan, curveOf, PATH_SAG, planPart, ROAD_SAG, type Curve, type Plan }
 import CLASS_RULES from '../../../../../../data/trailview/roads.json' with { type: 'json' };
 import WATERWAY_RULES from '../../../../../../data/trailview/waterways.json' with { type: 'json' };
 import PLAN_RULES from '../../../../../../data/trailview/plan.json' with { type: 'json' };
+import { PARAPET_M, ROAD_PORTAL } from '../structures/clearance';
 import { approaches } from './approaches';
-import { along, BUILT_M, builtNear, gridOf, LEFT, near, RIGHT, townOf, type Grid, type Town } from './town';
+import { along, BUILT_M, builtNear, gridOf, houseBox, LEFT, near, RIGHT, townOf, type Grid, type Town } from './town';
 
 /** Words of a primitive record. */
 export const RECORD = 16;
@@ -21,15 +22,16 @@ const OFFSETS = GRID * GRID + 1;
 /** A cell entry of a lake marker: the lake's cell centre lies inside it. */
 export const INSIDE = 1 << 30;
 /**
- * Primitive kinds, as in stamp-core.wgsl for those that have records. A stream shapes no terrain: only its water
- * draws. The records draw the roads, paths and tracks. A bridge holds the ground under its deck, and a tunnel holds
+ * Primitive kinds, as in stamp-core.wgsl for those that have records. A stream stamps only a mapped water area.
+ * The records draw the roads, paths and tracks. A bridge holds the ground under its deck, and a tunnel holds
  * the ground over its bore. A pad holds the ground inside its edges under its level, as a platform does. An area, a
- * building or a river area, holds no ground: the mask takes its inside, where nothing stands. The sea holds the
+ * building or a river area, gives the mask its inside, where nothing stands. The sea holds the
  * ground inside it under its bed, as a lake does, and leaves the land as it is.
  */
 export const ROAD = 1, PATH = 2, EDGE = 3, LAKE = 4, JUNCTION = 5, RIVER = 6, STREAM = 7, BRIDGE = 8, TUNNEL = 9, RAIL = 10, PAD = 11, AREA = 12, SEA = 13, CORNER = 14;
 /** Road flags: the round caps of the core and the cone at the start and the end. */
 const CORE_A = 2, CORE_B = 4, CONE_A = 8, CONE_B = 16;
+const PORTAL_A = 32, PORTAL_B = 64;
 /** No stamp reaches further than the feature tiles' buffer, so a primitive goes to each cell within it. */
 const REACH_M = 40;
 /** The levels whose pages get the feature mask: they bin every road, also one that their level cannot show. */
@@ -141,6 +143,7 @@ export function surfaceOf(tags: Record<string, string>, town = false): Surface {
     if (['gravel', 'compacted', 'fine_gravel', 'pebblestone'].includes(surface)) return 'gravel';
     if (['dirt', 'ground', 'earth', 'mud', 'unpaved', 'sand'].includes(surface)) return 'dirt';
     if (['grass', 'grass_paver'].includes(surface)) return 'grass';
+    if (!surface && highway === 'footway' && tags.footway === 'sidewalk' && tags.material !== 'wood' && tags['bridge:material'] !== 'wood') return 'road';
     if (town && TOWN_PATHS.includes(highway)) return 'paving';
     // A path without a `surface` tag is a path's, but a cycleway is paved.
     if (Object.hasOwn(PATH_HALF, highway) && highway !== 'cycleway') return 'path';
@@ -163,6 +166,7 @@ const HALF_MAX_M = 15;
 export function halfWidth(tags: Record<string, string>, surface: Surface): number {
     const width = parseFloat(tags.width ?? '');
     if (Number.isFinite(width)) return Math.min(Math.max(width / 2, 0.4), HALF_MAX_M);
+    if (surface === 'road' && tags.highway === 'footway' && !tags.surface) return SURFACES.path;
     const half = ['main', 'oneway', 'road'].includes(surface) && PAVED[tags.highway] ? PAVED[tags.highway] : SURFACES[surface];
     return Math.min(half, PATH_HALF[tags.highway] ?? half);
 }
@@ -213,6 +217,12 @@ export interface Line {
      * and whether those of a tunnel are shut in the hill, as `abutments` has it.
      */
     deck?: number; style?: BridgeStyle; gallery?: 1 | -1; abut?: [boolean, boolean]; shut?: [boolean, boolean];
+    /** A pedestrian access leg that reaches the next open junction before the first measured cover. */
+    ramp?: boolean;
+    /** Space from the bore axis to the neighbouring portal, per end and side (right, left). */
+    portalRoom?: [number[], number[]];
+    /** Drop to the nearest deck by each wing of the portal. */
+    portalDrop?: [number[], number[]];
     /** A track's count of sleepers from its start at each vertex, whole at its OSM vertices; whether a contact wire hangs over it. */
     sleepers?: number[]; wire?: boolean;
     /** A town road's sides with a sidewalk per segment, LEFT and RIGHT of town.ts, as townPieces decides them. */
@@ -247,7 +257,7 @@ export interface Shapes {
  * The numbers of stamp-core.wgsl that the gates of a line, the shore samples of the audit, the edges
  * of the water mesh and the reach of the sea use. bins.test.ts holds them equal to the shader's.
  */
-export const RULES = { BUFFER_M: 40, MESH_TEXELS: 4, GATE_COS: 0.70710678, SHORE_CELLS: 1.5, PORTAL_CELLS: 2, LIFT_M: 0.03, LIFT: 0.02, SHORE_SLOPE: 0.5, BED_DEPTH: 4 } as const;
+export const RULES = { BUFFER_M: 40, MESH_TEXELS: 4, GATE_COS: 0.70710678, SHORE_CELLS: 1.5, PORTAL_CELLS: 2, LIFT_M: 0.03, LIFT: 0.02, SHORE_SLOPE: 0.5, BED_DEPTH: 4, RIVER_BANK_M: 3 } as const;
 /** The bed of a lake and of the sea slopes over this many metres to its depth. */
 const BED_M = RULES.BED_DEPTH / RULES.SHORE_SLOPE;
 /** As MASK_RANGE of stamp.wgsl: the mask reads a road this far past its edge. */
@@ -277,7 +287,7 @@ function zebraTagged(tags: Record<string, string>): boolean {
 }
 
 /** The shapes of each decoded tile, made once: the stamps and the water of each of its nodes read them. */
-const shapes = new WeakMap<Feature[], Shapes & { tile: string }>();
+const shapes = new WeakMap<Feature[], Shapes & { tile: string; frontLines?: FrontLine[] }>();
 
 /**
  * The lines that a node reads at a level where no line shows: the water mesh draws the rivers and streams, and lifts
@@ -294,9 +304,10 @@ export function features(list: Feature[], tile: Node): Shapes {
     const name = `${tile.level}/${tile.x}/${tile.y}`;
     let known = shapes.get(list);
     if (known?.tile !== name) {
-        const made = shapesOf(list, tile);
+        const roads: FrontLine[] | undefined = tile.level === DEEPEST && frontsMade.get(list)?.tile !== name ? [] : undefined;
+        const made = shapesOf(list, tile, roads);
         if (tile.level < DEEPEST && !linesShow(tile.level + 1)) made.lines = made.lines.filter(({ kind }) => COARSE_KINDS.includes(kind));
-        shapes.set(list, (known = { tile: name, ...made }));
+        shapes.set(list, (known = { tile: name, ...made, frontLines: roads }));
     }
     return known;
 }
@@ -429,24 +440,64 @@ export function linesNear(shapes: Shapes, x: number, y: number, reach: number): 
     return nearBoxes(tileIndex(shapes).lines, [x, y, x, y], reach + 1);
 }
 
-/** The fronts of each decoded tile, made once: the house records of its quarters read them. */
-const frontsMade = new WeakMap<Feature[], { tile: string; fronts: Front[] }>();
+/** Intersect the channel line with all rings. Even-odd pairs give wet intervals along the line, excluding islands. */
+export function flowsThrough(rings: number[][], xy: number[], v: number): boolean {
+    const i = 2 * v, ax = xy[i], ay = xy[i + 1], bx = xy[i + 2], by = xy[i + 3];
+    // At a shared bank the endpoint belongs to the same side as the stamp's inside test.
+    if (insideRings(rings, ax, ay) || insideRings(rings, bx, by)) return true;
+    const dx = bx - ax, dy = by - ay;
+    // On a collinear bank use the same half-open side as insideRings, independent of flow direction.
+    const sign = dy > 0 || (dy === 0 && dx < 0) ? -1 : 1;
+    const cuts: number[] = [];
+    for (const ring of rings) {
+        let x = ring[ring.length - 2] - ax, y = ring[ring.length - 1] - ay, side = dx * y - dy * x;
+        for (let j = 0; j < ring.length; j += 2) {
+            const u = ring[j] - ax, w = ring[j + 1] - ay, next = dx * w - dy * u;
+            if ((sign * side > 0) !== (sign * next > 0)) cuts.push((x * w - y * u) / (next - side));
+            x = u;
+            y = w;
+            side = next;
+        }
+    }
+    cuts.sort((a, b) => a - b);
+    for (let j = 1; j < cuts.length; j += 2) if (Math.max(0, cuts[j - 1]) < Math.min(1, cuts[j])) return true;
+    return false;
+}
+
+interface Frontage {
+    front: Front;
+    fit: ReturnType<typeof houseBox>['fit'];
+    area: number;
+    /** A ground segment clears the mapped walls but crosses the fitted rectangle. */
+    crosses: boolean;
+}
+// Only the ground lines before the sidewalk and approach cuts give exactly the same fronts as the house worker.
+type FrontLine = Pick<Line, 'xy' | 'kind' | 'gallery' | 'h'>;
+/** Made once per decoded tile for all its quarters. */
+const frontsMade = new WeakMap<Feature[], { tile: string; fronts: Frontage[] }>();
 
 /**
  * Per building of a tile, in the order of its list, its front (faceRoads), from the tile's roads and paths on the ground alone.
  * Their lines leave out what only the stamps need, the sidewalks' test against the other beds and the approaches, whose
  * cuts move a line by at most one world unit.
  */
-export function fronts(list: Feature[], tile: Node): Front[] {
+export function fronts(list: Feature[], tile: Node): Frontage[] {
     const name = `${tile.level}/${tile.x}/${tile.y}`;
     let known = frontsMade.get(list);
     if (known?.tile !== name) {
-        const frame = frameOf(tile), town = townOf(frame.buildings(list)), lines: Line[] = [];
-        list.forEach((feature, f) => {
-            const type = lineType(feature.kind, feature.tags);
-            if (type === ROAD || type === PATH) addLines(lines, [], f, feature, type, frame, town);
-        });
-        frontsMade.set(list, (known = { tile: name, fronts: faceRoads(lines, town) }));
+        const built = shapes.get(list);
+        if (built?.tile === name && built.frontLines) {
+            known = { tile: name, fronts: faceRoads(built.frontLines, townOf(built.buildings)) };
+            built.frontLines = undefined;
+        } else {
+            const frame = frameOf(tile), town = townOf(frame.buildings(list)), roads: Line[] = [];
+            list.forEach((feature, f) => {
+                const type = lineType(feature.kind, feature.tags);
+                if (type === ROAD || type === PATH) addLines(roads, [], f, feature, type, frame, town);
+            });
+            known = { tile: name, fronts: faceRoads(roads, town) };
+        }
+        frontsMade.set(list, known);
     }
     return known.fronts;
 }
@@ -499,7 +550,7 @@ function lineType(kind: string, tags: Record<string, string>): number | undefine
  * Adds the lines of feature `feature` of the list, of primitive kind `type`. In a town, a road's sidewalk keeps out of the
  * `beds` of the other lines where they are given.
  */
-function addLines(lines: Line[], bridges: Shapes['bridges'], feature: number, { kind, tags, parts }: Feature, type: number, { world, drawn }: Frame, town: Town, beds?: () => Beds): void {
+function addLines(lines: Line[], bridges: Shapes['bridges'], feature: number, { kind, tags, parts }: Feature, type: number, { world, drawn }: Frame, town: Town, beds?: () => Beds, roads?: FrontLine[]): void {
     const river = type === RIVER || type === STREAM, bridge = type === BRIDGE, bore = type === TUNNEL, path = Object.hasOwn(PATH_HALF, tags.highway), track = isTrack(tags);
     const surface = track ? trackSurface(tags) : surfaceOf(tags), h = halfOf(kind, tags), code = river ? 0 : Object.keys(SURFACES).indexOf(surface) + 1;
     const profile = profileOf(kind === 'tunnel' || kind === 'gallery' ? (path ? 'path' : 'road') : kind, river ? waterwayOf(kind, tags) : classOf(tags));
@@ -530,7 +581,8 @@ function addLines(lines: Line[], bridges: Shapes['bridges'], feature: number, { 
             if (heights.length >= 2) {
                 const start = end - heights.length;
                 const whole: Shape = 'anchors' in curve ? { xy: run, z: heights, anchors: curve.anchors.slice(start, end), plan: planPart(curve.plan, start, end) } : smoothed(run, heights);
-                const [shape, sides] = sidewalk || paving ? townPieces(whole, town, sidewalk && beds ? clearOf(beds, feature, h, sidewalk) : undefined, sidewalk && h + sidewalk) : [whole, []];
+                const front = roads && sidewalk ? [whole.xy[0], whole.xy[1]] : undefined;
+                const [shape, sides] = sidewalk || paving ? townPieces(whole, town, sidewalk && beds ? clearOf(beds, feature, h, sidewalk) : undefined, sidewalk && h + sidewalk, front) : [whole, []];
                 const n = shape.z.length, paved = (v: number) => paving && sides[v] !== 0, sideWays = sideWaysOf?.(shape.xy);
                 const stroke = part.plan && (type === ROAD || type === BRIDGE || type === TUNNEL) ? strokeAt(part.plan, xy, start, world) : undefined;
                 for (let from = 0, to = 1; to < n; to++) {
@@ -542,6 +594,7 @@ function addLines(lines: Line[], bridges: Shapes['bridges'], feature: number, { 
                         parts: bore ? tags.parts : undefined,
                     };
                     if (type === RAIL) line.sleepers = sleepers(line);
+                    if (roads && (type === ROAD || type === PATH)) roads.push({ xy: front ?? line.xy, kind: type, gallery: line.gallery, h: line.h });
                     lines.push(line);
                     from = to;
                 }
@@ -560,7 +613,7 @@ function addLines(lines: Line[], bridges: Shapes['bridges'], feature: number, { 
     }
 }
 
-function shapesOf(list: Feature[], tile: Node): Shapes {
+function shapesOf(list: Feature[], tile: Node, roads?: FrontLine[]): Shapes {
     const frame = frameOf(tile), { world, drawn, area } = frame;
     const lines: Line[] = [], lakes: Lake[] = [], seas: Lake[] = [], areas: Shapes['areas'] = [], pads: Lake[] = [], crossings: Shapes['crossings'] = [];
     const bridges: Shapes['bridges'] = [];
@@ -589,7 +642,7 @@ function shapesOf(list: Feature[], tile: Node): Shapes {
             continue;
         }
         const type = lineType(kind, tags);
-        if (type !== undefined) addLines(lines, bridges, feature, list[feature], type, frame, town, beds);
+        if (type !== undefined) addLines(lines, bridges, feature, list[feature], type, frame, town, beds, buildings.length ? roads : undefined);
     }
     approaches(lines);
     junctionPlanes(lines);
@@ -641,6 +694,18 @@ export const headWays = (way: string) => {
     return Array.from({ length: v.length / 2 }, (_, w) => `${v[2 * w] / 16},${v[2 * w + 1] / 16}`);
 };
 
+/** On level 17 the slope over a bore ends within PORTAL_CELLS plus a diagonal of mesh cells. */
+export const portalDepth = (y: number) => (RULES.PORTAL_CELLS + Math.SQRT2) * RULES.MESH_TEXELS * 32 * metresPerUnit(y) + 1;
+
+/** Mouths of open bores, with their unit direction into the hill. */
+export function tunnelMouths(lines: Line[], take: (line: Line) => boolean) {
+    return lines.filter(line => line.kind === TUNNEL && line.abut && take(line)).flatMap(line => [0, 1].filter(end => line.abut![end]).map(end => {
+        const n = line.z.length, v = end ? n - 1 : 0, w = end ? n - 2 : 1, x = line.xy[2 * v], y = line.xy[2 * v + 1];
+        const dx = line.xy[2 * w] - x, dy = line.xy[2 * w + 1] - y, l = Math.hypot(dx, dy) || 1;
+        return { line, end, x, y, z: line.z[v], ux: dx / l, uy: dy / l };
+    }));
+}
+
 /**
  * The ends of the bridges and the tunnels that meet the ground: an abutment, a portal. An end meets the
  * ground where it meets a road, a path or a track on it, and where a bridge and a tunnel meet: in the hillside.
@@ -650,16 +715,76 @@ export const headWays = (way: string) => {
 function abutments(lines: Line[], list: Feature[]): void {
     const vertices = (kinds: number[]) => new Set(lines.filter(({ kind }) => kinds.includes(kind)).flatMap(({ xy }) => xy.filter((_, i) => i % 2 === 0).map((x, v) => `${x},${xy[2 * v + 1]}`)));
     const bridge = vertices([ROAD, PATH, RAIL, TUNNEL]), tunnel = vertices([ROAD, PATH, RAIL, BRIDGE]);
-    const closed = new Set<string>();
+    const closed = new Set<string>(), boxes = new Map<string, number>();
     for (const { kind, tags } of list) {
-        if (kind !== 'tunnel-end' || !tags.way || tags.part !== 'free' || tags.collar.split(' ').some(c => Number(c) !== 0)) continue;
-        for (const key of headWays(tags.way)) closed.add(key);
+        if (kind !== 'tunnel-end' || !tags.way) continue;
+        if (tags.part === 'box' && tags.shift === '0') boxes.set(headWays(tags.way)[0], Number(tags.collar));
+        if (tags.part === 'free' && tags.collar.split(' ').every(c => Number(c) === 0)) {
+            for (const key of headWays(tags.way)) closed.add(key);
+        }
     }
     for (const line of lines) {
         if (line.kind !== BRIDGE && line.kind !== TUNNEL) continue;
         const n = line.z.length, ground = line.kind === BRIDGE ? bridge : tunnel, ends = [`${line.xy[0]},${line.xy[1]}`, `${line.xy[2 * n - 2]},${line.xy[2 * n - 1]}`];
         line.abut = [ground.has(ends[0]), ground.has(ends[1])];
         if (line.kind === TUNNEL) line.shut = [!line.abut[0] && closed.has(ends[0]), !line.abut[1] && closed.has(ends[1])];
+        if (line.kind === TUNNEL && line.deck === BORE_PATH_M && line.abut.every(Boolean) && line.parts?.includes('none')) {
+            const collar = Math.max(...ends.map(key => boxes.get(key) ?? 0));
+            const { xy } = line;
+            let length = 0;
+            for (let v = 2; v < xy.length; v += 2) length += Math.hypot(xy[v] - xy[v - 2], xy[v + 1] - xy[v - 1]) * metresPerUnit(xy[v - 1]);
+            if (collar > 0 && collar >= length) line.ramp = true;
+        }
+    }
+    // At adjacent parallel road mouths share the available width in proportion to the two roads.
+    // Only fallback bores need this: the measured parts already have common heads.
+    const mouths = tunnelMouths(lines, l => l.deck === BORE_M && !!l.parts?.includes('none'));
+    const reserve = (a: typeof mouths[number], cross: number, space: number, drop = 0) => {
+        const room = (a.line.portalRoom ??= [[Infinity, Infinity], [Infinity, Infinity]])[a.end], side = cross > 0 ? 1 : 0;
+        if (space >= room[side]) return;
+        room[side] = space;
+        if (drop > 0 || a.line.portalDrop) (a.line.portalDrop ??= [[0, 0], [0, 0]])[a.end][side] = drop;
+    };
+    for (const a of mouths) for (const b of mouths) {
+        if (a.line === b.line || Math.abs(a.z - b.z) >= BORE_M || a.ux * b.ux + a.uy * b.uy < 0.9) continue;
+        const unit = metresPerUnit(a.y), x = (b.x - a.x) * unit, y = (b.y - a.y) * unit, cross = x * a.uy - y * a.ux;
+        const width = a.line.h + b.line.h;
+        if (Math.abs(cross) < width / 2 || Math.abs(cross) > width + 2 * BORE_M) continue;
+        const along = x * a.ux + y * a.uy, room = Math.abs(cross) * a.line.h / width;
+        if (Math.abs(along) <= Math.min(a.line.h, b.line.h)) reserve(a, cross, room);
+        // Where a staggered opening runs beside the next portal, trim only that portal's
+        // facing wing. Its full carriageway and the thickness of its wall still fit.
+        else if (along < 0 && along >= -2 * portalDepth(a.y) && Math.abs(a.z - b.z) <= 1) {
+            reserve(a, cross, Math.max(room, a.line.h + ROAD_PORTAL.margin + ROAD_PORTAL.wall));
+        }
+    }
+    // Reserve the whole corridor beside the portal, including the ramp's parapet. The nearest
+    // edge of a straight segment is at one of the two ends of its overlap with the box.
+    if (!mouths.length) return;
+    for (const { kind, xy, z, h, code } of lines) {
+        if (kind !== BRIDGE || code >= RAIL_CODE) continue;
+        for (const a of mouths) {
+            const unit = metresPerUnit(a.y), depth = portalDepth(a.y);
+            for (let i = 1; i < z.length; i++) {
+                const x = (xy[2 * i - 2] - a.x) * unit, y = (xy[2 * i - 1] - a.y) * unit;
+                const dx = (xy[2 * i] - a.x) * unit - x, dy = (xy[2 * i + 1] - a.y) * unit - y;
+                const start = x * a.ux + y * a.uy, along = dx * a.ux + dy * a.uy;
+                if (Math.max(start, start + along) < 0 || Math.min(start, start + along) > depth || !along) continue;
+                const cosine = Math.abs(along) / Math.hypot(dx, dy);
+                if (cosine <= 0.8) continue;
+                const edge = (s: number) => {
+                    const u = Math.max(0, Math.min(1, (s - start) / along));
+                    const cross = (x + u * dx) * a.uy - (y + u * dy) * a.ux;
+                    return { cross, drop: a.z - z[i - 1] - u * (z[i] - z[i - 1]) };
+                };
+                const first = edge(0), last = edge(depth);
+                const space = Math.min(Math.abs(first.cross), Math.abs(last.cross)) - (h + PARAPET_M) / cosine;
+                // A deck through the axis is the approach, or a crossing on a different level.
+                if (first.cross * last.cross <= 0 || space < a.line.h / 2 || space >= a.line.h + BORE_M) continue;
+                if (Math.min(first.drop, last.drop) >= BORE_M || Math.max(first.drop, last.drop) <= -BORE_M) continue;
+                reserve(a, first.cross, space, Math.max(first.drop, last.drop));
+            }
+        }
     }
 }
 
@@ -703,16 +828,25 @@ function cramped({ xy, plan }: Pick<Line, 'xy' | 'plan'>, edge: number): number[
  * change; the cuts keep its shape. Where a sidewalk's outer edge lies `edge` metres out, a tight bend
  * takes it off its inside (cramped): within ROOM_ALONG_M, which the tile's buffer holds.
  */
-function townPieces({ xy, z, anchors, plan }: Shape, town: Town, clear?: Clear, edge = 0): [Shape, number[]] {
+function townPieces({ xy, z, anchors, plan }: Shape, town: Town, clear?: Clear, edge = 0, front?: number[]): [Shape, number[]] {
     const out: Shape = { xy: [xy[0], xy[1]], z: [z[0]], anchors: [anchors[0]], plan: plan && planPart(plan, 0, 1) }, sides: number[] = [];
     const cut = edge ? cramped({ xy, plan }, edge) : [];
     for (let v = 0; v + 1 < z.length; v++) {
         const [ax, ay, bx, by] = xy.slice(2 * v, 2 * v + 4), dx = bx - ax, dy = by - ay, unit = metresPerUnit(ay), count = Math.max(1, Math.ceil(Math.hypot(dx, dy) * unit / PIECE_M));
+        let previous = false;
         const pieces = Array.from({ length: count }, (_, k) => {
             const x = ax + dx * (k + 0.5) / count, y = ay + dy * (k + 0.5) / count;
-            if (!builtNear(town, x, y, BUILT_M / unit)) return 0;
+            const built = builtNear(town, x, y, BUILT_M / unit);
+            // The house worker has no other beds to test. Record those cuts before applying clearance.
+            if (front) {
+                const here = built && cut[v] !== (LEFT | RIGHT);
+                if (k && here !== previous) front.push(Math.round(ax + dx * k / count), Math.round(ay + dy * k / count));
+                previous = here;
+            }
+            if (!built) return 0;
             return (clear ? (clear(x, y, dx, dy, LEFT) ? LEFT : 0) | (clear(x, y, dx, dy, RIGHT) ? RIGHT : 0) : LEFT | RIGHT) & ~(cut[v] ?? 0);
         });
+        front?.push(bx, by);
         for (let k = 1; k <= count; k++) {
             if (k < count && pieces[k] === pieces[k - 1]) continue;
             sides.push(pieces[k - 1]);
@@ -812,31 +946,39 @@ type Front = [number, number] | undefined;
  * path within REACHED_M, fronts that road with its nearest wall that faces it. Only the house and the lines
  * near it decide, so each tile that holds them all draws it alike.
  */
-function faceRoads(lines: Line[], town: Town): Front[] {
-    // Per building, the least gap to the edge of a road and that road; -Infinity where a road or a path reaches it.
-    const nearest = town.rings.map(() => ({ gap: BUILT_M, road: undefined as Line | undefined }));
+function faceRoads(lines: FrontLine[], town: Town): Frontage[] {
+    // A rotated corner can reach a path outside the mapped walls' bounding box.
+    const houses = town.rings.map(ring => houseBox(ring, metresPerUnit(ring[1])));
+    const bounds = gridOf(houses.map(({ box }) => ringsBox([box])));
+    const result: Frontage[] = houses.map(({ fit, area }) => ({ front: undefined, fit, area, crosses: false }));
+    // The nearest road, with a gap of -Infinity where a road or a path reaches the building.
+    const nearest = town.rings.map(() => ({ gap: BUILT_M, road: undefined as FrontLine | undefined }));
     for (const line of lines) {
         if (line.kind !== ROAD && line.kind !== PATH) continue;
         const road = line.kind === ROAD && !line.gallery;
-        for (let v = 0; v + 1 < line.z.length; v++) {
+        for (let v = 0; 2 * v + 3 < line.xy.length; v++) {
             const ax = line.xy[2 * v], ay = line.xy[2 * v + 1], bx = line.xy[2 * v + 2], by = line.xy[2 * v + 3], unit = metresPerUnit(ay);
-            near(town, ax, ay, bx, by, (line.h + (road ? BUILT_M : REACHED_M)) / unit, b => {
+            near(bounds, ax, ay, bx, by, (line.h + (road ? BUILT_M : REACHED_M)) / unit, b => {
                 // The gap of the boxes bounds the ring's: a ring that this segment can neither reach nor come nearer to stays.
-                const box = town.boxes[b], it = nearest[b];
+                const box = bounds.boxes[b], it = nearest[b];
                 const gx = Math.max(0, box[0] - Math.max(ax, bx), Math.min(ax, bx) - box[2]), gy = Math.max(0, box[1] - Math.max(ay, by), Math.min(ay, by) - box[3]);
                 const apart = Math.sqrt(gx * gx + gy * gy) * unit - line.h;
                 if (apart >= REACHED_M && (!road || apart >= it.gap)) return;
                 const gap = ringDistance(town.rings[b], ax, ay, bx, by) * unit - line.h;
+                if (!line.gallery && !result[b].crosses && apart < 0 && gap >= 0 && ringDistance(houses[b].box, ax, ay, bx, by) * unit < line.h) result[b].crosses = true;
                 if (gap < REACHED_M) it.gap = -Infinity;
                 else if (road && gap < it.gap) [it.gap, it.road] = [gap, line];
             });
         }
     }
-    return nearest.map(({ gap, road }, b) => (gap >= REACHED_M && road ? frontOf(town.rings[b], road) : undefined));
+    nearest.forEach(({ gap, road }, b) => {
+        if (gap >= REACHED_M && road) result[b].front = frontOf(town.rings[b], road);
+    });
+    return result;
 }
 
 /** The outward direction of the nearest wall of a building's outer ring that faces a road; none where no wall faces it. */
-function frontOf(ring: number[], road: Line): Front {
+function frontOf(ring: number[], road: FrontLine): Front {
     const n = ring.length / 2, unit = metresPerUnit(ring[1]);
     // The ring's outside lies right of each edge (y south) where its area is positive. About its first vertex: products of world units lose float64 bits.
     let twice = 0;
@@ -854,9 +996,9 @@ function frontOf(ring: number[], road: Line): Front {
 }
 
 /** The point of a line nearest to x, y. */
-function closest(line: Line, x: number, y: number): { x: number; y: number } {
+function closest(line: FrontLine, x: number, y: number): { x: number; y: number } {
     let best = { d: Infinity, x, y };
-    for (let v = 0; v + 1 < line.z.length; v++) {
+    for (let v = 0; 2 * v + 3 < line.xy.length; v++) {
         const ax = line.xy[2 * v], ay = line.xy[2 * v + 1], dx = line.xy[2 * v + 2] - ax, dy = line.xy[2 * v + 3] - ay;
         const t = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))), px = ax + t * dx, py = ay + t * dy, d = (px - x) ** 2 + (py - y) ** 2;
         if (d < best.d) best = { d, x: px, y: py };
@@ -864,14 +1006,17 @@ function closest(line: Line, x: number, y: number): { x: number; y: number } {
     return best;
 }
 
-/** The distance between a ring and a segment that does not cross it, in their units. */
-function ringDistance(ring: number[], ax: number, ay: number, bx: number, by: number): number {
-    let best = Infinity;
+/** The distance from a segment to a filled ring, in their units. */
+export function ringDistance(ring: number[], ax: number, ay: number, bx: number, by: number): number {
+    let best = Infinity, inside = false;
     for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+        const x = ring[i], y = ring[i + 1], u = ring[j], v = ring[j + 1];
+        if ((y > ay) !== (v > ay) && ax < x + (ay - y) * (u - x) / (v - y)) inside = !inside;
+        if (crossesEdge(ax, ay, bx, by, x, y, u, v)) return 0;
         best = Math.min(best, segmentDistance(ring[i], ring[i + 1], ax, ay, bx, by), segmentDistance(ax, ay, ring[j], ring[j + 1], ring[i], ring[i + 1]),
             segmentDistance(bx, by, ring[j], ring[j + 1], ring[i], ring[i + 1]));
     }
-    return best;
+    return inside ? 0 : best;
 }
 
 /** The lines whose shared vertices are junctions of the road cores: roads, tracks, bridges and tunnels. */
@@ -1095,6 +1240,10 @@ export function insideRings(rings: number[][], x: number, y: number): boolean {
 
 /** As crosses() of stamp-core.wgsl: whether the way from origin o to p crosses edge a-b, with p moved by ε(1, ε). */
 export function crosses([ox, oy]: number[], [px, py]: number[], [ax, ay, bx, by]: number[]): boolean {
+    return crossesEdge(ox, oy, px, py, ax, ay, bx, by);
+}
+
+function crossesEdge(ox: number, oy: number, px: number, py: number, ax: number, ay: number, bx: number, by: number): boolean {
     const left = (ux: number, uy: number, wx: number, wy: number) => ux * wy > uy * wx || (ux * wy === uy * wx && (uy < 0 || (uy === 0 && ux > 0)));
     const one = (bx - ax) * (oy - ay) - (by - ay) * (ox - ax) > 0;
     return left(ax - ox, ay - oy, px - ox, py - oy) !== left(bx - ox, by - oy, px - ox, py - oy) && one !== left(bx - ax, by - ay, px - ax, py - ay);
@@ -1202,6 +1351,8 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
     let heights = false;
     // The inner cells that the records' ways reach.
     const ways = new Set<number>();
+    // A stream's stamp reaches only the cells of the water area through which it flows.
+    const streams = new Map<number[][], { at: number; touched: number[] }[]>();
     // A record holds a number of its line in 16 bits, which groups the line's segments in a cell (stamp-core.wgsl): its
     // index in the tile, or, in a tile with more lines, its place among the node's lines with records. A node with more
     // than 2^16 of those passes STAMP_WORDS with their records alone, so it stamps nothing.
@@ -1212,15 +1363,25 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
         // The records shape the ways on the near levels only (model.wgsl), and the ground under a bridge
         // there (the decks' ceilings): its deck terms stay off those levels.
         const way = (line.kind === ROAD || line.kind === PATH || line.kind === RAIL || (line.kind === BRIDGE && node.level >= NEAR));
-        if (line.kind === STREAM || ((!stamps || way) && node.level < NEAR)) continue;
+        const stream = line.kind === STREAM;
+        if ((stream && (!areas || !shapes.areas.length)) || ((!stamps || way) && node.level < NEAR)) continue;
         const reach = reachOf(line, node.level), n = line.z.length, end = (v: number) => v === 0 || v === n - 1;
+        // Only a fallback road portal has a full-width sill. Measured parts fit the existing hill.
+        const portals = node.level >= 17 && line.kind === TUNNEL && line.deck === BORE_M && !parts?.built.has(line) && line.abut;
         // A bridge's or a tunnel's metres from its start at each vertex: it rests on its abutments, or runs on the ground into its portal, a few mesh cells from an end that meets the ground.
         const along = [0];
         for (let v = 1; v < n; v++) along.push(along[v - 1] + Math.hypot(line.xy[2 * v] - line.xy[2 * v - 2], line.xy[2 * v + 1] - line.xy[2 * v - 1]) * metresPerUnit(line.xy[2 * v + 1]));
         for (let v = 0; v + 1 < n; v++) {
             const [ax, ay, bx, by] = line.xy.slice(2 * v, 2 * v + 4);
-            const touched = within([Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)], reach);
+            if ((stream || line.kind === RIVER) && ax === bx && ay === by) continue;
+            const box = [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)];
+            const touched = within(box, reach);
             if (!touched.length) continue;
+            // Inside an area the ground plan leaves the bed to the stamp. The stream still owns its line outside.
+            const { outlines } = index;
+            const pooled = stream ? nearBoxes(outlines, box, 0).filter(k => k >= outlines.areasFrom && k < outlines.buildingsFrom
+                && flowsThrough(shapes.areas[k - outlines.areasFrom].rings, line.xy, v)) : undefined;
+            if (pooled && !pooled.length) continue;
             const number = way || !numbers ? id : (numbers.get(id) ?? numbers.set(id, numbers.size).get(id)!);
             heights ||= stamps;
             if (way) {
@@ -1229,11 +1390,13 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
             }
             const [mx, my] = mitre(line, v), [nx, ny] = mitre(line, v + 1);
             const dead = (w: number) => end(w) && !(PAVED_CODES.includes(line.code) ? runsOnOf : joinsOf)(lines).has(`${line.xy[2 * w]},${line.xy[2 * w + 1]}`);
-            const flags = line.kind === BRIDGE || line.kind === TUNNEL ? 0 : (dead(v) ? CORE_A : 0) | (dead(v + 1) ? CORE_B : 0) | (end(v) ? CONE_A : 0) | (end(v + 1) ? CONE_B : 0);
+            const flags = portals ? (v === 0 && portals[0] ? PORTAL_A : 0) | (v === n - 2 && portals[1] ? PORTAL_B : 0)
+                : line.kind === BRIDGE || line.kind === TUNNEL ? 0 : (dead(v) ? CORE_A : 0) | (dead(v + 1) ? CORE_B : 0) | (end(v) ? CONE_A : 0) | (end(v + 1) ? CONE_B : 0);
             // The deck, the bore or the roof in decimetres; the top bit marks a gallery whose hill is on its right.
             const deck = Math.min(line.gallery ? 127 : 255, Math.round(10 * (line.deck ?? 0))) | (line.gallery === -1 ? 128 : 0);
             // A bridge's or a tunnel's metres from its ends where they meet the ground, a gallery's from its ends, a track's sleepers; else a road's tilts.
-            const ends = line.abut ? [line.abut[0] ? along[v] : 1e30, line.abut[1] ? along[n - 1] - along[v + 1] : 1e30].map(f)
+            // An open ramp stays in the portal core for its whole length.
+            const ends = line.ramp ? [f(-1e30), f(-1e30)] : line.abut ? [line.abut[0] ? along[v] : 1e30, line.abut[1] ? along[n - 1] - along[v + 1] : 1e30].map(f)
                 : line.gallery ? [along[v], along[n - 1] - along[v + 1]].map(f) : line.sleepers ? [line.sleepers[v], line.sleepers[v + 1]].map(f)
                     : [line.tilt?.[2 * v] ?? 0, line.tilt?.[2 * v + 1] ?? 0];
             // Word 5 holds the sides with a sidewalk in bits 4 and 5. Word 13 holds, beside the line's index, in
@@ -1246,7 +1409,12 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
             const bare = stop ? dm(stop[0] - along[v]) | (dm(stop[1] - (along[n - 1] - along[v + 1])) << 16) : 0;
             const at = record([ax, ay, bx, by, line.kind, ((line.sidewalks?.[v] ?? 0) << 4) | (flags << 8) | (line.profile << 16) | (deck << 24), f(line.z[v]), f(line.z[v + 1]), f(line.h),
                 pair(mx, my), pair(nx, ny), pair(rise(v), rise(v + 1)), bare, number | (taper(v) << 16) | (taper(v + 1) << 24), ...ends]);
-            for (const c of touched) cells[2][c].push(at);
+            if (pooled) {
+                for (const k of pooled) {
+                    const rings = shapes.areas[k - outlines.areasFrom].rings;
+                    (streams.get(rings) ?? streams.set(rings, []).get(rings)!).push({ at, touched });
+                }
+            } else for (const c of touched) cells[2][c].push(at);
         }
     }
     // The stamps of a node read only the cells inside its apron.
@@ -1256,12 +1424,13 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
     const { outlines } = index, all = Array.from({ length: GRID * GRID }, (_, c) => c);
     // No outline acts farther than REACH_M past its box.
     const item = (kind: number, box: number[], lake: Lake, river = false) => {
-        // An area acts only inside it: its edges go to the cells that they cross, so a village's cells stay
+        // A river includes the bank outside it. A building's edges go only to cells they cross, so a village's cells stay
         // short. The sea acts no farther than the end of its bed's slope from its coast, so its long coasts
         // stay short too: BED_M past sea_band of stamp-core.wgsl, in units at most a shore band and the
         // buffer less BED_M, a metre and two texels.
         const band = Math.min(RULES.SHORE_CELLS * RULES.MESH_TEXELS * 2 ** shift, Math.max(0, (RULES.BUFFER_M - 1 - BED_M) * units - 2 * 2 ** shift));
-        const metres = kind === AREA ? 0 : kind === SEA ? BED_M + band / units : REACH_M, reach = metres * units;
+        const bank = river && node.level >= NEAR ? RULES.RIVER_BANK_M : 0;
+        const metres = kind === AREA ? bank : kind === SEA ? BED_M + band / units : REACH_M, reach = metres * units;
         if (box[2] < x0 - reach || box[0] > x0 + span + reach || box[3] < y0 - reach || box[1] > y0 + span + reach) return [];
         const edges = new Map<number, number[]>();
         for (const ring of lake.rings) for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
@@ -1271,12 +1440,12 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
             const at = record([ax, ay, bx, by, EDGE]);
             for (const c of touched) (edges.get(c) ?? edges.set(c, []).get(c)!).push(at);
         }
-        const cells = kind === AREA ? within(box, 0) : all;
+        const cells = kind === AREA ? within(box, bank) : all;
         return [{ lake, kind, edges, cells, river }];
     };
     const near = nearBoxes(outlines, square, REACH_M * units + 1).flatMap(k => {
         const kind = k < outlines.seasFrom ? LAKE : k < outlines.padsFrom ? SEA : k < outlines.areasFrom ? PAD : AREA, box = outlines.boxes[k];
-        // A river's area reaches every level, as its river's stamp does: the river stamps nothing in it (stamp-core.wgsl).
+        // A river's area reaches every level, as its river's stamp does.
         const river = kind === AREA && k < outlines.buildingsFrom;
         if ((kind === SEA && !seaShows(node.level)) || (kind === PAD && node.level < PAD_LEVEL) || (kind === AREA && (!areas || (!river && node.level < NEAR)))) return [];
         const lake = kind === LAKE ? lakes[k] : kind === SEA ? seas[k - outlines.seasFrom] : kind === PAD ? pads[k - outlines.padsFrom]
@@ -1311,14 +1480,22 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
         // Without an edge in the node, every cell lies on the side of the first.
         const marker = record([0, 0, 0, 0, kind, river ? 1 : 0, f(lake.level)]);
         const side = edges.size || !reached.length ? undefined : insideRings(lake.rings, ...origins[reached[0]]);
+        const segments = river && streams.get(lake.rings);
+        const wet = segments && new Set<number>();
         let used = false;
         for (const c of reached) {
             const inside = side ?? insideRings(lake.rings, ...origins[c]);
             if (!inside && !edges.has(c)) continue;
             cells[1][c].push(...(edges.get(c) ?? []), marker | (inside ? INSIDE : 0));
+            if (wet) wet.add(c);
             used ||= inner(c);
             // A lake takes its inside, where nothing grows; the open sea needs no mask.
             mask ||= inner(c) && (edges.has(c) || kind === AREA || kind === LAKE);
+        }
+        if (segments && wet) for (const { at, touched } of segments) for (const c of touched) {
+            if (!wet.has(c)) continue;
+            cells[2][c].push(at);
+            heights ||= inner(c);
         }
         // The box of a sea polygon covers much land, where it stamps nothing.
         heights ||= used && kind !== AREA;

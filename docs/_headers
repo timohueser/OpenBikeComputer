@@ -1,0 +1,15 @@
+# Cache rules of the site host. Every other file keeps the host default, `max-age=0, must-revalidate`:
+# the browser asks again on each visit. A file answers 304 to its ETag; an HTML page has none.
+# Only a file with a hash of its content in its name may be immutable: a new build gives it a new name.
+
+# Vite names every file of the web app's assets folder after its content.
+/plan/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Trunk names the landing-page demo after its content (filehash is on by default).
+/obc-web-demo-*
+  Cache-Control: public, max-age=31536000, immutable
+
+# The host sends text types without a charset. This file has non-ASCII text and no byte-order mark.
+/plan/third-party-licenses.txt
+  Content-Type: text/plain; charset=utf-8

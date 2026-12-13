@@ -2,13 +2,13 @@
 // build version, the hash of the code that makes it (model.ts: the plan's cells, stamps.ts:
 // the stamp worker's nodes, houses.ts: the house records of a tile). That code is a pure function of its input, so
 // an entry is byte-equal to what the worker makes. It also keeps the model files of the build (instances/model-files.ts),
-// whose names change with their content. The least recently used entries leave past the cap.
+// and the terrain tiles of immutable packs (stream/terrain.ts), keyed by content. The least recently used entries leave past the cap.
 
 /**
  * The device storage of each kind: past its cap, the least recently used entries of the kind go. Together
- * 280 MiB; a view writes more cell bytes than stamp bytes. The cap of the models holds the model files of many regions.
+ * 296 MiB; a view writes more cell bytes than stamp bytes. The cap of the models holds the model files of many regions.
  */
-export const CAPS = { cells: 192 * 2 ** 20, stamps: 64 * 2 ** 20, houses: 16 * 2 ** 20, models: 8 * 2 ** 20 };
+export const CAPS = { cells: 192 * 2 ** 20, stamps: 64 * 2 ** 20, houses: 16 * 2 ** 20, models: 8 * 2 ** 20, terrain: 16 * 2 ** 20 };
 /** The kinds that no build opens any more: `open` deletes them, as it deletes the caches of another release or build. */
 const RETIRED = ['trailview-trees/'];
 /** The entry's first word, then the count of parts, their lengths in words and the SHA-256 of the parts. */
@@ -16,7 +16,7 @@ const MAGIC = 0x4f424343;
 const DIGEST_WORDS = 8;
 /** The key of the index: each entry's bytes, least recently used first. */
 const INDEX = 'https://cache.invalid/index';
-/** The index is saved at most this often. */
+/** Batch changes in read order. */
 const SAVE_MS = 2000;
 
 const urlOf = (key: string) => `https://cache.invalid/${key}`;
@@ -51,15 +51,17 @@ export async function decode(buffer: ArrayBuffer): Promise<Uint32Array<ArrayBuff
     return lengths.map(length => words.slice(at, (at += length)));
 }
 
+type SharedIndex = { name: string; locks: LockManager; hits: Set<string> };
+
 export class DeviceCache {
     private saving?: ReturnType<typeof setTimeout>;
     /** Each entry's bytes, least recently used first. */
-    private readonly index = new Map<string, number>();
+    private index = new Map<string, number>();
     /** Settles once the saved index is merged in: a read does not wait for it, a write and a save do. */
     private readonly loaded: Promise<void>;
 
-    private constructor(private readonly cache: Cache, private readonly cap: number) {
-        this.loaded = this.load().catch(() => {});
+    private constructor(private readonly cache: Cache, private readonly cap: number, private readonly shared?: SharedIndex) {
+        this.loaded = shared ? Promise.resolve() : this.load().catch(() => {});
     }
 
     /**
@@ -67,10 +69,11 @@ export class DeviceCache {
      * the context has no Cache Storage. A cache of the kind for another release or build goes, in the background.
      */
     static async open(kind: string, release: string, build: string, cap: number): Promise<DeviceCache | undefined> {
-        if (!globalThis.caches) return undefined;
+        if (!globalThis.caches || (kind === 'terrain' && !globalThis.navigator?.locks)) return undefined;
         const prefix = `trailview-${kind}/`, name = `${prefix}${await sha256(release)}/${build}`;
         void caches.keys().then(names => Promise.all(names.filter(other => (other.startsWith(prefix) && other !== name) || RETIRED.some(kind => other.startsWith(kind))).map(other => caches.delete(other)))).catch(() => {});
-        return new DeviceCache(await caches.open(name), cap);
+        const shared = kind === 'terrain' ? { name, locks: navigator.locks, hits: new Set<string>() } : undefined;
+        return new DeviceCache(await caches.open(name), cap, shared);
     }
 
     /**
@@ -94,9 +97,14 @@ export class DeviceCache {
         const url = urlOf(key), response = await this.cache.match(url);
         if (!response) return undefined;
         const parts = await decode(await response.arrayBuffer());
-        this.index.delete(url);
-        if (parts) this.index.set(url, Number(response.headers.get('x-bytes')) || 0);
-        else await this.cache.delete(url);
+        if (this.shared) {
+            this.shared.hits.delete(url);
+            if (parts) this.shared.hits.add(url);
+        } else {
+            this.index.delete(url);
+            if (parts) this.index.set(url, Number(response.headers.get('x-bytes')) || 0);
+        }
+        if (!parts) await this.cache.delete(url);
         this.save();
         return parts;
     }
@@ -105,16 +113,25 @@ export class DeviceCache {
     async write(key: string, parts: Uint32Array[]): Promise<void> {
         const url = urlOf(key), blob = await encode(parts);
         if (blob.size > this.cap) return;
-        await this.cache.put(url, new Response(blob, { headers: { 'x-bytes': String(blob.size) } }));
+        if (this.shared) return this.update(this.shared, { url, blob });
+        await this.put(url, blob);
         await this.loaded;
+        await this.reserve(url, blob.size);
+        this.save();
+    }
+
+    private put(url: string, blob: Blob): Promise<void> {
+        return this.cache.put(url, new Response(blob, { headers: { 'x-bytes': String(blob.size) } }));
+    }
+
+    private async reserve(url: string, size: number): Promise<void> {
         this.index.delete(url);
-        this.index.set(url, blob.size);
+        this.index.set(url, size);
         for (const old of this.index.keys()) {
             if (this.bytes <= this.cap) break;
             this.index.delete(old);
             await this.cache.delete(old);
         }
-        this.save();
     }
 
     /** The bytes of all entries that it knows the size of. */
@@ -124,10 +141,35 @@ export class DeviceCache {
         return sum;
     }
 
+    /** Terrain readers in different tabs share the budget. A hit cannot restore an evicted tile. */
+    private async update({ locks, name, hits }: SharedIndex, tile?: { url: string; blob: Blob }): Promise<void> {
+        await locks.request(name, async () => {
+            const saved: Record<string, number> = await (await this.cache.match(INDEX))?.json() ?? {};
+            this.index = new Map(Object.entries(saved));
+            for (const url of hits) {
+                const size = this.index.get(url);
+                if (size === undefined) continue;
+                this.index.delete(url);
+                this.index.set(url, size);
+            }
+            hits.clear();
+            if (tile) await this.reserve(tile.url, tile.blob.size);
+            // A tab closing between puts can leave a reservation, never an uncounted tile.
+            await this.persist();
+            if (tile) await this.put(tile.url, tile.blob);
+        });
+    }
+
+    private persist(): Promise<void> {
+        return this.cache.put(INDEX, Response.json(Object.fromEntries(this.index)));
+    }
+
     private save(): void {
         this.saving ??= setTimeout(() => {
             this.saving = undefined;
-            void this.loaded.then(() => this.cache.put(INDEX, Response.json(Object.fromEntries(this.index)))).catch(() => {});
+            if (this.shared) {
+                if (this.shared.hits.size) void this.update(this.shared).catch(() => {});
+            } else void this.loaded.then(() => this.persist()).catch(() => {});
         }, SAVE_MS);
     }
 }

@@ -1,6 +1,5 @@
-// The page acts only through `POST /api/cli {"args": [...]}`, and sets a credential through
-// `POST /api/credential {"args", "values"}`. The server runs `obc data --json ARGS` and answers
-// every request, a refusal too, with `{exit, output}`: `output` is the JSON that the
+// The page acts only through `POST /api/cli {"args": [...]}`. The server runs `obc data --json ARGS`
+// and answers every request, a refusal too, with `{exit, output}`: `output` is the JSON that the
 // command wrote, and a failed command writes `{"error": {code, message, fix, run?}}`.
 
 /** Why a command failed, and what to do about it: the CLI's `--json` error. */
@@ -33,23 +32,16 @@ function unreachable(message: string): CliResult<never> {
 
 export function runCli<T>(args: readonly string[]): Promise<CliResult<T>> {
     if (args.includes("--json")) throw new Error("the server adds --json");
-    return post("/api/cli", { args }, args);
+    return post(args);
 }
 
-/** Sets a credential with `args`, `source credential SOURCE` or `deploy credential WHAT`. The
- *  server gives `values` to that command on its standard input, so no value is in argv, and the
- *  answer never holds one. */
-export function setCredential<T>(args: readonly string[], values: readonly string[]): Promise<CliResult<T>> {
-    return post("/api/credential", { args, values }, args);
-}
-
-async function post<T>(route: string, body: object, args: readonly string[]): Promise<CliResult<T>> {
+async function post<T>(args: readonly string[]): Promise<CliResult<T>> {
     let response: Response;
     try {
-        response = await fetch(route, {
+        response = await fetch("/api/cli", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
+            body: JSON.stringify({ args }),
             signal: AbortSignal.timeout(ANSWER_MS),
         });
     } catch (error) {

@@ -1,0 +1,6 @@
+name = "TrailView central-europe: Mirów"
+kind = "box"
+# west, south, east, north
+box = [19.19, 50.41, 19.77, 50.81]
+countries = ["PL"]
+time_zone = "Europe/Warsaw"

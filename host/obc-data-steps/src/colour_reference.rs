@@ -13,14 +13,12 @@ use obc_data::product::Wanted;
 use obc_data::sources::Source;
 
 use crate::forest_reference::region;
-use crate::prepared_tiles::{self, outlines, planned, read_on_day, reuse, Tile, BATCH, IN_A_ROW};
+use crate::prepared_tiles::{self, outlines, planned, read_on_day, reuse, Tile, AT_ONCE, BATCH, IN_A_ROW, RUNNING};
 
 /// The id of the prepared source.
 pub const ID: &str = "colour";
 pub const FORMAT: u32 = 1;
 const INPUT: &str = "sentinel-2-mosaics";
-/// CDSE S3 allows 4 connections per user, and a program opens one.
-const RUNNING: usize = 4;
 /// The windows of a block at most: 265 kB/km² of the Central Swiss capture of `sentinel-2-mosaics`
 /// over twice a block at the equator, 2 × 1530 km², as a block can span mosaic tiles that overlap.
 const WINDOW_BYTES: u64 = 820_000_000;
@@ -74,7 +72,7 @@ impl Prepared for ColourReference {
         inputs.extend(polygons);
         let held = outlines.as_deref().map(blocks_of).transpose()?;
         // The windows and the file of each program, and a batch that waits for its move into the home.
-        let running = held.as_ref().map_or(RUNNING, |blocks| blocks.len().min(RUNNING)) as u64;
+        let running = held.as_ref().map_or(AT_ONCE, |blocks| blocks.len().min(AT_ONCE)) as u64;
         let work_bytes = running * (WINDOW_BYTES + FILE_BYTES) + BATCH as u64 * FILE_BYTES;
         Ok(Plan { inputs, files: held.map(|blocks| blocks.len() as u64), work_bytes })
     }
@@ -93,7 +91,7 @@ impl Prepared for ColourReference {
                 name: format!("{x}-{y}"),
                 files: vec![(path(year, (x, y)), format!("{x}-{y}.sha256"))],
                 marks: Vec::new(),
-                limits: Vec::new(),
+                sources: vec![INPUT.into()],
             })
             .collect();
         let digests = prepared_tiles::make(job, &tiles, RUNNING, IN_A_ROW, |job, name| {
@@ -233,7 +231,7 @@ echo "$block" >> made; rm "running/$block"
         let third = version("2026-10-03", boxed("six", [8.5, 46.6, 9.4, 47.0]));
         let most = std::fs::read_to_string(root.join("most")).unwrap();
         let most = most.lines().map(|count| count.trim().parse::<usize>().unwrap()).max().unwrap();
-        assert!((2..=RUNNING).contains(&most), "{most} programs at once");
+        assert!((2..=4).contains(&most), "{most} programs at once");
         let empty = third.files.iter().find(|file| file.path == path(year, (537, 360))).unwrap();
         assert_eq!(empty.size, 0);
         assert_eq!(paths(&third).len(), 2 + 6);

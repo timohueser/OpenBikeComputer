@@ -35,14 +35,17 @@ actor OfflineTransfer {
                     message: waiting ? "Waiting for Wi-Fi…" : "Downloading map…") }
             }
             do {
-                let temporary: URL, response: URLResponse
-                if let data = try? Data(contentsOf: resume) {
-                    (temporary, response) = try await session.download(resumeFrom: data, delegate: delegate)
-                } else {
+                // Resume data is good for one task, so a try after a refused resume starts over.
+                var resumeData = try? Data(contentsOf: resume)
+                let (temporary, response) = try await retryingRefusals(discard: { try? fm.removeItem(at: $0) }) {
+                    if let data = resumeData {
+                        resumeData = nil
+                        return try await session.download(resumeFrom: data, delegate: delegate)
+                    }
                     let objects = entry.transport.service == true ? service : pool
                     var request = URLRequest(url: objects.appending(path: wire.sha256))
                     request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-                    (temporary, response) = try await session.download(for: request, delegate: delegate)
+                    return try await session.download(for: request, delegate: delegate)
                 }
                 defer { try? fm.removeItem(at: temporary) }
                 if let http = response as? HTTPURLResponse, [404, 410].contains(http.statusCode) {

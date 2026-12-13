@@ -81,7 +81,9 @@ export async function fetch(request, env, ctx, cache = globalThis.caches?.defaul
     if (cached) return reply(request.method === 'HEAD' ? null : cached.body, cached);
     // Only a cache miss reads the bucket, so only a miss counts against the limit.
     if (env.LIMITER && !(await env.LIMITER.limit({ key: request.headers.get('cf-connecting-ip') ?? '' })).success) {
-      return new Response('Too many requests', { status: 429, headers: { ...headers, 'Cache-Control': 'no-store', 'Retry-After': '60' } });
+      // A page reads `Retry-After` across origins only when it is exposed.
+      const refusal = { ...headers, 'Cache-Control': 'no-store', 'Retry-After': '60', 'Access-Control-Expose-Headers': 'Retry-After' };
+      return new Response('Too many requests', { status: 429, headers: refusal });
     }
     try {
       const prefix = `releases/${(route || asset).release}`;

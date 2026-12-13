@@ -1,16 +1,15 @@
 <script lang="ts">
-    import { gradeBands, gradePaths, profileGrades } from '../../lib/planner/grade-data';
+    import { profileGrades } from '../../lib/planner/grade-data';
     import { profilePaths } from '../../lib/planner/profile-data';
     import { zoneStretches } from '../../lib/ride/lines';
     import { zoneOf, type Zone } from '../../lib/settings/zones';
     import { appearance } from '../../lib/theme.svelte';
-    import ClimbFills from './ClimbFills.svelte';
+    import GradeColumns from '../planner/GradeColumns.svelte';
 
     /** One line of a ride over the width of its lane, from one value for each pixel column: `low` is the floor of the
      * box and `high` stands just under its top. With `area`, the ground under the line is filled. `climbs` are
-     * stretches of the axis that the area fills darker, as the profile of the Route page fills its climbs. `mark` is a
-     * place on the axis from 0 to 1: a dot on the line, and its value beside the pointer. The line is `--plot-stroke`
-     * wide. */
+     * stretches of the axis with a rule on their floor, as the climbs of the Route page have. `mark` is a place on the
+     * axis from 0 to 1: a dot on the line, and its value beside the pointer. The line is `--plot-stroke` wide. */
     let { columns, low, high, color, area = false, climbs = [], lit, hover, zones, grades, mark, format, width = $bindable(0) }: {
         columns: (number | null)[];
         low: number;
@@ -18,16 +17,17 @@
         color: string;
         area?: boolean;
         climbs?: { from: number; to: number }[];
-        /** The index of the climb that is darker. */
+        /** The index of the climb whose rule is ink. */
         lit?: number;
         /** The index of the climb under the pointer. */
         hover?: number;
         /** Each stretch of the line has the colour of its zone, and a thin rule with the name stands where a zone starts. */
         zones?: Zone[];
-        /** The length of the axis in metres: the line has the colour of the steepness band of each stretch, as the
+        /** The length of the axis in metres: the area has the colours of the steepness bands under an ink line, as the
          * profile of the Route page. */
         grades?: number;
         mark?: number;
+        /** The value at the mark, and the name of a zone. */
         format: (value: number) => string;
         width?: number;
     } = $props();
@@ -40,10 +40,7 @@
     const y = (value: number) => 105 - (value - low) / (high - low) * 100;
     /** One path for each colour of the line. */
     const lines = $derived.by((): { d: string; stroke: string }[] => {
-        if (grades) {
-            return gradePaths(samples, profileGrades(samples, grades / 1000), low, high)
-                .map((d, band) => ({ d, stroke: appearance.dark ? gradeBands[band].dark : gradeBands[band].color })).filter(line => line.d);
-        }
+        if (grades) return [{ d: paths.line, stroke: 'var(--ink)' }];
         if (!zones) return [{ d: paths.line, stroke: color }];
         const at = (i: number) => `${(i + .5) / columns.length * 1000} ${y(columns[i]!)}`, found = zones.map(() => '');
         for (const { zone, from, to } of zoneStretches(columns, zones)) {
@@ -65,17 +62,21 @@
 
 <div class="plot" bind:clientWidth={width}>
     <svg viewBox="0 0 1000 105" preserveAspectRatio="none" aria-hidden="true">
-        {#if area}
+        {#if grades}
+            <GradeColumns {samples} grades={profileGrades(samples, grades / 1000)} area={paths.area} {width} dark={appearance.dark} />
+        {:else if area}
             <path class="area" d={paths.area} />
-            <ClimbFills area={paths.area} climbs={climbs.map(({ from, to }, index) => ({ a: from, b: to, index }))} {lit} {hover} />
         {/if}
         {#each lines as line (line.stroke)}<path class="line" d={line.d} style:stroke={line.stroke} />{/each}
     </svg>
+    {#each climbs as climb, index (index)}
+        <b class="floor" class:lit={lit === index || hover === index} style:left={`${climb.from * 100}%`} style:width={`${(climb.to - climb.from) * 100}%`}></b>
+    {/each}
     {#each rules as { zone, index } (index)}
         <span class="rule" style:top={`${y(zone.from) / 105 * 100}%`}><span><i style:background={`var(--zone-${index + 1})`}></i>{zone.name} from {format(zone.from)}</span></span>
     {/each}
     {#if marked && mark !== undefined}
-        <b style:left={`${mark * 100}%`} style:top={`${marked.top}%`} style:background={marked.color}></b>
+        <b class="dot" style:left={`${mark * 100}%`} style:top={`${marked.top}%`} style:background={marked.color}></b>
         <span class="value" class:flip={mark > FLIP} style:left={`${mark * 100}%`}>{format(marked.value)}</span>
     {/if}
 </div>
@@ -91,7 +92,7 @@
         height: 100%;
     }
     .area {
-        fill: color-mix(in srgb, var(--ink-faint) 10%, var(--panel));
+        fill: var(--tan-2);
     }
     .line {
         fill: none;
@@ -99,7 +100,17 @@
         stroke-linejoin: round;
         vector-effect: non-scaling-stroke;
     }
-    b {
+    .floor {
+        position: absolute;
+        bottom: 0;
+        height: 2px;
+        background: var(--ink-faint);
+        transition: background-color var(--tint) var(--arrive);
+    }
+    .floor.lit {
+        background: var(--ink);
+    }
+    .dot {
         position: absolute;
         box-sizing: content-box;
         width: 7px;
@@ -127,7 +138,7 @@
         gap: 5px;
         align-items: center;
         padding: 3px 0 2px 8px;
-        border-radius: 0 0 0 5px;
+        border-radius: 0 0 0 var(--radius-control);
         background: var(--panel);
     }
     .rule i {
@@ -141,7 +152,7 @@
         top: 0;
         margin-left: 7px;
         padding: 0 4px;
-        border-radius: 4px;
+        border-radius: 3px;
         background: var(--panel);
         font: 600 12px/16px var(--sans);
         font-variant-numeric: tabular-nums;

@@ -20,9 +20,11 @@ export const FIRST_LEVEL = 12;
 export const ROW_LEVEL = 16;
 /** The deepest zoom of a fit of the map to the places of a mark. */
 export const FIT_LEVEL = 17;
-/** The sizes in pixels of a disc with its ring (`PlaceDisc`), and of a cell and a line of a row. A line holds four cells. */
-export const DISC = 25, CELL = 16, LINE = 18, PER_LINE = 4;
-/** The count badge of a disc (`PlaceDisc`) is 14 px high, with its left end centred 10 px right of and 10 px above the
+/** The sizes in pixels of a disc of the highlighted kind (`PlaceDisc`), and of a cell and a line of a row: a mark of a
+ * quiet kind is an icon of 15 px in a cell that takes its click, and that holds the 26 px disc of the icon under the
+ * pointer with 2 px to the next. A line holds four cells. */
+export const DISC = 30, CELL = 28, LINE = 28, PER_LINE = 4;
+/** The count badge of a disc (`PlaceDisc`) is 14 px high, with its left end centred 13 px right of and 13 px above the
  * centre of the disc. Its widths for one digit, two digits and "99+" leave room for a wider font. */
 const BADGE = [14, 17, 22];
 const PEAKS = new Set(['summit', 'pass']);
@@ -142,7 +144,7 @@ export function opens(places: TilePlace[], level: number): 'place' | 'list' | 'z
 /** The circles that a mark covers: a disc with the two ends of the badge of a count of `size` digits, or one circle for
  * each of the `size` icons of a row, in lines of four, the block and a shorter last line centred on the point. */
 function footprint(disc: boolean, size: number): Circle[] {
-    if (disc) return size ? [[0, 0, DISC / 2], [10, -10, 7], [BADGE[size - 1] - 4, -10, 7]] : [[0, 0, DISC / 2]];
+    if (disc) return size ? [[0, 0, DISC / 2], [13, -13, 7], [BADGE[size - 1] - 1, -13, 7]] : [[0, 0, DISC / 2]];
     const lines = Math.ceil(size / PER_LINE);
     return Array.from({ length: size }, (_, index): Circle => {
         const line = Math.floor(index / PER_LINE), across = Math.min(PER_LINE, size - line * PER_LINE);

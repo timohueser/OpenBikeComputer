@@ -1,8 +1,10 @@
 /**
  * The regions of `rules.json` (specs/trailview-tiles.md#rules), resolved as the prototype's
  * `regions.ts` resolves them. A region id is its index in `ids`, as the region tiles hold it: a
- * region and the place whose values it takes.
+ * region and the place whose values it takes, or null where its region is gone.
  */
+
+import STREETS from '../../../../../../data/trailview/streets.json' with { type: 'json' };
 
 export type Season = 'winter' | 'spring' | 'summer' | 'autumn';
 export const SEASONS: readonly Season[] = ['winter', 'spring', 'summer', 'autumn'];
@@ -74,6 +76,7 @@ export interface Region {
     look: Look;
     /** Indexes in `styles` of the region's pack: its house style, and the style of its cottages and houses. */
     houses: [number, number];
+    streets?: { built: Ramp; garden: string[]; border: string[]; planting: string[]; paving: string[]; centre: string[] };
     /** The trees of the region's pack, by species. */
     trees: TreeRule[];
     /** The herds of the region's pack. */
@@ -215,7 +218,7 @@ function entriesOf<T extends { model: string }>(packs: Record<string, Record<str
 
 /** The resolved regions of a `rules.json`; a chain that misses a file or loops throws. */
 export function rulesOf(json: {
-    format: number; materials: Vocabulary; ids: [string, string][]; regions: Record<string, Record<string, unknown> & { extends?: string }>;
+    format: number; materials: Vocabulary; ids: ([string, string] | null)[]; regions: Record<string, Record<string, unknown> & { extends?: string }>;
     packs?: Record<string, Record<string, unknown>>; styles?: Record<string, Record<string, unknown>>;
 }): Rules {
     if (json.format !== 3) throw new Error(`rules.json has format ${json.format}, not 3.`);
@@ -226,7 +229,9 @@ export function rulesOf(json: {
         const { style, houses } = inherited(json.packs, pack), own = Math.max(0, names.indexOf(local(style, place) as string));
         return [own, typeof houses === 'string' ? Math.max(0, names.indexOf(houses)) : own];
     };
-    const regions = json.ids.map(([id, place]): Region => {
+    // An id whose region is gone draws as world, as an id past the table does (stream/ground-pages.ts).
+    const regions = json.ids.map((pair): Region => {
+        const [id, place] = pair ?? ['world', '*'];
         const chain = [id];
         for (let up = table[id].extends; up !== undefined; up = table[up].extends) {
             if (!table[up] || chain.includes(up)) throw new Error(`rules.json: region ${id} extends a missing region or loops.`);
@@ -238,7 +243,7 @@ export function rulesOf(json: {
         const ramps = Object.assign({}, ...files.map(file => (file.look as Look | undefined)?.ramps));
         const merged = resolved.look as Record<string, unknown>;
         const look = { ...merged, ramps, ...Object.fromEntries(BY_PLACE.map(key => [key, local(merged[key], place)])) } as Look;
-        return { id, chain, leaf: resolved.leaf as Region['leaf'], look, houses: styleOf(resolved.pack, place),
+        return { id, chain, streets: local(STREETS, place) as Region['streets'], leaf: resolved.leaf as Region['leaf'], look, houses: styleOf(resolved.pack, place),
             trees: entriesOf<TreeRule>(json.packs, resolved.pack, 'trees'), herds: entriesOf<HerdRule>(json.packs, resolved.pack, 'herds'),
             ground: entriesOf<GroundRule>(json.packs, resolved.pack, 'ground'), rows: rowsOf(json.packs, resolved.pack) };
     });

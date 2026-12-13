@@ -5,6 +5,7 @@ import { metresPerUnit, RULES, SLEEPER_M, worldPoint } from '../terrain/bins';
 import { OWNER } from '../terrain/lod';
 import { BOX } from './node';
 import { partInput, partMeshes, partVolumes } from './parts';
+import { near_volumes as nearVolumes } from './pkg/obc_trailview_parts_bridge';
 import { STRUCTURE_VERTEX } from './mesh';
 import { VOID_M } from './tunnels';
 
@@ -41,6 +42,21 @@ describe('the parts', () => {
         expect([portal_cells, mesh_texels, sleeper_m, void_m, lift_m]).toEqual([RULES.PORTAL_CELLS, RULES.MESH_TEXELS, SLEEPER_M, VOID_M, RULES.LIFT_M]);
     });
 
+    it('keep the bore and its floor on a tile between the two heads', () => {
+        const list = records().filter(f => f.kind === 'tunnel-tube');
+        const { boxes, floors } = partVolumes(list, tile, owner)!;
+        expect(floors.length).toBe(6 * 7);
+        expect(boxes.length).toBe(0);
+        expect(partMeshes(partInput(list, tile, owner)!)!.indices.length).toBeGreaterThan(0);
+    });
+
+    it('reject a box without its owner and a truncated floor segment', () => {
+        partVolumes(records(), tile, owner);
+        const square = new Float64Array(4);
+        expect(() => nearVolumes(square, Float64Array.of(14, ...new Float64Array(14)))).toThrow(/incomplete box/);
+        expect(() => nearVolumes(square, new Float64Array(7))).toThrow(/floor segment/);
+    });
+
     it('give the boxes and the mesh of an arch from the records of its feature tile', () => {
         const list = records(), input = partInput(list, tile, owner)!, { boxes, floors } = partVolumes(list, tile, owner)!;
         // BOX words a box; the opening's first, from the front of the head wall, `recess_m` out of the frame line, round
@@ -48,6 +64,7 @@ describe('the parts', () => {
         const [x, y] = worldPoint(tile, point(0), 0);
         expect(boxes.length % BOX).toBe(0);
         expect(boxes.length).toBeGreaterThan(BOX);
+        for (let k = 0; k < boxes.length; k += BOX) expect([...boxes.slice(k + 14, k + BOX)]).toEqual([x, y]);
         expect([...boxes.slice(1, 4)]).toEqual([y, 1, 0]);
         expect(boxes[0]).toBeCloseTo(x - table.design.recess_m / metresPerUnit(y), 0);
         expect(boxes[5]).toBeCloseTo(4.5 + table.design.frame_m + table.bake.shell_m / 2, 6);

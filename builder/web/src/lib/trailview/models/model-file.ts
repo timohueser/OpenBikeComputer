@@ -13,7 +13,7 @@ import type { Season } from '../rules/regions';
 export interface FloatMesh { position: ArrayLike<number>; normal: ArrayLike<number>; color: ArrayLike<number>; index: ArrayLike<number>; trunk?: number; glow?: ArrayLike<number>; rise?: ArrayLike<number> }
 
 /** A mesh as the pools hold it: VERTEX_BYTES a vertex (`quantize`) at its model's extent, and three indices per triangle. */
-export interface Mesh { vertices: Uint8Array<ArrayBuffer>; index: Uint32Array<ArrayBuffer> }
+export interface Mesh { vertices: Uint8Array<ArrayBuffer>; index: Uint16Array<ArrayBuffer> }
 
 /**
  * What the instances read of a model's float vertices, which the build measures (pack.ts), as float32: the largest coordinate of its
@@ -105,9 +105,10 @@ export async function decodeModels(bytes: Uint8Array): Promise<Packed[]> {
     };
     return heads.map(({ shape, counts, proxy }) => {
         const meshes = counts.map(([vertices, indices]): Mesh => {
-            const mesh = { vertices: new Uint8Array(vertices * VERTEX_BYTES), index: new Uint32Array(indices) };
+            if (vertices > 65536) throw new Error('model mesh exceeds 16-bit indices');
+            const mesh = { vertices: new Uint8Array(vertices * VERTEX_BYTES), index: new Uint16Array(indices) };
             MeshoptDecoder.decodeVertexBuffer(mesh.vertices, vertices, VERTEX_BYTES, blob());
-            MeshoptDecoder.decodeIndexSequence(new Uint8Array(mesh.index.buffer), indices, 4, blob());
+            MeshoptDecoder.decodeIndexSequence(new Uint8Array(mesh.index.buffer), indices, 2, blob());
             return mesh;
         });
         return { tiers: proxy ? meshes.slice(0, -1) : meshes, shape: { ...shape, proxy: proxy ? meshes.at(-1) : undefined } };

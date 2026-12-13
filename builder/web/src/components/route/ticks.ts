@@ -11,11 +11,12 @@ const TICK_CHAR_PX = 7, TICK_GAP_PX = 12;
  * short stretch has steps under one unit, as a view into a line needs them. */
 export function distanceTicks(fromM: number, toM: number, width: number, fine = false): Tick[] {
     const first = distanceIn(fromM), length = distanceIn(toM - fromM);
-    const step = [...fine ? [.1, .2, .5] : [], 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find(size => length / size <= Math.max(1, width / 80)) ?? 2000;
+    const step = [...fine ? [.001, .002, .005, .01, .02, .05, .1, .2, .5] : [], 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find(size => length / size <= Math.max(1, width / 80)) ?? 2000;
+    const digits = Math.max(0, Math.ceil(-Math.log10(step)));
     const ticks = [];
     // The count of steps is whole, so a step under one unit adds no rounding error.
-    for (let k = Math.ceil(first / step - 1e-9); k * step < first + length; k++) {
-        ticks.push({ at: (k * step - first) / length, label: `${settings.units} ${step < 1 ? (k * step).toFixed(1) : k * step}` });
+    for (let k = Math.ceil(first / step - 1e-9); k < (first + length) / step - 1e-9; k++) {
+        ticks.push({ at: (k * step - first) / length, label: `${settings.units} ${(k * step).toFixed(digits)}` });
     }
     return ticks;
 }

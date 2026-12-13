@@ -17,6 +17,8 @@ struct Plants {
     shrubs: vec4i,
     // The eye's height above the ground in metres.
     above: f32,
+    // Short grass around entrances. Each row packs 128 cells of 128 world units.
+    lawns: array<vec4u, 128>,
 }
 
 // Per material code (4 to a vec4) its cover, as COVER_ORDER of ground/rules.ts, and at bit 16 the
@@ -51,6 +53,8 @@ const CLEAR_M: f32 = 0.8;
 const CLEAR_SPREAD_M: f32 = 1.0;
 // The share of the shrub land's grid points that take a shrub.
 const SHRUB_SHARE: f32 = 0.5;
+// A shrub on a wall of rock stands no taller than this: one that roots in a wall is a stunted one.
+const WALL_PLANT_M: f32 = 3.0;
 // The shapes of a ground plant, as PLANT_SEEDS of the prototype.
 const SEEDS: u32 = 3u;
 const SLOTS: u32 = 16u;
@@ -101,6 +105,10 @@ fn ground_plants(@builtin(global_invocation_id) id: vec3u) {
     }
     let cell = plants.ground.xy + vec2i(id.xy);
     let u = grid_point(cell, GROUND_UNITS);
+    let lawn = (vec2u(u) >> vec2u(7)) & vec2u(127);
+    if ((plants.lawns[lawn.y][lawn.x >> 5u] & (1u << (lawn.x & 31u))) != 0u) {
+        return;
+    }
     let s = lod_space(vec2f(u - surface.anchor));
     let d = reach_of(s);
     if (d > GROUND_M || d < CLEAR_M + CLEAR_SPREAD_M * plant_hash(cell, 8u) || !roughly_visible(s, length(s))) {
@@ -116,7 +124,7 @@ fn ground_plants(@builtin(global_invocation_id) id: vec3u) {
     if (t.z < 0) {
         return;
     }
-    let ground = textureLoad(cells, t.xy, t.z, 0);
+    let ground = cell_codes(t.xy, t.z);
     if ((ground.b + 1u) * REGION_WORDS > arrayLength(&data.regions)) {
         return;
     }
@@ -138,18 +146,27 @@ fn ground_plants(@builtin(global_invocation_id) id: vec3u) {
         }
     }
     // Snow covers the share of the ground plants that it lies on.
-    if (pick == NO_PLANT || plant_hash(cell, 7u) < snow_at(s) || kept_off(s, 0.3)) {
-        return;
-    }
-    let h = stand_height(s, u);
-    if (!known(h)) {
+    if (pick == NO_PLANT || plant_hash(cell, 7u) < snow_at(s)) {
         return;
     }
     let heights = unpack2x16float(plant.w);
     let height = mix(heights.x, heights.y, plant_hash(cell, 4u)) / sqrt(sqrt(thin)) * size;
-    let yaw = 6.2831853 * plant_hash(cell, 5u);
     let seed = mix_bits3(cell.x, cell.y, 11u) % SEEDS;
-    emit_tree(pick + seed, s, h, height, yaw, 1.0, 0.88 + 0.24 * plant_hash(cell, 6u), 1.0, 0.0, 0.0, pick_of(yaw, height), 0.0, ground_albedo(t), h);
+    let model = model_slot(pick + seed);
+    if (model == NO_SLOT || kept_off(s, max(0.3, models[model].spread * height))) {
+        return;
+    }
+    let stood = stand_ground(s, u);
+    let h = stood.x;
+    if (!known(h)) {
+        return;
+    }
+    // A wall of rock holds no ground plants.
+    if (plant_hash(cell, 9u) < wall_share(t, stood.y)) {
+        return;
+    }
+    let yaw = 6.2831853 * plant_hash(cell, 5u);
+    emit_tree(model, s, h, height, yaw, 1.0, 0.88 + 0.24 * plant_hash(cell, 6u), 1.0, 0.0, 0.0, pick_of(yaw, height), 0.0, ground_albedo(t), h);
 }
 
 @compute @workgroup_size(8, 8)
@@ -168,7 +185,7 @@ fn shrubs(@builtin(global_invocation_id) id: vec3u) {
     if (t.z < 0) {
         return;
     }
-    let ground = textureLoad(cells, t.xy, t.z, 0);
+    let ground = cell_codes(t.xy, t.z);
     if ((ground.b + 1u) * REGION_WORDS > arrayLength(&data.regions)) {
         return;
     }
@@ -213,12 +230,14 @@ fn shrubs(@builtin(global_invocation_id) id: vec3u) {
             }
         }
     }
-    let model = pick.x & 0xffffu;
-    if (model == NO_PLANT) {
+    let model = model_slot(pick.x & 0xffffu);
+    if (model == NO_SLOT) {
         return;
     }
+    // A shrub that roots in a wall of rock is a stunted one.
     let heights = unpack2x16float(pick.w);
-    let height = mix(heights.x, heights.y, plant_hash(cell, 4u)) * size;
+    let tall = mix(heights.x, heights.y, plant_hash(cell, 4u));
+    let height = min(tall, mix(tall, WALL_PLANT_M, wall_share(t, stood.y))) * size;
     let m = models[model];
     let low = h + height * max(m.crown, 0.0);
     if (crown_off(s, m.spread * height) || crown_distance(s, low, h + height, m.spread * height) < EYE_CLEAR_M + EYE_CLEAR_SPREAD_M * plant_hash(cell, 8u)) {

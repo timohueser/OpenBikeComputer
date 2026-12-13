@@ -1,6 +1,8 @@
-import type { Place, Stay } from './editor';
+import type { Day, Place, Stay } from './editor';
 import { groupStops, type Proposal, type Stop } from './stops';
 import { searchPlaces, type SearchContext, type SearchPlace } from './search/types';
+
+export interface NightPreview { night: number; town: string; placeId?: string; days: Day[]; off: number }
 
 export type NightStops = { state: 'loading' } | { state: 'ready'; stops: Stop[] } | { state: 'error'; message: string };
 

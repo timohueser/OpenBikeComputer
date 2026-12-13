@@ -6,7 +6,6 @@ import { Library } from '../library/store';
 import { newPlan } from './library';
 import { PlanSession } from './plan-session.svelte';
 import * as routing from './routing';
-import { routingKey } from './routing';
 import { routeService } from '../../../test-support/planner/route-service';
 import { testLine } from '../../../test-support/planner/trip';
 
@@ -103,10 +102,16 @@ describe('plan session', () => {
         expect(await library.route(id)).toMatchObject({ name: 'Lake loop', trip: { points: moved(plan, 8.2).points } });
         await session.rename(session.plan, 'Lake round');
         await vi.waitFor(() => expect(session.plan.name).toBe('Lake round'));
-        expect(await session.remove(session.plan)).toBe(true);
-        expect(await library.route(id)).toBeUndefined();
+        const other = (await library.saveRoute({ ...newPlan(plan, 'Older'), updatedAt: 0 })).id;
+        const undo = await session.remove(session.plan);
+        expect([await library.route(id), session.plans.map(p => p.name)]).toEqual([undefined, ['Older']]);
         // The empty plan after a delete is a one-day route, also when the deleted route was a multi-day trip.
         expect(session.trip.mode).toBe('route');
+        // The Undo puts the stored route back at its place in the list, and the new plan stays open.
+        const open = session.plan.id;
+        expect(await undo!()).toBe(true);
+        expect([session.plans.map(p => p.id), session.plan.id]).toEqual([[id, other], open]);
+        expect(await library.route(id)).toMatchObject({ name: 'Lake round', trip: { points: moved(plan, 8.2).points } });
 
         session.commit({ ...plan, mode: 'trip' });
         await vi.waitFor(() => expect(session.line).toBeDefined());
@@ -116,26 +121,6 @@ describe('plan session', () => {
         await library.removeRoute(second);
         await vi.waitFor(() => expect(session.plan.id).not.toBe(second));
         expect([session.trip.points, session.trip.mode, session.saveError]).toEqual([[], 'route', '']);
-        session.close();
-    });
-
-    it('calculates the lines of two trips once, a failed one again on retry, and drops the line of a trip no longer asked for', async () => {
-        const routes = service();
-        const session = new PlanSession();
-        await session.start(new Library(new IDBFactory()));
-        const valley = moved(plan, 8.2), ridge = moved(plan, 8.3);
-        routes.fetch.mockResolvedValueOnce({ ok: false, json: async () => ({ code: 'no_path', message: 'No legal route.' }) });
-        session.findLines([valley, ridge]);
-        await vi.waitFor(() => expect(Object.values(session.foundLines)).toHaveLength(2));
-        expect(Object.values(session.foundLines).filter(line => line === 'No legal route.')).toHaveLength(1);
-        const requests = routes.fetch.mock.calls.length;
-        session.findLines([valley, ridge]);
-        expect(routes.fetch).toHaveBeenCalledTimes(requests);
-        session.findLines([valley, ridge], true);
-        await vi.waitFor(() => expect(Object.values(session.foundLines).every(line => typeof line === 'object')).toBe(true));
-        expect(routes.fetch).toHaveBeenCalledTimes(requests + 1);
-        session.findLines([valley, moved(plan, 8.4)]);
-        await vi.waitFor(() => expect(Object.keys(session.foundLines).sort()).toEqual([routingKey(valley), routingKey(moved(plan, 8.4))].sort()));
         session.close();
     });
 

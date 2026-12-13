@@ -44,9 +44,9 @@
     <div class="head">
         <div>
             <label for={id}><strong>{label}</strong></label>
-            {#if value?.device}<p id={`${id}-from`}>From the OpenBikeComputer, with the ride of {day(value.at)}</p>{/if}
+            {#if value?.device}<p id={`${id}-from`}>From the OpenBikeComputer, with the track of {day(value.at)}</p>{/if}
         </div>
-        <span class="value">
+        <span class="obc-field value">
             <input bind:this={field} {id} type="number" inputmode="numeric" min={range.min} max={range.max} placeholder="–"
                 aria-describedby={[`${id}-unit`, value?.device ? `${id}-from` : ''].join(' ').trim()}
                 value={shown ?? ''} oninput={typed} onchange={changed} />
@@ -54,8 +54,7 @@
         </span>
     </div>
     {#if shown === null}
-        <div class="zones empty"><span></span></div>
-        <p>Set a value to see your zones.</p>
+        <p class="empty">Set a value to see your zones.</p>
     {:else}
         <ul class="zones" aria-label={`${label} zones`}>
             {#each list as zone, i (zone.name)}
@@ -67,7 +66,7 @@
 
 <style>
     .block {
-        padding: 12px 0;
+        padding: 13px 0;
         border-top: 1px solid var(--line);
         cursor: text;
     }
@@ -83,28 +82,25 @@
     p {
         margin: 2px 0 0;
         color: var(--ink-soft);
-        font-size: 12.5px;
+        font-size: 13px;
     }
+    /* A small field: the number and its unit in figures. */
     .value {
-        display: flex;
         flex: none;
-        align-items: baseline;
         gap: 6px;
+        height: 34px;
+        padding: 0 10px;
+        color: var(--ink);
+        font: 700 15px/1 var(--mono);
     }
     .unit {
         color: var(--ink-soft);
-        font-size: 13px;
+        font-size: 12px;
+        font-weight: 400;
     }
-    /* A thin line under the number says that it is a field; focus gives it the focus colour of the product. */
-    input {
-        width: 3.4ch;
-        padding: 0 1px;
-        border: 0;
-        border-bottom: 1px solid var(--line-strong);
-        border-radius: 0;
-        background: none;
-        color: var(--ink);
-        font: 700 26px/1.15 var(--sans);
+    .value input {
+        flex: none;
+        width: 3ch;
         font-variant-numeric: tabular-nums;
         text-align: right;
         appearance: textfield;
@@ -114,21 +110,12 @@
         appearance: none;
         margin: 0;
     }
-    input::placeholder {
-        color: var(--ink-faint);
+    .empty {
+        margin-top: 6px;
     }
-    input:hover {
-        border-bottom-color: var(--ink-faint);
-    }
-    input:focus,
-    input:focus-visible {
-        outline: none;
-        border-bottom: 2px solid var(--forest);
-        margin-bottom: -1px;
-    }
+    /* One bar of the five zones, and under each its name and its range. */
     .zones {
         display: flex;
-        gap: 2px;
         margin: 10px 0 0;
         padding: 0;
         list-style: none;
@@ -137,27 +124,19 @@
         flex: 1 1 0;
         min-width: 0;
     }
-    .bar, .empty span {
+    .bar {
         display: block;
-        height: 10px;
+        height: 8px;
         background: var(--zone);
     }
-    .zones li:first-child .bar { border-radius: 3px 0 0 3px; }
-    .zones li:last-child .bar { border-radius: 0 3px 3px 0; }
-    .empty span {
-        flex: 1;
-        border-radius: 3px;
-        background: var(--parchment-2);
-    }
-    .empty + p {
-        margin-top: 6px;
-    }
+    .zones li:first-child .bar { border-radius: 2px 0 0 2px; }
+    .zones li:last-child .bar { border-radius: 0 2px 2px 0; }
     small {
         display: block;
         margin-top: 4px;
         overflow: hidden;
         color: var(--ink-soft);
-        font-size: 11px;
+        font: 12px/1.3 var(--mono);
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
         text-overflow: ellipsis;

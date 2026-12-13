@@ -54,9 +54,17 @@ test('a photograph and a render are cut to the narrower field of view of the two
 test('a region branch may change the files of its region and no other', async () => {
     const { outside } = await import('../scope.mjs');
     const own = ['data/trailview/regions/alps.json', 'data/trailview/regions/alps.insubric.json', 'data/trailview/packs/alps.json', 'tune/spots/alps.json',
-        'data/regions/trailview/alps/cogne.toml', 'data/regions/trailview/all.toml'];
+        'data/regions/trailview/alps/cogne.toml', 'data/regions/trailview/all.toml', 'data/trailview/ids.json'];
     const other = ['data/trailview/regions/alpsx.json', 'data/trailview/regions/world.json', 'data/trailview/packs/base.json', 'data/trailview/materials.json',
         'builder/web/src/lib/trailview/light/shade.wgsl', 'tune/spots/celtic.json', 'data/regions/trailview/celtic/spelga.toml'];
     assert.deepEqual(outside('tune/region-alps', [...own, ...other]), other);
     assert.deepEqual(outside('tune/task-model-bosnian-pine', other), [], 'only a region branch is held to its files');
+});
+
+test('a branch appends region ids and moves none', async () => {
+    const { moved } = await import('../scope.mjs');
+    const ids = [['alps', '*'], ['alps', 'ch'], ['world', '*']];
+    assert.deepEqual(moved(ids, [...ids, ['alps.cogne', '*']]), []);
+    assert.deepEqual(moved(ids, [ids[0], ['alps.cogne', '*'], ids[2]]), ['1 ["alps","ch"]'], 'an id is not reused');
+    assert.deepEqual(moved(ids, [ids[0], ids[2]]), ['1 ["alps","ch"]', '2 ["world","*"]'], 'a removed id moves the ids after it');
 });

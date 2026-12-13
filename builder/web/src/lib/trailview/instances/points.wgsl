@@ -27,11 +27,27 @@ fn stand(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     let p = points[id.x];
+    let bits = p.model_turn_tint;
+    let model = model_slot(bits & 0xffffu);
+    if (model == NO_SLOT) {
+        return;
+    }
     let s = lod_space(vec2f(p.at - surface.anchor));
+    let beside = p.height >> 16u;
+    let walk = beside == 0x200u;
+    let bed = beside == 0x100u || walk;
+    if (bed) {
+        let end = models[model].until;
+        if (length(s) > max(max(end.x, end.y), max(end.z, end.w))) {
+            return;
+        }
+    }
     let stood = stand_ground(s, p.at);
     var ground = stood.x;
-    let beside = p.height >> 16u;
-    if (beside != 0u && length(s) < MESH_HEIGHT_M) {
+    if (bed && stood.y > 0.13) {
+        return;
+    }
+    if (!bed && beside != 0u && length(s) < MESH_HEIGHT_M) {
         // Beside a way the eye sees the drawn mesh with its snap, which stand_ground leaves out, and on the
         // band also the band's row where that lies over the mesh. Away from the ways the two meshes agree.
         ground = drawn_height(s);
@@ -44,10 +60,27 @@ fn stand(@builtin(global_invocation_id) id: vec3u) {
     if (!known(ground)) {
         return;
     }
-    let bits = p.model_turn_tint;
-    let model = bits & 0xffffu;
     let height = unpack2x16float(p.height).x;
     let yaw = f32((bits >> 16u) & 255u) / 256.0 * 6.2831853;
+    if (walk) {
+        // One point carries the entire entrance. The painted pavement can end inside the expected sidewalk.
+        let way = vec2f(sin(yaw), -cos(yaw));
+        let start = s - way * (0.5 * height);
+        let end = s + way * (0.5 * height);
+        let edge = paved_edge(end, u32(ceil(lod(end))));
+        let run = height + select(0.0, edge, abs(edge) < 2.1);
+        if (run < 1.0) { return; }
+        let count = max(1.0, round(run / 0.88));
+        let step = run / count;
+        for (var i = 0.5; i < count; i += 1.0) {
+            let at = start + way * (i * step);
+            let z = plain_height(at);
+            if (known(z)) {
+                emit_tree(model, at, z, 0.07, yaw, step, 1.0, 1.0, 0.0, 0.0, pick_of(yaw, height), 0.0, vec3f(0.0), 0.0);
+            }
+        }
+        return;
+    }
     let snow = select(0.0, snow_at(s), models[model].crown >= 0.0);
     let band = units_height(p.at, BAND_LEVEL);
     emit_tree(model, s, ground, height, yaw, 1.0, 0.75 + 0.5 * f32(bits >> 24u) / 255.0, 1.0, 0.0, stood.y, pick_of(yaw, height), snow, vec3f(0.0), select(ground, band, known(band)));

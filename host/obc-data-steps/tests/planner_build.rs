@@ -114,7 +114,6 @@ fn a_build_makes_the_routing_package_and_its_overlays_and_a_second_plan_builds_n
     fetched(&store, "geofabrik-index", "1", Vec::new(), "index.json", &serde_json::to_vec(&index).unwrap());
     let pbf = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/planner.osm.pbf")).unwrap();
     fetched(&store, "geofabrik-extracts", DAY, area(), &format!("{AREA}-261001.osm.pbf"), &pbf);
-    fetched(&store, "terrain-osm", DAY, area(), &format!("{AREA}-261001.osm.pbf"), &pbf);
     // The tile list names no tile: the region is sea to GLO-30, so the layers read no tile.
     fetched(&store, TILE_LIST, "1", Vec::new(), "tileList.txt", b"");
 
@@ -165,7 +164,6 @@ time_zone = "Europe/Berlin"
         let mut steps = planned.steps;
         let rust = [
             "planner/source/europe/test",
-            "planner/terrain-osm/europe/test",
             "planner/osm",
             "planner/osm/bounds",
             "planner/terrain",
@@ -207,7 +205,7 @@ time_zone = "Europe/Berlin"
 
     let built = build(&steps(false, &inputs));
     let names: Vec<&str> = built.iter().map(|built| built.receipt.step.as_str()).collect();
-    assert_eq!(names.len(), 9);
+    assert_eq!(names.len(), 8);
     for name in ["planner/osm", "planner/osm/bounds", "planner/terrain", "planner/routing"] {
         assert!(names.contains(&name), "{name} is not built");
     }
@@ -222,6 +220,9 @@ time_zone = "Europe/Berlin"
     for path in ["cells/directory.bin", "cells/package.json", "routes/9-267-177.json", "routing/route-catalog.json"] {
         assert!(paths.contains(&path), "{path} is not in the layer");
     }
+    let stages = routing.metrics["stages"].as_array().unwrap();
+    assert_eq!(stages[0]["stage"], "open", "{stages:?}");
+    assert!(!cfg!(target_os = "linux") || stages.iter().all(|stage| stage["peak_bytes"].as_u64() > Some(0)));
     assert!(paths
         .iter()
         .all(|path| path.starts_with("cells/") || path.starts_with("routes/") || path.starts_with("routing/")));
@@ -347,17 +348,18 @@ cells = [json.loads((source / f'runtime/offline/cells/{cell}.json').read_bytes()
 assert cells and not any(name.startswith('maps/tiles/terrain/') for cell in cells for name in cell['packs'])
 assert catalog['release']['terrain_bounds'] == document['terrain_bounds']
 assert catalog['release']['osm_sha256'] == document['osm_sha256']
-search = json.loads((source / 'runtime/search/test.grid.json').read_bytes())
-for cell in search['cells']:
-    for name in cell['files']:
-        with sqlite3.connect(f'{(source / "runtime/search" / name).as_uri()}?mode=ro', uri=True) as db:
-            assert db.execute('PRAGMA quick_check').fetchone() == ('ok',)
-            metadata = {key: json.loads(value) for key, value in db.execute('SELECT key,value FROM metadata')}
-            assert metadata['osm_sha256'] == document['osm_sha256'] and metadata['bounds'] == cell['bounds']
-            if metadata['component'] == 'pois':
-                assert db.execute("SELECT source FROM places WHERE name='Bäckerei'").fetchone() == ('n10',)
-            else:
-                assert db.execute('SELECT house,source FROM addresses').fetchone() == ('3', 'n13')
+components = ('pois', 'addresses')
+search = [(f"search/{component}/{document['region']}.sqlite", document['bounds']) for component in components]
+search += [(name, cell['bounds']) for component in components for cell in indexes[component]['cells'] for name in cell['files']]
+for name, bounds in search:
+    with sqlite3.connect(f'{(source / "runtime" / name).as_uri()}?mode=ro', uri=True) as db:
+        assert db.execute('PRAGMA quick_check').fetchone() == ('ok',)
+        metadata = {key: json.loads(value) for key, value in db.execute('SELECT key,value FROM metadata')}
+        assert metadata['osm_sha256'] == document['osm_sha256'] and metadata['bounds'] == bounds
+        if metadata['component'] == 'pois':
+            assert db.execute("SELECT source FROM places WHERE name='Bäckerei'").fetchone() == ('n10',)
+        else:
+            assert db.execute('SELECT house,source FROM addresses').fetchone() == ('3', 'n13')
 public = 'https://api.example/planner-api/services/' + 'a' * 64 + '/downloads'
 service = downloads.Downloads(source / 'runtime/offline', source / 'selections', 1000000, 'https://example.org/objects', public)
 selection = service.prepare({'bounds': document['bounds']})

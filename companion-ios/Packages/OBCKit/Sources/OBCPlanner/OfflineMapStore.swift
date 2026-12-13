@@ -355,7 +355,7 @@ public actor OfflineMapStore {
 
     private func get(_ url: URL) async throws -> Data { try await send(URLRequest(url: url)) }
     private func send(_ request: URLRequest) async throws -> Data {
-        let (data, response) = try await metadataSession.data(for: request)
+        let (data, response) = try await retryingRefusals { try await metadataSession.data(for: request) }
         guard data.count <= 16 * 1024 * 1024, let response = response as? HTTPURLResponse,
               (200..<300).contains(response.statusCode) else {
             if let response = response as? HTTPURLResponse, response.statusCode == 404,

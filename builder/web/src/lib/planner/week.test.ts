@@ -34,6 +34,10 @@ describe('week in focus', () => {
         expect([9, 3].map(day => pinLook(week, pin('via', { day })))).toEqual(['shown', 'hidden']);
         const others = [pin('start', { day: 1 }), pin('finish', { day: 20 }), pin('place')];
         expect(others.map(point => pinLook(week, point))).toEqual(['shown', 'shown', 'shown']);
+        expect(others.map(point => pinLook(week, point, true))).toEqual(['shown', 'shown', 'shown']);
+        for (const kind of ['dayend', 'night', 'via', 'waypoint', 'pass'] as const) {
+            expect(pinLook(null, pin(kind), true)).toBe('hidden');
+        }
         expect([...others, pin('dayend', { night: 2 }), pin('via', { day: 3 })].every(point => pinLook(null, point) === 'shown')).toBe(true);
     });
 });

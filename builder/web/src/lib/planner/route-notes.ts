@@ -10,22 +10,22 @@ const MERGE_KM = 2;
  * `km` is where the note starts along the route; `length` is the length of its stretch, summed over its pieces.
  * `end` is where the last piece ends, only on a note of more than one piece. `coordinates` has one line for each piece.
  */
-export interface RouteNote { icon: string; label: string; km: number; end?: number; length?: number; coordinates: Coordinate[][] }
+export interface RouteNote { kind: 'gap' | 'unrouted' | 'access' | 'alpine'; label: string; km: number; end?: number; length?: number; coordinates: Coordinate[][] }
 
 /**
  * The gaps, the legs with no legal path, the access notes and the alpine stretches of a route, in route order. A stretch joins the last earlier note with
- * the same icon and label when it starts less than `MERGE_KM` after that note ends, whatever notes lie between them.
+ * the same kind and label when it starts less than `MERGE_KM` after that note ends, whatever notes lie between them.
  */
 export function routeNotes(gaps: RouteGap[], paths: Stretch[], closures: ClosureStretch[], alpine: AlpineStretch[]): RouteNote[] {
     const notes: RouteNote[] = [
-        ...gaps.map(gap => ({ icon: 'flag', label: gapLabel(gap), km: gap.at, coordinates: [gap.coordinates] })),
-        ...paths.map(stretch => ({ icon: 'flag', label: 'No legal path', km: stretch.at, length: stretch.km, coordinates: [stretch.coordinates] })),
-        ...closures.map(stretch => ({ icon: 'lock', label: closureLabel(stretch), km: stretch.at, length: stretch.km, coordinates: [stretch.coordinates] })),
-        ...alpine.map(stretch => ({ icon: 'mountain', label: alpineLabel(stretch), km: stretch.at, length: stretch.km, coordinates: [stretch.coordinates] })),
+        ...gaps.map(gap => ({ kind: 'gap' as const, label: gapLabel(gap), km: gap.at, coordinates: [gap.coordinates] })),
+        ...paths.map(stretch => ({ kind: 'unrouted' as const, label: 'No legal path', km: stretch.at, length: stretch.km, coordinates: [stretch.coordinates] })),
+        ...closures.map(stretch => ({ kind: 'access' as const, label: closureLabel(stretch), km: stretch.at, length: stretch.km, coordinates: [stretch.coordinates] })),
+        ...alpine.map(stretch => ({ kind: 'alpine' as const, label: alpineLabel(stretch), km: stretch.at, length: stretch.km, coordinates: [stretch.coordinates] })),
     ].sort((a, b) => a.km - b.km);
     const last = new Map<string, RouteNote>();
     return notes.filter(note => {
-        const key = `${note.icon} ${note.label}`, before = last.get(key);
+        const key = `${note.kind} ${note.label}`, before = last.get(key);
         if (note.length !== undefined && before?.length !== undefined && note.km - (before.end ?? before.km + before.length) < MERGE_KM) {
             before.end = note.km + note.length;
             before.length += note.length;
@@ -38,4 +38,4 @@ export function routeNotes(gaps: RouteGap[], paths: Stretch[], closures: Closure
 }
 
 /** Names a note across plan edits that rebuild the list but keep the route. */
-export const noteKey = (note: RouteNote) => `${note.icon} ${note.km} ${note.label}`;
+export const noteKey = (note: RouteNote) => `${note.kind} ${note.km} ${note.label}`;

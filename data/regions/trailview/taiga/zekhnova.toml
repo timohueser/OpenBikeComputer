@@ -1,0 +1,6 @@
+name = "TrailView taiga: Zekhnova"
+kind = "box"
+# west, south, east, north
+box = [37.7, 61.75, 38.75, 62.2]
+countries = ["RU"]
+time_zone = "Europe/Moscow"

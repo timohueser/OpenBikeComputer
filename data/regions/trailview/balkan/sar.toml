@@ -1,0 +1,6 @@
+name = "TrailView balkan: Šar Mountains"
+kind = "box"
+# west, south, east, north
+box = [20.42, 41.84, 21.14, 42.34]
+countries = ["AL", "XK", "MK"]
+time_zone = "Europe/Belgrade"

@@ -5,6 +5,7 @@ import { CASTER_DEPTH, CASTER_PRIMITIVE } from '../light/shadow';
 import { CURVATURE, type Frame } from '../frame/frame';
 import { MESHES, TEMPLATES } from '../models/house';
 import type { HouseStyle, Rules } from '../rules/regions';
+import { Failures } from '../stream/failures';
 import { DEEPEST } from '../stream/features';
 import { NEAR_M } from '../terrain/lod';
 import { DEPTH, sceneFormat } from '../resolve/targets';
@@ -142,6 +143,7 @@ export class Houses {
     private readonly worker?: Worker;
     private readonly tiles = new Map<string, TileHouses | null>();
     private readonly pending = new Set<string>();
+    private readonly failures = new Failures(() => this.changed());
     private readonly waiting = new Map<number, (result: TileHouses | null) => void>();
     private next = 0;
     private drawn = '';
@@ -259,8 +261,8 @@ export class Houses {
     update(lonLat: [number, number], camera: HouseCamera | undefined): void {
         this.newContent = false;
         this.camera = camera;
-        const r = this.resources;
-        if (!r || !this.features) return;
+        // The worker can prepare records while the terrain draws and the house pipelines compile.
+        if (!this.features || (!this.resources && !camera)) return;
         const n = 2 ** ZOOM, ex = (lonLat[0] + 180) / 360 * n, lat = lonLat[1] * Math.PI / 180;
         const ey = (1 - Math.log(Math.tan(lat) + 1 / Math.cos(lat)) / Math.PI) / 2 * n;
         const reach = RADIUS_M / (EARTH_M * Math.cos(lat) / n), wanted: { name: string; x: number; y: number; d: number }[] = [];
@@ -270,18 +272,24 @@ export class Houses {
         }
         wanted.sort((a, b) => a.d - b.d);
         for (const { name, x, y } of wanted) {
-            if (this.tiles.has(name) || this.pending.has(name) || this.pending.size >= this.budget.loads.houses) continue;
+            if (this.tiles.has(name) || this.pending.has(name) || this.failures.waits(name) || this.pending.size >= this.budget.loads.houses) continue;
             this.pending.add(name);
-            this.load(x, y).then(result => this.keep(name, result), error => {
-                if (!stopped(error)) console.warn(`House tile ${name}: ${error instanceof Error ? error.message : error}`);
-                this.keep(name, null);
+            this.load(x, y).then(result => {
+                this.keep(name, result);
+                this.failures.arrived(name);
+            }, error => {
+                if (stopped(error)) return;
+                console.warn(`House tile ${name}: ${error instanceof Error ? error.message : error}`);
+                this.failures.failed(name);
             }).finally(() => {
                 this.pending.delete(name);
                 this.changed();
             });
         }
         const tileMetres = EARTH_M * Math.cos(lat) / n;
-        this.nearPending = wanted.some(({ name, d }) => d * tileMetres <= NEAR_M && !this.tiles.has(name));
+        this.nearPending = wanted.some(({ name, d }) => d * tileMetres <= NEAR_M && !this.tiles.has(name) && !this.failures.waits(name));
+        const r = this.resources;
+        if (!r) return;
         // The set of tiles decides a re-upload, their distance which of them fit.
         const known = wanted.filter(({ name }) => this.tiles.get(name)).map(({ name }) => name), drawn = [...known].sort().join(' ');
         if (drawn === this.drawn) return;

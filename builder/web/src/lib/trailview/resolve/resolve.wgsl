@@ -3,6 +3,7 @@
 // stands still, so the depth and the camera of the last frame reproject a pixel. Colours mix
 // tone-mapped (Karis), so a bright glint weighs no more than a dim pixel.
 // #include ../light/shade.wgsl
+// #include history.wgsl
 
 struct Resolve {
     // The last frame's view projection, without its jitter.
@@ -39,35 +40,11 @@ struct Out {
 const HIDDEN: f32 = 1.1;
 // The neighbourhood that the history keeps to while the camera moves, in standard deviations.
 const SPREAD: f32 = 1.25;
-// Keeps a far depth (reversed Z: near / distance) in the normal range of a half float.
-const DEPTH_SCALE: f32 = 1e4;
 const CROSS = array<vec2i, 5>(vec2i(0, 0), vec2i(1, 0), vec2i(-1, 0), vec2i(0, 1), vec2i(0, -1));
 
 @vertex
 fn resolve_vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
     return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
-}
-
-fn luminance(c: vec3f) -> f32 {
-    return dot(c, vec3f(0.2126, 0.7152, 0.0722));
-}
-
-fn compress(c: vec3f) -> vec3f {
-    return c / (1.0 + luminance(c));
-}
-
-fn expand(c: vec3f) -> vec3f {
-    return c / max(1.0 - luminance(c), 1e-4);
-}
-
-// A compressed colour for the 10 bits of the history: halved, so channels up to 2 fit, and square-rooted
-// for the steps of dark tones. The Catmull-Rom filters the history in this form.
-fn encode(c: vec3f) -> vec3f {
-    return sqrt(0.5 * c);
-}
-
-fn decode(e: vec3f) -> vec3f {
-    return 2.0 * e * e;
 }
 
 fn ycocg(c: vec3f) -> vec3f {
@@ -98,7 +75,7 @@ fn history_at(uv: vec2f) -> vec3f {
         + textureSampleLevel(history, bilinear, vec2f(t3.x, t12.y), 0.0).rgb * (w3.x * w12.y)
         + textureSampleLevel(history, bilinear, vec2f(t12.x, t3.y), 0.0).rgb * (w12.x * w3.y);
     let total = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
-    return decode(max(c / total, vec3f(0.0)));
+    return from_history(max(c / total, vec3f(0.0)));
 }
 
 // Moves a colour toward the centre of a box until it is inside it.
@@ -115,7 +92,7 @@ fn resolve_fragment(@builtin(position) at: vec4f) -> Out {
     let last = vec2i(size) - 1;
     if (resolve.blend.z > 0.5) {
         let c = textureLoad(scene, min(vec2i(at.xy), last), 0).rgb;
-        return Out(vec4f(c, 1.0), vec4f(encode(compress(c)), 1.0), vec4f(0.0));
+        return Out(vec4f(c, 1.0), vec4f(to_history(compress(c)), 1.0), vec4f(0.0));
     }
     let output = vec2f(textureDimensions(history));
     // Render pixel i holds the point at i + 0.5 - jitter: the pixel about this pixel's point and its
@@ -182,10 +159,10 @@ fn resolve_fragment(@builtin(position) at: vec4f) -> Out {
     var shown = blended;
     if (weight < 1.0 && resolve.jitter.w > 0.0) {
         let texel = 1.0 / output;
-        let a = decode(textureSampleLevel(history, bilinear, uv + vec2f(texel.x, 0.0), 0.0).rgb);
-        let b = decode(textureSampleLevel(history, bilinear, uv - vec2f(texel.x, 0.0), 0.0).rgb);
-        let e = decode(textureSampleLevel(history, bilinear, uv + vec2f(0.0, texel.y), 0.0).rgb);
-        let f = decode(textureSampleLevel(history, bilinear, uv - vec2f(0.0, texel.y), 0.0).rgb);
+        let a = from_history(textureSampleLevel(history, bilinear, uv + vec2f(texel.x, 0.0), 0.0).rgb);
+        let b = from_history(textureSampleLevel(history, bilinear, uv - vec2f(texel.x, 0.0), 0.0).rgb);
+        let e = from_history(textureSampleLevel(history, bilinear, uv + vec2f(0.0, texel.y), 0.0).rgb);
+        let f = from_history(textureSampleLevel(history, bilinear, uv - vec2f(0.0, texel.y), 0.0).rgb);
         let low = min(blended, min(min(a, b), min(e, f)));
         let high = max(blended, max(max(a, b), max(e, f)));
         shown = clamp(blended + resolve.jitter.w * (blended - 0.25 * (a + b + e + f)), low, high);
@@ -193,5 +170,5 @@ fn resolve_fragment(@builtin(position) at: vec4f) -> Out {
     // Half a step of the 8-bit canvas and of the 10-bit history up or down by the pixel, so that the
     // slow gradients of a dark sky show no bands.
     let step = dither(at.xy) - 0.5;
-    return Out(vec4f(finish(expand(shown)) + step / 255.0, 1.0), vec4f(encode(blended) + step / 1023.0, 1.0), vec4f(nearest * DEPTH_SCALE));
+    return Out(vec4f(finish(expand(shown)) + step / 255.0, 1.0), vec4f(to_history(blended) + step / 1023.0, 1.0), vec4f(nearest * DEPTH_SCALE));
 }

@@ -65,7 +65,7 @@ describe('hosted corridor places', () => {
         let failed = false;
         const fetch = vi.fn(async (url: string) => {
             if (url.endsWith('.json')) return new Response(JSON.stringify({ maxzoom: 11, tiles: ['https://tiles.example/places/{z}/{x}/{y}.mvt'] }));
-            if (url.endsWith('/1074/705.mvt') && !failed) { failed = true; return new Response(null, { status: 503 }); }
+            if (url.endsWith('/1074/705.mvt') && !failed) { failed = true; return new Response(null, { status: 500 }); }
             return new Response(null, { status: 204 });
         });
         vi.stubGlobal('fetch', fetch);
@@ -73,7 +73,7 @@ describe('hosted corridor places', () => {
         const url = 'https://tiles.example/places.json';
         // Each key comes more than once, as the place marks ask for the keys of each view while the map pans.
         for (const key of ['11/1075/705', '11/1075/706', '11/1075/705', '11/1075/706']) await placeTile(url, key);
-        await expect(placeTile(url, '11/1074/705')).rejects.toThrow('503');
+        await expect(placeTile(url, '11/1074/705')).rejects.toThrow('500');
         for (const key of ['11/1074/705', '11/1074/706', '11/1075/705', '11/1075/706', '11/1074/705']) await placeTile(url, key);
         const tiles = fetch.mock.calls.map(call => call[0]).filter(path => path.endsWith('.mvt'));
         expect(tiles).toEqual(['1075/705', '1075/706', '1074/705', '1074/705', '1074/706'].map(tile => `https://tiles.example/places/11/${tile}.mvt`));

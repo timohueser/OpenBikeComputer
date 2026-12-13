@@ -1,5 +1,5 @@
 import type { ExpressionSpecification, FilterSpecification, LineLayerSpecification, Map, MapGeoJSONFeature, MapMouseEvent, VectorSourceSpecification } from 'maplibre-gl';
-import { PMTiles } from 'pmtiles';
+import { patientArchive } from './layers/archive';
 import type { Legend } from './layers/data-layer';
 import { underPlannerLines } from './map-style';
 import type { Coordinate } from './map-types';
@@ -11,6 +11,8 @@ export type AccessMode = 'cycling' | 'walking';
 export interface NetworkRoute { id: number; kind: string; network?: string; rank: number; name?: string; ref?: string; website?: string | null; symbol?: string; symbol_text?: string }
 export interface OverlaySelection {
     coordinate: Coordinate;
+    /** The mode whose access `status` is. */
+    mode: AccessMode;
     way: number;
     kind: string;
     name?: string;
@@ -54,7 +56,7 @@ interface Archive { source: VectorSourceSpecification; minzoom: number; bounds: 
 /** Reads a TileJSON URL ending in `.json`, or a PMTiles archive. */
 export async function overlayArchive(url: string): Promise<Archive> {
     if (!url.endsWith('.json')) {
-        const archive = new PMTiles(url);
+        const archive = patientArchive(url);
         const [header, metadata] = await Promise.all([archive.getHeader(), archive.getMetadata() as Promise<Record<string, string>>]);
         return { source: { type: 'vector', url: `pmtiles://${url}`, attribution: metadata.attribution }, minzoom: header.minZoom,
             bounds: [header.minLon, header.minLat, header.maxLon, header.maxLat], routingPackage: metadata.routing_package };
@@ -70,7 +72,7 @@ export function overlaySelection(feature: Pick<MapGeoJSONFeature, 'id' | 'source
     catalog: Record<string, NetworkRoute>, mode: AccessMode): OverlaySelection {
     const p = feature.properties;
     const json = <T>(value: unknown): T | undefined => typeof value === 'string' ? JSON.parse(value) : undefined;
-    return { coordinate, way: Number(feature.id), kind: feature.sourceLayer ?? '', name: p.name, ref: p.ref, status: p[`${mode}_status`],
+    return { coordinate, mode, way: Number(feature.id), kind: feature.sourceLayer ?? '', name: p.name, ref: p.ref, status: p[`${mode}_status`],
         conditional: p.conditional, tags: json(p.tags), riding: json(p.riding), walking: json(p.walking), pushing: json(p.pushing),
         routes: json<number[]>(p.routes)?.map(id => catalog[id]).filter((route): route is NetworkRoute => !!route) };
 }

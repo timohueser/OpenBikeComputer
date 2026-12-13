@@ -1,0 +1,2734 @@
+{
+ "source": {
+  "master": "Autodesk Fusion design; this folder is an export and is never edited",
+  "design": "The Real Thing",
+  "project": "OpenBikeComputer",
+  "version": 34,
+  "unsaved_changes_at_export": true,
+  "timeline_items": 357,
+  "timeline_marker": 353,
+  "fusion_version": "2707.1.23",
+  "data_file_id": "urn:adsk.wipprod:dm.lineage:bh9VQkidS9iZPzVRgmWsRg"
+ },
+ "units": "mm; volumes in mm3",
+ "coordinate_system": {
+  "origin": "the centre of the main board outline, KiCad (100, 100)",
+  "x": "KiCad +x: export x = KiCad x - 100",
+  "y": "KiCad -y: export y = 100 - KiCad y; +y is the top edge of the board and the top of the screen",
+  "z": "+z is the sky when the device lies flat on its mount: the display side; -z is the mount",
+  "board_front_face_z": -3.85,
+  "board_back_face_z": -5.354,
+  "kicad_front": "the face at z = -3.850, towards the display",
+  "h1": [
+   -18.06,
+   -30.7
+  ],
+  "h2": [
+   18.06,
+   -30.7
+  ],
+  "board_outline": {
+   "min": [
+    -21.1,
+    -33.6
+   ],
+   "max": [
+    21.1,
+    33.6
+   ]
+  }
+ },
+ "material_rule": "every body has the Fusion default physical material, never set by the designer, so material is unknown; fusion_appearance is the look that the designer gave, a hint only; class is read from the name, the role and the appearance of the body",
+ "classes": [
+  "plastic",
+  "metal",
+  "glass",
+  "board",
+  "battery",
+  "display",
+  "cable",
+  "other"
+ ],
+ "bodies": [
+  {
+   "name": "housing_gasket",
+   "component": "Housing:1 > Gasket:1",
+   "fusion_body": "Body5",
+   "file": "bodies/housing_gasket.stl",
+   "material": "unknown",
+   "fusion_appearance": "Coral",
+   "class": "other",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -24.664,
+    -36.832,
+    -4.82
+   ],
+   "max": [
+    23.936,
+    36.768,
+    -0.12
+   ],
+   "volume_mm3": 646.285,
+   "stl_triangles": 20968,
+   "note": "hidden in Fusion; overlaps top_housing (229 mm3) and bottom_housing (9 mm3): Fusion models it uncompressed"
+  },
+  {
+   "name": "bottom_housing",
+   "component": "Housing:1 > Bottom Housing:1",
+   "fusion_body": "Body1",
+   "file": "bodies/bottom_housing.stl",
+   "material": "unknown",
+   "fusion_appearance": "Celadon",
+   "class": "plastic",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -25.985,
+    -38.416,
+    -18.615
+   ],
+   "max": [
+    25.985,
+    38.276,
+    0.0
+   ],
+   "volume_mm3": 23013.449,
+   "stl_triangles": 45438,
+   "note": "hidden in Fusion"
+  },
+  {
+   "name": "button1",
+   "component": "Housing:1 > Bottom Housing:1 > Buttons:1 > Button:1",
+   "fusion_body": "Body1",
+   "file": "bodies/button1.stl",
+   "material": "unknown",
+   "fusion_appearance": "Forest",
+   "class": "plastic",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    16.0,
+    1.325,
+    -10.3
+   ],
+   "max": [
+    27.5,
+    14.425,
+    -1.7
+   ],
+   "volume_mm3": 410.155,
+   "stl_triangles": 2658,
+   "note": "hidden in Fusion"
+  },
+  {
+   "name": "button1_o_ring",
+   "component": "Housing:1 > Bottom Housing:1 > Buttons:1 > Button:1 > 9262K511_Oil-Resistant Buna-N O-Ring:1",
+   "fusion_body": "Body1",
+   "file": "bodies/button1_o_ring.stl",
+   "material": "unknown",
+   "fusion_appearance": "Rubber - Soft",
+   "class": "other",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    19.25,
+    5.625,
+    -8.25
+   ],
+   "max": [
+    20.25,
+    10.125,
+    -3.75
+   ],
+   "volume_mm3": 8.636,
+   "stl_triangles": 2218,
+   "note": "simple shape: a torus of the same sizes; the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion"
+  },
+  {
+   "name": "button1_retaining_ring",
+   "component": "Housing:1 > Bottom Housing:1 > Buttons:1 > Button:1 > 98317A207_Side-Mount External Retaining Ring:1",
+   "fusion_body": "Body1",
+   "file": "bodies/button1_retaining_ring.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    16.88,
+    4.925,
+    -8.561
+   ],
+   "max": [
+    17.48,
+    10.825,
+    -3.405
+   ],
+   "volume_mm3": 12.711,
+   "stl_triangles": 308,
+   "note": "simple shape: a closed flat ring of the outer sizes (5.90 mm outer, 2.30 mm inner diameter), cut to the box of the real part; the real part is an open clip; the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion; the closed ring enters the button shaft by 0.5 mm3; the real open clip sits in a groove"
+  },
+  {
+   "name": "button1_spring",
+   "component": "Housing:1 > Bottom Housing:1 > Buttons:1 > Button:1 > Spring:1",
+   "fusion_body": "Body1",
+   "file": "bodies/button1_spring.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    20.75,
+    4.875,
+    -9.0
+   ],
+   "max": [
+    26.25,
+    10.875,
+    -3.0
+   ],
+   "volume_mm3": 16.963,
+   "stl_triangles": 9242,
+   "note": "hidden in Fusion; class metal from the appearance (Steel - Satin)"
+  },
+  {
+   "name": "button2",
+   "component": "Housing:1 > Bottom Housing:1 > Buttons:1 > Button:2",
+   "fusion_body": "Body1",
+   "file": "bodies/button2.stl",
+   "material": "unknown",
+   "fusion_appearance": "Forest",
+   "class": "plastic",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    16.0,
+    -14.425,
+    -10.3
+   ],
+   "max": [
+    27.5,
+    -1.325,
+    -1.7
+   ],
+   "volume_mm3": 410.155,
+   "stl_triangles": 2658,
+   "note": "hidden in Fusion"
+  },
+  {
+   "name": "button2_o_ring",
+   "component": "Housing:1 > Bottom Housing:1 > Buttons:1 > Button:2 > 9262K511_Oil-Resistant Buna-N O-Ring:1",
+   "fusion_body": "Body1",
+   "file": "bodies/button2_o_ring.stl",
+   "material": "unknown",
+   "fusion_appearance": "Rubber - Soft",
+   "class": "other",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    19.25,
+    -10.125,
+    -8.25
+   ],
+   "max": [
+    20.25,
+    -5.625,
+    -3.75
+   ],
+   "volume_mm3": 8.636,
+   "stl_triangles": 2218,
+   "note": "simple shape: a torus of the same sizes; the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion"
+  },
+  {
+   "name": "button2_retaining_ring",
+   "component": "Housing:1 > Bottom Housing:1 > Buttons:1 > Button:2 > 98317A207_Side-Mount External Retaining Ring:1",
+   "fusion_body": "Body1",
+   "file": "bodies/button2_retaining_ring.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    16.88,
+    -10.825,
+    -8.561
+   ],
+   "max": [
+    17.48,
+    -4.925,
+    -3.405
+   ],
+   "volume_mm3": 12.711,
+   "stl_triangles": 308,
+   "note": "simple shape: a closed flat ring of the outer sizes (5.90 mm outer, 2.30 mm inner diameter), cut to the box of the real part; the real part is an open clip; the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion; the closed ring enters the button shaft by 0.5 mm3; the real open clip sits in a groove"
+  },
+  {
+   "name": "button2_spring",
+   "component": "Housing:1 > Bottom Housing:1 > Buttons:1 > Button:2 > Spring:1",
+   "fusion_body": "Body1",
+   "file": "bodies/button2_spring.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    20.75,
+    -10.875,
+    -9.0
+   ],
+   "max": [
+    26.25,
+    -4.875,
+    -3.0
+   ],
+   "volume_mm3": 16.963,
+   "stl_triangles": 9242,
+   "note": "hidden in Fusion; class metal from the appearance (Steel - Satin)"
+  },
+  {
+   "name": "button3",
+   "component": "Housing:1 > Bottom Housing:1 > Buttons:1 > Button:3",
+   "fusion_body": "Body1",
+   "file": "bodies/button3.stl",
+   "material": "unknown",
+   "fusion_appearance": "Forest",
+   "class": "plastic",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -27.5,
+    1.325,
+    -10.3
+   ],
+   "max": [
+    -16.0,
+    14.425,
+    -1.7
+   ],
+   "volume_mm3": 410.155,
+   "stl_triangles": 2658,
+   "note": "hidden in Fusion"
+  },
+  {
+   "name": "button3_o_ring",
+   "component": "Housing:1 > Bottom Housing:1 > Buttons:1 > Button:3 > 9262K511_Oil-Resistant Buna-N O-Ring:1",
+   "fusion_body": "Body1",
+   "file": "bodies/button3_o_ring.stl",
+   "material": "unknown",
+   "fusion_appearance": "Rubber - Soft",
+   "class": "other",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    -20.25,
+    5.625,
+    -8.25
+   ],
+   "max": [
+    -19.25,
+    10.125,
+    -3.75
+   ],
+   "volume_mm3": 8.636,
+   "stl_triangles": 2218,
+   "note": "simple shape: a torus of the same sizes; the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion"
+  },
+  {
+   "name": "button3_retaining_ring",
+   "component": "Housing:1 > Bottom Housing:1 > Buttons:1 > Button:3 > 98317A207_Side-Mount External Retaining Ring:1",
+   "fusion_body": "Body1",
+   "file": "bodies/button3_retaining_ring.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    -17.48,
+    4.925,
+    -8.561
+   ],
+   "max": [
+    -16.88,
+    10.825,
+    -3.405
+   ],
+   "volume_mm3": 12.711,
+   "stl_triangles": 308,
+   "note": "simple shape: a closed flat ring of the outer sizes (5.90 mm outer, 2.30 mm inner diameter), cut to the box of the real part; the real part is an open clip; the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion; the closed ring enters the button shaft by 0.5 mm3; the real open clip sits in a groove"
+  },
+  {
+   "name": "button3_spring",
+   "component": "Housing:1 > Bottom Housing:1 > Buttons:1 > Button:3 > Spring:1",
+   "fusion_body": "Body1",
+   "file": "bodies/button3_spring.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -26.25,
+    4.875,
+    -9.0
+   ],
+   "max": [
+    -20.75,
+    10.875,
+    -3.0
+   ],
+   "volume_mm3": 16.963,
+   "stl_triangles": 9242,
+   "note": "hidden in Fusion; class metal from the appearance (Steel - Satin)"
+  },
+  {
+   "name": "button4",
+   "component": "Housing:1 > Bottom Housing:1 > Buttons:1 > Button:4",
+   "fusion_body": "Body1",
+   "file": "bodies/button4.stl",
+   "material": "unknown",
+   "fusion_appearance": "Forest",
+   "class": "plastic",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -27.5,
+    -14.425,
+    -10.3
+   ],
+   "max": [
+    -16.0,
+    -1.325,
+    -1.7
+   ],
+   "volume_mm3": 410.155,
+   "stl_triangles": 2658,
+   "note": "hidden in Fusion"
+  },
+  {
+   "name": "button4_o_ring",
+   "component": "Housing:1 > Bottom Housing:1 > Buttons:1 > Button:4 > 9262K511_Oil-Resistant Buna-N O-Ring:1",
+   "fusion_body": "Body1",
+   "file": "bodies/button4_o_ring.stl",
+   "material": "unknown",
+   "fusion_appearance": "Rubber - Soft",
+   "class": "other",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    -20.25,
+    -10.125,
+    -8.25
+   ],
+   "max": [
+    -19.25,
+    -5.625,
+    -3.75
+   ],
+   "volume_mm3": 8.636,
+   "stl_triangles": 2218,
+   "note": "simple shape: a torus of the same sizes; the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion"
+  },
+  {
+   "name": "button4_retaining_ring",
+   "component": "Housing:1 > Bottom Housing:1 > Buttons:1 > Button:4 > 98317A207_Side-Mount External Retaining Ring:1",
+   "fusion_body": "Body1",
+   "file": "bodies/button4_retaining_ring.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    -17.48,
+    -10.825,
+    -8.561
+   ],
+   "max": [
+    -16.88,
+    -4.925,
+    -3.405
+   ],
+   "volume_mm3": 12.711,
+   "stl_triangles": 308,
+   "note": "simple shape: a closed flat ring of the outer sizes (5.90 mm outer, 2.30 mm inner diameter), cut to the box of the real part; the real part is an open clip; the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion; the closed ring enters the button shaft by 0.5 mm3; the real open clip sits in a groove"
+  },
+  {
+   "name": "button4_spring",
+   "component": "Housing:1 > Bottom Housing:1 > Buttons:1 > Button:4 > Spring:1",
+   "fusion_body": "Body1",
+   "file": "bodies/button4_spring.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -26.25,
+    -10.875,
+    -9.0
+   ],
+   "max": [
+    -20.75,
+    -4.875,
+    -3.0
+   ],
+   "volume_mm3": 16.963,
+   "stl_triangles": 9242,
+   "note": "hidden in Fusion; class metal from the appearance (Steel - Satin)"
+  },
+  {
+   "name": "threaded_insert9",
+   "component": "Housing:1 > Bottom Housing:1 > Heatset Inserts:1 > m1.6_short:9",
+   "fusion_body": "M1.6x2.5",
+   "file": "bodies/threaded_insert9.stl",
+   "material": "unknown",
+   "fusion_appearance": "Bronze - Polished",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    6.75,
+    -28.2,
+    -14.1
+   ],
+   "max": [
+    9.25,
+    -25.7,
+    -11.6
+   ],
+   "volume_mm3": 7.245,
+   "stl_triangles": 260,
+   "note": "simple shape: a tube of the outer sizes with a 1.6 mm bore (the nominal thread size); the source of the Fusion model m1.6_short is not recorded, so it is not copied; hidden in Fusion"
+  },
+  {
+   "name": "threaded_insert10",
+   "component": "Housing:1 > Bottom Housing:1 > Heatset Inserts:1 > m1.6_short:10",
+   "fusion_body": "M1.6x2.5",
+   "file": "bodies/threaded_insert10.stl",
+   "material": "unknown",
+   "fusion_appearance": "Bronze - Polished",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    -9.25,
+    -28.2,
+    -14.1
+   ],
+   "max": [
+    -6.75,
+    -25.7,
+    -11.6
+   ],
+   "volume_mm3": 7.245,
+   "stl_triangles": 260,
+   "note": "simple shape: a tube of the outer sizes with a 1.6 mm bore (the nominal thread size); the source of the Fusion model m1.6_short is not recorded, so it is not copied; hidden in Fusion"
+  },
+  {
+   "name": "mount_garmin_quarter_turn",
+   "component": "Housing:1 > Bottom Housing:1 > Garmin quarter turn bayonet v1:1",
+   "fusion_body": "Body1",
+   "file": "bodies/mount_garmin_quarter_turn.stl",
+   "material": "unknown",
+   "fusion_appearance": "Celadon",
+   "class": "plastic",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    -11.9,
+    -11.9,
+    -21.5
+   ],
+   "max": [
+    11.9,
+    11.9,
+    -16.5
+   ],
+   "volume_mm3": 2209.952,
+   "stl_triangles": 950,
+   "note": "simple shape: a cylinder of the body size (23.80 mm diameter), cut back where a plain cylinder would enter the bottom housing; the two bayonet tabs (out to 28.2 mm diameter at the lowest 1.5 mm) and the two 3.2 mm holes are left out; the Fusion body is an imported STEP of unknown source and is not copied; hidden in Fusion; class is a guess: the body has the appearance of the bottom housing"
+  },
+  {
+   "name": "top_housing",
+   "component": "Housing:1 > Top Housing:1",
+   "fusion_body": "Body1",
+   "file": "bodies/top_housing.stl",
+   "material": "unknown",
+   "fusion_appearance": "Forest",
+   "class": "plastic",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -26.0,
+    -38.5,
+    -4.0
+   ],
+   "max": [
+    26.0,
+    38.5,
+    2.0
+   ],
+   "volume_mm3": 5609.723,
+   "stl_triangles": 21830,
+   "note": "hidden in Fusion"
+  },
+  {
+   "name": "threaded_insert1",
+   "component": "Housing:1 > Top Housing:1 > Heat Set Inserts:1 > m1.6_short:1",
+   "fusion_body": "M1.6x2.5",
+   "file": "bodies/threaded_insert1.stl",
+   "material": "unknown",
+   "fusion_appearance": "Bronze - Polished",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    10.75,
+    -35.75,
+    -4.0
+   ],
+   "max": [
+    13.25,
+    -33.25,
+    -1.5
+   ],
+   "volume_mm3": 7.245,
+   "stl_triangles": 260,
+   "note": "simple shape: a tube of the outer sizes with a 1.6 mm bore (the nominal thread size); the source of the Fusion model m1.6_short is not recorded, so it is not copied; hidden in Fusion"
+  },
+  {
+   "name": "threaded_insert2",
+   "component": "Housing:1 > Top Housing:1 > Heat Set Inserts:1 > m1.6_short:2",
+   "fusion_body": "M1.6x2.5",
+   "file": "bodies/threaded_insert2.stl",
+   "material": "unknown",
+   "fusion_appearance": "Bronze - Polished",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    20.75,
+    -21.75,
+    -4.0
+   ],
+   "max": [
+    23.25,
+    -19.25,
+    -1.5
+   ],
+   "volume_mm3": 7.245,
+   "stl_triangles": 260,
+   "note": "simple shape: a tube of the outer sizes with a 1.6 mm bore (the nominal thread size); the source of the Fusion model m1.6_short is not recorded, so it is not copied; hidden in Fusion"
+  },
+  {
+   "name": "threaded_insert3",
+   "component": "Housing:1 > Top Housing:1 > Heat Set Inserts:1 > m1.6_short:3",
+   "fusion_body": "M1.6x2.5",
+   "file": "bodies/threaded_insert3.stl",
+   "material": "unknown",
+   "fusion_appearance": "Bronze - Polished",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    20.75,
+    19.25,
+    -4.0
+   ],
+   "max": [
+    23.25,
+    21.75,
+    -1.5
+   ],
+   "volume_mm3": 7.245,
+   "stl_triangles": 260,
+   "note": "simple shape: a tube of the outer sizes with a 1.6 mm bore (the nominal thread size); the source of the Fusion model m1.6_short is not recorded, so it is not copied; hidden in Fusion"
+  },
+  {
+   "name": "threaded_insert4",
+   "component": "Housing:1 > Top Housing:1 > Heat Set Inserts:1 > m1.6_short:4",
+   "fusion_body": "M1.6x2.5",
+   "file": "bodies/threaded_insert4.stl",
+   "material": "unknown",
+   "fusion_appearance": "Bronze - Polished",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    10.75,
+    33.25,
+    -4.0
+   ],
+   "max": [
+    13.25,
+    35.75,
+    -1.5
+   ],
+   "volume_mm3": 7.245,
+   "stl_triangles": 260,
+   "note": "simple shape: a tube of the outer sizes with a 1.6 mm bore (the nominal thread size); the source of the Fusion model m1.6_short is not recorded, so it is not copied; hidden in Fusion"
+  },
+  {
+   "name": "threaded_insert5",
+   "component": "Housing:1 > Top Housing:1 > Heat Set Inserts:1 > m1.6_short:5",
+   "fusion_body": "M1.6x2.5",
+   "file": "bodies/threaded_insert5.stl",
+   "material": "unknown",
+   "fusion_appearance": "Bronze - Polished",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    -13.25,
+    33.25,
+    -4.0
+   ],
+   "max": [
+    -10.75,
+    35.75,
+    -1.5
+   ],
+   "volume_mm3": 7.245,
+   "stl_triangles": 260,
+   "note": "simple shape: a tube of the outer sizes with a 1.6 mm bore (the nominal thread size); the source of the Fusion model m1.6_short is not recorded, so it is not copied; hidden in Fusion"
+  },
+  {
+   "name": "threaded_insert6",
+   "component": "Housing:1 > Top Housing:1 > Heat Set Inserts:1 > m1.6_short:6",
+   "fusion_body": "M1.6x2.5",
+   "file": "bodies/threaded_insert6.stl",
+   "material": "unknown",
+   "fusion_appearance": "Bronze - Polished",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    -23.25,
+    19.25,
+    -4.0
+   ],
+   "max": [
+    -20.75,
+    21.75,
+    -1.5
+   ],
+   "volume_mm3": 7.245,
+   "stl_triangles": 260,
+   "note": "simple shape: a tube of the outer sizes with a 1.6 mm bore (the nominal thread size); the source of the Fusion model m1.6_short is not recorded, so it is not copied; hidden in Fusion"
+  },
+  {
+   "name": "threaded_insert7",
+   "component": "Housing:1 > Top Housing:1 > Heat Set Inserts:1 > m1.6_short:7",
+   "fusion_body": "M1.6x2.5",
+   "file": "bodies/threaded_insert7.stl",
+   "material": "unknown",
+   "fusion_appearance": "Bronze - Polished",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    -23.25,
+    -21.75,
+    -4.0
+   ],
+   "max": [
+    -20.75,
+    -19.25,
+    -1.5
+   ],
+   "volume_mm3": 7.245,
+   "stl_triangles": 260,
+   "note": "simple shape: a tube of the outer sizes with a 1.6 mm bore (the nominal thread size); the source of the Fusion model m1.6_short is not recorded, so it is not copied; hidden in Fusion"
+  },
+  {
+   "name": "threaded_insert8",
+   "component": "Housing:1 > Top Housing:1 > Heat Set Inserts:1 > m1.6_short:8",
+   "fusion_body": "M1.6x2.5",
+   "file": "bodies/threaded_insert8.stl",
+   "material": "unknown",
+   "fusion_appearance": "Bronze - Polished",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    -13.25,
+    -35.75,
+    -4.0
+   ],
+   "max": [
+    -10.75,
+    -33.25,
+    -1.5
+   ],
+   "volume_mm3": 7.245,
+   "stl_triangles": 260,
+   "note": "simple shape: a tube of the outer sizes with a 1.6 mm bore (the nominal thread size); the source of the Fusion model m1.6_short is not recorded, so it is not copied; hidden in Fusion"
+  },
+  {
+   "name": "housing_screw1",
+   "component": "Housing:1 > Screws:1 > 92290A603_Super-Corrosion-Resistant 316 Stainless Steel Socket Head Screw:1",
+   "fusion_body": "Body1",
+   "file": "bodies/housing_screw1.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    20.5,
+    19.0,
+    -14.6
+   ],
+   "max": [
+    23.5,
+    22.0,
+    -1.0
+   ],
+   "volume_mm3": 35.437,
+   "stl_triangles": 268,
+   "note": "simple shape: two cylinders of the outer sizes (head 3.00 mm diameter, shank 1.60 mm diameter); the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion; the head enters bottom_housing by 0.5 mm in the Fusion model: the counterbore is 0.5 mm shallower than the place of the head"
+  },
+  {
+   "name": "housing_screw2",
+   "component": "Housing:1 > Screws:1 > 92290A603_Super-Corrosion-Resistant 316 Stainless Steel Socket Head Screw:2",
+   "fusion_body": "Body1",
+   "file": "bodies/housing_screw2.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    20.5,
+    -22.0,
+    -14.6
+   ],
+   "max": [
+    23.5,
+    -19.0,
+    -1.0
+   ],
+   "volume_mm3": 35.437,
+   "stl_triangles": 268,
+   "note": "simple shape: two cylinders of the outer sizes (head 3.00 mm diameter, shank 1.60 mm diameter); the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion; the head enters bottom_housing by 0.5 mm in the Fusion model: the counterbore is 0.5 mm shallower than the place of the head"
+  },
+  {
+   "name": "housing_screw3",
+   "component": "Housing:1 > Screws:1 > 92290A603_Super-Corrosion-Resistant 316 Stainless Steel Socket Head Screw:3",
+   "fusion_body": "Body1",
+   "file": "bodies/housing_screw3.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    10.498,
+    -36.0,
+    -14.6
+   ],
+   "max": [
+    13.498,
+    -33.0,
+    -1.0
+   ],
+   "volume_mm3": 35.437,
+   "stl_triangles": 268,
+   "note": "simple shape: two cylinders of the outer sizes (head 3.00 mm diameter, shank 1.60 mm diameter); the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion; the head enters bottom_housing by 0.5 mm in the Fusion model: the counterbore is 0.5 mm shallower than the place of the head"
+  },
+  {
+   "name": "housing_screw4",
+   "component": "Housing:1 > Screws:1 > 92290A603_Super-Corrosion-Resistant 316 Stainless Steel Socket Head Screw:4",
+   "fusion_body": "Body1",
+   "file": "bodies/housing_screw4.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    -13.5,
+    -36.0,
+    -14.6
+   ],
+   "max": [
+    -10.5,
+    -33.0,
+    -1.0
+   ],
+   "volume_mm3": 35.437,
+   "stl_triangles": 268,
+   "note": "simple shape: two cylinders of the outer sizes (head 3.00 mm diameter, shank 1.60 mm diameter); the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion; the head enters bottom_housing by 0.5 mm in the Fusion model: the counterbore is 0.5 mm shallower than the place of the head"
+  },
+  {
+   "name": "housing_screw5",
+   "component": "Housing:1 > Screws:1 > 92290A603_Super-Corrosion-Resistant 316 Stainless Steel Socket Head Screw:5",
+   "fusion_body": "Body1",
+   "file": "bodies/housing_screw5.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    -23.5,
+    -22.0,
+    -14.6
+   ],
+   "max": [
+    -20.5,
+    -19.0,
+    -1.0
+   ],
+   "volume_mm3": 35.437,
+   "stl_triangles": 268,
+   "note": "simple shape: two cylinders of the outer sizes (head 3.00 mm diameter, shank 1.60 mm diameter); the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion; the head enters bottom_housing by 0.5 mm in the Fusion model: the counterbore is 0.5 mm shallower than the place of the head"
+  },
+  {
+   "name": "housing_screw6",
+   "component": "Housing:1 > Screws:1 > 92290A603_Super-Corrosion-Resistant 316 Stainless Steel Socket Head Screw:6",
+   "fusion_body": "Body1",
+   "file": "bodies/housing_screw6.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    -23.5,
+    19.0,
+    -14.6
+   ],
+   "max": [
+    -20.5,
+    22.0,
+    -1.0
+   ],
+   "volume_mm3": 35.437,
+   "stl_triangles": 268,
+   "note": "simple shape: two cylinders of the outer sizes (head 3.00 mm diameter, shank 1.60 mm diameter); the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion; the head enters bottom_housing by 0.5 mm in the Fusion model: the counterbore is 0.5 mm shallower than the place of the head"
+  },
+  {
+   "name": "housing_screw7",
+   "component": "Housing:1 > Screws:1 > 92290A603_Super-Corrosion-Resistant 316 Stainless Steel Socket Head Screw:7",
+   "fusion_body": "Body1",
+   "file": "bodies/housing_screw7.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    -13.5,
+    33.0,
+    -14.6
+   ],
+   "max": [
+    -10.5,
+    36.0,
+    -1.0
+   ],
+   "volume_mm3": 35.437,
+   "stl_triangles": 268,
+   "note": "simple shape: two cylinders of the outer sizes (head 3.00 mm diameter, shank 1.60 mm diameter); the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion; the head enters bottom_housing by 0.5 mm in the Fusion model: the counterbore is 0.5 mm shallower than the place of the head"
+  },
+  {
+   "name": "housing_screw8",
+   "component": "Housing:1 > Screws:1 > 92290A603_Super-Corrosion-Resistant 316 Stainless Steel Socket Head Screw:8",
+   "fusion_body": "Body1",
+   "file": "bodies/housing_screw8.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": false,
+   "min": [
+    10.5,
+    33.0,
+    -14.6
+   ],
+   "max": [
+    13.5,
+    36.0,
+    -1.0
+   ],
+   "volume_mm3": 35.437,
+   "stl_triangles": 268,
+   "note": "simple shape: two cylinders of the outer sizes (head 3.00 mm diameter, shank 1.60 mm diameter); the Fusion body is a McMaster-Carr model and is not copied; hidden in Fusion; the head enters bottom_housing by 0.5 mm in the Fusion model: the counterbore is 0.5 mm shallower than the place of the head"
+  },
+  {
+   "name": "cover_glass_full",
+   "component": "Housing:1 > Cover Glass:1",
+   "fusion_body": "Body1",
+   "file": "bodies/cover_glass_full.stl",
+   "material": "unknown",
+   "fusion_appearance": "Plastic - Glossy (Black)",
+   "class": "glass",
+   "shape": "derived from the Fusion body",
+   "visible_in_fusion": false,
+   "min": [
+    -23.3,
+    -22.267,
+    0.8
+   ],
+   "max": [
+    23.3,
+    35.8,
+    2.0
+   ],
+   "volume_mm3": 3206.204,
+   "stl_triangles": 524,
+   "note": "not in the Fusion model: the body in Fusion is a printed test frame with a 34.4 x 45.87 mm window; this body is that frame with the window filled (same outline, same 1.2 mm thickness, same place); hidden in Fusion; class glass is the intent of the part; the Fusion appearance is black glossy plastic, which is the printed test frame"
+  },
+  {
+   "name": "battery_cell_pouch_body",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > Cell LP453048:1",
+   "fusion_body": "Pouch body",
+   "file": "bodies/battery_cell_pouch_body.stl",
+   "material": "unknown",
+   "fusion_appearance": "Aluminum - Bead Blasted",
+   "class": "battery",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -15.46,
+    -19.839,
+    -13.828
+   ],
+   "max": [
+    15.04,
+    30.161,
+    -8.928
+   ],
+   "volume_mm3": 7134.072,
+   "stl_triangles": 972,
+   "note": "the pouch of a lithium polymer cell is an aluminium laminate foil around the cell; Fusion models it as one solid block; enters the floor of bottom_housing by 0.33 mm in the Fusion model"
+  },
+  {
+   "name": "battery_cell_tab_pos_al",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > Cell LP453048:1",
+   "fusion_body": "Tab + (Al)",
+   "file": "bodies/battery_cell_tab_pos_al.stl",
+   "material": "unknown",
+   "fusion_appearance": "Aluminum - Polished",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -9.71,
+    -21.739,
+    -11.378
+   ],
+   "max": [
+    -5.71,
+    -18.839,
+    -11.278
+   ],
+   "volume_mm3": 1.16,
+   "stl_triangles": 12,
+   "note": ""
+  },
+  {
+   "name": "battery_cell_tab_neg_ni",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > Cell LP453048:1",
+   "fusion_body": "Tab - (Ni)",
+   "file": "bodies/battery_cell_tab_neg_ni.stl",
+   "material": "unknown",
+   "fusion_appearance": "Nickel - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    5.29,
+    -21.739,
+    -11.378
+   ],
+   "max": [
+    9.29,
+    -18.839,
+    -11.278
+   ],
+   "volume_mm3": 1.16,
+   "stl_triangles": 12,
+   "note": ""
+  },
+  {
+   "name": "battery_pcm_pcb_fr4",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > PCM (DW01A + 8205A):1",
+   "fusion_body": "PCB FR4",
+   "file": "bodies/battery_pcm_pcb_fr4.stl",
+   "material": "unknown",
+   "fusion_appearance": "Paint - Enamel Glossy (Green)",
+   "class": "board",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -15.0,
+    -24.0,
+    -12.15
+   ],
+   "max": [
+    15.0,
+    -20.4,
+    -11.35
+   ],
+   "volume_mm3": 86.228,
+   "stl_triangles": 108,
+   "note": ""
+  },
+  {
+   "name": "battery_pcm_solder_tab_pos_1",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > PCM (DW01A + 8205A):1",
+   "fusion_body": "Solder tab +1",
+   "file": "bodies/battery_pcm_solder_tab_pos_1.stl",
+   "material": "unknown",
+   "fusion_appearance": "Silver - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -10.2,
+    -22.1,
+    -11.35
+   ],
+   "max": [
+    -4.8,
+    -20.7,
+    -11.13
+   ],
+   "volume_mm3": 1.571,
+   "stl_triangles": 44,
+   "note": ""
+  },
+  {
+   "name": "battery_pcm_solder_tab_neg_1",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > PCM (DW01A + 8205A):1",
+   "fusion_body": "Solder tab -1",
+   "file": "bodies/battery_pcm_solder_tab_neg_1.stl",
+   "material": "unknown",
+   "fusion_appearance": "Silver - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    4.8,
+    -22.1,
+    -11.35
+   ],
+   "max": [
+    10.2,
+    -20.7,
+    -11.13
+   ],
+   "volume_mm3": 1.571,
+   "stl_triangles": 44,
+   "note": ""
+  },
+  {
+   "name": "battery_pcm_u1_dw01a",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > PCM (DW01A + 8205A):1",
+   "fusion_body": "U1 DW01A",
+   "file": "bodies/battery_pcm_u1_dw01a.stl",
+   "material": "unknown",
+   "fusion_appearance": "Plastic - Matte (Black)",
+   "class": "other",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    5.1,
+    -23.0,
+    -11.3
+   ],
+   "max": [
+    8.0,
+    -21.4,
+    -10.2
+   ],
+   "volume_mm3": 5.062,
+   "stl_triangles": 44,
+   "note": ""
+  },
+  {
+   "name": "battery_pcm_u1_dw01a_lead",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > PCM (DW01A + 8205A):1",
+   "fusion_body": "U1 DW01A lead",
+   "file": "bodies/battery_pcm_u1_dw01a_lead.stl",
+   "material": "unknown",
+   "fusion_appearance": "Silver - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    7.3,
+    -21.4,
+    -11.35
+   ],
+   "max": [
+    7.7,
+    -20.85,
+    -11.1
+   ],
+   "volume_mm3": 0.055,
+   "stl_triangles": 12,
+   "note": ""
+  },
+  {
+   "name": "battery_pcm_u1_dw01a_lead_1",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > PCM (DW01A + 8205A):1",
+   "fusion_body": "U1 DW01A lead (1)",
+   "file": "bodies/battery_pcm_u1_dw01a_lead_1.stl",
+   "material": "unknown",
+   "fusion_appearance": "Silver - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    7.3,
+    -23.55,
+    -11.35
+   ],
+   "max": [
+    7.7,
+    -23.0,
+    -11.1
+   ],
+   "volume_mm3": 0.055,
+   "stl_triangles": 12,
+   "note": ""
+  },
+  {
+   "name": "battery_pcm_u1_dw01a_lead_2",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > PCM (DW01A + 8205A):1",
+   "fusion_body": "U1 DW01A lead (2)",
+   "file": "bodies/battery_pcm_u1_dw01a_lead_2.stl",
+   "material": "unknown",
+   "fusion_appearance": "Silver - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    6.35,
+    -21.4,
+    -11.35
+   ],
+   "max": [
+    6.75,
+    -20.85,
+    -11.1
+   ],
+   "volume_mm3": 0.055,
+   "stl_triangles": 12,
+   "note": ""
+  },
+  {
+   "name": "battery_pcm_u1_dw01a_lead_3",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > PCM (DW01A + 8205A):1",
+   "fusion_body": "U1 DW01A lead (3)",
+   "file": "bodies/battery_pcm_u1_dw01a_lead_3.stl",
+   "material": "unknown",
+   "fusion_appearance": "Silver - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    6.35,
+    -23.55,
+    -11.35
+   ],
+   "max": [
+    6.75,
+    -23.0,
+    -11.1
+   ],
+   "volume_mm3": 0.055,
+   "stl_triangles": 12,
+   "note": ""
+  },
+  {
+   "name": "battery_pcm_u1_dw01a_lead_4",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > PCM (DW01A + 8205A):1",
+   "fusion_body": "U1 DW01A lead (4)",
+   "file": "bodies/battery_pcm_u1_dw01a_lead_4.stl",
+   "material": "unknown",
+   "fusion_appearance": "Silver - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    5.4,
+    -21.4,
+    -11.35
+   ],
+   "max": [
+    5.8,
+    -20.85,
+    -11.1
+   ],
+   "volume_mm3": 0.055,
+   "stl_triangles": 12,
+   "note": ""
+  },
+  {
+   "name": "battery_pcm_u1_dw01a_lead_5",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > PCM (DW01A + 8205A):1",
+   "fusion_body": "U1 DW01A lead (5)",
+   "file": "bodies/battery_pcm_u1_dw01a_lead_5.stl",
+   "material": "unknown",
+   "fusion_appearance": "Silver - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    5.4,
+    -23.55,
+    -11.35
+   ],
+   "max": [
+    5.8,
+    -23.0,
+    -11.1
+   ],
+   "volume_mm3": 0.055,
+   "stl_triangles": 12,
+   "note": ""
+  },
+  {
+   "name": "battery_pcm_u2_8205a",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > PCM (DW01A + 8205A):1",
+   "fusion_body": "U2 8205A",
+   "file": "bodies/battery_pcm_u2_8205a.stl",
+   "material": "unknown",
+   "fusion_appearance": "Plastic - Matte (Black)",
+   "class": "other",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -8.0,
+    -23.0,
+    -11.3
+   ],
+   "max": [
+    -5.1,
+    -21.4,
+    -10.2
+   ],
+   "volume_mm3": 5.062,
+   "stl_triangles": 44,
+   "note": ""
+  },
+  {
+   "name": "battery_pcm_u2_8205a_lead",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > PCM (DW01A + 8205A):1",
+   "fusion_body": "U2 8205A lead",
+   "file": "bodies/battery_pcm_u2_8205a_lead.stl",
+   "material": "unknown",
+   "fusion_appearance": "Silver - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -5.8,
+    -21.4,
+    -11.35
+   ],
+   "max": [
+    -5.4,
+    -20.85,
+    -11.1
+   ],
+   "volume_mm3": 0.055,
+   "stl_triangles": 12,
+   "note": ""
+  },
+  {
+   "name": "battery_pcm_u2_8205a_lead_1",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > PCM (DW01A + 8205A):1",
+   "fusion_body": "U2 8205A lead (1)",
+   "file": "bodies/battery_pcm_u2_8205a_lead_1.stl",
+   "material": "unknown",
+   "fusion_appearance": "Silver - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -5.8,
+    -23.55,
+    -11.35
+   ],
+   "max": [
+    -5.4,
+    -23.0,
+    -11.1
+   ],
+   "volume_mm3": 0.055,
+   "stl_triangles": 12,
+   "note": ""
+  },
+  {
+   "name": "battery_pcm_u2_8205a_lead_2",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > PCM (DW01A + 8205A):1",
+   "fusion_body": "U2 8205A lead (2)",
+   "file": "bodies/battery_pcm_u2_8205a_lead_2.stl",
+   "material": "unknown",
+   "fusion_appearance": "Silver - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -6.75,
+    -21.4,
+    -11.35
+   ],
+   "max": [
+    -6.35,
+    -20.85,
+    -11.1
+   ],
+   "volume_mm3": 0.055,
+   "stl_triangles": 12,
+   "note": ""
+  },
+  {
+   "name": "battery_pcm_u2_8205a_lead_3",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > PCM (DW01A + 8205A):1",
+   "fusion_body": "U2 8205A lead (3)",
+   "file": "bodies/battery_pcm_u2_8205a_lead_3.stl",
+   "material": "unknown",
+   "fusion_appearance": "Silver - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -6.75,
+    -23.55,
+    -11.35
+   ],
+   "max": [
+    -6.35,
+    -23.0,
+    -11.1
+   ],
+   "volume_mm3": 0.055,
+   "stl_triangles": 12,
+   "note": ""
+  },
+  {
+   "name": "battery_pcm_u2_8205a_lead_4",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > PCM (DW01A + 8205A):1",
+   "fusion_body": "U2 8205A lead (4)",
+   "file": "bodies/battery_pcm_u2_8205a_lead_4.stl",
+   "material": "unknown",
+   "fusion_appearance": "Silver - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -7.7,
+    -21.4,
+    -11.35
+   ],
+   "max": [
+    -7.3,
+    -20.85,
+    -11.1
+   ],
+   "volume_mm3": 0.055,
+   "stl_triangles": 12,
+   "note": ""
+  },
+  {
+   "name": "battery_pcm_u2_8205a_lead_5",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > PCM (DW01A + 8205A):1",
+   "fusion_body": "U2 8205A lead (5)",
+   "file": "bodies/battery_pcm_u2_8205a_lead_5.stl",
+   "material": "unknown",
+   "fusion_appearance": "Silver - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -7.7,
+    -23.55,
+    -11.35
+   ],
+   "max": [
+    -7.3,
+    -23.0,
+    -11.1
+   ],
+   "volume_mm3": 0.055,
+   "stl_triangles": 12,
+   "note": ""
+  },
+  {
+   "name": "battery_pcm_r1_0402",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > PCM (DW01A + 8205A):1",
+   "fusion_body": "R1 0402",
+   "file": "bodies/battery_pcm_r1_0402.stl",
+   "material": "unknown",
+   "fusion_appearance": "Plastic - Matte (Black)",
+   "class": "other",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    2.0,
+    -21.8,
+    -11.35
+   ],
+   "max": [
+    3.0,
+    -21.3,
+    -11.0
+   ],
+   "volume_mm3": 0.175,
+   "stl_triangles": 12,
+   "note": ""
+  },
+  {
+   "name": "battery_pcm_c1_0402",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > PCM (DW01A + 8205A):1",
+   "fusion_body": "C1 0402",
+   "file": "bodies/battery_pcm_c1_0402.stl",
+   "material": "unknown",
+   "fusion_appearance": "Plastic - Translucent Matte (Yellow)",
+   "class": "other",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -2.8,
+    -23.0,
+    -11.35
+   ],
+   "max": [
+    -1.8,
+    -22.5,
+    -11.0
+   ],
+   "volume_mm3": 0.175,
+   "stl_triangles": 12,
+   "note": ""
+  },
+  {
+   "name": "battery_pcm_pad_p_neg",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > PCM (DW01A + 8205A):1",
+   "fusion_body": "Pad P-",
+   "file": "bodies/battery_pcm_pad_p_neg.stl",
+   "material": "unknown",
+   "fusion_appearance": "Gold - Polished",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    10.6,
+    -23.7,
+    -11.35
+   ],
+   "max": [
+    13.8,
+    -22.4,
+    -11.32
+   ],
+   "volume_mm3": 0.125,
+   "stl_triangles": 12,
+   "note": ""
+  },
+  {
+   "name": "battery_pcm_pad_p_pos",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > PCM (DW01A + 8205A):1",
+   "fusion_body": "Pad P+",
+   "file": "bodies/battery_pcm_pad_p_pos.stl",
+   "material": "unknown",
+   "fusion_appearance": "Gold - Polished",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -13.8,
+    -23.7,
+    -11.35
+   ],
+   "max": [
+    -10.6,
+    -22.4,
+    -11.32
+   ],
+   "volume_mm3": 0.125,
+   "stl_triangles": 12,
+   "note": ""
+  },
+  {
+   "name": "battery_kapton_tape",
+   "component": "Internal Components:1 > EEMB LP453048 with PCM:1 > Kapton wrap:1",
+   "fusion_body": "Kapton tape",
+   "file": "bodies/battery_kapton_tape.stl",
+   "material": "unknown",
+   "fusion_appearance": "Kapton amber",
+   "class": "other",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -15.37,
+    -24.22,
+    -13.81
+   ],
+   "max": [
+    15.37,
+    -15.5,
+    -8.89
+   ],
+   "volume_mm3": 425.308,
+   "stl_triangles": 1104,
+   "note": "enters the floor of bottom_housing by 0.31 mm in the Fusion model"
+  },
+  {
+   "name": "usb_gasket",
+   "component": "Internal Components:1 > USB Connector:1 > USB_Gasket:1",
+   "fusion_body": "Body1",
+   "file": "bodies/usb_gasket.stl",
+   "material": "unknown",
+   "fusion_appearance": "Rubber - Soft",
+   "class": "other",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -5.32,
+    -34.1,
+    -10.45
+   ],
+   "max": [
+    5.32,
+    -33.1,
+    -5.59
+   ],
+   "volume_mm3": 22.341,
+   "stl_triangles": 352,
+   "note": "class other: a soft seal by its appearance (Rubber - Soft)"
+  },
+  {
+   "name": "usb_board_screw1",
+   "component": "Internal Components:1 > USB Connector:1 > USB Screws:1 > 91292A261_18-8 Stainless Steel Socket Head Screw:1",
+   "fusion_body": "Body1",
+   "file": "bodies/usb_board_screw1.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": true,
+   "min": [
+    6.5,
+    -28.45,
+    -14.4
+   ],
+   "max": [
+    9.5,
+    -25.45,
+    -8.8
+   ],
+   "volume_mm3": 19.352,
+   "stl_triangles": 268,
+   "note": "simple shape: two cylinders of the outer sizes (head 3.00 mm diameter, shank 1.60 mm diameter); the Fusion body is a McMaster-Carr model and is not copied"
+  },
+  {
+   "name": "usb_board_screw2",
+   "component": "Internal Components:1 > USB Connector:1 > USB Screws:1 > 91292A261_18-8 Stainless Steel Socket Head Screw:2",
+   "fusion_body": "Body1",
+   "file": "bodies/usb_board_screw2.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "simple shape",
+   "visible_in_fusion": true,
+   "min": [
+    -9.5,
+    -28.45,
+    -14.4
+   ],
+   "max": [
+    -6.5,
+    -25.45,
+    -8.8
+   ],
+   "volume_mm3": 19.352,
+   "stl_triangles": 268,
+   "note": "simple shape: two cylinders of the outer sizes (head 3.00 mm diameter, shank 1.60 mm diameter); the Fusion body is a McMaster-Carr model and is not copied"
+  },
+  {
+   "name": "j3_housing",
+   "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > FH34SRJ-6S-0.5SH_drawing_model (1):1 > Hirose_FH34SRJ_6S_0p5SH (1):1 > Grey_LCP_housing (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/j3_housing.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(164,170,173)",
+   "class": "plastic",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -17.81,
+    -25.69,
+    -6.439
+   ],
+   "max": [
+    -12.81,
+    -22.79,
+    -5.479
+   ],
+   "volume_mm3": 8.236,
+   "stl_triangles": 464,
+   "note": "a part of the main board, from its KiCad STEP: the connector of the USB flex, on the back face"
+  },
+  {
+   "name": "j3_actuator",
+   "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > FH34SRJ-6S-0.5SH_drawing_model (1):1 > Hirose_FH34SRJ_6S_0p5SH (1):1 > Black_actuator (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/j3_actuator.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(28,29,31)",
+   "class": "plastic",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -17.5,
+    -23.815,
+    -6.439
+   ],
+   "max": [
+    -13.12,
+    -21.89,
+    -6.109
+   ],
+   "volume_mm3": 2.099,
+   "stl_triangles": 288,
+   "note": "a part of the main board, from its KiCad STEP: the connector of the USB flex, on the back face"
+  },
+  {
+   "name": "j3_contact_pad6",
+   "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > FH34SRJ-6S-0.5SH_drawing_model (1):1 > Hirose_FH34SRJ_6S_0p5SH (1):1 > Gold_contact_01 (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/j3_contact_pad6.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -14.135,
+    -25.26,
+    -6.279
+   ],
+   "max": [
+    -13.985,
+    -22.41,
+    -5.439
+   ],
+   "volume_mm3": 0.062,
+   "stl_triangles": 108,
+   "note": "pad 6 of the KiCad footprint (VBUS); the pads count from -x; a part of the main board, from its KiCad STEP: the connector of the USB flex, on the back face"
+  },
+  {
+   "name": "j3_contact_pad5",
+   "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > FH34SRJ-6S-0.5SH_drawing_model (1):1 > Hirose_FH34SRJ_6S_0p5SH (1):1 > Gold_contact_02 (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/j3_contact_pad5.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -14.635,
+    -25.26,
+    -6.279
+   ],
+   "max": [
+    -14.485,
+    -22.41,
+    -5.439
+   ],
+   "volume_mm3": 0.062,
+   "stl_triangles": 108,
+   "note": "pad 5 of the KiCad footprint (VBUS); the pads count from -x; a part of the main board, from its KiCad STEP: the connector of the USB flex, on the back face"
+  },
+  {
+   "name": "j3_contact_pad4",
+   "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > FH34SRJ-6S-0.5SH_drawing_model (1):1 > Hirose_FH34SRJ_6S_0p5SH (1):1 > Gold_contact_03 (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/j3_contact_pad4.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -15.135,
+    -25.26,
+    -6.279
+   ],
+   "max": [
+    -14.985,
+    -22.41,
+    -5.439
+   ],
+   "volume_mm3": 0.062,
+   "stl_triangles": 108,
+   "note": "pad 4 of the KiCad footprint (D+); the pads count from -x; a part of the main board, from its KiCad STEP: the connector of the USB flex, on the back face"
+  },
+  {
+   "name": "j3_contact_pad3",
+   "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > FH34SRJ-6S-0.5SH_drawing_model (1):1 > Hirose_FH34SRJ_6S_0p5SH (1):1 > Gold_contact_04 (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/j3_contact_pad3.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -15.635,
+    -25.26,
+    -6.279
+   ],
+   "max": [
+    -15.485,
+    -22.41,
+    -5.439
+   ],
+   "volume_mm3": 0.062,
+   "stl_triangles": 108,
+   "note": "pad 3 of the KiCad footprint (D-); the pads count from -x; a part of the main board, from its KiCad STEP: the connector of the USB flex, on the back face"
+  },
+  {
+   "name": "j3_contact_pad2",
+   "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > FH34SRJ-6S-0.5SH_drawing_model (1):1 > Hirose_FH34SRJ_6S_0p5SH (1):1 > Gold_contact_05 (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/j3_contact_pad2.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -16.135,
+    -25.26,
+    -6.279
+   ],
+   "max": [
+    -15.985,
+    -22.41,
+    -5.439
+   ],
+   "volume_mm3": 0.062,
+   "stl_triangles": 108,
+   "note": "pad 2 of the KiCad footprint (GND); the pads count from -x; a part of the main board, from its KiCad STEP: the connector of the USB flex, on the back face"
+  },
+  {
+   "name": "j3_contact_pad1",
+   "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > FH34SRJ-6S-0.5SH_drawing_model (1):1 > Hirose_FH34SRJ_6S_0p5SH (1):1 > Gold_contact_06 (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/j3_contact_pad1.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -16.635,
+    -25.26,
+    -6.279
+   ],
+   "max": [
+    -16.485,
+    -22.41,
+    -5.439
+   ],
+   "volume_mm3": 0.062,
+   "stl_triangles": 108,
+   "note": "pad 1 of the KiCad footprint (GND); the pads count from -x; a part of the main board, from its KiCad STEP: the connector of the USB flex, on the back face"
+  },
+  {
+   "name": "j3_hold_down_2",
+   "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > FH34SRJ-6S-0.5SH_drawing_model (1):1 > Hirose_FH34SRJ_6S_0p5SH (1):1 > Tin_hold_down_1 (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/j3_hold_down_2.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -13.26,
+    -25.59,
+    -6.289
+   ],
+   "max": [
+    -12.86,
+    -24.79,
+    -5.439
+   ],
+   "volume_mm3": 0.206,
+   "stl_triangles": 36,
+   "note": "soldered to ground; a part of the main board, from its KiCad STEP: the connector of the USB flex, on the back face"
+  },
+  {
+   "name": "j3_hold_down_1",
+   "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > FH34SRJ-6S-0.5SH_drawing_model (1):1 > Hirose_FH34SRJ_6S_0p5SH (1):1 > Tin_hold_down_2 (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/j3_hold_down_1.stl",
+   "material": "unknown",
+   "fusion_appearance": "Steel - Satin",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -17.76,
+    -25.59,
+    -6.289
+   ],
+   "max": [
+    -17.36,
+    -24.79,
+    -5.439
+   ],
+   "volume_mm3": 0.206,
+   "stl_triangles": 36,
+   "note": "soldered to ground; a part of the main board, from its KiCad STEP: the connector of the USB flex, on the back face"
+  },
+  {
+   "name": "main_board_bare",
+   "component": "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1 > OBC_PCB_PCB (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/main_board_bare.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(71,111,94)",
+   "class": "board",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -21.1,
+    -33.6,
+    -5.354
+   ],
+   "max": [
+    21.1,
+    33.6,
+    -3.85
+   ],
+   "volume_mm3": 3227.001,
+   "stl_triangles": 2932,
+   "note": "reference only: the bare board body from the KiCad STEP that is placed in Fusion; take the board and every part on it from the KiCad project hardware/projects/OBC_PCB; the copper is not in this body: the faces are the faces of the laminate without the outer copper"
+  },
+  {
+   "name": "one_piece_display_cradle",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > One-piece display cradle:1",
+   "fusion_body": "Body1",
+   "file": "bodies/one_piece_display_cradle.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(232,125,38)",
+   "class": "plastic",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -18.3,
+    -18.8,
+    -5.95
+   ],
+   "max": [
+    18.3,
+    30.267,
+    0.7
+   ],
+   "volume_mm3": 543.055,
+   "stl_triangles": 1052,
+   "note": "hidden in Fusion; class is a guess from the role of the part: a printed or moulded cradle"
+  },
+  {
+   "name": "backlight_reflector_assumed",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > Backlight_reflector_ASSUMED:1",
+   "fusion_body": "Body1",
+   "file": "bodies/backlight_reflector_assumed.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(219,222,224)",
+   "class": "display",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -16.9,
+    -16.833,
+    -1.152
+   ],
+   "max": [
+    16.9,
+    28.917,
+    -1.072
+   ],
+   "volume_mm3": 123.708,
+   "stl_triangles": 12,
+   "note": "marked ASSUMED in Fusion; hidden in Fusion"
+  },
+  {
+   "name": "backlight_lightguide_assumed",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > Backlight_lightguide_ASSUMED:1",
+   "fusion_body": "Body1",
+   "file": "bodies/backlight_lightguide_assumed.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(176,214,235)",
+   "class": "display",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -16.9,
+    -16.833,
+    -1.072
+   ],
+   "max": [
+    16.9,
+    28.917,
+    -0.8
+   ],
+   "volume_mm3": 420.607,
+   "stl_triangles": 12,
+   "note": "marked ASSUMED in Fusion; hidden in Fusion"
+  },
+  {
+   "name": "backlight_diffuser_assumed",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > Backlight_diffuser_ASSUMED:1",
+   "fusion_body": "Body1",
+   "file": "bodies/backlight_diffuser_assumed.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(245,245,227)",
+   "class": "display",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -16.9,
+    -16.833,
+    -0.8
+   ],
+   "max": [
+    16.9,
+    28.917,
+    -0.71
+   ],
+   "volume_mm3": 139.172,
+   "stl_triangles": 12,
+   "note": "marked ASSUMED in Fusion; hidden in Fusion"
+  },
+  {
+   "name": "backlight_led_strip_assumed",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > Backlight_LED_strip_ASSUMED:1",
+   "fusion_body": "Body1",
+   "file": "bodies/backlight_led_strip_assumed.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(209,133,41)",
+   "class": "display",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -16.9,
+    -17.933,
+    -1.252
+   ],
+   "max": [
+    16.9,
+    -16.833,
+    -1.152
+   ],
+   "volume_mm3": 3.718,
+   "stl_triangles": 12,
+   "note": "marked ASSUMED in Fusion; hidden in Fusion"
+  },
+  {
+   "name": "backlight_4_leds_illustrative_1",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > Backlight_4_LEDs_ILLUSTRATIVE:1",
+   "fusion_body": "Body1",
+   "file": "bodies/backlight_4_leds_illustrative_1.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(209,133,41)",
+   "class": "display",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -12.9,
+    -17.783,
+    -1.152
+   ],
+   "max": [
+    -11.1,
+    -16.933,
+    -0.71
+   ],
+   "volume_mm3": 0.676,
+   "stl_triangles": 12,
+   "note": "marked ILLUSTRATIVE in Fusion; hidden in Fusion"
+  },
+  {
+   "name": "backlight_4_leds_illustrative_2",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > Backlight_4_LEDs_ILLUSTRATIVE:1",
+   "fusion_body": "Body2",
+   "file": "bodies/backlight_4_leds_illustrative_2.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(209,133,41)",
+   "class": "display",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -4.9,
+    -17.783,
+    -1.152
+   ],
+   "max": [
+    -3.1,
+    -16.933,
+    -0.71
+   ],
+   "volume_mm3": 0.676,
+   "stl_triangles": 12,
+   "note": "marked ILLUSTRATIVE in Fusion; hidden in Fusion"
+  },
+  {
+   "name": "backlight_4_leds_illustrative_3",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > Backlight_4_LEDs_ILLUSTRATIVE:1",
+   "fusion_body": "Body3",
+   "file": "bodies/backlight_4_leds_illustrative_3.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(209,133,41)",
+   "class": "display",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    3.1,
+    -17.783,
+    -1.152
+   ],
+   "max": [
+    4.9,
+    -16.933,
+    -0.71
+   ],
+   "volume_mm3": 0.676,
+   "stl_triangles": 12,
+   "note": "marked ILLUSTRATIVE in Fusion; hidden in Fusion"
+  },
+  {
+   "name": "backlight_4_leds_illustrative_4",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > Backlight_4_LEDs_ILLUSTRATIVE:1",
+   "fusion_body": "Body4",
+   "file": "bodies/backlight_4_leds_illustrative_4.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(209,133,41)",
+   "class": "display",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    11.1,
+    -17.783,
+    -1.152
+   ],
+   "max": [
+    12.9,
+    -16.933,
+    -0.71
+   ],
+   "volume_mm3": 0.676,
+   "stl_triangles": 12,
+   "note": "marked ILLUSTRATIVE in Fusion; hidden in Fusion"
+  },
+  {
+   "name": "backlight_flex_tail_provisional_flex_solder",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > Backlight_flex_tail_ASSUMED:1",
+   "fusion_body": "PROVISIONAL flex - solder termination - supplier to confirm",
+   "file": "bodies/backlight_flex_tail_provisional_flex_solder.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(209,133,41)",
+   "class": "cable",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -9.7,
+    -18.849,
+    -5.55
+   ],
+   "max": [
+    -6.3,
+    -6.97,
+    -1.152
+   ],
+   "volume_mm3": 5.799,
+   "stl_triangles": 1308,
+   "note": "marked ASSUMED in Fusion; marked PROVISIONAL in Fusion; hidden in Fusion"
+  },
+  {
+   "name": "backlight_tail_provisional_3_mm_stiffener_solder",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > Backlight_tail_stiffener_ASSUMED:1",
+   "fusion_body": "PROVISIONAL 3 mm stiffener - solder process to be confirmed",
+   "file": "bodies/backlight_tail_provisional_3_mm_stiffener_solder.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(209,133,41)",
+   "class": "cable",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -9.7,
+    -9.97,
+    -5.65
+   ],
+   "max": [
+    -6.3,
+    -6.97,
+    -5.55
+   ],
+   "volume_mm3": 1.02,
+   "stl_triangles": 12,
+   "note": "marked ASSUMED in Fusion; marked PROVISIONAL in Fusion; hidden in Fusion"
+  },
+  {
+   "name": "soft_edge_seats_provisional_1",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > Soft edge seats - provisional:1",
+   "fusion_body": "Body1",
+   "file": "bodies/soft_edge_seats_provisional_1.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(76,79,84)",
+   "class": "other",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -17.63,
+    -15.0,
+    -0.86
+   ],
+   "max": [
+    -17.13,
+    -9.0,
+    -0.61
+   ],
+   "volume_mm3": 0.75,
+   "stl_triangles": 12,
+   "note": "marked provisional in Fusion; hidden in Fusion"
+  },
+  {
+   "name": "soft_edge_seats_provisional_2",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > Soft edge seats - provisional:1",
+   "fusion_body": "Body2",
+   "file": "bodies/soft_edge_seats_provisional_2.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(76,79,84)",
+   "class": "other",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -17.63,
+    20.0,
+    -0.86
+   ],
+   "max": [
+    -17.13,
+    26.0,
+    -0.61
+   ],
+   "volume_mm3": 0.75,
+   "stl_triangles": 12,
+   "note": "marked provisional in Fusion; hidden in Fusion"
+  },
+  {
+   "name": "soft_edge_seats_provisional_3",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > Soft edge seats - provisional:1",
+   "fusion_body": "Body3",
+   "file": "bodies/soft_edge_seats_provisional_3.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(76,79,84)",
+   "class": "other",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    17.13,
+    -15.0,
+    -0.86
+   ],
+   "max": [
+    17.63,
+    -9.0,
+    -0.61
+   ],
+   "volume_mm3": 0.75,
+   "stl_triangles": 12,
+   "note": "marked provisional in Fusion; hidden in Fusion"
+  },
+  {
+   "name": "soft_edge_seats_provisional_4",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > Soft edge seats - provisional:1",
+   "fusion_body": "Body4",
+   "file": "bodies/soft_edge_seats_provisional_4.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(76,79,84)",
+   "class": "other",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    17.13,
+    20.0,
+    -0.86
+   ],
+   "max": [
+    17.63,
+    26.0,
+    -0.61
+   ],
+   "volume_mm3": 0.75,
+   "stl_triangles": 12,
+   "note": "marked provisional in Fusion; hidden in Fusion"
+  },
+  {
+   "name": "lcd_tft_glass_35_4_x_48_6_x_0_200",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > Sharp LS021B7DD02 - panel and routed flex:1",
+   "fusion_body": "TFT glass 35.4 x 48.6 x 0.200",
+   "file": "bodies/lcd_tft_glass_35_4_x_48_6_x_0_200.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(173,184,194)",
+   "class": "glass",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -17.7,
+    -18.733,
+    -0.352
+   ],
+   "max": [
+    17.7,
+    29.867,
+    -0.152
+   ],
+   "volume_mm3": 344.088,
+   "stl_triangles": 12,
+   "note": "hidden in Fusion"
+  },
+  {
+   "name": "lcd_cf_glass_35_4_x_47_7_x_0_200",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > Sharp LS021B7DD02 - panel and routed flex:1",
+   "fusion_body": "CF glass 35.4 x 47.7 x 0.200",
+   "file": "bodies/lcd_cf_glass_35_4_x_47_7_x_0_200.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(173,184,194)",
+   "class": "glass",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -17.7,
+    -17.833,
+    -0.152
+   ],
+   "max": [
+    17.7,
+    29.867,
+    0.048
+   ],
+   "volume_mm3": 337.716,
+   "stl_triangles": 12,
+   "note": "hidden in Fusion"
+  },
+  {
+   "name": "lcd_rear_polarizer_34_8_x_45_6_x_0_258",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > Sharp LS021B7DD02 - panel and routed flex:1",
+   "fusion_body": "Rear polarizer 34.8 x 45.6 x 0.258",
+   "file": "bodies/lcd_rear_polarizer_34_8_x_45_6_x_0_258.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(38,37,37)",
+   "class": "display",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -17.4,
+    -16.033,
+    -0.61
+   ],
+   "max": [
+    17.4,
+    29.567,
+    -0.352
+   ],
+   "volume_mm3": 409.415,
+   "stl_triangles": 12,
+   "note": "hidden in Fusion"
+  },
+  {
+   "name": "lcd_front_polarizer_border_nominal",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > Sharp LS021B7DD02 - panel and routed flex:1",
+   "fusion_body": "Front polarizer border - nominal",
+   "file": "bodies/lcd_front_polarizer_border_nominal.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(38,37,37)",
+   "class": "display",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -17.4,
+    -16.033,
+    0.048
+   ],
+   "max": [
+    17.4,
+    29.567,
+    0.3
+   ],
+   "volume_mm3": 47.174,
+   "stl_triangles": 32,
+   "note": "marked nominal in Fusion; hidden in Fusion"
+  },
+  {
+   "name": "lcd_active_area_32_4_x_43_2_visual",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > Sharp LS021B7DD02 - panel and routed flex:1",
+   "fusion_body": "Active area 32.4 x 43.2 - visual region",
+   "file": "bodies/lcd_active_area_32_4_x_43_2_visual.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(173,179,147)",
+   "class": "display",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -16.2,
+    -14.833,
+    0.048
+   ],
+   "max": [
+    16.2,
+    28.367,
+    0.3
+   ],
+   "volume_mm3": 352.719,
+   "stl_triangles": 12,
+   "note": "a visual region, not a separate physical layer; hidden in Fusion"
+  },
+  {
+   "name": "lcd_fpc_21_02_developed_0_10_assumed",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > Sharp LS021B7DD02 - panel and routed flex:1",
+   "fusion_body": "FPC - 21.02 developed - 0.10 assumed thickness",
+   "file": "bodies/lcd_fpc_21_02_developed_0_10_assumed.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(209,133,41)",
+   "class": "cable",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -3.95,
+    -21.005,
+    -5.85
+   ],
+   "max": [
+    3.95,
+    -5.774,
+    -0.052
+   ],
+   "volume_mm3": 13.697,
+   "stl_triangles": 1740,
+   "note": "hidden in Fusion"
+  },
+  {
+   "name": "lcd_fpc_stiffener_3_50_long_0_20_total",
+   "component": "Electronics and display:1 > Display and cradle:1 > LCD, rear optics and support:1 > Sharp LS021B7DD02 - panel and routed flex:1",
+   "fusion_body": "FPC stiffener - 3.50 long - 0.20 total end thickness",
+   "file": "bodies/lcd_fpc_stiffener_3_50_long_0_20_total.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(235,232,216)",
+   "class": "cable",
+   "shape": "as in Fusion",
+   "visible_in_fusion": false,
+   "min": [
+    -3.95,
+    -9.274,
+    -5.95
+   ],
+   "max": [
+    3.95,
+    -5.774,
+    -5.85
+   ],
+   "volume_mm3": 2.375,
+   "stl_triangles": 108,
+   "note": "hidden in Fusion"
+  },
+  {
+   "name": "usb_board_tab",
+   "component": "Electronics and display:1 > USB daughterboard - KiCad outline and protection:1 > USB_Baseboard 1:1 > USB_Baseboard_PCB (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/usb_board_tab.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(80,124,105)",
+   "class": "board",
+   "shape": "derived from the Fusion body",
+   "visible_in_fusion": true,
+   "min": [
+    -18.1,
+    -27.7,
+    -11.595
+   ],
+   "max": [
+    -14.0,
+    -24.95,
+    -10.485
+   ],
+   "volume_mm3": 10.733,
+   "stl_triangles": 32,
+   "note": "the tab at the left end of the USB board, under the lower left corner of the main board, with the four lands of the USB flex; the part of the board body left of x = -14.0; reference only: take the board and every part on it from the KiCad project hardware/projects/USB_Baseboard"
+  },
+  {
+   "name": "usb_board_bare",
+   "component": "Electronics and display:1 > USB daughterboard - KiCad outline and protection:1 > USB_Baseboard 1:1 > USB_Baseboard_PCB (1):1",
+   "fusion_body": "Body1",
+   "file": "bodies/usb_board_bare.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(80,124,105)",
+   "class": "board",
+   "shape": "derived from the Fusion body",
+   "visible_in_fusion": true,
+   "min": [
+    -14.0,
+    -33.7,
+    -11.595
+   ],
+   "max": [
+    10.0,
+    -24.95,
+    -10.485
+   ],
+   "volume_mm3": 186.877,
+   "stl_triangles": 1224,
+   "note": "the board without its tab: Fusion holds the board as one body; the export cuts it along x = -14.0, its left edge without the tab, into usb_board_bare and usb_board_tab; reference only: the bare board body from the KiCad STEP that is placed in Fusion; take the board and every part on it from the KiCad project hardware/projects/USB_Baseboard"
+  },
+  {
+   "name": "usb_flex",
+   "component": "Electronics and display:1 > USB flex:1 > Formed flex - four wires, S fold into J3:1",
+   "fusion_body": "Flex 0.11 mm",
+   "file": "bodies/usb_flex.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(255,200,64)",
+   "class": "cable",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -17.21,
+    -27.95,
+    -10.486
+   ],
+   "max": [
+    -13.41,
+    -22.625,
+    -5.799
+   ],
+   "volume_mm3": 6.664,
+   "stl_triangles": 784,
+   "note": "the flat cable from the four lands on the tab of the USB board to J3, in its folded shape: 0.11 mm thick, soldered to the tab, folded in an S, its tail plugged into J3 from -y; the fold is a calculation from the outline of the KiCad project hardware/projects/USB_Flex, not a measured part; mates with j3_housing as an overlap (0.23 mm3): the fit of the plugged tail"
+  },
+  {
+   "name": "usb_flex_stiffener",
+   "component": "Electronics and display:1 > USB flex:1 > Tail stiffener:1",
+   "fusion_body": "Stiffener 0.19 mm",
+   "file": "bodies/usb_flex_stiffener.stl",
+   "material": "unknown",
+   "fusion_appearance": "Opaque(209,133,41)",
+   "class": "cable",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -17.06,
+    -25.914,
+    -6.101
+   ],
+   "max": [
+    -13.56,
+    -23.39,
+    -5.909
+   ],
+   "volume_mm3": 1.677,
+   "stl_triangles": 20,
+   "note": "the stiffener of the tail of the flex, 0.19 mm thick, on the -z face of the tail; mates with j3_housing as an overlap (0.27 mm3): the fit of the plugged tail"
+  },
+  {
+   "name": "battery_harness_gnd_black_awg28_od_0_63_mm_lead",
+   "component": "Electronics and display:1 > Battery harness - mating plug and service loop:1",
+   "fusion_body": "GND - black AWG28 - OD 0.63 mm - lead length provisional",
+   "file": "bodies/battery_harness_gnd_black_awg28_od_0_63_mm_lead.stl",
+   "material": "unknown",
+   "fusion_appearance": "GND - black AWG28",
+   "class": "cable",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -4.521,
+    -22.79,
+    -9.932
+   ],
+   "max": [
+    13.315,
+    -3.179,
+    -5.925
+   ],
+   "volume_mm3": 14.566,
+   "stl_triangles": 5394,
+   "note": "marked provisional in Fusion"
+  },
+  {
+   "name": "battery_harness_vbat_red_awg28_od_0_63_mm_lead",
+   "component": "Electronics and display:1 > Battery harness - mating plug and service loop:1",
+   "fusion_body": "VBAT - red AWG28 - OD 0.63 mm - lead length provisional",
+   "file": "bodies/battery_harness_vbat_red_awg28_od_0_63_mm_lead.stl",
+   "material": "unknown",
+   "fusion_appearance": "VBAT - red AWG28",
+   "class": "cable",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    -3.52,
+    -22.79,
+    -9.932
+   ],
+   "max": [
+    12.315,
+    -4.18,
+    -5.921
+   ],
+   "volume_mm3": 13.763,
+   "stl_triangles": 5728,
+   "note": "marked provisional in Fusion"
+  },
+  {
+   "name": "battery_plug_cable_housing_2_6_x_3_5_x_1_2_mm",
+   "component": "Electronics and display:1 > Battery harness - mating plug and service loop:1 > ACHR-02V-S mating plug - drawing model:4",
+   "fusion_body": "Cable housing - 2.6 x 3.5 x 1.2 mm plus grip",
+   "file": "bodies/battery_plug_cable_housing_2_6_x_3_5_x_1_2_mm.stl",
+   "material": "unknown",
+   "fusion_appearance": "JST ACH ivory - drawing model",
+   "class": "plastic",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    5.95,
+    -16.9,
+    -6.84
+   ],
+   "max": [
+    8.55,
+    -13.1,
+    -5.64
+   ],
+   "volume_mm3": 8.232,
+   "stl_triangles": 272,
+   "note": "a drawing model: made from the maker's dimensioned drawing, not the maker's CAD"
+  },
+  {
+   "name": "battery_plug_sach_003g_p0_2_contact_1",
+   "component": "Electronics and display:1 > Battery harness - mating plug and service loop:1 > ACHR-02V-S mating plug - drawing model:4",
+   "fusion_body": "SACH-003G-P0.2 contact 1 - simplified",
+   "file": "bodies/battery_plug_sach_003g_p0_2_contact_1.stl",
+   "material": "unknown",
+   "fusion_appearance": "JST ACH contacts - drawing model",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    6.43,
+    -15.8,
+    -6.09
+   ],
+   "max": [
+    6.87,
+    -13.8,
+    -5.99
+   ],
+   "volume_mm3": 0.067,
+   "stl_triangles": 28,
+   "note": "a drawing model: made from the maker's dimensioned drawing, not the maker's CAD; marked simplified in Fusion"
+  },
+  {
+   "name": "battery_plug_sach_003g_p0_2_contact_2",
+   "component": "Electronics and display:1 > Battery harness - mating plug and service loop:1 > ACHR-02V-S mating plug - drawing model:4",
+   "fusion_body": "SACH-003G-P0.2 contact 2 - simplified",
+   "file": "bodies/battery_plug_sach_003g_p0_2_contact_2.stl",
+   "material": "unknown",
+   "fusion_appearance": "JST ACH contacts - drawing model",
+   "class": "metal",
+   "shape": "as in Fusion",
+   "visible_in_fusion": true,
+   "min": [
+    7.63,
+    -15.8,
+    -6.09
+   ],
+   "max": [
+    8.07,
+    -13.8,
+    -5.99
+   ],
+   "volume_mm3": 0.067,
+   "stl_triangles": 28,
+   "note": "a drawing model: made from the maker's dimensioned drawing, not the maker's CAD; marked simplified in Fusion"
+  }
+ ],
+ "left_out": [
+  {
+   "why": "mould tool for the gasket, not a part of the device",
+   "bodies": 2,
+   "in": [
+    "Housing:1 > Gasket:1"
+   ]
+  },
+  {
+   "why": "old display block, hidden; replaced by Display and cradle",
+   "bodies": 2,
+   "in": [
+    "Internal Components:1 > LS02187:1",
+    "Internal Components:1 > LS02187:1 > 503566-2102:1"
+   ]
+  },
+  {
+   "why": "old board block, hidden; replaced by Main PCB - current KiCad STEP",
+   "bodies": 1,
+   "in": [
+    "Internal Components:1 > PCB:1"
+   ]
+  },
+  {
+   "why": "old copy of the USB connector (maker model), hidden; the connector is on the USB board in KiCad",
+   "bodies": 3,
+   "in": [
+    "Internal Components:1 > USB Connector:1 > USB4730-GF-A:1"
+   ]
+  },
+  {
+   "why": "old USB board block, hidden; replaced by USB daughterboard",
+   "bodies": 1,
+   "in": [
+    "Internal Components:1 > USB Connector:1 > USB_PCB:1"
+   ]
+  },
+  {
+   "why": "main board part or copper: take the board from KiCad",
+   "bodies": 262,
+   "in": [
+    "Electronics and display:1 > Main PCB - current KiCad STEP:1 > OBC_PCB 1:1"
+   ]
+  },
+  {
+   "why": "USB board part or pad: take the board from KiCad",
+   "bodies": 8,
+   "in": [
+    "Electronics and display:1 > USB daughterboard - KiCad outline and protection:1 > USB_Baseboard 1:1"
+   ]
+  },
+  {
+   "why": "study of issue 4614, hidden: two candidate routes of the USB flex and two assembly steps, not a part of the device",
+   "bodies": 598,
+   "in": [
+    "Issue 4614 - USB flex candidates (study):1 > A - board upright on the USB socket, flex plugged:1 > Main PCB - current KiCad STEP:4",
+    "Issue 4614 - USB flex candidates (study):1 > A - board 30 degrees from flat, folding down:1 > Main PCB - current KiCad STEP:5",
+    "Issue 4614 - USB flex candidates (study):1 > A - board upright on the USB socket, flex plugged:1 > Display and cradle:4",
+    "Issue 4614 - USB flex candidates (study):1 > A - board 30 degrees from flat, folding down:1 > Display and cradle:5",
+    "Issue 4614 - USB flex candidates (study):1 > B - folded down (J3 where it is today):1",
+    "Issue 4614 - USB flex candidates (study):1 > A - folded down:1"
+   ]
+  }
+ ]
+}

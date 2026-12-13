@@ -76,7 +76,7 @@
 </div>
 <div>
     {#if status === 'available' && release}
-        <button type="button" class="update" onclick={update} disabled={busy || !!step}>Update</button>
+        <button type="button" class="obc-key obc-small obc-amber" onclick={update} disabled={busy || !!step}>Update</button>
     {/if}
 </div>
 
@@ -87,20 +87,13 @@
     .second {
         margin-top: 4px;
         color: var(--ink-soft);
-        font-size: 13.5px;
+        font-size: 13px;
     }
     .mono {
         font-family: var(--mono);
     }
-    .update {
-        min-height: 34px;
-        padding: 5px 14px;
-        border: 1px solid var(--rust);
-        border-radius: 6px;
-        background: var(--rust);
-        color: var(--cream);
-    }
-    .update:disabled {
-        opacity: .6;
+    /* A key is as high as the two lines beside it, so it does not make its row higher. */
+    .obc-key {
+        margin: -3px 0;
     }
 </style>

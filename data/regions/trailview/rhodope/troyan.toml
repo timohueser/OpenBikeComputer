@@ -1,0 +1,6 @@
+name = "TrailView rhodope: Troyan pass"
+kind = "box"
+# west, south, east, north
+box = [24.36, 42.48, 25.00, 42.92]
+countries = ["BG"]
+time_zone = "Europe/Sofia"

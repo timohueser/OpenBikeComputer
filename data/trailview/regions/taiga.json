@@ -4,5 +4,14 @@
  "extends": "world",
  "leaf": "needleleaved",
  "pack": "taiga",
- "about": "Pine and spruce forest with birch from Østerdalen and Dalarna across Norrland, Finland and Karelia to Arkhangelsk and Komi: many lakes, open bogs, wide river valleys, granite outcrops and gravel forest roads, the steep High Coast on the Gulf of Bothnia, red and yellow wooden farms in the west and grey log villages in Russia. No split: the land rises above 700 m only near the fjell, and from coast to Urals the haze, weather and light change gradually, with no massif, island side or coast strip; Sentinel-2 colour with the NDVI ramps tells forest, bog and field apart, the tree bands and culture by country carry the rest, and all of its ground lies below the snowline, so it needs no snowline that falls with latitude."
+ "about": "Pine and spruce forest with birch from Østerdalen and Dalarna across Norrland, Finland and Karelia to Arkhangelsk and Komi: many lakes, open bogs, wide river valleys, granite outcrops and gravel forest roads, the steep High Coast on the Gulf of Bothnia, red and yellow wooden farms in the west and grey log villages in Russia. No split: the land rises above 700 m only near the fjell, and from coast to Urals the haze, weather and light change gradually, with no massif, island side or coast strip; Sentinel-2 colour with the NDVI ramps tells forest, bog and field apart, the tree bands and culture by country carry the rest, and all of its ground lies below the snowline, so it needs no snowline that falls with latitude.",
+ "look": {
+  "hazeKm": 70,
+  "ramps": {"needle": {"spring": ["#24342a", "#243628", "#223626"], "summer": ["#24342a", "#243628", "#223626"], "autumn": ["#24342a", "#243628", "#223626"]}, "broad": {"spring": ["#3c5230", "#3a542c", "#38542a"], "summer": ["#34482a", "#324a28", "#304a26"]}, "grass": {"spring": ["#8a9058", "#7a8a4a", "#668040"], "summer": ["#707a48", "#626f40", "#52663a"], "autumn": ["#9a8a52", "#8c8048", "#7a7442"]}, "bare": ["#7e746c", "#84786e", "#7c7268"], "moss": ["#7c7c5c", "#727454", "#686c4c"]},
+  "patches": {"sphagnum": {"on": ["#moor"], "colour": {"spring": "#7e4430", "summer": "#8a4632", "autumn": "#843a2a"}, "share": 0.35, "size_m": 3, "form": "blotches"}, "hummock": {"on": ["#moor"], "colour": "#a89040", "share": 0.2, "size_m": 1.5, "form": "dots"}},
+  "materials": {"bog": {"colour": {"spring": "#8a8a50", "summer": "#9a9a52", "autumn": "#9a7a48"}, "satellite": 0.3}},
+  "rock": "#857a72",
+  "grade": {"shadow": [-0.004, -0.002, 0.01], "light": [0.004, 0.002, -0.004], "saturation": 0.82},
+  "weather": {"sunny": {"zenith": "#1f50a8", "horizon": "#9ab8dc", "grey": 0.85, "cover": 0.2}, "cloudy": {"grey": 0.8, "zenith": "#b9c0c8", "horizon": "#dde2e6", "cover": 0.8}}
+ }
 }

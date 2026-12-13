@@ -41,7 +41,7 @@ def write_indexes(root):
     }
     for component in ("pois", "addresses"):
         names = {cell: f"search/tiles/{component}/{cell}.sqlite" for cell in cells}
-        indexes[component] = {"files": files(*names.values()), "cells": [
+        indexes[component] = {"files": files(f"search/{component}/test.sqlite", *names.values()), "cells": [
             {"id": cell, "bounds": box, "files": [names[cell]]} for cell, box in cells.items()],
             "metadata": {"schema": 7, "time_zone": "Europe/Berlin", "bounds": bounds, "osm_sha256": "o" * 64,
                          "component": component, "counts": {"place": 1}}}
@@ -77,11 +77,18 @@ class PlannerGridIndex(unittest.TestCase):
                 self.assertEqual((item["bytes"], item["sha256"]), (len(data), hashlib.sha256(data).hexdigest()))
             self.assertEqual(document["indexes"]["planner/routing/grid"]["folders"], ["routes"])
             self.assertEqual(document["indexes"]["planner/offline/grid"]["folders"], ["offline"])
-            self.assertEqual(list(document["files"]), ["search/test.grid.json"])
+            self.assertEqual(document["files"], {})
             directory = json.loads(Path(layers["planner/routing/cells/grid"]["index.json"]).read_bytes())
             self.assertEqual(document["routing_package"], directory["files"]["routing/directory.bin"]["sha256"])
             self.assertTrue((root / "index/public/maps/tiles/basemap/7-66-44.json").is_file(),
                             "the pointers name the files of the step indexes")
+
+    def test_a_search_component_needs_the_whole_database_of_the_region(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            indexes, _ = grid_index.read(write_indexes(Path(temporary)))
+            grid_index.compose(indexes, OPTIONS)
+            del indexes["pois"]["files"]["search/pois/test.sqlite"]
+            self.assertRaisesRegex(ValueError, "Missing search database of pois", grid_index.compose, indexes, OPTIONS)
 
     def test_the_cells_of_an_area_are_those_of_grid_cells_in_of_the_router_build(self):
         # The bounds and the cells of `the_cells_of_freiburg_are_the_zoom_9_tiles_it_overlaps_clipped_to_it`.

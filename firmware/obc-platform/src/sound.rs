@@ -65,7 +65,7 @@ mod tests {
         assert_eq!(pattern(Cue::Distress), &[Note { hz: 4_000, ms: 1_000 }]);
     }
 
-    const ALL: [Cue; 15] = [
+    const ALL: [Cue; 16] = [
         Cue::KeyClick,
         Cue::HoldDone,
         Cue::ClimbStarts,
@@ -77,6 +77,7 @@ mod tests {
         Cue::GpsLost,
         Cue::SensorDropped,
         Cue::BatteryLow,
+        Cue::PanelLost,
         Cue::Restarted,
         Cue::RecordingError,
         Cue::StorageLost,

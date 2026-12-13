@@ -56,7 +56,7 @@ A UTF-8 JSON object.
 | `format` | `1` |
 | `set` | The hash of, for each cell file of the set in ascending order of the cell IDs as text, its cell ID, a line feed and the cell file, and then of this manifest as JSON with an empty `set` |
 | `release` | The ID of the planner release whose catalog the set was made for. It is information for the owner. |
-| `look` | `C\|L\|W\|H`: the version `C` of the camera rule, the light `L` of the [camera](#4-cover) as `MMDD-HHMM`, and the size of each full image. Now `1\|0715-1000\|960\|640`. |
+| `look` | `C\|L\|W\|H`: the version `C` of the camera rule, the light `L` of the [camera](#4-cover) as `MMDD-HHMM`, and the size of each full image. Now `2\|0715-1000\|960\|640`. |
 | `months` | Object: for each month `MM` (`01` to `12`) that the set holds, the light of its images as `MMDD-HHMM`, the date and the time in the year of the render. The `MM` of a light is its key. `DD` is a day of each year, so never `0229`. `HHMM` is from `0000` to `2359`. Each cover of the set has an image of each of these months. Now `{"07": "0715-1000"}`. |
 | `default_month` | A key of `months`: the month that a reader shows when the set does not hold the current month. A writer refuses to make live a set where it is not a key of `months`. Now `07`. |
 | `width`, `height` | `960`, `640`: the size of each full image in pixels. Each is a multiple of 2, so the row image is `width / 2` × `height / 2`. |
@@ -80,8 +80,11 @@ The camera of a cover is `coverView()` of TrailView for the line of the record, 
 one points file serves all of its images. A route with no view has no cover: TrailView has no data
 there, or no view holds the line.
 
-Each full image is a WebP of `width` × `height` pixels: the camera of the cover in the light of one
-month, sunny. Each full image has a row image for a list row: the same picture, scaled to `width / 2` ×
+Each full image is a WebP of `width` × `height` pixels with the camera of the cover in sunny weather.
+The light identifier gives the base time. For a 10:00 image, `routeLight()` uses 15:30 on the same
+day if the morning sun is within 30° of directly behind the camera and the afternoon sun is 60° to
+120° from the heading and more than 15° above the horizon. Bearings use the camera position.
+Each full image has a row image for a list row: the same picture, scaled to `width / 2` ×
 `height / 2` pixels (now 480 × 320), WebP. The writer makes it from the full image, with no render.
 A writer renders a full image only with `camera` of the points file of its key, and never
 writes a points file again. When its output folder does not have the points file of a key, it

@@ -1,7 +1,8 @@
 # Firmware
 
 Every crate that the device image can reach, and three standalone Cargo roots: the board image
-for the nRF54LM20 development kit, the 32 KB bootloader and the BLE sensor simulator.
+for the nRF54LM20 development kit, the 32 KB bootloader and the BLE sensor simulator. The fuzz
+targets are a fourth standalone root (below).
 `tools/` holds the guards of these crates. The device core (`obc-app`) runs the same code on the
 board, in the simulators and in tests.
 
@@ -14,7 +15,7 @@ works: <https://openbikecomputer.com/>.
 | Group | Crates |
 | --- | --- |
 | Foundations: no product policy, `no_std` | `obc-formats` (the code copy of `specs/`, with `ByteSource` and `ByteSink`), `obc-crc` (the one CRC-32), [`obc-ports`](obc-ports/README.md) (the traits between the app and a host), `obc-map-scene` (the interface between a map source and the renderer) |
-| Core | `obc-reader` (OBCM), `obc-elevation` (OBCT), `obc-route` (OBCR, GPX), [`obc-render`](obc-render/README.md), `obc-link` (the protocol v4 codec and engine), `obc-ble` (BLE policy with no radio), `obc-dfu` (OBCU, the armer, the boot decision) |
+| Core | `obc-reader` (OBCM), `obc-elevation` (OBCT), `obc-route` (OBCR, GPX), [`obc-render`](obc-render/README.md), `obc-link` (the protocol v4 codec and engine), `obc-ble` (BLE policy with no radio), `obc-dfu` (OBCU, the armer, the boot ladder and the install engine that `obc-boot` runs) |
 | Platform | `obc-display` (draw targets, the LS021 row diff and wire bits), `obc-platform` (board adapters, sound), `obc-sensors` (chip decoders), `obc-storage` (the flat store on the raw card) |
 | App | `obc-app`: the device core. `build.rs` generates the texts from `i18n/*.toml`. |
 | Standalone roots | [`obc-fw-nrf54l`](obc-fw-nrf54l/README.md) (the board image), [`obc-boot`](obc-boot/README.md), [`obc-sensor-sim`](obc-sensor-sim/README.md) |
@@ -24,7 +25,7 @@ works: <https://openbikecomputer.com/>.
 
 | Subsystem | Files of `obc-app/src` |
 | --- | --- |
-| Runtime | `app`, `device_core`, `arena_gate`, `placement`, `host`, `wall_clock`, `settings*`, `harness` |
+| Runtime | `app`, `device_core`, `arena_gate`, `placement`, `host`, `wall_clock`, `settings*`, `crc16`, `sort`, `harness` |
 | Rider interface | `screen`, `ui_runtime`, `input*`, `dirty`, `render_key`, `hold_hint`, `map_icons`, `stat_fields`, `i18n`, `cues`, `distress`, `alert`, `fault`, `device_status` |
 | Navigation | `navigator`, `route`, `corridor`, `next_ahead`, `whats_next`, `easier`, `breadcrumb` |
 | Card and library | `catalog_state`, `trip`, `ride`, `card_scheduler`, `map_catalog` |
@@ -34,8 +35,9 @@ works: <https://openbikecomputer.com/>.
 
 In `obc-fw-nrf54l`, the drivers are `vendor/` and, in `src/`, `ble/`, `usb/`, `flpr/`,
 `semmc.rs`, `ls021_flpr.rs`, `com.rs`, `sensors.rs`, `sensor_bus.rs`, `buzzer.rs`, `panel_power.rs`,
-`flpr_mux.rs`, `card_io.rs` and `board.rs`. The rest is glue: the tasks in `main.rs`, the shared RAM block
-(`arena.rs`), the one task that writes to the card, and the settings in RRAM.
+`flpr_mux.rs`, `card_io.rs`, `cs_impl.rs` (the one critical section) and `board.rs`. The rest is
+glue: the tasks in `main.rs`, the shared RAM block (`arena.rs`), the one task that writes to the
+card, the settings in RRAM, the update path (`dfu.rs`) and the fault record (`fault.rs`).
 
 ## Run and test
 
@@ -66,11 +68,15 @@ the boot chain and the flash size. It runs in CI. Resource figures come from one
 head, compared with the baseline; never build the base again for a comparison. A build with
 `--features resource-report` is for diagnosis: never flash or package it.
 
+The frame time of a board image moves with its code layout, also for a change that costs nothing
+on that view. For the cost of a change to the renderer, the route planner or Peak View, count
+instructions on the device's code with `sim/m33-profile`.
+
 ## Firmware update images (OBCU)
 
 A field update is an OBCU container a client uploads as an update-package object. The byte format
-is [`obcu-update.md`](../specs/obcu-update.md); the codec and boot decision live in `obc-dfu`, and
-the producer is `obc-mkimage`. The pipeline is objcopy, then wrap and sign:
+is [`obcu-update.md`](../specs/obcu-update.md); the codec, the armer and the boot ladder live in
+`obc-dfu`, and the producer is `obc-mkimage`. The pipeline is objcopy, then wrap and sign:
 
 ```sh
 # From the board crate, whose .cargo/config.toml selects the nRF54L target.
@@ -104,6 +110,13 @@ VCOM link ([board README](obc-fw-nrf54l/README.md#host-input-and-firmware-update
 validates the object, writes the running image into a rollback reserve, arms the boot-state page
 and resets into `obc-boot` ([its README](obc-boot/README.md) has the LED codes).
 
+The bootloader counts every boot in the failed-boot word, the first 16 bytes of SRAM. The app
+writes 0 at the keep point, ten minutes after its first frame with the panel still drawing, and
+before a restart the rider or a host asked for. From the count and the boot-state page,
+`obc-dfu/src/ladder.rs` rolls back an unkept update at 4, restores the previous image at 5 and
+parks from 6. The app opens safe mode from 4, on the bootloader's report of a revert, or with Back
+held at start. Spec §4 holds the table and every writer of the word.
+
 ## Gotchas
 
 - Build a standalone root from inside its directory. Cargo finds the MCU target in
@@ -122,19 +135,54 @@ and resets into `obc-boot` ([its README](obc-boot/README.md) has the LED codes).
   are never arms. Peak View gives the block back on Back.
 - The display coprocessor (FLPR) is shared in time between the panel scan and the card host.
   Never stop it in the middle of a scan or switch it in the middle of a transfer.
-- Reset the board through `board::reset()`, never `SCB::sys_reset()` directly: a soft reset
-  needs constant-latency mode first (nRF54LM20A anomaly 63), or part of the device can stay
-  not reset.
-- The bootloader is flashed once and never updated. So the OBCU header stays at version 1: a
-  new field would brick every device in the field. The armer in the app checks the signature.
+- Never call `SCB::sys_reset()` directly: a soft reset needs constant-latency mode first
+  (nRF54LM20A anomaly 63), or part of the device can stay not reset. `board::reset()` is a reset
+  for a failure, and the bootloader counts it as a failed boot. `board::restart()` writes 0 first,
+  for a restart the rider or a host asked for. `board::restart_once()` is the one automatic restart.
+- A panic or a CPU fault writes a record (`obc-fw-nrf54l/src/fault.rs`) and resets at once. A test
+  of it needs the probe detached: an attached debugger catches the fault before the handler runs.
+- The bootloader is flashed once and never updated. So the OBCU header stays at version 1, and
+  the boot-state page, the failed-boot word and the staged sEMMC image are contracts with a
+  bootloader that cannot change. The armer in the app checks the signature.
+- The app stages the sEMMC image it runs itself, and the bootloader validates exactly those bytes
+  (`obc_dfu::blobstage`). An app with another sEMMC image cannot install through it.
+- In `obc-dfu`, the engine decodes the boot-state page again on every call, and a rewind of the
+  attempt lines keeps the first one set. Either shortcut lets a retry jump into a half-written
+  slot.
+- Safe mode takes its cause from the bootloader's report in the failed-boot word. The page's
+  `last_outcome` outlives the boot it describes.
+- An arm is refused until the keep point confirms the running update. Waiting with the device off
+  never ends a trial.
+- The ride loop is one task. Long work, such as the route planner or the update check, runs in
+  steps of at most 100 ms (`NAV_BURST_MS`), so a press is never kept waiting.
+- The bootloader and the app share the `_SEGGER_RTT` address. A probe-rs session of the bootloader
+  left attached across the jump eats the app's first lines, and a session does not follow a pin
+  reset.
+- embassy-nrf applies none of the errata workarounds of Nordic's start-up code. Read the errata
+  against the HAL when the chip or the HAL changes.
+- The app turns the M33 instruction cache on (`board::enable_icache`); the bootloader runs without
+  it. `cortex_m::asm::delay` is then much shorter in wall time, so never size a wait by eye. The
+  cache also holds data reads from RRAM; a write invalidates its line.
+- A card timing fault comes and goes with the code layout of a build. A clean board run of one
+  build proves nothing about it.
 - `obc-dfu/keys/obcu-release.pub` is still the test key. [`obc-dfu/keys/README.md`](obc-dfu/keys/README.md)
   has the rotation that is owed before the first real release.
 - The settings blob in RRAM (`obc-app/src/settings.rs`) is the one format with users in the
   field. Its versioned codec stays; it may become simpler, never go. Its layout is the row
   order of `settings_table.rs`. The record ring that holds it (`obc-app/src/settings_ring.rs`)
   belongs to the same format: a change to the ring loses every device's settings once.
+- RRAM wears by 16-byte line writes, and a write of unchanged bytes still costs its line one.
+  Write whole lines, and skip a write that changes nothing.
 - The Bluetooth host (`trouble-host`) gets no logging feature: its logs would hold bond keys.
   cargo-deny holds this (`tools/licenses/board-features.toml`).
+- The vendored crates of the board take only backports of merged upstream commits, which their
+  `VENDORING.md` lists (`obc-fw-nrf54l/vendor/trouble-host/VENDORING.md`). A fix goes upstream
+  first.
+- Check the flash size after every commit. A `const` of a large non-zero value is a `.rodata` copy
+  plus a `memcpy`, a branch in a helper inlined at many sites (`fill_solid`) is paid at each, and
+  a per-package `opt-level` can grow the image.
+- The device draws a map with the style tables inside the map file, not with
+  `builder/presets/skins`. A skin edit moves no UI digest until the fixture map is restamped.
 - A new workspace crate goes in one group of `tools/dependency_rules.json`, or
   `tools/check_dependencies.py` fails. Production dependencies point downward; a foundation
   crate takes only `heapless`, `libm` and other foundation crates. Dev-dependencies are not
@@ -171,3 +219,15 @@ and resets into `obc-boot` ([its README](obc-boot/README.md) has the LED codes).
 - Render and present are separate calls, so an object operation never waits behind a panel scan.
 - The app chooses which sound cue plays (`Cue` crosses the port); each platform chooses how it
   sounds.
+- The bootloader ends every failure by itself, so no state needs a power cut
+  ([#4339](https://github.com/timohueser/OpenBikeComputer/pull/4339)). The watchdog runs on every
+  boot and the app feeds it in every wait; a boot proves itself only at the keep point.
+- At most one automatic restart in a row, for a panel lost in a ride or a card lost for five
+  minutes; the restart for a lost panel waits out a transfer
+  ([#4454](https://github.com/timohueser/OpenBikeComputer/pull/4454)). A panel dead at start
+  leaves the device running without it, unless the firmware is an update on trial.
+- After a fault, a lockup or a watchdog reset, a journaled ride continues by itself with its
+  route, and a warning card says so. A power-on or a pin reset offers Continue or Discard.
+- Bluetooth and USB run at once; only the rider's switch turns the radio off. An error of one BLE
+  link ends that link; an error of the whole host resets the device, because its runner cannot
+  start again over live state.

@@ -33,6 +33,7 @@ const LIFT_KM = 5, LAST_WALK_KM = 3;
 export const GRADE_TOP = 5;
 
 export interface Query {
+    activity: 'hiking' | 'touring' | 'mtb';
     /** The day of the hike, `YYYY-MM-DD`. */
     date: string;
     /** `[longitude, latitude]`. With no start point and no pin, every route of the map view counts. */
@@ -60,7 +61,7 @@ export interface Query {
 
 /** The default names each field, also one with no value, so a query read from an address replaces each field of the query
  * that it is spread over. */
-export const defaultQuery = (today: string): Query => ({ date: today, start: undefined, walk: WALK_M.default, car: false, drive: DRIVE_KM.default, lift: undefined,
+export const defaultQuery = (today: string): Query => ({ activity: 'hiking', date: today, start: undefined, walk: WALK_M.default, car: false, drive: DRIVE_KM.default, lift: undefined,
     pin: undefined, length: undefined, climb: undefined, shapes: [...SHAPES], grade: [0, GRADE_TOP], ungraded: true, wishes: {} });
 
 /** The loaded files: the records of the map view, and the facts and places of their cells. */
@@ -86,6 +87,8 @@ export interface Row {
     record: CatalogRecord;
     facts?: CatalogFacts;
     shape: Shape;
+    /** The self-powered leg runs against the catalogue line. */
+    reverse?: boolean;
     length_m: number;
     ascent_m: number;
     descent_m: number;
@@ -283,7 +286,7 @@ function graded({ hardest }: CatalogRecord, { grade: [min, max], ungraded }: Que
 function rowsOf(record: CatalogRecord, search: Search): Omit<Row, 'met' | 'missed' | 'unknown'>[] {
     const { query, loaded } = search, facts = loaded.factsOf(record.id), rows: Omit<Row, 'met' | 'missed' | 'unknown'>[] = [];
     if (!graded(record, query)) return rows;
-    const add = (shape: Shape, numbers: Pick<Row, 'length_m' | 'ascent_m' | 'descent_m' | 'moving_s'>, ways: () => Way[]) => {
+    const add = (shape: Shape, numbers: Pick<Row, 'length_m' | 'ascent_m' | 'descent_m' | 'moving_s' | 'reverse'>, ways: () => Way[]) => {
         if (!query.shapes.includes(shape) || !within(numbers.length_m, query.length) || !within(numbers.ascent_m, query.climb)) return;
         const found = ways();
         if (found.length) rows.push({ record, facts, shape, ...numbers, ways: found });
@@ -298,7 +301,7 @@ function rowsOf(record: CatalogRecord, search: Search): Omit<Row, 'met' | 'misse
         () => routeWays(record, facts, search));
     if (query.lift && facts?.lift_ends) {
         const [lift, valley] = facts.lift_ends;
-        const forward = { length_m, ascent_m, descent_m, moving_s }, backward = { length_m, ascent_m: descent_m, descent_m: ascent_m, moving_s: back_s };
+        const forward = { length_m, ascent_m, descent_m, moving_s }, backward = { length_m, ascent_m: descent_m, descent_m: ascent_m, moving_s: back_s, reverse: true };
         const ways = () => valleyWays(lift, search);
         // Hike up from the valley and ride down; ride up and hike down from the top.
         add('liftDown', valley === 'start' ? forward : backward, ways);
@@ -414,6 +417,7 @@ const rangeParam = ([low, high]: Range, unit: number) => `${decimals(low / unit,
  */
 export function queryParams(query: Query, today: string, view?: Box): string {
     const params: [string, string | false | undefined][] = [
+        ['activity', query.activity === 'touring' ? 'cycling' : query.activity === 'mtb' && 'mtb'],
         ['date', query.date !== today && query.date],
         ['start', query.start?.map(value => decimals(value, 5)).join(',')],
         ['walk', query.walk !== WALK_M.default && String(query.walk)],
@@ -453,6 +457,8 @@ export function readQuery(text: string, today: string): { query: Query; view?: B
         const values = params.get(key)?.split(',').map(Number);
         return values?.length === count && values.every(Number.isFinite) ? values : undefined;
     };
+    const activity = params.get('activity');
+    if (activity === 'cycling' || activity === 'mtb') query.activity = activity === 'cycling' ? 'touring' : activity;
     const date = params.get('date');
     if (date && isDay(date) && date > today) query.date = date;
     const start = numbers('start', 2);

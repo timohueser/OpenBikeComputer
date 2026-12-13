@@ -1,0 +1,115 @@
+{
+    "id": "5b20c94e1a77",
+    "region": "germany",
+    "name": "Germany",
+    "work": [
+        {
+            "source": "geofabrik-extracts",
+            "action": "fetch",
+            "version": "2026-12-01",
+            "fetches": 1,
+            "bytes": 4400000000,
+            "prepare": null
+        },
+        {
+            "source": "copernicus-glo-30",
+            "action": "fetch",
+            "version": "2021_1",
+            "fetches": 72,
+            "bytes": 2800000000,
+            "prepare": null
+        },
+        {
+            "source": "terrain",
+            "action": "prepare",
+            "version": "2026-12-10",
+            "fetches": 0,
+            "bytes": 210000000000,
+            "prepare": {
+                "id": "3e8a51c0d7f2",
+                "source": "terrain",
+                "root": "/media/archive",
+                "version": "2026-12-10",
+                "abandoned": null,
+                "listing": false,
+                "format": 4,
+                "revision": 1,
+                "scope": {
+                    "region": "germany",
+                    "definitions": {
+                        "germany": "name = \"Germany\"\nkind = \"geofabrik\"\nareas = [\"europe/germany\"]\n"
+                    }
+                },
+                "languages": [],
+                "inputs": [
+                    {
+                        "source": "dtm-de-by",
+                        "version": null,
+                        "params": [],
+                        "bytes": null,
+                        "download_bytes": null
+                    },
+                    {
+                        "source": "dtm-de-bw",
+                        "version": null,
+                        "params": [],
+                        "bytes": null,
+                        "download_bytes": null
+                    }
+                ],
+                "files": null,
+                "publish_text": null,
+                "done": {
+                    "files": 0,
+                    "bytes": 0
+                },
+                "cost": {
+                    "wall_ms": 21600000,
+                    "peak_rss_bytes": 8589934592,
+                    "store_bytes": 210000000000,
+                    "archive_bytes": 38000000000,
+                    "unknown": []
+                },
+                "machine": {
+                    "memory_bytes": 34359738368,
+                    "store_free_bytes": 6100000000000,
+                    "refusals": []
+                },
+                "stale": [
+                    {
+                        "target": "local",
+                        "layers": [],
+                        "error": null
+                    }
+                ],
+                "args": [
+                    "source",
+                    "prepare",
+                    "terrain",
+                    "--region",
+                    "germany",
+                    "--expect",
+                    "3e8a51c0d7f2"
+                ]
+            }
+        }
+    ],
+    "store_bytes": 217200000000,
+    "machine": {
+        "memory_bytes": 34359738368,
+        "store_free_bytes": 6100000000000,
+        "refusals": []
+    },
+    "args": [
+        "get",
+        "geofabrik-extracts",
+        "copernicus-glo-30",
+        "terrain",
+        "--region",
+        "germany",
+        "--source",
+        "geofabrik-extracts@2026-12-01",
+        "--expect",
+        "5b20c94e1a77"
+    ]
+}

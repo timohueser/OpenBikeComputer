@@ -1,10 +1,12 @@
-import { PMTiles, findTile, zxyToTileId } from 'pmtiles';
+import { findTile, zxyToTileId, type PMTiles } from 'pmtiles';
 import STAMP_VERSION from 'virtual:stamp-version';
+import { patientFetch } from '../../download';
 import type { PlannerConfig } from '../../planner/config';
-import { decodedTiles, fetchTile, openSource, requestSignal, type Source } from '../../planner/layers/archive';
+import { decodedTiles, fetchTile, openSource, patientArchive, requestSignal, type Source } from '../../planner/layers/archive';
 import { worldPixel } from '../../planner/layers/mercator';
 import { DEEPEST, FORMAT } from './features';
 import type { PageData } from './heights';
+import { CAPS, DeviceCache } from '../terrain/device-cache';
 import { BUDGETS, MiB, type Budget } from '../budget';
 
 /** The deepest stored zoom: the planner's zooms 0 to 12, and zoom 13 where a national model holds the ground. */
@@ -23,21 +25,27 @@ export const stopped = (error: unknown) => error instanceof DOMException && erro
 /** The pack zooms of zoom 13 in grid format 4, deepest first: a pack starts at zoom 9 and splits down to zoom 13. */
 const LEVELS = [13, 12, 11, 10, 9];
 
+interface Pack {
+    sha256: string;
+    archive: PMTiles;
+    forget(): void;
+}
+
 /**
  * The packs of zoom 13 of a release: PMTiles archives (specs/planner-release.md), read with range requests through
  * their pointers in the block index of a zoom 7 square beside the manifest. Grid format 3 has a pack per zoom 11 tile.
  * Grid format 4 reads the deepest pack from zoom 13 back to zoom 9. The answer for tile x/y is the pack that can hold
- * it, undefined where the index names none.
+ * it, undefined where the index names none. An abort of `stop` ends the reads of the packs.
  */
-function terrainPacks(manifest: string, signal: () => AbortSignal): (x: number, y: number) => Promise<PMTiles | undefined> {
+function terrainPacks(manifest: string, signal: () => AbortSignal, stop?: AbortSignal): (x: number, y: number) => Promise<Pack | undefined> {
     type Pointer = { sha256: string; encoding: string };
     const files = new Map<string, Promise<unknown>>();
-    // A public file of the release, undefined where it is absent: a plain fetch, as an area without zoom
+    // A public file of the release, undefined where it is absent: not `releaseFetch`, as an area without zoom
     // 13 has no pointer, and that 404 is no reason to read the catalogue again.
     const file = (path: string): Promise<unknown> => {
         let entry = files.get(path);
         if (!entry) {
-            entry = fetch(new URL(`public/${path}`, manifest), { signal: signal() }).then(async response => {
+            entry = patientFetch(new URL(`public/${path}`, manifest), { signal: signal() }).then(async response => {
                 if (response.status === 404) return undefined;
                 if (!response.ok) throw new Error(`The public file ${path} answered ${response.status}.`);
                 return response.json();
@@ -47,8 +55,8 @@ function terrainPacks(manifest: string, signal: () => AbortSignal): (x: number, 
         }
         return entry;
     };
-    // One PMTiles per pack, so that its header and directories are read once.
-    const packs = new Map<string, PMTiles>();
+    // One PMTiles per pack, so that its header and directories are read once; a pack whose header failed leaves.
+    const packs = new Map<string, Pack>();
     return async (x, y) => {
         const grid = (await file('grid.json')) as { format?: number } | undefined;
         const index = (await file(`maps/tiles/terrain/13/7-${x >> 6}-${y >> 6}.json`)) as Record<string, Pointer> | undefined;
@@ -59,7 +67,10 @@ function terrainPacks(manifest: string, signal: () => AbortSignal): (x: number, 
         if (!entry) {
             const pointer = index![name];
             if (pointer.encoding !== 'identity') throw new Error(`Terrain pack ${name} is not stored for range requests.`);
-            entry = new PMTiles(new URL(`../../objects/${pointer.sha256}`, manifest).href);
+            const archive = patientArchive(new URL(`../../objects/${pointer.sha256}`, manifest).href, stop);
+            entry = { sha256: pointer.sha256, archive, forget: () => {
+                if (packs.get(name)?.archive === archive) packs.delete(name);
+            } };
             packs.set(name, entry);
         }
         return entry;
@@ -72,10 +83,43 @@ function terrainPacks(manifest: string, signal: () => AbortSignal): (x: number, 
  */
 export function releaseTiles(config: PlannerConfig, stop = new AbortController().signal): TerrainSource['fetch'] {
     const signal = () => AbortSignal.any([requestSignal(), stop]);
-    const pack = config.manifest ? terrainPacks(config.manifest, signal) : undefined;
+    const pack = config.manifest ? terrainPacks(config.manifest, signal, stop) : undefined;
+    const cache = pack && DeviceCache.open('terrain', '', 'z13-v2', CAPS.terrain).catch(() => undefined);
+    const pending = new Map<string, Promise<ArrayBuffer | undefined>>();
+    const read = async (x: number, y: number) => {
+        const source = await pack!(x, y);
+        if (!source) return undefined;
+        const store = /^[0-9a-f]{64}$/.test(source.sha256) ? await cache : undefined;
+        const key = `${source.sha256}/${x}/${y}`;
+        // The byte count before the padded words distinguishes a sparse tile (zero) from a cache miss.
+        const [words] = await store?.read(key).catch(() => undefined) ?? [];
+        stop.throwIfAborted();
+        if (words?.length && words.length === 1 + Math.ceil(words[0] / 4)) return words[0] ? words.buffer.slice(4, 4 + words[0]) : undefined;
+        let data;
+        try {
+            data = (await source.archive.getZxy(TILE_ZOOM, x, y, signal()))?.data;
+        } catch (error) {
+            source.forget();
+            throw error;
+        }
+        stop.throwIfAborted();
+        if (store) {
+            const size = data?.byteLength ?? 0, bytes = new Uint32Array(1 + Math.ceil(size / 4));
+            bytes[0] = size;
+            if (data) new Uint8Array(bytes.buffer, 4).set(new Uint8Array(data));
+            void store.write(key, [bytes]).catch(() => {});
+        }
+        return data;
+    };
     return async (z, x, y) => {
-        if (z === TILE_ZOOM && pack) return (await (await pack(x, y))?.getZxy(z, x, y, signal()))?.data;
-        return fetchTile(config.terrain, z, x, y, signal());
+        stop.throwIfAborted();
+        if (z !== TILE_ZOOM || !pack) return fetchTile(config.terrain, z, x, y, signal());
+        // A release reader shares one lifetime. A second consumer can transfer its own copy.
+        const key = `${x}/${y}`, loading = pending.get(key);
+        if (loading) return (await loading)?.slice(0);
+        const first = read(x, y).finally(() => pending.delete(key));
+        pending.set(key, first);
+        return first;
     };
 }
 
@@ -88,13 +132,16 @@ export function fineTerrain(config: PlannerConfig): (lonLat: [number, number]) =
     const pack = config.manifest ? terrainPacks(config.manifest, requestSignal) : undefined;
     return async lonLat => {
         if (!pack) return true;
-        const [x, y] = worldPixel(lonLat, 2 ** TILE_ZOOM).map(Math.floor), archive = await pack(x, y);
-        if (!archive) return false;
+        const [x, y] = worldPixel(lonLat, 2 ** TILE_ZOOM).map(Math.floor), source = await pack(x, y);
+        if (!source) return false;
+        const { archive } = source;
         // The steps of `PMTiles.getZxy` up to the entry of the tile: the walk depends on the directory layout of the pmtiles library.
-        const header = await archive.getHeader(), id = zxyToTileId(TILE_ZOOM, x, y);
+        const header = await archive.getHeader().catch(error => { source.forget(); throw error; }), id = zxyToTileId(TILE_ZOOM, x, y);
         let offset = header.rootDirectoryOffset, length = header.rootDirectoryLength;
         for (let depth = 0; depth <= 3; depth++) {
-            const entry = findTile(await archive.cache.getDirectory(archive.source, offset, length, header, requestSignal()), id);
+            const directory = await archive.cache.getDirectory(archive.source, offset, length, header, requestSignal())
+                .catch(error => { source.forget(); throw error; });
+            const entry = findTile(directory, id);
             if (!entry || entry.runLength > 0) return !!entry;
             offset = header.leafDirectoryOffset + entry.offset;
             length = entry.length;
@@ -117,8 +164,8 @@ export interface EyeTiles {
  * once: they load while the engine opens the ground and compiles its pipelines. The first fetch of the
  * terrain tile takes its body. `caps` of the budget size the feature bodies kept. An abort of `stop` ends every request.
  */
-export function eyeTiles(config: PlannerConfig, lonLat: [number, number], caps: Budget['caps'], stop: AbortSignal): EyeTiles {
-    const fetch = releaseTiles(config, stop), features = featureTiles(config, stop, caps.featureBodies), at = (z: number) => worldPixel(lonLat, 2 ** z).map(Math.floor);
+export function eyeTiles(config: PlannerConfig, lonLat: [number, number], caps: Budget['caps'], stop: AbortSignal, features = featureTiles(config, stop, caps.featureBodies)): EyeTiles {
+    const fetch = releaseTiles(config, stop), at = (z: number) => worldPixel(lonLat, 2 ** z).map(Math.floor);
     const [ex, ey] = at(TILE_ZOOM), [fx, fy] = at(DEEPEST);
     let early: Promise<ArrayBuffer | undefined> | undefined = fetch(TILE_ZOOM, ex, ey);
     // The features keep their body; a view that never asks for the terrain tile leaves its failure unseen.
@@ -164,7 +211,7 @@ export function featureTiles(config: PlannerConfig, stop = new AbortController()
     if (!url) return undefined;
     let source: Promise<Source | undefined> | undefined;
     const open = async () => {
-        const opened = await openSource(url);
+        const opened = await openSource(url, stop);
         // Format 4 is format 5 with no `level`: its words decode alike.
         if (opened.metadata.features_format === FORMAT || opened.metadata.features_format === 4) return opened;
         // Tiles of another format lie at another scale and zoom: drawn, they would be in the wrong place.
@@ -188,7 +235,7 @@ export function bakedNodes(config: PlannerConfig, stop: AbortSignal): ((z: numbe
     const url = (config.layers as Record<string, string | undefined>)['trailview-stamps'];
     if (!url) return undefined;
     const open = async () => {
-        const opened = await openSource(url);
+        const opened = await openSource(url, stop);
         if (opened.metadata.stamp_version === STAMP_VERSION) return opened;
         console.warn(`The TrailView stamp layer has stamp_version ${opened.metadata.stamp_version}, not ${STAMP_VERSION}. The stamp worker makes every node.`);
         return undefined;

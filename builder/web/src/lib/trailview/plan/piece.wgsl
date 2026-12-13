@@ -46,8 +46,7 @@ const WALL_FILL: u32 = 128u;
 // In a piece's concrete word, the next code bit, which its look does not read: the dark inside of a culvert's mouth
 // (plan/piece.wgsl), this colour.
 const CULVERT_DARK: u32 = 256u;
-// In a piece's word, the fine offset's top bit, which no corner of a cell's mesh sets: a storey's top
-// (plan/piece.wgsl), whose way paints its details at any distance (DETAIL_EVERYWHERE).
+// The fine offset's top bit distinguishes a deck from the ground in the slab shader.
 const STOREY_TOP: u32 = 2147483648u;
 const CULVERT_INSIDE: vec3f = vec3f(0.018, 0.02, 0.018);
 
@@ -80,23 +79,34 @@ fn half_of(word: u32) -> f32 {
 // heights, so it shades as the terrain beside it does. A slope's daylight line runs through the mesh's
 // triangles, whose vertices would draw it as a sawtooth. Its nearest way is its corners': a ground corner
 // holds the metres past that way's edge and its half-width (plan/corners.wgsl), a paved face's pixel its own
-// way's. The mask's texels give no half-width far from a way's middle.
-fn corridor_ground(in: PieceOut, su: vec2f, d: mat2x3f) -> vec3f {
+// way's. The mask's texels give no half-width far from a way's middle. A wall that stands as rock gives `rock` its face's
+// normal and 1 in w (wall_rock); other ground gives 0.
+fn corridor_ground(in: PieceOut, su: vec2f, d: mat2x3f, rock: vec4f) -> PieceGround {
     if (PIECE) {
-        // A step's bank: its level normal, as long as its share of the light (slot_vertex of plan/piece.wgsl).
-        var n = drawn_relief(su);
-        let share = length(in.normal);
-        if (abs(in.normal.z) < 0.01 && share > 0.0) {
-            n = vec4f(normalize(mix(n.xyz, in.normal / share, min(share, 1.0))), n.w);
+        var n = vec4f(rock.xyz, 0.0);
+        if (rock.w == 0.0) {
+            // A step's bank: its level normal, as long as its share of the light (slot_vertex of plan/piece.wgsl).
+            n = drawn_relief(su);
+            let share = length(in.normal);
+            if (abs(in.normal.z) < 0.01 && share > 0.0) {
+                n = vec4f(normalize(mix(n.xyz, in.normal / share, min(share, 1.0))), n.w);
+            }
         }
-        return piece_ground(in, su, d, n, 0.0);
+        return piece_ground(in, su, d, n, rock.w);
     }
-    return ground_colour(su, in.relative, d, in.altitude, u32(ceil(lod(su))), in.clip.xy, band_road(select(0.0, 1.0, in.road.y < PATH_HALF_M)), drawn_relief(su));
+    return PieceGround(u32(ceil(lod(su))), band_road(select(0.0, 1.0, in.road.y < PATH_HALF_M)), drawn_relief(su));
+}
+
+// What ground_colour takes of a pixel's ground besides its place: the level, the band and the normal.
+struct PieceGround {
+    level: u32,
+    band: Road,
+    drawn: vec4f,
 }
 
 // A piece's ground at a pixel, lit and looked by the normal `n` in LOD-space axes and its turn per texel in w
 // (ground_colour); `wall` 1 for a wall that stands as rock (wall_rock), which ground_colour draws all rock.
-fn piece_ground(in: PieceOut, su: vec2f, d: mat2x3f, n: vec4f, wall: f32) -> vec3f {
+fn piece_ground(in: PieceOut, su: vec2f, d: mat2x3f, n: vec4f, wall: f32) -> PieceGround {
     let level = lod(su);
     let ground = (in.word & MAT_BITS) == MAT_GROUND;
     let edge = select(abs(in.road.x) - in.road.y, in.road.x, ground);
@@ -118,7 +128,7 @@ fn piece_ground(in: PieceOut, su: vec2f, d: mat2x3f, n: vec4f, wall: f32) -> vec
             v.a *= flat;
         }
     }
-    return ground_colour(su, in.relative, d, in.altitude, u32(ceil(level)), in.clip.xy, Road(v.rgb, reach * v.a, 0.0, max(g.x, wall), g.y, g.z), n);
+    return PieceGround(u32(ceil(level)), Road(v.rgb, reach * v.a, 0.0, max(g.x, wall), g.y, g.z), n);
 }
 
 // The verge beside an asphalt road: a narrow dusting of fine gravel and dirt that fades from its edge into the ground,
@@ -187,7 +197,7 @@ struct WallGround {
 
 // The face beside a piece's wall at `s` (`world` its world metres), on the side `out`, `along` the wall's direction: x
 // the rock share that rock_share gives it and y its rise per metre, from the knots about it on the world axis nearer to
-// the wall (y, x, or both cross-faded within about 6° of 45°, as face_east of ground/look.wgsl).
+// the wall (y, x, or both cross-faded within about 6° of 45°, so the share does not seam where the wall turns).
 fn wall_side(s: vec2f, world: vec2f, out: vec2f, along: vec2f, top: u32, level: u32, w: WallGround) -> vec2f {
     let north = smoothstep(-0.1, 0.1, (abs(along.y) - abs(along.x)) / (abs(along.x) + abs(along.y) + 1e-6));
     var face = vec2f(0.0);
@@ -268,7 +278,6 @@ fn piece_fragment(raw: PieceOut) -> @location(0) vec4f {
         }
     }
     let mat = in.word & MAT_BITS;
-    DETAIL_EVERYWHERE = PIECE && (in.word & STOREY_TOP) != 0u;
     if (!PIECE && mat >= LOOK_TREAD && mat <= LOOK_LOG && dither(in.clip.xy + DETAIL_DITHER) < detail_fade(length(in.relative.xy))) {
         discard;
     }
@@ -285,22 +294,43 @@ fn piece_fragment(raw: PieceOut) -> @location(0) vec4f {
     if (PIECE && (in.word & (MAT_BITS | CULVERT_DARK)) == (MAT_CAP | CULVERT_DARK)) {
         return vec4f(atmosphere(CULVERT_INSIDE, in.relative, in.altitude), 1.0);
     }
+    // The ground once, after the look's branches: a call site inlines the whole ground look, and a stage that holds it
+    // more than once is too large for Intel's compiler (tools/check_height_shaders.mjs).
+    let shown = piece_look(in, su, d);
+    var colour = shown.colour;
+    if (shown.share > 0.0) {
+        let g = corridor_ground(in, su, d, shown.rock);
+        colour = mix(colour, ground_colour(su, in.relative, d, in.altitude, g.level, in.clip.xy, g.band, g.drawn), shown.share);
+    }
+    return vec4f(colour, 1.0);
+}
+
+// A piece's pixel before its ground: its own colour, the ground's share over it, and the rock of a wall that stands as
+// rock for that ground (corridor_ground).
+struct PieceLook {
+    colour: vec3f,
+    share: f32,
+    rock: vec4f,
+}
+
+fn piece_look(in: PieceOut, su: vec2f, d: mat2x3f) -> PieceLook {
+    let mat = in.word & MAT_BITS;
     if (mat == MAT_GROUND) {
-        return vec4f(corridor_ground(in, su, d), 1.0);
+        return PieceLook(vec3f(0.0), 1.0, vec4f(0.0));
     }
     // The fall of a piece's water is the slope of its surface, which is level across its line: a step's
     // slot stands upright, so it foams.
     if (PIECE && mat == MAT_WATER) {
         let wn = normalize(in.normal);
         let fall = length(wn.xy) / max(wn.z, 1e-3);
-        return vec4f(atmosphere(water_look(in.relative, su, fall, false, frame.pixel, frame.curvature), in.relative, in.altitude), 1.0);
+        return PieceLook(atmosphere(water_look(in.relative, su, fall, false, water_surface(in.relative, frame.pixel, frame.curvature), held_at(su, u32(ceil(lod(su)))), vec4f(0.0), NO_SHORE, frame.pixel), in.relative, in.altitude), 0.0, vec4f(0.0));
     }
     // A piece's wall in a cliff is a rock cut (wall_rock).
     var rock = WallRock(0.0, vec3f(0.0, 0.0, 1.0));
     if (PIECE && mat == MAT_WALL) {
         rock = wall_rock(in, su);
         if (rock.share >= 1.0) {
-            return vec4f(piece_ground(in, su, d, vec4f(rock.face, 0.0), 1.0), 1.0);
+            return PieceLook(vec3f(0.0), 1.0, vec4f(rock.face, 1.0));
         }
     }
     var n = normalize(cross(d[0], d[1]));
@@ -320,7 +350,10 @@ fn piece_fragment(raw: PieceOut) -> @location(0) vec4f {
     // draws its edge only where the frame's edge is the paved outline's, which the far look draws too (the paint).
     var open = 0.0;
     let inside = in.road.y - abs(in.road.x);
-    if (PIECE && inside < EDGE_LOOK_M) {
+    // The paint mask only describes ground roads. A crossing underneath cannot open a deck edge.
+    if (mat == LOOK_TRAIL) {
+        open = select(0.0, in.along, PIECE && (in.word & STOREY_TOP) == 0u);
+    } else if (PIECE && (in.word & STOREY_TOP) == 0u && inside < EDGE_LOOK_M) {
         open = smoothstep(OPEN_FROM_M, OPEN_TO_M, -paved_edge(su, u32(ceil(lod(su)))) - inside);
     }
     let way = WayPixel(p, across, in.road.y, in.along, pw, cw, aw, open);
@@ -328,21 +361,18 @@ fn piece_fragment(raw: PieceOut) -> @location(0) vec4f {
     let flags = ((in.word >> FLAGS_SHIFT) & FLAGS_BITS) | select(0u, CF_NO_LEFT_LINE | CF_NO_RIGHT_LINE, past);
     let l = way_look(mat, code, region_at(su), su, way, flags, n.z, in.altitude, PIECE);
     if (PIECE && l.ground >= 1.0) {
-        return vec4f(corridor_ground(in, su, d), 1.0);
+        return PieceLook(vec3f(0.0), 1.0, vec4f(0.0));
     }
     if (l.ground >= 1.0) {
         discard;
     }
     if (l.ground > 0.0) {
-        return vec4f(mix(margin_lit(l, n, su, in.relative, in.altitude), corridor_ground(in, su, d), l.ground), 1.0);
+        return PieceLook(margin_lit(l, n, su, in.relative, in.altitude), l.ground, vec4f(0.0));
     }
     if (mat == LOOK_LOG) {
-        return vec4f(log_lit(l, n, su, in.relative, in.altitude), 1.0);
+        return PieceLook(log_lit(l, n, su, in.relative, in.altitude), 0.0, vec4f(0.0));
     }
-    if (rock.share > 0.0) {
-        return vec4f(mix(way_lit(l, n, su, in.relative, in.altitude), piece_ground(in, su, d, vec4f(rock.face, 0.0), 1.0), rock.share), 1.0);
-    }
-    return vec4f(way_lit(l, n, su, in.relative, in.altitude), 1.0);
+    return PieceLook(way_lit(l, n, su, in.relative, in.altitude), rock.share, vec4f(rock.face, 1.0));
 }
 
 // As Piece of corners.wgsl.
@@ -364,15 +394,14 @@ struct Piece {
     // The first triangle of storey 0's guard rails and of its delineators.
     rails: u32,
     delineators: u32,
-    // The first word of storey 0's details' rings and of their items (plan/details.wgsl).
+    // The first word of the detail rings and their items (plan/details.wgsl).
     rings: u32,
     items: u32,
 }
 
 @group(0) @binding(1) var<storage, read> piece: array<u32>;
 @group(0) @binding(2) var<uniform> params: Piece;
-// The boxes of the tunnels' portals and parts that the cell meets (pieces.ts): x the count; then per box its words, as
-// portal-box.wgsl reads them, but the middle of its start in world units from the cell's origin.
+// The terrain's portal boxes, relative to the anchor. The first word gives the count.
 @group(0) @binding(4) var<storage, read> boxes: array<vec4f>;
 
 // As NO_LABEL of corners.wgsl: the plain terrain.
@@ -541,14 +570,14 @@ fn slot_vertex(@builtin(vertex_index) index: u32, @builtin(instance_index) tail:
     // sidewalk is its kerb; any other is a bank of the ground, as on a path or a track.
     let upper = select(vec2u(piece[w + 2u], piece[w + 3u]), vec2u(piece[w], piece[w + 1u]), rise > 0.0);
     let wall = (on_road(piece[w]) || on_road(piece[w + 3u])) && max(abs(dp), abs(dq)) >= WALL_STEP_M;
-    var mat = select(MAT_GROUND, select(MAT_WALL, MAT_CAP, on_bridge(piece[w]) || on_bridge(piece[w + 3u])), wall);
+    var mat = select(MAT_GROUND, select(MAT_WALL, MAT_ABUTMENT, on_bridge(piece[w]) || on_bridge(piece[w + 3u])), wall);
     if (!wall && (on_sidewalk(piece[w]) || on_sidewalk(piece[w + 3u]))) {
         mat = MAT_KERB;
     }
     if (on_water(upper.x) || on_water(upper.y)) {
         mat = MAT_WATER;
     }
-    mat = select(mat, MAT_CAP, index / 6u >= params.faces);
+    mat = select(mat, MAT_ABUTMENT, index / 6u >= params.faces);
     // A bank's level normal is as long as its share of the light: a step of millimetres shades as the ground
     // beside it, a real one as a face of its own (corridor_ground).
     let share = select(smoothstep(BANK_LOW_M, BANK_HIGH_M, step), 1.0, mat != MAT_GROUND);
@@ -557,8 +586,10 @@ fn slot_vertex(@builtin(vertex_index) index: u32, @builtin(instance_index) tail:
     // that face lies above it (wall_rock).
     let fill = select(on_road(piece[w + 3u]), on_road(piece[w]), rise > 0.0);
     let word = mat | (480u << HALF_SHIFT) | select(0u, WALL_FILL, mat == MAT_WALL && fill);
-    if (mat == MAT_WALL || mat == MAT_CAP) {
-        place = CornerPlace(vec2f(v.h - min(c[0].h, c[3].h), half_of(word)), length(v.s - c[0].s));
+    // A wall's `across` is its height above its foot at its end of the slot.
+    if (mat == MAT_WALL || mat == MAT_ABUTMENT) {
+        let foot = select(min(c[1].h, c[2].h), min(c[0].h, c[3].h), at == 0u || at == 3u);
+        place = CornerPlace(vec2f(v.h - foot, half_of(word)), length(v.s - c[0].s));
     }
     // A bank's upright face takes no verge, however low: its `along` lies past the verge's reach (piece_ground).
     if (mat == MAT_GROUND) {
@@ -682,26 +713,36 @@ fn storey_vertex(@builtin(vertex_index) index: u32) -> PieceOut {
     let b = corner_at(piece[t + 1u]);
     let c = corner_at(piece[t + 2u]);
     let deck = piece[params.out + 4u * piece[t] + 1u] >> DECK_SHIFT;
-    let build = select(select(MAT_CAP, MAT_STEEL, (deck & 3u) == 2u), MAT_TIMBER, (deck & 3u) == 1u);
+    let build = select(select(MAT_DECK, MAT_STEEL, (deck & 3u) == 2u), MAT_TIMBER, (deck & 3u) == 1u);
     var out: PieceOut;
     if (i < params.top) {
         let o = params.out + 4u * k;
         var word = (piece[o + 1u] & ~(7u << DECK_SHIFT)) | STOREY_TOP;
         if ((deck & 4u) != 0u) {
             word = (word & ~MAT_BITS) | MAT_PLANKS;
+        } else if ((word & MAT_BITS) == MAT_GROUND) {
+            // The unpaved band under a railing is the deck's exposed edge.
+            word = (word & ~MAT_BITS) | build;
         }
         out = piece_out(v, word, place_at(k), octahedral(unpack2x16snorm(piece[o + 3u])));
     } else {
         // Counter-clockwise from outside in lod space (east, north, up): the normal points out.
         let n = normalize(cross(vec3f(b.s - a.s, b.h - a.h), vec3f(c.s - a.s, c.h - a.h)) + vec3f(0.0, 0.0, 1e-9));
         var mat = select(build, select(MAT_STEEL, MAT_WOOD, build == MAT_TIMBER), i >= params.railings);
-        mat = select(mat, MAT_CAP, i >= params.piers);
+        mat = select(mat, MAT_PIER, i >= params.piers);
         mat = select(mat, MAT_RAIL, i >= params.rails);
         // A delineator's band: a triangle whose corners' offsets lie between 0.74 and 0.9 m (DELI_UP_M of mesh/edges.rs).
         let up = bitcast<f32>(piece[params.offsets + piece[t]]) + bitcast<f32>(piece[params.offsets + piece[t + 1u]]) + bitcast<f32>(piece[params.offsets + piece[t + 2u]]);
         mat = select(mat, select(MAT_DELI, MAT_DELI_BAND, up > 3.0 * 0.74 && up < 3.0 * 0.9), i >= params.delineators);
         let word = mat | (480u << HALF_SHIFT);
-        out = piece_out(v, word, CornerPlace(vec2f(v.h, half_of(word)), v.s.x + v.s.y), n);
+        // Height relative to the deck. A pier's upright faces interpolate from 0 at the buried
+        // foot to 1 under the slab, independent of the deck's thickness and the ground label.
+        var height = bitcast<f32>(piece[params.offsets + k]);
+        if (mat == MAT_PIER) {
+            let mid = 0.5 * (min(a.h, min(b.h, c.h)) + max(a.h, max(b.h, c.h)));
+            height = select(0.0, 1.0, v.h > mid);
+        }
+        out = piece_out(v, word, CornerPlace(vec2f(height, half_of(word)), v.s.x + v.s.y), n);
     }
     // A storey stands on no terrain vertex: a triangle with a corner of no height yet draws nothing.
     if (!known(a.h) || !known(b.h) || !known(c.h)) {
@@ -726,14 +767,10 @@ fn storey_caster(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f 
     return select(vec4f(0.0, 0.0, 2.0, 1.0), frame.view_proj * vec4f(corner_point(PieceVertex(u, lod_space(u), storey_height(k))), 1.0), all);
 }
 
-// Whether a point `u` units about the anchor at height `h` lies in a box of the cell, as the terrain's fragment tests
-// its boxes. A pixel of a piece's tail, which draws with CUT, drops there (`corridor_dropped`): the drawn point itself
-// is tested, at the heights of the drawn corners, so no ground of the mesh shows in a tunnel's room.
+// Only a tail tests its drawn point against the portal boxes, at the height of the drawn corners.
 fn in_box(u: vec2f, h: f32) -> bool {
-    let origin = vec2f(params.origin - surface.anchor);
     for (var i = 0u; i < u32(boxes[0].x); i++) {
-        let a = boxes[1u + 4u * i];
-        if (box_holds(vec4f(a.xy + origin, a.zw), boxes[2u + 4u * i], boxes[3u + 4u * i], boxes[4u + 4u * i], u, h)) {
+        if (box_holds(boxes[1u + 4u * i], boxes[2u + 4u * i], boxes[3u + 4u * i], boxes[4u + 4u * i], u, h)) {
             return true;
         }
     }

@@ -82,20 +82,28 @@ pub fn build_storeys(
 ) -> Result<CellBuild, String> {
     let (mut b, input) = stages(now(), request, cache, rules, now)?;
     let start = now();
-    b.storeys = records::storeys(&b.graph, &input, rules, b.key, &mut b.records);
-    b.storeys.edges = mesh::edges::place(&b.graph, &input, rules);
-    b.storeys.details = mesh::details::place(&b.graph, &input, rules, &b.records);
+    add_storeys(&mut b, &input, rules);
+    b.storey_time = now() - start;
+    Ok(b)
+}
+
+fn add_storeys(b: &mut CellBuild, input: &CellInput, rules: &Rules) {
+    b.storeys = records::storeys(&b.graph, input, rules, b.key, &mut b.records);
+    b.storeys.edges = mesh::edges::place(&b.graph, input, rules);
+    b.storeys.details = mesh::details::place(&b.graph, input, rules, &b.records);
     let plan = &b.faces;
     let sharp = |f: u32| f != OUTSIDE && mesh::params::sharp_face(&plan.faces[f as usize]);
     let origin_y = b.key.origin().y as f64;
-    b.storeys.ground_ends = (plan.edges.iter())
-        .filter(|e| {
-            e.kind == EdgeKind::DeckEdge && e.left != OUTSIDE && e.right != OUTSIDE && (sharp(e.left) || sharp(e.right))
-        })
-        .flat_map(|e| mesh::points::edge_points(plan, e, origin_y))
-        .collect();
-    b.storey_time = now() - start;
-    Ok(b)
+    let label = |f: u32| mesh::face_labels(std::slice::from_ref(&plan.faces[f as usize]), &b.records)[0];
+    for e in plan.edges.iter().filter(|e| {
+        e.kind == EdgeKind::DeckEdge && e.left != OUTSIDE && e.right != OUTSIDE && (sharp(e.left) || sharp(e.right))
+    }) {
+        let (left, right) = (label(e.left), label(e.right));
+        for pair in mesh::points::edge_points(plan, e, origin_y).windows(2) {
+            b.storeys.ground_ends.insert([pair[0], pair[1]], left);
+            b.storeys.ground_ends.insert([pair[1], pair[0]], right);
+        }
+    }
 }
 
 /// The far block of a request's cell alone (`records::far_block`): the stages input and graph of
@@ -145,4 +153,31 @@ fn level_0(input: &CellInput, rules: &Rules, read: f64, now: &mut dyn FnMut() ->
     let (storeys, storey_time) = (Storeys::default(), 0.0);
     let (tiles, pages) = (0, 0);
     CellBuild { key, request: None, tiles, pages, graph, faces, records, far, times, storeys, storey_time }
+}
+
+#[cfg(all(test, feature = "storeys"))]
+#[test]
+fn angled_deck_ends_share_the_ground_carriageway_label() {
+    use crate::faces::tests::{cell, input_of, line};
+    use crate::faces::Surface;
+
+    let tags = [("highway", "tertiary"), ("levels", "O 10 A D 30 A O")];
+    let input = input_of(cell(), &[line("road", &tags, &[[0.0, 0.0], [30.0, 40.0]])]);
+    let rules = Rules::embedded();
+    let mut b = level_0(&input, rules, 0.0, &mut || 0.0);
+    add_storeys(&mut b, &input, rules);
+    let mesh = mesh::shell::mesh_storeys(cell(), &b.storeys, &b.records, &rules.structures).unwrap();
+    let mut ends = std::collections::BTreeSet::new();
+    for (&[a, c], &label) in &b.storeys.ground_ends {
+        let Some(g) = label else { continue };
+        if records::label(&b.records, g)[0] & 0xff != Surface::Carriageway as u32 {
+            continue;
+        }
+        assert!(a[0] != c[0] && a[1] != c[1]);
+        for p in [a, c] {
+            assert!((0..mesh.corners.len()).any(|k| mesh.corner(k) == (p, g, 0.0)));
+        }
+        ends.insert(g);
+    }
+    assert_eq!(ends.len(), 2);
 }

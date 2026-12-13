@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CatalogFacts, CatalogRecord, FactsPlace } from '../../lib/planner/signed-routes';
 import { defaultQuery, type Query, type Row, type Way } from './search';
-import { accessSteps, accessText, hikeNumbers, snowText, suggestionText } from './words';
+import { accessSteps, accessText, hikeFigures, hikeGrade, snowText, suggestionText } from './words';
 
 const PLACES: Record<string, FactsPlace> = {
     w1: { kind: 'parking', size: 'small', at_udeg: [0, 0] }, w2: { kind: 'parking', size: 'large', name: 'Talboden', at_udeg: [0, 0] },
@@ -17,7 +17,7 @@ const query = (change: Partial<Query> = {}): Query => ({ ...defaultQuery('2026-0
 describe('getting there', () => {
     it('names the large car park at the route with no start point, else the lift, else no car park', () => {
         expect(text(accessSteps(row({ kind: 'any', cost: 0 }), place))).toEqual(['P Large car park']);
-        expect(accessText(row({ kind: 'any', cost: 0 }), place)).toBe('Talboden (large) is at the route.');
+        expect(accessText(row({ kind: 'any', cost: 0 }), place)).toBe('Talboden (large) is at the route');
         expect(text(accessSteps(row({ kind: 'any', cost: 0 }, { facts: { ...facts, parking: [], lifts: [['n3', 100]] } }), place))).toEqual(['lift Lift']);
         expect(text(accessSteps(row({ kind: 'any', cost: 0 }, { facts: { ...facts, parking: [] } }), place))).toEqual(['No car park']);
         expect(accessSteps(row({ kind: 'any', cost: 0 }, { facts: undefined }), place)).toEqual([]);
@@ -26,18 +26,20 @@ describe('getting there', () => {
     it('lists the drive, the car park and a walk from 150 m, and the walks around a lift', () => {
         expect(text(accessSteps(row({ kind: 'car', park: 'w1', drive: 17_340, walk: 120, cost: 18 }), place))).toEqual(['car 17.3 km', 'P small']);
         expect(accessText(row({ kind: 'car', park: 'w2', drive: 17_340, walk: 860, cost: 21 }), place))
-            .toBe('Drive 17.3 km to Talboden (large), then walk 900 m to the route.');
+            .toBe('Drive 17.3 km to Talboden (large), then walk 900 m to the route');
         expect(text(accessSteps(row({ kind: 'lift', lift: 'n3', before: 600, walk: 1450, cost: 9 }), place))).toEqual(['walk 600 m', 'lift Lift', 'walk 1.5 km']);
         expect(accessText(row({ kind: 'valley', lift: 'n3', before: 0, drive: 9000, cost: 10 }, { shape: 'liftDown' }), place))
-            .toBe('Drive 9.0 km to the valley station of Brunni.');
+            .toBe('Drive 9.0 km to the valley station of Brunni');
     });
 });
 
-it('gives the numbers of a row in its shape: the descent of a lift shape, the time and the grade', () => {
-    const way: Way = { kind: 'any', cost: 0 };
-    expect(hikeNumbers(row(way, { moving_s: 9000, record: { ...record, hardest: 1 } }))).toEqual(['8.0\u00a0km', '500\u00a0m up', '2h 30m', 'T2']);
-    expect(hikeNumbers(row(way, { shape: 'liftDown', ascent_m: 900, descent_m: 100 }))).toEqual(['8.0\u00a0km', '900\u00a0m up', '100\u00a0m down']);
-    expect(hikeNumbers(row(way), 'Grade unknown')).toEqual(['8.0\u00a0km', '500\u00a0m up', 'Grade unknown']);
+it('gives the figures of a row in its shape: the descent of a lift shape and the time, and its grade', () => {
+    const way: Way = { kind: 'any', cost: 0 }, texts = (one: Row) => hikeFigures(one).map(figure => figure.text);
+    expect(texts(row(way, { moving_s: 9000 }))).toEqual(['8.0\u00a0km', '500\u00a0m', '2:30\u00a0h']);
+    expect(hikeFigures(row(way, { shape: 'liftDown', ascent_m: 900, descent_m: 100 })).slice(1)).toEqual([
+        { text: '900\u00a0m', label: 'Climb', climb: true }, { text: '100\u00a0m', label: 'Descent', descent: true }]);
+    expect(hikeGrade(row(way, { record: { ...record, hardest: 1 } }))).toBe('T2');
+    expect(hikeGrade(row(way))).toBeUndefined();
 });
 
 it('names each change that helps an empty list', () => {

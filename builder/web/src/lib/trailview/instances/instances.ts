@@ -4,6 +4,7 @@ import { wgsl } from '../gpu/wgsl';
 import { CASTER_DEPTH, CASTER_PRIMITIVE } from '../light/shadow';
 import { quantize, VERTEX_BYTES, type Mesh, type Shape } from '../models/model-file';
 import { DEPTH, sceneFormat } from '../resolve/targets';
+import { IDS_PER_WORD, phaseTable, residentSlots } from './model-slots';
 
 /** Draws per model: up to three mesh tiers and the impostor tier, as TIERS in emit.wgsl. */
 const TIERS = 4;
@@ -15,7 +16,7 @@ const DRAWS = MODELS * TIERS;
  * view stages the casters of a shadow map (light/shadow.ts) only: the far map's draws staged up to
  * 70 500 on the kit's flights (M1 Pro, measured), the near map's up to 3 100.
  */
-const CAPACITY = 2 ** 17, SUN_CAPACITY = 2 ** 17;
+const CAPACITY = 2 ** 17;
 /** Bytes of `Instance`, `Model`, `Tally`, `Mesh` and `Params` in the WGSL. */
 const INSTANCE_BYTES = 32, MODEL_BYTES = 80, TALLY_BYTES = 16 + 4 * DRAWS, MESH_BYTES = 16, PARAMS_BYTES = 32;
 /** The phases of a tree's year, as PHASES of phenology.wgsl, and the bytes of a colour matrix (`mat3x3f`). */
@@ -24,8 +25,9 @@ const PHASES = 4, TONE_BYTES = 48;
 const SORT_LANES = 16384;
 /** The stride of a dynamic uniform offset: the least that WebGPU allows. */
 const STRIDE = 256;
-/** The mesh pools: vertices and 32-bit indices. */
-const VERTEX_POOL = 6 * 2 ** 20, INDEX_POOL = 6 * 2 ** 20;
+/** Each mesh indexes its own vertices relative to baseVertex. Pad odd counts for writeBuffer's 4-byte alignment. */
+const VERTEX_POOL = 6 * 2 ** 20, INDEX_POOL = 3 * 2 ** 20;
+const indexSpace = (mesh: Mesh) => mesh.index.length + (mesh.index.length & 1);
 /**
  * The mesh tiers that draw without the dither's discard, as WHOLE_TIERS of emit.wgsl: an instance that
  * draws on a share of its pixels stages in a farther tier.
@@ -46,7 +48,7 @@ const PYRAMID = 512, PYRAMID_LEVELS = 10, OCCLUSION_BYTES = 96;
 /** The quad of an impostor: corners at ±1, and a middle row at y 0 that impostor.wgsl places at the crown's base. */
 const QUAD: Mesh = {
     vertices: quantize({ position: [-1, -1, 0, 1, -1, 0, -1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0], normal: new Array(6).fill([0, 0, 1]).flat(), color: new Array(18).fill(1), index: [] }, 1),
-    index: Uint32Array.from([0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5]),
+    index: Uint16Array.from([0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5]),
 };
 
 /**
@@ -55,6 +57,8 @@ const QUAD: Mesh = {
  * distance.
  */
 export interface ModelSpec {
+    /** Lower values take slots first: permanent objects, then nearby and distant regional models. */
+    priority?: number;
     tiers: { mesh: Mesh; until: number }[];
     shape?: Shape;
     /** False for a model that casts no shadow. */
@@ -175,6 +179,8 @@ type Placed = [number, number, number][];
  */
 export class Instances {
     private resources?: Resources;
+    private readonly catalogue: ModelSpec[] = [];
+    private slots = new Map<number, number>();
     private specs: ModelSpec[] = [];
     private placed: Placed[] = [];
     /** The meshes of the draws, as `Mesh` of sort.wgsl, and where the impostor quad lies. */
@@ -250,15 +256,12 @@ export class Instances {
         ];
     }
 
-    /**
-     * Adds models with consecutive indexes and returns the first. Where they do not fit in MODELS it
-     * warns and returns undefined: they draw nothing, and the rest go on.
-     */
+    /** Assign consecutive catalogue ids. Empty entries take no draw slots or mesh storage. */
     add(...specs: ModelSpec[]): number | undefined {
-        if (this.specs.length + specs.length > MODELS) return void console.warn(`The instances have room for ${MODELS} models: ${specs.length} draw nothing.`);
-        this.specs.push(...specs);
+        if (this.catalogue.length + specs.length > MODELS * IDS_PER_WORD) return void console.warn('The instance model catalogue is full.');
+        this.catalogue.push(...specs);
         this.uploaded = false;
-        return this.specs.length - specs.length;
+        return this.catalogue.length - specs.length;
     }
 
     /** Adds a producer, which `run` encodes each frame. */
@@ -269,7 +272,7 @@ export class Instances {
 
     /** Changes a model's meshes, such as for another season. */
     replace(model: number, spec: ModelSpec): void {
-        this.specs[model] = spec;
+        this.catalogue[model] = spec;
         this.uploaded = false;
     }
 
@@ -322,13 +325,14 @@ export class Instances {
             })),
         });
         const layers = (texture: GPUTexture, level?: number) => texture.createView({ dimension: '2d-array', ...(level === undefined ? {} : { baseMipLevel: level, mipLevelCount: 1 }) });
+        // The eye and sun sort into separate lists before the next view starts staging.
+        const staged = gpu.buffer('instances', CAPACITY * INSTANCE_BYTES, GPUBufferUsage.STORAGE);
         const views = frames.map((frame, view): ViewBuffers => {
-            const capacity = view === SUN ? SUN_CAPACITY : CAPACITY;
             const v = {
                 frame, params: gpu.buffer('instances', PARAMS_BYTES, uniform), occlusion: gpu.buffer('instances', OCCLUSION_BYTES, uniform),
-                staged: gpu.buffer('instances', capacity * INSTANCE_BYTES, GPUBufferUsage.STORAGE), tally: gpu.buffer('instances', TALLY_BYTES, storage | GPUBufferUsage.COPY_SRC),
+                staged, tally: gpu.buffer('instances', TALLY_BYTES, storage | GPUBufferUsage.COPY_SRC),
                 args: gpu.buffer('instances', DRAWS * 20, GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT),
-                bases: gpu.buffer('instances', 2 * DRAWS * 4, GPUBufferUsage.STORAGE), lists: gpu.buffer('instances', capacity * INSTANCE_BYTES, GPUBufferUsage.STORAGE),
+                bases: gpu.buffer('instances', 2 * DRAWS * 4, GPUBufferUsage.STORAGE), lists: gpu.buffer('instances', CAPACITY * INSTANCE_BYTES, GPUBufferUsage.STORAGE),
             };
             return {
                 ...v, sortGroup: group(p.sortLayout, [v.tally, view === SUN ? b.coarse : b.meshes, v.args, v.bases, v.staged, v.lists]),
@@ -366,7 +370,7 @@ export class Instances {
         const params = new ArrayBuffer(PARAMS_BYTES), v = r.views[view];
         new Float32Array(params).set([this.lod, 0, this.detail_, this.day, 0, sun.least]);
         const words = new Uint32Array(params);
-        words[1] = view === SUN ? SUN_CAPACITY : CAPACITY;
+        words[1] = CAPACITY;
         words[4] = view;
         r.gpu.device.queue.writeBuffer(v.params, 0, params);
         r.gpu.device.queue.writeBuffer(v.tally, 0, new Uint32Array(TALLY_BYTES / 4));
@@ -410,7 +414,7 @@ export class Instances {
         if (!r || !this.uploaded) return;
         for (const model of this.unbaked) {
             const slot = this.atlas.get(model)?.slot, spec = this.specs[model], placed = this.placed[model];
-            if (slot === undefined || !spec?.impostor || !spec.shape || !placed.length) continue;
+            if (slot === undefined || !spec?.impostor || !spec.shape || !placed?.length) continue;
             const [first, count, base] = placed[placed.length - 1];
             r.gpu.device.queue.writeBuffer(r.outlines, model * FRAMES * 16, spec.shape.outlines);
             const data = new ArrayBuffer(16);
@@ -427,7 +431,7 @@ export class Instances {
             pass.setBindGroup(0, r.views[EYE].renderGroup, [0]);
             pass.setBindGroup(1, r.bakeGroup, [slot * STRIDE]);
             pass.setVertexBuffer(0, r.vertices);
-            pass.setIndexBuffer(r.indices, 'uint32');
+            pass.setIndexBuffer(r.indices, 'uint16');
             pass.drawIndexed(count, FRAMES, first, base);
             pass.end();
             const mips = encoder.beginComputePass({ label: 'impostor mips' });
@@ -484,7 +488,7 @@ export class Instances {
         encoder.copyBufferToBuffer(r.views[EYE].tally, 0, readback, 0, TALLY_BYTES);
         // The sun's tally holds its last run until the next.
         encoder.copyBufferToBuffer(r.views[SUN].tally, 0, readback, TALLY_BYTES, 16);
-        const frame = this.frame, cascade = this.cascade;
+        const frame = this.frame, cascade = this.cascade, slots = this.slots;
         return () => readback.mapAsync(GPUMapMode.READ).then(() => {
             const tally = new Uint32Array(readback.getMappedRange());
             const perTier = [0, 1, 2, 3].map(t => this.specs.reduce((sum, _, m) => sum + tally[4 + m * TIERS + t], 0));
@@ -499,7 +503,7 @@ export class Instances {
             // A full pool draws its tiers nearer, until it has room again.
             const used = tally[0] / CAPACITY;
             this.detail_ = used > ROOM[1] ? this.detail_ * 0.9 : used < ROOM[0] ? Math.min(1, this.detail_ / 0.97) : this.detail_;
-            this.specs.forEach((spec, m) => {
+            if (slots === this.slots && r === this.resources) this.specs.forEach((spec, m) => {
                 if (spec.impostor && tally[4 + m * TIERS + spec.tiers.length] > 0) this.wantImpostor(r, m, frame);
             });
             readback.unmap();
@@ -513,7 +517,7 @@ export class Instances {
         pass.setBindGroup(1, r.emptyGroup);
         pass.setBindGroup(2, ground);
         pass.setVertexBuffer(0, r.vertices);
-        pass.setIndexBuffer(r.indices, 'uint32');
+        pass.setIndexBuffer(r.indices, 'uint16');
         const { renderGroup, args } = r.views[EYE];
         const indirect = (d: number) => {
             pass.setBindGroup(0, renderGroup, [d * STRIDE]);
@@ -539,7 +543,7 @@ export class Instances {
         const { renderGroup, args } = r.views[SUN];
         pass.setPipeline(r.caster);
         pass.setVertexBuffer(0, r.vertices);
-        pass.setIndexBuffer(r.indices, 'uint32');
+        pass.setIndexBuffer(r.indices, 'uint16');
         this.specs.forEach((spec, m) => {
             if (!spec.tiers.length || spec.casts === false) return;
             const d = m * TIERS + spec.tiers.length - (spec.impostor ? 0 : 1);
@@ -552,8 +556,11 @@ export class Instances {
     private wantImpostor(r: Resources, model: number, frame: number): void {
         const held = this.atlas.get(model);
         if (held) return void (held.used = frame);
-        let slot = this.atlas.size < SLOTS ? this.atlas.size : -1;
-        if (slot < 0) {
+        let slot = 0;
+        if (this.atlas.size < SLOTS) {
+            const used = new Set([...this.atlas.values()].map(layer => layer.slot));
+            while (used.has(slot)) slot++;
+        } else {
             const [oldest, entry] = [...this.atlas].reduce((a, b) => (b[1].used < a[1].used ? b : a));
             if (entry.used > frame - UNUSED_FRAMES) return;
             this.atlas.delete(oldest);
@@ -572,32 +579,51 @@ export class Instances {
      * that no model draws any more. A model's impostor bakes again when its mesh or its record changed.
      */
     private upload(r: Resources, packed = false): void {
+        if (!packed) {
+            const slots = residentSlots(this.catalogue, this.slots, MODELS);
+            for (const [id, m] of this.slots) if (!slots.has(id)) {
+                this.atlas.delete(m);
+                this.unbaked.delete(m);
+                this.baked.delete(m);
+            }
+            this.slots = slots;
+            this.specs = [];
+            for (const [id, m] of slots) this.specs[m] = this.catalogue[id];
+        }
         const models = new ArrayBuffer(MODELS * MODEL_BYTES), f = new Float32Array(models);
         const meshes = new Int32Array(DRAWS * MESH_BYTES / 4), pool = this.pool;
         // The meshes that an upload writes: those that the pools do not hold.
         const room = (tiers: Mesh[]) => {
             const fresh = tiers.filter(mesh => !pool.at.has(mesh));
-            const count = fresh.reduce((sum, mesh) => sum + mesh.vertices.length / VERTEX_BYTES, 0), indices = fresh.reduce((sum, mesh) => sum + mesh.index.length, 0);
-            return (pool.vertex + count) * VERTEX_BYTES <= VERTEX_POOL && (pool.index + indices) * 4 <= INDEX_POOL;
+            const count = fresh.reduce((sum, mesh) => sum + mesh.vertices.length / VERTEX_BYTES, 0), indices = fresh.reduce((sum, mesh) => sum + indexSpace(mesh), 0);
+            return (pool.vertex + count) * VERTEX_BYTES <= VERTEX_POOL && (pool.index + indices) * 2 <= INDEX_POOL;
         };
         // A mesh that models share, such as a tree as a tree and as a shrub, lies once in the pools.
         const put = (mesh: Mesh): [number, number, number] => {
             const known = pool.at.get(mesh);
             if (known) return known;
             r.gpu.device.queue.writeBuffer(r.vertices, pool.vertex * VERTEX_BYTES, mesh.vertices);
-            r.gpu.device.queue.writeBuffer(r.indices, pool.index * 4, mesh.index);
+            const space = indexSpace(mesh);
+            const index = space === mesh.index.length ? mesh.index : new Uint16Array(space);
+            if (index !== mesh.index) index.set(mesh.index);
+            r.gpu.device.queue.writeBuffer(r.indices, pool.index * 2, index);
             const at: [number, number, number] = [pool.index, mesh.index.length, pool.vertex];
             pool.vertex += mesh.vertices.length / VERTEX_BYTES;
-            pool.index += mesh.index.length;
+            pool.index += space;
             pool.at.set(mesh, at);
             return at;
         };
         this.quad = put(QUAD);
         const dropped: number[] = [];
-        this.placed = this.specs.map((spec, m) => {
+        this.placed = [];
+        for (const m of this.slots.values()) {
+            const spec = this.specs[m];
             const { tiers, shape } = spec;
-            if (!tiers.length || !shape) return [];
-            if (!room(tiers.map(({ mesh }) => mesh))) return void dropped.push(m), [];
+            if (!shape) continue;
+            if (!room(tiers.map(({ mesh }) => mesh))) {
+                dropped.push(m);
+                continue;
+            }
             const placed = tiers.map(({ mesh, until }, t) => {
                 const at = put(mesh);
                 meshes.set([at[1], at[0], at[2], 0], (m * TIERS + t) * 4);
@@ -613,8 +639,8 @@ export class Instances {
                     if (this.atlas.has(m)) this.unbaked.add(m);
                 }
             }
-            return placed;
-        });
+            this.placed[m] = placed;
+        }
         if (dropped.length && !packed) {
             this.pool = emptyPool();
             return this.upload(r, true);
@@ -625,13 +651,12 @@ export class Instances {
         // Per model the model of each phase (8 bits each, winter first) for the mesh tiers and for the
         // impostor tier, and its impostor tier + 1 for a model with phases, else 0; per model and phase
         // the colour matrix of its crown, the identity by default.
-        const phases = new Uint32Array(MODELS * 4), tones = new Float32Array(MODELS * PHASES * TONE_BYTES / 4);
+        const fitted = new Map([...this.slots].filter(([, m]) => this.placed[m]));
+        const phases = phaseTable(this.catalogue, fitted, MODELS), tones = new Float32Array(MODELS * PHASES * TONE_BYTES / 4);
         for (let k = 0; k < MODELS * PHASES; k++) tones.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], 12 * k);
         this.specs.forEach((spec, m) => spec.phases?.forEach(({ model, impostor = model, tone }, phase) => {
-            phases[4 * m] |= model << (8 * phase);
-            phases[4 * m + 1] = spec.tiers.length + 1;
-            phases[4 * m + 2] |= impostor << (8 * phase);
-            if (tone) [0, 1, 2].forEach(column => tones.set(tone.slice(3 * column, 3 * column + 3), 12 * (impostor * PHASES + phase) + 4 * column));
+            const target = fitted.get(impostor) ?? m;
+            if (tone) [0, 1, 2].forEach(column => tones.set(tone.slice(3 * column, 3 * column + 3), 12 * (target * PHASES + phase) + 4 * column));
         }));
         r.gpu.device.queue.writeBuffer(r.phases, 0, phases);
         r.gpu.device.queue.writeBuffer(r.tones, 0, tones);
@@ -640,7 +665,7 @@ export class Instances {
         const coarse = meshes.slice(), proxies = meshes.slice();
         let hullless = false;
         this.specs.forEach((spec, m) => {
-            const coarsest = this.placed[m].at(-1);
+            const coarsest = this.placed[m]?.at(-1);
             if (!coarsest) return;
             if (spec.impostor) coarse.set([coarsest[1], coarsest[0], coarsest[2], 0], (m * TIERS + spec.tiers.length) * 4);
             const hull = spec.shape?.proxy, fitted = hull && room([hull]);

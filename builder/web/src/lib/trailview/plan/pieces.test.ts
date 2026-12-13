@@ -67,7 +67,7 @@ describe('splitTails', () => {
         const corners = new Uint32Array(grid.flatMap(([x, y]) => [16 * x, 16 * y]));
         // A box 600 units east and 300 south of the corner, heading east: 5 m deep, 3 m to each side. Grown by √2 grid
         // steps it reaches about 509 to 825 east and 129 to 471 south.
-        const box = new Float64Array([600, 2 ** 29 + 300, 1, 0, 5, 3, 5, 0, 0, 5, 0, 0]);
+        const box = new Float64Array([600, 2 ** 29 + 300, 1, 0, 5, 3, 5, 0, 0, 5, 0, 0, 0, 0, 600, 2 ** 29 + 300]);
         const inside = [at(300, 300), at(600, 300), at(600, 600)], across = [at(300, 0), at(900, 0), at(600, 600)];
         const far = [at(0, 0), at(300, 0), at(0, 300)], west = [at(0, 300), at(300, 600), at(0, 600)], beside = [at(900, 0), at(1200, 0), at(1200, 300)];
         // The second run's indices add its base, 1; its last two triangles are its mouth's.
@@ -78,15 +78,15 @@ describe('splitTails', () => {
             steps: new Uint32Array([[at(600, 0), at(600, 600)], [at(0, 0), at(300, 0)], [at(300, 300), at(600, 300)]].flatMap(([p, q]) => [p, q, q, p])),
             endFaces: 1, sunk: new Uint32Array(0), culverts: new Uint32Array(0),
         };
-        // A box 3 km east: the cell does not meet it, and its tail tests only the first.
+        // A box 3 km east: the cell does not meet it.
         const away = box.map((v, i) => (i === 0 ? v + 80_000 : v));
         const tails = splitTails(mesh, [0, 2], [0, 2 ** 29], [box, away]);
-        expect(tails).toEqual({ own: [2, 0], mouth: [0, 1], slots: [1, 1], boxes: [box] });
+        expect(tails).toEqual({ own: [2, 0], mouth: [0, 1], slots: [1, 1] });
         const tris = Array.from({ length: 6 }, (_, t) => Array.from(mesh.triangles.subarray(3 * t, 3 * t + 3)).map(k => k + (t < 3 ? 0 : 1)));
         expect(tris).toEqual([far, inside, across, west, inside, beside]);
         expect(Array.from(mesh.steps.filter((_, i) => i % 4 === 0))).toEqual([at(0, 0), at(600, 0), at(300, 300)]);
         // No box: nothing moves.
-        expect(splitTails(mesh, [0, 2], [0, 2 ** 29], [])).toEqual({ own: [0, 0], mouth: [0, 0], slots: [0, 0], boxes: [] });
+        expect(splitTails(mesh, [0, 2], [0, 2 ** 29], [])).toEqual({ own: [0, 0], mouth: [0, 0], slots: [0, 0] });
     });
 });
 
@@ -147,7 +147,7 @@ describe('Pieces', () => {
                 return (reads - before) / 36;
             };
         };
-        const boxed = two(new Float64Array([0, 0, 1, 0, 5, 3, 5, 0, 0, 5, 0, 0]));
+        const boxed = two(new Float64Array([0, 0, 1, 0, 5, 3, 5, 0, 0, 5, 0, 0, 0, 0, 0, 0]));
         expect([boxed(), boxed(), boxed(), boxed(true), boxed(), boxed()]).toEqual([2, 1, 0, 0, 1, 0]);
         const bare = two(null);
         expect([bare(), bare()]).toEqual([2, 0]);

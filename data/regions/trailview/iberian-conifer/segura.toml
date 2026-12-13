@@ -1,0 +1,6 @@
+name = "TrailView iberian-conifer: Sierra de Segura"
+kind = "box"
+# west, south, east, north
+box = [-2.92, 37.96, -2.44, 38.33]
+countries = ["ES"]
+time_zone = "Europe/Madrid"

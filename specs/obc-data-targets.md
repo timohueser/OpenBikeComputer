@@ -3,7 +3,7 @@
 The targets that serve data, the releases that they serve, and the update, the rollback and the
 collection that change them.
 
-- Version: release manifest format 2. A follower reads its format and the one before, see
+- Version: release manifest format 3. A follower reads its format and the one before, see
   [Release manifest](#release-manifest).
 - Writers: `host/obc-data` (targets, releases, locks).
 - Readers: `host/obc-data`, the device, the web and iOS planners, the planner services.
@@ -31,8 +31,9 @@ One table per target. The name of the table is the name of the target, in lowerc
 | `dir` | string | `dir` only, optional: an absolute path, or a path that starts with `~/` for the home directory. Without it, the folder with the name of the target beside the store |
 | `device` | boolean | `dir` only, optional, `true` without it. `false`: the target needs no device part, so a release may hold the planner catalogue alone. An `r2` target always needs both |
 
-The file has `prod`, the public bucket, and `local` and `local-2`, folders on each machine: the
-two slots of the [tune](../tune/README.md#the-tune-machine), with `device = false`. The directories of
+The file has `prod`, the public bucket, and three folders on each machine, each with
+`device = false`: `local`, this computer, and `tune-1` and `tune-2`, the two slots of the
+[tune](../tune/README.md#the-tune-machine). The directories of
 `dir` targets and the store must be disjoint after resolving links.
 
 `obc data` reads an R2 target through the S3 API when it has the credentials, because the public
@@ -42,7 +43,7 @@ URL, with each part of a key percent-encoded, so a `#` in a key under `sources/`
 `obc data` writes an R2 target with the credentials of `OBC_R2_*` (see [Credentials](obc-data-cli.md#credentials)):
 a small document through the S3 API, signed with AWS Signature Version 4, and the files of a
 release with rclone. `OBC_R2_BUCKET` must be the `bucket` of the target. A command that writes an
-R2 target without these variables refuses (`blocked`); so do an update and a rollback without
+R2 target without these variables refuses (`blocked`); so do a publish and a rollback without
 rclone, which lists and checks the files of a release. A tagged read and a review need the
 credentials too: the review id holds the tag of `release.json`, the ETag of the S3 API, and the
 public origin can give another form of it.
@@ -70,9 +71,10 @@ from the store of the machine.
 ## Release manifest
 
 `releases/<id>.json` is compact JSON with the keys of each object in byte order. The id is the
-SHA-256 of these bytes. The manifest has format 2. A change that a follower of the format before
+SHA-256 of these bytes. The manifest has format 3. A change that a follower of the format before
 cannot read raises the format. A follower reads its own format and the one before. It says its format at `/planner-api/version`, and the review
-of an update of prod names a follower that cannot read the release.
+of a publish to prod names a follower that cannot read the release. The settings of a manifest of
+format 2 have `refresh`, a policy of each source that nothing reads now: a reader ignores it.
 
 A list is an object of its own at `objects/<sha256>` of the target: compact JSON with the keys of
 each object in byte order. The manifest names each list as `{size, sha256}`, so the id proves each
@@ -96,7 +98,7 @@ An output has `layer`, `step`, `format`, `revision`, `key`, `options` and `diges
 | `list` | The list `{"files", "inputs"}` of the output, with `files` and `inputs` as in the receipt |
 | `snapshots` | `{source: {"version", "params"}}`: the version and the sorted `[name, value]` pairs of each snapshot that the step read |
 | `client` | The client outputs that the step selects (see [Layers](obc-data-layers.md#layers)) |
-| `cost` | The `wall_ms`, `peak_rss_bytes` (`null` when the system does not report it) and `bytes_out` of the build that made the receipt |
+| `cost` | The `wall_ms`, `peak_rss_bytes` and `bytes_out` of the [receipt](obc-data-layers.md#receipt) of the build |
 
 A manifest of format 1 holds its lists inline: an output has `files` and `inputs` instead of
 `list`, a fetch has `files`, and `named` is the list itself. A reader ignores other fields of a
@@ -169,35 +171,32 @@ The `prod` bucket also holds keys of older publishers, such as `cell-catalog/obj
 
 ## Lock
 
-`lock.json` names the run that changes a target: `{"state": "free"}`, or the holder.
+`lock.json` names the run that changes a target: `{"state": "free"}`, or the holder. Only the bake
+PC bakes and publishes for production, so the lock only keeps two runs of one machine apart.
 
 ```json
 {
   "state": "held",
   "machine": "<machine>",
-  "run": "<run id>",
-  "review": "<review id>",
-  "phase": "build",
-  "heartbeat": "2026-10-12T08:00:00Z",
-  "progress": [{"layer": "device/map", "done": 12, "total": 40}]
+  "run": "<run id>"
 }
 ```
 
-An update and a rollback hold the lock from their start to their end. `--dry-run` does not take
-it.
+An update and a rollback hold the lock from their start to their end. The review of `--dry-run`
+does not take it.
 
 - A run takes the lock with a conditional write: when `lock.json` is absent, or free with the tag
   that the run read. When another run holds it, the run refuses (`blocked`) and names the holder.
-- The run writes its heartbeat each minute (`BEAT` in `lock.rs`), and with its phase at the start
-  of each phase, on the condition of the tag of its last write. `review` is `null` until the run
-  has its review. The run makes its review after it takes the lock, so `--expect` compares the
-  id of the target that the lock keeps.
+- The run reads `lock.json` at the start of each phase, immediately before the switch, and before
+  each batch of the collection. When it no longer names this run, as after another run took the
+  lock or `unlock` freed it, the run stops and changes nothing more. A read that fails while the
+  run waits for its follower waits on. After the switch, a lost lock stops only the collection. The
+  run makes its review after it takes the lock, so `--expect` compares the id of the target that
+  the lock keeps.
 - The server can apply a write whose answer does not come, so a later write on the old tag fails.
   After a write that fails or gets no answer, the run reads `lock.json`: when it is what the run
   wrote, the write is done; when it names this run on this machine, the run writes again on its
-  tag. Else another run took the lock: the run stops and changes nothing more. The write at the
-  start of the phase `switch` checks this immediately before the switch. After the switch, a lost
-  lock stops only the collection.
+  tag. Else another run took the lock.
 - At its end, the run frees the lock with a conditional write of `{"state": "free"}`: also when
   it fails or panics. When another run took the lock meanwhile, the run reports that. SIGINT and
   SIGTERM stop the run before its next fetch, step or phase, and end the steps that run, so it
@@ -207,45 +206,43 @@ it.
   the lock. On its machine, on Linux, the next run of the same store takes the lock over at once,
   with a conditional write, and writes that to its log: the store shows that the process of the
   run ended (see [Runs](obc-data-layers.md#runs)), and no process of its session runs, such as a program of a step.
-  On another machine, `obc data unlock TARGET --from MACHINE` frees the lock of a run of MACHINE
-  whose heartbeat is 10 minutes old or older (`STALE` in `lock.rs`). It asks first. When that run continues, its next write fails,
-  and it does not switch.
-- The heartbeat is the time of the clock of the holder. A `dir` target is on a local file system,
-  so the holder and `unlock` read the clock of one machine. On an R2 target, `unlock` measures the
-  age of the heartbeat with the clock of the server: its `Date` against the `Last-Modified` of
-  `lock.json`.
-- `progress` gives the steps done of the total of each layer that the run bakes, at the last
-  heartbeat. `status.json` of the run has the detail, see [Runs](obc-data-layers.md#runs). In the phase
-  `router-ready`, `waiting` gives the last answer of the follower of the target.
+  Elsewhere, `obc data unlock TARGET` frees the lock. For a run of this machine, it refuses while
+  the run runs and when the store lacks the run: it frees only a run that the store shows ended. It
+  asks first.
 
 ## Update
 
-`obc data update TARGET` makes a target serve its settings as the steps make them now. An R2
-target serves riders: its update starts only with `--expect ID`, the id of a review that the owner
-approved, and asks first, or needs `--yes` without a terminal. The first process checks the
-arguments of the person, before the run. One run does each phase in this order, while it holds the
+`obc data update TARGET` makes a `dir` target serve its settings as the steps make them now. It
+refuses an R2 target: an R2 target serves riders and changes only by a [publish](#publish) and a
+[rollback](#rollback). The first process checks the arguments of the person, before the run. One run does each phase in this order, while it holds the
 [lock](#lock):
 
 1. Prepare. It reads the serving release, applies the flags to its settings, and refuses a target
-   without a region. It finds the fetches of the step lists, judges which are due (see
-   [Versions](obc-data-layers.md#versions)), and lists the steps, with the fetches that the step lists need. It
+   without a region. It takes the versions that `--source` and `--only` name, and the others as
+   [Versions](obc-data-layers.md#versions) says, and lists the steps, with the fetches that the step lists need. It
    judges each layer against the serving release, as [State of a layer](obc-data-layers.md#state-of-a-layer) says:
    one group per stale layer bakes. Each other step keeps its output of the serving release by
    reference: a step that reads it reads the files of the release, never another layer of the same
    key in the store. `--only LAYER,…` bakes the steps of the named layers again, also when they are
    not stale, with the stale steps that they read at any depth and the steps that the release
    lacks. A step that reads one of them bakes when its key changes. A stale step that the named
-   layers do not need keeps its output.
+   layers do not need keeps its output. `--keep LAYER,…` keeps the named layers as the serving
+   release has them, as [State of a layer](obc-data-layers.md#state-of-a-layer) says: a step of
+   them bakes only when its own format changed, a step that it reads in its own layer or in an
+   operator layer bakes, or the release lacks it. The update refuses `--keep` with `--only`, with
+   a layer that no step makes, for a target that serves nothing or whose region or region
+   definition the update changes, and when a step that bakes reads a file of a kept step that the
+   store lacks and no client reads.
 2. Review, as [Review](#review) says. A refused review changes nothing.
 3. Build. It fetches and bakes the groups.
 4. Verify. The new release has the output of each step, the pointer and the named files of each
    product. When it serves as the serving release, with the same settings, outputs apart from build costs,
-   pointers, named files and source files, the update changes nothing but a pointer that drifts. A source
+   pointers, named files and source files, and a manifest of this format, the update changes nothing
+   but a pointer that drifts. A source
    file that the serving release read with the same name, size and SHA-256 keeps its entry, so
    where and when a machine retrieved it changes no list. Else each product checks it, and a
    failed check changes nothing.
-5. Upload and switch, as [Publish and switch](#publish-and-switch) says. On an R2 target, the
-   phase `router-ready` comes between them, as [Router ready](#router-ready) says.
+5. Upload and switch, as [Publish and switch](#publish-and-switch) says.
 6. Collect, as [Collection](#collection) says, when it switched to another release.
 
 An update that stops keeps what it baked in the store, and the next update reuses it.
@@ -254,7 +251,7 @@ An update that stops keeps what it baked in the store, and the next update reuse
 
 The follower of an R2 target, [serve](obc-data-serve.md#serve) on the machine that serves its API, must run the
 planner release of a release before a client gets the release. So between the upload and the
-switch to a new release, an update of an R2 target does this; a `dir` target skips it.
+switch to a new release, a publish to an R2 target does this; a `dir` target skips it.
 
 1. `planner/next.json` gets `{"id": "<release>", "since": "<time>"}`, with a conditional write
    on what the run read there.
@@ -262,8 +259,8 @@ switch to a new release, an update of an R2 target does this; a `dir` target ski
    <api_origin>/planner-api/releases/<planner>/ready`, with `api_origin` and `active.id` of the
    planner pointer of the new release. Only 200 with `{"state": "ready"}` ends the wait. Any
    other answer, also 404, another 200 and no answer, is a reason to wait: the reason of the
-   answer, or its status. Each new reason goes to the log and the status of the run and to the
-   next heartbeat of the lock. The next phase clears it.
+   answer, or its status. Each new reason goes to the log and the status of the run. The next
+   phase clears it.
 3. After the switch, the run deletes `planner/next.json`.
 
 While `planner/next.json` names a release, the follower runs the services of the serving release
@@ -290,23 +287,23 @@ its bakes and the checks of the products read:
   review and again after fetching, before any bake.
 - A fetch that the serving release read, of a source whose upstream gives only its newest version
   (a capture), refuses the update (`blocked`) before the fetch, also while the update lists the
-  steps, when the store lacks it and a capture cannot give it. A capture gives the version of today, and a version of a manual source that the store started (see [Fetch](obc-data-store.md#fetch)).
-  The fix names the machine that made the serving release. A refresh that moves the source to a new
-  version is the other way.
+  steps, when the store lacks it and a capture cannot give it. A capture gives the version of today, and a version that the store started (see [Fetch](obc-data-store.md#fetch)).
+  The fix names the machine that made the serving release, and `--source` with the day of today,
+  the other way.
 - When the store and the serving release give a fetched file the same name, size and SHA-256, the
   new release keeps the entry of the serving release.
 - A file of a kept step that a step that bakes reads, or that the check of a product reads, comes
   from `objects/` of the target when the store lacks it.
 - A kept step whose file a step that bakes reads, when no client reads that file and the store
   lacks it, bakes again on this machine: the target does not hold it. Its cause is `unheld`. The
-  review lists such a layer, also one that only other layers read.
+  review lists such a layer, also one that only other layers read. When `--keep` names its layer,
+  the update refuses instead.
 
 ## Review
 
-The review of an update says what it does before it changes a target. `--dry-run` writes the
-review and creates no run. `--plan` makes the review in a detached run, as [Runs](obc-data-layers.md#runs) says: the
-run logs each fetch with its progress and each product that it plans, writes the review to
-`runs/<id>/review.json`, and bakes nothing. It takes no lock: it writes nothing to the target.
+The review of an update says what it does before it changes a target. `--dry-run` makes the
+review in a detached run, as [Runs](obc-data-layers.md#runs) says: the run logs each fetch with its progress and each
+product that it plans, writes the review to `runs/<id>/review.json`, and bakes nothing. It takes no lock: it writes nothing to the target.
 `runs RUN` gives that review. To list the steps, an update fetches what the step lists need, which can be bulk data. It fetches into
 the store only, and it never writes to the target.
 
@@ -320,6 +317,9 @@ the store only, and it never writes to the target.
   forces a bake. A planned step can end unchanged (see [Runs](obc-data-layers.md#runs)), so the text gives the bakes and the leaves as upper bounds ("at
   most").
 - `sources`: each fetch that a baked step reads at another version than the serving release.
+- `keep`: each layer of `--keep` that a bake would change, with the first cause that the keep
+  drops: `stays as baked; does not take geofabrik-extracts 2026-12-01` for a newer source version,
+  else the text of the cause, such as `stays as baked (revision 1 → 2: improved output)`.
 - `kept` counts outputs kept by reference. `fetches` lists upstream fetches, and `downloads`
   gives the file count and bytes to download from the target. `bakes` lists steps to build,
   and `reused` lists steps whose earlier build is in the store, with its build time in `built`.
@@ -327,6 +327,11 @@ the store only, and it never writes to the target.
 - `cost`: the estimate of each bake, as [Plan](obc-data-layers.md#plan) says. `upload_bytes` is the size of the
   files of the bakes and of the reused steps that a client reads. `unknown` lists each bake
   without an estimate, with a guess or without a peak, and each fetch whose size is not known.
+  With a guess, the review calls the peak "about" its size. Of a fetch, `store_bytes` leaves out
+  the files that the store links instead of copying: a prepared file (`url` under `prepared/`) and
+  a file that the archive gave (`archive`, without a `#` in the `url`: the file of a capture is its
+  program's output), as the record that sizes the fetch says; a version that the archive does not
+  hold downloads in full.
 - `machine`: the memory of the machine and the free bytes of the disk of the store after the
   listing. A bake whose estimated peak, also a guess, is more than the memory, or fetches,
   downloads and bakes that leave less than 4 GiB free on the disk, refuse the update. A planner
@@ -336,12 +341,6 @@ the store only, and it never writes to the target.
 - `args`: the arguments after `obc data` that start the update of this review.
 - `notes`: what a layer bakes without, such as a national terrain model without a version, with
   the command that gives it. A note does not stop the update.
-- `services`: for an R2 target at the root of its bucket whose steps include a `planner/` layer,
-  why its follower or its tile Worker cannot serve the release, each with its fix, as
-  [Deploy](obc-data-serve.md#deploy) says: the follower or Worker fails to answer `version`, the follower
-  reports another manifest or layer format, or the Worker lacks the release grid format. A
-  Worker that answers without support for that grid format blocks the update before the build.
-  The update waits for the follower at `router-ready`.
 
 The id is the first 12 hex digits of the SHA-256 of the canonical JSON, as for the release id, of
 an object: the name of the target, the tag of `release.json` (`null` while the target serves
@@ -351,8 +350,50 @@ the same id when their stores resolve the same versions and files. `--expect ID`
 only when its review, computed after the listing, has this id.
 
 A format change is a layer that bakes, and whose outputs in the serving release have another
-`format` than the layer now. An update with a format change starts only with
-`--accept-format-change`. A new layer is no format change.
+`format` than the layer now. The review names it, and the update bakes it: riders meet the format
+at the [publish](#publish), which asks for it. A new layer is no format change.
+
+## Publish
+
+`obc data publish TARGET` gives a target the release that `local`, this computer, serves, as it
+is: the same manifest, so the same id, and the same files. Nothing bakes. It refuses `local`
+itself, a target that serves that release already, and a release whose manifest is of an older
+format. An R2 target serves riders: the publish starts only with `--expect ID`, the id of a review
+that the owner approved, and asks first, or needs `--yes` without a terminal.
+
+The review, `--dry-run`, compares the release with what the target serves:
+
+- `area` and `countries`: the name of the region of each, and the countries that the regions
+  name which riders gain and lose.
+- `layers`: each layer whose outputs differ, `new`, `changed` or `gone`, with a change of its
+  format.
+- `sources`: each source whose versions differ, such as the road data day.
+- `upload`: the keys of the release that the target lacks, the manifest among them, and their
+  size.
+- `refusals`: what the target needs and the release lacks: the pointer of each product that it
+  needs (both, unless a `dir` target has `device = false`), and the required parts of those
+  products. A refusal blocks the publish.
+- `services`: for an R2 target at the root of its bucket whose release has a `planner/` layer,
+  why its follower or its tile Worker cannot serve the release, each with its fix, as
+  [Deploy](obc-data-serve.md#deploy) says: the follower or Worker fails to answer `version`, the
+  follower reports another manifest or layer format, or the Worker lacks the release grid format.
+  A follower that answers another manifest format, and a Worker that answers without support for
+  that grid format, block the publish before the upload: deploy the services or the Worker first.
+  Else the publish waits for the follower at `router-ready`.
+- `after`: the release that becomes the rollback, and the rollback of now, which the collection
+  drops, with the keys that neither the release nor the serving release name.
+- `args`: the arguments after `obc data` that start the publish of this review.
+
+The id is the first 12 hex digits of the SHA-256 of the canonical JSON of the name of the target,
+the tag of its `release.json` (`null` while it serves nothing) and the id of the release. A
+publish with a format change starts only with `--accept-format-change`.
+
+One run does each phase in this order, while it holds the [lock](#lock) of the target: it makes the
+review again and refuses another id; each product checks the release (Verify); it uploads what the
+target lacks, from the store, which takes a file that it lacks from `local`; on an R2 target it
+waits as [Router ready](#router-ready) says; it switches as [Publish and
+switch](#publish-and-switch) says, and collects as [Collection](#collection) says. It holds no lock
+of `local`, so this computer can bake while a publish runs.
 
 ## Rollback
 
@@ -383,8 +424,8 @@ another release, it collects the target. The grace of a collection is 10 minutes
   after that time deletes it. Until then it stays, and its files too.
 - It runs while the update holds the [lock](#lock): no other run writes the target. It deletes in
   batches of up to 1,000 keys (`BATCH` in `collection.rs`), the most that one S3 `DeleteObjects`
-  request takes. On an R2 target, one such request deletes a batch. Before each batch, a heartbeat
-  checks that the run still holds the lock. A collection writes no removal log: its output gives
+  request takes. On an R2 target, one such request deletes a batch. Before each batch, a read of
+  the lock checks that the run still holds it. A collection writes no removal log: its output gives
   what it deleted.
 - On an R2 target, it lists the keys under `objects/` and `releases/` only, and the
   grace counts by the clock of the server: the `Date` of its answers, as `since` does.

@@ -1,0 +1,6 @@
+name = "TrailView illyria: Skradin"
+kind = "box"
+# west, south, east, north
+box = [15.70, 43.70, 16.15, 44.05]
+countries = ["HR"]
+time_zone = "Europe/Zagreb"

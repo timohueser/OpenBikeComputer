@@ -1,13 +1,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync,rmSync,mkdirSync,writeFileSync,copyFileSync,readFileSync} from 'node:fs';
-import {createHash} from 'node:crypto';
+import {mkdtempSync,rmSync,mkdirSync,writeFileSync,copyFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {answerQuery} from '../query.mjs';
-import {GRID,openRegion} from '../installation.mjs';
+import {openRegion} from '../installation.mjs';
 import {openCells} from '../cells.mjs';
 import {search} from '../web/engine.mjs';
 import {reverseAddress} from '../web/reverse.mjs';
@@ -149,7 +148,7 @@ build(dump,dump.name,root,sys.argv[2],'test',[7,47,9,49],['de'],ZoneInfo('Europe
 
 test('independent POI and address inputs preserve search, locality ownership and disjoint numeric identities',()=>{
   const directory=mkdtempSync(join(tmpdir(),'obc-search-components-'));
-  let installed,grid;
+  let installed;
   try {
     execFileSync('python3',['-c',`import io,json,sys
 sys.path.insert(0,sys.argv[1])
@@ -186,25 +185,11 @@ for component,output in outputs.items():
     assert.equal(search(installed.db,{q:'Hotel View',view:[7,47,9,49]}).results[0].description,'Tents welcome.');
     const reverse=reverseAddress(installed.db,[8,48]);
     assert.equal(reverse,'Main Street 12, Testville');
-    const cells=[{id:'9-267-177',bounds:[7,47,9,49],files:['tiles/pois/9-267-177.sqlite','tiles/addresses/9-267-177.sqlite']}];
-    for(const component of ['pois','addresses']) {
-      mkdirSync(join(directory,'tiles',component),{recursive:true});
-      copyFileSync(join(directory,component,'test.sqlite'),join(directory,'tiles',component,'9-267-177.sqlite'));
-    }
-    writeFileSync(join(directory,'test.grid.json'),JSON.stringify({format:GRID,cells}));
-    grid=openRegion(directory,'test');
-    assert.equal(grid.grid,createHash('sha256').update(readFileSync(join(directory,'test.grid.json'))).digest('hex'));
-    assert.equal(grid.db.rows({sql:'SELECT p.* FROM {c}.places p'}).length,4);
-    writeFileSync(join(directory,'test.grid.json'),JSON.stringify({format:GRID,cells:[{...cells[0],files:cells[0].files.slice(0,1)}]}));
-    assert.throws(()=>openRegion(directory,'test'),/Invalid search grid files/);
-    writeFileSync(join(directory,'test.grid.json'),JSON.stringify({format:GRID,cells:[{...cells[0],files:['../pois/test.sqlite',cells[0].files[1]]}]}));
-    assert.throws(()=>openRegion(directory,'test'),/Invalid search grid files/);
-    writeFileSync(join(directory,'test.grid.json'),JSON.stringify({format:GRID,cells}));
-    const copy=new DatabaseSync(join(directory,'tiles/addresses/9-267-177.sqlite'));
+    const copy=new DatabaseSync(join(directory,'addresses/test.sqlite'));
     copy.prepare("UPDATE metadata SET value=? WHERE key='osm_sha256'").run(JSON.stringify('b'.repeat(64)));
     copy.close();
     assert.throws(()=>openRegion(directory,'test'),/one OSM source/);
-  } finally {installed?.db.close();grid?.db.close();rmSync(directory,{recursive:true,force:true})}
+  } finally {installed?.db.close();rmSync(directory,{recursive:true,force:true})}
 });
 
 test('street representatives, aliases and extents do not depend on source record order',()=>{

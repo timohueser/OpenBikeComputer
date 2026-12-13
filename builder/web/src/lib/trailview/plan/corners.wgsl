@@ -50,7 +50,6 @@ const MAT_WATER: u32 = 50u;
 const S_SHOULDER: u32 = 3u;
 const S_WATER: u32 = 9u;
 const S_ZONE: u32 = 11u;
-const S_SIDEWALK: u32 = 14u;
 // As MAT.SIDEWALK of roads/section.ts.
 const MAT_SIDEWALK: u32 = 3u;
 // The code of a ground-looking shoulder of storey 0, until its way gives its look.
@@ -64,6 +63,9 @@ const LOOK_WALL_SIDE: u32 = 268435456u;
 const LOOK_BRIDGE_SIDE: u32 = 536870912u;
 const SIDE_SHIFT: u32 = 28u;
 const DECK_SHIFT: u32 = 29u;
+// CF_NO_LEFT_LINE and CF_NO_RIGHT_LINE of roads/looks.wgsl at FLAGS_SHIFT of piece.wgsl.
+const OPEN_LEFT: u32 = 8u << 11u;
+const OPEN_RIGHT: u32 = 16u << 11u;
 const S_CORNER_FILL: u32 = 5u;
 const S_PLATFORM: u32 = 8u;
 // A face without a frame has no edge in its look: this far across a way this wide on each side, as a junction's faces in section.ts.
@@ -92,9 +94,9 @@ fn height_of(q: vec2i, label: u32, storey: bool) -> f32 {
         return units_height(u, 18u);
     }
     // Under a label, the stamp's ground of the level-18 page: the bicubic of the stored pages after the water and
-    // the structures, which bound the height as in model_height of stamp.wgsl. Without the relief of steep rock
-    // (relief.wgsl), which this shader has no room for (tools/check_height_shaders.mjs).
-    let base = stored_base(u, 18u);
+    // the structures, which bound the height as in model_height of stamp.wgsl. Without the smoothing and the erosion
+    // of steep rock (relief.wgsl), which this shader has no room for (tools/check_height_shaders.mjs).
+    let base = stored_base(u, 18u, 0.0);
     if (!known(base)) {
         return NONE;
     }
@@ -222,15 +224,46 @@ fn may_pave(label: u32) -> bool {
     return m_paved(params.block, label) || surface_code == S_SHOULDER || surface_code == S_CORNER_FILL || surface_code == S_PLATFORM || surface_code == S_WATER || surface_code == S_SIDEWALK;
 }
 
-// The look and place words of a sidewalk corner of `label` on host line `line`: paving, the slab's width there as its
+// Two through ways can both start or end at the node. Interpolating their opposite
+// signs across a triangle draws a spurious centre line. Keep the larger dash origin
+// and continue its coordinate system over the other arm.
+fn marked_junction(jr: u32, arms: u32, lines: u32, arm: ArmFrame) -> vec3f {
+    let a = m_arm(jr, firstTrailingBit(arms));
+    let b = m_arm(jr, firstLeadingBit(arms));
+    let la = mw(a) & 65535u;
+    let lb = mw(b) & 65535u;
+    let sa = mw(a + 1u);
+    let sb = mw(b + 1u);
+    if (la == lb || ((sa & 65535u) < (sa >> 16u)) != ((sb & 65535u) < (sb >> 16u))) {
+        return arm.place;
+    }
+    let base = params.block + mw(params.block + 7u) + 3u;
+    let pa = base + M_SAMPLE * mw(lines + M_LINE * la + 2u);
+    let pb = base + M_SAMPLE * mw(lines + M_LINE * lb + 2u);
+    let x = mf(pa + M_SAMPLE * (sa & 65535u));
+    let y = mf(pb + M_SAMPLE * (sb & 65535u));
+    if (arm.line != select(la, lb, x >= y)) {
+        return arm.place;
+    }
+    let next = select(pb + M_SAMPLE * (sb >> 16u), pa + M_SAMPLE * (sa >> 16u), x >= y);
+    let d = abs(arm.place.y - min(x, y));
+    let along = max(x, y) + select(d, -d, mf(next) > max(x, y));
+    return vec3f(-arm.place.x, abs(along), arm.place.z);
+}
+
+// The look and place words of a sidewalk corner with `frame` on host line `line`: paving, the slab's width there as its
 // half, and its frame: the metres from its kerb (the paved outline's edge: the carriageways that rank before the
 // sidewalks) and the host's metres along.
-fn sidewalk_look(q: vec2i, label: u32, line: u32, wall: u32, mpu: f32) -> vec2u {
+fn sidewalk_look(q: vec2i, frame: vec3f, line: u32, wall: u32, mpu: f32) -> vec2u {
     let block = params.block;
     let row = h_walk_row(block, line);
     let w = select(0.0, h_walk_width(block, row, vec2f(q), mpu, false), row != 0u);
-    let d = m_outline_metres(block, q, mpu);
-    return vec2u(look_word(MAT_SIDEWALK, 0u, w) | wall, place_word(max(d, 0.0), line_frame(q, label, mpu).y));
+    // The ground outline can run under a bridge. The deck's kerb follows its own road.
+    var d = abs(frame.x) - frame.z;
+    if (params.offsets == 0u) {
+        d = m_outline_metres(block, q, mpu);
+    }
+    return vec2u(look_word(MAT_SIDEWALK, 0u, w) | wall, place_word(max(d, 0.0), frame.y));
 }
 
 // The look word and the place word of a corner with a label. A paved face takes its way's look and a frame:
@@ -239,16 +272,13 @@ fn sidewalk_look(q: vec2i, label: u32, line: u32, wall: u32, mpu: f32) -> vec2u 
 // platform are one surface without edges. A water face is water. Every other face is ground.
 fn corner_look(q: vec2i, label: u32, mpu: f32) -> vec2u {
     let ground = vec2u(MAT_GROUND, 0u);
-    // A culvert's zone is ground, though its material is its way's line.
-    if (label != M_NONE && (mw(m_label(params.block, label)) & 0xffu) == S_ZONE) {
-        return ground;
-    }
-    if (!may_pave(label)) {
-        return ground;
-    }
     let lw = m_label(params.block, label);
     let w0 = mw(lw);
     let surface_code = w0 & 0xffu;
+    // A culvert's zone is ground, though its material is its way's line.
+    if (surface_code == S_ZONE) {
+        return ground;
+    }
     let shoulder = surface_code == S_SHOULDER;
     let line = mw(lw + 2u);
     let lines = params.block + mw(params.block + 6u);
@@ -258,15 +288,13 @@ fn corner_look(q: vec2i, label: u32, mpu: f32) -> vec2u {
     if (surface_code == S_WATER) {
         return vec2u(look_word(MAT_WATER, 0u, 0.0), 0u);
     }
-    if (surface_code == S_SIDEWALK && line != M_NONE) {
-        return sidewalk_look(q, label, line, wall, mpu);
-    }
+    let walk = surface_code == S_SIDEWALK && line != M_NONE;
     // A shoulder of storey 0 looks like ground; its nearest way decides whether a step beside it is a wall. A deck's
     // shoulder takes its line's look.
     if (shoulder && params.offsets == 0u) {
         return vec2u(look_word(MAT_GROUND, CODE_ROAD_SURFACE, 0.0), 0u);
     }
-    if (line != M_NONE && code == 0u && surface_code != S_RAILBED) {
+    if (!walk && line != M_NONE && code == 0u && surface_code != S_RAILBED) {
         return ground;
     }
     var look = line_look(finish);
@@ -284,18 +312,52 @@ fn corner_look(q: vec2i, label: u32, mpu: f32) -> vec2u {
     }
     let jr = m_junction(params.block, label);
     var f: vec3f;
-    if (jr == M_NONE) {
+    var open = 0u;
+    if (walk || jr == M_NONE) {
         f = line_frame(q, label, mpu);
+        if (walk) {
+            return sidewalk_look(q, f, line, wall, mpu);
+        }
     } else {
         // Each soil way keeps its tread through the junction: the nearest of all its arms.
-        f = m_junction_frame(params.block, jr, vec2f(q), m_arms_with(jr, select(M_ARM_HOST, 0u, soil)), line, mpu).place;
+        let arms = m_arms_with(jr, select(M_ARM_HOST, 0u, soil));
+        let arm = m_junction_frame(params.block, jr, vec2f(q), arms, line, mpu);
+        f = arm.place;
+        if (f.x != M_FAR && (finish & M_MARKED) != 0u && countOneBits(arms) == 2u) {
+            f = marked_junction(jr, arms, lines, arm);
+            // A three-arm deck has no ground mask to open its guest side. The arms are
+            // sorted by angle, so the guest after the forward arm is on its positive side.
+            if (params.offsets != 0u && (mw(jr + 2u) & 255u) == 3u) {
+                let guest = firstTrailingBit(~arms);
+                let prev = m_arm(jr, (guest + 2u) % 3u);
+                let next = m_arm(jr, (guest + 1u) % 3u);
+                let span = mw(prev + 1u);
+                if ((mw(prev) & 65535u) == (mw(next) & 65535u)) {
+                    open = select(OPEN_RIGHT, OPEN_LEFT, (span & 65535u) < (span >> 16u));
+                }
+            }
+        }
     }
     if (f.x == M_FAR) {
         return uniform;
     }
+    // Soil trails have no longitudinal pattern. Carry the landing flare in that channel,
+    // fading over one path width away from the deck end (records::DECK).
+    if (mat == LOOK_TRAIL && params.offsets == 0u) {
+        let along = f.y;
+        f.y = 0.0;
+        if (jr == M_NONE && (finish & M_BRIDGE_GROUND) != 0u) {
+            let row = lines + M_LINE * line;
+            let first = params.block + mw(params.block + 7u) + M_SAMPLE * mw(row + 2u);
+            let last = first + M_SAMPLE * (mw(row + 3u) - 1u);
+            let a = select(M_FAR, abs(along - mf(first + 3u)), mw(row + 12u) == 3u);
+            let b = select(M_FAR, abs(along - mf(last + 3u)), mw(row + 13u) == 3u);
+            f.y = 1.0 - smoothstep(0.0, max(2.0 * f.z, 0.01), min(a, b));
+        }
+    }
     // Inside a carriageway its pixels keep the frame within the half-width (piece.wgsl), so the look draws no
     // verge there; between the corners the frame stays linear, so its lines stay straight.
-    let inside = select(PIECE_INSIDE, 0u, soil || shoulder);
+    let inside = select(PIECE_INSIDE | open, 0u, soil || shoulder);
     // A bed counts its sleepers along, wrapped below place_word's clamp: its look paints them where the near ones stand.
     let sleepers = f.y / SLEEPER_M - 16384.0 * floor(f.y / (16384.0 * SLEEPER_M));
     return vec2u(look_word(mat, drawn, f.z) | inside | wall, place_word(f.x, select(f.y, sleepers, surface_code == S_RAILBED)));
@@ -329,7 +391,8 @@ fn corners(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) gr
     var taps = array(vec2i(0), vec2i(step, 0), vec2i(-step, 0), vec2i(0, -step), vec2i(0, step));
     let cell = vec2i(i32(M_CELL));
     var h = NONE;
-    if (makes && (tap == 0u || (!terrain_only && may_pave(label))) && (!terrain_only || label == M_NONE)) {
+    let pave = makes && !terrain_only && may_pave(label);
+    if (makes && (tap == 0u || pave) && (!terrain_only || label == M_NONE)) {
         h = height_of(clamp(q + taps[tap], vec2i(0), cell), label, params.offsets != 0u);
     }
     corner_heights[lane] = h;
@@ -345,7 +408,7 @@ fn corners(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) gr
         return;
     }
     var look = vec2u(MAT_GROUND, 0u);
-    if (makes) {
+    if (pave) {
         look = corner_look(q, label, mpu);
     }
     // A terrain vertex, or a corner of a ground face: ground, with its nearest way for the ground terms; a shoulder takes

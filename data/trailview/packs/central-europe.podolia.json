@@ -1,0 +1,32 @@
+{
+ "name": "Podolia and the Codri",
+ "extends": "base",
+ "about": "Pedunculate and sessile oak with hornbeam, small-leaved lime, ash and field maple in the woods of the Codri and the Dniester slopes; white willow and black poplar on the river banks; black locust in the shelterbelts; a few planted Scots pines; blackthorn, hawthorn and hazel at the wood edges and on the dry limestone slopes; feather grass on the steppe slopes, reed in the ponds; cattle, sheep and goats near the villages; whitewashed houses.",
+ "trees": {
+  "pedunculate-oak": { "leaf": "broadleaved", "cover": "tree", "elevation": [0, 500], "weight": 4 },
+  "sessile-oak": { "leaf": "broadleaved", "cover": "tree", "elevation": [100, 500], "weight": 3 },
+  "hornbeam": { "leaf": "broadleaved", "cover": "tree", "elevation": [0, 500], "weight": 3 },
+  "small-leaved-lime": { "model": "sycamore-maple", "latin": "Tilia cordata", "leaf": "broadleaved", "cover": "tree", "elevation": [0, 500], "weight": 2 },
+  "common-ash": { "leaf": "broadleaved", "cover": "tree", "elevation": [0, 500], "weight": 2 },
+  "field-maple": { "leaf": "broadleaved", "cover": "tree", "elevation": [0, 500], "weight": 1 },
+  "black-locust": { "model": "sycamore-maple", "latin": "Robinia pseudoacacia", "leaf": "broadleaved", "cover": "tree", "elevation": [0, 400], "weight": 2 },
+  "white-willow": { "leaf": "broadleaved", "cover": "tree", "elevation": [0, 250], "weight": 2 },
+  "black-poplar": { "leaf": "broadleaved", "cover": "tree", "elevation": [0, 250], "weight": 1 },
+  "scots-pine": { "leaf": "needleleaved", "cover": "tree", "elevation": [0, 400], "weight": 1 },
+  "blackthorn": { "leaf": "broadleaved", "cover": "shrub", "elevation": [0, 500], "weight": 3 },
+  "hawthorn": { "leaf": "broadleaved", "cover": "shrub", "elevation": [0, 500], "weight": 2 },
+  "hazel": { "leaf": "broadleaved", "cover": "shrub", "elevation": [0, 500], "weight": 1 },
+  "grey-willow": { "leaf": "broadleaved", "cover": "shrub", "elevation": [0, 250], "weight": 1 }
+ },
+ "ground": {
+  "feather-grass": { "model": "esparto", "latin": "Stipa capillata", "on": ["grass", "bare"], "height": [0.4, 0.8], "share": 0.1 },
+  "common-reed": { "on": ["wetland"], "height": [1.5, 2.5], "share": 0.5, "clumped": true }
+ },
+ "herds": {
+  "cattle": { "model": "simmental-cattle", "groups": 2, "size": [3, 12], "on": ["pasture", "grassland", "arable"] },
+  "sheep": { "groups": 1, "size": [10, 40], "on": ["pasture", "grassland", "arable", "rough-grass", "wet-grassland"] },
+  "goat": { "groups": 1, "size": [1, 6], "on": ["pasture", "grassland", "rough-grass"] }
+ },
+ "rows": { "orchard": "hawthorn" },
+ "style": "whitewashed-house"
+}

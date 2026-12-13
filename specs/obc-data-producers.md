@@ -67,7 +67,8 @@ same format.
 - In a zoom 12 tile with some canopy, each cell with a known height takes its leaf type from
   `hrl-dominant-leaf-type` of 2024 at 4 × 4 samples per cell, from its tiles on CDSE S3.
   A tile without canopy has unknown leaf type throughout.
-- The run moves the blocks into the home in batches of 64. For each canopy model, the manifest records the
+- The run moves the blocks into the home in batches of 64. The review counts into the store the
+  files of the programs that run at once and of a batch that waits for its move. For each canopy model, the manifest records the
   version date and a [digest](obc-data-layers.md#keys) of the pixel SHA-256s of the blocks made
   with that model. The `hrl-dominant-leaf-type` digest covers all blocks made, including those
   without canopy.
@@ -99,9 +100,8 @@ same format.
   writes the files that the version lacks: with `--orography DIR` also the orography, from the
   orography file that the first program downloads into `DIR` of the run. It reads the chunks of
   the block with the `credential` of `era5-land`, final data only, as the
-  [climate archive](planner-climate-tiles.md#source) says, at most 2 at once, so the 8 programs
-  open at most 16 connections to the stores. It tries a request again after a 429 or 5xx answer
-  or a network error, for about 35 minutes with longer waits. Then it writes
+  [climate archive](planner-climate-tiles.md#source) says, one at a time. It tries a request
+  again after a 5xx answer or a network error, for about 35 minutes with longer waits. Then it writes
   `<x>-<y>.orography.sha256` and `<x>-<y>.<year>.sha256`, the SHA-256 of each file, and deletes
   its chunks; a block that fails keeps them for the next run.
 - The review counts into the store the chunks and the files of the programs that run at once, and
@@ -150,8 +150,8 @@ of `colour` in the home, in the same format.
   writes the file of the block and then `<x>-<y>.sha256`, the SHA-256 of the file. It reads the
   window over the block, one pixel wider on each side, of each band of each mosaic tile of the
   year that the STAC search of the collection lists, from CDSE S3 with the `credential` of
-  `sentinel-2-mosaics`, one window at a time. CDSE S3 allows 4 connections per user, so 4
-  programs run at once. It deletes its windows when the file is complete; a block that fails
+  `sentinel-2-mosaics`, one window at a time. CDSE S3 allows 4 connections per user: the
+  `fetch.at_once` of `sentinel-2-mosaics`. It deletes its windows when the file is complete; a block that fails
   keeps them for the next run.
 - In each quarter, the program puts the bands B02, B03, B04, B08 and `observations` on the
   512 × 512 texels of each zoom 12 tile in EPSG:3857: bilinear where the texel is under 10 m, the
@@ -200,7 +200,7 @@ in the same format.
   block: the onset and the melt-out planes, 131,072 bytes. The rules of the archive read only the
   source pixels near a tile, so a block has the same bytes in each version that makes it.
 - For each block, `python -m tools.planner_snow prepare --block <x>-<y> --seasons <season>,…
-  --modis <list> --canopy <file>,… --slots <dir>` writes the files of the seasons that the version
+  --modis <list> --canopy <file>,…` writes the files of the seasons that the version
   lacks, one season at a time. Of each season, the program reads:
   - The MODIS files of the archive dataset `modis-snow` in place, from the root that holds its
     manifest: `<list>` names each file of a MODIS tile that the block meets with two MODIS pixels
@@ -218,8 +218,8 @@ in the same format.
     the season that the catalogue lists for the block, in the order of their names, a window of
     each zoom 10 tile at a time. A block fails when its catalogue lists products for one season
     and none for another of the seasons that it makes, and when those seasons have other tiles. An empty listing is asked once more; a block outside
-    HR-WSI or at sea has no product. The programs share the 4 connections that CDSE allows a user
-    through lock files in `<dir>`, and GDAL retries a refused request.
+    HR-WSI or at sea has no product. A program reads one window at a time, and at most
+    the `fetch.at_once` of `hr-wsi` programs run at once: the 4 connections that CDSE allows a user.
 
   Then it writes `<x>-<y>.<season>.sha256`, the SHA-256 of each file.
 - The review counts into the store the files of the programs that run at once, and a batch of
@@ -273,7 +273,8 @@ in the shards of [Shared Wikimedia content](wikimedia-content.md#the-wiki-source
   subjects and the peaks, and `articles` reads the language links and the HTML. The compilers
   use `facts` and `commons` to select photos before `shards` writes the version. A resume keeps
   the subject list and candidate selection and skips completed imports with the same input and
-  parser revision.
+  parser revision. An import commits the bytes of its dump that it has read with each batch of its
+  records, and a resume of it with the same input and revision goes on after them.
 - The selection is the rule of the compilers: each subject of a landmark category, and each peak
   with a resolved link of a node that the map takes as a summit. Only their articles are read, and
   only the photos that the compilers choose for them come from Commons, as [Shared Wikimedia content](wikimedia-content.md#the-wiki-source)

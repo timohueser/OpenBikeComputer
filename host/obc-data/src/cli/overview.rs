@@ -7,15 +7,15 @@ use std::path::Path;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::{cells, freshness, listing, print_json, print_table, Code, Error};
+use super::{cells, listing, print_json, print_table, Code, Error};
 use crate::engine::runs::{self, Limits};
-use crate::engine::state::{Environment, LayerState, Verdict};
+use crate::engine::state::{LayerState, Verdict};
 use crate::fetch::http::Http;
 use crate::lock::{self, Holder};
 use crate::prepared::Prepared;
 use crate::product::{BlockedLayer, Inputs, Note, Product};
 use crate::regions::{geofabrik, Area, Bbox, Regions};
-use crate::release::{self, Serving, SERVING};
+use crate::release::{self, Release, Serving, SERVING};
 use crate::sources::{Registry, Source};
 use crate::store::Store;
 use crate::target::Target;
@@ -34,8 +34,6 @@ pub struct Overview {
 pub struct Machine {
     /// `OBC_DATA_MACHINE`, or else the short host name.
     pub name: String,
-    /// The header colour of its page: `data/machines.toml`, or else the charcoal of a laptop.
-    pub colour: String,
     /// `linux` or `macos`.
     pub os: String,
     pub cores: usize,
@@ -58,8 +56,10 @@ pub struct TargetState {
     pub at: String,
     /// What `release.json` of the target says; `null` while it serves nothing.
     pub release: Option<Serving>,
-    /// The machine that made the serving release, and when; `null` while it serves nothing.
-    pub made: Option<Made>,
+    /// What the serving release holds; `null` while the target serves nothing.
+    pub serving: Option<ReleaseSummary>,
+    /// What the rollback release holds; `null` while the target has none.
+    pub rollback: Option<ReleaseSummary>,
     /// Where `obc data serve` serves a dir target, and how each app opens it; `null` for an R2
     /// target.
     pub serve: Option<super::serve_cli::Listening>,
@@ -67,10 +67,6 @@ pub struct TargetState {
     pub lock: Option<Lock>,
     /// Why `lock.json` of the target cannot be read; `null` when it can.
     pub lock_error: Option<String>,
-    /// The region of the serving release.
-    pub region: Option<String>,
-    /// The parts that the serving release has on, as `--add` names them.
-    pub parts: Vec<String>,
     /// The area of the serving release, as boxes that a map draws; `null` while it serves nothing.
     pub area: Option<AreaBoxes>,
     /// Each source version that the serving release read.
@@ -94,11 +90,58 @@ pub struct TargetState {
     pub next: Option<String>,
 }
 
+/// What a release that a target keeps holds, and who made it when.
 #[derive(Serialize, JsonSchema)]
-pub struct Made {
+pub struct ReleaseSummary {
+    pub region: String,
+    /// The name of the region; its id when the registry has no such region.
+    pub area: String,
+    /// The parts that it has on, as `--add` names them.
+    pub parts: Vec<String>,
+    /// Each source version that its layers read, by source and version.
+    pub reads: Vec<SourceRead>,
     pub machine: String,
-    /// `YYYY-MM-DDTHH:MM:SSZ`.
+    /// When it was made, `YYYY-MM-DDTHH:MM:SSZ`.
     pub time: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct SourceRead {
+    pub source: String,
+    pub version: String,
+    /// The layers whose outputs read it, sorted.
+    pub layers: Vec<String>,
+}
+
+/// The name of the region of `release`; its id when the registry has no such region.
+pub(super) fn area_name(release: &Release) -> String {
+    let region = &release.settings.region;
+    let regions = release.settings.regions().ok();
+    regions.and_then(|regions| Some(regions.get(region)?.name.clone())).unwrap_or_else(|| region.clone())
+}
+
+fn summary(release: &Release) -> ReleaseSummary {
+    let mut reads: BTreeMap<(&str, &str), BTreeSet<&str>> = BTreeMap::new();
+    for output in &release.outputs {
+        for (source, read) in &output.snapshots {
+            reads.entry((source, &read.version)).or_default().insert(&output.layer);
+        }
+    }
+    ReleaseSummary {
+        region: release.settings.region.clone(),
+        area: area_name(release),
+        parts: release.settings.layers.clone(),
+        reads: reads
+            .into_iter()
+            .map(|((source, version), layers)| SourceRead {
+                source: source.into(),
+                version: version.into(),
+                layers: layers.into_iter().map(str::to_string).collect(),
+            })
+            .collect(),
+        machine: release.machine.clone(),
+        time: release.time.clone(),
+    }
 }
 
 /// An area as boxes.
@@ -154,17 +197,17 @@ pub struct SourceVersion {
 pub struct Lock {
     #[serde(flatten)]
     pub holder: Holder,
-    /// Whether the last heartbeat is as old as `unlock` needs, by the clock of this machine: the
-    /// run likely ended without freeing the lock.
-    pub stale: bool,
-    /// Whether the run ran on this machine and its process ended: the next run takes the lock
-    /// over.
+    /// Whether the run is a run of this machine in this store that does not run: it ended without
+    /// freeing the lock, and `obc data unlock` frees it.
+    pub ended: bool,
+    /// Whether, besides, its process and every process of its session ended: the next run takes the
+    /// lock over.
     pub died: bool,
 }
 
 impl Lock {
     pub fn of(store: &Store, holder: Holder) -> Self {
-        Lock { stale: lock::stale_at(&holder) <= crate::date::now(), died: runs::died(store, &holder), holder }
+        Lock { ended: runs::ended(store, &holder), died: runs::died(store, &holder), holder }
     }
 }
 
@@ -183,14 +226,16 @@ pub fn overview(
         Ok(found) => Ok(found.as_ref().map(|(_, areas)| areas)),
         Err(error) => Err(error.clone()),
     };
-    let targets = targets
-        .iter()
-        .map(|(name, target)| state(root, &store, &http, (products, producers), (&sources, &index), name, target));
+    // What a publish to an R2 target gives: the release of this computer.
+    let given = targets.get(super::publish_cli::FROM).and_then(|target| release::serving(target).ok().flatten());
+    let given = given.map(|(given, _)| given.serving.id);
+    let targets = targets.iter().map(|(name, target)| {
+        state(root, &store, &http, (products, producers), (&sources, &index), (name, target), given.as_deref())
+    });
     let limits = Limits::machine();
     let free = crate::store::free_bytes(store.root())?.map(|(_, free)| free);
     let name = crate::machine();
     let machine = Machine {
-        colour: crate::machines::colour(root, &name),
         name,
         os: std::env::consts::OS.into(),
         cores: limits.jobs,
@@ -211,7 +256,7 @@ pub fn overview(
             Some(serving) => {
                 let role = |role: &release::Role| format!("{} since {}", &role.id[..12], role.since);
                 rows.push(vec!["  serves".into(), role(&serving.serving)]);
-                if let Some(Made { machine, time }) = &target.made {
+                if let Some(ReleaseSummary { machine, time, .. }) = &target.serving {
                     rows.push(vec!["  made".into(), format!("on {machine} at {time}")]);
                 }
                 if let Some(rollback) = &serving.rollback {
@@ -219,24 +264,24 @@ pub fn overview(
                 }
             }
         }
-        if let Some(Lock { holder, died, .. }) = &target.lock {
-            let (done, total) =
-                holder.progress.iter().fold((0, 0), |(done, total), layer| (done + layer.done, total + layer.total));
+        if let Some(Lock { holder, ended, died }) = &target.lock {
             let held = format!(
-                "run {} of `{}`, {}, {done} of {total} steps, heartbeat {}{}",
+                "run {} of `{}`{}",
                 holder.run,
                 holder.machine,
-                holder.phase,
-                holder.heartbeat,
-                if *died { "; its process ended, so the next run takes the lock over" } else { "" }
+                match (ended, died) {
+                    (_, true) => "; its process ended, so the next run takes the lock over".to_string(),
+                    (true, false) => format!("; it ended: `obc data unlock {}` frees the lock", target.target),
+                    _ => String::new(),
+                }
             );
             rows.push(vec!["  lock".into(), held]);
         }
         if let Some(error) = &target.lock_error {
             rows.push(vec!["  lock".into(), format!("unreadable: {error}")]);
         }
-        if let Some(region) = &target.region {
-            rows.push(vec!["  region".into(), region.clone()]);
+        if let Some(serving) = &target.serving {
+            rows.push(vec!["  region".into(), serving.region.clone()]);
         }
         for layer in target.layers.iter().flatten().filter(|layer| layer.state == Verdict::Stale) {
             rows.push(vec![format!("  stale {}", layer.layer), layer.text.clone().unwrap_or_default()]);
@@ -286,8 +331,8 @@ fn state(
     http: &Http,
     (products, producers): (&[&dyn Product], &[&dyn Prepared]),
     (sources, index): (&[Source], Index),
-    name: &str,
-    target: &Target,
+    (name, target): (&str, &Target),
+    given: Option<&str>,
 ) -> TargetState {
     let (kind, at) = match target {
         Target::Dir(dir) => ("dir", dir.display().to_string()),
@@ -298,13 +343,12 @@ fn state(
         kind: kind.into(),
         at,
         release: None,
-        made: None,
+        serving: None,
+        rollback: None,
         serve: matches!(target, Target::Dir(_))
             .then(|| super::serve_cli::listening(root, name, true, super::serve_cli::PORT)),
         lock: None,
         lock_error: None,
-        region: None,
-        parts: Vec::new(),
         area: None,
         sources: Vec::new(),
         layers: None,
@@ -315,10 +359,13 @@ fn state(
         fix: None,
         next: None,
     };
-    // An R2 target serves riders: its update starts from a review that the owner approves.
-    let update = match kind {
-        "dir" => format!("obc data update {name}"),
-        _ => format!("obc data update {name} --dry-run"),
+    // An R2 target changes only by a publish of what this computer serves, from a review that the
+    // owner approves: one is due when this computer serves a release that the target neither serves
+    // nor keeps as its rollback.
+    let r2 = matches!(target, Target::R2(_));
+    let (first, update) = match r2 {
+        false => (format!("obc data update {name} --region ID"), format!("obc data update {name}")),
+        true => (format!("obc data publish {name} --dry-run"), format!("obc data publish {name} --dry-run")),
     };
     match lock::holder(target) {
         Ok(holder) => state.lock = holder.map(|holder| Lock::of(store, holder)),
@@ -326,15 +373,18 @@ fn state(
     }
     let judged = (|| -> Result<(), Error> {
         let Some(bytes) = target.get(SERVING)? else {
-            state.next = Some(format!("{update} --region ID"));
+            state.next = Some(first);
             return Ok(());
         };
         let serving: Serving = serde_json::from_slice(&bytes).map_err(|e| format!("{SERVING}: {e}"))?;
+        let published = |id: &str| serving.serving.id == id || serving.rollback.as_ref().is_some_and(|r| r.id == id);
+        let due = given.is_some_and(|given| !published(given));
         let release = super::update_cli::read(name, target, &serving.serving.id)?;
         let files = release.load(release::in_store(&store.reading(target)))?;
-        (state.release, state.region) = (Some(serving), Some(release.settings.region.clone()));
-        state.parts = release.settings.layers.clone();
-        state.made = Some(Made { machine: release.machine.clone(), time: release.time.clone() });
+        // A rollback that cannot be read hides only its own summary: the target still serves.
+        let rollback = serving.rollback.as_ref().and_then(|role| super::update_cli::read(name, target, &role.id).ok());
+        state.rollback = rollback.as_ref().map(summary);
+        (state.release, state.serving) = (Some(serving), Some(summary(&release)));
         let mut versions: BTreeMap<(&str, &str), Option<&str>> = BTreeMap::new();
         for fetched in &files.sources {
             let first = versions.entry((&fetched.source, &fetched.version)).or_default();
@@ -352,40 +402,28 @@ fn state(
         state.drift = release::drift(target, &release)?;
         let regions = release.settings.regions()?;
         state.area = area(&regions, &release.settings.region, index);
-        let mut sources = sources.to_vec();
-        release.settings.policies(&mut sources)?;
-        let mut inputs =
-            Inputs { settings: release.settings.clone(), serving: release.versions(), ..Inputs::default() };
-        let read = inputs.serving.keys().cloned().collect();
-        crate::prepared::resolve(http.roots(), (&sources, &read, producers), &mut inputs)?;
-        let list = |inputs: &mut Inputs| {
-            let fetch = listing::fetcher(root, store, http, &sources, None, false);
-            listing::steps(root, products, inputs, &regions, store, true, fetch)
-        };
-        let mut listed = list(&mut inputs)?;
-        // The steps can read a prepared source that the serving release does not, such as one that
-        // got its first version.
-        let asked: BTreeSet<_> = inputs.requests.borrow().difference(&read).cloned().collect();
-        let known = inputs.resolved.len() + inputs.due.len();
-        crate::prepared::resolve(http.roots(), (&sources, &asked, producers), &mut inputs)?;
-        if inputs.resolved.len() + inputs.due.len() > known {
-            listed = list(&mut inputs)?;
-        }
+        let mut inputs = Inputs::new(release.settings.clone(), release.versions(), sources);
+        crate::prepared::resolve(http.roots(), (sources, producers), &mut inputs)?;
+        let fetch = listing::fetcher(root, store, http, sources, None, false);
+        let listed = listing::steps(root, products, &mut inputs, &regions, store, true, fetch)?;
         state.blocked = listed.blocked;
         state.notes = listed.notes;
-        let newer = freshness::newer(store, http, &sources, &inputs.requests.borrow(), &inputs.serving);
         let outputs = files.outputs.into_iter().map(|output| (output.step.clone(), output)).collect();
-        let layers = crate::engine::state::state(store, &listed.steps, &Environment { release: outputs, newer })?;
-        let stale = layers.iter().any(|layer| layer.state == Verdict::Stale);
-        state.next = (stale || !state.drift.is_empty()).then(|| update.clone());
+        let layers = crate::engine::state::state(store, &listed.steps, &outputs)?;
+        let due = if r2 { due } else { layers.iter().any(|layer| layer.state == Verdict::Stale) };
+        state.next = (due || !state.drift.is_empty()).then(|| update.clone());
         state.layers = Some(layers);
         Ok(())
     })();
     if let Err(error) = judged {
         (state.error, state.fix) = (Some(error.message), Some(error.fix));
     }
-    if let Some(Lock { holder, died: false, .. }) = &state.lock {
-        state.next = Some(format!("wait for run {} of `{}` to end", holder.run, holder.machine));
+    match &state.lock {
+        Some(Lock { holder, ended: false, .. }) => {
+            state.next = Some(format!("wait for run {} of `{}` to end", holder.run, holder.machine))
+        }
+        Some(Lock { died: false, .. }) => state.next = Some(format!("obc data unlock {name}")),
+        _ => {}
     }
     state
 }

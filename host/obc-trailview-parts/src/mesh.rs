@@ -12,6 +12,8 @@ pub const NO_SLEEPERS: f64 = -1e9;
 /// Flags in a colour's alpha, as `mesh.ts`: a road face, the dark face of an opening, a lamp, a face in a bore.
 pub const PAINT: u32 = 2;
 pub const VOID: u32 = 4;
+/// With BORE, a cast box with no lamp-bearing lanes.
+pub const INSIDE: u32 = 8;
 pub const LAMP: u32 = 16;
 pub const BORE: u32 = 128;
 

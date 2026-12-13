@@ -52,8 +52,8 @@ describe('slope angle', () => {
     });
 
     it('decodes a height with its fraction of a metre', () => {
-        const [low, high, unknown] = exactHeights([128, 0, 128, 255, 134, 7, 51, 255, 134, 7, 51, 0], 3);
-        expect([low, high, unknown]).toEqual([0.5, 1543 + 51 / 256, NaN]);
+        const [low, high, unknown] = exactHeights([1, 134, 165, 255, 1, 194, 232, 255, 1, 194, 232, 0], 3);
+        expect([low, high, unknown]).toEqual([0.5, Math.fround(1543.2), NaN]);
     });
 
     describe('a map tile', () => {

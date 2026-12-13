@@ -2,6 +2,7 @@
  * place, kinds of places, facts of the route, days and their parts, search areas and opening times. The lexicon builder of the query model
  * writes them to `marks.json`. Each gives the value of one slot; the query model reads a sentence at Enter. */
 import marks from '../../../../../../planner/search/query/marks.json' with { type: 'json' };
+import { capital } from '../../format';
 import { fold, scan, type Table, type Value } from '../../ui/search-bar/read';
 import { placeCategories } from '../poi-kinds';
 import { category } from './presentation';
@@ -27,7 +28,7 @@ export const dayMark = (day: QueryDay, part?: string) => area('day', whereWords(
     return kept ? { day, part: kept } : { day };
 });
 const partMark = (part: string) =>
-    area('part', part.charAt(0).toUpperCase() + part.slice(1), 'route', where => where?.day !== undefined ? { day: where.day, part } : { scope: 'route', part });
+    area('part', capital(part), 'route', where => where?.day !== undefined ? { day: where.day, part } : { scope: 'route', part });
 export const scopeMark = (scope: string) => area('scope', whereWords({ scope })[0], scope === 'here' ? 'locate' : scope === 'view' ? 'fit' : 'route',
     where => scope === 'route' && where?.part && where.day === undefined ? { scope, part: where.part } : { scope });
 

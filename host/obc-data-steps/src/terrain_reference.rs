@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use obc_bake::coverage::Coverage;
+use obc_data::engine::LayerFile;
 use obc_data::prepared::{day, Job, Manifest, Plan, Prepared, Scope};
 use obc_data::product::Wanted;
 use obc_data::regions::Bbox;
@@ -20,7 +21,9 @@ use obc_dem::reference::TILE_LOG2;
 use obc_map_core::grid::{cells_intersecting, CellId, GRID_ORIGIN};
 
 use crate::device::{box_poly, EXTRACTS};
-use crate::prepared_tiles::{self, held, outlines, pinned, poly, read_on_day, regions, reuse, Tile, IN_A_ROW, RUNNING};
+use crate::prepared_tiles::{
+    self, held, outlines, pinned, poly, read_on_day, regions, reuse, Tile, BATCH, IN_A_ROW, RUNNING,
+};
 use crate::terrain_bias::Made;
 
 /// The id of the prepared source.
@@ -28,10 +31,8 @@ pub const ID: &str = "terrain";
 pub(crate) const FORMAT: u32 = 4;
 /// The side of a block as `log2(µdeg)`: 4 × 4 archive tiles.
 const BLOCK_LOG2: u32 = TILE_LOG2 as u32 + 2;
-/// The most block programs that read one source at the same time, for a source without a
-/// `fetch.at_once`. Chosen by the owner: with one request in flight per block, a server sees at
-/// most 4, which a national service carries.
-const AT_ONCE: usize = 4;
+/// The largest file of a block of the Europe version, with a margin. A block has two files.
+const FILE_BYTES: u64 = 24_000_000;
 
 pub struct TerrainReference {
     /// `ingest.py` of the reference archive, as a command in the repository root.
@@ -134,7 +135,9 @@ impl Prepared for TerrainReference {
             inputs.push(Wanted { source: obc_bake::step::LAND.into(), version: None, params: Vec::new() });
         }
         let inputs = inputs.into_iter().map(|wanted| (wanted, None).into()).collect();
-        Ok(Plan { inputs, files: met.map(|_| 2 * blocks.len() as u64 + 1), work_bytes: 0 })
+        // The files of each program, and a batch that waits for its move into the home.
+        let work_bytes = (RUNNING + BATCH) as u64 * 2 * FILE_BYTES;
+        Ok(Plan { inputs, files: met.map(|_| 2 * blocks.len() as u64 + 1), work_bytes })
     }
 
     /// Each block of the region: the models of each of its tiles fetched once and folded, then its
@@ -186,7 +189,7 @@ impl Prepared for TerrainReference {
             }
         }
         let region: BTreeSet<CellId> = keys.keys().map(block).collect();
-        let mut limits = limits(job.sources(), &keys);
+        let mut sources = sources(job.sources(), &keys);
         let tiles: Vec<Tile> = region
             .iter()
             .map(|at| {
@@ -195,8 +198,8 @@ impl Prepared for TerrainReference {
                     (block_file("mean/", ti, tj), format!("{name}.mean.sha256")),
                     (block_file("", ti, tj), format!("{name}.sha256")),
                 ];
-                let limits = limits.remove(at).unwrap_or_default().into_iter().collect();
-                Tile { name: name.clone(), files, marks: vec![format!("{name}.tiles")], limits }
+                let sources = sources.remove(at).unwrap_or_default().into_iter().collect();
+                Tile { name: name.clone(), files, marks: vec![format!("{name}.tiles")], sources }
             })
             .collect();
         let mut of: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -259,11 +262,21 @@ impl Prepared for TerrainReference {
             .map(|(tile, made)| (tile, &made.missing))
             .collect();
         let blocks: Vec<String> = region.iter().map(|block| format!("{:04}/{:04}", block.i, block.j)).collect();
+        // Only the models of a block whose files differ from the version before take the day of this one.
+        let before: BTreeMap<&str, &str> = previous.iter().flat_map(|manifest| &manifest.files).map(by_path).collect();
+        let now: BTreeMap<&str, &str> = job.files().map(by_path).collect();
+        let changed: Vec<&String> = blocks
+            .iter()
+            .zip(&tiles)
+            .filter(|(_, tile)| tile.files.iter().any(|(path, _)| before.get(path.as_str()) != now.get(path.as_str())))
+            .map(|(block, _)| block)
+            .collect();
         let mut command = (self.ingest)(job.root)?;
         command.args(["index-terrain", "--fetched", &version, "--models", &fetched.join(",")]);
         for (flag, file, json) in [
             ("--keys", "keys.json", serde_json::to_vec(&sources)),
             ("--blocks", "blocks.json", serde_json::to_vec(&blocks)),
+            ("--changed", "changed.json", serde_json::to_vec(&changed)),
             ("--biases", "biases.json", serde_json::to_vec(&biases)),
             ("--missing", "missing.json", serde_json::to_vec(&missing)),
         ] {
@@ -306,6 +319,11 @@ impl Prepared for TerrainReference {
 /// The file of the pool `prefix` (`""` or `"mean/"`) of the block that holds tile `(ti, tj)`.
 pub(crate) fn block_file(prefix: &str, ti: impl Into<i64>, tj: impl Into<i64>) -> String {
     format!("{prefix}18/{:04}/{:04}.tif", ti.into() >> 2, tj.into() >> 2)
+}
+
+/// The path and the SHA-256 of `file`.
+fn by_path(file: &LayerFile) -> (&str, &str) {
+    (&file.path, &file.sha256)
 }
 
 /// The block that holds `tile`.
@@ -359,18 +377,16 @@ fn near_land(boxes: &[Degrees], keys: &BTreeMap<CellId, Vec<String>>) -> BTreeSe
 }
 
 /// The national models of `sources` that may be given to others.
-/// The `fetch.at_once` of each source that the tiles of each block read, `AT_ONCE` where it is not set.
-fn limits(sources: &[Source], keys: &BTreeMap<CellId, Vec<String>>) -> BTreeMap<CellId, BTreeMap<String, usize>> {
-    let at_once: BTreeMap<&str, (&str, usize)> = models(sources)
-        .map(|model| (key(model), (model.id.as_str(), model.fetch.at_once.map_or(AT_ONCE, |n| n.get() as usize))))
-        .collect();
-    let mut limits: BTreeMap<CellId, BTreeMap<String, usize>> = BTreeMap::new();
+/// The sources that the tiles of each block read.
+fn sources(sources: &[Source], keys: &BTreeMap<CellId, Vec<String>>) -> BTreeMap<CellId, BTreeSet<String>> {
+    let ids: BTreeMap<&str, &str> = models(sources).map(|model| (key(model), model.id.as_str())).collect();
+    let mut read: BTreeMap<CellId, BTreeSet<String>> = BTreeMap::new();
     for (tile, models) in keys {
-        for &(source, most) in models.iter().filter_map(|model| at_once.get(model.as_str())) {
-            limits.entry(block(tile)).or_default().insert(source.into(), most);
+        for &id in models.iter().filter_map(|model| ids.get(model.as_str())) {
+            read.entry(block(tile)).or_default().insert(id.into());
         }
     }
-    limits
+    read
 }
 
 fn models(sources: &[Source]) -> impl Iterator<Item = &Source> {
@@ -535,7 +551,7 @@ index-terrain)
     over=""; case " $* " in *" --base "*) over=" over" ;; esac
     echo "$1$over" >> calls
     [ -e fail-index ] && exit 1
-    while [ $# -gt 0 ]; do case "$1" in --keys) keys="$2" ;; --missing) cp "$2" missing-seen ;; --out) out="$2" ;; esac; shift; done
+    while [ $# -gt 0 ]; do case "$1" in --keys) keys="$2" ;; --missing) cp "$2" missing-seen ;; --changed) cp "$2" changed-seen ;; --out) out="$2" ;; esac; shift; done
     printf '{"contributors": %s, "sources": {"xx": {"glo30_bias_m": 0.5}}}' "$(cat "$keys")" > "$out" ;;
 esac
 "#;
@@ -781,7 +797,7 @@ esac
             name: name.into(),
             files: vec![(format!("{name}.txt"), format!("{name}.sha256"))],
             marks: Vec::new(),
-            limits: Vec::new(),
+            sources: Vec::new(),
         };
         // A tile ends well when its name is in `well`.
         let program = |well: &'static str| {
@@ -875,9 +891,11 @@ esac
             model_tiles(model, None).unwrap().into_iter().next().unwrap()
         };
         let keys = BTreeMap::from([(tile("dtm-xx"), vec!["xx".to_string()]), (tile("dtm-ww"), vec!["ww".to_string()])]);
-        let limits = limits(&fixture.sources, &keys);
-        assert_eq!(limits[&block(&tile("dtm-xx"))], BTreeMap::from([("dtm-xx".to_string(), 4)]));
-        assert_eq!(limits[&block(&tile("dtm-ww"))], BTreeMap::from([("dtm-ww".to_string(), 1)]));
+        let read = sources(&fixture.sources, &keys);
+        assert_eq!(read[&block(&tile("dtm-xx"))], BTreeSet::from(["dtm-xx".to_string()]));
+        assert_eq!(read[&block(&tile("dtm-ww"))], BTreeSet::from(["dtm-ww".to_string()]));
+        let at_once = |id| prepared_tiles::at_once(&fixture.sources, id);
+        assert_eq!((at_once("dtm-xx"), at_once("dtm-ww")), (4, 1));
     }
 
     #[test]
@@ -963,11 +981,17 @@ esac
         let tiles: Vec<&str> = fetch.split(' ').skip(2).collect();
         assert!(tiles.iter().any(|tile| tile.ends_with("=xx,yy")), "a tile of both models: {fetch}");
         assert!(tiles.iter().any(|tile| tile.ends_with("=yy")), "a tile of `dtm-yy` alone: {fetch}");
+        let changed = || -> Vec<String> {
+            serde_json::from_slice(&fs::read(fixture.root().join("changed-seen")).unwrap()).unwrap()
+        };
+        assert_eq!(changed(), ["1200/1058"], "the version before has no such block");
 
-        // Another region in the same block makes it again from the same models.
+        // Another region in the same block makes it again from the same models, with the same
+        // files: the index keeps the day of each model.
         let (done, again, _, _) = fixture.version("2026-10-02", boxed(8.92, 46.20, 8.94, 46.25));
         done.unwrap();
         assert_eq!(again, [fetch.clone(), "index-terrain over".into()]);
+        assert!(changed().is_empty());
         let ledger: BTreeMap<String, Vec<String>> =
             serde_json::from_slice(&fs::read(fixture.root().join("missing-seen")).unwrap()).unwrap();
         assert!(!ledger.is_empty() && ledger.values().all(|files| files == &["xx a.tif"]), "{ledger:?}");

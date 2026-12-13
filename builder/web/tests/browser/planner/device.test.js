@@ -71,12 +71,12 @@ test('connected, the rows show the sync, the routes, the rides, the memory card,
   await page.getByRole('button', { name: 'Connect a device' }).click();
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
   await expect(row(page, 'Sync')).toContainText(/In sync\. Last sync today at \d\d:\d\d\./);
-  await expect(row(page, 'Sync')).toContainText('2 rides came in');
+  await expect(row(page, 'Sync')).toContainText('2 tracks came in');
   await expect(row(page, 'Sync').getByRole('button', { name: 'Sync now' })).toBeEnabled();
   await expect(row(page, 'Routes')).toContainText('1 on the device');
   await expect(row(page, 'Routes').getByRole('link', { name: 'Lake loop' })).toHaveAttribute('href', '#/route/lake');
-  await expect(row(page, 'Rides')).toContainText('2 in your library came from this device');
-  await expect(row(page, 'Rides')).toContainText('The last on');
+  await expect(row(page, 'Tracks')).toContainText('2 in your library came from this device');
+  await expect(row(page, 'Tracks')).toContainText('The last on');
   await expect(row(page, 'Memory card')).toContainText('Map 39.1 KB');
   await expect(row(page, 'Memory card')).toContainText('Routes 1.2 KB');
   await expect(row(page, 'Memory card')).toContainText(/\d+\.\d MB free of 66\.0 MB/);
@@ -128,7 +128,7 @@ test('a card with no format: Format asks first, then formats the card, and the d
   // Cancel formats nothing.
   await page.getByRole('button', { name: 'Format' }).click();
   const question = page.getByRole('dialog', { name: 'Format the memory card of OBC-4F2A?' });
-  await expect(question).toContainText('erases the map, the routes and the rides');
+  await expect(question).toContainText('erases the map, the routes and the tracks');
   await question.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByText('The memory card of OBC-4F2A needs a format.')).toBeVisible();
 

@@ -23,8 +23,8 @@
   "phoenician-juniper": { "leaf": "needleleaved", "cover": "shrub", "elevation": [0, 200], "weight": 1 }
  },
  "ground": {
-  "garrigue": {},
-  "fan-palm": {},
+  "garrigue": { "share": 0.24 },
+  "fan-palm": { "on": ["shrub"], "share": 0.01 },
   "branched-asphodel": { "on": ["grass"], "height": [0.5, 1.0], "share": 0.04, "clumped": true },
   "common-reed": { "on": ["wetland"], "height": [1.5, 2.5], "share": 0.2, "clumped": true }
  },

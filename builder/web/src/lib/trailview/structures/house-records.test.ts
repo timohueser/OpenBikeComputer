@@ -37,6 +37,40 @@ describe('the house records of a feature tile', () => {
         expect((records[7] >> 6) & 1).toBe(TEMPLATE);
     });
 
+    it('draws the taller of two buildings with the same outer walls once, keeping the adjoining building', () => {
+        const school = building('school', [3000, 3000, 3200, 3000, 3200, 3200, 3000, 3200]);
+        school.tags['building:levels'] = '3';
+        const low = building('yes', [3200, 3200, 3200, 3000, 3000, 3000, 3000, 3200]);
+        low.tags.height = '7.5';
+        low.tags['roof:shape'] = 'flat';
+        low.parts.push({ outer: false, xy: new Int32Array(rectangle(3100, 3100, 60, 60, 0)), z: null });
+        const next = building('house', rectangle(3300, 3100, 200, 200, 0));
+        const expected = tileHouses([school, next], TILE);
+        expect(expected.records.length).toBe(2 * RECORD_WORDS);
+        expect(tileHouses([school, low, next], TILE)).toEqual(expected);
+        expect(tileHouses([low, school, next], TILE)).toEqual(expected);
+    });
+
+    it('keeps a recessed corner that a ground road enters, without cutting the house for a bridge', () => {
+        const ell = building('house', [3000, 3100, 3100, 3100, 3100, 3000, 3200, 3000, 3200, 3200, 3000, 3200]);
+        const road: Feature = { kind: 'road', tags: { highway: 'residential' }, geometry: 'line',
+            parts: [{ outer: false, xy: new Int32Array([2700, 3050, 3050, 3050]), z: new Float32Array([1000, 1000]) }] };
+        expect(tileHouses([ell], TILE).records.length).toBe(RECORD_WORDS);
+        expect(tileHouses([ell, road], TILE).records.length).toBe(2 * RECORD_WORDS);
+        expect(tileHouses([ell, { ...road, tags: { ...road.tags, bridge: 'yes' } }], TILE).records.length).toBe(RECORD_WORDS);
+    });
+
+    it('keeps a clipped corner where only the rotated template would cross a path', () => {
+        // The fitted diamond reaches x = 2900 while the mapped west wall stops at 2950.
+        const house = building('house', [3000, 2900, 3100, 3000, 3000, 3100, 2950, 3050, 2950, 2950]);
+        const path = (x: number): Feature => ({ kind: 'path', tags: { highway: 'path' }, geometry: 'line',
+            parts: [{ outer: false, xy: new Int32Array([x, 2800, x, 3200]), z: new Float32Array([1000, 1000]) }] });
+        expect(tileHouses([house, path(2880)], TILE).outlines.length).toBe(0);
+        const { outlines } = tileHouses([house, path(2920)], TILE);
+        const walls = outlines.filter((_, i) => i % OUTLINE_WORDS === 0 && !(outlines[i + 2] & (1 << 30)));
+        expect(Math.min(...walls) / 8 - TILE.x * EXTENT).toBe(2950);
+    });
+
     it('marks a house whose footprint comes near the room of a tunnel part, and no other', () => {
         const tube = (xy: number[]): Feature => ({ kind: 'tunnel-tube', tags: { half: '3' }, geometry: 'line', parts: [{ outer: false, xy: new Int32Array(xy), z: null }] });
         const house = building('yes', rectangle(3000, 3000, 20, 20, 0));

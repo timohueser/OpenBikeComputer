@@ -318,6 +318,7 @@ test('a client over its limit is refused on a cache miss only', async () => {
   const request = () => new Request(url, { headers: { 'cf-connecting-ip': '203.0.113.7' } });
   const refused = await worker.fetch(request(), env, {});
   assert.equal(refused.status, 429); assert.equal(refused.headers.get('Cache-Control'), 'no-store');
+  assert.equal(refused.headers.get('Access-Control-Expose-Headers'), 'Retry-After');
   assert.deepEqual(keys, ['203.0.113.7']);
   cached.set(url, new Response('{}'));
   assert.equal((await worker.fetch(request(), env, {})).status, 200);

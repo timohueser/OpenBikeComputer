@@ -17,7 +17,7 @@ const USAGE = `obc tune COMMAND
   submit UNIT --notes FILE [--images DIR]   upload a round and ask for the review
   verdict UNIT approved|changes|owner [--notes FILE]   end the check of a country's round; owner hands it to the owner
   block UNIT --reason TEXT            stop: the unit needs a model, a source, an engine change or a decision
-  scope [BASE]                        check that a region branch changes only the files of its region
+  scope [BASE]                        check that a region branch changes only the files of its region, and no branch moves a region id
   land UNIT                           close an approved unit
   open --title TEXT [--brief TEXT]    start a task of your own
   catalog                             build the catalog from the repository and upload it
@@ -140,8 +140,8 @@ const commands = {
 
     async scope({ positionals: [base] }) {
         const { check } = await import('./scope.mjs');
-        const outside = check(base);
-        if (outside.length) throw new Failure(`this branch changes files outside its region:\n${outside.join('\n')}\nMove them to a task of their own.`);
+        const problems = check(base);
+        if (problems.length) throw new Failure(`this branch changes files outside its region, or moves a region id:\n${problems.join('\n')}\nMove the files of another region to a task of their own, and append new region ids.`);
     },
 
     shoot: async args => (await import('./shoot.mjs')).shoot(args),

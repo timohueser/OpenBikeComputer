@@ -1,10 +1,14 @@
 <script lang="ts">
     import type { Snippet } from 'svelte';
+    import { drop } from '../../lib/ui/motion';
 
-    /** A map control that opens a panel to its left: `label` names the button and the panel. */
+    /** A map key that opens a panel to its left: `label` names the key and the panel. The key stays down while the
+     * panel is open. */
     let { label, button, children }: { label: string; button: Snippet; children: Snippet } = $props();
 
     let open = $state(false);
+    // The top of the key in the column, where the panel grows from.
+    let origin = $state(0);
     let root: HTMLDivElement;
     let opener: HTMLButtonElement;
 
@@ -29,27 +33,39 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="control" bind:this={root} onkeydown={key} onfocusout={leave}>
-    <button type="button" class:chosen={open} bind:this={opener} aria-label={label} aria-expanded={open} aria-haspopup="dialog" onclick={() => open = !open}>{@render button()}</button>
+    <button type="button" class="obc-key obc-square" bind:this={opener} aria-label={label} aria-expanded={open} aria-haspopup="dialog" onclick={event => { origin = event.currentTarget.offsetTop; open = !open; }}>{@render button()}</button>
     {#if open}
-        <!-- The panel takes the focus, so Escape reaches it also where a click does not focus the button (Safari). -->
-        <div class="panel" role="dialog" aria-label={label} tabindex="-1" {@attach panel => panel.focus({ preventScroll: true })}>{@render children()}</div>
+        <!-- The panel takes the focus, so Escape reaches it also where a click does not focus the button (Safari). It
+             grows from the corner of its key. -->
+        <div class="panel obc-float" role="dialog" aria-label={label} tabindex="-1" style:transform-origin={`calc(100% + 12px) ${origin}px`}
+            {@attach panel => panel.focus({ preventScroll: true })} out:drop={{ leave: true }}>{@render children()}</div>
     {/if}
 </div>
 
 <style>
-    .control { border-radius: 8px; background: var(--panel); box-shadow: var(--planner-shadow); }
-    button {
-        display: grid; place-items: center; width: 36px; height: 36px; padding: 0;
-        border: 0; border-radius: 8px; background: none; color: var(--ink); cursor: pointer;
-    }
-    button:hover, button.chosen { color: var(--link); }
-    /* Positioned against the controls column, so it starts level with the first control and stays inside the map. */
+    /* Positioned against the column of keys, as the drawing has it: level with the first key, 12 px beside the column,
+       inside the map. */
     .panel {
-        position: absolute; top: 0; right: 44px;
-        width: min(288px, calc(100vw - 80px)); box-sizing: border-box;
-        max-height: calc(var(--map-height, 100vh) - 32px); overflow: auto;
-        padding: 12px; border-radius: 8px;
-        background: var(--panel); box-shadow: var(--planner-shadow); font-size: 13px;
+        position: absolute;
+        top: 0;
+        right: 50px;
+        max-width: calc(100vw - 74px);
+        max-height: calc(var(--map-height, 100vh) - 24px);
+        box-sizing: border-box;
+        overflow: auto;
         outline: none;
+        transition: opacity var(--open) var(--arrive), transform var(--open) var(--arrive);
+    }
+    @starting-style {
+        .panel {
+            opacity: 0;
+            transform: translateY(-4px) scale(.96);
+        }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .panel {
+            transition-property: opacity;
+            transition-duration: var(--tint);
+        }
     }
 </style>

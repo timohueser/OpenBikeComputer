@@ -6,8 +6,8 @@
 //! is the label's height there plus the offset.
 //!
 //! The free outline is every face edge between the sheet and the rest that lies on no cell line and on no end line
-//! where storey 0 meets the deck (`EdgeKind::DeckEdge`): those stay open, as the neighbour cell or storey 0 goes on
-//! there. Each part is cut by the cell square; its faces on a cell line stay open as well. The face edges split
+//! where storey 0 meets the deck (`EdgeKind::DeckEdge`). The deck's edge band extends past the stub and needs an end
+//! cap there. Each part is cut by the cell square; its faces on a cell line stay open. The face edges split
 //! into equal pieces no longer than the `l_max_m` of their sheet faces, as the cell mesh's, a rule that reads only the
 //! edge: two cells, and storey 0 on an end line by the same rule, give it the same points.
 //!
@@ -206,27 +206,53 @@ fn area2(ring: &[P]) -> i64 {
     (0..ring.len()).map(|i| cross([0, 0], ring[i], ring[(i + 1) % ring.len()])).sum()
 }
 
-/// The points of `points` (`yx` keys, sorted) within a unit of the segment a → b and strictly between its ends, in
-/// order from a.
-fn on_segment(points: &[(u64, u32)], a: P, b: P) -> Vec<P> {
+/// The ground points strictly between a and b, in order from a. A rounded bend of up to
+/// one grid step belongs to this edge only when the ground pieces connect both ends.
+fn on_segment(points: &[(u64, u32)], a: P, b: P, storeys: &Storeys) -> Vec<P> {
     let d = [f64::from(b[0] - a[0]), f64::from(b[1] - a[1])];
     let l2 = d[0] * d[0] + d[1] * d[1];
     if l2 <= 0.0 {
         return Vec::new();
     }
-    let (lo, hi) = (yx([i32::MIN, a[1].min(b[1]) - 1]), yx([i32::MAX, a[1].max(b[1]) + 1]));
+    let pad = ON_EDGE_UNITS as i32;
+    let (lo, hi) = (yx([i32::MIN, a[1].min(b[1]) - pad]), yx([i32::MAX, a[1].max(b[1]) + pad]));
     let first = points.partition_point(|p| p.0 < lo);
-    let mut out: Vec<(f64, P)> = Vec::new();
+    let mut out: Vec<(f64, P, f64)> = Vec::new();
     for p in points[first..].iter().take_while(|p| p.0 <= hi).map(|p| of_yx(p.0)).filter(|&p| p != a && p != b) {
         let w = [f64::from(p[0] - a[0]), f64::from(p[1] - a[1])];
         let t = (w[0] * d[0] + w[1] * d[1]) / l2;
-        if t > 0.0 && t < 1.0 && (w[0] * d[1] - w[1] * d[0]).abs() / l2.sqrt() <= 1.0 {
+        let off = (w[0] * d[1] - w[1] * d[0]).abs() / l2.sqrt();
+        if t > 0.0 && t < 1.0 && (off <= 1.0 || (off <= ON_EDGE_UNITS && !on_square(p))) {
             // A few points an edge: in order of t as they come.
             let at = out.iter().position(|x| x.0 > t).unwrap_or(out.len());
-            out.insert(at, (t, p));
+            out.insert(at, (t, p, off));
+        }
+    }
+    if out.iter().any(|x| x.2 > 1.0) {
+        let mut last = a;
+        let joined = out.iter().map(|x| x.1).chain([b]).all(|p| {
+            let shared = storeys.ground_ends.contains_key(&[last, p]);
+            last = p;
+            shared
+        });
+        if !joined {
+            out.retain(|x| x.2 <= 1.0);
         }
     }
     out.into_iter().map(|x| x.1).collect()
+}
+
+#[test]
+fn a_rounded_stub_subdivision_needs_a_continuous_joint() {
+    let (a, mid, bend, b) = ([20, 32], [40, 42], [64, 56], [84, 64]);
+    let points = [(yx(mid), 0), (yx(bend), 0)];
+    let mut storeys = Storeys::default();
+    for (p, q) in [(a, mid), (mid, bend)] {
+        storeys.ground_ends.insert([p, q], Some(1));
+    }
+    assert_eq!(on_segment(&points, a, b, &storeys), [mid]);
+    storeys.ground_ends.insert([bend, b], Some(1));
+    assert_eq!(on_segment(&points, a, b, &storeys), [mid, bend]);
 }
 
 /// Whether a and b lie on one line of the cell square.
@@ -413,18 +439,27 @@ fn paved_at(plan: &FacePlan, q: [f64; 2]) -> bool {
     })
 }
 
-/// The label of storey 0's paved face or shoulder that meets a deck's end at point p of its end line: of those a probe
-/// `STUB_PROBE_M` to each side of p finds, the one whose line at p lies nearest label l's, within `STUB_STEP_M`. A
-/// shoulder only for a corner of the deck's shoulder: the corner takes the stub's look too.
-fn stub_label(words: &[u32], lines: &Lines, l: u32, p: P, mpu: f64) -> Option<u32> {
+/// A shared edge names the face opposite the deck. Only where the outlines differ do we probe for the stub.
+/// A shoulder can meet only a shoulder: the corner takes the stub's look too.
+fn stub_label(lines: &Lines, l: u32, p: P, mpu: f64, shared: Option<&Option<u32>>) -> Option<u32> {
+    let words = lines.words;
     let q = [f64::from(p[0]), f64::from(p[1])];
     let (_, dir, z) = lines.foot(l, q)?;
     let r = STUB_PROBE_M / mpu;
     let probes = [[q[0] + dir[0] * r, q[1] + dir[1] * r], [q[0] - dir[0] * r, q[1] - dir[1] * r]];
     let shoulder = |g: u32| records::label(words, g)[0] & 0xff == Surface::Shoulder as u32;
-    (probes.iter().filter_map(|&x| find(words, x)))
+    let labels = match shared {
+        Some(&label) => [label, None],
+        None => probes.map(|x| find(words, x)),
+    };
+    labels
+        .into_iter()
+        .flatten()
         .filter(|&g| {
             let s = records::label(words, g)[0] & 0xff;
+            if records::label(words, l)[0] & 0xff == Surface::Sidewalk as u32 {
+                return s == Surface::Sidewalk as u32;
+            }
             [Surface::Carriageway, Surface::RailBed, Surface::Crossing].iter().any(|&x| x as u32 == s)
                 || (shoulder(g) && shoulder(l))
         })
@@ -441,6 +476,144 @@ const STUB_STEP_M: f64 = 0.25;
 
 /// A corner within this many frame units of a face's edge stands on it: the rings' corners are rounded.
 const ON_EDGE_UNITS: f64 = 4.0;
+
+/// A split edge can be shorter than the snap distance. Moving its corner past the
+/// next vertex would fold the deck and invalidate the triangulation of the cell.
+fn clear_to_move(plan: &FacePlan, v: u32, radius: f64) -> bool {
+    let point = |i: u32| plan.vertices[i as usize];
+    let p = point(v).map(f64::from);
+    plan.edges.iter().all(|e| e.a == v || e.b == v || super::points::dist(point(e.a), point(e.b), p) > radius)
+}
+
+/// When the cut passes a subdivision on the same side of the slab, move the cut
+/// and subdivision together. Never collapse a corner, a junction or a cell border.
+fn align_corner(plan: &FacePlan, v: u32, q: P, moved: &mut BTreeMap<u32, P>) {
+    let point = |i: u32| plan.vertices[i as usize];
+    let p = point(v);
+    if p == q {
+        return;
+    }
+    let radius = libm::hypot(f64::from(q[0] - p[0]), f64::from(q[1] - p[1]));
+    if !clear_to_move(plan, v, radius) {
+        let Some(side) = plan.edges.iter().find(|e| e.kind == EdgeKind::Continuous && (e.a == v || e.b == v)) else {
+            return;
+        };
+        let u = if side.a == v { side.b } else { side.a };
+        if on_square(point(u)) || super::points::dist(p, q, point(u).map(f64::from)) > ON_EDGE_UNITS {
+            return;
+        }
+        let mut next = plan.edges.iter().filter(|e| *e != side && (e.a == u || e.b == u));
+        let Some(e) = next.next() else { return };
+        if next.next().is_some() || e.kind != side.kind || (e.left, e.right) != (side.left, side.right) {
+            return;
+        }
+        if plan.edges.iter().any(|e| {
+            ![e.a, e.b].iter().any(|&i| i == u || i == v)
+                && super::points::dist(point(e.a), point(e.b), p.map(f64::from)) <= radius
+        }) {
+            return;
+        }
+        moved.insert(u, q);
+    }
+    moved.insert(v, q);
+}
+
+/// The two plans round an angled end independently. Move its deck vertex and every incident edge
+/// together, keeping cell borders fixed and leaving narrow features with another edge nearby alone.
+fn align_ends(plan: &FacePlan, ground: &[(u64, u32)]) -> BTreeMap<u32, P> {
+    let mut moved = BTreeMap::new();
+    if ground.is_empty() {
+        return moved;
+    }
+    let point = |v: u32| plan.vertices[v as usize];
+    for v in plan.edges.iter().filter(|e| e.kind == EdgeKind::DeckEdge).flat_map(|e| [e.a, e.b]) {
+        let p = point(v);
+        if on_square(p) || ground.binary_search(&(yx(p), 0)).is_ok() {
+            continue;
+        }
+        let near = ground
+            .iter()
+            .map(|g| of_yx(g.0))
+            .find(|&q| !on_square(q) && libm::hypot(f64::from(q[0] - p[0]), f64::from(q[1] - p[1])) <= ON_EDGE_UNITS);
+        if let Some(q) = near.filter(|_| clear_to_move(plan, v, 2.0 * ON_EDGE_UNITS)) {
+            moved.insert(v, q);
+        }
+    }
+    moved
+}
+
+/// At a bend, the deck and approach normals differ. Join only to the same bridge's
+/// ground slab, within half its width so opposite edges cannot trade places.
+fn align_walks(plan: &FacePlan, storeys: &Storeys, words: &[u32], moved: &mut BTreeMap<u32, P>) {
+    let lines = Lines { words };
+    for e in plan.edges.iter().filter(|e| e.kind == EdgeKind::DeckEdge) {
+        let Some(stubs) = [e.left, e.right].into_iter().find_map(|f| {
+            let face = plan.faces.get(f as usize)?;
+            if face.surface != Surface::Sidewalk {
+                return None;
+            }
+            storeys.way(face.material?)?.walk_stubs
+        }) else {
+            continue;
+        };
+        for v in [e.a, e.b] {
+            let p = plan.vertices[v as usize];
+            if on_square(p) {
+                continue;
+            }
+            let distance = |q: P| libm::hypot(f64::from(q[0] - p[0]), f64::from(q[1] - p[1]));
+            let mpu = metres_per_unit_at(plan.cell.origin().y as f64 + f64::from(p[1]));
+            let near = storeys
+                .ground_ends
+                .iter()
+                .filter_map(|(&[a, b], &l)| {
+                    let l = l?;
+                    let label = records::label(words, l);
+                    if label[0] & 0xff != Surface::Sidewalk as u32 || !stubs.contains(&lines.way(l)?) {
+                        return None;
+                    }
+                    let q = if distance(a) < distance(b) { a } else { b };
+                    let width = crate::faces::heights::kerb::class(words, label[2])[0];
+                    (!on_square(q) && distance(q) * mpu < 0.5 * width).then_some(q)
+                })
+                .min_by(|&a, &b| distance(a).total_cmp(&distance(b)));
+            if let Some(q) = near {
+                align_corner(plan, v, q, moved);
+            }
+        }
+    }
+}
+
+#[test]
+fn end_alignment_respects_rounding_cell_lines_and_nearby_kerbs() {
+    use crate::faces::{tests::cell, Edge};
+
+    let end = Edge { a: 0, b: 1, left: 0, right: 1, kind: EdgeKind::DeckEdge, flags: 0 };
+    let mut plan = FacePlan {
+        cell: cell(),
+        level: 1,
+        vertices: vec![[0, 100], [100, 100], [104, 80], [104, 120]],
+        edges: vec![end],
+        faces: vec![],
+        corners: vec![],
+        mouths: vec![],
+        stats: Default::default(),
+    };
+    let ground = [(yx([4, 100]), 0), (yx([104, 100]), 0)];
+    assert_eq!(align_ends(&plan, &ground), BTreeMap::from([(1, [104, 100])]));
+    assert!(align_ends(&plan, &[(yx([105, 100]), 0)]).is_empty());
+    plan.edges.push(Edge { a: 2, b: 3, kind: EdgeKind::Kerb, ..end });
+    assert!(align_ends(&plan, &ground).is_empty());
+    assert!(clear_to_move(&plan, 1, 3.0));
+    assert!(!clear_to_move(&plan, 1, 5.0));
+
+    plan.vertices = vec![[0, 100], [100, 100], [100, 88], [100, 40]];
+    plan.edges[1].kind = EdgeKind::Continuous;
+    plan.edges.push(Edge { a: 1, b: 2, kind: EdgeKind::Continuous, ..end });
+    let mut moved = BTreeMap::new();
+    align_corner(&plan, 1, [100, 80], &mut moved);
+    assert_eq!(moved, BTreeMap::from([(1, [100, 80]), (2, [100, 80])]));
+}
 
 /// The distance from q to the nearest edge of face f (frame units).
 fn edge_distance(plan: &FacePlan, f: usize, q: [f64; 2]) -> f64 {
@@ -505,16 +678,21 @@ fn inner_points(pts: &[P], width_m: f64, origin_y: f64, along: &dyn Fn(usize) ->
                     };
                     let nrm = left(d);
                     let mut v = [w(p) * nrm[0], w(p) * nrm[1]];
-                    for axis in (0..2).filter(|&axis| on(axis) && d[axis].abs() > 0.2) {
-                        let t = -v[axis] / d[axis];
-                        v = [v[0] + t * d[0], v[1] + t * d[1]];
+                    // Bound a shallow cut's mitre to five widths while keeping both
+                    // endpoints on the shared line. Only the width may taper.
+                    for axis in (0..2).filter(|&axis| on(axis)) {
+                        let across = 1 - axis;
+                        v[across] = nrm[across].signum() * w(p) / d[axis].abs().max(0.2);
                         v[axis] = 0.0;
                     }
                     v
                 }
                 (None, None) => [0.0, 0.0],
             };
-            [0, 1].map(|k| (p[k] + libm::round(delta[k]) as i32).clamp(0, c))
+            // Only a shared endpoint belongs on the border. A rounded inner
+            // corner just inside it has no counterpart in the neighbouring cell.
+            let inset = i32::from(!on_square(p));
+            [0, 1].map(|k| (p[k] + libm::round(delta[k]) as i32).clamp(inset, c - inset))
         })
         .collect()
 }
@@ -555,7 +733,7 @@ pub fn mesh_storeys(
     let origin_y = cell.origin().y as f64;
     let mpu = |y: i32| metres_per_unit_at(origin_y + f64::from(y));
     let lines = Lines { words };
-    let mut ground_ends: Vec<(u64, u32)> = storeys.ground_ends.iter().map(|&p| (yx(p), 0)).collect();
+    let mut ground_ends: Vec<(u64, u32)> = storeys.ground_ends.keys().map(|&[p, _]| (yx(p), 0)).collect();
     ground_ends.sort_unstable();
     ground_ends.dedup();
     let mut b = Build::default();
@@ -571,9 +749,12 @@ pub fn mesh_storeys(
         let way = |l: u32| lines.way(l).and_then(|w| storeys.way(w));
         let depth = |l: u32| way(l).map_or(0.0, |w| w.depth_m);
         // The face edges of the sheet in pieces.
+        let mut moved = align_ends(plan, &ground_ends);
+        align_walks(plan, storeys, words, &mut moved);
+        let vertex = |v: u32| moved.get(&v).copied().unwrap_or(plan.vertices[v as usize]);
         let mut pieces: Vec<(P, P, u32, u32, EdgeKind)> = Vec::new();
         for e in plan.edges.iter().filter(|e| sheet(e.left) || sheet(e.right)) {
-            let (pa, pb) = (plan.vertices[e.a as usize], plan.vertices[e.b as usize]);
+            let (pa, pb) = (vertex(e.a), vertex(e.b));
             // The sheet's faces split it: past the sheet lies nothing of the storey.
             let l = [e.left, e.right]
                 .iter()
@@ -584,7 +765,7 @@ pub fn mesh_storeys(
             let len = libm::hypot(f64::from(pb[0] - pa[0]), f64::from(pb[1] - pa[1])) * mpu(mid);
             // An end line of the free outline takes storey 0's points on it, where it has any.
             let ground = if e.kind == EdgeKind::DeckEdge && sheet(e.left) != sheet(e.right) {
-                on_segment(&ground_ends, pa, pb)
+                on_segment(&ground_ends, pa, pb, storeys)
             } else {
                 Vec::new()
             };
@@ -608,9 +789,10 @@ pub fn mesh_storeys(
         // of storey 0's paved face or shoulder past it: the two meshes stand at one height on the line.
         for &(pa, pc, left, right, _) in pieces.iter().filter(|p| p.4 == EdgeKind::DeckEdge && sheet(p.2) != sheet(p.3))
         {
-            let l = label(if sheet(left) { left } else { right });
+            let (l, opposite) = if sheet(left) { (label(left), [pc, pa]) } else { (label(right), [pa, pc]) };
+            let shared = storeys.ground_ends.get(&opposite);
             for p in [pa, pc] {
-                if let Some(g) = stub_label(words, &lines, l, p, mpu(p[1])) {
+                if let Some(g) = stub_label(&lines, l, p, mpu(p[1]), shared) {
                     b.relabel.push((corner_key(p, l), g));
                 }
             }
@@ -669,19 +851,31 @@ pub fn mesh_storeys(
                 }
                 continue;
             }
-            let end = matches!(kind, EdgeKind::DeckEdge | EdgeKind::CellBorder);
-            if !torn && (end || on_cell_line(pa, pc)) {
+            if !torn && (kind == EdgeKind::CellBorder || on_cell_line(pa, pc)) {
                 open.push([pa, pc]);
                 continue;
             }
             for &s_left in sides {
                 let f = if s_left { left } else { right };
                 let l = label(f);
+                let band = plan.faces[f as usize].surface == Surface::DeckEdge;
+                let end = !torn && kind == EdgeKind::DeckEdge;
+                if end {
+                    // The parapet's seat can overhang the abutment. Close just the exposed
+                    // end of the slab there, keeping the parapet along the road.
+                    let cap = band
+                        && !storeys.ground_ends.contains_key(&[pa, pc])
+                        && stub_label(&lines, l, part_of(pa, pc, 1, 2), mpu(pa[1]), None).is_none();
+                    if !cap {
+                        open.push([pa, pc]);
+                        continue;
+                    }
+                }
                 let d = -depth(l);
                 wall(&mut b, EDGE, (pa, pc), s_left, (l, l), ([d; 2], [0.0; 2]));
                 // The parapet or the railing stands on the band: across a deck's free end it would stand on
                 // the carriageway.
-                if plan.faces[f as usize].surface == Surface::DeckEdge {
+                if band && !end {
                     free.push(if s_left { (pa, pc, l) } else { (pc, pa, l) });
                 }
             }
@@ -741,14 +935,40 @@ pub fn mesh_storeys(
                 let ok: Vec<bool> = (inner.iter().enumerate())
                     .map(|(i, q)| !paved_at(plan, [f64::from(q[0]), f64::from(q[1])]) && clear(i))
                     .collect();
+                // A side road can meet the band between two samples. Leave a gap only at its
+                // own grade: a road running underneath needs the barrier above it.
+                let arms = lines.way(ls[0]).and_then(|w| storeys.mouths.get(&w));
+                let stands = |i: usize| {
+                    if !ok[i] || !ok[i + 1] {
+                        return false;
+                    }
+                    let Some(arms) = arms else {
+                        return true;
+                    };
+                    !(1..4).any(|k| {
+                        let q = part_of(pts[i], pts[i + 1], k, 4).map(f64::from);
+                        let Some(l) = find(words, q) else { return false };
+                        if !lines.way(l).is_some_and(|w| arms.contains(&w)) {
+                            return false;
+                        }
+                        let surface = records::label(words, l)[0] & 0xff;
+                        if surface != Surface::Carriageway as u32 && surface != Surface::Crossing as u32 {
+                            return false;
+                        }
+                        lines
+                            .foot(l, q)
+                            .zip(lines.foot(ls[i], q))
+                            .is_some_and(|(a, b)| (a.2 - b.2).abs() <= STUB_STEP_M)
+                    })
+                };
                 let mut k = 0;
                 while k + 1 < pts.len() {
-                    if !(ok[k] && ok[k + 1]) {
+                    if !stands(k) {
                         k += 1;
                         continue;
                     }
                     let mut e = k + 1;
-                    while e + 1 < pts.len() && ok[e + 1] {
+                    while e + 1 < pts.len() && stands(e) {
                         e += 1;
                     }
                     let (p, q, l) = (&pts[k..=e], &inner[k..=e], &ls[k..=e]);

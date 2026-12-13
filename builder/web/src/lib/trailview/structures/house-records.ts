@@ -1,8 +1,9 @@
 // The houses of a feature tile as houses.wgsl reads them: a record per building that the tile owns,
 // and a mesh of walls and a roof for the footprints that no template fits. A worker uses it.
 import earcut from 'earcut';
-import { EXTENT, square, unitScale, type Feature } from '../stream/features';
+import { EXTENT, square, unitScale, type Feature, type FeaturePart } from '../stream/features';
 import { fronts, metresPerUnit, type Node } from '../terrain/bins';
+import { localRing, twiceArea } from '../terrain/town';
 
 /** Words of a record, as `House` in houses.wgsl. */
 export const RECORD_WORDS = 8;
@@ -146,29 +147,6 @@ function kindOf(tag: string, area: number, landuse?: string): number {
     return BLOCK;
 }
 
-/** The smallest rectangle about an outline with one side along one of its edges: its middle, the angle of its first side, and its sides. */
-function rectangle(ring: number[][]): { x: number; y: number; angle: number; width: number; depth: number } {
-    let best = { area: Infinity, x: 0, y: 0, angle: 0, width: 0, depth: 0 };
-    ring.forEach((a, i) => {
-        const b = ring[(i + 1) % ring.length], angle = Math.atan2(b[1] - a[1], b[0] - a[0]), c = Math.cos(angle), s = Math.sin(angle);
-        let [u0, u1, v0, v1] = [Infinity, -Infinity, Infinity, -Infinity];
-        for (const [x, y] of ring) {
-            const u = x * c + y * s, v = -x * s + y * c;
-            [u0, u1, v0, v1] = [Math.min(u0, u), Math.max(u1, u), Math.min(v0, v), Math.max(v1, v)];
-        }
-        const area = (u1 - u0) * (v1 - v0);
-        if (area >= best.area) return;
-        const u = (u0 + u1) / 2, v = (v0 + v1) / 2;
-        best = { area, x: u * c - v * s, y: u * s + v * c, angle, width: u1 - u0, depth: v1 - v0 };
-    });
-    return best;
-}
-
-const twiceArea = (ring: number[][]) => ring.reduce((sum, [x, y], i) => {
-    const [px, py] = ring[(i + ring.length - 1) % ring.length];
-    return sum + px * y - x * py;
-}, 0);
-
 interface Part { x: number; y: number; width: number; depth: number }
 
 /**
@@ -234,7 +212,7 @@ function parts(ring: number[][], fit: { x: number; y: number; angle: number }): 
  * The wall of a house's rectangle that faces `front` (east, south), + 1, as `front` of houses.wgsl numbers
  * them: 1 across −, 2 along +, 3 across +, 4 along −; 0 without a front.
  */
-function door(angle: number, front?: [number, number]): number {
+export function door(angle: number, front?: [number, number]): number {
     if (!front) return 0;
     const along = front[0] * Math.cos(angle) - front[1] * Math.sin(angle), across = -front[0] * Math.sin(angle) - front[1] * Math.cos(angle);
     return Math.abs(along) >= Math.abs(across) ? (along > 0 ? 2 : 4) : across > 0 ? 3 : 1;
@@ -257,37 +235,78 @@ function segmentMetres(x: number, y: number, ax: number, ay: number, bx: number,
 /** A stable seed from a point. */
 const seedOf = (x: number, y: number) => (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 16;
 
-/** The houses of feature tile `tile` whose rectangle's middle lies in the square of `owned`, a tile at or under it. */
-export function tileHouses(list: Feature[], tile: Node, owned: Node = tile): TileHouses {
-    const scale = unitScale(tile.level), [west, north, size] = square(tile, owned);
-    const records: number[] = [], outlines: number[] = [], floats = new Float32Array(1), word = new Uint32Array(floats.buffer);
-    const f32 = (v: number) => ((floats[0] = v), word[0]);
-    const left = tile.x * EXTENT, top = tile.y * EXTENT, faces = fronts(list, tile);
-    // The chords of the tunnel parts' rooms: their ends in tile units and their half-widths.
-    const rooms = list.filter(f => f.kind === 'tunnel-tube').flatMap(f => f.parts.map(p => [...p.xy.slice(0, 4), parseFloat(f.tags.half) || 0]));
-    let building = -1;
+/** The same outline can start at any corner and run either way. */
+function ringKey(xy: FeaturePart['xy']): string {
+    const n = xy.length, before = (a: number, b: number) => xy[a] < xy[b] || (xy[a] === xy[b] && xy[a + 1] < xy[b + 1]);
+    let first = 0;
+    for (let i = 2; i < n; i += 2) if (before(i, first)) first = i;
+    const step = before((first + 2) % n, (first + n - 2) % n) ? 2 : -2;
+    let key = '';
+    for (let i = 0, j = first; i < n; i += 2, j = (j + n + step) % n) key += `${xy[j]},${xy[j + 1]};`;
+    return key;
+}
+
+interface Building { feature: Feature; part: FeaturePart; index: number; tag: string; levels: number; height: number; top: number }
+/** All quarters of a decoded tile share the selection, in the order of the first occurrence of each footprint. */
+const selected = new WeakMap<Feature[], Building[]>();
+
+/** A way and a relation can describe the same outer walls. Draw the taller one once, or the two facades fight for depth. */
+function buildings(list: Feature[]) {
+    const known = selected.get(list);
+    if (known) return known;
+    const kept = new Map<string, Building>();
+    let index = -1;
     for (const feature of list) {
         if (feature.kind !== 'building') continue;
-        // The wall that faces its road; fronts() lists the buildings in this order.
-        const front = faces[++building];
+        index++;
         const tag = feature.tags.building ?? 'yes', part = feature.parts.find(p => p.outer);
         if (SKIPPED.has(tag) || !part || part.xy.length < 6) continue;
-        // Metres east and north of the first vertex.
-        const x0 = part.xy[0], y0 = part.xy[1], unit = metresPerUnit((top + y0) * scale), m = unit * scale;
-        let ring: number[][] = [];
-        for (let i = 0; i < part.xy.length; i += 2) ring.push([(part.xy[i] - x0) * m, -(part.xy[i + 1] - y0) * m]);
-        if (twiceArea(ring) < 0) ring = ring.reverse();
-        const area = twiceArea(ring) / 2, fit = rectangle(ring);
+        const levels = parseFloat(feature.tags['building:levels'] ?? ''), height = parseFloat(feature.tags.height ?? '');
+        const top = height > 0 ? height : levels > 0 ? levels * STOREY_M : 0;
+        const key = ringKey(part.xy), other = kept.get(key);
+        if (!other || top > other.top || (top === other.top && feature.parts.length > other.feature.parts.length)) {
+            kept.set(key, { feature, part, index, tag, levels, height, top });
+        }
+    }
+    const result = Array.from(kept.values());
+    selected.set(list, result);
+    return result;
+}
+
+/** The house worker selects by owner. Street placement uses only the fronts without mapped access. */
+export function* fittedHomes(list: Feature[], tile: Node, owned?: Node) {
+    const scale = unitScale(tile.level), [west, north, size] = square(tile, owned ?? tile);
+    const left = tile.x * EXTENT, top = tile.y * EXTENT, faces = fronts(list, tile);
+    for (const { feature, part, index: building, tag, levels, height } of buildings(list)) {
+        const { front, fit, area, crosses } = faces[building];
+        if (!owned && !front) continue;
+        const x0 = part.xy[0], y0 = part.xy[1];
+        const unit = metresPerUnit((top + y0) * scale), m = unit * scale;
         if (area <= 0 || fit.width <= 0 || fit.depth <= 0) continue;
         const tx = x0 + fit.x / m, ty = y0 - fit.y / m;
-        if (tx < west || tx >= west + size || ty < north || ty >= north + size) continue;
-        const kind = kindOf(tag, area, feature.tags.landuse), levels = parseFloat(feature.tags['building:levels'] ?? ''), height = parseFloat(feature.tags.height ?? '');
+        if (owned && (tx < west || tx >= west + size || ty < north || ty >= north + size)) continue;
+        const kind = kindOf(tag, area, feature.tags.landuse);
         // A large footprint without a kind is a hall or a barn more often than flats.
         const low = LOW.has(tag) || kind === INDUSTRIAL || (kind === BLOCK && !BLOCKS.has(tag));
         const wall = levels > 0 ? levels * STOREY_M : height > 0 ? 0.65 * height : low ? 7 : 0;
-        const pieces = area / (fit.width * fit.depth) >= RECTANGULAR ? [fit] : parts(ring, fit), outline = !pieces;
-        // All parts of a building take the seed of its rectangle, so they share its colours and its pitch.
-        const seed = seedOf(Math.round((left + tx) * scale), Math.round((top + ty) * scale));
+        const rectangular = area >= RECTANGULAR * fit.width * fit.depth;
+        const template = rectangular && !crosses;
+        const x = Math.round((left + tx) * scale), y = Math.round((top + ty) * scale);
+        yield { feature, part, front, building, x0, y0, x, y, unit, m, fit, kind, wall, rectangular, template, seed: seedOf(x, y) };
+    }
+}
+
+/** The houses of feature tile `tile` whose rectangle's middle lies in the square of `owned`, a tile at or under it. */
+export function tileHouses(list: Feature[], tile: Node, owned: Node = tile): TileHouses {
+    const scale = unitScale(tile.level);
+    const records: number[] = [], outlines: number[] = [], floats = new Float32Array(1), word = new Uint32Array(floats.buffer);
+    const f32 = (v: number) => ((floats[0] = v), word[0]);
+    const left = tile.x * EXTENT, top = tile.y * EXTENT;
+    // The chords of the tunnel parts' rooms: their ends in tile units and their half-widths.
+    const rooms = list.filter(f => f.kind === 'tunnel-tube').flatMap(f => f.parts.map(p => [...p.xy.slice(0, 4), parseFloat(f.tags.half) || 0]));
+    for (const { feature, part, front, x0, y0, unit, m, fit, kind, wall, rectangular, template, seed } of fittedHomes(list, tile, owned)) {
+        const ring = template ? [] : localRing(part.xy, m);
+        const pieces = template ? [fit] : parts(ring, fit), outline = !pieces;
         const flatRoof = feature.tags['roof:shape'] === 'flat', roof = ROOFS[feature.tags['roof:shape'] ?? ''] ?? 0;
         const index = records.length / RECORD_WORDS;
         for (const piece of pieces ?? [fit]) {
@@ -295,7 +314,7 @@ export function tileHouses(list: Feature[], tile: Node, owned: Node = tile): Til
             const x = Math.round((left + x0 + piece.x / m) * scale), y = Math.round((top + y0 - piece.y / m) * scale);
             const cx = x0 + piece.x / m, cy = y0 - piece.y / m, reach = Math.hypot(L, W) / 2 + PART_REACH_M;
             const over = rooms.some(([ax, ay, bx, by, half]) => segmentMetres(cx, cy, ax, ay, bx, by, m) <= MITRE * half + reach);
-            records.push(x, y, f32(angle), f32(L), f32(W), f32(outline ? wall || (kind === GREENHOUSE ? GREENHOUSE_WALL_M : OUTLINE_WALL_M) : wall), f32(unit),
+            records.push(x, y, f32(angle), f32(L), f32(W), f32(outline && !rectangular ? wall || (kind === GREENHOUSE ? GREENHOUSE_WALL_M : OUTLINE_WALL_M) : wall), f32(unit),
                 (kind | (roof << 4) | (+outline << 6) | (+flatRoof << 7) | (door(angle, front) << 8) | (+over << 11) | (seed << 16)) >>> 0);
         }
         if (!outline) continue;

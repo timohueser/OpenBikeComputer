@@ -1,13 +1,16 @@
 @import "../../../../docs/assets/theme.css";
 
-/* The two routes of the compare screen, and the line of a ride on the map and on a plain ground. */
+/* The line of a ride on the map and on a plain ground. */
 :root {
-    --compare-a: var(--water);
-    --compare-b: #c8701f;
     --ride: #0b8f8b;
+    /* The housing of the device as the pages draw it, the same in both looks. */
+    --housing: #2f6350;
+    --housing-rim: #8be3bc;
+    --housing-key: #2b2f36;
+    --housing-bezel: #101317;
     /* A connected device, in the greens of its housing: on the page, and on the rust top bar. */
-    --connected: #2f6350;
-    --connected-on-rust: #8be3bc;
+    --connected: var(--housing);
+    --connected-on-rust: var(--housing-rim);
     /* The five zones of heart rate and of power, from easy to hard: grey, blue, green, yellow, red. */
     --zone-1: #b8b5a6;
     --zone-2: #6790b4;
@@ -18,12 +21,12 @@
     --speed: #3f68b0;
     --cadence: #74508f;
     --heart-rate: var(--rust);
-    /* The shadow of a control that floats over a map or a view. */
-    --planner-shadow: 0 6px 18px rgba(28, 27, 20, .12);
     /* Links are rust in light and tan in dark, so amber stays the one action colour in both. */
     --link: var(--forest);
-    /* The fill of a highlighted place on a map. */
-    --place-disc: var(--rust);
+    /* The fill of a highlighted place on a map; a place on the map of a route page is a dot, and a disc when lit. */
+    --place-disc: var(--amber);
+    --place-dot: var(--rust);
+    --on-place-dot: #fff;
     /* The picture box of a list row; the row image of a cover is sized for it. */
     --row-picture-width: 150px;
     --row-picture-height: 100px;
@@ -37,11 +40,9 @@
 }
 
 :root[data-theme="dark"] {
-    --planner-shadow: 0 6px 18px rgba(0, 0, 0, .4);
     --link: var(--wood);
-    --compare-b: #e8964a;
     --ride: #3fd0c6;
-    --connected: #8be3bc;
+    --connected: var(--housing-rim);
     --zone-1: #6f6c5f;
     --zone-2: #6c9cc4;
     --zone-3: #79ad72;
@@ -50,5 +51,5 @@
     --speed: #7aa7f0;
     --cadence: #c2a3dc;
     --heart-rate: #e0874c;
-    --place-disc: #c8642a;
+    --place-dot: #c8642a;
 }

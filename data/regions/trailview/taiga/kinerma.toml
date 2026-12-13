@@ -1,0 +1,6 @@
+name = "TrailView taiga: Kinerma"
+kind = "box"
+# west, south, east, north
+box = [32.3, 61.3, 33.35, 61.75]
+countries = ["RU"]
+time_zone = "Europe/Moscow"

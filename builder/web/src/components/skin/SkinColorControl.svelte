@@ -68,8 +68,8 @@
 ></button>
 
 {#if open}
-    <div class="popover" bind:this={pop} style:left="{pos.left}px" style:top="{pos.top}px">
-        <div class="small faint">Device palette</div>
+    <div class="popover obc-float" bind:this={pop} style:left="{pos.left}px" style:top="{pos.top}px">
+        <div class="small">Device palette</div>
         <div class="palette">
             {#each palette as hex (hex)}
                 <button
@@ -97,7 +97,7 @@
         height: 24px;
         padding: 0;
         border: 1px solid var(--line-strong);
-        border-radius: 6px;
+        border-radius: var(--radius-control);
     }
 
     .popover {
@@ -105,10 +105,11 @@
         z-index: 2600;
         width: 220px;
         padding: 10px;
-        background: var(--panel);
-        border: 1px solid var(--parchment-3);
-        border-radius: 12px;
-        box-shadow: 0 12px 32px rgba(36, 51, 28, 0.24);
+    }
+
+    .small {
+        color: var(--ink-soft);
+        font-size: 13px;
     }
 
     .palette {
@@ -122,12 +123,12 @@
         aspect-ratio: 1;
         min-width: 0;
         padding: 0;
-        border: 1px solid rgba(36, 51, 28, 0.2);
-        border-radius: 4px;
+        border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+        border-radius: 3px;
     }
 
     .cell.current {
-        outline: 2px solid var(--forest);
+        outline: 2px solid var(--ink);
         outline-offset: 1px;
     }
 
@@ -136,7 +137,6 @@
         align-items: center;
         gap: 7px;
         margin-top: 10px;
-        color: var(--ink-faint);
     }
 
     .custom input {

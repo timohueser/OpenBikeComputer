@@ -1,0 +1,6 @@
+name = "TrailView dinaric: Bjelašnica"
+kind = "box"
+# west, south, east, north
+box = [17.86, 43.45, 18.50, 43.89]
+countries = ["BA"]
+time_zone = "Europe/Sarajevo"

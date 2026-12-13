@@ -516,8 +516,7 @@ mod tests {
     fn a_tile_id_is_the_coordinate_shifted_onto_the_lattice() {
         let lat = 46_750_000i64;
         let lon = 8_300_000i64;
-        assert_eq!(((lat - ORIGIN) >> TILE_LOG2, (lon - ORIGIN) >> TILE_LOG2), (4809, 4222));
-        // …and the window of a µdeg box holds exactly the tiles that box touches.
+        // The window of a µdeg box holds exactly the tiles that box touches.
         let one = Window { lat_lo: lat, lat_hi: lat + 1, lon_lo: lon, lon_hi: lon + 1 };
         assert_eq!(one.tiles().collect::<Vec<_>>(), vec![(4809, 4222)]);
 

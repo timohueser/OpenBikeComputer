@@ -1,0 +1,6 @@
+name = "TrailView pindus: Galičica"
+kind = "box"
+# west, south, east, north
+box = [20.44, 40.76, 21.04, 41.30]
+countries = ["MK", "AL"]
+time_zone = "Europe/Skopje"

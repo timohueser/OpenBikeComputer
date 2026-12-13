@@ -68,23 +68,23 @@
 {#if shown}
     <Window title={`Photo ${at + 1} of ${photos.length}`} wide {onClose}>
         <div class="photos">
-            <ul bind:this={list} aria-label="Photos of the ride">
+            <ul bind:this={list} aria-label="Photos">
                 {#each photos as photo, i (photo.id)}
                     <li><button type="button" aria-label={`Photo ${i + 1}`} aria-current={i === at} onclick={() => go(i)}><img src={photo.url} alt="" /></button></li>
                 {/each}
             </ul>
-            <button type="button" class="step" aria-label="Photo before" disabled={at === 0} onclick={() => go(at - 1)}><span class="back"><Icon name="chevron" /></span></button>
+            <button type="button" class="obc-key obc-square obc-quiet step" aria-label="Photo before" disabled={at === 0} onclick={() => go(at - 1)}><span class="back"><Icon name="chevron" /></span></button>
             <div class="frame"><img src={copy?.id === shown.id ? copy.url : shown.url} alt={`Photo ${at + 1} of ${photos.length}`} style:--shape={shape}
                 onload={event => { const image = event.currentTarget as HTMLImageElement; shape = image.naturalWidth / image.naturalHeight; }} /></div>
-            <button type="button" class="step" aria-label="Next photo" disabled={at === photos.length - 1} onclick={() => go(at + 1)}><Icon name="chevron" /></button>
+            <button type="button" class="obc-key obc-square obc-quiet step" aria-label="Next photo" disabled={at === photos.length - 1} onclick={() => go(at + 1)}><Icon name="chevron" /></button>
             <div class="foot">
                 <span>{shown.text}</span>
                 {#if failure}<span class="failure" role="alert">{failure}</span>{/if}
-                <button type="button" class="use" aria-pressed={shown.id === card}
+                <button type="button" class="obc-key obc-small obc-quiet use" aria-pressed={shown.id === card}
                     onclick={() => act(() => library.setCardPhoto(ride, shown.id === card ? null : shown.id))}>
                     {#if shown.id === card}<Icon name="check" size={14} />{/if}Use for the card
                 </button>
-                <button type="button" class="remove" onclick={() => act(() => library.removePhoto(shown.id))}>Remove</button>
+                <button type="button" class="obc-key obc-small obc-quiet obc-danger" onclick={() => act(() => library.removePhoto(shown.id))}>Remove</button>
             </div>
         </div>
     </Window>
@@ -119,14 +119,14 @@
         width: 100%;
         padding: 0;
         border: 0;
-        border-radius: 5px;
-        background: var(--parchment-2);
+        border-radius: 4px;
+        background: var(--tan-1);
     }
     ul img {
         display: block;
         width: 100%;
         aspect-ratio: 4 / 3;
-        border-radius: 5px;
+        border-radius: 4px;
         object-fit: cover;
     }
     ul button[aria-current="true"] {
@@ -149,28 +149,12 @@
         display: block;
         width: min(100cqw, calc(100cqh * var(--shape)));
         aspect-ratio: var(--shape);
-        border-radius: 8px;
-        background: var(--parchment-2);
+        border-radius: var(--radius-frame);
+        background: var(--tan-1);
         object-fit: cover;
     }
     .step {
-        display: grid;
-        place-items: center;
         align-self: center;
-        width: 36px;
-        height: 36px;
-        padding: 0;
-        border: 0;
-        border-radius: 6px;
-        background: none;
-        color: var(--ink-soft);
-    }
-    .step:not(:disabled):hover {
-        background: var(--parchment-2);
-        color: var(--ink);
-    }
-    .step:disabled {
-        color: var(--line-strong);
     }
     .back {
         display: grid;
@@ -180,8 +164,8 @@
         display: flex;
         grid-column: 3;
         gap: 12px;
-        align-items: baseline;
-        padding-top: 12px;
+        align-items: center;
+        padding-top: 8px;
         color: var(--ink-soft);
         font-size: 13px;
         font-variant-numeric: tabular-nums;
@@ -189,31 +173,9 @@
     .failure {
         color: var(--coral);
     }
-    /* Text with no line, at the far end; "Remove" is coral. */
-    .use, .remove {
-        display: flex;
-        gap: 4px;
-        align-items: center;
-        padding: 4px 8px;
-        border: 0;
-        border-radius: 6px;
-        background: none;
-        color: var(--ink-soft);
-        font-size: 13px;
-    }
+    /* The keys stand at the far end. */
     .use {
-        margin: -4px 0 -4px auto;
-    }
-    .use[aria-pressed="true"] {
-        color: var(--ink);
-    }
-    /* The two buttons touch: their text is 16 px apart. */
-    .remove {
-        margin: -4px -8px -4px -12px;
-        color: var(--coral);
-    }
-    .use:hover, .remove:hover {
-        background: var(--parchment-2);
+        margin-left: auto;
     }
     /* On a phone the photo has the width of the screen, and the list is a row under the foot: the row replaces the arrows. */
     @media (max-width: 760px) {
@@ -221,7 +183,7 @@
             grid-template-columns: minmax(0, 1fr);
             grid-template-rows: min(62dvh, 100vw) auto auto;
         }
-        .step {
+        .photos .step {
             display: none;
         }
         .frame {

@@ -8,6 +8,7 @@
 //! boundary cannot resynchronise.
 
 use defmt::warn;
+use embassy_time::{with_timeout, Duration};
 use embassy_usb::driver::{Endpoint as _, EndpointError, EndpointIn, EndpointOut};
 use obc_link::flat::{padded_record_len, Reassembler, RecordFault};
 
@@ -102,6 +103,10 @@ impl RecordReader {
     }
 }
 
+/// How long one packet may wait for the host to read. A host that stops reading without a bus
+/// reset leaves the endpoint enabled, so nothing else ends the wait.
+const SEND_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// Writes records to one bulk IN endpoint. The length prefix goes out as its own transfer,
 /// because the frame is the engine's reaction buffer and cannot get four more bytes in front of
 /// it. Packet boundaries carry no protocol meaning, and the driver is the only writer here.
@@ -114,7 +119,8 @@ impl RecordWriter {
         RecordWriter { ep }
     }
 
-    /// Send one record. `false` means the endpoint failed and the link is over.
+    /// Send one record. `false` means the endpoint failed or the host stopped reading, and the link
+    /// is over.
     pub(crate) async fn send(&mut self, frame: &[u8]) -> bool {
         let Ok(len) = u32::try_from(frame.len()) else {
             warn!("usb: [rec] a {}-byte frame cannot carry a u32 length prefix — dropping", frame.len());
@@ -134,9 +140,20 @@ impl RecordWriter {
         padding == 0 || self.write(&[0; 3][..padding]).await.is_ok()
     }
 
-    async fn write(&mut self, bytes: &[u8]) -> Result<(), EndpointError> {
-        self.ep.write(bytes).await.inspect_err(|e| {
-            warn!("usb: [rec] write failed: {:?}", defmt::Debug2Format(e));
-        })
+    /// One packet. The driver's only wait is for the host to take the previous packet, and nothing
+    /// is armed before it ends, so a timed-out write arms nothing. The previous packet stays armed,
+    /// and the next host's first read takes it: one stale packet, which that host's framing refuses.
+    async fn write(&mut self, bytes: &[u8]) -> Result<(), ()> {
+        match with_timeout(SEND_TIMEOUT, self.ep.write(bytes)).await {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(e)) => {
+                warn!("usb: [rec] write failed: {:?}", defmt::Debug2Format(&e));
+                Err(())
+            }
+            Err(_) => {
+                warn!("usb: [rec] the host read nothing for {} s — ending the link", SEND_TIMEOUT.as_secs());
+                Err(())
+            }
+        }
     }
 }

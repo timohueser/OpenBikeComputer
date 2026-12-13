@@ -46,13 +46,15 @@ use crate::flat_store::{Lane, Outcome, Reply, Request, Writer};
 
 use super::gatt::Server;
 
-/// One indication, bounded. A response is a confirmed indication, and trouble-host blocks until the
-/// peer's `HandleValueConfirmation` for up to the 30 s ATT transaction timeout. A peer that stops
-/// confirming must not park this task past the supervision timeout.
-const INDICATE_TIMEOUT: Duration = Duration::from_secs(5);
+/// One send to the peer, bounded. A response is a confirmed indication, and trouble-host blocks until
+/// the peer's `HandleValueConfirmation` for up to the 30 s ATT transaction timeout. A stream record
+/// waits for the peer's channel credits, which a phone that stops reading never grants. Either way
+/// the link stays up, so the supervision timeout never ends the wait: this does, and the channel
+/// goes down with it.
+const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// How long the GATT pump waits for the driver to consume a staged record. Not
-/// [`INDICATE_TIMEOUT`]: this bounds a hand-off between two of our own futures on one executor,
+/// [`SEND_TIMEOUT`]: this bounds a hand-off between two of our own futures on one executor,
 /// while that one bounds a peer's confirmation, which is a radio round trip.
 const CONTROL_TAKEN_TIMEOUT: Duration = Duration::from_millis(500);
 
@@ -480,7 +482,7 @@ async fn pump(
                     // One confirmed indication carries the response.
                     Channel::Control => {
                         match with_timeout(
-                            INDICATE_TIMEOUT,
+                            SEND_TIMEOUT,
                             server.obc.object_control.indicate_raw(conn, lane.sent(len), false),
                         )
                         .await
@@ -496,7 +498,13 @@ async fn pump(
                             }
                         }
                     }
-                    Channel::Stream => tx.send(stack, lane.sent(len)).await.is_ok(),
+                    Channel::Stream => match with_timeout(SEND_TIMEOUT, tx.send(stack, lane.sent(len))).await {
+                        Ok(sent) => sent.is_ok(),
+                        Err(_) => {
+                            warn!("ble: [v4] stream send timed out — the peer stopped reading");
+                            false
+                        }
+                    },
                 };
                 if !ok {
                     return Some("send");
@@ -506,11 +514,8 @@ async fn pump(
                 // The terminal answer is still a confirmed indication: the client must know that
                 // FORMAT reached durable media before the link disappears. A brief beat lets the
                 // controller finish the confirmation exchange.
-                match with_timeout(
-                    INDICATE_TIMEOUT,
-                    server.obc.object_control.indicate_raw(conn, lane.sent(len), false),
-                )
-                .await
+                match with_timeout(SEND_TIMEOUT, server.obc.object_control.indicate_raw(conn, lane.sent(len), false))
+                    .await
                 {
                     Ok(Ok(())) => {}
                     Ok(Err(e)) => {

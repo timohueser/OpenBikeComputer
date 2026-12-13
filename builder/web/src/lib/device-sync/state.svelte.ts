@@ -154,7 +154,7 @@ export function startDeviceSync(library: Library): () => void {
     function stopMap(): void {
         if (deviceSync.map?.storing) return;
         stopped = true;
-        sending?.abort(new DOMException('The rider stopped the map send.', 'AbortError'));
+        sending?.abort(new DOMException('The map send was stopped.', 'AbortError'));
     }
 
     /** A sync now, or one more after the sync that runs, with no check of `tried`. */

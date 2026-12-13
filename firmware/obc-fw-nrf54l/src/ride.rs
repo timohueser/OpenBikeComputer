@@ -42,6 +42,10 @@ const WDT_FEED_CAP_MS: u32 = 12_000;
 /// sleeps 30 s between stamps, so this is twice that plus margin. A stamp slightly newer than the
 /// loop's own `now` counts as fresh, not as a wrapped staleness.
 const INPUT_HB_STALE_MS: u32 = 65_000;
+/// How long the card may stay lost before the ride tries its one restart: about ten failed probes.
+/// A card that only needs re-identifying is back within one cool-down; one that is still gone needs
+/// what a probe cannot give, a reset of the SoC.
+const STORAGE_RESTART_AFTER_S: u64 = 300;
 
 /// The single sensor or host wake the event-driven map loop selects on, so the loop sleeps until a
 /// datapoint arrives. With real sensors it is the hub's datapoint edge, with `debug-uart` the
@@ -730,6 +734,11 @@ pub(crate) async fn run_app(
     // gets there leaves its failed-boot count standing.
     let mut keep_due: Option<Instant> = None;
     let mut kept = false;
+    // A panel lost at boot gets no restart: the boot decided for it.
+    let panel_lost_at_boot = display.degraded();
+    let mut panel_cued = false;
+    // Since when the card transport has been latched off without a break.
+    let mut storage_lost_since: Option<Instant> = None;
     let mut requested_package = None;
     let mut cached_staged = None;
     let mut dfu_scan = None;
@@ -798,10 +807,23 @@ pub(crate) async fn run_app(
             defmt::info!("stack high-water {=usize} / {=usize} B (new peak)", hw, stackmeter::total());
         }
 
-        // The panel degraded for good: a failed boot, which the bootloader counts.
+        // The panel is gone. Warn once, then try the one restart that may bring it back, never
+        // under a transfer; the ride journal brings the ride back with it. Until then, or when the
+        // restart may not run, the ride goes on without the panel: every present is a no-op, and
+        // recording continues.
         if display.degraded() {
-            defmt::error!("display degraded — resetting");
-            crate::board::reset();
+            if !panel_cued {
+                panel_cued = true;
+                defmt::error!("display degraded — riding on without the panel");
+                if let Some(volume) = app.settings().sound.volume() {
+                    let notes = obc_platform::sound::pattern(obc_ports::Cue::PanelLost);
+                    obc_ports::Sounder::play(&mut buzzer, notes, volume);
+                    Timer::after_millis(notes.iter().map(|n| u64::from(n.ms)).sum()).await;
+                }
+            }
+            if !panel_lost_at_boot && !crate::flat_store::transfer_active() {
+                crate::board::restart_once("the panel is lost");
+            }
         }
         // Feed the watchdog, gated on the input plane's heartbeat: this pass proves thread mode
         // alive and the stamp proves the recognizer alive, so either plane wedging stops the feed.
@@ -850,6 +872,12 @@ pub(crate) async fn run_app(
         // and the cue plays once for each outage.
         if crate::flpr_mux::storage_latched() {
             exec.facts.raise_alerts(obc_app::Alert::StorageLost);
+            let since = *storage_lost_since.get_or_insert_with(Instant::now);
+            if since.elapsed().as_secs() >= STORAGE_RESTART_AFTER_S {
+                crate::board::restart_once("the card is lost");
+            }
+        } else {
+            storage_lost_since = None;
         }
 
         // The sensor task publishes once GPS responds or its startup deadline passes, then on every
@@ -2941,7 +2969,8 @@ pub(crate) async fn run_app(
             if !kept && presented_ok && keep_due.is_none() {
                 keep_due = Some(t_tail + embassy_time::Duration::from_secs(KEEP_AFTER_S));
             }
-            if keep_due.is_some_and(|due| t_tail >= due) {
+            // Without the panel the firmware has not proved itself, so the count stands.
+            if keep_due.is_some_and(|due| t_tail >= due) && !display.degraded() {
                 keep_due = None;
                 kept = true;
                 if let Some(installed) = crate::dfu::keep(settings_store) {

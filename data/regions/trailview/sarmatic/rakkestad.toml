@@ -1,0 +1,6 @@
+name = "TrailView sarmatic: Rakkestad"
+kind = "box"
+# west, south, east, north
+box = [10.95, 59.25, 11.55, 59.65]
+countries = ["NO"]
+time_zone = "Europe/Oslo"

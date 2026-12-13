@@ -4,5 +4,99 @@
  "extends": "world",
  "leaf": "mixed",
  "pack": "azores",
- "about": "Steep volcanic islands in the open Atlantic under a soft and often cloudy sky: bright green dairy pastures inside black basalt walls and hydrangea hedges, dark Japanese cedar plantations and pittosporum woods on the mid slopes, remnant laurel forest with Azores juniper and heather in the wet uplands, crater lakes in deep calderas such as Sete Cidades and Fogo, white houses with orange tile roofs and basalt trim, the lava-walled vineyards of Pico below its bare 2351 m cone, and the cliff-foot fajãs of São Jorge and Flores. No split: the islands lie up to 600 km apart but share one mild, wet oceanic climate, so haze, weather and grade do not change across stable geography; pasture, peat bog and heath differ in Sentinel-2 colour and the NDVI ramps, laurel forest, cedar plantations, juniper and heather and the scoria cone of Pico follow the tree elevation bands, the barren rule and the snowline, the sea cliffs and fajãs follow WorldCover and the terrain's cliff rule, and the whole region is one subdivision (pt-20) for its houses. The orographic cloud cap at about 600 to 1000 m on every island is a height question for the weather, not an area: try mistTop and the cloud base first, then a height rule. Graciosa and Corvo lie outside the ecoregion outline."
+ "about": "Steep volcanic islands in the open Atlantic under a soft and often cloudy sky: bright green dairy pastures inside black basalt walls and hydrangea hedges, dark Japanese cedar plantations and pittosporum woods on the mid slopes, remnant laurel forest with Azores juniper and heather in the wet uplands, crater lakes in deep calderas such as Sete Cidades and Fogo, white houses with orange tile roofs and basalt trim, the lava-walled vineyards of Pico below its bare 2351 m cone, and the cliff-foot fajãs of São Jorge and Flores. No split: the islands lie up to 600 km apart but share one mild, wet oceanic climate, so haze, weather and grade do not change across stable geography; pasture, peat bog and heath differ in Sentinel-2 colour and the NDVI ramps, laurel forest, cedar plantations, juniper and heather and the scoria cone of Pico follow the tree elevation bands, the barren rule and the snowline, the sea cliffs and fajãs follow WorldCover and the terrain's cliff rule, and the whole region is one subdivision (pt-20) for its houses. The orographic cloud cap at about 600 to 1000 m on every island is a height question for the weather, not an area: try mistTop and the cloud base first, then a height rule. Graciosa and Corvo lie outside the ecoregion outline.",
+ "look": {
+  "snap": 0.75,
+  "hazeKm": 45,
+  "ramps": {
+   "grass": {
+    "spring": [
+     "#96a064",
+     "#808c56",
+     "#68764a"
+    ],
+    "summer": [
+     "#9ca266",
+     "#868e58",
+     "#6e784a"
+    ],
+    "autumn": [
+     "#a09e62",
+     "#8a8a54",
+     "#727446"
+    ],
+    "winter": [
+     "#92a062",
+     "#7c8a54",
+     "#667448"
+    ]
+   },
+   "shrub": [
+    "#5e6c38",
+    "#4e6032",
+    "#40522c"
+   ]
+  },
+  "materials": {
+   "heath": {
+    "colour": "#4c5c30",
+    "satellite": 0.3
+   },
+   "scrub": {
+    "colour": "#4e5e32",
+    "satellite": 0.3
+   },
+   "marsh": {
+    "colour": {
+     "winter": "#626e38",
+     "spring": "#68743a",
+     "summer": "#6e783c",
+     "autumn": "#74763e"
+    },
+    "satellite": 0.1,
+    "clumps": 0.7
+   },
+   "bare-rock": {
+    "colour": "#55514e"
+   },
+   "scree": {
+    "colour": "#5c5753"
+   },
+   "sparse": {
+    "colour": "#5e5a56",
+    "satellite": 0.2
+   },
+   "beach": {
+    "colour": "#45423e"
+   },
+   "vineyard": {
+    "colour": "#44423e",
+    "satellite": 0.2
+   },
+   "pasture": {
+    "mosaic": 0.35
+   }
+  },
+  "rock": "#4a4642",
+  "cliff": "#44502e",
+  "outcrops": 0,
+  "sea": {
+   "deep": "#123c6c",
+   "shallow": "#245e88"
+  },
+  "swell": 300,
+  "weather": {
+   "sunny": {
+    "cover": 0.5,
+    "base": 1000,
+    "zenith": "#3a6cbc",
+    "horizon": "#b8cce2",
+    "grey": 0.5
+   }
+  },
+  "turf_deg": 78,
+  "grade": {
+   "saturation": 0.85
+  }
+ }
 }

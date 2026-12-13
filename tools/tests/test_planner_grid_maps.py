@@ -98,6 +98,20 @@ class MapGrid(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "another routing package"):
                         grid.step(request)
 
+    def test_tiles_in_any_order_give_each_pack_in_tile_order(self):
+        # Terrain MBTiles gives its tiles in the order it stores them.
+        tiles = {(14, 48, 81): b"next", (12, 10, 20): b"town", (14, 41, 81): b"road", (9, 1, 2): b"square"}
+        header = {"tile_type": TileType.MVT, "tile_compression": Compression.NONE, "min_lon_e7": 0, "min_lat_e7": 0,
+                  "max_lon_e7": 0, "max_lat_e7": 0, "center_zoom": 0, "center_lon_e7": 0, "center_lat_e7": 0}
+        with tempfile.TemporaryDirectory() as temporary:
+            packs = Path(temporary)
+            self.assertEqual(grid.map_tiles(iter(tiles.items()), header, {}, packs, False), (9, 14))
+            self.assertEqual([path.name for path in packs.iterdir()], ["9-1-2.pmtiles"])
+            with (packs / "9-1-2.pmtiles").open("rb") as stream:
+                read = MmapSource(stream)
+                self.assertTrue(Reader(read).header()["clustered"])
+                self.assertEqual(list(all_tiles(read)), sorted(tiles.items(), key=lambda item: zxy_to_tileid(*item[0])))
+
     def test_a_pack_over_the_limit_keeps_its_own_tile_and_its_children_take_the_deeper_tiles(self):
         tiles = {(9, 1, 2): b"a" * 1000, (10, 2, 4): b"b" * 1000, (10, 3, 5): b"c" * 1000, (11, 6, 10): b"d" * 1000}
         with tempfile.TemporaryDirectory() as temporary, patch.object(grid, "PACK_BYTES", 3000):

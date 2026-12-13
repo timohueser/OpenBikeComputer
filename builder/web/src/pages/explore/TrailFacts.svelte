@@ -1,12 +1,12 @@
 <!-- The left card of the page of a long trail: the kind line, the totals, the description, a row for each stage and the
      credits. A row opens the page of its stage; the pointer on a row lights that stage. -->
 <script lang="ts">
-    import { duration } from '../../lib/planner/editor';
     import { catalog } from '../../lib/planner/route-catalog';
     import { gradeName, type CatalogRecord } from '../../lib/planner/signed-routes';
     import { formatDistance, formatHeight } from '../../lib/settings/format';
     import Card from '../../lib/ui/Card.svelte';
     import Icon from '../../lib/ui/Icon.svelte';
+    import { hours, split } from '../../lib/ui/figure';
     import { kindName } from './SignedCard.svelte';
     import { osmCredit, shownDescription } from './signed-page';
     import { heldStages } from './strip';
@@ -30,19 +30,21 @@
     const description = $derived(shownDescription(record, id => catalog.record(id)));
 </script>
 
-{#snippet number(label: string, value: string)}
-    <div><dt>{label}</dt><dd>{value}</dd></div>
+<!-- "8.0 km" as the figure and its unit. -->
+{#snippet number(label: string, text: string)}
+    {@const [value, unit] = split(text)}
+    <div class="obc-fig"><b>{value}{#if unit}<small>{unit}</small>{/if}</b><span>{label}</span></div>
 {/snippet}
 
 <div class="facts">
     <Card>
         <p class="lead">{lead}</p>
-        <dl class="numbers">
+        <div class="numbers">
             {@render number('Length', formatDistance(record.length_m))}
             {@render number('Climb', formatHeight(record.ascent_m))}
-            {#if record.moving_s !== undefined}{@render number('Time', duration(record.moving_s / 3600))}{/if}
+            {#if record.moving_s !== undefined}{@render number('Time', hours(record.moving_s))}{/if}
             {#if stages}{@render number('Stages', stages)}{/if}
-        </dl>
+        </div>
         {#if description}<p class="description">{description}</p>{/if}
         <h3>Stages</h3>
         <ul>
@@ -84,15 +86,10 @@
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 14px 12px;
-        margin: 0;
     }
-    dt, h3 {
+    h3 {
         color: var(--ink-soft);
         font: 13px/1.3 var(--sans);
-    }
-    dd {
-        margin: 1px 0 0;
-        font: 600 21px/1.2 var(--sans);
     }
     .description {
         margin: 14px 0 0;
@@ -129,14 +126,14 @@
         min-width: 0;
     }
     .lit {
-        background: var(--parchment-2);
+        background: var(--tan-1);
     }
     a:hover strong {
         text-decoration: underline;
     }
-    small {
+    li small {
         color: var(--ink-soft);
-        font-size: 12.5px;
+        font-size: 13px;
     }
     .gap {
         color: var(--ink-faint);
@@ -154,6 +151,6 @@
         margin: auto 0 0;
         padding-top: 20px;
         color: var(--ink-soft);
-        font-size: 12.5px;
+        font-size: 13px;
     }
 </style>

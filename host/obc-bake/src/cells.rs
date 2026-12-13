@@ -721,6 +721,7 @@ impl CellBakery<'_> {
             peaks: self.opts.peaks.clone().into_iter().collect(),
             bbox: crop.as_deref().map(Bbox::parse).transpose()?,
             source_extent: None,
+            spill: None,
         };
         let summary = self.cutter.cut(&pbfs, &self.schema.config, &tmp, &opts, progress).inspect_err(|_| {
             let _ = std::fs::remove_dir_all(&tmp);

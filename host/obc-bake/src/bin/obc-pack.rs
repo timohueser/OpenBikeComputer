@@ -68,7 +68,7 @@ fn parse_args() -> Result<Args, String> {
                     [--terrain <path>] [--landmarks <content.json>]… [--peaks <peaks.json>] \
                     [--allow-large]\n       \
                     obc-pack schema                                 (print the config JSON Schema envelope)\n       \
-                    obc-pack catalog <bake-tree> --base-url <url>   (write a bake tree's catalog manifest)"
+                    obc-pack catalog <bake-tree>                    (write a bake tree's catalog manifest)"
             .into());
     }
     let output = positional.pop().unwrap();
@@ -125,17 +125,14 @@ fn run() -> Result<(), String> {
     }
 }
 
-/// `obc-pack catalog <cell-tree> --base-url <url> [--out -]`
+/// `obc-pack catalog <cell-tree> [--out -]`
 fn run_catalog(args: &[String]) -> Result<(), String> {
-    const USAGE: &str = "usage: obc-pack catalog <cell-tree> --base-url <url> [--out -] \
-                        ";
+    const USAGE: &str = "usage: obc-pack catalog <cell-tree> [--out -]";
     let mut tree: Option<PathBuf> = None;
-    let mut base_url: Option<String> = None;
     let mut out: Option<String> = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--base-url" => base_url = Some(it.next().ok_or("--base-url needs a URL")?.clone()),
             "--out" => out = Some(it.next().ok_or("--out needs a path (or `-` for stdout)")?.clone()),
             other if other.starts_with("--") => return Err(format!("unknown flag `{other}`\n{USAGE}")),
             other if tree.replace(PathBuf::from(other)).is_some() => {
@@ -145,16 +142,13 @@ fn run_catalog(args: &[String]) -> Result<(), String> {
         }
     }
     let tree = tree.ok_or_else(|| USAGE.to_string())?;
-    let base_url =
-        base_url.ok_or_else(|| format!("--base-url is required — it is where this tree gets published\n{USAGE}"))?;
 
     // The catalog is several documents: the root plus a cell index per band and a
     // cell list per region, each pinned in the root by size and digest. They are
     // written into the tree (satellites first, root last) rather than to one output;
     // written yet would be a half-published state. `--out -` prints the root for
     // inspection.
-    let opts = obc_pack::catalog::CatalogOptions::new(base_url);
-    let generated = obc_pack::catalog::generate(&tree, &opts)?;
+    let generated = obc_pack::catalog::generate(&tree)?;
     for w in &generated.warnings {
         eprintln!("obc-pack catalog: warning: {w}");
     }

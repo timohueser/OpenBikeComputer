@@ -13,18 +13,24 @@ sources.
 ## Store
 
 The store is the directory in `OBC_DATA_STORE`, or else `~/.cache/openbikecomputer/store/`.
+The work folder of the store holds `layer-<key>/`, the `TMPDIR` of each step that runs, and
+`cache-<sha256>/`, the optional step cache named by the SHA-256 of the UTF-8 step name (see
+[the step contract](obc-data-layers.md#the-step-contract)). It is `work/` of the store, or a
+folder of its own in the directory in `OBC_DATA_WORK`, named by the first 12 hex digits of the
+SHA-256 of the canonical path of the store, so stores that share that directory never touch the
+work of another. A relative `OBC_DATA_WORK` counts from the working directory of `obc data`.
 
 | Path | Holds |
 | --- | --- |
 | `layout` | The layout number of the store, `3`, and a line end |
-| `objects/<ab>/<sha256>` | One file, named by the lowercase hex SHA-256 of its bytes; `<ab>` is its first two characters. Read-only |
+| `objects/<ab>/<sha256>` | One file, named by the lowercase hex SHA-256 of its bytes; `<ab>` is its first two characters. Read-only. It can be a [link into the archive](#links-into-the-archive) |
 | `snapshots/<source>/<version>.json` | The snapshot record of one source version |
 | `layers/<key>.json` | The receipt of the layer with that key, see [Layers](obc-data-layers.md#layers) |
 | `requests/<source>/<sha256>.json` | The files that a fetch with `NAME=VALUE` gave: `version`, `params` and `files` (names). The name is the SHA-256 of the compact JSON `[version, params]`, with `params` sorted. A record with no files selects no file |
-| `runs/<id>/` | `status.json`, `log` and `stop` of one run, plus `review.json` for an update plan, see [Runs](obc-data-layers.md#runs) |
+| `runs/<id>/` | `status.json`, `summary.json`, `log` and `stop` of one run, plus `review.json` for an update plan, see [Runs](obc-data-layers.md#runs) |
 | `refreshed/<source>.json` | `{source, from, to}`: the version that `obc data source refresh` took last (`to`), and the versions that the targets served then (`from`) |
-| `upstream/<source>/<sha256>.json` | The acquisition check descriptors and observation of one normalized request. The name is the SHA-256 of compact JSON sorted params. The observation has `checked_at` (UTC seconds or `null`), `result` and `last_success` (UTC seconds and version, or `null`). The result has `state`: `newest` with `value`, `failed` with `value`, `capture`, or `cannot_check` |
 | `partial/` | Downloads that are not complete, the validators that resume them, and the layers that steps write. A collection empties it |
+| `work/` | The work folder without `OBC_DATA_WORK`. A collection empties it |
 | `serve/<target>/<planner id>/` | The files that the services of a planner release read while [`obc data serve`](obc-data-serve.md#serve) runs them |
 | `follower/<target>/` | A store of its own with the objects of the releases that [`obc data serve`](obc-data-serve.md#serve) follows, and nothing else |
 | `unpacked/<sha256>/` | The one GeoPackage or FileGDB of the archived zip with that SHA-256, as an [`archive-features`](#fetch) capture unpacks it. `.complete` marks a whole copy. A bake from the store never reads it |
@@ -43,6 +49,9 @@ Rules:
   rename after the digest check.
 - A record goes to a temporary file in its directory and replaces the old record with one
   rename.
+- Nothing writes into an object or into a part that can be a link of an archive file
+  (`partial/*.archive`, `partial/*.prepared`): such a part is created new, and a stale one is
+  removed first.
 - One process at a time downloads a URL, one process at a time writes a snapshot record, and one
   process at a time builds a layer key.
 - A fetch and a run of the engine hold the store lock (`locks/store.lock`) shared. A collection
@@ -67,13 +76,38 @@ and `-`, and does not start with `.`. A `date` version is also a `YYYY-MM-DD` da
 `digest` version is 64 lowercase hex digits. The version of a `prepared` source that a step reads
 is `<version>/<manifest sha256>`, see [Prepared sources](obc-data-prepared.md#prepared-sources).
 
+### Links into the archive
+
+A fetch that the [archive](obc-data-archive.md#archive) serves, an archived file or a file of a
+[prepared version](obc-data-prepared.md#read), never copies the file. It reads the SHA-256 of the
+archive file where it lies, once, and then makes the object a hard link of that file, with every
+symbolic link of the archive path resolved. A file that cannot be opened fails as a failed read of
+the archive does. When the hard link fails, such as on another file system, the object is a
+symbolic link to the absolute path of the archive file, and the link's own modification time is
+set to the file's. A store whose file system cannot keep that time fails the fetch.
+
+- Making a hard-linked object read-only makes the archive file read-only too. That is wanted: it
+  keeps the bytes of both. Nothing changes the mode of the file of a symbolic link: it can belong
+  to another user or lie on a disk mounted read-only.
+- A symbolic-link object is an object while its archive file exists and has the modification time
+  it had when it was linked; the link's own modification time holds that value. A new mode or
+  another hard link of the file keeps the object. A missing file or another modification time
+  does not: the plan fetches the file again, which links it and reads its SHA-256 anew, so other
+  bytes fail with the digest message of the fetch. A replacement that keeps the modification time,
+  such as `cp -p`, goes unnoticed.
+- A step reads a symbolic-link object through the archive file, see
+  [The step contract](obc-data-layers.md#the-step-contract). A target, `obc data serve` and an
+  upload get the bytes of that file, never the link.
+- A store whose objects link into the archive bakes only while the disks of `OBC_DATA_ARCHIVE` are
+  mounted.
+
 ### Clean
 
 `obc data clean` shows one plan. With `--apply`, it asks once, as [Errors](obc-data-cli.md#errors) says, and
 then collects. If the snapshots, objects or unpacked copies to remove change, or the size of
-`partial/` changes, it deletes nothing. A receipt that the command cannot read, such as one
-that a newer `obc data` wrote, stops the collection. For reuse, such a receipt is absent and
-its step builds again.
+`partial/` and of the work folder changes, it deletes nothing. A receipt that the command cannot
+read, such as one that a newer `obc data` wrote, stops the collection. For reuse, such a receipt
+is absent and its step builds again.
 
 The collection deletes what no release of a target or fixture reaches. Its roots are the serving
 release and the rollback of each target (see [Targets](obc-data-targets.md#targets)), the files of the checkout that
@@ -114,11 +148,13 @@ reached snapshot record, with the reasons: `served by TARGET, …`, `newest of t
 Then one entry for each kind of root that names objects that no reached record or layer has:
 `release` or `fixture`. Then one entry for the unpacked copies that stay: `in the archive` or
 `archive not read`. The size of an entry is the size of its files, and the plan gives the size
-of `partial/`. The collection takes the store lock alone, or refuses to start while a run or a
+on disk of `partial/` and of the work folder, a file with more names once. The collection takes
+the store lock alone, or refuses to start while a run or a
 fetch holds it. A run holds it until it finishes; a run of `serve` does not hold it. A collection
 deletes each snapshot record, each object and each unpacked copy that is not reached, and empties
-`partial/`. It deletes the `.complete` of a copy first, so a stopped collection leaves no damaged
-copy that is marked whole. Receipts and upstream checks stay. A clean that cannot read a target
+`partial/` and the work folder. It deletes the `.complete` of a copy first, so a stopped collection leaves no damaged
+copy that is marked whole. An object that is a link loses the link, never its archive file; the
+plan counts a symbolic link by its own size. Receipts stay. A clean that cannot read a target
 deletes nothing.
 
 ## Fetch
@@ -135,7 +171,7 @@ Which version a fetch gets:
 - A URL with `{version}` or `{yymmdd}` gives the version that it names.
 - A URL without them gives only the newest file upstream. For a `date` source without a
   version, the fetch takes the latest day across its URLs, using each URL’s archive day when available
-  and otherwise the `Last-Modified` day from `HEAD`. With `--refresh`, it uses `HEAD` for every URL. A failed `HEAD` gets one retry except on 404.
+  and otherwise the `Last-Modified` day from `HEAD`. A `source refresh` uses `HEAD` for every URL. A failed `HEAD` gets one retry except on 404 and a refusal.
   A date version accepts a file that changed on or before that day. A later file fails the fetch
   before its body is read. A response without `Last-Modified` counts as changed today unless its expected SHA-256 or size identifies the bytes. A `HEAD`
   that returns 405 gives no size, `ETag` or day. If the unversioned fetch of a `keep = "archive"`
@@ -149,7 +185,7 @@ A download stops after four failed tries in a row. The waits are 2, 4 and 8 seco
 when a retryable HTTP response gives a `Retry-After` delay, up to 60 seconds. A try that adds bytes to a resumed part resets the count; a try that starts the file again does
 not. A try receives its body for at most 15 minutes; a stalled transfer is then a retry. It
 retries a connection error, a cut-off or stalled body, a
-refused resume and HTTP 408, 429 and 5xx. It keeps the bytes it has in `partial/`. The next
+refused resume and HTTP 408 and 5xx. A refusal, HTTP 403 or 429, ends the fetch at once. It keeps the bytes it has in `partial/`. The next
 try, or the next fetch, asks for the rest with `Range` and `If-Range`, with the strong `ETag`
 or else the `Last-Modified` of the first response. A `206` answer with another validator, or a
 whole file, restarts the file. A `416` answer whose `Content-Range` is the size of the part
@@ -181,9 +217,8 @@ It prepares the locked group when the capture runs. Cached captures need no Pyth
 The program writes each file of the request to a directory under `partial/`, and its progress to
 standard error. The store takes every file in that directory but hidden, `.part` and `.tmp` files.
 A program writes each file whole, so a failed run leaves no half file. A failed run keeps the
-directory and writes no record. A directory older than the `refresh` in days of the source is
-deleted before the run; a `manual` source keeps one version, so its directory stays. The next run
-of the same request resumes from the directory, also on a later day. In the record, the `url` of a file
+directory and writes no record. The next run of the same request resumes from the directory, also
+on a later day. In the record, the `url` of a file
 is `<fetch.url>#<query>/<path in the directory>`, with the `fetch.url` of the source whose record
 takes the file. The fetch checks every record that it adds to before it writes one. Each fetch
 takes the `NAME=VALUE` of its row, each once, and no other. A `capture` source without a row has
@@ -239,11 +274,11 @@ producer of [`wiki`](obc-data-producers.md#wiki) reads them. `era5-land` has non
   the copy lacks and keep 4 GiB free, unpacks them, flushes them to disk and then writes
   `.complete`. A stopped unpack resumes with the members in place. Each later box reads the
   copy.
-- An `arcgis-features` capture tries a request again after a failed or cut transfer, a 5xx or
-  429 answer, an ArcGIS error without a 4xx code, 6 times in all. Another 4xx answer or ArcGIS
+- An `arcgis-features` capture tries a request again after a failed or cut transfer, a 5xx
+  answer, an ArcGIS error without a 4xx code, 6 times in all. Another 4xx answer or ArcGIS
   error fails at once. The hidden file `.positions` records the object ids that the page numbers
   stand for; a resumed run that finds others deletes the pages.
-- The version is the day of the fetch. Another day comes only from the store. A request that a started version of a `manual` source lacks joins
+- The version is the day of the fetch. Another day comes only from the store. A request that a started version lacks joins
   that version, so requests over several days have one version.
 - A source with a `credential` that is not on this machine fails before the program runs, and
   the error names the variables or the file. A capture that the [archive](obc-data-archive.md#archive) serves needs
@@ -267,17 +302,3 @@ credential field names.
 Each `obc data` command except `ui`, `source credential` and `deploy credential`, and `obc bake publish --target r2`, loads
 `credentials.env` when it starts, and its steps get the variables. A nonempty variable in the
 environment wins. `overridden` in the output names such variables: the new value serves only after they are removed from the environment.
-
-Each upstream probe has 15 seconds per URL. The store reuses its answer or failure for one hour
-unless `sources --check-now` forces a new probe.
-Equal normalized requests share a check. A changed acquisition URL or check kind invalidates
-the cached observation. Refresh policy changes do not invalidate acquisition evidence.
-
-| Source | Check |
-| --- | --- |
-| `http` or `geofabrik`, with `{yymmdd}` and known request params | `HEAD` of the URL with `latest` for `{yymmdd}`, not following the redirect; the day in the file name of its `Location` |
-| `capture` | On-demand capture policy, with no network check or probe time |
-| `github`, `commit` | The GitHub API: the newest commit of the default branch |
-| `github`, `release` | The tag of the first matching release among the most recent 100 returned by the GitHub API. The URL must name a release-download asset |
-| `http`, `geofabrik` or `glo30`, `date`, and a URL without a version placeholder, with known request params | `HEAD` of the URL; the `Last-Modified` day |
-| Every other source | None; the source cannot be checked |

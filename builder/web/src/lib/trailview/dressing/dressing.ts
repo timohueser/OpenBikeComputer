@@ -5,11 +5,12 @@ import { layouts } from '../gpu/layouts';
 import { wgsl } from '../gpu/wgsl';
 import { EYE, Instances, VIEWS, type ModelSpec, type Producer, type Surfaces } from '../instances/instances';
 import type { ModelFiles } from '../instances/model-files';
+import { RegionalModels } from '../instances/regional-models';
 import type { Packed } from '../models/model-file';
 import { bits, named, seasonOf, SEASONS, type Rules, type Season } from '../rules/regions';
 import { today } from '../view';
 import { SEEDS } from '../vegetation/plants';
-import type { Reach } from '../vegetation/tree-models';
+import { meets, type Reach } from '../vegetation/tree-models';
 
 /** Herds stand within this many metres, rocks within this many; as HERDS of dressing.wgsl and ROCK_REACH_M of rocks.wgsl. */
 const HERD_REACH_M = 1500, ROCK_REACH_M = 1000, HERDS = 4;
@@ -66,14 +67,13 @@ export class Dressing implements Producer {
     private showCount = 0;
     /** The files of the models. */
     private readonly urls: string[] = [];
-    /** The first instance model of each breed that has its models, and the regions whose herds are in the table. */
-    private readonly breeds = new Map<string, number | undefined>();
-    private readonly placed = new Set<number>();
-    private changed = false;
-    private updated = false;
+    private readonly breeds = new Map<string, { first: number; users: Set<number> }>();
+    private readonly herds: RegionalModels;
+    private wanted?: Reach;
 
     constructor(private readonly rules: Rules, private readonly instances: Instances, private readonly files: ModelFiles) {
         instances.produce(this);
+        this.herds = new RegionalModels(instances, files);
         const { objects, breeds: breedModels, plants } = files.models;
         const spec = ({ tiers: [mesh], shape }: Packed, until: number): ModelSpec => ({ tiers: [{ mesh, until }], shape });
         // No fade of the rocks' tier: rocks_of ends each rock at its own distance before the reach. A rock takes the
@@ -88,7 +88,7 @@ export class Dressing implements Producer {
                 // A decimal room, such as 1.5, came apart in the split on '.'.
                 return [{ model: first, height, room: Number(room.join('.')) || height }];
             }
-            const first = this.breed(name);
+            const first = this.breed(name)?.first;
             if (first === undefined) return [];
             const { coats, poses, height } = breedModels[name];
             return (k ? [Number(k)] : Array.from({ length: coats * poses }, (_, m) => m)).map(m => ({ model: first + m, height, room: SHOW_SPACING * height }));
@@ -107,18 +107,25 @@ export class Dressing implements Producer {
                 floats.set([across - Math.PI / 2 - SHOW_TURN, height, offset * Math.cos(across), offset * Math.sin(across)], at + 2);
                 offset += room / 2;
             });
-        }
+        } else rules.regions.forEach((_, r) => this.place(r));
     }
 
-    /** The first instance model of a breed, which it adds on the first ask; undefined where the instances have no room. */
-    private breed(name: string): number | undefined {
+    /** A breed's catalogue ids are consecutive, in coat and pose order. */
+    private breed(name: string) {
         const entry = this.files.models.breeds[name];
         if (!entry) return undefined;
         if (!this.breeds.has(name)) {
-            const near = this.show?.tier ? [] : [ANIMAL_NEAR_M];
-            this.breeds.set(name, this.load(entry.file, entry.coats * entry.poses, ({ tiers, shape }) => ({ tiers: [...near, HERD_REACH_M].map((until, t) => ({ mesh: tiers[t + 1 - near.length], until })), shape })));
+            const count = entry.coats * entry.poses;
+            const first = this.show ? this.load(entry.file, count, model => this.animal(model))
+                : this.instances.add(...Array.from({ length: count }, () => ({ tiers: [] })));
+            if (first !== undefined) this.breeds.set(name, { first, users: new Set() });
         }
         return this.breeds.get(name);
+    }
+
+    private animal({ tiers, shape }: Packed): ModelSpec {
+        const near = this.show?.tier ? [] : [ANIMAL_NEAR_M];
+        return { tiers: [...near, HERD_REACH_M].map((until, t) => ({ mesh: tiers[t + 1 - near.length], until })), shape };
     }
 
     /**
@@ -145,13 +152,14 @@ export class Dressing implements Producer {
 
     /** Writes the herds of region `r` into the table, in the order of its pack: those whose breed has its models. */
     private place(r: number): void {
-        this.placed.add(r);
-        this.changed = true;
         const floats = new Float32Array(this.table.buffer), { breeds } = this.files.models;
         // Only the first HERDS herds with a model draw, so only theirs take instance models.
-        this.rules.regions[r].herds.filter(herd => herd.model in breeds).slice(0, HERDS).filter(herd => this.breed(herd.model) !== undefined).forEach((herd, k) => {
+        this.rules.regions[r].herds.filter(herd => herd.model in breeds).slice(0, HERDS).forEach((herd, k) => {
+            const breed = this.breed(herd.model);
+            if (!breed) return;
+            breed.users.add(r);
             const at = (r * HERDS + k) * HERD_WORDS, { coats, poses, height } = breeds[herd.model];
-            this.table.set([this.breed(herd.model)!, coats | (poses << 16)], at);
+            this.table.set([breed.first, coats | (poses << 16)], at);
             floats.set([herd.groups, height, ...herd.size], at + 2);
             this.table.set(bits(named(this.rules.vocabulary, herd.on)), at + 6);
         });
@@ -170,7 +178,7 @@ export class Dressing implements Producer {
 
     /** Whether the models of the regions in reach have arrived, or failed. */
     get idle(): boolean {
-        return this.updated && this.files.done(...this.urls);
+        return !!this.wanted && this.herds.idle && this.files.done(...this.urls);
     }
 
     async attach(gpu: Gpu, { surface, features }: Surfaces): Promise<void> {
@@ -178,7 +186,7 @@ export class Dressing implements Producer {
         const { device } = gpu;
         const herds = gpu.buffer('dressing', this.table.byteLength, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
         const params = gpu.buffer('dressing', DRESSING_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
-        this.changed = true;
+        device.queue.writeBuffer(herds, 0, this.table);
         const [herdsOf, rocksOf, stonesOf] = await gpu.once(dressingPipelines);
         this.resources = {
             gpu, herds: herdsOf, rocks: rocksOf, stones: stonesOf, params, table: herds,
@@ -192,14 +200,16 @@ export class Dressing implements Producer {
     private features?: GPUBindGroup;
 
     /** The windows of herd cells and rock points about the eye at (lon, lat), and the herds of the regions in reach. */
-    update(lonLat: [number, number], { reach }: Reach): void {
+    update(lonLat: [number, number], reach: Reach): void {
+        if (reach !== this.wanted && !this.showCount) {
+            for (const [name, { first, users }] of this.breeds) {
+                const { file, coats, poses } = this.files.models.breeds[name];
+                this.herds.want(first, meets(users, reach.reach) ? file : undefined, meets(users, reach.near), coats * poses, models => models.map(model => this.animal(model)));
+            }
+        }
+        this.wanted = reach;
         const r = this.resources;
         if (!r) return;
-        // A showroom stands in place of the herds: they take no models.
-        if (!this.showCount) for (const region of reach) if (!this.placed.has(region) && this.rules.regions[region]) this.place(region);
-        if (this.changed) r.gpu.device.queue.writeBuffer(r.table, 0, this.table);
-        this.changed = false;
-        this.updated = true;
         const [ux, uy] = worldPixel(lonLat, UNITS), unit = anchorAt(...lonLat).unit;
         this.herdSide = 2 * Math.ceil(HERD_REACH_M / (HERD_CELL * unit)) + 2;
         this.rockSide = 2 * Math.ceil(ROCK_REACH_M / (ROCK_CELL * unit)) + 2;

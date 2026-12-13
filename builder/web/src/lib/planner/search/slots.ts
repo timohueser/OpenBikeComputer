@@ -1,5 +1,6 @@
 /** The three slots of the planner search, "Find", "Where" and "When": the fields of a request that each slot holds, the
  * request that the slots give, their words, and how the request of an answer of the query model fills them. */
+import { capital } from '../../format';
 import { contract, kindLabel, pointLabel } from './presentation';
 import type { Along, QueryDay, QueryPoint, QueryRequest, Quantity, SearchContext, Where } from './types';
 
@@ -36,7 +37,7 @@ export function stretchWhere([from, to]: Stretch): Where {
     const start = Math.floor(from * 10 + 1e-6) / 10, end = Math.max(Math.ceil(to * 10 - 1e-6) / 10, start + .1);
     return { along: { ref: 'km', from: { value: start, unit: 'km' }, to: { value: Math.round(end * 10) / 10, unit: 'km' } } };
 }
-/** How far ahead of the rider "Nearest to me" searches, in km. The owner has not chosen this length yet. */
+/** How far ahead of the rider "Ahead of me" searches, in km. The owner has not chosen this length yet. */
 const NEAREST_KM = 20;
 /** The route ahead of the rider, from the place of the rider on it; the server ends it at the end of the route. */
 export const NEAREST: Where = { along: { ref: 'here', from: { value: 0, unit: 'km' }, to: { value: NEAREST_KM, unit: 'km' } } };
@@ -179,7 +180,6 @@ export const ACTS: Record<Act, { label: string; button: string; icon: string }> 
     end_day: { label: 'End the day at', button: 'End the day here', icon: 'moon' },
 };
 
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 /** The name of a kind of place, such as "Drinking water". */
 export const kindWord = (kind: string) => kind === 'atm' ? 'ATM' : capital(kindLabel(kind));
 
@@ -205,7 +205,7 @@ export function whereWords(where: Where | undefined): string[] {
         where.scope === 'here' && 'Near me',
         where.scope === 'view' && 'In this map view',
         where.near && `${where.near.length > 1 ? 'Between' : 'Near'} ${where.near.map(pointLabel).join(' and ')}`,
-        where.along && (sameValue(where, NEAREST) ? 'Nearest to me' : where.part ? `${capital(where.part)} of ${pointLabel({ along: where.along })}` : pointLabel({ along: where.along })),
+        where.along && (sameValue(where, NEAREST) ? 'Ahead of me' : where.part ? `${capital(where.part)} of ${pointLabel({ along: where.along })}` : pointLabel({ along: where.along })),
         where.before && `Before ${pointLabel(where.before)}`,
         where.after && `After ${pointLabel(where.after)}`,
     ];

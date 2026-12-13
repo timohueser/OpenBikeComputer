@@ -10,7 +10,7 @@
     import type { Place } from '../../lib/planner/editor';
     import { distanceIn } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
-    import { rise, still, unfold } from '../../lib/ui/search-bar/motion';
+    import { curve, rise, speed, still, unfold } from '../../lib/ui/motion';
     const tenths = (km: number) => distanceIn(km * 1000).toFixed(1);
     let { state, days, theme, selectedId, hoveredId = null, onHover, applying = false, applyError = '', action, done = '', onSelect, onApply, onAct, onUndo, onMore, onRetry, onStretch, attribution }: {
         /** The map data credit of the release. */
@@ -77,7 +77,7 @@
     /** A new answer shows as a short fade of the list, as on Explore. */
     function fade(list: HTMLElement) {
         void answer;
-        if (!still()) list.animate?.({ opacity: [0.55, 1] }, { duration: 180, easing: 'ease-out' });
+        if (!still()) list.animate?.({ opacity: [0.55, 1] }, { duration: speed.open, easing: curve(list, '--arrive') });
     }
 </script>
 <!-- The line over a list: its size, and the area that the search used, which an empty list shows too. -->
@@ -87,106 +87,94 @@
     {/if}
 {/snippet}
 <div class="results" aria-busy={state.loading} bind:this={list} {@attach fade}>
-    <span class="sr-only" role="status">{announcement}</span>
+    <span class="visually-hidden" role="status">{announcement}</span>
+    {#if state.loading}<div class="obc-busy busy" aria-hidden="true"></div>{/if}
     {#if state.loading && !answer}<p aria-hidden="true">Searching…</p>
     {/if}
-    {#if state.error}<p role="alert">{state.error}</p><button type="button" onclick={onRetry}>Retry search</button>{/if}
+    {#if state.error}<div class="obc-line obc-warn"><Icon name="warning" size={18} /><span role="alert">{state.error}</span><button type="button" onclick={onRetry}>Retry search</button></div>{/if}
     {#if answer}
         {#if answer.notice}<p>{answer.notice}</p>{/if}
-        {#if answer.canRetry}<button type="button" onclick={onRetry}>Retry interpretation</button>{/if}
+        {#if answer.canRetry}<button type="button" class="obc-key obc-small" onclick={onRetry}>Retry interpretation</button>{/if}
         {#if answer.type === 'change'}
             <div class="action-row">
-                <span class="action-icon"><Icon name="route" size={17} /></span>
+                <span class="action-icon"><Icon name="route" size={16} /></span>
                 <span class="action-text"><strong>{answer.description}</strong>{#if points}<small>{points}</small>{/if}</span>
-                <button type="button" class="act primary" disabled={applying} onclick={onApply}>{applying ? 'Applying…' : 'Apply'}</button>
+                <button type="button" class="obc-key obc-small obc-amber" disabled={applying} onclick={onApply}>{applying ? 'Applying…' : 'Apply'}</button>
             </div>
-            {#if applyError}<p role="alert">{applyError}</p>{/if}
+            {#if applyError}<p class="obc-line obc-warn" role="alert"><Icon name="warning" size={18} />{applyError}</p>{/if}
         {:else if answer.type === 'stretches'}
             {@render heading(answer.stretches?.length ?? 0)}
             {#each answer.stretches ?? [] as stretch}<button type="button" class="stretch" onclick={() => onStretch([stretch.from, stretch.to])}>{stretch.label}<span>{settings.units} {tenths(stretch.from)}–{tenths(stretch.to)} · {tenths(stretch.to - stretch.from)} {settings.units}</span></button>{/each}
             {#if !answer.stretches?.length}<p>No matching stretch in this route data.</p>{/if}
         {:else if answer.type === 'places'}
+            {#if done}<p class="done obc-line" transition:unfold>{#key done}<span in:rise>{done}</span>{/key}<button type="button" onclick={undo}>Undo</button></p>{/if}
+            {#if applyError}<p class="obc-line obc-warn" role="alert"><Icon name="warning" size={18} />{applyError}</p>{/if}
             {@render heading(results.length)}
-            {#if done}<p class="done" transition:unfold><Icon name="check" size={16} />{#key done}<span in:rise>{done}</span>{/key}<button type="button" class="act" onclick={undo}>Undo</button></p>{/if}
-            {#if applyError}<p role="alert">{applyError}</p>{/if}
             {#each results as result, index (result.source)}
                 {#if grouped && resultDays[index] !== resultDays[index - 1]}
                     <h3 class="day-head"><span style:background={dayColor(resultDays[index] + 1, theme)}></span>Day {days[resultDays[index]].number}</h3>
                 {/if}
                 {#if index === firstOff}<p class="reason" id="action-reason"><Icon name="info" size={14} />{reasons}</p>{/if}
-                <div class="result" class:acts={!!action}>
+                <div class="result" class:planned={!!checks[index].point}>
                     <PlaceRow place={asPlace(result)} distance={distanceOf(result)} detail={result.precision === 'street' ? 'Street location only' : ''} {showKind} selected={selectedId === result.source} hovered={hoveredId === result.source} {onHover} {onSelect} />
-                    {#if checks[index].point}<span class="point" in:rise><Icon name="check" size={14} />{checks[index].point}</span>
-                    {:else if action}<button type="button" class="act" class:primary={index === lead} aria-label="{action.button}: {result.name}"
+                    {#if checks[index].point}<span class="point" in:rise>{checks[index].point}</span>
+                    {:else if action}<button type="button" class="act obc-key obc-small" class:obc-amber={index === lead} aria-label="{action.button}: {result.name}"
                         aria-describedby={checks[index].reason ? 'action-reason' : undefined} disabled={applying || state.loading || !!checks[index].reason} onclick={() => act(result)}
                         onmouseenter={() => onHover?.(result.source)} onmouseleave={() => onHover?.(null)} onfocus={() => onHover?.(result.source)} onblur={() => onHover?.(null)}>{action.button}</button>{/if}
                 </div>
             {:else}<p>No mapped places match this request in this package.</p>{/each}
-            {#if answer.hasMore && (answer.results?.length ?? 0) < 100}<button type="button" onclick={onMore}>Show more results</button>{:else if answer.hasMore}<p>Zoom in or narrow the request to see more places.</p>{/if}
+            {#if answer.hasMore && (answer.results?.length ?? 0) < 100}<button type="button" class="more obc-key obc-small" onclick={onMore}>Show more results</button>{:else if answer.hasMore}<p>Zoom in or narrow the request to see more places.</p>{/if}
         {/if}
         {#if answer.note}<p class="note">{answer.note}</p>{/if}
         <p class="attribution"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">{attribution}</a> · ODbL</p>
     {/if}
 </div>
 <style>
-    .results { padding: 12px 16px 16px; }
-    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    p { margin: 0 0 10px; font-size: 13px; line-height: 1.45; color: var(--ink-soft); overflow-wrap: anywhere; }
-    /* A search that takes long dims the list that it replaces. */
-    .results { transition: opacity 160ms; }
-    .results[aria-busy="true"] { opacity: .55; transition-delay: 240ms; }
-    .result-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+    .results { padding: 6px 16px 16px; }
+    /* A search that takes long dims the list that it replaces, after a moment, so a short one does not flicker. The new
+       answer fades in from there. */
+    .results[aria-busy="true"] > :not(.busy) { animation: dim var(--open) var(--arrive) var(--unfold) both; }
+    @keyframes dim { to { opacity: .55; } }
+    /* At the top of the pane as it scrolls, over the padding, so nothing moves when it shows. */
+    .busy { position: sticky; top: 0; z-index: 2; margin: -6px 0 3px; }
+    p { margin: 0 0 10px; color: var(--ink-soft); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+    .results .obc-line { margin-bottom: 12px; color: var(--ink); }
+    .done span { text-wrap: balance; }
+    .results > .obc-key { margin: 0 0 12px; }
+    .results > .more { margin-top: 12px; }
+    .result-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; padding-bottom: 6px; }
     h2 { margin: 0; color: var(--ink); font: 700 15px/1.4 var(--sans); font-variant-numeric: tabular-nums; }
     /* A box, so the new count can rise into its place. */
     h2 span { display: inline-block; }
     .result-heading > span { color: var(--ink-soft); font-size: 13px; }
     /* The negative margin covers the bleed of the rows that scroll under the heading. */
-    .day-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; margin: 0 -8px; padding: 9px 8px 5px; background: var(--panel); color: var(--ink-soft); font: 600 11px/1.4 var(--sans); letter-spacing: .06em; text-transform: uppercase; }
+    .day-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; margin: 0 -10px; padding: 9px 10px 5px; background: var(--panel); color: var(--ink-soft); font: 600 11px/1.4 var(--sans); letter-spacing: .06em; text-transform: uppercase; }
     .day-head span { width: 8px; height: 8px; border-radius: 50%; }
     /* A row scrolled into view stays clear of the sticky day heading. */
     .results :global(.place-row) { scroll-margin-top: 30px; }
-    /* A place with an action: the row lays its parts in the columns of the result, and the action is under the distance,
-       in one column with it. So a long button takes no room from the name. */
-    .acts { display: grid; grid-template: auto 1fr / 30px minmax(0, 1fr) auto; column-gap: 10px; }
-    .acts > :global(.place-row) { display: grid; grid-area: 1 / 1 / -1 / -1; grid-template: subgrid / subgrid; row-gap: 0; }
-    .acts :global(.place-icon) { grid-area: 1 / 1; }
-    .acts :global(.name) { grid-area: 1 / 2 / -1; }
-    .acts :global(.distance) { grid-area: 1 / 3; }
-    .acts > :is(.act, .point) { grid-area: 2 / 3; place-self: start end; margin: 6px 0 8px; }
-    .result + .result { box-shadow: 0 -1px 0 var(--line); }
-    .result:has(> :global(.place-row:is(:hover, .selected, .hovered))), .result:has(> :global(.place-row:is(:hover, .selected, .hovered))) + .result { box-shadow: none; }
+    /* A place, and its key under its distance. Its hairline keeps to the edges of the field; its tint bleeds 10 px
+       past them. */
+    .result { display: flex; flex-direction: column; border-top: 1px solid var(--line); transition: background-color var(--tint) var(--arrive), box-shadow var(--tint) var(--arrive); }
+    .result:has(> :global(.place-row:is(:hover, .selected, .hovered))), .stretch:hover { background: var(--tan-1); box-shadow: -10px 0 var(--tan-1), 10px 0 var(--tan-1); }
+    .result > :is(.act, .point) { align-self: flex-end; margin: -4px 0 10px; }
+    /* A press that takes long dims the keys; a short one does not flicker. */
+    .act:disabled:not([aria-describedby]) { transition: all 0s var(--open); }
+    .point { color: var(--ink); font-size: 13px; font-weight: 700; }
+    /* A place that is in the plan already. */
+    .planned :global(.place-icon) { background: var(--ink); color: var(--panel); }
+    .reason { display: flex; gap: 6px; margin: 8px 0 6px; }
+    .reason > :global(svg) { flex: none; margin-top: 2px; color: var(--ink-soft); }
     .note { margin-top: 12px; }
-    button { display: block; min-height: 36px; margin-block: 10px; padding: 7px 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; transition: background 120ms, border-color 120ms; }
-    button:hover:not(:disabled) { border-color: var(--ink-faint); background: var(--parchment-2); }
-    /* The action on a place, and "Apply" and "Undo": the one amber button is the action that the rider chose. */
-    .act { flex: none; min-height: 30px; margin: 0; padding: 0 10px; font-weight: 600; font-size: 12.5px; white-space: nowrap; transition: background 120ms, border-color 120ms, transform 140ms cubic-bezier(0.23, 1, 0.32, 1); }
-    .act.primary { border-color: var(--amber); background: var(--amber); color: var(--on-amber); }
-    .act.primary:hover:not(:disabled) { border-color: transparent; background: color-mix(in srgb, var(--amber) 86%, var(--ink)); }
-    .act:active:not(:disabled) { transform: scale(0.96); }
-    /* A press that takes long dims the buttons; a short one does not flicker. The list that loads is dim already. */
-    .act:disabled { transition: opacity 160ms 200ms; }
-    .results[aria-busy="true"] .act { opacity: 1; }
-    .act[aria-describedby] { cursor: default; opacity: .45; }
-    .done { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; padding: 6px 6px 6px 12px; border-radius: 8px; background: var(--parchment-2); color: var(--ink); font-weight: 600; }
-    .done span { flex: 1; min-width: 0; text-wrap: balance; }
-    .done > :global(svg), .reason > :global(svg) { flex: none; color: var(--ink-soft); }
-    .reason { display: flex; gap: 6px; margin: 8px 0 2px; }
-    .reason > :global(svg) { margin-top: 2px; }
-    .point { display: flex; align-items: center; gap: 4px; min-height: 30px; color: var(--ink-soft); font-size: 12.5px; white-space: nowrap; }
     .action-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-    .action-icon { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--parchment-2); color: var(--ink-soft); }
+    .action-icon { display: grid; place-items: center; flex: none; box-sizing: border-box; width: 28px; height: 28px; border: 1.5px solid var(--ink); border-radius: 50%; color: var(--ink); }
     .action-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
     .action-text strong, .action-text small { display: block; }
-    .action-text strong { font: 600 14px/1.4 var(--sans); }
+    .action-text strong { font: 700 15px/1.4 var(--sans); }
     .action-text small { margin-top: 2px; color: var(--ink-soft); font: 400 13px/1.4 var(--sans); }
-    button:disabled { cursor: wait; opacity: .6; }
-    button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-    @media (prefers-reduced-motion: reduce) {
-        .act { transition-property: background, border-color; }
-    }
-    .stretch { width: 100%; text-align: start; margin-block: 6px; }
-    .result-heading + .stretch { margin-top: 10px; }
-    .stretch span { display: block; color: var(--ink-soft); margin-top: 4px; }
-    .attribution { font-size: 11px; margin-top: 16px; }
+    /* A stretch: a row as a place is, with its km marks under its name. */
+    .stretch { display: block; width: 100%; padding: 10px 0; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font: 700 15px/1.4 var(--sans); text-align: start; cursor: pointer; transition: background-color var(--tint) var(--arrive), box-shadow var(--tint) var(--arrive); }
+    .stretch span { display: block; margin-top: 2px; color: var(--ink-soft); font: 400 13px/1.4 var(--sans); }
+    .stretch:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+    .attribution { margin-top: 16px; font-size: 11px; }
     a { color: inherit; text-underline-offset: 2px; }
 </style>

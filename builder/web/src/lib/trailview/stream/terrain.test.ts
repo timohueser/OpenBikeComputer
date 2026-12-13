@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Source } from '../../planner/layers/archive';
+import { FakeCaches } from '../../../../test-support/fake-caches';
+import { DeviceCache } from '../terrain/device-cache';
 import { FORMAT } from './features';
 import { zxyToTileId } from 'pmtiles';
 import { featureTiles, fineTerrain, releaseTiles } from './terrain';
@@ -12,6 +14,19 @@ vi.mock('../../planner/layers/archive', async original => ({
 
 const RELEASE = 'https://maps.test/releases/abc';
 const config = { terrain: `${RELEASE}/terrain/{z}/{x}/{y}.webp`, manifest: `${RELEASE}/release.json` } as Parameters<typeof releaseTiles>[0];
+
+function storage() {
+    const cache = new FakeCaches(), locks = new Map<string, Promise<void>>();
+    vi.stubGlobal('caches', cache);
+    vi.stubGlobal('navigator', { locks: {
+        request(name: string, work: () => Promise<void>) {
+            const next = (locks.get(name) ?? Promise.resolve()).then(work);
+            locks.set(name, next.catch(() => {}));
+            return next;
+        },
+    } });
+    return cache;
+}
 
 /**
  * A PMTiles archive of version 3 with no compression: a root directory that names one leaf directory for each list of
@@ -74,6 +89,58 @@ describe('the stored terrain of a release', () => {
         expect(await tiles(13, 4224, 2880)).toBeUndefined();
         expect(fetched).toEqual([`${RELEASE}/public/grid.json`, `${RELEASE}/public/maps/tiles/terrain/13/7-66-45.json`,
             `https://maps.test/objects/${'c'.repeat(64)}`, `https://maps.test/objects/${'d'.repeat(64)}`]);
+    });
+
+    it('shares one terrain budget across concurrent writers and ignores hits evicted by another reader', async () => {
+        storage();
+        // Two entries of 48 bytes fit.
+        const open = async () => (await DeviceCache.open('terrain', '', 'test', 96))!;
+        const [a, b] = await Promise.all([open(), open()]), tile = [Uint32Array.of(1)];
+        await a.write('old', tile);
+        await a.read('old');
+        await b.write('second', tile);
+        await b.write('third', tile);
+        expect(await a.read('old')).toBeUndefined();
+        await a.write('fourth', tile);
+        expect(await a.read('third')).toEqual(tile);
+        await Promise.all([a.write('fifth', tile), b.write('sixth', tile)]);
+        const reader = await open();
+        const keys = ['old', 'second', 'third', 'fourth', 'fifth', 'sixth'];
+        expect(await Promise.all(keys.map(key => reader.read(key)))).toEqual([undefined, undefined, undefined, undefined, tile, tile]);
+    });
+
+    it('shares in-flight ranges and reuses an immutable pack across releases, including sparse tiles', async () => {
+        const cache = storage();
+        const pack = archive([[zxyToTileId(13, 4283, 2882)]]);
+        let ranges = 0, hash = 'a'.repeat(64), truncated = false;
+        vi.stubGlobal('fetch', async (url: URL | string, init?: RequestInit) => {
+            const range = /bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('range') ?? '');
+            if (range) {
+                ranges++;
+                if (truncated && +range[1] > 0) return new Response(null, { status: 204 });
+                return new Response(pack.bytes.slice(+range[1], +range[2] + 1), { status: 206 });
+            }
+            if (String(url).endsWith('/grid.json')) return Response.json({ format: 4 });
+            return Response.json({ '9-267-180.pmtiles': { sha256: hash, encoding: 'identity' } });
+        });
+        const fetch = releaseTiles(config);
+        const [one, two] = await Promise.all([fetch(13, 4283, 2882), fetch(13, 4283, 2882)]);
+        expect(one).not.toBe(two);
+        expect(new Uint8Array(two!)).toEqual(new Uint8Array([0]));
+        expect(await fetch(13, 4284, 2882)).toBeUndefined();
+        expect(ranges).toBe(3);
+        await vi.waitFor(() => expect([...cache.caches.values()][0].size).toBe(3));
+        const other = releaseTiles({ ...config, manifest: 'https://maps.test/releases/def/release.json' });
+        expect(await other(13, 4283, 2882)).toEqual(one);
+        expect(await other(13, 4284, 2882)).toBeUndefined();
+        expect(ranges).toBe(3);
+        hash = 'b'.repeat(64);
+        const retry = releaseTiles(config);
+        truncated = true;
+        await expect(retry(13, 4283, 2882)).rejects.toThrow('Incomplete range');
+        truncated = false;
+        expect(await retry(13, 4283, 2882)).toEqual(one);
+        expect(ranges).toBe(8);
     });
 
     it('answers whether a national model holds the ground at a coordinate from the directories of the pack, with no tile', async () => {

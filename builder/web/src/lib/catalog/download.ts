@@ -51,6 +51,8 @@ export interface CellDownloadOptions {
      */
     onCell: (item: CellDownloadItem, bytes: Uint8Array, index: number) => void | Promise<void>;
     onProgress?: (p: CellDownloadProgress) => void;
+    /** The URL of a pinned object: `CatalogClient.object`. */
+    object: (sha256: string) => string;
     /** How many cells are in flight at once. A chosen value: enough small objects over
      *  one HTTP/2 connection to keep the pipe full, not so many that a hundred buffers
      *  coexist. */
@@ -170,7 +172,7 @@ export async function downloadCells(
             const item = plan.items[index];
             let bytes: Uint8Array;
             try {
-                bytes = await fetchVerified(item.cell.url, item.cell, {
+                bytes = await fetchVerified(opts.object(item.cell.sha256), item.cell, {
                     signal: controller.signal,
                     fetchImpl: opts.fetchImpl,
                     digest: opts.digest,

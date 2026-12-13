@@ -1,0 +1,6 @@
+name = "TrailView illyria: Palasë"
+kind = "box"
+# west, south, east, north
+box = [19.40, 39.85, 19.90, 40.28]
+countries = ["AL"]
+time_zone = "Europe/Tirane"

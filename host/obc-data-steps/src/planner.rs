@@ -53,9 +53,6 @@ pub use trailview::{
     PLANNER_TRAILVIEW_RULES,
 };
 
-/// The OSM extracts whose coastlines and summits shape the terrain. Its policy is `manual`, so a
-/// newer extract of `geofabrik-extracts` does not bake the terrain again.
-const TERRAIN_OSM: &str = "terrain-osm";
 const BOUNDED_OSM: &str = "planner/osm/bounds";
 
 /// The offline Protomaps map, with its fonts and sprites.
@@ -163,7 +160,6 @@ impl Product for Planner {
             "geofabrik-extracts",
             "geofabrik-poly",
             "geofabrik-index",
-            "terrain-osm",
             "protomaps-basemaps",
             "natural-earth",
             "water-polygons",
@@ -305,21 +301,7 @@ impl Planner {
         let (west, south, east, north) = requested.bbox();
         let bounds = [west, south, east, north].map(|udeg| udeg as f64 / 1e6);
         let areas = reach(&selection.outlines, bounds, config.osm.margin_m);
-        let source_steps = crate::region_sources::inputs("planner", &selection);
-        let osm = if selection.sources.len() == 1 {
-            Step {
-                layer: &OSM,
-                name: "planner/osm".into(),
-                inputs: vec![Input::Step { name: source_steps[0].name.clone(), files: vec!["source.osm.pbf".into()] }],
-                options: json!({"path": "osm.pbf"}),
-                outputs: vec!["osm.pbf".into()],
-                run: Run::Rust(&obc_data::engine::PASS),
-                client: Client::None,
-            }
-        } else {
-            osmium.clone().map_err(Unplanned::Invalid)?;
-            crate::region_sources::combined("planner/osm", &source_steps)
-        };
+        let osm = crate::region_sources::chain(&selection, &osmium)?;
         // The TrailView steps read `planner/osm`: they look past the bounds. A region without a box
         // is its whole extracts, so it passes them on as they are.
         let leaves = regions.leaves(id).map_err(Unplanned::Failed)?;
@@ -336,7 +318,7 @@ impl Planner {
         let cut = Step {
             layer: &OSM,
             name: BOUNDED_OSM.into(),
-            inputs: vec![Input::step(osm.name.clone())],
+            inputs: vec![Input::step(crate::region_sources::MERGED)],
             options,
             outputs: vec!["osm.pbf".into()],
             run: Run::Rust(run),
@@ -357,21 +339,19 @@ impl Planner {
             &PLANNER_BASEMAP,
             PLANNER_BASEMAP.name,
             reads,
-            json!({"bounds": bounds, "attribution": credit}),
+            json!({"areas": areas, "attribution": credit}),
             ("tools.planner_basemap", None),
             &["basemap.pmtiles"],
         );
 
         let terrain_areas: Vec<_> = areas.iter().map(|area| terrain::zoom_10_neighbourhood(*area)).collect();
         let reference = terrain::reference(inputs, store, &terrain_areas, &mut wanted)?;
-        let (shapes, terrain_osm) = terrain::shapes(inputs, store, &selection, &mut wanted)?;
         let heights = |areas: &[[f64; 4]]| terrain::tiles(areas, &land, &glo30);
         let terrain = terrain::step(
             terrain::zoom_10_neighbourhood(bounds),
             &terrain_areas,
             heights(&terrain_areas),
             reference.as_ref(),
-            terrain_osm,
         );
         // The last part of the id: the old planner names its files after it.
         let name = region.id.rsplit('/').next();
@@ -381,19 +361,18 @@ impl Planner {
             true => routing::route_source_step(root, inputs, store, (countries.as_slice(), bounds), &mut wanted)?,
             false => None,
         };
-        let road_heights =
-            heights(&areas).into_iter().chain(reference.iter().map(|step| Input::step(&step.name))).collect();
-        let routing = routing::steps(&config.routing, name, bounds, &areas, road_heights, route_sources.as_ref());
+        let reference_name = reference.as_ref().map(|step| step.name.clone());
+        let road_heights = || heights(&areas).into_iter().chain(reference_name.as_deref().map(Input::step)).collect();
+        let routing = routing::steps(&config.routing, name, bounds, &areas, road_heights(), route_sources.as_ref());
         let assets =
             python(&PLANNER_BASEMAP, "planner/assets", assets, json!({}), ("tools.planner_assets", None), &["assets"]);
         let content = crate::device::content_declarations(inputs, store, &selection)?;
         let search = search::steps(model, country_data, &content, name, bounds, &countries, time_zone);
-        let mut steps = source_steps;
-        steps.extend(shapes);
+        let mut steps = osm;
         steps.extend(content.steps);
         steps.extend(reference);
         steps.extend(route_sources);
-        steps.extend([osm, cut, terrain]);
+        steps.extend([cut, terrain]);
         steps.extend(routing);
         steps.push(assets);
         steps.extend(search);
@@ -404,38 +383,36 @@ impl Planner {
         if on("snow") {
             steps.extend(snow::steps(inputs, store, (bounds, &requested), config.snow.seasons, &mut wanted)?);
         }
-        if on("trailview-features") {
+        let sea = if on("trailview-features") {
             osmium.map_err(Unplanned::Invalid)?;
-            steps.extend(trailview::features(root, inputs, store, bounds, &mut wanted)?);
-        }
-        steps.extend(trailview::layers(
-            root,
-            inputs,
-            store,
-            &on,
-            (bounds, &requested),
-            &config.trailview,
-            &mut wanted,
-        )?);
+            Some(snapshot(inputs, store, "water-polygons", Vec::new(), &mut wanted)?)
+        } else {
+            None
+        };
+        let mut layers =
+            trailview::layers(root, inputs, store, &on, (bounds, &requested), &config.trailview, &mut wanted)?;
         if on("trailview-canopy") {
-            steps.extend(trailview::canopy(inputs, store, (bounds, &requested), &mut wanted)?);
+            layers.extend(trailview::canopy(inputs, store, (bounds, &requested), &mut wanted)?);
         }
+        // The listing repeats after each fetch round. Build the stamp bundle only for the final list.
+        if !wanted.is_empty() {
+            return Err(Unplanned::NeedsFetch(wanted));
+        }
+        if let Some(sea) = sea {
+            steps.extend(trailview::features(root, bounds, sea)?);
+        }
+        steps.extend(layers);
         if on("route-facts") {
             let listed =
                 ["planner/trailview-canopy", "planner/snow"].map(|name| steps.iter().any(|step| step.name == name));
-            steps.extend(routing::route_facts(bounds, &areas, heights(&areas), listed));
+            steps.extend(routing::route_facts(bounds, &areas, road_heights(), listed));
         }
         steps.extend(routing::ways(bounds));
         grids::finish(&mut steps, region, name, bounds, &areas, origins);
-        match wanted.is_empty() {
-            true => {
-                let mut listed: Steps = steps.into();
-                listed.blocked.extend(content.blocked);
-                listed.block_dependents();
-                Ok(listed)
-            }
-            false => Err(Unplanned::NeedsFetch(wanted)),
-        }
+        let mut listed: Steps = steps.into();
+        listed.blocked.extend(content.blocked);
+        listed.block_dependents();
+        Ok(listed)
     }
 }
 

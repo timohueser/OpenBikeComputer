@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { EMPTY_MESHES } from './node-bytes';
 import { Stamps, type BakedNodes } from './stamps';
 import { stampRank } from './terrain';
@@ -94,6 +94,33 @@ describe('the stamp requests', () => {
     });
 });
 
+describe('a node whose tile failed', () => {
+    it('waits as one without features, then is asked for again where a frame only reads it', async () => {
+        const { jobs } = fakeWorker();
+        let failing = true, later = 0;
+        const now = Date.now.bind(Date);
+        vi.spyOn(Date, 'now').mockImplementation(() => now() + later);
+        onTestFinished(() => void vi.restoreAllMocks());
+        const tiles = async () => {
+            if (failing) throw new Error('A tile failed.');
+            return new ArrayBuffer(8);
+        };
+        const stamps = new Stamps(tiles, () => {}, new AbortController().signal);
+        stamps.get(L15);
+        stamps.send(() => 0);
+        for (let i = 0; i < 20 && stamps.loading; i++) await settle();
+        expect(stamps.known(L15)?.data).toBeNull();
+        expect(jobs).toEqual([]);
+        // Every wait ends; a drawn page only reads the node.
+        failing = false;
+        later = 120_000;
+        expect(stamps.known(L15)).toBeUndefined();
+        stamps.send(() => 0);
+        for (let i = 0; i < 20 && (stamps.loading || !stamps.known(L15)); i++) await settle();
+        expect(jobs).toEqual([`stamps ${name(L15)}`, `meshes ${name(L15)}`]);
+    });
+});
+
 describe('the stamped-node cache', () => {
     it('keeps the nodes of a still view past its cap, and evicts them once the view reads others', async () => {
         const { jobs } = fakeWorker();
@@ -122,6 +149,25 @@ describe('the stamped-node cache', () => {
 });
 
 describe('the stamp workers', () => {
+    it('build independent tiles together, with only one mesh job per worker ahead of new wishes', async () => {
+        const { jobs, answer, answerJob } = fakeWorker(true);
+        const stamps = new Stamps(async () => new ArrayBuffer(8), () => {}, new AbortController().signal);
+        const [a, b, east] = [0, 1, 4].map(dx => ({ ...L15, x: L15.x + dx }));
+        for (const node of [b, a, east]) stamps.get(node);
+        stamps.send((node, meshes) => meshes ? node.x : 0);
+        await settle();
+        answer();
+        await settle();
+        const mesh = (node: Node) => `meshes ${name(node)}`;
+        expect(jobs.slice(3).sort()).toEqual([mesh(a), mesh(east)].sort());
+        answerJob(mesh(a));
+        await settle();
+        expect(jobs.slice(5)).toEqual([mesh(b)]);
+        answer();
+        await settle();
+        expect(stamps.loading).toBe(false);
+    });
+
     it('take each job on the worker of its tile, each with `loads.stamps` on their way at most', async () => {
         const { posts, answerJob } = fakeWorker(true);
         const budget = { ...BUDGETS.desktop, stampWorkers: 3, loads: { ...BUDGETS.desktop.loads, stamps: 2 } };

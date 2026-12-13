@@ -220,7 +220,7 @@ public actor PlannerService: PlannerDataSource {
     public init(catalogURL: URL = URL(string: "https://maps.openbikecomputer.com/planner/catalog.json")!,
                 session: URLSession = .shared) {
         self.catalogURL = catalogURL
-        self.transport = { try await session.data(for: $0) }
+        self.transport = { request in try await retryingRefusals { try await session.data(for: request) } }
         self.fixedRelease = nil
     }
 
@@ -535,13 +535,14 @@ public actor PlannerService: PlannerDataSource {
             try Task.checkCancellation()
             guard let response = response as? HTTPURLResponse else { throw PlannerFailure.invalidData }
             if response.statusCode == 404 { throw ReleaseGone() }
+            if refused(response) { throw PlannerFailure.busy }
             guard response.statusCode == 200 else {
                 struct Failure: Decodable { let code: String }
                 let code = try? JSONDecoder().decode(Failure.self, from: data).code
                 switch code {
                 case "no_snap", "no_path": throw PlannerFailure.noRoad
                 case "missing_region": throw PlannerFailure.outsideRegion
-                case "busy", "cancelled": throw PlannerFailure.busy
+                case "cancelled": throw PlannerFailure.busy
                 case "limit": throw PlannerFailure.routeTooLong
                 case "line_too_long": throw PlannerFailure.lineTooLong
                 case "line_not_reproducible": throw PlannerFailure.lineNotReproducible

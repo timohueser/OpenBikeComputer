@@ -11,18 +11,18 @@ import { layouts } from '../gpu/layouts';
 import { wgsl } from '../gpu/wgsl';
 import { PAGE } from '../stream/heights';
 import type { TerrainSource } from '../stream/terrain';
-import { DEPTH, sceneFormat } from '../resolve/targets';
+import { DEPTH, sceneFormat, type Targets } from '../resolve/targets';
 import { featureTile, NEAR, profileTable, STAMP_WORDS, waterAt } from './bins';
 import { CALM, cdlod, COARSEST, distances, EYE_M, FINEST, GRID, key, MAP, NEAR_M, select, size, type Node, type Rule } from './lod';
 import { ARRIVALS, copies, MODE, NO_LIMIT, Pages, type Kind, type Page, type Stamp, type Work } from './pages';
 import { Stamps, type BakedNodes, type FeatureTiles } from './stamps';
-import { OPAQUE, Water } from './water';
+import { Water, type LastPicture } from './water';
 import { Plan } from '../plan/plan';
 import { CELL_LEVEL, cellOf, MODEL_ROW, nearCells, Records, type RecordsStats } from './model';
 import { strokePipelines, Strokes, type StrokeJob } from './strokes';
 import { CELLS_BYTES, COARSEST_MESH, meshCells, Pieces, stampNodes, type PiecesStats } from '../plan/pieces';
 import { Structures } from '../structures/structures';
-import { BOX, BOX_GPU } from '../structures/node';
+import { BOX } from '../structures/node';
 
 /**
  * GPU memory for pages: the stored and the synthesized budgets of the desktop, in MiB. The feature masks
@@ -180,6 +180,8 @@ interface Resources extends Pipelines {
     emptyGroup: GPUBindGroup;
     /** The draw of the nodes with a tunnel's portal, after `attachParts`: until then they draw without their hole. */
     holedMesh?: GPURenderPipeline;
+    /** The pipelines that colour the terrain once per pixel, after `attachParts`. */
+    once?: Awaited<ReturnType<typeof oncePipelines>>;
 }
 
 /**
@@ -254,6 +256,9 @@ export class Terrain {
     private lonLat: [number, number] = [0, 0];
     /** The camera of the last frame, for the audit: only what the frame shows counts. */
     private seen?: { viewProj: Float32Array; z: number; forward: Float64Array };
+    /** The frame's uniform, and the picture of what each pixel sees of the terrain, of the targets' `version`. */
+    private frameUniform?: GPUBuffer;
+    private picture?: { texture: GPUTexture; mark: GPUTexture; version: number; group: GPUBindGroup };
     /** The anchor and the view projection of the last frame: the pages rank with a margin while they change. */
     private camera: number[] = [];
     private floor = 0;
@@ -278,7 +283,7 @@ export class Terrain {
         this.plan = new Plan(features, (z, x, y) => this.pages.body(z, x, y), this.bounds, changed, stop, budget);
         this.water = new Water(this.stamps);
         this.structures = new Structures(this.stamps);
-        const pieces = this.pieces = new Pieces(node => this.stamps.get(node), (x, y) => this.structures.holds(x, y));
+        const pieces = this.pieces = new Pieces(node => this.stamps.get(node));
         const records = this.records = new Records(features, (z, x, y) => this.pages.body(z, x, y), changed, stop, mesh => pieces.add(mesh.node, mesh.bytes, mesh.block, mesh.mouths), node => pieces.remove(node), cache && { release: cache.release, version: cache.plan }, budget);
         // A near page waits for its cell's records. A page of the level that the meshes draw over also waits for its cell's mesh
         // to hold its heights: until then the coarser page draws, never the far look up close.
@@ -375,9 +380,9 @@ export class Terrain {
         return this.structures.points;
     }
 
-    /** The highest floor of a deck or a tunnel at a point between heights `low` and `high`, where it is known. */
-    floorAt(lonLat: [number, number], low: number, high: number): number | undefined {
-        return this.structures.floor(...worldPixel(lonLat, UNITS), low, high);
+    /** A deck or tunnel floor within reach. A walker supplies the probed ground for the approach. */
+    floorAt(lonLat: [number, number], low: number, high: number, ground?: number): number | undefined {
+        return this.structures.floor(...worldPixel(lonLat, UNITS), low, high, ground);
     }
 
     /** The drawn surface's pages for other passes: group 1 of the terrain. drawn_height reads the feature mask of group 3 too. */
@@ -401,6 +406,8 @@ export class Terrain {
      * (Pieces.attach).
      */
     async attach(gpu: Gpu, frameUniform: GPUBuffer, first: Promise<unknown>): Promise<void> {
+        this.frameUniform = frameUniform;
+        this.picture = undefined;
         // Blocks go to a device only once it has resources: the cells built before the first attach upload at its first frame.
         if (this.resources) this.records.lost();
         this.resources = undefined;
@@ -479,7 +486,7 @@ export class Terrain {
             probeGroup: group(L.probe, [{ buffer: r.points }, { buffer: r.probed }]),
             eyeGroup: device.createBindGroup({ layout: L.eye, entries: [{ binding: 2, resource: { buffer: frameUniform } }] }),
         };
-        this.piecesAttached = this.pieces.attach(gpu, frameUniform, r.cells, model, r.profiles, first);
+        this.piecesAttached = this.pieces.attach(gpu, frameUniform, r.cells, r.holes, model, r.profiles, first);
         // `attachParts` reports a failure.
         this.piecesAttached.catch(() => {});
     }
@@ -494,6 +501,7 @@ export class Terrain {
         await Promise.all([
             this.water.attach(r.gpu, frames[0], r.nodes, r.cells), this.structures.attach(r.gpu, frames, r.holes, r.cells), this.piecesAttached,
             r.gpu.once(holedPipeline).then(pipeline => void (r.holedMesh = pipeline)),
+            r.gpu.once(oncePipelines).then(once => void (r.once = once)),
         ]);
         this.pieces.castWith(frames[1]);
     }
@@ -518,6 +526,9 @@ export class Terrain {
         const ex = anchor.whole[0] + anchor.part[0], ey = anchor.whole[1] + anchor.part[1];
         this.records.update(nearCells(wanted, ground), meshes, resting, node => distances(ground, node)[0], { level: CELL_LEVEL, x: Math.floor(ex / size(CELL_LEVEL)), y: Math.floor(ey / size(CELL_LEVEL)) });
         for (const cell of this.records.takeChanged()) this.pages.restamp(cell);
+        const restamped = this.stamps.takeRestamped();
+        for (const node of restamped) this.pages.unstampNode(node);
+        this.pieces.restamp(restamped);
         if (!r) return this.sendStamps(resting ? [] : meshes, eye, forward, view);
         this.frameNumber++;
         const far = (node: Node) => Math.hypot((node.x + 0.5) * size(node.level) - ex, (node.y + 0.5) * size(node.level) - ey) / size(node.level);
@@ -709,29 +720,110 @@ export class Terrain {
         this.pieces.cast(pass, r.surfaceGroup, r.emptyGroup, r.featureGroup);
     }
 
-    /** With `owned` (the debug view), only the meshes and the terrain draw. */
-    draw(pass: GPURenderPassEncoder, ground: GPUBindGroup, owned = false): void {
+    /** Before `draw`: the last frame that drew, for the water's mirror image (Water.mirror). */
+    mirror(targets: Targets, last?: LastPicture): void {
+        this.water.mirror(targets, last);
+    }
+
+    /**
+     * With `owned` (the debug view), only the meshes and the terrain draw. `part` draws what comes before the nodes
+     * ('under') or after them ('over') and leaves the nodes to `once`.
+     */
+    draw(pass: GPURenderPassEncoder, ground: GPUBindGroup, owned = false, part: 'all' | 'under' | 'over' = 'all'): void {
         const r = this.resources;
         if (!r || !this.nodes.length) return;
-        const { detailed, holed } = this;
         // Before the terrain: the terrain that they hide fails the depth test, also on a GPU without
-        // hidden-surface removal, where the draw order decides what early-Z rejects. The ribbons blend
+        // hidden-surface removal, where the draw order decides what early-Z rejects. The structures and
+        // the pieces that fade (CUT) can discard: a GPU shades each of their pixels that passes the
+        // depth test, and with hidden-surface removal also the water drawn before them under them. So
+        // the lakes and the seas, whose beds lie under the pieces near a shore, come first, and the
+        // river areas, which bridges and the pieces cross in a town, after them. The ribbons blend
         // over the terrain.
-        if (!owned) this.structures.draw(pass, r.surfaceGroup, ground, r.featureGroup);
-        this.pieces.draw(pass, r.surfaceGroup, ground, r.featureGroup);
-        if (!owned) this.water.draw(pass, r.surfaceGroup, ground, r.featureGroup, OPAQUE);
+        if (part !== 'over') {
+            if (!owned) this.water.draw(pass, r.surfaceGroup, ground, r.featureGroup, ['lakes', 'seas']);
+            if (!owned) this.structures.draw(pass, r.surfaceGroup, ground, r.featureGroup);
+            this.pieces.draw(pass, r.surfaceGroup, ground, r.featureGroup);
+            if (!owned) this.water.draw(pass, r.surfaceGroup, ground, r.featureGroup, ['areas']);
+        }
+        if (part === 'all') this.meshes(pass, ground, r.holedMesh ?? r.mesh, r.mesh, r.farMesh);
+        if (part !== 'under' && !owned) this.water.draw(pass, r.surfaceGroup, ground, r.featureGroup, ['ribbons']);
+    }
+
+    /** Draws the nodes: those with a portal, the other near ones and the far ones, each with its pipeline. */
+    private meshes(pass: GPURenderPassEncoder, ground: GPUBindGroup, holedMesh: GPURenderPipeline, mesh: GPURenderPipeline, farMesh: GPURenderPipeline): void {
+        const r = this.resources!, { detailed, holed } = this;
         pass.setBindGroup(0, r.meshGroup);
         pass.setBindGroup(1, r.surfaceGroup);
         pass.setBindGroup(2, ground);
         pass.setBindGroup(3, r.featureGroup);
         pass.setIndexBuffer(r.indices, 'uint16');
-        pass.setPipeline(r.holedMesh ?? r.mesh);
+        pass.setPipeline(holedMesh);
         if (holed) pass.drawIndexed(GRID_INDICES.length, holed);
-        pass.setPipeline(r.mesh);
+        pass.setPipeline(mesh);
         if (detailed > holed) pass.drawIndexed(GRID_INDICES.length, detailed - holed, 0, 0, holed);
-        pass.setPipeline(r.farMesh);
+        pass.setPipeline(farMesh);
         if (detailed < this.nodes.length) pass.drawIndexed(GRID_INDICES.length, this.nodes.length - detailed, 0, 0, detailed);
-        if (!owned) this.water.draw(pass, r.surfaceGroup, ground, r.featureGroup, ['ribbons']);
+    }
+
+    /** Whether `once` can draw the nodes. */
+    get sees(): boolean {
+        return !!this.resources?.once && this.nodes.length > 0 && !!this.frameUniform;
+    }
+
+    /**
+     * Draws the nodes and colours them once per pixel, in three passes of its own between the frame's. The first
+     * draws them into a picture of what each pixel sees of the terrain (visible_main of terrain.wgsl) and into the
+     * frame's depth: it runs after all that draws before the nodes, so the picture holds only the ground that nothing
+     * hides. The second writes each pixel's mark into a depth of its own, and the third colours the pixels of each mark
+     * at the points that the frame's depth gives (once.wgsl). `writes` gives the timestamps of a pass by its name.
+     */
+    once(encoder: GPUCommandEncoder, targets: Targets, [width, height]: number[], ground: GPUBindGroup, writes: (pass: string) => GPURenderPassTimestampWrites | undefined): void {
+        const r = this.resources, once = r?.once;
+        if (!r || !once || !this.sees || !targets.scene || !targets.depth || !this.frameUniform) return;
+        if (this.picture?.version !== targets.version) {
+            if (this.picture) {
+                r.gpu.destroy('terrain seen', this.picture.texture);
+                r.gpu.destroy('terrain seen', this.picture.mark);
+            }
+            const size = [targets.scene.width, targets.scene.height];
+            const texture = r.gpu.texture('terrain seen', { size, format: SEEN, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }, size[0] * size[1]);
+            const mark = r.gpu.texture('terrain seen', { size, format: MARK, usage: GPUTextureUsage.RENDER_ATTACHMENT }, 2 * size[0] * size[1]);
+            const group = r.gpu.device.createBindGroup({ layout: once.mark.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.frameUniform } }, { binding: 9, resource: texture.createView() }, { binding: 10, resource: targets.depth.createView() }] });
+            this.picture = { texture, mark, version: targets.version, group };
+        }
+        const seen = encoder.beginRenderPass({
+            colorAttachments: [{ view: this.picture.texture.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }],
+            depthStencilAttachment: { view: targets.depth.createView(), depthLoadOp: 'load', depthStoreOp: 'store' },
+            timestampWrites: writes('seen'),
+        });
+        seen.setViewport(0, 0, width, height, 0, 1);
+        this.meshes(seen, ground, once.holed, once.near, once.far);
+        seen.end();
+        const marks = encoder.beginRenderPass({
+            colorAttachments: [],
+            depthStencilAttachment: { view: this.picture.mark.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
+            timestampWrites: writes('mark'),
+        });
+        marks.setViewport(0, 0, width, height, 0, 1);
+        marks.setBindGroup(0, this.picture.group);
+        marks.setPipeline(once.mark);
+        marks.draw(3);
+        marks.end();
+        const pass = encoder.beginRenderPass({
+            colorAttachments: [{ view: targets.scene.createView(), loadOp: 'load', storeOp: 'store' }],
+            depthStencilAttachment: { view: this.picture.mark.createView(), depthReadOnly: true },
+            timestampWrites: writes('once'),
+        });
+        pass.setViewport(0, 0, width, height, 0, 1);
+        pass.setBindGroup(0, this.picture.group);
+        pass.setBindGroup(1, r.surfaceGroup);
+        pass.setBindGroup(2, ground);
+        pass.setBindGroup(3, r.featureGroup);
+        for (const pipeline of once.shade) {
+            pass.setPipeline(pipeline);
+            pass.draw(3);
+        }
+        pass.end();
     }
 
     /**
@@ -962,10 +1054,10 @@ export class Terrain {
     }
 
     /**
-     * What the probe reads, as a key: the reach of the paint, which fades the snaps, and the layers and
-     * masks about the eye from the level that draws there down to the first coarser level whose pages
-     * there all draw and know every height, which hides the levels below it. The mesh about a point
-     * reads vertices up to 8 cells of the morph's coarser level away. The pages that stream in farther
+     * What the probe reads, as a key: the reach of the paint, which fades the snaps, and the layers, the writes of their
+     * heights (a page made again can take its old layer) and the masks about the eye from the level that draws there down
+     * to the first coarser level whose pages there all draw and know every height, which hides the levels below it. The
+     * mesh about a point reads vertices up to 8 cells of the morph's coarser level away. The pages that stream in farther
      * away leave the key, so they do not hold `near` back.
      */
     private probeKey(rule: Rule, anchor: Anchor): string {
@@ -977,7 +1069,7 @@ export class Terrain {
             let hides = level < top;
             for (let y = at(level, ey - reach); y <= at(level, ey + reach); y++) for (let x = at(level, ex - reach); x <= at(level, ex + reach); x++) {
                 const page = this.pages.pages.get(`${level}/${x}/${y}`);
-                out.push(`${level}/${x}/${y}/${page?.drawn}/${page?.mask}`);
+                out.push(`${level}/${x}/${y}/${page?.drawn}/${page?.mask}/${page?.made}`);
                 hides &&= page?.drawn !== undefined && page.complete;
             }
             if (hides) break;
@@ -1176,6 +1268,46 @@ async function pipelines(gpu: Gpu) {
 /** The draw of the nodes with a tunnel's portal, with its hole. */
 const holedPipeline = (gpu: Gpu) => meshPipeline(gpu, true, true);
 
+/** The format of the picture of what each pixel sees of the terrain (visible_main of terrain.wgsl). */
+const SEEN: GPUTextureFormat = 'r8uint';
+/** The marks of the pixels that `once` colours, as depths: each of once.wgsl's is exact in it. */
+const MARK: GPUTextureFormat = 'depth16unorm';
+
+/**
+ * The pipelines that colour the terrain once per pixel: the draws of the nodes into the picture of what each pixel sees (with a portal's hole,
+ * near and far), the one that writes each pixel's mark, and the two that colour the pixels of their mark, with the
+ * detail of the look and without (once.wgsl).
+ */
+async function oncePipelines(gpu: Gpu) {
+    const { device } = gpu, L = gpu.once(terrainLayouts), shared = gpu.once(layouts), F = GPUShaderStage.FRAGMENT;
+    const mesh = shader(gpu, 'terrain'), once = shader(gpu, 'once');
+    const visible = (detail: boolean, holes: boolean) => device.createRenderPipelineAsync({
+        label: 'terrain seen', layout: device.createPipelineLayout({ bindGroupLayouts: [L.mesh, shared.surface, shared.ground, shared.features] }),
+        vertex: { module: mesh, entryPoint: 'vertex_main', constants: { HOLES: holes ? 1 : 0 } },
+        fragment: { module: mesh, entryPoint: 'visible_main', targets: [{ format: SEEN }], constants: { DETAIL: detail ? 1 : 0, HOLES: holes ? 1 : 0 } },
+        primitive: { topology: 'triangle-list', cullMode: detail ? 'none' : 'back' },
+        depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' },
+    });
+    const group = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: F, buffer: { type: 'uniform' } }, { binding: 9, visibility: F, texture: { sampleType: 'uint' } }, { binding: 10, visibility: F, texture: { sampleType: 'depth' } }] });
+    const mark = device.createRenderPipelineAsync({
+        label: 'terrain mark', layout: device.createPipelineLayout({ bindGroupLayouts: [group] }),
+        vertex: { module: once, entryPoint: 'screen_vertex' },
+        fragment: { module: once, entryPoint: 'mark_main', targets: [] },
+        primitive: { topology: 'triangle-list' },
+        depthStencil: { format: MARK, depthWriteEnabled: true, depthCompare: 'always' },
+    });
+    const shade = (detail: boolean) => device.createRenderPipelineAsync({
+        label: 'terrain once', layout: device.createPipelineLayout({ bindGroupLayouts: [group, shared.surface, shared.ground, shared.features] }),
+        vertex: { module: once, entryPoint: 'screen_vertex', constants: { DETAIL: detail ? 1 : 0 } },
+        fragment: { module: once, entryPoint: 'once_main', targets: [{ format: sceneFormat(gpu) }], constants: { DETAIL: detail ? 1 : 0 } },
+        primitive: { topology: 'triangle-list' },
+        // The step draws at the depth of its mark: the test passes only on the pixels that hold it.
+        depthStencil: { format: MARK, depthWriteEnabled: false, depthCompare: 'equal' },
+    });
+    const [holed, near, far, marked, ...shades] = await Promise.all([visible(true, true), visible(true, false), visible(false, false), mark, shade(true), shade(false)]);
+    return { holed, near, far, mark: marked, shade: shades };
+}
+
 /** The check's draw and the probe of the share of the sun: only tests check. */
 function checkPipelines(gpu: Gpu): Promise<[GPURenderPipeline, GPUComputePipeline]> {
     const { device } = gpu, L = gpu.once(terrainLayouts), { surface, features, ground } = gpu.once(layouts), module = shader(gpu, 'probe');
@@ -1210,25 +1342,37 @@ function auditPipelines(gpu: Gpu): Promise<GPUComputePipeline[]> {
 }
 
 /**
- * The boxes as `holes` of terrain.wgsl reads them, about the anchor; each box once (by its start and its way in),
- * MAX_HOLES at most, the nearest to the anchor first. A box whose start is not `drawn` is left
- * out: without its bore and facade the ground stays closed.
+ * The frame's cuts, nearest head first. A head opens only when its mesh draws and all its boxes fit.
+ * Several nodes can carry the same box, identified within a head by its start and way in.
  */
-function holes(lists: Float64Array[], anchor: Anchor, drawn: (x: number, y: number) => boolean): Float32Array<ArrayBuffer> {
-    const most = MAX_HOLES, out = new Float32Array(4 * (1 + 4 * most)), seen = new Set<string>();
-    const boxes = lists.flatMap(list => Array.from({ length: list.length / BOX }, (_, k) => list.subarray(BOX * k, BOX * (k + 1))));
-    const away = (box: Float64Array) => (box[0] - anchor.whole[0]) ** 2 + (box[1] - anchor.whole[1]) ** 2;
-    boxes.sort((a, b) => away(a) - away(b));
+export function holes(lists: Float64Array[], anchor: Anchor, drawn: (x: number, y: number) => boolean): Float32Array<ArrayBuffer> {
+    if (!lists.length) return new Float32Array(4);
+    const heads = new Map<string, { x: number; y: number; away: number; boxes: Float64Array[] }>();
+    for (const list of lists) {
+        for (let k = 0; k < list.length; k += BOX) {
+            const x = list[k + 14], y = list[k + 15], key = `${x},${y}`;
+            let head = heads.get(key);
+            if (!head) {
+                head = { x, y, away: (x - anchor.whole[0]) ** 2 + (y - anchor.whole[1]) ** 2, boxes: [] };
+                heads.set(key, head);
+            }
+            if (!head.boxes.some(b => b[0] === list[k] && b[1] === list[k + 1] && b[2] === list[k + 2] && b[3] === list[k + 3])) head.boxes.push(list.subarray(k, k + BOX));
+        }
+    }
+    const out = new Float32Array(4 + BOX * MAX_HOLES);
     let n = 0;
-    for (const box of boxes) {
-        if (n === most) break;
-        const name = `${box[0]},${box[1]},${box[2]},${box[3]}`;
-        if (seen.has(name) || !drawn(box[0], box[1])) continue;
-        seen.add(name);
-        out.set([box[0] - anchor.whole[0], box[1] - anchor.whole[1], ...box.subarray(2)], 4 + BOX_GPU * n++);
+    for (const { x, y, boxes } of [...heads.values()].sort((a, b) => a.away - b.away || a.x - b.x || a.y - b.y)) {
+        if (n === MAX_HOLES) break;
+        if (n + boxes.length > MAX_HOLES || !drawn(x, y)) continue;
+        for (const box of boxes) {
+            const at = 4 + BOX * n++;
+            out[at] = box[0] - anchor.whole[0];
+            out[at + 1] = box[1] - anchor.whole[1];
+            out.set(box.subarray(2, 14), at + 2);
+        }
     }
     out[0] = n;
-    return out;
+    return out.subarray(0, 4 + BOX * n);
 }
 
 /** Where a page lies: one of 8 × 8 tiles of a layer, as `in_layer` in drawn-height.wgsl has it. */

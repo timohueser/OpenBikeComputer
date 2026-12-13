@@ -18,8 +18,8 @@ DATA_LAYERS = {
     "trailview-features": "features_format", "trailview-stamps": "stamp_version", "trailview-canopy": "canopy_format",
     **{f"trailview-{name}": "trailview_format" for name in TRAILVIEW}, "ways": "ways_format",
 }
-# The format of the offline catalog, of its cell files and of `search/<region>.grid.json`: the format of
-# `planner/index`, the layer that writes them.
+# The format of the offline catalog and of its cell files: the format of `planner/index`, the layer that
+# writes them.
 INDEX_FORMAT = 5
 # The format of `public/grid.json`, `GRID` of host/obc-data/src/cli/deploy_cli.rs: format 4 keeps the
 # pointers of all packs of a base square of a map layer in the block index of the square two zooms

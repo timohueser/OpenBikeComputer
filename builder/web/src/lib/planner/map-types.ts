@@ -23,7 +23,7 @@ export interface MapPoint {
     day?: number;
     /** The stop of a night that a lone place is: a small pin with its name, which lights with its stop. */
     stop?: string;
-    /** The place selected in the open stop of a night: an ink pin with its name. */
+    /** The place selected in the open stop of a night: an amber pin with its name. */
     named?: boolean;
 }
 

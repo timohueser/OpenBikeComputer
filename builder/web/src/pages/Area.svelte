@@ -30,7 +30,7 @@
     let failure = $state('');
     /** The error of a Done that did not write. */
     let unsaved = $state('');
-    let tool = $state<Tool | 'none'>('region');
+    let tool = $state<Tool>('region');
     let colours = $state(false);
     let creditsOpen = $state(false);
     let mapBox = $state<HTMLElement>(), dataCredits = $state<HTMLElement>();
@@ -117,7 +117,7 @@
 
 <main>
     <header>
-        <a class="back" href={ROUTES.device}>‹ Device</a>
+        <a class="obc-key obc-small" href={ROUTES.device}><Icon name="back" size={15} />Device</a>
         <h1>The area of the map</h1>
     </header>
     {#if failure}
@@ -125,16 +125,16 @@
     {:else}
         <div class="cards">
             <div class="map" class:credits-open={creditsOpen} bind:this={mapBox}>
-                {#if store}<CoverageMap {store} {active} bind:tool rail={false} pale routes={lines} />{/if}
-                <p class="leaflet-control data-credits" bind:this={dataCredits}>{#each credits as credit, i (i)}{#if i}{' · '}{/if}{#if typeof credit === 'string'}{credit}{:else}<a href={credit.href} target="_blank" rel="noreferrer">{credit.text}</a>{/if}{/each}</p>
+                {#if store}<CoverageMap {store} {active} bind:tool pale routes={lines} />{/if}
+                <p class="leaflet-control data-credits map-credit-text" bind:this={dataCredits}>{#each credits as credit, i (i)}{#if i}{' · '}{/if}{#if typeof credit === 'string'}{credit}{:else}<a href={credit.href} target="_blank" rel="noreferrer">{credit.text}</a>{/if}{/each}</p>
                 <!-- Leaflet has no compact credit: this button shows and hides all credits, as MapLibre's button does. -->
-                <button type="button" class="credits-button" aria-label="Toggle attribution" aria-expanded={creditsOpen} onclick={() => creditsOpen = !creditsOpen}>
-                    <svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M4 10a6 6 0 1 0 12 0 6 6 0 1 0-12 0m5-3a1 1 0 1 0 2 0 1 1 0 1 0-2 0m0 3a1 1 0 1 1 2 0v3a1 1 0 1 1-2 0" /></svg>
+                <button type="button" class="credits-button map-credit-key" aria-label="Toggle attribution" aria-expanded={creditsOpen} onclick={() => creditsOpen = !creditsOpen}>
+                    <Icon name={creditsOpen ? 'close' : 'info'} size={16} />
                 </button>
             </div>
             {#if store}
-                <section class="side" aria-label="The area">
-                    <Segmented label="How to choose the area" options={tools} value={tool === 'box' ? 'box' : 'region'} onChange={value => tool = value} />
+                <section class="side obc-frame" aria-label="The area">
+                    <Segmented label="How to choose the area" options={tools} value={tool} onChange={value => tool = value} />
                     <p class="hint">{tool === 'box' ? 'Drag on the map to draw a box.' : 'Click the map to add a region.'}</p>
                     {#if parts.length}
                         <ul class="parts">
@@ -156,7 +156,7 @@
                             {#each leaving as route (route.id)}
                                 <p>“{route.name}” has {formatDistance(route.metres)} {route.region ? `in ${route.region.name}` : 'outside it'}.</p>
                                 <div class="answers">
-                                    <button type="button" class="button" onclick={() => route.boxes.forEach(box => store!.addBox(box))}>{route.boxes.length === 1 ? 'Add the box around it' : 'Add the boxes around it'}</button>
+                                    <button type="button" class="obc-key obc-small" onclick={() => route.boxes.forEach(box => store!.addBox(box))}>{route.boxes.length === 1 ? 'Add the box around it' : 'Add the boxes around it'}</button>
                                     {#if route.region}
                                         {@const region = route.region}
                                         <button type="button" class="link" onclick={() => store!.addRegion(region.id)}>All of {region.name}</button>
@@ -176,7 +176,7 @@
                     <div class="colours">
                         <span class="label">Colours</span>
                         <span>{store.lightSkin.name} · {store.darkSkin.name}</span>
-                        <button type="button" class="button" onclick={() => colours = true}>Change</button>
+                        <button type="button" class="obc-key obc-small" onclick={() => colours = true}>Change</button>
                     </div>
                     <footer>
                         <div>
@@ -187,7 +187,7 @@
                             {/if}
                             {#if device?.map}<p class="second">On the device: {device.map} · {formatBytes(device.bytes.map)}</p>{/if}
                         </div>
-                        <button type="button" class="button primary" onclick={done} disabled={!!problem || (parts.length > 0 && bytes === null)}>Done</button>
+                        <button type="button" class="obc-key obc-amber" onclick={done} disabled={!!problem || (parts.length > 0 && bytes === null)}>Done</button>
                     </footer>
                 </section>
             {/if}
@@ -216,12 +216,8 @@
         align-items: center;
         gap: 10px 20px;
     }
-    .back {
-        color: var(--ink-soft);
-        text-decoration: none;
-    }
-    .back:hover {
-        color: var(--ink);
+    header .obc-key {
+        gap: 6px;
     }
     h1 {
         margin: 0;
@@ -245,7 +241,7 @@
         grid-row: 1;
         overflow: hidden;
         border: 1px solid var(--line);
-        border-radius: 10px;
+        border-radius: var(--radius-frame);
         background: var(--parchment-2);
     }
     /* The panes of the map stay under the button of the credits. */
@@ -255,11 +251,8 @@
     /* The credit of the map has the letters and the colours of the page, and opens beside its button. */
     .map :global(.leaflet-control-attribution), .data-credits {
         margin: 0 40px 10px 0 !important;
-        padding: 2px 8px;
-        border-radius: 12px;
         background: var(--panel) !important;
         color: var(--ink-soft) !important;
-        font: 11px/20px var(--sans);
     }
     .data-credits {
         margin-bottom: 4px !important;
@@ -276,22 +269,6 @@
         z-index: 2;
         right: 10px;
         bottom: 10px;
-        display: grid;
-        place-items: center;
-        width: 24px;
-        height: 24px;
-        padding: 0;
-        border: 0;
-        border-radius: 12px;
-        background: var(--panel);
-        color: var(--ink);
-    }
-    .credits-button svg {
-        width: 24px;
-        height: 24px;
-    }
-    .map :global(.leaflet-control-attribution a), .data-credits a {
-        color: inherit;
     }
     .map :global(.leaflet-attribution-flag) {
         display: none !important;
@@ -305,20 +282,17 @@
         max-height: 100%;
         overflow: auto;
         padding: 16px;
-        border: 1px solid var(--line);
-        border-radius: 10px;
-        background: var(--panel);
     }
     .hint, .label, .second {
         color: var(--ink-soft);
     }
     .hint {
         margin: 10px 0 16px;
-        font-size: 13.5px;
+        font-size: 13px;
     }
     .second {
         margin-top: 2px;
-        font-size: 13.5px;
+        font-size: 13px;
     }
     .parts {
         margin: 0;
@@ -337,22 +311,24 @@
     }
     .parts .problem {
         grid-column: 1 / -1;
-        font-size: 13.5px;
+        font-size: 13px;
     }
+    /* The close mark of a window. */
     .remove {
         display: grid;
         place-items: center;
-        width: 26px;
-        height: 26px;
-        margin: -2px -5px -2px 0;
+        width: 28px;
+        height: 28px;
+        margin: -3px -6px -3px 0;
         padding: 0;
         border: 0;
-        border-radius: 6px;
+        border-radius: 4px;
         background: none;
         color: var(--ink-soft);
+        transition: background-color var(--tint) var(--arrive);
     }
     .remove:hover {
-        background: var(--parchment-2);
+        background: var(--tan-1);
         color: var(--ink);
     }
     .leaving {
@@ -374,7 +350,7 @@
     }
     .leaving p, .missing {
         color: var(--ink-soft);
-        font-size: 13.5px;
+        font-size: 13px;
     }
     .missing {
         display: grid;
@@ -408,26 +384,6 @@
     .size {
         font-weight: 600;
     }
-    .button {
-        min-height: 34px;
-        padding: 5px 14px;
-        border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
-        color: var(--ink);
-        white-space: nowrap;
-    }
-    .button:hover:not(:disabled) {
-        background: var(--parchment-2);
-    }
-    .primary, .primary:hover:not(:disabled) {
-        border-color: var(--rust);
-        background: var(--rust);
-        color: var(--cream);
-    }
-    .button:disabled {
-        opacity: .6;
-    }
     .link {
         padding: 0;
         border: 0;
@@ -447,9 +403,6 @@
         main {
             height: auto;
             padding: 12px 16px 16px;
-        }
-        header .back {
-            flex-basis: 100%;
         }
         h1 {
             font-size: 21px;

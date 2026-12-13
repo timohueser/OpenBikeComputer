@@ -1,33 +1,32 @@
 import { expect, it } from "vitest";
-import { CONTENTS, layerFlags, needs, TERRAIN, toggled, unshown } from "./contents";
-import type { SourceRow } from "./sources";
+import { CONTENTS, judged, keptLayers, layerFlags, needs, TERRAIN, toggled, unshown } from "./contents";
+import type { Layer } from "./shapes";
+import type { Need, RegionSource, RegionSources } from "./sources";
 
 const card = (id: string) => CONTENTS.find((content) => content.id === id)!;
-const versions = (...names: string[]) => ({ root: "/media/archive", versions: names.map((version) => ({ version, bytes: 1, time: "" })), lock: null, error: null });
-const source = (id: string, extra: Partial<SourceRow> = {}) => ({ id, credential_missing: false, prepared: null, ...extra }) as SourceRow;
-const lucerne = { west: 8.2, south: 46.9, east: 8.4, north: 47.1 };
-const swiss = [5.9, 45.8, 10.5, 47.9] as [number, number, number, number];
+/** A source of the answer of `sources --region`: with a version where the area needs nothing of it. */
+const source = (id: string, need: Need, { read_by = null as string | null, credential_missing = false } = {}) =>
+    ({ source: id, credential_missing, for_region: { need, read_by, version: need === "held" ? "2026-10-24" : null } }) as RegionSource;
+const region = (sources: RegionSource[], layers: RegionSources["layers"] = []) => ({ sources, layers }) as RegionSources;
 
-const canopy = source("canopy-ch", { extent: swiss });
-
-it("a card that needs a reference cannot bake until a national model meets the area and a version exists", () => {
-    const forest = (...names: string[]) => [source("forest", { extent: [-180, -90, 180, 90], prepared: versions(...names) }), canopy];
-    expect(needs(card("trailview-canopy"), lucerne, forest())).toMatchObject({ ready: false, reference: { source: "forest", version: null } });
-    expect(needs(card("trailview-canopy"), lucerne, forest("2026-10-24")).ready).toBe(true);
-    expect(needs(card("trailview-canopy"), { west: 11, south: 48, east: 12, north: 49 }, forest("2026-10-24"))).toMatchObject({ ready: false, models: [] });
-    const everywhere = source("canopy-global", { extent: [-180, -85, 180, 85] });
-    expect(needs(card("trailview-canopy"), { west: 11, south: 48, east: 12, north: 49 }, [...forest("2026-10-24"), everywhere])).toMatchObject({ ready: true, models: [everywhere] });
+it("a card that needs a reference cannot bake until a version exists and a national model meets the area", () => {
+    const canopy = source("canopy-ch", "held", { read_by: "forest" });
+    expect(needs(card("trailview-canopy"), region([source("forest", "prepare"), canopy]))).toMatchObject({ ready: false, models: [canopy] });
+    expect(needs(card("trailview-canopy"), region([source("forest", "held"), canopy])).ready).toBe(true);
+    expect(needs(card("trailview-canopy"), region([source("forest", "held")]))).toMatchObject({ ready: false, models: [] });
+    const everywhere = source("canopy-global", "held", { read_by: "forest" });
+    expect(needs(card("trailview-canopy"), region([source("forest", "held"), everywhere])).ready).toBe(true);
+    expect(needs(card("climate"), region([source("climate", "prepare")])).ready, "a reference without models needs a version").toBe(false);
+    expect(needs(TERRAIN, region([])).ready, "the terrain falls back to Copernicus").toBe(true);
 });
 
-it("terrain falls back without a reference, the newest version of the archive serves, climate needs a version, and a missing login blocks", () => {
-    const terrain = [source("terrain", { extent: swiss, prepared: versions("2026-10-01", "2026-10-24") })];
-    expect(needs(TERRAIN, lucerne, terrain)).toMatchObject({ ready: true, reference: { version: { version: "2026-10-24" } } });
-    expect(needs(TERRAIN, lucerne, []).ready).toBe(true);
-    const climate = (...names: string[]) => [source("climate", { prepared: versions(...names) })];
-    expect(needs(card("climate"), lucerne, climate())).toMatchObject({ ready: false, credentials: [], reference: { source: "climate", version: null } });
-    expect(needs(card("climate"), lucerne, climate("2026-10-24")).ready).toBe(true);
-    expect(needs(card("snow"), lucerne, [source("snow", { prepared: versions() })])).toMatchObject({ ready: false, reference: { source: "snow", version: null } });
-    expect(needs({ ...card("snow"), credentials: ["hr-wsi"] }, lucerne, [source("hr-wsi", { credential_missing: true })])).toMatchObject({ ready: false, credentials: ["hr-wsi"] });
+it("a card needs the credentials of what the area still needs of it, and says what its layers still need", () => {
+    const layers = [{ layer: "planner/snow", need: "download" as Need, sources: ["hr-wsi", "snow"], reason: null }];
+    const key = (need: Need) => region([source("snow", "held"), source("hr-wsi", need, { credential_missing: true })], layers);
+    expect(needs(card("snow"), key("download"))).toMatchObject({ ready: false, credentials: ["hr-wsi"], need: "download" });
+    expect(needs(card("snow"), key("held"))).toMatchObject({ ready: true, credentials: [] });
+    const dk = source("dtm-dk", "prepare", { read_by: "terrain", credential_missing: true });
+    expect(needs(TERRAIN, region([source("terrain", "prepare"), dk])).credentials).toEqual(["dtm-dk"]);
 });
 
 it("the flags switch exactly the layers of the cards that are on, and off the others", () => {
@@ -51,14 +50,40 @@ it("the flags switch exactly the layers of the cards that are on, and off the ot
 });
 
 it("a card needs a card that shows it, and goes when the last one goes", () => {
-    expect(unshown(card("climate"), ["routing"])).toBe("Shows in Planner map: switch it on first.");
+    expect(unshown(card("climate"), ["routing"])).toBe("Shows in the planner map: switch it on first.");
     expect(unshown(card("snow"), ["trailview"])).toBeNull();
     expect(toggled(["map", "trailview", "climate", "snow", "trailview-canopy"], "map", false)).toEqual(["trailview", "snow", "trailview-canopy"]);
     expect(toggled(["trailview", "snow", "trailview-canopy"], "trailview", false)).toEqual([]);
 });
 
-it("an area that names its countries meets only their national models", () => {
-    const bavaria = [source("terrain", { prepared: versions() }), source("dtm-de-by", { extent: [8.9, 47.2, 13.9, 50.6] })];
-    expect(needs(TERRAIN, lucerne, bavaria, ["CH"]).models).toEqual([]);
-    expect(needs(TERRAIN, { west: 8.5, south: 47.1, east: 9.2, north: 47.5 }, bavaria).models).toHaveLength(1);
+const layer = (name: string, cause: Layer["cause"], text = "") => ({ layer: name, state: cause ? "stale" : "ok", cause, text }) as Layer;
+
+it("keep holds a newer source, a revision and an input, never a new format, and names the layers of the kept cards that are on", () => {
+    const roads = { kind: "source", source: "geofabrik-extracts", from: "2026-11-01", to: "2026-12-01" } as const;
+    const layers = [
+        layer("device/map", { kind: "version", field: "format", from: 19, to: 20 }, "format 19 → 20: readers need new data"),
+        layer("device/catalog", { kind: "input", name: "device/map" }, "follows device/map"),
+        layer("planner/trailview-features", roads, "geofabrik-extracts 2026-11-01 → 2026-12-01"),
+        layer("planner/trailview-ground", { kind: "version", field: "revision", from: 1, to: 2 }),
+        layer("planner/terrain", roads),
+        layer("planner/basemap", null),
+    ];
+    expect(judged("device", layers)).toEqual({ stale: true, text: "format 19 → 20: readers need new data", keepable: false });
+    expect(judged("trailview", layers)).toMatchObject({ stale: true, keepable: true });
+    expect(judged("map", layers)).toEqual({ stale: false, text: "", keepable: false });
+    expect(judged("climate", layers), "a card that the release lacks").toBeNull();
+    expect(keptLayers(["trailview", "terrain"], ["map", "trailview"], layers)).toEqual(["planner/trailview-features", "planner/trailview-ground", "planner/terrain"]);
+    expect(keptLayers(["trailview", "terrain"], ["device"], layers), "no planner card is on").toEqual([]);
+});
+
+it("keep holds an input only while what it follows stays as baked", () => {
+    const layers = [
+        layer("planner/search", { kind: "source", source: "wiki", from: "2026-06-01", to: "2026-09-01" }, "wiki 2026-06-01 → 2026-09-01"),
+        layer("planner/places", { kind: "input", name: "planner/search" }, "follows planner/search"),
+        layer("planner/basemap", null),
+        layer("device/catalog", { kind: "input", name: "device/osm" }, "follows device/osm"),
+    ];
+    expect(judged("map", layers)?.keepable, "places bakes while search bakes").toBe(false);
+    expect(judged("map", layers, ["search"])?.keepable, "search stays as baked").toBe(true);
+    expect(judged("device", layers)?.keepable, "an operator layer bakes with what it reads").toBe(false);
 });

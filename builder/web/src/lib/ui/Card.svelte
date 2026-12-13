@@ -5,7 +5,7 @@
     const heading = $props.id();
 </script>
 
-<section aria-labelledby={label ? heading : undefined}>
+<section class="obc-frame" aria-labelledby={label ? heading : undefined}>
     {#if label}<h2 id={heading}>{label}</h2>{/if}
     {@render children()}
 </section>
@@ -13,9 +13,6 @@
 <style>
     section {
         padding: 16px;
-        border: 1px solid var(--line);
-        border-radius: 10px;
-        background: var(--panel);
     }
     h2 {
         margin: 0 0 12px;

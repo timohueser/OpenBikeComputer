@@ -1,0 +1,6 @@
+name = "TrailView dinaric: Sutjeska"
+kind = "box"
+# west, south, east, north
+box = [18.37, 43.12, 19.01, 43.57]
+countries = ["BA", "ME"]
+time_zone = "Europe/Sarajevo"

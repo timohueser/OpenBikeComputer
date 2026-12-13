@@ -26,13 +26,13 @@ the palette of the `world` region.
 | --- | --- |
 | `engine.ts` | The frame loop, the view, `prepare()`, `waitForIdle()`, `nearReady()`, `eyeReady()`, `capture()`, `destroy()`, the recovery from a lost device |
 | `still.ts` | `still()`: one view to an image and, for a line, the place of each point in the image and whether it is visible, with an engine of its own that ends after it; `canRenderStills()`: false with no GPU or a software renderer |
-| `still-view.ts` | The view of a cover from the route and the terrain tiles (`coverView()`, `chooseView()`): not toward the sun, as low as shows 85 % of the route |
+| `still-view.ts` | The view of a cover from the route and the terrain tiles (`coverView()`, `chooseView()`): a low view for local routes, a wider overview for long trips |
 | `budget.ts` | The tiers and the budget of each: the pools, the loads in flight, the frame rate, the byte caps of the caches, the plan workers and the stamp workers |
 | `pacer.ts` | The display frames that draw at a rate. Headless Chromium runs at 60 Hz, so flights and shots draw each display frame |
 | `frame/` | The local metric frame, the walk and fly camera, the input |
 | `gpu/` | The device, its pools and shared layouts, the GPU time per pass, the WGSL `// #include` |
 | `stream/` | The stored terrain and its decode worker, the feature codec, the ground layers and the worker that builds their pages |
-| `terrain/` | The LOD rules and the node selection, the page pools, `drawn-height.wgsl`, the mesh (`drawn-mesh.wgsl`), the page compute, the probe; the stamp pass (`stamp.wgsl`), which shapes and paints the pages from the records of the cells (`model.ts`, `model.wgsl`) and stamps the water and the structures (`stamp-core.wgsl`), and its workers that bin the feature tiles (`bins.ts`); the lines' shapes that the models at points and the street lamps read (`town.ts`, `corners.ts`, `approaches.ts`); the feature mask (`features.wgsl`), the water meshes (`water-mesh.ts`, `water.wgsl`), the invariant audit (`audit.wgsl`) |
+| `terrain/` | The LOD rules and the node selection, the page pools, `drawn-height.wgsl`, the mesh (`drawn-mesh.wgsl`), the page compute, the probe; the stamp pass (`stamp.wgsl`), which shapes and paints the pages from the records of the cells (`model.ts`, `model.wgsl`) and stamps the water and the structures (`stamp-core.wgsl`), and its workers that bin the feature tiles (`bins.ts`); the lines' shapes that the models at points and the street lamps read (`town.ts`, `corners.ts`, `approaches.ts`); the feature mask (`features.wgsl`), the water meshes (`water-mesh.ts`, `water.wgsl`) and the water's look (`water-look.wgsl`), with the mirror image of the land from the last frame's picture, whose outline past the picture's edge is the terrain's horizon, and a lake's shore from the depth of the water over its bed, the invariant audit (`audit.wgsl`); the relief of steep rock: its erosion and its smoothed walls (`relief.wgsl`); the colour of the terrain once per pixel, from a picture of each pixel's node and the frame's depth (`once.wgsl`) |
 | `structures/` | The bridges (`bridges.ts`), tunnels and their portals (`tunnels.ts`) and parts (`parts.ts`), galleries (`galleries.ts`) and the masts, contact wires and platforms of the tracks (`rails.ts`) as flat faces in vertex colours: one mesh per node from its feature tile, made in the stamp worker (`node.ts`, `mesh.ts`, the stations along a line: `stations.ts`), the anchored meshes of the kinds, whose vertices hang from anchors on the drawn surface (`anchored.ts`); their pools, the heights of the anchors and the draw (`structures.ts`, `structures.wgsl`) |
 | `roads/` | The looks of the ways (`looks.wgsl`, `track-looks.wgsl`, `details.wgsl`, `look-codes.wgsl`; [guide](../../../../../docs/content/software/trailview-roads.md)); the ways' cores, which the models at points keep out of and the street lamps stand beside (`cores.ts`, `section.ts`, `decks.ts`, `lamps.ts`, `band.wgsl`) |
 | `kinds/` | One module per kind of `data/trailview/kinds.json`, found by its file name (`index.ts`), with the models that it stands on the surface; the shared handlers (`kind.ts`): a line structure on the surface, models at points. The instances draw the models of the kinds' points (`structures/kind-points.ts`). A kind's `near` meshes and points draw only within about 2 km, where a node of level 17 draws; a kind names its models, never their numbers |
@@ -42,6 +42,7 @@ the palette of the `world` region.
 | `instances/` | Instances on the drawn surface: producers emit them (`emit.wgsl`), one indirect draw per model and tier (`sort.wgsl`, `draw.wgsl`), a tree's phase models and crown colours, impostors, culling by the last frame's depth (`hiz.wgsl`), point pools of kinds (`points.ts`) |
 | `vegetation/` | Each tree's phase on the date (`phenology.ts`); the tree models of the phases, shared by the forest, the shrubs and the plantings (`tree-models.ts`); the canopy tiles about the eye (`canopy.ts`) and the forest placed from them each frame (`forest.wgsl`); the ground plants and shrubs about the eye (`plants.wgsl`); the clearing that moves with the eye (`clearing.wgsl`); the plants of the materials planted in rows, on the rows of the material fields (`rows.wgsl`, `ground/fields.wgsl`) |
 | `dressing/` | The herds of the packs on the materials that they graze, rocks on rough and rocky ground, and loose stones near the eye on ground with a stones share, placed each frame (`dressing.wgsl`); the `showroom` address option, which stands a row of animals or tree tiers before the eye for the model review; the rocks' density and placement, which the ground also paints past their instances (`rocks.wgsl`) |
+| `rock/` | The rock's habits (`habits.ts`) and the rock picture, which the device makes once (`picture.ts`, `picture-make.wgsl`): the look of bare and steep ground reads a layer per habit (`picture.wgsl`) |
 | `light/` | The light keys and weather presets, the look at the eye, `shade.wgsl` (toon bands, haze, `finish()`), the sky with the moon, the stars and the Milky Way, and a solar eclipse where the moon covers the sun (`celestial.ts`, `eclipse.ts`, `night.ts`; `tools/trailview/sky.py` makes `milkyway.webp`, `stars.bin` and `moon.webp`), the object shadow maps near and far from the eye (`shadow.ts`) |
 | `resolve/` | The render targets, the jitter, TAA and `finish()` |
 | `plan/` | The ground plan ([guide](../../../../../docs/content/software/trailview-roads.md)): the cells' inputs (`inputs.ts`), the build in the bridge of [`builder/ground-plan-wasm`](../../../../ground-plan-wasm/README.md), one copy per page (`bridge.ts`, `plan-worker.ts`, `pkg/`); the meshes near the eye, their corners and the cells that they own (`pieces.ts`, `mesh.ts`, `piece.wgsl`, `corners.wgsl`, `cells.wgsl`), the details of tracks and steps (`details.ts`, `details.wgsl`); the debug draw over the canvas (`plan.ts`, `debug.ts`, `draw.ts`, `debug.wgsl`) |
@@ -61,7 +62,7 @@ the palette of the `world` region.
 | `weather` | `sunny`, `cloudy` or `rainy` |
 | `debug` | `normals`, `lod`, `cracks` (red clear colour), `surface` (red where drawnHeight leaves the mesh by 5 cm), the ground codes `material`, `lithology`, `region`, `snow` (white where snow lies on the date), `albedo` (the ground colour without light), `mask` (the features of the mask, flat, as `mask_view` in `terrain.wgsl` colours them), or `owned` (the meshes green, the terrain red, blue where a mesh owns the point) |
 | `scale` | The render scale per axis, 0.25 to 0.75 (default 0.7); debug views draw at 1, with the nodes of the scale |
-| `tier` | `phone`: the budget for the iOS app, with smaller pools and caches, fewer loads in flight, one plan worker, one stamp worker and 30 fps (`budget.ts`); else `desktop`. Read once, as `scale` is |
+| `tier` | `phone` uses smaller pools and caches, fewer loads in flight, one plan worker, one stamp worker and 30 fps (`budget.ts`). Otherwise `desktop`. The planner chooses `phone` for a coarse primary pointer or at most 4 GiB of reported RAM when opening the view. |
 | `plan` | `faces` draws the plan over the view in the debug tool's colours (default `off`) |
 | `finest` | The finest terrain level, 16 to 18, as a lower quality caps it. Read once |
 | `still` | No engine starts. A headless script calls `window.trailviewStill.still(job, options)`, `coverView(line, when)`, `canRenderStills(options)`, `view(search)`, the view of a query string, and reads `release`, the id of the release; `still.test.js` and `home-views.mjs` show how |
@@ -81,6 +82,7 @@ flock /tmp/trailview-gpu.lock node trailview/shoot.mjs --gpu --views trailview/r
 node trailview/skyline.mjs [--tiles FILE] [--gpu]
 trailview/box.sh [view | flight ARGS]       # bake the Engelberg box without obc data; open it; time it
 node trailview/network.mjs [--view V] [--mbit 25] [--rtt 40] [--web DIR]  # a cold view of the bake on a shaped link
+node trailview/stamps.mjs serve [--host IP] [--box] [--open]  # the stamps bench: a cold view with the baked stamps and without
 npm run test:trailview                     # every browser test; CI adds -- --grep-invert @gpu
 OBC_TRAILVIEW_GPU=1 flock /tmp/trailview-gpu.lock npm run test:trailview -- --grep @gpu  # @gpu tests on the GPU
 (cd ../.. && npx vite-node scripts/road-census.ts .artifacts/census)  # the census's water samples
@@ -95,7 +97,8 @@ plant stand at a point of a stream's or river's ribbon, a lake or a river area, 
 else 1); lines come as views finish. Two runs can differ in a few pixels by a few levels: compare
 their difference. `flight.mjs` prints the GPU time per pass, the CPU selection time, and
 the nodes, triangles and pages of each flight of `flights.json`. The `ground` pass runs only when ground pages
-arrive: read its `amortized` time. `--gpu` draws 2560 × 1600 pixels with exact timestamps. With
+arrive: read its `amortized` time. The terrain's own passes are `under`, `seen`, `mark` and `once`; a debug view
+and the frames before those compile draw it in one `terrain` pass instead. `--gpu` draws 2560 × 1600 pixels with exact timestamps. With
 `--resolve MS`, a flight whose `resolve` median drifts prints `valid: false`. `zoom-out` always reads
 invalid: its pass is too small to hold the clock, so only walk and drive count. With `--tiles` or
 `--features`, build the page with a config whose `bounds` are its box. `--cracks 10` counts the red
@@ -107,6 +110,13 @@ does: `DIR/rules.json`, `DIR/{ground,trailview-canopy}.pmtiles`, `DIR/snow.pmtil
 `DIR/colour/<variant>/{q1,q2,q3,q4}.pmtiles`; `--colour` picks the variant (`webp-12`). Build
 the page with a config whose `layers` name `https://tiles.test/<name>.json` and whose
 `trailview_rules` is `https://tiles.test/trailview/rules.json`.
+
+`stamps.mjs serve` bakes the stamps layer of its feature tiles with the bake's stamp program and prints its time and
+bytes per tile. It serves the page through the shaped link of `network.mjs` (25 Mbit/s, 40 ms). Its bench page,
+`stamps.html` (`?tier=phone`, `?runs=N`), loads the view cold with the layer and without it in ABBA order, drives the
+1,200 views of `valley-drive`, and prints in the terminal when each view was complete and how long the stamp workers
+worked. A browser trusts `/cert.cer` once; `--open` runs Playwright's Chromium, which needs no trust. The fixture's
+coarse feature tiles hold only its box, so it understates the far field; `--box` serves the bake of `box.sh`.
 
 `skyline.mjs` draws each photograph of `peak-view-photos` and prints the RMS of the drawn skyline
 against the photograph's, per quarter-degree column. It exits 1 past an `rms_limit_deg`.
@@ -129,7 +139,7 @@ square N46 E008 in DIR, with `make-fixture.py` as FIX:
 
 ```sh
 osmium extract -b 8.34961,46.73986,8.48145,46.83013 switzerland.osm.pbf -o osm.pbf
-cargo run --release --locked -p obc-dem --features terrarium --bin planner-dem -- \
+cargo run --release --locked -p obc-dem --features terrain-rgb --bin planner-dem -- \
   --dem DIR --bounds 8.37,46.765,8.46,46.83 --output terrain.mbtiles
 uv run --locked --group planner-maps python FIX overlay terrain.mbtiles
 cargo run --release --locked -p obc-trailview-features --bin trailview-features -- --osm osm.pbf \
@@ -140,6 +150,8 @@ uv run --locked --group planner-maps python FIX features features.pmtiles
 ## Pitfalls
 
 - SwiftShader times are not GPU times. Measure on a GPU.
+- Outside the debug views, the terrain colours each pixel once, in a full-screen pass after its nodes (`once.wgsl`). What
+  hides much ground draws before the nodes (`under`), or the ground under it is coloured for nothing.
 - A GPU lowers its clock when a frame has time to spare, so a pass measures long;
   `flight.mjs --gpu` keeps the clock high.
 - Tag a browser test that draws for minutes on SwiftShader `{ tag: '@gpu' }`: pull requests skip
@@ -179,7 +191,9 @@ The script `route-pictures.mjs` beside it renders the cover of each route of the
 
 For a line that the caller gives, the still also gives the place of each point in the image, its distance from the eye, and whether it is visible. The engine puts each point on its drawn terrain. A point is hidden only when the drawn terrain rises above the line of sight from the eye to the point: the engine reads the terrain height on that line, in steps that grow with the distance from the eye. Trees, houses, bridges and water do not hide a point. So a page draws the line on the image with no depth image and no camera values.
 
-`coverView()` in [`still-view.ts`](still-view.ts) chooses the view of a cover before the render, from at most four terrain tiles of the release. For each heading that does not look toward the sun, it finds the lowest tilt that shows 85 % of the points of its lines. Of these views, it takes the one that draws the route longest on the screen.
+`coverView()` in [`still-view.ts`](still-view.ts) chooses the view of a cover before the render, from at most four terrain tiles of the release. For each heading away from the sun, it fits the route and finds the lowest tilt that keeps the ends and at least 90 % of the samples in sight over the terrain. A short loop gets room above the line for the landscape and a preference for a low angle. As the route spans more ground these preferences fade, until at 30 km across the longest line on screen wins.
+
+For a signed or planned route, `still()` with `sideLight` keeps the camera but can use afternoon light when the morning sun behind it hides the relief. Recorded rides keep the time at the middle of the ride.
 
 - The caller starts no still while another engine draws: each engine holds hundreds of megabytes of GPU memory.
 - A still fails when a tile fails to load, so no still has holes.

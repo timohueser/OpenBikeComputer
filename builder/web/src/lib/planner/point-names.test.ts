@@ -65,7 +65,7 @@ describe('town names', () => {
         const tiles = basemap([['Kirchzarten', 'locality', 'village', north(.8)]]), fetch = vi.fn(async (url: string) => {
             if (url.endsWith('.json') || failed) return tiles(url);
             failed = true;
-            return new Response(null, { status: 503 });
+            return new Response(null, { status: 500 });
         });
         vi.stubGlobal('fetch', fetch);
         const { townName } = await import('./point-names');

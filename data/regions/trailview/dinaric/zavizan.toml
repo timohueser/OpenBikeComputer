@@ -1,0 +1,6 @@
+name = "TrailView dinaric: Zavižan"
+kind = "box"
+# west, south, east, north
+box = [14.66, 44.59, 15.30, 45.03]
+countries = ["HR"]
+time_zone = "Europe/Zagreb"

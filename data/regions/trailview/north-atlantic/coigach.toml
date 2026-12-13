@@ -1,0 +1,6 @@
+name = "TrailView north-atlantic: Coigach"
+kind = "box"
+# west, south, east, north
+box = [-5.5, 57.88, -4.95, 58.17]
+countries = ["GB"]
+time_zone = "Europe/London"

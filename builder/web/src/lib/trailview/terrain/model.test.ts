@@ -533,7 +533,7 @@ describe('the device cache of built cells', () => {
      * Frames about B, with its mesh unless `mesh` is false; the workers answer each build and mesh with bytes of
      * the cell, a build of `rows` rows of B, and a failure for the cell `fails`. Returns the cells built, as `x-y` from B.
      */
-    async function load({ records }: Awaited<ReturnType<typeof engine>>, { mesh = true, rows = 1, fails = '' } = {}) {
+    async function load({ records }: Awaited<ReturnType<typeof engine>>, { mesh = true, rows = 1, fails = '', failStoreys = false } = {}) {
         const built: string[] = [];
         const pause = () => new Promise(resolve => setTimeout(resolve, 10));
         for (let frame = 0; frame < 30 && (frame < 8 || records.stats.building); frame++) {
@@ -558,7 +558,10 @@ describe('the device cache of built cells', () => {
                     words[2] = 0;
                     worker.onmessage?.({ data: { id, ok: true, words, rim: new Uint32Array([cell.x, cell.y]), far, ms: 1, heap: 2 ** 20 } });
                 }
-                for (const { id, rims } of worker.meshes.splice(0)) worker.onmessage?.({ data: { id, ok: true, mesh: new Uint32Array([...rims, 0x4f424d03]).buffer, ms: 1 } });
+                for (const { id, rims } of worker.meshes.splice(0)) {
+                    if (failStoreys) worker.onmessage?.({ data: { id, ok: false, error: 'storeys refused', trapped: false } });
+                    else worker.onmessage?.({ data: { id, ok: true, mesh: new Uint32Array([...rims, 0x4f424d03]).buffer, ms: 1 } });
+                }
             }
         }
         // The cache writes after each build: wait until its bytes stop changing.
@@ -603,6 +606,16 @@ describe('the device cache of built cells', () => {
         expect([partial.meshes.length, partial.records.stats.failed]).toEqual([1, 1]);
         // B's block comes from the cache, its mesh does not: B builds again for its mesh's input.
         expect(await load(await engine(WASM, 'release a'))).toEqual(['0/0', '1/1']);
+    });
+
+    it('keeps the fallback after a rejected storey and retries the mesh on the next visit', async () => {
+        vi.stubGlobal('caches', new FakeCaches());
+        const first = await engine(WASM, 'release a');
+        await load(first, { failStoreys: true });
+        expect(first.meshes).toHaveLength(0);
+        const again = await engine(WASM, 'release a');
+        expect(await load(again)).toEqual(['0/0']);
+        expect(again.meshes).toHaveLength(1);
     });
 
     it('drops a corrupt or partial entry, and the least recently used past the cap', async () => {

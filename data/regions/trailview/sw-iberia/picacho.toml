@@ -1,0 +1,6 @@
+name = "TrailView sw-iberia: Los Alcornocales"
+kind = "box"
+# west, south, east, north
+box = [-5.9, 36.3, -5.42, 36.7]
+countries = ["ES"]
+time_zone = "Europe/Madrid"

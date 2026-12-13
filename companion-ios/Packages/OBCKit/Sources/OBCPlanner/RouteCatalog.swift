@@ -14,7 +14,8 @@ public actor RouteCatalog {
     public nonisolated let covered: Set<String>?
 
     /// Nil when the release has no route catalog.
-    public init?(release: PlannerRelease, transport: @escaping Transport = { try await URLSession.shared.data(for: $0) },
+    public init?(release: PlannerRelease,
+                 transport: @escaping Transport = { request in try await retryingRefusals { try await URLSession.shared.data(for: request) } },
                  active: @escaping @Sendable () async throws -> PlannerRelease = { try await PlannerService.shared.reloadedRelease() }) {
         guard let routes = release.routes, OfflineMap.valid(release.bounds) else { return nil }
         source = routes; areas = release.areas ?? [release.bounds]; self.transport = transport; self.active = active

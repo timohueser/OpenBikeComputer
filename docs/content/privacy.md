@@ -34,35 +34,31 @@ after you connect a device. It processes the files you select and the device dat
 the browser. It sends search requests and routes to a server of the controller. Sections 6 to 9
 give the details.
 
-## 3. Hosting on GitHub Pages
+## 3. Hosting at Cloudflare
 
-The website is delivered through **GitHub Pages** of GitHub, Inc., 88 Colin P. Kelly Jr.
-Street, San Francisco, CA 94107, USA.
+The website is delivered by a **Cloudflare Worker** of Cloudflare, Inc., 101 Townsend St., San
+Francisco, CA 94107, USA (section 4). The Worker only sends the files of the website.
 
-When you open a page, GitHub processes the access data that your browser transmits. This
-includes the IP address, the time and target of the request, the HTTP status, the amount of
-data transferred and the browser identifier (user agent). GitHub states that it logs the IP
-addresses of visitors to GitHub Pages for security purposes.
+When you open a page, Cloudflare receives your IP address, the requested file and the other
+data that your browser transmits, such as the browser identifier (user agent).
 
 The purpose is the technical delivery of the website and its security and stability. The
 legal basis is Art. 6(1)(f) GDPR. The legitimate interest is a working website that is
 protected against attacks. The website cannot be opened without transmitting the IP address.
 
-The controller has no access to the GitHub access logs, receives no visitor statistics and
-does not combine this data with other data. GitHub publishes no deletion period for the
-GitHub Pages access logs. The period that applies is therefore the time that GitHub needs
-them for the security purpose above.
+The Worker writes no access data: its logs and traces at Cloudflare are switched off. The
+controller does not analyze Cloudflare access logs and receives no visitor statistics.
 
 ## 4. Transfers to the USA
 
-GitHub, Inc. and Cloudflare, Inc. are based in the USA. Both are certified under the
+Cloudflare, Inc. is based in the USA and is certified under the
 **EU-U.S. Data Privacy Framework**. For certified companies, the European Commission has
 decided that the level of data protection is adequate. Where the data described in this
 notice is transferred to the USA, the transfer rests on Art. 45(1) GDPR. You can check the
-certifications in the
+certification in the
 [Data Privacy Framework participant list](https://www.dataprivacyframework.gov/list). If
 the adequacy decision ceases to apply, the Standard Contractual Clauses under Art. 46(2)(c)
-GDPR in the data processing agreements of the two providers apply. Section 7.3 applies to
+GDPR in the data processing agreement of Cloudflare apply. Section 7.3 applies to
 the photos from Wikimedia Commons.
 
 ## 5. Encryption
@@ -91,7 +87,9 @@ After you connect an OpenBikeComputer, the route planner requests the current fi
 once from `updates.openbikecomputer.com`. It is delivered through **Cloudflare R2** of
 Cloudflare, Inc., 101 Townsend St., San Francisco, CA 94107, USA. When you press "Update" on
 the Device page, the route planner also downloads the update package from the address that the
-firmware description names. For the current releases, this is the same host.
+firmware description names. For the current releases, this is the same host. To limit misuse,
+Cloudflare counts the requests of each IP address and keeps a request that it blocks, as in
+section 7.1.
 
 The request contains neither the serial number nor the installed firmware version. The
 comparison takes place locally in the browser. Without a connected device, the file is not
@@ -151,12 +149,23 @@ ride, and for a start or a finish that you set on the map. Such a tile covers an
 The Worker writes no access data: its logs and traces at Cloudflare are switched off. The
 controller does not analyze Cloudflare access logs. To limit misuse, Cloudflare counts the
 requests of each IP address to `tiles.openbikecomputer.com` and `maps.openbikecomputer.com`
-for up to 60 seconds.
+for up to 60 seconds. For a request that it blocks, Cloudflare keeps the IP address, the
+requested address, the browser identifier, the country and the network of the IP address for
+31 days in a security log that the controller can see.
 
 **Search and route calculation.** Search and route calculation run on a server of the
 controller at `releases.openbikecomputer.com`. The server is hosted by **Contabo GmbH**,
-Aschauer Straße 32a, 81549 Munich, Germany, as a processor under Art. 28 GDPR. No transfer
-to a third country takes place. The server calls no external search or routing services.
+Aschauer Straße 32a, 81549 Munich, Germany, as a processor under Art. 28 GDPR. Outside the
+case in the next paragraph, no transfer to a third country takes place. The server calls no
+external search or routing services.
+
+While an attack overloads the server, the controller can route the connections to
+`releases.openbikecomputer.com` through Cloudflare (section 4), which acts as a processor under
+Art. 28 GDPR, and turns this off when the attack has ended. Cloudflare then receives each request
+below with its content and your IP address, also your location under section 7.2, passes it to
+the server, returns the answer, and counts the requests of each IP address and keeps a request
+that it blocks as for the map tiles. Section 4 applies to the transfer to the USA. The legitimate interest is to keep the planner available during the
+attack.
 
 The server receives:
 
@@ -174,8 +183,10 @@ The server receives:
 - with every request: your IP address.
 
 The application keeps no log of requests. To give each client a fair share of the server, it
-orders the waiting requests by IP address in memory, for as long as they wait. The web server
-Caddy keeps no access log. Three cases write to the system log, each without the IP address.
+orders the waiting requests by IP address in memory, for as long as they wait. For this it also
+counts in memory how long the requests of each IP address used the server, and forgets the time
+of a request one minute after the request ends. The web server Caddy keeps no access log. Three
+cases write to the system log, each without the IP address.
 If a service behind Caddy does not respond, for example during an update, Caddy writes the
 time and the error message, and no requested address. When a service fails on a request, it
 writes the error. When the search reads a sentence as a request that it does not support, it
@@ -300,7 +311,8 @@ at Google LLC in the USA, which is certified under the EU-U.S. Data Privacy Fram
 (section 4). The [privacy policy of Google](https://policies.google.com/privacy) applies in
 addition. The Worker stores nothing, and its logs and traces at Cloudflare are switched off. To
 limit misuse, Cloudflare counts the requests of each IP address to
-`contact.openbikecomputer.com` for up to 60 seconds. The form sets no cookie and stores
+`contact.openbikecomputer.com` for up to 60 seconds, and keeps a request that it blocks as in
+section 7.1. The form sets no cookie and stores
 nothing on your device.
 
 Obvious spam is deleted immediately. Other messages are deleted six months after the matter
@@ -337,4 +349,4 @@ change.
 
 ---
 
-*Version: 3 December 2026*
+*Version: 7 December 2026*

@@ -1,326 +1,694 @@
 {
-  "region": "grimsel",
-  "name": "Grimsel Pass",
-  "boxes": [
-    {
-      "west": 8.15034,
-      "south": 46.48261,
-      "east": 8.46007,
-      "north": 46.7207
-    }
-  ],
-  "countries": [
-    "CH"
-  ],
-  "products": [
-    {
-      "product": "device",
-      "incomplete": false,
-      "reason": null
-    },
-    {
-      "product": "planner",
-      "incomplete": true,
-      "reason": "the store lacks `sentinel-2-mosaics` bbox=8.15034,46.48261,8.46007,46.7207 year=2025; 6 fetches failed: climate 1, hr-wsi 1, modis-snow 1, sentinel-2-mosaics 2, terrain 1; `obc data fetch sentinel-2-mosaics bbox=8.15034,46.48261,8.46007,46.7207 year=2025` gets it."
-    }
-  ],
-  "layers": [
-    {
-      "layer": "device/terrain",
-      "need": "held",
-      "sources": [
-        "terrain",
-        "copernicus-glo-30"
-      ],
-      "reason": null
-    },
-    {
-      "layer": "planner",
-      "need": "unknown",
-      "sources": [],
-      "reason": "the store lacks `sentinel-2-mosaics` bbox=8.15034,46.48261,8.46007,46.7207 year=2025; 6 fetches failed: climate 1, hr-wsi 1, modis-snow 1, sentinel-2-mosaics 2, terrain 1; `obc data fetch sentinel-2-mosaics bbox=8.15034,46.48261,8.46007,46.7207 year=2025` gets it."
-    }
-  ],
-  "sources": [
-    {
-      "source": "geofabrik-extracts",
-      "held": {
-        "rule": "live",
-        "covers": "World",
-        "status": "live",
-        "where": "store",
-        "dataset": null,
-        "prepared_by": null,
-        "bytes": 19385488683,
-        "download_bytes": null,
-        "date": "2026-10-28",
-        "archive_files": null,
-        "store_versions": 5,
-        "store_requests": 11,
-        "gap": false,
-        "no_dataset": false,
-        "error": null
-      },
-      "for_region": {
-        "need": "held",
-        "requests": 1,
-        "held_requests": 1,
-        "held_bytes": 549114239,
-        "download_bytes": 0,
-        "unknown_requests": 0,
-        "read_by": null,
-        "after_stop": false
-      }
-    },
-    {
-      "source": "copernicus-glo-30",
-      "held": {
-        "rule": "keep",
-        "covers": "World",
-        "status": "partial",
-        "where": "store",
-        "dataset": "copernicus-glo-30",
-        "prepared_by": null,
-        "bytes": 10809076035,
-        "download_bytes": 589148446615,
-        "date": "2026-10-28",
-        "archive_files": null,
-        "store_versions": 1,
-        "store_requests": 14,
-        "gap": false,
-        "no_dataset": false,
-        "error": null
-      },
-      "for_region": {
-        "need": "held",
-        "requests": 2,
-        "held_requests": 2,
-        "held_bytes": 252286558,
-        "download_bytes": 0,
-        "unknown_requests": 0,
-        "read_by": null,
-        "after_stop": false
-      }
-    },
-    {
-      "source": "terrain",
-      "held": {
-        "rule": "prepare",
-        "covers": "central-switzerland + alps-black-forest + box",
-        "status": "prepared",
-        "where": "/media/archive/prepared/terrain",
-        "dataset": null,
-        "prepared_by": "terrain",
-        "bytes": 2691203367,
-        "download_bytes": null,
-        "date": "2026-10-28",
-        "archive_files": null,
-        "store_versions": 0,
-        "store_requests": 0,
-        "gap": false,
-        "no_dataset": false,
-        "error": null
-      },
-      "for_region": {
-        "need": "held",
-        "requests": 1,
-        "held_requests": 1,
-        "held_bytes": 0,
-        "download_bytes": 0,
-        "unknown_requests": 0,
-        "read_by": null,
-        "after_stop": false
-      }
-    },
-    {
-      "source": "climate",
-      "held": {
-        "rule": "prepare",
-        "covers": "box",
-        "status": "prepared",
-        "where": "/media/archive/prepared/climate",
-        "dataset": null,
-        "prepared_by": "climate",
-        "bytes": 398114924,
-        "download_bytes": null,
-        "date": "2026-10-28",
-        "archive_files": null,
-        "store_versions": 0,
-        "store_requests": 0,
-        "gap": false,
-        "no_dataset": false,
-        "error": null
-      },
-      "for_region": {
-        "need": "prepare",
-        "requests": 1,
-        "held_requests": 0,
-        "held_bytes": 0,
-        "download_bytes": 0,
-        "unknown_requests": 0,
-        "read_by": null,
-        "after_stop": false
-      }
-    },
-    {
-      "source": "hansen-gfc",
-      "held": {
-        "rule": "keep",
-        "covers": "World",
-        "status": "archived",
-        "where": "/media/archive",
-        "dataset": "hansen-gfc-treecover2000-v1.11",
-        "prepared_by": null,
-        "bytes": 58875630436,
-        "download_bytes": null,
-        "date": "2026-10-28",
-        "archive_files": {
-          "verified": 506,
-          "listed": 506
+    "region": "germany",
+    "name": "Germany",
+    "boxes": [
+        {
+            "west": 5.86,
+            "south": 47.27,
+            "east": 15.04,
+            "north": 55.06
+        }
+    ],
+    "countries": [
+        "DE"
+    ],
+    "products": [
+        {
+            "product": "device",
+            "incomplete": false,
+            "reason": null
         },
-        "store_versions": 1,
-        "store_requests": 3,
-        "gap": false,
-        "no_dataset": false,
-        "error": null
-      },
-      "for_region": {
-        "need": "held",
-        "requests": 1,
-        "held_requests": 1,
-        "held_bytes": 374428822,
-        "download_bytes": 0,
-        "unknown_requests": 0,
-        "read_by": null,
-        "after_stop": false
-      }
-    },
-    {
-      "source": "sentinel-2-mosaics",
-      "held": {
-        "rule": "store",
-        "covers": "World",
-        "status": "partial",
-        "where": "store",
-        "dataset": null,
-        "prepared_by": null,
-        "bytes": 7263774938,
-        "download_bytes": null,
-        "date": "2026-10-28",
-        "archive_files": null,
-        "store_versions": 3,
-        "store_requests": 4,
-        "gap": false,
-        "no_dataset": false,
-        "error": null
-      },
-      "for_region": {
-        "need": "download",
-        "requests": 1,
-        "held_requests": 0,
-        "held_bytes": 0,
-        "download_bytes": 0,
-        "unknown_requests": 1,
-        "read_by": null,
-        "after_stop": false
-      }
-    },
-    {
-      "source": "qrank",
-      "held": {
-        "rule": "keep",
-        "covers": "World",
-        "status": "held",
-        "where": "store",
-        "dataset": null,
-        "prepared_by": null,
-        "bytes": 125991450,
-        "download_bytes": null,
-        "date": "2026-10-16",
-        "archive_files": null,
-        "store_versions": 1,
-        "store_requests": 0,
-        "gap": false,
-        "no_dataset": false,
-        "error": null
-      },
-      "for_region": {
-        "need": "held",
-        "requests": 1,
-        "held_requests": 1,
-        "held_bytes": 125991450,
-        "download_bytes": 0,
-        "unknown_requests": 0,
-        "read_by": null,
-        "after_stop": false
-      }
-    },
-    {
-      "source": "dtm-ch",
-      "held": {
-        "rule": "prepare",
-        "covers": "CH, LI",
-        "status": "prepared",
-        "where": "/media/archive/prepared/terrain",
-        "dataset": null,
-        "prepared_by": "terrain",
-        "bytes": null,
-        "download_bytes": null,
-        "date": "2026-10-28",
-        "archive_files": null,
-        "store_versions": 0,
-        "store_requests": 0,
-        "gap": false,
-        "no_dataset": false,
-        "error": null
-      },
-      "for_region": {
-        "need": "held",
-        "requests": 0,
-        "held_requests": 0,
-        "held_bytes": 0,
-        "download_bytes": 0,
-        "unknown_requests": 0,
-        "read_by": "terrain",
-        "after_stop": false
-      }
-    },
-    {
-      "source": "era5-land",
-      "held": {
-        "rule": "prepare",
-        "covers": "World",
-        "status": "prepared",
-        "where": "/media/archive/prepared/climate",
-        "dataset": null,
-        "prepared_by": "climate",
-        "bytes": null,
-        "download_bytes": null,
-        "date": "2026-10-28",
-        "archive_files": null,
-        "store_versions": 0,
-        "store_requests": 0,
-        "gap": false,
-        "no_dataset": false,
-        "error": null
-      },
-      "for_region": {
-        "need": "prepare",
-        "requests": 0,
-        "held_requests": 0,
-        "held_bytes": 0,
-        "download_bytes": 0,
-        "unknown_requests": 0,
-        "read_by": "climate",
-        "after_stop": false
-      }
-    }
-  ],
-  "download_bytes": 0,
-  "unknown": [
-    "sentinel-2-mosaics"
-  ],
-  "prepare": [
-    "climate"
-  ]
+        {
+            "product": "planner",
+            "incomplete": false,
+            "reason": null
+        }
+    ],
+    "layers": [
+        {
+            "layer": "device/map",
+            "need": "download",
+            "sources": [
+                "geofabrik-extracts",
+                "geofabrik-poly",
+                "land-polygons",
+                "osm-planet",
+                "wiki"
+            ],
+            "reason": null
+        },
+        {
+            "layer": "device/terrain",
+            "need": "prepare",
+            "sources": [
+                "terrain",
+                "copernicus-glo-30"
+            ],
+            "reason": null
+        },
+        {
+            "layer": "planner/basemap",
+            "need": "download",
+            "sources": [
+                "geofabrik-extracts",
+                "geofabrik-poly",
+                "natural-earth",
+                "land-polygons",
+                "qrank",
+                "planetiler"
+            ],
+            "reason": null
+        },
+        {
+            "layer": "planner/climate",
+            "need": "held",
+            "sources": [
+                "climate"
+            ],
+            "reason": null
+        },
+        {
+            "layer": "planner/routing",
+            "need": "download",
+            "sources": [
+                "geofabrik-extracts",
+                "geofabrik-poly"
+            ],
+            "reason": null
+        },
+        {
+            "layer": "planner/search",
+            "need": "download",
+            "sources": [
+                "geofabrik-extracts",
+                "geofabrik-poly",
+                "wiki",
+                "qrank"
+            ],
+            "reason": null
+        },
+        {
+            "layer": "planner/snow",
+            "need": "prepare",
+            "sources": [
+                "snow"
+            ],
+            "reason": null
+        },
+        {
+            "layer": "planner/terrain",
+            "need": "prepare",
+            "sources": [
+                "terrain",
+                "copernicus-glo-30"
+            ],
+            "reason": null
+        },
+        {
+            "layer": "planner/trailview-canopy",
+            "need": "held",
+            "sources": [
+                "forest"
+            ],
+            "reason": null
+        },
+        {
+            "layer": "planner/trailview-colour",
+            "need": "held",
+            "sources": [
+                "colour"
+            ],
+            "reason": null
+        },
+        {
+            "layer": "planner/trailview-features",
+            "need": "download",
+            "sources": [
+                "geofabrik-extracts",
+                "geofabrik-poly",
+                "land-cover-de",
+                "geology-de"
+            ],
+            "reason": null
+        }
+    ],
+    "sources": [
+        {
+            "source": "geofabrik-extracts",
+            "use": "OSM data of each region: the base of maps, routes, search and features",
+            "state": "missing",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "download",
+                "version": "2026-12-01",
+                "requests": 1,
+                "held_requests": 0,
+                "held_bytes": 0,
+                "download_bytes": 4400000000,
+                "unknown_requests": 0,
+                "read_by": null,
+                "after_stop": false
+            }
+        },
+        {
+            "source": "copernicus-glo-30",
+            "use": "Terrain of the world at 30 m",
+            "state": "missing",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "download",
+                "version": "2021_1",
+                "requests": 72,
+                "held_requests": 0,
+                "held_bytes": 0,
+                "download_bytes": 2800000000,
+                "unknown_requests": 0,
+                "read_by": null,
+                "after_stop": false
+            }
+        },
+        {
+            "source": "terrain",
+            "use": "Terrain from the national LiDAR models, where they have one",
+            "state": "missing",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "prepare",
+                "version": null,
+                "requests": 1,
+                "held_requests": 0,
+                "held_bytes": 0,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": null,
+                "after_stop": false
+            }
+        },
+        {
+            "source": "snow",
+            "use": "Snow layer: the snow seasons of HR-WSI and MODIS",
+            "state": "missing",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "prepare",
+                "version": null,
+                "requests": 1,
+                "held_requests": 0,
+                "held_bytes": 0,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": null,
+                "after_stop": false
+            }
+        },
+        {
+            "source": "forest",
+            "use": "Forest: canopy height, cover, stems and leaf type",
+            "state": "on_disk",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "held",
+                "version": "2026-10-20",
+                "requests": 1,
+                "held_requests": 1,
+                "held_bytes": 700000000,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": null,
+                "after_stop": false
+            }
+        },
+        {
+            "source": "colour",
+            "use": "Quarterly satellite colour for the TrailView colour and material",
+            "state": "on_disk",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "held",
+                "version": "2026-10-05",
+                "requests": 1,
+                "held_requests": 1,
+                "held_bytes": 31000000000,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": null,
+                "after_stop": false
+            }
+        },
+        {
+            "source": "climate",
+            "use": "Climate layer: daily rain, temperature and wind of ERA5-Land",
+            "state": "on_disk",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "held",
+                "version": "2026-09-30",
+                "requests": 1,
+                "held_requests": 1,
+                "held_bytes": 400000000,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": null,
+                "after_stop": false
+            }
+        },
+        {
+            "source": "wiki",
+            "use": "Prepared Wikimedia facts, text and photos of the OSM subjects",
+            "state": "on_disk",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "held",
+                "version": "2026-09-01",
+                "requests": 1,
+                "held_requests": 1,
+                "held_bytes": 2300000000,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": null,
+                "after_stop": false
+            }
+        },
+        {
+            "source": "osm-planet",
+            "use": "OSM subjects of the worldwide landmark and peak content",
+            "state": "on_disk",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "held",
+                "version": "2026-12-01",
+                "requests": 1,
+                "held_requests": 1,
+                "held_bytes": 1000000000,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": null,
+                "after_stop": false
+            }
+        },
+        {
+            "source": "geofabrik-poly",
+            "use": "The outline of each Geofabrik area",
+            "state": "on_disk",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "held",
+                "version": "2026-12-01",
+                "requests": 16,
+                "held_requests": 16,
+                "held_bytes": 12000000,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": null,
+                "after_stop": false
+            }
+        },
+        {
+            "source": "land-polygons",
+            "use": "Land areas, for the coastline of the maps",
+            "state": "on_disk",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "held",
+                "version": "2026-10-28",
+                "requests": 1,
+                "held_requests": 1,
+                "held_bytes": 900000000,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": null,
+                "after_stop": false
+            }
+        },
+        {
+            "source": "land-cover-de",
+            "use": "LBM-DE2024 land cover and land use of Germany at 1:25 000 for the TrailView material",
+            "state": "on_disk",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "held",
+                "version": "2018",
+                "requests": 1,
+                "held_requests": 1,
+                "held_bytes": 2100000000,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": null,
+                "after_stop": false
+            }
+        },
+        {
+            "source": "geology-de",
+            "use": "BGR surface geology of Germany at 1:250 000 for the TrailView lithology",
+            "state": "on_disk",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "held",
+                "version": "2024",
+                "requests": 1,
+                "held_requests": 1,
+                "held_bytes": 400000000,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": null,
+                "after_stop": false
+            }
+        },
+        {
+            "source": "natural-earth",
+            "use": "Borders, coasts and places at low zoom; the borders of the TrailView regions",
+            "state": "on_disk",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "held",
+                "version": "a7c1000000000000000000000000000000000000000000000000000000000000",
+                "requests": 1,
+                "held_requests": 1,
+                "held_bytes": 900000000,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": null,
+                "after_stop": false
+            }
+        },
+        {
+            "source": "qrank",
+            "use": "Rank of places by Wikidata page views, for the basemap labels",
+            "state": "on_disk",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "held",
+                "version": "2026-12-01",
+                "requests": 1,
+                "held_requests": 1,
+                "held_bytes": 200000000,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": null,
+                "after_stop": false
+            }
+        },
+        {
+            "source": "planetiler",
+            "use": "The tile engine of the basemap build",
+            "state": "on_disk",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "held",
+                "version": "0.9.1",
+                "requests": 1,
+                "held_requests": 1,
+                "held_bytes": 100000000,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": null,
+                "after_stop": false
+            }
+        },
+        {
+            "source": "dtm-de-bw",
+            "use": "Terrain in Baden-Württemberg, Germany: DGM1 1 m",
+            "state": "missing",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "prepare",
+                "version": null,
+                "requests": 0,
+                "held_requests": 0,
+                "held_bytes": 0,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": "terrain",
+                "after_stop": false
+            }
+        },
+        {
+            "source": "dtm-de-by",
+            "use": "Terrain in Bavaria, Germany: DGM1 1 m",
+            "state": "missing",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "prepare",
+                "version": null,
+                "requests": 0,
+                "held_requests": 0,
+                "held_bytes": 0,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": "terrain",
+                "after_stop": false
+            }
+        },
+        {
+            "source": "dtm-de-he",
+            "use": "Terrain in Hesse, Germany: DGM1 1 m",
+            "state": "missing",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "prepare",
+                "version": null,
+                "requests": 0,
+                "held_requests": 0,
+                "held_bytes": 0,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": "terrain",
+                "after_stop": false
+            }
+        },
+        {
+            "source": "dtm-de-mv",
+            "use": "Terrain in Mecklenburg-Vorpommern, Germany: DGM1 1 m",
+            "state": "missing",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "prepare",
+                "version": null,
+                "requests": 0,
+                "held_requests": 0,
+                "held_bytes": 0,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": "terrain",
+                "after_stop": false
+            }
+        },
+        {
+            "source": "dtm-de-ni",
+            "use": "Terrain in Lower Saxony, Germany: DGM1 1 m",
+            "state": "missing",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "prepare",
+                "version": null,
+                "requests": 0,
+                "held_requests": 0,
+                "held_bytes": 0,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": "terrain",
+                "after_stop": false
+            }
+        },
+        {
+            "source": "dtm-de-nw",
+            "use": "Terrain in North Rhine-Westphalia, Germany: DGM1 1 m",
+            "state": "missing",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "prepare",
+                "version": null,
+                "requests": 0,
+                "held_requests": 0,
+                "held_bytes": 0,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": "terrain",
+                "after_stop": false
+            }
+        },
+        {
+            "source": "dtm-de-rp",
+            "use": "Terrain in Rhineland-Palatinate, Germany: DGM1 1 m",
+            "state": "missing",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "prepare",
+                "version": null,
+                "requests": 0,
+                "held_requests": 0,
+                "held_bytes": 0,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": "terrain",
+                "after_stop": false
+            }
+        },
+        {
+            "source": "dtm-de-sn",
+            "use": "Terrain in Saxony, Germany: DGM1 1 m",
+            "state": "missing",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "prepare",
+                "version": null,
+                "requests": 0,
+                "held_requests": 0,
+                "held_bytes": 0,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": "terrain",
+                "after_stop": false
+            }
+        },
+        {
+            "source": "dtm-de-st",
+            "use": "Terrain in Saxony-Anhalt, Germany: DGM1 1 m",
+            "state": "missing",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "prepare",
+                "version": null,
+                "requests": 0,
+                "held_requests": 0,
+                "held_bytes": 0,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": "terrain",
+                "after_stop": false
+            }
+        },
+        {
+            "source": "dtm-de-th",
+            "use": "Terrain in Thuringia, Germany: DGM1 1 m",
+            "state": "missing",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "prepare",
+                "version": null,
+                "requests": 0,
+                "held_requests": 0,
+                "held_bytes": 0,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": "terrain",
+                "after_stop": false
+            }
+        },
+        {
+            "source": "hr-wsi",
+            "use": "Snow layer in Europe: Sentinel-2 snow phenology at 20 m",
+            "state": "missing",
+            "run": null,
+            "why": null,
+            "credential_missing": true,
+            "for_region": {
+                "need": "prepare",
+                "version": null,
+                "requests": 0,
+                "held_requests": 0,
+                "held_bytes": 0,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": "snow",
+                "after_stop": false
+            }
+        },
+        {
+            "source": "modis-snow",
+            "use": "Snow layer outside HR-WSI: daily snow cover at 500 m",
+            "state": "missing",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "prepare",
+                "version": null,
+                "requests": 0,
+                "held_requests": 0,
+                "held_bytes": 0,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": "snow",
+                "after_stop": false
+            }
+        },
+        {
+            "source": "era5-land",
+            "use": "Climate layer: rain, temperature and wind of ten years",
+            "state": "on_disk",
+            "run": null,
+            "why": null,
+            "credential_missing": false,
+            "for_region": {
+                "need": "held",
+                "version": null,
+                "requests": 0,
+                "held_requests": 0,
+                "held_bytes": 0,
+                "download_bytes": 0,
+                "unknown_requests": 0,
+                "read_by": "climate",
+                "after_stop": false
+            }
+        }
+    ],
+    "download_bytes": 7200000000,
+    "unknown": [],
+    "prepare": [
+        "terrain",
+        "snow"
+    ]
 }

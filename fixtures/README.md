@@ -82,6 +82,10 @@ holds the source areas, reads the canonical boxes from `data/regions/`, and writ
 - Any change under `fixtures/` selects every suite that declares fixtures, and the `test`
   profile is a download of about 90 MB.
 - `pack` refuses symlinks and empty trees, and `verify` refuses extra or missing files.
+- The registered maps reached v20 by their version byte alone, so they carry no one-way rules or
+  bike-blocking barriers until they are packed again from source. Their build records say so.
+- A cropped map packed with one-way rules has dead ends where one-ways leave the crop. A routing
+  test starts inside the crop.
 - [`tools/fixture_catalog.py`](../tools/fixture_catalog.py) has nothing to do with this
   catalog. It serves a device-map catalogue to the browser tests of `builder/web`.
 

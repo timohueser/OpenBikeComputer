@@ -1,0 +1,6 @@
+name = "TrailView balkan: Mariovo"
+kind = "box"
+# west, south, east, north
+box = [21.50, 40.96, 22.14, 41.40]
+countries = ["MK", "GR"]
+time_zone = "Europe/Skopje"

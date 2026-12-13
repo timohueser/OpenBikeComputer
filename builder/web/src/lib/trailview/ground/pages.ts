@@ -2,6 +2,7 @@ import { worldPixel } from '../../planner/layers/mercator';
 import { seasonDay, snowBand } from '../../planner/layers/snow';
 import { EARTH_RADIUS, tileLonLat } from '../frame/frame';
 import { anchorAt, UNITS } from '../frame/space';
+import { Failures } from '../stream/failures';
 import type { GroundDate, GroundPage } from '../stream/ground-pages';
 import { PAGE } from '../stream/heights';
 import { COARSEST, distances, EYE_M, key, MAP, NEAR_M, size, type Node } from '../terrain/lod';
@@ -14,7 +15,7 @@ import { BUDGETS } from '../budget';
  * per frame, and pages whose horizons alone follow them: old horizons draw until then, so a small
  * budget holds down the cost of a frame.
  */
-const ARRIVALS = 8, REFRESHES = 8, MARCHES = 2;
+export const ARRIVALS = 8, REFRESHES = 8, MARCHES = 2;
 /** HORIZON_M of ground.wgsl: how far a horizon's march reaches. */
 const HORIZON_M = 50_000;
 /** Levels that every view keeps: the ground under every other page while its own loads. */
@@ -23,8 +24,6 @@ const COARSE = 8;
 const COVER = 2;
 /** The distance factor of a resident page in the order of the pool. */
 const STAY = 0.7;
-/** Milliseconds before a failed ground tile loads again: the first wait, doubled per failure up to the last. Chosen so a short outage heals in seconds and a lasting one costs a request a minute. */
-const RETRY_MS = 2000, RETRY_MAX_MS = 60_000;
 /** The look at the eye blends the regions at the nodes of this level about it (0.84 km at 47°), with a tent weight of this reach in nodes. */
 const LOOK_LEVEL = 15, LOOK_REACH = 3;
 /** Blocks of 16 × 16 texels a page side, for the regions near a point; a block's word where its texels hold more than one region. */
@@ -47,7 +46,7 @@ export interface Slot {
     used: number;
     /** The date of the content, or -1 before the first upload. */
     date: number;
-    /** The region of each texel, for the look at the eye, and of each block of texels where they all hold one, else MIXED. */
+    /** A region per block or MIXED. Only a page with a mixed block needs the texels too. */
     regions?: Uint8Array;
     blocks?: Uint16Array;
     /** A layer of the content failed to load: the page loads again after its tile's wait. */
@@ -86,8 +85,8 @@ export class GroundPages {
     day = 0;
     readonly pages = new Map<string, Slot>();
     private readonly absent = new Set<string>();
-    /** Ground tiles that failed to load, by their name without the date: the failures and when the next load may start. */
-    private readonly failures = new Map<string, { count: number; until: number }>();
+    /** Ground tiles that failed to load, by their name without the date. */
+    private readonly failures = new Failures(() => this.changed());
     private free: number[];
     private frame = 0;
     /** Counts the arrivals and evictions of pages, so a reader of their regions knows when to read again. */
@@ -210,13 +209,16 @@ export class GroundPages {
             if (horizons) this.marching.delete(page);
             page.date = date;
             page.partial = partial;
-            page.regions ??= new Uint8Array(PAGE * PAGE);
             const blocks = (page.blocks ??= new Uint16Array(BLOCKS * BLOCKS));
             for (let i = 0; i < PAGE * PAGE; i++) {
                 // The first texel of a block, in this order, is its top left one.
-                const region = (page.regions[i] = data.cells[4 * i + 2]), b = ((i >> 12) << 4) | ((i & 255) >> 4);
+                const region = data.cells[4 * i + 2], b = ((i >> 12) << 4) | ((i & 255) >> 4);
                 blocks[b] = (i & 0xf0f) === 0 || blocks[b] === region ? region : MIXED;
             }
+            if (blocks.includes(MIXED)) {
+                const regions = (page.regions ??= new Uint8Array(PAGE * PAGE));
+                for (let i = 0; i < regions.length; i++) regions[i] = data.cells[4 * i + 2];
+            } else page.regions = undefined;
             this.changes++;
             this.refresh.delete(page);
             work.uploads.push({ page, data, horizons });
@@ -280,14 +282,14 @@ export class GroundPages {
     regionsNear(lon: number, lat: number, metres: number): Set<number> {
         const [ux, uy] = worldPixel([lon, lat], UNITS), reach = metres / anchorAt(lon, lat).unit, seen = new Uint8Array(256);
         for (const { node, regions, blocks } of this.pages.values()) {
-            if (!regions || !blocks) continue;
+            if (!blocks) continue;
             const side = size(node.level), texel = side / PAGE, x = ux - node.x * side, y = uy - node.y * side;
             const i0 = Math.max(0, Math.floor((x - reach) / texel) - 1), i1 = Math.min(PAGE - 1, Math.floor((x + reach) / texel) + 1);
             const j0 = Math.max(0, Math.floor((y - reach) / texel) - 1), j1 = Math.min(PAGE - 1, Math.floor((y + reach) / texel) + 1);
             for (let bj = j0 >> 4; i0 <= i1 && bj <= j1 >> 4; bj++) for (let bi = i0 >> 4; bi <= i1 >> 4; bi++) {
                 const block = blocks[bj * BLOCKS + bi];
                 if (block !== MIXED) seen[block] = 1;
-                else for (let j = Math.max(j0, 16 * bj); j <= Math.min(j1, 16 * bj + 15); j++) for (let i = Math.max(i0, 16 * bi); i <= Math.min(i1, 16 * bi + 15); i++) seen[regions[j * PAGE + i]] = 1;
+                else for (let j = Math.max(j0, 16 * bj); j <= Math.min(j1, 16 * bj + 15); j++) for (let i = Math.max(i0, 16 * bi); i <= Math.min(i1, 16 * bi + 15); i++) seen[regions![j * PAGE + i]] = 1;
             }
         }
         return new Set([...seen.keys()].filter(region => seen[region]));
@@ -305,11 +307,11 @@ export class GroundPages {
         return { level, x: node.x >> shift, y: node.y >> shift };
     };
 
-    private regionAt(ux: number, uy: number): number | undefined {
+    regionAt(ux: number, uy: number): number | undefined {
         for (let level = this.finest; level >= COARSEST; level--) {
             const tx = Math.floor(ux / 2 ** (22 - level)), ty = Math.floor(uy / 2 ** (22 - level));
             const page = this.pages.get(`${level}/${tx >> 8}/${ty >> 8}`);
-            if (page?.regions) return page.regions[(ty & 255) * PAGE + (tx & 255)];
+            if (page?.blocks) return page.regions?.[(ty & 255) * PAGE + (tx & 255)] ?? page.blocks[((ty & 255) >> 4) * BLOCKS + ((tx & 255) >> 4)];
         }
         return undefined;
     }
@@ -328,11 +330,12 @@ export class GroundPages {
                 this.arrivals.push({ node: quarter(q), page, date, partial: !complete });
                 this.loading.set(name, this.loading.get(name)! + 1);
             });
-            if (!complete) this.failed(`${z}/${x}/${y}`);
-            else this.failures.delete(`${z}/${x}/${y}`);
+            if (!complete) this.failures.failed(`${z}/${x}/${y}`);
+            else this.failures.arrived(`${z}/${x}/${y}`);
         }).catch(error => {
-            if (!stopped(error)) console.warn(`Ground tile ${z}/${x}/${y}: ${error instanceof Error ? error.message : error}`);
-            this.failed(`${z}/${x}/${y}`);
+            if (stopped(error)) return;
+            console.warn(`Ground tile ${z}/${x}/${y}: ${error instanceof Error ? error.message : error}`);
+            this.failures.failed(`${z}/${x}/${y}`);
         }).finally(() => {
             this.loads--;
             this.settle(name);
@@ -342,14 +345,7 @@ export class GroundPages {
 
     /** Whether the ground tile of a node waits after a failure. */
     private waits(node: Node): boolean {
-        return (this.failures.get(tileOf(node))?.until ?? 0) > Date.now();
-    }
-
-    /** A ground tile failed to load: it waits, longer after each failure, then the frames load it again. */
-    private failed(tile: string): void {
-        const count = (this.failures.get(tile)?.count ?? 0) + 1, wait = Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** (count - 1));
-        this.failures.set(tile, { count, until: Date.now() + wait });
-        setTimeout(this.changed, wait);
+        return this.failures.waits(tileOf(node));
     }
 
     /** One page of a ground tile in flight or waiting is done; the last frees the tile for a new load. */
@@ -409,10 +405,11 @@ const touches = (node: Node, read: Node) => node.level === read.level && Math.ab
  * a texel of that level, and where a level does not know a height it reads a coarser one there.
  */
 export function marches(page: Node, node: Node): boolean {
-    const c = page.level - node.level, texel = 2 ** c, side = PAGE * texel;
+    if (node.level > page.level) return false;
+    const texel = 2 ** (page.level - node.level), side = PAGE * texel;
     const reach = Math.min(20 * texel, HORIZON_M / texelMetres(page)) + texel;
     const meets = (p: number, n: number) => n * side < (p + 1) * PAGE + reach && (n + 1) * side > p * PAGE - reach;
-    return c >= 0 && meets(page.x, node.x) && meets(page.y, node.y);
+    return meets(page.x, node.x) && meets(page.y, node.y);
 }
 
 /** Metres per texel of a node's page at its latitude. */

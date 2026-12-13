@@ -20,12 +20,13 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { clock, daylight, instantAt, solarPosition, solarTerms } from '../../../src/lib/planner/solar.ts';
+import { camera, isElevation } from '../../../src/lib/trailview/viewpoint.ts';
 import { launch, serve } from './harness.js';
 import { CATALOG, HOST, IMMUTABLE, LIVE, RETRY_MS, SOFTWARE_MS, checkHost, obcR2, productionRelease, readJson, stillPage } from './stills.mjs';
 
 export { CATALOG, HOST };
 
-export const LIST = new URL('./home-views.json', import.meta.url).pathname;
+export const LIST = new URL('../../../src/lib/trailview/home-views.json', import.meta.url).pathname;
 const OUT = new URL('../../../../../.artifacts/home-views', import.meta.url).pathname;
 /** The clock of TrailView. */
 const TIME_ZONE = 'Europe/Zurich';
@@ -60,17 +61,13 @@ export function readList(file = LIST) {
         ids.add(view.id);
         for (const key of ['name', 'region']) if (typeof view[key] !== 'string' || !view[key].trim()) problems.push(`${at}: ${key} is empty`);
         if (typeof view.view === 'string' && view.view.includes('?')) view.view = view.view.trim().slice(view.view.trim().indexOf('?'));
-        if (typeof view.view !== 'string' || !view.view.startsWith('?') || Object.values(place(view)).some(Number.isNaN)) problems.push(`${at}: view is not an address or a query string with lat and lon`);
+        if (typeof view.view !== 'string' || !view.view.startsWith('?') || !Object.values(camera(view.view)).every(Number.isFinite)) problems.push(`${at}: invalid camera coordinates or heading`);
+        if (view.elevation !== undefined && !isElevation(view.elevation)) problems.push(`${at}: elevation needs metres and an HTTPS source`);
         if (view.night !== undefined && typeof view.night !== 'boolean') problems.push(`${at}: night is not true or false`);
     }
     if (problems.length) throw new Error(`${file}:\n${problems.join('\n')}`);
     return list;
 }
-
-const place = ({ view }) => {
-    const query = new URLSearchParams(view);
-    return { lat: Number(query.get('lat') ?? NaN), lon: Number(query.get('lon') ?? NaN) };
-};
 
 /** The slots of a view, in their order. */
 export const slotsOf = view => SLOTS.filter(slot => slot !== 'night' || view.night);
@@ -82,7 +79,7 @@ export const slotsOf = view => SLOTS.filter(slot => slot !== 'night' || view.nig
  * NIGHT_SUN under the horizon at 23:00.
  */
 export function times(view, date) {
-    const { lat, lon } = place(view);
+    const { lat, lon } = camera(view.view);
     const altitude = minute => solarPosition([lon, lat], solarTerms(instantAt(date, minute, TIME_ZONE))).altitude / RAD;
     const span = daylight([lon, lat], date, TIME_ZONE);
     if (!span) throw new Error(`${view.id}: the sun does not rise on ${date}.`);
@@ -121,7 +118,8 @@ export function manifestOf(list, credits) {
         credits: [...new Set(list.views.flatMap(view => credits[view.id]))],
         views: list.views.map(view => {
             const { sunrise, sunset } = times(view, list.date);
-            return { id: view.id, name: view.name, region: view.region, ...place(view), sunrise, sunset, night: Boolean(view.night) };
+            return { id: view.id, name: view.name, region: view.region, ...camera(view.view),
+                ...view.elevation && { elevation: view.elevation }, sunrise, sunset, night: Boolean(view.night) };
         }),
     };
 }

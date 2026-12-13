@@ -1,0 +1,6 @@
+name = "TrailView north-atlantic: Urafirth"
+kind = "box"
+# west, south, east, north
+box = [-1.75, 60.38, -1.2, 60.62]
+countries = ["GB"]
+time_zone = "Europe/London"

@@ -35,10 +35,12 @@ pub const SPILL_PER_NAV_BYTE: f64 = 2.5;
 /// rewritten to about the size the cells' own had, so the map comes out the size of its inputs. The
 /// measured ratio is a little under `1.0`, and rounding up gives back the margin that covers the
 /// gaps an assembly adds at its own region and section boundaries.
-///
-/// A terrain square is an input byte and is copied verbatim into the map, so it contributes the same
-/// count to each side.
 pub const OUTPUT_PER_CELL_BYTE: f64 = 1.0;
+
+/// Map bytes per downloaded terrain byte: a published cell rebuilds to an indexed block 1.499 times
+/// its size (OBCT §11.1). `terrain_bytes` also carries the detached articles, which this counts at
+/// the terrain's rate: a small overcount on the safe side.
+pub const OUTPUT_PER_TERRAIN_BYTE: f64 = 1.5;
 
 /// The region gaps a full-ladder assembly adds over its inputs, worst case: about 50 boundaries at
 /// `U - 1` bytes each.
@@ -153,7 +155,7 @@ pub fn estimate_memory_with_budget(
     } else {
         64.0 * 1024.0 * 1024.0
     };
-    let whole_map = OUTPUT_PER_CELL_BYTE * cells;
+    let whole_map = OUTPUT_PER_CELL_BYTE * (cells - terrain) + OUTPUT_PER_TERRAIN_BYTE * terrain;
     let output_bytes = if residency.output_sunk { 0.0 } else { whole_map };
     let (engine_bytes, input_bytes) = if residency.input_on_disk {
         ((sort_budget + ENGINE_FLOOR) * WASM_ALLOC_MARGIN, INPUT_READ_CACHE_BYTES + VERIFY_READ_CACHE_BYTES + terrain)

@@ -1,4 +1,5 @@
 import type { RequestParameters } from "maplibre-gl";
+import { patientFetch } from "../download";
 
 /**
  * The planner catalogue of specs/planner-release.md. The site reads it at page load, so a release needs no site build.
@@ -12,7 +13,7 @@ const UNAVAILABLE = "The map catalogue is unavailable. Reload the page later.";
 /** The `active` entry of the planner catalogue. A catalogue format that this code does not know throws a message for the rider. */
 export async function activeRelease(): Promise<Record<string, unknown>> {
     // Revalidate, so a page never keeps a browser copy beyond the catalogue's own cache lifetime.
-    const response = await fetch(PLANNER_CATALOG, { cache: "no-cache" }).catch(() => { throw new Error(UNAVAILABLE); });
+    const response = await patientFetch(PLANNER_CATALOG, { cache: "no-cache" }).catch(() => { throw new Error(UNAVAILABLE); });
     if (!response.ok) throw new Error(UNAVAILABLE);
     const catalog = await response.json();
     if (catalog?.format !== 1) throw new Error("The map catalogue has a format that this page does not know. Reload the page later.");
@@ -43,12 +44,12 @@ function recheck(): void {
 }
 
 /**
- * `fetch` for an object of the page's release. Release objects are immutable, so a failure can mean that a catalogue
+ * `patientFetch` for an object of the page's release. Release objects are immutable, so a failure can mean that a catalogue
  * switch removed the release: the catalogue is read again, once, and the page loads again on a new active release.
  */
 export async function releaseFetch(url: string, init?: RequestInit): Promise<Response> {
     try {
-        const response = await fetch(url, init);
+        const response = await patientFetch(url, init);
         if (response.status === 404) recheck();
         return response;
     } catch (error) {

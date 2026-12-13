@@ -1,0 +1,6 @@
+name = "TrailView balkan: Dragačevo"
+kind = "box"
+# west, south, east, north
+box = [19.95, 43.49, 20.59, 43.93]
+countries = ["RS"]
+time_zone = "Europe/Belgrade"

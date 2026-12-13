@@ -33,7 +33,7 @@ pub const WORLD_SIDE_UDEG: i32 = WORLD_SIDE as i32;
 /// knows what the catalog offers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Catalog {
-    /// Envelope version, `2`. Checked before any other field.
+    /// Envelope version. Checked before any other field.
     pub schema_version: u32,
     /// The cell store's data provenance and licence (§3.1). The store is a derivative
     /// database of OpenStreetMap, and the ODbL's share-alike terms require the
@@ -43,6 +43,9 @@ pub struct Catalog {
     /// guard reads the live root).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<SourceEntry>,
+    /// The extracts the store was baked from, named once for every cell and known-empty run
+    /// (§3.2). Sorted, distinct, non-empty.
+    pub extracts: Vec<CellSource>,
     /// The catalog's **single** schema. Not an array: the hosted store carries the
     /// 14-LOD bikepacking ladder and nothing else, because a second schema would make
     /// the whole planet-shaped cell store exist twice.
@@ -237,10 +240,9 @@ pub struct SkinEntry {
     pub preview: Option<SkinPreview>,
 }
 
-/// One skin rendered over the bakery's canonical map scene.
+/// One skin rendered over the bakery's canonical map scene, pinned at `objects/<sha256>` (§9).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SkinPreview {
-    pub url: String,
     pub bytes: u64,
     pub sha256: String,
 }
@@ -297,9 +299,7 @@ pub struct RegionEntry {
     /// This region's terrain footprint (§13.3), when the catalog publishes terrain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terrain: Option<RegionTerrain>,
-    /// Where the region's cell-id list lives (§6).
-    pub cells_url: String,
-    /// Size of that document, in bytes.
+    /// Size of the region's cell-id list (§6), in bytes.
     pub cells_bytes: u64,
     /// Its digest — the pin that keeps the satellite all-or-nothing.
     pub cells_sha256: String,
@@ -330,7 +330,6 @@ pub struct CellIndexRef {
     pub bytes: u64,
     /// Its digest. A satellite that does not match MUST be rejected and the root kept.
     pub sha256: String,
-    pub url: String,
 }
 
 /// A band's cell index: the satellite the root pins (§8).
@@ -346,19 +345,17 @@ pub struct CellIndexDocument {
     pub known_empty: Vec<KnownEmptyRun>,
 }
 
-/// An inclusive row run of cells proven to carry no content for one band.
+/// An inclusive row run of cells proven to carry no content: for one band, no map content; for
+/// terrain, every sample `NODATA`.
 ///
 /// Empty coverage is explicit because absence means a coverage hole. Runs avoid
-/// publishing both an OBCM object and one JSON entry for every empty ocean or
-/// network cell in a planet catalog.
+/// publishing both an object and one JSON entry for every empty ocean cell in a planet catalog.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct KnownEmptyRun {
     /// First canonical cell id in the run.
     pub start: String,
     /// Last canonical cell id in the run (inclusive, same row as `start`).
     pub end: String,
-    /// Every source extract against which emptiness was established.
-    pub sources: Vec<CellSource>,
 }
 
 /// One published cell. **No bbox, deliberately**: the `id` determines the square and
@@ -369,16 +366,13 @@ pub struct CellEntry {
     pub id: String,
     pub bytes: u64,
     pub sha256: String,
-    pub url: String,
-    /// Every source extract this cell was baked from, sorted by `extract_id`.
-    pub sources: Vec<CellSource>,
-    /// `true` iff those sources do not fully cover the cell's square
+    /// `true` iff the cell's sources do not fully cover its square
     /// (`obca-assembly.md` §3.7). A consumer MUST NOT present a partial cell as canonical
     /// coverage.
     pub partial: bool,
 }
 
-/// One source extract behind a cell.
+/// One extract a cell was baked from.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
 pub struct CellSource {
     /// The extract's identifier, e.g. `europe/switzerland`.
@@ -387,7 +381,7 @@ pub struct CellSource {
     pub snapshot: String,
 }
 
-/// A region's cell list: the satellite `RegionEntry::cells_url` points at (§6).
+/// A region's cell list: the satellite `RegionEntry::cells_sha256` pins (§6).
 ///
 /// Cell ids only — every other fact is in the band's index, keyed by the same id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -460,7 +454,6 @@ pub struct TerrainIndexRef {
     pub known_empty_count: u32,
     pub bytes: u64,
     pub sha256: String,
-    pub url: String,
 }
 
 /// The terrain cell index: the satellite the root's terrain block pins (§13.1).
@@ -479,7 +472,7 @@ pub struct TerrainIndexDocument {
     /// Sorted by cell id.
     pub cells: Vec<TerrainCellEntry>,
     /// Canonical, non-overlapping row runs whose every sample is `NODATA` — ocean.
-    pub known_empty: Vec<TerrainEmptyRun>,
+    pub known_empty: Vec<KnownEmptyRun>,
 }
 
 /// One published terrain cell. No bbox and no source list: the `id` is the square
@@ -491,18 +484,6 @@ pub struct TerrainCellEntry {
     pub id: String,
     pub bytes: u64,
     pub sha256: String,
-    pub url: String,
-}
-
-/// An inclusive row run of terrain cells that are all `NODATA` — open ocean, which
-/// [`obc-dem`](https://github.com/timohueser/OpenBikeComputer) does not write an object
-/// for at all (`obct-terrain.md` §4.3 makes an absent cell and an all-void one answer
-/// identically). The catalog says so instead, so a hole is still distinguishable from
-/// a coverage gap.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct TerrainEmptyRun {
-    pub start: String,
-    pub end: String,
 }
 
 /// A region's terrain footprint, when the catalog publishes terrain. Kept out of
@@ -534,14 +515,14 @@ pub struct LandmarkEntry {
 /// simply has no entry, and no consumer prices or fetches one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct LandmarkArtifactEntry {
-    /// The region whose boundary and extract the artifact was compiled from. It is the
-    /// artifact's path under `landmarks/` as well.
+    /// The region whose boundary and extract the artifact was compiled from. Its content
+    /// document is `landmarks/<region_id>/content.json`.
     pub region_id: String,
     /// The article languages the artifact stores.
     pub languages: Vec<String>,
     pub records: u32,
     pub photos: u32,
-    /// Every file of the artifact but the declaration: `url`'s document and the photos
+    /// Every file of the artifact but the declaration: the content document and the photos
     /// beside it.
     pub bytes: u64,
     /// One digest over those same files, name and content per file — what a verifier
@@ -555,19 +536,15 @@ pub struct LandmarkArtifactEntry {
     /// Every licence the artifact's texts and photos are under, sorted and distinct. The
     /// per-record notices stay in the artifact; these are what the store as a whole owes.
     pub licenses: Vec<String>,
-    /// The artifact's content document. A stable key: nothing pins it, because nothing
-    /// downloads it.
-    pub url: String,
     /// RFC 3339 UTC, recorded by the landmark stage.
     pub built_at: String,
 }
 
-/// A digest-pinned object or satellite.
+/// A digest-pinned object or satellite, at `objects/<sha256>` (§9).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ArtifactRef {
     pub bytes: u64,
     pub sha256: String,
-    pub url: String,
 }
 
 /// Detached article sections. An absent cell or collection has no content.

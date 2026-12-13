@@ -3,7 +3,7 @@
 
 use crate::column::Column;
 use crate::partition::{self, Partition};
-use crate::terrain::Height;
+use crate::terrain::Heights;
 use crate::{sort, Graph, RoadSource, Roads};
 use planner_router::model::Road;
 
@@ -69,9 +69,9 @@ impl Buckets {
     }
 
     /// The roads in the order of one sort by (key, emit index), and the emit index of each. Each
-    /// bucket is sorted, copied and dropped in turn. With `terrain`, the roads get their heights in
+    /// bucket is sorted, copied and dropped in turn. With `heights`, the roads get their heights in
     /// the copy.
-    pub fn finish(self, mut terrain: Option<Height>) -> Result<(Roads, Column<u32>), String> {
+    pub fn finish(self, heights: Option<Heights>) -> Result<(Roads, Column<u32>), String> {
         let (mut roads, mut emitted) = (Roads::default(), Column::default());
         for (bucket, keys) in self.buckets {
             let mut order = Column::default();
@@ -79,16 +79,16 @@ impl Buckets {
                 emitted.push(index);
                 order.push(position);
             }
-            roads.append_permuted(&bucket, order.values(), terrain.as_mut().map(|height| &mut **height as Height))?;
+            roads.append_permuted(&bucket, order.values(), heights)?;
         }
         Ok((roads, emitted))
     }
 }
 
 /// Puts the junctions and the roads of a graph that a test builds in memory into the order of the
-/// bake, with cells of at most `sizes` junctions and the heights of `terrain`, and the turn rules
+/// bake, with cells of at most `sizes` junctions and the heights of `heights`, and the turn rules
 /// onto the new road IDs. The bake orders its roads in the import. Returns the old ID of each road.
-pub fn order(graph: &mut Graph, sizes: &[u32], terrain: Option<Height>) -> Result<Column<u32>, String> {
+pub fn order(graph: &mut Graph, sizes: &[u32], heights: Option<Heights>) -> Result<Column<u32>, String> {
     partition::check_sizes(sizes)?;
     let old = std::mem::take(&mut graph.roads);
     let ends = (0..old.len()).map(|road| (old.from(road), old.to(road))).collect();
@@ -104,7 +104,7 @@ pub fn order(graph: &mut Graph, sizes: &[u32], terrain: Option<Height>) -> Resul
         buckets.push(road, RoadSource { way_row: old.way_row(id), closures: old.closures(id) }, key)?;
     }
     drop(old);
-    let (roads, order) = buckets.finish(terrain)?;
+    let (roads, order) = buckets.finish(heights)?;
     graph.roads = roads;
     let mut inverse = Column::filled(order.len(), 0);
     let inverse = inverse.values_mut();
@@ -134,16 +134,23 @@ mod tests {
     #[test]
     fn buckets_give_the_order_of_one_sort() {
         let point = |lat, lon| Point { lat, lon, elevation: NO_ELEVATION };
+        // Two directions of each way, one after the other, as `osm::emit` pushes them: each with
+        // the heights of its own shape, in one bucket and across buckets. Two ways share each shape.
         let roads: Vec<Road> = (0..1000u32)
             .map(|i| {
-                let lon = (i * 7919 % 1000) as i32 * 30;
-                let shape = vec![point(0, lon), point(50, lon + 700), point(90, lon + 750)];
+                let lon = (i / 4 * 7919 % 1000) as i32 * 30;
+                let mut shape = vec![point(0, lon), point(50, lon + 700), point(90, lon + 750)];
+                let reversed = i % 2 == 1;
+                if reversed {
+                    shape.reverse();
+                }
                 Road {
                     from: i,
                     to: i + 1,
-                    way: i64::from(i),
+                    way: i64::from(i / 2),
+                    reversed,
                     length_m: i,
-                    structure: i % 3 == 0,
+                    structure: i / 2 % 3 == 0,
                     shape,
                     ..Road::default()
                 }
@@ -151,6 +158,7 @@ mod tests {
             .collect();
         let keys: Column<u64> = (0..1000u64).map(|i| i * 31 % 97).collect();
         let height = |p: Point| Ok(Some(f64::from(p.lon % 500) / 7.0 + f64::from(p.lat)));
+        let heights = || Box::new(height) as terrain::Height;
         let mut sorted: Vec<_> = keys.values().iter().zip(0u32..).map(|(&key, i)| (key, i)).collect();
         sorted.sort_unstable();
         let emit_order: Vec<_> = sorted.iter().map(|&(_, i)| i).collect();
@@ -161,8 +169,7 @@ mod tests {
                 for ((road, &key), i) in roads.iter().zip(keys.values()).zip(0u32..) {
                     bucketed.push(road.clone(), RoadSource { way_row: i, closures: 5000 + i }, key).unwrap();
                 }
-                let mut h = height;
-                let (result, emitted) = bucketed.finish(with_terrain.then_some(&mut h as Height)).unwrap();
+                let (result, emitted) = bucketed.finish(with_terrain.then_some(&heights)).unwrap();
                 assert_eq!(emitted.values(), emit_order);
                 let sources: Vec<_> = (0..result.len()).map(|i| (result.way_row(i), result.closures(i))).collect();
                 assert_eq!(sources, emit_order.iter().map(|&i| (i, 5000 + i)).collect::<Vec<_>>());
@@ -172,9 +179,8 @@ mod tests {
                         let mut road = roads[i as usize].clone();
                         if with_terrain {
                             let mut shape = vec![Point::default(); terrain::resampled_len(&road.shape)];
-                            let mut h = height;
                             (road.ascent_m, road.descent_m) =
-                                terrain::sample(&road.shape, road.structure, &mut h, &mut shape).unwrap();
+                                terrain::sample(&road.shape, road.structure, height, &mut shape).unwrap();
                             road.shape = shape;
                         }
                         road

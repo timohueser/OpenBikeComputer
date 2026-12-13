@@ -37,6 +37,10 @@ The chain is built so that every failure has one safe answer:
 - The bootloader counts the boots since the firmware last proved itself, and a watchdog runs on
   every boot. Firmware proves itself after ten minutes on screen; a restart the rider asks for
   does not count.
+- A panel that stops drawing in a ride, or a card lost for five minutes, gets one automatic
+  restart. It does not restart by itself again until the firmware has proved itself or the rider
+  restarted it. A panel that is still dead after it leaves the ride recording without a screen; a
+  card that is still gone leaves the card fault screen.
 - A new image that fails three boots in a row is rolled back to its snapshot, which starts in safe
   mode. Without one, the bootloader keeps the installed image.
 - After three failed boots in a row the application opens safe mode. After a fourth, the

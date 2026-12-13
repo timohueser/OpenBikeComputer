@@ -2,8 +2,8 @@
 
 use super::*;
 use obc_pack::catalog::boundary::{simplified_rings, DEFAULT_TOLERANCE_UDEG};
-use obc_pack::catalog::engine::{Credits, Options, Pick};
-use obc_pack::catalog::{Boundary, CellSource};
+use obc_pack::catalog::engine::{Credits, Options};
+use obc_pack::catalog::{Boundary, CellSource, Pick};
 
 pub const INDEX: &str = "geofabrik-index";
 pub const LAYER: &str = "device/catalog";
@@ -145,7 +145,7 @@ pub fn step(
         pick.parent = pick.parent.take().filter(|parent| ids.contains(parent));
     }
     let options = Options {
-        sources: selection
+        extracts: selection
             .sources
             .iter()
             .map(|source| CellSource { extract_id: source.id.clone(), snapshot: source.extract.clone() })
