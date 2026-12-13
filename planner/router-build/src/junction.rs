@@ -7,11 +7,16 @@ use rayon::prelude::*;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
-/// A turn off the through road costs this times (1 − cosine of the change of heading), so a route
-/// leaves its road at a right angle where that saves about 100 m. 150 m gained little more.
+/// A turn off its way costs this times (1 − cosine of the change of heading), so a route leaves
+/// its road at a right angle where that saves about 100 m. 150 m gained little more.
 pub const TURN_M: f64 = 100.0;
-/// A signalled junction costs about one stop. 120 m made the routes in a town 3 % longer.
-pub const SIGNAL_M: f64 = 60.0;
+/// A turn onto another way with the same name or signed route costs this share of the turn cost.
+/// A half took a tenth of the turns of the prototype routes away; the full cost took 4 points of
+/// their signed share.
+pub const THROUGH_SHARE: f64 = 0.5;
+/// A signalled junction costs about half a stop. At 30 m the prototype routes rode a little more
+/// cycle path than at 60 m, with the same length; 120 m made the routes in a town 3 % longer.
+pub const SIGNAL_M: f64 = 30.0;
 /// Signal nodes that roads of at most this length in total join are one junction. No group was
 /// over 200 m across with it, against six with 60 m.
 pub const GROUP_M: u32 = 40;
@@ -64,22 +69,25 @@ impl Junctions {
         &self.routes[self.routes.partition_point(|&(r, _)| r < row)..self.routes.partition_point(|&(r, _)| r <= row)]
     }
 
-    /// Whether `after` continues the road of `before`: it is not the road back, and the two are
-    /// roads of one way, or their ways have the same name or share a cycle route.
-    pub fn through(&self, graph: &Graph, before: u32, after: u32) -> bool {
+    /// The share of the turn cost that the turn from `before` onto `after` pays, which is not the
+    /// road back: nothing onto the next road of the same way, `THROUGH_SHARE` where the two ways
+    /// have the same name or share a cycle route, and all of it elsewhere.
+    fn share(&self, graph: &Graph, before: u32, after: u32) -> f64 {
         let roads = &graph.roads;
         let (a, b) = (roads.way_row(before as usize), roads.way_row(after as usize));
-        if back(roads, before, after) {
-            return false;
-        }
         if a == b {
-            return true;
+            return 0.0;
         }
         let (wa, wb) = (graph.osm.ways.row(a as usize), graph.osm.ways.row(b as usize));
         let name = wa.tags.get("name").filter(|name| !name.is_empty());
         let routed = wa.facts.ranks != [0, 0] && wb.facts.ranks != [0, 0];
-        name.is_some() && name == wb.tags.get("name")
-            || routed && self.routes(a).iter().any(|&(_, id)| self.routes(b).iter().any(|&(_, other)| other == id))
+        let through = name.is_some() && name == wb.tags.get("name")
+            || routed && self.routes(a).iter().any(|&(_, id)| self.routes(b).iter().any(|&(_, other)| other == id));
+        if through {
+            THROUGH_SHARE
+        } else {
+            1.0
+        }
     }
 
     /// The cost in metres of the turn from road `before` onto road `after` for a cycling profile,
@@ -87,8 +95,12 @@ impl Junctions {
     pub fn cost(&self, graph: &Graph, before: u32, after: u32, onward: usize) -> u64 {
         let signal = if self.enters(graph, before) { SIGNAL_M } else { 0.0 };
         // The road back always pays, or a route rides a few metres into a spur to turn for free.
-        let choice = back(&graph.roads, before, after) || onward >= 2 && !self.through(graph, before, after);
-        let turn = if choice { TURN_M * (1.0 - cosine(graph, before, after)) } else { 0.0 };
+        let share = match back(&graph.roads, before, after) {
+            true => 1.0,
+            false if onward >= 2 => self.share(graph, before, after),
+            false => 0.0,
+        };
+        let turn = if share == 0.0 { 0.0 } else { TURN_M * share * (1.0 - cosine(graph, before, after)) };
         (signal + turn).round() as u64
     }
 }
@@ -324,7 +336,7 @@ pub(crate) mod tests {
         let named: &[(&str, &str)] = &[("highway", "residential"), ("name", "Main")];
         ways[0] = (1, &[0, 1], named);
         ways[2] = (3, &[1, 3], named);
-        assert_eq!(turn(&graph(&CROSS, &ways), [0, 1, 3]), 0);
+        assert_eq!(turn(&graph(&CROSS, &ways), [0, 1, 3]), 50);
         // A bend between two ways with no side road.
         let bend = graph(&CROSS, &[(1, &[0, 1], STREET), (3, &[1, 3], STREET)]);
         assert_eq!(turn(&bend, [0, 1, 3]), 0);
@@ -333,7 +345,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_turn_along_a_shared_cycle_route_costs_nothing() {
+    fn a_turn_along_a_shared_cycle_route_costs_half() {
         let mut graph = graph(&CROSS, &[(1, &[0, 1], STREET), (2, &[1, 2], STREET), (3, &[1, 3], STREET)]);
         let route = Tags::from_pairs([("type", "route"), ("route", "bicycle")]);
         let mut relations = Builder::<Relations>::default();
@@ -342,14 +354,15 @@ pub(crate) mod tests {
         let ranks = |way: i64| if way == 2 { [0, 0] } else { [1, 1] };
         let facts = graph.osm.ways.iter().map(|way| WayFacts { ranks: ranks(way.id), ..way.facts }).collect();
         graph.osm.ways.set_facts(facts);
-        assert_eq!(turn(&graph, [0, 1, 3]), 0);
+        assert_eq!(turn(&graph, [0, 1, 3]), 50);
         assert_eq!(turn(&graph, [2, 1, 3]), 100);
     }
 
     #[test]
     fn signal_nodes_20_m_apart_are_one_junction_that_a_route_pays_once() {
         // A street from 0 to 4 with the signal nodes 1 and 3, each 10 m from junction 2, where a
-        // side street from 5 arrives. The streets have one name, so a turn costs nothing.
+        // side street from 5 arrives. The streets have one name, so the turn out of the side street
+        // costs half.
         let points = [[0, 0], [0, 1000], [0, 1090], [0, 1180], [0, 2180], [-1000, 1090]];
         let main: &[(&str, &str)] = &[("highway", "residential"), ("name", "Main")];
         let pieces: Vec<Piece> =
@@ -366,8 +379,8 @@ pub(crate) mod tests {
                 .map(|pair| junctions.cost(&graph, pair[0], pair[1], onward(&graph, &topology, pair[0])))
                 .sum()
         };
-        assert_eq!(paid(&[0, 1, 2, 3, 4]), 60);
-        assert_eq!(paid(&[5, 2, 3, 4]), 60);
+        assert_eq!(paid(&[0, 1, 2, 3, 4]), 30);
+        assert_eq!(paid(&[5, 2, 3, 4]), 30 + 50);
     }
 
     #[test]
@@ -397,6 +410,6 @@ pub(crate) mod tests {
         };
         let (out, on, turned) = (piece(0, false), piece(1, false), piece(1, true));
         assert!(back(roads, out, turned) && !back(roads, out, on));
-        assert!(Junctions::new(&graph).through(&graph, out, on));
+        assert_eq!(Junctions::new(&graph).share(&graph, out, on), 0.0);
     }
 }
