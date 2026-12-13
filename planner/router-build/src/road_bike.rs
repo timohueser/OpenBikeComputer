@@ -157,7 +157,7 @@ pub fn way(road: &Road, tags: &Tags, country: Country, pushing: bool) -> Option<
         minimum_factor *= 1.0 + stress;
         factor *= 1.0 + 2.0 * stress;
     }
-    Some(Suitability { basis: CostBasis { factor, turn: 0.0, ferry }, minimum_factor })
+    Some(Suitability { basis: CostBasis { factor, turn: 0.0, ferry }, minimum_factor, relief: 1.0 })
 }
 
 #[cfg(test)]

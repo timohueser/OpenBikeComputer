@@ -25,6 +25,7 @@ const ROADS: &[&str] = &[
     "highway=residential",
     "highway=residential surface=asphalt maxspeed=30",
     "highway=residential surface=asphalt bicycle_road=yes",
+    "highway=residential surface=sett",
     "highway=unclassified surface=asphalt",
     "highway=unclassified surface=asphalt maxspeed=100",
     "highway=unclassified",
@@ -39,10 +40,13 @@ const ROADS: &[&str] = &[
     "highway=track surface=asphalt",
     "highway=track tracktype=grade2",
     "highway=track tracktype=grade2 surface=compacted",
+    "highway=track tracktype=grade2 surface=unpaved",
     "highway=track tracktype=grade3",
     "highway=track tracktype=grade4",
     "highway=track",
     "highway=track surface=gravel",
+    "highway=track surface=gravel bicycle=designated",
+    "highway=track surface=gravel vehicle=agricultural",
 ];
 
 /// A road of the list is in no cycle route, in a regional one and in a national one.
