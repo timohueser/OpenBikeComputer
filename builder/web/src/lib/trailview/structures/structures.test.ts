@@ -9,6 +9,22 @@ import { FLOOR, floorsOf, type NodeMeshes } from './node';
 import { Structures } from './structures';
 
 describe('the structures', () => {
+    it('walks a steep approach both ways without picking up the deck above it', () => {
+        const y = 2 ** 29, unit = metresPerUnit(y);
+        const floors = new Float64Array([0, y, 10 / unit, y, 100, 100, 2, 0, y, 10 / unit, y, 105, 105, 2]);
+        const structures = new Structures({ known: () => ({ floors }) } as unknown as Stamps);
+        for (const sign of [-1, 1]) {
+            let feet = 100 + sign * 2;
+            for (let i = -80; i <= 80; i++) {
+                const past = Math.abs(i) / 20, ground = 100 + sign * past * 0.5;
+                const z = structures.floor(-past / unit, y, feet - 1, feet + 1, ground) ?? ground;
+                expect(Math.abs(z - feet)).toBeLessThan(0.06);
+                if (!past) expect(z).toBe(100);
+                feet = z;
+            }
+        }
+    });
+
     it('follows the Engelberg footway floor through the portal and its short uphill chords in both directions', () => {
         const tile = { level: 13, x: 4287, y: 2887 };
         const bytes = readFileSync(new URL('../../../../tests/browser/trailview/fixture/features/13/4287/2887.bin', import.meta.url));

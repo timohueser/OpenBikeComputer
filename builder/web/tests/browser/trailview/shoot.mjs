@@ -11,7 +11,7 @@
 // --catalog answers the page's request for the planner catalogue with the one at URL, such as that of
 // another `obc data serve --port`: the page reads the catalogue that its build names.
 // --audit prints the invariant audit of each view.
-// --gpu draws on the machine's GPU, headless on Linux and in a window on macOS, else SwiftShader
+// --gpu draws on the machine's GPU, headless on Linux and macOS, else SwiftShader
 // draws on the CPU. Prints one JSON line per view: the file, the adapter, the nodes drawn, the
 // requests, the red pixels of a `debug=cracks` view and page errors.
 // --pages is the number of views that draw at once, each on its own page (default 3 with --gpu, else

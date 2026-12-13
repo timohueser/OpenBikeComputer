@@ -568,5 +568,87 @@ pub(crate) fn parts<'a>(
         let (a, b) = (p.vertices.iter().map(|v| v.pos), q.vertices.iter().map(|v| v.pos));
         a.cmp(b).then((p.family, p.class).cmp(&(q.family, q.class)))
     });
+    if !shallow {
+        bridge_walks(&mut out, input);
+    }
     out.into_iter().unzip()
+}
+
+/// A pair of separately traced sidewalks can follow the two kerbs of one straight
+/// bridge exactly, yet have ground heights. Carry them on the road before the
+/// crossing pass can give each sidewalk its own series of footbridges.
+fn bridge_walks(parts: &mut Vec<(Part, Rule)>, input: &CellInput) {
+    let sidewalk = |p: &Part| {
+        let tags = &input.features[p.feature.0 as usize].tags;
+        p.family == Family::Path
+            && p.level == Level::Ground
+            && tags.get("footway").is_some_and(|s| s == "sidewalk")
+            && !tags.contains_key("bridge")
+    };
+    let layer = |p: &Part| {
+        input.features[p.feature.0 as usize].tags.get("layer").and_then(|l| l.parse::<f64>().ok()).unwrap_or_default()
+    };
+    for i in 0..parts.len() {
+        let (road, rule) = &parts[i];
+        if road.family != Family::Road
+            || road.level != Level::Deck
+            || rule.way().sidewalk_m == 0.0
+            || layer(road) <= 0.0
+        {
+            continue;
+        }
+        let sec = rule.way();
+        let a = &road.vertices[0];
+        let b = road.vertices.last().unwrap();
+        let m = metres_per_unit(a.pos[1]);
+        let xy = |v: &Vertex| [(v.pos[0] - a.pos[0]) as f64 * m, (v.pos[1] - a.pos[1]) as f64 * m];
+        let [dx, dy] = xy(b);
+        let len = libm::hypot(dx, dy);
+        let local = |v: &Vertex| {
+            let [x, y] = xy(v);
+            [(x * dx + y * dy) / len, (x * dy - y * dx) / len]
+        };
+        if len <= 2.0 * sec.half_m
+            || len > 2.0 * super::DECK_HALF_MAX_M
+            || road.vertices.iter().any(|v| local(v)[1].abs() > sec.sag_plan_m)
+        {
+            continue;
+        }
+        let mut sides = [None; 2];
+        for (k, (path, _)) in parts.iter().enumerate() {
+            if path.vertices.is_empty() || !sidewalk(path) || layer(path) <= 0.0 || layer(path) > layer(road) {
+                continue;
+            }
+            let (mut start, mut end) = (&path.vertices[0], path.vertices.last().unwrap());
+            if local(start)[0] > local(end)[0] {
+                std::mem::swap(&mut start, &mut end);
+            }
+            let side = local(start)[1].signum();
+            let band = sec.half_m..=sec.half_m + sec.sidewalk_m;
+            if local(start)[0].abs() < sec.sag_plan_m
+                && (local(end)[0] - len).abs() < sec.sag_plan_m
+                && path.vertices.iter().all(|v| band.contains(&(side * local(v)[1])))
+            {
+                sides[usize::from(side > 0.0)] = Some((k, start.pos, end.pos));
+            }
+        }
+        let [Some(left), Some(right)] = sides else { continue };
+        let (z0, z1) = (a.z_m, b.z_m);
+        for (p, _) in parts.iter_mut().filter(|(p, _)| sidewalk(p)) {
+            for v in &mut p.vertices {
+                if v.pos == left.1 || v.pos == right.1 {
+                    v.z_m = z0;
+                }
+                if v.pos == left.2 || v.pos == right.2 {
+                    v.z_m = z1;
+                }
+            }
+        }
+        for v in &mut parts[i].0.vertices {
+            v.walk = 3;
+        }
+        parts[left.0].0.vertices.clear();
+        parts[right.0].0.vertices.clear();
+    }
+    parts.retain(|(p, _)| !p.vertices.is_empty());
 }
