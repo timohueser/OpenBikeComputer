@@ -94,10 +94,10 @@ use crate::cell_store::{
 };
 use crate::coverage::Coverage;
 use crate::known_empty::KnownEmptyIndex;
-use crate::presets::StyleDoc;
+use crate::presets::{StyleDoc, SCHEMA_DOC, SKINS_DIR};
 use crate::regions::Region;
 use crate::source::{Extract, ExtractSource};
-use crate::util::{human_bytes, write_json};
+use crate::util::{human_bytes, sorted_dir, write_json};
 
 /// Bumped when a cutter change alters cell bytes for unchanged inputs, forcing a re-cut that
 /// content hashing alone would not.
@@ -116,11 +116,9 @@ const CROP_RECIPE_VERSION: u32 = 2;
 pub const CROP_MARGIN_UDEG: i64 = 250_000;
 
 const CELLS_DIR: &str = "cells";
-const REGIONS_DIR: &str = "regions";
-const SKINS_DIR: &str = "skins";
-const SCHEMA_DOC: &str = "schema.json";
-const REGION_DOC: &str = "region.json";
-const REGION_POLY: &str = "boundary.poly";
+pub(crate) const REGIONS_DIR: &str = "regions";
+pub(crate) const REGION_DOC: &str = "region.json";
+pub(crate) const REGION_POLY: &str = "boundary.poly";
 
 /// What actually cuts. A trait so the tests can drive plan building, the ownership rule,
 /// installation, the downgrade guard and the skip logic without libGEOS and without a
@@ -444,7 +442,7 @@ impl CellBakery<'_> {
             return Err("--schema-revision starts at 1 — a cell store has no revision zero".into());
         }
         self.check_skins()?;
-        let peak_key = obc_pack::peak_map::fingerprint(&self.opts.peaks.clone().into_iter().collect::<Vec<_>>())?;
+        let peak_key = obc_pack::peak_map::fingerprint(self.opts.peaks.as_slice())?;
         check_schema_id(self.schema, &self.opts)?;
         progress.log(format!("cell bakery: {} region(s), schema `{}`", self.regions.len(), self.opts.schema_id));
         progress.log(format!("  source:  {}", self.source.describe()));
@@ -476,34 +474,30 @@ impl CellBakery<'_> {
             let started = Instant::now();
             let names: Vec<String> = plan.sources.iter().map(|&k| resolved[k].region.id.clone()).collect();
             progress.log(format!("\n--- {} ({} cells) ---", names.join(" + "), plan.cells.len()));
-            let mut outcome = match self.run_plan(plan, &resolved, &mut known_empty, &peak_key, progress) {
-                Ok(cells) => {
-                    PlanOutcome { sources: names, cells_planned: plan.cells.len(), cells, seconds: 0.0, error: None }
-                }
+            let (cells, error) = match self.run_plan(plan, &resolved, &mut known_empty, &peak_key, progress) {
+                Ok(cells) => (cells, None),
                 Err(error) => {
                     progress.warn(format!("  FAILED: {error}"));
-                    PlanOutcome {
-                        sources: names,
-                        cells_planned: plan.cells.len(),
-                        cells: Vec::new(),
-                        seconds: 0.0,
-                        error: Some(error),
-                    }
+                    (Vec::new(), Some(error))
                 }
             };
-            outcome.seconds = started.elapsed().as_secs_f64();
-            let failed = outcome.error.is_some();
-            outcomes.push(outcome);
+            let failed = error.is_some();
+            outcomes.push(PlanOutcome {
+                sources: names,
+                cells_planned: plan.cells.len(),
+                cells,
+                seconds: started.elapsed().as_secs_f64(),
+                error,
+            });
             if failed && self.opts.fail_fast {
                 break;
             }
         }
 
-        self.write_schema_and_skins()?;
+        write_schema_and_skins(&self.opts.out, self.schema, self.skins, &self.opts)?;
         for r in &resolved {
-            match self.write_region(r, progress)? {
-                true => {}
-                false => uncovered.push(r.region.id.clone()),
+            if !self.write_region(r, progress)? {
+                uncovered.push(r.region.id.clone());
             }
         }
 
@@ -676,7 +670,9 @@ impl CellBakery<'_> {
         for band in &self.opts.bands.bands {
             for cell in plan.cells.iter().filter(|c| c.log2 == band.cell_log2) {
                 let want = self.sidecar_for(*cell, &sources, coverage.as_ref(), &boundaries);
-                match self.reusable(*cell, &band.id, &pack_key) {
+                // The recorded state, when it still describes the cell on disk: the pack key, the
+                // presence of artifact and sidecar, and the artifact's digest all agree.
+                match read_current_cell(&self.opts.out, &band.id, *cell, &pack_key).ok().flatten() {
                     Some(state) if !self.opts.force => {
                         let outcome = self.refresh_sidecar(*cell, &band.id, state, &want)?;
                         done.push(outcome);
@@ -718,7 +714,7 @@ impl CellBakery<'_> {
             // `Ascent M = 0` throughout, which is a decode-valid map.
             terrain: self.opts.terrain.as_ref().map(|t| t.dir.clone()),
             landmarks,
-            peaks: self.opts.peaks.clone().into_iter().collect(),
+            peaks: self.opts.peaks.as_slice().to_vec(),
             bbox: crop.as_deref().map(Bbox::parse).transpose()?,
             source_extent: None,
             spill: None,
@@ -831,14 +827,6 @@ impl CellBakery<'_> {
         }
     }
 
-    /// The recorded state, when it still describes the cell on disk.
-    ///
-    /// Three things must agree, and the third is what catches rot: the pack key, the presence of
-    /// both artifact and sidecar, and the artifact's current digest against the recorded one.
-    fn reusable(&self, cell: CellId, band: &str, pack_key: &str) -> Option<CellState> {
-        read_current_cell(&self.opts.out, band, cell, pack_key).ok().flatten()
-    }
-
     /// A current cell whose published snapshot dates moved: rewrite four lines of JSON, carry
     /// `built_at` forward, re-cut nothing.
     fn refresh_sidecar(
@@ -855,7 +843,8 @@ impl CellBakery<'_> {
             partial: state.sidecar.partial,
             status,
         };
-        if !sidecar_drift(&state.sidecar, want) {
+        // Extract ids are part of the pack key, so only the snapshot dates can have moved.
+        if state.sidecar.sources == want.sources {
             return Ok(outcome(CellStatus::Unchanged));
         }
         let (_, sidecar_path, state_path) = cell_paths(&self.opts.out, band, cell);
@@ -881,7 +870,7 @@ impl CellBakery<'_> {
         pack_key: &str,
         progress: &Progress,
     ) -> Result<CellOutcome, String> {
-        let src = crate::cut::artifact_path(tmp, artifact);
+        let src = tmp.join(&artifact.path);
         let verified = crate::verify::verify_cell(&src, artifact.id.square())?;
         let (dest, sidecar_path, state_path) = cell_paths(&self.opts.out, &artifact.band, artifact.id);
 
@@ -956,9 +945,6 @@ impl CellBakery<'_> {
     /// is dropped from the list and reported, rather than named in a document the generator would
     /// then refuse whole. Returns whether the region's selection came out complete.
     fn write_region(&self, r: &Resolved, progress: &Progress) -> Result<bool, String> {
-        let dir = r.region.segments().iter().fold(self.opts.out.join(REGIONS_DIR), |p, seg| p.join(seg));
-        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-
         let mut cells: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut missing = 0usize;
         for band in &self.opts.bands.bands {
@@ -981,20 +967,6 @@ impl CellBakery<'_> {
 
         write_region_selection(&self.opts.out, &r.region, &r.poly, cells)?;
         Ok(missing == 0)
-    }
-
-    /// Write `schema.json` and `skins/<id>.json`.
-    ///
-    /// `schema.json` is the packer config the cells were cut with, with a `_meta` block carrying
-    /// the schema's id, revision and band table — one document rather than two, so the style-id
-    /// assignment the catalog publishes and the one baked into the chunks cannot disagree.
-    ///
-    /// The id is checked, not written. `--schema-id` and the document's own `_meta.id` are two
-    /// statements of one fact, and overwriting the document with the flag makes a disagreement
-    /// unobservable: a typo would publish one schema's cells under another's name, and a store's id
-    /// is the identity a rider's already-downloaded cells are matched against.
-    fn write_schema_and_skins(&self) -> Result<(), String> {
-        write_schema_and_skins(&self.opts.out, self.schema, self.skins, &self.opts)
     }
 
     /// Walk the finished tree and measure it: cells and bytes, per band.
@@ -1026,7 +998,17 @@ impl CellBakery<'_> {
     }
 }
 
-pub(crate) fn write_schema_and_skins(
+/// Write `schema.json` and `skins/<id>.json`.
+///
+/// `schema.json` is the packer config the cells were cut with, with a `_meta` block carrying the
+/// schema's id, revision and band table — one document rather than two, so the style-id assignment
+/// the catalog publishes and the one baked into the chunks cannot disagree.
+///
+/// The id is checked, not written. `--schema-id` and the document's own `_meta.id` are two
+/// statements of one fact, and overwriting the document with the flag makes a disagreement
+/// unobservable: a typo would publish one schema's cells under another's name, and a store's id is
+/// the identity a rider's already-downloaded cells are matched against.
+fn write_schema_and_skins(
     out: &Path,
     schema: &StyleDoc,
     selected_skins: &[&StyleDoc],
@@ -1064,7 +1046,7 @@ pub(crate) fn write_schema_and_skins(
     Ok(())
 }
 
-pub(crate) fn check_schema_id(schema: &StyleDoc, opts: &CellBakeOptions) -> Result<(), String> {
+fn check_schema_id(schema: &StyleDoc, opts: &CellBakeOptions) -> Result<(), String> {
     let doc: serde_json::Value =
         serde_json::from_str(&schema.json).map_err(|e| format!("{}: {e}", schema.path.display()))?;
     let declared =
@@ -1088,7 +1070,7 @@ pub(crate) fn check_schema_id(schema: &StyleDoc, opts: &CellBakeOptions) -> Resu
 /// whole file would silently drop the other's work whenever they ran in the wrong order — and
 /// wrong order here means baking terrain on Monday and refreshing the map on Tuesday, which is the
 /// point of separate revision tracks.
-pub(crate) fn write_region_selection(
+fn write_region_selection(
     out: &Path,
     region: &Region,
     poly: &str,
@@ -1109,10 +1091,19 @@ pub(crate) fn write_region_selection(
     std::fs::write(dir.join(REGION_POLY), poly).map_err(|e| format!("{}: {e}", dir.display()))
 }
 
-/// Whether the published facts drifted — the only thing that can change without the bytes
-/// changing. Extract ids are part of the pack key, so only the dates can move.
-fn sidecar_drift(have: &CellSidecar, want: &CellSidecar) -> bool {
-    have.sources != want.sources
+fn is_path_parent(parent: &str, child: &str) -> bool {
+    child.len() > parent.len() && child.starts_with(parent) && child.as_bytes()[parent.len()] == b'/'
+}
+
+/// A plan source's extract. Plans are built from sourcing regions only, so this cannot miss; the
+/// message is for the day that invariant breaks.
+fn sourcing(r: &Resolved) -> &Extract {
+    r.extract.as_ref().expect("a plan source region carries an extract")
+}
+
+/// Whether this region's coverage selects any of these cells.
+fn selects(region: &Resolved, cells: &BTreeSet<CellId>) -> bool {
+    cells.iter().any(|cell| region.cells.get(&cell.log2).is_some_and(|set| set.contains(cell)))
 }
 
 /// Group every selected cell by its source set: the co-baked extracts whose coverage polygon
@@ -1129,21 +1120,6 @@ fn sidecar_drift(have: &CellSidecar, want: &CellSidecar) -> bool {
 /// untouched, and only which neighbours share its ingest shrinks. Bucketing is by the cell square's
 /// min corner in supercell units, through `BTreeMap`s, so the plan list stays a deterministic
 /// function of the inputs.
-fn is_path_parent(parent: &str, child: &str) -> bool {
-    child.len() > parent.len() && child.starts_with(parent) && child.as_bytes()[parent.len()] == b'/'
-}
-
-/// A plan source's extract. Plans are built from sourcing regions only, so this cannot miss; the
-/// message is for the day that invariant breaks.
-fn sourcing(r: &Resolved) -> &Extract {
-    r.extract.as_ref().expect("a plan source region carries an extract")
-}
-
-/// Whether this region's coverage selects any of these cells.
-fn selects(region: &Resolved, cells: &BTreeSet<CellId>) -> bool {
-    cells.iter().any(|cell| region.cells.get(&cell.log2).is_some_and(|set| set.contains(cell)))
-}
-
 fn build_plans(resolved: &[Resolved], bands: &BandTable) -> Vec<Plan> {
     let sizes: BTreeSet<u32> = bands.bands.iter().map(|b| b.cell_log2).collect();
     let mut owners: BTreeMap<CellId, Vec<usize>> = BTreeMap::new();
@@ -1254,15 +1230,6 @@ fn walk_cells(dir: &Path, log2: u32) -> Result<Vec<(CellId, PathBuf)>, String> {
         }
     }
     Ok(out)
-}
-
-fn sorted_dir(dir: &Path) -> Result<Vec<PathBuf>, String> {
-    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
-        .map_err(|e| format!("{}: {e}", dir.display()))?
-        .map(|e| e.map(|e| e.path()).map_err(|e| format!("{}: {e}", dir.display())))
-        .collect::<Result<_, _>>()?;
-    entries.sort();
-    Ok(entries)
 }
 
 #[cfg(test)]

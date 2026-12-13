@@ -55,6 +55,7 @@ use obc_map_core::grid::{id_width, CellId};
 use obc_map_core::progress::Progress;
 use serde::{Deserialize, Serialize};
 
+use crate::cells::{REGIONS_DIR, REGION_DOC, REGION_POLY};
 use crate::coverage::Coverage;
 use crate::regions::Region;
 use crate::source::ExtractSource;
@@ -70,9 +71,6 @@ pub const TERRAIN_DIR: &str = "terrain";
 const TERRAIN_EXT: &str = ".obcd";
 const TERRAIN_SIDECAR_EXT: &str = ".obcd.json";
 const KNOWN_EMPTY_STATE: &str = ".known-empty.json";
-const REGIONS_DIR: &str = "regions";
-const REGION_DOC: &str = "region.json";
-const REGION_POLY: &str = "boundary.poly";
 
 /// `terrain.json`: what the raster is, at what resolution, at which revision.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

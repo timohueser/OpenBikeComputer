@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 use obc_pack::catalog::DEFAULT_MANIFEST_NAME;
 
-use crate::util::human_bytes;
+use crate::util::{human_bytes, sorted_dir};
 
 /// Cache lifetime for the manifest: at most 60 s, because a consumer cannot compensate for an
 /// over-cached manifest — a fresh bake stays invisible for as long as the cache says it is.
@@ -125,12 +125,7 @@ fn collect(
     if !dir.is_dir() {
         return Ok(());
     }
-    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
-        .map_err(|e| format!("{}: {e}", dir.display()))?
-        .map(|e| e.map(|e| e.path()).map_err(|e| format!("{}: {e}", dir.display())))
-        .collect::<Result<_, _>>()?;
-    entries.sort();
-    for path in entries {
+    for path in sorted_dir(dir)? {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
         if name.starts_with('.') {
             continue;
@@ -193,23 +188,17 @@ pub fn publish(tree: &Path, store: &dyn ObjectStore, publish_opts: PublishOption
     obc_pack::catalog::write_all_atomic(tree, &generated)?;
 
     let objects = plan(tree, &generated)?;
-    let total: u64 = objects.iter().map(|o| o.bytes).sum();
-    let cells: u32 = generated.root.cell_index.iter().map(|c| c.cell_count).sum();
-    let warnings = generated.warnings;
-    let report = |warnings: Vec<String>| PublishReport {
+    if !publish_opts.dry_run {
+        publish_planned_objects(store, &objects, publish_opts.verbose)?;
+    }
+    Ok(PublishReport {
         regions: generated.root.regions.iter().map(|r| r.id.clone()).collect(),
-        cells,
+        cells: generated.root.cell_index.iter().map(|c| c.cell_count).sum(),
         skins: generated.root.skins.len(),
         objects: objects.len(),
-        bytes: total,
-        warnings,
-    };
-    if publish_opts.dry_run {
-        return Ok(report(warnings));
-    }
-
-    publish_planned_objects(store, &objects, publish_opts.verbose)?;
-    Ok(report(warnings))
+        bytes: objects.iter().map(|o| o.bytes).sum(),
+        warnings: generated.warnings,
+    })
 }
 
 fn publish_planned_objects(store: &dyn ObjectStore, objects: &[PlannedObject], verbose: bool) -> Result<(), String> {
@@ -322,25 +311,12 @@ pub fn plan(tree: &Path, generated: &obc_pack::catalog::GeneratedCatalog) -> Res
     for dir in ["cells", "regions", "skins", crate::previews::PREVIEWS_DIR, obc_pack::catalog::LANDMARKS_DIR] {
         collect(tree, &tree.join(dir), ObjectKind::Mutable, &skipped, &mut objects)?;
     }
-    for artifact in &generated.pinned_artifacts {
-        let path = tree.join(artifact.rel_path.replace('/', std::path::MAIN_SEPARATOR_STR));
-        let bytes = verify_generated_pin(&path, artifact.bytes, &artifact.sha256)?;
-        objects.push(PlannedObject {
-            key: format!("objects/{}", artifact.sha256),
-            path,
-            bytes,
-            kind: ObjectKind::Pinned,
-        });
-    }
-    for satellite in &generated.satellites {
-        let path = tree.join(satellite.rel_path.replace('/', std::path::MAIN_SEPARATOR_STR));
-        let bytes = verify_generated_pin(&path, satellite.bytes, &satellite.sha256)?;
-        objects.push(PlannedObject {
-            key: format!("objects/{}", satellite.sha256),
-            path,
-            bytes,
-            kind: ObjectKind::Pinned,
-        });
+    let pins = (generated.pinned_artifacts.iter().map(|a| (&a.rel_path, a.bytes, &a.sha256)))
+        .chain(generated.satellites.iter().map(|s| (&s.rel_path, s.bytes, &s.sha256)));
+    for (rel_path, bytes, sha256) in pins {
+        let path = tree.join(rel_path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        let bytes = verify_generated_pin(&path, bytes, sha256)?;
+        objects.push(PlannedObject { key: format!("objects/{sha256}"), path, bytes, kind: ObjectKind::Pinned });
     }
     // The producer records: `schema.json` because the generator reads the style-id assignment out
     // of it and a re-generation on another machine needs it, and `terrain.json` for the same reason
