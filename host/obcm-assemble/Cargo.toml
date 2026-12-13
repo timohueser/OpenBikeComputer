@@ -57,6 +57,7 @@ obc-network = { workspace = true }
 obc-bake = { workspace = true }
 obc-places = { workspace = true }
 obc-map-core = { workspace = true }
+# The shared scratch-path helper the CLI/oracle tests build their throwaway trees with.
 # The tree's one hand-written OBCM byte builder, and deliberately independent of every production
 # serializer — which is what makes it an oracle. The §8 nav fixtures here are built with it rather
 # than with a private transcription, so this crate's tests and `obc-reader`'s read the same bytes.
