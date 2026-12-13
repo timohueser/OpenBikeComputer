@@ -622,10 +622,6 @@ fn index_run(at: u64, index_len: u64) -> u64 {
 }
 
 impl MergedNav {
-    pub fn is_empty(&self) -> bool {
-        self.node_count == 0
-    }
-
     /// The section's unpadded lengths, from which [`NavProjection::bytes_at`] derives its exact
     /// size and [`serialize`] its every gap. The filler and the alignment runs are the layout's
     /// business, not this one's.
@@ -662,18 +658,7 @@ impl MergedNav {
 /// Read, unify, prune, renumber and rebuild. `cells` are the `network`-band cells; `band_log2` is
 /// that band's cell size, which defines which coordinates are eligible for unification. `budget` is
 /// the most memory the passes may hold at once.
-pub fn merge(
-    cells: &[&Cell<'_>],
-    band_log2: u32,
-    min_component_edges: usize,
-    global_bbox: UBox,
-    scratch: &dyn ScratchStore,
-    budget: usize,
-) -> Result<MergedNav> {
-    merge_profiled(cells, band_log2, min_component_edges, global_bbox, scratch, budget, &crate::NoClock)
-}
-
-pub(crate) fn merge_profiled(
+pub(crate) fn merge(
     cells: &[&Cell<'_>],
     band_log2: u32,
     min_component_edges: usize,
@@ -1690,7 +1675,8 @@ mod tests {
         let mut out: Option<Merged> = None;
         for budget in [1usize, 24, 200, 1 << 20] {
             let scratch = MemoryScratch::new();
-            let nav = merge(cells, band_log2, min_component_edges, bbox, &scratch, budget).expect("the merge succeeds");
+            let nav = merge(cells, band_log2, min_component_edges, bbox, &scratch, budget, &crate::NoClock)
+                .expect("the merge succeeds");
             let got = Merged { section: serialized(&nav, &[], 0, cells, &scratch), stats: nav.stats.clone() };
             nav.release(&scratch);
             assert_eq!(scratch.resident_bytes(), 0, "budget {budget}: the merge left a scratch file behind");
@@ -1859,7 +1845,6 @@ mod tests {
             },
             profile_table: Vec::new(),
             style_ids: Vec::new(),
-            bytes: src.len(),
         }
     }
 
@@ -2061,7 +2046,6 @@ mod tests {
             nav,
             profile_table: Vec::new(),
             style_ids: Vec::new(),
-            bytes: src.len(),
         }
     }
 

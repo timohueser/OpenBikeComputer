@@ -321,7 +321,8 @@ pub struct Summary {
     pub warnings: Vec<String>,
 }
 
-/// Assemble `cells` into one map file.
+/// Assemble `cells` into one map file, with no terrain and no articles. The merge spills to a
+/// [`MemoryScratch`]; a host that is rationed calls [`assemble_full`] with its own.
 pub fn assemble(
     cells: Vec<CellInput<'_>>,
     schema: &Schema,
@@ -330,44 +331,8 @@ pub fn assemble(
     store: &mut dyn MapStore,
     clock: &dyn Clock,
 ) -> Result<Summary> {
-    assemble_with_known_empty(cells, Vec::new(), schema, styles, opts, store, clock)
-}
-
-/// The scratch a caller that has not supplied one gets: [`MemoryScratch`].
-///
-/// A spill held in RAM is the residency the spill exists to remove, so a host that is rationed
-/// should hand in its own; the CLI hands in temp files.
-// The same eight things `assemble_full` takes, minus the seam this supplies.
-#[allow(clippy::too_many_arguments)]
-fn assemble_with_default_scratch(
-    cells: Vec<CellInput<'_>>,
-    known_empty: Vec<KnownEmptyInput>,
-    terrain: Option<TerrainJob<'_>>,
-    schema: &Schema,
-    styles: &MapStyles,
-    opts: &Options,
-    store: &mut dyn MapStore,
-    clock: &dyn Clock,
-) -> Result<Summary> {
     let scratch = MemoryScratch::new();
-    assemble_full(cells, known_empty, terrain, Articles::default(), schema, styles, opts, store, clock, &scratch)
-}
-
-/// Assemble artifacts plus explicit zero-byte coverage from a pinned catalog.
-///
-/// Kept beside [`assemble`] so native callers that only have artifacts retain
-/// the small API, while hosted builders can preserve selected empty ground
-/// without manufacturing an empty OBCM object for every such cell.
-pub fn assemble_with_known_empty(
-    cells: Vec<CellInput<'_>>,
-    known_empty: Vec<KnownEmptyInput>,
-    schema: &Schema,
-    styles: &MapStyles,
-    opts: &Options,
-    store: &mut dyn MapStore,
-    clock: &dyn Clock,
-) -> Result<Summary> {
-    assemble_with_default_scratch(cells, known_empty, None, schema, styles, opts, store, clock)
+    assemble_full(cells, Vec::new(), None, Articles::default(), schema, styles, opts, store, clock, &scratch)
 }
 
 /// Assemble the map, with the raster spliced in if there is one.
@@ -462,7 +427,7 @@ pub fn assemble_full(
     let peak_section = peaks::merge(&core_cells, &articles.peaks, &merged_pois)?;
     let poi_section = poi::layout(&merged_pois, assembly.ubox())?;
     let t_poi = clock.now_us();
-    let merged_nav = nav::merge_profiled(
+    let merged_nav = nav::merge(
         &core_cells,
         core_band.cell_log2,
         schema.routing.min_component_edges,
