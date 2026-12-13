@@ -90,6 +90,9 @@ Before you add a step or a product:
 - `obc-dem --bbox` is latitude first, the opposite of `obc-pack --bbox` and of the region
   boxes in `data/`. For an Alpine box both orders look plausible, so nothing catches a mix-up.
 - The fixtures of the `obc-bake` ingest tests are in `builder/tests/corpus/`.
+- `device/landmarks` reads no OSM: the map step writes the landmark links of its leaf from its
+  ingest (`obc-places/src/links.rs`). A change of what a link holds changes that file, so raise
+  the `revision` of `device/map`.
 - The coast and summit shapes of `obc-dem` (`Terrain::shaped`) are applied only by the planner's
   terrain step (`obc-dem/src/step.rs`). The router opens the terrain without them, so a shape rule
   moves no route slope.

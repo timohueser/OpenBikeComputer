@@ -98,7 +98,7 @@ impl Profile {
                 walking: false,
                 weighting: Weighting::Weighted {
                     surface: [1.4, 1.0, 1.15, 1.6, 2.5, 5.0],
-                    road: [1.0, 1.15, 3.0, 1.2, 2.0, 8.0, 2.0],
+                    road: [1.0, 1.5, 3.0, 1.2, 2.0, 8.0, 2.0],
                     climb: 10.0,
                 },
                 mtb_pace: false,

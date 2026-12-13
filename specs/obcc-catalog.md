@@ -658,8 +658,9 @@ regions of the map.
 
 The [artifact key](obc-data-layers.md#keys) includes the version of the `device/landmarks` layer,
 the options and each selected area's compiled content. Landmark artifacts also depend on the
-leaf's OSM for links and hours. Each area's content step reads its extract, its `.poly` and the
-files selected from the prepared `wiki` source.
+landmark links of the leaf's map (`obc-data-products.md`), for the links and hours of its OSM. Each
+area's content step reads its extract, its `.poly` and the files selected from the prepared `wiki`
+source.
 
 ### 14.5 Detached article index
 

@@ -59,10 +59,9 @@ pub struct Poi {
 }
 
 /// Explicit source links for offline landmark preparation, including entities with no service category.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LandmarkLink {
     pub metadata: obc_formats::obcm::PoiMetadata,
-    pub position: Option<(i32, i32)>,
     pub wikidata: Option<String>,
     pub wikipedia: Option<String>,
     pub hours: Option<Schedule>,
@@ -72,7 +71,6 @@ impl From<&Poi> for LandmarkLink {
     fn from(poi: &Poi) -> Self {
         Self {
             metadata: poi.metadata,
-            position: Some((poi.lon_udeg, poi.lat_udeg)),
             wikidata: poi.wikidata.clone(),
             wikipedia: poi.wikipedia.clone(),
             hours: poi.hours.clone(),

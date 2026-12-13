@@ -332,7 +332,9 @@ fn each_step_belongs_to_the_layer_of_its_producer() {
     // landmark and peak content is compiled again from the `wiki` shards, which the target
     // holds; the TrailView ruleset step reads only the repository; the routing grid holds the
     // catalog cells of the route facts in another form, and the snow grid the snow archive of
-    // the route facts.
+    // the route facts; the landmark links come out of the ingest of the map of the leaf, and a
+    // new OSM bakes that map and its landmarks together, so only new landmark content alone
+    // bakes the map again.
     let mut unheld = Vec::new();
     for step in &steps {
         for input in &step.inputs {
@@ -357,6 +359,7 @@ fn each_step_belongs_to_the_layer_of_its_producer() {
         ("planner/trailview-region", "planner/trailview-rules"),
         ("planner/route-facts", "planner/routing"),
         ("planner/route-facts", "planner/snow"),
+        ("device/landmarks/0037-0032", "device/map/0037-0032"),
     ];
     assert_eq!(unheld, exempt, "a step reads files of another layer that no client reads");
 }

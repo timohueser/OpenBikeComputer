@@ -1,4 +1,5 @@
-//! Place metadata and topology harvested independently of drawing and graph algorithms.
+//! The place metadata and the routable ways of OSM objects, independent of drawing and graph
+//! algorithms: the parts of the device ingest that the place rules own.
 
 use crate::hours;
 use crate::metadata::{self as poi, Poi};
@@ -243,153 +244,10 @@ pub fn relation_link(id: i64, tags: &HashMap<&str, &str>) -> poi::LandmarkLink {
             source: obc_formats::obcm::SourceId::osm(3, id as u64),
             approach: None,
         },
-        position: None,
         wikidata: tags.get("wikidata").map(|value| (*value).into()),
         wikipedia: tags.get("wikipedia").map(|value| (*value).into()),
         hours: tags.get("opening_hours").and_then(|value| hours::parse(value)),
     }
-}
-
-pub struct Places {
-    pub pois: Vec<Poi>,
-    pub links: Vec<poi::LandmarkLink>,
-    pub ways: Vec<RoutableWay>,
-}
-
-/// Read source metadata and approaches without constructing drawing features or a graph.
-/// Duplicate objects belong to the first supplied source, and merged outputs return in ID order.
-pub fn harvest(
-    paths: &[String],
-    config: &obc_map_core::config::Config,
-    progress: &obc_map_core::progress::Progress,
-) -> Result<Places, String> {
-    use obc_pbf::area::assemble_multipolygon;
-    use obc_pbf::scan::{scan_blobs, Scan};
-    use osmpbf::{Element, RelMemberType};
-    use std::collections::HashSet;
-
-    if paths.is_empty() {
-        return Err("no .osm.pbf input given".into());
-    }
-    struct Relation {
-        poi: Option<Poi>,
-        ways: Vec<i64>,
-    }
-    let merging = paths.len() > 1;
-    let mut nodes = NodeCoords::default();
-    let mut node_pois = Keyed::new(merging);
-    let mut relations = Keyed::new(merging);
-    let mut links = Keyed::new(merging);
-    let (mut seen_relations, mut seen_links) = (HashSet::new(), HashSet::new());
-    for (index, path) in paths.iter().enumerate() {
-        let mut source_nodes = NodeCoords::default();
-        let mut source_pois = Keyed::new(merging);
-        scan_blobs(path, None, progress, |el| {
-            match el {
-                Element::Node(n) => {
-                    source_nodes.push(n.id(), n.decimicro_lon(), n.decimicro_lat(), n.tags());
-                    push_node_poi(n.id(), n.tags(), n.decimicro_lon(), n.decimicro_lat(), &mut source_pois);
-                }
-                Element::DenseNode(n) => {
-                    source_nodes.push(n.id(), n.decimicro_lon(), n.decimicro_lat(), n.tags());
-                    push_node_poi(n.id(), n.tags(), n.decimicro_lon(), n.decimicro_lat(), &mut source_pois);
-                }
-                Element::Relation(r) => {
-                    let tags: HashMap<_, _> = r.tags().collect();
-                    if (tags.contains_key("wikidata") || tags.contains_key("wikipedia"))
-                        && (!merging || index == 0 || seen_links.insert(r.id()))
-                    {
-                        links.push(r.id(), relation_link(r.id(), &tags));
-                    }
-                    if matches!(tags.get("type").copied(), Some("multipolygon" | "boundary")) {
-                        let poi = relation_poi(r.id(), &tags);
-                        let styled = !tags.contains_key("admin_level") && config.get_style(&tags).is_some();
-                        let ways: Vec<_> =
-                            r.members().filter(|m| m.member_type == RelMemberType::Way).map(|m| m.member_id).collect();
-                        if (styled || poi.is_some())
-                            && !ways.is_empty()
-                            && (!merging || index == 0 || seen_relations.insert(r.id()))
-                        {
-                            relations.push(r.id(), Relation { poi, ways });
-                        }
-                    }
-                }
-                _ => {}
-            }
-            Scan::Continue
-        })
-        .map_err(|e| format!("pass 1: {e}"))?;
-        if merging && index == 0 {
-            seen_relations.extend(relations.keys().iter().copied());
-            seen_links.extend(links.keys().iter().copied());
-        }
-        if merging {
-            source_pois.retain_keys(|id| !nodes.contains(id));
-        }
-        node_pois.append(source_pois);
-        source_nodes.freeze();
-        nodes.merge(source_nodes);
-    }
-    if merging {
-        node_pois.sort();
-        relations.sort();
-        links.sort();
-    }
-    let relations = relations.into_items();
-    let needed: HashSet<_> = relations.iter().flat_map(|r| r.ways.iter().copied()).collect();
-    let mut member_geom = HashMap::new();
-    let mut way_pois = Keyed::new(merging);
-    let mut routable = Keyed::new(merging);
-    let mut claimed = HashSet::new();
-    for path in paths {
-        let mut source_claimed = Vec::new();
-        scan_blobs(path, None, progress, |el| {
-            if let Element::Way(w) = el {
-                if !merging || !claimed.contains(&w.id()) {
-                    source_claimed.push(w.id());
-                    let refs: Vec<_> = w.refs().collect();
-                    if let Some(coords) = resolve_coords(&refs, &nodes) {
-                        push_routable_way(w.id(), &w, &refs, &coords, &nodes, &mut routable);
-                        push_way_poi(&w, &refs, &coords, &mut way_pois);
-                        if needed.contains(&w.id()) {
-                            member_geom.insert(w.id(), coords);
-                        }
-                    }
-                }
-            }
-            Scan::Continue
-        })
-        .map_err(|e| format!("pass 2: {e}"))?;
-        claimed.extend(source_claimed);
-    }
-    if merging {
-        way_pois.sort();
-        routable.sort();
-    }
-    let ways = routable.into_items();
-    let mut candidates = node_pois.into_items();
-    candidates.extend(way_pois.into_items());
-    for relation in relations {
-        let Some(mut poi) = relation.poi else { continue };
-        let Some(members) = relation.ways.iter().map(|id| member_geom.get(id).cloned()).collect::<Option<Vec<_>>>()
-        else {
-            continue;
-        };
-        let polygons = assemble_multipolygon(&members);
-        if let Some((lon, lat)) = crate::area_center(polygons.iter().map(|p| p.exterior.as_slice())) {
-            poi.lon_udeg = crate::to_udeg(lon);
-            poi.lat_udeg = crate::to_udeg(lat);
-            candidates.push(poi);
-        }
-    }
-    let (mut pois, dropped) = poi::dedupe(candidates);
-    poi::resolve_approaches(&mut pois, &ways, &config.routing.profiles);
-    let mut landmark_links: Vec<_> =
-        pois.iter().filter(|p| p.wikidata.is_some() || p.wikipedia.is_some()).map(poi::LandmarkLink::from).collect();
-    landmark_links.extend(links.into_items());
-    pois.retain(|p| p.subtype != 0);
-    progress.log(poi::format_counts(&pois, dropped));
-    Ok(Places { pois, links: landmark_links, ways })
 }
 
 #[cfg(test)]
