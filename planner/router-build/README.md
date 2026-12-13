@@ -142,7 +142,7 @@ unknown.
 | Access and direction | Separate cycling, walking and pushing; pushing follows foot access unless `bicycle:pushing` restricts it |
 | Node identity | Shared OSM node IDs create junctions; geometry crossings do not |
 | Via-node turn restrictions | Mode-specific forbidden transitions |
-| Via-way restrictions | Exclude affected member roads for the restricted mode |
+| Any other turn restriction: via ways, several `from` or `to` ways, `no_entry`, `no_exit`, a missing member, an unknown value | Closes each member way to the restricted mode and to pushing, in both directions; the warnings count each shape and the closed ways |
 | `yes`, `designated`, `official`, `permissive`, `mtb`, `optional_sidepath` | Keep the mode |
 | `no`; `dismount` for riding | Exclude the mode |
 | Any other access value, on a way or a node | Keep the mode at three times the road cost, or 300 more at a node; the route reports a possible closure (`planner_router_build::source::classify`) |
