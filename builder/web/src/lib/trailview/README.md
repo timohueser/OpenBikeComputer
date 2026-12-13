@@ -26,7 +26,7 @@ the palette of the `world` region.
 | --- | --- |
 | `engine.ts` | The frame loop, the view, `prepare()`, `waitForIdle()`, `nearReady()`, `eyeReady()`, `capture()`, `destroy()`, the recovery from a lost device |
 | `still.ts` | `still()`: one view to an image and, for a line, the place of each point in the image and whether it is visible, with an engine of its own that ends after it; `canRenderStills()`: false with no GPU or a software renderer |
-| `still-view.ts` | The view of a cover from the route and the terrain tiles (`coverView()`, `chooseView()`): not toward the sun, as low as shows 85 % of the route |
+| `still-view.ts` | The view of a cover from the route and the terrain tiles (`coverView()`, `chooseView()`): a low view for local routes, a wider overview for long trips |
 | `budget.ts` | The tiers and the budget of each: the pools, the loads in flight, the frame rate, the byte caps of the caches, the plan workers and the stamp workers |
 | `pacer.ts` | The display frames that draw at a rate. Headless Chromium runs at 60 Hz, so flights and shots draw each display frame |
 | `frame/` | The local metric frame, the walk and fly camera, the input |
@@ -191,7 +191,9 @@ The script `route-pictures.mjs` beside it renders the cover of each route of the
 
 For a line that the caller gives, the still also gives the place of each point in the image, its distance from the eye, and whether it is visible. The engine puts each point on its drawn terrain. A point is hidden only when the drawn terrain rises above the line of sight from the eye to the point: the engine reads the terrain height on that line, in steps that grow with the distance from the eye. Trees, houses, bridges and water do not hide a point. So a page draws the line on the image with no depth image and no camera values.
 
-`coverView()` in [`still-view.ts`](still-view.ts) chooses the view of a cover before the render, from at most four terrain tiles of the release. For each heading that does not look toward the sun, it finds the lowest tilt that shows 85 % of the points of its lines. Of these views, it takes the one that draws the route longest on the screen.
+`coverView()` in [`still-view.ts`](still-view.ts) chooses the view of a cover before the render, from at most four terrain tiles of the release. For each heading away from the sun, it fits the route and finds the lowest tilt that keeps the ends and at least 90 % of the samples in sight over the terrain. A short loop gets room above the line for the landscape and a preference for a low angle. As the route spans more ground these preferences fade, until at 30 km across the longest line on screen wins.
+
+For a signed or planned route, `still()` with `sideLight` keeps the camera but can use afternoon light when the morning sun behind it hides the relief. Recorded rides keep the time at the middle of the ride.
 
 - The caller starts no still while another engine draws: each engine holds hundreds of megabytes of GPU memory.
 - A still fails when a tile fails to load, so no still has holes.

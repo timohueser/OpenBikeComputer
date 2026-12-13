@@ -1,7 +1,7 @@
 import type { PlannerConfig } from '../planner/config';
 import { worldPixel } from '../planner/layers/mercator';
-import { instantAt, solarPosition, solarTerms } from '../planner/solar';
-import { MAX_ALTITUDE, VFOV } from './frame/camera';
+import { clock, instantAt, solarPosition, solarTerms } from '../planner/solar';
+import { MAX_ALTITUDE, NEAR, VFOV } from './frame/camera';
 import { CURVATURE, frameAt } from './frame/frame';
 import { terrainPixels } from './stream/exact-pixels';
 import { heightOf } from './stream/heights';
@@ -12,21 +12,19 @@ const RAD = Math.PI / 180;
 /** The headings that the search tests, and how near the sun's bearing no view looks: into the sun, lakes turn white and the haze grows. */
 const HEADING_STEP = 30, SUN_DEG = 60;
 /** The tilts that the search tests, from the flattest to the steepest; it halves their range down to TILT_STEP. */
-const FLAT = -20, STEEP = -89, TILT_STEP = 2;
+const STEEP = -89, TILT_STEP = 2;
 /** The share of the points of the lines that a view must show. */
-const SHOWN = 0.85;
-/** Each point of a line stays inside this share of the half width and the half height. */
-const FILL = 0.9;
+const SHOWN = 0.9;
+/** The outer limits of the line, in half widths and half heights from the centre. */
+const FILL = 0.85;
 /** The points of the lines that the search tests, shared by their lengths: 200 resolve the shown share to 0.5 %. A line gets at least LEAST_POINTS, so many lines get more. */
 const POINTS = 200, LEAST_POINTS = 3;
-/** A point stands this far above the ground. The ground hides it when it comes this near the line of sight: the clearance stands for trees. */
-const POINT_M = 1, TREES_M = 20;
+/** Only terrain hides the line in a still. Lift the sample just above its own ground. */
+const POINT_M = 1;
 /** The line of sight leaves out this many cells at the point: they hold the point's own ground. */
 const OWN_CELLS = 2;
 /** A route less than this many metres across has no view: the frame would hold it with the eye on it. */
 const LEAST_M = 10;
-/** The farthest that the search moves the eye from its aim, in metres. */
-const FARTHEST_M = 2_000_000;
 /** The grid reaches this share of the route's box beyond it on each side: the eye of a low tilt stands outside the route. */
 const PAD = 0.8;
 /** Terrain tiles of the tile service: their pixels, the deepest zoom, and the most tiles that the search loads. */
@@ -38,6 +36,19 @@ export interface HeightGrid { size: number; x0: number; y0: number; width: numbe
 /** A fly view without its time and weather. */
 export type Camera = Pick<View, 'lat' | 'lon' | 'heading' | 'pitch' | 'mode' | 'height'>;
 
+const separation = (a: number, b: number) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
+
+/** Sun behind the camera hides the shadows that give a ridge its shape. Keep the
+ * framing and try the afternoon only when it lights the slope from the side. */
+export function routeLight(view: View): View {
+    if (view.time !== '10:00' && view.time !== '10:00:00') return view;
+    const sun = (minutes: number) => solarPosition([view.lon, view.lat], solarTerms(instantAt(view.date, minutes, TIME_ZONE)));
+    if (separation(view.heading, sun(10 * 60).bearing / RAD) < 150) return view;
+    const afternoon = 15 * 60 + 30, { bearing, altitude } = sun(afternoon);
+    // Low winter light can put the whole valley in shadow.
+    return altitude > 15 * RAD && Math.abs(separation(view.heading, bearing / RAD) - 90) <= 30 ? { ...view, time: clock(afternoon) } : view;
+}
+
 type Vec = [number, number, number];
 interface Axes { forward: Vec; right: Vec; up: Vec }
 interface Candidate { eye: Vec; distance: number; heading: number; pitch: number; axes: Axes }
@@ -45,8 +56,8 @@ interface Candidate { eye: Vec; distance: number; heading: number; pitch: number
 /**
  * The cover view of lines of [lon, lat] points for an image of `width` × `height` pixels, with the sun
  * at bearing `sun` in degrees: for each heading every HEADING_STEP that does not look within SUN_DEG of
- * the sun, the lowest tilt that shows SHOWN of the points of the lines, with the lines centred and as
- * near as the frame permits. Of these views it takes the one that draws the lines longest on the screen.
+ * the sun, find the lowest tilt that shows SHOWN of the sampled points. Favour a long line on screen
+ * and, on a local route, a low view with room for the landscape above the line.
  * The search works in metres about the centre of the lines, with the curvature of the Earth taken off, as
  * the engine draws it. A line of fewer than two points is left out. Undefined when the lines are less than
  * LEAST_M across, when no view fits, or when the eye must be higher than MAX_ALTITUDE.
@@ -69,23 +80,31 @@ export function chooseView(lines: readonly (readonly [number, number][])[], grid
     // `first` starts a line: the drawn length leaves out the step to it.
     const points = drawn.flatMap((line, k) => resample(line, counts[k]).map(([lon, lat], i) => {
         const [east, north] = frame.local(lon, lat), [x, y] = cellOf(lon, lat);
-        return { at: [east, north, groundAt(x, y) + POINT_M - drop(east, north)] as Vec, x, y, first: !i };
+        return { at: [east, north, groundAt(x, y) + POINT_M - drop(east, north)] as Vec, x, y, first: !i, end: i === counts[k] - 1 };
     }));
     if (points.some(({ at }) => Number.isNaN(at[2]))) return undefined;
     const across = (axis: 0 | 1) => Math.max(...points.map(({ at }) => at[axis])) - Math.min(...points.map(({ at }) => at[axis]));
-    if (Math.max(across(0), across(1)) < LEAST_M) return undefined;
-    const allowed = Math.floor((1 - SHOWN) * points.length);
+    const span = Math.max(across(0), across(1));
+    if (span < LEAST_M) return undefined;
 
-    /** Whether no more than `allowed` points are hidden from `eye`: a point is hidden where the ground comes within TREES_M of its line of sight. */
+    // A small loop leaves an extra fifth of the picture above it. At 30 km across the
+    // terrain has little relief at card size, so give the whole frame to the route.
+    const local = Math.max(0, 1 - span / 30_000);
+    const headroom = 0.4 * local;
+    const flatPitch = -Math.round(26 - 10 * local);
+    const allowed = points.length - Math.ceil(SHOWN * points.length);
+
+    /** Whether the terrain hides at most `allowed` samples from `eye`. */
     const shows = (eye: Vec) => {
         const [ex, ey] = cellOf(...frame.lonLat(eye[0], eye[1]));
         let hidden = 0;
-        for (const { at, x, y } of points) {
+        for (const { at, x, y, first, end } of points) {
             const dx = x - ex, dy = y - ey, steps = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)));
             for (let s = 1; s < steps - OWN_CELLS; s++) {
                 const t = s / steps, east = eye[0] + t * (at[0] - eye[0]), north = eye[1] + t * (at[1] - eye[1]);
-                if (groundAt(ex + t * dx, ey + t * dy) - drop(east, north) > eye[2] + t * (at[2] - eye[2]) - TREES_M) {
-                    if (++hidden > allowed) return false;
+                if (groundAt(ex + t * dx, ey + t * dy) - drop(east, north) > eye[2] + t * (at[2] - eye[2])) {
+                    // A hidden endpoint loses the start marker or the destination.
+                    if (first || end || ++hidden > allowed) return false;
                     break;
                 }
             }
@@ -97,16 +116,18 @@ export function chooseView(lines: readonly (readonly [number, number][])[], grid
         const v: Vec = [at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]], z = dot(v, forward);
         return z > 0 ? [dot(v, right) / z / tanH, dot(v, up) / z / tanV] : [Infinity, Infinity];
     });
-    /** The nearest eye on the line of sight through `aim` that holds every point inside FILL of the frame. */
-    const fit = (aim: Vec, axes: Axes) => {
-        const eyeAt = (d: number): Vec => [aim[0] - axes.forward[0] * d, aim[1] - axes.forward[1] * d, aim[2] - axes.forward[2] * d];
-        let near = 0, far = FARTHEST_M;
-        for (let i = 0; i < 24; i++) {
-            const mid = (near + far) / 2;
-            if (project(eyeAt(mid), axes).every(([x, y]) => Math.abs(x) < FILL && Math.abs(y) < FILL)) far = mid;
-            else near = mid;
+    /** The nearest eye on the line of sight through `aim` that holds every point inside the margins. */
+    const fit = (aim: Vec, { forward, right, up }: Axes) => {
+        // Moving the eye back adds the same depth to every point without changing its lateral offsets.
+        let distance = 0;
+        for (const { at } of points) {
+            const v: Vec = [at[0] - aim[0], at[1] - aim[1], at[2] - aim[2]];
+            const x = dot(v, right) / tanH, y = dot(v, up) / tanV;
+            const depth = Math.max(NEAR, Math.abs(x) / FILL, -y / FILL, y / (FILL - headroom));
+            distance = Math.max(distance, depth - dot(v, forward));
         }
-        return { eye: eyeAt(far), distance: far };
+        const eye = aim.map((a, i) => a - forward[i] * distance) as Vec;
+        return { eye, distance };
     };
     const base = points.reduce((sum, { at }) => sum + at[2], 0) / points.length;
     /** The view at a heading and a tilt: the aim moves until the route's extent on the screen is centred. */
@@ -115,7 +136,7 @@ export function chooseView(lines: readonly (readonly [number, number][])[], grid
         let aim: Vec = [0, 0, base], fitted = fit(aim, axes);
         for (let pass = 0; pass < 3; pass++) {
             const screen = project(fitted.eye, axes), xs = screen.map(p => p[0]), ys = screen.map(p => p[1]);
-            const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+            const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys) + headroom) / 2;
             aim = aim.map((a, j) => a + fitted.distance * (cx * tanH * axes.right[j] + cy * tanV * axes.up[j])) as Vec;
             fitted = fit(aim, axes);
         }
@@ -131,23 +152,24 @@ export function chooseView(lines: readonly (readonly [number, number][])[], grid
     /** Heights in the search lie on the plane about the centre: the eye's altitude adds the drop back. */
     const altitude = ({ eye }: Candidate) => eye[2] + drop(eye[0], eye[1]);
 
-    let best: { candidate: Candidate; length: number } | undefined;
+    let best: { candidate: Candidate; score: number } | undefined;
     for (let heading = 0; heading < 360; heading += HEADING_STEP) {
-        if (Math.abs(((heading - sun) % 360 + 540) % 360 - 180) < SUN_DEG) continue;
+        if (separation(heading, sun) < SUN_DEG) continue;
         // The shown share grows as the tilt steepens.
-        let lowest: Candidate | undefined = view(heading, FLAT);
+        let lowest: Candidate | undefined = view(heading, flatPitch);
         if (!shows(lowest.eye)) {
             lowest = view(heading, STEEP);
             if (!shows(lowest.eye)) continue;
-            for (let flat = FLAT, steep = STEEP; flat - steep > TILT_STEP;) {
+            for (let flat = flatPitch, steep = STEEP; flat - steep > TILT_STEP;) {
                 const tilt = Math.round((flat + steep) / 2), candidate = view(heading, tilt);
                 if (shows(candidate.eye)) [steep, lowest] = [tilt, candidate];
                 else flat = tilt;
             }
         }
         if (altitude(lowest) > MAX_ALTITUDE) continue;
-        const drawn = length(lowest);
-        if (!best || drawn > best.length) best = { candidate: lowest, length: drawn };
+        // On a small loop a view 16° steeper must draw twice as much line to win.
+        const score = length(lowest) * 2 ** ((lowest.pitch - flatPitch) * local / 16);
+        if (!best || score > best.score) best = { candidate: lowest, score };
     }
     if (!best) return undefined;
     const { eye, heading, pitch } = best.candidate, [lon, lat] = frame.lonLat(eye[0], eye[1]);

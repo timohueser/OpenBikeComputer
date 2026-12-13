@@ -67,6 +67,13 @@ function, uploads the covers and the set that names them, and makes a set the li
 [specs/route-pictures.md](../../../../../specs/route-pictures.md) has the keys, the files and the
 key of a cover. Run the commands from `builder/web/tests/browser`.
 
+For each camera change, compare the same routes in the same light at row, card and detail sizes.
+Include short loops by a lake, in forest and over a summit (Lungerersee, Brennwald, Pazolastock),
+a flat river path, a valley and a high pass (Emmenuferweg, Talboden Bike, Gottardo Bike), and
+multi-day trips. For the latter, pass joined stages to `coverView` as one line, as the library
+does, for example the three stages of Herzschlaufe Napf or Gletsch–Meiringen–Sarnen–Zug.
+Check the full frame and both ends of each line as well as how the terrain reads at thumbnail size.
+
 ## Steps of the first run
 
 1. Build the still page for production: `npm run build:trailview --prefix ../..`. `npm run
