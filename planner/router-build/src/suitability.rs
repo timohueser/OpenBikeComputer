@@ -8,7 +8,8 @@ use planner_router::{
 
 pub struct Suitability {
     pub basis: CostBasis,
-    /// The physical and traffic part of `basis.factor`; a signed route cannot discount it.
+    /// The physical and traffic part of `basis.factor`; a signed route discounts only its surface
+    /// part, by `relief`.
     pub minimum_factor: f64,
     /// Both factors take this factor on a signed cycle route or a way made for cycling, where the
     /// rider cycles: the surface part then counts only its `surface_share` above 1.

@@ -566,6 +566,11 @@ mod tests {
         let [along, against] = factor(&track, 3, 2, "touring");
         assert!(near(along, 1.06) && near(against, 1.6 * 1.2));
         assert!(factor(&track, 3, 0, "touring").into_iter().all(|found| near(found, 1.6 * 1.2)));
+        // A designated track and a cycleway are made for cycling too; the track keeps its class.
+        let designated = [&track[..], &[("bicycle", "designated")]].concat();
+        assert!(factor(&designated, 3, 0, "touring").into_iter().all(|found| near(found, 1.06 * 1.2)));
+        let cycleway = [("highway", "cycleway"), ("surface", "gravel")];
+        assert!(factor(&cycleway, 0, 0, "touring").into_iter().all(|found| near(found, 1.06)));
         // Gravel is the surface of the gravel profile: only the class of a cycleway costs it.
         assert!(factor(&path, 4, 0, "gravel").into_iter().all(|found| near(found, 1.1)));
         assert!(factor(&track, 3, 0, "gravel").into_iter().all(|found| near(found, 1.0)));

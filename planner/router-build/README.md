@@ -202,9 +202,9 @@ The package keeps the surface class of the import, which the planner shows.
 | `surface` of `sett`, `cobblestone:flattened`, `metal`, `metal_grid` or `wood` | The surface weight of a compacted surface |
 | `surface` of `cobblestone` or `unhewn_cobblestone` | The surface weight of gravel |
 | `surface=unpaved` with a `tracktype` | The plausible surfaces of the track grade, as with no `surface` tag |
-| No `surface` tag | The surface of `cycleway:surface`. Without it, a way with the class of a cycleway and no `tracktype` is paved |
+| No `surface` tag | The surface of `cycleway:surface`. Without a known one, a way with the class of a cycleway and no `tracktype` is paved |
 | A `path` or `footway` with `bicycle=designated` and no `mtb:scale` or `sac_scale` | The class of a cycleway |
-| Another `path` or `footway` that the rider may ride, with a paved `surface` and no `mtb:scale` or `sac_scale` | The class preference of a track |
+| Another `path` or `footway` that the rider may ride, with a `surface` that the import classes as paved and no `mtb:scale` or `sac_scale` | The class preference of a track |
 | A main road with a cycle track in the travel direction | No class preference; with a cycle lane, 0.65 of the preference above 1 |
 | A way made for cycling (`highway=cycleway`, or a `path`, `footway` or `track` with `bicycle=designated`), or a signed cycle route in the travel direction, where the rider cycles | Touring pays a tenth of the cost of the surface, the smoothness and the track grade above 1; gravel and MTB pay all of it |
 
