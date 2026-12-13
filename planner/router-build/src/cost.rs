@@ -8,7 +8,7 @@ use crate::{
     suitability, Graph, CHUNK,
 };
 use planner_router::{
-    closures::Closure,
+    closures::{Closure, Kind},
     cost::CostBasis,
     model::{Profile, Road, Weighting, BIKE, FOOT, PUSH},
 };
@@ -25,9 +25,15 @@ const UNCERTAIN_ACCESS: f64 = 3.0;
 const UNCERTAIN_NODE: f64 = 300.0;
 
 /// The modes that the closures of a way or a node make doubtful. Seasonal and conditional closures
-/// depend on the ride, so they are not doubts.
+/// depend on the ride, so they are not doubts. The owner decided that a farm or forest road is open
+/// to a rider: its closure is a doubt for pushing and walking only.
 pub fn doubts(closures: &[(u8, Closure)]) -> u8 {
-    closures.iter().filter(|(_, closure)| closure.kind.avoided()).fold(0, |modes, (bits, _)| modes | bits)
+    let doubted = |(modes, closure): &(u8, Closure)| match closure.kind {
+        Kind::Farm => modes & !BIKE,
+        kind if kind.avoided() => *modes,
+        _ => 0,
+    };
+    closures.iter().map(doubted).fold(0, |modes, doubted| modes | doubted)
 }
 
 /// The cost basis of each way, direction and profile, before the shape of a road adds its curve.
@@ -141,13 +147,22 @@ fn basis(road: &Road, way: &Way, profile: &Profile) -> Option<CostBasis> {
         Weighting::RoadBike(_) => road_bike::way(road, &way.tags, facts.country(), mode == PUSH),
         Weighting::Weighted { .. } => suitability::way(road, &way.tags, facts.country(), profile),
     }?;
-    let mut cost = suitability.basis;
-    // A signed route takes away only the preference above the physical and traffic floor: a share of
-    // it for each level, and all of it at most.
-    if mode == BIKE && !cost.ferry && profile.route_bonus != 0.0 && facts.ranks != [0, 0] {
-        let preference = (cost.factor - suitability.minimum_factor).max(0.0);
-        let kept = 1.0 - f64::from(facts.ranks[usize::from(road.reversed)]) * profile.route_bonus;
-        cost.factor = suitability.minimum_factor + preference * kept.max(0.0);
+    let (mut cost, mut minimum_factor) = (suitability.basis, suitability.minimum_factor);
+    let rank = facts.ranks[usize::from(road.reversed)];
+    if mode == BIKE && !cost.ferry {
+        // A signed route in the direction of the road, or a way made for cycling, vouches for the
+        // surface.
+        if rank != 0 || suitability::made_for_cycling(&way.tags) {
+            cost.factor *= suitability.relief;
+            minimum_factor *= suitability.relief;
+        }
+        // A signed route takes away only the preference above the physical and traffic floor: a
+        // share of it for each level, and all of it at most.
+        if rank != 0 {
+            let preference = (cost.factor - minimum_factor).max(0.0);
+            let kept = 1.0 - f64::from(rank) * profile.route_bonus;
+            cost.factor = minimum_factor + preference * kept.max(0.0);
+        }
     }
     if facts.doubts[usize::from(road.reversed)] & mode != 0 {
         cost.factor *= UNCERTAIN_ACCESS;
@@ -506,19 +521,59 @@ mod tests {
         set(&mut graph, template.clone());
         local.2[0].1 = "";
         graph.osm.relations = relations(&[&local, &parent]);
-        // The traffic floor stays: a signed main road costs more than a signed quiet road, and touring
-        // leaves it for a quiet road with no route that is less than a quarter longer.
+        // The traffic floor stays: a signed main road costs more than a signed quiet road. A quiet
+        // road with no route pays its class, so touring leaves the signed main road for it only
+        // where it is shorter.
         let quiet = cost(&graph, "touring");
         set(&mut graph, Road { class: 2, ..template.clone() });
         graph.osm.ways = way(&[0, 1], &[("highway", "primary"), ("maxspeed", "90")]);
         let main = cost(&graph, "touring");
         assert!(main > quiet && cost(&graph, "road") > quiet);
-        assert!(main > ordinary * 6 / 5 && main < ordinary * 4 / 3);
+        assert!(main > quiet * 4 / 3 && main < ordinary && main > ordinary * 9 / 10);
         graph.osm.ways = way(&[0, 1], &[("highway", "residential")]);
         set(&mut graph, Road { access: FOOT | PUSH, ..template });
         let pushing = cost(&graph, "touring");
         graph.osm.relations = Table::default();
         assert_eq!(cost(&graph, "touring"), pushing);
+    }
+
+    #[test]
+    fn touring_pays_a_tenth_of_the_surface_on_a_signed_route_or_a_way_made_for_cycling() {
+        let factor = |tags: &[(&str, &str)], class, rank, name: &str| {
+            let ways = way(&[0, 1], tags);
+            let surface = crate::source::surface_byte(Surface::Gravel);
+            let access = [BIKE | FOOT | PUSH; 2];
+            let facts = WayFacts {
+                routable: 1,
+                class,
+                surface,
+                access,
+                difficulty: 255,
+                ranks: [rank, 0],
+                ..ways.row(0).facts
+            };
+            let profile = Profile::presets().into_iter().find(|p| p.name == name).unwrap();
+            let way = Way { facts, ..ways.row(0) };
+            [false, true].map(|reversed| way_basis(&way, reversed, &profile).unwrap().factor)
+        };
+        let near = |found: f64, expected: f64| (found - expected).abs() < 1e-9;
+        let path = [("highway", "path"), ("bicycle", "designated"), ("surface", "gravel")];
+        let track = [("highway", "track"), ("surface", "gravel")];
+        // A designated path has the class of a cycleway, so only the surface is left: 1 + 0.6 × 0.1.
+        assert!(factor(&path, 4, 0, "touring").into_iter().all(|found| near(found, 1.06)));
+        assert!(factor(&path, 4, 2, "touring").into_iter().all(|found| near(found, 1.06)));
+        // A signed route vouches for a track in its direction only; 1.92 is gravel times the class.
+        let [along, against] = factor(&track, 3, 2, "touring");
+        assert!(near(along, 1.06) && near(against, 1.6 * 1.2));
+        assert!(factor(&track, 3, 0, "touring").into_iter().all(|found| near(found, 1.6 * 1.2)));
+        // Gravel is the surface of the gravel profile: only the class of a cycleway costs it.
+        assert!(factor(&path, 4, 0, "gravel").into_iter().all(|found| near(found, 1.1)));
+        assert!(factor(&track, 3, 0, "gravel").into_iter().all(|found| near(found, 1.0)));
+        assert!(near(factor(&track, 3, 2, "gravel")[0], 1.0));
+        // A rough surface on a signed route still costs the gravel profile in full.
+        let rough = [("highway", "track"), ("surface", "gravel"), ("smoothness", "very_bad")];
+        assert!(near(factor(&rough, 3, 2, "gravel")[0], 1.8));
+        assert!(near(factor(&rough, 3, 2, "touring")[0], 1.0 + (1.6 * 2.5 - 1.0) * 0.1));
     }
 
     #[test]
@@ -584,6 +639,12 @@ mod tests {
         let closure = |kind| (BIKE, Closure { kind, condition: String::new() });
         assert_eq!(doubts(&[closure(Kind::Seasonal), closure(Kind::Conditional)]), 0);
         assert_eq!(doubts(&[closure(Kind::Discouraged)]), BIKE);
+        // A farm or forest road is open to a rider; pushing and walking keep the doubt.
+        let tagged = |key, value| doubts(&crate::source::closures([(key, value)].into_iter(), &["forward"]));
+        assert_eq!(tagged("access", "agricultural"), FOOT | PUSH);
+        assert_eq!(tagged("access", "forestry;destination"), FOOT | PUSH);
+        assert_eq!(tagged("vehicle", "agricultural;forestry"), 0);
+        assert_eq!(tagged("access", "private"), BIKE | FOOT | PUSH);
         let graph = linked(&graph);
         let mut doubted_graph = graph.clone();
         let facts = doubted_graph.osm.ways.iter().zip([BIKE, FOOT | PUSH]);
