@@ -5,7 +5,7 @@
 //!   [`TripCatalog`] traits — the shared typed executor the frame-stepped hosts run
 //!   `App::run_pass` behind, so the delete, rescan, nav and track sequencing lives once here.
 //! - [`ActiveRouteSession`] — the resident parsed active route.
-//! - [`replay_step`] — advance a GPX replay and tick the app on the playback clock.
+//! - [`replay_advance`] — advance a GPX replay and tick the app on the playback clock.
 //! - [`NavPlan`] — the resumable route planner held across frames, one bounded step per frame.
 //! - [`flat_map`] and [`flat_store`] — map objects and revision-pinned readers on shared memory,
 //!   temporary-file, or explicitly opened persistent card media.

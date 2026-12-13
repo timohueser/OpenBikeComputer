@@ -184,9 +184,7 @@ impl RouteRepository for FlatRouteStore {
     }
 
     fn store_scope(&self) -> Option<obc_app::device_core::StoreRevision> {
-        let owner = self.owner.0.lock().ok()?;
-        let store = owner.ready().ok()?;
-        Some(scope(store))
+        self.owner.scope()
     }
 
     fn refresh_metadata(

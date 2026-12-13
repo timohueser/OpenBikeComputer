@@ -337,6 +337,12 @@ impl ByteSource for ObjectSource {
 pub struct HostStore(pub(crate) Owner);
 
 impl HostStore {
+    /// The card's identity and sequence, or `None` while it awaits a remount.
+    pub(crate) fn scope(&self) -> Option<obc_app::device_core::StoreRevision> {
+        let owner = self.0.lock().ok()?;
+        Some(crate::flat_routes::scope(owner.ready().ok()?))
+    }
+
     #[cfg(test)]
     pub(crate) fn remount_memory_snapshot(&self) -> Self {
         let mut owner = self.0.lock().unwrap();
