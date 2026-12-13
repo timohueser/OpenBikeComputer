@@ -78,8 +78,13 @@ A route record has a main line of at least 1 km.
 
 The builder joins marked walking ways at shared OSM nodes. It accepts the local yellow diamond,
 red bar and blue bar markings and numbered green routes of the Swiss walking network. A generated
-walk starts at public parking, a rail or bus stop, or an upper lift station. An approach of up to
-100 m each way may use other walking ways. The walk follows a circuit of at least two marked
+walk starts at public parking, a rail or bus stop, or a lift station. A train platform
+(`railway=platform`, `train=yes`) can supply a start where it shares a node with a walkable way.
+The platform outline implies no walking edges. An unnamed platform takes the name of its
+mapped stop area when available. A lower lift station qualifies when its nearest mapped car
+park within 300 m is explicitly public. The walk starts at the station and makes no claim
+about the path from the car park. An approach of up to 100 m each way may use other walking
+ways. The walk follows a circuit of at least two marked
 routes, with optional shared stretches and a short summit branch. It has a named destination or
 a sustained stretch of alpine, ridge, open highland, forest or waterside walking.
 

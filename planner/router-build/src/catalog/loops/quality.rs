@@ -245,7 +245,7 @@ impl Survey<'_> {
             + 0.12 * (distinct.min(3) - 1) as f64
             + if matches!(kind, "peak" | "lake") { 0.06 } else { 0. }
             + match start.access {
-                Access::Bus => 0.,
+                Access::Bus | Access::Valley => 0.,
                 Access::Lift => 0.20,
                 _ => 0.08,
             };

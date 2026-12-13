@@ -11,6 +11,65 @@ fn same_circuit_despite_rotation_reversal_or_an_extra_vertex() {
 }
 
 #[test]
+fn rail_start_uses_a_public_platform_exit_connected_to_the_trail() -> Result<(), String> {
+    let folder = crate::work::Folder::create().map_err(|e| e.to_string())?;
+    let file = folder.path().join("station.osm.pbf");
+    let platform = &[("railway", "platform"), ("train", "yes")][..];
+    pbf(
+        &file,
+        &[
+            (1, [8000000, 47000000], &[("railway", "station")]),
+            (2, [8000100, 47000000], &[]),
+            (3, [8000100, 47000100], &[]),
+            (4, [8000100, 47000200], &[]),
+            (5, [8000500, 47000200], &[]),
+            (6, [8001000, 47000200], &[]),
+        ],
+        &[
+            (10, &[1, 2], platform),
+            (11, &[2, 3], platform),
+            (12, &[5, 6], &[("railway", "platform"), ("train", "yes"), ("foot", "private")]),
+            (13, &[3, 4], &[("highway", "footway")]),
+            (14, &[4, 5, 6], &[("highway", "path")]),
+        ],
+        &[(91, &[(11, "platform")], &[("public_transport", "stop_area"), ("name", "Tal")])],
+    );
+    let osm = crate::osm::source(std::slice::from_ref(&file), [7.99, 46.99, 8.03, 47.02])?.osm;
+    let (_, _, starts) = network::inputs(&file, &mut |_| Ok(None))?;
+    let (_, starts) = Graph::build(&osm, &HashMap::from([(14, vec![92])]), starts);
+    assert_eq!(starts.len(), 1);
+    assert_eq!(starts[0].id, Id::Way(11));
+    assert_eq!(starts[0].label, "Railway station · Tal");
+    assert_eq!(starts[0].path, [3, 4]);
+    Ok(())
+}
+
+#[test]
+fn valley_station_needs_public_parking_and_uses_the_lower_end() -> Result<(), String> {
+    let folder = crate::work::Folder::create().map_err(|e| e.to_string())?;
+    let file = folder.path().join("lifts.osm.pbf");
+    let lift = &[("aerialway", "gondola")][..];
+    pbf(
+        &file,
+        &[
+            (1, [8000000, 47010000], &[]),
+            (2, [8000000, 47000000], &[]),
+            (3, [8000100, 47000000], &[("amenity", "parking"), ("access", "yes")]),
+            (4, [8010000, 47000000], &[]),
+            (5, [8010000, 47010000], &[]),
+            (6, [8010100, 47000000], &[("amenity", "parking")]),
+        ],
+        &[(10, &[1, 2], lift), (11, &[4, 5], lift)],
+        &[],
+    );
+    let (_, _, starts) = network::inputs(&file, &mut |p| Ok(Some(p[1] as f64)))?;
+    let by_access = |kind| starts.iter().filter(|s| s.access == kind).map(|s| s.path[0]).collect::<Vec<_>>();
+    assert_eq!(by_access(Access::Lift), [1, 5]);
+    assert_eq!(by_access(Access::Valley), [2]);
+    Ok(())
+}
+
+#[test]
 fn marked_circuit_with_public_approach_and_a_summit_spur_replays_in_the_planner() -> Result<(), String> {
     let folder = crate::work::Folder::create().map_err(|e| e.to_string())?;
     let file = folder.path().join("walk.osm.pbf");

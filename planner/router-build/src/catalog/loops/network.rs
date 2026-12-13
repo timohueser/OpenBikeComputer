@@ -12,6 +12,7 @@ pub(super) enum Access {
     Parking,
     Rail,
     Lift,
+    Valley,
     Bus,
 }
 
@@ -21,7 +22,7 @@ impl Access {
         match self {
             Self::Parking | Self::Rail => 0,
             Self::Lift => 15,
-            Self::Bus => 55,
+            Self::Bus | Self::Valley => 55,
         }
     }
 }
@@ -38,16 +39,23 @@ pub(super) struct Start {
 pub(super) fn wanted(tags: &Tags) -> bool {
     places::wanted(tags)
         || tags.contains("highway", "bus_stop")
-        || matches!(tags.get("railway"), Some("station" | "halt"))
+        || rail(tags)
         || matches!(tags.get("place"), Some("town" | "village" | "hamlet"))
         || tags.contains("natural", "saddle")
         || tags.contains("tourism", "viewpoint")
 }
 
+fn rail(tags: &Tags) -> bool {
+    !tags.contains("station", "funicular")
+        && !tags.contains("funicular", "yes")
+        && (matches!(tags.get("railway"), Some("station" | "halt"))
+            || (tags.contains("railway", "platform") && tags.contains("train", "yes")))
+}
+
 fn access(tags: &Tags) -> Option<(&'static str, Access)> {
     if !matches!(tags.get("access"), None | Some("yes" | "public" | "permissive"))
         || tags.iter().any(|(key, _)| key.ends_with(":conditional"))
-        || tags.contains("foot", "no")
+        || !matches!(tags.get("foot"), None | Some("yes" | "public" | "designated" | "permissive"))
     {
         return None;
     }
@@ -63,7 +71,7 @@ fn access(tags: &Tags) -> Option<(&'static str, Access)> {
         Some((label, Access::Parking))
     } else if matches!(tags.get("aerialway"), Some("cable_car" | "gondola")) {
         Some(("Upper lift station", Access::Lift))
-    } else if matches!(tags.get("railway"), Some("station" | "halt")) && !tags.contains("station", "funicular") {
+    } else if rail(tags) {
         Some(("Railway station", Access::Rail))
     } else if tags.contains("highway", "bus_stop") {
         Some(("Bus stop", Access::Bus))
@@ -77,18 +85,50 @@ pub(super) fn inputs(
     height: &mut dyn FnMut(P) -> Result<Option<f64>, String>,
 ) -> Result<(Extract, Places, Vec<Start>), String> {
     let mut ids = HashMap::new();
-    let extract = crate::extract::read_with_ways(pbf, &wanted, |id, t, ns| {
+    let mut stations = HashMap::new();
+    let station = |relation: &osmpbfreader::Relation| {
+        if !relation.tags.contains("public_transport", "stop_area") {
+            return;
+        }
+        let Some(name) = relation.tags.get("name") else { return };
+        for member in &relation.refs {
+            if let (osmpbfreader::OsmId::Way(way), "platform") = (member.member, member.role.as_str()) {
+                stations.insert(Id::Way(way.0), name.to_string());
+            }
+        }
+    };
+    let extract = crate::extract::read_with_members(pbf, &wanted, station, |id, t, ns| {
         if access(t).is_some() {
             ids.insert(id, ns.to_vec());
         }
     })?;
     let places = Places::new(&extract, height)?;
     let mut starts = Vec::new();
+    let public_parking = |id| {
+        extract
+            .objects
+            .binary_search_by_key(&id, |o| o.id)
+            .ok()
+            .is_some_and(|i| matches!(access(&extract.objects[i].tags), Some((_, Access::Parking))))
+    };
     for object in &extract.objects {
         let Some((kind, access)) = access(&object.tags) else { continue };
         let name = tag(&object.tags, "name");
+        let name = if name.is_empty() && access == Access::Rail {
+            stations.get(&object.id).map_or("", String::as_str)
+        } else {
+            name
+        };
+        let mut add = |id, kind: &str, access, n| {
+            let label = if name.is_empty() { kind.to_owned() } else { format!("{kind} · {name}") };
+            starts.push(Start { id, label, access, path: vec![n], gap: 0. });
+        };
         let nodes = match (&object.id, &object.shape) {
             (Id::Node(id), _) if access != Access::Lift => vec![*id],
+            // A station marker is often on the tracks. Only shared walking nodes can start a walk.
+            (Id::Way(id), _) if access == Access::Rail && object.tags.contains("railway", "platform") => {
+                ids[id].clone()
+            }
             (Id::Way(id), Shape::Area(_)) if access == Access::Parking => ids[id].clone(),
             (Id::Way(id), Shape::Line(line)) if access == Access::Lift => {
                 let Some(top) = places.get(object.id) else { continue };
@@ -96,13 +136,17 @@ pub(super) fn inputs(
                 if ns.len() != line.len() {
                     continue;
                 }
-                vec![if top.at == line[0] { ns[0] } else { ns[ns.len() - 1] }]
+                let (upper, lower) =
+                    if top.at == line[0] { (ns[0], ns[ns.len() - 1]) } else { (ns[ns.len() - 1], ns[0]) };
+                if top.lift.as_ref().and_then(|lift| lift.parking).is_some_and(public_parking) {
+                    add(Id::Node(lower), "Valley station", Access::Valley, lower);
+                }
+                vec![upper]
             }
             _ => continue,
         };
-        let label = if name.is_empty() { kind.to_string() } else { format!("{kind} · {name}") };
         for n in nodes {
-            starts.push(Start { id: object.id, label: label.clone(), access, path: vec![n], gap: 0. });
+            add(object.id, kind, access, n);
         }
     }
     Ok((extract, places, starts))
