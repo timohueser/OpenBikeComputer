@@ -515,8 +515,8 @@ fn coarse_read(level: u32, home: i32, base: vec2i, p: vec2f) -> vec2f {
 }
 
 // The ground under a point of a node of `level`, from the page of its level or the next coarser one
-// that is resident. `world` is the point in the frame, for the brush of the texel edges. The satellite decides snow only where the data has none, and a snow edge is crisper than the texels'
-// blend across it.
+// that is resident. `world` is the point in the frame, for the brush of the texel edges. The satellite
+// decides snow only where the data has none.
 fn ground_at(level: u32, s: vec2f, world: vec2f, footprint: f32) -> Ground {
     let held = held_at(s, level);
     let k = held.level;
@@ -544,7 +544,7 @@ fn ground_at(level: u32, s: vec2f, world: vec2f, footprint: f32) -> Ground {
     }
     let planes = cache_read(k, page, base, p);
     g.albedo = planes[0].rgb * planes[0].rgb;
-    g.snow = smoothstep(0.25, 0.75, planes[0].a);
+    g.snow = planes[0].a;
     g.tree = planes[1].r;
     g.patches = planes[1].gb;
     g.green = planes[1].a;
@@ -862,7 +862,7 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     // smoothed out of detail finer than its triangles: it is cliff, lit like the cliff beside it.
     var skirt = select(smoothstep(0.25, 0.5, n.z - facet.z), 0.0, BAND);
     let sloped = n.z < SLOPED || skirt > 0.0;
-    let g = ground_at(level, s, world, footprint);
+    var g = ground_at(level, s, world, footprint);
     var open = g.open;
     let region = g.region;
     // The road paint first, so that only the Road stays live through the rest.
@@ -922,6 +922,8 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     let far = length(relative);
     let traits = rule(region, slot_traits() + i32(g.material));
     var albedo = g.albedo;
+    var mottle = 0.0;
+    let paint_share = road.cover * (1.0 - road.share);
     // Ground that is all wall shows none of its own detail: the wall's face takes its place below. A painted wall's
     // crags hold turf, which is the ground's.
     if (walled < 1.0 || paint > 0.0) {
@@ -937,7 +939,7 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
             n25 = noise(world / 2.5);
             n08 = noise(world / 0.8);
         }
-        let mottle = 0.14 * (n15 - 0.5) * (1.0 - smoothstep(4.0, 16.0, footprint)) + (0.22 * n25 + 0.12 * n08 - 0.17) * (1.0 - smoothstep(0.3, 2.0, footprint));
+        mottle = 0.14 * (n15 - 0.5) * (1.0 - smoothstep(4.0, 16.0, footprint)) + (0.22 * n25 + 0.12 * n08 - 0.17) * (1.0 - smoothstep(0.3, 2.0, footprint));
         albedo = g.albedo * (1.0 + mottle);
         // On built-up ground the least green yards take staggered stone paving. Fade its joints before they alias.
         if (DETAIL && traits.z < 0.0 && surface_size < 0.22 && road.cover < 1.0) {
@@ -1009,8 +1011,12 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
             let cell = vec4u(g.material, g.lithology, region, 0u);
             albedo = mix(albedo, rock_seen(relative / far, n, rock_colour(cell, g.albedo)), rocks_painted(s, cell, rise, far, end, footprint));
         }
-        albedo = mix(albedo, road.colour, road.cover * (1.0 - road.share));
+        albedo = mix(albedo, road.colour, paint_share);
     }
+    // Break the snow tile's soft boundary on the same clumps as the ground. The mottle stays
+    // within ±0.24, so an entirely bare or covered texel stays that way even at the widest blend.
+    let melt = min(0.25, 0.045 + 0.08 * footprint);
+    g.snow = smoothstep(0.5 - melt, 0.5 + melt, g.snow + mottle);
     let view = look.modes.x;
     if (view == 9u) {
         // The albedo without light: a seam in it is a seam of the ground pages.
@@ -1075,8 +1081,12 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     // The snow under the trees stays at every distance; past their reach the crowns that no longer stand
     // hide a share of it. Snow slides off walls, which the data's texels are too wide to see.
     let crowns = g.tree * CROWN_SHARE * smoothstep(0.8 * TREE_REACH_M, TREE_REACH_M, length(relative.xy));
-    let snow = g.snow * (1.0 - crowns) * smoothstep(0.4, 0.6, n.z) * (1.0 - road.wall);
-    albedo = mix(albedo, rule(region, i32(COVER_SNOW) * 3).rgb, snow) * (1.0 - 0.3 * look.light.w * (1.0 - snow));
+    // A piece draws its road over the snow, leaving snow between ruts and beside a tread.
+    // Keep the same fraction bare in the distant paint. A piece's own paint is only the verge.
+    let ground = select(1.0 - paint_share, 1.0, BAND);
+    let snow = g.snow * (1.0 - crowns) * smoothstep(0.4, 0.6, n.z) * (1.0 - road.wall) * ground;
+    let white = rule(region, i32(COVER_SNOW) * 3).rgb * (1.0 + 0.5 * mottle);
+    albedo = mix(albedo, white, snow) * (1.0 - 0.3 * look.light.w * (1.0 - snow));
     // Rock shows its relief in the smooth light: the bands would light every face toward the sun alike, and cut each
     // face of the rock picture into flat patches.
     var smooth_lit = 0.5 * walled;
