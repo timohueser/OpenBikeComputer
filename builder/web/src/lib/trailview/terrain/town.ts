@@ -121,3 +121,44 @@ export function builtNear(town: Town, x: number, y: number, reach: number): bool
     });
     return built;
 }
+
+/** The smallest rectangle about an outline with one side along one of its edges: its middle, the angle of its first side, and its sides. */
+function rectangle(ring: number[][]): { x: number; y: number; angle: number; width: number; depth: number } {
+    let best = { area: Infinity, x: 0, y: 0, angle: 0, width: 0, depth: 0 };
+    ring.forEach((a, i) => {
+        const b = ring[(i + 1) % ring.length], angle = Math.atan2(b[1] - a[1], b[0] - a[0]), c = Math.cos(angle), s = Math.sin(angle);
+        let [u0, u1, v0, v1] = [Infinity, -Infinity, Infinity, -Infinity];
+        for (const [x, y] of ring) {
+            const u = x * c + y * s, v = -x * s + y * c;
+            [u0, u1, v0, v1] = [Math.min(u0, u), Math.max(u1, u), Math.min(v0, v), Math.max(v1, v)];
+        }
+        const area = (u1 - u0) * (v1 - v0);
+        if (area >= best.area) return;
+        const u = (u0 + u1) / 2, v = (v0 + v1) / 2;
+        best = { area, x: u * c - v * s, y: u * s + v * c, angle, width: u1 - u0, depth: v1 - v0 };
+    });
+    return best;
+}
+
+export const twiceArea = (ring: number[][]) => ring.reduce((sum, [x, y], i) => {
+    const [px, py] = ring[(i + ring.length - 1) % ring.length];
+    return sum + px * y - x * py;
+}, 0);
+
+/** East and north in metres from the first corner, counter-clockwise. */
+export function localRing(xy: ArrayLike<number>, unit: number): number[][] {
+    const ring: number[][] = [];
+    for (let i = 0; i < xy.length; i += 2) ring.push([(xy[i] - xy[0]) * unit, -(xy[i + 1] - xy[1]) * unit]);
+    return twiceArea(ring) < 0 ? ring.reverse() : ring;
+}
+
+/** The fitted house in local metres and its four corners in world units. */
+export function houseBox(xy: number[], unit: number) {
+    const ring = localRing(xy, unit), fit = rectangle(ring);
+    const c = Math.cos(fit.angle), s = Math.sin(fit.angle);
+    const box = [[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([a, b]) => [
+        xy[0] + fit.x / unit + (a * fit.width * c - b * fit.depth * s) / (2 * unit),
+        xy[1] - fit.y / unit - (a * fit.width * s + b * fit.depth * c) / (2 * unit),
+    ]);
+    return { fit, box, area: twiceArea(ring) / 2 };
+}

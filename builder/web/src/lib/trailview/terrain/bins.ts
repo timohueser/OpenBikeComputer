@@ -9,7 +9,7 @@ import WATERWAY_RULES from '../../../../../../data/trailview/waterways.json' wit
 import PLAN_RULES from '../../../../../../data/trailview/plan.json' with { type: 'json' };
 import { PARAPET_M, ROAD_PORTAL } from '../structures/clearance';
 import { approaches } from './approaches';
-import { along, BUILT_M, builtNear, gridOf, LEFT, near, RIGHT, townOf, type Grid, type Town } from './town';
+import { along, BUILT_M, builtNear, gridOf, houseBox, LEFT, near, RIGHT, townOf, type Grid, type Town } from './town';
 
 /** Words of a primitive record. */
 export const RECORD = 16;
@@ -466,8 +466,10 @@ export function flowsThrough(rings: number[][], xy: number[], v: number): boolea
 
 interface Frontage {
     front: Front;
-    /** Nearby ground segments cleared by the original ring, in world units. */
-    clear?: [number, number, number, number, number][];
+    fit: ReturnType<typeof houseBox>['fit'];
+    area: number;
+    /** A ground segment clears the mapped walls but crosses the fitted rectangle. */
+    crosses: boolean;
 }
 // Only the ground lines before the sidewalk and approach cuts give exactly the same fronts as the house worker.
 type FrontLine = Pick<Line, 'xy' | 'kind' | 'gallery' | 'h'>;
@@ -945,7 +947,10 @@ type Front = [number, number] | undefined;
  * near it decide, so each tile that holds them all draws it alike.
  */
 function faceRoads(lines: FrontLine[], town: Town): Frontage[] {
-    const result: Frontage[] = town.rings.map(() => ({ front: undefined }));
+    // A rotated corner can reach a path outside the mapped walls' bounding box.
+    const houses = town.rings.map(ring => houseBox(ring, metresPerUnit(ring[1])));
+    const bounds = gridOf(houses.map(({ box }) => ringsBox([box])));
+    const result: Frontage[] = houses.map(({ fit, area }) => ({ front: undefined, fit, area, crosses: false }));
     // The nearest road, with a gap of -Infinity where a road or a path reaches the building.
     const nearest = town.rings.map(() => ({ gap: BUILT_M, road: undefined as FrontLine | undefined }));
     for (const line of lines) {
@@ -953,14 +958,14 @@ function faceRoads(lines: FrontLine[], town: Town): Frontage[] {
         const road = line.kind === ROAD && !line.gallery;
         for (let v = 0; 2 * v + 3 < line.xy.length; v++) {
             const ax = line.xy[2 * v], ay = line.xy[2 * v + 1], bx = line.xy[2 * v + 2], by = line.xy[2 * v + 3], unit = metresPerUnit(ay);
-            near(town, ax, ay, bx, by, (line.h + (road ? BUILT_M : REACHED_M)) / unit, b => {
+            near(bounds, ax, ay, bx, by, (line.h + (road ? BUILT_M : REACHED_M)) / unit, b => {
                 // The gap of the boxes bounds the ring's: a ring that this segment can neither reach nor come nearer to stays.
-                const box = town.boxes[b], it = nearest[b];
+                const box = bounds.boxes[b], it = nearest[b];
                 const gx = Math.max(0, box[0] - Math.max(ax, bx), Math.min(ax, bx) - box[2]), gy = Math.max(0, box[1] - Math.max(ay, by), Math.min(ay, by) - box[3]);
                 const apart = Math.sqrt(gx * gx + gy * gy) * unit - line.h;
                 if (apart >= REACHED_M && (!road || apart >= it.gap)) return;
                 const gap = ringDistance(town.rings[b], ax, ay, bx, by) * unit - line.h;
-                if (!line.gallery && apart < REACHED_M && gap >= 0) (result[b].clear ??= []).push([ax, ay, bx, by, line.h / unit]);
+                if (!line.gallery && !result[b].crosses && apart < 0 && gap >= 0 && ringDistance(houses[b].box, ax, ay, bx, by) * unit < line.h) result[b].crosses = true;
                 if (gap < REACHED_M) it.gap = -Infinity;
                 else if (road && gap < it.gap) [it.gap, it.road] = [gap, line];
             });

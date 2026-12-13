@@ -2,7 +2,8 @@
 // and a mesh of walls and a roof for the footprints that no template fits. A worker uses it.
 import earcut from 'earcut';
 import { EXTENT, square, unitScale, type Feature, type FeaturePart } from '../stream/features';
-import { fronts, metresPerUnit, ringDistance, type Node } from '../terrain/bins';
+import { fronts, metresPerUnit, type Node } from '../terrain/bins';
+import { localRing, twiceArea } from '../terrain/town';
 
 /** Words of a record, as `House` in houses.wgsl. */
 export const RECORD_WORDS = 8;
@@ -146,29 +147,6 @@ function kindOf(tag: string, area: number, landuse?: string): number {
     return BLOCK;
 }
 
-/** The smallest rectangle about an outline with one side along one of its edges: its middle, the angle of its first side, and its sides. */
-function rectangle(ring: number[][]): { x: number; y: number; angle: number; width: number; depth: number } {
-    let best = { area: Infinity, x: 0, y: 0, angle: 0, width: 0, depth: 0 };
-    ring.forEach((a, i) => {
-        const b = ring[(i + 1) % ring.length], angle = Math.atan2(b[1] - a[1], b[0] - a[0]), c = Math.cos(angle), s = Math.sin(angle);
-        let [u0, u1, v0, v1] = [Infinity, -Infinity, Infinity, -Infinity];
-        for (const [x, y] of ring) {
-            const u = x * c + y * s, v = -x * s + y * c;
-            [u0, u1, v0, v1] = [Math.min(u0, u), Math.max(u1, u), Math.min(v0, v), Math.max(v1, v)];
-        }
-        const area = (u1 - u0) * (v1 - v0);
-        if (area >= best.area) return;
-        const u = (u0 + u1) / 2, v = (v0 + v1) / 2;
-        best = { area, x: u * c - v * s, y: u * s + v * c, angle, width: u1 - u0, depth: v1 - v0 };
-    });
-    return best;
-}
-
-const twiceArea = (ring: number[][]) => ring.reduce((sum, [x, y], i) => {
-    const [px, py] = ring[(i + ring.length - 1) % ring.length];
-    return sum + px * y - x * py;
-}, 0);
-
 interface Part { x: number; y: number; width: number; depth: number }
 
 /**
@@ -300,25 +278,10 @@ export function* fittedHomes(list: Feature[], tile: Node, owned?: Node) {
     const scale = unitScale(tile.level), [west, north, size] = square(tile, owned ?? tile);
     const left = tile.x * EXTENT, top = tile.y * EXTENT, faces = fronts(list, tile);
     for (const { feature, part, index: building, tag, levels, height } of buildings(list)) {
-        const { front, clear } = faces[building];
+        const { front, fit, area, crosses } = faces[building];
         if (!owned && !front) continue;
-        // Metres east and north of the first vertex.
         const x0 = part.xy[0], y0 = part.xy[1];
-        // The first vertex projects to zero, so the fitted centre is within half the maximum
-        // vertex radius on each rotated axis. Its Manhattan bound safely skips distant quarters.
-        if (owned) {
-            const gap = Math.max(west - x0, x0 - west - size, north - y0, y0 - north - size);
-            if (gap > 0) {
-                let radius = 0;
-                for (let i = 2; i < part.xy.length; i += 2) radius = Math.max(radius, Math.abs(part.xy[i] - x0) + Math.abs(part.xy[i + 1] - y0));
-                if (gap > radius) continue;
-            }
-        }
         const unit = metresPerUnit((top + y0) * scale), m = unit * scale;
-        let ring: number[][] = [];
-        for (let i = 0; i < part.xy.length; i += 2) ring.push([(part.xy[i] - x0) * m, -(part.xy[i + 1] - y0) * m]);
-        if (twiceArea(ring) < 0) ring = ring.reverse();
-        const area = twiceArea(ring) / 2, fit = rectangle(ring);
         if (area <= 0 || fit.width <= 0 || fit.depth <= 0) continue;
         const tx = x0 + fit.x / m, ty = y0 - fit.y / m;
         if (owned && (tx < west || tx >= west + size || ty < north || ty >= north + size)) continue;
@@ -327,18 +290,9 @@ export function* fittedHomes(list: Feature[], tile: Node, owned?: Node) {
         const low = LOW.has(tag) || kind === INDUSTRIAL || (kind === BLOCK && !BLOCKS.has(tag));
         const wall = levels > 0 ? levels * STOREY_M : height > 0 ? 0.65 * height : low ? 7 : 0;
         const rectangular = area >= RECTANGULAR * fit.width * fit.depth;
-        let template = rectangular;
-        if (template && clear) {
-            // A bounding rectangle can fill a cut corner or courtyard that a way runs through.
-            const c = Math.cos(fit.angle), s = Math.sin(fit.angle);
-            const box = [[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([a, b]) => [
-                (left + tx) * scale + (a * fit.width * c - b * fit.depth * s) / (2 * unit),
-                (top + ty) * scale - (a * fit.width * s + b * fit.depth * c) / (2 * unit),
-            ]);
-            template = !clear.some(([ax, ay, bx, by, half]) => ringDistance(box, ax, ay, bx, by) < half);
-        }
+        const template = rectangular && !crosses;
         const x = Math.round((left + tx) * scale), y = Math.round((top + ty) * scale);
-        yield { feature, front, building, x0, y0, x, y, unit, m, ring, fit, kind, wall, rectangular, template, seed: seedOf(x, y) };
+        yield { feature, part, front, building, x0, y0, x, y, unit, m, fit, kind, wall, rectangular, template, seed: seedOf(x, y) };
     }
 }
 
@@ -350,7 +304,8 @@ export function tileHouses(list: Feature[], tile: Node, owned: Node = tile): Til
     const left = tile.x * EXTENT, top = tile.y * EXTENT;
     // The chords of the tunnel parts' rooms: their ends in tile units and their half-widths.
     const rooms = list.filter(f => f.kind === 'tunnel-tube').flatMap(f => f.parts.map(p => [...p.xy.slice(0, 4), parseFloat(f.tags.half) || 0]));
-    for (const { feature, front, x0, y0, unit, m, ring, fit, kind, wall, rectangular, template, seed } of fittedHomes(list, tile, owned)) {
+    for (const { feature, part, front, x0, y0, unit, m, fit, kind, wall, rectangular, template, seed } of fittedHomes(list, tile, owned)) {
+        const ring = template ? [] : localRing(part.xy, m);
         const pieces = template ? [fit] : parts(ring, fit), outline = !pieces;
         const flatRoof = feature.tags['roof:shape'] === 'flat', roof = ROOFS[feature.tags['roof:shape'] ?? ''] ?? 0;
         const index = records.length / RECORD_WORDS;
