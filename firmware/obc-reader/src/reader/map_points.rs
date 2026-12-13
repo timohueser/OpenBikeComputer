@@ -117,18 +117,7 @@ impl MapPointQuery {
         }
         let mut bbox = reader.bbox;
         for &(_, quadrant) in self.stack.iter().skip(1) {
-            let lon = (i64::from(bbox.min_lon) + i64::from(bbox.max_lon)).div_euclid(2) as i32;
-            let lat = (i64::from(bbox.min_lat) + i64::from(bbox.max_lat)).div_euclid(2) as i32;
-            if quadrant & 1 == 0 {
-                bbox.max_lon = lon;
-            } else {
-                bbox.min_lon = lon;
-            }
-            if quadrant < 2 {
-                bbox.min_lat = lat;
-            } else {
-                bbox.max_lat = lat;
-            }
+            bbox = super::quadrants(bbox)[usize::from(quadrant & 3)];
         }
         if !bbox.intersects(&self.bounds) {
             self.next_node();

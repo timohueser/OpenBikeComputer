@@ -47,14 +47,17 @@ fn kind_in(kind: v4::ObjectKind) -> ObjectKind {
     }
 }
 
+/// Each flag as the card names it and as the wire names it.
+const FLAGS: [(EntryFlags, v4::EntryFlags); 4] = [
+    (EntryFlags::RECORDING, v4::EntryFlags::RECORDING),
+    (EntryFlags::RETAINED, v4::EntryFlags::RETAINED),
+    (EntryFlags::RESERVED, v4::EntryFlags::RESERVED),
+    (EntryFlags::ASSISTANT_ACCEPTED, v4::EntryFlags::ASSISTANT_ACCEPTED),
+];
+
 fn flags_out(flags: EntryFlags) -> v4::EntryFlags {
     let mut out = v4::EntryFlags::NONE;
-    for (mine, theirs) in [
-        (EntryFlags::RECORDING, v4::EntryFlags::RECORDING),
-        (EntryFlags::RETAINED, v4::EntryFlags::RETAINED),
-        (EntryFlags::RESERVED, v4::EntryFlags::RESERVED),
-        (EntryFlags::ASSISTANT_ACCEPTED, v4::EntryFlags::ASSISTANT_ACCEPTED),
-    ] {
+    for (mine, theirs) in FLAGS {
         if flags.has(mine) {
             out = out.with(theirs);
         }
@@ -64,12 +67,7 @@ fn flags_out(flags: EntryFlags) -> v4::EntryFlags {
 
 fn flags_in(flags: v4::EntryFlags) -> EntryFlags {
     let mut out = EntryFlags::NONE;
-    for (mine, theirs) in [
-        (EntryFlags::RECORDING, v4::EntryFlags::RECORDING),
-        (EntryFlags::RETAINED, v4::EntryFlags::RETAINED),
-        (EntryFlags::RESERVED, v4::EntryFlags::RESERVED),
-        (EntryFlags::ASSISTANT_ACCEPTED, v4::EntryFlags::ASSISTANT_ACCEPTED),
-    ] {
+    for (mine, theirs) in FLAGS {
         if flags.has(theirs) {
             out = EntryFlags::decode(out.bits() | mine.bits()).unwrap_or(out);
         }
