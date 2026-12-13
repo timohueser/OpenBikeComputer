@@ -184,8 +184,7 @@ impl VisitPlan {
         self.choice
             .search(!matches!(self.context.purpose, ReviewPurpose::Easier(_)))
             .map_err(|_| NavigatorError::Unavailable)?;
-        let mut plan = NavPlan::start(&obc_app::NavRequest::new(from, to, "Visit leg"), self.context.profile);
-        plan.set_attribution_map(self.context.map);
+        let mut plan = LegMeasure::leg(from, to, self.context);
         if let ReviewPurpose::Easier(objective) = self.context.purpose {
             plan.set_objective(objective);
         }

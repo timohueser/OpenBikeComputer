@@ -337,6 +337,12 @@ impl ByteSource for ObjectSource {
 pub struct HostStore(pub(crate) Owner);
 
 impl HostStore {
+    /// The card's identity and sequence, or `None` while it awaits a remount.
+    pub(crate) fn scope(&self) -> Option<obc_app::device_core::StoreRevision> {
+        let owner = self.0.lock().ok()?;
+        Some(crate::flat_routes::scope(owner.ready().ok()?))
+    }
+
     #[cfg(test)]
     pub(crate) fn remount_memory_snapshot(&self) -> Self {
         let mut owner = self.0.lock().unwrap();
@@ -434,11 +440,7 @@ impl HostStore {
         if batch.is_empty() {
             return Ok(());
         }
-        let result = store.commit(&batch);
-        if result == Err(StoreError::Media) {
-            owner.remount_required = true;
-        }
-        result.map(|_| ())
+        owner.commit(&batch).map(|_| ())
     }
 
     pub(crate) fn remove(&self, kind: ObjectKind, id: ObjectId, revision: Revision) -> Result<(), StoreError> {
@@ -461,11 +463,7 @@ impl HostStore {
                 _ => StoreError::Media,
             })?;
         }
-        let result = store.commit(&[Mutation::Remove { id, revision }]);
-        if result == Err(StoreError::Media) {
-            owner.remount_required = true;
-        }
-        result.map(|_| ())
+        owner.commit(&[Mutation::Remove { id, revision }]).map(|_| ())
     }
 
     /// Return the committed metadata. Opening a reader is a separate, retryable operation.

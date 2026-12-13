@@ -19,7 +19,7 @@ use obc_reader::{rgb565_to_device64, Reader};
 use obc_render::{Clock, RenderScratch, RenderStats};
 use obc_route::RouteReader;
 
-use crate::{ActiveRouteSession, FlatRouteStore, RouteRepository};
+use crate::{ActiveRouteSession, RouteRepository};
 
 /// Everything a frame draws its map from: the map reader (map plane plus POI/hours) and the active
 /// route.
@@ -71,7 +71,7 @@ where
 /// Ask again immediately before rendering: the executor may have committed new geometry under the
 /// route, and the frame must draw what is there now. A free function because a `&self` method would
 /// borrow the whole host for as long as the reader lives.
-pub fn active_route<'a>(session: &'a ActiveRouteSession, routes: &'a FlatRouteStore) -> Option<RouteReader<'a>> {
+pub fn active_route<'a>(session: &'a ActiveRouteSession, routes: &'a dyn RouteRepository) -> Option<RouteReader<'a>> {
     match (session.index(), routes.active_source()) {
         (Some(index), Some(source)) => Some(RouteReader::new(index, source)),
         _ => None,

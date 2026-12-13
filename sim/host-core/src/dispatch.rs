@@ -415,10 +415,7 @@ impl HostLoop {
             let exact = routes.fingerprint(expected.object) == Some(expected);
             let changed = routes.sync_active(index.filter(|_| exact));
             session.reparse(changed, routes);
-            let reader = session
-                .index()
-                .zip(routes.active_source())
-                .map(|(index, source)| obc_route::RouteReader::new(index, source));
+            let reader = crate::frame::active_route(session, &*routes);
             app.prepare_assistant_resume(reader.as_ref());
             session.sync(app, routes);
         }
@@ -1127,9 +1124,7 @@ impl HostLoop {
             // route that is perfectly readable a line later — and a failure is an answer, so the
             // overview would settle with no shape at all.
             session.sync(app, routes);
-            let src = routes.active_source();
-            let pts = session.index().zip(src).and_then(|(index, s)| {
-                let reader = obc_route::RouteReader::new(index, s);
+            let pts = crate::frame::active_route(session, &*routes).and_then(|reader| {
                 if key.assistant {
                     reader.assistant_preview_polyline::<{ obc_app::NAV_PREVIEW_MAX }>().ok()
                 } else {
@@ -1218,7 +1213,6 @@ fn serve_recorder(
     }
 }
 
-/// The active route's catalog name (the ride-log save filename), or `None` when nothing is active.
 #[cfg(test)]
 mod tests {
     use super::*;

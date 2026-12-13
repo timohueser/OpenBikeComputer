@@ -79,10 +79,7 @@ impl NavPlan {
 /// carries the corridor blacklist and the plan's frozen request context — the prefix and corridor
 /// anchor and the rejoin distance — rides along to the splice.
 pub struct DetourPlan {
-    planner: Box<obc_route::NavPlanner>,
-    scratch: Box<obc_route::nav::NavScratch>,
-    tiles: obc_reader::NavTileCache,
-    sink: VecSink,
+    plan: NavPlan,
     progress_m: u32,
     target_m: u32,
     leg: obc_route::Leg,
@@ -101,16 +98,18 @@ impl DetourPlan {
         let to = orig.position_at(req.target_m)?;
         let corridor = obc_route::Corridor::build(orig, req.progress_m, req.target_m);
         Some(DetourPlan {
-            planner: Box::new(obc_route::NavPlanner::new_detour(
-                req.from,
-                (to.lon, to.lat),
-                "Detour leg",
-                bike,
-                corridor,
-            )),
-            scratch: obc_route::nav::NavScratch::new_boxed(),
-            tiles: obc_reader::NavTileCache::new(),
-            sink: VecSink::default(),
+            plan: NavPlan {
+                planner: Box::new(obc_route::NavPlanner::new_detour(
+                    req.from,
+                    (to.lon, to.lat),
+                    "Detour leg",
+                    bike,
+                    corridor,
+                )),
+                scratch: obc_route::nav::NavScratch::new_boxed(),
+                tiles: obc_reader::NavTileCache::new(),
+                sink: VecSink::default(),
+            },
             progress_m: req.progress_m,
             target_m: req.target_m,
             leg: req.leg,
@@ -121,7 +120,7 @@ impl DetourPlan {
     /// route plan's: a spliced detour must not punch a flat span through the profile of the route it
     /// joins.
     pub fn step(&mut self, reader: &obc_reader::Reader, elev: &mut dyn obc_route::ElevationSource) -> obc_route::Step {
-        self.planner.step(reader, &mut self.scratch, &mut self.tiles, elev, &mut self.sink)
+        self.plan.step(reader, elev)
     }
 }
 
@@ -222,7 +221,7 @@ pub fn plan_detour_preview(
     orig: Option<&obc_route::RouteReader>,
     trace: &mut dyn TraceSink,
 ) -> (DetourReady, obc_app::DetourPreview) {
-    let mut bytes = plan.sink.into_bytes();
+    let mut bytes = plan.plan.sink.into_bytes();
     // Default (no trim): rejoin at the chosen minimum, the planner's summed edge length and
     // the plan's own dead-banded climb.
     let mut rejoin_m = plan.target_m;

@@ -174,7 +174,6 @@ pub trait TripCatalog {
         None
     }
 
-    /// Delete only the trip object with id `id`. The cascade over member
     /// Delete only the trip object with id `id`. The cascade over member routes is
     /// `CatalogMachine`'s ordering and reaches this executor as its own removals, so there is no
     /// member lookup here. `Ok(true)` = removed, `Ok(false)` = absent, `Err` = failure.
