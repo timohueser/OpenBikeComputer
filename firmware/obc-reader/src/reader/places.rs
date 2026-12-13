@@ -782,20 +782,13 @@ fn window_bbox(points: &[(i32, i32)], start_m: u32, from_m: u32, to_m: u32) -> O
         let end = along + libm::sqrtf(dx * dx + dy * dy);
         if end.max(0.0) as u32 >= from_m && along.max(0.0) as u32 <= to_m {
             for &point in segment {
-                grow(&mut bbox, point);
+                super::grow(&mut bbox, point);
             }
         }
         let (dx, dy) = delta_m(segment[0], segment[1], cl);
         along += libm::sqrtf(dx * dx + dy * dy);
     }
     Some(bbox)
-}
-
-fn grow(bbox: &mut BBox, (lon, lat): (i32, i32)) {
-    bbox.min_lon = bbox.min_lon.min(lon);
-    bbox.max_lon = bbox.max_lon.max(lon);
-    bbox.min_lat = bbox.min_lat.min(lat);
-    bbox.max_lat = bbox.max_lat.max(lat);
 }
 
 fn nearer(best: &mut Option<PathProjection>, candidate: PathProjection) {
@@ -828,7 +821,7 @@ impl<'a> Reach<'a> {
     fn new(points: &'a [(i32, i32)], start_m: u32, limit: f32) -> Self {
         let mut bbox = BBox { min_lon: points[0].0, max_lon: points[0].0, min_lat: points[0].1, max_lat: points[0].1 };
         for &point in points {
-            grow(&mut bbox, point);
+            super::grow(&mut bbox, point);
         }
         // The margin covers float rounding in the distance maths.
         let (lon_pad, lat_pad) = crate::corridor::pads(bbox, limit * 1.01);
@@ -842,7 +835,7 @@ impl<'a> Reach<'a> {
                 let _ = blocks
                     .push(ReachBlock { bbox: BBox { min_lon: a.0, max_lon: a.0, min_lat: a.1, max_lat: a.1 }, along });
             }
-            grow(&mut blocks.last_mut().unwrap().bbox, segment[1]);
+            super::grow(&mut blocks.last_mut().unwrap().bbox, segment[1]);
             let (dx, dy) = delta_m(segment[0], segment[1], cl);
             along += libm::sqrtf(dx * dx + dy * dy);
         }

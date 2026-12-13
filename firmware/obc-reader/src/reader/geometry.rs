@@ -507,41 +507,6 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Running vertex bounds, accumulated as a feature decodes. Seeded inverted, widened per vertex.
-#[derive(Clone, Copy)]
-struct Bounds {
-    min_lon: i32,
-    min_lat: i32,
-    max_lon: i32,
-    max_lat: i32,
-}
-
-impl Bounds {
-    #[inline]
-    fn new() -> Self {
-        Bounds { min_lon: i32::MAX, min_lat: i32::MAX, max_lon: i32::MIN, max_lat: i32::MIN }
-    }
-    #[inline]
-    fn add(&mut self, x: i32, y: i32) {
-        if x < self.min_lon {
-            self.min_lon = x;
-        }
-        if x > self.max_lon {
-            self.max_lon = x;
-        }
-        if y < self.min_lat {
-            self.min_lat = y;
-        }
-        if y > self.max_lat {
-            self.max_lat = y;
-        }
-    }
-    #[inline]
-    fn to_bbox(self) -> BBox {
-        BBox { min_lon: self.min_lon, min_lat: self.min_lat, max_lon: self.max_lon, max_lat: self.max_lat }
-    }
-}
-
 /// Walk a single chunk's bytes, decoding each feature into the shared buffers and handing a
 /// [`FeatureRef`] to `visit`. A feature `should_decode` rejects is advanced past with no coordinate
 /// math, through a [`skip_ring`] that mirrors [`read_ring`]'s offset arithmetic exactly.
@@ -692,7 +657,8 @@ fn decode_one_feature<'b, const P: usize, const R: usize>(
 
     let anchor = (node.min_lon.wrapping_add(ax), node.min_lat.wrapping_add(ay));
 
-    let mut bounds = Bounds::new();
+    // Seeded inverted, widened per vertex.
+    let mut bounds = BBox { min_lon: i32::MAX, min_lat: i32::MAX, max_lon: i32::MIN, max_lat: i32::MIN };
 
     let mut failure = None;
     let ext_end = match ring_end(chunk, off, ext_pt_count, false, dsize) {
@@ -751,7 +717,7 @@ fn decode_one_feature<'b, const P: usize, const R: usize>(
         kind: if is_poly { Kind::Polygon } else { Kind::Line },
         points,
         ring_lens,
-        bbox: bounds.to_bbox(),
+        bbox: bounds,
         offset: feat_off,
     };
     DecodeOne::Complete(fref, off)
@@ -810,7 +776,7 @@ fn read_ring<const P: usize>(
     is_16: bool,
     is_hole: bool,
     out: &mut Vec<(i32, i32), P>,
-    bounds: &mut Bounds,
+    bounds: &mut BBox,
 ) {
     let (mut px, mut py) = anchor;
     let num_deltas = if is_hole {
@@ -818,7 +784,7 @@ fn read_ring<const P: usize>(
         pt_count
     } else {
         out.push(anchor).unwrap();
-        bounds.add(anchor.0, anchor.1);
+        super::grow(bounds, anchor);
         pt_count - 1
     };
     for _ in 0..num_deltas {
@@ -831,7 +797,7 @@ fn read_ring<const P: usize>(
         px = px.wrapping_add(dx);
         py = py.wrapping_add(dy);
         out.push((px, py)).unwrap();
-        bounds.add(px, py);
+        super::grow(bounds, (px, py));
     }
 }
 
