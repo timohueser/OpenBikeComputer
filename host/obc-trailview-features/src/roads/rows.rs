@@ -79,7 +79,7 @@ pub(crate) fn approaches(net: &Network, classes: &Classes) -> (Pins<3>, Vec<bool
         let unit = metres(net.vertex_xy[j][1]);
         let fork = net.sides.fork[i];
         let short = net.sides.distance[i] + 1.01;
-        let reach = fork.map_or(short, |f| (f.length + 1.01).min(BESIDE_MIN_M + PRECISION_M));
+        let reach = fork.map_or(short, |f| f.length + PRECISION_M);
         let ramp_end = RAMP_M + fork.map_or(0.0, |f| f.length);
         let (mut p, mut along, mut run) = (j, 0.0, f64::INFINITY);
         let (mut walking, mut inside, mut steps, mut link) = (true, true, 0, false);

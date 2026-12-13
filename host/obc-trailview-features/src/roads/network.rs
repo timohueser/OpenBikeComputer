@@ -75,12 +75,12 @@ pub(crate) struct Sides {
     pub through: Vec<[Option<(usize, i64)>; 2]>,
 }
 
-/// The extended approach's length, cut segment and offset in walking order, and the inclusive OSM range of its through arm.
+/// The extended approach's length, cut segment and fraction in walking order, and the inclusive OSM range of its through arm.
 #[derive(Clone, Copy)]
 pub(crate) struct Fork {
     pub length: f64,
     segment: usize,
-    offset: f64,
+    fraction: f64,
     pub arm: (usize, usize),
 }
 
@@ -241,10 +241,16 @@ impl Network {
             let (occurrence, step, distance) = (net.sides.occurrence[i], net.sides.step[i], net.sides.distance[i]);
             let first = segment_of[if step == 1 { occurrence } else { occurrence - 1 }];
             let fork = net.fork(i, classes, &segment_of, &lengths);
-            let (s, cut) = fork.map_or((first, distance), |f| (f.segment, f.offset));
             net.sides.fork.push(fork);
-            if cut > 1.0 && lengths[s] > cut + 1.0 {
-                approach.push((s, if step == 1 { cut / lengths[s] } else { 1.0 - cut / lengths[s] }));
+            let mut cut = |s: usize, t: f64| approach.push((s, if step == 1 { t } else { 1.0 - t }));
+            // The ordinary cut may be the only pin on a short link approached from both ends.
+            if lengths[first] > distance + 1.0 && fork.is_none_or(|f| f.length > distance + 1.0) {
+                cut(first, distance / lengths[first]);
+            }
+            if let Some(f) = fork {
+                if f.fraction > 0.0 && f.fraction < 1.0 {
+                    cut(f.segment, f.fraction);
+                }
             }
         }
         approach.sort_by(|p, q| p.partial_cmp(q).unwrap());
@@ -368,11 +374,25 @@ impl Network {
                 }
                 end = end.max(hi);
             }
-            let offset = (end * lengths[s]).min(BESIDE_MIN_M - along);
-            along += offset;
-            if end < 1.0 || along >= BESIDE_MIN_M || side.peek().is_none() {
-                return (along > self.sides.distance[i]).then_some(Fork { length: along, segment: s, offset, arm });
+            let length = hypot(d) * unit;
+            let mut offset = (end * length).min(BESIDE_MIN_M - along);
+            if end == 1.0 && along + length < BESIDE_MIN_M && side.peek().is_some() {
+                along += length;
+                continue;
             }
+            // Snap near-coincident cuts once, so the pin and the alignment use the same end.
+            if offset < super::curve::LEAST_STEP_M {
+                offset = 0.0;
+            } else if length - offset < super::curve::LEAST_STEP_M && along + length <= BESIDE_MIN_M {
+                offset = length;
+            }
+            along += offset;
+            return (along > self.sides.distance[i]).then_some(Fork {
+                length: along,
+                segment: s,
+                fraction: offset / length,
+                arm,
+            });
         }
         None
     }

@@ -171,7 +171,8 @@ fn marks(net: &Network, links: &[[Option<(usize, bool)>; 2]], classes: &Classes)
         let span = hypot(sub(net.vertex_xy[next], net.vertex_xy[j])) * metres(net.vertex_xy[j][1]);
         let mut end = next;
         let mut along = span;
-        let reach = net.sides.fork[i].map_or(net.sides.distance[i], |f| f.length) + APPROACH_SLACK_M;
+        let reach =
+            net.sides.fork[i].map_or(net.sides.distance[i] + APPROACH_SLACK_M, |f| f.length + super::PRECISION_M);
         if net.sides.fork[i].is_some() {
             let w = net.osm_way[o];
             while !net.vertex_junction[end] && end > net.way_first[w] && end < net.way_last[w] {

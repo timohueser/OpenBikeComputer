@@ -230,6 +230,31 @@ fn a_fork_ends_at_first_separation_or_the_bed_distance_and_never_extends_across_
 }
 
 #[test]
+fn opposing_approaches_pin_only_their_own_end_of_a_sparse_link() {
+    let place = engelberg();
+    let line = |p: &[(f64, f64)]| place.line(p, None);
+    let south = way("primary", line(&[(-60., 0.), (0., 0.), (60., 0.)]), plain);
+    let north = way("primary", line(&[(-60., 3.), (12., 3.), (60., 3.)]), plain);
+    let link = way("service", line(&[(0., 0.), (12., 3.)]), plain);
+    let classes = table().1;
+    let net = Network::new(&[&south, &north, &link], &classes).unwrap();
+    let (pins, _, _) = rows::approaches(&net, &classes);
+    let (a, b) = (net.way_first[2], net.way_last[2]);
+    let heights: Vec<_> = (a..=b)
+        .filter_map(|v| {
+            let row = pins.variables.iter().find(|row| row[0] == net.vertex_var[v])?;
+            Some((v, row[1]))
+        })
+        .collect();
+    assert_eq!(heights.len(), 2);
+    for &(v, leader) in &heights {
+        let on_south = place.east_north(net.vertex_xy[v]).0 < 6.;
+        let w = if on_south { 0 } else { 1 };
+        assert!((net.way_first[w]..=net.way_last[w]).any(|i| net.vertex_var[i] == leader));
+    }
+}
+
+#[test]
 fn a_path_leaves_a_road_as_a_ramp_and_climbs_on_with_the_terrain() {
     // A road on a terrace 2 m over flat ground, with its edge 1 m beside it, and a path that leaves it
     // north: past the approach, the path runs down as a ramp. On a hillside of 50 % instead, the path
