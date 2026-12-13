@@ -7,8 +7,8 @@
 
 use std::cell::Cell;
 
-use obc_elevation::grid::{cell_base_sample, lattice_coord};
-use obc_elevation::{ElevationSource, TerrainElevation, TerrainReader, TerrainTables, TileCache};
+use obc_elevation::grid::{cell_base_sample, lattice_coord, locate};
+use obc_elevation::{ElevationSource, NullElevation, TerrainElevation, TerrainReader, TerrainTables, TileCache};
 use obc_formats::io::{ByteSource, Error, SliceSource};
 use obc_formats::obct::{
     cell_tiles_log2, DIR_ENTRY_LEN, GRID_ORIGIN, HDR_CELL_COLS, HDR_CELL_LOG2, HDR_CELL_MIN_I, HDR_CELL_MIN_J,
@@ -279,6 +279,7 @@ fn sampling_matches_the_naive_model_on_random_terrain() {
             let (lat, lon) = rng.query();
             let got = elevation.sample(lat, lon);
             assert_eq!(got, terrain.model(lat, lon), "seed {} at ({lat}, {lon})", terrain.seed);
+            assert_eq!(NullElevation.sample(lat, lon), None);
             answered += got.is_some() as u32;
         }
         answered
@@ -291,6 +292,19 @@ fn sampling_matches_the_naive_model_on_random_terrain() {
         answered += run::<1>(&terrain, &bytes, &mut rng) + run::<4>(&terrain, &bytes, &mut rng);
     }
     assert!(answered > 48 * 600 / 4, "{answered} queries had a height");
+}
+
+/// The bakers read the world box from `locate`, and no file reaches its edges: half open, and the
+/// ends of `i32` are outside and do not wrap.
+#[test]
+fn the_world_box_is_half_open_and_int32_safe() {
+    let last = GRID_ORIGIN + (WORLD_SIDE - 1) as i32;
+    assert!(locate(GRID_ORIGIN, GRID_ORIGIN, 9).is_some());
+    assert!(locate(last, last, 9).is_some());
+    for outside in [i32::MIN, GRID_ORIGIN - 1, last + 1, i32::MAX] {
+        assert!(locate(outside, 0, 9).is_none(), "latitude {outside}");
+        assert!(locate(0, outside, 9).is_none(), "longitude {outside}");
+    }
 }
 
 /// Two files with the same offsets and other heights share one cache, and the medium fails now

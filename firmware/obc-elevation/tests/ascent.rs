@@ -24,6 +24,7 @@ impl Rng {
 #[test]
 fn the_dead_band_books_whole_moves_from_its_reference_and_nothing_else() {
     assert_eq!(DeadBand::<f64>::new().threshold(), ELE_DEADBAND_M);
+    assert_eq!(DeadBand::<f32>::new().threshold(), ELE_DEADBAND_M as f32);
     let mut booked = 0;
     for seed in 0..64 {
         let mut rng = Rng(seed);
