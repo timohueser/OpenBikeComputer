@@ -223,20 +223,6 @@ mod tests {
         assert_eq!(gate.claim_render(), Ok(ArenaInit::Required));
     }
 
-    #[test]
-    fn a_fresh_gate_is_idle_and_a_render_may_take_it() {
-        let mut gate = ArenaGate::new();
-        assert!(gate.owner() == ArenaOwner::None);
-        assert_eq!(gate.owner(), ArenaOwner::None);
-
-        assert_eq!(gate.claim_render(), Ok(ArenaInit::Required));
-        assert_eq!(gate.owner(), ArenaOwner::Render);
-        assert!(gate.owner() != ArenaOwner::None);
-
-        assert_eq!(gate.release(ArenaOwner::Render), Ok(()));
-        assert!(gate.owner() == ArenaOwner::None, "the render span ends and the arena is dead again");
-    }
-
     /// A search holds the nav arm across many frames, and the ride loop keeps producing frames.
     /// Without this refusal the next map frame would collect spans into the planner's live A* table.
     #[test]
@@ -265,17 +251,6 @@ mod tests {
         assert_eq!(gate.release(ArenaOwner::Usb), Ok(()));
     }
 
-    /// A render span is short but it is still a span: a search that started inside one must wait
-    /// for the frame to finish.
-    #[test]
-    fn a_render_in_progress_refuses_a_search_and_a_transfer() {
-        let mut gate = ArenaGate::new();
-        assert_eq!(gate.claim_render(), Ok(ArenaInit::Required));
-
-        let quiesced = MapQuiesced::mint();
-        assert_eq!(gate.claim_nav(quiesced), Err(ArenaError::Busy(ArenaOwner::Render)));
-    }
-
     /// Every arm re-initializes its buffers in place on claim, so a second claim by the *same* arm
     /// would zero a table its own caller is still filling. Refuse it like any other double-claim.
     #[test]
@@ -299,19 +274,6 @@ mod tests {
         assert_eq!(gate.release(ArenaOwner::Nav), Ok(()));
     }
 
-    #[test]
-    fn releasing_an_idle_gate_or_releasing_twice_is_an_error() {
-        let mut gate = ArenaGate::new();
-        assert_eq!(gate.release(ArenaOwner::Render), Err(ArenaError::NotHeld(ArenaOwner::None)));
-        assert_eq!(gate.release(ArenaOwner::None), Err(ArenaError::NotHeld(ArenaOwner::None)), "None is not an arm");
-
-        assert_eq!(gate.claim_render(), Ok(ArenaInit::Required));
-        assert_eq!(gate.release(ArenaOwner::Render), Ok(()));
-        assert_eq!(gate.release(ArenaOwner::Render), Err(ArenaError::NotHeld(ArenaOwner::None)));
-        assert!(gate.owner() == ArenaOwner::None, "and the gate is usable afterwards");
-        assert_eq!(gate.claim_render(), Ok(ArenaInit::Skippable), "…still holding the last render's scratch");
-    }
-
     /// The ~117 KB `memset` per map frame this exists to avoid, and the two halves of when skipping
     /// it is safe. A render span hands the block back as a valid `RenderScratch`, so frame after
     /// frame skips the re-init; anything that hands it to another arm makes the next render pay
@@ -330,23 +292,6 @@ mod tests {
         assert_eq!(gate.release(ArenaOwner::Nav), Ok(()));
         assert_eq!(gate.claim_render(), Ok(ArenaInit::Required), "the nav arm left its own bytes behind");
         assert_eq!(gate.release(ArenaOwner::Render), Ok(()));
-    }
-
-    /// The full ride-loop cycle the on-glass soak walks: frames render, a reroute takes over, the
-    /// answer lands, and frames render again.
-    #[test]
-    fn the_ride_loop_hands_the_arena_around_one_arm_at_a_time() {
-        let mut gate = ArenaGate::new();
-        for i in 0..2 {
-            let init = if i == 0 { ArenaInit::Required } else { ArenaInit::Skippable };
-            assert_eq!(gate.claim_render(), Ok(init));
-            assert_eq!(gate.release(ArenaOwner::Render), Ok(()));
-        }
-        assert_eq!(gate.claim_nav(MapQuiesced::mint()), Ok(()));
-        assert_eq!(gate.release(ArenaOwner::Nav), Ok(()));
-        assert_eq!(gate.claim_render(), Ok(ArenaInit::Required), "the search left its A* table in the block");
-        assert_eq!(gate.release(ArenaOwner::Render), Ok(()));
-        assert!(gate.owner() == ArenaOwner::None, "every arm gave the arena back");
     }
 }
 

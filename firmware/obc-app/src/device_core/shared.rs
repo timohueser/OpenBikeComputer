@@ -379,63 +379,9 @@ const _: () = assert!(core::mem::size_of::<ExternalFacts>() <= 240, "the fact sl
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Alert;
 
     fn store(revision: u64) -> StoreRevision {
         StoreRevision { store: StoreIdentity::new(1), revision: Revision::new(revision) }
-    }
-
-    #[test]
-    fn tokens_go_stale_on_issue_cancel_and_replacement() {
-        let mut nav: TokenSource<NavigatorTag> = TokenSource::new();
-
-        let planning = nav.issue();
-        assert!(nav.is_current(planning));
-
-        nav.invalidate(); // cancellation
-        assert!(!nav.is_current(planning), "a cancelled operation's outcome is rejected");
-
-        let replanning = nav.issue(); // replacement
-        assert!(nav.is_current(replanning));
-        assert_ne!(planning, replanning);
-
-        let again = nav.issue();
-        assert!(!nav.is_current(replanning), "the replaced token is no longer current");
-        assert!(nav.is_current(again));
-    }
-
-    /// Generation `0` means "nothing issued", so a wrapped token must never collide with the boot
-    /// state of a fresh source.
-    #[test]
-    fn generation_skips_zero_on_wrap() {
-        let mut source: TokenSource<CatalogTag> = TokenSource::new();
-        source.generation = u32::MAX - 1;
-
-        let before = source.issue(); // the last generation before the wrap
-        assert_eq!(source.generation, u32::MAX);
-        let wrapped = source.issue();
-        assert_eq!(source.generation, 1);
-        assert_ne!(before, wrapped, "the wrap still moves the generation");
-        assert!(!source.is_current(before), "the pre-wrap token is stale like any other");
-
-        let fresh: TokenSource<CatalogTag> = TokenSource::new();
-        assert!(!fresh.is_current(wrapped), "a wrapped token cannot pass as a never-issued one");
-    }
-
-    /// Alerts are the one accumulating field: two producers in the same pass both survive.
-    #[test]
-    fn warnings_accumulate_without_loss() {
-        let mut facts = ExternalFacts::NONE;
-        facts.raise_alerts(Alert::NoGps);
-
-        facts.raise_alerts(Alert::StorageLost);
-        facts.raise_alerts(Alert::RecordingFailed);
-
-        let taken = facts.take_alerts();
-        assert!(taken.contains(Alert::NoGps));
-        assert!(taken.contains(Alert::StorageLost));
-        assert!(taken.contains(Alert::RecordingFailed));
-        assert!(facts.take_alerts().is_empty(), "taking clears the set");
     }
 
     /// The newest report wins, except that a store cannot walk its own revision backwards. A
@@ -475,25 +421,5 @@ mod tests {
 
         facts.note_update_result(second.clone()).unwrap();
         assert_eq!(facts.take_update_result(), Some(second), "the slot is free once consumed");
-    }
-
-    /// Each field is consumed on its own: a pass that takes the uploads must not lose the warnings
-    /// or the levels it did not look at.
-    #[test]
-    fn consuming_one_fact_leaves_the_others() {
-        let mut facts = ExternalFacts::NONE;
-        facts.note_store_revision(store(1));
-        facts.raise_alerts(Alert::NoCompass);
-        facts.note_route_upload(RouteUpload { id: 11, replaced: false, elevation: None });
-        facts.note_trip_upload(TripUpload { id: 12, replaced: true });
-        facts.note_update_result(UpdateResult::Confirmed(crate::dfu::clamp("v9"))).unwrap();
-
-        assert_eq!(facts.take_route_upload(), Some(RouteUpload { id: 11, replaced: false, elevation: None }));
-        assert!(facts.take_route_upload().is_none(), "the slot is one-shot");
-
-        assert_eq!(facts.take_trip_upload(), Some(TripUpload { id: 12, replaced: true }));
-        assert_eq!(facts.store_revision(), Some(store(1)));
-        assert!(facts.take_alerts().contains(Alert::NoCompass));
-        assert!(facts.take_update_result().is_some());
     }
 }

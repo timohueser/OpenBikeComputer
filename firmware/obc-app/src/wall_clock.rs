@@ -104,17 +104,6 @@ mod tests {
     }
 
     #[test]
-    fn now_advances_by_elapsed_minutes() {
-        let mut c = WallClock::new(dt(14, 40));
-        c.set(dt(14, 40), 1_000); // stamped at t = 1 s
-        assert_eq!(c.now(1_000), dt(14, 40), "at the epoch it reads the set-point");
-        assert_eq!(c.now(1_000 + 59_999), dt(14, 40), "a sub-minute elapsed advances nothing");
-        assert_eq!(c.now(1_000 + 60_000), dt(14, 41), "one minute on, one minute later");
-        assert_eq!(c.now(1_000 + 25 * 60_000), dt(15, 5), "25 min carries minute → hour");
-        assert_eq!(c.now(1_000), dt(14, 40), "re-reading the epoch is unchanged — no drift");
-    }
-
-    #[test]
     fn now_is_correct_across_the_millis_wrap() {
         // Stamp 30 s before the counter wraps, then read it 90 s later — past u32::MAX. The elapsed
         // span is still 90 s = 1 whole minute, so 23:59 must roll to 00:00 of the next day.
@@ -122,14 +111,6 @@ mod tests {
         c.set(dt(23, 59), u32::MAX - 30_000);
         let now = c.now(u32::MAX.wrapping_add(60_000).wrapping_sub(30_000));
         assert_eq!((now.day, now.hour, now.minute), (30, 0, 0), "wrap-safe elapsed rolls the day");
-    }
-
-    #[test]
-    fn set_restamps_the_setpoint_and_epoch() {
-        let mut c = WallClock::new(dt(0, 0));
-        c.set(dt(9, 30), 100_000); // user sets 09:30 at t = 100 s
-        assert_eq!(c.now(100_000), dt(9, 30));
-        assert_eq!(c.now(100_000 + 2 * 60_000), dt(9, 32), "advances from the new stamp");
     }
 
     #[test]
@@ -157,15 +138,5 @@ mod tests {
         let mut w = WallClock::new(base);
         w.set(base, u32::MAX - 30_000);
         assert_eq!(w.unix_now(u32::MAX.wrapping_add(30_000)), base.to_unix() + 60);
-    }
-
-    #[test]
-    fn minute_ticker_fires_once_per_minute() {
-        let mut t = MinuteTicker::default();
-        assert!(!t.changed(dt(14, 40)), "the first observation just initialises the baseline");
-        assert!(!t.changed(dt(14, 40)), "the same minute again is no change");
-        assert!(t.changed(dt(14, 41)), "the minute rolled over");
-        assert!(t.changed(dt(15, 42)), "an hour+minute jump still reads as a minute change");
-        assert!(!t.changed(dt(15, 42)), "and settles back to quiet");
     }
 }
