@@ -2,8 +2,7 @@
 //!
 //! Three levels and nothing else. Two say a planner run holds the scratch arena's nav arm (one per
 //! [`PlanFamily`]), and one says a bulk transfer holds the store. Everything that asks "is a search
-//! live?" reads these levels: the freeze, the two arena proof tokens, and the pass's admission
-//! stage.
+//! live?" reads these levels: the freeze and the two arena proof tokens.
 //!
 //! A route search and a map render want the same RAM (the arena's `render ⊥ nav` rule), so while the
 //! device recalculates, the map stops. The host skips map redraws and leaves the last frame on
@@ -28,8 +27,8 @@ use crate::arena_gate::{MapQuiesced, TransferReady};
 use crate::navigator::PlanFamily;
 
 /// What the device is busy with, as the rider would name it. The ranking decides only what the
-/// rider is told; admission reads the levels, because a search and a transfer exclude different
-/// things.
+/// rider is told; the arena proofs read the levels, because a search and a transfer exclude
+/// different things.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModeState {
     Free,
@@ -103,13 +102,6 @@ impl CoreMode {
         }
     }
 
-    /// Whether a new heavy operation may start. Reads the levels, not [`state`](CoreMode::state): a
-    /// search and a transfer each exclude heavy work on their own, so the ranking must not be able
-    /// to hide one behind the other.
-    pub(crate) fn admits_heavy(&self) -> bool {
-        !self.searching() && !self.transferring
-    }
-
     /// Whether the freeze is engaged: a live search and a base screen that would draw a map.
     pub(crate) fn frozen(&self, base_draws_map: bool) -> bool {
         self.searching() && base_draws_map
@@ -170,22 +162,20 @@ mod tests {
     /// The two levels are independent: a transfer teardown never releases a search, and an answer
     /// never ends a transfer.
     #[test]
-    fn a_streaming_transfer_withdraws_heavy_work_and_the_two_levels_are_independent() {
+    fn the_search_and_transfer_levels_are_independent() {
         let mut m = CoreMode::new();
         m.note_transfer(true);
-        assert!(!m.admits_heavy(), "no reroute while docked-transferring");
-        assert!(!m.frozen(true), "…but a transfer is not a freeze: the map plane is the card's");
+        assert!(!m.frozen(true), "a transfer is not a freeze: the map plane is the card's");
 
         m.search_started(PlanFamily::Route);
         m.note_transfer(false); // the transfer concludes mid-search
         assert!(m.searching(), "the search is untouched by a transfer ending");
-        assert!(!m.admits_heavy());
 
         m.note_transfer(true);
         assert!(m.search_ended(PlanFamily::Route), "and the answer releases only the search");
-        assert!(!m.admits_heavy(), "the transfer still holds the store");
+        assert_eq!(m.state(), ModeState::Transferring, "the transfer still holds the store");
         m.note_transfer(false);
-        assert!(m.admits_heavy());
+        assert_eq!(m.state(), ModeState::Free);
     }
 
     /// The proof tokens are the gate, and `CoreMode` is their only mint. Pin which levels mint one.

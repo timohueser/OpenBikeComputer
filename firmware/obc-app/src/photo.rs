@@ -209,11 +209,9 @@ impl Runtime {
     }
 }
 
-pub fn rectangle() -> Rectangle {
-    Rectangle::new(Point::new(12, 40), Size::new(PHOTO_WIDTH as u32, PHOTO_HEIGHT as u32))
-}
 fn clear<D: DrawTarget>(target: &mut D, color: &impl Fn(u16) -> D::Color) {
-    let _ = target.fill_solid(&rectangle(), color(crate::screen::palette::PARCHMENT));
+    let area = Rectangle::new(Point::new(12, 40), Size::new(PHOTO_WIDTH as u32, PHOTO_HEIGHT as u32));
+    let _ = target.fill_solid(&area, color(crate::screen::palette::PARCHMENT));
 }
 
 impl crate::App {

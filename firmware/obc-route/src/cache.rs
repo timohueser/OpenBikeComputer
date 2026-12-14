@@ -43,8 +43,6 @@ struct RouteCacheInner {
     identity: u32,
     tick: u16,
     slots: [RouteSlot; ROUTE_CHUNK_SLOTS],
-    hits: u32,
-    misses: u32,
 }
 
 impl Default for RouteCache {
@@ -60,21 +58,15 @@ impl RouteCache {
         RouteCache { inner: RefCell::new(RouteCacheInner::new()) }
     }
 
-    /// Drop every resident slot and zero the counters. A route switch already invalidates through
-    /// [`RouteReader::new_cached`](crate::RouteReader::new_cached). Only the slot tags and counters
-    /// are touched.
+    /// Drop every resident slot. A route switch already invalidates through
+    /// [`RouteReader::new_cached`](crate::RouteReader::new_cached). Only the slot tags and the
+    /// clock are touched.
     ///
     /// # Panics
     /// Panics while a [`RouteReader::with_chunk`](crate::RouteReader::with_chunk) callback walks a
     /// chunk this cache holds.
     pub fn clear(&self) {
         self.inner.borrow_mut().clear();
-    }
-
-    /// `(hits, misses)` since the last [`clear`](Self::clear), for the tests.
-    pub fn stats(&self) -> (u32, u32) {
-        let inner = self.inner.borrow();
-        (inner.hits, inner.misses)
     }
 
     /// Bind the cache to one parsed route. A different identity clears every same-index slot
@@ -95,7 +87,6 @@ impl RouteCache {
             inner.adopt(identity);
             let tag = u16::try_from(key).ok()?.checked_add(1)?;
             let i = inner.slots.iter().position(|s| s.tag == tag)?;
-            inner.hits = inner.hits.saturating_add(1);
             inner.slots[i].used = inner.touch();
             i
         };
@@ -110,7 +101,6 @@ impl RouteCache {
             return;
         };
         inner.adopt(identity);
-        inner.misses = inner.misses.saturating_add(1);
         let i = lru_victim(inner.slots.iter().map(|s| (s.tag == 0, s.used)));
         let t = inner.touch();
         let s = &mut inner.slots[i];
@@ -131,8 +121,6 @@ impl RouteCacheInner {
             identity: 0,
             tick: 0,
             slots: [const { RouteSlot { tag: 0, used: 0, len: 0, body: [0; BODY_CAP] } }; ROUTE_CHUNK_SLOTS],
-            hits: 0,
-            misses: 0,
         }
     }
 
@@ -143,15 +131,13 @@ impl RouteCacheInner {
         }
     }
 
-    /// Invalidate the slots and reset the counters without changing the adopted identity, so a
-    /// reader over the same index simply starts cold.
+    /// Invalidate the slots and reset the clock without changing the adopted identity, so a reader
+    /// over the same index simply starts cold.
     fn clear(&mut self) {
         for s in &mut self.slots {
             s.tag = 0;
         }
         self.tick = 0;
-        self.hits = 0;
-        self.misses = 0;
     }
 
     #[inline]

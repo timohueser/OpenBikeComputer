@@ -1,19 +1,12 @@
-// The browser grid boundary, pinned to the Rust producer.
-//
-// Every vector below is copied from `host/obc-pack/src/grid.rs`'s own tests — the same
-// ids, the same squares, the same edge cases, including the ones that only fail when a
-// division truncates toward zero instead of flooring. The builder resolves a drawn box
-// to cell ids and the bakery resolved ground to the *same* ids; if the two arithmetics
-// drift, the symptom is not an exception but a map with a silent hole in it.
-//
-// The Rust squares are quoted in that side's `(min_lon, min_lat, max_lon, max_lat)`
-// order in the comments; the assertions use this module's named `lat/lon` object.
+// The browser grid boundary. `builder/wasm/src/browser.rs` does its own float arithmetic
+// (floor, clamp, the enumeration ceiling, the id spelling) over `obc_formats::grid`, and has
+// no Rust tests of its own, so its edges are pinned here. The shared lattice arithmetic is
+// owned by the Rust tests of `host/obc-map-core/src/grid.rs`.
 
 import { describe, expect, it } from "vitest";
 import {
     axisCells,
     cellContaining,
-    cellContains,
     cellId,
     cellsIntersecting,
     cellSquare,
@@ -25,77 +18,11 @@ import {
     MAX_CELL_LOG2,
     MAX_ENUMERATED_CELLS,
     MIN_CELL_LOG2,
-    onGridLine,
     parseCellId,
     WORLD_SIDE,
 } from "../core/grid";
 
-describe("grid constants", () => {
-    it("formats the unchecked indices returned below the grid origin", () => {
-        const cell = cellContaining(18, GRID_ORIGIN - 1, GRID_ORIGIN - 1);
-        expect(formatCellId(cell)).toBe("18/00-1/00-1");
-    });
-    it("are OBCA §1.1's, and every permitted size nests", () => {
-        expect(GRID_ORIGIN).toBe(-268_435_456);
-        expect(WORLD_SIDE).toBe(536_870_912);
-        for (let log2 = MIN_CELL_LOG2; log2 <= MAX_CELL_LOG2; log2++) {
-            const s = 2 ** log2;
-            // `===`, not `toBe`: a negative dividend gives JS's `-0`, which is
-            // `=== 0` but not `Object.is` 0. `onGridLine` compares the same way
-            // and is correct for the same reason.
-            expect(GRID_ORIGIN % s === 0).toBe(true);
-            expect(WORLD_SIDE % s === 0).toBe(true);
-            expect(axisCells(log2) * s).toBe(WORLD_SIDE);
-        }
-        // The world box contains the geographic domain with room to spare.
-        expect(GRID_ORIGIN).toBeLessThan(-180_000_000);
-        expect(GRID_ORIGIN + WORLD_SIDE).toBeGreaterThan(180_000_000);
-    });
-});
-
 describe("cell identity", () => {
-    it("matches the spec's worked example to the microdegree", () => {
-        const a = parseCellId("18/1204/1052");
-        expect(cellSquare(a)).toEqual({
-            minLat: 47_185_920,
-            minLon: 7_340_032,
-            maxLat: 47_448_064,
-            maxLon: 7_602_176,
-        });
-        const b = parseCellId("18/1204/1053");
-        expect(cellSquare(b)).toEqual({
-            minLat: 47_185_920,
-            minLon: 7_602_176,
-            maxLat: 47_448_064,
-            maxLon: 7_864_320,
-        });
-        // Neighbours share the seam exactly: A's maxLon is B's minLon.
-        expect(cellSquare(a).maxLon).toBe(cellSquare(b).minLon);
-        expect(formatCellId(a)).toBe("18/1204/1052");
-    });
-
-    it("owns its square half-open, so every point is in exactly one cell", () => {
-        const a = parseCellId("18/1204/1052");
-        const { minLat, minLon, maxLat, maxLon } = cellSquare(a);
-        expect(cellContains(a, minLat, minLon)).toBe(true);
-        expect(cellContains(a, maxLat, minLon)).toBe(false);
-        expect(cellContains(a, minLat, maxLon)).toBe(false);
-        expect(cellContaining(18, minLat, minLon)).toEqual(a);
-        expect(cellContaining(18, maxLat, maxLon)).toEqual(cellId(18, a.i + 1, a.j + 1));
-        expect(cellContaining(18, maxLat - 1, maxLon - 1)).toEqual(a);
-    });
-
-    it("pads ids to §1.3's width, and widens rather than truncates", () => {
-        expect(idWidth(20)).toBe(4);
-        expect(idWidth(18)).toBe(4);
-        expect(idWidth(16)).toBe(4);
-        expect(idWidth(10)).toBe(6);
-        expect(formatCellId(cellId(10, 7, 9))).toBe("10/000007/000009");
-        expect(parseCellId("10/000007/000009")).toEqual(cellId(10, 7, 9));
-        // Lenient in, canonical out.
-        expect(formatCellId(parseCellId("18/7/9"))).toBe("18/0007/0009");
-    });
-
     it.each([
         ["18/2048/0", "2^18 has 2048 cells per axis, so 2048 is past the end"],
         ["9/0/0", "2^9 is below the grid's minimum size"],
@@ -107,70 +34,17 @@ describe("cell identity", () => {
     ])("rejects %s (%s)", (id) => {
         expect(() => parseCellId(id)).toThrow(GridError);
     });
-
-    // The nesting the catalog's own example exercises: one region's fine cell,
-    // its mid parent and its coarse grandparent, from `region-cells.example.json`.
-    it("nests the bands the example region names", () => {
-        const fine = parseCellId("18/1204/1052");
-        const mid = parseCellId("19/0602/0526");
-        const coarse = parseCellId("20/0301/0263");
-        const sq = cellSquare(fine);
-        expect(cellContaining(19, sq.minLat, sq.minLon)).toEqual(mid);
-        expect(cellContaining(20, sq.minLat, sq.minLon)).toEqual(coarse);
-        // A coarse cell wholly contains the fine one — that is what makes the
-        // coarse band's coverage generous without a second rule.
-        const c = cellSquare(coarse);
-        expect(c.minLat).toBeLessThanOrEqual(sq.minLat);
-        expect(c.maxLat).toBeGreaterThanOrEqual(sq.maxLat);
-    });
 });
 
-describe("the negative origin", () => {
-        // The grid half of the alignment theorem; the quadtree half is the assembler's,
-        // not this client's.
-    it("floors rather than truncates at and below the origin", () => {
-        const c = cellId(20, 0, 0);
-        expect(cellSquare(c)).toEqual({
-            minLat: GRID_ORIGIN,
-            minLon: GRID_ORIGIN,
-            maxLat: GRID_ORIGIN + 2 ** 20,
-            maxLon: GRID_ORIGIN + 2 ** 20,
-        });
-        expect(cellContaining(20, GRID_ORIGIN, GRID_ORIGIN)).toEqual(c);
-        // One µdeg into the first cell, and one µdeg below the second's min —
-        // both land where a truncating division would not.
-        expect(cellContaining(20, GRID_ORIGIN + 1, GRID_ORIGIN + 1)).toEqual(c);
-        expect(cellContaining(20, GRID_ORIGIN + 2 ** 20 - 1, GRID_ORIGIN)).toEqual(c);
-    });
-
-    it("floors *below* the origin, which is the only place trunc differs", () => {
-            // The vector that earns `floorDiv` its keep. Everything else in this describe
-            // block is at or above the origin, where `Math.trunc` gives the same answer,
-            // so this deliberately reaches outside the world box to state what the
-            // division does there.
-        expect(cellContaining(20, GRID_ORIGIN - 1, GRID_ORIGIN - 1)).toEqual({ log2: 20, i: -1, j: -1 });
-        // One µdeg past a whole cell below the origin: floor says the second
-        // cell down, trunc says the first.
-        expect(cellContaining(18, GRID_ORIGIN - 2 ** 18 - 1, GRID_ORIGIN - 2 ** 18 - 1)).toEqual({
-            log2: 18,
-            i: -2,
-            j: -2,
-        });
-        // A negative index is not a cell: `cellId` refuses to mint one, so a
-        // below-origin answer cannot be mistaken for a published square.
+describe("cellContaining", () => {
+    it("owns a square half-open and floors at and below the origin, where trunc differs", () => {
+        const s = 2 ** 18;
+        expect(cellContaining(18, GRID_ORIGIN, GRID_ORIGIN)).toEqual(cellId(18, 0, 0));
+        expect(cellContaining(18, GRID_ORIGIN + s - 1, GRID_ORIGIN + s)).toEqual(cellId(18, 0, 1));
+        expect(cellContaining(18, GRID_ORIGIN - 1, GRID_ORIGIN - 1)).toEqual({ log2: 18, i: -1, j: -1 });
+        expect(cellContaining(18, GRID_ORIGIN - s - 1, GRID_ORIGIN - s)).toEqual({ log2: 18, i: -2, j: -1 });
+        // A below-origin answer cannot be mistaken for a published square.
         expect(() => cellId(18, -1, 0)).toThrow(GridError);
-    });
-
-    it("puts Cape Town in a cell whose square really contains it", () => {
-        const c = cellContaining(18, -33_900_000, 18_400_000);
-        const { minLat, minLon, maxLat, maxLon } = cellSquare(c);
-        expect(minLat).toBeLessThanOrEqual(-33_900_000);
-        expect(-33_900_000).toBeLessThan(maxLat);
-        expect(minLon).toBeLessThanOrEqual(18_400_000);
-        expect(18_400_000).toBeLessThan(maxLon);
-        expect(maxLat - minLat).toBe(2 ** 18);
-        expect(onGridLine(minLat, 18)).toBe(true);
-        expect(onGridLine(minLon, 18)).toBe(true);
     });
 });
 
@@ -205,57 +79,17 @@ describe("cellsIntersecting", () => {
         }
     });
 
-    it("is generous at coarse sizes for the same box", () => {
-        // The epic's coverage rule, seen from the builder: one box, four bands,
-        // precise at 2^18 and whole-cell context at 2^20.
-        const box = { minLat: 47_200_000, minLon: 7_400_000, maxLat: 47_300_000, maxLon: 7_500_000 };
-        expect(cellsIntersecting(18, box)).toHaveLength(1);
-        expect(cellsIntersecting(20, box)).toHaveLength(1);
-        const coarse = cellSquare(cellsIntersecting(20, box)[0]);
-        const fine = cellSquare(cellsIntersecting(18, box)[0]);
-        expect(coarse.maxLat - coarse.minLat).toBe(4 * (fine.maxLat - fine.minLat));
-    });
-
     it("returns nothing for an inverted box", () => {
         expect(cellsIntersecting(18, { minLat: 10, minLon: 10, maxLat: 0, maxLon: 20 })).toEqual([]);
         expect(cellsIntersecting(18, { minLat: 0, minLon: 20, maxLat: 10, maxLon: 10 })).toEqual([]);
     });
 
-    it("refuses a cell size the grid does not admit", () => {
-        expect(() => cellsIntersecting(9, { minLat: 0, minLon: 0, maxLat: 1, maxLon: 1 })).toThrow(GridError);
-    });
-
-    it("refuses to enumerate more cells than it will hand back", () => {
-        // A zoomed-out map view is one drag away from asking for the world, and
-        // the answer is a product of two spans: 2048 × 2048 at 2^18. Refused
-        // before anything is allocated.
-        const world = {
-            minLat: GRID_ORIGIN,
-            minLon: GRID_ORIGIN,
-            maxLat: GRID_ORIGIN + WORLD_SIDE - 1,
-            maxLon: GRID_ORIGIN + WORLD_SIDE - 1,
-        };
-        expect(() => cellsIntersecting(18, world)).toThrow(GridError);
-        expect(() => cellsIntersecting(18, world)).toThrow(/smaller area/);
-        // The ceiling is the mirror's, not a caller's, and it is adjustable for
-        // the one caller that knows better (a test oracle, a batch job).
+    it("enumerates up to the ceiling and refuses one row more", () => {
         const s = 2 ** 18;
-        const wide = {
-            minLat: GRID_ORIGIN,
-            minLon: GRID_ORIGIN,
-            maxLat: GRID_ORIGIN + 299 * s,
-            maxLon: GRID_ORIGIN + 299 * s,
-        };
-        expect(() => cellsIntersecting(18, wide)).toThrow(GridError);
-        expect(cellsIntersecting(18, wide, 300 * 300)).toHaveLength(300 * 300);
-        // Right at the limit is fine: 256 × 256 cells.
-        const exactly = {
-            minLat: GRID_ORIGIN,
-            minLon: GRID_ORIGIN,
-            maxLat: GRID_ORIGIN + 255 * s,
-            maxLon: GRID_ORIGIN + 255 * s,
-        };
-        expect(cellsIntersecting(18, exactly)).toHaveLength(MAX_ENUMERATED_CELLS);
+        const side = Math.sqrt(MAX_ENUMERATED_CELLS);
+        const rows = (n: number) => ({ minLat: GRID_ORIGIN, minLon: GRID_ORIGIN, maxLat: GRID_ORIGIN + (n - 1) * s, maxLon: GRID_ORIGIN + (side - 1) * s });
+        expect(cellsIntersecting(18, rows(side))).toHaveLength(MAX_ENUMERATED_CELLS);
+        expect(() => cellsIntersecting(18, rows(side + 1))).toThrow(/smaller area/);
     });
 
     it("covers nothing for a box wholly outside the world box", () => {
@@ -274,46 +108,19 @@ describe("cellsIntersecting", () => {
     });
 });
 
-describe("onGridLine", () => {
-    it("is true only on the lines, and coarse lines are also fine lines", () => {
-        const s = 2 ** 18;
-        expect(onGridLine(GRID_ORIGIN, 18)).toBe(true);
-        expect(onGridLine(GRID_ORIGIN + 5 * s, 18)).toBe(true);
-        expect(onGridLine(GRID_ORIGIN + 5 * s + 1, 18)).toBe(false);
-        expect(onGridLine(47_185_920, 18)).toBe(true);
-        expect(onGridLine(47_185_921, 18)).toBe(false);
-        const coarse = GRID_ORIGIN + 3 * 2 ** 20;
-        expect(onGridLine(coarse, 20)).toBe(true);
-        expect(onGridLine(coarse, 18)).toBe(true);
-        expect(onGridLine(GRID_ORIGIN + 2 ** 18, 18)).toBe(true);
-        expect(onGridLine(GRID_ORIGIN + 2 ** 18, 20)).toBe(false);
-    });
-});
-
 describe("coverageBbox", () => {
-    it("is null for nothing and the union's box otherwise", () => {
+    it("is null for no cells, so a focus on nothing moves no map", () => {
         expect(coverageBbox([])).toBeNull();
-        const box = coverageBbox([parseCellId("18/1204/1052"), parseCellId("18/1205/1053")]);
-        expect(box).toEqual({
-            minLat: 47_185_920,
-            minLon: 7_340_032,
-            maxLat: 47_710_208,
-            maxLon: 7_864_320,
-        });
     });
 
-    it("is a viewport, not a cell set — it does not round-trip", () => {
-            // Worth pinning, because the trap is inviting. Two diagonal cells have a
-            // bounding box spanning four — and re-resolving it yields *nine*, because the
-            // box's `max` edges sit exactly on grid lines and a vertex on the line belongs
-            // to the cell above and east of it. A caller that stored the box instead of the
-            // set would widen a two-cell selection into nine cells' worth of download.
-        const diagonal = [parseCellId("18/1204/1052"), parseCellId("18/1205/1053")];
-        expect(cellsIntersecting(18, coverageBbox(diagonal)!)).toHaveLength(9);
+    // `obc_grid_coverage` of builder/wasm/src/browser.rs has no Rust test of its own.
+    it("is the union's box", () => {
+        const box = coverageBbox([parseCellId("18/1204/1052"), parseCellId("18/1205/1053")]);
+        expect(box).toEqual({ minLat: 47_185_920, minLon: 7_340_032, maxLat: 47_710_208, maxLon: 7_864_320 });
     });
 });
 
-describe("the properties the vectors above are examples of", () => {
+describe("properties", () => {
     /** mulberry32: seeded, so a red run names a case. */
     function seededRandom(seed: number): () => number {
         let s = seed;

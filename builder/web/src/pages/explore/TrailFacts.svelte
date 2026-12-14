@@ -87,14 +87,12 @@
         grid-template-columns: 1fr 1fr;
         gap: 14px 12px;
     }
-    h3 {
-        color: var(--ink-soft);
-        font: 13px/1.3 var(--sans);
-    }
     .description {
         margin: 14px 0 0;
     }
     h3 {
+        color: var(--ink-soft);
+        font: 13px/1.3 var(--sans);
         margin: 20px 0 0;
         padding-bottom: 6px;
         border-bottom: 1px solid var(--line);

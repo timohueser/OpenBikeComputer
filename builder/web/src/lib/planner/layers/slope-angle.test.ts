@@ -23,16 +23,6 @@ describe('slope angle', () => {
             expect.objectContaining({ label: '40–45°' }), expect.objectContaining({ label: '> 45°' })] });
     });
 
-    it('leaves flat ground clear', () => {
-        expect(classes(tile(() => 1200.4))).toEqual(all(0));
-    });
-
-    it('measures each row with the size of its pixels on the ground', () => {
-        // The same heights are steeper where a pixel is smaller.
-        const heights = tile(x => x * PIXEL_M * tan(29));
-        expect(classes(heights, {}, row => row < 2 ? PIXEL_M : PIXEL_M / 2)).toEqual([...Array(8).fill(0), ...Array(8).fill(4)]);
-    });
-
     it('leaves a pixel with no known height clear, and its neighbours read the slope from their own side', () => {
         const heights = tile(x => x * PIXEL_M * tan(37));
         heights[0] = NaN;

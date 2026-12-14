@@ -34,7 +34,7 @@
         segments = [], gaps = [], coordinates = [], highlightedLines = [], surfaceHighlight = false, points = [], action, selectedId = null, hoveredId = null, callout = null,
         drawing = null, highlightedPlaceIds = [], theme = "light", contours = true, slopeAngle = false, wayLayer = null, pickMode = false,
         routing = false, draw = false,
-        showRoute = true, hoverProgress = null, center = [8.8, 48.65], zoom = 7,
+        showRoute = true, hoverProgress = null,
         placeKinds = [], highlightedKind = null, mapOverlays = { network: 'none', access: false }, accessMode = 'cycling', routingPackage, dataLayer, bottomInset = 0, bottomKept = 0,
         onPick = null, part = null, week = null, activeNight = null, lit = null, towns = [], litStop = null,
         onStopHover, onStopOpen, onEmptyClick, onPointSelect, onPointHover, onPointMove, onPointPreview, onDayEndDrag, onLegClick, onInsert, onDrawn, onPlaceClick, onBounds, onRiderMove, onMoveStart, onZoom, onRouteHover, onDayClick, popup,
@@ -86,7 +86,6 @@
         onStopHover?: (id: string | null) => void;
         /** A click on the area or the name of a town. */
         onStopOpen?: (id: string) => void;
-        center?: Coordinate; zoom?: number;
         /** A click on no point or line; null outside the region. */
         onEmptyClick?: (coordinate: Coordinate | null) => void;
         onPointSelect?: (id: string) => void;
@@ -100,7 +99,7 @@
         onDrawn?: (legEndId: string, coordinates: Coordinate[]) => void;
         onPlaceClick?: (place: Place) => void;
         onBounds?: (bounds: [number, number, number, number], preserveSearch: boolean) => void;
-        popup?: Snippet;
+        popup: Snippet;
         /** The rider starts to move the map, by pointer, wheel or keyboard. */
         onRiderMove?: () => void;
         /** The map starts to move, by the rider or by the page. */
@@ -171,7 +170,7 @@
     // The places of a mark that the callout lists, at the level of the click.
     let placeList = $state.raw<{ coordinate: Coordinate; places: TilePlace[]; opener: HTMLButtonElement; level: number } | null>(null);
     // The callout holds the list of a mark, else the overlay details at their click, else the popup of the page at `callout`.
-    const calloutAt = $derived(placeList?.coordinate ?? overlaySelection?.coordinate ?? (popup ? callout : null));
+    const calloutAt = $derived(placeList?.coordinate ?? overlaySelection?.coordinate ?? callout);
     // A popup of the page at another place takes the callout from the list and the overlay details. The place is compared
     // by value: the page can pass an equal coordinate in a new array.
     const calloutPlace = $derived(callout?.join());
@@ -604,7 +603,7 @@
             // `zoomLevelsToOverscale` must stay `undefined`: its default splits the tiles of each vector source past the deepest
             // zoom of the source, and keeps only the source layers that a style layer draws. The route details read a source
             // layer that no style layer draws.
-            map = new maplibregl.Map({ container, center, zoom, maxBounds: config.bounds, style: mapStyle(theme, styleConfig, relief), attributionControl: false, maxPitch: 0, renderWorldCopies: false, zoomLevelsToOverscale: undefined });
+            map = new maplibregl.Map({ container, center: [8.8, 48.65], zoom: 7, maxBounds: config.bounds, style: mapStyle(theme, styleConfig, relief), attributionControl: false, maxPitch: 0, renderWorldCopies: false, zoomLevelsToOverscale: undefined });
             // The script of the tile pictures moves the map.
             if (import.meta.env.DEV) Object.assign(window, { plannerMap: map });
             // The callout fits clear of the controls column and the bottom strip.
@@ -1010,7 +1009,7 @@
             <PlaceList places={placeList.places} onClose={closeList} onPick={(place) => { placeList = null; onPlaceClick?.(asPlace(place)); }} />
         {:else if overlaySelection}
             <MapOverlayDetails selection={overlaySelection} {theme} onclose={() => overlaySelection = null} />
-        {:else if popup}{@render popup()}{/if}
+        {:else}{@render popup()}{/if}
     </div></div>
     {#if routeHint && !overlaySelection}
         <!-- The note starts from the pointer, or from the edge of the free area when the pointer is beyond it. -->

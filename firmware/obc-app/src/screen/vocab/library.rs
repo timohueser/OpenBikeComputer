@@ -78,7 +78,7 @@ const STRIP_H: i32 = 38;
 
 /// A folded route sheet in `area`: white paper in an olive line, its top-right corner folded
 /// down, and along its foot a strip that names what Select does, amber while `focused`. The
-/// caller writes on the paper above [`sheet_strip_top`].
+/// caller writes on the paper above the strip.
 pub(crate) fn folded_sheet(cv: &mut impl Surface, area: Rectangle, action: &str, focused: bool) {
     use palette::*;
     let (x, y, w) = (area.top_left.x, area.top_left.y, area.size.width as i32);
@@ -97,18 +97,13 @@ pub(crate) fn folded_sheet(cv: &mut impl Surface, area: Rectangle, action: &str,
 fn sheet_strip(cv: &mut impl Surface, area: Rectangle, action: &str, focused: bool) {
     use palette::*;
     let (x, w) = (area.top_left.x, area.size.width as i32);
-    let sy = sheet_strip_top(area);
+    let sy = area.top_left.y + area.size.height as i32 - 1 - STRIP_H;
     let (fill, line, ink) = if focused { (AMBER, WOOD, ON_ACCENT) } else { (PARCHMENT, RULE, INK) };
     cv.round(rect(x + 1, sy, w - 2, STRIP_H), 3, fill);
     cv.fill(rect(x + 1, sy, w - 2, 4), fill);
     cv.hline(x + 1, sy, w - 2, line);
     let font = fit_font(action, w - 16, &[Font::Body, Font::Label, Font::Caption]);
     cv.text_vcentered(action, x + w / 2, (sy, STRIP_H), font, TextAlign::Center, ink);
-}
-
-/// The top of a [`folded_sheet`]'s strip.
-pub(crate) fn sheet_strip_top(area: Rectangle) -> i32 {
-    area.top_left.y + area.size.height as i32 - 1 - STRIP_H
 }
 
 /// The climb and descent triangles' width, the size of one Label glyph's cap height.

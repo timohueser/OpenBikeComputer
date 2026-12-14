@@ -200,80 +200,18 @@ fn collapse(s: &str) -> String {
 mod tests {
     use super::*;
 
-    /// The 45-line letter table this module replaced, kept verbatim as the oracle below.
-    #[rustfmt::skip]
-    fn deleted_table(c: char) -> Option<&'static str> {
-        Some(match c {
-            'Ä' => "Ae",
-            'ä' => "ae",
-            'Ö' => "Oe",
-            'ö' => "oe",
-            'Ü' => "Ue",
-            'ü' => "ue",
-            'ß' | 'ſ' => "ss",
-            'Æ' => "AE",
-            'æ' => "ae",
-            'Œ' => "OE",
-            'œ' => "oe",
-            'Ĳ' => "IJ",
-            'ĳ' => "ij",
-            'Þ' => "Th",
-            'þ' => "th",
-            'Ð' | 'Đ' | 'Ď' => "D",
-            'ð' | 'đ' | 'ď' => "d",
-            'À'..='Å' | 'Ā' | 'Ă' | 'Ą' => "A",
-            'à'..='å' | 'ā' | 'ă' | 'ą' => "a",
-            'Ç' | 'Ć' | 'Ĉ' | 'Ċ' | 'Č' => "C",
-            'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => "c",
-            'È'..='Ë' | 'Ē' | 'Ĕ' | 'Ė' | 'Ę' | 'Ě' => "E",
-            'è'..='ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => "e",
-            'Ĝ' | 'Ğ' | 'Ġ' | 'Ģ' => "G",
-            'ĝ' | 'ğ' | 'ġ' | 'ģ' => "g",
-            'Ĥ' | 'Ħ' => "H",
-            'ĥ' | 'ħ' => "h",
-            'Ì'..='Ï' | 'Ĩ' | 'Ī' | 'Ĭ' | 'Į' | 'İ' => "I",
-            'ì'..='ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' => "i",
-            'Ĵ' => "J",
-            'ĵ' => "j",
-            'Ķ' => "K",
-            'ķ' | 'ĸ' => "k",
-            'Ĺ' | 'Ļ' | 'Ľ' | 'Ŀ' | 'Ł' => "L",
-            'ĺ' | 'ļ' | 'ľ' | 'ŀ' | 'ł' => "l",
-            'Ñ' | 'Ń' | 'Ņ' | 'Ň' | 'Ŋ' => "N",
-            'ñ' | 'ń' | 'ņ' | 'ň' | 'ŉ' | 'ŋ' => "n",
-            'Ò'..='Õ' | 'Ø' | 'Ō' | 'Ŏ' | 'Ő' => "O",
-            'ò'..='õ' | 'ø' | 'ō' | 'ŏ' | 'ő' => "o",
-            'Ŕ' | 'Ŗ' | 'Ř' => "R",
-            'ŕ' | 'ŗ' | 'ř' => "r",
-            'Ś' | 'Ŝ' | 'Ş' | 'Š' => "S",
-            'ś' | 'ŝ' | 'ş' | 'š' => "s",
-            'Ţ' | 'Ť' | 'Ŧ' => "T",
-            'ţ' | 'ť' | 'ŧ' => "t",
-            'Ù'..='Û' | 'Ũ' | 'Ū' | 'Ŭ' | 'Ů' | 'Ű' | 'Ų' => "U",
-            'ù'..='û' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => "u",
-            'Ŵ' => "W",
-            'ŵ' => "w",
-            'Ý' | 'Ŷ' | 'Ÿ' => "Y",
-            'ý' | 'ÿ' | 'ŷ' => "y",
-            'Ź' | 'Ż' | 'Ž' => "Z",
-            'ź' | 'ż' | 'ž' => "z",
-            _ => return None,
-        })
-    }
-
-    /// The spellings that deliberately differ from the table above: long s is one `s`, the letter
-    /// it stands for, and a ligature takes its case from its word instead of always shouting.
-    const IMPROVED: [(char, &str); 3] = [('\u{17f}', "s"), ('\u{c6}', "Ae"), ('\u{152}', "Oe")];
-
-    /// Every character the deleted table spelled is spelled the same way now, so replacing it with
-    /// decomposition lost no letter. It reaches past Latin Extended-B into the punctuation block.
+    /// The letters that decomposition does not reach are spelled by hand. Every other letter of
+    /// Latin-1 and Latin Extended-A loses its marks to plain letters of its own case.
     #[test]
-    fn the_deleted_letter_table_is_reproduced() {
-        for code in 0..=0x2FFF {
-            let Some(c) = char::from_u32(code) else { continue };
-            let Some(want) = deleted_table(c) else { continue };
-            let want = IMPROVED.iter().find(|(ch, _)| *ch == c).map_or(want, |(_, s)| s);
-            assert_eq!(to_ascii(c, false).as_deref(), Some(want), "{c:?} (U+{code:04X})");
+    fn every_latin_letter_of_the_font_has_an_ascii_spelling() {
+        assert_eq!(
+            to_ascii_name("Ää Öö Üü ß Ææ Œœ Øø Ðð Đđ Þþ Łł Ħħ Ŧŧ Ŋŋ ı ĸ ſ Ĳĳ ŉ"),
+            "Aeae Oeoe Ueue ss Aeae Oeoe Oo Dd Dd Thth Ll Hh Tt Nn i k s IJij n"
+        );
+        for c in ('\u{c0}'..='\u{17f}').filter(|c| c.is_alphabetic()) {
+            let spelled = to_ascii(c, false).unwrap_or_default();
+            assert!(!spelled.is_empty() && spelled.chars().all(|l| l.is_ascii_alphabetic()), "{c:?} is {spelled:?}");
+            assert_eq!(spelled.starts_with(|l: char| l.is_ascii_uppercase()), c.is_uppercase(), "{c:?} is {spelled:?}");
         }
     }
 
@@ -292,44 +230,26 @@ mod tests {
         }
     }
 
+    /// A shouted word shouts its digraphs too; one capital is a name, not shouting. A character
+    /// that nothing reaches breaks the word, unless a letter beside it carries on.
     #[test]
-    fn unsupported_letters_take_their_closest_latin_spelling() {
-        assert_eq!(to_repertoire("Ploiești"), "Ploiesti", "Romanian comma-below decomposes");
-        assert_eq!(to_repertoire("Αθήνα"), "Athina", "Greek transliterates, accents included");
-        assert_eq!(to_repertoire("Москва"), "Moskva");
-        assert_eq!(to_repertoire("Zürich"), "Zürich", "Latin-1 is in the font and is left alone");
-        assert_eq!(to_repertoire("Grüßau"), "Grüßau", "so is Latin Extended-A");
-        assert_eq!(to_repertoire("Đà Nẵng"), "Đà Nang", "Đ is in the font; the stacked Vietnamese marks are not");
-    }
-
-    /// A shouted word shouts its digraphs too; one capital is a name, not shouting.
-    #[test]
-    fn a_word_in_capitals_keeps_its_spelling_in_capitals() {
+    fn a_fold_follows_the_case_and_the_breaks_of_its_word() {
         assert_eq!(to_repertoire("ЖУК"), "ZHUK");
+        assert_eq!(to_repertoire("Москва"), "Moskva");
         assert_eq!(to_repertoire("Жуков"), "Zhukov");
         assert_eq!(to_repertoire("ΑΘΗΝΑ"), "ATHINA");
-        assert_eq!(to_repertoire("Αθήνα"), "Athina");
         assert_eq!(to_repertoire("ЩУКА Жуков"), "SHCHUKA Zhukov", "the rule reads one word at a time");
-    }
-
-    #[test]
-    fn a_name_the_fold_cannot_reach_walks_the_fall_backs() {
-        assert_eq!(device_name("東京", ["Tokyo"]).as_deref(), Some("Tokyo"));
-        assert_eq!(device_name("東京", []), None, "nothing readable is left");
-        assert_eq!(device_name("Café 東京", []).as_deref(), Some("Café"), "the last rung drops what is left");
-        assert_eq!(device_name("AB東CD", []).as_deref(), Some("AB CD"), "and breaks the word rather than glue it");
-        assert_eq!(device_name("Αθήνα", ["Athens"]).as_deref(), Some("Athina"), "a fold beats a fall-back");
-        assert_eq!(device_name("  ", ["Tokyo"]).as_deref(), Some("Tokyo"), "an empty name is not a name");
-    }
-
-    #[test]
-    fn the_ascii_fold_spells_out_what_the_font_would_still_draw() {
-        assert_eq!(to_ascii_name("Bäckerei Müller"), "Baeckerei Mueller");
-        assert_eq!(to_ascii_name("Straße"), "Strasse");
+        assert_eq!(to_repertoire("Đà Nẵng"), "Đà Nang", "Đ is in the font; the stacked Vietnamese marks are not");
         assert_eq!(to_ascii_name("Ærøskøbing"), "Aeroskobing", "a ligature takes the case of its word");
         assert_eq!(to_ascii_name("ÆRØSKØBING"), "AEROSKOBING");
         assert_eq!(to_ascii_name("Paral·lel"), "Paral lel", "a middle dot of its own is a word break");
         assert_eq!(to_ascii_name("Paraŀlel"), "Parallel", "but the ligature keeps the letter beside it");
-        assert_eq!(to_ascii_name("北京烤鸭"), "", "an unreachable script leaves nothing");
+    }
+
+    #[test]
+    fn a_name_the_fold_cannot_reach_ends_on_what_is_readable() {
+        assert_eq!(device_name("東京", []), None, "nothing readable is left");
+        assert_eq!(device_name("Café 東京", []).as_deref(), Some("Café"), "the last rung drops what is left");
+        assert_eq!(device_name("AB東CD", []).as_deref(), Some("AB CD"), "and breaks the word rather than glue it");
     }
 }

@@ -3,7 +3,7 @@ use super::{
     palette::*,
     vocab::{
         chrome::{at_cap, first_line_and_rest, title_bar},
-        fmt::spaced_unit,
+        fmt::{distance_coarse_spaced, spaced_unit},
         rows,
         spinner::Spinner,
     },
@@ -148,7 +148,8 @@ impl WhatsNextScreen {
             let title = rx.t(Msg::AheadAhead);
             let mut left = heapless::String::<40>::new();
             if let Some(window) = a.window {
-                let dist = distance(window.end_m.saturating_sub(rx.navigation.progress_m), rx.settings.units);
+                let left_m = window.end_m.saturating_sub(rx.navigation.progress_m);
+                let dist = distance_coarse_spaced::<24>("", left_m, rx.settings.units);
                 let _ = write!(left, "{dist} {}", rx.t(Msg::AheadLeft));
                 // The title always shows whole: the readout drops its word first.
                 let room = rx.w - 28 - 8 - text_width(title, Font::Body) as i32;
@@ -161,28 +162,13 @@ impl WhatsNextScreen {
         }
     }
 }
-fn label(cv: &mut impl Surface, text: &str, x: i32, y: i32, font: Font, color: u16) {
-    cv.text(text, Point::new(x, y), font, TextAlign::Left, color);
-}
 fn message(cv: &mut impl Surface, text: &str) {
     super::vocab::chrome::wrapped(cv, text, 120, 110, 212, Font::Body, INK);
 }
-pub(crate) fn distance(m: u32, units: crate::settings::Units) -> heapless::String<24> {
-    let mut s = heapless::String::<24>::new();
-    super::vocab::fmt::write_distance_coarse(&mut s, "", m, units);
-    spaced_unit(&s)
-}
-fn font_for(name: &str, width: i32) -> Font {
-    if text_width(name, Font::Body) as i32 <= width {
-        Font::Body
-    } else {
-        Font::Label
-    }
-}
 fn fitted(cv: &mut impl Surface, name: &str, x: i32, y: i32, width: i32, ink: u16) {
-    let font = font_for(name, width);
+    let font = rows::label_font(name, width);
     let name = super::vocab::marquee::fit(name, width, font);
-    label(cv, &name, x, y + if font == Font::Label { 2 } else { 0 }, font, ink);
+    cv.text(&name, Point::new(x, y + if font == Font::Label { 2 } else { 0 }), font, TextAlign::Left, ink);
 }
 fn row_name(row: &Row, lang: crate::settings::Language) -> &str {
     match &row.item {
@@ -432,7 +418,8 @@ fn detail(cv: &mut impl Surface, rx: &Render) {
     let Some(row) = a.rows.get(a.selected) else {
         return;
     };
-    let dist = distance(row.key.distance().saturating_sub(rx.navigation.progress_m), rx.settings.units);
+    let away_m = row.key.distance().saturating_sub(rx.navigation.progress_m);
+    let dist = distance_coarse_spaced::<24>("", away_m, rx.settings.units);
     let facts = [
         (
             Msg::AheadClimb,
@@ -479,7 +466,7 @@ fn detail(cv: &mut impl Surface, rx: &Render) {
         } else {
             rx.t(Msg::AheadNoMatches)
         };
-        label(cv, note, 14, y + 12, Font::Label, SUBTEXT);
+        cv.text(note, Point::new(14, y + 12), Font::Label, TextAlign::Left, SUBTEXT);
         return;
     }
     let pitch = rows::ROW_TWO + rows::ROW_GAP + 2;

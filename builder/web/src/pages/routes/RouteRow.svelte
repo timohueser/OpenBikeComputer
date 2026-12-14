@@ -10,7 +10,7 @@
     import Icon from '../../lib/ui/Icon.svelte';
     import { split, type Figure } from '../../lib/ui/figure';
 
-    let { name, icon, activity, current, line, onclick, fresh = false, figures, tags = [], date, lead = '', parts, tail, badge, room, picture, children }: {
+    let { name, icon, activity, current, line, onclick, fresh = false, figures, tags = [], date, badge, room, picture, profile, children }: {
         name: string;
         /** The name of an icon of `Icon.svelte`: the activity. */
         icon?: string;
@@ -29,17 +29,13 @@
         tags?: string[];
         /** At the end of the line under the figures. */
         date?: string;
-        /** A line of text in place of the figures: `lead` (such as a date), each part in its own span, so the line wraps
-         * between two parts and never inside one, then `tail` as plain text. */
-        lead?: string;
-        parts?: (string | false)[];
-        tail?: string;
         badge?: { text: string; kind: string };
         /** The text of a button that lies on the top right of the row. The line of the name keeps its room with the same
          * text, hidden, so the name does not run under it. */
         room?: string;
         /** A cover, whose root has the class `cover`. */
         picture: Snippet;
+        profile?: Snippet;
         /** Lines under the numbers, of phrasing content: the row is a button. */
         children?: Snippet;
     } = $props();
@@ -81,12 +77,10 @@
             <span class="name">{name}</span>{#if fresh}{' '}<span class="obc-tag obc-amber">New</span>{/if}{#if room}{' '}<span class="room" aria-hidden="true">{room}</span>{/if}
         </strong>{#if figures}{' '}<span class="figures">
             {#each figures as figure, i (i)}{i ? ' ' : ''}{@render figureOf(figure)}{/each}
-        </span>{/if}{#if parts}{' '}<span class="parts">
-            {lead}{#each parts.filter(Boolean) as part, i (i)}{i || lead ? ' · ' : ''}<span>{part}</span>{/each}{#if tail}{' · '}{tail}{/if}
         </span>{/if}{#if children}{' '}{@render children()}{/if}{#if meta.length}{' '}<span class="meta">
             {#each meta as part, i (i)}{i ? ' ' : ''}{@render metaOf(part)}{/each}
         </span>{/if}
-    </span>
+    </span>{#if profile}<span class="outline">{#if near}{@render profile()}{/if}</span>{/if}
 </button>
 
 <style>
@@ -103,6 +97,19 @@
         background: none;
         color: var(--ink);
         text-align: left;
+    }
+    .outline {
+        display: none;
+    }
+    @container hike (min-width: 500px) {
+        .row:has(.outline) {
+            grid-template-columns: var(--row-picture-width) minmax(0, 1fr) 28%;
+            align-items: center;
+        }
+        .outline {
+            display: block;
+            height: 44px;
+        }
     }
     :global(li:first-child) > .row {
         border-top: 0;
@@ -170,7 +177,7 @@
         align-self: center;
         margin-right: 2px;
     }
-    .meta, .parts, .room {
+    .meta, .room {
         color: var(--ink-soft);
         font-size: 13px;
     }
@@ -189,7 +196,7 @@
     .date {
         margin-left: auto;
     }
-    .badge, .parts span, .room, .date {
+    .badge, .room, .date {
         white-space: nowrap;
     }
     /* The one state that waits for the rider to connect the device has a dot. */

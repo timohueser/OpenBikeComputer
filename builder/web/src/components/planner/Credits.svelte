@@ -2,9 +2,8 @@
     import { config } from '../../lib/planner/map-data';
     import Icon from '../../lib/ui/Icon.svelte';
     import CreditText from './CreditText.svelte';
-    /** The credits of an image of the map data, behind a button in a lower corner of the positioned parent. A credit
-     * with `href` is a link, such as the licence of a source. */
-    let { credits, side = 'right' }: { credits: (string | { text: string; href: string })[]; side?: 'left' | 'right' } = $props();
+    /** The credits of an image of the map data, behind a button in a lower corner of the positioned parent. */
+    let { credits, side = 'right' }: { credits: string[]; side?: 'left' | 'right' } = $props();
     let open = $state(false);
     let box = $state<HTMLElement>();
     const id = $props.id();
@@ -18,9 +17,8 @@
             <Icon name={open ? 'close' : 'info'} size={16} />
         </button>
         <small {id} class="map-credit-text" hidden={!open}>
-            {#each credits as credit, i (i)}
-                {@const text = typeof credit === 'string' ? credit : credit.text}
-                {@const href = typeof credit !== 'string' ? credit.href : text === config.attribution ? 'https://www.openstreetmap.org/copyright' : text === 'Protomaps' ? 'https://protomaps.com' : null}
+            {#each credits as text, i (i)}
+                {@const href = text === config.attribution ? 'https://www.openstreetmap.org/copyright' : text === 'Protomaps' ? 'https://protomaps.com' : null}
                 {#if i}{' · '}{/if}{#if href}<a {href} target="_blank" rel="noreferrer">{text}</a>{:else}<CreditText {text} />{/if}
             {/each}
         </small>

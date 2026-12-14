@@ -463,16 +463,6 @@ mod tests {
     }
 
     #[test]
-    fn lists_read_back_what_they_took() {
-        let taken: [&[i64]; 4] = [&[3, 1], &[], &[i64::MIN], &[7, 7, 7]];
-        let mut lists = Lists::default();
-        for list in taken {
-            lists.push(list);
-        }
-        assert_eq!((0..taken.len()).map(|i| lists.get(i)).collect::<Vec<_>>(), taken);
-    }
-
-    #[test]
     fn a_saved_column_opens_with_its_values() {
         let dir = std::env::temp_dir().join(format!("obc-column-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);

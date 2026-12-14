@@ -4,8 +4,6 @@
 //! Resume is not guarded and fires on a press. Finish and Discard are irreversible, so they fire
 //! only on a completed hold, and their row fills as the rider holds Select. Back resumes.
 
-use core::fmt::Write;
-
 use embedded_graphics::prelude::Point;
 use obc_render::{
     rect,
@@ -13,16 +11,16 @@ use obc_render::{
     Surface,
 };
 
-use super::vocab::fmt::{distance_figure, duration_hms};
+use super::vocab::fmt::{dist_unit, distance_figure, duration_hms, integer};
 use crate::activity::Mode;
 use crate::input::Gesture;
 use crate::Msg;
 use crate::RecorderIntent;
 
+use super::vocab::card::{ActionRows, CardEvent};
 use super::vocab::chrome::title_frame;
-use super::vocab::list;
 use super::vocab::marquee::fit;
-use super::vocab::rows::{draw_guarded_rows, ledger_row, Guard, GuardedRowsGeometry, MenuItem};
+use super::vocab::rows::{ledger_row, Guard, GuardedRowsGeometry, MenuItem};
 use super::{palette, Ctx, Render, Transition};
 
 /// The ride-so-far ledger: three caption/value rows under the title bar.
@@ -48,45 +46,28 @@ const DISCARD: usize = 2;
 
 #[derive(Debug, Default)]
 pub struct RideControl {
-    selected: usize,
+    rows: ActionRows,
 }
 
 impl RideControl {
     pub fn new() -> Self {
-        RideControl { selected: 0 }
+        RideControl { rows: ActionRows::new(0) }
     }
 
     /// True when the highlighted row fills for a hold, which makes the app repaint that fill.
     pub fn selection_is_guarded(&self) -> bool {
-        GUARDS[self.selected.min(GUARDS.len() - 1)].needs_hold()
+        self.rows.selection_is_guarded(&GUARDS)
     }
 
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
-        match g {
-            Gesture::Step(n) => list::on_step(&mut self.selected, n, GUARDS.len()),
-            Gesture::Press => {
-                if GUARDS[self.selected.min(GUARDS.len() - 1)].needs_hold() {
-                    Transition::None
-                } else {
-                    cx.activity.mode = Mode::Riding;
-                    Transition::Pop
-                }
-            }
-            Gesture::Hold => {
-                // The recognizer emits `Hold` only for a completed hold, so this is the
-                // confirmation of a guarded row.
-                match self.selected {
-                    FINISH => end_ride(cx, RecorderIntent::Save),
-                    DISCARD => end_ride(cx, RecorderIntent::Discard),
-                    _ => Transition::None,
-                }
-            }
-            Gesture::Back => {
-                cx.activity.mode = Mode::Riding; // Back resumes the ride
+        match self.rows.handle(g, &GUARDS) {
+            CardEvent::Activate(FINISH) => end_ride(cx, RecorderIntent::Save),
+            CardEvent::Activate(DISCARD) => end_ride(cx, RecorderIntent::Discard),
+            CardEvent::Activate(_) | CardEvent::Dismiss => {
+                cx.activity.mode = Mode::Riding;
                 Transition::Pop
             }
-            // Back-hold is the global escape, resolved above screen dispatch.
-            Gesture::BackHold => Transition::None,
+            CardEvent::None => Transition::None,
         }
     }
 
@@ -104,13 +85,11 @@ impl RideControl {
         let ride = rx.recorder;
         let time = duration_hms(ride.moving_s());
         let dist = distance_figure(units.dist(ride.ridden_m() / 1000.0));
-        let dist_unit = if units.is_imperial() { "mi" } else { "km" };
-        let mut climb: heapless::String<8> = heapless::String::new();
-        let _ = write!(climb, "{}", units.elev(ride.climb_m()) as u32);
+        let climb = integer(units.elev(ride.climb_m()) as u32);
 
         let rows: [(&str, &str, &str, Option<bool>); 3] = [
             (rx.t(Msg::RideControlRideTime), &time, "", None),
-            (rx.t(Msg::RideControlDistance), &dist, dist_unit, None),
+            (rx.t(Msg::RideControlDistance), &dist, dist_unit(units), None),
             (rx.t(Msg::RideControlClimb), &climb, units.elev_label(), Some(true)),
         ];
         for (i, (caption, value, unit, arrow)) in rows.iter().enumerate() {
@@ -127,7 +106,7 @@ impl RideControl {
             MenuItem { label: rx.t(Msg::RideControlFinish), guard: GUARDS[1] },
             MenuItem { label: rx.t(Msg::RideControlDiscard), guard: GUARDS[2] },
         ];
-        draw_guarded_rows(cv, &items, self.selected, rx.hold_progress, geo);
+        self.rows.draw(cv, &items, rx.hold_progress, geo);
     }
 }
 
@@ -136,7 +115,7 @@ impl RideControl {
 /// completed hold, so the hold-done cue is raised here. The session does not end here. Recorder
 /// closes it when the store confirms the close, so a finalize that fails leaves a ride the rider
 /// can still finish.
-pub(crate) fn end_ride(cx: &mut Ctx, intent: RecorderIntent) -> Transition {
+pub(super) fn end_ride(cx: &mut Ctx, intent: RecorderIntent) -> Transition {
     cx.cues.raise(obc_ports::Cue::HoldDone);
     cx.recorder.request(intent);
     cx.activity.mode = Mode::Idle;

@@ -40,16 +40,8 @@ pub const FRAME_H: u32 = obc_display::ls021::FRAME_H as u32;
 /// The phone's stand-in for the board's factory name, which the board derives from its device id.
 const FACTORY_NAME: &str = "OBC-IOS";
 
-/// What the phone honestly is. It has a card and a settings file, so detours and persisted
-/// settings are real. It is not a BLE peripheral, carries no staged firmware and reports no free
-/// space, so the screens behind those hide rather than offer a control that answers nothing.
-const SUPPORT: PlatformSupport = PlatformSupport {
-    detour: true,
-    settings_persistence: true,
-    dfu: false,
-    bonding: false,
-    storage_space_report: false,
-};
+/// What the phone honestly is: not a BLE peripheral, so it bonds nothing and hides the pairing code.
+const SUPPORT: PlatformSupport = PlatformSupport { bonding: false };
 
 /// The only platform work the phone does: the settings file behind the app's save.
 struct PhonePlatform<'a> {

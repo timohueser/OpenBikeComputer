@@ -157,6 +157,32 @@ function cellsIn(root: FakeDir, revision: string): FakeDir {
 const KEY_A = "a".repeat(64);
 const KEY_B = "b".repeat(64);
 
+/** mulberry32: seeded, so a red run names its case. */
+function seededRandom(seed: number): () => number {
+    let a = seed >>> 0;
+    return () => {
+        a = (a + 0x6d2b79f5) >>> 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+const SEEDS = [1, 2, 3, 0x1203_1052, 0xdead_beef];
+
+function randomBytes(rnd: () => number, length: number): Uint8Array {
+    return Uint8Array.from({ length }, () => Math.floor(rnd() * 256));
+}
+
+function concat(parts: readonly Uint8Array[]): Uint8Array {
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) {
+        out.set(p, at);
+        at += p.length;
+    }
+    return out;
+}
+
 beforeEach(() => {
     vi.unstubAllGlobals();
 });
@@ -293,10 +319,13 @@ describe("the write side", () => {
         await expect(discardMapOutput()).resolves.toBeUndefined();
     });
 
-    it("reports no store where the browser has no OPFS", async () => {
-        const { openCellStore, cellStoreWritable } = await withOpfs(null);
-        expect(await openCellStore("r1")).toBeNull();
-        expect(await cellStoreWritable()).toBe(false);
+    it("offers no store, sink, pool or sync reads where the browser has no OPFS", async () => {
+        const mod = await withOpfs(null);
+        expect(await mod.openCellStore("r1")).toBeNull();
+        expect(await mod.cellStoreWritable()).toBe(false);
+        expect(await mod.openMapSink()).toBeNull();
+        expect(await mod.openScratchStore()).toBeNull();
+        expect(await mod.syncReadsAvailable()).toBe(false);
     });
 
     /** Probed by writing and reading back, not by looking for a method: the fallback has to be
@@ -327,26 +356,32 @@ describe("the read side", () => {
         return { root, mod };
     }
 
-    it("reads a byte range by slot", async () => {
-        const { mod } = await seeded();
-        const reader = await mod.openCellReader("r1", [KEY_A, KEY_B]);
-        try {
-            const into = new Uint8Array(3);
-            expect(reader.read(0, 2, into)).toBe(true);
-            expect(into).toEqual(new Uint8Array([3, 4, 5]));
-            expect(reader.read(1, 0, new Uint8Array(2))).toBe(true);
-            expect(reader.open).toBe(2);
-        } finally {
-            reader.close();
+    /** Keys repeat — a key is a content digest — and the real handle is an exclusive lock, so a
+     *  reader that opened a file once per slot would throw here. */
+    it.each(SEEDS)("reads every in-range slice of every slot and refuses every read past the end (seed %i)", async (seed) => {
+        const rnd = seededRandom(seed);
+        const root = opfs();
+        const mod = await withOpfs(root);
+        const store = (await mod.openCellStore("r1"))!;
+        const files = new Map<string, Uint8Array>();
+        for (let f = 0, n = 1 + Math.floor(rnd() * 4); f < n; f++) {
+            const key = f.toString(16).padStart(64, "0");
+            files.set(key, randomBytes(rnd, Math.floor(rnd() * 40)));
+            await store.put(key, files.get(key)!);
         }
-    });
-
-    /** A short read silently accepted is a map assembled out of whatever was left in the buffer. */
-    it("refuses a read that runs off the end", async () => {
-        const { mod } = await seeded();
-        const reader = await mod.openCellReader("r1", [KEY_B]);
+        const names = [...files.keys()];
+        const keys = Array.from({ length: 1 + Math.floor(rnd() * 8) }, () => names[Math.floor(rnd() * names.length)]);
+        const reader = await mod.openCellReader("r1", keys);
         try {
-            expect(reader.read(0, 1, new Uint8Array(4))).toBe(false);
+            for (let op = 0; op < 60; op++) {
+                const slot = Math.floor(rnd() * keys.length);
+                const want = files.get(keys[slot])!;
+                const offset = Math.floor(rnd() * (want.length + 3));
+                const into = new Uint8Array(1 + Math.floor(rnd() * 12));
+                const fits = offset + into.length <= want.length;
+                expect(reader.read(slot, offset, into)).toBe(fits);
+                if (fits) expect(into).toEqual(want.subarray(offset, offset + into.length));
+            }
         } finally {
             reader.close();
         }
@@ -364,31 +399,11 @@ describe("the read side", () => {
             expect(reader.read(0, 0, new Uint8Array(4))).toBe(true);
             reader.close();
             expect(reader.open).toBe(0);
+            // The caller's `finally` may close again.
+            expect(() => reader.close()).not.toThrow();
         }
         // Every handle the module opened for the cells was closed — the probe's own is closed too.
         expect(FakeDir.handles.filter((h) => !h.closed)).toEqual([]);
-    });
-
-    /** A key is a content digest, so two cells with byte-identical content name one file — and
-     *  opening it twice is a lock error, not a second handle. */
-    it("shares one handle between two slots that name the same file", async () => {
-        const { mod } = await seeded();
-        const reader = await mod.openCellReader("r1", [KEY_A, KEY_A]);
-        try {
-            expect(reader.open).toBe(1);
-            const into = new Uint8Array(2);
-            expect(reader.read(1, 0, into)).toBe(true);
-            expect(into).toEqual(new Uint8Array([1, 2]));
-        } finally {
-            reader.close();
-        }
-    });
-
-    it("closes twice without complaint, because the caller's finally may too", async () => {
-        const { mod } = await seeded();
-        const reader = await mod.openCellReader("r1", [KEY_A]);
-        reader.close();
-        expect(() => reader.close()).not.toThrow();
     });
 
     /** A missing or locked cell rejects *before* the assembly starts, naming the key — and lets go
@@ -416,8 +431,6 @@ describe("the read side", () => {
         const { mod } = await seeded();
         expect(await mod.syncReadsAvailable()).toBe(true);
         expect(FakeDir.handles.filter((h) => !h.closed)).toEqual([]);
-        const none = await withOpfs(null);
-        expect(await none.syncReadsAvailable()).toBe(false);
     });
 });
 
@@ -430,34 +443,29 @@ describe("the map sink", () => {
     /** The one entry the sink writes through, which both sides know as a constant. */
     const ENTRY = "map.part";
 
-    it("takes the map and reads it back through the same handle", async () => {
+    /** Runs of different lengths through one entry: a longer run's tail must not survive past the end
+     *  of a shorter one, and the read-back must refuse half a read. */
+    it.each(SEEDS)("keeps exactly what each run wrote and reads it back by any range (seed %i)", async (seed) => {
+        const rnd = seededRandom(seed);
         const root = opfs();
         const { openMapSink } = await withOpfs(root);
         const sink = (await openMapSink())!;
-        expect(sink).not.toBeNull();
         try {
-            expect(sink.create()).toBe(true);
-            expect(sink.write(new Uint8Array([1, 2, 3, 4]))).toBe(true);
-            expect(sink.write(new Uint8Array([5, 6]))).toBe(true);
-            expect(sink.seal()).toBe(true);
-            const into = new Uint8Array(3);
-            expect(sink.readAt(2, into)).toBe(true);
-            expect(into).toEqual(new Uint8Array([3, 4, 5]));
-            expect(outIn(root).files.get(ENTRY)!.bytes).toEqual(new Uint8Array([1, 2, 3, 4, 5, 6]));
-        } finally {
-            sink.close();
-        }
-    });
-
-    /** A verify pass that accepts half a read is not a verify pass. */
-    it("refuses a read that runs off the end of the map", async () => {
-        const { openMapSink } = await withOpfs(opfs());
-        const sink = (await openMapSink())!;
-        try {
-            sink.create();
-            sink.write(new Uint8Array([1, 2]));
-            sink.seal();
-            expect(sink.readAt(1, new Uint8Array(4))).toBe(false);
+            for (let run = 0; run < 3; run++) {
+                expect(sink.create()).toBe(true);
+                const parts = Array.from({ length: Math.floor(rnd() * 6) }, () => randomBytes(rnd, Math.floor(rnd() * 30)));
+                for (const part of parts) expect(sink.write(part)).toBe(true);
+                expect(sink.seal()).toBe(true);
+                const want = concat(parts);
+                expect(outIn(root).files.get(ENTRY)!.bytes).toEqual(want);
+                for (let op = 0; op < 20; op++) {
+                    const offset = Math.floor(rnd() * (want.length + 3));
+                    const into = new Uint8Array(1 + Math.floor(rnd() * 12));
+                    const fits = offset + into.length <= want.length;
+                    expect(sink.readAt(offset, into)).toBe(fits);
+                    if (fits) expect(into).toEqual(want.subarray(offset, offset + into.length));
+                }
+            }
         } finally {
             sink.close();
         }
@@ -503,7 +511,8 @@ describe("the map sink", () => {
     /**
      * A cancelled or crashed run leaves most of a map on disk. It is nothing to anyone — a partial
      * `.obcm` fails its own header checks — but it is not nothing to the quota, and opening the sink
-     * is the one moment nothing is reading it.
+     * is the one moment nothing is reading it. The directory belongs to one run at a time, so every
+     * entry in it goes, used or not.
      */
     it("sweeps what a cancelled run left before opening the next one", async () => {
         const root = opfs();
@@ -514,45 +523,14 @@ describe("the map sink", () => {
         // No seal: the shape a `worker.terminate()` leaves behind.
         cancelled.close();
         expect(outIn(root).files.get(ENTRY)!.bytes).toHaveLength(4);
+        await (await root.getDirectoryHandle("obc-out")).getFileHandle("s00.part", { create: true });
 
         const fresh = (await openMapSink())!;
         try {
+            expect([...outIn(root).files.keys()]).toEqual([ENTRY]);
             expect(outIn(root).files.get(ENTRY)!.bytes).toHaveLength(0);
         } finally {
             fresh.close();
-        }
-    });
-
-    /** The directory belongs to one run at a time, so anything in it when a run starts is dead. */
-    it("sweeps entries the sink does not even use", async () => {
-        const root = opfs();
-        const { openMapSink } = await withOpfs(root);
-        const home = await root.getDirectoryHandle("obc-out", { create: true });
-        await home.getFileHandle("s00.part", { create: true });
-        const sink = (await openMapSink())!;
-        try {
-            expect([...outIn(root).files.keys()]).toEqual([ENTRY]);
-        } finally {
-            sink.close();
-        }
-    });
-
-    /** A run following a longer one must not leave the previous map's tail past the end of this
-     *  one. */
-    it("truncates the entry when the map begins, and again when it is sealed", async () => {
-        const root = opfs();
-        const { openMapSink } = await withOpfs(root);
-        const sink = (await openMapSink())!;
-        try {
-            sink.create();
-            sink.write(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
-            sink.seal();
-            sink.create();
-            sink.write(new Uint8Array([7, 7]));
-            sink.seal();
-            expect(outIn(root).files.get(ENTRY)!.bytes).toEqual(new Uint8Array([7, 7]));
-        } finally {
-            sink.close();
         }
     });
 
@@ -590,11 +568,6 @@ describe("the map sink", () => {
         expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4, 5]));
     });
 
-    it("reports no sink where the browser has no OPFS, so the run keeps the map in memory", async () => {
-        const { openMapSink } = await withOpfs(null);
-        expect(await openMapSink()).toBeNull();
-    });
-
     /** Handing back a sink whose handle could not be opened would fail the run at the first write
      *  instead of falling back to memory before it starts. */
     it("refuses a sink it could not open, and strands no lock doing it", async () => {
@@ -619,63 +592,59 @@ describe("the scratch store", () => {
         return root.dirs.get("obc-scratch")!;
     }
 
-    it("round-trips a spill file: create, append, read back, len", async () => {
+    /**
+     * Differential against a map of live streams. A removed id must refuse and never resolve to a
+     * later stream's bytes, which would corrupt a merge silently; a removed stream's bytes leave the
+     * disk at once, not when its slot is reused; an exhausted pool answers -1.
+     */
+    it.each(SEEDS)("behaves as a map of append-only streams over a fixed pool (seed %i)", async (seed) => {
+        const rnd = seededRandom(seed);
         const root = opfs();
         const { openScratchStore } = await withOpfs(root);
-        const scratch = (await openScratchStore(2))!;
+        const slots = 1 + Math.floor(rnd() * 4);
+        const scratch = (await openScratchStore(slots))!;
+        const live = new Map<number, Uint8Array[]>();
+        const dead: number[] = [];
+        const minted = new Set<number>();
+        const anyId = () => {
+            const ids = [...live.keys(), ...dead, 9999];
+            return ids[Math.floor(rnd() * ids.length)];
+        };
         try {
-            const id = scratch.create();
-            expect(id).toBeGreaterThanOrEqual(0);
-            expect(scratch.append(id, new Uint8Array([1, 2, 3, 4]))).toBe(true);
-            expect(scratch.append(id, new Uint8Array([5, 6]))).toBe(true);
-            expect(scratch.len(id)).toBe(6);
-            const into = new Uint8Array(3);
-            expect(scratch.readAt(id, 2, into)).toBe(true);
-            expect(into).toEqual(new Uint8Array([3, 4, 5]));
-        } finally {
-            await scratch.discard();
-        }
-    });
-
-    /** A removed id refuses, and never resolves to some later stream's bytes — that failure mode is
-     *  a silently wrong map, the one thing worse than a failed run. */
-    it("never reuses an id — a use-after-remove refuses instead of reading another stream", async () => {
-        const root = opfs();
-        const { openScratchStore } = await withOpfs(root);
-        const scratch = (await openScratchStore(1))!;
-        try {
-            const dead = scratch.create();
-            expect(scratch.append(dead, new Uint8Array([9, 9]))).toBe(true);
-            expect(scratch.remove(dead)).toBe(true);
-            // The single pool slot is reused; the id is not, and the new stream starts empty.
-            const alive = scratch.create();
-            expect(alive).not.toBe(dead);
-            expect(scratch.len(alive)).toBe(0);
-            expect(scratch.append(alive, new Uint8Array([1]))).toBe(true);
-            // Every operation on the dead id refuses.
-            expect(scratch.append(dead, new Uint8Array([7]))).toBe(false);
-            expect(scratch.readAt(dead, 0, new Uint8Array(1))).toBe(false);
-            expect(scratch.len(dead)).toBe(-1);
-            expect(scratch.remove(dead)).toBe(false);
-        } finally {
-            await scratch.discard();
-        }
-    });
-
-    it("releases a finished stream's bytes before its pool slot is reused", async () => {
-        const root = opfs();
-        const { openScratchStore } = await withOpfs(root);
-        const scratch = (await openScratchStore(2))!;
-        try {
-            const a = scratch.create();
-            const b = scratch.create();
-            scratch.append(a, new Uint8Array(5));
-            scratch.append(b, new Uint8Array(7));
-            expect([...scratchIn(root).files.values()].reduce((sum, file) => sum + file.bytes.length, 0)).toBe(12);
-
-            expect(scratch.remove(a)).toBe(true);
-            expect([...scratchIn(root).files.values()].reduce((sum, file) => sum + file.bytes.length, 0)).toBe(7);
-            expect(scratch.len(b)).toBe(7);
+            for (let op = 0; op < 200; op++) {
+                const pick = rnd();
+                if (pick < 0.2) {
+                    const id = scratch.create();
+                    if (live.size === slots) {
+                        expect(id).toBe(-1);
+                    } else {
+                        expect(id).toBeGreaterThanOrEqual(0);
+                        expect(minted.has(id)).toBe(false);
+                        minted.add(id);
+                        live.set(id, []);
+                    }
+                } else if (pick < 0.5) {
+                    const id = anyId();
+                    const bytes = randomBytes(rnd, Math.floor(rnd() * 16));
+                    expect(scratch.append(id, bytes)).toBe(live.has(id));
+                    live.get(id)?.push(bytes);
+                } else if (pick < 0.8) {
+                    const id = anyId();
+                    const want = live.has(id) ? concat(live.get(id)!) : null;
+                    const offset = Math.floor(rnd() * ((want?.length ?? 4) + 3));
+                    const into = new Uint8Array(1 + Math.floor(rnd() * 12));
+                    const fits = want !== null && offset + into.length <= want.length;
+                    expect(scratch.readAt(id, offset, into)).toBe(fits);
+                    if (fits) expect(into).toEqual(want!.subarray(offset, offset + into.length));
+                    expect(scratch.len(id)).toBe(want?.length ?? -1);
+                } else {
+                    const id = anyId();
+                    expect(scratch.remove(id)).toBe(live.has(id));
+                    if (live.delete(id)) dead.push(id);
+                }
+                const onDisk = [...scratchIn(root).files.values()].reduce((n, f) => n + f.bytes.length, 0);
+                expect(onDisk).toBe([...live.values()].reduce((n, parts) => n + concat(parts).length, 0));
+            }
         } finally {
             await scratch.discard();
         }
@@ -724,35 +693,6 @@ describe("the scratch store", () => {
         }
     });
 
-    it("refuses a read past what was appended — zero-fill must not parse as data", async () => {
-        const { openScratchStore } = await withOpfs(opfs());
-        const scratch = (await openScratchStore(1))!;
-        try {
-            const id = scratch.create();
-            expect(scratch.append(id, new Uint8Array([1, 2]))).toBe(true);
-            expect(scratch.readAt(id, 1, new Uint8Array(2))).toBe(false);
-            expect(scratch.readAt(id, 0, new Uint8Array(2))).toBe(true);
-        } finally {
-            await scratch.discard();
-        }
-    });
-
-    it("refuses with -1 when the pool is exhausted, and recovers when a file is removed", async () => {
-        const { openScratchStore } = await withOpfs(opfs());
-        const scratch = (await openScratchStore(2))!;
-        try {
-            const a = scratch.create();
-            const b = scratch.create();
-            expect(a).toBeGreaterThanOrEqual(0);
-            expect(b).toBeGreaterThanOrEqual(0);
-            expect(scratch.create()).toBe(-1);
-            expect(scratch.remove(a)).toBe(true);
-            expect(scratch.create()).toBeGreaterThanOrEqual(0);
-        } finally {
-            await scratch.discard();
-        }
-    });
-
     it("discard releases every handle and deletes the spill — quota is not held between runs", async () => {
         const root = opfs();
         const { openScratchStore } = await withOpfs(root);
@@ -783,8 +723,4 @@ describe("the scratch store", () => {
         }
     });
 
-    it("answers null with no OPFS, which is the caller's cue to spill in memory", async () => {
-        const { openScratchStore } = await withOpfs(null);
-        expect(await openScratchStore()).toBeNull();
-    });
 });

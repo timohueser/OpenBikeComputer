@@ -65,23 +65,11 @@ pub fn next<D: BlockDevice>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::flat::{sim::SparseDisk, EntryFlags, EntryMeta, PutSource, Revision, StoreId};
+    use crate::flat::{sim::SparseDisk, EntryMeta, PutSource, Revision, StoreId};
 
     fn route(store: &FlatStore<&SparseDisk>, utc: Option<u32>) -> EntryMeta {
         store.set_route_added_at(utc);
-        let mut allocation = store.allocate(1).unwrap();
-        store.write(&mut allocation, b"r").unwrap();
-        let meta = EntryMeta {
-            id: store.next_object_id(),
-            revision: Revision(1),
-            kind: ObjectKind::Route,
-            flags: EntryFlags::NONE,
-            payload_len: 1,
-            payload_crc: obc_crc::crc32(b"r"),
-            name: Default::default(),
-            added_at_utc: 0,
-        };
-        store.commit(&[Mutation::Put { meta, source: PutSource::Fresh(allocation) }]).unwrap();
+        let meta = crate::flat::fixtures::publish(store, ObjectKind::Route, b"r");
         store.entries().map(Result::unwrap).find(|e| e.id == meta.id).unwrap()
     }
 

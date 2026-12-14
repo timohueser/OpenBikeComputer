@@ -36,6 +36,7 @@ const RECENT_MIN_M: f32 = 4.0;
 /// Whole-ride spine capacity (points). The spine holds exactly this many once warmed, whatever the
 /// ride length, so this is the one lever for long-ride fidelity, at linear RAM cost.
 const SPINE_CAP: usize = 1024;
+const _: () = assert!(SPINE_CAP >= 2, "the spine keeps the ride start and the newest point");
 
 /// The travelled path drawn on the map: a full-resolution recent tail over a coarse whole-ride
 /// spine. Fed one accepted fix at a time, and cleared when a tracking session restarts.
@@ -104,10 +105,8 @@ impl Breadcrumb {
             let _ = self.spine.push(c);
             return;
         }
+        // Reached only when full, so `n` is `SPINE_CAP`.
         let n = self.spine.len();
-        if n < 2 {
-            return; // degenerate budget (<2): keep the start, drop the rest
-        }
         // `cos_lat` barely varies across one ride, so hoist it once for the whole scan. The
         // current last vertex uses the incoming `c` as its right neighbour.
         let cl = cos_lat(c.1);

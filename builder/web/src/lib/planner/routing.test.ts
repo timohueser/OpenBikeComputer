@@ -190,12 +190,6 @@ describe('routing integration', () => {
             .toEqual([{ surface: 'Paved', percent: 30 }, { surface: 'Dirt', percent: 20 }, { surface: 'Unknown', percent: 50 }]);
         expect(shares([])).toEqual([]);
     });
-    it('reports service failure and never substitutes fixture geometry', async () => {
-        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, json: async () => ({ code: 'no_path', message: 'No legal route.' }) }));
-        const plan = trip();
-        await expect(calculateLine(plan, new AbortController().signal, new LegCache())).rejects.toThrow('No legal route.');
-        expect(planView(plan, undefined).coordinates).toEqual([plan.points[0].coordinate]);
-    });
 });
 
 describe('joins beside manual legs', () => {

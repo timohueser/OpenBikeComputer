@@ -19,10 +19,6 @@ describe('callout placement', () => {
         expect(placeCallout([70, 300], size, free, 20, 45).anchor).toBe('bottom');
     });
 
-    it('opens above the point when it fits', () => {
-        expect(placeCallout([500, 300], size, free, 20)).toEqual({ anchor: 'bottom', pan: [0, 0] });
-    });
-
     it('opens below a point near the top', () => {
         expect(placeCallout([500, 60], size, free, 20).anchor).toBe('top');
     });

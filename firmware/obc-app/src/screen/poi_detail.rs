@@ -91,9 +91,7 @@ impl PoiDetailScreen {
         if !self.hours_pending(px.poi_scratch) {
             return;
         }
-        let Some(reader) = px.reader else {
-            return; // no map this frame — retry next prepare
-        };
+        let Some(reader) = px.reader else { return };
         let schedule = reader.try_poi_hours(self.poi.hours_ref);
         px.poi_scratch.detail_source = self.poi.metadata.source.0;
         px.poi_scratch.detail_valid = schedule.is_ok();
@@ -166,7 +164,6 @@ impl PoiDetailScreen {
                     draw_bearing_arrow(
                         cv,
                         Point::new(left - MARK_GAP - ARROW_R, cap + Font::Label.cap_height() as i32 / 2),
-                        ARROW_R,
                         (fix.lon, fix.lat),
                         (self.poi.lon, self.poi.lat),
                         heading,

@@ -102,7 +102,7 @@ body {
     border: 1px solid color-mix(in srgb, var(--stale) 45%, transparent);
     border-radius: 8px;
 }
-:where(main :is(button, a.button, a.primary)) {
+:where(main :is(button, a.primary)) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -117,7 +117,7 @@ body {
     text-decoration: none;
     white-space: nowrap;
 }
-:where(main :is(button, a.button, a.primary)):hover:not(:disabled) {
+:where(main :is(button, a.primary)):hover:not(:disabled) {
     background: var(--parchment-2);
     border-color: var(--ink-faint);
 }
@@ -226,20 +226,17 @@ body {
     clip-path: inset(50%);
     white-space: nowrap;
 }
-/* The key of a map. */
-:where(main .legend) {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 16px;
+/* The log of a run. */
+:where(main pre) {
     margin: 0;
-    padding: 0;
-    list-style: none;
-    font-size: 13px;
-}
-:where(main .legend li) {
-    display: flex;
-    align-items: center;
-    gap: 6px;
+    max-height: 320px;
+    overflow: auto;
+    padding: 12px;
+    background: #1f1f1d;
+    color: #f2f1ec;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    font: 13px/20px var(--mono);
 }
 :where(main .swatch) {
     width: 14px;

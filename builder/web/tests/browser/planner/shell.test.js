@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { CORS_PREFLIGHT, respond } from './stubs.js';
+import { stubHosts } from './stubs.js';
 
 async function start(page, path) {
   // A GPU without an adapter: the TrailView window opens with its notice in a headless browser.
@@ -7,11 +7,7 @@ async function start(page, path) {
     configurable: true,
     get: () => ({ requestAdapter: async () => null, getPreferredCanvasFormat: () => 'bgra8unorm' }),
   }));
-  await page.route(url => url.hostname !== '127.0.0.1', route => {
-    if (route.request().method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
-    const response = respond(route.request());
-    return response ? route.fulfill(response) : route.abort();
-  });
+  await stubHosts(page);
   await page.goto(path);
   await expect(page.locator('.maplibregl-canvas')).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Planner' })).toHaveAttribute('aria-current', 'page');

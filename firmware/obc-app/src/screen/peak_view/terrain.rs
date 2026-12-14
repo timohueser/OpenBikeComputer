@@ -18,7 +18,7 @@ pub(super) fn draw(
     }
     let fov = profile.horizontal_fov_q4();
     for x in 0..w {
-        let bearing = (i32::from(heading) - fov / 2 + x * fov / (w - 1)).rem_euclid(1440) as u16;
+        let bearing = (i32::from(heading) - fov / 2 + x * fov / (w - 1)).rem_euclid(super::FULL_Q4) as u16;
         let Some(terrain) = terrain.filter(|terrain| terrain.ready_at_bearing_q4(bearing)) else {
             for y in (COMPASS_H + (24 - x % 24) % 24..bottom).step_by(24) {
                 cv.vline(x, y, 1, 1, TONES[1]);

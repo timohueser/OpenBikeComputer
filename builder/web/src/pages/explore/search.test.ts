@@ -122,6 +122,24 @@ describe('rows', () => {
 });
 
 describe('order', () => {
+    it('opens on complete loops and respects an explicit round trip on a one-way route', () => {
+        const trails = files([route(1, [START, at(1)], { loop: false }), route(2, [START, at(1), START])], {});
+        expect(rows(find(openingQuery(undefined, undefined, null, TODAY).query, trails))).toEqual(['2 loop']);
+        const back = find(openingQuery('shapes=back', undefined, null, TODAY).query, trails);
+        expect(rows(back)).toEqual(['1 back']);
+        expect(back[0]).toMatchObject({ length_m: 20000, ascent_m: 1200, descent_m: 1200 });
+    });
+
+    it('keeps generated walks out of official results and treats missing surface and road data as uncertain', () => {
+        const made = { start: 'Station', access: 'n3', objective: 'n4', relations: [5, 6], unknown: 90, graded: 80 };
+        const walks = files([route(1, [START, at(1), START], { made }), route(2, [START, at(1), START])],
+            { 1: { paved_pct: 0, big_road_pct: undefined }, 2: { paved_pct: 10 } });
+        expect(rows(find(query(), walks))).toEqual(['2 loop', '1 loop']);
+        for (const wish of ['official', 'quiet'] as const) {
+            expect(rows(find(query({ wishes: { [wish]: 'must' as const } }), walks))).toEqual(['2 loop']);
+        }
+    });
+
     it('puts the most nice wishes first, then the least paved, the cheapest way, the route id and the shape', () => {
         const places: Record<string, FactsPlace> = { n9: { kind: 'hut', at_udeg: udeg(at(0)) } };
         const loaded = files([
@@ -162,8 +180,8 @@ describe('wishes', () => {
 
 describe('suggestions', () => {
     // Loops `north` km from the start with a summit, free of snow, far from big roads, with a T2 part.
-    const places: Record<string, FactsPlace> = { n1: { kind: 'parking', at_udeg: udeg(at(0, 10)) }, n2: { kind: 'peak', at_udeg: udeg(at(0, 0.5)) } };
-    const loop = (id: number, north: number, fields: Partial<CatalogRecord> = {}) => route(id, [at(0, north), at(0.3, north)], fields);
+    const places: Record<string, FactsPlace> = { n1: { kind: 'parking', at_udeg: udeg(at(0, 10)) }, n2: { kind: 'peak', name: 'Peak', ele_m: 500, at_udeg: udeg(at(0, 0.5)) } };
+    const loop = (id: number, north: number, fields: Partial<CatalogRecord> = {}) => route(id, [at(0, north), at(0.3, north)], { profile_m: [300, 500, 300], ...fields });
     const fine: Partial<CatalogFacts> = { places: [['n2', 0]], snow_free: [0, 182] };
     const loaded = (records: CatalogRecord[], facts: Record<number, Partial<CatalogFacts>> = {}) =>
         files(records, Object.fromEntries(records.map(record => [record.id, { ...fine, ...facts[record.id] }])), places);

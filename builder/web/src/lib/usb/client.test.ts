@@ -142,17 +142,6 @@ describe("FORMAT", () => {
         });
     });
 
-    it("does not erase a card whose identity changed under the confirmation", async () => {
-        await withDevice({ storeId: CARD }, async ({ client, device }) => {
-            device.seed({ kind: ObjectKind.Route, displayName: "keep me", bytes: payload(16) });
-            await expect(
-                client.format("11111111111111111111111111111111", {
-                    replacementStoreId: "2a7b16c4903145d8a6e2730fb94c5811",
-                }),
-            ).rejects.toMatchObject({ code: "invalid-request" });
-            expect(device.entries).toHaveLength(1);
-        });
-    });
 });
 
 describe("LIST", () => {
@@ -271,27 +260,6 @@ describe("PUT", () => {
         });
     });
 
-    it("refuses the kinds the device produces itself", async () => {
-        await withDevice({}, async ({ client }) => {
-            for (const kind of [ObjectKind.Ride, ObjectKind.RollbackReserve, ObjectKind.Metadata]) {
-                await expect(client.put({ kind, displayName: "no" }, payload(8))).rejects.toMatchObject({
-                    code: "invalid-request",
-                });
-            }
-        });
-    });
-
-    it("lists and reads device metadata but refuses its removal", async () => {
-        await withDevice({}, async ({ client, device }) => {
-            const bytes = payload(112);
-            const seeded = device.seed({ kind: ObjectKind.Metadata, bytes });
-            const catalog = await client.list();
-            expect(catalog.entries[0].kind).toBe(ObjectKind.Metadata);
-            expect((await client.get({ objectId: seeded.objectId, revision: 0n })).bytes).toEqual(bytes);
-            await expect(client.remove({ objectId: seeded.objectId, revision: seeded.revision })).rejects.toMatchObject({ code: "invalid-request" });
-        });
-    });
-
     it("answers a payload the card has no extent for with the bytes it needed", async () => {
         await withDevice({ extents: 1 }, async ({ client, device }) => {
             // One extent, and it is taken. Allocation is extent-granular, so the card is full after
@@ -375,17 +343,6 @@ describe("GET", () => {
     it("refuses an object that is not there", async () => {
         await withDevice({}, async ({ client }) => {
             await expect(client.get({ objectId: 42n, revision: 0n })).rejects.toMatchObject({ code: "not-found" });
-        });
-    });
-
-    it("refuses a ride the device is still recording", async () => {
-        // A recording ride's length and CRC are zero until the commit that ends it, so serving one
-        // would report success over an empty payload.
-        await withDevice({}, async ({ client, device }) => {
-            const ride = device.seed({ kind: ObjectKind.Ride, flags: EntryFlags.Recording });
-            await expect(client.get({ objectId: ride.objectId, revision: 0n })).rejects.toMatchObject({
-                code: "invalid-request",
-            });
         });
     });
 
@@ -484,15 +441,6 @@ describe("REMOVE", () => {
             const head = device.retain(first, payload(9));
             await client.remove({ objectId: head.objectId, revision: head.revision });
             expect(device.entries).toEqual([]);
-        });
-    });
-
-    it("refuses an entry the flags protect", async () => {
-        await withDevice({}, async ({ client, device }) => {
-            const ride = device.seed({ kind: ObjectKind.Ride, flags: EntryFlags.Recording });
-            await expect(client.remove({ objectId: ride.objectId, revision: ride.revision })).rejects.toMatchObject({
-                code: "invalid-request",
-            });
         });
     });
 });

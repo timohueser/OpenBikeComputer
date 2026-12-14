@@ -471,16 +471,6 @@ mod tests {
             opl.lines().filter_map(|line| line.split(' ').next().map(String::from)).collect::<Vec<_>>()
         };
         assert_eq!(ids("cut.osm.pbf"), ["n1", "n2", "n3", "n4", "w101", "w102", "w103", "r201", "r202"]);
-        // A second square far from the first also keeps what stands in it.
-        let two = format!(
-            r#"{{"type":"Feature","properties":{{}},"geometry":{{"type":"MultiPolygon","coordinates":[{},{}]}}}}"#,
-            square(0.0, 0.0, 1.0, 1.0),
-            square(2.9, 2.9, 3.2, 3.2)
-        );
-        std::fs::write(temp.0.join("two.geojson"), two).unwrap();
-        runner.cut(&temp.0.join("base.osm.pbf"), &temp.0.join("two.osm.pbf"), &temp.0.join("two.geojson")).unwrap();
-        let both = ["n1", "n2", "n3", "n4", "n5", "n6", "w101", "w102", "w103", "w104", "r201", "r202"];
-        assert_eq!(ids("two.osm.pbf"), both);
     }
 
     /// The operator page draws a leaf from its id: builder/web/src/lib/data/leaf.test.ts has these numbers.

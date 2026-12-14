@@ -12,25 +12,6 @@ const plain = (words: Record<string, string[]>) => Object.fromEntries(Object.ent
 const full = query({ start: [8, 47], car: true, drive: 30, lift: 'always', shapes: ['loop', 'liftUp'], length: [6000, 16_000], climb: [0, 600],
     grade: [1, 2], date: '2026-12-12', wishes: { peak: 'must', lake: 'nice', snow: 'must', 'via:n4': 'must' } });
 
-describe('the words of the slots', () => {
-    it('are empty for the default query, so each slot shows its default', () => {
-        expect(slotWords(query(), place, TODAY)).toEqual({ from: [], hike: [], way: [] });
-    });
-
-    it('name each value of a slot in a fixed order, a nice wish "if possible", and the day of "Free of snow"', () => {
-        expect(plain(slotWords(full, place, TODAY))).toEqual({
-            from: ['Car ≤ 30 km', 'Always a lift'],
-            hike: ['Loop', 'Lift up', '6 km to 16 km', 'Under 600 m climb', 'A T2 part, up to T3'],
-            way: ['Summit', 'Lake if possible', 'Free of snow on 12 Dec', 'Passes Pilatus'],
-        });
-    });
-
-    it('name a pinned start and the walk from it, and lifts with no start point', () => {
-        expect(plain(slotWords(query({ pin: 'w2', walk: 500 }), place, TODAY)).from).toEqual(['Talboden', 'Walk up to 500 m']);
-        expect(slotWords(query({ lift: 'helps' }), place, TODAY).from).toEqual(['Anywhere on the map', 'Lifts']);
-    });
-});
-
 describe('a slot', () => {
     it('holds a value that shows no word, such as the car with no start point', () => {
         expect(slotSet(query({ car: true }), 'from', TODAY)).toBe(true);

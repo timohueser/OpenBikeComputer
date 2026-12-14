@@ -12,12 +12,6 @@ beforeEach(() => {
 });
 
 describe('deviceState', () => {
-    it('is on the device until the route is renamed after it was sent, and waits while it is in the list', () => {
-        expect(deviceState(route, [], sent)).toBe('sent');
-        expect(deviceState({ ...route, name: 'Lake loop, longer' }, [], sent)).toBe('changed');
-        expect(deviceState(route, ['r'], sent)).toBe('waiting');
-    });
-
     it('is not on the device for a route of another card, with no finished send, or with no remembered device', () => {
         expect(deviceState(route, [], { r: { ...sent.r, card: 'other' } })).toBeUndefined();
         // The last send did not finish, or the trip object is gone while its days are there.

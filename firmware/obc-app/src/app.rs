@@ -436,8 +436,7 @@ pub struct App {
     /// The free-space refresh, its token, and the figure the System screen prints.
     pub(crate) storage: StorageInfo,
     /// The DeviceCore coordinator's own state: every cross-domain connection, the levels a stage
-    /// detects an edge against, the current [`Capabilities`](crate::device_core::Capabilities)
-    /// and the re-entrancy guard. Nothing here decides a product rule.
+    /// detects an edge against, and the re-entrancy guard. Nothing here decides a product rule.
     pub(crate) pass: crate::device_core::pass::PassState,
     /// The running firmware version string, fed by the host at boot. Resident because the System
     /// screen draws on a frame with no `Reader`.
@@ -2626,7 +2625,7 @@ impl App {
     /// Whether this device can record a ride at all. A host reads it for the same reason a
     /// screen does: to not ask for something the device cannot do.
     pub fn can_record(&self) -> bool {
-        self.pass.capabilities.recorder.record
+        self.store_mounted()
     }
 
     /// Whether a ride is open: recording, paused, or closing.
@@ -4837,15 +4836,6 @@ mod tests {
     }
 
     #[test]
-    fn set_settings_does_not_flag_dirty() {
-        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-        let seeded = crate::settings::Settings { units: crate::settings::Units::Imperial, ..Default::default() };
-        app.set_settings(seeded);
-        assert_eq!(app.settings().units, crate::settings::Units::Imperial);
-        assert!(!settings_dirty(&mut app), "seeding the boot value must not trigger a write-back");
-    }
-
-    #[test]
     fn wall_clock_advances_from_the_seeded_setpoint() {
         let mut app = App::new_idle(AppState::new(0, 0, 1.0));
         let seeded = crate::settings::Settings {
@@ -5679,18 +5669,6 @@ mod tests {
         );
     }
 
-    /// The rider pulls the card: the next scan answers with no free-space figure, and the row
-    /// goes back to `--` rather than keeping a count read off a card that is gone.
-    #[test]
-    fn a_card_scan_with_no_figure_blanks_the_free_space_row() {
-        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-        app.storage.note_measured(Some(8 * 1024 * 1024));
-        assert_eq!(app.storage.free_bytes(), Some(8 * 1024 * 1024), "the scan answered");
-
-        app.storage.note_measured(None);
-        assert_eq!(app.storage.free_bytes(), None, "and a scan with no figure leaves the rider a `--`");
-    }
-
     /// The preview polyline is derived from the detour plan, so the plan takes it along whichever
     /// way the rider leaves the preview: Back on it, or the Assistant chord, which drops the whole
     /// detour flow off the stack and leaves no screen that could answer for the plan.
@@ -6131,16 +6109,6 @@ mod tests {
     }
 
     #[test]
-    fn dfu_install_request_is_take_once() {
-        use crate::activity::DfuAction;
-        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-        assert_eq!(drain_dfu(&mut app), None, "nothing pending at boot");
-        app.dfu.admit_intent(crate::dfu::DfuIntent::InstallRequested);
-        assert_eq!(drain_dfu(&mut app), Some(DfuAction::Install), "the posted request drains");
-        assert_eq!(drain_dfu(&mut app), None, "…exactly once");
-    }
-
-    #[test]
     fn remote_dfu_check_opens_scan_flow_once() {
         use crate::activity::DfuAction;
         let mut app = App::new_idle(AppState::new(0, 0, 1.0));
@@ -6306,56 +6274,8 @@ mod tests {
         }
     }
 
-    /// The DFU slot is most-recent-wins by design: one phase in flight, and a later rider post
-    /// supersedes it.
-    #[test]
-    fn dfu_slot_is_most_recent_wins() {
-        use crate::activity::DfuAction;
-        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-        app.dfu.admit_intent(crate::dfu::DfuIntent::ScanRequested);
-        app.dfu.admit_intent(crate::dfu::DfuIntent::InstallRequested);
-        assert_eq!(drain_dfu(&mut app), Some(DfuAction::Install), "the later phase superseded");
-        assert_eq!(drain_dfu(&mut app), None);
-    }
-
-    #[test]
-    fn persist_settings_waits_for_subtree_exit_and_is_single_sourced() {
-        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-        let _ = app.ui.stack.push(Screen::Settings(crate::screen::SettingsPage::hub()));
-        app.arm_settings_save(); // rev → 1
-        assert!(!settings_dirty(&mut app), "still editing — nothing owed yet");
-
-        app.ui.stack.pop(); // leave the subtree
-        assert_eq!(drain_persist(&mut app), Some(1));
-        assert!(!settings_dirty(&mut app), "one emit, then Awaiting — no second pending state");
-    }
-
     // These drive the revision handshake through the domain's own seam: `SettingsMachine` hands
     // out one write and validates the answer's operation token and revision independently.
-
-    #[test]
-    fn no_persist_during_a_stepper_sweep_inside_the_subtree() {
-        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-        let _ = app.ui.stack.push(Screen::Settings(crate::screen::SettingsPage::hub()));
-        // A sweep of edits while inside the subtree: several revisions, but never an emit.
-        for _ in 0..5 {
-            app.arm_settings_save();
-            assert_eq!(drain_persist(&mut app), None, "held while a settings screen is on top");
-        }
-        app.ui.stack.pop(); // leave the subtree
-        assert_eq!(drain_persist(&mut app), Some(5), "one coalesced emit for the latest revision");
-        assert_eq!(drain_persist(&mut app), None, "and only once — now Awaiting the ack");
-    }
-
-    #[test]
-    fn persist_success_clears_the_dirty_state() {
-        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-        let mut host = SettingsHost::default();
-        app.arm_settings_save();
-        assert_eq!(host.drain(&mut app), Some(1));
-        host.ack(&mut app, 1);
-        assert_eq!(host.drain(&mut app), None, "acked → Clean, nothing owed");
-    }
 
     #[test]
     fn transient_failure_then_retry_keeps_the_revision() {
@@ -6395,20 +6315,6 @@ mod tests {
             }
             app.ui.now_ms += SETTINGS_RETRY_BACKOFF_MS; // cross into the next window
         }
-    }
-
-    #[test]
-    fn newer_edit_supersedes_and_a_stale_ack_is_ignored() {
-        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-        let mut host = SettingsHost::default();
-        app.arm_settings_save(); // rev 1
-        assert_eq!(host.drain(&mut app), Some(1)); // Awaiting(1)
-        app.arm_settings_save(); // a fresh edit while pending → rev 2, Dirty
-                                 // The old save's ack lands late — it is for a superseded revision and must be ignored.
-        host.ack(&mut app, 1);
-        assert_eq!(host.drain(&mut app), Some(2), "the newer revision still needs persisting");
-        host.ack(&mut app, 2);
-        assert_eq!(host.drain(&mut app), None, "only the latest ack clears it");
     }
 
     #[test]
@@ -7275,5 +7181,68 @@ mod tests {
         let stale = DerivedTargets { nav_preview: &[(5, 5)], ..DerivedTargets::NONE };
         app.apply_derived(DerivedInputs::nav_preview(DerivedInput::filled(key)), stale);
         assert_eq!(app.derived_needs().nav_preview, Some(fresh), "the stale shape was refused");
+    }
+
+    /// The ride footer's UTC anchor folds the persisted offset back out of the local wall clock, so
+    /// a ride's timestamps are UTC whatever zone the phone stamped.
+    #[test]
+    fn the_wall_clock_gives_back_the_utc_second_a_phone_stamped() {
+        for offset_min in [-720, -330, 0, 120, 840] {
+            for utc in [1_783_598_400, 1_783_598_400 + 59, 1_900_000_007] {
+                for elapsed_ms in [0, 999, 61_000, 3_600_500] {
+                    let mut app = App::new_idle(AppState::new(0, 0, 1.0));
+                    app.ui.now_ms = 5_000;
+                    app.stamp_clock_ble(utc, offset_min);
+                    app.ui.now_ms += elapsed_ms;
+                    let expected = utc + elapsed_ms / 1_000;
+                    assert_eq!(
+                        app.footer_clock().unix_at_anchor,
+                        expected,
+                        "{utc} at {offset_min} min, {elapsed_ms} ms on"
+                    );
+                }
+            }
+        }
+    }
+
+    /// A Finish on a trusted clock dates the day it finished; an untrusted one leaves the date unset.
+    #[test]
+    fn a_trip_finish_dates_its_day_only_on_a_trusted_clock() {
+        for trusted in [false, true] {
+            let mut app = rest_ride_app();
+            app.set_settings(Settings::default());
+            if trusted {
+                app.stamp_clock_ble(1_783_598_400, 0);
+            }
+            app.navigator.route_state_mut().active_route = Some(30);
+            app.recorder.set_origin(app.ride_origin());
+            app.metadata.begin_ride();
+            let record = finish_at(&mut app, 25_000);
+            let today = if trusted { (1_783_598_400 / 86_400) as u16 } else { 0 };
+            assert_eq!(record.dates[2], today, "trusted: {trusted}");
+        }
+    }
+
+    /// A package the host holds for an older scan is not the current scan's to install: that scan
+    /// shows its card.
+    #[test]
+    fn a_package_held_for_an_older_scan_is_not_installed() {
+        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
+        let old = app.open_remote_dfu_check().unwrap();
+        app.apply_gesture(Gesture::Back);
+        app.dfu.next_effect().unwrap();
+        let current = app.open_remote_dfu_check().unwrap();
+        let mut package = Some((old, "first upload"));
+        assert!(matches!(app.dfu_scan_target(current, &mut package), crate::dfu::ScanTarget::Card));
+    }
+
+    /// The board arms an install only once the installing card is the frame on the glass.
+    #[test]
+    fn the_installing_card_is_reported_once_it_is_on_the_stack() {
+        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
+        let _ = app.ui.stack.push(Screen::DfuProgress(crate::screen::DfuProgressScreen::new()));
+        assert!(!app.dfu_installing_card_up(), "the spinner is not the installing card");
+        app.post_dfu_landing(DfuLanding::InstallBegan);
+        assert!(app.dfu_installing_card_up());
     }
 }

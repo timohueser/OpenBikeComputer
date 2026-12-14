@@ -29,9 +29,7 @@ impl StorageInfoEffect {
     }
 }
 
-/// Why a measurement failed. Distinct from an absent
-/// [`StorageInfoCapabilities::report_free_space`](crate::device_core::StorageInfoCapabilities):
-/// a platform that cannot measure at all hides the figure instead of failing at it.
+/// Why a measurement failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StorageInfoError {
     NotMounted,

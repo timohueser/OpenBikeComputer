@@ -3,7 +3,6 @@ import { mount, tick, unmount } from 'svelte';
 import { writable, fromStore } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Query from './PlannerQuery.svelte';
-import { NEAREST } from '../../lib/planner/search/slots';
 import type { SearchContext, SearchState, QueryRequest } from '../../lib/planner/search/types';
 import '../../../test-support/planner/animations';
 
@@ -78,17 +77,6 @@ describe('the planner search',()=>{
         expect(slot('find')).toBeNull();
     });
 
-    it('reads a sentence of only search areas and times from the word list, with no model', async () => {
-        const fetch = server();
-        vi.stubGlobal('fetch', fetch);
-        const { enter, words } = await setup();
-        await enter('drinking water in the middle of day 1');
-        await enter('on day 2, open now');
-        expect([words('where'), words('when')]).toEqual(['Middle of Day 2', 'Open now']);
-        expect(sent(fetch).at(-1).request).toEqual({ type: 'places', what: ['drinking_water'], where: km(4.9, 6.1), open: { now: true } });
-        expect(fetch).toHaveBeenCalledTimes(3);
-    });
-
     it('keeps the words that the model ignored and finds one thing, the first of two kinds with no kind over both', async () => {
         const fetch = server();
         vi.stubGlobal('fetch', fetch);
@@ -98,68 +86,6 @@ describe('the planner search',()=>{
         expect(words('find')).toBe('Cafe');
         expect(target.querySelector('[role="status"]')?.textContent).toBe('One thing at a time: bakery was left out.');
         expect(sent(fetch).at(-1).request).toEqual({ type: 'places', what: ['cafe'] });
-    });
-
-    it('reads an action on a kind as the label of "Find", "the next" as the nearest one ahead, and sets the action in its panel', async () => {
-        const fetch = server();
-        vi.stubGlobal('fetch', fetch);
-        const { target, enter, slot, words, press } = await setup();
-        const label = () => slot('find').querySelector('.label')!.textContent;
-        await enter('route to the next supermarket');
-        expect([label(), words('find'), words('where')]).toEqual(['Route to', 'Supermarket', 'Ahead of me']);
-        expect(sent(fetch).at(-1).request).toEqual({ type: 'places', what: ['supermarket'], where: NEAREST });
-        // An action is on a place: its panel offers no fact of the route.
-        slot('find').click(); await tick();
-        expect(target.querySelector('#find-route')).toBeNull();
-        press('End the day at'); await vi.advanceTimersByTimeAsync(0); await tick();
-        press('Find'); await vi.advanceTimersByTimeAsync(0); await tick();
-        expect([label(), words('find'), target.querySelector('#find-route')?.textContent]).toEqual(['Find', 'Supermarket', 'The route itself']);
-    });
-
-    it('searches with the request of a panel and no model, and turns "When" off for a fact of the route', async () => {
-        const fetch = server();
-        vi.stubGlobal('fetch', fetch);
-        const { enter, slot, press } = await setup();
-        await enter('supermarket open now');
-        slot('find').click(); await tick();
-        press('Food'); await vi.advanceTimersByTimeAsync(0); await tick();
-        expect(sent(fetch).at(-1)).toMatchObject({ q: 'supermarket open now', request: { type: 'places', what: ['food'] } });
-        press('Climbs'); await vi.advanceTimersByTimeAsync(0); await tick();
-        expect(sent(fetch).at(-1).request).toEqual({ type: 'stretches', what: 'climb' });
-        expect(slot('when').disabled).toBe(true);
-    });
-
-    it('sets "Where" on the profile of the route: a day, a part of it, a handle, and the places of "Find" along the route as dots', async () => {
-        const along = (km: number) => ({ name: `${km} km`, kind: 'supermarket', lon: 7.8, lat: 48, distance: 0, position: { along: km, distance: 0 } });
-        const fetch = vi.fn(async (_url: string, init: RequestInit) => {
-            const input = JSON.parse(String(init.body)), request = input.request ?? READ[input.q];
-            return { ok: true, json: async () => ({ type: 'places', request, results: input.limit === 100 ? [along(1), along(5)] : [] }) } as Response;
-        });
-        vi.stubGlobal('fetch', fetch);
-        const { target, enter, slot, words, press } = await setup();
-        await enter('supermarket');
-        slot('where').click(); await vi.advanceTimersByTimeAsync(0); await tick();
-        // The panel asks for the places along the whole route; with no stretch, each is in the area.
-        expect(sent(fetch).at(-1)).toMatchObject({ limit: 100, request: { type: 'places', what: ['supermarket'], where: km(0, 7.5) } });
-        const dots = () => [...target.querySelectorAll('.dot')].map(dot => dot.classList.contains('in'));
-        expect(dots()).toEqual([true, true]);
-        const search = async (button: string) => { press(button); await vi.advanceTimersByTimeAsync(0); await tick(); return sent(fetch).at(-1).request.where; };
-        expect(await search('Day 2')).toEqual(km(4, 7));
-        expect([words('where'), dots()]).toEqual(['Day 2', [false, true]]);
-        expect(await search('Middle')).toEqual(km(4.9, 6.1));
-        expect(words('where')).toBe('Middle of Day 2');
-        // A second press removes the day and keeps the part, of the whole route.
-        expect(await search('Day 2')).toEqual(km(2.2, 5.3));
-        expect(words('where')).toBe('Middle of the route');
-        // A handle searches when it rests.
-        const end = target.querySelector<HTMLInputElement>('input[aria-label="End of the stretch"]')!;
-        const searches = fetch.mock.calls.length;
-        for (const value of ['4', '3']) { end.value = value; end.dispatchEvent(new Event('input', { bubbles: true })); await tick(); }
-        expect(fetch).toHaveBeenCalledTimes(searches);
-        await vi.advanceTimersByTimeAsync(250); await tick();
-        expect(fetch).toHaveBeenCalledTimes(searches + 1);
-        expect(sent(fetch).at(-1).request.where).toEqual(km(2.2, 3));
-        expect([words('where'), dots()]).toEqual(['2.2–3 km', [false, false]]);
     });
 
     it('keeps a part on a day that the profile cannot show, and searches near the selected point and ahead of the rider', async () => {
@@ -258,20 +184,6 @@ describe('the planner search',()=>{
         pending[2](reply({type:'places',what:['campsite']}));await vi.advanceTimersByTimeAsync(0);await tick();
         // A slot with a value shows.
         expect(slot('find')).toBeNull();
-    });
-
-    it('asks for the position of the rider once and searches again when the context has it',async()=>{
-        const near:QueryRequest={type:'places',what:['bakery'],where:{scope:'here'}};
-        const fetch=vi.fn(async(_url:string,init:RequestInit)=>({ok:true,json:async()=>JSON.parse(String(init.body)).here
-            ?{type:'places',request:near,results:[]}:{type:'unresolved',code:'location',request:near,results:[]}}) as Response);
-        vi.stubGlobal('fetch',fetch);
-        const view=fromStore(writable(context)), revision=fromStore(writable(0));
-        const onLocation=vi.fn(async()=>{ view.current={...context,here:[7.85,48]}; revision.current++; return undefined; });
-        const {enter}=await setup({get context(){return view.current;},get revision(){return revision.current;},onLocation});
-        await enter('bakery near me');await vi.advanceTimersByTimeAsync(250);await tick();
-        expect(onLocation).toHaveBeenCalledOnce();
-        expect(fetch).toHaveBeenCalledTimes(2);
-        expect(sent(fetch).at(-1)).toMatchObject({here:[7.85,48],request:near});
     });
 
     it('retries interpretation after a temporary model failure instead of keeping the fallback',async()=>{

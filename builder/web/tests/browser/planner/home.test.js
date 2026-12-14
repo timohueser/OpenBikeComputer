@@ -1,10 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { CORS_PREFLIGHT, respond } from './stubs.js';
+import { CORS_PREFLIGHT, PIXEL, respond } from './stubs.js';
 
 const HOME_VIEWS = 'https://maps.openbikecomputer.com/home-views';
 const NOON = new Date(2026, 10, 13, 12);
 const DAY = 86_400_000;
-const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const view = id => ({ id, name: `View ${id}`, region: 'Central Switzerland', lat: 46.8, lon: 8.4, heading: 148,
   elevation: { metres: 2080, source: 'https://example.org/peak' }, sunrise: '07:00', sunset: '17:00', night: false });
 const manifest = set => ({ format: 1, set, date: '2026-10-15', width: 2560, height: 1440, credits: [`© Data of ${set}`], views: ['a', 'b', 'c'].map(view) });

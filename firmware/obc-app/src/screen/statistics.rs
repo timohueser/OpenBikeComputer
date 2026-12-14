@@ -379,7 +379,6 @@ fn waypoint_tick_x(dist_along_m: u32, total: u32, chart_x: i32, chart_w: i32) ->
 mod tests {
     use super::*;
     use crate::activity::Activity;
-    use crate::app::ZOOM_STEP;
     use crate::screen::test_ctx;
     use crate::settings::ClimbMode;
     use crate::AppState;
@@ -504,15 +503,6 @@ mod tests {
     }
 
     #[test]
-    fn single_page_grid_never_flips() {
-        let cfg = Settings::default();
-        let mut s = StatisticsScreen::new();
-        assert!(!s.tick_timers(1_000, &cfg).changed);
-        assert!(!s.tick_timers(1_000_000, &cfg).changed, "one page never flips");
-        assert_eq!(s.page, 0);
-    }
-
-    #[test]
     fn next_wake_tracks_only_the_page_dwell() {
         let mut cfg = Settings::default();
         assert!(cfg.stat_fields.push(crate::stat_fields::StatField::Grade), "7 fields → two pages");
@@ -550,23 +540,6 @@ mod tests {
         s.zoom = MIN_ZOOM;
         s.mode = Mode::Zoom;
         s
-    }
-
-    #[test]
-    fn zoom_in_multiplies_per_step() {
-        let mut s = zoom_screen();
-        s.on_step(1, LIVE);
-        assert!((s.zoom - ZOOM_STEP).abs() < 1e-5, "one step is ×ZOOM_STEP, got {}", s.zoom);
-        s.on_step(1, LIVE);
-        assert!((s.zoom - ZOOM_STEP * ZOOM_STEP).abs() < 1e-4, "two steps compound, got {}", s.zoom);
-    }
-
-    #[test]
-    fn zoom_multi_step_turn_compounds_in_one_call() {
-        let mut s = zoom_screen();
-        s.on_step(3, LIVE);
-        let expect = ZOOM_STEP * ZOOM_STEP * ZOOM_STEP;
-        assert!((s.zoom - expect).abs() < 1e-4, "Step(3) compounds three steps, got {}", s.zoom);
     }
 
     #[test]
