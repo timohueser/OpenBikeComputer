@@ -5,7 +5,7 @@ import { MapRun } from '../coverage/run.svelte';
 import { CoverageStore } from '../coverage/store.svelte';
 import type { JobContext } from '../device/progress';
 import type { NextMap } from '../library/records';
-import { platform } from '../platform';
+import { platform } from '../platform/web';
 import type { FlatStoreClient } from '../usb/client';
 import type { PutResponse } from '../usb/protocol';
 import { areaOf, sameArea, type MapArea } from './area';
