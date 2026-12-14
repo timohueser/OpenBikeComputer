@@ -48,7 +48,7 @@
         onplan: () => void;
         /** With it, the name of the long route of a stage or a section is a button that opens the card of its trail. */
         ontrail?: (id: number) => void;
-        onclose: () => void;
+        onclose?: () => void;
     } = $props();
 
     const record = $derived(item.record);
@@ -73,7 +73,7 @@
 </script>
 
 <RouteCard name={item.name} {href} meta={[shape, part, trailName, kindName(record), way || false]} {figures}
-    profile={item.profile} more={about || row ? more : undefined} {onclose}>
+    profile={item.profile} back={row?.shape === 'back'} reverse={row?.reverse} more={about || row ? more : undefined} {onclose}>
     {#snippet picture()}<SignedPicture {item} {oncover} />{/snippet}
     {#snippet mark()}<TrailMarker symbol={record.symbol} ref={record.ref} />{/snippet}
     {#snippet buttons()}<button type="button" class="obc-key obc-amber" onclick={onplan}>Plan this route</button>{/snippet}

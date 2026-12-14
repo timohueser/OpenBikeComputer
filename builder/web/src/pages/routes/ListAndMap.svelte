@@ -1,9 +1,9 @@
 <!-- The frame of a page with a list beside a map: the head, the list, the map in a frame, and the card of the selected item
-     over the map. The tabs of the page are the title of the head, since the top bar names the page; a page with no tabs
+     in the sidebar or over the map. The tabs of the page are the title of the head, since the top bar names the page; a page with no tabs
      shows its title there. On a phone the map is under the list, and the card is at the bottom of the screen. A row and
      the lines of its row light together: under the pointer on either side, or when a key focuses the row. -->
 <script lang="ts">
-    import { tick, type Snippet } from 'svelte';
+    import { tick, untrack, type Snippet } from 'svelte';
     import { on } from 'svelte/events';
     import { MediaQuery } from 'svelte/reactivity';
     import type { TransitionConfig } from 'svelte/transition';
@@ -13,9 +13,11 @@
     import type { MapOverlay } from './RoutesMap.svelte';
     import { HoverState } from './hover.svelte';
 
-    let { title, wide = false, failure, items, shown, selected, marked, fit, place, look, credits, together, onselect, onview, overlay, pick, tabs, actions, bar, list, mapButtons, card }: {
+    let { title, wide = false, sidebar = false, failure, items, shown, selected, marked, fit, place, look, credits, together, onselect, onview, overlay, pick, tabs, actions, bar, list, mapButtons, card }: {
         title: string;
         wide?: boolean;
+        /** In a two-column view the selection can take the place of the list. */
+        sidebar?: boolean;
         failure?: string;
         /** The props of the map. */
         items: Item[];
@@ -46,15 +48,18 @@
         /** The card of the selected item. The page gives it only while an item is selected. It gets a function that
          * moves the focus to the current row of the list: a card that closes itself calls it first, because its close
          * button goes with it. */
-        card?: Snippet<[() => void]>;
+        card?: Snippet<[() => void, boolean?]>;
     } = $props();
 
     /** The card leaves faster than it comes: it sinks a little, and with reduced motion it only fades. */
     const leave = (_node: Element): TransitionConfig => ({ duration: speed.openOut, easing: arrive, css: t => `opacity: ${t}; transform: translateY(${still() ? 0 : (1 - t) * 4}px)` });
 
-    /** The height of the selected card, which covers the bottom of the map. */
     // The phone layout of the styles: the keys have a row of their own, with small keys.
     const phone = new MediaQuery('max-width: 760px');
+    const roomy = new MediaQuery('(min-width: 761px) and (height > 480px)');
+    const detail = $derived(sidebar && roomy.current && !!card);
+    let backButton = $state<HTMLButtonElement>();
+    /** The height of the selected card when it covers the bottom of the map. */
     let cardHeight = $state(0);
     let mapBox: HTMLElement, backTo: (() => void) | undefined;
     let mapButton = $state<HTMLButtonElement>();
@@ -99,6 +104,24 @@
         listBox?.querySelector<HTMLElement>('[aria-current="true"]')?.focus({ preventScroll: true });
         quiet = false;
     }
+
+    // Keep the list mounted at its scroll position, including the same route on multiple shelves.
+    $effect.pre(() => {
+        if (!detail) return;
+        const opener = document.activeElement;
+        untrack(() => hover.leave('list'));
+        hover.blur();
+        void tick().then(() => backButton?.focus({ preventScroll: true }));
+        return () => {
+            if (!backButton?.parentElement?.contains(document.activeElement)) return;
+            void tick().then(() => {
+                if (opener instanceof HTMLElement && opener.isConnected && opener.matches('[data-line], canvas')) {
+                    opener.focus({ preventScroll: true });
+                } else if (listBox?.querySelector('[aria-current="true"]')) toRow();
+                else mapBox?.querySelector('canvas')?.focus({ preventScroll: true });
+            });
+        };
+    });
 
     const lineOf = (target: EventTarget | null) => (target as Element | null)?.closest<HTMLElement>('[data-line]')?.dataset.line;
     /** A tap lights nothing: it selects. */
@@ -156,7 +179,7 @@
     // A card that is fixed at the bottom of the screen covers the end of the document: the document gets its height
     // as room there. The rule of the phone layout reads it.
     $effect(() => {
-        if (!card || !cardHeight) return;
+        if (!phone.current || !card || !cardHeight) return;
         document.body.style.setProperty('--card-room', `${cardHeight + 24}px`);
         return () => { document.body.style.removeProperty('--card-room'); };
     });
@@ -181,19 +204,25 @@
         {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
         {@render bar?.()}
         <div class="cards" class:wide>
-            <div class="list" bind:this={listBox}>{@render list()}</div>
+            <div class="list" inert={detail} bind:this={listBox}>{@render list()}</div>
+            {#if detail && card}
+                <div class="details">
+                    <button bind:this={backButton} type="button" class="obc-key obc-quiet obc-small" onclick={() => onselect(undefined)}><Icon name="back" size={16}/>Back to results</button>
+                    {#key selected[0]}<div class="reading">{@render card(toRow, true)}</div>{/key}
+                </div>
+            {/if}
             {#if phone.current && overlay}
                 <button class="obc-key obc-small obc-quiet return" type="button" onclick={showResults}><Icon name="up" size={16}/>Back to results</button>
             {/if}
             <div class="map" bind:this={mapBox} style:--map-buttons={mapButtons ? `${buttonsWidth + 10}px` : null}>
                 {#await import('./RoutesMap.svelte') then { default: RoutesMap }}
-                    <RoutesMap {items} {shown} {selected} {marked} {fit} {place} covered={card && cardHeight ? cardHeight + 12 : 0} {credits}
+                    <RoutesMap {items} {shown} {selected} {marked} {fit} {place} covered={!card || detail ? 0 : cardHeight ? cardHeight + 12 : null} {credits}
                         {look} {together} {overlay} {pick} hovered={lead} onhover={id => id === undefined ? hover.leave('map') : hover.point(id, 'map')} {onselect} {onview} />
                 {:catch error}
                     <p class="note">{error instanceof Error ? error.message : String(error)}</p>
                 {/await}
                 {#if mapButtons}<div class="map-buttons" bind:clientWidth={buttonsWidth}>{@render mapButtons()}</div>{/if}
-                {#if card}
+                {#if card && !detail}
                     <div class="selected" bind:offsetHeight={cardHeight} out:leave>{@render card(toRow)}</div>
                 {/if}
             </div>
@@ -265,6 +294,23 @@
         display: flex;
         flex-direction: column;
         min-height: 0;
+    }
+    .list[inert] {
+        grid-area: 1 / 1;
+        visibility: hidden;
+    }
+    .details {
+        display: flex;
+        grid-area: 1 / 1;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+        min-height: 0;
+    }
+    .reading {
+        width: 100%;
+        overflow-y: auto;
+        border-top: 1px solid var(--line);
     }
     /* A size container, so the height limit of the card over it follows its height. */
     .map {

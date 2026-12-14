@@ -50,8 +50,8 @@
          * no bubble: Explore lists single routes only in views where their lines can be read, so a bubble would count a
          * list that is already out of date. */
         look?: 'route' | 'ride' | 'signed';
-        /** The height in pixels of the bottom of the map that the selected card covers. */
-        covered?: number;
+        /** The height in pixels of the bottom of the map that the selected card covers, null until measured. */
+        covered?: number | null;
         /** The credits after the map's own: of the picture of the selected card, which shows none of its own, and of the
          * sources of the routes. */
         credits?: string[];
@@ -421,7 +421,7 @@
             revealed = '';
             return;
         }
-        if (key === revealed || (overlay && !bottom)) return;
+        if (key === revealed || bottom === null) return;
         revealed = key;
         untrack(() => reveal(ids, bottom));
     });
@@ -442,7 +442,7 @@
 
 <div class="routes-map" class:picking data-loaded={loaded} bind:this={container}></div>
 {#if map && overlay?.start && !pick}
-    <StartMarker {map} start={overlay.start} />
+    <StartMarker {map} start={overlay.start} onopen={() => { popup = tip = undefined; }} />
 {/if}
 {#if pick}
     <p class="pick obc-float" role="status">
@@ -451,7 +451,7 @@
     </p>
 {/if}
 {#if popup}
-    <MapChoice {container} {covered} x={popup.x} y={popup.y} choice={popup.choice} route={popup.route} close={() => popup = undefined} />
+    <MapChoice {container} covered={covered ?? 0} x={popup.x} y={popup.y} choice={popup.choice} route={popup.route} close={() => popup = undefined} />
 {:else if tip && !pick}
     <p class="tip obc-float" style:left="{tip.x}px" style:top="{tip.y}px"><b>{tip.title}</b>{tip.text ?? ''}</p>
 {/if}

@@ -78,7 +78,7 @@ test('the Explore page searches the day hikes of the map view, plans one and com
   // Escape closes the panel and leaves the search as it is.
   await page.keyboard.press('Escape');
   await expect(page.locator('#search-panel')).toHaveCount(0);
-  // A row opens the card of its route over the map, with the facts of its shape and the link to the page of the route.
+  // A row opens the details of its route beside the map, with the facts of its shape and the link to the page of the route.
   // The view is the map's own only after the map loads: before it, the view of the history can still change.
   await expect(page.locator('.routes-map')).toHaveAttribute('data-loaded', 'true');
   await page.waitForTimeout(500);
@@ -298,7 +298,9 @@ test('the map asks for the hikes that pass a place, pins a car park as the only 
   await page.waitForTimeout(500);
   expect(viewOf(page)).toEqual(shown);
   await expect(rows).toHaveCount(2);
-  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('.map .selected')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back to results' }).click();
+  await expect(rows.filter({ hasText: 'Schlossberg loop' })).toBeFocused();
 
   // A marker can be inspected and dismissed without committing to a place or changing the search.
   await openSlot(page, 'way');
@@ -359,15 +361,25 @@ test('the map asks for the hikes that pass a place, pins a car park as the only 
   expect(lon).toBeCloseTo(7.9, 2);
   expect(lat).toBeCloseTo(47.985, 2);
 
-  // Both the label and the dot move the start. Cancel keeps the current search.
+  // The start exposes its edit action only on demand. Escape dismisses either step.
   await expect.poll(() => { const [west, south, east, north] = viewOf(page); return Math.abs((south + north) / 2 - lat) < 0.002 && west < lon && lon < east; }).toBe(true);
   const original = page.url();
-  await page.getByRole('button', { name: 'Move start' }).click();
+  const dot = page.getByRole('button', { name: 'Starting point', exact: true });
+  const move = page.getByRole('button', { name: 'Move start' });
+  await expect(move).toHaveCount(0);
+  await dot.press('Enter');
+  await expect(move).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dot).toBeFocused();
+  await expect(move).toHaveCount(0);
+  await dot.click();
+  await move.click();
   await expect(page.getByText('Choose a new start')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(original);
   const start = await pointOf(page, lon, lat);
   await page.mouse.click(start.x, start.y);
+  await move.click();
   await expect(page.getByText('Choose a new start')).toBeVisible();
   const next = await pointOf(page, 7.86, 47.995);
   await page.mouse.click(next.x, next.y);

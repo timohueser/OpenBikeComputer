@@ -78,7 +78,8 @@
     /** The place that the map shows: the kept view, a place of the search field, or the reach of the search. */
     let place = $state.raw<Place | undefined>(firstView && placeOf(firstView));
     let query = $state.raw<Query>(first.query), sort = $state<Sort>('match'), shape = $state(kept?.shape);
-    let all = $state(kept?.all ?? false), collection = $state(kept?.collection);
+    const focused = (q: Query) => wishesOf(q).some(wish => !['official', 'snow', 'quiet'].includes(wish));
+    let all = $state(kept?.all ?? focused(first.query)), collection = $state(kept?.collection);
     const hiking = $derived(query.activity === 'hiking');
     /** The answer of the last load for this view. Both tabs read it, so with no start point a tab change loads nothing. */
     let answer = $state.raw<Answer>(), failed = $state(false);
@@ -311,7 +312,7 @@
         untrack(() => { rowLimit = Math.max(rowLimit, at + 1); });
         void tick().then(() => {
             const row = rows?.querySelector('[aria-current="true"]');
-            if (!row) return;
+            if (!row || row.closest('[inert]')) return;
             const box = rows!.getBoundingClientRect(), at = row.getBoundingClientRect();
             if (at.top < box.top) rows!.scrollTop -= box.top - at.top;
             else if (at.bottom > box.bottom) rows!.scrollTop += at.bottom - box.bottom;
@@ -366,7 +367,13 @@
     /** A new way of getting there fits the map to the box of its reach. */
     function setQuery(change: Partial<Query>) {
         const journey = (['start', 'walk', 'car', 'drive', 'lift', 'pin'] as const).some(key => key in change && change[key] !== query[key]);
-        query = { ...query, ...change };
+        const next = { ...query, ...change };
+        if (focused(next) !== focused(query)) {
+            all = focused(next);
+            collection = undefined;
+        }
+        if (searching) selected = undefined;
+        query = next;
         const box = journey ? reachBox(query, id => catalog.place(id)) : undefined;
         if (box) place = placeOf(box);
     }
@@ -601,7 +608,7 @@
     selected={tab === 'day' ? chosen ? [chosen.id] : [] : staged ? [staged.id] : []} {marked} {together} {overlay} {pick} onselect={select} onview={next => setView(wrapped(next))}
     card={tab === 'day' ? chosen ? card : undefined : staged ? stageCard : trailAbout ? trailCard : undefined}
     mapButtons={!pick && (canSetStart || canOpenTrailView) ? mapButtons : undefined} tabs={config.trails ? dayOrLong : undefined}
-    actions={activities} wide bar={searchBar} {list} />
+    actions={activities} wide sidebar={searching} bar={searchBar} {list} />
 
 {#snippet activities(small: boolean)}
     <Segmented label="Activity" value={query.activity} compact={small}
@@ -701,7 +708,7 @@
 
 {#snippet searchBar()}
     <SearchBar bind:this={bar} label="Search routes" {slots} {field} bind:open={openSlot} empty={!slots.some(slot => slot.set && !slot.off)} onreset={id => setQuery(reset(id as SlotId, query))}
-        onclear={clear} onundo={() => { if (cleared) query = cleared; }}>
+        onclear={clear} onundo={() => { if (cleared) setQuery(cleared); }}>
         {#snippet panel(id)}
             {#if id === 'from'}
                 <Journey query={dayQuery} cap={start ? driveCap(start[1]) : DRIVE_KM.max} place={placeById} {picking}
@@ -715,8 +722,8 @@
     </SearchBar>
 {/snippet}
 
-{#snippet card(refocus: () => void)}
-    <SignedCard item={chosen!} row={opened} href={linkOf(chosen!.record)} {oncover} onplan={() => plan(chosen!, opened)} onclose={() => { refocus(); selected = undefined; }} />
+{#snippet card(refocus: () => void, inline = false)}
+    <SignedCard item={chosen!} row={opened} href={linkOf(chosen!.record)} {oncover} onplan={() => plan(chosen!, opened)} onclose={inline ? undefined : () => { refocus(); selected = undefined; }} />
 {/snippet}
 
 {#snippet dayOrLong()}
@@ -875,6 +882,7 @@
     /* A hike row has more lines than its picture, and as many as its wishes need: it draws, so the list has its real
        height when it scrolls to the selected row. */
     li.hike {
+        container: hike / inline-size;
         content-visibility: visible;
     }
     li.note {
