@@ -44,12 +44,6 @@ def street_norm(s):
 
 def index_search(db):
     db.executescript('''
-      DROP TABLE IF EXISTS main.vocabulary;
-      DROP TABLE IF EXISTS main.terms;
-      DROP TABLE IF EXISTS main.names;
-      DROP TABLE IF EXISTS main.compact_names;
-      DROP TABLE IF EXISTS main.fuzzy;
-      DROP TABLE IF EXISTS main.lexicon;
       CREATE TABLE names(term TEXT,place_id INTEGER,PRIMARY KEY(term,place_id)) WITHOUT ROWID;
       CREATE TABLE compact_names(term TEXT,place_id INTEGER,PRIMARY KEY(term,place_id)) WITHOUT ROWID;
       CREATE VIRTUAL TABLE terms USING fts5(name,context,content='',detail=column,

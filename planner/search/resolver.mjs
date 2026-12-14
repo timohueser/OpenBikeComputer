@@ -365,7 +365,6 @@ export function findPlaces(db, request, context, { all = false } = {}) {
       )
         continue;
       found.clear();
-      unknown = 0;
       sc.radial = km;
       collect([around(sc.focus, km)]);
       results = filter();

@@ -1,6 +1,6 @@
-import { distance, around, routePositions } from './engine.mjs';
+import { distance, around, routePositions, centre } from './engine.mjs';
 
-export const centre = (b) => [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+export { centre };
 export function lengths(line) {
   const out = [0];
   for (let i = 1; i < line.length; i++)
@@ -19,7 +19,7 @@ export function at(line, km, ds = lengths(line)) {
     f = (km - ds[i - 1]) / (ds[i] - ds[i - 1] || 1);
   return line[i - 1].map((v, j) => v + f * (line[i][j] - v));
 }
-export function slice(line, from, to, ds = lengths(line)) {
+export function slice(line, from, to, ds) {
   return [
     at(line, from, ds),
     ...line.filter((_, i) => ds[i] > from && ds[i] < to),

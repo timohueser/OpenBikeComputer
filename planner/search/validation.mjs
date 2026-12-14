@@ -5,7 +5,7 @@ export class RequestError extends Error {}
 const fail = () => {
   throw new RequestError('Invalid planner search request.');
 };
-const coord = (p) =>
+export const coord = (p) =>
   Array.isArray(p) &&
   p.length === 2 &&
   p.every(Number.isFinite) &&
