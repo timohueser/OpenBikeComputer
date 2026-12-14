@@ -323,11 +323,11 @@ pub(crate) fn uv(root: &Path, groups: &[&str], args: &[&str]) -> Result<Command,
     Ok(command)
 }
 
+/// Some blocks of a producer, as `(x, y)`.
+type Blocks = Result<BTreeSet<(u32, u32)>, String>;
+
 /// The blocks of each of `outlines`, where `blocks` gives those that one outline meets.
-pub(crate) fn blocks_of(
-    outlines: &[Coverage],
-    blocks: fn(&Coverage) -> Result<BTreeSet<(u32, u32)>, String>,
-) -> Result<BTreeSet<(u32, u32)>, String> {
+pub(crate) fn blocks_of(outlines: &[Coverage], blocks: fn(&Coverage) -> Blocks) -> Blocks {
     let mut found = BTreeSet::new();
     for outline in outlines {
         found.extend(blocks(outline)?);
