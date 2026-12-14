@@ -280,6 +280,15 @@ pub fn overview(
         for layer in target.layers.iter().flatten().filter(|layer| layer.state == Verdict::Stale) {
             rows.push(vec![format!("  stale {}", layer.layer), layer.text.clone().unwrap_or_default()]);
         }
+        if target.kind == "dir" {
+            let refreshes: BTreeSet<_> = target.layers.iter().flatten().filter_map(|l| l.refresh.as_deref()).collect();
+            for name in refreshes {
+                rows.push(vec![
+                    "  optional".into(),
+                    format!("obc data update {} --refresh {name} --dry-run", target.target),
+                ]);
+            }
+        }
         for blocked in &target.blocked {
             rows.push(vec![format!("  blocked {}", blocked.layer), blocked.reason.clone()]);
         }
@@ -409,7 +418,7 @@ fn state(
         state.blocked = listed.blocked;
         state.notes = listed.notes;
         let outputs = files.outputs.into_iter().map(|output| (output.step.clone(), output)).collect();
-        let layers = crate::engine::state::state(store, &listed.steps, &outputs)?;
+        let layers = crate::engine::state::state(store, &listed.steps, &outputs, &crate::product::refreshes(products))?;
         let due = if r2 { due } else { layers.iter().any(|layer| layer.state == Verdict::Stale) };
         state.next = (due || !state.drift.is_empty()).then(|| update.clone());
         state.layers = Some(layers);

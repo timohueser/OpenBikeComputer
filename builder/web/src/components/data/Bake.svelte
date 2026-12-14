@@ -1,12 +1,12 @@
 <script lang="ts">
     import { tick } from "svelte";
     import { boundsOf, extent, nameOf, parseBox, type Areas } from "../../lib/data/areas";
-    import { cardOf, CONTENTS, keptLayers, layerFlags, named, refreshKeeps, withTerrain } from "../../lib/data/contents";
+    import { CONTENTS, layerFlags } from "../../lib/data/contents";
     import { flagsOf, reviewArgs, type Flags } from "../../lib/data/flags";
     import type { CliQuery } from "../../lib/data/query.svelte";
-    import { againstRoads, day, heldText, roadDays } from "../../lib/data/releases";
+    import { day, heldText, roadDays } from "../../lib/data/releases";
     import { bakeAt, bakeHash, bakeOf, offeredDay, ROAD_DATA, roadDay, served, type BakeRoute } from "../../lib/data/screens";
-    import { capital, list, type RunState, type RunSummary, type Started, type Status } from "../../lib/data/shapes";
+    import { list, type RunState, type RunSummary, type Started, type Status } from "../../lib/data/shapes";
     import Icon from "../../lib/ui/Icon.svelte";
     import Action from "./Action.svelte";
     import BakeArea from "./BakeArea.svelte";
@@ -58,7 +58,7 @@
         reopened = null;
         const again = same(area, route.area);
         const on = again ? route.on : same(area, serving.area) ? serving.on : CONTENTS.map((content) => content.id);
-        go({ area, on, keep: again ? route.keep : [], plan: null, run: null });
+        go({ area, on, refresh: null, plan: null, run: null });
         await tick();
         document.getElementById("step-contents")?.focus();
     }
@@ -70,22 +70,19 @@
      *  this computer serves, and keeps every other layer anyway. */
     function flags(at: BakeRoute): Flags {
         const road = at.only ? null : (at.day ?? offered);
-        const keep = at.only || !same(at.area, serving.area) ? [] : keptLayers(at.keep, at.on, target?.layers ?? []);
         return [
             ...(at.area ? [[at.area.flag, at.area.value] as [string, string]] : []),
             ...layerFlags(at.on),
             ...(at.only ? [["--only", at.only] as [string, string]] : []),
             ...(road ? [["--source", `${ROAD_DATA}@${road}`] as [string, string]] : []),
-            ...(keep.length ? [["--keep", keep.join(",")] as [string, string]] : []),
         ];
     }
 
-    // The road data line: newer road data than this computer serves. A refresh bakes again what of
-    // it reads the roads, and keeps what is baked once.
-    const refresh = $derived<BakeRoute>({ ...serving, day: newest, keep: refreshKeeps(serving.on) });
-    const roads = $derived(new Set(target?.serving?.reads.filter((read) => read.source === ROAD_DATA).flatMap((read) => read.layers.map(cardOf)) ?? []));
-    const refreshed = $derived(withTerrain(serving.on).filter((id) => roads.has(id) && !refresh.keep.includes(id)));
-    const stays = $derived(withTerrain(serving.on).filter((id) => !refreshed.includes(id)));
+    const refreshes = $derived([...new Set(target?.layers?.flatMap((layer) => layer.refresh ?? []) ?? [])]);
+    function planned(started: Started, day: string | null = null, refresh: string | null = null) {
+        reopened = null;
+        go({ ...serving, day, refresh, plan: started.run });
+    }
 
     /** A bake opened by its run alone takes its settings from the arguments of the run. */
     function fromRun(args: string[]) {
@@ -134,20 +131,33 @@
             <h2>New road data: {day(newest, true, "long")}</h2>
             <p>
                 This computer serves {target.serving.area} with the road data of {day(servedDay, false, "long")}.
-                {#if refreshed.length}A refresh bakes {named(refreshed)} again.{/if}
-                {#if stays.length}{capital(named(stays, false))} {stays.length === 1 ? "stays" : "stay"} as baked.{/if}
+                Review the plan before starting the update.
             </p>
         </div>
         <Action
             label="Refresh road data"
-            args={reviewArgs("local", flags(refresh))}
+            args={reviewArgs("local", [["--source", `${ROAD_DATA}@${newest}`]])}
             primary
             folded
-            ondone={(started: Started) => {
-                reopened = null;
-                go({ ...refresh, plan: started.run });
-            }}
+            ondone={(started: Started) => planned(started, newest)}
         />
+    </section>
+{/if}
+
+{#if target?.serving && refreshes.length && step === "area" && !shown}
+    <section class="card banner">
+        <div class="what">
+            <h2>Catch up to the current roads</h2>
+            <p>These layers use older road data. Review a refresh using the roads this computer serves.</p>
+        </div>
+        {#each refreshes as name}
+            <Action
+                label={name === "trailview" ? "Refresh TrailView" : "Refresh terrain"}
+                args={reviewArgs("local", [["--refresh", name]])}
+                folded
+                ondone={(started: Started) => planned(started, null, name)}
+            />
+        {/each}
     </section>
 {/if}
 
@@ -179,16 +189,19 @@
         </li>
         <li class="step" class:now={step === "contents"} aria-current={step === "contents" ? "step" : undefined}>
             {@render header("contents", 2, "Contents", list(chosen), () => reopen("contents"))}
-            {#if step === "contents" && route.area}
+            {#if step === "contents" && route.refresh && serves}
+                {@const name = route.refresh}
+                <p>Refresh {name === "trailview" ? "TrailView" : "terrain"} using the roads this computer serves.</p>
+                <Action label="Review" args={reviewArgs("local", [["--refresh", name]])} primary folded ondone={(started: Started) => planned(started, null, name)} />
+                <button type="button" class="change" onclick={() => go({ refresh: null })}>Clear</button>
+            {:else if step === "contents" && route.area}
                 {#key `${route.area.flag} ${route.area.value} ${route.only ? "" : (route.day ?? offered)}`}
                 <BakeContents
                     area={route.area}
                     serving={serves ? (target?.serving?.area ?? null) : null}
-                    judge={serves && !route.only && target?.layers ? againstRoads(target.layers, target.serving?.reads ?? [], route.day ?? offered) : null}
+                    judge={serves && !route.only ? (target?.layers ?? null) : null}
                     on={route.on}
                     change={(on) => go({ on, plan: null, run: null })}
-                    keep={route.keep}
-                    changeKeep={(keep) => go({ keep, plan: null, run: null })}
                     day={route.only ? null : (route.day ?? offered)}
                     {newest}
                     served={servedDay}

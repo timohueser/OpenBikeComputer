@@ -337,7 +337,7 @@ A step list gets the version of each fetch that it reads from one function
 
 1. A version that the update names comes first. `--source SOURCE@VERSION` gives every fetch of
    the source that version, with any `NAME=VALUE`s, so every area of a region reads one day. The
-   update fetches it when the store lacks it. With `--only`, for each source that is not
+   update fetches it when the store lacks it. With `--only` or `--refresh`, for each source that is not
    `prepared` and that the serving release read, each fetch that the serving release read reads
    that version, and another fetch, such as a new area, reads the newest version that it read of
    the source, unless `--source` names another. The update refuses a `--source` of a source that
@@ -396,13 +396,21 @@ that is first in byte order:
 
 A step that reads a step of its own layer, or of an internal layer, gets the cause of that step.
 
-An [update](obc-data-targets.md#update) with `--keep LAYER,…` keeps a step of a named layer that
-the serving release has, in the same layer: it still bakes when its own `format` changed, or when
-a step that it reads in its own layer or in an operator layer bakes, also through internal layers.
-Its other causes do not make it stale: its `revision`, its options, its sources, and the causes of
-the internal layers that it reads, such as the road data. The first of them goes to the `keep`
-line of the [review](obc-data-targets.md#review), and to no reader: a layer that reads a kept step
-sees it as unchanged. A step of a named layer that the release lacks is judged as any step.
+An [update](obc-data-targets.md#update) follows every input by default. The planner declares
+two exceptions in `Planner::refreshes` for unchanged coverage. A change to `planner/osm`
+alone can wait for an explicit refresh of these consumers.
+
+| Refresh | Consumers of merged OSM |
+| --- | --- |
+| `terrain` | Terrain coastline and summit corrections |
+| `trailview` | TrailView features and ground |
+
+The overview includes `refresh` on an affected layer. A retained output keeps its original
+input digest, so another ordinary update makes the same decision. The exception applies
+only to this read. A changed input selection, format, revision, option or other input still
+counts. Every build uses current inputs, including merged OSM. A change of region or its
+definition uses all dependencies. Map, routing, places and search follow the bounded OSM
+cut. Terrain heights still feed routing, and the terrain grid feeds TrailView.
 
 Each layer gives its `layer` name, `state`, `cause` and `text`. The last two are `null` unless
 the layer is stale. It also gives `shape` (`tiled` or `whole`), the `format` and `revision` of

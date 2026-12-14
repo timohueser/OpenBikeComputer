@@ -80,6 +80,7 @@ interface Role {
 export interface Layer {
     layer: string;
     state: "ok" | "stale" | "off";
+    refresh?: string;
     /** Why a stale layer is stale: a `version` of its steps (`from` is `null` for a layer that the
      *  release lacks), another version of `source`, or an `input` that changed. */
     cause: { kind: "version" | "source" | "input"; field?: "format" | "revision"; from?: number | string | null; to?: number | string; source?: string; name?: string } | null;
@@ -144,7 +145,7 @@ export interface Review {
     }[];
     notes: Note[];
     sources: { source: string; from: string | null; to: string }[];
-    /** Each layer of `--keep` that a bake would change, with the first change that it does not take. */
+    /** Layers that retain an earlier input until an explicit refresh. */
     keep: { layer: string; text: string }[];
     /** The outputs that the release keeps by reference. */
     kept: number;

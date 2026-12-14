@@ -1229,7 +1229,11 @@ pub(crate) mod tests {
             kind,
             name: name.clone(),
             digest: digest.into(),
-            files: files.to_vec(),
+            files: {
+                let mut files = files.to_vec();
+                files.sort();
+                files
+            },
         };
         let inputs = step.inputs.iter().map(|input| match input {
             Input::Snapshot { source, .. } => record(InputKind::Snapshot, source, "", &[]),
@@ -1271,7 +1275,7 @@ pub(crate) mod tests {
         let format = |step: &Step| if step.layer == &DEVICE_MAP { older } else { step.layer.format };
         let release = steps.iter().map(|step| (step.name.clone(), declared(step, format(step)))).collect();
         // The judge compares no stored file: the release has none.
-        let states = state(&Store::at(temp.0.join("empty")), &steps, &release).unwrap();
+        let states = state(&Store::at(temp.0.join("empty")), &steps, &release, &[]).unwrap();
         let stale: Vec<(&str, &str)> = states
             .iter()
             .filter(|layer| layer.state != Verdict::Ok)

@@ -272,6 +272,57 @@ fn a_geofabrik_region_reads_its_newest_extract_and_the_tiles_of_its_bounds() {
 }
 
 #[test]
+fn road_updates_follow_navigation_while_scenery_can_catch_up_independently() {
+    use obc_data::engine::state::{state, Verdict};
+    let temp = temp("release-roads");
+    let store = store(&temp, &["2026-10-01"]);
+    let inputs = resolved(
+        inputs(AREA, &["trailview-features", "trailview-ground", "trailview-rules", "trailview-colour"]),
+        &regions(),
+        &store,
+    );
+    let steps = Planner.steps_with_tool(&root(), &inputs, &regions(), &store, Ok(())).unwrap().steps;
+    let mut served: std::collections::BTreeMap<_, _> =
+        steps.iter().map(|s| (s.name.clone(), crate::device::tests::declared(s, s.layer.format))).collect();
+    let empty = Store::at(temp.0.join("empty"));
+    let rules = Planner.refreshes();
+    let check = |states: &[obc_data::engine::state::LayerState], name: &str, expected, refresh: Option<&str>| {
+        let layer = states.iter().find(|s| s.layer == name).unwrap();
+        assert_eq!((layer.state, layer.refresh.as_deref()), (expected, refresh), "{name}: {:?}", layer.text);
+    };
+    let mut previous = served.clone();
+    for output in previous.values_mut() {
+        if let Some(read) = output.snapshots.get_mut(EXTRACTS) {
+            read.version = "2026-09-01".into();
+        }
+    }
+    let roads = state(&empty, &steps, &previous, rules).unwrap();
+    for name in ["planner/basemap", "planner/routing", "planner/search", "planner/places", "planner/index"] {
+        check(&roads, name, Verdict::Stale, None);
+    }
+    check(&roads, "planner/terrain", Verdict::Ok, Some("terrain"));
+    for name in ["planner/trailview-features", "planner/trailview-ground"] {
+        check(&roads, name, Verdict::Ok, Some("trailview"));
+    }
+
+    // The release now has new roads, but its retained outputs still record the older input.
+    for rule in rules {
+        for output in served.values_mut().filter(|o| rule.layers.contains(&o.layer.as_str())) {
+            for input in output.inputs.iter_mut().filter(|i| i.name == rule.input) {
+                input.digest = "a".repeat(64);
+            }
+        }
+    }
+    assert!(state(&empty, &steps, &served, rules).unwrap().iter().all(|l| l.state == Verdict::Ok));
+    let terrain: Vec<_> = rules.iter().copied().filter(|r| r.name == "terrain").collect();
+    let refresh = state(&empty, &steps, &served, &terrain).unwrap();
+    check(&refresh, "planner/terrain", Verdict::Ok, Some("terrain"));
+    check(&refresh, "planner/routing", Verdict::Ok, None);
+    check(&refresh, "planner/trailview-features", Verdict::Stale, None);
+    check(&refresh, "planner/trailview-ground", Verdict::Stale, None);
+}
+
+#[test]
 fn each_step_belongs_to_the_layer_of_its_producer() {
     let temp = temp("planner-layers");
     let store = store(&temp, &["2026-10-01"]);

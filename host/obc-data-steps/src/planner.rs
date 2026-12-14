@@ -150,6 +150,22 @@ enum Goal {
 const REQUIRED_PARTS: [&str; 3] = ["map", "routing", "search"];
 
 impl Product for Planner {
+    // All other reads follow the release, including bounded OSM for navigation and
+    // search, the terrain grid for TrailView, and the reference heights for routing.
+    fn refreshes(&self) -> &'static [obc_data::product::Refresh] {
+        use crate::region_sources::MERGED;
+        use obc_data::product::Refresh;
+        static RULES: &[Refresh] = &[
+            Refresh { name: "terrain", input: MERGED, layers: &[PLANNER_TERRAIN.name] },
+            Refresh {
+                name: "trailview",
+                input: MERGED,
+                layers: &[PLANNER_TRAILVIEW_FEATURES.name, PLANNER_TRAILVIEW_GROUND.name],
+            },
+        ];
+        RULES
+    }
+
     fn name(&self) -> &'static str {
         "planner"
     }

@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onMount } from "svelte";
-    import { CONTENTS, judged, named, needs, shows, TERRAIN, toggled, unshown, withTerrain, type Content, type Judged, type Needs } from "../../lib/data/contents";
+    import { CONTENTS, judged, named, needs, shows, TERRAIN, toggled, unshown, withTerrain, type Content, type Needs } from "../../lib/data/contents";
     import { CliQuery } from "../../lib/data/query.svelte";
     import { day as dayText } from "../../lib/data/releases";
     import { dataHash, type BakeRoute } from "../../lib/data/screens";
@@ -9,18 +9,12 @@
     import Action from "./Action.svelte";
     import Failure from "./Failure.svelte";
 
-    // What the bake makes: one card for each part, ticked while it is in the release. On the area
-    // that this computer serves, a card says how it stands against what it serves, and one that is
-    // out of date can stay as baked. On another area, a card says what it needs there; one that
-    // cannot bake here, or that nothing on shows, says why and cannot be on.
     let {
         area,
         serving,
         judge,
         on,
         change,
-        keep,
-        changeKeep,
         day,
         newest,
         served,
@@ -31,14 +25,10 @@
         area: NonNullable<BakeRoute["area"]>;
         /** The name of the area when this computer serves it, else `null`. */
         serving: string | null;
-        /** The layers of what this computer serves, judged against the road data day of the plan, to
-         *  judge each card by; `null` on another area. */
+        /** Current status of the serving area. */
         judge: Layer[] | null;
         on: string[];
         change: (on: string[]) => void;
-        /** The cards that stay as baked. */
-        keep: string[];
-        changeKeep: (keep: string[]) => void;
         /** The road data day of the plan, `""` for none; `null` hides the field. */
         day: string | null;
         /** The newest road data day, and the one that this computer serves. */
@@ -58,39 +48,32 @@
     // A card that stays as baked needs nothing more: only one that bakes can be blocked.
     const cards = $derived(
         CONTENTS.map((content) => {
-            const judgement = judge && judged(content.id, judge, keep);
-            const bakes = !judgement || (judgement.stale && !(judgement.keepable && keep.includes(content.id)));
+            const judgement = judge && judged(content.id, judge);
+            const bakes = !judgement || judgement.stale;
             const need = region && needs(content, region);
             return { content, needs: need, judgement, blocks: bakes && !!need && !need.ready, unshown: unshown(content, on), shows: shows(content) };
         }),
     );
     const terrain = $derived(region && needs(TERRAIN, region));
-    const terrainJudged = $derived(judge && withTerrain(on).includes(TERRAIN.id) ? judged(TERRAIN.id, judge, keep) : null);
+    const terrainJudged = $derived(judge && withTerrain(on).includes(TERRAIN.id) ? judged(TERRAIN.id, judge) : null);
     const readers = $derived(CONTENTS.filter((content) => content.terrain && on.includes(content.id)).map((content) => content.id));
     const blocked = $derived(cards.filter(({ content, blocks }) => on.includes(content.id) && blocks));
     const toggle = (id: string, checked: boolean) => change(toggled(on, id, checked));
     // Data gets what the area lacks.
     const data = $derived(dataHash(area));
-    const kept = (id: string, stays: boolean) => (event: MouseEvent) => {
-        // The button is in the label of the card: the click keeps its tick.
-        event.preventDefault();
-        changeKeep(stays ? [...keep, id] : keep.filter((at) => at !== id));
-    };
     let changing = $state(false);
     const dayLine = $derived(
         !day ? "none: the update picks it" : `${dayText(day, true, "long")}${day === served ? ", as this computer serves it" : day === newest ? ", the newest" : ""}`,
     );
 </script>
 
-{#snippet standing(id: string, at: Judged)}
-    {#if !at.stale}
-        <span class="ready note">Up to date · stays as baked</span>
-    {:else if at.keepable && keep.includes(id)}
-        <span class="soft note">Out of date: {at.text} · kept as baked</span>
-        <button type="button" onclick={kept(id, false)}>Bake again</button>
+{#snippet standing(at: NonNullable<ReturnType<typeof judged>>)}
+    {#if at.stale}
+        <span class="stale note">Out of date · {at.text}</span>
+    {:else if at.refresh}
+        <span class="soft note">Road data refresh available</span>
     {:else}
-        <span class="stale note">Out of date: {at.text} · bakes again</span>
-        {#if at.keepable}<button type="button" onclick={kept(id, true)}>Keep as baked</button>{/if}
+        <span class="ready note">Up to date</span>
     {/if}
 {/snippet}
 
@@ -114,7 +97,7 @@
 
 <p>
     {serving
-        ? `This computer serves ${serving}. What is out of date bakes again; the rest stays as baked. Untick a content only to leave it out of the release.`
+        ? `This computer serves ${serving}. Review the plan to see what will change. Untick an item to remove it from the release.`
         : "A new area: every content is on. Untick a content to leave it out of the release."}
 </p>
 
@@ -155,7 +138,7 @@
             <span class="missing">Needs the access key of {source}. <a href={data}>Data</a> says how to set it.</span>
         {/each}
         <span class="soft">{readers.length ? `Read by ${named(readers)}.` : "Read by the bike computer maps, the planner map, TrailView and Sun."}</span>
-        {#if terrainJudged}{@render standing(TERRAIN.id, terrainJudged)}{/if}
+        {#if terrainJudged}{@render standing(terrainJudged)}{/if}
     </div>
 {/if}
 
@@ -172,7 +155,7 @@
             {#if unshown}<span class="soft note">{unshown}</span>{/if}
             {#if shows.length}<span class="soft note">Shows {named(shows)}</span>{/if}
             {#if judgement}
-                {#if checked}{@render standing(content.id, judgement)}{:else}<span class="stale note">Leaves the release</span>{/if}
+                {#if checked}{@render standing(judgement)}{:else}<span class="stale note">Leaves the release</span>{/if}
             {:else if judge && checked}
                 <span class="note">New to the release</span>
             {/if}
@@ -265,9 +248,5 @@
     .note {
         font-size: 13px;
         line-height: 19px;
-    }
-    :is(.card-item, .terrain) button {
-        align-self: flex-start;
-        margin-top: 4px;
     }
 </style>

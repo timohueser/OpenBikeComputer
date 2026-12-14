@@ -35,7 +35,7 @@ pub struct Review {
     pub layers: Vec<LayerChange>,
     /// Each fetch that a baked step reads at another version than the serving release.
     pub sources: Vec<SourceMove>,
-    /// Each layer of `--keep` that a bake would change.
+    /// Each layer kept despite a changed build input.
     pub keep: Vec<KeptLayer>,
     /// The number of outputs that the release keeps by reference.
     pub kept: usize,
@@ -108,7 +108,7 @@ pub struct SourceMove {
     pub to: String,
 }
 
-/// A layer of `--keep` that stays as the serving release has it.
+/// A layer kept until an explicit refresh.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct KeptLayer {
     pub layer: String,
@@ -228,8 +228,6 @@ pub struct Parts<'a> {
     pub layers: &'a [LayerState],
     /// The steps that bake only because the target does not hold files of them.
     pub unheld: &'a BTreeSet<String>,
-    /// Each kept layer that a bake would change, with the first cause that the keep dropped.
-    pub keep: &'a [(String, state::Cause)],
     pub downloads: Downloads,
     pub machine: &'a MachineCheck,
     /// The tools that the planner steps need and the machine lacks, as `obc data setup` names them.
@@ -252,7 +250,6 @@ pub fn review(parts: Parts) -> Review {
         kept,
         layers,
         unheld,
-        keep,
         downloads,
         machine,
         planner_missing,
@@ -262,6 +259,7 @@ pub fn review(parts: Parts) -> Review {
     let baked: Vec<&Step> = steps.iter().filter(|step| !kept.contains_key(&step.name)).collect();
     let layer_of: BTreeMap<&str, &str> = baked.iter().map(|step| (step.name.as_str(), step.layer.name)).collect();
     let mut changes = Vec::new();
+    let mut keep = Vec::new();
     for state in layers {
         let mine: Vec<&&Step> = baked.iter().filter(|step| step.layer.name == state.layer).collect();
         let drops: Vec<String> = outputs
@@ -270,6 +268,12 @@ pub fn review(parts: Parts) -> Review {
             .map(|output| output.step.clone())
             .collect();
         if mine.is_empty() && drops.is_empty() {
+            if let Some(name) = &state.refresh {
+                keep.push(KeptLayer {
+                    layer: state.layer.clone(),
+                    text: format!("keeps its previous input until --refresh {name}"),
+                });
+            }
             continue;
         }
         // A layer that bakes because a layer that it reads bakes follows that layer.
@@ -435,7 +439,7 @@ pub fn review(parts: Parts) -> Review {
         settings: settings.clone(),
         layers: changes,
         sources,
-        keep: keep.iter().map(|(layer, cause)| KeptLayer { layer: layer.clone(), text: stays(cause) }).collect(),
+        keep,
         kept: kept.len(),
         fetches,
         bakes,
@@ -619,16 +623,6 @@ fn text(cause: &Cause) -> String {
         Cause::Named => "named by --only".into(),
         Cause::Off => "no step makes it".into(),
         Cause::Unheld => "a bake reads files of it that only a store holds".into(),
-    }
-}
-
-/// The text of a kept layer that does not take `cause`.
-fn stays(cause: &state::Cause) -> String {
-    match cause {
-        state::Cause::Source { source, to, .. } => {
-            format!("stays as baked; does not take {source} {}", crate::prepared::show(to))
-        }
-        cause => format!("stays as baked ({})", cause.text()),
     }
 }
 

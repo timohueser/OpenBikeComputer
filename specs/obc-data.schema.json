@@ -1432,7 +1432,7 @@
       "type": "object"
     },
     "KeptLayer": {
-      "description": "A layer of `--keep` that stays as the serving release has it.",
+      "description": "A layer kept until an explicit refresh.",
       "properties": {
         "layer": {
           "type": "string"
@@ -1685,6 +1685,13 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "refresh": {
+          "description": "Explicit refresh available for a changed input that can lag.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "revision": {
           "format": "uint32",
@@ -3015,7 +3022,7 @@
           "type": "string"
         },
         "keep": {
-          "description": "Each layer of `--keep` that a bake would change.",
+          "description": "Each layer kept despite a changed build input.",
           "items": {
             "$ref": "#/$defs/KeptLayer"
           },

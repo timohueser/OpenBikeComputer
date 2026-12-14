@@ -115,7 +115,7 @@
     });
     const release = $derived(view?.switched.at(-1) ?? null);
     /** The road data day of a refresh, which riders get once it is published. */
-    const refreshed = $derived(view ? refreshOf(view.args, view.parts) : null);
+    const refreshed = $derived(view ? refreshOf(view.args) : null);
 </script>
 
 {#if bake.error}<Failure error={bake.error} />{/if}
