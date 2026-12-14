@@ -1,7 +1,5 @@
 //! OBCM map-format constants from `obcm-map.md`.
 
-use crate::io::{validate_prefix, DecodeError};
-
 pub mod landmarks;
 mod nav;
 mod offset;
@@ -67,10 +65,6 @@ pub const CHUNK_END: u8 = 0xFF;
 /// "nothing here" byte in every chunked section, so filler that leaks into a decode path meets a
 /// stop rather than a plausible record. A reserved field is still `0`: a gap is not content.
 pub const FILLER: u8 = 0xFF;
-
-pub fn validate_header_prefix(bytes: &[u8]) -> Result<(), DecodeError> {
-    validate_prefix(bytes, &MAGIC, VERSION, VERSION).map(|_| ())
-}
 
 const _: () = assert!(EMPTY_LEAF == !BRANCH_BIT);
 

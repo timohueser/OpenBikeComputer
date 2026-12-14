@@ -259,7 +259,7 @@ async function route() {
         if (!parts.length) home();
         else if (parts[0] === 'countries') countries();
         else if (parts[0] === 'tasks') tasks();
-        else if (parts[2] === 'round') await review(view, parts.slice(0, 2).join('/'), Number(parts[3]), { api, esc, web, titleOf, image, fail });
+        else if (parts[2] === 'round') await review(view, parts.slice(0, 2).join('/'), Number(parts[3]), { api, web, titleOf, image, fail });
         else await unitPage(parts.slice(0, 2).join('/'));
     } catch (error) {
         view.innerHTML = `<p class="notice">${esc(error.message)}</p>`;

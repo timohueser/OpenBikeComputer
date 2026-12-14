@@ -72,8 +72,7 @@ impl ClimbScreen {
             // The last hop of the Back-cycle: Map → Statistics → Climb → Map.
             Gesture::Back => Transition::Replace(Screen::Map(MapScreen::new())),
             Gesture::Press => super::riding_common(g, cx),
-            Gesture::BackHold => Transition::None,
-            Gesture::Step(_) | Gesture::Hold => Transition::None,
+            Gesture::Step(_) | Gesture::Hold | Gesture::BackHold => Transition::None,
         }
     }
 
@@ -181,7 +180,6 @@ struct ClimbCell {
 fn climb_tiles(climb: &ActiveClimb, progress_m: u32, units: Units, lang: Language) -> [ClimbCell; 4] {
     let ActiveClimb { seg, profile } = climb;
     let grade = profile.grade_at(profile.cursor_frac(progress_m));
-    // Average grade over the remainder of the climb.
     let avg = avg_to_top_pct(climb, progress_m);
     [
         ClimbCell {

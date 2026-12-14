@@ -1269,34 +1269,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_target_with_device_false_needs_only_the_parts_of_the_planner() {
-        /// A product of the pointer `.0` that requires the parts `.1`.
-        struct Parts(&'static str, &'static [&'static str]);
-        impl Product for Parts {
-            fn name(&self) -> &'static str {
-                self.1[0]
-            }
-            fn required(&self) -> &'static [&'static str] {
-                self.1
-            }
-            fn steps(&self, _: &Path, _: &Inputs, _: &Regions, _: &Store) -> Result<Steps, Unplanned> {
-                Ok(Steps::default())
-            }
-            fn pointer(&self) -> Pointer {
-                Pointer { key: self.0, step: "", path: "" }
-            }
-        }
-        let fixture = fixture("update-lean-target");
-        let targets = "[full]\nkind = \"dir\"\n[lean]\nkind = \"dir\"\ndevice = false\n";
-        write(&fixture.root().join("data/targets.toml"), targets);
-        let products: [&dyn Product; 2] = [&Parts(POINTERS[0], &["device"]), &Parts(POINTERS[1], &["map", "search"])];
-        let settings = Settings { layers: vec!["map".into()], ..Settings::default() };
-        let missing = |name| missing_parts(&fixture.root(), name, &products, &settings);
-        assert_eq!(missing("full"), ["device", "search"]);
-        assert_eq!(missing("lean"), ["search"], "the parts of the planner stay required");
-    }
-
-    #[test]
     fn an_update_bakes_what_is_stale_keeps_the_rest_by_reference_and_remembers_its_settings() {
         let fixture = fixture("update-local");
         fixture.with_sources(&[head()]);

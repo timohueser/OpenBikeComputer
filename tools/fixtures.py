@@ -38,11 +38,8 @@ class FixtureError(RuntimeError):
     pass
 
 def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
     with path.open("rb") as source:
-        for chunk in iter(lambda: source.read(BUFFER_BYTES), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+        return hashlib.file_digest(source, "sha256").hexdigest()
 
 def repo_root() -> Path:
     return Path(__file__).resolve().parent.parent
@@ -243,14 +240,6 @@ class Store:
                     self.verify(package_id)
                 except FixtureError:
                     shutil.rmtree(self.package_root(package_id), ignore_errors=True)
-                    archive = self.archive_path(package_id)
-                    package = self.catalog.packages[package_id]
-                    if not (
-                        archive.is_file()
-                        and archive.stat().st_size == package["bytes"]
-                        and sha256_file(archive) == package["sha256"]
-                    ):
-                        archive.unlink(missing_ok=True)
                 else:
                     self._materialize_id(package_id)
                     return False
@@ -687,7 +676,6 @@ def main(argv: list[str] | None = None) -> int:
             "sync": command_sync,
             "verify": command_verify,
             "resolve": command_resolve,
-            "pack": command_pack,
             "prune": command_prune,
             "publish": command_publish,
             "exists": command_exists,

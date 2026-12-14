@@ -17,6 +17,7 @@ import sys
 from typing import Iterable, Sequence
 
 WORKFLOW = "ci.yml"
+RUN_FIELDS = "databaseId,status,conclusion,url,displayTitle"
 
 #: The runner prefixes every line with an ISO timestamp; tools colour their output.
 TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ")
@@ -64,16 +65,14 @@ def current_branch() -> str:
 
 
 def latest_run(branch: str) -> dict:
-    fields = "databaseId,status,conclusion,url,displayTitle"
-    runs = json.loads(gh("run", "list", "--workflow", WORKFLOW, "--branch", branch, "--limit", "1", "--json", fields))
+    runs = json.loads(gh("run", "list", "--workflow", WORKFLOW, "--branch", branch, "--limit", "1", "--json", RUN_FIELDS))
     if not runs:
         sys.exit(f"obc ci: no {WORKFLOW} run for branch {branch}")
     return runs[0]
 
 
 def run_by_id(run_id: str) -> dict:
-    fields = "databaseId,status,conclusion,url,displayTitle"
-    return json.loads(gh("run", "view", run_id, "--json", fields))
+    return json.loads(gh("run", "view", run_id, "--json", RUN_FIELDS))
 
 
 def failed_jobs(run_id: int) -> list[dict]:

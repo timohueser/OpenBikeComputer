@@ -22,7 +22,7 @@ use super::vocab::library::{
     self, climb_group, FOLDER_H, FOLDER_LINE3_CAP, FOLDER_NAME_CAP, TAB_LINE1_CAP, TAB_LINE2_CAP, TAB_ROW_H,
 };
 use super::vocab::list;
-use super::vocab::marquee::{fit, Fitted, MarqueeFrame};
+use super::vocab::marquee::fit;
 use super::vocab::rows::{raised, sub_ink, window_by_height, Guard, ROW_GAP, ROW_X, TEXT_DX};
 use super::{
     palette, Ctx, MapScreen, Render, RouteOverviewScreen, RouteSwapScreen, Screen, Transition, TripDeleteScreen,
@@ -125,14 +125,13 @@ impl RouteMenuScreen {
         routes_len: usize,
         internal_routes: u64,
     ) {
-        let mapped = self.sel_id;
         let mut rows: heapless::Vec<Row, ROW_CAP> = heapless::Vec::new();
         self.build_rows(trips, routes_len, internal_routes, &mut rows);
-        self.selected = match mapped.and_then(|id| rows.iter().position(|r| r.is(id, trips, route_ids))) {
+        self.selected = match self.sel_id.and_then(|id| rows.iter().position(|r| r.is(id, trips, route_ids))) {
             Some(row) => row,
             None => self.selected.min(rows.len().saturating_sub(1)),
         };
-        self.sel_id = rows.get(self.selected).and_then(|r| r.identity(trips, route_ids));
+        self.pin(&rows, trips, route_ids);
     }
 
     /// Pin the identity of the current selection, so rebuilt rows can restore the cursor.
@@ -319,8 +318,7 @@ impl RouteMenuScreen {
                 }
             };
             let room = line_room(w, x);
-            let (name, font) = row_name(&rx.marquee, name, room, selected.then_some(area));
-            at_cap(cv, &name, x, y + caps.0, font, TextAlign::Left, ink);
+            row_name(cv, rx, name, (x, y + caps.0), room, selected.then_some(area), ink);
             let sub = sub_ink(ink);
             match last {
                 Last::Text(text) => {
@@ -341,15 +339,23 @@ enum Last {
 }
 
 /// The room of a row's lines from `x`: to the face's right edge.
-fn line_room(w: i32, x: i32) -> i32 {
+pub(super) fn line_room(w: i32, x: i32) -> i32 {
     w - ROW_X - 1 - x
 }
 
-/// A row's name, in Body or in Label when only that fits up to the face's edge, `room` wide.
-/// A longer name scrolls inside `scroll`, or is cut.
-fn row_name(marquee: &MarqueeFrame, name: &str, room: i32, scroll: Option<Rectangle>) -> (Fitted, Font) {
+/// A row's name at `(x, cap)`, in Body or in Label when only that fits `room`. A longer name
+/// scrolls inside `scroll`, or is cut.
+pub(super) fn row_name(
+    cv: &mut impl Surface,
+    rx: &Render,
+    name: &str,
+    (x, cap): (i32, i32),
+    room: i32,
+    scroll: Option<Rectangle>,
+    ink: u16,
+) {
     let font = fit_font(name, room, &[Font::Body, Font::Label]);
-    (marquee.fit(name, room, font, scroll), font)
+    at_cap(cv, &rx.marquee.fit(name, room, font, scroll), x, cap, font, TextAlign::Left, ink);
 }
 
 impl Row {
@@ -394,13 +400,9 @@ fn route_stats(cv: &mut impl Surface, x: i32, cap: i32, km: Option<u32>, climb_m
         cv.text(&dist, Point::new(x, sy), LINE2_FONT, TextAlign::Left, ink);
         x += text_width(&dist, LINE2_FONT) as i32 + 8;
     }
-    climb_group(cv, x, sy, &climb_label(climb_m), ink);
-}
-
-fn climb_label(climb_m: u32) -> heapless::String<12> {
-    let mut climb = heapless::String::new();
+    let mut climb: heapless::String<12> = heapless::String::new();
     let _ = write!(climb, "{climb_m} m");
-    climb
+    climb_group(cv, x, sy, &climb, ink);
 }
 
 /// The place in a day route's name: "Brig" in "Day 3 Brig", in any language, when the number is
