@@ -386,13 +386,9 @@ impl DemMosaic {
         self.tiles.is_empty()
     }
 
-    /// The tile that answers for `(lat, lon)`, or `None` outside coverage.
-    fn tile_for(&self, lat_deg: f64, lon_deg: f64) -> Option<&DemTile> {
-        LAST_HIT.with(|memo| self.tile_for_memo(lat_deg, lon_deg, memo))
-    }
-
-    /// [`DemMosaic::tile_for`], against a caller-chosen memo slot. Which slot is used can only
-    /// change how long the search takes, never its answer, because coverage boxes are disjoint.
+    /// The tile that answers for `(lat, lon)`, or `None` outside coverage. Which memo slot is used
+    /// can only change how long the search takes, never its answer, because coverage boxes are
+    /// disjoint.
     fn tile_for_memo(&self, lat_deg: f64, lon_deg: f64, memo: &Cell<usize>) -> Option<&DemTile> {
         if let Some(tile) = self.tiles.get(memo.get()) {
             if tile.owns(lat_deg, lon_deg) {
@@ -442,7 +438,7 @@ impl DemMosaic {
     /// away from zero then quantises one lake into two different metres. Here the three difference
     /// terms are exactly `0.0` over equal corners, so a flat surface stays flat, to the bit.
     pub fn height(&self, lat_deg: f64, lon_deg: f64) -> Option<f64> {
-        let tile = self.tile_for(lat_deg, lon_deg)?;
+        let tile = LAST_HIT.with(|memo| self.tile_for_memo(lat_deg, lon_deg, memo))?;
         let (last_row_f, last_col_f) = (tile.rows as f64 - 1.0, tile.cols as f64 - 1.0);
         let y = snap((lat_deg - tile.south_lat_deg) / tile.step_lat_deg, last_row_f);
         let x = snap((lon_deg - tile.west_lon_deg) / tile.step_lon_deg, last_col_f);

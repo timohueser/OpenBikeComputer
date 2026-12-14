@@ -365,7 +365,9 @@ impl Terrain {
         for (i, wy) in [(i0, 1.0 - fy), (i0 + 1, fy)] {
             for (j, wx) in [(j0, 1.0 - fx), (j0 + 1, fx)] {
                 let key = ((i / size) as u32, (j / size) as u32);
-                let Some(tile) = self.decoded(archive, key, recent)? else { continue };
+                let Some(tile) = recall(&mut recent.tiles, key, RECENT, || self.shared(archive, key))? else {
+                    continue;
+                };
                 if let Some(height) = tile.height((i % size) as usize, (j % size) as usize) {
                     sum += wy * wx * f64::from(height);
                     weight += wy * wx;
@@ -373,16 +375,6 @@ impl Terrain {
             }
         }
         Ok((weight > 0.0).then(|| sum / weight))
-    }
-
-    /// Archive tile `key`, from `recent`, else from the decoded tiles, else decoded.
-    fn decoded<'r>(
-        &self,
-        archive: &ReferenceArchive,
-        key: (u32, u32),
-        recent: &'r mut Recent,
-    ) -> Result<Option<&'r ReferenceTile>, String> {
-        recall(&mut recent.tiles, key, RECENT, || self.shared(archive, key))
     }
 
     fn shared(&self, archive: &ReferenceArchive, key: (u32, u32)) -> Result<Option<Arc<ReferenceTile>>, String> {

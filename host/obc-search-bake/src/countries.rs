@@ -4,7 +4,7 @@ use super::{
 };
 use flate2::read::GzDecoder;
 use geo::{Area, BoundingRect, Geometry, Point, Polygon};
-use rstar::RTree;
+use rstar::{Envelope, RTree};
 use std::{
     fs::File,
     io::{BufRead, BufReader, Read},
@@ -102,10 +102,7 @@ impl Countries {
     pub fn read(path: Option<&Path>, input: &Input) -> Result<Self, Box<dyn std::error::Error>> {
         let mut entries = Vec::new();
         if let Some(path) = path {
-            let bounds = input.features.iter().map(|f| envelope(&f.geometry)).reduce(|a, b| {
-                use rstar::Envelope;
-                a.merged(&b)
-            });
+            let bounds = input.features.iter().map(|f| envelope(&f.geometry)).reduce(|a, b| a.merged(&b));
             for line in BufReader::new(GzDecoder::new(File::open(path)?)).lines() {
                 let line = line?;
                 let columns: Vec<_> = line.split('\t').collect();
@@ -122,10 +119,7 @@ impl Countries {
                 if geometry.bounding_rect().is_none() {
                     continue;
                 }
-                if bounds.is_some_and(|b| {
-                    use rstar::Envelope;
-                    b.intersects(&envelope(&geometry))
-                }) {
+                if bounds.is_some_and(|b| b.intersects(&envelope(&geometry))) {
                     entries.push(Country {
                         code: columns[0].into(),
                         area: columns[1].parse()?,

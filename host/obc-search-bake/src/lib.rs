@@ -11,6 +11,7 @@ mod postcodes;
 pub mod step;
 
 use enrich::{house_addresses, Index};
+use obc_data::engine::sorted;
 use osmpbfreader::OsmId;
 use rayon::prelude::*;
 use serde_json::json;
@@ -156,7 +157,7 @@ pub fn bake(
 /// `value` as one line, with the keys of each object in byte order: the order of the dump also in a
 /// binary in which another crate enables `serde_json/preserve_order`.
 fn line(value: serde_json::Value) -> Vec<u8> {
-    let mut line = serde_json::to_vec(&sort_keys(value)).expect("a JSON value serializes");
+    let mut line = serde_json::to_vec(&sorted(value)).expect("a JSON value serializes");
     line.push(b'\n');
     line
 }
@@ -205,19 +206,6 @@ fn write_lines<T: Sync>(
         }
         Ok(count)
     })
-}
-
-fn sort_keys(value: serde_json::Value) -> serde_json::Value {
-    use serde_json::Value;
-    match value {
-        Value::Object(map) => {
-            let mut entries: Vec<_> = map.into_iter().collect();
-            entries.sort_by(|a, b| a.0.cmp(&b.0));
-            Value::Object(entries.into_iter().map(|(key, value)| (key, sort_keys(value))).collect())
-        }
-        Value::Array(items) => Value::Array(items.into_iter().map(sort_keys).collect()),
-        value => value,
-    }
 }
 
 fn write_dump(

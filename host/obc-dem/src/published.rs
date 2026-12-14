@@ -179,7 +179,7 @@ impl PublishedCell {
 }
 
 /// Samples along one cell edge.
-fn side(posting_log2: u8, cell_log2: u8) -> Result<usize, String> {
+pub(crate) fn side(posting_log2: u8, cell_log2: u8) -> Result<usize, String> {
     cell_samples_log2(posting_log2, cell_log2)
         .map(|log2| 1usize << log2)
         .ok_or(format!("posting 2^{posting_log2} µdeg with cell 2^{cell_log2} µdeg is not a pairing OBCT permits"))
