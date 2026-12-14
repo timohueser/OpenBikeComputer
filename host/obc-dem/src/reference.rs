@@ -395,10 +395,6 @@ impl ReferenceArchive {
         Ok(ReferenceArchive { root: root.to_path_buf(), pool, tiles: held, credits, biases })
     }
 
-    pub fn pool(&self) -> Pool {
-        self.pool
-    }
-
     /// Tiles the index names.
     pub fn len(&self) -> usize {
         self.tiles.len()

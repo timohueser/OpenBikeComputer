@@ -19,7 +19,6 @@ schemars = { workspace = true, features = ["preserve_order"] }
 geos = { version = "11.1.1", features = ["v3_14_0"] }
 osmpbf = "0.3.8"
 sha2 = { workspace = true, default-features = true }
-ureq = { workspace = true }
 scraper = { version = "0.27", default-features = false }
 image = { workspace = true, features = ["jpeg", "png"] }
 obc-render = { workspace = true }

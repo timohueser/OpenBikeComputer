@@ -158,15 +158,6 @@ impl Category {
             Category::Negative => "negative",
         }
     }
-
-    fn key(self) -> &'static str {
-        match self {
-            Category::Control => "controls",
-            Category::Stream => "streams",
-            Category::Error => "errors",
-            Category::Negative => "negative",
-        }
-    }
 }
 
 /// One fixture: its name, where it lives, the bytes it pins, and the file that carries them.
@@ -1206,7 +1197,7 @@ pub fn manifest(fixtures: &[Fixture]) -> String {
     let mut json =
         Json::new().str("suite", "flat-store-v4").num("format", 1).num("wire_major", 4).num("storage_format", 1);
     for category in [Category::Control, Category::Stream, Category::Error, Category::Negative] {
-        json = json.array(category.key(), entries(category));
+        json = json.array(category.directory(), entries(category));
     }
     json.render_file()
 }

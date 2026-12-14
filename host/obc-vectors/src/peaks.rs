@@ -1,17 +1,4 @@
 //! Authored OBCM §10 bytes: three summits, two article identities and multilingual text.
-fn fields(values: &[&str]) -> Vec<u8> {
-    let mut b = (values.len() as u16).to_le_bytes().to_vec();
-    let mut offset = 2 + (values.len() + 1) * 4;
-    for v in values {
-        b.extend((offset as u32).to_le_bytes());
-        offset += v.len();
-    }
-    b.extend((offset as u32).to_le_bytes());
-    for v in values {
-        b.extend(v.as_bytes());
-    }
-    b
-}
 fn article(variants: &[(&str, &str)]) -> Vec<u8> {
     let mut b = vec![0; 4 + variants.len() * 20];
     b[..2].copy_from_slice(variants[0].0.as_bytes());
@@ -21,8 +8,8 @@ fn article(variants: &[(&str, &str)]) -> Vec<u8> {
         b[at..at + 2].copy_from_slice(language.as_bytes());
         b[at + 2] = 1;
         for (slot, data) in [
-            fields(&[text]),
-            fields(&["https://example.org/revision", "1", "CC BY-SA 4.0", "Authors", "Source: Authors"]),
+            crate::text_fields(&[text]),
+            crate::text_fields(&["https://example.org/revision", "1", "CC BY-SA 4.0", "Authors", "Source: Authors"]),
         ]
         .into_iter()
         .enumerate()

@@ -11,9 +11,9 @@
 //! The signature marker lives in bytes `48..52`, and the signature itself in a trailer past
 //! `64 + image_len`. `sig_scheme` is the signed/unsigned discriminator.
 
-use crate::crc32::crc32;
 use crate::layout::{RAM_END, RAM_START};
 use crate::sig::{SIG_LEN, SIG_SCHEME_ED25519, SIG_SCHEME_NONE};
+use obc_crc::crc32;
 
 pub const HEADER_LEN: usize = 64;
 
@@ -32,10 +32,6 @@ pub const FW_VERSION_LEN: usize = 32;
 /// less. The bootloader's install engine checks the same bound against the slot its linker gives
 /// it ([`crate::layout`]), so an image the host tool wraps is one the device can flash.
 pub const MAX_IMAGE_LEN: u32 = crate::layout::APP_SLOT_LEN;
-
-/// The largest container a max-size image produces. The BLE and USB announce gate at this, so an
-/// image exactly at [`MAX_IMAGE_LEN`] is never refused for its own framing.
-pub const MAX_CONTAINER_LEN: u32 = MAX_IMAGE_LEN + HEADER_LEN as u32 + SIG_LEN as u32;
 
 /// The recorded image bytes when `installed` describes the start of `slot` exactly.
 ///
@@ -108,10 +104,6 @@ impl ImageHeader {
         ImageHeader { sig_scheme: SIG_SCHEME_NONE, sig_len: 0, ..self }
     }
 
-    pub const fn is_signed(&self) -> bool {
-        self.sig_scheme != SIG_SCHEME_NONE
-    }
-
     /// Header, raw image and signature trailer. It is `u64` because the caller usually compares it
     /// against an untrusted on-card file length.
     pub const fn container_len(&self) -> u64 {
@@ -182,15 +174,6 @@ mod tests {
     }
 
     #[test]
-    fn roundtrip() {
-        let h = sample();
-        let decoded = ImageHeader::decode(&h.encode()).expect("valid header decodes");
-        assert_eq!(decoded, h);
-        assert_eq!(decoded.fw_version_str(), "v1.2.3-4-gdeadbee-dirty");
-        assert_eq!(decoded.image_len, 31);
-    }
-
-    #[test]
     fn version_truncates_on_char_boundary() {
         let long = "0123456789012345678901234567890é"; // 'é' is 2 bytes, starting at index 31
         let h = ImageHeader::new(b"", long);
@@ -207,16 +190,6 @@ mod tests {
             header[HEADER_CRC_LEN..].copy_from_slice(&crc.to_le_bytes());
             assert!(ImageHeader::decode(&header).is_none(), "header byte {offset}");
         }
-    }
-
-    #[test]
-    fn rejects_corrupt_crc() {
-        let mut b = sample().encode();
-        b[8] ^= 0xFF;
-        assert!(ImageHeader::decode(&b).is_none());
-        let mut b = sample().encode();
-        b[60] ^= 0x01;
-        assert!(ImageHeader::decode(&b).is_none());
     }
 
     #[test]

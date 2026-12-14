@@ -5,7 +5,7 @@ impl Client {
         if bytes.len() < HEADER_LEN || bytes.len() > self.ceilings.control() {
             return Err(Error::Protocol);
         }
-        let id = RequestId(record_id(bytes, 12));
+        let id = RequestId(u32_at(bytes, 12));
         let expected = self.pending.as_ref().is_some_and(|p| p.id == id);
         let cancelling = self.cancellation.as_ref().is_some_and(|c| c.id == id || c.transfer == id);
         if !expected && !cancelling {
@@ -22,7 +22,7 @@ impl Client {
                 // A lost race can answer the original request successfully; cancellation must
                 // not replace an authoritative commit with a cancellation result.
             } else if header.request == cancel.transfer {
-                if self.pending.as_ref().is_none_or(|p| header.opcode != opcode(p.request)) {
+                if self.pending.as_ref().is_none_or(|p| header.opcode != p.request.opcode()) {
                     return Err(Error::Protocol);
                 }
                 if matches!(response, Response::Error(_)) {
@@ -52,7 +52,7 @@ impl Client {
             return Ok(());
         }
         let pending = self.pending.as_ref().ok_or(Error::Protocol)?;
-        if header.opcode != opcode(pending.request) {
+        if header.opcode != pending.request.opcode() {
             // Older peers use LIST as the response opcode for a request they cannot decode.
             if pending.request == Request::StorageInfo && header.opcode == Opcode::List {
                 let unsupported = Refusal::new(ErrorCode::Unsupported, detail::unsupported::OPCODE);
@@ -377,7 +377,7 @@ impl Client {
             matches!(action, Action::Send { token, .. }
                 if self.queries.iter().any(|query| query.token == Some(*token)))
         });
-        self.send(Channel::Control, bytes, Write::Control)?;
+        self.send(bytes)?;
         let transfer_answered = self.operation.as_ref().unwrap().answer.is_some();
         self.cancellation =
             Some(Cancellation { id, transfer, cause, answered: false, confirmed: false, transfer_answered });
@@ -421,21 +421,5 @@ fn valid_put_store(put: PutRequest, result: TransferResponse) -> bool {
     match result.store {
         Some(store) => put.kind == ObjectKind::UpdatePackage && store.0 != [0; 16],
         None => put.kind != ObjectKind::UpdatePackage,
-    }
-}
-
-pub(super) fn opcode(request: Request) -> Opcode {
-    match request {
-        Request::List(_) => Opcode::List,
-        Request::Status(_) => Opcode::Status,
-        Request::Get(_) => Opcode::Get,
-        Request::Put(_) => Opcode::Put,
-        Request::Remove(_) => Opcode::Remove,
-        Request::Cancel(_) => Opcode::Cancel,
-        Request::Arm(_) => Opcode::Arm,
-        Request::Format(_) => Opcode::Format,
-        Request::ArchiveRide(_) => Opcode::ArchiveRide,
-        Request::StorageInfo => Opcode::StorageInfo,
-        Request::RequestInstall(_) => Opcode::RequestInstall,
     }
 }

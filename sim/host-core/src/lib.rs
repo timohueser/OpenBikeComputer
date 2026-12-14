@@ -1,9 +1,9 @@
 //! Shared host-side glue for the simulator shells: the code both hosts drive the shared `no_std`
 //! core with, so the desktop simulator and the landing page's thin wasm host reuse it.
 //!
-//! - [`HostLoop`] and the [`RouteRepository`], [`RideRepository`], [`TrackRepository`] and
-//!   [`TripCatalog`] traits — the shared typed executor the frame-stepped hosts run
-//!   `App::run_pass` behind, so the delete, rescan, nav and track sequencing lives once here.
+//! - [`HostLoop`] and the [`RideRepository`], [`TrackRepository`] and [`TripCatalog`] traits — the
+//!   shared typed executor the frame-stepped hosts run `App::run_pass` behind, so the delete,
+//!   rescan, nav and track sequencing lives once here.
 //! - [`ActiveRouteSession`] — the resident parsed active route.
 //! - [`replay_advance`] — advance a GPX replay and tick the app on the playback clock.
 //! - [`NavPlan`] — the resumable route planner held across frames, one bounded step per frame.
@@ -72,7 +72,7 @@ pub use frame::RgbaFrame;
 pub use gpx::convert_gpx;
 pub use nav::{day_join, NavPlan};
 pub use replay::{initial_camera, replay_advance, ReplaySensors};
-pub use repo::{AppendStatus, RideRepository, RoutePublication, RouteRepository, TrackRepository, TripCatalog};
+pub use repo::{AppendStatus, RideRepository, RoutePublication, TrackRepository, TripCatalog};
 pub use session::ActiveRouteSession;
 pub use settings_store::FileSettingsStore;
 pub use sink::VecSink;

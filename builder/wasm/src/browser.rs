@@ -2,10 +2,18 @@ use obc_formats::grid;
 use sha2::{Digest, Sha256};
 use wasm_bindgen::prelude::*;
 
-fn error(name: &str, message: &str) -> JsValue {
+pub(crate) fn error(name: &str, message: &str) -> JsValue {
     let error = js_sys::Error::new(message);
     error.set_name(name);
     error.into()
+}
+
+/// A real `Error`, so it has a stack and passes `instanceof Error`, with the stable code as a plain property.
+pub(crate) fn coded_error(name: &str, message: &str, code: &str) -> JsValue {
+    let error = error(name, message);
+    // `Reflect::set` fails only on a frozen target, and `error` is fresh.
+    let _ = js_sys::Reflect::set(&error, &"code".into(), &code.into());
+    error
 }
 
 fn check_log2(log2: f64) -> Result<u32, JsValue> {

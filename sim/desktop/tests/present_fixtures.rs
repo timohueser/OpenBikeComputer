@@ -9,7 +9,7 @@ use embedded_graphics::pixelcolor::raw::RawU16;
 use embedded_graphics::pixelcolor::Rgb565;
 use obc_display::ls021::{FRAME_H, FRAME_W};
 use obc_display::FbDevice64;
-use obc_host_core::{flat_store::HostStore, FlatRouteStore, RouteRepository};
+use obc_host_core::{flat_store::HostStore, FlatRouteStore};
 use present::*;
 
 /// Driven through the real [`App`] and renderer over the demo map: an idle Home re-render pushes
@@ -54,12 +54,12 @@ fn app_scenarios_idle_is_free_tick_is_small_pan_is_most() {
     present.present_now(&fb, None); // first present: the whole frame
     render(&mut app, &mut fb);
     present.present_now(&fb, None);
-    let idle = present.stats.pushed_rows;
+    let idle = present.stats.pushed_units as usize;
 
     app.advance_animations(InputClock(60_000)); // +1 min: 12:00 → 12:01
     render(&mut app, &mut fb);
     present.present_now(&fb, None);
-    let tick = present.stats.pushed_rows;
+    let tick = present.stats.pushed_units as usize;
 
     // A fresh map, then a pan.
     let mut app = App::new(AppState::new(cx, cy, zoom));
@@ -71,7 +71,7 @@ fn app_scenarios_idle_is_free_tick_is_small_pan_is_most() {
     app.state.cam_lon += 3_000; // pan a quarter of the fixed view
     render(&mut app, &mut fb);
     present.present_now(&fb, None);
-    let pan = present.stats.pushed_rows;
+    let pan = present.stats.pushed_units as usize;
 
     assert_eq!(idle, 0, "an idle Home re-render pushes nothing");
     assert!(tick > 0 && tick < H as usize / 3, "a minute tick pushes only the clock rows, got {tick}");

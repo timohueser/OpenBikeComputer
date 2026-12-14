@@ -112,7 +112,6 @@ def main():
         "max_step": 0,
         "step_start": 0,
         "read_len": 0,
-        "setup_reads": 0,
         "failed": None,
     }
 
@@ -158,9 +157,7 @@ def main():
             st["max_step"] = max(st["max_step"], st["instr"][st["phase"]] - st["step_start"])
             st["phase"] = None
         elif value == 0x30:
-            if st["phase"] is None:
-                st["setup_reads"] += 1
-            else:
+            if st["phase"] is not None:
                 st["reads"][st["phase"]] += 1
                 st["bytes"][st["phase"]] += st["read_len"]
                 st["in_read"] = True

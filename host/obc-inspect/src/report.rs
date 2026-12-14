@@ -21,7 +21,6 @@ enum Field {
 }
 
 /// An ordered set of named fields.
-#[derive(Default)]
 pub struct Report(Vec<(String, Field)>);
 
 impl Report {
@@ -143,6 +142,16 @@ fn scalar(value: &Value) -> String {
 /// Microdegrees as degrees, the unit every coordinate in this repository is stored in.
 pub fn degrees(udeg: i64) -> Value {
     Value::String(format!("{:.6}", udeg as f64 / 1e6))
+}
+
+/// A bounding box in microdegrees, as a group of degrees.
+pub fn bbox(min_lat: i64, min_lon: i64, max_lat: i64, max_lon: i64) -> Report {
+    let mut out = Report::new();
+    out.put("min_lat", degrees(min_lat))
+        .put("min_lon", degrees(min_lon))
+        .put("max_lat", degrees(max_lat))
+        .put("max_lon", degrees(max_lon));
+    out
 }
 
 /// A byte count with its human size beside it, so a section length reads at a glance.

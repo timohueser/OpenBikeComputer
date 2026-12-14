@@ -11,7 +11,6 @@
 //! Output is one [`Geom::Polygon`] per land face. The pipeline keeps those faces internally as the
 //! semantic-coverage base, but when land is the renderer backdrop it serializes only their
 //! complement as `natural.sea`.
-//! `natural.sea`.
 
 use obc_pbf::area::ring_to_coordseq;
 use std::fs::File;
@@ -22,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use geos::{Geom as _, Geometry};
 
 use crate::archive;
-use crate::geom::{box_polygon, collect_polygons, from_geos, geom_from_geos, try_polygon_to_geos, Geom};
+use crate::geom::{box_polygon, collect_polygons, deg_box, from_geos, try_polygon_to_geos, Geom};
 use crate::ingest::{IngestFeature, Ingested};
 use obc_map_core::config::Config;
 use obc_map_core::progress::{Phase, Progress};
@@ -176,9 +175,6 @@ fn le_f64(b: &[u8]) -> f64 {
 /// Shapefile polygon shape-type code.
 const SHP_POLYGON: i32 = 5;
 
-/// Scan `shp`, decode every polygon record whose MBR meets `qbox` (EPSG:3857),
-/// clip it, reproject, and push the resulting polygons to `out`. Records outside
-/// the box are skipped after reading only their 36-byte header+MBR.
 #[derive(Clone, Copy, Debug)]
 struct ShapeRecord {
     body_offset: u64,
@@ -256,6 +252,8 @@ fn index_shapefile(shp: &Path, progress: &Progress) -> Result<Vec<ShapeRecord>, 
     Ok(out)
 }
 
+/// Decode every polygon record of `index` whose MBR meets `qbox` (EPSG:3857), clip it, reproject,
+/// and push the resulting polygons to `out`.
 fn read_shapefile(
     shp: &Path,
     index: &[ShapeRecord],
@@ -338,7 +336,7 @@ fn process_record(rings: Vec<Vec<(f64, f64)>>, fully_inside: bool, box_geom: &Ge
             Err(_) => return,
         }
     };
-    let mut g = geom_from_geos(&result);
+    let mut g = from_geos(&result);
     if g.is_empty() {
         return;
     }
@@ -470,12 +468,7 @@ pub fn add_land(
     let implicit_land = config.implicit_land_style_id() == Some(lid);
     let sea_style = config.sea_style().map(|style| (style.id, style.min_lod));
     progress.stage(Phase::Land, if implicit_land { "Generating coastline..." } else { "Generating land..." });
-    let bbox_deg = (
-        global_bbox.0 as f64 / 1e6,
-        global_bbox.1 as f64 / 1e6,
-        global_bbox.2 as f64 / 1e6,
-        global_bbox.3 as f64 / 1e6,
-    );
+    let bbox_deg = deg_box(global_bbox);
     let land_polys = get_land_polygons(bbox_deg, land_zip, progress)?;
     progress.check()?;
     let sea_polys =

@@ -10,10 +10,10 @@
 //!
 //! The attempt lines live outside the CRC frame, so setting one preserves the pending record.
 
-use crate::crc32::Crc32;
 use crate::image::{looks_like_vector_table, ImageHeader, HEADER_LEN, MAX_IMAGE_LEN};
 use crate::ladder::{ladder, may_fall_back, Rung};
 use crate::state::{AttemptLines, BootState, Extent, LastOutcome, OutcomeKind, StagedRef};
+use obc_crc::Crc32;
 
 pub const SD_BLOCK_LEN: usize = 512;
 
@@ -120,10 +120,11 @@ fn decide(page: &[u8], attempts: u32, slot: &Slot, io: &mut impl InstallIo) -> (
     entry(page, attempts, slot, table)
 }
 
-enum StreamError {
-    /// The extent chain ran out before the requested bytes: a malformed stage.
-    Exhausted,
-    /// An SD read failed; possibly transient.
+enum VerifyError {
+    /// The staged image does not match the record in the boot-state page, or its extent chain ran
+    /// out before the requested bytes.
+    Mismatch,
+    /// An SD read failed. It can be transient, so the arm must not be cleared.
     Io,
 }
 
@@ -161,7 +162,7 @@ impl<'a> ExtentStream<'a> {
     }
 
     /// Fills `out` completely from the chain's byte stream.
-    fn fill(&mut self, io: &mut impl InstallIo, out: &mut [u8]) -> Result<(), StreamError> {
+    fn fill(&mut self, io: &mut impl InstallIo, out: &mut [u8]) -> Result<(), VerifyError> {
         let mut w = 0;
         while w < out.len() {
             if self.scratch_pos < self.scratch_len {
@@ -171,14 +172,14 @@ impl<'a> ExtentStream<'a> {
                 w += n;
                 continue;
             }
-            let (start, left) = self.next_block().ok_or(StreamError::Exhausted)?;
+            let (start, left) = self.next_block().ok_or(VerifyError::Mismatch)?;
             let whole = ((out.len() - w) / SD_BLOCK_LEN).min(left as usize);
             if whole > 0 {
-                io.read_blocks(start, &mut out[w..w + whole * SD_BLOCK_LEN]).map_err(|_| StreamError::Io)?;
+                io.read_blocks(start, &mut out[w..w + whole * SD_BLOCK_LEN]).map_err(|_| VerifyError::Io)?;
                 self.blocks_done += whole as u32;
                 w += whole * SD_BLOCK_LEN;
             } else {
-                io.read_blocks(start, &mut self.scratch).map_err(|_| StreamError::Io)?;
+                io.read_blocks(start, &mut self.scratch).map_err(|_| VerifyError::Io)?;
                 self.blocks_done += 1;
                 self.scratch_pos = 0;
                 self.scratch_len = SD_BLOCK_LEN;
@@ -186,13 +187,6 @@ impl<'a> ExtentStream<'a> {
         }
         Ok(())
     }
-}
-
-enum VerifyError {
-    /// The staged image does not match the record in the boot-state page.
-    Mismatch,
-    /// An SD read failed. It can be transient, so the arm must not be cleared.
-    Io,
 }
 
 /// Streams the whole chain, checks the embedded header against the staged record, and CRCs the raw
@@ -208,11 +202,7 @@ fn verify(io: &mut impl InstallIo, staged: &StagedRef, slot: &Slot, buf: &mut [u
     // The chain starts with the file's own OBCU header. It must match the header the armer
     // recorded, or the blocks on card are not the image this arm described.
     let mut hdr = [0u8; HEADER_LEN];
-    match stream.fill(io, &mut hdr) {
-        Ok(()) => {}
-        Err(StreamError::Exhausted) => return Err(VerifyError::Mismatch),
-        Err(StreamError::Io) => return Err(VerifyError::Io),
-    }
+    stream.fill(io, &mut hdr)?;
     if ImageHeader::decode(&hdr) != Some(staged.header) {
         return Err(VerifyError::Mismatch);
     }
@@ -221,11 +211,7 @@ fn verify(io: &mut impl InstallIo, staged: &StagedRef, slot: &Slot, buf: &mut [u
     let mut done = 0usize;
     while done < len as usize {
         let n = buf.len().min(len as usize - done);
-        match stream.fill(io, &mut buf[..n]) {
-            Ok(()) => {}
-            Err(StreamError::Exhausted) => return Err(VerifyError::Mismatch),
-            Err(StreamError::Io) => return Err(VerifyError::Io),
-        }
+        stream.fill(io, &mut buf[..n])?;
         crc.update(&buf[..n]);
         done += n;
         io.progress(Phase::Verify, done as u32, len);
@@ -271,19 +257,22 @@ fn flash_pass(io: &mut impl InstallIo, staged: &StagedRef, slot: &Slot, buf: &mu
 }
 
 /// CRCs the just-written slot bytes, pad excluded, because the CRC is defined over the raw image.
-fn readback(io: &mut impl InstallIo, staged: &StagedRef, slot: &Slot, buf: &mut [u8]) -> Result<bool, PassError> {
+/// A failed read is a failed readback.
+fn readback(io: &mut impl InstallIo, staged: &StagedRef, slot: &Slot, buf: &mut [u8]) -> bool {
     let len = staged.len as usize;
     io.progress(Phase::Readback, 0, len as u32);
     let mut crc = Crc32::new();
     let mut done = 0usize;
     while done < len {
         let n = buf.len().min(len - done);
-        io.read_flash(slot.base + done as u32, &mut buf[..n]).map_err(|_| PassError::Flash)?;
+        if io.read_flash(slot.base + done as u32, &mut buf[..n]).is_err() {
+            return false;
+        }
         crc.update(&buf[..n]);
         done += n;
         io.progress(Phase::Readback, done as u32, len as u32);
     }
-    Ok(crc.finalize() == staged.crc32)
+    crc.finalize() == staged.crc32
 }
 
 /// Up to `1 +` [`FLASH_RETRIES`] flash passes, each followed by a full readback. An SD read error
@@ -295,11 +284,7 @@ fn flash_verified(io: &mut impl InstallIo, staged: &StagedRef, slot: &Slot, buf:
         let failed = match flash_pass(io, staged, slot, buf) {
             Err(PassError::Sd) => return Err(PassError::Sd),
             Err(PassError::Flash) => true,
-            Ok(()) => match readback(io, staged, slot, buf) {
-                Err(PassError::Sd) => return Err(PassError::Sd),
-                Err(PassError::Flash) => true,
-                Ok(matched) => !matched,
-            },
+            Ok(()) => !readback(io, staged, slot, buf),
         };
         if !failed {
             return Ok(());

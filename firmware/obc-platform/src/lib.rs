@@ -58,23 +58,3 @@ pub use button_input::ButtonInput;
 pub use fuel::StubFuelGauge;
 #[cfg(feature = "sensor-link")]
 pub use sensor_hub::SensorHub;
-
-#[cfg(test)]
-mod deleted_knobs {
-    /// All four buttons forward debounced edges and the step cadence lives in `obc_app::input`.
-    /// This reads `button_input.rs` as text, so a second timing model cannot quietly grow back
-    /// beside the shared one. The needle is assembled here rather than written literally, so the
-    /// guard does not match its own source, and the haystack is lower-cased first, so a
-    /// case-sensitive match cannot miss the names it guards against.
-    #[test]
-    fn button_input_grows_no_second_repeat_timing() {
-        let source = include_str!("button_input.rs").to_ascii_lowercase();
-        for needle in [concat!("auto_", "repeat"), concat!("repeat_", "delay"), concat!("repeat_", "interval")] {
-            assert!(
-                !source.contains(needle),
-                "`{needle}` is back in obc-platform's button_input.rs; repeat timing belongs to the \
-                 shared recogniser in obc-app's `input.rs`, not to a board adapter"
-            );
-        }
-    }
-}

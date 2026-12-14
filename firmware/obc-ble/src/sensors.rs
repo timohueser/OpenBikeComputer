@@ -64,6 +64,13 @@ pub struct CscSample {
     pub crank: Option<CrankRevs>,
 }
 
+/// The crank-rev data at `off`: `revs: u16` + `event_time: u16`, LE.
+fn crank_at(data: &[u8], off: usize) -> Option<CrankRevs> {
+    let revs = u16::from_le_bytes([*data.get(off)?, *data.get(off + 1)?]);
+    let event_time_1024 = u16::from_le_bytes([*data.get(off + 2)?, *data.get(off + 3)?]);
+    Some(CrankRevs { revs, event_time_1024 })
+}
+
 /// Parse a Heart Rate Measurement notification: `flags: u8` at `[0]`, then the bpm — `u16` LE at
 /// `[1..3]` when flag bit 0 is set, else `u8` at `[1]`. Flag bit 2 is contact-supported and bit 1
 /// contact-status. The energy-expended and RR-interval fields that follow carry nothing this crate
@@ -100,13 +107,7 @@ pub fn parse_power_measurement(data: &[u8]) -> Option<PowerSample> {
         return None;
     }
 
-    let crank = if flags & (1 << 5) != 0 {
-        let revs = u16::from_le_bytes([*data.get(off)?, *data.get(off + 1)?]);
-        let event_time_1024 = u16::from_le_bytes([*data.get(off + 2)?, *data.get(off + 3)?]);
-        Some(CrankRevs { revs, event_time_1024 })
-    } else {
-        None
-    };
+    let crank = if flags & (1 << 5) != 0 { Some(crank_at(data, off)?) } else { None };
 
     Some(PowerSample { watts, crank })
 }
@@ -124,13 +125,7 @@ pub fn parse_csc_measurement(data: &[u8]) -> Option<CscSample> {
         return None;
     }
 
-    let crank = if flags & (1 << 1) != 0 {
-        let revs = u16::from_le_bytes([*data.get(off)?, *data.get(off + 1)?]);
-        let event_time_1024 = u16::from_le_bytes([*data.get(off + 2)?, *data.get(off + 3)?]);
-        Some(CrankRevs { revs, event_time_1024 })
-    } else {
-        None
-    };
+    let crank = if flags & (1 << 1) != 0 { Some(crank_at(data, off)?) } else { None };
 
     Some(CscSample { crank })
 }
@@ -181,11 +176,6 @@ impl CrankCadence {
         // u64: the numerator reaches ~4.0e9.
         let rpm = (d_revs as u64 * 1024 * 60) / d_time as u64;
         Some(rpm.min(255) as u8)
-    }
-
-    /// Call on disconnect: the first reading after a reconnect must not straddle the gap.
-    pub fn reset(&mut self) {
-        self.last = None;
     }
 }
 

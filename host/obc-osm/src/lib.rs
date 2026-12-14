@@ -203,7 +203,7 @@ impl Split<'_> {
         // A leaf goes straight to `out`: a rename from `work` could cross disks.
         let output = |part: &Rect| match part.leaf() {
             Some(leaf) => self.out.join(leaf.file_name()),
-            None => dir.join(part.file_name()),
+            None => dir.join(format!("{}.osm.pbf", part.name())),
         };
         let requests: Vec<ExtractRequest> =
             parts.iter().map(|part| ExtractRequest { output: output(part), bbox: part.extract_bbox() }).collect();
@@ -272,10 +272,6 @@ impl Rect {
 
     fn name(self) -> String {
         format!("{}-{}_{}-{}", self.i0, self.i1, self.j0, self.j1)
-    }
-
-    fn file_name(self) -> String {
-        format!("{}.osm.pbf", self.name())
     }
 }
 

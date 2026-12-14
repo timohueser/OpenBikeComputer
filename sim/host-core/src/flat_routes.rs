@@ -1,9 +1,6 @@
 //! Route catalog projections and active readers from one shared session card.
 
-use crate::{
-    flat_store::{HostStore, ImportError, ObjectSource},
-    RouteRepository,
-};
+use crate::flat_store::{HostStore, ImportError, ObjectSource};
 use obc_app::{catalog_state::CatalogError, CatalogObjectId};
 use obc_formats::io::{ByteSource, SliceSource};
 use obc_route::RouteSummary;
@@ -123,10 +120,9 @@ impl FlatRouteStore {
             }
         }
     }
-}
 
-impl RouteRepository for FlatRouteStore {
-    fn clear_personal_data(&mut self, identity: obc_app::device_core::StoreIdentity) -> Result<bool, CatalogError> {
+    /// Delete one batch of personal objects from the shared card; true means it is empty.
+    pub fn clear_personal_data(&mut self, identity: obc_app::device_core::StoreIdentity) -> Result<bool, CatalogError> {
         let mut owner = self.owner.0.lock().map_err(|_| CatalogError::Unreadable)?;
         let store = owner.ready().map_err(|_| CatalogError::RemountRequired)?;
         if scope(store).store != identity {
@@ -139,14 +135,14 @@ impl RouteRepository for FlatRouteStore {
         owner.commit(&batch).map_err(|_| CatalogError::RemoveFailed)?;
         Ok(false)
     }
-    fn set_route_clock(&mut self, utc: Option<u32>) {
+    pub fn set_route_clock(&mut self, utc: Option<u32>) {
         if let Ok(owner) = self.owner.0.lock() {
             if let Ok(store) = owner.ready() {
                 store.set_route_added_at(utc);
             }
         }
     }
-    fn cleanup_route(
+    pub fn cleanup_route(
         &mut self,
         before_utc: u32,
         identity: obc_app::device_core::StoreIdentity,
@@ -166,28 +162,32 @@ impl RouteRepository for FlatRouteStore {
         Ok(Some(id.0))
     }
 
-    fn catalog(&self) -> &[RouteSummary] {
+    /// The route catalog (summaries), for [`App::set_routes_with_ids`](obc_app::App::set_routes_with_ids).
+    pub fn catalog(&self) -> &[RouteSummary] {
         &self.catalog
     }
-    fn internal_routes(&self) -> u64 {
+    pub fn internal_routes(&self) -> u64 {
         self.internal_routes
     }
-    fn temporary_routes(&self) -> u64 {
+    pub fn temporary_routes(&self) -> u64 {
         self.temporary_routes
     }
-    fn unaccepted_routes(&self) -> u64 {
+    pub fn unaccepted_routes(&self) -> u64 {
         self.unaccepted
     }
 
-    fn ids(&self) -> &[CatalogObjectId] {
+    /// Each catalog entry's session-stable durable id, parallel to [`catalog`](Self::catalog).
+    pub fn ids(&self) -> &[CatalogObjectId] {
         &self.ids
     }
 
-    fn store_scope(&self) -> Option<obc_app::device_core::StoreRevision> {
+    /// Current physical card identity/sequence, if this repository owns a flat card.
+    pub fn store_scope(&self) -> Option<obc_app::device_core::StoreRevision> {
         self.owner.scope()
     }
 
-    fn refresh_metadata(
+    /// Reload catalog and metadata together; only a complete validated projection returns a scope.
+    pub fn refresh_metadata(
         &mut self,
     ) -> Result<Option<obc_app::device_core::StoreRevision>, obc_app::metadata::MetadataError> {
         use obc_storage::flat::{metadata, Store};
@@ -243,7 +243,7 @@ impl RouteRepository for FlatRouteStore {
         self.built_day = built_day;
         Ok(Some(start))
     }
-    fn write_checkpoint(
+    pub fn write_checkpoint(
         &mut self,
         scope: obc_app::device_core::StoreRevision,
         change: obc_app::navigator::CheckpointChange,
@@ -261,7 +261,9 @@ impl RouteRepository for FlatRouteStore {
         .map_err(metadata_error)
     }
 
-    fn delete_by_id(&mut self, id: CatalogObjectId) -> Result<bool, CatalogError> {
+    /// Remove the route: `Ok(true)` = removed, `Ok(false)` = already absent. A storage failure
+    /// returns `Err`, so the executor cannot publish successful absence or probe another family.
+    pub fn delete_by_id(&mut self, id: CatalogObjectId) -> Result<bool, CatalogError> {
         let entries = self.owner.entries().map_err(|error| catalog_error(&self.owner, error))?;
         let Some(meta) = entries.into_iter().find(|meta| meta.id.0 == id) else { return Ok(false) };
         if meta.kind != ObjectKind::Route {
@@ -292,7 +294,8 @@ impl RouteRepository for FlatRouteStore {
         Ok(existed)
     }
 
-    fn publish_nav_route(&mut self, bytes: &[u8]) -> Option<crate::RoutePublication> {
+    /// Publish with a compensation key.
+    pub fn publish_nav_route(&mut self, bytes: &[u8]) -> Option<crate::RoutePublication> {
         let (summary, flags) = RouteSummary::read_with_flags(&SliceSource(bytes)).ok()?;
         // A built day replaces the one before it in place, so a card holds at most one.
         let previous = (flags & obc_formats::obcr::FLAG_BUILT_DAY != 0 && self.built_day != 0).then(|| {
@@ -308,7 +311,7 @@ impl RouteRepository for FlatRouteStore {
         })
     }
 
-    fn publish_review_route(
+    pub fn publish_review_route(
         &mut self,
         bytes: &[u8],
     ) -> Result<crate::RoutePublication, obc_app::navigator::NavigatorError> {
@@ -327,13 +330,14 @@ impl RouteRepository for FlatRouteStore {
             store: self.store_scope().map(|scope| scope.store),
         })
     }
-    fn route_bytes(&self, id: CatalogObjectId) -> Option<Vec<u8>> {
+    /// The current bytes of stored route `id`.
+    pub fn route_bytes(&self, id: CatalogObjectId) -> Option<Vec<u8>> {
         let source = self.source(id).ok()?;
         let mut bytes = vec![0; usize::try_from(source.len()).ok()?];
         source.read_at(0, &mut bytes).ok()?;
         Some(bytes)
     }
-    fn fingerprint(&self, id: CatalogObjectId) -> Option<obc_formats::navigator::PayloadFingerprint> {
+    pub fn fingerprint(&self, id: CatalogObjectId) -> Option<obc_formats::navigator::PayloadFingerprint> {
         self.owner
             .entries()
             .ok()?
@@ -341,7 +345,9 @@ impl RouteRepository for FlatRouteStore {
             .find(|meta| meta.kind == ObjectKind::Route && meta.id.0 == id)
             .map(obc_storage::flat::metadata::fingerprint)
     }
-    fn resume_map_matches(&self, map: Option<obc_formats::obcr::RouteSourceKey>) -> bool {
+    /// Whether the stored checkpoint's route still accepts `map` as its attribution — the current
+    /// map key, or `None` when no current map is open. An imported route attributes no map.
+    pub fn resume_map_matches(&self, map: Option<obc_formats::obcr::RouteSourceKey>) -> bool {
         let Ok(Some(checkpoint)) = self.read_checkpoint() else {
             return false;
         };
@@ -351,7 +357,7 @@ impl RouteRepository for FlatRouteStore {
         obc_route::RouteObjectInfo::read(&source)
             .is_ok_and(|info| info.attribution_map.is_none_or(|attribution| Some(attribution) == map))
     }
-    fn read_checkpoint(
+    pub fn read_checkpoint(
         &self,
     ) -> Result<Option<obc_formats::navigator::NavigatorCheckpoint>, obc_app::metadata::MetadataError> {
         use obc_app::metadata::MetadataError;
@@ -360,7 +366,8 @@ impl RouteRepository for FlatRouteStore {
         obc_storage::flat::metadata::read_checkpoint(store).map_err(metadata_error)
     }
 
-    fn retract_nav_route(&mut self, publication: crate::RoutePublication) -> Result<(), CatalogError> {
+    /// Remove only this publication. A replacement is already outside this operation's authority.
+    pub fn retract_nav_route(&mut self, publication: crate::RoutePublication) -> Result<(), CatalogError> {
         if self.store_scope().map(|scope| scope.store) != publication.store {
             return Err(CatalogError::Stale);
         }
@@ -375,7 +382,8 @@ impl RouteRepository for FlatRouteStore {
         }
     }
 
-    fn retract_generated_routes(&mut self, ids: &[CatalogObjectId]) -> Result<(), CatalogError> {
+    /// Remove unused generated routes, at most one commit per call.
+    pub fn retract_generated_routes(&mut self, ids: &[CatalogObjectId]) -> Result<(), CatalogError> {
         let heads: Vec<_> = ids
             .iter()
             .filter_map(|id| self.ids.iter().position(|candidate| candidate == id))
@@ -392,7 +400,9 @@ impl RouteRepository for FlatRouteStore {
         }
     }
 
-    fn write_nav_route(&mut self, bytes: &[u8]) -> Option<CatalogObjectId> {
+    /// Persist the router's emitted OBCR as the reserved nav route (overwriting any previous plan),
+    /// returning its session-stable id — or `None` on an I/O failure.
+    pub fn write_nav_route(&mut self, bytes: &[u8]) -> Option<CatalogObjectId> {
         let previous = self
             .nav_id
             .and_then(|id| self.ids.iter().position(|&candidate| candidate == id.0).map(|i| (id, self.revisions[i])));
@@ -401,7 +411,10 @@ impl RouteRepository for FlatRouteStore {
         Some(id.0)
     }
 
-    fn sync_active(&mut self, want: Option<usize>) -> bool {
+    /// Make the active route match `want`, (re)reading its bytes only on a change. **Returns whether
+    /// the active bytes were (re)loaded this call** — the signal [`ActiveRouteSession`](crate::ActiveRouteSession)
+    /// gates its index reparse on, so a settled view never reparses.
+    pub fn sync_active(&mut self, want: Option<usize>) -> bool {
         let desired = want
             .and_then(|i| self.ids.get(i).zip(self.revisions.get(i)))
             .map(|(&id, &revision)| (ObjectId(id), revision));
@@ -418,14 +431,18 @@ impl RouteRepository for FlatRouteStore {
         changed
     }
 
-    fn pin_active(&self) -> Option<ObjectSource> {
+    /// Retain the exact active snapshot through detour preview and commit.
+    pub fn pin_active(&self) -> Option<ObjectSource> {
         self.active.clone()
     }
 
-    fn active_source(&self) -> Option<&dyn ByteSource> {
+    /// A [`ByteSource`](obc_formats::io::ByteSource) over the active route's bytes.
+    pub fn active_source(&self) -> Option<&dyn ByteSource> {
         self.active.as_ref().map(|s| s as &dyn ByteSource)
     }
-    fn invalidate_active(&mut self) {
+    /// Force the active bytes to re-read on the next [`sync_active`](Self::sync_active)
+    /// even under an unchanged index — a re-route rewrites the nav bytes beneath the same catalog slot.
+    pub fn invalidate_active(&mut self) {
         self.active = None;
     }
 }

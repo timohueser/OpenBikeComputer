@@ -5,12 +5,12 @@
 use obc_app::recorder::RideClose;
 use obc_app::{App, AppState};
 
-use crate::{RideRepository, RouteRepository, TrackRepository};
+use crate::{FlatRouteStore, RideRepository, TrackRepository};
 
 /// Route-store invariants: active-route replacement (the reparse signal), delete + id retirement,
 /// and the reserved nav-route commit. `repo` must be seeded with **≥ 2** routes; `nav_bytes` is a
 /// valid OBCR to commit as the computed route.
-pub fn route_repository_suite(repo: &mut dyn RouteRepository, nav_bytes: &[u8]) {
+pub fn route_repository_suite(repo: &mut FlatRouteStore, nav_bytes: &[u8]) {
     assert!(repo.catalog().len() >= 2, "seed the route conformance repo with ≥2 routes");
     assert_eq!(repo.catalog().len(), repo.ids().len(), "catalog and ids stay parallel");
 
@@ -45,7 +45,7 @@ pub fn route_repository_suite(repo: &mut dyn RouteRepository, nav_bytes: &[u8]) 
 /// The app-driven identity remap: with the app fed the seeded catalog and an active route selected,
 /// deleting a *different* route and re-feeding keeps the active route on its durable id (the remap
 /// the Route/Rides screens rely on). `repo` must be seeded with **≥ 2** routes.
-pub fn route_identity_remap(repo: &mut dyn RouteRepository) {
+pub fn route_identity_remap(repo: &mut FlatRouteStore) {
     assert!(repo.catalog().len() >= 2, "seed the identity-remap repo with ≥2 routes");
     let mut app = App::new_idle(AppState::new(0, 0, 1.0));
     app.set_routes_with_ids(repo.catalog(), repo.ids());

@@ -100,10 +100,6 @@ impl EntryFlags {
 
     const DEFINED: u16 = 0b1111;
 
-    pub fn is_route_head(self) -> bool {
-        self == Self::NONE || self == Self::ASSISTANT_ACCEPTED
-    }
-
     /// Rejects an undefined bit.
     pub fn decode(value: u16) -> Option<Self> {
         (value & !Self::DEFINED == 0).then_some(EntryFlags(value))
