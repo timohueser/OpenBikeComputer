@@ -141,7 +141,7 @@ pub fn command(
 /// the prepare of a version that covers the area.
 fn review(context: &Context, products: &[&dyn Product], asked: &Asked, today: &str) -> Result<GetReview, Error> {
     let place = (context.root, context.store, context.http);
-    let region = holding::of_area(place, (products, context.prepared), asked.area, asked.chosen)?;
+    let region = holding::of_area(place, (products, context.prepared), asked.area, asked.chosen, (&[], &[]))?;
     let (mut work, mut prepares) = (Vec::new(), Vec::new());
     for &id in &asked.sources {
         let at = region.sources.iter().find(|at| at.source == id).ok_or_else(|| {

@@ -99,27 +99,6 @@ fn multiple_areas_keep_each_request_and_use_the_union_bounds() {
 }
 
 #[test]
-fn a_partial_planner_is_refused_before_it_reads_inputs() {
-    let temp = temp("planner-parts");
-    let store = store(&temp, &[]);
-    for (parts, missing) in [
-        (&["routing"][..], "map, search"),
-        (&["device", "map", "search"][..], "routing"),
-        (&["trailview-features"][..], "map, routing, search"),
-    ] {
-        let mut inputs = inputs(AREA, &[]);
-        inputs.settings.layers = parts.iter().map(|part| part.to_string()).collect();
-        assert!(Planner.on(&inputs.settings));
-        let Err(Unplanned::Invalid(reason)) = Planner.status_steps(&root(), &inputs, &regions(), &store) else {
-            panic!("a partial planner must fail before asking for fetches");
-        };
-        assert!(reason.contains(&format!("This target lacks {missing}.")), "{reason}");
-        assert!(reason.contains("--add"), "{reason}");
-        assert!(inputs.requests.borrow().is_empty());
-    }
-}
-
-#[test]
 fn a_geofabrik_region_reads_its_newest_extract_and_the_tiles_of_its_bounds() {
     let temp = temp("planner-steps");
     let Err(Unplanned::NeedsFetch(wanted)) = Planner.steps(&root(), &inputs(AREA, &[]), &regions(), &store(&temp, &[]))

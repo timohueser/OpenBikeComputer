@@ -88,7 +88,8 @@ pub(super) fn steps(
     observe: bool,
     mut fetch: impl FnMut(&Wanted) -> Result<String, Error>,
 ) -> Result<Listed, Error> {
-    let offered = |layer: &&String| products.iter().any(|product| product.optional().contains(&layer.as_str()));
+    let offered =
+        |layer: &&String| products.iter().any(|product| crate::product::parts(*product).any(|p| p == layer.as_str()));
     if let Some(layer) = inputs.settings.layers.iter().find(|layer| !offered(layer)) {
         return Err(Code::Usage.error(format!("no product has the optional layer `{layer}`")));
     }
@@ -251,8 +252,9 @@ pub(crate) mod tests {
             "test"
         }
 
-        fn optional(&self) -> &'static [&'static str] {
-            &["extra"]
+        fn additions(&self) -> &'static [crate::product::Addition] {
+            const EXTRA: &[crate::product::Addition] = &[crate::product::Addition::single("extra")];
+            EXTRA
         }
 
         fn steps(&self, root: &Path, _: &Inputs, _: &Regions, store: &Store) -> Result<Steps, Unplanned> {

@@ -10,6 +10,7 @@
         disabled = false,
         primary = false,
         folded = false,
+        onerror,
     }: {
         args: readonly string[];
         label: string;
@@ -18,6 +19,7 @@
         primary?: boolean;
         /** The command shows under "In a terminal" instead of beside the button. */
         folded?: boolean;
+        onerror?: (error: CliError) => void;
     } = $props();
 
     let running = $state(false);
@@ -29,7 +31,10 @@
         const result = await runCli<T>(args);
         running = false;
         if (result.ok) ondone(result.output);
-        else error = result.error;
+        else {
+            error = result.error;
+            onerror?.(error);
+        }
     }
 </script>
 

@@ -40,6 +40,18 @@ function screen(change: (status: Status) => void = () => {}, list: RunList = { r
 const button = (label: string) => [...document.querySelectorAll("button")].find((button) => button.textContent === label)!;
 const [local, prod] = example.targets;
 
+it("explains a blocked preview without offering publication", async () => {
+    const posted = server();
+    const page = screen(({ targets }) => {
+        targets[1].publish = null;
+        targets[1].publish_blocked = ["Include device maps before publishing."];
+    });
+    expect(document.body.textContent).toContain("Include device maps before publishing.");
+    expect(button("Publish 0d9e…")).toBeUndefined();
+    expect(posted()).toEqual([]);
+    await unmount(page);
+});
+
 it("production offers the release of this computer, reviews it in place, and publishes what the review showed", async () => {
     const posted = server();
     const releases = screen();
@@ -116,6 +128,7 @@ it("the roll back of production asks once, and a release that it rolled back fro
     // Production rolled back from the release of this computer: it keeps it, made later, for roll back.
     const rolled = screen((status) => {
         const target = status.targets.find(({ target }) => target === "prod")!;
+        target.publish = null;
         target.release!.rollback = { id: local.release.serving.id, since: "2026-10-12T08:00:00Z" };
         target.rollback = structuredClone(local.serving) as ReleaseSummary;
     });
@@ -163,6 +176,7 @@ it("a failed publish shows under the release that it copied, and a publish of an
     const published = screen(
         (status) => {
             const target = status.targets.find(({ target }) => target === "prod")!;
+            target.publish = null;
             target.release!.rollback = { id: local.release.serving.id, since: "2026-10-12T08:00:00Z" };
             target.rollback = structuredClone(local.serving) as ReleaseSummary;
         },

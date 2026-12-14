@@ -222,7 +222,10 @@ refuses an R2 target: an R2 target serves riders and changes only by a [publish]
 [rollback](#rollback). The first process checks the arguments of the person, before the run. One run does each phase in this order, while it holds the
 [lock](#lock):
 
-1. Prepare. It reads the serving release, applies the flags to its settings, and refuses a target
+1. Prepare. It starts with the serving selection, adds the target's required parts and applies
+   explicit edits using the [product declarations](obc-data-products.md#planner). Removing a
+   required part fails before source discovery. A selective update needs an existing release
+   and the same area. The update refuses a target
    without a region. It takes the versions that `--source` and `--only` name, and the others as
    [Versions](obc-data-layers.md#versions) says, and lists the steps, with the fetches that the step lists need. It
    judges each layer against the serving release, as [State of a layer](obc-data-layers.md#state-of-a-layer) says:
@@ -310,6 +313,10 @@ product that it plans, writes the review to `runs/<id>/review.json`, and bakes n
 `runs RUN` gives that review. To list the steps, an update fetches what the step lists need, which can be bulk data. It fetches into
 the store only, and it never writes to the target.
 
+- `contents` summarizes the exact parts in `settings`. `added` names each new part.
+  `coverage` compares the serving area and the selection. A larger enclosing box or a strict
+  superset of the same extract paths proves expansion. Any other change is reviewed as replacement. The selected
+  area is the whole new coverage. Routing covers that region even for a change in heights.
 - `layers`: each layer that bakes or goes, with its cause (`stale` with the cause of
   [State of a layer](obc-data-layers.md#state-of-a-layer), `named` by `--only`, `off`, or `unheld` as
   [Any machine](#any-machine) says), the steps that bake, the grid leaves (the last part `<i>-<j>`
@@ -321,7 +328,7 @@ the store only, and it never writes to the target.
   most").
 - `sources`: each fetch that a baked step reads at another version than the serving release.
 - `keep` lists the layers that retain an earlier input and the refresh that would take it.
-- `kept` counts outputs kept by reference. `fetches` lists upstream fetches, and `downloads`
+- `kept` counts outputs kept by reference and `retained` names their layers. `fetches` lists upstream fetches, and `downloads`
   gives the file count and bytes to download from the target. `bakes` lists steps to build,
   and `reused` lists steps whose earlier build is in the store, with its build time in `built` and output `digest`.
   The client files of a reused step go to the target.

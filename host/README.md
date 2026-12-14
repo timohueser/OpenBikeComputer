@@ -115,7 +115,7 @@ Before you add a step or a product:
 - The engine knows no product, so the store, the versions and the publication are the same for
   the device maps and the planner.
 - The operator page (`obc data ui`) runs the command line: each action is one
-  `obc data --json` command. So the page can do only what the commands do, and a credential
+  `obc data --json` command. Product declarations and `cli/choices.rs` resolve release edits. A credential
   goes to standard input and never to an argument or a log. The page answers only this machine
   or an SSH tunnel, and only JSON posts from itself. `obc-data-steps/src/ui.rs` has the tests.
 - `obc-file-source` is its own crate, so a host tool that reads a file takes no reader, packer

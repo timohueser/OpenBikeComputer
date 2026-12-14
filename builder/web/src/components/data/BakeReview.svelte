@@ -1,10 +1,11 @@
 <script lang="ts">
+    import type { CliError } from "../../lib/data/cli";
     import { onMount } from "svelte";
-    import { cardOf, cardsOf, CONTENTS, named, titleOf, withTerrain } from "../../lib/data/contents";
+    import { cardOf, named, titleOf } from "../../lib/data/contents";
     import { CliQuery } from "../../lib/data/query.svelte";
     import { day } from "../../lib/data/releases";
     import { ROAD_DATA } from "../../lib/data/screens";
-    import { capital, count, short, size, span, when, type Review, type RunView, type Started, type Target } from "../../lib/data/shapes";
+    import { capital, count, list, short, size, span, type Review, type RunView, type Started, type Target } from "../../lib/data/shapes";
     import Action from "./Action.svelte";
     import Failure from "./Failure.svelte";
     import ReviewNote from "./ReviewNote.svelte";
@@ -14,18 +15,16 @@
     let {
         plan,
         target,
-        area,
-        again,
+        published,
+        planned,
         memory,
         free,
         started,
     }: {
         plan: string;
         target: Target;
-        /** The name of the area of the bake. */
-        area: string;
-        /** Whether this computer serves the area: the bake bakes it again. */
-        again: boolean;
+        published: string | null;
+        planned: (result: Started) => void;
         memory: number | null;
         free: number | null;
         started: (run: string) => void;
@@ -49,7 +48,9 @@
         if (view && !live) stop();
     });
     const review = $derived(view?.state === "ok" ? (view.review as Review | null) : null);
-    const blocked = $derived(!review || !!review.machine.refusals.length || !!(target.lock && !target.lock.ended));
+    let rejected = $state<CliError | null>(null);
+    const stale = $derived(rejected || (review && review.base !== (target.release?.serving.id ?? null)));
+    const blocked = $derived(!review || !!review.machine.refusals.length || !!target.lock_error || !!(target.lock && !target.lock.died));
 
     const sourceName = (id: string) => (id === ROAD_DATA ? "Road data" : id);
     const layerOf = $derived(new Map(review?.layers.flatMap((layer) => layer.steps.map((step) => [step, layer.layer])) ?? []));
@@ -75,7 +76,6 @@
         );
     });
     const baking = $derived(review?.layers.filter((layer) => layer.steps.length) ?? []);
-    const bakes = $derived([...new Set(baking.flatMap((layer) => cardOf(layer.layer) ?? []))]);
     /** `a and b: WHY · c` for the contents that bake, by the causes of their layers. A layer that
      *  follows another says nothing new. */
     const why = $derived.by(() => {
@@ -95,20 +95,8 @@
         return [...by].map(([text, ids]) => (text ? `${named(ids, false)}: ${text}` : named(ids, false))).join(" · ");
     });
     const gone = $derived([...new Set(review?.layers.filter((layer) => !layer.steps.length).flatMap((layer) => cardOf(layer.layer) ?? []) ?? [])]);
-    const on = $derived(review ? cardsOf(review.settings.layers) : []);
-    /** What stays as this computer serves it: each kept content with what it does not take, and the
-     *  rest as in the release. */
-    const stays = $derived.by(() => {
-        if (!review) return "";
-        const kept = new Map<string, Set<string>>();
-        for (const { layer, text } of review.keep) {
-            const id = cardOf(layer) ?? layer;
-            kept.set(id, (kept.get(id) ?? new Set()).add(text));
-        }
-        const rest = withTerrain(on).filter((id) => !bakes.includes(id) && !kept.has(id));
-        const same = rest.length ? [review.base ? `${named(rest, false)}: as in release ${short(review.base)}` : named(rest, false)] : [];
-        return [...[...kept].map(([id, texts]) => `${named([id], false)}: ${[...texts].join("; ")}`), ...same].join(" · ");
-    });
+    const on = $derived(review?.contents ?? []);
+    const retained = $derived([...new Set(review?.retained.flatMap((layer) => cardOf(layer) ?? []) ?? [])]);
     /** The three contents with the longest step, by its estimate. */
     const long = $derived.by(() => {
         const longest = new Map<string, number>();
@@ -166,6 +154,7 @@
             </ul>
         {/if}
         {#if view.error}<Failure error={view.error} />{/if}
+        {#if !live && view.intent}<Action label="Review again" args={view.intent.review_args} primary folded ondone={planned} />{/if}
         {#if live}<Action label="Stop planning" args={["runs", plan, "--stop"]} folded ondone={() => void run.refresh()} />{/if}
     </div>
 {:else if !view && !run.error}
@@ -173,15 +162,24 @@
 {/if}
 
 {#if review}
-    <p class="lead">
-        {#if again}
-            <b>{bakes.length ? `Bakes ${bakes.length === 1 ? named(bakes) : count(bakes.length, "content")} of ${area} again` : `Nothing of ${area} bakes again`}</b>
-            with {road ? `the road data of ${day(road, false, "long")}` : "the data that this computer serves"}
+    {@const coverage = review.coverage}
+    <p class="lead"><b>{coverage.to}</b> · {list(on.map(titleOf))}{road ? ` · roads from ${day(road)}` : ""}</p>
+    {#if coverage.changed}
+        {#if coverage.expansion}
+            <p>Expands {coverage.from} to {coverage.to}. The bake covers the full selection.</p>
         {:else}
-            <b>Bakes {area}</b> · {on.length === CONTENTS.length ? `all ${on.length} contents` : count(on.length, "content")}{road ? ` · road data ${day(road)}` : ""}
+            <p class="missing"><b>{coverage.to} replaces {coverage.from}.</b> This computer loses coverage outside the new area.</p>
         {/if}
-        · {time}{#if review.cost.wall_ms && time !== "time unknown"}{" "}· done about {when(new Date(now + review.cost.wall_ms).toISOString())}{/if}
-    </p>
+    {:else if coverage.from}
+        <p>Coverage stays the same.</p>
+    {/if}
+    {#if published && coverage.to !== published}
+        <p class="stale">Publishing would replace {published} with {coverage.to}. Check for lost coverage on Releases.</p>
+    {/if}
+    {#if review.layers.some((layer) => layer.layer === "planner/routing" && layer.steps.length)}
+        <p>Routing changes across the entire region, including when elevation inputs change.</p>
+    {/if}
+    <p>Only the local candidate changes. {published ? `Riders keep ${published} until a separate publication.` : "Publication is separate."}</p>
     <dl class="cost">
         <div>
             <dt>Time</dt>
@@ -212,10 +210,16 @@
     <dl class="facts">
         <dt>Downloads first</dt>
         <dd>{downloads.length ? downloads.join(" · ") : "none: the data is on disk"}</dd>
-        {#if again}
-            <dt>Bakes again</dt>
-            <dd>{why || "nothing"}</dd>
-            {#if stays}<dt>Stays as baked</dt><dd>{stays}</dd>{/if}
+        {#if review.downloads.files}<dt>From release</dt><dd>{size(review.downloads.bytes)} in {count(review.downloads.files, "file")}</dd>{/if}
+        {#if review.added.length}<dt>Added</dt><dd>{list(review.added.map(titleOf))}</dd>{/if}
+        <dt>Changes</dt><dd>{why || "No layer changes"}</dd>
+        <dt>Work</dt><dd>Up to {count(review.bakes.length, "step")} to run · {review.reused.length} cached · {review.kept} outputs retained</dd>
+        {#if retained.length}<dt>Retains outputs from</dt><dd>{named(retained, false)} · release {short(review.base ?? "")}</dd>{/if}
+        {#each review.keep as kept (kept.layer)}
+            <dt>Stays as baked</dt><dd>{titleOf(cardOf(kept.layer) ?? kept.layer)} · {kept.text}</dd>
+        {/each}
+        {#if review.cost.unknown.size.length || review.cost.unknown.peak.length}
+            <dt>Unknowns</dt><dd class="stale">Some disk or memory estimates are missing.</dd>
         {/if}
         {#if gone.length}<dt>Leaves out</dt><dd>{named(gone, false)}</dd>{/if}
         {#if long.length}<dt>The long steps</dt><dd>{long.join(" · ")}</dd>{/if}
@@ -234,18 +238,21 @@
             <dt>Formats</dt>
             <dd class="stale">{formats} The publish asks about the riders' apps.</dd>
         {/if}
-        {#if !again && target.serving}
-            <dt>This computer</dt>
-            <dd>serves {target.serving.area} now, and {area} after the bake</dd>
-        {/if}
     </dl>
 
     {#if review.machine.refusals.length}<p class="missing">This computer cannot bake this: {review.machine.refusals.join("; ")}</p>{/if}
-    {#if target.lock && !target.lock.ended}<p class="missing">Another bake runs now. Start when it ends.</p>{/if}
+    {#if target.lock && !target.lock.died}<p class="missing">The local folder is locked. Check Releases before starting.</p>{/if}
 
     <div class="start">
-        <Action label="Start the bake" args={review.args} primary folded disabled={blocked} ondone={(output: Started) => started(output.run)} />
-        <span class="soft">The bake runs on when you close this page.</span>
+        {#if stale && view?.intent}
+            {#if rejected}<Failure error={rejected} />{/if}
+            <p class="stale">The review needs updating before you can bake.</p>
+            <Action label="Review again" args={view.intent.review_args} primary folded ondone={planned} />
+        {:else}
+            <Action label="Start local bake" args={review.args} primary folded disabled={blocked || !!stale}
+                onerror={(error) => (rejected = error)} ondone={(output: Started) => started(output.run)} />
+            <span class="soft">The bake continues when you close this page.</span>
+        {/if}
     </div>
 {/if}
 

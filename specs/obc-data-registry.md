@@ -228,12 +228,15 @@ producer of each prepared source names the sources that it can read.
 
 `--region ID|PATH[,PATH…]` and `--box W,S,E,N` name a region as `update` does, with each optional
 part on, and each `--source SOURCE@VERSION` names the version of a source that the step lists
-read, as `update --source` does. They need the products of `obc data`: `obc-data-plumbing` refuses. A Geofabrik area
-that the cached index lacks refuses. The output lists the step lists of the products for the region, as the [overview](obc-data-cli.md#overview) does, but with no fetch: the sources are
+read, as `update --source` does. They need the products of `obc data`: `obc-data-plumbing` refuses. An unknown path in a cached index refuses. When the
+index itself is missing, `prerequisite` names it and the inventory offers just that download. The output lists the step lists of the products for the region, as the [overview](obc-data-cli.md#overview) does, but with no fetch: the sources are
 the fetches that the step lists read, and the sources that only a prepare reads of the prepared
 sources among them, by their `extent`, the bounds of their `areas` in the index, and for a national
 model (`dtm-<cc>…`, `canopy-<cc>`) of a region that names countries, its country `<CC>`. A fetch
 without params of a source that a fetch takes with params only picks a version, and is not listed.
+The JSON field `can_get` names missing sources with known work and all credentials.
+`choices` applies `--add` and `--remove` to the local release for the form. The inventory
+still covers all products so an unavailable addition can link to its source.
 A region that names no countries, such as a box, takes the countries of the areas of one country in
 the cached index whose polygons hold a corner or the centre of one of its boxes. Only the overview
 reads these countries; the step lists read the region as it is.

@@ -232,10 +232,9 @@ The step writes the packed bytes in `objects/<transport sha256>`, and selects `o
 encoding. `source` identifies the input archive or archives. `metadata`
 is the TileJSON. Empty terrain has TileJSON and no tile archives.
 
-Every target publishes the planner catalog pointer and requires `map`, `routing` and `search`.
-It publishes the device catalog pointer too and requires `device`, unless it is a `dir` target with
-[`device = false`](obc-data-targets.md#datatargetstoml). Before source discovery or review, update
-planning refuses an incomplete selection and names the missing parts to switch on with `--add`.
+Every release includes the planner catalog with `map`, `routing` and `search`. The update
+includes `device` automatically unless a folder has [`device = false`](obc-data-targets.md#datatargetstoml).
+Such a folder starts with the planner alone. Add `device` for a production candidate.
 Without `device`, the planner still lists the landmark and peak content that its search reads.
 On a full target, `--only planner/routing` can still select the routing layer for a re-bake.
 
@@ -244,6 +243,10 @@ cells and overlays grids and the steps `planner/routing-ways`, `planner/ways` an
 `search` makes the model and the two search grids. The optional parts `route-facts`, `route-sources`,
 `climate`, `snow`, `trailview-features`, `trailview-rules`, `trailview-ground`, `trailview-colour`
 and `trailview-canopy` make their own steps while they are on.
+`--add trailview` selects features, rules, ground and colour together. `--remove trailview`
+removes all four. An explicit member flag edits just that member. A partial selection stays
+partial until edited. Adding forest (`trailview-canopy`) requires the full bundle. Remove
+forest first or in the same edit when removing TrailView.
 `trailview-features` makes the stamps step too.
 `trailview-ground` makes the material, lithology and region steps, and needs `trailview-rules`.
 `route-sources` makes the step `planner/route-sources`, which adds the routes of the second

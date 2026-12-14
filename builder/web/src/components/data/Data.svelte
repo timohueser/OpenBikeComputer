@@ -2,8 +2,7 @@
     import { onMount } from "svelte";
     import { nameOf, type Areas } from "../../lib/data/areas";
     import { CliQuery } from "../../lib/data/query.svelte";
-    import { roadDays } from "../../lib/data/releases";
-    import { dataAt, dataHash, roadDay } from "../../lib/data/screens";
+    import { dataAt, dataHash } from "../../lib/data/screens";
     import type { RunList, Setup, Status } from "../../lib/data/shapes";
     import { keysOf, named, regionArgs, type RegionSources } from "../../lib/data/sources";
     import AreaField from "./AreaField.svelte";
@@ -17,8 +16,8 @@
 
     const area = $derived(dataAt(hash));
     const local = $derived(status?.targets.find((at) => at.target === "local"));
-    const road = $derived(roadDay(local?.serving ? roadDays(local.serving).road : null));
-    const region = $derived(area ? new CliQuery<RegionSources>(regionArgs(area, road)) : null);
+    const road = $derived(new URLSearchParams(hash.split("?")[1]).get("day") ?? local?.road_day ?? "");
+    const region = $derived(area && road ? new CliQuery<RegionSources>(regionArgs(area, road)) : null);
     // A run that starts or ends changes what is on disk.
     const running = $derived(runs.output?.runs.filter((run) => run.state === "running" || run.state === "starting").map((run) => run.id).join() ?? "");
     $effect(() => {
@@ -54,7 +53,7 @@
 {#if setup.error}<Failure error={setup.error} />{/if}
 
 <div class="title">
-    <h1>Data</h1>
+    <h1>Sources</h1>
     <AreaField areas={areas.output} chosen={area} choose={(at) => (location.hash = dataHash(at))} />
 </div>
 
@@ -63,7 +62,7 @@
         <p class="soft">Choose an area: the table lists each source that its bake reads, and whether it is on disk.</p>
     </section>
 {:else if region?.output}
-    <DataArea region={region.output} {area} {road} runs={runs.output?.runs ?? []} {changed} />
+    <DataArea region={region.output} focus={new URLSearchParams(hash.split("?")[1]).get("source")} {area} {road} runs={runs.output?.runs ?? []} {changed} />
 {:else if region?.error}
     <Failure error={region.error} />
 {:else}

@@ -12,6 +12,10 @@ export interface Status {
 
 /** A target as `obc data --json` gives it. */
 export interface Target {
+    road_day: string;
+    actions: { name: string; args: string[] }[];
+    publish: string | null;
+    publish_blocked: string[];
     target: string;
     kind: "dir" | "r2";
     /** The folder of a dir target, or the public URL of an R2 bucket. */
@@ -53,6 +57,7 @@ export interface Listening {
 /** What a release that a target keeps holds, and who made it when. `area` is the name of
  *  `region`. */
 export interface ReleaseSummary {
+    contents: string[];
     region: string;
     area: string;
     /** The parts that it has on, as `--add` names them. */
@@ -149,6 +154,7 @@ export interface Review {
     keep: { layer: string; text: string }[];
     /** The outputs that the release keeps by reference. */
     kept: number;
+    retained: string[];
     fetches: { source: string; version: string; params: [string, string][]; bytes: number | null }[];
     /** The steps that build, and those whose output the store has from an earlier build, `built`. */
     bakes: Build[];
@@ -165,8 +171,9 @@ export interface Review {
     after: { rollback: string | null; collects: { release: string; keys: number; bytes: number } | null };
     /** The arguments that start the update of this review. */
     args: string[];
-    /** The names that `--add` and `--remove` take; `settings.layers` holds those that are on. */
-    optional: string[];
+    contents: string[];
+    added: string[];
+    coverage: { from: string | null; to: string; changed: boolean; expansion: boolean };
 }
 
 /** A step of a review; `built` is `YYYY-MM-DDTHH:MM:SSZ`. */
@@ -259,6 +266,7 @@ export interface RunList {
 
 /** What `obc data runs RUN --json` writes, and `runs RUN --stop`. */
 export interface RunView extends Omit<RunSummary, "target"> {
+    intent: { review_args: string[]; planning: boolean; refresh: string | null; only: string[]; sources: [string, string][] } | null;
     /** Each phase that it entered, in order. `waiting` says why it waits, as `Holder` does. */
     phases: { phase: Phase; state: RunState; started: string; waiting?: string }[];
     /** Each layer that it bakes. A tiled layer names its leaves `<i>-<j>`. */

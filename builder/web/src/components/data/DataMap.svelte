@@ -33,6 +33,7 @@
     } = $props();
 
     let element: HTMLElement;
+    let offline = $state(false);
     let map = $state<L.Map>();
     const layers = { cells: L.layerGroup(), outline: L.layerGroup(), preview: L.layerGroup(), area: L.layerGroup() };
     const tip = L.tooltip({ className: "map-tip", direction: "top", offset: [0, -10], permanent: true });
@@ -51,7 +52,10 @@
     onMount(() => {
         const world = L.latLngBounds([-90, -180], [90, 180]);
         map = L.map(element, { maxBounds: world, maxBoundsViscosity: 1, boxZoom: false, maxZoom: 18 }).setView([49, 9], 4);
-        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { noWrap: true, maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(map);
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { noWrap: true, maxZoom: 19, attribution: "© OpenStreetMap contributors" })
+            .on("tileerror", () => (offline = true))
+            .on("tileload", () => (offline = false))
+            .addTo(map);
         for (const layer of Object.values(layers)) layer.addTo(map);
         // The wheel scrolls the page until a click on the map, so a scroll past it does not zoom it.
         map.scrollWheelZoom.disable();
@@ -182,7 +186,9 @@
 
 <svelte:window onkeydown={key} />
 
-<div class="map" class:drawing role="application" aria-label="Map" bind:this={element} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}></div>
+<div class="map" class:drawing role="application" aria-label="Map" bind:this={element} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
+    {#if offline}<span class="offline">Background map unavailable{onarea ? " · Choose an area from the list" : ""}</span>{/if}
+</div>
 
 <style>
     .map {
@@ -191,6 +197,13 @@
         border-radius: 8px;
         background: var(--parchment-2);
         font: inherit;
+    }
+    .offline {
+        position: absolute;
+        inset: auto 12px 32px;
+        z-index: 500;
+        text-align: center;
+        pointer-events: none;
     }
     .drawing {
         cursor: crosshair;

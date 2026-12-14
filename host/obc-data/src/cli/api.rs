@@ -313,7 +313,7 @@ mod tests {
         deploy_cli, overview, prepare_cli, publish_cli, r2_cli, rollback_cli, router_cli, runs_cli, serve_cli,
         setup_cli, unlock_cli, update_cli,
     };
-    use crate::engine::runs::{Status, View};
+    use crate::engine::runs::Status;
 
     const UPDATE: &str = "OBC_UPDATE_DATA_SPEC";
 
@@ -354,7 +354,7 @@ mod tests {
             schema("`deploy WHAT --dry-run`", generator.subschema_for::<deploy_cli::DeployPlan>()),
             schema("`deploy trust`", generator.subschema_for::<deploy_cli::Trusted>()),
             schema("`runs`", generator.subschema_for::<runs_cli::RunList>()),
-            schema("`runs RUN`, `runs RUN --stop`", generator.subschema_for::<View>()),
+            schema("`runs RUN`, `runs RUN --stop`", generator.subschema_for::<runs_cli::View>()),
             schema("`runs RUN --follow`, one per line", generator.subschema_for::<Status>()),
             schema("`r2 list`, `stat`, `delete`", generator.subschema_for::<r2_cli::Objects>()),
             schema("`r2 get`", generator.subschema_for::<r2_cli::Downloaded>()),

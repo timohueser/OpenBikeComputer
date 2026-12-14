@@ -1,252 +1,123 @@
 <script lang="ts">
-    import { onMount } from "svelte";
-    import { CONTENTS, judged, named, needs, shows, TERRAIN, toggled, unshown, withTerrain, type Content, type Needs } from "../../lib/data/contents";
+    import type { Area } from "../../lib/data/areas";
+    import { titleOf } from "../../lib/data/contents";
     import { CliQuery } from "../../lib/data/query.svelte";
-    import { day as dayText } from "../../lib/data/releases";
+    import { day } from "../../lib/data/releases";
     import { dataHash, type BakeRoute } from "../../lib/data/screens";
-    import { capital, type Layer, type Started } from "../../lib/data/shapes";
-    import { referenceOf, regionArgs, type RegionSources } from "../../lib/data/sources";
+    import { list, type Started, type Target } from "../../lib/data/shapes";
+    import { regionArgs, type Choice, type RegionSources } from "../../lib/data/sources";
     import Action from "./Action.svelte";
     import Failure from "./Failure.svelte";
 
-    let {
-        area,
-        serving,
-        judge,
-        on,
-        change,
-        day,
-        newest,
-        served,
-        changeDay,
-        args,
-        planned,
-    }: {
-        area: NonNullable<BakeRoute["area"]>;
-        /** The name of the area when this computer serves it, else `null`. */
-        serving: string | null;
-        /** Current status of the serving area. */
-        judge: Layer[] | null;
-        on: string[];
-        change: (on: string[]) => void;
-        /** The road data day of the plan, `""` for none; `null` hides the field. */
-        day: string | null;
-        /** The newest road data day, and the one that this computer serves. */
-        newest: string;
-        served: string | null;
-        changeDay: (day: string) => void;
-        /** The arguments of the plan. */
-        args: string[];
-        planned: (run: string) => void;
+    let { area, route, local, go, planned }: {
+        area: Area;
+        route: BakeRoute;
+        local: Target;
+        go: (next: Partial<BakeRoute>) => void;
+        planned: (result: Started) => void;
     } = $props();
 
-    // svelte-ignore state_referenced_locally
-    const query = new CliQuery<RegionSources>(regionArgs(area, day || null));
-    onMount(() => void query.refresh());
-    const region = $derived(query.output);
-
-    // A card that stays as baked needs nothing more: only one that bakes can be blocked.
-    const cards = $derived(
-        CONTENTS.map((content) => {
-            const judgement = judge && judged(content.id, judge);
-            const bakes = !judgement || judgement.stale;
-            const need = region && needs(content, region);
-            return { content, needs: need, judgement, blocks: bakes && !!need && !need.ready, unshown: unshown(content, on), shows: shows(content) };
-        }),
-    );
-    const terrain = $derived(region && needs(TERRAIN, region));
-    const terrainJudged = $derived(judge && withTerrain(on).includes(TERRAIN.id) ? judged(TERRAIN.id, judge) : null);
-    const readers = $derived(CONTENTS.filter((content) => content.terrain && on.includes(content.id)).map((content) => content.id));
-    const blocked = $derived(cards.filter(({ content, blocks }) => on.includes(content.id) && blocks));
-    const toggle = (id: string, checked: boolean) => change(toggled(on, id, checked));
-    // Data gets what the area lacks.
-    const data = $derived(dataHash(area));
-    let changing = $state(false);
-    const dayLine = $derived(
-        !day ? "none: the update picks it" : `${dayText(day, true, "long")}${day === served ? ", as this computer serves it" : day === newest ? ", the newest" : ""}`,
-    );
+    const road = $derived(route.only ? "" : route.day ?? (local.serving ? "" : local.road_day));
+    const edits = $derived([
+        ...route.add.flatMap((id) => ["--add", id]),
+        ...route.remove.flatMap((id) => ["--remove", id]),
+    ]);
+    const args = $derived([...regionArgs(area, road).slice(1), ...edits]);
+    const query = $derived(new CliQuery<RegionSources>(["sources", ...args]));
+    $effect(() => void query.refresh());
+    const choices = $derived(query.output?.choices);
+    const advanced = (choice: Choice) => ["route-sources", "route-facts"].includes(choice.name);
+    const sources = $derived(dataHash(area) + (road ? `&day=${road}` : ""));
+    function set(name: string, value: boolean) {
+        const add = route.add.filter((id) => id !== name);
+        const remove = route.remove.filter((id) => id !== name);
+        (value ? add : remove).push(name);
+        go({ add, remove });
+    }
 </script>
 
-{#snippet standing(at: NonNullable<ReturnType<typeof judged>>)}
-    {#if at.stale}
-        <span class="stale note">Out of date · {at.text}</span>
-    {:else if at.refresh}
-        <span class="soft note">Road data refresh available</span>
-    {:else}
-        <span class="ready note">Up to date</span>
-    {/if}
-{/snippet}
-
-{#snippet reference(content: Content, needs: Needs)}
-    {@const { source, required, without } = content.reference!}
-    {@const about = referenceOf(source)}
-    {@const at = needs.reference}
-    {@const version = at?.for_region.version?.slice(0, 10)}
-    {#if about?.models && !needs.models.length}
-        <span class="note {required ? 'missing' : 'soft'}">No {about.models.noun} covers this area{required ? "" : `: uses ${without}`}.</span>
-    {:else if version && at?.for_region.need === "held"}
-        <span class="ready note">{about?.title} · {version} in the archive · covers this area.</span>
-    {:else if version}
-        <span class="stale note">{about?.title} · {version} in the archive · does not cover this area. <a href={data}>Prepare it on Data</a></span>
-    {:else}
-        <span class="note {required ? 'missing' : 'stale'}">
-            {about?.title} · not prepared{required ? "" : `, uses ${without}`}. <a href={data}>Prepare it on Data</a>
-        </span>
-    {/if}
-{/snippet}
-
-<p>
-    {serving
-        ? `This computer serves ${serving}. Review the plan to see what will change. Untick an item to remove it from the release.`
-        : "A new area: every content is on. Untick a content to leave it out of the release."}
-</p>
-
-{#if day !== null}
-    <div class="field">
-        <b>Road data</b>
-        {#if changing}
-            <!-- A day's extract comes after the day ends. -->
-            <input
-                type="date"
-                aria-label="Road data day"
-                value={day}
-                max={new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)}
-                onchange={(event) => changeDay(event.currentTarget.value)}
-            />
+{#snippet option(choice: Choice)}
+    {@const { name, selected, partial, missing, add_blocked, remove_blocked } = choice}
+    {@const checked = !!selected.length}
+    {@const reason = checked && !partial ? remove_blocked : add_blocked}
+    <div class="option">
+        {#if partial}
+            <b>Partial TrailView</b>
+            <span>Keeping {list(selected.map(titleOf))}.</span>
+            <button type="button" disabled={!!add_blocked} onclick={() => set(name, true)}>Complete TrailView</button>
+            <button type="button" disabled={!!remove_blocked} onclick={() => set(name, false)}>Remove TrailView</button>
         {:else}
-            <span>{dayLine}</span>
-            <button type="button" onclick={() => (changing = true)}>Change</button>
+            <label>
+                <input type="checkbox" {checked} disabled={!!reason} onchange={(e) => set(name, e.currentTarget.checked)} />
+                {titleOf(name)}
+            </label>
+            {#if name === "trailview"}<span class="soft">Features, rules, ground and colour</span>{/if}
+            {#if name === "device"}<span class="soft">Required for publication</span>{/if}
         {/if}
+        {#if reason}<span class="soft">{reason}</span>{/if}
+        {#if partial && remove_blocked}<span class="soft">{remove_blocked}</span>{/if}
+        {#if missing}<a href="{sources}&source={missing}">Check {missing} sources</a>{/if}
     </div>
-{/if}
+{/snippet}
 
-{#if query.error}<Failure error={query.error} />{/if}
-{#if terrain}
-    <div class="terrain">
-        <b>Terrain here</b>
-        {#if !terrain.models.length}
-            <span class="soft">Copernicus 30 m: no national terrain model covers this area.</span>
-        {:else if terrain.reference?.for_region.version && terrain.reference.for_region.need === "held"}
-            <span class="ready">
-                National LiDAR models · {terrain.reference.for_region.version.slice(0, 10)} in the archive · cover this area. Where they have no tile, the bake uses
-                Copernicus 30 m, and the review says where.
-            </span>
-        {:else}
-            <span class="stale">No national LiDAR models of this area yet, so the bake uses Copernicus 30 m. <a href={data}>Prepare them on Data</a></span>
-        {/if}
-        {#each terrain.credentials as source (source)}
-            <span class="missing">Needs the access key of {source}. <a href={data}>Data</a> says how to set it.</span>
+{#if query.error}
+    <Failure error={query.error} />
+    <a href={sources}>Check sources for this area</a>
+    <button type="button" onclick={() => go({ add: [], remove: [] })}>Reset choices</button>
+{:else if query.output?.prerequisite}
+    <p>Download the area index to check coverage and available products. This leaves both releases unchanged.</p>
+    <div><a class="primary" href="{sources}&source={query.output.prerequisite}">Review area index download</a></div>
+{:else if choices}
+    <p><b>Included</b> · {list(choices.included.map(titleOf))}</p>
+    {#if route.only}
+        <p>Rebuild {route.only} and affected readers with the existing inputs.</p>
+    {:else}
+        {#each choices.additions.filter((item) => !advanced(item)) as choice (choice.name)}
+            {@render option(choice)}
         {/each}
-        <span class="soft">{readers.length ? `Read by ${named(readers)}.` : "Read by the bike computer maps, the planner map, TrailView and Sun."}</span>
-        {#if terrainJudged}{@render standing(terrainJudged)}{/if}
+        {#if edits.length}
+            <button type="button" onclick={() => go({ add: [], remove: [] })}>Reset choices</button>
+        {/if}
+        <details>
+            <summary>Advanced options · {road ? `Roads from ${day(road)}` : "Use current source settings"}</summary>
+            {#each choices.additions.filter(advanced) as choice (choice.name)}{@render option(choice)}{/each}
+            <label>Road data day <input type="date" value={road} onchange={(e) => go({ day: e.currentTarget.value })} /></label>
+        </details>
+    {/if}
+    <p class:stale={choices.preview}>
+        {choices.preview ? "Local preview only. Include device maps to publish." : "Publishing needs a separate review on Releases."}
+    </p>
+    <div class="title">
+        <Action label="Review local bake" primary folded
+            args={["update", "local", ...args, ...(route.only ? ["--only", route.only] : []), "--dry-run"]} ondone={planned} />
+        <a href={sources}>Check all sources</a>
     </div>
+    <p class="soft">Review may download inputs. Baking starts only after you approve the plan.</p>
+{:else}
+    <p role="status">Checking available products and sources…</p>
 {/if}
-
-<div class="cards">
-    {#each cards as { content, needs, judgement, blocks, unshown, shows } (content.id)}
-        {@const checked = on.includes(content.id)}
-        {@const closed = !checked && (blocks || !!unshown)}
-        <label class="card-item" class:on={checked} class:off={closed}>
-            <span class="top">
-                <input type="checkbox" {checked} disabled={closed} onchange={(event) => toggle(content.id, event.currentTarget.checked)} />
-                <b>{content.title}</b>
-            </span>
-            <span class="about">{content.about}</span>
-            {#if unshown}<span class="soft note">{unshown}</span>{/if}
-            {#if shows.length}<span class="soft note">Shows {named(shows)}</span>{/if}
-            {#if judgement}
-                {#if checked}{@render standing(judgement)}{:else}<span class="stale note">Leaves the release</span>{/if}
-            {:else if judge && checked}
-                <span class="note">New to the release</span>
-            {/if}
-            {#if needs}
-                {#each needs.credentials as source (source)}
-                    <span class="missing note">Needs the access key of {source}. <a href={data}>Data</a> says how to set it.</span>
-                {/each}
-                {#if (!judgement || blocks) && content.reference}
-                    {@render reference(content, needs)}
-                {:else if !judgement && needs.need === "held"}
-                    <span class="ready note">Data on disk</span>
-                {:else if !judgement && needs.need === "download"}
-                    <span class="soft note">Downloads during the bake</span>
-                {/if}
-            {:else if !query.error}
-                <span class="soft note">Checking what it needs here…</span>
-            {/if}
-        </label>
-    {/each}
-</div>
-
-{#if !on.length}<p class="soft">Switch on what to bake.</p>{/if}
-{#if blocked.length}
-    <p class="missing">{capital(named(blocked.map(({ content }) => content.id)))} cannot bake here: switch {blocked.length === 1 ? "it" : "them"} off, or fix what {blocked.length === 1 ? "it needs" : "they need"}.</p>
-{/if}
-<Action
-    label="Review"
-    {args}
-    primary
-    folded
-    disabled={(!region && !query.error) || !on.length || !!blocked.length}
-    ondone={(started: Started) => planned(started.run)}
-/>
-<p class="soft">The plan downloads what it needs to count the work, then shows the cost. It changes nothing yet.</p>
 
 <style>
-    .terrain {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        padding: 12px 16px;
-        background: var(--parchment);
-        border-radius: 8px;
-    }
-    .cards {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-        gap: 12px;
-    }
-    .card-item {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        padding: 12px 14px;
-        border: 1px solid var(--line-strong);
-        border-radius: 8px;
-        cursor: pointer;
-        transition: background 150ms ease-out, border-color 150ms ease-out;
-    }
-    .card-item:hover:not(.off) {
-        border-color: var(--ink-faint);
-    }
-    .card-item.on {
-        background: color-mix(in srgb, var(--amber) 12%, var(--panel));
-        border-color: var(--amber);
-        box-shadow: inset 0 0 0 1px var(--amber);
-    }
-    .card-item.off {
-        cursor: not-allowed;
-        background: var(--parchment);
-        border-color: var(--line);
-    }
-    .card-item.off :is(b, .about) {
-        color: var(--ink-faint);
-    }
-    .top {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-    }
-    .about {
-        color: var(--ink-soft);
-    }
-    .field {
+    .option, label {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 6px 16px;
+        gap: 6px 12px;
+        min-height: 40px;
     }
-    .note {
-        font-size: 13px;
-        line-height: 19px;
+    .option {
+        border-top: 1px solid var(--line);
+        padding-top: 6px;
     }
+    label {
+        font-weight: 600;
+        min-width: 150px;
+    }
+    input[type="checkbox"] {
+        width: 18px;
+        height: 18px;
+        margin: 0;
+        accent-color: var(--ink);
+    }
+    summary { padding-block: 8px; }
 </style>

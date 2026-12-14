@@ -503,6 +503,76 @@
       ],
       "type": "object"
     },
+    "Choice": {
+      "properties": {
+        "add_blocked": {
+          "description": "Why the operator cannot add or complete this choice here.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "missing": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "partial": {
+          "type": "boolean"
+        },
+        "remove_blocked": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "selected": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "selected",
+        "partial",
+        "add_blocked",
+        "remove_blocked",
+        "missing"
+      ],
+      "type": "object"
+    },
+    "Choices": {
+      "properties": {
+        "additions": {
+          "items": {
+            "$ref": "#/$defs/Choice"
+          },
+          "type": "array"
+        },
+        "included": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "preview": {
+          "description": "A preview can bake even while publication is blocked.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "included",
+        "additions",
+        "preview"
+      ],
+      "type": "object"
+    },
     "CleanPlan": {
       "description": "What `clean` removes from the store, or removed.",
       "properties": {
@@ -592,6 +662,33 @@
         "release",
         "keys",
         "bytes"
+      ],
+      "type": "object"
+    },
+    "Coverage": {
+      "properties": {
+        "changed": {
+          "type": "boolean"
+        },
+        "expansion": {
+          "description": "The selection demonstrably contains the old area and extends it.",
+          "type": "boolean"
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "expansion",
+        "changed"
       ],
       "type": "object"
     },
@@ -1326,6 +1423,56 @@
       "required": [
         "machine",
         "run"
+      ],
+      "type": "object"
+    },
+    "Intent": {
+      "description": "A fresh review replays all edits and pins, never the previous approval.",
+      "properties": {
+        "only": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "planning": {
+          "type": "boolean"
+        },
+        "refresh": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "review_args": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "sources": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "review_args",
+        "only",
+        "refresh",
+        "sources",
+        "planning"
       ],
       "type": "object"
     },
@@ -2810,6 +2957,16 @@
           },
           "type": "array"
         },
+        "can_get": {
+          "description": "Missing sources with a known acquisition and all required credentials.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "choices": {
+          "$ref": "#/$defs/Choices"
+        },
         "countries": {
           "description": "The countries that select the national models; empty selects each that meets a box.",
           "items": {
@@ -2840,6 +2997,13 @@
           },
           "type": "array"
         },
+        "prerequisite": {
+          "description": "Get this source before the area can be resolved.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "products": {
           "description": "The products with each optional part on, and whether their step lists are complete.",
           "items": {
@@ -2866,6 +3030,9 @@
         }
       },
       "required": [
+        "choices",
+        "can_get",
+        "prerequisite",
         "region",
         "name",
         "boxes",
@@ -2885,6 +3052,12 @@
         "area": {
           "description": "The name of the region; its id when the registry has no such region.",
           "type": "string"
+        },
+        "contents": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "machine": {
           "type": "string"
@@ -2912,6 +3085,7 @@
         }
       },
       "required": [
+        "contents",
         "region",
         "area",
         "parts",
@@ -2924,6 +3098,13 @@
     "Review": {
       "description": "The review of an update.",
       "properties": {
+        "added": {
+          "description": "Parts added to the serving release, including a bundle's missing members.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "after": {
           "$ref": "#/$defs/AfterUpdate"
         },
@@ -2948,8 +3129,17 @@
             "null"
           ]
         },
+        "contents": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "cost": {
           "$ref": "#/$defs/ReviewCost"
+        },
+        "coverage": {
+          "$ref": "#/$defs/Coverage"
         },
         "downloads": {
           "$ref": "#/$defs/Downloads",
@@ -2996,12 +3186,13 @@
           },
           "type": "array"
         },
-        "optional": {
-          "description": "The parts that `--add` and `--remove` name, sorted; `settings.layers` holds those\nthat are on.",
+        "retained": {
+          "description": "Layers with outputs kept by reference, including partially rebuilt layers.",
           "items": {
             "type": "string"
           },
-          "type": "array"
+          "type": "array",
+          "uniqueItems": true
         },
         "reused": {
           "description": "The steps whose output the store has from an earlier build: the update uses it and does not\nbuild it. Each has `built`.",
@@ -3033,6 +3224,7 @@
         "sources",
         "keep",
         "kept",
+        "retained",
         "fetches",
         "bakes",
         "reused",
@@ -3041,7 +3233,9 @@
         "machine",
         "after",
         "args",
-        "optional",
+        "contents",
+        "coverage",
+        "added",
         "notes"
       ],
       "type": "object"
@@ -4043,6 +4237,12 @@
     },
     "TargetState": {
       "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/UpdateAction"
+          },
+          "type": "array"
+        },
         "area": {
           "anyOf": [
             {
@@ -4132,6 +4332,19 @@
           },
           "type": "array"
         },
+        "publish": {
+          "description": "The local release offered for publication after a separate review.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "publish_blocked": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "release": {
           "anyOf": [
             {
@@ -4142,6 +4355,10 @@
             }
           ],
           "description": "What `release.json` of the target says; `null` while it serves nothing."
+        },
+        "road_day": {
+          "description": "Suggested OSM day for this folder, never earlier than the served roads.",
+          "type": "string"
         },
         "rollback": {
           "anyOf": [
@@ -4188,6 +4405,10 @@
         }
       },
       "required": [
+        "road_day",
+        "actions",
+        "publish",
+        "publish_blocked",
         "target",
         "kind",
         "at",
@@ -4319,6 +4540,24 @@
       ],
       "type": "object"
     },
+    "UpdateAction": {
+      "properties": {
+        "args": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "args"
+      ],
+      "type": "object"
+    },
     "Upload": {
       "properties": {
         "bytes": {
@@ -4420,6 +4659,16 @@
         "id": {
           "default": "",
           "type": "string"
+        },
+        "intent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Intent"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "layers": {
           "default": [],
@@ -4528,7 +4777,8 @@
         "error",
         "log",
         "log_path",
-        "review"
+        "review",
+        "intent"
       ],
       "type": "object"
     },

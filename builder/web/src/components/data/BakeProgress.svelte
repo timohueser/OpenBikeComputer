@@ -1,11 +1,9 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { nameOf, type Areas } from "../../lib/data/areas";
-    import { cardOf, CONTENTS, TERRAIN, titleOf } from "../../lib/data/contents";
+    import { cardOf, titleOf } from "../../lib/data/contents";
     import { CliQuery } from "../../lib/data/query.svelte";
-    import { day } from "../../lib/data/releases";
-    import { refreshOf } from "../../lib/data/screens";
-    import { capital, clock, list, short, size, span, when, type RunState, type RunStep, type RunView, type Status } from "../../lib/data/shapes";
+    import { capital, clock, list, short, size, span, when, type Started, type RunStep, type RunView, type Status } from "../../lib/data/shapes";
     import Icon from "../../lib/ui/Icon.svelte";
     import Action from "./Action.svelte";
     import Failure from "./Failure.svelte";
@@ -19,19 +17,15 @@
         plan,
         status,
         areas,
-        again,
-        args,
-        runState = $bindable(null),
+        planned: onplanned,
+        changed,
     }: {
         run: string;
         plan: string | null;
         status: Status | null;
         areas: Areas | null;
-        again: () => void;
-        /** Gets the arguments of the run once it is read. */
-        args: (args: string[]) => void;
-        /** The state of the run, once it is read. */
-        runState?: RunState | null;
+        planned: (result: Started) => void;
+        changed?: () => void;
     } = $props();
 
     // svelte-ignore state_referenced_locally
@@ -51,15 +45,12 @@
     });
     const view = $derived(bake.output);
     const live = $derived(view?.state === "running" || view?.state === "starting");
+    let finishedHere = false;
     $effect(() => {
-        runState = view?.state ?? null;
-        if (view && !live) stop();
-    });
-    let told = false;
-    $effect(() => {
-        if (view && !told) {
-            told = true;
-            args(view.args);
+        if (view && !live && !finishedHere) {
+            finishedHere = true;
+            stop();
+            changed?.();
         }
     });
 
@@ -87,13 +78,11 @@
     const contents = $derived.by(() => {
         const rows = new Map<string, { done: number; total: number; started: boolean }>();
         for (const layer of view?.layers ?? []) {
-            const id = cardOf(layer.layer);
-            if (!id) continue;
+            const id = cardOf(layer.layer) ?? "other";
             const row = rows.get(id) ?? { done: 0, total: 0, started: false };
             rows.set(id, { done: row.done + layer.done, total: row.total + layer.total, started: row.started || layer.started !== null });
         }
-        const order = [...CONTENTS, TERRAIN].map((content) => content.id);
-        return [...rows].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b)).map(([id, row]) => ({ id, title: titleOf(id), ...row }));
+        return [...rows].map(([id, row]) => ({ id, title: id === "other" ? "Supporting work" : titleOf(id), ...row }));
     });
     const machine = $derived(status?.machine ?? null);
     const used = $derived(machine?.memory_bytes != null && machine.memory_available_bytes != null ? machine.memory_bytes - machine.memory_available_bytes : null);
@@ -114,8 +103,6 @@
         return `started ${at(view.started)} · ${span(elapsed)}${live ? " so far" : ""}${left}`;
     });
     const release = $derived(view?.switched.at(-1) ?? null);
-    /** The road data day of a refresh, which riders get once it is published. */
-    const refreshed = $derived(view ? refreshOf(view.args) : null);
 </script>
 
 {#if bake.error}<Failure error={bake.error} />{/if}
@@ -124,14 +111,14 @@
     <section class="card done">
         <span class="ready"><Icon name="check" size={22} /></span>
         <div class="what">
-            <h2>{refreshed ? `${Name} has the road data of ${day(refreshed, false, "long")}` : `${Name} is baked`}</h2>
+            <h2>{Name} is baked</h2>
             <span class="soft">
                 done at {at(new Date(Date.parse(view.started) + elapsed).toISOString())} · took {span(elapsed)}{estimate === null ? "" : ` · the plan said about ${span(estimate)}`}
             </span>
         </div>
         <span class="grow"></span>
         {#if release}<span>This computer serves it: release <code>{short(release)}</code>.</span>{/if}
-        <a href="#/releases">{refreshed ? "Publish it on Releases" : "Try it on Releases"} <Icon name="arrow" size={14} /></a>
+        <a href="#/releases">Check Releases <Icon name="arrow" size={14} /></a>
     </section>
 {:else if view}
     <section class="card" aria-labelledby="baking">
@@ -163,11 +150,15 @@
 
         {#if view.error}
             <Failure error={view.error}>
-                {#if view.error.kept.length}<p><b>Kept</b> · {list(view.error.kept)}. The next bake reuses them.</p>{/if}
-                <p><button type="button" class="primary" onclick={again}>Plan it again</button></p>
+                {#if view.error.kept.length}<details><summary>Finished steps</summary>{list(view.error.kept)}</details>{/if}
             </Failure>
         {/if}
 
+        {#if !live && view.intent && !release}
+            <p>Finished work stays on disk. A fresh review may download inputs.</p>
+            <Action label="Review again" args={view.intent.review_args} primary folded ondone={onplanned} />
+        {/if}
+        <p><a href="#/runs/{run}">View run and coverage</a></p>
         {#if contents.length}
             <ul class="contents">
                 {#each contents as row (row.id)}

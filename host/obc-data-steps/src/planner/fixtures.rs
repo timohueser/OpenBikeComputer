@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use obc_data::prepared::MANIFEST;
 use obc_data::regions::parse_region;
+use obc_data::settings::Settings;
 
 use super::*;
 use crate::device::tests::Temp;

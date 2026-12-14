@@ -4,6 +4,7 @@
 mod api;
 mod archive_cli;
 mod bake_cli;
+mod choices;
 mod deploy_cli;
 mod get_cli;
 mod holding;
@@ -61,8 +62,8 @@ struct Cli {
 enum Command {
     /// Build a local experiment in a new directory without changing a release.
     Bake(bake_cli::Args),
-    /// Bake what is stale for a target, publish the new release and switch the target to it. The
-    /// flags change the settings of the target, which its release keeps.
+    /// Bake a folder release with map, routing and search. Add device for production.
+    /// Review first with --dry-run. Publishing to riders is a separate command.
     Update(update_cli::UpdateArgs),
     /// Switch a target back to its rollback release. The release that served becomes the rollback,
     /// so a second rollback undoes the first.
@@ -88,6 +89,12 @@ enum Command {
     /// The sources that a bake of an area reads: what a bake still downloads or prepares of each,
     /// and whether it is on disk, missing or running.
     Sources {
+        /// Preview additions to the local release, as for update.
+        #[arg(long)]
+        add: Vec<String>,
+        /// Preview removals from the local release.
+        #[arg(long)]
+        remove: Vec<String>,
         /// A region of `data/regions/`, or Geofabrik paths joined by `,`.
         #[arg(long, value_name = "ID|PATH", conflicts_with = "bbox", required_unless_present = "bbox")]
         region: Option<String>,
@@ -214,10 +221,11 @@ fn run(
         Command::Unlock { target, source, yes } => {
             unlock_cli::command(&root()?, (target.as_deref(), source.as_deref()), yes, json)
         }
-        Command::Sources { region, bbox, source } => {
+        Command::Sources { region, bbox, source, add, remove } => {
             let (root, store, http) = (root()?, Store::open()?, Http::new());
             let area = (region.as_deref(), bbox.as_deref());
-            let region = holding::of_area((&root, &store, &http), (products, prepared), area, &source)?;
+            let region =
+                holding::of_area((&root, &store, &http), (products, prepared), area, &source, (&add, &remove))?;
             if json {
                 return print_json(&region);
             }

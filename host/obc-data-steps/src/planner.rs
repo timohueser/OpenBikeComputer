@@ -9,10 +9,9 @@ use std::path::Path;
 use obc_bake::coverage::Coverage;
 use obc_data::engine::{Client, Input, Layer, LayerFile, Reader, Run, Shape, Step};
 use obc_data::prepared::Manifest;
-use obc_data::product::{version, Inputs, Pointer, Product, Steps, Unplanned, Wanted};
+use obc_data::product::{version, Addition, Inputs, Pointer, Product, Steps, Unplanned, Wanted};
 use obc_data::regions::{geofabrik, Area, Regions};
 use obc_data::release::{Output, Release};
-use obc_data::settings::Settings;
 use obc_data::sources::attribution;
 use obc_data::store::Store;
 use obc_dem::step::GLO30;
@@ -229,26 +228,28 @@ impl Product for Planner {
         catalog::verify(root, previous, release, store)
     }
 
-    fn optional(&self) -> &'static [&'static str] {
-        &[
-            "map",
-            "routing",
-            "route-facts",
-            "route-sources",
-            "search",
-            "climate",
-            "snow",
-            "trailview-features",
-            "trailview-rules",
-            "trailview-ground",
-            "trailview-colour",
-            "trailview-canopy",
-        ]
-    }
-
-    /// The planner bakes while one of its parts is on.
-    fn on(&self, settings: &Settings) -> bool {
-        settings.layers.iter().any(|layer| self.optional().contains(&layer.as_str()))
+    fn additions(&self) -> &'static [Addition] {
+        const ADDITIONS: &[Addition] = &[
+            Addition {
+                parts: &["trailview-features", "trailview-rules", "trailview-ground", "trailview-colour"],
+                source: Some("colour"),
+                ..Addition::single("trailview")
+            },
+            Addition {
+                requires: Some((
+                    "trailview",
+                    "Forest needs all of TrailView. Complete TrailView or remove forest first.",
+                )),
+                source: Some("forest"),
+                model_prefix: Some("canopy-"),
+                ..Addition::single("trailview-canopy")
+            },
+            Addition { source: Some("snow"), ..Addition::single("snow") },
+            Addition { source: Some("climate"), ..Addition::single("climate") },
+            Addition::single("route-facts"),
+            Addition::single("route-sources"),
+        ];
+        ADDITIONS
     }
 
     fn required(&self) -> &'static [&'static str] {
@@ -272,13 +273,6 @@ impl Planner {
         store: &Store,
         osmium: Result<(), String>,
     ) -> Result<Steps, Unplanned> {
-        let missing = self.missing_parts(&inputs.settings);
-        if !missing.is_empty() {
-            return Err(invalid(format!(
-                "This target lacks {}. Use `--add` to switch on the missing parts.",
-                missing.join(", ")
-            )));
-        }
         Self::build(root, inputs, regions, store, osmium, Goal::Release)
     }
 

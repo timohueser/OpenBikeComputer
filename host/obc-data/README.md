@@ -44,7 +44,7 @@ settings of a target (region, parts) are in the release that it serves; they nee
 | `~/.config/openbikecomputer/clms-key.json` | CLMS service key for the CORINE fetch; save the JSON of the token whole, mode 0600 |
 
 Set a source credential in a terminal: `obc data source credential ID` reads its values on standard
-input. The Data screen of the page names each that the sources of an area need.
+input. The Sources screen of the page names each that the sources of an area need.
 Put other secrets, such as the R2 key, in `credentials.env`, never in `tools/obc.local`.
 
 ## Bake a test area
@@ -80,10 +80,11 @@ and `obc data sources --box W,S,E,N` for availability. TrailView needs prepared 
 | Command | Action |
 | --- | --- |
 | `obc data` | Show each target and what needs attention |
-| `obc data update local --region ID --add device --add map --add routing --add search` | Set up a fresh target with both catalogs, bake and switch |
+| `obc data update local --region ID --dry-run` | Review a fresh planner preview with map, routing and search |
+| `obc data update local --region ID --add device --dry-run` | Review a candidate with both catalogs for publication |
 | `obc data update local` | Bake what is stale, keep the rest, switch, in a run that closing the terminal does not stop |
 | `obc data update local --region dach --dry-run` | Review the update in a run: fetch what it reads, with progress, and bake nothing. The review says what bakes and why, the cost, and its id; `obc data runs RUN` gives it again |
-| `obc data update local --expect ID` | Start the update only when its review still has this id |
+| `obc data update local --region dach --expect ID` | Repeat the reviewed settings with the approved ID to start |
 | `obc data update local --add snow` | Switch on an optional [planner part](../../specs/obc-data-products.md#planner). `--remove snow` switches it off. |
 | `obc data update local --source geofabrik-extracts@2026-12-01` | Bake the road data of that day in every area: Geofabrik keeps the days of about the last month and the first of each month |
 | `obc data update local --only LAYER` | Bake a layer again after a code change with the same version |
@@ -113,16 +114,18 @@ time: the run holds `lock.json` of the target, and another run refuses to start.
 or stops frees the lock. A crash or an out-of-memory kill keeps it; on Linux the next run of the same
 store takes it over, and elsewhere `obc data unlock TARGET` frees it.
 
-On the Bake screen of the page, choose the area and the contents, then **Review**. The plan
-run shows each download, then the review. **Start the bake** runs that plan. When newer road data
-is out than `local` serves, **Refresh road data** plans the same contents again and keeps TrailView
-and the terrain as baked.
+**Bake** opens on local and published coverage and any unfinished local bake. Choose an area
+and additions, then **Review local bake**. Review can download inputs. **Start local bake**
+changes this computer. **Releases** has the separate publication review and rollback.
 
-On the Data screen, choose the area: the table lists each source that its bake reads, on disk,
-missing or running, with the road data day that Bake offers. **Get the N missing** lists what it
-fetches and prepares, in order, and **Start** runs it as one `obc data get`. Stop on a running row
-stops that whole run; Resume gets a stopped source again. A prepare of some article languages only
-is a command of a terminal, such as the wiki row of the table above.
+An existing release keeps its choices. `--add trailview` includes features, rules, ground and
+colour. Complete a partial selection explicitly before adding forest (`--add trailview-canopy`).
+A road update can leave terrain and TrailView behind. Their refreshes use served roads.
+Preparing national heights is separate and can change routing across the entire region.
+
+**Sources** shows missing inputs and credentials. Review a single source or **Get the N missing**
+before starting a get. Stopping a running row stops that whole run. Resume gets a stopped
+source again. Use the terminal to prepare a subset of article languages.
 
 The [page README](../../builder/web/src/components/data/README.md) covers the page.
 

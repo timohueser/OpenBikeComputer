@@ -153,7 +153,9 @@ fn refused(args: &[String]) -> Option<Error> {
     let name = |word: &str| !word.starts_with('-');
     let allowed = match words[..] {
         [] | ["setup"] | ["runs"] | ["areas"] => true,
-        ["sources", ref rest @ ..] => area(rest).is_some_and(|rest| versions(rest) == Some(&[][..])),
+        ["sources", ref rest @ ..] => area(rest).and_then(versions).is_some_and(|rest| {
+            rest.chunks(2).all(|pair| matches!(pair, ["--add" | "--remove", part] if !part.starts_with('-')))
+        }),
         ["get", ref rest @ ..] => {
             let first = rest.iter().position(|word| word.starts_with('-')).unwrap_or(rest.len());
             let rest = area(&rest[first..]).and_then(versions);
@@ -442,7 +444,7 @@ mod tests {
             &["runs"],
             &["areas"],
             &["sources", "--region", "europe/germany,europe/austria"],
-            &["sources", "--region", "germany", "--source", "geofabrik-extracts@2026-12-01"],
+            &["sources", "--region", "germany", "--source", "geofabrik-extracts@2026-12-01", "--add", "trailview"],
             &["sources", "--box", "-5,40,-4,41"],
             &["serve", "local", "--detach"],
             &["get", "terrain", "--region", "germany", "--dry-run"],

@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { contentsOf, CONTENTS, named } from "../../lib/data/contents";
+    import { contentsOf, named } from "../../lib/data/contents";
     import { capital, count, size, when, type RunSummary } from "../../lib/data/shapes";
     import { about, getsOf, modelsOf, referenceOf, rowsOf, startable, stoppedIn, versionText, type GetReview, type RegionSource, type RegionSources, type SourceState } from "../../lib/data/sources";
     import Action from "./Action.svelte";
@@ -33,7 +33,7 @@
     const work = (row: RegionSource) => review?.work.find((at) => at.source === row.source) ?? null;
     function forText(row: RegionSource): string {
         const ids = contentsOf(region, row);
-        return ids.length === CONTENTS.length ? "All contents" : ids.length ? capital(named(ids, false)) : "—";
+        return ids.length ? capital(named(ids, false)) : "—";
     }
     function sizeText(row: RegionSource): string {
         const need = row.for_region;
