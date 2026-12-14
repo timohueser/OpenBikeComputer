@@ -131,5 +131,4 @@ mod tests {
         assert_eq!(at(2, 2), 0xF800, "frame (6,4) → window-local (2,2) filled");
         assert_eq!(at(3, 3), 0xF800, "frame (7,5) → window-local (3,3), last in-window pixel");
     }
-
 }

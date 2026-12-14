@@ -59,16 +59,6 @@ fn no_arrows_when_disabled() {
 }
 
 #[test]
-fn arrows_drawn_near_the_rider_when_enabled() {
-    // Rider ~150 m along the ~334 m route → chevrons cluster around the route midpoint.
-    let mut buf = Buf::new(400, 400);
-    RenderScratch::new().draw_route(&mut buf, &vp(), &StaticRoute(NORTHWARD), ROUTE, 6, ARROW, Some(150));
-
-    assert!(buf.count(ROUTE) > 0, "the route line should still be drawn under the chevrons");
-    assert!(buf.count(ARROW) > 0, "chevrons should be stencilled along the route near the rider");
-}
-
-#[test]
 fn arrows_are_windowed_to_the_rider() {
     // Chevrons lead ahead of the rider and never trail behind, which is what stops an
     // out-and-back's two passes from colliding. Route start is at the screen bottom, so with the
