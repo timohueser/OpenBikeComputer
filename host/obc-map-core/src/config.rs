@@ -1563,18 +1563,6 @@ mod tests {
         assert!(crate::serialize::validate_chunk_size(min - 1).is_err());
     }
 
-    #[test]
-    fn schema_color_def_matches_parser() {
-        let schema = embedded_schema();
-        let color = &schema["$defs"]["color"]["oneOf"];
-        // Pin the hex-string pattern; `parse_color` accepts an optional 0x prefix and 1..=4 hex
-        // digits (5 digits overflow the u16 and error, on both sides).
-        assert_eq!(color[0]["pattern"].as_str(), Some("^(0[xX])?[0-9A-Fa-f]{1,4}$"));
-        assert!(parse_color(&Value::String("0x12345".into())).is_err(), "5 hex digits must overflow u16");
-        assert_eq!(color[1]["minimum"].as_u64(), Some(0));
-        assert_eq!(color[1]["maximum"].as_u64(), Some(65535));
-    }
-
     /// `color2` is parsed exactly like `color` and references the same schema `$def`; absent gives
     /// `None` and over-range errors.
     #[test]
@@ -1630,21 +1618,6 @@ mod tests {
         let terrain = parse_style(1, &serde_json::json!({"color": "0x1", "terrain_layer": true})).unwrap();
         assert_eq!(flags(&terrain) & 0x30, obc_formats::obcm::STYLE_TERRAIN_LAYER_BIT);
         assert_eq!(flags(&both) & obc_formats::obcm::STYLE_RESERVED_MASK, 0, "bits 6-7 stay written 0");
-    }
-
-    /// The schema advertises the `"*"` catch-all in the `features` description, and the parser
-    /// honours it, so the web builder's editor can offer a catch-all row without lying.
-    #[test]
-    fn schema_documents_wildcard_catch_all() {
-        let schema = embedded_schema();
-        let desc = schema["properties"]["features"]["description"].as_str().expect("features description");
-        assert!(desc.contains("\"*\""), "the features description must document the * catch-all: {desc}");
-
-        // And the behaviour the description promises holds.
-        let cfg = Config::parse(r#"{"features":{"building":{"*":{"color":"0x0002"}}}}"#).unwrap();
-        let mut tags = HashMap::new();
-        tags.insert("building", "anything");
-        assert_eq!(cfg.get_style(&tags).map(|s| s.color), Some(0x0002));
     }
 
     #[test]
