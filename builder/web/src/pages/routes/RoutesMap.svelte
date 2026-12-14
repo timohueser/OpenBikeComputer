@@ -442,12 +442,15 @@
 
 <div class="routes-map" class:picking data-loaded={loaded} bind:this={container}></div>
 {#if map && overlay?.start && !pick}
-    <StartMarker {map} start={overlay.start} onopen={() => { popup = tip = undefined; }} />
+    <!-- MapLibre reparents the dot. Keep a stable root for Svelte to remove with the edit action. -->
+    <div><StartMarker {map} start={overlay.start} onopen={() => { popup = tip = undefined; }} /></div>
 {/if}
 {#if pick}
     <p class="pick obc-float" role="status">
-        {pick.text}<span>Arrows to pan, Enter to set</span>
+        {pick.text}
         <button type="button" class="obc-key obc-quiet obc-small" onclick={pick.cancel}>Cancel</button>
+        <!-- Losing canvas focus hides the hint. Cancel must stay under the pointer until release. -->
+        <span>Arrows to pan, Enter to set</span>
     </p>
 {/if}
 {#if popup}
@@ -554,7 +557,9 @@
         pointer-events: none;
     }
     .pick span { display: none; color: var(--ink-soft); }
-    .picking:has(:global(canvas:focus-visible)) ~ .pick span { display: block; }
+    @media (pointer: fine) {
+        .picking:has(:global(canvas:focus-visible)) ~ .pick span { display: block; }
+    }
     /* What floats over the map has the ink outline. */
     .pick, .tip {
         position: absolute;

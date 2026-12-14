@@ -361,7 +361,7 @@ test('the map asks for the hikes that pass a place, pins a car park as the only 
   expect(lon).toBeCloseTo(7.9, 2);
   expect(lat).toBeCloseTo(47.985, 2);
 
-  // The start exposes its edit action only on demand. Escape dismisses either step.
+  // The start exposes its edit action only on demand. Dismissing either step keeps the search.
   await expect.poll(() => { const [west, south, east, north] = viewOf(page); return Math.abs((south + north) / 2 - lat) < 0.002 && west < lon && lon < east; }).toBe(true);
   const original = page.url();
   const dot = page.getByRole('button', { name: 'Starting point', exact: true });
@@ -375,7 +375,9 @@ test('the map asks for the hikes that pass a place, pins a car park as the only 
   await dot.click();
   await move.click();
   await expect(page.getByText('Choose a new start')).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(move).toHaveCount(0);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dot).toBeVisible();
   await expect(page).toHaveURL(original);
   const start = await pointOf(page, lon, lat);
   await page.mouse.click(start.x, start.y);
