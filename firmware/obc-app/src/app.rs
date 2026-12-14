@@ -14,8 +14,7 @@ use crate::device_core::storage_info::StorageInfo;
 use crate::dfu::DfuState;
 use crate::dirty::Dirty;
 use crate::input::{Chord, Gesture};
-use crate::navigator::PlanFamily;
-use crate::navigator::{NavigatorIntent, NavigatorMachine, PlanPhase};
+use crate::navigator::{NavigatorIntent, NavigatorMachine, PlanFamily, PlanPhase};
 use crate::placement::define_placement_constructors;
 use crate::ride::RideEntry;
 use crate::route::RouteSummary;
@@ -236,10 +235,6 @@ impl AppState {
     pub fn exit_pan(&mut self) {
         self.pan = None;
         self.mode = CameraMode::Follow;
-        self.recenter_on_user();
-    }
-
-    pub fn recenter_on_user(&mut self) {
         if let Some(fix) = self.user_fix {
             self.cam_lon = fix.lon;
             self.cam_lat = fix.lat;
@@ -372,7 +367,6 @@ const NO_FIX_INTERVALS: u32 = 3;
 const BATTERY_POLL_MS: u32 = 30_000;
 
 /// Tick-local timing and sampling state that no product domain or screen owns.
-#[derive(Debug, Default)]
 struct TickState {
     last_battery_poll_ms: Option<u32>,
     temp_c: Option<f32>,
@@ -391,13 +385,6 @@ impl TickState {
             self.last_battery_poll_ms = Some(now_ms);
         }
         due
-    }
-
-    /// Millis until the live fix goes stale, or `None` when there is no live fix.
-    fn live_fix_left_ms(&self, now_ms: u32, settings: &Settings) -> Option<u32> {
-        let window = (settings.fix_interval_s as u32 * 1_000 * NO_FIX_INTERVALS).max(NO_FIX_FLOOR_MS);
-        let age = now_ms.wrapping_sub(self.last_fix_ms?);
-        (age <= window).then(|| window + 1 - age)
     }
 
     #[cfg(test)]
@@ -612,7 +599,7 @@ impl App {
         if self.navigator.apply_pending_seam(route) {
             if let Some(route) = route {
                 self.update_active_climb(route);
-                self.update_next_waypoint(route);
+                self.navigator.update_next_waypoint(route);
             }
             self.ui.map_dirty = true;
         }
@@ -689,7 +676,7 @@ impl App {
                     self.navigator.match_fix(fix, route);
                 }
                 self.update_active_climb(route);
-                self.update_next_waypoint(route);
+                self.navigator.update_next_waypoint(route);
             }
 
             // No write happens here: the staged sample leaves as a `RecorderEffect::Append`, so
@@ -750,12 +737,6 @@ impl App {
         }
     }
 
-    /// Recompute Navigator's next waypoint from the freshly-matched progress.
-    fn update_next_waypoint(&mut self, route: &RouteReader) {
-        // No repaint request: the next waypoint is in the Map and Statistics render keys.
-        self.navigator.update_next_waypoint(route);
-    }
-
     /// The Auto-mode screen follow, driven off the climb entry/exit edge in
     /// [`update_active_climb`](App::update_active_climb).
     ///
@@ -765,11 +746,10 @@ impl App {
     /// whatever the mode, so a later return cannot show a stale "No climb" panel. It replaces
     /// rather than pushes, because Climb is a sibling of the riding views, not an overlay.
     fn apply_climb_auto_switch(&mut self, prev: Option<usize>, next: Option<usize>) {
-        let top_is = |app: &Self, want: fn(&Screen) -> bool| app.ui.stack.last().is_some_and(want);
         match (prev, next) {
             (None, Some(_))
                 if self.settings.climb_mode == crate::settings::ClimbMode::Auto
-                    && top_is(self, |s| matches!(s, Screen::Map(_) | Screen::Statistics(_))) =>
+                    && matches!(self.ui.stack.last(), Some(Screen::Map(_) | Screen::Statistics(_))) =>
             {
                 if let Some(top) = self.ui.stack.last_mut() {
                     *top = Screen::Climb(crate::screen::ClimbScreen::new());
@@ -895,8 +875,11 @@ impl App {
         self.live_fix_left_ms(now_ms).is_some()
     }
 
+    /// Millis until the live fix goes stale, or `None` when there is no live fix.
     pub(crate) fn live_fix_left_ms(&self, now_ms: u32) -> Option<u32> {
-        self.tick_state.live_fix_left_ms(now_ms, &self.settings)
+        let window = (self.settings.fix_interval_s as u32 * 1_000 * NO_FIX_INTERVALS).max(NO_FIX_FLOOR_MS);
+        let age = now_ms.wrapping_sub(self.tick_state.last_fix_ms?);
+        (age <= window).then(|| window + 1 - age)
     }
 
     /// Feed the running firmware version string. The host calls this once at boot with its
@@ -951,10 +934,6 @@ impl App {
         self.state.sound_available = available;
     }
 
-    pub fn sound_available(&self) -> bool {
-        self.state.sound_available
-    }
-
     /// Replace the resident route catalog from the host's store, carrying each route's durable
     /// object id (`ids` parallel to `summaries`). Long-lived subjects retain that id.
     /// Clones up to [`MAX_ROUTES`](crate::MAX_ROUTES) entries; any beyond that are ignored.
@@ -973,7 +952,6 @@ impl App {
         self.refresh_route_subjects(&old_ids);
         self.ui.map_dirty = true;
     }
-    /// Mark unaccepted immutable candidates in the current complete catalog projection.
     pub fn route_unaccepted(&self, index: usize) -> bool {
         self.navigator.route_unaccepted(index)
     }
@@ -982,16 +960,7 @@ impl App {
     pub fn set_internal_routes(&mut self, mask: u64) {
         if self.navigator.internal_routes() != mask {
             self.navigator.set_internal_routes(mask);
-            for screen in self.ui.stack.iter_mut() {
-                if let Screen::RouteMenu(menu) = screen {
-                    menu.refresh_rows(
-                        self.catalogs.route_ids(),
-                        self.catalogs.trips(),
-                        self.catalogs.route_len(),
-                        mask,
-                    );
-                }
-            }
+            self.refresh_route_menus();
             self.ui.map_dirty = true;
         }
     }
@@ -999,6 +968,7 @@ impl App {
     pub fn set_temporary_routes(&mut self, mask: u64) {
         self.navigator.set_temporary_routes(mask);
     }
+    /// Mark unaccepted immutable candidates in the current complete catalog projection.
     pub fn set_unaccepted_routes(&mut self, mask: u64) {
         if self.navigator.unaccepted_routes() != mask {
             self.navigator.set_unaccepted_routes(mask);
@@ -1007,22 +977,29 @@ impl App {
     }
     /// Drop vanished navigation subjects and refresh positional catalog flags and menu rows.
     fn refresh_route_subjects(&mut self, old_ids: &[crate::CatalogObjectId]) {
-        let App { catalogs, ui, navigator, .. } = self;
+        let App { catalogs, navigator, .. } = self;
         let remap = |i: usize| -> Option<usize> { catalogs.remap_route(old_ids, i) };
 
         navigator.retain_routes(catalogs.route_ids());
         navigator.remap_route_flags(&remap);
+        self.refresh_route_menus();
+        self.invalidate_detour_geometry();
+    }
 
-        // The Route menu also takes the re-resolved trips and the new route count, so it can
-        // follow its highlight into the regrouped list.
-        let new_len = catalogs.route_len();
-        let trips = catalogs.trips();
+    /// The Route menu takes the re-resolved trips and the route count, so it can follow its
+    /// highlight into the regrouped list.
+    fn refresh_route_menus(&mut self) {
+        let App { catalogs, ui, navigator, .. } = self;
         for s in ui.stack.iter_mut() {
             if let Screen::RouteMenu(menu) = s {
-                menu.refresh_rows(catalogs.route_ids(), trips, new_len, navigator.internal_routes());
+                menu.refresh_rows(
+                    catalogs.route_ids(),
+                    catalogs.trips(),
+                    catalogs.route_len(),
+                    navigator.internal_routes(),
+                );
             }
         }
-        self.invalidate_detour_geometry();
     }
 
     pub fn routes(&self) -> &[RouteSummary] {
@@ -1034,8 +1011,6 @@ impl App {
         self.catalogs.route_ids()
     }
 
-    /// The active route's catalog index, or `None` when no route is loaded. A host syncs its
-    /// route store's active bytes from this each pass; it never writes the field.
     /// The name a ride opened now is saved under: the active route's, except that a ride on a
     /// Ride-to-start splice takes the name of the route it leads to.
     pub fn ride_name(&self) -> Option<&str> {
@@ -1049,6 +1024,8 @@ impl App {
         origin.and_then(name).or_else(|| name(active))
     }
 
+    /// The active route's catalog index, or `None` when no route is loaded. A host syncs its
+    /// route store's active bytes from this each pass; it never writes the field.
     pub fn active_route_index(&self) -> Option<usize> {
         self.catalogs.route_index_of(self.navigator.route_state().active_route?)
     }
@@ -1539,7 +1516,6 @@ impl App {
     /// [`prepare_find`](App::prepare_find); cancelling the plan under it would leave the review
     /// machine holding a checkpoint for a plan that no longer exists.
     fn release_unreachable_plans(&mut self) {
-        use crate::navigator::PlanFamily;
         if self.navigator.plan_awaits_rider(PlanFamily::Detour)
             && !self.ui.stack.iter().any(|s| {
                 matches!(s, Screen::Detour(_) | Screen::DetourPreview(_))
@@ -1996,7 +1972,7 @@ impl App {
             self.ui.find.review = self.assistant_review_status();
             self.ui.find.resume_route = self
                 .assistant_checkpoint()
-                .and_then(|saved| self.route_ids().iter().position(|&id| id == saved.route.object))
+                .and_then(|saved| self.catalogs.route_index_of(saved.route.object))
                 .and_then(|index| u8::try_from(index).ok());
         }
         let arrival = self.visit_arrival_pending();
@@ -2592,10 +2568,6 @@ impl App {
         ))
     }
 
-    pub fn clock_is_set(&self) -> bool {
-        self.wall_clock.is_established()
-    }
-
     /// Whether GPS or BLE established the wall clock during this boot.
     pub fn clock_trusted(&self) -> bool {
         self.clock_trust != ClockTrust::Untrusted
@@ -2707,17 +2679,9 @@ impl App {
     /// [`advance_animations`](App::advance_animations) runs on the map plane.
     pub fn handle_input(&mut self, clock: InputClock, input: &mut dyn InputSource) {
         self.ui.now_ms = clock.0;
-        // The borrow split is the point: `recognize` borrows `self.ui.input`, so gestures are
-        // buffered and applied after it returns. Recognition reads only the raw events and clock.
-        let mut pending: heapless::Vec<Gesture, GESTURE_BUF> = heapless::Vec::new();
-        let chord = self.ui.input.recognize(clock, input, |g| {
-            let _ = pending.push(g);
-        });
-        // The chord resolves first, so this frame's gestures land on whatever the drawer left
-        // on top.
-        if let Some(chord) = chord {
-            self.apply_chord(chord);
-        }
+        // The chord resolves inside `recognize`, so this frame's gestures land on whatever the
+        // drawer left on top.
+        let pending = self.recognize(clock, input);
         self.apply_gesture_batch(&pending);
         // A single-loop host has no second recognizer to cancel, so it consumes the latch the batch
         // may have set rather than leaving it for a plane that does not exist.
@@ -2736,6 +2700,8 @@ impl App {
     /// applied against the previous pass's clock, and a drawer is not handed one: its open starts
     /// on the first frame that ticks it.
     pub fn recognize(&mut self, clock: InputClock, input: &mut dyn InputSource) -> heapless::Vec<Gesture, GESTURE_BUF> {
+        // The borrow split is the point: the recogniser borrows `self.ui.input`, so gestures are
+        // buffered and applied after it returns.
         let mut pending: heapless::Vec<Gesture, GESTURE_BUF> = heapless::Vec::new();
         let chord = self.ui.input.recognize(clock, input, |g| {
             let _ = pending.push(g);
@@ -2889,9 +2855,7 @@ impl App {
             return true;
         }
         if g == Gesture::BackHold {
-            let changed = self.escape_to_menu();
-
-            return changed;
+            return self.escape_to_menu();
         }
         // Snapshot the settings so a screen edit is detected by one `==`.
         let settings_before = self.settings;
@@ -2961,9 +2925,7 @@ impl App {
         // Returning to the bare Home root re-opens the screensaver, so re-roll its contour seed.
         // Gated on the edge, so it fires once per return and a timed re-render leaves it put.
         if self.ui.stack.len() == 1 && depth_before > 1 {
-            if let Some(Screen::Home(home)) = self.ui.stack.first_mut() {
-                home.reseed(self.ui.now_ms);
-            }
+            self.reseed_home(self.ui.now_ms);
         }
         // The top screen changed under the rider's finger, so cancel any hold charging now: a
         // long-press aimed at the old top must not complete onto the new one.
@@ -3012,7 +2974,7 @@ impl App {
             self.ui.next_wake_ms = Some(self.ui.next_wake_ms.map_or(remaining, |wake| wake.min(remaining)));
         }
         let place_local = self.place_local_time();
-        if self.ui.stack.iter().any(|screen| {
+        let places_up = self.ui.stack.iter().any(|screen| {
             matches!(
                 screen,
                 Screen::PoiList(_)
@@ -3021,8 +2983,8 @@ impl App {
                     | Screen::VisitReview(_)
                     | Screen::Landmarks(_)
             )
-        }) && self.ui.poi_scratch.clock_changed(place_local, self.settings.utc_offset_min)
-        {
+        });
+        if places_up && self.ui.poi_scratch.clock_changed(place_local, self.settings.utc_offset_min) {
             self.ui.map_dirty = true;
         }
         if self.ui.corridor_scratch.armed().is_some()
@@ -3030,17 +2992,7 @@ impl App {
         {
             self.ui.map_dirty = true;
         }
-        if self.ui.stack.iter().any(|screen| {
-            matches!(
-                screen,
-                Screen::PoiList(_)
-                    | Screen::PoiDetail(_)
-                    | Screen::FindPlace(_)
-                    | Screen::VisitReview(_)
-                    | Screen::Landmarks(_)
-                    | Screen::WhatsNext(_)
-            )
-        }) {
+        if places_up || self.ui.stack.iter().any(|screen| matches!(screen, Screen::WhatsNext(_))) {
             let deadline = ms_to_next_minute;
             self.ui.next_wake_ms = Some(self.ui.next_wake_ms.map_or(deadline, |wake| wake.min(deadline)));
         }
@@ -3166,33 +3118,13 @@ impl App {
         F: Fn(u16) -> D::Color,
     {
         // Untimed: `NoopClock` leaves the per-stage `*_us` fields at 0.
-        self.render_scene_map_timed(scratch, target, Some(reader), route, None, w, h, color_fn, &NoopClock)
+        self.render_scene_map_photo_timed(scratch, target, Some(reader), route, None, w, h, color_fn, &NoopClock, None)
     }
 
-    /// Timed map-plane render. `reader` is the frame's whole map source: the streamed geometry and
-    /// the core-only POI and hours preparation both come from it. `None` on a chrome-only frame,
-    /// which skips every map source.
-    #[allow(clippy::too_many_arguments)]
-    pub fn render_scene_map_timed<D, F>(
-        &mut self,
-        scratch: Option<&mut RenderScratch>,
-        target: &mut D,
-        reader: Option<&Reader>,
-        route: Option<&RouteReader>,
-        peak_view: Option<&crate::peak_view::Panorama>,
-        w: f32,
-        h: f32,
-        color_fn: F,
-        clock: &dyn Clock,
-    ) -> RenderStats
-    where
-        D: DrawTarget,
-        F: Fn(u16) -> D::Color,
-    {
-        self.render_scene_map_photo_timed(scratch, target, reader, route, peak_view, w, h, color_fn, clock, None)
-    }
-
-    /// Render the base, prepare bounded photo work, then compose covering screens.
+    /// Timed map-plane render: render the base, prepare bounded photo work, then compose covering
+    /// screens. `reader` is the frame's whole map source: the streamed geometry and the core-only
+    /// POI and hours preparation both come from it. `None` on a chrome-only frame, which skips
+    /// every map source.
     #[allow(clippy::too_many_arguments)]
     pub fn render_scene_map_photo_timed<D, F>(
         &mut self,
@@ -3254,6 +3186,7 @@ impl App {
         // Pre-draw acquisition: the base screen resolves any streamed-reader state before the
         // draw loop, so every screen's `draw` is side-effect-free.
         let navigation = self.navigator.route_state();
+        let place_local = self.place_local_time();
         self.ui.prepare_base(
             reader,
             route,
@@ -3262,13 +3195,12 @@ impl App {
             navigation.progress_m,
             navigation.route_total_m,
             self.catalogs.detour_preview_for(navigation.active_route),
-            self.place_local_time(),
+            place_local,
         );
 
         // Computed before the field borrow below splits `self`.
         let now = self.wall_clock.now(self.ui.now_ms);
         let clock_set = self.wall_clock.is_established();
-        let place_local = self.place_local_time();
         let base = screen::base_index(&self.ui.stack);
 
         // The in-screen confirm fill's hold-progress. Prefer a host-supplied value (the two-plane
@@ -3308,7 +3240,7 @@ impl App {
         // (route/ride changed, preview not re-fed yet) hands the screens an empty slice.
         let navigation = navigator.route_state();
         let preview_index = if let Some(source) = assistant_preview {
-            source.and_then(|id| catalogs.route_ids().iter().position(|value| *value == id))
+            source.and_then(|id| catalogs.route_index_of(id))
         } else {
             navigation.active_route.and_then(|id| catalogs.route_index_of(id))
         };
@@ -3392,9 +3324,8 @@ impl App {
         //
         // The switch is a `Cell` inside one colour closure, not a second `Canvas` with a second
         // closure type: `Screen::draw` is generic over the colour function, so a second closure
-        // type monomorphises the whole screen catalogue and the map renderer again, about
-        // +147 KB of flash. `Canvas` resolves `color_fn` once per primitive, so the branch costs
-        // O(primitives), not O(pixels).
+        // type monomorphises the whole screen catalogue and the map renderer again. `Canvas`
+        // resolves `color_fn` once per primitive, so the branch costs O(primitives), not O(pixels).
         let covered = ui.base_frozen();
         let recessed = covered && ui.stack.get(base).is_none_or(|s| s.caps().recess);
         let recess = core::cell::Cell::new(recessed);
@@ -3570,9 +3501,7 @@ impl App {
     pub fn mode(&self) -> Mode {
         self.activity.mode
     }
-}
 
-impl App {
     /// Whether the "Installing update" card is on the stack: the frame an arming executor
     /// freezes onto the panel for the whole SD-to-flash stream and the warm reset that never
     /// paints. The card scheduler can bounce the install-began answer when the stack is full, so
@@ -3867,7 +3796,7 @@ mod tests {
             clock: DateTime { year: 2026, month: 6, day: 30, hour: 8, minute: 0 },
             ..Settings::default()
         });
-        assert!(app.clock_is_set(), "the seeded set-point is established (the Home date line shows)");
+        assert!(app.wall_clock.is_established(), "the seeded set-point is established (the Home date line shows)");
         assert!(!app.clock_trusted(), "but a stale persisted seed is never trusted");
     }
 
