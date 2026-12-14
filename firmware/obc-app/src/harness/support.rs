@@ -43,24 +43,6 @@ impl Buf {
             self.px[(y * self.w + x) as usize] = c;
         }
     }
-    /// Count pixels of color `c` in the right-edge band, split by screen half: returns
-    /// `(top_half, bottom_half)`. The bulge pokes in from `x = w`, so it always lands in
-    /// `x >= w - 20`.
-    pub fn edge_halves(&self, c: Rgb888) -> (usize, usize) {
-        let (mut top, mut bot) = (0, 0);
-        for y in 0..self.h {
-            for x in (self.w - 20).max(0)..self.w {
-                if self.px[(y * self.w + x) as usize] == c {
-                    if y < self.h / 2 {
-                        top += 1;
-                    } else {
-                        bot += 1;
-                    }
-                }
-            }
-        }
-        (top, bot)
-    }
 }
 
 impl OriginDimensions for Buf {

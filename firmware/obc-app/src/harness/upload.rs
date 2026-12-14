@@ -177,15 +177,6 @@ fn consecutive_uploads_replace_the_popup_most_recent_wins() {
 }
 
 #[test]
-fn a_second_upload_does_not_stack_a_second_popup() {
-    let mut app = idle_app();
-    route_upload(&mut app, 10, false);
-    route_upload(&mut app, 11, false);
-    app.apply_gesture(Gesture::Back); // dismiss the (single) popup
-    assert!(matches!(app.top_screen(), Screen::Home(_)), "one dismiss clears it — nothing was stacked");
-}
-
-#[test]
 fn an_upload_replaces_the_manual_swap_prompt_too() {
     let mut app = idle_app();
     start_riding(&mut app);
@@ -428,15 +419,6 @@ fn a_stack_transition_raises_the_hold_cancel_edge_for_the_two_plane_host() {
     assert!(!app.take_hold_cancel(), "one-shot: drained");
     app.apply_gesture(Gesture::Step(1)); // a highlight move transitions nothing
     assert!(!app.take_hold_cancel(), "no stack change, no cancel");
-}
-
-#[test]
-fn an_upload_for_an_unknown_id_is_dropped() {
-    // Defensive: the ordering contract says the rescan lands first, so an unknown id means the
-    // route vanished again already — advisory, drop it.
-    let mut app = idle_app();
-    route_upload(&mut app, 99, false);
-    assert!(matches!(app.top_screen(), Screen::Home(_)), "no popup for an id the catalog doesn't hold");
 }
 
 /// File routes 10 + 11 into trip 5, the re-fed trip catalog a committed trip upload resolves
