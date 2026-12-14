@@ -212,13 +212,6 @@ impl Viewport {
     pub fn meters_per_pixel(&self) -> f32 {
         mpp_for_zoom(self.zoom)
     }
-
-    /// Unit screen-space vector pointing to map north, for a compass needle. At north-up this is
-    /// `(0, -1)`, and heading-up rotates it.
-    #[inline]
-    pub fn north_screen_unit(&self) -> (f32, f32) {
-        (-self.sin_c, -self.cos_c)
-    }
 }
 
 #[inline]
