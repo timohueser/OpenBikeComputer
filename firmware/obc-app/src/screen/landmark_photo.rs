@@ -26,18 +26,12 @@ impl LandmarkPhotoScreen {
     }
 
     pub(crate) fn content(selection: crate::photo::ContentSelection, title: &str) -> Self {
-        let mut label = heapless::String::new();
-        for c in title.chars() {
-            if label.push(c).is_err() {
-                break;
-            }
-        }
         Self {
             selection,
             revision: 0,
             status: Status::Fresh,
             covered_rebuild: false,
-            title: label,
+            title: super::vocab::fmt::truncated(title),
             linked: false,
             source_valid: true,
         }
@@ -91,10 +85,8 @@ impl LandmarkPhotoScreen {
                     return Transition::Pop
                 }
                 Gesture::Press => {
-                    if let Some(poi) = super::landmarks::detail(cx.landmarks) {
-                        return Transition::Push(super::Screen::PoiDetail(
-                            super::PoiDetailScreen::new(poi).landmark(cx.landmarks.record.unwrap().category),
-                        ));
+                    if let Some(detail) = super::landmarks::detail(cx.landmarks) {
+                        return Transition::Push(super::Screen::PoiDetail(detail));
                     }
                     return Transition::None;
                 }

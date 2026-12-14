@@ -84,38 +84,21 @@ pub(crate) fn draw_code(cv: &mut impl Surface, x: i32, y: i32) {
     }
 }
 
-/// The code under the title bar, this bike computer beside the name it advertises under the code,
-/// and under them the line that says to scan it.
-fn code_page(cv: &mut impl Surface, rx: &Render) {
-    let w = rx.w;
-    draw_code(cv, (w - CODE_PX) / 2, LIST_TOP);
-    let (name, line) = pairing_words(rx);
-    let name_room = copy_w(w) - OBC_ICON.0 - NAME_DX;
-    let name = fit(name, name_room, Font::Body);
-    let icon_x = (w - OBC_ICON.0 - NAME_DX - text_width(&name, Font::Body) as i32) / 2;
-    let icon_y = LIST_TOP + CODE_PX + 2;
-    bike_computer(cv, icon_x, icon_y);
-    let name_at = cap_at(icon_x + OBC_ICON.0 + NAME_DX, icon_y + 9, Font::Body);
-    cv.text(&name, name_at, Font::Body, TextAlign::Left, palette::INK);
-    let line = rx.t(line);
-    let font = fit_font(line, copy_w(w), &[Font::Label, Font::Caption]);
-    let line_at = cap_at(w / 2, icon_y + OBC_ICON.1 + 12, font);
-    cv.text(line, line_at, font, TextAlign::Center, palette::SUBTEXT);
-}
-
 /// The gap between the bike computer and its name.
 const NAME_DX: i32 = 15;
 
 /// The name the OBC advertises (BLE spec §9.3), and the line that says to scan the code.
-pub(crate) fn pairing_words<'a>(rx: &Render<'a>) -> (&'a str, Msg) {
+pub(crate) fn pairing_words<'a>(rx: &Render<'a>) -> (&'a str, &'static str) {
     let rename = rx.settings.device_name.as_str();
     let name = if rename.is_empty() { rx.factory_name } else { rename };
-    let line = if rx.settings.ble_enabled { Msg::PairScan } else { Msg::PairEnableBluetooth };
+    let line = rx.t(if rx.settings.ble_enabled { Msg::PairScan } else { Msg::PairEnableBluetooth });
     (name, line)
 }
 
-/// The pairing code outside setup, opened from Connections. Back returns there, and a bond closes
-/// the page (see [`App::set_ble_status`](crate::App::set_ble_status)).
+/// The pairing code outside setup, opened from Connections: the code under the title bar, this bike
+/// computer beside the name it advertises under the code, and under them the line that says to
+/// scan it. Back returns there, and a bond closes the page (see
+/// [`App::set_ble_status`](crate::App::set_ble_status)).
 #[derive(Debug)]
 pub struct PairPhoneScreen;
 
@@ -129,7 +112,19 @@ impl PairPhoneScreen {
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
         title_frame(cv, rx.w, rx.h, rx.t(Msg::PasskeyTitle), "");
-        code_page(cv, rx);
+        let w = rx.w;
+        draw_code(cv, (w - CODE_PX) / 2, LIST_TOP);
+        let (name, line) = pairing_words(rx);
+        let name_room = copy_w(w) - OBC_ICON.0 - NAME_DX;
+        let name = fit(name, name_room, Font::Body);
+        let icon_x = (w - OBC_ICON.0 - NAME_DX - text_width(&name, Font::Body) as i32) / 2;
+        let icon_y = LIST_TOP + CODE_PX + 2;
+        bike_computer(cv, icon_x, icon_y);
+        let name_at = cap_at(icon_x + OBC_ICON.0 + NAME_DX, icon_y + 9, Font::Body);
+        cv.text(&name, name_at, Font::Body, TextAlign::Left, palette::INK);
+        let font = fit_font(line, copy_w(w), &[Font::Label, Font::Caption]);
+        let line_at = cap_at(w / 2, icon_y + OBC_ICON.1 + 12, font);
+        cv.text(line, line_at, font, TextAlign::Center, palette::SUBTEXT);
     }
 }
 

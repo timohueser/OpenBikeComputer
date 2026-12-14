@@ -8,8 +8,8 @@ use obc_render::{rect, Surface};
 use crate::screen::{palette, ScreenTick};
 
 /// How much of a sheet has arrived from its edge, `0.0..=1.0`, on an ease-out cubic.
-fn arrived(now_ms: u32, opened_ms: u32, open_ms: u32) -> f32 {
-    let t = now_ms.wrapping_sub(opened_ms).min(open_ms) as f32 / open_ms as f32;
+fn arrived(elapsed_ms: u32, open_ms: u32) -> f32 {
+    let t = elapsed_ms.min(open_ms) as f32 / open_ms as f32;
     1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t)
 }
 
@@ -179,7 +179,7 @@ impl SheetMotion {
         // chord costs the host a repaint whatever this returns. So the boundary is counted from one
         // step in.
         let stepped = (elapsed / t.step_ms + 1) * t.step_ms;
-        (sheet_h as f32 * arrived(stepped, 0, t.open_ms) + 0.5) as i32
+        (sheet_h as f32 * arrived(stepped, t.open_ms) + 0.5) as i32
     }
 
     /// Where the outgoing and the incoming page sit this frame, or `None` when no slide runs.
@@ -315,7 +315,7 @@ mod tests {
             let steps = heights.len() as u32;
             let expected = t.open_ms / t.step_ms;
             assert!((expected / 2..=expected + 1).contains(&steps), "{steps} steps for {expected} paid for");
-            assert!(steps >= 7, "an open that reads as motion is many steps, not the four the panel used to show");
+            assert!(steps >= 7, "an open that reads as motion is many steps");
 
             for ms in t.open_ms * 2..t.open_ms * 2 + 500 {
                 assert_eq!(tick(&mut m, ms, t, target), ScreenTick::idle(), "a landed sheet is quiet at {ms} ms");

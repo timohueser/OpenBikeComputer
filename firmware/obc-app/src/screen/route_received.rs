@@ -48,9 +48,9 @@ pub(crate) fn popup_tick(opened_ms: u32, now_ms: u32) -> ScreenTick {
 const POPUP_RETRY_MS: u32 = 50;
 
 /// The one-line route stats every card in the family shows under the name (`2 km, +76 m`).
-pub(crate) fn route_stats(route: &crate::route::RouteSummary) -> heapless::String<24> {
+pub(crate) fn route_stats(distance_km: u32, climb_m: u32) -> heapless::String<24> {
     let mut s = heapless::String::new();
-    let _ = write!(s, "{} km, +{} m", route.distance_km, route.climb_m);
+    let _ = write!(s, "{distance_km} km, +{climb_m} m");
     s
 }
 
@@ -150,7 +150,7 @@ impl RouteReceivedScreen {
                 let row = cap_cell(x, SHEET_TOP + NAME_CAP, room, Font::Body);
                 let name = rx.marquee.fit(&route.name, room, Font::Body, Some(row));
                 at_cap(cv, &name, x, SHEET_TOP + NAME_CAP, Font::Body, TextAlign::Left, INK);
-                let stats = route_stats(route);
+                let stats = route_stats(route.distance_km, route.climb_m);
                 at_cap(cv, &stats, x, SHEET_TOP + STATS_CAP, Font::Label, TextAlign::Left, SUBTEXT);
                 if let Some(elev) = band {
                     draw_sparkline(cv, SHEET_X + SPARK_DX, SHEET_TOP + SPARK_TOP, SPARK_W, SPARK_H, elev);
@@ -246,8 +246,7 @@ impl TripReceivedScreen {
                 let row = cap_cell(x, caps[0], room, Font::Body);
                 let name = rx.marquee.fit(&trip.name, room, Font::Body, Some(row));
                 at_cap(cv, &name, x, caps[0], Font::Body, TextAlign::Left, INK);
-                let mut stats: heapless::String<24> = heapless::String::new();
-                let _ = write!(stats, "{} km, +{} m", trip.distance_km, trip.climb_m);
+                let stats = route_stats(trip.distance_km, trip.climb_m);
                 let font = fit_font(&stats, room, &[Font::Label, Font::Caption]);
                 at_cap(cv, &stats, x, caps[1], font, TextAlign::Left, SUBTEXT);
                 let n = trip.stage_indices.len();

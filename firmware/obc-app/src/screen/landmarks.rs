@@ -4,7 +4,7 @@ use super::{
     palette::*,
     vocab::{
         chrome::{at_cap, first_line_and_rest, title_bar},
-        fmt::spaced_unit,
+        fmt::{distance_coarse_spaced, truncated},
         list, rows,
     },
     Ctx, RenderFrame, Screen, Transition,
@@ -12,9 +12,6 @@ use super::{
 use crate::{landmarks::Status, Gesture, Msg};
 use core::fmt::Write;
 use embedded_graphics::{draw_target::DrawTarget, prelude::Point, primitives::Rectangle};
-/// Top row of the opaque bottom panel, and the camera's bottom bound.
-const PANEL_TOP: i32 = 208;
-
 use obc_render::{
     rect,
     text::{text_width, Font, TextAlign},
@@ -73,10 +70,8 @@ impl LandmarksScreen {
                 if !state.reading {
                     state.reading = true;
                     state.page = 0;
-                } else if let Some(poi) = detail(state) {
-                    return Transition::Push(Screen::PoiDetail(
-                        super::PoiDetailScreen::new(poi).landmark(state.record.unwrap().category),
-                    ));
+                } else if let Some(detail) = detail(state) {
+                    return Transition::Push(Screen::PoiDetail(detail));
                 }
             }
             _ => {}
@@ -98,29 +93,27 @@ impl LandmarksScreen {
             min = (min.0.min(row.position.0), min.1.min(row.position.1));
             max = (max.0.max(row.position.0), max.1.max(row.position.1));
         }
-        let vp = super::find_place::fit(min, max, rx.w, rx.h, PANEL_TOP);
-        let chrome = [header_box(rx.w), super::find_place::panel(rx.w, rx.h, PANEL_TOP)];
+        let vp = super::find_place::fit(min, max, rx.w, rx.h, find_place::RESULTS_PANEL_TOP);
+        let chrome = [header_box(rx.w), super::find_place::panel(rx.w, rx.h, find_place::RESULTS_PANEL_TOP)];
         let _ = super::map::draw_map_scene(cv, rx, &vp, None, &chrome);
-        for (i, row) in rx.landmarks.rows.iter().enumerate() {
+        for (i, row) in state.rows.iter().enumerate() {
             let (x, y) = vp.to_screen(row.position.0, row.position.1);
-            cv.round(rect(x - 11, y - 12, 23, 24), 4, if i == rx.landmarks.selected { AMBER } else { PARCHMENT });
+            cv.round(rect(x - 11, y - 12, 23, 24), 4, if i == state.selected { AMBER } else { PARCHMENT });
             cv.text(
-                letter(i),
+                find_place::letter(i),
                 Point::new(x, y - 12),
                 Font::Label,
                 TextAlign::Center,
-                if i == rx.landmarks.selected { ON_ACCENT } else { INK },
+                if i == state.selected { ON_ACCENT } else { INK },
             );
         }
-        let (x, y) = vp.to_screen(rx.landmarks.origin.0, rx.landmarks.origin.1);
+        let (x, y) = vp.to_screen(state.origin.0, state.origin.1);
         cv.disc(Point::new(x, y), 5, INK);
         map_title(cv, rx.w, rx.t(Msg::AssistantLandmarks), "");
-        cv.fill(super::find_place::panel(rx.w, rx.h, PANEL_TOP), PARCHMENT);
-        let state = rx.landmarks;
-        let mut radius = heapless::String::<16>::new();
-        super::vocab::fmt::write_distance_coarse(&mut radius, "", 10_000, rx.settings.units);
+        cv.fill(super::find_place::panel(rx.w, rx.h, find_place::RESULTS_PANEL_TOP), PARCHMENT);
+        let radius: heapless::String<16> = distance_coarse_spaced("", 10_000, rx.settings.units);
         let mut range = heapless::String::<32>::new();
-        let _ = write!(range, "{} {}", rx.t(Msg::AssistantWithin), spaced_unit::<16>(&radius));
+        let _ = write!(range, "{} {radius}", rx.t(Msg::AssistantWithin));
         if state.selected >= state.rows.len() && state.status == Status::Ready {
             let more = state.more && state.selected == state.rows.len();
             let title = rx.t(if more { Msg::AssistantMoreLandmarks } else { Msg::AssistantRefresh });
@@ -143,23 +136,17 @@ impl LandmarksScreen {
         };
         let area = find_place::card(cv, rx.w);
         let caption = if state.status == Status::Partial { Msg::AssistantPartialData } else { kind(record.category) };
-        find_place::card_badge(cv, area, letter(state.selected), rx.t(caption));
+        find_place::card_badge(cv, area, find_place::letter(state.selected), rx.t(caption));
         let room = area.size.width as i32 - 2 * (find_place::CARD_X - area.top_left.x);
         card_name(cv, &state.name, room, rx);
-        let mut away = heapless::String::<16>::new();
-        super::vocab::fmt::write_distance_coarse(
-            &mut away,
-            "",
-            state.selected().unwrap().key.distance_m,
-            rx.settings.units,
-        );
+        let away: heapless::String<16> =
+            distance_coarse_spaced("", state.selected().unwrap().key.distance_m, rx.settings.units);
         let line = rect(area.top_left.x, LINE_CAP - 8, area.size.width as i32, 30);
         let read_right = area.top_left.x + area.size.width as i32 - 26;
         let read = rx.t(Msg::AssistantRead);
         at_cap(cv, read, read_right, LINE_CAP, Font::Label, TextAlign::Right, ON_ACCENT);
         // The way there drops its word before it runs into Read, then steps down in font.
         let room = read_right - text_width(read, Font::Label) as i32 - 8 - find_place::CARD_X;
-        let away: heapless::String<16> = spaced_unit(&away);
         let mut label = heapless::String::<40>::new();
         let _ = write!(label, "{away} {}", rx.t(Msg::AssistantStraight));
         if text_width(&label, Font::Label) as i32 > room {
@@ -213,25 +200,19 @@ impl LandmarkSourcesScreen {
         reading(cv, rx, true);
     }
 }
-pub(crate) fn detail(state: &crate::landmarks::Landmarks) -> Option<obc_reader::Poi> {
+pub(crate) fn detail(state: &crate::landmarks::Landmarks) -> Option<super::PoiDetailScreen> {
     let record = state.record?;
-    let metadata = record.osm?;
-    let mut name = heapless::String::new();
-    for c in state.name.chars() {
-        if name.push(c).is_err() {
-            break;
-        }
-    }
-    Some(obc_reader::Poi {
+    let poi = obc_reader::Poi {
         opening: obc_reader::hours::OpeningStatus::Unknown,
-        metadata,
+        metadata: record.osm?,
         lon: record.lon,
         lat: record.lat,
         subtype: 0,
-        name,
+        name: truncated(&state.name),
         hours_ref: record.hours_ref,
         distance_m: state.selected()?.key.distance_m,
-    })
+    };
+    Some(super::PoiDetailScreen::new(poi).landmark(record.category))
 }
 pub(super) fn reading<D, F>(cv: &mut Canvas<D, F>, rx: &RenderFrame<'_, '_>, sources: bool)
 where
@@ -441,9 +422,6 @@ pub(super) fn name_header(
     };
     cv.text_vcentered(&name, 12, (4, 34), font, TextAlign::Left, BAR_TEXT);
     cv.text(&count, Point::new(228, 9), Font::Label, TextAlign::Right, BAR_TEXT);
-}
-fn letter(i: usize) -> &'static str {
-    ["A", "B", "C", "D"][i.min(3)]
 }
 pub(super) fn kind(category: u8) -> Msg {
     match category {

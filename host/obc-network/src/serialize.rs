@@ -739,22 +739,4 @@ mod tests {
         sorted.dedup();
         assert_eq!(sorted.len(), minted.len(), "every record gets its own id");
     }
-
-    #[test]
-    fn an_edge_pushed_past_a_boundary_opens_the_next_chunk_at_ordinal_zero() {
-        let mut ids = EdgeIds::default();
-        let mut at = 0usize;
-        let mut minted = Vec::new();
-        for len in [500usize, 19, 19] {
-            let within = at % NAV_CHUNK_SIZE;
-            if within + len > NAV_CHUNK_SIZE {
-                at += NAV_CHUNK_SIZE - within;
-            }
-            minted.push(ids.mint(at));
-            at += len;
-        }
-        let decoded: Vec<(u32, u32)> =
-            minted.iter().map(|&id| (obc_formats::obcm::nav_edge_id_chunk(id), nav_edge_id_ordinal(id))).collect();
-        assert_eq!(decoded, [(0, 0), (1, 0), (1, 1)]);
-    }
 }

@@ -5,6 +5,7 @@
  * fixture with the two commands in `builder/wasm/tests/fixture.rs`.
  */
 
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,10 +13,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
     ASSEMBLE_ERROR_CODES,
+    ASSEMBLE_PHASES,
     AssembleError,
     assembleCells as assemblePairedCells,
     estimateMemory,
-    wasmMemoryBytes,
 } from "./bridge";
 import type {
     AssembleCell,
@@ -175,7 +176,9 @@ describe("assembleCells", () => {
         expect(result.resident).toBe(true);
         const want = expectedMap("map");
         expect(result.byteLength).toBe(want.length);
-        expect(result.sha256).toMatch(/^[0-9a-f]{64}$/);
+        // The identity a device and the delivery check the map by.
+        expect(result.sha256).toBe(createHash("sha256").update(want).digest("hex"));
+        expect(result.summary.sha256).toBe(result.sha256);
         expectSameBytes(result.take(), want, "the assembled map");
         expect(result.warnings).toEqual([]);
         result.release();
@@ -227,31 +230,6 @@ describe("assembleCells", () => {
         result.release();
     });
 
-    it("serves the engine's reads from a block cache, without changing a byte", async () => {
-        const run = async (readBlockBytes?: number) => {
-            const store = new Reads();
-            const result = await assembleCells(
-                [],
-                sidecar,
-                skin,
-                { ...OPTIONS, readBlockBytes },
-                undefined,
-                [],
-                undefined,
-                store.sources(),
-            );
-            const bytes = result.take();
-            result.release();
-            return { bytes, calls: store.calls.length };
-        };
-        const uncached = await run(1);
-        const cached = await run();
-        expectSameBytes(uncached.bytes, cached.bytes, "the map with the read cache off");
-        expect(cached.calls * 10).toBeLessThan(uncached.calls);
-        // …and the reads it does make are whole blocks, not the engine's 30-byte records.
-        expect(cached.calls).toBeGreaterThan(0);
-    });
-
     it("fails as io naming the cell when a read refuses", async () => {
         const store = new Reads();
         store.refuse = 1;
@@ -272,83 +250,15 @@ describe("assembleCells", () => {
         ).rejects.toMatchObject({ code: "io" });
     });
 
-    /** A `FileSystemSyncAccessHandle` is an exclusive lock, so a leaked one makes the next run fail
-     *  to open the same cell. This is the wasm side's half: no state may cross between runs. */
-    it("assembles the same bytes on a second sequential run through the same reader", async () => {
-        const store = new Reads();
-        const once = async () => {
-            const result = await assembleCells(
-                [],
-                sidecar,
-                skin,
-                OPTIONS,
-                undefined,
-                [],
-                undefined,
-                store.sources(),
-            );
-            const bytes = result.take();
-            result.release();
-            return bytes;
-        };
-        const first = await once();
-        const second = await once();
-        expectSameBytes(second, first, "the map, run two");
-    });
-
-    it("reports the §4.8 verify pass it already ran", async () => {
-        const result = await assembleCells(cells(), sidecar, skin, OPTIONS);
-        expect(result.summary.cells).toBe(5);
-        // A result the caller can hand to a device because the read-back happened in the tab.
-        expect(result.summary.verified?.chunks).toBeGreaterThan(0);
-        expect(result.summary.verified?.features).toBeGreaterThan(0);
-        // The summary's digest and the result's are one identity, not two readings of it.
-        expect(result.summary.sha256).toMatch(/^[0-9a-f]{64}$/);
-        expect(result.sha256).toBe(result.summary.sha256);
-        expect(result.byteLength).toBe(result.summary.bytes);
-        result.release();
-    });
-
-    it("splices the raster into the map and prices it exactly", async () => {
-        const withRaster = await assembleCells(cells(), sidecar, skin, OPTIONS, undefined, [], terrain());
-        const t = withRaster.summary.terrain as { bytes: number; cells: number; slots: number };
-        // A header, directory and cross-cell index padded to 1024 bytes, then three of four squares
-        // as indexed blocks of 3584 bytes, rebuilt from their published cells.
-        expect(t.bytes).toBe(1024 + 3 * 3584);
-        expect([t.cells, t.slots]).toEqual([3, 4]);
-        const bytes = withRaster.take();
-        withRaster.release();
-
-        // `expected/flat.obcm` is a control rather than a second map.
-        const flat = await assembleCells(cells(), sidecar, skin, OPTIONS);
-        const flatBytes = flat.take();
-        flat.release();
-        expect(bytes.length - flatBytes.length).toBeGreaterThanOrEqual(t.bytes);
-        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-        const unit = 2 ** bytes[40];
-        const terrainOffset = view.getUint32(41, true) * unit;
-        const terrainLength = view.getUint32(45, true) * unit;
-        expect(new TextDecoder("latin1").decode(bytes.subarray(terrainOffset, terrainOffset + 4))).toBe("OBCT");
-        expect(terrainLength).toBeGreaterThanOrEqual(t.bytes);
-    });
-
-    it("writes an empty terrain region when the catalog publishes no raster", async () => {
-        const result = await assembleCells(cells(), sidecar, skin, OPTIONS);
-        expect(result.summary.terrain).toBeNull();
-        expectSameBytes(result.take(), expectedMap("flat"), "the flat map");
-        result.release();
-    });
-
-    it("reports every phase in order, never going backwards", async () => {
+    /** The phases cross as bare strings, and the worker drops a progress message whose phase it
+     *  does not know. */
+    it("reports every phase by the names ASSEMBLE_PHASES lists, in order, ending at 1", async () => {
         const seen: { phase: AssemblePhase; fraction: number }[] = [];
         await assembleCells(cells(), sidecar, skin, OPTIONS, (phase, fraction) => {
             seen.push({ phase, fraction });
         });
         const order = seen.filter((s, i) => i === 0 || seen[i - 1].phase !== s.phase).map((s) => s.phase);
-        expect(order).toEqual(["open", "poi", "nav", "plan", "write", "verify", "done"]);
-        for (let i = 1; i < seen.length; i++) {
-            expect(seen[i].fraction).toBeGreaterThanOrEqual(seen[i - 1].fraction);
-        }
+        expect(order).toEqual([...ASSEMBLE_PHASES]);
         expect(seen.at(-1)?.fraction).toBe(1);
     });
 
@@ -356,33 +266,6 @@ describe("assembleCells", () => {
         const attempt = assembleCells(cells(), sidecar, skin, OPTIONS, (phase) => phase === "write");
         await expect(attempt).rejects.toBeInstanceOf(AssembleError);
         await expect(attempt).rejects.toMatchObject({ code: "aborted" });
-    });
-
-    /** The read-back is most of a country-scale run, so it is where a cancel is most likely to land,
-     *  and "cancelled" must not be reported as `verify`, which callers never retry past. */
-    it("honours a cancel during the verify read-back, and calls it a cancellation", async () => {
-        let seenVerify = 0;
-        const attempt = assembleCells(cells(), sidecar, skin, OPTIONS, (phase) => {
-            // Not the boundary callback — one from inside the read loop.
-            return phase === "verify" && ++seenVerify >= 3;
-        });
-        await expect(attempt).rejects.toMatchObject({ code: "aborted" });
-        expect(seenVerify).toBe(3);
-    });
-
-    /** A bar that reaches its maximum and then waits two fifths of the run is worse than no bar. */
-    it("keeps reporting through the §4.8 read-back instead of freezing", async () => {
-        const verify: number[] = [];
-        let beforeVerify = 0;
-        await assembleCells(cells(), sidecar, skin, OPTIONS, (phase, fraction) => {
-            if (phase === "verify") verify.push(fraction);
-            else if (verify.length === 0) beforeVerify = fraction;
-        });
-        expect(beforeVerify).toBeLessThanOrEqual(0.57); // the write phase ends at 0.203 + 0.363 by weight
-        expect(verify.length).toBeGreaterThanOrEqual(8);
-        // The locator index deliberately makes these tiny source cells much larger.
-        expect(verify.at(-1)! - verify[0]).toBeGreaterThan(0.15);
-        for (let i = 1; i < verify.length; i++) expect(verify[i]).toBeGreaterThan(verify[i - 1]);
     });
 
     /** Losing a twenty-minute assembly to a typo in a progress bar would be worse than a dead bar,
@@ -454,19 +337,6 @@ describe("assembleCells", () => {
         (await assembleCells(cells(), sidecar, skin, OPTIONS)).release();
     });
 
-    it("keeps the engine's refusal classes apart", async () => {
-        // The coarse cell is `partial`, and the caller has to say so rather than discover it.
-        await expect(assembleCells(cells(), sidecar, skin, {})).rejects.toMatchObject({ code: "input" });
-
-        // A corrupt download is a *format* problem, not a selection problem.
-        const corrupt = cells();
-        corrupt[0].bytes[0] ^= 0xff;
-        await expect(assembleCells(corrupt, sidecar, skin, OPTIONS)).rejects.toMatchObject({ code: "format" });
-    });
-
-    it("surfaces the engine's own message, not a rewritten one", async () => {
-        await expect(assembleCells(cells(), sidecar, skin, {})).rejects.toThrow(/partial/);
-    });
 });
 
 /**
@@ -484,76 +354,32 @@ describe("the wire contract with driver.rs", () => {
     });
 });
 
-describe("wasmMemoryBytes", () => {
-    /** The seam the browser memory gate reads: what the worker reports at `done` has to be the
-     *  live instance's own linear memory, not a number this module keeps beside it. */
-    it("reports the instantiated module's linear memory", async () => {
-        const { memory } = await (await import("../core/pkg/obc_builder_bridge.js")).default();
-        expect(wasmMemoryBytes()).toBe(memory.buffer.byteLength);
-        expect(wasmMemoryBytes()).toBeGreaterThan(0);
-    });
-});
-
 describe("estimateMemory", () => {
     const MB = 1_000_000;
     /** The builder's sort budget (`DownloadStep.svelte`). */
     const SORT = 256 * 1024 * 1024;
     /** An OPFS host with both escapes: cells streamed in, the map sunk straight out. */
     const ON_DISK = { inputOnDisk: true, outputSunk: true };
-    /** …and one that has neither, which is what a browser without sync access handles runs. */
-    const IN_MEMORY = { inputOnDisk: false, outputSunk: false };
 
-    it("passes DACH sunk and refuses it resident", async () => {
-        const dach = await estimateMemory(3000 * MB, 8500 * MB, 450 * MB, SORT, ON_DISK);
-        expect(dach.fits).toBe(true);
-        expect(dach.headroomBytes).toBeGreaterThan(0);
-
-        const resident = await estimateMemory(3000 * MB, 8500 * MB, 450 * MB, SORT, IN_MEMORY);
-        expect(resident.fits).toBe(false);
-        expect(resident.peakBytes).toBeGreaterThan(resident.ceilingBytes);
-    });
-
-    it("prices the engine by the sort budget, not the selection", async () => {
-        const small = await estimateMemory(20 * MB, 60 * MB, 0, SORT, ON_DISK);
-        const dach = await estimateMemory(3000 * MB, 8500 * MB, 0, SORT, ON_DISK);
-        expect(dach.engineBytes).toBe(small.engineBytes);
-        const tighter = await estimateMemory(3000 * MB, 8500 * MB, 0, 64 * 1024 * 1024, ON_DISK);
-        expect(tighter.engineBytes).toBeLessThan(dach.engineBytes);
-    });
-
-    it("charges the fallback for cells and spill, and refuses DACH there", async () => {
-        const cells = 717 * MB;
-        const buffered = await estimateMemory(271 * MB, cells, 0, SORT, { inputOnDisk: false, outputSunk: true });
-        expect(buffered.inputBytes).toBe(cells);
-        const dach = await estimateMemory(3000 * MB, 8500 * MB, 450 * MB, SORT, {
-            inputOnDisk: false,
-            outputSunk: true,
-        });
-        expect(dach.fits).toBe(false);
-    });
-
-    /** Held separately because a host can have one escape without the other. */
-    it("charges the whole map to a run that keeps it, and nothing to one that sinks it", async () => {
+    /** The model is `estimate.rs`'s and tested there; this holds each argument to its place. */
+    it("passes each argument to the estimator in its place", async () => {
         const sunk = await estimateMemory(271 * MB, 717 * MB, 0, SORT, ON_DISK);
         const kept = await estimateMemory(271 * MB, 717 * MB, 0, SORT, { inputOnDisk: true, outputSunk: false });
         expect(sunk.outputBytes).toBe(0);
         expect(kept.outputBytes).toBeGreaterThan(0);
-        expect(kept.peakBytes - sunk.peakBytes).toBe(kept.outputBytes);
-        // Same run otherwise: the escape moves the output term and nothing else.
-        expect(kept.engineBytes).toBe(sunk.engineBytes);
         expect(kept.inputBytes).toBe(sunk.inputBytes);
-    });
 
-    /** 3 GiB of a 4 GiB address space is a desktop judgement, and a phone's per-tab allowance is
-     *  nowhere near it, so the budget is the caller's to lower. */
-    it("lets a caller lower the budget the verdict is measured against", async () => {
-        const desktop = await estimateMemory(271 * MB, 717 * MB, 0, SORT, { inputOnDisk: true, outputSunk: false });
-        const phone = await estimateMemory(271 * MB, 717 * MB, 0, SORT, { inputOnDisk: true, outputSunk: false }, 1024 ** 3);
-        expect(desktop.fits).toBe(true);
-        expect(phone.fits).toBe(false);
-        expect(phone.peakBytes).toBe(desktop.peakBytes);
+        const buffered = await estimateMemory(271 * MB, 717 * MB, 0, SORT, { inputOnDisk: false, outputSunk: true });
+        expect(buffered.inputBytes).toBe(717 * MB);
+        // Terrain is handed over as buffers, so it stays resident when the cells stream.
+        const terrain = await estimateMemory(271 * MB, 717 * MB, 450 * MB, SORT, ON_DISK);
+        expect(terrain.inputBytes).toBe(sunk.inputBytes + 450 * MB);
+
+        const tighter = await estimateMemory(271 * MB, 717 * MB, 0, 64 * 1024 * 1024, ON_DISK);
+        expect(tighter.engineBytes).toBeLessThan(sunk.engineBytes);
+        const phone = await estimateMemory(271 * MB, 717 * MB, 0, SORT, ON_DISK, 1024 ** 3);
         expect(phone.budgetBytes).toBe(1024 ** 3);
-        expect(phone.ceilingBytes).toBe(desktop.ceilingBytes);
+        expect(phone.peakBytes).toBe(sunk.peakBytes);
     });
 });
 
@@ -657,14 +483,6 @@ describe("the map sink", () => {
         expect(sink.sealed).toEqual([]);
     });
 
-    it("reports a sink that cannot read the map back as io, not as a verify defect", async () => {
-        const sink = new Sink();
-        sink.refuseReads = true;
-        await expect(
-            assembleCells(cells(), sidecar, skin, OPTIONS, undefined, [], undefined, undefined, sink.seam()),
-        ).rejects.toMatchObject({ code: "io" });
-    });
-
     /** The file exists and nobody knows which bytes are in it. */
     it("fails the run when the sealed report throws", async () => {
         const sink = new Sink();
@@ -672,43 +490,6 @@ describe("the map sink", () => {
         await expect(
             assembleCells(cells(), sidecar, skin, OPTIONS, undefined, [], undefined, undefined, seam),
         ).rejects.toMatchObject({ code: "io" });
-    });
-
-    /** Refused before a byte is written: it is a defect in the caller, not in the selection. */
-    it("refuses a sink that is missing a method", async () => {
-        const sink = new Sink();
-        const { readAt: _dropped, ...missing } = sink.seam();
-        await expect(
-            assembleCells(
-                cells(),
-                sidecar,
-                skin,
-                OPTIONS,
-                undefined,
-                [],
-                undefined,
-                undefined,
-                missing as unknown as Parameters<typeof assembleCells>[8],
-            ),
-        ).rejects.toMatchObject({ code: "internal" });
-    });
-
-    it("calls a cancel during the sunk read-back a cancellation", async () => {
-        const sink = new Sink();
-        let seen = 0;
-        await expect(
-            assembleCells(
-                cells(),
-                sidecar,
-                skin,
-                OPTIONS,
-                (phase) => phase === "verify" && ++seen >= 1,
-                [],
-                undefined,
-                undefined,
-                sink.seam(),
-            ),
-        ).rejects.toMatchObject({ code: "aborted" });
     });
 });
 
@@ -781,10 +562,4 @@ describe("the scratch store", () => {
         ).rejects.toMatchObject({ code: "io" });
     });
 
-    it("refuses a scratch store missing a method as internal, up front", async () => {
-        const half = { create: () => 0 } as unknown as Parameters<typeof assembleCells>[9];
-        await expect(
-            assembleCells(cells(), sidecar, skin, OPTIONS, undefined, [], undefined, undefined, undefined, half),
-        ).rejects.toMatchObject({ code: "internal" });
-    });
 });

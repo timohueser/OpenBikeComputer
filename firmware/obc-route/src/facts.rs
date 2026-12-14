@@ -2,14 +2,11 @@
 use crate::{RoutePoint, RouteReader};
 use heapless::Vec;
 use obc_elevation::DeadBand;
-use obc_formats::{io::Error, obcr::FACTS_POLICY};
+use obc_formats::io::Error;
 use obc_map_scene::ground_dist_m;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IntervalFacts {
-    /// In-process identity of the immutable RouteIndex. Durable users also bind the source key/CRC.
-    pub route_identity: u32,
-    pub policy: u16,
     pub attribution_map: Option<obc_formats::obcr::RouteSourceKey>,
     pub start_m: u32,
     pub end_m: u32,
@@ -58,7 +55,7 @@ impl RouteReader<'_> {
         if start_m > end_m {
             return Err(Error::BadOffset);
         }
-        let mut accumulator = FactsAccumulator::new(self.identity(), self.attribution_map()?, start_m, end_m);
+        let mut accumulator = FactsAccumulator::new(self.attribution_map()?, start_m, end_m);
         for k in 0..self.chunks().len() {
             self.with_chunk(k, |points| points.skip(usize::from(k > 0)).for_each(|p| accumulator.push(p, &mut grade)))?;
         }
@@ -82,7 +79,7 @@ impl RouteReader<'_> {
             if start_m > end_m {
                 return Err(Error::BadOffset);
             }
-            let accumulator = FactsAccumulator::new(self.identity(), map, start_m, end_m);
+            let accumulator = FactsAccumulator::new(map, start_m, end_m);
             accumulators.push(accumulator).map_err(|_| Error::BadOffset)?;
         }
         let farthest = ends.iter().max().map_or(0, |&end| end.min(self.total_distance_m));
@@ -108,11 +105,9 @@ pub(crate) struct FactsAccumulator {
     band: DeadBand<f64>,
 }
 impl FactsAccumulator {
-    pub(crate) fn new(identity: u32, map: Option<obc_formats::obcr::RouteSourceKey>, start_m: u32, end_m: u32) -> Self {
+    pub(crate) fn new(map: Option<obc_formats::obcr::RouteSourceKey>, start_m: u32, end_m: u32) -> Self {
         Self {
             facts: IntervalFacts {
-                route_identity: identity,
-                policy: FACTS_POLICY,
                 attribution_map: map,
                 start_m,
                 end_m,

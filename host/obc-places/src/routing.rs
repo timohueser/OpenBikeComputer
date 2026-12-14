@@ -120,3 +120,93 @@ pub struct RoutableWay {
     pub kind: u8,
     pub no_ride: u8,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::classify;
+
+    /// The class tables that `specs/obcm-map.md` mirrors, and the byte that packs them.
+    #[test]
+    fn a_way_packs_its_surface_and_highway_class() {
+        let highways = [
+            ("cycleway", 0),
+            ("cycleway_link", 0),
+            ("path", 1),
+            ("path_link", 1),
+            ("track", 2),
+            ("footway", 3),
+            ("pedestrian", 3),
+            ("footway_link", 3),
+            ("steps", 4),
+            ("bridleway", 5),
+            ("bridleway_link", 5),
+            ("living_street", 6),
+            ("living_street_link", 6),
+            ("residential", 7),
+            ("service", 8),
+            ("service_link", 8),
+            ("unclassified", 9),
+            ("road", 9),
+            ("tertiary", 10),
+            ("tertiary_link", 10),
+            ("secondary", 11),
+            ("secondary_link", 11),
+            ("primary", 12),
+            ("primary_link", 12),
+        ];
+        for (highway, class) in highways {
+            assert_eq!(classify([("highway", highway)]), Some(class), "{highway}");
+        }
+        let surfaces = [
+            ("asphalt", 1),
+            ("concrete:lanes", 1),
+            ("compacted", 2),
+            ("fine_gravel", 2),
+            ("gravel", 3),
+            ("unpaved", 3),
+            ("ground", 4),
+            ("sand", 5),
+            ("sett", 6),
+            ("grass", 7),
+            ("moon_dust", 0),
+        ];
+        for (surface, class) in surfaces {
+            assert_eq!(classify([("highway", "track"), ("surface", surface)]), Some(class << 5 | 2), "{surface}");
+        }
+        assert_eq!(classify([("highway", "path"), ("surface", "gravel")]), Some(0x61));
+    }
+
+    #[test]
+    fn a_way_closed_to_bicycles_is_not_routable() {
+        let closed: [&[(&str, &str)]; 14] = [
+            &[("highway", "construction")],
+            &[("highway", "raceway")],
+            &[("natural", "water")],
+            &[("highway", "trunk")],
+            &[("highway", "trunk_link")],
+            &[("highway", "motorway")],
+            &[("highway", "motorway_link")],
+            &[("highway", "motorway"), ("bicycle", "yes")],
+            &[("highway", "cycleway"), ("bicycle", "no")],
+            &[("highway", "path"), ("bicycle", "use_sidepath")],
+            &[("highway", "primary"), ("motorroad", "yes")],
+            &[("highway", "service"), ("access", "private")],
+            &[("highway", "path"), ("access", "no")],
+            &[("highway", "trunk"), ("bicycle", "no")],
+        ];
+        for tags in closed {
+            assert_eq!(classify(tags.iter().copied()), None, "{tags:?}");
+        }
+        let open: [(&[(&str, &str)], u8); 5] = [
+            // `trunk` is its own class, and only where bicycles are explicitly allowed.
+            (&[("highway", "trunk"), ("bicycle", "yes")], 13),
+            (&[("highway", "trunk_link"), ("bicycle", "yes")], 13),
+            (&[("highway", "footway"), ("bicycle", "dismount")], 3),
+            (&[("highway", "track"), ("access", "permissive")], 2),
+            (&[("highway", "cycleway"), ("access", "destination")], 0),
+        ];
+        for (tags, class) in open {
+            assert_eq!(classify(tags.iter().copied()), Some(class), "{tags:?}");
+        }
+    }
+}

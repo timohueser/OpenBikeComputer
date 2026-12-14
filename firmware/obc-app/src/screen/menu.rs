@@ -1,9 +1,7 @@
-use core::fmt::Write as _;
-
 use embedded_graphics::prelude::Point;
 use obc_render::{
     rect,
-    text::{text_width, Font, TextAlign},
+    text::{Font, TextAlign},
     Surface,
 };
 
@@ -11,7 +9,7 @@ use crate::input::Gesture;
 use crate::Msg;
 
 use super::vocab::art::{self, Station};
-use super::vocab::chrome::{at_cap, title_frame_ble};
+use super::vocab::chrome::{at_cap, fit_font, title_frame_ble};
 use super::vocab::list;
 use super::vocab::rows::{chevron, raised, row_rect, Guard, ROW_ONE};
 use super::{
@@ -57,7 +55,7 @@ const REST_DEG_S: f32 = 2.0;
 const SWEEP_FRAME_MS: u32 = 16;
 
 #[derive(Debug, Default)]
-pub(super) struct CompassDial {
+pub struct MenuScreen {
     selected: usize,
     needle_deg: f32,
     target_deg: f32,
@@ -67,19 +65,19 @@ pub(super) struct CompassDial {
     last_anim_ms: Option<u32>,
 }
 
-impl CompassDial {
-    pub(super) fn selected(&self) -> usize {
-        self.selected
+impl MenuScreen {
+    pub fn new() -> Self {
+        MenuScreen::default()
     }
 
-    pub(super) fn step(&mut self, n: i32, len: usize) -> Transition {
-        self.target_deg += n as f32 * step_deg(len);
-        list::on_step(&mut self.selected, n, len)
+    fn step(&mut self, n: i32) -> Transition {
+        self.target_deg += n as f32 * step_deg(ITEMS.len());
+        list::on_step(&mut self.selected, n, ITEMS.len())
     }
 
     /// Advance the needle toward the target and ask for a wake while it is in flight. A resting
     /// menu is idle, so it costs no timed repaints.
-    pub(super) fn tick_timers(&mut self, now_ms: u32) -> ScreenTick {
+    pub fn tick_timers(&mut self, now_ms: u32) -> ScreenTick {
         if self.target_deg == self.needle_deg && self.speed == 0.0 {
             self.last_anim_ms = None;
             return ScreenTick::idle();
@@ -108,22 +106,11 @@ impl CompassDial {
         }
         ScreenTick { changed: dt > 0.0, next_wake_ms: Some(SWEEP_FRAME_MS), region: None }
     }
-}
-
-#[derive(Debug, Default)]
-pub struct MenuScreen {
-    dial: CompassDial,
-}
-
-impl MenuScreen {
-    pub fn new() -> Self {
-        MenuScreen::default()
-    }
 
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
         match g {
-            Gesture::Step(n) => self.dial.step(n, ITEMS.len()),
-            Gesture::Press => match ITEMS.get(self.dial.selected()).copied().unwrap_or(Station::Settings) {
+            Gesture::Step(n) => self.step(n),
+            Gesture::Press => match ITEMS.get(self.selected).copied().unwrap_or(Station::Settings) {
                 Station::Routes => Transition::Push(Screen::RouteMenu(RouteMenuScreen::new())),
                 Station::Rides => Transition::Push(Screen::Rides(RidesScreen::new())),
                 Station::Map => open_map(cx),
@@ -131,22 +118,16 @@ impl MenuScreen {
                 Station::Settings => Transition::Push(Screen::Settings(SettingsPage::hub())),
             },
             Gesture::Back => Transition::Pop,
-            Gesture::Hold => Transition::None,
-            Gesture::BackHold => Transition::None,
+            Gesture::Hold | Gesture::BackHold => Transition::None,
         }
-    }
-
-    pub fn tick_timers(&mut self, now_ms: u32) -> ScreenTick {
-        self.dial.tick_timers(now_ms)
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
         let device = rx.state.device;
-        let mut batt: heapless::String<8> = heapless::String::new();
-        let _ = write!(batt, "{}%", device.battery_pct);
+        let batt = super::vocab::fmt::percent(device.battery_pct as i32);
         title_frame_ble(cv, rx.w, rx.h, rx.t(Msg::MenuTitle), &batt, device.ble_connected());
-        let selected = self.dial.selected().min(ITEMS.len() - 1);
-        draw_dial(cv, Point::new(rx.w / 2, DIAL_Y), selected, self.dial.needle_deg);
+        let selected = self.selected.min(ITEMS.len() - 1);
+        draw_dial(cv, Point::new(rx.w / 2, DIAL_Y), selected, self.needle_deg);
         draw_nameplate(cv, rx.w, rx.h, label(rx, ITEMS[selected]));
     }
 }
@@ -226,10 +207,7 @@ fn draw_nameplate(cv: &mut impl Surface, w: i32, h: i32, name: &str) {
     let ink = raised(cv, area, true, Guard::Press, 0.0);
     // The name clears the arrow's column on both sides, so it stays centred under the dial.
     let room = area.size.width as i32 - 56;
-    let font = [Font::Display, Font::Body, Font::Label]
-        .into_iter()
-        .find(|&font| text_width(name, font) as i32 <= room)
-        .unwrap_or(Font::Label);
+    let font = fit_font(name, room, &[Font::Display, Font::Body, Font::Label]);
     let cap = area.top_left.y + (ROW_ONE - font.cap_height() as i32) / 2;
     at_cap(cv, name, w / 2, cap, font, TextAlign::Center, ink);
     chevron(cv, area, ink);
@@ -282,8 +260,8 @@ mod tests {
 
     #[test]
     fn the_needle_passes_the_station_once_and_rests_on_it() {
-        let mut dial = CompassDial::default();
-        dial.step(1, ITEMS.len());
+        let mut dial = MenuScreen::default();
+        dial.step(1);
         let (mut now, mut furthest, mut rested) = (0, 0.0_f32, false);
         while !rested && now < 2_000 {
             rested = dial.tick_timers(now).next_wake_ms.is_none();
@@ -296,7 +274,7 @@ mod tests {
         assert!(dial.tick_timers(now).next_wake_ms.is_none(), "a resting menu asks for no wake");
 
         // A frame script settles the sweep with eight ticks of 100 ms.
-        dial.step(2, ITEMS.len());
+        dial.step(2);
         let ticks = (0..=8).map(|i| dial.tick_timers(10_000 + i * 100)).last().unwrap();
         assert!(ticks.next_wake_ms.is_none() && dial.needle_deg == 216.0, "at rest inside the settle window");
     }
@@ -306,7 +284,7 @@ mod tests {
         let mut rec = crate::RecorderMachine::new();
         let mut act = Activity::new(Mode::Idle);
         let mut scr = MenuScreen::new();
-        scr.dial.selected = 2; // the Map station
+        scr.selected = 2; // the Map station
         let t = run(&mut scr, &mut act, &mut rec, Gesture::Press);
         assert!(matches!(t, Transition::Push(Screen::Map(_))), "idle → push the browse Map over the Menu");
     }
@@ -317,7 +295,7 @@ mod tests {
         let mut act = Activity::new(Mode::Riding);
         rec.test_open();
         let mut scr = MenuScreen::new();
-        scr.dial.selected = 2;
+        scr.selected = 2;
         let t = run(&mut scr, &mut act, &mut rec, Gesture::Press);
         assert!(
             matches!(t, Transition::Root(Screen::Map(_))),
@@ -332,7 +310,7 @@ mod tests {
         let mut activity = Activity::new(Mode::Idle);
         let mut settings = Settings::default();
         let mut screen = MenuScreen::new();
-        screen.dial.selected = 3;
+        screen.selected = 3;
         let mut cx = test_ctx(&mut state, &mut activity, &mut settings);
         for has_fix in [false, true] {
             cx.state.peak_view_profile = has_fix.then_some(PEAK_PROFILE);

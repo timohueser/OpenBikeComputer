@@ -3,7 +3,6 @@
 //! the selected identity. The App owns the one page buffer so screen-stack slots stay small.
 
 use embedded_graphics::prelude::Point;
-use obc_formats::obcm::poi_label_of;
 use obc_map_scene::cos_lat;
 use obc_reader::reader::places::{PlaceKey, PlaceQuery, PlaceWindow, QueryProgress, PLACE_PAGE_SIZE};
 use obc_reader::{Poi, PoiCategory};
@@ -18,7 +17,7 @@ use crate::Msg;
 use obc_ports::Fix;
 
 use super::vocab::chrome::{empty_state, stroke2};
-use super::vocab::fmt::write_distance_coarse;
+use super::vocab::fmt::distance_coarse_spaced;
 use super::vocab::list::{self, ListGeometry};
 use super::vocab::marquee::MarqueeFrame;
 use super::{palette, Ctx, PoiDetailScreen, Render, Screen, Transition};
@@ -78,12 +77,7 @@ impl PoiScratch {
     pub(crate) fn clock_changed(&mut self, local: Option<(u8, u16)>, offset: i16) -> bool {
         let authority = (local.is_some(), offset);
         if self.clock_key.is_some_and(|key| key != authority) {
-            if let Some(query) = &mut self.query {
-                query.cancel();
-            }
-            self.status = QueryProgress::Unavailable;
-            self.detail_valid = false;
-            self.detail_source = 0;
+            self.cancel();
         }
         let changed = self.local != local;
         self.recheck |= changed;
@@ -207,7 +201,7 @@ impl PoiListScreen {
                 Some(poi) => Transition::Push(Screen::PoiDetail(PoiDetailScreen::new(poi.clone()))),
                 None => Transition::None,
             },
-            Gesture::Back => Transition::Pop, // return to the category list
+            Gesture::Back => Transition::Pop,
             _ => Transition::None,
         }
     }
@@ -248,12 +242,11 @@ impl PoiListScreen {
 
         // The heading reference for the bearing arrows. `None` hides them, rather than point wrong.
         let heading = rx.state.effective_heading_deg();
-        let fix = rx.state.user_fix; // present here (a snapshot exists ⇒ there was a fix)
+        let fix = rx.state.user_fix;
         let units = rx.settings.units;
 
         let sel = visible.iter().position(|i| *i == self.selected).unwrap_or(0);
-        let first = list::window_start(sel, geo.visible, total) as i32;
-        list::draw_rows(cv, geo, total, sel, first, |cv, row| {
+        list::draw_rows(cv, geo, total, sel, |cv, row| {
             draw_poi_row(
                 cv,
                 &pois[visible[row.index]].poi,
@@ -366,7 +359,7 @@ fn draw_poi_row(
     let x = row.area.top_left.x + 8;
     let top = row.area.top_left.y;
 
-    let name = if poi.name.is_empty() { poi_label_of(poi.subtype).unwrap_or("POI") } else { poi.name.as_str() };
+    let name = super::poi_display::poi_row_name(poi);
     let name_top = top + 6;
     let name = marquee.fit(name, w - x - 12, Font::Body, row.scroll());
     let ink = if row.selected { ON_ACCENT } else { INK };
@@ -377,16 +370,13 @@ fn draw_poi_row(
     if poi.opening == obc_reader::hours::OpeningStatus::Closed {
         cv.text(closed, Point::new(w - 20, line2_top), Font::Label, TextAlign::Right, WARNING);
     }
-    let mut dist: heapless::String<12> = heapless::String::new();
-    write_distance_coarse(&mut dist, "", poi.distance_m, units);
-    let dist: heapless::String<12> = super::vocab::fmt::spaced_unit(&dist);
+    let dist: heapless::String<12> = distance_coarse_spaced("", poi.distance_m, units);
     let mut text_x = x;
     if let (Some(fix), Some(heading)) = (fix, heading) {
         let arrow_mid = line2_top + Font::Label.cap_mid() as i32;
         draw_bearing_arrow(
             cv,
             Point::new(x + ARROW_R, arrow_mid),
-            ARROW_R,
             (fix.lon, fix.lat),
             (poi.lon, poi.lat),
             heading,
@@ -397,15 +387,14 @@ fn draw_poi_row(
     cv.text(&dist, Point::new(text_x, line2_top), Font::Label, TextAlign::Left, subtext);
 }
 
-/// Half-size (px) of the bearing-arrow glyph in the list rows. The
-/// [detail screen](super::PoiDetailScreen) passes its own radius.
+/// Half-size (px) of the bearing-arrow glyph.
 pub(super) const ARROW_R: i32 = 7;
 
 /// The on-screen direction from `pos` to the POI, relative to the rider's heading, quantized to 8
 /// octants: 0 = straight ahead, 1 = up-right, and on clockwise in 45° steps. At glyph size a
 /// degree-true arrow only smudges. `pos` and `poi` are `(lon, lat)` µdeg, `heading_deg` is CW from
 /// north, and the east component is scaled by `cos_lat` to match the reader's distance metric.
-pub(super) fn bearing_octant(pos: (i32, i32), poi: (i32, i32), heading_deg: f32) -> usize {
+fn bearing_octant(pos: (i32, i32), poi: (i32, i32), heading_deg: f32) -> usize {
     let dlat = (poi.1 - pos.1) as f32;
     let dlon = (poi.0 - pos.0) as f32;
     let east = dlon * cos_lat(pos.1);
@@ -415,12 +404,11 @@ pub(super) fn bearing_octant(pos: (i32, i32), poi: (i32, i32), heading_deg: f32)
     (libm::roundf(theta / core::f32::consts::FRAC_PI_4) as i32).rem_euclid(8) as usize
 }
 
-/// Draw the bearing arrow centred at `c` with half-size `r`. The doubled 1 px stroke keeps it bold
+/// Draw the bearing arrow centred at `c`. The doubled 1 px stroke keeps it bold
 /// at glyph size. The direction comes from [`bearing_octant`], so it is one of the 8 compass steps.
 pub(super) fn draw_bearing_arrow(
     cv: &mut impl Surface,
     c: Point,
-    r: i32,
     pos: (i32, i32),
     poi: (i32, i32),
     heading_deg: f32,
@@ -428,7 +416,7 @@ pub(super) fn draw_bearing_arrow(
 ) {
     use core::f32::consts::FRAC_PI_4;
     let theta = bearing_octant(pos, poi, heading_deg) as f32 * FRAC_PI_4;
-    let rf = r as f32;
+    let rf = ARROW_R as f32;
     let end = |from: Point, ang: f32, len: f32| {
         Point::new(
             from.x + libm::roundf(libm::sinf(ang) * len) as i32,

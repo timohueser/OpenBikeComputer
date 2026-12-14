@@ -4,7 +4,6 @@ use obc_formats::obcm::poi_label_of;
 use obc_render::text::{Font, TextAlign};
 use obc_render::Surface;
 
-pub const OFF_ROUTE_HINT_M: i32 = 50;
 pub(super) const ARROW_W: i32 = 7;
 
 pub(crate) fn poi_row_name(poi: &obc_reader::Poi) -> &str {

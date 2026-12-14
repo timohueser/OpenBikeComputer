@@ -42,26 +42,15 @@ pub(crate) enum Door {
     PairPhone,
 }
 
-/// Something a row does when held.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Act {
-    /// Drop the phone bond. Guarded, and shown only while there is one to drop.
-    ForgetPhone,
-}
-
-/// A read-only line.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Info {
-    PhoneStatus,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Item {
     Door(Door),
     Value(ContextValue),
     Toggle(ContextToggle),
-    Act(Act),
-    Info(Info),
+    /// Drop the phone bond on a hold. Guarded, and shown only while there is one to drop.
+    ForgetPhone,
+    /// The phone's status, a read-only line.
+    PhoneStatus,
 }
 
 pub(crate) struct Row {
@@ -94,12 +83,6 @@ const fn value(label: Msg, v: ContextValue) -> Row {
 }
 const fn toggle(label: Msg, t: ContextToggle) -> Row {
     Row { label, item: Item::Toggle(t) }
-}
-const fn act(label: Msg, a: Act) -> Row {
-    Row { label, item: Item::Act(a) }
-}
-const fn info(label: Msg, i: Info) -> Row {
-    Row { label, item: Item::Info(i) }
 }
 
 crate::screen::context_drawer::row_tables! { Menu;
@@ -153,9 +136,9 @@ pub(crate) static CONNECTIONS = Menu {
     rows: &[
         toggle(Msg::BluetoothRadio, ContextToggle::BleEnabled),
         door(Msg::ConnectionsSensors, Door::Sensors),
-        info(Msg::ConnectionsPhone, Info::PhoneStatus),
+        Row { label: Msg::ConnectionsPhone, item: Item::PhoneStatus },
         door(Msg::ConnectionsPair, Door::PairPhone),
-        act(Msg::BluetoothForget, Act::ForgetPhone),
+        Row { label: Msg::BluetoothForget, item: Item::ForgetPhone },
     ],
 };
 
@@ -194,7 +177,7 @@ impl Item {
     fn shown(self, f: &ContextFacts) -> bool {
         let state = f.state;
         match self {
-            Item::Act(Act::ForgetPhone) => state.bond_status.can_forget(state.device.ble_paired),
+            Item::ForgetPhone => state.bond_status.can_forget(state.device.ble_paired),
             Item::Door(Door::PairPhone) => {
                 state.bonding && state.device.ble_link != BleLink::Off && !state.device.ble_paired
             }
@@ -206,15 +189,15 @@ impl Item {
 
     /// Whether the cursor can land on the row.
     fn selectable(self) -> bool {
-        !matches!(self, Item::Info(_))
+        self != Item::PhoneStatus
     }
 
     fn two_lines(self) -> bool {
         match self {
             Item::Door(d) => matches!(d, Door::Sensors | Door::DateTime | Door::Language | Door::Firmware),
-            Item::Value(_) | Item::Info(_) => true,
+            Item::Value(_) | Item::PhoneStatus => true,
             Item::Toggle(t) => t.stated(),
-            Item::Act(Act::ForgetPhone) => false,
+            Item::ForgetPhone => false,
         }
     }
 
@@ -307,7 +290,7 @@ impl SettingsPage {
 
     /// True while the cursor is on a guarded act, so its hold fill draws.
     pub(crate) fn selection_is_guarded(&self, f: &ContextFacts) -> bool {
-        matches!(self.menu.rows[self.resolved(f)].item, Item::Act(Act::ForgetPhone))
+        matches!(self.menu.rows[self.resolved(f)].item, Item::ForgetPhone)
     }
 
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
@@ -320,19 +303,17 @@ impl SettingsPage {
             }
             Gesture::Press => match row.item {
                 Item::Door(d) => Transition::Push(d.open(cx)),
-                Item::Value(v) => Transition::Push(Screen::ContextDrawer(ContextDrawerScreen::editor(
-                    v,
-                    row.label,
-                    &cx.context_facts(),
-                ))),
+                Item::Value(v) => {
+                    Transition::Push(Screen::ContextDrawer(ContextDrawerScreen::editor(v, row.label, &facts)))
+                }
                 Item::Toggle(t) => {
                     t.flip(cx);
                     Transition::None
                 }
-                Item::Act(_) | Item::Info(_) => Transition::None,
+                Item::ForgetPhone | Item::PhoneStatus => Transition::None,
             },
             // The completed hold is the confirmation. The host does the removal.
-            Gesture::Hold if row.item == Item::Act(Act::ForgetPhone) => {
+            Gesture::Hold if row.item == Item::ForgetPhone => {
                 cx.state.ble_forget_requested = true;
                 Transition::None
             }
@@ -342,9 +323,9 @@ impl SettingsPage {
     }
 
     /// The rows on the panel, each as its table index, top and height; the cursor's place among
-    /// the shown rows, their count, and the place of the first row on the panel. The phone's status and its buttons sit at the foot
-    /// of the page, the buttons stacked up from the bottom, so a lone button keeps its place
-    /// whether it pairs or forgets.
+    /// the shown rows, their count, and the place of the first row on the panel. The phone's status
+    /// and its buttons sit at the foot of the page, the buttons stacked up from the bottom, so a lone
+    /// button keeps its place whether it pairs or forgets.
     #[allow(clippy::type_complexity)] // one layout pass, read by the draw and a test
     fn placed(&self, f: &ContextFacts, h: i32) -> (heapless::Vec<(usize, i32, i32), 8>, usize, usize, usize) {
         let rows = self.menu.rows;
@@ -353,14 +334,14 @@ impl SettingsPage {
         let sel_pos = shown.iter().position(|&i| i == self.resolved(f)).unwrap_or(0);
         let top = if self.menu.layout == Layout::Clock { super::clock::ROWS_TOP } else { LIST_TOP };
         let (first, end) = rows::window_by_height(&heights, sel_pos, h - top - 6);
-        let phone_button = |i: usize| matches!(rows[i].item, Item::Door(Door::PairPhone) | Item::Act(Act::ForgetPhone));
+        let phone_button = |i: usize| matches!(rows[i].item, Item::Door(Door::PairPhone) | Item::ForgetPhone);
         let buttons = shown[first..end].iter().filter(|&&i| phone_button(i)).count() as i32;
         let top_button = h - 20 - ROW_ONE - (buttons - 1).max(0) * (ROW_ONE + ROW_GAP);
         let mut y = top;
         let mut placed = heapless::Vec::new();
         for k in first..end {
             let i = shown[k];
-            if rows[i].item == Item::Info(Info::PhoneStatus) {
+            if rows[i].item == Item::PhoneStatus {
                 y = (top_button - 66).max(y + 14);
             } else if phone_button(i) {
                 y = y.max(top_button);
@@ -412,15 +393,15 @@ impl SettingsPage {
                     rows::switch_row(cv, area, label, state, on, is_selected)
                 }
                 // Forgetting the phone drops its bond, so the hold fills red.
-                Item::Act(Act::ForgetPhone) => {
+                Item::ForgetPhone => {
                     rows::action_row(cv, area, label, None, is_selected, true, Guard::HoldLoses, rx.hold_progress)
                 }
-                Item::Info(Info::PhoneStatus) => {
+                Item::PhoneStatus => {
                     cv.hline(ROW_X + 2, y - 10, w - 2 * ROW_X - 4, palette::RULE);
                     let label = if facts.state.device.ble_paired { rx.t(Msg::ConnectionsPairedPhone) } else { label };
                     // The status has no face, so its line may run on to the frame.
                     let area = rect(ROW_X, y, w - ROW_X - 8, height);
-                    rows::info_row(cv, area, label, Line2::text(Info::PhoneStatus.text(rx)));
+                    rows::info_row(cv, area, label, Line2::text(phone_status(rx)));
                 }
             }
         }
@@ -485,25 +466,18 @@ impl Door {
     }
 }
 
-impl Info {
-    fn text<'a>(self, rx: &'a Render) -> &'a str {
-        let s = rx.settings;
-        match self {
-            Info::PhoneStatus => {
-                let device = rx.state.device;
-                match rx.state.bond_status {
-                    BondStatus::Pending => rx.t(Msg::BluetoothRemoving),
-                    BondStatus::Failed(_) => rx.t(Msg::BluetoothRemoveFailed),
-                    BondStatus::RestartRequired => rx.t(Msg::BluetoothRestart),
-                    // The switch decides `Off`, so the line flips with it and does not wait for
-                    // the radio to wind down or up.
-                    _ if !s.ble_enabled => rx.t(Msg::BluetoothOff),
-                    _ if !device.ble_paired => rx.t(Msg::ConnectionsNotPaired),
-                    _ if device.ble_link == BleLink::Connected => rx.t(Msg::BluetoothConnected),
-                    _ => rx.t(Msg::BluetoothWaiting),
-                }
-            }
-        }
+fn phone_status<'a>(rx: &'a Render) -> &'a str {
+    let device = rx.state.device;
+    match rx.state.bond_status {
+        BondStatus::Pending => rx.t(Msg::BluetoothRemoving),
+        BondStatus::Failed(_) => rx.t(Msg::BluetoothRemoveFailed),
+        BondStatus::RestartRequired => rx.t(Msg::BluetoothRestart),
+        // The switch decides `Off`, so the line flips with it and does not wait for the radio to
+        // wind down or up.
+        _ if !rx.settings.ble_enabled => rx.t(Msg::BluetoothOff),
+        _ if !device.ble_paired => rx.t(Msg::ConnectionsNotPaired),
+        _ if device.ble_link == BleLink::Connected => rx.t(Msg::BluetoothConnected),
+        _ => rx.t(Msg::BluetoothWaiting),
     }
 }
 
@@ -637,7 +611,7 @@ mod tests {
         let (placed, ..) = conn.placed(&facts(&st, &s), 320);
         let top = |item| placed.iter().find(|&&(i, ..)| CONNECTIONS.rows[i].item == item).map(|&(_, y, _)| y);
         let pair = top(Item::Door(Door::PairPhone)).expect("Pair phone shows");
-        let forget = top(Item::Act(Act::ForgetPhone)).expect("Forget phone shows");
+        let forget = top(Item::ForgetPhone).expect("Forget phone shows");
         assert!((pair - forget).abs() >= ROW_ONE, "the buttons overlap: {pair} and {forget}");
         assert!(placed.iter().all(|&(_, y, h)| y + h <= 320 - 6), "a row runs past the frame");
     }
@@ -699,7 +673,7 @@ mod tests {
                         _ if row.item.icon(lang).is_some() => rows::ICON_LABEL_ROOM,
                         Item::Toggle(_) => area_w - 10 - 58,
                         Item::Door(_) | Item::Value(_) => area_w - 10 - 28,
-                        Item::Act(_) | Item::Info(_) => area_w - 10,
+                        Item::ForgetPhone | Item::PhoneStatus => area_w - 10,
                     };
                     let lw = text_width(label, Font::Label) as i32;
                     assert!(lw <= room, "{lang:?}: page label {label:?} ({lw} px) overruns {room} px even in Label");

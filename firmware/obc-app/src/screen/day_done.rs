@@ -19,7 +19,7 @@ use obc_render::{
 use super::vocab::art::{parked_bike, PARKED_BIKE_DX};
 use super::vocab::band::ElevationBand;
 use super::vocab::chrome::{at_cap, title_frame, LIST_TOP};
-use super::vocab::fmt::{distance_figure, duration_hms};
+use super::vocab::fmt::{dashes, dist_unit, distance_figure, duration_hms, integer};
 use super::vocab::library::{climb_arrow, climb_group, climb_group_w, ARROW_W};
 use super::vocab::marquee::fit;
 use super::vocab::pager::ContentPager;
@@ -173,7 +173,7 @@ impl DayDoneScreen {
         at_cap(cv, &count, TEXT_X, 77, Font::Label, TextAlign::Left, INK);
         let (distance_m, climb_m) = self.trip_totals(rx);
         let at = Point::new(TEXT_X, 102 - Font::Caption.cap_top() as i32);
-        let end = stats_line(cv, at, rx.settings.units, distance_m, Some(climb_m));
+        let end = stats_line(cv, at, rx.settings.units, distance_m, climb_m);
         // The bike's grass rests on the rule under the block. The totals win over the bike: a line
         // that reaches the bike leaves it out.
         let bike_x = w - 92;
@@ -205,7 +205,7 @@ impl DayDoneScreen {
 
         let units = rx.settings.units;
         let dist = whole(units.dist(t.distance_m as f32 / 1000.0));
-        let est = t.est(rx).unwrap_or_else(|| heapless::String::try_from("--").unwrap_or_default());
+        let est = t.est(rx).unwrap_or_else(dashes);
         let rows: [(&str, &str, &str); 2] =
             [(rx.t(Msg::RouteOverviewDistance), &dist, dist_unit(units)), (rx.t(Msg::RouteOverviewEstTime), &est, "h")];
         for (i, (caption, value, unit)) in rows.into_iter().enumerate() {
@@ -282,14 +282,12 @@ impl<'a> Tomorrow<'a> {
     }
 }
 
-/// The olive stats line: the distance, then the climb group once the climb is known. Returns the
-/// line's right end.
-fn stats_line(cv: &mut impl Surface, at: Point, units: Units, distance_m: u32, climb_m: Option<u32>) -> i32 {
+/// The olive stats line: the distance, then the climb group. Returns the line's right end.
+fn stats_line(cv: &mut impl Surface, at: Point, units: Units, distance_m: u32, climb_m: u32) -> i32 {
     let mut dist: heapless::String<16> = heapless::String::new();
     let _ = write!(dist, "{} {}", whole(units.dist(distance_m as f32 / 1000.0)), dist_unit(units));
     cv.text(&dist, at, Font::Caption, TextAlign::Left, palette::SUBTEXT);
     let x = at.x + text_width(&dist, Font::Caption) as i32;
-    let Some(climb_m) = climb_m else { return x };
     let mut climb: heapless::String<16> = heapless::String::new();
     let _ = write!(climb, "{} {}", whole(units.elev(climb_m as f32)), units.elev_label());
     climb_group(cv, x + 8, at.y, &climb, palette::SUBTEXT);
@@ -297,15 +295,5 @@ fn stats_line(cv: &mut impl Surface, at: Point, units: Units, distance_m: u32, c
 }
 
 fn whole(value: f32) -> heapless::String<8> {
-    let mut s = heapless::String::new();
-    let _ = write!(s, "{}", (value + 0.5) as u32);
-    s
-}
-
-fn dist_unit(units: Units) -> &'static str {
-    if units.is_imperial() {
-        "mi"
-    } else {
-        "km"
-    }
+    integer((value + 0.5) as u32)
 }
