@@ -4065,7 +4065,7 @@
 			(embedded_fonts no)
 		)
 	)
-	(text "USB input 100mA until configured, 500mA max.\nESD and CC pull-downs R101/R102 on USB baseboard.\nBattery polarity and charge current need pack approval.\nNTC grounded: no pack-temperature protection."
+	(text "USB input 100mA until configured, 500mA max.\nESD and CC pull-downs R101/R102 on USB baseboard.\nVerify J4 polarity, pack protection and charge limits.\nNTC grounded. Keep charging off pending pack approval.\nNo cell temperature sensing. See BCHGDISABLESET."
 		(exclude_from_sim no)
 		(at 17.78 150 0)
 		(effects
@@ -4087,7 +4087,7 @@
 		)
 		(uuid "243cf4e4-b809-56d3-95ab-72c3b8b97c05")
 	)
-	(text "BUCK1: off at boot; set 3.2V for SD after BUCK2 is at 3.2V.\nBUCK2: 3.0V at boot; set 3.2V before LCD enable.\nLS1 unused: both pins grounded, keep disabled.\nLS2: +3V2_GPS; 50mA soft-start target."
+	(text "BUCK1: off at boot; set 3.2V for SD after BUCK2 is at 3.2V.\nBUCK2: 3.0V at boot; set 3.2V before LCD enable.\nLS1 unused: both pins grounded, keep disabled.\nLS2 max 100mA. Qualify GNSS inrush before use."
 		(exclude_from_sim no)
 		(at 198.12 137.16 0)
 		(effects

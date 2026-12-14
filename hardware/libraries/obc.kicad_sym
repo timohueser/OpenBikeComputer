@@ -8374,7 +8374,7 @@
 				(justify left)
 			)
 		)
-		(property "Design status" "Preliminary; verify against production datasheet before PCB release"
+		(property "Design status" "Preliminary. Confirm production pinout, land pattern and stencil before fabrication."
 			(at 0 0 0)
 			(hide yes)
 			(effects

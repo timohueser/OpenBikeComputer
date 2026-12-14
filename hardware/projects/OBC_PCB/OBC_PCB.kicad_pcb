@@ -33448,8 +33448,8 @@
 		(layer "B.Cu")
 		(uuid "1769f4f3-8b3e-4662-8ada-34e224f6456c")
 		(at 95.1 96.5 180)
-		(descr "ublox MAX 6/7/8, (https://www.u-blox.com/sites/default/files/MAX-8-M8-FW3_HardwareIntegrationManual_%28UBX-15030059%29.pdf)")
-		(tags "GPS ublox MAX 6/7/8")
+		(descr "u-blox MAX-F11N provisional MAX-family lands, 1:1 paste. Confirm copper, mask and stencil with u-blox before fabrication.")
+		(tags "GNSS u-blox MAX-F11N L1 L5")
 		(property "Reference" "U1"
 			(at 0 0 180)
 			(layer "B.Fab")
@@ -33530,7 +33530,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Design status" "Preliminary; verify against production datasheet before PCB release"
+		(property "Design status" "Preliminary. Confirm production pinout, land pattern and stencil before fabrication."
 			(at 0 0 180)
 			(layer "B.SilkS")
 			(hide yes)
@@ -33543,7 +33543,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Selection notes" "No Mouser/DigiKey listing found; engineering samples pending. Provisional footprint needs release check."
+		(property "Selection notes" "Qualify VCC startup up to 100mA plus V_IO and capacitor charging. Confirm the production land and paste drawings with u-blox."
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)

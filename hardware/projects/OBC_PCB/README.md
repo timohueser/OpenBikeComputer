@@ -46,6 +46,23 @@ custom exposed-pad paste windows, U4 has a shared mask opening and J2 has local 
 overrides. A bulk footprint refresh can discard these changes. Confirm the
 MAX-F11N lands and J6 backlight tail with the suppliers.
 
+## Power checks before routing
+
+- [MAX-F11N](https://content.u-blox.com/sites/default/files/documents/MAX-F11-M11-series_DataSheet_UBXDOC-304424225-21561.pdf)
+  VCC alone can draw 100 mA at startup. [LS2](https://docs.nordicsemi.com/r/bundle/ps_npm1300/page/chapters/core_components/loadsw/doc/el_spec.html)
+  is rated for 100 mA total. Its soft-start limit applies only during the ramp.
+  Scope TP5, TP7, U1 pins 7 and 8 and input current on cold start and wake, with
+  the display active and at the lowest operating battery voltage. Check pin 6 on
+  cold start. Keep both UART pins high impedance with pulls off while V_IO is off.
+  Backup lasts only while BUCK2 powers pin 6.
+- BUCK2 at 3.2 V ±5% spans 3.04–3.36 V. The panel requires 3.1–3.3 V at J1.
+  Check VDD1 during GNSS startup and VDD2 during backlight changes. A retained
+  COM_EN can leave static electrode drive after an MCU reset. Test reset with
+  the panel powered and check TP14 and TP15.
+- J4 pin 1 is VBAT. Check the actual harness polarity and protected pack limits.
+  Grounded NTC provides no cell temperature measurement. Keep charging disabled
+  until the pack and its temperature protection are qualified.
+
 ## Placement and routing
 
 Review a whole section at a time. Reserve the RF paths and their returns first, then
