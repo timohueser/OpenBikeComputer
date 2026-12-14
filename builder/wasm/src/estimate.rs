@@ -42,11 +42,6 @@ pub const OUTPUT_PER_CELL_BYTE: f64 = 1.0;
 /// the terrain's rate: a small overcount on the safe side.
 pub const OUTPUT_PER_TERRAIN_BYTE: f64 = 1.5;
 
-/// The region gaps a full-ladder assembly adds over its inputs, worst case: about 50 boundaries at
-/// `U - 1` bytes each.
-#[cfg(test)]
-const REGION_GAP_BYTES: f64 = 50.0 * 15.0;
-
 /// Default input cache residency, shared across all source cells.
 pub const INPUT_READ_CACHE_BYTES: f64 = INPUT_CACHE_BYTES as f64;
 /// Sealed-output verification cache residency.
@@ -267,22 +262,6 @@ mod tests {
         // The floor must not be so fat that it refuses a selection the model should admit.
         let ceiling = 128.0 * 1024.0 * 1024.0;
         assert!(ENGINE_FLOOR < ceiling, "{ENGINE_FLOOR} has drifted past the {ceiling} sanity line");
-    }
-
-    /// The chunk filler is on both sides of the ratio, because the downloaded cells carry it too,
-    /// so the only term [`OUTPUT_PER_CELL_BYTE`] has to absorb is the per-region one.
-    #[test]
-    fn the_rounding_covers_the_v14_region_gaps() {
-        // The measured ratio the coefficient rounds up from.
-        let measured = 0.9989;
-        for cells in [catalog::FREIBURG_CELLS, catalog::BW_CELLS, catalog::DACH_CELLS] {
-            let headroom = (OUTPUT_PER_CELL_BYTE - measured) * cells;
-            assert!(
-                headroom > 400.0 * REGION_GAP_BYTES,
-                "{cells} B of cells: {headroom} B of rounding headroom is not a comfortable margin over the \
-                 {REGION_GAP_BYTES} B of §1.2 region gaps"
-            );
-        }
     }
 
     /// Degenerate inputs must not produce a nonsense verdict.

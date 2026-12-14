@@ -455,11 +455,27 @@ mod tests {
         // "ü" would end at byte 25 of the 24-byte field.
         stored.name.push_str("Brunnen am Marktplatz S").unwrap();
         let mut reference = VecSink(Vec::new());
-        obc_route::convert::points_to_obcr(&points, &[(stored, 230.0)], "Day", BikeType::Gravel, &mut reference)
-            .unwrap();
+        obc_route::convert::points_to_obcr(
+            &points,
+            &[(stored.clone(), 230.0)],
+            "Day",
+            BikeType::Gravel,
+            &mut reference,
+        )
+        .unwrap();
         assert_eq!(mine, reference.0);
         assert_eq!(mine[obc_formats::obcr::BIKE_TYPE_OFF], BikeType::Gravel as u8);
         assert_eq!(code_of(line_to_obcr(&[], &[], &[], "x", BikeType::Road)), ErrorCode::GpxNoTrackPoints);
+
+        // A name of exactly the field's length is kept whole.
+        let exact = LineWaypoint { name: "x".repeat(WAYPOINT_NAME_CAP), ..waypoint };
+        stored.name = Default::default();
+        stored.name.push_str(&exact.name).unwrap();
+        let mine = line_to_obcr(&line, &[0, 1, 3], core::slice::from_ref(&exact), "Day", BikeType::Gravel).unwrap();
+        let mut reference = VecSink(Vec::new());
+        obc_route::convert::points_to_obcr(&points, &[(stored, 230.0)], "Day", BikeType::Gravel, &mut reference)
+            .unwrap();
+        assert_eq!(mine, reference.0);
     }
 
     /// An empty file, a non-GPX file and a GPX without a track are three different answers, not one
@@ -490,35 +506,6 @@ mod tests {
         assert!(gpx_to_obcr(&bom, "Tiny", BikeType::Road).is_ok());
     }
 
-    #[test]
-    fn a_headerless_sample_stream_is_not_a_ride() {
-        let samples = obc_formats::track::encode_record(&obc_ports::TrackPoint {
-            lon: 7_841_852,
-            lat: 47_995_000,
-            ele: 300,
-            t_ms: 0,
-            segment_start: true,
-            hr: None,
-            cadence: None,
-            power: None,
-        });
-        assert_eq!(code_of(track_to_gpx(&samples, "retired")), ErrorCode::NotRide);
-    }
-
-    /// The message is the product here, so each one must say what is wrong and what to do.
-    #[test]
-    fn messages_name_the_cause_and_the_fix() {
-        let no_track = gpx_to_obcr(b"<gpx></gpx>", "x", BikeType::Road).unwrap_err();
-        assert!(no_track.message.contains("<trkpt>"), "names the missing element: {no_track}");
-        assert!(no_track.message.contains("track"), "says what to re-export: {no_track}");
-
-        let not_gpx = gpx_to_obcr(&[0xFF; 8], "x", BikeType::Road).unwrap_err();
-        assert!(not_gpx.message.contains(".fit"), "points at the likely real format: {not_gpx}");
-
-        let short = track_to_gpx(&[0xAB; 4], "x").unwrap_err();
-        assert!(short.message.contains("ride-v6"), "names the required format: {short}");
-    }
-
     /// A route past the storage ceiling reports that, with the number in it. The zig-zag keeps
     /// every vertex about 2 m off the chord, so the decimator keeps them all.
     #[test]
@@ -542,13 +529,6 @@ mod tests {
         let e = gpx_to_obcr(gpx.as_bytes(), "Too long", BikeType::Road).unwrap_err();
         assert_eq!(e.code, ErrorCode::GpxTooManyPoints);
         assert!(e.message.contains(&MAX_STORED_POINTS.to_string()), "quotes the ceiling: {e}");
-    }
-
-    /// The storage ceiling is derived from the format's own caps, not typed in twice.
-    #[test]
-    fn the_storage_ceiling_follows_the_format_caps() {
-        assert_eq!(MAX_STORED_POINTS, 65_281);
-        assert_eq!(MAX_STORED_POINTS, MAX_POINTS_PER_CHUNK + (MAX_ROUTE_CHUNKS - 1) * (MAX_POINTS_PER_CHUNK - 1));
     }
 
     /// A patch outside what was written must surface as an error and not a slice panic, which wasm

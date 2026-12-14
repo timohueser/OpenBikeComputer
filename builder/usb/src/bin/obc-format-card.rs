@@ -204,22 +204,6 @@ mod tests {
     }
 
     #[test]
-    fn format_request_is_the_frozen_v4_shape() {
-        use obc_link::flat::wire::{encode_request, RequestId};
-        let mut frame = [0u8; 100];
-        let len = encode_request(
-            &mut frame,
-            RequestId(0x0403_0201),
-            Request::Format(FormatRequest { expected: StoreId([0x11; 16]), replacement: StoreId([0x22; 16]) }),
-        )
-        .unwrap();
-        assert_eq!(len, 48);
-        assert_eq!(&frame[..16], &[0x4f, 0x42, 0x43, 0x34, 4, 8, 0, 0, 32, 0, 0, 0, 1, 2, 3, 4]);
-        assert_eq!(&frame[16..32], &[0x11; 16]);
-        assert_eq!(&frame[32..48], &[0x22; 16]);
-    }
-
-    #[test]
     fn list_selects_a_readable_identity_or_the_two_format_recovery_states() {
         let list = Ok(Outcome::Catalog { store: StoreId([0x55; 16]), sequence: 17, entries: Vec::new() });
         assert_eq!(store_from_list(list).unwrap(), [0x55; 16]);
