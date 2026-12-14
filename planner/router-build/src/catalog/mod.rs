@@ -3,11 +3,13 @@
 pub(crate) mod assemble;
 mod connector;
 mod long;
+pub(crate) mod loops;
 mod merge;
 pub mod sources;
 pub mod trails;
 
 use crate::facts::shares::Roads;
+use crate::overlays::rank;
 use crate::source::{Data, Id, Relation, Relations, Table, Tags};
 use crate::work::Guard;
 use merge::{Merge, Probe};
@@ -224,16 +226,6 @@ fn graded(kind: &str) -> bool {
     kind != "bicycle"
 }
 
-fn rank(network: &str) -> u8 {
-    match network {
-        "iwn" | "icn" => 4,
-        "nwn" | "ncn" => 3,
-        "rwn" | "rcn" => 2,
-        "lwn" | "lcn" => 1,
-        _ => 0,
-    }
-}
-
 fn description(text: &str) -> &str {
     let Some((end, _)) = text.char_indices().nth(DESCRIPTION_CHARS) else { return text };
     // A space right after the limit also ends a word.
@@ -244,23 +236,21 @@ fn description(text: &str) -> &str {
     }
 }
 
-/// The OSM tag fields of a record. A route in France has no `symbol`: the marks of the French
-/// networks belong to their federation.
-fn header(relation: &Relation, kind: &str, french: bool) -> Map<String, Value> {
+/// The OSM tag fields of a record.
+fn header(relation: &Relation, kind: &str) -> Map<String, Value> {
     let tags = &relation.tags;
     let mut record = Map::new();
     record.insert("id".into(), json!(relation.id));
     record.insert("kind".into(), json!(kind));
     record.insert("rank".into(), json!(rank(tag(tags, "network"))));
     let website = ["website", "contact:website", "url"].into_iter().map(|key| tag(tags, key)).find(|w| !w.is_empty());
-    let symbol = if french { "" } else { tag(tags, "osmc:symbol") };
     for (field, value) in [
         ("name", tag(tags, "name")),
         ("ref", tag(tags, "ref")),
         ("operator", tag(tags, "operator")),
         ("description", description(tag(tags, "description"))),
         ("website", website.unwrap_or("")),
-        ("symbol", symbol),
+        ("symbol", tag(tags, "osmc:symbol")),
     ] {
         if !value.is_empty() {
             record.insert(field.into(), json!(value));
@@ -394,6 +384,7 @@ pub struct Report {
     pub seconds: f64,
     /// What became of the jobs of each second source, by its id; null without one.
     pub sources: Value,
+    pub generated: Value,
 }
 
 /// The median, the 90th percentile and the maximum.
@@ -454,6 +445,9 @@ impl Report {
         if !self.sources.is_null() {
             report["sources"] = self.sources.clone();
         }
+        if !self.generated.is_null() {
+            report["generated"] = self.generated.clone();
+        }
         report
     }
 }
@@ -471,11 +465,12 @@ pub fn check(profiles: &[Profile]) -> Result<(), String> {
 /// package is installed whole into a work folder for the time of the catalog. A router holds only
 /// its search, so the workers are the CPUs. Returns each trail, as `trails::trails` gives it, and
 /// the report.
-pub fn write(
+pub(crate) fn write(
     directory: &Path,
     cells: &Path,
     osm: Data,
     sources: Option<&Path>,
+    walks: Option<loops::Candidates>,
 ) -> Result<(Vec<(Value, Value)>, Report), String> {
     let started = Instant::now();
     let sources = sources.map(sources::read).transpose()?.unwrap_or_default();
@@ -488,7 +483,10 @@ pub fn write(
     eprintln!("Installed {} files of {} bytes for the route catalog", installed.files, installed.bytes);
     let region = planner_router::open(&target, false).map_err(|e| e.to_string())?;
     let workers = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let (records, mut report) = catalog(&region, osm, sources, workers, SECTION_M)?;
+    let (mut records, mut report) = catalog(&region, osm, sources, workers, SECTION_M)?;
+    if let Some(walks) = walks {
+        loops::select(&region, walks, &mut records, &mut report)?;
+    }
     let trails = trails::trails(&records);
     report.trails_by_hours =
         trails.iter().filter(|(_, record)| record["stage_count"].as_u64().is_none_or(|count| count < 2)).count();
@@ -828,7 +826,7 @@ fn catalog<H: Host>(
             Some(source) => source.header(),
             None => {
                 let relation = relations.get(job).expect("an OSM job is in the data");
-                header(&relation, route_kind(&relation.tags).unwrap_or(""), false)
+                header(&relation, route_kind(&relation.tags).unwrap_or(""))
             }
         };
         let route = kept.get_mut(&record).expect("a successor is kept");
@@ -857,7 +855,7 @@ fn catalog<H: Host>(
         let kind = route_kind(&relation.tags).expect("a cut route has a kind");
         let roundtrip = tag(&relation.tags, "roundtrip") == "yes";
         let (mut record, points) =
-            long::record(header(&relation, kind, false), roundtrip, kind, &parts_of(id, None), false, 0)
+            long::record(header(&relation, kind), roundtrip, kind, &parts_of(id, None), false, 0)
                 .expect("a cut route keeps a section");
         if let Some(trail) = unnamed.get(&id).and_then(|listers| relations.get(listers[0])) {
             named_after(&mut record, name_and_ref(&trail));
@@ -906,7 +904,7 @@ fn catalog<H: Host>(
             continue;
         }
         let roundtrip = tag(&relation.tags, "roundtrip") == "yes";
-        let header = header(&relation, &kind, false);
+        let header = header(&relation, &kind);
         let Some((record, points)) = long::record(header, roundtrip, &kind, &parts, connector, leaves.len()) else {
             drops.insert(relation.id, Reason::NoStages);
             continue;
@@ -1085,7 +1083,7 @@ fn route<H: Host>(
     let roundtrip = tag(&job.relation.tags, "roundtrip") == "yes";
     let own = runs.concat();
     let main = Line { runs, own, close_m: roundtrip.then_some(ROUNDTRIP_M) };
-    let mut header = header(&job.relation, &job.kind, false);
+    let mut header = header(&job.relation, &job.kind);
     if let Some(trail) = &job.named_by {
         named_after(&mut header, name_and_ref(trail));
     }
@@ -1271,7 +1269,11 @@ fn planned<H: Host>(
     // An out-and-back spur retraces its nodes; its tip is a turnaround.
     let tips: Vec<usize> = (1..line.len().saturating_sub(1)).filter(|&k| line[k - 1] == line[k + 1]).collect();
     let mut limits = Limits { control: Control::default(), max_calls: SEARCH_CALLS * profiles.len(), calls: 0 };
-    let plan = shape::shape(router, profiles, line, &tips, length, closed, &mut limits);
+    let plan = if header.contains_key("made") {
+        loops::plan(router, profiles[0], line, &tips, &mut limits)
+    } else {
+        shape::shape(router, profiles, line, &tips, length, closed, &mut limits)
+    };
     *calls += limits.calls;
     let plan = plan.map_err(|failure| match failure {
         Failure::TooManyPoints => Reason::TooManyPoints,
@@ -1292,6 +1294,9 @@ fn planned<H: Host>(
     // Every vertex of the plan route: a simple line can cut across a small piece of France.
     let french = crate::country::in_france(&geometry);
     let mut record = header.clone();
+    if record.contains_key("made") {
+        loops::check(&plan, line, &mut record)?;
+    }
     if french {
         record.remove("symbol");
     }

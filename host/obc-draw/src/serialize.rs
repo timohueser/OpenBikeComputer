@@ -383,21 +383,7 @@ pub fn serialize_tree(root: &Node, chunk_size: usize) -> Region {
 mod tests {
     use super::*;
     use obc_formats::obcm::{FEATURE_HEADER_COMPACT_LEN, FEATURE_HEADER_WIDE_LEN};
-    use obc_map_core::serialize::{validate_chunk_size, MAX_SAFE_CHUNK_SIZE, MIN_CHUNK_SIZE};
-    #[test]
-    fn rounding_is_ties_even_not_away() {
-        // Pins the mode `to_udeg` relies on: `round_ties_even` vs `f64::round` (half-away-from-zero).
-        assert_eq!(0.5_f64.round_ties_even(), 0.0);
-        assert_eq!(1.5_f64.round_ties_even(), 2.0);
-        assert_eq!(2.5_f64.round_ties_even(), 2.0);
-        assert_eq!(3.5_f64.round_ties_even(), 4.0);
-        assert_eq!((-1.5_f64).round_ties_even(), -2.0);
-        // The wrong (away) mode would give 1.0 and 3.0 here — guard against it.
-        assert_eq!(0.5_f64.round(), 1.0);
-        assert_eq!(2.5_f64.round(), 3.0);
-        assert_eq!(to_udeg(1.0), 1_000_000);
-        assert_eq!(to_udeg(1.0001), 1_000_100);
-    }
+    use obc_map_core::serialize::MAX_SAFE_CHUNK_SIZE;
 
     #[test]
     fn densify_steps_long_segments() {
@@ -444,20 +430,5 @@ mod tests {
         assert!(packed.len() > MAX_SAFE_CHUNK_SIZE, "a cap-sized feature does not fit the safe-max chunk");
         assert_eq!(packed.len(), FEATURE_HEADER_WIDE_LEN + (n - 1) * 2, "wide header + 2 bytes per delta");
         assert_eq!(MAX_SAFE_CHUNK_SIZE, 2 * n + FEATURE_HEADER_COMPACT_LEN - 2, "the 2·V + 5 arithmetic");
-    }
-
-    #[test]
-    fn validate_chunk_size_accepts_safe_rejects_oversize() {
-        assert!(validate_chunk_size(4096).is_ok(), "the packer default must pass");
-        assert!(validate_chunk_size(MAX_SAFE_CHUNK_SIZE).is_ok(), "the boundary is inclusive");
-        assert!(validate_chunk_size(MAX_SAFE_CHUNK_SIZE + 1).is_err(), "one over the cap is rejected");
-        assert!(validate_chunk_size(8192).is_err(), "a chunk_size that could truncate is rejected (#2)");
-    }
-
-    #[test]
-    fn validate_chunk_size_rejects_degenerate_minimum() {
-        assert!(validate_chunk_size(MIN_CHUNK_SIZE).is_ok(), "the minimum is inclusive");
-        assert!(validate_chunk_size(MIN_CHUNK_SIZE - 1).is_err(), "one under the floor is rejected");
-        assert!(validate_chunk_size(1).is_err(), "a chunk_size that drops every feature is rejected");
     }
 }

@@ -121,17 +121,16 @@ fn chains(graph: &Graph, roads: impl Iterator<Item = usize>) -> Vec<Vec<Edge>> {
 
 /// Writes a new `ways.sqlite` of the roads of `graph` at `path`.
 pub fn write(path: &Path, graph: &Graph) -> Result<Report, String> {
-    let text = |e: rusqlite::Error| e.to_string();
-    let mut database = Connection::open(path).map_err(text)?;
-    database.execute_batch("PRAGMA journal_mode=OFF; PRAGMA user_version=1;").map_err(text)?;
-    let transaction = database.transaction().map_err(text)?;
+    let mut database = Connection::open(path).map_err(overlays::text)?;
+    database.execute_batch("PRAGMA journal_mode=OFF; PRAGMA user_version=1;").map_err(overlays::text)?;
+    let transaction = database.transaction().map_err(overlays::text)?;
     transaction
         .execute_batch(
             "CREATE TABLE stretches(block INTEGER NOT NULL, way INTEGER NOT NULL, minzoom INTEGER NOT NULL,
             slope INTEGER, mtb INTEGER, sac INTEGER, trail INTEGER NOT NULL, coordinates BLOB NOT NULL);",
         )
-        .map_err(text)?;
-    let mut insert = transaction.prepare("INSERT INTO stretches VALUES (?,?,?,?,?,?,?,?)").map_err(text)?;
+        .map_err(overlays::text)?;
+    let mut insert = transaction.prepare("INSERT INTO stretches VALUES (?,?,?,?,?,?,?,?)").map_err(overlays::text)?;
     let mut report = Report::default();
     // The roads are in a spatial order: this groups them by way.
     let rows: Column<(u32, u32)> = (0..graph.roads.len()).map(|r| (graph.roads.way_row(r), r as u32)).collect();
@@ -193,7 +192,7 @@ pub fn write(path: &Path, graph: &Graph) -> Result<Report, String> {
                             trail,
                             coordinates
                         ])
-                        .map_err(text)?;
+                        .map_err(overlays::text)?;
                 }
                 report.stretches += 1;
                 start = end;
@@ -202,9 +201,9 @@ pub fn write(path: &Path, graph: &Graph) -> Result<Report, String> {
         report.ways += u64::from(report.stretches > before);
     }
     drop(insert);
-    transaction.execute_batch("CREATE INDEX stretches_block ON stretches(block);").map_err(text)?;
-    transaction.commit().map_err(text)?;
-    database.close().map_err(|(_, error)| text(error))?;
+    transaction.execute_batch("CREATE INDEX stretches_block ON stretches(block);").map_err(overlays::text)?;
+    transaction.commit().map_err(overlays::text)?;
+    database.close().map_err(|(_, error)| overlays::text(error))?;
     Ok(report)
 }
 

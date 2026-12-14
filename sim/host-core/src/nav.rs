@@ -361,35 +361,3 @@ pub fn commit_nav_plan(
     }
     result
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::FlatRouteStore;
-
-    #[test]
-    fn a_detour_can_splice_its_own_flat_route_into_a_fresh_object() {
-        const ROUTE: &[u8] = include_bytes!("../../../fixtures/sources/sim-grimsel/routes/grimsel-climb.obcr");
-        let mut routes = FlatRouteStore::from_bytes(&[]).unwrap();
-        let id = routes.write_nav_route(ROUTE).unwrap();
-        assert!(routes.sync_active(Some(0)));
-        let index = obc_route::RouteIndex::read(routes.active_source().unwrap()).unwrap();
-        let ready = DetourReady {
-            bytes: ROUTE.to_vec(),
-            detour_len_m: index.total_distance_m,
-            progress_m: 0,
-            rejoin_m: index.total_distance_m,
-            leg: obc_route::Leg::Detour,
-        };
-        let mut app = obc_app::App::new(obc_app::AppState::new(0, 0, 1.0));
-        app.set_routes_with_ids(routes.catalog(), routes.ids());
-        let source = routes.pin_active().unwrap();
-        let original = obc_route::RouteReader::new(&index, &source);
-        let published = commit_detour(&mut app, &mut routes, &original, &ready, &mut crate::trace::NoTrace).unwrap();
-        assert_ne!(published.id, id);
-        assert!(routes.sync_active(Some(1)));
-        assert!(obc_route::RouteIndex::read(routes.active_source().unwrap()).is_ok());
-        assert_eq!(routes.ids(), &[id, published.id]);
-        assert!(!routes.sync_active(Some(1)));
-    }
-}

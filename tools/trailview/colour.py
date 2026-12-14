@@ -333,11 +333,8 @@ def step():
     prepared = Prepared(step_request.files(request, "colour"), options["year"])
     sizes = bake(prepared, options["bounds"], variant, Path(request["output"]),
                  {"attribution": options["attribution"].format(year=options["year"]), "variant": variant})
-    step_request.metrics(request, {"bytes_per_zoom": sizes, "bytes_per_km2": per_km2(sizes, options["bounds"])})
-
-
-def per_km2(sizes, bounds):
-    return {name: round(sum(zooms.values()) / tiles.km2(bounds), 1) for name, zooms in sizes.items()}
+    per_km2 = {name: round(sum(zooms.values()) / tiles.km2(options["bounds"]), 1) for name, zooms in sizes.items()}
+    step_request.metrics(request, {"bytes_per_zoom": sizes, "bytes_per_km2": per_km2})
 
 
 def items(bounds, year):

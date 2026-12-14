@@ -6,15 +6,13 @@ export const REFRACTION = 0.13;
 /** Metres of drop per square metre of horizontal distance, for the vertex shader. */
 export const CURVATURE = (1 - REFRACTION) / (2 * EARTH_RADIUS);
 
-const RAD = Math.PI / 180;
+export const RAD = Math.PI / 180;
 
 /**
  * The local metric frame: an azimuthal equidistant projection about an origin, in metres east and
  * north. Its scale error is d² / 6R², so 0.04 % at 300 km. Heights are metres above sea level.
  */
 export interface Frame {
-    readonly lon: number;
-    readonly lat: number;
     local(lon: number, lat: number): [number, number];
     lonLat(east: number, north: number): [number, number];
 }
@@ -22,7 +20,6 @@ export interface Frame {
 export function frameAt(lon0: number, lat0: number): Frame {
     const sin0 = Math.sin(lat0 * RAD), cos0 = Math.cos(lat0 * RAD);
     return {
-        lon: lon0, lat: lat0,
         local(lon, lat) {
             const phi = lat * RAD, dl = (lon - lon0) * RAD;
             const x = Math.cos(phi) * Math.sin(dl);

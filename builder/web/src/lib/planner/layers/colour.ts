@@ -4,9 +4,9 @@ import type { Swatch, Theme } from './data-layer';
 const rgb = (hex: string): number[] => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 
 /** An ImageData pixel as one word of a little-endian Uint32Array view. */
-export function abgr(hex: string, alpha = 255): number {
+export function abgr(hex: string): number {
     const [r, g, b] = rgb(hex);
-    return ((alpha << 24) | (b << 16) | (g << 8) | r) >>> 0;
+    return ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
 }
 
 /** The colour a share `t` of the way from `a` to `b`. */

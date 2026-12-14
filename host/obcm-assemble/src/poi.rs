@@ -365,21 +365,6 @@ pub fn empty_layout(global_bbox: UBox) -> Result<PoiSection> {
 mod tests {
     use super::*;
 
-    /// The section as one `Vec` — the shape these pins want, which the writer itself does not have,
-    /// because it streams into whatever cursor the map's write hands it.
-    fn serialize(section: &PoiSection, at: usize) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        {
-            let mut sink = |b: &[u8]| -> Result<()> {
-                bytes.extend_from_slice(b);
-                Ok(())
-            };
-            emit(section, &mut MapWriter::new(crate::emit::SCALE, at as u64, &mut sink))
-                .expect("the section serialises");
-        }
-        bytes
-    }
-
     #[test]
     fn landmark_schedules_remap_services_without_changing_summit_heights() {
         let mut open = [0; POI_HOURS_BLOB_LEN];
@@ -413,7 +398,8 @@ mod tests {
     #[test]
     fn an_empty_section_is_a_full_directory_with_its_filler() {
         const AT: usize = 96; // a unit boundary, which is all a section offset may be
-        let bytes = serialize(&empty_layout((0, 0, 1_000_000, 1_000_000)).expect("an empty section lays out"), AT);
+        let section = empty_layout((0, 0, 1_000_000, 1_000_000)).expect("an empty section lays out");
+        let bytes = crate::emit::written(AT as u64, |w| emit(&section, w));
         assert_eq!(bytes[0], POI_CATEGORY_COUNT);
         assert_eq!(u16::from_le_bytes([bytes[1], bytes[2]]) as usize, POI_CHUNK_SIZE);
         let unit = crate::emit::SCALE.unit() as usize;

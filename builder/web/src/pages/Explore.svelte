@@ -34,7 +34,7 @@
     import HikePanel from './explore/HikePanel.svelte';
     import HikeRow from './explore/HikeRow.svelte';
     import Journey from './explore/Journey.svelte';
-    import { counts, defaultQuery, DRIVE_KM, driveCap, find, GRADE_TOP, keepQuery, keepSearch, loadBox, openingQuery, queryParams, reachBox, readQuery, storedQuery,
+    import { counts, defaultQuery, DRIVE_KM, driveCap, find, GRADE_TOP, keepQuery, keepSearch, loadBox, openingQuery, queryParams, reachBox, readQuery, ROUND_TRIPS, SHAPES, storedQuery,
         storedSearches, suggestions, wishesOf, type Loaded, type Query, type Row, type Shape, type Sort } from './explore/search';
     import { apply, changes, EXAMPLES, ignored, often, phraseTable, type Choice } from './explore/phrases';
     import { effectiveQuery, resetSlot, slotSet, slotWords, type SlotId } from './explore/slots';
@@ -611,7 +611,9 @@
             selected = stage = collection = undefined;
             trail = undefined;
             if (sort === 'grade') sort = 'match';
-            setQuery({ activity });
+            const current = hiking ? ROUND_TRIPS : SHAPES;
+            const shapes = query.shapes.join() === current.join() ? [...(activity === 'hiking' ? ROUND_TRIPS : SHAPES)] : query.shapes;
+            setQuery({ activity, shapes });
         }} />
 {/snippet}
 

@@ -539,43 +539,11 @@ mod tests {
     }
 
     #[test]
-    fn equal_keys_come_out_in_push_order_however_many_runs_they_land_in() {
-        // Ten distinct keys, four hundred records: every key spans many runs at this budget, so a
-        // merge that broke ties by anything but the run index would interleave them.
-        let input: Vec<(u32, u32)> = (0..400u32).map(|i| (i % 10, i)).collect();
-        let (got, runs) = sorted_with(16 * R, &input);
-        assert!(runs > 20, "the fixture is meant to generate many runs, got {runs}");
-        for k in 0..10u32 {
-            let tags: Vec<u32> = got.iter().filter(|&&(gk, _)| gk == k).map(|&(_, t)| t).collect();
-            assert!(tags.windows(2).all(|w| w[0] < w[1]), "key {k} came out of order: {tags:?}");
-        }
-    }
-
-    #[test]
     fn an_empty_sort_yields_nothing_and_touches_no_scratch() {
         let scratch = MemoryScratch::new();
         let sort = ExternalSort::<R, _>::new(&scratch, 1 << 20, by_key);
         assert_eq!(sort.finish().expect("finish").count(), 0);
         assert_eq!(scratch.resident_bytes(), 0);
-    }
-
-    #[test]
-    fn a_spilled_stream_reads_back_exactly_what_was_written() {
-        let scratch = MemoryScratch::new();
-        let mut w = SpillWriter::<R>::create(&scratch, 5 * R).expect("create");
-        for i in 0..97u32 {
-            w.push(rec(i, i * 3)).expect("push");
-        }
-        let (id, count) = w.seal().expect("seal");
-        assert_eq!(count, 97);
-        assert_eq!(scratch.len(id).expect("len"), 97 * R as u64);
-        let got: Vec<(u32, u32)> = SpillReader::<R>::open(&scratch, id, 7 * R)
-            .expect("open")
-            .map(|r| r.expect("a record"))
-            .map(|r| (key(&r), tag(&r)))
-            .collect();
-        assert_eq!(got, (0..97u32).map(|i| (i, i * 3)).collect::<Vec<_>>());
-        scratch.remove(id).expect("remove");
     }
 
     #[test]

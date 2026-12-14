@@ -24,11 +24,8 @@ SOURCES = {}
 
 
 def sha(path: Path) -> str:
-    digest = hashlib.sha256()
     with path.open("rb") as stream:
-        while data := stream.read(1024 * 1024):
-            digest.update(data)
-    return digest.hexdigest()
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def tar(head: bytes) -> bool:

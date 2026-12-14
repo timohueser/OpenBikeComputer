@@ -24,7 +24,6 @@ const PIER_REACH_M = 3;
 
 const CONCRETE = rgb('#9a978e'), CAP = rgb('#b3b0a7'), SOFFIT = rgb('#76746d'), WALKWAY = rgb('#a8a59c'), WOOD = rgb('#7d5c3d'), WOOD_DARK = rgb('#5d4430');
 const STEEL = rgb('#4a4d50'), ROOF = rgb('#7a3f2c'), ROOF_UNDER = rgb('#3e2a1e');
-const pierColour = (road: boolean) => (road ? CONCRETE : rgb('#8d8a82'));
 
 /** A railway's bridge: no parapets, which would stand between the decks of two tracks side by side, but a steel railing. */
 const isTrack = (line: Line) => line.code >= RAIL_CODE;
@@ -216,7 +215,7 @@ function piers(b: MeshBuilder, list: Feature[], tile: Node, lines: Line[], owns:
             // Along and across the line, in world units per metre.
             const [gx, gy] = [dx / l / unit, dy / l / unit], [cx, cy] = [dy / l / unit, -dx / l / unit];
             const corner = (a: number, c: number): [number, number] => [px + gx * a + cx * c, py + gy * a + cy * c];
-            const colour = pierColour(road);
+            const colour = road ? CONCRETE : rgb('#8d8a82');
             const faces: [[number, number], [number, number], [number, number, number]][] = [
                 [[thick, half], [thick, -half], [dx / l, -dy / l, 0]], [[-thick, -half], [-thick, half], [-dx / l, dy / l, 0]],
                 [[-thick, half], [thick, half], [dy / l, dx / l, 0]], [[thick, -half], [-thick, -half], [-dy / l, -dx / l, 0]],

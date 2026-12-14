@@ -46,9 +46,7 @@ mod walk;
 pub mod window;
 
 pub use cache::RouteCache;
-pub use climb::{
-    segment_climbs, ClimbSeg, Climbs, ElePt, MAX_CLIMBS, MAX_DROP, MAX_FLAT, MIN_AVG_GRADE, MIN_GAIN, MIN_LEN,
-};
+pub use climb::{segment_climbs, ClimbSeg, Climbs, ElePt, MAX_CLIMBS, MIN_AVG_GRADE, MIN_GAIN, MIN_LEN};
 pub use climb_profile::{ClimbProfile, COLS as CLIMB_PROFILE_COLS};
 pub use convert::{gpx_to_obcr, gpx_to_obcr_attributed, RouteStats};
 pub use corridor::{Corridor, MIN_DETOUR_SPAN_M};

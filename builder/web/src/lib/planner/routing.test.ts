@@ -3,7 +3,7 @@ import { calculateLine, pacedLine, profileId, regionProfiles, requestRoute, rout
 import { chunks, LegCache } from './route-legs';
 import { routeService } from '../../../test-support/planner/route-service';
 import { decodeRoutes, type AnswerRoute } from './route-answer';
-import { paceFactor, presetName, servedPresets, type BikeType } from './riding-profiles';
+import { paceFactor, servedPresets, type BikeType } from './riding-profiles';
 import { surfaceLines, surfaceRuns, surfaceShares, surfaceWindow } from './surface-data';
 import { daySegments, planView, removeRoutePoint, setEndpoint, type RoutePoint, type Trip } from './editor';
 import { cumulative, kmPerDegree, type Coordinate } from './geo';
@@ -36,7 +36,7 @@ describe('routing integration', () => {
         const served = await regionProfiles();
         expect([servedPresets('gravel', served), servedPresets('hiking', served), servedPresets('mtb', served), servedPresets('road', served), servedPresets('road', undefined), servedPresets('mtb', undefined)])
             .toEqual([['Balanced', 'Less climbing'], ['Alpine'], ['Technical'], [], ['Balanced', 'Less climbing'], ['Balanced']]);
-        for (const id of profiles) expect(profileId({ ...trip(), bike: id.split('/')[0] as BikeType, preset: presetName(id) })).toBe(id);
+        for (const [i, preset] of ['Balanced', 'Less climbing', 'Alpine', 'Technical'].entries()) expect(profileId({ ...trip(), bike: profiles[i].split('/')[0] as BikeType, preset })).toBe(profiles[i]);
         // A saved plan with a preset that its activity does not have routes with Balanced.
         expect(profileId({ ...trip(), bike: 'road', preset: 'Shorter' })).toBe('road');
         expect(profileId({ ...trip(), bike: 'mtb', preset: 'Less climbing' })).toBe('mtb');

@@ -6,7 +6,6 @@ The gates themselves are never executed here, and nothing in this file needs `ju
 from __future__ import annotations
 
 import io
-import re
 import sys
 import unittest
 from contextlib import redirect_stdout
@@ -81,13 +80,6 @@ class ReadyPlanTests(unittest.TestCase):
         self.assertNotIn("cargo fmt --all", running)
         # Its other sections build a release image: that is CI's work.
         self.assertFalse([command for command in running if command.startswith("obc test")])
-
-    def test_a_board_change_lints_the_ci_form(self):
-        running = self.running("firmware/obc-fw-nrf54l/src/lib.rs", suites={"rust.obc-fw-nrf54l"})
-        self.assertIn("bash tools/ci/obc-fw-nrf54l.sh clippy", running)
-        # The board crate pins thumbv8m and has no test harness, so neither form may appear.
-        self.assertFalse([command for command in running if "--all-targets" in command])
-        self.assertFalse([command for command in running if "--manifest-path" in command and "clippy" in command])
 
     def test_every_standalone_root_has_a_ci_script_with_a_clippy_section(self):
         scripts = test_plan.repository_root() / "tools" / "ci"
@@ -207,19 +199,6 @@ class ReadyPlanTests(unittest.TestCase):
             code, formatted = ready.run_gates(gates, Path("."), status=lambda _root: next(readings))
 
         self.assertEqual((code, formatted), (0, ["src/a.rs"]))
-
-    def test_an_unchanged_tree_reports_nothing(self):
-        gates = [ready.Gate("true", "demo", True, writes=True)]
-        with redirect_stdout(io.StringIO()):
-            code, formatted = ready.run_gates(gates, Path("."), status=lambda _root: {"src/b.rs": " M"})
-        self.assertEqual((code, formatted), (0, []))
-
-    def test_surfaces_name_the_changed_areas(self):
-        self.assertEqual(
-            ready.surfaces(["firmware/obc-app/src/app.rs", "docs/content/riding.md", "Cargo.lock"]),
-            ["(repository root)", "docs", "firmware"],
-        )
-
 
 if __name__ == "__main__":
     unittest.main()

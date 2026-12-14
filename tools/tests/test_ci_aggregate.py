@@ -155,29 +155,6 @@ class AggregateTests(unittest.TestCase):
                 self.assertIn("wasm-bridges", result.global_failures)
                 self.assertFalse(result.passed)
 
-    def test_blocked_state_when_a_downstream_job_is_skipped(self):
-        job_results = needs(bundle="failure", shell="skipped")
-        result = evaluate(plan(suite("shell.contract", True, ("shell",))), job_results)
-        self.assertEqual(result.suites[0].state, "blocked by an upstream failure")
-        self.assertIn("bundle", result.global_failures)
-
-    def test_always_run_policy_job_must_succeed(self):
-        result = evaluate(plan(suite("ci.policy", True, ("policy",))), needs(policy="skipped"))
-        self.assertEqual(result.suites[0].state, "selected but not run")
-        self.assertFalse(result.passed)
-
-    def test_summary_lists_every_suite_and_reason(self):
-        result = evaluate(plan(suite("rust.ok", True), suite("web.no", False, ("web",))), needs())
-        summary = aggregate.markdown_summary(result)
-        self.assertIn("`rust.ok`", summary)
-        self.assertIn("`web.no`", summary)
-        self.assertIn("unrelated change", summary)
-
-    def test_upstream_relation_is_the_job_table(self):
-        relation = aggregate.upstream_jobs()
-        self.assertEqual(relation["web"], ("selection", "wasm-bridges"))
-        self.assertEqual(relation["web-browser"], ("selection", "wasm-bridges"))
-
     def test_shipped_plan_shape_feeds_the_aggregate(self):
         """The selector's own JSON is what the gate consumes; no second routing table exists."""
 

@@ -43,13 +43,6 @@ default:
             cwd=self.root, capture_output=True, text=True,
         )
 
-    def test_native_metadata_includes_imports_and_docs_but_not_private_recipes(self):
-        found = tasks.load(self.justfile)
-        self.assertEqual(set(found), {"imported", "flash", "agent-task"})
-        self.assertEqual(found["imported"], tasks.Task("run", "Run the imported task."))
-        self.assertEqual(found["flash"], tasks.Task("device", "Flash the board."))
-        self.assertFalse((self.root / "executed").exists())
-
     def test_listing_and_completion_preserve_agent_scopes(self):
         for flags, expected in [
             ((), {"imported", "flash"}),

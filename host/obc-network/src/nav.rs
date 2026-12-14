@@ -29,7 +29,7 @@ type EdgeKey = (u32, u32, Vec<(i32, i32)>, u8);
 /// splits it. Each neighbor's coordinate is stored as an `i16` µdeg delta from the record's own
 /// node, so both endpoints of every edge must sit within `i16` range of each other; `32 000` keeps a
 /// margin below `i16::MAX`.
-const MAX_ENDPOINT_DELTA_UDEG: i64 = 32_000;
+pub(crate) const MAX_ENDPOINT_DELTA_UDEG: i64 = 32_000;
 
 /// Maximum edge `length_m` before [`build_graph`] splits it. A neighbor's cost is a `u16`, and
 /// `60 000` keeps a margin below `u16::MAX`.
@@ -81,13 +81,6 @@ pub struct NavStats {
     pub components_kept: usize,
     /// Edges dropped with the pruned islands.
     pub edges_dropped: usize,
-}
-
-impl NavGraph {
-    /// Total edge length in kilometers, for the pack-log summary.
-    pub fn total_km(&self) -> f64 {
-        self.edges.iter().map(|e| e.length_m as f64).sum::<f64>() / 1000.0
-    }
 }
 
 /// Great-circle length of a polyline (µdeg points) in metres, rounded and saturating into `u32`. The
@@ -164,10 +157,9 @@ pub fn build_graph_with(ways: &[RoutableWay], min_component_edges: usize) -> (Na
     }
 
     // Pass C: island pruning.
-    let (nodes, edges, stats) = prune_islands(nodes, edges, min_component_edges, None);
+    let (mut nodes, edges, stats) = prune_islands(nodes, edges, min_component_edges, None);
 
     // Pass D: split edges so the serialized i16 deltas and u16 costs hold.
-    let mut nodes = nodes;
     let mut split: Vec<Edge> = Vec::with_capacity(edges.len());
     for e in edges {
         split_edge(e, &mut nodes, &mut split);
@@ -216,7 +208,7 @@ pub fn build_graph_cut(
     min_component_edges: usize,
     is_junction: &dyn Fn(JunctionKey, (i32, i32)) -> bool,
     on_boundary: &dyn Fn((i32, i32)) -> bool,
-) -> (NavGraph, NavStats) {
+) -> NavGraph {
     let mut dense_id: HashMap<JunctionKey, u32> = HashMap::new();
     let mut nodes: Vec<Node> = Vec::new();
     let mut intern = |key: JunctionKey, coord: (i32, i32)| -> u32 {
@@ -246,13 +238,12 @@ pub fn build_graph_cut(
         }
     }
 
-    let (nodes, edges, stats) = prune_islands(nodes, edges, min_component_edges, Some(on_boundary));
-    let mut nodes = nodes;
+    let (mut nodes, edges, _) = prune_islands(nodes, edges, min_component_edges, Some(on_boundary));
     let mut split: Vec<Edge> = Vec::with_capacity(edges.len());
     for e in edges {
         split_edge(e, &mut nodes, &mut split);
     }
-    (NavGraph { nodes, edges: split }, stats)
+    NavGraph { nodes, edges: split }
 }
 
 /// Split out one edge `keys/coords[start..=end]` and push it, deduped. `start` and `end` are both
@@ -620,7 +611,7 @@ pub fn format_summary(g: &NavGraph, stats: &NavStats) -> String {
          nav kinds: {}",
         g.nodes.len(),
         g.edges.len(),
-        g.total_km(),
+        g.edges.iter().map(|e| e.length_m as f64).sum::<f64>() / 1000.0,
         stats.components_found,
         stats.components_kept,
         stats.edges_dropped,

@@ -84,11 +84,8 @@ pub fn ranges(source: OsmId, line: &LineString, tags: &Tags, endpoints: &[(usize
         if !tags.contains_key("addr:street") && !tags.contains_key("addr:place") {
             inherited.insert("_inherited".into(), "yes".into());
         }
-        for (_, value) in [("addr:postcode", at.get("addr:postcode")), ("addr:postcode", bt.get("addr:postcode"))] {
-            if let Some(code) = value {
-                inherited.insert("addr:postcode".into(), code.clone());
-                break;
-            }
+        if let Some(code) = at.get("addr:postcode").or_else(|| bt.get("addr:postcode")) {
+            inherited.insert("addr:postcode".into(), code.clone());
         }
         for (key, value) in at.iter() {
             if key.starts_with("addr:") && !inherited.contains_key(key) {

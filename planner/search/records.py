@@ -58,6 +58,7 @@ def unnamed_kinds():
 
 
 def usable(p):
+    # Photon derives postcode centroids from addresses without an OSM identity.
     return not (p['osm_key'] == 'place' and p['osm_value'] == 'postcode' and not p.get('object_type'))
 
 

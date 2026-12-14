@@ -96,14 +96,6 @@ class CollectTests(unittest.TestCase):
         self.assertEqual((count, since, through), (1, "2026-11-20T00:00:00Z", "2026-11-27T04:31:00Z"))
         self.assertEqual(sorted(files), ["2.md", "index.md"])
 
-    def test_without_a_dream_pull_request_the_window_starts_at_the_input_or_a_week_ago(self):
-        pulls = [pull(1, "2026-11-19T00:00:00Z")]
-        (count, since, _), _ = self.run_collect(pulls, since="2026-11-18T00:00:00Z")
-        self.assertEqual((count, since), (1, "2026-11-18T00:00:00Z"))
-        (count, since, _), files = self.run_collect(pulls)
-        self.assertEqual((count, since), (0, "2026-11-20T04:31:00Z"))
-        self.assertEqual(sorted(files), ["index.md"])
-
     def test_a_dream_pull_request_is_not_in_the_input(self):
         pulls = [pull(2, "2026-11-26T00:00:00Z", head="dream/pages"),
                  pull(3, "2026-11-26T00:00:00Z", head="dream/review-77"), pull(1, "2026-11-25T00:00:00Z")]

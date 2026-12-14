@@ -21,7 +21,6 @@ enum Field {
 }
 
 /// An ordered set of named fields.
-#[derive(Default)]
 pub struct Report(Vec<(String, Field)>);
 
 impl Report {
@@ -145,6 +144,16 @@ pub fn degrees(udeg: i64) -> Value {
     Value::String(format!("{:.6}", udeg as f64 / 1e6))
 }
 
+/// A bounding box in microdegrees, as a group of degrees.
+pub fn bbox(min_lat: i64, min_lon: i64, max_lat: i64, max_lon: i64) -> Report {
+    let mut out = Report::new();
+    out.put("min_lat", degrees(min_lat))
+        .put("min_lon", degrees(min_lon))
+        .put("max_lat", degrees(max_lat))
+        .put("max_lon", degrees(max_lon));
+    out
+}
+
 /// A byte count with its human size beside it, so a section length reads at a glance.
 pub fn bytes(count: u64) -> Value {
     const UNITS: [(u64, &str); 3] = [(1 << 30, "GiB"), (1 << 20, "MiB"), (1 << 10, "KiB")];
@@ -176,15 +185,9 @@ mod tests {
             sample().text(),
             "format: obcm\nheader:\n  version: 18\nlods:\n  - level: 0\n    chunks: 4\npeaks: (none)\n"
         );
-    }
-
-    #[test]
-    fn json_parses_and_keeps_that_same_order() {
-        let text = sample().json();
-        let parsed: Value = serde_json::from_str(&text).expect("the report is valid JSON");
-        assert_eq!(parsed["header"]["version"], 18);
-        assert_eq!(parsed["lods"][0]["chunks"], 4);
-        assert_eq!(parsed["peaks"], Value::Array(Vec::new()));
-        assert!(text.find("\"format\"") < text.find("\"header\""), "declaration order survives");
+        // The JSON keeps the same order, which a sorted `serde_json::Map` would not.
+        let json = sample().json();
+        let at = |key: &str| json.find(&format!("\"{key}\"")).unwrap();
+        assert!(at("format") < at("header") && at("header") < at("lods") && at("lods") < at("peaks"));
     }
 }

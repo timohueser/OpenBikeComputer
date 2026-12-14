@@ -233,19 +233,119 @@ mod tests {
         spans
     }
 
-    #[test]
-    fn word_and_tail_bytes_both_reach_the_hash() {
-        // A 6-byte row is one word plus a 2-byte tail, the only test walking both loops, and a
-        // change in either part must change the hash.
-        let row = [1u8, 2, 3, 4, 5, 6];
-        assert_eq!(row_hash(&row), row_hash(&row));
-        for i in 0..row.len() {
-            let mut changed = row;
-            changed[i] ^= 0x80;
-            assert_ne!(row_hash(&changed), row_hash(&row), "byte {i} didn't affect the hash");
+    /// A small deterministic generator, so a failure names its case.
+    struct Lcg(u32);
+    impl Lcg {
+        fn below(&mut self, n: usize) -> usize {
+            self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (self.0 >> 8) as usize % n
         }
-        // Word-path position sensitivity: swapping bytes within a word changes the word value.
-        assert_ne!(row_hash(&[1, 2, 3, 4]), row_hash(&[4, 3, 2, 1]));
+    }
+
+    /// The maximal runs of `true` in `rows`, as `(first row, count)`: the naive version of the
+    /// span walk.
+    fn runs(rows: &[bool]) -> Vec<(u16, u16)> {
+        let mut out: Vec<(u16, u16)> = Vec::new();
+        for (y, &on) in rows.iter().enumerate() {
+            match out.last_mut() {
+                Some((y0, n)) if on && (*y0 + *n) as usize == y => *n += 1,
+                _ if on => out.push((y as u16, 1)),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// A frame of `rows` rows, and a copy in which each row that `changed` marks differs: one byte
+    /// changed, or two neighbouring unequal bytes swapped. The place varies, so the word loop, the
+    /// byte order within a word and the byte tail of the hash all decide a row.
+    fn frames(rng: &mut Lcg, rows: usize, stride: usize, changed: &[bool]) -> (Vec<u8>, Vec<u8>) {
+        let mut before: Vec<u8> = (0..rows * stride).map(|_| rng.below(64) as u8).collect();
+        let mut after = before.clone();
+        for y in (0..rows).filter(|&y| changed[y]) {
+            let i = y * stride + rng.below(stride);
+            if stride > 1 && rng.below(2) == 0 {
+                let (i, j) = if i + 1 < (y + 1) * stride { (i, i + 1) } else { (i - 1, i) };
+                let (a, b) = (before[i], before[i] ^ (1 + rng.below(63) as u8));
+                before[j] = b;
+                (after[i], after[j]) = (b, a);
+            } else {
+                after[i] ^= 1 + rng.below(63) as u8;
+            }
+        }
+        (before, after)
+    }
+
+    /// The spans are exactly the maximal runs of changed rows, for every frame shape: no row is
+    /// missed, none is pushed without a change, and a second diff of the same frame is empty.
+    #[test]
+    fn diff_spans_are_the_maximal_runs_of_changed_rows() {
+        let mut rng = Lcg(0x0bc0_d1ff);
+        for case in 0..2_000 {
+            let (rows, stride) = (1 + rng.below(20), [1, 2, 3, 4, 6, 8, 11][rng.below(7)]);
+            // All, none, and three densities of changed rows.
+            let density = rng.below(5);
+            let changed: Vec<bool> = (0..rows).map(|_| rng.below(4) < density).collect();
+            let (before, after) = frames(&mut rng, rows, stride, &changed);
+
+            let mut store = vec![0u32; rows];
+            let _ = diff(&mut store, &before, stride);
+            let spans = diff(&mut store, &after, stride);
+            assert_eq!(spans, runs(&changed), "case {case}: {rows} rows of {stride} bytes");
+            let mut covered = vec![false; rows];
+            assert_eq!(spans_missed_changes(&before, &after, stride, rows, &spans, &mut covered), 0, "case {case}");
+            assert_eq!(diff(&mut store, &after, stride), Vec::new(), "case {case}: nothing changed since");
+        }
+    }
+
+    /// With a live overlay, the spans are the changed rows outside the excluded rows, and the
+    /// store still tracks the excluded rows: after the push, nothing is owed.
+    #[test]
+    fn diff_clipped_spans_are_the_changed_rows_outside_the_exclude() {
+        const H: usize = 12;
+        let mut rng = Lcg(0x5ca1_ab1e);
+        for case in 0..2_000 {
+            let stride = [1, 2, 4, 5][rng.below(4)];
+            let density = rng.below(5);
+            let changed: Vec<bool> = (0..H).map(|_| rng.below(4) < density).collect();
+            let (before, after) = frames(&mut rng, H, stride, &changed);
+            // No overlay, or one anywhere in the frame, the first and the last row included.
+            let exclude = (rng.below(4) > 0).then(|| {
+                let y0 = rng.below(H);
+                (y0 as u16, 1 + rng.below(H - y0) as u16)
+            });
+            let outside: Vec<bool> = (0..H)
+                .map(|y| changed[y] && !exclude.is_some_and(|(y0, n)| (y0..y0 + n).contains(&(y as u16))))
+                .collect();
+
+            let mut rd = RowDiff::<H>::new();
+            let mut scratch = [(0u16, 0u16); 16];
+            let _ = rd.diff_clipped(&before, stride, None, &mut scratch);
+            rd.confirm();
+            let spans = rd.diff_clipped(&after, stride, exclude, &mut scratch).to_vec();
+            assert_eq!(spans, runs(&outside), "case {case}: exclude {exclude:?}");
+            rd.confirm();
+            assert_eq!(rd.diff_clipped(&after, stride, None, &mut scratch), [], "case {case}: excluded rows tracked");
+        }
+    }
+
+    /// `clip_span` emits the span minus the half-open exclude interval, for every small span and
+    /// non-empty interval: clear of it, touching it, straddling it, inside it and equal to it.
+    #[test]
+    fn clip_span_is_the_span_minus_the_exclude() {
+        const ROWS: u16 = 10;
+        for y0 in 0..ROWS {
+            for n in 1..=ROWS - y0 {
+                assert_eq!(clip(y0, n, None), vec![(y0, n)]);
+                for e0 in 0..ROWS {
+                    for e1 in e0 + 1..=ROWS {
+                        let kept: Vec<bool> =
+                            (0..ROWS).map(|y| (y0..y0 + n).contains(&y) && !(e0..e1).contains(&y)).collect();
+                        assert_eq!(clip(y0, n, Some((e0, e1))), runs(&kept), "[{y0}, +{n}) minus [{e0}, {e1})");
+                    }
+                }
+            }
+        }
     }
 
     /// The pre-fix hash collided on rows differing only in the top byte of their words, so the
@@ -276,101 +376,11 @@ mod tests {
         }
     }
 
-    #[test]
-    fn unchanged_frame_emits_no_spans() {
-        let fb = [10u8, 20, 30, 40, 50, 60]; // 3 rows × 2 bytes
-        let mut prev = [0u32; 3];
-        // Prime the store, then re-diff the identical frame: a redraw that changes nothing pushes nothing.
-        let _ = diff(&mut prev, &fb, 2);
-        assert_eq!(diff(&mut prev, &fb, 2), Vec::new());
-    }
-
-    #[test]
-    fn single_changed_row_is_a_one_row_span() {
-        let mut prev = [0u32; 4];
-        let fb0 = [0u8; 4 * 2];
-        let _ = diff(&mut prev, &fb0, 2); // prime
-                                          // Change only row 2.
-        let mut fb1 = fb0;
-        fb1[2 * 2] = 0xAB;
-        assert_eq!(diff(&mut prev, &fb1, 2), vec![(2, 1)]);
-    }
-
-    #[test]
-    fn adjacent_changed_rows_coalesce_into_one_span() {
-        let mut prev = [0u32; 5];
-        let fb0 = [0u8; 5 * 2];
-        let _ = diff(&mut prev, &fb0, 2);
-        let mut fb1 = fb0;
-        // Rows 1,2,3 change → one span (1, 3); row 0 and 4 unchanged bracket it.
-        for y in 1..=3 {
-            fb1[y * 2] = 0x11;
-        }
-        assert_eq!(diff(&mut prev, &fb1, 2), vec![(1, 3)]);
-    }
-
-    #[test]
-    fn an_unchanged_row_between_changes_splits_the_span() {
-        let mut prev = [0u32; 5];
-        let fb0 = [0u8; 5 * 2];
-        let _ = diff(&mut prev, &fb0, 2);
-        let mut fb1 = fb0;
-        // Rows 0 and 4 change, 1..=3 stay → two disjoint one-row spans, nothing in between pushed.
-        fb1[0] = 0x22;
-        fb1[4 * 2] = 0x33;
-        assert_eq!(diff(&mut prev, &fb1, 2), vec![(0, 1), (4, 1)]);
-    }
-
-    #[test]
-    fn a_changed_run_reaching_the_last_row_is_emitted() {
-        let mut prev = [0u32; 4];
-        let fb0 = [0u8; 4 * 2];
-        let _ = diff(&mut prev, &fb0, 2);
-        let mut fb1 = fb0;
-        // Rows 2,3 (the tail) change → the run-at-EOF branch emits (2, 2).
-        fb1[2 * 2] = 1;
-        fb1[3 * 2] = 1;
-        assert_eq!(diff(&mut prev, &fb1, 2), vec![(2, 2)]);
-    }
-
     /// Collect [`clip_span`]'s emitted sub-spans for `[y0, y0+n)` minus `exclude`.
     fn clip(y0: u16, n: u16, exclude: Option<(u16, u16)>) -> Vec<(u16, u16)> {
         let mut out = Vec::new();
         clip_span(y0, n, exclude, &mut |s, c| out.push((s, c)));
         out
-    }
-
-    #[test]
-    fn clip_span_no_exclude_passes_through() {
-        assert_eq!(clip(10, 5, None), vec![(10, 5)]);
-    }
-
-    #[test]
-    fn clip_span_clear_of_exclude_passes_through() {
-        // Span entirely below the bulge, and entirely above it.
-        assert_eq!(clip(0, 10, Some((20, 30))), vec![(0, 10)]);
-        assert_eq!(clip(40, 10, Some((20, 30))), vec![(40, 10)]);
-    }
-
-    #[test]
-    fn clip_span_straddling_exclude_splits_in_two() {
-        // [0, 100) minus the bulge [40, 60) → [0, 40) and [60, 100).
-        assert_eq!(clip(0, 100, Some((40, 60))), vec![(0, 40), (60, 40)]);
-    }
-
-    #[test]
-    fn clip_span_inside_exclude_emits_nothing() {
-        // A changed span fully within the bulge is owned by the overlay composite — push nothing.
-        assert_eq!(clip(45, 10, Some((40, 60))), Vec::new());
-    }
-
-    #[test]
-    fn clip_span_boundaries_are_half_open() {
-        // Touching the exclude start from below keeps the [a, e0) part; reaching exactly e1 keeps from e1.
-        assert_eq!(clip(30, 20, Some((40, 60))), vec![(30, 10)]); // [30,50) minus [40,60) → [30,40)
-        assert_eq!(clip(50, 20, Some((40, 60))), vec![(60, 10)]); // [50,70) minus [40,60) → [60,70)
-                                                                  // A span that exactly equals the exclude interval emits nothing.
-        assert_eq!(clip(40, 20, Some((40, 60))), Vec::new());
     }
 
     /// Run `diff_clipped` over a 6-row × 2-byte frame with a 16-slot scratch (the device shape).
@@ -412,39 +422,6 @@ mod tests {
     }
 
     #[test]
-    fn diff_clipped_clips_changed_spans_around_the_exclude() {
-        let mut rd = RowDiff::<6>::new();
-        let fb0 = [0u8; 6 * 2];
-        let _ = pushed(&mut rd, &fb0, None);
-        let mut fb1 = fb0;
-        // Rows 1..=4 change; the exclude [2, 4) splits the span into (1,1) and (4,1).
-        for y in 1..=4 {
-            fb1[y * 2] = 0x55;
-        }
-        assert_eq!(diff_clipped(&mut rd, &fb1, Some((2, 2))), vec![(1, 1), (4, 1)]);
-    }
-
-    #[test]
-    fn diff_clipped_updates_the_store_for_excluded_rows() {
-        let mut rd = RowDiff::<6>::new();
-        let fb0 = [0u8; 6 * 2];
-        let _ = pushed(&mut rd, &fb0, None);
-        let mut fb1 = fb0;
-        fb1[3 * 2] = 0x77; // row 3 changes, but is excluded this present
-        assert_eq!(diff_clipped(&mut rd, &fb1, Some((3, 1))), Vec::new());
-        // The store tracked the clean fb, so a later present does not re-push the excluded row.
-        assert_eq!(diff_clipped(&mut rd, &fb1, None), Vec::new());
-    }
-
-    #[test]
-    fn a_new_store_pushes_the_whole_frame_minus_the_exclude() {
-        let mut rd = RowDiff::<6>::new();
-        let fb = [9u8; 6 * 2];
-        // First present: everything is dirty; the exclude still clips its rows out.
-        assert_eq!(diff_clipped(&mut rd, &fb, Some((2, 2))), vec![(0, 2), (4, 2)]);
-    }
-
-    #[test]
     fn diff_clipped_overflow_falls_back_to_whole_frame_minus_exclude() {
         let mut rd = RowDiff::<6>::new();
         let fb0 = [0u8; 6 * 2];
@@ -457,24 +434,6 @@ mod tests {
         let mut scratch = [(0u16, 0u16); 2];
         let spans = rd.diff_clipped(&fb1, 2, Some((1, 1)), &mut scratch).to_vec();
         assert_eq!(spans, vec![(0, 1), (2, 4)]);
-    }
-
-    #[test]
-    fn oracle_passes_when_spans_cover_every_real_change() {
-        let stride = 2;
-        let rows = 5;
-        let prev_fb = [0u8; 5 * 2];
-        let mut cur_fb = prev_fb;
-        // Change rows 1 and 3 (bytes 1*stride and 3*stride).
-        cur_fb[2] = 9;
-        cur_fb[6] = 9;
-        // Run the real diff to get the spans, then check the oracle is satisfied.
-        let mut store = [0u32; 5];
-        let _ = diff(&mut store, &prev_fb, stride); // seed the store from prev_fb
-        let spans = diff(&mut store, &cur_fb, stride);
-        assert_eq!(spans, vec![(1, 1), (3, 1)]);
-        let mut covered = [false; 5];
-        assert_eq!(spans_missed_changes(&prev_fb, &cur_fb, stride, rows, &spans, &mut covered), 0);
     }
 
     #[test]

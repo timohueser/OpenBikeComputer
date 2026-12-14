@@ -7,9 +7,9 @@ import {
   distinct,
   rank,
   norm,
+  centre,
 } from './web/engine.mjs';
 import {
-  centre,
   planKm,
   at,
   slice,
@@ -365,7 +365,6 @@ export function findPlaces(db, request, context, { all = false } = {}) {
       )
         continue;
       found.clear();
-      unknown = 0;
       sc.radial = km;
       collect([around(sc.focus, km)]);
       results = filter();

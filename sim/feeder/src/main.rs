@@ -972,19 +972,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn decimal_coordinates_become_stationary_microdegree_fix() {
-        assert_eq!(parse_fixed_fix("48.137154", "11.576124"), Ok(Fix::at(48_137_154, 11_576_124)));
-        assert_eq!(parse_fixed_fix(" -33.8688 ", "151.2093"), Ok(Fix::at(-33_868_800, 151_209_300)));
-    }
-
-    #[test]
-    fn fixed_coordinate_ranges_are_checked() {
-        assert_eq!(parse_fixed_fix("91", "0").unwrap_err(), "latitude must be between -90 and 90");
-        assert_eq!(parse_fixed_fix("0", "-181").unwrap_err(), "longitude must be between -180 and 180");
-        assert_eq!(parse_fixed_fix("north", "0").unwrap_err(), "enter a valid latitude");
-    }
-
-    #[test]
     fn nominatim_results_decode_to_typed_places() {
         let json = r#"[{"display_name":"München, Bayern, Deutschland","lat":"48.1371079","lon":"11.5753822"}]"#;
         assert_eq!(

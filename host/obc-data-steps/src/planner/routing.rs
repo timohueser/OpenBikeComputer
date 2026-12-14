@@ -27,7 +27,7 @@ pub static PLANNER_ROUTING_COSTS: Layer = Layer { revision: 5, ..work(step::COST
 pub static PLANNER_ROUTING_WAYS: Layer = Layer { format: 1, ..work(step::WAYS) };
 /// The routing package, its grid and the route network overlays.
 pub static PLANNER_ROUTING: Layer = Layer {
-    revision: 38,
+    revision: 41,
     ..whole("planner/routing", planner_router::cells::FORMAT, &[&ROUTER_SERVICE, &IOS_OFFLINE_ROUTER])
 };
 /// The facts of the catalog routes for the search of the Explore page, `specs/route-catalog.md`,
@@ -214,6 +214,17 @@ pub(super) fn route_source_step(
             &[planner_router_build::catalog::sources::FILE],
         )
     }))
+}
+
+/// Walk selection and the facts use the same places, terrain and optional canopy.
+pub(super) fn walks(steps: &mut [Step], terrain: Vec<Input>, canopy: bool) {
+    let routing = steps.iter_mut().find(|step| step.name == PLANNER_ROUTING.name).unwrap();
+    routing.inputs.push(Input::step(BOUNDED_OSM));
+    routing.inputs.extend(terrain);
+    if canopy {
+        routing.inputs.push(layer_files("planner/trailview-canopy", &["trailview-canopy.pmtiles"]));
+    }
+    routing.options["terrain_attribution"] = json!(attribution(GLO30));
 }
 
 /// The route facts and their grid. The facts read the canopy and the `snow-seasons` archive when

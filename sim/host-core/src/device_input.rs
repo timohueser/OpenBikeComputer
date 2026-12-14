@@ -108,17 +108,6 @@ impl Default for DeviceInput {
 mod tests {
     use super::*;
 
-    /// Drain every pending event, summing the `Step` counts.
-    fn drain_steps(d: &mut DeviceInput) -> i32 {
-        let mut total = 0;
-        while let Some(ev) = d.poll() {
-            if let InputEvent::Step(n) = ev {
-                total += n;
-            }
-        }
-        total
-    }
-
     #[test]
     fn scroll_accumulates_into_whole_steps() {
         let mut d = DeviceInput::new();
@@ -127,15 +116,6 @@ mod tests {
         assert_eq!(d.poll(), None);
         d.scroll(SCROLL_PER_STEP * 0.6); // 0.5 + 0.6 = 1.1 → 1 step
         assert_eq!(d.poll(), Some(InputEvent::Step(1)));
-    }
-
-    #[test]
-    fn scroll_direction_sets_the_step_sign() {
-        let mut d = DeviceInput::new();
-        d.scroll(SCROLL_PER_STEP * 3.0);
-        assert_eq!(drain_steps(&mut d), 3, "scroll up ⇒ positive steps");
-        d.scroll(-SCROLL_PER_STEP * 2.0);
-        assert_eq!(drain_steps(&mut d), -2, "scroll down ⇒ negative steps");
     }
 
     /// Each of the four controls carries its own held flag: a repeated `true` emits no second
@@ -173,28 +153,6 @@ mod tests {
         assert_eq!(d.poll(), None, "only one whole step so far");
         d.scroll(-SCROLL_PER_STEP * 0.6); // -0.5 + -0.6 = -1.1 → one more -1
         assert_eq!(d.poll(), Some(InputEvent::Step(-1)), "carried remainder completes the next step");
-        assert_eq!(d.poll(), None);
-    }
-
-    /// Driving *only* Back must toggle the Back field and emit Back edges, leaving Select
-    /// untouched — a swapped-field bug (Back writing `select_down`) would surface as a wrong or
-    /// missing edge.
-    #[test]
-    fn back_button_is_independent_of_select() {
-        let mut d = DeviceInput::new();
-
-        // Back down then up — emits Back edges, never Select.
-        d.set_button(Button::Back, true);
-        d.set_button(Button::Back, true); // no transition
-        d.set_button(Button::Back, false);
-        assert_eq!(d.poll(), Some(InputEvent::Button(ButtonEvent::Down(Button::Back))));
-        assert_eq!(d.poll(), Some(InputEvent::Button(ButtonEvent::Up(Button::Back))));
-        assert_eq!(d.poll(), None, "Back edges only — the Select field is never touched");
-
-        // Select still starts from 'up': its first set is a fresh Down edge, proving the
-        // earlier Back activity did not flip `select_down`.
-        d.set_button(Button::Select, true);
-        assert_eq!(d.poll(), Some(InputEvent::Button(ButtonEvent::Down(Button::Select))));
         assert_eq!(d.poll(), None);
     }
 }

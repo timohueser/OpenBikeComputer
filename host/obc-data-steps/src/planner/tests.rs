@@ -278,6 +278,9 @@ fn each_step_belongs_to_the_layer_of_its_producer() {
     let inputs = resolved(inputs(AREA, &OPTIONAL), &regions(), &store);
     crate::device::tests::with_model_areas(&store);
     let mut steps = Planner.steps(&root(), &inputs, &regions(), &store).unwrap().steps;
+    let routing = steps.iter().find(|step| step.name == "planner/routing").unwrap();
+    assert!(routing.inputs.iter().any(|i| matches!(i, Input::Step { name, .. } if name == "planner/osm/bounds")));
+    assert!(routing.inputs.iter().any(|i| matches!(i, Input::Snapshot { source, .. } if source == GLO30)));
     steps.extend(Device.steps_with_tool(&root(), &inputs, &regions(), &store, Ok(())).unwrap().steps);
     let layer = |name: &str| {
         let parts: Vec<&str> = name.split('/').collect();

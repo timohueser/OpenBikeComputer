@@ -75,19 +75,6 @@ pub struct Residency {
     pub output_sunk: bool,
 }
 
-impl Residency {
-    /// The browser's real path on an OPFS host: cells and spill on disk, the map written through
-    /// the sink.
-    pub fn streamed() -> Residency {
-        Residency { input_on_disk: true, output_sunk: true }
-    }
-
-    /// No escapes at all: the no-OPFS fallback, keeping cells, spill and the whole map.
-    pub fn resident() -> Residency {
-        Residency { input_on_disk: false, output_sunk: false }
-    }
-}
-
 /// What an assembly of this size would cost, and whether a browser can pay it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MemoryEstimate {
@@ -118,26 +105,10 @@ pub struct MemoryEstimate {
 /// share of that total: terrain is handed over as buffers and never read from OPFS.
 /// `merge_budget_bytes` is the engine's sort budget, which is the engine term on an OPFS host; a
 /// non-positive or non-finite value falls back to the engine's own default.
-pub fn estimate_memory(
-    network_band_bytes: f64,
-    total_cell_bytes: f64,
-    terrain_bytes: f64,
-    merge_budget_bytes: f64,
-    residency: Residency,
-) -> MemoryEstimate {
-    estimate_memory_with_budget(
-        network_band_bytes,
-        total_cell_bytes,
-        terrain_bytes,
-        merge_budget_bytes,
-        residency,
-        PRACTICAL_BUDGET,
-    )
-}
-
-/// [`estimate_memory`], against a budget the caller chooses. A phone's tab is evicted rather than
-/// slowed, so a caller that knows it is on one should lower the number. A non-finite or non-positive
-/// budget falls back to [`PRACTICAL_BUDGET`].
+///
+/// `budget` is what `fits` is judged against. A phone's tab is evicted rather than slowed, so a
+/// caller that knows it is on one should lower the number. A non-finite or non-positive budget
+/// falls back to [`PRACTICAL_BUDGET`].
 pub fn estimate_memory_with_budget(
     network_band_bytes: f64,
     total_cell_bytes: f64,
@@ -199,8 +170,19 @@ mod tests {
         pub const DACH_CELLS: f64 = 8.5e9;
     }
 
+    /// The browser's real path on an OPFS host: cells and spill on disk, the map written through
+    /// the sink.
+    const STREAMED: Residency = Residency { input_on_disk: true, output_sunk: true };
+    /// The no-OPFS fallback, keeping cells, spill and the whole map.
+    const RESIDENT: Residency = Residency { input_on_disk: false, output_sunk: false };
+
+    /// The estimate against the default budget.
+    fn estimate_memory(nav: f64, cells: f64, terrain: f64, sort: f64, residency: Residency) -> MemoryEstimate {
+        estimate_memory_with_budget(nav, cells, terrain, sort, residency, PRACTICAL_BUDGET)
+    }
+
     fn streamed(nav: f64, cells: f64, terrain: f64) -> MemoryEstimate {
-        estimate_memory(nav, cells, terrain, SORT, Residency::streamed())
+        estimate_memory(nav, cells, terrain, SORT, STREAMED)
     }
 
     /// An OPFS host that keeps the finished map instead of sinking it.
@@ -209,7 +191,7 @@ mod tests {
     }
 
     fn fallback(nav: f64, cells: f64, terrain: f64) -> MemoryEstimate {
-        estimate_memory(nav, cells, terrain, SORT, Residency::resident())
+        estimate_memory(nav, cells, terrain, SORT, RESIDENT)
     }
 
     /// A country-scale selection projects at about 0.89 GB on the sunk path: the budget-bounded
@@ -259,7 +241,7 @@ mod tests {
             catalog::FREIBURG_CELLS,
             catalog::FREIBURG_TERRAIN,
             SORT,
-            Residency::streamed(),
+            STREAMED,
             1024.0 * 1024.0 * 1024.0,
         );
         assert!(phone.fits, "a Regierungsbezirk fits a phone's tab: {}", phone.peak_bytes);
@@ -306,13 +288,13 @@ mod tests {
     /// Degenerate inputs must not produce a nonsense verdict.
     #[test]
     fn degenerate_inputs_clamp() {
-        let zero = estimate_memory(-1.0, -1.0, -1.0, SORT, Residency::resident());
+        let zero = estimate_memory(-1.0, -1.0, -1.0, SORT, RESIDENT);
         assert!(zero.fits);
-        let nav_only = estimate_memory(100.0 * MB, 0.0, 0.0, SORT, Residency::resident());
+        let nav_only = estimate_memory(100.0 * MB, 0.0, 0.0, SORT, RESIDENT);
         assert_eq!(nav_only.input_bytes, 100.0 * MB, "total_cell_bytes cannot be below the network band's share");
-        let bad_budget = estimate_memory(20.0 * MB, 60.0 * MB, 0.0, f64::NAN, Residency::streamed());
+        let bad_budget = estimate_memory(20.0 * MB, 60.0 * MB, 0.0, f64::NAN, STREAMED);
         assert!(bad_budget.engine_bytes > 0.0, "a NaN sort budget falls back to the engine default");
-        let all_terrain = estimate_memory(0.0, 50.0 * MB, 80.0 * MB, SORT, Residency::streamed());
+        let all_terrain = estimate_memory(0.0, 50.0 * MB, 80.0 * MB, SORT, STREAMED);
         assert!(
             all_terrain.input_bytes <= 50.0 * MB + INPUT_READ_CACHE_BYTES + VERIFY_READ_CACHE_BYTES,
             "terrain clamps to the total"
@@ -336,7 +318,7 @@ mod tests {
         assert!(desktop.fits && !phone.fits, "a resident BW map fits a desktop tab and not a 1 GiB one");
         assert_eq!(desktop.peak_bytes, phone.peak_bytes);
         for bad in [f64::NAN, 0.0, -1.0, f64::INFINITY] {
-            let e = estimate_memory_with_budget(20.0 * MB, 60.0 * MB, 0.0, SORT, Residency::streamed(), bad);
+            let e = estimate_memory_with_budget(20.0 * MB, 60.0 * MB, 0.0, SORT, STREAMED, bad);
             assert_eq!(e.budget_bytes, PRACTICAL_BUDGET, "budget {bad} should have fallen back");
             assert!(e.fits);
         }

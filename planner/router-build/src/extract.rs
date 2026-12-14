@@ -56,9 +56,20 @@ fn reader(pbf: &Path) -> Result<OsmPbfReader<File>, String> {
 /// then the ways with the member ways of those relations, then the nodes with the points of
 /// those ways. A member with an empty role is outer.
 pub fn read(pbf: &Path, wanted: &dyn Fn(&Tags) -> bool) -> Result<Extract, String> {
+    read_with_members(pbf, wanted, |_| {}, |_, _, _| {})
+}
+
+/// Visit relations and the nodes of selected ways before reducing them to shapes.
+pub(crate) fn read_with_members(
+    pbf: &Path,
+    wanted: &dyn Fn(&Tags) -> bool,
+    mut visit_relation: impl FnMut(&osmpbfreader::Relation),
+    mut visit: impl FnMut(i64, &Tags, &[i64]),
+) -> Result<Extract, String> {
     let mut relations = Vec::new();
     for relation in reader(pbf)?.par_iter_relations() {
         let relation = relation.map_err(|e| e.to_string())?;
+        visit_relation(&relation);
         if !relation.tags.contains("type", "multipolygon") {
             continue;
         }
@@ -89,6 +100,7 @@ pub fn read(pbf: &Path, wanted: &dyn Fn(&Tags) -> bool) -> Result<Extract, Strin
         if !way.tags.is_empty() {
             let tags = copy_tags(&way.tags);
             if wanted(&tags) {
+                visit(way.id.0, &tags, &nodes);
                 ways.push((way.id.0, tags, nodes));
             }
         }
@@ -185,7 +197,7 @@ fn rings(mut parts: Vec<Vec<i64>>) -> Option<Vec<Vec<i64>>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use osmpbfreader::fileformat::{Blob, BlobHeader};
     use osmpbfreader::osmformat::{relation::MemberType, Node, PrimitiveBlock, PrimitiveGroup, Relation, Way};
@@ -218,7 +230,12 @@ mod tests {
     }
 
     /// Writes a PBF of one block with the nodes, the ways and the relations, whose members are ways.
-    fn pbf(path: &Path, nodes: &[(i64, P, TagList)], ways: &[(i64, &[i64], TagList)], relations: &[RelationRow]) {
+    pub(crate) fn pbf(
+        path: &Path,
+        nodes: &[(i64, P, TagList)],
+        ways: &[(i64, &[i64], TagList)],
+        relations: &[RelationRow],
+    ) {
         let mut strings = Strings(vec![Vec::new()]);
         let mut groups = [PrimitiveGroup::new(), PrimitiveGroup::new(), PrimitiveGroup::new()];
         for &(id, point, tags) in nodes {

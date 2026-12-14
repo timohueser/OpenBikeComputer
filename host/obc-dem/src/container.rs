@@ -24,9 +24,9 @@
 use std::io::{Seek, SeekFrom, Write};
 
 use obc_formats::obct::{
-    cell_block_len, cell_samples_log2, CellIndexLayout, SurfaceLayout, SurfaceLevel, CELL_INDEX_FLAG, DIR_ABSENT,
-    DIR_ENTRY_LEN, HDR_CELL_COLS, HDR_CELL_LOG2, HDR_CELL_MIN_I, HDR_CELL_MIN_J, HDR_CELL_ROWS, HDR_DIRECTORY_OFFSET,
-    HDR_FLAGS, HDR_MAGIC, HDR_POSTING_LOG2, HDR_VERSION, HEADER_LEN, MAGIC, SURFACE_FLAG, SURFACE_VERSION, VERSION,
+    cell_block_len, CellIndexLayout, SurfaceLayout, SurfaceLevel, CELL_INDEX_FLAG, DIR_ABSENT, DIR_ENTRY_LEN,
+    HDR_CELL_COLS, HDR_CELL_LOG2, HDR_CELL_MIN_I, HDR_CELL_MIN_J, HDR_CELL_ROWS, HDR_DIRECTORY_OFFSET, HDR_FLAGS,
+    HDR_MAGIC, HDR_POSTING_LOG2, HDR_VERSION, HEADER_LEN, MAGIC, SURFACE_FLAG, SURFACE_VERSION, VERSION,
 };
 
 use obc_elevation::grid::axis_cells;
@@ -83,9 +83,7 @@ pub struct ShardWriter<W: Write + Seek> {
 /// Shared by both emitters below, so "is this container writable at all" is one answer rather than
 /// two that agree today.
 fn validate(posting_log2: u8, cell_log2: u8, rect: CellRect) -> Result<u32, String> {
-    cell_samples_log2(posting_log2, cell_log2).ok_or_else(|| {
-        format!("posting 2^{posting_log2} µdeg with cell 2^{cell_log2} µdeg is not a pairing OBCT permits")
-    })?;
+    crate::published::side(posting_log2, cell_log2)?;
     let block_len = cell_block_len(posting_log2, cell_log2).expect("pairing validated above");
     if rect.rows == 0 || rect.cols == 0 {
         return Err("a cell rectangle must be at least 1 × 1".to_string());
