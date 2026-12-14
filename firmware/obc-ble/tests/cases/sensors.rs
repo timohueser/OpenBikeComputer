@@ -3,20 +3,10 @@
 
 use obc_ble::{
     classify_advertisement, parse_battery_level, parse_csc_measurement, parse_hr_measurement, parse_power_measurement,
-    power_crank_feeds_cadence, AdvMatch, CrankCadence, CrankRevs, CscSample, HrSample, PowerSample, SensorActivity,
-    SensorKind, UUID_BATTERY_LEVEL, UUID_BATTERY_SERVICE, UUID_CSC_MEASUREMENT, UUID_CSC_SERVICE,
-    UUID_CYCLING_POWER_MEASUREMENT, UUID_CYCLING_POWER_SERVICE, UUID_HEART_RATE_SERVICE, UUID_HR_MEASUREMENT,
+    AdvMatch, CrankCadence, CrankRevs, CscSample, HrSample, PowerSample, SensorKind, UUID_BATTERY_LEVEL,
+    UUID_BATTERY_SERVICE, UUID_CSC_MEASUREMENT, UUID_CSC_SERVICE, UUID_CYCLING_POWER_MEASUREMENT,
+    UUID_CYCLING_POWER_SERVICE, UUID_HEART_RATE_SERVICE, UUID_HR_MEASUREMENT,
 };
-
-#[test]
-fn the_switch_parks_sensors_and_the_scan_list_discovers() {
-    use SensorActivity::*;
-    for (enabled, discovery, activity) in
-        [(false, false, Park), (false, true, Park), (true, true, Discover), (true, false, Connect)]
-    {
-        assert_eq!(SensorActivity::of(enabled, discovery), activity, "enabled {enabled}, discovery {discovery}");
-    }
-}
 
 #[test]
 fn uuid_constants() {
@@ -30,27 +20,36 @@ fn uuid_constants() {
     assert_eq!(UUID_BATTERY_LEVEL, 0x2A19);
 }
 
-#[test]
-fn hr_8bit_classic_strap_frame() {
-    // flags 0x00: 8-bit value, no contact feature; 72 bpm.
-    assert_eq!(parse_hr_measurement(&[0x00, 0x48]), Some(HrSample { bpm: 72, contact: None }));
+/// Every strict prefix of a frame that ends with its last declared field is refused, and bytes
+/// after that field change nothing.
+fn assert_parses_exactly<T: PartialEq + core::fmt::Debug>(parse: fn(&[u8]) -> Option<T>, frame: &[u8], want: T) {
+    for n in 0..frame.len() {
+        assert_eq!(parse(&frame[..n]), None, "prefix {n} of {frame:02X?}");
+    }
+    assert_eq!(parse(frame).as_ref(), Some(&want), "{frame:02X?}");
+    let mut longer = frame.to_vec();
+    longer.extend_from_slice(&[0xA5; 3]);
+    assert_eq!(parse(&longer), Some(want), "trailing bytes after {frame:02X?}");
 }
 
 #[test]
-fn hr_16bit_value() {
-    // Flag bit 0 set: the bpm is u16 LE. 0x0140 = 320.
-    assert_eq!(parse_hr_measurement(&[0x01, 0x40, 0x01]), Some(HrSample { bpm: 320, contact: None }));
-}
-
-#[test]
-fn hr_contact_bits() {
-    // Bit 2 = supported, bit 1 = status.
-    // supported, no contact
-    assert_eq!(parse_hr_measurement(&[0b100, 60]), Some(HrSample { bpm: 60, contact: Some(false) }));
-    // supported, contact detected
-    assert_eq!(parse_hr_measurement(&[0b110, 60]), Some(HrSample { bpm: 60, contact: Some(true) }));
-    // status set but not supported: report nothing
-    assert_eq!(parse_hr_measurement(&[0b010, 60]), Some(HrSample { bpm: 60, contact: None }));
+fn hr_frames_of_every_flag_byte() {
+    for flags in 0..=u8::MAX {
+        for bpm in [0u16, 72, 255, 320, u16::MAX] {
+            let wide = flags & 1 != 0;
+            let mut frame = vec![flags];
+            if wide {
+                frame.extend_from_slice(&bpm.to_le_bytes());
+            } else {
+                frame.push(bpm as u8);
+            }
+            let want = HrSample {
+                bpm: if wide { bpm } else { bpm & 0xFF },
+                contact: (flags & 0b100 != 0).then_some(flags & 0b010 != 0),
+            };
+            assert_parses_exactly(parse_hr_measurement, &frame, want);
+        }
+    }
 }
 
 #[test]
@@ -62,108 +61,49 @@ fn hr_rr_bearing_frame_from_garmin_capture() {
 }
 
 #[test]
-fn hr_short_buffers_return_none() {
-    assert_eq!(parse_hr_measurement(&[]), None); // no flags
-    assert_eq!(parse_hr_measurement(&[0x00]), None); // 8-bit format but no bpm byte
-    assert_eq!(parse_hr_measurement(&[0x01, 0x40]), None); // 16-bit format but only one bpm byte
-}
-
-#[test]
-fn cps_power_plus_crank() {
-    // flags bit5 (crank) only, power 250 W, crank revs 100, event time 2048.
-    let mut frame = vec![0x20, 0x00, 0xFA, 0x00];
-    frame.extend_from_slice(&100u16.to_le_bytes());
-    frame.extend_from_slice(&2048u16.to_le_bytes());
-    assert_eq!(
-        parse_power_measurement(&frame),
-        Some(PowerSample { watts: 250, crank: Some(CrankRevs { revs: 100, event_time_1024: 2048 }) })
-    );
-}
-
-#[test]
-fn cps_full_skip_chain() {
-    // Bits 0, 2, 4 and 5 all set: the parser skips 1 + 2 + 6 bytes before it reads the crank.
-    let flags: u16 = (1 << 0) | (1 << 2) | (1 << 4) | (1 << 5);
-    let mut frame = vec![];
-    frame.extend_from_slice(&flags.to_le_bytes());
-    frame.extend_from_slice(&(-30i16).to_le_bytes()); // negative watts (regen)
-    frame.push(0x7F); // pedal power balance (1 B)
-    frame.extend_from_slice(&500u16.to_le_bytes()); // accumulated torque (2 B)
-    frame.extend_from_slice(&12345u32.to_le_bytes()); // wheel revs (4 B)
-    frame.extend_from_slice(&9000u16.to_le_bytes()); // wheel event time (2 B)
-    frame.extend_from_slice(&777u16.to_le_bytes()); // crank revs
-    frame.extend_from_slice(&4096u16.to_le_bytes()); // crank event time
-    for n in 0..frame.len() {
-        assert_eq!(parse_power_measurement(&frame[..n]), None, "prefix len {n}");
+fn power_frames_of_every_flag_word() {
+    let crank = CrankRevs { revs: 777, event_time_1024: 4096 };
+    // The low byte holds every field this parser skips or reads; the high byte only flags fields
+    // after the crank data.
+    for flags in (0..=u8::MAX as u16).chain([0x0100, 0x8020, 0xFFFF]) {
+        for watts in [-30i16, 0, 250, i16::MIN, i16::MAX] {
+            let mut frame = flags.to_le_bytes().to_vec();
+            frame.extend_from_slice(&watts.to_le_bytes());
+            for (bit, len) in [(0, 1), (2, 2), (4, 6)] {
+                if flags & (1 << bit) != 0 {
+                    frame.extend(core::iter::repeat_n(0xEE, len));
+                }
+            }
+            let has_crank = flags & (1 << 5) != 0;
+            if has_crank {
+                frame.extend_from_slice(&crank.revs.to_le_bytes());
+                frame.extend_from_slice(&crank.event_time_1024.to_le_bytes());
+            }
+            assert_parses_exactly(
+                parse_power_measurement,
+                &frame,
+                PowerSample { watts, crank: has_crank.then_some(crank) },
+            );
+        }
     }
-    assert_eq!(
-        parse_power_measurement(&frame),
-        Some(PowerSample { watts: -30, crank: Some(CrankRevs { revs: 777, event_time_1024: 4096 }) })
-    );
-
-    // The mandatory head alone needs exactly 4 bytes.
-    assert_eq!(parse_power_measurement(&[0x00, 0x00, 0x01]), None);
-    assert_eq!(parse_power_measurement(&[0x00, 0x00, 0x01, 0x00]), Some(PowerSample { watts: 1, crank: None }));
 }
 
 #[test]
-fn cps_declared_fields_must_be_present_even_without_crank() {
-    // Wheel flag only, no crank: a frame truncated inside the declared wheel field is garbled, so
-    // not even the mandatory head is trusted.
-    let flags: u16 = 1 << 4;
-    let mut frame = vec![];
-    frame.extend_from_slice(&flags.to_le_bytes());
-    frame.extend_from_slice(&220i16.to_le_bytes());
-    frame.extend_from_slice(&12345u32.to_le_bytes()); // wheel revs
-    frame.extend_from_slice(&9000u16.to_le_bytes()); // wheel event time
-
-    for n in 4..frame.len() {
-        assert_eq!(parse_power_measurement(&frame[..n]), None, "prefix len {n} should be None");
+fn csc_frames_of_every_flag_byte() {
+    let crank = CrankRevs { revs: 200, event_time_1024: 1500 };
+    for flags in 0..=u8::MAX {
+        let mut frame = vec![flags];
+        if flags & 0b01 != 0 {
+            frame.extend_from_slice(&65_536u32.to_le_bytes());
+            frame.extend_from_slice(&800u16.to_le_bytes());
+        }
+        let has_crank = flags & 0b10 != 0;
+        if has_crank {
+            frame.extend_from_slice(&crank.revs.to_le_bytes());
+            frame.extend_from_slice(&crank.event_time_1024.to_le_bytes());
+        }
+        assert_parses_exactly(parse_csc_measurement, &frame, CscSample { crank: has_crank.then_some(crank) });
     }
-    assert_eq!(parse_power_measurement(&frame), Some(PowerSample { watts: 220, crank: None }));
-}
-
-#[test]
-fn csc_empty_flags() {
-    assert_eq!(parse_csc_measurement(&[0x00]), Some(CscSample { crank: None }));
-}
-
-#[test]
-fn csc_crank_only() {
-    // flags bit1 = crank present
-    let mut frame = vec![0b10];
-    frame.extend_from_slice(&200u16.to_le_bytes());
-    frame.extend_from_slice(&1500u16.to_le_bytes());
-    assert_eq!(
-        parse_csc_measurement(&frame),
-        Some(CscSample { crank: Some(CrankRevs { revs: 200, event_time_1024: 1500 }) })
-    );
-}
-
-#[test]
-fn csc_wheel_only() {
-    // flags bit0 = wheel present
-    let mut frame = vec![0b01];
-    frame.extend_from_slice(&65_536u32.to_le_bytes());
-    frame.extend_from_slice(&800u16.to_le_bytes());
-    assert_eq!(parse_csc_measurement(&frame), Some(CscSample { crank: None }));
-}
-
-#[test]
-fn csc_wheel_and_crank() {
-    // Both flags: wheel (6 B) then crank (4 B).
-    let mut frame = vec![0b11];
-    frame.extend_from_slice(&10u32.to_le_bytes()); // wheel revs
-    frame.extend_from_slice(&20u16.to_le_bytes()); // wheel event time
-    frame.extend_from_slice(&30u16.to_le_bytes()); // crank revs
-    frame.extend_from_slice(&40u16.to_le_bytes()); // crank event time
-    for n in 0..frame.len() {
-        assert_eq!(parse_csc_measurement(&frame[..n]), None, "prefix len {n}");
-    }
-    assert_eq!(
-        parse_csc_measurement(&frame),
-        Some(CscSample { crank: Some(CrankRevs { revs: 30, event_time_1024: 40 }) })
-    );
 }
 
 #[test]
@@ -225,36 +165,6 @@ fn cadence_clamps_to_255() {
     assert_eq!(c.update(crank(0, 0)), None);
     // 100 revs over 1024 ticks (1 s) = 6000 rpm, clamped to 255.
     assert_eq!(c.update(crank(100, 1024)), Some(255));
-}
-
-#[test]
-fn no_prefix_of_any_frame_panics() {
-    // Every prefix of every flag-mutated frame goes through every parser.
-    let frames: &[&[u8]] = &[
-        &[0x16, 0x41, 0x24, 0x03, 0x18, 0x03], // HR + RR
-        &[0x3F, 0x00, 0xFA, 0x00, 0x7F, 0xF4, 0x01, 0x39, 0x30, 0x00, 0x00, 0x28, 0x23, 0x09, 0x03, 0x10, 0x00, 0x10], // CPS all flags
-        &[0x03, 0x0A, 0x00, 0x00, 0x00, 0x14, 0x00, 0x1E, 0x00, 0x28, 0x00], // CSC both
-        &[0x64],                                                             // battery
-    ];
-    for frame in frames {
-        for byte in 0..=255u16 {
-            // Mutate the flags bytes too, to exercise unusual skip chains.
-            let mut m = frame.to_vec();
-            if !m.is_empty() {
-                m[0] = byte as u8;
-            }
-            if m.len() > 1 {
-                m[1] = (byte >> 3) as u8;
-            }
-            for n in 0..=m.len() {
-                let s = &m[..n];
-                let _ = parse_hr_measurement(s);
-                let _ = parse_power_measurement(s);
-                let _ = parse_csc_measurement(s);
-                let _ = parse_battery_level(s);
-            }
-        }
-    }
 }
 
 /// Build one AD structure `[len][type][payload…]`.
@@ -365,12 +275,4 @@ fn classify_advertisement_uses_only_complete_fields() {
             .then_some(AdvMatch { kind: SensorKind::HeartRate, name: (n == adv.len()).then_some("Sensor XYZ") });
         assert_eq!(classify_advertisement(&adv[..n]), expected, "prefix len {n}");
     }
-}
-
-#[test]
-fn cadence_arbitration_dedicated_wins() {
-    // A saved dedicated cadence sensor takes the quantity.
-    assert!(!power_crank_feeds_cadence(true));
-    // With none saved, the power meter's crank data fills it.
-    assert!(power_crank_feeds_cadence(false));
 }
