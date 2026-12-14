@@ -122,7 +122,6 @@ impl TerrainSet {
     ///
     /// Filtering is not an optimisation detail: the cutter builds one of these per cell, and without
     /// it every cell would re-validate every container in the set.
-    ///
     pub fn sampler_for(&self, bbox: Option<(i64, i64, i64, i64)>) -> Result<TerrainSampler<'_>, String> {
         let mut open = Vec::new();
         for f in &self.files {
