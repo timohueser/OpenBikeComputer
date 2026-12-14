@@ -105,8 +105,7 @@ mod tests {
             seed ^= seed << 5;
             seed % n
         };
-        let boxes =
-            |next: &mut dyn FnMut(u32) -> u32| r(next(40) as i32 - 8, next(40) as i32 - 8, next(9), next(9));
+        let boxes = |next: &mut dyn FnMut(u32) -> u32| r(next(40) as i32 - 8, next(40) as i32 - 8, next(9), next(9));
         for _ in 0..400 {
             let reserved: heapless::Vec<Rectangle, 4> =
                 (0..next(4)).map(|_| boxes(&mut next)).filter(|b| b.size.width > 0 && b.size.height > 0).collect();
