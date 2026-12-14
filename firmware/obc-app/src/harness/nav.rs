@@ -306,8 +306,7 @@ fn menu_sweep_repaints_only_the_needle_between_steps() {
     let bytes = fixture();
     let mut app = App::new_idle(AppState::new(POS.0, POS.1, 0.05));
     app.apply_gesture(Gesture::Press);
-    let mut prev = Buf::new(240, 320);
-    render_into(&mut app, &bytes, &mut prev);
+    let mut prev = common::render(&mut app, &bytes, 240, 320);
     app.take_dirty();
     for i in 0..32 {
         let step = matches!(i, 0 | 4);
@@ -316,15 +315,13 @@ fn menu_sweep_repaints_only_the_needle_between_steps() {
         }
         app.advance_animations(InputClock(i * 19));
         let dirty = app.take_dirty();
-        let mut frame = Buf::new(240, 320);
-        render_into(&mut app, &bytes, &mut frame);
+        let frame = common::render(&mut app, &bytes, 240, 320);
         if step {
             assert!(dirty.map && dirty.region.is_none(), "a step changes the caption and keys");
         } else if dirty.map {
             let region = dirty.region.expect("only the needle moves");
-            let mut clipped = Buf::new(240, 320);
             app.set_render_clip(Some(region));
-            render_into(&mut app, &bytes, &mut clipped);
+            let clipped = common::render(&mut app, &bytes, 240, 320);
             for y in 0..320 {
                 for x in 0..240 {
                     let source = if region.contains(Point::new(x, y)) { &clipped } else { &prev };
