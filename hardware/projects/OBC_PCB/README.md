@@ -15,7 +15,10 @@ on every layer, including the area over the USB socket. The shorting hole belong
 the footprint. Keep both board fasteners within the reserved areas.
 
 - Keep USB west of H3. Pass the GNSS feed east of H3 and west of the backlight slot
-  on In5 between In4 and In6 ground. Confirm both impedances with the fabricator.
+  on In5 between In4 and In6 ground. The GNSS width rules assume 0.15 mm to
+  adjacent ground on In5 and 0.50 mm on the surface. Check both gaps after
+  refill and [recalculate](https://jlcpcb.com/pcb-impedance-calculator/) if they change.
+  Confirm both RF and USB impedances with the fabricator.
   Give each transition a close ground return. Keep J8 inline with R40 and C31.
 - Give L7 and C32 local ground vias. The front fill below the slot needs a return to
   the reference plane. Keep C17 and C3 close to U2 pin 4 and reserve direct paths
@@ -25,6 +28,48 @@ the footprint. Keep both board fasteners within the reserved areas.
   C/N₀ with the display, SD card, backlight and buzzer active and idle.
 - Keep the BMP581 port clear and confirm the enclosure vents it. Verify compass
   readings with the final fasteners, mount, charge current and buzzer.
+
+Use QGAA configuration 1 for U6. Nordic publishes the same QFN package for
+[LM20A](https://www.nordicsemi.com/Products/nRF54LM20A/Reference-layout) and
+[LM20B](https://www.nordicsemi.com/Products/nRF54LM20B/Reference-layout).
+The files say LM20B. Fit LM20A. Join [DECRF and DECA](https://docs.nordicsemi.com/r/bundle/ps_nrf54lm20a/page/chapters/pin.html-qfn52)
+directly, with C13 at pin 36 and C25 at pin 46. Keep C12 on DECD.
+
+Follow Nordic’s ANT layout through L10. C56 turns toward R39 to clear the
+shield frame. Check that bend and the local returns on our eight-layer stack
+against the four-layer reference. C56 stays on the radio side when R39 is
+removed for measurements at J7. C47, R35 and C48 tune the printed AE2 antenna.
+
+Check the exported mask and stencil before assembly. U6 uses Nordic copper
+with 0.020 mm mask expansion for a 0.110 mm web at 0.4 mm pitch. U6 and U2 have
+custom exposed-pad paste windows, U4 has a shared mask opening and J2 has local mask
+overrides. A bulk footprint refresh can discard these changes. Confirm the
+MAX-F11N lands and J6 backlight tail with the suppliers.
+
+## Placement and routing
+
+Review a whole section at a time. Reserve the RF paths and their returns first, then
+place and route power loops, clocks and fast buses before low-speed signals. In the
+open KiCad editor, group edits by purpose for undo. Check the pin map, land patterns,
+paste, polarity, fitted options and mechanical clearances against the part drawings.
+Refill, save and compare DRC, parity and opens with the previous board. Inspect both
+sides and the reference layers. Prefer clean 45° entries and parallel runs where
+coupling permits. Check acute junctions, stubs, slots and return vias at transitions.
+
+Protect GNSS in every section. Compare the same sources and loads before and after.
+
+- Prioritize ride loads. Check U2 and U7 switching loops, U6 DC/DC, SD activity,
+  display refresh, backlight and BLE transmit. Include shields and return paths.
+  Check charging and cable currents separately from desktop USB data traffic.
+  Check U4 for fields from load and charging currents.
+- Screen long parallel runs with the actual stack and copper gaps. For close calls,
+  compare transfer to U1 pin 11 across L5 and L1 separately, then to the BLE feed.
+  Use the routed layers, vias, real shield openings and fixed matching parts. The
+  antenna model in [rf](../../rf/) replaces the inner layers with solid metal.
+  Check the ranking on a finer grid and with plausible terminations.
+- Compare supply disturbance at U1 pins 6–8 relative to local ground per ampere of
+  load change. Keep this separate from RF coupling. Verify on hardware by alternating
+  quiet and active loads and comparing the same satellites and signals at fixed orientation.
 
 ## Board GPIO map
 
