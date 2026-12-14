@@ -213,6 +213,7 @@ describe("SelectionResolver", () => {
             let context: SelectionContext = ctx;
             for (let step = 0; step < 40; step++) {
                 const roll = rnd();
+                const [before, beforeContext] = [selection, context];
                 if (roll < 0.35) {
                     const minLat = A.minLat + Math.round((rnd() * 4 - 2) * S);
                     const minLon = A.minLon + Math.round((rnd() * 4 - 2) * S);
@@ -236,7 +237,13 @@ describe("SelectionResolver", () => {
                         terrain: rnd() < 0.5 ? terrain : null,
                     };
                 }
+                const start = resolver.stats.computed;
                 expect(shape(resolver.resolve(selection, context))).toEqual(shape(resolveSelection(selection, context)));
+                // An edit of the selection alone computes only the parts it made; the others are answered from the cache.
+                if (context === beforeContext) {
+                    const made = selection.parts.filter((part) => !before.parts.includes(part)).length;
+                    expect(resolver.stats.computed - start).toBeLessThanOrEqual(made * context.indices.size);
+                }
                 // Nothing changed, so nothing is computed again, and no removed part is remembered.
                 const computed = resolver.stats.computed;
                 resolver.resolve(selection, context);

@@ -50,6 +50,10 @@ function allBodies(over: Record<string, string> = {}): Record<string, string> {
 }
 
 describe("CatalogClient.fromBody", () => {
+    it("refuses a relative URL rather than guessing a base", () => {
+        expect(() => CatalogClient.fromBody(EXAMPLE_ROOT, "./data/catalog.json")).toThrow(CatalogFormatError);
+    });
+
     it("builds a client from a body already in hand, fetching nothing", async () => {
             // Envelope detection's whole point: the root was fetched once to be peeked at,
             // and constructing the client must not fetch it again.

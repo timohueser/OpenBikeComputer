@@ -112,6 +112,12 @@ describe("coverageBbox", () => {
     it("is null for no cells, so a focus on nothing moves no map", () => {
         expect(coverageBbox([])).toBeNull();
     });
+
+    // `obc_grid_coverage` of builder/wasm/src/browser.rs has no Rust test of its own.
+    it("is the union's box", () => {
+        const box = coverageBbox([parseCellId("18/1204/1052"), parseCellId("18/1205/1053")]);
+        expect(box).toEqual({ minLat: 47_185_920, minLon: 7_340_032, maxLat: 47_710_208, maxLon: 7_864_320 });
+    });
 });
 
 describe("properties", () => {

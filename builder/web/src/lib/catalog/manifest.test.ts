@@ -216,6 +216,11 @@ describe("parseRoot", () => {
         });
     });
 
+    it("rejects a truncated body rather than reading its prefix", () => {
+        const half = EXAMPLE_ROOT.slice(0, Math.floor(EXAMPLE_ROOT.length / 2));
+        expect(() => parseRoot(half)).toThrow(CatalogFormatError);
+    });
+
     describe("§3's ordering, which is part of the document", () => {
         it.each<[string, (d: LooseDoc) => void]>([
             ["skins out of id order", (d) => d.skins.reverse()],
