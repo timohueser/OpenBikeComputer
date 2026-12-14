@@ -1308,8 +1308,9 @@ mod tests {
         assert!(app.recording());
         assert_eq!(app.recorder.continuation(), restored, "recovery must not zero the ride it just restored");
     }
-    /// A fault restart puts no question: the ride records again on the first pass with a store,
-    /// keeping its totals, and one warning card with one cue names the restart.
+    /// A fault restart puts no question: the ride records again on the first pass, which carries the
+    /// store fact as the board's does, keeping its totals, and one warning card names the restart and
+    /// nothing else.
     #[test]
     fn a_fault_restart_continues_the_ride_with_no_press_and_says_so() {
         let mut app = App::new_idle(AppState::new(0, 0, 1.0));
@@ -1317,13 +1318,14 @@ mod tests {
         let restored = crate::RideContinuation { ridden_m: 12_345.0, moving_s: 2_700.0, ..Default::default() };
         assert!(app.resume_recovered_ride(restored));
         assert!(!app.offer_recovered_ride(restored), "the boot decision is already taken");
-        assert!(matches!(app.top_screen(), Screen::Warning(w) if w.alerts().contains(Alert::Restarted)));
         assert_eq!(app.plan_sound(), Some(Sound::Play { cue: Cue::Restarted, volume: Volume::Loud }));
-        app.pass.store =
-            Some(StoreRevision { store: StoreIdentity::new(1), revision: crate::device_core::Revision::new(1) });
-        app.advance_recorder_session();
-        assert!(app.recording());
+        pass_with(&mut app, 10, &[], &mut OutcomeSlots::new(), &mut committed(1));
+        assert!(app.recording(), "the first pass with a store opens the ride");
         assert_eq!(app.recorder.continuation(), restored);
+        assert!(matches!(
+            app.top_screen(),
+            Screen::Warning(w) if w.alerts().contains(Alert::Restarted) && !w.alerts().contains(Alert::RecordingFailed)
+        ));
     }
 
     /// The fact reports that the store moved and `CatalogState::note_store_moved` arms the one bit
