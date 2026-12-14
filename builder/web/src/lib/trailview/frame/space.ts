@@ -1,5 +1,5 @@
 import { worldPixel } from '../../planner/layers/mercator';
-import { EARTH_RADIUS, tileLonLat, type Frame } from './frame';
+import { EARTH_RADIUS, RAD, tileLonLat, type Frame } from './frame';
 
 /**
  * World units: 2^30 across the Web Mercator world, so every grid vertex of every terrain level lies
@@ -13,7 +13,6 @@ export const UNITS = 2 ** 30;
  */
 export interface Anchor { whole: [number, number]; part: [number, number]; unit: number }
 
-const RAD = Math.PI / 180;
 
 export function anchorAt(lon: number, lat: number): Anchor {
     const [x, y] = worldPixel([lon, lat], UNITS), whole: [number, number] = [Math.floor(x), Math.floor(y)];

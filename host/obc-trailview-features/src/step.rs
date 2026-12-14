@@ -91,7 +91,7 @@ mod tests {
     /// A zoom-13 tile in Engelberg. Each node is (id, u, v) in its tile units.
     const COLUMN: u32 = 4286;
     const ROW: u32 = 2889;
-    const NODES: [(u32, u32, u32); 49] = [
+    const NODES: [(u32, u32, u32); 50] = [
         (1, 7000, 4000),
         (2, 17500, 4000),
         (3, 3000, 3000),
@@ -141,6 +141,7 @@ mod tests {
         (47, 8050, 5950),
         (48, 8050, 6050),
         (49, 7950, 6050),
+        (50, 12000, 8000),
     ];
 
     type Way = (u32, Vec<u32>, Vec<(&'static str, &'static str)>);
@@ -185,7 +186,11 @@ mod tests {
             .iter()
             .map(|&(id, u, v)| {
                 let (lon, lat) = location(COLUMN, ROW, u as f64, v as f64);
-                let tags = if id == 35 { tag(&[("waterway", "weir")]) } else { String::new() };
+                let tags = match id {
+                    35 => tag(&[("waterway", "weir")]),
+                    50 => tag(&[("natural", "peak"), ("name", "Hahnen")]),
+                    _ => String::new(),
+                };
                 format!("<node id=\"{id}\" version=\"1\" lat=\"{lat:.7}\" lon=\"{lon:.7}\">{tags}</node>")
             })
             .collect();
@@ -329,6 +334,7 @@ mod tests {
             "bridge-pier",
             "bridge-pier",
             "building",
+            "cross",
             "dam",
             "dam-area",
             "dam-area",

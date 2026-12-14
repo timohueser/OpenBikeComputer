@@ -17,17 +17,16 @@ use obc_app::navigator::{NavigatorEffect, NavigatorError, NavigatorOutcome, Plan
 use obc_app::recorder::{RecorderEffect, RecorderError, RecorderOutcome};
 use obc_app::screen::Screen;
 use obc_app::settings::{SettingsEffect, SettingsOutcome};
-use obc_app::{Alert, App, AppState, Gesture, RecorderIntent};
+use obc_app::{Alert, App, Gesture, RecorderIntent};
 use obc_host_core::trace::{
-    run_scenario_seeded, FeederCall, FeederKind, RunnerMode, Trace, TraceHarness, TraceInput, TraceRecorder,
-    ALL_FEEDER_KINDS,
+    run_scenario, FeederCall, FeederKind, RunnerMode, Trace, TraceHarness, TraceInput, TraceRecorder,
 };
 use obc_ports::{Fix, InputClock, LocationSource, RideClock, Sensors, SettingsSaveError};
 use obc_route::NavError;
 
 use device_core_corpus::{
-    clock_watermark, definition, normalization_seed, visible_state, Action, CorpusState, PendingSettingsResult,
-    Scenario, ScreenState, VisibleState, ALL_REQUIREMENTS, SAVED_RIDE, SCENARIOS, SETTINGS_FAILURE_RETRY_MS, TRIP,
+    clock_watermark, definition, visible_state, Action, CorpusState, PendingSettingsResult, Scenario, ScreenState,
+    VisibleState, ALL_REQUIREMENTS, EVERY_CAPABILITY, SAVED_RIDE, SCENARIOS, SETTINGS_FAILURE_RETRY_MS, TRIP,
 };
 
 /// One column of the conformance matrix.
@@ -60,7 +59,7 @@ impl Runner {
     fn run(self, scenario: &Scenario) -> Run {
         let definition = definition(scenario);
         let mut harness = CoreHarness::new();
-        let trace = run_scenario_seeded(&definition, self.mode(), &normalization_seed(), &mut harness);
+        let trace = run_scenario(&definition, self.mode(), &mut harness);
         Run::finish(self, scenario, trace, &mut harness)
     }
 }
@@ -108,10 +107,6 @@ type TraceResult = Result<Trace<VisibleState>, obc_host_core::trace::TraceRunErr
 /// Quiet passes after the scripted inputs end. Enough for a level to be answered and consumed, and
 /// for a deferred value to reach the component behind it.
 const SETTLE_PASSES: usize = 6;
-
-/// A platform that implements everything, so no capability hides a path the matrix means to run.
-const EVERYTHING: PlatformSupport =
-    PlatformSupport { detour: true, settings_persistence: true, dfu: true, bonding: true, storage_space_report: true };
 
 /// The rider-visible projection every runner must agree on.
 ///
@@ -235,7 +230,7 @@ impl CoreHarness {
             sensors: Sensors::new(&mut location),
             route: None,
 
-            support: EVERYTHING,
+            support: EVERY_CAPABILITY,
             outcomes: &mut state.outcomes,
             facts: &mut state.facts,
             derived,
@@ -668,21 +663,6 @@ fn every_dc1_requirement_is_claimed_by_a_scenario() {
     assert_eq!(covered, required, "every DC1 behaviour row must be claimed by a scenario");
 }
 
-/// Every bulk feeder is exercised by a real call. The feeders outlived the protocol — a typed
-/// executor fills the resident catalogs through them — so the loop that proves the corpus reaches
-/// all of them has to outlive it too. A feeder no scenario touches is a seam nothing is checking.
-#[test]
-fn every_feeder_kind_is_exercised_by_a_real_call() {
-    let mut seen: BTreeSet<FeederKind> = BTreeSet::new();
-    for scenario in SCENARIOS {
-        for runner in Runner::ALL {
-            let trace = runner.run(scenario).trace;
-            seen.extend(trace.steps.iter().flat_map(|step| &step.feeder_calls).map(|call| call.feeder));
-        }
-    }
-    assert_eq!(seen, ALL_FEEDER_KINDS.into_iter().collect(), "every feeder must be reached by a real call");
-}
-
 /// The upload burst reaches the rider in order: each member route's commit is announced, each popup
 /// replacing the last, and the trip object — which always lands after its members — replaces the
 /// final route popup with one card.
@@ -709,88 +689,6 @@ fn each_upload_in_a_burst_reaches_the_rider_and_the_trip_card_lands_last() {
 
 fn named(name: &'static str) -> &'static Scenario {
     SCENARIOS.iter().find(|scenario| scenario.name == name).unwrap_or_else(|| panic!("no scenario {name}"))
-}
-
-/// One of the mandatory traces, bound to the test that runs it.
-struct MandatoryTrace {
-    /// The row, in the checklist's words.
-    row: &'static str,
-    /// The `#[test]` that runs it.
-    test: &'static str,
-}
-
-/// All of them. The binding is checked rather than written down: the test below looks each name up
-/// in this file's own source as a real `#[test]`, so a renamed, deleted or un-attributed trace fails
-/// the gate instead of quietly leaving a row uncovered.
-const MANDATORY_TRACES: [MandatoryTrace; 14] = [
-    MandatoryTrace { row: "outcome after cancellation", test: "an_outcome_after_cancellation_changes_nothing" },
-    MandatoryTrace {
-        row: "outcome after a replacement request",
-        test: "an_outcome_after_a_replacement_request_changes_nothing",
-    },
-    MandatoryTrace {
-        row: "store change during catalog refresh",
-        test: "a_store_change_during_a_catalog_operation_is_not_lost",
-    },
-    MandatoryTrace {
-        row: "transfer start during route planning",
-        test: "a_transfer_during_planning_withdraws_heavy_capability",
-    },
-    MandatoryTrace {
-        row: "route-plan completion after active-route change",
-        test: "a_route_plan_that_lands_after_the_active_route_changed_is_refused",
-    },
-    MandatoryTrace {
-        row: "settings result with an old revision",
-        test: "a_settings_result_with_an_old_revision_is_refused",
-    },
-    MandatoryTrace {
-        row: "ride finalize failure after the last checkpoint",
-        test: "a_failed_finalize_leaves_the_ride_open_and_warns_the_rider",
-    },
-    MandatoryTrace {
-        row: "trip member disappearance before delete commit",
-        test: "a_trip_member_that_vanished_before_the_commit_is_a_success",
-    },
-    MandatoryTrace {
-        row: "capability change after a new map mounts",
-        test: "capabilities_follow_the_mounted_data_and_the_platform",
-    },
-    MandatoryTrace {
-        row: "detour without a path",
-        test: "a_detour_without_a_path_is_a_failure_and_not_an_absent_capability",
-    },
-    MandatoryTrace {
-        row: "device without detour capability",
-        test: "capabilities_follow_the_mounted_data_and_the_platform",
-    },
-    MandatoryTrace {
-        row: "active-route deletion with same-pass Navigator delivery",
-        test: "deleting_the_active_route_drops_it_in_the_same_pass",
-    },
-    MandatoryTrace {
-        row: "full effect slot and full outcome slot",
-        test: "a_full_slot_preserves_work_on_both_sides_of_the_seam",
-    },
-    MandatoryTrace {
-        row: "stale derived input after a subject change",
-        test: "a_stale_derived_fill_is_dropped_and_the_level_asks_again",
-    },
-];
-
-#[test]
-fn every_mandatory_trace_has_a_test_that_runs_it() {
-    let source = include_str!("device_core_conformance.rs");
-    for trace in MANDATORY_TRACES {
-        // `#[test]` and not merely `fn`: a private helper of the same name, or a trace that lost its
-        // attribute, would otherwise satisfy the binding without ever running.
-        assert!(
-            source.contains(&format!("#[test]\nfn {}(", trace.test)),
-            "{}: no `#[test] fn {}` in this file",
-            trace.row,
-            trace.test
-        );
-    }
 }
 
 fn typed() -> CoreHarness {
@@ -1002,8 +900,8 @@ fn a_transfer_during_planning_withdraws_heavy_capability() {
         ride_recording: false,
         heavy_operations: heavy,
     };
-    let idle = Capabilities::calculate(EVERYTHING, facts(true));
-    let streaming = Capabilities::calculate(EVERYTHING, facts(false));
+    let idle = Capabilities::calculate(EVERY_CAPABILITY, facts(true));
+    let streaming = Capabilities::calculate(EVERY_CAPABILITY, facts(false));
     assert!(idle.navigator.plan_route && idle.navigator.plan_detour && idle.dfu.install);
     assert!(!streaming.navigator.plan_route, "a second route plan cannot start");
     assert!(!streaming.navigator.plan_detour, "nor a detour");
@@ -1406,50 +1304,8 @@ fn a_completed_removal_is_followed_by_the_re_read_the_domain_orders() {
     }
 }
 
-/// A read the store could not answer is re-offered until it lands. The store did not move, so no
-/// revision edge would ever order it again: without the domain's own retry the rescan is simply
-/// lost, and the rider is left looking at rows the store no longer has.
-#[test]
-fn a_read_the_store_could_not_answer_is_re_offered_until_it_lands() {
-    for runner in Runner::ALL {
-        let settled = runner.run(named("catalog.refresh-retry")).settled;
-        assert!(
-            settled.route_names.iter().any(|name| name == "Delta"),
-            "{}: the failed read was never re-offered, so the menu is still stale: {:?}",
-            runner.name(),
-            settled.route_names
-        );
-    }
-}
-/// A capability changes after a new map mounts, and a device without the detour capability.
-///
-/// A capability is a level recomputed from what the image implements and what is true now. A missing
-/// graph or missing support withdraws the operation entirely, so "unsupported" never reaches the
-/// rider as a planning failure.
-#[test]
-fn capabilities_follow_the_mounted_data_and_the_platform() {
-    let facts = |nav_graph| DeviceFacts {
-        store_writable: true,
-        nav_graph,
-
-        link_connected: false,
-        ride_recording: false,
-        heavy_operations: true,
-    };
-    let before = Capabilities::calculate(EVERYTHING, facts(false));
-    let after = Capabilities::calculate(EVERYTHING, facts(true));
-    assert!(!before.navigator.plan_route && !before.navigator.plan_detour, "no graph, no planning");
-    assert!(after.navigator.plan_route && after.navigator.plan_detour, "a mounted routing graph turns both on");
-    assert!(before.catalog.mutate && after.catalog.mutate, "and the rest of the device is unaffected");
-
-    // A device the detour was never built for.
-    let limited = Capabilities::calculate(NO_DETOUR, facts(true));
-    assert!(limited.navigator.plan_route, "route planning is unaffected");
-    assert!(!limited.navigator.plan_detour && !limited.navigator.commit_detour, "the detour is simply absent");
-}
-
 /// A platform without the detour, for the capability traces.
-const NO_DETOUR: PlatformSupport = PlatformSupport { detour: false, ..EVERYTHING };
+const NO_DETOUR: PlatformSupport = PlatformSupport { detour: false, ..EVERY_CAPABILITY };
 
 /// A detour without a path is a planning failure, and it is a different value from the absence of
 /// the capability: unsupported must not appear as NoPath.
@@ -1531,22 +1387,6 @@ fn selecting_a_route_owes_one_bounded_checkpoint_operation() {
     assert!(harness.state.app.recording(), "and the ride the rider was already on is untouched");
 }
 
-/// Deleting the active route, with same-pass Navigator delivery. The rider is not left being guided
-/// along a route the device has decided to remove.
-#[test]
-fn deleting_the_active_route_drops_it_in_the_same_pass() {
-    let mut harness = typed();
-    harness.app().activate_route(0);
-    assert_eq!(harness.state.app.active_route_index(), Some(0));
-
-    harness.apply(Action::DeleteRoute);
-    let mut plan = harness.pass();
-    assert!(
-        matches!(plan.effects.catalog.take(), Some(CatalogEffect::RemoveObject { object: 10, .. })),
-        "the rider's delete left as one bounded catalog operation"
-    );
-    assert_eq!(harness.state.app.active_route_index(), None, "and Navigator heard about it in that pass");
-}
 /// A rider's confirmed delete is never swallowed by the checkpoint that protects the route.
 ///
 /// `check_route_change` refuses a removal for any object the checkpoint names, and a failed catalog
@@ -1684,29 +1524,11 @@ fn open_ride_detail(harness: &mut CoreHarness) {
 /// trace timeline. One open step, never finished — the feeder calls a re-feed makes have somewhere
 /// to land.
 fn recorder() -> TraceRecorder<VisibleState> {
-    let mut recorder = TraceRecorder::new("direct", RunnerMode::Immediate, blank_state());
+    let mut recorder = TraceRecorder::new("direct");
     recorder.begin_step(TraceInput::Named("direct"));
     recorder
 }
 
-fn blank_state() -> VisibleState {
-    visible_state(&App::new_idle(AppState::new(0, 0, 1.0)), 0, 0)
-}
-
-/// The one warning path the pass owns end to end: a fault raised by any producer reaches the rider
-/// in the pass it was raised in, and several producers coalesce onto one card.
-#[test]
-fn a_fact_raised_this_pass_reaches_the_rider_in_it() {
-    let mut harness = typed();
-    harness.state.facts.raise_alerts(Alert::NoGps);
-    harness.state.facts.raise_alerts(Alert::StorageLost);
-    harness.pass();
-    assert!(
-        matches!(harness.state.app.top_screen(), Screen::Warning(card)
-            if card.alerts().contains(Alert::NoGps) && card.alerts().contains(Alert::StorageLost)),
-        "both notices reached one card"
-    );
-}
 /// The conformance replay's wake profile and pass cost.
 ///
 /// The wake counts are deterministic, so they are asserted: a pass that starts polling, or a

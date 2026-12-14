@@ -4,7 +4,7 @@
 
 import { parseCellId, type CellId, type UBox } from "../core/grid";
 import type { Catalog } from "../catalog/manifest";
-import { coverageRings, mergeCellRects, type RingPoint } from "../catalog/outline";
+import { mergeCellRects, type RingPoint } from "../catalog/outline";
 
 /**
  * The band whose cells *are* "the selection's coverage" on screen — the finest detail
@@ -73,27 +73,6 @@ export function cellsTouchingHoles(candidates: readonly string[], holes: readonl
         }
         return false;
     });
-}
-
-/** Signed shoelace area of a ring in (lon, lat) axes: positive for the
- *  counter-clockwise winding `coverageRings` gives outer rings. */
-function signedArea(ring: RingPoint[]): number {
-    let sum = 0;
-    for (let k = 1; k < ring.length; k++) {
-        const [aLat, aLon] = ring[k - 1];
-        const [bLat, bLon] = ring[k];
-        sum += aLon * bLat - bLon * aLat;
-    }
-    return sum / 2;
-}
-
-/**
- * How many disjoint patches a cell set forms — the coverage proof calls patches − 1
- * "separate parts". Outer rings wind counter-clockwise and holes
- * clockwise, so patches are exactly the positive-area rings.
- */
-export function patchCount(cells: Iterable<CellId>): number {
-    return coverageRings(cells).filter((ring) => signedArea(ring) > 0).length;
 }
 
 /** µdeg ring → degree `[lat, lon]` pairs, the order Leaflet's polygons take. */

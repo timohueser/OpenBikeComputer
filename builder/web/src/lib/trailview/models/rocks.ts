@@ -3,6 +3,7 @@
 // crag a leaning blade taller than wide.
 import { rgb } from '../structures/mesh';
 import { Model, type Vec } from './flat';
+import { hash, smooth, v3 } from './shape';
 
 /** Grey body, a lit top and lichen. A stone face (STONE of anchored.ts) in GREY takes the colour of the rock under it. */
 export const GREY = rgb('#8e908a');
@@ -24,15 +25,7 @@ function lump(): Vec[][] {
     });
 }
 
-const smooth = (a: number, b: number, x: number) => {
-    const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-    return t * t * (3 - 2 * t);
-};
 const wobble = ([x, y, z]: Vec, s: number) => Math.sin(x * 2.2 + s) * Math.sin(y * 2.9 + 2.1 * s) * Math.sin(z * 1.9 + 0.7 * s) + 0.5 * Math.sin(x * 4.7 - s) * Math.sin(z * 3.8 + 1.3 * s);
-const fleck = ([x, y, z]: Vec, s: number) => {
-    const h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7 + s * 17.3) * 43758.5453;
-    return h - Math.floor(h);
-};
 
 export type RockName = 'slab' | 'boulder' | 'crag';
 
@@ -50,7 +43,7 @@ export function rock(name: RockName, seed: number): Model {
         const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
         const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], nz = n[2] / (Math.hypot(...n) || 1);
         const lit = smooth(0.6, 0.95, nz), body = nz < 0 ? BODY[0] : BODY[1];
-        const colour = fleck(a, seed) < 0.04 && nz > 0.3 ? LICHEN : lit > 0.5 ? BODY[2] : body;
+        const colour = hash(v3(...a), seed) < 0.04 && nz > 0.3 ? LICHEN : lit > 0.5 ? BODY[2] : body;
         m.tri(a, b, c, colour);
     }
     return m;

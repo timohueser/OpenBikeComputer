@@ -32,6 +32,12 @@ export const OWNER = 15;
 /** The level of the ground plan's cells: each has its records and its mesh (plan/pieces.ts). */
 export const CELL_LEVEL = 16;
 export const key = ({ level, x, y }: Node) => `${level}/${x}/${y}`;
+export const nodeOf = (name: string): Node => {
+    const [level, x, y] = name.split('/').map(Number);
+    return { level, x, y };
+};
+/** The cell of a node of level CELL_LEVEL or finer. */
+export const cellOf = ({ level, x, y }: Node): Node => ({ level: CELL_LEVEL, x: x >> (level - CELL_LEVEL), y: y >> (level - CELL_LEVEL) });
 
 /**
  * A LOD rule: which nodes split, and the continuous LOD at a point. A level-k node draws where the

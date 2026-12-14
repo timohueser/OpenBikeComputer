@@ -128,8 +128,17 @@ function checkEnvelope(o: Record<string, unknown>, catalog: Catalog, where: stri
 
 /** The known-empty run containing `id`, if any. */
 export function knownEmptyAt(index: CellIndexDocument, id: string): KnownEmptyRun | undefined {
-    const cell = parseCellIdIn(id, `cell index (${index.band}) lookup`);
-    const runs = index.emptyByRow.get(cell.i) ?? [];
+    return emptyAt(index.emptyByRow, id, `cell index (${index.band}) lookup`);
+}
+
+/** The known-empty terrain run containing `id`, if any. */
+export function terrainEmptyAt(index: TerrainIndexDocument, id: string): KnownEmptyRun | undefined {
+    return emptyAt(index.emptyByRow, id, "terrain index lookup");
+}
+
+function emptyAt(emptyByRow: ReadonlyMap<number, readonly KnownEmptyRun[]>, id: string, where: string): KnownEmptyRun | undefined {
+    const cell = parseCellIdIn(id, where);
+    const runs = emptyByRow.get(cell.i) ?? [];
     let lo = 0;
     let hi = runs.length;
     while (lo < hi) {
@@ -198,50 +207,7 @@ export function parseCellIndex(body: string, catalog: Catalog, ref: CellIndexRef
         return cellEntry;
     });
 
-    const rawEmpty = arr(doc.known_empty, `${where}.known_empty`);
-    const emptyByRow = new Map<number, KnownEmptyRun[]>();
-    let previousEmpty: KnownEmptyRun | null = null;
-    let knownEmptyCount = 0;
-    const knownEmpty = rawEmpty.map((entry, k) => {
-        const at = `${where}.known_empty[${k}]`;
-        const o = obj(entry, at);
-        const start = str(o, "start", at);
-        const end = str(o, "end", at);
-        const startCell = parseCellIdIn(start, `${at}.start`);
-        const endCell = parseCellIdIn(end, `${at}.end`);
-        if (formatCellId(startCell) !== start) fail(`${at}.start: id ${JSON.stringify(start)} is not canonically padded`);
-        if (formatCellId(endCell) !== end) fail(`${at}.end: id ${JSON.stringify(end)} is not canonically padded`);
-        if (startCell.log2 !== ref.cell_log2 || endCell.log2 !== ref.cell_log2) {
-            fail(`${at}: range cell size is not band "${ref.band}"'s 2^${ref.cell_log2}`);
-        }
-        if (startCell.i !== endCell.i) fail(`${at}: a known-empty range must stay in one latitude row`);
-        if (startCell.j > endCell.j) fail(`${at}: range start comes after its end`);
-
-        const run: KnownEmptyRun = { start, end, startCell, endCell };
-        if (
-            previousEmpty &&
-            (startCell.i < previousEmpty.startCell.i ||
-                (startCell.i === previousEmpty.startCell.i && startCell.j <= previousEmpty.endCell.j))
-        ) {
-            fail(`${at}: known-empty ranges are not sorted or overlap`);
-        }
-        if (
-            previousEmpty &&
-            startCell.i === previousEmpty.endCell.i &&
-            startCell.j === previousEmpty.endCell.j + 1
-        ) {
-            fail(`${at}: adjacent ranges must be merged`);
-        }
-        previousEmpty = run;
-        knownEmptyCount += endCell.j - startCell.j + 1;
-        const row = emptyByRow.get(startCell.i) ?? [];
-        row.push(run);
-        emptyByRow.set(startCell.i, row);
-        return run;
-    });
-    if (knownEmptyCount !== ref.known_empty_count) {
-        fail(`${where}: root says ${ref.known_empty_count} known-empty cells, the document covers ${knownEmptyCount}`);
-    }
+    const { knownEmpty, emptyByRow } = parseKnownEmpty(doc.known_empty, where, ref.cell_log2, `band "${ref.band}"'s`, ref.known_empty_count);
 
     const index: CellIndexDocument = {
         schema_version: catalog.schema_version,
@@ -258,22 +224,6 @@ export function parseCellIndex(body: string, catalog: Catalog, ref: CellIndexRef
         }
     }
     return index;
-}
-
-/** The known-empty terrain run containing `id`, if any. */
-export function terrainEmptyAt(index: TerrainIndexDocument, id: string): KnownEmptyRun | undefined {
-    const cell = parseCellIdIn(id, "terrain index lookup");
-    const runs = index.emptyByRow.get(cell.i) ?? [];
-    let lo = 0;
-    let hi = runs.length;
-    while (lo < hi) {
-        const mid = (lo + hi) >>> 1;
-        const run = runs[mid];
-        if (cell.j < run.startCell.j) hi = mid;
-        else if (cell.j > run.endCell.j) lo = mid + 1;
-        else return cell.log2 === run.startCell.log2 ? run : undefined;
-    }
-    return undefined;
 }
 
 /**
@@ -339,49 +289,7 @@ export function parseTerrainIndex(body: string, catalog: Catalog, block: Terrain
         return parsed;
     });
 
-    const rawEmpty = arr(doc.known_empty, `${where}.known_empty`);
-    const emptyByRow = new Map<number, KnownEmptyRun[]>();
-    let previousEmpty: KnownEmptyRun | null = null;
-    let emptyCount = 0;
-    const knownEmpty = rawEmpty.map((entry, k) => {
-        const at = `${where}.known_empty[${k}]`;
-        const o = obj(entry, at);
-        const start = str(o, "start", at);
-        const end = str(o, "end", at);
-        const startCell = parseCellIdIn(start, `${at}.start`);
-        const endCell = parseCellIdIn(end, `${at}.end`);
-        if (formatCellId(startCell) !== start) fail(`${at}.start: id ${JSON.stringify(start)} is not canonically padded`);
-        if (formatCellId(endCell) !== end) fail(`${at}.end: id ${JSON.stringify(end)} is not canonically padded`);
-        if (startCell.log2 !== block.cell_log2 || endCell.log2 !== block.cell_log2) {
-            fail(`${at}: range cell size is not the store's 2^${block.cell_log2}`);
-        }
-        if (startCell.i !== endCell.i) fail(`${at}: a known-empty range must stay in one latitude row`);
-        if (startCell.j > endCell.j) fail(`${at}: range start comes after its end`);
-        const run: KnownEmptyRun = { start, end, startCell, endCell };
-        if (
-            previousEmpty &&
-            (startCell.i < previousEmpty.startCell.i ||
-                (startCell.i === previousEmpty.startCell.i && startCell.j <= previousEmpty.endCell.j))
-        ) {
-            fail(`${at}: known-empty ranges are not sorted or overlap`);
-        }
-        if (
-            previousEmpty &&
-            startCell.i === previousEmpty.endCell.i &&
-            startCell.j === previousEmpty.endCell.j + 1
-        ) {
-            fail(`${at}: adjacent ranges must be merged`);
-        }
-        previousEmpty = run;
-        emptyCount += endCell.j - startCell.j + 1;
-        const row = emptyByRow.get(startCell.i) ?? [];
-        row.push(run);
-        emptyByRow.set(startCell.i, row);
-        return run;
-    });
-    if (emptyCount !== ref.known_empty_count) {
-        fail(`${where}: root says ${ref.known_empty_count} known-empty cells, the document covers ${emptyCount}`);
-    }
+    const { knownEmpty, emptyByRow } = parseKnownEmpty(doc.known_empty, where, block.cell_log2, "the store's", ref.known_empty_count);
 
     const index: TerrainIndexDocument = {
         schema_version: catalog.schema_version,
@@ -517,4 +425,52 @@ export function assertRegionCellsIndexed(
             }
         }
     }
+}
+
+/** The known-empty runs of an index: one latitude row each, sorted, not overlapping and merged, covering exactly
+ *  `expected` cells of size `2^log2`. `owner` names whose cell size it is in an error. */
+function parseKnownEmpty(raw: unknown, where: string, log2: number, owner: string, expected: number) {
+    const emptyByRow = new Map<number, KnownEmptyRun[]>();
+    let previousEmpty: KnownEmptyRun | null = null;
+    let count = 0;
+    const knownEmpty = arr(raw, `${where}.known_empty`).map((entry, k) => {
+        const at = `${where}.known_empty[${k}]`;
+        const o = obj(entry, at);
+        const start = str(o, "start", at);
+        const end = str(o, "end", at);
+        const startCell = parseCellIdIn(start, `${at}.start`);
+        const endCell = parseCellIdIn(end, `${at}.end`);
+        if (formatCellId(startCell) !== start) fail(`${at}.start: id ${JSON.stringify(start)} is not canonically padded`);
+        if (formatCellId(endCell) !== end) fail(`${at}.end: id ${JSON.stringify(end)} is not canonically padded`);
+        if (startCell.log2 !== log2 || endCell.log2 !== log2) {
+            fail(`${at}: range cell size is not ${owner} 2^${log2}`);
+        }
+        if (startCell.i !== endCell.i) fail(`${at}: a known-empty range must stay in one latitude row`);
+        if (startCell.j > endCell.j) fail(`${at}: range start comes after its end`);
+        const run: KnownEmptyRun = { start, end, startCell, endCell };
+        if (
+            previousEmpty &&
+            (startCell.i < previousEmpty.startCell.i ||
+                (startCell.i === previousEmpty.startCell.i && startCell.j <= previousEmpty.endCell.j))
+        ) {
+            fail(`${at}: known-empty ranges are not sorted or overlap`);
+        }
+        if (
+            previousEmpty &&
+            startCell.i === previousEmpty.endCell.i &&
+            startCell.j === previousEmpty.endCell.j + 1
+        ) {
+            fail(`${at}: adjacent ranges must be merged`);
+        }
+        previousEmpty = run;
+        count += endCell.j - startCell.j + 1;
+        const row = emptyByRow.get(startCell.i) ?? [];
+        row.push(run);
+        emptyByRow.set(startCell.i, row);
+        return run;
+    });
+    if (count !== expected) {
+        fail(`${where}: root says ${expected} known-empty cells, the document covers ${count}`);
+    }
+    return { knownEmpty, emptyByRow };
 }

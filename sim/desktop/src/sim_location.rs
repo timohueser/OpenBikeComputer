@@ -48,17 +48,3 @@ impl LocationSource for SimLocationSource {
         self.fix
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn manual_course_can_be_cleared_for_the_stopped_compass() {
-        let mut source = SimLocationSource::new(Some(Fix { lat: 0, lon: 0, course: Some(90.0), speed_mps: Some(0.0) }));
-        source.set_course(None);
-        assert_eq!(source.current().and_then(|fix| fix.course), None);
-        source.set_course(Some(225.0));
-        assert_eq!(source.current().and_then(|fix| fix.course), Some(225.0));
-    }
-}

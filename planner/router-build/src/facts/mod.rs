@@ -5,7 +5,7 @@
 
 pub mod geometry;
 pub mod places;
-mod ridge;
+pub(crate) mod ridge;
 pub mod shares;
 pub mod snow;
 

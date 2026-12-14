@@ -84,7 +84,16 @@ export function previews(groups: Collection[], total: number): Collection[] {
         const reserved = (row: Row) => Number(reserve.has(row.record.id));
         available.sort((a, b) => b.met.length - a.met.length || reserved(a) - reserved(b));
         if (available.length < 3) continue;
-        const cards = available.slice(0, 3);
+        const objectives = new Set<string>();
+        const cards: Row[] = [];
+        for (const row of available) {
+            const goal = row.record.made?.objective;
+            if (goal && objectives.has(goal)) continue;
+            if (goal) objectives.add(goal);
+            cards.push(row);
+            if (cards.length === 3) break;
+        }
+        if (cards.length < 3) cards.push(...available.filter(row => !cards.includes(row)).slice(0, 3 - cards.length));
         cards.forEach(row => used.add(row.record.id));
         shown.push({ ...group, cards });
         previous.push(ids);

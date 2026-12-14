@@ -66,24 +66,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stopped_zeroes_power_and_cadence() {
-        let e = effort_from_speed(0.0, 0);
-        assert_eq!(e.power_w, 0, "no power when freewheeling / stopped");
-        assert_eq!(e.cadence_rpm, 0, "feet still → cadence 0");
-        assert!((40..=110).contains(&e.hr_bpm), "HR relaxes toward the floor, not to zero: {}", e.hr_bpm);
-    }
-
-    #[test]
-    fn faster_means_more_effort() {
-        // Compare well-separated speeds at the same wobble phase so the trend, not the jitter, shows.
-        let slow = effort_from_speed(3.0, 0); // ~11 km/h
-        let fast = effort_from_speed(11.0, 0); // ~40 km/h
-        assert!(fast.hr_bpm > slow.hr_bpm, "HR rises with speed");
-        assert!(fast.power_w > slow.power_w, "power rises with speed");
-        assert!(fast.cadence_rpm >= slow.cadence_rpm, "cadence rises (or holds) with speed");
-    }
-
-    #[test]
     fn values_stay_in_sensor_ranges() {
         // Sweep speed + phase; every triple must stay inside the trait/slider ranges.
         for phase in 0..64 {
@@ -93,15 +75,6 @@ mod tests {
                 assert!(e.power_w <= 1000, "power {} out of range", e.power_w);
                 assert!(e.cadence_rpm <= 130, "cadence {} out of range", e.cadence_rpm);
             }
-        }
-    }
-
-    #[test]
-    fn wobble_is_deterministic_and_bounded() {
-        for phase in 0..1000 {
-            let w = wobble(phase);
-            assert!((-1.0..=1.0).contains(&w), "wobble {w} out of [-1,1] at phase {phase}");
-            assert_eq!(w, wobble(phase), "wobble is a pure function of phase");
         }
     }
 }

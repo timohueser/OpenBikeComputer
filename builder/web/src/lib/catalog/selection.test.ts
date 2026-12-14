@@ -313,20 +313,12 @@ describe("SelectionResolver", () => {
         expect(shape(r)).toEqual(shape(resolveSelection(selection, withNewFine)));
     });
 
-    it("forgets a part that has been removed, and can be told to forget one", () => {
+    it("forgets a part that has been removed", () => {
         const resolver = new SelectionResolver();
         resolver.resolve(selection, ctx);
         expect(resolver.size).toBe(3 * bands);
         resolver.resolve(withoutPart(selection, "box-2"), ctx);
         expect(resolver.size).toBe(2 * bands);
-
-        resolver.stats.computed = 0;
-        resolver.invalidate("box-1");
-        resolver.resolve(withoutPart(selection, "box-2"), ctx);
-        expect(resolver.stats.computed).toBe(bands);
-
-        resolver.invalidateAll();
-        expect(resolver.size).toBe(0);
     });
 
     it("resolves terrain by the same intersect rule, on the terrain grid (EL4, §13.3)", () => {

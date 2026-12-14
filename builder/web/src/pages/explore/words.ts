@@ -107,6 +107,7 @@ export function accessSteps(row: Row, place: Place): Step[] {
     const drive = (metres: number): Step => ({ icon: 'car', text: formatDistance(metres) });
     switch (way.kind) {
         case 'any': {
+            if (row.record.made) return [{ text: row.record.made.start.split(' · ')[0] }];
             if (row.shape === 'liftDown' || row.shape === 'liftUp') return [{ icon: 'lift', text: 'Lift' }];
             const park = place(parkAt(row.facts, place) ?? '');
             if (park) return [{ park: true, text: `${size(park) === 'large' ? 'Large' : 'Small'} car park` }];
@@ -130,6 +131,7 @@ export function accessText(row: Row, place: Place): string {
     const liftOf = (id: string) => place(id)?.name ?? 'the lift';
     switch (way.kind) {
         case 'any': {
+            if (row.record.made) return row.record.made.start;
             if (row.shape === 'liftDown' || row.shape === 'liftUp') return '';
             const park = place(parkAt(row.facts, place) ?? ''), lift = place(liftAt(row.facts) ?? '');
             if (park) return `${park.name ?? 'A car park'} (${size(park)}) is at the route`;

@@ -190,7 +190,7 @@ export class GroundPages {
             const page = this.pages.get(key(node));
             if (page) page.used = this.frame;
             // A tile that waits after a failure is not missing: its timer wakes the next load.
-            if (this.waits(node)) continue;
+            if (this.failures.waits(tileOf(node))) continue;
             if (page?.date !== this.date || page.partial) {
                 this.missing++;
                 if (nearDrawn.has(key(node))) this.nearMissing++;
@@ -341,11 +341,6 @@ export class GroundPages {
             this.settle(name);
             this.changed();
         });
-    }
-
-    /** Whether the ground tile of a node waits after a failure. */
-    private waits(node: Node): boolean {
-        return this.failures.waits(tileOf(node));
     }
 
     /** One page of a ground tile in flight or waiting is done; the last frees the tile for a new load. */

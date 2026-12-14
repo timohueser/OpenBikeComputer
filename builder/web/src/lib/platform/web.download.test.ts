@@ -11,7 +11,6 @@ describe("web map delivery", () => {
         vi.stubGlobal("URL", { createObjectURL });
         Object.assign(globalThis, {
             document: {
-                baseURI: "https://maps.example.org/builder/",
                 createElement: vi.fn(() => anchor),
             },
         });

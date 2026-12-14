@@ -4,9 +4,11 @@
  * are V; sky brightness is in magnitudes per square arcsecond, as a sky quality meter reads it.
  */
 
+import { smoothstep } from './eclipse';
+
 /**
- * The sky brightness of a moonless night far from lights, which the engine takes until a place
- * gives its own (`TrailView.skyBrightness`): a rural sky, a little brighter than the natural 22.0.
+ * The sky brightness of a moonless night far from lights, which the engine takes: a rural sky, a
+ * little brighter than the natural 22.0.
  */
 export const DARK_SKY = 21.8;
 
@@ -37,8 +39,6 @@ export interface NightInput {
 }
 
 export interface NightSky {
-    /** The sky at the zenith, magnitudes per square arcsecond. */
-    zenith: number;
     /** The faintest star that shows. */
     limit: number;
     /** The share of the stars' light that the clouds let through. */
@@ -48,10 +48,6 @@ export interface NightSky {
 }
 
 const flux = (magnitude: number) => 10 ** (-0.4 * magnitude);
-const smoothstep = (a: number, b: number, x: number) => {
-    const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-    return t * t * (3 - 2 * t);
-};
 
 /** The moon's magnitude at a phase angle in degrees (Allen). */
 export const moonMagnitude = (phase: number) => FULL_MOON + 0.026 * Math.abs(phase) + 4e-9 * phase ** 4;
@@ -68,5 +64,5 @@ export function nightSky({ sun, moon, phase, sky, cover, left }: NightInput): Ni
     const zenith = -2.5 * Math.log10(flux(sky) + sunlit + moonlit);
     // The naked eye's limit against a sky (Schaefer 1990, as the Unihedron sky quality meter tables give it).
     const limit = 7.93 - 5 * Math.log10(10 ** (4.316 - zenith / 5) + 1);
-    return { zenith, limit, stars: 1 - cover, milkyWay: smoothstep(...MILKY_WAY, zenith) * (1 - cover) };
+    return { limit, stars: 1 - cover, milkyWay: smoothstep(...MILKY_WAY, zenith) * (1 - cover) };
 }

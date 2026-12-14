@@ -20,21 +20,11 @@ pub const DATETIME_MAX_YEAR: u16 = 2099;
 
 /// The storage range this project imposes on the dependency-neutral [`DateTime`]. Calendar
 /// arithmetic stays inherent on `DateTime` in `obc-ports`; only the 2020–2099 range is ours.
-pub trait DateTimeEditorExt {
-    fn sanitize(&mut self);
-}
-
-impl DateTimeEditorExt for DateTime {
-    fn sanitize(&mut self) {
-        self.year = self.year.clamp(DATETIME_MIN_YEAR, DATETIME_MAX_YEAR);
-        self.month = self.month.clamp(1, 12);
-        self.hour = self.hour.min(23);
-        self.minute = self.minute.min(59);
-        clamp_day(self);
-    }
-}
-
-fn clamp_day(date: &mut DateTime) {
+fn sanitize_clock(date: &mut DateTime) {
+    date.year = date.year.clamp(DATETIME_MIN_YEAR, DATETIME_MAX_YEAR);
+    date.month = date.month.clamp(1, 12);
+    date.hour = date.hour.min(23);
+    date.minute = date.minute.min(59);
     date.day = date.day.clamp(1, DateTime::month_len(date.year, date.month));
 }
 
@@ -50,10 +40,6 @@ fn clamp_app_year(date: DateTime) -> DateTime {
 
 pub(crate) fn add_minutes_bounded(date: DateTime, mins: u32) -> DateTime {
     clamp_app_year(date.add_minutes(mins))
-}
-
-fn with_offset_bounded(date: DateTime, offset: i16) -> DateTime {
-    clamp_app_year(date.with_offset(offset))
 }
 
 pub(crate) fn month_name(date: DateTime, lang: Language) -> &'static str {
@@ -453,7 +439,7 @@ settings_table! {
         /// [`local_clock`](Settings::local_clock) always folds in
         /// [`utc_offset_min`](Settings::utc_offset_min). Persisted so it seeds the boot display
         /// clock, which stays display-only until re-stamped this boot.
-        clock: DateTime = DateTime::DEFAULT, since(19), sanitize_with(DateTimeEditorExt::sanitize);
+        clock: DateTime = DateTime::DEFAULT, since(19), sanitize_with(sanitize_clock);
         /// Local time's offset from UTC, in minutes (`+02:00` → `120`).
         utc_offset_min: i16 = 0, since(19), range(UTC_OFFSET_MIN, UTC_OFFSET_MAX);
         fix_interval_s: u16 = 1, since(19), range(FIX_INTERVAL_MIN, FIX_INTERVAL_MAX);
@@ -569,7 +555,7 @@ impl Settings {
     /// shifted by [`utc_offset_min`](Settings::utc_offset_min), so a shift across midnight rolls
     /// the date too.
     pub fn local_clock(&self) -> DateTime {
-        with_offset_bounded(self.clock, self.utc_offset_min)
+        clamp_app_year(self.clock.with_offset(self.utc_offset_min))
     }
 }
 
@@ -952,8 +938,6 @@ mod tests {
         assert_eq!(Language::Es.stepped(1), Language::En, "wraps past the last language");
         assert_eq!(Language::En.stepped(-1), Language::Es, "wraps past the start");
         assert_eq!(Language::En.stepped(2), Language::Fr, "multi-step flicks compound");
-        assert_eq!(Language::Fr.cycled(), Language::Es);
-        assert_eq!(Language::Es.cycled(), Language::En, "the press ring wraps");
         assert_eq!(Language::En.name(), "English");
         assert_eq!(Language::De.name(), "Deutsch");
         assert_eq!(Language::Fr.name(), "Français");
@@ -1169,8 +1153,6 @@ mod tests {
         assert!((Units::Imperial.dist(10.0) - 6.21371).abs() < 1e-3, "10 km ≈ 6.21 mi");
         assert!((Units::Imperial.speed(100.0) - 62.1371).abs() < 1e-2, "100 km/h ≈ 62.1 mph");
         assert!((Units::Imperial.elev(1000.0) - 3280.84).abs() < 1e-1, "1000 m ≈ 3281 ft");
-        assert_eq!(Units::Metric.cycled(), Units::Imperial);
-        assert_eq!(Units::Imperial.cycled(), Units::Metric);
     }
 }
 
@@ -1195,14 +1177,6 @@ pub enum SettingsEffect {
     /// resident [`Settings`] at execution; no settings copy ever rides the effect. With `erase`,
     /// the store then erases every copy it holds of earlier settings: a factory reset owes it.
     PersistRevision { token: OperationToken<SettingsTag>, revision: u16, erase: bool },
-}
-
-impl SettingsEffect {
-    pub fn token(&self) -> OperationToken<SettingsTag> {
-        match self {
-            SettingsEffect::PersistRevision { token, .. } => *token,
-        }
-    }
 }
 
 /// The result of one [`SettingsEffect`]. The typed failure reuses

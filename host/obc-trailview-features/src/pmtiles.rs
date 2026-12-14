@@ -9,6 +9,8 @@ use std::path::Path;
 
 use obc_data::pmtiles::{zoom, Entry};
 
+use crate::tiles::varint;
+
 /// The header fields of an archive that its writer does not derive from the tiles.
 pub struct Header {
     /// `tile_type`: 0 unknown, 1 MVT, 2 PNG, 3 JPEG, 4 WebP.
@@ -34,14 +36,6 @@ pub fn gzip(data: &[u8]) -> Vec<u8> {
     out.extend(crc.sum().to_le_bytes());
     out.extend((data.len() as u32).to_le_bytes());
     out
-}
-
-fn varint(out: &mut Vec<u8>, mut value: u64) {
-    while value >= 0x80 {
-        out.push(value as u8 | 0x80);
-        value >>= 7;
-    }
-    out.push(value as u8);
 }
 
 /// The gzip'd directory of the entries.

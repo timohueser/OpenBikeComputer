@@ -2,7 +2,7 @@
 // them in one plan worker. The main thread's instance of the bridge only names inputs; no build runs
 // here, because one synchronous build would block the frames.
 import { stopped } from '../stream/terrain';
-import { distances, key, size, type Node } from '../terrain/lod';
+import { distances, key, nodeOf, size, type Node } from '../terrain/lod';
 import type { FeatureTiles } from '../terrain/stamps';
 import { failedMesh, type DebugMesh, type Vocabulary } from './debug';
 import { PlanDraw } from './draw';
@@ -74,13 +74,12 @@ export function wantedCells(eye: PlanEye, ahead: [number, number] | undefined, b
     // An eye above the mesh range sees no plan.
     if (eye.above >= BUILD_M) return [];
     const s = size(CELL_LEVEL), reach = (BUILD_M + AHEAD_M) / eye.unit, last = 2 ** CELL_LEVEL - 1;
-    const anchor = { whole: [eye.x, eye.y] as [number, number], part: [0, 0] as [number, number], unit: eye.unit };
     const near: [Node, number][] = [], far: [Node, number][] = [];
     const span = (v: number) => [Math.max(0, Math.floor((v - reach) / s)), Math.min(last, Math.floor((v + reach) / s))];
     const [x0, x1] = span(eye.x), [y0, y1] = span(eye.y);
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         if (x * s >= bounds[2] || (x + 1) * s <= bounds[0] || y * s >= bounds[3] || (y + 1) * s <= bounds[1]) continue;
-        const node = { level: CELL_LEVEL, x, y }, d = distances({ anchor, above: eye.above }, node)[0];
+        const node = { level: CELL_LEVEL, x, y }, d = distance(eye, node);
         if (d < BUILD_M) near.push([node, d]);
         else if (d < BUILD_M + AHEAD_M && ahead) {
             const mx = (x + 0.5) * s - eye.x, my = (y + 0.5) * s - eye.y, length = Math.hypot(mx, my);
@@ -285,11 +284,6 @@ export class Plan {
         return !this.error && this.missing;
     }
 
-    /** The bridge's names and colours, once it started. */
-    get vocabulary(): Vocabulary | undefined {
-        return this.words;
-    }
-
     get stats(): PlanStats {
         const records = [...this.records.values()], built = records.flatMap(r => (r.state === 'built' ? [r] : []));
         const stages = Object.fromEntries((this.words?.stages ?? []).map((stage, i) => [stage, quantile(this.times.map(t => t.stages[i]), 0.5)]));
@@ -303,11 +297,6 @@ export class Plan {
         };
     }
 }
-
-const nodeOf = (name: string): Node => {
-    const [level, x, y] = name.split('/').map(Number);
-    return { level, x, y };
-};
 
 /** The metres from the eye to a cell's square, with the eye's height above the ground. */
 const distance = (eye: PlanEye, node: Node) => distances({ anchor: { whole: [eye.x, eye.y], part: [0, 0], unit: eye.unit }, above: eye.above }, node)[0];
