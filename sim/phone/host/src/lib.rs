@@ -26,7 +26,7 @@ use obc_host_core::flat_map::{FlatMap, MapError};
 use obc_host_core::flat_store::HostStore;
 use obc_host_core::{
     convert_gpx, initial_camera, DeviceHost, DeviceInput, FileSettingsStore, FlatRideRecorder, FlatRideStore,
-    FlatRouteStore, HostPlatform, RideRepository, RouteRepository, TrackStore,
+    FlatRouteStore, HostPlatform, RideRepository, TrackStore,
 };
 use obc_ports::{Button, InputClock, RideClock, SettingsSaveError, SettingsStore};
 use obc_route::{ElevationSource, NullElevation};
@@ -140,7 +140,7 @@ impl Host {
         // iOS stops an app without warning, so an interrupted ride must come back as the recovery
         // card rather than as a silently lost recording.
         let recorder = FlatRideRecorder::new(owner.clone()).map_err(|error| format!("ride recovery: {error:?}"))?;
-        let tracks = TrackStore::new(recorder, owner, exports);
+        let tracks = TrackStore::new(recorder, exports);
         let mut settings_store = FileSettingsStore::open(settings);
         let boot_settings = settings_store.load().unwrap_or(Settings::FACTORY);
         // Absent or unreadable terrain is not fatal; routes stay flat.
@@ -229,7 +229,7 @@ impl Host {
                 convert_gpx(
                     path,
                     self.device.app.settings().bike_type,
-                    Some((&self.device.map.reader(), self.attribution_key())),
+                    Some((&self.device.map.reader(), self.device.map.source().route_key())),
                 )?
                 .0
             }
@@ -260,15 +260,5 @@ impl Host {
     /// The current input-receiving screen's variant name.
     pub fn screen(&self) -> &'static str {
         self.device.app.top_screen().name()
-    }
-
-    /// The key that binds a converted route to this exact map revision.
-    fn attribution_key(&self) -> obc_formats::obcr::RouteSourceKey {
-        let source = self.device.map.source();
-        obc_formats::obcr::RouteSourceKey {
-            store: source.store_id().0,
-            object: source.id().0,
-            revision: source.revision().0,
-        }
     }
 }

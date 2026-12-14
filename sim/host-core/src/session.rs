@@ -5,7 +5,7 @@
 use obc_app::App;
 use obc_route::RouteIndex;
 
-use crate::RouteRepository;
+use crate::FlatRouteStore;
 
 /// The resident parse of the active route's `RouteIndex`, kept across frames. Its cache identity
 /// (the [`RouteIndex`]'s non-persisted `identity`) rides with the parse, so a settled Map view
@@ -26,9 +26,9 @@ impl ActiveRouteSession {
     }
 
     /// Reparse the active route's index **only when the store just re-read its bytes** (`changed`,
-    /// the [`RouteRepository::sync_active`] return) — otherwise keep the resident parse. A cleared
+    /// the [`FlatRouteStore::sync_active`] return) — otherwise keep the resident parse. A cleared
     /// active source drops the index. Call right after `sync_active`.
-    pub fn reparse(&mut self, changed: bool, routes: &dyn RouteRepository) {
+    pub fn reparse(&mut self, changed: bool, routes: &FlatRouteStore) {
         if !changed {
             return;
         }
@@ -44,7 +44,7 @@ impl ActiveRouteSession {
     /// Point the store at the app's active route and reparse only if its bytes moved — the two
     /// lines every frame-stepped host runs before it opens the reader it lends to the pass *and*
     /// to its render.
-    pub fn sync(&mut self, app: &App, routes: &mut dyn RouteRepository) {
+    pub fn sync(&mut self, app: &App, routes: &mut FlatRouteStore) {
         let changed = routes.sync_active(app.active_route_index());
         self.reparse(changed, routes);
     }

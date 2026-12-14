@@ -587,15 +587,7 @@ impl FeederApp {
     /// Move any scheduled button-up edges that are now due into the outgoing queue.
     fn flush_due_ups(&mut self) {
         let now = Instant::now();
-        let mut due = Vec::new();
-        self.pending_ups.retain(|(when, line)| {
-            if *when <= now {
-                due.push(line.clone());
-                false
-            } else {
-                true
-            }
-        });
+        let due: Vec<_> = self.pending_ups.extract_if(.., |(when, _)| *when <= now).map(|(_, line)| line).collect();
         for line in due {
             self.key(&line);
         }
@@ -642,7 +634,7 @@ impl eframe::App for FeederApp {
                         .width(220.0)
                         .selected_text(self.selected_port.clone().unwrap_or_else(|| "—".into()))
                         .show_ui(ui, |ui| {
-                            for p in &self.ports.clone() {
+                            for p in &self.ports {
                                 ui.selectable_value(&mut self.selected_port, Some(p.clone()), p);
                             }
                         });
@@ -855,21 +847,19 @@ impl eframe::App for FeederApp {
                                 ui.selectable_value(&mut self.preview_cue, cue, name);
                             }
                         });
+                        let volume = match self.preview_volume {
+                            Volume::Quiet => "Quiet",
+                            Volume::Loud => "Loud",
+                        };
                         egui::ComboBox::from_id_salt("sound-volume")
-                            .selected_text(match self.preview_volume {
-                                Volume::Quiet => "Quiet",
-                                Volume::Loud => "Loud",
-                            })
+                            .selected_text(volume)
                             .show_ui(ui, |ui| {
                                 ui.selectable_value(&mut self.preview_volume, Volume::Quiet, "Quiet");
                                 ui.selectable_value(&mut self.preview_volume, Volume::Loud, "Loud");
                             });
                         if ui.button("▶ Play").clicked() {
-                            let volume = match self.preview_volume {
-                                Volume::Quiet => "quiet",
-                                Volume::Loud => "loud",
-                            };
-                            self.key(&format!("sound {} {volume}", label.to_ascii_lowercase()));
+                            let (cue, volume) = (label.to_ascii_lowercase(), volume.to_ascii_lowercase());
+                            self.key(&format!("sound {cue} {volume}"));
                         }
                     });
                 });

@@ -16,9 +16,9 @@ use obc_ports::{Sensors, SettingsSaveError};
 
 use crate::nav::{commit_detour, commit_nav_plan, plan_detour_preview, DetourPlan, DetourReady};
 use crate::trace::{DataKey, FeederCall, FeederKind, NoTrace, TraceSink};
-use crate::{ActiveRouteSession, NavPlan, RideRepository, RouteRepository, TrackRepository, TripCatalog};
+use crate::{ActiveRouteSession, FlatRouteStore, NavPlan, RideRepository, TrackRepository, TripCatalog};
 
-pub(crate) fn feed_routes(app: &mut App, routes: &dyn RouteRepository, trace: &mut dyn TraceSink) {
+pub(crate) fn feed_routes(app: &mut App, routes: &FlatRouteStore, trace: &mut dyn TraceSink) {
     app.set_routes_with_ids(routes.catalog(), routes.ids());
     app.set_internal_routes(routes.internal_routes());
     app.set_temporary_routes(routes.temporary_routes());
@@ -38,7 +38,7 @@ fn remove_object(
     token: OperationToken<CatalogTag>,
     object: u64,
     kind: obc_app::catalog_state::CatalogObjectKind,
-    routes: &mut dyn RouteRepository,
+    routes: &mut FlatRouteStore,
     rides: &mut dyn RideRepository,
     trips: &mut dyn TripCatalog,
 ) -> CatalogOutcome {
@@ -76,7 +76,7 @@ struct PlanSources {
     original: Option<(crate::flat_store::ObjectSource, Box<obc_route::RouteIndex>)>,
 }
 impl PlanSources {
-    fn current(&self, map: &crate::flat_map::FlatMap, routes: &dyn RouteRepository) -> bool {
+    fn current(&self, map: &crate::flat_map::FlatMap, routes: &FlatRouteStore) -> bool {
         self.map.same_revision(&map.source())
             && self.map.is_current()
             && self.original.as_ref().is_none_or(|(held, _)| {
@@ -87,7 +87,7 @@ impl PlanSources {
         &mut self,
         context: obc_app::navigator::ReviewContext,
         map: &crate::flat_map::FlatMap,
-        routes: &dyn RouteRepository,
+        routes: &FlatRouteStore,
     ) -> bool {
         let current_map = map.source();
         if !current_map.is_current()
@@ -365,7 +365,7 @@ impl HostLoop {
         app: &mut App,
         plan: &mut PassPlan,
         session: &mut ActiveRouteSession,
-        routes: &mut dyn RouteRepository,
+        routes: &mut FlatRouteStore,
         rides: &mut dyn RideRepository,
         tracks: &mut dyn TrackRepository,
         trips: &mut dyn TripCatalog,
@@ -488,7 +488,7 @@ impl HostLoop {
         &mut self,
         app: &mut App,
         plan: &mut PassPlan,
-        routes: &mut dyn RouteRepository,
+        routes: &mut FlatRouteStore,
         rides: &mut dyn RideRepository,
         trips: &mut dyn TripCatalog,
         tracks: &mut dyn TrackRepository,
@@ -596,7 +596,7 @@ impl HostLoop {
         &mut self,
         app: &mut App,
         effect: CatalogEffect,
-        routes: &mut dyn RouteRepository,
+        routes: &mut FlatRouteStore,
         rides: &mut dyn RideRepository,
         trips: &mut dyn TripCatalog,
     ) -> CatalogOutcome {
@@ -660,7 +660,7 @@ impl HostLoop {
         &mut self,
         app: &mut App,
         effect: NavigatorEffect,
-        routes: &mut dyn RouteRepository,
+        routes: &mut FlatRouteStore,
         map: &crate::flat_map::FlatMap,
         elev: &mut dyn obc_route::ElevationSource,
     ) -> Option<NavigatorOutcome> {
@@ -814,7 +814,7 @@ impl HostLoop {
         app: &mut App,
         token: OperationToken<NavigatorTag>,
         work: PlannerWork,
-        routes: &dyn RouteRepository,
+        routes: &FlatRouteStore,
         map: &crate::flat_map::FlatMap,
         elev: &mut dyn obc_route::ElevationSource,
     ) -> Option<NavigatorOutcome> {
@@ -1089,7 +1089,7 @@ impl HostLoop {
         app: &mut App,
         plan: &PassPlan,
         session: &mut ActiveRouteSession,
-        routes: &mut dyn RouteRepository,
+        routes: &mut FlatRouteStore,
         rides: &mut dyn RideRepository,
     ) {
         if let Some(key) = plan.derived_needs.ride_track {

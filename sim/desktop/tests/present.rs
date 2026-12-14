@@ -159,8 +159,8 @@ fn first_present_pushes_the_whole_frame() {
     let mut fb = vec![0u8; 2 * 4];
     let mut p = Present::new(2, 4);
     present_fill(&mut fb, &mut p, 0x15, None);
-    assert_eq!(p.stats.pushed_rows, 4, "the first present pushes the whole frame");
-    assert_eq!(p.stats.spans, 1);
+    assert_eq!(p.stats.pushed_units, 4, "the first present pushes the whole frame");
+    assert_eq!(p.stats.regions, 1);
     // The texture reconstructs every pixel from the device-64 byte.
     let (r, g, b) = expect_px(0x15);
     assert!(p.texture().as_chunks::<3>().0.iter().all(|px| *px == [r, g, b]), "texture reconstructs the whole frame");
@@ -172,8 +172,8 @@ fn identical_reframe_pushes_nothing() {
     let mut p = Present::new(2, 4);
     present_fill(&mut fb, &mut p, 0x15, None);
     present_fill(&mut fb, &mut p, 0x15, None);
-    assert_eq!(p.stats.pushed_rows, 0, "a byte-identical reframe pushes nothing");
-    assert_eq!(p.stats.spans, 0);
+    assert_eq!(p.stats.pushed_units, 0, "a byte-identical reframe pushes nothing");
+    assert_eq!(p.stats.regions, 0);
 }
 
 #[test]
@@ -184,8 +184,8 @@ fn only_the_changed_band_is_pushed_and_texture_reconstructs_it() {
     // Change only row 2.
     fb[2 * 2..3 * 2].fill(0x2A);
     p.present_now(&fb, None);
-    assert_eq!(p.stats.pushed_rows, 1, "only the one changed row is pushed");
-    assert_eq!(p.stats.spans, 1);
+    assert_eq!(p.stats.pushed_units, 1, "only the one changed row is pushed");
+    assert_eq!(p.stats.regions, 1);
     // The partial push reconstructs row 2 in the texture, and the others stay black.
     let (r, g, b) = expect_px(0x2A);
     let px = |row: usize, col: usize| {
@@ -208,8 +208,8 @@ fn present_honours_the_overlay_exclude_span() {
         fb[y * 2..(y + 1) * 2].fill(0x11);
     }
     p.present_now(&fb, Some((2, 2)));
-    assert_eq!(p.stats.pushed_rows, 1, "the excluded rows are not pushed by the clean present");
-    assert_eq!(p.stats.spans, 1);
+    assert_eq!(p.stats.pushed_units, 1, "the excluded rows are not pushed by the clean present");
+    assert_eq!(p.stats.regions, 1);
     // The oracle proved the pushed span and the exclude span cover every real change. The
     // excluded rows must also have stayed black in the texture, because the overlay owns them.
     let row1 = expect_px(0x11);
@@ -320,7 +320,7 @@ fn lane3_confined_pixel_change_is_pushed() {
     fb[2 * 8 + 3] = 0x02;
     fb[2 * 8 + 7] = 0x2E;
     p.present_now(&fb, None);
-    assert_eq!(p.stats.pushed_rows, 1, "the lane-3-confined change must be diffed and pushed");
+    assert_eq!(p.stats.pushed_units, 1, "the lane-3-confined change must be diffed and pushed");
     let r = 2 * 8..3 * 8;
     assert_eq!(p.presented[r.clone()], fb[r], "row 2 reconstructed");
 }
@@ -335,7 +335,7 @@ fn texture_tracks_a_sequence_of_partial_changes() {
     for (row, val) in [(0usize, 0x08u8), (5, 0x0C), (3, 0x10)] {
         fb[row * 3..(row + 1) * 3].fill(val);
         p.present_now(&fb, None);
-        assert_eq!(p.stats.pushed_rows, 1, "only row {row} pushed");
+        assert_eq!(p.stats.pushed_units, 1, "only row {row} pushed");
         let (r, g, b) = expect_px(val);
         let t = row * 3 * 3;
         assert_eq!((p.texture()[t], p.texture()[t + 1], p.texture()[t + 2]), (r, g, b), "row {row} in texture");

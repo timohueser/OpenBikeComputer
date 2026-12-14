@@ -12,10 +12,6 @@ pub struct SimCompass {
 }
 
 impl SimCompass {
-    pub fn new() -> Self {
-        SimCompass { heading: None }
-    }
-
     /// Set the simulated magnetic heading, in degrees clockwise from north.
     pub fn set(&mut self, deg: f32) {
         self.heading = Some(deg);
