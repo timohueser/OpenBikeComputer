@@ -53,7 +53,7 @@
     const legs = new LegCache();
     let routed = $state.raw<{ record: CatalogRecord; line?: RoutingLine; error?: string }>();
     let cover = $state.raw<RouteCover>(), laid = $state(false);
-    let trail = $state.raw<{ record: CatalogRecord; parts?: TrailPart[]; numbered: boolean }>();
+    let trail = $state.raw<{ parts?: TrailPart[]; numbered: boolean }>();
     let share = $state<number>(), part = $state<[number, number] | null>(null), hover = $state<[number, number] | null>(null);
     let day = $state<[number, number] | null>(null);
     let routePlaces = $state.raw<RoutePlace[]>([]), litPlaces = $state.raw<string[]>([]), openPlaceId = $state<string | null>(null);
@@ -153,7 +153,7 @@
         if (id === undefined) return;
         let live = true;
         catalog.trail(id).then(found => {
-            if (live && found) trail = { record: found, parts: found.parts, numbered: (found.stage_count ?? 0) >= 2 };
+            if (live && found) trail = { parts: found.parts, numbered: (found.stage_count ?? 0) >= 2 };
         }, () => undefined);
         return () => { live = false; };
     });
@@ -179,7 +179,7 @@
 </script>
 
 <div class="signed" style:--route={colour}>
-    <Detail {message} {name} back={{ label: 'Explore', href: ROUTES.explore, onclick: record ? event => toExplore(event) : undefined }}>
+    <Detail {message} {name} back={{ label: 'Explore', href: ROUTES.explore, onclick: record ? toExplore : undefined }}>
         {#snippet action()}
             {#if gone && address}
                 <a class="action" href={ROUTES.explore} onclick={event => { event.preventDefault(); router.go(ROUTES.explore, { explore: { view: address.box } }); }}>Show this area on Explore</a>

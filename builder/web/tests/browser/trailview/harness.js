@@ -140,6 +140,12 @@ export async function serve(root = DIST) {
     return { origin: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
 }
 
+/** Resolves after `waitForIdle()`; rejects after `ms`. */
+export const idle = (page, ms) => page.evaluate(ms => Promise.race([
+    window.trailView.waitForIdle(),
+    new Promise((_, reject) => setTimeout(() => reject(new Error(`not idle after ${ms} ms`)), ms)),
+]), ms);
+
 /**
  * Collects page errors and console errors, where the engine reports WebGPU validation errors. A
  * failed resource is left out: the site's icon is absent here, and the engine counts failed tiles.

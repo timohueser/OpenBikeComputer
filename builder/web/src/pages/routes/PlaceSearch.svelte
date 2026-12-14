@@ -4,18 +4,16 @@
     import Icon from '../../lib/ui/Icon.svelte';
     import { findPlaces, type Box, type FoundPlace } from './filter';
 
-    let { view, label, placeholder, autofocus = false, float = false, onchoose }: {
+    let { view, label, placeholder, autofocus = false, onchoose }: {
         view?: Box;
         label: string;
         placeholder: string;
         autofocus?: boolean;
-        /** The places open over what is below the field, and close on a choice, on a click outside or on Escape. */
-        float?: boolean;
         onchoose: (place: FoundPlace) => void;
     } = $props();
 
     const WAIT_MS = 300;
-    let query = $state(''), found = $state.raw<FoundPlace[] | null>(null), failure = $state(''), field = $state<HTMLElement>();
+    let query = $state(''), found = $state.raw<FoundPlace[] | null>(null), failure = $state('');
     let timer: ReturnType<typeof setTimeout> | undefined, controller: AbortController | undefined;
 
     function search() {
@@ -32,27 +30,19 @@
         }, WAIT_MS);
     }
 
-    function choose(place: FoundPlace) {
-        if (float) [query, found] = [place.name, null];
-        onchoose(place);
-    }
     onDestroy(() => { clearTimeout(timer); controller?.abort(); });
 </script>
 
-<!-- Escape in an open window closes only the window. -->
-<svelte:window onclick={event => { if (float && found && !field?.contains(event.target as Node)) found = null; }}
-    onkeydown={event => { if (float && event.key === 'Escape' && !document.querySelector('dialog[open]')) found = null; }} />
-
-<div class="place-search" class:float bind:this={field}>
+<div class="place-search">
     <label class="obc-field">
         <Icon name="search" size={18} />
         <!-- svelte-ignore a11y_autofocus -->
         <input type="search" aria-label={label} {placeholder} {autofocus} bind:value={query} oninput={search} />
     </label>
     {#if failure || found}
-        <div class="found" class:obc-float={float}>
+        <div class="found">
             {#each found ?? [] as place (place.box.join() + place.name)}
-                <button type="button" class="obc-item" onclick={() => choose(place)}>
+                <button type="button" class="obc-item" onclick={() => onchoose(place)}>
                     {place.name}<small>{[place.kind.replaceAll('_', ' '), place.region].filter(Boolean).join(' · ')}</small>
                 </button>
             {:else}
@@ -90,24 +80,5 @@
     }
     .note {
         margin: 4px 8px 6px;
-    }
-    .float {
-        position: relative;
-    }
-    .float .obc-field {
-        min-width: 0;
-        margin: 0;
-    }
-    .float button {
-        white-space: normal;
-    }
-    /* The places open over the list, so the list does not move. */
-    .float .found {
-        position: absolute;
-        z-index: 6;
-        top: calc(100% + 6px);
-        right: 0;
-        left: 0;
-        padding: 4px;
     }
 </style>

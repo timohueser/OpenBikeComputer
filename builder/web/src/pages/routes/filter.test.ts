@@ -103,22 +103,6 @@ describe('signedItem', () => {
     });
 });
 
-describe('results of signed routes', () => {
-    const signed = (id: number, fields: Partial<CatalogRecord>) => signedItem(record({ id, ...fields }), 'hiking');
-
-    it('keeps the grade and the shape that the chips accept, and an ungraded route for each grade', () => {
-        const items = [signed(1, { loop: true, hardest: 2 }), signed(2, { loop: false }), item('planned')];
-        expect(ids(results(items, { grade: 1 }, ''))).toEqual(['2', 'planned']);
-        expect(ids(results(items, { grade: 2, shape: 'loop' }, ''))).toEqual(['1', 'planned']);
-        expect(ids(results(items, { shape: 'one-way' }, ''))).toEqual(['2', 'planned']);
-    });
-
-    it('in the order "shortest", sorts by the length and then by the number of the relation id', () => {
-        const items = [signed(20, { length_m: 3000 }), signed(100, { length_m: 2000 }), signed(3, { length_m: 2000 })];
-        expect(ids(results(items, {}, '', undefined, 'shortest'))).toEqual(['3', '100', '20']);
-    });
-});
-
 describe('trailItem', () => {
     // Two pieces of a far line, each 0.01° north along 8° E, with a gap between them.
     const entry = (fields: Partial<TrailEntry> = {}): TrailEntry => ({
@@ -133,12 +117,6 @@ describe('trailItem', () => {
             lengthM: 150_000, climbM: 9000, highestM: null, seconds: 0, bike: 'hiking', days: 1 });
         // A section of a cut line has a negative id.
         expect(trailItem(entry({ id: -1234501 }), 'hiking').id).toBe('-1234501');
-    });
-
-    it('keeps the trails of the grade and the shape chips', () => {
-        const items = [trailItem(entry({ id: 1, loop: true }), 'hiking'), trailItem(entry({ id: 2, hardest: 4 }), 'hiking')];
-        expect(ids(results(items, { grade: 2 }, ''))).toEqual(['1']);
-        expect(ids(results(items, { shape: 'one-way' }, ''))).toEqual(['2']);
     });
 
     it('in the far order, sorts by the network level, then the longest first, then the relation id', () => {

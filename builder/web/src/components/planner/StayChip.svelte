@@ -5,13 +5,12 @@
     import { allStay, type Stay } from '../../lib/planner/editor';
     import { stayIcon, stayOptions } from '../../lib/planner/search/presentation';
 
-    let { value, label, onChange, onReset, resetLabel }: {
+    let { value, label, onChange, onReset }: {
         value: Stay[];
         /** The accessible name of the chip and its list, before the value. */
         label: string;
         onChange: (kinds: Stay[]) => void;
         onReset?: () => void;
-        resetLabel?: string;
     } = $props();
 
     let expanded = $state(false);
@@ -49,7 +48,7 @@
                 <Check checked={on} label={option.label} icon={stayIcon(option.kind)} disabled={on && value.length === 1}
                     onchange={() => onChange(allStay.filter(k => k === option.kind ? !on : value.includes(k)))} />
             {/each}
-            {#if onReset}<button type="button" class="obc-key obc-small reset" onclick={() => { onReset(); close(); }}>{resetLabel}</button>{/if}
+            {#if onReset}<button type="button" class="obc-key obc-small reset" onclick={() => { onReset(); close(); }}>Same as the trip</button>{/if}
         </div>
     {/if}
 </div>

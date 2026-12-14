@@ -12,15 +12,6 @@ function hides(across: number, height: number, profile: (metres: number) => numb
 }
 
 describe('terrainHides', () => {
-    it('shows a point over a flat valley floor', () => {
-        expect(hides(10_000, floor + 0.3, () => floor)).toBe(false);
-    });
-
-    it('hides a point on the far side of a ridge', () => {
-        // The ground rises to a crest at 8 km and falls to the point behind it.
-        expect(hides(10_000, floor + 0.3, m => (m < 8000 ? floor + 0.1 * m : floor + 800 - 0.4 * (m - 8000)))).toBe(true);
-    });
-
     it('hides a point 40 km away behind a hill 100 m wide, 2 km from the eye', () => {
         // The hill's top is at the height of the eye, about 55 m above the line of sight to each point.
         for (const across of [40_000, 40_050, 40_100, 40_150]) expect(hides(across, floor, m => (Math.abs(m - 2000) < 50 ? 0 : floor))).toBe(true);
@@ -43,6 +34,9 @@ describe('terrainHides', () => {
         // The horizon of an eye 100 m above the sea is about 38 km away.
         expect(hides(150_000, -100, () => -100)).toBe(true);
         expect(hides(20_000, -100, () => -100)).toBe(false);
+        // The ground between drops too: midway to a point 40 km away at the eye's height, a ridge 50 m under the eye shows and one 10 m under it hides.
+        expect(terrainHides([40_000, 0, 0], [20_000], [-50], 0)).toBe(false);
+        expect(terrainHides([40_000, 0, 0], [20_000], [-10], 0)).toBe(true);
     });
 });
 

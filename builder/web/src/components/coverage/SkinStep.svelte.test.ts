@@ -22,7 +22,7 @@ it("asks in a window before it deletes a style of the rider", () => {
     const mine = { ...store.lightSkin, id: "custom-mine", name: "Mine" };
     store.customSkinRecords = [{ skin: mine, based_on: "default" }];
     store.lightSkinId = mine.id;
-    const shown = mount(SkinStep, { target: document.body, props: { store, plain: true } });
+    const shown = mount(SkinStep, { target: document.body, props: { store } });
     flushSync();
     const question = () => document.querySelector("dialog");
 

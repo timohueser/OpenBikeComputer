@@ -14,7 +14,6 @@
 
     import { onDestroy, onMount, tick, untrack } from "svelte";
     import { coverageRings, mergeCellRects } from "../../lib/catalog/outline";
-    import type { RegionEntry } from "../../lib/catalog/manifest";
     import { cellSize, GRID_ORIGIN } from "../../lib/core/grid";
     import {
         degreesToUbox,
@@ -35,14 +34,11 @@
     } from "../../lib/map/coverageMap";
 
     type Tool = "region" | "box";
-    let { store, active = true, tool = $bindable("region"), pale = false, routes = [] }: {
+    let { store, active = true, tool = $bindable("region"), routes = [] }: {
         store: CoverageStore;
         active?: boolean;
         /** The page has the controls of the tool. */
         tool?: Tool;
-        /** The look of a page of the shell: the ground outside the selection is grey and a little pale, one line goes
-         *  around the selection, and the lines of the map cells show faintly. */
-        pale?: boolean;
         /** The lines of the rider's routes, each as `[lat, lon]` degrees. */
         routes?: DegPoint[][];
     } = $props();
@@ -105,7 +101,7 @@
             })),
         );
         const band = store.catalog.schema.bands.find((entry) => entry.id === detailBand);
-        if (pale && band) view.setGrid(cellSize(band.cell_log2) / 1e6, GRID_ORIGIN / 1e6);
+        if (band) view.setGrid(cellSize(band.cell_log2) / 1e6, GRID_ORIGIN / 1e6);
         // The zoom buttons of Leaflet are two joined keys of the page; without `leaflet-bar` no rule of Leaflet draws them.
         const zoom = mapEl.querySelector(".leaflet-control-zoom");
         zoom?.classList.replace("leaflet-bar", "obc-join");
@@ -126,7 +122,7 @@
     $effect(() => {
         const resolution = store.resolution;
         if (!view) return;
-        if (pale) view.setPale(ringsFor(PALE, resolution?.cellsByBand.get(detailBand) ?? []));
+        view.setPale(ringsFor(PALE, resolution?.cellsByBand.get(detailBand) ?? []));
         const parts: RenderedPart[] = [];
         const live = new Set<string>();
         for (const partRes of resolution?.parts ?? []) {
@@ -224,11 +220,6 @@
         closeLadder();
     }
 
-    /** A rung's label: the region, and its price beside it. */
-    function ladderRegion(id: string): RegionEntry | undefined {
-        return store.region(id);
-    }
-
     // --- tools ------------------------------------------------------------
 
     function onKey(e: KeyboardEvent) {
@@ -274,7 +265,7 @@
         >
             <p class="small faint head">Add to the map — smallest first</p>
             {#each ladder.ids as id (id)}
-                {@const region = ladderRegion(id)}
+                {@const region = store.region(id)}
                 {#if region}
                     <button
                         type="button"
