@@ -68,9 +68,6 @@ const NARROW_MM = 1200;
 export const SLEEPER_M = 0.6;
 /** The ground under a platform lies this far under its lowest top, from the levels of the structures' nodes on. */
 const PLATFORM_GAP_M = 0.1, PAD_LEVEL = 15;
-/** A bridge on piers, one with a roof and walls, or one that hangs from cables. */
-export type BridgeStyle = 'beam' | 'covered' | 'cable';
-const CABLES = ['suspension', 'simple-suspension', 'cable-stayed'];
 /**
  * The profile of a road or path class, as `Profile` in stamp-core.wgsl. The core holds the road height
  * ± `tol`. The cut and the fill (rise per metre) widen until they stop binding `reach` metres past the
@@ -198,10 +195,10 @@ export interface Line {
     stroke?: { at: number; sign: 1 | -1 };
     /**
      * A bridge's deck depth, a tunnel's bore height or the height of a gallery's roof at its hill, a
-     * bridge's look, the side of a gallery's hill (1 left, -1 right of the line), whether the start and the end of a bridge or a tunnel meet the ground,
+     * bridge's source tags, the side of a gallery's hill (1 left, -1 right of the line), whether the start and the end of a bridge or a tunnel meet the ground,
      * and whether those of a tunnel are shut in the hill, as `abutments` has it.
      */
-    deck?: number; style?: BridgeStyle; gallery?: 1 | -1; abut?: [boolean, boolean]; shut?: [boolean, boolean];
+    deck?: number; bridge?: Feature['tags']; gallery?: 1 | -1; abut?: [boolean, boolean]; shut?: [boolean, boolean];
     /** A pedestrian access leg that reaches the next open junction before the first measured cover. */
     ramp?: boolean;
     /** Space from the bore axis to the neighbouring portal, per end and side (right, left). */
@@ -529,7 +526,6 @@ function addLines(lines: Line[], bridges: Shapes['bridges'], { kind, tags, parts
     const h = river ? waterHalf(kind, tags) : halfWidth(tags, surface, rule.half_m);
     const deck = bridge ? parseFloat(tags.deck ?? '') || DECK_M : bore ? (track ? BORE_RAIL_M : path ? BORE_PATH_M : BORE_M) : kind === 'gallery' ? (track ? ROOF_RAIL_M : path ? ROOF_PATH_M : ROOF_M) : undefined;
     const wire = track && !bore && ['contact_line', 'yes'].includes(tags.electrified) && tags.railway !== 'funicular';
-    const style: BridgeStyle | undefined = !bridge ? undefined : tags.bridge === 'covered' ? 'covered' : CABLES.includes(tags['bridge:structure']) ? 'cable' : 'beam';
     // A deck also covers the full class width, paved shoulder, edge band and widest widening.
     const deckHalf = Math.max(h, rule.half_m) + (rule.shoulder_paved ? rule.shoulder_m : 0) + PLAN_RULES.structures.edge_band_m;
     for (const part of parts) {
@@ -563,7 +559,7 @@ function addLines(lines: Line[], bridges: Shapes['bridges'], { kind, tags, parts
                     if (to < n - 1 && paved[to] === paved[from]) continue;
                     const line: Line = {
                         kind: type, xy: shape.xy.slice(2 * from, 2 * to + 2), z: shape.z.slice(from, to + 1), anchors: shape.anchors.slice(from, to + 1), plan: shape.plan && planPart(shape.plan, from, to + 1),
-                        h: paved[from] ? halfWidth(tags, 'paving', rule.half_m) : h, code: paved[from] ? PAVING_CODE : code, profile, deck, style,
+                        h: paved[from] ? halfWidth(tags, 'paving', rule.half_m) : h, code: paved[from] ? PAVING_CODE : code, profile, deck, bridge: bridge ? tags : undefined,
                         gallery: kind === 'gallery' ? (tags.uphill === 'right' ? -1 : 1) : undefined, wire, sidewalks: walks?.slice(from, to), sideWays: sideWays?.slice(from, to + 1), marked, roundabout: tags.junction === 'roundabout' || undefined, stroke,
                         parts: bore ? tags.parts : undefined,
                     };

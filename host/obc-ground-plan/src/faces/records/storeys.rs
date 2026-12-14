@@ -47,19 +47,23 @@ pub fn storeys(
             boundaries(&s.map(), &s.labels),
             false,
         );
-        *near = merge(near, &sub.words, k, &|w| DeckWay::of(graph, input, rules, w, &decks).finish_bits());
-        if !mesh {
-            continue;
-        }
-        let faces = s.cell(&c, cell, k);
-        for w in faces.faces.iter().filter_map(|f| f.material) {
-            if let Err(k) = out.ways.binary_search_by_key(&w, |x| x.0) {
-                let clear = clearance(graph, input, rules, w);
-                let walk_stubs = crate::faces::walk::walk_stubs(graph, w);
-                out.ways.insert(k, (w, DeckWay { clear, walk_stubs, ..DeckWay::of(graph, input, rules, w, &decks) }));
+        if mesh {
+            let faces = s.cell(&c, cell, k);
+            for w in faces.faces.iter().filter_map(|f| f.material) {
+                if let Err(k) = out.ways.binary_search_by_key(&w, |x| x.0) {
+                    let clear = clearance(graph, input, rules, w);
+                    let walk_stubs = crate::faces::walk::walk_stubs(graph, w);
+                    out.ways
+                        .insert(k, (w, DeckWay { clear, walk_stubs, ..DeckWay::of(graph, input, rules, w, &decks) }));
+                }
             }
+            out.plans.push(faces);
         }
-        out.plans.push(faces);
+        // The records also include ways in the margin without faces in this cell.
+        *near = merge(near, &sub.words, k, &|w| match out.way(w) {
+            Some(deck) => deck.finish_bits(),
+            None => DeckWay::of(graph, input, rules, w, &decks).finish_bits(),
+        });
     }
     if !out.plans.is_empty() {
         for (deck, _, id, _) in mouths(graph, input, rules) {

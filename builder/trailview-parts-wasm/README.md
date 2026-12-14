@@ -1,6 +1,6 @@
 # Parts bridge
 
-`obc-trailview-parts-bridge`: the builder of the tunnel parts,
+`obc-trailview-parts-bridge`: bridge construction and tunnel parts from
 [`obc-trailview-parts`](../../host/obc-trailview-parts/src/lib.rs), behind `wasm-bindgen`. The viewer's stamp code
 (`builder/web/src/lib/trailview/structures/parts.ts`) inlines it as a `data:` URL, in the stamp worker and in the
 bake of the stamp layer.
@@ -21,6 +21,7 @@ obc exec cargo clippy -p obc-trailview-parts-bridge --target wasm32-unknown-unkn
 | `volumes(input)` | Of all built parts, whatever the square: the count of box words, the boxes (16 words each, ending with the head's world x and y), then the floor segments (7 words each) |
 | `near_volumes(square, volumes)` | Those of `volumes` that come within `reach_m` of the square, in the same layout |
 | `footprints(input)` | The count of rings, then per ring its count of points and their x, y |
+| `deck(structure, covered, path, rail, finish, sidewalk)` | The storey material bits and the road beam flag from the feature tags, before the detailed mesh exists |
 | `built(parts)` | Whether all kinds of a tag `parts` or `ends` are built |
 
 An input is JSON: `{"square": [x0, y0, x1, y1], "ends": [{"at": [x, y], "z": z, "tags": {..}}], "chords": [{"a":

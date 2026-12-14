@@ -1,5 +1,5 @@
-//! The tunnel parts that TrailView draws, made from the part records of a feature tile (`tunnel-end`,
-//! `tunnel-tube`): their meshes in the vertex layout of the viewer's structure meshes, the boxes in which the ground
+//! Bridge construction and tunnel parts in TrailView. The tunnel records of a feature tile (`tunnel-end`,
+//! `tunnel-tube`) give their meshes in the vertex layout of the viewer's structure meshes, the boxes in which the ground
 //! does not draw, the floor segments of the walking camera and the ring that each part takes from the ground. A pure
 //! function: no I/O and no threads, the same maths natively and in WASM.
 //!
@@ -23,6 +23,46 @@ pub use rules::{Bake, Bore, Design, Group, Inside, Ladder, Look, Rules};
 pub use tube::PAST_M;
 
 use tube::Net;
+
+/// The slab material in the low two bits of a deck's look.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeckBuild {
+    Concrete = 0,
+    Timber = 1,
+    Steel = 2,
+}
+
+pub const CABLES: &[&str] = &["suspension", "simple-suspension", "cable-stayed"];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Deck {
+    pub build: DeckBuild,
+    pub planks: bool,
+    pub beam_road: bool,
+}
+
+impl Deck {
+    /// A roof and cable support can coexist. Railways and ordinary beam roads keep their way finish
+    /// even when it is ballast or gravel. A paved sidewalk can share the concrete of the road beside it.
+    pub fn of(structure: &str, covered: bool, path: bool, rail: bool, finish: &str, sidewalk: bool) -> Self {
+        let cable = CABLES.contains(&structure);
+        let beam_road = !covered && !cable && !path && !rail;
+        let build = if cable {
+            DeckBuild::Steel
+        } else if rail || beam_road || (!covered && sidewalk && finish == "road") {
+            DeckBuild::Concrete
+        } else {
+            DeckBuild::Timber
+        };
+        let planks = !beam_road && !rail && !matches!(finish, "main" | "road" | "oneway");
+        Self { build, planks, beam_road }
+    }
+
+    /// The three material bits of a storey line. A planked top replaces the way finish.
+    pub fn material(self) -> u32 {
+        self.build as u32 | (u32::from(self.planks) << 2)
+    }
+}
 
 /// A kind of part at the end of a room: at an opening, or the seam where it goes on as other rooms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
