@@ -985,18 +985,12 @@ impl App {
         self.invalidate_detour_geometry();
     }
 
-    /// The Route menu takes the re-resolved trips and the route count, so it can follow its
-    /// highlight into the regrouped list.
+    /// Keep the highlight on the same route or trip when the catalog regroups.
     fn refresh_route_menus(&mut self) {
         let App { catalogs, ui, navigator, .. } = self;
         for s in ui.stack.iter_mut() {
             if let Screen::RouteMenu(menu) = s {
-                menu.refresh_rows(
-                    catalogs.route_ids(),
-                    catalogs.trips(),
-                    catalogs.route_len(),
-                    navigator.internal_routes(),
-                );
+                menu.refresh_rows(catalogs.route_ids(), catalogs.trips(), navigator.internal_routes());
             }
         }
     }
@@ -2772,7 +2766,12 @@ impl App {
         }
         // No explicit sheet-popping: a rewind truncates to the Menu, which is under every
         // overlay, and a push goes through `screen::apply`, whose `Push` arm closes drawers.
-        let mut changed = false;
+        // Escape abandons the current route comparison even while reviewing it.
+        let mut changed = matches!(self.top_screen(), Screen::Easier(_));
+        if changed {
+            self.close_easier();
+            self.ui.stack.pop();
+        }
         match self.ui.stack.iter().rposition(|s| matches!(s, Screen::Menu(_))) {
             Some(i) => {
                 if i + 1 < self.ui.stack.len() {
@@ -2813,46 +2812,37 @@ impl App {
         changed
     }
 
-    fn apply_gesture_to_stack(&mut self, g: Gesture) -> bool {
-        if g == Gesture::Press && self.activate_place_detail() {
-            return true;
+    fn handle_screen_action(&mut self, action: screen::Action) {
+        use screen::Action;
+        match action {
+            Action::None => {}
+            Action::FindPlace => self.open_find_place(),
+            Action::WhatsNext => self.open_whats_next(),
+            Action::Landmarks => self.open_landmarks(),
+            Action::Help => {
+                self.open_help();
+            }
+            Action::EasierRoutes => {
+                let result = self
+                    .place_map_key()
+                    .ok_or(crate::navigator::VisitUnavailable::SourceChanged)
+                    .and_then(|map| self.open_easier_routes(map));
+                if let Err(error) = result {
+                    if let Some(Screen::Assistant(screen)) = self.ui.stack.last_mut() {
+                        screen.error = Some(error);
+                    }
+                }
+            }
+            Action::Easier(action) => self.handle_easier_action(action),
+            Action::Visit => self.activate_place_detail(),
+            Action::Find(action) => self.ui.find.action = action,
         }
-        // Every screen renders into the map plane, so an applied gesture dirties it. It is
-        // conservative on purpose: with no gesture, this never runs and the map stays clean.
+    }
+
+    fn apply_gesture_to_stack(&mut self, g: Gesture) -> bool {
         self.ui.map_dirty = true;
-        // Any recognised gesture is user activity, even one the screen ignores.
         self.ui.last_input_ms = self.ui.now_ms;
         self.ui.idle_return_timing = true;
-        if g == Gesture::Press {
-            if let Some(Screen::Assistant(screen)) = self.ui.stack.last() {
-                let selected = screen.selected;
-                let before = self.ui.stack.len();
-                match screen::assistant::QUESTIONS[selected] {
-                    Msg::AssistantFind => self.open_find_place(),
-                    Msg::AssistantNext => self.open_whats_next(),
-                    Msg::AssistantEasier => {
-                        let result = self
-                            .place_map_key()
-                            .ok_or(crate::navigator::VisitUnavailable::SourceChanged)
-                            .and_then(|map| self.open_easier_routes(map));
-                        if let Err(error) = result {
-                            if let Some(Screen::Assistant(screen)) = self.ui.stack.last_mut() {
-                                screen.error = Some(error);
-                            }
-                        }
-                    }
-                    Msg::AssistantLandmarks => self.open_landmarks(),
-                    Msg::HelpTitle => {
-                        self.open_help();
-                    }
-                    _ => {}
-                }
-                return self.ui.stack.len() != before;
-            }
-        }
-        if self.easier_gesture(g) {
-            return true;
-        }
         if g == Gesture::BackHold {
             return self.escape_to_menu();
         }
@@ -2865,6 +2855,7 @@ impl App {
         let App { state, activity, settings, catalogs, recorder, ui, navigator, dfu, storage, metadata, cues, .. } =
             self;
         let mut cx = Ctx {
+            action: screen::Action::None,
             find: &mut ui.find,
             landmarks: &mut ui.landmarks,
             ahead: &mut ui.ahead,
@@ -2891,16 +2882,11 @@ impl App {
             now_ms: ui.now_ms,
         };
         let mut t = ui.stack.last_mut().expect("the stack always has the Home root").handle(g, &mut cx);
+        let action = cx.action;
         let depth_before = ui.stack.len();
-        // Pop and Home at the root are no-ops, so they do not change the stack.
-        let stack_changed = match &t {
-            screen::Transition::None => false,
-            screen::Transition::Pop | screen::Transition::Home => depth_before > 1,
-            screen::Transition::Push(_)
-            | screen::Transition::Replace(_)
-            | screen::Transition::OverRoot(_)
-            | screen::Transition::Root(_) => true,
-        };
+        let top_before = self.top_screen().row();
+        // Replacing a screen can leave both its type and the stack depth unchanged.
+        let replaced = matches!(t, screen::Transition::Replace(_) | screen::Transition::Root(_));
         if let screen::Transition::Push(Screen::PeakView(screen)) = &mut t {
             *screen = screen::PeakViewScreen::new(self.fresh_position());
         }
@@ -2908,6 +2894,7 @@ impl App {
         // Admit Start before the next gesture, after its requested screen transition, so a
         // recovery decision takes precedence over the requested riding view.
         self.advance_recorder_session();
+        self.handle_screen_action(action);
         self.sync_find_preferences();
         self.handle_find_action();
         self.sync_detour_preview(detour_planned_before);
@@ -2928,6 +2915,7 @@ impl App {
         }
         // The top screen changed under the rider's finger, so cancel any hold charging now: a
         // long-press aimed at the old top must not complete onto the new one.
+        let stack_changed = replaced || self.ui.stack.len() != depth_before || self.top_screen().row() != top_before;
         if stack_changed {
             self.ui.cancel_holds();
         }

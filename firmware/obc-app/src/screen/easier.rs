@@ -90,8 +90,22 @@ impl EasierScreen {
         self.failure = state.failure;
         *self != before
     }
-    pub fn handle(&mut self, _: Gesture, _: &mut Ctx) -> Transition {
-        Transition::None
+    pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
+        use crate::easier::Action;
+        let action = match g {
+            Gesture::Back if self.review => Action::LeaveReview,
+            Gesture::Back => Action::Close,
+            Gesture::Press if self.phase == Phase::Stale => Action::Retry,
+            Gesture::Press if self.ready => Action::Confirm,
+            Gesture::Step(n) if self.phase == Phase::Ready && !self.review => Action::Select(n),
+            _ => return Transition::None,
+        };
+        cx.action = super::Action::Easier(action);
+        if matches!(action, Action::Close) {
+            Transition::Pop
+        } else {
+            Transition::None
+        }
     }
     pub fn draw<D, F>(&self, cv: &mut Canvas<D, F>, rx: &mut RenderFrame<'_, '_>)
     where

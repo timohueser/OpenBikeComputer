@@ -7,7 +7,7 @@ use super::{
         list,
         rows::{self, Guard, GuardedRowsGeometry, MenuItem},
     },
-    Ctx, Render, Transition,
+    Action, Ctx, Render, Transition,
 };
 use crate::{navigator::VisitUnavailable, Gesture, Msg};
 use embedded_graphics::prelude::Point;
@@ -17,8 +17,13 @@ use obc_render::{
 };
 
 /// The questions, followed by Help.
-pub(crate) const QUESTIONS: [Msg; 5] =
-    [Msg::AssistantFind, Msg::AssistantNext, Msg::AssistantEasier, Msg::AssistantLandmarks, Msg::HelpTitle];
+const QUESTIONS: [(Msg, Action); 5] = [
+    (Msg::AssistantFind, Action::FindPlace),
+    (Msg::AssistantNext, Action::WhatsNext),
+    (Msg::AssistantEasier, Action::EasierRoutes),
+    (Msg::AssistantLandmarks, Action::Landmarks),
+    (Msg::HelpTitle, Action::Help),
+];
 const FIRST_TOP: i32 = 50;
 const ROW_PITCH: i32 = 51;
 /// The extra gap that sets Help apart from the questions.
@@ -35,8 +40,9 @@ impl AssistantScreen {
     pub fn new() -> Self {
         Self::default()
     }
-    pub fn handle(&mut self, g: Gesture, _: &mut Ctx) -> Transition {
+    pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
         match g {
+            Gesture::Press => cx.action = QUESTIONS[self.selected].1,
             Gesture::Back if self.error.is_some() => self.error = None,
             Gesture::Back => return Transition::Pop,
             Gesture::Step(n) if self.error.is_none() => {
@@ -48,12 +54,12 @@ impl AssistantScreen {
     }
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
         title_frame(cv, rx.w, rx.h, rx.t(Msg::AssistantTitle), "");
-        let question = QUESTIONS[self.selected];
+        let (question, _) = QUESTIONS[self.selected];
         if let Some(error) = self.error {
             self.draw_error(cv, rx, question, error);
             return;
         }
-        for (i, question) in QUESTIONS.iter().enumerate() {
+        for (i, (question, _)) in QUESTIONS.iter().enumerate() {
             let help_gap = if matches!(question, Msg::HelpTitle) { HELP_GAP } else { 0 };
             let area = rows::row_rect(FIRST_TOP + i as i32 * ROW_PITCH + help_gap, rx.w, rows::ROW_ONE);
             let ink = rows::raised(cv, area, i == self.selected, Guard::Press, 0.0);
@@ -102,18 +108,23 @@ mod tests {
     fn held_shortcut_reaches_every_question_and_up_wraps_to_help() {
         for (selected, expected) in [(0, "FindPlace"), (1, "WhatsNext"), (3, "Landmarks"), (-1, "Help")] {
             let mut app = open();
+            app.take_hold_cancel();
             app.apply_gesture(Gesture::Step(selected));
+            assert!(!app.take_hold_cancel());
             app.apply_gesture(Gesture::Press);
             assert_eq!(app.top_screen().name(), expected);
+            assert!(app.take_hold_cancel(), "a hold must not cross into {expected}");
             app.apply_gesture(Gesture::Back);
             let cursor = selected.rem_euclid(QUESTIONS.len() as i32) as usize;
             assert!(matches!(app.top_screen(), Screen::Assistant(s) if s.selected == cursor));
             assert!(app.settings().ble_enabled);
         }
         let mut app = open();
+        app.take_hold_cancel();
         app.apply_gesture(Gesture::Step(2));
         app.apply_gesture(Gesture::Press);
         assert!(matches!(app.top_screen(), Screen::Assistant(s) if s.error.is_some()));
+        assert!(!app.take_hold_cancel(), "a refused question stays on the same screen");
         app.apply_gesture(Gesture::Back);
         assert!(matches!(app.top_screen(), Screen::Assistant(s) if s.error.is_none()));
     }
@@ -121,7 +132,7 @@ mod tests {
     fn question_and_photo_labels_fit_all_supported_languages() {
         for language in Language::ALL {
             // The icon column leaves the same label width in every language.
-            for message in QUESTIONS {
+            for (message, _) in QUESTIONS {
                 let text = crate::i18n::t(message, language);
                 assert!(
                     obc_render::text::text_width(text, Font::Label) <= (240 - rows::ROW_X - TEXT_X - 4) as u32,

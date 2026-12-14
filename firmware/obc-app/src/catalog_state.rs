@@ -185,10 +185,6 @@ impl CatalogState {
         self.route_ids.iter().position(|&x| x == id)
     }
 
-    pub(crate) fn route_len(&self) -> usize {
-        self.routes.len()
-    }
-
     /// Replace the route catalog from the host's store (`ids` pairwise with `summaries`; entries
     /// past [`MAX_ROUTES`] are ignored), re-resolve the trip folders against the new ids, and
     /// return the old id column so positional flags can follow their objects
