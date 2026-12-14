@@ -7,9 +7,9 @@ use obc_ground_plan::faces::Rules as PlanRules;
 use serde_json::{json, Value};
 
 use super::rooms::{hold, Bound, Outline, Place, Rooms, MERGE_M};
-use super::{distance, segment_m, Input, Point, Tube};
+use super::{distance, nearest, segment_m, Input, Point, Tube};
 use crate::geometry::{bounds, interp, Boxes};
-use crate::{degrees, metres, roads};
+use crate::{metres, roads};
 
 /// A way that can lie over a room: its curve with heights, the depth of its underside under the curve, its outer
 /// half-width and its at-grade band; or a room over others (`Upper`), whose heights are its floor.
@@ -90,15 +90,6 @@ impl Floor {
     pub fn at(&self, s: f64) -> (f64, f64) {
         (interp(s, &self.s, &self.f), interp(s, &self.s, &self.h))
     }
-
-    /// The inside height at an end of the tube (0 its first vertex, 1 its last).
-    pub fn end_height(&self, end: usize) -> f64 {
-        if end == 0 {
-            self.h[0]
-        } else {
-            self.h[self.h.len() - 1]
-        }
-    }
 }
 
 /// Per vertex the undersides of the ways on top, and the least underside of a room on top that only lowers the
@@ -159,14 +150,6 @@ pub(crate) fn floor(
         }
     }
     Floor { s: s.to_vec(), z: z.to_vec(), f, h, lanes: Vec::new() }
-}
-
-/// The metres from q to the segment a-b, and the share along it of the nearest point.
-fn nearest(q: [f64; 2], a: [f64; 2], b: [f64; 2]) -> (f64, f64) {
-    let d = [b[0] - a[0], b[1] - a[1]];
-    let l2 = d[0] * d[0] + d[1] * d[1];
-    let t = if l2 > 0.0 { (((q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1]) / l2).clamp(0.0, 1.0) } else { 0.0 };
-    (distance(q, [a[0] + t * d[0], a[1] + t * d[1]]), t)
 }
 
 /// The shares along p-q that lie within `reach` metres of the segment a-b: one run, because the metres to a segment
@@ -682,10 +665,8 @@ pub(crate) fn floors(
     }
     let places = |mut list: Vec<(f64, [f64; 2], &String)>, sign: f64| {
         list.sort_by(|x, y| y.0.total_cmp(&x.0));
-        let shown = list.iter().take(10).map(|(m, p, class)| {
-            let [lat, lon] = degrees(*p);
-            format!("{lat:.5},{lon:.5} {class} {:+.2} m", sign * m)
-        });
+        let shown =
+            list.iter().take(10).map(|(m, p, class)| format!("{} {class} {:+.2} m", super::lat_lon(*p), sign * m));
         shown.collect::<Vec<_>>().join("; ")
     };
     let metrics = json!({

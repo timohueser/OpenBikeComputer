@@ -75,7 +75,6 @@ static HEAP: heap::Counting = heap::Counting;
 
 /// The job of a worker, one JSON line on its stdin: its targets in order and the cells that it must not
 /// build (they failed before).
-#[derive(Debug, Default)]
 pub struct Job {
     pub targets: Vec<CellKey>,
     pub skip: Vec<CellKey>,

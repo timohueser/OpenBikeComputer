@@ -387,18 +387,14 @@ impl Way {
     fn new(points: Vec<[f64; 2]>, feature: &Feature, terrain: &dyn Terrain) -> Self {
         let half = feature.half;
         let d: Vec<[f64; 2]> = points.windows(2).map(|w| [w[1][0] - w[0][0], w[1][1] - w[0][1]]).collect();
-        let lengths: Vec<f64> =
-            points.windows(2).zip(&d).map(|(w, d)| d[0].hypot(d[1]) * metres((w[0][1] + w[1][1]) / 2.0)).collect();
+        let lengths: Vec<f64> = points.windows(2).map(|w| crate::parts::distance(w[0], w[1])).collect();
         let steps: Vec<usize> = lengths.iter().map(|l| (l / STEP_M).ceil().max(1.0) as usize).collect();
         let mut sample = Vec::new();
         for (k, &n) in steps.iter().enumerate() {
             sample.extend((0..n).map(|i| (k, i as f64 / n as f64)));
         }
         sample.push((d.len() - 1, 1.0));
-        let mut start = vec![0.0];
-        for l in &lengths {
-            start.push(start.last().unwrap() + l);
-        }
+        let start = crate::structures::along(&points);
         let xy: Vec<[f64; 2]> =
             sample.iter().map(|&(k, t)| [points[k][0] + t * d[k][0], points[k][1] + t * d[k][1]]).collect();
         let along = sample.iter().map(|&(k, t)| start[k] + t * lengths[k]).collect();

@@ -148,9 +148,6 @@ class ColourTest(unittest.TestCase):
 
 class FetchTest(unittest.TestCase):
     def test_a_subset_is_the_window_of_the_bounds_one_pixel_wider(self):
-        import tempfile
-        from pathlib import Path
-
         import rasterio
         from affine import Affine
 

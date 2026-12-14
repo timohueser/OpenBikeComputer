@@ -8,9 +8,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use obc_ground_plan::graph::SNAP_REACH_M;
 use obc_ground_plan::sections::GRAZE_DEG;
 
+use super::network::sub;
 use super::{Classes, Feature};
 use crate::geometry::{bounds, key, Boxes};
 use crate::metres;
+use crate::parts::distance;
 
 /// An end nearer than this to a way's chord lies on it: the way takes the end's own point.
 const ON_CHORD_M: f64 = 0.01;
@@ -80,17 +82,8 @@ struct Edit {
     ends: [Option<[f64; 2]>; 2],
 }
 
-fn sub(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
-    [a[0] - b[0], a[1] - b[1]]
-}
-
 fn cross(a: [f64; 2], b: [f64; 2]) -> f64 {
     a[0] * b[1] - a[1] * b[0]
-}
-
-fn metres_between(a: [f64; 2], b: [f64; 2]) -> f64 {
-    let d = sub(b, a);
-    d[0].hypot(d[1]) * metres((a[1] + b[1]) / 2.0)
 }
 
 /// The shares along ab and cd where they cross, both strictly inside.
@@ -195,7 +188,7 @@ fn find(all: &[&Feature], classes: &Classes) -> (BTreeMap<(usize, usize), Edit>,
         [(s.i(), -1isize), (s.i() + 1, 1)].into_iter().any(|(mut k, dir)| {
             let (mut along, mut prev) = (0.0, p);
             loop {
-                along += metres_between(prev, points[k]);
+                along += distance(prev, points[k]);
                 if along > OPENING_M {
                     return false;
                 }
@@ -232,7 +225,7 @@ fn find(all: &[&Feature], classes: &Classes) -> (BTreeMap<(usize, usize), Edit>,
             let p = [sa[0] + t * r[0], sa[1] + t * r[1]];
             let vertex = [(s, 0.0, sa), (s, 1.0, sb), (o, 0.0, oa), (o, 1.0, ob)]
                 .into_iter()
-                .map(|(g, at, v)| (metres_between(p, v), g.f(), at, v))
+                .map(|(g, at, v)| (distance(p, v), g.f(), at, v))
                 .filter(|c| c.0 < ON_CHORD_M)
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             let (pt, ts, uo) = match vertex {
@@ -271,7 +264,7 @@ fn find(all: &[&Feature], classes: &Classes) -> (BTreeMap<(usize, usize), Edit>,
         let r = snap(e.f) / metres(e.p[1]);
         (ends_at.overlapping([e.p[0] - r, e.p[1] - r, e.p[0] + r, e.p[1] + r]).into_iter())
             .filter(|&j| ends[j].f != e.f && all[ends[j].f].layer == all[e.f].layer && !reach[i].contains(&ends[j].f))
-            .map(|j| (metres_between(e.p, ends[j].p), j))
+            .map(|j| (distance(e.p, ends[j].p), j))
             .filter(|&(d, j)| d <= snap(e.f).min(snap(ends[j].f)))
             .min_by(|a, b| a.0.total_cmp(&b.0).then(key(ends[a.1].p).cmp(&key(ends[b.1].p))))
             .map(|(_, j)| j)
@@ -308,7 +301,7 @@ fn find(all: &[&Feature], classes: &Classes) -> (BTreeMap<(usize, usize), Edit>,
             let len2 = ab[0] * ab[0] + ab[1] * ab[1];
             let u = if len2 > 0.0 { ((ae[0] * ab[0] + ae[1] * ab[1]) / len2).clamp(0.0, 1.0) } else { 0.0 };
             let foot = [sa[0] + u * ab[0], sa[1] + u * ab[1]];
-            let d = metres_between(e.p, foot);
+            let d = distance(e.p, foot);
             let edge = d - t.half;
             if d > SNAP_REACH_M || edge > snap(e.f) {
                 continue;
@@ -320,11 +313,11 @@ fn find(all: &[&Feature], classes: &Classes) -> (BTreeMap<(usize, usize), Edit>,
         }
         let Some((_, k, u, foot)) = best else { continue };
         let s = &segs[k];
-        let on_chord = metres_between(e.p, foot) < ON_CHORD_M;
+        let on_chord = distance(e.p, foot) < ON_CHORD_M;
         // A vertex of the way within `snap_m` of the foot takes the end; else the foot, or the end on the chord.
         let near = [s.a(all), s.b(all)]
             .into_iter()
-            .map(|v| (metres_between(foot, v), v))
+            .map(|v| (distance(foot, v), v))
             .filter(|&(d, _)| !on_chord && d <= snap(e.f))
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, v)| v);
@@ -362,7 +355,7 @@ fn reached(all: &[&Feature], vertices: &Vertices, crossings: &Crossings, e: &End
         for dir in [-1isize, 1] {
             let (mut j, mut rest) = (i, left);
             while let Some(next) = j.checked_add_signed(dir).filter(|&n| n < points.len()) {
-                let step = metres_between(points[j], points[next]);
+                let step = distance(points[j], points[next]);
                 let seg = j.min(next);
                 // A crossing on the segment within the rest: its way is reached there.
                 for &(_, share, other) in on.into_iter().flatten().filter(|c| c.0 == seg) {

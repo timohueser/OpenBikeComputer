@@ -243,7 +243,6 @@ pub(crate) fn sites(asks: &[Ask], input: &Input, ends: &[OpenEnd], memory: usize
                         Read::Front(..) => None,
                     })
                     .collect();
-                readers.dedup();
                 readers.sort_unstable();
                 readers.dedup();
                 let per_ask = (readers.into_iter())
