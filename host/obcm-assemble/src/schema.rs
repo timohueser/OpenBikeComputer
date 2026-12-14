@@ -499,6 +499,16 @@ mod tests {
     }
 
     #[test]
+    fn v1_table_validates_and_reports_s_max() {
+        let s = v1_schema();
+        s.validate().expect("the v1 table partitions the 9-LOD ladder");
+        assert_eq!(s.s_max_log2(), 20);
+        assert_eq!(s.core_band().unwrap().id, "network");
+        assert_eq!(s.band_of_lod(4).unwrap().id, "coarse");
+        assert_eq!(s.band_of_lod(6).unwrap().id, "mid");
+    }
+
+    #[test]
     fn validation_catches_the_partition_and_role_traps() {
         let err = |s: &Schema| s.validate().expect_err("must be rejected");
         let mut s = v1_schema();

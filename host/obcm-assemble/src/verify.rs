@@ -915,6 +915,18 @@ mod tests {
         );
     }
 
+    /// The `done` bitmap is what makes walk 2 one pass per junction rather than one per record.
+    #[test]
+    fn the_done_bitmap_reports_a_repeat() {
+        let mut bits = vec![0u64; words(130)];
+        assert_eq!(words(130), 3);
+        assert!(!mark(&mut bits, 0));
+        assert!(!mark(&mut bits, 129));
+        assert!(mark(&mut bits, 0));
+        assert!(mark(&mut bits, 129));
+        assert!(!mark(&mut bits, 64));
+    }
+
     /// Component count and largest size, straight out of the parent array — what
     /// [`verify_nav`] reports.
     fn histogram(parent: &[u32]) -> (usize, u32) {
