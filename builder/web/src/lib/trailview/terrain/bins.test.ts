@@ -2,15 +2,14 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import KINDS from '../../../../../../data/trailview/kinds.json' with { type: 'json' };
-import FINISHES from '../../../../../../data/trailview/finishes.json' with { type: 'json' };
 import CLASS_RULES from '../../../../../../data/trailview/roads.json' with { type: 'json' };
 import WATERWAYS from '../../../../../../data/trailview/waterways.json' with { type: 'json' };
 import { functionOf, shaderFunctions } from '../../../../test-support/trailview/shader-functions';
 import { decodeFeatures, EXTENT, SIDE_BACK, SIDE_ON, unitScale, type Feature } from '../stream/features';
 import { PAGE } from '../stream/heights';
 import { auditSamples, IN_WATER, roadHeight, SAMPLE } from './audit-samples';
-import { BRIDGE, CELL, cellAt, crosses, crossSlope, EDGE, features, fronts, gateTexel, GRID, halfWidth, INSIDE, insideRings, isPath, junctions, junctionWays, LAKE, linesNear, linesShow, metresPerUnit, NEAR, nodeStamps, PATH, ringsDistance, smoothed, PROFILE_FLOATS, PROFILE_ROWS, PROFILES, profileTable, RAIL_CODE, RECORD, RIVER, ROAD, RULES, SEA, seaShows, SHOULDER_M, shows, SLEEPER_M, STREAM, surfaceOf, SURFACE_CODES, SURFACES, AREA, trackSurface, TUNNEL, waterAt, type Line, type Profile, type Shapes } from './bins';
-import { SPILL_M } from '../roads/section';
+import { BRIDGE, CELL, cellAt, crosses, crossSlope, EDGE, features, fronts, gateTexel, GRID, INSIDE, insideRings, isPath, junctions, junctionWays, LAKE, linesNear, linesShow, metresPerUnit, NEAR, nodeStamps, PATH, ringsDistance, smoothed, PROFILE_FLOATS, PROFILE_ROWS, PROFILES, profileTable, RAIL_CODE, RECORD, RIVER, ROAD, RULES, SEA, seaShows, SHOULDER_M, shows, SLEEPER_M, STREAM, surfaceName, SURFACE_CODES, SURFACES, AREA, TUNNEL, waterAt, type Line, type Profile, type Shapes } from './bins';
+import { edgeOf } from '../roads/section';
 import { cornersOf, halfAt, partnersOf } from './corners';
 import { LEFT, RIGHT } from './town';
 import { waterMesh } from './water-mesh';
@@ -62,7 +61,7 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
         const stamp = readFileSync(new URL('./stamp.wgsl', import.meta.url), 'utf8'), value = (source: string, name: string) => Number(new RegExp(`const ${name}: f32 = ([\\d.]+);`).exec(source)?.[1]);
         expect(['TRACK_M', 'MASK_M', 'MASK_KNEE'].map(name => value(mask, name))).toEqual(['TRACK_RANGE', 'MASK_RANGE', 'MASK_KNEE'].map(name => value(stamp, name)));
         const [rail, narrow] = ['RAIL_HALF_M', 'NARROW_HALF_M'].map(name => Number(new RegExp(`const ${name}: f32 = ([\\d.]+);`).exec(mask)?.[1]));
-        expect(Object.values(SURFACES).slice(RAIL_CODE - 1)).toEqual([rail, narrow, rail, narrow]);
+        expect(Object.values(SURFACES).slice(RAIL_CODE - 1).map(row => row.half_m)).toEqual([rail, narrow, rail, narrow]);
     });
 
     it('holds the tangent, the bank and the widening of an alignment in each record of a tunnel', () => {
@@ -644,6 +643,11 @@ describe('a town', () => {
         return { kind: 'building', tags: { building: 'house' }, geometry: 'area' as const, parts: [{ outer: true, xy: Int32Array.from([x, y, x + w, y, x + w, y + d, x, y + d].map(Math.round)), z: null }] };
     };
 
+    it('changes the width of an untagged pedestrian way only on its paved stretch', () => {
+        const path = { ...road, kind: 'path', tags: { highway: 'pedestrian' } };
+        expect(features([path, house(10)], tile).lines.map(line => line.h)).toEqual([0.6, 1.25, 0.6]);
+    });
+
     it('takes junction and sidewalk sides from the alignment through subdivision, reversed stationing and missing heights', () => {
         const xy = Int32Array.of(1000, 4000, 1400, 4100, 1800, 4000, 2200, 4000, 2600, 4000, 3000, 4000, 3400, 4000);
         const z = Float32Array.of(1000, 1000, 1000, NaN, 1000, 1000, 1000), zero = () => new Float32Array(z.length);
@@ -706,38 +710,34 @@ describe('a town', () => {
 });
 
 describe('the cross-section table of the ground plan', () => {
-    const TRACKS = ['rail', 'light_rail', 'narrow_gauge', 'funicular'], PATHS = ['path', 'footway', 'cycleway', 'bridleway', 'steps', 'pedestrian', 'via_ferrata'];
-    const rows = CLASS_RULES as Record<string, { half_m: number; shoulder_m: number }>;
-    const caps = FINISHES as Record<string, { half_m: number | null; shoulder_m: number | null }>;
-    const capped = (value: number, cap: number | null) => (cap === null ? value : Math.min(value, cap));
-    /** The rules of host/obc-ground-plan/src/sections.rs on the two tables. */
-    const tables = (kind: string, tags: Record<string, string>, town: boolean) => {
-        const track = TRACKS.includes(tags.railway) && !tags.highway;
-        const name = track ? (tags.rack && tags.rack !== 'no' ? 'rack' : tags.railway) : (tags.highway ?? '');
-        const row = rows[name] ?? rows[kind === 'path' ? 'path' : 'road'], finish = track ? trackSurface(tags) : surfaceOf(tags, town);
-        const width = parseFloat(tags.width ?? '');
-        const half = !track && Number.isFinite(width) ? Math.max(width / 2, 0.4) : capped(row.half_m, caps[finish].half_m);
-        return { half: Math.min(half, 15), shoulder: capped(row.shoulder_m, caps[finish].shoulder_m) };
-    };
+    const line = (kind: string, tags: Record<string, string>) =>
+        features([{ kind, tags, geometry: 'line', parts: [{ outer: false, xy: Int32Array.of(1000, 4000, 5000, 4000), z: Float32Array.of(1001, 1000) }] }], TILE).lines[0];
 
-    it('gives the half-width and the shoulder of the viewer for every class', () => {
-        const variants: Record<string, string>[] = [{}, { surface: 'asphalt' }, { surface: 'gravel' }, { surface: 'dirt' }, { surface: 'grass' }, { tracktype: 'grade1' }, { tracktype: 'grade2' }, { tracktype: 'grade3' }, { width: '4.5 m' }, { width: '13500' }];
-        for (const name of Object.keys(CLASS_RULES)) for (const variant of variants) for (const town of [false, true]) {
-            const base: Record<string, string> = name === 'rack' ? { railway: 'rail', rack: 'yes' } : TRACKS.includes(name) ? { railway: name } : { highway: name };
-            const tags = { ...base, ...variant }, track = !tags.highway, path = PATHS.includes(name);
-            const surface = track ? trackSurface(tags) : surfaceOf(tags, town);
-            const viewer = { half: track ? SURFACES[surface] : halfWidth(tags, surface), shoulder: track ? SPILL_M : path ? 0 : (SHOULDER_M[surface] ?? 0) };
-            expect(tables(track ? 'railway' : path ? 'path' : 'road', tags, town), `${JSON.stringify(tags)} ${town}`).toEqual(viewer);
+    it('uses the class and finish for the bed and keeps the shoulder outside it', () => {
+        for (const [name, row] of Object.entries(CLASS_RULES)) {
+            const rail = row.group === 'rail', path = row.group === 'path' || row.group === 'steps';
+            const tags: Record<string, string> = name === 'rack' ? { railway: 'rail', rack: 'yes' } : rail ? { railway: name } : { highway: name };
+            for (const surface of ['', 'asphalt', 'gravel', 'dirt', 'grass']) {
+                const way = line(rail ? 'railway' : path ? 'path' : 'road', { ...tags, surface });
+                const cap = SURFACES[surfaceName(way)], half = Math.min(row.half_m, cap.half_m ?? Infinity);
+                expect(way.h, name).toBe(half);
+                expect(edgeOf(way, 1, 0, way.h), name).toBe(half + Math.min(row.shoulder_m, cap.shoulder_m ?? Infinity));
+            }
         }
     });
 
-    it('lists the finishes in the order of the surface codes, with the values of the viewer', () => {
-        const BEDS = ['rail', 'narrow', 'rack', 'narrow-rack'];
-        expect(Object.keys(FINISHES)).toEqual(Object.keys(SURFACES));
-        for (const [finish, { half_m, shoulder_m }] of Object.entries(caps)) {
-            if (half_m !== null) expect(half_m, finish).toBe(SURFACES[finish as keyof typeof SURFACES]);
-            if (shoulder_m !== null) expect(shoulder_m, finish).toBe(BEDS.includes(finish) ? SPILL_M : (SHOULDER_M[finish as keyof typeof SURFACES] ?? 0));
+    it('matches WidthRules::way for mapped widths, inferred sidewalks and unknown classes', () => {
+        const walk = { highway: 'footway', footway: 'sidewalk' };
+        expect(line('path', walk).h).toBe(0.6);
+        expect(line('path', { ...walk, surface: 'asphalt' }).h).toBe(1);
+        expect(line('path', { ...walk, width: '4.5 m' }).h).toBe(2.25);
+        expect(line('road', { highway: 'track', tracktype: 'grade2' }).h).toBe(1.75);
+        expect(line('railway', { railway: 'rail', gauge: '1000', width: '9' }).h).toBe(1.5);
+        for (const highway of ['unknown', 'constructor']) {
+            expect(line('path', { highway }).h).toBe(1);
+            expect(line('road', { highway }).h).toBe(3);
         }
+        expect(['-2', '13500', '~4'].map(width => line('road', { highway: 'residential', width }).h)).toEqual([0.4, 15, 2.5]);
     });
 });
 
