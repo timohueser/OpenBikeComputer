@@ -23,7 +23,7 @@ that run. A run of this machine that ended without freeing the lock leaves the n
 `obc data unlock TARGET`, unless every process of its session ended too: then the next run takes
 the lock over. It fetches only small metadata. A `dir` target that serves nothing has the next
 command `obc data update TARGET --region ID`.
-For an R2 target, the next command is the review of a publish, `obc data publish TARGET --dry-run`,
+For an R2 target, the next command is the review of a publish, `obc data publish TARGET`,
 when `local` serves a release that the target neither serves nor keeps as its rollback, when a
 pointer drifts, or while the target serves nothing: its publish needs the id that the owner
 approved.
@@ -33,8 +33,9 @@ approved.
 | Command | Output |
 | --- | --- |
 | `obc data [--json]` | The [overview](#overview): the machine, and for each target what it serves and the command to run next |
+| `obc data bake routing\|trailview (--region ID\|PATH[,PATH…] \| --box W,S,E,N) --out DIR [--json]` | Build a standalone routing install or TrailView preview in a new directory. The foreground run reuses the store and never selects a target. With `--json` it returns the run ID and output path. See [Bake a test area](../host/obc-data/README.md#bake-a-test-area) |
 | `obc data update TARGET [--region ID\|PATH[,PATH…] \| --box W,S,E,N] [--add LAYER]… [--remove LAYER]… [--source SOURCE@VERSION]… [--only LAYER,… \| --keep LAYER,…] [--dry-run \| --expect ID] [--json]` | The [update](obc-data-targets.md#update) of a `dir` target. The flags change its settings, except `--source`, which makes this update read that version of a source, as [Versions](obc-data-layers.md#versions) says, and `--keep`, which keeps layers as the serving release has them, as [Update](obc-data-targets.md#update) says. `--dry-run` makes the [review](obc-data-targets.md#review) in a detached run, which may fetch planning inputs into the local store and leaves the target unchanged: a terminal follows it to the review, and with `--json`, it writes the run and a `null` review id. Else it starts a detached run, as [Runs](obc-data-layers.md#runs) says, and writes its log until it ends: the steps that it baked or reused, the release that the target serves, its rollback, the number of kept outputs and what the collection did. With `--json`, it writes the run and the review id |
-| `obc data publish TARGET [--dry-run \| --expect ID] [--accept-format-change] [--yes] [--json]` | The [publish](obc-data-targets.md#publish) of the release that `local` serves to a target. `--dry-run` writes its review. Else it starts a detached run and writes its log until it ends: the release that the target serves, its rollback and what the collection did. With `--json`, it writes the run and the review id |
+| `obc data publish TARGET [--dry-run \| --expect ID] [--accept-format-change] [--yes] [--json]` | The [publish](obc-data-targets.md#publish) of the release that `local` serves to a target. `--dry-run` writes the review. A bare R2 publish does the same. A directory publish or an approved R2 publish starts a detached run and follows its log. With `--json`, a review gives `PublishReview` and a start gives the run and review ID |
 | `obc data rollback TARGET [--expect ID] [--yes] [--json]` | The [rollback](obc-data-targets.md#rollback) of a target. Writes the release that the target serves and its rollback |
 | `obc data router TARGET [--json]` | For an R2 target, asks the follower once, as [Router ready](obc-data-targets.md#router-ready) says, for the planner release of the serving release and of the rollback. Writes each answer, and the release that `planner/next.json` names. Changes nothing. Refuses a `dir` target |
 | `obc data unlock (TARGET \| --source ID) [--yes] [--json]` | Frees the [lock](obc-data-targets.md#lock) of a target, or with `--source` the lock of a [prepared source](obc-data-prepared.md#prepared-sources), whose run ended without freeing it. A run of this machine must be in this store and must not run. Asks first. Writes the holder that it removed |
@@ -212,6 +213,7 @@ types in `host/obc-data`. A test fails when this section or that file is not wha
 
 | Command | Schema |
 | --- | --- |
+| `bake` | `Baked` |
 | `obc data` | `Overview` |
 | `update`, `update --dry-run` | `Started` |
 | The `review` of `runs RUN` of `update --dry-run` | `Review` |

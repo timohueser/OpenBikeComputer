@@ -61,7 +61,7 @@ control characters.
 | `releases/<id>.json` | The [manifest](#release-manifest) of a release. Immutable |
 | `releases/<folder>/<path>` | A file that a client finds by name. `<folder>` is the [digest](obc-data-layers.md#keys) of the files of the folder, listed by `<path>`. Immutable |
 | `objects/<sha256>` | A client file of an output, or a list of a release. Immutable |
-| `cell-catalog/catalog.json`, `planner/catalog.json` | The pointers: a copy of the object that the serving release names for the key |
+| `cell-catalog/catalog.json`, `planner/catalog.json` | On R2, copies of the catalogue objects named by the serving release. A directory serves these URLs from the manifest |
 
 Only client files of outputs go to a target: an output that no client reads can derive from a
 source that we may not give to others, and a bucket is public. No target holds a version of a
@@ -137,15 +137,20 @@ beside the others, and gives it to no client.
 1. The store gets the lists of the release. The target gets each key of the release that it does
    not have, the lists with the objects, and the manifest last. Before the target changes, each
    of these files in the store must have the SHA-256 that the release gives. A key is immutable: a key with another size is refused, and nothing replaces it.
-2. The switch reads the manifest from the target. A conditional write replaces `release.json`
-   only when it is still the file that was read, or when it is still absent. The release that
-   served becomes the rollback. When the condition fails, nothing changes.
-3. Then each pointer key of the release gets the bytes of its object.
+2. The switch reads the manifest from the target and checks the length and SHA-256 of every
+   catalogue object it names. A missing or corrupt object stops the switch.
+3. A conditional write replaces `release.json` only if the version used for the decision still
+   matches, including absence on the first switch. The serving release becomes the rollback.
+   A failed condition leaves all serving keys unchanged.
 
-Before it writes `release.json`, a switch to another release needs each pointer to hold nothing,
-the bytes of the serving release, or the bytes of the release that it switches to. A switch to the
-serving release writes its pointers again, and sets `since` of the serving release. Drift is a pointer whose bytes are not those of the serving release. Nothing deletes a
-pointer key: clients of older publishers read these keys.
+For a directory this completes the switch. `obc data serve` answers the catalogue URLs from the
+immutable objects of the release it has loaded. It ignores loose files at the same paths.
+
+On R2, before switching to another release, each public catalogue must be absent or hold the
+bytes of the current or incoming release. After the switch the publisher writes the checked
+catalogues to their public keys. A public copy that differs from the serving release has drifted.
+Publishing that same release again repairs the copies and resets `since` while preserving the
+rollback. No switch deletes a public catalogue key.
 
 A `dir` target must be on a local file system. A conditional write holds `<dir>/.lock` while it
 compares and writes, and writes through a rename. The tag that it compares is the SHA-256 of the
@@ -237,9 +242,8 @@ refuses an R2 target: an R2 target serves riders and changes only by a [publish]
 3. Build. It fetches and bakes the groups.
 4. Verify. The new release has the output of each step, the pointer and the named files of each
    product. When it serves as the serving release, with the same settings, outputs apart from build costs,
-   pointers, named files and source files, and a manifest of this format, the update changes nothing
-   but a pointer that drifts. A source
-   file that the serving release read with the same name, size and SHA-256 keeps its entry, so
+   pointers, named files and source files, and a manifest of this format, the update changes nothing.
+   A source file that the serving release read with the same name, size and SHA-256 keeps its entry, so
    where and when a machine retrieved it changes no list. Else each product checks it, and a
    failed check changes nothing.
 5. Upload and switch, as [Publish and switch](#publish-and-switch) says.
@@ -357,11 +361,15 @@ at the [publish](#publish), which asks for it. A new layer is no format change.
 
 `obc data publish TARGET` gives a target the release that `local`, this computer, serves, as it
 is: the same manifest, so the same id, and the same files. Nothing bakes. It refuses `local`
-itself, a target that serves that release already, and a release whose manifest is of an older
-format. An R2 target serves riders: the publish starts only with `--expect ID`, the id of a review
+itself, a target already serving that release with no drift, and a release whose manifest is
+of an older format. An R2 target serves riders: the publish starts only with `--expect ID`, the id of a review
 that the owner approved, and asks first, or needs `--yes` without a terminal.
 
-The review, `--dry-run`, compares the release with what the target serves:
+A bare `publish` on R2 shows the review. `--yes` and `--accept-format-change` require `--expect ID`
+on R2. A directory publish starts immediately. On either target `--dry-run` requests a review
+and conflicts with all approval flags.
+
+The review compares the release with what the target serves.
 
 - `area` and `countries`: the name of the region of each, and the countries that the regions
   name which riders gain and lose.
@@ -414,7 +422,7 @@ A target keeps the files of the serving release and of the rollback. After an up
 another release, it collects the target. The grace of a collection is 10 minutes (`GRACE` in
 `collection.rs`): longer than a client needs to fetch the files that a pointer it just read names.
 
-- When a pointer does not hold the bytes of the serving release, it deletes nothing.
+- Collection stops on a missing or corrupt local catalogue object or a drifted public copy on R2.
 - It deletes the keys under `objects/` and `releases/` that no kept release names, and the
   temporary files of a write that stopped: a hidden `.part` or `.tmp` file in the root, or beside a
   pointer with the name of the pointer. The pointers, `release.json` and the keys of older

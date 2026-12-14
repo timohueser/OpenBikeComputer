@@ -1429,8 +1429,11 @@ pub fn list(store: &Store) -> Result<Vec<Summary>, String> {
             Some(summary) if ended(summary.state) => Ok(summary),
             Some(summary) if store.is_locked(&format!("run-{id}"))? => Ok(summary),
             found => {
-                let summary = Summary::of(&status(store, id)?);
-                if ended(summary.state) && found.is_none_or(|found| found.state != State::Starting) {
+                let status = status(store, id)?;
+                let summary = Summary::of(&status);
+                // Between directory creation and the first status, a reader sees a synthetic failure.
+                // Its summary would race the writer of the reservation.
+                if status.pid != 0 && ended(summary.state) && found.is_none_or(|found| found.state != State::Starting) {
                     // A summary that cannot be written leaves the read of the status to the next list.
                     let _ = write_summary(&store.run(id), &summary);
                 }
@@ -1973,6 +1976,7 @@ pub(crate) mod tests {
         std::fs::create_dir(fixture.store.run("2026-01-01-000000")).unwrap();
         let empty = list(&fixture.store).unwrap().pop().unwrap();
         assert_eq!((empty.id.as_str(), empty.state), ("2026-01-01-000000", State::Failed));
+        assert!(!fixture.store.run(&empty.id).join(SUMMARY).exists(), "the reservation may still be writing");
         assert_eq!(check_id("../x").unwrap_err(), "`../x` is not a run id: YYYY-MM-DD-HHMMSS");
         assert!(status(&fixture.store, "2026-01-01-000000-x").is_err());
     }

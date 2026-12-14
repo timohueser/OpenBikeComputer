@@ -3,5 +3,5 @@
 
 fn main() -> std::process::ExitCode {
     obc_data::engine::child(obc_data::engine::FUNCTIONS);
-    obc_data::cli::main(&[], &[], None)
+    obc_data::cli::main(&[], &[], &[], None)
 }

@@ -36,7 +36,7 @@ The `obc data` binary declares each layer beside the steps that make it:
 | `device/landmarks` | `device/landmark-content…`, `device/peak-content…`, `device/landmarks/<i>-<j>`, `device/peaks/<i>-<j>` |
 | `device/catalog` | `device/catalog` |
 | `planner/basemap` | `planner/basemap`, `planner/assets` and their grids |
-| `planner/terrain` | `planner/reference`, `planner/terrain` and its grid |
+| `planner/terrain` | `planner/reference`, `planner/terrain`, its detail squares and packs, and the terrain grid |
 | `planner/places`, `planner/route-facts`, `planner/climate`, `planner/snow`, `planner/trailview-rules`, `planner/trailview-colour`, `planner/trailview-canopy`, `planner/ways` | The step of the same name and its grids |
 | `planner/trailview-features` | `planner/trailview-features`, `planner/trailview-stamps` and their grids |
 | `planner/trailview-ground` | `planner/trailview-material`, `planner/trailview-lithology`, `planner/trailview-region`, `planner/trailview-ground` and its grid |
@@ -306,8 +306,8 @@ process never started.
 - `summary.json` is what `obc data runs` gives of the run, written after each status with one
   rename. The list reads it in place of the status; it reads the status of a run without a
   summary, and of a run whose summary says `starting` or `running` while its lock is free. Such a
-  run that ended gets its summary then, once; a reserved run whose summary says `starting` gets
-  none, because a process can still take it.
+  run that ended gets its summary then, once. The list never writes a summary for a status it
+  could not read or a reservation still marked `starting`. The writer may still be starting the run.
 - `log` has one line per event, with the time, and the output of the process of a detached run:
   any bytes, which a reader reads as UTF-8 with replacements. After the builds, one line per
   tiled layer gives its leaves: `<layer>: <baked> of <total> leaves baked, <unchanged> unchanged`.

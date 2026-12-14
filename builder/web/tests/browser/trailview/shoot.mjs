@@ -1,7 +1,7 @@
 // Draws a list of views of the built TrailView page in headless Chromium and writes one PNG per view.
 //
 //   npm run pretest:trailview --prefix builder/web/tests/browser     # build against the fixture
-//   node builder/web/tests/browser/trailview/shoot.mjs [--views FILE] [--out DIR] [--width PX] [--height PX] [--tiles FILE] [--ground DIR] [--colour V] [--features DIR] [--rules FILE] [--catalog URL] [--hud] [--gpu] [--audit] [--pages N] [--query Q]
+//   node builder/web/tests/browser/trailview/shoot.mjs [--views FILE] [--out DIR] [--width PX] [--height PX] [--bake DIR] [--tiles FILE] [--ground DIR] [--colour V] [--features DIR] [--rules FILE] [--catalog URL] [--hud] [--gpu] [--audit] [--pages N] [--query Q]
 //
 // --views is a JSON list of {name, view}, where view is a query string (default: views.json).
 // --width and --height are the size of the page (default 1280 × 800).
@@ -22,14 +22,15 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { errorsOf, idle, launch, redPixels, routeFixture, serve } from './harness.js';
+import { errorsOf, idle, launch, redPixels, routeFixture, bakedView, serve } from './harness.js';
 
 const { values } = parseArgs({
     options: {
-        views: { type: 'string', default: new URL('./views.json', import.meta.url).pathname },
+        views: { type: 'string' },
         out: { type: 'string', default: new URL('../../../../../.artifacts/trailview-shots', import.meta.url).pathname },
         width: { type: 'string', default: '1280' },
         height: { type: 'string', default: '800' },
+        bake: { type: 'string' },
         tiles: { type: 'string' },
         ground: { type: 'string' },
         colour: { type: 'string' },
@@ -47,19 +48,25 @@ const { values } = parseArgs({
 const TIMEOUT_MS = 120_000;
 const pages = Number(values.pages ?? (values.gpu ? 3 : 1));
 if (!Number.isInteger(pages) || pages < 1) throw new Error(`--pages ${values.pages}: not a positive whole number`);
-const views = JSON.parse(readFileSync(values.views, 'utf8'));
+const views = values.bake && !values.views ? [{ name: 'bake', view: '?' }] :
+    JSON.parse(readFileSync(values.views ?? new URL('./views.json', import.meta.url), 'utf8'));
 const rules = values.rules && readFileSync(values.rules);
 mkdirSync(values.out, { recursive: true });
+const openBake = values.bake && await bakedView(values.bake);
 const { origin, close } = await serve();
 const browser = await launch(values.gpu);
 async function shoot({ name, view }) {
     const page = await browser.newPage({ viewport: { width: Number(values.width), height: Number(values.height) }, deviceScaleFactor: 1 });
     const errors = errorsOf(page);
-    await routeFixture(page, values.tiles, values.ground, values.colour, values.features);
-    // Registered last, so it wins over the fixture's route.
-    if (values.catalog) await page.route(url => url.pathname.endsWith('/planner/catalog.json'), async route => route.fulfill({ response: await route.fetch({ url: values.catalog }) }));
-    if (rules) await page.route(url => url.pathname.endsWith('/trailview/rules.json'), route => route.fulfill({ body: rules, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' } }));
-    await page.goto(`${origin}/trailview.html${view}${values.query ? `&${values.query}` : ''}`);
+    const url = `${origin}/trailview.html${view}${values.query ? `&${values.query}` : ''}`;
+    if (openBake) await openBake(page, url);
+    else {
+        await routeFixture(page, values.tiles, values.ground, values.colour, values.features);
+        // Registered last, so it wins over the fixture's route.
+        if (values.catalog) await page.route(url => url.pathname.endsWith('/planner/catalog.json'), async route => route.fulfill({ response: await route.fetch({ url: values.catalog }) }));
+        if (rules) await page.route(url => url.pathname.endsWith('/trailview/rules.json'), route => route.fulfill({ body: rules, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' } }));
+        await page.goto(url);
+    }
     await page.waitForFunction(() => window.trailView, null, { timeout: TIMEOUT_MS });
     await idle(page, TIMEOUT_MS);
     await page.evaluate(() => window.trailView.showMarker(null));

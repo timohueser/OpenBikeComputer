@@ -221,7 +221,7 @@ known height.
 | 0–12 | Each tile of `terrain_bounds` that meets a terrain area of the bake ([`planner/terrain`](obc-data-products.md#planner)) and has a known height |
 | 13 | Only where a national terrain model holds the ground, in tiles whose centre is between 58.4° S and 58.4° N |
 
-The `planner/terrain/grid` step packs the tiles in two sets of archives, so the planner, the tile
+The `planner/terrain/grid` step publishes the tiles in two sets of archives, so the planner, the tile
 service and an offline area never load zoom 13:
 
 | Archive | Tiles |
@@ -230,7 +230,7 @@ service and an offline area never load zoom 13:
 | `maps/tiles/terrain/13/<z>-<x>-<y>.pmtiles` | The zoom 13 tiles of the map pack `z/x/y`, with base level 9. Only TrailView reads them |
 
 `maps/terrain.json` has the `maxzoom` of the first set, 12. Where zoom 13 packs exist, it also has
-`trailview_maxzoom: 13`. The step encodes each tile again with libwebp (`lossless` in
+`trailview_maxzoom: 13`. Packing encodes each tile again with libwebp (`lossless` in
 `tools/planner_map_archive.py`). The pixels stay the same; the bytes differ from those of
 `terrain.mbtiles`. An opaque tile can lose its alpha chunk: a decoder then gives alpha 255.
 

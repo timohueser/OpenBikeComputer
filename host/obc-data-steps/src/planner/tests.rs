@@ -482,3 +482,36 @@ fn two_areas_far_apart_read_and_cut_only_their_ground() {
     let areas = reach(&[Coverage::parse_poly(poly).unwrap()], [-180., 51., 180., 52.], 15_000.);
     assert!(areas.iter().all(|area| area[2] <= -179.0 || area[0] >= 179.0), "{areas:?}");
 }
+
+#[test]
+fn trailview_bake_uses_the_release_producers_without_the_other_products() {
+    let dir = temp("trailview-bake");
+    let store = store(&dir, &["2026-10-01"]);
+    let inputs = resolved(
+        inputs(AREA, &["trailview-features", "trailview-ground", "trailview-rules", "trailview-colour"]),
+        &regions(),
+        &store,
+    );
+    let release = Planner.steps_with_tool(&root(), &inputs, &regions(), &store, Ok(())).unwrap();
+    inputs.requests.borrow_mut().clear();
+    let mut preview = Planner::build(&root(), &inputs, &regions(), &store, Ok(()), Goal::TrailView).unwrap();
+    assert!(!inputs
+        .requests
+        .borrow()
+        .iter()
+        .any(|(s, _)| matches!(s.as_str(), "wiki" | "query-model" | "protomaps-basemaps")));
+    for &(name, files) in bake::PREVIEW_FILES {
+        let step = preview.steps.iter().find(|step| step.name == name).unwrap();
+        assert!(files.iter().all(|file| step.outputs.iter().any(|out| out == file)), "{name}");
+    }
+    for step in &mut preview.steps {
+        let name = step.name.as_str();
+        assert!(!name.starts_with("planner/routing") && !name.starts_with("planner/search"));
+        assert!(!name.ends_with("/grid") || name == "planner/terrain/grid");
+        let same = release.steps.iter().find(|s| s.name == name).unwrap();
+        // The release publishes grids rather than their source archives.
+        step.client = same.client.clone();
+        assert_eq!(obc_data::engine::recipe(same), obc_data::engine::recipe(step), "{name}");
+    }
+    obc_data::engine::plan::plan(&store, &preview.steps).unwrap();
+}

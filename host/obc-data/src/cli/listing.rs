@@ -99,7 +99,11 @@ pub(super) fn steps(
         let blocked =
             |reason: String| BlockedLayer { step: product.name().into(), layer: product.name().into(), reason };
         let before = inputs.fetch_failures.len();
-        match product_steps(root, *product, inputs, regions, store, &mut fetch, observe) {
+        let declarations = |inputs: &Inputs| match observe {
+            true => product.status_steps(root, inputs, regions, store),
+            false => product.steps(root, inputs, regions, store),
+        };
+        match product_steps(product.name(), inputs, declarations, &mut fetch, observe) {
             Ok(Ok(steps)) => {
                 listed.blocked.extend(steps.blocked);
                 listed.notes.extend(steps.notes);
@@ -122,20 +126,13 @@ pub(super) fn steps(
 /// The steps of one product, after the fetches that its step list needs: it is asked again while
 /// each round names only new fetches, at most [`ROUNDS`] times. `Ok(Err(reason))` when the
 /// product does not suit the settings (`Unplanned::Invalid`).
-fn product_steps(
-    root: &Path,
-    product: &dyn Product,
+pub(super) fn product_steps(
+    name: &str,
     inputs: &mut Inputs,
-    regions: &Regions,
-    store: &Store,
+    declarations: impl Fn(&Inputs) -> Result<crate::product::Steps, Unplanned>,
     fetch: &mut impl FnMut(&Wanted) -> Result<String, Error>,
     observe: bool,
 ) -> Result<Result<crate::product::Steps, String>, Error> {
-    let declarations = |inputs: &Inputs| match observe {
-        true => product.status_steps(root, inputs, regions, store),
-        false => product.steps(root, inputs, regions, store),
-    };
-    let name = product.name();
     if !observe {
         eprintln!("obc data: planning {name}");
     }

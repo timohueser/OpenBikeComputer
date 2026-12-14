@@ -199,7 +199,10 @@ pub(super) fn detached<T>(
 
 /// Do `work` in `run`, and finish the run. A stop that came while the run started wrote only its
 /// file: the run then ends `stopped` before its work.
-fn work_in<T>(mut run: runs::Run, work: impl FnOnce(&mut runs::Run) -> Result<T, Error>) -> Result<T, Error> {
+pub(super) fn work_in<T>(
+    mut run: runs::Run,
+    work: impl FnOnce(&mut runs::Run) -> Result<T, Error>,
+) -> Result<T, Error> {
     let result = match run.stopping() {
         true => Err(stopped()),
         false => work(&mut run),
@@ -318,6 +321,7 @@ mod tests {
     fn outputs(generator: &mut SchemaGenerator) -> Vec<(&'static str, Value)> {
         let schema = |commands, schema: schemars::Schema| (commands, schema.to_value());
         vec![
+            schema("`bake`", generator.subschema_for::<crate::cli::bake_cli::Baked>()),
             schema("`obc data`", generator.subschema_for::<overview::Overview>()),
             schema("`update`, `update --dry-run`", generator.subschema_for::<update_cli::Started>()),
             schema("The `review` of `runs RUN` of `update --dry-run`", generator.subschema_for::<update_cli::Review>()),

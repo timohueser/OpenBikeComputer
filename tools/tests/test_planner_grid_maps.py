@@ -245,6 +245,46 @@ class MapGrid(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, 'tile size'):
                             planner_verify.archive(path, kind)
 
+    def test_terrain_join_keeps_distant_packs_and_drops_removed_coverage(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+
+            def part(name, tile, height):
+                folder = root / name
+                folder.mkdir()
+                data = io.BytesIO()
+                Image.new("RGB", (8, 8), (1, 2, height)).save(data, format="WEBP", lossless=True)
+                source = self.source(folder, "terrain", {tile: data.getvalue()}, TileType.WEBP,
+                                     source_sha256='["dem"]', attribution=name, terrain_credits=json.dumps([name]))
+                request = self.request(folder, source, "terrain")
+                grid.step(request)
+                output, _ = self.files(request)
+                return {p.relative_to(output).as_posix(): str(p) for p in output.rglob("*") if p.is_file()}
+
+            def join(name, **parts):
+                output = root / name
+                output.mkdir()
+                request = {"options": {"kind": "terrain", "bounds": BOUNDS, "join": True},
+                           "layers": {f"planner/terrain/packs/{k}": v for k, v in parts.items()},
+                           "output": str(output), "metrics": str(root / "metrics.json")}
+                grid.step(request)
+                return self.files(request)[1]
+
+            overview = part("overview", (0, 0, 0), 1)
+            west = part("west", (13, 4095, 3100), 2)
+            east = part("east", (9, 300, 190), 3)
+            first = join("all", overview=overview, west=west, east=east)
+            self.assertEqual(first["metadata"]["trailview_maxzoom"], 13)
+            self.assertEqual(first["metadata"]["source_sha256"], '["dem"]')
+            next_index = join("less", overview=overview, east=east)
+            self.assertNotIn("trailview_maxzoom", next_index["metadata"])
+            self.assertNotIn("west", next_index["metadata"]["attribution"])
+            name = "maps/tiles/terrain/9-300-190.pmtiles"
+            self.assertEqual(next_index["files"][name], first["files"][name])
+            self.assertEqual(set(first["files"]) - set(next_index["files"]), {"maps/tiles/terrain/13/9-255-193.pmtiles"})
+            with self.assertRaisesRegex(ValueError, "Two terrain parts"):
+                join("duplicate", overview=overview, east=east, other=east)
+
     def test_empty_terrain_has_metadata_and_no_tile_archives(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

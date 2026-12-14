@@ -1,4 +1,4 @@
-import { existsSync, openSync, readFileSync, readSync } from 'node:fs';
+import { accessSync, existsSync, openSync, readFileSync, readSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { chromium } from 'playwright';
@@ -32,21 +32,21 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.txt': 'text/pl
  * tiles, and `trailview/rules.json`; `colour` names the folder of the colour variant in it. The feature
  * tiles come from the fixture, or from `features`, a folder of `z/x/y.bin`.
  */
-export async function tileService(origin, tiles, ground, colour = 'webp-12', features = FEATURES) {
+export async function tileService(origin, tiles, ground, colour = 'webp-12', features = FEATURES, archives) {
     const read = tiles?.endsWith('.mbtiles') ? await mbtiles(tiles) : (z, x, y) => {
         const path = join(tiles ?? FIXTURE, `${z}/${x}/${y}.webp`);
         return existsSync(path) ? readFileSync(path) : undefined;
     };
-    const layers = ground ? groundLayers(ground, colour) : {};
+    const layers = archives ?? (ground ? groundLayers(ground, colour) : {});
     const none = { status: 204, body: Buffer.alloc(0) };
     const found = (body, type) => (body ? { status: 200, type, body } : none);
     const json = value => found(Buffer.from(JSON.stringify(value)), 'application/json');
     return async path => {
-        if (path === '/trailview-features.json') {
+        if (!layers['trailview-features'] && path === '/trailview-features.json') {
             return json({ tilejson: '3.0.0', tiles: [`${origin}/trailview-features/{z}/{x}/{y}.bin`], minzoom: 8, maxzoom: 13, bounds: [-180, -85, 180, 85], features_format: 5, extent: 16384 });
         }
         const feature = /^\/trailview-features\/(\d+\/\d+\/\d+\.bin)$/.exec(path);
-        if (feature) {
+        if (feature && !layers['trailview-features']) {
             const file = join(features, feature[1]);
             return found(existsSync(file) && readFileSync(file), 'application/octet-stream');
         }
@@ -67,13 +67,48 @@ export async function tileService(origin, tiles, ground, colour = 'webp-12', fea
 
 /** Answers the planner hosts of `fixture/config.json` in the page with tileService; every other public host is refused. */
 export async function routeFixture(page, tiles, ground, colour, features) {
-    const answer = await tileService('https://tiles.test', tiles, ground, colour, features);
+    await routeTiles(page, await tileService('https://tiles.test', tiles, ground, colour, features));
+}
+
+async function routeTiles(page, answer) {
     await page.route(url => url.hostname !== '127.0.0.1', async route => {
         const url = new URL(route.request().url());
         const found = url.hostname === 'tiles.test' && await answer(url.pathname);
         if (!found) return route.abort();
         return route.fulfill({ status: found.status, body: found.body, contentType: found.type, headers: { 'access-control-allow-origin': '*' } });
     });
+}
+
+/** Serve only the files of an obc data bake. The page must be built without a fixed preview config. */
+export async function bakedView(dir) {
+    const origin = 'https://tiles.test';
+    const bounds = JSON.parse(readFileSync(join(dir, 'bounds.json'), 'utf8'));
+    const files = {
+        'trailview-features': 'trailview-features.pmtiles',
+        'trailview-ground': 'ground.pmtiles',
+        ...Object.fromEntries(['q1', 'q2', 'q3', 'q4'].map(q => [`trailview-colour-${q}`, `${q}.pmtiles`])),
+    };
+    const archives = Object.fromEntries(Object.entries(files).map(([name, file]) => [name, new PMTiles(new FileSource(join(dir, file)))]));
+    const answer = await tileService(origin, join(dir, 'terrain.mbtiles'), dir, undefined, undefined, archives);
+    accessSync(join(dir, 'rules.json'));
+    const active = {
+        ...JSON.parse(readFileSync(new URL('./fixture/config.json', import.meta.url), 'utf8')),
+        bounds, name: 'Local bake', attribution: '© OpenStreetMap contributors', terrain_attribution: '',
+        layers: Object.fromEntries(Object.keys(files).map(name => [name, `${origin}/${name}.json`])),
+    };
+    return async (page, url) => {
+        const catalog = url => url.pathname.endsWith('/planner/catalog.json');
+        await routeTiles(page, answer);
+        await page.route(catalog, route => route.fulfill({
+            json: { format: 1, active }, headers: { 'access-control-allow-origin': '*' },
+        }));
+        await Promise.all([
+            page.waitForResponse(response => catalog(new URL(response.url())), { timeout: 5000 }).catch(() => {
+                throw new Error('No planner catalogue request. Check WebGPU and rebuild TrailView without VITE_PLANNER_CONFIG.');
+            }),
+            page.goto(url),
+        ]);
+    };
 }
 
 /** The archives of the TrailView bakes in a folder, by their names in the catalogue's `layers`. */
