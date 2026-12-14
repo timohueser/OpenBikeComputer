@@ -1,7 +1,6 @@
 //! Screen-stack tests: per-gesture transitions, the guarded-hold rule, and stack discipline.
 
 use crate::activity::Activity;
-use crate::catalog_state::CatalogEffect;
 use crate::recorder::RecorderMachine;
 use crate::screen::{
     apply, test_ctx, ClimbScreen, Ctx, HomeScreen, MapScreen, MenuScreen, RideControl, RouteMenuScreen,
@@ -11,28 +10,28 @@ use crate::{
     Alert, App, AppState, CameraMode, Gesture, Mode, PanBasis, PanTool, RecorderIntent, RouteSummary, Settings,
     MAX_ROUTES,
 };
-use embedded_graphics::prelude::RgbColor; // for `Rgb888::r()` in the compositing snapshot
+use embedded_graphics::prelude::RgbColor;
 use obc_map_scene::BBox;
-use obc_ports::{Button, ButtonEvent, Fix, InputClock, InputEvent};
+use obc_ports::{Button, Fix, InputClock};
 
-use super::support::{build_min_obcm, keys, quiet_pass, render_120, ride_summary, ReplayFix};
+use super::support::{
+    build_min_obcm, keys, quiet_pass, render_120, ride_summary, routes, selected_place, tap, took_route_delete,
+    ReplayFix,
+};
 use crate::settings::Units;
 
 fn positional_ids(n: usize) -> Vec<crate::CatalogObjectId> {
     (0..n as crate::CatalogObjectId).collect()
 }
 
-/// The durable object id one pass asks the store to remove, if a guarded hold requested a delete.
-fn took_route_delete(app: &mut App) -> Option<crate::CatalogObjectId> {
-    match quiet_pass(app, 0).effects.catalog.take() {
-        Some(CatalogEffect::RemoveObject { object, .. }) => Some(object),
-        _ => None,
-    }
+/// Whether one pass at `ms` owes the platform a settings write.
+fn settings_dirty(app: &mut App, ms: u32) -> bool {
+    quiet_pass(app, ms).effects.settings.take().is_some()
 }
 
-/// Whether one pass owes the platform a settings write.
-fn settings_dirty(app: &mut App) -> bool {
-    quiet_pass(app, 0).effects.settings.take().is_some()
+/// The screen names of the stack, bottom first.
+fn shape(app: &App) -> Vec<&'static str> {
+    app.ui.stack.iter().map(Screen::name).collect()
 }
 
 /// A throwaway [`Settings`] to satisfy [`Ctx`]'s `&mut` borrow. Each call leaks a fresh block,
@@ -62,22 +61,6 @@ fn route_ctx_with_nav<'a>(
     routes: &'a [RouteSummary],
 ) -> Ctx<'a> {
     Ctx { routes, ..ctx_with_nav(state, activity, recorder, navigator) }
-}
-
-fn test_routes() -> [RouteSummary; 3] {
-    let mk = |n: &str, d: u32, c: u32| {
-        let mut name = heapless::String::<48>::new();
-        let _ = name.push_str(n);
-        RouteSummary {
-            name,
-            distance_km: d,
-            climb_m: c,
-            bbox: BBox { min_lon: 0, min_lat: 0, max_lon: 1000, max_lat: 1000 },
-            start_lon: 100,
-            start_lat: 100,
-        }
-    };
-    [mk("Alpha", 10, 100), mk("Beta", 20, 200), mk("Gamma", 30, 300)]
 }
 
 #[test]
@@ -144,13 +127,12 @@ fn exactly_the_riding_views_and_the_timeline_declare_a_context() {
     );
 
     // The one screen of the create-route flow that declares anything.
-    let confirm = || crate::harness::support::selected_place();
-    assert!(declared(&confirm()));
+    assert!(declared(&selected_place()));
     assert!(core::ptr::eq(
-        confirm().context().expect("the confirm card declares a context"),
+        selected_place().context().expect("the confirm card declares a context"),
         &crate::screen::context_drawer::ROUTE_PLAN
     ));
-    assert_eq!(confirm().context().map(|m| m.rows.len()), Some(1), "one row: there is no second route option");
+    assert_eq!(selected_place().context().map(|m| m.rows.len()), Some(1), "one row: there is no second route option");
     // The rest of the flow declares nothing: the planner already captured the profile, and the
     // overview's BIKE TYPE row promises the profile the route was planned under.
     assert!(!declared(&Screen::NavPlanning(crate::screen::NavPlanningScreen::new("Fontaine"))));
@@ -162,9 +144,9 @@ fn exactly_the_riding_views_and_the_timeline_declare_a_context() {
     assert!(!declared(&Screen::Detour(crate::screen::DetourScreen::new(&crate::navigator::RouteState::new(),))));
 }
 
-/// Rows 0-3 are pinned equal, label for label and action for action: a rider who squeezes on the
-/// Map and one who squeezes on Statistics must reach the same four things. The display sheet is
-/// declared by no screen; the only way to it is the Map's fifth row.
+/// Rows 0-2 are pinned equal, label for label and action for action: a rider who squeezes on the
+/// Map and one who squeezes on Statistics must reach the same three things. The display sheet is
+/// declared by no screen; the only way to it is the Map's fourth row.
 #[test]
 fn the_map_declares_the_ride_actions_plus_its_own_display_row() {
     use crate::screen::context_drawer::{MAP, MAP_DISPLAY, RIDE};
@@ -244,7 +226,6 @@ fn the_ride_context_opens_over_a_paused_ride_without_touching_the_session() {
 #[test]
 fn assistant_whats_next_preserves_the_session_and_back_returns_through_the_questions() {
     let mut app = App::new(AppState::new(0, 0, 1.0));
-    app.test_mount_store();
     app.test_start_ride();
     app.navigator.route_state_mut().progress_m = 1_500;
     let session = app.ride_session();
@@ -370,7 +351,7 @@ fn menu_routes_station_opens_the_route_menu() {
 fn route_menu_press_opens_the_overview_and_preloads_the_route() {
     let mut rec = RecorderMachine::new();
     let (mut st, mut act) = (AppState::new(0, 0, 1.0), Activity::new(Mode::Idle));
-    let routes = test_routes();
+    let routes = routes();
     let mut navigator = crate::navigator::NavigatorMachine::new();
     let mut rm = RouteMenuScreen::new();
     rm.handle(Gesture::Step(1), &mut route_ctx_with_nav(&mut st, &mut act, &mut rec, &mut navigator, &routes)); // highlight route 1
@@ -393,7 +374,7 @@ fn overview_start_begins_the_session_and_opens_the_map() {
     st.heading_up = false;
     let mut navigator = crate::navigator::NavigatorMachine::new();
     navigator.set_active_route(Some(1)); // the Route menu preloaded the preview
-    let routes = test_routes();
+    let routes = routes();
     let t = RouteOverviewScreen::new(1, None)
         .handle(Gesture::Press, &mut route_ctx_with_nav(&mut st, &mut act, &mut rec, &mut navigator, &routes));
     assert!(matches!(t, Transition::Root(Screen::Map(_))), "starting lands on a clean [Home, Map]");
@@ -412,7 +393,7 @@ fn overview_back_cancels_and_restores_the_previous_route() {
     let (mut st, mut act) = (AppState::new(0, 0, 1.0), Activity::new(Mode::Idle));
     let mut navigator = crate::navigator::NavigatorMachine::new();
     navigator.set_active_route(Some(2)); // the Route menu preloaded the preview…
-    let routes = test_routes();
+    let routes = routes();
     // …over a previously loaded route 0, which back must put back.
     let t = RouteOverviewScreen::new(2, Some(0))
         .handle(Gesture::Back, &mut route_ctx_with_nav(&mut st, &mut act, &mut rec, &mut navigator, &routes));
@@ -441,10 +422,10 @@ fn route_menu_with_no_routes_ignores_press() {
 }
 
 /// An Activity in Riding mode and a Navigator following route `r`, with `rec` already recording.
-fn tracking(r: usize, rec: &mut RecorderMachine) -> (Activity, crate::navigator::NavigatorMachine) {
+fn tracking(r: crate::CatalogObjectId, rec: &mut RecorderMachine) -> (Activity, crate::navigator::NavigatorMachine) {
     let act = Activity::new(Mode::Riding);
     let mut navigator = crate::navigator::NavigatorMachine::new();
-    navigator.set_active_route(Some(r as crate::CatalogObjectId));
+    navigator.set_active_route(Some(r));
     rec.test_open();
     (act, navigator)
 }
@@ -454,7 +435,7 @@ fn loading_a_different_route_mid_session_prompts() {
     let mut rec = RecorderMachine::new();
     let mut st = AppState::new(0, 0, 1.0);
     let (mut act, mut navigator) = tracking(0, &mut rec);
-    let routes = test_routes();
+    let routes = routes();
     let mut rm = RouteMenuScreen::new();
     rm.handle(Gesture::Step(1), &mut route_ctx_with_nav(&mut st, &mut act, &mut rec, &mut navigator, &routes)); // highlight route 1
     let t = rm.handle(Gesture::Press, &mut route_ctx_with_nav(&mut st, &mut act, &mut rec, &mut navigator, &routes));
@@ -467,7 +448,7 @@ fn reselecting_the_active_route_mid_session_returns_to_the_map() {
     let mut rec = RecorderMachine::new();
     let mut st = AppState::new(0, 0, 1.0);
     let (mut act, mut navigator) = tracking(1, &mut rec);
-    let routes = test_routes();
+    let routes = routes();
     let mut rm = RouteMenuScreen::new();
     rm.handle(Gesture::Step(1), &mut route_ctx_with_nav(&mut st, &mut act, &mut rec, &mut navigator, &routes)); // highlight the active route 1
     let t = rm.handle(Gesture::Press, &mut route_ctx_with_nav(&mut st, &mut act, &mut rec, &mut navigator, &routes));
@@ -480,7 +461,7 @@ fn route_swap_swap_only_keeps_the_session() {
     let mut st = AppState::new(0, 0, 1.0);
     let (mut act, mut navigator) = tracking(0, &mut rec);
     let before = rec.session();
-    let routes = test_routes();
+    let routes = routes();
     // Default selection (0) is "Swap route".
     let t = RouteSwapScreen::new(2)
         .handle(Gesture::Press, &mut route_ctx_with_nav(&mut st, &mut act, &mut rec, &mut navigator, &routes));
@@ -496,7 +477,7 @@ fn route_swap_save_and_new_saves_then_starts_a_fresh_session() {
     let mut st = AppState::new(0, 0, 1.0);
     let (mut act, mut navigator) = tracking(0, &mut rec);
     let before = rec.session();
-    let routes = test_routes();
+    let routes = routes();
     let mut rs = RouteSwapScreen::new(2);
     rs.handle(Gesture::Step(1), &mut route_ctx_with_nav(&mut st, &mut act, &mut rec, &mut navigator, &routes)); // highlight "Save & new"
     assert!(rs.selection_is_guarded());
@@ -560,7 +541,7 @@ fn list_window_keeps_the_selection_visible() {
 fn boot_flow_walks_home_to_route_menu_to_riding_map() {
     let mut app = App::new_idle(AppState::new(0, 0, 0.05));
     app.test_mount_store();
-    app.set_routes_with_ids(&test_routes(), &IDS3);
+    app.set_routes_with_ids(&routes(), &IDS3);
     assert_eq!(app.mode(), Mode::Idle);
     press(&mut app); // Home → Menu (Routes selected)
     assert_eq!(app.mode(), Mode::Idle, "opening the menu doesn't start riding yet");
@@ -627,14 +608,14 @@ fn the_catalog_feed_replaces_the_previous_catalog() {
     assert!(app.routes().is_empty(), "a rescan replaces the catalog rather than appending");
 }
 
-/// Ids for [`test_routes`] — deliberately non-positional, so an index-as-id shortcut can't pass.
+/// Ids for [`routes`] — deliberately non-positional, so an index-as-id shortcut can't pass.
 const IDS3: [crate::CatalogObjectId; 3] = [10, 20, 30];
 
 #[test]
 fn rescan_keeps_active_route_on_the_same_route() {
     let mut app = App::new_idle(AppState::new(0, 0, 1.0));
     app.test_mount_store();
-    let routes = test_routes(); // Alpha, Beta, Gamma
+    let routes = routes(); // Alpha, Beta, Gamma
     app.set_routes_with_ids(&routes, &IDS3);
     app.activate_route(1); // navigating Beta (id 20)
 
@@ -653,7 +634,7 @@ fn rescan_keeps_active_route_on_the_same_route() {
 fn rescan_unloads_a_vanished_active_route() {
     let mut app = App::new_idle(AppState::new(0, 0, 1.0));
     app.test_mount_store();
-    let routes = test_routes();
+    let routes = routes();
     app.set_routes_with_ids(&routes, &IDS3);
     app.activate_route(1); // Beta
     let keep = [routes[0].clone(), routes[2].clone()]; // Beta deleted
@@ -667,7 +648,7 @@ fn start_away_keeps_its_durable_subject_across_catalog_changes() {
     for removed in [false, true] {
         let mut app = App::new_idle(AppState::new(0, 0, 1.0));
         app.test_mount_store();
-        let routes = test_routes();
+        let routes = routes();
         app.set_routes_with_ids(&routes, &ids);
         app.state.has_nav_graph = true;
         app.state.user_fix = Some(obc_ports::Fix::at(50_000_000, 12_000_000));
@@ -699,18 +680,18 @@ fn start_away_keeps_its_durable_subject_across_catalog_changes() {
 fn a_route_delete_keeps_its_subject_until_the_pass_consumes_it() {
     let mut app = App::new_idle(AppState::new(0, 0, 1.0));
     app.test_mount_store();
-    let routes = test_routes();
+    let routes = routes();
     app.set_routes_with_ids(&routes, &IDS3);
     app.activity.request_route_delete(IDS3[1]);
     app.set_routes_with_ids(&routes[1..], &IDS3[1..]);
-    assert_eq!(took_route_delete(&mut app), Some(IDS3[1]));
+    assert_eq!(took_route_delete(&mut app, 0), Some(IDS3[1]));
 }
 
 #[test]
 fn rescan_follows_the_open_route_menu_selection() {
     let mut app = App::new_idle(AppState::new(0, 0, 1.0));
     app.test_mount_store();
-    let routes = test_routes();
+    let routes = routes();
     app.set_routes_with_ids(&routes, &IDS3);
     app.apply_gesture(Gesture::Press); // Home → Menu (Routes selected)
     app.apply_gesture(Gesture::Press); // Menu → Route menu
@@ -725,7 +706,7 @@ fn rescan_follows_the_open_route_menu_selection() {
 fn rescan_clamps_a_vanished_menu_selection() {
     let mut app = App::new_idle(AppState::new(0, 0, 1.0));
     app.test_mount_store();
-    let routes = test_routes();
+    let routes = routes();
     app.set_routes_with_ids(&routes, &IDS3);
     app.apply_gesture(Gesture::Press); // Home → Menu (Routes selected)
     app.apply_gesture(Gesture::Press); // Menu → Route menu
@@ -740,18 +721,18 @@ fn rescan_clamps_a_vanished_menu_selection() {
 fn hold_delete_requests_the_highlighted_route_id() {
     let mut app = App::new_idle(AppState::new(0, 0, 1.0));
     app.test_mount_store();
-    app.set_routes_with_ids(&test_routes(), &IDS3); // ids 10, 20, 30
+    app.set_routes_with_ids(&routes(), &IDS3); // ids 10, 20, 30
     app.apply_gesture(Gesture::Press); // Home → Menu (Routes selected)
     app.apply_gesture(Gesture::Press); // Menu → Route menu
     app.apply_gesture(Gesture::Step(1)); // highlight Beta (id 20)
     app.apply_gesture(Gesture::Press); // Beta → Route overview
-    assert_eq!(took_route_delete(&mut app), None, "no request until the hold completes");
+    assert_eq!(took_route_delete(&mut app, 0), None, "no request until the hold completes");
     app.apply_gesture(Gesture::Hold); // hold with START selected (the entry state)
-    assert_eq!(took_route_delete(&mut app), None, "a hold with START selected records nothing");
+    assert_eq!(took_route_delete(&mut app, 0), None, "a hold with START selected records nothing");
     app.apply_gesture(Gesture::Step(1)); // cursor → the Delete row
     app.apply_gesture(Gesture::Hold); // guarded hold on the selected Delete row = delete Beta
-    assert_eq!(took_route_delete(&mut app), Some(20), "the hold recorded Beta's durable id, not its index");
-    assert_eq!(took_route_delete(&mut app), None, "the request is consumed once");
+    assert_eq!(took_route_delete(&mut app, 0), Some(20), "the hold recorded Beta's durable id, not its index");
+    assert_eq!(took_route_delete(&mut app, 0), None, "the request is consumed once");
     assert!(matches!(app.top_screen(), Screen::RouteMenu(_)), "the delete popped back to the Routes list");
 }
 
@@ -759,7 +740,7 @@ fn hold_delete_requests_the_highlighted_route_id() {
 fn deleting_a_non_highlighted_route_keeps_the_highlight_by_id() {
     let mut app = App::new_idle(AppState::new(0, 0, 1.0));
     app.test_mount_store();
-    let routes = test_routes(); // Alpha(10), Beta(20), Gamma(30)
+    let routes = routes(); // Alpha(10), Beta(20), Gamma(30)
     app.set_routes_with_ids(&routes, &IDS3);
     app.apply_gesture(Gesture::Press); // Home → Menu (Routes selected)
     app.apply_gesture(Gesture::Press); // Menu → Route menu
@@ -778,7 +759,7 @@ fn deleting_a_non_highlighted_route_keeps_the_highlight_by_id() {
 fn deleting_the_highlighted_route_moves_the_highlight_sanely() {
     let mut app = App::new_idle(AppState::new(0, 0, 1.0));
     app.test_mount_store();
-    let routes = test_routes();
+    let routes = routes();
     app.set_routes_with_ids(&routes, &IDS3);
     app.apply_gesture(Gesture::Press); // Home → Menu (Routes selected)
     app.apply_gesture(Gesture::Press); // Menu → Route menu
@@ -786,7 +767,7 @@ fn deleting_the_highlighted_route_moves_the_highlight_sanely() {
     app.apply_gesture(Gesture::Press); // Gamma → Route overview
     app.apply_gesture(Gesture::Step(1)); // cursor → the Delete row
     app.apply_gesture(Gesture::Hold); // guarded hold on the selected Delete row = request its delete
-    assert_eq!(took_route_delete(&mut app), Some(30));
+    assert_eq!(took_route_delete(&mut app, 0), Some(30));
 
     // The host deletes Gamma and re-feeds the catalog, so the highlight clamps to the new last row.
     app.set_routes_with_ids(&routes[..2], &IDS3[..2]);
@@ -799,7 +780,7 @@ fn deleting_the_highlighted_route_moves_the_highlight_sanely() {
 fn app_with_pending_swap_on_gamma() -> App {
     let mut app = App::new_idle(AppState::new(0, 0, 1.0));
     app.test_mount_store();
-    app.set_routes_with_ids(&test_routes(), &IDS3);
+    app.set_routes_with_ids(&routes(), &IDS3);
     app.apply_gesture(Gesture::Press); // Home → Menu (Routes selected)
     app.apply_gesture(Gesture::Press); // Menu → Route menu
     app.apply_gesture(Gesture::Press); // Alpha → overview
@@ -818,7 +799,7 @@ fn app_with_pending_swap_on_gamma() -> App {
 #[test]
 fn rescan_remaps_a_pending_swap_by_identity() {
     let mut app = app_with_pending_swap_on_gamma();
-    let routes = test_routes();
+    let routes = routes();
     let keep = [routes[0].clone(), routes[2].clone()]; // Beta deleted: Gamma shifts 2 → 1
     app.set_routes_with_ids(&keep, &[IDS3[0], IDS3[2]]);
     app.apply_gesture(Gesture::Press); // fire "Swap route"
@@ -829,7 +810,7 @@ fn rescan_remaps_a_pending_swap_by_identity() {
 #[test]
 fn rescan_cancels_a_swap_whose_pick_vanished() {
     let mut app = app_with_pending_swap_on_gamma();
-    let routes = test_routes();
+    let routes = routes();
     app.set_routes_with_ids(&routes[..2], &IDS3[..2]); // Gamma itself deleted
     app.apply_gesture(Gesture::Press); // fire "Swap route" → cancels out
     assert!(matches!(app.top_screen(), Screen::RouteMenu(_)), "the prompt popped back to the menu");
@@ -839,11 +820,7 @@ fn rescan_cancels_a_swap_whose_pick_vanished() {
 
 /// Feed a single Select press (down+up within the threshold) to the app.
 fn press(app: &mut App) {
-    let mut s = keys(&[
-        InputEvent::Button(ButtonEvent::Down(Button::Select)),
-        InputEvent::Button(ButtonEvent::Up(Button::Select)),
-    ]);
-    app.handle_input(InputClock(0), &mut s);
+    app.handle_input(InputClock(0), &mut keys(&tap(Button::Select)));
 }
 
 #[test]
@@ -874,7 +851,6 @@ fn apply_pushes_pops_replaces_and_returns_home() {
 fn pausing_swaps_the_map_for_the_paused_page() {
     let bytes = build_min_obcm(0xF800);
     let mut app = App::new(AppState::new(0, 0, 0.05));
-    app.test_mount_store();
     app.test_start_ride(); // a tracking ride, so the map's press pauses (not the browse-map start card)
 
     // Sample the sea backdrop clear of the map chrome: the clock digits end ~y28, the bottom-centre
@@ -883,11 +859,7 @@ fn pausing_swaps_the_map_for_the_paused_page() {
     let map = render_120(&mut app, &bytes);
     let backdrop = map.get(95, 45);
 
-    let mut press = keys(&[
-        InputEvent::Button(ButtonEvent::Down(Button::Select)),
-        InputEvent::Button(ButtonEvent::Up(Button::Select)),
-    ]);
-    app.handle_input(InputClock(0), &mut press);
+    press(&mut app);
     assert_eq!(app.mode(), Mode::Paused, "press paused the ride");
 
     let paused = render_120(&mut app, &bytes);
@@ -901,7 +873,6 @@ fn riding_map_scale_bar_follows_units_and_visibility() {
     let bytes = build_min_obcm(0xF800);
     let draw = |settings| {
         let mut app = App::new(AppState::new(0, 0, 0.05));
-        app.test_mount_store();
         app.test_start_ride();
         app.set_settings(settings);
         render_120(&mut app, &bytes)
@@ -934,7 +905,7 @@ fn map_hold_enters_pan_mode() {
 
 #[test]
 fn pan_freezes_camera_against_fixes() {
-    let (mut st, _act) = (AppState::new(0, 0, 1.0), Activity::new(Mode::Riding));
+    let mut st = AppState::new(0, 0, 1.0);
     st.enter_pan(false, 0);
     st.update(&mut ReplayFix(Some(Fix::at(5000, 7000))));
     assert_eq!((st.cam_lon, st.cam_lat), (0, 0), "the frozen camera ignores the fix");
@@ -1089,16 +1060,15 @@ fn bike_type_is_picked_from_the_route_plan_sheet_and_persists_across_reboot() {
     // The confirm card the rider reaches from a POI detail, seeded directly: the browse that gets
     // there needs a fix, a corridor snapshot and a queried map, none of which this test is about.
     app.ui.stack.truncate(1); // [Home]
-    let _ = app.ui.stack.push(crate::harness::support::selected_place());
+    let _ = app.ui.stack.push(selected_place());
 
     // A page slide owns the sheet's input while it runs, so each gesture waits for the last slide
     // to land, on a clock that only moves forward.
     let mut ms = 0;
-    let owes_a_save = |app: &mut App, ms: u32| quiet_pass(app, ms).effects.settings.take().is_some();
 
     assert!(app.apply_chord(crate::input::Chord::Context), "the confirm card declares a context");
     assert!(matches!(app.top_screen(), crate::Screen::ContextDrawer(_)), "the sheet, over the card");
-    assert!(!owes_a_save(&mut app, ms), "opening a sheet changes no setting");
+    assert!(!settings_dirty(&mut app, ms), "opening a sheet changes no setting");
 
     // Row 0 is the only row: press into its editor, browse two types on, commit.
     app.apply_gesture(Gesture::Press);
@@ -1110,7 +1080,7 @@ fn bike_type_is_picked_from_the_route_plan_sheet_and_persists_across_reboot() {
     ms += 400;
     app.advance_animations(obc_ports::InputClock(ms));
     assert_eq!(app.settings().bike_type, BikeType::Mtb, "Select wrote the type the editor was on");
-    assert!(owes_a_save(&mut app, ms), "a drawer is not a settings subtree: the save is armed now");
+    assert!(settings_dirty(&mut app, ms), "a drawer is not a settings subtree: the save is armed now");
 
     app.apply_gesture(Gesture::Back);
     assert!(matches!(app.top_screen(), crate::Screen::PoiDetail(_)), "the card is still under it");
@@ -1135,23 +1105,23 @@ fn the_map_sheet_reaches_all_three_settings_and_survives_a_reboot() {
 
     // The chord over the riding Map, then the sheet's last row — the one only the Map declares.
     assert!(app.apply_chord(crate::input::Chord::Context), "the riding Map declares a context");
-    app.apply_gesture(Gesture::Step(-1)); // wrap to the fifth row, Map display
+    app.apply_gesture(Gesture::Step(-1)); // wrap to the fourth row, Map display
     app.apply_gesture(Gesture::Press);
     assert!(matches!(app.top_screen(), crate::Screen::ContextDrawer(_)), "a sheet, not a screen");
 
     app.apply_gesture(Gesture::Press);
     assert!(!app.settings().map_clock, "row 0 flipped the clock");
-    assert!(settings_dirty(&mut app), "a drawer is not a settings subtree: the save is armed now");
+    assert!(settings_dirty(&mut app, 0), "a drawer is not a settings subtree: the save is armed now");
 
     app.apply_gesture(Gesture::Step(1));
     app.apply_gesture(Gesture::Press);
     assert!(!app.settings().map_scale_bar, "row 1 flipped the scale bar");
-    assert!(settings_dirty(&mut app));
+    assert!(settings_dirty(&mut app, 0));
 
     app.apply_gesture(Gesture::Step(1));
     app.apply_gesture(Gesture::Press);
     assert!(!app.settings().map_contours, "row 2 flipped the contours");
-    assert!(settings_dirty(&mut app));
+    assert!(settings_dirty(&mut app, 0));
 
     assert!(matches!(app.top_screen(), crate::Screen::ContextDrawer(_)));
     app.apply_gesture(Gesture::Back);
@@ -1197,7 +1167,7 @@ fn the_global_escape_reaches_the_menu_from_every_family() {
             }
             app.advance_animations(InputClock(1_000)); // settle the sheet's open slide
             app.apply_gesture(Gesture::Press); // → the guarded confirmation
-            assert!(app.top_wants_hold_fill(), "the confirmation is up — the page D2 could not leave");
+            assert!(app.top_wants_hold_fill(), "the confirmation is up");
         }),
     ];
     for (name, reach) in families {
@@ -1205,7 +1175,7 @@ fn the_global_escape_reaches_the_menu_from_every_family() {
         reach(&mut app);
         app.apply_gesture(Gesture::BackHold);
         assert!(matches!(app.top_screen(), Screen::Menu(_)), "the escape did not leave {name}");
-        assert!(!app.ui.stack.iter().any(|s| s.is_overlay()), "a sheet survived the escape from {name}");
+        assert!(!app.debug_stack_has_overlay(), "a sheet survived the escape from {name}");
     }
 }
 
@@ -1308,10 +1278,6 @@ fn laps_of_the_drawer_settings_row_stay_on_the_root() {
         app.apply_gesture(Gesture::Press);
     }
 
-    fn shape(app: &App) -> Vec<&'static str> {
-        app.ui.stack.iter().map(Screen::name).collect()
-    }
-
     let mut app = App::new(AppState::new(0, 0, 1.0)); // [Home, Map], riding
     app.set_backlight_available(true);
     let mut ms = 1_000;
@@ -1360,10 +1326,6 @@ fn laps_of_the_drawer_settings_row_stay_on_the_root() {
 #[test]
 fn the_assistant_chord_lands_on_the_root_pair_from_a_deep_page() {
     use crate::screen::MAX_DEPTH;
-
-    fn shape(app: &App) -> Vec<&'static str> {
-        app.ui.stack.iter().map(Screen::name).collect()
-    }
 
     let mut app = App::new(AppState::new(0, 0, 1.0)); // [Home, Map], riding
     while app.ui.stack.len() < MAX_DEPTH {
@@ -1454,7 +1416,7 @@ fn the_deepest_descent_stops_short_of_max_depth() {
         let mut app = App::new(AppState::new(0, 0, 1.0)); // [Home, Map], riding
         app.test_mount_store();
         app.set_backlight_available(true);
-        app.set_routes_with_ids(&test_routes(), &IDS3);
+        app.set_routes_with_ids(&routes(), &IDS3);
         app.set_rides(
             &[
                 crate::RideEntry { id: 7, summary: ride_summary("Ride A") },
@@ -1492,10 +1454,6 @@ fn the_deepest_descent_stops_short_of_max_depth() {
             app.advance_animations(InputClock(ms));
         }
         app
-    }
-
-    fn shape(app: &App) -> Vec<&'static str> {
-        app.ui.stack.iter().map(Screen::name).collect()
     }
 
     /// The slots a host card would find: the stack under any open sheet.
@@ -1625,11 +1583,11 @@ fn a_card_landing_over_a_sheet_takes_the_sheet_with_it() {
     for chord in [crate::input::Chord::Quick, crate::input::Chord::Context] {
         let mut app = App::new(AppState::new(0, 0, 1.0)); // [Home, Map]
         assert!(app.apply_chord(chord));
-        assert!(app.ui.stack.iter().any(|s| s.is_overlay()), "{chord:?} opened a sheet");
+        assert!(app.debug_stack_has_overlay(), "{chord:?} opened a sheet");
 
         app.on_alerts(Alert::RecordingFailed);
         assert!(matches!(app.top_screen(), Screen::Warning(_)), "the card landed");
-        assert!(!app.ui.stack.iter().any(|s| s.is_overlay()), "{chord:?}: the sheet went with it");
+        assert!(!app.debug_stack_has_overlay(), "{chord:?}: the sheet went with it");
 
         app.apply_gesture(Gesture::Press); // dismiss the card
         assert!(matches!(app.top_screen(), Screen::Map(_)), "{chord:?}: dismissing lands on the base");

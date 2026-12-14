@@ -213,7 +213,7 @@ fn ride(app: &mut App, route: usize, ride_on: bool, save: bool) -> Vec<TripProgr
             3 if save => app.recorder.request(RecorderIntent::Save),
             _ => {}
         }
-        let mut plan = crate::common::pass(app, pass * 1_000, &mut outcomes, &mut facts, None);
+        let mut plan = crate::common::pass(app, pass * 1_000, &mut outcomes, &mut facts);
         if let Some(CatalogEffect::ReadCatalog { token }) = plan.effects.catalog.take() {
             outcomes.catalog.try_put(CatalogOutcome::CatalogRead { token, scope: Some(scope) }).unwrap();
         }

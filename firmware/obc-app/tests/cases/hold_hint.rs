@@ -3,40 +3,20 @@
 //! quick tap neither. Each held frame is compared to the idle frame so any standing chrome cancels
 //! out and only the bulge's extra near-black pixels are measured.
 
-use embedded_graphics::pixelcolor::Rgb888;
 use obc_app::screen::palette;
 use obc_app::{App, AppState, Chord, InputPlane};
 use obc_ports::{Button, InputClock};
-use obc_reader::{rgb565_to_rgb888, MapCache, MapTables, Reader, SliceSource};
 
-use crate::common::{build_min_obcm, down, keys, up, Buf};
+use crate::common::{build_min_obcm, down, keys, render, rgb, up, Buf};
 
-/// True-color palette color the host `color_fn` resolves a hint hue to.
-fn rgb(c: u16) -> Rgb888 {
-    let (r, g, b) = rgb565_to_rgb888(c);
-    Rgb888::new(r, g, b)
-}
-
-/// Render one frame of `app` over `bytes` into a fresh 240×320 buffer (true-color) —
-/// the real device size, so each control's bulge lands in its own screen half (its
-/// fixed base width can span more than half of a smaller buffer).
-fn render(app: &mut App, bytes: &[u8]) -> Buf {
-    let cache = MapCache::new();
-    let src = SliceSource(bytes);
-    let tables = MapTables::parse(&src).expect("valid v7 file");
-    let reader = Reader::new(&src, &tables, &cache);
-    let mut buf = Buf::new(240, 320);
-    let mut scratch = Box::new(obc_render::RenderScratch::new());
-    app.render_frame(Some(&mut scratch), &mut buf, &reader, None, 240.0, 320.0, rgb);
-    buf
-}
-
-/// Hold `button` from 0 ms, then render the frame sampled at `at_ms`.
+/// Hold `button` from 0 ms, then render the frame sampled at `at_ms`. The frame is the real device
+/// size, so each control's bulge lands in its own screen half (its fixed base width can span more
+/// than half of a smaller buffer).
 fn render_hold(bytes: &[u8], button: Button, at_ms: u32) -> Buf {
     let mut app = App::new(AppState::new(0, 0, 0.05));
     app.handle_input(InputClock(0), &mut keys(&[down(button)]));
     app.handle_input(InputClock(at_ms), &mut keys(&[]));
-    render(&mut app, bytes)
+    render(&mut app, bytes, 240, 320)
 }
 
 #[test]
@@ -49,7 +29,7 @@ fn holding_a_button_bulges_its_edge_a_tap_does_nothing() {
     // already draws there).
     let mut app = App::new(AppState::new(0, 0, 0.05));
     app.handle_input(InputClock(0), &mut keys(&[]));
-    let (i_top, i_bot) = render(&mut app, &bytes).edge_halves(hud);
+    let (i_top, i_bot) = render(&mut app, &bytes, 240, 320).edge_halves(hud);
 
     // Select and Back occupy opposite screen halves.
     let (e_top, e_bot) = render_hold(&bytes, Button::Select, 300).edge_halves(hud);

@@ -6,6 +6,4 @@
 #[path = "../../src/harness/support.rs"]
 mod support;
 
-// Not every test binary uses every helper (`ble.rs` pulls in none of them).
-#[allow(unused_imports)]
 pub use support::*;
