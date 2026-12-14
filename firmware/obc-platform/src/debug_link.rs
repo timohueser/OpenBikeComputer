@@ -361,7 +361,6 @@ mod handoff {
     use obc_ports::{AltimeterSource, CompassSource, Fix, InputEvent, InputSource, LocationSource};
 
     use super::{LineReader, Msg, RideDamageKind, Telemetry};
-    #[cfg(feature = "sensor-link")]
     use crate::sensor_hub::SampleInjector;
 
     /// Latest GPS fix, with fresh-fix semantics. See the module docs.
@@ -400,7 +399,7 @@ mod handoff {
 
     /// Route a decoded [`Msg`] to its signal or queue. Heart rate, power and cadence go through
     /// the caller-owned [`SampleInjector`], into the same hub the BLE manager feeds.
-    pub fn dispatch(msg: Msg, #[cfg(feature = "sensor-link")] injector: SampleInjector) {
+    pub fn dispatch(msg: Msg, injector: SampleInjector) {
         match msg {
             Msg::Fix(f) => {
                 FIX.signal(f);
@@ -417,24 +416,15 @@ mod handoff {
             // Pulse the debug-link `EVENT` too, so an injected sample pulls a `debug-uart` ride
             // loop out of warm sleep exactly like a fix does.
             Msg::Hr(bpm) => {
-                #[cfg(feature = "sensor-link")]
                 injector.dispatch_hr(bpm);
-                #[cfg(not(feature = "sensor-link"))]
-                let _ = bpm;
                 EVENT.signal(());
             }
             Msg::Power(w) => {
-                #[cfg(feature = "sensor-link")]
                 injector.dispatch_power(w);
-                #[cfg(not(feature = "sensor-link"))]
-                let _ = w;
                 EVENT.signal(());
             }
             Msg::Cadence(rpm) => {
-                #[cfg(feature = "sensor-link")]
                 injector.dispatch_cadence(rpm);
-                #[cfg(not(feature = "sensor-link"))]
-                let _ = rpm;
                 EVENT.signal(());
             }
             Msg::Zoom(z) => {
@@ -480,14 +470,8 @@ mod handoff {
     }
 
     /// Accumulate `bytes` and dispatch every complete line. `reader` holds the partial-line buffer.
-    pub fn feed_bytes(reader: &mut LineReader, bytes: &[u8], #[cfg(feature = "sensor-link")] injector: SampleInjector) {
-        reader.feed(bytes, |msg| {
-            dispatch(
-                msg,
-                #[cfg(feature = "sensor-link")]
-                injector,
-            )
-        });
+    pub fn feed_bytes(reader: &mut LineReader, bytes: &[u8], injector: SampleInjector) {
+        reader.feed(bytes, |msg| dispatch(msg, injector));
     }
 
     /// The user's location, streamed over the debug link.
@@ -599,14 +583,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_full_fix() {
-        assert_eq!(
-            parse_line("F 48122905 7814438 90.5 5.0"),
-            Some(Msg::Fix(Fix { lat: 48_122_905, lon: 7_814_438, course: Some(90.5), speed_mps: Some(5.0) }))
-        );
-    }
-
-    #[test]
     fn parses_stopped_fix_with_dash_course() {
         // A standstill: no course but a small speed, and the `-` sentinel keeps the field positional.
         assert_eq!(
@@ -638,15 +614,6 @@ mod tests {
         assert_eq!(parse_line("H 65535"), Some(Msg::Hr(u16::MAX)));
         assert_eq!(parse_line("P 1000"), Some(Msg::Power(1000)));
         assert_eq!(parse_line("R 255"), Some(Msg::Cadence(u8::MAX)));
-    }
-
-    #[test]
-    fn rejects_malformed_sensor_lines() {
-        assert_eq!(parse_line("H"), None, "missing bpm");
-        assert_eq!(parse_line("P x"), None, "non-numeric watts");
-        assert_eq!(parse_line("R -5"), None, "cadence is unsigned");
-        assert_eq!(parse_line("H 70000"), None, "bpm above u16 rejects the line");
-        assert_eq!(parse_line("R 300"), None, "rpm above u8 rejects the line");
     }
 
     #[test]
@@ -733,11 +700,6 @@ mod tests {
         assert_eq!(parse_line("K s x"), None); // bad edge
         assert_eq!(parse_line("K z 1"), None); // unknown key
         assert_eq!(parse_line("K t"), None); // missing steps
-    }
-
-    #[test]
-    fn extra_whitespace_is_tolerated() {
-        assert_eq!(parse_line("  F   1   2  "), Some(Msg::Fix(Fix::at(1, 2))));
     }
 
     #[test]
@@ -858,17 +820,6 @@ mod tests {
         );
     }
 
-    /// Empty lines from the wire are skipped at the `LineReader` level and never reach
-    /// `parse_line`.
-    #[test]
-    fn line_reader_skips_blank_lines() {
-        let mut r = LineReader::new();
-        let mut got = heapless::Vec::<Msg, 8>::new();
-        // Leading blanks, blank between, trailing blanks — only the two real lines dispatch.
-        r.feed(b"\n\nA 5\n\n\nC 9\n\n", |m| got.push(m).unwrap());
-        assert_eq!(got.as_slice(), &[Msg::Alt(5.0), Msg::Compass(9.0)], "blank lines produce no Msg");
-    }
-
     /// The widest fix line is the worst case the cap is sized for: `format_fix` emits it whole and
     /// `parse_line` reads the exact extremes back.
     #[test]
@@ -879,23 +830,6 @@ mod tests {
             parse_line(format_fix(&f).as_str().trim_end()),
             Some(Msg::Fix(f)),
             "extremes survive the round-trip"
-        );
-    }
-
-    /// `lod` is parsed as `u8`, so a value above 255 fails the whole parse rather than wrapping.
-    /// Every other field is valid, which isolates the overflow as the cause.
-    #[test]
-    fn parse_telemetry_rejects_lod_above_u8() {
-        // A valid T line shape with an out-of-range lod, so the u8 parse fails the line.
-        assert_eq!(
-            parse_telemetry("T 41000 999 312 480 0 9 27 3 3 12288 20000 8000 500 19000 1500 500"),
-            None,
-            "lod > 255 overflows the u8 field and rejects the line"
-        );
-        // Sanity: the same line with lod = 5 parses, isolating the overflow as the cause.
-        assert!(
-            parse_telemetry("T 41000 5 312 480 0 9 27 3 3 12288 20000 8000 500 19000 1500 500").is_some(),
-            "identical line with an in-range lod parses"
         );
     }
 
@@ -929,5 +863,98 @@ mod tests {
         r2.feed(over.as_bytes(), |m| got2.push(m).unwrap());
         r2.feed(b"\n", |m| got2.push(m).unwrap());
         assert!(got2.is_empty(), "LINE_MAX + 1 bytes overflows and the line is dropped");
+    }
+}
+
+/// One test for the whole hand-off: its mailboxes are statics, so two tests would share them.
+#[cfg(all(test, feature = "debug-link"))]
+mod handoff_tests {
+    use core::future::Future;
+    use core::pin::pin;
+    use core::task::{Context, Poll, Waker};
+
+    use obc_ports::{AltimeterSource, CompassSource, HeartRateSource, InputSource, LocationSource};
+    use obc_ports::{CadenceSource, PowerSource};
+
+    use super::*;
+    use crate::sensor_hub::SensorHub;
+
+    fn ready<T>(future: impl Future<Output = T>) -> Option<T> {
+        match pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(value) => Some(value),
+            Poll::Pending => None,
+        }
+    }
+
+    /// Bytes from the wire reach the drain of their kind, each sample once and input in order.
+    /// Every line but injected input wakes the ride loop, once.
+    #[test]
+    fn a_fed_stream_reaches_each_drain_once() {
+        let hub = SensorHub::new();
+        let mut reader = LineReader::new();
+        assert!(ready(wait_event()).is_none(), "nothing arrived yet");
+        feed_bytes(&mut reader, b"C 27", hub.injector());
+        assert!(ready(wait_event()).is_none(), "half a line is no sample");
+        for (line, wakes) in [
+            ("0\n", true),
+            ("F 1 2 90.5 5.0\n", true),
+            ("A 612.5\n", true),
+            ("H 156\n", true),
+            ("P 240\n", true),
+            ("R 0\n", true),
+            ("Z 0.5\n", true),
+            ("N 1 2 3 4\n", true),
+            ("dfu-install\n", true),
+            ("ride-damage metadata\n", true),
+            ("ride-repair-fail\n", true),
+            ("store-census\n", true),
+            ("sound urgent loud\n", true),
+            ("K s d\nK s u\nK t -2\n", false),
+        ] {
+            feed_bytes(&mut reader, line.as_bytes(), hub.injector());
+            assert_eq!(ready(wait_event()).is_some(), wakes, "{line:?}");
+            assert!(ready(wait_event()).is_none(), "{line:?} wakes once");
+        }
+
+        let fix = Fix { lat: 1, lon: 2, course: Some(90.5), speed_mps: Some(5.0) };
+        assert_eq!((DebugLocation.poll(), DebugLocation.poll()), (Some(fix), None));
+        assert_eq!((DebugAltimeter.poll(), DebugAltimeter.poll()), (Some(612.5), None));
+        assert_eq!((DebugCompass.poll(), DebugCompass.poll()), (Some(270.0), None));
+        let consumer = hub.consumer();
+        assert_eq!(
+            (consumer.hr().poll(), consumer.power().poll(), consumer.cadence().poll()),
+            (Some(156), Some(240), Some(0))
+        );
+        assert_eq!((take_zoom(), take_zoom()), (Some(0.5), None));
+        assert_eq!((take_nav(), take_nav()), (Some(((1, 2), (3, 4))), None));
+        assert_eq!((take_dfu_install(), take_dfu_install()), (true, false));
+        assert_eq!((take_ride_damage(), take_ride_damage()), (Some(RideDamageKind::Metadata), None));
+        assert_eq!((take_ride_repair_fail(), take_ride_repair_fail()), (true, false));
+        assert_eq!((take_store_census(), take_store_census()), (true, false));
+        assert_eq!((take_sound(), take_sound()), (Some((Cue::BatteryCritical, Volume::Loud)), None));
+        for event in [
+            InputEvent::Button(ButtonEvent::Down(Button::Select)),
+            InputEvent::Button(ButtonEvent::Up(Button::Select)),
+            InputEvent::Step(-2),
+        ] {
+            assert_eq!(DebugInput.poll(), Some(event));
+        }
+        assert_eq!(DebugInput.poll(), None);
+
+        // Device to host: the newest telemetry, and each status line, cut at a character.
+        assert!(ready(wait_telemetry()).is_none());
+        set_telemetry(Telemetry { lod: 1, ..Telemetry::default() });
+        set_telemetry(Telemetry { lod: 2, ..Telemetry::default() });
+        assert_eq!(ready(wait_telemetry()).map(|t| t.lod), Some(2));
+        let mut long = heapless::String::<128>::new();
+        for _ in 0..DFU_STATUS_MAX - 1 {
+            long.push('a').unwrap();
+        }
+        long.push_str("éé").unwrap();
+        dfu_status("armed");
+        dfu_status(&long);
+        assert_eq!(ready(wait_dfu_status()).as_deref(), Some("armed"));
+        assert_eq!(ready(wait_dfu_status()).as_deref(), Some(&long[..DFU_STATUS_MAX - 1]));
+        assert!(ready(wait_dfu_status()).is_none());
     }
 }

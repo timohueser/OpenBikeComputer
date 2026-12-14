@@ -153,9 +153,7 @@ impl LiftMap {
         native: impl FnMut(i32, i32) -> i16,
         archive: &ReferenceArchive,
     ) -> Result<CellLift, String> {
-        let samples_log2 = cell_samples_log2(posting_log2, cell_log2).ok_or_else(|| {
-            format!("posting 2^{posting_log2} µdeg with cell 2^{cell_log2} µdeg is not a pairing OBCT permits")
-        })?;
+        let side = crate::published::side(posting_log2, cell_log2)? as i64;
         // A node has to own at least one archive pixel, or the rule has nothing to measure: the
         // reference maximum inside its half-posting cell, and the roof of a pixel's footprint, are
         // both areas of the archive lattice. Below that step the two lattices invert — a pixel would
@@ -167,11 +165,10 @@ impl LiftMap {
             ));
         }
         let window = cell_window(ci, cj, posting_log2, cell_log2).expect("the pairing is checked above");
-        let side = 1i64 << samples_log2;
         let step = 1i64 << posting_log2;
         let origin_y = i64::from(GRID_ORIGIN) + (i64::from(ci) << cell_log2);
         let origin_x = i64::from(GRID_ORIGIN) + (i64::from(cj) << cell_log2);
-        let scan = Scan::new(side, HALO);
+        let scan = Scan { low: -HALO, high: side + HALO };
 
         // The native heights the rule reads: every node the scan holds, plus the one further ring
         // its 3×3 hole test and its bilinear intervals reach into.
@@ -317,10 +314,6 @@ struct Scan {
 }
 
 impl Scan {
-    fn new(side: i64, halo: i64) -> Self {
-        Self { low: -halo, high: side + halo }
-    }
-
     fn axis(&self) -> core::ops::RangeInclusive<i64> {
         self.low..=self.high
     }

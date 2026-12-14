@@ -6,6 +6,8 @@
 use obc_fit::{Course, File, Point, Ride, Sample, Sport, Waypoint};
 use wasm_bindgen::prelude::*;
 
+use crate::browser::{coded_error, error};
+
 /// A sample crosses as 10 values: Unix time, latitude, longitude, segment start (1 or 0),
 /// elevation, speed, heart rate, cadence, power and temperature.
 const SAMPLE_VALUES: usize = 10;
@@ -19,15 +21,6 @@ const SPORTS: [(Sport, &str); 7] = [
     (Sport::Other, "other"),
     (Sport::Unknown, "unknown"),
 ];
-
-fn error(name: &str, message: &str, code: Option<&str>) -> JsValue {
-    let error = js_sys::Error::new(message);
-    error.set_name(name);
-    if let Some(code) = code {
-        let _ = js_sys::Reflect::set(&error, &"code".into(), &code.into());
-    }
-    error.into()
-}
 
 fn present(value: f64) -> Option<f64> {
     (!value.is_nan()).then_some(value)
@@ -46,7 +39,7 @@ fn nan(value: Option<impl Into<f64>>) -> f64 {
 /// the waypoint names (`undefined` for none). Throws a `FitError` with a `code`.
 #[wasm_bindgen]
 pub fn obc_fit_read(bytes: &[u8], fallback: &str) -> Result<js_sys::Object, JsValue> {
-    let file = obc_fit::read(bytes).map_err(|e| error("FitError", e.message(), Some(e.code())))?;
+    let file = obc_fit::read(bytes).map_err(|e| coded_error("FitError", e.message(), e.code()))?;
     let out = js_sys::Object::new();
     let set = |key: &str, value: &JsValue| js_sys::Reflect::set(&out, &key.into(), value);
     let array = |values: Vec<f64>| JsValue::from(js_sys::Float64Array::from(&values[..]));
@@ -88,10 +81,10 @@ pub fn obc_fit_read(bytes: &[u8], fallback: &str) -> Result<js_sys::Object, JsVa
 
 #[wasm_bindgen]
 pub fn obc_fit_write_ride(sport: &str, samples: &[f64]) -> Result<Vec<u8>, JsValue> {
-    let sport = SPORTS.iter().find(|(_, code)| *code == sport).ok_or_else(|| error("Error", "unknown sport", None))?.0;
+    let sport = SPORTS.iter().find(|(_, code)| *code == sport).ok_or_else(|| error("Error", "unknown sport"))?.0;
     let (samples, rest) = samples.as_chunks::<SAMPLE_VALUES>();
     if !rest.is_empty() {
-        return Err(error("Error", "a sample has 10 values", None));
+        return Err(error("Error", "a sample has 10 values"));
     }
     let samples = samples
         .iter()
@@ -123,7 +116,7 @@ pub fn obc_fit_write_course(
     let (points, rest) = points.as_chunks::<3>();
     let (waypoints, odd) = waypoints.as_chunks::<2>();
     if !rest.is_empty() || !odd.is_empty() || waypoints.len() != names.len() {
-        return Err(error("Error", "a point has 3 values, and a waypoint has 2 values and a name", None));
+        return Err(error("Error", "a point has 3 values, and a waypoint has 2 values and a name"));
     }
     Ok(obc_fit::write_course(&Course {
         name,

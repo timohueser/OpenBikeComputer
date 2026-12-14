@@ -1,5 +1,5 @@
 //! Place, graph and snap section encoding.
-use crate::nav::{polyline_len_m, NavGraph};
+use crate::nav::{polyline_len_m, NavGraph, MAX_ENDPOINT_DELTA_UDEG};
 use obc_elevation::ElevationSource;
 use obc_formats::geo::ground_dist_m;
 use obc_formats::obcm::{
@@ -20,18 +20,12 @@ use std::io;
 // A cap-degree record must fit one chunk, or `pack_nav_chunk` would drop real junctions.
 const _: () = assert!(NAV_NODE_FIXED_LEN + NAV_MAX_DEGREE * NAV_NEIGHBOR_LEN <= NAV_CHUNK_SIZE);
 
-/// Max endpoint-to-endpoint µdeg delta (lat or lon) a serialized adjacency piece may span, so every
-/// neighbor entry's `dlat`/`dlon` fits `i16`. The serializer's long-edge split re-checks it, because
-/// splitting a densified polyline into pieces can otherwise land a synthetic junction farther than
-/// `i16` from its neighbor.
-const NAV_MAX_NEIGHBOR_DELTA: i64 = 32_000;
-
 // The reader treats `profile_count == 0` as malformed, so the packer must never write zero.
 const _: () = assert!(NAV_MAX_PROFILES <= u8::MAX as usize);
 
 /// Max polyline points of one serialized edge record: a record must never straddle a chunk
 /// boundary, so it is bounded by the chunk itself. An edge whose densified polyline is longer, or
-/// whose pieces would span more than [`NAV_MAX_NEIGHBOR_DELTA`], is split at a vertex into pieces
+/// whose pieces would span more than [`MAX_ENDPOINT_DELTA_UDEG`], is split at a vertex into pieces
 /// joined by synthetic degree-2 nodes — routing-neutral, and one chunk-sized read per edge.
 pub const NAV_MAX_EDGE_PTS: usize = (NAV_CHUNK_SIZE - NAV_EDGE_FIXED_LEN) / 4 + 1;
 
@@ -47,26 +41,65 @@ struct PoiPoint {
     payload: u16,
 }
 
-/// One node of a category's POI quadtree, mirroring the geometry [`Node`] shape so the shared
-/// [`flatten_tree`] serializes it to the identical index layout.
-enum PoiNode {
-    Leaf(Vec<PoiPoint>),
-    Branch(Box<[PoiNode; 4]>),
+/// One node of a point quadtree. POIs, graph nodes and snap anchors share the split and the walk,
+/// so the reader's `walk_leaves` resolves all three; their leaf framing stays separate.
+enum Quad<T> {
+    Leaf(Vec<T>),
+    Branch(Box<[Quad<T>; 4]>),
 }
 
-impl TreeWalk for PoiNode {
-    fn children(&self) -> Option<&[PoiNode; 4]> {
+impl<T> TreeWalk for Quad<T> {
+    fn children(&self) -> Option<&[Quad<T>; 4]> {
         match self {
-            PoiNode::Leaf(_) => None,
-            PoiNode::Branch(children) => Some(children),
+            Quad::Leaf(_) => None,
+            Quad::Branch(children) => Some(children),
         }
     }
 }
 
-impl FlattenTree for PoiNode {
+/// Build a quadtree over the global bbox, splitting a leaf until `fits` says its points fit one
+/// chunk. Split geometry matches the reader's `walk_leaves` exactly: floor-division midpoints,
+/// NW/NE/SW/SE order, and a 10-µdeg recursion guard (the geometry quadtree's floor) so a dense
+/// cluster cannot recurse forever.
+fn build_quad<T>(
+    points: Vec<T>,
+    bbox: (i64, i64, i64, i64),
+    fits: &impl Fn(&[T]) -> bool,
+    lon_lat: &impl Fn(&T) -> (i32, i32),
+) -> Quad<T> {
+    let (min_lon, min_lat, max_lon, max_lat) = bbox;
+    if fits(&points) || max_lon - min_lon < 10 || max_lat - min_lat < 10 {
+        return Quad::Leaf(points);
+    }
+    let mid_lon = (min_lon + max_lon).div_euclid(2);
+    let mid_lat = (min_lat + max_lat).div_euclid(2);
+    // West is `lon < mid` and South is `lat < mid`, so a point exactly on a midline lands in the
+    // East or North child — inside that child's bbox either way.
+    let mut nw = Vec::new();
+    let mut ne = Vec::new();
+    let mut sw = Vec::new();
+    let mut se = Vec::new();
+    for p in points {
+        let (lon, lat) = lon_lat(&p);
+        match ((lon as i64) < mid_lon, (lat as i64) < mid_lat) {
+            (true, false) => nw.push(p),
+            (false, false) => ne.push(p),
+            (true, true) => sw.push(p),
+            (false, true) => se.push(p),
+        }
+    }
+    Quad::Branch(Box::new([
+        build_quad(nw, (min_lon, mid_lat, mid_lon, max_lat), fits, lon_lat), // NW
+        build_quad(ne, (mid_lon, mid_lat, max_lon, max_lat), fits, lon_lat), // NE
+        build_quad(sw, (min_lon, min_lat, mid_lon, mid_lat), fits, lon_lat), // SW
+        build_quad(se, (mid_lon, min_lat, max_lon, mid_lat), fits, lon_lat), // SE
+    ]))
+}
+
+impl FlattenTree for Quad<PoiPoint> {
     fn pack_leaf(&self, chunk_size: usize) -> Option<(Vec<u8>, usize)> {
         match self {
-            PoiNode::Leaf(points) if !points.is_empty() => Some(pack_poi_chunk(points, chunk_size)),
+            Quad::Leaf(points) if !points.is_empty() => Some(pack_poi_chunk(points, chunk_size)),
             _ => None,
         }
     }
@@ -93,7 +126,7 @@ fn pack_poi_record(p: &PoiPoint) -> [u8; POI_RECORD_LEN] {
 }
 
 /// Pack a leaf's POI records into one `chunk_size`-byte chunk: as many fixed records as fit, back to
-/// back, then a `0xFF` subtype sentinel and `0xFF` padding. `build_poi_tree` splits a leaf before it
+/// back, then a `0xFF` subtype sentinel and `0xFF` padding. The tree splits a leaf before it
 /// exceeds the capacity, so `dropped` is the safety net for the one case the tree cannot split away:
 /// more POIs than a chunk holds inside the ~1 m recursion floor. Truncating loudly beats corrupting
 /// the chunk.
@@ -108,43 +141,6 @@ fn pack_poi_chunk(points: &[PoiPoint], chunk_size: usize) -> (Vec<u8>, usize) {
     // `resize` writes it and the rest of the padding in one go.
     data.resize(chunk_size, CHUNK_END);
     (data, points.len() - kept)
-}
-
-/// Build one category's POI quadtree over the global bbox, splitting a leaf once it holds more
-/// points than one chunk can carry. Split geometry matches the reader's `walk_leaves` exactly:
-/// floor-division midpoints, NW/NE/SW/SE order, and a 10-µdeg recursion guard so a dense cluster
-/// cannot recurse forever.
-fn build_poi_tree(points: Vec<PoiPoint>, bbox: (i64, i64, i64, i64), capacity: usize) -> PoiNode {
-    let (min_lon, min_lat, max_lon, max_lat) = bbox;
-    // Fits a chunk, or the box is too small to subdivide. The guard matches the geometry
-    // quadtree's 10-µdeg floor so both agree on when to stop.
-    if points.len() <= capacity || max_lon - min_lon < 10 || max_lat - min_lat < 10 {
-        return PoiNode::Leaf(points);
-    }
-    let mid_lon = (min_lon + max_lon).div_euclid(2);
-    let mid_lat = (min_lat + max_lat).div_euclid(2);
-    // West is `lon < mid` and South is `lat < mid`, so a point exactly on a midline lands in the
-    // East or North child — inside that child's bbox either way.
-    let mut nw = Vec::new();
-    let mut ne = Vec::new();
-    let mut sw = Vec::new();
-    let mut se = Vec::new();
-    for p in points {
-        let west = (p.lon_udeg as i64) < mid_lon;
-        let south = (p.lat_udeg as i64) < mid_lat;
-        match (west, south) {
-            (true, false) => nw.push(p),
-            (false, false) => ne.push(p),
-            (true, true) => sw.push(p),
-            (false, true) => se.push(p),
-        }
-    }
-    PoiNode::Branch(Box::new([
-        build_poi_tree(nw, (min_lon, mid_lat, mid_lon, max_lat), capacity), // NW
-        build_poi_tree(ne, (mid_lon, mid_lat, max_lon, max_lat), capacity), // NE
-        build_poi_tree(sw, (min_lon, min_lat, mid_lon, mid_lat), capacity), // SW
-        build_poi_tree(se, (mid_lon, min_lat, max_lon, mid_lat), capacity), // SE
-    ]))
 }
 
 /// Serialize the full POI section: the directory, then each category's quadtree index and data
@@ -222,7 +218,7 @@ pub fn serialize_poi_pool(
             blocks.push(PoiBytes { cat_id, index: Vec::new(), node_count: 0, chunks: Vec::new(), chunk_count: 0 });
             continue;
         }
-        let root = build_poi_tree(pts, global_bbox, capacity);
+        let root = build_quad(pts, global_bbox, &|pts| pts.len() <= capacity, &|p| (p.lon_udeg, p.lat_udeg));
         let (index, node_count, chunks, dropped) = flatten_tree(&root, POI_CHUNK_SIZE);
         if dropped != 0 {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "POI density exceeds the chunk capacity"));
@@ -266,13 +262,6 @@ impl NavPoint {
     }
 }
 
-/// One node of the nav quadtree, mirroring [`PoiNode`] so the shared [`flatten_tree`] gives the
-/// identical index layout. Leaves split on packed bytes, not record count.
-enum NavTreeNode {
-    Leaf(Vec<NavPoint>),
-    Branch(Box<[NavTreeNode; 4]>),
-}
-
 /// Pack one junction record. Coordinates are absolute µdeg in the head, lat first; each neighbor's
 /// coord is an `i16` delta from this record's own lat/lon (the edge splits guarantee the delta
 /// fits), so relaxation reconstructs `neighbor = node + delta` exactly.
@@ -286,8 +275,8 @@ fn pack_nav_record(p: &NavPoint, out: &mut Vec<u8>) {
         let dlat = n.lat as i64 - p.lat as i64;
         let dlon = n.lon as i64 - p.lon as i64;
         debug_assert!(
-            (-NAV_MAX_NEIGHBOR_DELTA..=NAV_MAX_NEIGHBOR_DELTA).contains(&dlat)
-                && (-NAV_MAX_NEIGHBOR_DELTA..=NAV_MAX_NEIGHBOR_DELTA).contains(&dlon),
+            (-MAX_ENDPOINT_DELTA_UDEG..=MAX_ENDPOINT_DELTA_UDEG).contains(&dlat)
+                && (-MAX_ENDPOINT_DELTA_UDEG..=MAX_ENDPOINT_DELTA_UDEG).contains(&dlon),
             "N1 + the serializer's split guarantee neighbor deltas fit i16 ({dlat},{dlon})"
         );
         debug_assert!(n.cost_m <= u16::MAX as u32, "N1 guarantees cost_m ≤ 60 000, fits u16 ({})", n.cost_m);
@@ -301,20 +290,6 @@ fn pack_nav_record(p: &NavPoint, out: &mut Vec<u8>) {
     }
 }
 
-/// Bin-pack the tree's leaves into 512-byte node chunks. A leaf's record block goes into the first
-/// already-open chunk with room, so a small leaf back-fills the slack a larger one left.
-///
-/// Distinct leaves may therefore share a chunk id, and because first-fit reaches back they can be
-/// spatially distant: a walk that visits several leaves of one chunk decodes that chunk once per
-/// leaf and hands a consumer the same junction more than once. The reference consumers are
-/// idempotent, so this is the section's contract, not a bug. A single leaf's records never straddle
-/// chunks; a leaf larger than one chunk keeps what fits and counts the rest in `dropped`.
-///
-/// Returns the same shape as [`flatten_tree`], so the directory-writing code is shared.
-fn flatten_nav_tree(root: &NavTreeNode) -> (Vec<u8>, u32, Vec<u8>, u32, usize) {
-    flatten_binned_tree(root, NAV_CHUNK_SIZE)
-}
-
 /// A resident tree whose leaf records are first-fit packed without splitting a leaf across chunks.
 /// Graph nodes and snap anchors share the traversal and binning, and keep their own record sizing
 /// and wire encoding.
@@ -326,6 +301,14 @@ trait FlattenBinnedTree: TreeWalk {
     fn pack_record(record: &Self::Record, out: &mut Vec<u8>);
 }
 
+/// Bin-pack the tree's leaves into 512-byte node chunks. A leaf's record block goes into the first
+/// already-open chunk with room, so a small leaf back-fills the slack a larger one left.
+///
+/// Distinct leaves may therefore share a chunk id, and because first-fit reaches back they can be
+/// spatially distant: a walk that visits several leaves of one chunk decodes that chunk once per
+/// leaf and hands a consumer the same junction more than once. The reference consumers are
+/// idempotent, so this is the section's contract, not a bug. A single leaf's records never straddle
+/// chunks; a leaf larger than one chunk keeps what fits and counts the rest in `dropped`.
 fn flatten_binned_tree<N: FlattenBinnedTree>(root: &N, chunk_size: usize) -> (Vec<u8>, u32, Vec<u8>, u32, usize) {
     let (nodes, first_child) = obc_tree_walk::breadth_first(root, TreeWalk::children);
     let mut index: Vec<u32> = Vec::with_capacity(nodes.len());
@@ -379,22 +362,13 @@ fn flatten_binned_tree<N: FlattenBinnedTree>(root: &N, chunk_size: usize) -> (Ve
     (index_bytes, index.len() as u32, chunks, chunk_count, dropped)
 }
 
-impl TreeWalk for NavTreeNode {
-    fn children(&self) -> Option<&[NavTreeNode; 4]> {
-        match self {
-            NavTreeNode::Leaf(_) => None,
-            NavTreeNode::Branch(children) => Some(children),
-        }
-    }
-}
-
-impl FlattenBinnedTree for NavTreeNode {
+impl FlattenBinnedTree for Quad<NavPoint> {
     type Record = NavPoint;
 
     fn records(&self) -> Option<&[NavPoint]> {
         match self {
-            NavTreeNode::Leaf(points) => Some(points),
-            NavTreeNode::Branch(_) => None,
+            Quad::Leaf(points) => Some(points),
+            Quad::Branch(_) => None,
         }
     }
 
@@ -405,40 +379,6 @@ impl FlattenBinnedTree for NavTreeNode {
     fn pack_record(record: &NavPoint, out: &mut Vec<u8>) {
         pack_nav_record(record, out);
     }
-}
-
-/// Build the node quadtree over the global bbox, splitting a leaf once its packed records exceed one
-/// chunk. Split geometry is identical to [`build_poi_tree`], so the reader's `walk_leaves` resolves
-/// it verbatim.
-fn build_nav_tree(points: Vec<NavPoint>, bbox: (i64, i64, i64, i64), chunk_size: usize) -> NavTreeNode {
-    let (min_lon, min_lat, max_lon, max_lat) = bbox;
-    let packed: usize = points.iter().map(NavPoint::record_len).sum();
-    if packed <= chunk_size || max_lon - min_lon < 10 || max_lat - min_lat < 10 {
-        return NavTreeNode::Leaf(points);
-    }
-    let mid_lon = (min_lon + max_lon).div_euclid(2);
-    let mid_lat = (min_lat + max_lat).div_euclid(2);
-    // Same midline rule as POIs: a point exactly on a midline lands East / North.
-    let mut nw = Vec::new();
-    let mut ne = Vec::new();
-    let mut sw = Vec::new();
-    let mut se = Vec::new();
-    for p in points {
-        let west = (p.lon as i64) < mid_lon;
-        let south = (p.lat as i64) < mid_lat;
-        match (west, south) {
-            (true, false) => nw.push(p),
-            (false, false) => ne.push(p),
-            (true, true) => sw.push(p),
-            (false, true) => se.push(p),
-        }
-    }
-    NavTreeNode::Branch(Box::new([
-        build_nav_tree(nw, (min_lon, mid_lat, mid_lon, max_lat), chunk_size), // NW
-        build_nav_tree(ne, (mid_lon, mid_lat, max_lon, max_lat), chunk_size), // NE
-        build_nav_tree(sw, (min_lon, min_lat, mid_lon, mid_lat), chunk_size), // SW
-        build_nav_tree(se, (mid_lon, min_lat, max_lon, mid_lat), chunk_size), // SE
-    ]))
 }
 
 /// A working edge on its way into the pool: endpoints (dense node ids), the densified polyline, the
@@ -460,11 +400,6 @@ struct SnapPoint {
     lat: i32,
     lon: i32,
     edge_id: u32,
-}
-
-enum SnapTreeNode {
-    Leaf(Vec<SnapPoint>),
-    Branch(Box<[SnapTreeNode; 4]>),
 }
 
 /// Place evenly-spaced interior anchors on one final serialized edge piece. Endpoints need no
@@ -497,52 +432,13 @@ fn append_snap_points(edge: &WorkEdge, edge_id: u32, out: &mut Vec<SnapPoint>) {
     }
 }
 
-fn build_snap_tree(points: Vec<SnapPoint>, bbox: (i64, i64, i64, i64)) -> SnapTreeNode {
-    let (min_lon, min_lat, max_lon, max_lat) = bbox;
-    if points.len() * NAV_SNAP_RECORD_LEN <= NAV_CHUNK_SIZE || max_lon - min_lon < 10 || max_lat - min_lat < 10 {
-        return SnapTreeNode::Leaf(points);
-    }
-    let mid_lon = (min_lon + max_lon).div_euclid(2);
-    let mid_lat = (min_lat + max_lat).div_euclid(2);
-    let (mut nw, mut ne, mut sw, mut se) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    for p in points {
-        match ((p.lon as i64) < mid_lon, (p.lat as i64) < mid_lat) {
-            (true, false) => nw.push(p),
-            (false, false) => ne.push(p),
-            (true, true) => sw.push(p),
-            (false, true) => se.push(p),
-        }
-    }
-    SnapTreeNode::Branch(Box::new([
-        build_snap_tree(nw, (min_lon, mid_lat, mid_lon, max_lat)),
-        build_snap_tree(ne, (mid_lon, mid_lat, max_lon, max_lat)),
-        build_snap_tree(sw, (min_lon, min_lat, mid_lon, mid_lat)),
-        build_snap_tree(se, (mid_lon, min_lat, max_lon, mid_lat)),
-    ]))
-}
-
-/// Flatten the anchor quadtree with the node tree's first-fit leaf binning. Records keep absolute
-/// coordinates, because distinct spatial leaves may share one chunk.
-fn flatten_snap_tree(root: &SnapTreeNode) -> (Vec<u8>, u32, Vec<u8>, u32, usize) {
-    flatten_binned_tree(root, NAV_CHUNK_SIZE)
-}
-
-impl TreeWalk for SnapTreeNode {
-    fn children(&self) -> Option<&[SnapTreeNode; 4]> {
-        match self {
-            SnapTreeNode::Leaf(_) => None,
-            SnapTreeNode::Branch(children) => Some(children),
-        }
-    }
-}
-
-impl FlattenBinnedTree for SnapTreeNode {
+impl FlattenBinnedTree for Quad<SnapPoint> {
     type Record = SnapPoint;
 
     fn records(&self) -> Option<&[SnapPoint]> {
         match self {
-            SnapTreeNode::Leaf(points) => Some(points),
-            SnapTreeNode::Branch(_) => None,
+            Quad::Leaf(points) => Some(points),
+            Quad::Branch(_) => None,
         }
     }
 
@@ -627,7 +523,7 @@ impl EdgeIds {
 ///
 /// Graph normalizations happen here, on working copies, so the caller's [`NavGraph`] is untouched.
 /// Polylines are densified, and an edge whose record would overflow one chunk, or whose piece would
-/// span more than [`NAV_MAX_NEIGHBOR_DELTA`], is split at a vertex into pieces joined by synthetic
+/// span more than [`MAX_ENDPOINT_DELTA_UDEG`], is split at a vertex into pieces joined by synthetic
 /// degree-2 nodes, so no record straddles a chunk and every neighbor delta fits `i16`. A node keeps
 /// its first [`NAV_MAX_DEGREE`] adjacency entries in edge-pool order and the packer warns about the
 /// rest. A self-loop edge contributes one adjacency entry, not two.
@@ -660,8 +556,8 @@ pub fn serialize_nav_section(
         // Fast path: a short polyline whose endpoints already fit the i16 neighbor delta. A
         // hand-built graph may not, so the span is re-checked rather than trusted.
         let (a, z) = (poly[0], *poly.last().unwrap());
-        let span_ok = (a.0 as i64 - z.0 as i64).abs() <= NAV_MAX_NEIGHBOR_DELTA
-            && (a.1 as i64 - z.1 as i64).abs() <= NAV_MAX_NEIGHBOR_DELTA;
+        let span_ok = (a.0 as i64 - z.0 as i64).abs() <= MAX_ENDPOINT_DELTA_UDEG
+            && (a.1 as i64 - z.1 as i64).abs() <= MAX_ENDPOINT_DELTA_UDEG;
         if poly.len() <= NAV_MAX_EDGE_PTS && span_ok {
             edges.push(WorkEdge {
                 a: e.a,
@@ -685,7 +581,7 @@ pub fn serialize_nav_section(
             while end < max_end {
                 let dlon = (poly[end + 1].0 as i64 - poly[start].0 as i64).abs();
                 let dlat = (poly[end + 1].1 as i64 - poly[start].1 as i64).abs();
-                if dlon > NAV_MAX_NEIGHBOR_DELTA || dlat > NAV_MAX_NEIGHBOR_DELTA {
+                if dlon > MAX_ENDPOINT_DELTA_UDEG || dlat > MAX_ENDPOINT_DELTA_UDEG {
                     break;
                 }
                 end += 1;
@@ -773,8 +669,10 @@ pub fn serialize_nav_section(
         .enumerate()
         .map(|(id, (&(lon, lat), neighbors))| NavPoint { lat, lon, id: id as u32, neighbors })
         .collect();
-    let root = build_nav_tree(points, global_bbox, NAV_CHUNK_SIZE);
-    let (index, node_count, chunks, chunk_count, dropped) = flatten_nav_tree(&root);
+    // Leaves split on packed bytes, not on record count.
+    let fits = |pts: &[NavPoint]| pts.iter().map(NavPoint::record_len).sum::<usize>() <= NAV_CHUNK_SIZE;
+    let root = build_quad(points, global_bbox, &fits, &|p| (p.lon, p.lat));
+    let (index, node_count, chunks, chunk_count, dropped) = flatten_binned_tree(&root, NAV_CHUNK_SIZE);
     if dropped > 0 {
         // Co-located junctions inside the 10-µdeg split floor: effectively impossible in real
         // OSM, but never silent.
@@ -791,7 +689,8 @@ pub fn serialize_nav_section(
     let (snap_index, snap_node_count, snap_chunks, snap_chunk_count, snap_dropped) = if snap_points.is_empty() {
         (Vec::new(), 0, Vec::new(), 0, 0)
     } else {
-        flatten_snap_tree(&build_snap_tree(snap_points, global_bbox))
+        let fits = |pts: &[SnapPoint]| pts.len() * NAV_SNAP_RECORD_LEN <= NAV_CHUNK_SIZE;
+        flatten_binned_tree(&build_quad(snap_points, global_bbox, &fits, &|p| (p.lon, p.lat)), NAV_CHUNK_SIZE)
     };
     if snap_dropped > 0 {
         eprintln!("warning: {snap_dropped} nav snap anchor(s) dropped (leaf overflow at the split floor)");

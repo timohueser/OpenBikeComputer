@@ -7,7 +7,7 @@ pub mod descriptor;
 pub mod sensors;
 
 pub use descriptor::{
-    CommandResult, CommandStatus, Config, DescriptorError, SetClock, StatusMessage, CMD_FORGET_BOND, CMD_SET_CLOCK,
+    CommandResult, CommandStatus, Config, SetClock, StatusMessage, CMD_FORGET_BOND, CMD_SET_CLOCK,
     SET_CLOCK_MAX_OFFSET_MIN, SET_CLOCK_MIN_UTC,
 };
 pub use sensors::{

@@ -104,12 +104,8 @@ pub fn parse(raw: &str) -> Option<Schedule> {
         }
     }
 
-    if any_recognized {
-        Some(sched)
-    } else {
-        // Nothing at all parsed (e.g. `"garbage;;"`) ⇒ no schedule.
-        None
-    }
+    // Nothing at all parsed (e.g. `"garbage;;"`) ⇒ no schedule.
+    any_recognized.then_some(sched)
 }
 
 enum RuleOutcome {
@@ -124,8 +120,8 @@ fn apply_rule(rule: &str, sched: &mut Schedule) -> RuleOutcome {
     // A month, date or season selector prefixes the rule or stands as a bare token. Bake a
     // representative in-season week: strip the selector, evaluate the rest, and flag seasonal.
     let rule = match strip_season_selector(rule) {
-        SeasonStrip::None => rule,
-        SeasonStrip::Stripped(rest) => {
+        None => rule,
+        Some(rest) => {
             sched.flags |= FLAG_SEASONAL;
             let rest = rest.trim();
             if rest.is_empty() {
@@ -229,11 +225,6 @@ fn set_day_intervals(sched: &mut Schedule, day: usize, intervals: &[Interval]) -
     overflow
 }
 
-enum SeasonStrip<'a> {
-    None,
-    Stripped(&'a str),
-}
-
 /// Month/date/season names that mark a rule as seasonal. A rule containing any of
 /// these carries a date selector we don't model per-week; we bake a representative
 /// (in-season) week and flag seasonal.
@@ -242,22 +233,20 @@ const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Au
 /// If a rule carries a month, date or season selector, strip it and return the in-season body to
 /// bake. The common form is `<selector>: <body>`; a bare month token with no colon is treated as
 /// seasonal with nothing stripped.
-fn strip_season_selector(rule: &str) -> SeasonStrip<'_> {
+fn strip_season_selector(rule: &str) -> Option<&str> {
     // `<selector>: <body>` form. Only treat the prefix as a season selector when it mentions a
     // month, so a `HH:MM` time is never mis-split.
     if let Some((prefix, rest)) = rule.split_once(':') {
-        // Guard against `HH:MM` false positives: a time has digits either side of
-        // the colon. A season prefix contains a month word.
         if MONTHS.iter().any(|m| prefix.contains(m)) {
-            return SeasonStrip::Stripped(rest);
+            return Some(rest);
         }
     }
     // A bare month token with no colon selector is rare: flag seasonal, but there is no clean
     // in-season body to extract, so keep the rule unchanged and let `apply_rule` handle it.
     if MONTHS.iter().any(|m| rule.split(|c: char| !c.is_ascii_alphanumeric()).any(|tok| tok == *m)) {
-        return SeasonStrip::Stripped(rule);
+        return Some(rule);
     }
-    SeasonStrip::None
+    None
 }
 
 /// Split a rule into its leading weekday/named selector and the body (intervals or
@@ -368,29 +357,9 @@ fn parse_time_q(s: &str) -> Option<u8> {
     // Minutes from midnight to quarter-hours, round-half-to-even: 15 minutes per quarter, and a
     // boundary exactly on 7.5 minutes rounds to the even quarter.
     let minutes = h * 60 + m;
-    let q = round_half_even(minutes as f64 / 15.0);
+    let q = (minutes as f64 / 15.0).round_ties_even() as u32;
     // 00:00..23:59 rounds into 0..=96 (23:52+ rounds up to 96 = 24:00).
     Some(q.min(96) as u8)
-}
-
-/// Round-half-to-even, matching the packer's coordinate rounding convention.
-fn round_half_even(x: f64) -> u32 {
-    let floor = x.floor();
-    let diff = x - floor;
-    let rounded = if diff < 0.5 {
-        floor
-    } else if diff > 0.5 {
-        floor + 1.0
-    } else {
-        // Exactly halfway → round to even.
-        let f = floor as i64;
-        if f % 2 == 0 {
-            floor
-        } else {
-            floor + 1.0
-        }
-    };
-    rounded as u32
 }
 
 /// Build the dedup pool: collapse identical 29-byte blobs to one unique entry and return a per-POI
@@ -597,14 +566,6 @@ mod tests {
         assert_eq!(parse_time_q("08:07"), Some(32));
         // 08:08 = 488 min = 32.533.. → rounds up to 33 (08:15).
         assert_eq!(parse_time_q("08:08"), Some(33));
-        // Exactly halfway: 7.5 min = 0.5 quarters ties to even (0), 22.5 min = 1.5 ties to even (2).
-        assert_eq!(round_half_even(0.5), 0, "0.5 ties to even 0");
-        assert_eq!(round_half_even(1.5), 2, "1.5 ties to even 2");
-        assert_eq!(round_half_even(2.5), 2, "2.5 ties to even 2");
-        assert_eq!(round_half_even(3.5), 4, "3.5 ties to even 4");
-        // Non-tie fractions round normally.
-        assert_eq!(round_half_even(2.4), 2);
-        assert_eq!(round_half_even(2.6), 3);
     }
 
     #[test]

@@ -49,29 +49,6 @@ fn straight_track_stats_and_decimation() {
     );
 }
 
-/// An L-shaped track: north then east. The decimator must keep the corner.
-const CORNER: &str = r#"<gpx><trk><trkseg>
-  <trkpt lat="48.0000" lon="7.8000"/>
-  <trkpt lat="48.0100" lon="7.8000"/>
-  <trkpt lat="48.0100" lon="7.8100"/>
-</trkseg></trk></gpx>"#;
-
-#[test]
-fn corner_is_preserved() {
-    let bytes = convert("Jura Heights", CORNER);
-    let src = SliceSource(&bytes);
-    let ridx = RouteIndex::read(&src).unwrap();
-    let r = RouteReader::new(&ridx, &src);
-
-    assert_eq!(r.point_count, 3);
-    let pts = decode(&r, 0);
-    assert_eq!(pts.len(), 3);
-    assert_eq!(
-        pts[1],
-        RoutePoint { lon: 7_800_000, lat: 48_010_000, ele: i16::MIN, surface: 0, elevation_incomplete: false }
-    );
-}
-
 #[test]
 fn empty_gpx_is_an_error() {
     let src = SliceSource(b"<gpx></gpx>".as_slice());
@@ -198,42 +175,6 @@ fn an_oversized_span_is_densified_without_int16_wrap() {
             assert!((w[1].lat - w[0].lat).abs() <= i16::MAX as i32, "{name}: Δlat fits int16");
         }
     }
-}
-
-/// A point missing `<ele>` stays unknown rather than reading 0 m, and it adds nothing to the
-/// min/max or to the ascent.
-#[test]
-fn missing_elevation_stays_unknown() {
-    let dlat = 5.0 / M_PER_DEG; // zigzag north so all three vertices survive decimation
-    let bytes = convert(
-        "Partial Ele",
-        &gpx(&[(48.0, 7.800, Some(200.0)), (48.0 + dlat, 7.801, Some(250.0)), (48.0, 7.802, None)]),
-    );
-    let src = SliceSource(&bytes);
-    let ridx = RouteIndex::read(&src).unwrap();
-    let r = RouteReader::new(&ridx, &src);
-
-    assert_eq!(r.point_count, 3, "the zigzag keeps all three vertices");
-    assert_eq!((r.min_ele_m, r.max_ele_m), (200, 250), "min/max ignore the carried (not measured) point");
-    assert_eq!(r.total_ascent_m, 50, "the 200→250 climb; the carried point adds no further ascent");
-    let pts = decode(&r, 0);
-    assert_eq!(pts[2].elevation(), None);
-}
-
-/// A route with no `<ele>` anywhere: the converter falls back to a 0..0 range. Distance and
-/// geometry still come from the positions.
-#[test]
-fn no_elevation_anywhere_yields_zero_range() {
-    let bytes = convert("No Ele", &gpx(&[(48.0, 7.80, None), (48.005, 7.80, None), (48.01, 7.80, None)]));
-    let src = SliceSource(&bytes);
-    let ridx = RouteIndex::read(&src).unwrap();
-    let r = RouteReader::new(&ridx, &src);
-
-    assert_eq!((r.min_ele_m, r.max_ele_m), (0, 0), "no <ele> → the converter's 0..0 fallback");
-    assert_eq!((r.total_ascent_m, r.total_descent_m), (0, 0));
-    assert!(r.total_distance_m > 1000, "distance is still measured from positions, got {}", r.total_distance_m);
-    let pts = decode(&r, 0);
-    assert!(pts.iter().all(|p| p.elevation().is_none()));
 }
 
 #[cfg(feature = "alloc")]

@@ -26,20 +26,12 @@ pub fn bucket_pois(pois: &[Poi], cell_log2: u32) -> HashMap<(i64, i64), Vec<u32>
     out
 }
 
-/// One source way with a boundary vertex inserted at every crossing of the nav band's grid.
-struct PreparedWay {
-    keys: Vec<JunctionKey>,
-    /// µdeg `(lon, lat)`, parallel to `keys`.
-    coords: Vec<(i32, i32)>,
-    kind: u8,
-    no_ride: u8,
-}
-
 /// The whole extract's routable ways, cut-ready: boundary vertices inserted, junction touch counts
 /// taken over the **source snapshot**, and an index from cell to the ways that reach it.
 pub struct NavCut {
     log2: u32,
-    ways: Vec<PreparedWay>,
+    /// Each source way, with a boundary vertex inserted at every crossing of the nav band's grid.
+    ways: Vec<CutRun>,
     /// OSM node id to how many routable ways of the source touch it. Junction-ness is classified
     /// from this, never from the ways that survive inside a cell.
     touch: HashMap<i64, u32>,
@@ -105,7 +97,7 @@ pub fn prepare_nav(ways: &[RoutableWay], log2: u32, progress: &Progress) -> Resu
         for o in owners {
             cells.entry(o).or_default().push(idx);
         }
-        prepared.push(PreparedWay { keys, coords, kind: w.kind, no_ride: w.no_ride });
+        prepared.push(CutRun { keys, coords, kind: w.kind, no_ride: w.no_ride });
     }
     progress.log(format!("nav cut: {inserted} boundary junction(s) inserted across {} routable way(s)", ways.len()));
     if unconverged > 0 {
@@ -261,8 +253,7 @@ impl NavCut {
             }
         };
         let on_boundary = |coord: (i32, i32)| on_grid_boundary(coord.1 as i64, coord.0 as i64, log2);
-        let (graph, _stats) = nav::build_graph_cut(&runs, min_component_edges, &is_junction, &on_boundary);
-        graph
+        nav::build_graph_cut(&runs, min_component_edges, &is_junction, &on_boundary)
     }
 }
 

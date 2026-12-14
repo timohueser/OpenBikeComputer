@@ -80,16 +80,9 @@ where
         return None;
     }
 
-    let highway = highway?;
-    let hclass = match highway {
+    let hclass = match highway? {
         // `trunk` is legal for bikes only when explicitly allowed, and is then its own class.
-        "trunk" | "trunk_link" => {
-            if bicycle == Some("yes") {
-                13
-            } else {
-                return None;
-            }
-        }
+        "trunk" | "trunk_link" if bicycle == Some("yes") => 13,
         other => highway_class(other)?,
     };
     Some((surface_class(surface) << 5) | hclass)

@@ -19,9 +19,6 @@
 
 use crate::image::{ImageHeader, FW_VERSION_LEN};
 
-/// Re-exported so the host tools sign with the exact crate version the device verifies with.
-pub use ed25519_compact;
-
 use ed25519_compact::{KeyPair, Noise, PublicKey as EdPublicKey, Seed, Signature as EdSignature, VerifyingState};
 
 /// `sig_scheme` value for an unsigned container.

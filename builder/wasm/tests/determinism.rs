@@ -9,9 +9,8 @@
 use std::path::{Path, PathBuf};
 
 use obc_builder_bridge::{
-    assemble, assemble_cells, assemble_cells_with_known_empty, assemble_everything, BridgeOptions, CellBytes,
-    CellReads, ErrorCode, Hooks, KnownEmptyCell, MapWrites, NoHooks, Phase, SealedMap, SourceCell, TerrainCellBytes,
-    TerrainLattice, Wiring,
+    assemble, assemble_cells, BridgeOptions, CellBytes, CellReads, ErrorCode, Hooks, KnownEmptyCell, MapWrites,
+    NoHooks, Phase, SealedMap, SourceCell, TerrainCellBytes, TerrainLattice, Wiring,
 };
 
 fn fixture_dir() -> PathBuf {
@@ -88,11 +87,13 @@ fn terrain_cells() -> Vec<TerrainCellBytes> {
 /// The whole fixture assembly, cells and raster, which is what the CLI wrote `expected/map.obcm`
 /// from.
 fn assemble_fixture(opts: &BridgeOptions, hooks: &mut dyn Hooks) -> obc_builder_bridge::Outcome {
-    assemble_everything(
-        cells(),
-        Vec::new(),
-        Some(terrain_lattice()),
-        terrain_cells(),
+    assemble(
+        Wiring {
+            cells: cells(),
+            terrain: Some(terrain_lattice()),
+            terrain_cells: terrain_cells(),
+            ..Wiring::default()
+        },
         &sidecar(),
         &skin(),
         &dark_skin(),
@@ -232,11 +233,8 @@ fn a_selection_with_no_terrain_is_the_map_it_always_was() {
 fn a_terrain_cell_that_fails_its_catalog_digest_aborts_the_assembly() {
     let mut cells = terrain_cells();
     cells[0].bytes[64] ^= 0xFF; // one height of the published cell
-    let e = assemble_everything(
-        self::cells(),
-        Vec::new(),
-        Some(terrain_lattice()),
-        cells,
+    let e = assemble(
+        Wiring { cells: self::cells(), terrain: Some(terrain_lattice()), terrain_cells: cells, ..Wiring::default() },
         &sidecar(),
         &skin(),
         &dark_skin(),
@@ -258,9 +256,8 @@ fn known_empty_cells_expand_coverage_without_payloads() {
         KnownEmptyCell { id: "18/1204/1056".into(), band: "fine".into() },
         KnownEmptyCell { id: "18/1204/1056".into(), band: "network".into() },
     ];
-    let out = assemble_cells_with_known_empty(
-        cells(),
-        known_empty,
+    let out = assemble(
+        Wiring { cells: cells(), known_empty, ..Wiring::default() },
         &sidecar(),
         &skin(),
         &dark_skin(),
@@ -1073,11 +1070,13 @@ fn landmarks_survive_the_normal_bridge_with_and_without_terrain() {
         if reverse {
             cells.reverse();
         }
-        assemble_everything(
-            cells,
-            Vec::new(),
-            with_terrain.then(terrain_lattice),
-            if with_terrain { terrain_cells() } else { Vec::new() },
+        assemble(
+            Wiring {
+                cells,
+                terrain: with_terrain.then(terrain_lattice),
+                terrain_cells: if with_terrain { terrain_cells() } else { Vec::new() },
+                ..Wiring::default()
+            },
             &sidecar(),
             &skin(),
             &skin(),

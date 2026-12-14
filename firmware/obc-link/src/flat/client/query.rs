@@ -73,7 +73,7 @@ impl Client {
         self.finish_query(index, Err(Error::Cancelled));
         if primary_cancel {
             if let Some(token) = token {
-                self.write = Some((token, Write::Control));
+                self.write = Some(token);
             }
             if let Some((at, action)) = queued {
                 self.actions.insert(at, action);
@@ -130,9 +130,6 @@ impl Client {
     fn send_query(&mut self, request: Request, id: RequestId) -> Result<u64, Error> {
         let mut record = vec![0; MAX_REQUEST_LEN];
         let len = encode_request(&mut record, id, request).ok_or(Error::InvalidInput)?;
-        if len > self.ceilings.control() {
-            return Err(Error::InvalidInput);
-        }
         record.truncate(len);
         let token = self.token()?;
         self.actions.push_back(Action::Send { token, channel: Channel::Control, record });
@@ -143,7 +140,7 @@ impl Client {
         if record.len() < HEADER_LEN {
             return false;
         }
-        let id = RequestId(record_id(record, 12));
+        let id = RequestId(u32_at(record, 12));
         let Some(index) = self.queries.iter().position(|query| query.id == id) else {
             return false;
         };
@@ -152,7 +149,7 @@ impl Client {
         } else {
             decode_response(record).map_err(|_| Error::Protocol).and_then(|(header, response)| {
                 let query = &self.queries[index];
-                let expected = if query.introducing { Opcode::List } else { control::opcode(query.request) };
+                let expected = if query.introducing { Opcode::List } else { query.request.opcode() };
                 if header.opcode != expected {
                     Err(Error::Protocol)
                 } else {

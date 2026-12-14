@@ -17,7 +17,6 @@ use std::time::Duration;
 use obc_data::prepared::{Job, Manifest, Plan, Prepared, Scope};
 use obc_data::product::Wanted;
 use obc_data::regions::Area;
-use obc_data::settings::Settings;
 use obc_data::sources::Source;
 use obc_data::store::{hash_file, write_atomic};
 use obc_pack::landmarks::peaks::Summit;
@@ -369,9 +368,7 @@ fn select(candidates: &Path, summits: &[Summit]) -> Result<commons::Selection, S
 
 /// The box of the region of `scope`: a version of a region keeps the subjects in its box.
 fn bounds(scope: &Scope) -> Result<[f64; 4], String> {
-    let settings =
-        Settings { region: scope.region.clone(), definitions: scope.definitions.clone(), ..Settings::default() };
-    let bbox = settings.regions()?.bounds(&scope.region).ok_or_else(|| {
+    let bbox = prepared_tiles::regions(scope)?.0.bounds(&scope.region).ok_or_else(|| {
         format!("the region `{}` has no box: prepare a version of a region with `--box`", scope.region)
     })?;
     Ok([bbox.west, bbox.south, bbox.east, bbox.north])

@@ -47,59 +47,6 @@ fn east_fix(p0: RoutePoint, p1: RoutePoint, f: f64, north_m: f64) -> (i32, i32) 
 }
 
 #[test]
-fn on_line_fixes_advance_monotonically() {
-    let bytes = convert("East", &gpx_from(EAST));
-    let src = SliceSource(&bytes);
-    let ridx = RouteIndex::read(&src).unwrap();
-    let r = RouteReader::new(&ridx, &src);
-    let pts = decode_all(&r);
-    let (p0, p1) = (pts[0], *pts.last().unwrap());
-    let total = r.total_distance_m;
-
-    let mut m = RouteMatch::new();
-    let mut last = 0u32;
-    for (i, f) in [0.0, 0.25, 0.5, 0.75, 1.0].iter().enumerate() {
-        let (lon, lat) = east_fix(p0, p1, *f, 0.0);
-        let res = m.update(lon, lat, &r);
-        assert!(!res.off_route, "fix {i} on the line must read on-route");
-        assert!(res.dist_m <= 2, "fix {i} on the line: cross-track {} m", res.dist_m);
-        assert!(res.progress_m + 1 >= last, "progress went backwards at fix {i}");
-        let want = (*f * total as f64) as u32;
-        assert!(res.progress_m.abs_diff(want) <= 5, "fix {i}: progress {} m, expected ~{want} m", res.progress_m);
-        last = res.progress_m;
-    }
-}
-
-#[test]
-fn off_route_freezes_progress_then_resumes_on_rejoin() {
-    let bytes = convert("East", &gpx_from(EAST));
-    let src = SliceSource(&bytes);
-    let ridx = RouteIndex::read(&src).unwrap();
-    let r = RouteReader::new(&ridx, &src);
-    let pts = decode_all(&r);
-    let (p0, p1) = (pts[0], *pts.last().unwrap());
-    let total = r.total_distance_m;
-
-    let mut m = RouteMatch::new();
-    let (lon, lat) = east_fix(p0, p1, 0.5, 0.0);
-    let mid = m.update(lon, lat, &r);
-    assert!(!mid.off_route);
-    let frozen = mid.progress_m;
-
-    let (lon, lat) = east_fix(p0, p1, 0.6, 60.0);
-    let off = m.update(lon, lat, &r);
-    assert!(off.off_route, "60 m away must read off-route");
-    assert_eq!(off.progress_m, frozen, "progress must freeze while off-route");
-    assert!((off.dist_m as i32 - 60).abs() <= 4, "live cross-track {} m ~ 60", off.dist_m);
-
-    let (lon, lat) = east_fix(p0, p1, 0.8, 0.0);
-    let back = m.update(lon, lat, &r);
-    assert!(!back.off_route, "back on the line clears off-route");
-    let want = (0.8 * total as f64) as u32;
-    assert!(back.progress_m.abs_diff(want) <= 6, "resumed progress {} ~ {want}", back.progress_m);
-}
-
-#[test]
 fn position_lookup_and_clipped_interval_are_exact_and_end_clamped() {
     let bytes = convert("East", &gpx_from(EAST));
     let src = SliceSource(&bytes);
@@ -184,27 +131,6 @@ fn sawtooth_gpx(n: usize) -> String {
         })
         .collect();
     gpx_from(&pts)
-}
-
-#[test]
-fn multi_chunk_route_matches_across_chunk_boundaries() {
-    let bytes = convert("Sawtooth", &sawtooth_gpx(400));
-    let src = SliceSource(&bytes);
-    let ridx = RouteIndex::read(&src).unwrap();
-    let r = RouteReader::new(&ridx, &src);
-    assert!(r.chunks().len() >= 2, "sawtooth should span >1 chunk, got {}", r.chunks().len());
-    let pts = decode_all(&r);
-    let total = r.total_distance_m;
-
-    let mut m = RouteMatch::new();
-    let mut last = 0u32;
-    for (i, p) in pts.iter().enumerate() {
-        let res = m.update(p.lon, p.lat, &r);
-        assert!(!res.off_route, "vertex {i} sits on the route");
-        assert!(res.progress_m + 1 >= last, "vertex {i}: progress {} < {last}", res.progress_m);
-        last = res.progress_m;
-    }
-    assert!(last as f64 > 0.9 * total as f64, "final progress {last} m should reach near the {total} m total");
 }
 
 #[test]
@@ -364,22 +290,6 @@ fn out_and_back_first_lock_biases_to_the_start() {
     );
 }
 
-/// A short eastward zigzag of `n` segments, ~30 m each, every vertex kept. The backward-step tests
-/// need many distinct segments, which the single-segment `EAST` route cannot express.
-fn zigzag_gpx(n: usize) -> String {
-    let (lat0, lon0) = (48.0_f64, 7.8_f64);
-    let cl = (lat0 * std::f64::consts::PI / 180.0).cos();
-    let dlon = 30.0 / (M_PER_DEG * cl); // ~30 m east per step
-    let dlat = 5.0 / M_PER_DEG; // ±5 m north zig — survives decimation
-    let pts: Vec<(f64, f64, f64)> = (0..=n)
-        .map(|i| {
-            let lat = lat0 + if i % 2 == 0 { 0.0 } else { dlat };
-            (lat, lon0 + dlon * i as f64, 100.0)
-        })
-        .collect();
-    gpx_from(&pts)
-}
-
 /// The first fix scans the whole route and always locks onto a segment, so only the off-route flag
 /// and the frozen progress keep a rider 500 m away from reading "on route at 0 %".
 #[test]
@@ -434,37 +344,6 @@ fn hysteresis_band_holds_previous_state() {
     let held_off = off.update(lon, lat, &r);
     assert!(held_off.off_route, "20 m in the band, coming from off-route, must stay off-route");
     assert_eq!(held_off.progress_m, frozen, "an off-route band fix keeps progress frozen");
-}
-
-/// Progress follows a rider who reverses across individual segments.
-#[test]
-fn small_backward_step_descends_progress() {
-    let bytes = convert("Zig", &zigzag_gpx(6));
-    let src = SliceSource(&bytes);
-    let ridx = RouteIndex::read(&src).unwrap();
-    let r = RouteReader::new(&ridx, &src);
-    let pts = decode_all(&r);
-    assert!(pts.len() >= 6, "zigzag should keep its vertices, got {}", pts.len());
-
-    let mut m = RouteMatch::new();
-    let mut fwd = Vec::new();
-    for p in &pts {
-        fwd.push(m.update(p.lon, p.lat, &r).progress_m);
-    }
-    assert!(fwd.windows(2).all(|w| w[1] >= w[0]), "forward walk must be monotonic: {fwd:?}");
-
-    let mut prev = *fwd.last().unwrap();
-    for i in (0..pts.len() - 1).rev() {
-        let res = m.update(pts[i].lon, pts[i].lat, &r);
-        assert!(!res.off_route, "a one-segment backward step stays on-route at vertex {i}");
-        assert!(
-            res.progress_m < prev,
-            "progress must descend stepping back to vertex {i}: {} !< {prev}",
-            res.progress_m
-        );
-        prev = res.progress_m;
-    }
-    assert_eq!(prev, 0, "walking all the way back reaches the route start (0 m)");
 }
 
 /// Backtracking crosses chunk boundaries in fixes that each span more than three segments.

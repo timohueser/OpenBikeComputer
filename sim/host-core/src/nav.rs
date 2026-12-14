@@ -143,7 +143,7 @@ pub struct DetourReady {
 pub fn rest_ready(
     app: &obc_app::App,
     request: &obc_app::DetourRequest,
-    routes: &dyn crate::RouteRepository,
+    routes: &crate::FlatRouteStore,
 ) -> Option<DetourReady> {
     let obc_route::Leg::Rest { from_m, to_m } = request.leg else { return None };
     let route = request.route;
@@ -167,7 +167,7 @@ pub fn rest_ready(
 /// day before's end to the day's start; and the same facts one day on.
 pub fn day_join(
     app: &obc_app::App,
-    routes: &dyn crate::RouteRepository,
+    routes: &crate::FlatRouteStore,
     trips: &dyn crate::TripCatalog,
 ) -> Option<obc_app::trip::DayJoin> {
     use obc_formats::io::SliceSource;
@@ -287,7 +287,7 @@ pub fn plan_detour_preview(
 #[inline(never)]
 pub fn commit_detour(
     app: &mut obc_app::App,
-    store: &mut dyn crate::RouteRepository,
+    store: &mut crate::FlatRouteStore,
     orig: &obc_route::RouteReader,
     ready: &DetourReady,
     trace: &mut dyn TraceSink,
@@ -323,14 +323,14 @@ pub fn commit_detour(
 /// one-shot: on success write the reserved nav route, rescan, re-feed the id-carrying catalog, and
 /// report the committed identity, which the executor turns into
 /// [`NavigatorOutcome::PlanFinished`](obc_app::navigator::NavigatorOutcome). Drives the store
-/// through [`RouteRepository`](crate::RouteRepository), so the exact write, rescan and invalidate
+/// through [`FlatRouteStore`](crate::FlatRouteStore), so the exact write, rescan and invalidate
 /// order lives in one place for every host.
 ///
 /// The computed overview's shape preview is not decimated here: it is answered from the next plan's
 /// `derived_needs` key, against the identity this commit reports.
 pub fn commit_nav_plan(
     app: &mut obc_app::App,
-    store: &mut dyn crate::RouteRepository,
+    store: &mut crate::FlatRouteStore,
     stats: obc_route::RouteStats,
     sink_bytes: &[u8],
     tile_stats: obc_reader::NavCacheStats,
@@ -365,7 +365,7 @@ pub fn commit_nav_plan(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FlatRouteStore, RouteRepository};
+    use crate::FlatRouteStore;
 
     #[test]
     fn a_detour_can_splice_its_own_flat_route_into_a_fresh_object() {

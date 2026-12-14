@@ -7,6 +7,6 @@ Run these commands from the repository root:
 cargo clippy -p obc-osm --all-targets -- -D warnings
 ```
 
-Prepare Osmium on PATH, or set `OBC_OSMIUM` to its executable. The native fixture cases run
-when that tool is present. They use the checked-in tiny PBF and need no source download.
-The data step checks the executable checksum and version before and after extraction.
+Prepare Osmium on PATH, or set `OBC_OSMIUM` to its executable. The Osmium cases run when
+that tool is present; they write their own tiny input. Each step records the Osmium version in
+its metrics.

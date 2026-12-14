@@ -285,15 +285,6 @@ pub fn ingest_osm_ways(
     bbox: Option<Bbox>,
     progress: &Progress,
 ) -> Result<(Ingested, Vec<RoutableWay>), String> {
-    ingest_inner(paths, config, bbox, progress)
-}
-
-fn ingest_inner(
-    paths: &[String],
-    config: &Config,
-    bbox: Option<Bbox>,
-    progress: &Progress,
-) -> Result<(Ingested, Vec<RoutableWay>), String> {
     if paths.is_empty() {
         return Err("no .osm.pbf input given".into());
     }
@@ -424,7 +415,9 @@ fn read_nodes(
             }
             Element::Relation(r) => {
                 if keeps_relation(r.id()) {
-                    collect_relation(&r, config, &mut rels);
+                    if let Some(relation) = pending_relation(&r, config) {
+                        rels.push(r.id(), relation);
+                    }
                 }
                 let tags: HashMap<_, _> = r.tags().collect();
                 if tags.contains_key("wikidata") || tags.contains_key("wikipedia") {
@@ -574,14 +567,6 @@ fn pending_relation(r: &osmpbf::Relation, config: &Config) -> Option<PendingRela
         return None;
     }
     Some(PendingRelation { style, poi, member_ways })
-}
-
-/// Collect a renderable area relation for pass-2 assembly. Roles are ignored; non-way members are
-/// skipped.
-fn collect_relation(r: &osmpbf::Relation, config: &Config, pending: &mut Keyed<PendingRelation>) {
-    if let Some(relation) = pending_relation(r, config) {
-        pending.push(r.id(), relation);
-    }
 }
 
 /// One way: capture the coastline always, then style and classify into a single polygon-or-line

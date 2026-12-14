@@ -51,23 +51,29 @@ pub enum Response<'a> {
     Error(Refusal),
 }
 
+impl Request {
+    pub fn opcode(self) -> Opcode {
+        match self {
+            Request::List(_) => Opcode::List,
+            Request::Status(_) => Opcode::Status,
+            Request::Get(_) => Opcode::Get,
+            Request::Put(_) => Opcode::Put,
+            Request::Remove(_) => Opcode::Remove,
+            Request::Cancel(_) => Opcode::Cancel,
+            Request::Arm(_) => Opcode::Arm,
+            Request::Format(_) => Opcode::Format,
+            Request::ArchiveRide(_) => Opcode::ArchiveRide,
+            Request::StorageInfo => Opcode::StorageInfo,
+            Request::RequestInstall(_) => Opcode::RequestInstall,
+        }
+    }
+}
+
 pub fn encode_request(out: &mut [u8], id: RequestId, request: Request) -> Option<usize> {
     if id.0 == 0 {
         return None;
     }
-    let opcode = match request {
-        Request::List(_) => Opcode::List,
-        Request::Status(_) => Opcode::Status,
-        Request::Get(_) => Opcode::Get,
-        Request::Put(_) => Opcode::Put,
-        Request::Remove(_) => Opcode::Remove,
-        Request::Cancel(_) => Opcode::Cancel,
-        Request::Arm(_) => Opcode::Arm,
-        Request::Format(_) => Opcode::Format,
-        Request::ArchiveRide(_) => Opcode::ArchiveRide,
-        Request::StorageInfo => Opcode::StorageInfo,
-        Request::RequestInstall(_) => Opcode::RequestInstall,
-    };
+    let opcode = request.opcode();
     let total = write_header(out, opcode, 0, opcode.request_body_len(), id)?;
     let body = &mut out[HEADER_LEN..total];
     body.fill(0);

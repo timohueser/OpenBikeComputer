@@ -85,6 +85,8 @@ mod tests {
     #[test]
     fn assembles_24bit_samples() {
         assert_eq!(raw24_unsigned(0xA0, 0x4C, 0x06), 0x06_4C_A0);
+        assert_eq!(raw24_signed(0x56, 0x34, 0x12), 0x12_34_56);
+        assert_eq!(raw24_signed(0xFF, 0xFF, 0xFF), -1);
         // 0x190000 = 1_638_400 → /65536 = 25.0 °C.
         assert_eq!(raw24_signed(0x00, 0x00, 0x19), 0x19_0000);
         assert!((raw_to_c(raw24_signed(0x00, 0x00, 0x19)) - 25.0).abs() < 1e-3);

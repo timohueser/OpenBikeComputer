@@ -7,7 +7,7 @@ use tokio::{
 };
 
 use super::Transport;
-use crate::{Dir, OpenLink, PipeFault, Plane, PRODUCT_ID, VENDOR_ID};
+use crate::{Dir, OpenLink, Pipe, PipeFault, PRODUCT_ID, VENDOR_ID};
 
 pub(super) const MAX_RECORD: usize = 8_208;
 const MAX_CONTROL_OUT: usize = 256;
@@ -73,6 +73,13 @@ async fn read_or_stop<F: std::future::Future>(
     }
 }
 
+fn pipe(link: &OpenLink, channel: Channel) -> &Pipe {
+    match channel {
+        Channel::Control => &link.control,
+        Channel::Stream => &link.bulk,
+    }
+}
+
 struct Readers {
     stop: watch::Sender<bool>,
     tasks: Vec<JoinHandle<()>>,
@@ -83,14 +90,14 @@ impl Readers {
     fn start(link: &Arc<OpenLink>) -> Self {
         let (stop, _) = watch::channel(false);
         let (send, received) = mpsc::channel(4);
-        let tasks = [(Plane::Control, Channel::Control), (Plane::Bulk, Channel::Stream)]
+        let tasks = [Channel::Control, Channel::Stream]
             .into_iter()
-            .map(|(plane, channel)| {
+            .map(|channel| {
                 let link = Arc::clone(link);
                 let mut stop = stop.subscribe();
                 let send = send.clone();
                 tokio::spawn(async move {
-                    let pipe = link.plane(plane);
+                    let pipe = pipe(&link, channel);
                     let armed = pipe.read_len;
                     let mut records = Records::new(armed);
                     loop {
@@ -197,10 +204,7 @@ impl Transport for UsbTransport {
     async fn send(&mut self, channel: Channel, record: &[u8]) -> Result<(), PipeFault> {
         let bytes = frame(channel, record)?;
         let link = self.link.as_ref().ok_or_else(|| PipeFault::closed("The device is disconnected."))?;
-        let pipe = match channel {
-            Channel::Control => &link.control,
-            Channel::Stream => &link.bulk,
-        };
+        let pipe = pipe(link, channel);
         let write = pipe.write(&bytes);
         tokio::pin!(write);
         tokio::select! {
@@ -222,16 +226,15 @@ impl Transport for UsbTransport {
         }
     }
 
-    async fn reset(&mut self) -> Result<(), PipeFault> {
+    async fn reset(&mut self) {
         if let Some(readers) = self.readers.take() {
             readers.join().await;
         }
         if let Some(link) = &self.link {
-            link.control.reset().await?;
-            link.bulk.reset().await?;
+            link.control.reset().await;
+            link.bulk.reset().await;
             self.readers = Some(Readers::start(link));
         }
-        Ok(())
     }
 
     async fn restore(&mut self) -> Result<(), PipeFault> {
