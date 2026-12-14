@@ -213,15 +213,6 @@ fn install_failure(error: install::Error, stopped: bool) -> Failure {
     }
 }
 
-/// Writes `failure` into `error`.
-///
-/// # Safety
-/// `error` points to writable pointer storage.
-unsafe fn fail(error: *mut *mut c_char, (status, body): Failure) {
-    // SAFETY: The caller supplies writable error pointer storage.
-    unsafe { *error = reply(status, body) };
-}
-
 /// Plans the install of `areas` into `target`. Answers `{"objects": [{"sha256", "bytes",
 /// "part_bytes"}], "bytes"}`: each object that `target` lacks, and the installed bytes of the whole
 /// install. The request is the JSON object `{"package", "directory", "target", "areas"}`.
@@ -250,19 +241,14 @@ pub unsafe extern "C" fn planner_routing_plan(request: *const c_char, error: *mu
         let bytes = install::installed_bytes(&plan) + (routing.package.len() + routing.directory.len()) as u64;
         Ok(json!({ "objects": objects, "bytes": bytes }))
     };
-    match catch_unwind(AssertUnwindSafe(plan)) {
-        Ok(Ok(answer)) => body(serde_json::to_vec(&answer).expect("JSON value serializes")),
-        Ok(Err(failed)) => {
-            // SAFETY: The caller supplies writable error pointer storage.
-            unsafe { fail(error, failed) };
-            ptr::null_mut()
-        }
-        Err(_) => {
-            // SAFETY: The caller supplies writable error pointer storage.
-            unsafe { fail(error, failure(500, "internal", "Planning the routing install panicked")) };
-            ptr::null_mut()
-        }
-    }
+    let (status, failed) = match catch_unwind(AssertUnwindSafe(plan)) {
+        Ok(Ok(answer)) => return body(serde_json::to_vec(&answer).expect("JSON value serializes")),
+        Ok(Err(failed)) => failed,
+        Err(_) => failure(500, "internal", "Planning the routing install panicked"),
+    };
+    // SAFETY: The caller supplies writable error pointer storage.
+    unsafe { *error = reply(status, failed) };
+    ptr::null_mut()
 }
 
 /// The callback and its context, which the workers call one at a time.
@@ -348,13 +334,13 @@ pub unsafe extern "C" fn planner_routing_install(
             .map(drop)
             .map_err(|e| install_failure(e, stopped.load(Ordering::Relaxed)))
     };
-    let failed = match catch_unwind(AssertUnwindSafe(run)) {
+    let (status, failed) = match catch_unwind(AssertUnwindSafe(run)) {
         Ok(Ok(())) => return true,
         Ok(Err(failed)) => failed,
         Err(_) => failure(500, "internal", "The routing install panicked"),
     };
     // SAFETY: The caller supplies writable error pointer storage.
-    unsafe { fail(error, failed) };
+    unsafe { *error = reply(status, failed) };
     false
 }
 

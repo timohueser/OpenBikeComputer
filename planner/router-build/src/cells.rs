@@ -381,9 +381,8 @@ fn download(input: &Input, tree: &Tree, groups: &[Vec<usize>], d: usize) -> Resu
                 .collect();
             pad(&mut part, 4);
             let block = part.len();
-            let all_ones = |w| format::all_ones(w);
             for &arc in arcs {
-                put(&mut part, finite(turns[arc as usize]).unwrap_or(all_ones(turn_width)), turn_width);
+                put(&mut part, finite(turns[arc as usize]).unwrap_or(format::all_ones(turn_width)), turn_width);
             }
             stats.column("group", "turns", part.len() - block);
             pad(&mut part, class_width.into());
@@ -393,7 +392,9 @@ fn download(input: &Input, tree: &Tree, groups: &[Vec<usize>], d: usize) -> Resu
             for (&p, &w) in group.iter().zip(&cost_widths) {
                 pad(&mut part, w.into());
                 let at = part.len();
-                range.clone().for_each(|road| put(&mut part, finite(costs.total(p, road)).unwrap_or(all_ones(w)), w));
+                range
+                    .clone()
+                    .for_each(|road| put(&mut part, finite(costs.total(p, road)).unwrap_or(format::all_ones(w)), w));
                 stats.column("group", "costs", part.len() - at);
             }
             for &p in group {

@@ -8,6 +8,7 @@ pub mod sources;
 pub mod trails;
 
 use crate::facts::shares::Roads;
+use crate::overlays::rank;
 use crate::source::{Data, Id, Relation, Relations, Table, Tags};
 use crate::work::Guard;
 use merge::{Merge, Probe};
@@ -224,16 +225,6 @@ fn graded(kind: &str) -> bool {
     kind != "bicycle"
 }
 
-fn rank(network: &str) -> u8 {
-    match network {
-        "iwn" | "icn" => 4,
-        "nwn" | "ncn" => 3,
-        "rwn" | "rcn" => 2,
-        "lwn" | "lcn" => 1,
-        _ => 0,
-    }
-}
-
 fn description(text: &str) -> &str {
     let Some((end, _)) = text.char_indices().nth(DESCRIPTION_CHARS) else { return text };
     // A space right after the limit also ends a word.
@@ -244,23 +235,21 @@ fn description(text: &str) -> &str {
     }
 }
 
-/// The OSM tag fields of a record. A route in France has no `symbol`: the marks of the French
-/// networks belong to their federation.
-fn header(relation: &Relation, kind: &str, french: bool) -> Map<String, Value> {
+/// The OSM tag fields of a record.
+fn header(relation: &Relation, kind: &str) -> Map<String, Value> {
     let tags = &relation.tags;
     let mut record = Map::new();
     record.insert("id".into(), json!(relation.id));
     record.insert("kind".into(), json!(kind));
     record.insert("rank".into(), json!(rank(tag(tags, "network"))));
     let website = ["website", "contact:website", "url"].into_iter().map(|key| tag(tags, key)).find(|w| !w.is_empty());
-    let symbol = if french { "" } else { tag(tags, "osmc:symbol") };
     for (field, value) in [
         ("name", tag(tags, "name")),
         ("ref", tag(tags, "ref")),
         ("operator", tag(tags, "operator")),
         ("description", description(tag(tags, "description"))),
         ("website", website.unwrap_or("")),
-        ("symbol", symbol),
+        ("symbol", tag(tags, "osmc:symbol")),
     ] {
         if !value.is_empty() {
             record.insert(field.into(), json!(value));
@@ -828,7 +817,7 @@ fn catalog<H: Host>(
             Some(source) => source.header(),
             None => {
                 let relation = relations.get(job).expect("an OSM job is in the data");
-                header(&relation, route_kind(&relation.tags).unwrap_or(""), false)
+                header(&relation, route_kind(&relation.tags).unwrap_or(""))
             }
         };
         let route = kept.get_mut(&record).expect("a successor is kept");
@@ -857,7 +846,7 @@ fn catalog<H: Host>(
         let kind = route_kind(&relation.tags).expect("a cut route has a kind");
         let roundtrip = tag(&relation.tags, "roundtrip") == "yes";
         let (mut record, points) =
-            long::record(header(&relation, kind, false), roundtrip, kind, &parts_of(id, None), false, 0)
+            long::record(header(&relation, kind), roundtrip, kind, &parts_of(id, None), false, 0)
                 .expect("a cut route keeps a section");
         if let Some(trail) = unnamed.get(&id).and_then(|listers| relations.get(listers[0])) {
             named_after(&mut record, name_and_ref(&trail));
@@ -906,7 +895,7 @@ fn catalog<H: Host>(
             continue;
         }
         let roundtrip = tag(&relation.tags, "roundtrip") == "yes";
-        let header = header(&relation, &kind, false);
+        let header = header(&relation, &kind);
         let Some((record, points)) = long::record(header, roundtrip, &kind, &parts, connector, leaves.len()) else {
             drops.insert(relation.id, Reason::NoStages);
             continue;
@@ -1085,7 +1074,7 @@ fn route<H: Host>(
     let roundtrip = tag(&job.relation.tags, "roundtrip") == "yes";
     let own = runs.concat();
     let main = Line { runs, own, close_m: roundtrip.then_some(ROUNDTRIP_M) };
-    let mut header = header(&job.relation, &job.kind, false);
+    let mut header = header(&job.relation, &job.kind);
     if let Some(trail) = &job.named_by {
         named_after(&mut header, name_and_ref(trail));
     }

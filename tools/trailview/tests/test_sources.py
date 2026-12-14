@@ -523,8 +523,6 @@ class CaptureTest(unittest.TestCase):
                      [[3, 0], [3, 2], [4, 0], [4, 1], [3, 0]]]
             return json.dumps({"features": [{"attributes": {"OBJECTID": 7, "LITHO1": "calcare"}, "geometry": {"rings": rings}}]}).encode()
 
-        import shapely.geometry
-
         entry = sources.entry_of("geology-it", GROUND)
         network, wait = playing(service)
         with tempfile.TemporaryDirectory() as tmp, network, wait:

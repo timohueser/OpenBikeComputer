@@ -6,7 +6,6 @@
  * and, when the run buffered it, the bytes. The caller decides what the file is called.
  */
 
-import type { InitInput } from "../core/pkg/obc_builder_bridge.js";
 import { initCore, coreMemoryBytes } from "../core/bridge";
 
 /** The runtime half of {@link AssembleErrorCode}, so the type and the boundary guard cannot drift apart. */
@@ -290,21 +289,11 @@ export function wasmMemoryBytes(): number {
     return coreMemoryBytes();
 }
 
-/**
- * Load and instantiate the wasm module, if it is not already up.
- *
- * `source` overrides where the `.wasm` comes from. Leave it out in the browser: the generated glue
- * resolves the module next to itself, which is the form the bundler rewrites to a hashed asset URL.
- * Node has no `fetch` for `file:` URLs, so tests pass the bytes directly.
- */
-export function initAssemble(source?: InitInput): Promise<void> {
-    return load(source).then(() => undefined);
-}
-
-async function load(source?: InitInput): Promise<Bridge> {
+/** The wasm module; a failed load is an `internal` assembly error. */
+async function load(): Promise<Bridge> {
     let mod: Bridge;
     try {
-        mod = await initCore(source);
+        mod = await initCore();
     } catch (cause) {
         throw new AssembleError(
             "internal",
@@ -380,7 +369,7 @@ export async function assembleCells(
     assembling = true;
     let assembler: InstanceType<Bridge["Assembler"]> | null = null;
     try {
-        const mod = await ensure();
+        const mod = await load();
         assembler = new mod.Assembler(schemaJson, lightSkinJson, darkSkinJson, JSON.stringify(options));
         for (const c of cells) {
             assembler.addCell(c.id, c.band, c.partial ?? false, c.bytes);
@@ -524,7 +513,7 @@ export async function estimateMemory(
     residency: Residency,
     budgetBytes?: number,
 ): Promise<MemoryEstimate> {
-    const mod = await ensure();
+    const mod = await load();
     return mod.obc_assemble_estimate(
         networkBandBytes,
         totalCellBytes,
@@ -534,10 +523,6 @@ export async function estimateMemory(
         residency.outputSunk,
         budgetBytes,
     ) as unknown as MemoryEstimate;
-}
-
-function ensure(): Promise<Bridge> {
-    return load();
 }
 
 const CODES: ReadonlySet<AssembleErrorCode> = new Set(ASSEMBLE_ERROR_CODES);

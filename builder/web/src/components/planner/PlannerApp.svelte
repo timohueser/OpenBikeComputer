@@ -549,7 +549,7 @@
         const layer = dataLayer, line = visualRoute;
         if (!layer || !line || untrack(() => lineSamples?.layer === layer && lineSamples.line === line)) return;
         const abort = new AbortController();
-        layer.sample(line, abort.signal, { date: shownDate, theme }).then(samples => { if (!abort.signal.aborted) lineSamples = { layer, line, samples }; }, () => {});
+        layer.sample(line, abort.signal).then(samples => { if (!abort.signal.aborted) lineSamples = { layer, line, samples }; }, () => {});
         return () => abort.abort();
     });
     const routeSamples = $derived(dataLayer && visualRoute && lineSamples?.layer === dataLayer && lineSamples.line === visualRoute ? lineSamples.samples : null);
@@ -571,7 +571,7 @@
         const layer = dataLayer, at = calloutKind === 'add' ? spot?.coordinate : undefined;
         if (!layer || !at) return;
         const abort = new AbortController();
-        layer.sample({ coordinates: [at], elevation: [null] }, abort.signal, { date: shownDate, theme }).then(samples => { if (!abort.signal.aborted) pinSamples = { layer, at, samples }; }, () => {});
+        layer.sample({ coordinates: [at], elevation: [null] }, abort.signal).then(samples => { if (!abort.signal.aborted) pinSamples = { layer, at, samples }; }, () => {});
         return () => abort.abort();
     });
     const pinChart = $derived(dataLayer && calloutKind === 'add' && pinSamples?.layer === dataLayer && pinSamples.at === spot?.coordinate ? dataLayer.chart(pinSamples.samples, 0, { date: shownDate, theme }) : null);

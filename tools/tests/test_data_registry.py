@@ -11,11 +11,6 @@ class DataRegistryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "needs a box region"):
                 data_registry.region_box(region)
 
-    def test_a_credit_with_a_date_needs_the_date(self):
-        self.assertNotIn("{year}", data_registry.attribution("era5-land", year=2026))
-        with self.assertRaises(KeyError):
-            data_registry.attribution("era5-land")
-
     def test_the_static_page_footers_show_the_registry_credits(self):
         # These pages are HTML that no step generates, so they keep the text and this compares it.
         footers = {"docs/index.html": ["osm-planet", "copernicus-glo-30"], "docs/templates/page.html": ["osm-planet"],

@@ -118,7 +118,6 @@ def main():
     tc["added_tokens_decoder"] = {str(old2new[int(k)]): v for k, v in tc["added_tokens_decoder"].items()}
     (out / "tokenizer_config.json").write_text(json.dumps(tc, ensure_ascii=False, indent=1))
     (out / "special_tokens_map.json").write_text((src / "special_tokens_map.json").read_text())
-    (out / "kept_ids.json").write_text(json.dumps(kept))
 
     orig = load_encoder(src)
     cut = load_encoder(src)

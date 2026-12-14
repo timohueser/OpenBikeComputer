@@ -32,7 +32,7 @@ use crate::Msg;
 use super::map::{draw_map_scene, DetourMapOverlay};
 use super::nav_route::NavPlanningScreen;
 use super::palette::*;
-use super::vocab::chrome::wrapped;
+use super::vocab::chrome::{at_cap, fit_font, wrapped};
 use super::vocab::fmt::{elevation_delta, write_distance_split};
 use super::vocab::rows::{self, Guard};
 use super::{Ctx, Prepare, Render, RenderFrame, Screen, Transition};
@@ -78,11 +78,6 @@ fn draw_sheet(cv: &mut impl Surface, w: i32, h: i32) -> (i32, i32, i32) {
 fn draw_button(cv: &mut impl Surface, (x, y, w): (i32, i32, i32), label: &str, live: bool) {
     let area = rect(x + BUTTON_DX, y + BUTTON_DY, w - 2 * BUTTON_DX, BUTTON_H);
     rows::action_row(cv, area, label, None, live, live, Guard::Press, 0.0);
-}
-
-/// Draw `s` with its capitals' top at `cap_top`.
-fn text_at_cap(cv: &mut impl Surface, s: &str, x: i32, cap_top: i32, font: Font, align: TextAlign, ink: u16) {
-    cv.text(s, Point::new(x, cap_top - font.cap_top() as i32), font, align, ink);
 }
 
 /// Draw `s` with its baseline at `bottom`, the row under its capitals.
@@ -206,18 +201,17 @@ impl DetourScreen {
     /// Move the selected stretch's start to the latest matched rider progress, keeping the step
     /// count. This keeps the HUD distance, the prepared ink and the Press aligned while the rider
     /// keeps moving with the chooser open.
-    fn refresh_anchor(&mut self, navigation: &RouteState) {
-        if navigation.active_route == self.route
-            && (navigation.progress_m != self.start_m || navigation.route_total_m != self.total_m)
-        {
-            self.start_m = navigation.progress_m;
-            self.total_m = navigation.route_total_m;
+    fn refresh_anchor(&mut self, active_route: Option<crate::CatalogObjectId>, progress_m: u32, total_m: u32) {
+        if active_route == self.route && (progress_m != self.start_m || total_m != self.total_m) {
+            self.start_m = progress_m;
+            self.total_m = total_m;
             self.prepared = None;
         }
     }
 
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
-        self.refresh_anchor(cx.navigator.route_state());
+        let nav = cx.navigator.route_state();
+        self.refresh_anchor(nav.active_route, nav.progress_m, nav.route_total_m);
         let available = self.available(cx.navigator.route_state(), cx.recorder.recording(), cx.state.has_nav_graph);
         match g {
             Gesture::Step(n) if available && self.inspecting() => {
@@ -265,11 +259,7 @@ impl DetourScreen {
     }
 
     pub fn prepare(&mut self, px: &mut Prepare) {
-        if px.active_route == self.route && (px.progress_m != self.start_m || px.route_total_m != self.total_m) {
-            self.start_m = px.progress_m;
-            self.total_m = px.route_total_m;
-            self.prepared = None;
-        }
+        self.refresh_anchor(px.active_route, px.progress_m, px.route_total_m);
         let Some(target_m) = self.target_m() else {
             self.prepared = None;
             return;
@@ -277,14 +267,9 @@ impl DetourScreen {
         if self.prepared.is_some_and(|p| p.target_m == target_m) {
             return;
         }
-        let Some(route) = px.route else {
-            self.prepared = None;
-            return;
-        };
-        let Some(candidate) = route.position_at(target_m) else {
-            self.prepared = None;
-            return;
-        };
+        self.prepared = None;
+        let Some(route) = px.route else { return };
+        let Some(candidate) = route.position_at(target_m) else { return };
         let mut bounds =
             BBox { min_lon: candidate.lon, min_lat: candidate.lat, max_lon: candidate.lon, max_lat: candidate.lat };
         route.visit_points_between(self.start_m, target_m, |pts| {
@@ -328,7 +313,7 @@ impl DetourScreen {
     fn draw_hud(&self, cv: &mut impl Surface, rx: &Render) {
         let (x, y, w) = draw_sheet(cv, rx.w, rx.h);
         let title = if self.inspecting() { rx.t(Msg::RideContextInspectRejoin) } else { rx.t(Msg::DetourRejoinPoint) };
-        text_at_cap(cv, title, rx.w / 2, y + 7, Font::Label, TextAlign::Center, SUBTEXT);
+        at_cap(cv, title, rx.w / 2, y + 7, Font::Label, TextAlign::Center, SUBTEXT);
 
         let status = if self.route.is_none() || rx.navigation.active_route != self.route {
             Err(rx.t(Msg::RideContextNoRoute))
@@ -370,7 +355,7 @@ fn distance_figure(m: u32, rx: &Render) -> heapless::String<12> {
 /// The rejoin distance `m` centred on `cx` with its baseline at `bottom`: the figure, then the olive
 /// word that says it is ahead. The font and the word fit the widest figure up to `reach_m`, the
 /// farthest step, so neither changes while the rider steps: Display with the word, else Body with
-/// the word, else Display alone. English metric fits each figure on its own, the approved layout.
+/// the word, else Display alone. English metric fits each figure on its own.
 fn draw_rejoin_distance(cv: &mut impl Surface, rx: &Render, m: u32, reach_m: u32, cx: i32, bottom: i32, room: i32) {
     const GAP: i32 = 5;
     let figure = distance_figure(m, rx);
@@ -553,31 +538,26 @@ impl DetourPreviewScreen {
         // draws them in.
         cv.fill(rect(x + 12, y + 10, 20, 6), ROUTE);
         cv.fill(rect(x + 12, y + 12, 20, 2), WARNING);
-        text_at_cap(cv, rx.t(Msg::DetourRoute), x + 37, y + 6, Font::Caption, TextAlign::Left, INK);
+        at_cap(cv, rx.t(Msg::DetourRoute), x + 37, y + 6, Font::Caption, TextAlign::Left, INK);
         cv.fill(rect(x + 114, y + 10, 20, 6), DETOUR);
-        text_at_cap(cv, rx.t(Msg::DetourDetour), x + 139, y + 6, Font::Caption, TextAlign::Left, INK);
+        at_cap(cv, rx.t(Msg::DetourDetour), x + 139, y + 6, Font::Caption, TextAlign::Left, INK);
 
         if self.error {
             // The failure takes the place of both figures, because it can need two lines.
             wrapped(cv, rx.t(Msg::DetourCommitFailed), rx.w / 2, y + 26, w - 26, Font::Label, WARNING);
         } else {
             let mut line: heapless::String<32> = heapless::String::new();
-            let mut value: heapless::String<8> = heapless::String::new();
-            let unit = write_distance_split(&mut value, self.cost_delta_m.unsigned_abs(), rx.settings.units);
-            let _ = write!(line, "{value} {unit}");
+            let _ = line.push_str(&distance_figure(self.cost_delta_m.unsigned_abs(), rx));
             if self.cost_delta_m != 0 {
                 let word = if self.cost_delta_m < 0 { Msg::DetourShorter } else { Msg::DetourLonger };
                 let _ = write!(line, " {}", rx.t(word));
             }
             let room = w - 26;
-            let font = [Font::Body, Font::Label]
-                .into_iter()
-                .find(|f| text_width(&line, *f) as i32 <= room)
-                .unwrap_or(Font::Caption);
+            let font = fit_font(&line, room, &[Font::Body, Font::Label, Font::Caption]);
             text_on_base(cv, &line, x + 12, y + 46, font, TextAlign::Left, INK);
 
             // The climb the detour costs, or dashes when either side of the swap is unknown.
-            text_at_cap(cv, rx.t(Msg::DetourClimbChange), x + 13, y + 54, Font::Caption, TextAlign::Left, SUBTEXT);
+            at_cap(cv, rx.t(Msg::DetourClimbChange), x + 13, y + 54, Font::Caption, TextAlign::Left, SUBTEXT);
             let delta = self.climb_delta_m(rx.profile, rx.navigation.route_total_m);
             let climb = elevation_delta(delta, rx.settings.units);
             text_on_base(cv, &climb, x + w - 13, y + 68, Font::Label, TextAlign::Right, INK);

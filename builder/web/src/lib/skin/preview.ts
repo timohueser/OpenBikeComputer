@@ -7,7 +7,6 @@
  * skin picking uses the small digest-pinned PNGs.
  */
 
-import type { InitInput } from "../core/pkg/obc_builder_bridge.js";
 import { initCore } from "../core/bridge";
 import type { SkinEntry } from "../catalog/manifest";
 import { skinStyleError } from "./validation";
@@ -34,12 +33,6 @@ export interface LivePreviewStats {
     metersPerPixel: number;
     lodIndex: number;
     lodCount: number;
-    featuresDrawn: number;
-    featuresDropped: number;
-    pointsDrawn: number;
-    spanUtilization: number;
-    pointUtilization: number;
-    ringUtilization: number;
 }
 
 export interface SkinPreviewFrame {
@@ -55,14 +48,6 @@ interface ThumbnailOptions {
 }
 
 let mapLoading: Promise<Uint8Array> | null = null;
-
-function describe(cause: unknown): string {
-    return cause instanceof Error ? cause.message : String(cause);
-}
-
-function module(source?: InitInput): Promise<Bridge> {
-    return initCore(source);
-}
 
 async function mapBytes(fetchImpl: typeof fetch): Promise<Uint8Array> {
     if (!mapLoading) {
@@ -83,7 +68,7 @@ export async function openLiveSkinPreview(
     schemaJson: string,
     lightSkinJson: string,
     darkSkinJson: string,
-    options: { fetchImpl?: typeof fetch; wasm?: InitInput; map?: Uint8Array } = {},
+    options: { fetchImpl?: typeof fetch; map?: Uint8Array } = {},
 ): Promise<LiveSkinPreview> {
     try {
         const parsed = JSON.parse(schemaJson);
@@ -95,7 +80,7 @@ export async function openLiveSkinPreview(
         admit(lightSkinJson);
         admit(darkSkinJson);
         const [mod, bytes] = await Promise.all([
-            module(options.wasm),
+            initCore(),
             options.map ? Promise.resolve(options.map) : mapBytes(options.fetchImpl ?? globalThis.fetch),
         ]);
         const preview: WasmPreview = new mod.SkinPreview(bytes, schemaJson, lightSkinJson, darkSkinJson);
@@ -115,18 +100,12 @@ export async function openLiveSkinPreview(
                 metersPerPixel: preview.meters_per_pixel,
                 lodIndex: preview.lod_index,
                 lodCount: preview.lod_count,
-                featuresDrawn: preview.features_drawn,
-                featuresDropped: preview.features_dropped,
-                pointsDrawn: preview.points_drawn,
-                spanUtilization: preview.span_utilization,
-                pointUtilization: preview.point_utilization,
-                ringUtilization: preview.ring_utilization,
             }),
             frame: () => preview.frame(),
             free: () => preview.free(),
         };
     } catch (cause) {
-        throw new Error(`The live Teningen preview could not be opened (${describe(cause)}).`);
+        throw new Error(`The live Teningen preview could not be opened (${cause instanceof Error ? cause.message : String(cause)}).`);
     }
 }
 

@@ -10,7 +10,7 @@ mod store;
 mod unpack;
 
 use crate::{
-    cells::{values, Group, GroupCell, MAX_LEVELS},
+    cells::{invalid, values, Group, GroupCell, MAX_LEVELS},
     host::Host,
     region::{Closed, Home, Installed, Junction, Place, Shared},
     Error, Result,
@@ -141,10 +141,6 @@ fn reserved<T: Clone>(count: usize, value: T) -> Result<Vec<T>> {
     vec.try_reserve_exact(count).map_err(|_| Error::Memory)?;
     vec.resize(count, value);
     Ok(vec)
-}
-
-fn invalid(what: &str) -> Error {
-    Error::InvalidData(format!("Invalid route cell data: {what}"))
 }
 
 /// The costs of the level-1 cell of `place` for the profile `installed`.

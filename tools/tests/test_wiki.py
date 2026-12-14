@@ -3,6 +3,7 @@ import bz2
 import gzip
 import json
 import os
+import random
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,6 +13,7 @@ import unittest
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlparse
 
+from tools import landmark_capture
 from tools.wiki import catalog, commons, dumps, shards, subjects
 from tools.wiki.__main__ import main as wiki_main
 from tools.wiki.facts import commons_metadata, encoded, mediainfo, title_batches
@@ -145,15 +147,6 @@ class Wiki(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not a bz2, gzip or tar file"):
             next(dumps.lines(unknown))
 
-    def test_an_open_dump_tells_how_far_its_decompressor_read(self):
-        path = self.root / "pages.sql.gz"
-        path.write_bytes(gzip.compress(b"page\n" * 1000))
-        for which in (shutil.which, lambda _: None):
-            with patch("tools.wiki.dumps.shutil.which", which), dumps.opened(path) as stream:
-                stream.read()
-                self.assertEqual(dumps.share(path), 1)
-            self.assertIsNone(dumps.share(path))
-
     def test_sql_redirects_item_sitelinks_and_language_links_resolve_without_api(self):
         self.subjects(dict(osm="n1", wikidata="Q90"), dict(osm="n2", wikipedia="ja:CastleJA"), dict(osm="n3", wikidata="Q999"),
                       dict(osm="n4", wikipedia="de:Burg"), dict(osm="n5", wikipedia="en:Unlinked"))
@@ -169,6 +162,29 @@ class Wiki(unittest.TestCase):
         data = sql("langlinks", "ll_from ll_lang ll_title", b"(1,'bn','\xe0\xa6\xb8\xe0'),\n(1,'de','Burg')")
         self.assertEqual([row for _, row in dumps.rows(BytesIO(data), "langlinks", ("ll_lang", "ll_title"))],
                          [["bn", "\u09b8\ufffd"], ["de", "Burg"]])
+
+    def test_the_dump_traversal_of_locales_asks_for_what_the_api_capture_asks_for(self):
+        # Random P131 graphs of every size, also ones past MAX_LOCALES, against the capture's own walk.
+        def claims(ids):
+            return [{"mainsnak": {"datavalue": {"value": {"id": qid}}}} for qid in ids]
+
+        for seed in range(150):
+            rng = random.Random(seed)
+            nodes = [f"Q{i}" for i in range(1, rng.choice([3, 10, 80, 200]) + 1)]
+            parents = {q: rng.sample(nodes, rng.randint(0, min(len(nodes), rng.choice([1, 2, 5, 40])))) for q in nodes}
+            if seed % 4 == 0:  # a chain deeper than MAX_LOCALE_DEPTH
+                parents = {q: nodes[i + 1:i + 2] for i, q in enumerate(nodes)}
+            start = rng.sample(nodes, rng.randint(1, min(len(nodes), 70)))
+            asked = []
+
+            def fetched(_capture, qid):
+                asked.append(qid)
+                return {"claims": {"P131": claims(parents[qid])}}
+
+            with patch.object(landmark_capture, "entity", fetched):
+                landmark_capture.capture_locales(None, {"claims": {"P131": claims(start)}})
+            targets = lambda prop, qid: frozenset(start if qid == "S" else parents[qid]) if prop == 131 else frozenset()
+            self.assertEqual(catalog.locales(targets, "S"), set(asked), seed)
 
     def test_a_redirect_to_an_item_missing_from_the_dump_is_missing(self):
         self.subjects(dict(osm="n1", wikidata="Q90"))

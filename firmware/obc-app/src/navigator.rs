@@ -20,7 +20,7 @@ mod visit;
 use review::ReviewState;
 pub use review::{
     CheckpointChange, ReviewContext, ReviewOrigin, ReviewPurpose, ReviewStatus, ReviewedRoute, RouteCheckpointSource,
-    REVIEW_ALONG_TOLERANCE_M, REVIEW_FACTS_POLICY, REVIEW_LATERAL_TOLERANCE_M,
+    REVIEW_FACTS_POLICY,
 };
 pub use visit::VisitUnavailable;
 
@@ -221,12 +221,9 @@ const _: () = assert!(core::mem::size_of::<PlannerProgress>() <= 1, "a two-state
 /// Where one planning family is in the lifecycle Navigator owns.
 ///
 /// Two families run this independently: a route search and a detour search take the same nav arm but
-/// have their own commands, answers and failure tiers. The route family never reaches
-/// [`PreviewReady`](PlanPhase::PreviewReady) or [`Committing`](PlanPhase::Committing), because a
-/// planned route is adopted straight from its answer while a detour is previewed and then spliced.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// have their own commands, answers and failure tiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PlanPhase {
-    #[default]
     Idle,
     /// The rider asked; no executor has taken the work yet. A cancel here annihilates the request:
     /// the net intent is "no plan", so nothing is ever started.
@@ -337,11 +334,10 @@ pub struct NavigatorMachine {
     /// as a ride on that route.
     lead_in: Option<LeadIn>,
     following: RouteState,
-    /// Resident per-route caches, each with its own build key.
+    /// Resident per-route caches. The profile and the climbs build together, under one key.
     profile: Profile,
     profile_route: Option<CatalogObjectId>,
     climbs: Climbs,
-    climbs_route: Option<CatalogObjectId>,
     waypoints: Waypoints,
     waypoints_route: Option<CatalogObjectId>,
     waypoints_from_m: u32,
@@ -383,7 +379,6 @@ impl NavigatorMachine {
             profile: Profile::EMPTY => Profile::init_in_place,
             profile_route: None,
             climbs: Climbs::new(),
-            climbs_route: None,
             waypoints: Waypoints::new(),
             waypoints_route: None,
             waypoints_from_m: 0,
@@ -775,7 +770,6 @@ impl NavigatorMachine {
             profile,
             profile_route,
             climbs,
-            climbs_route,
             waypoints,
             waypoints_route,
             waypoints_from_m,
@@ -797,7 +791,7 @@ impl NavigatorMachine {
         following.assert_boot_state();
         assert!(profile_route.is_none(), "no elevation profile cached");
         assert!(profile.cols().iter().all(|&(lo, hi)| lo > hi), "empty profile bands");
-        assert!(climbs.is_empty() && climbs_route.is_none(), "no climbs before a route loads");
+        assert!(climbs.is_empty(), "no climbs before a route loads");
         assert!(waypoints.is_empty() && waypoints_route.is_none(), "no waypoints before a route loads");
         assert_eq!(*waypoints_from_m, 0);
         assert!(bike_type_owed.is_none(), "no route has been loaded");
@@ -805,12 +799,6 @@ impl NavigatorMachine {
         assert_eq!(*climb_fill_count, 0, "the climb detail has not been filled");
         assert!(!route_match.started() && matched_route.is_none(), "the matcher is unlocked");
         assert!(ride_end.is_none(), "no ride has ended");
-    }
-}
-
-impl Default for NavigatorMachine {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -828,10 +816,6 @@ mod machine_tests {
     impl Nav {
         fn new() -> Nav {
             Nav { machine: NavigatorMachine::new(), mode: CoreMode::new() }
-        }
-
-        fn admit_intent(&mut self, intent: NavigatorIntent) {
-            self.machine.admit_intent(intent);
         }
 
         fn next_effect(&mut self) -> Option<NavigatorEffect> {

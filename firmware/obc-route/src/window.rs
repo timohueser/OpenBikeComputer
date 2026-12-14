@@ -1,6 +1,6 @@
 //! One frozen interval on the complete accepted journey's distance axis.
 
-use crate::{ClimbSeg, Climbs, IntervalFacts, RouteReader, Waypoint, WaypointCursor};
+use crate::{IntervalFacts, RouteReader, Waypoint, WaypointCursor};
 use obc_formats::io::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,11 +48,6 @@ impl RouteWindow {
             return Err(Error::BadOffset);
         }
         route.interval_facts(self.start_m, self.end_m)
-    }
-
-    /// Return the complete climb, including its part outside this window.
-    pub fn climb(self, climbs: &Climbs) -> Option<&ClimbSeg> {
-        climbs.ahead(self.start_m, self.end_m)
     }
 
     /// The next authored marker can lie beyond the displayed window. Generic and categorized

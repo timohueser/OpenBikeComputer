@@ -8,14 +8,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
     ASSEMBLE_ERROR_CODES,
     AssembleError,
     assembleCells as assemblePairedCells,
     estimateMemory,
-    initAssemble,
     wasmMemoryBytes,
 } from "./bridge";
 import type {
@@ -147,19 +146,6 @@ class Reads {
         };
     }
 }
-
-beforeAll(async () => {
-    // The `--target web` glue fetches the module relative to itself and Node cannot fetch a `file:`
-    // URL, so hand it the bytes. A missing artifact is a setup error, never a skip.
-    const wasm = join(dirname(fileURLToPath(import.meta.url)), "..", "core", "pkg", "obc_builder_bridge_bg.wasm");
-    if (!existsSync(wasm)) {
-        throw new Error(
-            `the wasm bridge is not built (${wasm} missing). Run \`npm run build:wasm\` in ` +
-                "builder/web (needs a Rust toolchain + wasm-pack).",
-        );
-    }
-    await initAssemble(readFileSync(wasm));
-});
 
 describe("assembleCells", () => {
     it("passes detached peaks through the wasm boundary without losing content", async () => {

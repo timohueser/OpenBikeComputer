@@ -26,12 +26,6 @@ impl IntervalFacts {
     pub fn complete_elevation(&self) -> bool {
         self.elevation_known_m == self.distance_m()
     }
-    pub fn complete_surface(&self) -> bool {
-        self.surface_m[0] == 0
-    }
-    pub fn surface_current_for(&self, map: obc_formats::obcr::RouteSourceKey) -> bool {
-        self.complete_surface() && self.attribution_map == Some(map)
-    }
     pub fn rough_m(&self) -> u32 {
         self.surface_m[3..].iter().sum()
     }

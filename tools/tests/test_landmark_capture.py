@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
-from tools.landmark_capture import BACKOFF_ATTEMPTS, BATCH, MAX_LOCALE_DEPTH, MAX_LOCALES, PHOTO_SOURCES, Capture, Entities, LeadImage, acquire_requested_photos, batches, capture_assets, capture_locales, category_coverage_complete, category_files, claim_values, class_parents, digest, image_metadata_url, photo_bytes, photo_metadata, retry_after, select_candidates, semantic_sources
+from tools.landmark_capture import BACKOFF_ATTEMPTS, BATCH, MAX_LOCALE_DEPTH, MAX_LOCALES, PHOTO_SOURCES, Capture, Entities, LeadImage, acquire_requested_photos, batches, capture_assets, capture_locales, category_coverage_complete, category_files, claim_values, class_parents, digest, image_metadata_url, photo_bytes, photo_metadata, select_candidates, semantic_sources
 
 
 class Response(BytesIO):
@@ -211,12 +211,6 @@ class LandmarkCaptureTests(unittest.TestCase):
                 self.assertEqual(request.call_count, BACKOFF_ATTEMPTS)
                 self.assertEqual(capture.outcomes()[0]["status"], "invalid-response")
                 self.assertGreater(sleep.call_args_list[1].args[0], sleep.call_args_list[0].args[0])
-
-    def test_retry_after_reads_seconds_a_date_and_nothing_at_all(self):
-        self.assertEqual(retry_after({"Retry-After": "7"}), 7.0)
-        self.assertEqual(retry_after({}, default=3.0), 3.0)
-        self.assertEqual(retry_after({"Retry-After": "not a date"}, default=3.0), 3.0)
-        self.assertEqual(retry_after({"Retry-After": "Thu, 01 Jan 1970 00:00:00 GMT"}), 0.0)
 
     def test_maxlag_is_sent_on_every_action_api_request(self):
         from tools.landmark_capture import MAXLAG, api

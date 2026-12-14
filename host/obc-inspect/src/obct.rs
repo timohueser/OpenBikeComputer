@@ -5,7 +5,7 @@ use obc_elevation::TerrainReader;
 use obc_formats::io::ByteSource;
 use obc_formats::obct;
 
-use crate::report::{degrees, Report};
+use crate::report::{bbox, Report};
 
 /// The container summary, used for a standalone `.obcd` shard and for the region a map embeds.
 pub fn report(source: &dyn ByteSource) -> Result<Report, String> {
@@ -33,11 +33,6 @@ pub fn report(source: &dyn ByteSource) -> Result<Report, String> {
     out.group("grid", grid);
 
     let (min_lat, min_lon, max_lat, max_lon) = header.bbox_udeg();
-    let mut bbox = Report::new();
-    bbox.put("min_lat", degrees(min_lat))
-        .put("min_lon", degrees(min_lon))
-        .put("max_lat", degrees(max_lat))
-        .put("max_lon", degrees(max_lon));
-    out.group("bbox", bbox);
+    out.group("bbox", bbox(min_lat, min_lon, max_lat, max_lon));
     Ok(out)
 }

@@ -58,8 +58,7 @@ const TOTALS_CAP: i32 = 195;
 const OPTION_ROW_H: i32 = 34;
 const OPTION_GAP: i32 = 6;
 
-/// The Start ride button bar of the computed, length-only page: the screen-bottom anchor shared
-/// with the POI detail's `Route here` footer.
+/// The Start ride button bar of the computed, length-only page.
 const BUTTON_H: i32 = 34;
 
 /// The row pitch of the computed page's ledger.
@@ -315,7 +314,8 @@ fn draw_computed(cv: &mut impl Surface, rx: &Render, summary: &RouteSummary) {
     // reads `distance / v_flat`. The BIKE TYPE row under it names the type the figure is keyed to.
     let est = est_time_value(total_m, route_ascent_m(rx, summary), route_bike_type(rx));
     ledger_row(cv, w, rows_top + COMPUTED_PITCH, rx.t(Msg::RouteOverviewEstTime), &est, "h", None);
-    draw_profile_label(cv, w, rx, rows_top + 2 * COMPUTED_PITCH);
+    let bike = crate::settings::bike_type_name(route_bike_type(rx), rx.settings.language);
+    ledger_row(cv, w, rows_top + 2 * COMPUTED_PITCH, rx.t(Msg::RouteOverviewBikeType), bike, "", None);
     // The shape preview fills the middle between the ledger and the START bar.
     draw_route_preview(cv, w, rows_top + 3 * COMPUTED_PITCH, start_button_top(h), rx.nav_preview);
     draw_start_button(cv, w, h, rx.t(Msg::RideStartStartRide));
@@ -348,13 +348,6 @@ fn est_time_value(total_m: u32, ascent_m: u32, bike: crate::settings::BikeType) 
 /// route streams open, the current type stands in.
 fn route_bike_type(rx: &Render) -> crate::settings::BikeType {
     rx.route.map_or(rx.settings.bike_type, |r| r.bike_type())
-}
-
-/// The BIKE TYPE ledger row: the type the computed route was planned for, in the same
-/// caption-left, value-right shape as the rows above.
-fn draw_profile_label(cv: &mut impl Surface, w: i32, rx: &Render, y: i32) {
-    let name = crate::settings::bike_type_name(route_bike_type(rx), rx.settings.language);
-    ledger_row(cv, w, y, rx.t(Msg::RouteOverviewBikeType), name, "", None);
 }
 
 /// The track-shape preview's box size. Centred horizontally, and vertically inside whatever slot
@@ -413,14 +406,13 @@ fn draw_route_preview(cv: &mut impl Surface, w: i32, top: i32, bot: i32, pts: &[
 }
 
 /// The top of the [`draw_start_button`] bar, which the content above it must clear.
-pub(super) fn start_button_top(h: i32) -> i32 {
+fn start_button_top(h: i32) -> i32 {
     h - 10 - BUTTON_H
 }
 
-/// Start ride at the screen-bottom anchor: the computed-route variant and the POI detail's
-/// `Route here` footer are exactly this bar, so the two cannot drift. Always armed, because these
-/// pages have a single action and no cursor.
-pub(super) fn draw_start_button(cv: &mut impl Surface, w: i32, h: i32, label: &str) {
+/// Start ride at the screen-bottom anchor of the computed page. Always armed, because the page
+/// has a single action and no cursor.
+fn draw_start_button(cv: &mut impl Surface, w: i32, h: i32, label: &str) {
     use palette::*;
     let by = start_button_top(h);
     let bar = rect(SIDE_MARGIN, by, w - 2 * SIDE_MARGIN, BUTTON_H);

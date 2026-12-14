@@ -17,7 +17,7 @@ use obc_host_core::{
     initial_camera, replay_advance, ActiveRouteSession, DeviceHost, FlatRideRecorder, FlatRideStore, FlatRouteStore,
     HostLoop, ReplaySensors,
 };
-use obc_ports::InputClock;
+use obc_ports::{Button, ButtonEvent, InputClock, InputEvent};
 use obc_reader::{MapTables, SliceSource};
 use obc_replay::{gpx::Track, BaroSensor, GpxPlayer};
 
@@ -46,10 +46,15 @@ const DEMO_SPEED: f32 = 3.0;
 /// Keep the opening map at riding scale even when a refreshed extract has distant boundary nodes.
 const DEMO_MPP: f32 = 6.4;
 
-/// The GPX playback time in seconds a guided-demo baseline seeks to: mid the ride's first climb,
-/// so a climb is active and the map sits in the switchbacks. The map-matcher re-locks from this
-/// teleport within a few frames. The ambient baseline starts from 0 instead.
+/// The GPX playback time in seconds a guided-demo baseline rides to: mid the ride's first climb,
+/// so a climb is active and the map sits in the switchbacks. The ambient baseline starts from 0
+/// instead.
 const TOUR_BASELINE_S: f64 = 1500.0;
+
+/// Ceiling on the passes a reset spends giving up what Navigator holds, so a release that never
+/// comes fails the reset instead of hanging the frame. A reset at any frame of the demo's Add a stop
+/// and Detour flows needs four at most; eight is twice that.
+const RELEASE_PASSES: usize = 8;
 
 /// Ceiling on one frame's replay advance, in seconds of wall clock. A backgrounded tab stops the
 /// rAF loop, and without the clamp the first frame back would teleport the ride by minutes.
@@ -68,13 +73,23 @@ const SUPPORT: PlatformSupport = PlatformSupport {
     // The shared memory card holds metadata for this page session.
 };
 
-/// One queued page command, drained per [`Demo::tick`]. Gestures go through the app's deterministic
-/// [`apply_gesture`](App::apply_gesture) seam, and only finished gestures: the long-press hold
-/// timers live in JS.
+/// One queued page command, drained per [`Demo::tick`]. A script sends finished gestures, which
+/// join the frame's pass. The visitor's Select and Back arrive as the button goes down and comes
+/// up, and the device decides what the press was.
 pub enum Cmd {
     Gesture(Gesture),
+    /// Select or Back goes down: the app's recogniser charges its hold from here, which is what
+    /// fills a hold bar.
+    Down(Button),
+    /// The button comes up. That is a tap unless its hold has fired, however slow the press: an
+    /// on-page control forgives what the device's own tap window would drop.
+    Up(Button),
+    /// The press is abandoned, by a pointer that left the control or a page that lost focus.
+    Cancel(Button),
     Play,
     Pause,
+    /// Forward, the ride gets there through real replay passes, as a baseline does. A jump is
+    /// further than the route matcher looks, and would leave the device off its route for good.
     Seek(f64),
     Heading(f32),
     /// Rebuild the idle device that waits underneath the phone-to-device handoff.
@@ -106,8 +121,9 @@ impl Cmd {
 }
 
 /// Parse one command string. The page-facing vocabulary is exactly: `press`, `back`, `hold`,
-/// `backhold`, `quick`, `context`, `step:<n>`, `play`, `pause`, `seek:<secs>`, `enter`, `exit`,
-/// `ambient`, `upload`, `receive` and `heading:<degrees>`. Unknown input is ignored.
+/// `backhold`, `quick`, `context`, `step:<n>`, `down:<button>`, `up:<button>` and `cancel:<button>`
+/// for `select` and `back`, `play`, `pause`, `seek:<secs>`, `enter`, `exit`, `ambient`, `upload`,
+/// `receive` and `heading:<degrees>`. Unknown input is ignored.
 pub fn parse_cmd(cmd: &str) -> Option<Cmd> {
     match cmd {
         "press" => Some(Cmd::Gesture(Gesture::Press)),
@@ -130,10 +146,24 @@ pub fn parse_cmd(cmd: &str) -> Option<Cmd> {
                 t.trim().parse::<f64>().ok().map(Cmd::Seek)
             } else if let Some(heading) = other.strip_prefix("heading:") {
                 heading.trim().parse::<f32>().ok().filter(|n| n.is_finite()).map(Cmd::Heading)
+            } else if let Some(button) = other.strip_prefix("down:") {
+                held_button(button).map(Cmd::Down)
+            } else if let Some(button) = other.strip_prefix("up:") {
+                held_button(button).map(Cmd::Up)
+            } else if let Some(button) = other.strip_prefix("cancel:") {
+                held_button(button).map(Cmd::Cancel)
             } else {
                 None
             }
         }
+    }
+}
+
+fn held_button(name: &str) -> Option<Button> {
+    match name {
+        "select" => Some(Button::Select),
+        "back" => Some(Button::Back),
+        _ => None,
     }
 }
 
@@ -160,6 +190,27 @@ struct Compass(Option<f32>);
 impl obc_ports::CompassSource for Compass {
     fn poll(&mut self) -> Option<f32> {
         self.0
+    }
+}
+
+/// Select and Back as the page's controls move them. The native hosts' `DeviceInput` reads a
+/// system clock, which wasm has not got.
+#[derive(Default)]
+struct Buttons {
+    /// The edges since the last recognition.
+    edges: std::collections::VecDeque<InputEvent>,
+    /// Select and Back: down, with no hold fired and the screen it was aimed at still there. Its
+    /// release is a tap.
+    armed: [bool; 2],
+}
+impl Buttons {
+    fn armed(&mut self, button: Button) -> &mut bool {
+        &mut self.armed[usize::from(button == Button::Back)]
+    }
+}
+impl obc_ports::InputSource for Buttons {
+    fn poll(&mut self) -> Option<InputEvent> {
+        self.edges.pop_front()
     }
 }
 
@@ -193,6 +244,7 @@ pub struct Demo {
     /// from the gesture that opens that screen. The page's step engine gets this for free, because
     /// each step waits for its target screen before issuing the next step's commands.
     queue: Vec<Cmd>,
+    buttons: Buttons,
     /// The previous `tick` timestamp, for the replay `dt`.
     last_now_ms: Option<f64>,
     /// How far the device's UI clock runs ahead of the rAF timestamp: the time the guided-demo
@@ -209,6 +261,9 @@ pub struct Demo {
     /// summit auto-restart is suspended. A `start_session` mid-demo would reset progress under the
     /// script.
     tour_active: bool,
+    /// The ride goes on when Peak View closes: the lookout stopped it, or a `play` arrived while
+    /// the rider was looking.
+    resume_after_peaks: bool,
     reset_status: ResetStatus,
 }
 
@@ -246,10 +301,12 @@ impl Demo {
             peaks: obc_host_core::peak_view::Runtime::new(Box::new(SliceSource(TERRAIN.0)))
                 .expect("demo surface terrain parses"),
             queue: Vec::new(),
+            buttons: Buttons::default(),
             last_now_ms: None,
             ui_offset_ms: 0,
             pending_ride: false,
             tour_active: false,
+            resume_after_peaks: false,
             reset_status: ResetStatus::Ready,
         });
         demo.install_baseline(Baseline::Ambient);
@@ -364,17 +421,24 @@ impl Demo {
         }
 
         if self.device.app.peak_view_is_base() {
+            self.resume_after_peaks |= self.player.is_playing();
             self.player.pause();
+        } else if std::mem::take(&mut self.resume_after_peaks) {
+            self.player.play();
         }
+        // Every frame, with or without an edge: that is how a button kept down charges its hold.
+        self.recognize(&mut gestures);
         self.peaks.update(&mut self.device.app, &self.device.map.reader());
         if !reset_failed {
             self.arm_baseline_ride();
         }
         let was_playing = self.player.is_playing();
         let plan = self.device_frame(self.ui_now(), dt, &gestures);
-        // A single-loop host has no second recognizer to cancel, so it consumes the hold-cancel
-        // latch the pass may have armed rather than leaving it set for a plane that does not exist.
-        let _ = self.device.app.take_hold_cancel();
+        // The app cancelled its own charging holds when the stack changed. A press that was aimed
+        // at the screen that went must not tap the one that came.
+        if self.device.app.take_hold_cancel() {
+            self.buttons.armed = [false; 2];
+        }
 
         // At the summit, start the next ambient lap through the same acknowledged cleanup. A pause
         // or a completed Save is not a new lap.
@@ -426,19 +490,30 @@ impl Demo {
     fn apply(&mut self, cmd: Cmd, gestures: &mut Vec<Gesture>) {
         match cmd {
             Cmd::Gesture(g) => gestures.push(g),
+            Cmd::Down(button) => {
+                self.buttons.edges.push_back(InputEvent::Button(ButtonEvent::Down(button)));
+                *self.buttons.armed(button) = true;
+            }
+            Cmd::Up(button) => self.release(button, true, gestures),
+            Cmd::Cancel(button) => self.release(button, false, gestures),
             // A chord is applied now, not deferred into this frame's gesture batch, which is the
             // device's own order: the recogniser swallows a chord's constituents whole, and the app
             // resolves the chord above the screen stack before it applies the frame's gestures.
             Cmd::Chord(c) => {
                 self.device.app.apply_chord(c);
             }
-            Cmd::Play => {
-                if !self.device.app.peak_view_is_base() {
-                    self.player.play();
+            Cmd::Play => self.play(),
+            Cmd::Pause => {
+                self.resume_after_peaks = false;
+                self.player.pause();
+            }
+            Cmd::Seek(t) => {
+                if self.player.is_playing() && t > self.player.time() {
+                    self.ride_to(t);
+                } else {
+                    self.player.seek(t);
                 }
             }
-            Cmd::Pause => self.player.pause(),
-            Cmd::Seek(t) => self.player.seek(t),
             Cmd::Heading(degrees) => {
                 self.compass.0 = Some(degrees.rem_euclid(360.0));
                 self.player.pause();
@@ -450,18 +525,68 @@ impl Demo {
                 }
             }
             Cmd::Exit => {
-                // Take control: leave the device where the demo parked it, controls live.
+                // Take control: leave the device where the demo parked it, controls live. A hold
+                // the script was in the middle of is not the visitor's.
                 self.tour_active = false;
-                if !self.device.app.peak_view_is_base() {
-                    self.player.play();
-                }
+                self.release(Button::Select, false, gestures);
+                self.release(Button::Back, false, gestures);
+                self.play();
             }
         }
     }
 
-    /// Retire the old recorder through its exact acknowledgment before recycling App tokens.
+    /// Run the app's recogniser over the buttons' edges and the clock. Its holds join the frame.
+    /// Its taps do not: [`release`](Self::release) decides those, on a wider window.
+    fn recognize(&mut self, gestures: &mut Vec<Gesture>) {
+        for gesture in self.device.app.recognize(InputClock(self.ui_now()), &mut self.buttons) {
+            match gesture {
+                Gesture::Hold => *self.buttons.armed(Button::Select) = false,
+                Gesture::BackHold => *self.buttons.armed(Button::Back) = false,
+                Gesture::Press | Gesture::Back => continue,
+                _ => {}
+            }
+            gestures.push(gesture);
+        }
+    }
+
+    /// Let a button go. It taps when the visitor lifted it and the press is still armed.
+    fn release(&mut self, button: Button, lifted: bool, gestures: &mut Vec<Gesture>) {
+        self.buttons.edges.push_back(InputEvent::Button(ButtonEvent::Up(button)));
+        self.recognize(gestures);
+        if std::mem::take(self.buttons.armed(button)) && lifted {
+            gestures.push(if button == Button::Back { Gesture::Back } else { Gesture::Press });
+        }
+    }
+
+    /// Resume the ride, or owe the resume to the end of the lookout.
+    fn play(&mut self) {
+        if self.device.app.peak_view_is_base() {
+            self.resume_after_peaks = true;
+        } else {
+            self.player.play();
+        }
+    }
+
+    /// Ride forward to playback time `t` through real replay passes that render nothing, so the
+    /// matcher follows the route there and Activity sees genuine one-Hz fixes and barometric
+    /// samples. One second of wall clock a pass.
+    fn ride_to(&mut self, t: f64) {
+        while self.player.is_playing() && t - self.player.time() > 1e-6 {
+            let wall_dt = ((t - self.player.time()) / self.player.speed() as f64).min(1.0);
+            // Full frames, not bare ticks: a pass whose effects nobody serves leaves its domains in
+            // flight, and the device would then refuse the first delete or stamp it is asked for.
+            // The time these passes take joins the offset, so the clock the page resumes on
+            // carries it.
+            self.ui_offset_ms = self.ui_offset_ms.wrapping_add((wall_dt * 1000.0) as u32);
+            self.arm_baseline_ride();
+            let _ = self.device_frame(self.ui_now(), wall_dt, &[]);
+        }
+    }
+
+    /// Retire the old planner and recorder through their exact acknowledgments before recycling
+    /// App tokens.
     fn reset(&mut self, baseline: Baseline) -> bool {
-        if self.device.host.owns_navigation() {
+        if !self.release_navigation() {
             return false;
         }
         if !self.device.tracks.is_idle()
@@ -480,12 +605,34 @@ impl Demo {
                 }
                 self.device_frame(self.ui_now(), 0.0, &[]);
             }
-            if !self.device.tracks.is_idle() || self.device.app.recording() || self.device.host.owns_navigation() {
+            if !self.device.tracks.is_idle() || self.device.app.recording() {
                 return false;
             }
         }
+        // A screen that was still open can have asked again during the recorder's passes.
+        if !self.release_navigation() {
+            return false;
+        }
         self.install_baseline(baseline);
         true
+    }
+
+    /// Give up what Navigator holds, the way the rider would: Cancel on the Assistant's review, and
+    /// Back out of a planning screen, which ends its search. The executor then releases the planner.
+    /// The app reaps a previewed route nobody accepted in the passes that follow, on the card that
+    /// outlives the reset.
+    ///
+    /// A detour the rider committed leaves its preview with the executor, and no intent releases
+    /// it. That is memory alone, so the reset goes ahead once no search is in flight.
+    fn release_navigation(&mut self) -> bool {
+        for _ in 0..RELEASE_PASSES {
+            if !self.device.host.owns_navigation() {
+                return true;
+            }
+            self.device.app.cancel_assistant();
+            self.device_frame(self.ui_now(), 0.0, &[Gesture::Back]);
+        }
+        !self.device.host.is_planning() && self.device.host.plan_token().is_none()
     }
 
     /// Rebuild only the device baseline. The same card keeps maps, routes and saved rides.
@@ -507,10 +654,6 @@ impl Demo {
         self.peaks.reset();
         self.compass.0 = None;
         let mut app = if baseline == Baseline::Upload { App::new_idle(state) } else { App::new(state) };
-        // The page keeps one RGBA frame and repaints it on demand, so every render is a render over
-        // the last one. That is what lets a drawer's sheet grow over a base the frame no longer
-        // draws.
-        app.set_resident_frame(true);
         app.set_map_nav_graph(self.device.map.tables().has_nav_graph());
         app.set_routes_with_ids(self.device.routes.catalog(), self.device.routes.ids());
         app.set_rides(self.device.rides.catalog(), self.device.rides.trip_names());
@@ -536,6 +679,13 @@ impl Demo {
         // app. The executor is rebuilt with it, because its inbox holds outcomes and tokens minted
         // by the app that is being replaced.
         *self.device.app = app;
+        // The page keeps one RGBA frame, and it still shows the device this one replaces. The next
+        // render draws the new device whole, whatever its passes report, and from then on the frame
+        // is resident: a drawer's sheet can grow over a base the frame no longer draws.
+        self.device.ready = false;
+        self.resume_after_peaks = false;
+        // A press still down was aimed at the old device.
+        self.buttons = Buttons::default();
         self.device.host = HostLoop::new();
         // The resident parse goes with it, and the store's active binding must be dropped too:
         // `sync_active` only reparses on a change, so a store still bound to route 0 would answer
@@ -551,21 +701,10 @@ impl Demo {
         }
 
         if baseline == Baseline::Tour {
-            // Arrive at the mid-climb camera through real replay ticks instead of a teleport.
-            // Nothing renders during this deterministic pre-roll, but Activity sees the genuine
-            // one-Hz fixes and barometric samples, so the bookend saves believable totals. About
-            // 500 render-free ticks, paid only when a guided chapter starts.
+            // Arrive at the mid-climb camera by riding there, so the bookend saves believable
+            // totals. About 500 render-free passes, paid only when a guided chapter starts.
             self.baro = BaroSensor::new();
-            while self.player.time() < TOUR_BASELINE_S {
-                let wall_dt = ((TOUR_BASELINE_S - self.player.time()) / self.player.speed() as f64).min(1.0);
-                // Full frames, not bare ticks: a pass whose effects nobody serves leaves its
-                // domains in flight, and the device would then refuse the first delete or stamp it
-                // is asked for. The pre-roll's own time joins the offset, so the clock the page
-                // resumes on carries it.
-                self.ui_offset_ms = self.ui_offset_ms.wrapping_add((wall_dt * 1000.0) as u32);
-                self.arm_baseline_ride();
-                let _ = self.device_frame(self.ui_now(), wall_dt, &[]);
-            }
+            self.ride_to(TOUR_BASELINE_S);
         }
     }
 }
@@ -738,6 +877,8 @@ mod tests {
         drive(&mut d, &mut now, "back", "Map");
         drive(&mut d, &mut now, "enter", "Map");
         drive(&mut d, &mut now, "seek:3000", "Map");
+        assert!(!d.device.app.off_route(), "the ride to the pass follows the route");
+        assert!(d.device.app.progress_m() > 17_000, "and the matcher arrives with it");
         drive(&mut d, &mut now, "heading:250", "Map");
         drive(&mut d, &mut now, "backhold", "Menu");
         drive(&mut d, &mut now, "step:3", "Menu");
@@ -782,6 +923,8 @@ mod tests {
         assert!(d.peak_ready());
         assert_eq!(d.device.app.peak_view_heading_q4(), 360, "the compass turns the actual view");
         drive(&mut d, &mut now, "back", "Menu");
+        drive(&mut d, &mut now, "back", "Map");
+        assert!(d.player.is_playing(), "the ride the page resumed goes on when the lookout ends");
         drive(&mut d, &mut now, "ambient", "Map");
         assert!(d.peaks.panorama().is_none());
     }
@@ -797,6 +940,98 @@ mod tests {
         assert_eq!(d.state(), "Map");
         assert_eq!(d.frame().len(), (FRAME_W * FRAME_H * 4) as usize);
         assert!(d.frame().iter().skip(3).step_by(4).all(|&a| a == 0xFF), "opaque alpha for putImageData");
+    }
+
+    /// A baseline's passes render nothing, so the frame must not wait for the next fix to show the
+    /// new device. A part that stops the ride at once would stay on the old device's map.
+    #[test]
+    fn a_baseline_draws_its_own_first_frame() {
+        let mut d = Demo::new();
+        d.tick(0.0);
+        let opening = d.frame().to_vec();
+        d.cmd("enter");
+        d.cmd("pause");
+        assert!(d.tick(16.0), "the stopped mid-climb device is drawn in the tick that staged it");
+        assert_ne!(d.frame(), opening);
+    }
+
+    #[test]
+    fn the_ride_goes_on_after_a_look_around() {
+        let mut d = Demo::new();
+        let mut now = 0.0;
+        d.tick(now);
+        drive(&mut d, &mut now, "backhold", "Menu");
+        drive(&mut d, &mut now, "step:3", "Menu");
+        drive(&mut d, &mut now, "press", "PeakView");
+        dwell(&mut d, &mut now, 16);
+        assert!(!d.player.is_playing(), "looking around stops the rider");
+        drive(&mut d, &mut now, "back", "Menu");
+        drive(&mut d, &mut now, "back", "Map");
+        assert!(d.player.is_playing(), "and the ride goes on when the lookout ends");
+
+        drive(&mut d, &mut now, "backhold", "Menu");
+        drive(&mut d, &mut now, "step:3", "Menu");
+        drive(&mut d, &mut now, "press", "PeakView");
+        drive(&mut d, &mut now, "pause", "PeakView");
+        drive(&mut d, &mut now, "back", "Menu");
+        drive(&mut d, &mut now, "back", "Map");
+        assert!(!d.player.is_playing(), "a page that paused during the lookout stays paused");
+    }
+
+    /// A button the visitor keeps down reaches the device's own recogniser, so the Finish bar fills
+    /// while it charges and the hold fires with no gesture from the page.
+    #[test]
+    fn a_held_select_fills_the_bar_and_fires_the_hold() {
+        let mut d = Demo::new();
+        let mut now = 0.0;
+        d.tick(now);
+        drive(&mut d, &mut now, "enter", "Map");
+        drive(&mut d, &mut now, "press", "RideControl");
+        drive(&mut d, &mut now, "step:1", "RideControl");
+        dwell(&mut d, &mut now, 600);
+        let rest = d.frame().to_vec();
+        dwell(&mut d, &mut now, 250);
+        assert_eq!(d.frame(), rest, "the paused page is still");
+
+        d.cmd("down:select");
+        dwell(&mut d, &mut now, 250);
+        assert_ne!(d.frame(), rest, "the bar fills under the held button");
+        drive(&mut d, &mut now, "cancel:select", "RideControl");
+        dwell(&mut d, &mut now, 600);
+        assert_eq!(d.frame(), rest, "an abandoned press empties it and fires nothing");
+
+        d.cmd("down:select");
+        dwell(&mut d, &mut now, 250);
+        drive(&mut d, &mut now, "exit", "RideControl");
+        dwell(&mut d, &mut now, 600);
+        assert_eq!(d.state(), "RideControl", "a hold the script began ends when the visitor takes over");
+
+        d.cmd("down:select");
+        dwell(&mut d, &mut now, 600);
+        assert_eq!(d.state(), "Home", "the hold fires on the device's own clock");
+        drive(&mut d, &mut now, "up:select", "Home");
+        dwell(&mut d, &mut now, 100);
+        assert_eq!(d.state(), "Home", "and its release is no tap on the screen it led to");
+    }
+
+    /// A press lifted before its hold fires is one tap, inside the device's tap window or past it.
+    #[test]
+    fn a_lifted_press_taps_once() {
+        let mut d = Demo::new();
+        let mut now = 0.0;
+        d.tick(now);
+        for held_ms in [48, 320] {
+            assert_eq!(d.state(), "Map");
+            d.cmd("down:select");
+            dwell(&mut d, &mut now, held_ms);
+            drive(&mut d, &mut now, "up:select", "RideControl");
+            dwell(&mut d, &mut now, 100);
+            assert_eq!(d.state(), "RideControl", "a second Select would have resumed the ride");
+            d.cmd("down:back");
+            dwell(&mut d, &mut now, held_ms);
+            drive(&mut d, &mut now, "up:back", "Map");
+            dwell(&mut d, &mut now, 100);
+        }
     }
 
     /// A queued gesture lands on the app on the same tick, so the closed-loop tour never waits an
@@ -1004,89 +1239,150 @@ mod tests {
         drive(&mut d, &mut now, "back", "Map");
     }
 
-    #[test]
-    fn reroute_tour_reviews_and_accepts_a_real_visit_without_restarting_recording() {
-        use obc_app::navigator::ReviewStatus;
-        fn dwell(d: &mut Demo, now: &mut f64, ms: u32) {
-            for _ in 0..ms.div_ceil(16) {
-                *now += 16.0;
-                d.tick(*now);
-            }
+    fn dwell(d: &mut Demo, now: &mut f64, ms: u32) {
+        for _ in 0..ms.div_ceil(16) {
+            *now += 16.0;
+            d.tick(*now);
         }
-        let mut d = Demo::new();
-        let mut now = 0.0;
-        d.tick(now);
-        drive(&mut d, &mut now, "enter", "Map");
-        drive(&mut d, &mut now, "pause", "Map");
-        let original = d.device.app.route_ids()[d.device.app.active_route_index().unwrap()];
-        assert!(d.device.app.recording());
-        dwell(&mut d, &mut now, 2600);
-        drive(&mut d, &mut now, "context", "ContextDrawer");
-        drive(&mut d, &mut now, "press", "Assistant");
-        drive(&mut d, &mut now, "press", "FindPlace");
-        dwell(&mut d, &mut now, 2600);
+    }
+
+    /// The Add a stop part up to its measured choice: the mapped station, ready to open.
+    fn find_the_station(d: &mut Demo, now: &mut f64) {
+        d.tick(*now);
+        drive(d, now, "enter", "Map");
+        drive(d, now, "pause", "Map");
+        dwell(d, now, 2600);
+        drive(d, now, "context", "ContextDrawer");
+        drive(d, now, "press", "Assistant");
+        drive(d, now, "press", "FindPlace");
+        dwell(d, now, 2600);
         for _ in 0..6 {
-            drive(&mut d, &mut now, "step:1", "FindPlace");
-            dwell(&mut d, &mut now, 420);
+            drive(d, now, "step:1", "FindPlace");
+            dwell(d, now, 420);
         }
-        drive(&mut d, &mut now, "press", "FindPlace");
+        drive(d, now, "press", "FindPlace");
         for _ in 0..750 {
             if d.find_ready() {
                 break;
             }
-            now += 16.0;
-            d.tick(now);
+            *now += 16.0;
+            d.tick(*now);
         }
         assert!(d.find_ready(), "real station search: {:?}, {:?}", d.device.app.find_place_state(), d.visit_status());
-        dwell(&mut d, &mut now, 2600);
-        drive(&mut d, &mut now, "press", "VisitReview");
-        now += 16.0;
-        d.tick(now);
-        assert!(d.device.host.owns_navigation());
-        let offset = d.ui_offset_ms;
-        d.cmd("enter");
-        d.cmd("receive");
-        now += 16.0;
-        d.tick(now);
-        assert_eq!(d.reset_status(), ResetStatus::Failed);
-        assert_eq!(d.ui_offset_ms, offset);
-        assert!(d.device.host.owns_navigation());
-        assert!(!d.device.app.recorder.closing());
+    }
+
+    fn await_visit(d: &mut Demo, now: &mut f64, status: obc_app::navigator::ReviewStatus) {
         for _ in 0..750 {
-            if d.visit_status() == ReviewStatus::Preview {
+            if d.visit_status() == status {
                 break;
             }
-            now += 16.0;
-            d.tick(now);
+            *now += 16.0;
+            d.tick(*now);
         }
-        assert_eq!(d.visit_status(), ReviewStatus::Preview);
+        assert_eq!(d.visit_status(), status);
+    }
+
+    #[test]
+    fn reroute_tour_reviews_and_accepts_a_real_visit_without_restarting_recording() {
+        use obc_app::navigator::ReviewStatus;
+        let mut d = Demo::new();
+        let mut now = 0.0;
+        find_the_station(&mut d, &mut now);
+        let original = d.device.app.route_ids()[d.device.app.active_route_index().unwrap()];
+        assert!(d.device.app.recording());
+        dwell(&mut d, &mut now, 2600);
+        drive(&mut d, &mut now, "press", "VisitReview");
+        await_visit(&mut d, &mut now, ReviewStatus::Preview);
         let preview = d.device.app.assistant_preview().unwrap();
         assert!(preview.visit_costs.is_some() && preview.distance_m > 0);
         assert_eq!(d.device.app.route_ids()[d.device.app.active_route_index().unwrap()], original);
         dwell(&mut d, &mut now, 2600);
         assert_eq!(d.visit_status(), ReviewStatus::Preview);
         drive(&mut d, &mut now, "press", "VisitReview");
-        for _ in 0..200 {
-            if d.visit_status() == ReviewStatus::Accepted {
+        await_visit(&mut d, &mut now, ReviewStatus::Accepted);
+        assert_eq!(d.device.routes.read_checkpoint().unwrap().unwrap().route, preview.source);
+        assert_eq!(d.device.app.route_ids()[d.device.app.active_route_index().unwrap()], preview.source.object);
+        assert!(d.device.app.recording() && !d.device.app.recorder.closing());
+        assert_eq!(d.state(), "Map", "accepted Visit returns to the riding map");
+    }
+
+    /// The visitor may leave Add a stop at any moment. A reset cancels the search and the review it
+    /// finds open, and the route nobody accepted leaves the card.
+    #[test]
+    fn a_reset_cancels_an_open_visit_review() {
+        use obc_app::navigator::ReviewStatus;
+        let mut d = Demo::new();
+        let mut now = 0.0;
+        find_the_station(&mut d, &mut now);
+        let route = d.device.routes.ids().to_vec();
+        drive(&mut d, &mut now, "press", "VisitReview");
+        now += 16.0;
+        d.tick(now);
+        assert!(d.device.host.owns_navigation(), "the search for the detour is running");
+        drive(&mut d, &mut now, "enter", "Map");
+        assert_eq!(d.reset_status(), ResetStatus::Ready);
+        assert!(!d.device.host.owns_navigation());
+
+        find_the_station(&mut d, &mut now);
+        drive(&mut d, &mut now, "press", "VisitReview");
+        await_visit(&mut d, &mut now, ReviewStatus::Preview);
+        assert_ne!(d.device.routes.ids(), route, "the previewed detour is a route on the card");
+        drive(&mut d, &mut now, "ambient", "Map");
+        assert_eq!(d.reset_status(), ResetStatus::Ready);
+        assert!(!d.device.host.owns_navigation());
+        dwell(&mut d, &mut now, 2000);
+        assert_eq!(d.device.routes.ids(), route, "the app reaps the detour nobody accepted");
+        assert!(d.device.app.recording() && !d.device.app.off_route(), "the new lap rides the route again");
+    }
+
+    /// A search the visitor started by hand ends with the screens that asked for it.
+    #[test]
+    fn a_reset_cancels_a_detour_search() {
+        let mut d = Demo::new();
+        let mut now = 0.0;
+        d.tick(now);
+        drive(&mut d, &mut now, "enter", "Map");
+        // Acquired and never run, so only a cancel can end it.
+        d.device.host.set_plan_hold(obc_host_core::PlanHold::new(false, true));
+        drive(&mut d, &mut now, "context", "ContextDrawer");
+        drive(&mut d, &mut now, "step:1", "ContextDrawer");
+        drive(&mut d, &mut now, "press", "Detour");
+        dwell(&mut d, &mut now, 100);
+        drive(&mut d, &mut now, "press", "NavPlanning");
+        dwell(&mut d, &mut now, 500);
+        assert!(d.device.host.plan_token().is_some(), "the detour search is in flight");
+        drive(&mut d, &mut now, "ambient", "Map");
+        assert_eq!(d.reset_status(), ResetStatus::Ready);
+    }
+
+    /// A detour the visitor commits by hand stays with the executor for the rest of the ride. The
+    /// next part must still start.
+    #[test]
+    fn a_reset_follows_a_committed_detour() {
+        let mut d = Demo::new();
+        let mut now = 0.0;
+        d.tick(now);
+        drive(&mut d, &mut now, "enter", "Map");
+        drive(&mut d, &mut now, "context", "ContextDrawer");
+        drive(&mut d, &mut now, "step:1", "ContextDrawer");
+        drive(&mut d, &mut now, "press", "Detour");
+        dwell(&mut d, &mut now, 100);
+        drive(&mut d, &mut now, "press", "NavPlanning");
+        for _ in 0..750 {
+            if d.state() == "DetourPreview" {
                 break;
             }
             now += 16.0;
             d.tick(now);
         }
-        assert_eq!(d.visit_status(), ReviewStatus::Accepted);
-        assert_eq!(d.device.routes.read_checkpoint().unwrap().unwrap().route, preview.source);
-        assert_eq!(d.device.app.route_ids()[d.device.app.active_route_index().unwrap()], preview.source.object);
-        assert!(d.device.app.recording() && !d.device.app.recorder.closing());
-        assert_eq!(d.state(), "Map", "accepted Visit returns to the riding map");
-        let session = d.device.app.recorder.session();
-        d.cmd("exit");
-        d.cmd(&format!("seek:{}", d.player.duration() - 0.5));
-        now += 250.0;
-        d.tick(now);
-        assert!(!d.player.is_playing());
-        assert_eq!(d.reset_status(), ResetStatus::Failed);
-        assert!(d.queue.is_empty(), "playback end cannot clear a refused navigation reset");
-        assert_eq!(d.device.app.recorder.session(), session);
+        drive(&mut d, &mut now, "press", "DetourPreview");
+        dwell(&mut d, &mut now, 500);
+        assert_eq!(d.state(), "Map");
+        assert!(d.device.host.owns_navigation(), "the committed detour keeps its preview");
+        drive(&mut d, &mut now, "ambient", "Map");
+        assert_eq!(d.reset_status(), ResetStatus::Ready);
+        dwell(&mut d, &mut now, 500);
+        assert!(d.device.app.recording() && !d.device.app.off_route(), "the new lap rides the original route");
     }
 
     /// The landing page's guided scenarios wait on screen-name strings, so a rename in the

@@ -31,7 +31,7 @@ function acceptsGzip(request) {
 }
 // A body with a Content-Encoding is stored that way. Without `encodeBody: 'manual'`, the runtime would
 // compress it again, also when the cache stores or returns a copy.
-export function reply(body, { status, headers }) {
+function reply(body, { status, headers }) {
   return new Response(body, { status, headers, ...(new Headers(headers).has('Content-Encoding') ? { encodeBody: 'manual' } : {}) });
 }
 const notFound = () => new Response('Tile not found', { status: 404, headers: { ...headers, 'Cache-Control': 'no-store' } });

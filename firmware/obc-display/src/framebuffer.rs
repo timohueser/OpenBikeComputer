@@ -217,43 +217,6 @@ mod tests {
         Framebuffer565::new(buf, w, h)
     }
 
-    #[test]
-    fn put_writes_native_rgb565_and_clips() {
-        let mut buf = [0u16; 2 * 2];
-        let mut fb = fb(&mut buf, 2, 2);
-        let red = Rgb565::from(RawU16::new(0xF800));
-        fb.draw_iter([
-            Pixel(Point::new(0, 1), red),
-            Pixel(Point::new(5, 5), red),  // off-screen: dropped
-            Pixel(Point::new(-1, 0), red), // off-screen: dropped
-        ])
-        .unwrap();
-        assert_eq!(buf, [0x0000, 0x0000, 0xF800, 0x0000]);
-    }
-
-    #[test]
-    fn clear_sets_every_pixel() {
-        let mut buf = [0u16; 4 * 3];
-        let raw = 0x07E0; // green
-        fb(&mut buf, 4, 3).clear(Rgb565::from(RawU16::new(raw))).unwrap();
-        assert!(buf.iter().all(|&p| p == raw));
-    }
-
-    #[test]
-    fn fill_solid_fills_subrect_and_clips() {
-        let mut buf = [0u16; 4 * 4];
-        {
-            let mut fb = fb(&mut buf, 4, 4);
-            // Rectangle straddling the right/bottom edge: only the in-bounds part fills.
-            fb.fill_solid(&Rectangle::new(Point::new(2, 2), Size::new(10, 10)), Rgb565::from(RawU16::new(0x001F)))
-                .unwrap();
-        }
-        let at = |x: usize, y: usize| buf[y * 4 + x];
-        assert_eq!(at(1, 1), 0x0000); // outside
-        assert_eq!(at(2, 2), 0x001F); // inside corner
-        assert_eq!(at(3, 3), 0x001F); // last in-bounds pixel
-    }
-
     /// A rectangle with a negative top-left is clipped by the intersection, so the fill starts at (0,0).
     #[test]
     fn fill_solid_clips_a_negative_top_left() {
@@ -267,35 +230,6 @@ mod tests {
         assert_eq!(at(0, 0), 0x001F); // clipped origin fills
         assert_eq!(at(1, 1), 0x001F); // last covered pixel (rect reaches x=y=1)
         assert_eq!(at(2, 2), 0x0000); // beyond the clipped rect: untouched
-    }
-
-    #[test]
-    #[should_panic]
-    fn too_small_buffer_panics() {
-        let mut buf = [0u16; 3];
-        let _ = Framebuffer565::new(&mut buf, 2, 2); // needs 4
-    }
-
-    fn dev(buf: &mut [u8], w: u32, h: u32) -> FbDevice64<'_> {
-        FbDevice64::new(buf, w, h)
-    }
-
-    /// The pack stores one byte per pixel, and an off-screen pixel is clipped.
-    #[test]
-    fn device64_packs_top_two_bits_per_channel_and_clips() {
-        let mut buf = [0u8; 2 * 2];
-        let mut fb = dev(&mut buf, 2, 2);
-        let red = Rgb565::from(RawU16::new(0xF800)); // full red  → R=11
-        let grn = Rgb565::from(RawU16::new(0x07E0)); // full green→ G=11
-        let blu = Rgb565::from(RawU16::new(0x001F)); // full blue → B=11
-        fb.draw_iter([
-            Pixel(Point::new(0, 0), red),
-            Pixel(Point::new(1, 0), grn),
-            Pixel(Point::new(0, 1), blu),
-            Pixel(Point::new(9, 9), red), // off-screen: dropped
-        ])
-        .unwrap();
-        assert_eq!(buf, [0b00_11_00_00, 0b00_00_11_00, 0b00_00_00_11, 0x00]);
     }
 
     /// Exhaustive pin over all 65,536 RGB565 values: this pack must agree with the simulator

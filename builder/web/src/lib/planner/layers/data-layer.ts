@@ -15,11 +15,8 @@ export interface Swatch {
     shape?: 'line' | 'thin' | 'band';
 }
 
-/** A map symbol in the legend: a stroke path in a 24 px box. */
-export interface Mark { label: string; path: string; width: number }
-
-/** Discrete classes, or a continuous scale through evenly spaced stops; `marks` explain map symbols. */
-export type Legend = ({ swatches: Swatch[] } | { scale: { color: string; label: string }[] }) & { marks?: Mark[] };
+/** Discrete classes, or a continuous scale through evenly spaced stops. */
+export type Legend = { swatches: Swatch[] } | { scale: { color: string; label: string }[] };
 
 /** Rows of cells over the calendar year in `columns` steps: 183 steps of two days, or 52 weeks. */
 export interface Grid {
@@ -64,7 +61,7 @@ export interface DataLayer<Samples = unknown> {
     /** Installs the layer when it is first shown; a hidden layer requests nothing. */
     sync(map: Map, view: View & { shown: boolean }): void;
     /** The data at each coordinate of a line. */
-    sample(line: Line, signal: AbortSignal, view?: View): Promise<Samples>;
+    sample(line: Line, signal: AbortSignal): Promise<Samples>;
     /** The strip under the profile; a layer without it has no strip. Each sample has a value that indexes `fills`. */
     readonly strip?: {
         /** The strip title; the layer label without it. */

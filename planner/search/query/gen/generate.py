@@ -934,7 +934,7 @@ class Generator:
                 self.stats["dropped"][intent] += 1
                 for p in bad:
                     self.stats["paths"][f"{intent}:{p}"] += 1
-                    self.stats["reasons"][self._reason(p, gold, pred, spans, text, labels)] += 1
+                    self.stats["reasons"][self._reason(p, gold, pred, text, labels)] += 1
                 ex = self.stats["examples"][intent]
                 if len(ex) < 12:
                     ex.append({"text": text, "spans": words.spans(text, labels),
@@ -954,7 +954,7 @@ class Generator:
                 "request": request}
 
     @staticmethod
-    def _reason(path: str, gold: dict, pred: dict, spans, text, labels) -> str:
+    def _reason(path: str, gold: dict, pred: dict, text, labels) -> str:
         top = path.split(".")[0]
         slot_of = {"what": "WHAT", "where": None, "open": "OPEN", "radius": "RADIUS",
                    "min": "MIN", "every": "EVERY", "per_day": "PER_DAY", "days": "DAYS",

@@ -2,13 +2,12 @@ use obc_ports::{Cue, InputClock, RideClock, Sensors, Volume};
 use obc_route::RouteReader;
 
 use crate::catalog_state::CatalogIntent;
-use crate::device_core::connections::{ActiveRouteRemoved, RideFinalized};
 use crate::dirty::Dirty;
 use crate::input::Gesture;
 use crate::render_key::Repaint;
 use crate::App;
 
-use super::connections::Connections;
+use super::connections::{ActiveRouteRemoved, Connections, RideFinalized};
 use super::derived::{DerivedInputs, DerivedNeeds, DerivedTargets};
 use super::{
     Capabilities, CatalogTag, DeviceFacts, EffectSlots, ExternalFacts, OperationToken, OutcomeSlots, PlatformSupport,
@@ -289,16 +288,12 @@ impl App {
                     }
                     self.ui.map_dirty = true;
                 }
-                match outcome {
-                    crate::catalog_state::CatalogOutcome::Failed {
-                        error: crate::catalog_state::CatalogError::Unreadable,
-                        ..
-                    } => self.catalogs.defer_read(now_ms),
-                    crate::catalog_state::CatalogOutcome::Failed {
-                        error: crate::catalog_state::CatalogError::Unsupported,
-                        ..
-                    } => {}
-                    _ => {}
+                if let crate::catalog_state::CatalogOutcome::Failed {
+                    error: crate::catalog_state::CatalogError::Unreadable,
+                    ..
+                } = outcome
+                {
+                    self.catalogs.defer_read(now_ms);
                 }
             }
             self.catalogs.apply_outcome(outcome);
@@ -355,7 +350,7 @@ impl App {
             self.apply_navigator_outcome(outcome);
         }
         if let Some(outcome) = outcomes.settings.take() {
-            if self.apply_settings_outcome(outcome) {
+            if self.settings_ops.apply_outcome(outcome, self.ui.now_ms) {
                 // Through the alert connection, not straight to a card: every alert raised in a
                 // pass reaches the rider together, on one card.
                 self.pass.connections.alerts.raise(crate::Alert::SettingsNotSaved);
@@ -436,7 +431,7 @@ impl App {
         self.accept_derived(derived, targets);
     }
 
-    /// Stage 3 — apply gestures, sensors and time.
+    /// Apply gestures, sensors and time.
     ///
     /// A `Hold` or `BackHold` already in the batch behind a stack-changing gesture is dropped rather
     /// than delivered to the screen that replaced its target. The hold-cancel latch is deliberately
@@ -457,7 +452,7 @@ impl App {
         self.advance_inputs(now.ride, sensors, route);
     }
 
-    /// Stage 4 — advance `UiRuntime`, then collect the typed intents the rider produced.
+    /// Advance `UiRuntime`, then collect the typed intents the rider produced.
     ///
     /// The UI reaches a domain by naming what it wants, never by performing the work: a delete is a
     /// [`CatalogIntent`], not a store operation. Every intent is offered into a slot that is checked
@@ -580,7 +575,7 @@ impl App {
         }
     }
 
-    /// Stage 7 — `RecorderMachine`'s one bounded operation: a journal checkpoint the cadence owes,
+    /// `RecorderMachine`'s one bounded operation: a journal checkpoint the cadence owes,
     /// or the close the rider named.
     ///
     /// Gated on [`Capabilities::recorder`](super::Capabilities), so a device with nowhere to put a
@@ -686,22 +681,11 @@ impl App {
     fn stage_settings(&mut self, effects: &mut EffectSlots) {
         self.pass.record(PassStage::Settings);
         if effects.settings.is_empty() {
-            if let Some(effect) = self.next_settings_effect() {
+            // The pending write is offered after the rider leaves the settings subtree.
+            if let Some(effect) = self.settings_ops.next_effect(self.ui.top_is_settings(), self.ui.now_ms) {
                 let _ = effects.settings.try_put(effect);
             }
         }
-    }
-
-    /// Offer the pending settings write after the rider leaves the settings subtree.
-    pub(crate) fn next_settings_effect(&mut self) -> Option<crate::settings::SettingsEffect> {
-        let (in_subtree, now_ms) = (self.ui.top_is_settings(), self.ui.now_ms);
-        self.settings_ops.next_effect(in_subtree, now_ms)
-    }
-
-    /// Consume a settings write result and report whether the rider must see a failure.
-    pub(crate) fn apply_settings_outcome(&mut self, outcome: crate::settings::SettingsOutcome) -> bool {
-        let now_ms = self.ui.now_ms;
-        self.settings_ops.apply_outcome(outcome, now_ms)
     }
 
     fn stage_platform(&mut self, effects: &mut EffectSlots, support: PlatformSupport) {
@@ -728,7 +712,7 @@ impl App {
         }
     }
 
-    /// Stage 12 — `CoreMode`: recalculate what this device can do at all.
+    /// `CoreMode`: recalculate what this device can do at all.
     ///
     /// A capability is a level, never latched: it is recomputed from what the image implements, what
     /// is currently true, and [`CoreMode`](crate::device_core::core_mode::CoreMode)'s heavy-work
@@ -747,7 +731,7 @@ impl App {
         self.pass.capabilities = Capabilities::calculate(support, facts);
     }
 
-    /// Stage 13 — deliver every alert raised this pass, together. Last, because every producer
+    /// Deliver every alert raised this pass, together. Last, because every producer
     /// runs before it, so one card carries what several domains found.
     fn stage_alerts(&mut self) {
         self.pass.record(PassStage::Alerts);
@@ -762,18 +746,16 @@ impl App {
         self.pass.record(PassStage::Plan);
         let render = self.take_dirty();
         let sound = self.plan_sound();
-        let immediate = false;
-        let next_wake_ms = if immediate { Some(0) } else { self.ms_until_next_wake(now.ui.0) };
         PassPlan {
             render,
-            next_wake_ms,
+            next_wake_ms: self.ms_until_next_wake(now.ui.0),
             derived_needs: self.derived_needs(),
             sources: SourceNeeds {
                 map: self.base_needs_reader(),
                 route: self.navigator.route_state().active_route.is_some(),
             },
             effects,
-            immediate,
+            immediate: false,
             sound,
         }
     }

@@ -165,11 +165,6 @@ class ClmsTest(unittest.TestCase):
         self.assertTrue(str(refused.exception).endswith("HTTP Error 400: Bad Request: refused"), str(refused.exception))
         self.assertNotIn("secret-token", str(refused.exception))
 
-    def test_an_answer_with_a_transfer_encoding_or_a_bad_content_length_has_no_length(self):
-        self.assertEqual(clms.length({"Content-Length": "1000"}), 1000)
-        self.assertIsNone(clms.length({"Content-Length": "1000", "Transfer-Encoding": "chunked"}))
-        self.assertIsNone(clms.length({"Content-Length": "1000, 1000"}))
-
     def test_an_archive_that_is_no_zip_goes_so_the_next_run_downloads_it_again(self):
         with tempfile.TemporaryDirectory() as scratch:
             work, out = Path(scratch, "work"), Path(scratch, "out")

@@ -70,7 +70,7 @@ export interface Work {
 
 /** The prepared sources whose versions a bake reads, as the page names them. A reference of
  *  national models, the downloads `<prefix><country>`, adds its area to the version before. */
-export const REFERENCES: { id: string; title: string; models?: { prefix: string; noun: string } }[] = [
+const REFERENCES: { id: string; title: string; models?: { prefix: string; noun: string } }[] = [
     { id: "wiki", title: "Wiki" },
     { id: "terrain", title: "Terrain", models: { prefix: "dtm-", noun: "national terrain model" } },
     { id: "forest", title: "Forest", models: { prefix: "canopy-", noun: "canopy model" } },

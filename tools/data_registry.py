@@ -20,14 +20,9 @@ def attribution(source, **fill):
     return SOURCES[source]["attribution"].format(**fill)
 
 
-def region(id):
-    """The file of a region: `name`, `kind` and the key its kind names."""
-    return tomllib.loads((ROOT / "data/regions" / f"{id}.toml").read_text())
-
-
 def region_box(id):
     """[west, south, east, north] of a box region. A Python step reads box regions only."""
-    document = region(id)
+    document = tomllib.loads((ROOT / "data/regions" / f"{id}.toml").read_text())
     if document["kind"] != "box":
         raise ValueError(f"Region {id} is a {document['kind']} region. A Python step needs a box region.")
     return document["box"]

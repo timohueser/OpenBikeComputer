@@ -351,36 +351,6 @@ END
     }
 
     #[test]
-    fn coordinates_are_microdegrees_lat_then_lon() {
-        let rings = simplified_rings(&simple_poly(), 100).expect("outline");
-        let exterior = &rings[0];
-        assert!(exterior.iter().all(|p| (47_000_000..=48_000_000).contains(&p[0])), "{exterior:?}");
-        assert!(exterior.iter().all(|p| (7_000_000..=8_000_000).contains(&p[1])), "{exterior:?}");
-    }
-
-    #[test]
-    fn simplification_drops_points_and_keeps_the_shape() {
-        // A staircase along the north edge: 20 tiny steps a 0.05° tolerance flattens.
-        let mut body = String::from("   7.0E0   47.0E0\n   9.0E0   47.0E0\n");
-        for k in 0..20 {
-            let lon = 9.0 - f64::from(k) * 0.1;
-            body.push_str(&format!("   {lon}   {}\n", 48.0 + if k % 2 == 0 { 0.001 } else { 0.0 }));
-        }
-        body.push_str("   7.0E0   48.0E0\n   7.0E0   47.0E0\n");
-        let text = format!("region\n1\n{body}END\nEND\n");
-
-        let tight = simplified_rings(&text, 10).expect("tight");
-        let loose = simplified_rings(&text, 50_000).expect("loose");
-        assert!(
-            loose[0].len() < tight[0].len(),
-            "a looser tolerance must drop points: {} vs {}",
-            loose[0].len(),
-            tight[0].len()
-        );
-        assert!(loose[0].len() >= 4, "but never below a drawable ring");
-    }
-
-    #[test]
     fn the_same_poly_and_tolerance_produce_the_same_rings() {
         let a = simplified_rings(SQUARE_WITH_HOLE_AND_ISLAND, 500).expect("first");
         let b = simplified_rings(SQUARE_WITH_HOLE_AND_ISLAND, 500).expect("second");

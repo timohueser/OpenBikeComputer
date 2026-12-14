@@ -12,7 +12,7 @@ use obc_reader::{landmarks, peaks, MapCache, MapStyleSet, MapTables, Reader};
 use serde_json::Value;
 
 use crate::obct;
-use crate::report::{bytes, degrees, Report};
+use crate::report::{bbox, bytes, Report};
 
 pub fn report(source: &dyn ByteSource) -> Result<Report, String> {
     let tables = MapTables::parse(source).map_err(|error| format!("OBCM header: {error:?}"))?;
@@ -25,12 +25,8 @@ pub fn report(source: &dyn ByteSource) -> Result<Report, String> {
     out.put("light_marker_color", format!("0x{:04x}", tables.marker_color(MapStyleSet::Light)));
     out.put("dark_marker_color", format!("0x{:04x}", tables.marker_color(MapStyleSet::Dark)));
 
-    let mut bbox = Report::new();
-    bbox.put("min_lat", degrees(tables.bbox.min_lat as i64))
-        .put("min_lon", degrees(tables.bbox.min_lon as i64))
-        .put("max_lat", degrees(tables.bbox.max_lat as i64))
-        .put("max_lon", degrees(tables.bbox.max_lon as i64));
-    out.group("bbox", bbox);
+    let b = tables.bbox;
+    out.group("bbox", bbox(b.min_lat as i64, b.min_lon as i64, b.max_lat as i64, b.max_lon as i64));
 
     out.put("styles", tables.styles().iter().flatten().count());
     out.list("lods", lods(&tables));

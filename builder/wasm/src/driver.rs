@@ -1404,6 +1404,44 @@ mod tests {
         }
     }
 
+    /// Scattered reads through a cache that must evict are the sources' own bytes, whatever the
+    /// block, the capacity and the read; a read past the end is refused.
+    #[test]
+    fn scattered_reads_through_a_small_cache_are_the_sources_bytes() {
+        struct Patterns;
+        fn byte(slot: usize, at: u64) -> u8 {
+            (at * 31 + at / 251 + slot as u64 * 7) as u8
+        }
+        impl SlotReads for Patterns {
+            fn read_slot(&self, slot: usize, offset: u64, buf: &mut [u8]) -> Result<(), String> {
+                buf.iter_mut().enumerate().for_each(|(i, b)| *b = byte(slot, offset + i as u64));
+                Ok(())
+            }
+        }
+        // The last block of each source is short.
+        let lens = [5_000u64, 3_333];
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = |below: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % below
+        };
+        for (block, blocks) in [(7, 1), (64, 2), (64, 5), (256, 3)] {
+            let cache = BlockCache::new(&Patterns, block, block * blocks, vec![String::new(); 2], "source");
+            for _ in 0..500 {
+                let slot = next(2) as usize;
+                let len = next(2 * block as u64 + 1);
+                let offset = next(lens[slot] - len + 1);
+                let mut buf = vec![0; len as usize];
+                cache.read_at(slot, offset, lens[slot], &mut buf).expect("a read inside the source");
+                let naive: Vec<u8> = (offset..offset + len).map(|at| byte(slot, at)).collect();
+                assert_eq!(buf, naive, "block {block}, {blocks} blocks: slot {slot}, {len} bytes at {offset}");
+            }
+            assert!(cache.blocks.borrow().len() <= blocks, "residency is the capacity");
+            let past = cache.read_at(0, lens[0] - 1, lens[0], &mut [0; 2]);
+            assert_eq!(past, Err(obc_formats::io::Error::BadOffset));
+        }
+    }
+
     #[test]
     fn every_refusal_class_maps_to_its_own_code() {
         let cases = [
@@ -1469,6 +1507,11 @@ mod tests {
         let o = BridgeOptions::parse(r#"{"acceptPartial":true,"mergeBudgetBytes":1048576,"somethingNew":42}"#)
             .expect("unknown keys are ignored");
         assert_eq!((o.accept_partial, o.merge_budget_bytes), (true, 1048576));
+        assert!(!o.accept_holes);
+        let o = BridgeOptions::parse(r#"{"acceptHoles":true,"readBlockBytes":0,"mergeBudgetBytes":0}"#).unwrap();
+        assert_eq!((o.accept_holes, o.read_block_bytes, o.merge_budget_bytes), (true, 1, MIN_MERGE_BUDGET));
+        let o = BridgeOptions::parse(r#"{"readBlockBytes":1073741824}"#).unwrap();
+        assert_eq!(o.read_block_bytes, MAX_READ_BLOCK);
 
         assert!(BridgeOptions::parse(r#"{"acceptPartial":"yes"}"#).is_err());
         assert!(BridgeOptions::parse("[1,2,3]").is_err());
