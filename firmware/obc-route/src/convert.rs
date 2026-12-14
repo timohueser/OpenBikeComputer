@@ -16,7 +16,8 @@ use obc_formats::obcr::{
 };
 use obc_map_scene::BBox;
 
-/// Decimation tolerance: every dropped vertex lies within this distance of the stored line.
+/// Decimation tolerance: every dropped vertex lies within this distance of the chord between the
+/// kept vertices around it.
 const EPSILON_M: f32 = 1.0;
 /// Force a kept geometry vertex at least this often, so a long near-straight run keeps shape
 /// fidelity at real (not interpolated) points.
@@ -871,40 +872,36 @@ fn reverses(a: Cand, b: Cand, c: Cand) -> bool {
 }
 
 /// The directions from the last kept point whose ray passes within `EPSILON_M` of every point
-/// dropped since, as the offsets `lo..=hi` (rad) from `axis`, and the farthest of those points.
-/// A chord in that range and at least that long keeps each of them within `EPSILON_M` of the line:
-/// a point `r` metres out is within it of a ray at most `asin(EPSILON_M / r)` off its bearing. The
-/// state is constant in size however many points are dropped.
+/// dropped since, as the offsets `lo..=hi` (rad) from `axis`. A point `r` metres out is within it of
+/// a ray at most `asin(EPSILON_M / r)` off its bearing. The ray bound is the chord bound because a
+/// reversal vertex is always kept: each dropped point is then no farther out than the next one, so
+/// it projects onto the chord. The state is constant in size however many points are dropped.
 #[derive(Debug, Clone, Copy)]
 struct Wedge {
     axis: Option<f32>,
     lo: f32,
     hi: f32,
-    reach: f32,
 }
 
 impl Wedge {
-    const OPEN: Wedge = Wedge { axis: None, lo: -core::f32::consts::PI, hi: core::f32::consts::PI, reach: 0.0 };
+    const OPEN: Wedge = Wedge { axis: None, lo: -core::f32::consts::PI, hi: core::f32::consts::PI };
 
     /// Narrow to also hold the point at `(x, y)` metres from the last kept point.
-    fn hold(self, (x, y): (f32, f32)) -> Wedge {
+    fn hold(mut self, (x, y): (f32, f32)) -> Wedge {
         let r = libm::sqrtf(x * x + y * y);
-        let mut w = Wedge { reach: self.reach.max(r), ..self };
         if r > EPSILON_M {
             let bearing = libm::atan2f(y, x);
-            let off = turn(bearing - *w.axis.get_or_insert(bearing));
+            let off = turn(bearing - *self.axis.get_or_insert(bearing));
             let half = libm::asinf(EPSILON_M / r);
-            w.lo = w.lo.max(off - half);
-            w.hi = w.hi.min(off + half);
+            self.lo = self.lo.max(off - half);
+            self.hi = self.hi.min(off + half);
         }
-        w
+        self
     }
 
-    /// The chord to `(x, y)` metres from the last kept point holds every point held so far. The
-    /// reach check keeps each one from projecting past the chord's end.
+    /// The ray towards `(x, y)` metres from the last kept point holds every point held so far.
     fn admits(&self, (x, y): (f32, f32)) -> bool {
-        libm::sqrtf(x * x + y * y) >= self.reach
-            && self.axis.is_none_or(|axis| (self.lo..=self.hi).contains(&turn(libm::atan2f(y, x) - axis)))
+        self.axis.is_none_or(|axis| (self.lo..=self.hi).contains(&turn(libm::atan2f(y, x) - axis)))
     }
 }
 
