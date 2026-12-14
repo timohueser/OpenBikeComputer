@@ -1344,6 +1344,20 @@ mod tests {
         assert!(!app.take_hold_cancel(), "and it is a one-shot");
     }
 
+    #[test]
+    fn the_plan_reports_render_wake_needs_and_effects() {
+        let mut app = navigating();
+        let plan = quiet(&mut app, 10);
+        assert!(plan.render.map, "the boot pass has a frame to draw");
+        assert!(plan.sources.map, "the map base needs its reader");
+        assert!(plan.sources.route, "and a route is loaded");
+
+        let plan = quiet(&mut app, 20);
+        assert!(!plan.render.map, "a quiet pass repaints nothing");
+        assert!(plan.derived_needs.is_empty(), "no detail is open");
+        assert!(!plan.effects.has_pending(), "and nothing physical is owed");
+    }
+
     /// The plan plays what the rider asked to hear: a key click only with key tones on, a preview
     /// at the newly chosen level, and nothing with sound off or without a sounder.
     #[test]

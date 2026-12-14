@@ -611,6 +611,22 @@ mod tests {
     }
 
     #[test]
+    fn elevation_tile_reads_live_barometric_altitude() {
+        let navigation = RouteState::new();
+        let empty = Waypoints::new();
+        let mut rec = RecorderMachine::new();
+        let value =
+            |rec: &RecorderMachine, units| StatField::Elevation.cell(&readout(&navigation, rec, units, &empty)).value;
+
+        assert_eq!(value(&rec, Units::Metric).as_str(), "--", "no altimeter sample yet");
+
+        rec.record_altitude(144.0, true);
+        assert_eq!(value(&rec, Units::Metric).as_str(), "144", "metric shows whole metres");
+        // 144 m × 3.28084 ≈ 472.4 ft → rounds to 472.
+        assert_eq!(value(&rec, Units::Imperial).as_str(), "472", "imperial converts to feet");
+    }
+
+    #[test]
     fn elevation_tile_switches_to_the_fused_height_once_settled() {
         let navigation = RouteState::new();
         let empty = Waypoints::new();
@@ -927,6 +943,26 @@ mod tests {
         assert_eq!(slot_of(&l, 1), Some(SLOTS_PER_PAGE), "the panel bumps to page 1");
         assert_eq!(slot_of(&l, 2), Some(2 * SLOTS_PER_PAGE), "the single after the panel lands on page 2");
         assert_eq!(page_count(&l), 3);
+    }
+
+    #[test]
+    fn slot_queries_agree_with_page_fields_around_the_panel() {
+        let l = list(&[StatField::Speed, StatField::AvgSpeed, StatField::WaypointList]);
+        assert_eq!(slot_of(&l, 0), Some(0));
+        assert_eq!(slot_of(&l, 1), Some(1));
+        assert_eq!(slot_of(&l, 2), Some(SLOTS_PER_PAGE), "the panel starts page 1");
+        assert_eq!(slot_of(&l, 3), None, "past the selection there is no slot");
+        assert_eq!(next_free_slot(&l), 2 * SLOTS_PER_PAGE);
+        assert_eq!(next_free_slot(&l) / SLOTS_PER_PAGE, 2, "the ghost Add lands on the page after the panel");
+        let p1 = page_fields(&l, 1);
+        assert_eq!(p1.len(), 1, "the panel owns its page");
+        assert_eq!((p1[0].field, p1[0].col, p1[0].row), (StatField::WaypointList, 0, 0));
+        for (i, &f) in l.as_slice().iter().enumerate() {
+            let slot = slot_of(&l, i).unwrap();
+            let placed = page_fields(&l, slot / SLOTS_PER_PAGE).into_iter().find(|p| p.field == f).unwrap();
+            let s = slot % SLOTS_PER_PAGE;
+            assert_eq!((placed.col as usize, placed.row as usize), (s % COLS, s / COLS), "{f:?} slot vs placement");
+        }
     }
 
     #[test]

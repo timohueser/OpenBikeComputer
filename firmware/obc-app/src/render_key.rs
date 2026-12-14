@@ -423,6 +423,28 @@ mod tests {
         assert_ne!(app.render_key(), dark_menu, "a themed screen redraws when its palette changes");
     }
 
+    /// The same-kind move is the one that needs the shape: swapping the Map for the Detour chooser
+    /// leaves every declared fact identical, because both rows declare [`Map`](RenderKeyKind::Map)
+    /// and the facts are the device's, so the identity of the row is all that moved.
+    #[test]
+    fn a_screen_transition_moves_the_key() {
+        let mut app = App::new(AppState::new(0, 0, 1.0)); // [Home, Map]
+        let before = app.render_key();
+        let _ = app.ui.stack.push(Screen::Menu(MenuScreen::new()));
+        assert_ne!(app.render_key(), before, "a move to another kind changes which slot is filled");
+
+        // Back to a map base, then sideways to a screen declaring the very same kind.
+        app.ui.stack.truncate(2);
+        let on_map = app.render_key();
+        app.ui.stack[1] = Screen::Detour(crate::screen::DetourScreen::new(app.navigator.route_state()));
+        assert_eq!(
+            app.render_key().map,
+            on_map.map,
+            "the two rows declare one kind over one device, so the facts are the same value"
+        );
+        assert_ne!(app.render_key(), on_map, "…and the shape is what tells the two frames apart");
+    }
+
     /// A helper: `[Home, Map]` with the quick drawer squeezed open on top.
     fn map_under_a_drawer() -> App {
         let mut app = App::new(AppState::new(0, 0, 1.0)); // [Home, Map]
