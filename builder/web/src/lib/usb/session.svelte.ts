@@ -7,7 +7,7 @@
  * how `JobTracker` shells the build API.
  */
 
-import { WebUsbWatcher, type WatcherOptions } from "./webusb";
+import { WebUsbWatcher } from "./webusb";
 import type { DeviceSession, DeviceStatus, DeviceWatcher, StoreIdentity } from "./session";
 import type { FlatStoreClient } from "./client";
 import type { DeviceInfo } from "./records";
@@ -56,8 +56,8 @@ export class WatchedDeviceSession implements DeviceSession {
  * `idle` when none was, and `unsupported` in a browser without WebUSB. None of those is a failure,
  * because the session's whole job is to be something the UI can render in every one of them.
  */
-export async function openDeviceSession(options: WatcherOptions = {}): Promise<DeviceSession> {
-    const watcher = new WebUsbWatcher(options);
+export async function openDeviceSession(): Promise<DeviceSession> {
+    const watcher = new WebUsbWatcher();
     const session = new WatchedDeviceSession(watcher);
     await watcher.start();
     return session;
