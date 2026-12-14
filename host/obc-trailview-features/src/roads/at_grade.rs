@@ -297,11 +297,8 @@ fn find(all: &[&Feature], classes: &Classes) -> (BTreeMap<(usize, usize), Edit>,
                 continue;
             }
             let [sa, sb] = [s.a(all), s.b(all)];
-            let (ab, ae) = (sub(sb, sa), sub(e.p, sa));
-            let len2 = ab[0] * ab[0] + ab[1] * ab[1];
-            let u = if len2 > 0.0 { ((ae[0] * ab[0] + ae[1] * ab[1]) / len2).clamp(0.0, 1.0) } else { 0.0 };
+            let ((d, u), ab) = (crate::parts::nearest(e.p, sa, sb), sub(sb, sa));
             let foot = [sa[0] + u * ab[0], sa[1] + u * ab[1]];
-            let d = distance(e.p, foot);
             let edge = d - t.half;
             if d > SNAP_REACH_M || edge > snap(e.f) {
                 continue;

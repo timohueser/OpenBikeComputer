@@ -82,7 +82,8 @@ struct Cell {
     buildings: Vec<Vec<Vec<[i64; 2]>>>,
 }
 
-const SQUARE: f64 = (1u64 << FRAME_BITS) as f64;
+/// The side of the Web Mercator square in frame units.
+pub(super) const SQUARE: f64 = (1u64 << FRAME_BITS) as f64;
 
 fn frame(p: [f64; 2]) -> [f64; 2] {
     [p[0] * SQUARE, p[1] * SQUARE]

@@ -472,7 +472,7 @@ pub(crate) fn place_with(input: &Input, measure: &ladder::Measure) -> Placed {
                 at_end.get(&key(vertex)).into_iter().flatten().copied().filter(|w| w.0 != way_id as usize).collect();
             let arms: u32 = others.iter().map(|w| w.1).sum();
             tees += usize::from(others.iter().any(|w| w.1 >= 2));
-            let o = Opening {
+            let mut o = Opening {
                 tube: ti,
                 end: e,
                 way,
@@ -482,10 +482,9 @@ pub(crate) fn place_with(input: &Input, measure: &ladder::Measure) -> Placed {
                 p: vertex,
                 dir: [1.0, 0.0],
                 floor: 0.0,
-                others: 0,
-            };
-            let mut o = o.at(t, 0.0);
-            o.others = arms as usize;
+                others: arms as usize,
+            }
+            .at(t, 0.0);
             if t.heights && arms >= 2 {
                 let lines: Vec<(f64, Vec<[f64; 2]>)> = (others.iter())
                     .flat_map(|&(w, _)| {
@@ -495,7 +494,7 @@ pub(crate) fn place_with(input: &Input, measure: &ladder::Measure) -> Placed {
                     })
                     .collect();
                 let shift = junction_shift(&o, t, &lines, b);
-                o = Opening { others: o.others, ..o.at(t, shift) };
+                o = o.at(t, shift);
             }
             openings.push(o);
         }
@@ -512,9 +511,7 @@ pub(crate) fn place_with(input: &Input, measure: &ladder::Measure) -> Placed {
     let mut pushed = vec![0.0f64; openings.len()];
     let (rooms, mut decided, placed, not_whole, stands, at_rooms) = loop {
         let moved: Vec<Opening> = (openings.iter().zip(&pushed))
-            .map(
-                |(o, &m)| if m > o.shift { Opening { others: o.others, ..o.at(&tubes[o.tube], m) } } else { o.clone() },
-            )
+            .map(|(o, &m)| if m > o.shift { o.at(&tubes[o.tube], m) } else { o.clone() })
             .collect();
         let (rooms, mut openings) = rooms::rooms(tubes.clone(), moved, &lone, input);
         // A room draws only where its line lies in the bake's region, whose tiles hold its records; a tunnel of one way

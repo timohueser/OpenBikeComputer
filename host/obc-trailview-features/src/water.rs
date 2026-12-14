@@ -8,6 +8,7 @@ use obc_ground_plan::graph::{water_curves, water_grades, water_level, WaterCurve
 use rayon::prelude::*;
 
 use crate::geometry::{arange, area, bounds, key, percentile, Boxes};
+use crate::parts::find;
 use crate::{metres, world_reach, Part, Terrain};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,20 +161,13 @@ pub fn solve_by_network(
 /// 2 × RIVER_NEAR_M from it.
 pub fn groups(features: &[Feature]) -> Vec<Vec<usize>> {
     let mut parent: Vec<usize> = (0..features.len()).collect();
-    fn root(parent: &mut [usize], mut i: usize) -> usize {
-        while parent[i] != i {
-            parent[i] = parent[parent[i]];
-            i = parent[i];
-        }
-        i
-    }
     let mut first: HashMap<Key, usize> = HashMap::new();
     let (mut boxes, mut owners) = (Vec::new(), Vec::new());
     for (index, feature) in features.iter().enumerate().filter(|(_, f)| f.kind == Kind::River) {
         for part in &feature.parts {
             for &point in &part.points {
                 let at = *first.entry(key(point)).or_insert(index);
-                let (a, b) = (root(&mut parent, at), root(&mut parent, index));
+                let (a, b) = (find(&mut parent, at), find(&mut parent, index));
                 parent[a] = b;
             }
             if !part.points.is_empty() {
@@ -190,7 +184,7 @@ pub fn groups(features: &[Feature]) -> Vec<Vec<usize>> {
         let b = bounds(feature.parts.iter().flat_map(|p| &p.points));
         let margin = world_reach(4.0 * RIVER_NEAR_M, b[1], b[3]);
         for i in boxes.overlapping([b[0] - margin, b[1] - margin, b[2] + margin, b[3] + margin]) {
-            let (a, b) = (root(&mut parent, owners[i]), root(&mut parent, index));
+            let (a, b) = (find(&mut parent, owners[i]), find(&mut parent, index));
             parent[a] = b;
         }
     }
@@ -200,7 +194,7 @@ pub fn groups(features: &[Feature]) -> Vec<Vec<usize>> {
         if feature.kind == Kind::Mark {
             continue;
         }
-        let r = root(&mut parent, index);
+        let r = find(&mut parent, index);
         let at = *slot.entry(r).or_insert_with(|| {
             out.push(Vec::new());
             out.len() - 1

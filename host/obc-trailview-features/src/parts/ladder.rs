@@ -10,7 +10,7 @@ use obc_trailview_parts::PAST_M;
 
 use super::checks;
 use super::floor::{self, Floor};
-use super::measure::{self, Ask, Site};
+use super::measure::{self, Ask, Site, SQUARE};
 use super::rooms::Rooms;
 use super::{along_dir, cm, counts, distance, find, first_way_m, left_of, open_ends, Input, Opening, Tube};
 
@@ -117,7 +117,6 @@ fn near(openings: &[Opening], input: &Input) -> Vec<Near> {
 /// their wings), and a stretch changes the ground up to about 100 m from its end vertex (its length, at most
 /// `junction_shift_max_m` plus `pair_max_m`, and the cut and fill of its road beyond it).
 const AGAIN_M: f64 = 200.0;
-const SQUARE: f64 = (1u64 << obc_ground_plan::frame::FRAME_BITS) as f64;
 
 /// What to read about opening i (`measure::ask`): as far across and in as a pair with a candidate can need (`reach`:
 /// metres to the right, to the left, and the longest stagger).
@@ -429,10 +428,9 @@ pub(crate) fn decide(
                 .filter_map(|i| onto_line(openings, tubes, (i, far), b).map(|shift| (i, shift)))
                 .collect();
             for (i, shift) in shifts {
-                let o = openings[i].clone();
-                moved[i] = shift - o.shift;
+                moved[i] = shift - openings[i].shift;
                 farthest_move = farthest_move.max(moved[i]);
-                openings[i] = Opening { others: o.others, ..o.at(&tubes[o.tube], shift) };
+                openings[i] = openings[i].at(&tubes[openings[i].tube], shift);
                 far_of[i] = far;
             }
             left.retain(|&i| i != far && far_of[i] == i);
