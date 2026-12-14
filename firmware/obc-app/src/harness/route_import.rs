@@ -4,14 +4,13 @@
 //! rules. This one starts at `fixtures/sources/route-import/`: real planner bytes through
 //! `gpx_to_obcr`, the resident table the Map draws from, and the names on the panel.
 
-use embedded_graphics::pixelcolor::Rgb888;
 use obc_formats::io::SliceSource;
 use obc_ports::{Fix, RideClock, Sensors};
-use obc_reader::{rgb565_to_rgb888, MapCache, MapTables, Reader};
+use obc_reader::{MapCache, MapTables, Reader};
 use obc_render::text::{text_width, Font};
 use obc_route::{RouteIndex, RouteReader, RouteSummary};
 
-use crate::harness::support::{build_min_obcm, wpts_from_obcr, Buf, OnceFix, VecSink};
+use crate::harness::support::{build_min_obcm, rgb, wpts_from_obcr, Buf, OnceFix, VecSink};
 use crate::screen::map::chip_band_box;
 use crate::screen::palette::PARCHMENT;
 use crate::settings::WaypointMode;
@@ -76,10 +75,7 @@ fn chip_per_waypoint(obcr: &[u8]) -> Vec<(String, Buf)> {
                 Some(&route),
                 PANEL.0 as f32,
                 PANEL.1 as f32,
-                |c| {
-                    let (r, g, b) = rgb565_to_rgb888(c);
-                    Rgb888::new(r, g, b)
-                },
+                rgb,
             );
             seen.push((name, frame));
         }
@@ -91,8 +87,7 @@ fn chip_per_waypoint(obcr: &[u8]) -> Vec<(String, Buf)> {
 /// band also holds the scale bar, which is narrower, and the run is measured inside the pill's ink
 /// outline, so the same two pixels are missing from every frame.
 fn pill_width(frame: &Buf) -> i32 {
-    let (r, g, b) = rgb565_to_rgb888(PARCHMENT);
-    let fill = Rgb888::new(r, g, b);
+    let fill = rgb(PARCHMENT);
     let band = chip_band_box(PANEL.0, PANEL.1);
     let mut widest = 0;
     for y in band.top_left.y..band.top_left.y + band.size.height as i32 {

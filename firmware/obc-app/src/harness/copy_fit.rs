@@ -8,7 +8,7 @@
 
 use embedded_graphics::{pixelcolor::Rgb888, prelude::*};
 use obc_ports::InputClock;
-use obc_reader::{rgb565_to_rgb888, MapCache, MapTables, PoiCategory, Reader, SliceSource};
+use obc_reader::{MapCache, MapTables, PoiCategory, Reader, SliceSource};
 
 use crate::card_scheduler::TEST_PERMIT as PERMIT;
 use crate::device_core::StoreIdentity;
@@ -21,7 +21,7 @@ use crate::screen::*;
 use crate::settings::Language;
 use crate::{Alert, App, AppState, Gesture, Settings};
 
-use super::support::{build_min_obcm, selected_place};
+use super::support::{build_min_obcm, rgb, selected_place};
 
 /// The panel, in pixels. Every screen lays out against the size the frame hands it, so the gate
 /// renders at the size the board has.
@@ -319,10 +319,7 @@ fn walk(
                 None,
                 PANEL.width as f32,
                 PANEL.height as f32,
-                |c| {
-                    let (r, g, b) = rgb565_to_rgb888(c);
-                    Rgb888::new(r, g, b)
-                },
+                rgb,
             );
         });
         drawn.extend(frame.into_iter().map(|d| (name, d)));

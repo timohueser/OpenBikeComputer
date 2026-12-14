@@ -3,19 +3,10 @@
 //! behaviour-identical to the single-call [`App::handle_input`] the simulator uses, with the
 //! firmware's own-plane overlay staying in lock-step with the gestures the map plane applies.
 
-use obc_app::{App, AppState, Gesture, InputPlane, RouteSummary, Screen};
-use obc_map_scene::BBox;
+use obc_app::{App, AppState, Gesture, InputPlane, Screen};
 use obc_ports::{Button, InputClock, InputEvent};
 
-use crate::common::{down, keys, step, up};
-
-/// One minimal route summary so the Route menu has something to load.
-fn one_route() -> RouteSummary {
-    let mut name = heapless::String::new();
-    let _ = name.push_str("Loop");
-    let bbox = BBox { min_lon: 0, min_lat: 0, max_lon: 1000, max_lat: 1000 };
-    RouteSummary { name, distance_km: 5, climb_m: 50, bbox, start_lon: 500, start_lat: 500 }
-}
+use crate::common::{down, keys, routes, step, up};
 
 /// Drive `app` through the two-plane decomposition: recognise this frame's input on a
 /// standalone `InputPlane` (the firmware's high-priority plane), apply each recognised gesture,
@@ -66,12 +57,12 @@ fn script() -> Vec<(u32, Vec<InputEvent>)> {
 fn split_path_matches_handle_input_state_and_map_dirty() {
     // Reference app: the simulator's single-call path.
     let mut single = App::new_idle(AppState::new(0, 0, 0.05));
-    single.set_routes_with_ids(&[one_route()], &[0]);
+    single.set_routes_with_ids(&routes()[..1], &[0]);
     let _ = single.take_dirty(); // drain the construction frame
 
     // Decomposed app: the firmware's map plane + a standalone input plane.
     let mut split = App::new_idle(AppState::new(0, 0, 0.05));
-    split.set_routes_with_ids(&[one_route()], &[0]);
+    split.set_routes_with_ids(&routes()[..1], &[0]);
     let _ = split.take_dirty();
     let mut plane = InputPlane::new();
 

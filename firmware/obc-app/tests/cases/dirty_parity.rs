@@ -15,27 +15,22 @@
 //! trailing overlay repaint with nothing live is what wipes the last bulge off. That is what the
 //! board's `present_bulge` does with its row span.
 
-use embedded_graphics::{
-    draw_target::DrawTarget,
-    geometry::{OriginDimensions, Size},
-    pixelcolor::Rgb888,
-    prelude::*,
-    primitives::Rectangle,
-};
 use obc_app::device_core::{
-    DerivedInputs, DerivedTargets, ExternalFacts, OutcomeSlots, PassClock, PassInputs, PlatformSupport, Revision,
-    RouteUpload, StoreIdentity, StoreRevision,
+    DerivedInputs, DerivedTargets, ExternalFacts, OutcomeSlots, PassClock, PassInputs, Revision, RouteUpload,
+    StoreIdentity, StoreRevision,
 };
 use obc_app::screen::MapTransfer;
 use obc_app::{App, AppState, BleLink, BleStatus, Dirty, SensorPhase, SensorStatus};
-use obc_formats::io::{ByteSink, SliceSource};
+use obc_formats::io::SliceSource;
 use obc_ports::{
     AltimeterSource, Button, ButtonEvent, CadenceSource, CompassSource, Fix, FuelGauge, HeartRateSource, InputClock,
-    InputEvent, InputSource, LocationSource, PowerSource, RideClock, Sensors,
+    InputEvent, LocationSource, PowerSource, RideClock, Sensors,
 };
-use obc_reader::{rgb565_to_rgb888, MapCache, MapTables, Reader};
+use obc_reader::{MapCache, MapTables, Reader};
 use obc_route::{RouteIndex, RouteReader, RouteSummary};
 use obcm_testkit::build_repaint_map as map_bytes;
+
+use crate::common::{keys, rgb, tap, up, Buf, VecSink, EVERY_CAPABILITY};
 
 const W: u32 = 240;
 const H: u32 = 320;
@@ -43,96 +38,33 @@ const H: u32 = 320;
 const LAT: f64 = 48.0;
 const LON0: f64 = 7.8;
 
-/// A plain RGB888 frame. Comparison is over the whole buffer, so where a difference sits cannot
-/// hide it.
-#[derive(Clone, PartialEq, Eq)]
-struct Frame(Vec<Rgb888>);
-
-impl Frame {
-    fn new() -> Frame {
-        Frame(vec![Rgb888::BLACK; (W * H) as usize])
-    }
-
-    /// The first and last row on which the two frames differ, and how many pixels do: what a
-    /// repaint moved.
-    fn diff_rows(&self, other: &Frame) -> Option<(u32, u32, usize)> {
-        let (mut lo, mut hi, mut count) = (u32::MAX, 0, 0);
-        for (i, (a, b)) in self.0.iter().zip(other.0.iter()).enumerate() {
-            if a != b {
-                let y = i as u32 / W;
-                lo = lo.min(y);
-                hi = hi.max(y);
-                count += 1;
-            }
+/// The first and last row on which the two frames differ, and how many pixels do: what a repaint
+/// moved.
+fn diff_rows(a: &Buf, b: &Buf) -> Option<(u32, u32, usize)> {
+    let (mut lo, mut hi, mut count) = (u32::MAX, 0, 0);
+    for (i, (p, q)) in a.px.iter().zip(b.px.iter()).enumerate() {
+        if p != q {
+            let y = i as u32 / W;
+            lo = lo.min(y);
+            hi = hi.max(y);
+            count += 1;
         }
-        (count > 0).then_some((lo, hi, count))
     }
-
-    /// Where the two frames first differ, and how many pixels do.
-    fn diff(&self, other: &Frame) -> Option<(usize, usize)> {
-        let mut first = None;
-        let mut count = 0;
-        for (i, (a, b)) in self.0.iter().zip(other.0.iter()).enumerate() {
-            if a != b {
-                first.get_or_insert(i);
-                count += 1;
-            }
-        }
-        first.map(|i| (i, count))
-    }
+    (count > 0).then_some((lo, hi, count))
 }
 
-impl OriginDimensions for Frame {
-    fn size(&self) -> Size {
-        Size::new(W, H)
-    }
-}
-
-impl DrawTarget for Frame {
-    type Color = Rgb888;
-    type Error = core::convert::Infallible;
-
-    fn draw_iter<I>(&mut self, pixels: I) -> Result<(), Self::Error>
-    where
-        I: IntoIterator<Item = Pixel<Self::Color>>,
-    {
-        for Pixel(p, c) in pixels {
-            if p.x >= 0 && p.y >= 0 && (p.x as u32) < W && (p.y as u32) < H {
-                self.0[(p.y as u32 * W + p.x as u32) as usize] = c;
-            }
+/// Where the two frames first differ, and how many pixels do. Comparison is over the whole
+/// buffer, so where a difference sits cannot hide it.
+fn diff(a: &Buf, b: &Buf) -> Option<(usize, usize)> {
+    let mut first = None;
+    let mut count = 0;
+    for (i, (p, q)) in a.px.iter().zip(b.px.iter()).enumerate() {
+        if p != q {
+            first.get_or_insert(i);
+            count += 1;
         }
-        Ok(())
     }
-
-    fn fill_solid(&mut self, area: &Rectangle, color: Self::Color) -> Result<(), Self::Error> {
-        for p in area.points() {
-            if p.x >= 0 && p.y >= 0 && (p.x as u32) < W && (p.y as u32) < H {
-                self.0[(p.y as u32 * W + p.x as u32) as usize] = color;
-            }
-        }
-        Ok(())
-    }
-}
-
-fn color_of(c: u16) -> Rgb888 {
-    let (r, g, b) = rgb565_to_rgb888(c);
-    Rgb888::new(r, g, b)
-}
-
-/// A `ByteSink` over a growable `Vec`, backing the GPX conversion.
-#[derive(Default)]
-struct VecSink(Vec<u8>);
-
-impl ByteSink for VecSink {
-    fn write(&mut self, b: &[u8]) -> Result<(), obc_formats::io::Error> {
-        self.0.extend_from_slice(b);
-        Ok(())
-    }
-    fn patch_at(&mut self, off: u32, b: &[u8]) -> Result<(), obc_formats::io::Error> {
-        let o = off as usize;
-        self.0[o..o + b.len()].copy_from_slice(b);
-        Ok(())
-    }
+    first.map(|i| (i, count))
 }
 
 /// The sensor ports: plain values, fed per pass.
@@ -186,14 +118,6 @@ impl CompassSource for One<f32> {
 impl AltimeterSource for One<(f32,)> {
     fn poll(&mut self) -> Option<f32> {
         self.0.take().map(|v| v.0)
-    }
-}
-
-/// Raw button events for one frame, drained by the shared recogniser.
-struct Keys(std::collections::VecDeque<InputEvent>);
-impl InputSource for Keys {
-    fn poll(&mut self) -> Option<InputEvent> {
-        self.0.pop_front()
     }
 }
 
@@ -294,21 +218,11 @@ fn fix_off_route(i: u32) -> Fix {
     Fix::at(((LAT + 0.02) * 1e6) as i32, (lon * 1e6) as i32)
 }
 
-fn tap(b: Button) -> [InputEvent; 2] {
-    [InputEvent::Button(ButtonEvent::Down(b)), InputEvent::Button(ButtonEvent::Up(b))]
-}
-
-fn release(b: Button) -> InputEvent {
-    InputEvent::Button(ButtonEvent::Up(b))
-}
-
 /// A chord: the two buttons pressed together, inside the recognizer's window. Their releases land
 /// in the following step, which clears the latch.
 fn squeeze(a: Button, b: Button) -> [InputEvent; 2] {
     [InputEvent::Button(ButtonEvent::Down(a)), InputEvent::Button(ButtonEvent::Down(b))]
 }
-
-const SUPPORT: PlatformSupport = PlatformSupport { bonding: true };
 
 /// What one map repaint cost and what it moved.
 #[derive(Debug)]
@@ -329,9 +243,9 @@ struct Instance {
     outcomes: OutcomeSlots,
     scratch: Box<obc_render::RenderScratch>,
     /// The last full map render: what the panel holds behind the transient overlay.
-    clean: Frame,
+    clean: Buf,
     /// What is actually on glass: `clean` with this frame's overlay composited over it.
-    glass: Frame,
+    glass: Buf,
     map_repaints: usize,
     overlay_repaints: usize,
     /// One [`Repaint`] per map repaint, in order.
@@ -348,8 +262,8 @@ impl Instance {
             app,
             outcomes: OutcomeSlots::new(),
             scratch: Box::new(obc_render::RenderScratch::new()),
-            clean: Frame::new(),
-            glass: Frame::new(),
+            clean: Buf::new(W as i32, H as i32),
+            glass: Buf::new(W as i32, H as i32),
             map_repaints: 0,
             overlay_repaints: 0,
             damage: Vec::new(),
@@ -362,7 +276,7 @@ impl Instance {
         if let Some(feed) = s.feed {
             feed(&mut self.app);
         }
-        let gestures = self.app.recognize(InputClock(s.at_ms), &mut Keys(s.keys.iter().copied().collect()));
+        let gestures = self.app.recognize(InputClock(s.at_ms), &mut keys(&s.keys));
 
         let mut loc = One(s.ports.fix);
         let mut hr = One(s.ports.hr);
@@ -393,7 +307,7 @@ impl Instance {
             },
             route,
 
-            support: SUPPORT,
+            support: EVERY_CAPABILITY,
             outcomes: &mut self.outcomes,
             facts: &mut facts,
             derived: DerivedInputs::NONE,
@@ -405,19 +319,12 @@ impl Instance {
         if render_map {
             self.map_repaints += 1;
             let before = self.clean.clone();
-            let stats = self.app.render_map(
-                Some(&mut self.scratch),
-                &mut self.clean,
-                reader,
-                route,
-                W as f32,
-                H as f32,
-                color_of,
-            );
+            let stats =
+                self.app.render_map(Some(&mut self.scratch), &mut self.clean, reader, route, W as f32, H as f32, rgb);
             self.damage.push(Repaint {
                 at_ms: s.at_ms,
                 features_tried: stats.features_tried,
-                pixels: before.diff_rows(&self.clean),
+                pixels: diff_rows(&before, &self.clean),
             });
         }
         if render_map || render_overlay {
@@ -427,7 +334,7 @@ impl Instance {
             // The overlay always composites over the clean frame. A bulge that has gone quiet is
             // wiped by re-presenting the clean rows under it, never by painting over itself.
             self.glass = self.clean.clone();
-            self.app.render_overlay(&mut self.glass, W as f32, H as f32, color_of);
+            self.app.render_overlay(&mut self.glass, W as f32, H as f32, rgb);
         }
         plan.render
     }
@@ -623,7 +530,7 @@ fn replay() -> Vec<Step> {
     // The production timeline keeps its prepared rows while fixes advance under it.
     steps.push(step("squeeze the ride context open", 76_100).keys(&squeeze(Button::Down, Button::Back)));
     steps.push(step("the sheet settles", 76_700).expect("ContextDrawer"));
-    steps.push(step("release the squeeze", 76_800).keys(&[release(Button::Back), release(Button::Down)]));
+    steps.push(step("release the squeeze", 76_800).keys(&[up(Button::Back), up(Button::Down)]));
     steps.push(step("open Assistant", 77_000).keys(&tap(Button::Select)).expect("Assistant"));
     steps.push(step("choose What's next", 77_100).keys(&[InputEvent::Step(1)]));
     steps.push(step("open the timeline", 77_200).keys(&tap(Button::Select)).expect("WhatsNext"));
@@ -706,7 +613,7 @@ fn replay() -> Vec<Step> {
     // In order: the landing frame is reported, an idle map under a settled sheet asks for nothing,
     // and the close asks for exactly one repaint.
     steps.push(step("squeeze the quick drawer open", 192_000).keys(&squeeze(Button::Up, Button::Select)));
-    steps.push(step("release the squeeze", 192_100).keys(&[release(Button::Select), release(Button::Up)]));
+    steps.push(step("release the squeeze", 192_100).keys(&[up(Button::Select), up(Button::Up)]));
     steps.push(step("the quick sheet settles", 192_600).expect("QuickDrawer"));
     steps.push(step("quiet under the settled sheet", 193_000).expect("QuickDrawer"));
     steps.push(step("close it again", 193_400).keys(&tap(Button::Back)).expect("Map"));
@@ -986,7 +893,7 @@ fn drive_replay(
         if let Some(probe) = s.probe {
             probe(&candidate.app);
         }
-        if let Some((first, count)) = reference.glass.diff(&candidate.glass) {
+        if let Some((first, count)) = diff(&reference.glass, &candidate.glass) {
             panic!(
                 "{label} step {n} ({}) at {} ms: on-demand rendering lost {count} pixel(s), first at ({}, {}).\n\
                  The pass planned {planned:?}. A visible fact moved with no render key naming it and \
@@ -1128,7 +1035,7 @@ fn drawer_open_replay() -> Vec<Step> {
         step("quiet", 500).expect("Map"),
         step("the last wake the Map asked for", 8_000).expect("Map"),
         step("squeeze the quick drawer open", SQUEEZE_MS - 80).keys(&squeeze(Button::Up, Button::Select)),
-        step("release the squeeze", SQUEEZE_MS).keys(&[release(Button::Select), release(Button::Up)]),
+        step("release the squeeze", SQUEEZE_MS).keys(&[up(Button::Select), up(Button::Up)]),
     ];
     for i in 1..=9 {
         steps.push(step("an open step", SQUEEZE_MS + i * 32).expect("QuickDrawer"));
@@ -1209,7 +1116,7 @@ fn drawer_pages_replay() -> Vec<Step> {
         step("the first fix", 200).fix(0).expect("Map"),
         step("quiet", 960).expect("Map"),
         step("squeeze the quick drawer open", 1_000).keys(&squeeze(Button::Up, Button::Select)),
-        step("release the squeeze", 1_100).keys(&[release(Button::Select), release(Button::Up)]),
+        step("release the squeeze", 1_100).keys(&[up(Button::Select), up(Button::Up)]),
     ];
     for i in 1..=14 {
         steps.push(step("the sheet arrives", 1_100 + i * 32).expect("QuickDrawer"));
@@ -1287,7 +1194,7 @@ fn drawer_swap_replay() -> Vec<Step> {
         step("the first fix", 200).fix(0).expect("Map"),
         step("quiet", 960).expect("Map"),
         step("squeeze the map context open", 1_000).keys(&squeeze(Button::Down, Button::Back)),
-        step("release the squeeze", 1_100).keys(&[release(Button::Back), release(Button::Down)]),
+        step("release the squeeze", 1_100).keys(&[up(Button::Back), up(Button::Down)]),
     ];
     // The context sheet's own cadence: `OPEN_MS` in `STEP_MS` steps.
     for i in 1..=10 {
@@ -1318,14 +1225,14 @@ fn drawer_replaces_drawer_replay() -> Vec<Step> {
         step("the first fix", 200).fix(0).expect("Map"),
         step("quiet", 960).expect("Map"),
         step("squeeze the quick drawer open", 1_000).keys(&squeeze(Button::Up, Button::Select)),
-        step("release the squeeze", 1_100).keys(&[release(Button::Select), release(Button::Up)]),
+        step("release the squeeze", 1_100).keys(&[up(Button::Select), up(Button::Up)]),
     ];
     for i in 1..=14 {
         steps.push(step("the quick sheet arrives", 1_100 + i * 32).expect("QuickDrawer"));
     }
     steps.push(step("quiet on the settled quick sheet", 1_700).expect("QuickDrawer"));
     steps.push(step("squeeze the context sheet in its place", 1_800).keys(&squeeze(Button::Down, Button::Back)));
-    steps.push(step("release the squeeze", 1_900).keys(&[release(Button::Back), release(Button::Down)]));
+    steps.push(step("release the squeeze", 1_900).keys(&[up(Button::Back), up(Button::Down)]));
     for i in 1..=10 {
         steps.push(step("the context sheet arrives", 1_900 + i * 48).expect("ContextDrawer"));
     }
@@ -1421,7 +1328,7 @@ fn drawer_over_chrome_replay() -> Vec<Step> {
         step("quiet", 500).expect("Home"),
         step("a pass just before the squeeze", 960).expect("Home"),
         step("squeeze the quick drawer open", 1_000).keys(&squeeze(Button::Up, Button::Select)),
-        step("release the squeeze", 1_100).keys(&[release(Button::Select), release(Button::Up)]),
+        step("release the squeeze", 1_100).keys(&[up(Button::Select), up(Button::Up)]),
     ];
     for i in 1..=14 {
         steps.push(step("the sheet arrives", 1_100 + i * 36).expect("QuickDrawer"));

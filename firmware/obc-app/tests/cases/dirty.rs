@@ -4,11 +4,10 @@
 //! pass ([`crate::common::Frames`]), because the pass is where the render keys are compared and it
 //! is the frame every runtime host runs.
 
-use obc_app::{App, AppState, Dirty, RouteSummary};
-use obc_map_scene::BBox;
+use obc_app::{App, AppState, Dirty};
 use obc_ports::{Button, Fix};
 
-use crate::common::{down, step, tap, up, Frames};
+use crate::common::{down, routes, step, tap, up, Frames};
 
 const BERLIN: (i32, i32) = (52_520_000, 13_405_000); // (lat, lon) µdeg
 
@@ -77,21 +76,13 @@ fn fixes_do_not_redraw_the_home_screensaver() {
     }
 }
 
-/// One minimal route summary so the Route menu has something to load.
-fn one_route() -> RouteSummary {
-    let mut name = heapless::String::new();
-    let _ = name.push_str("Loop");
-    let bbox = BBox { min_lon: 0, min_lat: 0, max_lon: 1000, max_lat: 1000 };
-    RouteSummary { name, distance_km: 5, climb_m: 50, bbox, start_lon: 500, start_lat: 500 }
-}
-
 #[test]
 fn statistics_inspect_has_no_automatic_snap_back_dirty_edge() {
     let mut app = App::new_idle(AppState::new(0, 0, 0.05)); // [Home]
                                                             // The idle return is off: this test asserts quiet across a full minute, and a 30 s timeout
                                                             // would sweep the screen out from under it — a repaint that is correct and not the one at issue.
     app.set_settings(obc_app::Settings { idle_return: obc_app::IdleReturn::Never, ..*app.settings() });
-    app.set_routes_with_ids(&[one_route()], &[0]);
+    app.set_routes_with_ids(&routes()[..1], &[0]);
     crate::common::mount_store(&mut app); // a device with a card — START RIDE needs somewhere to record
     let mut host = Frames::new();
 

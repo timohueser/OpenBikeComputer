@@ -1,5 +1,4 @@
-//! `obc-app`'s integration tests. One binary; each module below was a
-//! top-level `tests/*.rs` file and keeps its own name, helpers and assertions.
+//! `obc-app`'s integration tests, in one binary.
 
 mod common;
 
@@ -15,6 +14,8 @@ mod corridor;
 mod detour_flow;
 #[path = "cases/dirty.rs"]
 mod dirty;
+#[path = "cases/dirty_parity.rs"]
+mod dirty_parity;
 #[path = "cases/hold_hint.rs"]
 mod hold_hint;
 #[path = "cases/host_protocol.rs"]

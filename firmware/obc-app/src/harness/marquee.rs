@@ -2,29 +2,15 @@
 //! adopts it and arms its first step, the pass steps it on the clock inside the text row's region,
 //! and a frame that stops asking stops it.
 
-use embedded_graphics::{pixelcolor::Rgb888, prelude::Point};
-use obc_reader::{rgb565_to_rgb888, MapCache, MapTables, Reader, SliceSource};
+use embedded_graphics::prelude::Point;
 
 use obc_render::text::Font;
 
-use crate::harness::support::{build_min_obcm, Buf, Frames};
+use crate::harness::support::{build_min_obcm, render, Frames};
 use crate::screen::vocab::chrome::TITLE_BAR_H;
 use crate::screen::vocab::marquee::{Marquee, HEAD_REST_MS, STEP_MS};
 use crate::screen::{Screen, TripDeleteScreen};
 use crate::{App, AppState};
-
-/// Render one full 240×320 frame into `buf` without a tick, so the pass clock stays the test's.
-fn render(app: &mut App, bytes: &[u8], buf: &mut Buf) {
-    let cache = MapCache::new();
-    let src = SliceSource(bytes);
-    let tables = MapTables::parse(&src).expect("valid fixture");
-    let reader = Reader::new(&src, &tables, &cache);
-    let mut scratch = Box::new(obc_render::RenderScratch::new());
-    app.render_frame(Some(&mut scratch), buf, &reader, None, 240.0, 320.0, |c| {
-        let (r, g, b) = rgb565_to_rgb888(c);
-        Rgb888::new(r, g, b)
-    });
-}
 
 #[test]
 fn a_long_name_scrolls_inside_its_row_and_stops_when_the_screen_leaves() {
@@ -36,8 +22,7 @@ fn a_long_name_scrolls_inside_its_row_and_stops_when_the_screen_leaves() {
     frames.idle(&mut app, 0);
     let planned = app.ui.next_wake_ms;
 
-    let mut head = Buf::new(240, 320);
-    render(&mut app, &bytes, &mut head);
+    let head = render(&mut app, &bytes, 240, 320);
     assert_eq!(
         app.ui.next_wake_ms,
         Some(planned.map_or(HEAD_REST_MS, |w| w.min(HEAD_REST_MS))),
@@ -52,8 +37,7 @@ fn a_long_name_scrolls_inside_its_row_and_stops_when_the_screen_leaves() {
     assert_eq!(dirty.region, Some(name_row), "clipped to the name's text row");
     assert_eq!(app.ui.next_wake_ms, Some(STEP_MS), "the next step is armed");
 
-    let mut stepped = Buf::new(240, 320);
-    render(&mut app, &bytes, &mut stepped);
+    let stepped = render(&mut app, &bytes, 240, 320);
     let mut moved = 0;
     for y in 0..320 {
         for x in 0..240 {
@@ -67,7 +51,7 @@ fn a_long_name_scrolls_inside_its_row_and_stops_when_the_screen_leaves() {
 
     let _ = app.ui.stack.pop();
     frames.idle(&mut app, HEAD_REST_MS + STEP_MS);
-    render(&mut app, &bytes, &mut stepped);
+    render(&mut app, &bytes, 240, 320);
     assert_eq!(app.ui.marquee, Marquee::default(), "a frame that asks for nothing stops the marquee");
     frames.idle(&mut app, HEAD_REST_MS + 2 * STEP_MS);
     assert_ne!(app.ui.next_wake_ms, Some(STEP_MS), "and nothing wakes for it");

@@ -2,11 +2,9 @@
 //! the active-replaced info card), the single-slot replace rule, the 30 s auto-close, passkey
 //! priority, hold deferral, deleted-route validation, and the trip-received card.
 
-use super::support::{down, keys, quiet_pass, up};
-use crate::catalog_state::CatalogEffect;
+use super::support::{down, keys, routes, took_route_delete, up};
 use crate::screen::UPLOAD_POPUP_TIMEOUT_MS;
-use crate::{App, AppState, BleLink, BleStatus, Gesture, IdleReturn, Mode, RouteSummary, Screen, Settings};
-use obc_map_scene::BBox;
+use crate::{App, AppState, BleLink, BleStatus, Gesture, IdleReturn, Mode, Screen, Settings};
 use obc_ports::{Button, InputClock};
 
 /// A committed route upload, landed exactly as the pass's fact stage lands it. The fact plumbing
@@ -20,34 +18,10 @@ fn trip_upload(app: &mut App, id: crate::CatalogObjectId, replaced: bool) {
     app.on_trip_uploaded(id, replaced);
 }
 
-/// The durable object id one pass asks the store to remove, if the rider's hold requested a delete.
-fn took_route_delete(app: &mut App, ms: u32) -> Option<crate::CatalogObjectId> {
-    match quiet_pass(app, ms).effects.catalog.take() {
-        Some(CatalogEffect::RemoveObject { object, .. }) => Some(object),
-        _ => None,
-    }
-}
-
 /// Deliberately non-positional durable ids, so a test passing an id where an index is expected
 /// fails loudly.
 fn ids() -> [crate::CatalogObjectId; 3] {
     [10, 11, 12]
-}
-
-fn routes() -> [RouteSummary; 3] {
-    let mk = |n: &str, d: u32, c: u32| {
-        let mut name = heapless::String::<48>::new();
-        let _ = name.push_str(n);
-        RouteSummary {
-            name,
-            distance_km: d,
-            climb_m: c,
-            bbox: BBox { min_lon: 0, min_lat: 0, max_lon: 1000, max_lat: 1000 },
-            start_lon: 100,
-            start_lat: 100,
-        }
-    };
-    [mk("Alpha", 10, 100), mk("Beta", 20, 200), mk("Gamma", 30, 300)]
 }
 
 /// An idle app (Home root) with the id-carrying catalog loaded and the boot paint drained. The

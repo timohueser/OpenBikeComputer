@@ -7,15 +7,9 @@ use embedded_graphics::pixelcolor::Rgb888;
 use obc_app::screen::palette;
 use obc_app::{App, AppState};
 use obc_ports::{Button, InputClock};
-use obc_reader::{rgb565_to_rgb888, MapCache, MapTables, Reader, SliceSource};
+use obc_reader::{MapCache, MapTables, Reader, SliceSource};
 
-use crate::common::{build_min_obcm, down, keys, up, Buf};
-
-/// True-color palette color the host `color_fn` resolves a hint hue to.
-fn rgb(c: u16) -> Rgb888 {
-    let (r, g, b) = rgb565_to_rgb888(c);
-    Rgb888::new(r, g, b)
-}
+use crate::common::{build_min_obcm, down, keys, rgb, up, Buf};
 
 #[test]
 fn render_overlay_touches_only_overlay_pixels() {
