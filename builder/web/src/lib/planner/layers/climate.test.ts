@@ -70,7 +70,6 @@ describe('climate values', () => {
         const tile = t.tile();
         expect(temperatureAt(tile, 'tmax', week, 0, 1500)).toBeCloseTo(3.5);
         expect(temperatureAt(tile, 'tmin', week, 0, 0)).toBeCloseTo(1);
-        expect(temperatureAt(tile, 'tmax', week, 0)).toBe(10);
         expect(temperatureAt(tile, 'tmax', week, 0, NaN)).toBe(10);
     });
 

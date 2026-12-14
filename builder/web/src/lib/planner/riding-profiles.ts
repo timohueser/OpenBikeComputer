@@ -56,10 +56,6 @@ const activityPresets: Record<BikeType, string[]> = {
 };
 const skillPresets = ['Technical', 'Alpine'];
 
-export function presetName(profile: string): string {
-    return presetTitles[profile.split('/')[1] ?? ''] ?? 'Balanced';
-}
-
 /** The preset that a plan routes with: its own preset when its activity has it, else Balanced. A saved plan can hold a
  * preset that its activity does not have. */
 export function planPreset(bike: BikeType = 'touring', preset = 'Balanced'): string {
