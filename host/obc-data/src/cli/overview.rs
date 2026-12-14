@@ -359,7 +359,7 @@ fn state(
     let r2 = matches!(target, Target::R2(_));
     let (first, update) = match r2 {
         false => (format!("obc data update {name} --region ID"), format!("obc data update {name}")),
-        true => (format!("obc data publish {name} --dry-run"), format!("obc data publish {name} --dry-run")),
+        true => (format!("obc data publish {name}"), format!("obc data publish {name}")),
     };
     match lock::holder(target) {
         Ok(holder) => {

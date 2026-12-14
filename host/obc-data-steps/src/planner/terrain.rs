@@ -7,11 +7,11 @@ use obc_data::store::Store;
 use obc_dem::reference::TILE_LOG2;
 use obc_dem::step::GLO30;
 use obc_map_core::grid::CellId;
-use planner_router_build::grid::{mercator, tile_bounds};
+use planner_router_build::grid::{cells_in, mercator, tile_bounds};
 use serde_json::json;
 
 use super::whole;
-use crate::device::{invalid, Models};
+use crate::device::{invalid, TerrainBlocks};
 use crate::readers::{self, IOS, WEB_PLANNER};
 use crate::{functions, python};
 
@@ -47,6 +47,94 @@ pub(super) fn step(
     }
 }
 
+/// A zoom 7 square owns complete terrain packs, including their zoom 9 descendants.
+/// Only the overview reads the whole cut and OSM. Its local files key the detailed renders.
+pub(super) fn split(mut overview: Step, bounds: [f64; 4], areas: &[[f64; 4]], reference: Option<&Step>) -> Vec<Step> {
+    let squares = cells_in(bounds, areas, obc_dem::terrain_rgb::DETAIL);
+    if squares.len() < 2 {
+        return vec![overview];
+    }
+    let parts: BTreeMap<_, _> =
+        squares.into_iter().map(|(name, b)| (name.split_once('-').unwrap().1.to_string(), b)).collect();
+    let held: HashSet<_> = reference
+        .into_iter()
+        .flat_map(|step| step.options["tiles"].as_array().unwrap())
+        .filter_map(|s| s.as_str())
+        .collect();
+    overview.options["parts"] = json!(parts);
+    overview.outputs.push("parts".into());
+    overview.client = Client::None;
+    let mut steps = Vec::new();
+    let mut packs = Vec::new();
+    for (id, b) in parts {
+        let local: Vec<_> =
+            areas.iter().filter(|a| a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]).copied().collect();
+        let wanted: HashSet<_> =
+            obc_dem::planner::tiles(obc_dem::planner::sampling_bounds(b)).iter().map(|tile| tile.stem()).collect();
+        let mut inputs = Vec::new();
+        if let Some(Input::Snapshot { source, version, params, .. }) = overview.inputs.first() {
+            let params: Vec<_> = params.iter().filter(|(_, name)| wanted.contains(name)).cloned().collect();
+            if !params.is_empty() {
+                inputs.push(Input::Snapshot {
+                    source: source.clone(),
+                    version: version.clone(),
+                    params,
+                    files: Vec::new(),
+                });
+            }
+        }
+        let files: Vec<_> = obc_dem::planner::reach(b)
+            .tiles()
+            .map(|(i, j)| format!("{i:04}/{j:04}"))
+            .filter(|tile| held.contains(tile.as_str()))
+            .map(|tile| format!("reference/{TILE_LOG2}/{tile}.tif"))
+            .collect();
+        if !files.is_empty() {
+            inputs.push(Input::Step { name: obc_dem::step::REFERENCE.into(), files });
+        }
+        inputs.push(Input::Step { name: overview.name.clone(), files: vec![format!("parts/{id}/")] });
+        let detail = Step {
+            layer: &PLANNER_TERRAIN,
+            name: format!("planner/terrain/detail/{id}"),
+            inputs,
+            options: json!({"square":id,"bounds":b,"areas":local,"attribution":attribution(GLO30),"osm_attribution":attribution("osm-planet")}),
+            outputs: vec!["terrain.mbtiles".into()],
+            run: Run::Rust(&functions::PLANNER_TERRAIN),
+            client: Client::None,
+        };
+        packs.push(pack(&detail, &id));
+        steps.push(detail);
+    }
+    packs.push(pack(&overview, "overview"));
+    let grid = python(
+        &PLANNER_TERRAIN,
+        "planner/terrain/grid",
+        packs.iter().map(|p| Input::step(&p.name)).collect(),
+        json!({"kind":"terrain","bounds":bounds,"join":true}),
+        ("tools.planner_grid_maps", Some("planner-maps")),
+        &["objects", "index.json"],
+    );
+    steps.insert(0, overview);
+    steps.extend(packs);
+    steps.push(grid);
+    steps
+}
+
+fn pack(render: &Step, id: &str) -> Step {
+    let name = &render.name;
+    Step {
+        client: Client::None,
+        ..python(
+            &PLANNER_TERRAIN,
+            &format!("planner/terrain/packs/{id}"),
+            vec![super::layer_files(name, &["terrain.mbtiles"])],
+            json!({"kind":"terrain","bounds":render.options["bounds"],"step":name}),
+            ("tools.planner_grid_maps", Some("planner-maps")),
+            &["objects", "index.json"],
+        )
+    }
+}
+
 /// The mean tiles of `terrain` that the heights in `areas` read, as one archive: the step
 /// `planner/reference`. `None` when the version has no tile there.
 pub(super) fn reference(
@@ -55,20 +143,21 @@ pub(super) fn reference(
     areas: &[[f64; 4]],
     wanted: &mut Vec<Wanted>,
 ) -> Result<Option<Step>, Unplanned> {
+    let Some(blocks) = TerrainBlocks::load(inputs, store, "mean/", wanted)? else { return Ok(None) };
     let tile = |(ti, tj): (u32, u32)| CellId::new(TILE_LOG2.into(), ti.into(), tj.into()).expect("a tile is a cell");
     let reach = areas.iter().flat_map(|area| obc_dem::planner::reach(*area).tiles());
     let tiles: BTreeSet<CellId> = reach.map(tile).collect();
-    // Without a layer, the read writes no note and reads no polygon.
-    let models = Models { tiles: &tiles, pool: "mean/", layer: None };
-    let Some(read) = models.read(inputs, store, &mut BTreeMap::new(), wanted, &mut Vec::new())? else {
-        return Ok(None);
-    };
-    let Input::Snapshot { version, files, .. } = &read else { unreachable!("the models are a snapshot input") };
-    let in_version = |tile: &&CellId| files.contains(&crate::terrain_reference::block_file("mean/", tile.i, tile.j));
-    let held: Vec<String> =
-        tiles.iter().filter(in_version).map(|tile| format!("{:04}/{:04}", tile.i, tile.j)).collect();
-    let Some(unbiased) = unbiased(store, version, held.iter().map(String::as_str), wanted)? else { return Ok(None) };
-    if let Some(key) = unbiased {
+    let Some(read) = blocks.input(&tiles) else { return Ok(None) };
+    let version = &blocks.version;
+    let Some(index) = model_index(store, version, wanted)? else { return Ok(None) };
+    let names: Vec<_> = tiles
+        .iter()
+        .filter(|tile| blocks.block(tile).is_some())
+        .map(|tile| format!("{:04}/{:04}", tile.i, tile.j))
+        .filter(|tile| index["contributors"].get(tile).is_some())
+        .collect();
+    let mut models = names.iter().filter_map(|tile| index["contributors"][tile][0].as_str());
+    if let Some(key) = models.find(|key| !index["sources"][*key]["glo30_bias_m"].is_number()) {
         let id = crate::terrain_reference::ID;
         let example = obc_data::sources::all().iter().find(|source| source.id == format!("dtm-{key}"));
         let example = example.and_then(|source| source.extent).map_or("W,S,E,N".to_string(), |[w, s, e, n]| {
@@ -84,29 +173,21 @@ pub(super) fn reference(
              source prepare {id} --box {example} --dry-run"
         )));
     }
-    let tiles: Vec<String> = tiles.iter().map(|tile| format!("{:04}/{:04}", tile.i, tile.j)).collect();
     Ok(Some(Step {
         client: Client::None,
         ..python(
             &PLANNER_TERRAIN,
             "planner/reference",
             vec![read],
-            json!({"source": crate::terrain_reference::ID, "tiles": tiles, "pool": "mean"}),
+            json!({"source": crate::terrain_reference::ID, "tiles": names, "pool": "mean"}),
             ("host/obc-dem/reference/merge.py", Some("terrain-reference")),
             &["reference"],
         )
     }))
 }
 
-/// The first best model of the tiles `held` that `index.json` of `version` of `terrain` states no
-/// bias of, as `Some(None)` when it states each one. `None` while the store lacks the index; then
-/// `wanted` has its fetch.
-fn unbiased<'a>(
-    store: &Store,
-    version: &str,
-    held: impl Iterator<Item = &'a str>,
-    wanted: &mut Vec<Wanted>,
-) -> Result<Option<Option<String>>, Unplanned> {
+/// A block can cover the edge of a model with no tile on this side of it.
+fn model_index(store: &Store, version: &str, wanted: &mut Vec<Wanted>) -> Result<Option<serde_json::Value>, Unplanned> {
     let id = crate::terrain_reference::ID;
     let params = vec![("file".to_string(), "index.json".to_string())];
     let Some(files) = snapshot_files(store, id, version, &params, &[]).map_err(Unplanned::Failed)? else {
@@ -117,9 +198,7 @@ fn unbiased<'a>(
     let bytes = std::fs::read(path).map_err(|e| Unplanned::Failed(format!("{}: {e}", path.display())))?;
     let index: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|e| Unplanned::Failed(format!("{id}@{version} index.json: {e}")))?;
-    let biased = |key: &str| index["sources"][key]["glo30_bias_m"].is_number();
-    let mut best = held.filter_map(|tile| index["contributors"][tile][0].as_str());
-    Ok(Some(best.find(|key| !biased(key)).map(String::from)))
+    Ok(Some(index))
 }
 
 /// The GLO-30 tiles of `areas` that the tile list names, as an input. A square that it does not
@@ -156,6 +235,64 @@ mod tests {
     use crate::planner::fixtures::{inputs, regions, store, AREA};
     use crate::planner::Planner;
     use obc_data::product::Product;
+
+    #[test]
+    fn an_edge_edit_invalidates_both_detail_packs_but_not_the_distant_one() {
+        use obc_data::engine::{plan::plan, LayerFile, Receipt};
+        use obc_data::store::sha256_hex;
+        let temp = temp("terrain-packs");
+        let store = Store::at(temp.0.join("store"));
+        let areas = [[8.43, 46.49, 8.44, 46.51], [14.5, 46.49, 14.6, 46.51]];
+        let bounds = [8.43, 46.49, 14.6, 46.51];
+        let mut steps = split(step(bounds, &areas, vec![], None), bounds, &areas, None);
+        // Supply the overview's files as fixture bytes. The engine computes the real step keys.
+        steps[0].inputs.clear();
+        let file = |path: String, bytes: &[u8]| {
+            store.put_object(bytes).unwrap();
+            LayerFile { path, size: bytes.len() as u64, sha256: sha256_hex(bytes) }
+        };
+        let build = |steps: &[Step], edge: &[u8]| {
+            let mut work = Vec::new();
+            for step in steps {
+                let plan = plan(&store, steps).unwrap();
+                let Some(build) = plan.builds().find(|b| b.step == step.name) else { continue };
+                work.push(step.name.clone());
+                let key = build.key.clone().unwrap();
+                let mut files = vec![file(step.outputs[0].clone(), key.as_bytes())];
+                if step.name == "planner/terrain" {
+                    for id in ["66-45", "67-45", "69-45"] {
+                        let data = if id == "69-45" { b"east".as_slice() } else { edge };
+                        files.push(file(format!("parts/{id}/index.json"), data));
+                    }
+                }
+                store
+                    .put_layer(&Receipt {
+                        step: step.name.clone(),
+                        layer: step.layer.name.into(),
+                        key,
+                        files,
+                        ..Default::default()
+                    })
+                    .unwrap();
+            }
+            work
+        };
+        assert_eq!(build(&steps, b"old").len(), steps.len());
+        assert!(build(&steps, b"old").is_empty());
+        steps[0].options["edit"] = json!("edge");
+        assert_eq!(
+            build(&steps, b"new"),
+            [
+                "planner/terrain",
+                "planner/terrain/detail/66-45",
+                "planner/terrain/detail/67-45",
+                "planner/terrain/packs/66-45",
+                "planner/terrain/packs/67-45",
+                "planner/terrain/packs/overview",
+                "planner/terrain/grid"
+            ]
+        );
+    }
 
     #[test]
     fn the_terrain_and_the_routing_read_the_mean_tiles_of_terrain_in_their_bounds() {

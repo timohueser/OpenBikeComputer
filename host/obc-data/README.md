@@ -47,6 +47,34 @@ Set a source credential in a terminal: `obc data source credential ID` reads its
 input. The Data screen of the page names each that the sources of an area need.
 Put other secrets, such as the R2 key, in `credentials.env`, never in `tools/obc.local`.
 
+## Bake a test area
+
+From the repository root, choose `--region ID` or `--box west,south,east,north` and a new output
+directory under an existing folder. A bake runs in the foreground and reuses the store. It
+leaves every target alone. Move the result freely. Use `obc data runs RUN` to inspect the work.
+
+```sh
+obc data bake routing --box 7.79,47.99,7.82,48.02 --out /tmp/roads
+obc exec cargo run --release -p planner-router --example query -- /tmp/roads < request.json
+
+obc data bake trailview --box -4.74,56.67,-4.66,56.72 --out /tmp/hills
+obc exec node builder/web/tests/browser/trailview/view.mjs --bake /tmp/hills
+obc exec node builder/web/tests/browser/trailview/shoot.mjs --bake /tmp/hills --gpu --out /tmp/shots
+```
+
+Routing produces an installed graph for a JSON route request. TrailView includes terrain,
+features, ground, rules and four seasons of colour. The viewer starts at the centre of the box
+and computes stamps locally. Canopy and snow are omitted. Use `--view` with the viewer or
+`--views` with the screenshot tool to choose another camera. Omit `--gpu` for slow software rendering.
+
+Before viewing, install the [browser tools](../../builder/web/tests/browser/) and Chromium,
+run `obc exec npm run build:wasm --prefix builder/web`, then
+`obc exec env -u VITE_PLANNER_CONFIG npm run build:trailview --prefix builder/web`.
+Repeat the last command after building against the browser test fixture.
+
+Even a tiny box may fetch a whole road extract or a global source. Check `obc data setup`
+and `obc data sources --box W,S,E,N` for availability. TrailView needs prepared colour data.
+
 ## Run
 
 | Command | Action |
@@ -60,7 +88,7 @@ Put other secrets, such as the R2 key, in `credentials.env`, never in `tools/obc
 | `obc data update local --source geofabrik-extracts@2026-12-01` | Bake the road data of that day in every area: Geofabrik keeps the days of about the last month and the first of each month |
 | `obc data update local --only LAYER` | Bake a layer again after a code change with the same version |
 | `obc data update local --keep planner/terrain,planner/trailview-features` | Keep these layers as the target serves them; the other layers take the new road data |
-| `obc data publish prod --dry-run` | Review a publish to `prod` of what `local` serves; the owner approves its id |
+| `obc data publish prod` | Review what riders would get from `local`. The owner approves the review ID |
 | `obc data publish prod --expect ID` | Publish the approved review to riders; asks, or `--yes` without a terminal. It waits up to 24 h until the follower serves the release |
 | `obc data rollback local` | Serve the rollback release again; a second rollback undoes it |
 | `obc data source refresh natural-earth` | Move a `digest` source to upstream's newest version |

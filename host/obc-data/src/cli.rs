@@ -3,6 +3,7 @@
 
 mod api;
 mod archive_cli;
+mod bake_cli;
 mod copy_cli;
 mod deploy_cli;
 mod get_cli;
@@ -40,6 +41,7 @@ use crate::sources::{Registry, Source};
 use crate::store::{gc, hash_file, FileRecord, Snapshot, Store};
 use api::{confirm, print_json};
 pub use api::{Code, Error};
+pub use bake_cli::Bake;
 
 /// `obc data ui`: serve the page of this machine. It takes the repository root. The binary that
 /// links the page gives it; `obc_data` keeps no page, because the page is GPL.
@@ -58,14 +60,16 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Build a local experiment in a new directory without changing a release.
+    Bake(bake_cli::Args),
     /// Bake what is stale for a target, publish the new release and switch the target to it. The
     /// flags change the settings of the target, which its release keeps.
     Update(update_cli::UpdateArgs),
     /// Switch a target back to its rollback release. The release that served becomes the rollback,
     /// so a second rollback undoes the first.
     Rollback(rollback_cli::RollbackArgs),
-    /// Give a target the release that `local`, this computer, serves, as it is: the same id and
-    /// files. Nothing bakes. Its review says what changes for riders.
+    /// Publish the local release without baking. Run `publish prod` to review it,
+    /// then `publish prod --expect ID` after owner approval. A directory target copies immediately.
     Publish(publish_cli::PublishArgs),
     /// Whether the follower of an R2 target serves the planner releases of its serving release and
     /// of its rollback. Changes nothing.
@@ -155,7 +159,7 @@ enum Command {
 
 /// Run `obc data` with the products and the producers of prepared sources that this binary links,
 /// and its page.
-pub fn main(products: &[&dyn Product], prepared: &[&dyn Prepared], ui: Option<Ui>) -> ExitCode {
+pub fn main(products: &[&dyn Product], prepared: &[&dyn Prepared], bakes: &[Bake], ui: Option<Ui>) -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         // The arguments did not parse, so `--json` is only known as a word among them.
@@ -180,7 +184,7 @@ pub fn main(products: &[&dyn Product], prepared: &[&dyn Prepared], ui: Option<Ui
     ) {
         crate::credentials::load_home();
     }
-    match run(cli, products, prepared, ui) {
+    match run(cli, products, prepared, bakes, ui) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => error.report(json),
     }
@@ -191,12 +195,19 @@ pub fn failed(message: String) -> ExitCode {
     Code::Failed.error(message).report(std::env::args_os().any(|arg| arg == "--json"))
 }
 
-fn run(cli: Cli, products: &[&dyn Product], prepared: &[&dyn Prepared], ui: Option<Ui>) -> Result<(), Error> {
+fn run(
+    cli: Cli,
+    products: &[&dyn Product],
+    prepared: &[&dyn Prepared],
+    bakes: &[Bake],
+    ui: Option<Ui>,
+) -> Result<(), Error> {
     let json = cli.json;
     let Some(command) = cli.command else {
         return overview::overview(&root()?, (products, prepared), json);
     };
     match command {
+        Command::Bake(args) => bake_cli::command(&root()?, bakes, prepared, args, json),
         Command::Update(args) => update_cli::command(&root()?, (products, prepared), args, json),
         Command::Rollback(args) => rollback_cli::command(&root()?, args, json, products),
         Command::Publish(args) => publish_cli::command(&root()?, products, args, json),

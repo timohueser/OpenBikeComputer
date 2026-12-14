@@ -291,7 +291,7 @@ inspect *args:
 # `obc data serve` serves `local` to the apps and follows its updates. `obc data setup` shows
 # what this machine can do; `obc data ui` serves its page, and `obc data open HOST` opens the
 # page of the machine HOST. Every command takes `--json`. Read commands change nothing.
-[doc("Data targets, sources and the store. Args: update TARGET [--region ID | --box W,S,E,N] [--add L] [--remove L] [--source S@V] [--only L,…] | sources --region ID|--box W,S,E,N | get SOURCE… --region ID|--box W,S,E,N [--dry-run | --expect ID] | areas [QUERY] | fetch SOURCE[@VERSION] | runs [RUN] | serve [TARGET] | clean [--apply [--yes]] | setup | ui | open HOST [--json]")]
+[doc("Data targets, sources and the store. Args: bake routing|trailview (--region ID | --box W,S,E,N) --out DIR | publish prod [--expect ID] | rollback TARGET | update TARGET [--region ID | --box W,S,E,N] [--add L] [--remove L] [--source S@V] [--only L,…] | sources --region ID|--box W,S,E,N | get SOURCE… --region ID|--box W,S,E,N [--dry-run | --expect ID] | areas [QUERY] | fetch SOURCE[@VERSION] | runs [RUN] | serve [TARGET] | clean [--apply [--yes]] | setup | ui | open HOST [--json]")]
 [group('maps')]
 data *args:
     #!/usr/bin/env bash

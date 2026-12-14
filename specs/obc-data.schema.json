@@ -264,6 +264,21 @@
       ],
       "type": "object"
     },
+    "Baked": {
+      "properties": {
+        "out": {
+          "type": "string"
+        },
+        "run": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run",
+        "out"
+      ],
+      "type": "object"
+    },
     "Bbox": {
       "description": "Degrees, longitude first.",
       "properties": {

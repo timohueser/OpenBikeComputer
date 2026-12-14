@@ -74,7 +74,7 @@ pub(super) fn steps(
     areas: &[[f64; 4]],
     terrain: Vec<Input>,
     route_sources: Option<&Step>,
-) -> [Step; 5] {
+) -> [Step; 4] {
     let routing_source = work_step(
         &PLANNER_ROUTING_SOURCE,
         vec![Input::step(BOUNDED_OSM)],
@@ -112,15 +112,18 @@ pub(super) fn steps(
         run: Run::Rust(&functions::ROUTING),
         client: Client::All,
     };
-    let overlays = python(
+    [routing_source, routing_roads, routing_costs, routing]
+}
+
+pub(super) fn overlays() -> Step {
+    python(
         &PLANNER_ROUTING,
         "planner/overlays",
-        vec![Input::step(routing.name.clone()), Input::step(PLANNER_BASEMAP.name)],
+        vec![Input::step(PLANNER_ROUTING.name), Input::step(PLANNER_BASEMAP.name)],
         json!({"attribution": attribution("osm-planet")}),
         ("tools.planner_overlays", Some("planner-maps")),
         &["overlays.pmtiles"],
-    );
-    [routing_source, routing_roads, routing_costs, routing, overlays]
+    )
 }
 
 pub(super) fn ways(bounds: [f64; 4]) -> [Step; 2] {

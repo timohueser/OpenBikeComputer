@@ -696,15 +696,8 @@ fn apply(
         kept: update.kept.len(),
         collection: None,
     };
-    if let Some(serving) = serving.as_ref().filter(|serving| serving.serves_as(&next)) {
+    if serving.as_ref().is_some_and(|serving| serving.serves_as(&next)) {
         let (current, _) = base.as_ref().expect("a serving release has a base");
-        // The serving release has every change: a switch to it writes a pointer that drifts.
-        if !release::drift(target, serving)?.is_empty() {
-            enter((run, held), name, Phase::Switch)?;
-            if !release::switch(target, base.as_ref(), &current.serving.id)? {
-                return Err(changed(name, &format!("obc data update {name}")));
-            }
-        }
         updated.serving = current.serving.id.clone();
         return Ok(updated);
     }
@@ -1674,20 +1667,22 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_collection_deletes_nothing_while_a_pointer_drifts_a_manifest_cannot_be_read_or_the_lock_is_lost() {
+    fn a_collection_keeps_everything_on_a_bad_catalogue_an_unreadable_manifest_or_a_lost_lock() {
         let fixture = fixture("update-collect-guards");
         let dir = fixture.scratch.0.join("local");
         let target = Target::Dir(dir.clone());
-        three_releases(&fixture, &target);
+        let (_, _, last) = three_releases(&fixture, &target);
         let before = keys(&target);
-        let pointer = dir.join(POINTERS[0]);
-        let saved = std::fs::read(&pointer).unwrap();
-        std::fs::write(&pointer, b"another publisher").unwrap();
-        let drifted = late(&fixture, &target);
-        assert_eq!(drifted.stopped.as_deref(), Some("cell-catalog/catalog.json is not of the serving release"));
-        assert_eq!((drifted.keys, keys(&target)), (0, before.clone()));
+        let release = Release::read(&target, &last.serving).unwrap();
+        let key = format!("objects/{}", release.pointers[0].sha256);
+        let saved = target.get(&key).unwrap().unwrap();
+        target.remove(&key).unwrap();
+        let missing = late(&fixture, &target);
+        assert!(missing.stopped.unwrap().contains(&key));
+        assert_eq!(missing.keys, 0);
+        target.put(&key, &saved, &crate::target::Condition::Absent).unwrap();
+        assert_eq!(keys(&target), before);
 
-        std::fs::write(&pointer, saved).unwrap();
         let unreadable = release::manifest_key(&"f".repeat(64));
         write(&dir.join(&unreadable), "not a manifest");
         let unknown = late(&fixture, &target);
@@ -2276,12 +2271,12 @@ pub(super) mod tests {
         assert!(release::switch(&target, None, &a).unwrap());
         let (b, _) = crate::serve::tests::release_at(&target, "device b", b"routing b", 2, &api);
         let keys = [release::SERVING, POINTERS[0], POINTERS[1]];
-        let before = keys.map(|key| std::fs::read(dir.join(key)).unwrap());
+        let before = keys.map(|key| target.get(key).unwrap());
 
         let refused = switch_after_ready(&fixture, &target, &b, Duration::from_secs(60)).unwrap_err();
         assert_eq!(refused.message, format!("local unchanged: {reason}"));
         assert_eq!(asked.lock().unwrap().len(), 7, "an answer each 10 s, from 0 to 60 s");
-        assert_eq!(keys.map(|key| std::fs::read(dir.join(key)).unwrap()), before, "release.json and the pointers");
+        assert_eq!(keys.map(|key| target.get(key).unwrap()), before, "release.json and the pointers");
         assert!(!dir.join(release::NEXT).exists(), "the run deletes next.json");
     }
 }

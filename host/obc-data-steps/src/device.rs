@@ -165,10 +165,14 @@ impl Device {
         };
         let outlines = &selection.outlines;
         let land: HashSet<&str> = tile_list.lines().map(str::trim).collect();
-        let (mut steps, mut blocked, mut notes, mut shapes) = (Vec::new(), Vec::new(), Vec::new(), BTreeMap::new());
-        let region: BTreeSet<CellId> = outlines.iter().flat_map(|outline| outline.cells(TILE_LOG2.into())).collect();
+        let blocks = TerrainBlocks::load(inputs, store, "", &mut wanted)?;
+        if !wanted.is_empty() {
+            return Err(Unplanned::NeedsFetch(wanted));
+        }
+        let notes = terrain_notes(inputs, store, outlines, blocks.as_ref(), &mut wanted)?;
+        let (mut steps, mut blocked) = (Vec::new(), Vec::new());
         for (&leaf, cells) in &leaves(outlines, V1_CELL_LOG2.into()) {
-            let reference = reference(inputs, store, (leaf, cells, &region), &mut shapes, &mut wanted, &mut notes)?;
+            let reference = blocks.as_ref().and_then(|blocks| reference(leaf, cells, blocks));
             let terrain = terrain(leaf, cells, &land, &glo30, reference.as_ref());
             steps.extend(reference);
             steps.push(terrain);
@@ -469,7 +473,7 @@ fn map_cells(config: &Config, leaf: LeafId, map: &LeafCells, land_polygons: &str
 
 /// The polygon of a Geofabrik area that holds a national model, with the archive tiles that its
 /// boundary crosses. A step list reads each area once.
-pub(crate) type Shape = (Coverage, BTreeSet<CellId>);
+type Shape = (Coverage, BTreeSet<CellId>);
 
 /// Whether one of `tiles` is in the polygon of one of the `areas` of `source`: the boundary of the
 /// polygon crosses the tile, or the polygon holds the centre of the tile. `None` while the store
@@ -501,17 +505,8 @@ fn in_areas(
     Ok(Some(source.areas.is_empty() || any))
 }
 
-/// The national terrain models of the archive tiles that the terrain cells of `leaf` read with the
-/// halo of the crest rule, merged into the reference archive of the leaf. `None` when no model has
-/// one of those tiles, or while the store lacks a manifest or a polygon; then `wanted` has its fetch.
-fn reference(
-    inputs: &Inputs,
-    store: &Store,
-    (leaf, cells, region): (LeafId, &[CellId], &BTreeSet<CellId>),
-    shapes: &mut BTreeMap<String, Shape>,
-    wanted: &mut Vec<Wanted>,
-    notes: &mut Vec<Note>,
-) -> Result<Option<Step>, Unplanned> {
+/// A leaf reads tiles beyond the region for the crest rule. Missing models there need no note.
+fn reference(leaf: LeafId, cells: &[CellId], blocks: &TerrainBlocks) -> Option<Step> {
     let window_of = |cell: &CellId| {
         let (ci, cj) = (u32::try_from(cell.i).ok()?, u32::try_from(cell.j).ok()?);
         cell_window(ci, cj, V1_POSTING_LOG2, V1_CELL_LOG2)
@@ -519,10 +514,9 @@ fn reference(
     let windows = cells.iter().map(|cell| window_of(cell).expect("a terrain cell has a window"));
     let tile = |(ti, tj): (u32, u32)| CellId::new(TILE_LOG2.into(), ti.into(), tj.into()).expect("a tile is a cell");
     let tiles: BTreeSet<CellId> = windows.flat_map(|window| window.tiles()).map(tile).collect();
-    let models = Models { tiles: &tiles, pool: "", layer: Some((DEVICE_TERRAIN.name, region)) };
-    let Some(read) = models.read(inputs, store, shapes, wanted, notes)? else { return Ok(None) };
+    let read = blocks.input(&tiles)?;
     let tiles: Vec<String> = tiles.iter().map(|tile| format!("{:04}/{:04}", tile.i, tile.j)).collect();
-    Ok(Some(Step {
+    Some(Step {
         client: Client::None,
         ..crate::python(
             &DEVICE_TERRAIN,
@@ -532,80 +526,87 @@ fn reference(
             ("host/obc-dem/reference/merge.py", Some("terrain-reference")),
             &["reference"],
         )
-    }))
+    })
 }
 
-/// The blocks of `terrain` of some archive tiles: the files `<pool>18/<bi:04>/<bj:04>.tif` of the
-/// blocks of those tiles in the version that the target reads, and the `index.json` of the version.
-/// With a `layer`, `notes` on it say where a national model has a height in a block that the
-/// version lacks: the layer uses GLO-30 there until a version adds that region.
-pub(crate) struct Models<'a> {
-    pub tiles: &'a BTreeSet<CellId>,
-    /// `""` for the maximum, `"mean/"` for the mean.
-    pub pool: &'a str,
-    /// The layer that notes a missing tile, and the archive tiles of the region: a cell reaches past
-    /// the region, where it takes GLO-30 without a note.
-    pub layer: Option<(&'a str, &'a BTreeSet<CellId>)>,
+/// Index the prepared archive once per plan. A block can serve many leaves.
+pub(crate) struct TerrainBlocks {
+    pub version: String,
+    pool: &'static str,
+    paths: HashSet<String>,
 }
 
-impl Models<'_> {
-    /// The input of the tiles of `terrain`. `None` when the version has none of the tiles, or while
-    /// the store lacks a manifest or a polygon; then `wanted` has its fetch.
-    pub(crate) fn read(
-        &self,
+impl TerrainBlocks {
+    pub fn load(
         inputs: &Inputs,
         store: &Store,
-        shapes: &mut BTreeMap<String, Shape>,
+        pool: &'static str,
         wanted: &mut Vec<Wanted>,
-        notes: &mut Vec<Note>,
-    ) -> Result<Option<Input>, Unplanned> {
-        let id = crate::terrain_reference::ID;
-        let path = |tile: &CellId| crate::terrain_reference::block_file(self.pool, tile.i, tile.j);
-        let (pinned, held) = match version(inputs, store, id, &[]).map_err(Unplanned::Failed)? {
-            Ok(pinned) => match manifest(store, id, &pinned, wanted)? {
-                Some(manifest) if manifest.format != crate::terrain_reference::FORMAT => {
-                    let (version, format) = (manifest.version, crate::terrain_reference::FORMAT);
-                    return Err(invalid(format!(
-                        "{id}@{version} is of format {}, not {format}. Fix: obc data source prepare {id} --region REGION",
-                        manifest.format
-                    )));
-                }
-                Some(manifest) => (Some(pinned), manifest.files.into_iter().map(|file| file.path).collect()),
-                None => return Ok(None),
-            },
-            Err(_) => (None, BTreeSet::new()),
-        };
-        if let Some((layer, region)) = self.layer {
-            let square = |tile: &CellId| {
-                let (west, south, east, north) = tile.square();
-                [west, south, east, north].map(|udeg| udeg as f64 / 1e6)
-            };
-            let missing: Vec<CellId> = self
-                .tiles
-                .iter()
-                .filter(|tile| !held.contains(&path(tile)) && region.contains(tile))
-                .copied()
-                .collect();
-            for source in sources::all().iter().filter(|source| source.id.starts_with("dtm-") && source.redistribute) {
-                let near: Vec<CellId> = missing.iter().filter(|tile| source.meets(square(tile))).copied().collect();
-                if !near.is_empty() && in_areas(inputs, store, (source, &near), shapes, wanted)? == Some(true) {
-                    let text = format!(
-                        "{id} has no tile of {} here: {layer} uses GLO-30 there. Fix: add this region to {id}: obc data source prepare {id} --region REGION",
-                        source.id
-                    );
-                    let note = Note { layer: layer.into(), text };
-                    if !notes.contains(&note) {
-                        notes.push(note);
-                    }
-                }
-            }
+    ) -> Result<Option<Self>, Unplanned> {
+        use crate::terrain_reference::{FORMAT, ID};
+        let Ok(version) = version(inputs, store, ID, &[]).map_err(Unplanned::Failed)? else { return Ok(None) };
+        let Some(manifest) = manifest(store, ID, &version, wanted)? else { return Ok(None) };
+        if manifest.format != FORMAT {
+            return Err(invalid(format!(
+                "{ID}@{version} is of format {}, not {FORMAT}. Fix: obc data source prepare {ID} --region REGION",
+                manifest.format
+            )));
         }
-        let files: BTreeSet<String> = self.tiles.iter().map(path).filter(|path| held.contains(path)).collect();
-        let mut files: Vec<String> = files.into_iter().collect();
-        let Some(pinned) = pinned.filter(|_| !files.is_empty()) else { return Ok(None) };
-        files.push("index.json".into());
-        Ok(Some(Input::Snapshot { source: id.into(), version: pinned, params: Vec::new(), files }))
+        let paths = manifest.files.into_iter().map(|file| file.path).collect();
+        Ok(Some(Self { version, pool, paths }))
     }
+
+    pub fn block(&self, tile: &CellId) -> Option<&str> {
+        let path = crate::terrain_reference::block_file(self.pool, tile.i, tile.j);
+        self.paths.get(&path).map(String::as_str)
+    }
+
+    pub fn input(&self, tiles: &BTreeSet<CellId>) -> Option<Input> {
+        let paths: BTreeSet<_> = tiles.iter().filter_map(|tile| self.block(tile)).collect();
+        if paths.is_empty() {
+            return None;
+        }
+        let files = paths.into_iter().chain(["index.json"]).map(String::from).collect();
+        Some(Input::Snapshot {
+            source: crate::terrain_reference::ID.into(),
+            version: self.version.clone(),
+            params: Vec::new(),
+            files,
+        })
+    }
+}
+
+/// Report a missing national model once for the requested region, independent of leaf boundaries.
+fn terrain_notes(
+    inputs: &Inputs,
+    store: &Store,
+    outlines: &[Coverage],
+    blocks: Option<&TerrainBlocks>,
+    wanted: &mut Vec<Wanted>,
+) -> Result<Vec<Note>, Unplanned> {
+    let missing: BTreeSet<_> = outlines
+        .iter()
+        .flat_map(|outline| outline.cells(TILE_LOG2.into()))
+        .filter(|tile| blocks.is_none_or(|blocks| blocks.block(tile).is_none()))
+        .collect();
+    let square = |tile: &CellId| {
+        let (west, south, east, north) = tile.square();
+        [west, south, east, north].map(|udeg| udeg as f64 / 1e6)
+    };
+    let mut notes = Vec::new();
+    let mut shapes = BTreeMap::new();
+    for source in sources::all().iter().filter(|source| source.id.starts_with("dtm-") && source.redistribute) {
+        let near: Vec<CellId> = missing.iter().filter(|tile| source.meets(square(tile))).copied().collect();
+        if !near.is_empty() && in_areas(inputs, store, (source, &near), &mut shapes, wanted)? == Some(true) {
+            let layer = DEVICE_TERRAIN.name;
+            let text = format!(
+                "terrain has no tile of {} here: {layer} uses GLO-30 there. Fix: add this region to terrain: obc data source prepare terrain --region REGION",
+                source.id
+            );
+            notes.push(Note { layer: layer.into(), text });
+        }
+    }
+    Ok(notes)
 }
 
 /// The manifest of version `pinned` of the prepared source `id`, or `None` while the store lacks

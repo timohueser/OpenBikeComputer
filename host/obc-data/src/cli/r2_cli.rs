@@ -461,6 +461,9 @@ mod tests {
             let (id, _) = crate::serve::tests::release_at(&target, device, device.as_bytes(), 1, "https://api.test");
             assert!(release::switch(&target, release::serving(&target).unwrap().as_ref(), &id).unwrap());
         }
+        for key in release::POINTERS {
+            target.put(key, b"{}", &crate::target::Condition::Any).unwrap();
+        }
         (scratch, target)
     }
 

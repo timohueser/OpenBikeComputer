@@ -36,7 +36,7 @@ pub static PLANNER_TRAILVIEW_COLOUR: Layer = whole("planner/trailview-colour", 2
 /// Its format is `canopy_format` of `specs/trailview-tiles.md`.
 pub static PLANNER_TRAILVIEW_CANOPY: Layer = whole("planner/trailview-canopy", 1, &[&WEB_PLANNER]);
 
-pub(super) fn features(root: &Path, bounds: [f64; 4], sea: Input) -> Result<[Step; 2], Unplanned> {
+pub(super) fn features(bounds: [f64; 4], sea: Input) -> Result<Step, Unplanned> {
     let kinds: serde_json::Value = serde_json::from_str(include_str!("../../../../data/trailview/kinds.json"))
         .map_err(|e| Unplanned::Failed(format!("data/trailview/kinds.json: {e}")))?;
     let roads: serde_json::Value = serde_json::from_str(include_str!("../../../../data/trailview/roads.json"))
@@ -57,7 +57,7 @@ pub(super) fn features(root: &Path, bounds: [f64; 4], sea: Input) -> Result<[Ste
     let waterways = obc_trailview_features::kinds::waterway_rows(&waterways);
     let finishes = obc_trailview_features::kinds::finish_rows(&finishes);
     let parts = obc_trailview_features::kinds::part_rows(&parts);
-    let features = Step {
+    Ok(Step {
         layer: &PLANNER_TRAILVIEW_FEATURES,
         name: "planner/trailview-features".into(),
         inputs: vec![Input::step(MERGED), Input::step("planner/terrain/grid"), sea],
@@ -67,8 +67,11 @@ pub(super) fn features(root: &Path, bounds: [f64; 4], sea: Input) -> Result<[Ste
         outputs: vec!["trailview-features.pmtiles".into()],
         run: Run::Rust(&functions::TRAILVIEW_FEATURES),
         client: Client::All,
-    };
-    let stamps = Step {
+    })
+}
+
+pub(super) fn stamps(root: &Path, bounds: [f64; 4]) -> Result<Step, Unplanned> {
+    Ok(Step {
         layer: &PLANNER_TRAILVIEW_FEATURES,
         name: "planner/trailview-stamps".into(),
         inputs: vec![Input::step("planner/trailview-features")],
@@ -79,8 +82,7 @@ pub(super) fn features(root: &Path, bounds: [f64; 4], sea: Input) -> Result<[Ste
         outputs: vec!["trailview-stamps.pmtiles".into()],
         run: Run::Rust(&functions::TRAILVIEW_STAMPS),
         client: Client::All,
-    };
-    Ok([features, stamps])
+    })
 }
 
 /// The canopy layer of `bounds`: the blocks of `forest` that `outline`, the outline of the region,

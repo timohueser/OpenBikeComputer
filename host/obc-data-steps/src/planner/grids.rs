@@ -64,7 +64,7 @@ pub(super) fn finish(
         .iter_mut()
         .filter_map(|step| {
             let kind = step.name.strip_prefix("planner/")?;
-            if !maps.contains(&kind) {
+            if !maps.contains(&kind) || step.options.get("parts").is_some() && kind == "terrain" {
                 return None;
             }
             step.client = Client::None;

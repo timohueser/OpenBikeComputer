@@ -70,6 +70,13 @@ pub fn reach([west, south, east, north]: [f64; 4]) -> Window {
     }
 }
 
+/// Include every GLO-30 sample that the shaped heights of this square can read.
+pub fn sampling_bounds([w, s, e, n]: [f64; 4]) -> [f64; 4] {
+    let dy = f64::from(SLACK) / 1e6;
+    let dx = dy / s.abs().max(n.abs()).to_radians().cos();
+    [w - dx, s - dy, e + dx, n + dy]
+}
+
 /// The GLO-30 files of `bounds` in `dir`: a square without a file is sea.
 pub fn tiles_in(dir: &Path, bounds: [f64; 4]) -> Vec<(TileId, PathBuf)> {
     let files = tiles(bounds).into_iter().map(|tile| (tile, dir.join(tile.file_name())));

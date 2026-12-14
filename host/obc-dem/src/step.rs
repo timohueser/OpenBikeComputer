@@ -84,39 +84,139 @@ pub fn terrain(request: &Request) -> Result<(), String> {
     }
 }
 
-/// The terrain of the planner maps. The option `bounds` is `[west, south, east, north]` in
-/// degrees, `attribution` the credit of GLO-30 and `osm_attribution` that of OSM. The layer
-/// `planner/reference`, when the request has it, is the mean archive of the national models below
-/// `reference/`; another layer, when the request has one, is one OSM PBF, whose coastlines and
-/// summits correct GLO-30. The layer is `terrain.mbtiles`: the bytes that `planner-dem` writes from the same GLO-30 tiles,
-/// archive and OSM. With OSM, the metrics name the Osmium version.
+/// Render all zooms for a standalone archive, the shared overview for a large
+/// release, or one detail square with its share of the overview's source data.
 #[cfg(feature = "terrain-rgb")]
 pub fn planner_terrain(request: &Request) -> Result<(), String> {
     let bounds = bounds(&request.options)?;
     let text = |name: &str| request.options[name].as_str().ok_or(format!("option `{name}` is not a string"));
     let credit = text("attribution")?;
-    let reference = reference(request)?;
-    let mut terrain = crate::planner::Terrain::open(&glo30(request, bounds), credit, reference.as_deref(), bounds)?;
-    let osm: Vec<_> = request.layers.iter().filter(|(name, _)| *name != REFERENCE).collect();
-    let pbf = match osm[..] {
-        [] => None,
-        [(name, files)] => match files.values().collect::<Vec<_>>()[..] {
-            [pbf] => Some(pbf),
-            _ => return Err(format!("`{name}` is not one OSM file")),
-        },
-        _ => return Err("the request reads more than one OSM layer".into()),
+    use crate::terrain_rgb::Scope;
+    let (reference, shapes, scope, read) = if let Some(id) = request.options["square"].as_str() {
+        let (x, y) = id.split_once('-').ok_or("expected terrain square x-y")?;
+        let number = |v: &str| v.parse::<u32>().map_err(|e| e.to_string());
+        let parts = request.layers.get("planner/terrain").ok_or("missing terrain overview")?;
+        let part = |file: &str| {
+            parts.get(&format!("parts/{id}/{file}")).ok_or_else(|| format!("terrain square {id} lacks {file}"))
+        };
+        let shapes = read_shapes(part("shapes.json")?)?;
+        let reference = if let Some(files) = request.layers.get(REFERENCE) {
+            let mut local = files.clone();
+            local.insert("reference/index.json".into(), part("index.json")?.clone());
+            let view = request.output.with_file_name("view");
+            obc_data::engine::view(&local, &view)?;
+            Some(view.join("reference"))
+        } else {
+            None
+        };
+        (reference, Some(shapes), Scope::Square(number(x)?, number(y)?), crate::planner::sampling_bounds(bounds))
+    } else {
+        let reference = reference(request)?;
+        let osm: Vec<_> = request.layers.iter().filter(|(name, _)| *name != REFERENCE).collect();
+        let shapes = match osm[..] {
+            [] => None,
+            [(_, files)] if files.len() == 1 => {
+                let work = tempfile::tempdir().map_err(|e| format!("a work folder: {e}"))?;
+                let osmium = obc_osm::OsmiumRunner::default();
+                let shapes = crate::shape::read(&osmium, files.values().next().unwrap(), bounds, work.path())?;
+                let metrics = serde_json::json!({"osmium": osmium.version()?});
+                std::fs::write(&request.metrics, metrics.to_string()).map_err(|e| e.to_string())?;
+                Some(shapes)
+            }
+            _ => return Err("expected one OSM file".into()),
+        };
+        let scope = if let Some(parts) = request.options.get("parts") {
+            let parts = serde_json::from_value(parts.clone()).map_err(|e| e.to_string())?;
+            write_parts(&request.output, parts, reference.as_deref(), shapes.as_ref())?;
+            Scope::Overview
+        } else {
+            Scope::Whole
+        };
+        (reference, shapes, scope, bounds)
     };
-    if let Some(pbf) = pbf {
-        let work = tempfile::tempdir().map_err(|e| format!("a work folder: {e}"))?;
-        let osmium = obc_osm::OsmiumRunner::default();
-        terrain = terrain.shaped(crate::shape::read(&osmium, pbf, bounds, work.path())?, text("osm_attribution")?);
-        let metrics = serde_json::json!({"osmium": osmium.version()?});
-        std::fs::write(&request.metrics, metrics.to_string())
-            .map_err(|e| format!("{}: {e}", request.metrics.display()))?;
+    let mut terrain = crate::planner::Terrain::open(&glo30(request, read), credit, reference.as_deref(), bounds)?;
+    if let Some(shapes) = shapes {
+        terrain = terrain.shaped(shapes, text("osm_attribution")?);
     }
     let text = bounds.map(|value| value.to_string()).join(",");
     let areas = boxes(&request.options, "areas")?;
-    crate::terrain_rgb::write(&mut terrain, bounds, &areas, &text, &request.output.join("terrain.mbtiles"))
+    crate::terrain_rgb::write_scope(&mut terrain, bounds, &areas, &text, &request.output.join("terrain.mbtiles"), scope)
+}
+
+/// Keep the overview's full OSM and archive indexes out of the detail receipts. A line
+/// crossing a square can have both endpoints outside it, so select by the line's extent.
+#[cfg(feature = "terrain-rgb")]
+fn write_parts(
+    output: &std::path::Path,
+    parts: BTreeMap<String, [f64; 4]>,
+    reference: Option<&std::path::Path>,
+    shapes: Option<&crate::shape::Features>,
+) -> Result<(), String> {
+    use serde_json::json;
+    let read = |dir: &std::path::Path| -> Result<Value, String> {
+        let data = std::fs::read(dir.join("index.json")).map_err(|e| e.to_string())?;
+        serde_json::from_slice(&data).map_err(|e| e.to_string())
+    };
+    let index = reference.map(read).transpose()?;
+    let lines: Vec<_> = shapes
+        .into_iter()
+        .flat_map(|(lines, _)| lines)
+        .map(|line| {
+            let mut b = [180.0_f64, 90.0_f64, -180.0_f64, -90.0_f64];
+            for &[lat, lon] in line {
+                b = [b[0].min(lon), b[1].min(lat), b[2].max(lon), b[3].max(lat)];
+            }
+            (b, line)
+        })
+        .collect();
+    for (id, bounds) in parts {
+        let dir = output.join("parts").join(id);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let [w, s, e, n] = crate::shape::padded(bounds);
+        let coasts: Vec<_> = lines
+            .iter()
+            .filter(|(b, _)| b[0] <= e && b[1] <= n && b[2] >= w && b[3] >= s)
+            .map(|(_, line)| line)
+            .collect();
+        let peaks: Vec<_> = shapes
+            .into_iter()
+            .flat_map(|(_, peaks)| peaks)
+            .filter_map(|peak| {
+                let [lat, lon] = peak.at;
+                (w <= lon && lon <= e && s <= lat && lat <= n).then_some((peak.at, peak.ele))
+            })
+            .collect();
+        let bytes = serde_json::to_vec(&(coasts, peaks)).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("shapes.json"), bytes).map_err(|e| e.to_string())?;
+        if let Some(index) = &index {
+            let mut local = json!({
+                "schema":index["schema"], "step_log2":index["step_log2"], "tile_log2":index["tile_log2"],
+                "pool":index.get("pool").cloned().unwrap_or(json!("max")),
+                "tiles":{}, "sources":{}, "contributors":{}, "sha256":{}
+            });
+            for (i, j) in crate::planner::reach(bounds).tiles() {
+                let tile = format!("{i:04}/{j:04}");
+                let Some(keys) = index["contributors"][&tile].as_array() else { continue };
+                for key in keys.iter().filter_map(Value::as_str) {
+                    if local["sources"].get(key).is_none() {
+                        local["sources"][key] = index["sources"][key].clone();
+                    }
+                }
+                for field in ["tiles", "contributors", "sha256"] {
+                    local[field][&tile] = index[field][&tile].clone();
+                }
+            }
+            std::fs::write(dir.join("index.json"), local.to_string()).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "terrain-rgb")]
+fn read_shapes(path: &std::path::Path) -> Result<crate::shape::Features, String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let (lines, peaks): (_, Vec<([f64; 2], f64)>) = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    Ok((lines, peaks.into_iter().map(|(at, ele)| crate::shape::Peak { at, ele }).collect()))
 }
 
 /// The step of the mean archive of the national models that the planner reads.
