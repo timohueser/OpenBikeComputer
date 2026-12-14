@@ -597,7 +597,7 @@ mod tests {
             seed ^= seed << 17;
             seed
         };
-        for _ in 0..40 {
+        for _ in 0..200 {
             let mut stream = Vec::new();
             let mut sent = Vec::new();
             for k in 0..4 {
@@ -606,16 +606,23 @@ mod tests {
                 for _ in 0..next() % 5 {
                     stream.push(if next() % 4 == 0 { SYNC1 } else { (next() as u8).max(SYNC2 + 1) });
                 }
-                let payload: Vec<u8> = (0..next() % 40).map(|_| next() as u8).collect();
-                let (class, id) = (next() as u8, next() as u8);
-                let mut framed = [0u8; 48];
-                let n = frame(&mut framed, class, id, &payload).unwrap();
-                stream.extend_from_slice(&framed[..n]);
-                if k == 1 {
-                    // The second frame arrives with a wrong checksum.
-                    *stream.last_mut().unwrap() ^= 0x5A;
-                } else {
-                    sent.push((class, id, payload));
+                // The second frame arrives with a wrong checksum. It holds no sync byte of its
+                // own: a false sync with a long length would rightly make the scanner wait.
+                loop {
+                    let payload: Vec<u8> = (0..next() % 40).map(|_| next() as u8).collect();
+                    let (class, id) = (next() as u8, next() as u8);
+                    let mut framed = [0u8; 48];
+                    let n = frame(&mut framed, class, id, &payload).unwrap();
+                    if k != 1 {
+                        sent.push((class, id, payload));
+                    } else {
+                        framed[n - 1] ^= 0x5A;
+                        if framed[1..n].contains(&SYNC1) {
+                            continue;
+                        }
+                    }
+                    stream.extend_from_slice(&framed[..n]);
+                    break;
                 }
             }
             for cut in 0..=stream.len() {

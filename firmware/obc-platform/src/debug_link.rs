@@ -887,22 +887,34 @@ mod handoff_tests {
     }
 
     /// Bytes from the wire reach the drain of their kind, each sample once and input in order.
+    /// Every line but injected input wakes the ride loop, once.
     #[test]
     fn a_fed_stream_reaches_each_drain_once() {
         let hub = SensorHub::new();
         let mut reader = LineReader::new();
         assert!(ready(wait_event()).is_none(), "nothing arrived yet");
-        // The first chunk ends inside a line.
-        let stream: &[&[u8]] = &[
-            b"F 1 2 90.5 5.0\nA 612.5\nC 27",
-            b"0\nH 156\nP 240\nR 0\nZ 0.5\nN 1 2 3 4\ndfu-install\nride-damage metadata\n",
-            b"ride-repair-fail\nstore-census\nsound urgent loud\nK s d\nK s u\nK t -2\n",
-        ];
-        for chunk in stream {
-            feed_bytes(&mut reader, chunk, hub.injector());
+        feed_bytes(&mut reader, b"C 27", hub.injector());
+        assert!(ready(wait_event()).is_none(), "half a line is no sample");
+        for (line, wakes) in [
+            ("0\n", true),
+            ("F 1 2 90.5 5.0\n", true),
+            ("A 612.5\n", true),
+            ("H 156\n", true),
+            ("P 240\n", true),
+            ("R 0\n", true),
+            ("Z 0.5\n", true),
+            ("N 1 2 3 4\n", true),
+            ("dfu-install\n", true),
+            ("ride-damage metadata\n", true),
+            ("ride-repair-fail\n", true),
+            ("store-census\n", true),
+            ("sound urgent loud\n", true),
+            ("K s d\nK s u\nK t -2\n", false),
+        ] {
+            feed_bytes(&mut reader, line.as_bytes(), hub.injector());
+            assert_eq!(ready(wait_event()).is_some(), wakes, "{line:?}");
+            assert!(ready(wait_event()).is_none(), "{line:?} wakes once");
         }
-        assert!(ready(wait_event()).is_some(), "a sample wakes the ride loop");
-        assert!(ready(wait_event()).is_none(), "once");
 
         let fix = Fix { lat: 1, lon: 2, course: Some(90.5), speed_mps: Some(5.0) };
         assert_eq!((DebugLocation.poll(), DebugLocation.poll()), (Some(fix), None));
