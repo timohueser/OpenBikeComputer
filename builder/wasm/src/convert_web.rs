@@ -66,17 +66,7 @@ mod web {
         crate::convert::track_to_gpx(bytes, name).map_err(to_js)
     }
 
-    /// Build the JS exception as a real `Error` instance, so it carries a stack and survives
-    /// `instanceof Error`, with the stable code hung off it as a plain property.
-    ///
-    /// A `#[wasm_bindgen]` struct would cross the boundary too, but it would not be an `Error`, so
-    /// `catch (e) { e.message }` and every logger that formats errors would come up empty.
     fn to_js(f: ConvertFailure) -> JsValue {
-        let err = js_sys::Error::new(&f.message);
-        err.set_name("ObcConvertError");
-        // `Reflect::set` only fails on a frozen target, and `err` is fresh. Ignored rather than
-        // unwrapped, so a surprise here still throws a usable Error instead of trapping the module.
-        let _ = js_sys::Reflect::set(&err, &JsValue::from_str("code"), &JsValue::from_str(f.code.as_str()));
-        err.into()
+        crate::browser::coded_error("ObcConvertError", &f.message, f.code.as_str())
     }
 }

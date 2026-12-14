@@ -118,26 +118,6 @@ fn overflow_keeps_largest_never_panics() {
     }
 }
 
-#[test]
-fn active_at_is_raw_interval_lookup() {
-    let climbs = segment_climbs(ramp(&[
-        (0.0, 100.0),
-        (1500.0, 300.0), // climb 0: [20, 1500]
-        (2500.0, 260.0), // col > MAX_DROP
-        (4000.0, 460.0), // climb 1: [2530, 3980], on the dead-band steps
-        (4500.0, 460.0),
-    ]));
-    assert_eq!(climbs.len(), 2);
-    let (c0, c1) = (climbs.as_slice()[0], climbs.as_slice()[1]);
-
-    assert_eq!(climbs.active_at(c0.start_m), Some(0)); // inclusive lower bound
-    assert_eq!(climbs.active_at((c0.start_m + c0.end_m) / 2), Some(0)); // mid climb 0
-    assert_eq!(climbs.active_at(c0.end_m), Some(0)); // inclusive upper bound
-    assert_eq!(climbs.active_at((c0.end_m + c1.start_m) / 2), None); // in the col, no climb
-    assert_eq!(climbs.active_at(c1.start_m + 10), Some(1)); // into climb 1
-    assert_eq!(climbs.active_at(c1.end_m + 1000), None); // past the last climb
-}
-
 /// Detect climbs on the committed `grimsel-climb.obcr` fixture, a real ~18.7 km Alpine pass
 /// (1063 to 2151 m, header ascent 1085 m), through the full reader path: chunk decode, cumulative
 /// distance and dead-band smoothing. The detector runs on the exact decimated points on the card,

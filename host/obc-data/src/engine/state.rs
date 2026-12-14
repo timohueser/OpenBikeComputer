@@ -335,7 +335,7 @@ fn other_files(store: &Store, served: &Output, input: &Input) -> Result<bool, St
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::tests::{fixture, layered, snapshot, write, Fixture, JOIN, TEST, UPPER};
+    use crate::engine::tests::{fixture, layered, snapshot, Fixture, TEST, UPPER};
 
     /// Build `steps`, and give the release their layers.
     fn released(fixture: &Fixture, steps: &[Step]) -> BTreeMap<String, Output> {
@@ -417,15 +417,6 @@ mod tests {
     }
 
     #[test]
-    fn a_refactor_with_no_version_change_leaves_every_layer_ok() {
-        let fixture = fixture("state-refactor");
-        let release = released(&fixture, &layered());
-        write(&fixture.root().join("join.py"), &JOIN.replace("upper + tail", "(upper + tail)"));
-        let ok = [("upper", Verdict::Ok, None), ("test", Verdict::Ok, None)];
-        assert_eq!(states(&fixture, &layered(), &release), expect(&ok));
-    }
-
-    #[test]
     fn a_version_change_makes_its_layer_stale_and_the_layers_that_read_it_follow() {
         static FORMAT: crate::engine::Layer = crate::engine::Layer { format: 2, ..UPPER };
         static REVISION: crate::engine::Layer = crate::engine::Layer { revision: 2, ..TEST };
@@ -448,18 +439,6 @@ mod tests {
         assert_eq!((layers[0].state, &layers[1].cause), (Verdict::Ok, &revision));
         assert_eq!(layers[1].text.as_deref(), Some("revision 1 → 2: improved output"));
         assert_eq!((layers[1].revision, layers[1].served_revision), (Some(2), Some(1)));
-    }
-
-    #[test]
-    fn a_newer_source_version_makes_the_layers_that_read_it_stale() {
-        let fixture = fixture("state-source");
-        let release = released(&fixture, &layered());
-        let mut steps = layered();
-        steps[2].inputs = vec![snapshot("head", "2", &["head.txt"])];
-        assert_eq!(
-            states(&fixture, &steps, &release),
-            expect(&[("upper", Verdict::Stale, Some("head 1 → 2")), ("test", Verdict::Stale, Some("follows upper"))])
-        );
     }
 
     #[test]

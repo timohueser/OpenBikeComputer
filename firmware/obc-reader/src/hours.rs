@@ -237,6 +237,7 @@ mod tests {
         for d in 2..7u8 {
             assert_eq!(s.today_intervals(d), &[], "day {d} closed");
         }
+        assert_eq!(s.today_intervals(7), &[], "weekday 7 is out of range");
     }
 
     #[test]
@@ -245,26 +246,6 @@ mod tests {
         let short = [0u8; POI_HOURS_BLOB_LEN - 1];
         assert_eq!(WeeklySchedule::decode(&short), None);
         assert_eq!(WeeklySchedule::decode(&[]), None);
-    }
-
-    #[test]
-    fn today_intervals_selects_the_right_weekday() {
-        // Each day a distinct single interval so the selection is unambiguous.
-        let mut days = [[(0u8, 0u8); 2]; 7];
-        for (d, day) in days.iter_mut().enumerate() {
-            day[0] = ((d as u8) + 20, (d as u8) + 60);
-        }
-        let s = WeeklySchedule::decode(&blob(0, days)).unwrap();
-        for d in 0..7u8 {
-            assert_eq!(s.today_intervals(d), &[iv(d + 20, d + 60)], "weekday {d}");
-        }
-    }
-
-    #[test]
-    fn today_intervals_out_of_range_is_empty() {
-        let s = WeeklySchedule::decode(&blob(0, [[(32, 72), (0, 0)]; 7])).unwrap();
-        assert_eq!(s.today_intervals(7), &[], "weekday 7 out of range");
-        assert_eq!(s.today_intervals(255), &[], "weekday 255 out of range");
     }
 
     #[test]

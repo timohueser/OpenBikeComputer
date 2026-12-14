@@ -77,7 +77,7 @@ pub fn vertices(route: &Route) -> Vec<P> {
 }
 
 /// Metres from `p` to the segment `a`–`b`.
-fn to_segment(p: P, a: P, b: P) -> f64 {
+pub fn to_segment(p: P, a: P, b: P) -> f64 {
     geometry::project(point(p), point(a), point(b)).1
 }
 
@@ -392,10 +392,7 @@ pub fn shape<H: Host>(
     let (line, tips) = dense(given, tips);
     let (line, tips) = (&line[..], &tips[..]);
     let n = line.len();
-    let mut along = vec![0.0];
-    for w in line.windows(2) {
-        along.push(along[along.len() - 1] + distance(w[0], w[1]));
-    }
+    let along = geometry::cumulative(&line.iter().map(|&p| point(p)).collect::<Vec<_>>());
     let total = along[n - 1];
     let mut plan: Vec<usize> = [0, n - 1].into_iter().chain(tips.iter().copied()).collect();
     if closed {

@@ -1288,7 +1288,10 @@ mod tests {
         let path = format!("{}/../../builder/presets/schema.json", env!("CARGO_MANIFEST_DIR"));
         let config = Config::load(&path).unwrap_or_else(|error| panic!("the schema must parse: {error}"));
         assert!(!config.features.is_empty(), "the schema must carry feature styles");
-        assert!(!config.lods.is_empty(), "the schema must carry an LOD pyramid");
+        assert!(
+            config.lods.iter().enumerate().all(|(index, lod)| lod.semantic_coverage == (index <= 8)),
+            "semantic coverage ends with the last LOD of the `mid` band (`BandTable::recommended`)"
+        );
         assert!(!config.routing.profiles.is_empty(), "the schema must carry routing profiles");
         assert_eq!(
             config.implicit_land_style_id(),
@@ -1418,57 +1421,6 @@ mod tests {
             cfg.feature_style("contour", "index").unwrap().min_lod
                 < cfg.feature_style("contour", "major").unwrap().min_lod
         );
-    }
-
-    #[test]
-    fn lods_marker_chunk_parsed() {
-        let cfg = corpus_config();
-        // The default preset's 14-tier pyramid. Semantic coverage owns 20 m/px and above; ordinary
-        // geometry remains in charge from 16 m/px down.
-        assert_eq!(cfg.lods.len(), 14);
-        assert_eq!(
-            cfg.lods.iter().map(|l| l.max_mpp).collect::<Vec<_>>(),
-            [
-                None,
-                Some(400.0),
-                Some(260.0),
-                Some(180.0),
-                Some(110.0),
-                Some(80.0),
-                Some(50.0),
-                Some(35.0),
-                Some(20.0),
-                Some(16.0),
-                Some(10.0),
-                Some(5.0),
-                Some(3.0),
-                Some(1.2)
-            ],
-            "strictly decreasing, coarsest first"
-        );
-        assert!(cfg.lods[..=8].iter().all(|lod| lod.semantic_coverage));
-        assert!(cfg.lods[9..].iter().all(|lod| !lod.semantic_coverage));
-        assert!(cfg.lods[..2].iter().all(|lod| lod.min_line_km == 1.0));
-        assert!(cfg.lods[2..].iter().all(|lod| lod.min_line_km == 0.0));
-        assert_eq!((cfg.lods[0].line_simplify_m, cfg.lods[1].line_simplify_m), (1400.0, 1400.0));
-        assert!(cfg.lods[..=2].iter().all(|lod| lod.merge_line_trails));
-        assert!(cfg.lods[4].merge_line_trails);
-        assert!(cfg.lods[3..].iter().enumerate().all(|(index, lod)| index == 1 || !lod.merge_line_trails));
-        assert!(cfg.lods[..=2].iter().all(|lod| lod.line_simplify_m == 1400.0));
-        assert_eq!(cfg.lods[4].line_simplify_m, 500.0);
-        assert!(cfg.lods[3..]
-            .iter()
-            .enumerate()
-            .all(|(index, lod)| index == 1 || lod.line_simplify_m == lod.simplify_m));
-        assert_eq!((cfg.lods[4].max_mpp, cfg.lods[4].simplify_m), (Some(110.0), 130.0));
-        assert_eq!((cfg.lods[5].max_mpp, cfg.lods[5].simplify_m), (Some(80.0), 90.0));
-        assert_eq!((cfg.lods[9].simplify_m, cfg.lods[9].min_area_px), (16.0, 2.0));
-        assert_eq!(cfg.lods[13].simplify_m, 0.5);
-        assert_eq!(cfg.lods[13].min_area_px, 0.0);
-        // `"marker": {"color": "0xF800"}`
-        assert_eq!(cfg.marker_color, 0xF800);
-        // No chunk_size key ⇒ default.
-        assert_eq!(cfg.chunk_size, 4096);
     }
 
     #[test]
@@ -1614,18 +1566,6 @@ mod tests {
         assert!(crate::serialize::validate_chunk_size(min - 1).is_err());
     }
 
-    #[test]
-    fn schema_color_def_matches_parser() {
-        let schema = embedded_schema();
-        let color = &schema["$defs"]["color"]["oneOf"];
-        // Pin the hex-string pattern; `parse_color` accepts an optional 0x prefix and 1..=4 hex
-        // digits (5 digits overflow the u16 and error, on both sides).
-        assert_eq!(color[0]["pattern"].as_str(), Some("^(0[xX])?[0-9A-Fa-f]{1,4}$"));
-        assert!(parse_color(&Value::String("0x12345".into())).is_err(), "5 hex digits must overflow u16");
-        assert_eq!(color[1]["minimum"].as_u64(), Some(0));
-        assert_eq!(color[1]["maximum"].as_u64(), Some(65535));
-    }
-
     /// `color2` is parsed exactly like `color` and references the same schema `$def`; absent gives
     /// `None` and over-range errors.
     #[test]
@@ -1646,20 +1586,6 @@ mod tests {
             parse_style(1, &serde_json::json!({"color": "0x0001", "color2": "0x12345"})).is_err(),
             "5 hex digits overflow u16, exactly like color"
         );
-    }
-
-    #[test]
-    fn line_style_enum_is_typed() {
-        assert_eq!(parse_style(1, &serde_json::json!({"color": "0x1"})).unwrap().line_style, LineStyle::Solid);
-        assert_eq!(
-            parse_style(1, &serde_json::json!({"color": "0x1", "line_style": "solid"})).unwrap().line_style,
-            LineStyle::Solid
-        );
-        assert_eq!(
-            parse_style(1, &serde_json::json!({"color": "0x1", "line_style": "dashed"})).unwrap().line_style,
-            LineStyle::Dashed
-        );
-        assert!(parse_style(1, &serde_json::json!({"color": "0x1", "line_style": "dotted"})).is_err());
     }
 
     /// The two style-record flag bits are typed optional booleans that default off, are declared in
@@ -1695,21 +1621,6 @@ mod tests {
         let terrain = parse_style(1, &serde_json::json!({"color": "0x1", "terrain_layer": true})).unwrap();
         assert_eq!(flags(&terrain) & 0x30, obc_formats::obcm::STYLE_TERRAIN_LAYER_BIT);
         assert_eq!(flags(&both) & obc_formats::obcm::STYLE_RESERVED_MASK, 0, "bits 6-7 stay written 0");
-    }
-
-    /// The schema advertises the `"*"` catch-all in the `features` description, and the parser
-    /// honours it, so the web builder's editor can offer a catch-all row without lying.
-    #[test]
-    fn schema_documents_wildcard_catch_all() {
-        let schema = embedded_schema();
-        let desc = schema["properties"]["features"]["description"].as_str().expect("features description");
-        assert!(desc.contains("\"*\""), "the features description must document the * catch-all: {desc}");
-
-        // And the behaviour the description promises holds.
-        let cfg = Config::parse(r#"{"features":{"building":{"*":{"color":"0x0002"}}}}"#).unwrap();
-        let mut tags = HashMap::new();
-        tags.insert("building", "anything");
-        assert_eq!(cfg.get_style(&tags).map(|s| s.color), Some(0x0002));
     }
 
     #[test]

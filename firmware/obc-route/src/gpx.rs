@@ -91,8 +91,14 @@ impl<'a> ScanCore<'a> {
         Ok(n)
     }
 
-    fn at_source_end(&self) -> bool {
-        self.next_read >= self.src_len
+    /// Keep `buf[pos..]` and read more behind it. `false` at the source end or when the buffer is
+    /// full.
+    fn more(&mut self, pos: usize) -> Result<bool, Error> {
+        if self.next_read >= self.src_len {
+            return Ok(false);
+        }
+        self.pos = pos;
+        Ok(self.refill()? != 0)
     }
 
     /// Locate the next whole `open`-tag element, refilling as needed, and advance past it.
@@ -102,12 +108,8 @@ impl<'a> ScanCore<'a> {
             let window = &self.buf[self.pos..self.filled];
             let Some(rel) = find(window, open) else {
                 // No start tag here. Keep a short tail across the refill, for a split `open`.
-                if self.at_source_end() {
-                    return Ok(None);
-                }
                 let keep = (open.len() - 1).min(self.filled - self.pos);
-                self.pos = self.filled - keep;
-                if self.refill()? == 0 {
+                if !self.more(self.filled - keep)? {
                     return Ok(None);
                 }
                 continue;
@@ -116,11 +118,7 @@ impl<'a> ScanCore<'a> {
 
             // Tag-name boundary: `<wpt` must not match a longer tag name.
             if start + open.len() >= self.filled {
-                if self.at_source_end() {
-                    return Ok(None);
-                }
-                self.pos = start;
-                if self.refill()? == 0 {
+                if !self.more(start)? {
                     return Ok(None);
                 }
                 continue;
@@ -133,11 +131,7 @@ impl<'a> ScanCore<'a> {
 
             // Need the opening tag's '>' in the buffer.
             let Some(gt) = find(&self.buf[start..self.filled], b">") else {
-                if self.at_source_end() {
-                    return Ok(None);
-                }
-                self.pos = start;
-                if self.refill()? == 0 {
+                if !self.more(start)? {
                     return Ok(None);
                 }
                 continue;
@@ -150,11 +144,7 @@ impl<'a> ScanCore<'a> {
 
             // Need the matching close tag so the caller can read the body.
             let Some(rel_close) = find(&self.buf[tag_end..self.filled], close) else {
-                if self.at_source_end() {
-                    return Ok(None);
-                }
-                self.pos = start;
-                if self.refill()? == 0 {
+                if !self.more(start)? {
                     return Ok(None);
                 }
                 continue;

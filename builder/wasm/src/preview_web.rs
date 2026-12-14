@@ -114,14 +114,7 @@ mod web {
         }
     }
 
-    /// Build the JS exception as a real `Error` instance, so it carries a stack and survives
-    /// `instanceof Error`, with the stable code hung off it as a plain property.
     fn to_js(failure: PreviewFailure) -> JsValue {
-        let err = js_sys::Error::new(&failure.message);
-        err.set_name("ObcSkinPreviewError");
-        // `Reflect::set` only fails on a frozen target, and `err` is fresh. Ignored rather than
-        // unwrapped, so a surprise here still throws a usable Error instead of trapping the module.
-        let _ = js_sys::Reflect::set(&err, &JsValue::from_str("code"), &JsValue::from_str(failure.code.as_str()));
-        err.into()
+        crate::browser::coded_error("ObcSkinPreviewError", &failure.message, failure.code.as_str())
     }
 }

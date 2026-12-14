@@ -771,9 +771,9 @@
     //
     // The wasm host (obc-web-demo) owns the device truth behind a small API. This page owns the
     // frame loop, the canvas blit, the input timing and the guided-ride engine. There is one input
-    // path: buttons, keyboard and the engine all queue the same `obc_demo_cmd` strings. Long-press
-    // timers live here: the firmware fires Hold when the 500 ms threshold is crossed, not on
-    // release, so the page does the same and hands the crate finished gestures.
+    // path: buttons, keyboard and the engine all queue the same `obc_demo_cmd` strings. Select and
+    // Back go to the device as they go down and come up. The device decides whether that was a tap
+    // or a hold, so it charges the hold, fills its bar and fires it.
     //
     //   • Readiness gate and poster: the committed device frame shows from first paint. The live
     //     canvas and the controls come alive exactly when `obc_demo_ready()` is true, and no
@@ -796,7 +796,7 @@
       var stage = document.getElementById('device_stage');
       if (!canvas || !stage) return;
       var ctx = canvas.getContext('2d');
-      var HOLD_MS = 500; // the firmware's DEFAULT_HOLD_MS — crossing it turns a press into a hold
+      var HOLD_MS = 500; // the firmware's DEFAULT_HOLD_MS: when a pressed control looks held
       var api = null;
 
       var poster = document.getElementById('device_poster');
@@ -973,8 +973,8 @@
             { cmds: ['enter'], until: ["Map"], label: 'Finish the ride on the device', companionFrame: 0, dwell: 1200 },
             { cmds: ['press'], until: ["RideControl"], label: 'Select pauses the ride', dwell: 1700 },
             { cmds: ['step:1'], until: ["RideControl"], label: 'Move down to Finish', dwell: 1700 },
-            { cmds: ['hold'], until: ["Home"], label: 'Hold Select to finish and save', companionFrame: 1, dwell: 2600 },
-            { cmds: [], until: ["Home"], label: 'The saved track, in the app', companionFrame: 2, dwell: 3600 }
+            { cmds: ['down:select'], until: ["Home"], label: 'Hold Select to finish and save', companionFrame: 1, dwell: 2600 },
+            { cmds: ['up:select'], until: ["Home"], label: 'The saved track, in the app', companionFrame: 2, dwell: 3600 }
           ]
         }
       ];
@@ -1295,7 +1295,12 @@
           inactiveTimer = setTimeout(function () {
             inactiveTimer = null;
             runToken++;                 // cancel any in-flight script (no late step on resume)
-            if (haveApi()) { api.obc_demo_cmd('pause'); api.obc_demo_tick(performance.now()); } // drain, then freeze
+            // Let go of the buttons, drain, then freeze: a button left down would fire its hold on
+            // the first frame back.
+            if (haveApi()) {
+              ['cancel:select', 'cancel:back', 'pause'].forEach(function (c) { api.obc_demo_cmd(c); });
+              api.obc_demo_tick(performance.now());
+            }
             stopLoop();
           }, 1200);
         }
@@ -1386,26 +1391,30 @@
       renderScenarioChrome();
 
       // ---- press/back with the device's long-press semantics -----------------------------------
-      // `visuals` are the elements that mirror the gesture (the control button + the housing's
-      // side button): .pressed on touch, .held once the 500 ms threshold turns it into a hold.
-      function holdable(tap, hold, visuals) {
-        var timer = null, held = false;
+      // `button` is the device button that goes down and up with the control. `visuals` are the
+      // elements that mirror the gesture (the control button + the housing's side button):
+      // .pressed on touch, .held once the 500 ms threshold turns it into a hold.
+      function holdable(button, visuals) {
+        var timer = null, isDown = false;
         function cls(add, name) {
           visuals.forEach(function (v) { if (v) v.classList[add ? 'add' : 'remove'](name); });
         }
         return {
           down: function () {
             if (timer) clearTimeout(timer);
-            held = false;
+            isDown = true;
             cls(true, 'pressed');
-            timer = setTimeout(function () { held = true; cls(true, 'held'); cmd(hold); }, HOLD_MS);
+            cmd('down:' + button);
+            timer = setTimeout(function () { cls(true, 'held'); }, HOLD_MS);
           },
           up: function (cancelled) {
             if (timer) { clearTimeout(timer); timer = null; }
             cls(false, 'pressed');
             cls(false, 'held');
-            if (!held && !cancelled) cmd(tap);
-            held = false;
+            // Only a press of this control's own: a pointer that merely leaves it must not let go
+            // of a button a staged part holds.
+            if (isDown) cmd((cancelled ? 'cancel:' : 'up:') + button);
+            isDown = false;
           }
         };
       }
@@ -1421,7 +1430,7 @@
       });
       document.querySelectorAll('.ctl[data-btn]').forEach(function (btn) {
         var g = btn.getAttribute('data-btn'); // 'press' | 'back'
-        var h = holdable(g, g === 'press' ? 'hold' : 'backhold', [btn, g === 'press' ? sideSelect : sideBack]);
+        var h = holdable(g === 'press' ? 'select' : 'back', [btn, g === 'press' ? sideSelect : sideBack]);
         btn.addEventListener('pointerdown', function (e) { e.preventDefault(); if (!ready()) return; stage.focus({ preventScroll: true }); grabIfDemo(); h.down(); });
         btn.addEventListener('pointerup', function (e) { e.preventDefault(); if (!ready()) return; h.up(false); });
         btn.addEventListener('pointerleave', function () { if (ready()) h.up(true); });
@@ -1460,8 +1469,8 @@
 
       // ---- keyboard, scoped to the focused device stage ----------------------------------------
       var keys = {
-        Enter: holdable('press', 'hold', [sideSelect]),
-        Backspace: holdable('back', 'backhold', [sideBack])
+        Enter: holdable('select', [sideSelect]),
+        Backspace: holdable('back', [sideBack])
       };
       stage.addEventListener('keydown', function (e) {
         if (!ready()) return;
