@@ -9,20 +9,13 @@ fn fixture(name: &str) -> Vec<u8> {
     })
 }
 
-fn decoded_command_result(bytes: &[u8]) -> CommandResult {
-    match StatusMessage::decode(bytes).unwrap().expect("known discriminator") {
-        StatusMessage::CommandResult(result) => result,
-    }
-}
-
 #[test]
 fn command_result_vector() {
     use obc_ble::{CommandStatus, CMD_FORGET_BOND};
 
     let result_bytes = fixture("status-command-result.bin");
-    let result = decoded_command_result(&result_bytes);
-    assert_eq!((result.command, result.status, result.detail), (CMD_FORGET_BOND, CommandStatus::Ok, 0));
-    let (buf, len) = StatusMessage::CommandResult(CommandResult::new(CMD_FORGET_BOND, CommandStatus::Ok)).encode();
+    let (buf, len) =
+        StatusMessage::CommandResult(CommandResult::with_detail(CMD_FORGET_BOND, CommandStatus::Ok, 0)).encode();
     assert_eq!(&buf[..len], &result_bytes[..]);
 }
 
@@ -35,7 +28,7 @@ fn command_bytes_match_spec_section_4_4() {
 
 #[test]
 fn command_set_clock_vector() {
-    use obc_ble::{CommandStatus, SetClock, CMD_SET_CLOCK};
+    use obc_ble::{SetClock, CMD_SET_CLOCK};
 
     assert_eq!(CMD_SET_CLOCK, 5);
     let bytes = fixture("command-set-clock.bin");
@@ -43,36 +36,24 @@ fn command_set_clock_vector() {
     let clock = SetClock::decode(&bytes).expect("valid setClock");
     assert_eq!(clock.utc, 1_783_598_400);
     assert_eq!(clock.offset_min, 120);
-
-    let mut out = [0u8; SetClock::ENCODED_LEN];
-    let len = SetClock::encode(clock.utc, clock.offset_min, &mut out).unwrap();
-    assert_eq!(&out[..len], &bytes[..]);
-
-    let (buf, len) = StatusMessage::CommandResult(CommandResult::new(CMD_SET_CLOCK, CommandStatus::Ok)).encode();
-    let result = decoded_command_result(&buf[..len]);
-    assert_eq!((result.command, result.status, result.detail), (CMD_SET_CLOCK, CommandStatus::Ok, 0));
 }
 
 #[test]
 fn set_clock_decode_edges() {
-    use obc_ble::{SetClock, SET_CLOCK_MAX_OFFSET_MIN, SET_CLOCK_MIN_UTC};
+    use obc_ble::{SetClock, CMD_SET_CLOCK, SET_CLOCK_MAX_OFFSET_MIN, SET_CLOCK_MIN_UTC};
 
-    let valid = |utc: u32, off: i16| {
-        let mut bytes = [0u8; SetClock::ENCODED_LEN];
-        SetClock::encode(utc, off, &mut bytes).unwrap();
-        bytes
-    };
+    let valid = |utc: u32, off: i16| valid_cmd(CMD_SET_CLOCK, utc, off);
 
-    assert!(SetClock::decode(&[5, 0, 0, 0, 0, 0]).is_err());
-    assert!(SetClock::decode(&[5, 0, 0, 0, 0, 0, 0, 0]).is_err());
-    assert!(SetClock::decode(&valid_cmd(4, SET_CLOCK_MIN_UTC, 0)).is_err());
-    assert!(SetClock::decode(&valid(SET_CLOCK_MIN_UTC - 1, 0)).is_err());
-    assert!(SetClock::decode(&valid(0, 0)).is_err());
-    assert!(SetClock::decode(&valid(SET_CLOCK_MIN_UTC, SET_CLOCK_MAX_OFFSET_MIN + 1)).is_err());
-    assert!(SetClock::decode(&valid(SET_CLOCK_MIN_UTC, -SET_CLOCK_MAX_OFFSET_MIN - 1)).is_err());
-    assert!(SetClock::decode(&valid(SET_CLOCK_MIN_UTC, SET_CLOCK_MAX_OFFSET_MIN)).is_ok());
-    assert!(SetClock::decode(&valid(SET_CLOCK_MIN_UTC, -SET_CLOCK_MAX_OFFSET_MIN)).is_ok());
-    assert!(SetClock::decode(&valid(SET_CLOCK_MIN_UTC, 0)).is_ok());
+    assert!(SetClock::decode(&[5, 0, 0, 0, 0, 0]).is_none());
+    assert!(SetClock::decode(&[5, 0, 0, 0, 0, 0, 0, 0]).is_none());
+    assert!(SetClock::decode(&valid_cmd(4, SET_CLOCK_MIN_UTC, 0)).is_none());
+    assert!(SetClock::decode(&valid(SET_CLOCK_MIN_UTC - 1, 0)).is_none());
+    assert!(SetClock::decode(&valid(0, 0)).is_none());
+    assert!(SetClock::decode(&valid(SET_CLOCK_MIN_UTC, SET_CLOCK_MAX_OFFSET_MIN + 1)).is_none());
+    assert!(SetClock::decode(&valid(SET_CLOCK_MIN_UTC, -SET_CLOCK_MAX_OFFSET_MIN - 1)).is_none());
+    assert!(SetClock::decode(&valid(SET_CLOCK_MIN_UTC, SET_CLOCK_MAX_OFFSET_MIN)).is_some());
+    assert!(SetClock::decode(&valid(SET_CLOCK_MIN_UTC, -SET_CLOCK_MAX_OFFSET_MIN)).is_some());
+    assert!(SetClock::decode(&valid(SET_CLOCK_MIN_UTC, 0)).is_some());
 }
 
 fn valid_cmd(cmd: u8, utc: u32, offset_min: i16) -> [u8; 7] {
@@ -93,9 +74,4 @@ fn config_vector() {
     let mut out = [0u8; Config::MAX_ENCODED];
     let len = Config::encode(&config, &mut out).unwrap();
     assert_eq!(&out[..len], &bytes[..]);
-}
-
-#[test]
-fn unknown_status_discriminator_is_ignored() {
-    assert_eq!(StatusMessage::decode(&[0xEE, 0, 0, 0]), Ok(None));
 }

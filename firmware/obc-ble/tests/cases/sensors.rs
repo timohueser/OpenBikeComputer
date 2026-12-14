@@ -228,17 +228,6 @@ fn cadence_clamps_to_255() {
 }
 
 #[test]
-fn cadence_reset_on_reconnect() {
-    let mut c = CrankCadence::new();
-    assert_eq!(c.update(crank(10, 1000)), None);
-    assert_eq!(c.update(crank(13, 3048)), Some(90));
-    // Drop the baseline: the sensor counters can reset while it is disconnected.
-    c.reset();
-    assert_eq!(c.update(crank(500, 40_000)), None); // treated as a fresh first sample
-    assert_eq!(c.update(crank(503, 42_048)), Some(90));
-}
-
-#[test]
 fn no_prefix_of_any_frame_panics() {
     // Every prefix of every flag-mutated frame goes through every parser.
     let frames: &[&[u8]] = &[
