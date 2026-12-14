@@ -237,6 +237,7 @@ mod tests {
         for d in 2..7u8 {
             assert_eq!(s.today_intervals(d), &[], "day {d} closed");
         }
+        assert_eq!(s.today_intervals(7), &[], "weekday 7 is out of range");
     }
 
     #[test]
