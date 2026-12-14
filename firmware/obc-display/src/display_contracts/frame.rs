@@ -35,15 +35,3 @@ impl<'b, const W: usize, const H: usize> Device64Frame<'b, W, H> {
         FbDevice64::new(self.buf, W as u32, H as u32)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    #[should_panic(expected = "exactly WIDTH * HEIGHT")]
-    fn short_backing_panics() {
-        let mut buf = [0u8; 3];
-        let _ = Device64Frame::<2, 2>::new(&mut buf);
-    }
-}

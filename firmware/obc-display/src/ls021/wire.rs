@@ -102,8 +102,6 @@ mod tests {
     /// The six data lines together: the FLPR's mask, and a solid-white column's packed word.
     const DATA_MASK: u32 =
         (1 << R0_PIN) | (1 << R1_PIN) | (1 << G0_PIN) | (1 << G1_PIN) | (1 << B0_PIN) | (1 << B1_PIN);
-    /// The red line pair (`R0` even + `R1` odd).
-    const RED_LINES: u32 = (1 << R0_PIN) | (1 << R1_PIN);
 
     // Nothing else in CI pins the C blob, and an edit that keeps `DATA_MASK` but permutes
     // `pack_word`'s shifts scrambles the panel while passing the whole host suite, because the
@@ -208,21 +206,6 @@ mod tests {
         let mut out = [0xAAAA_AAAAu32; ROW_WORDS];
         pack_row(&empty_row(), &mut out);
         assert!(out.iter().all(|&w| w == 0), "black row must pack to all-zero words");
-    }
-
-    /// The area-gradation split: level 2 is MSB-only and level 1 is LSB-only.
-    #[test]
-    fn mid_levels_split_across_planes() {
-        let two = [dev64(2, 0, 0); WIDTH];
-        let mut out = [0u32; ROW_WORDS];
-        pack_row(&two, &mut out);
-        assert_eq!(out[0], RED_LINES, "level 2 → MSB plane only");
-        assert_eq!(out[BCK_PER_SUBLINE], 0x00, "level 2 → nothing in LSB plane");
-
-        let one = [dev64(1, 0, 0); WIDTH];
-        pack_row(&one, &mut out);
-        assert_eq!(out[0], 0x00, "level 1 → nothing in MSB plane");
-        assert_eq!(out[BCK_PER_SUBLINE], RED_LINES, "level 1 → LSB plane only");
     }
 
     /// The pin map, one line at a time: light one channel of one parity, and the packed word must

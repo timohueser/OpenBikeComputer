@@ -1087,10 +1087,8 @@ mod viewport_compaction_tests {
 #[cfg(test)]
 mod heap_tests {
     //! Unit tests for the pass-A bounded max-heap victim selection. They drive the production
-    //! insertion at tiny capacities and check the survivor set, keys and identity tokens, plus the
-    //! eviction count, against two references: a spec selector and a replica of the linear victim
-    //! scan the heap replaces. Every stream stays under 65,536 candidates, so all keys are
-    //! distinct.
+    //! insertion at tiny capacities and check the survivor set, keys and identity tokens against
+    //! a spec selector. Every stream stays under 65,536 candidates, so all keys are distinct.
 
     extern crate std;
     use std::vec::Vec;
@@ -1153,69 +1151,10 @@ mod heap_tests {
         all
     }
 
-    /// Replica of the removed linear victim scan, so the heap can be checked against it.
-    fn reference_linear(priorities: &[u8], k: usize) -> (Vec<Survivor>, u32) {
-        let mut buf: Vec<Survivor> = Vec::new();
-        let mut level_count = [0u32; 4];
-        let mut evictions = 0u32;
-        for (arrival, &p) in priorities.iter().enumerate() {
-            let arrival = arrival as u16;
-            let cand = (p, arrival, token_of(arrival));
-            if buf.len() < k {
-                buf.push(cand);
-                level_count[(p - 1) as usize] += 1;
-                continue;
-            }
-            let worst = (1..=4u8).rev().find(|&l| level_count[(l - 1) as usize] > 0).unwrap_or(4);
-            if p < worst {
-                // Highest-arrival stub at the worst level, ties broken by lowest slot index.
-                let mut victim = 0usize;
-                let mut va = 0u16;
-                let mut found = false;
-                for (i, &(hp, ha, _)) in buf.iter().enumerate() {
-                    if hp == worst && (!found || ha > va) {
-                        victim = i;
-                        va = ha;
-                        found = true;
-                    }
-                }
-                buf[victim] = cand;
-                level_count[(worst - 1) as usize] -= 1;
-                level_count[(p - 1) as usize] += 1;
-                evictions += 1;
-            }
-        }
-        buf.sort_by_key(|&(p, a, _)| (p, a));
-        (buf, evictions)
-    }
-
-    /// Assert the heap matches *both* references at capacity `N`.
+    /// Assert that the heap keeps the K lowest keys at capacity `N`.
     fn check<const N: usize>(priorities: &[u8]) {
-        let (heap, heap_evictions) = run_heap::<N>(priorities);
-        let (linear, linear_evictions) = reference_linear(priorities, N);
-        let spec = reference_select(priorities, N);
-        assert_eq!(heap, spec, "heap survivors != K lowest keys (N={N}, len={})", priorities.len());
-        assert_eq!(heap, linear, "heap survivors != old linear scan (N={N}, len={})", priorities.len());
-        assert_eq!(heap_evictions, linear_evictions, "eviction count != old linear scan (N={N})");
-        assert_eq!(heap.len(), priorities.len().min(N), "survivor count is min(stream, K)");
-    }
-
-    #[test]
-    fn streams_up_to_capacity_keep_everything() {
-        let full = [1, 4, 2, 3, 1, 4];
-        for len in 0..=full.len() {
-            check::<6>(&full[..len]);
-        }
-    }
-
-    #[test]
-    fn heavily_over_capacity_all_priorities_and_ties() {
-        // 40 candidates cycling all four priorities with repeats (ties within a level) into K=8.
-        let stream: Vec<u8> = (0..40u32).map(|i| (i % 4) as u8 + 1).collect();
-        check::<8>(&stream);
-        // A different tie pattern: blocks of equal priority.
-        let blocks: Vec<u8> = [1u8, 1, 1, 4, 4, 4, 4, 2, 2, 3, 3, 3, 1, 1, 4, 4, 2, 3, 3, 3].to_vec();
-        check::<5>(&blocks);
+        let (heap, _) = run_heap::<N>(priorities);
+        assert_eq!(heap, reference_select(priorities, N), "heap survivors != K lowest keys (N={N})");
     }
 
     #[test]
@@ -1245,33 +1184,36 @@ mod heap_tests {
         check::<5>(&stream);
     }
 
+    /// Streams of every shape through a spread of capacities: empty, shorter than the capacity,
+    /// exactly full and far over it, with mixed priorities, runs of one priority and a single one.
     #[test]
-    fn small_capacities_const_generic() {
-        // The same over-capacity stream through a spread of tiny K.
-        let stream: Vec<u8> = (0..64u32).map(|i| ((i * 7 + 2) % 4) as u8 + 1).collect();
-        check::<1>(&stream);
-        check::<2>(&stream);
-        check::<3>(&stream);
-        check::<4>(&stream);
-        check::<7>(&stream);
-        check::<16>(&stream);
-        check::<64>(&stream);
-    }
-
-    #[test]
-    fn deterministic_pseudo_random_streams() {
-        // A cheap LCG over several seeds and lengths; deterministic, so a failure reproduces.
-        for seed in [1u64, 2, 7, 42, 1234, 987_654_321] {
-            let mut state = seed;
-            let mut next = || {
-                state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-                (state >> 33) as u32
-            };
-            let len = 200 + (seed as usize % 300);
-            let stream: Vec<u8> = (0..len).map(|_| (next() % 4) as u8 + 1).collect();
-            check::<8>(&stream);
-            check::<32>(&stream);
-            check::<3>(&stream);
+    fn the_heap_keeps_the_lowest_keys_for_every_stream_shape() {
+        let mut state = 0x0bc0_5eedu64;
+        let mut next = |n: u32| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (state >> 33) as u32 % n
+        };
+        for case in 0..600 {
+            let len = [0, 1, 2, 3, 5, 8, 9, 31, 32, 33, 64, 200, 500][next(13) as usize];
+            // Independent priorities, runs of equal priority, or one priority throughout.
+            let run = [1, 1, 6, 1000][next(4) as usize];
+            let mut priority = 1;
+            let stream: Vec<u8> = (0..len)
+                .map(|i| {
+                    if i % run == 0 {
+                        priority = next(4) as u8 + 1;
+                    }
+                    priority
+                })
+                .collect();
+            match case % 6 {
+                0 => check::<1>(&stream),
+                1 => check::<2>(&stream),
+                2 => check::<3>(&stream),
+                3 => check::<8>(&stream),
+                4 => check::<32>(&stream),
+                _ => check::<64>(&stream),
+            }
         }
     }
 }

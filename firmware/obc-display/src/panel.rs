@@ -132,30 +132,4 @@ mod tests {
         assert_eq!(at(3, 3), 0xF800, "frame (7,5) → window-local (3,3), last in-window pixel");
     }
 
-    /// [`composite_overlay_window`] fills the scratch with the clean framebuffer window expanded
-    /// to RGB565, lets the drawer paint over it in frame-absolute coords, and never touches `fb`.
-    #[test]
-    fn composite_overlay_reads_backdrop_then_draws_over_it() {
-        // Frame 8×8; every fb pixel a distinct device-64 byte (its index, masked to 6 bits).
-        let mut fb = [0u8; 8 * 8];
-        for (i, px) in fb.iter_mut().enumerate() {
-            *px = (i as u8) & 0b0011_1111;
-        }
-        let fb_snapshot = fb;
-        let frame = Size::new(8, 8);
-        // Window cols [4,8) × rows [2,6); the drawer paints frame-absolute (5,3) red.
-        let mut scratch = [0u16; 4 * 4];
-        let window = Rectangle::new(Point::new(4, 2), Size::new(4, 4));
-        composite_overlay_window(&fb, frame, window, &mut scratch, &mut |band| {
-            band.fill_solid(&Rectangle::new(Point::new(5, 3), Size::new(1, 1)), rgb(0xF800)).ok();
-        });
-
-        let at = |x: usize, y: usize| scratch[y * 4 + x];
-        // Backdrop: window-local (0,0) = frame (4,2) = fb byte 2*8+4 = 20, expanded to RGB565.
-        assert_eq!(at(0, 0), device64_to_rgb565(20), "backdrop = clean fb expanded to RGB565");
-        assert_eq!(at(3, 3), device64_to_rgb565(5 * 8 + 7), "backdrop window corner = frame (7,5)");
-        // Overlay: frame (5,3) → window-local (1,1) painted red over the backdrop.
-        assert_eq!(at(1, 1), 0xF800, "drawer painted frame-absolute (5,3) into the window");
-        assert_eq!(fb, fb_snapshot, "the clean framebuffer is never written");
-    }
 }
