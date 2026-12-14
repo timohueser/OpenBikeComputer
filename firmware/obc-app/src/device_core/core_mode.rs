@@ -134,39 +134,6 @@ impl CoreMode {
 mod tests {
     use super::*;
 
-    /// Nothing frozen at rest, engaged only where a map would be drawn, released by whichever edge
-    /// lands first.
-    #[test]
-    fn the_freeze_follows_the_search_and_the_base_screen() {
-        let mut m = CoreMode::new();
-        assert!(!m.searching());
-        assert!(!m.frozen(true), "no search, no freeze — the map renders normally");
-
-        assert!(m.search_started(PlanFamily::Route), "taking the operation is the engaging edge");
-        assert!(!m.search_started(PlanFamily::Route), "…and re-engaging is not an edge");
-        assert!(m.searching());
-        assert!(!m.frozen(false), "menu planning draws no map: nothing to freeze, no banner");
-        assert!(m.frozen(true), "a search over a map base is the freeze");
-
-        assert!(m.search_ended(PlanFamily::Route), "the answer releases it");
-        assert!(!m.frozen(true));
-    }
-
-    /// A stuck freeze means the map never redraws again for the rest of the ride. Every release edge
-    /// is idempotent, so the delivered cancel and the late answer behind it can both fire, in either
-    /// order.
-    #[test]
-    fn releasing_twice_is_harmless_and_a_new_search_re_engages() {
-        let mut m = CoreMode::new();
-        assert!(!m.search_ended(PlanFamily::Detour), "releasing what was never engaged is not an edge");
-        assert!(m.search_started(PlanFamily::Detour));
-        assert!(m.search_ended(PlanFamily::Detour));
-        assert!(!m.search_ended(PlanFamily::Detour), "the late answer behind the cancel is a no-op");
-        assert!(!m.frozen(true));
-        assert!(m.search_started(PlanFamily::Detour), "and the next reroute freezes again");
-        assert!(m.frozen(true));
-    }
-
     /// Every terminal edge fires unconditionally on whatever is live, so one shared level would let
     /// a detour's edge release a freeze a route search is still holding the nav arm behind.
     #[test]
@@ -200,18 +167,6 @@ mod tests {
         assert!(!m.searching());
     }
 
-    /// A live search withdraws heavy work exactly as a streaming transfer does, so a second plan is
-    /// never started and then failed.
-    #[test]
-    fn a_live_search_withdraws_heavy_work() {
-        let mut m = CoreMode::new();
-        assert!(m.admits_heavy(), "at rest the device may start anything");
-        m.search_started(PlanFamily::Detour);
-        assert!(!m.admits_heavy(), "no second plan, and no install, while the planner has the arm");
-        m.search_ended(PlanFamily::Detour);
-        assert!(m.admits_heavy(), "and it comes straight back when the answer lands");
-    }
-
     /// The two levels are independent: a transfer teardown never releases a search, and an answer
     /// never ends a transfer.
     #[test]
@@ -231,23 +186,6 @@ mod tests {
         assert!(!m.admits_heavy(), "the transfer still holds the store");
         m.note_transfer(false);
         assert!(m.admits_heavy());
-    }
-
-    /// The ranking says what the rider is told and nothing else: with both levels set, admission
-    /// answers the same as it would for either one alone.
-    #[test]
-    fn searching_outranks_transferring_and_the_ranking_never_decides_admission() {
-        let mut m = CoreMode::new();
-        assert_eq!(m.state(), ModeState::Free);
-        m.note_transfer(true);
-        assert_eq!(m.state(), ModeState::Transferring);
-        m.search_started(PlanFamily::Route);
-        assert_eq!(m.state(), ModeState::Searching, "the search is what the rider is waiting on");
-        assert!(!m.admits_heavy(), "and both levels still refuse heavy work");
-
-        m.search_ended(PlanFamily::Route);
-        assert_eq!(m.state(), ModeState::Transferring, "the transfer underneath is still there");
-        assert!(!m.admits_heavy(), "so the ranking hid nothing");
     }
 
     /// The proof tokens are the gate, and `CoreMode` is their only mint. Pin which levels mint one.

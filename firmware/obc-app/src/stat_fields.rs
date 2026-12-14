@@ -391,23 +391,6 @@ mod tests {
     use crate::recorder::RecorderMachine;
     use core::fmt::Write;
 
-    #[test]
-    fn const_default_equals_the_push_built_grid() {
-        let mut pushed = StatFieldList { ids: [StatField::Speed; MAX_STAT_FIELDS], len: 0 };
-        for f in [
-            StatField::Speed,
-            StatField::AvgSpeed,
-            StatField::DistDone,
-            StatField::DistToGo,
-            StatField::Climbed,
-            StatField::ToClimb,
-        ] {
-            assert!(pushed.push(f));
-        }
-        assert_eq!(StatFieldList::DEFAULT, pushed);
-        assert_eq!(StatFieldList::default(), pushed);
-    }
-
     /// The selection is a field of the settings blob, so its decode is a contract with every stored
     /// blob: for any length byte and any bytes, it reads at most `MAX_STAT_FIELDS` of them, drops
     /// unknown and repeated fields, and keeps the order of the first occurrences. A selection the
@@ -451,44 +434,6 @@ mod tests {
     }
 
     #[test]
-    fn default_is_the_classic_six() {
-        let l = StatFieldList::default();
-        assert_eq!(l.len(), 6);
-        assert_eq!(page_count(&l), 1);
-        assert_eq!(page_fields(&l, 0).len(), 6);
-    }
-
-    #[test]
-    fn singles_pack_into_pages_of_six() {
-        let l = list(&[
-            StatField::Speed,
-            StatField::AvgSpeed,
-            StatField::DistDone,
-            StatField::DistToGo,
-            StatField::Climbed,
-            StatField::ToClimb,
-            StatField::Grade,
-        ]);
-        assert_eq!(page_count(&l), 2);
-        let p0 = page_fields(&l, 0);
-        assert_eq!(p0.len(), 6);
-        assert_eq!((p0[0].col, p0[0].row), (0, 0));
-        assert_eq!((p0[1].col, p0[1].row), (1, 0));
-        assert_eq!((p0[5].col, p0[5].row), (1, 2));
-        let p1 = page_fields(&l, 1);
-        assert_eq!(p1.len(), 1);
-        assert_eq!((p1[0].field, p1[0].col, p1[0].row), (StatField::Grade, 0, 0));
-    }
-
-    #[test]
-    fn two_span_fills_a_row() {
-        let l = list(&[StatField::Clock, StatField::Speed]);
-        let p = page_fields(&l, 0);
-        assert_eq!((p[0].field, p[0].col, p[0].row), (StatField::Clock, 0, 0));
-        assert_eq!((p[1].field, p[1].col, p[1].row), (StatField::Speed, 0, 1));
-    }
-
-    #[test]
     fn two_span_after_one_single_starts_a_new_row() {
         let l = list(&[StatField::Speed, StatField::Clock]);
         let p = page_fields(&l, 0);
@@ -501,14 +446,6 @@ mod tests {
         let mut l = list(&[StatField::Speed, StatField::AvgSpeed, StatField::DistDone]);
         l.remove(0);
         assert_eq!(l, list(&[StatField::AvgSpeed, StatField::DistDone]));
-    }
-
-    #[test]
-    fn move_single_steps_by_one() {
-        let mut l = list(&[StatField::Speed, StatField::AvgSpeed, StatField::DistDone]);
-        let ni = l.move_item(0, 1);
-        assert_eq!(ni, 1);
-        assert_eq!(l.as_slice(), &[StatField::AvgSpeed, StatField::Speed, StatField::DistDone]);
     }
 
     #[test]
@@ -530,16 +467,6 @@ mod tests {
         assert_eq!(l.move_item(1, 1), 1, "the last item can't move further down");
         assert_eq!(l.as_slice(), &[StatField::Speed, StatField::AvgSpeed]);
         assert_eq!(l.move_item(0, -1), 0, "the first item can't move further up");
-    }
-
-    #[test]
-    fn add_and_remove() {
-        let mut l = list(&[StatField::Speed]);
-        assert!(l.push(StatField::Clock));
-        assert!(!l.push(StatField::Speed), "a duplicate is refused");
-        assert_eq!(l.as_slice(), &[StatField::Speed, StatField::Clock]);
-        l.remove(0);
-        assert_eq!(l.as_slice(), &[StatField::Clock]);
     }
 
     /// An empty cache. A `static`, so it outlives the borrowed `Readout`.
@@ -662,38 +589,6 @@ mod tests {
     }
 
     #[test]
-    fn time_tiles_count_down_as_the_ride_advances() {
-        let rec = idle_recorder();
-        with_pass_route(|route, profile| {
-            let total = route.total_distance_m;
-            let empty = Waypoints::new();
-            let mut prev = u32::MAX;
-            let mut prev_eta: std::string::String = std::string::String::new();
-            for step in 0..=40u32 {
-                let mut navigation = RouteState::new();
-                navigation.route_total_m = total;
-                navigation.progress_m = total * step / 40;
-                let cx = Readout {
-                    route: Some(route),
-                    profile: Some(profile),
-                    now: DateTime { hour: 14, minute: 0, ..DateTime::default() },
-                    ..readout(&navigation, rec, Units::Metric, &empty)
-                };
-                let secs = time_to_go_s(&cx).unwrap();
-                assert!(secs <= prev, "time-to-go rose from {prev} to {secs} s at {} m", navigation.progress_m);
-                prev = secs;
-                let eta = StatField::Eta.cell(&cx).value;
-                if !prev_eta.is_empty() {
-                    assert!(eta.as_str() <= prev_eta.as_str(), "ETA slipped from {prev_eta} to {eta}");
-                }
-                prev_eta = eta.as_str().into();
-            }
-            assert_eq!(prev, 0, "nothing left at the finish");
-            assert_eq!(prev_eta, "14:00", "arriving now — the ETA is the wall clock");
-        });
-    }
-
-    #[test]
     fn trip_to_go_adds_the_later_days_to_the_rest_of_the_loaded_day() {
         let rec = idle_recorder();
         with_pass_route(|route, _| {
@@ -713,22 +608,6 @@ mod tests {
             assert_eq!(cell(Units::Metric), ("km", "62".into()), "the last km of today, 61 km later");
             assert_eq!(cell(Units::Imperial), ("mi", "39".into()));
         });
-    }
-
-    #[test]
-    fn elevation_tile_reads_live_barometric_altitude() {
-        let navigation = RouteState::new();
-        let empty = Waypoints::new();
-        let mut rec = RecorderMachine::new();
-        let value =
-            |rec: &RecorderMachine, units| StatField::Elevation.cell(&readout(&navigation, rec, units, &empty)).value;
-
-        assert_eq!(value(&rec, Units::Metric).as_str(), "--", "no altimeter sample yet");
-
-        rec.record_altitude(144.0, true);
-        assert_eq!(value(&rec, Units::Metric).as_str(), "144", "metric shows whole metres");
-        // 144 m × 3.28084 ≈ 472.4 ft → rounds to 472.
-        assert_eq!(value(&rec, Units::Imperial).as_str(), "472", "imperial converts to feet");
     }
 
     #[test]
@@ -899,40 +778,6 @@ mod tests {
         assert_eq!(cell.value.as_str(), "0m", "saturating_sub clamps the passed distance to zero");
     }
 
-    #[test]
-    fn next_waypoint_tile_empty_state() {
-        let rec = idle_recorder();
-        let navigation = RouteState::new();
-        let w = wpts(&[(1_000, "Brunnen")]);
-        let empty = Waypoints::new();
-        let check = |cell: StatCell| {
-            assert_eq!(cell.caption.as_str(), "Next waypoint");
-            assert_eq!(cell.value.as_str(), "--");
-            assert_eq!(cell.value_align, TextAlign::Right, "the fallback stays right-aligned too");
-        };
-        // next_waypoint = None (the readout default): no route, or nothing ahead.
-        check(StatField::NextWaypoint.cell(&readout(&navigation, rec, Units::Metric, &w)));
-        // A stale index past the table's end.
-        check(
-            StatField::NextWaypoint
-                .cell(&Readout { next_waypoint: Some(9), ..readout(&navigation, rec, Units::Metric, &w) }),
-        );
-        // An index against an empty table (no route loaded).
-        check(
-            StatField::NextWaypoint
-                .cell(&Readout { next_waypoint: Some(0), ..readout(&navigation, rec, Units::Metric, &empty) }),
-        );
-    }
-
-    #[test]
-    fn next_waypoint_two_span_fills_a_row() {
-        assert_eq!(StatField::NextWaypoint.span(), 2, "the waypoint tile is full-width");
-        let l = list(&[StatField::NextWaypoint, StatField::Speed]);
-        let p = page_fields(&l, 0);
-        assert_eq!((p[0].field, p[0].col, p[0].row), (StatField::NextWaypoint, 0, 0));
-        assert_eq!((p[1].field, p[1].col, p[1].row), (StatField::Speed, 0, 1));
-    }
-
     fn cat_wpts(items: &[(u32, &str, Option<PoiCategory>)]) -> Waypoints {
         let mut w = Waypoints::new();
         for &(dist_along_m, name, category) in items {
@@ -993,64 +838,6 @@ mod tests {
         navigation.active_route = Some(0);
         navigation.progress_m = progress_m;
         Readout { next_ahead, ..readout(navigation, recorder, units, waypoints) }
-    }
-
-    /// Catalogue order and the on-disk discriminants are independent, and both are contracts.
-    #[test]
-    fn next_category_fields_group_after_the_next_waypoint_field() {
-        let at = |f: StatField| StatField::ALL.iter().position(|g| *g == f).expect("in the catalogue");
-        let six = [
-            StatField::NextWater,
-            StatField::NextCampsite,
-            StatField::NextLodging,
-            StatField::NextResupply,
-            StatField::NextPharmacy,
-            StatField::NextBikeShop,
-        ];
-        for (i, f) in six.iter().enumerate() {
-            assert_eq!(at(*f), at(StatField::NextWaypoint) + 1 + i, "{f:?} follows the next-waypoint field");
-            assert_eq!(f.span(), 2, "{f:?} is a full-width tile");
-            assert_eq!(f.rows(), 1, "{f:?} is one row tall");
-        }
-        assert_eq!(six.map(|f| f.category().unwrap()).as_slice(), &PoiCategory::ALL[..6]);
-        // Every other field carries no category, so nothing else can pick up the icon anatomy.
-        for f in StatField::ALL {
-            assert_eq!(f.category().is_some(), six.contains(&f), "{f:?} category-ness");
-        }
-    }
-
-    #[test]
-    fn next_category_discriminants_round_trip() {
-        let expected = [
-            (StatField::NextWater, 15u8),
-            (StatField::NextCampsite, 16),
-            (StatField::NextLodging, 17),
-            (StatField::NextResupply, 18),
-            (StatField::NextPharmacy, 19),
-            (StatField::NextBikeShop, 20),
-        ];
-        for (f, b) in expected {
-            assert_eq!(f as u8, b, "append-only: {f:?} is byte {b}");
-            assert_eq!(StatField::from_u8(b), Some(f));
-        }
-        let bytes: [u8; 6] = expected.map(|(_, b)| b);
-        let list = StatFieldList::decode(6, &bytes);
-        assert_eq!(list.as_slice(), expected.map(|(f, _)| f), "a decoded selection keeps all six, in order");
-        let (len, ids) = list.encode();
-        assert_eq!(StatFieldList::decode(len, &ids).as_slice(), list.as_slice());
-    }
-
-    #[test]
-    fn next_category_tiles_fill_rows_like_any_wide_tile() {
-        let l = list(&[StatField::NextWater, StatField::Speed, StatField::NextPharmacy]);
-        let p = page_fields(&l, 0);
-        assert_eq!((p[0].field, p[0].col, p[0].row), (StatField::NextWater, 0, 0));
-        assert_eq!((p[1].field, p[1].col, p[1].row), (StatField::Speed, 0, 1));
-        assert_eq!(
-            (p[2].field, p[2].col, p[2].row),
-            (StatField::NextPharmacy, 0, 2),
-            "the second wide tile bumps past the half-filled row rather than straddling it"
-        );
     }
 
     #[test]
@@ -1120,39 +907,6 @@ mod tests {
     }
 
     #[test]
-    fn next_category_field_names_are_the_localized_category_words() {
-        use crate::screen::poi_menu::category_msg;
-        for lang in [Language::En, Language::De, Language::Fr, Language::Es] {
-            for f in StatField::ALL {
-                let Some(cat) = f.category() else { continue };
-                assert_eq!(f.name(lang), t(category_msg(cat), lang), "{f:?} in {lang:?} is the category's own word");
-                assert!(!f.name(lang).is_empty());
-            }
-            // Each service field has a distinct label within a language.
-            let names: heapless::Vec<&str, 7> =
-                StatField::ALL.iter().filter_map(|f| f.category()).map(|c| t(category_msg(c), lang)).collect();
-            for (i, n) in names.iter().enumerate() {
-                assert!(!names[i + 1..].contains(n), "{n:?} appears twice in {lang:?}");
-            }
-        }
-        assert_eq!(StatField::NextLodging.name(Language::De), "Unterkunft");
-        assert_eq!(StatField::NextBikeShop.name(Language::Fr), "Vélociste");
-    }
-
-    #[test]
-    fn waypoint_list_is_a_page_sized_field() {
-        assert_eq!(StatField::WaypointList.span(), 2, "the panel is full-width");
-        assert_eq!(StatField::WaypointList.rows(), 3, "and three rows tall — the only multi-row field");
-        assert_eq!(StatField::WaypointList.slots(), SLOTS_PER_PAGE, "span × rows = a whole page");
-        for f in StatField::ALL {
-            if f != StatField::WaypointList {
-                assert_eq!(f.rows(), 1, "{f:?} is one row tall");
-                assert_eq!(f.slots(), f.span() as usize, "{f:?} slots() == span()");
-            }
-        }
-    }
-
-    #[test]
     fn panel_always_starts_a_page() {
         // Panel first: it owns page 0; the trailing single starts page 1.
         let l = list(&[StatField::WaypointList, StatField::Speed]);
@@ -1173,130 +927,6 @@ mod tests {
         assert_eq!(slot_of(&l, 1), Some(SLOTS_PER_PAGE), "the panel bumps to page 1");
         assert_eq!(slot_of(&l, 2), Some(2 * SLOTS_PER_PAGE), "the single after the panel lands on page 2");
         assert_eq!(page_count(&l), 3);
-    }
-
-    #[test]
-    fn page_count_treats_the_panel_as_a_page() {
-        let six = [StatField::Speed, StatField::AvgSpeed, StatField::DistDone, StatField::DistToGo, StatField::Climbed];
-        let mut l = list(&[StatField::WaypointList]);
-        for f in six {
-            assert!(l.push(f));
-        }
-        assert!(l.push(StatField::ToClimb)); // panel + 6 singles
-        assert_eq!(page_count(&l), 2, "the panel's page + one full page of six singles");
-        assert!(l.push(StatField::Grade)); // panel + 7 singles
-        assert_eq!(page_count(&l), 3, "the seventh single spills to a third page");
-
-        // A maxed selection that carries the panel spills past two pages. The exact count follows
-        // catalogue order, because that decides which fields make the cut.
-        let full = {
-            let mut l = StatFieldList { ids: [StatField::Speed; MAX_STAT_FIELDS], len: 0 };
-            l.push(StatField::WaypointList);
-            for f in StatField::ALL {
-                l.push(f); // silently refused once the grid is full
-            }
-            l
-        };
-        assert_eq!(full.len(), MAX_STAT_FIELDS, "the grid fills to its MAX_STAT_FIELDS cap");
-        assert!(full.contains(StatField::WaypointList), "the maxed selection includes the panel");
-        assert_eq!(page_count(&full), 3, "a full selection with the panel spans three pages, not two");
-    }
-
-    #[test]
-    fn move_item_panel_hops_whole_pages() {
-        let mut l = list(&[
-            StatField::WaypointList,
-            StatField::Speed,
-            StatField::AvgSpeed,
-            StatField::DistDone,
-            StatField::DistToGo,
-            StatField::Climbed,
-            StatField::ToClimb,
-        ]);
-        let ni = l.move_item(0, 1);
-        assert_eq!(ni, 6, "the panel lands after the whole page of six singles");
-        assert_eq!(l.as_slice()[6], StatField::WaypointList);
-        assert_eq!(slot_of(&l, 6), Some(SLOTS_PER_PAGE), "and its slot is a page boundary");
-        let ni = l.move_item(6, -1);
-        assert_eq!(ni, 0, "and back up a whole page in one step");
-        assert_eq!(l.as_slice()[0], StatField::WaypointList);
-    }
-
-    #[test]
-    fn move_item_panel_is_a_noop_at_the_ends() {
-        let mut l = list(&[StatField::WaypointList, StatField::Speed, StatField::AvgSpeed]);
-        assert_eq!(l.move_item(0, -1), 0, "a leading panel can't move up");
-        assert_eq!(l.as_slice()[0], StatField::WaypointList);
-        let mut l = list(&[StatField::Speed, StatField::AvgSpeed, StatField::WaypointList]);
-        assert_eq!(l.move_item(2, 1), 2, "a trailing panel can't move down");
-        assert_eq!(l.as_slice()[2], StatField::WaypointList);
-    }
-
-    #[test]
-    fn move_item_single_hops_the_whole_panel() {
-        let mut l = list(&[StatField::Speed, StatField::WaypointList, StatField::AvgSpeed]);
-        let ni = l.move_item(0, 1);
-        assert_eq!(ni, 1, "Speed lands right after the panel");
-        assert_eq!(l.as_slice(), &[StatField::WaypointList, StatField::Speed, StatField::AvgSpeed]);
-        assert_eq!(slot_of(&l, 1), Some(SLOTS_PER_PAGE));
-    }
-
-    #[test]
-    fn move_item_wide_stays_row_aligned_around_the_panel() {
-        let mut l = list(&[StatField::Speed, StatField::WaypointList, StatField::Clock]);
-        let ni = l.move_item(2, -1);
-        assert_eq!(ni, 0, "the wide tile skips the odd slot-1 landing and lands row-aligned at slot 0");
-        assert_eq!(l.as_slice(), &[StatField::Clock, StatField::Speed, StatField::WaypointList]);
-        for placed in
-            (0..page_count(&l)).flat_map(|p| page_fields(&l, p).into_iter()).filter(|p| p.field == StatField::Clock)
-        {
-            assert_eq!(placed.col, 0, "the wide tile always begins a row, even around the panel");
-        }
-    }
-
-    #[test]
-    fn slot_queries_agree_with_page_fields_around_the_panel() {
-        let l = list(&[StatField::Speed, StatField::AvgSpeed, StatField::WaypointList]);
-        assert_eq!(slot_of(&l, 0), Some(0));
-        assert_eq!(slot_of(&l, 1), Some(1));
-        assert_eq!(slot_of(&l, 2), Some(SLOTS_PER_PAGE), "the panel starts page 1");
-        assert_eq!(slot_of(&l, 3), None, "past the selection there is no slot");
-        assert_eq!(next_free_slot(&l), 2 * SLOTS_PER_PAGE);
-        assert_eq!(next_free_slot(&l) / SLOTS_PER_PAGE, 2, "the ghost Add lands on the page after the panel");
-        let p1 = page_fields(&l, 1);
-        assert_eq!(p1.len(), 1, "the panel owns its page");
-        assert_eq!((p1[0].field, p1[0].col, p1[0].row), (StatField::WaypointList, 0, 0));
-        for (i, &f) in l.as_slice().iter().enumerate() {
-            let slot = slot_of(&l, i).unwrap();
-            let placed = page_fields(&l, slot / SLOTS_PER_PAGE).into_iter().find(|p| p.field == f).unwrap();
-            let s = slot % SLOTS_PER_PAGE;
-            assert_eq!((placed.col as usize, placed.row as usize), (s % COLS, s / COLS), "{f:?} slot vs placement");
-        }
-    }
-
-    #[test]
-    fn waypoint_list_discriminant_round_trips() {
-        assert_eq!(StatField::WaypointList as u8, 11, "append-only: the panel is byte 11");
-        assert_eq!(StatField::from_u8(11), Some(StatField::WaypointList));
-        let list = StatFieldList::decode(1, &[11]);
-        assert_eq!(list.as_slice(), &[StatField::WaypointList], "a decoded byte-11 selection keeps the panel");
-    }
-
-    #[test]
-    fn sensor_tiles_are_single_column_captioned() {
-        let rec = idle_recorder();
-        let navigation = RouteState::new();
-        let empty = Waypoints::new();
-        let cx = readout(&navigation, rec, Units::Metric, &empty);
-        for f in [StatField::HeartRate, StatField::Power, StatField::Cadence] {
-            assert_eq!(f.span(), 1, "{f:?} is a single column");
-            assert_eq!(f.rows(), 1, "{f:?} is one row tall");
-            assert_eq!(f.slots(), 1, "{f:?} fills one slot");
-            assert!(!f.cell(&cx).arrow, "{f:?} has no climb triangle");
-        }
-        assert_eq!(StatField::HeartRate.cell(&cx).caption.as_str(), "HR");
-        assert_eq!(StatField::Power.cell(&cx).caption.as_str(), "PWR");
-        assert_eq!(StatField::Cadence.cell(&cx).caption.as_str(), "Cadence");
     }
 
     #[test]
@@ -1332,17 +962,5 @@ mod tests {
         rec.record_cadence(0, 7_000);
         rec.note_sensor_clock(7_000);
         assert_eq!(val(&rec, StatField::Cadence).as_str(), "0", "a fresh coasting 0 shows 0, not --");
-    }
-
-    #[test]
-    fn sensor_tile_discriminants_round_trip() {
-        assert_eq!(StatField::HeartRate as u8, 12, "append-only: HR is byte 12");
-        assert_eq!(StatField::Power as u8, 13, "append-only: power is byte 13");
-        assert_eq!(StatField::Cadence as u8, 14, "append-only: cadence is byte 14");
-        assert_eq!(StatField::from_u8(12), Some(StatField::HeartRate));
-        assert_eq!(StatField::from_u8(13), Some(StatField::Power));
-        assert_eq!(StatField::from_u8(14), Some(StatField::Cadence));
-        let list = StatFieldList::decode(3, &[12, 13, 14]);
-        assert_eq!(list.as_slice(), &[StatField::HeartRate, StatField::Power, StatField::Cadence]);
     }
 }

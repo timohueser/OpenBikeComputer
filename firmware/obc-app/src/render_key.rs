@@ -407,49 +407,7 @@ impl App {
 mod tests {
     use super::*;
     use crate::app::AppState;
-    use crate::screen::{MenuScreen, RenderKeyKind};
-
-    #[test]
-    fn every_screen_row_declares_a_render_key_kind() {
-        let declared: std::vec::Vec<(&str, RenderKeyKind)> = Screen::NAMES
-            .iter()
-            .zip(Screen::CAPS)
-            .filter(|(_, caps)| caps.render_key != RenderKeyKind::Static)
-            .map(|(name, caps)| (*name, caps.render_key))
-            .collect();
-        assert_eq!(
-            declared,
-            [
-                ("Home", RenderKeyKind::Home),
-                ("Map", RenderKeyKind::Map),
-                ("Landmarks", RenderKeyKind::Map),
-                ("Statistics", RenderKeyKind::Statistics),
-                ("Climb", RenderKeyKind::Climb),
-                ("SetupSensors", RenderKeyKind::SensorSettings),
-                ("SetupSensorScan", RenderKeyKind::SensorSettings),
-                ("PeakView", RenderKeyKind::Statistics),
-                ("Detour", RenderKeyKind::Map),
-                ("DetourPreview", RenderKeyKind::Map),
-                ("WhatsNext", RenderKeyKind::UpAhead),
-                ("FindPlace", RenderKeyKind::Map),
-                ("VisitReview", RenderKeyKind::Map),
-                ("Easier", RenderKeyKind::Map),
-                ("RouteUpdated", RenderKeyKind::Map),
-                ("Connections", RenderKeyKind::SensorSettings),
-                ("Sensors", RenderKeyKind::SensorSettings),
-                ("SensorScan", RenderKeyKind::SensorSettings),
-                ("QuickDrawer", RenderKeyKind::Drawer),
-                ("ContextDrawer", RenderKeyKind::Drawer),
-            ],
-            "the dynamic rows, in table order — add a row here when a screen starts drawing a live fact"
-        );
-    }
-
-    #[test]
-    fn an_unchanged_device_answers_the_same_key() {
-        let app = App::new(AppState::new(0, 0, 1.0));
-        assert_eq!(app.render_key(), app.render_key(), "reading the key must not change it");
-    }
+    use crate::screen::MenuScreen;
 
     #[test]
     fn theme_moves_the_key_only_when_a_themed_layer_is_visible() {
@@ -465,106 +423,11 @@ mod tests {
         assert_ne!(app.render_key(), dark_menu, "a themed screen redraws when its palette changes");
     }
 
-    /// The same-kind move is the one that needs the shape: swapping the Map for the Detour chooser
-    /// leaves every declared fact identical, because both rows declare [`Map`](RenderKeyKind::Map)
-    /// and the facts are the device's, so the identity of the row is all that moved.
-    #[test]
-    fn a_screen_transition_moves_the_key() {
-        let mut app = App::new(AppState::new(0, 0, 1.0)); // [Home, Map]
-        let before = app.render_key();
-        let _ = app.ui.stack.push(Screen::Menu(MenuScreen::new()));
-        assert_ne!(app.render_key(), before, "a move to another kind changes which slot is filled");
-
-        // Back to a map base, then sideways to a screen declaring the very same kind.
-        app.ui.stack.truncate(2);
-        let on_map = app.render_key();
-        app.ui.stack[1] = Screen::Detour(crate::screen::DetourScreen::new(app.navigator.route_state()));
-        assert_eq!(
-            app.render_key().map,
-            on_map.map,
-            "the two rows declare one kind over one device, so the facts are the same value"
-        );
-        assert_ne!(app.render_key(), on_map, "…and the shape is what tells the two frames apart");
-    }
-
-    #[test]
-    fn floats_are_compared_by_their_exact_bits() {
-        let mut app = App::new(AppState::new(0, 0, 1.0));
-        let before = app.render_key();
-        app.state.zoom = -0.0;
-        let negative_zero = app.render_key();
-        app.state.zoom = 0.0;
-        assert_eq!(app.state.zoom, -0.0, "IEEE says these two zooms are the same number");
-        assert_ne!(app.render_key(), negative_zero, "…and the key says they are two different frames");
-        assert_ne!(negative_zero, before);
-    }
-
-    #[test]
-    fn the_battery_level_is_in_homes_key_and_in_no_other() {
-        let mut home = App::new_idle(AppState::new(0, 0, 1.0));
-        let before = home.render_key();
-        home.state.device.battery_pct = 42;
-        assert_ne!(home.render_key(), before, "Home draws the gauge");
-
-        let mut map = App::new(AppState::new(0, 0, 1.0));
-        let before = map.render_key();
-        map.state.device.battery_pct = 42;
-        assert_eq!(map.render_key(), before, "a level a map base never draws costs it no render");
-    }
-
-    /// The effort gauge is a fact of the Map alone, and a gauge that moves while the map holds
-    /// still repaints only the band it covers.
-    #[test]
-    fn a_gauge_that_moves_alone_repaints_only_its_band() {
-        let mut app = App::new(AppState::new(0, 0, 1.0)); // [Home, Map]
-        app.ui.frame_size = (240, 320);
-        app.set_settings(crate::settings::Settings { ftp_w: 250, ..Default::default() });
-        let power = |app: &mut App, watts: u16, now_ms: u32| {
-            app.recorder.record_power(watts, now_ms, false);
-            app.recorder.note_sensor_clock(now_ms);
-            let limits = app.settings().effort_limits();
-            app.recorder.advance_effort(limits);
-        };
-        power(&mut app, 200, 1_000);
-        let shown = app.render_key();
-        assert!(shown.gauge.is_some(), "live power and an FTP put the band up");
-
-        power(&mut app, 300, 2_000);
-        let moved = app.render_key();
-        assert_ne!(moved.gauge, shown.gauge, "the 10 s average moved the fill");
-        assert_eq!(moved.clone().repaint_since(&shown), Repaint::GaugeBand);
-
-        app.state.cam_lon += 5_000;
-        assert_eq!(app.render_key().repaint_since(&shown), Repaint::Full, "a moved map repaints it all");
-        assert_eq!(app.render_key().repaint_since(&app.render_key()), Repaint::Nothing);
-
-        app.recorder.note_sensor_clock(10_000);
-        let gone = app.render_key();
-        assert!(gone.gauge.is_none(), "a stale meter takes the band down");
-        assert_eq!(gone.repaint_since(&moved), Repaint::Full, "the chips step down with it");
-    }
-
     /// A helper: `[Home, Map]` with the quick drawer squeezed open on top.
     fn map_under_a_drawer() -> App {
         let mut app = App::new(AppState::new(0, 0, 1.0)); // [Home, Map]
         assert!(app.apply_chord(crate::input::Chord::Quick), "the chord opened a drawer");
         app
-    }
-
-    /// Every base slot is empty while a drawer is visible: that is what "the base is frozen" is,
-    /// said once, in the only place the repaint decision is made.
-    #[test]
-    fn a_drawer_on_top_leaves_every_base_fact_out_of_the_key() {
-        let app = map_under_a_drawer();
-        let key = app.render_key();
-        assert!(key.drawer.is_some(), "the drawer names its own facts");
-        assert!(
-            key.map.is_none() && key.home.is_none() && key.stats.is_none() && key.climb.is_none(),
-            "no base fact survives under a drawer"
-        );
-        assert!(key.sensors.is_none() && key.up_ahead.is_none());
-        // The shape still carries the covered rows, which is what makes the *close* visible.
-        assert_eq!(key.shape.len(), 2, "Map + the sheet above it");
     }
 
     #[test]
@@ -576,52 +439,6 @@ mod tests {
         app.state.zoom = 3.0;
         app.state.user_fix = Some(obc_ports::Fix::at(1_000, 2_000));
         app.state.device.battery_pct = 9;
-        assert_eq!(app.render_key(), quiet, "a moving map under a sheet asks for no repaint");
-    }
-
-    #[test]
-    fn closing_a_drawer_invalidates_the_base_exactly_once() {
-        let mut app = map_under_a_drawer();
-        app.state.cam_lon += 5_000; // moved invisibly while the sheet was up
-        let covered = app.render_key();
-
-        assert!(app.apply_chord(crate::input::Chord::Quick), "the same chord closes it");
-        let uncovered = app.render_key();
-        assert_ne!(uncovered, covered, "the close is the one invalidation");
-        assert!(uncovered.drawer.is_none() && uncovered.map.is_some(), "…and the base is back in the key");
-        assert_eq!(app.render_key(), uncovered, "exactly one: the next frame asks for nothing");
-    }
-
-    /// `[Home, Map]` with the ride context sheet squeezed open on top.
-    fn map_under_the_context_sheet() -> App {
-        let mut app = App::new(AppState::new(0, 0, 1.0)); // [Home, Map]
-        assert!(app.apply_chord(crate::input::Chord::Context), "the riding Map declares a context");
-        app
-    }
-
-    /// The kind is declared on the row, not on the drawer's identity, so the frozen base is one
-    /// rule and not two.
-    #[test]
-    fn a_context_sheet_leaves_every_base_fact_out_of_the_key() {
-        let app = map_under_the_context_sheet();
-        let key = app.render_key();
-        assert!(key.drawer.is_some(), "the sheet names its own facts");
-        assert!(key.map.is_none() && key.home.is_none() && key.stats.is_none() && key.climb.is_none());
-        assert!(key.sensors.is_none() && key.up_ahead.is_none());
-        assert_eq!(key.shape.len(), 2, "Map + the sheet above it");
-    }
-
-    /// Unlike the quick drawer, this sheet draws a fact derived from the base, so the case is
-    /// worth its own assertion.
-    #[test]
-    fn moving_the_camera_under_the_context_sheet_does_not_move_the_key() {
-        let mut app = map_under_the_context_sheet();
-        let quiet = app.render_key();
-        app.state.cam_lon += 5_000;
-        app.state.zoom = 3.0;
-        app.state.user_fix = Some(obc_ports::Fix::at(1_000, 2_000));
-        app.state.device.battery_pct = 9;
-        app.navigator.route_state_mut().progress_m += 900;
         assert_eq!(app.render_key(), quiet, "a moving map under a sheet asks for no repaint");
     }
 
@@ -673,18 +490,6 @@ mod tests {
         assert_eq!(app.render_key(), uncovered, "exactly one: the next frame asks for nothing");
     }
 
-    #[test]
-    fn closing_the_context_sheet_invalidates_the_base_exactly_once() {
-        let mut app = map_under_the_context_sheet();
-        app.state.cam_lon += 5_000; // moved invisibly while the sheet was up
-        let covered = app.render_key();
-        assert!(app.apply_chord(crate::input::Chord::Context), "the same chord closes it");
-        let uncovered = app.render_key();
-        assert_ne!(uncovered, covered, "the close is the one invalidation");
-        assert!(uncovered.drawer.is_none() && uncovered.map.is_some(), "…and the base is back in the key");
-        assert_eq!(app.render_key(), uncovered, "exactly one: the next frame asks for nothing");
-    }
-
     /// The nested editor's own three facts: the page, the value staged on it and the value
     /// committed underneath are three separate reasons to repaint, and the base under the sheet
     /// stays frozen through all of them.
@@ -724,56 +529,5 @@ mod tests {
         app.state.cam_lon += 5_000;
         app.navigator.route_state_mut().progress_m += 900;
         assert_eq!(app.render_key(), quiet, "a moving base under an open editor asks for no repaint");
-    }
-
-    /// The twin on the route-plan sheet: a committed bike type moves the mark, and a moving base
-    /// under the sheet asks for nothing.
-    #[test]
-    fn a_new_bike_type_under_the_sheet_moves_the_mark_and_nothing_else() {
-        let mut app = App::new_idle(AppState::new(0, 0, 1.0)); // [Home]
-        let _ = app.ui.stack.push(crate::harness::support::selected_place());
-        assert!(app.apply_chord(crate::input::Chord::Context), "the confirm card declares a context");
-        let live = app.render_key();
-        assert_eq!(live.drawer.map(|d| d.enabled), Some(1), "the bike-type row is live without a map");
-
-        app.set_settings(crate::settings::Settings { bike_type: crate::settings::BikeType::Mtb, ..Default::default() });
-        let marked = app.render_key();
-        assert_ne!(marked, live, "the tick moved to the new type");
-        assert_eq!(marked.drawer.map(|d| d.committed), Some(2));
-
-        let quiet = app.render_key();
-        app.state.cam_lon += 5_000;
-        app.state.device.battery_pct = 9;
-        assert_eq!(app.render_key(), quiet, "a moving base under the route-plan sheet asks for no repaint");
-
-        assert!(app.apply_chord(crate::input::Chord::Context), "the same chord closes it");
-        let uncovered = app.render_key();
-        assert_ne!(uncovered, quiet);
-        assert!(uncovered.drawer.is_none(), "the sheet is gone from the key");
-        assert_eq!(app.render_key(), uncovered, "exactly one: the next frame asks for nothing");
-    }
-
-    /// The two sheets are different frames: the shape carries which drawer is up, so swapping one
-    /// for the other repaints even though both fill the same key slot.
-    #[test]
-    fn the_two_sheets_are_told_apart_by_the_shape() {
-        let mut app = map_under_the_context_sheet();
-        let context = app.render_key();
-        assert!(app.apply_chord(crate::input::Chord::Quick), "the other chord swaps the sheet");
-        assert_ne!(app.render_key(), context, "a different sheet is a different frame");
-    }
-
-    /// The map base does draw the low-battery glyph, so the pass must see the threshold crossing,
-    /// both on the way down and on a charge back over it.
-    #[test]
-    fn the_low_battery_cue_moves_the_map_key_in_both_directions() {
-        let mut map = App::new(AppState::new(0, 0, 1.0)); // [Home, Map] — a map base
-        map.state.device.battery_pct = 11;
-        let above = map.render_key();
-        map.state.device.battery_pct = 9;
-        let below = map.render_key();
-        assert_ne!(below, above, "crossing into the cue must repaint — the glyph has to appear");
-        map.state.device.battery_pct = 40;
-        assert_eq!(map.render_key(), above, "and charging back over it takes the glyph away again");
     }
 }

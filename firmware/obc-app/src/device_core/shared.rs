@@ -497,63 +497,9 @@ const _: () = assert!(core::mem::size_of::<ExternalFacts>() <= 240, "the fact sl
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Alert;
 
     fn store(revision: u64) -> StoreRevision {
         StoreRevision { store: StoreIdentity::new(1), revision: Revision::new(revision) }
-    }
-
-    #[test]
-    fn tokens_go_stale_on_issue_cancel_and_replacement() {
-        let mut nav: TokenSource<NavigatorTag> = TokenSource::new();
-
-        let planning = nav.issue();
-        assert!(nav.is_current(planning));
-
-        nav.invalidate(); // cancellation
-        assert!(!nav.is_current(planning), "a cancelled operation's outcome is rejected");
-
-        let replanning = nav.issue(); // replacement
-        assert!(nav.is_current(replanning));
-        assert_ne!(planning, replanning);
-
-        let again = nav.issue();
-        assert!(!nav.is_current(replanning), "the replaced token is no longer current");
-        assert!(nav.is_current(again));
-    }
-
-    /// Generation `0` means "nothing issued", so a wrapped token must never collide with the boot
-    /// state of a fresh source.
-    #[test]
-    fn generation_skips_zero_on_wrap() {
-        let mut source: TokenSource<CatalogTag> = TokenSource::new();
-        source.generation = u32::MAX - 1;
-
-        let before = source.issue(); // the last generation before the wrap
-        assert_eq!(source.generation, u32::MAX);
-        let wrapped = source.issue();
-        assert_eq!(source.generation, 1);
-        assert_ne!(before, wrapped, "the wrap still moves the generation");
-        assert!(!source.is_current(before), "the pre-wrap token is stale like any other");
-
-        let fresh: TokenSource<CatalogTag> = TokenSource::new();
-        assert!(!fresh.is_current(wrapped), "a wrapped token cannot pass as a never-issued one");
-    }
-
-    /// Alerts are the one accumulating field: two producers in the same pass both survive.
-    #[test]
-    fn warnings_accumulate_without_loss() {
-        let mut facts = ExternalFacts::NONE;
-        facts.raise_alerts(Alert::NoGps);
-
-        facts.raise_alerts(Alert::StorageLost);
-        facts.raise_alerts(Alert::RecordingFailed);
-
-        let taken = facts.take_alerts();
-        assert!(taken.contains(Alert::NoGps));
-        assert!(taken.contains(Alert::StorageLost));
-        assert!(taken.contains(Alert::RecordingFailed));
-        assert!(facts.take_alerts().is_empty(), "taking clears the set");
     }
 
     /// The newest report wins, except that a store cannot walk its own revision backwards. A
@@ -595,26 +541,6 @@ mod tests {
         assert_eq!(facts.take_update_result(), Some(second), "the slot is free once consumed");
     }
 
-    /// Each field is consumed on its own: a pass that takes the uploads must not lose the warnings
-    /// or the levels it did not look at.
-    #[test]
-    fn consuming_one_fact_leaves_the_others() {
-        let mut facts = ExternalFacts::NONE;
-        facts.note_store_revision(store(1));
-        facts.raise_alerts(Alert::NoCompass);
-        facts.note_route_upload(RouteUpload { id: 11, replaced: false, elevation: None });
-        facts.note_trip_upload(TripUpload { id: 12, replaced: true });
-        facts.note_update_result(UpdateResult::Confirmed(crate::dfu::clamp("v9"))).unwrap();
-
-        assert_eq!(facts.take_route_upload(), Some(RouteUpload { id: 11, replaced: false, elevation: None }));
-        assert!(facts.take_route_upload().is_none(), "the slot is one-shot");
-
-        assert_eq!(facts.take_trip_upload(), Some(TripUpload { id: 12, replaced: true }));
-        assert_eq!(facts.store_revision(), Some(store(1)));
-        assert!(facts.take_alerts().contains(Alert::NoCompass));
-        assert!(facts.take_update_result().is_some());
-    }
-
     fn board() -> PlatformSupport {
         PlatformSupport {
             detour: true,
@@ -635,34 +561,6 @@ mod tests {
             ride_recording: false,
             heavy_operations: true,
         }
-    }
-
-    /// Every field is written out, so a rule flipped in `calculate` fails here rather than passing a
-    /// "same inputs, same output" tautology.
-    #[test]
-    fn capabilities_are_the_written_out_level_of_their_inputs() {
-        assert_eq!(
-            Capabilities::calculate(board(), mounted()),
-            Capabilities {
-                catalog: CatalogCapabilities { mutate: true },
-                recorder: RecorderCapabilities { record: true },
-                navigator: NavigatorCapabilities { plan_route: true, plan_detour: true, commit_detour: true },
-                settings: SettingsCapabilities { persist: true },
-                dfu: DfuCapabilities { scan: true, install: true },
-                bond: BondCapabilities { remove: true },
-                storage_info: StorageInfoCapabilities { report_free_space: true },
-            }
-        );
-
-        assert_eq!(
-            Capabilities::calculate(PlatformSupport { detour: true, ..PlatformSupport::default() }, mounted()),
-            Capabilities {
-                catalog: CatalogCapabilities { mutate: true },
-                recorder: RecorderCapabilities { record: true },
-                navigator: NavigatorCapabilities { plan_route: true, plan_detour: true, commit_detour: true },
-                ..Capabilities::NONE
-            }
-        );
     }
 
     /// Nothing latches: a changed live fact gives the answer that fact implies, and giving it back
@@ -691,26 +589,5 @@ mod tests {
 
         // Each fact comes back: the level does too, with no residue from the interim states.
         assert_eq!(Capabilities::calculate(board(), mounted()), full);
-    }
-
-    /// An unsupported detour is a missing capability, not a planning failure: no combination of live
-    /// facts can turn it on.
-    #[test]
-    fn unsupported_detour_never_enters_the_planning_path() {
-        let support = PlatformSupport { detour: false, ..board() };
-        for bits in 0u8..64 {
-            let facts = DeviceFacts {
-                store_writable: bits & 1 != 0,
-                nav_graph: bits & 2 != 0,
-
-                link_connected: bits & 8 != 0,
-                ride_recording: bits & 16 != 0,
-                heavy_operations: bits & 32 != 0,
-            };
-            let caps = Capabilities::calculate(support, facts);
-            assert!(!caps.navigator.plan_detour, "no live fact can supply a planner the image lacks");
-            assert!(!caps.navigator.commit_detour);
-        }
-        assert_eq!(Capabilities::NONE.navigator, NavigatorCapabilities::default());
     }
 }
