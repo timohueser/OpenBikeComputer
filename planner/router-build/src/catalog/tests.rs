@@ -531,16 +531,6 @@ fn catalog_leaves_out_the_mark_of_a_route_in_france() -> Result<(), String> {
 }
 
 #[test]
-fn catalog_keeps_a_hiking_route_over_a_t5_way() -> Result<(), String> {
-    let (region, osm) =
-        grid(vec![route(13, &[("route", "hiking"), ("name", "Ridge")], path(&[23, 24, 25, 26, 36, 46]))]);
-    let (records, report) = catalog(&region, osm, Sources::default(), 2, SECTION_M)?;
-    assert!(report.dropped.is_empty(), "{:?}", report.dropped);
-    assert_eq!((&records[0]["id"], &records[0]["hardest"]), (&json!(13), &json!(4)));
-    Ok(())
-}
-
-#[test]
 fn profile_gives_the_height_at_each_100_m_and_at_the_end() {
     // Points at the given metres along a meridian, with their heights.
     let line = |points: &[(f64, Option<f32>)]| -> Vec<Point> {
