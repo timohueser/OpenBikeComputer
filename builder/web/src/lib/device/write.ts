@@ -45,7 +45,7 @@ export function displayName(name: string, fallback: string): string {
 }
 
 // The batch size is deliberately **not** overridden here. There is one throughput dial and it lives
-// with the transport that pays for it: `DEFAULT_BATCH_BYTES` / `UPLOAD_WINDOW` in `../usb/client`.
+// with the transport that pays for it: `DEFAULT_BATCH_BYTES` / `UPLOAD_WINDOW` in `../usb/client-io`.
 
 /**
  * Send the `.obcm` Blob that the assembler built.
