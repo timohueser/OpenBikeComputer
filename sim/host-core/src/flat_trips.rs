@@ -57,8 +57,7 @@ impl FlatTripStore {
 
 impl TripCatalog for FlatTripStore {
     fn store_scope(&self) -> Option<obc_app::device_core::StoreRevision> {
-        let owner = self.owner.0.lock().ok()?;
-        Some(crate::flat_routes::scope(owner.ready().ok()?))
+        self.owner.scope()
     }
 
     fn delete_by_id(&mut self, id: CatalogObjectId) -> Result<bool, CatalogError> {

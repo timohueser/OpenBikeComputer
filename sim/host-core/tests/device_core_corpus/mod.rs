@@ -19,7 +19,7 @@ use obc_app::screen::Screen;
 use obc_app::{App, AppState, Gesture, Mode, RecorderIntent, RideSummary, RouteSummary, TripInput};
 use obc_formats::io::{ByteSink, SliceSource};
 use obc_host_core::trace::{
-    FeederCall, FeederKind, NormalizationSeed, ObjectKey, ObjectKind, RevisionKey, ScenarioStep, TimeKey, TraceInput,
+    FeederCall, FeederKind, NormalizationSeed, ObjectKey, ObjectKind, RevisionKey, ScenarioStep, TraceInput,
     TraceRecorder, TraceScenario, TraceSink,
 };
 use obc_map_scene::BBox;
@@ -1111,16 +1111,5 @@ pub fn definition(scenario: &Scenario) -> TraceScenario<Action> {
 }
 
 pub fn normalization_seed() -> NormalizationSeed {
-    NormalizationSeed {
-        objects: vec![
-            (ObjectKind::Route, 10, ObjectKey(0)),
-            (ObjectKind::Route, 20, ObjectKey(1)),
-            (ObjectKind::Route, 30, ObjectKey(2)),
-            (ObjectKind::Ride, 70, ObjectKey(3)),
-            (ObjectKind::Ride, 90, ObjectKey(4)),
-            (ObjectKind::Trip, 50, ObjectKey(5)),
-        ],
-        revisions: vec![(1, RevisionKey(0)), (2, RevisionKey(1))],
-        times: vec![(1_720_000_000, TimeKey(0)), (1_720_000_060, TimeKey(1)), (1_720_000_120, TimeKey(2))],
-    }
+    NormalizationSeed { revisions: vec![(1, RevisionKey(0)), (2, RevisionKey(1))] }
 }

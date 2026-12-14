@@ -73,13 +73,15 @@ pub enum InflightPlan {
 struct PlanSources {
     map: crate::flat_store::ObjectSource,
     map_fingerprint: obc_formats::navigator::PayloadFingerprint,
-    original: Option<(crate::RouteLease, Box<obc_route::RouteIndex>)>,
+    original: Option<(crate::flat_store::ObjectSource, Box<obc_route::RouteIndex>)>,
 }
 impl PlanSources {
     fn current(&self, map: &crate::flat_map::FlatMap, routes: &dyn RouteRepository) -> bool {
         self.map.same_revision(&map.source())
             && self.map.is_current()
-            && self.original.as_ref().is_none_or(|(held, _)| routes.pin_active().is_some_and(|now| held.matches(&now)))
+            && self.original.as_ref().is_none_or(|(held, _)| {
+                routes.pin_active().is_some_and(|now| held.same_revision(&now) && held.is_current())
+            })
     }
     fn rebind(
         &mut self,
@@ -89,11 +91,7 @@ impl PlanSources {
     ) -> bool {
         let current_map = map.source();
         if !current_map.is_current()
-            || (obc_formats::obcr::RouteSourceKey {
-                store: current_map.store_id().0,
-                object: current_map.id().0,
-                revision: current_map.revision().0,
-            }) != context.map
+            || current_map.route_key() != context.map
             || current_map.fingerprint() != Some(self.map_fingerprint)
         {
             return false;
@@ -101,14 +99,14 @@ impl PlanSources {
         let original = match (context.original, self.original.as_ref()) {
             (None, None) => None,
             (Some(expected), Some(_)) => {
-                let Some(crate::RouteLease::Flat(source)) = routes.pin_active() else { return false };
+                let Some(source) = routes.pin_active() else { return false };
                 if source.store_id().0 != context.store.bytes()
                     || !source.is_current()
                     || source.fingerprint() != Some(expected)
                 {
                     return false;
                 }
-                Some(crate::RouteLease::Flat(source))
+                Some(source)
             }
             _ => return false,
         };
@@ -378,11 +376,7 @@ impl HostLoop {
         // The keyed answers and their polylines were consumed by the pass that produced `plan`;
         // a later answer brings its own.
         let source = map.source();
-        app.bind_place_map(Some(obc_formats::obcr::RouteSourceKey {
-            store: source.store_id().0,
-            object: source.id().0,
-            revision: source.revision().0,
-        }));
+        app.bind_place_map(Some(source.route_key()));
         if app.map_icons_pending() {
             let reader = map.reader();
             while app.map_icons_pending() {
@@ -421,10 +415,7 @@ impl HostLoop {
             let exact = routes.fingerprint(expected.object) == Some(expected);
             let changed = routes.sync_active(index.filter(|_| exact));
             session.reparse(changed, routes);
-            let reader = session
-                .index()
-                .zip(routes.active_source())
-                .map(|(index, source)| obc_route::RouteReader::new(index, source));
+            let reader = crate::frame::active_route(session, &*routes);
             app.prepare_assistant_resume(reader.as_ref());
             session.sync(app, routes);
         }
@@ -456,22 +447,11 @@ impl HostLoop {
             let current = scope.is_some_and(|scope| app.assistant_store_matches(scope.store))
                 && (clearing
                     || (!resume
-                        || routes.resume_map_matches(current_map.is_current().then(|| {
-                            obc_formats::obcr::RouteSourceKey {
-                                store: current_map.store_id().0,
-                                object: current_map.id().0,
-                                revision: current_map.revision().0,
-                            }
-                        })))
+                        || routes.resume_map_matches(current_map.is_current().then(|| current_map.route_key())))
                         && app.assistant_review_context().is_none_or(|context| {
                             self.sources.as_ref().is_some_and(|sources| sources.current(map, routes))
                                 && context.profile == app.settings().bike_type
-                                && context.map
-                                    == (obc_formats::obcr::RouteSourceKey {
-                                        store: current_map.store_id().0,
-                                        object: current_map.id().0,
-                                        revision: current_map.revision().0,
-                                    })
+                                && context.map == current_map.route_key()
                         }));
             if !current || !app.assistant_checkpoint_submission(token) {
                 plan.effects.metadata.take();
@@ -644,16 +624,7 @@ impl HostLoop {
                 app.begin_catalog_refresh();
                 let scope = match routes.refresh_metadata() {
                     Ok(scope) => scope,
-                    Err(error) => {
-                        return CatalogOutcome::Failed {
-                            token,
-                            error: if error == obc_app::metadata::MetadataError::RemountRequired {
-                                CatalogError::RemountRequired
-                            } else {
-                                CatalogError::Unreadable
-                            },
-                        }
-                    }
+                    Err(error) => return CatalogOutcome::Failed { token, error: catalog_metadata_error(error) },
                 };
                 let ride_scope = match rides.refresh_metadata() {
                     Ok(scope) => scope,
@@ -764,7 +735,7 @@ impl HostLoop {
                     match commit_nav_plan(
                         app,
                         routes,
-                        Ok(*stats),
+                        *stats,
                         bytes,
                         tile_stats,
                         self.trace.as_deref_mut().unwrap_or(&mut NoTrace),
@@ -873,11 +844,7 @@ impl HostLoop {
                 let Some(context) = app.assistant_review_context() else {
                     return failed(NavigatorError::Unavailable);
                 };
-                if context.map.store != source.store_id().0
-                    || context.map.object != source.id().0
-                    || context.map.revision != source.revision().0
-                    || context.profile != app.settings().bike_type
-                {
+                if context.map != source.route_key() || context.profile != app.settings().bike_type {
                     return failed(NavigatorError::SourceChanged);
                 }
                 self.plan =
@@ -892,7 +859,7 @@ impl HostLoop {
                 {
                     let Some(scope) = routes.store_scope() else { return failed(NavigatorError::SourceChanged) };
                     let held = routes.pin_active();
-                    let fingerprint = held.as_ref().and_then(|route| routes.fingerprint(route.id()));
+                    let fingerprint = held.as_ref().and_then(|route| routes.fingerprint(route.id().0));
                     let avoidance = held.as_ref().is_some_and(|route| {
                         obc_route::RouteObjectInfo::read(route).map_or(true, |info| info.unresolved_avoidance)
                     });
@@ -903,9 +870,7 @@ impl HostLoop {
                 let Some(context) = app.assistant_review_context() else {
                     return failed(NavigatorError::Unavailable);
                 };
-                if context.map.store != source.store_id().0
-                    || context.map.object != source.id().0
-                    || context.map.revision != source.revision().0
+                if context.map != source.route_key()
                     || routes.store_scope().map(|scope| scope.store) != Some(context.store)
                     || context.profile != app.settings().bike_type
                 {
@@ -918,7 +883,7 @@ impl HostLoop {
                     let Some(held) = routes.pin_active() else {
                         return failed(NavigatorError::SourceChanged);
                     };
-                    if held.id() != expected.object {
+                    if held.id().0 != expected.object {
                         return failed(NavigatorError::SourceChanged);
                     }
                     let Ok(index) = obc_route::RouteIndex::read(&held) else {
@@ -973,7 +938,8 @@ impl HostLoop {
             }
             PlannerWork::Detour(request) => {
                 let Some(source) = routes.pin_active() else { return failed(NavigatorError::Workspace) };
-                if request.route != source.id() || !routes.pin_active().is_some_and(|current| source.matches(&current))
+                if request.route != source.id().0
+                    || !routes.pin_active().is_some_and(|current| source.same_revision(&current) && source.is_current())
                 {
                     return failed(NavigatorError::SourceChanged);
                 }
@@ -1076,18 +1042,15 @@ impl HostLoop {
             }
             InflightPlan::Detour(plan) => {
                 let sources = self.sources.take().expect("admitted sources");
-                let (ready, result) = plan_detour_preview(
+                let (ready, preview) = plan_detour_preview(
                     app,
-                    Ok(stats),
+                    stats,
                     plan,
                     sources.original().as_ref(),
                     self.trace.as_deref_mut().unwrap_or(&mut NoTrace),
                 );
-                self.detour_ready = ready.map(|ready| Preview { ready, sources });
-                match result {
-                    Ok(preview) => NavigatorOutcome::DetourFinished { token, preview },
-                    Err(error) => NavigatorOutcome::Failed { token, error: NavigatorError::Plan(error) },
-                }
+                self.detour_ready = Some(Preview { ready, sources });
+                NavigatorOutcome::DetourFinished { token, preview }
             }
             InflightPlan::Ready(..)
             | InflightPlan::Visit(..)
@@ -1161,9 +1124,7 @@ impl HostLoop {
             // route that is perfectly readable a line later — and a failure is an answer, so the
             // overview would settle with no shape at all.
             session.sync(app, routes);
-            let src = routes.active_source();
-            let pts = session.index().zip(src).and_then(|(index, s)| {
-                let reader = obc_route::RouteReader::new(index, s);
+            let pts = crate::frame::active_route(session, &*routes).and_then(|reader| {
                 if key.assistant {
                     reader.assistant_preview_polyline::<{ obc_app::NAV_PREVIEW_MAX }>().ok()
                 } else {
@@ -1252,7 +1213,6 @@ fn serve_recorder(
     }
 }
 
-/// The active route's catalog name (the ride-log save filename), or `None` when nothing is active.
 #[cfg(test)]
 mod tests {
     use super::*;
