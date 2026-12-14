@@ -257,6 +257,20 @@ fn a_passkey_replaces_an_open_route_popup() {
 }
 
 #[test]
+fn a_passkey_replaces_the_swap_prompt_an_upload_raised() {
+    // Mid-ride the upload's popup is the swap prompt. It is advisory like any received popup, so
+    // the card replaces it; only the prompt the rider opened survives pairing.
+    let mut app = idle_app();
+    start_riding(&mut app);
+    route_upload(&mut app, 12, false);
+    assert!(matches!(app.top_screen(), Screen::RouteSwap(_)));
+    app.set_ble_status(BleStatus { link: BleLink::Connected, passkey: Some(77), paired: false });
+    assert!(matches!(app.top_screen(), Screen::Passkey(_)));
+    app.set_ble_status(BleStatus { link: BleLink::Connected, passkey: None, paired: false });
+    assert!(matches!(app.top_screen(), Screen::Map(_)), "closing the card reveals the Map, not the prompt");
+}
+
+#[test]
 fn a_passkey_does_not_remove_the_manual_swap_prompt() {
     // The rider opened the manual swap prompt themselves. It is not an advisory popup, so the card
     // composites over it and returns to it after pairing.
