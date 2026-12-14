@@ -110,12 +110,6 @@ macro_rules! setting_enum {
             #[doc = concat!("Every [`", stringify!($Name), "`] value, in table order — which is both the on-disk order and the picker's walk order.")]
             pub const ALL: [Self; Self::COUNT] = [$( Self::$Var, )+];
 
-            /// The next value in the ring, wrapping — a press-to-cycle row's one action.
-            #[inline]
-            pub const fn cycled(self) -> Self {
-                Self::from_byte(((self as usize + 1) % Self::COUNT) as u8)
-            }
-
             /// Walk `n` signed values through the ring, wrapping at both ends. The walk is
             /// arithmetic on the byte rather than a search through [`ALL`](Self::ALL): the
             /// discriminants are asserted contiguous below, so a value's byte is its index.
@@ -141,7 +135,7 @@ macro_rules! setting_enum {
         $crate::settings_table::setting_enum_codec!($Name);
 
         // The on-disk contract, enforced: the table runs `0..COUNT` in declaration order, which is
-        // what `ALL`, `cycled`, `stepped` and `from_byte` all assume. Renumber a row, reorder two,
+        // what `ALL`, `stepped` and `from_byte` all assume. Renumber a row, reorder two,
         // or shift the range and the build stops, instead of a stored byte quietly decoding to a
         // different value.
         //
