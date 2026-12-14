@@ -506,6 +506,20 @@ mod tests {
         assert!(gpx_to_obcr(&bom, "Tiny", BikeType::Road).is_ok());
     }
 
+    /// The message is the product here, so each one must say what is wrong and what to do.
+    #[test]
+    fn messages_name_the_cause_and_the_fix() {
+        let no_track = gpx_to_obcr(b"<gpx></gpx>", "x", BikeType::Road).unwrap_err();
+        assert!(no_track.message.contains("<trkpt>"), "names the missing element: {no_track}");
+        assert!(no_track.message.contains("track"), "says what to re-export: {no_track}");
+
+        let not_gpx = gpx_to_obcr(&[0xFF; 8], "x", BikeType::Road).unwrap_err();
+        assert!(not_gpx.message.contains(".fit"), "points at the likely real format: {not_gpx}");
+
+        let short = track_to_gpx(&[0xAB; 4], "x").unwrap_err();
+        assert!(short.message.contains("ride-v6"), "names the required format: {short}");
+    }
+
     /// A route past the storage ceiling reports that, with the number in it. The zig-zag keeps
     /// every vertex about 2 m off the chord, so the decimator keeps them all.
     #[test]
