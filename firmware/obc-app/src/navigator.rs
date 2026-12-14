@@ -692,10 +692,9 @@ impl NavigatorMachine {
     }
 
     /// Whether an ordinary route search is out with the planner: the phases the planning spinner
-    /// is up for, and the only ones the spinner's Back can cancel. A route preview or failure is
-    /// the Assistant's review, which has its own screens and its own release.
+    /// is up for. Assistant reviews share the planner but own their own cancellation.
     pub(crate) fn route_search_running(&self) -> bool {
-        matches!(self.route, PlanPhase::Requested | PlanPhase::Planning)
+        self.review.status != ReviewStatus::Planning && matches!(self.route, PlanPhase::Requested | PlanPhase::Planning)
     }
 
     /// A detour commit answered. Success adopts the spliced route; a failure returns the rider to

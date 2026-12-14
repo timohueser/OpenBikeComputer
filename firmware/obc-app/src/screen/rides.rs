@@ -20,21 +20,15 @@ use crate::settings::{DateTime, Units};
 use crate::trip::TripSummary;
 use crate::{CatalogObjectId, Msg, UI_RIDES_CAP};
 
-use super::route_menu::{line_room, row_name};
-use super::vocab::chrome::{at_cap, empty_state, name_frame, row_check, title_frame, ROW_CHECK_HALF};
+use super::vocab::chrome::{at_cap, empty_state, row_check, Title, ROW_CHECK_HALF};
 use super::vocab::fmt::{distance_figure, write_date_short, write_date_weekday, write_distance_spaced};
 use super::vocab::library::{
-    climb_arrow, folder, tab_row, ARROW_W, FOLDER_H, FOLDER_LINE3_CAP, FOLDER_NAME_CAP, TAB_LINE1_CAP, TAB_LINE2_CAP,
-    TAB_ROW_H,
+    self, climb_arrow, folder, line_room, row_name, tab_row, Cursor, ARROW_W, FOLDER_H, FOLDER_LINE3_CAP,
+    FOLDER_NAME_CAP, GAP, TAB_LINE1_CAP, TAB_LINE2_CAP, TAB_ROW_H, TOP,
 };
-use super::vocab::list;
-use super::vocab::marquee::fit;
-use super::vocab::rows::{raised, row_rect, sub_ink, window_by_height, Guard, ROW_GAP, ROW_X, TEXT_DX};
+use super::vocab::rows::{raised, row_rect, sub_ink, Guard, ROW_X, TEXT_DX};
 use super::{palette, Ctx, Render, RideDetailScreen, Screen, Transition};
 
-/// The first row's top, and the space between rows, as on the route list.
-const TOP: i32 = 44;
-const GAP: i32 = 6;
 /// The distance tab of a loose ride: wide enough for a tenth.
 const TAB_W: i32 = 70;
 /// The synced tick's clearance from the right edge of a row's face.
@@ -80,8 +74,7 @@ type Rows = heapless::Vec<Row, UI_RIDES_CAP>;
 
 #[derive(Debug)]
 pub struct RidesScreen {
-    selected: usize,
-    sel_id: Option<SelId>,
+    cursor: Cursor<SelId>,
     scope: Scope,
 }
 
@@ -93,22 +86,15 @@ impl Default for RidesScreen {
 
 impl RidesScreen {
     pub fn new() -> Self {
-        RidesScreen { selected: 0, sel_id: None, scope: Scope::TopLevel }
+        RidesScreen { cursor: Cursor::new(0), scope: Scope::TopLevel }
     }
 
     fn trip(key: u64) -> Self {
-        RidesScreen { selected: 0, sel_id: None, scope: Scope::Trip { key } }
+        RidesScreen { cursor: Cursor::new(0), scope: Scope::Trip { key } }
     }
 
-    /// Re-point the highlight after a catalog rescan: find the pinned identity in the rebuilt list,
-    /// or clamp near the old position when it vanished.
     pub(crate) fn remap_rides(&mut self, rides: &[RideEntry]) {
-        let rows = rows(rides, self.scope);
-        self.selected = self
-            .sel_id
-            .and_then(|id| rows.iter().position(|&r| identity(rides, r) == id))
-            .unwrap_or_else(|| self.selected.min(rows.len().saturating_sub(1)));
-        self.pin(rides, &rows);
+        self.cursor.refresh(&rows(rides, self.scope), |r| Some(identity(rides, r)));
     }
 
     /// Whether this is a trip's page whose trip has no ride left. The app removes it on a rescan,
@@ -117,68 +103,48 @@ impl RidesScreen {
         matches!(self.scope, Scope::Trip { key } if Folder::newest(rides, key).is_none())
     }
 
-    fn pin(&mut self, rides: &[RideEntry], rows: &[Row]) {
-        self.sel_id = rows.get(self.selected).map(|&r| identity(rides, r));
-    }
-
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
         let rows = rows(cx.rides, self.scope);
-        let len = rows.len();
-        self.selected = self.selected.min(len.saturating_sub(1));
-        let t = match g {
-            Gesture::Step(n) => list::on_step(&mut self.selected, n, len),
-            Gesture::Press if len > 0 => match rows[self.selected] {
-                Row::Folder(i) => match cx.rides[i].summary.trip {
-                    Some(trip) => Transition::Push(Screen::Rides(RidesScreen::trip(trip.key()))),
-                    None => Transition::None,
-                },
-                // `viewed_ride` keys the host's track fill for the detail page.
-                Row::Ride(i) => {
-                    cx.activity.viewed_ride = Some(i);
-                    Transition::Push(Screen::RideDetail(RideDetailScreen::new(i)))
-                }
+        let row = self.cursor.handle(g, &rows, |r| Some(identity(cx.rides, r)));
+        match (g, row) {
+            (Gesture::Press, Some(Row::Folder(i))) => match cx.rides[i].summary.trip {
+                Some(trip) => Transition::Push(Screen::Rides(RidesScreen::trip(trip.key()))),
+                None => Transition::None,
             },
-            Gesture::Back => Transition::Pop,
+            (Gesture::Press, Some(Row::Ride(i))) => {
+                cx.activity.viewed_ride = Some(i);
+                Transition::Push(Screen::RideDetail(RideDetailScreen::new(i)))
+            }
+            (Gesture::Back, _) => Transition::Pop,
             _ => Transition::None,
-        };
-        self.pin(cx.rides, &rows);
-        t
+        }
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
         let (w, h) = (rx.w, rx.h);
         let rides = rx.rides;
         let rows = rows(rides, self.scope);
-        let total = rows.len();
-        let units = rx.settings.units;
-        let top = if matches!(self.scope, Scope::Trip { .. }) { TRIP_TOP } else { TOP };
-        // The window helper spaces rows by the kit's gap; these rows stand further apart.
-        let heights: heapless::Vec<i32, UI_RIDES_CAP> =
-            rows.iter().map(|row| row.height(self.scope) + GAP - ROW_GAP).collect();
-        let sel = self.selected.min(total.saturating_sub(1));
-        let avail = h - top - 8;
-        let (first, end) = window_by_height(&heights, sel, avail);
-        let counter = list::counter(if total == 0 { 0 } else { sel + 1 }, total, end - first);
-        match self.scope {
-            Scope::TopLevel => title_frame(cv, w, h, rx.t(Msg::RidesTitle), &counter),
+        let sel = self.cursor.selected(rows.len());
+        let (top, title) = match self.scope {
+            Scope::TopLevel => (TOP, Title::Screen(rx.t(Msg::RidesTitle))),
             Scope::Trip { key } => {
-                let name = trip_name(rx.trips, rx.ride_trips, key).unwrap_or(rx.t(Msg::RidesTrip));
-                // The title and the counter both keep 14 px from the bar's ends, and 8 px apart.
-                let counter_w = if counter.is_empty() { 0 } else { text_width(&counter, Font::Label) as i32 + 8 };
-                name_frame(cv, w, h, &fit(name, w - 28 - counter_w, Font::Body), &counter);
-                if let Some(trip) = Folder::of(rides, key) {
-                    draw_header(cv, w, rx.t(Msg::RidesTripTotal), &trip, units);
-                }
+                (TRIP_TOP, Title::Name(trip_name(rx.trips, rx.ride_trips, key).unwrap_or(rx.t(Msg::RidesTrip))))
+            }
+        };
+        let visible = library::frame(cv, rx, title, top, rows.len(), sel, |i| rows[i].height(self.scope));
+        if let Scope::Trip { key } = self.scope {
+            if let Some(trip) = Folder::of(rides, key) {
+                draw_header(cv, w, rx.t(Msg::RidesTripTotal), &trip, rx.settings.units);
             }
         }
-
-        if total == 0 {
+        if rows.is_empty() {
             empty_state(cv, w, h, rx.t(Msg::RidesNoRides), rx.t(Msg::RidesNoRidesSub));
             return;
         }
 
         let mut y = top;
-        for (i, &row) in rows.iter().enumerate().take(end).skip(first) {
+        for i in visible {
+            let row = rows[i];
             let selected = i == sel;
             let area = row_rect(y, w, row.height(self.scope));
             match row {
@@ -188,7 +154,6 @@ impl RidesScreen {
             }
             y += row.height(self.scope) + GAP;
         }
-        list::scrollbar(cv, w - 8, top, avail, total, first, end - first);
     }
 }
 
@@ -519,10 +484,10 @@ mod tests {
         run(&mut scr, &mut act, &rides, Gesture::Step(2)); // "Commute"
                                                            // The newest ride vanished: "Commute" moves up one row.
         scr.remap_rides(&rides[1..]);
-        assert_eq!(scr.selected, 1);
+        assert_eq!(scr.cursor.index, 1);
         // "Commute" vanished too: the highlight clamps to the last row.
         scr.remap_rides(&rides[3..]);
-        assert_eq!(scr.selected, 0, "a vanished highlight clamps to the last row");
+        assert_eq!(scr.cursor.index, 0, "a vanished highlight clamps to the last row");
     }
 
     #[test]

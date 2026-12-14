@@ -301,6 +301,44 @@ fn planning_spinner_throttles_repaints_to_its_cadence() {
 }
 
 #[test]
+fn menu_sweep_repaints_only_the_needle_between_steps() {
+    use embedded_graphics::prelude::Point;
+    let bytes = fixture();
+    let mut app = App::new_idle(AppState::new(POS.0, POS.1, 0.05));
+    app.apply_gesture(Gesture::Press);
+    let mut prev = Buf::new(240, 320);
+    render_into(&mut app, &bytes, &mut prev);
+    app.take_dirty();
+    for i in 0..32 {
+        let step = matches!(i, 0 | 4);
+        if step {
+            app.apply_gesture(Gesture::Step(if i == 0 { 1 } else { -2 }));
+        }
+        app.advance_animations(InputClock(i * 19));
+        let dirty = app.take_dirty();
+        let mut frame = Buf::new(240, 320);
+        render_into(&mut app, &bytes, &mut frame);
+        if step {
+            assert!(dirty.map && dirty.region.is_none(), "a step changes the caption and keys");
+        } else if dirty.map {
+            let region = dirty.region.expect("only the needle moves");
+            let mut clipped = Buf::new(240, 320);
+            app.set_render_clip(Some(region));
+            render_into(&mut app, &bytes, &mut clipped);
+            for y in 0..320 {
+                for x in 0..240 {
+                    let source = if region.contains(Point::new(x, y)) { &clipped } else { &prev };
+                    assert_eq!(frame.get(x, y), source.get(x, y), "tick {i} at ({x},{y})");
+                }
+            }
+        } else {
+            assert!(frame.px == prev.px, "skipped tick {i} changed pixels");
+        }
+        prev = frame;
+    }
+}
+
+#[test]
 fn needle_region_covers_the_spin() {
     // The region-scoped repaint's contract: while a plan runs, successive full-repaint frames
     // differ only inside the reported `needle_region`. The on-device repaint clips to that region

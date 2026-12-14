@@ -76,9 +76,12 @@ impl PoiDetailScreen {
         &self.poi
     }
 
-    pub fn handle(&mut self, g: Gesture, _cx: &mut Ctx) -> Transition {
-        // App captures the exact source and live origin for Visit before screen dispatch.
+    pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
         match g {
+            Gesture::Press => {
+                cx.action = super::Action::Visit;
+                Transition::None
+            }
             Gesture::Back => Transition::Pop,
             _ => Transition::None,
         }
