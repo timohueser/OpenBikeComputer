@@ -16,9 +16,7 @@ use std::sync::Arc;
 
 /// The coarse phases of a build, in the order they happen.
 ///
-/// Order is load-bearing: the UI turns a phase's index into a percentage, so a phase must never be
-/// reported after a later-indexed one. Sub-steps live in the line, not in a new variant, so a
-/// pipeline change cannot move the progress bar's meaning.
+/// A phase is never reported after a later one. Sub-steps live in the line, not in a new variant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Phase {
     /// Several `.pbf` sources are being folded together (multi-region builds only).

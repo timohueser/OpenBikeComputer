@@ -1288,7 +1288,10 @@ mod tests {
         let path = format!("{}/../../builder/presets/schema.json", env!("CARGO_MANIFEST_DIR"));
         let config = Config::load(&path).unwrap_or_else(|error| panic!("the schema must parse: {error}"));
         assert!(!config.features.is_empty(), "the schema must carry feature styles");
-        assert!(!config.lods.is_empty(), "the schema must carry an LOD pyramid");
+        assert!(
+            config.lods.iter().enumerate().all(|(index, lod)| lod.semantic_coverage == (index <= 8)),
+            "semantic coverage ends with the last LOD of the `mid` band (`BandTable::recommended`)"
+        );
         assert!(!config.routing.profiles.is_empty(), "the schema must carry routing profiles");
         assert_eq!(
             config.implicit_land_style_id(),
