@@ -297,6 +297,14 @@ fn road_updates_follow_navigation_while_scenery_can_catch_up_independently() {
         }
     }
     let roads = state(&empty, &steps, &previous, rules).unwrap();
+    let release = previous.iter().map(|(name, output)| (name.as_str(), output)).collect();
+    let update = obc_data::engine::changes::update(&empty, &steps, &release, &[], rules).unwrap();
+    assert_eq!(update.plan.work.iter().filter(|b| b.step == "planner/osm/bounds").count(), 1);
+    for step in &steps {
+        if rules.iter().any(|rule| rule.layers.contains(&step.layer.name)) {
+            assert!(update.kept.contains_key(&step.name), "roads alone should keep {}", step.name);
+        }
+    }
     for name in ["planner/basemap", "planner/routing", "planner/search", "planner/places", "planner/index"] {
         check(&roads, name, Verdict::Stale, None);
     }

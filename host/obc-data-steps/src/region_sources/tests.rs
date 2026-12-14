@@ -189,7 +189,7 @@ fn separate_input_layers_retain_distinct_versions_in_release_provenance() {
 fn update(store: &Store, steps: &[Step]) -> Vec<Output> {
     let root = root();
     let plan = plan(store, steps).unwrap();
-    assert!(plan.fetches().is_empty());
+    assert!(plan.fetches.is_empty());
     let (http, kept) = (Http::new(), Kept::new());
     let context = Context {
         root: &root,

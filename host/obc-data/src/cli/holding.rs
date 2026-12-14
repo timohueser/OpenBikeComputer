@@ -568,7 +568,7 @@ fn fetches<'a>(
         let earlier = |version: &str| {
             let (source, params) = (source.id.clone(), params.clone());
             let fetch = crate::engine::plan::Fetch { source, version: version.into(), params, ..Default::default() };
-            crate::engine::plan::fetch_bytes(store, &fetch, false)
+            crate::engine::plan::fetch_size(store, &fetch).map(|size| size.map(|(bytes, _)| bytes))
         };
         let missing = match (stored, listed) {
             (Some(bytes), _) => {

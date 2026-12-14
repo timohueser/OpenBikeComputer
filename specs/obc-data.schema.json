@@ -2117,6 +2117,13 @@
             "null"
           ]
         },
+        "digest": {
+          "description": "The output bytes approved for reuse. A forced build can replace them under the same key.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "estimate": {
           "anyOf": [
             {
@@ -2153,7 +2160,7 @@
       "type": "object"
     },
     "PlanCause": {
-      "description": "Why a group changes a release.",
+      "description": "Why a layer changes.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -2956,7 +2963,7 @@
           "type": "array"
         },
         "id": {
-          "description": "The first 12 hex digits of the SHA-256 of the canonical JSON of the decisions: the target,\nthe tag of `release.json`, the settings, `layers`, every step that bakes and the source version\nthat each of them reads. Two machines that read the same target give the same id when their\nstores resolve the same versions and files.",
+          "description": "The first 12 hex digits of the SHA-256 of the canonical update decisions, including\nrecipes, source selections and outputs approved for reuse. Costs and times are excluded.",
           "type": "string"
         },
         "keep": {

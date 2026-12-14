@@ -944,7 +944,7 @@ pub(crate) mod tests {
     }
 
     fn builds(plan: &Plan) -> Vec<&str> {
-        plan.groups.iter().flat_map(|group| &group.builds).map(|build| build.step.as_str()).collect()
+        plan.builds().map(|build| build.step.as_str()).collect()
     }
 
     /// Plan `steps` and build them in one run: each step, and whether it kept its key.

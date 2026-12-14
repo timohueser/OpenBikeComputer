@@ -515,8 +515,8 @@ pub(super) fn prepare(
         }
     }
     same_bytes(store, &listed.steps, &update.kept, served.iter().flat_map(|files| &files.sources))?;
-    for fetch in update.plan.fetches() {
-        refetchable(store, &fetch, serving.as_ref(), &sources)?;
+    for fetch in &update.plan.fetches {
+        refetchable(store, fetch, serving.as_ref(), &sources)?;
     }
     let downloads = downloads(store, &listed.steps, &update);
     let machine = match machine {
@@ -530,15 +530,10 @@ pub(super) fn prepare(
         rollback: rollback_id.zip(rollback.as_ref()),
         settings: &settings,
         steps: &listed.steps,
-        only: &asked.only,
-        plan: &update.plan,
-        kept: &update.kept,
-        layers: &update.layers,
-        unheld: &update.unheld,
+        update: &update,
         downloads,
         machine: &machine,
         planner_missing,
-        store,
     });
     review.notes = listed.notes;
     Ok(Prepared { review, base, serving, served, settings, sources, steps: listed.steps, update })
@@ -682,12 +677,10 @@ fn apply(
         limits: Limits::machine(),
     };
     // The fetches first: upstream too must give the bytes that the serving release read.
+    let _using = store.using()?;
     run.fetch(&context, &update.plan).map_err(|e| Code::RunFailed.error(e))?;
     same_bytes(store, &steps, &update.kept, files.iter().flat_map(|files| &files.sources))?;
-    for group in &mut update.plan.groups {
-        group.fetches.clear();
-    }
-    let built = run.build(&context, &steps, &update.plan).map_err(|e| Code::RunFailed.error(e))?;
+    let built = run.build_fetched(&context, &steps, &update.plan).map_err(|e| Code::RunFailed.error(e))?;
     // An unchanged step is kept by reference.
     update.kept.extend(built.iter().filter_map(|built| Some((built.receipt.step.clone(), built.kept.clone()?))));
     let baked = built.into_iter().map(|built| Baked {
@@ -1730,6 +1723,70 @@ pub(super) mod tests {
         assert_ne!(review.id, read.id);
         let updated = asked_update(&fixture, &target, &expect(&review.id)).unwrap();
         assert_eq!((&updated.review, updated.rollback.as_ref()), (&review.id, Some(&first.serving)));
+    }
+
+    #[test]
+    fn shared_inputs_cost_one_fetch_and_one_build_per_step() {
+        use crate::engine::tests::{layered, summary, REVISED};
+        let fixture = fixture("update-shared");
+        let store = &fixture.store;
+        let mut steps = layered();
+        steps[0].layer = &REVISED;
+        steps[0].inputs.extend([Input::step("test/upper"), snapshot("tail", "2", &["other", "shared"])]);
+        steps[1].inputs[1] = snapshot("tail", "2", &["tail.txt", "shared"]);
+        fixture.fetched("tail", "shared", b"xx");
+        fixture.fetched("tail", "other", b"y");
+        let inspect = |steps: &[Step], only: &[String]| {
+            let update = changes::update(store, steps, &BTreeMap::new(), only, &[]).unwrap();
+            review::review(review::Parts {
+                target: "local",
+                base: None,
+                serving: None,
+                rollback: None,
+                settings: &Settings::default(),
+                steps,
+                update: &update,
+                downloads: Downloads::default(),
+                machine: &MachineCheck::default(),
+                planner_missing: Vec::new,
+            })
+        };
+        let cold = inspect(&steps, &[]);
+        let names = ["test/upper", "test/join", "test/count"];
+        assert_eq!(cold.cost.unknown.estimate, names);
+        let reasons: Vec<_> = cold.layers.iter().map(|l| (l.layer.as_str(), l.text.as_str())).collect();
+        assert_eq!(reasons, [("upper", "new"), ("test", "new"), ("revised", "new")]);
+        assert_eq!(cold.fetches.len(), 1);
+        assert_eq!(cold.fetches[0].files, ["other", "shared", "tail.txt"]);
+        assert_eq!((cold.fetches[0].bytes, cold.cost.store_bytes), (Some(8), 8));
+        assert_eq!(inspect(&steps, &[]).id, cold.id);
+        // The union is identical, but the count reads a different selection.
+        steps[0].inputs[2] = snapshot("tail", "2", &["other"]);
+        let edited = inspect(&steps, &[]);
+        assert_eq!(edited.fetches, cold.fetches);
+        assert!(review::check(&edited, Some(&cold.id)).is_err());
+        steps[0].inputs[2] = snapshot("tail", "2", &["other", "shared"]);
+        for file in store.snapshot("tail", "1").unwrap().unwrap().files {
+            fixture.fetched_version("tail", "2", &file.name, &std::fs::read(store.object(&file.sha256)).unwrap());
+        }
+        let first = fixture.build(&steps).unwrap();
+        assert_eq!(summary(&first), names.map(|name| (name, false)));
+        let outputs = || outputs(store, &steps, &Kept::new()).unwrap().unwrap();
+        let initial = outputs();
+        let warm = inspect(&steps, &[]);
+        assert!(warm.bakes.is_empty() && warm.fetches.is_empty());
+        assert_eq!((warm.reused.len(), warm.cost.store_bytes, warm.cost.upload_bytes), (3, 0, 16));
+        assert!(fixture.build(&steps).unwrap().is_empty());
+        assert_eq!(outputs(), initial);
+        let only = ["upper".into()];
+        let forced = inspect(&steps, &only);
+        assert_eq!((forced.bakes.len(), forced.cost.store_bytes, forced.cost.upload_bytes), (3, 16, 16));
+        let update = changes::update(store, &steps, &BTreeMap::new(), &only, &[]).unwrap();
+        let built = fixture.run_kept(&steps, &update.plan, &update.kept).unwrap();
+        assert_eq!(summary(&built), [("test/upper", false), ("test/join", true), ("test/count", true)]);
+        let bytes = |files: Vec<Output>| files.into_iter().map(|o| (o.digest, o.inputs)).collect::<Vec<_>>();
+        assert_eq!(bytes(outputs()), bytes(initial));
+        assert_eq!(inspect(&steps, &[]).id, warm.id, "a new build time alone changes no decision");
     }
 
     #[test]

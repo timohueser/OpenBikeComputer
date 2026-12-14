@@ -1,4 +1,4 @@
-//! The plan: what a run would fetch and build, in groups that do not depend on each other.
+//! One decision per selected step, in dependency order.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -13,34 +13,28 @@ use crate::store::{sorted, FileRecord, Store};
 /// them reads its files in the release, never the store's layer of the same key.
 pub type Kept = BTreeMap<String, Output>;
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Plan {
-    pub groups: Vec<Group>,
-}
-
-/// One change, and the fetches and builds that it needs: one layer that changes against the
-/// release. Two groups can need the same build or the same fetch. `--only` gives one group of the
-/// named layers.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(rename = "PlanGroup")]
-pub struct Group {
-    /// It names the group only in the plan that it comes from.
-    pub id: String,
-    /// Why the group changes its layer; `None` without a release.
-    pub cause: Option<Cause>,
-    /// The layers that the group changes, in dependency order, each with its recipe and key as in
-    /// `builds`.
-    pub layers: Vec<Build>,
-    /// The steps of the release that no step makes now.
-    pub drops: Vec<String>,
+    /// Each selected step once, including store hits. Retained outputs live in `Kept`.
+    pub work: Vec<Build>,
+    pub changes: Vec<Change>,
     pub fetches: Vec<Fetch>,
-    /// In dependency order.
-    pub builds: Vec<Build>,
+    /// Known bytes added to the store, excluding files linked in place.
+    pub fetch_growth: u64,
 }
 
-/// Why a group changes a release.
+#[derive(Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Change {
+    pub layer: String,
+    pub cause: Cause,
+    pub steps: Vec<String>,
+    pub partitions: Vec<String>,
+    pub drops: Vec<String>,
+}
+
+/// Why a layer changes.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[schemars(rename = "PlanCause")]
@@ -85,6 +79,9 @@ pub struct Build {
     /// When the store has the layer of `key`: the time of its build, `YYYY-MM-DDTHH:MM:SSZ`. The
     /// update reuses that layer unless `again`.
     pub built: Option<String>,
+    /// The output bytes approved for reuse. A forced build can replace them under the same key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -106,71 +103,21 @@ pub struct Estimate {
 }
 
 /// What estimates a build: the receipts in the store, and the outputs of the release by step.
-pub(super) struct Costs<'a> {
-    pub receipts: Vec<Receipt>,
-    pub release: &'a BTreeMap<&'a str, &'a Output>,
+struct Costs<'a> {
+    receipts: Vec<Receipt>,
+    release: &'a BTreeMap<&'a str, &'a Output>,
 }
 
-/// A step in dependency order, with what the store has for it.
-pub(super) struct Walked<'a> {
-    pub step: &'a Step,
-    /// The snapshot inputs whose files the store lacks.
-    pub fetches: Vec<Fetch>,
-    /// `None` until the store has every snapshot and layer that the step reads.
-    pub key: Option<String>,
-    /// The input bytes of the step: known as its key is.
-    pub bytes_in: Option<u64>,
-    /// The output of `key`: kept by reference, or else the store's layer with all of its objects.
-    pub stored: Option<Output>,
-    /// The time of the build of the store's layer; `None` for a kept step.
-    pub built: Option<String>,
-}
-
-/// Each step in dependency order, with its key and its output. A kept step has the output of the
-/// release.
-pub(super) fn walk<'a>(store: &Store, steps: &'a [Step], kept: &Kept) -> Result<Vec<Walked<'a>>, String> {
-    let mut reused: HashMap<&str, Output> = HashMap::new();
-    let mut walked = Vec::new();
-    for step in order(steps)? {
-        if let Some(output) = kept.get(&step.name) {
-            reused.insert(&step.name, output.clone());
-            let (key, stored) = (Some(output.key.clone()), Some(output.clone()));
-            walked.push(Walked { step, fetches: Vec::new(), key, bytes_in: None, stored, built: None });
-            continue;
-        }
-        let named = |e: String| format!("step `{}`: {e}", step.name);
-        let fetches = missing(store, step)?;
-        let (mut key, mut bytes_in, mut stored, mut built) = (None, None, None, None);
-        if fetches.is_empty() && step.reads().all(|name| reused.contains_key(name)) {
-            let (receipt, _) = prepare(store, step, &reused).map_err(named)?;
-            stored = reusable(store, &receipt)?.map(|stored| {
-                built = Some(stored.built.clone());
-                Output::new(&stored, step)
-            });
-            if let Some(stored) = &stored {
-                reused.insert(&step.name, stored.clone());
-            }
-            (key, bytes_in) = (Some(receipt.key), Some(receipt.bytes_in));
-        }
-        walked.push(Walked { step, fetches, key, bytes_in, stored, built });
+impl Build {
+    pub fn reused(&self) -> bool {
+        self.digest.is_some()
     }
-    Ok(walked)
 }
 
-/// The build of a walked step, when the store lacks its layer.
-pub(super) fn build(walked: &Walked, costs: &Costs) -> Option<Build> {
-    walked.stored.is_none().then(|| build_of(walked, costs))
-}
-
-/// The build of a walked step, whatever the store has.
-pub(super) fn build_of(walked: &Walked, costs: &Costs) -> Build {
-    Build {
-        step: walked.step.name.clone(),
-        recipe: recipe(walked.step),
-        key: walked.key.clone(),
-        estimate: estimate(costs, walked.step, walked.bytes_in),
-        again: false,
-        built: walked.built.clone(),
+impl Plan {
+    /// Steps that run or still need input bytes to resolve their key.
+    pub fn builds(&self) -> impl Iterator<Item = &Build> {
+        self.work.iter().filter(|build| !build.reused())
     }
 }
 
@@ -179,62 +126,92 @@ pub fn plan(store: &Store, steps: &[Step]) -> Result<Plan, String> {
     Ok(super::changes::update(store, steps, &BTreeMap::new(), &[], &[])?.plan)
 }
 
+pub(super) fn worklist(
+    store: &Store,
+    ordered: &[&Step],
+    kept: &Kept,
+    named: &BTreeSet<&str>,
+    release: &BTreeMap<&str, &Output>,
+) -> Result<Plan, String> {
+    let costs = Costs { receipts: store.layers()?, release };
+    let mut plan = Plan::default();
+    let mut known = HashMap::new();
+    for &step in ordered {
+        if kept.contains_key(&step.name) {
+            continue;
+        }
+        let again = named.contains(step.name.as_str());
+        let fetches = missing(store, step)?;
+        let mut build = Build {
+            step: step.name.clone(),
+            recipe: recipe(step),
+            key: None,
+            estimate: None,
+            again,
+            built: None,
+            digest: None,
+        };
+        let mut bytes_in = None;
+        if fetches.is_empty() && step.reads().all(|name| kept.contains_key(name) || known.contains_key(name)) {
+            let (receipt, stored) = resolve(store, step, &known, kept)?;
+            build.key = Some(receipt.key);
+            bytes_in = Some(receipt.bytes_in);
+            if let Some(stored) = stored {
+                // A forced build can replace the bytes under the same key. Its readers must wait.
+                if !again {
+                    known.insert(step.name.as_str(), Output::new(&stored, step));
+                    build.digest = Some(stored.digest);
+                }
+                build.built = Some(stored.built);
+            }
+        }
+        build.estimate = estimate(&costs, step, bytes_in);
+        plan.work.push(build);
+        for fetch in fetches {
+            add_fetch(&mut plan.fetches, fetch);
+        }
+    }
+    for fetch in &mut plan.fetches {
+        fetch.files.sort();
+        fetch.files.dedup();
+        if let Some((bytes, growth)) = fetch_size(store, fetch)? {
+            fetch.bytes = Some(bytes);
+            plan.fetch_growth += growth;
+        }
+    }
+    Ok(plan)
+}
+
+pub(super) fn resolve(
+    store: &Store,
+    step: &Step,
+    known: &HashMap<&str, Output>,
+    kept: &Kept,
+) -> Result<(Receipt, Option<Receipt>), String> {
+    let (receipt, _) = prepare(store, step, known, kept).map_err(|e| format!("step `{}`: {e}", step.name))?;
+    let stored = reusable(store, &receipt)?;
+    Ok((receipt, stored))
+}
+
 /// The output of each step, in dependency order: kept by reference, or else the store's layer of
 /// its key. `None` while the store lacks one.
 pub fn outputs(store: &Store, steps: &[Step], kept: &Kept) -> Result<Option<Vec<Output>>, String> {
-    Ok(walk(store, steps, kept)?.into_iter().map(|walked| walked.stored).collect())
-}
-
-/// `group` with the fetches and the builds, as `build` gives them, of the layers `names` and of
-/// the layers that they read at any depth.
-pub(super) fn needs<'a>(
-    walked: &'a [Walked],
-    mut group: Group,
-    names: &BTreeSet<&'a str>,
-    mut build: impl FnMut(&Walked) -> Option<Build>,
-) -> Group {
-    let mut needed = names.clone();
-    for Walked { step, .. } in walked.iter().rev() {
-        if needed.contains(step.name.as_str()) {
-            needed.extend(step.reads());
+    let ordered = order(steps)?;
+    let mut known = HashMap::new();
+    for &step in &ordered {
+        if kept.contains_key(&step.name) {
+            continue;
         }
-    }
-    for walked in walked.iter().filter(|walked| needed.contains(walked.step.name.as_str())) {
-        if let Some(build) = build(walked) {
-            group.builds.push(build);
-            walked.fetches.iter().for_each(|fetch| add_fetch(&mut group.fetches, fetch));
+        if !missing(store, step)?.is_empty() {
+            return Ok(None);
         }
+        let Some(stored) = resolve(store, step, &known, kept)?.1 else { return Ok(None) };
+        known.insert(step.name.as_str(), Output::new(&stored, step));
     }
-    group
-}
-
-/// The plan of `groups`, with the size of each fetch.
-pub(super) fn sized(store: &Store, mut groups: Vec<Group>) -> Result<Plan, String> {
-    for fetch in groups.iter_mut().flat_map(|group| &mut group.fetches) {
-        fetch.bytes = fetch_bytes(store, fetch, false)?;
-    }
-    Ok(Plan { groups })
-}
-
-impl Group {
-    pub(super) fn new(id: String, cause: Option<Cause>) -> Group {
-        Group { id, cause, layers: Vec::new(), drops: Vec::new(), fetches: Vec::new(), builds: Vec::new() }
-    }
-}
-
-impl Plan {
-    pub fn builds(&self) -> impl Iterator<Item = &Build> {
-        self.groups.iter().flat_map(|group| &group.builds)
-    }
-
-    /// One fetch per version and params, with the files of every group that needs it.
-    pub fn fetches(&self) -> Vec<Fetch> {
-        let mut fetches = Vec::new();
-        for fetch in self.groups.iter().flat_map(|group| &group.fetches) {
-            add_fetch(&mut fetches, fetch);
-        }
-        fetches
-    }
+    Ok(ordered
+        .into_iter()
+        .map(|step| kept.get(&step.name).cloned().or_else(|| known.remove(step.name.as_str())))
+        .collect())
 }
 
 /// From the newest receipt of the step with the same options, else from the cost of its output in
@@ -320,39 +297,31 @@ fn missing(store: &Store, step: &Step) -> Result<Vec<Fetch>, String> {
     for input in &step.inputs {
         let Input::Snapshot { source, version, params, files } = input else { continue };
         if let Selection::Lacks(files) = selection(store, source, version, params, files)? {
-            let (source, version, params) = (source.clone(), version.clone(), params.clone());
+            let (source, version, params) = (source.clone(), version.clone(), sorted(params));
             fetches.push(Fetch { source, version, params, files, bytes: None });
         }
     }
     Ok(fetches)
 }
 
-/// Add `fetch` to `fetches`, joined with a fetch of the same version and params. A join that
-/// adds files has no known size.
-pub(super) fn add_fetch(fetches: &mut Vec<Fetch>, fetch: &Fetch) {
+/// An unnamed request includes every file, including those requested by name.
+fn add_fetch(fetches: &mut Vec<Fetch>, fetch: Fetch) {
     let same = |known: &&mut Fetch| {
-        (&known.source, &known.version, sorted(&known.params)) == (&fetch.source, &fetch.version, sorted(&fetch.params))
+        (&known.source, &known.version, &known.params) == (&fetch.source, &fetch.version, &fetch.params)
     };
     let Some(known) = fetches.iter_mut().find(same) else {
-        fetches.push(fetch.clone());
+        fetches.push(fetch);
         return;
     };
-    let before = known.files.clone();
     if known.files.is_empty() || fetch.files.is_empty() {
         known.files.clear();
     } else {
-        let names: BTreeSet<String> = known.files.drain(..).chain(fetch.files.iter().cloned()).collect();
-        known.files = names.into_iter().collect();
-    }
-    if known.files != before || known.files != fetch.files {
-        known.bytes = None;
+        known.files.extend(fetch.files);
     }
 }
 
-/// The size of the files of `fetch` in the record of its version, or else in the record of the
-/// last other version in byte order that has them all. Without names, the files are those of a
-/// fetch with the same params, or every file. With `growth`, without the files that the store links.
-pub(crate) fn fetch_bytes(store: &Store, fetch: &Fetch, growth: bool) -> Result<Option<u64>, String> {
+/// Total bytes and store growth from the same matching record, preferring the requested version.
+pub(crate) fn fetch_size(store: &Store, fetch: &Fetch) -> Result<Option<(u64, u64)>, String> {
     let mut candidates: Vec<(String, Vec<String>)> = if fetch.params.is_empty() || !fetch.files.is_empty() {
         let versions = store.snapshots(&fetch.source)?.into_iter().map(|snapshot| snapshot.version);
         versions.map(|version| (version, fetch.files.clone())).collect()
@@ -367,7 +336,9 @@ pub(crate) fn fetch_bytes(store: &Store, fetch: &Fetch, growth: bool) -> Result<
         let Some(snapshot) = store.snapshot(&fetch.source, version)? else { continue };
         let (files, missing) = select(&snapshot, names);
         if missing.is_empty() && !files.is_empty() {
-            return Ok(Some(files.iter().filter(|file| !growth || !linked(file)).map(|file| file.size).sum()));
+            let bytes = files.iter().map(|file| file.size).sum();
+            let growth = files.iter().filter(|file| !linked(file)).map(|file| file.size).sum();
+            return Ok(Some((bytes, growth)));
         }
     }
     Ok(None)
@@ -424,17 +395,48 @@ pub(crate) mod tests {
             files: vec!["head.txt".into()],
             bytes: Some(5),
         };
-        assert_eq!(plan.fetches(), [fetch], "a run fetches it once");
+        assert_eq!(plan.fetches, [fetch], "a run fetches it once");
         let mut head = fixture.store.snapshot("head", "1").unwrap().unwrap();
         head.files[0].archive = Some("head.txt".into());
         fixture.store.put_snapshot(&head).unwrap();
-        let growth = |store: &Store| fetch_bytes(store, &plan.fetches()[0], true).unwrap();
+        let growth = |store: &Store| fetch_size(store, &plan.fetches[0]).unwrap().map(|(_, growth)| growth);
         assert_eq!(growth(&fixture.store), Some(0), "the store links an archive file");
         head.files[0].url += "#capture";
         fixture.store.put_snapshot(&head).unwrap();
         assert_eq!(growth(&fixture.store), Some(5), "a capture's file is its program's output");
         let lower = plan.builds().find(|build| build.step == "test/lower").unwrap();
         assert_eq!((&lower.key, lower.estimate.map(|estimate| estimate.bytes_out)), (&None, Some(5)));
+    }
+
+    #[test]
+    fn only_equal_requests_share_a_download() {
+        let fixture = fixture("plan-requests");
+        let tile = |version: &str, tile: &str| Input::Snapshot {
+            source: "land".into(),
+            version: version.into(),
+            params: vec![("tile".into(), tile.into()), ("area".into(), "west".into())],
+            files: Vec::new(),
+        };
+        let mut same = tile("1", "a");
+        if let Input::Snapshot { params, .. } = &mut same {
+            params.reverse();
+        }
+        let inputs = [
+            tile("1", "a"),
+            same,
+            tile("2", "a"),
+            tile("1", "b"),
+            snapshot("land", "1", &["x"]),
+            snapshot("land", "1", &[]),
+        ];
+        let steps: Vec<_> = inputs
+            .into_iter()
+            .enumerate()
+            .map(|(i, input)| step(&format!("test/{i}"), vec![input], "lower.txt", Run::Rust(&LOWER)))
+            .collect();
+        let plan = fixture.plan(&steps).unwrap();
+        assert_eq!(plan.fetches.len(), 4);
+        assert!(plan.fetches.iter().all(|f| f.files.is_empty() && f.bytes.is_none()));
     }
 
     #[test]

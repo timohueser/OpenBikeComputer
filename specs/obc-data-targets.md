@@ -226,9 +226,9 @@ refuses an R2 target: an R2 target serves riders and changes only by a [publish]
    without a region. It takes the versions that `--source` and `--only` name, and the others as
    [Versions](obc-data-layers.md#versions) says, and lists the steps, with the fetches that the step lists need. It
    judges each layer against the serving release, as [State of a layer](obc-data-layers.md#state-of-a-layer) says:
-   one group per stale layer bakes. Each other step keeps its output of the serving release by
-   reference: a step that reads it reads the files of the release, never another layer of the same
-   key in the store. `--only LAYER,…` bakes the steps of the named layers again, also when they are
+   each stale step enters the [plan](obc-data-layers.md#plan) once. Each other step keeps
+   its serving output by reference. A reader uses the files of that release even when
+   the store has different files under the same key. `--only LAYER,…` bakes the steps of the named layers again, also when they are
    not stale, with the stale steps that they read at any depth and the steps that the release
    lacks. A step that reads one of them bakes when its key changes. A stale step that the named
    layers do not need keeps its output. A serving target requires unchanged coverage for
@@ -239,7 +239,7 @@ refuses an R2 target: an R2 target serves riders and changes only by a [publish]
    and the serving merged OSM input. It cannot combine with edits of the area, parts, sources
    or `--only`.
 2. Review, as [Review](#review) says. A refused review changes nothing.
-3. Build. It fetches and bakes the groups.
+3. Build. It fetches the planned files, checks their bytes and runs the planned builds.
 4. Verify. The new release has the output of each step, the pointer and the named files of each
    product. When it serves as the serving release, with the same settings, outputs apart from build costs,
    pointers, named files and source files, and a manifest of this format, the update changes nothing.
@@ -323,7 +323,7 @@ the store only, and it never writes to the target.
 - `keep` lists the layers that retain an earlier input and the refresh that would take it.
 - `kept` counts outputs kept by reference. `fetches` lists upstream fetches, and `downloads`
   gives the file count and bytes to download from the target. `bakes` lists steps to build,
-  and `reused` lists steps whose earlier build is in the store, with its build time in `built`.
+  and `reused` lists steps whose earlier build is in the store, with its build time in `built` and output `digest`.
   The client files of a reused step go to the target.
 - `cost`: the estimate of each bake, as [Plan](obc-data-layers.md#plan) says. `upload_bytes` is the size of the
   files of the bakes and of the reused steps that a client reads. `unknown` lists each bake
@@ -344,10 +344,11 @@ the store only, and it never writes to the target.
   the command that gives it. A note does not stop the update.
 
 The id is the first 12 hex digits of the SHA-256 of the canonical JSON, as for the release id, of
-an object: the name of the target, the tag of `release.json` (`null` while the target serves
-nothing), the settings, `layers`, the steps that bake, and the source, version and params of each
-snapshot that they read. It holds no cost and no time. Two machines that read the same target give
-the same id when their stores resolve the same versions and files. `--expect ID` starts the update
+an object containing the target name, the tag of `release.json` (`null` for an empty target),
+the settings, layer changes, and each selected step in plan order with its name, recipe,
+resolved key, force flag and reused output digest. It includes the source, version and
+parameters of each snapshot read and the files of each planned fetch. It excludes costs,
+timestamps and machine limits. `--expect ID` starts the update
 only when its review, computed after the listing, has this id.
 
 A format change is a layer that bakes, and whose outputs in the serving release have another
