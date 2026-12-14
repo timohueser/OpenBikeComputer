@@ -138,11 +138,6 @@ fn trim_chunk_seams_match_kept_geometry_bytes_and_elevation_metrics() {
             );
         }
     }
-    eprintln!(
-        "transform sizes: Trimmer={} Splicer={}",
-        core::mem::size_of::<Trimmer>(),
-        core::mem::size_of::<Splicer>()
-    );
 }
 
 #[test]
