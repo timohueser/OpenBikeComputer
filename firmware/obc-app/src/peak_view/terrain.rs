@@ -45,12 +45,7 @@ impl<'a> Terrain<'a> {
     /// decide — unless `measured`, the host's settled map-referenced altitude, is the better
     /// answer. [`super::eye_ground`] holds that rule.
     pub fn eye_ground(&mut self, lat: i32, lon: i32, measured: Option<f32>) -> Option<f32> {
-        let (corners, fy, fx) = self.corners_at(lat, lon)?;
-        eye_ground_in(corners, fy, fx, measured)
-    }
-
-    /// The level 0 patch corners containing this position, with the position's place inside them.
-    fn corners_at(&mut self, lat: i32, lon: i32) -> Option<([i16; 4], f32, f32)> {
+        // The level 0 patch corners containing this position, and the position's place inside them.
         let g = self.reader.geometry(0)?;
         let y = i64::from(lat) + (1 << 28);
         let x = i64::from(lon) + (1 << 28);
@@ -62,7 +57,7 @@ impl<'a> Terrain<'a> {
         let fx = (x as u32 & mask) as f32 / (mask + 1) as f32;
         let corners =
             self.reader.corners(&mut self.cache, 0, y as u32 >> g.posting_log2, x as u32 >> g.posting_log2)?;
-        Some((corners, fy, fx))
+        eye_ground_in(corners, fy, fx, measured)
     }
 }
 
