@@ -31,11 +31,6 @@ impl<'a, E> UnitWriter<'a, E> {
         self.at
     }
 
-    #[inline]
-    pub const fn scale(&self) -> OffsetScale {
-        self.scale
-    }
-
     /// Append `bytes`, advancing the cursor by their length.
     #[inline]
     pub fn put(&mut self, bytes: &[u8]) -> Result<(), E> {
