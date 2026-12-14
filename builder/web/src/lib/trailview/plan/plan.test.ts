@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { size } from '../terrain/lod';
 import { DEBUG_WORDS, debugMesh, EDGE_STEP_M, type Vocabulary } from './debug';
 import { metresPerUnit } from '../terrain/bins';
-import { CELL_LEVEL } from './plan';
+import { CELL_LEVEL, Plan } from './plan';
 import { build, CellRequest, initSync, vocabulary, wanted } from './pkg/obc_ground_plan_bridge.js';
 
 describe('the bridge', () => {
@@ -53,5 +53,19 @@ describe('the bridge', () => {
             a.free();
             b.free();
         }
+    });
+});
+
+describe('the plan', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('loads no bridge and starts no worker until its debug draw', async () => {
+        const worker = vi.fn(), fetched = vi.fn();
+        vi.stubGlobal('Worker', worker);
+        vi.stubGlobal('fetch', fetched);
+        new Plan(async () => new ArrayBuffer(4), async () => undefined, [0, 0, 1, 1], () => {}, new AbortController().signal);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(worker).not.toHaveBeenCalled();
+        expect(fetched).not.toHaveBeenCalled();
     });
 });
