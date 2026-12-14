@@ -331,7 +331,7 @@ const indexes = new WeakMap<Shapes, TileIndex>();
 const indexShift = ({ zoom }: Shapes) => Math.max(13, 30 - zoom - 4);
 
 /** The box of rings, west, north, east, south. */
-function ringsBox(rings: number[][]): number[] {
+export function ringsBox(rings: number[][]): number[] {
     // Not a spread: a sea polygon has more vertices than a call takes arguments.
     const box = [Infinity, Infinity, -Infinity, -Infinity];
     for (const ring of rings) for (let i = 0; i < ring.length; i += 2) {
