@@ -3,10 +3,20 @@
 
 use obc_ble::{
     classify_advertisement, parse_battery_level, parse_csc_measurement, parse_hr_measurement, parse_power_measurement,
-    AdvMatch, CrankCadence, CrankRevs, CscSample, HrSample, PowerSample, SensorKind, UUID_BATTERY_LEVEL,
-    UUID_BATTERY_SERVICE, UUID_CSC_MEASUREMENT, UUID_CSC_SERVICE, UUID_CYCLING_POWER_MEASUREMENT,
-    UUID_CYCLING_POWER_SERVICE, UUID_HEART_RATE_SERVICE, UUID_HR_MEASUREMENT,
+    power_crank_feeds_cadence, AdvMatch, CrankCadence, CrankRevs, CscSample, HrSample, PowerSample, SensorActivity,
+    SensorKind, UUID_BATTERY_LEVEL, UUID_BATTERY_SERVICE, UUID_CSC_MEASUREMENT, UUID_CSC_SERVICE,
+    UUID_CYCLING_POWER_MEASUREMENT, UUID_CYCLING_POWER_SERVICE, UUID_HEART_RATE_SERVICE, UUID_HR_MEASUREMENT,
 };
+
+#[test]
+fn the_switch_parks_sensors_and_the_scan_list_discovers() {
+    use SensorActivity::*;
+    for (enabled, discovery, activity) in
+        [(false, false, Park), (false, true, Park), (true, true, Discover), (true, false, Connect)]
+    {
+        assert_eq!(SensorActivity::of(enabled, discovery), activity, "enabled {enabled}, discovery {discovery}");
+    }
+}
 
 #[test]
 fn uuid_constants() {
@@ -275,4 +285,12 @@ fn classify_advertisement_uses_only_complete_fields() {
             .then_some(AdvMatch { kind: SensorKind::HeartRate, name: (n == adv.len()).then_some("Sensor XYZ") });
         assert_eq!(classify_advertisement(&adv[..n]), expected, "prefix len {n}");
     }
+}
+
+#[test]
+fn cadence_arbitration_dedicated_wins() {
+    // A saved dedicated cadence sensor takes the quantity.
+    assert!(!power_crank_feeds_cadence(true));
+    // With none saved, the power meter's crank data fills it.
+    assert!(power_crank_feeds_cadence(false));
 }

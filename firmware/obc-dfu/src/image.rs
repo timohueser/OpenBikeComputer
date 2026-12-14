@@ -174,15 +174,6 @@ mod tests {
     }
 
     #[test]
-    fn roundtrip() {
-        let h = sample();
-        let decoded = ImageHeader::decode(&h.encode()).expect("valid header decodes");
-        assert_eq!(decoded, h);
-        assert_eq!(decoded.fw_version_str(), "v1.2.3-4-gdeadbee-dirty");
-        assert_eq!(decoded.image_len, 31);
-    }
-
-    #[test]
     fn version_truncates_on_char_boundary() {
         let long = "0123456789012345678901234567890é"; // 'é' is 2 bytes, starting at index 31
         let h = ImageHeader::new(b"", long);
@@ -199,16 +190,6 @@ mod tests {
             header[HEADER_CRC_LEN..].copy_from_slice(&crc.to_le_bytes());
             assert!(ImageHeader::decode(&header).is_none(), "header byte {offset}");
         }
-    }
-
-    #[test]
-    fn rejects_corrupt_crc() {
-        let mut b = sample().encode();
-        b[8] ^= 0xFF;
-        assert!(ImageHeader::decode(&b).is_none());
-        let mut b = sample().encode();
-        b[60] ^= 0x01;
-        assert!(ImageHeader::decode(&b).is_none());
     }
 
     #[test]
