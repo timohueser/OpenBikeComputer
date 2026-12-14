@@ -1,6 +1,6 @@
 /** Saves the library and the settings as one backup file, and adds the records of a backup file to the library. */
 import { smallPicture } from './photos';
-import { isPhotoEntry, isRideRecord, isRouteRecord, stateChecks, type LibraryState, type PhotoEntry, type RideRecord } from './records';
+import { isPhotoEntry, isRecord, isRideRecord, isRouteRecord, stateChecks, type LibraryState, type PhotoEntry, type RideRecord } from './records';
 import type { Contents, Library } from './store';
 import { unzip, zip, type Entry } from './zip';
 
@@ -28,8 +28,6 @@ export async function saveBackup(library: Library, settings: object, photos = tr
     return zip([{ name: 'library.json', data: new Blob([json], { type: 'application/json' }) }, ...kept.map(ride => ({ name: filePath(ride), data: files.get(ride.key)! })), ...copies]);
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-
 /** The contents, the photos and the settings of a backup file. It refuses a file of another version and a damaged file. A
  * state value that fails its check is left out. */
 async function readBackup(file: Blob): Promise<{ contents: Contents; photos: { record: PhotoEntry; image: Blob }[]; settings: Record<string, unknown> }> {
@@ -38,14 +36,14 @@ async function readBackup(file: Blob): Promise<{ contents: Contents; photos: { r
     const text = await entries.get('library.json')?.text();
     let json: unknown;
     try { json = JSON.parse(text ?? ''); } catch { throw notBackup; }
-    if (!isObject(json) || json.format !== format) throw notBackup;
+    if (!isRecord(json) || json.format !== format) throw notBackup;
     if (json.version !== version) throw new Error('This backup is from another version of the app. Update the app and try again.');
     const { routes, rides, state, settings, photos = [] } = json;
     const damaged = new Error('This backup is damaged. Nothing was loaded.');
     if (!Array.isArray(routes) || !routes.every(isRouteRecord) || new Set(routes.map(r => r.id)).size !== routes.length) throw damaged;
     if (!Array.isArray(rides) || !rides.every(isRideRecord) || new Set(rides.map(r => r.key)).size !== rides.length) throw damaged;
-    if (!isObject(state)) throw damaged;
-    if (!isObject(settings)) throw damaged;
+    if (!isRecord(state)) throw damaged;
+    if (!isRecord(settings)) throw damaged;
     if (!Array.isArray(photos) || !photos.every(isPhotoEntry) || new Set(photos.map(p => p.id)).size !== photos.length) throw damaged;
     const files = new Map<string, Blob>();
     for (const ride of rides) {

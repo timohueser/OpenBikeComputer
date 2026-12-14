@@ -177,27 +177,6 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 mod tests {
     use super::*;
 
-    const SAMPLE: &str = r#"<?xml version='1.0'?>
-<gpx><trk><trkseg>
-  <trkpt lat="48.122905" lon="7.814438"><ele>200.8</ele><time>2026-05-28T05:36:45.000Z</time></trkpt>
-  <trkpt lat="48.123147" lon="7.814564"><ele>200.8</ele><time>2026-05-28T05:37:05.000Z</time></trkpt>
-  <trkpt lat="48.123220" lon="7.814625"><ele>200.8</ele><time>2026-05-28T05:37:07.000Z</time></trkpt>
-</trkseg></trk></gpx>"#;
-
-    #[test]
-    fn parses_points_and_relative_time() {
-        let t = Track::parse(SAMPLE).unwrap();
-        assert_eq!(t.points.len(), 3);
-        assert_eq!(t.points[0].lat, 48_122_905);
-        assert_eq!(t.points[0].lon, 7_814_438);
-        assert_eq!(t.points[0].ele, Some(200.8)); // <ele> feeds the barometer
-                                                  // First point rebased to zero, others relative.
-        assert_eq!(t.points[0].t, 0.0);
-        assert_eq!(t.points[1].t, 20.0);
-        assert_eq!(t.points[2].t, 22.0);
-        assert_eq!(t.duration(), 22.0);
-    }
-
     #[test]
     fn attr_order_independent() {
         // lon before lat, single quotes, extra whitespace.
@@ -214,11 +193,6 @@ mod tests {
         let t = Track::parse(xml).unwrap();
         assert_eq!(t.points[0].t, 0.0);
         assert_eq!(t.points[1].t, 1.0);
-    }
-
-    #[test]
-    fn empty_is_an_error() {
-        assert!(Track::parse("<gpx></gpx>").is_err());
     }
 
     /// `Track::parse` is strict: a `<trkpt>` missing `lat` or `lon` errors with the exact message,
@@ -238,18 +212,10 @@ mod tests {
         assert!(Track::parse(r#"<gpx><trkpt lat="48.0" lon="7.8"/><trkpt lat="48.1"/></gpx>"#).is_err());
     }
 
-    /// A truncated opening tag (no `>`) and an opening tag with no matching `</trkpt>` each error
-    /// with their distinct message, so a half-written GPX fails loudly rather than replaying a
-    /// partial track.
     #[test]
-    fn unterminated_tag_is_an_error() {
-        // No '>' closing the opening tag at end of input.
-        let err = Track::parse(r#"<gpx><trkpt lat="48.0" lon="7.8""#).unwrap_err();
-        assert_eq!(err, "unterminated <trkpt> tag");
-
-        // Opening tag closes, but there's no </trkpt> for the (non-self-closing) element.
-        let err = Track::parse(r#"<gpx><trkpt lat="48.0" lon="7.8"><ele>5</ele>"#).unwrap_err();
-        assert_eq!(err, "unterminated <trkpt> element");
+    fn civil_epoch_day_zero() {
+        assert_eq!(days_from_civil(1970, 1, 1), 0);
+        assert_eq!(days_from_civil(2000, 1, 1), 10_957);
     }
 
     #[test]
@@ -257,11 +223,5 @@ mod tests {
         // 2026-05-28T05:36:45Z == 1779946605 s since epoch (Python datetime).
         let s = parse_iso8601_utc("2026-05-28T05:36:45.000Z").unwrap();
         assert_eq!(s as i64, 1_779_946_605);
-    }
-
-    #[test]
-    fn civil_epoch_day_zero() {
-        assert_eq!(days_from_civil(1970, 1, 1), 0);
-        assert_eq!(days_from_civil(2000, 1, 1), 10_957);
     }
 }

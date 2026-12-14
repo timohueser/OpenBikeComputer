@@ -19,6 +19,7 @@ impl Fixture {
         self.pin(path, serde_json::to_vec(&value).unwrap());
     }
     /// One captured Commons file: distinct pixels, its own credits, categories, camera and depicts.
+    #[allow(clippy::too_many_arguments)]
     fn photo(
         &mut self,
         name: &str,
@@ -27,6 +28,7 @@ impl Fixture {
         categories: &[&str],
         camera: Option<(f64, f64)>,
         depicts: Option<&str>,
+        source: &str,
     ) -> Value {
         let mut buffer = std::io::Cursor::new(vec![]);
         let pixels = image::RgbImage::from_pixel(2, 2, image::Rgb([shade, 0, 0]));
@@ -58,6 +60,7 @@ impl Fixture {
             );
             image["depicts_path"] = json!(media);
         }
+        image["source"] = json!(source);
         image
     }
     fn article(&mut self, id: &str, language: &str, title: &str, body: &str) -> Value {
@@ -208,48 +211,38 @@ const FREE: &str = "https://creativecommons.org/licenses/by/4.0/";
 #[test]
 fn peak_photo_ranking_shows_the_peak_and_a_rejected_candidate_is_not_the_end() {
     let mut f = Fixture { root: obcm_testkit::scratch::scratch_dir("landmarks", "peak-photos"), sources: vec![] };
-    let (views, fallback, camera, depicts, mut wanted) = {
-        let mut make = |name: &str,
-                        shade: u8,
-                        license: &str,
-                        categories: &[&str],
-                        camera: Option<(f64, f64)>,
-                        depicts: Option<&str>,
-                        kind: &str| {
-            let mut value = f.photo(name, shade, license, categories, camera, depicts);
-            value["source"] = json!(kind);
-            value
-        };
-        (
-            // P18 has priority. A subcategory of views from the peak is refused outright.
-            vec![
-                make("c", 30, FREE, &["Category:Views of Alpspitz"], None, None, "P4291"),
-                make("d", 40, FREE, &[], None, None, "P18"),
-                make("e", 50, FREE, &["Category:Views from the Alpspitz in winter"], None, None, "P18"),
-            ],
-            // A file that is only in the views subcategory is not a member of the entity's own
-            // category, so the category pool cannot admit it. The first claim is unusable and the
-            // second is not.
-            vec![
-                make("g", 60, FREE, &["Category:Views of Hochblassen"], None, None, "commons-category"),
-                make("x", 70, "https://example.test/nonfree", &[], None, None, "P18"),
-                make("y", 80, FREE, &[], None, None, "P18"),
-            ],
-            // The camera of the alphabetically first claim stands on the summit.
-            vec![make("n", 90, FREE, &[], Some((0.5, 0.5)), None, "P18"), make("p", 100, FREE, &[], None, None, "P18")],
-            // A category member remains a fallback to the explicit P18 claim.
-            vec![
-                make("h", 110, FREE, &["Category:Watzmann"], None, Some("Q8"), "commons-category"),
-                make("m", 120, FREE, &[], None, None, "P18"),
-            ],
-            // Metadata for three candidates and bytes for none of them.
-            vec![
-                make("r", 130, FREE, &[], None, None, "P18"),
-                make("s", 140, FREE, &[], None, None, "P18"),
-                make("t", 150, FREE, &[], None, None, "P18"),
-            ],
-        )
-    };
+    let (views, fallback, camera, depicts, mut wanted) = (
+        // P18 has priority. A subcategory of views from the peak is refused outright.
+        vec![
+            f.photo("c", 30, FREE, &["Category:Views of Alpspitz"], None, None, "P4291"),
+            f.photo("d", 40, FREE, &[], None, None, "P18"),
+            f.photo("e", 50, FREE, &["Category:Views from the Alpspitz in winter"], None, None, "P18"),
+        ],
+        // A file that is only in the views subcategory is not a member of the entity's own
+        // category, so the category pool cannot admit it. The first claim is unusable and the
+        // second is not.
+        vec![
+            f.photo("g", 60, FREE, &["Category:Views of Hochblassen"], None, None, "commons-category"),
+            f.photo("x", 70, "https://example.test/nonfree", &[], None, None, "P18"),
+            f.photo("y", 80, FREE, &[], None, None, "P18"),
+        ],
+        // The camera of the alphabetically first claim stands on the summit.
+        vec![
+            f.photo("n", 90, FREE, &[], Some((0.5, 0.5)), None, "P18"),
+            f.photo("p", 100, FREE, &[], None, None, "P18"),
+        ],
+        // A category member remains a fallback to the explicit P18 claim.
+        vec![
+            f.photo("h", 110, FREE, &["Category:Watzmann"], None, Some("Q8"), "commons-category"),
+            f.photo("m", 120, FREE, &[], None, None, "P18"),
+        ],
+        // Metadata for three candidates and bytes for none of them.
+        vec![
+            f.photo("r", 130, FREE, &[], None, None, "P18"),
+            f.photo("s", 140, FREE, &[], None, None, "P18"),
+            f.photo("t", 150, FREE, &[], None, None, "P18"),
+        ],
+    );
     let claim =
         |files: &[&str]| files.iter().map(|file| json!({"mainsnak":{"datavalue":{"value":file}}})).collect::<Vec<_>>();
     for image in &mut wanted {
@@ -330,7 +323,7 @@ fn peak_photo_ranking_shows_the_peak_and_a_rejected_candidate_is_not_the_end() {
 #[test]
 fn a_photo_alone_is_a_peak_record_and_never_a_landmark() {
     let mut f = Fixture { root: obcm_testkit::scratch::scratch_dir("landmarks", "photo-only"), sources: vec![] };
-    let image = f.photo("s", 20, FREE, &[], None, None);
+    let image = f.photo("s", 20, FREE, &[], None, None, "P18");
     let entity = json!({"entities":{"Q4":{"id":"Q4","labels":{"de":{"value":"Schafberg"}},"sitelinks":{},"claims":{
         "P625":[{"mainsnak":{"datavalue":{"value":{"latitude":0.5,"longitude":0.5,"globe":"http://www.wikidata.org/entity/Q2"}}}}],
         "P31":[{"mainsnak":{"datavalue":{"value":{"id":"Q23413"}}}}],
@@ -338,8 +331,7 @@ fn a_photo_alone_is_a_peak_record_and_never_a_landmark() {
     f.json("entities/Q4.json", entity);
     f.json("links/Q4.json", json!({"entities":{"Q4":{"id":"Q4"}}}));
     f.json("classes/Q23413.json", json!({"entities":{"Q23413":{"claims":{"P279":[]}}}}));
-    let mut place = json!({"qid":"Q4","name":"Schafberg","articles":[],"images":[image]});
-    place["images"][0]["source"] = json!("P18");
+    let place = json!({"qid":"Q4","name":"Schafberg","articles":[],"images":[image]});
     let summit = json!({"node_id":1,"latitude":0.5,"longitude":0.5,"tags":{"natural":"peak","name":"Schafberg","wikidata":"Q4"}});
     f.json("summits.json", json!({"schema":1,"osm_sha256":"a".repeat(64),"summits":[summit]}));
     let resolutions = json!([{"node_id":1,"kind":"wikidata","path":"links/Q4.json","status":"resolved"}]);

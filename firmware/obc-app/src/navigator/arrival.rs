@@ -72,13 +72,13 @@ impl Arrival {
 #[cfg(test)]
 mod tests {
     use obc_formats::io::SliceSource;
-    use obc_ports::{Fix, InputClock, LocationSource, RideClock, Sensors};
+    use obc_ports::{Fix, InputClock, RideClock, Sensors};
     use obc_route::{RouteIndex, RouteReader};
 
     use super::Arrival;
     use crate::activity::Mode;
     use crate::device_core::{DerivedInputs, DerivedTargets, ExternalFacts, OutcomeSlots, PassClock, PassInputs};
-    use crate::harness::support::{VecSink, EVERY_CAPABILITY};
+    use crate::harness::support::{OnceFix, VecSink, EVERY_CAPABILITY};
     use crate::screen::{self, ArrivalView, MapScreen, RouteSwapScreen, Screen, Transition};
     use crate::trip::TripInput;
     use crate::Alert;
@@ -115,13 +115,6 @@ mod tests {
         route(&(0..=10).rev().map(|k| (0, k)).collect::<Vec<_>>())
     }
 
-    struct Once(Option<Fix>);
-    impl LocationSource for Once {
-        fn poll(&mut self) -> Option<Fix> {
-            self.0.take()
-        }
-    }
-
     std::thread_local! {
         /// The executor's answers to the last pass, delivered on the next one.
         static OUTCOMES: core::cell::RefCell<OutcomeSlots> = const { core::cell::RefCell::new(OutcomeSlots::new()) };
@@ -144,7 +137,7 @@ mod tests {
         use crate::recorder::{CheckpointStatus, RecorderEffect, RecorderOutcome};
 
         let scope = StoreRevision { store: StoreIdentity::new(1), revision: Revision::new(REVISION.get()) };
-        let mut loc = Once(fix.map(|(lon, lat)| Fix::at(lat, lon)));
+        let mut loc = OnceFix(fix.map(|(lon, lat)| Fix::at(lat, lon)));
         let mut facts = ExternalFacts::NONE;
         facts.note_store_revision(scope);
         OUTCOMES.with_borrow_mut(|outcomes| {

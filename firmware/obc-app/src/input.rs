@@ -89,9 +89,8 @@ impl Pair {
     /// Immediate action for this pair. Quick waits for release or the hold threshold.
     fn chord(self) -> Option<Chord> {
         match self {
-            Pair::Quick => None,
             Pair::Context => Some(Chord::Context),
-            Pair::UpDown | Pair::SelectBack => None,
+            Pair::Quick | Pair::UpDown | Pair::SelectBack => None,
         }
     }
 }
@@ -120,11 +119,13 @@ struct Held {
 }
 
 impl Held {
-    /// Progress 0.0-1.0 toward the long-press threshold, or 0 while the button is up.
-    /// `now.wrapping_sub` tolerates the millis clock wrapping.
+    /// Progress 0.0-1.0 toward the long-press threshold, or 0 while the button is up and once the
+    /// long-press has fired. `now.wrapping_sub` tolerates the millis clock wrapping.
     fn progress(&self, now: u32, hold_ms: u32) -> f32 {
         match self.since {
-            Some(t0) if hold_ms > 0 => (now.wrapping_sub(t0) as f32 / hold_ms as f32).clamp(0.0, 1.0),
+            Some(t0) if hold_ms > 0 && !self.fired_long => {
+                (now.wrapping_sub(t0) as f32 / hold_ms as f32).clamp(0.0, 1.0)
+            }
             _ => 0.0,
         }
     }
@@ -490,19 +491,11 @@ impl Gestures {
     /// Hold-progress (0.0-1.0) of an in-flight Select long-press, for the confirm ring. It reads 0
     /// when not held and once the `Hold` has fired.
     pub fn select_progress(&self, now: u32) -> f32 {
-        if self.select.fired_long {
-            0.0
-        } else {
-            self.select.progress(now, self.hold_ms)
-        }
+        self.select.progress(now, self.hold_ms)
     }
 
     pub fn back_progress(&self, now: u32) -> f32 {
-        if self.back.fired_long {
-            0.0
-        } else {
-            self.back.progress(now, self.hold_ms)
-        }
+        self.back.progress(now, self.hold_ms)
     }
 
     /// The hold state of a timed button and the tap gesture it completes; `None` for the Up/Down

@@ -41,6 +41,8 @@ export interface CatalogRecord {
     section?: number;
     /** The credit of a second route source, which each view that shows the record shows. */
     credit?: string;
+    /** A generated combination of marked trails, with the OSM relations that cover its walking sections. */
+    made?: { start: string; access: string; objective: string; relations: number[]; unknown: number; graded: number };
 }
 
 /** A part of a long record, in trail order. */
@@ -92,7 +94,7 @@ export interface CatalogFacts {
     lifts?: NearPlace[];
     places?: NearPlace[];
     paved_pct: number;
-    big_road_pct: number;
+    big_road_pct?: number;
     water_pct: number;
     canopy_pct?: number;
     ridge_m?: number;

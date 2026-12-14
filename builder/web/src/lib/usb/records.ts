@@ -18,19 +18,19 @@
  * both. Interpretation is `protocol.ts`'s, and correlation is `client.ts`'s.
  */
 
-import { PipeError, throwIfAborted, type BytePipe } from "./pipe";
+import { throwIfAborted, type BytePipe } from "./pipe";
 
 /** The USB-binding version advertised before a record is exchanged. */
 export const USB_BINDING_MAJOR = 5;
 
 /** The four-byte length prefix every record carries. */
-export const RECORD_PREFIX_LEN = 4;
+const RECORD_PREFIX_LEN = 4;
 
 /** The word alignment guaranteed for every prefix, frame, and following record. */
-export const RECORD_ALIGNMENT = 4;
+const RECORD_ALIGNMENT = 4;
 
 /** Frame bytes plus the binding-level zero padding that follows them. */
-export function paddedRecordLen(frameLen: number): number {
+function paddedRecordLen(frameLen: number): number {
     return Math.ceil(frameLen / RECORD_ALIGNMENT) * RECORD_ALIGNMENT;
 }
 
@@ -241,6 +241,3 @@ function concat(head: Uint8Array, tail: Uint8Array): Uint8Array {
     out.set(tail, head.length);
     return out;
 }
-
-/** Re-exported so a caller catching record framing does not have to import two modules. */
-export { PipeError };

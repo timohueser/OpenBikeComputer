@@ -212,12 +212,7 @@ fn nearest(a: [f64; 2], b: [f64; 2], p: [f64; 2], q: [f64; 2]) -> (f64, f64) {
     if let Some((_, u)) = super::measure::meet(a, b, p, q) {
         return (0.0, u);
     }
-    let foot = |x: [f64; 2], s: [f64; 2], e: [f64; 2]| {
-        let d = [e[0] - s[0], e[1] - s[1]];
-        let l2 = d[0] * d[0] + d[1] * d[1];
-        let t = if l2 > 0.0 { (((x[0] - s[0]) * d[0] + (x[1] - s[1]) * d[1]) / l2).clamp(0.0, 1.0) } else { 0.0 };
-        (distance(x, [s[0] + t * d[0], s[1] + t * d[1]]), t)
-    };
+    let foot = super::nearest;
     let ends = [(foot(p, a, b).0, 0.0), (foot(q, a, b).0, 1.0), foot(a, p, q), foot(b, p, q)];
     ends.into_iter().fold((f64::INFINITY, 0.0), |m, x| if x.0 < m.0 { x } else { m })
 }

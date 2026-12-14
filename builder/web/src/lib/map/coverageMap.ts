@@ -38,7 +38,7 @@ export interface RenderedWarning {
     kind: "hole" | "partial";
 }
 
-export interface CoverageMapCallbacks {
+interface CoverageMapCallbacks {
     /** An armed click found exactly one region under the point. */
     onRegionPick(regionId: string): void;
     /**
@@ -155,7 +155,6 @@ export class CoverageMapView {
     private partLayer: L.LayerGroup = L.layerGroup();
     private routeLayer: L.LayerGroup = L.layerGroup();
     private warnLayer: L.LayerGroup = L.layerGroup();
-    private cellLayer: L.LayerGroup = L.layerGroup();
 
     private drawArmed = false;
     private drawing = false;
@@ -171,14 +170,13 @@ export class CoverageMapView {
     private shelfBounds: L.LatLngBounds | null = null;
     private userMoved = false;
 
-    /** `background` draws below the overlays: by default the basemap of the active release. */
-    constructor(el: HTMLElement, cb: CoverageMapCallbacks, background: (map: L.Map) => unknown = addBasemap) {
+    constructor(el: HTMLElement, cb: CoverageMapCallbacks) {
         this.cb = cb;
         // boxZoom off: shift+drag stays free for a future gesture and never fights
         // the box tool.
         this.map = L.map(el, { worldCopyJump: true, boxZoom: false, maxZoom: 18, zoomControl: false }).setView([49, 9], 5);
         L.control.zoom({ zoomInText: icon("plus"), zoomOutText: icon("minus") }).addTo(this.map);
-        void background(this.map);
+        void addBasemap(this.map);
 
         // Draw order bottom-up: the pale ground, shelf, selection, warnings on top of the
         // selection they annotate, and the routes above all.
@@ -190,7 +188,6 @@ export class CoverageMapView {
         this.gridLayer.addTo(this.map);
         this.map.on("moveend", () => this.drawGrid());
         this.regionLayer.addTo(this.map);
-        this.cellLayer.addTo(this.map);
         this.partLayer.addTo(this.map);
         this.warnLayer.addTo(this.map);
         this.routeLayer.addTo(this.map);
@@ -256,16 +253,15 @@ export class CoverageMapView {
         this.map.invalidateSize();
     }
 
-    /** The catalog's named regions as quiet outlines, in place of those before. `hidden` regions are
-     *  only picked, not drawn. */
-    setRegions(regions: { id: string; name: string; rings: DegPoint[][] }[], hidden = false): void {
+    /** The catalog's named regions as quiet outlines, in place of those before. */
+    setRegions(regions: { id: string; name: string; rings: DegPoint[][] }[]): void {
         this.regionLayer.clearLayers();
         this.regionPolys.clear();
         this.regions = [];
         const all = L.latLngBounds([]);
         for (const region of regions) {
             const poly = L.polygon(region.rings, REGION_STYLE);
-            if (!hidden) poly.addTo(this.regionLayer);
+            poly.addTo(this.regionLayer);
             this.regionPolys.set(region.id, poly);
             const bounds = poly.getBounds();
             this.regions.push({
@@ -427,15 +423,6 @@ export class CoverageMapView {
     setRoutes(lines: DegPoint[][]): void {
         this.routeLayer.clearLayers();
         for (const line of lines) L.polyline(line, ROUTE_STYLE).addTo(this.routeLayer);
-    }
-
-    /** Squares, such as the leaves of a tiled layer, each in its colour and with its label. */
-    setCells(cells: { bounds: [DegPoint, DegPoint]; color: string; label: string }[]): void {
-        this.cellLayer.clearLayers();
-        for (const { bounds, color, label } of cells) {
-            const style = { color, weight: 1.5, fillColor: color, fillOpacity: 0.35 };
-            L.rectangle(bounds, style).bindTooltip(label, { className: "preview-tip", sticky: true }).addTo(this.cellLayer);
-        }
     }
 
     setWarnings(warnings: RenderedWarning[]): void {

@@ -333,7 +333,11 @@ export class MapRun {
                     `assembler wrote. Free some disk space and try again.`,
             );
         }
-        await this.#deliverMap(blob, byteLength);
+        if (this.#sinkClosed) return;
+        if (!this.#output) throw new Error("The direct map destination was closed.");
+        // The PUT reads the Blob twice in bounded slices (CRC then transfer), never the whole map at once.
+        const { sendMapBlob } = await import("../device/write");
+        this.#output.result = await sendMapBlob(this.#output.client, blob, this.#runFileName, this.#output.ctx);
     }
 
     /** Deliver the explicitly memory-priced fallback without creating a second full-map Blob. */
@@ -347,20 +351,6 @@ export class MapRun {
         if (!this.#output) throw new Error("The direct map destination was closed.");
         const { sendMapBytes } = await import("../device/write");
         this.#output.result = await sendMapBytes(this.#output.client, bytes, this.#runFileName, this.#output.ctx);
-    }
-
-    /** Send the verified one-file result without ever materialising an OPFS map in the tab
-     * heap: the PUT reads the Blob twice in bounded slices (CRC then transfer). */
-    async #deliverMap(blob: Blob, byteLength: number) {
-        if (this.#sinkClosed) return;
-        if (blob.size !== byteLength) {
-            throw new Error(
-                `The assembler announced ${byteLength} bytes but delivered ${blob.size}; the map was not sent.`,
-            );
-        }
-        if (!this.#output) throw new Error("The direct map destination was closed.");
-        const { sendMapBlob } = await import("../device/write");
-        this.#output.result = await sendMapBlob(this.#output.client, blob, this.#runFileName, this.#output.ctx);
     }
 
     #settleDevice(result: PutResponse | unknown, failed = false) {
@@ -519,13 +509,8 @@ export class MapRun {
         if (!resolution || !indices || !l || !this.#ready || !this.#estimate?.fits) {
             throw new Error("This map is not ready to assemble yet.");
         }
-        const admittedEstimate = this.#estimate;
-        const admissionId = this.#estimateGeneration;
         const requireDisk = this.#estimateOnDisk;
         if (this.#destroyed) throw new DOMException("the map run was closed", "AbortError");
-        if (this.#estimateGeneration !== admissionId || this.#estimate !== admittedEstimate || !this.#ready) {
-            throw new Error("The map selection changed. Wait for its memory check before trying again.");
-        }
         const runId = ++this.#nextRunId;
         out.runId = runId;
         this.#activeRunId = runId;
@@ -745,7 +730,6 @@ export class MapRun {
             // Every exit clears the pending flag: a selection that empties or a run
             // that starts must not leave "waiting for an estimate" latched with
             // nothing left to answer it.
-            this.#estimate = null;
             this.#estimatePending = false;
             return;
         }

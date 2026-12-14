@@ -8,7 +8,7 @@ import CLASS_RULES from '../../../../../../data/trailview/roads.json' with { typ
 import WATERWAY_RULES from '../../../../../../data/trailview/waterways.json' with { type: 'json' };
 import PLAN_RULES from '../../../../../../data/trailview/plan.json' with { type: 'json' };
 import { PARAPET_M, ROAD_PORTAL } from '../structures/clearance';
-import { approaches } from './approaches';
+import { alongOf, approaches } from './approaches';
 import { along, BUILT_M, builtNear, gridOf, houseBox, LEFT, near, RIGHT, townOf, type Grid, type Town } from './town';
 
 /** Words of a primitive record. */
@@ -331,7 +331,7 @@ const indexes = new WeakMap<Shapes, TileIndex>();
 const indexShift = ({ zoom }: Shapes) => Math.max(13, 30 - zoom - 4);
 
 /** The box of rings, west, north, east, south. */
-function ringsBox(rings: number[][]): number[] {
+export function ringsBox(rings: number[][]): number[] {
     // Not a spread: a sea polygon has more vertices than a call takes arguments.
     const box = [Infinity, Infinity, -Infinity, -Infinity];
     for (const ring of rings) for (let i = 0; i < ring.length; i += 2) {
@@ -1369,8 +1369,7 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
         // Only a fallback road portal has a full-width sill. Measured parts fit the existing hill.
         const portals = node.level >= 17 && line.kind === TUNNEL && line.deck === BORE_M && !parts?.built.has(line) && line.abut;
         // A bridge's or a tunnel's metres from its start at each vertex: it rests on its abutments, or runs on the ground into its portal, a few mesh cells from an end that meets the ground.
-        const along = [0];
-        for (let v = 1; v < n; v++) along.push(along[v - 1] + Math.hypot(line.xy[2 * v] - line.xy[2 * v - 2], line.xy[2 * v + 1] - line.xy[2 * v - 1]) * metresPerUnit(line.xy[2 * v + 1]));
+        const along = alongOf(line);
         for (let v = 0; v + 1 < n; v++) {
             const [ax, ay, bx, by] = line.xy.slice(2 * v, 2 * v + 4);
             if ((stream || line.kind === RIVER) && ax === bx && ay === by) continue;

@@ -37,8 +37,6 @@ export interface SyncReport {
     removed: number;
     /** Routes removed that went as a trip. */
     removedTrips: number;
-    /** Waypoints of the sent routes past the 32 that the device reads. */
-    waypointsLeft: number;
     /** The route ids that the sync tried to send or to remove. */
     tried: string[];
     /** What did not finish, in sentences for the rider; null when all finished. */
@@ -71,7 +69,7 @@ function today(): string {
  * `sent` right after its `put`, so a cut cable loses nothing. A lost `put` answer, and then a new line from the routing,
  * can leave a second copy of a route on the device. */
 export async function syncDevice(client: SyncClient, serial: string, library: Library, signal: AbortSignal): Promise<SyncReport> {
-    const report: SyncReport = { rides: 0, marked: 0, sent: 0, trips: 0, removed: 0, removedTrips: 0, waypointsLeft: 0, tried: [], problem: null };
+    const report: SyncReport = { rides: 0, marked: 0, sent: 0, trips: 0, removed: 0, removedTrips: 0, tried: [], problem: null };
     const problems: string[] = [];
     if (remembered.device?.serial !== serial) return report;
     if (remembered.device.storage) remember({ storage: null });
@@ -130,7 +128,6 @@ export async function syncDevice(client: SyncClient, serial: string, library: Li
             const sent = await sendRoute(onCard, id, legs);
             if (!sent) continue;
             report[sent.trip ? 'trips' : 'sent']++;
-            report.waypointsLeft += sent.left;
         }
 
         let last = await client.list({ signal });
@@ -291,7 +288,7 @@ async function shrink(card: Card, id: string, copy: SentRoute, parts: number, da
  * object lists its old id. When the menu of the device has no room for the new objects of a part, the plan stops there.
  * Gives how the route went, or nothing while it waits: then `problems` says why.
  */
-async function sendRoute(card: Card, id: string, legs: LegCache): Promise<{ trip: boolean; left: number } | undefined> {
+async function sendRoute(card: Card, id: string, legs: LegCache): Promise<{ trip: boolean } | undefined> {
     const { client, library, signal, problems } = card;
     const route = await library.item(id);
     if (!route || !('id' in route) || !isPlan(route)) { problems.push('A route that waits cannot be read.'); return; }
@@ -387,7 +384,7 @@ async function sendRoute(card: Card, id: string, legs: LegCache): Promise<{ trip
     if (!await shrink(card, id, copy, parts, days, plan)) return;
     await save(library, id, { ...copy, key: sentKey(route) });
     await library.changeState('waiting', ids => (ids ?? []).filter(other => other !== id));
-    return { trip: days > 1, left: routes.reduce((sum, day) => sum + day.left, 0) };
+    return { trip: days > 1 };
 }
 
 /**

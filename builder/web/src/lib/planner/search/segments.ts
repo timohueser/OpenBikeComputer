@@ -93,4 +93,4 @@ export function climbs(along: readonly number[], heights: readonly (number | nul
     return found;
 }
 
-const round = (value: number, digits: number) => Math.round(value * 10 ** digits) / 10 ** digits;
+export const round = (value: number, digits: number) => Math.round(value * 10 ** digits) / 10 ** digits;

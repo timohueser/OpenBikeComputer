@@ -10,9 +10,9 @@ use obc_trailview_parts::PAST_M;
 
 use super::checks;
 use super::floor::{self, Floor};
-use super::measure::{self, Ask, Site};
+use super::measure::{self, Ask, Site, SQUARE};
 use super::rooms::Rooms;
-use super::{along_dir, built_openings, cm, counts, distance, first_way_m, left_of, open_ends, Input, Opening, Tube};
+use super::{along_dir, cm, counts, distance, find, first_way_m, left_of, open_ends, Input, Opening, Tube};
 
 /// The kind of part at an opening.
 pub use obc_trailview_parts::Part as Kind;
@@ -117,7 +117,6 @@ fn near(openings: &[Opening], input: &Input) -> Vec<Near> {
 /// their wings), and a stretch changes the ground up to about 100 m from its end vertex (its length, at most
 /// `junction_shift_max_m` plus `pair_max_m`, and the cut and fill of its road beyond it).
 const AGAIN_M: f64 = 200.0;
-const SQUARE: f64 = (1u64 << obc_ground_plan::frame::FRAME_BITS) as f64;
 
 /// What to read about opening i (`measure::ask`): as far across and in as a pair with a candidate can need (`reach`:
 /// metres to the right, to the left, and the longest stagger).
@@ -390,13 +389,6 @@ pub(crate) fn decide(
     // then the farthest in along the group's way. An opening whose way does not reach the line, or that lies past it,
     // stays; a pair whose two openings do not end on one line is no pair: each opening has a head of its own.
     let mut root: Vec<usize> = (0..n).collect();
-    let find = |root: &mut Vec<usize>, mut i: usize| {
-        while root[i] != i {
-            root[i] = root[root[i]];
-            i = root[i];
-        }
-        i
-    };
     let links: HashSet<(usize, usize)> = (0..n)
         .filter_map(|i| mate[i].map(|m| (i.min(m), i.max(m))))
         .chain(near.iter().filter(|x| overlap(x.a, x.b)).map(|x| (x.a.min(x.b), x.a.max(x.b))))
@@ -436,10 +428,9 @@ pub(crate) fn decide(
                 .filter_map(|i| onto_line(openings, tubes, (i, far), b).map(|shift| (i, shift)))
                 .collect();
             for (i, shift) in shifts {
-                let o = openings[i].clone();
-                moved[i] = shift - o.shift;
+                moved[i] = shift - openings[i].shift;
                 farthest_move = farthest_move.max(moved[i]);
-                openings[i] = Opening { others: o.others, ..o.at(&tubes[o.tube], shift) };
+                openings[i] = openings[i].at(&tubes[openings[i].tube], shift);
                 far_of[i] = far;
             }
             left.retain(|&i| i != far && far_of[i] == i);
@@ -465,7 +456,7 @@ pub(crate) fn decide(
     let before: Vec<Option<Kind>> = kinds.iter().map(|k| k.first().copied()).collect();
     let (mut remeasured, mut last): (usize, Option<Vec<OpenEnd>>) = (0, None);
     loop {
-        let opened = open_ends(&built_openings(openings, &draws), rooms);
+        let opened = open_ends(&(openings.iter()).filter(|o| draws[o.tube]).cloned().collect::<Vec<_>>(), rooms);
         if last.as_ref() == Some(&opened) {
             break;
         }
@@ -524,7 +515,9 @@ pub(crate) fn decide(
         (at_end.iter()).map(|ends| ends.iter().flatten().any(|&i| kinds[i].first() == Some(&Kind::Box))).collect();
     let boxed = rooms.one_section(boxed);
     let (floors, floor_metrics) = floor::floors(rooms, (&spans, &boxed), (&half, &height), input);
-    let end_height = |o: &Opening| floors[o.tube].as_ref().map_or(height[o.tube], |f| f.end_height(o.end));
+    let end_height = |o: &Opening| {
+        floors[o.tube].as_ref().map_or(height[o.tube], |f| f.h[if o.end == 0 { 0 } else { f.h.len() - 1 }])
+    };
     let heights: Vec<f64> = openings.iter().map(end_height).collect();
     // The numbers of each drawn opening.
     let mut ends: Vec<End> = Vec::with_capacity(n);
@@ -556,7 +549,6 @@ pub(crate) fn decide(
     // its frame line from the point of its far opening.
     let axes = super::rooms::Axes::new(tubes);
     let widest = tubes.iter().map(|t| t.half).fold(0.0, f64::max);
-    let wall = 2.0 * b.shell_m;
     let blocked = |list: &[usize], far: usize, x: f64| {
         let o = &openings[far];
         let q = super::offset(o.p, left_of(o.dir), x);
@@ -615,7 +607,7 @@ pub(crate) fn decide(
         "openings_moved_onto_a_line": (0..n).filter(|&i| mate[i].is_none() && far_of[i] != i).count(),
         "openings_that_share_no_line": alone,
         "rooms_out_at_heads": held_out.len(),
-        "rooms_out_at_heads_places": held_out.iter().take(10).map(|&p| { let [lat, lon] = crate::degrees(p); format!("{lat:.5},{lon:.5}") }).collect::<Vec<_>>().join("; "),
+        "rooms_out_at_heads_places": held_out.iter().take(10).map(|&p| super::lat_lon(p)).collect::<Vec<_>>().join("; "),
         "openings_per_frame_line": counts(lines.values().map(|k| k.to_string())),
         "farthest_move_onto_a_line_m": (farthest_move * 100.0).round() / 100.0,
         "kinds_changed_by_the_second_measure": refitted,
@@ -754,7 +746,7 @@ fn numbers(
         })
         .collect();
     let numbers = if walls { (left, right) } else { (Vec::new(), Vec::new()) };
-    let heading = openings[far].heading();
+    let heading = openings[far].dir[1].atan2(openings[far].dir[0]);
     let (left, right) = numbers;
     let short = if walls { short } else { 0.0 };
     Numbers { heading, holes, walls, short, face, left, right, foot: lowest - b.foot_m - floor }

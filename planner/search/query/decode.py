@@ -76,15 +76,10 @@ class Span:
         sense = SENSE.get(self.lang, {})
         return [sense.get(" ".join(self.t[i:j]), v) for i, j, _, v in self.scan("kind")]
 
-    def drop(self, extra: set[str] = frozenset()) -> None:
-        """Marks stop words (and `extra`) as read."""
+    def leftover(self) -> list[str]:
+        """The unread words, as runs of the original text. Marks stop words as read."""
         for k, t in enumerate(self.t):
-            if t in STOP or t in extra:
-                self.used[k] = True
-
-    def leftover(self, extra: set[str] = frozenset()) -> list[str]:
-        """The unread words, as runs of the original text."""
-        self.drop(extra)
+            self.used[k] |= t in STOP
         bad = sorted({self.wi[k] for k, u in enumerate(self.used) if not u})
         runs: list[list[int]] = []
         for w in bad:
@@ -729,9 +724,7 @@ def _split_point(text: str) -> tuple[dict, str] | None:
     """A kind and a point kind in one span, either order: "coffee stops", "Bäcker-Halt",
     "arrêts boulangerie", "soste pranzo", "Mittagspause"."""
     t = Span(text).t
-    lo = 0
-    while lo < len(t) - 1 and t[lo] in _LEAD:
-        lo += 1
+    lo = len(t) - len(_strip_lead(t))
     for cut in range(lo + 1, len(t)):
         for a, b in ((t[lo:cut], t[cut:]), (t[cut:], t[lo:cut])):
             kd, pk = T["kind"].whole(a), T["point_kind"].whole(_strip_lead(b))

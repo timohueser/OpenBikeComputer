@@ -210,7 +210,7 @@ describe('syncDevice', () => {
         rememberCard(SERIAL, CARD);
         const route = plan();
         await send(route);
-        expect(await sync()).toMatchObject({ sent: 1, trips: 0, waypointsLeft: 0, problem: null });
+        expect(await sync()).toMatchObject({ sent: 1, trips: 0, problem: null });
         const [first] = routes();
         expect(first.displayName).toBe('Black Forest');
         // The stops, each with its category (`specs/obcr-route.md` §4).

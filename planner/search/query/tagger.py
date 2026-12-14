@@ -15,22 +15,9 @@ sys.path.insert(0, str(HERE / "speed"))
 
 from common import joint_tagger  # noqa: E402
 from schema import INTENTS, LABELS  # noqa: E402
-from words import split  # noqa: E402
+from words import first_tokens  # noqa: E402
 
 MAX_LEN = 64
-
-
-def first_tokens(offsets: list[tuple[int, int]], text: str) -> list[int | None]:
-    """For each word of `text`, the index of the first token that overlaps it."""
-    out: list[int | None] = []
-    for _, ws, we in split(text):
-        hit = None
-        for ti, (s, e) in enumerate(offsets):
-            if s < e and max(s, ws) < min(e, we):
-                hit = ti
-                break
-        out.append(hit)
-    return out
 
 
 def encode(tok, text: str, labels: list[str] | None = None) -> dict:

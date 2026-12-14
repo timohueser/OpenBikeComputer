@@ -337,7 +337,6 @@ def _canon_where(w: dict) -> dict:
 
 def canonical(r: dict) -> dict:
     """The one form two equal requests share. `ignored` becomes a bool: its words may differ."""
-    r = dict(r)
     t = r["type"]
     out: dict[str, Any] = {"type": t}
     if t == "none":

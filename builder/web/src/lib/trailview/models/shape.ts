@@ -8,7 +8,6 @@ export type Vec = [number, number, number];
 export class V {
     constructor(public x = 0, public y = 0, public z = 0) {}
     set(x: number, y: number, z: number): this { this.x = x; this.y = y; this.z = z; return this; }
-    setY(y: number): this { this.y = y; return this; }
     setZ(z: number): this { this.z = z; return this; }
     clone(): V { return new V(this.x, this.y, this.z); }
     add(v: V): this { return this.set(this.x + v.x, this.y + v.y, this.z + v.z); }
@@ -29,7 +28,6 @@ export class V {
     toArray(): Vec { return [this.x, this.y, this.z]; }
     crossVectors(a: V, b: V): this { return this.copy(a).cross(b); }
     copy(v: V): this { return this.set(v.x, v.y, v.z); }
-    multiply(v: V): this { return this.set(this.x * v.x, this.y * v.y, this.z * v.z); }
     distanceTo(v: V): number { return Math.hypot(this.x - v.x, this.y - v.y, this.z - v.z); }
     projectOnPlane(n: V): this { return this.addScaledVector(n, -this.dot(n) / n.lengthSq()); }
     /** Turns the vector by `angle` about the unit axis, by Rodrigues' formula. */
@@ -52,7 +50,7 @@ export class Colour {
 export type Shade = Colour | ((p: V, n: V) => Colour);
 
 export const v3 = (x = 0, y = 0, z = 0) => new V(x, y, z);
-const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+export const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 export const hex = (h: string) => new Colour(...([1, 3, 5].map(i => linear(parseInt(h.slice(i, i + 2), 16) / 255)) as Vec));
 export const UP = v3(0, 0, 1);
 export const GOLDEN = Math.PI * (3 - Math.sqrt(5));

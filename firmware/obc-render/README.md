@@ -85,7 +85,7 @@ Now the rider holds a button. The hold feedback, the bulge, lives on the input p
 | Neither crate depends on the app, the board or host tools. `obc-render` also stays off the platform crates. | `firmware/tools/check_dependencies.py`, [`dependency_rules.json`](../tools/dependency_rules.json) |
 | Rendering cannot write a frame that the coprocessor scans. | The compiler. `present` holds a shared borrow of the frame, and rendering needs a mutable one. |
 | The frame is byte-identical after an overlay, also after a fault. | `a_push_fault_still_restores_the_frame` in [`ls021/mod.rs`](../obc-display/src/ls021/mod.rs); [`conformance.rs`](../obc-display/src/display_contracts/conformance.rs) |
-| The row store tracks the clean frame, also for excluded rows. | `diff_clipped_updates_the_store_for_excluded_rows` in [`rowdiff.rs`](../obc-display/src/ls021/rowdiff.rs) |
+| The row store tracks the clean frame, also for excluded rows. | `diff_clipped_spans_are_the_changed_rows_outside_the_exclude` in [`rowdiff.rs`](../obc-display/src/ls021/rowdiff.rs) |
 | A change in one byte lane of a row changes its hash. | `byte_lane_confined_changes_never_collide` in [`rowdiff.rs`](../obc-display/src/ls021/rowdiff.rs) |
 | The stored byte matches the quantization of the previews. | `device64_matches_reader_quantization_exhaustively` in [`framebuffer.rs`](../obc-display/src/framebuffer.rs) |
 | The Rust wire pack and its C port use the same pin map. | `flpr_blob_carries_the_same_pin_map` in [`wire.rs`](../obc-display/src/ls021/wire.rs); a change to `flpr_scan.c` selects it through a trigger in [`suites.toml`](../../tools/testing/suites.toml) |

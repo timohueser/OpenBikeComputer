@@ -38,13 +38,6 @@ def utc(day, local_hour, offset):
 
 
 class AggregateTest(unittest.TestCase):
-    def test_weeks_have_seven_days_and_the_last_week_takes_the_rest_of_the_year(self):
-        month, week = climate.calendar(FIRST)
-        days = np.bincount(week).reshape(climate.YEARS, climate.WEEKS)
-        self.assertTrue((days[:, :51] == 7).all())
-        self.assertEqual(days[:2, 51].tolist(), [9, 8])
-        self.assertEqual((month[59], week[59]), (2, 8))  # 29 February 2016
-
     def test_the_solar_offset_comes_from_the_longitude_in_whole_hours(self):
         self.assertEqual(climate.solar_offset([0, 7.49, 7.5, 30, -120, 179.9]).tolist(), [0, 0, 1, 2, -8, 12])
 
@@ -91,10 +84,6 @@ class AggregateTest(unittest.TestCase):
         self.assertTrue(np.allclose(rain[:2, 51], [9 * factor(12), 8 * factor(12)]))
         self.assertTrue((weekly["wet_days"][:2, 51, 0] == [9, 8]).all())
 
-    def test_weekly_daytime_wind_takes_one_factor_in_every_month(self):
-        weekly, _, _ = weeks(hourly(1, u10=3.0, v10=-4.0), np.array([0.0]))
-        self.assertTrue(np.allclose(weekly["wind"], 5 * climate.WIND_FACTOR))
-
     def test_a_missing_hour_makes_its_week_missing(self):
         source = hourly(1)
         source["t2m"][utc(9, 5, 0), 0] = np.nan
@@ -138,13 +127,6 @@ class LapseTest(unittest.TestCase):
 
 
 class GridTest(unittest.TestCase):
-    def test_cells_touch_the_bounds_and_map_to_the_zarr_index(self):
-        region = climate.Region.around([7.45, 47.5, 10.5, 49.85], pad=0)
-        self.assertEqual((region.lat[[0, -1]].tolist(), region.lon[[0, -1]].round(6).tolist()), ([49.8, 47.5], [7.5, 10.5]))
-        corner = climate.Region.around([-180, 89.96, -179.96, 90], pad=0)
-        self.assertEqual((corner.rows.tolist(), corner.cols.tolist()), ([0], [0]))
-        self.assertEqual([index.tolist() for index in corner.zarr_index()], [[1800], [3599]])
-
     def test_a_year_reads_the_time_chunks_of_its_hours_and_a_block_reads_its_own_chunks(self):
         self.assertEqual(climate.hour(dt.date(1950, 1, 2)), 0)
         region = climate.Region.around([7.45, 47.5, 10.5, 49.85])

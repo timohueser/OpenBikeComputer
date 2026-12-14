@@ -138,13 +138,6 @@ impl NavigatorMachine {
                 self.visit.departed = true;
             }
         }
-        self.review.latest_origin = Some(super::ReviewOrigin {
-            fix,
-            progress_m: progress,
-            occurrence: self.route_match.occurrence(),
-            lateral_m: self.following.dist_to_route_m,
-            trustworthy: true,
-        });
         if self.review.change.is_some() {
             return;
         }
@@ -520,29 +513,18 @@ impl crate::App {
 mod tests {
     use super::*;
     use crate::device_core::{MetadataTag, TokenSource};
+    use crate::harness::support::{OnceFix, VecSink};
     use crate::metadata::MetadataOutcome;
-    use obc_formats::io::{ByteSink, Error, SliceSource};
+    use obc_formats::io::{ByteSink, SliceSource};
     use obc_formats::navigator::{NavigatorCheckpoint, PayloadFingerprint};
     use obc_formats::obcr::{RouteSourceKey, VisitDescriptor};
 
-    #[derive(Default)]
-    struct Sink(std::vec::Vec<u8>);
-    impl ByteSink for Sink {
-        fn write(&mut self, b: &[u8]) -> Result<(), Error> {
-            self.0.extend_from_slice(b);
-            Ok(())
-        }
-        fn patch_at(&mut self, at: u32, b: &[u8]) -> Result<(), Error> {
-            self.0[at as usize..at as usize + b.len()].copy_from_slice(b);
-            Ok(())
-        }
-    }
-    fn route() -> Sink {
+    fn route() -> VecSink {
         let gpx = b"<gpx><trk><trkseg><trkpt lon=\"0\" lat=\"0\"/><trkpt lon=\"0\" lat=\"0.001\"/><trkpt lon=\"0\" lat=\"0\"/><trkpt lon=\"0.002\" lat=\"0\"/></trkseg></trk></gpx>";
         visit_route(gpx, [0, 111, 222], 1000)
     }
-    fn visit_route(gpx: &[u8], anchors: [u32; 3], target_lat: i32) -> Sink {
-        let mut sink = Sink::default();
+    fn visit_route(gpx: &[u8], anchors: [u32; 3], target_lat: i32) -> VecSink {
+        let mut sink = VecSink::default();
         obc_route::gpx_to_obcr(&SliceSource(gpx), "Visit", &mut sink).unwrap();
         let descriptor = VisitDescriptor {
             original: RouteSourceKey { store: [1; 16], object: 7, revision: 1 },
@@ -591,15 +573,9 @@ mod tests {
         app.navigator.reconcile_visit(route);
     }
     fn live_fix(app: &mut crate::App, route: Option<&RouteReader>, lon: i32, lat: i32) {
-        struct Location(Option<obc_ports::Fix>);
-        impl obc_ports::LocationSource for Location {
-            fn poll(&mut self) -> Option<obc_ports::Fix> {
-                self.0.take()
-            }
-        }
         app.tick(
             obc_ports::RideClock(0),
-            obc_ports::Sensors::new(&mut Location(Some(obc_ports::Fix::at(lat, lon)))),
+            obc_ports::Sensors::new(&mut OnceFix(Some(obc_ports::Fix::at(lat, lon)))),
             route,
         );
     }
@@ -1277,7 +1253,6 @@ mod tests {
         for lat in [0, 300, 600, 1000] {
             fix(&mut app, &route, 0, lat);
         }
-        assert_eq!(app.latest_assistant_origin().unwrap().occurrence, app.navigator.route_match.occurrence());
         ack(&mut app, &mut tokens, &route);
         fix(&mut app, &route, 0, 700);
         ack(&mut app, &mut tokens, &route);

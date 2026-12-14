@@ -49,10 +49,6 @@ impl Dirty {
     /// Nothing changed — render neither plane.
     pub const CLEAN: Dirty = Dirty { map: false, overlay: false, region: None, opaque: false };
 
-    pub fn any(self) -> bool {
-        self.map || self.overlay
-    }
-
     /// The region this frame repaints with no map under it, or `None` when the map must render.
     pub fn map_free_region(self) -> Option<Rectangle> {
         self.region.filter(|_| self.map && self.opaque)

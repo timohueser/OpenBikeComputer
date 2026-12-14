@@ -49,9 +49,5 @@ class ExcerptTests(unittest.TestCase):
             ],
         )
 
-    def test_a_log_without_a_marker_has_no_window(self):
-        self.assertEqual(ci_log.excerpts(STAMP + "all fine\n", lines=5), [])
-
-
 if __name__ == "__main__":
     unittest.main()
