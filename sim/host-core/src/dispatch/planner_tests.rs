@@ -442,13 +442,7 @@ fn easier_production_batch_is_bounded_deduplicates_and_accepts_only_on_explicit_
     let mut session = ActiveRouteSession::new();
     let mut rides = crate::MemRideStore::new(vec![]);
     let mut tracks = crate::MemTrackStore::new();
-    let support = PlatformSupport {
-        detour: true,
-        settings_persistence: false,
-        dfu: false,
-        bonding: false,
-        storage_space_report: false,
-    };
+    let support = PlatformSupport { bonding: false };
     let (mut trials, mut rebuilds) = (0, 0);
     let mut opened = None;
     let mut reviewed = false;

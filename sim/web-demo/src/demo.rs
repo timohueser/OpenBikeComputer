@@ -60,18 +60,9 @@ const RELEASE_PASSES: usize = 8;
 /// rAF loop, and without the clamp the first frame back would teleport the ride by minutes.
 const MAX_FRAME_DT_S: f64 = 0.25;
 
-/// What this host implements: everything the shared screens can reach, because the page can walk
-/// anywhere the device can. A capability withdrawn here would show the visitor a screen the real
-/// device does not have. The bounded work behind DFU and free space is never answered.
-const SUPPORT: PlatformSupport = PlatformSupport {
-    detour: true,
-    settings_persistence: true,
-    dfu: true,
-
-    bonding: true,
-    storage_space_report: true,
-    // The shared memory card holds metadata for this page session.
-};
+/// What this host implements: it bonds like the device, so the visitor sees the device's pairing
+/// screens.
+const SUPPORT: PlatformSupport = PlatformSupport { bonding: true };
 
 /// One queued page command, drained per [`Demo::tick`]. A script sends finished gestures, which
 /// join the frame's pass. The visitor's Select and Back arrive as the button goes down and comes

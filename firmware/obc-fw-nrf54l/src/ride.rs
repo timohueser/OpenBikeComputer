@@ -467,16 +467,8 @@ struct RenderedFrame {
     render_us: u64,
 }
 
-/// Platform features available for this boot. Detours use sealed temporary card storage and the
-/// shared planner arena; metadata changes go through the card writer.
-const BOARD_SUPPORT: obc_app::device_core::PlatformSupport = obc_app::device_core::PlatformSupport {
-    detour: true,
-    settings_persistence: true,
-    dfu: true,
-
-    bonding: true,
-    storage_space_report: true,
-};
+/// What this board implements: it bonds a phone.
+const BOARD_SUPPORT: obc_app::device_core::PlatformSupport = obc_app::device_core::PlatformSupport { bonding: true };
 
 /// One in-flight `CatalogEffect::RemoveObject` on the flat store's ticketed writer path: the
 /// storage task's answer slip, and the operation token that answer has to carry back.

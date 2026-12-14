@@ -1,4 +1,4 @@
-//! The shared DeviceCore vocabulary: operation tokens, capabilities, and external facts. Nothing
+//! The shared DeviceCore vocabulary: operation tokens, platform support, and external facts. Nothing
 //! here performs work.
 //!
 //! Every type here is bounded and free of platform handles, paths and unbounded collections, so a
@@ -128,126 +128,11 @@ impl<Tag> core::fmt::Debug for TokenSource<Tag> {
 }
 
 /// What this firmware image and its hardware implement at all. Constant for a boot: the platform
-/// executor reports it once at start-up and [`Capabilities::calculate`] consumes it.
-///
-/// There is deliberately no `route_planning` field. Every platform runs the same `obc-route`
-/// algorithms, so route planning rests on live facts alone.
+/// executor reports it with every pass.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PlatformSupport {
-    /// The detour planner and the splice-commit path are present.
-    pub detour: bool,
-    pub settings_persistence: bool,
-    pub dfu: bool,
-
+    /// The platform can bond a phone, so the rider may forget the bond.
     pub bonding: bool,
-    pub storage_space_report: bool,
-}
-
-/// The live facts capabilities depend on: mounted data and heavy-operation admission. DeviceCore
-/// produces them for [`Capabilities::calculate`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct DeviceFacts {
-    /// A writable object store is mounted: the precondition for every catalog mutation, ride
-    /// recording and route commit. What it reads is "a store has reported a revision", and there is
-    /// no unmount fact to make the level fall again.
-    pub store_writable: bool,
-    pub nav_graph: bool,
-
-    pub link_connected: bool,
-    pub ride_recording: bool,
-    /// [`CoreMode`](crate::device_core::core_mode::CoreMode)'s verdict on heavy work. This field
-    /// carries the verdict, not the conditions behind it: read `CoreMode` for those.
-    pub heavy_operations: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct CatalogCapabilities {
-    /// Routes, trips and rides can be deleted and re-committed.
-    pub mutate: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct RecorderCapabilities {
-    pub record: bool,
-}
-
-/// What navigation work this device can start. Absence is a level, not a failure: a device without
-/// [`plan_detour`](Self::plan_detour) never enters the planning path, so the rider is never told
-/// "no path" about a route the device never tried to find.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct NavigatorCapabilities {
-    pub plan_route: bool,
-    pub plan_detour: bool,
-    pub commit_detour: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct SettingsCapabilities {
-    pub persist: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct DfuCapabilities {
-    pub scan: bool,
-    pub install: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct BondCapabilities {
-    pub remove: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct StorageInfoCapabilities {
-    pub report_free_space: bool,
-}
-
-/// Everything this device can currently do, one nested value per domain. A capability is a level,
-/// recalculated from the current inputs and never latched: an executor must never report an
-/// unsupported operation as [`NoPath`](obc_route::nav::NavError) or any other normal failure.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Capabilities {
-    pub catalog: CatalogCapabilities,
-    pub recorder: RecorderCapabilities,
-    pub navigator: NavigatorCapabilities,
-    pub settings: SettingsCapabilities,
-
-    pub dfu: DfuCapabilities,
-    pub bond: BondCapabilities,
-    pub storage_info: StorageInfoCapabilities,
-}
-
-impl Capabilities {
-    pub const NONE: Capabilities = Capabilities {
-        catalog: CatalogCapabilities { mutate: false },
-        recorder: RecorderCapabilities { record: false },
-        navigator: NavigatorCapabilities { plan_route: false, plan_detour: false, commit_detour: false },
-        settings: SettingsCapabilities { persist: false },
-
-        dfu: DfuCapabilities { scan: false, install: false },
-        bond: BondCapabilities { remove: false },
-        storage_info: StorageInfoCapabilities { report_free_space: false },
-    };
-
-    pub const fn calculate(support: PlatformSupport, facts: DeviceFacts) -> Capabilities {
-        Capabilities {
-            catalog: CatalogCapabilities { mutate: facts.store_writable },
-            recorder: RecorderCapabilities { record: facts.store_writable },
-            navigator: NavigatorCapabilities {
-                plan_route: facts.nav_graph && facts.store_writable && facts.heavy_operations,
-                plan_detour: support.detour && facts.nav_graph && facts.heavy_operations,
-                commit_detour: support.detour && facts.store_writable,
-            },
-            settings: SettingsCapabilities { persist: support.settings_persistence },
-
-            dfu: DfuCapabilities {
-                scan: support.dfu,
-                install: support.dfu && facts.heavy_operations && !facts.ride_recording,
-            },
-            bond: BondCapabilities { remove: support.bonding },
-            storage_info: StorageInfoCapabilities { report_free_space: support.storage_space_report },
-        }
-    }
 }
 
 /// The opaque identity of a mounted store. DeviceCore compares it; only the executor knows what it
@@ -479,9 +364,6 @@ impl Default for ExternalFacts {
 // below crosses the DeviceCore ↔ executor seam and, for `ExternalFacts`, stays resident.
 const _: () = assert!(core::mem::size_of::<OperationToken<CatalogTag>>() == 4, "a token is one generation");
 const _: () = assert!(core::mem::size_of::<TokenSource<CatalogTag>>() == 4, "a token source is one generation");
-const _: () = assert!(core::mem::size_of::<PlatformSupport>() <= 8, "platform support is a handful of bools");
-const _: () = assert!(core::mem::size_of::<DeviceFacts>() <= 8, "device facts are a handful of bools");
-const _: () = assert!(core::mem::size_of::<Capabilities>() <= 16, "capabilities are bools, never payloads");
 const _: () = assert!(core::mem::size_of::<StoreIdentity>() <= 16, "an opaque identity, nothing more");
 
 const _: () = assert!(core::mem::size_of::<Revision>() <= 8, "the flat store's revision width");
@@ -613,104 +495,5 @@ mod tests {
         assert_eq!(facts.store_revision(), Some(store(1)));
         assert!(facts.take_alerts().contains(Alert::NoCompass));
         assert!(facts.take_update_result().is_some());
-    }
-
-    fn board() -> PlatformSupport {
-        PlatformSupport {
-            detour: true,
-            settings_persistence: true,
-            dfu: true,
-
-            bonding: true,
-            storage_space_report: true,
-        }
-    }
-
-    fn mounted() -> DeviceFacts {
-        DeviceFacts {
-            store_writable: true,
-            nav_graph: true,
-
-            link_connected: true,
-            ride_recording: false,
-            heavy_operations: true,
-        }
-    }
-
-    /// Every field is written out, so a rule flipped in `calculate` fails here rather than passing a
-    /// "same inputs, same output" tautology.
-    #[test]
-    fn capabilities_are_the_written_out_level_of_their_inputs() {
-        assert_eq!(
-            Capabilities::calculate(board(), mounted()),
-            Capabilities {
-                catalog: CatalogCapabilities { mutate: true },
-                recorder: RecorderCapabilities { record: true },
-                navigator: NavigatorCapabilities { plan_route: true, plan_detour: true, commit_detour: true },
-                settings: SettingsCapabilities { persist: true },
-                dfu: DfuCapabilities { scan: true, install: true },
-                bond: BondCapabilities { remove: true },
-                storage_info: StorageInfoCapabilities { report_free_space: true },
-            }
-        );
-
-        assert_eq!(
-            Capabilities::calculate(PlatformSupport { detour: true, ..PlatformSupport::default() }, mounted()),
-            Capabilities {
-                catalog: CatalogCapabilities { mutate: true },
-                recorder: RecorderCapabilities { record: true },
-                navigator: NavigatorCapabilities { plan_route: true, plan_detour: true, commit_detour: true },
-                ..Capabilities::NONE
-            }
-        );
-    }
-
-    /// Nothing latches: a changed live fact gives the answer that fact implies, and giving it back
-    /// restores the previous level exactly.
-    #[test]
-    fn capabilities_recalculate_from_mounted_data_and_transfer_state() {
-        let full = Capabilities::calculate(board(), mounted());
-
-        // A map without a routing graph mounts: planning goes, the rest stays.
-        let graphless = Capabilities::calculate(board(), DeviceFacts { nav_graph: false, ..mounted() });
-        assert!(!graphless.navigator.plan_route && !graphless.navigator.plan_detour);
-        assert!(graphless.navigator.commit_detour, "committing a planned detour needs no graph read");
-        assert!(graphless.catalog.mutate && graphless.recorder.record);
-
-        // A transfer starts: CoreMode withdraws heavy admission.
-        let transferring = Capabilities::calculate(board(), DeviceFacts { heavy_operations: false, ..mounted() });
-        assert!(!transferring.navigator.plan_route && !transferring.navigator.plan_detour);
-        assert!(!transferring.dfu.install, "an install reboots — never mid-transfer");
-        assert!(transferring.dfu.scan, "a scan is not heavy");
-        assert!(transferring.catalog.mutate);
-
-        // A ride records: the install that would reboot away the live ride is gone, planning is not.
-        let riding = Capabilities::calculate(board(), DeviceFacts { ride_recording: true, ..mounted() });
-        assert!(!riding.dfu.install, "arming an install mid-ride would lose the ride");
-        assert!(riding.dfu.scan && riding.navigator.plan_route && riding.navigator.plan_detour);
-
-        // Each fact comes back: the level does too, with no residue from the interim states.
-        assert_eq!(Capabilities::calculate(board(), mounted()), full);
-    }
-
-    /// An unsupported detour is a missing capability, not a planning failure: no combination of live
-    /// facts can turn it on.
-    #[test]
-    fn unsupported_detour_never_enters_the_planning_path() {
-        let support = PlatformSupport { detour: false, ..board() };
-        for bits in 0u8..64 {
-            let facts = DeviceFacts {
-                store_writable: bits & 1 != 0,
-                nav_graph: bits & 2 != 0,
-
-                link_connected: bits & 8 != 0,
-                ride_recording: bits & 16 != 0,
-                heavy_operations: bits & 32 != 0,
-            };
-            let caps = Capabilities::calculate(support, facts);
-            assert!(!caps.navigator.plan_detour, "no live fact can supply a planner the image lacks");
-            assert!(!caps.navigator.commit_detour);
-        }
-        assert_eq!(Capabilities::NONE.navigator, NavigatorCapabilities::default());
     }
 }
