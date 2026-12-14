@@ -137,8 +137,8 @@ mod tests {
     }
 
     /// Packet boundaries carry no meaning: whatever the record lengths, the ceiling and the size of
-    /// each read, the records come out whole and in order, and the buffer [`buffer_len`] sizes
-    /// always takes one more armed read. A read may end inside the prefix, inside the padding, on a
+    /// each read, the records come out whole and in order, and the buffer always
+    /// takes one more armed read. A read may end inside the prefix, inside the padding, on a
     /// boundary, or after several records; a record may be exactly the ceiling.
     #[test]
     fn any_stream_of_records_survives_any_chunking_in_a_buffer_of_buffer_len() {
@@ -148,7 +148,8 @@ mod tests {
             let armed = 1 + xorshift(&mut rng) % 48;
             let records: Vec<Vec<u8>> = (0..1 + xorshift(&mut rng) % 12)
                 .map(|_| {
-                    let len = if xorshift(&mut rng) % 4 == 0 { ceiling } else { 1 + xorshift(&mut rng) % ceiling };
+                    let len =
+                        if xorshift(&mut rng).is_multiple_of(4) { ceiling } else { 1 + xorshift(&mut rng) % ceiling };
                     (0..len).map(|_| xorshift(&mut rng) as u8).collect()
                 })
                 .collect();
@@ -171,6 +172,7 @@ mod tests {
                 r.filled(n);
                 rest = &rest[n..];
                 while let Some((start, len)) = r.take(&buf).unwrap_or_else(|fault| panic!("seed {seed}: {fault:?}")) {
+                    assert!(got.len() < records.len(), "seed {seed}: a record nobody sent");
                     got.push(buf[start..start + len].to_vec());
                 }
             }
@@ -212,6 +214,32 @@ mod tests {
         buf[PREFIX_LEN + 1] = 1;
         r.filled(PREFIX_LEN + padded_len(1));
         assert_eq!(r.take(&buf), Err(RecordFault::NonZeroPadding));
+    }
+
+    /// The worst case [`buffer_len`] is sized for: a partial record one byte short of the ceiling.
+    #[test]
+    fn compaction_always_leaves_room_for_one_armed_read() {
+        const CEILING: usize = 64;
+        const ARMED: usize = 16;
+        let mut buf = vec![0u8; buffer_len(CEILING, ARMED)];
+        let mut r = Reassembler::new(CEILING);
+
+        let at = r.read_offset(&mut buf, ARMED);
+        assert_eq!(at, 0);
+        buf[0..PREFIX_LEN].copy_from_slice(&4u32.to_le_bytes());
+        r.filled(PREFIX_LEN + 4);
+        assert_eq!(r.take(&buf).expect("well formed"), Some((PREFIX_LEN, 4)));
+
+        let partial = PREFIX_LEN + padded_len(CEILING) - 1;
+        let at = r.read_offset(&mut buf, partial);
+        buf[at..at + PREFIX_LEN].copy_from_slice(&(CEILING as u32).to_le_bytes());
+        r.filled(partial);
+        assert_eq!(r.take(&buf).expect("well formed"), None, "one byte short of whole");
+
+        let at = r.read_offset(&mut buf, ARMED);
+        assert_eq!(at, partial, "the partial record moved to the front");
+        assert_eq!(&buf[..PREFIX_LEN], &(CEILING as u32).to_le_bytes(), "compaction kept the partial record");
+        assert!(buf.len() - at >= ARMED, "and the tail still takes a whole armed read");
     }
 
     /// A peer that has lost a record boundary cannot be re-synchronised by guessing where the next
