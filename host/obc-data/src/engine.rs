@@ -606,9 +606,13 @@ fn symlink(object: &Path, link: &Path) -> std::io::Result<()> {
     std::os::windows::fs::symlink_file(object, link)
 }
 
-/// The receipt of `step` before it runs, with its key, and its request. `layers` holds the
-/// receipts of the steps whose files it reads.
-fn prepare(store: &Store, step: &Step, layers: &HashMap<&str, Output>) -> Result<(Receipt, Request), String> {
+/// Resolve inputs from retained release files and the outputs of completed steps.
+fn prepare(
+    store: &Store,
+    step: &Step,
+    layers: &HashMap<&str, Output>,
+    kept: &plan::Kept,
+) -> Result<(Receipt, Request), String> {
     if !step.options.is_object() {
         return Err("the options are not a JSON object".into());
     }
@@ -628,7 +632,11 @@ fn prepare(store: &Store, step: &Step, layers: &HashMap<&str, Output>) -> Result
                 (InputKind::Snapshot, source, names, files.collect())
             }
             Input::Step { name, files: selected } => {
-                let (files, missing) = select_layer(&layers[name.as_str()].files, selected);
+                let output = kept
+                    .get(name)
+                    .or_else(|| layers.get(name.as_str()))
+                    .ok_or_else(|| format!("missing output of `{name}`; plan again"))?;
+                let (files, missing) = select_layer(&output.files, selected);
                 if let Some(path) = missing.first() {
                     return Err(format!("step `{name}` has no file {path}"));
                 }
@@ -1307,7 +1315,7 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
 
         let mut steps = pipeline();
         steps[2].inputs = vec![snapshot("head", "1", &["x"])];
-        let fetches = &fixture.plan(&steps).unwrap().fetches();
+        let fetches = &fixture.plan(&steps).unwrap().fetches;
         assert_eq!(fetches[0].files, ["x"], "a missing file is a fetch");
         let err = fixture.build(&steps).err().unwrap();
         assert_eq!(err, "fetch head@1: no source `head` in data/sources.toml");

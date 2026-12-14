@@ -320,11 +320,11 @@ fn plan<'a>(context: &Context<'a>, home: &Path, asked: &Asked, today: &str) -> R
                 let (source, params) = (wanted.source.clone(), wanted.params.clone());
                 let fetch =
                     crate::engine::plan::Fetch { source, version: version.clone(), params, ..Default::default() };
-                let bytes = crate::engine::plan::fetch_bytes(store, &fetch, false)?;
+                let size = crate::engine::plan::fetch_size(store, &fetch)?;
                 if crate::engine::snapshot_files(store, &wanted.source, version, &wanted.params, &[])?.is_none() {
-                    store_bytes += crate::engine::plan::fetch_bytes(store, &fetch, true)?.unwrap_or(0);
+                    store_bytes += size.map_or(0, |(_, growth)| growth);
                 }
-                bytes
+                size.map(|(bytes, _)| bytes)
             }
             None => None,
         };

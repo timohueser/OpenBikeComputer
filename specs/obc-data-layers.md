@@ -189,29 +189,29 @@ step makes it in `TMPDIR` or beside `output`; the engine removes both when the s
 
 ## Plan
 
-A plan lists what a run fetches and builds. It is a JSON object, `{"groups": [...]}`. The
-engine keeps unchanged serving outputs by reference and checks the remaining steps in dependency
-order:
-
-- A snapshot input needs a fetch when the store cannot give the files that it reads: no record
-  of a fetch with its `params`, no record of the version, no selected file in it, or no object of
-  a selected file.
-- A step needs a build when a snapshot that it reads needs a fetch, when a layer that it reads
-  needs a build, or when the store has no layer for its key.
-- A step with a complete receipt can reuse it. The steps of a layer named by `--only` build
-  again even with a complete receipt.
-
-A group covers one stale or removed layer and the dependencies it needs. Two groups can share
-builds and fetches. `--only` groups the named layers together. An `id` names a group only in
-the plan that it comes from.
+An update keeps unchanged serving outputs by reference, indexed by step name. Its plan
+lists each other step once, in dependency order. A standalone bake uses the same plan with
+an empty release.
 
 | Key | Value |
 | --- | --- |
-| `id` | The layer, or the layers that `--only` names, joined by `,` |
-| `cause` | `{"kind": "stale", "cause"}` with the [cause of the layer](#state-of-a-layer), `{"kind": "off"}` for a layer that no step makes now, or `{"kind": "named"}` for `--only` |
-| `layers`, `drops` | The changed steps of the layer in the same format as `builds`, and the names of its removed steps. With `--only`, `layers` equals `builds` and `drops` is empty |
-| `fetches` | One per version and `params`: `source`, `version`, `params` (`[[NAME, VALUE], …]`), `files` and `bytes`. `files` are the names of the files that the store lacks. `[]` means that the store cannot name them, and the fetch gets every file that it gives |
-| `builds` | In dependency order: `step`, `recipe` (see [Keys](#keys)), `key` (`null` while the step waits for a fetch or another build), `estimate`, `again`: whether the step builds also when the store has its key, and `built`: when the store has the layer of its key, the time of that build, else `null` |
+| `changes` | Each affected layer with its `layer` name, `cause`, selected step names (`steps`), selected `partitions` and removed step names (`drops`). A removed layer has no work. |
+| `work` | One entry per selected step with `step`, `recipe` (see [Keys](#keys)), `key`, `estimate`, `again`, `built` and the output `digest` for a store hit that will be reused. |
+| `fetches` | One request per source, version and parameter set with `source`, `version`, `params` (name and value pairs), `files` and `bytes`. |
+| `fetch_growth` | The estimated bytes that the fetches add to the store, excluding linked files and unknown sizes. |
+
+A layer changes because it is `stale` with the [cause of the layer](#state-of-a-layer),
+`named` by `--only`, `off` when no step makes it, or
+[`unheld`](obc-data-targets.md#any-machine).
+
+A snapshot input needs a fetch when the store lacks a record for its parameters or version,
+a selected file or the object of that file. The request names the union of missing files.
+An unnamed selection (`[]`) takes every file the fetch gives and supersedes any names.
+
+A step with a complete store receipt gives its build time in `built` and reuses the result
+unless `again` is true. Each step of a named layer runs again even on a hit. A step waiting
+for a fetch or for output bytes has a null `key` and `built`. The run checks for reuse
+when it has the inputs. Other steps without a receipt have a known key and a null `built`.
 
 The estimate of a build is `wall_ms`, `bytes_out`, `work_bytes` (`0` for `null`), `client_bytes` (the size of the files that a
 client reads) and `peak_rss_bytes` of the newest receipt, by `built`, of the same step with the same
@@ -230,8 +230,7 @@ degrees, on a sphere) when both have it, else not at all. Its `peak_rss_bytes` d
 The `bytes` of a fetch is the size of its files in the record of the version. When that record does not list them all, it is the size in the record of
 another version that lists them all, the last in byte order. Without `files`, it counts the files
 of a recorded fetch with the same `params`, or every file if there are no parameters. Without a
-matching nonempty record, `bytes` is `null`. A run
-fetches a version with the same `params` once, with the files of every group that needs it.
+matching nonempty record, `bytes` is `null`. The size is computed once for the union.
 
 ## Runs
 
@@ -240,10 +239,9 @@ finishes after the switch, and for an update after the collection that follows i
 `update --dry-run` is a run of its own, and a read-only command creates none. A failure after the
 run starts returns its id in `error.run`.
 
-A run fetches the fetches of a plan, one after another, with the fetchers of [Fetch](obc-data-store.md#fetch).
-Then it builds the builds of the plan. A layer that a planned step reads, and that the plan does
-not build, must be in the store or kept by reference. A planned key that is not the key of the
-step now fails the run.
+A run [fetches](obc-data-store.md#fetch) each request in order, then schedules the steps
+that need work. Each input must come from a completed step, a verified store hit or a
+retained release output. A changed planned key or reused output digest fails the run.
 
 A planned step whose key, after the steps that it reads are built, is the key of its output in
 the serving release is unchanged: the step does not bake, also when the store lacks its layer. The

@@ -135,7 +135,7 @@ pub(super) struct Judged<'a> {
     /// The format and the revision of the layer in the release.
     pub served: Option<(u32, u32)>,
     /// The first change deferred until an explicit refresh.
-    refresh: Option<&'static str>,
+    pub(super) refresh: Option<&'static str>,
 }
 
 impl Judged<'_> {
@@ -191,13 +191,13 @@ pub fn state(
     deferred: &[Refresh],
 ) -> Result<Vec<LayerState>, String> {
     let release = release.iter().map(|(step, layer)| (step.as_str(), layer)).collect();
-    let judged = judge(store, steps, &release, deferred)?.into_iter().filter(|layer| !layer.internal);
+    let judged = judge(store, &order(steps)?, &release, deferred)?.into_iter().filter(|layer| !layer.internal);
     Ok(judged.map(|layer| layer.state()).collect())
 }
 
 pub(super) fn judge<'a>(
     store: &Store,
-    steps: &'a [Step],
+    steps: &[&'a Step],
     release: &BTreeMap<&str, &Output>,
     deferred: &[Refresh],
 ) -> Result<Vec<Judged<'a>>, String> {
@@ -215,7 +215,7 @@ pub(super) fn judge<'a>(
             judged.len() - 1
         })
     };
-    for step in order(steps)? {
+    for &step in steps {
         let (cause, refresh) = cause(store, step, release, &causes, &layer_of, deferred)?;
         causes.insert(&step.name, cause.clone());
         let mut read = BTreeSet::new();
