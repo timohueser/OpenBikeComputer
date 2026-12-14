@@ -20,10 +20,6 @@ use super::wire::{
     RemoveRequest, Request, RequestId, StatusRequest, StatusResponse, StreamFrame, CONTROL_FLOOR, STREAM_HEADER_LEN,
 };
 
-/// The staging buffer a transfer fills before it reaches the card, in bytes. Whole 512-byte blocks
-/// leave an allocation in one media write, so the stage must be a multiple of the block size.
-pub const DEFAULT_STAGE: usize = 4_096;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
     /// One control frame per record, in strict request/response order.
@@ -169,10 +165,6 @@ impl Admission {
         self.admitted = None;
         true
     }
-
-    pub fn reset(&mut self) {
-        self.admitted = None;
-    }
 }
 
 /// What a live upload has landed so far. A multi-megabyte upload answers the wire once, at the end,
@@ -284,7 +276,9 @@ struct Owed {
     refusal: Refusal,
 }
 
-pub struct Engine<S: Store, const STAGE: usize = DEFAULT_STAGE> {
+/// `STAGE` is the staging buffer a transfer fills before it reaches the card, in bytes. Whole
+/// 512-byte blocks leave an allocation in one media write, so it is a multiple of the block size.
+pub struct Engine<S: Store, const STAGE: usize> {
     /// What each link negotiated, indexed by [`Link::index`]. `None` while that link is down; a
     /// link with no ceilings cannot be served.
     ceilings: [Option<Ceilings>; 2],
@@ -316,10 +310,6 @@ impl<S: Store, const STAGE: usize> Engine<S, STAGE> {
             upload_end: None,
             staging: [0; STAGE],
         }
-    }
-
-    fn link_ceilings(&self, link: Link) -> Option<Ceilings> {
-        self.ceilings[link.index()]
     }
 
     fn live_link(&self) -> Option<Link> {
@@ -421,7 +411,7 @@ impl<S: Store, const STAGE: usize> Engine<S, STAGE> {
         out: &mut [u8],
     ) -> Reaction {
         // A link with no ceilings is a wire nobody is on; it cannot be framed to.
-        let Some(ceilings) = self.link_ceilings(link) else { return Reaction::Idle };
+        let Some(ceilings) = self.ceilings[link.index()] else { return Reaction::Idle };
         let (header, request) = match decode_request(record) {
             Ok(decoded) => decoded,
             // A zero `RequestId` is unanswerable, and so is a record too short to carry one.
@@ -1478,8 +1468,6 @@ mod tests {
 
         assert!(!admission.observed(b, Some(b)));
         assert!(!admission.needs_query(b));
-        admission.reset();
-        assert!(admission.needs_query(b));
         assert_eq!(Admission::new(), Admission::default());
     }
 

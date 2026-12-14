@@ -484,9 +484,6 @@ impl Client {
         let id = self.id()?;
         let mut bytes = vec![0; MAX_REQUEST_LEN];
         let len = encode_request(&mut bytes, id, request).ok_or(Error::InvalidInput)?;
-        if len > self.ceilings.control() {
-            return Err(Error::InvalidInput);
-        }
         bytes.truncate(len);
         self.pending = Some(Pending { id, request, purpose });
         self.send(bytes)?;

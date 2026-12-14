@@ -130,9 +130,6 @@ impl Client {
     fn send_query(&mut self, request: Request, id: RequestId) -> Result<u64, Error> {
         let mut record = vec![0; MAX_REQUEST_LEN];
         let len = encode_request(&mut record, id, request).ok_or(Error::InvalidInput)?;
-        if len > self.ceilings.control() {
-            return Err(Error::InvalidInput);
-        }
         record.truncate(len);
         let token = self.token()?;
         self.actions.push_back(Action::Send { token, channel: Channel::Control, record });
