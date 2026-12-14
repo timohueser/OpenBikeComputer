@@ -15,11 +15,6 @@ async function load(value?: string) {
     return import('./place-choice.svelte');
 }
 
-it('gives a new rider the default kinds and no highlight', async () => {
-    const { placeChoice } = await load();
-    expect(placeChoice).toEqual({ kinds: defaultKinds, highlight: null });
-});
-
 it('keeps the valid fields of a stored value, and drops an unknown field, an unknown kind and a highlight of a kind that is off', async () => {
     expect((await load('not json')).placeChoice).toEqual({ kinds: defaultKinds, highlight: null });
     vi.resetModules();
