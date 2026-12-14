@@ -420,19 +420,6 @@ mod tests {
         TerrainPlan::over(params(), assembly()).expect("2^19 terrain tiles a 2^20 assembly")
     }
 
-    /// Emit a region into a `Vec`, the way the map writer splices it.
-    fn emitted(region: &mut TerrainRegion<'_>) -> Vec<u8> {
-        let mut out = Vec::new();
-        {
-            let mut sink = |buf: &[u8]| -> Result<()> {
-                out.extend_from_slice(buf);
-                Ok(())
-            };
-            region.emit(&mut crate::emit::MapWriter::new(crate::emit::SCALE, 0, &mut sink)).expect("the region emits");
-        }
-        out
-    }
-
     #[test]
     fn the_rectangle_is_the_assembly_bbox_to_the_microdegree() {
         let plan = plan();
@@ -460,7 +447,7 @@ mod tests {
         assert_eq!(region.slots(), 4);
         assert_eq!(region.bytes() as usize, PREFIX + 2 * BLOCK);
 
-        let bytes = emitted(&mut region);
+        let bytes = crate::emit::written(0, |w| region.emit(w));
         assert_eq!(bytes.len() as u64, region.bytes(), "the projection is the emission");
         assert_eq!(&bytes[..4], b"OBCT");
         let dir: Vec<u32> = bytes[32..48].as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect();
@@ -488,7 +475,7 @@ mod tests {
         let mut region = TerrainRegion::prepare(plan(), &[]).expect("an empty rectangle is legal");
         assert_eq!(region.cells(), 0);
         assert_eq!(region.bytes() as usize, PREFIX);
-        let bytes = emitted(&mut region);
+        let bytes = crate::emit::written(0, |w| region.emit(w));
         assert!(bytes[32..48].iter().all(|&b| b == 0), "every slot absent");
         region.verify(&SliceSource(&bytes)).expect("a directory-only region is verifiable");
     }
@@ -502,7 +489,7 @@ mod tests {
         let sa = SliceSource(&a);
         let cells = vec![input(602, 526, &sa, Some(digest(&a)))];
         let mut region = TerrainRegion::prepare(plan(), &cells).expect("one square present");
-        let bytes = emitted(&mut region);
+        let bytes = crate::emit::written(0, |w| region.emit(w));
         region.verify(&SliceSource(&bytes)).expect("the honest bytes verify");
 
         let mut flipped = bytes.clone();

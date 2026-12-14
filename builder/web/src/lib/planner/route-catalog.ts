@@ -252,14 +252,6 @@ export class RouteCatalog {
         return cached(this.trails, id, loadTrailRecord);
     }
 
-    /** The stages of a long route, in order. */
-    async stagesOf(route: CatalogRecord): Promise<CatalogRecord[]> {
-        await Promise.all(route.cells.map(cell => this.cell(cell)));
-        const stages = route.stages!.map(stage => this.records.get(stage));
-        if (stages.some(stage => !stage)) throw new Error('A stage of this route is missing from the catalog.');
-        return stages as CatalogRecord[];
-    }
-
 }
 
 /** The catalog that the pages of the app share. */

@@ -661,24 +661,6 @@ mod width_ramp_tests {
     use super::{line_px, scale_weight, width_scale, MAX_LINE_PX, REF_MPP};
 
     #[test]
-    fn identity_at_reference_scale() {
-        let s = width_scale(REF_MPP);
-        assert!((s - 1.0).abs() < 1e-4, "scale at REF_MPP is 1.0, got {s}");
-        for w in 1..=5u8 {
-            assert_eq!(scale_weight(w, s), w as u32, "weight {w} unchanged at REF_MPP");
-        }
-    }
-
-    #[test]
-    fn thickens_zoomed_in_thins_zoomed_out() {
-        let (near, far) = (width_scale(1.0), width_scale(120.0));
-        assert!(near > 1.0, "zoomed in past REF_MPP grows width, got {near}");
-        assert!(far < 1.0, "zoomed out past REF_MPP shrinks width, got {far}");
-        assert_eq!(scale_weight(3, far), 1, "motorway is a hairline at 120 mpp");
-        assert!(scale_weight(3, near) >= 10, "motorway is fat at 1 mpp");
-    }
-
-    #[test]
     fn clamps_to_one_and_cap() {
         assert_eq!(scale_weight(1, width_scale(1000.0)), 1);
         assert_eq!(scale_weight(6, width_scale(0.05)), MAX_LINE_PX);

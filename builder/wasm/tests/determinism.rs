@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use obc_builder_bridge::{
     assemble, assemble_cells, BridgeOptions, CellBytes, CellReads, ErrorCode, Hooks, KnownEmptyCell, MapWrites,
-    NoHooks, Phase, SealedMap, SourceCell, TerrainCellBytes, TerrainLattice, Wiring,
+    NoHooks, Phase, ScratchWrites, SealedMap, SourceCell, TerrainCellBytes, TerrainLattice, Wiring,
 };
 
 fn fixture_dir() -> PathBuf {
@@ -1006,6 +1006,86 @@ fn a_map_the_sink_cannot_read_back_is_io_not_a_verify_defect() {
     assert_eq!(e.code, ErrorCode::Io, "{}", e.message);
     assert!(e.message.contains("the storage handle is closed"), "the host's own words: {}", e.message);
     assert!(e.message.contains("the map"), "the message must say what could not be read: {}", e.message);
+}
+
+/// The host's working area: the spill files, by the id the host minted.
+#[derive(Default)]
+struct Spill {
+    files: std::cell::RefCell<std::collections::HashMap<u32, Vec<u8>>>,
+    created: std::cell::Cell<u32>,
+    /// Refuse every `create`, as an exhausted pool of handles does.
+    full: bool,
+}
+
+impl ScratchWrites for Spill {
+    fn create(&self) -> Result<u32, String> {
+        if self.full {
+            return Err("the scratch pool is exhausted".into());
+        }
+        let id = self.created.get();
+        self.created.set(id + 1);
+        self.files.borrow_mut().insert(id, Vec::new());
+        Ok(id)
+    }
+
+    fn append(&self, id: u32, bytes: &[u8]) -> Result<(), String> {
+        self.files.borrow_mut().get_mut(&id).ok_or("no such scratch file")?.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    fn read_at(&self, id: u32, offset: u64, into: &mut [u8]) -> Result<(), String> {
+        let files = self.files.borrow();
+        let file = files.get(&id).ok_or("no such scratch file")?;
+        let at = offset as usize;
+        into.copy_from_slice(file.get(at..at + into.len()).ok_or("a read past the end of a scratch file")?);
+        Ok(())
+    }
+
+    fn len(&self, id: u32) -> Result<u64, String> {
+        self.files.borrow().get(&id).map(|file| file.len() as u64).ok_or_else(|| "no such scratch file".into())
+    }
+
+    fn remove(&self, id: u32) -> Result<(), String> {
+        self.files.borrow_mut().remove(&id).map(drop).ok_or_else(|| "no such scratch file".into())
+    }
+}
+
+/// The fixture assembled with the smallest merge budget, so the merge spills, through `spill`.
+fn assemble_with_scratch(spill: &Spill) -> Result<obc_builder_bridge::Outcome, obc_builder_bridge::AssembleFailure> {
+    let opts = BridgeOptions::parse(r#"{"acceptPartial":true,"mergeBudgetBytes":1}"#).unwrap();
+    assemble(
+        Wiring {
+            cells: cells(),
+            terrain: Some(terrain_lattice()),
+            terrain_cells: terrain_cells(),
+            scratch: Some(spill),
+            ..Wiring::default()
+        },
+        &sidecar(),
+        &skin(),
+        &dark_skin(),
+        &opts,
+        &mut NoHooks,
+    )
+}
+
+/// Where the spill lives does not reach the map: with the merge spilling into the host's own
+/// storage, the bytes are the native CLI's, and the engine leaves no file behind.
+#[test]
+fn a_spill_through_the_host_scratch_is_the_native_clis_bytes() {
+    let spill = Spill::default();
+    let out = assemble_with_scratch(&spill).expect("the assembly runs");
+    assert_same_bytes(taken(&out), &expected("map.obcm"), "map.obcm with a host scratch");
+    assert!(spill.created.get() > 0, "the merge never spilled, so the seam was not used");
+    assert!(spill.files.borrow().is_empty(), "the engine removes the scratch files it creates");
+}
+
+/// A working area that refuses is `io` in the host's own words, not a broken input.
+#[test]
+fn a_scratch_store_that_refuses_fails_the_run_as_io() {
+    let e = assemble_with_scratch(&Spill { full: true, ..Spill::default() }).expect_err("no scratch file");
+    assert_eq!(e.code, ErrorCode::Io, "{}", e.message);
+    assert!(e.message.contains("the scratch pool is exhausted"), "the host's own words: {}", e.message);
 }
 
 /// A caller that cannot record the finished map stops the run as `io`. The digest is the only thing

@@ -1,5 +1,6 @@
 import { cumulative, simplify, type Coordinate } from '../geo';
 import type { PlanView, Trip } from '../editor';
+import { round } from './segments';
 import type { SearchContext } from './types';
 import contract from '../../../../../../planner/search/query/contract.json' with { type: 'json' };
 
@@ -31,7 +32,6 @@ export function searchLine(coordinates: Coordinate[], km: readonly number[], sec
     return line;
 }
 
-const round = (value: number, digits: number) => Math.round(value * 10 ** digits) / 10 ** digits;
 // A larger offset cuts the corners of hairpins, and places beside them move along the route.
 const OFFSET_KM = .01;
 // Search places hour marks between kept points by kilometre. Ten seconds of riding is about as

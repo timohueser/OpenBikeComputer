@@ -184,24 +184,18 @@ def _yaml(name: str) -> dict:
     return yaml.load((HERE / name).read_text(), Loader=_Loader)
 
 
-def _load_words() -> dict:
-    return _yaml("words.yaml")
-
-
 def _load_kinds() -> dict:
     f = HERE / "kinds.json"
     return json.loads(f.read_text()) if f.exists() else {"terms": {}}
 
 
-WORDS: dict[str, dict[Any, dict[str, list[str]]]] = _load_words()
-_KINDS = _load_kinds()
-KIND_TERMS: dict[str, dict[str, list[str]]] = _KINDS["terms"]
+WORDS: dict[str, dict[Any, dict[str, list[str]]]] = _yaml("words.yaml")
+KIND_TERMS: dict[str, dict[str, list[str]]] = _load_kinds()["terms"]
 
 
-def pairs(category: str, langs=None) -> list[tuple[str, Any]]:
-    """(term, value) over the given languages of a words.yaml category."""
-    return [(t, v) for v, per in WORDS[category].items() for lang, ts in per.items()
-            if langs is None or lang in langs for t in ts]
+def pairs(category: str) -> list[tuple[str, Any]]:
+    """(term, value) over all languages of a words.yaml category."""
+    return [(t, v) for v, per in WORDS[category].items() for ts in per.values() for t in ts]
 
 
 def compound(tok: str, head: str, tail: str) -> tuple[Any, Any] | None:
@@ -292,7 +286,6 @@ def build() -> None:
     version = json.loads((HERE / "src/package.json").read_text())["version"]
     tr = {lang: json.loads((HERE / f"src/{lang}.json").read_text())[lang]["presets"]["presets"]
           for lang in (*LANGS, "es", "nl")}
-    stop = STOP
     hand: dict[str, str] = {}                            # folded term -> kind, written by hand
     named: dict[str, set[str]] = defaultdict(set)        # folded term -> kinds whose preset name
     claims: dict[str, set[str]] = defaultdict(set)       # folded term -> kinds that list it
@@ -317,7 +310,7 @@ def build() -> None:
                 for t in (x.strip() for x in ts):
                     f = fold(t)
                     long = len(f.split()) > 3 or re.search(r"\d|[/()]", f)
-                    if not f or f in drop or f in stop or long:
+                    if not f or f in drop or f in STOP or long:
                         continue
                     if t == name:
                         named[f].add(kind)
