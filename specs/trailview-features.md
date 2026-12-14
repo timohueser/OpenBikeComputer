@@ -547,7 +547,7 @@ The bake adds these to the features of the road solver:
 
 | Added | On | Value |
 | --- | --- | --- |
-| tag `deck` | each way of a bridge | The depth of its deck in metres, one decimal: 1/30 of its longest span within 0.5 to 2.5 m, for a path 1/40 within 0.3 to 1 m |
+| tag `deck` | each way of a bridge | The final slab depth in metres, the same at every zoom (see Levels) |
 | tag `bridge:structure` | each way of a bridge that hangs | `simple-suspension`, where OSM does not tag a cable bridge: a path bridge longer than 40 m that runs more than 25 m over the terrain |
 | tag `uphill` | each `gallery` | `left` or `right` of its way: the side where the terrain 10 m from it lies higher on average |
 | point `bridge-pier` | each pier of a bridge | Its height is the bridge's road there, on the curve of its deck (see Alignment). Its kind has the `min_zoom` of its bridge |
@@ -555,14 +555,13 @@ The bake adds these to the features of the road solver:
 | point `catenary-mast` | each mast of the contact wire of a `railway` tagged `electrified` `contact_line` or `yes`, but not a funicular | Its height is its track's rail there. Tag `on` `deck` on a bridge |
 | tag `levels` | each way of the road solver with a state (see below), at zoom 13 | `S` then `m K S` per end line: the state where the way's metres along begin, then per end line in rising metres its metres along, its kind (`A` a deck's end, `C` a closed end) and the state past it. A state is `D` on a deck, `O` on the ground, `H` not drawn |
 | tag `storey` | each way of a deck that lies over another deck, at zoom 13 | Its storey over the ground, 2 or more. A deck without the tag lies on storey 1 |
-| tag `slab` | each way of a deck whose room gives less than its full depth (ladder step 2), at zoom 13 | The depth of its slab in metres |
 | line `tunnel-tube` | each chord of the curve of a chain of tunnel ways with a part, at zoom 13 | Two vertices; the heights are the floor. See Tunnel parts |
 | point `tunnel-end` | each head or seam, at zoom 13 | On the axis of the head's first hole or of the room before the seam. Its height is the floor there. See Tunnel parts |
 | tag `parts` | each tunnel way of a room that draws, at zoom 13 | The parts of the two ends of its chain, as `ends` of a `tunnel-tube`: of the head that its opening enters |
 
 #### Levels
 
-1. The bake decides `levels`, `storey` and `slab` by the levels of the ground plan (`graph::levels`
+1. The bake decides `levels`, `storey` and the depth of `deck` by the levels of the ground plan (`graph::levels`
    of `host/obc-ground-plan`, and `graph::level_tags` for the tags) with the rule tables of its own
    build. The options of the step hold the rule values that the levels read (`level_rows` of
    `kinds.rs`: the graph's fields of each class and waterway kind, `fill` and `reach` of each
@@ -589,7 +588,12 @@ The bake adds these to the features of the road solver:
    from there, in the tile that owns the span.
 8. Every zoom-13 copy of a way holds the lines of the whole way. Two lines at one metre come in the
    order A, closed. A number is the shortest decimal that gives the same 64-bit float.
-9. A way with a part that has no alignment has none of these tags.
+9. The nominal deck depth is 1/30 of the longest span, limited to 0.5–2.5 m, or 1/40 within
+   0.3–1 m for paths, rounded to decimetres. A hanging bridge takes the minimum. At a thin
+   crossing the depth may use the upper class’s minimum plus the room above the ladder’s
+   minimum. The smallest such allowance across the way caps the nominal depth. Keep the
+   full precision of a binding cap for the deck, its piers and the clearance below it.
+10. A way with a part that has no alignment has none of these tags.
 
 #### Masts and platforms
 

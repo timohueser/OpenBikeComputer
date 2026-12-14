@@ -212,8 +212,7 @@ impl Tile {
         Some(self.ids[k].1)
     }
 
-    /// The bytes of the tile with the tags of `more` on the features of each id: its own keys, which the feature
-    /// lacks. The tags of a feature stay sorted by key.
+    /// Add the tags of `more` in key order. Only a thinner deck can replace an existing tag.
     pub fn bytes_with<'a>(&self, more: &dyn Fn(u32) -> Option<&'a Tags>) -> Vec<u8> {
         let (mut strings, mut order) = (self.strings.clone(), self.order.clone());
         let mut string = |order: &mut Vec<String>, text: &str| {
@@ -235,8 +234,12 @@ impl Tile {
                 i = next;
             }
             at = i;
-            let own = |key: &str| pairs.iter().any(|p| order[p.0 as usize] == key);
-            assert!(more.keys().all(|k| !own(k)), "feature {id} has a tag of its own that the bake adds");
+            pairs.retain(|&(k, _)| {
+                let key = &order[k as usize];
+                let replace = more.contains_key(key);
+                assert!(!replace || key == "deck", "feature {id} already has {key}");
+                !replace
+            });
             for (key, value) in more {
                 pairs.push((string(&mut order, key), string(&mut order, value)));
             }

@@ -68,6 +68,7 @@ pub struct Options {
 
 /// A feature as it enters the tiles: its kind, geometry and lowest zoom, its tags and parts.
 struct Placed {
+    id: Option<u32>,
     kind: String,
     geometry: Geometry,
     min_zoom: u8,
@@ -105,7 +106,7 @@ impl Placer {
             for point in parts.iter().flat_map(|p| &p.points) {
                 *self.shared.entry(key(*point)).or_default() += 1;
             }
-            self.low.push(Placed { kind: kind.to_string(), geometry, min_zoom, tags, parts });
+            self.low.push(Placed { id, kind: kind.to_string(), geometry, min_zoom, tags, parts });
         }
     }
 
@@ -254,8 +255,6 @@ pub fn bake(
     // The ways of kind `tunnel` as the tiles hold them, by id: the parts place their openings.
     let mut tunnels: HashMap<u32, (Tags, Vec<Part>)> = HashMap::new();
     let mut tunnel_ways: HashSet<usize> = HashSet::new();
-    // The deck depth of each bridge way, by its place in `ways`: the floors of the tubes under them read it.
-    let mut deck_depths: HashMap<usize, f64> = HashMap::new();
     if !(waters.is_empty() && ways.is_empty() && stations.is_empty() && lift_ways.is_empty()) {
         metrics.insert("water".into(), water);
         let is_river = |e: usize| RIVERS.contains(&kinds[e].kind.as_str());
@@ -345,9 +344,11 @@ pub fn bake(
                 })
                 .collect();
             let (added, piers, bridge_metrics) = structures::bridges(&deck_ways, &waterways, &areas, terrain, &under);
-            let mut extra: HashMap<usize, Tags> =
-                decks.iter().zip(added).map(|(&n, tags)| (n, tags.unwrap_or_default())).collect();
-            deck_depths.extend(extra.iter().filter_map(|(&n, t)| Some((n, t.get("deck")?.parse().ok()?))));
+            for (&n, tags) in decks.iter().zip(added) {
+                if let Some(tags) = tags {
+                    ways[n].1.extend(tags);
+                }
+            }
             let (mut floating, mut shallow) = (None, None);
             // The vertices of the decks: a way on the ground that meets a deck there takes its height.
             let on_deck: HashSet<[u64; 2]> =
@@ -361,9 +362,10 @@ pub fn bake(
                     continue;
                 }
                 let (mut entry, mut parts) = (&kinds[*e], parts.clone());
+                let mut all = tags.clone();
                 if entry.kind == "gallery" && parts[0].z.is_some() {
                     let side = structures::uphill(&parts[0].points, terrain);
-                    extra.insert(n, Tags::from([("uphill".to_string(), side.to_string())]));
+                    all.insert("uphill".into(), side.into());
                 }
                 let tunnel = entry.kind == "tunnel";
                 if tunnel {
@@ -393,8 +395,6 @@ pub fn bake(
                     let top = |p: [f64; 2]| rims.get(&key(p)).copied().filter(|_| !skip(p));
                     ground_census.add(&entry.kind, &parts, half, terrain, &top);
                 }
-                let mut all = tags.clone();
-                all.extend(extra.get(&n).cloned().unwrap_or_default());
                 if is_track(tags) {
                     let curves = parts.iter().filter(|p| p.z.is_some()).map(roads::polyline);
                     tracks.extend(curves.map(|p| (entry.kind.clone(), tags.clone(), p)));
@@ -485,12 +485,17 @@ pub fn bake(
     let (mut levels, cells) = levels::tags(&placer.tiles, terrain, memory.saturating_sub(crate::step::resident()));
     eprintln!("levels: {cells} cells, {} ways tagged in {:.1} s", levels.len(), pass.elapsed().as_secs_f64());
     metrics.insert("levels".into(), json!({"cells": cells, "ways": levels.len()}));
+    // A thin crossing caps the whole way, including its coarse copies and the clearance above a tube.
+    for (&id, tags) in &levels {
+        if let Some(depth) = tags.get("deck") {
+            ways[id as usize].1.insert("deck".into(), depth.clone());
+        }
+    }
     // The tunnel parts read the tiles with the tags of the levels, and come after the sea.
     let pass = Instant::now();
     let input = parts::Input {
         tunnels: &tunnels,
         ways: ways.iter().map(|(e, tags, parts)| (kinds[*e].kind.as_str(), tags, parts.as_slice())).collect(),
-        decks: &deck_depths,
         tunnel_ways: &tunnel_ways,
         tiles: &placer.tiles,
         levels: &levels,
@@ -550,7 +555,7 @@ pub fn bake(
         levels.entry(id).or_default().extend(tags);
     }
     metrics.insert("parts".into(), placed.metrics);
-    low_zooms(&mut placer);
+    low_zooms(&mut placer, &levels);
     let size = write(&placer, &levels, options, output)?;
     eprintln!("tiles: {:.1} s", started.elapsed().as_secs_f64());
     let mut out = Map::new();
@@ -1036,9 +1041,12 @@ fn write(placer: &Placer, levels: &HashMap<u32, Tags>, options: &Options, output
 
 /// Add the features that reach the low zooms to them, simplified at each zoom. The vertices that
 /// other features share stay.
-fn low_zooms(placer: &mut Placer) {
+fn low_zooms(placer: &mut Placer, levels: &HashMap<u32, Tags>) {
     let low = std::mem::take(&mut placer.low);
-    for feature in &low {
+    for mut feature in low {
+        if let Some(depth) = feature.id.and_then(|id| levels.get(&id)).and_then(|tags| tags.get("deck")) {
+            feature.tags.insert("deck".into(), depth.clone());
+        }
         let anchors: Vec<Vec<usize>> = feature
             .parts
             .iter()
