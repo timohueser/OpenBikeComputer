@@ -1,9 +1,10 @@
 // The stamp data of a terrain node from the feature tile above it: the segments, lake edges and
 // junctions near the node, binned into a grid of cells, as stamp.wgsl reads them. A worker uses it.
-import { EARTH_RADIUS } from '../frame/frame';
+import { EARTH_RADIUS, metresPerUnit, WORLD_UNITS } from '../frame/frame';
 import { DEEPEST, EXTENT, SIDE_BACK, SIDE_ON, unitScale, type Feature, type FeaturePart } from '../stream/features';
 import { PAGE } from '../stream/heights';
 import { addPlan, curveOf, PATH_SAG, planPart, ROAD_SAG, type Curve, type Plan } from '../stream/curve';
+import SURFACES from '../../../../../../data/trailview/finishes.json' with { type: 'json' };
 import CLASS_RULES from '../../../../../../data/trailview/roads.json' with { type: 'json' };
 import WATERWAY_RULES from '../../../../../../data/trailview/waterways.json' with { type: 'json' };
 import PLAN_RULES from '../../../../../../data/trailview/plan.json' with { type: 'json' };
@@ -38,14 +39,10 @@ const REACH_M = 40;
 export const NEAR = 16;
 /** The lowest feature zoom. */
 const LOW = 8;
-const UNITS = 2 ** 30;
+export { metresPerUnit };
 
-/**
- * The surfaces in the order of the mask's surface code (index + 1) and their half-widths without a `width` tag, from the prototype.
- * `oneway` is a one-way main road: no line in its middle. `paving` is a town's footway.
- * Then the ballast beds of the tracks: standard and narrow gauge, each without and with a rack.
- */
-export const SURFACES = { main: 4.5, road: 3.0, gravel: 1.75, dirt: 1.5, grass: 1.25, path: 0.6, oneway: 4.5, paving: 1.25, rail: 1.9, narrow: 1.5, rack: 1.9, 'narrow-rack': 1.5 } as const;
+/** Finish caps in mask code order (index + 1). */
+export { SURFACES };
 type Surface = keyof typeof SURFACES;
 const SURFACE_NAMES = Object.keys(SURFACES) as Surface[];
 const codeOf = (surface: Surface) => SURFACE_NAMES.indexOf(surface) + 1;
@@ -59,10 +56,8 @@ const PAVED_ROADS: Surface[] = ['main', 'road', 'oneway'];
 export const PAVED_CODES = PAVED_ROADS.map(codeOf);
 /** The path classes that a town paves where they have no `surface` tag. */
 const TOWN_PATHS = ['footway', 'pedestrian', 'cycleway', 'steps'];
-const PAVED: Record<string, number> = { motorway: 6, trunk: 5, primary: 4, secondary: 3.25, tertiary: 3, unclassified: 2.5, residential: 2.5, service: 2, living_street: 2 };
 const MAIN = ['motorway', 'trunk', 'primary', 'secondary', 'motorway_link', 'trunk_link', 'primary_link'];
-/** The path classes and the widest half-width of each without a `width` tag, whatever its surface: a paved footway is not a road. */
-const PATH_HALF: Record<string, number> = { path: 1, footway: 1, cycleway: 1.5, bridleway: 1, steps: 1, pedestrian: 3, via_ferrata: 0.6 };
+const PATHS = new Set(Object.entries(CLASS_RULES).filter(([, { group }]) => group === 'path' || group === 'steps').map(([name]) => name));
 /** OSM bridge values of a way that lies on the ground, as GROUND of host/obc-trailview-features/src/structures.rs. */
 const GROUND = ['no', 'boardwalk', 'low_water_crossing'];
 /** The deck depth of a bridge without the `deck` tag of the bake, and the height of a tunnel's bore for a road, a path and a track, as `bore` of host/obc-trailview-features/src/structures.rs. */
@@ -99,11 +94,11 @@ const CLASSES = Object.keys(PROFILES), PROFILE_BY_ID = Object.values(PROFILES);
 export const DRIVEWAYS = ['service', 'track'];
 /** Whether a way is a track, as `is_track` of host/obc-ground-plan/src/sections.rs: a `railway` of these and no `highway`. */
 const TRACKS = ['rail', 'narrow_gauge', 'light_rail', 'funicular'];
-const isTrack = (tags: Record<string, string>) => TRACKS.includes(tags.railway) && !tags.highway;
+const isTrack = (tags: Record<string, string>) => TRACKS.includes(tags.railway) && !Object.hasOwn(tags, 'highway');
 /** The class of a way, as `class_of` of host/obc-ground-plan/src/sections.rs: `rack` for a rack railway, else the `railway` of a track or its `highway`. */
 const classOf = (tags: Record<string, string>) => (isTrack(tags) ? (tags.rack && tags.rack !== 'no' ? 'rack' : tags.railway) : tags.highway ?? '');
 /** The row of a line's class; a class that the table lacks takes the row of its kind. */
-const profileOf = (kind: string, name = '') => CLASSES.indexOf(Object.hasOwn(PROFILES, name) ? name : kind === 'path' ? 'path' : 'road');
+const classKey = (kind: string, name: string) => Object.hasOwn(CLASS_RULES, name) ? name as keyof typeof CLASS_RULES : kind === 'path' ? 'path' : 'road';
 /** The key of a waterway's rules and profile row: its `waterway` value, or its kind, `river` or `stream`, for a value that waterways.json lacks. */
 const waterwayOf = (kind: string, tags: Record<string, string>) => (Object.hasOwn(WATERWAY_RULES, tags.waterway) ? tags.waterway : kind) as keyof typeof WATERWAY_RULES;
 /** The table as stamp-core.wgsl reads it: PROFILE_ROWS rows of 8 floats, and the shoulder of each of the SURFACE_CODES surface codes. */
@@ -144,7 +139,7 @@ export function surfaceOf(tags: Record<string, string>, town = false): Surface {
     if (!surface && highway === 'footway' && tags.footway === 'sidewalk' && tags.material !== 'wood' && tags['bridge:material'] !== 'wood') return 'road';
     if (town && TOWN_PATHS.includes(highway)) return 'paving';
     // A path without a `surface` tag is a path's, but a cycleway is paved.
-    if (Object.hasOwn(PATH_HALF, highway) && highway !== 'cycleway') return 'path';
+    if (PATHS.has(highway) && highway !== 'cycleway') return 'path';
     if (highway === 'track') return ({ grade1: 'road', grade2: 'gravel', grade3: 'dirt' } as const)[tracktype as 'grade1'] ?? 'grass';
     return MAIN.includes(highway) ? main : 'road';
 }
@@ -157,16 +152,13 @@ export function trackSurface(tags: Record<string, string>): Surface {
     return narrow ? (rack ? 'narrow-rack' : 'narrow') : rack ? 'rack' : 'rail';
 }
 
-/** The widest half-width of a way, HALF_MAX_M of host/obc-ground-plan/src/sections.rs: a mistyped `width` (13500) would spread its bed over kilometres. */
-const HALF_MAX_M = 15;
-
-/** The half-width of a road: OSM's `width` where it has one (`road_width` in the prototype). */
-export function halfWidth(tags: Record<string, string>, surface: Surface): number {
+/** WidthRules::way in obc-ground-plan. A railway takes its ballast width even with a mapped width. */
+function halfWidth(tags: Record<string, string>, surface: Surface, classHalf: number): number {
     const width = parseFloat(tags.width ?? '');
-    if (Number.isFinite(width)) return Math.min(Math.max(width / 2, 0.4), HALF_MAX_M);
-    if (surface === 'road' && tags.highway === 'footway' && !tags.surface) return SURFACES.path;
-    const half = ['main', 'oneway', 'road'].includes(surface) && PAVED[tags.highway] ? PAVED[tags.highway] : SURFACES[surface];
-    return Math.min(half, PATH_HALF[tags.highway] ?? half);
+    if (Number.isFinite(width) && !isTrack(tags)) return Math.min(Math.max(width / 2, 0.4), 15);
+    // An inferred sidewalk finish keeps the path footprint at bridge ends.
+    const inferred = surface === 'road' && tags.highway === 'footway' && !tags.surface;
+    return Math.min(classHalf, SURFACES[inferred ? 'path' : surface].half_m ?? classHalf);
 }
 
 /** The classes of road that wear lines, and the OSM surfaces that hide a road's class. */
@@ -183,7 +175,7 @@ export function classPaint(cls: string, surface?: string): { code: number; marke
     const tags: Record<string, string> = cls === 'rack' ? { railway: 'rail', rack: 'yes' } : TRACKS.includes(cls) ? { railway: cls } : { highway: cls };
     if (surface !== undefined) tags.surface = surface;
     const code = codeOf(isTrack(tags) ? trackSurface(tags) : surfaceOf(tags));
-    return { code, marked: marked({ code, profile: profileOf('road', cls), surface }) };
+    return { code, marked: marked({ code, profile: CLASSES.indexOf(classKey('road', cls)), surface }) };
 }
 
 export const roadClass = (line: Line) => CLASSES[line.profile];
@@ -194,10 +186,7 @@ export const sidewalkOf = (tags: Record<string, string>, surface: Surface) =>
     PAVED_ROADS.includes(surface) && !(tags.ford && tags.ford !== 'no') && Object.hasOwn(CLASS_RULES, tags.highway) ? PROFILES[tags.highway].walk : 0;
 
 /** Whether a line is a path, by its class: a footbridge has railings, whatever its surface. */
-export const isPath = (line: Line) => Object.hasOwn(PATH_HALF, CLASSES[line.profile]);
-
-/** Metres per world unit at world row y, on the sphere of the frame. */
-export const metresPerUnit = (y: number) => 2 * Math.PI * EARTH_RADIUS / UNITS / Math.cosh(Math.PI * (1 - 2 * y / UNITS));
+export const isPath = (line: Line) => PATHS.has(CLASSES[line.profile]);
 
 /**
  * A line; `anchors` marks its vertices of the tile among the points of its bends, and `plan` holds its
@@ -512,11 +501,11 @@ function frameOf(tile: Node) {
     const scale = unitScale(tile.level), oy = tile.y * EXTENT;
     const world = (xy: ArrayLike<number>, v: number) => worldPoint(tile, xy, v);
     /** A part of a line feature as its line: the chords of its curve where it has an alignment, for the outer edge of its sidewalks. */
-    const drawn = (part: FeaturePart, kind: string, tags: Record<string, string>): Curve | FeaturePart => {
+    const drawn = (part: FeaturePart, tags: Record<string, string>, half: number, surface: Surface): Curve | FeaturePart => {
         if (!part.plan || !part.z) return part;
-        const edge = halfOf(kind, tags) + sidewalkOf(tags, surfaceOf(tags));
+        const edge = half + sidewalkOf(tags, surface);
         // A paved path has a hard edge, in a town too.
-        const sag = Object.hasOwn(PATH_HALF, tags.highway) && ![...PAVED_ROADS, 'paving'].includes(surfaceOf(tags, true)) ? PATH_SAG : ROAD_SAG;
+        const sag = PATHS.has(tags.highway) && ![...PAVED_ROADS, 'paving'].includes(surfaceOf(tags, true)) ? PATH_SAG : ROAD_SAG;
         return curveOf(part, edge, sag, scale, y => scale * metresPerUnit((oy + y) * scale));
     };
     const area = (parts: Feature['parts']) => ({ rings: parts.map(({ xy }) => Array.from({ length: xy.length / 2 }, (_, v) => world(xy, v)).flat()), outer: parts.map(part => part.outer) });
@@ -531,25 +520,23 @@ function lineType(kind: string, tags: Record<string, string>): number | undefine
     if (!river && !['main-road', 'road', 'path', 'railway', 'tunnel', 'gallery'].includes(kind)) return undefined;
     const bore = kind === 'tunnel';
     const bridge = !river && !bore && !GROUND.includes(tags.bridge ?? 'no');
-    return kind === 'river' ? RIVER : kind === 'stream' ? STREAM : bridge ? BRIDGE : bore ? TUNNEL : kind === 'railway' ? RAIL : kind === 'path' || Object.hasOwn(PATH_HALF, tags.highway) ? PATH : ROAD;
+    return kind === 'river' ? RIVER : kind === 'stream' ? STREAM : bridge ? BRIDGE : bore ? TUNNEL : kind === 'railway' ? RAIL : kind === 'path' || PATHS.has(tags.highway) ? PATH : ROAD;
 }
 
 function addLines(lines: Line[], bridges: Shapes['bridges'], { kind, tags, parts }: Feature, type: number, { world, drawn }: Frame, town: Town, roads?: FrontLine[]): void {
-    const river = type === RIVER || type === STREAM, bridge = type === BRIDGE, bore = type === TUNNEL, path = Object.hasOwn(PATH_HALF, tags.highway), track = isTrack(tags);
-    const surface = track ? trackSurface(tags) : surfaceOf(tags), h = halfOf(kind, tags), code = river ? 0 : codeOf(surface);
-    const profile = profileOf(kind === 'tunnel' || kind === 'gallery' ? (path ? 'path' : 'road') : kind, river ? waterwayOf(kind, tags) : classOf(tags));
+    const river = type === RIVER || type === STREAM, bridge = type === BRIDGE, bore = type === TUNNEL, path = PATHS.has(tags.highway), track = isTrack(tags);
+    const surface = track ? trackSurface(tags) : surfaceOf(tags), code = river ? 0 : codeOf(surface);
+    const name = classKey(kind, classOf(tags)), rule = CLASS_RULES[name];
+    const profile = CLASSES.indexOf(river ? waterwayOf(kind, tags) : name);
+    const h = river ? waterHalf(kind, tags) : halfWidth(tags, surface, rule.half_m);
     const deck = bridge ? parseFloat(tags.deck ?? '') || DECK_M : bore ? (track ? BORE_RAIL_M : path ? BORE_PATH_M : BORE_M) : kind === 'gallery' ? (track ? ROOF_RAIL_M : path ? ROOF_PATH_M : ROOF_M) : undefined;
     const wire = track && !bore && ['contact_line', 'yes'].includes(tags.electrified) && tags.railway !== 'funicular';
     const style: BridgeStyle | undefined = !bridge ? undefined : tags.bridge === 'covered' ? 'covered' : CABLES.includes(tags['bridge:structure']) ? 'cable' : 'beam';
     const paving = type === PATH && kind !== 'gallery' && surfaceOf(tags, true) !== surface;
-    // A deck as the ground plan draws it: the larger of the OSM half-width and its class's carriageway, its paved
-    // shoulder, its widest widening and the band past its edge. A class that the table lacks takes the row of the crate's
-    // fallback: `path` for a path, else `road`.
-    const rules = CLASS_RULES as Record<string, { half_m: number; shoulder_m: number; shoulder_paved: boolean }>;
-    const rule = rules[classOf(tags)] ?? rules[kind === 'path' ? 'path' : 'road'];
+    // A deck also covers the full class width, paved shoulder, edge band and widest widening.
     const deckHalf = Math.max(h, rule.half_m) + (rule.shoulder_paved ? rule.shoulder_m : 0) + PLAN_RULES.structures.edge_band_m;
     for (const part of parts) {
-        const curve = drawn(part, kind, tags), { xy, z } = curve;
+        const curve = drawn(part, tags, h, surface), { xy, z } = curve;
         if (bridge) {
             let widen = 0;
             if ('plan' in curve && curve.plan) for (let v = 0; v < curve.plan.widen.length; v++) widen = Math.max(widen, curve.plan.widen[v]);
@@ -579,7 +566,7 @@ function addLines(lines: Line[], bridges: Shapes['bridges'], { kind, tags, parts
                     if (to < n - 1 && paved[to] === paved[from]) continue;
                     const line: Line = {
                         kind: type, xy: shape.xy.slice(2 * from, 2 * to + 2), z: shape.z.slice(from, to + 1), anchors: shape.anchors.slice(from, to + 1), plan: shape.plan && planPart(shape.plan, from, to + 1),
-                        h: paved[from] ? halfWidth(tags, 'paving') : h, code: paved[from] ? PAVING_CODE : code, profile, deck, style,
+                        h: paved[from] ? halfWidth(tags, 'paving', rule.half_m) : h, code: paved[from] ? PAVING_CODE : code, profile, deck, style,
                         gallery: kind === 'gallery' ? (tags.uphill === 'right' ? -1 : 1) : undefined, wire, sidewalks: walks?.slice(from, to), sideWays: sideWays?.slice(from, to + 1), surface: tags.surface, roundabout: tags.junction === 'roundabout' || undefined, stroke,
                         parts: bore ? tags.parts : undefined,
                     };
@@ -781,11 +768,9 @@ function townPieces({ xy, z, anchors, plan }: Shape, town: Town): [Shape, boolea
     return [out, paved];
 }
 
-/** The half-width of a line feature in metres: a waterway's, a track's bed or a road's. */
-function halfOf(kind: string, tags: Record<string, string>): number {
+function waterHalf(kind: string, tags: Record<string, string>): number {
     const width = parseFloat(tags.width ?? '');
-    if (kind === 'river' || kind === 'stream') return Number.isFinite(width) ? width / 2 : WATERWAY_RULES[waterwayOf(kind, tags)].width_m / 2;
-    return isTrack(tags) ? SURFACES[trackSurface(tags)] : halfWidth(tags, surfaceOf(tags));
+    return Number.isFinite(width) ? width / 2 : WATERWAY_RULES[waterwayOf(kind, tags)].width_m / 2;
 }
 
 /** The shortest wall that is a front; a road or a path this near a building reaches it; a wall faces a point within 60° of its normal. */
@@ -1217,7 +1202,7 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
     const shift = 22 - node.level, cell = CELL * 2 ** shift;
     const x0 = node.x * PAGE * 2 ** shift - cell, y0 = node.y * PAGE * 2 ** shift - cell, span = GRID * cell, square = [x0, y0, x0 + span, y0 + span];
     // Units per metre grow toward the pole: the node's poleward edge bounds them.
-    const units = 1.02 / metresPerUnit(y0 < UNITS / 2 ? y0 - span : y0 + 2 * span);
+    const units = 1.02 / metresPerUnit(y0 < WORLD_UNITS / 2 ? y0 - span : y0 + 2 * span);
     const records: number[][] = [];
     const cells: number[][][] = Array.from({ length: 3 }, () => Array.from({ length: GRID * GRID }, () => []));
     let limits = 0;
