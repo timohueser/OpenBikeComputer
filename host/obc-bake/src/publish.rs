@@ -115,13 +115,7 @@ pub struct PublishReport {
 /// The manifest is appended by this function rather than found in the tree, so "last" is a property
 /// of the plan's construction and not of a sort order someone could change. Dotfiles are skipped:
 /// the bake state files live beside the artifacts and are local bookkeeping, never published.
-fn collect(
-    tree: &Path,
-    dir: &Path,
-    kind: ObjectKind,
-    skipped: &BTreeSet<String>,
-    out: &mut Vec<PlannedObject>,
-) -> Result<(), String> {
+fn collect(tree: &Path, dir: &Path, skipped: &BTreeSet<String>, out: &mut Vec<PlannedObject>) -> Result<(), String> {
     if !dir.is_dir() {
         return Ok(());
     }
@@ -131,7 +125,7 @@ fn collect(
             continue;
         }
         if path.is_dir() {
-            collect(tree, &path, kind, skipped, out)?;
+            collect(tree, &path, skipped, out)?;
             continue;
         }
         let rel = path.strip_prefix(tree).map_err(|_| format!("{}: outside the tree", path.display()))?;
@@ -140,7 +134,7 @@ fn collect(
             continue;
         }
         let bytes = std::fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?.len();
-        out.push(PlannedObject { key: format!("{ROOT_DIR}/{key}"), path, bytes, kind });
+        out.push(PlannedObject { key: format!("{ROOT_DIR}/{key}"), path, bytes, kind: ObjectKind::Mutable });
     }
     Ok(())
 }
@@ -272,8 +266,7 @@ fn eta(elapsed: std::time::Duration, done: u64, total: u64) -> String {
     if elapsed.as_secs() < 3 {
         return "calculating…".to_string();
     }
-    let elapsed_secs = elapsed.as_secs().max(1);
-    let bytes_per_second = done / elapsed_secs;
+    let bytes_per_second = done / elapsed.as_secs();
     match (total - done).checked_div(bytes_per_second) {
         Some(seconds) => duration(std::time::Duration::from_secs(seconds)),
         None => "—".to_string(),
@@ -300,19 +293,16 @@ fn duration(value: std::time::Duration) -> String {
 /// Root-referenced cells, previews and satellites leave that walk for `objects/<sha256>`.
 pub fn plan(tree: &Path, generated: &obc_pack::catalog::GeneratedCatalog) -> Result<Vec<PlannedObject>, String> {
     let mut objects = Vec::new();
-    let skipped: BTreeSet<String> = generated
-        .pinned_artifacts
-        .iter()
-        .map(|artifact| artifact.rel_path.clone())
-        .chain(generated.satellites.iter().map(|satellite| satellite.rel_path.clone()))
+    let pins: Vec<(&String, u64, &String)> = (generated.pinned_artifacts.iter())
+        .map(|a| (&a.rel_path, a.bytes, &a.sha256))
+        .chain(generated.satellites.iter().map(|s| (&s.rel_path, s.bytes, &s.sha256)))
         .collect();
+    let skipped: BTreeSet<String> = pins.iter().map(|(rel_path, _, _)| rel_path.to_string()).collect();
     // `landmarks/` rides with the rest: its objects are producer records on stable keys, because
     // no root pins them and no consumer fetches one — a cell already carries its landmark sections.
     for dir in ["cells", "regions", "skins", crate::previews::PREVIEWS_DIR, obc_pack::catalog::LANDMARKS_DIR] {
-        collect(tree, &tree.join(dir), ObjectKind::Mutable, &skipped, &mut objects)?;
+        collect(tree, &tree.join(dir), &skipped, &mut objects)?;
     }
-    let pins = (generated.pinned_artifacts.iter().map(|a| (&a.rel_path, a.bytes, &a.sha256)))
-        .chain(generated.satellites.iter().map(|s| (&s.rel_path, s.bytes, &s.sha256)));
     for (rel_path, bytes, sha256) in pins {
         let path = tree.join(rel_path.replace('/', std::path::MAIN_SEPARATOR_STR));
         let bytes = verify_generated_pin(&path, bytes, sha256)?;

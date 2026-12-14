@@ -377,8 +377,7 @@ pub struct TerrainBakeOptions {
 }
 
 /// How one terrain cell ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TerrainCellStatus {
     /// Rasterised and installed this run.
     Baked,
@@ -388,7 +387,7 @@ pub enum TerrainCellStatus {
     Unchanged,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub struct TerrainCellOutcome {
     pub id: String,
     pub bytes: u64,
@@ -396,7 +395,7 @@ pub struct TerrainCellOutcome {
 }
 
 /// Everything a terrain run did.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub struct TerrainRunSummary {
     pub tree: PathBuf,
     pub recipe_version: u32,
@@ -482,7 +481,7 @@ impl TerrainBakery<'_> {
         let key = self.terrain_key();
 
         let mut warnings = Vec::new();
-        let mut selections: Vec<(String, String, BTreeSet<CellId>)> = Vec::new();
+        let mut selections: Vec<(&Region, String, BTreeSet<CellId>)> = Vec::new();
         for region in self.regions {
             let poly = match self.source.fetch_poly(region, progress) {
                 Ok(poly) => poly,
@@ -498,7 +497,7 @@ impl TerrainBakery<'_> {
             // the same outline.
             let cells = coverage.cells(u32::from(doc.cell_log2));
             progress.log(format!("  {}: {} terrain cell(s)", region.id, cells.len()));
-            selections.push((region.id.clone(), poly, cells));
+            selections.push((region, poly, cells));
         }
         if selections.is_empty() {
             return Err("no region resolved to a coverage polygon — nothing to bake".into());
@@ -533,7 +532,7 @@ impl TerrainBakery<'_> {
             credited.iter().all(|key| published.references.iter().any(|r| &r.key == key)),
             "a cell credited a source this run cannot state: {credited:?}"
         );
-        if !short.is_empty() {
+        if !short.cells.is_empty() {
             if !self.opts.allow_short_reference {
                 return Err(format!(
                     "{}\n  Or pass --allow-short-reference to publish them as they are.",
@@ -546,10 +545,9 @@ impl TerrainBakery<'_> {
         }
 
         let mut regions = Vec::new();
-        for (id, poly, cells) in &selections {
-            let region = self.regions.iter().find(|r| &r.id == id).expect("selection came from the region list");
+        for (region, poly, cells) in &selections {
             write_region_terrain(&self.opts.out, region, poly, cells)?;
-            regions.push((id.clone(), cells.len()));
+            regions.push((region.id.clone(), cells.len()));
         }
 
         Ok(TerrainRunSummary {
@@ -709,50 +707,33 @@ impl TerrainBakery<'_> {
 struct ShortTally {
     /// `(cell id, what it was short of)`, in the pass's own order.
     cells: Vec<(String, ShortReference)>,
-    /// The union of their windows, µdeg, as `(min_lat, min_lon, max_lat, max_lon)`.
-    window: Option<(i64, i64, i64, i64)>,
 }
 
 impl ShortTally {
     fn record(&mut self, cell: CellId, short: Option<ShortReference>) {
-        let Some(short) = short else { return };
-        self.cells.push((cell.to_string(), short));
-        let (lo_lat, lo_lon, hi_lat, hi_lon) = short.window_udeg;
-        self.window = Some(match self.window {
-            None => short.window_udeg,
-            Some((a, b, c, d)) => (a.min(lo_lat), b.min(lo_lon), c.max(hi_lat), d.max(hi_lon)),
-        });
-    }
-
-    fn is_empty(&self) -> bool {
-        self.cells.is_empty()
-    }
-
-    fn tiles(&self) -> u32 {
-        self.cells.iter().map(|(_, short)| short.tiles).sum()
-    }
-
-    /// The union of the short cells' windows, longitude first: the windows and not the cells, because
-    /// a `2^19` cell's rule reads eight tiles past its own edge.
-    fn short_box(&self) -> String {
-        let (lo_lat, lo_lon, hi_lat, hi_lon) = self.window.expect("a non-empty tally has a window");
-        let deg = |udeg: i64| format!("{:.6}", udeg as f64 / 1e6);
-        format!("{},{},{},{}", deg(lo_lon), deg(lo_lat), deg(hi_lon), deg(hi_lat))
+        self.cells.extend(short.map(|short| (cell.to_string(), short)));
     }
 
     /// What to tell an operator: how much is short, where it starts, and the box that fixes it.
+    /// The tally is not empty.
     fn describe(&self) -> String {
         let (cell, first) = &self.cells[0];
+        // The union of the windows, `(min_lat, min_lon, max_lat, max_lon)` in µdeg, and not of the
+        // cells: a `2^19` cell's rule reads eight tiles past its own edge.
+        let (lo_lat, lo_lon, hi_lat, hi_lon) = (self.cells.iter().map(|(_, short)| short.window_udeg))
+            .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
+            .expect("a non-empty tally has a window");
+        let deg = |udeg: i64| format!("{:.6}", udeg as f64 / 1e6);
         format!(
             "{} terrain cell(s) read reference tiles that the index names and this archive does not hold — {} \
              tile(s) in all, the first at {}/{} for cell {cell}. Such a cell is lifted on one side of that tile's \
              edge and not the other, which is a step in its contours and its route profile that no ground has.\n  \
              Complete the archive over the box their rules read, west,south,east,north, and re-run: {}",
             self.cells.len(),
-            self.tiles(),
+            self.cells.iter().map(|(_, short)| short.tiles).sum::<u32>(),
             first.first.0,
             first.first.1,
-            self.short_box(),
+            format_args!("{},{},{},{}", deg(lo_lon), deg(lo_lat), deg(hi_lon), deg(hi_lat)),
         )
     }
 }
