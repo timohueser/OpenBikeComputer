@@ -91,7 +91,8 @@ impl<'a> ScanCore<'a> {
         Ok(n)
     }
 
-    /// Keep `buf[pos..]` and read more behind it. `false` when the source has no more.
+    /// Keep `buf[pos..]` and read more behind it. `false` at the source end or when the buffer is
+    /// full.
     fn more(&mut self, pos: usize) -> Result<bool, Error> {
         if self.next_read >= self.src_len {
             return Ok(false);
