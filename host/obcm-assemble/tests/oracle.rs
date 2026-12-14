@@ -1303,7 +1303,7 @@ fn cell_input_order_does_not_change_the_connected_map() {
     order.reverse();
     let (_, reverse) = cells.assemble(&cfg, &order, &opts).unwrap();
     assert_eq!(forward.map.0, reverse.map.0);
-    let small = Options { merge_budget_bytes: 4096, ..opts };
+    let small = Options { merge_budget_bytes: 64, ..opts };
     let (_, spilled) = cells.assemble(&cfg, &order, &small).unwrap();
     assert_eq!(forward.map.0, spilled.map.0, "the map does not depend on the merge's memory budget");
     std::fs::remove_dir_all(dir).unwrap();
