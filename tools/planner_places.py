@@ -10,7 +10,7 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
-from . import planner_mvt as mvt, step_request
+from . import planner_geo as geo, planner_mvt as mvt, step_request
 
 KINDS = Path(__file__).resolve().parents[1] / "planner/search/place-kinds.json"
 # The only zoom: a route corridor reads few tiles, and rider places keep each tile small.
@@ -30,17 +30,11 @@ def tile(places):
     return layer.encode()
 
 
-def position(lon, lat):
-    """The point in units of zoom-11 tiles."""
-    return ((lon + 180) / 360 * (1 << ZOOM),
-            (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * (1 << ZOOM))
-
-
 def point(source, kind, name, lon, lat, ele):
     """(id, properties, x, y) of a place in its tile."""
     if source[0] not in 'nwrQ' or not source[1:].isdigit() or not 0 < int(source[1:]) < 2**44:
         raise ValueError('A place has no representable source identity')
-    x, y = position(lon, lat)
+    x, y = geo.mercator(lon, lat, ZOOM)
     properties = {'kind': kind, 'name': name, 'lon': str(lon), 'lat': str(lat)}
     if ele is not None:
         properties['ele'] = round(ele)
@@ -53,7 +47,7 @@ def derive(database, destination):
     from pmtiles.writer import write
 
     def tile_id(lon, lat):
-        return zxy_to_tileid(ZOOM, *map(math.floor, position(lon, lat)))
+        return zxy_to_tileid(ZOOM, *map(math.floor, geo.mercator(lon, lat, ZOOM)))
 
     kinds = rider_kinds()
     count = tiles = 0
