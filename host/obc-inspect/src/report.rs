@@ -185,5 +185,9 @@ mod tests {
             sample().text(),
             "format: obcm\nheader:\n  version: 18\nlods:\n  - level: 0\n    chunks: 4\npeaks: (none)\n"
         );
+        // The JSON keeps the same order, which a sorted `serde_json::Map` would not.
+        let json = sample().json();
+        let at = |key: &str| json.find(&format!("\"{key}\"")).unwrap();
+        assert!(at("format") < at("header") && at("header") < at("lods") && at("lods") < at("peaks"));
     }
 }

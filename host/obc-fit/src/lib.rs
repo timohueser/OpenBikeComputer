@@ -540,14 +540,17 @@ mod tests {
             assert_eq!(read(&bytes), whole, "a wrong CRC");
             assert_eq!(read(&bytes[..last - 1]), whole, "no CRC");
 
-            // The lap and the session come after the records, so a cut can lose the sport.
-            match read(&bytes[..rng.below(last as u64) as usize]) {
+            // A cut past the header still decodes, and gives a ride as soon as one record is
+            // whole. The lap and the session come after the records, so a cut can lose the sport.
+            let cut = &bytes[..14 + rng.below(last as u64 - 14) as usize];
+            let mut records = 0;
+            container::decode(cut, |m| records += usize::from(m.global == RECORD)).unwrap();
+            match read(cut) {
                 Ok(File::Ride(cut)) => {
                     assert!(cut.sport == sport || cut.sport == Sport::Unknown);
-                    assert_eq!(cut.samples, ride.samples[..cut.samples.len()]);
+                    assert_eq!(cut.samples, ride.samples[..records]);
                 }
-                Ok(File::Course(_)) => panic!("a cut ride is no course"),
-                Err(_) => {}
+                other => assert_eq!((records, other), (0, Err(Error::Damaged))),
             }
         }
     }
