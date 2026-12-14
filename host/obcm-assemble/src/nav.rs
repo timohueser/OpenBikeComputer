@@ -1622,7 +1622,10 @@ mod tests {
         for budget in [1usize, 24, 200, 1 << 20] {
             let scratch = MemoryScratch::new();
             let nav = merge(cells, band_log2, min_component_edges, bbox, &scratch, budget).expect("the merge succeeds");
-            let got = Merged { section: serialized(&nav, &[], 0, cells, &scratch), stats: nav.stats.clone() };
+            let got = Merged {
+                section: crate::emit::written(0, |w| serialize(&nav, &[], 0, cells, &scratch, w)),
+                stats: nav.stats.clone(),
+            };
             nav.release(&scratch);
             assert_eq!(scratch.resident_bytes(), 0, "budget {budget}: the merge left a scratch file behind");
             match &out {
@@ -1650,26 +1653,6 @@ mod tests {
             let data_start = crate::emit::align_up(word(0) * SCALE.unit() + word(4) * 4) as usize;
             &self.section[data_start..][..word(8) as usize * NAV_CHUNK_SIZE]
         }
-    }
-
-    /// The section through the sink, for a test that wants it as one buffer.
-    fn serialized(
-        nav: &MergedNav,
-        profile_table: &[u8],
-        section_offset: usize,
-        cells: &[&Cell<'_>],
-        scratch: &dyn ScratchStore,
-    ) -> Vec<u8> {
-        let mut out = Vec::new();
-        {
-            let mut sink = |b: &[u8]| -> Result<()> {
-                out.extend_from_slice(b);
-                Ok(())
-            };
-            let mut w = MapWriter::new(SCALE, section_offset as u64, &mut sink);
-            serialize(nav, profile_table, section_offset, cells, scratch, &mut w).expect("the section serializes");
-        }
-        out
     }
 
     /// A `MergedNav` that is nothing but an edge pool — the one place a test builds [`NavFiles`] by
@@ -1709,7 +1692,8 @@ mod tests {
         const AT: usize = 512; // a section offset is always a unit boundary
         let profiles = vec![0u8; obc_formats::obcm::NAV_PROFILE_LEN];
         let scratch = MemoryScratch::new();
-        let bytes = serialized(&MergedNav::empty(NavStats::default()), &profiles, AT, &[], &scratch);
+        let empty = MergedNav::empty(NavStats::default());
+        let bytes = crate::emit::written(AT as u64, |w| serialize(&empty, &profiles, AT, &[], &scratch, w));
         let unit = SCALE.unit() as usize;
         assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()), 0, "empty graph ⇒ no index nodes");
         assert_eq!(u16::from_le_bytes(bytes[20..22].try_into().unwrap()) as usize, NAV_CHUNK_SIZE, "pinned 512");
@@ -1773,22 +1757,13 @@ mod tests {
     /// A cell that is nothing but an edge pool: all [`serialize`] asks a cell for is
     /// `nav.edge_pool_offset` and a byte range under it.
     fn pool_cell<'a>(src: &'a dyn obc_formats::io::ByteSource, chunks: usize) -> Cell<'a> {
-        Cell {
-            id: crate::grid::CellId::parse("18/1052/1204").expect("a canonical id"),
-            band: "network".into(),
-            src,
-            partial: false,
-            lods: Vec::new(),
-            pois: obc_reader::PoiDirectory::EMPTY,
-            nav: obc_reader::NavDirectory {
-                edge_pool_offset: SRC_POOL_AT as u64,
-                edge_chunk_count: chunks,
-                chunk_size: NAV_CHUNK_SIZE,
-                ..obc_reader::NavDirectory::EMPTY
-            },
-            profile_table: Vec::new(),
-            style_ids: Vec::new(),
-        }
+        let nav = obc_reader::NavDirectory {
+            edge_pool_offset: SRC_POOL_AT as u64,
+            edge_chunk_count: chunks,
+            chunk_size: NAV_CHUNK_SIZE,
+            ..obc_reader::NavDirectory::EMPTY
+        };
+        nav_cell(src, nav)
     }
 
     /// The streaming pin. The pool is laid out as offsets in [`merge`] and emitted as bytes in
@@ -1830,7 +1805,9 @@ mod tests {
         let nav = pool_nav(&scratch, &pool, pool_len);
         // A unit boundary, because that is the only thing a scaled `Nav Graph Offset` can name.
         const SECTION_OFFSET: usize = 128;
-        let bytes = serialized(&nav, &[], SECTION_OFFSET, &[&cell], &scratch);
+        let bytes = crate::emit::written(SECTION_OFFSET as u64, |w| {
+            serialize(&nav, &[], SECTION_OFFSET, &[&cell], &scratch, w)
+        });
         let pool_offset = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize * SCALE.unit() as usize;
         assert_eq!(&bytes[pool_offset - SECTION_OFFSET..], &want[..], "the streamed pool is not the laid-out pool");
         assert_eq!(pool_offset % NAV_CHUNK_SIZE, 0, "edge pool is sector-aligned");
