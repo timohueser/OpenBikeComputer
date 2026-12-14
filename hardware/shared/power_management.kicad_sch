@@ -4167,7 +4167,7 @@
 		)
 		(uuid "dd22e654-e9cf-5420-b2bb-6d5f3bf3c06a")
 	)
-	(text "C5/C16 at VSYS; C3/C4/C17 at PVDD.\nC7 at VDDIO (12). PVSS1/2 need separate vias.\nSolder AVSS pad 33. LS1 must remain disabled.\nLED0: fault; LED1: charge; LED2: host (unfitted)."
+	(text "C5/C16 at VSYS. Pair C3/C18 with PVSS1 and\nC4/C17 with PVSS2 at PVDD (4).\nC7 at VDDIO (12). PVSS1/2 need separate vias.\nSolder AVSS pad 33. LS1 must remain disabled.\nLED0: fault; LED1: charge; LED2: host (unfitted)."
 		(exclude_from_sim no)
 		(at 299.72 134.62 0)
 		(effects
@@ -4279,6 +4279,12 @@
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "9a9fec72-b0f0-5a29-a3d3-c47bab1d9e72")
+	)
+	(junction
+		(at 332.74 25.4)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "b9a3512c-ceba-4986-9ed8-4225594e699f")
 	)
 	(junction
 		(at 99.06 35.56)
@@ -5408,6 +5414,16 @@
 	)
 	(wire
 		(pts
+			(xy 332.74 33.02) (xy 332.74 25.4)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "c02aac63-37f1-4f0f-8cc8-2f01a7bccdcc")
+	)
+	(wire
+		(pts
 			(xy 190.5 95.25) (xy 205.74 95.25)
 		)
 		(stroke
@@ -5495,6 +5511,16 @@
 			(type default)
 		)
 		(uuid "faa93d54-b626-5011-84d3-2a376c3251c5")
+	)
+	(wire
+		(pts
+			(xy 332.74 38.1) (xy 332.74 41.91)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "4a2e09ed-c7e1-41a7-bb27-3f0e8ccbd9d3")
 	)
 	(wire
 		(pts
@@ -5753,6 +5779,99 @@
 			(project "OBC_PCB"
 				(path "/57e91c39-b072-457b-b097-52c5b44e61c8/2eba0217-2e02-4060-a7fa-1e06910a24da"
 					(reference "#PWR9000100")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "power:GND")
+		(at 332.74 41.91 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board no)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "7aa8437e-f119-45b8-bce9-774d0aac8beb")
+		(property "Reference" "#PWR9000991"
+			(at 365.76 31.75 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "GND"
+			(at 332.74 45.72 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Datasheet" ""
+			(at 0 0 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+			(at 0 0 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "ki_keywords" "global power"
+			(at 0 0 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(pin "1"
+			(uuid "f04fc14c-e1e7-4c68-aa9c-39b0583eb295")
+		)
+		(instances
+			(project "OBC_PCB"
+				(path "/57e91c39-b072-457b-b097-52c5b44e61c8/2eba0217-2e02-4060-a7fa-1e06910a24da"
+					(reference "#PWR9000991")
 					(unit 1)
 				)
 			)
@@ -8355,6 +8474,168 @@
 		)
 		(property "Price checked" "2026-10-02"
 			(at 370.84 35.56 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+	)
+	(symbol
+		(lib_id "Device:C_Small")
+		(at 332.74 35.56 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "cb920aed-bc20-4642-9ab5-d7a501198d66")
+		(property "Reference" "C18"
+			(at 334.74 34.29 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "100n"
+			(at 334.74 36.83 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+			(at 299.72 73.66 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Datasheet" "https://www.murata.com/en-us/products/productdetail?partno=GRM155R71A104KA01D"
+			(at 299.72 73.66 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Description" "Ceramic MLCC, 100nF, 10V, X7R, 10%, 0402"
+			(at 299.72 73.66 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Voltage" "10V"
+			(at 302.26 76.2 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Dielectric" "X7R"
+			(at 307.34 76.2 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Tolerance" "10%"
+			(at 148.59 -83.82 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Capacitance at bias" ""
+			(at 148.59 -83.82 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(pin "1"
+			(uuid "b55ecf1d-5418-4b4c-92be-7c44bb85d03e")
+		)
+		(pin "2"
+			(uuid "76be94a1-69e3-4432-9548-8677d39a99c1")
+		)
+		(instances
+			(project "OBC_PCB"
+				(path "/57e91c39-b072-457b-b097-52c5b44e61c8/2eba0217-2e02-4060-a7fa-1e06910a24da"
+					(reference "C18")
+					(unit 1)
+				)
+			)
+		)
+		(property "Manufacturer" "Murata"
+			(at 332.74 35.56 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "MPN" "GRM155R71A104KA01D"
+			(at 332.74 35.56 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "DigiKey" "https://www.digikey.de/en/products/detail/murata-electronics/GRM155R71A104KA01D/2610881"
+			(at 332.74 35.56 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price source" "https://www.digikey.de/en/products/detail/murata-electronics/GRM155R71A104KA01D/2610881"
+			(at 332.74 35.56 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price breaks EUR" "1:0.09000;10:0.02100;50:0.01400;100:0.01190;500:0.00830"
+			(at 332.74 35.56 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price checked" "2026-10-02"
+			(at 332.74 35.56 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)

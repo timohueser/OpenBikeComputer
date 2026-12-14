@@ -21,8 +21,9 @@ the footprint. Keep both board fasteners within the reserved areas.
   Confirm both RF and USB impedances with the fabricator.
   Give each transition a close ground return. Keep J8 inline with R40 and C31.
 - Give L7 and C32 local ground vias. The front fill below the slot needs a return to
-  the reference plane. Keep C17 and C3 close to U2 pin 4 and reserve direct paths
-  from pins 3 and 5 to L1 and L2. Check the C4 connection and both PVSS returns.
+  the reference plane. Follow [Nordic QEAA configuration 4](https://www.nordicsemi.com/Products/nPM1300/Development-resources)
+  at U2 pin 4. Return C3/C18 to PVSS1 and C4/C17 to PVSS2 with a separate ground
+  via at each PVSS pin. Reserve direct paths from pins 3 and 5 to L1 and L2.
 - Remove R40 to measure at J8. Tune L1 and L5 together in the closed device with a
   fixed set of parts across USB, display, charging and mount variants. Compare receiver
   C/N₀ with the display, SD card, backlight and buzzer active and idle.
