@@ -189,11 +189,6 @@ export class TrailView {
     private unrest = true;
     /** A capture that waits for the last jittered frame of the view. */
     private grab?: { resolve: (grabbed: Grabbed) => void; reject: (error: Error) => void };
-    /**
-     * The brightness of the sky at the eye on a moonless night, in magnitudes per square arcsecond, as
-     * a sky quality meter reads it: about 22 far from lights, 18 in a town. It sets the faintest
-     * stars and the Milky Way's share (light/night.ts). Nothing sets it from data yet.
-     */
 
     private constructor(private readonly canvas: HTMLCanvasElement, config: PlannerConfig, view: View, ground: GroundSource | undefined, tiles: EyeTiles, private readonly stop: AbortController, private readonly scale: number, finest: number, private readonly budget: Budget, pointer: Pointer, private readonly output?: [number, number]) {
         // `destroy()` aborts it: it ends the tile requests, the workers and the listeners.
