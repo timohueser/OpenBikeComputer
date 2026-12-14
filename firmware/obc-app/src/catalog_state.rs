@@ -1272,7 +1272,8 @@ mod tests {
         assert!(catalogs.ride_track_answered(five.unwrap()));
         assert!(catalogs.ride_profile_for(five).is_some() && catalogs.ride_facts_for(five).is_some());
         assert_eq!(catalogs.ride_preview_for(five), &[(1, 2)]);
-        let six = Some(RideTrackKey { view: five.unwrap().view, ..six.unwrap() });
+        let six_key = RideTrackKey { view: five.unwrap().view, ..six.unwrap() };
+        let six = Some(six_key);
         assert!(catalogs.ride_profile_for(six).is_none() && catalogs.ride_facts_for(six).is_none());
         assert!(catalogs.ride_preview_for(six).is_empty() && catalogs.ride_profile_for(None).is_none());
 
@@ -1280,8 +1281,8 @@ mod tests {
         assert!(catalogs.ride_profile_for(five).is_none() && catalogs.ride_preview_for(five).is_empty());
         assert!(!catalogs.ride_track_answered(five.unwrap()), "the need re-fires when the rider comes back");
 
-        assert!(catalogs.accept_ride_profile(six, DerivedInput::failed(six.unwrap()), None));
-        assert!(catalogs.ride_track_answered(six.unwrap()), "a dead file is read once");
+        assert!(catalogs.accept_ride_profile(six, DerivedInput::failed(six_key), None));
+        assert!(catalogs.ride_track_answered(six_key), "a dead file is read once");
         assert!(catalogs.ride_profile_for(six).is_none(), "and shows nothing");
     }
 
