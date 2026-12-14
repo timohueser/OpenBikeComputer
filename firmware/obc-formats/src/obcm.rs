@@ -1,6 +1,5 @@
 //! OBCM map-format constants from `obcm-map.md`.
 
-
 pub mod landmarks;
 mod nav;
 mod offset;
