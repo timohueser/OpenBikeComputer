@@ -301,7 +301,7 @@ fn descent_key(lat: i32, lon: i32, bbox: UBox) -> u64 {
         let south = (lat as i64) < mid_lat;
         let digit = ((south as u64) << 1) | (!west) as u64;
         key |= digit << digit_shift(depth);
-        // Into the child [`children`] names by `digit`, without building the other three.
+        // Into the child `digit` names, without building the other three.
         if west {
             max_lon = mid_lon;
         } else {

@@ -254,7 +254,7 @@ pub struct Stats {
     pub nav: NavStats,
     pub poi_records: usize,
     pub poi_duplicates: usize,
-    /// POI records the chunk-capacity guard refused (see [`NavStats::dropped_nodes`]).
+    /// Always `0`: a POI past its chunk's capacity refuses the assembly ([`poi::layout`]).
     pub poi_dropped: usize,
     /// Bytes of geometry copied verbatim — the copy-bound half of the split.
     pub geometry_bytes: u64,
@@ -312,7 +312,7 @@ pub struct Summary {
     pub terrain: Option<TerrainSummary>,
     pub stats: Stats,
     /// Everything a producer reports rather than refuses: the headroom warning, dropped duplicate
-    /// POIs, degree-cap truncations, and a chunk-capacity drop from either quadtree.
+    /// POIs, degree-cap truncations, and a chunk-capacity drop from the junction quadtree.
     ///
     /// The engine has no stderr, because it runs in a browser tab, so a warning is a value it
     /// returns and the host decides what to do with it.
@@ -456,7 +456,7 @@ pub fn assemble_full(
     let style_len = emit::pack_style_table(&light_styles).len();
     let poi_len = poi_section.section_len();
     let nav_projection = merged_nav.projection(&profile_table);
-    let mut plan = plan_map(
+    let (mut plan, nav_len) = plan_map(
         schema,
         &cells,
         assembly,
@@ -466,7 +466,6 @@ pub fn assemble_full(
     )?;
     let t_plan = clock.now_us();
 
-    let nav_len = emit::projected_nav_bytes(&plan, style_len, poi_len, nav_projection)?;
     let mut stats = Stats {
         cells: coverage.len(),
         open_us: t_open - t_start,
@@ -476,7 +475,6 @@ pub fn assemble_full(
         nav: merged_nav.stats.clone(),
         poi_records: merged_pois.pois.len(),
         poi_duplicates: merged_pois.duplicates,
-        poi_dropped: poi_section.dropped(),
         nav_section_bytes: nav_len,
         poi_section_bytes: poi_len as u64,
         ..Default::default()
@@ -499,12 +497,11 @@ pub fn assemble_full(
             obc_formats::obcm::NAV_MAX_DEGREE
         ));
     }
-    for (count, what) in
-        [(stats.nav.dropped_nodes, "junction"), (stats.poi_dropped, "POI")].into_iter().filter(|(n, _)| *n > 0)
-    {
+    if stats.nav.dropped_nodes > 0 {
         warnings.push(format!(
-            "{count} {what} record(s) exceeded their chunk's capacity and were dropped rather than written past it — \
-             co-located records past the quadtree's recursion floor."
+            "{} junction record(s) exceeded their chunk's capacity and were dropped rather than written past it — \
+             co-located records past the quadtree's recursion floor.",
+            stats.nav.dropped_nodes
         ));
     }
     if plan.bytes >= emit::SIZE_WARN {
@@ -565,7 +562,6 @@ pub fn assemble_full(
     };
     store.seal()?;
     plan.bytes = bytes;
-    plan.sha256 = digest;
     stats.geometry_bytes = plan.lods.iter().map(|l| l.chunk_bytes).sum::<u64>();
     let write_us = clock.now_us() - t0;
 
@@ -687,7 +683,7 @@ fn plan_map(
     chunk_size: usize,
     terrain_bytes: u64,
     lens: (usize, u64, nav::NavProjection, u64, u64),
-) -> Result<MapPlan> {
+) -> Result<(MapPlan, u64)> {
     let (style_len, poi_len, nav_projection, landmark_bytes, peak_bytes) = lens;
     let mut lods = Vec::with_capacity(schema.lods.len());
     for (i, entry) in schema.lods.iter().enumerate() {
@@ -700,11 +696,12 @@ fn plan_map(
             .collect();
         lods.push(graft::plan_lod(i, entry.max_mpp, chunk_size, box_, band.cell_log2, &present, cells)?);
     }
-    let mut plan = MapPlan { box_, lods, landmark_bytes, peak_bytes, terrain_bytes, bytes: 0, sha256: [0; 32] };
-    plan.bytes = emit::projected_bytes(&plan, style_len, poi_len, nav_projection)?;
+    let mut plan = MapPlan { box_, lods, landmark_bytes, peak_bytes, terrain_bytes, bytes: 0 };
+    let (bytes, nav_bytes) = emit::projected_bytes(&plan, style_len, poi_len, nav_projection)?;
+    plan.bytes = bytes;
     // The gate is the refusal: what a file has to clear is `emit::fits_ceiling` and nothing else.
     // The property worth keeping is one comparison in the crate, not two constants that happen to
     // be equal today.
     emit::fits_ceiling(plan.bytes, "the map")?;
-    Ok(plan)
+    Ok((plan, nav_bytes))
 }
