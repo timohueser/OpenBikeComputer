@@ -3,8 +3,9 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readScene } from '../builder/web/tests/browser/trailview/scene.mjs';
 import { DEFAULT_VIEW, ROOT, commonsPage, spotsOf } from './catalog.mjs';
 import { Failure, scratch, unitOf, write } from './client.mjs';
 import { RENDER, frames, studio } from './pictures.mjs';
@@ -20,34 +21,10 @@ export function viewOf(spot) {
     return `?lat=${spot.lat}&lon=${spot.lon}&heading=${spot.heading}&pitch=${spot.pitch}&${height}&date=${where.date}&time=${where.time}&weather=${where.weather}`;
 }
 
-/** The checkout whose built TrailView page and browser tests draw the shots: a worktree of a unit has neither. */
-const main = () => process.env.OBC_TUNE_MAIN ?? ROOT;
-
-/**
- * The rules of this checkout as a file for the shoot script's `--rules`, in place of the rules of
- * the release that OBC_TUNE_RELEASE, a planner catalogue, serves. Throws when they number the
- * regions in another way than the release, whose region tiles were baked with its rules.
- */
-async function rulesOf(unit, catalog) {
-    const bundle = execFileSync('uv', ['run', '--locked', '--group', 'trailview', 'python', '-c',
+function bundleOf() {
+    return execFileSync('uv', ['run', '--locked', '--group', 'trailview', 'python', '-c',
         'import sys\nfrom tools.trailview import rules\nruleset = rules.load()\nproblems = rules.validate(ruleset)\nif problems: sys.exit("\\n".join(problems))\nsys.stdout.buffer.write(rules.encoded(rules.bundle(ruleset)[0]))'],
         { cwd: ROOT, maxBuffer: 1 << 28 });
-    const served = await fetch(catalog).then(r => r.json()).then(({ active }) => fetch(active.trailview_rules)).then(r => r.text())
-        .catch(error => { throw new Failure(`no release with TrailView rules at ${catalog} (${error.message}): start \`obc data serve TARGET\` with a box of the spots`); });
-    const ids = text => JSON.stringify(JSON.parse(text).ids);
-    if (ids(bundle) !== ids(served)) {
-        throw new Failure('the rules of this checkout number the regions and places in another way than the served release (a new subregion or a new place in a pack). Bake the boxes again, then shoot.');
-    }
-    return write(scratch(unit, 'rules.json'), bundle);
-}
-
-/**
- * The shoot script's arguments that draw the served release of this session's slot, else of
- * OBC_TUNE_RELEASE, with the rules of this checkout; none without either.
- */
-async function servedOf(unit) {
-    const catalog = process.env.OBC_TUNE_SLOT_RELEASE || process.env.OBC_TUNE_RELEASE;
-    return catalog ? ['--catalog', catalog, '--rules', await rulesOf(unit, catalog)] : [];
 }
 
 /** The photograph of a spot, kept on this machine after the first request. */
@@ -60,15 +37,15 @@ async function photographOf(spot) {
 }
 
 /** Renders `views` (`{name, view}`) into `dir` with the shoot script; `extra` are more of its arguments. */
-function render(views, dir, extra = []) {
+function render(views, dir, extra) {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'views.json'), JSON.stringify(views));
-    const args = [join(main(), 'builder/web/tests/browser/trailview/shoot.mjs'), '--views', join(dir, 'views.json'), '--out', dir,
+    const args = [join(ROOT, 'builder/web/tests/browser/trailview/shoot.mjs'), '--views', join(dir, 'views.json'), '--out', dir,
         '--width', String(RENDER.width), '--height', String(RENDER.height), ...(process.env.OBC_TUNE_SHOOT ?? '').split(/\s+/).filter(Boolean), ...extra];
     // The TrailView scripts take turns on the GPU of a machine through this lock.
     const gpu = args.includes('--gpu');
     const done = spawnSync(gpu ? 'flock' : 'node', gpu ? ['/tmp/trailview-gpu.lock', 'node', ...args] : args, { stdio: ['ignore', 'inherit', 'inherit'] });
-    if (done.status !== 0) throw new Failure(`the shoot script ended with ${done.status ?? done.signal}. It needs the built TrailView page of ${main()}: see tune/README.md`);
+    if (done.status !== 0) throw new Failure(`the shoot script ended with ${done.status ?? done.signal}. It needs the built TrailView page of ${ROOT}: see tune/README.md`);
 }
 
 export async function shoot({ positionals: [text], values, extra }) {
@@ -76,12 +53,23 @@ export async function shoot({ positionals: [text], values, extra }) {
     if (kind !== 'region') throw new Failure('shoot renders the spots of a region');
     const wanted = values.spot?.split(',');
     const spots = spotsOf(ROOT, region).filter(spot => !wanted || wanted.includes(spot.id));
-    if (!spots.length) throw new Failure(`no spot of ${region}${wanted ? ` is named ${values.spot}` : ''}: see tune/spots/${region}.json`);
+    if (!spots.length || wanted?.some(id => !spots.some(spot => spot.id === id))) throw new Failure(`unknown spot selection for ${region}: ${values.spot ?? 'all'}: see tune/spots/${region}.json`);
+    if (!values.bake) throw new Failure('choose a scene with --bake DIR');
+    let args;
+    try {
+        const dir = realpathSync(values.bake), rules = bundleOf();
+        const { bounds: [west, south, east, north] } = readScene(dir, rules);
+        for (const { id, lon, lat } of spots) {
+            if (!(west <= lon && lon <= east && south <= lat && lat <= north)) throw new Error(`${id} is outside the scene. Select this box's spots with --spot.`);
+        }
+        args = ['--bake', dir, '--rules', write(scratch(unit, 'rules.json'), rules)];
+    } catch (error) {
+        throw new Failure(`${values.bake}: ${error.message}`);
+    }
     const out = scratch(unit, 'shoot'), renders = join(out, 'renders'), list = join(out, 'images.json');
-    // A target serves one box: a region of several boxes is shot box by box, each with `--spot`, and keeps the pictures of the other boxes.
+    // A round may span several scenes. Keep the pictures of the other boxes.
     const kept = wanted && existsSync(list) ? JSON.parse(readFileSync(list, 'utf8')).filter(image => !spots.some(spot => image.golden === `${region}/${spot.id}`)) : [];
-    if (!kept.length) rmSync(out, { recursive: true, force: true });
-    render(spots.map(spot => ({ name: spot.id, view: viewOf(spot) })), renders, [...await servedOf(unit), ...extra]);
+    render(spots.map(spot => ({ name: spot.id, view: viewOf(spot) })), renders, [...extra, ...args]);
 
     const pictures = await studio(), images = [];
     try {

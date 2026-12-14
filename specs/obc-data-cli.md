@@ -38,7 +38,7 @@ use the serving metadata and layer state. Only a review resolves the full work.
 | Command | Output |
 | --- | --- |
 | `obc data [--json]` | The [overview](#overview): the machine, and for each target what it serves and the command to run next |
-| `obc data bake routing\|trailview (--region ID\|PATH[,PATH…] \| --box W,S,E,N) --out DIR [--json]` | Build a standalone routing install or TrailView preview in a new directory. The foreground run reuses the store and never selects a target. With `--json` it returns the run ID and output path. See [Bake a test area](../host/obc-data/README.md#bake-a-test-area) |
+| `obc data bake routing\|trailview (--region ID\|PATH[,PATH…] \| --box W,S,E,N) [--with canopy] [--with snow] [--reuse SCENE] --out DIR [--json]` | Build a standalone routing install or [TrailView scene](#trailview-scenes). Only TrailView accepts `--with` and `--reuse`. The foreground run reuses the store and never selects a target. With `--json` it returns the run ID and output path. See [Bake a test area](../host/obc-data/README.md#bake-a-test-area) |
 | `obc data update TARGET [--region ID\|PATH[,PATH…] \| --box W,S,E,N] [--add LAYER]… [--remove LAYER]… [--source SOURCE@VERSION]… [--only LAYER,… \| --refresh terrain\|trailview] [--dry-run \| --expect ID] [--json]` | The [update](obc-data-targets.md#update) of a `dir` target. The planner core is automatic. Area and addition flags edit the serving settings. `--source` selects a [version](obc-data-layers.md#versions) for this update. `--only` forces layers. Use `--refresh` on its own with a review flag to catch up to the served roads. `--dry-run` makes the [review](obc-data-targets.md#review) in a detached run, which may fetch planning inputs into the local store and leaves the target unchanged: a terminal follows it to the review, and with `--json`, it writes the run and a `null` review id. Else it starts a detached run, as [Runs](obc-data-layers.md#runs) says, and writes its log until it ends: the steps that it baked or reused, the release that the target serves, its rollback, the number of kept outputs and what the collection did. With `--json`, it writes the run and the review id |
 | `obc data publish TARGET [--dry-run \| --expect ID] [--accept-format-change] [--yes] [--json]` | The [publish](obc-data-targets.md#publish) of the release that `local` serves to a target. `--dry-run` writes the review. A bare R2 publish does the same. A directory publish or an approved R2 publish starts a detached run and follows its log. With `--json`, a review gives `PublishReview` and a start gives the run and review ID |
 | `obc data rollback TARGET [--expect ID] [--yes] [--json]` | The [rollback](obc-data-targets.md#rollback) of a target. Writes the release that the target serves and its rollback |
@@ -109,6 +109,21 @@ Each request has a `Host` of `127.0.0.1`, `localhost` or `[::1]` at any port; an
 it has one, of `http://` and that `Host`; and, for a POST, the `Content-Type` `application/json`.
 A request that does not, and a command that the page does not run, get HTTP 403 and
 `{"exit": 2, "output": {"error": …}}` with the code `usage`.
+
+## TrailView scenes
+
+The bake writes `scene.json` atomically after copying the archives. Its `bounds` are west,
+south, east and north in degrees. Its `files` list gives the path, size and SHA-256 of
+`terrain.mbtiles`, `trailview-features.pmtiles`, `ground.pmtiles`, `q1.pmtiles` through
+`q4.pmtiles` and `rules.json`. With `--with canopy` it includes `trailview-canopy.pmtiles`
+from prepared forest. With `--with snow` it includes `snow.pmtiles`. Missing coverage of a
+requested input blocks the bake. The viewer computes stamps locally. A rules override must
+match the baked format and ordered region and place IDs.
+
+`--reuse` checks only the named directory after resolving the ordinary bake plan. The
+`identity` hashes each step's name, key, output digest and resolved snapshots in dependency
+order. A match requires the same manifest and file hashes. Otherwise the command exports
+to the new `--out` directory. The returned `out` names the scene to use in either case.
 
 ## R2 client
 

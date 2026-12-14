@@ -313,9 +313,15 @@ impl Planner {
         if goal == Goal::TrailView {
             osmium.map_err(Unplanned::Invalid)?;
             let sea = snapshot(inputs, store, "water-polygons", Vec::new(), &mut wanted)?;
-            let on = |part: &str| matches!(part, "trailview-rules" | "trailview-ground" | "trailview-colour");
-            let layers =
-                trailview::layers(root, inputs, store, &on, (bounds, &requested), &config.trailview, &mut wanted)?;
+            let preview = |part: &str| {
+                matches!(part, "trailview-rules" | "trailview-ground" | "trailview-colour")
+                    || (part == "trailview-canopy" && on("canopy"))
+            };
+            let mut layers =
+                trailview::layers(root, inputs, store, &preview, (bounds, &requested), &config.trailview, &mut wanted)?;
+            if on("snow") {
+                layers.extend(snow::steps(inputs, store, (bounds, &requested), config.snow.seasons, &mut wanted)?);
+            }
             if !wanted.is_empty() {
                 return Err(Unplanned::NeedsFetch(wanted));
             }
@@ -443,11 +449,7 @@ impl Planner {
         } else {
             None
         };
-        let mut layers =
-            trailview::layers(root, inputs, store, &on, (bounds, &requested), &config.trailview, &mut wanted)?;
-        if on("trailview-canopy") {
-            layers.extend(trailview::canopy(inputs, store, (bounds, &requested), &mut wanted)?);
-        }
+        let layers = trailview::layers(root, inputs, store, &on, (bounds, &requested), &config.trailview, &mut wanted)?;
         // The listing repeats after each fetch round. Build the stamp bundle only for the final list.
         if !wanted.is_empty() {
             return Err(Unplanned::NeedsFetch(wanted));

@@ -1,7 +1,8 @@
-import { accessSync, existsSync, openSync, readFileSync, readSync } from 'node:fs';
+import { existsSync, openSync, readFileSync, readSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { chromium } from 'playwright';
+import { readScene } from './scene.mjs';
 import { PMTiles } from 'pmtiles';
 
 /** WebGPU on the CPU: SwiftShader draws the same picture as a GPU, slowly. Its times say nothing about a GPU. */
@@ -80,17 +81,11 @@ async function routeTiles(page, answer) {
 }
 
 /** Serve only the files of an obc data bake. The page must be built without a fixed preview config. */
-export async function bakedView(dir) {
+export async function bakedView(dir, rules) {
     const origin = 'https://tiles.test';
-    const bounds = JSON.parse(readFileSync(join(dir, 'bounds.json'), 'utf8'));
-    const files = {
-        'trailview-features': 'trailview-features.pmtiles',
-        'trailview-ground': 'ground.pmtiles',
-        ...Object.fromEntries(['q1', 'q2', 'q3', 'q4'].map(q => [`trailview-colour-${q}`, `${q}.pmtiles`])),
-    };
+    const { bounds, layers: files } = readScene(dir, rules);
     const archives = Object.fromEntries(Object.entries(files).map(([name, file]) => [name, new PMTiles(new FileSource(join(dir, file)))]));
     const answer = await tileService(origin, join(dir, 'terrain.mbtiles'), dir, undefined, undefined, archives);
-    accessSync(join(dir, 'rules.json'));
     const active = {
         ...JSON.parse(readFileSync(new URL('./fixture/config.json', import.meta.url), 'utf8')),
         bounds, name: 'Local bake', attribution: '© OpenStreetMap contributors', terrain_attribution: '',
@@ -98,7 +93,8 @@ export async function bakedView(dir) {
     };
     return async (page, url) => {
         const catalog = url => url.pathname.endsWith('/planner/catalog.json');
-        await routeTiles(page, answer);
+        await routeTiles(page, path => rules && path === '/trailview/rules.json'
+            ? { status: 200, body: rules, type: 'application/json' } : answer(path));
         await page.route(catalog, route => route.fulfill({
             json: { format: 1, active }, headers: { 'access-control-allow-origin': '*' },
         }));

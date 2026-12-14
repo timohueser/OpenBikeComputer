@@ -661,9 +661,9 @@ ready *args:
     _run python3 "$OBC_TOOLS/ready.py" "$@"
 
 # The agent's side of the TrailView tune hub: tune/README.md. A unit is region/ID, country/ID or task/ID.
-#   obc tune brief region/dinaric      obc tune shoot region/dinaric
+#   obc tune brief region/dinaric      obc tune shoot region/dinaric --bake DIR --spot dinaric-sedlo
 #   obc tune submit region/dinaric --notes notes.md
-[doc("The TrailView tune. Args: units | next [--wait] | brief UNIT | shoot UNIT [--spot ID,…] | submit UNIT --notes FILE [--images DIR] | block UNIT --reason TEXT | scope | land UNIT | catalog | dispatch [--slots N]")]
+[doc("The TrailView tune. Args: units | next [--wait] | brief UNIT | shoot UNIT --bake DIR [--spot ID,…] | submit UNIT --notes FILE [--images DIR] | block UNIT --reason TEXT | scope | land UNIT | catalog | dispatch [--slots N]")]
 [group('agent')]
 tune *args:
     #!/usr/bin/env bash

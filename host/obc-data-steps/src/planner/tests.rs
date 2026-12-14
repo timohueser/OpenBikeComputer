@@ -525,19 +525,40 @@ fn two_areas_far_apart_read_and_cut_only_their_ground() {
 fn trailview_bake_uses_the_release_producers_without_the_other_products() {
     let dir = temp("trailview-bake");
     let store = store(&dir, &["2026-10-01"]);
-    let inputs = resolved(
+    let mut inputs = resolved(
         inputs(AREA, &["trailview-features", "trailview-ground", "trailview-rules", "trailview-colour"]),
         &regions(),
         &store,
     );
-    let release = Planner.steps_with_tool(&root(), &inputs, &regions(), &store, Ok(())).unwrap();
     inputs.requests.borrow_mut().clear();
-    let mut preview = Planner::build(&root(), &inputs, &regions(), &store, Ok(()), Goal::TrailView).unwrap();
+    let plain = Planner::build(&root(), &inputs, &regions(), &store, Ok(()), Goal::TrailView).unwrap();
     assert!(!inputs
         .requests
         .borrow()
         .iter()
-        .any(|(s, _)| matches!(s.as_str(), "wiki" | "query-model" | "protomaps-basemaps")));
+        .any(|(s, _)| matches!(s.as_str(), "forest" | "snow" | "wiki" | "query-model" | "protomaps-basemaps")));
+    assert!(!plain.steps.iter().any(|s| matches!(s.name.as_str(), "planner/snow" | "planner/trailview-canopy")));
+
+    let forest = fixtures::prepared_manifest(
+        "forest",
+        crate::forest_reference::FORMAT,
+        [crate::forest_reference::path((534, 355))],
+    );
+    fetched(
+        &store,
+        "forest",
+        fixtures::DAY,
+        &[],
+        &[(obc_data::prepared::MANIFEST.into(), String::from_utf8(forest.canonical()).unwrap())],
+    );
+    inputs.settings.layers.extend(["trailview-canopy".into(), "snow".into()]);
+    let release = Planner.steps_with_tool(&root(), &inputs, &regions(), &store, Ok(())).unwrap();
+    inputs.settings.layers = vec!["canopy".into(), "snow".into()];
+    let mut preview = Planner::build(&root(), &inputs, &regions(), &store, Ok(()), Goal::TrailView).unwrap();
+    assert_eq!(preview.steps.len(), plain.steps.len() + 2);
+    for name in ["planner/snow", "planner/trailview-canopy"] {
+        assert!(preview.steps.iter().any(|s| s.name == name));
+    }
     for &(name, files) in bake::PREVIEW_FILES {
         let step = preview.steps.iter().find(|step| step.name == name).unwrap();
         assert!(files.iter().all(|file| step.outputs.iter().any(|out| out == file)), "{name}");
