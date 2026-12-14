@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 
 use obc_ground_plan::sections::is_track;
+use obc_trailview_parts::CABLES;
 
 use crate::gate::GATE_M;
 use crate::geometry::{arange, bounds, contains, interp, key, Boxes};
@@ -31,7 +32,6 @@ const PATHS: [&str; 7] = ["path", "footway", "cycleway", "bridleway", "steps", "
 /// one that OSM tags so.
 const CABLE_M: f64 = 40.0;
 const HIGH_M: f64 = 25.0;
-const CABLES: [&str; 3] = ["suspension", "simple-suspension", "cable-stayed"];
 const STEP_M: f64 = 1.0;
 /// A gallery compares the terrain this far to each side of its way, every GALLERY_STEP_M.
 const BESIDE_M: f64 = 10.0;

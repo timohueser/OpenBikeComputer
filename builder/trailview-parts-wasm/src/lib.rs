@@ -1,4 +1,4 @@
-//! The TrailView tunnel parts in the browser: the builder of `obc-trailview-parts` behind `wasm-bindgen`, for the
+//! TrailView bridge materials and tunnel parts in the browser: the builder of `obc-trailview-parts` behind `wasm-bindgen`, for the
 //! viewer's stamp code in the stamp worker and in the bake of the stamp layer. The same functions build natively, so
 //! the tests run them without a browser.
 //!
@@ -156,4 +156,11 @@ pub fn footprints(input_json: &str) -> Result<Vec<f64>, Error> {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn built(parts: &str) -> bool {
     obc_trailview_parts::built(&parts.split(' ').map(Part::parse).collect::<Vec<_>>())
+}
+
+/// The storey line's three material bits and, above them, whether this is a road on beams.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub fn deck(structure: &str, covered: bool, path: bool, rail: bool, finish: &str, sidewalk: bool) -> u32 {
+    let deck = obc_trailview_parts::Deck::of(structure, covered, path, rail, finish, sidewalk);
+    deck.material() | (u32::from(deck.beam_road) << 3)
 }

@@ -1,11 +1,11 @@
-// The tunnel parts of a node, from the part records of its feature tile (`tunnel-end`, `tunnel-tube`): their meshes,
+// Bridge construction and the tunnel parts of a node, from the part records of its feature tile (`tunnel-end`, `tunnel-tube`): their meshes,
 // the boxes in which the ground does not draw, the floor segments and the rings that the parts take from the ground.
 // host/obc-trailview-parts builds them, as WASM that this module inlines as a data: URL, so it loads the same way in a
 // stamp worker and in the Node bake.
 import wasm from './pkg/obc_trailview_parts_bridge_bg.wasm?url&inline';
-import { built, footprints as footprintsOf, initSync, meshes, near_volumes as nearVolumes, volumes } from './pkg/obc_trailview_parts_bridge';
+import { built, deck, footprints as footprintsOf, initSync, meshes, near_volumes as nearVolumes, volumes } from './pkg/obc_trailview_parts_bridge';
 import type { Feature } from '../stream/features';
-import { classPaint, headWays, metresPerUnit, TUNNEL, worldPoint, type Line, type PartStamps } from '../terrain/bins';
+import { classPaint, headWays, isPath, metresPerUnit, RAIL_CODE, surfaceName, TUNNEL, worldPoint, type Line, type PartStamps } from '../terrain/bins';
 import type { Node } from '../terrain/lod';
 import type { StructureMesh } from './mesh';
 
@@ -16,6 +16,16 @@ function bridge(): void {
     if (ready) return;
     initSync({ module: Uint8Array.from(atob(wasm.slice(wasm.indexOf(',') + 1)), c => c.charCodeAt(0)) });
     ready = true;
+}
+
+/** The storey line's build and planks from the same tags, before its cell exists. */
+export function deckMaterial(line: Line) {
+    bridge();
+    const tags = line.bridge!, covered = tags.bridge === 'covered', path = isPath(line), rail = line.code >= RAIL_CODE;
+    const sidewalk = tags.footway === 'sidewalk' && tags.material !== 'wood' && tags['bridge:material'] !== 'wood';
+    const bits = deck(tags['bridge:structure'] ?? '', covered, path, rail, surfaceName(line), sidewalk);
+    const build = (['concrete', 'timber', 'steel'] as const)[bits & 3];
+    return { build, planks: !!(bits & 4), covered, rail, parapets: !!(bits & 8) };
 }
 
 /** The part records of each tile as the bridge's JSON holds them, made once; null for a tile without part records. */

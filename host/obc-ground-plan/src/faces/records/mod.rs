@@ -136,7 +136,7 @@ pub const MATERIAL_SHIFT: u32 = 16;
 /// A line of a bridge's ground stretch (an open part of a bridge way, `graph::level_tags::split`): a wall at its edge
 /// is the bridge's, of concrete.
 pub const BRIDGE_GROUND: u32 = 1 << 20;
-/// A storey's line: what its deck is made of (`deck::Build`, 2 bits from here) and whether its top is of planks.
+/// A storey's line: what its deck is made of (`DeckBuild`, 2 bits from here) and whether its top is of planks.
 pub const BUILD_SHIFT: u32 = 21;
 pub const PLANKS: u32 = 1 << 23;
 /// The leg of a line's way, from 0 in the way's direction, in the bits from this one of its finish word.
