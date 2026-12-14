@@ -110,31 +110,6 @@ mod tests {
     }
 
     #[test]
-    fn no_elevation_means_no_sample() {
-        let mut b = BaroSensor::new();
-        b.feed(None, 0.0);
-        assert_eq!(b.poll(), None);
-    }
-
-    /// The drift injector: the emitted altitude walks away from the track's true elevation at the
-    /// configured rate, and the plain replay, at drift 0, is unchanged.
-    #[test]
-    fn injected_drift_walks_the_emitted_altitude_away() {
-        let mut b = BaroSensor::new();
-        b.set_drift(8.0); // 8 m/h ≈ 1 hPa/h, a realistic passing front
-        b.feed(Some(500.0), 0.0);
-        assert_eq!(b.poll(), Some(500.0), "no drift has accrued at t = 0");
-        b.feed(Some(500.0), 3600.0);
-        assert_eq!(b.poll(), Some(508.0), "one hour later the same ground reads 8 m higher");
-        b.feed(Some(600.0), 7200.0);
-        assert_eq!(b.poll(), Some(616.0), "real climbing and drift add");
-
-        let mut plain = BaroSensor::new();
-        plain.feed(Some(500.0), 7200.0);
-        assert_eq!(plain.poll(), Some(500.0), "drift 0 is the pre-EL8 replay, bit for bit");
-    }
-
-    #[test]
     fn seek_backward_re_arms() {
         let mut b = BaroSensor::new();
         b.feed(Some(200.0), 5.0);

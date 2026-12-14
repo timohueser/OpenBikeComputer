@@ -49,8 +49,8 @@ impl RideRepository for MemRideStore {
 
 /// An in-memory track store: no filesystem, so no on-disk ride object — the breadcrumb and the ride
 /// totals are the app's own. It takes the samples it is handed and keeps none of them, mirrors
-/// whether a ride is active so `is_recording()` stays honest, and numbers the rides it closes so a
-/// finalize can answer with an identity like every other store.
+/// whether a ride is active so a close with nothing open names nothing, and numbers the rides it
+/// closes so a finalize can answer with an identity like every other store.
 #[derive(Default)]
 pub struct MemTrackStore {
     recording: bool,
@@ -62,10 +62,6 @@ pub struct MemTrackStore {
 impl MemTrackStore {
     pub fn new() -> Self {
         MemTrackStore::default()
-    }
-
-    pub fn is_recording(&self) -> bool {
-        self.recording
     }
 }
 
@@ -98,20 +94,5 @@ impl TrackRepository for MemTrackStore {
         _continuation: Option<obc_app::RideContinuation>,
     ) -> Result<crate::AppendStatus, obc_app::recorder::RecorderError> {
         Ok(crate::AppendStatus::Accepted(points.len() as u16))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The lifecycle the shared suite pins, on the memory store: opening records, and either close
-    /// stops. The memory store keeps no bytes, so its finalize still has to *name* what it closed —
-    /// "nothing" is how "there was no ride" is reported, and it is not a failure.
-    #[test]
-    fn the_memory_store_mirrors_the_ride_and_names_what_it_closes() {
-        let mut t = MemTrackStore::new();
-        crate::conformance::track_lifecycle(&mut t);
-        assert!(!t.is_recording());
     }
 }

@@ -8,7 +8,7 @@ use obc_host_core::TripCatalog;
 use obc_ports::{Cue, Sounder, Volume};
 
 use super::housing::Colorway;
-use super::units::{format_clock, format_distance, mpp_to_zoom, zoom_to_mpp, MAX_ZOOM, MIN_ZOOM, MPP_MAX, MPP_MIN};
+use super::units::{format_clock, format_distance, MAX_ZOOM, MIN_ZOOM, MPP_MAX, MPP_MIN};
 use super::SimGui;
 use crate::calib;
 
@@ -126,7 +126,7 @@ impl SimGui {
                         // Meters per pixel on a log scale. Written back only when dragged, so it
                         // never fights the mouse scroll, which can range past the slider's bounds.
                         ui.label("Zoom");
-                        let mut mpp = zoom_to_mpp(self.app.state.zoom);
+                        let mut mpp = obc_render::mpp_for_zoom(self.app.state.zoom);
                         let resp =
                             ui.add(egui::Slider::new(&mut mpp, MPP_MIN..=MPP_MAX).logarithmic(true).custom_formatter(
                                 |n, _| {
@@ -141,9 +141,9 @@ impl SimGui {
                                 },
                             ));
                         if resp.changed() {
-                            self.app.state.zoom = mpp_to_zoom(mpp).clamp(MIN_ZOOM, MAX_ZOOM);
+                            self.app.state.zoom = obc_render::zoom_for_mpp(mpp).clamp(MIN_ZOOM, MAX_ZOOM);
                         }
-                        let span = zoom_to_mpp(self.app.state.zoom) * self.dev_w as f32;
+                        let span = obc_render::mpp_for_zoom(self.app.state.zoom) * self.dev_w as f32;
                         ui.label(format!("{} across screen", format_distance(span)));
 
                         separator_above(ui);
