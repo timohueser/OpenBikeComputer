@@ -249,6 +249,20 @@ mod tests {
     }
 
     #[test]
+    fn loops_back_to_the_head_after_the_tail_rest() {
+        let mut m = Marquee::default();
+        frame(&mut m, 0, NAME, false);
+        let (t, shown) = shown_at(&mut m, HEAD_REST_MS + 8 * STEP_MS);
+        assert!(t.changed && shown.as_str() == "du Mont Ventoux", "a late poll lands straight on the tail");
+        let (t, shown) = shown_at(&mut m, CYCLE - 1);
+        assert!(!t.changed && shown.as_str() == "du Mont Ventoux", "still resting on the tail");
+        let (t, shown) = shown_at(&mut m, CYCLE);
+        assert!(t.changed);
+        assert_eq!(shown.as_str(), "Fontaine du Mon", "back at the head");
+        assert_eq!(t.next_wake_ms, Some(HEAD_REST_MS), "and resting there again");
+    }
+
+    #[test]
     fn a_scroll_once_name_returns_to_the_head_and_stops_waking() {
         let mut m = Marquee::default();
         frame(&mut m, 0, NAME, true);

@@ -147,3 +147,22 @@ pub(crate) fn scrollbar(
     let thumb_y = top + height * first as i32 / total as i32;
     cv.round(rect(x, thumb_y, 3, thumb_h), 1, palette::WOOD);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn step_selection_wraps_multiple_steps() {
+        assert_eq!(step_selection(0, 5, 3), 2, "a long forward flick wraps modulo the length");
+        assert_eq!(step_selection(0, -5, 3), 1, "a long backward flick wraps without going negative");
+        assert_eq!(step_selection(2, 3, 3), 2, "exactly one lap is a no-op");
+    }
+
+    #[test]
+    fn step_selection_on_empty_list_is_a_noop() {
+        assert_eq!(step_selection(0, 1, 0), 0, "a forward step on an empty list stays at 0");
+        assert_eq!(step_selection(0, -1, 0), 0, "a backward step on an empty list stays at 0");
+        assert_eq!(step_selection(7, 3, 0), 7, "the selection is returned unchanged, not modulo'd");
+    }
+}
