@@ -1,8 +1,6 @@
 """Build name and spelling indexes from the package's place records."""
-import argparse
 import json
 import re
-import sqlite3
 import unicodedata
 from pathlib import Path
 
@@ -96,14 +94,3 @@ def index_search(db):
     ''')
     db.commit()
 
-
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('databases', type=Path, nargs='+')
-    for path in parser.parse_args().databases:
-        print(f'Indexing {path}', flush=True)
-        with sqlite3.connect(path) as db:
-            db.executescript('PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA cache_size=-32768; PRAGMA temp_store=FILE;')
-            index_search(db)
-            db.execute('VACUUM')
-        print(f'{path}: {path.stat().st_size / 1e6:.1f} MB', flush=True)

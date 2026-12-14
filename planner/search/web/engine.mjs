@@ -147,10 +147,6 @@ function compactQueries(keys,prefix,view) {
   ];
 }
 
-function compactCandidates(db,keys,prefix,view) {
-  return db.places(compactQueries(keys,prefix,view));
-}
-
 export function named(db,q,view) {
   const results=textCandidates(db,q,view).map(p=>score(p,q,center(view)));
   if(/[aou]e/i.test(q)) {
@@ -179,7 +175,7 @@ export function named(db,q,view) {
       for(const c of corrections.sort((a,b)=>a.edits-b.edits).filter(c=>{
         if(seen.has(c.text))return false;seen.add(c.text);return true;
       }).slice(0,8)) {
-        results.push(...compactCandidates(db,[c.term],c.term,view).map(p=>score(p,c.text,center(view),c.edits)));
+        results.push(...db.places(compactQueries([c.term],c.term,view)).map(p=>score(p,c.text,center(view),c.edits)));
       }
     }
   }

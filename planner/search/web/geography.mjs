@@ -90,20 +90,7 @@ export function alongRange(along, range, context) {
   const sign = along.ref === 'end' ? -1 : 1;
   const mark = (q) => {
     if (q.unit === 'km') return origin + sign * q.value;
-    const hours = context.plan.hours;
-    if (!hours?.length)
-      throw new Error(
-        'Riding-time data is not available for this route. Use kilometres.',
-      );
-    const i = Math.max(
-      1,
-      ds.findIndex((d) => d >= origin),
-    );
-    const h =
-      hours[i - 1] +
-      ((hours[i] - hours[i - 1]) * (origin - ds[i - 1])) /
-        (ds[i] - ds[i - 1] || 1);
-    return kmQuantity({ value: h + sign * q.value, unit: 'h' }, context);
+    return kmQuantity({ value: hoursAt(origin, context) + sign * q.value, unit: 'h' }, context);
   };
   if (along.at) {
     const p = mark(along.at);
