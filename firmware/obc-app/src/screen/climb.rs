@@ -281,6 +281,17 @@ mod tests {
         (seg, profile)
     }
 
+    /// A climb stays active a margin past its top, so the view draws past the summit, where no
+    /// frame renders it.
+    #[test]
+    fn past_the_summit_nothing_remains() {
+        let (seg, profile) = synthetic();
+        let climb = ActiveClimb { seg: &seg, profile: &profile };
+        assert_eq!(to_top_m(&seg, 10_000), 0, "never underflows");
+        assert_eq!(to_climb_m(&climb, 12_000), 0, "never negative");
+        assert_eq!(avg_to_top_pct(&climb, 12_000), 0);
+    }
+
     #[test]
     fn avg_to_top_is_remaining_average_grade() {
         let (seg, profile) = synthetic();

@@ -107,6 +107,8 @@ mod tests {
         };
         let boxes = |next: &mut dyn FnMut(u32) -> u32| r(next(40) as i32 - 8, next(40) as i32 - 8, next(9), next(9));
         for _ in 0..400 {
+            // Reserved chrome is never empty: an empty box here refuses a mark across it, where
+            // the oracle sees no pixel.
             let reserved: heapless::Vec<Rectangle, 4> =
                 (0..next(4)).map(|_| boxes(&mut next)).filter(|b| b.size.width > 0 && b.size.height > 0).collect();
             let mut p = PointPlacement::new(&reserved);
