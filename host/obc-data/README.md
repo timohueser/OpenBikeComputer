@@ -13,10 +13,9 @@ not install them.
 Install CMake to read the Bulgarian soil survey's RAR archive.
 `obc data setup` shows what this machine can do and the tools and credentials that it has.
 
-`data/targets.toml` names the targets: `local` (this computer) and `tune-1` and `tune-2` (the tune's
-slots) are folders beside the store, and `prod` the public bucket. The folders have
-`device = false`: a release there may hold the planner alone, as a TrailView tune box does. `prod`
-needs both. A publish or a rollback of `prod` needs the `OBC_R2_*` variables and rclone. The
+`data/targets.toml` names `local`, a folder beside the store, and `prod`, the public bucket.
+With `device = false`, `local` can hold the planner alone. `prod` needs both device and planner.
+A publish or a rollback of `prod` needs the `OBC_R2_*` variables and rclone. The
 settings of a target (region, parts) are in the release that it serves; they need no commit.
 
 | Configuration or credential | Purpose |
@@ -64,13 +63,18 @@ obc exec node builder/web/tests/browser/trailview/shoot.mjs --bake /tmp/hills --
 
 Routing produces an installed graph for a JSON route request. TrailView includes terrain,
 features, ground, rules and four seasons of colour. The viewer starts at the centre of the box
-and computes stamps locally. Canopy and snow are omitted. Use `--view` with the viewer or
+and computes stamps locally. Add `--with canopy` for prepared forest and `--with snow` for snow
+where covered. Use `--view` with the viewer or
 `--views` with the screenshot tool to choose another camera. Omit `--gpu` for slow software rendering.
 
 Before viewing, install the [browser tools](../../builder/web/tests/browser/) and Chromium,
 run `obc exec npm run build:wasm --prefix builder/web`, then
 `obc exec env -u VITE_PLANNER_CONFIG npm run build:trailview --prefix builder/web`.
 Repeat the last command after building against the browser test fixture.
+
+For a retry, pass `--reuse SCENE` and a fresh `--out DIR`. Use the printed path or the `out`
+of `--json`. A complete matching scene keeps its path. Otherwise the bake exports to `DIR`.
+The [scene contract](../../specs/obc-data-cli.md#trailview-scenes) describes the checks.
 
 Even a tiny box may fetch a whole road extract or a global source. Check `obc data setup`
 and `obc data sources --box W,S,E,N` for availability. TrailView needs prepared colour data.

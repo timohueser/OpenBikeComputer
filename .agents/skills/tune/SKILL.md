@@ -38,46 +38,39 @@ does too. [data/trailview/README.md](../../../data/trailview/README.md) and
 pack does.
 
 1. **Boxes.** Each spot needs baked data around it. A region without boxes gets one box per spot
-   (join spots that are near), sized as the boxes of the other regions are. Bake a box to the
-   target that `OBC_TUNE_TARGET` names (`tune-1` without it), with what TrailView draws and
-   without the device maps:
+   (join spots that are near), sized as the boxes of the other regions are. Build the viewer in
+   your worktree after each merge of develop and after any browser fixture build.
 
    ```sh
-   obc data update TARGET --region trailview/ID/BOX --remove device --remove climate \
-     --remove route-facts --remove route-sources --add map --add routing --add search \
-     --add trailview-rules --add trailview-ground --add trailview-features \
-     --add trailview-colour --add trailview-canopy
+   obc exec npm ci --prefix builder/web
+   obc exec npm run build:wasm --prefix builder/web
+   obc exec env -u VITE_PLANNER_CONFIG npm run build:trailview --prefix builder/web
+   obc exec npm ci --prefix builder/web/tests/browser
    ```
 
-   The step `planner/trailview-stamps` runs the TrailView code of your worktree, and the shots
-   must come from the same code. The dispatcher merges `develop` into the worktree before each
-   session, so build at the start of every session that bakes or shoots; it takes a minute:
+   Set `SCENES` to the scene directory printed by `obc tune brief UNIT`. For each box use a new
+   path and keep the bake under the memory cap. The systemd user unit can outlive a session.
 
    ```sh
-   npm ci --prefix builder/web && npm run build:wasm --prefix builder/web
-   VITE_PLANNER_CATALOG=$OBC_TUNE_SLOT_RELEASE npm run build:trailview --prefix builder/web
-   npm ci --prefix builder/web/tests/browser
-   export OBC_TUNE_MAIN=$PWD    # in each shell that shoots: the page of the main checkout may be older
+   out=$(mktemp -d "$SCENES/BOX.XXXXXX")/scene
+   systemd-run --user --working-directory="$PWD" --wait --pipe -p MemoryMax=8G \
+     "$(command -v obc)" data bake trailview --region trailview/ID/BOX \
+     --with canopy --with snow --out "$out"
    ```
 
-   [data/README.md](../../../data/README.md) says how an update runs. Run a bake as a systemd
-   user unit with a memory cap (`systemd-run --user --unit obc-tune-ID-BOX -p MemoryMax=8G …`):
-   a background job of the session's shell ends after two hours and takes the bake with it.
-
-   This is the slow step: bake
-   once, and again only after a change that the tiles hold (a new subregion, a new place in a
-   pack, a region's `leaf`). Snow is not needed for a tune: when the prepared
-   `snow` does not cover a box, bake it with `--remove snow`; once it does, with `--add snow`.
+   Omit `--with snow` if the prepared snow does not cover this box. Keep the returned scene path
+   with the box. On retry give a fresh `--out` and add `--reuse PREVIOUS` if you know the exact
+   prior path. Use the returned path (`out` with `--json`). Never pick a directory by age.
+   Use the same scene for look edits. Bake again for new subregions, places, changes to
+   `leaf` or other tile inputs. [Bake a test area](../../../host/obc-data/README.md#bake-a-test-area)
+   explains the shared cache and viewer.
 2. **Spots.** Set `date`, `time` and `weather` of each spot to the season and the light of its
    photograph. The time is the wall clock of the Alps, whatever the place.
-3. **Shoot.** `obc tune shoot UNIT` renders every spot and writes one picture per spot: the
-   photograph on the left, the render on the right, cut to the same view. Read each picture.
-   A target serves one box at a time. In a region of several boxes, shoot the spots of the
-   served box with `--spot ID,…`: the pictures of the other boxes stay, and `submit` sends them
-   all. An empty render (`drawn: 0`, no roads) has one of three causes: the serve of your target
-   still shows another release (`obc data serve TARGET --port PORT --detach` again, with the port
-   of `OBC_TUNE_SLOT_RELEASE`, 8720 without it); `OBC_TUNE_MAIN` is not your worktree; or the
-   shoot ran in a systemd unit, where `--gpu` finds no display.
+3. **Shoot.** Run `obc tune shoot UNIT --bake SCENE --spot ID1,ID2` in your shell so the GPU
+   can reach the display. Choose the spots of this box. Omit `--spot` only when the scene
+   covers every spot. Each picture pairs the photograph on the left with the same view on the
+   right. Read each picture. Repeat for the other boxes. Their pictures stay together for
+   `submit`. If a shot fails, check the scene path, bounds and worktree build.
 4. **Tune.** Change the look and the pack, check with
    `uv run --locked --group trailview python -m tools.trailview.rules`, shoot again. Judge the
    ground colours in the season, the plants and where they grow, the trees and their height bands,

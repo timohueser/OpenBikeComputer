@@ -89,7 +89,7 @@ pub(super) fn stamps(root: &Path, bounds: [f64; 4]) -> Result<Step, Unplanned> {
 /// meets, with the credits of the canopy models of their tiles and of the leaf type. None while the
 /// store lacks a manifest; then `wanted` has its fetch. A version that lacks one of those blocks
 /// refuses.
-pub(super) fn canopy(
+fn canopy(
     inputs: &Inputs,
     store: &Store,
     (bounds, outline): ([f64; 4], &Coverage),
@@ -279,6 +279,9 @@ pub(super) fn layers(
             archives.map(|archive| map_grid(&colour, &format!("trailview-colour-{archive}"), Some(archive), bounds));
         steps.push(Step { client: Client::None, ..colour });
         steps.extend(grids);
+    }
+    if on("trailview-canopy") {
+        steps.extend(canopy(inputs, store, (bounds, outline), wanted)?);
     }
     Ok(steps)
 }

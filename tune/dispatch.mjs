@@ -1,7 +1,6 @@
 // `obc tune dispatch`: a loop without a model. It claims each unit that waits for an agent and
 // starts a headless session for it, one per free slot, each in a git worktree of its unit.
-// A region or a task takes a slot with a data target of its own, where it bakes and renders. A
-// country bakes nothing, so it takes a light slot: more of them run beside the bakes.
+// Regions and tasks share the bake slots. Countries take light slots alongside them.
 
 import { execFileSync, spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
@@ -19,17 +18,6 @@ const LOG_TAIL = 2000;
 const TAG = 'of the dispatcher';
 
 const promptOf = unit => `Work on tune unit ${unit} with the tune skill.`;
-
-/**
- * The target and the served catalogue of each slot, from `OBC_TUNE_SLOTS`: `TARGET=CATALOG` per
- * slot, apart by spaces. A region unit bakes its boxes to its slot's target, so two slots never
- * replace each other's release. Not `OBC_TUNE_RELEASE`: `obc` sets that again from `obc.local`.
- */
-export const placesOf = text => (text ?? '').split(/\s+/).filter(Boolean).map(pair => {
-    const at = pair.indexOf('=');
-    if (at < 1) throw new Error(`OBC_TUNE_SLOTS: \`${pair}\` is not TARGET=CATALOG`);
-    return { OBC_TUNE_TARGET: pair.slice(0, at), OBC_TUNE_SLOT_RELEASE: pair.slice(at + 1) };
-});
 
 /**
  * The checkout of a unit: a worktree on its branch, made from `origin/develop` the first time and
@@ -58,13 +46,13 @@ function worktreeOf(unit) {
 const logsDir = () => join(process.env.OBC_TUNE_SCRATCH ?? join(ROOT, '.artifacts/tune'), 'logs');
 
 /** Starts the session of a unit. `ended` resolves when the process ends. */
-function start(command, { unit, by, dir, env: place }) {
+function start(command, { unit, by, dir }) {
     const logs = logsDir();
     mkdirSync(logs, { recursive: true });
     const log = join(logs, `${unit.replace('/', '-')}-${new Date().toISOString().replace(/[:.]/g, '-')}.log`), out = openSync(log, 'a');
     // A session runs on the subscription login of its tool, never on API credits.
     const { ANTHROPIC_API_KEY, OPENAI_API_KEY, ...env } = process.env;
-    const child = spawn(command[0], command.slice(1), { cwd: dir, stdio: ['ignore', out, out], env: { ...env, ...place, OBC_TUNE_BY: by, OBC_TUNE_MAIN: ROOT } });
+    const child = spawn(command[0], command.slice(1), { cwd: dir, stdio: ['ignore', out, out], env: { ...env, OBC_TUNE_BY: by } });
     closeSync(out);
     return { log, ended: new Promise(resolve => child.on('close', resolve).on('error', resolve)) };
 }
@@ -153,13 +141,11 @@ const tail = log => {
 };
 
 /**
- * A dispatcher over `agents`, the session command of each model label, and `places`, the settings
- * of each slot. `tick` does one round:
+ * A dispatcher over `agents`, the session command of each model label. `tick` does one round:
  * it ends what finished, reports, and fills the free slots. The clock and the two functions that
  * touch the machine can be replaced.
  */
-export function dispatcher({ slots = 2, light = 3, places = [], agents, now = Date.now, worktree = worktreeOf, run = start, usage = weekly, alive = processOf, adopt = follow }) {
-    if (places.length && places.length < slots) throw new Error(`OBC_TUNE_SLOTS names ${places.length} slot(s), not ${slots}`);
+export function dispatcher({ slots = 2, light = 3, agents, now = Date.now, worktree = worktreeOf, run = start, usage = weekly, alive = processOf, adopt = follow }) {
     const running = new Map();
     const isLight = unit => unit.startsWith('country/');
     /**
@@ -243,7 +229,9 @@ export function dispatcher({ slots = 2, light = 3, places = [], agents, now = Da
                         await post(unit, 'block', { by, reason: `The dispatcher could not make the worktree of this unit:\n\n${String(error.message).slice(0, 3000)}` });
                         continue;
                     }
-                    const session = { slot, by, agent, started: now(), weekly: usage(agents[agent].usage), ...run(agents[agent].run.map(part => part.replace('{prompt}', promptOf(unit)).replace('{unit}', unit)), { unit, by, dir, env: slot <= slots ? places[slot - 1] : undefined }) };
+                    const prompt = promptOf(unit) + (isLight(unit) ? '' : ' Use the scene directory from the brief for any bakes.');
+                    const command = agents[agent].run.map(part => part.replace('{prompt}', prompt).replace('{unit}', unit));
+                    const session = { slot, by, agent, started: now(), weekly: usage(agents[agent].usage), ...run(command, { unit, by, dir }) };
                     session.ended.then(() => (session.done = true));
                     running.set(unit, session);
                 }
@@ -261,7 +249,7 @@ export function dispatcher({ slots = 2, light = 3, places = [], agents, now = Da
 }
 
 export async function dispatch({ values }) {
-    const { tick, running } = dispatcher({ slots: Number(values.slots ?? 2), light: Number(values.light ?? 3), places: placesOf(process.env.OBC_TUNE_SLOTS), agents: JSON.parse(readFileSync(new URL('./agents.json', import.meta.url), 'utf8')) });
+    const { tick, running } = dispatcher({ slots: Number(values.slots ?? 2), light: Number(values.light ?? 3), agents: JSON.parse(readFileSync(new URL('./agents.json', import.meta.url), 'utf8')) });
     for (;;) {
         try {
             await tick();

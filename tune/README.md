@@ -93,30 +93,35 @@ The machine with the GPU and the baked data runs the sessions. Its settings:
 | `OBC_TUNE_TOKEN` | `~/.config/openbikecomputer/credentials.env` | The agent token |
 | `OBC_TUNE_HUB` | `tools/obc.local` | Another hub than `https://tune.openbikecomputer.com` |
 | `OBC_TUNE_SHOOT` | `tools/obc.local` | More arguments of `builder/web/tests/browser/trailview/shoot.mjs`, such as `--gpu` |
-| `OBC_TUNE_RELEASE` | `tools/obc.local` | The planner catalogue that `shoot` draws without the dispatcher, the one of `tune-1`: `http://127.0.0.1:8720/planner/catalog.json`. `shoot` draws its release with the rules of the unit's checkout in place of the release's (`shoot.mjs --catalog --rules`) |
-| `OBC_TUNE_SLOTS` | `tools/obc.local` | The target and the catalogue of each region slot of the dispatcher, `TARGET=CATALOG` apart by spaces, such as `tune-1=http://127.0.0.1:8720/planner/catalog.json tune-2=http://127.0.0.1:8730/planner/catalog.json`. A session gets them as `OBC_TUNE_TARGET` and `OBC_TUNE_SLOT_RELEASE`, which `shoot` reads before `OBC_TUNE_RELEASE`. Name as many slots as `--slots` |
 | `OBC_TUNE_WORKTREES` | `tools/obc.local` | Where the worktrees of the units go (default: a folder obc-tune beside the checkout) |
 
 `obc tune dispatch --slots 2 --light 3` runs in the main checkout, in a terminal that stays open.
 Each minute it claims the units that wait and starts one session per free slot with the command
 of `agents.json`, in a worktree of the unit, which it first brings up to `develop` (a merge that
 does not apply is left to the session): regions first, then a unit that has a round before a new
-one, then the oldest. A region or a task takes one of the `--slots`, each with a data
-target; a country bakes and renders nothing, so it takes one of the `--light` slots, which need
-no target. The memory of the machine bounds the slots (a box bake takes gigabytes), not the GPU:
-the shoots take turns on it through a lock. It passes `OBC_TUNE_MAIN`, the main checkout, whose
-built TrailView page and shoot script `shoot` uses. A region session builds the page in its own
-worktree and points `OBC_TUNE_MAIN` there, as the skill says: the stamp bake runs the TrailView
-code of the worktree, and the shots must come from the same code. Build a page as the
-[TrailView README](../builder/web/src/lib/trailview/README.md) says, against `obc data serve`:
-with `VITE_PLANNER_CATALOG=http://127.0.0.1:8720/planner/catalog.json` the page reads the release that `tune-1` serves, and `shoot` needs no data arguments, only `--gpu`. The
-release shows one box, so a region's spots need a box of theirs baked and served. A region unit
-bakes its boxes to one target, so each slot needs a target of its own and its serve:
-`obc data serve tune-1 --port 8720 --detach` and `obc data serve tune-2 --port 8730 --detach`, and
-`OBC_TUNE_SLOTS`. `local` and its port 8710 are never a slot: a box would replace what this
-computer serves. Both targets have `device = false` in `data/targets.toml`: a box bakes the
-planner and the TrailView parts without the device maps, which take most of the time of a box
-bake. Without the dispatcher, paste the prompt of a unit from the hub into a session.
+one, then the oldest. Regions and tasks take `--slots`, limited by the memory for concurrent
+bakes. Countries take `--light` slots and never bake or render. Shoots share a GPU lock.
+Without the dispatcher, paste the prompt of a unit from the hub into a session.
+
+### Shoot a scene
+
+Build the [viewer](../host/obc-data/README.md#bake-a-test-area) in the unit's worktree.
+Use the scene directory that `obc tune brief UNIT` prints for both manual and dispatched
+sessions. Set `SCENES` to that path. The default is `.artifacts/tune/KIND-ID/scenes` in the
+worktree. `OBC_TUNE_SCRATCH` replaces the `.artifacts/tune` root.
+
+```sh
+out=$(mktemp -d "$SCENES/koli.XXXXXX")/scene
+systemd-run --user --working-directory="$PWD" --wait --pipe -p MemoryMax=8G \
+  "$(command -v obc)" data bake trailview --region trailview/taiga/koli \
+  --with canopy --with snow --out "$out"
+obc tune shoot region/taiga --bake "$out" --spot taiga-koli
+```
+
+Omit `--with snow` outside snow coverage. Use the same scene for look edits. For a retry,
+supply a fresh output path and `--reuse PREVIOUS`. Shoot the exact path the bake returns.
+Each box gets a separate directory. Select its spots with `--spot ID,…` to keep the pictures
+of the other boxes. Scenes are copies, independent of store cleanup.
 
 ## Pitfalls
 
@@ -152,6 +157,4 @@ bake. Without the dispatcher, paste the prompt of a unit from the hub into a ses
 
 - The dispatcher runs no model and holds no context, so it survives a restart, a usage limit and
   a reboot; each session reads one unit from `obc tune brief`.
-- No tool compares a round's pictures with earlier ones. A target serves one box, so such a
-  comparison would need every landed box baked again first
-  ([#4294](https://github.com/timohueser/OpenBikeComputer/pull/4294)).
+- The owner reviews the pictures of each round on the hub.

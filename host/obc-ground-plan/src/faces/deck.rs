@@ -114,8 +114,8 @@ pub(super) fn cut_mouths(ctx: &Ctx, input: &CellInput, cands: &mut [Cand]) {
         if pts.len() < 2 {
             continue;
         }
-        for k in 0..2 {
-            pts[0][k] += libm::round(deck.heading[k] * (2.0 * super::DECK_END_UNITS)) as i32;
+        for (coordinate, direction) in pts[0].iter_mut().zip(deck.heading) {
+            *coordinate += libm::round(direction * (2.0 * super::DECK_END_UNITS)) as i32;
         }
         let mut mask = Vec::new();
         stroke::pieces_along(&pts, &widths, &[Some(deck.heading)], [&[], &[]], [false; 2], false, &mut mask);

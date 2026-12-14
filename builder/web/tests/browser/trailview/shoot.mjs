@@ -5,6 +5,7 @@
 //
 // --views is a JSON list of {name, view}, where view is a query string (default: views.json).
 // --width and --height are the size of the page (default 1280 × 800).
+// --bake reads a complete standalone scene. A --rules override must use its format and ordered IDs.
 // --tiles serves a `planner-dem` MBTiles instead of the fixture. --ground serves the TrailView bakes
 // of a folder, --colour its colour variant (webp-12), --features a folder of feature tiles `z/x/y.bin`.
 // --rules answers every request for `trailview/rules.json`, the served release's too, with FILE.
@@ -52,7 +53,7 @@ const views = values.bake && !values.views ? [{ name: 'bake', view: '?' }] :
     JSON.parse(readFileSync(values.views ?? new URL('./views.json', import.meta.url), 'utf8'));
 const rules = values.rules && readFileSync(values.rules);
 mkdirSync(values.out, { recursive: true });
-const openBake = values.bake && await bakedView(values.bake);
+const openBake = values.bake && await bakedView(values.bake, rules);
 const { origin, close } = await serve();
 const browser = await launch(values.gpu);
 async function shoot({ name, view }) {
@@ -81,8 +82,11 @@ async function shoot({ name, view }) {
     const plan = stats.plan ? { plan: { cells: stats.plan.cells, failed: stats.plan.failed, ready: stats.plan.ready, heap: stats.plan.heap, debugVertices: stats.plan.debugVertices, build: stats.plan.build, error: stats.plan.error } } : {};
     const records = stats.terrain?.records ? { records: stats.terrain.records } : {};
     const pieces = stats.terrain?.pieces ? { pieces: stats.terrain.pieces } : {};
-    console.log(JSON.stringify({ name, file, adapter: stats.adapter, drawn: stats.drawn, requests: stats.requests, ...red, ...audit, ...plan, ...records, ...pieces, errors }));
+    console.log(JSON.stringify({ name, file, adapter: stats.adapter, drawn: stats.drawn, failed: stats.failed, requests: stats.requests, ...red, ...audit, ...plan, ...records, ...pieces, errors }));
     await page.close();
+    if (openBake && (!stats.drawn || stats.failed || stats.terrain?.records?.failed || errors.length)) {
+        throw new Error('incomplete scene render: check the drawn nodes, failed tiles and page errors above');
+    }
 }
 try {
     let next = 0;
