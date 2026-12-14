@@ -81,65 +81,54 @@ mod tests {
         Rectangle::new(Point::new(x, y), Size::new(w, h))
     }
 
-    #[test]
-    fn a_clear_box_is_placed() {
-        let mut p = PointPlacement::new(&[]);
-        assert!(p.try_place(r(10, 10, 40, 24), 12));
+    /// Whether `a` grown by `m` on each side and `b` share a pixel, by listing the pixels of `b`.
+    fn shares_a_pixel(a: Rectangle, m: i32, b: Rectangle) -> bool {
+        let (ax, ay) = (a.top_left.x - m, a.top_left.y - m);
+        let (aw, ah) = (a.size.width as i32 + 2 * m, a.size.height as i32 + 2 * m);
+        (0..b.size.width as i32).any(|dx| {
+            (0..b.size.height as i32).any(|dy| {
+                let (x, y) = (b.top_left.x + dx, b.top_left.y + dy);
+                (ax..ax + aw).contains(&x) && (ay..ay + ah).contains(&y)
+            })
+        })
     }
 
+    /// Equivalence with a naive placer: reserved boxes refuse a mark that shares a pixel with them,
+    /// placed marks refuse a mark that comes within the new call's margin, and an empty mark is
+    /// refused. The boxes are small and dense, and may hang past the panel edge.
     #[test]
-    fn a_touching_box_is_refused() {
-        let mut p = PointPlacement::new(&[]);
-        assert!(p.try_place(r(0, 0, 10, 10), 0));
-        // One shared pixel column is an overlap.
-        assert!(!p.try_place(r(9, 0, 10, 10), 0));
-        // A shared edge is not: the box starts where the first one ends.
-        assert!(p.try_place(r(10, 0, 10, 10), 0));
-    }
-
-    #[test]
-    fn the_margin_holds_the_boxes_apart() {
-        let mut tight = PointPlacement::new(&[]);
-        assert!(tight.try_place(r(0, 0, 10, 10), 12));
-        assert!(!tight.try_place(r(21, 0, 10, 10), 12), "11 px of clear space is inside a 12 px margin");
-
-        let mut clear = PointPlacement::new(&[]);
-        assert!(clear.try_place(r(0, 0, 10, 10), 12));
-        assert!(clear.try_place(r(22, 0, 10, 10), 12), "12 px of clear space holds the margin exactly");
-    }
-
-    #[test]
-    fn the_later_margin_alone_holds_the_gap() {
-        let mut p = PointPlacement::new(&[]);
-        assert!(p.try_place(r(0, 0, 10, 10), 12));
-        // The stored box ends at x = 10, not at the grown x = 22, so the first margin protects
-        // nothing: a second mark that asks for no margin comes within one pixel.
-        assert!(p.try_place(r(11, 0, 10, 10), 0));
-    }
-
-    #[test]
-    fn reserved_chrome_refuses_a_mark() {
-        let clock = r(94, 6, 56, 32);
-        let mut p = PointPlacement::new(&[clock]);
-        assert!(!p.try_place(r(100, 10, 20, 20), 0), "a mark inside the clock box is refused");
-        assert!(p.try_place(r(100, 60, 20, 20), 0), "a mark below it is free");
-    }
-
-    #[test]
-    fn a_mark_sits_flush_against_reserved_chrome() {
-        let chrome = r(0, 100, 240, 100);
-        let mut p = PointPlacement::new(&[chrome]);
-        // The margin keeps marks legible beside each other; the chrome box is already its own ink.
-        assert!(p.try_place(r(0, 76, 40, 24), 12), "a box ending where the chrome starts is placed");
-        assert!(!p.try_place(r(100, 99, 40, 24), 12), "a box reaching into the chrome is still refused");
-    }
-
-    #[test]
-    fn a_box_reaching_past_the_panel_is_placed_and_holds_its_whole_width() {
-        let mut p = PointPlacement::new(&[]);
-        assert!(p.try_place(r(-20, 100, 40, 24), 0), "a box hanging over the left edge is placed");
-        // Its off-panel half still holds space, so a second mark cannot overprint the visible part.
-        assert!(!p.try_place(r(-40, 100, 40, 24), 0), "the part past the edge is still occupied");
+    fn placement_matches_a_pixel_oracle() {
+        let mut seed = 0x2545_f491_u32;
+        let mut next = |n: u32| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed % n
+        };
+        let boxes =
+            |next: &mut dyn FnMut(u32) -> u32| r(next(40) as i32 - 8, next(40) as i32 - 8, next(9), next(9));
+        for _ in 0..400 {
+            let reserved: heapless::Vec<Rectangle, 4> =
+                (0..next(4)).map(|_| boxes(&mut next)).filter(|b| b.size.width > 0 && b.size.height > 0).collect();
+            let mut p = PointPlacement::new(&reserved);
+            let mut placed: heapless::Vec<Rectangle, 16> = heapless::Vec::new();
+            for _ in 0..12 {
+                let mark = boxes(&mut next);
+                let margin = next(9) as i32 - 2;
+                let empty = mark.size.width == 0 || mark.size.height == 0;
+                let expect = !empty
+                    && !reserved.iter().any(|&c| shares_a_pixel(mark, 0, c))
+                    && !placed.iter().any(|&o| shares_a_pixel(mark, margin.max(0), o));
+                assert_eq!(
+                    p.try_place(mark, margin),
+                    expect,
+                    "{mark:?} margin {margin} against {reserved:?} and {placed:?}"
+                );
+                if expect {
+                    let _ = placed.push(mark);
+                }
+            }
+        }
     }
 
     #[test]
@@ -152,37 +141,10 @@ mod tests {
     }
 
     #[test]
-    fn a_zero_sized_box_is_refused() {
-        let mut p = PointPlacement::new(&[]);
-        assert!(!p.try_place(r(10, 10, 0, 24), 0));
-        assert!(!p.try_place(r(10, 10, 40, 0), 0));
-    }
-
-    #[test]
-    fn a_negative_margin_is_treated_as_zero() {
-        let mut p = PointPlacement::new(&[]);
-        assert!(p.try_place(r(0, 0, 10, 10), -50));
-        assert!(p.try_place(r(10, 0, 10, 10), -50), "the shared edge still clears");
-        assert!(!p.try_place(r(19, 0, 10, 10), -50), "the overlap still refuses");
-    }
-
-    #[test]
     fn edges_near_i32_max_do_not_wrap() {
         let mut p = PointPlacement::new(&[]);
         assert!(p.try_place(r(i32::MAX - 5, i32::MAX - 5, 10, 10), 0));
         assert!(!p.try_place(r(i32::MAX - 3, i32::MAX - 3, 10, 10), 0), "the overlap is still seen");
         assert!(!p.try_place(r(i32::MAX - 100, i32::MAX - 100, 10, 10), i32::MAX), "a huge margin does not wrap");
-    }
-
-    #[test]
-    fn placement_depends_only_on_the_call_order() {
-        // Three boxes on one row: the outer two are clear of each other, the middle one touches both.
-        let (left, middle, right) = (r(0, 0, 20, 10), r(15, 0, 20, 10), r(30, 0, 20, 10));
-        let run = |order: [Rectangle; 3]| {
-            let mut p = PointPlacement::new(&[]);
-            order.map(|b| p.try_place(b, 0))
-        };
-        assert_eq!(run([left, middle, right]), [true, false, true]);
-        assert_eq!(run([middle, left, right]), [true, false, false]);
     }
 }
