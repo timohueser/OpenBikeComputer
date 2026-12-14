@@ -172,6 +172,8 @@ mod tests {
         assert!(m.searching(), "the search is untouched by a transfer ending");
 
         m.note_transfer(true);
+        // The board keeps a search's burst cadence on this: a search under a transfer is Searching.
+        assert_eq!(m.state(), ModeState::Searching);
         assert!(m.search_ended(PlanFamily::Route), "and the answer releases only the search");
         assert_eq!(m.state(), ModeState::Transferring, "the transfer still holds the store");
         m.note_transfer(false);
