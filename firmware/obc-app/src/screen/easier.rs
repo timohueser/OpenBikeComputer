@@ -2,7 +2,7 @@
 use super::{
     palette::*,
     vocab::{
-        chrome::{at_cap, frame_outline, title_bar, wrapped_aligned},
+        chrome::{at_cap, fit_font, title_frame, wrapped_aligned},
         foot::{foot, Part},
         rows,
     },
@@ -18,7 +18,7 @@ use embedded_graphics::prelude::*;
 use obc_map_scene::BBox;
 use obc_render::{
     rect,
-    text::{text_width, Font, TextAlign},
+    text::{Font, TextAlign},
     Canvas, Surface, Viewport,
 };
 use obc_route::easier::{Costs, Goal};
@@ -100,9 +100,7 @@ impl EasierScreen {
     {
         let units = rx.settings.units;
         if let Some(next) = self.next.filter(|_| self.review) {
-            cv.clear(PARCHMENT);
-            frame_outline(cv, rx.w, rx.h);
-            title_bar(cv, rx.w, rx.t(NAMES[self.goal as usize]), "");
+            title_frame(cv, rx.w, rx.h, rx.t(NAMES[self.goal as usize]), "");
             headline(cv, self.current, next, self.goal as usize, 44, rx);
             legend(cv, 80, &[(ROUTE, rx.t(Msg::AssistantCurrent)), (DETOUR, rx.t(Msg::AssistantNew))]);
             for (i, (name, old, new)) in [
@@ -262,8 +260,8 @@ fn headline(cv: &mut impl Surface, current: Costs, next: Costs, goal: usize, cap
     let mut line = heapless::String::<48>::new();
     let saving = distance(Goal::ALL[goal].saving(current, next), goal == 0, rx.settings.units);
     let _ = write!(line, "{saving} {}", rx.t(word));
-    let font = [Font::Body, Font::Label].into_iter().find(|f| text_width(&line, *f) as i32 <= rx.w - 24);
-    at_cap(cv, &line, rx.w / 2, cap, font.unwrap_or(Font::Caption), TextAlign::Center, INK);
+    let font = fit_font(&line, rx.w - 24, &[Font::Body, Font::Label, Font::Caption]);
+    at_cap(cv, &line, rx.w / 2, cap, font, TextAlign::Center, INK);
 }
 
 /// The one control of the panel: Select acts on it.
@@ -285,19 +283,16 @@ fn fit(b: BBox, w: i32, h: i32) -> Viewport {
     )
 }
 fn distance(value: u32, ascent: bool, units: crate::settings::Units) -> heapless::String<16> {
-    let mut text = heapless::String::<16>::new();
     if ascent {
-        let _ = text.push_str(&super::vocab::fmt::elevation_short(Some(value), units));
+        super::vocab::fmt::spaced_unit(&super::vocab::fmt::elevation_short(Some(value), units))
     } else {
-        super::vocab::fmt::write_distance_coarse(&mut text, "", value, units);
+        super::vocab::fmt::distance_coarse_spaced("", value, units)
     }
-    super::vocab::fmt::spaced_unit(&text)
 }
 
 // The comparison columns each have room for six Body characters. The saving above the
 // table retains the ordinary precision when large totals need a coarser unit here.
 fn table_distance(value: u32, ascent: bool, units: crate::settings::Units) -> heapless::String<16> {
-    use core::fmt::Write;
     let mut text = distance(value, ascent, units);
     if text.len() > 6 {
         text.clear();
