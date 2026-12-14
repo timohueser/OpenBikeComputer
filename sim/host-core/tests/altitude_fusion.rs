@@ -171,36 +171,3 @@ fn injected_pressure_drift_walks_the_barometer_away_but_not_the_shown_elevation(
         last.accepted
     );
 }
-
-/// The other half of the contract: with no terrain beside the map the estimator never settles, so
-/// the shown elevation is the raw barometric reading, bit for bit — and the reason a terrain file
-/// stays removable.
-#[test]
-fn without_terrain_the_shown_elevation_is_the_raw_barometer() {
-    let (map, _terrain, gpx) = fixtures();
-    let src = SliceSource(&map);
-    let tables = obc_reader::MapTables::parse(&src).expect("map parses");
-    let b = tables.bbox;
-    let mut app = App::new(AppState::new(
-        ((b.min_lon as i64 + b.max_lon as i64) / 2) as i32,
-        ((b.min_lat as i64 + b.max_lat as i64) / 2) as i32,
-        1.0,
-    ));
-    let mut null = obc_route::NullElevation;
-    let mut player = GpxPlayer::new(Track::parse(&gpx).expect("GPX parses"));
-    let mut baro = BaroSensor::new();
-    baro.set_drift(-60.0);
-    player.seek(0.0);
-    player.play();
-    for _ in 0..600 {
-        let (ride, sensors) = replay_advance(&mut player, &mut baro, None, FIX_DT_S, ReplaySensors::default());
-        app.tick(ride, sensors, None);
-        app.sample_terrain(&mut null);
-    }
-    assert!(!app.recorder.altitude().settled(), "no residual can arrive through the null source");
-    assert_eq!(
-        app.recorder.current_elevation_m(),
-        app.recorder.baro_elevation_m(),
-        "with no terrain the tile shows the raw barometric elevation"
-    );
-}

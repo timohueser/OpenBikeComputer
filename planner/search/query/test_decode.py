@@ -310,12 +310,6 @@ DECODER_GAPS = [
 ]
 
 
-@pytest.mark.parametrize("intent,markup,gold", FILLER + DECODER_GAPS,
-                         ids=[c[1] for c in FILLER + DECODER_GAPS])
-def test_round2(intent, markup, gold):
-    test_decode(intent, markup, gold)
-
-
 # --- round 3: FR/IT gaps, elided names ---------------------------------------------------------
 
 ROUND3 = [
@@ -370,11 +364,6 @@ ROUND3 = [
     ("places", "[Campingplätze|WHAT] [Taag 3|DAY]",
      {"type": "places", "what": ["campsite"], "where": {"day": 3}}),
 ]
-
-
-@pytest.mark.parametrize("intent,markup,gold", ROUND3, ids=[c[1] for c in ROUND3])
-def test_round3(intent, markup, gold):
-    test_decode(intent, markup, gold)
 
 
 @pytest.mark.parametrize("text,name", [
@@ -452,11 +441,15 @@ ROUND4 = [
     # 9. greetings carry nothing
     ("places", "[hallo|IGNORED] [Campingplätze|WHAT] [morgen|DAY] [danke|IGNORED]",
      {"type": "places", "what": ["campsite"], "where": {"day": "tomorrow"}}),
+    # A route part in its own span
+    ("places", "[restaurants|WHAT] at [route|SCOPE] [end|DAY]",
+     {"type": "places", "what": ["restaurant"], "where": {"scope": "route", "part": "end"}}),
 ]
+LATER = FILLER + DECODER_GAPS + ROUND3 + ROUND4
 
 
-@pytest.mark.parametrize("intent,markup,gold", ROUND4, ids=[c[1] for c in ROUND4])
-def test_round4(intent, markup, gold):
+@pytest.mark.parametrize("intent,markup,gold", LATER, ids=[c[1] for c in LATER])
+def test_later_rounds(intent, markup, gold):
     test_decode(intent, markup, gold)
 
 
@@ -469,12 +462,6 @@ def test_route_parts(scope, part):
     test_decode("places", f"[restaurant|WHAT] [{scope}|SCOPE]",
                 {"type": "places", "what": ["restaurant"],
                  "where": {"scope": "route", "part": part}})
-
-
-def test_route_part_in_a_separate_day_span():
-    test_decode("places", "[restaurants|WHAT] at [route|SCOPE] [end|DAY]",
-                {"type": "places", "what": ["restaurant"],
-                 "where": {"scope": "route", "part": "end"}})
 
 
 def test_short_names_do_not_become_foreign_categories():

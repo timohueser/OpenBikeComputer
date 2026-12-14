@@ -12,7 +12,6 @@ from unittest import mock
 
 import numpy as np
 import rasterio
-import shapely
 from affine import Affine
 from PIL import Image
 from pmtiles.reader import MmapSource, Reader
@@ -27,11 +26,6 @@ M = VOCABULARY.material
 # A tile of zoom 13 over Engelberg, and one of zoom 10 around it.
 Z, X, Y = 13, *map(int, geo.mercator(8.40, 46.82, 13))
 X10, Y10 = map(int, geo.mercator(8.40, 46.82, 10))
-
-
-def box_m(west, south, east, north):
-    (x0, x1), (y0, y1) = ground.mercator_m([west, east], [south, north])
-    return shapely.box(x0, y0, x1, y1)
 
 
 class ArchiveTest(unittest.TestCase):

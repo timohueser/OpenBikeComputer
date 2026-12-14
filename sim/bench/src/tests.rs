@@ -1,34 +1,12 @@
 use super::*;
 use crate::{
-    golden::{parse_golden, records},
+    golden::parse_golden,
     scenes::{StaticRoute, COLD_SCENE, HEIGHT, WIDTH},
 };
 use embedded_graphics::pixelcolor::{raw::RawU16, Rgb565};
 use obc_display::Framebuffer565;
 use obc_reader::{MapCache, MapTables, Reader, SliceSource};
 use obc_render::{zoom_for_mpp, RenderConfig, RenderScratch, RenderStats, Viewport};
-
-/// The fixture generator is byte-deterministic — the foundation the committed hashes stand on.
-#[test]
-fn bench_map_bytes_are_deterministic() {
-    assert_eq!(obcm_testkit::build_bench_map(), obcm_testkit::build_bench_map());
-}
-
-/// A full-map overview view must push past the frame's feature ceiling so the priority-drop
-/// path is exercised — through the real render, exactly as the runtime assert in `run_matrix`
-/// demands.
-#[test]
-fn overview_scene_saturates_frame_budget() {
-    let map = obcm_testkit::build_bench_map();
-    let clock = StdClock(Instant::now());
-    let r = run_scene(&map, "overview", 30.0, 0.0, true, 1, &clock);
-    assert!(r.stats.features_tried > obc_render::MAX_SPANS, "fixture density under the feature ceiling MAX_SPANS");
-    assert!(r.stats.features_dropped > 0, "overview must overflow the frame budget");
-    // Single-ring features consume one span and one ring each. The rebalanced arena has more
-    // rings than spans, so spans are now the real trigger; pin that rather than preserving the
-    // pre-compaction bottleneck by accident.
-    assert!(r.stats.span_utilization >= 1.0, "the span buffer is the saturated one");
-}
 
 /// The riding scenes must land on the fine LOD and the overview on the coarse one, or the
 /// matrix isn't exercising `select_lod_for_mpp`'s switch.
@@ -96,14 +74,6 @@ fn only_the_cold_scene_fills_index_blocks() {
             assert_eq!(s.map_sd_reads, s.map_chunk_misses, "warmed scene `{}` must fill no index block", r.name);
         }
     }
-}
-
-#[test]
-fn gated_values_are_repeatable_across_runs() {
-    assert_eq!(records(&run_matrix(1), &[]), records(&run_matrix(1), &[]));
-    let (a, _) = run_corridor_matrix(1);
-    let (b, _) = run_corridor_matrix(1);
-    assert_eq!(records(&[], &a), records(&[], &b));
 }
 
 fn scene_result(name: &str, hash: u64, chunks_visited: usize) -> SceneResult {

@@ -1,5 +1,5 @@
 /** The covers of signed routes of specs/route-pictures.md: the live set, the cell files, and the cover of a record. */
-import type { CoverPoints } from '../library/records';
+import { isRecord, type CoverPoints } from '../library/records';
 import { PLANNER_CATALOG } from '../planner/release';
 import type { CatalogRecord } from '../planner/signed-routes';
 
@@ -16,7 +16,6 @@ const REREAD_MS = 60_000;
 /** A row image is half the full image in width and height, and the points are in the frame of the full image. */
 const ROW = 2;
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** The JSON of a file; undefined when it answers 404. Any other failure throws: the answer can change soon. */
 async function json(url: string, init?: RequestInit): Promise<unknown> {

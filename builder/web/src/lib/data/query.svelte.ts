@@ -6,8 +6,6 @@ const MAX_WAIT_MS = 300_000;
 export class CliQuery<T> {
     /** The output of the latest answer that succeeded. A failed answer keeps it. */
     output = $state<T | null>(null);
-    /** When `output` came. */
-    at = $state<Date | null>(null);
     /** The error of the latest answer, or null when it succeeded. */
     error = $state<CliError | null>(null);
     #asked = 0;
@@ -23,7 +21,6 @@ export class CliQuery<T> {
             this.error = result.ok ? null : result.error;
             if (!result.ok) return;
             this.output = result.output;
-            this.at = new Date();
         };
     }
 

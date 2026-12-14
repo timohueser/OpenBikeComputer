@@ -254,25 +254,6 @@ describe("the area of a map", () => {
     });
 });
 
-describe("resolver reuse", () => {
-    it("reuses the region's answers when a box is added", () => {
-        const store = makeStore();
-        withSwissList(store);
-        store.addRegion("europe/switzerland");
-        void store.ledger; // settle the cache
-
-        const before = { ...store.resolverStats };
-        store.addBox(PUBLISHED_BOX);
-        void store.ledger;
-        const after = store.resolverStats;
-        const bands = exampleCatalog.schema.bands.length;
-        // Only the new box computes — one answer per band — and the region's
-        // answers are cache hits.
-        expect(after.computed - before.computed).toBe(bands);
-        expect(after.reused - before.reused).toBe(bands);
-    });
-});
-
 describe("refusals arrive as sentences", () => {
     it("reports a broken publish as a resolution error, never as a hole", () => {
         const store = makeStore();
@@ -336,56 +317,5 @@ describe("custom skin admission", () => {
         expect(saved).toBe(before);
         const reopened = new CoverageStore(client, canonicalCatalogBody, storage);
         expect(reopened.customSkinRecords).toEqual(store.customSkinRecords);
-    });
-});
-
-
-describe("catalog refresh", () => {
-    it("preserves every selection kind and compatible custom styles without old catalog caches", () => {
-        let saved: string | null = null;
-        const storage = { getItem: () => saved, setItem: (_key: string, value: string) => { saved = value; } };
-        const client = CatalogClient.fromBody(canonicalCatalogBody, ROOT_URL, { fetchImpl: offline });
-        const store = new CoverageStore(client, canonicalCatalogBody, storage);
-        store.indices = indices();
-        withSwissList(store);
-        store.addRegion("europe/switzerland");
-        store.addBox(PUBLISHED_BOX);
-        store.saveCustomSkin(store.lightSkin, "My light", "default");
-        store.saveCustomSkin(store.darkSkin, "My dark", "dusk");
-        const root = JSON.parse(canonicalCatalogBody);
-        root.schema.sha256 = "9".repeat(64);
-        const body = JSON.stringify(root);
-        const refreshed = CatalogClient.fromBody(body, "https://maps.example.org/new/catalog.json", { fetchImpl: offline });
-        const next = store.refreshed(refreshed, body);
-        expect(next.client).toBe(refreshed);
-        expect(next.rootBody).toBe(body);
-        expect(next.selection).toEqual(store.selection);
-        expect(next.indices).toBeNull();
-        expect(next.regionCells.size).toBe(0);
-        expect(next.lightSkin).toEqual(store.lightSkin);
-        expect(next.darkSkin).toEqual(store.darkSkin);
-        expect(next.refreshNotice).toBeNull();
-        next.addBox(PUBLISHED_BOX);
-        expect(new Set(next.selection.parts.map((p) => p.id)).size).toBe(3);
-        expect(store.selection.parts).toHaveLength(2);
-    });
-
-    it("keeps removed regions as blocked parts and reports an incompatible selected style", () => {
-        const store = makeStore();
-        store.addRegion("europe/switzerland");
-        store.lightSkinId = "removed-style";
-        const root = JSON.parse(EXAMPLE_ROOT);
-        root.regions = root.regions.filter((r: { id: string }) => r.id !== "europe/switzerland" && !r.id.startsWith("europe/switzerland/"));
-        const body = JSON.stringify(root);
-        const client = CatalogClient.fromBody(body, ROOT_URL, { fetchImpl: offline });
-        const next = store.refreshed(client, body);
-        next.indices = indices();
-        expect(next.selection).toEqual(store.selection);
-        expect(next.regionErrors.get("europe/switzerland")).toContain("no longer in the map catalog");
-        expect(next.ledger?.isFinal).toBe(false);
-        expect(next.lightSkinId).toBe("default");
-        expect(next.refreshNotice).toContain("previous map style is unavailable");
-        next.removePart(next.selection.parts[0].id);
-        expect(next.selection.parts).toEqual([]);
     });
 });

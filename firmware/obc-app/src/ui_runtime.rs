@@ -169,7 +169,6 @@ impl UiRuntime {
     /// A time-driven repaint that fired dirties the map, and the soonest residual deadline is
     /// stored for [`App::ms_until_next_wake`](crate::App::ms_until_next_wake). Polling starts at
     /// the base, except while the base is frozen under a sheet.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn advance_timers(
         &mut self,
         now_ms: u32,
@@ -277,7 +276,7 @@ impl UiRuntime {
         match scr.caps().reader {
             ReaderNeed::Always => true,
             ReaderNeed::Help => matches!(scr, Screen::Help(s) if s.needs_reader()),
-            ReaderNeed::PoiSnapshot => matches!(scr, Screen::PoiList(s) if self.poi_snapshot_pending(s)),
+            ReaderNeed::PoiSnapshot => matches!(scr, Screen::PoiList(s) if s.pending(&self.poi_scratch)),
             // The detail's hours read runs in `prepare` off the `Reader`; keep it built until it lands.
             ReaderNeed::PoiHours => matches!(scr, Screen::PoiDetail(s) if s.hours_pending(&self.poi_scratch)),
             ReaderNeed::Photo | ReaderNeed::Articles => true,
@@ -385,11 +384,6 @@ impl UiRuntime {
     fn stats_grid_shown(&self) -> bool {
         let base = screen::base_index(&self.stack);
         matches!(self.stack.get(base), Some(Screen::Statistics(_)))
-    }
-
-    /// Whether the given POI list screen still needs a `Reader` at draw.
-    pub(crate) fn poi_snapshot_pending(&self, screen: &crate::screen::PoiListScreen) -> bool {
-        screen.pending(&self.poi_scratch)
     }
 
     /// Feed the host's per-slot sensor status, pushed each pass and stored app-side, so no radio
@@ -552,12 +546,7 @@ impl UiRuntime {
             return;
         }
         // A charging hold is live activity even before it resolves into a gesture.
-        if self.hold_charging() {
-            self.last_input_ms = self.now_ms;
-            self.idle_return_timing = true;
-            return;
-        }
-        if !self.idle_return_timing {
+        if self.hold_charging() || !self.idle_return_timing {
             self.last_input_ms = self.now_ms;
             self.idle_return_timing = true;
             return;
@@ -568,14 +557,11 @@ impl UiRuntime {
         // Past the deadline: consume it so the return fires once, not every pass hereafter. The
         // repaint needs no request, because the return moves the visible stack.
         self.last_input_ms = self.now_ms;
+        self.stack.truncate(1);
         if tracking {
-            self.stack.truncate(1);
             let _ = self.stack.push(Screen::Map(MapScreen::new()));
-        } else {
-            self.stack.truncate(1);
-            if let Some(Screen::Home(home)) = self.stack.first_mut() {
-                home.reseed(self.now_ms);
-            }
+        } else if let Some(Screen::Home(home)) = self.stack.first_mut() {
+            home.reseed(self.now_ms);
         }
     }
 

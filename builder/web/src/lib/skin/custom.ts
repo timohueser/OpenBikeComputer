@@ -95,7 +95,7 @@ function styleFrom(raw: unknown, featureType: string): SkinStyle | null {
 }
 
 /** Strictly admit a persisted custom skin into the current schema. */
-export function validateCustomSkin(raw: unknown, schema: SchemaEntry): SkinEntry | null {
+function validateCustomSkin(raw: unknown, schema: SchemaEntry): SkinEntry | null {
     const value = object(raw);
     if (!value || typeof value.id !== "string" || !CUSTOM_ID.test(value.id)) return null;
     if (typeof value.name !== "string" || !value.name.trim()) return null;
@@ -214,7 +214,6 @@ export function prepareCustomSkin(
         name: name.trim(),
         description: "Saved in this browser.",
         version: existing && existing.id === id ? existing.version : 1,
-        preview: null,
     };
     const error = skinStyleError(schema, candidate.styles);
     if (error) throw new Error(error);
