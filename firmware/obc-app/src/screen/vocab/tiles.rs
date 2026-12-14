@@ -264,7 +264,7 @@ pub(crate) fn category_tile(
 }
 
 /// Number of waypoint rows the panel lists, counted ahead of the rider.
-pub(crate) const WAYPOINT_PANEL_ROWS: usize = 4;
+const WAYPOINT_PANEL_ROWS: usize = 4;
 
 /// Draw the waypoint list panel: the page-sized multi-row stat field
 /// ([`WaypointList`](crate::stat_fields::StatField::WaypointList)). Its list does not fit the

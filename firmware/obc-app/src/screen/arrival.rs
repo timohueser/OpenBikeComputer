@@ -15,6 +15,7 @@ use super::route_menu::day_place;
 use super::vocab::art::{self, Sign, LEAF_NUMBER_CAP, LEAF_W, LEAF_WORD_CAP};
 use super::vocab::card::{ActionRows, CardEvent};
 use super::vocab::chrome::{at_cap, fit_font, title_frame};
+use super::vocab::fmt::dist_unit;
 use super::vocab::marquee::fit;
 use super::vocab::rows::{option_font, option_row, row_rect, Guard, ROW_X, TEXT_DX};
 use super::{palette, Ctx, Render, Transition};
@@ -99,11 +100,10 @@ impl ArrivalScreen {
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
         let (w, h) = (rx.w, rx.h);
         title_frame(cv, w, h, rx.t(Msg::ArrivalTitle), "");
-        let name = |i| rx.route(i).map_or("", |r| obc_route::original_name(&r.name));
         let day_word = rx.t(Msg::RouteMenuDay);
 
         // A trip day shows its leaf and the day's place; any other route shows its name.
-        let here = name(self.view.route);
+        let here = rx.route(self.view.route).map_or("", |r| obc_route::original_name(&r.name));
         let mut name_x = ROW_X + 2;
         let mut place = here;
         if let Some(day) = self.view.day {
@@ -122,10 +122,9 @@ impl ArrivalScreen {
             let number = day + 2;
             let _ = write!(ride_on, "{}{day_word} {number}", rx.t(Msg::ArrivalRideOn));
             let units = rx.settings.units;
-            let unit = if units.is_imperial() { "mi" } else { "km" };
             let to = day_place(&next.name, number).unwrap_or(&next.name);
             let figure = (units.dist(next.distance_km as f32) + 0.5) as u32;
-            let _ = write!(ride_on_hint, "{figure} {unit}{}{to}", rx.t(Msg::ArrivalTo));
+            let _ = write!(ride_on_hint, "{figure} {}{}{to}", dist_unit(units), rx.t(Msg::ArrivalTo));
         }
 
         let rows = self.rows(rx.route_ids);
@@ -135,7 +134,7 @@ impl ArrivalScreen {
             Row::KeepRiding => (rx.t(Msg::ArrivalKeepRiding), rx.t(Msg::ArrivalKeepRidingHint), Guard::Press),
         };
         let labels: heapless::Vec<(&str, i32), 3> = rows.iter().map(|row| (answer(row).0, TEXT_DX)).collect();
-        let row_w = row_rect(0, w, 0).size.width as i32;
+        let row_w = w - 2 * ROW_X;
         let font = option_font(row_w, &labels);
         for (i, row) in rows.iter().enumerate() {
             let (label, hint, guard) = answer(row);

@@ -1,5 +1,5 @@
-//! Pixel-art bike sprites for the [ride-start card](crate::screen::RideStartScreen), one per
-//! [`BikeType`]. Each sprite is a grid of ASCII rows, where a non-space cell is one ink pixel.
+//! The bike sprites, one per [`BikeType`]. Each sprite is a grid of ASCII rows, where a non-space
+//! cell is one ink pixel.
 
 use obc_render::{rect, Surface};
 
@@ -7,11 +7,11 @@ use crate::screen::palette;
 use crate::settings::BikeType;
 
 /// One sprite: ASCII rows, where a non-space cell is an ink pixel. All sprites are the same size.
-pub type Bike = &'static [&'static str];
+type Bike = &'static [&'static str];
 
 /// Road bike: thin tyres, a diamond frame, drop handlebars.
 #[rustfmt::skip]
-pub const ROAD: Bike = &[
+const ROAD: Bike = &[
     "                                                  ",
     "                                                  ",
     "                                                  ",
@@ -46,7 +46,7 @@ pub const ROAD: Bike = &[
 
 /// Gravel bike: drop bars on fat, knobby tyres.
 #[rustfmt::skip]
-pub const GRAVEL: Bike = &[
+const GRAVEL: Bike = &[
     "                                                  ",
     "                                                  ",
     "                                                  ",
@@ -81,7 +81,7 @@ pub const GRAVEL: Bike = &[
 
 /// Mountain bike: a flat handlebar and fat, knobby tyres.
 #[rustfmt::skip]
-pub const MTB: Bike = &[
+const MTB: Bike = &[
     "                                                  ",
     "                                                  ",
     "                                                  ",
@@ -116,7 +116,7 @@ pub const MTB: Bike = &[
 
 /// Touring bike: drop bars, a rear rack and a pannier.
 #[rustfmt::skip]
-pub const TOURING: Bike = &[
+const TOURING: Bike = &[
     "                                                  ",
     "                                                  ",
     "                                                  ",

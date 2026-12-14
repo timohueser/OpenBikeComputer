@@ -13,6 +13,7 @@ use crate::Msg;
 use obc_route::NavError;
 
 use super::vocab::chrome::{card_triangle, title_frame, wrapped, TITLE_BAR_H};
+use super::vocab::fmt::truncated;
 use super::vocab::foot::{foot, Part};
 use super::vocab::spinner::Spinner;
 use super::{palette, Ctx, Render, ScreenTick, Transition};
@@ -36,8 +37,7 @@ pub enum PlanKind {
 #[derive(Debug)]
 pub struct NavPlanningScreen {
     kind: PlanKind,
-    /// The name of the destination. It is empty for a detour, whose rejoin point the chooser
-    /// already showed.
+    /// The name of the destination. It is empty for a detour and an approach.
     name: heapless::String<POI_NAME_LEN>,
     spin: Spinner,
 }
@@ -45,13 +45,7 @@ pub struct NavPlanningScreen {
 impl NavPlanningScreen {
     /// The planning screen for a route to `name`, which truncates at the POI name cap.
     pub fn new(name: &str) -> Self {
-        let mut nm = heapless::String::new();
-        for ch in name.chars() {
-            if nm.push(ch).is_err() {
-                break;
-            }
-        }
-        NavPlanningScreen { kind: PlanKind::Nav, name: nm, spin: Spinner::default() }
+        NavPlanningScreen { kind: PlanKind::Nav, name: truncated(name), spin: Spinner::default() }
     }
 
     /// The planning screen for a detour. The host's answer replaces it with the preview or the
