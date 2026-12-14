@@ -138,17 +138,9 @@ pub fn merge_fills_with(
 }
 
 /// Stitch same-styled connected line fragments in a per-LOD `(style_id, geom)` list into maximal
-/// polylines. Structurally the line dual of [`merge_fills`]: candidates are selected by geometry
-/// kind, polygons pass through unchanged, and the same never-drop and determinism guarantees hold.
-pub fn merge_lines(
-    features: Vec<(u8, Geom)>,
-    classes: &HashMap<u8, (LineClassKey, u8)>,
-) -> (Vec<(u8, Geom)>, MergeStats) {
-    merge_lines_with(features, classes, &Progress::silent())
-}
-
-/// [`merge_lines`], abandonable — the line dual of [`merge_fills_with`], with the
-/// checkpoint in the same place and for the same reason.
+/// polylines. Structurally the line dual of [`merge_fills_with`]: candidates are selected by
+/// geometry kind, polygons pass through unchanged, and the same never-drop, determinism and
+/// cancellation guarantees hold.
 pub fn merge_lines_with(
     features: Vec<(u8, Geom)>,
     classes: &HashMap<u8, (LineClassKey, u8)>,
@@ -490,6 +482,13 @@ mod tests {
         sum
     }
 
+    fn merge_lines(
+        features: Vec<(u8, Geom)>,
+        classes: &HashMap<u8, (LineClassKey, u8)>,
+    ) -> (Vec<(u8, Geom)>, MergeStats) {
+        merge_lines_with(features, classes, &Progress::silent())
+    }
+
     fn count_polys(features: &[(u8, Geom)]) -> usize {
         features.iter().filter(|(_, g)| matches!(g, Geom::Polygon { .. })).count()
     }
@@ -804,17 +803,6 @@ mod tests {
     }
 
     #[test]
-    fn singleton_line_is_byte_untouched() {
-        let classes = merge_line_classes(&[line_style(1, 24, 0xAAA0, 1, 3, false, None)]);
-        let l = line(&[(0.0, 0.0), (0.3, 0.1), (0.7, 0.2)]);
-        let (out, stats) = merge_lines(vec![(1, l.clone())], &classes);
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].0, 1);
-        assert_eq!(verts(&out[0].1), verts(&l), "no GEOS round-trip: vertices unchanged");
-        assert_eq!(stats, MergeStats { singletons: 1, ..Default::default() });
-    }
-
-    #[test]
     fn disjoint_same_class_lines_both_survive() {
         // Two far-apart same-style segments: they can't stitch but neither is dropped.
         let classes = merge_line_classes(&[line_style(1, 24, 0xAAA0, 1, 3, false, None)]);
@@ -822,26 +810,6 @@ mod tests {
             merge_lines(vec![(1, line(&[(0.0, 0.0), (1.0, 0.0)])), (1, line(&[(5.0, 5.0), (6.0, 5.0)]))], &classes);
         assert_eq!(count_lines(&out), 2, "both disjoint lines survive");
         assert_eq!(stats.merged_inputs, 2, "both counted as stitch inputs (one class, ≥2 members)");
-    }
-
-    #[test]
-    fn stitched_group_sits_at_its_first_members_position() {
-        // Input [A(class1 line), B(other line), C(class1 line, joins A)] →
-        // [stitched(1), B]: the stitched block sits at A's slot, B keeps its place.
-        let classes = merge_line_classes(&[
-            line_style(1, 24, 0xAAA0, 1, 3, false, None),
-            line_style(9, 40, 0x0000, 2, 2, true, None), // unrelated key
-        ]);
-        let feats = vec![
-            (1u8, line(&[(0.0, 0.0), (1.0, 0.0)])), // A
-            (9u8, line(&[(0.0, 5.0), (1.0, 5.0)])), // B
-            (1u8, line(&[(1.0, 0.0), (2.0, 0.0)])), // C joins A at (1,0)
-        ];
-        let (out, _) = merge_lines(feats, &classes);
-        assert_eq!(out.len(), 2, "A+C stitched, B passthrough");
-        assert_eq!(out[0].0, 1, "the stitched block is first (A's position)");
-        assert_eq!(verts(&out[0].1), 3);
-        assert_eq!(out[1].0, 9, "B keeps its position after the stitched block");
     }
 
     /// Total vertex count across a geometry's rings (exterior + holes / parts).

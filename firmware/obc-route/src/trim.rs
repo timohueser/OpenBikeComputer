@@ -169,8 +169,7 @@ impl Trimmer {
                 if self.chunk < orig.chunks().len() && lo < hi {
                     let k = self.chunk;
                     self.chunk += 1;
-                    let chunk_hi = orig.chunks().get(k + 1).map_or(orig.total_distance_m, |c| c.cum_distance_m);
-                    if chunk_hi < lo || orig.chunks()[k].cum_distance_m > hi {
+                    if orig.chunk_end_m(k) < lo || orig.chunks()[k].cum_distance_m > hi {
                         return Ok(TrimStep::Running);
                     }
                     let stride = ((hi - lo) as f32 / (TRIM_TAIL_MAX_PTS - 1) as f32).max(TRIM_MIN_SAMPLE_M);

@@ -6,10 +6,10 @@ use std::collections::BTreeMap;
 use obc_data::pmtiles::Archive;
 use planner_router::geometry::{at, cumulative};
 use planner_router::model::{Point, Surface};
-use planner_router::shape::P;
+use planner_router::shape::{to_segment, P};
 use rayon::prelude::*;
 
-use super::geometry::{around, bounds, meets, to_segment_m, Grid};
+use super::geometry::{around, bounds, meets, Grid};
 use super::places::Places;
 use crate::country::Country;
 use crate::osm::surface_class;
@@ -90,7 +90,7 @@ fn way_distance(p: P, points: &[NodeRef], reach_m: f64) -> Option<f64> {
     let segments = points.windows(2).filter(|w| w[0].present() && w[1].present());
     let segments = segments.map(|w| [[w[0].lon, w[0].lat], [w[1].lon, w[1].lat]]);
     let segments = segments.filter(|segment| meets(near, bounds(segment)));
-    segments.map(|segment| to_segment_m(p, segment)).filter(|d| *d <= reach_m).min_by(f64::total_cmp)
+    segments.map(|[a, b]| to_segment(p, a, b)).filter(|d| *d <= reach_m).min_by(f64::total_cmp)
 }
 
 /// The road class of a way with a class of the router that is no area.

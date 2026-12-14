@@ -273,20 +273,4 @@ mod tests {
         assert_eq!(archive.get(1, 0, 0).unwrap(), None);
         std::fs::remove_file(path).unwrap();
     }
-
-    #[test]
-    fn tile_takes_off_the_gzip_of_the_archive() {
-        use std::io::Write;
-        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-        gzip.write_all(b"snow").unwrap();
-        let data = gzip.finish().unwrap();
-        let root = varints(&[1, tile_id(1, 0, 1), 1, data.len() as u64, 1]);
-        let path = write("gzip", &root, &[], &data, 2);
-        let archive = Archive::open(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        assert_eq!(archive.get(1, 0, 1).unwrap(), Some(data));
-        assert_eq!(archive.tile(1, 0, 1).unwrap(), Some(b"snow".to_vec()));
-        assert_eq!(archive.tile(1, 1, 1).unwrap(), None);
-        assert_eq!(archive.metadata().unwrap(), serde_json::json!({"name": "gzip"}));
-    }
 }

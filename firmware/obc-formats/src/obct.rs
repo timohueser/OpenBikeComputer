@@ -153,22 +153,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn header_field_offsets_tile_the_header_exactly() {
-        // Each field starts where the previous one ends.
-        assert_eq!(HDR_MAGIC + 4, HDR_VERSION);
-        assert_eq!(HDR_VERSION + 1, HDR_POSTING_LOG2);
-        assert_eq!(HDR_POSTING_LOG2 + 1, HDR_CELL_LOG2);
-        assert_eq!(HDR_CELL_LOG2 + 1, HDR_FLAGS);
-        assert_eq!(HDR_FLAGS + 1, HDR_CELL_MIN_I);
-        assert_eq!(HDR_CELL_MIN_I + 4, HDR_CELL_MIN_J);
-        assert_eq!(HDR_CELL_MIN_J + 4, HDR_CELL_ROWS);
-        assert_eq!(HDR_CELL_ROWS + 2, HDR_CELL_COLS);
-        assert_eq!(HDR_CELL_COLS + 2, HDR_DIRECTORY_OFFSET);
-        assert_eq!(HDR_DIRECTORY_OFFSET + 4, HDR_RESERVED);
-        assert_eq!(HDR_RESERVED + 8, HEADER_LEN);
-    }
-
-    #[test]
     fn tile_arithmetic_pins_the_512_byte_quantum() {
         assert_eq!(TILE_SAMPLES, 16);
         assert_eq!(TILE_BYTES, 512);

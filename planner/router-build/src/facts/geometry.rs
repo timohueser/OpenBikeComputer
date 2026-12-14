@@ -1,8 +1,7 @@
 //! Distances in metres between points, lines and areas in microdegrees, and a grid that finds the
 //! objects near a box.
 
-use planner_router::geometry::{project, METRES_PER_UDEG};
-use planner_router::model::Point;
+use planner_router::geometry::METRES_PER_UDEG;
 use planner_router::shape::P;
 
 type Xy = [f64; 2];
@@ -34,12 +33,6 @@ fn to_segment(p: Xy, a: Xy, b: Xy) -> f64 {
     let t = ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(f64::MIN_POSITIVE);
     let t = t.clamp(0.0, 1.0);
     (a[0] + d[0] * t - p[0]).hypot(a[1] + d[1] * t - p[1])
-}
-
-/// The distance from `p` to the segment `a`–`b`.
-pub fn to_segment_m(p: P, [a, b]: [P; 2]) -> f64 {
-    let point = |p: P| Point { lon: p[0], lat: p[1], elevation: 0.0 };
-    project(point(p), point(a), point(b)).1
 }
 
 /// The distance between two segments: 0 when they cross, else the nearest end to the other one.
@@ -193,8 +186,7 @@ impl Grid {
         let cell = cell_m / METRES_PER_UDEG;
         let mut grid = Grid { cell, entries: Vec::new() };
         for (bounds, item) in boxes {
-            let entries: Vec<(u64, u32)> = grid.cells(bounds).map(|key| (key, item)).collect();
-            grid.entries.extend(entries);
+            grid.entries.extend(grid.cells(bounds).map(|key| (key, item)));
         }
         grid.entries.sort_unstable();
         grid.entries.dedup();
@@ -209,7 +201,7 @@ impl Grid {
 
     /// The items whose boxes meet a cell that `bounds` meets, each once.
     pub fn items(&self, bounds: impl IntoIterator<Item = [P; 2]>) -> Vec<u32> {
-        let mut keys: Vec<u64> = bounds.into_iter().flat_map(|bounds| self.cells(bounds).collect::<Vec<_>>()).collect();
+        let mut keys: Vec<u64> = bounds.into_iter().flat_map(|bounds| self.cells(bounds)).collect();
         keys.sort_unstable();
         keys.dedup();
         let mut items = Vec::new();
@@ -221,11 +213,6 @@ impl Grid {
         items.dedup();
         items
     }
-}
-
-/// The box of each segment of `line`, for a grid of the line.
-pub fn segment_boxes(line: &[P]) -> impl Iterator<Item = [P; 2]> + '_ {
-    line.windows(2).map(bounds)
 }
 
 #[cfg(test)]

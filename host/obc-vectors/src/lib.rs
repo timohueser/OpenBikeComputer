@@ -123,38 +123,36 @@ pub const TRACK_NAME: &str = "Schauinsland & back";
 /// | 3 | `segment_start` after a pause (a second `<trkseg>`), negative lat/lon/elevation, and **power only** (no wrapper) |
 /// | 4 | zeroes everywhere: `0.000000` coordinate formatting, and `hr`/`cad`/`pwr` = 0 as real values, distinct from the `0xFF`/`0xFFFF` absent sentinels |
 pub fn track_log() -> Vec<u8> {
-    /// One record's fields, named after the layout they serialize into. `0xFF` / `0xFFFF` in the
-    /// sensor fields are the "absent" sentinels.
-    struct Rec {
-        lon: i32,
-        lat: i32,
-        ele: i16,
-        flags: u16,
-        t_ms: u32,
-        hr: u8,
-        cad: u8,
-        pwr: u16,
-    }
-    let rec = |lon, lat, ele, flags, t_ms, hr, cad, pwr| Rec { lon, lat, ele, flags, t_ms, hr, cad, pwr };
-    let points = [
-        rec(7_842_000, 47_995_000, 300, 1, 0, 132, 78, 185),
-        rec(7_843_500, 47_996_000, 305, 0, 1_000, 138, 0xFF, 190),
-        rec(7_845_000, 47_997_200, 318, 0, 2_000, 0xFF, 0xFF, 0xFFFF),
-        rec(-122_419_400, -37_774_900, -12, 1, 63_000, 0xFF, 0xFF, 240),
-        rec(0, 0, 0, 0, 64_000, 0, 0, 0),
-    ];
-    let mut v = Vec::with_capacity(points.len() * 20);
-    for p in points {
-        v.extend_from_slice(&p.lon.to_le_bytes()); // 0..4
-        v.extend_from_slice(&p.lat.to_le_bytes()); // 4..8
-        v.extend_from_slice(&p.ele.to_le_bytes()); // 8..10
-        v.extend_from_slice(&le16(p.flags)); // 10..12 — bit 0 = segment_start
-        v.extend_from_slice(&le32(p.t_ms)); // 12..16
-        v.push(p.hr); // 16
-        v.push(p.cad); // 17
-        v.extend_from_slice(&le16(p.pwr)); // 18..20
-    }
+    let mut v = Vec::new();
+    push_samples(
+        &mut v,
+        &[
+            (7_842_000, 47_995_000, 300, 1, 0, 132, 78, 185),
+            (7_843_500, 47_996_000, 305, 0, 1_000, 138, 0xFF, 190),
+            (7_845_000, 47_997_200, 318, 0, 2_000, 0xFF, 0xFF, 0xFFFF),
+            (-122_419_400, -37_774_900, -12, 1, 63_000, 0xFF, 0xFF, 240),
+            (0, 0, 0, 0, 64_000, 0, 0, 0),
+        ],
+    );
     v
+}
+
+/// One recorded sample: `(lon µdeg, lat µdeg, ele m, flags, t_ms, hr, cadence, power)`. Bit 0 of
+/// `flags` is `segment_start`; `0xFF` / `0xFFFF` in a sensor field means absent.
+type Sample = (i32, i32, i16, u16, u32, u8, u8, u16);
+
+/// Appends each sample as its 20-byte record.
+fn push_samples(v: &mut Vec<u8>, samples: &[Sample]) {
+    for &(lon, lat, ele, flags, t_ms, hr, cad, pwr) in samples {
+        v.extend_from_slice(&lon.to_le_bytes());
+        v.extend_from_slice(&lat.to_le_bytes());
+        v.extend_from_slice(&ele.to_le_bytes());
+        v.extend_from_slice(&flags.to_le_bytes());
+        v.extend_from_slice(&t_ms.to_le_bytes());
+        v.push(hr);
+        v.push(cad);
+        v.extend_from_slice(&pwr.to_le_bytes());
+    }
 }
 
 /// The GPX 1.1 export of [`ride_v6`], through the production converter (`track_to_gpx`).
@@ -181,21 +179,14 @@ fn le32(v: u32) -> [u8; 4] {
 /// started on day 2 of 3 of the [`TRIP_KEY`] trip, on a Gravel bike, with max HR 185 and FTP 250.
 pub fn ride_v6() -> Vec<u8> {
     let mut v = Vec::new();
-    // lon µdeg, lat µdeg, ele m, flags, t_ms, hr, cadence, power.
-    for (lon, lat, ele, flags, t_ms, hr, cad, pwr) in [
-        (7_800_000i32, 48_000_000i32, 214i16, 1u16, 0u32, 140u8, 84u8, 205u16),
-        (7_801_200, 48_001_000, 219, 0, 60_000, 0xFF, 0xFF, 0xFFFF),
-        (7_803_000, 48_002_000, 225, 1, 120_000, 150, 0xFF, 215),
-    ] {
-        v.extend_from_slice(&lon.to_le_bytes());
-        v.extend_from_slice(&lat.to_le_bytes());
-        v.extend_from_slice(&ele.to_le_bytes());
-        v.extend_from_slice(&flags.to_le_bytes());
-        v.extend_from_slice(&t_ms.to_le_bytes());
-        v.push(hr);
-        v.push(cad);
-        v.extend_from_slice(&pwr.to_le_bytes());
-    }
+    push_samples(
+        &mut v,
+        &[
+            (7_800_000, 48_000_000, 214, 1, 0, 140, 84, 205),
+            (7_801_200, 48_001_000, 219, 0, 60_000, 0xFF, 0xFF, 0xFFFF),
+            (7_803_000, 48_002_000, 225, 1, 120_000, 150, 0xFF, 215),
+        ],
+    );
 
     let name = b"Sensor Ride";
     v.extend_from_slice(b"OBRF");
@@ -519,12 +510,27 @@ fn visit_envelopes(plain: &[u8]) -> Vec<(&'static str, Vec<u8>)> {
     ]
 }
 
+/// A text bundle of the landmark and peak sections: the field count, the offset of each field and
+/// of the end, then the text.
+fn text_fields(fields: &[&str]) -> Vec<u8> {
+    let mut bytes = (fields.len() as u16).to_le_bytes().to_vec();
+    let mut offset = 2 + (fields.len() + 1) * 4;
+    for field in fields {
+        bytes.extend_from_slice(&(offset as u32).to_le_bytes());
+        offset += field.len();
+    }
+    bytes.extend_from_slice(&(offset as u32).to_le_bytes());
+    for field in fields {
+        bytes.extend_from_slice(field.as_bytes());
+    }
+    bytes
+}
+
 /// Every fixture as `(file name, bytes)`.
 pub fn all() -> Vec<(&'static str, Vec<u8>)> {
     let route_wp = build_route(ROUTE_GPX);
     let route_plain = build_route(&route_gpx_plain());
     let trip = trip_v3(TRIP_KEY, TRIP_NAME, TRIP_START_DATE, &TRIP_DAYS);
-    let terrain = terrain_shard();
     let envelopes = visit_envelopes(&route_plain);
     let mut fixtures = vec![
         ("route-waypoints.obcr", route_wp),
@@ -538,7 +544,7 @@ pub fn all() -> Vec<(&'static str, Vec<u8>)> {
         // `track-log.obct` beside it — and it is here because three implementations will sample it
         // (the device, the `obc-dem` baker's cross-check, and eventually the browser), and the
         // spec's guarantee is that they agree bit-for-bit on the same coordinate.
-        ("terrain-shard.obcd", terrain.clone()),
+        ("terrain-shard.obcd", terrain_shard()),
         ("ride-v6.bin", ride_v6()),
         ("config-v1.bin", config_v1()),
         ("place-train-v15.bin", place_record()),

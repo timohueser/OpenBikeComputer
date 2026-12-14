@@ -5,13 +5,14 @@ use heapless::Vec;
 use crate::gpx::{GpxScanner, RawWaypoint, WptScanner};
 use crate::reader::{ChunkMeta, MAX_POINTS_PER_CHUNK, MAX_ROUTE_CHUNKS, MAX_WAYPOINTS};
 use crate::symbol::category_for_symbol;
+use crate::walk::BODY_CAP;
 use obc_elevation::DeadBand;
 use obc_formats::bike::BikeType;
 use obc_formats::geo::{cos_lat, delta_m, ground_dist_m};
 use obc_formats::io::{put_i16, put_i32, put_u16, put_u32, ByteSink, ByteSource, Error};
 use obc_formats::obcr::{
-    BIKE_TYPE_OFF, CHUNK_META_LEN, HEADER_FULL_LEN, MAGIC, NAME_CAP, POINT_RECORD_LEN, VERSION,
-    WAYPOINT_CATEGORY_GENERIC, WAYPOINT_ELE_NONE, WAYPOINT_LEN, WAYPOINT_NAME_OFF,
+    BIKE_TYPE_OFF, CHUNK_META_LEN, HEADER_FULL_LEN, MAGIC, NAME_CAP, VERSION, WAYPOINT_CATEGORY_GENERIC,
+    WAYPOINT_ELE_NONE, WAYPOINT_LEN, WAYPOINT_NAME_OFF,
 };
 use obc_map_scene::BBox;
 
@@ -24,9 +25,6 @@ const MAX_SPAN_M: f32 = 1200.0;
 /// interpolated vertices so `(x - px) as i16` never wraps. Mirrors the OBCM packer's
 /// `MAX_SEGMENT` so both formats densify on the same threshold.
 const MAX_SEGMENT_UDEG: i64 = 30_000;
-
-/// Max bytes of one chunk's record body (`(points-1) × 7`).
-const BODY_CAP: usize = (MAX_POINTS_PER_CHUNK - 1) * POINT_RECORD_LEN;
 
 /// Stats computed during conversion and written into the header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,33 +101,31 @@ pub fn gpx_to_obcr_attributed(
         // waypoint's position along the route. The phone importer uses the same nearest-point
         // rule, so the two OBCR producers agree. The stored lateral offset comes from the same
         // winning point: magnitude is the distance to it, sign is the side of travel.
-        if !wps.is_empty() {
-            let cl = cos_lat(p.lat);
-            let here = (p.lon, p.lat);
-            for w in wps.iter_mut() {
-                // A best point that is the track's first has no incoming segment for a heading,
-                // so the sign waits one point for the outgoing segment.
-                if w.sign_pending {
-                    if let Some(pr) = prev_raw {
-                        w.lateral_offset_m = signed_offset_m(w.best_d2, cross(pr, here, pr, (w.wp.lon, w.wp.lat), cl));
-                    }
-                    w.sign_pending = false;
+        let cl = cos_lat(p.lat);
+        let here = (p.lon, p.lat);
+        for w in wps.iter_mut() {
+            // A best point that is the track's first has no incoming segment for a heading,
+            // so the sign waits one point for the outgoing segment.
+            if w.sign_pending {
+                if let Some(pr) = prev_raw {
+                    w.lateral_offset_m = signed_offset_m(w.best_d2, cross(pr, here, pr, (w.wp.lon, w.wp.lat), cl));
                 }
-                let (dx, dy) = delta_m(here, (w.wp.lon, w.wp.lat), cl);
-                let d2 = dx * dx + dy * dy;
-                if d2 < w.best_d2 {
-                    w.best_d2 = d2;
-                    w.raw_index = raw_index;
-                    match prev_raw {
-                        Some(pr) => {
-                            w.lateral_offset_m = signed_offset_m(d2, cross(pr, here, here, (w.wp.lon, w.wp.lat), cl));
-                        }
-                        // Magnitude now, side on the next point. A one-point track keeps
-                        // `signed_offset_m`'s positive default.
-                        None => {
-                            w.lateral_offset_m = signed_offset_m(d2, 0.0);
-                            w.sign_pending = true;
-                        }
+                w.sign_pending = false;
+            }
+            let (dx, dy) = delta_m(here, (w.wp.lon, w.wp.lat), cl);
+            let d2 = dx * dx + dy * dy;
+            if d2 < w.best_d2 {
+                w.best_d2 = d2;
+                w.raw_index = raw_index;
+                match prev_raw {
+                    Some(pr) => {
+                        w.lateral_offset_m = signed_offset_m(d2, cross(pr, here, here, (w.wp.lon, w.wp.lat), cl));
+                    }
+                    // Magnitude now, side on the next point. A one-point track keeps
+                    // `signed_offset_m`'s positive default.
+                    None => {
+                        w.lateral_offset_m = signed_offset_m(d2, 0.0);
+                        w.sign_pending = true;
                     }
                 }
             }

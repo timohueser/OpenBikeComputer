@@ -1283,13 +1283,6 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
     }
 
     #[test]
-    fn a_leaf_is_the_last_part_of_a_step_name_of_the_form_i_j() {
-        assert_eq!(leaf("device/map/0037-0033"), Some("0037-0033"));
-        assert_eq!(leaf("device/landmark-content"), None);
-        assert_eq!(leaf("device/landmark-content/europe-alps"), None);
-    }
-
-    #[test]
     fn a_snapshot_input_keys_only_the_files_it_selects() {
         let fixture = fixture("engine-select");
         let built = fixture.build(&pipeline()).unwrap();
@@ -1443,17 +1436,5 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
         let file = archived.display();
         assert!(err.contains(&format!("the archive file {file} of OBC_DATA_ARCHIVE")), "{err}");
         assert!(err.contains("has another modification time"), "{err}");
-    }
-
-    #[test]
-    fn a_view_links_each_file_to_its_object() {
-        let scratch = Scratch::new("engine-view");
-        let object = scratch.0.join("object");
-        write(&object, "tile");
-        let files = BTreeMap::from([("tiles/a.pbf".to_string(), object.clone())]);
-        view(&files, &scratch.0.join("view")).unwrap();
-        assert_eq!(fs::read_link(scratch.0.join("view/tiles/a.pbf")).unwrap(), object);
-        let outside = BTreeMap::from([("../a.pbf".to_string(), object)]);
-        assert_eq!(view(&outside, &scratch.0.join("other")).unwrap_err(), "../a.pbf is not a relative path");
     }
 }

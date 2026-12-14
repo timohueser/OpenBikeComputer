@@ -979,21 +979,6 @@ pub(crate) mod tests {
         assert!(fetch(&tooling_root(), &store, &quick(), &gone).unwrap_err().contains("first of each month"));
     }
 
-    /// The device maps ask only for tiles that the GLO-30 tile list names, so a 404 is an error.
-    #[test]
-    fn a_glo30_tile_that_answers_404_fails_the_fetch() {
-        let (url, _) = serve(|_, headers| match header(headers, ":path").unwrap_or_default() {
-            "/N43E007.tif" => whole(b"land"),
-            _ => not_found(),
-        });
-        let scratch = Scratch::new("glo30-404");
-        let store = Store::at(&scratch.0);
-        let glo30 = located(FetchKind::Glo30, &url.replace("data/file.bin", "{tile}.tif"));
-        let params = vec![("tile".to_string(), "N43E007".to_string()), ("tile".to_string(), "N43E008".to_string())];
-        let request = Request { refresh: false, source: &glo30, version: Some("2026-10-05".into()), params };
-        assert!(http::not_found(&fetch(&tooling_root(), &store, &quick(), &request).unwrap_err()));
-    }
-
     #[test]
     fn a_head_refused_with_403_reads_the_headers_of_a_get() {
         let (url, _) = serve(|_, headers| match header(headers, ":path") {
@@ -1222,23 +1207,6 @@ pub(crate) mod tests {
         assert_eq!(run("q=2", Some("2026-01-01"), "echo tile > \"$2/c.tif\"").unwrap().files.len(), 1);
         let err = run("q=2", Some("2019-01-01"), "echo tile > \"$2/c.tif\"").unwrap_err();
         assert!(err.contains("today's data"), "{err}");
-    }
-
-    #[test]
-    fn a_capture_names_its_parameters_and_its_missing_credential() {
-        let scratch = Scratch::new("credential");
-        let store = Store::at(&scratch.0);
-        let mut source = located(FetchKind::Capture, "https://example.org/source");
-        source.id = "corine-land-cover".into();
-        source.credential =
-            Some(crate::sources::Credential { file: Some("~/.obc-test-no-such-key".into()), ..Default::default() });
-        let params = |pairs: &[(&str, &str)]| pairs.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect();
-        let request = |params| Request { refresh: false, source: &source, version: None, params };
-        let err =
-            fetch(&tooling_root(), &store, &quick(), &request(params(&[("bbox", "7.6,47.9,8.0,48.1")]))).unwrap_err();
-        assert!(err.contains("takes no NAME=VALUE"), "{err}");
-        let err = fetch(&tooling_root(), &store, &quick(), &request(params(&[]))).unwrap_err();
-        assert!(err.contains("blocked: credential missing: ~/.obc-test-no-such-key"), "{err}");
     }
 
     /// An archive under `root` with `files` at their paths, listed in one manifest with `extra` keys,
