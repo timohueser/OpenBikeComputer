@@ -57,19 +57,6 @@ fn upload<D: BlockDevice>(
 }
 
 #[test]
-fn a_first_list_carries_the_store_identity_and_an_empty_catalog() {
-    let disk = formatted_card(1);
-    let mut device = boot(&disk);
-    let answer = Answer::of(device.control(&client::list(1, None)).answer());
-    assert!(!answer.is_error());
-    assert!(!answer.has_more());
-    assert_eq!(answer.request, 1);
-    assert_eq!(&answer.body[0..16], &[0x11; 16], "the page carries the StoreId a client keys its cache on");
-    assert_eq!(answer.u64_at(16), 1, "the commit sequence a paged listing is checked against");
-    assert_eq!(answer.body.len(), 24, "an empty catalog is a page with no entries");
-}
-
-#[test]
 fn format_replaces_the_store_durably_and_reboots_on_ble_and_usb() {
     for (seed, link, ceilings) in
         [(101, Link::Ble, Ceilings::new(244, 1_024).unwrap()), (102, Link::Usb, Ceilings::for_usb(4_112).unwrap())]

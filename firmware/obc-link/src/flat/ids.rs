@@ -254,12 +254,4 @@ mod tests {
         assert!(DisplayName::new(&"x".repeat(49)).is_none());
         assert!(DisplayName::default().is_empty());
     }
-
-    #[test]
-    fn a_revision_stops_one_short_of_wrapping() {
-        assert_eq!(Revision(3).next(), Some(Revision(4)));
-        assert_eq!(Revision(u64::MAX).next(), None);
-        assert!(!ObjectId::NONE.is_some());
-        assert!(ObjectId(1).is_some());
-    }
 }

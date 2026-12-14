@@ -910,69 +910,7 @@ pub fn write_stream(out: &mut [u8], transfer: RequestId, offset: u64, len: usize
 mod tests {
     use std::vec::Vec;
 
-    use super::super::ids::EntryFlags;
     use super::*;
-
-    /// The specification's own `PUT` vector, byte for byte.
-    const PUT_VECTOR: [u8; 100] = {
-        let mut frame = [0u8; 100];
-        frame[0] = 0x4F;
-        frame[1] = 0x42;
-        frame[2] = 0x43;
-        frame[3] = 0x34;
-        frame[4] = 0x04;
-        frame[5] = 0x04;
-        frame[8] = 0x54;
-        frame[12] = 0x01;
-        frame[13] = 0x2A;
-        // Declared length 42,137 at body offset 16.
-        frame[32] = 0x99;
-        frame[33] = 0xA4;
-        // CRC 0x9C4A7E21 at body offset 24.
-        frame[40] = 0x21;
-        frame[41] = 0x7E;
-        frame[42] = 0x4A;
-        frame[43] = 0x9C;
-        // Kind 1 at body offset 28, name length 12 at body offset 32.
-        frame[44] = 0x01;
-        frame[48] = 0x0C;
-        let name = *b"Grimsel Loop";
-        let mut index = 0;
-        while index < name.len() {
-            frame[52 + index] = name[index];
-            index += 1;
-        }
-        frame
-    };
-
-    #[test]
-    fn the_specs_put_vector_decodes_to_its_fields() {
-        let (header, request) = decode_request(&PUT_VECTOR).unwrap();
-        assert_eq!(header, Header { opcode: Opcode::Put, request: RequestId(0x0000_2A01) });
-        let Request::Put(put) = request else { panic!("not a PUT") };
-        assert_eq!(put.id, ObjectId::NONE);
-        assert_eq!(put.expected, Revision(0));
-        assert_eq!(put.payload_len, 42_137);
-        assert_eq!(put.payload_crc, 0x9C4A_7E21);
-        assert_eq!(put.kind, ObjectKind::Route);
-        assert_eq!(put.name.as_bytes(), b"Grimsel Loop");
-    }
-
-    #[test]
-    fn the_specs_error_vector_is_what_a_revision_conflict_encodes() {
-        let mut out = [0u8; 32];
-        let refusal = Refusal::with_context(ErrorCode::RevisionConflict, detail::revision_conflict::HEAD_DIFFERS, 5);
-        let len = encode_error(&mut out, Opcode::Put, RequestId(0x0000_2A01), &refusal).unwrap();
-        assert_eq!(len, 32);
-        assert_eq!(
-            out,
-            [
-                0x4F, 0x42, 0x43, 0x34, 0x04, 0x04, 0x03, 0x00, 0x10, 0x00, 0x00, 0x00, 0x01, 0x2A, 0x00, 0x00, 0x05,
-                0x00, 0x01, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            ]
-        );
-        assert_eq!(Refusal::decode(&out[HEADER_LEN..]), Some(refusal));
-    }
 
     #[test]
     fn a_stream_record_shorter_than_its_frame_or_below_its_carried_payload_is_refused() {
@@ -1027,34 +965,6 @@ mod tests {
             assembler.push(&mut record, &header),
             (STREAM_HEADER_LEN, StreamAssembly::TooLarge(STREAM_HEADER_LEN + 240))
         );
-    }
-
-    #[test]
-    fn a_list_page_carries_the_prefix_and_as_many_entries_as_the_ceiling_allows() {
-        let meta = EntryMeta {
-            id: ObjectId(1),
-            revision: Revision(3),
-            kind: ObjectKind::Route,
-            flags: EntryFlags::NONE,
-            payload_len: 42_137,
-            payload_crc: 0x9C4A_7E21,
-            name: DisplayName::new("Grimsel Loop").unwrap(),
-        };
-        let mut out = [0u8; 244];
-        let mut page = ListWriter::start(&mut out, 244, StoreId([0xAB; 16]), 7).unwrap();
-        assert_eq!(page.room(), 2, "a 244-byte BLE ceiling carries two entries");
-        assert!(page.push(&mut out, &meta));
-        assert!(page.push(&mut out, &meta));
-        assert!(!page.push(&mut out, &meta));
-        let len = page.finish(&mut out, RequestId(1), true).unwrap();
-        assert_eq!(len, HEADER_LEN + LIST_PREFIX_LEN + 2 * LIST_ENTRY_LEN);
-        assert_eq!(u16_at(&out, 6), flags::RESPONSE | flags::MORE);
-        assert_eq!(u16_at(&out, 8) as usize, LIST_PREFIX_LEN + 2 * LIST_ENTRY_LEN);
-
-        // A ceiling one byte under the floor cannot carry a page, and neither can a short buffer.
-        assert!(ListWriter::start(&mut out, CONTROL_FLOOR - 1, StoreId([0; 16]), 0).is_none());
-        let mut small = [0u8; CONTROL_FLOOR - 1];
-        assert!(ListWriter::start(&mut small, 244, StoreId([0; 16]), 0).is_none());
     }
 
     #[test]

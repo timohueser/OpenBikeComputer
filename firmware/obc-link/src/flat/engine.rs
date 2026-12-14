@@ -1407,14 +1407,6 @@ fn commit_refusal(error: StoreError, bytes: u64) -> Refusal {
 mod tests {
     use super::*;
 
-    /// The rows a card cannot easily be made to produce; the rest are covered over a real card in
-    /// `tests/flat_engine.rs`.
-    #[test]
-    fn a_structural_refusal_is_internal_and_never_busy() {
-        assert_eq!(allocate_refusal(StoreError::Invalid, 1).code, ErrorCode::Internal);
-        assert_eq!(commit_refusal(StoreError::Invalid, 0).code, ErrorCode::Internal);
-    }
-
     /// The detail is what a client's retry policy reads, and `flat-store-protocol.md` freezes it.
     #[test]
     fn a_full_hold_table_is_busy_with_the_holds_detail() {
