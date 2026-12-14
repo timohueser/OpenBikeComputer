@@ -288,7 +288,7 @@ mod tests {
         let (seg, profile) = synthetic();
         let climb = ActiveClimb { seg: &seg, profile: &profile };
         assert_eq!(to_top_m(&seg, 10_000), 0, "never underflows");
-        assert_eq!(to_climb_m(&climb, 12_000), 0, "never negative");
+        assert_eq!(to_climb_m(&climb, 12_000), 0);
         assert_eq!(avg_to_top_pct(&climb, 12_000), 0);
     }
 
