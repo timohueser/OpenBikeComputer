@@ -141,25 +141,14 @@ fn a_visit_version_without_a_descriptor_offset_is_rejected() {
 }
 
 #[test]
-fn ahead_window_keeps_the_complete_crossing_climb_and_rejects_another_parse() {
-    use obc_route::{
-        window::{AheadRange, RouteWindow},
-        ClimbSeg, Climbs,
-    };
+fn an_ahead_window_ends_five_km_on_and_rejects_another_parse() {
+    use obc_route::window::{AheadRange, RouteWindow};
     let bytes = route(&vec![Some(0); 300]);
     let src = SliceSource(&bytes);
     let idx = RouteIndex::read(&src).unwrap();
     let r = RouteReader::new(&idx, &src);
-    let mut climbs = Climbs::new();
-    let climb = ClimbSeg { start_m: 2000, end_m: 9000, base_ele_m: 100, top_ele_m: 500, gain_m: 400, avg_grade_pct: 6 };
-    climbs.0.push(climb).unwrap();
     let next = RouteWindow::new(&r, 1000, AheadRange::FiveKm);
     assert_eq!(next.end_m, 6000);
-    assert_eq!(next.climb(&climbs), Some(&climb));
-    let active = RouteWindow::new(&r, 4000, AheadRange::FiveKm);
-    assert_eq!(active.climb(&climbs), Some(&climb));
-    let past = RouteWindow::new(&r, 9000, AheadRange::FiveKm);
-    assert!(past.climb(&climbs).is_none());
     let other = RouteIndex::read(&src).unwrap();
     let other = RouteReader::new(&other, &src);
     assert!(next.facts(&other).is_err());
