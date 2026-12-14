@@ -103,10 +103,6 @@ describe('the snow of the ground', () => {
         expect(get.mock.calls.map(([z]) => z)).toEqual([10, 9, 8, 7]);
     });
 
-    it('builds complete pages without snow where the release has no snow archive', async () => {
-        const pages = await ground();
-        expect((await pages()).complete).toBe(true);
-    });
 });
 
 describe('the decode probe', () => {

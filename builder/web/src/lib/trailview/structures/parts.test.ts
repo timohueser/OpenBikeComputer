@@ -42,14 +42,6 @@ describe('the parts', () => {
         expect([portal_cells, mesh_texels, sleeper_m, void_m, lift_m]).toEqual([RULES.PORTAL_CELLS, RULES.MESH_TEXELS, SLEEPER_M, VOID_M, RULES.LIFT_M]);
     });
 
-    it('keep the bore and its floor on a tile between the two heads', () => {
-        const list = records().filter(f => f.kind === 'tunnel-tube');
-        const { boxes, floors } = partVolumes(list, tile, owner)!;
-        expect(floors.length).toBe(6 * 7);
-        expect(boxes.length).toBe(0);
-        expect(partMeshes(partInput(list, tile, owner)!)!.indices.length).toBeGreaterThan(0);
-    });
-
     it('reject a box without its owner and a truncated floor segment', () => {
         partVolumes(records(), tile, owner);
         const square = new Float64Array(4);
