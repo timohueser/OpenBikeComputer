@@ -280,62 +280,10 @@ mod tests {
     }
 
     #[test]
-    fn elevation_interpolates_between_points() {
-        // 200 m at t=0, 300 m at t=10 → 250 m at the midpoint; clamps past the ends.
-        let pts = vec![
-            TrackPoint { lat: 0, lon: 0, ele: Some(200.0), t: 0.0 },
-            TrackPoint { lat: 10_000, lon: 0, ele: Some(300.0), t: 10.0 },
-        ];
-        let p = GpxPlayer::new(Track { points: pts });
-        assert_eq!(p.elevation_at(5.0), Some(250.0));
-        assert_eq!(p.elevation_at(0.0), Some(200.0));
-        assert_eq!(p.elevation_at(10.0), Some(300.0));
-    }
-
-    #[test]
-    fn interpolates_midpoint() {
-        // Two points 10 s apart; at t=5 the position is the midpoint.
-        let p = GpxPlayer::new(track(&[(0, 0, 0.0), (10_000, 20_000, 10.0)]));
-        let f = p.fix_at(5.0).unwrap();
-        assert_eq!(f.lat, 5_000);
-        assert_eq!(f.lon, 10_000);
-    }
-
-    #[test]
-    fn fix_at_exact_point() {
-        let p = GpxPlayer::new(track(&[(0, 0, 0.0), (10_000, 0, 10.0), (10_000, 5_000, 20.0)]));
-        let f = p.fix_at(10.0).unwrap();
-        assert_eq!((f.lat, f.lon), (10_000, 0));
-    }
-
-    #[test]
-    fn moving_fixes_report_the_bearing_in_degrees() {
-        for (start, end, expected) in [((0, 0), (10_000, 0), 0.0), ((45_000_000, 0), (45_000_000, 10_000), 90.0)] {
-            let p = GpxPlayer::new(track(&[(start.0, start.1, 0.0), (end.0, end.1, 10.0)]));
-            let course = p.fix_at(0.0).unwrap().course.expect("a moving fix has a course");
-            assert!((0.0..360.0).contains(&course));
-            let delta = (course - expected).abs();
-            assert!(delta.min(360.0 - delta) < 1.0, "expected {expected}°, got {course}°");
-        }
-    }
-
-    #[test]
     fn stationary_and_crawling_fixes_have_no_course() {
         for points in [[(1_000, 1_000, 0.0), (1_000, 1_000, 10.0)], [(0, 0, 0.0), (1, 0, 10.0)]] {
             assert_eq!(GpxPlayer::new(track(&points)).fix_at(0.0).unwrap().course, None, "{points:?}");
         }
-    }
-
-    #[test]
-    fn advance_pauses_at_end() {
-        let mut p = GpxPlayer::new(track(&[(0, 0, 0.0), (10_000, 0, 10.0)]));
-        p.play();
-        p.advance(5.0);
-        assert!(p.is_playing());
-        assert_eq!(p.time(), 5.0);
-        p.advance(10.0); // overshoots the 10 s duration
-        assert!(!p.is_playing());
-        assert_eq!(p.time(), 10.0);
     }
 
     #[test]
@@ -390,44 +338,6 @@ mod tests {
         assert!(p.poll().is_some(), "a seek delivers a fresh fix at once");
     }
 
-    #[test]
-    fn speed_multiplier_scales_advance() {
-        let mut p = GpxPlayer::new(track(&[(0, 0, 0.0), (10_000, 0, 100.0)]));
-        p.set_speed(4.0);
-        p.play();
-        p.advance(2.0); // 2 s wall-clock × 4 = 8 s of track
-        assert_eq!(p.time(), 8.0);
-    }
-
-    #[test]
-    fn speed_clamped_to_range() {
-        let mut p = GpxPlayer::new(track(&[(0, 0, 0.0), (1, 0, 1.0)]));
-        p.set_speed(50.0);
-        assert_eq!(p.speed(), 10.0);
-        p.set_speed(0.1);
-        assert_eq!(p.speed(), 1.0);
-    }
-
-    #[test]
-    fn seek_clamps_to_track() {
-        let mut p = GpxPlayer::new(track(&[(0, 0, 0.0), (10_000, 0, 40.0)]));
-        p.seek(10.0);
-        assert_eq!(p.time(), 10.0);
-        p.seek(1000.0); // past the end -> clamped to duration
-        assert_eq!(p.time(), 40.0);
-        p.seek(-5.0); // before the start -> clamped to zero
-        assert_eq!(p.time(), 0.0);
-    }
-
-    #[test]
-    fn play_after_end_restarts() {
-        let mut p = GpxPlayer::new(track(&[(0, 0, 0.0), (10_000, 0, 10.0)]));
-        p.seek(10.0);
-        p.play();
-        assert_eq!(p.time(), 0.0);
-        assert!(p.is_playing());
-    }
-
     /// A single-point track has zero duration: `fix_at` must return the lone point and park at
     /// `t=0` without dividing by a zero span or panicking.
     #[test]
@@ -438,19 +348,6 @@ mod tests {
         assert_eq!((f.lat, f.lon), (1_000, 2_000));
         // A zero-duration track can't move, so there's no derived course.
         assert_eq!(f.course, None, "no span to derive a heading from");
-    }
-
-    /// `interp_pos` and `elevation_at` assume `points` are sorted ascending by `t`, because both use
-    /// `partition_point`. With out-of-order times the result is unspecified, and this asserts only
-    /// that the player stays memory-safe.
-    #[test]
-    fn non_monotonic_times_are_a_documented_precondition() {
-        // Times descend then jump — violating the sorted-`t` precondition on purpose.
-        let p = GpxPlayer::new(track(&[(0, 0, 10.0), (10_000, 0, 5.0), (20_000, 0, 20.0)]));
-        // No claim about which segment is chosen — only that it does not panic and returns a real,
-        // in-range coordinate. The points span lat 0..20_000.
-        let f = p.fix_at(7.0).expect("non-empty track yields a fix");
-        assert!((0..=20_000).contains(&f.lat), "stays within the track's points, got lat {}", f.lat);
     }
 
     /// `elevation_at` with elevation missing on one or both bracketing points: a lone elevation

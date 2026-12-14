@@ -34,6 +34,12 @@ test('the Explore page searches the day hikes of the map view, plans one and com
 
   await page.getByRole('combobox', { name: 'Say what you want' }).fill('Freiburg');
   await page.getByRole('option', { name: /^Freiburg/ }).click();
+  await expect(rows).toHaveText([/Schlossberg loop/]);
+  await openSlot(page, 'hike');
+  await page.locator('#search-panel').getByRole('button', { name: /^Shape/ }).click();
+  await page.getByRole('button', { name: 'There and back', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#search-panel')).toHaveCount(0);
   // The least paved first; the long route is no row, the bike routes are not for hiking, and the stage is there and back.
   await expect(list.getByRole('heading')).toHaveText('2 hikes');
   await expect(rows).toHaveText([/^\s*Schlossberg loop\s*1\.2\skm 150\sm up\s*Loop T2\s*PLarge car park\s*$/,
@@ -482,7 +488,7 @@ async function openCard(page, name, width, height) {
 async function findFreiburg(page, width, height) {
   await page.setViewportSize({ width, height });
   await stub(page);
-  await page.goto('/planner.html#/explore');
+  await page.goto('/planner.html#/explore?shapes=loop,back,liftDown,liftUp');
   await page.getByRole('combobox', { name: 'Say what you want' }).fill('Freiburg');
   await page.getByRole('option', { name: /^Freiburg/ }).click();
 }

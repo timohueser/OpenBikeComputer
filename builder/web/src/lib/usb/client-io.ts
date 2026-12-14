@@ -51,7 +51,7 @@ type Frame = { token: bigint; bytes: Uint8Array };
 
 const now = () => BigInt(Math.floor(performance.now()));
 
-export function nativeError(error: NativeError, opcode: number, signal?: AbortSignal): DeviceError {
+function nativeError(error: NativeError, opcode: number, signal?: AbortSignal): DeviceError {
     if (error.kind === "remote" && error.refusal) {
         return refusalError({ ...error.refusal, context: BigInt(error.refusal.context) } as Refusal, opcode);
     }
@@ -168,10 +168,7 @@ export class ClientIO {
             catch (cause) { throw asDeviceError(cause); }
         }
         if (source) {
-            const records = Math.max(1, Math.ceil((options.batchBytes ?? DEFAULT_BATCH_BYTES) / MAX_STREAM_PAYLOAD));
-            if (!Number.isSafeInteger(records) || records * UPLOAD_WINDOW > 0xffffffff) {
-                throw new DeviceError("invalid-request", "The upload batch size is invalid.");
-            }
+            const records = Math.ceil(DEFAULT_BATCH_BYTES / MAX_STREAM_PAYLOAD);
             try { this.engine.setUploadWindow(records, records * UPLOAD_WINDOW); } catch (cause) { throw boundaryError(cause, opcode); }
             this.recordsPerBatch = records;
         }

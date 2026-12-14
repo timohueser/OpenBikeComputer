@@ -8,7 +8,7 @@
 use obc_app::{DfuScanError, DfuScanReport};
 use obc_dfu::armer::{self, ScanError, StageIo};
 use obc_dfu::engine::IoError;
-use obc_dfu::{Extent, ImageHeader, StagedRef, HEADER_LEN, MAX_EXTENTS};
+use obc_dfu::{Extent, ImageHeader, HEADER_LEN, MAX_EXTENTS};
 
 /// The sim's stand-in running firmware version, which an install would replace. The `same` flavour
 /// stages this exact string, so the confirm screen's same-version warning renders.
@@ -57,7 +57,7 @@ struct SliceStage {
 
 impl SliceStage {
     /// Encode a valid signed container tagged `version` over a small dummy body. It is signed with
-    /// the committed test key, which [`sim_scan`] verifies against, so the sim exercises the real
+    /// the committed test key, which [`sim_scan_report`] verifies against, so the sim exercises the real
     /// signature path without the release seed.
     fn build(version: &str) -> Self {
         let body = vec![0xA5u8; 4096];
@@ -90,21 +90,13 @@ impl StageIo for SliceStage {
 }
 
 /// Run the real `obc-dfu` scan over a synthetic OBCU blob tagged `staged_version` and answer the
-/// app-native [`DfuScanReport`] paired with the validated [`StagedRef`], which is the pair the
-/// board's own scan hands back. The report is what the app renders, and the ref is what the
-/// confirm's arm carries instead of re-scanning.
-pub fn sim_scan(staged_version: &str, first_install: bool) -> Result<(DfuScanReport, StagedRef), DfuScanError> {
+/// app-native [`DfuScanReport`] the snapshot renderers drive the confirm and error screens with.
+/// The staged ref the board's scan also hands back has no on-screen effect in the sim.
+pub fn sim_scan_report(staged_version: &str, first_install: bool) -> Result<DfuScanReport, DfuScanError> {
     let mut stage = SliceStage::build(staged_version);
     let mut chunk = [0u8; 512];
     let staged = armer::scan(&mut stage, &mut chunk, &obc_dfu::sig::test_key::PUBLIC).map_err(map_scan_error)?;
-    let report = DfuScanReport::new(SIM_INSTALLED_VERSION, staged.header.fw_version_str(), first_install);
-    Ok((report, staged))
-}
-
-/// The report half of [`sim_scan`], which is what the snapshot renderers drive the confirm and
-/// error screens with. The carried ref has no on-screen effect in the sim.
-pub fn sim_scan_report(staged_version: &str, first_install: bool) -> Result<DfuScanReport, DfuScanError> {
-    sim_scan(staged_version, first_install).map(|(report, _)| report)
+    Ok(DfuScanReport::new(SIM_INSTALLED_VERSION, staged.header.fw_version_str(), first_install))
 }
 
 /// The board's fold from `obc_dfu::ScanError` to `DfuScanError`, mirrored here for the sim.
@@ -115,24 +107,5 @@ fn map_scan_error(e: ScanError) -> DfuScanError {
         ScanError::BadHeader | ScanError::BadCrc | ScanError::Truncated => DfuScanError::Damaged,
         ScanError::Oversize => DfuScanError::TooLarge,
         ScanError::Unsigned | ScanError::BadSignature => DfuScanError::Untrusted,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sim_scan_pairs_the_report_with_the_carried_ref() {
-        // One scan yields both the app report and the staged ref the board's arm would carry. The
-        // ref describes the image the report shows, so the arm reuses it instead of re-reading.
-        let (report, staged) = sim_scan(SIM_STAGED_VERSION, false).expect("the synthetic blob scans");
-        assert_eq!(report.staged.as_str(), SIM_STAGED_VERSION);
-        assert_eq!(staged.header.fw_version_str(), report.staged.as_str(), "ref and report describe one image");
-        assert_eq!(staged.len, 4096, "the ref carries the whole validated body length");
-        assert!(staged.extent_count() >= 1, "the ref locates the staged bytes for the arm");
-
-        // The report-only helper stays a thin projection of the paired scan.
-        assert_eq!(sim_scan_report(SIM_STAGED_VERSION, false), Ok(report));
     }
 }

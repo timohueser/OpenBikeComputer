@@ -1,5 +1,5 @@
 // Where a model at a point stands beside the ways: the cores of a tile's ways, in their cross-sections (section.ts), and the place out of them.
-import { insideRings, junctions, linesNear, metresPerUnit, nearBoxes, PATH, RAIL, ringsDistance, RIVER, ROAD, STREAM, tileIndex, type Line, type Shapes } from '../terrain/bins';
+import { insideRings, junctions, linesNear, metresPerUnit, nearBoxes, PATH, RAIL, ringsBox, ringsDistance, RIVER, ROAD, STREAM, tileIndex, type Line, type Shapes } from '../terrain/bins';
 import { halfAt, partnersOf } from '../terrain/corners';
 import { near, townOf, type Town } from '../terrain/town';
 import { isDeck } from './decks';
@@ -176,13 +176,7 @@ function lineMetres({ xy }: Line, x: number, y: number): number {
 
 /** Whether the box of a ring comes within `reach` world units of world point x, y. */
 function boxNear(ring: number[], x: number, y: number, reach: number): boolean {
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (let i = 0; i < ring.length; i += 2) {
-        x0 = Math.min(x0, ring[i]);
-        y0 = Math.min(y0, ring[i + 1]);
-        x1 = Math.max(x1, ring[i]);
-        y1 = Math.max(y1, ring[i + 1]);
-    }
+    const [x0, y0, x1, y1] = ringsBox([ring]);
     return x0 - reach < x && x1 + reach > x && y0 - reach < y && y1 + reach > y;
 }
 

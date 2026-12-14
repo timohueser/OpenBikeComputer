@@ -19,7 +19,7 @@ const smooth = (t: number) => t * t * (3 - 2 * t);
 interface Way { line: Line; v: number; step: 1 | -1 }
 
 /** Metres along a line at each vertex. */
-function alongOf({ xy, z }: Line): number[] {
+export function alongOf({ xy, z }: Line): number[] {
     const out = [0];
     for (let v = 1; v < z.length; v++) out.push(out[v - 1] + Math.hypot(xy[2 * v] - xy[2 * v - 2], xy[2 * v + 1] - xy[2 * v - 1]) * metresPerUnit(xy[2 * v + 1]));
     return out;

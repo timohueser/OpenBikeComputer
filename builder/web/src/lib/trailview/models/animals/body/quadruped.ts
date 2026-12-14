@@ -15,7 +15,6 @@ export interface Leg { x: number; y: number; top: number; thigh: number; bone: n
 export interface Body {
     /** Rows of [y, z, half-width, up, down] from the rump to the chest. */
     trunk: number[][];
-    sides?: number;
     wool?: number;
     neck: {
         /** [y, z] of its root in the chest. */
@@ -65,7 +64,7 @@ export function quadruped(s: Sculpt, b: Body, pose: number, coat: Coat) {
     const lies = pose === LIE, far = s.tier > 0;
     const drop = lies ? Math.min(...b.trunk.slice(1, -1).map(([, z, , , down]) => z - down)) + SINK : 0;
     const body = ([x, y, z]: number[]): Vec => [x, y, z - drop];
-    s.skin(alongY(b.trunk.map(([y, z, ...size]) => [y, z - drop, ...size])), b.sides ?? 10, coat.trunk, b.wool);
+    s.skin(alongY(b.trunk.map(([y, z, ...size]) => [y, z - drop, ...size])), 10, coat.trunk, b.wool);
 
     const n = far ? 2 : 3, [from, to] = b.neck.carry[pose], bones: Vec[] = [[0, b.neck.at[0], b.neck.at[1] - drop]];
     for (let i = 0; i < n; i++) {

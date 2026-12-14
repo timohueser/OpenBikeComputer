@@ -45,11 +45,6 @@ export class Crc32 {
         return (this.state ^ 0xffffffff) >>> 0;
     }
 
-    /** Back to the init state, so one hasher can serve a retried transfer. */
-    reset(): void {
-        this.state = 0xffffffff;
-    }
-
     /** One-shot: the CRC-32 of a whole buffer. */
     static of(bytes: Uint8Array): number {
         const h = new Crc32();

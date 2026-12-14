@@ -35,8 +35,6 @@ export interface Station {
     h: number;
     /** A track's count of sleepers from its start. */
     sleepers?: number;
-    /** Near a sidewalk's end, the share that its kerb and slab lie lowered to the road, on its left and its right. */
-    end?: [number, number];
 }
 
 /** The metres along its stroke of a point `along` metres from a line's start, or those metres where it has no stroke. */

@@ -53,7 +53,7 @@ interface Watched extends JobContext {
 
 function context(options: { signal?: AbortSignal; at?: (done: number, phase: JobPhase) => void } = {}): Watched {
     const phases: JobPhase[] = [];
-    let phase: JobPhase = "idle";
+    let phase: JobPhase = "reading";
     let last: [number, number] = [0, 0];
     return {
         signal: options.signal ?? new AbortController().signal,
@@ -380,7 +380,6 @@ function damageOneStreamWrite(link: DeviceLink): { link: DeviceLink; arm: () => 
     let armed = false;
     let damaged = false;
     const wrapped: BytePipe = {
-        transport: stream.transport,
         get open() {
             return stream.open;
         },

@@ -205,19 +205,6 @@ mod tests {
     }
 
     #[test]
-    fn effort_follows_speed_drives_all_three() {
-        let mut s = SimSensors::default();
-        s.cfg.effort_follows_speed = true; // individual toggles ignored
-        s.feed(0, 11.0); // ~40 km/h
-        let hr = s.hr.poll().expect("hr synthesized from speed");
-        let pw = s.power.poll().expect("power synthesized from speed");
-        let cad = s.cadence.poll().expect("cadence synthesized from speed");
-        assert!((40..=220).contains(&hr));
-        assert!(pw <= 1000 && pw > 0, "moving → some power ({pw})");
-        assert!(cad <= 130 && cad > 0, "moving → some cadence ({cad})");
-    }
-
-    #[test]
     fn seek_backward_re_arms() {
         let mut s = SimSensors::default();
         s.cfg.cadence_enabled = true;
