@@ -10,6 +10,7 @@ use obc_ground_plan::sections::is_track;
 
 use crate::gate::GATE_M;
 use crate::geometry::{arange, bounds, contains, interp, key, Boxes};
+use crate::parts::distance;
 use crate::{metres, world_reach, Tags, Terrain};
 
 /// OSM bridge values of a way that lies on the ground.
@@ -189,11 +190,10 @@ fn runs(xy: &[[f64; 2]], keep: &KeepOut) -> Vec<(usize, usize)> {
 }
 
 /// The metres along a line at each of its points.
-fn along(xy: &[[f64; 2]]) -> Vec<f64> {
+pub(crate) fn along(xy: &[[f64; 2]]) -> Vec<f64> {
     let mut out = vec![0.0];
     for s in xy.windows(2) {
-        let ([ax, ay], [bx, by]) = (s[0], s[1]);
-        out.push(out[out.len() - 1] + (bx - ax).hypot(by - ay) * metres((ay + by) / 2.0));
+        out.push(out[out.len() - 1] + distance(s[0], s[1]));
     }
     out
 }

@@ -230,14 +230,11 @@ def tables(materials):
     return region, pack, style
 
 
-def files(root=RULESET):
-    """Every file of the ruleset that the step reads, by its path relative to `root`."""
-    return sorted(path.relative_to(root).as_posix() for path in root.rglob("*.json"))
-
-
 def digest(root=RULESET):
-    """The SHA-256 of the `sha256sum` text of `files`: the `ruleset` option of the step."""
-    lines = "".join(f"{hashlib.sha256((root / name).read_bytes()).hexdigest()}  {name}\n" for name in files(root))
+    """The SHA-256 of the `sha256sum` text of the JSON files of the ruleset, by their paths relative to `root`: the
+    `ruleset` option of the step."""
+    names = sorted(path.relative_to(root).as_posix() for path in root.rglob("*.json"))
+    lines = "".join(f"{hashlib.sha256((root / name).read_bytes()).hexdigest()}  {name}\n" for name in names)
     return hashlib.sha256(lines.encode()).hexdigest()
 
 
