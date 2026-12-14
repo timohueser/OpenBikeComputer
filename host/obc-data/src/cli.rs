@@ -261,7 +261,6 @@ impl CleanPlan {
     fn question(&self) -> String {
         let gc = &self.store;
         match (gc.objects.len() + gc.unpacked.len(), gc.snapshots.len(), gc.partial_bytes) {
-            (0, 0, 0) => "Nothing to clean.".into(),
             (0, 1, 0) => "Remove 1 record from the local store?".into(),
             (0, records, 0) => format!("Remove {records} records from the local store?"),
             _ => format!("Remove {} from the local store?", bytes(gc.remove_bytes + gc.partial_bytes)),
@@ -319,13 +318,7 @@ fn clean_command(root: &Path, apply: bool, yes: bool, json: bool) -> Result<(), 
     if json && !apply {
         return print_json(&plan);
     }
-    let text = clean_text(&store, &plan);
-    // With `--json`, the output is what the clean did.
-    if json {
-        eprint!("{text}");
-    } else {
-        print!("{text}");
-    }
+    print_plan(&clean_text(&store, &plan), json);
     if !apply {
         if !plan.is_empty() {
             println!("`--apply` asks once, then cleans.");
@@ -347,6 +340,16 @@ fn clean_command(root: &Path, apply: bool, yes: bool, json: bool) -> Result<(), 
     }
     println!("Removed {} from the store.", bytes(done.store.remove_bytes + done.store.partial_bytes));
     Ok(())
+}
+
+/// Write the plan of a command that then changes something. With `--json` it goes to standard
+/// error: standard output holds only the JSON of what the command did.
+fn print_plan(text: &str, json: bool) {
+    if json {
+        eprint!("{text}");
+    } else {
+        print!("{text}");
+    }
 }
 
 fn clean_text(store: &Store, plan: &CleanPlan) -> String {

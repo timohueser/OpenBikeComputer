@@ -8,6 +8,7 @@ use clap::Args;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use super::api::word;
 use super::holding::{self, Need};
 use super::prepare_cli::{self, Context, Done, PrepareReview};
 use super::update_cli::{self, MachineCheck};
@@ -236,12 +237,7 @@ fn review(context: &Context, products: &[&dyn Product], asked: &Asked, today: &s
 /// Refuse a get whose review is not `expect`, or that this machine cannot do.
 fn check(review: &GetReview, expect: Option<&str>) -> Result<(), Error> {
     update_cli::expect("get", &review.id, expect)?;
-    if !review.machine.refusals.is_empty() {
-        return Err(Code::Blocked
-            .error(format!("this machine cannot do the get: {}; nothing changed", review.machine.refusals.join("; ")))
-            .fix("Do what each refusal says, or release space with `obc data clean`."));
-    }
-    Ok(())
+    review.machine.refuse("get", "Do what each refusal says, or release space with `obc data clean`.")
 }
 
 /// Review again in `run`, then fetch, then prepare one source after another.
@@ -273,12 +269,11 @@ fn get(context: &Context, products: &[&dyn Product], asked: &Asked, today: &str,
     Ok(got)
 }
 
-fn print(got: &Got) -> Result<(), Error> {
+fn print(got: &Got) {
     for (source, bytes) in &got.fetched {
         println!("{source}: fetched {}", runs::bytes(*bytes));
     }
     got.prepared.iter().for_each(prepare_cli::print_done);
-    Ok(())
 }
 
 fn print_review(review: &GetReview, json: bool) -> Result<(), Error> {
@@ -307,16 +302,9 @@ fn print_review(review: &GetReview, json: bool) -> Result<(), Error> {
                 text
             }
         };
-        let action = match work.action {
-            Action::Fetch => "fetch",
-            Action::Prepare => "prepare",
-        };
-        rows.push(vec![format!("  {action}"), text]);
+        rows.push(vec![format!("  {}", word(work.action)), text]);
     }
-    let machine = match review.machine.refusals.as_slice() {
-        [] => "this machine can do it".to_string(),
-        refusals => format!("this machine cannot do it: {}", refusals.join("; ")),
-    };
+    let machine = review.machine.text();
     rows.push(vec!["  machine".into(), machine]);
     rows.push(vec!["  start".into(), format!("obc data {}", review.args.join(" "))]);
     print_table(&rows);

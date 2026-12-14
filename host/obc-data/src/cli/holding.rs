@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::api::word;
 use super::{bytes, listing, overview, table, Code, Error};
 use crate::engine::runs;
 use crate::engine::Input;
@@ -132,11 +133,6 @@ fn home(roots: &[PathBuf], id: &str, format: Option<u32>) -> Result<Option<Home>
 /// A source that only a prepare reads: the prepared source that reads it stands for it in a bake.
 fn prepare_input(source: &Source) -> bool {
     source.kind == Kind::Data && source.keep == Keep::Prepared && source.fetch.kind != FetchKind::Prepared
-}
-
-/// The JSON word of an enum.
-fn word(value: impl Serialize) -> String {
-    serde_json::to_value(value).ok().and_then(|value| value.as_str().map(str::to_string)).unwrap_or_default()
 }
 
 /// The sources that the run of `args` gets: those of `get`, or the source of `source prepare` and
@@ -482,13 +478,10 @@ pub(super) fn region(
     }
 
     let mut by_layer: BTreeMap<String, RegionLayer> = BTreeMap::new();
+    let new =
+        |layer: &str| RegionLayer { layer: layer.to_string(), need: Need::Held, sources: Vec::new(), reason: None };
     for step in &listed.steps {
-        let layer = by_layer.entry(step.layer.name.to_string()).or_insert_with(|| RegionLayer {
-            layer: step.layer.name.to_string(),
-            need: Need::Held,
-            sources: Vec::new(),
-            reason: None,
-        });
+        let layer = by_layer.entry(step.layer.name.to_string()).or_insert_with(|| new(step.layer.name));
         for input in &step.inputs {
             let Input::Snapshot { source, .. } = input else { continue };
             if !layer.sources.contains(source) {
@@ -498,12 +491,7 @@ pub(super) fn region(
         }
     }
     for blocked in &listed.blocked {
-        let layer = by_layer.entry(blocked.layer.clone()).or_insert_with(|| RegionLayer {
-            layer: blocked.layer.clone(),
-            need: Need::Unknown,
-            sources: Vec::new(),
-            reason: None,
-        });
+        let layer = by_layer.entry(blocked.layer.clone()).or_insert_with(|| new(&blocked.layer));
         (layer.need, layer.reason) = (Need::Unknown, Some(blocked.reason.clone()));
     }
     out.layers = by_layer.into_values().collect();

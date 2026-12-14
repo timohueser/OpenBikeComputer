@@ -140,7 +140,7 @@ pub fn merged(root: &Path, commit: &str) -> Check {
         Ok(status) if status.success() => Check::passed(name),
         _ => Check::failed(
             name,
-            format!("commit {} of this checkout is not on origin/develop", &commit[..commit.len().min(12)]),
+            format!("commit {} of this checkout is not on origin/develop", super::short(commit)),
             "Check out a commit of develop in this checkout, then start `obc data ui` again. A pull request \
              deploys after it merges.",
             vec!["git switch --detach origin/develop".into()],

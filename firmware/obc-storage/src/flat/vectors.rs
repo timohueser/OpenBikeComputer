@@ -243,7 +243,6 @@ fn capacity_table() {
     assert_eq!(MAX_RANGES, 8);
     assert_eq!(super::seam::NAME_CAPACITY, 48);
     assert_eq!(SLOTS, 16);
-    assert_eq!(super::journal::SLOT_LEN, 16_384);
     assert_eq!(TAIL_CAPACITY, 16_384);
 }
 

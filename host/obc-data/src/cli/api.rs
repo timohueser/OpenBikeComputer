@@ -96,13 +96,18 @@ impl Code {
     }
 }
 
+/// The JSON word of an enum.
+pub(super) fn word(value: impl Serialize) -> String {
+    serde_json::to_value(value).ok().and_then(|value| value.as_str().map(str::to_string)).unwrap_or_default()
+}
+
 /// Finish the run once, with the error of the command, and keep that error.
 pub(super) fn finish_run<T>(run: crate::engine::runs::Run, mut result: Result<T, Error>) -> Result<T, Error> {
     let (id, detached) = (run.id().to_string(), run.detached());
-    let error = result.as_ref().err().map(|error| {
-        let code = serde_json::to_value(error.code).expect("a code serializes");
-        crate::engine::runs::RunError::new(code.as_str().unwrap_or_default(), &error.message, &error.fix)
-    });
+    let error = result
+        .as_ref()
+        .err()
+        .map(|error| crate::engine::runs::RunError::new(word(error.code), &error.message, &error.fix));
     if let Err(message) = run.finish(error) {
         // The status cannot say it. A detached run writes no error report, so its log gets it.
         if detached {
@@ -159,13 +164,23 @@ pub struct Detached {
     pub run: String,
 }
 
+/// Start the detached run of `args`, and write the run or follow it.
+pub(super) fn follow_detached(store: &crate::store::Store, args: &[String], json: bool) -> Result<(), Error> {
+    let run = runs::detach(store, args)?;
+    if json {
+        return print_json(&Detached { run });
+    }
+    eprintln!("obc data: run {run}");
+    super::runs_cli::follow(store, &run, false)
+}
+
 /// In the process that [`runs::detach`] started: do `work` in its run, write what it did with
 /// `print`, or exit with the status of its error, which the status and the log of the run have.
 /// `None` in another process.
 pub(super) fn detached<T>(
     store: &crate::store::Store,
     work: impl FnOnce(&mut runs::Run) -> Result<T, Error>,
-    print: impl FnOnce(&T) -> Result<(), Error>,
+    print: impl FnOnce(&T),
 ) -> Option<Result<(), Error>> {
     let id = std::env::var(runs::RUN).ok()?;
     // A program that a step starts is not this run.
@@ -175,10 +190,11 @@ pub(super) fn detached<T>(
         Ok(run) => run,
         Err(e) => return Some(Err(e.into())),
     };
-    Some(match work_in(run, work) {
+    match work_in(run, work) {
         Ok(done) => print(&done),
         Err(error) => std::process::exit(error.code.exit().into()),
-    })
+    }
+    Some(Ok(()))
 }
 
 /// Do `work` in `run`, and finish the run. A stop that came while the run started wrote only its
@@ -232,13 +248,6 @@ pub(super) fn start(
         None => eprintln!("obc data: run {run}"),
     }
     super::runs_cli::follow(store, &run, false)
-}
-
-pub(super) fn start_run(store: &crate::store::Store, args: &[&str]) -> Result<crate::engine::runs::Run, Error> {
-    let run = crate::engine::runs::Run::create(store, args.iter().copied())?;
-    let id = run.id();
-    eprintln!("obc data: run {id}; `obc data runs {id}` shows it");
-    Ok(run)
 }
 
 /// Refuse a command that writes the R2 target `name` without the credentials of its bucket in

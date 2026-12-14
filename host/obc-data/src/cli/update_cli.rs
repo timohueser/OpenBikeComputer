@@ -230,7 +230,7 @@ pub struct Started {
 }
 
 /// Write what an update did.
-fn print(updated: &Updated) -> Result<(), Error> {
+fn print(updated: &Updated) {
     for baked in &updated.baked {
         let verb = match (baked.unchanged, baked.reused) {
             (true, _) => "unchanged",
@@ -253,7 +253,6 @@ fn print(updated: &Updated) -> Result<(), Error> {
     if let Some(collected) = &updated.collection {
         println!("{}", collected.text());
     }
-    Ok(())
 }
 
 /// What an update reads and decides before it changes anything.
