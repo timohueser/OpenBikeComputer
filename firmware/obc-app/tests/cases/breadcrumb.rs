@@ -20,6 +20,7 @@ fn empty_then_cleared() {
     bc.push(0, LAT0);
     bc.push(1000, LAT0);
     bc.push(1001, LAT0);
+    assert!(!bc.is_empty());
     assert_eq!(bc.recent_iter().count(), 2, "a fix within the minimum spacing of the last one adds nothing");
     for i in 2..300 {
         bc.push(i * 1000, LAT0);

@@ -136,6 +136,7 @@ mod tests {
         assert!(image.ready_at_bearing_q4(1439));
         assert!(image.incomplete_at_bearing_q4(0));
         assert!(!image.incomplete_at_bearing_q4(2), "the neighbour column has coverage");
+        assert_eq!(column_of(361), 241, "a bearing takes its nearest column, not the one below");
         image.mark_incomplete(9);
         assert!(image.incomplete_at_bearing_q4(14) && !image.incomplete_at_bearing_q4(11));
         assert!(!image.ready_at_bearing_q4(24));
