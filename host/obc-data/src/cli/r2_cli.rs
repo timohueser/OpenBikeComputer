@@ -211,7 +211,7 @@ fn refuse_uncopied(bucket: &Bucket, keys: &[String], roots: &[PathBuf]) -> Resul
         let refused = |text: String| {
             Code::Usage
                 .error(format!("{text}; nothing was deleted"))
-                .fix(format!("Copy the versions first: `obc data source copy {id} --from TARGET`."))
+                .fix(format!("Check the mounted archive roots and restore any missing versions of `{id}` from backup."))
         };
         let Some(bytes) = bucket.read(&format!("sources/{id}/versions.json")).map_err(|e| Code::R2Failed.error(e))?
         else {

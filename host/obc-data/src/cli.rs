@@ -4,7 +4,6 @@
 mod api;
 mod archive_cli;
 mod bake_cli;
-mod copy_cli;
 mod deploy_cli;
 mod get_cli;
 mod holding;

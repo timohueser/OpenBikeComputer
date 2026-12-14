@@ -310,8 +310,8 @@ mod tests {
 
     use super::*;
     use crate::cli::{
-        copy_cli, deploy_cli, overview, prepare_cli, publish_cli, r2_cli, rollback_cli, router_cli, runs_cli,
-        serve_cli, setup_cli, unlock_cli, update_cli,
+        deploy_cli, overview, prepare_cli, publish_cli, r2_cli, rollback_cli, router_cli, runs_cli, serve_cli,
+        setup_cli, unlock_cli, update_cli,
     };
     use crate::engine::runs::{Status, View};
 
@@ -335,14 +335,13 @@ mod tests {
                 generator.subschema_for::<crate::cli::holding::RegionSources>(),
             ),
             schema(
-                "`source refresh`, `source copy`, `serve --detach`, `deploy WHAT --expect`, `r2 legacy --delete`",
+                "`source refresh`, `serve --detach`, `deploy WHAT --expect`, `r2 legacy --delete`",
                 generator.subschema_for::<Detached>(),
             ),
             schema("`get`", generator.subschema_for::<update_cli::Started>()),
             schema("`get --dry-run`", generator.subschema_for::<crate::cli::get_cli::GetReview>()),
             schema("`source prepare`", generator.subschema_for::<update_cli::Started>()),
             schema("`source prepare --dry-run`", generator.subschema_for::<prepare_cli::PrepareReview>()),
-            schema("`source copy --dry-run`", generator.subschema_for::<copy_cli::CopyPlan>()),
             schema("`fetch`", generator.subschema_for::<crate::cli::Fetched>()),
             schema("`archive status`", generator.subschema_for::<crate::datasets::ArchiveStatus>()),
             schema("`archive get`, `archive verify`", generator.subschema_for::<crate::datasets::ArchiveDataset>()),

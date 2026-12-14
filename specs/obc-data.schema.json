@@ -595,60 +595,6 @@
       ],
       "type": "object"
     },
-    "CopiedVersion": {
-      "properties": {
-        "copy": {
-          "$ref": "#/$defs/Downloads",
-          "description": "The files that the home lacks."
-        },
-        "held": {
-          "$ref": "#/$defs/Downloads",
-          "description": "The files that the home holds."
-        },
-        "manifest_sha256": {
-          "type": "string"
-        },
-        "version": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "version",
-        "manifest_sha256",
-        "copy",
-        "held"
-      ],
-      "type": "object"
-    },
-    "CopyPlan": {
-      "description": "What a copy does.",
-      "properties": {
-        "from": {
-          "type": "string"
-        },
-        "root": {
-          "description": "The archive root of the home of the source.",
-          "type": "string"
-        },
-        "source": {
-          "type": "string"
-        },
-        "versions": {
-          "description": "Each version of the target, oldest first.",
-          "items": {
-            "$ref": "#/$defs/CopiedVersion"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "source",
-        "from",
-        "root",
-        "versions"
-      ],
-      "type": "object"
-    },
     "CredentialSet": {
       "additionalProperties": false,
       "description": "What `source credential` wrote. It never holds a value.",
@@ -2413,13 +2359,6 @@
         "source": {
           "type": "string"
         },
-        "stale": {
-          "description": "Each target whose serving release reads an older version, with those layers: they are stale\nonce the version is complete.",
-          "items": {
-            "$ref": "#/$defs/StaleReaders"
-          },
-          "type": "array"
-        },
         "version": {
           "description": "The version that the run makes: the UTC date when its first run started, with `.2`, `.3`\nand so on after the first version of that day.",
           "type": "string"
@@ -2442,7 +2381,6 @@
         "done",
         "cost",
         "machine",
-        "stale",
         "args"
       ],
       "type": "object"
@@ -3782,32 +3720,6 @@
         "source",
         "version",
         "retrieved"
-      ],
-      "type": "object"
-    },
-    "StaleReaders": {
-      "properties": {
-        "error": {
-          "description": "Why the target cannot be read; `null` when it can.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "layers": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "target": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "target",
-        "layers",
-        "error"
       ],
       "type": "object"
     },

@@ -1,9 +1,9 @@
 # obc data prepared sources
 
-The versions of the prepared sources in the archive, the commands that make and copy them, and
+The versions of the prepared sources in the archive, the command that makes them, and
 the producer `terrain`, whose rules the other [producers](obc-data-producers.md) share.
 
-- Writers: `host/obc-data` (`source prepare`, `source copy`, `unlock --source`); the producers of
+- Writers: `host/obc-data` (`source prepare`, `unlock --source`); the producers of
   the `obc data` binary of `host/obc-data-steps`.
 - Readers: `host/obc-data` (the fetch of a prepared source).
 - Code authority: `host/obc-data` (`prepared.rs`); `host/obc-data-steps` (the producers).
@@ -33,7 +33,7 @@ home holds:
 
 | Path | Holds |
 | --- | --- |
-| `prepared/<id>/lock.json` | The lock of the source: one prepare or copy at a time. It has the format of the [lock](obc-data-targets.md#lock) of a target |
+| `prepared/<id>/lock.json` | The lock of the source: one prepare at a time. It has the format of the [lock](obc-data-targets.md#lock) of a target |
 | `prepared/<id>/versions.json` | The complete versions, oldest first |
 | `prepared/<id>/<version>/<path>` | A file of the version. Immutable |
 | `prepared/<id>/<version>/manifest.json` | The manifest of the version, written last. Immutable |
@@ -98,10 +98,8 @@ The manifest is compact JSON with the keys of each object in byte order:
    exist, such as a drive that is not mounted: that root can be the home. A source without a home
    gets one in the first root with 4 GiB free. To put it in another root, a person makes the empty
    folder `prepared/<id>/` there first. A run that made the home and then refuses or fails
-   removes the home again while it holds only the lock. While
-   a target of `data/targets.toml` lists a version in its legacy folder `sources/<id>/` that the
-   home lacks, with its manifest SHA-256 and that manifest, or cannot be read, the prepare
-   refuses: [copy](#copy) it first.
+   removes the home again while it holds only the lock. Neither the review nor the prepare
+   reads release targets.
 2. A new version takes the first name of the day that is after each version of that day in
    `versions.json` and has no manifest in the home. A run keeps its work in
    `prepared/<id>/<version>/` of the [store](obc-data-store.md#store) of its machine. The same command
@@ -120,8 +118,7 @@ The manifest is compact JSON with the keys of each object in byte order:
    producer says its programs take, and into the archive (unknown without such a version), the
    check of this machine as in the [review](obc-data-targets.md#review) of an update, which also refuses when the source or an input has a
    `credential` that is not on the machine, or when the root lacks the free space for the bytes of
-   the version and 4 GiB more, and for each target of `data/targets.toml` the
-   layers of its serving release that read an older version. `--dry-run` writes it. Its id is the
+   the version and 4 GiB more. `--dry-run` writes the review. Its id is the
    first 12 hex digits of the SHA-256 of the canonical JSON of the source, the root, the
    version, the format, the revision, the scope, the languages, `publish_text` and each planned
    input, including its archive path, URL, size and object identity. With `--expect ID`, the
@@ -192,30 +189,6 @@ No command deletes a complete version: the archive is its only copy, and a relea
 serves or keeps for its rollback can read any version. A [collection](obc-data-targets.md#collection) of a target and
 a [clean](obc-data-store.md#clean) of the store never change the archive. The store of a machine keeps the files of
 a version that a release of one of its targets reads, as [Clean](obc-data-store.md#clean) says.
-
-## Copy
-
-`obc data source copy ID --from TARGET` copies the versions of a prepared source from the legacy
-folder `sources/<id>/` of a target into its home. That folder has the layout of the home. The
-copy only reads the target.
-
-- The home is that of a prepare, and so are its refusals. The copy is a detached [run](obc-data-layers.md#runs) that
-  holds the lock of the source.
-- It takes the versions of `sources/<id>/versions.json`, oldest first. A version that the home
-  lists with the same manifest SHA-256 is copied. A version that the home lists with another one,
-  or a manifest whose SHA-256 is not that of its entry, refuses the copy before it writes a file.
-- Each file of a version that the home lacks downloads into the store, with the check of its
-  SHA-256 against the manifest, and then goes into the home as a copy. A file that the home holds
-  with another size refuses the copy; the fix deletes it. Of a version that the home does not
-  list, the run reads each file that the home held before and refuses one with another SHA-256.
-  Each file that the version reuses must be in the home. Then the copy writes the manifest, adds
-  the version to `versions.json`, and deletes the `.part` files that a stopped copy left in the
-  folder of the version. A copy that stops resumes.
-- `--dry-run` writes the root of the home and, for each version, the files and the bytes to copy
-  and those in place, and changes nothing. The run refuses when the root or the store lacks the
-  free space for the bytes to copy and 4 GiB more; when they share a file system, it needs the
-  space twice there.
-- The files stay in the store; a [clean](obc-data-store.md#clean) deletes those that no release reads.
 
 ## `terrain`
 
