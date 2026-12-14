@@ -136,8 +136,8 @@ height of the feature, which starts at 0. A height is in metres in the vertical 
   `highway`. The class of a track is its `railway`, or `rack` when it has a `rack` tag other than
   `no`. The class of another way is its `highway`.
 - The options of the step hold, in the order of the table, the grade, smoothing length, half-width,
-  shoulder, sidewalk width and margin, snap distance (`snap_m`) and alignment fields of each class. They also hold the
-  half-width and shoulder caps of each finish in
+  shoulder, sidewalk width and margin, snap distance (`snap_m`), corner radius and alignment fields
+  of each class. They also hold the half-width and shoulder caps of each finish in
   [`data/trailview/finishes.json`](../data/trailview/finishes.json) and the fields used by Levels.
 - The carriageway half-width of a non-track way with a numeric `width` prefix is half that
   number, clamped to 0.4–15 m. Otherwise the half-width is `half_m` of its class, capped by
@@ -235,10 +235,14 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
    the junction: a side square to the road leaves the band where its centre line does, and a side
    straight on from the end of a through road keeps its approach. The angle at the junction does not
    matter: OSM often draws a side's first metres across the road before it runs on beside it. The
-   approach ends at the first gap, the next junction, the vertex before one that a bridge or a
-   tunnel shares, or 30 m, where the bed rule takes over if applicable. The side takes the height at
-   its foot on that arm. The end stays in the alignment. On leaving the overlap the grade limit
-   applies, or the ramp of rule 5 runs from the end of the extended approach.
+   side extends the approach too while the ground plan's corner round of the two reaches it: a
+   circle of the lesser `corner_radius_m` of their classes that touches the side's carriageway edge
+   overlaps the arm's carriageway, within the first 20 m of the side, where the ground plan fits its
+   rounds (`extent_m` of `plan.json`). The approach ends at the first gap, the next junction, the
+   vertex before one that a bridge or a tunnel shares, the middle of a link that is a side road at
+   its next junction too, or 30 m, where the bed rule takes over if applicable. The side takes the
+   height at its foot on that arm. The end stays in the alignment. On leaving the overlap the grade
+   limit applies, or the ramp of rule 5 runs from the end of the extended approach.
 7. Beds: ways side by side lie on one bed (rule 8).
 8. A vertex of a way is beside the nearest way that meets each of these conditions:
    1. That way runs within 26° of the way, it is not of the way's stroke (see Alignment), and the

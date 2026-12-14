@@ -62,6 +62,9 @@ const VERTEX_M: f64 = 10.0;
 /// that meets a path, for APPROACH_PATH_M.
 const APPROACH_M: f64 = 4.0;
 const APPROACH_PATH_M: f64 = 1.5;
+/// The ground plan fits a junction's corner round within the first `extent_m` of `plan.json` of each arm; past it the
+/// round shrinks. A side holds the through road's surface for its round at most this far.
+const ROUND_RUN_M: f64 = 20.0;
 /// A way without a grade limit leaves a road with one as a ramp: for RAMP_M from the junction its
 /// grade differs from the terrain's under it by at most RAMP_GRADE, the owner's choice for a path.
 /// The ramps are solved last, with all else fixed, so a ramp never moves a road. Where the terrain
@@ -179,6 +182,8 @@ pub struct Class {
     pub sidewalk_margin_m: f64,
     /// An end within this of another way's carriageway meets it (`join`), as the ground plan's snap.
     pub snap_m: f64,
+    /// The radius of the ground plan's round where two classes meet: the lesser of the two.
+    pub corner_radius_m: f64,
 }
 
 impl Class {

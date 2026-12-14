@@ -15,7 +15,7 @@ const FIELDS: [&str; 7] = ["kind", "geometry", "match", "keep", "height", "min_z
 const HEIGHTS: [&str; 4] = ["surface", "pad", "profile", "none"];
 /// The fields of a road class that the road solver and the width rule read. The other fields of the
 /// table are the stamp profile of the engine, which `builder/web` checks.
-const CLASS_FIELDS: [&str; 12] = [
+const CLASS_FIELDS: [&str; 13] = [
     "half_m",
     "shoulder_m",
     "grade",
@@ -28,6 +28,7 @@ const CLASS_FIELDS: [&str; 12] = [
     "sidewalk_m",
     "sidewalk_margin_m",
     "snap_m",
+    "corner_radius_m",
 ];
 /// The widest sidewalk: the walk byte of the engine's mask holds no more (`mask-walk.wgsl`).
 pub const SIDEWALK_MAX_M: f64 = 2.0;
@@ -353,6 +354,7 @@ pub fn classes(table: &Value) -> Result<(Vec<String>, Classes), String> {
             sidewalk_m: field("sidewalk_m"),
             sidewalk_margin_m: field("sidewalk_margin_m"),
             snap_m: field("snap_m"),
+            corner_radius_m: field("corner_radius_m"),
         });
     }
     let path = names.iter().position(|n| n == "path").unwrap();
