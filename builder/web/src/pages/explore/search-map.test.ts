@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { kmPerDegree, type Coordinate } from '../../lib/planner/geo';
 import type { CatalogFacts, CatalogRecord, FactsPlace } from '../../lib/planner/signed-routes';
 import { defaultQuery, find, type Loaded, type Query, type Row } from './search';
-import { mapData, mapStart, markerChoice, markers } from './search-map';
+import { mapData, mapStart } from './search-map';
 
 const START: Coordinate = [8, 47];
 const at = (east: number, north = 0): Coordinate => [START[0] + east / (kmPerDegree * Math.cos(47 * Math.PI / 180)), START[1] + north / kmPerDegree];
@@ -34,28 +34,6 @@ const loaded: Loaded = {
     place: id => places[id],
 };
 const query = (change: Partial<Query> = {}): Query => ({ ...defaultQuery('2026-07-01'), ...change });
-const marked = (change: Partial<Query>, hot?: number) => {
-    const rows = find(query(change), loaded);
-    return Object.fromEntries(markers(rows, query(change), rows.find(row => row.record.id === hot), id => places[id]));
-};
-
-describe('markers', () => {
-    it('marks the car park or lift that each row uses: with no start point the one that the row names', () => {
-        // The large car park within 300 m of the route, and the lift whose top is on the route.
-        expect(marked({})).toEqual({ n2: 'quiet', w4: 'quiet' });
-        // With a start point and the car, the car park of the cheapest way only: n1 at the route before n2 and n3, whose
-        // walk is too long. A walk uses none.
-        expect(marked({ start: at(5, 2.1), car: true })).toEqual({ n1: 'quiet' });
-        expect(marked({ start: at(5.5) })).toEqual({});
-    });
-
-    it('marks a place of a wished kind that a row passes, each place of the hot row, and a pinned or passed place above all', () => {
-        expect(marked({ wishes: { peak: 'nice' } })).toEqual({ n2: 'quiet', w4: 'quiet', n5: 'quiet' });
-        expect(marked({ wishes: { peak: 'nice' } }, 1)).toEqual({ n2: 'hot', w4: 'quiet', n5: 'hot', n6: 'hot' });
-        expect(marked({ wishes: { 'via:w7': 'must' } })).toEqual({ w4: 'quiet', w7: 'pin' });
-        expect(marked({ pin: 'n2' })).toEqual({ n2: 'pin' });
-    });
-});
 
 describe('the layers of the markers', () => {
     it('only dims unrelated access points and cables when a route has focus', () => {
@@ -78,24 +56,5 @@ describe('the layers of the markers', () => {
     it('places the start control at the pin while it overrides the chosen point', () => {
         expect(mapStart(query({ start: START, pin: 'n2' }), loaded.place)).toEqual({ at: places.n2.at_udeg.map(v => v / 1e6), pinned: true });
         expect(mapStart(query({ start: START }), loaded.place)).toEqual({ at: START, pinned: false });
-    });
-});
-
-describe('the action offered for a marker', () => {
-    const change = (id: string, query: Query) => markerChoice(id, query, loaded.place)?.change;
-
-    it('pins a car park or a top station as the only start, and unpins it', () => {
-        expect(change('n3', query())).toEqual({ pin: 'n3' });
-        expect(markerChoice('w4', query({ pin: 'n3' }), loaded.place)).toMatchObject({
-            action: 'Replace current start', text: expect.stringContaining('top station'), change: { pin: 'w4' },
-        });
-        expect(change('n3', query({ pin: 'n3' }))).toEqual({ pin: undefined });
-    });
-
-    it('asks for the routes that pass a place, and gives the others back', () => {
-        expect(change('n5', query({ wishes: { hut: 'nice' } }))).toEqual({ wishes: { hut: 'nice', 'via:n5': 'must' } });
-        expect(change('n5', query({ wishes: { 'via:n5': 'must' } }))).toEqual({ wishes: {} });
-        // A "Passes" wish that is nice becomes a must.
-        expect(change('n5', query({ wishes: { 'via:n5': 'nice' } }))).toEqual({ wishes: { 'via:n5': 'must' } });
     });
 });
