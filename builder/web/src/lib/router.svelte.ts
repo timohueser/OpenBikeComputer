@@ -6,8 +6,6 @@
 
 import { parseRoute, ROUTES, type Route } from "./routes";
 
-export type { Route };
-
 class Router {
     route = $state<Route>("home");
     id = $state<string | undefined>();

@@ -2,7 +2,7 @@
 // the published size and SHA-256. Cells and satellite documents use the same
 // verification path so the browser never assembles untrusted input.
 
-export interface BytePin {
+interface BytePin {
     bytes: number;
     sha256: string;
 }
@@ -12,7 +12,7 @@ export interface BytePin {
  * connection dropped mid-body looks like once the reader has ended cleanly, and that is
  * worth another attempt. `long` and `checksum` mean the origin served *something else*.
  */
-export type VerificationFault = "short" | "long" | "checksum";
+type VerificationFault = "short" | "long" | "checksum";
 
 export class BytesVerificationError extends Error {
     constructor(
@@ -39,13 +39,13 @@ export class HttpStatusError extends Error {
     }
 }
 
-export interface DownloadProgress {
+interface DownloadProgress {
     received: number;
     total: number;
 }
 
 /** How `withRetry` tries again. */
-export interface RetryOptions {
+interface RetryOptions {
     signal?: AbortSignal;
     /** How many times one request goes out before the failure is the answer.
      *  1 disables retrying. */

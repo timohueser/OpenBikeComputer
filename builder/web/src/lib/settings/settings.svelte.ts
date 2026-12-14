@@ -20,14 +20,12 @@ export interface Settings {
 const KEY = 'obc-settings';
 /** The ranges of the device (`firmware/obc-app/src/effort.rs`). */
 export const RANGES = { maxHr: { min: 120, max: 220 }, ftp: { min: 50, max: 600 } } as const;
-const MAX_HR = [RANGES.maxHr.min, RANGES.maxHr.max] as const;
-const FTP = [RANGES.ftp.min, RANGES.ftp.max] as const;
 
-function riderValue(value: unknown, [low, high]: readonly [number, number]): RiderValue | null {
+function riderValue(value: unknown, { min, max }: { min: number; max: number }): RiderValue | null {
     if (typeof value !== 'object' || value === null) return null;
     const { value: number, at, device } = value as Record<string, unknown>;
     if (typeof number !== 'number' || !Number.isFinite(number) || typeof at !== 'number' || !Number.isFinite(at) || typeof device !== 'boolean') return null;
-    return { value: Math.min(Math.max(number, low), high), at, device };
+    return { value: Math.min(Math.max(number, min), max), at, device };
 }
 
 /** The valid fields of `value`, and the defaults for the others. */
@@ -36,8 +34,8 @@ export function readSettings(value: unknown): Settings {
     return {
         units: fields.units === 'mi' ? 'mi' : 'km',
         photos: fields.photos === 'always' ? 'always' : 'ask',
-        maxHr: riderValue(fields.maxHr, MAX_HR),
-        ftp: riderValue(fields.ftp, FTP),
+        maxHr: riderValue(fields.maxHr, RANGES.maxHr),
+        ftp: riderValue(fields.ftp, RANGES.ftp),
     };
 }
 

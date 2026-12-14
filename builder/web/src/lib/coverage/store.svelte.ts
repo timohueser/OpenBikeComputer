@@ -19,7 +19,6 @@ import {
     loadCustomSkins,
     persistCustomSkins,
     prepareCustomSkin,
-    validateCustomSkin,
     type CustomSkinRecord,
     type SkinStorage,
 } from "../skin/custom";
@@ -120,41 +119,6 @@ export class CoverageStore {
         void this.loadIndices();
     }
 
-    /** Carry user intent into one new catalog, with no old satellite or resolver cache. */
-    refreshed(client: CatalogClient, rootBody: string): CoverageStore {
-        const next = new CoverageStore(client, rootBody, this.skinStorage);
-        next.selection = this.selection;
-        next.nextPartId = this.nextPartId;
-        next.boxCount = this.boxCount;
-        for (const part of next.selection.parts) {
-            if (part.kind !== "region") continue;
-            if (next.region(part.regionId)) void next.fetchRegionCells(part.regionId);
-            else next.regionErrors = new Map(next.regionErrors).set(part.regionId, "This region is no longer in the map catalog. Remove it or choose another region.");
-        }
-        const carried = this.customSkinRecords.filter((record) =>
-            !next.customSkinRecords.some((stored) => stored.skin.id === record.skin.id) &&
-            validateCustomSkin(record.skin, next.catalog.schema),
-        );
-        if (carried.length) {
-            const records = [...next.customSkinRecords, ...carried];
-            persistCustomSkins(next.skinStorage, next.catalog.schema, records);
-            next.customSkinRecords = records;
-        }
-        if (next.lightSkins.some((skin) => skin.id === this.lightSkinId)) next.lightSkinId = this.lightSkinId;
-        if (next.darkSkins.some((skin) => skin.id === this.darkSkinId)) next.darkSkinId = this.darkSkinId;
-        if (next.lightSkinId !== this.lightSkinId || next.darkSkinId !== this.darkSkinId) {
-            next.refreshNotice = "A previous map style is unavailable. Check the new map style before downloading.";
-        }
-        return next;
-    }
-
-    refreshNotice = $state<string | null>(null);
-
-    /** Resolver cache effectiveness, for tests and devtools. Not rendered. */
-    get resolverStats(): { computed: number; reused: number } {
-        return this.resolver.stats;
-    }
-
     private async loadIndices(): Promise<void> {
         try {
             // Accept all indices together so the download total is complete.
@@ -167,12 +131,6 @@ export class CoverageStore {
         } catch (e) {
             this.indexError = e instanceof Error ? e.message : String(e);
         }
-    }
-
-    /** Retry after a failed index load. */
-    reloadIndices(): void {
-        this.indexError = null;
-        void this.loadIndices();
     }
 
     private get ctx(): SelectionContext | null {
@@ -409,24 +367,16 @@ export class CoverageStore {
         }
         this.drawError = null;
         this.boxCount += 1;
-        const midLat = (box.minLat + box.maxLat) / 2;
-        const midLon = (box.minLon + box.maxLon) / 2;
+        // "Box — <the smallest catalog region under its centre>", because "Box 3" tells nobody which box to remove.
+        // Containment is tested against the region's boundary rings, not its bounding box: a box centred in the sea
+        // inside Italy's bbox is not "Box — Italy".
+        const best = this.regionsAt((box.minLat + box.maxLat) / 2, (box.minLon + box.maxLon) / 2)[0];
         this.selection = withPart(this.selection, {
             kind: "box",
             id: `part-${this.nextPartId++}`,
-            name: this.areaName("Box", midLat, midLon, this.boxCount),
+            name: best ? `Box — ${best.name}` : `Box ${this.boxCount}`,
             box,
         });
-    }
-
-    /** "Box — <the smallest catalog region under its centre>", because "Box 3"
-     *  tells nobody which box to remove. Containment is tested against the
-     *  region's actual boundary rings, not its bounding box: a box centred in the
-     *  sea inside Italy's bbox is not "Box — Italy". Falls back to a counter
-     *  off-catalog. */
-    private areaName(prefix: string, midLat: number, midLon: number, count: number): string {
-        const best = this.regionsAt(midLat, midLon)[0];
-        return best ? `${prefix} — ${best.name}` : `${prefix} ${count}`;
     }
 
     /** The regions and the boxes of the selection, and the ids of the two skins, as plain values that a database can store. */
