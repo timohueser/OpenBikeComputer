@@ -210,8 +210,7 @@ use crate::device_core::{DfuTag, OperationToken};
 pub enum DfuIntent {
     /// Validate the staged package and report what it holds. Read-only and free to refuse.
     ScanRequested,
-    /// Arm the update and reboot into the bootloader. Admissible only while
-    /// [`DfuCapabilities::install`](crate::device_core::DfuCapabilities) holds.
+    /// Arm the update and reboot into the bootloader.
     InstallRequested,
 }
 

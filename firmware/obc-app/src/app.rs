@@ -436,8 +436,7 @@ pub struct App {
     /// The free-space refresh, its token, and the figure the System screen prints.
     pub(crate) storage: StorageInfo,
     /// The DeviceCore coordinator's own state: every cross-domain connection, the levels a stage
-    /// detects an edge against, the current [`Capabilities`](crate::device_core::Capabilities)
-    /// and the re-entrancy guard. Nothing here decides a product rule.
+    /// detects an edge against, and the re-entrancy guard. Nothing here decides a product rule.
     pub(crate) pass: crate::device_core::pass::PassState,
     /// The running firmware version string, fed by the host at boot. Resident because the System
     /// screen draws on a frame with no `Reader`.
@@ -2626,7 +2625,7 @@ impl App {
     /// Whether this device can record a ride at all. A host reads it for the same reason a
     /// screen does: to not ask for something the device cannot do.
     pub fn can_record(&self) -> bool {
-        self.pass.capabilities.recorder.record
+        self.store_mounted()
     }
 
     /// Whether a ride is open: recording, paused, or closing.

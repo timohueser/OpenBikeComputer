@@ -17,9 +17,7 @@ pub use slots::{EffectSlots, OutcomeSlots, Slot, SlotFull};
 pub use storage_info::{StorageInfoEffect, StorageInfoError, StorageInfoIntent, StorageInfoOutcome};
 
 pub use shared::{
-    BondCapabilities, BondTag, Capabilities, CatalogCapabilities, CatalogTag, DeviceFacts, DfuCapabilities, DfuTag,
-    ExternalFacts, FactMergeError, MetadataTag, NavigatorCapabilities, NavigatorTag, OperationToken, PlatformSupport,
-    RecorderCapabilities, RecorderTag, Revision, RouteUpload, SettingsCapabilities, SettingsTag,
-    StorageInfoCapabilities, StorageInfoTag, StoreIdentity, StoreRevision, TokenSource, TransferState, TripUpload,
-    UpdateResult,
+    BondTag, CatalogTag, DfuTag, ExternalFacts, FactMergeError, MetadataTag, NavigatorTag, OperationToken,
+    PlatformSupport, RecorderTag, Revision, RouteUpload, SettingsTag, StorageInfoTag, StoreIdentity, StoreRevision,
+    TokenSource, TransferState, TripUpload, UpdateResult,
 };
