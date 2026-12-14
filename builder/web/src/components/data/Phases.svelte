@@ -13,7 +13,7 @@
         <li class={state ?? "waits"}>
             <span aria-hidden="true">{state ? MARK[state] : "○"}</span>
             {phase}
-            <span class="hidden">{state ?? "waits"}</span>
+            <span class="visually-hidden">{state ?? "waits"}</span>
             {#if waiting}<span class="why">: {waiting}</span>{/if}
         </li>
     {/each}
@@ -51,12 +51,5 @@
     .failed,
     .stopped {
         border: 2px solid;
-    }
-    .hidden {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
     }
 </style>

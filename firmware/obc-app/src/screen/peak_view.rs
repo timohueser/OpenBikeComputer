@@ -53,9 +53,7 @@ impl PeakViewScreen {
     pub fn set_status(&mut self, status: Status) -> bool {
         let changed = self.status != status;
         if matches!(status, Status::Waiting | Status::Unavailable) {
-            self.browse_heading_q4 = None;
-            self.browse_position = None;
-            self.selected = None;
+            self.invalidate_map();
         }
         self.status = status;
         changed
@@ -162,14 +160,12 @@ impl PeakViewScreen {
                     self.browse_position = Some((profile.observer_lat, profile.observer_lon));
                     self.browse_heading_q4 = Some(heading);
                 } else {
-                    self.selected = None;
-                    self.browse_position = None;
+                    self.invalidate_map();
                 }
                 Transition::None
             }
-            Gesture::Back if self.browse_heading_q4.take().is_some() => {
-                self.selected = None;
-                self.browse_position = None;
+            Gesture::Back if self.browse_heading_q4.is_some() => {
+                self.invalidate_map();
                 Transition::None
             }
             Gesture::Back => Transition::Pop,

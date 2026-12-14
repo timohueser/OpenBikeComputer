@@ -1,5 +1,6 @@
 import type { Gpu } from '../gpu/device';
 import { wgsl } from '../gpu/wgsl';
+import { smoothstep } from './eclipse';
 
 /** Texels a side of each cascade's map (SHADOW_SIDE of shadow.wgsl), and its mip levels. */
 const SIDE = 2048, LEVELS = Math.log2(SIDE) + 1;
@@ -257,9 +258,4 @@ function mipPipeline({ device }: Gpu): Promise<GPURenderPipeline> {
         label: 'shadow mips', layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }), vertex: { module, entryPoint: 'mip_vertex' },
         fragment: { module, entryPoint: 'mip_fragment', targets: [] }, depthStencil: { format: SHADOW_FORMAT, depthWriteEnabled: true, depthCompare: 'always' },
     });
-}
-
-function smoothstep(edge0: number, edge1: number, x: number): number {
-    const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
-    return t * t * (3 - 2 * t);
 }

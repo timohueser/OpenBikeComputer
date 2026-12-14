@@ -37,6 +37,7 @@
                 onclick={() => onopen(row)}>
                 <span class="picture">
                     <SignedPicture {item} {oncover} row />
+                    {#if row.record.made}<span class="generated">Generated</span>{/if}
                     {#if row.record.kind !== 'bicycle'}<span class="grade">{grade ?? 'Ungraded'}</span>{/if}
                 </span>
                 <strong title={item.name}>{item.name}</strong>
@@ -103,7 +104,7 @@
         border-radius: var(--radius-frame);
         margin-bottom: 2px;
     }
-    .grade {
+    .grade, .generated {
         position: absolute;
         bottom: 6px;
         left: 6px;
@@ -113,6 +114,7 @@
         font-size: 12px;
         font-weight: 700;
     }
+    .generated { left: auto; right: 6px; }
     strong {
         display: block;
         max-width: 100%;

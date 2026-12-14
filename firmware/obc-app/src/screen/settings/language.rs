@@ -6,6 +6,7 @@ use obc_render::Surface;
 use crate::input::Gesture;
 use crate::screen::vocab::chrome::{title_frame, LIST_TOP};
 use crate::screen::vocab::flags::draw_flag;
+use crate::screen::vocab::list;
 use crate::screen::vocab::rows::{choice_row, row_rect, ROW_GAP, ROW_ONE};
 use crate::screen::{Ctx, Render, Transition};
 use crate::settings::Language;
@@ -29,10 +30,7 @@ impl LanguageScreen {
 
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
         match g {
-            Gesture::Step(n) => {
-                self.selected = crate::screen::vocab::list::step_selection(self.selected, n, Language::COUNT);
-                Transition::None
-            }
+            Gesture::Step(n) => list::on_step(&mut self.selected, n, Language::COUNT),
             Gesture::Press => {
                 cx.settings.language = self.cursor();
                 Transition::Pop

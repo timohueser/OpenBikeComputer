@@ -53,7 +53,6 @@ impl HomeScreen {
             // The Menu is the single door into the app.
             Gesture::Press => Transition::Push(Screen::Menu(MenuScreen::new())),
             // Back-hold reaches the Menu through the global escape, not through this screen.
-            Gesture::BackHold => Transition::None,
             _ => Transition::None,
         }
     }

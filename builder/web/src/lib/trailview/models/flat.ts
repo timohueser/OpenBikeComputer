@@ -1,7 +1,7 @@
 // Models of flat faces: triangles in one colour each, in metres, z up, for the structures and the kinds.
 // A model has no normals: the anchored mesh lights each face flat, from its own slope; `geometry` gives
 // the instances its face normals.
-import { random, type Geometry, type Vec } from './shape';
+import { linear, random, type Geometry, type Vec } from './shape';
 
 export { random, type Vec };
 
@@ -150,16 +150,11 @@ export function roof(m: Model, [x, y, z]: Vec, width: number, length: number, pi
     return m.prism([[x - h, z], [x + h, z], [x, z + ridge]], y - length / 2, y + length / 2, wall);
 }
 
-const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+export const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const norm = (a: Vec): Vec => {
     const l = Math.hypot(...a) || 1;
     return [a[0] / l, a[1] / l, a[2] / l];
-};
-
-const linear = (byte: number) => {
-    const c = byte / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 };
 
 /** A model as the instances read a mesh: each face's own corners, its normal and its colour in linear light. */
@@ -170,7 +165,7 @@ export function geometry(model: Model): Geometry {
     model.colours.forEach((colour, f) => {
         const i = 9 * f, u = [p[i + 3] - p[i], p[i + 4] - p[i + 1], p[i + 5] - p[i + 2]], w = [p[i + 6] - p[i], p[i + 7] - p[i + 1], p[i + 8] - p[i + 2]];
         const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1;
-        const rgb = [colour & 255, (colour >> 8) & 255, (colour >> 16) & 255].map(linear);
+        const rgb = [colour & 255, (colour >> 8) & 255, (colour >> 16) & 255].map(c => linear(c / 255));
         for (let k = 0; k < 3; k++) {
             out.normal.push(n[0] / l, n[1] / l, n[2] / l);
             out.color.push(...rgb);

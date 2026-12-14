@@ -14,6 +14,15 @@ function row(id: number, facts: Partial<CatalogFacts> = {}, record: Partial<Cata
 const place = () => undefined;
 const measured = { ridge_m: 1000, ridge_longest_m: 600 };
 
+it('spreads preview cards across destinations without hiding longer options in the collection', () => {
+    const walks = ['lake', 'lake', 'falls', 'peak'].map((objective, i) => row(i, { canopy_pct: 80 }, {
+        made: { start: 'Station', access: 'n3', objective, relations: [1, 2], unknown: 10, graded: 90 },
+    }));
+    const forest = previews(collections(walks, place), 9)[0];
+    expect(forest.cards.map(r => r.record.id)).toEqual([0, 2, 3]);
+    expect(forest.rows).toEqual(walks);
+});
+
 it('requires total length, continuity and share on the original line, regardless of the return leg', () => {
     expect(ridge({ ...row(1, measured), shape: 'back', length_m: 10000 })).toBe(true);
     expect(ridge(row(2, { ...measured, ridge_m: 999 }, { length_m: 4000 }))).toBe(false);

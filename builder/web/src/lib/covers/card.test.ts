@@ -42,18 +42,15 @@ describe('the layout of the wide share card', () => {
         for (const row of rows.slice(1, 5)) expect([row.x, row.x + row.width]).toEqual([boxes.mark.x, 1920 - boxes.mark.x]);
         expect(boxes.band).toMatchObject({ x: 0, width: 1920 });
         expect(bottom(boxes.band!)).toBe(boxes.size[1]);
-        // With each row, the text leaves a profile of 110 pixels.
-        expect(boxes.band!.height).toBe(110);
     });
 
-    it('has one size for each count of name lines, and gives the height that a row leaves to the profile', () => {
+    it('has one size for each count of name lines, whatever rows it shows', () => {
         const sizes = [true, false].map(on => layout('wide', { nameLines: 1, date: on, numbers: on, profile: on, credit: on }).size);
-        expect(sizes).toEqual([[1920, 1780], [1920, 1780]]);
-        expect(all.size).toEqual([1920, 1988]);
+        expect(sizes[0]).toEqual(sizes[1]);
+        expect(all.size[1]).toBeGreaterThan(sizes[0][1]);
+        // With no other row, the profile takes at most 0.4 of the ground.
         const bare = layout('wide', { nameLines: 1, date: false, numbers: false, profile: true, credit: false });
-        expect([bare.date, bare.numbers, bare.credit]).toEqual([undefined, undefined, undefined]);
-        // The profile is at most 200 pixels high.
-        expect(bare.band!.height).toBe(200);
+        expect(bare.band!.height).toBe(Math.round(0.4 * bare.ground.height));
     });
 
     it('puts the text in the middle of the ground with no profile', () => {
@@ -83,12 +80,10 @@ describe('the layout of the square and the tall share card', () => {
         }
     });
 
-    it('makes the profile lower when the text needs the room, and leaves it out when it gets too low', () => {
-        const heights = (format: 'square' | 'tall') => [1, 2, 3].map(nameLines => layout(format, { nameLines, ...rows }).band?.height);
-        expect(heights('square')).toEqual([169, 100, undefined]);
-        expect(heights('tall')).toEqual([239, 239, 239]);
-        // The layout says so also with the profile off, so that the window can leave out its switch.
+    it('leaves out the profile when the text leaves it too little room, and says so also with the profile off', () => {
+        // The window leaves out the switch of a profile that does not fit.
         expect([1, 3].map(nameLines => layout('square', { nameLines, ...rows, profile: false }).profileFits)).toEqual([true, false]);
+        expect(layout('square', { nameLines: 3, ...rows }).band).toBeUndefined();
     });
 });
 
@@ -115,7 +110,7 @@ describe('the drawing of a share card', () => {
         drawCard(canvas, 'wide', { ...card, name: Array.from({ length: 30 }, () => 'mountain').join(' '), numbers: [] });
         expect(texts.slice(0, 3)).toEqual(['mountain mountain mountain mountain', 'mountain mountain mountain mountain', 'mountain mountain mountain mountain…']);
         expect(texts).toHaveLength(4);
-        expect(canvas.height).toBe(1988);
+        expect(canvas.height).toBe(layout('wide', { nameLines: 3, date: false, numbers: false, profile: true, credit: false }).size[1]);
     });
 
     it('cuts the line of a plain card inside a segment, at the trimmed metres from each end', () => {

@@ -13,9 +13,8 @@
  * - `aborted` — the caller's `AbortSignal` fired. The byte stream is now at an unknown offset, so
  *   the pipe needs {@link BytePipe.reset} before another transfer uses it.
  * - `device-error` — the transport rejected the transfer.
- * - `unsupported` — this browser has no WebUSB.
  */
-export type PipeErrorCode = "closed" | "aborted" | "device-error" | "unsupported";
+export type PipeErrorCode = "closed" | "aborted" | "device-error";
 
 /** A transport-level failure. `cause` carries the underlying `DOMException` where there is one. */
 export class PipeError extends Error {
@@ -35,9 +34,6 @@ export class PipeError extends Error {
  * client serialises them.
  */
 export interface BytePipe {
-    /** Diagnostics only, never a branch target: `"webusb"`, `"loopback"`. */
-    readonly transport: string;
-
     /** False once {@link close} has run or the device has disappeared. */
     readonly open: boolean;
 
@@ -99,7 +95,7 @@ export function throwIfAborted(signal: AbortSignal | undefined, what: string): v
 }
 
 /** The canonical abort rejection, carrying the caller's own `reason` as `cause`. */
-export function abortedError(signal: AbortSignal | undefined, what: string): PipeError {
+function abortedError(signal: AbortSignal | undefined, what: string): PipeError {
     return new PipeError("aborted", `${what} was cancelled.`, { cause: signal?.reason });
 }
 

@@ -13,7 +13,7 @@ use obcm_testkit::{build_file, pack_line, pack_poly_hole, seal, LodSpec, Style};
 
 use crate::flat::layout::{Geometry, EXTENT_AREA};
 use crate::flat::seam::ObjectId;
-use crate::flat::seam::{DisplayName, EntryFlags, EntryMeta, Mutation, ObjectKind, PutSource, Revision, StoreId};
+use crate::flat::seam::{Mutation, ObjectKind, Revision, StoreId};
 use crate::flat::sim::SparseDisk;
 use crate::flat::store::FlatStore;
 use crate::flat::Store as _;
@@ -41,21 +41,7 @@ fn map_bytes() -> Vec<u8> {
 }
 
 fn publish(store: &FlatStore<&SparseDisk>, payload: &[u8], name: &str) -> ObjectId {
-    let id = store.next_object_id();
-    let mut allocation = store.allocate(payload.len() as u64).expect("the extents are free");
-    store.write(&mut allocation, payload).expect("the payload fits");
-    let meta = EntryMeta {
-        added_at_utc: 0,
-        id,
-        revision: Revision(1),
-        kind: ObjectKind::MapShard,
-        flags: EntryFlags::NONE,
-        payload_len: payload.len() as u64,
-        payload_crc: obc_crc::crc32(payload),
-        name: DisplayName::new(name).expect("a short name"),
-    };
-    store.commit(&[Mutation::Put { meta, source: PutSource::Fresh(allocation) }]).expect("the commit lands");
-    id
+    crate::flat::fixtures::publish_named(store, ObjectKind::MapShard, name, payload).id
 }
 
 /// A card carrying `payload` as one committed map object, and the id it went in under.

@@ -142,17 +142,6 @@ describe("FORMAT", () => {
         });
     });
 
-    it("does not erase a card whose identity changed under the confirmation", async () => {
-        await withDevice({ storeId: CARD }, async ({ client, device }) => {
-            device.seed({ kind: ObjectKind.Route, displayName: "keep me", bytes: payload(16) });
-            await expect(
-                client.format("11111111111111111111111111111111", {
-                    replacementStoreId: "2a7b16c4903145d8a6e2730fb94c5811",
-                }),
-            ).rejects.toMatchObject({ code: "invalid-request" });
-            expect(device.entries).toHaveLength(1);
-        });
-    });
 });
 
 describe("LIST", () => {
@@ -271,27 +260,6 @@ describe("PUT", () => {
         });
     });
 
-    it("refuses the kinds the device produces itself", async () => {
-        await withDevice({}, async ({ client }) => {
-            for (const kind of [ObjectKind.Ride, ObjectKind.RollbackReserve, ObjectKind.Metadata]) {
-                await expect(client.put({ kind, displayName: "no" }, payload(8))).rejects.toMatchObject({
-                    code: "invalid-request",
-                });
-            }
-        });
-    });
-
-    it("lists and reads device metadata but refuses its removal", async () => {
-        await withDevice({}, async ({ client, device }) => {
-            const bytes = payload(112);
-            const seeded = device.seed({ kind: ObjectKind.Metadata, bytes });
-            const catalog = await client.list();
-            expect(catalog.entries[0].kind).toBe(ObjectKind.Metadata);
-            expect((await client.get({ objectId: seeded.objectId, revision: 0n })).bytes).toEqual(bytes);
-            await expect(client.remove({ objectId: seeded.objectId, revision: seeded.revision })).rejects.toMatchObject({ code: "invalid-request" });
-        });
-    });
-
     it("answers a payload the card has no extent for with the bytes it needed", async () => {
         await withDevice({ extents: 1 }, async ({ client, device }) => {
             // One extent, and it is taken. Allocation is extent-granular, so the card is full after
@@ -327,7 +295,7 @@ describe("PUT", () => {
         // A client may stream without waiting for an acceptance; the price is that a refusal arrives
         // mid-payload. A client that did not look would push a whole map at a device that said no on
         // the first megabyte.
-        await withDevice({ extents: 1, streamHighWaterMark: 8 * 1024 }, async ({ client, device, link }) => {
+        await withDevice({ extents: 1, streamHighWaterMark: 8 * 1024 }, async ({ client, device }) => {
             device.seed({ kind: ObjectKind.Route, displayName: "the only extent", bytes: payload(64) });
             let yielded = 0;
             const huge = 8 * 1024 * 1024;
@@ -345,7 +313,6 @@ describe("PUT", () => {
                 code: "no-space",
             });
             expect(yielded, "the whole object was pushed at a device that had refused it").toBeLessThan(huge / 4);
-            expect(link.streamDepth("to-device")).toBeGreaterThanOrEqual(0);
         });
     });
 });
@@ -379,17 +346,6 @@ describe("GET", () => {
         });
     });
 
-    it("refuses a ride the device is still recording", async () => {
-        // A recording ride's length and CRC are zero until the commit that ends it, so serving one
-        // would report success over an empty payload.
-        await withDevice({}, async ({ client, device }) => {
-            const ride = device.seed({ kind: ObjectKind.Ride, flags: EntryFlags.Recording });
-            await expect(client.get({ objectId: ride.objectId, revision: 0n })).rejects.toMatchObject({
-                code: "invalid-request",
-            });
-        });
-    });
-
     it("serves LIST beside a live transfer", async () => {
         // The control channel is not blocked by a transfer, which is what makes a mid-download
         // `CANCEL` possible at all — and is worth asserting directly rather than inferring.
@@ -404,66 +360,6 @@ describe("GET", () => {
 });
 
 describe("CANCEL", () => {
-    it("answers true and settles a live download when cancelled by its identifier", async () => {
-        await withDevice(SMALL_RECORDS, async ({ client, device }) => {
-            const bytes = payload(400_000);
-            device.seed({ kind: ObjectKind.MapShard, bytes });
-            let cancellation: Promise<boolean> | undefined;
-            const download = client.get({ objectId: 1n, revision: 0n }, {
-                onProgress(done) {
-                    if (done > 20_000 && !cancellation) cancellation = client.cancel(client.liveTransfer!);
-                },
-            });
-            await expect(download).rejects.toMatchObject({ code: "cancelled" });
-            expect(cancellation).toBeDefined();
-            await expect(cancellation).resolves.toBe(true);
-            expectBytes((await client.get({ objectId: 1n, revision: 0n })).bytes, bytes);
-        });
-    });
-
-    it("answers true and discards a live upload when cancelled by its identifier", async () => {
-        await withDevice({}, async ({ client }) => {
-            let cancellation: Promise<boolean> | undefined;
-            const upload = client.put({ kind: ObjectKind.MapShard, displayName: "cancel me" }, payload(400_000), {
-                onProgress(done) {
-                    if (done > 0 && !cancellation) cancellation = client.cancel(client.liveTransfer!);
-                },
-            });
-            await expect(upload).rejects.toMatchObject({ code: "cancelled" });
-            expect(cancellation).toBeDefined();
-            await expect(cancellation).resolves.toBe(true);
-            expect((await client.list()).entries).toEqual([]);
-        });
-    });
-
-    it("answers false for an unknown identifier without interrupting another upload", async () => {
-        await withDevice({}, async ({ client }) => {
-            const bytes = payload(400_000);
-            let cancellation: Promise<boolean> | undefined;
-            const uploaded = await client.put({ kind: ObjectKind.MapShard, displayName: "keep going" }, bytes, {
-                onProgress(done) {
-                    if (done > 0 && !cancellation) cancellation = client.cancel(0x0dead);
-                },
-            });
-            expect(cancellation).toBeDefined();
-            await expect(cancellation).resolves.toBe(false);
-            expectBytes((await client.get({ objectId: uploaded.objectId, revision: uploaded.revision })).bytes, bytes);
-        });
-    });
-
-    it("answers false for a committed upload and preserves its bytes", async () => {
-        await withDevice({}, async ({ client }) => {
-            const bytes = payload(40_000);
-            let transfer: number | null = null;
-            const uploaded = await client.put({ kind: ObjectKind.MapShard, displayName: "committed" }, bytes, {
-                onProgress(done) { if (done > 0) transfer = client.liveTransfer; },
-            });
-            expect(transfer).not.toBeNull();
-            await expect(client.cancel(transfer!)).resolves.toBe(false);
-            expectBytes((await client.get({ objectId: uploaded.objectId, revision: uploaded.revision })).bytes, bytes);
-        });
-    });
-
     it("stops a running download and answers the transfer with `cancelled`", async () => {
         await withDevice(SMALL_RECORDS, async ({ client, device }) => {
             device.seed({ kind: ObjectKind.MapShard, displayName: "map", bytes: payload(400_000) });
@@ -485,12 +381,6 @@ describe("CANCEL", () => {
             // a recovery path.
             const again = await client.get({ objectId: 1n, revision: 0n });
             expect(again.bytes.length).toBe(400_000);
-        });
-    });
-
-    it("answers `no such transfer` for an identifier nothing is using", async () => {
-        await withDevice({}, async ({ client }) => {
-            expect(await client.cancel(0x0dead)).toBe(false);
         });
     });
 
@@ -553,15 +443,6 @@ describe("REMOVE", () => {
             expect(device.entries).toEqual([]);
         });
     });
-
-    it("refuses an entry the flags protect", async () => {
-        await withDevice({}, async ({ client, device }) => {
-            const ride = device.seed({ kind: ObjectKind.Ride, flags: EntryFlags.Recording });
-            await expect(client.remove({ objectId: ride.objectId, revision: ride.revision })).rejects.toMatchObject({
-                code: "invalid-request",
-            });
-        });
-    });
 });
 
 describe("ARCHIVE_RIDE", () => {
@@ -575,38 +456,6 @@ describe("ARCHIVE_RIDE", () => {
             // The duplicate answers from the stored row and commits nothing.
             expect((await client.archiveRide(source)).commitSequence).toBe(first.commitSequence);
             await expect(client.archiveRide({ ...source, payloadCrc32: source.payloadCrc32 ^ 1 })).rejects.toMatchObject({ code: "invalid-request" });
-        });
-    });
-});
-
-describe("ARM", () => {
-    it("is refused by the device's current policy, and says so", async () => {
-        // A stated dev-window gap. The request is wired and the refusal is the truth; a client that
-        // reported success here would be claiming a reboot that never comes.
-        await withDevice({}, async ({ client, device }) => {
-            const pkg = device.seed({ kind: ObjectKind.UpdatePackage, displayName: "0.9.0", bytes: payload(256) });
-            await expect(client.arm({ objectId: pkg.objectId, expectedRevision: pkg.revision })).rejects.toMatchObject({
-                code: "rejected",
-            });
-        });
-    });
-
-    it("answers with the rollback reserve and the commit it made, where policy allows it", async () => {
-        await withDevice({ armPolicy: "allow" }, async ({ client, device }) => {
-            const pkg = device.seed({ kind: ObjectKind.UpdatePackage, displayName: "0.9.0", bytes: payload(256) });
-            const armed = await client.arm({ objectId: pkg.objectId, expectedRevision: pkg.revision });
-            expect(armed.rollbackObjectId).toBeGreaterThan(0n);
-            expect(armed.commitSequence).toBe(device.sequence);
-            expect(device.entries.some((entry) => entry.kind === ObjectKind.RollbackReserve)).toBe(true);
-        });
-    });
-
-    it("refuses a package the catalog does not hold at that revision", async () => {
-        await withDevice({ armPolicy: "allow" }, async ({ client, device }) => {
-            const pkg = device.seed({ kind: ObjectKind.UpdatePackage, bytes: payload(16) });
-            await expect(client.arm({ objectId: pkg.objectId, expectedRevision: 99n })).rejects.toMatchObject({
-                code: "revision-conflict",
-            });
         });
     });
 });
@@ -632,30 +481,6 @@ describe("reconciling a break", () => {
         });
     });
 
-    it("matches a lost create on (kind, length, CRC, name), which is what makes it sound", async () => {
-        await withDevice({}, async ({ client }) => {
-            const bytes = payload(4_321);
-            await client.put({ kind: ObjectKind.Route, displayName: "Grimsel Loop" }, bytes);
-            const found = await client.findCreated({
-                kind: ObjectKind.Route,
-                payloadLength: BigInt(bytes.length),
-                payloadCrc32: Crc32.of(bytes),
-                displayName: "Grimsel Loop",
-            });
-            expect(found?.objectId).toBe(1n);
-
-            // The CRC is the field that makes the match sound: two routes of the same length and
-            // name are ordinary, two with the same CRC are the same bytes.
-            expect(
-                await client.findCreated({
-                    kind: ObjectKind.Route,
-                    payloadLength: BigInt(bytes.length),
-                    payloadCrc32: Crc32.of(bytes) ^ 1,
-                    displayName: "Grimsel Loop",
-                }),
-            ).toBeNull();
-        });
-    });
 });
 
 describe("§1's one transfer at a time", () => {

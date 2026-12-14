@@ -7,15 +7,14 @@ import type { DeviceLink } from "./pipe";
 import { DEVICE_INFO_MAX, GET_DEVICE_INFO, decodeDeviceInfo, type DeviceInfo } from "./records";
 import { NO_OBJECT, Opcode, hex, toSafeNumber, type ObjectRef, type ObjectKind,
     type ListPage, type CatalogEntry, type StatusResponse, type GetResponse, type PutResponse,
-    type ArmResponse, type FormatResponse, type ArchiveResponse } from "./protocol";
+    type FormatResponse, type ArchiveResponse } from "./protocol";
 
-export { DEFAULT_BATCH_BYTES, UPLOAD_WINDOW } from "./client-io";
 export { blobSource, bytesSource } from "./source";
 export type { ObjectSource } from "./source";
 export { DeviceError, isFormatRecoveryState } from "./errors";
 export type { DeviceInfo };
 
-export const ZERO_STORE_ID = "00000000000000000000000000000000";
+const ZERO_STORE_ID = "00000000000000000000000000000000";
 
 function mintStoreId(avoid: string): string {
     for (;;) {
@@ -30,7 +29,7 @@ function mintStoreId(avoid: string): string {
  * How long to wait for a device answer before giving up. 15 s, a chosen value: a device that has
  * stopped answering must produce an error, never a spinner that outlives the ride. Progress refreshes the budget, so it bounds a stalled step rather than a whole transfer.
  */
-export const DEFAULT_TIMEOUT_MS = 15_000;
+const DEFAULT_TIMEOUT_MS = 15_000;
 
 /** Per-call knobs shared by both transfer directions. */
 export interface TransferOptions {
@@ -38,8 +37,6 @@ export interface TransferOptions {
     signal?: AbortSignal;
     /** Called as bytes move, for a progress bar. `done` and `total` are byte counts. */
     onProgress?: (done: number, total: number) => void;
-    /** Override {@link DEFAULT_BATCH_BYTES} for one upload. Rounded up to whole stream records. */
-    batchBytes?: number;
     /**
      * The payload length the caller already knows, used only to give a download's progress bar a
      * denominator. Without it a 300 MB map sits at zero for twenty minutes and then jumps. It never
@@ -138,12 +135,6 @@ export class FlatStoreClient {
         return body(await this.io.query({ op: "status", id: ref.objectId.toString(), revision: ref.revision.toString() }, Opcode.Status, signal));
     }
 
-    async findCreated(want: { kind: ObjectKind; payloadLength: bigint; payloadCrc32: number; displayName: string }, signal?: AbortSignal): Promise<CatalogEntry | null> {
-        const catalog = await this.list({ kind: want.kind, signal });
-        return catalog.entries.find((entry) => entry.kind === want.kind && entry.payloadLength === want.payloadLength &&
-            entry.payloadCrc32 === want.payloadCrc32 && entry.displayName === want.displayName) ?? null;
-    }
-
     async get(ref: ObjectRef, options: TransferOptions = {}): Promise<GetResult> {
         const result = body<GetResponse & { chunks: Uint8Array[] }>(await this.io.run({ op: "get", id: ref.objectId.toString(), revision: ref.revision.toString() }, Opcode.Get, options));
         const length = toSafeNumber(result.payloadLength, "the served payload length");
@@ -167,10 +158,6 @@ export class FlatStoreClient {
         return result.commitSequence;
     }
 
-    async cancel(transferRequestId: number, signal?: AbortSignal): Promise<boolean> {
-        return body<{ cancelled: boolean }>(await this.io.query({ op: "cancel", transfer: transferRequestId }, Opcode.Cancel, signal)).cancelled;
-    }
-
     /**
      * Tell the device that the client keeps this ride (`ARCHIVE_RIDE`). Call it only after the ride is durable on this
      * side. `source` is the exact entry that `get` served, on the card `storeId`.
@@ -184,10 +171,6 @@ export class FlatStoreClient {
     async requestInstall(receipt: { storeId: string; objectId: bigint; revision: bigint }, signal?: AbortSignal): Promise<void> {
         await this.io.run({ op: "requestInstall", store: receipt.storeId, id: receipt.objectId.toString(),
             revision: receipt.revision.toString() }, Opcode.RequestInstall, { signal });
-    }
-
-    async arm(ref: { objectId: bigint; expectedRevision: bigint }, signal?: AbortSignal): Promise<ArmResponse> {
-        return body(await this.io.run({ op: "arm", id: ref.objectId.toString(), revision: ref.expectedRevision.toString() }, Opcode.Arm, { signal }));
     }
 
     async format(expectedStoreId: string | null, options: { signal?: AbortSignal; replacementStoreId?: string } = {}): Promise<FormatResponse> {

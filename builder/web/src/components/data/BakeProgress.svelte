@@ -5,7 +5,7 @@
     import { CliQuery } from "../../lib/data/query.svelte";
     import { day } from "../../lib/data/releases";
     import { refreshOf } from "../../lib/data/screens";
-    import { clock, list, short, size, span, when, type RunState, type RunStep, type RunView, type Status } from "../../lib/data/shapes";
+    import { capital, clock, list, short, size, span, when, type RunState, type RunStep, type RunView, type Status } from "../../lib/data/shapes";
     import Icon from "../../lib/ui/Icon.svelte";
     import Action from "./Action.svelte";
     import Failure from "./Failure.svelte";
@@ -70,7 +70,7 @@
     /** `09:31` today, else `12 Oct, 09:31`. */
     const at = (time: string) => (new Date(time).toDateString() === new Date(now).toDateString() ? clock(time) : when(time));
     const name = $derived(!view?.region ? "the area" : view.region === "box" ? "the box" : nameOf(view.region, areas));
-    const Name = $derived(name.charAt(0).toUpperCase() + name.slice(1));
+    const Name = $derived(capital(name));
 
     // The phases of a bake of this computer, as a person names them.
     const PHASES = [
@@ -353,17 +353,6 @@
     }
     h3 {
         margin: 0;
-    }
-    pre {
-        margin: 0;
-        max-height: 320px;
-        overflow: auto;
-        padding: 12px;
-        background: #1f1f1d;
-        color: #f2f1ec;
-        border: 1px solid var(--line-strong);
-        border-radius: 8px;
-        font: 13px/20px var(--mono);
     }
     .running-steps {
         margin: 0;

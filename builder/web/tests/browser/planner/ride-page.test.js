@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { initSync, obc_fit_write_ride } from '../../../src/lib/core/pkg/obc_builder_bridge.js';
 import { drawnJpeg, photoFile } from './photos.js';
-import { CORS_PREFLIGHT, respond } from './stubs.js';
+import { stubHosts } from './stubs.js';
 
 initSync({ module: readFileSync(new URL('../../../src/lib/core/pkg/obc_builder_bridge_bg.wasm', import.meta.url)) });
 
@@ -32,11 +32,7 @@ const plainFile = `<?xml version="1.0"?><gpx version="1.1" creator="test" xmlns=
 }</trkseg></trk></gpx>`;
 
 async function answer(page) {
-  await page.route(url => url.hostname !== '127.0.0.1', request => {
-    if (request.request().method() === 'OPTIONS') return request.fulfill(CORS_PREFLIGHT);
-    const response = respond(request.request());
-    return response ? request.fulfill(response) : request.abort();
-  });
+  await stubHosts(page);
 }
 
 test('the ride page shows a stored ride with its numbers and zones, renames, exports, rides it again and deletes', async ({ page }) => {

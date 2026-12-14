@@ -128,12 +128,10 @@ interface Resources {
     /** The meshes of the sun's draws: an impostor draw draws the model's coarsest mesh. */
     coarse: GPUBuffer;
     views: ViewBuffers[];
-    drawOf: GPUBuffer;
     vertices: GPUBuffer;
     indices: GPUBuffer;
     slots: GPUBuffer;
     outlines: GPUBuffer;
-    covers: GPUBuffer;
     bakes: GPUBuffer;
     albedo: GPUTexture;
     normal: GPUTexture;

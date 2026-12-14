@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { CORS_PREFLIGHT, respond } from './stubs.js';
+import { stubHosts } from './stubs.js';
 
 const drawn = (id, kind, lat, km) => ({
   id, kind, label: id, coordinate: [8, lat],
@@ -18,11 +18,7 @@ const routes = [
 test('the Routes page lists the routes, filters them with a chip, shows the selected one and its state', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.route(url => url.hostname !== '127.0.0.1', request => {
-    if (request.request().method() === 'OPTIONS') return request.fulfill(CORS_PREFLIGHT);
-    const response = respond(request.request());
-    return response ? request.fulfill(response) : request.abort();
-  });
+  await stubHosts(page);
   await page.goto('/planner.html#/routes');
   await expect(page.getByText('No routes yet.')).toBeVisible();
 
@@ -154,11 +150,7 @@ const misplaced = async (page, width) => {
 
 test('the Routes page with a selected route, at the width of a computer and of a phone', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(NetworkInformation.prototype, 'saveData', { get: () => true }));
-  await page.route(url => url.hostname !== '127.0.0.1', request => {
-    if (request.request().method() === 'OPTIONS') return request.fulfill(CORS_PREFLIGHT);
-    const response = respond(request.request());
-    return response ? request.fulfill(response) : request.abort();
-  });
+  await stubHosts(page);
   await page.goto('/planner.html?cover=none');
   await page.waitForFunction(() => window.coverTest);
   await page.evaluate(async records => {
@@ -202,11 +194,7 @@ function ride(name, line, lengthM, month, day, bike = 'road', at = year) {
 test('the recorded view shows a trip, a group of tracks on a route, a track taken out of it, and the year', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.route(url => url.hostname !== '127.0.0.1', request => {
-    if (request.request().method() === 'OPTIONS') return request.fulfill(CORS_PREFLIGHT);
-    const response = respond(request.request());
-    return response ? request.fulfill(response) : request.abort();
-  });
+  await stubHosts(page);
   await page.goto('/planner.html#/routes/recorded');
   await expect(page.getByText('Nothing recorded yet.')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Recorded 0' })).toHaveAttribute('aria-selected', 'true');
@@ -260,11 +248,7 @@ test('the recorded view shows a trip, a group of tracks on a route, a track take
 test('the line of the year opens the statistics: the years, the months of a year, on foot apart, and the longest ride', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.route(url => url.hostname !== '127.0.0.1', request => {
-    if (request.request().method() === 'OPTIONS') return request.fulfill(CORS_PREFLIGHT);
-    const response = respond(request.request());
-    return response ? request.fulfill(response) : request.abort();
-  });
+  await stubHosts(page);
   const rides = [ride('Old loop', lake, 50_000, 3, 5, 'road', year - 1), ride('Long day', lake, 80_000, 4, 5), ride('Walk', lake, 12_000, 5, 5, 'hiking')];
   await page.goto('/planner.html?cover=none');
   await page.waitForFunction(() => window.coverTest);

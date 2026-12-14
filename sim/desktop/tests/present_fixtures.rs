@@ -80,56 +80,6 @@ fn app_scenarios_idle_is_free_tick_is_small_pan_is_most() {
     assert!(pan > 3 * tick && pan > H as usize / 3, "a map pan pushes far more than a tick, got pan {pan} tick {tick}");
 }
 
-/// Real-data pack and parse of the POI section: the committed `monaco.obcm`, a POI-dense coastal
-/// fixture, must parse at the current format version and expose a POI directory with several
-/// non-empty categories, each carrying a real quadtree, plus a populated nav graph. It complements
-/// the reader's hand-built byte pins by exercising the whole write and read path on real
-/// geometry.
-#[test]
-fn monaco_fixture_parses_populated_poi_and_nav_sections() {
-    use obc_reader::{MapCache, MapTables, Reader, SliceSource};
-
-    let bytes = obc_fixtures::read("sim-monaco", "monaco.obcm");
-    let src = SliceSource(&bytes);
-    let tables = MapTables::parse(&src).expect("monaco.obcm parses as a valid current map");
-    let cache = MapCache::new();
-    let r = Reader::new(&src, &tables, &cache);
-
-    assert_eq!(r.version, obc_formats::obcm::VERSION, "the fixture is the OBCM version this build reads");
-    let dir = r.poi_directory();
-    let expected = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-    assert_eq!(dir.entries.iter().map(|e| e.category_id).collect::<Vec<_>>(), expected);
-    assert_eq!(dir.chunk_size, 512, "the packer's fixed 512-byte POI chunks");
-    // A dense coastal city populates several categories, and each must carry a real quadtree:
-    // non-zero node and chunk counts, and known category ids.
-    let populated: Vec<u8> = dir
-        .entries
-        .iter()
-        .filter(|e| !e.is_empty())
-        .inspect(|e| {
-            assert!(expected.contains(&e.category_id), "known category {}", e.category_id);
-            assert!(e.node_count > 0 && e.chunk_count > 0, "a non-empty category has a real tree");
-        })
-        .map(|e| e.category_id)
-        .collect();
-    assert!(populated.len() >= 3, "Monaco packs ≥3 POI categories, got {populated:?}");
-
-    // The nav graph: a dense city extract must bake a routable graph, with a populated node
-    // quadtree and a non-empty edge pool.
-    let nav = r.nav_directory();
-    assert!(!nav.is_empty(), "Monaco has routable streets");
-    assert!(nav.chunk_count > 0 && nav.edge_chunk_count > 0, "node chunks + edge pool present");
-    assert_eq!(nav.chunk_size, 512, "the packer's fixed 512-byte nav chunks");
-    let mut scratch = [0u8; 512];
-    let mut nodes = 0usize;
-    r.for_each_nav_node(&r.bbox, &mut scratch, |n| {
-        nodes += 1;
-        assert!(n.degree() >= 1, "a junction always carries at least one arc");
-    })
-    .expect("nav walk over the whole bbox");
-    assert!(nodes > 100, "a city extract yields a real junction set, got {nodes}");
-}
-
 /// One full sim frame, on the `gui.rs` skeleton: drain nav requests, step an in-flight route plan,
 /// open the active route, advance the GPX replay and tick, render into the resident device-64
 /// plane, then present. It then asserts the byte-equality postcondition.

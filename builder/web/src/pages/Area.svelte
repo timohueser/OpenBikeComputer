@@ -125,7 +125,7 @@
     {:else}
         <div class="cards">
             <div class="map" class:credits-open={creditsOpen} bind:this={mapBox}>
-                {#if store}<CoverageMap {store} {active} bind:tool pale routes={lines} />{/if}
+                {#if store}<CoverageMap {store} {active} bind:tool routes={lines} />{/if}
                 <p class="leaflet-control data-credits map-credit-text" bind:this={dataCredits}>{#each credits as credit, i (i)}{#if i}{' · '}{/if}{#if typeof credit === 'string'}{credit}{:else}<a href={credit.href} target="_blank" rel="noreferrer">{credit.text}</a>{/if}{/each}</p>
                 <!-- Leaflet has no compact credit: this button shows and hides all credits, as MapLibre's button does. -->
                 <button type="button" class="credits-button map-credit-key" aria-label="Toggle attribution" aria-expanded={creditsOpen} onclick={() => creditsOpen = !creditsOpen}>
@@ -197,7 +197,7 @@
 
 {#if colours && store}
     <Window title="Colours" onClose={() => colours = false}>
-        <SkinStep {store} plain />
+        <SkinStep {store} />
     </Window>
 {/if}
 

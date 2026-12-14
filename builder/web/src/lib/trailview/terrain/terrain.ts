@@ -2,7 +2,7 @@ import type { Bounds } from '../../planner/config';
 import type { Budget } from '../budget';
 import { worldPixel } from '../../planner/layers/mercator';
 import { VFOV } from '../frame/camera';
-import { CURVATURE, type Frame } from '../frame/frame';
+import { CURVATURE, RAD, type Frame } from '../frame/frame';
 import { anchorAt, cubic, lodSpace, renderMap, UNITS, type Anchor } from '../frame/space';
 import type { Gpu } from '../gpu/device';
 import { hashBytes, hashRegions, type Region } from '../gpu/hashes';
@@ -13,12 +13,12 @@ import { PAGE } from '../stream/heights';
 import type { TerrainSource } from '../stream/terrain';
 import { DEPTH, sceneFormat, type Targets } from '../resolve/targets';
 import { featureTile, NEAR, profileTable, STAMP_WORDS, waterAt } from './bins';
-import { CALM, cdlod, COARSEST, distances, EYE_M, FINEST, GRID, key, MAP, NEAR_M, select, size, type Node, type Rule } from './lod';
+import { CALM, cdlod, CELL_LEVEL, cellOf, COARSEST, distances, EYE_M, FINEST, GRID, key, MAP, NEAR_M, select, size, type Node, type Rule } from './lod';
 import { ARRIVALS, copies, MODE, NO_LIMIT, Pages, type Kind, type Page, type Stamp, type Work } from './pages';
 import { Stamps, type BakedNodes, type FeatureTiles } from './stamps';
 import { Water, type LastPicture } from './water';
 import { Plan } from '../plan/plan';
-import { CELL_LEVEL, cellOf, MODEL_ROW, nearCells, Records, type RecordsStats } from './model';
+import { MODEL_ROW, nearCells, Records, type RecordsStats } from './model';
 import { strokePipelines, Strokes, type StrokeJob } from './strokes';
 import { CELLS_BYTES, COARSEST_MESH, meshCells, Pieces, stampNodes, type PiecesStats } from '../plan/pieces';
 import { Structures } from '../structures/structures';
@@ -71,7 +71,6 @@ const PROBE_STEP = 1;
  */
 const PROBE_ABOVE_M = 0.01;
 const READBACKS = 3;
-const RAD = Math.PI / 180;
 /** Bytes of `Surface` and `Job` in the WGSL, and of a node instance. */
 const SURFACE_BYTES = 432, JOB_BYTES = 24, STAMP_JOB_BYTES = 32, NODE_BYTES = 16;
 /** A stamp job whose base is the synthesized page in `out`, as SYNTHESIZED in stamp.wgsl. */
@@ -431,30 +430,29 @@ export class Terrain {
         const paint = gpu.texture('features', { size: [mask.width, mask.height, mask.depthOrArrayLayers], format: 'rgba8unorm', usage: written }, MASK_BYTES);
         const moved = gpu.texture('features', { size: [mask.width / 4, mask.height, mask.depthOrArrayLayers], format: 'rgba8unorm', usage: written }, MASK_BYTES / 4);
         const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
-        const buffer = (pool: string, bytes: number, usage: number) => gpu.buffer(pool, bytes, usage);
         const r: Omit<Resources, keyof Pipelines | 'holedMesh' | 'surfaceGroup' | 'meshGroup' | 'synthGroup' | 'quantizeGroup' | 'probeGroup' | 'eyeGroup' | 'stampGroup' | 'snapGroup' | 'featureGroup' | 'emptyGroup'> = {
             gpu, heights,
             mask, snaps, model, paint, moved,
-            masks: buffer('features', (1 + pages) * 4, storage),
-            stampJobs: buffer('compute', ARRIVALS * STAMP_JOB_BYTES, storage),
-            stampData: buffer('compute', STAMP_WORDS * 4, storage),
-            lookups: buffer('compute', ARRIVALS * texels * 8, GPUBufferUsage.STORAGE),
-            profiles: buffer('compute', this.profileTable.byteLength, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
-            surface: buffer('terrain', SURFACE_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
-            map: buffer('terrain', (FINEST + 1) * MAP * MAP * 4, storage),
-            scales: buffer('terrain', pages * 8, storage | GPUBufferUsage.COPY_SRC),
-            nodes: buffer('terrain', MAX_NODES * NODE_BYTES, storage),
-            holes: buffer('terrain', (1 + 4 * MAX_HOLES) * 16, storage),
-            cells: buffer('plan', CELLS_BYTES, storage),
-            synthJobs: buffer('compute', ARRIVALS * JOB_BYTES, storage),
-            synthOut: buffer('compute', ARRIVALS * texels * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC),
-            extent: buffer('compute', ARRIVALS * 8, storage),
-            codes: buffer('compute', ARRIVALS * texels * 2, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC),
-            indices: buffer('terrain', GRID_INDICES.byteLength, GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST),
+            masks: gpu.buffer('features', (1 + pages) * 4, storage),
+            stampJobs: gpu.buffer('compute', ARRIVALS * STAMP_JOB_BYTES, storage),
+            stampData: gpu.buffer('compute', STAMP_WORDS * 4, storage),
+            lookups: gpu.buffer('compute', ARRIVALS * texels * 8, GPUBufferUsage.STORAGE),
+            profiles: gpu.buffer('compute', this.profileTable.byteLength, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
+            surface: gpu.buffer('terrain', SURFACE_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
+            map: gpu.buffer('terrain', (FINEST + 1) * MAP * MAP * 4, storage),
+            scales: gpu.buffer('terrain', pages * 8, storage | GPUBufferUsage.COPY_SRC),
+            nodes: gpu.buffer('terrain', MAX_NODES * NODE_BYTES, storage),
+            holes: gpu.buffer('terrain', (1 + 4 * MAX_HOLES) * 16, storage),
+            cells: gpu.buffer('plan', CELLS_BYTES, storage),
+            synthJobs: gpu.buffer('compute', ARRIVALS * JOB_BYTES, storage),
+            synthOut: gpu.buffer('compute', ARRIVALS * texels * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC),
+            extent: gpu.buffer('compute', ARRIVALS * 8, storage),
+            codes: gpu.buffer('compute', ARRIVALS * texels * 2, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC),
+            indices: gpu.buffer('terrain', GRID_INDICES.byteLength, GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST),
             // The eye and four points about it, for the slope.
-            points: buffer('probe', 40, storage),
-            probed: buffer('probe', 20, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC),
-            readbacks: Array.from({ length: READBACKS }, () => buffer('probe', 20, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST)),
+            points: gpu.buffer('probe', 40, storage),
+            probed: gpu.buffer('probe', 20, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC),
+            readbacks: Array.from({ length: READBACKS }, () => gpu.buffer('probe', 20, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST)),
         };
         device.queue.writeBuffer(r.indices, 0, GRID_INDICES);
         device.queue.writeBuffer(r.profiles, 0, this.profileTable);
@@ -1047,12 +1045,6 @@ export class Terrain {
         return planes.every(plane => points.some(([x, y, z]) => plane[0] * x + plane[1] * y + plane[2] * z + plane[3] >= 0));
     }
 
-    private writeStamps(r: Resources, work: Work): void {
-        const { jobs, data } = stampJobs(work.stamps, new Set(work.syntheses.map(({ page }) => page)));
-        r.gpu.device.queue.writeBuffer(r.stampJobs, 0, jobs);
-        if (data.length) r.gpu.device.queue.writeBuffer(r.stampData, 0, data);
-    }
-
     /**
      * What the probe reads, as a key: the reach of the paint, which fades the snaps, and the layers, the writes of their
      * heights (a page made again can take its old layer) and the masks about the eye from the level that draws there down
@@ -1133,7 +1125,11 @@ export class Terrain {
             ...work.syntheses.map(({ page, stored }) => ({ page, stored, slot: page.slot, stamped: heightsOf.has(page) })),
             ...copies(work).map(({ page, target }) => ({ page, stored: 0, slot: target, stamped: true })),
         ]));
-        if (work.stamps.length) this.writeStamps(r, work);
+        if (work.stamps.length) {
+            const { jobs, data } = stampJobs(work.stamps, new Set(work.syntheses.map(({ page }) => page)));
+            device.queue.writeBuffer(r.stampJobs, 0, jobs);
+            if (data.length) device.queue.writeBuffer(r.stampData, 0, data);
+        }
         device.queue.writeBuffer(r.extent, 0, new Uint32Array(2 * ARRIVALS).map((_, i) => (i % 2 ? 0 : 0xffffffff)));
         const instances = new Int32Array(4 * this.nodes.length);
         this.nodes.forEach(({ level, x, y }, i) => instances.set([x * size(level) - anchor.whole[0], y * size(level) - anchor.whole[1], level, 0], 4 * i));
@@ -1244,12 +1240,10 @@ function meshPipeline(gpu: Gpu, detail: boolean, holes = false): Promise<GPURend
     });
 }
 
-type Pipelines = Awaited<ReturnType<typeof pipelines>>;
+type Pipelines = Awaited<ReturnType<typeof terrainPipelines>>;
 
 /** What the terrain draws and computes with from its first frame. */
-export const terrainPipelines = (gpu: Gpu) => pipelines(gpu);
-
-async function pipelines(gpu: Gpu) {
+export async function terrainPipelines(gpu: Gpu) {
     const L = gpu.once(terrainLayouts), { surface, features } = gpu.once(layouts);
     const [mesh, farMesh, synthesize, quantize, probe, clampEye, stamp, stampHeights, snap, strokes] = await Promise.all([
         meshPipeline(gpu, true), meshPipeline(gpu, false),
