@@ -67,9 +67,14 @@ from the local store, so two machines that update the same target agree on the b
 settings stay in the release: the next update keeps the region, the layers and the source versions
 that the last one used, until a source moves on purpose.
 
-The switch is one conditional write of `release.json`, before the pointers change. The release
-that served becomes the rollback. A stopped update leaves the target on its serving release, and
-the next update reuses what it baked. Files of the older publishers are never written or removed.
+The switch checks the catalogue objects and replaces `release.json` only if the target still
+serves the release that was reviewed. The previous release becomes the rollback. Locally,
+`obc data serve` reads the catalogues from the selected release. In production the publisher
+also copies them to the public URLs that clients read directly.
+
+Run `obc data publish prod` to review the changes for riders. After the owner approves the
+review ID, run the command shown. A change to the local release or the target requires a
+fresh review.
 
 `obc data serve` gives the apps a target, such as `local` on a laptop. It follows the target: the
 services of a new release start beside those of the current release, and clients get the new
