@@ -1,6 +1,5 @@
 import { distance, around, routePositions, centre } from './engine.mjs';
 
-export { centre };
 export function lengths(line) {
   const out = [0];
   for (let i = 1; i < line.length; i++)

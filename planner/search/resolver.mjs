@@ -7,9 +7,9 @@ import {
   distinct,
   rank,
   norm,
+  centre,
 } from './web/engine.mjs';
 import {
-  centre,
   planKm,
   at,
   slice,
