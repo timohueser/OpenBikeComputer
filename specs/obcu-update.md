@@ -213,7 +213,8 @@ The bootloader's engine (and the app's trial confirm) writes the **Last Outcome*
 given up, §4.4); `RolledBack` = an unconfirmed trial was restored to its snapshot;
 `StageRejected` = the staged image failed verification before the app slot was written;
 `ArmAbandoned` = the bootloader gave up on an untouched `Armed` record for any other reason and
-booted the intact old app (§4.4). `Outcome Generation` lets the app's
+booted the intact old app (§4.4), or the app found an `Armed` record the bootloader never ran and
+downgraded it by the same give-up rule. `Outcome Generation` lets the app's
 boot-outcome reconcile bind the outcome to the arm marker it left before the install reboot.
 `Has Outcome = 0` is a plain steady-state `Idle` or a fresh device. The record is absent from the
 `Armed`/`Trial` payloads.
