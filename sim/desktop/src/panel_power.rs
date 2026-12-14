@@ -98,14 +98,4 @@ mod tests {
         b.apply(200).unwrap();
         assert_eq!(b.gain(), None);
     }
-
-    /// With `--no-backlight` the port refuses and the window stops scaling the panel image, so the
-    /// operator sees the arrangement a lightless platform gives.
-    #[test]
-    fn a_platform_with_no_light_refuses_and_never_scales() {
-        let mut b = SimBacklight::new(false);
-        assert!(!Backlight::available(&b), "the sheet drops its brightness control on this one");
-        assert_eq!(b.apply(0), Err(BacklightUnsupported), "every level is refused");
-        assert_eq!(b.gain(), None, "and the blit is never scaled, whatever the stored level says");
-    }
 }

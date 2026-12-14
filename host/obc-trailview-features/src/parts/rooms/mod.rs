@@ -14,8 +14,7 @@ use std::collections::BTreeMap;
 use serde_json::{json, Value};
 
 use super::ladder::Kind;
-use super::{along_dir, distance, left_of, offset, Input, Opening, Tube};
-use crate::degrees;
+use super::{along_dir, distance, find, left_of, offset, Input, Opening, Tube};
 use holes::{holes_of, Holes, Start};
 use runs::End;
 use section::{crossing, room_of, started, stretch};
@@ -99,13 +98,6 @@ impl Rooms {
         let n = self.tubes.len();
         let own = self.own(kind, out);
         let mut root: Vec<usize> = (0..n).collect();
-        let find = |root: &mut Vec<usize>, mut i: usize| {
-            while root[i] != i {
-                root[i] = root[root[i]];
-                i = root[i];
-            }
-            i
-        };
         let mut join = |members: &mut dyn Iterator<Item = usize>| {
             let Some(first) = members.next() else { return };
             for m in members {
@@ -282,10 +274,7 @@ pub(crate) fn rooms(
     let turned = runs::turned(&found, &metres, (&arms, &live), input);
     let cuts::Cut { mut rooms, seams, mut walls, no_parent } =
         cuts::cut(&arms, (&spans, &at_end), &found, &turned, input);
-    let place = |p: [f64; 2]| {
-        let [lat, lon] = degrees(p);
-        format!("{lat:.5},{lon:.5}")
-    };
+    let place = super::lat_lon;
     // The rooms' tubes, tables and openings. A room of one lane is its arm, or the stretch of its arm.
     let mut out = Rooms {
         tubes: Vec::new(),

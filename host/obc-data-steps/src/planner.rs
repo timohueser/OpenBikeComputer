@@ -405,6 +405,7 @@ impl Planner {
         if on("route-facts") {
             let listed =
                 ["planner/trailview-canopy", "planner/snow"].map(|name| steps.iter().any(|step| step.name == name));
+            routing::walks(&mut steps, road_heights(), listed[0]);
             steps.extend(routing::route_facts(bounds, &areas, road_heights(), listed));
         }
         steps.extend(routing::ways(bounds));

@@ -95,7 +95,7 @@ pub use ride::{RideCatalog, RideEntry, RideSummary, RideTrip, RideTrips, MAX_RID
 pub use route::{RouteSummary, MAX_ROUTES};
 pub use screen::Screen;
 pub use sensors::{SensorPhase, SensorScanHit, SensorStatus};
-pub use settings::{DateTimeEditorExt, IdleReturn, SavedSensor, Settings, Units, SENSOR_SLOTS};
+pub use settings::{IdleReturn, SavedSensor, Settings, Units, SENSOR_SLOTS};
 pub use stat_fields::{StatField, StatFieldList};
 pub use trip::{TripInput, MAX_TRIPS};
 pub use upload_facts::{CatalogUpload, CatalogUploadKind, UploadFacts};

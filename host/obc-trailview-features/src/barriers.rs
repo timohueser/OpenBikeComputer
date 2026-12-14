@@ -5,7 +5,7 @@
 //! that runs along a way inside its outline stays. A piece shorter than MIN_M goes.
 
 use crate::geometry::{bounds, contains, Boxes};
-use crate::parts::{distance, segment_m};
+use crate::parts::segment_m;
 use crate::world_reach;
 
 /// Whether this module cuts the lines of a kind.
@@ -49,10 +49,7 @@ impl<'a> Ground<'a> {
         if line.len() < 2 {
             return vec![line.to_vec()];
         }
-        let mut along = vec![0.0];
-        for s in line.windows(2) {
-            along.push(along[along.len() - 1] + distance(s[0], s[1]));
-        }
+        let along = crate::structures::along(line);
         let total = along[along.len() - 1];
         let at = |s: f64| {
             let k = (along.partition_point(|&a| a <= s).max(1) - 1).min(line.len() - 2);
@@ -158,7 +155,10 @@ mod tests {
     }
 
     fn lengths(pieces: &[Vec<[f64; 2]>]) -> Vec<f64> {
-        pieces.iter().map(|p| (p.windows(2).map(|s| distance(s[0], s[1])).sum::<f64>() * 10.0).round() / 10.0).collect()
+        pieces
+            .iter()
+            .map(|p| (p.windows(2).map(|s| crate::parts::distance(s[0], s[1])).sum::<f64>() * 10.0).round() / 10.0)
+            .collect()
     }
 
     #[test]

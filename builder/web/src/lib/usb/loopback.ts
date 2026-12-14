@@ -48,11 +48,6 @@ class Channel {
         private readonly highWaterMark: number,
     ) {}
 
-    /** Bytes waiting to be read — the backpressure gauge tests assert on. */
-    get depth(): number {
-        return this.queued;
-    }
-
     async push(bytes: Uint8Array, signal?: AbortSignal): Promise<void> {
         if (this.closed) throw new PipeError("closed", "The loopback pipe is closed.");
         throwIfAborted(signal, "the write");
@@ -139,7 +134,6 @@ class Channel {
 
 /** One end of a loopback: reads from `inbound`, writes to `outbound`. */
 class LoopbackPipe implements BytePipe {
-    readonly transport = "loopback";
 
     constructor(
         private readonly inbound: Channel,
@@ -150,11 +144,6 @@ class LoopbackPipe implements BytePipe {
 
     get open(): boolean {
         return this.isOpen;
-    }
-
-    /** Bytes waiting for this end to read. */
-    get depth(): number {
-        return this.inbound.depth;
     }
 
     read(signal?: AbortSignal): Promise<Uint8Array> {
@@ -199,8 +188,6 @@ export interface LoopbackOptions {
 export interface LoopbackLink {
     host: DeviceLink;
     device: RecordLink;
-    /** Bytes queued but unread on the stream channel in one direction — the backpressure gauge. */
-    streamDepth(direction: "to-device" | "to-host"): number;
 }
 
 /**
@@ -239,9 +226,5 @@ export function loopbackLink(options: LoopbackOptions & { deviceInfo?: DeviceInf
             await this.stream.close();
         },
     };
-    return {
-        host,
-        device,
-        streamDepth: (direction) => (direction === "to-device" ? hostToDeviceStream : deviceToHostStream).depth,
-    };
+    return { host, device };
 }

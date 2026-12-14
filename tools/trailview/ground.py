@@ -8,7 +8,6 @@ protocol a capture reads; `--archive ZIP --work DIR` gives the file of an `archi
 """
 
 import argparse
-import io
 import itertools
 import json
 import math
@@ -111,14 +110,13 @@ class Coarse:
     def __init__(self, path):
         from pmtiles.reader import MmapSource, Reader
 
-        self.stream = open(path, "rb")
-        self.reader = Reader(MmapSource(self.stream))
+        self.reader = Reader(MmapSource(open(path, "rb")))
         self.top = self.reader.header()["max_zoom"]
 
     def __call__(self, z, x, y):
         zoom = min(z, self.top)
         body = self.reader.get(zoom, x >> (z - zoom), y >> (z - zoom))
-        return np.zeros((tiles.TILE, tiles.TILE), np.uint8) if body is None else under(pixels(body)[..., 0], z - zoom, x, y)
+        return np.zeros((tiles.TILE, tiles.TILE), np.uint8) if body is None else under(colour.lossless_texels(body)[..., 0], z - zoom, x, y)
 
 
 class Heights:
@@ -151,7 +149,7 @@ class Heights:
         for levels in (0, 1):
             body = self.tile(z - levels, x >> levels, y >> levels)
             if body is not None:
-                rgba = under(pixels(body), levels, x, y).astype(np.float32)
+                rgba = under(colour.lossless_texels(body), levels, x, y).astype(np.float32)
                 # R × 65536 + G × 256 + B − 100000 decimetres; an unknown height is transparent.
                 code = rgba[..., 0] * 65536 + rgba[..., 1] * 256 + rgba[..., 2]
                 return np.where(rgba[..., 3] == 255, (code - 100000) / 10, np.nan)
@@ -310,13 +308,6 @@ def bake_layer(layer, bake, top, bounds, output, metadata):
     return sizes.get(layer, {})
 
 
-def pixels(body):
-    """The texels of a lossless WebP tile: (TILE, TILE, channels)."""
-    from PIL import Image
-
-    return np.asarray(Image.open(io.BytesIO(body)).convert("RGBA"))
-
-
 def under(byte, levels, x, y):
     """The texels of tile x/y of a zoom `levels` finer than the tile `byte` that holds it: each takes
     the texel under its centre."""
@@ -329,9 +320,9 @@ def ground_tile(entry):
     """The ground tile of one material tile: the material texels with the lithology and the region of
     their tiles, each (zoom, body or None, the byte of no tile)."""
     (z, x, y), body, planes = entry
-    texels = pixels(body).copy()
+    texels = colour.lossless_texels(body).copy()
     for channel, (zoom, coarse, empty) in zip((2, 3), planes):
-        texels[..., channel] = empty if coarse is None else under(pixels(coarse)[..., 0], z - zoom, x, y)
+        texels[..., channel] = empty if coarse is None else under(colour.lossless_texels(coarse)[..., 0], z - zoom, x, y)
     return tiles.lossless(texels)[1]
 
 

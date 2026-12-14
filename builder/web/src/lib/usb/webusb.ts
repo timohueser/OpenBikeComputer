@@ -8,7 +8,7 @@
  * per-device and survives reloads, but not the user clearing site data, so the button can never be
  * taken off the page.
  *
- * WebUSB is Chromium-only and needs a secure context. Firefox and Safari get {@link PipeError}
+ * WebUSB is Chromium-only and needs a secure context. Firefox and Safari get the status
  * `unsupported`, and the honest answer for them is another browser.
  *
  * The endpoint layout — a vendor-specific interface, lowest IN/OUT pair control, next pair stream —
@@ -139,7 +139,6 @@ interface HeldTransfer {
 
 /** One endpoint pair as a byte pipe. */
 class WebUsbPipe implements BytePipe {
-    readonly transport = "webusb";
 
     private failure: PipeError | null = null;
     private closedByUs = false;
@@ -372,8 +371,7 @@ export interface EndpointLayout {
  * Pick the vendor interface and split its endpoints into a control pair and a stream pair.
  *
  * The rule — lowest-numbered IN/OUT pair is control, the next is stream — is what the firmware
- * descriptors declare, so this is a contract rather than a guess. {@link openWebUsbLink} takes an
- * explicit layout for a device whose real one differs.
+ * descriptors declare, so this is a contract rather than a guess.
  */
 export function discoverLayout(configuration: UsbConfigurationLike): EndpointLayout {
     const iface = configuration.interfaces.find((i) => i.alternate.interfaceClass === VENDOR_CLASS);
@@ -444,12 +442,12 @@ export interface WebUsbLink extends DeviceLink {
  * that says something else must neither be handed to a client that would misparse its frames nor
  * left needlessly claimed against another app.
  */
-export async function openWebUsbLink(device: UsbDeviceLike, layout?: EndpointLayout): Promise<WebUsbLink> {
+export async function openWebUsbLink(device: UsbDeviceLike): Promise<WebUsbLink> {
     if (!device.opened) await device.open();
     if (!device.configuration) await device.selectConfiguration(1);
     const configuration = device.configuration;
     if (!configuration) throw new PipeError("device-error", "The device offers no USB configuration.");
-    const chosen = layout ?? discoverLayout(configuration);
+    const chosen = discoverLayout(configuration);
     checkUsbBindingMajor(device, chosen, configuration);
     await device.claimInterface(chosen.interfaceNumber);
 
@@ -542,8 +540,6 @@ export interface DeviceState {
 }
 
 export interface WatcherOptions extends ClientOptions {
-    filters?: ReadonlyArray<{ vendorId: number; productId?: number }>;
-    layout?: EndpointLayout;
     /** Injected for tests; defaults to `navigator.usb`. */
     usb?: UsbLike;
 }
@@ -611,7 +607,7 @@ export class WebUsbWatcher {
         if (!this.usb) return false;
         let device: UsbDeviceLike;
         try {
-            device = await this.usb.requestDevice({ filters: [...(this.options.filters ?? OBC_USB_FILTERS)] });
+            device = await this.usb.requestDevice({ filters: [...OBC_USB_FILTERS] });
         } catch (cause) {
             // Dismissing the chooser is a NotFoundError, and a cancelled prompt is not an error the
             // rider needs told about.
@@ -642,7 +638,7 @@ export class WebUsbWatcher {
         this.publish({ ...this.state, status: "connecting", error: null });
         let link: WebUsbLink | null = null;
         try {
-            link = await openWebUsbLink(device, this.options.layout);
+            link = await openWebUsbLink(device);
             // The client runs in the shared core, which loads only now that a device connects: a page such as
             // Settings does not load it. A failed load ends in `error`, and the next connect loads it again.
             await initCore();
@@ -679,7 +675,7 @@ export class WebUsbWatcher {
     }
 
     private matches(device: UsbDeviceLike): boolean {
-        return (this.options.filters ?? OBC_USB_FILTERS).some(
+        return OBC_USB_FILTERS.some(
             (f) => f.vendorId === device.vendorId && (f.productId === undefined || f.productId === device.productId),
         );
     }

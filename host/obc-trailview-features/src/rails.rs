@@ -11,6 +11,7 @@ use rstar::primitives::GeomWithData;
 use rstar::RTree;
 
 use crate::geometry::bounds;
+use crate::parts::distance;
 use crate::structures::KeepOut;
 use crate::{metres, world_reach, Part, Tags};
 
@@ -104,14 +105,8 @@ pub fn masts(tracks: &[(Track, bool)], beside: &[Track], keep: &KeepOut) -> Vec<
     let neighbours = tree(&xy);
     let mut out: Vec<([f64; 2], f64, Tags)> = Vec::new();
     for &((tags, p, h), deck) in tracks {
-        let lengths: Vec<f64> = p
-            .windows(2)
-            .map(|s| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]) * metres((s[0][1] + s[1][1]) / 2.0))
-            .collect();
-        let mut along = vec![0.0];
-        for l in &lengths {
-            along.push(along[along.len() - 1] + l);
-        }
+        let lengths: Vec<f64> = p.windows(2).map(|s| distance(s[0], s[1])).collect();
+        let along = crate::structures::along(p);
         let total = along[along.len() - 1];
         if total <= 0.0 {
             continue;

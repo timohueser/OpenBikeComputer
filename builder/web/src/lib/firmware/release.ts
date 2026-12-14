@@ -25,8 +25,6 @@ export interface FirmwareRelease {
     readonly sha256: string;
     /** Where the container is fetched from. */
     readonly url: string;
-    /** Release notes, if the manifest points at any. */
-    readonly notes?: string;
 }
 
 /**
@@ -84,8 +82,7 @@ export function parseFirmwareManifest(body: string): FirmwareRelease {
     if (!/^https:\/\//.test(url)) {
         throw new FirmwareManifestError("the firmware manifest's url must be an https URL.");
     }
-    const notes = typeof raw.notes === "string" && raw.notes ? raw.notes : undefined;
-    return { version, bytes, sha256, url, ...(notes ? { notes } : {}) };
+    return { version, bytes, sha256, url };
 }
 
 function str(raw: Record<string, unknown>, key: string): string {
@@ -104,11 +101,10 @@ function str(raw: Record<string, unknown>, key: string): string {
  * hide it forever.
  */
 export async function fetchFirmwareRelease(
-    options: { url?: string; signal?: AbortSignal; fetch?: typeof globalThis.fetch } = {},
+    options: { url?: string; fetch?: typeof globalThis.fetch } = {},
 ): Promise<FirmwareRelease | null> {
     const get = options.fetch ?? globalThis.fetch;
     const response = await get(options.url ?? FIRMWARE_MANIFEST_URL, {
-        signal: options.signal,
         // No credentials, no headers worth naming: the anonymous-GET rule.
         credentials: "omit",
     });

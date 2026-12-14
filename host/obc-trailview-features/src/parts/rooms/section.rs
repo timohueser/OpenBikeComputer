@@ -223,9 +223,9 @@ pub(super) fn room_of(
                         off_line.push(openings[i].p);
                         continue;
                     };
-                    let o = openings[i].clone();
-                    openings[i] = Opening { others: o.others, ..o.at(arm, shift) };
-                    moves.push((i, openings[i].clone(), shift - o.shift));
+                    let before = openings[i].shift;
+                    openings[i] = openings[i].at(arm, shift);
+                    moves.push((i, openings[i].clone(), shift - before));
                     lanes[k].span[end] = openings[i].s;
                 }
                 fars[end] = Some(far);

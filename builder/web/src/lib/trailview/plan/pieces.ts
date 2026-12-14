@@ -401,9 +401,6 @@ export class Pieces {
         device.queue.writeBuffer(data, 4 * (6 * n + steps.length), culverts);
         piece.gpu = { data, indices, params, draw: this.drawGroup(r, data, params, r.frame), storeys: piece.mesh.storeys && this.uploadStoreys(r, piece.mesh.storeys) };
         this.writeOrder(r, piece);
-        piece.computed = false;
-        piece.stale = 'all';
-        piece.done = 0;
     }
 
     /** The triangles and the step slots in draw order (splitMouths, splitTails). */

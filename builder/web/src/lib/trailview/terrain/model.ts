@@ -16,7 +16,7 @@ import { cellInputs, type CellInputs, type StoredTiles } from '../plan/inputs';
 import { BUDGETS, MiB, type Budget } from '../budget';
 import { feature_tiles, wanted } from '../plan/pkg/obc_ground_plan_bridge.js';
 import type { CellBuilt, Failed, FarBuilt, Meshed, Missing, PlanRequest } from '../plan/plan-worker';
-import { distances, FINEST, key, type Node } from './lod';
+import { cellOf, distances, FINEST, key, nodeOf, type Node } from './lod';
 import type { FeatureTiles } from './stamps';
 import { strokesOf, type CellStrokes } from './strokes';
 
@@ -160,9 +160,6 @@ export function mouthLabels(words: Uint32Array): Set<number> {
     }
     return out;
 }
-
-/** The cell of a node of level CELL_LEVEL or finer. */
-export const cellOf = ({ level, x, y }: Node): Node => ({ level: CELL_LEVEL, x: x >> (level - CELL_LEVEL), y: y >> (level - CELL_LEVEL) });
 
 const around = ({ x, y }: Node): Node[] => [-1, 0, 1].flatMap(dy => [-1, 0, 1].flatMap(dx => (dx || dy ? [{ level: CELL_LEVEL, x: x + dx, y: y + dy }] : [])));
 
@@ -938,11 +935,6 @@ export class Records {
         };
     }
 }
-
-const nodeOf = (name: string): Node => {
-    const [level, x, y] = name.split('/').map(Number);
-    return { level, x, y };
-};
 
 /** The cells under near nodes, each once, nearest first, with the metres from the eye to their squares. */
 export function nearCells(nodes: Node[], eye: Parameters<typeof distances>[0]): { node: Node; distance: number }[] {

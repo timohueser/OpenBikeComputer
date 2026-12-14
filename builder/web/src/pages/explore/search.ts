@@ -10,6 +10,7 @@ import type { Range } from '../routes/filter';
 export type Shape = 'loop' | 'back' | 'liftDown' | 'liftUp';
 /** Loop, there and back, hike up and lift down, lift up and hike down: the order of a tie. */
 export const SHAPES: Shape[] = ['loop', 'back', 'liftDown', 'liftUp'];
+export const ROUND_TRIPS = SHAPES.filter(shape => shape !== 'back');
 const LIFT_SHAPES: Shape[] = ['liftDown', 'liftUp'];
 
 /** The accepted shapes with lifts off, which hides the lift shapes: with neither loop nor there and back on, both come on
@@ -242,7 +243,7 @@ export function dayStep(date: string): number {
     return Math.floor((Date.UTC(year, month - 1, day) - september) / 86_400_000 / 2);
 }
 
-const isMade = (record: CatalogRecord) => 'made' in record;
+const isMade = (record: CatalogRecord) => !!record.made;
 
 /** Whether a route meets a wish, or null with no data for it. */
 function meets(record: CatalogRecord, facts: CatalogFacts | undefined, wish: Wish, step: number, loaded: Pick<Loaded, 'place'>): boolean | null {
@@ -254,7 +255,7 @@ function meets(record: CatalogRecord, facts: CatalogFacts | undefined, wish: Wis
     const canopy = facts.canopy_pct, free = facts.snow_free;
     switch (wish) {
         case 'snow': return !free ? null : free.length === 2 && (free[0] <= free[1] ? free[0] <= step && step <= free[1] : step >= free[0] || step <= free[1]);
-        case 'quiet': return facts.big_road_pct <= 5;
+        case 'quiet': return facts.big_road_pct === undefined ? null : facts.big_road_pct <= 5;
         case 'forest': return canopy === undefined ? null : canopy >= 60;
         case 'open': return canopy === undefined ? null : canopy <= 20;
         default: return facts.water_pct >= 25;
@@ -314,8 +315,10 @@ export type Sort = 'match' | 'name' | 'shape' | 'length' | 'climb' | 'time' | 'g
 
 /** An absent value is Infinity and sorts last; Infinity minus Infinity is NaN, which `||` passes to the tie. */
 const by = (value: (row: Row) => number) => (a: Row, b: Row) => value(a) - value(b);
+// Unmapped surface should not put a walk ahead of known paths.
+const surface = (row: Row) => (row.facts?.paved_pct ?? Infinity) + (row.record.made?.unknown ?? 0) / 2;
 const ORDERS: Record<Sort, (a: Row, b: Row) => number> = {
-    match: (a, b) => b.met.length - a.met.length || (a.facts?.paved_pct ?? Infinity) - (b.facts?.paved_pct ?? Infinity) || a.ways[0].cost - b.ways[0].cost,
+    match: (a, b) => b.met.length - a.met.length || surface(a) - surface(b) || a.ways[0].cost - b.ways[0].cost,
     name: (a, b) => (a.record.name ?? a.record.ref ?? '').localeCompare(b.record.name ?? b.record.ref ?? '', 'en'),
     shape: by(row => SHAPES.indexOf(row.shape)),
     length: by(row => row.length_m),
@@ -328,7 +331,7 @@ const tie = (a: Row, b: Row) => a.record.id - b.record.id || SHAPES.indexOf(a.sh
 
 /**
  * The rows of the loaded routes that the query keeps, in the order `sort`. "Best match": most nice wishes met, then the
- * smallest paved share, then the lowest cost of a way; each order then takes the route id and the shape. With no start
+ * least paving adjusted for missing data, then the lowest cost of a way. Each order then takes the route id and the shape. With no start
  * point every cost is 0.
  */
 export function find(query: Query, loaded: Loaded, sort: Sort = 'match'): Row[] {
@@ -493,7 +496,9 @@ export function readQuery(text: string, today: string): { query: Query; view?: B
  * the browser. Each is the text of `queryParams`, where '' is the default query; the address has none without `?`. */
 export function openingQuery(address: string | undefined, kept: unknown, stored: string | null, today: string): { query: Query; view?: Box } {
     const text = [address, kept, stored].find((one): one is string => typeof one === 'string');
-    return readQuery(text ?? '', today);
+    const first = readQuery(text ?? '', today);
+    if (text === undefined) first.query.shapes = [...ROUND_TRIPS];
+    return first;
 }
 
 /** The last query kept in the browser; the page works without storage. */
