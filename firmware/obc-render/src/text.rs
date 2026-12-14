@@ -306,7 +306,7 @@ pub fn text_box(s: &str, anchor: Point, font: Font, align: TextAlign) -> Rectang
         let left = match align {
             TextAlign::Left => anchor.x,
             TextAlign::Center => anchor.x - w / 2,
-            TextAlign::Right => anchor.x - w,
+            TextAlign::Right => anchor.x - (w - 1),
         };
         x0 = x0.min(left);
         x1 = x1.max(left + w);
@@ -369,6 +369,16 @@ mod blit_tests {
         };
         let text_style = TextStyleBuilder::new().alignment(alignment).baseline(Baseline::Top).build();
         Text::with_text_style(s, anchor, character_style, text_style).draw(target).unwrap()
+    }
+
+    #[test]
+    fn the_right_aligned_text_box_is_the_drawn_glyph_cells() {
+        let (font, anchor) = (Font::Body, Point::new(200, 20));
+        let mut x0 = i32::MAX;
+        super::for_each_glyph("12:34", anchor, font, TextAlign::Right, |_, at| x0 = x0.min(at.x));
+        let w = super::text_width("12:34", font) as i32;
+        let cells = Rectangle::new(Point::new(x0, anchor.y), Size::new(w as u32, font.line_height()));
+        assert_eq!(super::text_box("12:34", anchor, font, TextAlign::Right), cells);
     }
 
     #[test]

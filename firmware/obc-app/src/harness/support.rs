@@ -371,9 +371,8 @@ pub fn wpts_detailed(items: &[(u32, &str, Option<PoiCategory>, i16)]) -> Waypoin
     w
 }
 
-/// Every capability the test platform implements. A suite that needs a device without one names it.
-pub const EVERY_CAPABILITY: PlatformSupport =
-    PlatformSupport { detour: true, settings_persistence: true, dfu: true, bonding: true, storage_space_report: true };
+/// What the test platform implements: everything. A suite that needs a device without it names it.
+pub const EVERY_CAPABILITY: PlatformSupport = PlatformSupport { bonding: true };
 
 /// Run one DeviceCore pass at `ms` with the executor's answers — the production frame every host
 /// drives. The ports these suites do not exercise stay empty; a suite that needs one drives
@@ -426,9 +425,9 @@ pub fn pass_with_fact(app: &mut App, ms: u32, note: impl FnOnce(&mut ExternalFac
     pass(app, ms, &mut OutcomeSlots::new(), &mut facts, None)
 }
 
-/// Report the store a device with a card has, through one real pass. `store_writable` admits a
-/// catalog mutation, a route plan and a ride recording, and it rises only from a `StoreRevision`
-/// fact, so a suite that starts a ride needs this first.
+/// Report the store a device with a card has, through one real pass. A ride records only into a
+/// mounted store, and a store mounts only from a `StoreRevision` fact, so a suite that starts a
+/// ride needs this first.
 pub fn mount_store(app: &mut App) {
     pass_with_fact(app, 0, |facts| {
         facts.note_store_revision(StoreRevision { store: StoreIdentity::new(1), revision: Revision::new(1) })

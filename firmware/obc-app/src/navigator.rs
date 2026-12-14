@@ -123,10 +123,7 @@ pub enum PlannerProgress {
 
 /// Why a navigation operation failed, in Navigator's own vocabulary.
 ///
-/// [`Plan`](NavigatorError::Plan) reuses the shared planner's [`NavError`] rather than restating
-/// it. An unsupported detour is not in this enum at all: that is a missing
-/// [`NavigatorCapabilities::plan_detour`](crate::device_core::NavigatorCapabilities), and a device
-/// without the planner must never report it as `NoPath`.
+/// [`Plan`](NavigatorError::Plan) reuses the shared planner's [`NavError`] rather than restating it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavigatorError {
     /// The search itself failed: no path, or the fixed scratch exhausted.

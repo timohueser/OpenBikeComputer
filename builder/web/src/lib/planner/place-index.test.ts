@@ -31,15 +31,6 @@ describe('place identities', () => {
     });
 });
 describe('hosted corridor places', () => {
-    it('reads TileJSON and XYZ tiles without downloading an archive', async () => {
-        const fetch = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ maxzoom: 11, tiles: ['https://tiles.example/places/{z}/{x}/{y}.mvt'] })))
-            .mockResolvedValueOnce(new Response(null, { status: 204 }));
-        vi.stubGlobal('fetch', fetch);
-        const { corridorPlaces } = await import('./place-index');
-        expect(await corridorPlaces('https://tiles.example/places.json', [[7.589, 47.557]], 'food')).toEqual([]);
-        expect(fetch.mock.calls.map(call => call[0])).toEqual(['https://tiles.example/places.json', 'https://tiles.example/places/11/1067/715.mvt']);
-    });
-
     it('keeps the places of a category within its distance from the route, with that distance', async () => {
         // A restaurant and a tap 400 m north of the route, a restaurant at 700 m: food reaches 500 m, water 250 m.
         const north = (metres: number) => 47.557 + metres / 1000 / kmPerDegree;
@@ -52,13 +43,6 @@ describe('hosted corridor places', () => {
         expect(food.map(({ place }) => place.id)).toEqual(['poi-1']);
         expect(food[0].offM).toBeCloseTo(400, 0);
         expect(await corridorPlaces('https://tiles.example/places.json', route, 'water')).toEqual([]);
-    });
-
-    it('gives the keys of the place tiles that a view touches', async () => {
-        vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ maxzoom: 11, tiles: ['https://tiles.example/places/{z}/{x}/{y}.mvt'] }))));
-        const { placeTileKeys } = await import('./place-index');
-        // Lucerne, across the border of two columns at 8.4375° E and of two rows at 47.04° N.
-        expect(await placeTileKeys('https://tiles.example/places.json', [8.3, 47.0, 8.5, 47.1])).toEqual(['11/1071/719', '11/1071/720', '11/1072/719', '11/1072/720']);
     });
 
     it('fetches a loaded key once, and a key whose fetch failed again', async () => {

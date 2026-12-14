@@ -9,8 +9,8 @@ use obc_app::device_core::derived::{
 };
 use obc_app::device_core::storage_info::{StorageInfoEffect, StorageInfoOutcome};
 use obc_app::device_core::{
-    Capabilities, DeviceFacts, EffectSlots, ModeState, OutcomeSlots, PassClock, PassInputs, PassPlan, PlatformSupport,
-    Revision, StoreIdentity, StoreRevision, TokenSource, TransferState,
+    EffectSlots, ModeState, OutcomeSlots, PassClock, PassInputs, PassPlan, Revision, StoreIdentity, StoreRevision,
+    TokenSource, TransferState,
 };
 use obc_app::dfu::{DfuEffect, DfuOutcome};
 use obc_app::navigator::{NavigatorEffect, NavigatorError, NavigatorOutcome, PlannerWork};
@@ -699,9 +699,8 @@ fn typed() -> CoreHarness {
 
 /// A harness over a mounted card, with the read that report owes already served.
 ///
-/// `Capabilities::recorder` reads "a store has reported a revision", and it is the pass before's
-/// level — so a suite that records has to report the card and let a pass see it before the rider
-/// asks. Every real host does this at boot; the corpus fixture reports nothing by default.
+/// Recording needs a store that has reported a revision, so a suite that records reports the card
+/// and lets a pass see it before the rider asks. Every real host does this at boot; the corpus fixture reports nothing by default.
 fn recording_harness() -> CoreHarness {
     let mut harness = typed();
     harness.state.note_store_commit();
@@ -878,35 +877,16 @@ fn a_store_change_during_a_catalog_operation_is_not_lost() {
     assert_eq!(harness.state.route_ids.len(), 2, "and the removal completed");
 }
 
-/// A transfer starts during route planning. Heavy work is withdrawn while a transfer holds the
-/// store, so a new plan is never started — and the one already running is not failed by it either.
-///
-/// The distinction is the rule: admission decides what may begin, and a capability going away is
-/// not a reason to cancel an operation that is already owed an answer.
+/// A transfer starts during route planning. Nothing new is started while a transfer holds the
+/// store, and the plan already running is not failed by it either: a transfer is not a reason to
+/// cancel an operation that is already owed an answer.
 #[test]
-fn a_transfer_during_planning_withdraws_heavy_capability() {
+fn a_transfer_during_planning_starts_nothing_and_fails_nothing() {
     // A plan is admitted and goes out under Navigator's live token.
     let mut harness = typed();
     assert!(harness.app().debug_start_nav((0, 0), (1_000, 1_000), "goal"), "the plan is admitted");
     let mut plan = harness.pass();
     let running = plan.effects.navigator.take().expect("the planner was asked").token();
-
-    // The transfer starts. Admission is a level, recalculated from what is true now.
-    let facts = |heavy| DeviceFacts {
-        store_writable: true,
-        nav_graph: true,
-
-        link_connected: true,
-        ride_recording: false,
-        heavy_operations: heavy,
-    };
-    let idle = Capabilities::calculate(EVERY_CAPABILITY, facts(true));
-    let streaming = Capabilities::calculate(EVERY_CAPABILITY, facts(false));
-    assert!(idle.navigator.plan_route && idle.navigator.plan_detour && idle.dfu.install);
-    assert!(!streaming.navigator.plan_route, "a second route plan cannot start");
-    assert!(!streaming.navigator.plan_detour, "nor a detour");
-    assert!(!streaming.dfu.install, "nor an install");
-    assert!(streaming.catalog.mutate, "but the store is still writable — this is admission, not a fault");
 
     // The pass sees the transfer and starts nothing; it also fails nothing.
     let mut fixture = typed();
@@ -918,8 +898,7 @@ fn a_transfer_during_planning_withdraws_heavy_capability() {
     assert!(plan.effects.catalog.is_empty(), "nor a store operation");
     // The settings write is not heavy and is not withdrawn: the trusted-clock stamp this fixture
     // makes is a rider edit like any other, and a transfer holding the store has nothing to say
-    // about a settings revision. That distinction is what `Capabilities` is for — asserted, not
-    // merely tolerated, so a settings write that quietly stopped going out fails here.
+    // about a settings revision. Asserted, not merely tolerated, so a settings write that quietly stopped going out fails here.
     assert!(plan.effects.settings.take().is_some(), "the settings write is unaffected by the transfer");
 
     // The plan already running is untouched by the withdrawal: its answer still lands.
@@ -947,20 +926,12 @@ fn a_transfer_during_planning_withdraws_heavy_capability() {
     harness.pass();
     assert!(
         matches!(harness.state.app.top_screen(), Screen::RouteOverview(_)),
-        "a withdrawn capability never cancelled the running plan — its answer still lands"
+        "the transfer never cancelled the running plan — its answer still lands"
     );
 
-    // The withdrawal above is derived from one level, so the fixture is what has to show that level
-    // arriving, and the pure `Capabilities` verdicts asserted at the top are what it means.
-    assert_eq!(
-        fixture.state.app.core_mode(),
-        ModeState::Transferring,
-        "the fact reached the level the withdrawal reads"
-    );
+    assert_eq!(fixture.state.app.core_mode(), ModeState::Transferring, "the fact reached the mode");
 
-    // …and the capability comes straight back when the transfer ends. This is the restoration claim,
-    // so it is asserted on the fixture after the fact and on the pass that consumes it: recomputing
-    // `Capabilities::calculate` here would depend on neither.
+    // …and the mode comes straight back when the transfer ends.
     fixture.state.facts.note_transfer(TransferState::Idle);
     fixture.pass();
     assert_eq!(fixture.state.app.core_mode(), ModeState::Free, "the transfer ended, so heavy work is admissible again");
@@ -1304,13 +1275,9 @@ fn a_completed_removal_is_followed_by_the_re_read_the_domain_orders() {
     }
 }
 
-/// A platform without the detour, for the capability traces.
-const NO_DETOUR: PlatformSupport = PlatformSupport { detour: false, ..EVERY_CAPABILITY };
-
-/// A detour without a path is a planning failure, and it is a different value from the absence of
-/// the capability: unsupported must not appear as NoPath.
+/// A detour without a path is a planning failure the rider is shown.
 #[test]
-fn a_detour_without_a_path_is_a_failure_and_not_an_absent_capability() {
+fn a_detour_without_a_path_reaches_the_rider_as_a_failure() {
     // A supported device asks the planner for real, and its "no path" is an answer to that
     // operation: the rider is shown the generic failure card, and not the range tier.
     let mut harness = typed();
@@ -1333,18 +1300,6 @@ fn a_detour_without_a_path_is_a_failure_and_not_an_absent_capability() {
         }
         other => panic!("the planner's failure must reach the rider, not {}", other.name()),
     }
-
-    // The unsupported device never gets here: the capability is absent, so nothing is requested and
-    // there is no failure to report at all.
-    let facts = DeviceFacts {
-        store_writable: true,
-        nav_graph: true,
-
-        link_connected: false,
-        ride_recording: false,
-        heavy_operations: true,
-    };
-    assert!(!Capabilities::calculate(NO_DETOUR, facts).navigator.plan_detour);
 }
 
 /// Selecting an ordinary route owes its checkpoint through the one Metadata seam the Assistant

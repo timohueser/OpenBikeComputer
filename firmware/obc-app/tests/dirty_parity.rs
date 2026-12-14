@@ -308,8 +308,7 @@ fn squeeze(a: Button, b: Button) -> [InputEvent; 2] {
     [InputEvent::Button(ButtonEvent::Down(a)), InputEvent::Button(ButtonEvent::Down(b))]
 }
 
-const SUPPORT: PlatformSupport =
-    PlatformSupport { detour: true, settings_persistence: true, dfu: true, bonding: true, storage_space_report: true };
+const SUPPORT: PlatformSupport = PlatformSupport { bonding: true };
 
 /// What one map repaint cost and what it moved.
 #[derive(Debug)]
@@ -374,7 +373,7 @@ impl Instance {
         let mut altimeter = One(s.ports.altitude.map(|m| (m,)));
         let mut facts = ExternalFacts::NONE;
         // The card this device has, reported every pass as the board reports its flat store's live
-        // sequence. `store_writable` is what admits a ride recording, and these replays ride. A
+        // sequence. A mounted store is what admits a ride recording, and these replays ride. A
         // step's own higher revision still wins, because the fact keeps the newest.
         facts.note_store_revision(StoreRevision { store: StoreIdentity::new(1), revision: Revision::new(1) });
         if let Some(note) = s.fact {
