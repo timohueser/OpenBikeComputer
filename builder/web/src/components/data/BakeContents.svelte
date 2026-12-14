@@ -84,7 +84,7 @@
             <label>Road data day <input type="date" value={road} onchange={(e) => go({ day: e.currentTarget.value })} /></label>
         </details>
     {/if}
-    <p class:stale={choices.preview}>
+    <p class:notice={choices.preview}>
         {choices.preview ? "Local preview only. Include device maps to publish." : "Publishing needs a separate review on Releases."}
     </p>
     <div class="title">
@@ -106,7 +106,7 @@
         min-height: 40px;
     }
     .option {
-        border-top: 1px solid var(--line);
+        border-top: 1px solid var(--parchment-3);
         padding-top: 6px;
     }
     label {

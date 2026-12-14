@@ -14,6 +14,7 @@
     // keeps, and what it costs against this computer. Start runs exactly the args of the review.
     let {
         plan,
+        back,
         target,
         published,
         planned,
@@ -22,6 +23,7 @@
         started,
     }: {
         plan: string;
+        back: () => void;
         target: Target;
         published: string | null;
         planned: (result: Started) => void;
@@ -112,26 +114,25 @@
     });
     const unknown = $derived(review?.cost.unknown.estimate ?? []);
     const guessed = $derived(review?.cost.unknown.guess ?? []);
+    const incomplete = $derived(review?.cost.unknown.size.length || review?.cost.unknown.peak.length);
     const time = $derived.by(() => {
         if (!review) return "";
-        if (review.bakes.length && unknown.length === review.bakes.length) return "time unknown";
-        return `${unknown.length ? "at least" : "about"} ${span(review.cost.wall_ms)}`;
+        if (review.bakes.length && unknown.length === review.bakes.length) return "Unknown";
+        return `${unknown.length ? "≥" : "≈"} ${span(review.cost.wall_ms)}`;
     });
     const road = $derived(review?.sources.find((source) => source.source === ROAD_DATA)?.to ?? null);
-    /** `The bike computer maps change their format (19 → 20).` */
-    const formats = $derived.by(() => {
-        const changes = new Map<string, string[]>();
-        for (const { layer, format } of review?.layers ?? []) {
-            const id = cardOf(layer) ?? layer;
-            if (format) changes.set(id, [...(changes.get(id) ?? []), `${format.from} → ${format.to}`]);
-        }
-        if (!changes.size) return null;
-        const ids = [...changes.keys()];
-        const plural = ids.length > 1 || titleOf(ids[0]).endsWith("s");
-        return `${capital(named(ids))} ${plural ? "change their" : "changes its"} format (${[...changes.values()].flat().join("; ")}).`;
-    });
-    const share = (part: number | null, whole: number | null) => (part === null || !whole ? null : Math.min(part / whole, 1));
+    const formats = $derived(review?.layers.flatMap(({ layer, format }) =>
+        format ? [`${titleOf(cardOf(layer) ?? layer)} ${format.from} → ${format.to}`] : []
+    ) ?? []);
 </script>
+
+<div class="title">
+    <div class="heading">
+        <h2>Review local bake{review ? ` · ${review.coverage.to}` : ""}</h2>
+        {#if review}<p class="soft">{list(on.map(titleOf))}{road ? ` · roads from ${day(road)}` : ""}</p>{/if}
+    </div>
+    <button type="button" onclick={back}>Back to choices</button>
+</div>
 
 {#if run.error}<Failure error={run.error} />{/if}
 
@@ -163,82 +164,90 @@
 
 {#if review}
     {@const coverage = review.coverage}
-    <p class="lead"><b>{coverage.to}</b> · {list(on.map(titleOf))}{road ? ` · roads from ${day(road)}` : ""}</p>
-    {#if coverage.changed}
-        {#if coverage.expansion}
-            <p>Expands {coverage.from} to {coverage.to}. The bake covers the full selection.</p>
-        {:else}
-            <p class="missing"><b>{coverage.to} replaces {coverage.from}.</b> This computer loses coverage outside the new area.</p>
-        {/if}
-    {:else if coverage.from}
-        <p>Coverage stays the same.</p>
-    {/if}
-    {#if published && coverage.to !== published}
-        <p class="stale">Publishing would replace {published} with {coverage.to}. Check for lost coverage on Releases.</p>
-    {/if}
-    {#if review.layers.some((layer) => layer.layer === "planner/routing" && layer.steps.length)}
-        <p>Routing changes across the entire region, including when elevation inputs change.</p>
-    {/if}
-    <p>Only the local candidate changes. {published ? `Riders keep ${published} until a separate publication.` : "Publication is separate."}</p>
+    {@const replacing = published && coverage.to !== published}
     <dl class="cost">
         <div>
-            <dt>Time</dt>
+            <dt>Estimated time</dt>
             <dd>{time}</dd>
         </div>
         <div>
-            <dt>Peak memory</dt>
-            <dd>
-                {review.cost.peak_rss_bytes === null ? "unknown" : `${guessed.length ? "about " : ""}${size(review.cost.peak_rss_bytes)}`}
-                <span class="soft">{memory ? `of ${size(memory)}` : ""}{heaviest ? ` · ${heaviest}` : ""}</span>
-                {#if share(review.cost.peak_rss_bytes, memory) !== null}
-                    <meter min="0" max="1" low="0.6" high="0.85" optimum="0" value={share(review.cost.peak_rss_bytes, memory)}></meter>
-                {/if}
-            </dd>
+            <dt>Peak memory{memory ? ` · ${size(memory)} total` : ""}</dt>
+            <dd>{review.cost.peak_rss_bytes === null ? "Unknown" : `${guessed.length ? "≈ " : ""}${size(review.cost.peak_rss_bytes)}`}</dd>
         </div>
         <div>
-            <dt>Disk</dt>
-            <dd>
-                {size(review.cost.store_bytes)}
-                {#if free !== null}<span class="soft">of {size(free)} free</span>{/if}
-                {#if share(review.cost.store_bytes, free) !== null}
-                    <meter min="0" max="1" low="0.5" high="0.8" optimum="0" value={share(review.cost.store_bytes, free)}></meter>
-                {/if}
-            </dd>
+            <dt>Disk{free !== null ? ` · ${size(free)} free` : ""}</dt>
+            <dd>{size(review.cost.store_bytes)}</dd>
         </div>
     </dl>
 
-    <dl class="facts">
-        <dt>Downloads first</dt>
-        <dd>{downloads.length ? downloads.join(" · ") : "none: the data is on disk"}</dd>
-        {#if review.downloads.files}<dt>From release</dt><dd>{size(review.downloads.bytes)} in {count(review.downloads.files, "file")}</dd>{/if}
-        {#if review.added.length}<dt>Added</dt><dd>{list(review.added.map(titleOf))}</dd>{/if}
-        <dt>Changes</dt><dd>{why || "No layer changes"}</dd>
-        <dt>Work</dt><dd>Up to {count(review.bakes.length, "step")} to run · {review.reused.length} cached · {review.kept} outputs retained</dd>
-        {#if retained.length}<dt>Retains outputs from</dt><dd>{named(retained, false)} · release {short(review.base ?? "")}</dd>{/if}
-        {#each review.keep as kept (kept.layer)}
-            <dt>Stays as baked</dt><dd>{titleOf(cardOf(kept.layer) ?? kept.layer)} · {kept.text}</dd>
-        {/each}
-        {#if review.cost.unknown.size.length || review.cost.unknown.peak.length}
-            <dt>Unknowns</dt><dd class="stale">Some disk or memory estimates are missing.</dd>
+    <div class="summary">
+        <div>
+            <h3>Local changes</h3>
+            <dl class="facts">
+                <dt>Coverage</dt>
+                <dd>
+                    {#if coverage.expansion}
+                        Expands {coverage.from} to {coverage.to}. The bake covers the full selection.
+                    {:else if coverage.changed && coverage.from}
+                        <strong class="missing">{coverage.to} replaces {coverage.from}. This computer loses coverage outside the new area.</strong>
+                    {:else}
+                        {coverage.from ? "Unchanged" : coverage.to}
+                    {/if}
+                </dd>
+                {#if review.added.length}<dt>Added</dt><dd>{list(review.added.map(titleOf))}</dd>{/if}
+                <dt>Rebuild</dt><dd>{why ? capital(why) : "No layer changes"}</dd>
+                {#if review.layers.some((layer) => layer.layer === "planner/routing" && layer.steps.length)}
+                    <dt>Routing</dt><dd>Rebuilds across the entire region, including when elevation inputs change.</dd>
+                {/if}
+                {#if retained.length}<dt>Keep</dt><dd>{capital(named(retained, false))} · release <code>{short(review.base ?? "")}</code></dd>{/if}
+                {#each review.keep as kept (kept.layer)}
+                    <dt>As baked</dt><dd>{titleOf(cardOf(kept.layer) ?? kept.layer)} · {kept.text}</dd>
+                {/each}
+                {#if gone.length}<dt>Leaves out</dt><dd>{named(gone, false)}</dd>{/if}
+                {#if review.notes.length}
+                    <dt>Fallback</dt>
+                    <dd>{#each review.notes as note (note.text)}<ReviewNote {note} region={review.settings.region} />{/each}</dd>
+                {/if}
+            </dl>
+        </div>
+        <div>
+            <h3>Downloads and work</h3>
+            <dl class="facts">
+                <dt>Inputs</dt><dd>{downloads.length ? downloads.join(" · ") : "Already on disk"}</dd>
+                {#if review.downloads.files}<dt>From release</dt><dd>{size(review.downloads.bytes)} in {count(review.downloads.files, "file")}</dd>{/if}
+                <dt>Work</dt><dd>Up to {count(review.bakes.length, "step")} · {review.reused.length} cached · {review.kept} outputs retained</dd>
+                {#if unknown.length || guessed.length || incomplete}
+                    <dt>Estimates</dt>
+                    <dd class="stale">
+                        {#if unknown.length}Time excludes unmeasured steps for {named(cards(unknown), false)}.{/if}
+                        {#if guessed.length}Time for {named(cards(guessed), false)} is based on other options.{/if}
+                        {#if incomplete}Some disk or memory estimates are missing.{/if}
+                    </dd>
+                {/if}
+            </dl>
+        </div>
+    </div>
+
+    <div class:notice={replacing || formats.length > 0}>
+        {#if replacing}
+            <p><strong class="stale">Publishing later would replace {published} with {coverage.to}.</strong> <a href="#/releases">Check coverage on Releases</a></p>
         {/if}
-        {#if gone.length}<dt>Leaves out</dt><dd>{named(gone, false)}</dd>{/if}
-        {#if long.length}<dt>The long steps</dt><dd>{long.join(" · ")}</dd>{/if}
-        {#if unknown.length || guessed.length}
-            <dt>Guessed times</dt>
-            <dd class="stale">
-                {#if unknown.length}{capital(named(cards(unknown)))} never baked here: the time leaves {unknown.length === 1 ? "it" : "them"} out.{/if}
-                {#if guessed.length}{capital(named(cards(guessed)))}: guessed from other options.{/if}
-            </dd>
-        {/if}
-        {#if review.notes.length}
-            <dt>Bakes without</dt>
-            <dd>{#each review.notes as note (note.text)}<ReviewNote {note} region={review.settings.region} tone="stale" />{/each}</dd>
-        {/if}
-        {#if formats}
-            <dt>Formats</dt>
-            <dd class="stale">{formats} The publish asks about the riders' apps.</dd>
-        {/if}
-    </dl>
+        <p>This bake changes only this computer. {formats.length ? "Review format changes and app compatibility before publishing." : "Publishing requires a separate review."}</p>
+    </div>
+
+    {#if long.length || heaviest || formats.length || review.notes.length}
+        <details>
+            <summary>Technical details</summary>
+            <dl class="facts">
+                {#if long.length}<dt>The long steps</dt><dd>{long.join(" · ")}</dd>{/if}
+                {#if heaviest}<dt>Peak memory</dt><dd>{heaviest}</dd>{/if}
+                {#if formats.length}<dt>Formats</dt><dd>{list(formats)}</dd>{/if}
+                {#each review.notes as note (note.text)}
+                    <dt>{note.layer}</dt><dd>{note.text}</dd>
+                {/each}
+            </dl>
+        </details>
+    {/if}
 
     {#if review.machine.refusals.length}<p class="missing">This computer cannot bake this: {review.machine.refusals.join("; ")}</p>{/if}
     {#if target.lock && !target.lock.died}<p class="missing">The local folder is locked. Check Releases before starting.</p>{/if}
@@ -251,7 +260,7 @@
         {:else}
             <Action label="Start local bake" args={review.args} primary folded disabled={blocked || !!stale}
                 onerror={(error) => (rejected = error)} ondone={(output: Started) => started(output.run)} />
-            <span class="soft">The bake continues when you close this page.</span>
+            <span class="soft">You can close this page while the bake runs.</span>
         {/if}
     </div>
 {/if}
@@ -274,59 +283,57 @@
         padding: 4px 0;
         border-bottom: 1px solid var(--line);
     }
-    .lead {
-        margin: 0;
-        font-size: 17px;
-    }
+    .heading { flex: 1; }
+    h2 { font-size: 21px; line-height: 26px; }
     .cost {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-        gap: 12px 24px;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         margin: 0;
+        padding-block: 14px;
+        background: var(--parchment);
+        border-radius: 6px;
     }
-    .cost dt {
+    .cost div {
+        display: grid;
+        align-content: start;
+        gap: 4px;
+        padding-inline: clamp(8px, 2vw, 20px);
+    }
+    .cost div + div { border-left: 1px solid var(--line); }
+    dt {
         color: var(--ink-soft);
         font-size: 13px;
     }
-    .cost dd {
-        margin: 0;
-        font-weight: 600;
-        font-variant-numeric: tabular-nums;
+    dd { margin: 0; }
+    .cost dd { grid-row: 1; font: 650 clamp(15px, 2vw, 20px)/1.3 var(--mono); }
+    .summary {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px 32px;
     }
-    .cost dd span {
-        font-weight: 400;
-    }
-    meter {
-        display: block;
-        width: 100%;
-        height: 6px;
-        margin-top: 6px;
-    }
+    h3 { font-size: 16px; }
     .facts {
         display: grid;
-        grid-template-columns: minmax(0, 10rem) minmax(0, 1fr);
-        gap: 8px 20px;
-        margin: 0;
-    }
-    .facts dt {
-        font-weight: 650;
-    }
-    .facts dd {
-        margin: 0;
+        grid-template-columns: fit-content(30%) minmax(0, 1fr);
+        gap: 7px 16px;
+        margin: 8px 0 0;
     }
     .start {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: 8px 16px;
+        border-top: 1px solid var(--parchment-3);
+        padding-top: 14px;
     }
-    @media (max-width: 640px) {
-        .facts {
-            grid-template-columns: minmax(0, 1fr);
-            gap: 2px;
-        }
-        .facts dd {
-            margin-bottom: 8px;
-        }
+    @media (max-width: 760px) {
+        h2 { font-size: 18px; line-height: 22px; }
+        .title { display: grid; grid-template-columns: 1fr auto; gap: 4px; }
+        .heading { display: contents; }
+        .heading p { grid-area: 2 / 1 / 3 / -1; }
+        .title button { padding-inline: 8px; font-size: 13px; }
+        .summary { grid-template-columns: minmax(0, 1fr); }
+        .cost dt { font-size: 12px; line-height: 16px; }
+        .facts { column-gap: 12px; }
     }
 </style>

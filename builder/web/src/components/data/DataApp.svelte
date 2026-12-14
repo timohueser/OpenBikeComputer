@@ -227,6 +227,7 @@
             height: auto;
             padding: 0 16px;
         }
+        .doing { flex: 1; min-width: 0; gap: 0 10px; }
         .brand {
             min-height: 44px;
         }

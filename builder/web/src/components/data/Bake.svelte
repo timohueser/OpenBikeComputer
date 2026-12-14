@@ -84,19 +84,23 @@
 {:else if local.lock_error || (local.lock && !local.lock.died)}
     <p class="stale">{local.lock_error ?? local.next} <a href="#/releases">Check the local lock</a></p>
 {:else if route.plan}
-    <section class="card">
-        <div class="title"><h2>Review local bake</h2><span class="grow"></span>
-            <button type="button" onclick={() => go({ plan: null })}>Back to choices</button>
-        </div>
+    <section class="card review">
         {#key route.plan}
-            <BakeReview plan={route.plan} target={local} published={prod?.serving?.area ?? null}
+            <BakeReview plan={route.plan} back={() => go({ plan: null })} target={local} published={prod?.serving?.area ?? null}
                 memory={status.machine.memory_bytes} free={status.machine.store_free_bytes}
                 started={(run) => go({ run })} {planned} />
         {/key}
     </section>
 {:else if landing && current && local.serving}
     <section class="card">
-        <h2>Update {local.serving.area}</h2>
+        <div class="title">
+            <h2>Update {local.serving.area}</h2>
+            <span class="grow"></span>
+            <div class="title">
+                <a href={bakeHash({ area: current })}>Review or change contents</a>
+                <a href="#/bake?new">Change coverage</a>
+            </div>
+        </div>
         {#if prod?.publish_blocked.length}<p class="stale">Local preview only. {prod.publish_blocked[0]}</p>{/if}
         {#if local.blocked.length}
             <p class="stale">{local.blocked[0].reason} <a href={dataHash(current)}>Check sources</a></p>
@@ -120,12 +124,11 @@
                 <Action label={`Review ${label}`} args={action.args} primary={roads} folded ondone={planned} />
             </div>
         {/each}
-        <p>Reviews may download inputs and include other work due. Baking changes only this computer.</p>
-        <div class="title">
-            <a href={bakeHash({ area: current })}>Review or change contents</a>
-            <a href="#/bake?new">Change coverage</a>
-        </div>
-        <p><a href="{dataHash(current)}&source=terrain">Prepare national heights</a> separately. Changing elevation inputs can rebuild routing for the entire region.</p>
+        <p class="soft">Reviews may download inputs and show other work due. Baking changes only this computer.</p>
+        <details>
+            <summary>National heights and routing</summary>
+            <p><a href="{dataHash(current)}&source=terrain">Prepare national heights</a> separately. Changing elevation inputs can rebuild routing for the entire region.</p>
+        </details>
     </section>
 {:else if !area || changing}
     <section class="card">
@@ -147,13 +150,29 @@
 {#if runs.length}<PastBakes {runs} areas={areas.output} />{/if}
 
 <style>
+    .review { gap: 16px; }
+    .card:not(.coverage) h2 { font-size: 20px; line-height: 26px; }
+    .update h3 { font-size: 16px; }
+    .update :global(.action > button) { min-width: 154px; }
+    summary { padding-block: 4px; }
     .coverage {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 16px;
-        overflow-wrap: anywhere;
+        gap: 12px;
+        padding-block: 12px;
+        font-size: 13px;
     }
-    .coverage p, .update p { margin-top: 4px; }
+    .coverage h2 { font-size: 15px; }
+    .coverage p { margin-top: 3px; }
+    .coverage p:not(.missing) { color: var(--ink-soft); }
+    .coverage p.soft { font-size: 12px; }
+    .update p { margin-top: 4px; }
+    @media (min-width: 701px) {
+        .coverage > div + div {
+            border-left: 1px solid var(--parchment-3);
+            padding-left: 20px;
+        }
+    }
     .update {
         display: flex;
         flex-wrap: wrap;
@@ -161,7 +180,7 @@
         align-items: center;
         gap: 12px;
         padding-block: 12px;
-        border-bottom: 1px solid var(--line);
+        border-bottom: 1px solid var(--parchment-3);
     }
     @media (max-width: 700px) {
         .coverage { grid-template-columns: 1fr; }

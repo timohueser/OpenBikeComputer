@@ -22,7 +22,7 @@ const SCREENS = [
   [DATA, 'Source details'],
   ['#/bake', 'Past bakes'],
   ['#/releases', 'Kept for roll back'],
-  [`#/bake?plan=${planned.id}`, 'The long steps'],
+  [`#/bake?plan=${planned.id}`, 'Local changes'],
   [`#/bake?run=${running.id}`, 'Where the time went'],
   [`#/runs/${running.id}`, 'Layers in this run'],
   [`#/runs/${failed.id}`, 'The next update reuses them'],
@@ -85,6 +85,9 @@ for (const width of [390, 1366]) {
     await expect(page.getByText(/Local preview only/)).toBeVisible();
     await expect(page.getByLabel('Snow')).toBeDisabled();
     await page.getByRole('button', { name: 'Review local bake' }).click();
+    await expect(page.getByText(/Time excludes unmeasured steps/)).toBeVisible();
+    await expect(page.getByText('The long steps')).toBeHidden();
+    await page.getByText('Technical details').click();
     await expect(page.getByText('The long steps')).toBeVisible();
     expect(posts[0]).toEqual(['update', 'local', '--region', 'freiburg', '--source', 'geofabrik-extracts@2026-12-01', '--dry-run']);
 
@@ -94,6 +97,7 @@ for (const width of [390, 1366]) {
     await open('Published · Europe');
     await expect(page.getByText(/Partial TrailView/)).toBeVisible();
     await page.getByRole('button', { name: 'Review road update' }).click();
+    await expect(page.getByText(/Publishing later would replace Europe with Freiburg/)).toBeVisible();
     await page.getByRole('button', { name: 'Start local bake' }).click();
     await expect.poll(() => posts.length).toBe(3);
     expect(posts.slice(1)).toEqual([local.actions[0].args, planned.review.args]);

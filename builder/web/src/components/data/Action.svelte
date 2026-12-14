@@ -17,7 +17,7 @@
         ondone: (output: T) => void;
         disabled?: boolean;
         primary?: boolean;
-        /** The command shows under "In a terminal" instead of beside the button. */
+        /** The command shows under "Command" instead of beside the button. */
         folded?: boolean;
         onerror?: (error: CliError) => void;
     } = $props();
@@ -41,7 +41,7 @@
 <div class="action">
     <button type="button" class:primary disabled={running || disabled} aria-busy={running} onclick={run}>{label}</button>
     {#if folded}
-        <details class="terminal"><summary>In a terminal</summary><code>{command(args)}</code></details>
+        <details class="terminal"><summary>Command</summary><code>{command(args)}</code></details>
     {:else}
         <code>{command(args)}</code>
     {/if}
@@ -65,6 +65,7 @@
     }
     .terminal summary {
         color: var(--ink-soft);
+        font-size: 13px;
         cursor: pointer;
     }
     .terminal code {

@@ -22,10 +22,10 @@
                 {#each bakes as run (run.id)}
                     <tr>
                         <td><a href="#/runs/{run.id}">{when(run.started)}</a></td>
-                        <td>{run.region ? (run.region === "box" ? "A box" : nameOf(run.region, areas)) : "—"}</td>
+                        <td class="area">{run.region ? (run.region === "box" ? "A box" : nameOf(run.region, areas)) : "—"}</td>
                         <td>{count(run.parts.length, "part")}</td>
-                        <td class={run.state}>{RESULT[run.state]}</td>
-                        <td class="num">{run.wall_ms === null ? "—" : span(run.wall_ms)}</td>
+                        <td class="result {run.state}">{RESULT[run.state]}</td>
+                        <td class="num took">{run.wall_ms === null ? "—" : span(run.wall_ms)}</td>
                         <td class="num"><code>{run.switched.length ? short(run.switched.at(-1)!) : "—"}</code></td>
                     </tr>
                 {:else}
@@ -37,9 +37,21 @@
 </section>
 
 <style>
-    /* On a phone the table scrolls rather than break its words. */
-    table {
-        overflow-wrap: normal;
+    @media (max-width: 640px) {
+        table, tbody { display: block; }
+        thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+        tbody tr {
+            display: grid;
+            grid-template-columns: 1fr 1fr auto;
+            gap: 2px 10px;
+            padding-block: 8px;
+            border-top: 1px solid var(--parchment-3);
+        }
+        td { padding: 0; border: 0; font-size: 13px; overflow-wrap: anywhere; }
+        td.area { grid-area: 1 / 1; font-weight: 650; }
+        td.result { grid-area: 1 / 2; font-weight: 650; }
+        td.took { grid-area: 1 / 3; }
+        td[colspan] { grid-column: 1 / -1; }
     }
     .num {
         text-align: right;

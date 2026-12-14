@@ -121,7 +121,7 @@
         <a href="#/releases">Check Releases <Icon name="arrow" size={14} /></a>
     </section>
 {:else if view}
-    <section class="card" aria-labelledby="baking">
+    <section class="card progress" aria-labelledby="baking">
         <div class="title">
             <h2 id="baking" class:missing={!live}>{live ? `Baking ${name}` : `${view.state === "failed" ? "Failed" : "Stopped"}: ${Name}`}</h2>
             <span class="soft">{headline}</span>
@@ -225,6 +225,8 @@
 {/if}
 
 <style>
+    #baking { font-size: 20px; line-height: 26px; }
+    .progress { gap: 14px; }
     .done {
         flex-direction: row;
         flex-wrap: wrap;
@@ -373,6 +375,13 @@
         border-radius: 8px;
     }
     @media (max-width: 640px) {
+        .progress > .title { display: grid; grid-template-columns: 1fr auto; gap: 2px; }
+        .progress > .title .soft { grid-column: 1; }
+        .progress > .title .grow { display: none; }
+        .progress > .title button { grid-area: 1 / 2 / 3 / 3; }
+        .phases { justify-content: space-between; }
+        .phases li { gap: 4px; padding: 0; font-size: 13px; }
+        .phases li + li::before { display: none; }
         .contents {
             grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
             grid-auto-flow: dense;
