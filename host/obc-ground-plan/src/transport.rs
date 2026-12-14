@@ -25,7 +25,7 @@ use crate::cell::{CellBuild, STAGES};
 use crate::debug;
 use crate::faces::{FacePlan, HeightRule, Owner};
 use crate::frame::CellKey;
-use crate::graph::{Family, Level, Network, Source};
+use crate::graph::{CrossingKind, Family, Level, Network, Source};
 use crate::terrain::{StoredPage, Terrain, PAGE};
 use crate::tile::TileCache;
 use crate::CellInput;
@@ -330,6 +330,10 @@ fn family(f: Family) -> u32 {
     debug::FAMILIES.iter().position(|e| e.0 == f).expect("every family has a code") as u32
 }
 
+fn crossing(k: CrossingKind) -> u32 {
+    code(&debug::CROSSINGS, k)
+}
+
 /// The plan of a cell as flat integer arrays, in the frame of the cell (frame units from its origin),
 /// and its stats. The codes index the lists of `vocabulary`.
 #[derive(Clone, Debug, PartialEq)]
@@ -372,7 +376,7 @@ impl Flat {
         g.ends.iter().for_each(|e| point(2, e.network, e.pos, e.owned));
         let crossings = (g.crossings.iter())
             .flat_map(|c| {
-                [c.pos[0] as u32, c.pos[1] as u32, code(&debug::CROSSINGS, c.kind), code(&SOURCES, c.source), u32::from(c.owned)]
+                [c.pos[0] as u32, c.pos[1] as u32, crossing(c.kind), code(&SOURCES, c.source), u32::from(c.owned)]
             })
             .collect();
         let mut counters: serde_json::Map<String, Value> =
