@@ -274,13 +274,8 @@ fn run_bake(args: &[String]) -> Result<(), String> {
     // explicit flag. Incremental like everything else: a tree whose terrain band is current pays
     // one skip-pass over the cells.
     if !flags.has("no-terrain") {
-        let doc_path = out.join(obc_bake::terrain::TERRAIN_DOC);
-        // A tree without terrain gets the defaults of `obc-bake terrain`: `bake` has none of its flags.
-        let doc = if doc_path.is_file() {
-            obc_bake::terrain::read_terrain_doc(&doc_path)?
-        } else {
-            terrain_document(&flags)?
-        };
+        let doc = tree_terrain_document(&out, &flags)?;
+        let credit = doc.attribution.clone();
         let opts = obc_bake::terrain::TerrainBakeOptions {
             out: out.clone(),
             doc,
@@ -289,7 +284,7 @@ fn run_bake(args: &[String]) -> Result<(), String> {
         };
         bake_terrain(&regions, source.as_ref(), &cache, flags.get("dem-sources"), flags.get("reference"), opts)?;
         // The credit is a licence obligation, printed wherever the dataset was used.
-        println!("{}\n", obc_data::sources::attribution("copernicus-glo-30"));
+        println!("{credit}\n");
     }
 
     let cutter = obc_bake::cells::ObcCutter {
@@ -409,6 +404,17 @@ fn bake_terrain(
         .run(&obc_map_core::progress::Progress::stdout())?;
     print!("{}", summary.render());
     Ok(())
+}
+
+/// The terrain document of the tree at `out`. A tree without terrain gets the defaults of
+/// `obc-bake terrain`: `bake` has none of its flags.
+fn tree_terrain_document(out: &Path, flags: &Flags) -> Result<obc_bake::terrain::TerrainDoc, String> {
+    let doc_path = out.join(obc_bake::terrain::TERRAIN_DOC);
+    if doc_path.is_file() {
+        obc_bake::terrain::read_terrain_doc(&doc_path)
+    } else {
+        terrain_document(flags)
+    }
 }
 
 fn terrain_document(flags: &Flags) -> Result<obc_bake::terrain::TerrainDoc, String> {
@@ -648,6 +654,18 @@ mod tests {
         assert_eq!(doc.dataset_id, "dtm-ch");
         assert_eq!(doc.attribution, obc_data::sources::attribution("dtm-ch"));
         assert!(super::terrain_document(&parse(&args[2..])).is_err());
+    }
+
+    #[test]
+    fn bake_credits_the_dataset_its_tree_names() {
+        let tree = tempfile::tempdir().unwrap();
+        let args = ["--sources", "dem", "--dataset-id", "dtm-ch"].map(String::from);
+        let flags = super::Flags::parse(&args, &[], &["sources", "dataset-id"]).unwrap().0;
+        let doc = super::terrain_document(&flags).unwrap();
+        std::fs::write(tree.path().join(obc_bake::terrain::TERRAIN_DOC), serde_json::to_string(&doc).unwrap()).unwrap();
+        let no_flags = super::Flags::parse(&[], &[], &[]).unwrap().0;
+        let credit = super::tree_terrain_document(tree.path(), &no_flags).unwrap().attribution;
+        assert_eq!(credit, obc_data::sources::attribution("dtm-ch"));
     }
 
     #[test]

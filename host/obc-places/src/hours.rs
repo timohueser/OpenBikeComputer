@@ -119,7 +119,8 @@ enum RuleOutcome {
 fn apply_rule(rule: &str, sched: &mut Schedule) -> RuleOutcome {
     // A month, date or season selector prefixes the rule or stands as a bare token. Bake a
     // representative in-season week: strip the selector, evaluate the rest, and flag seasonal.
-    let rule = match strip_season_selector(rule) {
+    let season = strip_season_selector(rule);
+    let rule = match season {
         None => rule,
         Some(rest) => {
             sched.flags |= FLAG_SEASONAL;
@@ -154,8 +155,12 @@ fn apply_rule(rule: &str, sched: &mut Schedule) -> RuleOutcome {
         return RuleOutcome::Dropped;
     }
 
-    // `off` / `closed`: explicitly clear those days (a closed day = both slots 0).
+    // `off` / `closed`: explicitly clear those days (a closed day = both slots 0). A seasonal one
+    // closes days outside the baked in-season week, so it is dropped.
     if body.eq_ignore_ascii_case("off") || body.eq_ignore_ascii_case("closed") {
+        if season.is_some() {
+            return RuleOutcome::Dropped;
+        }
         for d in days {
             sched.days[d as usize] = [Interval::default(); SLOTS_PER_DAY];
         }
@@ -179,6 +184,8 @@ fn apply_rule(rule: &str, sched: &mut Schedule) -> RuleOutcome {
             continue;
         }
         match parse_interval(part) {
+            // `(0, 0)` is the unused-slot marker, so it cannot be stored as an interval.
+            Some(iv) if iv == Interval::default() => dropped_any = true,
             Some(iv) => {
                 if part.split('-').any(|time| {
                     time.trim().split_once(':').and_then(|(_, m)| m.parse::<u32>().ok()).is_some_and(|m| m % 15 != 0)
@@ -207,22 +214,15 @@ fn apply_rule(rule: &str, sched: &mut Schedule) -> RuleOutcome {
     RuleOutcome::Applied
 }
 
-/// Merge `intervals` into a day, appending to whatever a prior rule already set
-/// (so two time-only rules layer into two slots). Returns `true` if the day
-/// overflowed two slots and extra intervals were dropped (truncated).
+/// Set a day to `intervals`, replacing whatever an earlier rule set: a later rule for a day
+/// overrides it. Returns `true` if the day overflowed two slots and extra intervals were dropped
+/// (truncated).
 fn set_day_intervals(sched: &mut Schedule, day: usize, intervals: &[Interval]) -> bool {
-    // Count already-filled slots (a non-`(0,0)` slot is used).
-    let mut used = sched.days[day].iter().take_while(|iv| **iv != Interval::default()).count();
-    let mut overflow = false;
-    for &iv in intervals {
-        if used < SLOTS_PER_DAY {
-            sched.days[day][used] = iv;
-            used += 1;
-        } else {
-            overflow = true;
-        }
+    sched.days[day] = [Interval::default(); SLOTS_PER_DAY];
+    for (slot, &iv) in sched.days[day].iter_mut().zip(intervals) {
+        *slot = iv;
     }
-    overflow
+    intervals.len() > SLOTS_PER_DAY
 }
 
 /// Month/date/season names that mark a rule as seasonal. A rule containing any of
@@ -231,22 +231,45 @@ fn set_day_intervals(sched: &mut Schedule, day: usize, intervals: &[Interval]) -
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /// If a rule carries a month, date or season selector, strip it and return the in-season body to
-/// bake. The common form is `<selector>: <body>`; a bare month token with no colon is treated as
-/// seasonal with nothing stripped.
+/// bake. The selector is either `<selector>: <body>` or leading date tokens with no colon
+/// (`Jun-Aug Sa 22:00-02:00`); a month token anywhere else is flagged seasonal with nothing
+/// stripped.
 fn strip_season_selector(rule: &str) -> Option<&str> {
-    // `<selector>: <body>` form. Only treat the prefix as a season selector when it mentions a
-    // month, so a `HH:MM` time is never mis-split.
+    // Only treat the prefix as a season selector when it mentions a month, so a `HH:MM` time is
+    // never mis-split.
     if let Some((prefix, rest)) = rule.split_once(':') {
         if MONTHS.iter().any(|m| prefix.contains(m)) {
-            return Some(rest);
+            // A time's colon is followed by its minutes and then the interval's `-`, a `,` or the
+            // end; a selector colon ending in a day number is followed by a body (`10:00`, `24/7`).
+            let minutes = rest.bytes().take_while(u8::is_ascii_digit).count();
+            let time_colon = prefix.ends_with(|c: char| c.is_ascii_digit())
+                && minutes > 0
+                && matches!(rest.as_bytes().get(minutes), None | Some(b'-' | b',' | b' '));
+            return Some(if time_colon { after_date_tokens(rule).unwrap_or(rest) } else { rest });
         }
     }
-    // A bare month token with no colon selector is rare: flag seasonal, but there is no clean
-    // in-season body to extract, so keep the rule unchanged and let `apply_rule` handle it.
-    if MONTHS.iter().any(|m| rule.split(|c: char| !c.is_ascii_alphanumeric()).any(|tok| tok == *m)) {
-        return Some(rule);
+    if has_month_token(rule) {
+        return Some(after_date_tokens(rule).unwrap_or(rule));
     }
     None
+}
+
+fn has_month_token(s: &str) -> bool {
+    s.split(|c: char| !c.is_ascii_alphanumeric()).any(|tok| MONTHS.contains(&tok))
+}
+
+/// The rule after its leading date tokens (`Jun-Aug`, `Jun 1-Aug 31`), or `None` when it does not
+/// start with a date selector that names a month.
+fn after_date_tokens(rule: &str) -> Option<&str> {
+    let is_date = |tok: &str| has_month_token(tok) || tok.bytes().all(|b| b.is_ascii_digit() || b == b'-');
+    let mut rest = rule;
+    while let Some((tok, tail)) = rest.split_once(' ') {
+        if !is_date(tok) {
+            break;
+        }
+        rest = tail.trim_start();
+    }
+    has_month_token(&rule[..rule.len() - rest.len()]).then_some(rest)
 }
 
 /// Split a rule into its leading weekday/named selector and the body (intervals or
@@ -409,7 +432,7 @@ mod tests {
     fn opening_hours_parse_to_their_week() {
         const WEEK: [usize; 7] = [0, 1, 2, 3, 4, 5, 6];
         let one = |open, close| [(open, close), (0, 0)];
-        let rows: [(&str, Option<Schedule>); 24] = [
+        let rows: [(&str, Option<Schedule>); 29] = [
             ("Mo-Fr 08:00-18:00", week(&WEEK[..5], one(32, 72), 0)),
             ("Mo-Fr 08:00-12:00,14:00-18:00", week(&WEEK[..5], [(32, 48), (56, 72)], 0)),
             ("24/7", week(&WEEK, one(0, 96), 0)),
@@ -417,17 +440,29 @@ mod tests {
             ("08:00-20:00", week(&WEEK, one(32, 80), 0)),
             // A later `off` closes a day that an earlier rule opened.
             ("Mo-Sa 08:00-18:00; Sa off", week(&WEEK[..5], one(32, 72), 0)),
-            // Rules without a day apply to every day, each in the next free slot.
-            ("09:00-12:30; 14:30-19:00; Su off", week(&WEEK[..6], [(36, 50), (58, 76)], 0)),
+            // A rule without a day applies to every day, and a later rule for a day replaces it.
+            ("09:00-12:30; 14:30-19:00; Su off", week(&WEEK[..6], one(58, 76), 0)),
+            ("Mo-Sa 08:00-18:00; Sa 08:00-12:00", {
+                let mut s = week(&WEEK[..5], one(32, 72), 0);
+                s.as_mut().unwrap().days[5][0] = Interval { open_q: 32, close_q: 48 };
+                s
+            }),
             ("Mo 08:00-12:00", week(&[0], one(32, 48), 0)),
             ("Mo,We,Fr 10:00-14:00", week(&[0, 2, 4], one(40, 56), 0)),
             ("Mo-Fr,Su 09:00-17:00", week(&[0, 1, 2, 3, 4, 6], one(36, 68), 0)),
             // A season is baked as its in-season week.
             ("Apr-Oct: Mo-Su 09:00-18:00", week(&WEEK, one(36, 72), FLAG_SEASONAL)),
+            // A season selector without a colon reads like the one with it.
+            ("Jun-Aug Sa 22:00-02:00", week(&[5], one(88, 8), FLAG_SEASONAL)),
+            ("Dec 24:10:00-12:00", week(&WEEK, one(40, 48), FLAG_SEASONAL)),
+            // An off-season `off` closes nothing of the in-season week.
+            ("Apr-Oct: Mo-Su 09:00-18:00; Nov-Mar: off", week(&WEEK, one(36, 72), FLAG_SEASONAL | FLAG_TRUNCATED)),
             // A third interval is dropped.
             ("Mo 08:00-10:00,11:00-13:00,14:00-16:00", week(&[0], [(32, 40), (44, 52)], FLAG_TRUNCATED)),
             // An overnight interval stays on its start day, unsplit.
             ("Mo 22:00-02:00", week(&[0], one(88, 8), 0)),
+            // `(0, 0)` is the unused slot, so an empty interval takes none.
+            ("00:00-00:00,08:00-12:00", week(&WEEK, one(32, 48), FLAG_TRUNCATED)),
             // A rule that cannot be stored is dropped and flagged; the rest stays.
             ("Mo-Fr 08:00-18:00; PH off", week(&WEEK[..5], one(32, 72), FLAG_TRUNCATED)),
             ("Mo-Fr 08:00-18:00; xyzzy", week(&WEEK[..5], one(32, 72), FLAG_TRUNCATED)),
