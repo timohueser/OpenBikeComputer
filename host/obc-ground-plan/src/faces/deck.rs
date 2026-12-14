@@ -6,7 +6,6 @@ use super::geom::P;
 use super::{stroke, Cand, Ctx, Owner, Surface, WayLine, SLOPE};
 use crate::frame::GlobalPoint;
 use crate::graph::{level_tags, point, s_at, u_at, Arm, Family, Level, PointRef, WayGraph};
-use crate::sections::Finish;
 use crate::CellInput;
 use i_overlay::core::overlay_rule::OverlayRule;
 use obc_trailview_parts::Deck;
@@ -273,7 +272,7 @@ pub struct Storeys {
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeckWay {
     /// Matched ground ways at the ends of a deck carrying sidewalks.
-    pub(crate) walk_stubs: Option<[u32; 2]>,
+    pub(crate) walk_stubs: [Option<u32>; 2],
     /// Its storey over the ground.
     pub storey: i8,
     /// The slab under the deck's top: the tile's `deck` depth, on ladder step 2 down to the class's least.
@@ -318,18 +317,9 @@ impl DeckWay {
         let depth_m = tag(g, input, w, level_tags::SLAB).map_or(depth, |s| s.min(depth));
         let paved = sec.half_m + if sec.shoulder_paved { sec.shoulder_m } else { 0.0 };
         let width = 2.0 * (paved + rules.structures.edge_band_m);
-        let text = |key: &str| feature.tags.get(key).map_or("", String::as_str);
-        let sidewalk = text("footway") == "sidewalk" && text("material") != "wood" && text("bridge:material") != "wood";
-        let construction = Deck::of(
-            text("bridge:structure"),
-            text("bridge") == "covered",
-            sec.path,
-            sec.group == "rail",
-            sec.finish.map_or("", Finish::name),
-            sidewalk,
-        );
+        let construction = sec.deck(&feature.tags);
         DeckWay {
-            walk_stubs: None,
+            walk_stubs: [None; 2],
             storey: decks.storey[w as usize],
             depth_m,
             railing: sec.railing || !construction.beam_road || width < rules.structures.railing_width_m,
@@ -468,7 +458,7 @@ mod tests {
     #[test]
     fn a_deck_stands_clear_past_the_band_and_over_an_unknown_terrain() {
         let way = |clear: Vec<[f64; 2]>| DeckWay {
-            walk_stubs: None,
+            walk_stubs: [None; 2],
             storey: 1,
             depth_m: 1.0,
             railing: true,

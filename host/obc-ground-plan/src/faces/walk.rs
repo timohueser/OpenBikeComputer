@@ -16,7 +16,7 @@ use super::points::{Arm, Rounded, TwoFoot, INSET};
 use super::stroke::{boolean, left, pie_between, pieces_along, push_positive, side_along, union, unit, Rings, STEPS};
 use super::{Cand, Ctx, Label, Owner, Point, Rank, WayLine, TERRAIN, VERGE};
 use crate::faces::{HeightRule, Surface};
-use crate::graph::{Family, Level, PointRef, WayGraph};
+use crate::graph::{Level, WayGraph};
 use crate::CellInput;
 
 /// A width rule of a line side: from a point of the line (frame units) along the line's unit direction `dir`, the
@@ -31,6 +31,8 @@ pub(crate) struct End {
     pub dir: [f64; 2],
     pub left: bool,
     pub target: f64,
+    /// A flush path connection lowers the kerb without narrowing the slab.
+    pub rise_only: bool,
     pub across: f64,
 }
 
@@ -38,7 +40,14 @@ impl End {
     fn new(at: [f64; 2], dir: [f64; 2], left: bool, target: f64, across: f64) -> End {
         let q = |v: f64| libm::round(v.clamp(-1.0, 1.0) * 32767.0) / 32767.0;
         let cm = |m: f64| libm::round(m * 100.0) / 100.0;
-        End { at: round(at), dir: [q(dir[0]), q(dir[1])], left, target: cm(target), across: cm(across) }
+        End {
+            rise_only: false,
+            at: round(at),
+            dir: [q(dir[0]), q(dir[1])],
+            left,
+            target: cm(target),
+            across: cm(across),
+        }
     }
 
     /// The units along the rule from its point to q, frame units from the origin, and q's metres across on the
@@ -137,7 +146,7 @@ impl Ramp {
 /// leaves.
 #[inline(never)]
 pub(crate) fn width(q: [f64; 2], ends: &[End], full: f64, k: f64, r: f64, mpu: f64, tips: bool) -> f64 {
-    (ends.iter().filter(|e| !tips || e.target == 0.0))
+    (ends.iter().filter(|e| if tips { e.target == 0.0 } else { !e.rise_only }))
         .filter_map(|e| e.past(q, mpu).map(|x| Ramp::new(e.target, full, k, r).at(x)))
         .fold(full, f64::min)
 }
@@ -256,6 +265,8 @@ fn round(q: [f64; 2]) -> P {
 /// another road), or on a join to another line's slab.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Tip {
+    /// A separately traced path meets the full slab at grade.
+    Ramp,
     Open,
     Taper,
     Square,
@@ -674,72 +685,37 @@ enum Run {
     Partner(Arm, f64, f64),
 }
 
-/// A short piece split from a bridge inherits the paths on the through road. Never
-/// infer them from a side arm, or across a longer interruption in the mapped walks.
-const STUB_M: f64 = 5.0;
-
 pub(super) fn carries_walks(g: &WayGraph, w: u32) -> bool {
-    walk_stubs(g, w).is_some()
+    let way = &g.ways[w as usize];
+    let part = &g.parts[way.part as usize];
+    way.level == Level::Deck && part.level == Level::Deck && part.vertices[0].walk != 0
 }
 
-pub(super) fn walk_stubs(g: &WayGraph, w: u32) -> Option<[u32; 2]> {
-    let way = &g.ways[w as usize];
-    if way.level != Level::Deck || way.family != Family::Road || g.parts[way.part as usize].level != Level::Deck {
-        return None;
-    }
-    let walks = |a: &crate::graph::Arm, pos: P| {
-        let road = &g.ways[a.way as usize];
-        if road.level != Level::Ground || road.class != way.class || road.family != Family::Road {
-            return false;
-        }
-        let i = g.sample_near(a.way, pos);
-        let seg = if a.dir > 0 { Some(i) } else { i.checked_sub(1) };
-        seg.is_some_and(|k| {
-            road.samples.contains(&k) && k + 1 < road.samples.end && g.samples[k as usize].walk & 3 == 3
-        })
-    };
+/// Only the stubs of the same span may align a kerb to its landing.
+pub(super) fn walk_stubs(g: &WayGraph, w: u32) -> [Option<u32>; 2] {
     let mut ends = [None; 2];
+    if !carries_walks(g, w) {
+        return ends;
+    }
     for joint in &g.joints {
         let Some(k) = joint.arms.iter().position(|a| a.way == w) else { continue };
         let stub = &joint.arms[1 - k];
-        let road = &g.ways[stub.way as usize];
-        if stub.level != Level::Ground || road.part != way.part || stub.room_m > STUB_M {
-            return None;
+        if stub.level == Level::Ground && g.ways[stub.way as usize].part == g.ways[w as usize].part {
+            ends[usize::from(joint.arms[k].dir < 0)] = Some(stub.way);
         }
-        let through = match stub.next {
-            Some(PointRef::Joint(i)) => {
-                let j = &g.joints[i as usize];
-                j.arms.iter().any(|a| a.way != stub.way && walks(a, j.pos))
-            }
-            Some(PointRef::Junction(i)) => {
-                let j = &g.junctions[i as usize];
-                j.arms.iter().any(|a| a.way == stub.way && a.host)
-                    && j.arms.iter().any(|a| a.way != stub.way && a.host && walks(a, j.pos))
-            }
-            _ => false,
-        };
-        // The bake gives walk bits only to ground roads. On a deck they mark two
-        // traced sidewalks carried by the slab itself, including its landings.
-        if !through && !g.parts[way.part as usize].vertices.iter().all(|v| v.walk == 3) {
-            return None;
-        }
-        ends[usize::from(joint.arms[k].dir < 0)] = Some(stub.way);
     }
-    Some([ends[0]?, ends[1]?])
+    ends
 }
 
 pub(super) fn bridge_stub(g: &WayGraph, w: u32) -> bool {
-    g.joints.iter().any(|j| {
-        j.arms.iter().any(|a| a.way == w && a.level == Level::Ground)
-            && j.arms.iter().any(|a| a.level == Level::Deck && carries_walks(g, a.way))
-    })
+    let way = &g.ways[w as usize];
+    let part = &g.parts[way.part as usize];
+    way.level == Level::Ground && part.level == Level::Deck && part.vertices[0].walk != 0
 }
 
-/// Establish both sidewalk bits before junction corners choose their radii.
+/// The stub and the slab use the same outer reach for the abutment.
 pub(super) fn bridge_approaches(g: &WayGraph, lines: &mut [WayLine]) {
     for line in lines.iter_mut().filter(|l| l.deck.contains(&true) && bridge_stub(g, l.way)) {
-        line.walk.fill(3);
-        // Height records use the two side widths to locate the outer ends of the abutment.
         line.sec.shoulder_m = line.sec.sidewalk_m;
         line.sec.verge_m = 0.0;
     }
@@ -801,13 +777,19 @@ fn rule_ends(ctx: &Ctx, line: &WayLine, pieces: &[Piece], side: f64) -> Vec<End>
     let mut out = Vec::new();
     for p in pieces {
         for (n, s) in [(0, 1.0), (1, -1.0)] {
-            if p.tip[n] != Tip::Taper {
+            if !matches!(p.tip[n], Tip::Taper | Tip::Ramp) {
                 continue;
             }
             let (at, h0, _) = at_x(line, p.x[n]);
             let mpu = 1.0 / ctx.units(1.0, round(at));
             let tip = End::new(at, dir_in(line, p.x[n], s), side * s > 0.0, 0.0, 0.0);
             let most = h0 * mpu + full;
+            if p.tip[n] == Tip::Ramp {
+                // Include the full mouth, with room for rounding on the plan grid.
+                let start = std::array::from_fn(|k| at[k] - tip.dir[k] * 0.01 / mpu);
+                out.push(End { rise_only: true, ..End::new(start, tip.dir, tip.left, 0.0, most + 0.01) });
+                continue;
+            }
             // The corners of the section at x, metres along and across the rule: at a vertex inside the line both
             // segments' normals, the arc between them and the mitre point of a smaller turn.
             let corners = |x: f64| {
@@ -996,9 +978,18 @@ pub(super) fn build(
     let mut pieces: Vec<Vec<Piece>> = vec![Vec::new(); 2 * lines.len()];
     for (l, line) in lines.iter().enumerate() {
         let Some((first, last)) = runs[l].filter(|_| full_m(line) > 0.0) else { continue };
-        let through =
-            |i: usize, e: usize| line.deck[e] && decks.iter().any(|d| d.pos == line.p[i] && d.through.is_some());
         for side in [1.0, -1.0] {
+            // At a direct road/deck joint the other side can still end here.
+            let through = |i: usize, e: usize| {
+                line.deck[e]
+                    && decks.iter().any(|d| {
+                        let Some(w) = d.through.filter(|_| d.pos == line.p[i]) else { return false };
+                        let way = &ctx.graph.ways[w as usize];
+                        let first = &ctx.graph.samples[way.samples.start as usize];
+                        let reverse = (first.pos == d.pos) == (e == 0);
+                        first.walk & if (side > 0.0) ^ reverse { 2 } else { 1 } != 0
+                    })
+            };
             let mut i = first;
             while i + 1 < last {
                 if !walks_seg(line, i, side) {
@@ -1116,7 +1107,9 @@ pub(super) fn build(
                 [(a, arm_a, sa, arm_b, b, wa, true), (b, arm_b, sb, arm_a, a, wb, false)]
             {
                 let bits = walking || walks(ctx, &lines[arm.line], arm, right, false);
-                if walking {
+                if bits && !deck && !junction && bridge_stub(ctx.graph, lines[arm.line].way) {
+                    cuts[key(arm, side)].push(Cut::at(arm, Tip::Ramp, None));
+                } else if walking {
                     let (cut, run) = run_cut(pt, n, arm, side, other, same);
                     cuts[key(arm, side)].push(cut);
                     onto.extend(run);
@@ -1196,7 +1189,7 @@ pub(super) fn build(
                     .map(|e| match piece.tip[e] {
                         Tip::Taper => Some(ramp.top + ramp.t),
                         Tip::Square => Some(piece.into[e]),
-                        Tip::Join | Tip::Open => None,
+                        Tip::Join | Tip::Open | Tip::Ramp => None,
                     })
                     .sum();
                 hidden.is_none_or(|h| length_m(ctx, line, piece.x) - h >= full_m(line))

@@ -14,6 +14,7 @@ mod seam;
 #[cfg(test)]
 mod tests;
 mod tube;
+pub mod walks;
 
 use std::collections::BTreeMap;
 

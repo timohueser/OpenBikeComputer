@@ -3,7 +3,7 @@
 // at each `bridge-pier` point of the bake, down into the drawn surface.
 import { EXTENT, unitScale, type Feature } from '../stream/features';
 import { isPath, KERB_RISE_M, LIFT_M, metresPerUnit, type Line, type Node } from '../terrain/bins';
-import { decksOf, onDeck, PARAPET_M, teesOf, wider, type DeckPlan } from '../roads/decks';
+import { bandOf, decksOf, onDeck, PARAPET_M, teesOf, wider, type DeckPlan } from '../roads/decks';
 import type { Owns } from './node';
 import { curveStops, GROUND, MeshBuilder, mix, PAINT, paintOf, posts, rgb, type Corner, type Station } from './mesh';
 
@@ -68,19 +68,19 @@ export function bridges(b: MeshBuilder, list: Feature[], tile: Node, all: Line[]
                 if (run < a1) segment(b, stop(run), stop(a1), line, t, a1 - run, span);
             }
         }
-        const { parapets } = material;
+        const { parapets } = material, band = bandOf(line);
         // Each side's own end where it starts past a road that leaves the deck.
         if (parapets) for (const [i, d, ahead] of [[0, starts[0], 0.1], [1, starts[1], 0.1], [0, stops[0], -0.1], [1, stops[1], -0.1]]) {
             if (d <= from || d >= to || !owns(point(d).x, point(d).y)) continue;
             const st = point(d), next = point(d - ahead), side = i ? -1 : 1, walk = walks[i], gx = next.x - st.x, gy = next.y - st.y, l = Math.hypot(gx, gy) || 1;
             const cap = (a: number, c: number, bottom: number, top: number) => b.quad([b.at(st, [a, bottom], CONCRETE), b.at(st, [c, bottom], CONCRETE), b.at(st, [c, top], CONCRETE), b.at(st, [a, top], CONCRETE)], [gx / l, -gy / l, 0]);
             if (walk) cap(side * h, side * (h + walk), LIFT_M, LIFT_M + KERB_RISE_M);
-            cap(side * (h + walk), side * (h + walk + PARAPET[0]), LIFT_M, PARAPET[1]);
+            cap(side * (h + walk + band - PARAPET_M), side * (h + walk + band), LIFT_M, PARAPET[1]);
         }
         for (const v of [0, n - 1]) {
             if (ends.get(endKey(line, v)) !== 1 || !owns(line.xy[2 * v], line.xy[2 * v + 1])) continue;
             // The end of the deck under its road, and of a road's parapets.
-            const s = end(v), [wl, wr] = parapets ? [h + walks[0] + PARAPET[0], h + walks[1] + PARAPET[0]] : [h, h];
+            const s = end(v), [wl, wr] = parapets ? [h + walks[0] + band, h + walks[1] + band] : [h, h];
             const [ex, ey] = [line.xy[2 * (v ? v : 1)] - line.xy[2 * (v ? v - 1 : 0)], line.xy[2 * (v ? v : 1) + 1] - line.xy[2 * (v ? v - 1 : 0) + 1]];
             const l = Math.hypot(ex, ey) || 1, sign = v ? 1 : -1, out: [number, number, number] = [(sign * ex) / l, (-sign * ey) / l, 0];
             const cap = (a: number, c: number, bottom: number, top: number) => b.quad([b.at(s, [a, bottom], CONCRETE), b.at(s, [c, bottom], CONCRETE), b.at(s, [c, top], CONCRETE), b.at(s, [a, top], CONCRETE)], out);
@@ -90,7 +90,8 @@ export function bridges(b: MeshBuilder, list: Feature[], tile: Node, all: Line[]
             if (parapets) for (const [i, side, edge] of [[0, 1, wl], [1, -1, wr]]) {
                 if (v ? stops[i] < to : starts[i] > from) continue;
                 if (walks[i]) cap(side * h, side * (h + walks[i]), top, LIFT_M + KERB_RISE_M);
-                cap(side * (h + walks[i]), side * edge, top, PARAPET[1]);
+                if (band > PARAPET_M) cap(side * (h + walks[i]), side * (edge - PARAPET_M), top, LIFT_M);
+                cap(side * (edge - PARAPET_M), side * edge, top, PARAPET[1]);
             }
         }
     }
@@ -128,10 +129,10 @@ function roadway(b: MeshBuilder, s: Station, t: Station, line: Line, planned: bo
  * parapet on each side, the deck's faces and its underside. A side that gives way has neither, only a level top.
  */
 function roadBridge(b: MeshBuilder, s: Station, t: Station, line: Line, depth: number, { walks, given, planned }: Span): void {
-    const h = line.h, [pw, ph] = PARAPET, kerb = LIFT_M + KERB_RISE_M - WALK_INSIDE_M, foot = h + WALK_INSIDE_M, paint = paintOf(line, PAINT), up = paintLift(planned);
+    const h = line.h, band = bandOf(line), [pw, ph] = PARAPET, kerb = LIFT_M + KERB_RISE_M - WALK_INSIDE_M, foot = h + WALK_INSIDE_M, paint = paintOf(line, PAINT), up = paintLift(planned);
     roadway(b, s, t, line, planned);
     for (const [side, walk, gives] of [[1, walks[0], given[0]], [-1, walks[1], given[1]]] as [number, number, boolean][]) {
-        const inner = h + walk, outer = side * (inner + pw);
+        const inner = h + walk, outer = side * (inner + band), wall = outer - side * pw;
         if (gives) {
             b.quad([b.at(s, [side * h, up], paint, side * h, h), b.at(s, [outer, up], paint, outer, h), b.at(t, [outer, up], paint, outer, h), b.at(t, [side * h, up], paint, side * h, h)], b.outward(s, t, [0, 1]));
             b.strip(s, t, [outer, LIFT_M], [outer, -depth], CONCRETE, [side, 0]);
@@ -141,11 +142,15 @@ function roadBridge(b: MeshBuilder, s: Station, t: Station, line: Line, depth: n
             b.strip(s, t, [side * foot, LIFT_M], [side * foot, kerb], CAP, [-side, 0]);
             b.strip(s, t, [side * foot, kerb], [side * inner, kerb], WALKWAY, [0, 1]);
         }
-        b.strip(s, t, [side * inner, walk ? kerb : LIFT_M], [side * inner, ph], CAP, [-side, 0]);
-        b.strip(s, t, [side * inner, ph], [outer, ph], CAP, [0, 1]);
+        if (band > pw) {
+            if (walk) b.strip(s, t, [side * inner, kerb], [side * inner, LIFT_M], CAP, [side, 0]);
+            b.strip(s, t, [side * inner, LIFT_M], [wall, LIFT_M], CONCRETE, [0, 1]);
+        }
+        b.strip(s, t, [wall, LIFT_M], [wall, ph], CAP, [-side, 0]);
+        b.strip(s, t, [wall, ph], [outer, ph], CAP, [0, 1]);
         b.strip(s, t, [outer, ph], [outer, -depth], CONCRETE, [side, 0]);
     }
-    b.strip(s, t, [-(h + walks[1] + pw), -depth], [h + walks[0] + pw, -depth], SOFFIT, [0, -1]);
+    b.strip(s, t, [-(h + walks[1] + band), -depth], [h + walks[0] + band, -depth], SOFFIT, [0, -1]);
 }
 
 /** A railing from station s to t on each side: a rail of `bar` metres square at the top, and a post about every POSTS_M. */

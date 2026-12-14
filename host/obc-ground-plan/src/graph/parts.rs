@@ -533,6 +533,7 @@ pub(crate) fn parts<'a>(
                     class,
                     level,
                     backward: chain.backward,
+                    landed: [false; 2],
                     vertices,
                     spans,
                 };
@@ -569,15 +570,17 @@ pub(crate) fn parts<'a>(
         a.cmp(b).then((p.family, p.class).cmp(&(q.family, q.class)))
     });
     if !shallow {
-        bridge_walks(&mut out, input);
+        paired_ground_walks(&mut out, input);
     }
+    // Both graphs of a level-tagged tile must see the same source parts.
+    super::bridge_walks::apply(&mut out, input);
     out.into_iter().unzip()
 }
 
 /// A pair of separately traced sidewalks can follow the two kerbs of one straight
 /// bridge exactly, yet have ground heights. Carry them on the road before the
 /// crossing pass can give each sidewalk its own series of footbridges.
-fn bridge_walks(parts: &mut Vec<(Part, Rule)>, input: &CellInput) {
+fn paired_ground_walks(parts: &mut Vec<(Part, Rule)>, input: &CellInput) {
     let sidewalk = |p: &Part| {
         let tags = &input.features[p.feature.0 as usize].tags;
         p.family == Family::Path

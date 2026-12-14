@@ -204,6 +204,7 @@ pub(crate) fn add(g: &mut WayGraph) {
             class: src.class,
             level: Level::Ground,
             backward: false,
+            landed: [false; 2],
             vertices,
             spans,
         });

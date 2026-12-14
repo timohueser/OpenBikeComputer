@@ -112,6 +112,7 @@ fn link<'a>(
         class: source.class,
         level: e.level,
         backward: false,
+        landed: [false; 2],
         vertices: vec![va, vb],
         spans: vec![span],
     };
@@ -152,6 +153,13 @@ pub(crate) fn snap<'a>(
             let arm = &n.arms[0];
             let piece = &plan.pieces[arm.piece];
             let part = &parts[piece.part];
+            if [0, part.vertices.len() - 1]
+                .into_iter()
+                .zip(part.landed)
+                .any(|(i, joined)| joined && part.vertices[i].pos == n.pos)
+            {
+                return None;
+            }
             (piece.level != Level::Tunnel && matches!(part.family, Family::Road | Family::Path)).then(|| End {
                 pos: n.pos,
                 piece: arm.piece,

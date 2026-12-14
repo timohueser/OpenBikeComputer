@@ -480,6 +480,42 @@ fn a_junction_of_one_class_takes_a_host_arms_material() {
 
 #[cfg(feature = "storeys")]
 #[test]
+fn a_mapped_bridge_walk_has_one_kerb_and_no_inner_railing() {
+    let deck = line(
+        "road",
+        &[("highway", "residential"), ("bridge", "yes"), ("deck", "0.5"), ("levels", "O 2 A D 8 A O")],
+        &[[-5., 0.], [5., 0.]],
+    );
+    let path = |a, b| line("path", &[("highway", "footway"), ("footway", "sidewalk")], &[[a, -2.8], [b, -2.8]]);
+    let mut walk = path(-6., 5.);
+    walk.tags.extend([("bridge", "yes"), ("deck", "0.3"), ("levels", "O 1 A D 10 A O")]);
+    walk.z.fill(499.3);
+    let input = input_of(
+        cell(),
+        &[deck, road(&[[-20., 0.], [-5., 0.]]), road(&[[5., 0.], [20., 0.]]), walk, path(-20., -6.), path(5., 20.)],
+    );
+    let rules = Rules::embedded();
+    let g = crate::graph::build_levelled(cell(), &input, &rules.sections, rules.structures.edge_band_m);
+    assert_eq!(g.ways.iter().filter(|w| w.level == Level::Deck).count(), 1);
+    let slab = super::build(&g, &input, rules, cell(), 1, true);
+    let across = |surface| {
+        let coords = slab
+            .faces
+            .iter()
+            .filter(|f| f.surface == surface)
+            .flat_map(|f| f.rings.iter().flatten())
+            .map(|&v| (CELL_UNITS / 2 - i64::from(slab.vertices[v as usize][1])) as f64 * mpu());
+        coords
+            .fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], x| [a.min(x), b.max(x)])
+            .map(|x| (x * 100.).round() as i32)
+    };
+    assert_eq!(across(Surface::Carriageway), [-250, 250]);
+    assert_eq!(across(Surface::Sidewalk), [250, 400]);
+    assert_eq!(across(Surface::DeckEdge), [-300, 450]);
+}
+
+#[cfg(feature = "storeys")]
+#[test]
 fn a_marked_deck_keeps_its_paint_at_a_higher_ranked_exit() {
     let deck =
         |class, points: &[[f64; 2]]| line("main-road", &[("highway", class), ("bridge", "yes"), ("deck", "1")], points);

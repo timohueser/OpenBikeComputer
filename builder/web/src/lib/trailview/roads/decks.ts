@@ -1,7 +1,7 @@
 // The decks of road bridges: the sidewalks that a deck takes from the road that runs on from it, and what gives way to
 // a road that leaves its end, a pure function of the tile's lines. The bridges (structures/bridges.ts) and the point
 // placement (cores.ts) read it.
-import { BRIDGE, isPath, junctionWays, metresPerUnit, PATH, PAVED_CODES, ringsBox, ROAD, walkOf, type Line } from '../terrain/bins';
+import { BRIDGE, EDGE_BAND_M, isPath, junctionWays, metresPerUnit, PATH, PAVED_CODES, ringsBox, ROAD, walkOf, type Line } from '../terrain/bins';
 import { deckMaterial } from '../structures/parts';
 import { PARAPET_M } from '../structures/clearance';
 import { LEFT, RIGHT } from '../terrain/town';
@@ -21,8 +21,9 @@ const LEAVES_M = 20, SLACK_M = 0.5;
 /** A side gives way over at most this share of the deck, and this far past the leaving road's core. */
 const GIVE_SHARE = 0.45, GIVE_CLEAR_M = 0.3;
 
-/** The half-width of a deck to the outer face of a road's parapets; a step past a path's railing still stands on it. */
-export const deckHalf = (line: Line) => line.h + PARAPET_M;
+/** The parapet sits on the outside of the slab's edge band. */
+export const bandOf = (line: Line) => line.deckWalk ? EDGE_BAND_M : PARAPET_M;
+export const deckHalf = (line: Line, side = LEFT | RIGHT) => line.h + ((line.deckWalk ?? 0) & side ? walkOf(line) : 0) + bandOf(line);
 
 /** A paved road bridge at least NARROW_M wide, whose deck takes sidewalks and gives way (decksOf). */
 export const isDeck = (line: Line) => line.kind === BRIDGE && !isPath(line) && PAVED_CODES.includes(line.code) && line.h >= NARROW_M;
@@ -54,16 +55,11 @@ export function decksOf(lines: Line[]): Map<Line, DeckPlan> {
             continue;
         }
         const list = stations(line), total = list[list.length - 1].along, cut = tees(line, total), walks: DeckPlan['walks'] = [0, 0], here = [0, line.z.length - 1].map(v => ways.get(`${line.xy[2 * v]},${line.xy[2 * v + 1]}`) ?? []);
-        here.forEach((at, end) => {
-            // The way that runs on from the deck is the road that it carries.
-            for (const { line: road, v, step, side } of at) {
-                if (side || road.kind !== ROAD || !road.sidewalks) continue;
-                const flags = road.sidewalks[step > 0 ? v : v - 1] ?? 0, same = step < 0 === (end === 0), width = walkOf(road);
-                if (flags & (same ? LEFT : RIGHT)) walks[0] = Math.max(walks[0], width);
-                if (flags & (same ? RIGHT : LEFT)) walks[1] = Math.max(walks[1], width);
-            }
-        });
-        const outer = [line.h + walks[0] + PARAPET_M, line.h + walks[1] + PARAPET_M], frame = frameOf(list);
+        if (line.deckWalk) {
+            if (line.deckWalk & LEFT) walks[0] = walkOf(line);
+            if (line.deckWalk & RIGHT) walks[1] = walkOf(line);
+        }
+        const outer = [deckHalf(line, LEFT), deckHalf(line, RIGHT)], frame = frameOf(list);
         const yields = here.map((at, end): [number, number] => {
             const out: [number, number] = [0, 0];
             // Where the deck itself starts at a road's edge, nothing stands to give way.

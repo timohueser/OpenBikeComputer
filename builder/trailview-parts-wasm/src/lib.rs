@@ -164,3 +164,44 @@ pub fn deck(structure: &str, covered: bool, path: bool, rail: bool, finish: &str
     let deck = obc_trailview_parts::Deck::of(structure, covered, path, rail, finish, sidewalk);
     deck.material() | (u32::from(deck.beam_road) << 3)
 }
+
+/// Span header (count, scale, half width, walk width, class, layer, storey)
+/// then xy, height and bank per vertex. One mask per span (-1 for an absorbed
+/// sidewalk), then each moved arm's index and new xyz.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub fn deck_walks(mut data: &[f64], arms: &[f64]) -> Vec<f64> {
+    use obc_trailview_parts::walks::{resolve, Arm, Span};
+    let mut spans = Vec::new();
+    while let Some((&[n, unit, half_m, walk_m, class, layer, storey], rest)) = data.split_first_chunk::<7>() {
+        let Some((points, tail)) = rest.split_at_checked((n as usize).saturating_mul(4)) else { return vec![] };
+        if points.len() < 8 {
+            return vec![];
+        }
+        spans.push(Span {
+            points: points.as_chunks().0.to_vec(),
+            unit,
+            half_m,
+            walk_m,
+            class: class as u8,
+            layer: layer as i8,
+            storey: storey as u8,
+        });
+        data = tail;
+    }
+    let arms: Vec<_> = arms
+        .as_chunks()
+        .0
+        .iter()
+        .map(|&[x, y, class, back, bits]| Arm { at: [x, y], class: class as u8, back: back != 0.0, bits: bits as u8 })
+        .collect();
+    let (masks, joins) = resolve(&spans, &arms);
+    let mut out: Vec<_> = masks.into_iter().map(f64::from).collect();
+    for join in joins {
+        out[join.path] = -1.0;
+        for (arm, pos) in join.ends {
+            out.push(arm as f64);
+            out.extend(pos);
+        }
+    }
+    out
+}
