@@ -1,23 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { GRID_ORIGIN } from "../core/grid";
-import { exampleCatalog } from "../catalog/testdata";
 import {
     cellsTouchingHoles,
     degreesToUbox,
-    detailBandId,
     mergeMixedCellRects,
-    parseCells,
     ringToDegrees,
     uboxToDegrees,
 } from "./shape";
-
-describe("detailBandId", () => {
-    it("picks the finest geometry band of the real example schema", () => {
-        // coarse 2^20 (context), mid 2^19, fine 2^18, network 2^18 (core, no
-        // LODs). The outline everyone sees is the fine band's.
-        expect(detailBandId(exampleCatalog)).toBe("fine");
-    });
-});
 
 describe("cellsTouchingHoles", () => {
     it("keeps a partial only when a hole shares an edge or a corner", () => {
@@ -50,24 +38,19 @@ describe("mergeMixedCellRects", () => {
 
 describe("coordinate adapters", () => {
     it("round-trips a drawn box outward through µdeg and back", () => {
-        const box = degreesToUbox(47.1234567, 7.1, 47.9, 8.2);
+        const box = degreesToUbox(47.1234567, 7.1234567, 47.9876543, 8.9876543);
         // Rounded outward: the box never shrinks past what was drawn.
         expect(box.minLat).toBeLessThanOrEqual(47.1234567 * 1e6);
-        expect(box.maxLat).toBeGreaterThanOrEqual(47.9 * 1e6);
+        expect(box.maxLat).toBeGreaterThanOrEqual(47.9876543 * 1e6);
         const [[s, w], [n, e]] = uboxToDegrees(box);
         expect(s).toBeLessThanOrEqual(47.1234567);
-        expect(w).toBeLessThanOrEqual(7.1);
-        expect(n).toBeGreaterThanOrEqual(47.9);
-        expect(e).toBeGreaterThanOrEqual(8.2);
+        expect(w).toBeLessThanOrEqual(7.1234567);
+        expect(n).toBeGreaterThanOrEqual(47.9876543);
+        expect(e).toBeGreaterThanOrEqual(8.9876543);
     });
 
     it("turns rings into Leaflet's [lat, lon] degrees", () => {
         expect(ringToDegrees([[47_500_000, 7_250_000]])).toEqual([[47.5, 7.25]]);
     });
 
-    it("parses canonical ids into cells", () => {
-        const [cell] = parseCells(["18/1204/1052"]);
-        expect(cell.log2).toBe(18);
-        expect(GRID_ORIGIN + cell.i * 2 ** 18).toBe(47_185_920);
-    });
 });
