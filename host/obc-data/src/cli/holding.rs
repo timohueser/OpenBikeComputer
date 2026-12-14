@@ -189,6 +189,11 @@ pub enum SourceState {
 /// What `sources --region` and `sources --box` write.
 #[derive(Serialize, JsonSchema)]
 pub struct RegionSources {
+    pub choices: super::choices::Choices,
+    /// Missing sources with a known acquisition and all required credentials.
+    pub can_get: Vec<String>,
+    /// Get this source before the area can be resolved.
+    pub prerequisite: Option<&'static str>,
     pub region: String,
     pub name: String,
     /// Its boxes, and the bounds of its Geofabrik areas in the cached index.
@@ -318,6 +323,7 @@ pub(super) fn of_area(
     code: (&[&dyn Product], &[&dyn Prepared]),
     area: Area,
     chosen: &[(String, String)],
+    edits: (&[String], &[String]),
 ) -> Result<RegionSources, Error> {
     let registry = super::registry(root)?;
     let index = super::cached_index(store)?.map(|(_, index)| index);
@@ -325,11 +331,14 @@ pub(super) fn of_area(
     // A bake of the area is an update of `local`, which reads the versions that its release read.
     let from = super::publish_cli::FROM;
     let local = crate::target::find(root, from, store).map_err(|e| Code::Usage.error(e))?;
-    let serving = match crate::release::serving(&local)? {
-        Some((serving, _)) => super::update_cli::read(from, &local, &serving.serving.id)?.versions(),
-        None => Versions::new(),
-    };
-    region((&holdings, store, http.roots()), code, &registry.sources, (root, area, chosen, serving))
+    let serving = crate::release::serving(&local)?
+        .map(|(roles, _)| super::update_cli::read(from, &local, &roles.serving.id))
+        .transpose()?;
+    let versions = serving.as_ref().map(crate::release::Release::versions).unwrap_or_default();
+    let mut out = region((&holdings, store, http.roots()), code, &registry.sources, (root, area, chosen, versions))?;
+    let current = serving.as_ref().map_or(&[][..], |r| r.settings.layers.as_slice());
+    out.choices = super::choices::for_area(root, code.0, current, edits, &out)?;
+    Ok(out)
 }
 
 pub(super) fn region(
@@ -345,18 +354,20 @@ pub(super) fn region(
     }
     let mut settings = Settings::default();
     super::update_cli::select(root, (region, bbox), &mut settings)?;
-    let mut layers: Vec<String> = products.iter().flat_map(|p| p.optional().iter().map(|l| l.to_string())).collect();
+    let mut layers: Vec<String> = products.iter().flat_map(|p| crate::product::parts(*p).map(String::from)).collect();
     layers.sort();
     layers.dedup();
     settings.layers = layers;
     let regions = settings.regions().map_err(|e| Code::Usage.error(e))?;
     let id = settings.region.clone();
     let area = overview::area(&regions, &id, &|| Ok(holdings.index.as_ref())).expect("the region was selected");
-    if let Some(missing) = area.missing {
-        return Err(Code::Usage
-            .error(format!("region `{id}`: {missing}"))
-            .fix("Run `obc data fetch geofabrik-index`."));
-    }
+    let prerequisite = match area.missing {
+        None => None,
+        Some(_) if holdings.index.is_none() => Some("geofabrik-index"),
+        Some(missing) => {
+            return Err(Code::Usage.error(format!("region `{id}`: {missing}")).fix("Check the selected area."))
+        }
+    };
     let mut countries = region_countries(&regions, &id)?;
     if countries.is_empty() {
         countries = box_countries(holdings.index.as_ref(), &area.boxes);
@@ -386,6 +397,9 @@ pub(super) fn region(
             requests.entry(source).or_default().insert(params);
         }
     }
+    if let Some(id) = prerequisite {
+        requests.entry(id.into()).or_default().insert(Vec::new());
+    }
     for params in requests.values_mut().filter(|params| params.len() > 1) {
         params.remove(&Vec::new());
     }
@@ -400,6 +414,9 @@ pub(super) fn region(
     let later: BTreeSet<String> = stopped.iter().flat_map(|(product, _)| product.reads(root)).collect();
 
     let mut out = RegionSources {
+        choices: Default::default(),
+        can_get: Vec::new(),
+        prerequisite,
         region: id,
         name: area.name,
         boxes: area.boxes,
@@ -419,6 +436,10 @@ pub(super) fn region(
     };
     let mut needs: BTreeMap<String, Need> = BTreeMap::new();
     for source in sources.iter().filter(|source| source.kind != Kind::Tool || requests.contains_key(&source.id)) {
+        // Without bounds, even a scoped archive would appear to cover every box.
+        if prerequisite.is_some_and(|id| id != source.id) {
+            continue;
+        }
         let read = requests.get(&source.id);
         let after_stop = read.is_none() && later.contains(&source.id);
         if read.is_none() && !(after_stop && meets(holdings, source, &out.boxes, &out.countries)) {
@@ -476,6 +497,24 @@ pub(super) fn region(
             (_, None) => SourceState::Missing,
         };
     }
+
+    let missing_keys: BTreeSet<_> = out
+        .sources
+        .iter()
+        .filter(|s| s.credential_missing && s.for_region.need != Need::Held)
+        .map(|s| s.for_region.read_by.as_ref().unwrap_or(&s.source))
+        .collect();
+    out.can_get = out
+        .sources
+        .iter()
+        .filter(|s| {
+            s.for_region.read_by.is_none()
+                && s.run.is_none()
+                && matches!(s.for_region.need, Need::Prepare | Need::Download)
+                && !missing_keys.contains(&s.source)
+        })
+        .map(|s| s.source.clone())
+        .collect();
 
     let mut by_layer: BTreeMap<String, RegionLayer> = BTreeMap::new();
     let new =

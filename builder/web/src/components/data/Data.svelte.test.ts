@@ -8,7 +8,6 @@ import region from "../../../test-support/data/sources-region.json";
 import status from "../../../test-support/data/status.json";
 import type { Areas } from "../../lib/data/areas";
 import { CliQuery } from "../../lib/data/query.svelte";
-import { roadDay } from "../../lib/data/screens";
 import type { RunList, RunSummary, Status } from "../../lib/data/shapes";
 import Data from "./Data.svelte";
 
@@ -18,7 +17,7 @@ afterEach(() => {
 });
 
 // This computer serves the road data of 5 October, so the page judges the offered day.
-const source = ["--source", `geofabrik-extracts@${roadDay("2026-10-05")}`];
+const source = ["--source", `geofabrik-extracts@${status.targets[0].road_day}`];
 
 // Java is too old: the notice copies only its install command.
 const old = { tools: setup.tools.map((tool) => (tool.name.startsWith("Java") ? { ...tool, detail: "17.0.2; needs 21 or newer: brew install openjdk@21" } : tool)) };

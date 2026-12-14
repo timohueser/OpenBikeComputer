@@ -1,8 +1,8 @@
 {
     "id": "4c1e0d2a91b7",
     "target": "local",
-    "base": "6a77777777777777777777777777777777777777777777777777777777777777",
-    "settings": {"region": "freiburg", "definitions": {"freiburg": "name = \"Freiburg\"\nkind = \"box\"\nbox = [7.7, 47.9, 8.0, 48.1]\ncountries = [\"DE\"]\n"}, "layers": ["climate"]},
+    "base": "0d9e444444444444444444444444444444444444444444444444444444444444",
+    "settings": {"region": "freiburg", "definitions": {"freiburg": "name = \"Freiburg\"\nkind = \"box\"\nbox = [7.7, 47.9, 8.0, 48.1]\ncountries = [\"DE\"]\n"}, "layers": ["device", "map", "routing", "search"]},
     "layers": [
         {
             "layer": "device/map",
@@ -33,6 +33,7 @@
     "sources": [{"source": "osm", "params": [["area", "europe/germany/baden-wuerttemberg"]], "from": "2026-10-05", "to": "2026-10-11"}],
     "keep": [],
     "kept": 41,
+    "retained": ["planner/basemap", "planner/routing"],
     "fetches": [{"source": "osm", "version": "2026-10-11", "params": [["area", "europe/germany/baden-wuerttemberg"]], "files": ["baden-wuerttemberg-latest.osm.pbf"], "bytes": 412316860}],
     "bakes": [
         {
@@ -61,6 +62,7 @@
     "machine": {"memory_bytes": 34359738368, "store_free_bytes": 442381631488, "refusals": []},
     "after": {"rollback": "0d9e444444444444444444444444444444444444444444444444444444444444", "collects": null},
     "args": ["update", "local", "--expect", "4c1e0d2a91b7"],
-    "optional": ["climate", "snow"],
+    "contents": ["device", "map", "routing", "search"], "added": [],
+        "coverage": {"from": "Freiburg", "to": "Freiburg", "changed": false, "expansion": false},
     "notes": [{"layer": "device/terrain", "text": "terrain has no tile of dtm-de here: device/terrain uses GLO-30 there. Fix: add this region to terrain: obc data source prepare terrain --region REGION"}]
 }

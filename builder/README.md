@@ -18,7 +18,7 @@ Rust cores behind the bridges (`host/obcm-assemble`, `host/obc-ground-plan`,
 | [`web/`](web/README.md) | The app. `vite.config.ts` has one build mode for each page. |
 | `web/src/planner.ts`, `web/src/Shell.svelte` | The app at `/plan/`: the top bar, one page of `src/pages/` (the table `PAGES`), the footer. The hash selects the page (`lib/routes.ts`). The shell also syncs routes and rides with the device on USB and makes cover pictures in the background. |
 | [`web/src/components/planner/`](web/src/components/planner/README.md), `web/src/lib/planner/` | The route planner and its search. |
-| [`web/src/components/data/`](web/src/components/data/README.md), `web/src/lib/data/` | The operator page of `obc data ui`. |
+| [`web/src/components/data/`](web/src/components/data/README.md), `web/src/lib/data/` | The operator page of `obc data ui`. Bake opens on current coverage, offered reviews and recovery. |
 | [`web/src/lib/trailview/`](web/src/lib/trailview/README.md) | TrailView: WebGPU and WGSL, the still function, the route lines. |
 | `web/src/lib/` | Shared: `core/` (loads the WebAssembly core), `ui/`, `download.ts`, `routes.ts`. Device: `usb/`, `device/`, `device-sync/`, `firmware/`. Maps: `catalog/`, `cells/`, `assemble/`, `coverage/`, `map/`, `convert/`. Style: `skin/`, `color/`. Rider data: `library/`, `covers/`, `settings/`. |
 | [`wasm/`](wasm/README.md) (`obc-builder-bridge`) | The core in the browser: conversion, assembly, preview, the device client. |

@@ -7,11 +7,8 @@ import planned from "../../../test-support/data/run-planned.json";
 import running from "../../../test-support/data/run-running.json";
 import status from "../../../test-support/data/status.json";
 import type { Areas } from "../../lib/data/areas";
-import { flagsOf } from "../../lib/data/flags";
 import { CliQuery } from "../../lib/data/query.svelte";
-import { day } from "../../lib/data/releases";
-import { bakeOf, offeredDay } from "../../lib/data/screens";
-import type { Layer, Status } from "../../lib/data/shapes";
+import type { Status } from "../../lib/data/shapes";
 import Bake from "./Bake.svelte";
 
 afterEach(() => {
@@ -24,16 +21,8 @@ const areas = {
     ...areasExample,
     regions: [...areasExample.regions, { id: "central-switzerland", name: "Central Switzerland", countries: ["CH"], kind: "box", box: { west: 7.6, south: 46.46, east: 8.95, north: 47.25 } }],
 };
-// The colour covers the area, so TrailView can bake; no forest is prepared, and the version of the
-// climate covers another area.
-const versions: Record<string, [string, string | null]> = { colour: ["held", "2026-10-28"], forest: ["prepare", null], climate: ["prepare", "2026-10-28"] };
-const region = {
-    ...regionExample,
-    sources: regionExample.sources.map((at) => (at.source in versions ? { ...at, for_region: { ...at.for_region, need: versions[at.source][0], version: versions[at.source][1] } } : at)),
-};
-
 /** The server answers the reads, starts a plan run and a bake; the posts that act are kept. */
-function screen(hash: string, shown: Status = status as Status, plan: unknown = planned) {
+function screen(hash: string, shown: Status = status as Status, plan: unknown = planned, region = regionExample) {
     const fetch = vi.fn(async (_url: string, init: { body: string }) => {
         const args: string[] = JSON.parse(init.body).args;
         const runs: Record<string, unknown> = { [planned.id]: plan, [running.id]: running };
@@ -60,25 +49,11 @@ function screen(hash: string, shown: Status = status as Status, plan: unknown = 
 }
 const text = () => document.body.textContent ?? "";
 const button = (label: string, within: ParentNode = document) => [...within.querySelectorAll("button")].find((button) => button.textContent?.trim().startsWith(label))!;
-const card = (title: string) => [...document.querySelectorAll(".card-item")].find((card) => card.querySelector("b")?.textContent === title)!;
-const ALL = "device,map,routing,search,trailview,trailview-canopy,snow,climate";
-
-/** This computer serves Central Switzerland with the road data of 5 October, which `roads` read, and
- *  the layers `layers`. */
-function swiss(layers: Layer[], roads = ["device/map", "planner/basemap", "planner/trailview-features"]): Status {
-    const shown = structuredClone(status) as Status;
-    const local = shown.targets[0];
-    local.serving!.region = "central-switzerland";
-    local.serving!.area = "Central Switzerland";
-    local.serving!.parts = ["device", "map", "trailview-features", "trailview-rules", "trailview-ground", "trailview-colour"];
-    local.serving!.reads = [{ source: "geofabrik-extracts", version: "2026-10-05", layers: roads }];
-    local.layers = layers;
-    return shown;
-}
-const layer = (name: string, cause: Layer["cause"], text: string | null = null) => ({ layer: name, state: cause ? "stale" : "ok", cause, text }) as Layer;
-
-it("walks area, contents, review and bake, each step from its URL", async () => {
-    const area = screen("#/");
+it("reviews a local preview with no core flags, then starts the exact reviewed command", async () => {
+    const empty = structuredClone(status) as Status;
+    empty.targets[0].serving = null;
+    empty.targets[0].release = null;
+    const area = screen("#/", empty);
     await vi.waitFor(() => expect(document.querySelector<HTMLInputElement>('input[type="search"]')!.disabled).toBe(false));
     const search = document.querySelector<HTMLInputElement>('input[type="search"]')!;
     search.value = "central";
@@ -86,142 +61,67 @@ it("walks area, contents, review and bake, each step from its URL", async () => 
     flushSync();
     search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     flushSync();
-    expect(location.hash, "Enter picks the first match, and the pick waits for its button").toBe("");
-    expect(text()).toContain("Central Switzerland · 103 × 88 km");
     button("Use this area").click();
-    expect(location.hash, "a new area starts with every content").toBe(`#/bake?region=central-switzerland&on=${ALL}`);
+    expect(location.hash).toBe("#/bake?region=central-switzerland");
     await unmount(area.shown);
 
-    const contents = screen("#/bake?region=central-switzerland&on=trailview");
-    await vi.waitFor(() => expect(text()).toContain("Colour · 2026-10-28 in the archive · covers this area."));
-    expect(contents.read()).toEqual([["sources", "--region", "central-switzerland", "--source", `geofabrik-extracts@${offeredDay(new Date())}`]]);
-    expect(text()).toContain("Climate · 2026-10-28 in the archive · does not cover this area. Prepare it on Data");
-    expect(card("TrailView forest").querySelector("input")!.disabled).toBe(true);
-    button("Review").click();
-    await vi.waitFor(() => expect(location.hash).toBe(`#/bake?region=central-switzerland&on=trailview&plan=${planned.id}`));
-    const plan = contents.posted()[0];
-    expect(plan.slice(0, 4)).toEqual(["update", "local", "--region", "central-switzerland"]);
-    expect(plan).toContain("trailview-ground");
-    expect(plan.at(-1)).toBe("--dry-run");
+    const contents = screen(location.hash, empty);
+    await vi.waitFor(() => expect(text()).toContain("Local preview only"));
+    expect(text()).toContain("Planner map, Routing, and Search");
+    expect(document.querySelector('a[href$="source=snow"]')).toBeTruthy();
+    expect([...document.querySelectorAll("label")].find((label) => label.textContent?.includes("Forest"))?.querySelector("input")?.disabled).toBe(true);
+    button("Review local bake").click();
+    await vi.waitFor(() => expect(location.hash).toContain(`plan=${planned.id}`));
+    expect(contents.posted()).toEqual([["update", "local", "--region", "central-switzerland", "--source", "geofabrik-extracts@2026-12-01", "--dry-run"]]);
     await unmount(contents.shown);
 
-    const review = screen(`#/bake?region=central-switzerland&plan=${planned.id}`);
-    await vi.waitFor(() => expect(text()).toContain("Peak memory"));
-    expect(text()).toContain("Bakes Central Switzerland · 1 content · at least 5 min · done about");
-    expect(text()).toContain("2.0 GB of 32 GB · bike computer maps");
-    expect(text()).toContain("osm · 11 Oct 2026 · 393 MB");
-    expect(text()).toContain("serves Freiburg now, and Central Switzerland after the bake");
-    expect(text(), "a bake only notes a format change").toContain("The bike computer maps change their format (19 → 20). The publish asks about the riders' apps.");
-    button("Start the bake").click();
-    await vi.waitFor(() => expect(location.hash).toContain(`run=${running.id}`));
-    expect(review.posted()).toEqual([planned.review.args]);
-    await unmount(review.shown);
-
-    const bake = screen(`#/bake?run=${running.id}`);
-    await vi.waitFor(() => expect(text()).toContain("Baking Freiburg"));
-    expect(document.querySelector(".steps"), "the bake shows in place of the steps").toBeNull();
-    expect(text()).toContain("4 of 8 steps");
-    expect(text()).toContain("Now: memory 20 GB of 32 GB · disk 412 GB free");
-    const first = document.querySelector("tbody tr code")!.textContent;
-    const slowest = running.steps.filter((step) => step.wall_ms !== null).sort((a, b) => b.wall_ms! - a.wall_ms!)[0];
-    expect(first).toBe(slowest.step);
-    await unmount(bake.shown);
-
-    const done = screen(`#/bake?run=${planned.id}`);
-    await vi.waitFor(() => expect(text()).toContain("Freiburg is baked"));
-    expect(document.querySelector('a[href="#/releases"]')).not.toBeNull();
-    expect(document.querySelector(".steps"), "the next bake starts from the area").not.toBeNull();
-    await unmount(done.shown);
+    const plan = screen(location.hash);
+    await vi.waitFor(() => expect(button("Start local bake")).toBeTruthy());
+    button("Start local bake").click();
+    await vi.waitFor(() => expect(plan.posted()).toEqual([planned.review.args]));
+    await unmount(plan.shown);
 });
 
-it("plans the offered road data day, a chosen one from the URL or its run, and none for an update of only some layers", async () => {
-    const offered = screen("#/bake?region=central-switzerland&on=trailview");
-    await vi.waitFor(() => expect(button("Review").disabled).toBe(false));
-    expect(text()).toContain(`${day(offeredDay(new Date()), true, "long")}, the newest`);
-    button("Change", document.querySelector(".field")!).click();
-    flushSync();
-    const field = document.querySelector<HTMLInputElement>('input[type="date"]')!;
-    expect(field.value).toBe(offeredDay(new Date()));
-    button("Review").click();
-    await vi.waitFor(() => expect(offered.posted()).toHaveLength(1));
-    expect(offered.posted()[0]).toContain(`geofabrik-extracts@${offeredDay(new Date())}`);
-    field.value = "2026-11-01";
-    field.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(location.hash).toContain("day=2026-11-01");
-    await unmount(offered.shown);
-
-    // The offered day never goes back from the served one, and a cleared field sends none.
-    const later = structuredClone(status) as Status;
-    later.targets[0].serving!.reads = [{ source: "geofabrik-extracts", version: "2099-01-07", layers: ["device/map"] }];
-    const cleared = screen("#/bake?region=central-switzerland&on=trailview", later);
-    await vi.waitFor(() => expect(button("Review").disabled).toBe(false));
-    expect(text()).toContain("7 January 2099, as this computer serves it");
-    button("Change", document.querySelector(".field")!).click();
-    flushSync();
-    const served = document.querySelector<HTMLInputElement>('input[type="date"]')!;
-    served.value = "";
-    served.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(location.hash).toMatch(/[?&]day=($|&)/);
-    await unmount(cleared.shown);
-    const none = screen(location.hash, later);
-    await vi.waitFor(() => expect(button("Review").disabled).toBe(false));
-    expect(text()).toContain("none: the update picks it");
-    button("Review").click();
-    await vi.waitFor(() => expect(none.posted()).toHaveLength(1));
-    expect(none.posted()[0]).not.toContain("--source");
-    await unmount(none.shown);
-
-    const chosen = screen("#/bake?region=central-switzerland&on=trailview&day=2026-11-01");
-    await vi.waitFor(() => expect(button("Review").disabled).toBe(false));
-    button("Review").click();
-    await vi.waitFor(() => expect(chosen.posted()).toHaveLength(1));
-    expect(chosen.posted()[0]).toContain("geofabrik-extracts@2026-11-01");
-    await unmount(chosen.shown);
-
-    const only = screen("#/bake?region=central-switzerland&on=trailview&only=planner/basemap");
-    await vi.waitFor(() => expect(button("Review").disabled).toBe(false));
-    expect(text()).not.toContain("Road data");
-    button("Review").click();
-    await vi.waitFor(() => expect(only.posted()).toHaveLength(1));
-    expect(only.posted()[0]).not.toContain("--source");
-    await unmount(only.shown);
-
-    const args = ["update", "prod", "--region", "dach", "--source", "geofabrik-extracts@2026-11-01", "--expect", "id"];
-    expect(bakeOf(flagsOf(args)), "a bake opened from its run").toMatchObject({ day: "2026-11-01" });
-    expect(offeredDay(new Date("2026-12-01T12:00:00Z")), "on the 1st the day has no extract yet").toBe("2026-11-01");
-    expect(offeredDay(new Date("2026-12-02T00:30:00Z"))).toBe("2026-12-01");
+it("keeps a partial selection until completion is requested and posts only the edit", async () => {
+    const region = structuredClone(regionExample);
+    const tv = region.choices.additions.find((item) => item.name === "trailview")!;
+    Object.assign(tv, { selected: ["trailview-features"], partial: true });
+    const first = screen("#/bake?region=europe", status as Status, planned, region);
+    await vi.waitFor(() => expect(text()).toContain("Partial TrailView"));
+    button("Complete TrailView").click();
+    expect(location.hash).toBe("#/bake?region=europe&add=trailview");
+    await unmount(first.shown);
+    const next = screen(location.hash);
+    await vi.waitFor(() => expect(button("Review local bake")).toBeDefined());
+    button("Review local bake").click();
+    await vi.waitFor(() => expect(next.posted()).toEqual([["update", "local", "--region", "europe", "--add", "trailview", "--dry-run"]]));
+    await unmount(next.shown);
 });
 
-it("shows the backend decision about retained inputs in the review", async () => {
-    const shown = swiss([layer("planner/trailview-features", null)]);
-    const keep = [{ layer: "planner/trailview-features", text: "keeps its previous input until --refresh trailview" }];
-    const settings = { ...planned.review.settings, layers: ["device", "map", "trailview-features"] };
-    screen(`#/bake?region=central-switzerland&plan=${planned.id}`, shown, { ...planned, review: { ...planned.review, settings, keep } });
-    await vi.waitFor(() => expect(text()).toContain("Bakes the bike computer maps of Central Switzerland again with the data that this computer serves"));
-    expect(text()).toContain("TrailView: keeps its previous input until --refresh trailview · terrain and planner map: as in release 6a77");
+it("uses the offered actions unchanged, with separate reviews against served roads", async () => {
+    const shown = structuredClone(status) as Status;
+    for (const name of ["terrain", "trailview"]) shown.targets[0].actions.push({ name, args: ["update", "local", "--refresh", name, "--dry-run"] });
+    const page = screen("#/", shown);
+    for (const label of ["Review road update", "Review terrain", "Review TrailView"]) button(label).click();
+    await vi.waitFor(() => expect(page.posted()).toEqual(shown.targets[0].actions.map((action) => action.args)));
+    await unmount(page.shown);
 });
 
-it("offers new road data in one line that plans the refresh of what this computer serves", async () => {
-    const newest = offeredDay(new Date());
-    const shown = swiss([layer("device/map", null), layer("planner/terrain", null), layer("planner/trailview-features", null), layer("planner/trailview-rules", null)]);
-    const line = screen("#/", shown);
-    await vi.waitFor(() => expect(text()).toContain(`New road data: ${day(newest, true, "long")}`));
-    button("Refresh road data").click();
-    await vi.waitFor(() => expect(location.hash).toContain(`plan=${planned.id}`));
-    expect(line.posted()[0]).toEqual(["update", "local", "--source", `geofabrik-extracts@${newest}`, "--dry-run"]);
-});
-
-it("offers only the refreshes named by the backend and leaves the road day alone", async () => {
-    const shown = swiss([
-        layer("planner/terrain", null),
-        { ...layer("planner/trailview-features", null), refresh: "trailview" },
-        { ...layer("planner/trailview-ground", null), refresh: "trailview" },
-    ]);
-    const line = screen("#/", shown);
-    await vi.waitFor(() => expect(button("Refresh TrailView")).toBeDefined());
-    expect(button("Refresh terrain")).toBeUndefined();
-    button("Refresh TrailView").click();
-    await vi.waitFor(() => expect(line.posted()).toHaveLength(1));
-    await vi.waitFor(() => expect(location.hash).toContain("refresh=trailview"));
-    expect(line.posted()[0]).toEqual(["update", "local", "--refresh", "trailview", "--dry-run"]);
+it("shows retained work, replacement and drift before a new approval", async () => {
+    const plan = {
+        ...planned,
+        review: {
+            ...planned.review,
+            base: "older",
+            keep: [{ layer: "planner/trailview-features", text: "keeps its previous input" }],
+            coverage: { ...planned.review.coverage, from: "Europe", changed: true },
+        },
+    };
+    const page = screen(`#/bake?plan=${plan.id}`, status as Status, plan);
+    await vi.waitFor(() => expect(text()).toContain("Freiburg replaces Europe"));
+    expect(text()).toContain("keeps its previous input");
+    expect(button("Start local bake")).toBeUndefined();
+    button("Review again").click();
+    await vi.waitFor(() => expect(page.posted()).toEqual([plan.intent.review_args]));
+    await unmount(page.shown);
 });

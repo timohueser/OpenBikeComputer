@@ -8,7 +8,19 @@ export type Need = "held" | "download" | "prepare" | "unknown";
 
 export type SourceState = "on_disk" | "missing" | "running";
 
+export interface Choice {
+    name: string;
+    partial: boolean;
+    selected: string[];
+    add_blocked: string | null;
+    remove_blocked: string | null;
+    missing: string | null;
+}
+
 export interface RegionSources {
+    can_get: string[];
+    prerequisite: string | null;
+    choices: { included: string[]; additions: Choice[]; preview: boolean };
     region: string;
     name: string;
     boxes: Bbox[];
@@ -104,7 +116,7 @@ export const keysOf = (region: RegionSources): { source: string; row: string }[]
 
 /** Whether `row` can start now: missing, with a known need and every access key. */
 export const startable = (region: RegionSources, row: RegionSource): boolean =>
-    row.state === "missing" && row.for_region.need !== "unknown" && !keysOf(region).some((key) => key.row === row.source);
+    region.can_get.includes(row.source);
 
 /** The road data day of a bake, which `--source` names to `sources` and `get` as Bake names it. */
 const day_ = (road: string | null): string[] => (road ? ["--source", `geofabrik-extracts@${road}`] : []);

@@ -23,7 +23,7 @@
         void runs.refresh();
     }
     // A run holds the lock: a roll back is refused until it ends.
-    const busy = (target: Target) => !!target.lock && !target.lock.ended;
+    const busy = (target: Target) => !!target.lock_error || (!!target.lock && !target.lock.died);
     const back = (target: Target) => rolledBack(target, runs.output?.runs);
     const verb = (target: Target) => (back(target) ? "Return to" : "Roll back to");
     // A publish shows its own progress.
@@ -52,7 +52,7 @@
     {/if}
     {#if target.release && target.serving}
         <div class="serving">
-            <span class="label">Serves</span>
+            <span class="label">{target.kind === "r2" ? "Published" : "Local candidate"}</span>
             <div class="line"><span class="release">{short(target.release.serving.id)}</span><span>{contentsText(target.serving)}</span></div>
             <span class="soft">{said}</span>
         </div>
@@ -113,6 +113,7 @@
                             <b>{back(prod) ? "Return" : "Roll back"} production to {short(kept)}?</b>
                             Riders get {road ? `the road data of ${day(road, false)}` : short(kept)} again within a minute. {short(serving)} becomes the release
                             before it, so a second roll back undoes this. Nothing is deleted.
+                            {#if prod.rollback}Coverage returns to {prod.rollback.area}.{/if}
                         </p>
                         <div class="title">
                             <Action primary label="{verb(prod)} {short(kept)}" args={["rollback", "prod", "--expect", kept, "--yes"]} ondone={changed} folded />

@@ -39,7 +39,7 @@
     // The Bake tab opens the last bake again, also after a prepare or a run that it linked to.
     let lastBake = $state("#/bake");
     $effect(() => {
-        if (screen.id === "bake") lastBake = hash;
+        if (screen.id === "bake") lastBake = hash || "#/bake";
     });
 
     onMount(startTheme);
@@ -70,7 +70,7 @@
     </a>
     <nav aria-label="Main">
         {#each SCREENS.filter((item) => !("nav" in item)) as item (item.id)}
-            <a href={item.id === "bake" ? lastBake : item.hash} aria-current={item.id === screen.id || (screen.id === "runs" && item.id === "bake") ? "page" : undefined}>{item.label}</a>
+            <a href={item.id === "bake" && screen.id !== "bake" ? lastBake : item.hash} aria-current={item.id === screen.id || (screen.id === "runs" && item.id === "bake") ? "page" : undefined}>{item.label}</a>
         {/each}
     </nav>
     <span class="doing">
@@ -83,9 +83,10 @@
 </header>
 
 <main>
+    {#if runs.error}<Failure error={runs.error} />{/if}
     {#if status.error}<Failure error={status.error} />{/if}
     {#if screen.id === "bake"}
-        <Bake {hash} status={status.output} {areas} runs={runs.output?.runs ?? []} />
+        <Bake changed={() => { void status.refresh(); void runs.refresh(); }} {hash} status={status.output} {areas} runs={runs.output?.runs ?? []} />
     {:else if screen.id === "runs"}
         {@const id = runAt(hash)}
         {#if id}{#key id}<Run {id} status={status.output} />{/key}{:else}<p class="soft">Each run of this machine opens from Past bakes on <a href="#/bake">Bake</a>.</p>{/if}
@@ -226,6 +227,7 @@
             height: auto;
             padding: 0 16px;
         }
+        .doing { flex: 1; min-width: 0; gap: 0 10px; }
         .brand {
             min-height: 44px;
         }

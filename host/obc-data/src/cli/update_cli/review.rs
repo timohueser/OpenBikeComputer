@@ -37,6 +37,8 @@ pub struct Review {
     pub keep: Vec<KeptLayer>,
     /// The number of outputs that the release keeps by reference.
     pub kept: usize,
+    /// Layers with outputs kept by reference, including partially rebuilt layers.
+    pub retained: BTreeSet<String>,
     /// What this machine fetches into its store.
     pub fetches: Vec<Fetch>,
     /// The steps that this machine builds. A step whose output is in the store already is not here.
@@ -51,11 +53,52 @@ pub struct Review {
     pub after: AfterUpdate,
     /// The arguments after `obc data` that start the update of this review.
     pub args: Vec<String>,
-    /// The parts that `--add` and `--remove` name, sorted; `settings.layers` holds those
-    /// that are on.
-    pub optional: Vec<String>,
+    pub contents: Vec<String>,
+    pub coverage: Coverage,
+    /// Parts added to the serving release, including a bundle's missing members.
+    pub added: Vec<String>,
     /// What layers bake without, such as a prepared source that no target lists yet.
     pub notes: Vec<Note>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Coverage {
+    pub from: Option<String>,
+    pub to: String,
+    /// The selection demonstrably contains the old area and extends it.
+    pub expansion: bool,
+    pub changed: bool,
+}
+
+fn coverage(previous: Option<&Release>, settings: &Settings) -> Coverage {
+    use crate::regions::Area;
+    let extracts = |settings: &Settings| {
+        let regions = settings.regions().ok()?;
+        let mut paths = BTreeSet::new();
+        for leaf in regions.leaves(&settings.region).ok()? {
+            let Area::Geofabrik { areas } = &regions.get(leaf)?.area else { return None };
+            paths.extend(areas.iter().cloned());
+        }
+        Some(paths)
+    };
+    let before = previous.map(|r| &r.settings);
+    let changed = before.is_some_and(|s| s.region != settings.region || s.definitions != settings.definitions);
+    let bounds = |s: &Settings| {
+        let Area::Box { bbox } = s.regions().ok()?.get(&s.region)?.area else { return None };
+        Some(bbox)
+    };
+    let expansion = before.and_then(bounds).zip(bounds(settings)).is_some_and(|(old, new)| {
+        old != new && new.west <= old.west && new.east >= old.east && new.north >= old.north && new.south <= old.south
+    }) || before
+        .and_then(extracts)
+        .zip(extracts(settings))
+        .is_some_and(|(old, new)| old.len() < new.len() && old.is_subset(&new));
+    let to = settings
+        .regions()
+        .ok()
+        .and_then(|r| Some(r.get(&settings.region)?.name.clone()))
+        .unwrap_or_else(|| settings.region.clone());
+    Coverage { from: previous.map(super::super::overview::area_name), to, changed, expansion }
 }
 
 /// A layer that the update changes.
@@ -355,6 +398,12 @@ pub fn review(parts: Parts) -> Review {
         sources,
         keep,
         kept: update.kept.len(),
+        retained: serving
+            .iter()
+            .flat_map(|(r, _)| &r.outputs)
+            .filter(|o| update.kept.contains_key(&o.step))
+            .map(|o| o.layer.clone())
+            .collect(),
         fetches: plan.fetches.clone(),
         bakes,
         reused,
@@ -363,7 +412,14 @@ pub fn review(parts: Parts) -> Review {
         machine,
         after,
         args: Vec::new(),
-        optional: Vec::new(),
+        contents: Vec::new(),
+        coverage: coverage(serving.map(|(r, _)| r), settings),
+        added: settings
+            .layers
+            .iter()
+            .filter(|p| !serving.is_some_and(|(r, _)| r.settings.layers.contains(p)))
+            .cloned()
+            .collect(),
         notes: Vec::new(),
     }
 }
@@ -434,6 +490,15 @@ pub fn check(review: &Review, expect: Option<&str>) -> Result<(), Error> {
 pub fn print(review: &Review) {
     let short = |id: &str| id[..12].to_string();
     println!("review {} of {}", review.id, review.target);
+    println!("{} · {}", review.coverage.to, review.contents.join(", "));
+    if review.coverage.changed {
+        let verb = if review.coverage.expansion { "expands" } else { "replaces" };
+        println!(
+            "{} {verb} {}. Only the selected area will be served.",
+            review.coverage.to,
+            review.coverage.from.as_deref().unwrap_or_default()
+        );
+    }
     let cost = &review.cost;
     let fetched: u64 = review.fetches.iter().filter_map(|fetch| fetch.bytes).sum();
     // A planned step can end unchanged and not build, so the counts are upper bounds.

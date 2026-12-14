@@ -34,7 +34,7 @@ body {
     font: 14px/20px var(--sans);
     -webkit-font-smoothing: antialiased;
 }
-:is(button, input, select, textarea) {
+:where(button, input, select, textarea) {
     font: inherit;
     color: inherit;
 }
@@ -92,11 +92,19 @@ body {
     min-width: 0;
     padding: 16px 20px;
     background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--ink) 17%, var(--panel));
+    border-radius: 6px;
     overflow-wrap: anywhere;
 }
+@media (max-width: 640px) {
+    :where(main .card) { padding-inline: 15px; }
+}
 /* A note that asks for care, such as a format change or a stale lock. */
+:where(main .notice) {
+    padding: 12px 16px;
+    background: var(--warn);
+    border-left: 3px solid var(--stale);
+}
 :where(main .warn) {
     background: var(--warn);
     border: 1px solid color-mix(in srgb, var(--stale) 45%, transparent);
@@ -179,7 +187,8 @@ body {
     accent-color: var(--forest);
 }
 :where(main .soft) {
-    color: var(--ink-soft);
+    color: color-mix(in srgb, var(--ink) 70%, var(--panel));
+    font-size: 13px;
 }
 :where(main :is(.ok, .ready)) {
     color: var(--ready);

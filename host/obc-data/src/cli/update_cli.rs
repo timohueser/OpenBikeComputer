@@ -41,10 +41,10 @@ pub struct UpdateArgs {
     /// A box: west,south,east,north in degrees.
     #[arg(long = "box", allow_hyphen_values = true)]
     bbox: Option<String>,
-    /// Switch an optional layer on.
+    /// Include device maps (device), trailview, trailview-canopy (forest), snow, climate, route-facts or route-sources.
     #[arg(long)]
     add: Vec<String>,
-    /// Switch an optional layer off.
+    /// Remove an addition. Map, routing and search are always included.
     #[arg(long)]
     remove: Vec<String>,
     /// Read this version of a source in this update: every fetch of it, so every area reads one day.
@@ -85,6 +85,18 @@ impl UpdateArgs {
         args
     }
 
+    pub(super) fn intent(&self) -> Intent {
+        let mut review_args = self.settings();
+        review_args.push("--dry-run".into());
+        Intent {
+            review_args,
+            only: self.only.clone(),
+            refresh: self.refresh.clone(),
+            sources: self.source.clone(),
+            planning: self.dry_run,
+        }
+    }
+
     /// The arguments after `obc data` that start the update of `review`.
     fn args(&self, review: &Review) -> Vec<String> {
         let mut args = self.settings();
@@ -100,6 +112,16 @@ impl UpdateArgs {
             expect: self.expect.clone(),
         }
     }
+}
+
+/// A fresh review replays all edits and pins, never the previous approval.
+#[derive(Serialize, JsonSchema)]
+pub struct Intent {
+    pub review_args: Vec<String>,
+    pub only: Vec<String>,
+    pub refresh: Option<String>,
+    pub sources: Vec<(String, String)>,
+    pub planning: bool,
 }
 
 pub(super) fn named_version(text: &str) -> Result<(String, String), String> {
@@ -173,9 +195,7 @@ pub fn command(
         if let Some(done) = super::api::detached(&store, work, review::print) {
             return done;
         }
-        let mut start = args.settings();
-        start.push("--dry-run".into());
-        return super::api::start(&store, &start, None, json);
+        return super::api::start(&store, &args.intent().review_args, None, json);
     }
     let work = |run: &mut Run| update(root, &store, &http, target, code, edit, &asked, None, run);
     if let Some(done) = super::api::detached(&store, work, print) {
@@ -183,17 +203,8 @@ pub fn command(
     }
     let mut prepared = prepare(root, &store, &http, target, code, edit, &asked, (None, planner_missing), None)?;
     prepared.review.args = args.args(&prepared.review);
-    prepared.review.optional = optional(products);
     review::check(&prepared.review, asked.expect.as_deref())?;
     super::api::start(&store, &prepared.review.args, Some(&prepared.review.id), json)
-}
-
-/// The optional layers of `products`, sorted.
-fn optional(products: &[&dyn Product]) -> Vec<String> {
-    let mut optional: Vec<String> =
-        products.iter().flat_map(|product| product.optional()).map(|layer| layer.to_string()).collect();
-    optional.sort();
-    optional
 }
 
 /// Plan the update of `target` in `run`: fetch what its listing reads, and write the review to
@@ -213,7 +224,6 @@ fn plan(
     let asked = args.asked();
     let mut prepared = prepare(root, store, http, target, code, edit, &asked, (None, planner_missing), Some(run))?;
     prepared.review.args = args.args(&prepared.review);
-    prepared.review.optional = optional(code.0);
     let file = store.run(run.id()).join(runs::REVIEW);
     let bytes = serde_json::to_vec(&prepared.review).expect("a review serializes");
     crate::store::write_atomic(&file, &bytes).map_err(|e| Code::Failed.error(e))?;
@@ -361,11 +371,6 @@ pub(super) fn needed<'a>(
     products.iter().copied().filter(move |product| device || product.pointer().key != release::POINTERS[0])
 }
 
-/// The required parts of the products that the target `name` needs and `settings` lack.
-fn missing_parts(root: &Path, name: &str, products: &[&dyn Product], settings: &Settings) -> Vec<&'static str> {
-    needed(root, name, products).flat_map(|product| product.missing_parts(settings)).collect()
-}
-
 /// Enter `phase`, after a check that nothing stopped the run and that it still holds the lock.
 pub(super) fn enter(work: (&mut Run, &Held), name: &str, phase: Phase) -> Result<(), Error> {
     enter_as(work, (&format!("target `{name}`"), &format!("obc data update {name}")), phase)
@@ -420,7 +425,7 @@ pub(super) fn prepare(
         release.settings.region == settings.region && release.settings.definitions == settings.definitions
     };
     let same_region = serving.as_ref().is_some_and(same_region);
-    if !same_region && (asked.refresh.is_some() || serving.is_some() && !asked.only.is_empty()) {
+    if !same_region && (asked.refresh.is_some() || !asked.only.is_empty()) {
         return Err(Code::Usage
             .error("A selective update needs the serving region unchanged.")
             .fix("Run a normal update of the region first."));
@@ -429,13 +434,6 @@ pub(super) fn prepare(
         return Err(Code::Usage
             .error(format!("target `{name}` has no region"))
             .fix(format!("Name one: `obc data update {name} --region ID` or `--box W,S,E,N`.")));
-    }
-    let missing = missing_parts(root, name, products, &settings);
-    if !missing.is_empty() {
-        let flags = missing.iter().map(|part| format!("--add {part}")).collect::<Vec<_>>().join(" ");
-        return Err(Code::Blocked.error(format!("target `{name}` lacks required parts: {}", missing.join(", "))).fix(
-            format!("Drop any `--remove` flags for the missing parts and include `{flags}` in the update command."),
-        ));
     }
     let rollback_id = base.as_ref().and_then(|(serving, _)| serving.rollback.as_ref()).map(|role| role.id.as_str());
     let rollback = rollback_id.map(|id| read(name, target, id)).transpose()?;
@@ -536,6 +534,7 @@ pub(super) fn prepare(
         planner_missing,
     });
     review.notes = listed.notes;
+    review.contents = super::choices::contents(products, &settings.layers);
     Ok(Prepared { review, base, serving, served, settings, sources, steps: listed.steps, update })
 }
 
@@ -992,18 +991,8 @@ pub(super) fn select(
 
 /// Apply the flags of `args` to `settings`.
 fn edit(root: &Path, products: &[&dyn Product], args: &UpdateArgs, settings: &mut Settings) -> Result<(), Error> {
-    let usage = |message: String| Code::Usage.error(message);
     select(root, (args.region.as_deref(), args.bbox.as_deref()), settings)?;
-    for layer in &args.add {
-        if !products.iter().any(|product| product.optional().contains(&layer.as_str())) {
-            return Err(usage(format!("no product has the optional layer `{layer}`")));
-        }
-        if !settings.layers.contains(layer) {
-            settings.layers.push(layer.clone());
-        }
-    }
-    settings.layers.retain(|layer| !args.remove.contains(layer));
-    settings.layers.sort();
+    settings.layers = super::choices::resolve(root, &args.target, products, &settings.layers, &args.add, &args.remove)?;
     Ok(())
 }
 
@@ -1036,8 +1025,14 @@ pub(super) mod tests {
             "test"
         }
 
-        fn optional(&self) -> &'static [&'static str] {
-            &["extra"]
+        fn additions(&self) -> &'static [crate::product::Addition] {
+            use crate::product::Addition;
+            const EXTRA: &[Addition] = &[
+                Addition::single("extra"),
+                Addition::single("route-facts"),
+                Addition { parts: &["features", "rules", "ground", "colour"], ..Addition::single("trailview") },
+            ];
+            EXTRA
         }
 
         fn steps(&self, root: &Path, inputs: &Inputs, _: &Regions, store: &Store) -> Result<Steps, Unplanned> {
@@ -1456,6 +1451,59 @@ pub(super) mod tests {
         let two = refused(&[("geofabrik-poly", "2026-01-01"), ("geofabrik-poly", "2026-02-01")]);
         assert!(two.contains("another version"), "{two}");
         assert!(refused(&[("geofabrik-poly", "2026-01-01")]).contains("no step of this update reads"));
+    }
+
+    #[test]
+    fn a_bundle_and_its_exact_edits_review_the_same_decisions() {
+        use clap::Parser;
+        let fixture = fixture("update-choices");
+        fixture.with_sources(&[head()]);
+        let target = Target::Dir(fixture.scratch.0.join("local"));
+        update(&fixture, &target, |settings| {
+            region(settings)?;
+            settings.layers = vec!["features".into(), "route-facts".into()];
+            Ok(())
+        })
+        .unwrap();
+        fixture.fetched_version("head", "2", "head.txt", b"newer\n");
+        let root = fixture.root();
+        let products: [&dyn Product; 2] = [&Pipeline, &Counter];
+        let review = |flags: &[&str]| {
+            let cli = super::super::Cli::try_parse_from(
+                ["data", "update", "local", "--source", "head@2"].iter().chain(flags),
+            )
+            .unwrap();
+            let Some(super::super::Command::Update(args)) = cli.command else { panic!() };
+            let plan = prepare(
+                &root,
+                &fixture.store,
+                &Http::new(),
+                ("local", &target),
+                (&products, &[]),
+                |s| edit(&root, &products, &args, s),
+                &args.asked(),
+                (Some(&MachineCheck::default()), Vec::new),
+                None,
+            )
+            .unwrap();
+            (plan.review, args.intent())
+        };
+        let (partial, _) = review(&[]);
+        assert_eq!(partial.contents, ["route-facts", "partial-trailview"]);
+        assert!(partial.added.is_empty());
+        let (bundle, _) = review(&["--add", "trailview", "--dry-run"]);
+        let (exact, _) = review(&["--add", "rules", "--add", "ground", "--add", "colour"]);
+        assert_eq!(bundle.added, ["colour", "ground", "rules"]);
+        assert_eq!(bundle.contents, ["route-facts", "trailview"]);
+        assert_eq!(bundle.id, exact.id);
+        assert_ne!(bundle.id, partial.id);
+        assert_eq!(review(&["--remove", "trailview"]).0.contents, ["route-facts"]);
+        let wider = review(&["--box", "7,47,9,48"]).0.coverage;
+        assert!(wider.changed && wider.expansion);
+        let smaller = review(&["--box", "7,47,7.5,48"]).0.coverage;
+        assert!(smaller.changed && !smaller.expansion);
+        let (_, retry) = review(&["--only", "test", "--expect", "old"]);
+        assert_eq!(retry.review_args, ["update", "local", "--source", "head@2", "--only", "test", "--dry-run"]);
     }
 
     #[test]

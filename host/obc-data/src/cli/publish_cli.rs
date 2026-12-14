@@ -348,22 +348,21 @@ fn source_moves(serving: Option<&Release>, next: &Release) -> Vec<SourceMove> {
 
 /// What the target `name` needs that `release` lacks, each with its fix: the pointer and the
 /// required parts of each product that it needs.
-fn refusals(root: &Path, name: &str, products: &[&dyn Product], release: &Release) -> Vec<String> {
+pub(super) fn refusals(root: &Path, name: &str, products: &[&dyn Product], release: &Release) -> Vec<String> {
     let mut refusals = Vec::new();
     for product in update_cli::needed(root, name, products) {
         let key = product.pointer().key;
         if !release.pointers.iter().any(|pointer| pointer.key == key) {
-            refusals.push(format!(
-                "The release has no {key} of the product `{}`, which `{name}` needs. Bake it on this computer \
-                 first: `obc data update {FROM}`.",
-                product.name()
-            ));
-        }
-        for part in product.missing_parts(&release.settings) {
-            refusals.push(format!(
-                "The release lacks the part `{part}`, which `{name}` needs. Bake it on this computer first: \
-                 `obc data update {FROM} --add {part}`."
-            ));
+            let remedy = if key == release::POINTERS[0] {
+                "Include device maps in the local bake"
+            } else {
+                "Bake the planner locally"
+            };
+            refusals.push(format!("{remedy} before publishing to {name}. The release lacks {key}."));
+        } else {
+            for part in product.missing_parts(&release.settings) {
+                refusals.push(format!("Bake the required part `{part}` on {FROM} before publishing to {name}."));
+            }
         }
     }
     refusals
