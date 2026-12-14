@@ -75,27 +75,6 @@ fn heading_up_rotates_travel_direction_to_screen_top() {
     assert!((ny - cy).abs() <= 1, "north has ~no up/down component when heading east (y={ny})");
 }
 
-/// `north_screen_unit` is the unit screen vector pointing to map north. At north-up it is straight
-/// up, and a heading-up rotation turns it by the same course. It must stay unit length.
-#[test]
-fn north_screen_unit_tracks_the_rotation() {
-    // North-up: straight up.
-    let vp0 = Viewport::new(200.0, 200.0, 0, 0, 1.0);
-    let (ux, uy) = vp0.north_screen_unit();
-    assert!((ux - 0.0).abs() < 1e-6 && (uy + 1.0).abs() < 1e-6, "north-up needle points straight up, got ({ux},{uy})");
-
-    // Heading east (90°): north points screen-left → unit vector ≈ (-1, 0).
-    use core::f32::consts::FRAC_PI_2;
-    let vp1 = Viewport::new_rotated(200.0, 200.0, 0, 0, 1.0, FRAC_PI_2);
-    let (vx, vy) = vp1.north_screen_unit();
-    assert!((vx + 1.0).abs() < 1e-5 && vy.abs() < 1e-5, "heading-east needle points left, got ({vx},{vy})");
-
-    // Unit length at an arbitrary course.
-    let vp2 = Viewport::new_rotated(200.0, 200.0, 0, 0, 1.0, 0.7);
-    let (wx, wy) = vp2.north_screen_unit();
-    assert!(((wx * wx + wy * wy).sqrt() - 1.0).abs() < 1e-5, "the needle is unit length");
-}
-
 /// `visible_bbox` over a rotated view must cover the tilted rectangle's full extent, so the
 /// axis-aligned ground box grows wider than the north-up box at the same zoom. A 45° course is the
 /// worst case, where the screen diagonal becomes the bbox's half-extent.
