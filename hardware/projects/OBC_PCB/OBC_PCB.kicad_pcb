@@ -51487,7 +51487,7 @@
 		(uuid "6eb11344-7c2a-4ea9-b656-0c23aa5073ce")
 	)
 	(segment
-		(start 92.7 86.7)
+		(start 93.05 87.05)
 		(end 92.55 86.55)
 		(width 0.11)
 		(layer "F.Cu")
