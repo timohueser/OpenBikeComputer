@@ -1004,7 +1004,11 @@ mod machine_tests {
             assert!(nav.frozen());
             assert!(matches!(release(&mut nav), NavigatorEffect::Release { retain_result: false, .. }), "{family:?}");
             assert!(!nav.frozen());
-            assert!(!nav.plan_awaits_rider(family));
+            let phase = match family {
+                PlanFamily::Detour => nav.detour,
+                PlanFamily::Route => nav.route,
+            };
+            assert_eq!(phase, PlanPhase::Idle);
         }
     }
 
