@@ -49,14 +49,14 @@ impl FindPlaceScreen {
                     self.selected = 0;
                 }
                 Gesture::Press if self.selected == len => {
-                    cx.find.action = Action::More;
+                    cx.action = super::Action::Find(Action::More);
                     self.selected = 0;
                 }
                 Gesture::Press
                     if cx.find.state == State::Ready
                         && cx.find.selected(self.selected, cx.poi_scratch, cx.corridor).is_some() =>
                 {
-                    cx.find.action = Action::Preview(self.selected as u8);
+                    cx.action = super::Action::Find(Action::Preview(self.selected as u8));
                 }
                 _ => {}
             }
@@ -68,7 +68,7 @@ impl FindPlaceScreen {
                     let cat = PoiCategory::ALL[self.selected];
                     self.category = Some(cat);
                     if cx.find.category != cat || cx.find.state != State::Ready {
-                        cx.find.action = Action::Refresh;
+                        cx.action = super::Action::Find(Action::Refresh);
                     }
                     cx.find.category = cat;
                     self.selected = 0;
@@ -278,7 +278,7 @@ impl VisitReviewScreen {
             }
             Gesture::Back if self.accepted => Transition::Pop,
             Gesture::Step(n) if self.route_choices && cx.find.review == ReviewStatus::Preview && n % 2 != 0 => {
-                cx.find.action = Action::RouteMode(!self.destination);
+                cx.action = super::Action::Find(Action::RouteMode(!self.destination));
                 Transition::None
             }
             Gesture::Step(_) if self.accepted && cx.find.review == ReviewStatus::Accepted => {
@@ -286,7 +286,7 @@ impl VisitReviewScreen {
                 Transition::None
             }
             Gesture::Press if self.accepted && self.cancel_selected && cx.find.review == ReviewStatus::Accepted => {
-                cx.find.action = Action::CancelVisit;
+                cx.action = super::Action::Find(Action::CancelVisit);
                 Transition::None
             }
             Gesture::Back
@@ -295,11 +295,11 @@ impl VisitReviewScreen {
                 Transition::Pop
             }
             Gesture::Back => {
-                cx.find.action = Action::Cancel;
+                cx.action = super::Action::Find(Action::Cancel);
                 Transition::Pop
             }
             Gesture::Press if cx.find.review == ReviewStatus::Preview => {
-                cx.find.action = Action::Accept;
+                cx.action = super::Action::Find(Action::Accept);
                 Transition::None
             }
             Gesture::Press if cx.find.review == ReviewStatus::Accepted => {

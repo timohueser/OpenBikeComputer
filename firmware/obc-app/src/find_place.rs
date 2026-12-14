@@ -420,17 +420,17 @@ impl crate::App {
             self.ui.corridor_scratch.disarm();
         }
     }
-    pub(crate) fn activate_place_detail(&mut self) -> bool {
-        let Some(Screen::PoiDetail(detail)) = self.ui.stack.last() else { return false };
+    pub(crate) fn activate_place_detail(&mut self) {
+        let Some(Screen::PoiDetail(detail)) = self.ui.stack.last() else { return };
         let poi = detail.poi().clone();
         if detail.visit_error == Some(crate::navigator::VisitUnavailable::SourceChanged)
             || (detail.is_landmark() && poi.metadata.approach.is_none())
             || detail.hours_pending(&self.ui.poi_scratch)
             || !self.ui.poi_scratch.detail_valid
         {
-            return true;
+            return;
         }
-        let Some(map) = self.ui.find.bound_map else { return true };
+        let Some(map) = self.ui.find.bound_map else { return };
         let name = place_name(&poi);
         match self.request_visit(VisitTarget { map, metadata: poi.metadata, display: (poi.lon, poi.lat) }, name) {
             Ok(()) => {
@@ -439,15 +439,11 @@ impl crate::App {
                 self.ui.find.review = ReviewStatus::Planning;
                 let screen = VisitReviewScreen::new(name).route_choices(self.active_route_index().is_some());
                 crate::screen::apply(&mut self.ui.stack, crate::screen::Transition::Push(Screen::VisitReview(screen)));
-                self.ui.map_dirty = true;
-                true
             }
             Err(error) => {
                 if let Some(Screen::PoiDetail(detail)) = self.ui.stack.last_mut() {
                     detail.visit_error = Some(error);
                 }
-                self.ui.map_dirty = true;
-                true
             }
         }
     }

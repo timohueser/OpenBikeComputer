@@ -77,11 +77,16 @@ impl MenuScreen {
 
     /// Advance the needle toward the target and ask for a wake while it is in flight. A resting
     /// menu is idle, so it costs no timed repaints.
-    pub fn tick_timers(&mut self, now_ms: u32) -> ScreenTick {
+    pub fn tick_timers(&mut self, now_ms: u32, w: i32, h: i32) -> ScreenTick {
         if self.target_deg == self.needle_deg && self.speed == 0.0 {
             self.last_anim_ms = None;
             return ScreenTick::idle();
         }
+        // A step changes the keys and caption too, so input requests a full frame. Only
+        // subsequent spring ticks can limit their damage to the needle's sweep.
+        let r = NEEDLE_R as i32 + 1;
+        let region = (w > 0 && h > 0).then(|| rect(w / 2 - r, DIAL_Y - r, 2 * r + 1, 2 * r + 1));
+        let before = self.needle_deg;
         let last = self.last_anim_ms.replace(now_ms).unwrap_or(now_ms);
         // Cap dt so a stalled host (or the first tick after a long pause) steps, not teleports.
         let dt = (now_ms.wrapping_sub(last) as f32 / 1000.0).min(0.1);
@@ -102,9 +107,12 @@ impl MenuScreen {
             self.target_deg = landed;
             self.speed = 0.0;
             self.last_anim_ms = None;
-            return ScreenTick { changed: true, next_wake_ms: None, region: None };
+            return ScreenTick { changed: true, next_wake_ms: None, region };
         }
-        ScreenTick { changed: dt > 0.0, next_wake_ms: Some(SWEEP_FRAME_MS), region: None }
+        // The spring keeps integrating after the tip has settled to within a pixel.
+        let shape = |deg| needle_points(Point::zero(), deg, NEEDLE_R, NEEDLE_HALF_W);
+        let changed = before != self.needle_deg && shape(before) != shape(self.needle_deg);
+        ScreenTick { changed, next_wake_ms: Some(SWEEP_FRAME_MS), region }
     }
 
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
@@ -158,11 +166,28 @@ const TICK_R: f32 = 98.0;
 const TICKS: usize = 60;
 const LONG_TICK_EVERY: usize = TICKS / (2 * ITEMS.len());
 /// The keys' ring and size. A key ends short of the graduation, and the needle short of a key.
-const KEY_RING: f32 = 66.0;
+const KEY_RING: f32 = 61.0;
 const KEY_R: u32 = 24;
-const NEEDLE_R: f32 = 37.0;
+const NEEDLE_R: f32 = 31.0;
+const NEEDLE_HALF_W: f32 = 8.0;
 /// A focused key stands this far off its lip.
 const KEY_LIFT: i32 = 2;
+
+/// Walk the rim once, filling the dial's large discs with contiguous framebuffer spans.
+/// Pixel centres inside radius r + 0.5 satisfy x² + y² <= r² + r.
+fn dial_disc(cv: &mut impl Surface, c: Point, radius: u32, color: u16) {
+    let r = radius as i32;
+    let mut x = r;
+    for y in 0..=r {
+        while x * x + y * y > r * r + r {
+            x -= 1;
+        }
+        cv.hline(c.x - x, c.y + y, 2 * x + 1, color);
+        if y != 0 {
+            cv.hline(c.x - x, c.y - y, 2 * x + 1, color);
+        }
+    }
+}
 
 /// The compass dial: the raised bezel, the graduated ring, the needle and a key for each station.
 /// The needle points at `needle_deg`, which is between stations mid-sweep, but the focus goes to
@@ -170,20 +195,20 @@ const KEY_LIFT: i32 = 2;
 fn draw_dial(cv: &mut impl Surface, c: Point, selected: usize, needle_deg: f32) {
     use palette::*;
     // The bezel is a raised part like every control: wood on an olive lip, with a tan bevel.
-    cv.disc(Point::new(c.x, c.y + 2), BEZEL_R, SUBTEXT);
-    cv.disc(c, BEZEL_R, WOOD);
-    cv.disc(c, FACE_R + 1, RULE);
-    cv.disc(c, FACE_R, PARCHMENT);
+    dial_disc(cv, Point::new(c.x, c.y + 2), BEZEL_R, SUBTEXT);
+    dial_disc(cv, c, BEZEL_R, WOOD);
+    dial_disc(cv, c, FACE_R + 1, RULE);
+    dial_disc(cv, c, FACE_R, PARCHMENT);
     for k in 0..TICKS {
         let a = k as f32 * 360.0 / TICKS as f32;
         if k % LONG_TICK_EVERY == 0 {
-            art::slab(cv, polar(c, a, TICK_R - 6.0), polar(c, a, TICK_R), 1.0, SUBTEXT);
+            art::slab(cv, polar(c, a, TICK_R - 5.0), polar(c, a, TICK_R), 1.0, SUBTEXT);
         } else {
-            cv.line(polar(c, a, TICK_R - 4.0), polar(c, a, TICK_R), RULE);
+            cv.line(polar(c, a, TICK_R - 3.0), polar(c, a, TICK_R), RULE);
         }
     }
 
-    draw_needle(cv, c, needle_deg, NEEDLE_R, 9.0);
+    draw_needle(cv, c, needle_deg, NEEDLE_R, NEEDLE_HALF_W);
 
     for (i, item) in ITEMS.iter().copied().enumerate() {
         let sc = polar(c, i as f32 * step_deg(ITEMS.len()), KEY_RING);
@@ -193,10 +218,10 @@ fn draw_dial(cv: &mut impl Surface, c: Point, selected: usize, needle_deg: f32) 
         // The kit's raised face as a disc: the olive lip, then the edge and the face.
         let top = Point::new(sc.x, sc.y - lift);
         let r = KEY_R as i32;
-        cv.disc(Point::new(sc.x, sc.y + 1), KEY_R, SUBTEXT);
+        dial_disc(cv, Point::new(sc.x, sc.y + 1), KEY_R, SUBTEXT);
         cv.fill(rect(sc.x - r, top.y, 2 * r + 1, lift + 1), SUBTEXT);
-        cv.disc(top, KEY_R, edge);
-        cv.disc(top, KEY_R - 2, face);
+        dial_disc(cv, top, KEY_R, edge);
+        dial_disc(cv, top, KEY_R - 2, face);
         art::station(cv, item, top, ink, face);
     }
 }
@@ -213,14 +238,17 @@ fn draw_nameplate(cv: &mut impl Surface, w: i32, h: i32, name: &str) {
     chevron(cv, area, ink);
 }
 
+fn needle_points(c: Point, deg: f32, r: f32, half_w: f32) -> [Point; 4] {
+    [polar(c, deg, r), polar(c, deg + 180.0, r), polar(c, deg - 90.0, half_w), polar(c, deg + 90.0, half_w)]
+}
+
 /// Draw the compass needle at `c`, pointing `deg` (0° = N, clockwise): an amber head of length
 /// `r` with a base half-width of `half_w`, a steel counterweight, and an ink hub. Each arm has a
 /// lit and a shaded side, so the needle reads as a solid. The menu dial, the nav spinner, and the
 /// warning card glyph share it, so the needles cannot drift apart.
 pub(super) fn draw_needle(cv: &mut impl Surface, c: Point, deg: f32, r: f32, half_w: f32) {
     use palette::*;
-    let (tip, tail) = (polar(c, deg, r), polar(c, deg + 180.0, r));
-    let (lit, shade) = (polar(c, deg - 90.0, half_w), polar(c, deg + 90.0, half_w));
+    let [tip, tail, lit, shade] = needle_points(c, deg, r, half_w);
     cv.triangle(tip, lit, c, AMBER);
     cv.triangle(tip, c, shade, WOOD);
     cv.triangle(tail, lit, c, art::STEEL);
@@ -264,18 +292,18 @@ mod tests {
         dial.step(1);
         let (mut now, mut furthest, mut rested) = (0, 0.0_f32, false);
         while !rested && now < 2_000 {
-            rested = dial.tick_timers(now).next_wake_ms.is_none();
+            rested = dial.tick_timers(now, 240, 320).next_wake_ms.is_none();
             furthest = furthest.max(dial.needle_deg);
             now += SWEEP_FRAME_MS;
         }
         assert!(rested, "the sweep ends");
         assert_eq!(dial.needle_deg, 72.0, "the needle rests on the station");
         assert!(furthest > 72.0 && furthest < 80.0, "one small overshoot, {furthest}");
-        assert!(dial.tick_timers(now).next_wake_ms.is_none(), "a resting menu asks for no wake");
+        assert!(dial.tick_timers(now, 240, 320).next_wake_ms.is_none(), "a resting menu asks for no wake");
 
         // A frame script settles the sweep with eight ticks of 100 ms.
         dial.step(2);
-        let ticks = (0..=8).map(|i| dial.tick_timers(10_000 + i * 100)).last().unwrap();
+        let ticks = (0..=8).map(|i| dial.tick_timers(10_000 + i * 100, 240, 320)).last().unwrap();
         assert!(ticks.next_wake_ms.is_none() && dial.needle_deg == 216.0, "at rest inside the settle window");
     }
 

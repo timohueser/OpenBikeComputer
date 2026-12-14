@@ -326,17 +326,17 @@ fn menu_needle_sweep_arms_then_settles() {
     let mut rec = RecorderMachine::new();
     let (mut st, mut act) = (AppState::new(0, 0, 1.0), Activity::new(Mode::Idle));
     let mut m = MenuScreen::new();
-    assert_eq!(m.tick_timers(0), ScreenTick::idle(), "a fresh menu has no animation pending");
+    assert_eq!(m.tick_timers(0, 240, 320), ScreenTick::idle(), "a fresh menu has no animation pending");
 
     m.handle(Gesture::Step(1), &mut ctx(&mut st, &mut act, &mut rec));
-    let t0 = m.tick_timers(1_000);
+    let t0 = m.tick_timers(1_000, 240, 320);
     assert!(t0.next_wake_ms.is_some(), "a step puts the sweep in flight");
 
     let mut now = 1_000;
     let mut settled = false;
     for _ in 0..60 {
         now += 16;
-        let t = m.tick_timers(now);
+        let t = m.tick_timers(now, 240, 320);
         if t.next_wake_ms.is_none() {
             assert!(t.changed, "the landing tick still repaints (the final snap to target)");
             settled = true;
@@ -344,7 +344,7 @@ fn menu_needle_sweep_arms_then_settles() {
         }
     }
     assert!(settled, "the sweep converges within 60 frames (~1 s)");
-    assert_eq!(m.tick_timers(now + 16), ScreenTick::idle(), "after landing the menu is idle again");
+    assert_eq!(m.tick_timers(now + 16, 240, 320), ScreenTick::idle(), "after landing the menu is idle again");
 }
 
 #[test]

@@ -487,7 +487,7 @@ impl ContextAction {
             }
             ContextAction::ResumeJourney => Screen::Journey(super::JourneyScreen::new(true)),
             ContextAction::CurrentVisit => {
-                cx.find.action = crate::find_place::Action::OpenAccepted;
+                cx.action = super::Action::Find(crate::find_place::Action::OpenAccepted);
                 return Some(Transition::Pop);
             }
             ContextAction::Assistant => Screen::Assistant(super::AssistantScreen::new()),
@@ -539,8 +539,9 @@ impl ContextMenu {
     /// The language is fixed while a sheet is open, because the page that changes it is never
     /// under one.
     fn window(&self, selected: u8, lang: Language) -> (usize, usize) {
-        let heights: heapless::Vec<i32, MAX_ROWS> = self.rows.iter().map(|r| r.height(lang)).collect();
-        rows::window_by_height(&heights, selected as usize, MAX_SHEET_H - 2 * SHEET_PAD)
+        rows::window_by_height(self.rows.len(), selected as usize, MAX_SHEET_H - 2 * SHEET_PAD, ROW_GAP, |i| {
+            self.rows[i].height(lang)
+        })
     }
 
     /// The sheet height its rows need, bounded to a sheet.

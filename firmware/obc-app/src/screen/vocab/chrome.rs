@@ -20,13 +20,17 @@ pub(crate) const LIST_TOP: i32 = TITLE_BAR_H + 8;
 /// caller fills the body below [`LIST_TOP`]. For the BLE indicator in the right slot, call
 /// [`title_frame_ble`].
 pub(crate) fn title_frame(cv: &mut impl Surface, w: i32, h: i32, title: &str, right: &str) {
-    title_frame_ble(cv, w, h, title, right, false)
+    frame(cv, w, h, Title::Screen(title), right)
 }
 
 /// [`title_frame`] for a name the rider owns, a route, a trip or a ride: drawn as it is written.
 pub(crate) fn name_frame(cv: &mut impl Surface, w: i32, h: i32, name: &str, right: &str) {
+    frame(cv, w, h, Title::Name(name), right)
+}
+
+pub(crate) fn frame(cv: &mut impl Surface, w: i32, h: i32, title: Title, right: &str) {
     cv.clear(palette::PARCHMENT);
-    chrome(cv, w, h, Title::Name(name), right, w - 14);
+    chrome(cv, w, h, title, right, w - 14);
 }
 
 /// [`title_frame`] plus the BLE connected indicator: a small Bluetooth rune in the title bar's
@@ -85,7 +89,7 @@ const TITLE_GAP: i32 = 8;
 
 /// What the title bar names: a device screen, in capitals, or a name the rider owns, as written.
 #[derive(Clone, Copy)]
-enum Title<'a> {
+pub(crate) enum Title<'a> {
     Screen(&'a str),
     Name(&'a str),
 }
