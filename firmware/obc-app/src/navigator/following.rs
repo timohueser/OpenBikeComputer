@@ -156,7 +156,7 @@ impl NavigatorMachine {
 
     #[cfg(test)]
     pub(crate) fn cache_keys(&self) -> (Option<CatalogObjectId>, Option<CatalogObjectId>) {
-        (self.climbs_route, self.waypoints_route)
+        (self.profile_route, self.waypoints_route)
     }
 
     /// Select or clear the active catalog route. Route-keyed caches reconcile on the next tick.
@@ -417,12 +417,11 @@ impl NavigatorMachine {
     /// Build profile and climbs together once per active route. A missing reader clears the keys
     /// and leaves the work pending. Both the tick and draw paths can supply the first reader.
     pub(crate) fn refresh_route_profile(&mut self, route: Option<&RouteReader>) {
-        if self.following.active_route != self.profile_route || self.following.active_route != self.climbs_route {
+        if self.following.active_route != self.profile_route {
             let loaded = self.following.active_route.zip(route);
             self.climbs =
                 loaded.map_or_else(Climbs::new, |(_, r)| r.elevation_profile_and_climbs_into(&mut self.profile));
             self.profile_route = loaded.map(|(id, _)| id);
-            self.climbs_route = self.profile_route;
             self.following.active_climb = None;
         }
     }
@@ -438,7 +437,6 @@ impl NavigatorMachine {
         self.matched_route = None;
         self.profile_route = None;
         self.climbs = Climbs::new();
-        self.climbs_route = None;
         self.following.active_climb = None;
         self.waypoints = Waypoints::new();
         self.waypoints_route = None;
@@ -469,12 +467,11 @@ impl NavigatorMachine {
         }
         self.matched_route = self.matched_route.filter(retained);
         self.bike_type_owed = self.bike_type_owed.filter(retained);
-        self.profile_route = self.profile_route.filter(retained);
-        if self.climbs_route.is_some_and(|id| !retained(&id)) {
+        if self.profile_route.is_some_and(|id| !retained(&id)) {
             self.climbs = Climbs::new();
             self.following.active_climb = None;
         }
-        self.climbs_route = self.climbs_route.filter(retained);
+        self.profile_route = self.profile_route.filter(retained);
         if self.waypoints_route.is_some_and(|id| !retained(&id)) {
             self.waypoints = Waypoints::new();
             self.waypoints_from_m = 0;

@@ -32,7 +32,7 @@ export function distance(a, b) {
   const x = (a[0] - b[0]) * rad * Math.cos((a[1] + b[1]) / 2 * rad);
   return 6371 * Math.hypot(x, y);
 }
-const center = b => [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+export const centre = b => [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
 export function around(point, km) {
   const dy = km / 111.2, dx = dy / Math.cos(point[1] * Math.PI / 180);
   return [point[0] - dx, point[1] - dy, point[0] + dx, point[1] + dy];
@@ -113,7 +113,7 @@ function score(p,q,focus,fuzzy=false) {
 
 // Candidate queries select place ids by their score; the records load once.
 function candidates(view, from, params, limit, {bounds, distinct = false} = {}) {
-  const [x,y]=center(view), scale=Math.cos(y*Math.PI/180);
+  const [x,y]=centre(view), scale=Math.cos(y*Math.PI/180);
   return {sql:`SELECT ${distinct?'DISTINCT ':''}p.id,${candidateScore} AS _score,p.source ${from}`,
     params:[x,x,scale*scale,y,y,...params],order:['-_score','source'],limit,bounds};
 }
@@ -147,15 +147,11 @@ function compactQueries(keys,prefix,view) {
   ];
 }
 
-function compactCandidates(db,keys,prefix,view) {
-  return db.places(compactQueries(keys,prefix,view));
-}
-
-export function named(db,q,view) {
-  const results=textCandidates(db,q,view).map(p=>score(p,q,center(view)));
+function named(db,q,view) {
+  const results=textCandidates(db,q,view).map(p=>score(p,q,centre(view)));
   if(/[aou]e/i.test(q)) {
     const alt=norm(q).replace(/ae/g,'a').replace(/oe/g,'o').replace(/ue/g,'u');
-    results.push(...textCandidates(db,alt,view).map(p=>score(p,alt,center(view))));
+    results.push(...textCandidates(db,alt,view).map(p=>score(p,alt,centre(view))));
   }
   if(!results.some(p=>p.why.match>=96)) {
     const parts=spans(q).filter(p=>editBudget(p.term));
@@ -179,7 +175,7 @@ export function named(db,q,view) {
       for(const c of corrections.sort((a,b)=>a.edits-b.edits).filter(c=>{
         if(seen.has(c.text))return false;seen.add(c.text);return true;
       }).slice(0,8)) {
-        results.push(...compactCandidates(db,[c.term],c.term,view).map(p=>score(p,c.text,center(view),c.edits)));
+        results.push(...db.places(compactQueries([c.term],c.term,view)).map(p=>score(p,c.text,centre(view),c.edits)));
       }
     }
   }
@@ -231,7 +227,7 @@ export function search(db,input) {
     for(const s of streets) {
       const homes=db.rows({sql:'SELECT * FROM {c}.addresses WHERE street_id=? AND house=?',params:[s.id,norm(number[0])]});
       for(const h of homes) {
-        const km=distance([h.lon,h.lat],center(view)), proximity=12/(1+km/20);
+        const km=distance([h.lon,h.lat],centre(view)), proximity=12/(1+km/20);
         const ranked={...s,distance:km,score:s.score-s.why.proximity+proximity,why:{...s.why,proximity}};
         results.push({...ranked,...h,name:`${s.name} ${number[0]}`,kind:'address',
           precision:'house',score:ranked.score+25,why:{...ranked.why,house:'Exact mapped house number'}});
@@ -243,7 +239,7 @@ export function search(db,input) {
     }
   }
   if(!results.length) results=named(db,text,view);
-  if(input.withinKm!==undefined) results=results.filter(p=>distance([p.lon,p.lat],center(view))<=input.withinKm);
+  if(input.withinKm!==undefined) results=results.filter(p=>distance([p.lon,p.lat],centre(view))<=input.withinKm);
   results=distinct(rank(results));
   const total=results.length;
   return {results:results.slice(0,limit),hasMore:total>limit,matched:total,area:'All available data',note,

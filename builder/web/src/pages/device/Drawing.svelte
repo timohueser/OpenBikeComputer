@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import Segmented from '../../lib/ui/Segmented.svelte';
-    import { platform } from '../../lib/platform';
+    import { platform } from '../../lib/platform/web';
     import { openLiveSkinPreview, type LiveSkinPreview } from '../../lib/skin/preview';
 
     type Theme = 'day' | 'night';

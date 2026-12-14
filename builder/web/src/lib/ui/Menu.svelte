@@ -6,7 +6,6 @@
 </script>
 
 <script lang="ts">
-    import type { Snippet } from 'svelte';
     import Icon from './Icon.svelte';
     import { drop } from './motion';
 
@@ -17,9 +16,8 @@
     let { label, items, left = false, buttonClass = 'obc-key', icon, iconOnPhone = false }: {
         label: string;
         /** `rule` draws a line over the item; `checked` marks the chosen item of a choice; `danger` is an action that
-         * removes something. `control` stands over the item: a control for it and the items after it, such as a
-         * switch. A click on it keeps the menu open. */
-        items: { label: string; note?: string; disabled?: boolean; rule?: boolean; checked?: boolean; danger?: boolean; control?: Snippet; run: () => void }[];
+         * removes something. */
+        items: { label: string; note?: string; disabled?: boolean; rule?: boolean; checked?: boolean; danger?: boolean; run: () => void }[];
         /** The menu opens to the right of the key, not to its left. */
         left?: boolean;
         /** The classes of the key. */
@@ -63,7 +61,6 @@
         <menu class="obc-float" class:left popover="manual" use:place out:drop={{ leave: true }}>
             {#each items as item (item.label)}
                 <li class:rule={item.rule}>
-                    {#if item.control}<div class="control">{@render item.control()}</div>{/if}
                     <button type="button" class="obc-item" class:danger={item.danger} aria-current={item.checked || undefined} disabled={item.disabled} onclick={() => { open = false; button?.focus(); item.run(); }}>
                         <span>{item.label}{#if item.checked}<Icon name="check" size={16} />{/if}</span>
                         {#if item.note}<small>{item.note}</small>{/if}
@@ -110,9 +107,6 @@
             transition-property: opacity;
             transition-duration: var(--tint);
         }
-    }
-    .control {
-        padding: 3px 10px;
     }
     .rule {
         margin-top: 4px;

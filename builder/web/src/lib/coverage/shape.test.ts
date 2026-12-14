@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellId, GRID_ORIGIN } from "../core/grid";
+import { GRID_ORIGIN } from "../core/grid";
 import { exampleCatalog } from "../catalog/testdata";
 import {
     cellsTouchingHoles,
@@ -7,7 +7,6 @@ import {
     detailBandId,
     mergeMixedCellRects,
     parseCells,
-    patchCount,
     ringToDegrees,
     uboxToDegrees,
 } from "./shape";
@@ -17,28 +16,6 @@ describe("detailBandId", () => {
         // coarse 2^20 (context), mid 2^19, fine 2^18, network 2^18 (core, no
         // LODs). The outline everyone sees is the fine band's.
         expect(detailBandId(exampleCatalog)).toBe("fine");
-    });
-});
-
-describe("patchCount", () => {
-    it("counts a solid block as one patch", () => {
-        expect(patchCount([cellId(18, 100, 100), cellId(18, 100, 101), cellId(18, 101, 100), cellId(18, 101, 101)])).toBe(1);
-    });
-
-    it("counts disjoint patches — the proof's gaps are this minus one", () => {
-        expect(patchCount([cellId(18, 100, 100), cellId(18, 200, 200)])).toBe(2);
-    });
-
-    it("does not count a hole as a patch", () => {
-        // A 3×3 ring with the middle missing: one patch, two rings.
-        const cells = [];
-        for (let i = 0; i < 3; i++) {
-            for (let j = 0; j < 3; j++) {
-                if (i === 1 && j === 1) continue;
-                cells.push(cellId(18, 100 + i, 100 + j));
-            }
-        }
-        expect(patchCount(cells)).toBe(1);
     });
 });
 

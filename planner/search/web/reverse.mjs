@@ -1,9 +1,8 @@
 import {around, distance} from './engine.mjs';
-import {RequestError} from '../validation.mjs';
+import {RequestError, coord} from '../validation.mjs';
 
 export function reverseAddress(db, coordinate) {
-  if (!Array.isArray(coordinate) || coordinate.length !== 2 || !coordinate.every(Number.isFinite)
-      || Math.abs(coordinate[0]) > 180 || Math.abs(coordinate[1]) > 90)
+  if (!coord(coordinate))
     throw new RequestError('Provide a longitude and latitude.');
   // A distant address must not name an isolated point.
   const radius = .1;

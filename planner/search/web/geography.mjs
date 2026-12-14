@@ -1,6 +1,5 @@
-import { distance, around, routePositions } from './engine.mjs';
+import { distance, around, routePositions, centre } from './engine.mjs';
 
-export const centre = (b) => [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
 export function lengths(line) {
   const out = [0];
   for (let i = 1; i < line.length; i++)
@@ -19,7 +18,7 @@ export function at(line, km, ds = lengths(line)) {
     f = (km - ds[i - 1]) / (ds[i] - ds[i - 1] || 1);
   return line[i - 1].map((v, j) => v + f * (line[i][j] - v));
 }
-export function slice(line, from, to, ds = lengths(line)) {
+export function slice(line, from, to, ds) {
   return [
     at(line, from, ds),
     ...line.filter((_, i) => ds[i] > from && ds[i] < to),
@@ -90,20 +89,7 @@ export function alongRange(along, range, context) {
   const sign = along.ref === 'end' ? -1 : 1;
   const mark = (q) => {
     if (q.unit === 'km') return origin + sign * q.value;
-    const hours = context.plan.hours;
-    if (!hours?.length)
-      throw new Error(
-        'Riding-time data is not available for this route. Use kilometres.',
-      );
-    const i = Math.max(
-      1,
-      ds.findIndex((d) => d >= origin),
-    );
-    const h =
-      hours[i - 1] +
-      ((hours[i] - hours[i - 1]) * (origin - ds[i - 1])) /
-        (ds[i] - ds[i - 1] || 1);
-    return kmQuantity({ value: h + sign * q.value, unit: 'h' }, context);
+    return kmQuantity({ value: hoursAt(origin, context) + sign * q.value, unit: 'h' }, context);
   };
   if (along.at) {
     const p = mark(along.at);

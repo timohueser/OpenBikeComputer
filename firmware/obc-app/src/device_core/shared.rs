@@ -250,12 +250,6 @@ impl Capabilities {
     }
 }
 
-impl Default for Capabilities {
-    fn default() -> Self {
-        Capabilities::NONE
-    }
-}
-
 /// The opaque identity of a mounted store. DeviceCore compares it; only the executor knows what it
 /// names, so no path or storage handle crosses the seam.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -379,34 +373,6 @@ impl ExternalFacts {
         trip_upload: None,
         update_result: None,
     };
-
-    /// Fold `incoming` in, field by field, under the rules documented on this type. The only
-    /// rejection is a second unconsumed [`UpdateResult`], so a partial failure cannot lose an alert
-    /// or an upload.
-    pub fn merge(&mut self, incoming: ExternalFacts) -> Result<(), FactMergeError> {
-        if let Some(fact) = incoming.store_revision {
-            self.note_store_revision(fact);
-        }
-        if let Some(state) = incoming.transfer {
-            self.note_transfer(state);
-        }
-        if let Some(status) = incoming.link {
-            self.note_link(status);
-        }
-
-        self.clear_alerts(incoming.cleared);
-        self.raise_alerts(incoming.alerts);
-        if let Some(upload) = incoming.route_upload {
-            self.note_route_upload(upload);
-        }
-        if let Some(upload) = incoming.trip_upload {
-            self.note_trip_upload(upload);
-        }
-        match incoming.update_result {
-            Some(result) => self.note_update_result(result),
-            None => Ok(()),
-        }
-    }
 
     /// The store moved. Same store: the newer revision wins, so a reordered report cannot walk the
     /// level backwards. Different store: it replaces, because revisions of two different stores have
@@ -580,9 +546,7 @@ mod tests {
         let mut facts = ExternalFacts::NONE;
         facts.raise_alerts(Alert::NoGps);
 
-        let mut batch = ExternalFacts::NONE;
-        batch.raise_alerts(Alert::StorageLost);
-        facts.merge(batch).unwrap();
+        facts.raise_alerts(Alert::StorageLost);
         facts.raise_alerts(Alert::RecordingFailed);
 
         let taken = facts.take_alerts();
@@ -629,76 +593,6 @@ mod tests {
 
         facts.note_update_result(second.clone()).unwrap();
         assert_eq!(facts.take_update_result(), Some(second), "the slot is free once consumed");
-    }
-
-    /// A batch merges field by field under the rules the `note_*` methods apply. An absent field in
-    /// the batch changes nothing, so an executor reporting one fact cannot wipe a level it knows
-    /// nothing about.
-    #[test]
-    fn merge_folds_every_field_and_leaves_absent_ones_alone() {
-        let mut facts = ExternalFacts::NONE;
-        facts.note_store_revision(store(5));
-        facts.note_transfer(TransferState::Idle);
-        facts.note_link(BleStatus::DISCONNECTED);
-
-        facts.raise_alerts(Alert::NoGps);
-
-        let connected = BleStatus { link: crate::ble::BleLink::Connected, ..BleStatus::DISCONNECTED };
-        let route = RouteUpload { id: 21, replaced: false, elevation: None };
-        let trip = TripUpload { id: 22, replaced: false };
-        let mut batch = ExternalFacts::NONE;
-        batch.note_store_revision(store(9));
-        batch.note_transfer(TransferState::Active);
-        batch.note_link(connected);
-
-        batch.raise_alerts(Alert::StorageLost);
-        batch.note_route_upload(route);
-        batch.note_trip_upload(trip);
-        batch.note_update_result(UpdateResult::Confirmed(crate::dfu::clamp("v2"))).unwrap();
-
-        facts.merge(batch).unwrap();
-
-        assert_eq!(facts.store_revision(), Some(store(9)));
-        assert_eq!(facts.transfer(), Some(TransferState::Active));
-        assert_eq!(facts.link(), Some(connected));
-
-        assert_eq!(facts.take_route_upload(), Some(route));
-        assert_eq!(facts.take_trip_upload(), Some(trip));
-        assert!(facts.take_update_result().is_some());
-        let warnings = facts.take_alerts();
-        assert!(warnings.contains(Alert::NoGps) && warnings.contains(Alert::StorageLost));
-
-        // A stale batch loses on the level fields and cannot clear the ones it omits.
-        facts.note_store_revision(store(9));
-        let mut stale = ExternalFacts::NONE;
-        stale.note_store_revision(store(6));
-        facts.merge(stale).unwrap();
-        assert_eq!(facts.store_revision(), Some(store(9)), "merge applies the same stale-revision rule");
-        assert_eq!(facts.transfer(), Some(TransferState::Active), "an absent field in the batch changes nothing");
-        assert_eq!(facts.link(), Some(connected));
-    }
-
-    /// A batch whose update result is rejected still delivers every other fact, so the rejection
-    /// cannot cost a warning or an upload.
-    #[test]
-    fn a_rejected_update_result_does_not_lose_the_rest_of_the_batch() {
-        let first = UpdateResult::Confirmed(crate::dfu::clamp("v1"));
-        let mut facts = ExternalFacts::NONE;
-        facts.note_update_result(first.clone()).unwrap();
-
-        let route = RouteUpload { id: 31, replaced: true, elevation: None };
-        let mut batch = ExternalFacts::NONE;
-        batch.raise_alerts(Alert::RecordingFailed);
-        batch.note_route_upload(route);
-        batch.note_store_revision(store(3));
-        batch.note_update_result(UpdateResult::Failed { why: DfuFailure::NotStarted, staged: None }).unwrap();
-
-        assert_eq!(facts.merge(batch), Err(FactMergeError::UpdateResultUnconsumed));
-
-        assert!(facts.take_alerts().contains(Alert::RecordingFailed), "the warning survived the rejection");
-        assert_eq!(facts.take_route_upload(), Some(route), "the upload survived the rejection");
-        assert_eq!(facts.store_revision(), Some(store(3)));
-        assert_eq!(facts.take_update_result(), Some(first), "the unconsumed result is still the one held");
     }
 
     /// Each field is consumed on its own: a pass that takes the uploads must not lose the warnings

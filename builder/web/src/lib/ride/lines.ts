@@ -6,7 +6,7 @@ import { cumulative, firstIndex, type Coordinate } from '../planner/geo';
 import { zoneOf, type Zone } from '../settings/zones';
 
 /** The metres of each sample from the start; with no `hops`, with no step to a segment start. */
-function along(samples: FitSample[], hops = false): number[] {
+export function along(samples: FitSample[], hops = false): number[] {
     const m = [0];
     for (let i = 1; i < samples.length; i++) m.push(m[i - 1] + (samples[i].segmentStart && !hops ? 0 : metres(samples[i - 1], samples[i])));
     return m;

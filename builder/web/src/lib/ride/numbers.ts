@@ -3,7 +3,7 @@
 import type { FitSample } from '../core/fit';
 import { metres, movingSteps, rideTotals } from '../library/summary';
 import { cumulative, firstIndex, type Coordinate } from '../planner/geo';
-import { slice } from './lines';
+import { along, slice } from './lines';
 import { routeSegments } from '../planner/search/segments';
 import { heartRateZones, powerZones, zoneOf, type Zone } from '../settings/zones';
 
@@ -67,8 +67,7 @@ export function partNumbers(samples: FitSample[], range: [number, number], limit
 /** The climbs of the ride by the one climb rule (`routeSegments`), found in each segment by itself, so that a pause
  * neither adds the hop to a climb nor joins two climbs. */
 export function rideClimbs(samples: FitSample[]): RideClimb[] {
-    const steps = movingSteps(samples), along = [0];
-    for (let i = 1; i < samples.length; i++) along.push(along[i - 1] + (samples[i].segmentStart ? 0 : metres(samples[i - 1], samples[i])));
+    const steps = movingSteps(samples), m = along(samples);
     const climbs: RideClimb[] = [];
     for (let start = 0; start < samples.length;) {
         let end = start + 1;
@@ -86,7 +85,7 @@ export function rideClimbs(samples: FitSample[]): RideClimb[] {
                 const power = samples[i].powerW;
                 if (power !== undefined && steps[i]) { energy += power * steps[i]; powered += steps[i]; }
             }
-            climbs.push({ first, last, from: along[first] / 1000, to: along[last] / 1000, ascent: ascent!, top: coordinates[last - start], seconds,
+            climbs.push({ first, last, from: m[first] / 1000, to: m[last] / 1000, ascent: ascent!, top: coordinates[last - start], seconds,
                 ...powered && { powerW: energy / powered } });
         }
         start = end;

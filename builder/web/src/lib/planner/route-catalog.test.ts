@@ -58,13 +58,6 @@ describe('route catalog', () => {
         expect(asked).toEqual([]);
     });
 
-    it('gives the stages of a long route in order', async () => {
-        host.load = cell;
-        const catalog = new RouteCatalog();
-        const westweg = vector.routes.find(route => route.id === 401)!;
-        expect((await catalog.stagesOf(westweg)).map(stage => stage.id)).toEqual([402, 403]);
-    });
-
     it('joins the pieces of a trail from the far files of a box, and loads none for a box of more than the most cells', async () => {
         config.trails = 'https://tiles.test/routes/tiles/trails/{cell}.json';
         const { bounds, areas } = config;

@@ -38,15 +38,15 @@ export function detailCell(source: ClimateSource, coordinate: Coordinate): CellR
 }
 
 /**
- * The cell of each coordinate on one level; undefined where the archive has no tile. Each tile the
+ * The overview cell of each coordinate; undefined where the archive has no tile. Each tile the
  * line touches is requested once. The overview level carries everything a route needs, and one
  * overview tile covers four detail tiles, so a route reads the overview and a point chart reads
  * the detail of its one point with `detailCell`.
  */
-export async function sampleLine(line: Coordinate[], tile: TileGetter, level: Level = OVERVIEW): Promise<(CellRef | undefined)[]> {
-    const spots = line.map(coordinate => locate(level, cellAt(coordinate)));
+export async function sampleLine(line: Coordinate[], tile: TileGetter): Promise<(CellRef | undefined)[]> {
+    const spots = line.map(coordinate => locate(OVERVIEW, cellAt(coordinate)));
     const cells = new Array<CellRef | undefined>(line.length).fill(undefined);
-    await eachTile(spots, (x, y) => tile(level, x, y), (found, indexes) => {
+    await eachTile(spots, (x, y) => tile(OVERVIEW, x, y), (found, indexes) => {
         if (found) for (const i of indexes) cells[i] = { tile: found, index: spots[i].index };
     });
     return cells;

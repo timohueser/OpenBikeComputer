@@ -12,29 +12,13 @@
  *     published at `/plan/` beside `/docs/`) means the site is right here.
  *     Nothing absolute is baked in, so the whole artifact survives the move to a
  *     custom domain — see .github/workflows/deploy-site.yml.
- *
- * GitHub is genuinely external and stays absolute in both.
  */
 const SITE_BASE: string =
     import.meta.env.VITE_SITE_BASE || "https://openbikecomputer.com/";
 
 export const LINKS = {
-    home: SITE_BASE,
-    docs: `${SITE_BASE}docs/`,
-    blog: `${SITE_BASE}blog/`,
-    /** The landing page — which is where the live device demo lives. */
-    simulator: SITE_BASE,
-    /**
-     * The legal pages, which § 5 DDG wants *ständig verfügbar* — from every page of the
-     * offering, and this app is the part of it that stores things on the visitor's device
-     * and talks to hardware. They live with the docs because that is the tree that renders
-     * markdown; only the footer link is ours.
-     */
-    impressum: `${SITE_BASE}docs/impressum/`,
-    datenschutz: `${SITE_BASE}docs/datenschutz/`,
     /** The English translation of the Datenschutzerklärung. */
     privacy: `${SITE_BASE}docs/privacy/`,
-    github: "https://github.com/timohueser/OpenBikeComputer",
     /**
      * The bundle's own third-party notices, emitted beside it at build time by
      * `vite/third-party-licenses.ts` — so it stays relative in every tier.

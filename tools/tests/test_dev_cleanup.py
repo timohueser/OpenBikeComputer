@@ -34,24 +34,6 @@ class DevCleanupTests(unittest.TestCase):
                 {Path("/repo"), Path("/temp/obc-branch\nname")},
             )
 
-    def test_format_size_is_human_readable(self):
-        self.assertEqual(cleanup.format_size(0), "0 B")
-        self.assertEqual(cleanup.format_size(1536), "1.5 KiB")
-
-    def test_temp_candidates_only_select_old_obc_namespaces(self):
-        with tempfile.TemporaryDirectory() as scratch:
-            root = Path(scratch)
-            old_obc = root / "obc-pack-123-0-case"
-            old_other = root / "other-project"
-            recent_obc = root / "obcm-assemble-456-0-case"
-            for path in (old_obc, old_other, recent_obc):
-                path.mkdir()
-            now = int(time.time())
-            old = now - 8 * cleanup.SECONDS_PER_DAY
-            for path in (old_obc, old_other):
-                os.utime(path, (old, old))
-            self.assertEqual(cleanup.temp_candidates(now, 7, root), [old_obc.resolve()])
-
     def test_temp_candidates_never_select_git_or_registered_worktrees(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)

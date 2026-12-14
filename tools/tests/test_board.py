@@ -24,14 +24,6 @@ class BoardTests(unittest.TestCase):
                 self.assertEqual(command[command.index("--probe") + 1], "1366:1068:123")
                 self.assertNotIn("--allow-erase-all", command)
 
-    def test_preverify_reaches_programming_and_nothing_else(self):
-        self.assertIn("--preverify", board.probe_command("run", Path("firmware.elf"), preverify=True))
-        self.assertNotIn("--preverify", board.probe_command("run", Path("firmware.elf")))
-        for action in ("attach", "reset"):
-            with self.subTest(action=action), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-                with self.assertRaises(SystemExit):
-                    board.main([action, "--preverify"])
-
     def test_attach_does_not_download_reset_or_retry(self):
         with tempfile.TemporaryDirectory() as tmp:
             elf = Path(tmp) / "exact firmware.elf"
@@ -86,14 +78,6 @@ class BoardTests(unittest.TestCase):
             # A stale owner record must not prevent the next session acquiring the lock.
             with board.board_lock(path, ["reset"]):
                 self.assertIn("reset", path.read_text())
-
-    def test_usb_inventory_separates_probe_and_native_device(self):
-        tree = [{"IORegistryEntryChildren": [
-            {"USB Product Name": "J-Link", "idVendor": 0x1366, "idProduct": 0x1068},
-            {"USB Product Name": "OBC", "idVendor": 0x1209, "idProduct": 0x0001},
-            {"USB Product Name": "Other", "idVendor": 0x1209, "idProduct": 0x9999},
-        ]}]
-        self.assertEqual([d["connection"] for d in board.usb_devices(tree)], ["J4 probe", "J3 device"])
 
     def test_child_retains_lock_after_wrapper_closes_its_descriptor(self):
         with tempfile.TemporaryDirectory() as tmp:

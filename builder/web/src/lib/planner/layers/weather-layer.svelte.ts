@@ -225,7 +225,7 @@ class WeatherLayer implements DataLayer<Samples> {
     async sample({ coordinates, elevation }: Line, signal: AbortSignal): Promise<Samples> {
         const source = await this.open();
         // A route reads the overview; a chart or a night label reads the detail of its one sample.
-        const overview = await sampleLine(coordinates, source.tile, OVERVIEW);
+        const overview = await sampleLine(coordinates, source.tile);
         // A map point has no profile height, so the rendered terrain gives it one. A route keeps its profile, so its values never depend on the view.
         const heights = coordinates.length === 1 && elevation[0] === null ? [await heightAt(coordinates[0], this.map?.getZoom() ?? 0, true)] : elevation.map(height => height ?? NaN);
         signal.throwIfAborted();
@@ -249,9 +249,7 @@ class WeatherLayer implements DataLayer<Samples> {
         return weatherYear(samples, date, theme, this.meta?.firstYear ?? 0);
     }
 
-    nights(samples: Samples, stops: { index: number; date: string }[]) {
-        return nightLabels(samples, stops);
-    }
+    nights = nightLabels;
 }
 
 export const weatherLayer = (url: string): DataLayer => new WeatherLayer(url);

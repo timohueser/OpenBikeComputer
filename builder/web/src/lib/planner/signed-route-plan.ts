@@ -6,13 +6,6 @@ import { routePlan, type CatalogRecord, type RouteRecord, type TrailPart } from 
 /** Index 0 in `turnarounds` marks a loop start where the route turns back. The route request sends only interior indices, so it counts once "Start the loop here" moves the start. */
 export interface RoutePlan { points: Coordinate[]; turnarounds: number[]; outAndBack?: boolean }
 
-/** The stage plans of a long route in one plan, each stage finish joined to the next stage start. */
-export function joinedPlan(stages: RoutePlan[]): RoutePlan {
-    const joined: RoutePlan = { points: [], turnarounds: [] };
-    for (const stage of stages) appendPlan(joined, stage);
-    return joined;
-}
-
 /**
  * The empty plan that a signed route fills: named after the route, with an activity that rides its kind, which the shaping
  * points of the catalog reproduce. A route harder than T2 or S2 needs the Alpine or Technical preset (`specs/route-catalog.md`).
@@ -44,7 +37,7 @@ export function planTrip(base: Trip, { points, turnarounds, outAndBack }: RouteP
 }
 
 /** The index of the first point of the appended plan. */
-function appendPlan(joined: RoutePlan, { points, turnarounds }: RoutePlan, adjacent = true): number {
+function appendPlan(joined: RoutePlan, { points, turnarounds }: RoutePlan, adjacent: boolean): number {
     const last = adjacent && joined.points.at(-1);
     const skip = last && last[0] === points[0][0] && last[1] === points[0][1] ? 1 : 0;
     const offset = joined.points.length - skip;

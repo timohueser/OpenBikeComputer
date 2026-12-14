@@ -74,40 +74,32 @@ pub mod upload_facts;
 pub mod wall_clock;
 pub mod whats_next;
 
-pub use activity::{Activity, DetourRequest, DfuAction, Mode, NavRequest};
+pub use activity::{Activity, DetourRequest, Mode, NavRequest};
 pub use alert::{Alert, Alerts};
-pub use altitude::AltitudeFusion;
-pub use app::{App, AppState, CameraMode, ClockTrust, Pan, PanBasis, PanTool, GESTURE_BUF, NAV_PREVIEW_MAX};
+pub use app::{App, AppState, CameraMode, ClockTrust, PanBasis, PanTool, NAV_PREVIEW_MAX};
 pub use arena_gate::{ArenaError, ArenaGate, ArenaInit, ArenaOwner, MapQuiesced, TransferReady};
 pub use ble::{BleLink, BleStatus};
 pub use breadcrumb::Breadcrumb;
-pub use corridor::{CorridorKey, CorridorScratch};
 pub use device_status::DeviceStatus;
 pub use dfu::{DfuFailure, DfuInstallError, DfuScanError, DfuScanReport};
 pub use dirty::Dirty;
 pub use fault::{draw_boot_fault, BootFault};
-pub use hold_hint::HoldHints;
 pub use host::DetourPreview;
 pub use i18n::{t, Msg};
-pub use input::{Chord, Gesture, Gestures, DEFAULT_CHORD_MS, DEFAULT_HOLD_MS, DEFAULT_TAP_MS};
+pub use input::{Chord, Gesture, DEFAULT_HOLD_MS};
 pub use input_plane::InputPlane;
 pub use map_catalog::flat_boot_fault;
-pub use next_ahead::{NextAhead, NextPoi, REFRESH_STEP_M};
 pub use peak_view::{PeakName, PeakViewPeak, PeakViewProfile};
 pub use recorder::{RecorderIntent, RecorderMachine, RideContinuation, RideDamage, RideOrigin};
 pub use ride::{RideCatalog, RideEntry, RideSummary, RideTrip, RideTrips, MAX_RIDES, UI_RIDES_CAP};
-pub use route::{Catalog, RouteSummary, MAX_ROUTES};
-pub use screen::{Screen, ScreenKind, Transition, WarningScreen};
-pub use sensors::{SensorPhase, SensorScanHit, SensorScanHits, SensorStatus};
-pub use settings::{
-    ClimbMode, DateTimeEditorExt, IdleReturn, SavedSensor, Settings, Theme, Units, WaypointMode, DATETIME_MAX_YEAR,
-    DATETIME_MIN_YEAR, SENSOR_SLOTS,
-};
+pub use route::{RouteSummary, MAX_ROUTES};
+pub use screen::Screen;
+pub use sensors::{SensorPhase, SensorScanHit, SensorStatus};
+pub use settings::{DateTimeEditorExt, IdleReturn, SavedSensor, Settings, Units, SENSOR_SLOTS};
 pub use stat_fields::{StatField, StatFieldList};
-pub use trip::{RouteVersion, TripInput, TripProgress, TripSummary, Trips, MAX_TRIPS};
+pub use trip::{TripInput, MAX_TRIPS};
 pub use upload_facts::{CatalogUpload, CatalogUploadKind, UploadFacts};
 
 /// Durable identity of a catalog object. This is the flat store's `ObjectId` width; UI code keeps
 /// the primitive alias so `obc-app` does not depend on a storage implementation.
 pub type CatalogObjectId = u64;
-pub use wall_clock::{MinuteTicker, WallClock};

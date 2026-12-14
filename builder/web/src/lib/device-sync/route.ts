@@ -10,7 +10,7 @@ import { poiKinds, type PlaceCategory } from '../planner/poi-kinds';
 import { SURFACES, type RoutingLine, type Surface } from '../planner/routing';
 
 /** The device reads this many waypoints of a route (`MAX_WAYPOINTS` of `obc-route`). */
-export const MAX_WAYPOINTS = 32;
+const MAX_WAYPOINTS = 32;
 
 /** The device numbers of `PoiCategory` (`firmware/obc-formats/src/obcm/poi.rs`); another place is generic, 0. */
 const categories: Partial<Record<PlaceCategory, number>> = { water: 1, camp: 2, hotel: 3, shop: 4, food: 4, pharmacy: 5, bike: 6 };
@@ -23,11 +23,10 @@ function categoryOf(point?: RoutePoint): number {
     return kind ? categories[kind.category] ?? 0 : 0;
 }
 
-/** A route for the device: its OBCR name, its file, and the number of its stops past `MAX_WAYPOINTS`. */
+/** A route for the device: its OBCR name and its file. */
 export interface DeviceRoute {
     name: string;
     bytes: Uint8Array;
-    left: number;
 }
 
 /** The routes of `plan` along `line`, the line that `calculateLine` gave for it, in ride order. A plan of one riding day
@@ -48,7 +47,7 @@ export async function dayRoutes(plan: Plan, line: RoutingLine): Promise<DeviceRo
             heights: part.heights,
             surfaces: Uint8Array.from(part.surfaces, surface => Math.max(0, SURFACES.indexOf(surface ?? 'Unknown'))),
         }, waypoints.slice(0, MAX_WAYPOINTS), name, bikes[trip.bike ?? 'touring']);
-        return { name, bytes, left: Math.max(0, waypoints.length - MAX_WAYPOINTS) };
+        return { name, bytes };
     }));
 }
 

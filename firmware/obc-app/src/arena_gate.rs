@@ -130,10 +130,6 @@ impl ArenaGate {
         self.owner
     }
 
-    pub fn is_idle(&self) -> bool {
-        self.owner == ArenaOwner::None
-    }
-
     /// Claim disposable search work; reuse only while no other arm overwrites it.
     pub fn claim_places(&mut self) -> Result<ArenaInit, ArenaError> {
         self.take(ArenaOwner::Places)
@@ -230,15 +226,15 @@ mod tests {
     #[test]
     fn a_fresh_gate_is_idle_and_a_render_may_take_it() {
         let mut gate = ArenaGate::new();
-        assert!(gate.is_idle());
+        assert!(gate.owner() == ArenaOwner::None);
         assert_eq!(gate.owner(), ArenaOwner::None);
 
         assert_eq!(gate.claim_render(), Ok(ArenaInit::Required));
         assert_eq!(gate.owner(), ArenaOwner::Render);
-        assert!(!gate.is_idle());
+        assert!(gate.owner() != ArenaOwner::None);
 
         assert_eq!(gate.release(ArenaOwner::Render), Ok(()));
-        assert!(gate.is_idle(), "the render span ends and the arena is dead again");
+        assert!(gate.owner() == ArenaOwner::None, "the render span ends and the arena is dead again");
     }
 
     /// A search holds the nav arm across many frames, and the ride loop keeps producing frames.
@@ -312,7 +308,7 @@ mod tests {
         assert_eq!(gate.claim_render(), Ok(ArenaInit::Required));
         assert_eq!(gate.release(ArenaOwner::Render), Ok(()));
         assert_eq!(gate.release(ArenaOwner::Render), Err(ArenaError::NotHeld(ArenaOwner::None)));
-        assert!(gate.is_idle(), "and the gate is usable afterwards");
+        assert!(gate.owner() == ArenaOwner::None, "and the gate is usable afterwards");
         assert_eq!(gate.claim_render(), Ok(ArenaInit::Skippable), "…still holding the last render's scratch");
     }
 
@@ -350,7 +346,7 @@ mod tests {
         assert_eq!(gate.release(ArenaOwner::Nav), Ok(()));
         assert_eq!(gate.claim_render(), Ok(ArenaInit::Required), "the search left its A* table in the block");
         assert_eq!(gate.release(ArenaOwner::Render), Ok(()));
-        assert!(gate.is_idle(), "every arm gave the arena back");
+        assert!(gate.owner() == ArenaOwner::None, "every arm gave the arena back");
     }
 }
 
