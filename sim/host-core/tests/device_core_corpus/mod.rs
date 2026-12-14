@@ -17,11 +17,12 @@ use obc_app::dfu::{clamp, DfuFailure, DfuInstallError, DfuScanError, DfuScanRepo
 use obc_app::navigator::NavigatorOutcome;
 use obc_app::screen::Screen;
 use obc_app::{App, AppState, Gesture, Mode, RecorderIntent, RideSummary, RouteSummary, TripInput};
-use obc_formats::io::{ByteSink, SliceSource};
+use obc_formats::io::SliceSource;
 use obc_host_core::trace::{
-    FeederCall, FeederKind, NormalizationSeed, ObjectKey, ObjectKind, RevisionKey, ScenarioStep, TraceInput,
-    TraceRecorder, TraceScenario, TraceSink,
+    FeederCall, FeederKind, ObjectKey, ObjectKind, RevisionKey, ScenarioStep, TraceInput, TraceRecorder, TraceScenario,
+    TraceSink,
 };
+use obc_host_core::VecSink;
 use obc_map_scene::BBox;
 use obc_ports::{Fix, InputClock, LocationSource, RideClock, Sensors};
 use obc_route::{gpx_to_obcr, NavError, RouteIndex, RouteReader};
@@ -791,22 +792,6 @@ pub fn ride(name: &str) -> RideSummary {
     summary
 }
 
-#[derive(Default)]
-struct TestSink(Vec<u8>);
-
-impl ByteSink for TestSink {
-    fn write(&mut self, bytes: &[u8]) -> Result<(), obc_formats::io::Error> {
-        self.0.extend_from_slice(bytes);
-        Ok(())
-    }
-
-    fn patch_at(&mut self, offset: u32, bytes: &[u8]) -> Result<(), obc_formats::io::Error> {
-        let start = offset as usize;
-        self.0[start..start + bytes.len()].copy_from_slice(bytes);
-        Ok(())
-    }
-}
-
 pub fn road_obcr() -> Vec<u8> {
     let mut gpx = String::from("<gpx><trk><trkseg>");
     for index in 0..=10 {
@@ -814,9 +799,9 @@ pub fn road_obcr() -> Vec<u8> {
         gpx.push_str(&format!("<trkpt lat=\"43.5000000\" lon=\"{lon:.7}\"><ele>100</ele></trkpt>"));
     }
     gpx.push_str("</trkseg></trk></gpx>");
-    let mut sink = TestSink::default();
+    let mut sink = VecSink::default();
     gpx_to_obcr(&SliceSource(gpx.as_bytes()), "Trace road", &mut sink).unwrap();
-    sink.0
+    sink.into_bytes()
 }
 
 pub fn road_fix(fraction: f64) -> Fix {
@@ -1108,8 +1093,4 @@ pub fn definition(scenario: &Scenario) -> TraceScenario<Action> {
             .map(|action| ScenarioStep::new(TraceInput::Named(action_name(action)), action))
             .collect(),
     }
-}
-
-pub fn normalization_seed() -> NormalizationSeed {
-    NormalizationSeed { revisions: vec![(1, RevisionKey(0)), (2, RevisionKey(1))] }
 }
