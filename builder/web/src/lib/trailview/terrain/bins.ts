@@ -5,6 +5,7 @@ import { DEEPEST, EXTENT, SIDE_BACK, SIDE_ON, unitScale, type Feature, type Feat
 import { PAGE } from '../stream/heights';
 import { addPlan, curveOf, PATH_SAG, planPart, ROAD_SAG, type Curve, type Plan } from '../stream/curve';
 import SURFACES from '../../../../../../data/trailview/finishes.json' with { type: 'json' };
+import PAINT from '../../../../../../data/trailview/road-paint.json' with { type: 'json' };
 import CLASS_RULES from '../../../../../../data/trailview/roads.json' with { type: 'json' };
 import WATERWAY_RULES from '../../../../../../data/trailview/waterways.json' with { type: 'json' };
 import PLAN_RULES from '../../../../../../data/trailview/plan.json' with { type: 'json' };
@@ -54,9 +55,6 @@ export const RAIL_CODE = codeOf('rail'), PAVING_CODE = codeOf('paving');
 /** The road surfaces that a sidewalk can run beside and a junction's corner rounds, and their codes. */
 const PAVED_ROADS: Surface[] = ['main', 'road', 'oneway'];
 export const PAVED_CODES = PAVED_ROADS.map(codeOf);
-/** The path classes that a town paves where they have no `surface` tag. */
-const TOWN_PATHS = ['footway', 'pedestrian', 'cycleway', 'steps'];
-const MAIN = ['motorway', 'trunk', 'primary', 'secondary', 'motorway_link', 'trunk_link', 'primary_link'];
 const PATHS = new Set(Object.entries(CLASS_RULES).filter(([, { group }]) => group === 'path' || group === 'steps').map(([name]) => name));
 /** OSM bridge values of a way that lies on the ground, as GROUND of host/obc-trailview-features/src/structures.rs. */
 const GROUND = ['no', 'boardwalk', 'low_water_crossing'];
@@ -122,26 +120,36 @@ export function featureTile({ level, x, y }: Node): Node | undefined {
     return z < LOW ? undefined : { level: z, x: x >> (level - z), y: y >> (level - z) };
 }
 
-/** Includes alternating traffic, which also has no centre line. */
-function onewayOf({ highway = '', oneway = '', junction = '' }: Record<string, string>): boolean {
-    if (!oneway) return ['motorway', 'motorway_link'].includes(highway) || junction === 'roundabout';
-    return ['yes', 'true', '1', '-1', 'reverse', 'reversible', 'alternating'].includes(oneway);
+/** A mapped finish takes precedence over town paving. A link gets the main finish only without a recognized surface. */
+function roadFinish(tags: Record<string, string>): Surface | undefined {
+    const { highway, surface, oneway, junction, tracktype } = tags;
+    if (PAINT.gravel.includes(surface)) return 'gravel';
+    if (PAINT.dirt.includes(surface)) return 'dirt';
+    if (PAINT.grass.includes(surface)) return 'grass';
+    const paved = PAINT.paved.includes(surface);
+    if (PAINT.main.includes(highway) || (!paved && PAINT.main_links.includes(highway))) {
+        const single = oneway ? PAINT.oneway.includes(oneway) : PAINT.implicit_oneway.includes(highway) || junction === 'roundabout';
+        return single ? 'oneway' : 'main';
+    }
+    if (paved) return 'road';
+    if (!surface && highway === 'footway' && tags.footway === 'sidewalk' && tags.material !== 'wood' && tags['bridge:material'] !== 'wood') return 'road';
+    if (highway === 'track') {
+        if (tracktype === 'grade1') return 'road';
+        if (tracktype === 'grade2') return 'gravel';
+        return tracktype === 'grade3' ? 'dirt' : 'grass';
+    }
+    return undefined;
 }
 
-/** The prototype's road surface of a highway (`road_surface` in its bake); `town` where a building is near. */
-export function surfaceOf(tags: Record<string, string>, town = false): Surface {
-    const { highway = '', surface = '', tracktype = '' } = tags;
-    const main = onewayOf(tags) ? 'oneway' : 'main';
-    if (['asphalt', 'paved', 'concrete', 'paving_stones', 'sett', 'chipseal'].includes(surface)) return MAIN.slice(0, 4).includes(highway) ? main : 'road';
-    if (['gravel', 'compacted', 'fine_gravel', 'pebblestone'].includes(surface)) return 'gravel';
-    if (['dirt', 'ground', 'earth', 'mud', 'unpaved', 'sand'].includes(surface)) return 'dirt';
-    if (['grass', 'grass_paver'].includes(surface)) return 'grass';
-    if (!surface && highway === 'footway' && tags.footway === 'sidewalk' && tags.material !== 'wood' && tags['bridge:material'] !== 'wood') return 'road';
-    if (town && TOWN_PATHS.includes(highway)) return 'paving';
-    // A path without a `surface` tag is a path's, but a cycleway is paved.
-    if (PATHS.has(highway) && highway !== 'cycleway') return 'path';
-    if (highway === 'track') return ({ grade1: 'road', grade2: 'gravel', grade3: 'dirt' } as const)[tracktype as 'grade1'] ?? 'grass';
-    return MAIN.includes(highway) ? main : 'road';
+/** Finish and lines from the tags available on this way. Only ground paths can change finish beside buildings. */
+function wayPaint(tags: Record<string, string>) {
+    const { highway, surface: tag = '' } = tags;
+    const track = isTrack(tags), finish = track ? trackSurface(tags) : roadFinish(tags);
+    const surface = finish ?? (PAINT.paths.includes(highway) ? 'path' : 'road');
+    const paving = !finish && PAINT.town_paths.includes(highway);
+    const marked = (PAINT.motorway_lines.includes(highway) || PAINT.road_lines.includes(highway)) && PAVED_ROADS.includes(surface)
+        && !PAINT.setts.includes(tag) && tag !== 'paving_stones' && !tag.startsWith('concrete');
+    return { surface, paving, marked, track };
 }
 
 /** The ballast bed of a track: by its gauge in mm, else by its class, and its rack. */
@@ -161,21 +169,11 @@ function halfWidth(tags: Record<string, string>, surface: Surface, classHalf: nu
     return Math.min(classHalf, SURFACES[inferred ? 'path' : surface].half_m ?? classHalf);
 }
 
-/** The classes of road that wear lines, and the OSM surfaces that hide a road's class. */
-export const MOTORWAYS = ['motorway', 'motorway_link', 'trunk', 'trunk_link'], MAINS = ['primary', 'primary_link', 'secondary', 'secondary_link', 'tertiary', 'tertiary_link'];
-export const SETTS = ['sett', 'cobblestone', 'unhewn_cobblestone', 'stone'];
-/** Whether a road wears lines: one of those classes on asphalt. */
-export function marked(line: Pick<Line, 'code' | 'profile' | 'surface'>): boolean {
-    const tag = line.surface ?? '', surface = surfaceName(line);
-    return [...MOTORWAYS, ...MAINS].includes(CLASSES[line.profile]) && PAVED_ROADS.includes(surface) && !SETTS.includes(tag) && tag !== 'paving_stones' && !tag.startsWith('concrete');
-}
-
-/** The surface code and the lines of a way of class `cls` (as `classOf` names it) with a `surface` tag, as a tunnel's line has them. */
-export function classPaint(cls: string, surface?: string): { code: number; marked: boolean } {
-    const tags: Record<string, string> = cls === 'rack' ? { railway: 'rail', rack: 'yes' } : TRACKS.includes(cls) ? { railway: cls } : { highway: cls };
-    if (surface !== undefined) tags.surface = surface;
-    const code = codeOf(isTrack(tags) ? trackSurface(tags) : surfaceOf(tags));
-    return { code, marked: marked({ code, profile: CLASSES.indexOf(classKey('road', cls)), surface }) };
+/** Tunnel lanes carry only class and surface. Leave direction, gauge and other absent tags at their defaults. */
+export function classPaint(cls: string, surface = '') {
+    const tags: Record<string, string> = cls === 'rack' ? { railway: 'rail', rack: 'yes', surface } : TRACKS.includes(cls) ? { railway: cls, surface } : { highway: cls, surface };
+    const { surface: finish, marked } = wayPaint(tags);
+    return { code: codeOf(finish), marked };
 }
 
 export const roadClass = (line: Line) => CLASSES[line.profile];
@@ -217,8 +215,8 @@ export interface Line {
     roundabout?: boolean;
     /** Per vertex, the ways out of it that leave its junction as a side: SIDE_BACK and SIDE_ON. */
     sideWays?: number[];
-    /** The `surface` tag of its way. */
-    surface?: string;
+    /** Whether the way carries painted lines. */
+    marked?: boolean;
     /** A tunnel's tag `parts`: the parts of the two ends of its chain. */
     parts?: string;
 }
@@ -501,11 +499,11 @@ function frameOf(tile: Node) {
     const scale = unitScale(tile.level), oy = tile.y * EXTENT;
     const world = (xy: ArrayLike<number>, v: number) => worldPoint(tile, xy, v);
     /** A part of a line feature as its line: the chords of its curve where it has an alignment, for the outer edge of its sidewalks. */
-    const drawn = (part: FeaturePart, tags: Record<string, string>, half: number, surface: Surface): Curve | FeaturePart => {
+    const drawn = (part: FeaturePart, tags: Record<string, string>, half: number, surface: Surface, paving: boolean): Curve | FeaturePart => {
         if (!part.plan || !part.z) return part;
         const edge = half + sidewalkOf(tags, surface);
         // A paved path has a hard edge, in a town too.
-        const sag = PATHS.has(tags.highway) && ![...PAVED_ROADS, 'paving'].includes(surfaceOf(tags, true)) ? PATH_SAG : ROAD_SAG;
+        const sag = PATHS.has(tags.highway) && !paving && !PAVED_ROADS.includes(surface) ? PATH_SAG : ROAD_SAG;
         return curveOf(part, edge, sag, scale, y => scale * metresPerUnit((oy + y) * scale));
     };
     const area = (parts: Feature['parts']) => ({ rings: parts.map(({ xy }) => Array.from({ length: xy.length / 2 }, (_, v) => world(xy, v)).flat()), outer: parts.map(part => part.outer) });
@@ -524,19 +522,18 @@ function lineType(kind: string, tags: Record<string, string>): number | undefine
 }
 
 function addLines(lines: Line[], bridges: Shapes['bridges'], { kind, tags, parts }: Feature, type: number, { world, drawn }: Frame, town: Town, roads?: FrontLine[]): void {
-    const river = type === RIVER || type === STREAM, bridge = type === BRIDGE, bore = type === TUNNEL, path = PATHS.has(tags.highway), track = isTrack(tags);
-    const surface = track ? trackSurface(tags) : surfaceOf(tags), code = river ? 0 : codeOf(surface);
+    const river = type === RIVER || type === STREAM, bridge = type === BRIDGE, bore = type === TUNNEL, path = PATHS.has(tags.highway);
+    const { surface, paving, marked, track } = wayPaint(tags), code = river ? 0 : codeOf(surface);
     const name = classKey(kind, classOf(tags)), rule = CLASS_RULES[name];
     const profile = CLASSES.indexOf(river ? waterwayOf(kind, tags) : name);
     const h = river ? waterHalf(kind, tags) : halfWidth(tags, surface, rule.half_m);
     const deck = bridge ? parseFloat(tags.deck ?? '') || DECK_M : bore ? (track ? BORE_RAIL_M : path ? BORE_PATH_M : BORE_M) : kind === 'gallery' ? (track ? ROOF_RAIL_M : path ? ROOF_PATH_M : ROOF_M) : undefined;
     const wire = track && !bore && ['contact_line', 'yes'].includes(tags.electrified) && tags.railway !== 'funicular';
     const style: BridgeStyle | undefined = !bridge ? undefined : tags.bridge === 'covered' ? 'covered' : CABLES.includes(tags['bridge:structure']) ? 'cable' : 'beam';
-    const paving = type === PATH && kind !== 'gallery' && surfaceOf(tags, true) !== surface;
     // A deck also covers the full class width, paved shoulder, edge band and widest widening.
     const deckHalf = Math.max(h, rule.half_m) + (rule.shoulder_paved ? rule.shoulder_m : 0) + PLAN_RULES.structures.edge_band_m;
     for (const part of parts) {
-        const curve = drawn(part, tags, h, surface), { xy, z } = curve;
+        const curve = drawn(part, tags, h, surface, paving), { xy, z } = curve;
         if (bridge) {
             let widen = 0;
             if ('plan' in curve && curve.plan) for (let v = 0; v < curve.plan.widen.length; v++) widen = Math.max(widen, curve.plan.widen[v]);
@@ -553,7 +550,7 @@ function addLines(lines: Line[], bridges: Shapes['bridges'], { kind, tags, parts
             if (heights.length >= 2) {
                 const start = end - heights.length;
                 const whole: Shape = 'anchors' in curve ? { xy: run, z: heights, anchors: curve.anchors.slice(start, end), plan: planPart(curve.plan, start, end) } : smoothed(run, heights);
-                const [shape, paved] = paving ? townPieces(whole, town) : [whole, []];
+                const [shape, paved] = paving && type === PATH && kind !== 'gallery' ? townPieces(whole, town) : [whole, []];
                 // Only source vertices carry junction marks. All chords to the next source vertex inherit the same walk.
                 const n = shape.z.length, sideWays: number[] | undefined = side && [], walks: number[] | undefined = walk && [];
                 if (side || walk) for (let v = 0; v < n; v++) {
@@ -567,7 +564,7 @@ function addLines(lines: Line[], bridges: Shapes['bridges'], { kind, tags, parts
                     const line: Line = {
                         kind: type, xy: shape.xy.slice(2 * from, 2 * to + 2), z: shape.z.slice(from, to + 1), anchors: shape.anchors.slice(from, to + 1), plan: shape.plan && planPart(shape.plan, from, to + 1),
                         h: paved[from] ? halfWidth(tags, 'paving', rule.half_m) : h, code: paved[from] ? PAVING_CODE : code, profile, deck, style,
-                        gallery: kind === 'gallery' ? (tags.uphill === 'right' ? -1 : 1) : undefined, wire, sidewalks: walks?.slice(from, to), sideWays: sideWays?.slice(from, to + 1), surface: tags.surface, roundabout: tags.junction === 'roundabout' || undefined, stroke,
+                        gallery: kind === 'gallery' ? (tags.uphill === 'right' ? -1 : 1) : undefined, wire, sidewalks: walks?.slice(from, to), sideWays: sideWays?.slice(from, to + 1), marked, roundabout: tags.junction === 'roundabout' || undefined, stroke,
                         parts: bore ? tags.parts : undefined,
                     };
                     if (type === RAIL) line.sleepers = sleepers(line);

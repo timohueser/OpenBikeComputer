@@ -36,7 +36,7 @@ triggers = ["specs/**"]
 # the census test reads the TrailView fixture.
 [[package]]
 name = "obc-trailview-features"
-triggers = ["data/trailview/kinds.json", "data/trailview/roads.json", "data/trailview/finishes.json", "data/trailview/waterways.json", "data/trailview/parts.json", "specs/vectors/trailview-features.*", "builder/web/tests/browser/trailview/fixture/**"]
+triggers = ["data/trailview/kinds.json", "data/trailview/roads.json", "data/trailview/road-paint.json", "data/trailview/finishes.json", "data/trailview/waterways.json", "data/trailview/parts.json", "specs/vectors/trailview-features.*", "builder/web/tests/browser/trailview/fixture/**"]
 
 # The parts embed the table of the tunnel parts: Cargo cannot see it.
 [[package]]
@@ -47,7 +47,7 @@ triggers = ["data/trailview/parts.json"]
 # vectors, the TrailView fixture and the viewer's mask reach: Cargo cannot see these inputs.
 [[package]]
 name = "obc-ground-plan"
-triggers = ["data/trailview/plan.json", "data/trailview/parts.json", "data/trailview/roads.json", "data/trailview/finishes.json", "data/trailview/waterways.json", "specs/vectors/trailview-features.*", "builder/web/tests/browser/trailview/fixture/**", "builder/web/src/lib/trailview/terrain/features.wgsl", "builder/web/src/lib/trailview/terrain/strokes.ts"]
+triggers = ["data/trailview/plan.json", "data/trailview/parts.json", "data/trailview/roads.json", "data/trailview/road-paint.json", "data/trailview/finishes.json", "data/trailview/waterways.json", "specs/vectors/trailview-features.*", "builder/web/tests/browser/trailview/fixture/**", "builder/web/src/lib/trailview/terrain/features.wgsl", "builder/web/src/lib/trailview/terrain/strokes.ts"]
 
 [[package]]
 name = "obc-link"
@@ -258,6 +258,7 @@ triggers = [
   "tools/planner_mvt_verify.mjs",
   # bins.test.ts checks the stamp profiles of the road classes and the cross-section tables.
   "data/trailview/roads.json",
+  "data/trailview/road-paint.json",
   "data/trailview/finishes.json",
   "builder/web/vite.config.ts", "builder/web/tsconfig.json",
   "specs/vectors/**",
