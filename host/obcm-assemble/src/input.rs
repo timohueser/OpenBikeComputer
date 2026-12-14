@@ -45,7 +45,6 @@ pub struct Cell<'a> {
     pub profile_table: Vec<u8>,
     /// Canonical style ids. The skin must preserve this assignment.
     pub style_ids: Vec<u8>,
-    pub bytes: u64,
 }
 
 impl<'a> Cell<'a> {
@@ -102,7 +101,6 @@ impl<'a> Cell<'a> {
             nav,
             profile_table,
             style_ids,
-            bytes: src.len(),
         })
     }
 

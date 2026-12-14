@@ -130,8 +130,6 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// not available on `wasm32-unknown-unknown`, so the host supplies the clock.
 pub trait Clock {
     fn now_us(&self) -> u64;
-    /// Optional navigation subphase attribution; does not change assembly behavior.
-    fn nav_phase(&self, _name: &'static str) {}
 }
 
 /// A clock that does not tick — the default when a caller does not care about phase timings.
@@ -321,7 +319,8 @@ pub struct Summary {
     pub warnings: Vec<String>,
 }
 
-/// Assemble `cells` into one map file.
+/// Assemble `cells` into one map file, with no terrain and no articles. The merge spills to a
+/// [`MemoryScratch`]; a host that is rationed calls [`assemble_full`] with its own.
 pub fn assemble(
     cells: Vec<CellInput<'_>>,
     schema: &Schema,
@@ -330,44 +329,8 @@ pub fn assemble(
     store: &mut dyn MapStore,
     clock: &dyn Clock,
 ) -> Result<Summary> {
-    assemble_with_known_empty(cells, Vec::new(), schema, styles, opts, store, clock)
-}
-
-/// The scratch a caller that has not supplied one gets: [`MemoryScratch`].
-///
-/// A spill held in RAM is the residency the spill exists to remove, so a host that is rationed
-/// should hand in its own; the CLI hands in temp files.
-// The same eight things `assemble_full` takes, minus the seam this supplies.
-#[allow(clippy::too_many_arguments)]
-fn assemble_with_default_scratch(
-    cells: Vec<CellInput<'_>>,
-    known_empty: Vec<KnownEmptyInput>,
-    terrain: Option<TerrainJob<'_>>,
-    schema: &Schema,
-    styles: &MapStyles,
-    opts: &Options,
-    store: &mut dyn MapStore,
-    clock: &dyn Clock,
-) -> Result<Summary> {
     let scratch = MemoryScratch::new();
-    assemble_full(cells, known_empty, terrain, Articles::default(), schema, styles, opts, store, clock, &scratch)
-}
-
-/// Assemble artifacts plus explicit zero-byte coverage from a pinned catalog.
-///
-/// Kept beside [`assemble`] so native callers that only have artifacts retain
-/// the small API, while hosted builders can preserve selected empty ground
-/// without manufacturing an empty OBCM object for every such cell.
-pub fn assemble_with_known_empty(
-    cells: Vec<CellInput<'_>>,
-    known_empty: Vec<KnownEmptyInput>,
-    schema: &Schema,
-    styles: &MapStyles,
-    opts: &Options,
-    store: &mut dyn MapStore,
-    clock: &dyn Clock,
-) -> Result<Summary> {
-    assemble_with_default_scratch(cells, known_empty, None, schema, styles, opts, store, clock)
+    assemble_full(cells, Vec::new(), None, Articles::default(), schema, styles, opts, store, clock, &scratch)
 }
 
 /// Assemble the map, with the raster spliced in if there is one.
@@ -462,14 +425,13 @@ pub fn assemble_full(
     let peak_section = peaks::merge(&core_cells, &articles.peaks, &merged_pois)?;
     let poi_section = poi::layout(&merged_pois, assembly.ubox())?;
     let t_poi = clock.now_us();
-    let merged_nav = nav::merge_profiled(
+    let merged_nav = nav::merge(
         &core_cells,
         core_band.cell_log2,
         schema.routing.min_component_edges,
         assembly.ubox(),
         scratch,
         opts.merge_budget_bytes,
-        clock,
     )?;
     let t_nav = clock.now_us();
 
@@ -716,44 +678,19 @@ fn check_no_holes(schema: &Schema, coverage: &[(String, CellId)]) -> Result<()> 
     Ok(())
 }
 
-/// Plan the map: the full ladder in one file, sized from the graft plans and the three rebuilt
-/// pieces.
+/// Plan the map: a graft plan per ladder level in one file, sized from those plans and the three
+/// rebuilt pieces.
 fn plan_map(
     schema: &Schema,
     cells: &[Cell<'_>],
-    assembly: AlignedBox,
+    box_: AlignedBox,
     chunk_size: usize,
     terrain_bytes: u64,
     lens: (usize, u64, nav::NavProjection, u64, u64),
 ) -> Result<MapPlan> {
     let (style_len, poi_len, nav_projection, landmark_bytes, peak_bytes) = lens;
-    let all_lods: Vec<usize> = (0..schema.lods.len()).collect();
-    let mut plan = build_map(schema, cells, assembly, chunk_size, &all_lods, terrain_bytes)?;
-    plan.landmark_bytes = landmark_bytes;
-    plan.peak_bytes = peak_bytes;
-    plan.bytes = emit::projected_bytes(&plan, style_len, poi_len, nav_projection)?;
-    // The gate is the refusal: what a file has to clear is `emit::fits_ceiling` and nothing else.
-    // The property worth keeping is one comparison in the crate, not two constants that happen to
-    // be equal today.
-    emit::fits_ceiling(plan.bytes, "the map")?;
-    Ok(plan)
-}
-
-/// Build the map's plan: a graft plan per ladder level.
-fn build_map(
-    schema: &Schema,
-    cells: &[Cell<'_>],
-    box_: AlignedBox,
-    chunk_size: usize,
-    lods: &[usize],
-    terrain_bytes: u64,
-) -> Result<MapPlan> {
-    let mut plans = Vec::with_capacity(schema.lods.len());
+    let mut lods = Vec::with_capacity(schema.lods.len());
     for (i, entry) in schema.lods.iter().enumerate() {
-        if !lods.contains(&i) {
-            plans.push(graft::LodPlan::empty(i, entry.max_mpp, chunk_size));
-            continue;
-        }
         let band = schema.band_of_lod(i).ok_or_else(|| Error::Input(format!("LOD {i} is in no band")))?;
         let present: HashMap<(i64, i64), usize> = cells
             .iter()
@@ -761,7 +698,13 @@ fn build_map(
             .filter(|(_, c)| c.band == band.id && box_.contains_cell(c.id))
             .map(|(k, c)| ((c.id.i, c.id.j), k))
             .collect();
-        plans.push(graft::plan_lod(i, entry.max_mpp, chunk_size, box_, band.cell_log2, &present, cells)?);
+        lods.push(graft::plan_lod(i, entry.max_mpp, chunk_size, box_, band.cell_log2, &present, cells)?);
     }
-    Ok(MapPlan { box_, lods: plans, landmark_bytes: 0, peak_bytes: 0, terrain_bytes, bytes: 0, sha256: [0; 32] })
+    let mut plan = MapPlan { box_, lods, landmark_bytes, peak_bytes, terrain_bytes, bytes: 0, sha256: [0; 32] };
+    plan.bytes = emit::projected_bytes(&plan, style_len, poi_len, nav_projection)?;
+    // The gate is the refusal: what a file has to clear is `emit::fits_ceiling` and nothing else.
+    // The property worth keeping is one comparison in the crate, not two constants that happen to
+    // be equal today.
+    emit::fits_ceiling(plan.bytes, "the map")?;
+    Ok(plan)
 }
