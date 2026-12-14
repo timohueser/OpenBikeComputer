@@ -3,10 +3,10 @@
 <script lang="ts">
     import type { Shape } from './search';
 
-    let { shape, size = 18 }: { shape: Shape; size?: number } = $props();
+    let { shape }: { shape: Shape } = $props();
 </script>
 
-<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     {#if shape === 'loop'}
         <path d="M5 19c-3-6 1-14 8-14s9 8 4 12-9 2-12 2Z" /><circle cx="5" cy="19" r="1.7" fill="currentColor" />
     {:else if shape === 'back'}

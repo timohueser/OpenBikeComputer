@@ -3,7 +3,7 @@
     import type { Attachment } from 'svelte/attachments';
     import { dayColor } from '../../lib/planner/day-colors';
     import type { Day } from '../../lib/planner/editor';
-    import { addDays } from '../../lib/planner/layers/data-layer';
+    import { addDays, dateLabel } from '../../lib/planner/layers/data-layer';
     import { centredOn, end, home, step, type Week } from '../../lib/planner/week';
     import { clock, formatDistance, formatHeight } from '../../lib/settings/format';
 
@@ -25,8 +25,7 @@
     const inside = (day: number) => day >= week.start && day <= week.end;
     // Each slot and the 2 px gap after it take one share of the width and the last gap.
     const at = (slots: number) => `(100% + 2px) * ${slots / count}`;
-    const label = (day: number) => startDate
-        ? new Date(addDays(startDate, day - 1)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : String(day);
+    const label = (day: number) => startDate ? dateLabel(addDays(startDate, day - 1)) : String(day);
     let strip = $state<HTMLDivElement>();
     let hovered = $state<number | null>(null);
     // The day outside the week under the pointer, while the pointer is up.

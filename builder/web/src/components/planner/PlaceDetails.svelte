@@ -22,6 +22,7 @@
     const website = $derived(websiteLink(place.website));
     const phones = $derived(phoneNumbers(place.phone));
     const status = $derived(place.hoursStatus);
+    const hoursExpected = $derived(['shop', 'food', 'pharmacy', 'hotel', 'bike'].includes(place.category));
 </script>
 
 <header>
@@ -32,7 +33,7 @@
     </div>
 </header>
 {#if place.description}<p class="place-note">{place.description}</p>{/if}
-{#if place.openingHours || website || place.website || phones.length || ['shop','food','pharmacy','hotel','bike'].includes(place.category)}
+{#if place.openingHours || place.website || phones.length || hoursExpected}
     <ul class="facts">
         {#if place.openingHours}
             <!-- The state now is the answer, and the week of hours opens under it. With no state, the week shows. -->
@@ -40,7 +41,7 @@
                 <summary class="fact"><Icon name="clock" size={15} /><span>{#if status?.state === 'open'}<b class="open">Open</b>{#if status.closesAt}{' · closes '}{status.closesAt}{/if}{:else if status?.state === 'closed'}<b>Closed</b>{:else}Opening hours{/if}</span><Icon name="down" size={15} /></summary>
                 <OpeningHours value={place.openingHours} heading={false} />
             </details></li>
-        {:else if ['shop','food','pharmacy','hotel','bike'].includes(place.category)}
+        {:else if hoursExpected}
             <li class="fact soft"><Icon name="clock" size={15} /><span>No opening hours listed</span></li>
         {/if}
         {#if website}<li class="fact"><Icon name="globe" size={15} /><a href={website} target="_blank" rel="noopener noreferrer">{websiteLabel(website)}</a></li>

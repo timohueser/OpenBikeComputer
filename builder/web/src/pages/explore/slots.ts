@@ -9,7 +9,7 @@ import { placeName, SHAPE_WORDS, shortDistance, walked, wishLabel } from './word
 export type SlotId = 'from' | 'hike' | 'way';
 
 /** The fields that each slot owns: "Reset" of the slot gives them their value in `defaultQuery`. */
-export const SLOT_FIELDS = {
+const SLOT_FIELDS = {
     from: ['start', 'pin', 'car', 'drive', 'walk', 'lift'],
     hike: ['shapes', 'length', 'climb', 'grade', 'ungraded'],
     way: ['wishes', 'date'],

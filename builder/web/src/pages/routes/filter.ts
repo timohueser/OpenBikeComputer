@@ -55,10 +55,6 @@ export interface Chips {
     days?: Range;
     /** The local year of `at`. */
     year?: number;
-    /** Signed routes only: the hardest grade that the rider accepts, as an index of `grades_m`. */
-    grade?: number;
-    /** Signed routes only. */
-    shape?: 'loop' | 'one-way';
 }
 
 /** The planner functions that name a plan. They reach the map catalogue, so the page loads them after its list. */
@@ -191,14 +187,13 @@ const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLo
 const within = (value: number, [min, max]: Range) => value >= min && value < max;
 
 /** The items that match the text and the chips, and with `view` that have a point in it. With a place, the line nearest
- * to it comes first. Else, and for a tie, `newest` puts the last changed first, and `shortest` the shortest and then the
- * lowest relation id. */
-export function results(items: Item[], chips: Chips, text: string, view?: Box, order: 'newest' | 'shortest' = 'newest'): Item[] {
+ * to it comes first. Else, and for a tie, the last changed comes first. */
+export function results(items: Item[], chips: Chips, text: string, view?: Box): Item[] {
     const words = fold(text.trim()), set = Object.values(chips).some(chip => chip !== undefined);
     const kept: { item: Item; near: number }[] = [];
     for (const item of items) {
         if (words && !fold(item.name).includes(words)) continue;
-        const summary = item.summary, signed = item.kind === 'signed' ? item.record : item.kind === 'trail' ? item.entry : undefined;
+        const summary = item.summary;
         if (!summary) {
             if (!set && !view) kept.push({ item, near: 0 });
             continue;
@@ -208,17 +203,12 @@ export function results(items: Item[], chips: Chips, text: string, view?: Box, o
             || (chips.climb && !within(heightIn(summary.climbM), chips.climb))
             || (chips.days && !within('days' in summary ? summary.days : 1, chips.days))
             || (chips.year && new Date(item.at).getFullYear() !== chips.year)
-            || (signed && chips.grade !== undefined && (signed.hardest ?? 0) > chips.grade)
-            || (signed && chips.shape && signed.loop !== (chips.shape === 'loop'))
             || (view && !inBox(summary.line, view))) continue;
         const near = chips.place ? distanceToBox(summary.line, chips.place.box) : 0;
         if (chips.place && near > (NEAR_M[chips.place.kind] ?? OTHER_NEAR_M)) continue;
         kept.push({ item, near });
     }
-    const tie = order === 'shortest'
-        ? (a: Item, b: Item) => (a.summary?.lengthM ?? 0) - (b.summary?.lengthM ?? 0) || Number(a.id) - Number(b.id)
-        : (a: Item, b: Item) => b.at - a.at;
-    return kept.sort((a, b) => a.near - b.near || tie(a.item, b.item)).map(({ item }) => item);
+    return kept.sort((a, b) => a.near - b.near || b.item.at - a.item.at).map(({ item }) => item);
 }
 
 function inBox(line: number[], [west, south, east, north]: Box): boolean {
