@@ -534,9 +534,11 @@ echo "$name" > "$out/$name.txt" && echo digest > "$out/$name.sha256"; rm "runnin
         let most = most.lines().map(|count| count.trim().parse::<usize>().unwrap()).max().unwrap();
         assert!((2..=3).contains(&most), "{most} programs at once");
 
-        // The rule of the project for the providers of `snow` and `colour`: four programs at once.
+        // The rule of the project for the providers of `snow` and `colour`, and for a source that
+        // states no `fetch.at_once`: four programs at once.
         let registry = Registry::load(&root()).unwrap().sources;
         assert_eq!((at_once(&registry, "hr-wsi"), at_once(&registry, "sentinel-2-mosaics")), (4, 4));
+        assert_eq!(at_once(&[], "dtm-xx"), 4);
     }
 
     #[test]

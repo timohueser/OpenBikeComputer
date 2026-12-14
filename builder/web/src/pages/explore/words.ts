@@ -12,6 +12,8 @@ type Place = (id: string) => FactsPlace | undefined;
 /** The label of each wish, a short one for a row and the card, and its icon. */
 const WISH_WORDS: Record<typeof WISHES[number], { label: string; short?: string; icon: string }> = {
     peak: { label: 'Summit', icon: 'mountain' },
+    ridge: { label: 'Ridge walk', icon: 'mountain' },
+    alpine: { label: 'Alpine hiking (T4+)', short: 'Alpine', icon: 'ascent' },
     lake: { label: 'Lake', icon: 'lake' },
     hut: { label: 'Hut with food', icon: 'hut' },
     waterfall: { label: 'Waterfall', icon: 'waterfall' },
@@ -23,7 +25,7 @@ const WISH_WORDS: Record<typeof WISHES[number], { label: string; short?: string;
     water: { label: 'Along water', icon: 'water' },
 };
 /** The wishes of each group of the filter column. */
-export const WAY_WISHES = ['peak', 'lake', 'hut', 'waterfall'] as const;
+export const WAY_WISHES = ['peak', 'lake', 'hut', 'waterfall', 'ridge', 'alpine'] as const;
 export const ROUTE_WISHES = ['official', 'snow', 'quiet', 'forest', 'open', 'water'] as const;
 
 /** A place with no name has the word of its kind. */

@@ -6,7 +6,7 @@ export const HOSTS = { tiles: 'tiles.test', api: 'api.test', catalog: 'maps.open
 /** The tile Worker serves these, and Cloudflare bills them; the VPS serves `api`. */
 export const CLOUDFLARE = ['basemap', 'places', 'overlays', 'ways', 'terrain', 'glyphs', 'sprites'];
 
-const PIXEL = Buffer.from(
+export const PIXEL = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
   'base64',
 );
@@ -83,7 +83,7 @@ const CATALOG = [
   { id: 101, kind: 'hiking', name: 'Schlossberg loop', rank: 1, loop: true, length_m: 1200, ascent_m: 150, descent_m: 150, hardest: 1,
     description: 'Over the castle hill and through the old town. '.repeat(12), operator: 'Test club', website: 'https://example.test/schlossberg', symbol: 'red:white:red_bar',
     cells: [ROUTE_CELL], line_udeg: udeg([[7.85, 47.99], [7.86, 47.995], [7.855, 48.0], [7.85, 47.99]]), via: [1, 2],
-    profile_m: Array.from({ length: 14 }, (_, i) => 300 + 10 * Math.min(i, 13 - i)) },
+    profile_m: Array.from({ length: 14 }, (_, i) => 400 + 10 * Math.min(i, 13 - i)) },
   { id: 202, kind: 'hiking', name: 'Westweg 2', ref: 'WW', rank: 3, loop: false, length_m: 2500, ascent_m: 80, descent_m: 20, hardest: 0, moving_s: 5400,
     cells: [ROUTE_CELL], line_udeg: udeg([[7.88, 47.98], [7.9, 47.985], [7.91, 48.0]]), via: [1], parent: 300, stage: 2,
     description: 'The stage follows the old trail through the forest and along the ridge to the next village. '.repeat(40) },
@@ -207,3 +207,16 @@ export function respond(request) {
 }
 
 export const CORS_PREFLIGHT = { status: 204, headers: CORS };
+
+/** Answers each request to another host as `respond` does, and aborts what it does not know. */
+export const stubHosts = page => page.route(url => url.hostname !== '127.0.0.1', route => {
+  if (route.request().method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
+  const response = respond(route.request());
+  return response ? route.fulfill(response) : route.abort();
+});
+
+/** A route point whose leg in from the point before is drawn, from height `from` to `to`, so it needs no router. */
+export const drawn = (id, kind, lon, from, to, extra = {}) => ({
+  id, kind, label: id, coordinate: [lon, 47], ...extra,
+  ...kind !== 'start' && { leg: 'drawn', drawn: [[lon - 0.05, 47, from], [lon - 0.025, 47, (from + to) / 2], [lon, 47, to]] },
+});

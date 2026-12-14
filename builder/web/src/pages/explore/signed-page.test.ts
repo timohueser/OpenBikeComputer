@@ -1,28 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { CatalogRecord } from '../../lib/planner/signed-routes';
-import { osmCredit, partLabel, partSection, shownDescription, signedHref, stagePart } from './signed-page';
+import { osmCredit, partLabel, partSection, signedHref, stagePart } from './signed-page';
 
 const record = (fields: Partial<CatalogRecord>): CatalogRecord => ({
     id: 1, kind: 'hiking', rank: 1, loop: false, length_m: 1000, ascent_m: 0, descent_m: 0, cells: ['9-268-180'], ...fields,
-});
-
-describe('shownDescription', () => {
-    const long = record({ id: 50, name: 'Waldstätterweg' });
-    const recordOf = (id: number) => id === long.id ? long : undefined;
-    const cases: [description: string, fields: Partial<CatalogRecord>, shown: boolean][] = [
-        ['Etappe 3', { name: 'Weg der Schweiz' }, false],
-        ['3. Etappe des Waldstätterwegs', { name: 'Waldstätterweg - Etappe 3', parent: 50 }, false],
-        ['markierter Wanderweg', { name: 'La Goule' }, false],
-        ['Trockener Steg - Hirli - Schwarzsee', { name: 'Matterhorn glacier trail' }, false],
-        ['WHR_main Stage 9 La Sage - Lac de Moiry', { name: 'Walker’s Haute Route Stage 9' }, false],
-        ['Wanderweg von Isleten über Gitschenen & Hinter Jochli zur Klewenalp.', { name: 'ViaUrschweiz' }, true],
-        ['Nur bei absoluter Tritt- und Schwindelfreiheit zu begehen!', { name: 'Fründenhütte' }, true],
-        ['Asphalt: 18 km Naturbelag: 6 km davon Singletrail: 0 km', { name: 'Goldi-Route' }, true],
-    ];
-
-    it.each(cases)('"%s" shows only when it says something that the record does not', (description, fields, shown) => {
-        expect(shownDescription(record({ ...fields, description }), recordOf)).toBe(shown ? description : undefined);
-    });
 });
 
 describe('signedHref', () => {

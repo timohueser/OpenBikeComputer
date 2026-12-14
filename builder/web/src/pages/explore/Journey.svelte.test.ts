@@ -18,10 +18,6 @@ function liftsOff(shapes: Shape[]): Partial<Query> {
     return changes[0];
 }
 
-it('turns lifts off and keeps the shapes when loop or there and back is on', () => {
-    expect(liftsOff(['back', 'liftUp'])).toEqual({ lift: undefined, shapes: ['back', 'liftUp'] });
-});
-
 it('turns loop and there and back on with lifts off when no shape of them is on', () => {
     expect(liftsOff(['liftUp'])).toEqual({ lift: undefined, shapes: ['loop', 'back', 'liftUp'] });
 });

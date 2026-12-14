@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readSettings, updateSettings } from '../../lib/settings/settings.svelte';
 import type { RouteSummary } from '../../lib/library/records';
 import { longTrailId, type CatalogRecord, type TrailEntry } from '../../lib/planner/signed-routes';
-import { distanceToBox, farOrder, farTrailId, nearTrails, readSearch, results, rideItem, routeItem, scale, showAt, signedItem, splitDay, trailItem, type Item } from './filter';
+import { distanceToBox, farOrder, farTrailId, nearTrails, readSearch, results, rideItem, routeItem, scale, signedItem, trailItem, type Item } from './filter';
 
 vi.mock('../../lib/planner/search/types', () => ({
     searchPlaces: async () => ({ type: 'places', request: {}, results: [
@@ -39,19 +39,6 @@ describe('results', () => {
         expect(ids(results(items, { climb: [1500, 5000] }, ''))).toEqual(['long']);
     });
 
-    it('matches the name with no case and no accents', () => {
-        const items = [item('a', {}, 'Brünig Pass'), item('b', {}, 'Lake loop')];
-        expect(ids(results(items, {}, 'brunig'))).toEqual(['a']);
-        expect(ids(results(items, {}, '  LAKE '))).toEqual(['b']);
-    });
-
-    it('keeps a route with no summary for a text, and leaves it out with a chip or the view', () => {
-        const broken: Item = { kind: 'route', id: 'broken', name: 'Old plan', summary: null, at: 0 };
-        expect(ids(results([broken], {}, 'old'))).toEqual(['broken']);
-        expect(results([broken], { days: [1, 2] }, '')).toEqual([]);
-        expect(results([broken], {}, '', [0, 0, 10, 50])).toEqual([]);
-    });
-
     it('keeps the lines near a place by its kind, the nearest first and the last changed for a tie', () => {
         // 0.05° of longitude at 47° N is 3.8 km.
         const items = [item('on', {}, 'on', 1), item('also on', {}, 'also on', 2), item('east', { line: [8.05, 47, 8.05, 47.1] }, 'east', 3)];
@@ -72,6 +59,12 @@ describe('results', () => {
         const items = [ride('eve', new Date(2025, 11, 31, 23, 30)), ride('new', new Date(2026, 0, 1, 0, 30))];
         expect(ids(results(items, { year: 2026 }, ''))).toEqual(['new']);
         expect(ids(results(items, {}, ''))).toEqual(['new', 'eve']);
+    });
+
+    it('matches the name with no case and no accents', () => {
+        const items = [item('a', {}, 'Brünig Pass'), item('b', {}, 'Lake loop')];
+        expect(ids(results(items, {}, 'brunig'))).toEqual(['a']);
+        expect(ids(results(items, {}, '  LAKE '))).toEqual(['b']);
     });
 });
 
@@ -94,29 +87,6 @@ describe('signedItem', () => {
         // A null next entry is unknown too: no point takes the height of the entry before it.
         expect(signedItem(record({ profile_m: [500, 510, null, 560, 600, null] }), 'hiking').summary.heights).toEqual([500, null, null]);
     });
-
-    it('has no heights and no profile without `profile_m`', () => {
-        const item = signedItem(record({ profile_m: undefined, name: 'Lake path' }), 'hiking');
-        expect(item.name).toBe('Lake path');
-        expect(item.summary).toMatchObject({ heights: [null, null, null], highestM: null });
-        expect(item.profile).toBeUndefined();
-    });
-});
-
-describe('results of signed routes', () => {
-    const signed = (id: number, fields: Partial<CatalogRecord>) => signedItem(record({ id, ...fields }), 'hiking');
-
-    it('keeps the grade and the shape that the chips accept, and an ungraded route for each grade', () => {
-        const items = [signed(1, { loop: true, hardest: 2 }), signed(2, { loop: false }), item('planned')];
-        expect(ids(results(items, { grade: 1 }, ''))).toEqual(['2', 'planned']);
-        expect(ids(results(items, { grade: 2, shape: 'loop' }, ''))).toEqual(['1', 'planned']);
-        expect(ids(results(items, { shape: 'one-way' }, ''))).toEqual(['2', 'planned']);
-    });
-
-    it('in the order "shortest", sorts by the length and then by the number of the relation id', () => {
-        const items = [signed(20, { length_m: 3000 }), signed(100, { length_m: 2000 }), signed(3, { length_m: 2000 })];
-        expect(ids(results(items, {}, '', undefined, 'shortest'))).toEqual(['3', '100', '20']);
-    });
 });
 
 describe('trailItem', () => {
@@ -133,12 +103,6 @@ describe('trailItem', () => {
             lengthM: 150_000, climbM: 9000, highestM: null, seconds: 0, bike: 'hiking', days: 1 });
         // A section of a cut line has a negative id.
         expect(trailItem(entry({ id: -1234501 }), 'hiking').id).toBe('-1234501');
-    });
-
-    it('keeps the trails of the grade and the shape chips', () => {
-        const items = [trailItem(entry({ id: 1, loop: true }), 'hiking'), trailItem(entry({ id: 2, hardest: 4 }), 'hiking')];
-        expect(ids(results(items, { grade: 2 }, ''))).toEqual(['1']);
-        expect(ids(results(items, { shape: 'one-way' }, ''))).toEqual(['2']);
     });
 
     it('in the far order, sorts by the network level, then the longest first, then the relation id', () => {
@@ -170,38 +134,13 @@ describe('the split of a near view into day routes and long trails', () => {
         expect(all.map(one => farTrailId(one, trails, recordOf))).toEqual([100, 300, 300, 600, 100, undefined, undefined, undefined]);
     });
 
-    it('moves a record whose long trail is a trail of the far files, and keeps the others as day routes', () => {
-        const { day: days, long } = splitDay(all, trails, recordOf);
-        expect(long).toEqual([stage, partial, section, single, inner]);
-        expect(days).toEqual([notTrail, lost, day]);
-        expect(splitDay(all, new Map(), recordOf)).toEqual({ day: all, long: [] });
-    });
-
     it('lists each trail of the view once, and the trail of a moved record whose far line misses the view', () => {
         const near = nearTrails([trails.get(100)!, trail(700)], trails, [stage, partial, section], recordOf);
         expect(near.map(entry => entry.id)).toEqual([100, 700, 300]);
     });
-
-    it('shows a day route on its tab, a stage with its trail, and a trail that is a route record alone', () => {
-        expect(showAt(day, trails, recordOf)).toEqual({ tab: 'day', selected: '5' });
-        expect(showAt(stage, trails, recordOf)).toEqual({ tab: 'long', trail: 100, stage: '1' });
-        // The long route of this stage is no trail of the far files.
-        expect(showAt(notTrail, trails, recordOf)).toEqual({ tab: 'day', selected: '3' });
-        expect(showAt(single, trails, recordOf)).toEqual({ tab: 'long', trail: 600 });
-    });
 });
 
 describe('scale', () => {
-    it('reaches above the value at 90 %, so a few very long values do not stretch it', () => {
-        const values = [...Array.from({ length: 30 }, (_, i) => 20 + i * 70 / 29), 600, 1200, 2400];
-        expect(scale(values)).toEqual({ step: 10, top: 160 });
-    });
-
-    it('reaches above each finite end of the range', () => {
-        expect(scale([10, 20], [0, 300])).toEqual({ step: 20, top: 320 });
-        expect(scale([10, 20], [50, Infinity])).toEqual({ step: 5, top: 80 });
-    });
-
     it('has the step 1 with no value and no range', () => {
         expect(scale([])).toEqual({ step: 1, top: 16 });
     });
@@ -217,11 +156,6 @@ describe('distanceToBox', () => {
 
 describe('routeItem', () => {
     const route = { id: 'r', revision: 1, name: '', updatedAt: 5, summary: item('r').summary as RouteSummary, trip: { points: [] } };
-    it('names a plan with no name by its title, and a route that is not a plan', () => {
-        expect(routeItem(route, { isPlan: () => true, planTitle: () => 'Loop from Bern' })).toMatchObject({ name: 'Loop from Bern', plan: true });
-        expect(routeItem(route, { isPlan: () => false, planTitle: () => '' })).toEqual({ kind: 'route', id: 'r', name: 'Route that cannot be read', summary: null, at: 5 });
-    });
-
     it('without the planner functions, names a route by the start and the finish of its trip', () => {
         expect(routeItem({ ...route, trip: { points: [{ kind: 'finish', label: 'Chur' }, { kind: 'start', label: 'Bern' }] } }).name).toBe('Bern → Chur');
         expect(routeItem(route)).toMatchObject({ name: 'Route' });

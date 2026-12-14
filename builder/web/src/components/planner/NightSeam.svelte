@@ -138,7 +138,7 @@
     <header>
         <h2 id="{id}-title">Where day {night} ends</h2>
         <StayChip value={kinds} label={`Places to sleep on night ${night}`} onChange={kinds => nights.setKinds(night, kinds)}
-            onReset={trip.nightStay?.[night] ? () => nights.setKinds(night, null) : undefined} resetLabel="Same as the trip" />
+            onReset={trip.nightStay?.[night] ? () => nights.setKinds(night, null) : undefined} />
     </header>
     {#if !window}
         <p class="state" data-glide>The towns to sleep in appear when the route is ready.</p>

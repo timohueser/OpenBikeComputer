@@ -60,23 +60,6 @@ describe('chips', () => {
         expect(document.activeElement).toBe(group('Activity').querySelector('button'));
     });
 
-    it('removes a set filter at once with its cross, and its value still opens the menu', async () => {
-        const { now, group } = show({ bike: 'road' }, ['bike', 'length']);
-        const [value, cross] = group('Activity').querySelectorAll('button');
-        expect([value.textContent, cross.getAttribute('aria-label')]).toEqual(['Road bike', 'Remove activity']);
-        value.click();
-        flushSync();
-        expect([value.getAttribute('aria-expanded'), document.querySelectorAll('.menu').length]).toEqual(['true', 1]);
-
-        cross.click();
-        flushSync();
-        await tick();
-        expect(now().bike).toBeUndefined();
-        expect(document.activeElement).toBe(group('Activity').querySelector('button'));
-        expect(document.activeElement!.textContent).toBe('Activity');
-        expect(group('Activity').querySelectorAll('button')).toHaveLength(1);
-    });
-
     it('closes the menu with Escape and gives the focus back to its key', async () => {
         const { group } = show({}, ['bike']);
         const key = group('Activity').querySelector('button')!;

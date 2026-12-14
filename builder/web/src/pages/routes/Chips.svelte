@@ -14,24 +14,21 @@
     import RangeSlider from './RangeSlider.svelte';
 
     type Key = keyof Chips;
-    let { chips = $bindable(), view, keys, years = [], grades = [], values }: {
+    let { chips = $bindable(), view, keys, years = [], values }: {
         chips: Chips;
         view?: Box;
         /** The chips to offer, in this order. */
         keys: Key[];
         /** The options of the year chip. */
         years?: number[];
-        /** The names of the grades of the grade chip, the easiest first. */
-        grades?: string[];
         /** The value of each item that the other chips keep, in the units of the rider, for the bars of a slider. */
         values: (key: 'length' | 'climb') => number[];
     } = $props();
 
-    const NAMES: Record<Key, string> = { bike: 'Activity', place: 'Place', length: 'Length', climb: 'Climb', days: 'Days', year: 'Year', grade: 'Grade', shape: 'Shape' };
+    const NAMES: Record<Key, string> = { bike: 'Activity', place: 'Place', length: 'Length', climb: 'Climb', days: 'Days', year: 'Year' };
     const DAYS: { value: Range; label: string }[] = [
         { value: [1, 2], label: 'One day' }, { value: [2, 5], label: '2 to 4 days' }, { value: [5, Infinity], label: '5 days or more' },
     ];
-    const SHAPES: { value: Chips['shape']; label: string }[] = [{ value: 'loop', label: 'Loop' }, { value: 'one-way', label: 'One way' }];
 
     let open = $state<Key | null>(null);
     const buttons = $state<Partial<Record<Key, HTMLButtonElement>>>({});
@@ -41,11 +38,9 @@
         `${value.toLocaleString('en', { maximumFractionDigits: 1 })}\u00a0${key === 'length' ? settings.units : heightUnit()}`;
     const rangeLabel = (key: 'length' | 'climb', range: Range) => rangeText(range, show(key));
 
-    function options(key: 'bike' | 'days' | 'year' | 'grade' | 'shape'): { value: Chips[Key]; label: string }[] {
+    function options(key: 'bike' | 'days' | 'year'): { value: Chips[Key]; label: string }[] {
         if (key === 'bike') return bikes.map(bike => ({ value: bike, label: ridingProfiles[bike].label }));
         if (key === 'days') return DAYS;
-        if (key === 'shape') return SHAPES;
-        if (key === 'grade') return grades.map((name, grade) => ({ value: grade, label: `Up to ${name}` }));
         return years.map(year => ({ value: year, label: String(year) }));
     }
 

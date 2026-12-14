@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { WEEKS } from '../../lib/planner/layers/climate';
     import { columnDay, monthColumns } from '../../lib/planner/layers/data-layer';
 
     /** Wet days of 7 per week: the mean line, the band of most years, and the layer week marked. */
@@ -10,7 +11,7 @@
         colors: { line: string; band: string };
     } = $props();
 
-    const WEEKS = 52, DAYS = 7;
+    const DAYS = 7;
     const y = (days: number) => DAYS - Math.min(DAYS, Math.max(0, days));
     /** Runs of weeks with data, so a missing week leaves a gap. */
     const runs = $derived.by(() => {

@@ -1,3 +1,4 @@
+import { alongWater, alpine, forest, ridge, ridgeScore, summit, walk } from './characteristics';
 import type { Loaded, Row, Sort } from './search';
 
 export interface Collection {
@@ -10,34 +11,7 @@ export interface Collection {
     cards: Row[];
 }
 
-const walk = ({ record }: Row) => record.kind === 'hiking' || record.kind === 'foot';
 const distinct = (rows: Row[]) => new Set(rows.map(row => row.record.id));
-
-function summit({ record, facts }: Row, place: Loaded['place']) {
-    if (!record.profile_m || !facts?.places) return false;
-    const high = record.profile_m.reduce<number>((max, h) => Math.max(max, h ?? -Infinity), -Infinity);
-    return facts.places.some(([id, distance]) => {
-        if (distance > 40) return false;
-        const peak = place(id);
-        return peak?.kind === 'peak' && peak.name && peak.ele_m !== undefined && Math.abs(peak.ele_m - high) <= 60;
-    });
-}
-
-export function ridge(row: Row): boolean {
-    const { facts, record } = row;
-    const metres = facts?.ridge_m ?? 0;
-    return walk(row) && metres >= 1000 && metres * 5 >= record.length_m && (facts?.ridge_longest_m ?? 0) >= 600;
-}
-
-// Unknown canopy lies halfway between fully open and fully wooded. Wooded ridges still qualify.
-function ridgeScore({ facts }: Row) {
-    return facts!.ridge_m! * (100 - (facts!.ridge_canopy_pct ?? 50)) / 100;
-}
-
-function alpine({ record }: Row) {
-    const metres = record.grades_m?.slice(3, 6).reduce((sum, m) => sum + m, 0) ?? 0;
-    return metres >= 500 && metres * 10 >= record.length_m;
-}
 
 /** All matching shapes survive drill-down. Counts, overlap and previews use the route only once. */
 export function collections(rows: Row[], place: Loaded['place'], sort: Sort = 'match'): Collection[] {
@@ -47,7 +21,7 @@ export function collections(rows: Row[], place: Loaded['place'], sort: Sort = 'm
     }
     const hikes = rows.filter(walk);
     add('summit', 'Summit hikes', 'mountain', 'A named peak within 40 m of the route, near its highest elevation', hikes.filter(row => summit(row, place)));
-    add('water', 'By the water', 'lake', 'At least a third of the route beside water', rows.filter(row => (row.facts?.water_pct ?? 0) >= 34));
+    add('water', 'By the water', 'lake', 'At least a third of the route beside water', rows.filter(alongWater));
     add('easy', 'Easy walks', 'walk', 'T1, up to 10 km and 250 m of ascent', hikes.filter(row => row.record.hardest === 0 && row.length_m <= 10000 && row.ascent_m <= 250));
     const ridges = rows.filter(ridge);
     if (sort === 'match') ridges.sort((a, b) => b.met.length - a.met.length || ridgeScore(b) - ridgeScore(a)
@@ -63,7 +37,7 @@ export function collections(rows: Row[], place: Loaded['place'], sort: Sort = 'm
         return ways.length ? [{ ...row, ways }] : [];
     });
     add('lift', 'Lift-assisted walks', 'lift', 'Take a lift and climb up to 300 m on foot', lifts);
-    add('forest', 'Forest trails', 'tree', 'At least 60% of the route in forest', rows.filter(row => (row.facts?.canopy_pct ?? 0) >= 60));
+    add('forest', 'Forest trails', 'tree', 'At least 60% of the route in forest', rows.filter(forest));
     return groups;
 }
 

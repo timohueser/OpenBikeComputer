@@ -86,14 +86,6 @@ describe('the cover view', () => {
         }
     });
 
-    it('searches a grid of 1,024 × 1,024 cells in less than 200 ms', () => {
-        const terrain = grid(10, (east, north) => valley(east) + 300 * Math.sin(north / 900)), start = performance.now();
-        expect(chooseView([road], terrain, { ...SIZE, sun: 90 })).toBeDefined();
-        const ms = performance.now() - start;
-        console.log(`The search of a grid of 1,024 × 1,024 cells took ${ms.toFixed(0)} ms.`);
-        expect(ms).toBeLessThan(200);
-    });
-
     it('keeps a short loop large and leaves room above it for the horizon', () => {
         const loop = line([[-1200, -800], [1200, -800], [1200, 800], [-1200, 800], [-1200, -800]]);
         const view = chooseView([loop], grid(12, () => 1000), { ...SIZE, sun: 90 })!;

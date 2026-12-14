@@ -13,7 +13,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { errorsOf, launch, routeFixture, serve } from './harness.js';
+import { errorsOf, idle, launch, routeFixture, serve } from './harness.js';
 
 const { values } = parseArgs({
     options: {
@@ -31,10 +31,6 @@ const views = JSON.parse(readFileSync(values.views, 'utf8'));
 mkdirSync(values.out, { recursive: true });
 const { origin, close } = await serve();
 const browser = await launch(values.gpu);
-const idle = page => page.evaluate(ms => Promise.race([
-    window.trailView.waitForIdle(),
-    new Promise((_, reject) => setTimeout(() => reject(new Error(`not idle after ${ms} ms`)), ms)),
-]), TIMEOUT_MS);
 const snap = page => page.evaluate(() => {
     const s = window.trailView.stats(), p = s.terrain?.pieces, r = s.terrain?.records;
     return { key: JSON.stringify([p?.cells, p?.drawn, p?.triangles, r?.cells, r?.building]), building: r?.building ?? 0, records: r && { cells: r.cells, restarts: r.restarts, error: r.error } };
@@ -46,21 +42,21 @@ async function run({ name, view }, k) {
     await routeFixture(page);
     await page.goto(`${origin}/trailview.html${view}${values.query ? `&${values.query}` : ''}`);
     await page.waitForFunction(() => window.trailView, null, { timeout: TIMEOUT_MS });
-    await idle(page);
+    await idle(page, TIMEOUT_MS);
     await page.evaluate(() => window.trailView.showMarker(null));
     await page.addStyleTag({ content: '#hud { display: none; }' });
-    await idle(page);
+    await idle(page, TIMEOUT_MS);
     let prev = await snap(page);
     for (let round = 0; round < 8; round++) {
         await page.waitForTimeout(1000);
-        await idle(page);
+        await idle(page, TIMEOUT_MS);
         const now = await snap(page);
         if (now.key === prev.key && now.building === 0) break;
         prev = now;
     }
     const first = await page.evaluate(() => window.trailView.hashes());
     await page.waitForTimeout(1000);
-    await idle(page);
+    await idle(page, TIMEOUT_MS);
     const hashes = await page.evaluate(() => window.trailView.hashes());
     const unsettled = Object.keys(hashes).filter(region => first[region] !== undefined && first[region] !== hashes[region]);
     mkdirSync(join(values.out, name), { recursive: true });

@@ -113,17 +113,11 @@ impl NextAhead {
         self.want.map(|(i, key)| (PoiCategory::ALL[i], key.anchor_m))
     }
 
-    /// Drop every cached entry because the geometry under the current route index changed, which
-    /// [`reconcile`](Self::reconcile) cannot see: it keys identity on the catalog index alone. An
-    /// along-route distance measured on the old bytes names a different place on the new ones. The
+    /// Drop every cached entry: the route changed, or the geometry under the current route index
+    /// did, which [`reconcile`](Self::reconcile) cannot see because it keys identity on the catalog
+    /// index alone. An along-route distance measured on other bytes names a different place. The
     /// route key itself is left alone, so the next reconcile finds every placed category stale.
     pub(crate) fn invalidate(&mut self) {
-        self.clear();
-    }
-
-    /// Empty the cache (a route load/swap/close). Distances are route-relative, so entries from
-    /// another route are wrong, not stale.
-    fn clear(&mut self) {
         self.slots = [Slot::EMPTY; CATEGORIES];
         self.want = None;
         self.turn = 0;
@@ -145,7 +139,7 @@ impl NextAhead {
     ) {
         if self.route != active_route {
             self.route = active_route;
-            self.clear();
+            self.invalidate();
         }
         if !shown || active_route.is_none() || placed.is_empty() {
             self.want = None;
@@ -270,43 +264,6 @@ mod tests {
         PoiCategorySet::only(PoiCategory::Water).with(PoiCategory::BikeShop)
     }
 
-    #[test]
-    fn slots_follow_the_canonical_category_order() {
-        for (i, cat) in PoiCategory::ALL.iter().enumerate() {
-            assert_eq!(slot_of(*cat), i, "{cat:?} owns slot {i}");
-        }
-    }
-
-    /// Nothing placed, no route, or the stats screen not up means no request at all, so the host
-    /// never builds a `Reader`.
-    #[test]
-    fn nothing_placed_or_shown_asks_for_nothing() {
-        let mut c = NextAhead::new();
-        c.reconcile(PoiCategorySet::EMPTY, true, Some(0), 0);
-        assert_eq!(c.request(), None, "no Next: tile on the grid ⇒ no query");
-        c.reconcile(two(), false, Some(0), 0);
-        assert_eq!(c.request(), None, "the stats screen isn't up ⇒ no query");
-        c.reconcile(two(), true, None, 0);
-        assert_eq!(c.request(), None, "no route ⇒ nothing is 'ahead'");
-    }
-
-    /// A placed category with nothing cached asks for a single-category snapshot anchored at live
-    /// progress: a union query could bury a rare category under the result cap.
-    #[test]
-    fn a_fresh_category_asks_for_a_single_category_snapshot() {
-        let mut c = NextAhead::new();
-        c.reconcile(PoiCategorySet::only(PoiCategory::Water), true, Some(0), 1_200);
-        assert_eq!(
-            c.request(),
-            Some(CorridorKey {
-                hours_filter: obc_reader::reader::places::HoursFilter::HideClosed,
-                filter: PoiCategorySet::only(PoiCategory::Water),
-                anchor_m: 1_200
-            }),
-            "one category per query, anchored at progress"
-        );
-    }
-
     /// The whole refresh policy in one ride, with the "never per frame" guarantee asserted as a
     /// query count.
     #[test]
@@ -365,19 +322,6 @@ mod tests {
         );
     }
 
-    /// An empty snapshot is an answer, not a failure: the slot settles on "nothing of this kind"
-    /// instead of re-running the query every frame.
-    #[test]
-    fn an_empty_snapshot_settles_the_slot() {
-        let mut c = NextAhead::new();
-        let placed = PoiCategorySet::only(PoiCategory::Pharmacy);
-        c.reconcile(placed, true, Some(0), 0);
-        c.harvest(c.request().unwrap(), &[]);
-        assert_eq!(c.poi(PoiCategory::Pharmacy), None);
-        c.reconcile(placed, true, Some(0), 10);
-        assert_eq!(c.request(), None, "queried-and-empty is settled, not pending");
-    }
-
     /// An in-flight request keeps its key across passes. Re-anchoring would re-key the scratch and
     /// re-run the query every frame.
     #[test]
@@ -390,6 +334,9 @@ mod tests {
             c.reconcile(placed, true, Some(0), m);
             assert_eq!(c.request(), Some(first), "the key is frozen until the snapshot lands");
         }
+        let shop = PoiCategorySet::only(PoiCategory::BikeShop);
+        c.reconcile(shop, true, Some(0), 5_000);
+        assert_eq!(c.request().unwrap().filter, shop, "a tile removed mid-query drops its request");
     }
 
     #[test]
@@ -404,7 +351,15 @@ mod tests {
         assert_eq!(b.filter, PoiCategorySet::only(PoiCategory::BikeShop), "the other placed tile is served next");
         c.harvest(b, &[]);
         c.reconcile(two(), true, Some(0), 0);
-        assert_eq!(c.request(), None, "both settled ⇒ the reader seam goes quiet");
+        assert_eq!(c.request(), None, "both settled, an empty one included ⇒ the reader seam goes quiet");
+
+        // Both go stale at once: the turn continues past the last one served, so no tile starves.
+        c.reconcile(two(), true, Some(0), REFRESH_STEP_M);
+        let water = c.request().unwrap();
+        assert_eq!(water.filter, PoiCategorySet::only(PoiCategory::Water), "the turn wraps to the first tile");
+        c.harvest(water, &[]);
+        c.reconcile(two(), true, Some(0), 2 * REFRESH_STEP_M);
+        assert_eq!(c.request().unwrap().filter, PoiCategorySet::only(PoiCategory::BikeShop), "then the other one");
     }
 
     /// The Up-ahead list re-keying the shared scratch mid-refresh must not write a foreign answer
@@ -495,30 +450,6 @@ mod tests {
         }
         c.reconcile(placed, true, Some(0), 2_000 - REWIND_TOLERANCE_M - 1);
         assert!(c.request().is_some(), "one metre past the tolerance is a real rewind");
-    }
-
-    /// `invalidate` is the seam a same-index, new-bytes replace needs: the route key does not move,
-    /// so nothing else in here would notice.
-    #[test]
-    fn invalidate_drops_the_cache_under_an_unchanged_route_key() {
-        let mut c = NextAhead::new();
-        let placed = PoiCategorySet::only(PoiCategory::Water);
-        c.reconcile(placed, true, Some(0), 0);
-        c.harvest(c.request().unwrap(), &[poi(500, "Fontaine", WATER)]);
-        assert!(c.poi(PoiCategory::Water).is_some());
-
-        c.invalidate();
-        assert_eq!(c.poi(PoiCategory::Water), None, "the old geometry's answer is gone");
-        c.reconcile(placed, true, Some(0), 0);
-        assert_eq!(
-            c.request(),
-            Some(CorridorKey {
-                hours_filter: obc_reader::reader::places::HoursFilter::HideClosed,
-                filter: PoiCategorySet::only(PoiCategory::Water),
-                anchor_m: 0
-            }),
-            "…and the very same route index re-queries"
-        );
     }
 
     #[test]

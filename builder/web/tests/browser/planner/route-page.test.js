@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { CORS_PREFLIGHT, respond } from './stubs.js';
+import { stubHosts } from './stubs.js';
 
 const drawn = (id, kind, lat, from, to) => ({
   id, kind, label: id === 'view' ? 'Viewpoint' : id, coordinate: [8, lat],
@@ -17,11 +17,7 @@ const route = {
 test('the route page shows a stored route, renames, sends, opens in the planner, duplicates and deletes', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.route(url => url.hostname !== '127.0.0.1', request => {
-    if (request.request().method() === 'OPTIONS') return request.fulfill(CORS_PREFLIGHT);
-    const response = respond(request.request());
-    return response ? request.fulfill(response) : request.abort();
-  });
+  await stubHosts(page);
   await page.goto('/planner.html#/route/lake');
   await expect(page.getByText('This route is not in the library.')).toBeVisible();
 
@@ -143,11 +139,7 @@ test('the route page shows a stored route, renames, sends, opens in the planner,
 });
 
 test('the cover shows whole with the map beside it, and with the map in its corner when the window is narrow', async ({ page }) => {
-  await page.route(url => url.hostname !== '127.0.0.1', request => {
-    if (request.request().method() === 'OPTIONS') return request.fulfill(CORS_PREFLIGHT);
-    const response = respond(request.request());
-    return response ? request.fulfill(response) : request.abort();
-  });
+  await stubHosts(page);
   // A real cover of a route at a quarter of its size, with its points.
   const testdata = new URL('../../../src/lib/covers/testdata/', import.meta.url);
   const image = [...await readFile(new URL('cover.webp', testdata))];
