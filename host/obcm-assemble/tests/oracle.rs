@@ -1303,6 +1303,9 @@ fn cell_input_order_does_not_change_the_connected_map() {
     order.reverse();
     let (_, reverse) = cells.assemble(&cfg, &order, &opts).unwrap();
     assert_eq!(forward.map.0, reverse.map.0);
+    let small = Options { merge_budget_bytes: 4096, ..opts };
+    let (_, spilled) = cells.assemble(&cfg, &order, &small).unwrap();
+    assert_eq!(forward.map.0, spilled.map.0, "the map does not depend on the merge's memory budget");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -1821,8 +1824,15 @@ fn settlements_survive_assembly_with_their_payload() {
 
     let dir = scratch("settlements");
     let summary = cut(&dir, &cfg, &ing, &ways);
-    let (bytes, _) = assembled(&dir, &cfg, &summary);
-    let src = SliceSource(&bytes);
+    let opts = Options { accept_partial: true, ..Default::default() };
+    let (out, store) = assemble_with(&dir, &cfg, &summary, &opts).expect("the assembly runs");
+    assert_eq!(out.stats.poi_duplicates, 1, "the twin repeats the west identity");
+    assert!(
+        out.warnings.iter().any(|w| w.contains("dropped as duplicates of a source identity")),
+        "a dropped duplicate is reported: {:?}",
+        out.warnings
+    );
+    let src = SliceSource(&store.map.0);
     let tables = MapTables::parse(&src).expect("the assembled map parses");
     let cache = MapCache::new_boxed();
     let reader = Reader::new(&src, &tables, &cache);
