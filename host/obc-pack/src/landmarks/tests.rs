@@ -1,6 +1,12 @@
 use super::*;
 use serde_json::json;
 
+fn pinned(root: &Path, path: &str, url: &str, bytes: &[u8]) -> Source {
+    fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+    fs::write(root.join(path), bytes).unwrap();
+    Source { path: path.into(), sha256: hash(bytes), bytes: bytes.len() as u64, url: url.into() }
+}
+
 #[test]
 fn retained_category_chain_is_verified_and_only_its_first_page_is_selected() {
     let root = obcm_testkit::scratch::scratch_dir("landmarks", "category-pages");
@@ -20,14 +26,7 @@ fn retained_category_chain_is_verified_and_only_its_first_page_is_selected() {
     let mut sources = Vec::new();
     for (path, value) in &captures {
         let bytes = serde_json::to_vec(value).unwrap();
-        fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
-        fs::write(root.join(path), &bytes).unwrap();
-        sources.push(Source {
-            path: (*path).into(),
-            sha256: hash(&bytes),
-            bytes: bytes.len() as u64,
-            url: "https://commons.wikimedia.org/w/api.php".into(),
-        });
+        sources.push(pinned(&root, path, "https://commons.wikimedia.org/w/api.php", &bytes));
     }
     let place = json!({"commons_categories":[{
         "title":"Category:Example",
@@ -53,14 +52,7 @@ fn commons_category_rejects_missing_or_unconsumed_pages() {
     let raw = json!({"continue":continuation,"query":{"categorymembers":[{"title":"File:A.jpg"}]}});
     let bytes = serde_json::to_vec(&raw).unwrap();
     let path = "categories/category.json";
-    fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
-    fs::write(root.join(path), &bytes).unwrap();
-    let sources = [Source {
-        path: path.into(),
-        sha256: hash(&bytes),
-        bytes: bytes.len() as u64,
-        url: "https://commons.wikimedia.org/w/api.php".into(),
-    }];
+    let sources = [pinned(&root, path, "https://commons.wikimedia.org/w/api.php", &bytes)];
     let listing = |pages| {
         json!({"commons_categories":[{
             "title":"Category:Example","complete":true,"pages":pages
@@ -98,14 +90,7 @@ fn commons_category_rejects_a_page_after_the_terminal_response() {
     let mut sources = Vec::new();
     for (path, value) in &captures {
         let bytes = serde_json::to_vec(value).unwrap();
-        fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
-        fs::write(root.join(path), &bytes).unwrap();
-        sources.push(Source {
-            path: (*path).into(),
-            sha256: hash(&bytes),
-            bytes: bytes.len() as u64,
-            url: "https://commons.wikimedia.org/w/api.php".into(),
-        });
+        sources.push(pinned(&root, path, "https://commons.wikimedia.org/w/api.php", &bytes));
     }
     let place = json!({"commons_categories":[{
         "title":"Category:Example","complete":true,"pages":[
@@ -130,7 +115,6 @@ fn photo_revision_and_required_creator_come_from_captured_metadata() {
     let upstream =
         <sha1::Sha1 as sha1::Digest>::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
     let capture = json!({"path":"image.png", "metadata_path":"metadata.json"});
-    fs::write(root.join("image.png"), &bytes).unwrap();
     for (expected_sha1, license, artist, error) in [
         (upstream.as_str(), "licenses/by/4.0", Some("Example"), None),
         (
@@ -150,22 +134,10 @@ fn photo_revision_and_required_creator_come_from_captured_metadata() {
                 "LicenseUrl":{"value":format!("https://creativecommons.org/{license}/")}}
         }]}}}});
         let raw = serde_json::to_vec(&metadata).unwrap();
-        fs::write(root.join("metadata.json"), &raw).unwrap();
-        let sources = [
-            Source {
-                path: "image.png".into(),
-                url: "https://upload.wikimedia.org/image.png".into(),
-                bytes: bytes.len() as u64,
-                sha256: hash(&bytes),
-            },
-            Source {
-                path: "metadata.json".into(),
-                url: "https://commons.wikimedia.org/w/api.php".into(),
-                bytes: raw.len() as u64,
-                sha256: hash(&raw),
-            },
-        ];
-        let sources = Sources::from(Vec::from(sources));
+        let sources = Sources::from(vec![
+            pinned(&root, "image.png", "https://upload.wikimedia.org/image.png", &bytes),
+            pinned(&root, "metadata.json", "https://commons.wikimedia.org/w/api.php", &raw),
+        ]);
         let result = assets::photo(&root, &sources, &capture, "Image.png", "Q1");
         if let Some(error) = error {
             assert_eq!(result.unwrap_err(), error);
@@ -182,24 +154,11 @@ fn photo_revision_and_required_creator_come_from_captured_metadata() {
         "sha1":"0000000000000000000000000000000000000000", "extmetadata":{"Artist":{"value":"Example"},
             "LicenseUrl":{"value":"https://creativecommons.org/licenses/by/4.0/"}}}]}}}});
     let raw = serde_json::to_vec(&metadata).unwrap();
-    fs::write(root.join("metadata.json"), &raw).unwrap();
-    fs::write(root.join("before.json"), &raw).unwrap();
-    fs::write(root.join("after.json"), &raw).unwrap();
     let mut sources: Vec<_> = ["metadata.json", "before.json", "after.json"]
         .into_iter()
-        .map(|path| Source {
-            path: path.into(),
-            url: "https://commons.wikimedia.org/w/api.php".into(),
-            bytes: raw.len() as u64,
-            sha256: hash(&raw),
-        })
+        .map(|path| pinned(&root, path, "https://commons.wikimedia.org/w/api.php", &raw))
         .collect();
-    sources.push(Source {
-        path: "image.png".into(),
-        url: thumbnail.into(),
-        bytes: bytes.len() as u64,
-        sha256: hash(&bytes),
-    });
+    sources.push(pinned(&root, "image.png", thumbnail, &bytes));
     let sources = Sources::from(sources);
     assert_eq!(
         assets::photo(&root, &sources, &capture, "Image.png", "Q1").unwrap_err(),
@@ -211,10 +170,8 @@ fn photo_revision_and_required_creator_come_from_captured_metadata() {
     assert_eq!(photo.online_url.as_deref(), Some(thumbnail));
     metadata["query"]["pages"]["1"]["imageinfo"][0]["sha1"] = json!("1111111111111111111111111111111111111111");
     let changed = serde_json::to_vec(&metadata).unwrap();
-    fs::write(root.join("after.json"), &changed).unwrap();
     let mut list = sources.list;
-    list[2].bytes = changed.len() as u64;
-    list[2].sha256 = hash(&changed);
+    list[2] = pinned(&root, "after.json", "https://commons.wikimedia.org/w/api.php", &changed);
     let sources = Sources::from(list);
     assert_eq!(assets::photo(&root, &sources, &proven, "Image.png", "Q1").unwrap_err(), "photo_revision_mismatch");
     fs::remove_dir_all(root).unwrap();
