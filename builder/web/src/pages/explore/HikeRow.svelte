@@ -4,6 +4,7 @@
     import type { FactsPlace } from '../../lib/planner/signed-routes';
     import Icon from '../../lib/ui/Icon.svelte';
     import type { SignedItem } from '../routes/filter';
+    import MiniProfile from '../routes/MiniProfile.svelte';
     import RouteRow from '../routes/RouteRow.svelte';
     import type { Row, Wish } from './search';
     import SignedPicture from './SignedPicture.svelte';
@@ -25,7 +26,9 @@
     const tags = $derived([SHAPE_WORDS[row.shape].tag, hikeGrade(row), row.record.made && 'Generated'].filter(tag => !!tag));
 </script>
 
-<RouteRow name={item.name} {current} line={item.id} {onclick} figures={hikeFigures(row)}>
+{#snippet profile()}<MiniProfile summary={item.profile!} back={row.shape === 'back'} reverse={row.reverse} />{/snippet}
+
+<RouteRow profile={item.profile ? profile : undefined} name={item.name} {current} line={item.id} {onclick} figures={hikeFigures(row)}>
     {#snippet picture()}<SignedPicture {item} {oncover} row />{/snippet}
     <!-- The line of the tags, as the one of `RouteRow`, with the way there after them. -->
     <span class="line tags">
@@ -62,7 +65,8 @@
         display: inline-flex;
         align-items: center;
         gap: 5px;
-        white-space: nowrap;
+        min-width: 0;
+        overflow-wrap: anywhere;
     }
     .step + .step::before {
         content: "›";

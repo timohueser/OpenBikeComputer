@@ -13,7 +13,7 @@ type Place = (id: string) => FactsPlace | undefined;
 
 /** How a marker shows: `pin` for the pinned start and a "Passes" place, `hot` on the row under the pointer or open,
  * `quiet` for a car park or lift that a row uses and a place of a wished kind that a row passes. */
-export type Level = 'quiet' | 'hot' | 'pin';
+type Level = 'quiet' | 'hot' | 'pin';
 
 /** The car park or lift of the cheapest way of a row: none for a walk from the start point. With no start point, the one
  * that the row names in "Getting there". */

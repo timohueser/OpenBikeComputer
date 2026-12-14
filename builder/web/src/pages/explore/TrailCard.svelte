@@ -2,8 +2,8 @@
      numbers, the profile of the whole trail, the strip of its parts and the credit of its source. The name opens the page
      of the trail. -->
 <script module lang="ts">
-    import type { TrailEntry } from '../../lib/planner/signed-routes';
-    import { gradeOf, signedFigures } from './SignedCard.svelte';
+    import type { CatalogRecord, TrailEntry, TrailPart } from '../../lib/planner/signed-routes';
+    import { gradeFigure, gradeOf, kindName, signedFigures } from './SignedCard.svelte';
     import { stageCount, ridingOrder, defaultStretch, loopStart, moveHandle } from './strip';
 
     /** The tags of a row of the far list. A far file does not say which stages the catalog holds. */
@@ -14,13 +14,10 @@
     import { onDestroy } from 'svelte';
     import { formatDistance, formatHeight } from '../../lib/settings/format';
     import Icon from '../../lib/ui/Icon.svelte';
-    import type { TrailPart } from '../../lib/planner/signed-routes';
     import TrailMarker from '../../components/planner/TrailMarker.svelte';
     import { routeColor } from '../../lib/planner/route-colors';
-    import type { CatalogRecord } from '../../lib/planner/signed-routes';
     import type { TrailItem } from '../routes/filter';
     import RouteCard from '../routes/RouteCard.svelte';
-    import { gradeFigure, kindName } from './SignedCard.svelte';
     import SignedPicture from './SignedPicture.svelte';
     import StageStrip from './StageStrip.svelte';
     import { catalog } from '../../lib/planner/route-catalog';

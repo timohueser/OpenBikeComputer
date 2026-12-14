@@ -2,7 +2,7 @@
 <script lang="ts">
     import type { Summary } from '../../lib/library/records';
 
-    let { summary }: { summary: Pick<Summary, 'line' | 'heights'> } = $props();
+    let { summary, reverse = false, back = false }: { reverse?: boolean; back?: boolean; summary: Pick<Summary, 'line' | 'heights'> } = $props();
 
     const WIDTH = 200, HEIGHT = 50;
 
@@ -32,9 +32,13 @@
 </script>
 
 <svg viewBox="0 0 {WIDTH} {HEIGHT}" preserveAspectRatio="none" aria-hidden="true">
-    {#each paths as path, i (i)}
-        <path class="area" d={path.area} />
-        <path class="top" d={path.top} />
+    {#each back ? [1, -1] : [reverse ? -1 : 1] as direction (direction)}
+        <g transform={`translate(${direction < 0 ? WIDTH : 0} 0) scale(${back ? direction / 2 : direction} 1)`}>
+            {#each paths as path, i (i)}
+                <path class="area" d={path.area} />
+                <path class="top" d={path.top} />
+            {/each}
+        </g>
     {/each}
 </svg>
 

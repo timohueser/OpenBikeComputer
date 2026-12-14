@@ -2,7 +2,7 @@
 import { maxRidingDays } from '../../lib/planner/editor';
 import type { TrailPart } from '../../lib/planner/signed-routes';
 
-export interface StripCell {
+interface StripCell {
     id: number;
     /** The share of the width of the strip, from 0 to 1. */
     share: number;

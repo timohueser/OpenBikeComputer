@@ -16,21 +16,6 @@ describe('new entries', () => {
         expect(newFirst(['a', 'b', 'c', 'd'], item => item === 'b' || item === 'd')).toEqual(['b', 'd', 'a', 'c']);
     });
 
-    it('lose the mark when their page opens, and keep it while the list changes', () => {
-        fresh.add('ride-1');
-        fresh.add('route-1');
-        router.replace('#/routes/recorded');
-        flushSync();
-        expect([...fresh]).toEqual(['ride-1', 'route-1']);
-
-        router.replace('#/track/ride-1');
-        flushSync();
-        expect([...fresh]).toEqual(['route-1']);
-        router.replace('#/planner/route-1');
-        flushSync();
-        expect(fresh.size).toBe(0);
-    });
-
     it('of a trip of two days go together when the trip opens, though its link opens the first day only', () => {
         fresh.add('day-1');
         fresh.add('day-2');

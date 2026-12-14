@@ -28,7 +28,6 @@ pub enum Status {
     NoMap,
     Stale,
 }
-pub type Row = LandmarkHit;
 /// One content buffer serves both reading and attribution. Row identities do not change while reading.
 pub struct Landmarks {
     pub peak_source: Option<obc_formats::obcm::SourceId>,
@@ -36,7 +35,7 @@ pub struct Landmarks {
     pub(crate) attempted_language: Option<[u8; 2]>,
     pub photo_available: bool,
     pub status: Status,
-    pub rows: heapless::Vec<Row, ROWS>,
+    pub rows: heapless::Vec<LandmarkHit, ROWS>,
     pub origin: (i32, i32),
     pub selected: usize,
     pub reading: bool,
@@ -55,7 +54,6 @@ pub struct Landmarks {
     query: Option<LandmarkQuery>,
     after: Option<LandmarkKey>,
     loaded: Option<(usize, bool, u16, [u8; 2])>,
-    article_pages: u16,
 }
 impl Landmarks {
     pub const fn new() -> Self {
@@ -83,10 +81,21 @@ impl Landmarks {
             query: None,
             after: None,
             loaded: None,
-            article_pages: 0,
         }
     }
-    pub fn selected(&self) -> Option<&Row> {
+    /// A fresh nearby list around `origin`, or waiting for a fix.
+    fn around(origin: Option<(i32, i32)>) -> Self {
+        let mut state = Self::new();
+        state.status = match origin {
+            Some(origin) => {
+                state.origin = origin;
+                Status::Loading
+            }
+            None => Status::NoFix,
+        };
+        state
+    }
+    pub fn selected(&self) -> Option<&LandmarkHit> {
         self.rows.get(self.selected)
     }
     pub(crate) fn ready(&self) -> bool {
@@ -119,10 +128,7 @@ impl Landmarks {
     }
     pub(crate) fn invalidate(&mut self) {
         self.status = Status::Stale;
-        self.photo_available = false;
-        self.record = None;
-        self.article = None;
-        self.loaded = None;
+        self.invalidate_selection();
         self.text.clear();
     }
     pub(crate) fn selection(&self) -> Option<crate::photo::ContentSelection> {
@@ -231,7 +237,6 @@ impl Landmarks {
             self.page = 0;
             self.source_page = 0;
         }
-        let requested = self.requested(sources, language);
         let article = bundle.map(|bundle| obc_reader::articles::select(bundle, language)).transpose()?;
         self.name.clear();
         let mut bytes = [0; MAX_NAME_BYTES as usize];
@@ -251,22 +256,22 @@ impl Landmarks {
         };
         // Both credits are read to count the Sources screens; `text` is the scratch until the end.
         let mut bytes = [0; MAX_PAGE_BYTES];
-        self.article_pages = match &pages {
+        let article_pages = match &pages {
             Some((_, _, credits)) => read_credit(credits, false, &mut bytes, &mut self.text)?,
             None => 0,
         };
         let photo_credits = photo_credits.filter(|_| self.loaded.is_none() || self.photo_available);
         let photo_count = photo_credits.and_then(|source| read_credit(source, true, &mut bytes, &mut self.text).ok());
         self.photo_available = photo_count.is_some();
-        self.source_pages = self.article_pages + photo_count.unwrap_or(0);
+        self.source_pages = article_pages + photo_count.unwrap_or(0);
         if self.source_page >= self.source_pages {
             self.source_page = 0;
         }
         self.article = pages.as_ref().map(|(article, _, _)| *article);
         self.text.clear();
         if sources {
-            self.source_photo = self.source_page >= self.article_pages;
-            self.source_first = if self.source_photo { self.article_pages } else { 0 };
+            self.source_photo = self.source_page >= article_pages;
+            self.source_first = if self.source_photo { article_pages } else { 0 };
             let credits = match (&pages, photo_credits) {
                 (Some((_, _, credits)), _) if !self.source_photo => credits as &dyn ByteSource,
                 (_, Some(credits)) if self.photo_available => credits,
@@ -280,7 +285,7 @@ impl Landmarks {
         } else if !self.photo_available {
             return Err(Error::BadOffset);
         }
-        self.loaded = Some((requested.0, sources, if sources { self.source_page } else { self.page }, language));
+        self.loaded = Some(self.requested(sources, language));
         Ok(())
     }
 }
@@ -334,13 +339,7 @@ fn display_page(text: &str) -> bool {
 }
 impl crate::App {
     pub fn open_landmarks(&mut self) {
-        self.ui.landmarks = Landmarks::new();
-        if let Some(fix) = self.fresh_position() {
-            self.ui.landmarks.origin = (fix.lon, fix.lat);
-            self.ui.landmarks.status = Status::Loading;
-        } else {
-            self.ui.landmarks.status = Status::NoFix;
-        }
+        self.ui.landmarks = Landmarks::around(self.fresh_position().map(|fix| (fix.lon, fix.lat)));
         crate::screen::apply(&mut self.ui.stack, Transition::Push(Screen::Landmarks(crate::screen::LandmarksScreen)));
         self.ui.map_dirty = true;
     }
@@ -374,16 +373,10 @@ impl crate::App {
                 _ => None,
             })
             .flatten();
-        let fresh_position = self.fresh_position();
+        let origin = self.fresh_position().map(|fix| (fix.lon, fix.lat));
         let state = &mut self.ui.landmarks;
         if peak.is_none() && state.peak_source.is_some() {
-            *state = Landmarks::new();
-            if let Some(fix) = fresh_position {
-                state.origin = (fix.lon, fix.lat);
-                state.status = Status::Loading;
-            } else {
-                state.status = Status::NoFix;
-            }
+            *state = Landmarks::around(origin);
         }
         if let Some((selection, source)) = peak.filter(|(selection, _)| state.peak != Some(*selection)) {
             *state = Landmarks::new();

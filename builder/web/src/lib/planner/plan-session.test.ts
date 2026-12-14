@@ -87,6 +87,37 @@ describe('plan session', () => {
         expect(routes.fetch).toHaveBeenCalledTimes(requests);
     });
 
+    it('drops the late answer or failure of a route request that a later edit replaced', async () => {
+        const routes = service();
+        const answer = routes.fetch.getMockImplementation()!;
+        let late = () => {};
+        const held = (reply: typeof answer) => routes.fetch.mockImplementationOnce(async (...args) => {
+            await new Promise<void>(resolve => late = resolve);
+            return reply(...args);
+        });
+        const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+        const session = new PlanSession();
+        held(answer);
+        session.commit(plan);
+        session.commit(moved(plan, 8.2));
+        await vi.waitFor(() => expect(session.line?.coordinates.at(-1)).toEqual([8.2, 48]));
+        late();
+        await settle();
+        // The next edit shows the last line while its own is calculated.
+        routes.hold();
+        session.commit(moved(plan, 8.25));
+        expect(session.shown.line?.coordinates.at(-1)).toEqual([8.2, 48]);
+        routes.release();
+        await vi.waitFor(() => expect(session.line?.coordinates.at(-1)).toEqual([8.25, 48]));
+        held(async () => ({ ok: false, json: async () => ({ code: 'no_path', message: 'No legal route.' }) }));
+        session.commit(moved(plan, 8.3));
+        session.commit(moved(plan, 8.4));
+        await vi.waitFor(() => expect(session.line?.coordinates.at(-1)).toEqual([8.4, 48]));
+        late();
+        await settle();
+        expect(session.routeError).toBe('');
+    });
+
     it('takes a rename of another page over its own later save, deletes its plan after a rename, and opens an empty plan when another page removes its plan', async () => {
         service();
         const library = new Library(new IDBFactory()), session = new PlanSession();
