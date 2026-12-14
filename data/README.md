@@ -30,7 +30,7 @@ its tables from `sources.toml`.
 obc data sources --region ID            # what a bake of the area needs of each source; fetches nothing
 obc data areas QUERY                    # search the regions and the Geofabrik index
 obc data update local --region ID --dry-run   # the review of an update, with its download size
-obc test -p obc-data                    # loads the checked-in sources, regions, targets and machines
+obc test -p obc-data                    # loads the checked-in sources, regions and targets
 obc test -p obc-data-steps              # loads planner.toml and the route sources
 python3 tools/check_data_sources.py     # every fetched host is a declared source
 ```
@@ -60,11 +60,18 @@ HEAD request shows the rate limit that a server states in its headers.
 
 Production gets the release that this computer serves, as it is: bake `local`, then publish it.
 `obc data publish prod`, or Publish on the Releases screen of `obc data ui`, gives the
-review: what changes for riders, the upload, the formats and the services. The publish starts only with `--expect ID`, where ID is a review that
-the owner approved: `obc data publish prod --yes --expect ID`. Never run two publications, or a
+review: what changes for riders, the upload, the formats and the services. The publish starts
+only with `--expect ID`, where ID is a review that the owner approved:
+`obc data publish prod --yes --expect ID`. A layer whose format changes also needs
+`--accept-format-change`; the review prints the whole command. Never run two publications, or a
 publication and a deployment, at the same time. After a publish to production, run the route
 pictures steps of
 [`builder/web/tests/browser/trailview/README.md`](../builder/web/tests/browser/trailview/README.md).
+
+The review refuses while the follower on the VPS cannot read the manifest format of the release.
+Deploy it first with `obc data deploy services`, from a commit that is on `origin/develop`
+([`tools/vps/README.md`](../tools/vps/README.md)). A release of an older manifest format is
+refused too: bake `local` again.
 
 For a monthly road update, choose the extract day. Terrain and TrailView can keep their
 older OSM input. To catch either up to the road data served by `local`, review a separate
@@ -103,7 +110,9 @@ An update can download a lot: the planet is about 84 GB, the Copernicus terrain 
   copy that a test compares with the registry: the About page of the device, the site footers,
   the third-party notice of the web app. A changed credit fails those tests until the copies
   follow.
-- A prepared source has `redistribute = true`, `version = "date"` and `keep = "prepared"`.
+- A prepared source has `redistribute = true`, `version = "date"` and `keep = "prepared"`. An
+  update always reads its newest prepared version and refuses `--source` for it. A version that
+  lands between the review and the run changes the review id, so the run refuses: review again.
 - A region whose single `areas` entry equals its own id is a Geofabrik-path region, and
   `obc bake` bakes every one of them. For a preset only, use an id that differs from the path,
   as `dach.toml` does.
@@ -116,8 +125,9 @@ An update can download a lot: the planet is about 84 GB, the Copernicus terrain 
 - The public bucket gets client files only. No prepared source goes to a target, because an
   output that no client reads can derive from a source that may not be given to others.
 - A target `prefix` must be under `test/`, because a collection deletes keys.
-- `local` has `device = false` and can serve the planner alone. [Tune sessions](../tune/README.md#the-tune-machine)
-  use standalone scenes so the phone and simulator keep their local release.
+- `local` has `device = false` and can serve the planner alone. It is the only folder target.
+  [Tune sessions](../tune/README.md#shoot-a-scene) bake standalone scenes with `obc data bake`,
+  which opens no target, so the phone and the simulator keep their local release.
 - `obc data deploy services` refuses an uncommitted change of `planner-runtime.toml`.
 - Source credentials live in `~/.config/openbikecomputer/`. Never print them. Set one with
   `obc data source credential ID`, which reads standard input.
@@ -129,6 +139,9 @@ An update can download a lot: the planet is about 84 GB, the Copernicus terrain 
   until `--source` names another, such as the road data day of the month, a person prepares a
   newer version or takes the newest `digest` with `obc data source refresh`, or a change of
   `data/sources.toml` moves a `start`.
+- Only this computer bakes. A publish copies the release of `local` unchanged, under the same
+  id, so production serves exactly what was reviewed here; `obc data update` refuses an R2
+  target ([#4581](https://github.com/timohueser/OpenBikeComputer/pull/4581)).
 - The registry is the one list of external data, which is why a guard checks every fetched host.
 - A source is used only when its licence allows commercial use and derived products, because
   TrailView may become part of a paid product; attribution is fine. An official record that says

@@ -37,7 +37,7 @@ consumer cannot disagree about a byte.
 | [obc-data-serve.md](obc-data-serve.md) | `obc data serve` and `obc data deploy` |
 | [obc-data-prepared.md](obc-data-prepared.md) | The prepared sources and the producer `terrain` |
 | [obc-data-producers.md](obc-data-producers.md) | The producers `forest`, `climate`, `colour`, `snow` and `wiki` |
-| [obc-data-cli.md](obc-data-cli.md) | The `obc data` commands, the overview, the operator page, the R2 client, the errors and the JSON output |
+| [obc-data-cli.md](obc-data-cli.md) | The `obc data` commands, the overview, the operator page, the TrailView scenes, the R2 client, the errors and the JSON output |
 | [obc-data.schema.json](obc-data.schema.json) | The JSON Schema of the `--json` output of `obc data`, generated |
 | [wikimedia-content.md](wikimedia-content.md) | The prepared `wiki` source of landmark and peak content |
 | **Planner** | |
@@ -103,8 +103,8 @@ triggers: no Cargo edge carries a vector file, so each reader declares a path tr
 - The sections "Error codes" and "JSON schemas" of `obc-data-cli.md`, and
   `obc-data.schema.json`, are generated from the Rust types of `host/obc-data`. A hand edit
   fails `cargo test -p obc-data`.
-- `content-languages.json` and `photo-pools.json` are read by code at run time
-  (`tools/landmark_capture.py`). They are inputs, not only documents.
+- `content-languages.json` and `photo-pools.json` are inputs, not only documents:
+  `tools/landmark_capture.py` reads them at run time, and `host/obc-pack` compiles them in.
 - Swift and web tests read `vectors/` too. A changed vector can break `companion-ios` and
   `builder/web` with no Rust failure.
 - `tools/check_paths.py` checks that each `src:` target in the guide exists. A renamed spec

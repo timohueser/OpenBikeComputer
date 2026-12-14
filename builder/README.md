@@ -17,6 +17,7 @@ Rust cores behind the bridges (`host/obcm-assemble`, `host/obc-ground-plan`,
 | --- | --- |
 | [`web/`](web/README.md) | The app. `vite.config.ts` has one build mode for each page. |
 | `web/src/planner.ts`, `web/src/Shell.svelte` | The app at `/plan/`: the top bar, one page of `src/pages/` (the table `PAGES`), the footer. The hash selects the page (`lib/routes.ts`). The shell also syncs routes and rides with the device on USB and makes cover pictures in the background. |
+| `web/src/pages/` | One page of the shell each; Explore, Routes, Home and Area keep their parts in a folder of their own. |
 | [`web/src/components/planner/`](web/src/components/planner/README.md), `web/src/lib/planner/` | The route planner and its search. |
 | [`web/src/components/data/`](web/src/components/data/README.md), `web/src/lib/data/` | The operator page of `obc data ui`. Bake opens on current coverage, offered reviews and recovery. |
 | [`web/src/lib/trailview/`](web/src/lib/trailview/README.md) | TrailView: WebGPU and WGSL, the still function, the route lines. |
@@ -73,8 +74,17 @@ python3 builder/wasm/wasm_size_guard.py           # the size budget of the bridg
 ```
 
 `obc suites prepare` installs the npm projects and builds the bridges of the web suites. The
-suites are `web.builder-vitest`, `web.planner-requests`, `web.data-page` and `web.trailview-smoke`;
-`web.trailview-gpu` is manual and needs a GPU.
+suites are `web.builder-vitest`, `web.planner-requests`, `web.data-page`, `web.trailview-wgsl` and
+`web.trailview-smoke`; `web.trailview-gpu` is manual and needs a GPU. `web.builder-vitest` has no
+trigger in `builder/wasm/`, so a change of the bridge alone runs no Vitest test: a Rust test that
+seems to repeat a Vitest test may be the only check of such a change.
+
+The browser journeys are the end-to-end tests of the app. In TrailView, a Vitest test on the CPU
+is often the only CI check of a GPU behaviour. A test goes as covered only when a kept test fails on
+a mutant of each of its asserts, not of one. StrykerJS fails its dry run here (Vite resolves the
+app's `vite/` directory as a URL), so mutate by hand and run `npx vitest run DIR`. Before you chase
+a planner browser failure in a cloud container, run it on unchanged `develop`: `ride-page.test.js`
+and `routes.test.js` fail there too.
 
 ## Gotchas
 
@@ -95,8 +105,9 @@ suites are `web.builder-vitest`, `web.planner-requests`, `web.data-page` and `we
 - The version stamp of the parts bridge is a hash of its tracked sources. After a change of
   `host/obc-trailview-parts`, the bridge or `data/trailview/parts.json`, build the bridges
   again, or the app refuses the package.
-- `web/vite/third-party-licenses.ts` imports no local module: the native search build of
-  `planner/search` loads it in plain Node.
+- `web/vite/third-party-licenses.ts` and `web/vite/stamp-bundle.ts` import no local module: the
+  native search build of `planner/search` and `web/scripts/trailview-stamps.mjs` load them in
+  plain Node.
 - `npm run test:trailview` builds the TrailView page against a fixture. Build for production
   again before you render home views or route pictures.
 - Headless Chromium on Linux without a GPU needs SwiftShader, and its times are not GPU times.
@@ -117,6 +128,15 @@ suites are `web.builder-vitest`, `web.planner-requests`, `web.data-page` and `we
 - A planner draft belongs to the tab that holds the Web Lock `obc-draft:<id>`. Take it with
   `ifAvailable` in one step: a `navigator.locks.query()` and a later request let two tabs take
   the same draft (`web/src/lib/planner/plan-session.svelte.ts`).
+- The library (`web/src/lib/library/store.ts`) keeps no write queue: IndexedDB runs the
+  transactions of a store in the order of their creation, so a write creates its transaction at
+  the call, with no `await` before it but the open. A write that must survive a page that closes
+  at once makes its requests in one task and calls `tx.commit()`; a flush in `pagehide` does not
+  replace this.
+- In tests, `vi.advanceTimersByTimeAsync` does not wait for the `setImmediate` of
+  fake-indexeddb: drain it before you assert that nothing happened yet.
+- MapLibre can move the focus to the close button of a popup as it opens. The planner's `Callout`
+  manages the focus itself, so the arrow keys keep working in its list.
 - After any failed request, both USB clients clear the halts of the record endpoints. A device
   whose USB driver then keeps its data toggle drops the next packet; the fix lives in the
   firmware's vendored driver, not here.
@@ -126,9 +146,10 @@ suites are `web.builder-vitest`, `web.planner-requests`, `web.data-page` and `we
   phone, and the plan pieces' fragment stage one for Intel's Linux driver, whose Chrome runs out
   of memory compiling the plan pipelines at three times it: `tools/check_height_shaders.mjs`.
   Call a large helper once.
-- A build whose stamp code differs from the release's `stamp_version` reads no stamped node, so
-  the stamp workers make every level. A cover render after such a change is slower until the
-  next data release.
+- The stamp version is a hash of the bundled stamp bake (`web/vite/stamp-bundle.ts`), so any
+  change of a module in it, even a refactor of a table, changes it. A build whose version differs
+  from the release's `stamp_version` reads no stamped node, so the stamp workers make every
+  level. A cover render after such a change is slower until the next data release.
 - Where the bake decides, the viewer reads its verdict or applies the same limit: a tunnel end
   reads its `tunnel-end`, and `bins.ts` caps a way's tagged width as
   `host/obc-ground-plan/src/sections.rs` does.
@@ -155,6 +176,13 @@ suites are `web.builder-vitest`, `web.planner-requests`, `web.data-page` and `we
   trace of the GPU main thread before you look for more work.
 - `obc data ui` refuses an `Origin` that is not its own host, so the dev proxy keeps the Host
   header.
+- `web/src/lib/catalog/selection.ts` holds a NUL byte, so `grep` and `rg` call it binary and skip
+  its lines; search it with `rg -a`.
+- To find dead code in `web/`, a TypeScript `findReferences` over each export and member finds
+  more than a grep. Check each hit by hand: a field can be read through a structural interface, by
+  destructuring, or by a browser script that dumps `stats()` whole.
+- `wasm/tests/determinism.rs` includes a support file of `host/obcm-assemble` by `#[path]`, which
+  uses `obcm-testkit`: that dev-dependency is needed although no search in `wasm/` finds a use.
 - The Linux udev rule of [`usb/README.md`](usb/README.md) is needed for WebUSB too.
 - After a production data update, run the route pictures steps of
   [`web/tests/browser/trailview/README.md`](web/tests/browser/trailview/README.md).
