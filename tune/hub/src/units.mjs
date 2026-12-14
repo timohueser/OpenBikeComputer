@@ -1,15 +1,10 @@
 // The statuses of a tune unit and the moves between them. The Worker is the only caller that
-// stores a result; the hub page reads the names and the turns.
+// stores a result.
 
-export const KINDS = ['region', 'country', 'task'];
+const KINDS = ['region', 'country', 'task'];
 
-/** Who acts next in each status. A closed unit is `done`. */
-export const TURN = {
-    queued: 'agent', working: 'agent', check: 'agent', review: 'owner', changes: 'agent', approved: 'agent', blocked: 'owner', done: 'none',
-};
-
-/** The work of the session that claims a unit in this status. */
-const PHASE = { queued: 'tune', changes: 'fix', approved: 'land', check: 'check' };
+/** The statuses in which a unit waits for an agent, and the work of the session that claims it. */
+export const PHASE = { queued: 'tune', changes: 'fix', approved: 'land', check: 'check' };
 /** Where a unit of this phase waits when its session ends without a result. */
 const WAITS = { tune: 'queued', fix: 'changes', land: 'approved', check: 'check' };
 /** Where a unit goes after the verdict of the session that checked its round. `owner` hands the round to the owner. */
@@ -22,7 +17,7 @@ const VERDICT = { approved: 'approved', changes: 'changes', owner: 'review' };
  */
 export const sessionOf = (key, unit) => unit?.model ?? (key.startsWith('country/') ? 'astra-high' : 'claude');
 /** A unit that ends early this many times in a row is blocked. */
-export const ATTEMPTS = 3;
+const ATTEMPTS = 3;
 
 /** An answer that is not a success: the HTTP status and what to tell the caller. */
 export class Refused extends Error {

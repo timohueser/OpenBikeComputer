@@ -2,7 +2,7 @@
 // verdict. The marks of a picture are a list in the order they were made, so Undo takes the last.
 // Positions are shares of the picture's width and height.
 
-import { markdown } from './markdown.js';
+import { esc, markdown } from './markdown.js';
 
 const MARK = '#cc2a93';
 /** The widest marked picture that goes to the agent. */
@@ -24,13 +24,13 @@ async function marked(src, items) {
     canvas.height = Math.round(picture.naturalHeight * scale);
     const context = canvas.getContext('2d'), { width, height } = canvas;
     context.drawImage(picture, 0, 0, width, height);
-    context.strokeStyle = MARK;
-    context.lineWidth = Math.max(3, width / 320);
     context.lineCap = context.lineJoin = 'round';
     const radius = Math.max(12, width / 90);
     let number = 0;
     for (const item of items) {
         if (item.kind === 'stroke') {
+            context.strokeStyle = MARK;
+            context.lineWidth = Math.max(3, width / 320);
             context.beginPath();
             item.points.forEach(([x, y], i) => context[i ? 'lineTo' : 'moveTo'](x * width, y * height));
             context.stroke();
@@ -44,8 +44,6 @@ async function marked(src, items) {
         context.lineWidth = radius / 6;
         context.strokeStyle = '#fff';
         context.stroke();
-        context.strokeStyle = MARK;
-        context.lineWidth = Math.max(3, width / 320);
         context.fillStyle = '#fff';
         context.font = `700 ${Math.round(radius * 1.1)}px sans-serif`;
         context.textAlign = 'center';
@@ -58,7 +56,7 @@ async function marked(src, items) {
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** Draws the review of round `n` of the unit `key` into `view`. */
-export async function review(view, key, n, { api, esc, web, titleOf, image, fail }) {
+export async function review(view, key, n, { api, web, titleOf, image, fail }) {
     const { unit, rounds } = await api(`units/${key}`);
     const round = rounds.find(r => r.n === n);
     if (!round) throw new Error(`${titleOf(key, unit)} has no round ${n}`);
