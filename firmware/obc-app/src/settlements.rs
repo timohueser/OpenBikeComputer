@@ -538,6 +538,7 @@ mod tests {
         assert_eq!(names, ["Westedge"], "a place off the panel has no label");
         let tw = text_width("Westedge", LABEL_FONT) as i32;
         assert_eq!(drawn[0].1.x, 6, "the name stays centred on its place");
+        assert_eq!(drawn[0].1.y, 160 - LABEL_FONT.line_height() as i32 / 2, "and its line is centred on it too");
         assert!(6 - tw / 2 < 0, "and the name is wide enough that the panel really clips it");
     }
 

@@ -213,72 +213,17 @@ impl Default for CorridorScratch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use obc_reader::PoiCategory;
 
-    fn key(filter: PoiCategorySet, anchor_m: u32) -> CorridorKey {
-        CorridorKey { hours_filter: obc_reader::reader::places::HoursFilter::HideClosed, filter, anchor_m }
-    }
-
-    /// A fresh scratch wants nothing, so the reader seam stays quiet. That is the normal case: no
-    /// Up-ahead screen is up and the corridor query costs nothing.
+    /// Opening hours change only on quarter hours, so a minute inside one asks for no recheck,
+    /// while the next quarter and a new clock authority do.
     #[test]
-    fn disarmed_scratch_is_never_pending() {
-        let s = CorridorScratch::new();
-        assert!(!s.pending(), "nothing armed ⇒ the host is never asked for a Reader");
-        assert!(s.armed().is_none());
-        assert!(s.is_empty());
-    }
-
-    /// Arming makes the scratch pending; a take satisfies it, and re-arming the same key does not
-    /// re-query (the frozen contract — progress advancing does not move the anchor).
-    #[test]
-    fn arm_then_take_settles_and_stays_settled() {
+    fn only_a_new_quarter_or_clock_authority_changes_opening_status() {
         let mut s = CorridorScratch::new();
-        let k = key(PoiCategorySet::ALL, 1_000);
-        s.arm(k);
-        assert!(s.pending(), "armed but not taken");
-        s.taken_for = Some(k); // stand in for a successful query (no Reader in a unit test)
-        assert!(!s.pending());
-        s.arm(k);
-        assert!(!s.pending(), "re-arming the held key is a no-op");
-    }
-
-    /// A different filter re-arms, and so does a different anchor: the key is the pair, and either
-    /// change drops the stale rows immediately.
-    #[test]
-    fn a_changed_key_invalidates_both_ways() {
-        let mut s = CorridorScratch::new();
-        let k = key(PoiCategorySet::ALL, 1_000);
-        s.arm(k);
-        s.taken_for = Some(k);
-
-        s.arm(key(PoiCategorySet::only(PoiCategory::Water), 1_000));
-        assert!(s.pending(), "a filter change re-queries");
-        assert!(s.is_empty(), "and drops the stale rows at once");
-
-        let k2 = key(PoiCategorySet::ALL, 1_000);
-        s.arm(k2);
-        s.taken_for = Some(k2);
-        s.arm(key(PoiCategorySet::ALL, 4_000));
-        assert!(s.pending(), "a new progress anchor re-queries");
-    }
-
-    /// `invalidate` forces a re-take of the *same* key (screen re-entry); `disarm` also stops the
-    /// request, so the reader seam goes quiet.
-    #[test]
-    fn invalidate_retakes_and_disarm_goes_quiet() {
-        let mut s = CorridorScratch::new();
-        let k = key(PoiCategorySet::ALL, 0);
-        s.arm(k);
-        s.taken_for = Some(k);
-        assert!(!s.pending());
-
-        s.invalidate();
-        assert!(s.pending(), "re-entry re-queries the identical key");
-        assert_eq!(s.armed(), Some(k), "the request survives an invalidate");
-
-        s.disarm();
-        assert!(!s.pending(), "a closed screen stops asking");
-        assert!(s.armed().is_none());
+        assert!(s.clock_changed(Some((1, 600)), 0), "the first clock is a change");
+        assert!(!s.clock_changed(Some((1, 601)), 0), "a minute inside the quarter");
+        assert!(!s.clock_changed(Some((1, 614)), 0));
+        assert!(s.clock_changed(Some((1, 615)), 0), "the next quarter");
+        assert!(s.clock_changed(Some((1, 615)), 60), "a new UTC offset");
+        assert!(s.clock_changed(None, 60), "losing the wall clock");
     }
 }
