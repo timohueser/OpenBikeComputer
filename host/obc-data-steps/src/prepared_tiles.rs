@@ -314,6 +314,27 @@ fn add(job: &mut Job, tile: &Tile, batch: &mut Vec<String>) -> Result<(), String
     Ok(())
 }
 
+/// `uv run python ARGS` in the repository root, with the packages of `groups` of `pyproject.toml`.
+pub(crate) fn uv(root: &Path, groups: &[&str], args: &[&str]) -> Result<Command, String> {
+    let mut command = Command::new("uv");
+    command.args(["run", "--locked", "--offline", "--no-default-groups", "--no-python-downloads"]);
+    command.args(groups.iter().flat_map(|group| ["--group", group])).arg("python").args(args);
+    command.env("UV_PYTHON", obc_data::engine::python_executable(root)?).env("UV_NO_SYNC", "0");
+    Ok(command)
+}
+
+/// Some blocks of a producer, as `(x, y)`.
+type Blocks = Result<BTreeSet<(u32, u32)>, String>;
+
+/// The blocks of each of `outlines`, where `blocks` gives those that one outline meets.
+pub(crate) fn blocks_of(outlines: &[Coverage], blocks: fn(&Coverage) -> Blocks) -> Blocks {
+    let mut found = BTreeSet::new();
+    for outline in outlines {
+        found.extend(blocks(outline)?);
+    }
+    Ok(found)
+}
+
 /// The regions of `scope`, and the id of its region.
 pub(crate) fn regions(scope: &Scope) -> Result<(Regions, String), String> {
     let settings =
