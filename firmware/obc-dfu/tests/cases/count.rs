@@ -36,6 +36,11 @@ fn a_jump_reports_a_revert_and_a_revert_that_failed() {
     let (rollback, restore) = (Rung::Rollback { may_jump }, Rung::Restore { may_jump });
     let install = Rung::Install { may_jump };
     assert_eq!(before_jump(1, install, Outcome::Installed), (1, Report::Plain));
+    assert_eq!(
+        before_jump(3, install, Outcome::Installed),
+        (1, Report::Plain),
+        "a resumed install starts its trial at one"
+    );
     assert_eq!(before_jump(2, install, Outcome::GaveUp), (2, Report::Plain));
     for rung in [rollback, restore] {
         assert_eq!(before_jump(5, rung, Outcome::Restored), (4, Report::Reverted));

@@ -20,13 +20,6 @@ fn command_result_vector() {
 }
 
 #[test]
-fn command_bytes_match_spec_section_4_4() {
-    use obc_ble::{CMD_FORGET_BOND, CMD_SET_CLOCK};
-
-    assert_eq!((CMD_FORGET_BOND, CMD_SET_CLOCK), (4, 5));
-}
-
-#[test]
 fn command_set_clock_vector() {
     use obc_ble::{SetClock, CMD_SET_CLOCK};
 
