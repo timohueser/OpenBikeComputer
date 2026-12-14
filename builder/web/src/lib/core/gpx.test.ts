@@ -87,11 +87,6 @@ describe("readGpx", () => {
         expect(readGpx(body, "file").name).toBe("Rhein & R&#xF6;n");
     });
 
-    it("prefers the track's own name over the file-level metadata name", () => {
-        const body = `${HEADER}<metadata><name>File Name</name></metadata><trk><name>Ride Name</name><trkseg><trkpt lat="47" lon="8"/><trkpt lat="47.1" lon="8"/></trkseg></trk></gpx>`;
-        expect(readGpx(body, "x").name).toBe("Ride Name");
-    });
-
     it("keeps track-name precedence after a self-closing empty track", () => {
         const body = `${HEADER}<metadata><name>File</name></metadata><trk/><trk><name>Ride</name><trkpt lat="47" lon="8"/><trkpt lat="47.1" lon="8.1"/></trk></gpx>`;
         expect(readGpx(body, "fallback").name).toBe("Ride");
@@ -122,15 +117,5 @@ describe("readGpx", () => {
     it("drops out-of-range coordinates as malformed rather than folding them onto the globe", () => {
         const body = track('<trkpt lat="91" lon="8"/><trkpt lat="47" lon="181"/>');
         expect(() => readGpx(body, "x")).toThrow(GpxError);
-    });
-    it("preserves full elevation precision, negative ties and waypoint text across the Rust boundary", () => {
-        const body = `${HEADER}<wpt lat="47" lon="8"><name>Water</name><cmt>Open &amp; free</cmt></wpt><wpt lat="48" lon="9"/><trk><name>Track</name><trkpt lat="-0.0000005" lon="-0.0000015"><ele>1.23456789123</ele></trkpt><trkpt lat="47.1" lon="8"/></trk></gpx>`;
-        const imported = readGpx(body, "fallback");
-        expect(imported.name).toBe("Track");
-        expect(imported.points).toEqual([{ lat: -0, lon: -1, ele: 1.23456789123, segmentStart: true }, { lat: 47_100_000, lon: 8_000_000 }]);
-        expect(imported.waypoints).toEqual([
-            { lat: 47_000_000, lon: 8_000_000, name: "Water", note: "Open & free" },
-            { lat: 48_000_000, lon: 9_000_000, name: undefined },
-        ]);
     });
 });

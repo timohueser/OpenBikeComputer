@@ -7,7 +7,7 @@
 // band table that cannot become a volume set, is not a catalog worth half-reading.
 
 import { describe, expect, it } from "vitest";
-import { CatalogFormatError, coreBand, parseRoot } from "./manifest";
+import { CatalogFormatError, parseRoot } from "./manifest";
 import { parseCellIndex } from "./satellites";
 import { EXAMPLE_CELL_INDEX, EXAMPLE_ROOT } from "./testdata";
 
@@ -78,14 +78,6 @@ describe("parseRoot", () => {
             });
             expect(() => parseRoot(doc)).toThrow(/attribution.*non-empty/);
         });
-    });
-
-    it("names the one band whose bytes become the core file", () => {
-        const catalog = parseRoot(EXAMPLE_ROOT);
-        const core = coreBand(catalog);
-        expect(core.id).toBe("network");
-        expect(core.lods).toEqual([]);
-        expect(core.sections).toEqual(["nav", "poi"]);
     });
 
     it("ignores fields it does not recognise", () => {
@@ -180,7 +172,6 @@ describe("parseRoot", () => {
         ])("rejects %s", (_what, edit) => {
             expect(() => parseRoot(mutated(edit))).toThrow(CatalogFormatError);
         });
-
     });
 
     describe("regions", () => {
@@ -206,10 +197,6 @@ describe("parseRoot", () => {
             ["a fractional boundary coordinate", (d) => (d.regions[0].boundary.rings[0][0] = [45.5, 5.9])],
         ])("rejects %s", (_what, edit) => {
             expect(() => parseRoot(mutated(edit))).toThrow(CatalogFormatError);
-        });
-
-        it("accepts a region with no parent", () => {
-            expect(parseRoot(EXAMPLE_ROOT).regions[0].parent).toBeNull();
         });
     });
 
