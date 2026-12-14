@@ -41,7 +41,7 @@ obc exec cargo run --release -p obc-ground-plan --example debug -- \
   [--census] [--bench] [--faces-bench [--runs N]]
 obc exec cargo run --release -p obc-ground-plan --example debug -- --sheet COLUMNS,out.png,a.png,...
 obc exec cargo run --release -p obc-ground-plan --example debug -- \
-  requests --out DIR (--places NAMES | --all) [--runs 5]   # requests for check 7 and the timing page
+  requests --out DIR (--places NAMES | --all) [--runs 5] [--meshes]   # requests for check 7 and the timing page
 ```
 
 `requests` writes per cell its request bytes and an entry of `index.json`: the plan digest, the

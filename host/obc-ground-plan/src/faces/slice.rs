@@ -125,6 +125,8 @@ pub struct Half {
 pub struct Map {
     pub verts: Vec<P>,
     pub half: Vec<Half>,
+    /// Half-edge indices by start vertex, end vertex, then original index.
+    pub ordered: Vec<u32>,
     /// The outgoing half-edges of vertex v: `out[start[v]..start[v + 1]]`, by angle (counter-clockwise
     /// in x, y).
     start: Vec<u32>,
@@ -364,7 +366,8 @@ impl Map {
         for v in 0..verts.len() {
             start[v + 1] += start[v];
         }
-        let mut out: Vec<u32> = order.iter().map(|x| x.1).collect();
+        let ordered: Vec<u32> = order.into_iter().map(|x| x.1).collect();
+        let mut out = ordered.clone();
         let dir = |h: u32| {
             let e = half[h as usize];
             let (a, b) = (verts[e.a as usize], verts[e.b as usize]);
@@ -373,16 +376,15 @@ impl Map {
         for v in 0..verts.len() {
             out[start[v] as usize..start[v + 1] as usize].sort_by(|&x, &y| by_angle(dir(x), dir(y)));
         }
-        Map { verts, half, start, out, patches: patches.len() }
+        Map { verts, half, ordered, start, out, patches: patches.len() }
     }
 
     pub fn point(&self, v: u32) -> P {
         self.verts[v as usize]
     }
 
-    /// The group of each patch: patches of one key that share an edge, and not across a cell line
-    /// unless `across`. `key` gives each patch's key.
-    pub fn groups(&self, key: &[u32], across: bool) -> Vec<u32> {
+    /// Patches with equal labels sharing an edge within a cell form one group.
+    pub fn groups<T: PartialEq>(&self, key: &[T]) -> Vec<u32> {
         let mut root: Vec<u32> = (0..self.patches as u32).collect();
         fn find(root: &mut [u32], i: u32) -> u32 {
             let mut i = i;
@@ -400,7 +402,7 @@ impl Map {
             if key[e.patch as usize] != key[other as usize] {
                 continue;
             }
-            if !across && on_cell_line(self.point(e.a), self.point(e.b)) {
+            if on_cell_line(self.point(e.a), self.point(e.b)) {
                 continue;
             }
             let (x, y) = (find(&mut root, e.patch), find(&mut root, other));
@@ -662,7 +664,7 @@ mod tests {
         assert_eq!(border, 4, "the window's four sides");
         assert!(inner > 0 && inner % 2 == 0);
         let key = vec![0; 3];
-        let one = map.groups(&key, false);
+        let one = map.groups(&key);
         let loops = map.loops(&one);
         assert_eq!(loops.len(), 1, "one group, the window: {loops:?}");
         assert_eq!(loops[0].2, 2 * 100 * 100);

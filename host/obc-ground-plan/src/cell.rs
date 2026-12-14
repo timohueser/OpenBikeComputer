@@ -74,21 +74,26 @@ pub fn build_request(
 /// `build_request`, then the storeys over the ground: their faces, their records after storey 0's in the one block
 /// (`records::storeys`) and what their shells read. The graph splits each way at the end lines that the tiles carry
 /// (`graph::level_tags::split`). Storey 0's faces and far block are those of `build_request`.
+/// Records-only builds skip shell and detail placement but still append every storey's records.
 pub fn build_storeys(
     request: Request,
+    mesh: bool,
     cache: &mut TileCache,
     rules: &Rules,
     now: &mut dyn FnMut() -> f64,
 ) -> Result<CellBuild, String> {
     let (mut b, input) = stages(now(), request, cache, rules, now)?;
     let start = now();
-    add_storeys(&mut b, &input, rules);
+    add_storeys(&mut b, &input, rules, mesh);
     b.storey_time = now() - start;
     Ok(b)
 }
 
-fn add_storeys(b: &mut CellBuild, input: &CellInput, rules: &Rules) {
-    b.storeys = records::storeys(&b.graph, input, rules, b.key, &mut b.records);
+fn add_storeys(b: &mut CellBuild, input: &CellInput, rules: &Rules, mesh: bool) {
+    b.storeys = records::storeys(&b.graph, input, rules, b.key, &mut b.records, mesh);
+    if !mesh {
+        return;
+    }
     b.storeys.edges = mesh::edges::place(&b.graph, input, rules);
     b.storeys.details = mesh::details::place(&b.graph, input, rules, &b.records);
     let plan = &b.faces;
@@ -165,7 +170,11 @@ fn angled_deck_ends_share_the_ground_carriageway_label() {
     let input = input_of(cell(), &[line("road", &tags, &[[0.0, 0.0], [30.0, 40.0]])]);
     let rules = Rules::embedded();
     let mut b = level_0(&input, rules, 0.0, &mut || 0.0);
-    add_storeys(&mut b, &input, rules);
+    let mut records_only = level_0(&input, rules, 0.0, &mut || 0.0);
+    add_storeys(&mut records_only, &input, rules, false);
+    add_storeys(&mut b, &input, rules, true);
+    assert_eq!(records_only.records, b.records);
+    assert!(records_only.storeys.plans.is_empty());
     let mesh = mesh::shell::mesh_storeys(cell(), &b.storeys, &b.records, &rules.structures).unwrap();
     let mut ends = std::collections::BTreeSet::new();
     for (&[a, c], &label) in &b.storeys.ground_ends {

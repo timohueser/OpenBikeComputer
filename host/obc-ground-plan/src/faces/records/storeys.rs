@@ -4,7 +4,9 @@
 //! The bins list no candidate item of a storey over the ground: the mesh names its faces' labels, and no reader
 //! decides one by point.
 
-use super::{encode, BEYOND, BLEND, CAND, DISC, HEADER, JR, JR_ARM, LABEL, LEG_SHIFT, LINE, SAMPLE, STOREY};
+use super::{
+    boundaries, encode, BEYOND, BLEND, CAND, DISC, HEADER, JR, JR_ARM, LABEL, LEG_SHIFT, LINE, SAMPLE, STOREY,
+};
 use super::{BINS, JUNCTION};
 use crate::faces::deck::{clearance, mouths, DeckWay, Decks, Storeys, PIER_NEAR_M};
 use crate::faces::{candidates, window, Rules, Sliced, LAYERS};
@@ -15,7 +17,14 @@ use crate::CellInput;
 
 /// The storeys over the ground near the cell, the lowest first, with their records merged into `near` (storey 0's
 /// block). A storey with no deck near the cell has no plan; without the feature `storeys` there is none.
-pub fn storeys(graph: &WayGraph, input: &CellInput, rules: &Rules, cell: CellKey, near: &mut Vec<u32>) -> Storeys {
+pub fn storeys(
+    graph: &WayGraph,
+    input: &CellInput,
+    rules: &Rules,
+    cell: CellKey,
+    near: &mut Vec<u32>,
+    mesh: bool,
+) -> Storeys {
     if !cfg!(feature = "storeys") {
         return Storeys::default();
     }
@@ -28,10 +37,21 @@ pub fn storeys(graph: &WayGraph, input: &CellInput, rules: &Rules, cell: CellKey
             continue;
         }
         let s = Sliced::new(&c);
-        let faces = s.cell(&c, cell, k);
-        let plan = s.plan(cell, k, &s.map(), &s.labels);
-        let sub = encode(cell, graph, input, rules, (&c.lines, &[]), (&c.cands, &c.walk_ends), &plan, false);
+        let sub = encode(
+            cell,
+            graph,
+            input,
+            rules,
+            (&c.lines, &[]),
+            (&c.cands, &c.walk_ends),
+            boundaries(&s.map(), &s.labels),
+            false,
+        );
         *near = merge(near, &sub.words, k, &|w| DeckWay::of(graph, input, rules, w, &decks).finish_bits());
+        if !mesh {
+            continue;
+        }
+        let faces = s.cell(&c, cell, k);
         for w in faces.faces.iter().filter_map(|f| f.material) {
             if let Err(k) = out.ways.binary_search_by_key(&w, |x| x.0) {
                 let clear = clearance(graph, input, rules, w);
