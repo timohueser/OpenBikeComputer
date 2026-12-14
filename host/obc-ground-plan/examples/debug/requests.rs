@@ -10,6 +10,7 @@ use std::time::Instant;
 use obc_ground_plan::cell::{build_cell, build_storeys, far_request, CellBuild, STAGES};
 use obc_ground_plan::faces::records::check::far_matches_near;
 use obc_ground_plan::frame::CellKey;
+use obc_ground_plan::mesh::{mesh_cell, shell::mesh_storeys, Reads, Rim};
 use obc_ground_plan::terrain::Terrain;
 use obc_ground_plan::tile::TileCache;
 use obc_ground_plan::transport::{fnv, Flat, Request};
@@ -42,11 +43,49 @@ fn median(mut values: Vec<f64>) -> f64 {
     values[values.len() / 2]
 }
 
+fn little(words: &[u32]) -> Vec<u8> {
+    words.iter().flat_map(|w| w.to_le_bytes()).collect()
+}
+
+/// Give both meshers the same neighbourhood, including cells outside the selected views.
+fn mesh_check(
+    fix: &mut Fixture,
+    rims: &mut BTreeMap<CellKey, Rim>,
+    b: &CellBuild,
+    out: &Path,
+) -> Result<Value, String> {
+    let rules = obc_ground_plan::faces::Rules::embedded();
+    let key = b.key;
+    let rim = Rim::of(&b.faces);
+    rims.insert(key, rim.clone());
+    let mut around = Vec::new();
+    for y in key.y - 1..=key.y + 1 {
+        for x in key.x - 1..=key.x + 1 {
+            let k = CellKey { x, y };
+            if let std::collections::btree_map::Entry::Vacant(slot) = rims.entry(k) {
+                let cell = build_cell(&fix.request(k).encode(), rules, &mut || 0.0)?;
+                slot.insert(Rim::of(&cell.faces));
+            }
+            around.push(rims[&k].clone());
+        }
+    }
+    let file = format!("{}-{}.rims", key.x, key.y);
+    let words: Vec<_> = around.iter().flat_map(Rim::to_words).collect();
+    crate::write(&out.join(&file), &little(&words))?;
+    let reads = Reads::of(&b.faces, &around);
+    let mesh = mesh_cell(&b.faces, &b.records, &reads, &mut || 0.0).map_err(|e| format!("{e:?}"))?;
+    let upper = mesh_storeys(key, &b.storeys, &b.records, &rules.structures).map_err(|e| format!("{e:?}"))?;
+    Ok(json!({"rims": file, "rim": fnv(&little(&rim.to_words())), "near": fnv(&little(&b.records)),
+              "ground": fnv(&mesh.to_bytes()), "storeys": fnv(&upper.to_bytes())}))
+}
+
 pub fn run() -> Result<(), String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let (mut out, mut places, mut all, mut runs) = (None::<PathBuf>, Vec::new(), false, 5usize);
     let mut views = root.join("builder/web/tests/browser/trailview/road-views-top.json");
     let mut dir = fixture::default_dir();
+    let mut meshes = false;
+    let mut rims = BTreeMap::new();
     let mut args = std::env::args().skip(2);
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
@@ -54,6 +93,7 @@ pub fn run() -> Result<(), String> {
             "--out" => out = Some(value()?.into()),
             "--places" => places = value()?.split(',').map(String::from).collect(),
             "--all" => all = true,
+            "--meshes" => meshes = true,
             "--runs" => runs = value()?.parse().map_err(|_| "--runs: a count")?,
             "--views" => views = value()?.into(),
             "--fixture" => dir = value()?.into(),
@@ -91,10 +131,14 @@ pub fn run() -> Result<(), String> {
         let fail = |e: String| format!("cell {}/{}: {e}", key.x, key.y);
         let flat = Flat::of(last);
         // The bridge's digest: with the storeys, of the build with them.
+        let mut mesh = Value::Null;
         let digest = if cfg!(feature = "storeys") {
             let request = Request::decode(&bytes).map_err(fail)?;
-            let with = build_storeys(request, &mut TileCache::new(4), rules, &mut clock).map_err(fail)?;
+            let with = build_storeys(request, true, &mut TileCache::new(4), rules, &mut clock).map_err(fail)?;
             let with = CellBuild { request: Some(fnv(&bytes)), ..with };
+            if meshes {
+                mesh = mesh_check(&mut fix, &mut rims, &with, &out).map_err(fail)?;
+            }
             Flat::of(&with).digest(&with).map_err(fail)?
         } else {
             flat.digest(last).map_err(fail)?
@@ -148,7 +192,7 @@ pub fn run() -> Result<(), String> {
         native.insert("far".into(), json!(median(far_ms)));
         index.push(json!({
             "cell": [key.x, key.y], "file": file, "places": names, "request": fnv(&bytes), "digest": digest,
-            "records": records, "faces": faces,
+            "records": records, "faces": faces, "mesh": mesh,
             "far": far, "far_bytes": far_bytes, "far_check": counts, "native": native, "sources": sources(&fixture_dir, key),
         }));
     }

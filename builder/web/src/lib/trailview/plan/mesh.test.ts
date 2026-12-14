@@ -13,9 +13,10 @@ describe('the mesh reader', () => {
         // The north-west cell of zoom-13 tile 4286/2888, the tile of the vector: its roads lie there.
         const request = new CellRequest(4286 * 8, 2888 * 8);
         request.add_tile(4286, 2888, readFileSync(new URL('../../../../../../specs/vectors/trailview-features.bin', import.meta.url)));
-        const plan = build(request, false), input = plan.mesh_input();
+        const plan = build(request, false, true), rim = plan.rim(), input = plan.mesh_input();
+        plan.free();
         try {
-            const mesh = cellMesh(input.mesh(plan.rim())!.buffer as ArrayBuffer), corners = mesh.corners.length / 2;
+            const mesh = cellMesh(input.mesh(rim).buffer as ArrayBuffer), corners = mesh.corners.length / 2;
             expect(mesh.triangles.length).toBeGreaterThan(0);
             let k = 0;
             for (const { count, base } of mesh.runs) for (let n = 0; n < 3 * count; n++, k++) expect(mesh.triangles[k] + base).toBeLessThan(corners);
@@ -35,7 +36,6 @@ describe('the mesh reader', () => {
             expect(inside).toBeGreaterThan(0);
         } finally {
             input.free();
-            plan.free();
         }
     });
 
@@ -47,9 +47,10 @@ describe('the mesh reader', () => {
             const bytes = readFileSync(new URL(`${tiles[t]}/${tiles[t + 1]}.bin`, fixture));
             request.add_tile(tiles[t], tiles[t + 1], bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : bytes);
         }
-        const plan = build(request, false), input = plan.mesh_input();
+        const plan = build(request, false, true), rim = plan.rim(), input = plan.mesh_input();
+        plan.free();
         try {
-            const storeys = cellMesh(meshBytes(input.mesh(plan.rim())!, input.storeys())).storeys!, corners = storeys.offsets.length;
+            const storeys = cellMesh(meshBytes(input.mesh(rim), input.storeys())).storeys!, corners = storeys.offsets.length;
             expect(storeys.corners.length).toBe(2 * corners);
             expect([...storeys.triangles, ...storeys.slots].every(c => c < corners)).toBe(true);
             expect(storeys.top).toBeGreaterThan(0);
@@ -66,7 +67,6 @@ describe('the mesh reader', () => {
             expect(ranges.every(({ node, draw }) => node < 16 && draw < 5)).toBe(true);
         } finally {
             input.free();
-            plan.free();
         }
     });
 });

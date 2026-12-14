@@ -1159,13 +1159,6 @@ impl Sliced {
     fn map(&self) -> Map {
         Map::new(snap_round(&self.patches))
     }
-
-    /// The faces of a map of patches with a label per patch.
-    fn plan(&self, cell: CellKey, level: i8, map: &Map, labels: &[Label]) -> FacePlan {
-        let mut stats = self.stats.clone();
-        stats.patches = labels.len() as u32;
-        output(cell, level, map, labels, stats)
-    }
 }
 
 /// A face edge lies on a line's end line where its ends lie within this many units of it: the slice rounds
@@ -2259,25 +2252,13 @@ fn decide(cands: &[Cand], lines: &[WayLine], mut at: Vec<u32>, q: [i64; 2]) -> L
     label
 }
 
-/// The faces from the labelled patches: patches of one label that share an edge, not across a cell
-/// line, form a face.
-fn output(cell: CellKey, level: i8, map: &Map, labels: &[Label], mut stats: FaceStats) -> FacePlan {
-    let mut ids: Vec<Label> = Vec::new();
-    let key: Vec<u32> = labels
-        .iter()
-        .map(|l| match ids.iter().position(|x| x == l) {
-            Some(i) => i as u32,
-            None => {
-                ids.push(*l);
-                ids.len() as u32 - 1
-            }
-        })
-        .collect();
-    let groups = map.groups(&key, false);
+type Shape = (u32, Loop, Vec<Loop>);
+
+fn shapes(map: &Map, groups: &[u32]) -> Vec<Shape> {
     // One face per outer loop of a group; a hole belongs to the least outer loop of its group that
     // holds it. A group splits where the precision collapses a part of it to a point or a line.
     let mut by_group: BTreeMap<u32, (Vec<Loop>, Vec<Loop>)> = BTreeMap::new();
-    for lp in map.loops(&groups) {
+    for lp in map.loops(groups) {
         let entry = by_group.entry(lp.0).or_default();
         if lp.2 > 0 {
             entry.0.push(lp);
@@ -2286,7 +2267,7 @@ fn output(cell: CellKey, level: i8, map: &Map, labels: &[Label], mut stats: Face
         }
     }
     let points = |lp: &Loop| -> Vec<P> { lp.1.iter().map(|&v| map.point(v)).collect() };
-    let mut shapes: Vec<(u32, Loop, Vec<Loop>)> = Vec::new();
+    let mut shapes: Vec<Shape> = Vec::new();
     for (g, (outers, holes)) in by_group {
         let first = shapes.len();
         shapes.extend(outers.into_iter().map(|o| (g, o, Vec::new())));
@@ -2301,6 +2282,37 @@ fn output(cell: CellKey, level: i8, map: &Map, labels: &[Label], mut stats: Face
             }
         }
     }
+    shapes
+}
+
+fn halves<'a>(outer: &'a Loop, holes: &'a [Loop]) -> impl Iterator<Item = u32> + 'a {
+    outer.3.iter().chain(holes.iter().flat_map(|h| &h.3)).copied()
+}
+
+/// Interior boundaries in the same order as `output`. Only halves of surviving rings count:
+/// rounding can collapse a loop. Compacting vertex indices preserves their order.
+fn boundaries<'a>(map: &'a Map, labels: &'a [Label]) -> impl Iterator<Item = (P, P, Label, Label)> + 'a {
+    let mut live = vec![false; map.half.len()];
+    for (_, outer, holes) in shapes(map, &map.groups(labels)) {
+        for h in halves(&outer, &holes) {
+            live[h as usize] = true;
+        }
+    }
+    map.ordered.iter().filter_map(move |&h| {
+        let e = &map.half[h as usize];
+        if e.a >= e.b || !live[h as usize] || e.twin == NONE || !live[e.twin as usize] {
+            return None;
+        }
+        let twin = &map.half[e.twin as usize];
+        Some((map.point(e.a), map.point(e.b), labels[e.patch as usize], labels[twin.patch as usize]))
+    })
+}
+
+/// The faces from the labelled patches: patches of one label that share an edge, not across a cell
+/// line, form a face.
+fn output(cell: CellKey, level: i8, map: &Map, labels: &[Label], mut stats: FaceStats) -> FacePlan {
+    let groups = map.groups(labels);
+    let shapes = shapes(map, &groups);
     let mut used: Vec<u32> =
         shapes.iter().flat_map(|(_, o, hs)| o.1.iter().chain(hs.iter().flat_map(|h| &h.1)).copied()).collect();
     used.sort_unstable();
@@ -2321,7 +2333,7 @@ fn output(cell: CellKey, level: i8, map: &Map, labels: &[Label], mut stats: Face
             rings.extend(holes.iter().map(|h| ring(&h.1)));
             let inside =
                 outer.1.iter().map(|&v| map.point(v)).all(|p| (0..=c).contains(&p[0]) && (0..=c).contains(&p[1]));
-            let halves: Vec<u32> = outer.3.iter().chain(holes.iter().flat_map(|h| &h.3)).copied().collect();
+            let halves: Vec<u32> = halves(&outer, &holes).collect();
             let face = Face {
                 id: 0,
                 owner: l.owner,

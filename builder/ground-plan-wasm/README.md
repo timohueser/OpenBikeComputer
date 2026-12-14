@@ -28,6 +28,8 @@ It writes the requests of every fixture cell into a temporary folder, builds eac
 the package, and fails on a plan digest or a far block that differs from the native one; a refused
 far block counts as `refused: …` on both sides. The native `requests` fails where a cell's far-only
 build gives another far block than its full build, or its far block breaks the crate's check.
+For a smaller sample, add `--meshes` to `requests` and run `node builder/ground-plan-wasm/check.mjs DIR`.
+It also compares the near records including decks, the rim and both meshes with the same neighbour rims.
 
 | File | What it holds |
 | --- | --- |
@@ -65,7 +67,8 @@ select it to copy. The copy button works only in a secure context, such as `loca
 ## Pitfalls
 
 - A `CellRequest` and a `CellPlan` hold WASM memory until `free()`. `build` and `far` take their
-  request: a `free()` after them throws.
+  request. Read the rim and any `mesh_input()` before `into_records()`, which consumes the plan.
+  Free the mesh input after use. Pass `false` as the third argument of `build` for records alone.
 - `far(request)` gives a cell's far block alone, without faces, records or rim: the
   `CellPlan.far()` of a `build` of the same request. `CellPlan.far()` throws where the crate
   refused the far block; the records and the rim of that plan are good.

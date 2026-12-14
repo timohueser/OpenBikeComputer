@@ -9,7 +9,7 @@ import WATERWAY_RULES from '../../../../../../data/trailview/waterways.json' wit
 import PLAN_RULES from '../../../../../../data/trailview/plan.json' with { type: 'json' };
 import { PARAPET_M, ROAD_PORTAL } from '../structures/clearance';
 import { alongOf, approaches } from './approaches';
-import { along, BUILT_M, builtNear, gridOf, houseBox, LEFT, near, RIGHT, townOf, type Grid, type Town } from './town';
+import { BUILT_M, builtNear, gridOf, houseBox, near, townOf, type Grid, type Town } from './town';
 
 /** Words of a primitive record. */
 export const RECORD = 16;
@@ -28,7 +28,7 @@ export const INSIDE = 1 << 30;
  * building or a river area, gives the mask its inside, where nothing stands. The sea holds the
  * ground inside it under its bed, as a lake does, and leaves the land as it is.
  */
-export const ROAD = 1, PATH = 2, EDGE = 3, LAKE = 4, JUNCTION = 5, RIVER = 6, STREAM = 7, BRIDGE = 8, TUNNEL = 9, RAIL = 10, PAD = 11, AREA = 12, SEA = 13, CORNER = 14;
+export const ROAD = 1, PATH = 2, EDGE = 3, LAKE = 4, RIVER = 6, STREAM = 7, BRIDGE = 8, TUNNEL = 9, RAIL = 10, PAD = 11, AREA = 12, SEA = 13;
 /** Road flags: the round caps of the core and the cone at the start and the end. */
 const CORE_A = 2, CORE_B = 4, CONE_A = 8, CONE_B = 16;
 const PORTAL_A = 32, PORTAL_B = 64;
@@ -54,7 +54,7 @@ export const SHOULDER_M: Partial<Record<Surface, number>> = { main: 0.6, road: 0
 export const RAIL_CODE = codeOf('rail'), PAVING_CODE = codeOf('paving');
 /** The road surfaces that a sidewalk can run beside and a junction's corner rounds, and their codes. */
 const PAVED_ROADS: Surface[] = ['main', 'road', 'oneway'];
-export const PAVED_CODES = PAVED_ROADS.map(codeOf), ROAD_CODE = codeOf('road');
+export const PAVED_CODES = PAVED_ROADS.map(codeOf);
 /** The path classes that a town paves where they have no `surface` tag. */
 const TOWN_PATHS = ['footway', 'pedestrian', 'cycleway', 'steps'];
 const PAVED: Record<string, number> = { motorway: 6, trunk: 5, primary: 4, secondary: 3.25, tertiary: 3, unclassified: 2.5, residential: 2.5, service: 2, living_street: 2 };
@@ -79,8 +79,8 @@ const CABLES = ['suspension', 'simple-suspension', 'cable-stayed'];
 /**
  * The profile of a road or path class, as `Profile` in stamp-core.wgsl. The core holds the road height
  * ± `tol`. The cut and the fill (rise per metre) widen until they stop binding `reach` metres past the
- * core. A level stamps a way only where `least` metres of its cut and fill fit inside the buffer. A road in a
- * town has a sidewalk `walk` metres wide on each side where a building is near, at the height of its edge. The
+ * core. A level stamps a way only where `least` metres of its cut and fill fit inside the buffer. A road has a
+ * sidewalk `walk` metres wide on each side marked by its alignment, at the height of its edge. The
  * table keeps `tilt` and `ditch` of the class rules.
  */
 export interface Profile { tol: number; reach: number; least: number; cut: number; fill: number; tilt: number; walk: number; ditch: number }
@@ -125,20 +125,16 @@ export function featureTile({ level, x, y }: Node): Node | undefined {
     return z < LOW ? undefined : { level: z, x: x >> (level - z), y: y >> (level - z) };
 }
 
-/**
- * How traffic runs on a one-way road: 1 along its line, -1 against it, 0 by turns; none on a two-way road.
- * A motorway and a roundabout are one-way unless OSM says otherwise.
- */
-function onewayOf({ highway = '', oneway = '', junction = '' }: Record<string, string>): Line['oneway'] {
-    if (!oneway) return ['motorway', 'motorway_link'].includes(highway) || junction === 'roundabout' ? 1 : undefined;
-    return ({ yes: 1, true: 1, 1: 1, '-1': -1, reverse: -1, reversible: 0, alternating: 0 } as Record<string, 1 | -1 | 0>)[oneway];
+/** Includes alternating traffic, which also has no centre line. */
+function onewayOf({ highway = '', oneway = '', junction = '' }: Record<string, string>): boolean {
+    if (!oneway) return ['motorway', 'motorway_link'].includes(highway) || junction === 'roundabout';
+    return ['yes', 'true', '1', '-1', 'reverse', 'reversible', 'alternating'].includes(oneway);
 }
 
 /** The prototype's road surface of a highway (`road_surface` in its bake); `town` where a building is near. */
 export function surfaceOf(tags: Record<string, string>, town = false): Surface {
     const { highway = '', surface = '', tracktype = '' } = tags;
-    // Traffic that takes turns, or changes its direction, keeps no line in the middle either.
-    const main = onewayOf(tags) !== undefined ? 'oneway' : 'main';
+    const main = onewayOf(tags) ? 'oneway' : 'main';
     if (['asphalt', 'paved', 'concrete', 'paving_stones', 'sett', 'chipseal'].includes(surface)) return MAIN.slice(0, 4).includes(highway) ? main : 'road';
     if (['gravel', 'compacted', 'fine_gravel', 'pebblestone'].includes(surface)) return 'gravel';
     if (['dirt', 'ground', 'earth', 'mud', 'unpaved', 'sand'].includes(surface)) return 'dirt';
@@ -191,7 +187,7 @@ export function classPaint(cls: string, surface?: string): { code: number; marke
 /** The width of a line's sidewalks where it has them. */
 export const walkOf = (line: Line) => Object.values(PROFILES)[line.profile].walk;
 
-/** The width of a road's sidewalks where a building is near: a paved road of a class that has them, but for a ford. */
+/** The possible sidewalk width for curve subdivision, even where individual spans have none. */
 export const sidewalkOf = (tags: Record<string, string>, surface: Surface) =>
     PAVED_ROADS.includes(surface) && !(tags.ford && tags.ford !== 'no') && Object.hasOwn(CLASS_RULES, tags.highway) ? PROFILES[tags.highway].walk : 0;
 
@@ -225,10 +221,9 @@ export interface Line {
     portalDrop?: [number[], number[]];
     /** A track's count of sleepers from its start at each vertex, whole at its OSM vertices; whether a contact wire hangs over it. */
     sleepers?: number[]; wire?: boolean;
-    /** A town road's sides with a sidewalk per segment, LEFT and RIGHT of town.ts, as townPieces decides them. */
+    /** Baked sidewalk sides per chord, relative to the order of the points. */
     sidewalks?: number[];
-    /** Whether it is a roundabout's ring; how its traffic runs where it is one-way, as `onewayOf` says. */
-    roundabout?: boolean; oneway?: 1 | -1 | 0;
+    roundabout?: boolean;
     /** Per vertex, the ways out of it that leave its junction as a side: SIDE_BACK and SIDE_ON. */
     sideWays?: number[];
     /** The `surface` tag of its way. */
@@ -248,7 +243,6 @@ export interface Shapes {
     /** The zoom of the tile, and its square in world units: west, north, east and south. */
     zoom: number; square?: number[];
     lines: Line[]; lakes: Lake[]; seas: Lake[]; areas: Omit<Lake, 'level'>[]; pads: Lake[]; buildings: Building[];
-    crossings: { x: number; y: number }[];
     /** Each part of a bridge whole, missing heights included, in world units, and the half-width of its deck in metres. */
     bridges: { xy: number[]; half: number }[];
 }
@@ -278,12 +272,6 @@ export function shows({ kind, h, profile }: Line, texel: number): boolean {
     if (kind === STREAM) return false;
     if (kind === PATH) return 2 * h >= texel && h + reach <= limit;
     return 2 * h >= texel && h + least <= limit;
-}
-
-/** Whether a crossing node's tags say that stripes lie on the road: `crossing:markings` decides, else `crossing`. A signal says nothing of its marks. */
-function zebraTagged(tags: Record<string, string>): boolean {
-    const markings = tags['crossing:markings'];
-    return markings ? /^(zebra|ladder|yes)/.test(markings) : ['zebra', 'marked', 'uncontrolled'].includes(tags.crossing);
 }
 
 /** The shapes of each decoded tile, made once: the stamps and the water of each of its nodes read them. */
@@ -471,15 +459,14 @@ interface Frontage {
     /** A ground segment clears the mapped walls but crosses the fitted rectangle. */
     crosses: boolean;
 }
-// Only the ground lines before the sidewalk and approach cuts give exactly the same fronts as the house worker.
+// Only the ground lines before the approach cuts give exactly the same fronts as the house worker.
 type FrontLine = Pick<Line, 'xy' | 'kind' | 'gallery' | 'h'>;
 /** Made once per decoded tile for all its quarters. */
 const frontsMade = new WeakMap<Feature[], { tile: string; fronts: Frontage[] }>();
 
 /**
  * Per building of a tile, in the order of its list, its front (faceRoads), from the tile's roads and paths on the ground alone.
- * Their lines leave out what only the stamps need, the sidewalks' test against the other beds and the approaches, whose
- * cuts move a line by at most one world unit.
+ * Approach cuts can move a line by one world unit, so both workers take the fronts before those cuts.
  */
 export function fronts(list: Feature[], tile: Node): Frontage[] {
     const name = `${tile.level}/${tile.x}/${tile.y}`;
@@ -491,9 +478,9 @@ export function fronts(list: Feature[], tile: Node): Frontage[] {
             built.frontLines = undefined;
         } else {
             const frame = frameOf(tile), town = townOf(frame.buildings(list)), roads: Line[] = [];
-            list.forEach((feature, f) => {
+            list.forEach(feature => {
                 const type = lineType(feature.kind, feature.tags);
-                if (type === ROAD || type === PATH) addLines(roads, [], f, feature, type, frame, town);
+                if (type === ROAD || type === PATH) addLines(roads, [], feature, type, frame, town);
             });
             known = { tile: name, fronts: faceRoads(roads, town) };
         }
@@ -522,14 +509,13 @@ export function worldPoint(tile: Node, xy: ArrayLike<number>, v: number): number
 function frameOf(tile: Node) {
     const scale = unitScale(tile.level), oy = tile.y * EXTENT;
     const world = (xy: ArrayLike<number>, v: number) => worldPoint(tile, xy, v);
-    const curves = new Map<FeaturePart, Curve>();
     /** A part of a line feature as its line: the chords of its curve where it has an alignment, for the outer edge of its sidewalks. */
     const drawn = (part: FeaturePart, kind: string, tags: Record<string, string>): Curve | FeaturePart => {
         if (!part.plan || !part.z) return part;
         const edge = halfOf(kind, tags) + sidewalkOf(tags, surfaceOf(tags));
         // A paved path has a hard edge, in a town too.
         const sag = Object.hasOwn(PATH_HALF, tags.highway) && ![...PAVED_ROADS, 'paving'].includes(surfaceOf(tags, true)) ? PATH_SAG : ROAD_SAG;
-        return curves.get(part) ?? curves.set(part, curveOf(part, edge, sag, scale, y => scale * metresPerUnit((oy + y) * scale))).get(part)!;
+        return curveOf(part, edge, sag, scale, y => scale * metresPerUnit((oy + y) * scale));
     };
     const area = (parts: Feature['parts']) => ({ rings: parts.map(({ xy }) => Array.from({ length: xy.length / 2 }, (_, v) => world(xy, v)).flat()), outer: parts.map(part => part.outer) });
     const buildings = (list: Feature[]): Building[] => list.filter(({ kind }) => kind === 'building').map(({ parts }) => area(parts));
@@ -546,19 +532,23 @@ function lineType(kind: string, tags: Record<string, string>): number | undefine
     return kind === 'river' ? RIVER : kind === 'stream' ? STREAM : bridge ? BRIDGE : bore ? TUNNEL : kind === 'railway' ? RAIL : kind === 'path' || Object.hasOwn(PATH_HALF, tags.highway) ? PATH : ROAD;
 }
 
-/**
- * Adds the lines of feature `feature` of the list, of primitive kind `type`. In a town, a road's sidewalk keeps out of the
- * `beds` of the other lines where they are given.
- */
-function addLines(lines: Line[], bridges: Shapes['bridges'], feature: number, { kind, tags, parts }: Feature, type: number, { world, drawn }: Frame, town: Town, beds?: () => Beds, roads?: FrontLine[]): void {
+/** Each chord inherits its source span's sides, including across gaps in the height data. */
+function walksAlong(anchors: boolean[], walk: Float32Array): number[] {
+    const sides: number[] = [];
+    for (let i = 1, span = 0; i < anchors.length; i++) {
+        sides.push(walk[span]);
+        if (anchors[i]) span++;
+    }
+    return sides;
+}
+
+function addLines(lines: Line[], bridges: Shapes['bridges'], { kind, tags, parts }: Feature, type: number, { world, drawn }: Frame, town: Town, roads?: FrontLine[]): void {
     const river = type === RIVER || type === STREAM, bridge = type === BRIDGE, bore = type === TUNNEL, path = Object.hasOwn(PATH_HALF, tags.highway), track = isTrack(tags);
     const surface = track ? trackSurface(tags) : surfaceOf(tags), h = halfOf(kind, tags), code = river ? 0 : Object.keys(SURFACES).indexOf(surface) + 1;
     const profile = profileOf(kind === 'tunnel' || kind === 'gallery' ? (path ? 'path' : 'road') : kind, river ? waterwayOf(kind, tags) : classOf(tags));
     const deck = bridge ? parseFloat(tags.deck ?? '') || DECK_M : bore ? (track ? BORE_RAIL_M : path ? BORE_PATH_M : BORE_M) : kind === 'gallery' ? (track ? ROOF_RAIL_M : path ? ROOF_PATH_M : ROOF_M) : undefined;
     const wire = track && !bore && ['contact_line', 'yes'].includes(tags.electrified) && tags.railway !== 'funicular';
     const style: BridgeStyle | undefined = !bridge ? undefined : tags.bridge === 'covered' ? 'covered' : CABLES.includes(tags['bridge:structure']) ? 'cable' : 'beam';
-    // In a town, where a building is near a piece of it: a road has a sidewalk on that side, and a footway is paved.
-    const sidewalk = type === ROAD && kind !== 'gallery' ? sidewalkOf(tags, surface) : 0;
     const paving = type === PATH && kind !== 'gallery' && surfaceOf(tags, true) !== surface;
     // A deck as the ground plan draws it: the larger of the OSM half-width and its class's carriageway, its paved
     // shoulder, its widest widening and the band past its edge. A class that the table lacks takes the row of the crate's
@@ -574,6 +564,7 @@ function addLines(lines: Line[], bridges: Shapes['bridges'], feature: number, { 
             bridges.push({ xy: Array.from({ length: xy.length / 2 }, (_, v) => world(xy, v)).flat(), half: deckHalf + widen });
         }
         if (!z) continue;
+        const walks = type === ROAD && kind !== 'gallery' && part.plan?.walk.some(Boolean) && 'anchors' in curve ? walksAlong(curve.anchors, part.plan.walk) : undefined;
         // A line splits where a vertex has no height: a missing height is unknown, never 0 m. A footway splits
         // where it enters or leaves a town.
         let run: number[] = [], heights: number[] = [];
@@ -581,20 +572,19 @@ function addLines(lines: Line[], bridges: Shapes['bridges'], feature: number, { 
             if (heights.length >= 2) {
                 const start = end - heights.length;
                 const whole: Shape = 'anchors' in curve ? { xy: run, z: heights, anchors: curve.anchors.slice(start, end), plan: planPart(curve.plan, start, end) } : smoothed(run, heights);
-                const front = roads && sidewalk ? [whole.xy[0], whole.xy[1]] : undefined;
-                const [shape, sides] = sidewalk || paving ? townPieces(whole, town, sidewalk && beds ? clearOf(beds, feature, h, sidewalk) : undefined, sidewalk && h + sidewalk, front) : [whole, []];
-                const n = shape.z.length, paved = (v: number) => paving && sides[v] !== 0, sideWays = sideWaysOf?.(shape.xy);
+                const [shape, paved] = paving ? townPieces(whole, town) : [whole, []];
+                const n = shape.z.length, sideWays = sideWaysOf?.(shape.xy);
                 const stroke = part.plan && (type === ROAD || type === BRIDGE || type === TUNNEL) ? strokeAt(part.plan, xy, start, world) : undefined;
                 for (let from = 0, to = 1; to < n; to++) {
-                    if (to < n - 1 && paved(to) === paved(from)) continue;
+                    if (to < n - 1 && paved[to] === paved[from]) continue;
                     const line: Line = {
                         kind: type, xy: shape.xy.slice(2 * from, 2 * to + 2), z: shape.z.slice(from, to + 1), anchors: shape.anchors.slice(from, to + 1), plan: shape.plan && planPart(shape.plan, from, to + 1),
-                        h: paved(from) ? halfWidth(tags, 'paving') : h, code: paved(from) ? PAVING_CODE : code, profile, deck, style,
-                        gallery: kind === 'gallery' ? (tags.uphill === 'right' ? -1 : 1) : undefined, wire, sidewalks: sidewalk ? sides.slice(from, to) : undefined, sideWays: sideWays?.slice(from, to + 1), surface: tags.surface, roundabout: tags.junction === 'roundabout' || undefined, oneway: onewayOf(tags), stroke,
+                        h: paved[from] ? halfWidth(tags, 'paving') : h, code: paved[from] ? PAVING_CODE : code, profile, deck, style,
+                        gallery: kind === 'gallery' ? (tags.uphill === 'right' ? -1 : 1) : undefined, wire, sidewalks: walks?.slice(start + from, start + to), sideWays: sideWays?.slice(from, to + 1), surface: tags.surface, roundabout: tags.junction === 'roundabout' || undefined, stroke,
                         parts: bore ? tags.parts : undefined,
                     };
                     if (type === RAIL) line.sleepers = sleepers(line);
-                    if (roads && (type === ROAD || type === PATH)) roads.push({ xy: front ?? line.xy, kind: type, gallery: line.gallery, h: line.h });
+                    if (roads && (type === ROAD || type === PATH)) roads.push({ xy: line.xy, kind: type, gallery: line.gallery, h: line.h });
                     lines.push(line);
                     from = to;
                 }
@@ -614,14 +604,12 @@ function addLines(lines: Line[], bridges: Shapes['bridges'], feature: number, { 
 }
 
 function shapesOf(list: Feature[], tile: Node, roads?: FrontLine[]): Shapes {
-    const frame = frameOf(tile), { world, drawn, area } = frame;
-    const lines: Line[] = [], lakes: Lake[] = [], seas: Lake[] = [], areas: Shapes['areas'] = [], pads: Lake[] = [], crossings: Shapes['crossings'] = [];
+    const frame = frameOf(tile), { area } = frame;
+    const lines: Line[] = [], lakes: Lake[] = [], seas: Lake[] = [], areas: Shapes['areas'] = [], pads: Lake[] = [];
     const bridges: Shapes['bridges'] = [];
-    // The beds are made at the first sidewalk that a building is near.
     const buildings = frame.buildings(list), town = townOf(buildings);
-    let made: Beds | undefined;
-    const beds = () => (made ??= bedsOf(list, world, drawn));
-    for (const [feature, { kind, tags, parts }] of list.entries()) {
+    for (const feature of list) {
+        const { kind, tags, parts } = feature;
         if (kind === 'lake' || kind === 'sea') {
             const level = parts[0]?.z?.[0];
             if (level === undefined || Number.isNaN(level)) continue;
@@ -637,18 +625,14 @@ function shapesOf(list: Feature[], tile: Node, roads?: FrontLine[]): Shapes {
             if (tops.length) pads.push({ level: Math.min(...tops) - PLATFORM_GAP_M, ...area(parts) });
             continue;
         }
-        if (kind === 'crossing') {
-            if (zebraTagged(tags)) for (const { xy } of parts) crossings.push({ x: world(xy, 0)[0], y: world(xy, 0)[1] });
-            continue;
-        }
         const type = lineType(kind, tags);
-        if (type !== undefined) addLines(lines, bridges, feature, list[feature], type, frame, town, beds, buildings.length ? roads : undefined);
+        if (type !== undefined) addLines(lines, bridges, feature, type, frame, town, buildings.length ? roads : undefined);
     }
     approaches(lines);
     junctionPlanes(lines);
     abutments(lines, list);
     const side = 2 ** (30 - tile.level);
-    return { zoom: tile.level, square: [tile.x * side, tile.y * side, (tile.x + 1) * side, (tile.y + 1) * side], lines, lakes, seas, areas, pads, buildings, crossings, bridges };
+    return { zoom: tile.level, square: [tile.x * side, tile.y * side, (tile.x + 1) * side, (tile.y + 1) * side], lines, lakes, seas, areas, pads, buildings, bridges };
 }
 
 /**
@@ -792,147 +776,31 @@ function abutments(lines: Line[], list: Feature[]): void {
 export const LIFT_M = 0.03;
 /** A town road's kerb: its rise over the core at the sidewalk. */
 export const KERB_RISE_M = 0.12;
-/** A town's road and footway decide their sidewalks and paving in pieces about this long. */
+/** Footways change surface where a piece of about this length enters or leaves a town. */
 const PIECE_M = 8;
-/**
- * A sidewalk on the inside of a bend needs this much more radius than its outer edge, and it ends ROOM_ALONG_M before and after
- * such a bend, as the bake's sidewalks (`roads/sidewalks.rs` of `obc-trailview-features`) do.
- */
-const BEND_ROOM_M = 1;
-/** A sidewalk ends this far before and after a bend where it has no room. */
-const ROOM_ALONG_M = 6;
 
-/**
- * Per segment of a line with an alignment, the sides where a sidewalk whose outer edge lies `edge` metres out has no room: within
- * ROOM_ALONG_M of the inside of a bend tighter than that edge and BEND_ROOM_M.
- */
-function cramped({ xy, plan }: Pick<Line, 'xy' | 'plan'>, edge: number): number[] {
-    const n = xy.length / 2 - 1, lengths = Array.from({ length: n }, (_, v) => Math.hypot(xy[2 * v + 2] - xy[2 * v], xy[2 * v + 3] - xy[2 * v + 1]) * metresPerUnit(xy[2 * v + 1]));
-    if (!plan) return lengths.map(() => 0);
-    const starts: number[] = [];
-    lengths.reduce((sum, length) => (starts.push(sum), sum + length), 0);
-    const tight = lengths.map((length, v) => {
-        const turn = plan.tangent[v + 1] - plan.tangent[v], wrapped = turn - 2 * Math.PI * Math.round(turn / (2 * Math.PI));
-        // World y runs south: a tangent that grows turns to the right.
-        return length < Math.abs(wrapped) * (edge + Math.max(plan.widen[v], plan.widen[v + 1]) + BEND_ROOM_M) ? (wrapped > 0 ? RIGHT : LEFT) : 0;
-    });
-    const gap = (u: number, v: number) => Math.max(starts[u] - starts[v] - lengths[v], starts[v] - starts[u] - lengths[u], 0);
-    const bends = tight.flatMap((side, u) => (side ? [u] : []));
-    return tight.map((_, v) => bends.reduce((bits, u) => (gap(u, v) <= ROOM_ALONG_M ? bits | tight[u] : bits), 0));
-}
-
-/**
- * A rounded line with the sides of each segment that have a building within BUILT_M, and that `clear`
- * keeps where it is given: of each piece of about PIECE_M, as its segment's own length places them, so
- * each tile that holds the segment decides alike. A segment is cut where the sides of its pieces
- * change; the cuts keep its shape. Where a sidewalk's outer edge lies `edge` metres out, a tight bend
- * takes it off its inside (cramped): within ROOM_ALONG_M, which the tile's buffer holds.
- */
-function townPieces({ xy, z, anchors, plan }: Shape, town: Town, clear?: Clear, edge = 0, front?: number[]): [Shape, number[]] {
-    const out: Shape = { xy: [xy[0], xy[1]], z: [z[0]], anchors: [anchors[0]], plan: plan && planPart(plan, 0, 1) }, sides: number[] = [];
-    const cut = edge ? cramped({ xy, plan }, edge) : [];
+function townPieces({ xy, z, anchors, plan }: Shape, town: Town): [Shape, boolean[]] {
+    const out: Shape = { xy: [xy[0], xy[1]], z: [z[0]], anchors: [anchors[0]], plan: plan && planPart(plan, 0, 1) }, paved: boolean[] = [];
     for (let v = 0; v + 1 < z.length; v++) {
         const [ax, ay, bx, by] = xy.slice(2 * v, 2 * v + 4), dx = bx - ax, dy = by - ay, unit = metresPerUnit(ay), count = Math.max(1, Math.ceil(Math.hypot(dx, dy) * unit / PIECE_M));
-        let previous = false;
-        const pieces = Array.from({ length: count }, (_, k) => {
-            const x = ax + dx * (k + 0.5) / count, y = ay + dy * (k + 0.5) / count;
-            const built = builtNear(town, x, y, BUILT_M / unit);
-            // The house worker has no other beds to test. Record those cuts before applying clearance.
-            if (front) {
-                const here = built && cut[v] !== (LEFT | RIGHT);
-                if (k && here !== previous) front.push(Math.round(ax + dx * k / count), Math.round(ay + dy * k / count));
-                previous = here;
-            }
-            if (!built) return 0;
-            return (clear ? (clear(x, y, dx, dy, LEFT) ? LEFT : 0) | (clear(x, y, dx, dy, RIGHT) ? RIGHT : 0) : LEFT | RIGHT) & ~(cut[v] ?? 0);
-        });
-        front?.push(bx, by);
+        const pieces = Array.from({ length: count }, (_, k) => builtNear(town, ax + dx * (k + 0.5) / count, ay + dy * (k + 0.5) / count, BUILT_M / unit));
         for (let k = 1; k <= count; k++) {
             if (k < count && pieces[k] === pieces[k - 1]) continue;
-            sides.push(pieces[k - 1]);
+            paved.push(pieces[k - 1]);
             out.xy.push(k === count ? bx : Math.round(ax + dx * k / count), k === count ? by : Math.round(ay + dy * k / count));
             out.z.push(z[v] + (z[v + 1] - z[v]) * k / count);
             out.anchors.push(k === count && anchors[v + 1]);
             if (plan) addPlan(out.plan!, plan, v, k / count);
         }
     }
-    return [out, sides];
+    return [out, paved];
 }
-
-/**
- * The beds that the stamp holds on the ground, of a tile's roads, paths, tracks and waterways: their
- * segments in a grid of their boxes grown by their half-widths, the features at each vertex and each
- * feature's vertices.
- */
-interface Beds extends Grid { segments: { feature: number; h: number; xy: number[] }[]; vertices: Map<string, number[]>; points: number[][][] }
-/** Whether the sidewalk on a side of a street's piece through x, y along dx, dy keeps out of the beds. */
-type Clear = (x: number, y: number, dx: number, dy: number, side: number) => boolean;
 
 /** The half-width of a line feature in metres: a waterway's, a track's bed or a road's. */
 function halfOf(kind: string, tags: Record<string, string>): number {
     const width = parseFloat(tags.width ?? '');
     if (kind === 'river' || kind === 'stream') return Number.isFinite(width) ? width / 2 : WATERWAY_RULES[waterwayOf(kind, tags)].width_m / 2;
     return isTrack(tags) ? SURFACES[trackSurface(tags)] : halfWidth(tags, surfaceOf(tags));
-}
-
-function bedsOf(list: Feature[], world: (xy: ArrayLike<number>, v: number) => number[], drawn: (part: FeaturePart, kind: string, tags: Record<string, string>) => Curve | FeaturePart): Beds {
-    const segments: Beds['segments'] = [], vertices = new Map<string, number[]>(), points: number[][][] = [];
-    list.forEach(({ kind, tags, parts }, feature) => {
-        // A bridge's and a tunnel's beds are off the ground.
-        if (!['main-road', 'road', 'path', 'railway', 'river', 'stream'].includes(kind) || !GROUND.includes(tags.bridge ?? 'no')) return;
-        const h = halfOf(kind, tags);
-        points[feature] = [];
-        // As in the stamp, a part or a segment without heights, as a culvert's, holds no ground.
-        for (const part of parts) {
-            const { xy, z } = drawn(part, kind, tags);
-            if (!z) continue;
-            const at = Array.from({ length: xy.length / 2 }, (_, v) => world(xy, v));
-            for (const point of at) {
-                const key = `${point[0]},${point[1]}`;
-                points[feature].push(point);
-                (vertices.get(key) ?? vertices.set(key, []).get(key)!).push(feature);
-            }
-            for (let v = 0; v + 1 < at.length; v++) if (!Number.isNaN(z[v]) && !Number.isNaN(z[v + 1])) segments.push({ feature, h, xy: [...at[v], ...at[v + 1]] });
-        }
-    });
-    const boxes = segments.map(({ h, xy: [ax, ay, bx, by] }) => {
-        const r = h / metresPerUnit(ay);
-        return [Math.min(ax, bx) - r, Math.min(ay, by) - r, Math.max(ax, bx) + r, Math.max(ay, by) + r];
-    });
-    return { ...gridOf(boxes), segments, vertices, points };
-}
-
-/**
- * A line that meets a street at a vertex does not count within this many metres of that vertex, a little
- * past the end of the corner's arc, at most 10 m along each road (TANGENT_M of corners.ts): the corner
- * shapes the mouth of a side street, a path or a level crossing. The vertex and the beds that the test
- * reads lie within BUILT_M of the piece's middle, as its buildings do, for beds up to about 14 m either
- * side of their line: each tile decides alike.
- */
-const JOIN_M = 12;
-
-/**
- * The sidewalk test of a street of half-width h with sidewalks `walk` metres wide: the sidewalk lies
- * outside the bed of every other line, but near the vertices where those lines meet the street.
- */
-function clearOf(made: () => Beds, feature: number, h: number, walk: number): Clear {
-    let known: { x: number; y: number; lines: number[] }[] | undefined;
-    return (x, y, dx, dy, side) => {
-        const beds = made();
-        const joins = (known ??= (beds.points[feature] ?? []).map(([x, y]) => ({ x, y, lines: beds.vertices.get(`${x},${y}`)!.filter(f => f !== feature) })).filter(({ lines }) => lines.length));
-        const unit = metresPerUnit(y), l = Math.hypot(dx, dy) * unit || 1, out = (side === LEFT ? 1 : -1) * (h + walk / 2) / l;
-        // Left of the way, whose y runs south.
-        const mx = x + dy * out, my = y - dx * out;
-        const joined = (f: number) => joins.some(join => join.lines.includes(f) && Math.hypot(join.x - mx, join.y - my) * unit < JOIN_M);
-        let clear = true;
-        near(beds, mx, my, mx, my, walk / 2 / unit, b => {
-            const { feature: f, h: bed, xy: [ax, ay, bx, by] } = beds.segments[b];
-            if (!clear || f === feature || joined(f)) return;
-            const t = along(ax, ay, bx, by, mx, my);
-            clear = Math.hypot(ax + t * (bx - ax) - mx, ay + t * (by - ay) - my) * unit >= bed + walk / 2;
-        });
-        return clear;
-    };
 }
 
 /** The shortest wall that is a front; a road or a path this near a building reaches it; a wall faces a point within 60° of its normal. */

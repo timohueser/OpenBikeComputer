@@ -480,7 +480,7 @@ mod tests {
         let rules = Rules::embedded();
         let graph = crate::graph::build_levelled(cell(), &input, &rules.sections, rules.structures.edge_band_m);
         let mut words = records::near(&graph, &input, rules, cell(), 0, true).1.words;
-        let decks = records::storeys(&graph, &input, rules, cell(), &mut words);
+        let decks = records::storeys(&graph, &input, rules, cell(), &mut words, true);
         let faces = &decks.plans[0].faces;
         let path = faces.iter().position(|f| f.surface == Surface::Carriageway).unwrap();
         let label = crate::mesh::face_labels(faces, &words)[path].unwrap();
