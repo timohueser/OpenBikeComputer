@@ -21,6 +21,8 @@ test('address cells preserve nearest houses within 100 m across grid edges and s
   for (const [x,y] of [[7.85,48.03],[-7.85,-48.03],[0,0],[179.999,80],[-179.999,-80]])
     for (const dx of [-.0003,0,.0003]) for (const dy of [-.0003,0,.0003])
       insert.run(`${x},${y},${dx},${dy}`,x+dx,y+dy,`n${x},${y},${dx},${dy}`);
+  // A lone house 89 m south of a point, in the cell row below it.
+  insert.run('lone',10,-.0001,'nlone');
   const addresses = conn.prepare('SELECT * FROM addresses').all();
   for (const address of addresses) for (const offset of [[0,0],[-.0002,.0002],[.0002,-.0002],[0,.00115],[0,.00125]]) {
     const point = [address.lon+offset[0],address.lat+offset[1]];
@@ -28,5 +30,6 @@ test('address cells preserve nearest houses within 100 m across grid edges and s
       .filter(a=>a.distance<=.1).sort((a,b)=>a.distance-b.distance||a.source.localeCompare(b.source))[0];
     assert.equal(reverseAddress(db,point),nearest?`Kaiser-Joseph-Straße ${nearest.house}, Freiburg`:null);
   }
+  assert.equal(reverseAddress(db,[10,.0007]),'Kaiser-Joseph-Straße lone, Freiburg');
   conn.close();
 });
