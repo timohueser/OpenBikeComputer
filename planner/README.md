@@ -26,7 +26,7 @@ HTTP; no browser code links the router today, though it compiles for `wasm32`.
 ## Run and test
 
 ```sh
-obc test -p planner-router          # also planner-router-build, planner-service
+obc test -p planner-router -p planner-router-build   # also planner-service
 obc data update local --only planner/routing   # rebuild the routing layer
 obc data serve                      # the services and tiles of a local release
 npm test --prefix planner/search    # also: npm run test:query
@@ -40,12 +40,14 @@ search and tile suites in the job `planner-search`.
 ## Deployment
 
 ```sh
-obc data deploy services --dry-run   # then: --expect COMMIT
-obc data deploy tiles
+obc data deploy services --dry-run   # then the command that it prints, with --expect COMMIT
+obc data deploy tiles --dry-run
 ```
 
-`deploy services` builds a commit on the VPS in its own directory, restarts the follower
-(`obc data serve prod`) and keeps one previous build for a rollback.
+A deploy runs only the commit of its dry run, and only a commit on `origin/develop`: a pull
+request deploys after it merges. `deploy services` builds the commit on the VPS in its own
+directory, restarts the follower (`obc data serve prod`) and keeps one previous build for a
+rollback.
 [`tools/vps/README.md`](../tools/vps/README.md) describes the machine. `deploy tiles` runs
 `wrangler deploy` to production. Both act on production: do not run one without the owner's
 request, and never run two publications or deployments at the same time. During a flood,
@@ -55,7 +57,10 @@ Cloudflare can stand in front of the planner server: [the shield](../tools/vps/R
 
 - Deploy the services before you publish a release in a new format. The follower does not start
   a release whose format the services cannot read, and `obc data publish prod` waits for it, up
-  to 24 hours, then leaves prod as it was.
+  to 24 hours, then leaves prod as it was. The other way round, a server that needs files that
+  only a new release holds deploys after that release is published. Until a second such release
+  is out, the rollback release cannot start its services
+  ([#4574](https://github.com/timohueser/OpenBikeComputer/pull/4574)).
 - The format numbers must agree between code and data: the routing package (`FORMAT` in
   `router/src/cells.rs`), the search schema (`search/federation.mjs`) and the tile grids
   (`tiles/src/grid.mjs`). `--formats` on a server prints them and opens no data.
@@ -79,6 +84,18 @@ Cloudflare can stand in front of the planner server: [the shield](../tools/vps/R
 - Content that a client reads and no service reads changes with the `revision` of its layer
   (`host/obc-data-steps/src/planner/`), not its format, so the services start the old and the new
   release alike. The web deploy and the data publish must then land together.
+- A change of the cost code of `router-build` raises the revision of the work layer whose step
+  runs it, not that of `planner/routing`, which rebuilds when a work layer does. `cost::doubts`
+  runs in the source and the roads steps, not in costs. The comment on the layers in
+  `host/obc-data-steps/src/planner/routing.rs` says which step runs what.
+- The router has only a few unit tests. The integration tests of `planner-router-build` hold it:
+  they build, install and route a graph. Test both crates after a router change,
+  and give cargo-mutants both as `--test-package`.
+- Only `host/obc-data-steps/tests/planner_build.rs` runs the planner steps end to end, on a
+  small PBF. To compare the packages and routes of two checkouts, reuse the graph and package
+  writer of `router-build/tests/cells.rs` in a temporary test; set its `difficulty` and
+  `hiking_difficulty` low, or the bike profiles find almost no route. To measure an import
+  change, the pinned Swiss PBF of the fixture `assistant-osm` is enough.
 - `planner-service` and `obc-data` build in two separate cargo calls on the VPS. One call would
   unify their features.
 - The work folder of `router-build` must be on a disk, not tmpfs. A killed bake leaves

@@ -64,7 +64,9 @@ a changed package selects the packages that depend on it. `suites.toml` adds wha
 see: suites that are not Rust, and path triggers. The same selector runs locally and in CI.
 
 - A `required` suite runs whenever one of its CI jobs starts. The job `guards` is unconditional,
-  so its suites run on every pull request: the guards and the tests of `tools/`.
+  so its suites run on every pull request: the guards and the tests of `tools/`. A suite that
+  joins the plan only so is `job_only`: `obc ready` lists it as left to CI and runs it only when
+  the change matches it.
 - A change of a policy path (the workflows, `testing/`, `ci/`, `test_plan.py`, the justfile,
   `obc`) or of a Rust foundation file (`Cargo.toml`, `Cargo.lock`) selects the whole graph.
   `suites.toml` is the exception: only its changed `[[suite]]` entries select, and an entry
@@ -99,10 +101,24 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
 - Never print `tools/obc.local` or the files in `~/.config/openbikecomputer/`. Secrets belong
   in `~/.config/openbikecomputer/credentials.env`, not in `obc.local`: every task exports the
   variables of `obc.local`.
+- A test of the gates may hold a rule that no other layer checks, though it looks like a
+  restated table: a crate with no reverse dependencies falls outside every graph rule. Before a
+  gate test goes, try its mutant on a leaf crate.
 - The scripts here import each other as the package `tools`. Run them from the repository root,
   in the uv group that `pyproject.toml` gives them.
+- An input file of a Python step is a store object named by its SHA-256. Its name is the key in
+  the request, never `Path(value).name`; only the end-to-end `planner_build` test sees the
+  difference.
+- The engine sets `TMPDIR` to the step's work folder, so `tempfile` lands there. A folder beside
+  the output is only for renaming a finished file into place.
+- A step that starts a `step_pool.pool` writes its metrics with `step_request.metrics` after the
+  pool, even `{}`, or its receipt has no `workers`. `step_pool.largest` lasts for the process, so a
+  test that compares whole metrics patches it.
 - `obc pr comments` holds the conversation only. Review threads on lines need the GitHub
   connector.
+- A cloud clone is shallow: `git branch --merged` misses merged branches. The compare endpoint of
+  GitHub (`ahead_by` of 0 against `develop`) finds them. Orphan branches such as `pr-assets/*`
+  hold the pictures of pull requests; they look stale and are not.
 - `obc clean --days` below 2 can remove Cargo units that are in use.
 - `obc data publish prod` and `obc data deploy` act on production. See
   [`data/README.md`](../data/README.md) and [`planner/README.md`](../planner/README.md).
