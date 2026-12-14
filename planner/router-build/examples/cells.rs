@@ -6,19 +6,13 @@
 //! and then checks each object. `cells tables ROADS COSTS` builds the cost tables of the two layer
 //! folders and writes nothing. Each prints its summary, the time and the peak `RssAnon`.
 
-use planner_router::cells::{Directory, Geometry, GEOMETRY};
+use planner_router::cells::{meets, Directory, Geometry, GEOMETRY};
 use planner_router::install;
 use planner_router_build::cells::{self, Info, Input};
 use planner_router_build::tables;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
-
-fn rss_anon() -> u64 {
-    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    let line = status.lines().find_map(|line| line.strip_prefix("RssAnon:")).unwrap_or("0 kB");
-    line.trim().trim_end_matches("kB").trim().parse::<u64>().unwrap_or(0) * 1024
-}
 
 /// Runs `work`, and prints its time and the peak `RssAnon` of the process while it ran.
 fn measured<T>(name: &str, work: impl FnOnce() -> T) -> T {
@@ -27,7 +21,7 @@ fn measured<T>(name: &str, work: impl FnOnce() -> T) -> T {
     let result = std::thread::scope(|scope| {
         scope.spawn(|| {
             while !done.load(Ordering::Relaxed) {
-                peak.fetch_max(rss_anon(), Ordering::Relaxed);
+                peak.fetch_max(obc_data::engine::own_memory().unwrap_or(0), Ordering::Relaxed);
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
         });
@@ -51,10 +45,6 @@ fn km(bounds: [i32; 4]) -> [f64; 2] {
     let lat = f64::from(bounds[1] / 2 + bounds[3] / 2) * 1e-6;
     let metres = 0.111195 / 1000.0;
     [f64::from(bounds[2] - bounds[0]) * metres * lat.to_radians().cos(), f64::from(bounds[3] - bounds[1]) * metres]
-}
-
-fn meets(a: [i32; 4], b: [i32; 4]) -> bool {
-    a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
 }
 
 fn spread(mut values: Vec<usize>) -> (usize, usize) {
