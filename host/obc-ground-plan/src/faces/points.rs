@@ -7,7 +7,7 @@
 //! are never joined.
 
 use super::geom::P;
-use super::stroke::{left as left_of, off, pie_between, pieces_along, push_positive, unit as unit_of, Rings, STEPS};
+use super::stroke::{left, off, pie_between, pieces_along, push_positive, unit as unit_of, Rings, STEPS};
 use super::{WayLine, LAYERS};
 
 /// A fan's straight sides lie this many units inside the carriageway or the band it joins, so its
@@ -313,11 +313,6 @@ fn unit(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
     } else {
         [1.0, 0.0]
     }
-}
-
-/// The left normal (a quarter turn toward +y: toward a greater angle).
-fn left(u: [f64; 2]) -> [f64; 2] {
-    [-u[1], u[0]]
 }
 
 /// The run's length.
@@ -792,7 +787,7 @@ fn fill_gaps(lines: &[WayLine], pos: P, arms: &[Arm], layer: usize, out: &mut Ve
     };
     let buried: Vec<bool> = (0..by.len())
         .map(|k| {
-            let (n, w) = (left_of(by[k].1), by[k].2[layer]);
+            let (n, w) = (left(by[k].1), by[k].2[layer]);
             [1.0, -1.0].iter().all(|&side| {
                 let q = [side * w * n[0], side * w * n[1]];
                 (0..by.len()).any(|j| j != k && inside(q, j))
@@ -809,7 +804,7 @@ fn fill_gaps(lines: &[WayLine], pos: P, arms: &[Arm], layer: usize, out: &mut Ve
         if sector < std::f64::consts::PI || through {
             continue;
         }
-        let (na, nb) = (left_of(a.1), left_of(b.1));
+        let (na, nb) = (left(a.1), left(b.1));
         let (wa, wb) = (a.2[layer], b.2[layer]);
         // A band no wider than the layer inside it on both arms is none.
         if layer > 0 && wa <= a.2[layer - 1] && wb <= b.2[layer - 1] {
