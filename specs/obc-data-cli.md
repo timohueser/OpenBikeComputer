@@ -43,7 +43,6 @@ approved.
 | `obc data get SOURCE… (--region ID\|PATH[,PATH…] \| --box W,S,E,N) [--source SOURCE@VERSION]… [--dry-run \| --expect ID] [--json]` | [Gets](obc-data-registry.md#get) what a bake of the area lacks of each SOURCE: its fetches, then its prepare, in one run. `--dry-run` writes the review. Else it starts a detached run and writes its log until it ends; with `--json`, it writes the run and the review id |
 | `obc data source refresh ID [--json]` | Fetches upstream's newest version of a `digest` source without `start` or params, and writes `refreshed/<source>.json` of the store with the versions that the targets serve: the next update of a target that serves one of them, or none, reads it, as [Versions](obc-data-layers.md#versions) says. Refuses another source. The fetch is a detached [run](obc-data-layers.md#runs): a terminal follows it, and `--json` writes `{run}` and ends |
 | `obc data source prepare ID [--region ID\|PATH[,PATH…] \| --box W,S,E,N] [--languages L,…] [--dry-run \| --expect ID] [--json]` | [Prepares](obc-data-prepared.md#prepare) a version of a prepared source in the archive. `--dry-run` writes the review. Else it starts a detached run and writes its log until it ends; with `--json`, it writes the run and the review id |
-| `obc data source copy ID --from TARGET [--dry-run] [--json]` | [Copies](obc-data-prepared.md#copy) the versions of a prepared source from a target into the archive. `--dry-run` writes the plan. Else it starts a detached run and writes its log until it ends; with `--json`, it writes `{run}` |
 | `obc data source credential ID [--json]` | Reads the values of the credential of a source on standard input and writes them, as [Credentials of sources](obc-data-store.md#credentials-of-sources) says. Writes the file and the names of the values |
 | `obc data fetch SOURCE[@VERSION] [NAME=VALUE…] [--json]` | Fetches the version, or else the newest file upstream. Writes the store path of each file |
 | `obc data archive status [--json]` | The [status](obc-data-archive.md#status) of the archive. Changes nothing |
@@ -223,12 +222,11 @@ types in `host/obc-data`. A test fails when this section or that file is not wha
 | `router` | `Router` |
 | `unlock` | `Unlocked` |
 | `sources --region`, `sources --box` | `RegionSources` |
-| `source refresh`, `source copy`, `serve --detach`, `deploy WHAT --expect`, `r2 legacy --delete` | `Detached` |
+| `source refresh`, `serve --detach`, `deploy WHAT --expect`, `r2 legacy --delete` | `Detached` |
 | `get` | `Started` |
 | `get --dry-run` | `GetReview` |
 | `source prepare` | `Started` |
 | `source prepare --dry-run` | `PrepareReview` |
-| `source copy --dry-run` | `CopyPlan` |
 | `fetch` | `Fetched` |
 | `archive status` | `ArchiveStatus` |
 | `archive get`, `archive verify` | `ArchiveDataset` |
