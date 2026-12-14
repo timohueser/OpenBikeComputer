@@ -528,7 +528,8 @@ mod tests {
 
         let e = gpx_to_obcr(gpx.as_bytes(), "Too long", BikeType::Road).unwrap_err();
         assert_eq!(e.code, ErrorCode::GpxTooManyPoints);
-        assert!(e.message.contains(&MAX_STORED_POINTS.to_string()), "quotes the ceiling: {e}");
+        // The number a rider reads: every chunk full, consecutive chunks sharing their seam vertex.
+        assert!(e.message.contains("65281"), "quotes the ceiling: {e}");
     }
 
     /// A patch outside what was written must surface as an error and not a slice panic, which wasm
