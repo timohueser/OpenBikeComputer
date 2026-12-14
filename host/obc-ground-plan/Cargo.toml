@@ -24,6 +24,9 @@ serde_json = { workspace = true, features = ["preserve_order", "float_roundtrip"
 # The tunnel parts: which ends are built, so the ground reaches their openings and widens to them.
 obc-trailview-parts = { workspace = true }
 
+[build-dependencies]
+serde_json = { workspace = true }
+
 [dev-dependencies]
 flate2 = { workspace = true }
 image = { workspace = true, features = ["png", "webp"] }

@@ -9,6 +9,7 @@ import { decodeFeatures, EXTENT, SIDE_BACK, SIDE_ON, unitScale, type Feature } f
 import { PAGE } from '../stream/heights';
 import { auditSamples, IN_WATER, roadHeight, SAMPLE } from './audit-samples';
 import { BRIDGE, CELL, cellAt, crosses, crossSlope, EDGE, features, fronts, gateTexel, GRID, INSIDE, insideRings, isPath, junctions, junctionWays, LAKE, linesNear, linesShow, metresPerUnit, NEAR, nodeStamps, PATH, ringsDistance, smoothed, PROFILE_FLOATS, PROFILE_ROWS, PROFILES, profileTable, RAIL_CODE, RECORD, RIVER, ROAD, RULES, SEA, seaShows, SHOULDER_M, shows, SLEEPER_M, STREAM, surfaceName, SURFACE_CODES, SURFACES, AREA, TUNNEL, waterAt, type Line, type Profile, type Shapes } from './bins';
+import { paintOf } from '../structures/mesh';
 import { edgeOf } from '../roads/section';
 import { cornersOf, halfAt, partnersOf } from './corners';
 import { LEFT, RIGHT } from './town';
@@ -724,6 +725,19 @@ describe('the cross-section table of the ground plan', () => {
                 expect(edgeOf(way, 1, 0, way.h), name).toBe(half + Math.min(row.shoulder_m, cap.shoulder_m ?? Infinity));
             }
         }
+    });
+
+    it('keeps the direction code separate from the line flag on structure faces', () => {
+        const paint = (tags: Record<string, string>) => {
+            const way = line('main-road', { highway: 'primary', bridge: 'yes', ...tags });
+            const packed = paintOf(way, 0);
+            return [surfaceName({ code: packed & 255 }), packed >> 8];
+        };
+        expect(paint({ junction: 'roundabout' })).toEqual(['oneway', 1]);
+        expect(paint({ junction: 'roundabout', oneway: 'no' })).toEqual(['main', 1]);
+        expect(paint({ oneway: '-1', surface: 'sett' })).toEqual(['oneway', 0]);
+        expect(paint({ highway: 'primary_link', surface: 'asphalt' })).toEqual(['road', 1]);
+        expect(paint({ highway: 'track', tracktype: 'constructor' })).toEqual(['grass', 0]);
     });
 
     it('matches WidthRules::way for mapped widths, inferred sidewalks and unknown classes', () => {

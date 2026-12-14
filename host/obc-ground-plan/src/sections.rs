@@ -16,16 +16,6 @@ const HALF_MIN_M: f64 = 0.4;
 /// A gauge narrower than this many mm is narrow.
 const NARROW_MM: i64 = 1200;
 const TRACKS: [&str; 4] = ["rail", "narrow_gauge", "light_rail", "funicular"];
-const MAIN: [&str; 7] = ["motorway", "trunk", "primary", "secondary", "motorway_link", "trunk_link", "primary_link"];
-const PAVED: [&str; 6] = ["asphalt", "paved", "concrete", "paving_stones", "sett", "chipseal"];
-const GRAVEL: [&str; 4] = ["gravel", "compacted", "fine_gravel", "pebblestone"];
-const DIRT: [&str; 6] = ["dirt", "ground", "earth", "mud", "unpaved", "sand"];
-const GRASS: [&str; 2] = ["grass", "grass_paver"];
-/// The path classes that a town paves where they have no `surface` tag.
-const TOWN_PATHS: [&str; 4] = ["footway", "pedestrian", "cycleway", "steps"];
-/// The path classes whose untagged finish is a path's: a cycleway is paved.
-const PATHS: [&str; 6] = ["path", "footway", "bridleway", "steps", "pedestrian", "via_ferrata"];
-const ONEWAY: [&str; 7] = ["yes", "true", "1", "-1", "reverse", "reversible", "alternating"];
 const CLASS_FIELDS: [&str; 9] =
     ["half_m", "shoulder_m", "sidewalk_m", "kerb_m", "kerb_top_m", "cut", "fill", "reach", "widen_m"];
 const WATER_FIELDS: [&str; 4] = ["width_m", "cut", "fill", "reach"];
@@ -69,6 +59,10 @@ pub const CULVERT_MAX_M: f64 = 60.0;
 /// Under this angle a way runs along the water or another way: the overlay of the faces decides, and
 /// neither the graph nor the bake makes a crossing there.
 pub const GRAZE_DEG: f64 = 20.0;
+
+mod paint {
+    include!(concat!(env!("OUT_DIR"), "/paint.rs"));
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Finish {
@@ -125,8 +119,7 @@ impl Finish {
         self as u8 + 1
     }
 
-    /// The finish of a way: the port of `surfaceOf` and `trackSurface` of `terrain/bins.ts`. `town`
-    /// where buildings are near.
+    /// The finish of a way. The caller decides where buildings are near.
     pub fn of(tags: &Tags, town: bool) -> Finish {
         let tag = |key: &str| tags.get(key).map_or("", String::as_str);
         if is_track(tags) {
@@ -142,22 +135,26 @@ impl Finish {
             };
         }
         let (highway, surface) = (tag("highway"), tag("surface"));
-        let oneway = match tag("oneway") {
-            "" => matches!(highway, "motorway" | "motorway_link") || tag("junction") == "roundabout",
-            value => ONEWAY.contains(&value),
-        };
-        let main = if oneway { Finish::Oneway } else { Finish::Main };
-        if PAVED.contains(&surface) {
-            return if MAIN[..4].contains(&highway) { main } else { Finish::Road };
-        }
-        if GRAVEL.contains(&surface) {
+        if paint::GRAVEL.contains(&surface) {
             return Finish::Gravel;
         }
-        if DIRT.contains(&surface) {
+        if paint::DIRT.contains(&surface) {
             return Finish::Dirt;
         }
-        if GRASS.contains(&surface) {
+        if paint::GRASS.contains(&surface) {
             return Finish::Grass;
+        }
+        let paved = paint::PAVED.contains(&surface);
+        // A link gets the main finish only without a recognized surface.
+        if paint::MAIN.contains(&highway) || (!paved && paint::MAIN_LINKS.contains(&highway)) {
+            let oneway = match tag("oneway") {
+                "" => paint::IMPLICIT_ONEWAY.contains(&highway) || tag("junction") == "roundabout",
+                value => paint::ONEWAY.contains(&value),
+            };
+            return if oneway { Finish::Oneway } else { Finish::Main };
+        }
+        if paved {
+            return Finish::Road;
         }
         if surface.is_empty()
             && highway == "footway"
@@ -167,10 +164,10 @@ impl Finish {
         {
             return Finish::Road;
         }
-        if town && TOWN_PATHS.contains(&highway) {
+        if town && paint::TOWN_PATHS.contains(&highway) {
             return Finish::Paving;
         }
-        if PATHS.contains(&highway) {
+        if paint::PATHS.contains(&highway) {
             return Finish::Path;
         }
         if highway == "track" {
@@ -181,22 +178,11 @@ impl Finish {
                 _ => Finish::Grass,
             };
         }
-        if MAIN.contains(&highway) {
-            main
-        } else {
-            Finish::Road
-        }
+        Finish::Road
     }
 }
 
-/// The classes of road that wear lines on a paved top, and those of them that look as motorways: as
-/// `MOTORWAYS` and `MAINS` of the viewer's `terrain/bins.ts`.
-const MOTORWAYS: [&str; 4] = ["motorway", "motorway_link", "trunk", "trunk_link"];
-const MAINS: [&str; 6] = ["primary", "primary_link", "secondary", "secondary_link", "tertiary", "tertiary_link"];
-const SETTS: [&str; 4] = ["sett", "cobblestone", "unhewn_cobblestone", "stone"];
-
-/// What a way's paved top is made of where its OSM `surface` or its class says more than its finish:
-/// the port of `lookOf` of the viewer's `roads/section.ts`. `Finish` leaves it to the finish.
+/// A material override on a way's top. Only the default material can carry road lines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Material {
@@ -214,7 +200,7 @@ impl Material {
         let class = class_of(tags);
         if is_track(tags) {
             Material::Finish
-        } else if SETTS.contains(&surface) {
+        } else if paint::SETTS.contains(&surface) {
             Material::Sett
         } else if surface == "paving_stones" || class == "pedestrian" {
             Material::Pavers
@@ -228,16 +214,6 @@ impl Material {
             Material::Finish
         }
     }
-}
-
-/// Whether a way wears lines, as `marked` of the viewer's `terrain/bins.ts`: a class of `MOTORWAYS` or
-/// `MAINS` on a paved road's finish, of its finish's material. And whether it looks as a motorway.
-pub fn marked(tags: &Tags, finish: Finish) -> (bool, bool) {
-    let class = class_of(tags);
-    let lines = (MOTORWAYS.contains(&class) || MAINS.contains(&class))
-        && matches!(finish, Finish::Main | Finish::Road | Finish::Oneway)
-        && Material::of(tags) == Material::Finish;
-    (lines, lines && MOTORWAYS.contains(&class))
 }
 
 /// Whether a way is a track: a `railway` of the tracks and no `highway`.
@@ -768,12 +744,15 @@ impl Sections {
         }
         let Widths { rank, finish, half_m, shoulder_m, sidewalk_m } = self.widths.way(kind, tags, town);
         let row = &self.classes[rank];
-        let (marked, motorway) = marked(tags, finish);
+        let material = Material::of(tags);
+        let asphalt = material == Material::Finish && matches!(finish, Finish::Main | Finish::Road | Finish::Oneway);
+        let motorway = asphalt && paint::MOTORWAY_LINES.contains(&row.name.as_str());
+        let marked = motorway || asphalt && paint::ROAD_LINES.contains(&row.name.as_str());
         WaySection {
             class: &row.name,
             rank,
             finish: Some(finish),
-            material: Material::of(tags),
+            material,
             marked,
             motorway,
             half_m,
@@ -1005,7 +984,6 @@ mod tests {
             let w = s.way(kind, &tags(pairs), town);
             (w.finish.expect("a way has a finish"), w.half_m, w.shoulder_m)
         };
-        // Golden values of halfWidth, surfaceOf and SHOULDER_M of terrain/bins.ts.
         assert_eq!(way("main-road", &[("highway", "primary")], false), (Finish::Main, 4.0, 0.6));
         assert_eq!(
             way("main-road", &[("highway", "primary"), ("surface", "gravel")], false),
@@ -1036,6 +1014,19 @@ mod tests {
         assert_eq!(s.way("path", &tags(&[("highway", "steps")]), false).rank, 25);
         let main = s.way("main-road", &tags(&[("highway", "secondary")]), false);
         assert_eq!((main.sidewalk_m, main.kerb_m, main.kerb_top_m, main.reach_m), (2.0, 0.12, 0.16, 10.0));
+    }
+
+    #[test]
+    fn material_can_hide_lines_without_changing_the_direction_finish() {
+        let paint = |surface: &str| {
+            let t = tags(&[("highway", "trunk"), ("oneway", "reverse"), ("surface", surface)]);
+            let w = Sections::embedded().way("main-road", &t, false);
+            (w.finish.unwrap(), w.material, w.marked, w.motorway)
+        };
+        assert_eq!(paint("asphalt"), (Finish::Oneway, Material::Finish, true, true));
+        assert_eq!(paint("cobblestone"), (Finish::Oneway, Material::Sett, false, false));
+        assert_eq!(paint("paving_stones"), (Finish::Oneway, Material::Pavers, false, false));
+        assert_eq!(paint("concrete:plates"), (Finish::Oneway, Material::Concrete, false, false));
     }
 
     #[test]
