@@ -196,4 +196,31 @@ describe('the planner search',()=>{
         expect(sent(fetch).at(-1).request).toBeUndefined();
     });
 
+    it('keeps searches stable through map movement until the rider requests the new view',async()=>{
+        const view=fromStore(writable(context)), viewRevision=fromStore(writable(0));
+        const fetch=vi.fn(async()=>({ok:true,json:async()=>({type:'places',request:{type:'places',what:['pharmacy']},results:[{lon:7.81,lat:48.12},{lon:7.85,lat:48.14}]})}));
+        vi.stubGlobal('fetch',fetch);
+        const {target,enter,component}=await setup({get context(){return view.current;},get viewRevision(){return viewRevision.current;}});
+        await enter('pharmacies');
+        const fitted: SearchContext={...context,view:[7.8,48.1,7.9,48.2]};
+        view.current=fitted;await tick();await vi.advanceTimersByTimeAsync(250);
+        expect(fetch).toHaveBeenCalledTimes(1);
+        fetch.mockRejectedValueOnce(new TypeError('Offline'));
+        component.more();await vi.advanceTimersByTimeAsync(0);await tick();
+        expect(sent(fetch).at(-1)).toMatchObject({view:context.view,limit:40});
+        component.retry();await vi.advanceTimersByTimeAsync(0);await tick();
+        expect(sent(fetch).at(-1).view).toEqual(context.view);
+        expect(fetch).toHaveBeenCalledTimes(3);
+        const panned: SearchContext={...context,view:[7.9,48.1,8,48.2]};
+        view.current=panned;viewRevision.current=1;await tick();await vi.advanceTimersByTimeAsync(250);
+        expect(fetch).toHaveBeenCalledTimes(3);
+        target.querySelector<HTMLButtonElement>('.search-view')!.click();
+        await vi.advanceTimersByTimeAsync(0);await tick();
+        expect(fetch).toHaveBeenCalledTimes(4);
+        expect(target.querySelector('.search-view')).toBeNull();
+        expect(sent(fetch).at(-1).view).toEqual(panned.view);
+        view.current=fitted;await tick();
+        component.more();await vi.advanceTimersByTimeAsync(0);await tick();
+        expect(sent(fetch).at(-1)).toMatchObject({view:panned.view,limit:60});
+    });
 });

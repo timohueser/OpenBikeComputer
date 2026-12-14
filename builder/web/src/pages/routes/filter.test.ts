@@ -60,6 +60,12 @@ describe('results', () => {
         expect(ids(results(items, { year: 2026 }, ''))).toEqual(['new']);
         expect(ids(results(items, {}, ''))).toEqual(['new', 'eve']);
     });
+
+    it('matches the name with no case and no accents', () => {
+        const items = [item('a', {}, 'Brünig Pass'), item('b', {}, 'Lake loop')];
+        expect(ids(results(items, {}, 'brunig'))).toEqual(['a']);
+        expect(ids(results(items, {}, '  LAKE '))).toEqual(['b']);
+    });
 });
 
 // A route of 450 m whose simplified line runs 300 m north along 8° E, with one vertex after its first 100 m.
@@ -81,7 +87,6 @@ describe('signedItem', () => {
         // A null next entry is unknown too: no point takes the height of the entry before it.
         expect(signedItem(record({ profile_m: [500, 510, null, 560, 600, null] }), 'hiking').summary.heights).toEqual([500, null, null]);
     });
-
 });
 
 describe('trailItem', () => {
@@ -133,7 +138,6 @@ describe('the split of a near view into day routes and long trails', () => {
         const near = nearTrails([trails.get(100)!, trail(700)], trails, [stage, partial, section], recordOf);
         expect(near.map(entry => entry.id)).toEqual([100, 700, 300]);
     });
-
 });
 
 describe('scale', () => {

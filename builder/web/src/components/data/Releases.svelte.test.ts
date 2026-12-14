@@ -63,17 +63,38 @@ it("production publishes nothing while its review refuses or another machine hol
     try {
         button("Publish 0d9e…").click();
         await vi.waitFor(() => expect(document.body.textContent).toContain("The follower is behind."));
+        button("Publish 0d9e").click();
         expect(button("Publish 0d9e").disabled).toBe(true);
+        expect(posted()).toEqual([]);
     } finally {
         await unmount(refused);
     }
-    posted = server();
-    const locked = screen((status) => { status.targets.find(({ target }) => target === "prod")!.lock = structuredClone(prod.lock); });
+    // A lock before the offer, and a lock that comes while the review is open.
+    const held = () => structuredClone(prod.lock);
+    const locked = screen((status) => { status.targets.find(({ target }) => target === "prod")!.lock = held(); });
     try {
         expect(button("Publish 0d9e…").disabled).toBe(true);
-        expect(posted()).toEqual([]);
     } finally {
         await unmount(locked);
+    }
+    posted = server();
+    const status = new CliQuery<Status>([]);
+    status.output = structuredClone(example) as Status;
+    const target = () => status.output!.targets.find(({ target }) => target === "prod")!;
+    target().lock = null;
+    const runs = new CliQuery<RunList>(["runs"]);
+    runs.output = { runs: [] };
+    const reviewing = mount(Releases, { target: document.body, props: { status, runs } });
+    try {
+        button("Publish 0d9e…").click();
+        await vi.waitFor(() => expect(button("Publish 0d9e")).toBeTruthy());
+        target().lock = held();
+        flushSync();
+        button("Publish 0d9e").click();
+        expect(button("Publish 0d9e").disabled).toBe(true);
+        expect(posted()).toEqual([]);
+    } finally {
+        await unmount(reviewing);
     }
 });
 

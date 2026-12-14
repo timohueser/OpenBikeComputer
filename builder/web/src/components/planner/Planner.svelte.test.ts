@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { mount, tick, unmount } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { allStay, planView, type Place, type RoutePoint, type Stay, type Trip } from '../../lib/planner/editor';
 import '../../../test-support/planner/animations';
 import { testLine, testTrip } from '../../../test-support/planner/trip';
@@ -15,6 +15,7 @@ import RouteList from './RouteList.svelte';
 import { formatAlong } from '../../lib/settings/format';
 import RoutePreferences from './RoutePreferences.svelte';
 import type { RoutingLine } from '../../lib/planner/routing';
+import { settings } from '../../lib/settings/settings.svelte';
 
 const places: Place[] = [{id:'test-camp',kind:'place',label:'Test camp',category:'camp',description:'',coordinate:[7.5,47.5]}];
 
@@ -396,6 +397,24 @@ describe('planner day views', () => {
         });
     });
 
+    it('writes miles and feet for a rider on miles, and a missing ascent as a dash', async () => {
+        settings.units = 'mi';
+        onTestFinished(() => { settings.units = 'km'; });
+        const props = itineraryProps(null);
+        mounted.push(mount(Itinerary, { target: document.body, props: { ...props, line: { ...props.line, unknownElevationKm: 1 } } }));
+        mounted.push(mount(Profile, {
+            target: document.body,
+            props: {
+                total: 144, days: planView(testTrip(), testLine(testTrip())).days,
+                activeNight: 2, onToggle: vi.fn(), onNight: vi.fn(), onDayEndDrag: vi.fn(), onHover: vi.fn(),
+            },
+        }));
+        await tick();
+
+        expect([...document.querySelectorAll('[data-day="1"] .figures b')].map(figure => figure.textContent).join(' ')).toMatch(/^\d+\.\dmi —ft/);
+        expect([...document.querySelectorAll('.ticks span')].map(tick => tick.textContent)).toEqual(['0 mi', '22 mi', '45 mi', '67 mi', '89 mi']);
+        expect([...document.querySelectorAll('.height')].map(label => label.textContent)).toEqual(['100 ft', '0 ft']);
+    });
 });
 
 describe('trip pace', () => {
