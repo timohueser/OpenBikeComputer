@@ -20,7 +20,8 @@ use crate::settings::{DateTime, Units};
 use crate::trip::TripSummary;
 use crate::{CatalogObjectId, Msg, UI_RIDES_CAP};
 
-use super::vocab::chrome::{at_cap, empty_state, fit_font, name_frame, row_check, title_frame, ROW_CHECK_HALF};
+use super::route_menu::{line_room, row_name};
+use super::vocab::chrome::{at_cap, empty_state, name_frame, row_check, title_frame, ROW_CHECK_HALF};
 use super::vocab::fmt::{distance_figure, write_date_short, write_date_weekday, write_distance_spaced};
 use super::vocab::library::{
     climb_arrow, folder, tab_row, ARROW_W, FOLDER_H, FOLDER_LINE3_CAP, FOLDER_NAME_CAP, TAB_LINE1_CAP, TAB_LINE2_CAP,
@@ -113,7 +114,7 @@ impl RidesScreen {
     /// Whether this is a trip's page whose trip has no ride left. The app removes it on a rescan,
     /// so a delete of the trip's last ride lands on the ride list.
     pub(crate) fn trip_is_gone(&self, rides: &[RideEntry]) -> bool {
-        matches!(self.scope, Scope::Trip { key } if Folder::gone(rides, key))
+        matches!(self.scope, Scope::Trip { key } if Folder::newest(rides, key).is_none())
     }
 
     fn pin(&mut self, rides: &[RideEntry], rows: &[Row]) {
@@ -198,7 +199,7 @@ fn folder_row(cv: &mut impl Surface, rx: &Render, area: Rectangle, i: usize, sel
     let Some(trip) = Folder::of(rides, key) else { return };
     let ink = folder(cv, area, rx.t(Msg::RidesTrip), selected);
     let x = area.top_left.x + TEXT_DX;
-    let room = line_room(area, x);
+    let room = line_room(rx.w, x);
     let name = trip_name(rx.trips, rx.ride_trips, key).unwrap_or(rx.t(Msg::RidesTrip));
     let y = area.top_left.y;
     row_name(cv, rx, name, (x, y + FOLDER_NAME_CAP), room, selected.then_some(area), ink);
@@ -226,7 +227,7 @@ fn ride_row(cv: &mut impl Surface, rx: &Render, area: Rectangle, i: usize, selec
     let figure = distance_figure(units.dist(ride.distance_m as f32 / 1000.0));
     let (ink, x) = tab_row(cv, area, &figure, if units.is_imperial() { "mi" } else { "km" }, TAB_W, selected);
     let y = area.top_left.y;
-    row_name(cv, rx, &ride.name, (x, y + TAB_LINE1_CAP), line_room(area, x), selected.then_some(area), ink);
+    row_name(cv, rx, &ride.name, (x, y + TAB_LINE1_CAP), line_room(rx.w, x), selected.then_some(area), ink);
     let mut date: heapless::String<16> = heapless::String::new();
     write_date_short(&mut date, ride.start_time, rx.settings.language);
     at_cap(cv, &date, x, y + TAB_LINE2_CAP, Font::Caption, TextAlign::Left, sub_ink(ink));
@@ -258,7 +259,7 @@ fn day_row(cv: &mut impl Surface, rx: &Render, area: Rectangle, i: usize, select
     );
 
     let tx = rule_x + 12;
-    let room = line_room(area, tx);
+    let room = line_room(rx.w, tx);
     let number = ride.trip.map_or(1, |t| u16::from(t.day_index()) + 1);
     let mut day: heapless::String<16> = heapless::String::new();
     let _ = write!(day, "{} {number}", rx.t(Msg::RouteMenuDay));
@@ -275,32 +276,12 @@ fn day_row(cv: &mut impl Surface, rx: &Render, area: Rectangle, i: usize, select
     synced_tick(cv, area, y + DAY_CAPS[2], ride.synced, ink);
 }
 
-/// A row's name at `(x, cap)`, in Body or in Label when only that fits `room`. A longer name
-/// scrolls inside `scroll`, or is cut.
-fn row_name(
-    cv: &mut impl Surface,
-    rx: &Render,
-    name: &str,
-    (x, cap): (i32, i32),
-    room: i32,
-    scroll: Option<Rectangle>,
-    ink: u16,
-) {
-    let font = fit_font(name, room, &[Font::Body, Font::Label]);
-    at_cap(cv, &rx.marquee.fit(name, room, font, scroll), x, cap, font, TextAlign::Left, ink);
-}
-
 /// The tick of a synced ride, at the right end of the line whose cap top is `cap`.
 fn synced_tick(cv: &mut impl Surface, area: Rectangle, cap: i32, synced: bool, ink: u16) {
     if synced {
         let x = area.top_left.x + area.size.width as i32 - MARK_RIGHT_GAP - ROW_CHECK_HALF;
         row_check(cv, Point::new(x, cap + Font::Caption.cap_height() as i32 / 2), sub_ink(ink));
     }
-}
-
-/// The room of a row's lines from `x`: to the face's right edge.
-fn line_room(area: Rectangle, x: i32) -> i32 {
-    area.top_left.x + area.size.width as i32 - 1 - x
 }
 
 /// Build the rows of `scope` from the newest-first catalog.
@@ -379,11 +360,6 @@ impl Folder {
         }
         folder.days_ridden = days.iter().map(|d| d.count_ones()).sum();
         Some(folder)
-    }
-
-    /// Whether the rides screen of trip `key` has lost its last ride.
-    fn gone(rides: &[RideEntry], key: u64) -> bool {
-        Self::newest(rides, key).is_none()
     }
 }
 

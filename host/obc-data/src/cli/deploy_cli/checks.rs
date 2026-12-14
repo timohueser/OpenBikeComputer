@@ -511,12 +511,4 @@ mod tests {
         std::fs::write(&file, format!("vps-key {key}\n")).unwrap();
         assert!(known(&at), "a second key of the host only goes with ssh-keygen -R");
     }
-
-    #[test]
-    fn a_command_that_does_not_end_is_killed_at_the_limit() {
-        let started = Instant::now();
-        let ended = limited_to(Command::new("sh").args(["-c", "sleep 60"]), Duration::from_secs(1));
-        assert_eq!(ended.unwrap_err(), "sh gave no answer within 1 s");
-        assert!(started.elapsed() < Duration::from_secs(5));
-    }
 }

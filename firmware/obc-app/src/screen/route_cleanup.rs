@@ -74,10 +74,7 @@ impl RouteCleanupScreen {
                 self.running = false;
                 self.result = Some(true);
             }
-            Failed { .. } | Cancelled { .. } => {
-                self.running = false;
-                self.result = Some(false);
-            }
+            Failed { .. } | Cancelled { .. } => self.cancel(),
             _ => {}
         }
     }

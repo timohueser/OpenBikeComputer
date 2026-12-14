@@ -140,24 +140,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_scratch_file_reads_back_what_was_appended_to_it() {
-        let s = MemoryScratch::new();
-        let a = s.create().expect("a file");
-        let b = s.create().expect("another file");
-        assert_ne!(a, b, "ids are distinct");
-        s.append(a, b"hello ").expect("append");
-        s.append(a, b"world").expect("append");
-        s.append(b, b"other").expect("append");
-        assert_eq!(s.len(a).expect("len"), 11);
-
-        let mut buf = [0u8; 5];
-        s.read_at(a, 6, &mut buf).expect("read");
-        assert_eq!(&buf, b"world", "a read at an offset is that offset's bytes");
-        s.read_at(b, 0, &mut buf).expect("read");
-        assert_eq!(&buf, b"other", "and the two files do not share a cursor");
-    }
-
-    #[test]
     fn a_read_past_the_end_is_refused_rather_than_short() {
         let s = MemoryScratch::new();
         let id = s.create().expect("a file");

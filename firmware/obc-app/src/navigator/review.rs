@@ -6,8 +6,8 @@ use crate::CatalogObjectId;
 use obc_formats::navigator::{NavigatorCheckpoint, PayloadFingerprint};
 use obc_formats::obcr::RouteSourceKey;
 
-pub const REVIEW_ALONG_TOLERANCE_M: u32 = 50;
-pub const REVIEW_LATERAL_TOLERANCE_M: u32 = 30;
+const REVIEW_ALONG_TOLERANCE_M: u32 = 50;
+const REVIEW_LATERAL_TOLERANCE_M: u32 = 30;
 pub const REVIEW_FACTS_POLICY: u16 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -204,7 +204,6 @@ pub(super) struct ReviewState {
     pub after: AfterCheckpoint,
     pub recovery_seen: bool,
     pub owed: bool,
-    pub latest_origin: Option<ReviewOrigin>,
     pub(crate) auto_resume: AutoResume,
 }
 impl ReviewState {
@@ -227,7 +226,6 @@ impl ReviewState {
             after: AfterCheckpoint::Phase,
             recovery_seen: false,
             owed: false,
-            latest_origin: None,
             auto_resume: AutoResume::Off,
         }
     }
@@ -429,7 +427,6 @@ impl NavigatorMachine {
         }
         self.review.change = Some(Some(next));
         self.review.after = AfterCheckpoint::Activate { route: preview.source.object, record: true };
-        self.review.latest_origin = Some(origin);
         self.review.status = ReviewStatus::Saving;
     }
 
@@ -550,7 +547,6 @@ impl NavigatorMachine {
             ..checkpoint
         }));
         self.review.after = AfterCheckpoint::Activate { route: checkpoint.route.object, record: false };
-        self.review.latest_origin = Some(origin);
         self.review.status = ReviewStatus::Saving;
     }
 
@@ -773,9 +769,6 @@ impl crate::App {
     pub fn cancel_assistant(&mut self) {
         self.admit_navigator_intent(super::NavigatorIntent::CancelAssistant);
     }
-    pub fn resume_assistant(&mut self, origin: ReviewOrigin) {
-        self.admit_navigator_intent(super::NavigatorIntent::ResumeAssistant { origin });
-    }
 
     /// Whether the standing checkpoint names an object a pending catalog removal would take. The
     /// store refuses such a removal, and a refused removal is never retried, so the rider's
@@ -912,7 +905,7 @@ impl crate::App {
             lateral_m: matched.dist_m,
             trustworthy: !matched.off_route,
         };
-        self.resume_assistant(origin);
+        self.admit_navigator_intent(super::NavigatorIntent::ResumeAssistant { origin });
     }
 
     /// After a fault restart, Resume the route the ride followed once its checkpoint is read.
@@ -944,9 +937,6 @@ impl crate::App {
             || (self.navigator.review.status == ReviewStatus::Unresolved && self.navigator.review.change.is_some())
     }
 
-    pub fn latest_assistant_origin(&self) -> Option<ReviewOrigin> {
-        self.navigator.review.latest_origin
-    }
     /// A recovered preview cannot be accepted when its frozen sources no longer match.
     pub fn invalidate_assistant_preview(&mut self) {
         if self.navigator.review.preview.is_some() && self.navigator.review.change.is_none() {
@@ -1421,21 +1411,10 @@ mod tests {
 
     /// An imported route bytes, plus the exact fingerprint an executor would report for it.
     fn ordinary_route() -> (std::vec::Vec<u8>, PayloadFingerprint) {
-        use obc_formats::io::{ByteSink, SliceSource};
-        #[derive(Default)]
-        struct Sink(std::vec::Vec<u8>);
-        impl ByteSink for Sink {
-            fn write(&mut self, b: &[u8]) -> Result<(), obc_formats::io::Error> {
-                self.0.extend_from_slice(b);
-                Ok(())
-            }
-            fn patch_at(&mut self, at: u32, b: &[u8]) -> Result<(), obc_formats::io::Error> {
-                self.0[at as usize..at as usize + b.len()].copy_from_slice(b);
-                Ok(())
-            }
-        }
+        use crate::harness::support::VecSink;
+        use obc_formats::io::SliceSource;
         let gpx = br#"<gpx><trk><trkseg><trkpt lon="0" lat="0"/><trkpt lon="0" lat="0.02"/><trkpt lon="0.02" lat="0.02"/></trkseg></trk></gpx>"#;
-        let mut sink = Sink::default();
+        let mut sink = VecSink::default();
         obc_route::gpx_to_obcr(&SliceSource(gpx), "Imported", &mut sink).unwrap();
         let source = PayloadFingerprint { object: 7, revision: 3, length: sink.0.len() as u64, crc: 0x1234 };
         (sink.0, source)
@@ -1464,15 +1443,9 @@ mod tests {
         app.assistant_checkpoint_answer(outcome);
     }
     fn fix_at(app: &mut crate::App, lon: i32, lat: i32) {
-        struct Location(Option<obc_ports::Fix>);
-        impl obc_ports::LocationSource for Location {
-            fn poll(&mut self) -> Option<obc_ports::Fix> {
-                self.0.take()
-            }
-        }
         app.tick(
             obc_ports::RideClock(0),
-            obc_ports::Sensors::new(&mut Location(Some(obc_ports::Fix::at(lat, lon)))),
+            obc_ports::Sensors::new(&mut crate::harness::support::OnceFix(Some(obc_ports::Fix::at(lat, lon)))),
             None,
         );
     }

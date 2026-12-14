@@ -213,7 +213,6 @@ pub fn route_tiles(catalog: &Value, cells: &[&str]) -> Result<BTreeMap<String, V
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalog::{decode, encode};
     use obc_formats::geo::M_PER_DEG;
 
     #[test]

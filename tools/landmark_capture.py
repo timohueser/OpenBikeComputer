@@ -606,8 +606,6 @@ def capture_assets(capture: Capture, qid: str, value: dict) -> dict:
             candidates.add((lead, "wikipedia-lead", language))
     place["commons_categories"] = []
     for category in [v for v in claim_values(value, "P373") if isinstance(v, str)][:PHOTO_FALLBACK["categories"]]:
-        if not isinstance(category, str):
-            continue
         title = "Category:" + category.replace("_", " ")
         pages, status, members = category_files(capture, title, PHOTO_FALLBACK["files"])
         place["outcomes"].append(dict(asset="photo", source="commons-category", filename=title, status=status))

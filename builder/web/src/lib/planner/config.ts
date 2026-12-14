@@ -63,12 +63,11 @@ export function plannerConfig(value: unknown): PlannerConfig {
     const config: any = value;
     const bounds = config.bounds;
     const areas = config.areas ?? [bounds];
-    const urls = Object.fromEntries(URLS.map((key) => [key, configUrl(config[key])]));
-    const optional = Object.fromEntries(OPTIONAL_URLS.map((key) => [key, config[key] === undefined ? undefined : configUrl(config[key])]));
+    const urls = Object.fromEntries([...URLS, ...OPTIONAL_URLS].map((key) => [key, configUrl(config[key])]));
     const layers = Object.fromEntries(Object.entries(config.layers ?? {}).map(([name, value]) => [name, configUrl(value)]));
     const invalid = [
         ...URLS.filter((key) => !urls[key]),
-        ...OPTIONAL_URLS.filter((key) => config[key] !== undefined && !optional[key]),
+        ...OPTIONAL_URLS.filter((key) => config[key] !== undefined && !urls[key]),
         ...(typeof config.name === 'string' && config.name ? [] : ['name']),
         ...(typeof config.attribution === 'string' && config.attribution ? [] : ['attribution']),
         ...(config.landcover_attribution === undefined || typeof config.landcover_attribution === 'string' ? [] : ['landcover_attribution']),
@@ -80,5 +79,5 @@ export function plannerConfig(value: unknown): PlannerConfig {
             && area.every(Number.isFinite)) ? [] : ['areas']),
     ];
     if (invalid.length) throw new Error(`The planner config has invalid fields: ${invalid.join(', ')}.`);
-    return { ...config, areas, ...urls, ...optional, layers };
+    return { ...config, areas, ...urls, layers };
 }

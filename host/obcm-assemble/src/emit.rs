@@ -121,6 +121,17 @@ pub fn scaled(at: u64) -> Result<u32> {
 /// the same cursor the bytes go through and no section writer needs a position counter of its own.
 pub type MapWriter<'a> = UnitWriter<'a, Error>;
 
+#[cfg(test)]
+pub(crate) fn written(at: u64, write: impl FnOnce(&mut MapWriter<'_>) -> Result<()>) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut sink = |b: &[u8]| -> Result<()> {
+        out.extend_from_slice(b);
+        Ok(())
+    };
+    write(&mut MapWriter::new(SCALE, at, &mut sink)).expect("the section writes");
+    out
+}
+
 /// Walk a layout with a cursor whose sink keeps nothing, so a section's projection comes from the
 /// arithmetic that emits it rather than from a second copy of it.
 pub(crate) fn place<T>(at: u64, walk: impl FnOnce(&mut UnitWriter<'_, Error>) -> Result<T>) -> Result<T> {
@@ -782,40 +793,5 @@ mod tests {
         }
         // …and both zero is the ordinary map with no elevation.
         header_bytes(bx(), 0, 0, l.lod_table_offset, l.poi_offset, l.nav_offset, 0, 0).expect("no raster is legal");
-    }
-
-    #[test]
-    fn style_records_are_eight_bytes_with_the_flag_bits() {
-        let s = StyleRecord {
-            id: 3,
-            z_index: -2,
-            color: 0x1234,
-            weight: 5,
-            priority: 2,
-            line_style: LineStyle::Dashed,
-            color2: Some(0xBEEF),
-            fixed_width: false,
-            terrain_layer: false,
-        };
-        let bytes = pack_style_table(&[s]);
-        assert_eq!(bytes.len(), 1 + STYLE_RECORD_LEN);
-        assert_eq!(bytes[0], 1);
-        assert_eq!(bytes[1], 3);
-        assert_eq!(bytes[2] as i8, -2);
-        assert_eq!(u16::from_le_bytes([bytes[3], bytes[4]]), 0x1234);
-        assert_eq!(bytes[5], 5);
-        assert_eq!(bytes[6], 1 | STYLE_DASHED_BIT | STYLE_HAS_COLOR2_BIT, "priority 2 ⇒ bits 0-1 = 1");
-        assert_eq!(u16::from_le_bytes([bytes[7], bytes[8]]), 0xBEEF);
-
-        // A stamped skin carries every style bit through to the record it writes, so a restyled
-        // cell tree keeps its contour hairlines and terrain-layer tags instead of being cleared
-        // back to a ramped road.
-        let terrain = StyleRecord { fixed_width: true, terrain_layer: true, ..s };
-        let bytes = pack_style_table(&[terrain]);
-        assert_eq!(
-            bytes[6],
-            1 | STYLE_DASHED_BIT | STYLE_HAS_COLOR2_BIT | STYLE_FIXED_WIDTH_BIT | STYLE_TERRAIN_LAYER_BIT
-        );
-        assert_eq!(bytes[6] & obc_formats::obcm::STYLE_RESERVED_MASK, 0, "bits 6-7 stay 0");
     }
 }

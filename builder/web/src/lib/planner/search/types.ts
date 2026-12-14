@@ -38,7 +38,7 @@ export interface SearchPlace {
     website?: string; phone?: string; description?: string; ele?: number | null;
     content?: import('../place-content').PlaceContent;
 }
-export interface ResolvedPoint { coordinate: Coordinate; label: string; source?: string; kind?: string; detail?: string; along?: number; alternatives?: ResolvedPoint[] }
+export interface ResolvedPoint { coordinate: Coordinate; label: string; source?: string; kind?: string; detail?: string; along?: number }
 export interface QueryChange {
     op: 'route' | 'end_day' | 'add_point' | 'remove_point' | 'split' | 'join' | 'reverse';
     point?: ResolvedPoint; points?: ResolvedPoint[]; day?: number; id?: string; kind?: string;

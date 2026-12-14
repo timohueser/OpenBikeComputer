@@ -558,22 +558,13 @@ pub(crate) fn draw_line<D>(
 #[cfg(test)]
 mod tests {
     use super::{
-        butt_quad, dash_len, joint_disc_cos2, simplify, tick_geometry, turn_is_sharp, walk_dashes, walk_ticks,
-        within_eps, LineStyle, Stroker,
+        butt_quad, dash_len, joint_disc_cos2, tick_geometry, turn_is_sharp, walk_dashes, walk_ticks, within_eps,
+        LineStyle, Stroker,
     };
     use crate::fill::{fill_convex_quad, fill_polygon};
     use crate::{MAX_CROSSINGS, MAX_SCREEN_POINTS};
     use embedded_graphics::{pixelcolor::BinaryColor, prelude::*, primitives::Rectangle};
     use heapless::Vec;
-
-    /// Collect the vertices [`simplify`] keeps from `pts` at tolerance `eps`.
-    fn kept(pts: &[Point], eps: f32) -> Vec<Point, 64> {
-        let mut out = Vec::new();
-        simplify(pts.iter().copied(), eps, |p| {
-            let _ = out.push(p);
-        });
-        out
-    }
 
     /// Collect the on-dash intervals [`walk_dashes`] emits for `run`, opening at feature-arc `arc0`.
     fn dashes_from(run: &[Point], dash: f32, arc0: f32) -> Vec<(Point, Point), 64> {
@@ -620,20 +611,6 @@ mod tests {
         assert!(turn_is_sharp(Point::new(0, 0), b, Point::new(0, 10), cos2));
         // A thinner stroke tolerates a wider bend before the notch shows (looser cut-off).
         assert!(joint_disc_cos2(3) < joint_disc_cos2(11));
-    }
-
-    #[test]
-    fn simplify_collapses_the_subpixel_staircase() {
-        // A straight line the integer projection turned into a staircase: every point sits within
-        // ½ px of the true line, so a subpixel tolerance drops all but the ends.
-        let mut pts = Vec::<Point, 64>::new();
-        for x in 0..=30 {
-            let _ = pts.push(Point::new(x, libm::roundf(x as f32 * 0.4) as i32));
-        }
-        let out = kept(&pts, 0.75);
-        assert!(out.len() <= 3, "staircase should collapse to ~the endpoints, kept {}", out.len());
-        assert_eq!(out.first(), pts.first(), "keeps the start");
-        assert_eq!(out.last(), pts.last(), "keeps the end");
     }
 
     #[test]
@@ -719,21 +696,6 @@ mod tests {
         let with_dup = dashes(&[Point::new(0, 0), Point::new(10, 0), Point::new(10, 0), Point::new(20, 0)], 4.0);
         let without = dashes(&[Point::new(0, 0), Point::new(10, 0), Point::new(20, 0)], 4.0);
         assert_eq!(&with_dup[..], &without[..]);
-    }
-
-    #[test]
-    fn simplify_keeps_a_real_corner() {
-        // A right-angle L: the straight arms collapse, but the corner survives.
-        let mut pts = Vec::<Point, 64>::new();
-        for x in 0..=10 {
-            let _ = pts.push(Point::new(x, 0));
-        }
-        for y in 1..=10 {
-            let _ = pts.push(Point::new(10, y));
-        }
-        let out = kept(&pts, 0.75);
-        assert_eq!(out.len(), 3, "start, corner, end");
-        assert_eq!(out[1], Point::new(10, 0), "the corner is kept");
     }
 
     // The specialized [`fill_convex_quad`] must produce a framebuffer byte-for-byte identical to

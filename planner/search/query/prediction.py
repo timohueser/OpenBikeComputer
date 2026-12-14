@@ -1,7 +1,7 @@
 """Map token predictions to the shared word decoder, independent of tensor runtime."""
 from decode import decode
 from schema import INTENTS, LABELS, validate
-from words import split
+from words import first_tokens
 
 
 def validate_text(text):
@@ -10,11 +10,7 @@ def validate_text(text):
 
 
 def request_from_prediction(text, offsets, intent, tags):
-    labels = []
-    for _, start, end in split(text):
-        token = next((i for i, (a, b) in enumerate(offsets)
-                      if a < b and max(start, a) < min(end, b)), None)
-        labels.append(LABELS[int(tags[token])] if token is not None else 'O')
+    labels = [LABELS[int(tags[token])] if token is not None else 'O' for token in first_tokens(offsets, text)]
     request = decode(text, INTENTS[int(intent)], labels)
     validate(request)
     return request

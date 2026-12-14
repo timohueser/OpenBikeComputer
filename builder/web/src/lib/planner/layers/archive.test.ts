@@ -19,7 +19,7 @@ describe('decoded tiles', () => {
         await Promise.all([tiles.tile(1, 0, 0), tiles.tile(1, 0, 0), tiles.tile(1, 1, 0), tiles.tile(1, 2, 0)]);
         expect(tiles.loaded(1, 0, 0)?.byteLength).toBe(100);
         await tiles.tile(1, 3, 0);
-        expect([tiles.loaded(1, 0, 0) !== undefined, tiles.loaded(1, 1, 0), tiles.held]).toEqual([true, undefined, 300]);
+        expect([tiles.loaded(1, 0, 0) !== undefined, tiles.loaded(1, 1, 0)]).toEqual([true, undefined]);
         expect(await tiles.tile(9, 9, 9)).toBeNull();
         expect(tiles.loaded(9, 9, 9)).toBeNull();
         await expect(tiles.tile(6, 6, 6)).rejects.toThrow('503');

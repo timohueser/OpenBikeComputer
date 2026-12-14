@@ -58,8 +58,6 @@ export function climateTile(level: Level, x: number, y: number, body: Uint8Array
     return { level, x, y, body };
 }
 
-export const tileCells = (level: Level) => LAYOUTS[level].cols * LAYOUTS[level].rows;
-
 /** The value of `plane` at `index` (week, month or sector slot) and cell; NaN where missing. */
 export function read(tile: ClimateTile, plane: Plane, index: number, cell: number): number {
     const { planes, cols, rows } = LAYOUTS[tile.level];
@@ -83,12 +81,6 @@ export function locate(level: Level, { col, row }: Cell): { x: number; y: number
     return { x: Math.floor(col / cols), y: Math.floor(row / rows), index: (row % rows) * cols + (col % cols) };
 }
 
-/** The global cell of a tile cell; the inverse of `locate`. */
-export function cellOf({ level, x, y }: ClimateTile, index: number): Cell {
-    const { cols, rows } = LAYOUTS[level];
-    return { col: x * cols + (index % cols), row: y * rows + Math.floor(index / cols) };
-}
-
 /** The month (0 = January) of the middle day of a week. */
 export function weekMonth(week: number): number {
     return new Date(Date.UTC(2001, 0, 1 + 7 * week + 3)).getUTCMonth();
@@ -103,9 +95,9 @@ export function atElevation(temperature: number, lapse: number, orography: numbe
  * The mean daily high or low of week slot `index` (a week, or 52 × year + week on the detail level),
  * at `elevation` with the lapse rate of the week's month; at the cell orography without an elevation.
  */
-export function temperatureAt(tile: ClimateTile, plane: 'tmax' | 'tmin', index: number, cell: number, elevation?: number): number {
+export function temperatureAt(tile: ClimateTile, plane: 'tmax' | 'tmin', index: number, cell: number, elevation: number): number {
     const value = read(tile, plane, index, cell);
-    if (elevation === undefined || Number.isNaN(elevation)) return value;
+    if (Number.isNaN(elevation)) return value;
     return atElevation(value, read(tile, plane === 'tmax' ? 'lapse_tmax' : 'lapse_tmin', weekMonth(index % WEEKS), cell), read(tile, 'orography', 0, cell), elevation);
 }
 

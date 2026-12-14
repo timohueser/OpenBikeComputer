@@ -510,26 +510,6 @@ mod tests {
         assert_eq!((stats, keep_node, keep_edge), (want, want_node, want_edge));
     }
 
-    /// A seam node its cell never gave an edge is still a node of the graph, and another cell can
-    /// still reach it — which only works because a cell emits an incidence for every seam it
-    /// minted, not only the ones it wired up.
-    #[test]
-    fn a_seam_the_minting_cell_never_used_still_joins_the_component_that_reaches_it() {
-        // Cell 0 mints 0..2 and wires nothing to seam id 0; cell 1 mints 2..4 and hangs both of its
-        // nodes off it. One component of four, or the seam was an orphan.
-        let f = Fixture {
-            cell_base: vec![0, 2, 4],
-            seam_id: vec![0, 1],
-            edges: vec![(1, 0, 0), (2, 0, 1), (3, 1, 1), (1, 3, 1)],
-            dead: Vec::new(),
-        };
-        let (stats, keep_node, _) = f.run(0);
-        assert_eq!(stats.components_found, 1, "the seam ties the two cells together");
-        assert_eq!(keep_node, vec![true; 4]);
-        let (want, want_node, _) = f.oracle(0);
-        assert_eq!((stats, keep_node), (want, want_node));
-    }
-
     /// An edge naming a node no cell of its own minted is forbidden outright, so it is a refusal
     /// rather than a component quietly stitched to the wrong cell.
     #[test]

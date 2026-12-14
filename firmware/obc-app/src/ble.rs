@@ -42,11 +42,6 @@ impl BleStatus {
     /// The powered-but-unlinked default: advertising, no passkey, no bond. The app's boot value
     /// until the host feeds the first real snapshot.
     pub const DISCONNECTED: BleStatus = BleStatus { link: BleLink::Advertising, passkey: None, paired: false };
-
-    /// Whether a central holds the link: the connected indicator's one question.
-    pub fn connected(&self) -> bool {
-        self.link == BleLink::Connected
-    }
 }
 
 // The bond domain protocol. Forgetting a phone is one bounded platform operation, but its

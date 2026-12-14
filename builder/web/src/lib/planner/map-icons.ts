@@ -30,25 +30,23 @@ export function mapIcon(id: string): { image: ImageData; pixelRatio: number } | 
     } else if (match[2] === 'no-bikes') {
         glyph(context, 'M6 13a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM18 13a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM6 17l5-8 7 8-3-12h3M9 9h5M3 3l18 18', 0, 20, color.ring, 1.3);
     } else if (match[2] === 'access' || match[2] === 'conditional') {
-        context.beginPath();
-        context.arc(10, 10, 8, 0, Math.PI * 2);
-        context.fillStyle = color.panel;
-        context.fill();
-        context.lineWidth = 1.4;
-        context.strokeStyle = color.ring;
-        context.stroke();
+        disc(context, 8, 1.4, color);
         glyph(context, match[2] === 'access' ? 'M6 12h12' : 'M9 9a3 3 0 1 1 4.5 2.6c-1.5.9-1.5 1.4-1.5 2.4m0 3v.1', 1, 18, color.ring, 1.8);
     } else if (category) {
-        context.beginPath();
-        context.arc(size / 2, size / 2, size / 2 - 1, 0, Math.PI * 2);
-        context.fillStyle = color.panel;
-        context.fill();
-        context.lineWidth = 1.2;
-        context.strokeStyle = color.ring;
-        context.stroke();
+        disc(context, 9, 1.2, color);
         glyph(context, placeCategories[category].icon, 4, 12, color.ink, 1.1);
     }
     return { image: context.getImageData(0, 0, canvas.width, canvas.height), pixelRatio: ratio };
+}
+
+function disc(context: CanvasRenderingContext2D, radius: number, width: number, color: typeof colors.light) {
+    context.beginPath();
+    context.arc(10, 10, radius, 0, Math.PI * 2);
+    context.fillStyle = color.panel;
+    context.fill();
+    context.lineWidth = width;
+    context.strokeStyle = color.ring;
+    context.stroke();
 }
 
 function glyph(context: CanvasRenderingContext2D, path: string, offset: number, size: number, color: string, width: number) {

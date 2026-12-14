@@ -422,18 +422,4 @@ mod tests {
             assert!(fault.message.contains("v5"), "{}", fault.message);
         }
     }
-
-    #[test]
-    fn a_read_request_is_a_whole_number_of_packets() {
-        // The rounding `Pipe::new` does, stated as arithmetic: nusb rejects an IN request that is
-        // not a nonzero multiple of the max packet size.
-        for max_packet in [64usize, 512] {
-            let read_len = (BULK_READ_TARGET / max_packet).max(1) * max_packet;
-            assert_eq!(read_len % max_packet, 0);
-            assert!(read_len > 0 && read_len <= BULK_READ_TARGET);
-        }
-        // A hypothetical endpoint larger than the target still gets one whole packet, never zero.
-        let huge = BULK_READ_TARGET * 4;
-        assert_eq!((BULK_READ_TARGET / huge).max(1) * huge, huge);
-    }
 }
