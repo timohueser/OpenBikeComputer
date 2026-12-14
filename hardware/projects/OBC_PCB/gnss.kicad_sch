@@ -1902,7 +1902,7 @@
 		)
 		(uuid "96312676-1944-4d42-88e0-a6f75152d264")
 	)
-	(text "Keep UART pins high-Z until V_IO is valid and before LS2 turns off.\nVCC startup up to 100mA plus V_IO and capacitor charging.\nMeasure V_IO at 25-3500us/V and V_BCKP at >=25us/V."
+	(text "Keep UART pins high-Z until V_IO is valid and before LS2 turns off.\nU11 supplies VCC and V_IO. Allow up to 100mA for VCC alone.\nMeasure V_IO at 25-3500us/V and V_BCKP at >=25us/V."
 		(exclude_from_sim no)
 		(at 21.59 124.46 0)
 		(effects

@@ -3484,7 +3484,7 @@
 		)
 		(uuid "39b56005-4e84-549c-a09a-e2949c65425f")
 	)
-	(text "UARTE30: GPS_TXD is MCU RX; GPS_RXD is MCU TX.\nRelease UART before GPS power-off. Enable LS2 before UART."
+	(text "UARTE30: GPS_TXD is MCU RX; GPS_RXD is MCU TX.\nRelease UART before GPS power-off. Wait for +3V2_GPS before UART."
 		(exclude_from_sim no)
 		(at 326.39 290 0)
 		(effects

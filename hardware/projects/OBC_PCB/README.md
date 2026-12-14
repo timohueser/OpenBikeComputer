@@ -50,12 +50,17 @@ MAX-F11N lands and J6 backlight tail with the suppliers.
 ## Power checks before routing
 
 - [MAX-F11N](https://content.u-blox.com/sites/default/files/documents/MAX-F11-M11-series_DataSheet_UBXDOC-304424225-21561.pdf)
-  VCC alone can draw 100 mA at startup. [LS2](https://docs.nordicsemi.com/r/bundle/ps_npm1300/page/chapters/core_components/loadsw/doc/el_spec.html)
-  is rated for 100 mA total. Its soft-start limit applies only during the ramp.
+  VCC alone can draw 100 mA at startup. [U11](https://www.ti.com/lit/ds/symlink/tps22919.pdf)
+  switches VCC and V_IO together. Put C20 at IN and join QOD to OUT at U11.
+  Use [LS2](https://docs.nordicsemi.com/r/bundle/ps_npm1300/page/chapters/core_components/loadsw/doc/frontpage.html)
+  in switch mode with active discharge to drive GNSS_EN. R81 holds ON low when LS2
+  floats. Start GNSS after BUCK2 settles at 3.2 V. Stagger other loads to stay
+  within the [200 mA shared budget](https://docs.nordicsemi.com/r/bundle/ps_npm1300/page/chapters/core_components/buck/doc/el_spec.html).
+  Keep UART pins high impedance with pulls off before shutdown and until V_IO is valid.
+  Check TP7 discharges before restarting. Backup lasts only while BUCK2 powers pin 6.
   Scope TP5, TP7, U1 pins 7 and 8 and input current on cold start and wake, with
-  the display active and at the lowest operating battery voltage. Check pin 6 on
-  cold start. Keep both UART pins high impedance with pulls off while V_IO is off.
-  Backup lasts only while BUCK2 powers pin 6.
+  the display active and at the lowest operating battery voltage. Verify 25–3500 µs/V
+  on V_IO and at least 25 µs/V on pin 6 at cold start.
 - BUCK2 at 3.2 V ±5% spans 3.04–3.36 V. The panel requires 3.1–3.3 V at J1.
   Check VDD1 during GNSS startup and VDD2 during backlight changes. A retained
   COM_EN can leave static electrode drive after an MCU reset. Test reset with
