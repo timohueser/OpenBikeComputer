@@ -6,7 +6,7 @@
 //! is missing a key or carries an extra one. `TABLE` is `const`, so the whole catalog lives in
 //! flash and nothing lands in the RAM budget.
 
-use crate::screen::{Ctx, Render};
+use crate::screen::Render;
 use crate::settings::Language;
 
 // Pulls in `pub enum Msg { … }` and `pub const TABLE: [[&str; 4]; N] = [ … ];`.
@@ -29,14 +29,6 @@ pub const fn t(m: Msg, lang: Language) -> &'static str {
 
 impl<'a> Render<'a> {
     /// The translation for `m` in the current UI language.
-    #[inline]
-    pub fn t(&self, m: Msg) -> &'static str {
-        t(m, self.settings.language)
-    }
-}
-
-impl Ctx<'_> {
-    /// The translation for `m` in the current UI language, for `handle` as well as `draw`.
     #[inline]
     pub fn t(&self, m: Msg) -> &'static str {
         t(m, self.settings.language)
