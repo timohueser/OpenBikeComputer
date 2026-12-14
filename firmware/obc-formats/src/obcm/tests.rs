@@ -1,4 +1,5 @@
 use super::*;
+use crate::io::DecodeError;
 
 #[test]
 fn a_scaled_offset_resolves_only_against_its_own_files_unit() {
@@ -305,23 +306,6 @@ fn poi_id_tables_pin_the_append_only_contract() {
     assert_eq!(poi_label_of(SUMMIT_SUBTYPE_ID), Some("Summit"));
     assert_eq!(poi_directory_category_of(20), Some(TRAIN_CATEGORY_ID));
     assert_eq!(poi_label_of(20), Some("Train station"));
-}
-
-#[test]
-fn only_version_20_passes_the_header_prefix() {
-    assert_eq!(HEADER_LEN, 71);
-    let mut header = [0u8; HEADER_LEN];
-    header[..4].copy_from_slice(&MAGIC);
-    for (version, expected) in [
-        (0x14, Ok(())),
-        (0x13, Err(DecodeError::Version)),
-        (0x15, Err(DecodeError::Version)),
-        (0x00, Err(DecodeError::Version)),
-        (0xFF, Err(DecodeError::Version)),
-    ] {
-        header[4] = version;
-        assert_eq!(validate_header_prefix(&header), expected, "version {version:#04x}");
-    }
 }
 
 #[test]

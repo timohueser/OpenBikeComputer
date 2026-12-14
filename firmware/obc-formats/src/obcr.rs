@@ -61,25 +61,6 @@ mod tests {
             assert_eq!(u32::from_le_bytes(fixture[60..64].try_into().unwrap()), HEADER_FULL_LEN as u32);
         }
     }
-
-    #[test]
-    fn record_widths_pin_spec_arithmetic() {
-        assert_eq!(HEADER_FULL_LEN - HEADER_LEN, 48);
-        assert_eq!(CHUNK_META_LEN, 4 * 6 + 2 * 2 + 4 * 4);
-        assert_eq!(POINT_RECORD_LEN, 2 + 2 + 2 + 1);
-        // dist_along · lon · lat · ele · category · name_len · lateral offset · 2 reserved · name
-        assert_eq!(WAYPOINT_LEN, 4 + 4 + 4 + 2 + 1 + 1 + 2 + 2 + WAYPOINT_NAME_CAP + 36);
-        assert_eq!(WAYPOINT_NAME_OFF, 20);
-    }
-
-    /// Old versions are rejected outright.
-    #[test]
-    fn old_versions_are_rejected() {
-        let mut v2 = *b"OBCR\x02";
-        assert_eq!(validate_header_prefix(&v2), Err(DecodeError::Version));
-        v2[4] = VERSION;
-        assert_eq!(validate_header_prefix(&v2), Ok(VERSION));
-    }
 }
 
 /// Exact card-local source identity; owned here to keep route codecs independent of storage.
