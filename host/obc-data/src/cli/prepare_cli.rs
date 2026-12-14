@@ -318,13 +318,8 @@ fn plan<'a>(context: &Context<'a>, home: &Path, asked: &Asked, today: &str) -> R
             _ if known.is_some() => known,
             Some(version) => {
                 let (source, params) = (wanted.source.clone(), wanted.params.clone());
-                let fetch = crate::engine::plan::Fetch {
-                    source,
-                    version: version.clone(),
-                    params,
-                    files: Vec::new(),
-                    bytes: None,
-                };
+                let fetch =
+                    crate::engine::plan::Fetch { source, version: version.clone(), params, ..Default::default() };
                 let bytes = crate::engine::plan::fetch_bytes(store, &fetch, false)?;
                 if crate::engine::snapshot_files(store, &wanted.source, version, &wanted.params, &[])?.is_none() {
                     store_bytes += crate::engine::plan::fetch_bytes(store, &fetch, true)?.unwrap_or(0);
@@ -381,12 +376,8 @@ fn plan<'a>(context: &Context<'a>, home: &Path, asked: &Asked, today: &str) -> R
             machine.refusals.push(reason);
         }
     }
-    for read in std::iter::once(id).chain(inputs.iter().map(|input| input.source.as_str())) {
-        let credential = sources.iter().find(|source| source.id == read).and_then(|s| s.credential.as_ref());
-        if let Some(credential) = credential.filter(|credential| !credential.present()) {
-            machine.refusals.push(format!("`{read}` needs {}, which this machine lacks", credential.describe()));
-        }
-    }
+    let reads = std::iter::once(id).chain(inputs.iter().map(|input| input.source.as_str()));
+    machine.refusals.extend(reads.filter_map(|read| lacks_credential(&sources, read)));
     let stale = stale(root, store, id, &version)?;
     let decisions = serde_json::json!({
         "source": id,
@@ -446,6 +437,12 @@ fn stale(root: &Path, store: &Store, id: &str, version: &str) -> Result<Vec<Stal
         });
     }
     Ok(stale)
+}
+
+/// Why this machine cannot read the source `id` of `sources`: it lacks its credential.
+pub(super) fn lacks_credential(sources: &[Source], id: &str) -> Option<String> {
+    let credential = sources.iter().find(|source| source.id == id)?.credential.as_ref()?;
+    (!credential.present()).then(|| format!("`{id}` needs {}, which this machine lacks", credential.describe()))
 }
 
 /// Refuse a prepare whose review is not `expect`, or that this machine cannot do.

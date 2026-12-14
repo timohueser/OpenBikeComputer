@@ -249,12 +249,8 @@ impl Source {
         if let Some(bad) = self.hosts.iter().find(|h| !host(h.strip_prefix("*.").unwrap_or(h))) {
             return fail(&format!("`{bad}` in `hosts` is not a host name"));
         }
-        if let Some([west, south, east, north]) = self.extent {
-            let (lon, lat) = (-180.0..=180.0, -90.0..=90.0);
-            let inside = lon.contains(&west) && lon.contains(&east) && lat.contains(&south) && lat.contains(&north);
-            if !(inside && west < east && south < north) {
-                return fail("`extent` is [west, south, east, north] in degrees, west < east, south < north");
-            }
+        if self.extent.is_some_and(|extent| crate::regions::Bbox::new(extent).is_err()) {
+            return fail("`extent` is [west, south, east, north] in degrees, west < east, south < north");
         }
         if let Some(start) = &self.start {
             crate::fetch::check_version(self, start)?;

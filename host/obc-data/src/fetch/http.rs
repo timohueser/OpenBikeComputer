@@ -421,15 +421,10 @@ impl Http {
         self.answer_within(url, accept, SMALL)
     }
 
-    /// A page of a bucket listing, which can take longer than a small document.
+    /// A page of a bucket listing or an API answer, which can take longer than a small document.
     /// It is tried again like a download after no answer and after HTTP 408 and 5xx.
-    pub fn listing(&self, url: &str) -> Result<String, String> {
-        self.retried("GET", url, || self.answer_within(url, "application/xml", LISTING))
-    }
-
-    /// A page of a JSON listing or an API answer, tried again as [`Http::listing`] is.
-    pub fn listing_json(&self, url: &str) -> Result<String, String> {
-        self.retried("GET", url, || self.answer_within(url, "application/json", LISTING))
+    pub fn listing(&self, url: &str, accept: &str) -> Result<String, String> {
+        self.retried("GET", url, || self.answer_within(url, accept, LISTING))
     }
 
     /// A page of a JSON listing that a `POST` of `body` asks for, tried again as [`Http::listing`]
@@ -722,10 +717,7 @@ fn retry_after(value: &str) -> Option<Duration> {
     if let Ok(seconds) = value.trim().parse() {
         return Some(Duration::from_secs(seconds));
     }
-    let day = date::from_http(value)?;
-    let time = value.split_whitespace().nth(4)?;
-    let seconds = date::seconds(&format!("{day}T{time}Z"))?;
-    Some(Duration::from_secs(seconds.saturating_sub(date::now())))
+    Some(Duration::from_secs(date::http_seconds(value)?.saturating_sub(date::now())))
 }
 
 /// The name of the files that a download of `url` keeps in `partial/`.

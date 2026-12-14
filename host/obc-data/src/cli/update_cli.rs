@@ -463,7 +463,7 @@ pub(super) fn prepare(
         let refetch = |wanted: &Wanted| {
             if let Some(version) = &wanted.version {
                 let (source, params) = (wanted.source.clone(), wanted.params.clone());
-                let wanted = Fetch { source, version: version.clone(), params, files: Vec::new(), bytes: None };
+                let wanted = Fetch { source, version: version.clone(), params, ..Fetch::default() };
                 refetchable(store, &wanted, serving.as_ref(), &sources)?;
             }
             let named = asked

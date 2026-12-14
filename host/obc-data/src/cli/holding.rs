@@ -567,8 +567,7 @@ fn fetches<'a>(
         // Another version of the fetch in the store tells its size.
         let earlier = |version: &str| {
             let (source, params) = (source.id.clone(), params.clone());
-            let fetch =
-                crate::engine::plan::Fetch { source, version: version.into(), params, files: Vec::new(), bytes: None };
+            let fetch = crate::engine::plan::Fetch { source, version: version.into(), params, ..Default::default() };
             crate::engine::plan::fetch_bytes(store, &fetch, false)
         };
         let missing = match (stored, listed) {
