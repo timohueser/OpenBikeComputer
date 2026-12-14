@@ -54,18 +54,7 @@ fn lod_includes(feature: &IngestFeature, lod: usize, semantic: bool, scheme: &Se
         && !feature.geom.is_empty()
         && !(semantic
             && matches!(feature.geom, Geom::Polygon { .. } | Geom::Multi(_))
-            && matches!(
-                scheme.class_of(feature.style_id),
-                Some(
-                    SemanticClass::Farmland
-                        | SemanticClass::Grass
-                        | SemanticClass::Forest
-                        | SemanticClass::Urban
-                        | SemanticClass::Rock
-                        | SemanticClass::Ice
-                        | SemanticClass::Water
-                )
-            ))
+            && scheme.class_of(feature.style_id).is_some_and(|class| class != SemanticClass::Base))
 }
 
 pub fn merge_key(ing: &Ingested, config: &Config, lod: usize, scheme: &SemanticScheme) -> MergeKey {

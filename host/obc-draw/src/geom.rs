@@ -511,12 +511,7 @@ pub fn union_polygons(polys: &[&Geom]) -> Option<Vec<Geom>> {
 /// Union a set of polygons with a single global GEOS `unary_union`. Returns the flattened
 /// [`Geom::Polygon`] parts, or `None` on any GEOS failure or empty result. Builds, unions and reads
 /// back wholly on the calling thread (`geos::Geometry` is `!Send`).
-///
-/// Public because a caller that needs a true union must not go through [`union_polygons`]: that one
-/// clusters by shared vertices first, which is right for dissolving abutting map fills and wrong for
-/// polygons that genuinely overlap without touching a vertex — those come back unmerged, and an
-/// even-odd reading of the result would count their overlap as a hole.
-pub fn union_all(polys: &[&Geom]) -> Option<Vec<Geom>> {
+fn union_all(polys: &[&Geom]) -> Option<Vec<Geom>> {
     let mut geoms = Vec::with_capacity(polys.len());
     for g in polys {
         geoms.push(try_polygon_to_geos(g)?);
