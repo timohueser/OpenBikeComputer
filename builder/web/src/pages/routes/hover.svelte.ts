@@ -1,6 +1,6 @@
 /** The line that the list and the map light together: from a pointer on a row or a line, else from a row that a key focused. */
 
-export type Side = 'list' | 'map';
+type Side = 'list' | 'map';
 
 export class HoverState {
     /** The line under the pointer, and the side the pointer is on. The pointer can be on the list with no row under it. */

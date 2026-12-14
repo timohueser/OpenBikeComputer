@@ -165,15 +165,4 @@
         background: color-mix(in srgb, var(--missing) 7%, var(--panel));
         border-color: color-mix(in srgb, var(--missing) 45%, transparent);
     }
-    pre {
-        margin: 0;
-        max-height: 320px;
-        overflow: auto;
-        padding: 12px;
-        background: #1f1f1d;
-        color: #f2f1ec;
-        border: 1px solid var(--line-strong);
-        border-radius: 8px;
-        font: 13px/20px var(--mono);
-    }
 </style>

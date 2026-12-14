@@ -22,7 +22,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { errorsOf, launch, redPixels, routeFixture, serve } from './harness.js';
+import { errorsOf, idle, launch, redPixels, routeFixture, serve } from './harness.js';
 
 const { values } = parseArgs({
     options: {
@@ -52,11 +52,6 @@ const rules = values.rules && readFileSync(values.rules);
 mkdirSync(values.out, { recursive: true });
 const { origin, close } = await serve();
 const browser = await launch(values.gpu);
-/** Resolves after `waitForIdle()`; rejects after TIMEOUT_MS. */
-const idle = page => page.evaluate(ms => Promise.race([
-    window.trailView.waitForIdle(),
-    new Promise((_, reject) => setTimeout(() => reject(new Error(`not idle after ${ms} ms`)), ms)),
-]), TIMEOUT_MS);
 async function shoot({ name, view }) {
     const page = await browser.newPage({ viewport: { width: Number(values.width), height: Number(values.height) }, deviceScaleFactor: 1 });
     const errors = errorsOf(page);
@@ -66,11 +61,11 @@ async function shoot({ name, view }) {
     if (rules) await page.route(url => url.pathname.endsWith('/trailview/rules.json'), route => route.fulfill({ body: rules, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' } }));
     await page.goto(`${origin}/trailview.html${view}${values.query ? `&${values.query}` : ''}`);
     await page.waitForFunction(() => window.trailView, null, { timeout: TIMEOUT_MS });
-    await idle(page);
+    await idle(page, TIMEOUT_MS);
     await page.evaluate(() => window.trailView.showMarker(null));
     if (!values.hud) await page.addStyleTag({ content: '#hud { display: none; }' });
     // The cleared marker changes the still view: it takes its jittered frames again.
-    await idle(page);
+    await idle(page, TIMEOUT_MS);
     const file = join(values.out, `${name}.png`);
     await page.screenshot({ path: file });
     const stats = await page.evaluate(() => window.trailView.stats());

@@ -3,7 +3,8 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
-import { CATALOG, HOST, manifestOf, readList, setOf, slotsOf, switchTo, times, upload } from './home-views.mjs';
+import { manifestOf, readList, setOf, slotsOf, switchTo, times, upload } from './home-views.mjs';
+import { CATALOG, HOST } from './stills.mjs';
 
 const SCRIPT = new URL('./home-views.mjs', import.meta.url).pathname;
 const CONFIG = JSON.parse(readFileSync(new URL('./fixture/config.json', import.meta.url), 'utf8'));

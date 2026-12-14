@@ -170,7 +170,6 @@
                 <BakeArea
                     areas={areas.output}
                     chosen={route.area}
-                    keep
                     current={serving.area && target?.serving ? { area: serving.area, detail: `served by this computer · ${heldText(target.serving)}` } : null}
                     served={target?.area?.boxes ?? []}
                     serving={target?.serving ? `${target.serving.region === "box" ? "the box" : target.serving.area} on this computer` : null}

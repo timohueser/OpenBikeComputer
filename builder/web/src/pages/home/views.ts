@@ -27,7 +27,7 @@ export interface Manifest {
 }
 
 /** The manifest of the live set, on the host of the planner catalogue. */
-export const MANIFEST = new URL('/home-views/manifest.json', PLANNER_CATALOG).href;
+const MANIFEST = new URL('/home-views/manifest.json', PLANNER_CATALOG).href;
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);

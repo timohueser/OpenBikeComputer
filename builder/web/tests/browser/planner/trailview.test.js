@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { CORS_PREFLIGHT, respond } from './stubs.js';
+import { stubHosts } from './stubs.js';
 
 test('Esc stops a drag of the binoculars, a drop on the map opens TrailView, and Esc closes it', async ({ page }) => {
   const errors = [];
@@ -9,11 +9,7 @@ test('Esc stops a drag of the binoculars, a drop on the map opens TrailView, and
     configurable: true,
     get: () => ({ requestAdapter: async () => null, getPreferredCanvasFormat: () => 'bgra8unorm' }),
   }));
-  await page.route(url => url.hostname !== '127.0.0.1', route => {
-    if (route.request().method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
-    const response = respond(route.request());
-    return response ? route.fulfill(response) : route.abort();
-  });
+  await stubHosts(page);
   await page.goto('/planner.html#/planner');
   const map = page.locator('.maplibregl-canvas');
   await expect(map).toBeVisible();

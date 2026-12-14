@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { CORS_PREFLIGHT, respond } from './stubs.js';
+import { drawn, stubHosts } from './stubs.js';
 
 const summary = { line: [8, 47, 8.01, 47], heights: [400, 420], bounds: [8, 47, 8.01, 47], lengthM: 760, climbM: 20, highestM: 420, seconds: 300, bike: 'gravel' };
 
@@ -8,18 +8,6 @@ async function open(page) {
   await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
 }
 
-function stub(page) {
-  return page.route(url => url.hostname !== '127.0.0.1', route => {
-    if (route.request().method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
-    const response = respond(route.request());
-    return response ? route.fulfill(response) : route.abort();
-  });
-}
-
-const drawn = (id, kind, lon, from, to, extra = {}) => ({
-  id, kind, label: id, coordinate: [lon, 47], ...extra,
-  ...kind !== 'start' && { leg: 'drawn', drawn: [[lon - 0.05, 47, from], [lon - 0.025, 47, (from + to) / 2], [lon, 47, to]] },
-});
 // A route of two days with drawn legs, so its line needs no routing request.
 const twoDays = {
   id: 'two', name: 'Two days', updatedAt: 0,
@@ -34,7 +22,7 @@ const twoDays = {
 test('the settings are a window over the page, and the page under it stays as it was', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await stub(page);
+  await stubHosts(page);
   const settings = page.getByRole('dialog', { name: 'Settings' });
   const home = page.getByRole('region', { name: 'Home' }).getByRole('heading', { level: 1 });
 
@@ -90,7 +78,7 @@ const counts = page => page.getByRole('region', { name: 'Your library' }).locato
 test('the settings set the look and the units, and a backup brings the library back after Delete all', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await stub(page);
+  await stubHosts(page);
   await open(page);
   await expect(counts(page)).toHaveText('0 routes and 0 tracks are saved in this browser only.');
   await expect(page.getByRole('button', { name: 'Save a backup file' })).toBeDisabled();
