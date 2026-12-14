@@ -15,7 +15,9 @@ use obc_data::regions::Bbox;
 use obc_data::sources::Source;
 
 use crate::device::box_poly;
-use crate::prepared_tiles::{self, outlines, planned, read_on_day, reuse, Tile, AT_ONCE, BATCH, IN_A_ROW, RUNNING};
+use crate::prepared_tiles::{
+    self, blocks_of, outlines, planned, read_on_day, reuse, Tile, AT_ONCE, BATCH, IN_A_ROW, RUNNING,
+};
 
 /// The id of the prepared source.
 pub const ID: &str = "climate";
@@ -48,11 +50,7 @@ pub struct ClimateReference {
 pub const CLIMATE_REFERENCE: ClimateReference = ClimateReference { tool };
 
 fn tool(root: &Path) -> Result<Command, String> {
-    let mut command = Command::new("uv");
-    command.args(["run", "--locked", "--offline", "--no-default-groups", "--no-python-downloads"]);
-    command.args(["--group", "planner-climate", "python", "-m", "tools.planner_climate"]);
-    command.env("UV_PYTHON", obc_data::engine::python_executable(root)?).env("UV_NO_SYNC", "0");
-    Ok(command)
+    prepared_tiles::uv(root, &["planner-climate"], &["-m", "tools.planner_climate"])
 }
 
 impl Prepared for ClimateReference {
@@ -87,7 +85,7 @@ impl Prepared for ClimateReference {
             Some(scope) => {
                 let (polygons, outlines) = planned(scope)?;
                 inputs.extend(polygons);
-                outlines.as_deref().map(blocks_of).transpose()?
+                outlines.map(|outlines| blocks_of(&outlines, blocks)).transpose()?
             }
         };
         // The chunk caches and the files of the programs that run at once, and a batch that waits
@@ -104,7 +102,7 @@ impl Prepared for ClimateReference {
         let previous = job.extend(FORMAT)?;
         let held: BTreeSet<&str> = previous.iter().flat_map(|manifest| &manifest.files).map(|f| &f.path[..]).collect();
         let region = match outlines(job)? {
-            Some(outlines) => blocks_of(&outlines)?,
+            Some(outlines) => blocks_of(&outlines, blocks)?,
             None => every(),
         };
         let first_year = crate::planner::climate_first_year()?;
@@ -188,15 +186,6 @@ pub(crate) fn blocks(outline: &Coverage) -> Result<BTreeSet<(u32, u32)>, String>
                 found.insert((bx, by));
             }
         }
-    }
-    Ok(found)
-}
-
-/// The blocks of each of `outlines`.
-fn blocks_of(outlines: &[Coverage]) -> Result<BTreeSet<(u32, u32)>, String> {
-    let mut found = BTreeSet::new();
-    for outline in outlines {
-        found.extend(blocks(outline)?);
     }
     Ok(found)
 }

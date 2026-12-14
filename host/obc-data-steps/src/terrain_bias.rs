@@ -16,10 +16,8 @@ use obc_dem::planner::{samples, Sample, SAMPLES};
 use obc_dem::reference::{Pool, ReferenceTile, TILE_PIXELS};
 use obc_dem::step::GLO30;
 
+use crate::device::TILE_LIST;
 use crate::terrain_reference::Index;
-
-/// The tile list of GLO-30: a square without a tile is sea.
-const TILE_LIST: &str = "copernicus-glo-30-tiles";
 
 /// The GLO-30 file of each square of the set that is land.
 pub(crate) type Glo30 = fn(&mut Job, &BTreeSet<TileId>) -> Result<BTreeMap<TileId, PathBuf>, String>;

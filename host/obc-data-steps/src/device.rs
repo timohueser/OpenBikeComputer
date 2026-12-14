@@ -268,15 +268,10 @@ pub(crate) fn content_declarations(
 ) -> Result<Steps, Unplanned> {
     let shards = match version(inputs, store, WIKI, &[]).map_err(Unplanned::Failed)? {
         Ok(pinned) => {
-            let manifest = snapshot_files(store, WIKI, &pinned, &[], &[MANIFEST.into()]).map_err(Unplanned::Failed)?;
-            let Some(manifest) = manifest else {
-                let fetch = Wanted { source: WIKI.into(), version: Some(pinned), params: Vec::new() };
-                return Err(Unplanned::NeedsFetch(vec![fetch]));
+            let mut wanted = Vec::new();
+            let Some(manifest) = manifest(store, WIKI, &pinned, &mut wanted)? else {
+                return Err(Unplanned::NeedsFetch(wanted));
             };
-            let path = &manifest[MANIFEST];
-            let bytes = std::fs::read(path).map_err(|e| Unplanned::Failed(format!("{}: {e}", path.display())))?;
-            let manifest: Manifest =
-                serde_json::from_slice(&bytes).map_err(|e| Unplanned::Failed(format!("{WIKI}@{pinned}: {e}")))?;
             Some((pinned, manifest.files.into_iter().map(|file| file.path).collect::<BTreeSet<_>>()))
         }
         Err(_) => None,
@@ -321,21 +316,15 @@ pub(crate) fn content_declarations(
     Ok(Steps { steps, blocked, notes: Vec::new() })
 }
 
-/// The name and the SHA-256 of the one file that the fetch of `source@version` with `params` gave.
-fn file(
-    store: &Store,
-    source: &str,
-    version: &str,
-    params: &[(String, String)],
-) -> Result<(String, String), Unplanned> {
+/// The SHA-256 of the one file that the fetch of `source@version` with `params` gave.
+fn file(store: &Store, source: &str, version: &str, params: &[(String, String)]) -> Result<String, Unplanned> {
     let missing = || Unplanned::Failed(format!("the store has no file of {source}@{version} {params:?}"));
     let names = store.requested(source, version, params).map_err(Unplanned::Failed)?.ok_or_else(missing)?;
     let snapshot = store.snapshot(source, version).map_err(Unplanned::Failed)?.ok_or_else(missing)?;
     let [name] = &names[..] else {
         return Err(Unplanned::Failed(format!("a fetch of {source} with {params:?} gives {} files", names.len())));
     };
-    let file = snapshot.files.into_iter().find(|file| &file.name == name).ok_or_else(missing)?;
-    Ok((file.name, file.sha256))
+    snapshot.files.into_iter().find(|file| &file.name == name).map(|file| file.sha256).ok_or_else(missing)
 }
 
 /// The compiled landmarks or peaks of the region, from the `wiki` shards, the `.poly` and the extract.

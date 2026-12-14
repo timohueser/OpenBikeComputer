@@ -18,7 +18,9 @@ use obc_data::sources::Source;
 use planner_router_build::grid::tile_bounds;
 
 use crate::device::box_poly;
-use crate::prepared_tiles::{self, outlines, planned, read_on_day, reuse, Tile, AT_ONCE, BATCH, IN_A_ROW, RUNNING};
+use crate::prepared_tiles::{
+    self, blocks_of, outlines, planned, read_on_day, reuse, Tile, AT_ONCE, BATCH, IN_A_ROW, RUNNING,
+};
 
 /// The id of the prepared source.
 pub const ID: &str = "snow";
@@ -50,11 +52,7 @@ pub struct SnowReference {
 pub const SNOW_REFERENCE: SnowReference = SnowReference { tool, roots: archive::roots };
 
 fn tool(root: &Path) -> Result<Command, String> {
-    let mut command = Command::new("uv");
-    command.args(["run", "--locked", "--offline", "--no-default-groups", "--no-python-downloads"]);
-    command.args(["--group", "planner-snow", "python", "-m", "tools.planner_snow"]);
-    command.env("UV_PYTHON", obc_data::engine::python_executable(root)?).env("UV_NO_SYNC", "0");
-    Ok(command)
+    prepared_tiles::uv(root, &["planner-snow"], &["-m", "tools.planner_snow"])
 }
 
 impl Prepared for SnowReference {
@@ -91,7 +89,7 @@ impl Prepared for SnowReference {
             Some(scope) => {
                 let (polygons, outlines) = planned(scope)?;
                 inputs.extend(polygons);
-                outlines.as_deref().map(blocks_of).transpose()?
+                outlines.map(|outlines| blocks_of(&outlines, blocks)).transpose()?
             }
         };
         if let Some(blocks) = &held {
@@ -111,7 +109,7 @@ impl Prepared for SnowReference {
         let previous = job.extend(FORMAT)?;
         let held: BTreeSet<&str> = previous.iter().flat_map(|manifest| &manifest.files).map(|f| &f.path[..]).collect();
         let region = match outlines(job)? {
-            Some(outlines) => blocks_of(&outlines)?,
+            Some(outlines) => blocks_of(&outlines, blocks)?,
             None => every(),
         };
         let (root, manifest) = modis_manifest(&(self.roots)())?;
@@ -327,15 +325,6 @@ fn seasons() -> Result<RangeInclusive<u16>, String> {
 
 fn block_bounds((x, y): (u32, u32)) -> [f64; 4] {
     tile_bounds(BLOCK_ZOOM, x, y)
-}
-
-/// The blocks of each of `outlines`.
-fn blocks_of(outlines: &[Coverage]) -> Result<BTreeSet<(u32, u32)>, String> {
-    let mut found = BTreeSet::new();
-    for outline in outlines {
-        found.extend(blocks(outline)?);
-    }
-    Ok(found)
 }
 
 /// The blocks that `outline` meets, as `(x, y)`.

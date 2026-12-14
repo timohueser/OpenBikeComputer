@@ -9,9 +9,8 @@ use obc_data::regions::{geofabrik, Area, Regions};
 use obc_data::store::Store;
 use serde_json::json;
 
+use crate::device::catalog::INDEX;
 use crate::device::{box_poly, text, EXTRACTS, POLY};
-
-const INDEX: &str = "geofabrik-index";
 
 /// The OSM of a region, from its source areas: the steps of the layers that read OSM read it. A
 /// release keeps the layers made from it, not it.
