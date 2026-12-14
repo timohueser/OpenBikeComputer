@@ -6,7 +6,7 @@
 
 use std::cell::{OnceCell, RefCell};
 
-use obc_ground_plan::cell::{build_cell, build_request, build_storeys, far_request, CellBuild};
+use obc_ground_plan::cell::{build_storeys, far_request, CellBuild};
 use obc_ground_plan::faces::{FacePlan, Rules};
 use obc_ground_plan::frame::CellKey;
 use obc_ground_plan::mesh::{mesh_cell, Reads, Rim};
@@ -224,13 +224,11 @@ impl CellPlan {
             plan: self.built.faces.clone(),
             records: self.built.records.clone(),
             last: None,
-            #[cfg(feature = "storeys")]
             storeys: self.built.storeys.clone(),
         }
     }
 
     /// The milliseconds of the storeys' faces and records.
-    #[cfg(feature = "storeys")]
     pub fn storey_time(&self) -> f64 {
         self.built.storey_time
     }
@@ -249,7 +247,6 @@ pub struct MeshInput {
     records: Vec<u32>,
     /// What the last mesh read of the rims.
     last: Option<Reads>,
-    #[cfg(feature = "storeys")]
     storeys: obc_ground_plan::faces::Storeys,
 }
 
@@ -276,7 +273,6 @@ impl MeshInput {
     }
 
     /// The bytes of the meshes of the cell's storeys over the ground (`StoreyMesh::to_bytes`).
-    #[cfg(feature = "storeys")]
     pub fn storeys(&self) -> Result<Vec<u8>, Error> {
         let rules = Rules::embedded();
         obc_ground_plan::mesh::shell::mesh_storeys(self.plan.cell, &self.storeys, &self.records, &rules.structures)
@@ -331,19 +327,13 @@ pub fn far(request: CellRequest) -> Result<Vec<u32>, Error> {
 /// Builds a cell from canonical request bytes, with the embedded rule tables.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn build_bytes(bytes: &[u8]) -> Result<CellPlan, Error> {
-    let built = if cfg!(feature = "storeys") {
-        let built = Request::decode(bytes).and_then(|r| build_of(r, &mut TileCache::new(4)));
-        built.map(|b| CellBuild { request: Some(fnv(bytes)), ..b })
-    } else {
-        build_cell(bytes, Rules::embedded(), &mut now)
-    };
-    Ok(CellPlan { flat: OnceCell::new(), built: built.map_err(error)? })
+    let built = Request::decode(bytes).and_then(|r| build_of(r, &mut TileCache::new(4))).map_err(error)?;
+    Ok(CellPlan { flat: OnceCell::new(), built: CellBuild { request: Some(fnv(bytes)), ..built } })
 }
 
-/// The cell build of a request: with the feature `storeys`, its storeys over the ground too.
+/// The cell build of a request with its storeys over the ground.
 fn build_of(request: Request, tiles: &mut TileCache) -> Result<CellBuild, String> {
-    let build = if cfg!(feature = "storeys") { build_storeys } else { build_request };
-    build(request, tiles, Rules::embedded(), &mut now)
+    build_storeys(request, tiles, Rules::embedded(), &mut now)
 }
 
 #[cfg(test)]

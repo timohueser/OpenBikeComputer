@@ -13,8 +13,8 @@ obc exec cargo clippy -p obc-ground-plan-bridge --all-targets -- -D warnings
 obc exec cargo clippy -p obc-ground-plan-bridge --target wasm32-unknown-unknown -- -D warnings
 ```
 
-The feature `storeys` (on) builds the storeys over the ground too: `MeshInput.storeys()` gives their meshes'
-bytes and `CellPlan.storey_time()` their stages' milliseconds. Without it the package links none of it.
+The bridge builds the storeys over the ground too: `MeshInput.storeys()` gives their meshes' bytes and
+`CellPlan.storey_time()` their stages' milliseconds.
 
 ## Check 7: native and WASM bytes
 

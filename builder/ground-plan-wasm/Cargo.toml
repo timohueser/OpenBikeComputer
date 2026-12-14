@@ -9,14 +9,9 @@ description = "The TrailView ground plan in the browser: the cell build of obc-g
 [lib]
 crate-type = ["cdylib", "rlib"]
 
-# The storeys over the ground (decks), which the viewer draws. Without it the package links none of their faces,
-# records and shells.
-[features]
-default = ["storeys"]
-storeys = ["obc-ground-plan/storeys"]
-
 [dependencies]
-obc-ground-plan = { workspace = true }
+# With the storeys over the ground (decks), which the viewer draws.
+obc-ground-plan = { workspace = true, features = ["storeys"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = { workspace = true }

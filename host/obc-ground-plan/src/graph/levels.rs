@@ -25,8 +25,6 @@ pub struct Structures {
     pub deck_min_m: f64,
     /// The band past a deck's paved edge.
     pub edge_band_m: f64,
-    /// A closed end gets a door from this step on.
-    pub door_min_m: f64,
     /// A deck narrower than this, band to band, gets a railing in place of a parapet (`mesh::shell`).
     pub railing_width_m: f64,
     /// A railing's posts stand at every multiple of this along its deck way.
@@ -36,13 +34,13 @@ pub struct Structures {
 }
 
 impl Structures {
-    pub const FIELDS: [&'static str; 7] =
-        ["cover_m", "deck_min_m", "edge_band_m", "door_min_m", "railing_width_m", "post_spacing_m", "pier_depth_m"];
+    pub const FIELDS: [&'static str; 6] =
+        ["cover_m", "deck_min_m", "edge_band_m", "railing_width_m", "post_spacing_m", "pier_depth_m"];
 
     pub fn new(
-        [cover_m, deck_min_m, edge_band_m, door_min_m, railing_width_m, post_spacing_m, pier_depth_m]: [f64; 7],
+        [cover_m, deck_min_m, edge_band_m, railing_width_m, post_spacing_m, pier_depth_m]: [f64; 6],
     ) -> Structures {
-        Structures { cover_m, deck_min_m, edge_band_m, door_min_m, railing_width_m, post_spacing_m, pier_depth_m }
+        Structures { cover_m, deck_min_m, edge_band_m, railing_width_m, post_spacing_m, pier_depth_m }
     }
 
     /// The row of the reach table: the graph's own longest chain, then a station's read along its way,
