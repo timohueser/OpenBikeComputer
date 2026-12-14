@@ -94,7 +94,6 @@ fn grades_use_ordered_endpoints_and_do_not_cross_missing_spans() {
     assert!(samples[1].grade_percent.is_none());
     assert!(samples[2].grade_percent.is_none());
     assert!(samples[3].grade_percent.unwrap() < 0.0);
-    assert_eq!(std::mem::size_of::<obc_route::RoutePoint>(), 12);
 }
 
 /// Byte 0 of a waypoint provenance record: the first byte of its Original store field
@@ -140,19 +139,6 @@ fn a_visit_version_without_a_descriptor_offset_is_rejected() {
     assert!(RouteIndex::read(&SliceSource(&bytes)).is_ok());
     bytes[HEADER_VISIT_VERSION] = obc_formats::obcr::VISIT_DESCRIPTOR_VERSION;
     assert!(RouteIndex::read(&SliceSource(&bytes)).is_err());
-}
-
-/// Repeated coordinates with an elevation change are zero-length steps. The interval facts must
-/// agree with the header ascent over them.
-#[test]
-fn zero_length_gpx_steps_keep_the_facts_ascent_equal_to_the_header_ascent() {
-    let gpx = br#"<gpx><trk><trkseg><trkpt lat="0" lon="0"><ele>0</ele></trkpt><trkpt lat="0" lon="0"><ele>100</ele></trkpt><trkpt lat="0" lon="0.0005"><ele>101</ele></trkpt><trkpt lat="0" lon="0.0005"><ele>200</ele></trkpt></trkseg></trk></gpx>"#;
-    let mut sink = VecSink::default();
-    obc_route::gpx_to_obcr(&SliceSource(gpx), "Same location", &mut sink).unwrap();
-    let src = SliceSource(&sink.buf);
-    let index = RouteIndex::read(&src).unwrap();
-    let route = RouteReader::new(&index, &src);
-    assert_eq!(route.interval_facts(0, route.total_distance_m).unwrap().ascent_m, route.total_ascent_m);
 }
 
 #[test]

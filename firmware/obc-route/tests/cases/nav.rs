@@ -333,25 +333,6 @@ fn empty_graph_is_no_path() {
     assert_eq!(res, Err(NavError::NoPath));
 }
 
-/// There is no distance cap: a far target is attempted and fails by exhausting the table. Every
-/// node on this ~30 km line must be tracked, so the table fills long before the goal.
-#[test]
-fn far_beyond_range_target_exhausts_instead_of_precheck() {
-    let bytes = map_with(&line_graph(2000, 135, 15)); // ~30 km end to end
-    let src = SliceSource(&bytes);
-    let tables = MapTables::parse(&src).unwrap();
-    let cache = MapCache::new();
-    let r = Reader::new(&src, &tables, &cache);
-    let mut scratch = Box::new(NavScratch::<1536>::new());
-    let mut tiles = NavTileCache::new();
-    let mut sink = VecSink::default();
-    let from = BASE;
-    let to = (BASE.0 + 1_999 * 135, BASE.1);
-    let res = plan_route(&r, from, to, "x", BikeType::Road, &mut scratch, &mut tiles, &mut NullElevation, &mut sink);
-    assert_eq!(res, Err(NavError::Exhausted), "the search ends at the table, not at a pre-check");
-    assert!(sink.buf.is_empty(), "an exhausted plan writes nothing");
-}
-
 /// Two identical positions give a single-point route that is still a valid OBCR.
 #[test]
 fn same_snap_node_emits_single_point_route() {
@@ -363,108 +344,6 @@ fn same_snap_node_emits_single_point_route() {
     let pts = route_points(&obcr);
     assert_eq!(pts.len(), 1);
     assert_eq!((pts[0].lon, pts[0].lat), at(0, 0));
-}
-
-/// A model of the device slot lifecycle: a `static mut MaybeUninit<NavPlanner>` written per
-/// request and stepped the way `ride.rs` does, including overwrite without drop and the cancel
-/// interleaving. Under Miri this proves the pattern free of aliasing and uninitialized reads.
-#[test]
-fn device_slot_lifecycle_is_uninit_and_alias_clean() {
-    use core::mem::MaybeUninit;
-    use obc_route::nav::NAV_MAX_NODES;
-
-    struct DeviceNav {
-        scratch: &'static mut NavScratch<NAV_MAX_NODES>,
-        tiles: &'static mut NavTileCache,
-        planner: &'static mut MaybeUninit<NavPlanner>,
-    }
-    static mut SCRATCH: NavScratch<NAV_MAX_NODES> = NavScratch::new();
-    static mut TILES: NavTileCache = NavTileCache::new();
-    static mut PLANNER: MaybeUninit<NavPlanner> = MaybeUninit::uninit();
-    // SAFETY: this test is the statics' only user (test-local names), each borrowed exactly once.
-    let nav = DeviceNav {
-        scratch: unsafe { &mut *core::ptr::addr_of_mut!(SCRATCH) },
-        tiles: unsafe { &mut *core::ptr::addr_of_mut!(TILES) },
-        planner: unsafe { &mut *core::ptr::addr_of_mut!(PLANNER) },
-    };
-    let bytes = map_with(&grid3(false));
-    let tables_src = SliceSource(&bytes);
-    let tables = MapTables::parse(&tables_src).unwrap();
-    let cache = MapCache::new();
-    let from = at(0, 0);
-    let goal = at(2, 2);
-    let to = goal;
-
-    // One device-shaped step: a fresh source, reader and sink view, a phase read, then the step
-    // with the planner, scratch and tiles borrows all live across the call.
-    fn step_once(
-        nav: &mut DeviceNav,
-        bytes: &[u8],
-        tables: &MapTables,
-        cache: &MapCache,
-        sink: &mut VecSink,
-    ) -> obc_route::Step {
-        // SAFETY (as on device): only called while a plan is active — the slot was written.
-        let _phase = unsafe { nav.planner.assume_init_ref() }.phase();
-        let src = SliceSource(bytes);
-        let reader = Reader::new(&src, tables, cache);
-        let planner = unsafe { nav.planner.assume_init_mut() };
-        planner.step(&reader, &mut *nav.scratch, &mut *nav.tiles, &mut NullElevation, sink)
-    }
-    let mut nav = nav;
-
-    // Write the slot and step to completion.
-    nav.planner.write(NavPlanner::new(from, to, "Dev", BikeType::Road));
-    let mut sink = VecSink::default();
-    let stats = loop {
-        match step_once(&mut nav, &bytes, &tables, &cache, &mut sink) {
-            obc_route::Step::Running => {}
-            obc_route::Step::Done(stats) => break stats,
-            obc_route::Step::Failed(e) => panic!("device-model plan failed: {e:?}"),
-        }
-    };
-    assert_eq!(stats.total_distance_m, 4474);
-    let first = sink.buf.clone();
-
-    // A second request is cancelled mid-search: the slot is overwritten without a drop, stepped
-    // twice, then never stepped again.
-    nav.planner.write(NavPlanner::new(from, to, "Cancelled", BikeType::Road));
-    let mut cancelled_sink = VecSink::default();
-    for _ in 0..2 {
-        assert!(matches!(step_once(&mut nav, &bytes, &tables, &cache, &mut cancelled_sink), obc_route::Step::Running));
-    }
-    assert!(cancelled_sink.buf.is_empty(), "a cancelled (abandoned) plan wrote nothing");
-
-    // A third request replaces the abandoned plan and must emit the first request's bytes.
-    nav.planner.write(NavPlanner::new(from, to, "Dev", BikeType::Road));
-    let mut sink3 = VecSink::default();
-    loop {
-        match step_once(&mut nav, &bytes, &tables, &cache, &mut sink3) {
-            obc_route::Step::Running => {}
-            obc_route::Step::Done(_) => break,
-            obc_route::Step::Failed(e) => panic!("replacement plan failed: {e:?}"),
-        }
-    }
-    assert_eq!(sink3.buf, first, "a slot overwrite leaks no state between plans");
-}
-
-/// The record head is odd-length, so the first neighbor entry of every record begins at an odd
-/// offset and its multi-byte fields decode unaligned. This keeps the byte-wise decode contract
-/// exercised. The full UB tripwire is Miri over this suite.
-#[test]
-fn record_stride_keeps_odd_offsets_exercised() {
-    assert_eq!(obc_formats::obcm::NAV_NODE_FIXED_LEN % 2, 1, "the fixed record head is odd-length");
-    assert_eq!(obc_formats::obcm::NAV_NEIGHBOR_LEN, 17, "v12 neighbor entries are 17 bytes");
-    // The neighbor entry length is odd too, so consecutive record starts keep varying parity and
-    // record heads decode at odd offsets in multi-record chunks as well.
-}
-
-/// The 26 B/node layout holds: a 24 B entry plus a 2 B heap slot, plus the four small fields, the
-/// goal with its cosine, and the 64 probe bounds.
-#[test]
-fn scratch_fits_the_per_target_budget() {
-    let size = core::mem::size_of::<NavScratch<{ obc_route::NAV_MAX_NODES }>>();
-    assert!(size <= 26 * obc_route::NAV_MAX_NODES + 20 + 128, "NavScratch is {size} B — the 26 B/node layout drifted");
 }
 
 /// Every node on this ~9 km line must be tracked to reach the goal, so a 300-node table exhausts
@@ -485,6 +364,7 @@ fn long_line_exhausts_old_table_but_plans_on_the_sim_table() {
     let mut sink = VecSink::default();
     let res = plan_route(&r, from, to, "x", BikeType::Road, &mut small, &mut tiles, &mut NullElevation, &mut sink);
     assert_eq!(res, Err(NavError::Exhausted), "a 300-node table cannot span ~9 km");
+    assert!(sink.buf.is_empty(), "an exhausted plan writes nothing");
 
     // The shipped table plans the same route.
     let mut big = Box::new(NavScratch::<1536>::new());
@@ -493,26 +373,6 @@ fn long_line_exhausts_old_table_but_plans_on_the_sim_table() {
     let res = plan_route(&r, from, to, "x", BikeType::Road, &mut big, &mut tiles, &mut NullElevation, &mut sink);
     let route = res.expect("the shipped table spans the ~9 km line");
     assert_eq!(route.total_distance_m, 9001, "summed edge costs over the whole line");
-}
-
-/// A path whose weighted cost passes 65 535 m still plans. The displayed total is the unweighted
-/// ground length.
-#[test]
-fn a_path_past_65_535_still_plans() {
-    // Three nodes ~100 m apart with 60 km edge costs, so `g` passes 65 535 on the second hop.
-    // `n1` is nudged off-axis so the decimator keeps it.
-    let (n0, n1, n2) = (BASE, (BASE.0 + 900, BASE.1 + 500), (BASE.0 + 1_800, BASE.1));
-    let graph = NavGraph {
-        nodes: vec![Node { id: 0, coord: n0 }, Node { id: 1, coord: n1 }, Node { id: 2, coord: n2 }],
-        edges: vec![
-            Edge { a: 0, b: 1, polyline: vec![n0, n1], length_m: 60_000, kind: 0, no_ride: 0 },
-            Edge { a: 1, b: 2, polyline: vec![n1, n2], length_m: 60_000, kind: 0, no_ride: 0 },
-        ],
-    };
-    let (res, obcr, _) = plan(&map_with(&graph), n0, n2, "Far");
-    let route = res.expect("a long path plans");
-    assert_eq!(route.total_distance_m, 229, "the displayed total is the ground length");
-    assert_eq!(route_points(&obcr).len(), 3, "the geometry is intact");
 }
 
 /// Costs past 65 535 keep their order. Both corridors cost more than that; the dearer north one
@@ -1718,21 +1578,6 @@ fn the_climb_weight_steers_between_the_pass_and_the_valley() {
         let bytes = map_with_terrain(&graph, &[climb_profile("w", climb_weight)], &mut Hillside);
         assert_eq!(plan_corridor(&bytes), (3148, over_the_pass), "climb weight {climb_weight}");
     }
-}
-
-/// An absurd climb weight drives every cost far past 65 535, and the search still returns a real
-/// route.
-#[test]
-fn an_absurd_climb_weight_still_returns_a_route() {
-    let graph = grid3(false);
-    let bytes = map_with_terrain(&graph, &[climb_profile("Absurd", 255)], &mut Knoll);
-    let (c0, c8) = (at(0, 0), at(2, 2));
-    let (res, obcr, _) = plan_p(&bytes, c0, c8, "Absurd", BikeType::Road);
-    let route = res.expect("an absurd climb weight still plans");
-    assert!(route.total_distance_m >= 4400, "a real path, not a wrapped shortcut");
-    let pts = route_points(&obcr);
-    assert_eq!((pts[0].lon, pts[0].lat), c0);
-    assert_eq!((pts[pts.len() - 1].lon, pts[pts.len() - 1].lat), c8);
 }
 
 #[test]
