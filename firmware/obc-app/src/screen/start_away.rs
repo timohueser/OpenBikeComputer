@@ -13,7 +13,6 @@ use super::vocab::rows::{action_row, option_font, option_row, row_rect, sub_ink,
 use super::{Ctx, NavPlanningScreen, Prepare, Render, Screen, Transition};
 use crate::input::Gesture;
 use crate::navigator::NavigatorIntent;
-use crate::settings::Units;
 use crate::{DetourRequest, Msg};
 use obc_render::{
     rect,
@@ -198,8 +197,10 @@ impl StartAwayScreen {
 
         let units = rx.settings.units;
         let away = |m: u32| {
+            let mut value: heapless::String<8> = heapless::String::new();
+            let unit = write_distance_split(&mut value, m, units);
             let mut s: heapless::String<32> = heapless::String::new();
-            push_distance(&mut s, m, units);
+            let _ = write!(s, "{value} {unit}");
             let _ = s.push_str(rx.t(Msg::StartAwayAway));
             s
         };
@@ -253,13 +254,6 @@ const CANCEL_TOP: i32 = 251;
 const CANCEL_H: i32 = 43;
 /// Where an answer's text starts, clear of its sign.
 const ICON_DX: i32 = 40;
-
-/// `3.2 km` or `400 m`: whole metres below a kilometre, one decimal above.
-fn push_distance<const N: usize>(s: &mut heapless::String<N>, m: u32, units: Units) {
-    let mut value: heapless::String<8> = heapless::String::new();
-    let unit = write_distance_split(&mut value, m, units);
-    let _ = write!(s, "{value} {unit}");
-}
 
 #[cfg(test)]
 mod tests {

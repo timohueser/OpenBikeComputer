@@ -51,12 +51,6 @@ enum Mode {
     Zoom,
 }
 
-impl Mode {
-    fn inspecting(self) -> bool {
-        self != Mode::Follow
-    }
-}
-
 #[derive(Debug)]
 pub struct StatisticsScreen {
     mode: Mode,
@@ -175,11 +169,7 @@ impl StatisticsScreen {
     }
 
     fn effective_cursor(&self, live: f32) -> f32 {
-        if self.mode.inspecting() {
-            self.cursor.unwrap_or(live)
-        } else {
-            live
-        }
+        self.cursor.unwrap_or(live)
     }
 
     fn on_step(&mut self, n: i32, live: f32) {
@@ -228,12 +218,11 @@ impl StatisticsScreen {
         // scrubbed away from it, and is the zoom centre.
         let live_frac = if total > 0 { (rx.navigation.progress_m as f32 / total as f32).clamp(0.0, 1.0) } else { 0.0 };
         let cursor_frac = self.effective_cursor(live_frac);
-        let zoom = if self.mode.inspecting() { self.zoom } else { MIN_ZOOM };
         let scrubbing = (cursor_frac - live_frac).abs() > 1e-4;
 
         let chart_x = SIDE_MARGIN;
         let chart_w = w - 2 * SIDE_MARGIN;
-        let win = profile.window(cursor_frac, zoom, chart_w.max(1) as u32);
+        let win = profile.window(cursor_frac, self.zoom, chart_w.max(1) as u32);
         let band = ElevationBand::new(profile, win, rect(chart_x, BAND_TOP, chart_w, CHART_BOT - BAND_TOP + 1));
 
         // The cursor stays amber while scrubbing: it marks an inspection point, not the rider.
@@ -247,12 +236,10 @@ impl StatisticsScreen {
             let _ = readout.push_str(rx.t(Msg::StatsOff).trim_end());
         } else if off {
             write_distance_coarse(&mut readout, rx.t(Msg::StatsOff), rx.navigation.dist_to_route_m, units);
+        } else if let Some(grade) = stat_fields::grade_at(profile, total, cursor_frac) {
+            let _ = write!(readout, "{}{}%", rx.t(Msg::StatsGrade), grade);
         } else {
-            if let Some(grade) = stat_fields::grade_at(profile, total, cursor_frac) {
-                let _ = write!(readout, "{}{}%", rx.t(Msg::StatsGrade), grade);
-            } else {
-                let _ = readout.push_str(&dashes());
-            }
+            let _ = readout.push_str(&dashes());
         }
         title_frame(cv, w, h, rx.t(Msg::StatsTitle), &readout);
 
@@ -270,12 +257,10 @@ impl StatisticsScreen {
         let cur_ele = if cursor_band.0 <= cursor_band.1 { cursor_band.1 } else { profile.min_ele_m };
         let cur_y = band.ele_to_y(cur_ele);
         cv.vline(cursor_x, CHART_TOP, CHART_BOT - CHART_TOP + 1, 2, cursor_color);
+        let mut ele_s: heapless::String<8> = heapless::String::new();
         if cursor_band.0 <= cursor_band.1 {
             cv.disc(Point::new(cursor_x, cur_y), 4, INK);
             cv.disc(Point::new(cursor_x, cur_y), 3, cursor_color);
-        }
-        let mut ele_s: heapless::String<8> = heapless::String::new();
-        if cursor_band.0 <= cursor_band.1 {
             let _ = write!(ele_s, "{} {}", units.elev(cur_ele as f32) as i32, units.elev_label());
         } else {
             let _ = ele_s.push_str(&dashes());

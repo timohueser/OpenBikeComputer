@@ -22,7 +22,7 @@ use obc_render::{
 use crate::input::Gesture;
 use crate::Msg;
 
-use super::vocab::chrome::stroke2;
+use super::vocab::chrome::{fit_font, stroke2};
 use super::vocab::rows::{self, Guard};
 use super::vocab::sheet::{self, Edge, SheetMotion, SheetTiming};
 use super::{palette, Ctx, Render, Screen, ScreenTick, SettingsPage, Transition};
@@ -335,10 +335,7 @@ impl QuickDrawerScreen {
             Some(Control::Power) => rx.t(Msg::QuickPower),
             None => "",
         };
-        let font = [Font::Body, Font::Label]
-            .into_iter()
-            .find(|f| text_width(caption, *f) as i32 <= rx.w - 24)
-            .unwrap_or(Font::Caption);
+        let font = fit_font(caption, rx.w - 24, &[Font::Body, Font::Label, Font::Caption]);
         cv.text(caption, Point::new(x + rx.w / 2, top + 65), font, TextAlign::Center, palette::INK);
     }
 
@@ -380,8 +377,7 @@ fn draw_power_confirm(cv: &mut impl Surface, rx: &Render, top: i32, x: i32) {
     rows::hold_dial(cv, Point::new(key.top_left.x + key.size.width as i32 - rows::DIAL_DX, cy), rx.hold_progress, ink);
     let label = rx.t(Msg::QuickPower);
     let room = key.size.width as i32 - 2 * rows::DIAL_W - 16;
-    let font =
-        [Font::Body, Font::Label].into_iter().find(|f| text_width(label, *f) as i32 <= room).unwrap_or(Font::Caption);
+    let font = fit_font(label, room, &[Font::Body, Font::Label, Font::Caption]);
     cv.text_vcentered(label, x + rx.w / 2, (key.top_left.y, key.size.height as i32), font, TextAlign::Center, ink);
 }
 
@@ -391,10 +387,7 @@ fn draw_powering_off(cv: &mut impl Surface, rx: &Render, top: i32, x: i32) {
     const ICON_W: i32 = 21;
     const GAP: i32 = 12;
     let text = rx.t(Msg::QuickPoweringOff);
-    let font = [Font::Body, Font::Label]
-        .into_iter()
-        .find(|f| text_width(text, *f) as i32 + ICON_W + GAP <= rx.w - 24)
-        .unwrap_or(Font::Caption);
+    let font = fit_font(text, rx.w - 24 - ICON_W - GAP, &[Font::Body, Font::Label, Font::Caption]);
     let left = x + (rx.w - (text_width(text, font) as i32 + ICON_W + GAP)) / 2;
     draw_power(cv, Point::new(left + ICON_W / 2, top + 44), palette::WARNING);
     cv.text_vcentered(text, left + ICON_W + GAP, (top + 31, 26), font, TextAlign::Left, palette::INK);
