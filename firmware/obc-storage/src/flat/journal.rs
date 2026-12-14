@@ -204,3 +204,70 @@ fn live_ranges(field: &[u8]) -> u8 {
     }
     count as u8
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STORE: StoreId = StoreId([0x5A; 16]);
+
+    fn slot() -> Slot {
+        let mut ranges = Ranges::default();
+        ranges.push(13, 32).unwrap();
+        Slot {
+            slot: 9,
+            id: ObjectId(2),
+            revision: Revision(1),
+            sequence: 41,
+            flushed: 245_760,
+            tail_len: 3_712,
+            payload_crc: 0x5E1B_03C7,
+            resume: [0xA5; RIDE_RESUME_LEN],
+            proof: false,
+            proof_sequence: 0,
+            ranges,
+            slot_crc: 0,
+        }
+    }
+
+    /// A flushed length that is not a multiple of the program page, and a tail above the slot's
+    /// 16,384-byte area, are both invalid — the binding limit is the tail area, not the `u32`.
+    #[test]
+    fn the_flush_boundary_and_the_tail_bound_are_enforced() {
+        let mut broken = slot();
+        broken.flushed += 1;
+        let header = broken.seal(&STORE, &[]);
+        assert_eq!(Slot::decode(&header, 9, &STORE, 30_718).unwrap_err().reason, Reason::Count);
+
+        let mut long = slot();
+        long.tail_len = TAIL_CAPACITY as u32 + 1;
+        let header = long.seal(&STORE, &[]);
+        assert_eq!(Slot::decode(&header, 9, &STORE, 30_718).unwrap_err().reason, Reason::Count);
+
+        long.tail_len = TAIL_CAPACITY as u32;
+        assert!(Slot::decode(&long.seal(&STORE, &[]), 9, &STORE, 30_718).is_ok());
+    }
+
+    #[test]
+    fn a_slots_ranges_are_the_rides_own() {
+        let ride = |first: u16| super::super::catalog::Entry {
+            meta: super::super::seam::EntryMeta {
+                added_at_utc: 0,
+                id: ObjectId(2),
+                revision: Revision(1),
+                kind: super::super::seam::ObjectKind::Ride,
+                flags: super::super::seam::EntryFlags::RECORDING,
+                payload_len: 0,
+                payload_crc: 0,
+                name: super::super::seam::DisplayName::default(),
+            },
+            ranges: {
+                let mut ranges = Ranges::default();
+                ranges.push(first, 32).unwrap();
+                ranges
+            },
+        };
+        assert!(slot().describes(&ride(13)));
+        assert!(!slot().describes(&ride(20)), "a slot over reused extents was read as this ride's");
+    }
+}

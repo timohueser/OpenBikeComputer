@@ -424,4 +424,35 @@ mod tests {
         head.meta.kind = ObjectKind::Trip;
         assert_eq!(structure.accept(&head).unwrap_err().reason, Reason::Revisions);
     }
+
+    #[test]
+    fn a_count_above_capacity_is_refused_in_both_the_header_and_the_gate() {
+        let mut header = Header { store: STORE, sequence: 1, next_object: 1, entry_count: 0 }.encode();
+        put_u16(&mut header, 40, ENTRY_CAPACITY as u16 + 1);
+        assert_eq!(Header::decode(&header, &STORE).unwrap_err().reason, Reason::Count);
+
+        let mut gate = Gate { copy: 0, store: STORE, sequence: 1, entry_count: 0, body_crc: 0 };
+        gate.entry_count = ENTRY_CAPACITY as u16 + 1;
+        assert_eq!(Gate::decode(&gate.encode(), 0, &STORE).unwrap_err().reason, Reason::Count);
+    }
+
+    #[test]
+    fn entries_are_strictly_ascending_by_object_and_revision() {
+        let mut structure = fresh();
+        structure.accept(&entry(2, 1, EntryFlags::RETAINED, 10, 0, 1)).unwrap();
+        assert_eq!(structure.accept(&entry(2, 1, EntryFlags::NONE, 10, 1, 1)).unwrap_err().reason, Reason::Order);
+
+        let mut structure = fresh();
+        structure.accept(&entry(3, 1, EntryFlags::NONE, 10, 0, 1)).unwrap();
+        assert_eq!(structure.accept(&entry(2, 9, EntryFlags::NONE, 10, 1, 1)).unwrap_err().reason, Reason::Order);
+    }
+
+    #[test]
+    fn the_next_object_cursor_is_strictly_greater_than_every_id() {
+        let mut structure = fresh();
+        structure.accept(&entry(7, 1, EntryFlags::NONE, 10, 0, 1)).unwrap();
+        let header = Header { store: STORE, sequence: 1, next_object: 7, entry_count: 1 };
+        assert_eq!(structure.finish(&header).unwrap_err().record, Record::CatalogHeader);
+        assert!(structure.finish(&Header { next_object: 8, ..header }).is_ok());
+    }
 }

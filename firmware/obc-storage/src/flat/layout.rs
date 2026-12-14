@@ -442,4 +442,25 @@ mod tests {
         assert_eq!(Ranges::decode(&field, 0, 30_718).unwrap_err().reason, Reason::Count);
         assert_eq!(Ranges::decode(&field, 9, 30_718).unwrap_err().reason, Reason::Count);
     }
+
+    /// The worked example: the route entry's range `(12, 1)`, payload offset 40,960, on a card of
+    /// 1 MiB extents.
+    #[test]
+    fn addressing_matches_the_section_6_1_example() {
+        let default = Geometry::DEFAULT;
+        let mut ranges = Ranges::default();
+        ranges.push(12, 1).unwrap();
+        let located = ranges.locate(default, 40_960).unwrap();
+        assert_eq!(located.block, 28_752);
+        assert_eq!(located.offset, 0);
+        assert_eq!(located.contiguous, MIN_EXTENT_SIZE - 40_960);
+        assert!(ranges.locate(default, MIN_EXTENT_SIZE).is_none());
+
+        // The same range on a card of 2 MiB extents: the same index, twice the stride, twice the run.
+        let doubled = Geometry::from_log2(21).unwrap();
+        let located = ranges.locate(doubled, 40_960).unwrap();
+        assert_eq!(located.block, EXTENT_AREA + 4_096 * 12 + 80);
+        assert_eq!(located.contiguous, (2 << 20) - 40_960);
+        assert!(ranges.locate(doubled, 2 << 20).is_none());
+    }
 }

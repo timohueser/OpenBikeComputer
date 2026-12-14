@@ -65,7 +65,7 @@ fn sample_slot() -> Slot {
         slot: 5,
         id: ObjectId(2),
         revision: Revision(1),
-        sequence: 41,
+        sequence: 37,
         flushed: 245_760,
         tail_len: 3_712,
         payload_crc: 0x5E1B_03C7,
