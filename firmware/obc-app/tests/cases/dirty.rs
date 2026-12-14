@@ -142,7 +142,7 @@ fn battery_is_polled_on_a_slow_cadence_and_redraws_home_only_on_change() {
 }
 
 /// The riding views do not draw the gauge, so a battery-level change must not dirty the map there:
-/// a stationary rider would otherwise eat a wasted ~97 ms full render every 30 s battery tick.
+/// a stationary rider would otherwise eat a wasted full render every 30 s battery tick.
 #[test]
 fn a_battery_change_does_not_redraw_the_riding_views() {
     let mut app = App::new(AppState::new(0, 0, 0.05)); // [Home, Map] → base is Map, a riding view

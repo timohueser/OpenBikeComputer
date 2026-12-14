@@ -29,7 +29,7 @@ fn chord(app: &mut App, frames: &mut Frames, a: Button, b: Button, ms: u32) -> u
     ms + settled + 100
 }
 
-fn at(app: &mut App, ms: u32, g: crate::Gesture) -> u32 {
+fn at(app: &mut App, ms: u32, g: Gesture) -> u32 {
     app.advance_animations(InputClock(ms));
     app.apply_gesture(g);
     ms + 300

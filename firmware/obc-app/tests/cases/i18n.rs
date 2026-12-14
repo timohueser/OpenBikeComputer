@@ -189,10 +189,7 @@ fn the_map_sheet_is_localized_and_every_state_renders() {
 /// The route-plan sheet's one row label is translated in all four columns, and both of its states
 /// render: the one-row table over the create-route confirm card, and the nested bike-type editor.
 ///
-/// The editor's choices are deliberately not in the copy net: they are the loaded map's profile
-/// names, byte-identical in every column, and their width is pinned by `context_drawer`'s width
-/// test. One fixture carries the two things the walk needs from a map: POIs to browse to
-/// a confirm card, and a profile table with more than one entry, without which the row is inert.
+/// The fixture carries POIs, so the walk can browse to a confirm card.
 #[test]
 fn the_route_plan_sheet_is_localized_and_every_state_renders() {
     use obc_ports::Fix;

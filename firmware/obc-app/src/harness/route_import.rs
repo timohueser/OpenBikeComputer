@@ -37,8 +37,7 @@ fn chip_per_waypoint(obcr: &[u8]) -> Vec<(String, Buf)> {
     let index = RouteIndex::read(&src).expect("the converted route parses");
     let route = RouteReader::new(&index, &src);
 
-    let start = Fix::at(route.start_lat, route.start_lon);
-    let mut app = App::new(AppState::new(start.lon, start.lat, 1.0));
+    let mut app = App::new(AppState::new(route.start_lon, route.start_lat, 1.0));
     // Always, so a frame does not also depend on how far ahead the next waypoint happens to sit.
     app.set_settings(Settings { waypoint_mode: WaypointMode::Always, ..Settings::default() });
     app.set_routes_with_ids(&[RouteSummary::read(&src).unwrap()], &[1]);

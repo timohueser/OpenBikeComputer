@@ -90,9 +90,9 @@ impl HeartRateSource for One<u16> {
         self.0.take()
     }
 }
-impl PowerSource for One<(u16,)> {
+impl PowerSource for One<u16> {
     fn poll(&mut self) -> Option<u16> {
-        self.0.take().map(|v| v.0)
+        self.0.take()
     }
 }
 impl CadenceSource for One<u8> {
@@ -100,9 +100,9 @@ impl CadenceSource for One<u8> {
         self.0.take()
     }
 }
-impl FuelGauge for One<(u8,)> {
+impl FuelGauge for One<u8> {
     fn poll(&mut self) -> Option<u8> {
-        self.0.map(|v| v.0)
+        self.0
     }
 }
 impl CompassSource for One<f32> {
@@ -110,9 +110,9 @@ impl CompassSource for One<f32> {
         self.0.take()
     }
 }
-impl AltimeterSource for One<(f32,)> {
+impl AltimeterSource for One<f32> {
     fn poll(&mut self) -> Option<f32> {
-        self.0.take().map(|v| v.0)
+        self.0.take()
     }
 }
 
@@ -273,11 +273,11 @@ impl Instance {
 
         let mut loc = OnceFix(s.ports.fix);
         let mut hr = One(s.ports.hr);
-        let mut power = One(s.ports.power.map(|w| (w,)));
+        let mut power = One(s.ports.power);
         let mut cadence = One(s.ports.cadence);
-        let mut fuel = One(s.ports.battery.map(|p| (p,)));
+        let mut fuel = One(s.ports.battery);
         let mut compass = One(s.ports.compass);
-        let mut altimeter = One(s.ports.altitude.map(|m| (m,)));
+        let mut altimeter = One(s.ports.altitude);
         let mut facts = ExternalFacts::NONE;
         // The card this device has, reported every pass as the board reports its flat store's live
         // sequence. A mounted store is what admits a ride recording, and these replays ride. A
@@ -1015,7 +1015,7 @@ const SQUEEZE_MS: u32 = 8_900;
 /// The quick drawer's open, step by step, over a riding Map, which is the one base whose row says
 /// it is not recessed under a sheet.
 ///
-/// Sampled at the sheet's own step cadence, so every intermediate position is a pass of its own, and
+/// Sampled faster than the sheet steps, so every intermediate position is a pass of its own, and
 /// squeezed a long way after the pass in front of it ([`SQUEEZE_MS`]).
 fn drawer_open_replay() -> Vec<Step> {
     let mut steps = vec![
@@ -1030,7 +1030,7 @@ fn drawer_open_replay() -> Vec<Step> {
     for i in 1..=9 {
         steps.push(step("an open step", SQUEEZE_MS + i * 32).expect("QuickDrawer"));
     }
-    // The tail at four times the sheet's own rate: a device wakes on more than its own timers, and
+    // The tail wakes between the sheet's steps: a device wakes on more than its own timers, and
     // a wake between two steps must not cost a render.
     for i in 0..30 {
         steps.push(step("a wake between two steps", SQUEEZE_MS + 292 + i * 4).expect("QuickDrawer"));

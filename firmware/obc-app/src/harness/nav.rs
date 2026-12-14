@@ -76,8 +76,7 @@ fn answer(app: &mut App, host: &mut Planner, result: Result<CatalogObjectId, Nav
 /// A one-route catalog standing in for the rescan after the host wrote `_nav.obcr` — the summary
 /// the emitted OBCR would scan to, under durable id 7.
 fn nav_catalog(app: &mut App) {
-    let mut name = heapless::String::<48>::new();
-    let _ = name.push_str("Fountain North");
+    let name = heapless::String::try_from("Fountain North").unwrap();
     let sum = RouteSummary {
         name,
         distance_km: 0,
@@ -388,8 +387,7 @@ fn a_route_overview_hold_step_repaints_the_delete_row_and_not_the_map() {
     let bytes = fixture();
     let mut app = App::new_idle(AppState::new(POS.0, POS.1, 0.05));
     common::mount_store(&mut app);
-    let mut name = heapless::String::<48>::new();
-    let _ = name.push_str("Loop");
+    let name = heapless::String::try_from("Loop").unwrap();
     let bbox = BBox { min_lon: 7_490_000, min_lat: 43_490_000, max_lon: 7_510_000, max_lat: 43_510_000 };
     let summary = RouteSummary { name, distance_km: 3, climb_m: 50, bbox, start_lon: 7_490_000, start_lat: 43_490_000 };
     app.set_routes_with_ids(&[summary], &[10]);

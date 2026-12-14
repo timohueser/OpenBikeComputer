@@ -15,7 +15,8 @@ use obc_map_scene::BBox;
 use obc_ports::{Button, Fix, InputClock};
 
 use super::support::{
-    build_min_obcm, keys, quiet_pass, render_120, ride_summary, routes, tap, took_route_delete, ReplayFix,
+    build_min_obcm, keys, quiet_pass, render_120, ride_summary, routes, selected_place, tap, took_route_delete,
+    ReplayFix,
 };
 use crate::settings::Units;
 
@@ -126,13 +127,12 @@ fn exactly_the_riding_views_and_the_timeline_declare_a_context() {
     );
 
     // The one screen of the create-route flow that declares anything.
-    let confirm = || crate::harness::support::selected_place();
-    assert!(declared(&confirm()));
+    assert!(declared(&selected_place()));
     assert!(core::ptr::eq(
-        confirm().context().expect("the confirm card declares a context"),
+        selected_place().context().expect("the confirm card declares a context"),
         &crate::screen::context_drawer::ROUTE_PLAN
     ));
-    assert_eq!(confirm().context().map(|m| m.rows.len()), Some(1), "one row: there is no second route option");
+    assert_eq!(selected_place().context().map(|m| m.rows.len()), Some(1), "one row: there is no second route option");
     // The rest of the flow declares nothing: the planner already captured the profile, and the
     // overview's BIKE TYPE row promises the profile the route was planned under.
     assert!(!declared(&Screen::NavPlanning(crate::screen::NavPlanningScreen::new("Fontaine"))));
@@ -226,7 +226,6 @@ fn the_ride_context_opens_over_a_paused_ride_without_touching_the_session() {
 #[test]
 fn assistant_whats_next_preserves_the_session_and_back_returns_through_the_questions() {
     let mut app = App::new(AppState::new(0, 0, 1.0));
-    app.test_mount_store();
     app.test_start_ride();
     app.navigator.route_state_mut().progress_m = 1_500;
     let session = app.ride_session();
@@ -852,7 +851,6 @@ fn apply_pushes_pops_replaces_and_returns_home() {
 fn pausing_swaps_the_map_for_the_paused_page() {
     let bytes = build_min_obcm(0xF800);
     let mut app = App::new(AppState::new(0, 0, 0.05));
-    app.test_mount_store();
     app.test_start_ride(); // a tracking ride, so the map's press pauses (not the browse-map start card)
 
     // Sample the sea backdrop clear of the map chrome: the clock digits end ~y28, the bottom-centre
@@ -875,7 +873,6 @@ fn riding_map_scale_bar_follows_units_and_visibility() {
     let bytes = build_min_obcm(0xF800);
     let draw = |settings| {
         let mut app = App::new(AppState::new(0, 0, 0.05));
-        app.test_mount_store();
         app.test_start_ride();
         app.set_settings(settings);
         render_120(&mut app, &bytes)
@@ -1063,7 +1060,7 @@ fn bike_type_is_picked_from_the_route_plan_sheet_and_persists_across_reboot() {
     // The confirm card the rider reaches from a POI detail, seeded directly: the browse that gets
     // there needs a fix, a corridor snapshot and a queried map, none of which this test is about.
     app.ui.stack.truncate(1); // [Home]
-    let _ = app.ui.stack.push(crate::harness::support::selected_place());
+    let _ = app.ui.stack.push(selected_place());
 
     // A page slide owns the sheet's input while it runs, so each gesture waits for the last slide
     // to land, on a clock that only moves forward.
