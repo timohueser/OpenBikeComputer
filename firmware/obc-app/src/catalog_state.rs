@@ -1249,6 +1249,54 @@ mod tests {
         assert!(catalogs.next_effect().is_none(), "a refused removal moved nothing, so it orders nothing");
     }
 
+    fn with_rides(ids: &[CatalogObjectId]) -> CatalogState {
+        let mut catalogs = CatalogState::new();
+        let entries: heapless::Vec<RideEntry, 4> =
+            ids.iter().map(|&id| RideEntry { id, summary: Default::default() }).collect();
+        catalogs.replace_rides(&entries, &[]);
+        catalogs
+    }
+
+    /// The Ride detail draws its band, facts and shape only for the ride they were filled for, and
+    /// a failed fill answers the need without showing anything.
+    #[test]
+    fn ride_views_show_only_under_the_key_they_were_answered_for() {
+        let mut catalogs = with_rides(&[5, 6]);
+        let five = catalogs.ride_track_key(Some(0));
+        let six = catalogs.ride_track_key(Some(1));
+        assert!(catalogs.ride_profile_for(five).is_none(), "nothing answered yet");
+        let _ = catalogs.begin_ride_track_fill();
+        let five = catalogs.ride_track_key(Some(0));
+        assert!(catalogs.accept_ride_profile(five, DerivedInput::filled(five.unwrap()), None));
+        assert!(catalogs.accept_ride_preview(five, DerivedInput::filled(five.unwrap()), &[(1, 2)]));
+        assert!(catalogs.ride_track_answered(five.unwrap()));
+        assert!(catalogs.ride_profile_for(five).is_some() && catalogs.ride_facts_for(five).is_some());
+        assert_eq!(catalogs.ride_preview_for(five), &[(1, 2)]);
+        let six_key = RideTrackKey { view: five.unwrap().view, ..six.unwrap() };
+        let six = Some(six_key);
+        assert!(catalogs.ride_profile_for(six).is_none() && catalogs.ride_facts_for(six).is_none());
+        assert!(catalogs.ride_preview_for(six).is_empty() && catalogs.ride_profile_for(None).is_none());
+
+        catalogs.drop_stale_ride_views(six);
+        assert!(catalogs.ride_profile_for(five).is_none() && catalogs.ride_preview_for(five).is_empty());
+        assert!(!catalogs.ride_track_answered(five.unwrap()), "the need re-fires when the rider comes back");
+
+        assert!(catalogs.accept_ride_profile(six, DerivedInput::failed(six_key), None));
+        assert!(catalogs.ride_track_answered(six_key), "a dead file is read once");
+        assert!(catalogs.ride_profile_for(six).is_none(), "and shows nothing");
+    }
+
+    /// The unsynced-delete guard reads the proof, so it must land on its own ride and no other.
+    #[test]
+    fn an_archive_proof_marks_only_its_ride_synced() {
+        let mut catalogs = with_rides(&[5, 6]);
+        catalogs.set_ride_archive_proof(6, 1_700_000_000);
+        catalogs.set_ride_archive_proof(9, 1);
+        let synced: std::vec::Vec<_> =
+            catalogs.rides().iter().map(|r| (r.id, r.summary.synced, r.summary.synced_at_utc)).collect();
+        assert_eq!(synced, [(5, false, 0), (6, true, 1_700_000_000)]);
+    }
+
     /// The placement path must land the same state the by-value path builds.
     #[test]
     fn init_in_place_matches_new() {

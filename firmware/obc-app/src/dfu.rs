@@ -178,6 +178,9 @@ mod arm_marker_tests {
         assert_eq!(decode_arm_marker(&encode_arm_marker(&m)), Some(m.clone()));
         let empty = ArmMarker { generation: 1, staged: heapless::String::new() };
         assert_eq!(decode_arm_marker(&encode_arm_marker(&empty)), Some(empty), "an empty version string is legal");
+        let full = ArmMarker { generation: 2, staged: clamp("v10.20.30-400-gabcdef0123456789xyz") };
+        assert_eq!(full.staged.len(), 32);
+        assert_eq!(decode_arm_marker(&encode_arm_marker(&full)), Some(full), "a version at the 32-byte cap is legal");
 
         assert_eq!(decode_arm_marker(&[0u8; ARM_MARKER_LEN]), None, "a blank (all-zero) slot is no marker");
         assert_eq!(decode_arm_marker(&[0xFF; ARM_MARKER_LEN]), None, "an erased (all-ones) slot is no marker");
