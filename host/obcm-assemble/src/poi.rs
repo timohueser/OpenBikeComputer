@@ -209,21 +209,12 @@ pub struct PoiSection {
     blocks: Vec<Block>,
     pool: Vec<[u8; POI_HOURS_BLOB_LEN]>,
     len: usize,
-    /// Records the chunk-capacity guard refused. Only co-located POIs past the quadtree's recursion
-    /// floor can produce one, and dedup makes that effectively impossible — but a drop is data loss,
-    /// so it is counted and surfaced rather than truncated into the chunk.
-    dropped: usize,
 }
 
 impl PoiSection {
     /// Bytes this section occupies.
     pub fn section_len(&self) -> u64 {
         self.len as u64
-    }
-
-    /// POI records the chunk-capacity guard dropped.
-    pub fn dropped(&self) -> usize {
-        self.dropped
     }
 }
 
@@ -266,7 +257,7 @@ pub fn layout(merged: &MergedPois, global_bbox: UBox) -> Result<PoiSection> {
     if dropped != 0 {
         return Err(Error::Capacity(format!("{dropped} POIs exceed the spatial leaf capacity")));
     }
-    let mut section = PoiSection { blocks, pool: merged.pool.clone(), len: 0, dropped };
+    let mut section = PoiSection { blocks, pool: merged.pool.clone(), len: 0 };
     // The section's own length, measured by laying it out over a cursor that discards its bytes —
     // the same walk the write runs, so the size a shard is planned against and the size it turns
     // out to be cannot be two numbers.

@@ -37,9 +37,7 @@ impl MapStore for FileStore {
         self.open.as_mut().expect("the map is open").write_all(buf).map_err(|_| Error::Io(IoError::Io))
     }
     fn seal(&mut self) -> Result<()> {
-        let mut w = self.open.take().expect("the map is open");
-        w.flush().map_err(|_| Error::Io(IoError::Io))?;
-        drop(w);
+        self.open.take().expect("the map is open").flush().map_err(|_| Error::Io(IoError::Io))?;
         self.sealed = Some(FileSource::open(&self.path).map_err(|_| Error::Io(IoError::Io))?);
         Ok(())
     }

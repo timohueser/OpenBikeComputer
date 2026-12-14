@@ -15,9 +15,9 @@ use obc_map_core::config::Config;
 use obc_map_core::grid::{MAX_CELL_LOG2, MIN_CELL_LOG2};
 
 use super::model::{
-    ArticleIndexDocument, BandEntry, BandRole, BandSection, Catalog, CellIndexDocument, LodEntry, RegionCellsDocument,
-    RoutingEntry, SkinEntry, SkinPreview, SkinStyle, StyleAssignment, TerrainIndexDocument, GRID_ORIGIN_UDEG,
-    WORLD_SIDE_UDEG,
+    ArticleIndexDocument, BandEntry, BandRole, BandSection, Catalog, CellIndexDocument, GridEntry, LodEntry,
+    RegionCellsDocument, RoutingEntry, SchemaEntry, SkinEntry, SkinPreview, SkinStyle, StyleAssignment,
+    TerrainIndexDocument, GRID_ORIGIN_UDEG, WORLD_SIDE_UDEG,
 };
 use super::validate::validate_id;
 use super::{
@@ -297,6 +297,24 @@ pub(super) struct SchemaDoc {
     pub(super) feature_types: BTreeMap<String, u8>,
 }
 
+impl SchemaDoc {
+    pub(super) fn entry(self, obcm_version: u8) -> SchemaEntry {
+        SchemaEntry {
+            id: self.id,
+            sha256: self.sha256,
+            name: self.name,
+            description: self.description,
+            obcm_version,
+            grid: GridEntry { origin_udeg: GRID_ORIGIN_UDEG, world_side_udeg: WORLD_SIDE_UDEG },
+            lods: self.lods,
+            bands: self.bands,
+            styles: self.styles,
+            routing: self.routing,
+            chunk_size: self.chunk_size,
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 struct SchemaMetaDoc {
     #[serde(rename = "_meta")]
@@ -502,7 +520,7 @@ fn check_band_table(bands: &[BandDoc], lod_count: usize, path: &Path) -> Result<
         ));
     }
 
-    // Published in band order as authored, which is the coarse→fine reading order of
+    // Published in band order as authored.
     Ok(out)
 }
 
@@ -575,7 +593,7 @@ fn style_assignment(config: &Config, path: &Path) -> Result<(Vec<StyleAssignment
 /// header in every chunk, so the assignment is part of the cells' bytes. [`style_assignment`] and
 /// [`check_skin`] both read it through here, so the generator and the producer-side check cannot
 /// come to disagree.
-pub(super) fn feature_type_ids(config: &Config) -> BTreeMap<String, u8> {
+pub fn feature_type_ids(config: &Config) -> BTreeMap<String, u8> {
     let mut by_type = BTreeMap::new();
     for (tag_key, values) in &config.features {
         for (tag_value, style) in values {
@@ -592,7 +610,7 @@ pub(super) fn feature_type_ids(config: &Config) -> BTreeMap<String, u8> {
 /// turns out not to fit. A skin may change only the presentation values of a style record:
 /// introducing, dropping, reordering or renumbering a feature type is a new schema and therefore a
 /// re-bake, because those ids are already baked into every chunk of every cell.
-pub(super) fn check_skin(schema: &Config, skin: &Config) -> Result<(), String> {
+pub fn check_skin(schema: &Config, skin: &Config) -> Result<(), String> {
     check_skin_ids(&feature_type_ids(schema), &feature_type_ids(skin))
 }
 
@@ -617,7 +635,7 @@ const SKIN_STYLE_KEYS: &[&str] =
 ///
 /// `min_lod` is in the list for the same reason `lods` is: it decides the level a feature is first
 /// written at, which is already baked into every cell.
-pub(super) fn check_skin_document(json: &str, at: &str) -> Result<(), String> {
+pub fn check_skin_document(json: &str, at: &str) -> Result<(), String> {
     let doc: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("{at}: {e}"))?;
     let obj = doc.as_object().ok_or_else(|| format!("{at}: a skin document is a JSON object"))?;
 
@@ -663,7 +681,7 @@ fn check_skin_ids(want: &BTreeMap<String, u8>, have: &BTreeMap<String, u8>) -> R
         return Err(format!(
             "this skin styles feature type(s) the schema does not have: {}. A skin is a recolor of one schema — a new \
              feature type is a new schema revision and a re-bake.",
-            joined(unknown.into_iter())
+            unknown.join(", ")
         ));
     }
     let missing: Vec<&str> = want.keys().filter(|t| !have.contains_key(*t)).map(String::as_str).collect();
@@ -671,7 +689,7 @@ fn check_skin_ids(want: &BTreeMap<String, u8>, have: &BTreeMap<String, u8>) -> R
         return Err(format!(
             "this skin has no style for {}. A missing style would ship a map with an invisible layer \
              (obcc-catalog.md §5).",
-            joined(missing.into_iter())
+            missing.join(", ")
         ));
     }
     let renumbered: Vec<String> = have
@@ -789,8 +807,4 @@ pub(super) fn skin_styles(config: &Config, schema: &SchemaDoc, path: &Path) -> R
         .collect();
     styles.sort_by_key(|s| schema.feature_types[&s.feature_type]);
     Ok(styles)
-}
-
-fn joined<'a>(items: impl Iterator<Item = &'a str>) -> String {
-    items.collect::<Vec<_>>().join(", ")
 }

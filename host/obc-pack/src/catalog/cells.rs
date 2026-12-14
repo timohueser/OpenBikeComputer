@@ -14,7 +14,7 @@ use super::model::{BandEntry, CellEntry, CellSource, KnownEmptyRun};
 use super::schema::SchemaDoc;
 use super::validate::{parse_strict_id, validate_date, validate_region_id, validate_timestamp};
 use super::{
-    file_name, hash_file, read_obcm_header, rel_url_path, sorted_entries, PinnedArtifact, CELLS_DIR, CELL_INDEX_NAME,
+    file_name, hash_file, read_obcm_header, sorted_entries, PinnedArtifact, CELLS_DIR, CELL_INDEX_NAME,
     KNOWN_EMPTY_STATE_NAME, SCHEMA_DOC, TERRAIN_DIR,
 };
 
@@ -130,7 +130,6 @@ pub(super) fn read_cells(tree: &Path, schema: &SchemaDoc) -> Result<Cells, Strin
                 &i_dir,
                 &name,
                 band,
-                tree,
                 schema,
                 &mut Row {
                     entries: &mut entries,
@@ -172,7 +171,6 @@ fn read_cell_row(
     dir: &Path,
     i_text: &str,
     band: &BandEntry,
-    tree: &Path,
     schema: &SchemaDoc,
     row: &mut Row<'_>,
 ) -> Result<(), String> {
@@ -270,8 +268,7 @@ fn read_cell_row(
         }
 
         let (bytes, sha256) = hash_file(&path)?;
-        let rel = path.strip_prefix(tree).map_err(|_| format!("{}: cell is outside the tree root", path.display()))?;
-        let rel_path = rel_url_path(rel)?;
+        let rel_path = format!("{CELLS_DIR}/{}/{i_text}/{j_text}{CELL_EXT}", band.id);
         row.extracts.extend(sidecar.sources);
         row.entries.push(CellEntry { id: id.to_string(), bytes, sha256: sha256.clone(), partial: sidecar.partial });
         row.pinned_artifacts.push(PinnedArtifact { rel_path, bytes, sha256 });
