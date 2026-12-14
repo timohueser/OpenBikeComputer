@@ -2,8 +2,8 @@
 // a railing for a path, cables for a bridge that hangs and walls and a roof for a covered one, and a pier
 // at each `bridge-pier` point of the bake, down into the drawn surface.
 import { EXTENT, unitScale, type Feature } from '../stream/features';
-import { isPath, KERB_RISE_M, LIFT_M, metresPerUnit, type Line, type Node } from '../terrain/bins';
-import { bandOf, decksOf, onDeck, PARAPET_M, teesOf, wider, type DeckPlan } from '../roads/decks';
+import { isPath, KERB_RISE_M, LIFT_M, metresPerUnit, vertexKey, type Line, type Node } from '../terrain/bins';
+import { bandOf, decksOf, onDeck, PARAPET_M, supports, wider, type DeckPlan } from '../roads/decks';
 import type { Owns } from './node';
 import { curveStops, GROUND, MeshBuilder, mix, PAINT, paintOf, posts, rgb, type Corner, type Station } from './mesh';
 
@@ -31,24 +31,20 @@ export function bridges(b: MeshBuilder, list: Feature[], tile: Node, all: Line[]
     if (!lines.length) return;
     // Ends that two bridge lines share are joints: no cap there.
     const ends = new Map<string, number>();
-    const endKey = (line: Line, v: number) => `${line.xy[2 * v]},${line.xy[2 * v + 1]}`;
-    for (const line of lines) for (const v of [0, line.z.length - 1]) ends.set(endKey(line, v), (ends.get(endKey(line, v)) ?? 0) + 1);
-    const tees = teesOf(all);
+    for (const line of lines) for (const v of [0, line.z.length - 1]) ends.set(vertexKey(line, v), (ends.get(vertexKey(line, v)) ?? 0) + 1);
     for (const [line, deck] of plans) {
         const n = line.z.length, t = line.deck ?? 0.6, h = line.h, curve = curveStops(line), at = (k: number) => curve[k], metres = curve.map(({ along }) => along), last = metres.length - 1;
-        // The deck runs from `from` to `to`, short of an end that leaves a road at a T.
-        const total = metres[last], [from, to] = tees(line, total), { walks, material, planned } = deck;
+        const total = metres[last], { walks, material, planned } = deck;
         const point = (d: number) => {
             let v = 0;
             while (v + 2 <= last && metres[v + 1] < d) v++;
             return mix(at(v), at(v + 1), (d - metres[v]) / (metres[v + 1] - metres[v] || 1));
         };
-        const end = (v: number) => (v ? (to < total ? point(to) : at(last)) : from > 0 ? point(from) : at(0));
         const decks = wider(line, lines);
         // Metres along the line where each side's walk and parapet start and stop: past a road that leaves an end on that side.
-        const starts = deck.yields[0].map(d => (from > 0 ? from : from + d)), stops = deck.yields[1].map(d => (to < total ? to : to - d));
+        const starts = deck.yields[0], stops = deck.yields[1].map(d => total - d);
         const given = (d: number): [boolean, boolean] => [d < starts[0] || d > stops[0], d < starts[1] || d > stops[1]];
-        for (let v = 0; v < last; v++) {
+        for (let v = 0; v < last; v++) for (const [from, to, approach] of deck.runs) {
             const lo = Math.max(metres[v], from), hi = Math.min(metres[v + 1], to);
             if (lo >= hi || !owns(at(v).x, at(v).y)) continue;
             const stop = (d: number) => (d === metres[v] ? at(v) : d === metres[v + 1] ? at(v + 1) : point(d));
@@ -57,6 +53,10 @@ export function bridges(b: MeshBuilder, list: Feature[], tile: Node, all: Line[]
                 const [a0, a1] = [breaks[i], breaks[i + 1]];
                 if (a1 <= a0) continue;
                 const span = { walks, given: given((a0 + a1) / 2), planned, material };
+                if (approach) {
+                    roadBridge(b, stop(a0), stop(a1), line, undefined, span);
+                    continue;
+                }
                 // Where the deck runs on a wider deck's road at its height, that deck carries it: it draws nothing there.
                 const pieces = decks.length ? Math.ceil((a1 - a0) / PIECE_M) : 0;
                 let run = a0;
@@ -71,35 +71,39 @@ export function bridges(b: MeshBuilder, list: Feature[], tile: Node, all: Line[]
         const { parapets } = material, band = bandOf(line);
         // Each side's own end where it starts past a road that leaves the deck.
         if (parapets) for (const [i, d, ahead] of [[0, starts[0], 0.1], [1, starts[1], 0.1], [0, stops[0], -0.1], [1, stops[1], -0.1]]) {
-            if (d <= from || d >= to || !owns(point(d).x, point(d).y)) continue;
-            const st = point(d), next = point(d - ahead), side = i ? -1 : 1, walk = walks[i], gx = next.x - st.x, gy = next.y - st.y, l = Math.hypot(gx, gy) || 1;
+            if (!deck.runs.some(([a, c, approach]) => !approach && d > a && d < c)) continue;
+            const st = point(d);
+            if (!owns(st.x, st.y) || onDeck(st, decks)) continue;
+            const next = point(d - ahead), side = i ? -1 : 1, walk = walks[i], gx = next.x - st.x, gy = next.y - st.y, l = Math.hypot(gx, gy) || 1;
             const cap = (a: number, c: number, bottom: number, top: number) => b.quad([b.at(st, [a, bottom], CONCRETE), b.at(st, [c, bottom], CONCRETE), b.at(st, [c, top], CONCRETE), b.at(st, [a, top], CONCRETE)], [gx / l, -gy / l, 0]);
             if (walk) cap(side * h, side * (h + walk), LIFT_M, LIFT_M + KERB_RISE_M);
             cap(side * (h + walk + band - PARAPET_M), side * (h + walk + band), LIFT_M, PARAPET[1]);
         }
-        for (const v of [0, n - 1]) {
-            if (ends.get(endKey(line, v)) !== 1 || !owns(line.xy[2 * v], line.xy[2 * v + 1])) continue;
+        for (const [from, to, approach] of deck.runs) for (const v of [0, n - 1]) {
+            if (approach) continue;
+            const d = v ? to : from, joint = v ? d === total : d === 0;
+            const s = joint ? at(v ? last : 0) : point(d);
+            if (!owns(s.x, s.y) || (joint && ends.get(vertexKey(line, v)) !== 1) || onDeck(s, decks)) continue;
             // The end of the deck under its road, and of a road's parapets.
-            const s = end(v), [wl, wr] = parapets ? [h + walks[0] + band, h + walks[1] + band] : [h, h];
-            const [ex, ey] = [line.xy[2 * (v ? v : 1)] - line.xy[2 * (v ? v - 1 : 0)], line.xy[2 * (v ? v : 1) + 1] - line.xy[2 * (v ? v - 1 : 0) + 1]];
-            const l = Math.hypot(ex, ey) || 1, sign = v ? 1 : -1, out: [number, number, number] = [(sign * ex) / l, (-sign * ey) / l, 0];
+            const [wl, wr] = parapets ? [h + walks[0] + band, h + walks[1] + band] : [h, h];
+            const sign = v ? 1 : -1, out: [number, number, number] = [-sign * s.ay, -sign * s.ax, 0];
             const cap = (a: number, c: number, bottom: number, top: number) => b.quad([b.at(s, [a, bottom], CONCRETE), b.at(s, [c, bottom], CONCRETE), b.at(s, [c, top], CONCRETE), b.at(s, [a, top], CONCRETE)], out);
             // A planned deck's end cap stays under its road: a road that leaves the end runs on over it.
             const top = planned ? 0 : LIFT_M;
             cap(-wr, wl, -t, top);
             if (parapets) for (const [i, side, edge] of [[0, 1, wl], [1, -1, wr]]) {
-                if (v ? stops[i] < to : starts[i] > from) continue;
+                if (d < starts[i] || d > stops[i]) continue;
                 if (walks[i]) cap(side * h, side * (h + walks[i]), top, LIFT_M + KERB_RISE_M);
                 if (band > PARAPET_M) cap(side * (h + walks[i]), side * (edge - PARAPET_M), top, LIFT_M);
                 cap(side * (edge - PARAPET_M), side * edge, top, PARAPET[1]);
             }
         }
     }
-    piers(b, list, tile, lines, owns);
+    piers(b, list, tile, plans, owns);
 }
 
 /** What a stretch of a deck holds: its sidewalks' widths left and right, whether each side gives way to a road, and whether the deck is planned (decksOf). */
-type Span = Omit<DeckPlan, 'yields'> & { given: [boolean, boolean] };
+type Span = Omit<DeckPlan, 'yields' | 'runs'> & { given: [boolean, boolean] };
 
 /** The deck from station s to t, `length` metres long, in the line's style. */
 function segment(b: MeshBuilder, s: Station, t: Station, line: Line, depth: number, length: number, span: Span): void {
@@ -126,14 +130,15 @@ function roadway(b: MeshBuilder, s: Station, t: Station, line: Line, planned: bo
 
 /**
  * A road's deck from station s to t: the road, a sidewalk behind a kerb where the road on the ground has one, a
- * parapet on each side, the deck's faces and its underside. A side that gives way has neither, only a level top.
+ * parapet on each side, the deck's faces and its underside. Without a depth only the approach surface remains.
  */
-function roadBridge(b: MeshBuilder, s: Station, t: Station, line: Line, depth: number, { walks, given, planned }: Span): void {
+function roadBridge(b: MeshBuilder, s: Station, t: Station, line: Line, depth: number | undefined, { walks, given, planned }: Span): void {
     const h = line.h, band = bandOf(line), [pw, ph] = PARAPET, kerb = LIFT_M + KERB_RISE_M - WALK_INSIDE_M, foot = h + WALK_INSIDE_M, paint = paintOf(line, PAINT), up = paintLift(planned);
     roadway(b, s, t, line, planned);
     for (const [side, walk, gives] of [[1, walks[0], given[0]], [-1, walks[1], given[1]]] as [number, number, boolean][]) {
         const inner = h + walk, outer = side * (inner + band), wall = outer - side * pw;
         if (gives) {
+            if (depth === undefined) continue;
             b.quad([b.at(s, [side * h, up], paint, side * h, h), b.at(s, [outer, up], paint, outer, h), b.at(t, [outer, up], paint, outer, h), b.at(t, [side * h, up], paint, side * h, h)], b.outward(s, t, [0, 1]));
             b.strip(s, t, [outer, LIFT_M], [outer, -depth], CONCRETE, [side, 0]);
             continue;
@@ -141,16 +146,17 @@ function roadBridge(b: MeshBuilder, s: Station, t: Station, line: Line, depth: n
         if (walk) {
             b.strip(s, t, [side * foot, LIFT_M], [side * foot, kerb], CAP, [-side, 0]);
             b.strip(s, t, [side * foot, kerb], [side * inner, kerb], WALKWAY, [0, 1]);
+            b.strip(s, t, [side * inner, kerb], [side * inner, LIFT_M], CAP, [side, 0]);
         }
+        if (depth === undefined) continue;
         if (band > pw) {
-            if (walk) b.strip(s, t, [side * inner, kerb], [side * inner, LIFT_M], CAP, [side, 0]);
             b.strip(s, t, [side * inner, LIFT_M], [wall, LIFT_M], CONCRETE, [0, 1]);
         }
         b.strip(s, t, [wall, LIFT_M], [wall, ph], CAP, [-side, 0]);
         b.strip(s, t, [wall, ph], [outer, ph], CAP, [0, 1]);
         b.strip(s, t, [outer, ph], [outer, -depth], CONCRETE, [side, 0]);
     }
-    b.strip(s, t, [-(h + walks[1] + band), -depth], [h + walks[0] + band, -depth], SOFFIT, [0, -1]);
+    if (depth !== undefined) b.strip(s, t, [-(h + walks[1] + band), -depth], [h + walks[0] + band, -depth], SOFFIT, [0, -1]);
 }
 
 /** A railing from station s to t on each side: a rail of `bar` metres square at the top, and a post about every POSTS_M. */
@@ -190,7 +196,7 @@ function covered(b: MeshBuilder, s: Station, t: Station, h: number, length: numb
 }
 
 /** A pier at each `bridge-pier` point near the node, across its bridge line, from under the deck down into the drawn surface. */
-function piers(b: MeshBuilder, list: Feature[], tile: Node, lines: Line[], owns: Owns): void {
+function piers(b: MeshBuilder, list: Feature[], tile: Node, plans: Map<Line, DeckPlan>, owns: Owns): void {
     const scale = unitScale(tile.level), ox = tile.x * EXTENT, oy = tile.y * EXTENT;
     for (const { kind, parts } of list) {
         if (kind !== 'bridge-pier') continue;
@@ -199,13 +205,13 @@ function piers(b: MeshBuilder, list: Feature[], tile: Node, lines: Line[], owns:
             if (!owns(px, py)) continue;
             const unit = metresPerUnit(py);
             let best: { line: Line; v: number; u: number; d: number } | undefined;
-            for (const line of lines) for (let v = 0; v + 1 < line.z.length; v++) {
+            for (const line of plans.keys()) for (let v = 0; v + 1 < line.z.length; v++) {
                 const [ax, ay, bx, by] = line.xy.slice(2 * v, 2 * v + 4), dx = bx - ax, dy = by - ay;
                 const u = Math.min(1, Math.max(0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
                 const d = Math.hypot(px - ax - u * dx, py - ay - u * dy) * unit;
                 if (d < PIER_REACH_M && (!best || d < best.d)) best = { line, v, u, d };
             }
-            if (!best) continue;
+            if (!best || !supports(best.line, plans.get(best.line)!, px, py)) continue;
             const { line, v, u } = best, road = !isPath(line);
             const dx = line.xy[2 * v + 2] - line.xy[2 * v], dy = line.xy[2 * v + 3] - line.xy[2 * v + 1], l = Math.hypot(dx, dy) || 1;
             const top = line.z[v] + (line.z[v + 1] - line.z[v]) * u - (line.deck ?? 0.6) + 0.1;
