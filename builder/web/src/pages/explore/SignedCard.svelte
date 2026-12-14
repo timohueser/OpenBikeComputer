@@ -6,7 +6,7 @@
     import { formatDistance, formatHeight } from '../../lib/settings/format';
     import type { Figure } from '../../lib/ui/figure';
 
-    type About = Pick<CatalogRecord, 'kind' | 'rank' | 'hardest' | 'length_m' | 'ascent_m'>;
+    type About = Pick<CatalogRecord, 'kind' | 'rank' | 'hardest' | 'length_m' | 'ascent_m' | 'made'>;
 
     /** The length and the climb of a route. */
     export const signedFigures = (record: About): Figure[] =>
@@ -21,6 +21,7 @@
 
     /** "National hiking route", or "Hiking route" with no network level. */
     export const kindName = (record: About) =>
+        record.made ? 'Generated from marked hiking trails' :
         LEVELS[record.rank] ? `${LEVELS[record.rank]} ${KINDS[record.kind]}` : KINDS[record.kind].replace(/^./, first => first.toUpperCase());
 </script>
 
@@ -64,7 +65,6 @@
     const about = $derived(!!(description || record.operator || website || record.credit));
     // A row has the word of a loop only: another shape of a row has its sentence in the facts.
     const shape = $derived(row ? row.shape === 'loop' && 'Loop' : record.loop ? 'Loop' : 'One way');
-    const kind = $derived('made' in record ? `Our ${record.loop ? 'loop' : 'route'}, made from signed hiking paths` : kindName(record));
     const way = $derived(row && accessText(row, id => catalog.place(id)));
     const grade = $derived(row ? hikeGrade(row) : gradeOf(record));
     // A row says that its grade is unknown.
@@ -72,7 +72,7 @@
     const figures = $derived([...row ? hikeFigures(row) : signedFigures(record), ...gradeFigures]);
 </script>
 
-<RouteCard name={item.name} {href} meta={[shape, part, trailName, kind, way || false]} {figures}
+<RouteCard name={item.name} {href} meta={[shape, part, trailName, kindName(record), way || false]} {figures}
     profile={item.profile} more={about || row ? more : undefined} {onclose}>
     {#snippet picture()}<SignedPicture {item} {oncover} />{/snippet}
     {#snippet mark()}<TrailMarker symbol={record.symbol} ref={record.ref} />{/snippet}
@@ -82,6 +82,14 @@
 {#snippet more()}
     {#if row}<HikeFacts {row} highest={item.summary.highestM} place={id => catalog.place(id)} />{/if}
     {#if description}<p class="description">{description}</p>{/if}
+    {#if record.made}
+        <details>
+            <summary>Source trails ({record.made.relations.length})</summary>
+            {#each record.made.relations as id}
+                <a href={'https://www.openstreetmap.org/relation/' + id} target="_blank" rel="noopener noreferrer">OSM {id}</a>
+            {/each}
+        </details>
+    {/if}
     {#if record.operator || website || record.credit}
         <p class="credits">
             {#if record.operator}{record.operator}{/if}{#if website}{record.operator ? ' · ' : ''}<a href={website} target="_blank" rel="noopener noreferrer">Official page ↗</a>{/if}{#if record.credit}{record.operator || website ? ' · ' : ''}Route data: {record.credit}{/if}
@@ -90,6 +98,9 @@
 {/snippet}
 
 <style>
+    details { font-size: 13px; margin-top: 8px; }
+    summary { cursor: pointer; font-weight: 600; }
+    details a { display: inline-block; margin: 4px 8px 0 0; }
     .description {
         margin: 10px 0 0;
         font-size: 14px;

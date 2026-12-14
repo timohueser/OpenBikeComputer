@@ -22,7 +22,7 @@
     } = $props();
 
     const steps = $derived(accessSteps(row, place));
-    const tags = $derived([SHAPE_WORDS[row.shape].tag, hikeGrade(row), 'made' in row.record && 'Ours'].filter(tag => !!tag));
+    const tags = $derived([SHAPE_WORDS[row.shape].tag, hikeGrade(row), row.record.made && 'Generated'].filter(tag => !!tag));
 </script>
 
 <RouteRow name={item.name} {current} line={item.id} {onclick} figures={hikeFigures(row)}>
