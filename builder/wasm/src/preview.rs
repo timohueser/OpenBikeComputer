@@ -51,8 +51,6 @@ pub struct PreviewFailure {
 /// `obc-render` chose and not a TypeScript approximation.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PreviewStats {
-    pub camera_lon: i32,
-    pub camera_lat: i32,
     pub meters_per_pixel: f32,
     pub lod_index: usize,
     pub lod_count: usize,
@@ -233,8 +231,6 @@ impl MapPreview {
         let reader = Reader::new(&source, &self.tables, &self.cache).with_style_set(self.style_set);
         let lod_index = reader.select_lod_for_mpp(self.camera.meters_per_pixel);
         PreviewStats {
-            camera_lon: self.camera.lon,
-            camera_lat: self.camera.lat,
             meters_per_pixel: self.camera.meters_per_pixel,
             lod_index,
             lod_count: self.tables.lods().len(),

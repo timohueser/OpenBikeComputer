@@ -119,12 +119,11 @@ impl Transport for Loopback {
         }
     }
 
-    async fn reset(&mut self) -> Result<(), crate::PipeFault> {
+    async fn reset(&mut self) {
         self.resets += 1;
         self.records.clear();
         self.device.link_down(Link::Usb);
         self.device.link_up(Link::Usb, ceilings());
-        Ok(())
     }
 
     async fn restore(&mut self) -> Result<(), crate::PipeFault> {

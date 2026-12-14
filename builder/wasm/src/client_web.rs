@@ -36,7 +36,7 @@ fn number(value: &str) -> Result<u64, JsValue> {
     value.parse().map_err(|_| JsValue::from_str("Invalid unsigned 64-bit value."))
 }
 
-fn store(value: &str) -> Result<StoreId, JsValue> {
+pub(crate) fn store(value: &str) -> Result<StoreId, JsValue> {
     if value.len() != 32 || !value.is_ascii() {
         return Err(JsValue::from_str("A store ID has 32 hexadecimal digits."));
     }
@@ -388,11 +388,5 @@ impl JsClient {
     #[wasm_bindgen(js_name = linkLost)]
     pub fn link_lost(&mut self, now: u64) {
         self.inner.event(Event::LinkLost, now);
-    }
-    pub fn restored(&mut self, control_ceiling: usize, stream_ceiling: usize, now: u64) -> Result<(), JsValue> {
-        let ceilings = Ceilings::new(control_ceiling, stream_ceiling)
-            .ok_or_else(|| JsValue::from_str("Invalid record ceilings."))?;
-        self.inner.event(Event::Restored(ceilings), now);
-        Ok(())
     }
 }
