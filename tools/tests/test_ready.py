@@ -73,6 +73,21 @@ class ReadyPlanTests(unittest.TestCase):
             ["cargo fmt --all", "cargo clippy -p obc-app --all-targets -- -D warnings", "obc test -p obc-app"],
         )
 
+    def test_required_suite_runs_locally_only_when_the_change_selects_it(self):
+        graph = test_plan.CargoGraph(PACKAGES, {})
+        suite = test_plan.Unit(
+            id="python.tools", jobs=["guards"], route="required", declared=True,
+            command="python3 tools/check.py", triggers=("tools/**",),
+        )
+        firmware = "firmware/obc-app/src/app.rs"
+        for paths, local in [([firmware], False), ([firmware, "tools/check.py"], True)]:
+            with self.subTest(paths=paths):
+                selection = test_plan.select([suite], graph, paths)
+                self.assertEqual([u.id for u in selection.selected], [suite.id])
+                self.assertEqual(suite.command in self.running(*paths, suites=selection.selected), local)
+                if not local:
+                    self.assertIn(suite.id, self.skipped(*paths, suites=selection.selected)["left to CI"])
+
     def test_a_standalone_cargo_root_formats_through_its_manifest_and_lints_from_inside(self):
         running = self.running("firmware/obc-boot/src/main.rs", suites={"rust.obc-boot"})
         self.assertIn("cargo fmt --manifest-path firmware/obc-boot/Cargo.toml", running)
