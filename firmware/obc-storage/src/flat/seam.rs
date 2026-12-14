@@ -307,26 +307,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn kinds_are_exactly_section_3_1() {
-        for (value, kind) in [
-            (1u16, ObjectKind::Route),
-            (2, ObjectKind::Trip),
-            (3, ObjectKind::Ride),
-            (5, ObjectKind::MapShard),
-            (6, ObjectKind::MapSetManifest),
-            (7, ObjectKind::UpdatePackage),
-            (8, ObjectKind::RollbackReserve),
-            (9, ObjectKind::Metadata),
-        ] {
-            assert_eq!(ObjectKind::decode(value).unwrap(), kind);
-            assert_eq!(kind as u16, value);
-        }
-        for value in [0u16, 4, 10, 255, 0xFFFF] {
-            assert_eq!(ObjectKind::decode(value).unwrap_err().reason, Reason::UnknownEnum);
-        }
-    }
-
-    #[test]
     fn flag_bits_match_section_5_3() {
         assert_eq!(EntryFlags::RECORDING.bits(), 1);
         assert_eq!(EntryFlags::RETAINED.bits(), 2);

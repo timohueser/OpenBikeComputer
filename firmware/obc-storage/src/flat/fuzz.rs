@@ -118,6 +118,57 @@ fn no_byte_flip_of_any_record_panics_or_is_accepted_as_itself() {
     }
 }
 
+/// Every byte of a record is a field or is refused: a record that decodes after one flipped byte
+/// encodes back to exactly the bytes it was read from. The two records that carry their own CRC get
+/// it recomputed, so the flip reaches the rules behind it.
+#[test]
+fn an_accepted_record_encodes_back_to_the_bytes_it_was_read_from() {
+    let reseal = |block: &mut [u8; BLOCK]| {
+        let crc = super::raw::crc32(&block[..504]);
+        super::raw::put_u32(block, 504, crc);
+    };
+    let mut rng = Rng(0x5EA1_5EA1_5EA1_5EA1);
+    let superblock = Superblock::for_card(STORE, 62_914_560).expect("an expressible card").encode();
+    let header = Header { store: STORE, sequence: 9, next_object: 12, entry_count: 40 }.encode();
+    let entry = sample_entry().encode();
+    let gate = Gate { copy: 1, store: STORE, sequence: 9, entry_count: 40, body_crc: 0xDEAD_BEEF }.encode();
+    let slot = sample_slot().seal(&STORE, &[]);
+
+    for _ in 0..8_000 {
+        let mut torn = superblock;
+        torn[rng.below(BLOCK)] ^= (rng.next() as u8) | 1;
+        reseal(&mut torn);
+        if let Ok(decoded) = Superblock::decode(&torn) {
+            assert_eq!(decoded.encode(), torn);
+        }
+
+        let mut torn = header;
+        torn[rng.below(BLOCK)] ^= (rng.next() as u8) | 1;
+        if let Ok(decoded) = Header::decode(&torn, &STORE) {
+            assert_eq!(decoded.encode(), torn);
+        }
+
+        let mut torn = entry;
+        torn[rng.below(ENTRY_STRIDE)] ^= (rng.next() as u8) | 1;
+        if let Ok(decoded) = Entry::decode(&torn, EXTENTS) {
+            assert_eq!(decoded.encode(), torn);
+        }
+
+        let mut torn = gate;
+        torn[rng.below(BLOCK)] ^= (rng.next() as u8) | 1;
+        reseal(&mut torn);
+        if let Ok(decoded) = Gate::decode(&torn, 1, &STORE) {
+            assert_eq!(decoded.encode(), torn);
+        }
+
+        let mut torn = slot;
+        torn[rng.below(BLOCK)] ^= (rng.next() as u8) | 1;
+        if let Ok(decoded) = Slot::decode(&torn, 5, &STORE, EXTENTS) {
+            assert_eq!(decoded.header_bytes(&STORE), torn);
+        }
+    }
+}
+
 /// The structural half: the entry's own CRC is the catalog body's, so a mutated entry reaches
 /// [`Entry::decode`] and the array rules regardless. Each case names the rule it must trip.
 #[test]
