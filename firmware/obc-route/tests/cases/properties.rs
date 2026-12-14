@@ -141,8 +141,9 @@ fn a_converted_route_is_its_track_and_its_header_is_a_walk_of_its_points() {
         let end = stored[stored.len() - 1];
         assert_eq!((end.lon, end.lat), (last.0, last.1), "seed {seed}: the end");
         assert_eq!(idx.point_count as usize, stored.len(), "seed {seed}");
-        // Simplification moves the line by no more than its tolerance and a rounding step. A
-        // wrapped 16-bit delta or a dropped corner is kilometres or tens of metres.
+        // A wrapped 16-bit delta or a dropped corner is kilometres or tens of metres off. These
+        // tracks turn sharply and change height at most steps, so few points are dropped; the bound
+        // says nothing about a long gentle bend.
         // Track and line run in the same order, so the search never goes back.
         let mut near = 0;
         for &(lon, lat, _) in &raw {

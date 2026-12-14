@@ -112,6 +112,31 @@ fn vertex_just_outside_epsilon_is_kept() {
     );
 }
 
+/// `MAX_SPAN_M` (1200) also bounds the stored `(Δlon, Δlat)` to `int16`: dropping the middle of
+/// three collinear points 0.03° apart (~2234 m per segment) would overflow it.
+#[test]
+fn long_collinear_run_keeps_an_intermediate_vertex() {
+    let bytes = convert(
+        "Long Straight",
+        &gpx(&[(48.0, 7.80, Some(100.0)), (48.0, 7.83, Some(100.0)), (48.0, 7.86, Some(100.0))]),
+    );
+    let src = SliceSource(&bytes);
+    let ridx = RouteIndex::read(&src).unwrap();
+    let r = RouteReader::new(&ridx, &src);
+
+    assert_eq!(r.point_count, 3, "the span rule must keep the middle of a ~4.5 km collinear run");
+    let pts = decode(&r, 0);
+    // Decoded geometry round-trips exactly, with no int16 wrap.
+    assert_eq!(
+        pts,
+        vec![
+            RoutePoint { lon: 7_800_000, lat: 48_000_000, ele: 100, surface: 0, elevation_incomplete: false },
+            RoutePoint { lon: 7_830_000, lat: 48_000_000, ele: 100, surface: 0, elevation_incomplete: false },
+            RoutePoint { lon: 7_860_000, lat: 48_000_000, ele: 100, surface: 0, elevation_incomplete: false },
+        ]
+    );
+}
+
 /// An oversized 2-point span has no raw candidate to keep, so the converter densifies it into
 /// `MAX_SEGMENT_UDEG` (30 000) pieces, interpolating both axes and elevation. Every stored Δ then
 /// fits the int16 the reader decodes, and the endpoints round-trip exactly.
