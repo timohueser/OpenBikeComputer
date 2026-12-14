@@ -66,8 +66,9 @@ pub fn check(url: Option<&str>) -> Result<GuardOutcome, String> {
             reason: "no --catalog-url and no OBC_CATALOG_URL (nothing published yet)".into(),
         });
     };
-    let body = obc_pack::net::get_text(&url)?;
-    evaluate(&body)
+    // Read whole: the manifest is parsed as one document and a partial one is worthless.
+    let mut response = ureq::get(&url).call().map_err(|e| format!("GET {url}: {e}"))?;
+    evaluate(&response.body_mut().read_to_string().map_err(|e| format!("read {url}: {e}"))?)
 }
 
 /// The pure half, so the interesting cases are testable without a network.
