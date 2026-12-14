@@ -47,7 +47,7 @@ impl Key {
 }
 
 pub struct FlatRideRecorder {
-    owner: HostStore,
+    pub(crate) owner: HostStore,
     ride: RideWriter,
     key: Option<Key>,
     buffers: WriteBuffers,

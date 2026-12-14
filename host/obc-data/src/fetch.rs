@@ -216,9 +216,7 @@ pub(crate) fn check_version(source: &Source, version: &str) -> Result<(), String
     });
     let (fits, form) = match source.version {
         VersionScheme::Date => (date::parse(version).is_some(), "a YYYY-MM-DD date"),
-        VersionScheme::Digest => {
-            (version.len() == 64 && version.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')), "a SHA-256 in hex")
-        }
+        VersionScheme::Digest => (crate::release::is_sha256(version), "a SHA-256 in hex"),
         VersionScheme::Release | VersionScheme::Commit => (path, "letters, digits, `.`, `_`, `+`, `-` and `/`"),
     };
     if fits && path {

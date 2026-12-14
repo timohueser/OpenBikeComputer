@@ -60,6 +60,15 @@ impl Schedule {
         }
         out
     }
+
+    /// The schedule of a blob of [`Schedule::encode`].
+    pub fn decode(blob: &[u8; BLOB_LEN]) -> Self {
+        let mut days = [[Interval::default(); SLOTS_PER_DAY]; DAYS];
+        for (slot, &[open_q, close_q]) in days.iter_mut().flatten().zip(blob[1..].as_chunks().0) {
+            *slot = Interval { open_q, close_q };
+        }
+        Self { days, flags: blob[0] }
+    }
 }
 
 /// Parse a raw OSM `opening_hours` value into a [`Schedule`], or `None` when the string is fully

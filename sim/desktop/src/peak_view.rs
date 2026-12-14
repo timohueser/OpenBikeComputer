@@ -186,10 +186,6 @@ fn generate_surface(
             }
         }
     }
-
-    if terrain.failed() {
-        return Err("terrain read failed".into());
-    }
     Ok(builder)
 }
 

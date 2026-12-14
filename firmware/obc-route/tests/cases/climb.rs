@@ -1,21 +1,16 @@
 //! Climb-detection tests.
 //!
-//! Two layers: the pure state machine ([`segment_climbs`]) runs directly over hand-built
-//! `(distance, elevation)` streams, one synthetic profile per behaviour the knobs govern, so each
-//! gate is pinned without any `.obcr` bytes. One test then drives the whole reader path over a
-//! committed real-route fixture.
+//! The shared vectors (`specs/vectors/climbs.json`) pin the rule and each of its gates, for this
+//! crate and the web planner. The tests here hold what the vectors do not state: the fields of a
+//! climb besides its start, end and gain, the cap, the lookup, and the reader path over a real
+//! route.
 //!
-//! The synthetic streams use round values that sit clearly on one side of each knob ([`MIN_GAIN`]
-//! 80 m, [`MIN_AVG_GRADE`] 3 %, [`MAX_DROP`] 25 m, [`MAX_FLAT`] 300 m, [`MIN_LEN`] 400 m), so a
-//! retune of the defaults moves them instead of silently flipping a result. Their height steps of
-//! 0.2 to 1.5 m per ~10 m sample are smaller than the 3 m dead band, so a base or summit can sit on
-//! a band step instead of a waypoint. The shared vectors pin the rule exactly, for this crate and
-//! the web planner.
+//! The synthetic streams step 0.2 to 1.5 m per ~10 m sample, less than the 3 m dead band, so a
+//! base or summit can sit on a band step instead of a waypoint.
 
 use obc_formats::io::SliceSource;
 use obc_route::{
-    segment_climbs, ClimbSeg, ElePt, RouteIndex, RouteReader, MAX_CLIMBS, MAX_DROP, MAX_FLAT, MIN_AVG_GRADE, MIN_GAIN,
-    MIN_LEN,
+    segment_climbs, ClimbSeg, ElePt, RouteIndex, RouteReader, MAX_CLIMBS, MIN_AVG_GRADE, MIN_GAIN, MIN_LEN,
 };
 
 /// Connect successive `(dist, ele)` waypoints with ~10 m steps, so the state machine sees a dense
@@ -59,48 +54,6 @@ fn clean_single_climb() {
     assert!(c.gain_m >= MIN_GAIN && c.avg_grade_pct >= MIN_AVG_GRADE && c.len_m() >= MIN_LEN);
 }
 
-/// A shallow internal dip (10 m, under [`MAX_DROP`]) is bridged: one climb spans the whole rise,
-/// with the base at the start and the top at the final summit.
-#[test]
-fn bridged_false_flat_stays_one_climb() {
-    let dip = (MAX_DROP - 5) as f32; // under the col tolerance, and tracks a retune of MAX_DROP
-                                     // The recovery past the earlier summit is steep and short, so the no-new-max run stays well
-                                     // under MAX_FLAT. This isolates the MAX_DROP gate from the plateau gate.
-    let climbs = detect(&[
-        (0.0, 100.0),
-        (1000.0, 250.0),       // up 150
-        (1100.0, 250.0 - dip), // shallow dip over a short span (bridged, not a col)
-        (1300.0, 400.0),       // steep recovery past the earlier summit → new max
-        (2100.0, 400.0),
-    ]);
-    assert_eq!(climbs.len(), 1, "a dip shallower than MAX_DROP must not split the climb");
-    let c = climbs[0];
-    assert_eq!(c.base_ele_m, 100);
-    assert_eq!(c.top_ele_m, 400);
-    assert_eq!(c.end_m, 1300);
-}
-
-/// A give-back deeper than [`MAX_DROP`] splits the route in two, and the second climb's base sits
-/// at the col floor.
-#[test]
-fn deep_col_splits_into_two() {
-    let climbs = detect(&[
-        (0.0, 100.0),
-        (1500.0, 300.0), // climb 1 summit (gain 200)
-        (2000.0, 260.0), // col: 40 m give-back > MAX_DROP → closes climb 1
-        (3500.0, 460.0), // climb 2 summit (gain 200 from the col)
-        (4000.0, 460.0),
-    ]);
-    assert_eq!(climbs.len(), 2, "a col deeper than MAX_DROP must split into two climbs");
-    assert_eq!(climbs[0].base_ele_m, 100);
-    assert_eq!(climbs[0].top_ele_m, 300);
-    assert_eq!(climbs[0].end_m, 1500);
-    assert_eq!(climbs[1].base_ele_m, 261);
-    assert_eq!(climbs[1].top_ele_m, 457);
-    assert_eq!(climbs[1].start_m, 2030);
-    assert!(climbs[0].end_m <= climbs[1].start_m);
-}
-
 /// The shared climb vectors: the web planner's test reads the same file, so the two rules stay
 /// equal.
 #[test]
@@ -129,49 +82,6 @@ fn shared_climb_vectors() {
             })
             .collect();
         assert_eq!(found, expected, "{}", profile["name"]);
-    }
-}
-
-#[test]
-fn small_bump_rejected() {
-    let bump = (MIN_GAIN - 30) as f32; // 50 m
-    let climbs = detect(&[(0.0, 100.0), (600.0, 100.0 + bump), (1200.0, 100.0)]);
-    assert!(climbs.is_empty(), "a rise under MIN_GAIN is a bump, not a climb");
-}
-
-#[test]
-fn shallow_drag_rejected() {
-    // Premise: 100 m over 5 km clears MIN_GAIN, but its 2 % grade is under MIN_AVG_GRADE.
-    const _: () = assert!(100 >= MIN_GAIN as u32 && 100 * 100 / 5000 < MIN_AVG_GRADE as u32);
-    let climbs = detect(&[(0.0, 100.0), (5000.0, 200.0), (6000.0, 200.0)]);
-    assert!(climbs.is_empty(), "a rise under MIN_AVG_GRADE is a drag, not a climb");
-}
-
-/// A flat run longer than [`MAX_FLAT`] closes the candidate at the first summit, so the
-/// pre-plateau climb is kept on its own.
-#[test]
-fn long_plateau_closes_climb() {
-    let flat = (MAX_FLAT + 400) as f64; // 700 m of dead-flat, well past the 300 m tolerance
-    let climbs = detect(&[
-        (0.0, 100.0),
-        (1000.0, 300.0),        // summit (gain 200) — a keeper on its own
-        (1000.0 + flat, 300.0), // long flat: no new max for > MAX_FLAT → closes here
-        (2000.0 + flat, 500.0), // a second, separate climb after the plateau
-        (2500.0 + flat, 500.0),
-    ]);
-    assert_eq!(climbs.len(), 2, "a plateau longer than MAX_FLAT closes the climb");
-    assert_eq!(climbs[0].top_ele_m, 300);
-    assert_eq!(climbs[0].end_m, 1000);
-    assert_eq!(climbs[1].top_ele_m, 500);
-}
-
-#[test]
-fn a_profile_that_never_rises_yields_no_climb() {
-    for (name, points) in [
-        ("dead flat", [(0.0, 200.0), (1000.0, 200.0), (5000.0, 200.0)]),
-        ("pure descent", [(0.0, 500.0), (2000.0, 100.0), (3000.0, 100.0)]),
-    ] {
-        assert!(detect(&points).is_empty(), "{name}");
     }
 }
 

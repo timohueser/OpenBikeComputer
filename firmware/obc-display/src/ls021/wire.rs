@@ -92,10 +92,10 @@ mod tests {
 
     /// The source-bus pin map, written as P2 pin indexes rather than word shifts: a packed word's
     /// bit position is the pin index, so re-deriving the goldens catches a slip in `pack_pair`.
-    const R0_PIN: u32 = 6; // P2.06 (was SD-SPI SCK)
-    const R1_PIN: u32 = 8; // P2.08 (was SD-SPI MOSI)
-    const G0_PIN: u32 = 9; // P2.09 (was SD-SPI MISO)
-    const G1_PIN: u32 = 10; // P2.10 (was SD-SPI CS)
+    const R0_PIN: u32 = 6; // P2.06
+    const R1_PIN: u32 = 8; // P2.08
+    const G0_PIN: u32 = 9; // P2.09
+    const G1_PIN: u32 = 10; // P2.10
     const B0_PIN: u32 = 0; // P2.00, time-shared with sEMMC D3
     const B1_PIN: u32 = 4; // P2.04, time-shared with sEMMC D1
 

@@ -42,8 +42,7 @@ impl RideRepository for FlatRideStore {
         &self.trips
     }
     fn store_scope(&self) -> Option<StoreRevision> {
-        let owner = self.owner.0.lock().ok()?;
-        Some(scope(owner.ready().ok()?))
+        self.owner.scope()
     }
 
     fn refresh_metadata(&mut self) -> Result<Option<StoreRevision>, MetadataError> {

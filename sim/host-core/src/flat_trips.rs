@@ -38,11 +38,6 @@ impl FlatTripStore {
             .collect()
     }
 
-    /// The trip progress records as the last rescan read them.
-    pub fn progress(&self) -> &[TripProgress] {
-        &self.progress
-    }
-
     pub fn import(&mut self, bytes: &[u8]) -> Result<CatalogObjectId, ImportError> {
         let trip = TripMeta::read(&SliceSource(bytes)).map_err(|_| StoreError::Invalid)?;
         if trip.truncated || self.rows.len() >= obc_app::MAX_TRIPS {
@@ -57,8 +52,7 @@ impl FlatTripStore {
 
 impl TripCatalog for FlatTripStore {
     fn store_scope(&self) -> Option<obc_app::device_core::StoreRevision> {
-        let owner = self.owner.0.lock().ok()?;
-        Some(crate::flat_routes::scope(owner.ready().ok()?))
+        self.owner.scope()
     }
 
     fn delete_by_id(&mut self, id: CatalogObjectId) -> Result<bool, CatalogError> {
@@ -131,7 +125,7 @@ impl TripCatalog for FlatTripStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FlatRouteStore, RouteRepository, VecSink};
+    use crate::{FlatRouteStore, VecSink};
     const ROUTE: &[u8] = include_bytes!("../../../fixtures/sources/sim-grimsel/routes/grimsel-climb.obcr");
 
     fn trip(ids: &[u64]) -> Vec<u8> {

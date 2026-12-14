@@ -15,6 +15,8 @@
 
 use serde::Deserialize;
 
+use crate::util::sorted_dir;
+
 /// What the guard found.
 #[derive(Debug, Clone)]
 pub enum GuardOutcome {
@@ -23,7 +25,7 @@ pub enum GuardOutcome {
     /// Every published cell matches this build's OBCM version.
     Current { cells: usize, obcm_version: u8 },
     /// Cells this firmware cannot read are being served right now.
-    Stale { expected: u8, found: Vec<(String, u8)>, cells: usize },
+    Stale { expected: u8, found: u8, schema_id: String, cells: usize },
 }
 
 impl GuardOutcome {
@@ -39,22 +41,14 @@ impl GuardOutcome {
             GuardOutcome::Current { cells, obcm_version } => {
                 format!("obcm-version guard: {cells} published cells, all OBCM v{obcm_version} — current")
             }
-            GuardOutcome::Stale { expected, found, cells } => {
-                let mut s = format!(
-                    "obcm-version guard: FAILED — this build writes OBCM v{expected}, but {} of {cells} \
+            GuardOutcome::Stale { expected, found, schema_id, cells } => {
+                format!(
+                    "obcm-version guard: FAILED — this build writes OBCM v{expected}, but 1 of {cells} \
                      published cells are a different version.\n\nAn OBCM bump invalidates every baked cell \
                      (obcc-catalog.md §10): every assembly from the catalog is unreadable to this firmware until the bakery \
                      re-runs. Re-bake and re-publish:\n\n    obc-bake bake --out <tree> --force\n    obc-bake \
-                     publish <tree> --target r2\n\nStale schemas:\n",
-                    found.len()
-                );
-                for (region, version) in found.iter().take(20) {
-                    s.push_str(&format!("  v{version}  {region}\n"));
-                }
-                if found.len() > 20 {
-                    s.push_str(&format!("  … and {} more\n", found.len() - 20));
-                }
-                s
+                     publish <tree> --target r2\n\nStale schemas:\n  v{found}  schema `{schema_id}` ({cells} cells)\n"
+                )
             }
         }
     }
@@ -72,8 +66,9 @@ pub fn check(url: Option<&str>) -> Result<GuardOutcome, String> {
             reason: "no --catalog-url and no OBC_CATALOG_URL (nothing published yet)".into(),
         });
     };
-    let body = obc_pack::net::get_text(&url)?;
-    evaluate(&body)
+    // Read whole: the manifest is parsed as one document and a partial one is worthless.
+    let mut response = ureq::get(&url).call().map_err(|e| format!("GET {url}: {e}"))?;
+    evaluate(&response.body_mut().read_to_string().map_err(|e| format!("read {url}: {e}"))?)
 }
 
 /// The pure half, so the interesting cases are testable without a network.
@@ -110,8 +105,7 @@ pub fn evaluate(body: &str) -> Result<GuardOutcome, String> {
     if root.schema.obcm_version == expected {
         Ok(GuardOutcome::Current { cells, obcm_version: expected })
     } else {
-        let found = vec![(format!("schema `{}` ({cells} cells)", root.schema.id), root.schema.obcm_version)];
-        Ok(GuardOutcome::Stale { expected, found, cells })
+        Ok(GuardOutcome::Stale { expected, found: root.schema.obcm_version, schema_id: root.schema.id, cells })
     }
 }
 
@@ -205,7 +199,7 @@ impl CellStoreOutcome {
         let _ = writeln!(
             s,
             "  the cell store's nav ascents were baked against terrain revision {}",
-            t.network_terrain_revision.map_or("none".to_string(), |r| r.to_string())
+            name_revision(t.network_terrain_revision)
         );
         s
     }
@@ -487,15 +481,6 @@ fn check_terrain_store(
 
 fn name_of(path: &std::path::Path) -> String {
     path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string()
-}
-
-fn sorted_dir(dir: &std::path::Path) -> Result<Vec<std::path::PathBuf>, String> {
-    let mut entries: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
-        .map_err(|e| format!("{}: {e}", dir.display()))?
-        .map(|e| e.map(|e| e.path()).map_err(|e| format!("{}: {e}", dir.display())))
-        .collect::<Result<_, _>>()?;
-    entries.sort();
-    Ok(entries)
 }
 
 #[cfg(test)]

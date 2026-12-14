@@ -14,10 +14,6 @@ mod query;
 use query::Query;
 pub use query::{QueryId, QueryOutcome};
 
-fn record_id(record: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(record[at..at + 4].try_into().unwrap())
-}
-
 #[derive(Debug, Clone, Copy)]
 pub struct Options {
     pub timeout_ms: u64,
@@ -210,11 +206,6 @@ impl Operation {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Write {
-    Control,
-}
-
 struct StreamWrite {
     token: u64,
     offset: u64,
@@ -242,7 +233,7 @@ pub struct Client {
     next_token: u64,
     pending: Option<Pending>,
     operation: Option<Operation>,
-    write: Option<(u64, Write)>,
+    write: Option<u64>,
     cancellation: Option<Cancellation>,
     restoring: bool,
     deadline: u64,
@@ -493,12 +484,9 @@ impl Client {
         let id = self.id()?;
         let mut bytes = vec![0; MAX_REQUEST_LEN];
         let len = encode_request(&mut bytes, id, request).ok_or(Error::InvalidInput)?;
-        if len > self.ceilings.control() {
-            return Err(Error::InvalidInput);
-        }
         bytes.truncate(len);
         self.pending = Some(Pending { id, request, purpose });
-        self.send(Channel::Control, bytes, Write::Control)?;
+        self.send(bytes)?;
         self.deadline = now.saturating_add(self.options.timeout_ms);
         Ok(())
     }
@@ -509,10 +497,10 @@ impl Client {
         Ok(token)
     }
 
-    fn send(&mut self, channel: Channel, record: Vec<u8>, write: Write) -> Result<(), Error> {
+    fn send(&mut self, record: Vec<u8>) -> Result<(), Error> {
         let token = self.token()?;
-        self.write = Some((token, write));
-        self.actions.push_back(Action::Send { token, channel, record });
+        self.write = Some(token);
+        self.actions.push_back(Action::Send { token, channel: Channel::Control, record });
         Ok(())
     }
 
@@ -543,7 +531,7 @@ impl Client {
     }
 
     fn written(&mut self, token: u64, now: u64) -> Result<(), Error> {
-        if self.write.is_some_and(|(expected, _)| expected == token) {
+        if self.write == Some(token) {
             self.write = None;
             if self.cancellation.is_some() || self.restoring {
                 return Ok(());
@@ -675,7 +663,7 @@ impl Client {
         let Some(pending) = self.pending.as_ref() else {
             return Ok(());
         };
-        if record.len() >= 4 && record_id(record, 0) != pending.id.0 {
+        if record.len() >= 4 && u32_at(record, 0) != pending.id.0 {
             return Ok(());
         }
         let (frame, bytes) = StreamFrame::split(record).ok_or(Error::Protocol)?;
@@ -780,7 +768,7 @@ impl Client {
     }
 
     fn action_pending(&self, token: u64) -> bool {
-        self.write.is_some_and(|(expected, _)| expected == token)
+        self.write == Some(token)
             || self.operation.as_ref().is_some_and(|op| {
                 op.source_due.is_some_and(|(expected, _, _)| expected == token)
                     || op.sinks.iter().any(|(expected, _, _)| *expected == token)

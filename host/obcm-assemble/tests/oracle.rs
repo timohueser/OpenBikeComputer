@@ -1860,7 +1860,6 @@ fn a_map_assembled_from_landmark_and_peak_artifacts_has_both_sections() {
     for (qid, hours) in (1..).zip(hours) {
         ing.landmark_links.push(obc_places::metadata::LandmarkLink {
             metadata: PoiMetadata { source: SourceId::osm(1, 500 + qid), approach: None },
-            position: None,
             wikidata: Some(format!("Q{qid}")),
             wikipedia: None,
             hours: obc_places::hours::parse(hours),

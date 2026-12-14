@@ -185,9 +185,6 @@ pub enum SettlementClass {
 }
 
 impl SettlementClass {
-    pub const ALL: [SettlementClass; 4] =
-        [SettlementClass::City, SettlementClass::Town, SettlementClass::Village, SettlementClass::Hamlet];
-
     #[inline]
     pub const fn subtype_id(self) -> u8 {
         match self {
@@ -264,19 +261,14 @@ const TRAIN_SUBTYPE: PoiSubtype = subtype(PoiCategory::Train, "Train station");
 
 #[inline]
 pub fn poi_subtype_row(subtype_id: u8) -> Option<&'static PoiSubtype> {
-    if subtype_id == TRAIN_SUBTYPE_ID {
-        return Some(&TRAIN_SUBTYPE);
-    }
     match subtype_id {
-        RESTAURANT_SUBTYPE_ID => return Some(&RESTAURANT_SUBTYPE),
-        CAFE_SUBTYPE_ID => return Some(&CAFE_SUBTYPE),
-        FUEL_SUBTYPE_ID => return Some(&FUEL_SUBTYPE),
-        _ => {}
+        TRAIN_SUBTYPE_ID => Some(&TRAIN_SUBTYPE),
+        RESTAURANT_SUBTYPE_ID => Some(&RESTAURANT_SUBTYPE),
+        CAFE_SUBTYPE_ID => Some(&CAFE_SUBTYPE),
+        FUEL_SUBTYPE_ID => Some(&FUEL_SUBTYPE),
+        0 => None,
+        _ => POI_SUBTYPES.get(subtype_id as usize - 1),
     }
-    if subtype_id == 0 {
-        return None;
-    }
-    POI_SUBTYPES.get(subtype_id as usize - 1)
 }
 
 #[inline]

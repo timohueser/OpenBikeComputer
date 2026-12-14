@@ -8,9 +8,9 @@
 //!  12  CRC-32 over bytes 0..12
 //! ```
 
-use crate::crc32::crc32;
 use crate::engine::Outcome;
 use crate::ladder::{Rung, LAST_PARK};
+use obc_crc::crc32;
 
 pub const WORD_LEN: usize = 16;
 

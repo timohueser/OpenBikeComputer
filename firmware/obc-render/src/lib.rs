@@ -410,7 +410,6 @@ impl RenderScratch {
     /// fills, at the finest LOD only. Spans are `(z, seq)`-sorted, so cased roads form one z-band
     /// and the casing pass runs where that band begins: above the fills that would paint over it,
     /// under every road fill, so crossing roads keep continuous fills.
-    #[allow(clippy::too_many_arguments)]
     fn draw_map<D, F, S>(&mut self, target: &mut D, scene: &S, is_finest: bool, vp: &Viewport, color_fn: &F)
     where
         D: DrawTarget,
@@ -603,7 +602,6 @@ impl RenderScratch {
     /// Stroke a polygon span's rings, exterior and holes, closed in the style's `color2` at a
     /// fixed hairline `weight.max(1)`. Ramped it would reach 3 to 4 px at the finest LOD, and a
     /// ring stroked that thick floods a small building footprint until the fill drowns.
-    #[allow(clippy::too_many_arguments)]
     fn outline_polygon<D, F, S>(
         frame: &FrameScratch,
         draw: &mut DrawScratch,

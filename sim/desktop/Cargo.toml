@@ -53,6 +53,7 @@ rfd = { workspace = true }
 cpal = "0.18"
 
 [dev-dependencies]
+obc-host-core = { workspace = true, features = ["test-support"] }
 heapless = { workspace = true }
 # The presenter suite in `present.rs` runs obc-display's reusable contract checks; the
 # `conformance` feature exists so that scaffolding stays out of the device image, and this

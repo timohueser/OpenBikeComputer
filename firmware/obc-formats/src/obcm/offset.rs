@@ -92,11 +92,6 @@ impl ScaledOffset {
         self.units
     }
 
-    #[inline]
-    pub const fn scale(self) -> OffsetScale {
-        self.scale
-    }
-
     /// The byte offset, always widened before the multiply, because `u32(field) * U` wraps
     /// silently and lands inside the file.
     #[inline]

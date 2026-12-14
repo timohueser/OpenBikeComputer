@@ -1,6 +1,6 @@
 //! Recording goes to the session card; a committed ride is also exported as a GPX file.
 
-use crate::{flat_store::HostStore, AppendStatus, FlatRideRecorder, TrackRepository, VecSink};
+use crate::{AppendStatus, FlatRideRecorder, TrackRepository, VecSink};
 use obc_app::recorder::{CheckpointStatus, RecorderError, RideClose, RideContinuation};
 use obc_ports::TrackPoint;
 use obc_route::{RideInfo, RideStats};
@@ -12,13 +12,12 @@ const EXPORT_NAMES: u32 = 1000;
 
 pub struct TrackStore {
     recorder: FlatRideRecorder,
-    owner: HostStore,
     exports: PathBuf,
 }
 
 impl TrackStore {
-    pub fn new(recorder: FlatRideRecorder, owner: HostStore, exports: impl Into<PathBuf>) -> Self {
-        Self { recorder, owner, exports: exports.into() }
+    pub fn new(recorder: FlatRideRecorder, exports: impl Into<PathBuf>) -> Self {
+        Self { recorder, exports: exports.into() }
     }
 
     pub fn offer_recovery(&self, app: &mut obc_app::App) {
@@ -26,7 +25,7 @@ impl TrackStore {
     }
 
     fn export(&self, id: u64) -> Result<(), String> {
-        let source = self.owner.open(ObjectId(id), Revision(1)).map_err(|error| format!("{error:?}"))?;
+        let source = self.recorder.owner.open(ObjectId(id), Revision(1)).map_err(|error| format!("{error:?}"))?;
         let info = RideInfo::read(&source).map_err(|error| format!("{error:?}"))?;
         let mut sink = VecSink::default();
         obc_route::track_to_gpx(&source, info.name.as_str(), &mut sink).map_err(|error| format!("{error:?}"))?;

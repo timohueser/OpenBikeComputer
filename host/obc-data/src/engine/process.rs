@@ -134,7 +134,7 @@ pub fn run(
 }
 
 /// The program of this process. On Linux, its image, also when a build replaced its file since.
-fn this_binary() -> Result<PathBuf, String> {
+pub(super) fn this_binary() -> Result<PathBuf, String> {
     if cfg!(target_os = "linux") {
         return Ok(PathBuf::from("/proc/self/exe"));
     }

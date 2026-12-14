@@ -205,12 +205,6 @@ pub struct Lock {
     pub died: bool,
 }
 
-impl Lock {
-    pub fn of(store: &Store, holder: Holder) -> Self {
-        Lock { ended: runs::ended(store, &holder), died: runs::died(store, &holder), holder }
-    }
-}
-
 pub fn overview(
     root: &Path,
     (products, producers): (&[&dyn Product], &[&dyn Prepared]),
@@ -368,7 +362,13 @@ fn state(
         true => (format!("obc data publish {name} --dry-run"), format!("obc data publish {name} --dry-run")),
     };
     match lock::holder(target) {
-        Ok(holder) => state.lock = holder.map(|holder| Lock::of(store, holder)),
+        Ok(holder) => {
+            state.lock = holder.map(|holder| Lock {
+                ended: runs::ended(store, &holder),
+                died: runs::died(store, &holder),
+                holder,
+            })
+        }
         Err(error) => state.lock_error = Some(error),
     }
     let judged = (|| -> Result<(), Error> {

@@ -49,13 +49,6 @@ const CAMERA_LAT: i32 = 48_130_000;
 /// Mid-riding scale: 1.2 km across the 240 px square.
 const METERS_PER_PIXEL: f32 = 5.0;
 
-/// What one regeneration wrote.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PreviewReport {
-    pub skins: usize,
-    pub bytes: u64,
-}
-
 /// Refuse a stale canonical map before the operator spends hours cutting cells.
 pub fn check_source(schema: &Config) -> Result<(), String> {
     let source = SliceSource(SOURCE);
@@ -78,7 +71,7 @@ pub fn check_source(schema: &Config) -> Result<(), String> {
 /// `catalog` is a just-generated view of the tree. Its schema and inlined skins are the exact
 /// documents the assembler consumes, so no second config-to-style-table translation may grow
 /// here.
-pub fn generate(tree: &Path, catalog: &Catalog) -> Result<PreviewReport, String> {
+pub fn generate(tree: &Path, catalog: &Catalog) -> Result<(), String> {
     let schema_json = serde_json::to_string(&catalog.schema).map_err(|e| e.to_string())?;
     let schema = Schema::parse(&schema_json)?;
     schema.validate()?;
@@ -87,15 +80,13 @@ pub fn generate(tree: &Path, catalog: &Catalog) -> Result<PreviewReport, String>
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     prune(&dir, &catalog.skins.iter().map(|s| s.id.as_str()).collect::<Vec<_>>())?;
 
-    let mut bytes = 0_u64;
     for entry in &catalog.skins {
         let skin_json = serde_json::to_string(entry).map_err(|e| e.to_string())?;
         let skin = Skin::parse(&skin_json)?;
         let png = render(&schema, &skin)?;
-        bytes += png.len() as u64;
         write_atomic_if_changed(&dir.join(format!("{}.png", entry.id)), &png)?;
     }
-    Ok(PreviewReport { skins: catalog.skins.len(), bytes })
+    Ok(())
 }
 
 fn prune(dir: &Path, skin_ids: &[&str]) -> Result<(), String> {

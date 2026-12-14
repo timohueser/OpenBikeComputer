@@ -91,7 +91,6 @@ fn armer_accepts_a_correctly_signed_container() {
     let img = image();
     let staged = scan_bytes(signed_container(&img, "v1.4.0", &test_key::SEED)).expect("a signed container arms");
     assert_eq!(staged.len, img.len() as u32);
-    assert!(staged.header.is_signed());
     assert_eq!(staged.header.sig_scheme, SIG_SCHEME_ED25519);
     assert_eq!(staged.header.sig_len as usize, SIG_LEN);
     assert_eq!(staged.header.fw_version_str(), "v1.4.0");

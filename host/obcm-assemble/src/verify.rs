@@ -23,7 +23,7 @@
 //! map.
 use std::cmp::Ordering;
 
-use obc_formats::io::ByteSource;
+use obc_formats::io::{ByteSource, WindowSource};
 use obc_formats::obcm::{NAV_CHUNK_SIZE, NAV_EDGE_FIXED_LEN, NAV_MAX_DEGREE, NAV_NODE_FIXED_LEN};
 use obc_map_scene::BBox;
 use obc_reader::{
@@ -142,43 +142,21 @@ pub fn verify_map(
 /// header a device would read and hands back the window a device would form, so what
 /// [`crate::TerrainRegion::verify`] checks is the raster as mounted. A header field the writer got
 /// wrong shows up here as a window over the wrong bytes rather than not at all.
-pub fn terrain_window(src: &dyn ByteSource) -> Result<TerrainWindow<'_>> {
+pub fn terrain_window(src: &dyn ByteSource) -> Result<WindowSource<'_>> {
     let tables = MapTables::parse(src).map_err(|e| Error::Verify(format!("the output does not parse: {e:?}")))?;
     let region = tables
         .terrain()
         .ok_or_else(|| Error::Verify("the map was written with a raster but its header names no §1.3 region".into()))?;
-    if region.offset + region.len > src.len() {
-        return Err(Error::Verify(format!(
+    // The window is a bound, not merely a base: a container whose directory pointed past its own
+    // region would otherwise read the map's own bytes and look like raster.
+    WindowSource::new(src, region.offset, region.len).ok_or_else(|| {
+        Error::Verify(format!(
             "the §1.3 terrain region runs from {} for {} bytes, past the {}-byte file",
             region.offset,
             region.len,
             src.len()
-        )));
-    }
-    Ok(TerrainWindow { src, offset: region.offset, len: region.len })
-}
-
-/// A byte source whose offset `0` is the terrain region's first byte — the window a reader hands
-/// its terrain consumer.
-pub struct TerrainWindow<'a> {
-    src: &'a dyn ByteSource,
-    offset: u64,
-    len: u64,
-}
-
-impl ByteSource for TerrainWindow<'_> {
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> core::result::Result<(), obc_formats::io::Error> {
-        // The window is a bound, not merely a base: a container whose directory pointed past its
-        // own region would otherwise read the map's own bytes and look like raster.
-        let end = offset.checked_add(buf.len() as u64).ok_or(obc_formats::io::Error::BadOffset)?;
-        if end > self.len {
-            return Err(obc_formats::io::Error::BadOffset);
-        }
-        self.src.read_at(self.offset + offset, buf)
-    }
-    fn len(&self) -> u64 {
-        self.len
-    }
+        ))
+    })
 }
 
 /// The offset-table invariants for every chunk of one LOD: `offsets[0] == 0`, monotone, ends in the

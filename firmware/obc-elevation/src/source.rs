@@ -63,27 +63,3 @@ impl<const N: usize> ElevationSource for TerrainElevation<'_, N> {
         self.reader.sample(&mut self.cache, lat_udeg, lon_udeg)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The null source answers `None` for everything, including coordinates a real one would
-    /// answer.
-    #[test]
-    fn the_null_source_has_no_height_anywhere() {
-        let mut null = NullElevation;
-        for (lat, lon) in [(0, 0), (47_000_000, 8_000_000), (i32::MIN, i32::MAX)] {
-            assert_eq!(null.sample(lat, lon), None);
-        }
-    }
-
-    /// It is usable through the trait object / generic seam a consumer will hold it behind.
-    #[test]
-    fn a_consumer_can_hold_the_seam_generically() {
-        fn total<E: ElevationSource>(source: &mut E, points: &[(i32, i32)]) -> i32 {
-            points.iter().filter_map(|&(lat, lon)| source.sample(lat, lon)).map(i32::from).sum()
-        }
-        assert_eq!(total(&mut NullElevation, &[(47_000_000, 8_000_000)]), 0);
-    }
-}

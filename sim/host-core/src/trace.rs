@@ -8,8 +8,6 @@
 
 use std::collections::BTreeMap;
 
-use obc_app::CatalogObjectId;
-
 /// Stable identity assigned by first observation, scoped by [`ObjectKind`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectKey(pub u16);
@@ -17,10 +15,6 @@ pub struct ObjectKey(pub u16);
 /// Stable revision assigned by first observation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RevisionKey(pub u16);
-
-/// Stable timestamp assigned by first observation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TimeKey(pub u16);
 
 /// The catalog namespace in which a durable object identity is meaningful.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -33,29 +27,19 @@ pub enum ObjectKind {
 /// Normalizes values whose concrete representation is incidental to a behavior scenario.
 #[derive(Debug, Default)]
 pub struct Normalizer {
-    objects: BTreeMap<(ObjectKind, CatalogObjectId), ObjectKey>,
     revisions: BTreeMap<u16, RevisionKey>,
-    times: BTreeMap<u32, TimeKey>,
 }
 
 /// Explicit aliases for values known when a fixture is constructed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NormalizationSeed {
-    pub objects: Vec<(ObjectKind, CatalogObjectId, ObjectKey)>,
     pub revisions: Vec<(u16, RevisionKey)>,
-    pub times: Vec<(u32, TimeKey)>,
 }
 
 impl NormalizationSeed {
     fn apply(&self, normalizer: &mut Normalizer) {
-        for &(kind, id, key) in &self.objects {
-            normalizer.seed_object(kind, id, key);
-        }
         for &(revision, key) in &self.revisions {
             normalizer.seed_revision(revision, key);
-        }
-        for &(utc, key) in &self.times {
-            normalizer.seed_time(utc, key);
         }
     }
 }
@@ -63,24 +47,6 @@ impl NormalizationSeed {
 impl Normalizer {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    pub fn object(&mut self, kind: ObjectKind, id: CatalogObjectId) -> ObjectKey {
-        let next = self.next_object_key();
-        *self.objects.entry((kind, id)).or_insert(next)
-    }
-
-    /// Bind a fixture identity to an explicit stable alias before the run. This prevents delivery
-    /// reordering from changing aliases when outcomes under comparison mention objects in a
-    /// different order.
-    pub fn seed_object(&mut self, kind: ObjectKind, id: CatalogObjectId, key: ObjectKey) {
-        assert!(
-            self.objects.iter().all(|(raw, existing)| *raw == (kind, id) || *existing != key),
-            "trace object key is already bound to a different identity"
-        );
-        if let Some(previous) = self.objects.insert((kind, id), key) {
-            assert_eq!(previous, key, "trace identity is already bound to a different object key");
-        }
     }
 
     pub fn revision(&mut self, revision: u16) -> RevisionKey {
@@ -98,40 +64,11 @@ impl Normalizer {
         }
     }
 
-    pub fn time(&mut self, utc: u32) -> TimeKey {
-        let next = self.next_time_key();
-        *self.times.entry(utc).or_insert(next)
-    }
-
-    pub fn seed_time(&mut self, utc: u32, key: TimeKey) {
-        assert!(
-            self.times.iter().all(|(raw, existing)| *raw == utc || *existing != key),
-            "trace time key is already bound to a different timestamp"
-        );
-        if let Some(previous) = self.times.insert(utc, key) {
-            assert_eq!(previous, key, "trace timestamp is already bound to a different key");
-        }
-    }
-
-    fn next_object_key(&self) -> ObjectKey {
-        (0..=u16::MAX)
-            .map(ObjectKey)
-            .find(|candidate| !self.objects.values().any(|key| key == candidate))
-            .expect("trace object-key space exhausted")
-    }
-
     fn next_revision_key(&self) -> RevisionKey {
         (0..=u16::MAX)
             .map(RevisionKey)
             .find(|candidate| !self.revisions.values().any(|key| key == candidate))
             .expect("trace revision-key space exhausted")
-    }
-
-    fn next_time_key(&self) -> TimeKey {
-        (0..=u16::MAX)
-            .map(TimeKey)
-            .find(|candidate| !self.times.values().any(|key| key == candidate))
-            .expect("trace time-key space exhausted")
     }
 }
 
@@ -159,12 +96,6 @@ impl RunnerMode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TraceInput {
     Named(&'static str),
-    Gesture(obc_app::Gesture),
-    Time(TimeKey),
-    External {
-        kind: &'static str,
-        data: DataKey,
-    },
     /// A runner-added pass used only to deliver delayed outcomes after the scripted inputs end.
     RunnerPass,
 }
@@ -173,19 +104,10 @@ pub enum TraceInput {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DataKey {
     Static(&'static str),
-    Object { scope: &'static str, kind: ObjectKind, id: ObjectKey },
     Revision { scope: &'static str, revision: RevisionKey },
 }
 
 impl DataKey {
-    pub const fn new(value: &'static str) -> Self {
-        Self::Static(value)
-    }
-
-    pub const fn object(scope: &'static str, kind: ObjectKind, id: ObjectKey) -> Self {
-        Self::Object { scope, kind, id }
-    }
-
     pub const fn revision(scope: &'static str, revision: RevisionKey) -> Self {
         Self::Revision { scope, revision }
     }
@@ -290,18 +212,8 @@ pub trait TraceSink {
 
     fn feeder(&mut self, call: FeederCall);
 
-    /// Record feeder data keyed to a raw catalog identity. The recording sink normalizes it;
-    /// `NoTrace` discards the raw value without constructing a key.
-    fn feeder_object(
-        &mut self,
-        feeder: FeederKind,
-        scope: &'static str,
-        kind: ObjectKind,
-        id: CatalogObjectId,
-        len: usize,
-    );
-
-    /// Revision-keyed twin of [`TraceSink::feeder_object`].
+    /// Record feeder data keyed to a raw revision. The recording sink normalizes it; `NoTrace`
+    /// discards the raw value without constructing a key.
     fn feeder_revision(&mut self, feeder: FeederKind, scope: &'static str, revision: u16, len: usize);
 }
 
@@ -311,33 +223,12 @@ pub struct NoTrace;
 
 impl TraceSink for NoTrace {
     fn feeder(&mut self, _call: FeederCall) {}
-    fn feeder_object(
-        &mut self,
-        _feeder: FeederKind,
-        _scope: &'static str,
-        _kind: ObjectKind,
-        _id: CatalogObjectId,
-        _len: usize,
-    ) {
-    }
     fn feeder_revision(&mut self, _feeder: FeederKind, _scope: &'static str, _revision: u16, _len: usize) {}
 }
 
 impl<S> TraceSink for TraceRecorder<S> {
     fn feeder(&mut self, call: FeederCall) {
         self.record_feeder(call);
-    }
-
-    fn feeder_object(
-        &mut self,
-        feeder: FeederKind,
-        scope: &'static str,
-        kind: ObjectKind,
-        id: CatalogObjectId,
-        len: usize,
-    ) {
-        let id = self.normalizer.object(kind, id);
-        self.record_feeder(FeederCall::new(feeder, DataKey::object(scope, kind, id), len));
     }
 
     fn feeder_revision(&mut self, feeder: FeederKind, scope: &'static str, revision: u16, len: usize) {
@@ -635,33 +526,10 @@ mod tests {
     #[test]
     fn normalization_is_stable_by_namespace_and_first_observation() {
         let mut normalizer = Normalizer::new();
-        normalizer.seed_object(ObjectKind::Route, 500, ObjectKey(9));
         normalizer.seed_revision(88, RevisionKey(4));
-        normalizer.seed_time(1_800_000_000, TimeKey(7));
-        assert_eq!(normalizer.object(ObjectKind::Route, 500), ObjectKey(9));
         assert_eq!(normalizer.revision(88), RevisionKey(4));
-        assert_eq!(normalizer.time(1_800_000_000), TimeKey(7));
-        assert_eq!(normalizer.object(ObjectKind::Route, 99), ObjectKey(0));
-        assert_eq!(normalizer.object(ObjectKind::Route, 7), ObjectKey(1));
-        assert_eq!(normalizer.object(ObjectKind::Route, 99), ObjectKey(0));
-        assert_eq!(normalizer.object(ObjectKind::Ride, 99), ObjectKey(2));
         assert_eq!(normalizer.revision(42), RevisionKey(0));
         assert_eq!(normalizer.revision(42), RevisionKey(0));
-        assert_eq!(normalizer.time(1_900_000_000), TimeKey(0));
-    }
-
-    #[test]
-    fn object_keyed_feeders_use_the_trace_normalizer() {
-        let mut recorder = TraceRecorder::new("feeder.object-key", RunnerMode::Immediate, ());
-        recorder.normalizer().seed_object(ObjectKind::Ride, 700, ObjectKey(4));
-        recorder.begin_step(TraceInput::Named("fill ride"));
-        recorder.feeder_object(FeederKind::RidePreview, "requested-ride", ObjectKind::Ride, 700, 12);
-        recorder.finish_step(());
-        let trace = recorder.finish(());
-        assert_eq!(
-            trace.steps[0].feeder_calls[0].data,
-            DataKey::object("requested-ride", ObjectKind::Ride, ObjectKey(4))
-        );
     }
 
     #[test]

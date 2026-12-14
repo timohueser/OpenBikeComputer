@@ -50,6 +50,7 @@ pub struct FlatMap {
     cache: Box<MapCache>,
 }
 impl FlatMap {
+    #[cfg(test)]
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, MapError> {
         Self::from_bytes_in(&HostStore::memory()?, bytes)
     }
@@ -59,7 +60,7 @@ impl FlatMap {
             store.import(ObjectKind::MapShard, None, &mut &bytes[..], bytes.len() as u64, DisplayName::default())?;
         Self::committed(store, meta, tables)
     }
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(test)]
     pub fn from_file(input: std::fs::File) -> Result<Self, MapError> {
         Self::from_file_in(&HostStore::temporary()?, input)
     }

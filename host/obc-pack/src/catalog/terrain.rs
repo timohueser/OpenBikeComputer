@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use obc_dem::published::CellHeader;
 use obc_formats::obct;
@@ -14,8 +14,8 @@ use super::coverage::inclusive_run_count;
 use super::model::{KnownEmptyRun, ReferenceEntry, TerrainCellEntry};
 use super::validate::{parse_strict_id, validate_id, validate_timestamp};
 use super::{
-    file_name, hash_file, rel_url_path, sorted_entries, PinnedArtifact, CELLS_DIR, CELL_INDEX_NAME,
-    KNOWN_EMPTY_STATE_NAME, TERRAIN_DIR,
+    file_name, hash_file, sorted_entries, PinnedArtifact, CELLS_DIR, CELL_INDEX_NAME, KNOWN_EMPTY_STATE_NAME,
+    TERRAIN_DIR,
 };
 
 pub(super) const TERRAIN_DOC: &str = "terrain.json";
@@ -61,7 +61,7 @@ struct TerrainCellSidecar {
 }
 
 /// Local, un-published state behind the published all-`NODATA` runs.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TerrainKnownEmptyState {
     terrain_revision: u32,
@@ -80,7 +80,7 @@ pub(super) struct TerrainStore {
 }
 
 /// One run of the local known-empty state.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Deserialize)]
 struct LegacyTerrainEmptyRun {
     start: String,
     end: String,
@@ -165,7 +165,7 @@ pub(super) fn read_terrain(tree: &Path) -> Result<Option<TerrainStore>, String> 
                 ));
             }
             let mut sink = RowSink { cells: &mut cells, pinned_artifacts: &mut pinned_artifacts, used: &mut used };
-            read_terrain_row(&i_dir, &name, &doc, tree, &mut sink)?;
+            read_terrain_row(&i_dir, &name, &doc, &mut sink)?;
         }
     }
     cells.sort_by(|a, b| a.id.cmp(&b.id));
@@ -207,13 +207,7 @@ struct RowSink<'a> {
     used: &'a mut BTreeSet<String>,
 }
 
-fn read_terrain_row(
-    dir: &Path,
-    i_text: &str,
-    doc: &TerrainDoc,
-    tree: &Path,
-    sink: &mut RowSink<'_>,
-) -> Result<(), String> {
+fn read_terrain_row(dir: &Path, i_text: &str, doc: &TerrainDoc, sink: &mut RowSink<'_>) -> Result<(), String> {
     let mut sidecars: Vec<String> = Vec::new();
     let mut artifacts: Vec<(String, PathBuf)> = Vec::new();
     for entry in sorted_entries(dir)? {
@@ -296,10 +290,7 @@ fn read_terrain_row(
         }
 
         let (bytes, sha256) = hash_file(&path)?;
-        let rel = path
-            .strip_prefix(tree)
-            .map_err(|_| format!("{}: terrain cell is outside the tree root", path.display()))?;
-        let rel_path = rel_url_path(rel)?;
+        let rel_path = format!("{CELLS_DIR}/{TERRAIN_DIR}/{i_text}/{j_text}{TERRAIN_EXT}");
         sink.cells.push(TerrainCellEntry { id: id.to_string(), bytes, sha256: sha256.clone() });
         sink.pinned_artifacts.push(PinnedArtifact { rel_path, bytes, sha256 });
     }

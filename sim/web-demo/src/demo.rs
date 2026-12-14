@@ -12,11 +12,11 @@ use obc_app::device_core::{PassClock, PassPlan, PlatformSupport, RouteUpload};
 use obc_app::recorder::RecorderOutcome;
 use obc_app::{App, AppState, CameraMode, Gesture};
 use obc_host_core::flat_map::FlatMap;
+use obc_host_core::RideRepository;
 use obc_host_core::{
     initial_camera, replay_advance, ActiveRouteSession, DeviceHost, FlatRideRecorder, FlatRideStore, FlatRouteStore,
     HostLoop, ReplaySensors,
 };
-use obc_host_core::{RideRepository, RouteRepository};
 use obc_ports::{Button, ButtonEvent, InputClock, InputEvent};
 use obc_reader::{MapTables, SliceSource};
 use obc_replay::{gpx::Track, BaroSensor, GpxPlayer};

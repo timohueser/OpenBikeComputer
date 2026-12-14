@@ -76,14 +76,6 @@ impl<'a, P: Pack> RawFb<'a, P> {
         RawFb { width, height, cx0: 0, cy0: 0, cx1: width as i32, cy1: height as i32, buf, _pack: PhantomData }
     }
 
-    pub fn width(&self) -> u32 {
-        self.width
-    }
-
-    pub fn height(&self) -> u32 {
-        self.height
-    }
-
     /// Restrict every subsequent write to `area`, intersected with the frame. The caller's
     /// contract is that everything it wants changed lies inside `area`, because writes outside are
     /// dropped and not deferred. A disjoint `area` empties the clip.
@@ -340,7 +332,7 @@ mod tests {
         assert_eq!([g6(0b00_0000), g6(0b00_0100), g6(0b00_1000), g6(0b00_1100)], [0, 21, 42, 63]);
     }
 
-    /// `set_clip` discards `put`s outside the clip, the silent-drop contract off-frame writes had.
+    /// `set_clip` discards `put`s outside the clip, silently, like off-frame writes.
     #[test]
     fn clip_discards_pixel_writes_outside() {
         let mut buf = [0u16; 4 * 4];

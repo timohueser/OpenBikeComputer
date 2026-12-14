@@ -34,7 +34,6 @@ use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 
 use obc_formats::obcm::VERSION as OBCM_VERSION;
 use obc_map_core::cell::{cell_path, has_contours};
@@ -184,8 +183,6 @@ pub struct CellArtifact {
     pub nav_edges: usize,
     /// The serialized band carries no geometry, POIs, or navigation content. `dropped > 0` always
     /// makes this false: losing oversized source content is not proof that the cell is empty.
-    /// `dropped > 0` always makes this false: losing oversized source content is
-    /// not proof that the canonical cell is semantically empty.
     pub empty: bool,
 }
 
@@ -296,10 +293,10 @@ pub fn cut_ingested(
     let peaks = obc_pack::peak_map::load(&opts.peaks)?;
     // Opened once for the whole run and shared by every cell: validating a hundred containers per
     // cell would dominate a cut. `sampler_for` is the per-cell part.
-    let terrain_set = match &opts.terrain {
-        Some(path) if selected_bands(opts).any(|band| reads_terrain(config, band)) => Some(TerrainSet::open(path)?),
-        _ => None,
-    };
+    let terrain_set = (opts.terrain.as_deref())
+        .filter(|_| selected_bands(opts).any(|band| reads_terrain(config, band)))
+        .map(TerrainSet::open)
+        .transpose()?;
     let styles = config.styles();
     let semantic_scheme = config.semantic_scheme();
     // Build the same finer-to-coarser semantic ladder as the monolithic packer before it is clipped
@@ -393,10 +390,7 @@ pub fn cut_ingested(
                 // an `ElevationSource` is `&mut` by design (it caches tiles), so it cannot be shared
                 // across rayon workers. A cell outside the supplied terrain gets an empty sampler,
                 // which answers `None` everywhere.
-                let mut sampler = match band_terrain {
-                    None => None,
-                    Some(set) => Some(set.sampler_for(Some(cell.square()))?),
-                };
+                let mut sampler = band_terrain.map(|set| set.sampler_for(Some(cell.square()))).transpose()?;
                 let mut null = NullElevation;
                 let terrain: &mut dyn ElevationSource = match &mut sampler {
                     Some(s) => s,
@@ -542,7 +536,7 @@ fn write_cell(
     w.flush().map_err(|e| format!("flush {}: {e}", path.display()))?;
     drop(w);
 
-    let digest = sha256_file(&path)?;
+    let (_, digest) = crate::hash::file(&path).map_err(|e| format!("read {e}"))?;
     Ok(CellArtifact {
         id: *cell,
         band: band.id.clone(),
@@ -611,13 +605,6 @@ fn node_has_features(node: &Node) -> bool {
         Node::Leaf { features, .. } => !features.is_empty(),
         Node::Branch(children) => children.iter().any(node_has_features),
     }
-}
-
-fn sha256_file(path: &Path) -> Result<String, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
-    let mut h = Sha256::new();
-    h.update(&bytes);
-    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// Whether the declared source coverage contains the whole square.
@@ -786,16 +773,6 @@ fn write_manifest(
     std::fs::create_dir_all(out_dir).map_err(|e| format!("create {}: {e}", out_dir.display()))?;
     let path = out_dir.join(MANIFEST_NAME);
     std::fs::write(&path, json).map_err(|e| format!("write {}: {e}", path.display()))
-}
-
-/// The output path of a cell artifact, for a caller that has a [`CutSummary`] and wants the file.
-/// A cell artifact's path inside the run's output directory.
-///
-/// Keyed by band, not by `log2`: two bands may legitimately share a cell size (`fine` and `network`
-/// are both `2^18` in the recommended table). Every cell's path is stated explicitly in the
-/// manifest, so a publisher never has to infer it.
-pub fn artifact_path(out_dir: &Path, artifact: &CellArtifact) -> PathBuf {
-    out_dir.join(&artifact.path)
 }
 
 #[cfg(test)]

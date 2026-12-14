@@ -34,11 +34,7 @@ impl Session<'_, '_> {
                     player.seek(position.unwrap_or_else(|| player.time()));
                     self.route.sync(app, self.stores.routes);
                     let mut plan = {
-                        let route = self
-                            .route
-                            .index()
-                            .zip(self.stores.routes.active_source())
-                            .map(|(index, source)| RouteReader::new(index, source));
+                        let route = obc_host_core::frame::active_route(self.route, self.stores.routes);
                         self.host.pass(
                             app,
                             obc_app::device_core::PassClock { ride, ui: InputClock(now) },
@@ -82,8 +78,6 @@ impl Session<'_, '_> {
                     &mut fb,
                     obc_host_core::frame::Scene { reader: self.reader, route: route.as_ref() },
                     self.peak.panorama(),
-                    (self.size.0 as f32, self.size.1 as f32),
-                    device_rgb888,
                 );
             }
         };
@@ -114,7 +108,7 @@ mod tests {
             std::process::id(),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
-        let mut tracks = TrackStore::new(FlatRideRecorder::new(owner.clone()).unwrap(), owner.clone(), &exports);
+        let mut tracks = TrackStore::new(FlatRideRecorder::new(owner.clone()).unwrap(), &exports);
         let mut stores = Stores { routes: &mut routes, rides: &mut rides, trips: &mut trips, tracks: &mut tracks };
         let mut host = HostLoop::new();
         let mut route = ActiveRouteSession::new();

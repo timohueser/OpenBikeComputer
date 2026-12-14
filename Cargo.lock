@@ -3639,6 +3639,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.0",
  "tempfile",
+ "ureq",
 ]
 
 [[package]]
@@ -4035,7 +4036,6 @@ dependencies = [
  "sha2 0.11.0",
  "tar",
  "tempfile",
- "ureq",
  "url",
  "zlib-rs",
  "zstd",
@@ -4146,6 +4146,7 @@ dependencies = [
  "flate2",
  "geo",
  "obc-data",
+ "obc-draw",
  "obc-formats",
  "obc-map-core",
  "obc-places",

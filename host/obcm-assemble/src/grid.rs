@@ -43,12 +43,6 @@ impl CellId {
         Ok(CellId { log2, i, j })
     }
 
-    /// Cell size in µdeg.
-    #[inline]
-    pub fn size(self) -> i64 {
-        obc_formats::grid::cell_size(self.log2)
-    }
-
     /// The cell's square, half-open on both axes, in [`UBox`] order.
     #[inline]
     pub fn square(self) -> UBox {
@@ -127,18 +121,6 @@ impl AlignedBox {
         let (min_lon, min_lat, max_lon, max_lat) = self.ubox();
         let (c_min_lon, c_min_lat, c_max_lon, c_max_lat) = cell.square();
         c_min_lat >= min_lat && c_max_lat <= max_lat && c_min_lon >= min_lon && c_max_lon <= max_lon
-    }
-
-    /// The four children of this box as aligned boxes (NW, NE, SW, SE).
-    pub fn children(self) -> [AlignedBox; 4] {
-        let side = 1i64 << (self.span_log2 - 1);
-        let span_log2 = self.span_log2 - 1;
-        [
-            AlignedBox { min_lat: self.min_lat + side, min_lon: self.min_lon, span_log2 }, // NW
-            AlignedBox { min_lat: self.min_lat + side, min_lon: self.min_lon + side, span_log2 }, // NE
-            AlignedBox { min_lat: self.min_lat, min_lon: self.min_lon, span_log2 },        // SW
-            AlignedBox { min_lat: self.min_lat, min_lon: self.min_lon + side, span_log2 }, // SE
-        ]
     }
 }
 

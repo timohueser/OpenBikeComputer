@@ -39,7 +39,6 @@ struct KnownEmptyState {
     known_empty: Vec<KnownEmptyRun>,
 }
 
-#[derive(Default)]
 pub(crate) struct KnownEmptyIndex {
     by_band: BTreeMap<String, Vec<KnownEmptyRun>>,
 }

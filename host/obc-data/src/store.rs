@@ -340,11 +340,7 @@ impl Store {
     /// Every snapshot record of `source` whose version is one path segment.
     pub fn snapshots(&self, source: &str) -> Result<Vec<Snapshot>, String> {
         let dir = self.root.join("snapshots").join(source);
-        let entries = match fs::read_dir(&dir) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(format!("{}: {e}", dir.display())),
-        };
+        let Some(entries) = entries_of(&dir)? else { return Ok(Vec::new()) };
         let mut snapshots = Vec::new();
         for entry in entries {
             let name = entry.map_err(|e| format!("{}: {e}", dir.display()))?.file_name();
@@ -622,13 +618,18 @@ fn read_receipt(path: &Path) -> Result<Option<Receipt>, String> {
     Ok(read_text(path)?.and_then(|text| serde_json::from_str(&text).ok()))
 }
 
+/// The entries of `dir`; `None` when it does not exist.
+pub(crate) fn entries_of(dir: &Path) -> Result<Option<fs::ReadDir>, String> {
+    match fs::read_dir(dir) {
+        Ok(entries) => Ok(Some(entries)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{}: {e}", dir.display())),
+    }
+}
+
 /// The records in `dir`, or none when it does not exist.
 fn read_records<T>(dir: &Path, read: fn(&Path) -> Result<Option<T>, String>) -> Result<Vec<T>, String> {
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(format!("{}: {e}", dir.display())),
-    };
+    let Some(entries) = entries_of(dir)? else { return Ok(Vec::new()) };
     let mut records = Vec::new();
     for entry in entries {
         let path = entry.map_err(|e| format!("{}: {e}", dir.display()))?.path();
@@ -715,7 +716,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 

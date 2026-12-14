@@ -618,14 +618,7 @@ impl Run {
                         continue;
                     }
                     let reused = prepare(store, step, &done)
-                        .and_then(|(receipt, _)| {
-                            reusable(store, &receipt.key).map(|stored| {
-                                stored.map(|mut stored| {
-                                    stored.inputs = receipt.inputs;
-                                    stored
-                                })
-                            })
-                        })
+                        .and_then(|(receipt, _)| reusable(store, &receipt))
                         .and_then(|stored| stored.ok_or(outdated.into()));
                     match reused {
                         Ok(receipt) => {
@@ -1497,14 +1490,9 @@ fn tail(path: &Path) -> Vec<String> {
 /// The id of every run, oldest first.
 fn ids(store: &Store) -> Result<Vec<String>, String> {
     let dir = store.root().join("runs");
-    let mut ids: Vec<String> = match fs::read_dir(&dir) {
-        Ok(entries) => entries
-            .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-            .filter(|id| check_id(id).is_ok())
-            .collect(),
-        Err(e) if e.kind() == ErrorKind::NotFound => Vec::new(),
-        Err(e) => return Err(format!("{}: {e}", dir.display())),
-    };
+    let Some(entries) = crate::store::entries_of(&dir)? else { return Ok(Vec::new()) };
+    let names = entries.filter_map(|entry| entry.ok()?.file_name().into_string().ok());
+    let mut ids: Vec<String> = names.filter(|id| check_id(id).is_ok()).collect();
     ids.sort_by_key(|id| {
         let (time, suffix) = id.split_at(17);
         (time.to_string(), suffix.trim_start_matches('-').parse::<u32>().unwrap_or(1))
@@ -1558,11 +1546,7 @@ pub fn detach(store: &Store, args: &[String]) -> Result<String, String> {
     let log = log.map_err(|e| format!("{}: {e}", dir.join(LOG).display()))?;
     // On Linux, the image of this process, also when its file was replaced since: the run does the
     // review that this process made.
-    #[cfg(target_os = "linux")]
-    let program = PathBuf::from("/proc/self/exe");
-    #[cfg(not(target_os = "linux"))]
-    let program = std::env::current_exe().map_err(|e| format!("the program of `obc data`: {e}"))?;
-    let mut command = std::process::Command::new(program);
+    let mut command = std::process::Command::new(super::process::this_binary()?);
     command.args(args).env(RUN, &id).stdin(std::process::Stdio::null());
     command.stdout(log.try_clone().map_err(|e| e.to_string())?).stderr(log);
     #[cfg(unix)]

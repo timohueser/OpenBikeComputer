@@ -629,11 +629,11 @@ impl SimGui {
             // pan pushes nearly all. An exact full-frame diff oracle backs each number.
             let p = self.present.stats;
             ui.label("Present");
-            if p.total_rows == 0 {
+            if p.total_units == 0 {
                 ui.label("—");
             } else {
-                let pct = 100.0 * p.pushed_rows as f32 / p.total_rows as f32;
-                ui.label(format!("{} / {} rows · {} spans ({:.0}%)", p.pushed_rows, p.total_rows, p.spans, pct));
+                let pct = 100.0 * p.pushed_units as f32 / p.total_units as f32;
+                ui.label(format!("{} / {} rows · {} spans ({:.0}%)", p.pushed_units, p.total_units, p.regions, pct));
             }
             ui.end_row();
         });
@@ -651,5 +651,3 @@ impl SimGui {
         kind_bar(ui, "Rings", s.line_rings, s.poly_rings, obc_render::MAX_FRAME_RINGS);
     }
 }
-
-impl SimGui {}

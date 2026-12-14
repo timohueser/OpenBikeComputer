@@ -63,12 +63,6 @@ pub(in crate::reader) enum ChunkLoc {
     Scratch,
 }
 
-#[derive(Clone, Copy)]
-enum ChunkVictim {
-    Slot(usize),
-    Scratch,
-}
-
 /// One geometry-chunk cache slot: a resident copy tagged with its `(lod, chunk_id)` and an RRIP
 /// prediction in `used`. The validity bit makes the all-zero state a valid empty slot, so the
 /// whole cache can be zero-initialized.
@@ -326,7 +320,7 @@ impl MapCacheInner {
     }
 
     pub(in crate::reader) fn cached_walk(&self, lod: u8, query: &BBox) -> Option<Vec<WalkEntry, WALK_CACHE_ENTRIES>> {
-        let slot = self.walks.iter().find(|slot| slot.valid && slot.lod == lod && bbox_contains(&slot.cover, query))?;
+        let slot = self.walks.iter().find(|slot| slot.valid && slot.lod == lod && slot.cover.contains(query))?;
         let mut out = Vec::new();
         for entry in slot.entries.iter().take(slot.len as usize) {
             let _ = out.push(*entry);
@@ -390,9 +384,9 @@ impl MapCacheInner {
             return Ok(ChunkLoc::Scratch);
         }
         let (victim, empty) = if let Some(i) = self.chunks.iter().position(|slot| !slot.valid()) {
-            (ChunkVictim::Slot(i), true)
+            (ChunkLoc::Slot(i), true)
         } else if !self.scratch_slot.valid() {
-            (ChunkVictim::Scratch, true)
+            (ChunkLoc::Scratch, true)
         } else {
             (chunk_rrip_victim(&mut self.chunks, &mut self.scratch_slot), false)
         };
@@ -407,7 +401,7 @@ impl MapCacheInner {
         // after the read succeeds leaves a failed read with an empty slot rather than one
         // poisoned with the old key, which would serve as a corrupt hit.
         let (loc, read) = match victim {
-            ChunkVictim::Slot(i) => {
+            ChunkLoc::Slot(i) => {
                 self.chunks[i].meta = 0;
                 let read = read_chunk(src, start, len, &mut self.chunks[i].buf)?;
                 self.chunks[i].cid = cid;
@@ -417,7 +411,7 @@ impl MapCacheInner {
                 self.chunks[i].commit(lod);
                 (ChunkLoc::Slot(i), read)
             }
-            ChunkVictim::Scratch => {
+            ChunkLoc::Scratch => {
                 self.scratch_slot.meta = 0;
                 let read = read_chunk(src, start, len, &mut self.scratch)?;
                 self.scratch_slot.cid = cid;
@@ -480,25 +474,17 @@ fn read_chunk(src: &dyn ByteSource, start: u64, len: usize, buf: &mut [u8]) -> R
     Ok(span)
 }
 
-fn chunk_rrip_victim(slots: &mut [ChunkSlot], scratch: &mut ScratchSlot) -> ChunkVictim {
+fn chunk_rrip_victim(slots: &mut [ChunkSlot], scratch: &mut ScratchSlot) -> ChunkLoc {
     loop {
         if let Some(i) = slots.iter().position(|slot| slot.used >= 3) {
-            return ChunkVictim::Slot(i);
+            return ChunkLoc::Slot(i);
         }
         if scratch.rrpv() >= 3 {
-            return ChunkVictim::Scratch;
+            return ChunkLoc::Scratch;
         }
         for slot in slots.iter_mut() {
             slot.used = (slot.used + 1).min(3);
         }
         scratch.set_rrpv((scratch.rrpv() + 1).min(3));
     }
-}
-
-#[inline]
-fn bbox_contains(outer: &BBox, inner: &BBox) -> bool {
-    outer.min_lon <= inner.min_lon
-        && outer.min_lat <= inner.min_lat
-        && outer.max_lon >= inner.max_lon
-        && outer.max_lat >= inner.max_lat
 }

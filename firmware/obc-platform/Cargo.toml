@@ -13,8 +13,9 @@ description = "Board-agnostic no_std firmware source/handoff adapters over obc-p
 # plus the LocationSource/AltimeterSource/CompassSource impls that bridge parsed samples to the app
 # poll (the fresh-fix latch); the board crate owns the actual transport driver (the nRF runs it over
 # UART/VCOM). Off by default so the host workspace build never pulls embassy-sync; the board
-# firmware's `debug-uart` feature turns it on.
-debug-link = ["dep:embassy-sync"]
+# firmware's `debug-uart` feature turns it on. It includes `sensor-link`: heart rate, power and cadence
+# lines go into the sensor hub.
+debug-link = ["sensor-link"]
 
 # Real-sensor cross-task hand-off. The pure decode (`ubx`, `bmp581`, …) lives in the
 # sibling `obc-sensors` crate — board-agnostic, dependency-light, host-tested with no feature.

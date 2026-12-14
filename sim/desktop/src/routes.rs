@@ -31,7 +31,6 @@ pub fn export_gpx(
 }
 pub fn import_copy(store: &mut FlatRouteStore, index: usize, replace: bool) -> Result<u64, String> {
     use obc_formats::io::ByteSource;
-    use obc_host_core::RouteRepository;
     let id = *store.ids().get(index).ok_or("route selection is stale")?;
     let source = store.source(id).map_err(|error| format!("{error:?}"))?;
     let mut bytes = vec![0; source.len() as usize];

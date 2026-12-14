@@ -261,7 +261,7 @@ fn price(
 }
 
 /// The artifacts and known-empty runs of one index, for lookups by cell id.
-fn lookup<'a, T>(
+pub(super) fn lookup<'a, T>(
     cells: &'a [T],
     id: impl Fn(&'a T) -> &'a String,
     known_empty: &[KnownEmptyRun],

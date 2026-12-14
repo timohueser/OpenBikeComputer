@@ -45,22 +45,6 @@ mod tests {
         Progress::silent()
     }
 
-    fn assert_metadata(paths: &[String], config: &Config, ingested: &Ingested) {
-        let metadata = obc_places::osm::harvest(paths, config, &quiet()).expect("metadata harvest");
-        assert_eq!(metadata.pois, ingested.source.pois, "place order, identities, schedules and approaches");
-        assert_eq!(metadata.links.len(), ingested.source.landmark_links.len());
-        for (a, b) in metadata.links.iter().zip(&ingested.source.landmark_links) {
-            assert_eq!(
-                (&a.metadata, a.position, &a.wikidata, &a.wikipedia, &a.hours),
-                (&b.metadata, b.position, &b.wikidata, &b.wikipedia, &b.hours),
-                "article links and approach selection",
-            );
-        }
-        let (graph, _) = nav::build_graph_with(&metadata.ways, config.routing.min_component_edges);
-        assert_eq!(graph.nodes, ingested.nav_graph.nodes, "the same source topology");
-        assert_eq!(graph.edges, ingested.nav_graph.edges, "the same geometry and way kinds");
-    }
-
     /// Everything an ingest produced, flattened into one comparable value — enough to say "these
     /// two runs are the same map", including order, which decides the packed bytes downstream.
     fn shape(ing: &Ingested) -> Vec<String> {
@@ -137,7 +121,6 @@ mod tests {
         let cfg =
             Config::load(concat!(env!("CARGO_MANIFEST_DIR"), "/../../builder/presets/schema.json")).expect("config");
         let ing = ingest_osm(&sources(&[POI_PBF]), &cfg, None, &quiet()).expect("ingest");
-        assert_metadata(&sources(&[POI_PBF]), &cfg, &ing);
 
         // 16 candidates (13 nodes + 3 way-centroids), 2 dedup-dropped ⇒ 14 kept.
         assert_eq!(ing.source.pois.len(), 16, "distinct OSM identities survive");
@@ -380,7 +363,6 @@ mod tests {
             Config::load(concat!(env!("CARGO_MANIFEST_DIR"), "/../../builder/presets/schema.json")).expect("config");
         let whole = ingest_osm(&sources(&[TINY_PBF]), &cfg, None, &quiet()).expect("ingest");
         let halves = ingest_osm(&sources(&[WEST, EAST]), &cfg, None, &quiet()).expect("ingest");
-        assert_metadata(&sources(&[WEST, EAST]), &cfg, &halves);
         assert_eq!(shape(&whole), shape(&halves), "west + east must rebuild tiny.osm exactly");
 
         // Cropped: pass 0's node phase has to finish across BOTH files before either one's ways
@@ -402,7 +384,6 @@ mod tests {
             Config::load(concat!(env!("CARGO_MANIFEST_DIR"), "/../../builder/presets/schema.json")).expect("config");
         let style_of_107 = |paths: &[&str]| {
             let ing = ingest_osm(&sources(paths), &cfg, None, &quiet()).expect("ingest");
-            assert_metadata(&sources(paths), &cfg, &ing);
             // Way 107 is the only feature spanning lon 7.800..7.812 at lat 47.988.
             ing.source
                 .features

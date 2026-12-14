@@ -79,10 +79,7 @@ impl NavPlan {
 /// carries the corridor blacklist and the plan's frozen request context — the prefix and corridor
 /// anchor and the rejoin distance — rides along to the splice.
 pub struct DetourPlan {
-    planner: Box<obc_route::NavPlanner>,
-    scratch: Box<obc_route::nav::NavScratch>,
-    tiles: obc_reader::NavTileCache,
-    sink: VecSink,
+    plan: NavPlan,
     progress_m: u32,
     target_m: u32,
     leg: obc_route::Leg,
@@ -101,16 +98,18 @@ impl DetourPlan {
         let to = orig.position_at(req.target_m)?;
         let corridor = obc_route::Corridor::build(orig, req.progress_m, req.target_m);
         Some(DetourPlan {
-            planner: Box::new(obc_route::NavPlanner::new_detour(
-                req.from,
-                (to.lon, to.lat),
-                "Detour leg",
-                bike,
-                corridor,
-            )),
-            scratch: obc_route::nav::NavScratch::new_boxed(),
-            tiles: obc_reader::NavTileCache::new(),
-            sink: VecSink::default(),
+            plan: NavPlan {
+                planner: Box::new(obc_route::NavPlanner::new_detour(
+                    req.from,
+                    (to.lon, to.lat),
+                    "Detour leg",
+                    bike,
+                    corridor,
+                )),
+                scratch: obc_route::nav::NavScratch::new_boxed(),
+                tiles: obc_reader::NavTileCache::new(),
+                sink: VecSink::default(),
+            },
             progress_m: req.progress_m,
             target_m: req.target_m,
             leg: req.leg,
@@ -121,7 +120,7 @@ impl DetourPlan {
     /// route plan's: a spliced detour must not punch a flat span through the profile of the route it
     /// joins.
     pub fn step(&mut self, reader: &obc_reader::Reader, elev: &mut dyn obc_route::ElevationSource) -> obc_route::Step {
-        self.planner.step(reader, &mut self.scratch, &mut self.tiles, elev, &mut self.sink)
+        self.plan.step(reader, elev)
     }
 }
 
@@ -144,7 +143,7 @@ pub struct DetourReady {
 pub fn rest_ready(
     app: &obc_app::App,
     request: &obc_app::DetourRequest,
-    routes: &dyn crate::RouteRepository,
+    routes: &crate::FlatRouteStore,
 ) -> Option<DetourReady> {
     let obc_route::Leg::Rest { from_m, to_m } = request.leg else { return None };
     let route = request.route;
@@ -168,7 +167,7 @@ pub fn rest_ready(
 /// day before's end to the day's start; and the same facts one day on.
 pub fn day_join(
     app: &obc_app::App,
-    routes: &dyn crate::RouteRepository,
+    routes: &crate::FlatRouteStore,
     trips: &dyn crate::TripCatalog,
 ) -> Option<obc_app::trip::DayJoin> {
     use obc_formats::io::SliceSource;
@@ -208,8 +207,7 @@ impl DetourReady {
 /// The detour plan finished: the preview figures the typed
 /// [`NavigatorOutcome::DetourFinished`](obc_app::navigator::NavigatorOutcome) carries
 /// (`cost = detour length − skipped span length`, signed), the decimated detour polyline, and the
-/// [`DetourReady`] the executor holds until the rider commits or cancels. A failure reports the
-/// typed error and holds nothing.
+/// [`DetourReady`] the executor holds until the rider commits or cancels.
 ///
 /// `orig` is the resident original route: when present, a successful plan is trimmed to its first
 /// sustained contact with the route tail past `target_m`, so the preview polyline and cost line
@@ -218,84 +216,64 @@ impl DetourReady {
 /// `target_m`.
 pub fn plan_detour_preview(
     app: &mut obc_app::App,
-    outcome: Result<obc_route::RouteStats, obc_route::NavError>,
+    stats: obc_route::RouteStats,
     plan: DetourPlan,
     orig: Option<&obc_route::RouteReader>,
     trace: &mut dyn TraceSink,
-) -> (Option<DetourReady>, Result<obc_app::DetourPreview, obc_route::NavError>) {
-    match outcome {
-        Ok(stats) => {
-            let mut bytes = plan.sink.into_bytes();
-            // Default (no trim): rejoin at the chosen minimum, the planner's summed edge length and
-            // the plan's own dead-banded climb.
-            let mut rejoin_m = plan.target_m;
-            let mut detour_len_m = stats.total_distance_m;
-            let mut detour_ascent_m = stats.total_ascent_m;
+) -> (DetourReady, obc_app::DetourPreview) {
+    let mut bytes = plan.plan.sink.into_bytes();
+    // Default (no trim): rejoin at the chosen minimum, the planner's summed edge length and
+    // the plan's own dead-banded climb.
+    let mut rejoin_m = plan.target_m;
+    let mut detour_len_m = stats.total_distance_m;
+    let mut detour_ascent_m = stats.total_ascent_m;
 
-            // Advance the rejoin to the detour's first sustained contact with the route tail: A*
-            // legally rides the future route's own road to the goal, because the tail past
-            // `target_m` is not blacklisted, and the splice would append a tail that immediately
-            // retraces it. The trim re-emits `detour[0..=contact]` into a fresh buffer.
-            let trimmed = orig.and_then(|orig| {
-                let src = obc_formats::io::SliceSource(&bytes);
-                let didx = obc_route::RouteIndex::read(&src).ok()?;
-                let det = obc_route::RouteReader::new(&didx, &src);
-                let mut trim_sink = VecSink::default();
-                match obc_route::trim_detour_to_tail(
-                    plan.leg,
-                    orig,
-                    &det,
-                    plan.target_m,
-                    stats.has_elevation,
-                    &mut trim_sink,
-                ) {
-                    Ok(Some(o)) => Some((o, trim_sink.into_bytes())),
-                    _ => None,
-                }
-            });
-            if let Some((o, tbytes)) = trimmed {
-                let saved = (stats.total_distance_m as i64 + (o.rejoin_m as i64 - plan.target_m as i64)
-                    - o.detour_len_m as i64)
-                    .max(0) as u32;
-                eprintln!("detour plan: trimmed to first tail contact at {} m (−{saved} m)", o.rejoin_m);
-                rejoin_m = o.rejoin_m;
-                detour_len_m = o.detour_len_m;
-                detour_ascent_m = o.ascent_m;
-                bytes = tbytes;
-            }
-
-            // Cost = detour length − skipped span (`rejoin_m − progress_m`); the trim lengthens the
-            // skipped span and shortens the detour, so both terms improve the figure honestly.
-            //
-            // The climb side of the preview is the leg's own ascent, sampled and dead-banded; the
-            // replaced span's ascent is read app-side off the resident route profile. `None` when
-            // the terrain never answered, so a genuinely flat detour still shows `+0`.
-            let preview = obc_app::DetourPreview {
-                cost_delta_m: (detour_len_m as i64 - (rejoin_m as i64 - plan.progress_m as i64)) as i32,
-                total_distance_m: detour_len_m,
-                rejoin_m,
-                ascent_m: stats.has_elevation.then_some(detour_ascent_m),
-            };
-            // The preview polyline, decimated straight off the (possibly trimmed) in-RAM detour OBCR.
-            let src = obc_formats::io::SliceSource(&bytes);
-            if let Ok(idx) = obc_route::RouteIndex::read(&src) {
-                let pts = obc_route::RouteReader::new(&idx, &src).preview_polyline::<{ obc_app::NAV_PREVIEW_MAX }>();
-                app.set_detour_preview(&pts);
-                trace.feeder(FeederCall::new(
-                    FeederKind::DetourPreview,
-                    DataKey::from("host.detour-preview"),
-                    pts.len(),
-                ));
-            }
-            eprintln!("detour plan: ok len={detour_len_m} m (Δ {:+} m)", preview.cost_delta_m);
-            let ready = DetourReady { bytes, detour_len_m, progress_m: plan.progress_m, rejoin_m, leg: plan.leg };
-            (Some(ready), Ok(preview))
+    // Advance the rejoin to the detour's first sustained contact with the route tail: A*
+    // legally rides the future route's own road to the goal, because the tail past
+    // `target_m` is not blacklisted, and the splice would append a tail that immediately
+    // retraces it. The trim re-emits `detour[0..=contact]` into a fresh buffer.
+    let trimmed = orig.and_then(|orig| {
+        let src = obc_formats::io::SliceSource(&bytes);
+        let didx = obc_route::RouteIndex::read(&src).ok()?;
+        let det = obc_route::RouteReader::new(&didx, &src);
+        let mut trim_sink = VecSink::default();
+        match obc_route::trim_detour_to_tail(plan.leg, orig, &det, plan.target_m, stats.has_elevation, &mut trim_sink) {
+            Ok(Some(o)) => Some((o, trim_sink.into_bytes())),
+            _ => None,
         }
-        Err(e) => {
-            eprintln!("detour plan: failed ({e:?})");
-            (None, Err(e))
-        }
+    });
+    if let Some((o, tbytes)) = trimmed {
+        let saved = (stats.total_distance_m as i64 + (o.rejoin_m as i64 - plan.target_m as i64) - o.detour_len_m as i64)
+            .max(0) as u32;
+        eprintln!("detour plan: trimmed to first tail contact at {} m (−{saved} m)", o.rejoin_m);
+        rejoin_m = o.rejoin_m;
+        detour_len_m = o.detour_len_m;
+        detour_ascent_m = o.ascent_m;
+        bytes = tbytes;
     }
+
+    // Cost = detour length − skipped span (`rejoin_m − progress_m`); the trim lengthens the
+    // skipped span and shortens the detour, so both terms improve the figure honestly.
+    //
+    // The climb side of the preview is the leg's own ascent, sampled and dead-banded; the
+    // replaced span's ascent is read app-side off the resident route profile. `None` when
+    // the terrain never answered, so a genuinely flat detour still shows `+0`.
+    let preview = obc_app::DetourPreview {
+        cost_delta_m: (detour_len_m as i64 - (rejoin_m as i64 - plan.progress_m as i64)) as i32,
+        total_distance_m: detour_len_m,
+        rejoin_m,
+        ascent_m: stats.has_elevation.then_some(detour_ascent_m),
+    };
+    // The preview polyline, decimated straight off the (possibly trimmed) in-RAM detour OBCR.
+    let src = obc_formats::io::SliceSource(&bytes);
+    if let Ok(idx) = obc_route::RouteIndex::read(&src) {
+        let pts = obc_route::RouteReader::new(&idx, &src).preview_polyline::<{ obc_app::NAV_PREVIEW_MAX }>();
+        app.set_detour_preview(&pts);
+        trace.feeder(FeederCall::new(FeederKind::DetourPreview, DataKey::from("host.detour-preview"), pts.len()));
+    }
+    eprintln!("detour plan: ok len={detour_len_m} m (Δ {:+} m)", preview.cost_delta_m);
+    let ready = DetourReady { bytes, detour_len_m, progress_m: plan.progress_m, rejoin_m, leg: plan.leg };
+    (ready, preview)
 }
 
 /// Commit a planned detour: stream-splice `original[0..anchor] + detour + original[rejoin..]` into
@@ -309,7 +287,7 @@ pub fn plan_detour_preview(
 #[inline(never)]
 pub fn commit_detour(
     app: &mut obc_app::App,
-    store: &mut dyn crate::RouteRepository,
+    store: &mut crate::FlatRouteStore,
     orig: &obc_route::RouteReader,
     ready: &DetourReady,
     trace: &mut dyn TraceSink,
@@ -345,21 +323,21 @@ pub fn commit_detour(
 /// one-shot: on success write the reserved nav route, rescan, re-feed the id-carrying catalog, and
 /// report the committed identity, which the executor turns into
 /// [`NavigatorOutcome::PlanFinished`](obc_app::navigator::NavigatorOutcome). Drives the store
-/// through [`RouteRepository`](crate::RouteRepository), so the exact write, rescan and invalidate
+/// through [`FlatRouteStore`](crate::FlatRouteStore), so the exact write, rescan and invalidate
 /// order lives in one place for every host.
 ///
 /// The computed overview's shape preview is not decimated here: it is answered from the next plan's
 /// `derived_needs` key, against the identity this commit reports.
 pub fn commit_nav_plan(
     app: &mut obc_app::App,
-    store: &mut dyn crate::RouteRepository,
-    outcome: Result<obc_route::RouteStats, obc_route::NavError>,
+    store: &mut crate::FlatRouteStore,
+    stats: obc_route::RouteStats,
     sink_bytes: &[u8],
     tile_stats: obc_reader::NavCacheStats,
     trace: &mut dyn TraceSink,
 ) -> Result<crate::RoutePublication, obc_app::navigator::NavigatorError> {
     use obc_app::navigator::NavigatorError;
-    let result = outcome.map_err(NavigatorError::Plan).and_then(|stats| {
+    let result = (|| {
         let publication = store.publish_nav_route(sink_bytes).ok_or(NavigatorError::Store)?;
         app.set_routes_with_ids(store.catalog(), store.ids());
         trace.feeder(FeederCall::new(FeederKind::RouteCatalog, DataKey::from("host.routes"), store.catalog().len()));
@@ -377,7 +355,7 @@ pub fn commit_nav_plan(
             tile_stats.source_reads()
         );
         Ok(publication)
-    });
+    })();
     if let Err(e) = &result {
         eprintln!("nav route: failed ({e:?})");
     }
@@ -387,7 +365,7 @@ pub fn commit_nav_plan(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FlatRouteStore, RouteRepository};
+    use crate::FlatRouteStore;
 
     #[test]
     fn a_detour_can_splice_its_own_flat_route_into_a_fresh_object() {

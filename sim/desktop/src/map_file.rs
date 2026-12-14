@@ -4,7 +4,6 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use embedded_graphics::prelude::*;
 use obc_host_core::flat_map::{FlatMap, MapError};
 use obc_reader::{MapTables, Reader};
 use obc_render::RenderStats;
@@ -72,12 +71,7 @@ impl LoadedMap {
     }
 
     pub fn route_attribution_key(&self) -> obc_formats::obcr::RouteSourceKey {
-        let source = self.map_source();
-        obc_formats::obcr::RouteSourceKey {
-            store: source.store_id().0,
-            object: source.id().0,
-            revision: source.revision().0,
-        }
+        self.map_source().route_key()
     }
 
     pub fn display_name(&self) -> &str {
@@ -118,28 +112,23 @@ fn file_name(path: &Path) -> String {
 /// One whole frame for the sim's one-shot drivers, which own the photo phase nowhere else: it runs
 /// the capture phase whenever the photo screen is in its base state. The interactive hosts pass
 /// their own `FramePhoto` to [`obc_host_core::frame::render`] instead.
-pub fn render_frame<D, F>(
+pub fn render_frame(
     app: &mut obc_app::App,
     scratch: &mut obc_render::RenderScratch,
-    target: &mut D,
+    fb: &mut crate::framebuffer::Framebuffer,
     scene: obc_host_core::frame::Scene<'_, '_>,
     peak_view: Option<&obc_app::peak_view::Panorama>,
-    (w, h): (f32, f32),
-    color_fn: F,
-) -> RenderStats
-where
-    D: DrawTarget,
-    F: Fn(u16) -> D::Color,
-{
+) -> RenderStats {
     let mut photo = app.photo_base_active().then(obc_host_core::photo::Preparer::default);
+    let size = (fb.width() as f32, fb.height() as f32);
     obc_host_core::frame::render(
         app,
         scratch,
-        target,
+        fb,
         scene,
         peak_view,
-        (w, h),
-        &color_fn,
+        size,
+        &obc_host_core::frame::device_rgb888,
         &StdClock(std::time::Instant::now()),
         photo.as_mut().map(|p| p.capture()),
     )
@@ -234,7 +223,7 @@ mod terrain_tests {
         App, AppState,
     };
     use obc_formats::io::ByteSource;
-    use obc_host_core::{ActiveRouteSession, HostLoop, RouteRepository};
+    use obc_host_core::{ActiveRouteSession, HostLoop};
     use obc_ports::{AltimeterSource, Fix, InputClock, LocationSource, RideClock, Sensors};
 
     struct Location;

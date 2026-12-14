@@ -217,8 +217,7 @@ pub struct LandmarkBakeOptions {
 }
 
 /// How one region's artifact ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LandmarkStatus {
     /// The capture tool ran: this region went to the network, and the artifact was compiled after.
     Captured,
@@ -230,7 +229,7 @@ pub enum LandmarkStatus {
     CaptureMissing,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub struct LandmarkOutcome {
     pub region_id: String,
     pub status: LandmarkStatus,
@@ -240,7 +239,7 @@ pub struct LandmarkOutcome {
 }
 
 /// Everything a landmark run did.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub struct LandmarkRunSummary {
     pub tree: PathBuf,
     pub cache: PathBuf,
@@ -384,7 +383,7 @@ impl LandmarkBakery<'_> {
 
         let manifest = capture_dir.join(CAPTURE_MANIFEST);
         let fingerprint = fingerprint(&manifest, &recipe)?;
-        let artifact = self.artifact_dir(region);
+        let artifact = artifact_dir(&self.opts.out, region);
         let skippable = !self.opts.force && status != LandmarkStatus::Captured;
         if skippable && read_current(&artifact, &fingerprint)? {
             let (records, photos, bytes) = measure(&artifact)?;
@@ -452,20 +451,11 @@ impl LandmarkBakery<'_> {
         std::fs::write(&path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
         Ok((path, bytes))
     }
-
-    /// `<tree>/landmarks/<id segments>/`, the same nesting the tree gives a region document.
-    fn artifact_dir(&self, region: &Region) -> PathBuf {
-        artifact_dir(&self.opts.out, region)
-    }
 }
 
 /// `<tree>/landmarks/<id segments>/`, the same nesting the tree gives a region document.
 pub fn artifact_dir(tree: &Path, region: &Region) -> PathBuf {
-    let mut path = tree.join(LANDMARKS_DIR);
-    for segment in region.segments() {
-        path = path.join(segment);
-    }
-    path
+    region.segments().iter().fold(tree.join(LANDMARKS_DIR), |path, segment| path.join(segment))
 }
 
 /// The region's compiled content in this tree, when this stage has put one there.
