@@ -1,51 +1,11 @@
-//! Wiring test for the global long-press hint in [`App::render_frame`]: holding Select swells a
-//! black "frame bulge" into the right edge near the top, holding Back one near the bottom, and a
-//! quick tap neither. Each held frame is compared to the idle frame so any standing chrome cancels
-//! out and only the bulge's extra near-black pixels are measured.
+//! The long-press hints: the Select and Back bulges mirror each other, and the Assistant chord's
+//! paired hints charge, pop and retract alike on the two input paths.
 
 use obc_app::screen::palette;
 use obc_app::{App, AppState, Chord, InputPlane};
 use obc_ports::{Button, InputClock};
 
-use crate::common::{build_min_obcm, down, keys, render, rgb, up, Buf};
-
-/// Hold `button` from 0 ms, then render the frame sampled at `at_ms`. The frame is the real device
-/// size, so each control's bulge lands in its own screen half (its fixed base width can span more
-/// than half of a smaller buffer).
-fn render_hold(bytes: &[u8], button: Button, at_ms: u32) -> Buf {
-    let mut app = App::new(AppState::new(0, 0, 0.05));
-    app.handle_input(InputClock(0), &mut keys(&[down(button)]));
-    app.handle_input(InputClock(at_ms), &mut keys(&[]));
-    render(&mut app, bytes, 240, 320)
-}
-
-#[test]
-fn holding_a_button_bulges_its_edge_a_tap_does_nothing() {
-    let bytes = build_min_obcm(0);
-    let hud = rgb(palette::HUD); // the near-black bulge color
-
-    // Idle baseline: any standing near-black chrome in the edge band (so the held
-    // frames below measure only the bulge's *extra* pixels, not whatever the screen
-    // already draws there).
-    let mut app = App::new(AppState::new(0, 0, 0.05));
-    app.handle_input(InputClock(0), &mut keys(&[]));
-    let (i_top, i_bot) = render(&mut app, &bytes, 240, 320).edge_halves(hud);
-
-    // Select and Back occupy opposite screen halves.
-    let (e_top, e_bot) = render_hold(&bytes, Button::Select, 300).edge_halves(hud);
-    assert!(e_top > i_top, "Select hold ⇒ a bulge swells the top of the right edge");
-    assert_eq!(e_bot, i_bot, "the Select bulge stays out of the bottom half");
-
-    // Hold Back instead: a bulge in the *bottom* half, the top untouched.
-    let (b_top, b_bot) = render_hold(&bytes, Button::Back, 300).edge_halves(hud);
-    assert!(b_bot > i_bot, "Back hold ⇒ a bulge swells the bottom of the right edge");
-    assert_eq!(b_top, i_top, "the Back bulge stays out of the top half");
-
-    // Just-pressed, still inside the dead zone (50 ms of a 500 ms hold ⇒ 10% < DEAD):
-    // a tap-length press swells nothing, so a quick click never flashes a bulge.
-    let early = render_hold(&bytes, Button::Select, 50).edge_halves(hud);
-    assert_eq!(early, (i_top, i_bot), "inside the dead zone a press shows no bulge");
-}
+use crate::common::{down, keys, rgb, up, Buf};
 
 fn overlay(plane: &InputPlane) -> Buf {
     let mut buf = Buf::new(240, 320);

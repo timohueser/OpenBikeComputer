@@ -936,6 +936,12 @@ fn pan_turn_moves_camera_along_axis() {
     MapScreen::new().handle(Gesture::Step(1), &mut ctx(&mut st, &mut act, &mut rec));
     assert!(st.cam_lat > 0, "a positive step pans up = +latitude");
     assert_eq!(st.cam_lon, 0, "the vertical axis leaves longitude unchanged");
+    let (_, y) = st.viewport(240.0, 320.0).to_screen(0, 0);
+    assert!(
+        (y - 160 - crate::app::PAN_STEP_PX as i32).abs() <= 1,
+        "one step moves the map PAN_STEP_PX, not {}",
+        y - 160
+    );
     MapScreen::new().handle(Gesture::Step(-1), &mut ctx(&mut st, &mut act, &mut rec));
     assert!(st.cam_lat.abs() <= 1 && st.cam_lon.abs() <= 1, "reversing returns to the start (±1 µdeg)");
 }
@@ -1026,7 +1032,9 @@ fn pan_route_steps_move_and_clamp_progress() {
     st.enter_pan(true, navigator.route_state().progress_m);
 
     MapScreen::new().handle(Gesture::Step(1), &mut ctx_with_nav(&mut st, &mut act, &mut rec, &mut navigator));
-    assert!(st.pan.unwrap().route_progress_m > 500, "Down looks farther ahead on the route");
+    // A route step covers the ground a free step would: PAN_STEP_PX on screen, in metres.
+    let step_m = (st.viewport(240.0, 320.0).meters_per_pixel() * crate::app::PAN_STEP_PX).round() as u32;
+    assert_eq!(st.pan.unwrap().route_progress_m, 500 + step_m, "Down looks one step farther ahead on the route");
     MapScreen::new().handle(Gesture::Step(-10_000), &mut ctx_with_nav(&mut st, &mut act, &mut rec, &mut navigator));
     assert_eq!(st.pan.unwrap().route_progress_m, 0, "route movement clamps at the start");
     MapScreen::new().handle(Gesture::Step(10_000), &mut ctx_with_nav(&mut st, &mut act, &mut rec, &mut navigator));

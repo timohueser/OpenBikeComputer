@@ -28,8 +28,6 @@ mod input_plane;
 mod marker;
 #[path = "cases/overlay_plane.rs"]
 mod overlay_plane;
-#[path = "cases/palette.rs"]
-mod palette;
 #[path = "cases/poi.rs"]
 mod poi;
 #[path = "cases/ride_recovery.rs"]

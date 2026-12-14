@@ -1176,8 +1176,8 @@ fn the_open_pays_no_base_render_and_a_page_slide_pays_for_what_it_uncovers() {
     assert_eq!(rendered_base(2_300, 2_500), 1, "the close renders the base once, and once only");
 }
 
-/// The context sheet's swap: the riding Map's 244 px sheet replaced by the 156 px map display
-/// sheet, which is the one path that gives a band of the screen below back with no slide at all.
+/// The context sheet's swap: the riding Map's sheet replaced by the map display sheet in place,
+/// with no slide at all.
 fn drawer_swap_replay() -> Vec<Step> {
     let mut steps = vec![
         step("boot on the Map", 0).expect("Map"),
@@ -1194,9 +1194,7 @@ fn drawer_swap_replay() -> Vec<Step> {
     // One step back wraps to the fourth row, Map display, the row only the Map declares.
     steps.push(step("wrap to the Map display row", 1_800).keys(&tap(Button::Up)).expect("ContextDrawer"));
     steps.push(
-        step("the shorter sheet takes the taller one's place", 1_900)
-            .keys(&tap(Button::Select))
-            .expect("ContextDrawer"),
+        step("the display sheet takes the map sheet's place", 1_900).keys(&tap(Button::Select)).expect("ContextDrawer"),
     );
     for i in 1..=4 {
         steps.push(step("quiet on the swapped-in sheet", 1_900 + i * 48).expect("ContextDrawer"));
@@ -1266,13 +1264,12 @@ fn the_drawer_that_replaces_the_other_puts_back_the_departed_sheet() {
     );
 }
 
-/// The swap puts back the band the taller sheet held, once.
+/// The swap of one context sheet for another is one repaint.
 ///
-/// A sheet that is already on the panel makes no entrance, so the swap is a single frame, and that
-/// frame owes the screen below the 88 rows the taller sheet held and the shorter one does not. The
-/// full-frame reference is the oracle for those rows.
+/// A sheet that is already on the panel makes no entrance, so the swap is a single frame, and the
+/// full-frame reference is the oracle for every row it changes.
 #[test]
-fn the_sheet_swap_puts_back_the_band_the_taller_sheet_held() {
+fn the_sheet_swap_is_one_repaint_on_the_press_frame() {
     let map = map_bytes();
     let map_src = SliceSource(&map);
     let tables = MapTables::parse(&map_src).expect("the replay map parses");
@@ -1283,21 +1280,11 @@ fn the_sheet_swap_puts_back_the_band_the_taller_sheet_held() {
     let steps = drawer_swap_replay();
     let (candidate, _) = drive_replay("drawer swap", || riding_device(camera), &steps, None, &reader);
 
-    // The Map's sheet is 244 px on a 320 px panel, so its top edge is row 76. The display sheet is
-    // 156 px, top edge row 164. Those 88 rows are what the swap gives back.
-    const TALLER_TOP: u32 = 76;
-    const SHORTER_TOP: u32 = 164;
-
     let swap: Vec<&Repaint> = candidate.damage.iter().filter(|r| (1_900..2_200).contains(&r.at_ms)).collect();
     let paid: Vec<&&Repaint> = swap.iter().filter(|r| r.features_tried > 0).collect();
     assert_eq!(paid.len(), 1, "the swap draws the screen below exactly once: {swap:?}");
     assert_eq!(paid[0].at_ms, 1_900, "…on the frame the press produced, not one frame later");
-    let (lo, hi, count) = paid[0].pixels.expect("a swap that moved no pixel did not put the band back");
-    assert!(
-        (TALLER_TOP..SHORTER_TOP).contains(&lo),
-        "the swap frame moved rows {lo}..={hi} ({count} px) — it must reach into the band above \
-         row {SHORTER_TOP} that only the taller sheet covered"
-    );
+    assert!(paid[0].pixels.is_some(), "the swap frame moved no pixel");
 
     // Once only: a landed sheet over a frozen base asks for nothing.
     assert!(

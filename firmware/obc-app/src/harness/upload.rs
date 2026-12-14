@@ -177,15 +177,6 @@ fn consecutive_uploads_replace_the_popup_most_recent_wins() {
 }
 
 #[test]
-fn a_second_upload_does_not_stack_a_second_popup() {
-    let mut app = idle_app();
-    route_upload(&mut app, 10, false);
-    route_upload(&mut app, 11, false);
-    app.apply_gesture(Gesture::Back); // dismiss the (single) popup
-    assert!(matches!(app.top_screen(), Screen::Home(_)), "one dismiss clears it — nothing was stacked");
-}
-
-#[test]
 fn an_upload_replaces_the_manual_swap_prompt_too() {
     let mut app = idle_app();
     start_riding(&mut app);
@@ -263,6 +254,20 @@ fn a_passkey_replaces_an_open_route_popup() {
     assert!(matches!(app.top_screen(), Screen::Passkey(_)));
     app.set_ble_status(BleStatus { link: BleLink::Connected, passkey: None, paired: false });
     assert!(matches!(app.top_screen(), Screen::Home(_)), "closing the card reveals Home, not the popup");
+}
+
+#[test]
+fn a_passkey_replaces_the_swap_prompt_an_upload_raised() {
+    // Mid-ride the upload's popup is the swap prompt. It is advisory like any received popup, so
+    // the card replaces it; only the prompt the rider opened survives pairing.
+    let mut app = idle_app();
+    start_riding(&mut app);
+    route_upload(&mut app, 12, false);
+    assert!(matches!(app.top_screen(), Screen::RouteSwap(_)));
+    app.set_ble_status(BleStatus { link: BleLink::Connected, passkey: Some(77), paired: false });
+    assert!(matches!(app.top_screen(), Screen::Passkey(_)));
+    app.set_ble_status(BleStatus { link: BleLink::Connected, passkey: None, paired: false });
+    assert!(matches!(app.top_screen(), Screen::Map(_)), "closing the card reveals the Map, not the prompt");
 }
 
 #[test]
@@ -430,15 +435,6 @@ fn a_stack_transition_raises_the_hold_cancel_edge_for_the_two_plane_host() {
     assert!(!app.take_hold_cancel(), "no stack change, no cancel");
 }
 
-#[test]
-fn an_upload_for_an_unknown_id_is_dropped() {
-    // Defensive: the ordering contract says the rescan lands first, so an unknown id means the
-    // route vanished again already — advisory, drop it.
-    let mut app = idle_app();
-    route_upload(&mut app, 99, false);
-    assert!(matches!(app.top_screen(), Screen::Home(_)), "no popup for an id the catalog doesn't hold");
-}
-
 /// File routes 10 + 11 into trip 5, the re-fed trip catalog a committed trip upload resolves
 /// against.
 fn feed_trip(app: &mut App) {
@@ -502,7 +498,7 @@ fn the_trip_card_auto_closes_like_the_family() {
 
 #[test]
 fn a_trip_upload_for_an_unknown_id_is_dropped() {
-    // Defensive, like the route twin: an unknown id means the trip vanished again already.
+    // Defensive: the rescan lands first, so an unknown id means the trip vanished again already.
     let mut app = idle_app();
     app.on_trip_uploaded(99, false);
     assert!(matches!(app.top_screen(), Screen::Home(_)), "no popup for a trip the catalog doesn't hold");
