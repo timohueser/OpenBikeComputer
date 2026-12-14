@@ -244,3 +244,63 @@ fn the_matcher_follows_a_rider_along_any_line_and_holds_progress_beside_it() {
         }
     }
 }
+
+/// The stored line keeps every track point within the converter's 1 m tolerance, on gentle bends
+/// where each step alone looks straight as much as on sharp turns and zig-zags. The track is at one
+/// height or has none, so only geometry decides which points stay. The slack covers the µdeg
+/// rounding of the GPX coordinates and the converter's single-precision metres.
+#[test]
+fn the_stored_line_holds_every_track_point_within_the_tolerance() {
+    let cos_lat = (LAT0 as f64 * 1e-6).to_radians().cos();
+    for seed in 1..=40u64 {
+        let mut rng = Rng(seed.wrapping_mul(0x94D0_49BB_1331_11EB));
+        let step_m = rng.range(1.0, 20.0);
+        let ele = (seed % 4 != 0).then_some(400);
+        let (mut x, mut y, mut heading) = (0.0_f64, 0.0_f64, rng.range(-3.1, 3.1));
+        let mut raw: Vec<Raw> = Vec::new();
+        let mut put = |x: f64, y: f64| {
+            raw.push((
+                (7_800_000.0 + x / (M_PER_UDEG * cos_lat)).round() as i32,
+                (LAT0 as f64 + y / M_PER_UDEG).round() as i32,
+                ele,
+            ))
+        };
+        put(x, y);
+        for _ in 0..rng.range(1.0, 8.0) as usize {
+            let length_m = rng.range(50.0, 4_000.0);
+            let steps = (length_m / step_m) as usize + 1;
+            // A bend turns by `step_m / radius` each step; a straight run by nothing.
+            let turn = match rng.next() % 4 {
+                0 => 0.0,
+                1 | 2 => step_m / rng.range(200.0, 20_000.0) * if rng.chance(50.0) { 1.0 } else { -1.0 },
+                _ => {
+                    // A zig-zag: alternating sideways offsets of a few metres about a straight axis.
+                    let amp = rng.range(0.3, 4.0);
+                    for i in 1..=steps {
+                        let side = if i % 2 == 0 { amp } else { -amp };
+                        let (fx, fy) = (x + i as f64 * step_m * heading.cos(), y + i as f64 * step_m * heading.sin());
+                        put(fx - side * heading.sin(), fy + side * heading.cos());
+                    }
+                    (x, y) = (x + steps as f64 * step_m * heading.cos(), y + steps as f64 * step_m * heading.sin());
+                    heading += rng.range(-2.5, 2.5);
+                    continue;
+                }
+            };
+            for _ in 0..steps {
+                heading += turn;
+                (x, y) = (x + step_m * heading.cos(), y + step_m * heading.sin());
+                put(x, y);
+            }
+            heading += if rng.chance(30.0) { rng.range(-2.5, 2.5) } else { 0.0 };
+        }
+
+        let stored = route_points(&convert("Generated", &gpx(&raw)));
+        for &(lon, lat, _) in &raw {
+            let (_, off) = nearest_m((lon, lat), &stored, 0, usize::MAX);
+            assert!(
+                off <= 1.05,
+                "seed {seed}: step {step_m:.1} m: the track point ({lon}, {lat}) is {off:.2} m off the stored line"
+            );
+        }
+    }
+}
