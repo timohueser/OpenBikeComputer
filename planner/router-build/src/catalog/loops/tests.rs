@@ -76,8 +76,16 @@ fn marked_circuit_with_public_approach_and_a_summit_spur_replays_in_the_planner(
     let start = [8000000, 47000000];
     let peak = [8016000, 47012000];
     let trail = &[("highway", "path"), ("surface", "ground"), ("sac_scale", "mountain_hiking")][..];
-    let marked =
-        &[("type", "route"), ("route", "hiking"), ("network", "lwn"), ("osmc:symbol", "red:white:red_bar")][..];
+    let marked = &[
+        ("type", "route"),
+        ("route", "hiking"),
+        ("network", "lwn"),
+        ("network:type", "node_network"),
+        ("name", "Trailhead - Pass"),
+        ("operator", "Schwarzwaldverein"),
+        ("osmc:symbol", "yellow:white:yellow_diamond"),
+    ][..];
+    assert!(selected(&Tags::from_pairs(marked.iter().copied())).is_none());
     pbf(
         &file,
         &[

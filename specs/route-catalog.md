@@ -76,9 +76,14 @@ A route record has a main line of at least 1 km.
 
 ### Generated walks
 
-The builder joins marked walking ways at shared OSM nodes. It accepts the local yellow diamond,
-red bar and blue bar markings and numbered green routes of the Swiss walking network. A generated
-walk starts at public parking, a rail or bus stop, or a lift station. A train platform
+The builder joins marked walking ways at shared OSM nodes. A `node_network` or `basic_network`
+link may supply ways even though the catalogue excludes it as a standalone route. The builder
+requires a hiking or foot relation with a recognized `osmc:symbol` on a local, regional or
+national walking network. It accepts Swiss local yellow diamonds, red and blue bars and numbered
+green routes, Schwarzwaldverein diamonds and Club Vosgien markings. The latter two also require
+the corresponding operator. Relations with a nonempty `state` or `signed=no` are excluded.
+
+A generated walk starts at public parking, a rail or bus stop, or a lift station. A train platform
 (`railway=platform`, `train=yes`) can supply a start where it shares a node with a walkable way.
 The platform outline implies no walking edges. An unnamed platform takes the name of its
 mapped stop area when available. A lower lift station qualifies when its nearest mapped car

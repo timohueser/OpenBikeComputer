@@ -152,24 +152,48 @@ pub(super) fn inputs(
     Ok((extract, places, starts))
 }
 
+fn regional_mark(operator: &str, symbol: &str) -> bool {
+    let shape = symbol.split(':').nth(2).unwrap_or("");
+    if matches!(operator, "Schwarzwaldverein" | "Schwarzwaldverein e.V.") {
+        return matches!(
+            shape,
+            "yellow_diamond"
+                | "blue_diamond"
+                | "red_diamond"
+                | "white_red_diamond"
+                | "green_diamond"
+                | "green_diamond_line"
+        );
+    }
+    if !operator.eq_ignore_ascii_case("Club Vosgien") {
+        return false;
+    }
+    matches!(
+        shape.split_once('_'),
+        Some(("red" | "blue" | "green" | "yellow", "circle" | "dot" | "triangle" | "cross" | "x" | "bar"))
+    ) || (shape == "white_stripe" && symbol.ends_with("_frame"))
+}
+
+// A waymarked link between signposts can supply ways even when it is not a standalone hike.
 fn marked(tags: &Tags) -> bool {
+    let network = tag(tags, "network");
     if !matches!(tag(tags, "type"), "route" | "superroute")
         || !matches!(tag(tags, "route"), "foot" | "hiking")
+        || !matches!(network, "lwn" | "rwn" | "nwn")
         || !tag(tags, "state").is_empty()
         || tags.contains("signed", "no")
-        || matches!(tag(tags, "network:type"), "basic_network" | "node_network")
     {
         return false;
     }
     let symbol = tag(tags, "osmc:symbol");
-    let network = tag(tags, "network");
     let numbered = symbol
         .strip_prefix("green:green::")
         .or_else(|| symbol.strip_prefix("black:green::"))
         .and_then(|s| s.strip_suffix(":white"))
         .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()));
     (network == "lwn" && matches!(symbol, "yellow::yellow_diamond" | "red:white:red_bar" | "blue:white:blue_bar"))
-        || (numbered && matches!(network, "lwn" | "rwn" | "nwn"))
+        || numbered
+        || regional_mark(tag(tags, "operator"), symbol)
 }
 
 pub(super) fn markings(osm: &Data) -> HashMap<i64, Vec<i64>> {
@@ -182,6 +206,19 @@ pub(super) fn markings(osm: &Data) -> HashMap<i64, Vec<i64>> {
         }
     }
     owners
+}
+
+#[test]
+fn network_links_need_a_recognized_mark() {
+    let link = [("type", "route"), ("route", "hiking"), ("network", "lwn"), ("network:type", "basic_network")];
+    let accepts = |extra: &[(&str, &str)]| marked(&Tags::from_pairs(link.into_iter().chain(extra.iter().copied())));
+    assert!(accepts(&[("osmc:symbol", "yellow::yellow_diamond")]));
+    assert!(accepts(&[("operator", "Club Vosgien"), ("osmc:symbol", "blue:white:blue_triangle")]));
+    assert!(accepts(&[("operator", "Club Vosgien"), ("osmc:symbol", "red:red:white_stripe:red_frame")]));
+    assert!(!accepts(&[("operator", "Schwarzwaldverein")]));
+    assert!(!accepts(&[("osmc:symbol", "yellow:white:yellow_diamond")]));
+    assert!(!accepts(&[("operator", "Club Vosgien"), ("osmc:symbol", "blue:white:blue_triangle"), ("signed", "no")]));
+    assert!(!accepts(&[("osmc:symbol", "yellow::yellow_diamond"), ("state", "proposed")]));
 }
 
 fn walkable(w: &Way) -> bool {
