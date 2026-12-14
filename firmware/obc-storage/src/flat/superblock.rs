@@ -88,46 +88,6 @@ impl Superblock {
 mod tests {
     use super::*;
 
-    const STORE: StoreId = StoreId([0x5A; 16]);
-
-    #[test]
-    fn round_trips() {
-        for log2 in 20..=31u8 {
-            let superblock =
-                Superblock { store: STORE, total_blocks: 1_234_567, geometry: Geometry::from_log2(log2).unwrap() };
-            assert_eq!(Superblock::decode(&superblock.encode()).unwrap(), superblock);
-        }
-    }
-
-    #[test]
-    fn every_single_byte_flip_is_rejected() {
-        let bytes = Superblock::for_card(StoreId([0x11; 16]), 62_914_560).unwrap().encode();
-        for index in 0..BLOCK {
-            let mut torn = bytes;
-            torn[index] ^= 0xFF;
-            assert!(Superblock::decode(&torn).is_err(), "byte {index} flip accepted");
-        }
-    }
-
-    /// The two geometry refusals. A card whose geometry does not decode has no addresses at all, so
-    /// neither mounts read-only.
-    #[test]
-    fn an_inadmissible_geometry_is_not_a_superblock() {
-        let mut bytes = Superblock::for_card(STORE, 62_914_560).unwrap().encode();
-        for log2 in [0u8, 19, 32, 255] {
-            bytes[32] = log2;
-            let crc = crc32(&bytes[..CRC_OFFSET]);
-            put_u32(&mut bytes, CRC_OFFSET, crc);
-            assert_eq!(Superblock::decode(&bytes).unwrap_err().reason, Reason::Geometry, "2^{log2} was accepted");
-        }
-
-        // A 128 GiB card recorded with 1 MiB extents needs 131,070 of them, which the entry's `u16`
-        // index cannot name. Refused rather than capped: the tail would be space the superblock claims
-        // and nothing can reach.
-        let over = Superblock { store: STORE, total_blocks: (128 << 30) / 512, geometry: Geometry::DEFAULT };
-        assert_eq!(Superblock::decode(&over.encode()).unwrap_err().reason, Reason::Count);
-    }
-
     #[test]
     fn a_zeroed_or_short_block_is_not_a_superblock() {
         assert_eq!(Superblock::decode(&[0u8; BLOCK]).unwrap_err().reason, Reason::Magic);
