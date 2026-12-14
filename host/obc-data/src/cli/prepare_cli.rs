@@ -172,12 +172,8 @@ pub fn command(root: &Path, prepared: &[&dyn Prepared], args: PrepareArgs, json:
         languages: &args.languages,
         wait: false,
     };
-    let print = |done: &Done| {
-        print_done(done);
-        Ok(())
-    };
     let work = |run: &mut Run| prepare(&context, &asked, &today, run);
-    if let Some(done) = super::api::detached(&store, work, print) {
+    if let Some(done) = super::api::detached(&store, work, print_done) {
         return done;
     }
     prepared::warn_shadowed(http.roots(), &args.id);
@@ -322,13 +318,8 @@ fn plan<'a>(context: &Context<'a>, home: &Path, asked: &Asked, today: &str) -> R
             _ if known.is_some() => known,
             Some(version) => {
                 let (source, params) = (wanted.source.clone(), wanted.params.clone());
-                let fetch = crate::engine::plan::Fetch {
-                    source,
-                    version: version.clone(),
-                    params,
-                    files: Vec::new(),
-                    bytes: None,
-                };
+                let fetch =
+                    crate::engine::plan::Fetch { source, version: version.clone(), params, ..Default::default() };
                 let bytes = crate::engine::plan::fetch_bytes(store, &fetch, false)?;
                 if crate::engine::snapshot_files(store, &wanted.source, version, &wanted.params, &[])?.is_none() {
                     store_bytes += crate::engine::plan::fetch_bytes(store, &fetch, true)?.unwrap_or(0);
@@ -385,12 +376,8 @@ fn plan<'a>(context: &Context<'a>, home: &Path, asked: &Asked, today: &str) -> R
             machine.refusals.push(reason);
         }
     }
-    for read in std::iter::once(id).chain(inputs.iter().map(|input| input.source.as_str())) {
-        let credential = sources.iter().find(|source| source.id == read).and_then(|s| s.credential.as_ref());
-        if let Some(credential) = credential.filter(|credential| !credential.present()) {
-            machine.refusals.push(format!("`{read}` needs {}, which this machine lacks", credential.describe()));
-        }
-    }
+    let reads = std::iter::once(id).chain(inputs.iter().map(|input| input.source.as_str()));
+    machine.refusals.extend(reads.filter_map(|read| lacks_credential(&sources, read)));
     let stale = stale(root, store, id, &version)?;
     let decisions = serde_json::json!({
         "source": id,
@@ -452,18 +439,17 @@ fn stale(root: &Path, store: &Store, id: &str, version: &str) -> Result<Vec<Stal
     Ok(stale)
 }
 
+/// Why this machine cannot read the source `id` of `sources`: it lacks its credential.
+pub(super) fn lacks_credential(sources: &[Source], id: &str) -> Option<String> {
+    let credential = sources.iter().find(|source| source.id == id)?.credential.as_ref()?;
+    (!credential.present()).then(|| format!("`{id}` needs {}, which this machine lacks", credential.describe()))
+}
+
 /// Refuse a prepare whose review is not `expect`, or that this machine cannot do.
 fn check(review: &PrepareReview, expect: Option<&str>) -> Result<(), Error> {
     update_cli::expect(&review.source, &review.id, expect)?;
-    if !review.machine.refusals.is_empty() {
-        return Err(Code::Blocked
-            .error(format!(
-                "this machine cannot do the prepare: {}; nothing changed",
-                review.machine.refusals.join("; ")
-            ))
-            .fix("Run it on a machine with the memory, the disk and the credentials that it needs, or release space with `obc data clean`."));
-    }
-    Ok(())
+    let fix = "Run it on a machine with the memory, the disk and the credentials that it needs, or release space with `obc data clean`.";
+    review.machine.refuse("prepare", fix)
 }
 
 /// Refuse a prepare of `id` while a target of `data/targets.toml` lists a version in its legacy
@@ -714,10 +700,7 @@ fn print_review(review: &PrepareReview, json: bool) -> Result<(), Error> {
         text += &format!(", peak {} memory", runs::bytes(peak));
     }
     rows.push(vec!["  cost".into(), text]);
-    let mut machine = match review.machine.refusals.as_slice() {
-        [] => "this machine can do it".to_string(),
-        refusals => format!("this machine cannot do it: {}", refusals.join("; ")),
-    };
+    let mut machine = review.machine.text();
     if !cost.unknown.is_empty() {
         machine += &format!("; input sizes unknown: {}", cost.unknown.join(", "));
     }

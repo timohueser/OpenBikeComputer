@@ -24,6 +24,7 @@ pub struct FlatRouteStore {
 }
 
 impl FlatRouteStore {
+    #[cfg(test)]
     pub fn from_bytes(routes: &[&[u8]]) -> Result<Self, ImportError> {
         Self::new(HostStore::memory()?, routes)
     }
@@ -183,9 +184,7 @@ impl RouteRepository for FlatRouteStore {
     }
 
     fn store_scope(&self) -> Option<obc_app::device_core::StoreRevision> {
-        let owner = self.owner.0.lock().ok()?;
-        let store = owner.ready().ok()?;
-        Some(scope(store))
+        self.owner.scope()
     }
 
     fn refresh_metadata(
@@ -329,7 +328,6 @@ impl RouteRepository for FlatRouteStore {
         })
     }
     fn route_bytes(&self, id: CatalogObjectId) -> Option<Vec<u8>> {
-        use obc_formats::io::ByteSource;
         let source = self.source(id).ok()?;
         let mut bytes = vec![0; usize::try_from(source.len()).ok()?];
         source.read_at(0, &mut bytes).ok()?;
@@ -420,8 +418,8 @@ impl RouteRepository for FlatRouteStore {
         changed
     }
 
-    fn pin_active(&self) -> Option<crate::RouteLease> {
-        self.active.clone().map(crate::RouteLease::Flat)
+    fn pin_active(&self) -> Option<ObjectSource> {
+        self.active.clone()
     }
 
     fn active_source(&self) -> Option<&dyn ByteSource> {

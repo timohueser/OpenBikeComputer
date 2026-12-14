@@ -223,7 +223,7 @@ mod tests {
         assert!((past.offset_m - len).abs() < 0.5, "measured to the endpoint");
     }
 
-    /// The category set round-trips its members and "Everything" holds all six.
+    /// The category set round-trips its members and "Everything" holds every category.
     #[test]
     fn category_set_membership() {
         assert_eq!(PoiCategorySet::ALL.len(), 10);

@@ -35,9 +35,7 @@ pub(crate) fn reader(mut input: impl Read) -> std::io::Result<(u64, String)> {
 
 /// Hash of a string — used for schema/skin documents and for the composed bake key.
 pub fn text(s: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(s.as_bytes());
-    hex(&hasher.finalize())
+    bytes(s.as_bytes())
 }
 
 /// Hash of a byte string — used for the compiled-in documents a stage keys on.

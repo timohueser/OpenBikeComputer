@@ -22,6 +22,7 @@ use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
 use obc_formats::geo::ground_dist_m;
+use obc_formats::io::{rd_i32, rd_u16, rd_u32};
 use obc_formats::obcm::{
     nav_edge_id, nav_edge_id_chunk, nav_edge_id_ordinal, nav_edge_record_range, nav_index_padding, NavEdgeRecord,
     NavNodeRecord, CHUNK_END, NAV_CHUNK_SIZE, NAV_DIR_LEN, NAV_EDGE_MAX_CHUNKS, NAV_EDGE_MAX_RECORDS_PER_CHUNK,
@@ -147,9 +148,7 @@ impl MergedEdge {
         r[4..8].copy_from_slice(&self.b.to_le_bytes());
         r[8..12].copy_from_slice(&self.cost_m.to_le_bytes());
         r[12..20].copy_from_slice(&self.hash.to_le_bytes());
-        r[20..24].copy_from_slice(&self.rec.cell.to_le_bytes());
-        r[24..28].copy_from_slice(&self.rec.off.to_le_bytes());
-        r[28..30].copy_from_slice(&self.rec.len.to_le_bytes());
+        r[20..30].copy_from_slice(&pool_record(&self.rec));
         r[30..32].copy_from_slice(&self.ascent_ab.to_le_bytes());
         r[32..34].copy_from_slice(&self.ascent_ba.to_le_bytes());
         r[34] = self.kind;
@@ -159,15 +158,15 @@ impl MergedEdge {
 
 /// The fields the passes read straight out of an [`EDGE_REC`] record, without decoding the rest.
 pub(crate) fn edge_a(r: &[u8; EDGE_REC]) -> u32 {
-    u32::from_le_bytes(r[0..4].try_into().expect("4 bytes"))
+    rd_u32(r, 0)
 }
 
 pub(crate) fn edge_b(r: &[u8; EDGE_REC]) -> u32 {
-    u32::from_le_bytes(r[4..8].try_into().expect("4 bytes"))
+    rd_u32(r, 4)
 }
 
 pub(crate) fn edge_cell(r: &[u8; EDGE_REC]) -> u32 {
-    u32::from_le_bytes(r[20..24].try_into().expect("4 bytes"))
+    rd_u32(r, 20)
 }
 
 /// The duplicate key, as a record the external sort can order: `hash u64, lo u32, hi u32,
@@ -178,13 +177,7 @@ const DUP_REC: usize = 25;
 /// `(hash, lo, hi, cost, kind)` — the whole duplicate key, without the collection index that
 /// separates two copies of it.
 fn dup_key(r: &[u8; DUP_REC]) -> (u64, u32, u32, u32, u8) {
-    (
-        u64::from_le_bytes(r[0..8].try_into().expect("8 bytes")),
-        u32::from_le_bytes(r[8..12].try_into().expect("4 bytes")),
-        u32::from_le_bytes(r[12..16].try_into().expect("4 bytes")),
-        u32::from_le_bytes(r[16..20].try_into().expect("4 bytes")),
-        r[24],
-    )
+    (u64::from_le_bytes(r[0..8].try_into().expect("8 bytes")), rd_u32(r, 8), rd_u32(r, 12), rd_u32(r, 16), r[24])
 }
 
 /// The key one collected edge contributes, under the collection index it was appended at.
@@ -200,7 +193,7 @@ fn dup_record(e: &MergedEdge, index: u32) -> [u8; DUP_REC] {
 }
 
 fn dup_index(r: &[u8; DUP_REC]) -> u32 {
-    u32::from_le_bytes(r[20..24].try_into().expect("4 bytes"))
+    rd_u32(r, 20)
 }
 
 /// The dedup order: the full key, then the collection index — a total order in which the first
@@ -214,7 +207,7 @@ fn by_dup_key(a: &[u8; DUP_REC], b: &[u8; DUP_REC]) -> Ordering {
 const JOIN_REC: usize = 16;
 
 fn join_id(r: &[u8; JOIN_REC]) -> u32 {
-    u32::from_le_bytes(r[0..4].try_into().expect("4 bytes"))
+    rd_u32(r, 0)
 }
 
 fn by_join_id(a: &[u8; JOIN_REC], b: &[u8; JOIN_REC]) -> Ordering {
@@ -232,14 +225,11 @@ const A_AT: usize = 0;
 const B_AT: usize = 12;
 
 fn dense_id(r: &[u8; DENSE_REC], at: usize) -> u32 {
-    u32::from_le_bytes(r[at..at + 4].try_into().expect("4 bytes"))
+    rd_u32(r, at)
 }
 
 fn dense_coord(r: &[u8; DENSE_REC], at: usize) -> (i32, i32) {
-    (
-        i32::from_le_bytes(r[at + 4..at + 8].try_into().expect("4 bytes")),
-        i32::from_le_bytes(r[at + 8..at + 12].try_into().expect("4 bytes")),
-    )
+    (rd_i32(r, at + 4), rd_i32(r, at + 8))
 }
 
 /// Overwrite one endpoint slot with what the join found for it.
@@ -248,7 +238,7 @@ fn put_endpoint(r: &mut [u8; DENSE_REC], at: usize, j: &[u8; JOIN_REC]) {
 }
 
 fn dense_cost(r: &[u8; DENSE_REC]) -> u32 {
-    u32::from_le_bytes(r[24..28].try_into().expect("4 bytes"))
+    rd_u32(r, 24)
 }
 
 fn dense_hash(r: &[u8; DENSE_REC]) -> u64 {
@@ -256,18 +246,11 @@ fn dense_hash(r: &[u8; DENSE_REC]) -> u64 {
 }
 
 fn dense_ref(r: &[u8; DENSE_REC]) -> EdgeRef {
-    EdgeRef {
-        cell: u32::from_le_bytes(r[36..40].try_into().expect("4 bytes")),
-        off: u32::from_le_bytes(r[40..44].try_into().expect("4 bytes")),
-        len: u16::from_le_bytes(r[44..46].try_into().expect("2 bytes")),
-    }
+    pool_ref(r[36..46].try_into().expect("10 bytes"))
 }
 
 fn dense_ascents(r: &[u8; DENSE_REC]) -> (u16, u16) {
-    (
-        u16::from_le_bytes(r[46..48].try_into().expect("2 bytes")),
-        u16::from_le_bytes(r[48..50].try_into().expect("2 bytes")),
-    )
+    (rd_u16(r, 46), rd_u16(r, 48))
 }
 
 fn dense_kind(r: &[u8; DENSE_REC]) -> u8 {
@@ -315,11 +298,7 @@ fn pool_record(r: &EdgeRef) -> [u8; POOL_REC] {
 }
 
 fn pool_ref(r: &[u8; POOL_REC]) -> EdgeRef {
-    EdgeRef {
-        cell: u32::from_le_bytes(r[0..4].try_into().expect("4 bytes")),
-        off: u32::from_le_bytes(r[4..8].try_into().expect("4 bytes")),
-        len: u16::from_le_bytes(r[8..10].try_into().expect("2 bytes")),
-    }
+    EdgeRef { cell: rd_u32(r, 0), off: rd_u32(r, 4), len: rd_u16(r, 8) }
 }
 
 /// One directed adjacency entry, as the emission walk wrote it: `from u32, seq u32, to u32,
@@ -368,18 +347,15 @@ fn adj_key(r: &[u8; ADJ_REC]) -> u64 {
 }
 
 fn adj_from(r: &[u8; ADJ_REC]) -> u32 {
-    u32::from_le_bytes(r[0..4].try_into().expect("4 bytes"))
+    rd_u32(r, 0)
 }
 
 fn adj_seq(r: &[u8; ADJ_REC]) -> u32 {
-    u32::from_le_bytes(r[4..8].try_into().expect("4 bytes"))
+    rd_u32(r, 4)
 }
 
 fn adj_coord(r: &[u8; ADJ_REC]) -> (i32, i32) {
-    (
-        i32::from_le_bytes(r[12..16].try_into().expect("4 bytes")),
-        i32::from_le_bytes(r[16..20].try_into().expect("4 bytes")),
-    )
+    (rd_i32(r, 12), rd_i32(r, 16))
 }
 
 /// `(tree key, from, seq)` — the junctions in [`by_node_tree_order`], each with the emission walk's
@@ -401,10 +377,7 @@ fn node_tree_record(key: u64, dense: u32, lat: i32, lon: i32) -> [u8; NODE_TREE_
 }
 
 fn node_tree_key(r: &[u8; NODE_TREE_REC]) -> (u64, u32) {
-    (
-        u64::from_le_bytes(r[0..8].try_into().expect("8 bytes")),
-        u32::from_le_bytes(r[8..12].try_into().expect("4 bytes")),
-    )
+    (u64::from_le_bytes(r[0..8].try_into().expect("8 bytes")), rd_u32(r, 8))
 }
 
 /// Tree order over junctions: tree key, then dense id.
@@ -421,7 +394,7 @@ fn anchor_key(r: &[u8; ANCHOR_REC]) -> u64 {
 }
 
 fn anchor_ord(r: &[u8; ANCHOR_REC]) -> u32 {
-    u32::from_le_bytes(r[8..12].try_into().expect("4 bytes"))
+    rd_u32(r, 8)
 }
 
 /// Tree order over anchors: tree key, then input order.
@@ -487,13 +460,11 @@ pub struct MergedNav {
     /// Tree nodes in the index — [`crate::qtree::Flattened::node_count`], not the junction count.
     node_count: u32,
     chunk_count: u32,
-    index_len: u64,
     /// What the pool comes to once the no-straddle padding and the chunk-aligned tail are applied.
     /// A `u64` because on wasm32 a `usize` wraps before the ceiling check ever sees the number.
     pool_len: u64,
     snap_node_count: u32,
     snap_chunk_count: u32,
-    snap_index_len: u64,
     /// What a read buffer in [`serialize`] may hold; the merge's own share of its budget.
     read_budget: usize,
     pub stats: NavStats,
@@ -622,20 +593,16 @@ fn index_run(at: u64, index_len: u64) -> u64 {
 }
 
 impl MergedNav {
-    pub fn is_empty(&self) -> bool {
-        self.node_count == 0
-    }
-
     /// The section's unpadded lengths, from which [`NavProjection::bytes_at`] derives its exact
     /// size and [`serialize`] its every gap. The filler and the alignment runs are the layout's
     /// business, not this one's.
     pub fn projection(&self, profile_table: &[u8]) -> NavProjection {
         NavProjection {
             profile_len: profile_table.len() as u64,
-            index_len: self.index_len,
+            index_len: self.node_count as u64 * 4,
             chunk_bytes: self.chunk_count as u64 * NAV_CHUNK_SIZE as u64,
             pool_len: self.pool_len,
-            snap_index_len: self.snap_index_len,
+            snap_index_len: self.snap_node_count as u64 * 4,
             snap_chunk_bytes: self.snap_chunk_count as u64 * NAV_CHUNK_SIZE as u64,
             populated: self.files.is_some(),
             snap_populated: self.snap_node_count > 0,
@@ -662,7 +629,7 @@ impl MergedNav {
 /// Read, unify, prune, renumber and rebuild. `cells` are the `network`-band cells; `band_log2` is
 /// that band's cell size, which defines which coordinates are eligible for unification. `budget` is
 /// the most memory the passes may hold at once.
-pub fn merge(
+pub(crate) fn merge(
     cells: &[&Cell<'_>],
     band_log2: u32,
     min_component_edges: usize,
@@ -670,19 +637,6 @@ pub fn merge(
     scratch: &dyn ScratchStore,
     budget: usize,
 ) -> Result<MergedNav> {
-    merge_profiled(cells, band_log2, min_component_edges, global_bbox, scratch, budget, &crate::NoClock)
-}
-
-pub(crate) fn merge_profiled(
-    cells: &[&Cell<'_>],
-    band_log2: u32,
-    min_component_edges: usize,
-    global_bbox: UBox,
-    scratch: &dyn ScratchStore,
-    budget: usize,
-    clock: &dyn crate::Clock,
-) -> Result<MergedNav> {
-    clock.nav_phase("start");
     let mut stats = NavStats::default();
     // What one streaming buffer may hold. Several are alive at once in every pass below, so the
     // share is deliberately small.
@@ -862,9 +816,7 @@ pub(crate) fn merge_profiled(
 
     // 3/4. Deduplicate from the keys the collection handed over, then prune islands over the
     // spilled stream itself.
-    clock.nav_phase("collect");
     let dead = dedup(dups, &mut deltas, &mut stats)?;
-    clock.nav_phase("dedup");
     let pruned = prune::prune(
         scratch,
         share,
@@ -872,13 +824,11 @@ pub(crate) fn merge_profiled(
         &dead,
         &cell_base,
         &seam_id,
-        id_count,
         min_component_edges,
         &mut stats,
     )?;
     drop(cell_base);
     drop(seam_id);
-    clock.nav_phase("prune");
 
     // 5. Renumber densely by (lat, lon) ascending — deterministic and content-derived.
     //
@@ -892,7 +842,6 @@ pub(crate) fn merge_profiled(
         renumber(scratch, budget, share, node_file, pruned.node_comp, &pruned.keep, &deltas)?;
     drop(deltas);
     stats.nodes = node_count as usize;
-    clock.nav_phase("renumber");
 
     // 5 (cont.). Attach the dense ids by merge join rather than by lookup. The endpoint coordinates
     // come across with the ids, because the neighbour deltas are measured from them.
@@ -905,7 +854,6 @@ pub(crate) fn merge_profiled(
     drop(dead);
     let by_emit = join_second(scratch, budget, share, by_b, dense_by_id, &mut stats)?;
     scratch.remove(dense_by_id)?;
-    clock.nav_phase("endpoint_joins");
 
     // 6/7. Lay the edge pool out and explode the adjacency, in one walk of the emission order.
     //
@@ -985,7 +933,6 @@ pub(crate) fn merge_profiled(
     // The tail pads to a whole chunk, because `Edge Chunk Count` measures the pool in chunks.
     let pool_len = at.div_ceil(NAV_CHUNK_SIZE as u64) * NAV_CHUNK_SIZE as u64;
     let (pool, pool_count) = pool_out.seal()?;
-    clock.nav_phase("edge_placement_and_anchors");
     debug_assert_eq!(pool_count as usize, stats.edges, "one pool entry per kept edge");
 
     // Anchor records are fixed-width, so they are sorted into tree order with their bytes, then run
@@ -1024,27 +971,18 @@ pub(crate) fn merge_profiled(
 
     // 7 (cont.). The junction records and the node quadtree over the assembly bbox, both laid out
     // here so a shard's size is known before its header is written.
-    clock.nav_phase("snap_index");
     let flat = emit_nodes(scratch, budget, share, nodes_file, node_count, adj, global_bbox, &mut stats)?;
-    clock.nav_phase("adjacency_and_node_index");
-    let (snap, snap_node_count, snap_chunk_count, snap_index_len) = match snap_flat {
-        Some(flat) => (
-            Some(SnapFiles { index: flat.index, chunks: flat.chunks }),
-            flat.node_count,
-            flat.chunk_count,
-            flat.node_count as u64 * 4,
-        ),
-        None => (None, 0, 0, 0),
+    let (snap, snap_node_count, snap_chunk_count) = match snap_flat {
+        Some(flat) => (Some(SnapFiles { index: flat.index, chunks: flat.chunks }), flat.node_count, flat.chunk_count),
+        None => (None, 0, 0),
     };
     Ok(MergedNav {
         files: Some(NavFiles { index: flat.index, chunks: flat.chunks, pool, snap }),
         node_count: flat.node_count,
         chunk_count: flat.chunk_count,
-        index_len: flat.node_count as u64 * 4,
         pool_len,
         snap_node_count,
         snap_chunk_count,
-        snap_index_len,
         read_budget: share,
         stats,
     })
@@ -1072,8 +1010,8 @@ fn emit_nodes(
     let mut nodes = ExternalSort::<NODE_TREE_REC, _>::new(scratch, budget / 2, by_node_tree_order);
     for (dense, rec) in SpillReader::<DENSE_NODE>::open(scratch, nodes_file, share)?.enumerate() {
         let rec = rec?;
-        let lat = i32::from_le_bytes(rec[0..4].try_into().expect("4 bytes"));
-        let lon = i32::from_le_bytes(rec[4..8].try_into().expect("4 bytes"));
+        let lat = rd_i32(&rec, 0);
+        let lon = rd_i32(&rec, 4);
         nodes.push(node_tree_record(qtree::tree_key(lat, lon, global_bbox), dense as u32, lat, lon))?;
     }
     scratch.remove(nodes_file)?;
@@ -1087,8 +1025,8 @@ fn emit_nodes(
         for rec in nodes.finish()? {
             let rec = rec?;
             let (key, dense) = node_tree_key(&rec);
-            let lat = i32::from_le_bytes(rec[12..16].try_into().expect("4 bytes"));
-            let lon = i32::from_le_bytes(rec[16..20].try_into().expect("4 bytes"));
+            let lat = rd_i32(&rec, 12);
+            let lon = rd_i32(&rec, 16);
             buf.clear();
             buf.extend_from_slice(&lat.to_le_bytes());
             buf.extend_from_slice(&lon.to_le_bytes());
@@ -1358,12 +1296,7 @@ fn sort_record(rec: &[u8; NODE_REC], id: u32) -> [u8; SORT_REC] {
 
 /// `(lat, lon, digest, id)` out of a [`SORT_REC`] record.
 fn node_key(r: &[u8; SORT_REC]) -> (i32, i32, u64, u32) {
-    (
-        i32::from_le_bytes(r[0..4].try_into().expect("4 bytes")),
-        i32::from_le_bytes(r[4..8].try_into().expect("4 bytes")),
-        u64::from_le_bytes(r[8..16].try_into().expect("8 bytes")),
-        u32::from_le_bytes(r[16..20].try_into().expect("4 bytes")),
-    )
+    (rd_i32(r, 0), rd_i32(r, 4), u64::from_le_bytes(r[8..16].try_into().expect("8 bytes")), rd_u32(r, 16))
 }
 
 /// The renumbering order, as a comparator.
@@ -1574,7 +1507,7 @@ pub fn serialize(
         }
         Ok(())
     };
-    copy(files.index, nav.index_len, w)?;
+    copy(files.index, nav.node_count as u64 * 4, w)?;
     w.pad(l.index_gap)?;
     copy(files.chunks, nav.chunk_count as u64 * NAV_CHUNK_SIZE as u64, w)?;
 
@@ -1614,7 +1547,7 @@ pub fn serialize(
     }
     w.pad(l.snap_index_pad)?;
     if let Some(snap) = &files.snap {
-        copy(snap.index, nav.snap_index_len, w)?;
+        copy(snap.index, nav.snap_node_count as u64 * 4, w)?;
         w.pad(l.snap_gap)?;
         copy(snap.chunks, nav.snap_chunk_count as u64 * NAV_CHUNK_SIZE as u64, w)?;
     }
@@ -1630,11 +1563,9 @@ impl MergedNav {
             files: None,
             node_count: 0,
             chunk_count: 0,
-            index_len: 0,
             pool_len: 0,
             snap_node_count: 0,
             snap_chunk_count: 0,
-            snap_index_len: 0,
             read_budget: NAV_CHUNK_SIZE,
             stats,
         }
@@ -1743,7 +1674,7 @@ mod tests {
 
     /// A `MergedNav` that is nothing but an edge pool — the one place a test builds [`NavFiles`] by
     /// hand.
-    fn pool_nav(scratch: &dyn ScratchStore, pool: &[EdgeRef], pool_len: usize, node_count: u32) -> MergedNav {
+    fn pool_nav(scratch: &dyn ScratchStore, pool: &[EdgeRef], pool_len: usize) -> MergedNav {
         let mut out = SpillWriter::<POOL_REC>::create(scratch, 1 << 16).expect("a scratch write");
         for r in pool {
             out.push(pool_record(r)).expect("a scratch write");
@@ -1756,13 +1687,11 @@ mod tests {
                 pool: out.seal().expect("a scratch seal").0,
                 snap: None,
             }),
-            node_count,
+            node_count: 0,
             chunk_count: 0,
-            index_len: 0,
             pool_len: pool_len as u64,
             snap_node_count: 0,
             snap_chunk_count: 0,
-            snap_index_len: 0,
             read_budget: 1 << 16,
             stats: NavStats::default(),
         }
@@ -1859,7 +1788,6 @@ mod tests {
             },
             profile_table: Vec::new(),
             style_ids: Vec::new(),
-            bytes: src.len(),
         }
     }
 
@@ -1899,7 +1827,7 @@ mod tests {
         assert_eq!(want.len(), 2 * NAV_CHUNK_SIZE, "the fixture is meant to straddle and to pad its tail");
 
         let scratch = MemoryScratch::new();
-        let nav = pool_nav(&scratch, &pool, pool_len, 3);
+        let nav = pool_nav(&scratch, &pool, pool_len);
         // A unit boundary, because that is the only thing a scaled `Nav Graph Offset` can name.
         const SECTION_OFFSET: usize = 128;
         let bytes = serialized(&nav, &[], SECTION_OFFSET, &[&cell], &scratch);
@@ -1931,7 +1859,7 @@ mod tests {
     #[test]
     fn writing_the_pool_against_the_wrong_cells_is_refused() {
         let scratch = MemoryScratch::new();
-        let nav = pool_nav(&scratch, &[EdgeRef { cell: 1, off: 0, len: 16 }], NAV_CHUNK_SIZE, 1);
+        let nav = pool_nav(&scratch, &[EdgeRef { cell: 1, off: 0, len: 16 }], NAV_CHUNK_SIZE);
         let src = vec![0u8; SRC_POOL_AT + NAV_CHUNK_SIZE];
         let slice = obc_formats::io::SliceSource(&src);
         let cell = pool_cell(&slice, 1);
@@ -2061,7 +1989,6 @@ mod tests {
             nav,
             profile_table: Vec::new(),
             style_ids: Vec::new(),
-            bytes: src.len(),
         }
     }
 
@@ -2073,22 +2000,12 @@ mod tests {
         for chunk in nav.chunks().as_chunks::<NAV_CHUNK_SIZE>().0 {
             let mut at = 0usize;
             while at + NAV_NODE_FIXED_LEN <= chunk.len() && chunk[at + 12] != CHUNK_END {
-                let lat = i32::from_le_bytes(chunk[at..at + 4].try_into().unwrap());
-                let lon = i32::from_le_bytes(chunk[at + 4..at + 8].try_into().unwrap());
-                let id = u32::from_le_bytes(chunk[at + 8..at + 12].try_into().unwrap());
+                let (lat, lon, id) = (rd_i32(chunk, at), rd_i32(chunk, at + 4), rd_u32(chunk, at + 8));
                 let degree = chunk[at + 12] as usize;
                 let nbrs = (0..degree)
                     .map(|k| {
                         let e = &chunk[at + NAV_NODE_FIXED_LEN + k * NAV_NEIGHBOR_LEN..][..NAV_NEIGHBOR_LEN];
-                        (
-                            u32::from_le_bytes(e[0..4].try_into().unwrap()),
-                            u32::from_le_bytes(e[8..12].try_into().unwrap()),
-                            u16::from_le_bytes(e[12..14].try_into().unwrap()),
-                            e[14],
-                            u16::from_le_bytes(
-                                e[NAV_NEIGHBOR_ASCENT_OFF..NAV_NEIGHBOR_ASCENT_OFF + 2].try_into().unwrap(),
-                            ),
-                        )
+                        (rd_u32(e, 0), rd_u32(e, 8), rd_u16(e, 12), e[14], rd_u16(e, NAV_NEIGHBOR_ASCENT_OFF))
                     })
                     .collect();
                 out.push((lat, lon, id, nbrs));

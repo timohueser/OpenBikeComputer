@@ -1,6 +1,6 @@
 //! POI directories, hours lookup, nearest/corridor queries, and streaming decode.
 
-use super::{aligned_index_end, fixed_chunk_range, resolve, QuadIndex, Reader};
+use super::{aligned_index_end, fixed_chunk_range, QuadIndex, Reader};
 use crate::corridor::{CorridorPoi, PoiCategorySet, RoutePath, MAX_CORRIDOR_RESULTS};
 use crate::Error;
 use heapless::Vec;
@@ -364,7 +364,7 @@ pub(super) fn parse_poi_directory(
     if category_count > POI_MAX_CATEGORIES || chunk_size > POI_MAX_CHUNK_BYTES {
         return Err(Error::BadOffset);
     }
-    // The whole directory (header + entries + the two v7 pool fields) must lie within the file.
+    // The whole directory (header + entries + the two pool fields) must lie within the file.
     let pool_fields_off = (category_count as u64)
         .checked_mul(POI_CAT_ENTRY_LEN as u64)
         .and_then(|len| offset.checked_add(3)?.checked_add(len))
@@ -382,7 +382,7 @@ pub(super) fn parse_poi_directory(
         src.read_at(o, &mut e).map_err(Error::Source)?;
         let entry = PoiCatEntry {
             category_id: e[0],
-            index_offset: resolve(scale.offset(rd_u32(&e, 1))),
+            index_offset: scale.offset(rd_u32(&e, 1)).bytes(),
             node_count: rd_u32(&e, 5) as usize,
             chunk_count: rd_u32(&e, 9) as usize,
             scale,
@@ -411,7 +411,7 @@ pub(super) fn parse_poi_directory(
     // wrap `u64`. An empty pool still validates its 2-byte header.
     let mut pf = [0u8; 6];
     src.read_at(pool_fields_off, &mut pf).map_err(Error::Source)?;
-    let hours_pool_offset = resolve(scale.offset(rd_u32(&pf, 0)));
+    let hours_pool_offset = scale.offset(rd_u32(&pf, 0)).bytes();
     let hours_pool_count = rd_u16(&pf, 4) as usize;
     if hours_pool_offset < floor {
         return Err(Error::BadOffset);

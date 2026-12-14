@@ -15,6 +15,8 @@
 
 use serde::Deserialize;
 
+use crate::util::sorted_dir;
+
 /// What the guard found.
 #[derive(Debug, Clone)]
 pub enum GuardOutcome {
@@ -205,7 +207,7 @@ impl CellStoreOutcome {
         let _ = writeln!(
             s,
             "  the cell store's nav ascents were baked against terrain revision {}",
-            t.network_terrain_revision.map_or("none".to_string(), |r| r.to_string())
+            name_revision(t.network_terrain_revision)
         );
         s
     }
@@ -487,15 +489,6 @@ fn check_terrain_store(
 
 fn name_of(path: &std::path::Path) -> String {
     path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string()
-}
-
-fn sorted_dir(dir: &std::path::Path) -> Result<Vec<std::path::PathBuf>, String> {
-    let mut entries: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
-        .map_err(|e| format!("{}: {e}", dir.display()))?
-        .map(|e| e.map(|e| e.path()).map_err(|e| format!("{}: {e}", dir.display())))
-        .collect::<Result<_, _>>()?;
-    entries.sort();
-    Ok(entries)
 }
 
 #[cfg(test)]

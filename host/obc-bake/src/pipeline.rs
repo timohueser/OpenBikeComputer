@@ -60,9 +60,6 @@ pub struct PackOptions {
 pub struct PackSummary {
     /// Size of the written `.obcm`.
     pub bytes: u64,
-    /// Features that exceeded `chunk_size` and were dropped. Non-zero means real
-    /// map content is missing.
-    pub dropped: usize,
 }
 
 /// Pack `pbfs` into `output` using `config`.
@@ -374,5 +371,5 @@ fn run(
     }
     progress.stage(Phase::Serialize, format!("Writing {out_name} ({total} bytes)..."));
     progress.log("Done!");
-    Ok(PackSummary { bytes: total, dropped })
+    Ok(PackSummary { bytes: total })
 }

@@ -24,4 +24,6 @@ regex = "1"
 tempfile = { workspace = true }
 
 [dev-dependencies]
+# The device ingest, whose places the search dump must match.
+obc-draw = { workspace = true }
 obc-map-core = { workspace = true }

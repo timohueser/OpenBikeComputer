@@ -110,7 +110,7 @@ impl Planner {
             self.call(|token| NavigatorEffect::Acquire {
                 token,
                 work: PlannerWork::Detour(obc_app::DetourRequest {
-                    route: source.id(),
+                    route: source.id().0,
                     from: (500_000, 500_000),
                     progress_m: 0,
                     target_m: index.total_distance_m,
@@ -234,7 +234,7 @@ fn retained_original_route_cannot_authorize_a_detour_after_replacement() {
     p.card
         .import(
             ObjectKind::Route,
-            Some((ObjectId(held.id()), Revision(1))),
+            Some((held.id(), Revision(1))),
             &mut &bytes[..],
             bytes.len() as u64,
             DisplayName::default(),
@@ -293,7 +293,7 @@ fn cancelled_self_detour_preserves_the_original_computed_route() {
     p.release(PlanFamily::Detour, false);
     assert_eq!(p.routes.ids(), &[original]);
     p.routes.sync_active(Some(0));
-    assert!(held.matches(&p.routes.pin_active().unwrap()));
+    assert!(held.same_revision(&p.routes.pin_active().unwrap()) && held.is_current());
     assert!(obc_route::RouteIndex::read(&held).is_ok());
 }
 

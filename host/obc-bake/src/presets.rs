@@ -70,14 +70,8 @@ pub fn load_skins(dir: &Path, only: Option<&[String]>) -> Result<Vec<StyleDoc>, 
     if !dir.is_dir() {
         return Err(format!("{}: no skins directory — a catalog offers at least one skin", dir.display()));
     }
-    let mut paths: Vec<PathBuf> = std::fs::read_dir(&dir)
-        .map_err(|e| format!("{}: {e}", dir.display()))?
-        .map(|e| e.map(|e| e.path()).map_err(|e| format!("{}: {e}", dir.display())))
-        .collect::<Result<_, _>>()?;
-    paths.sort();
-
     let mut skins = Vec::new();
-    for path in paths {
+    for path in crate::util::sorted_dir(&dir)? {
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
         if name.starts_with('.') || !name.ends_with(".json") {
             continue;

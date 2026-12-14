@@ -96,11 +96,11 @@ the region; the version that adds it is a new input of the leaves that read it.
 | Layer | Reads | Options | Files |
 | --- | --- | --- | --- |
 | `device/osm` | `planner/osm` | `leaves`: `[i, j]` of each leaf | `osm/<i>-<j>.osm.pbf`: the `osmium extract --strategy smart --set-bounds --generator obc-data` of the square of the leaf and one µdeg around it, without the header options of the input, such as its replication fields. Each Osmium run writes at most two extracts: the rectangle around the leaves is halved along its longer side, and each half is cut from the extract of its parent, until each part is one leaf. Each leaf has the bytes of the direct extract. The metrics name the version (`osmium`) |
-| `device/map/<i>-<j>` | `device/osm`, the file of the leaf; `land-polygons`; `terrain/` of `device/terrain/<i>-<j>`, which the contours, the nav graph and the POIs read: a terrain that changes only its credits changes no key of the map | `leaf`: `[23, i, j]`; `cells`: for each band of the recommended band table (`obca-assembly.md`), `[ci, cj]` of each cell of the band in the leaf that the outline touches; `partial_cells`: the ids of those cells that the source coverage does not hold | `cells/<band>/<ci>/<cj>.obcm` for each cell with content or with partial coverage; `cells/<band>/empty.json`: the ids of the other cells of the band. A cell has the bytes that one cut of the whole leaf with all bands writes, with `builder/presets/schema.json` and without landmarks or peaks. The step decodes the OSM of the leaf once |
+| `device/map/<i>-<j>` | `device/osm`, the file of the leaf; `land-polygons`; `terrain/` of `device/terrain/<i>-<j>`, which the contours, the nav graph and the POIs read: a terrain that changes only its credits changes no key of the map | `leaf`: `[23, i, j]`; `cells`: for each band of the recommended band table (`obca-assembly.md`), `[ci, cj]` of each cell of the band in the leaf that the outline touches; `partial_cells`: the ids of those cells that the source coverage does not hold | `cells/<band>/<ci>/<cj>.obcm` for each cell with content or with partial coverage; `cells/<band>/empty.json`: the ids of the other cells of the band. A cell has the bytes that one cut of the whole leaf with all bands writes, with `builder/presets/schema.json` and without landmarks or peaks. `landmark-links.bin`: each OSM object of the leaf that names a Wikidata entity or a Wikipedia article, with its approach and its hours (`host/obc-places/src/links.rs`). The step decodes the OSM of the leaf once |
 | `device/reference/<i>-<j>` | `terrain`, without params: the blocks of those tiles in its version and `index.json`; only when the version has one of them | `source`: `terrain`; `tiles`: the ids `<ti:04>/<tj:04>` of the archive tiles that the terrain cells of the leaf read | `reference/`: the reference archive ([`obct-terrain.md` §10](obct-terrain.md#10-the-reference-archive)) of those tiles that the index names, each cut out of its block, and the `index.json` of the version cut to them, with `tiles` and the `sha256` of the pixels of each tile. A Python step with the group `terrain-reference` |
 | `device/terrain/<i>-<j>` | `copernicus-glo-30`, `tile=` of each tile that the square of a cell reaches and that `copernicus-glo-30-tiles` names. A square without a tile is sea. A leaf without a tile reads no snapshot. `device/reference/<i>-<j>` when the leaf has one | `posting_log2` and `cell_log2` of OBCT v1; `cells`: `[ci, cj]` of each terrain cell in the leaf that the outline touches | `terrain/<ci>/<cj>.obcd`: the published cell ([`obct-terrain.md` §11](obct-terrain.md#11-the-published-cell)) of each cell that owns a height (`obcc-catalog.md` §13), the bytes that `obc-bake terrain --reference` writes from the same tiles and archive; `metadata/empty.json`: the ids of the cells without a height; `metadata/credits.json`, when a cell reads a national model: `key`, `product`, `attribution` and `licence` of each model that a cell reads, as the reference archive states them |
 | `device/landmark-content[/<area>]`, `device/peak-content[/<area>]` | `wiki`, without params: `common.tar.zst` and the shards of the `2^20` µdeg cells that the `.poly` of the area touches, of its manifest; regional `geofabrik-extracts` and `geofabrik-poly` | None | `landmarks/content.json` or `peaks/peaks.json` and device photos. The metrics count the facts that the version lacks, by kind (`absent`), and the run log names them. No client reads the layer: the device cell layers publish the final assets |
-| `device/landmarks/<i>-<j>`, `device/peaks/<i>-<j>` | Every area's landmark content and `device/osm`, the file of the leaf; or every area's peak content | `cell_log2`: 18; `cells`: `[ci, cj]` of each network cell of the leaf: the `network` list of `cells` of `device/map/<i>-<j>` | `landmarks/<ci>/<cj>.bin` or `peaks/<ci>/<cj>.bin` for each cell that owns content (`obcc-catalog.md` §14.3). A landmark joins the OSM objects of the leaf that name it |
+| `device/landmarks/<i>-<j>`, `device/peaks/<i>-<j>` | Every area's landmark content and `landmark-links.bin` of `device/map/<i>-<j>`; or every area's peak content | `cell_log2`: 18; `cells`: `[ci, cj]` of each network cell of the leaf: the `network` list of `cells` of `device/map/<i>-<j>` | `landmarks/<ci>/<cj>.bin` or `peaks/<ci>/<cj>.bin` for each cell that owns content (`obcc-catalog.md` §14.3). A landmark joins the OSM objects of the leaf that name it: the landmark links |
 
 `<i>`, `<j>`, `<ci>` and `<cj>` have four digits or more, as in a cell id.
 
@@ -116,7 +116,9 @@ content layer per collection and source area. Article inputs keep separate file 
 canonical content merge rules deduplicate overlaps without losing unique articles.
 
 The OSM chain, `device/osm`, `device/reference/<i>-<j>` and all content layers are private
-intermediates. Their complete records stay in release provenance.
+intermediates. Their complete records stay in release provenance. `landmark-links.bin` of a map
+layer is private too: a target does not hold it, and a machine whose store lacks it bakes the map
+of the leaf again before its landmarks.
 
 ## Device-map publication
 
@@ -124,11 +126,12 @@ The `device/catalog` step consumes selected layer paths and their receipt metada
 layers list their empty cells beside the cells: a map layer in `cells/<band>/empty.json`, a terrain
 layer in `metadata/`, with the decoded reference credits. The `cells/` and `terrain/` payloads
 and `metadata/` are client files: a target holds the metadata that the catalog and the map cells
-read, so another machine bakes them without the leaf. Every file of the catalog layer is a client
-file: the pinned satellites in `objects/<sha256>`, and the root `catalog.json`
-with the schema, terrain, licence and region files, which are the named files of the device. The
-option `credits` holds the OSM source entry and the credits of GLO-30 and of the landmark
-articles, from `data/sources.toml`, so that a credit edit changes the key.
+read, so another machine bakes them without the leaf. The catalog reads `cells/` of a map layer,
+not its landmark links. Every file of the catalog layer is a client file: the pinned satellites in
+`objects/<sha256>`, and the root `catalog.json` with the schema, terrain, licence and region files,
+which are the named files of the device. The option `credits` holds the OSM source entry and the
+credits of GLO-30 and of the landmark articles, from `data/sources.toml`, so that a credit edit
+changes the key.
 
 The catalog selects only Geofabrik picks whose complete band and terrain coverage is available.
 A saved Box or multi-area definition has its own complete catalog pick. Source polygons determine

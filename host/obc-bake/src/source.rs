@@ -98,12 +98,6 @@ impl LocalExtracts {
         self.snapshot_override = Some(snapshot.into());
         self
     }
-
-    /// `file:///abs/path` → a local root; anything else is taken as a path.
-    pub fn from_spec(spec: &str) -> Self {
-        let path = spec.strip_prefix("file://").unwrap_or(spec);
-        Self::new(path)
-    }
 }
 
 impl ExtractSource for LocalExtracts {
@@ -169,7 +163,7 @@ pub fn from_spec(spec: Option<&str>) -> Result<Box<dyn ExtractSource>, String> {
             "--source {spec}: Geofabrik comes from the store, as `geofabrik-extracts` in data/sources.toml; \
              --source takes a directory of extracts"
         )),
-        Some(spec) => Ok(Box::new(LocalExtracts::from_spec(spec))),
+        Some(spec) => Ok(Box::new(LocalExtracts::new(spec.strip_prefix("file://").unwrap_or(spec)))),
     }
 }
 
