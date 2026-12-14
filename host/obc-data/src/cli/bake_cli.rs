@@ -14,6 +14,9 @@ use crate::settings::Settings;
 pub struct Bake {
     pub name: &'static str,
     pub prepared: &'static [&'static str],
+    /// Optional input name and the prepared source it reads.
+    pub extras: &'static [(&'static str, &'static str)],
+    pub reusable: Option<fn(&[Output], &Path) -> bool>,
     pub steps: fn(&Path, &Inputs, &Regions, &Store) -> Result<Steps, Unplanned>,
     pub export: fn(&Store, &[Output], &Path) -> Result<(), String>,
 }
@@ -28,6 +31,12 @@ pub struct Args {
     /// West,south,east,north in degrees.
     #[arg(long = "box", allow_hyphen_values = true)]
     bbox: Option<String>,
+    /// Additional TrailView input: canopy or snow. Repeat to include both.
+    #[arg(long)]
+    with: Vec<String>,
+    /// Reuse this specific TrailView scene if it matches, otherwise export to --out.
+    #[arg(long)]
+    reuse: Option<PathBuf>,
     /// New directory for the standalone result.
     #[arg(long)]
     out: PathBuf,
@@ -50,7 +59,17 @@ pub(super) fn command(
         .iter()
         .find(|b| b.name == args.product)
         .ok_or_else(|| Code::Usage.error(format!("unknown bake `{}`", args.product)))?;
-    let mut settings = Settings::default();
+    if args.reuse.is_some() && bake.reusable.is_none() {
+        return Err(Code::Usage.error(format!("{} does not support --reuse", bake.name)));
+    }
+    let mut prepared = bake.prepared.to_vec();
+    for extra in &args.with {
+        let Some(&(_, source)) = bake.extras.iter().find(|(name, _)| *name == extra) else {
+            return Err(Code::Usage.error(format!("{} does not support --with {extra}", bake.name)));
+        };
+        prepared.push(source);
+    }
+    let mut settings = Settings { layers: args.with, ..Settings::default() };
     update_cli::select(root, (args.region.as_deref(), args.bbox.as_deref()), &mut settings)?;
     let regions = settings.regions().map_err(|e| Code::Usage.error(e))?;
     let out = args.out;
@@ -66,14 +85,21 @@ pub(super) fn command(
     let _using = store.using()?;
     let http = Http::new();
     let mut sources = Registry::load(root).map_err(|e| Code::InvalidData.error(e))?.sources;
-    sources.retain(|s| s.fetch.kind != crate::sources::FetchKind::Prepared || bake.prepared.contains(&s.id.as_str()));
+    sources.retain(|s| s.fetch.kind != crate::sources::FetchKind::Prepared || prepared.contains(&s.id.as_str()));
     let mut inputs = Inputs::new(settings, Default::default(), &sources);
     crate::prepared::resolve(http.roots(), (&sources, producers), &mut inputs)?;
+    for &(name, source) in bake.extras {
+        if prepared.contains(&source) && inputs.unprepared.contains(&(source.into(), Vec::new())) {
+            return Err(
+                Code::Blocked.error(format!("--with {name} needs a prepared version of `{source}` in the archive"))
+            );
+        }
+    }
     runs::stop_on_signals();
     let run = runs::Run::create(&store, std::env::args().skip(1))?;
     let id = run.id().to_owned();
     eprintln!("obc data: run {id}");
-    api::work_in(run, |run| {
+    let out = api::work_in(run, |run| {
         let listed = listing::product_steps(
             bake.name,
             &mut inputs,
@@ -101,12 +127,17 @@ pub(super) fn command(
         let outputs = plan::outputs(&store, &steps, context.kept)?
             .ok_or_else(|| Code::Failed.error("missing output after build"))?;
         run.check_stop(&store)?;
+        if let (Some(dir), Some(matches)) = (args.reuse, bake.reusable) {
+            if matches(&outputs, &dir) {
+                return Ok(dir);
+            }
+        }
         fs::create_dir(&out).map_err(|e| Code::Failed.error(format!("{}: {e}", out.display())))?;
         if let Err(e) = (bake.export)(&store, &outputs, &out) {
             let _ = fs::remove_dir_all(&out);
             return Err(Code::Failed.error(format!("{}: {e}", out.display())));
         }
-        Ok(())
+        Ok(out)
     })?;
     if json {
         print_json(&Baked { run: id, out })

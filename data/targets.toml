@@ -13,13 +13,3 @@ bucket = "obc-maps"
 [local]
 kind = "dir"
 device = false
-
-# The two slots of `obc tune dispatch`, folders beside the store: each slot bakes a TrailView box
-# without the slow device maps, and serves it.
-[tune-1]
-kind = "dir"
-device = false
-
-[tune-2]
-kind = "dir"
-device = false

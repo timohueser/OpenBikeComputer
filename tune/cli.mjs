@@ -2,7 +2,7 @@
 // `obc tune`: the agent's side of the tune hub. Every command is a call of the tune service, so a
 // fresh session continues any unit from `brief`.
 
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { build } from './catalog.mjs';
@@ -13,7 +13,7 @@ const USAGE = `obc tune COMMAND
   units                               every started unit and its status
   next [--wait]                       the units that wait for an agent, oldest first
   brief UNIT [--take]                 claim a waiting unit; its state, the owner's notes and the next step
-  shoot UNIT [--spot ID,…] [-- ARGS]  render the spots of a region, or the named ones beside the pictures of the others; ARGS go to shoot.mjs
+  shoot UNIT --bake DIR [--spot ID,…] [-- ARGS]  render the spots of a region, or the named ones beside the pictures of the others; ARGS go to shoot.mjs
   submit UNIT --notes FILE [--images DIR]   upload a round and ask for the review
   verdict UNIT approved|changes|owner [--notes FILE]   end the check of a country's round; owner hands it to the owner
   block UNIT --reason TEXT            stop: the unit needs a model, a source, an engine change or a decision
@@ -68,6 +68,11 @@ const commands = {
         }
 
         const lines = [`# ${key}: ${unit.title ?? key}`, '', `Phase: ${unit.phase}. Hub: ${hub()}/#/${key}`];
+        if (!key.startsWith('country/')) {
+            const scenes = scratch(key, 'scenes');
+            mkdirSync(scenes, { recursive: true });
+            lines.push(`Scene directory for this unit: ${scenes}`);
+        }
         if (unit.brief) lines.push('', 'The task:', unit.brief);
         const last = rounds.at(-1), feedback = last?.feedback, reviewer = feedback?.by ? 'The check' : 'The owner';
         if (unit.phase === 'check') {
@@ -157,7 +162,7 @@ const split = rest.indexOf('--');
 const args = parseArgs({
     args: split < 0 ? rest : rest.slice(0, split), allowPositionals: true,
     options: { wait: { type: 'boolean' }, take: { type: 'boolean' }, notes: { type: 'string' }, images: { type: 'string' }, reason: { type: 'string' },
-        title: { type: 'string' }, brief: { type: 'string' }, spot: { type: 'string' }, slots: { type: 'string' }, light: { type: 'string' } },
+        title: { type: 'string' }, brief: { type: 'string' }, spot: { type: 'string' }, bake: { type: 'string' }, slots: { type: 'string' }, light: { type: 'string' } },
 });
 try {
     await commands[name]({ ...args, extra: split < 0 ? [] : rest.slice(split + 1) });
