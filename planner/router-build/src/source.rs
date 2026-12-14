@@ -340,7 +340,7 @@ pub struct WayFacts {
     pub class: u8,
     /// A `Surface` (`surface_byte`).
     pub surface: u8,
-    /// The modes forward and backward, after the exclusions of the via-way restrictions.
+    /// The modes forward and backward, less the modes that `osm::relation_rules` takes.
     pub access: [u8; 2],
     pub difficulty: u8,
     /// `hiking_byte` of the hiking difficulty.

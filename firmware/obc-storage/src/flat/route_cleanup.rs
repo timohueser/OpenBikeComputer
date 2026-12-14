@@ -3,6 +3,15 @@ use super::{
     store::MAX_BATCH, BlockDevice, EntryFlags, FlatStore, Mutation, ObjectId, ObjectKind, Revision, Store, StoreError,
 };
 
+/// The routes the durable checkpoint names, which no cleanup may remove.
+fn protected_routes<D: BlockDevice>(store: &FlatStore<D>) -> Result<[Option<ObjectId>; 2], StoreError> {
+    super::metadata::protected_routes(store).map_err(|error| match error {
+        super::metadata::Error::Store(error) => error,
+        super::metadata::Error::RemountRequired => StoreError::ReadOnly,
+        _ => StoreError::Invalid,
+    })
+}
+
 /// The removals for the candidate route heads in `heads` that are still safe to remove: the exact
 /// revision named is still the head, it is not flagged accepted, and the durable checkpoint does
 /// not name it. The protected routes are loaded once and the catalog is walked once.
@@ -10,11 +19,7 @@ pub fn candidate_removals<D: BlockDevice>(
     store: &FlatStore<D>,
     heads: &[(ObjectId, Revision)],
 ) -> Result<heapless::Vec<Mutation, MAX_BATCH>, StoreError> {
-    let protected = super::metadata::protected_routes(store).map_err(|error| match error {
-        super::metadata::Error::Store(error) => error,
-        super::metadata::Error::RemountRequired => StoreError::ReadOnly,
-        _ => StoreError::Invalid,
-    })?;
+    let protected = protected_routes(store)?;
     let mut batch = heapless::Vec::new();
     for entry in store.entries() {
         let entry = entry?;
@@ -36,11 +41,7 @@ pub fn next<D: BlockDevice>(
     before_utc: u32,
     active: Option<ObjectId>,
 ) -> Result<Option<(ObjectId, heapless::Vec<Mutation, 2>)>, StoreError> {
-    let protected = super::metadata::protected_routes(store).map_err(|error| match error {
-        super::metadata::Error::Store(error) => error,
-        super::metadata::Error::RemountRequired => StoreError::ReadOnly,
-        _ => StoreError::Invalid,
-    })?;
+    let protected = protected_routes(store)?;
     let head = store.find_entry(|e| {
         e.kind == ObjectKind::Route
             && e.flags.is_route_head()
