@@ -6,8 +6,7 @@ reason: the format, the lint and the tests of each changed package, and the chea
 changed documentation, manifests and test policy.
 
 Of the units that the change selects, a gate here does the work of some, and a suite that builds
-nothing runs here too. One line names the other selected units, which CI runs: the suites that
-build, and the Cargo packages that the change only reaches.
+nothing runs here too. CI also runs suites required solely because their job starts.
 
 The format gate writes. When it rewrites a file, the tree is no longer the tree that was about to be
 pushed, so the command names the files and stops.
@@ -172,6 +171,8 @@ def builds_nothing(command: str) -> bool:
 def _suite_gate(unit: test_plan.Unit) -> Gate | None:
     """The line of one selected suite that no gate does the work of, or None when CI runs it."""
 
+    if unit.job_only:
+        return None
     if unit.platforms and test_plan.host_platform() not in unit.platforms:
         return Gate(unit.command, f"{unit.id} runs only on {', '.join(unit.platforms)}", False)
     if builds_nothing(unit.command):
