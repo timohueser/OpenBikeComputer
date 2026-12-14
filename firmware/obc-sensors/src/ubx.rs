@@ -573,6 +573,75 @@ mod tests {
     }
 
     #[test]
+    fn a_two_byte_valset_carries_its_value_little_endian() {
+        let mut out = [0u8; 20];
+        let n = valset_u16(&mut out, KEY_RATE_MEAS, 0x1234).unwrap();
+        assert_eq!(valset_u16(&mut out[..n - 1], KEY_RATE_MEAS, 0x1234), None, "a buffer one byte short");
+        let Scan::Frame { frame, consumed } = scan_ubx(&out[..n]) else { panic!("expected a frame") };
+        assert_eq!((frame.class, frame.id, consumed), (CLASS_CFG, ID_CFG_VALSET, n));
+        assert_eq!(frame.payload, [0, 1, 0, 0, 0x01, 0x00, 0x21, 0x30, 0x34, 0x12]);
+    }
+
+    /// The receive path of the driver over any stream: frames of every length with idle bytes and
+    /// a corrupted frame between them, read in two parts cut at every byte. Each frame comes out
+    /// once and in order, and nothing of a partial frame is dropped.
+    #[test]
+    fn every_frame_of_a_stream_is_found_wherever_the_read_is_cut() {
+        extern crate std;
+        use std::vec::Vec;
+
+        let mut seed = 0x2545_F491_4F6C_DD1Du64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for _ in 0..40 {
+            let mut stream = Vec::new();
+            let mut sent = Vec::new();
+            for k in 0..4 {
+                // Idle bytes, with a lone first sync byte among them. No second sync byte, which
+                // could start a frame of its own.
+                for _ in 0..next() % 5 {
+                    stream.push(if next() % 4 == 0 { SYNC1 } else { (next() as u8).max(SYNC2 + 1) });
+                }
+                let payload: Vec<u8> = (0..next() % 40).map(|_| next() as u8).collect();
+                let (class, id) = (next() as u8, next() as u8);
+                let mut framed = [0u8; 48];
+                let n = frame(&mut framed, class, id, &payload).unwrap();
+                stream.extend_from_slice(&framed[..n]);
+                if k == 1 {
+                    // The second frame arrives with a wrong checksum.
+                    *stream.last_mut().unwrap() ^= 0x5A;
+                } else {
+                    sent.push((class, id, payload));
+                }
+            }
+            for cut in 0..=stream.len() {
+                let mut pending = Vec::new();
+                let mut found = Vec::new();
+                for part in [&stream[..cut], &stream[cut..]] {
+                    pending.extend_from_slice(part);
+                    loop {
+                        match scan_ubx(&pending) {
+                            Scan::Frame { frame, consumed } => {
+                                found.push((frame.class, frame.id, frame.payload.to_vec()));
+                                pending.drain(..consumed);
+                            }
+                            Scan::NeedMore { discard } => {
+                                pending.drain(..discard);
+                                break;
+                            }
+                        }
+                    }
+                }
+                assert_eq!(found, sent, "cut at {cut} of {}", stream.len());
+            }
+        }
+    }
+
+    #[test]
     fn gnss_control_preserves_navigation_data_and_uses_controlled_modes() {
         for (running, expected) in [
             (false, [0xb5, 0x62, 0x06, 0x04, 0x04, 0, 0, 0, 0x08, 0, 0x16, 0x74]),

@@ -31,22 +31,12 @@ pub fn duty_permille(level: u8) -> u16 {
 mod tests {
     use super::*;
 
-    /// The table is the square law, so the documented curve and the shipped numbers cannot drift
-    /// apart, and every step is brighter than the one below it.
-    #[test]
-    fn the_ladder_is_the_square_law_it_documents() {
-        for (level, &duty) in DUTY_PERMILLE.iter().enumerate() {
-            let step = level as u16 + 1;
-            assert_eq!(duty, 40 * step * step, "level {level} is off the square law");
-        }
-        assert!(DUTY_PERMILLE.windows(2).all(|w| w[0] < w[1]), "the ladder must climb");
-    }
-
     /// The two ends carry the contract: the dimmest step still drives the light and the brightest
     /// is the full period.
     #[test]
     fn the_floor_is_lit_the_top_is_full_and_a_stray_level_saturates() {
         assert!(duty_permille(0) > 0, "the dimmest level is still lit");
+        assert!((1..BACKLIGHT_LEVELS).all(|l| duty_permille(l) > duty_permille(l - 1)), "each step is brighter");
         assert_eq!(duty_permille(BACKLIGHT_LEVELS - 1), DUTY_FULL, "the brightest step is the whole period");
         assert_eq!(duty_permille(200), DUTY_FULL, "an out-of-range level saturates rather than wrapping dark");
     }

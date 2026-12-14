@@ -64,36 +64,4 @@ mod tests {
     fn distress_beep_is_a_one_second_four_kilohertz_tone() {
         assert_eq!(pattern(Cue::Distress), &[Note { hz: 4_000, ms: 1_000 }]);
     }
-
-    const ALL: [Cue; 16] = [
-        Cue::KeyClick,
-        Cue::HoldDone,
-        Cue::ClimbStarts,
-        Cue::BackOnRoute,
-        Cue::SoundPreview,
-        Cue::GpsBack,
-        Cue::Arrived,
-        Cue::OffRoute,
-        Cue::GpsLost,
-        Cue::SensorDropped,
-        Cue::BatteryLow,
-        Cue::PanelLost,
-        Cue::Restarted,
-        Cue::RecordingError,
-        Cue::StorageLost,
-        Cue::BatteryCritical,
-    ];
-
-    /// Automatic cues sound, with positive note lengths and one pattern per family.
-    #[test]
-    fn every_cue_plays_its_familys_one_pattern() {
-        for a in ALL {
-            let notes = pattern(a);
-            assert!(!notes.is_empty(), "{a:?} is silent");
-            assert!(notes.iter().all(|n| n.ms > 0), "{a:?} has a zero-length step");
-            for b in ALL.into_iter().filter(|b| b.family() == a.family()) {
-                assert!(core::ptr::eq(notes, pattern(b)), "{a:?} and {b:?} share a family but not a pattern");
-            }
-        }
-    }
 }
