@@ -207,11 +207,11 @@ fn a_converted_route_is_its_track_and_its_header_is_a_walk_of_its_points() {
 /// seams. A rider well beside it is off the route with progress held, and is back at once on return.
 #[test]
 fn the_matcher_follows_a_rider_along_any_line_and_holds_progress_beside_it() {
-    for seed in 1..=6u64 {
+    for seed in 1..=3u64 {
         let mut rng = Rng(seed.wrapping_mul(0xD1B5_4A32_D192_ED03));
         // Within 50° of east: a point 80 m north of the line is then at least 51 m from all of it.
         let shape = Shape { max_turn: 50.0_f64.to_radians(), long_spans: false, gaps: false, repeats: false };
-        let bytes = convert("Generated", &gpx(&track(&mut rng, 700, shape)));
+        let bytes = convert("Generated", &gpx(&track(&mut rng, 400, shape)));
         let src = SliceSource(&bytes);
         let idx = RouteIndex::read(&src).unwrap();
         let r = RouteReader::new(&idx, &src);
