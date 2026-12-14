@@ -244,21 +244,9 @@ fn run_bake(args: &[String]) -> Result<(), String> {
     // cells.
     let regions = select_regions(all_regions, &positional)?;
 
-    let presets_dir = PathBuf::from(flags.get("presets-dir").unwrap_or("builder/presets"));
-    run_cell_bake(&flags, out, regions, &presets_dir)
-}
-
-/// Bake selected curated regions into the shared cell catalog.
-///
-/// The schema is one packer config plus a revision and a band table; skins restyle it without
-/// changing a style id. The run ends by generating the catalog because a cell tree without its root
-/// and satellites is not something a consumer can read.
-fn run_cell_bake(
-    flags: &Flags,
-    out: PathBuf,
-    regions: Vec<obc_bake::regions::Region>,
-    presets_dir: &Path,
-) -> Result<(), String> {
+    // The schema is one packer config plus a revision and a band table; skins restyle it without
+    // changing a style id.
+    let presets_dir = Path::new(flags.get("presets-dir").unwrap_or("builder/presets"));
     let schema = obc_bake::presets::load_schema(presets_dir)?;
     // Keep the small canonical renderer input locked to the schema before a potentially hours-long
     // bake starts.
@@ -288,18 +276,11 @@ fn run_cell_bake(
     // one skip-pass over the cells.
     if !flags.has("no-terrain") {
         let doc_path = out.join(obc_bake::terrain::TERRAIN_DOC);
+        // A tree without terrain gets the defaults of `obc-bake terrain`: `bake` has none of its flags.
         let doc = if doc_path.is_file() {
             obc_bake::terrain::read_terrain_doc(&doc_path)?
         } else {
-            obc_bake::terrain::TerrainDoc {
-                dataset_id: "copernicus-glo-30".to_string(),
-                dataset_version: "2021-1".to_string(),
-                posting_log2: obc_dem::bake::V1_POSTING_LOG2,
-                cell_log2: obc_dem::bake::V1_CELL_LOG2,
-                revision: 1,
-                attribution: obc_data::sources::attribution("copernicus-glo-30").to_string(),
-                references: Vec::new(),
-            }
+            terrain_document(&flags)?
         };
         let sources = match flags.get("dem-sources") {
             Some(dir) => PathBuf::from(dir),

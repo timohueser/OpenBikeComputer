@@ -384,7 +384,7 @@ impl LandmarkBakery<'_> {
 
         let manifest = capture_dir.join(CAPTURE_MANIFEST);
         let fingerprint = fingerprint(&manifest, &recipe)?;
-        let artifact = self.artifact_dir(region);
+        let artifact = artifact_dir(&self.opts.out, region);
         let skippable = !self.opts.force && status != LandmarkStatus::Captured;
         if skippable && read_current(&artifact, &fingerprint)? {
             let (records, photos, bytes) = measure(&artifact)?;
@@ -451,11 +451,6 @@ impl LandmarkBakery<'_> {
         let bytes = self.capture.candidates(&extract.path, &extract_sha256)?;
         std::fs::write(&path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
         Ok((path, bytes))
-    }
-
-    /// `<tree>/landmarks/<id segments>/`, the same nesting the tree gives a region document.
-    fn artifact_dir(&self, region: &Region) -> PathBuf {
-        artifact_dir(&self.opts.out, region)
     }
 }
 

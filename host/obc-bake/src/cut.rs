@@ -34,7 +34,6 @@ use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 
 use obc_formats::obcm::VERSION as OBCM_VERSION;
 use obc_map_core::cell::{cell_path, has_contours};
@@ -542,7 +541,7 @@ fn write_cell(
     w.flush().map_err(|e| format!("flush {}: {e}", path.display()))?;
     drop(w);
 
-    let digest = sha256_file(&path)?;
+    let (_, digest) = crate::hash::file(&path).map_err(|e| format!("read {e}"))?;
     Ok(CellArtifact {
         id: *cell,
         band: band.id.clone(),
@@ -611,13 +610,6 @@ fn node_has_features(node: &Node) -> bool {
         Node::Leaf { features, .. } => !features.is_empty(),
         Node::Branch(children) => children.iter().any(node_has_features),
     }
-}
-
-fn sha256_file(path: &Path) -> Result<String, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
-    let mut h = Sha256::new();
-    h.update(&bytes);
-    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// Whether the declared source coverage contains the whole square.
@@ -786,16 +778,6 @@ fn write_manifest(
     std::fs::create_dir_all(out_dir).map_err(|e| format!("create {}: {e}", out_dir.display()))?;
     let path = out_dir.join(MANIFEST_NAME);
     std::fs::write(&path, json).map_err(|e| format!("write {}: {e}", path.display()))
-}
-
-/// The output path of a cell artifact, for a caller that has a [`CutSummary`] and wants the file.
-/// A cell artifact's path inside the run's output directory.
-///
-/// Keyed by band, not by `log2`: two bands may legitimately share a cell size (`fine` and `network`
-/// are both `2^18` in the recommended table). Every cell's path is stated explicitly in the
-/// manifest, so a publisher never has to infer it.
-pub fn artifact_path(out_dir: &Path, artifact: &CellArtifact) -> PathBuf {
-    out_dir.join(&artifact.path)
 }
 
 #[cfg(test)]
