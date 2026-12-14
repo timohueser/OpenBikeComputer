@@ -408,6 +408,40 @@ mod tests {
         assert_eq!(StatFieldList::default(), pushed);
     }
 
+    /// The selection is a field of the settings blob, so its decode is a contract with every stored
+    /// blob: for any length byte and any bytes, it reads at most `MAX_STAT_FIELDS` of them, drops
+    /// unknown and repeated fields, and keeps the order of the first occurrences. A selection the
+    /// device built round-trips exactly.
+    #[test]
+    fn decode_sanitises_any_blob_and_round_trips_any_selection() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = move |bound: usize| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) as usize % bound
+        };
+        let known = StatField::ALL.len();
+        for _ in 0..2000 {
+            let len = next(256) as u8;
+            // Mostly known discriminants, so that repeats are common, and some unknown ones.
+            let bytes: std::vec::Vec<u8> = (0..next(2 * MAX_STAT_FIELDS + 4))
+                .map(|_| if next(5) == 0 { next(256) as u8 } else { next(known) as u8 })
+                .collect();
+            let mut expected: std::vec::Vec<StatField> = std::vec::Vec::new();
+            for &b in &bytes[..(len as usize).min(MAX_STAT_FIELDS).min(bytes.len())] {
+                if let Some(f) = StatField::ALL.into_iter().find(|f| *f as u8 == b) {
+                    if !expected.contains(&f) {
+                        expected.push(f);
+                    }
+                }
+            }
+            let decoded = StatFieldList::decode(len, &bytes);
+            assert_eq!(decoded.as_slice(), expected.as_slice(), "len {len}, bytes {bytes:?}");
+
+            let (len, ids) = decoded.encode();
+            assert_eq!(StatFieldList::decode(len, &ids), decoded, "the selection round-trips");
+        }
+    }
+
     fn list(fields: &[StatField]) -> StatFieldList {
         let mut l = StatFieldList { ids: [StatField::Speed; MAX_STAT_FIELDS], len: 0 };
         for &f in fields {
