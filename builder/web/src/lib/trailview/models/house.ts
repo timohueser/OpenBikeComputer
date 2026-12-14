@@ -112,11 +112,10 @@ function rectangle(x: number, y: number, z: number, down = false): Corner[] {
 /** A slot with its sign. */
 type Bound = [number, number];
 
-/** A box from x0 to x1, y0 to y1 (x0 < x1, y0 < y1) and z slots z0 to z1, with its top in `top` and a floor in `floor`. */
-function box(b: Builder, [x0, x1]: [Bound, Bound], [y0, y1]: [Bound, Bound], [z0, z1]: [number, number], side: number, top: number, floor?: number, dz0 = 0): void {
+/** A box from x0 to x1, y0 to y1 (x0 < x1, y0 < y1) and z slots z0 to z1, with its top in `top`. */
+function box(b: Builder, [x0, x1]: [Bound, Bound], [y0, y1]: [Bound, Bound], [z0, z1]: [number, number], side: number, top: number, dz0 = 0): void {
     const ring = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([[x, sx], [y, sy]]) => ({ x, sx, y, sy }));
     const at = (c: Omit<Corner, 'z'>, z: number, dz = 0) => ({ ...c, z, dz });
-    if (floor !== undefined) b.poly(ring.map(c => at(c, z0, dz0)).reverse(), floor);
     ring.forEach((c, i) => {
         const d = ring[(i + 1) % 4];
         b.poly([at(c, z0, dz0), at(d, z0, dz0), at(d, z1), at(c, z1)], side);
@@ -228,8 +227,8 @@ function gable(dormers: boolean): Mesh {
     pitched(b, { X, Y, Z: { FOOT: Z.BOTTOM, WALL: Z.WALL, EAVE: GZ.EAVE, RIDGE: GZ.RIDGE, HIP: GZ.HIP, TOP: GZ.TOP } });
     const chimney: [Bound, Bound] = [[Y.CHIMNEY, -1], [Y.CHIMNEY, 1]];
     // A chimney stands from 1 m under the ridge.
-    box(b, [[X.C1A, 1], [X.C1B, 1]], chimney, [GZ.RIDGE, GZ.C1], CHIMNEY, CAP, undefined, -100);
-    box(b, [[X.C2B, -1], [X.C2A, -1]], chimney, [GZ.RIDGE, GZ.C2], CHIMNEY, CAP, undefined, -100);
+    box(b, [[X.C1A, 1], [X.C1B, 1]], chimney, [GZ.RIDGE, GZ.C1], CHIMNEY, CAP, -100);
+    box(b, [[X.C2B, -1], [X.C2A, -1]], chimney, [GZ.RIDGE, GZ.C2], CHIMNEY, CAP, -100);
     // On each shaft a slab and a pot.
     for (const [sx, z, unit] of [[1, GZ.C1, X.C1], [-1, GZ.C2, X.C2]]) {
         const at = { x: X.CHIMNEYS, sx, y: 0, z, unit };

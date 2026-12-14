@@ -10,9 +10,7 @@ interface Resources {
     gpu: Gpu;
     lines: GPURenderPipeline;
     fills: GPURenderPipeline;
-    layout: GPUBindGroupLayout;
     depthLayout: GPUBindGroupLayout;
-    frame: GPUBuffer;
     ratio: GPUBuffer;
     group: GPUBindGroup;
 }
@@ -47,7 +45,7 @@ export class PlanDraw {
         const group = gpu.device.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer: frame } }, { binding: 1, resource: { buffer: ratio } }] });
         this.buffers = {};
         this.fresh = true;
-        this.resources = { gpu, lines, fills, layout, depthLayout, frame, ratio, group };
+        this.resources = { gpu, lines, fills, depthLayout, ratio, group };
     }
 
     /**

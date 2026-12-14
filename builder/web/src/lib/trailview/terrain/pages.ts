@@ -5,7 +5,7 @@ import { Failures } from '../stream/failures';
 import { PAGE, type PageData } from '../stream/heights';
 import { TILE_ZOOM, type TerrainSource, stopped } from '../stream/terrain';
 import { NEAR, STAMP_WORDS, type NodeStamps } from './bins';
-import { CELL_LEVEL, COARSEST, distances, FINEST, key, MAP, size, type Node } from './lod';
+import { CELL_LEVEL, cellOf, COARSEST, distances, FINEST, key, MAP, size, type Node } from './lod';
 import type { Source } from './model';
 
 /** The level of the pages that fill the holes: one small tile of zoom 6 spans a view, so the view's own coarse tiles can come after the near field. */
@@ -926,9 +926,6 @@ export const NO_LIMIT = 1e9;
  * that still holds a node whose tile came back has none.
  */
 const raw = (page?: Page) => page?.kind === 'stored' && page.ready;
-
-/** The node of CELL_LEVEL that holds a finer node. */
-const cellOf = ({ level, x, y }: Node): Node => ({ level: CELL_LEVEL, x: x >> (level - CELL_LEVEL), y: y >> (level - CELL_LEVEL) });
 
 /** The bands of `priority` above the error over distance, which is at most size(COARSEST) over a metre. */
 const NEAR_FIELD = 2 ** 30, HOLE = 2 ** 40;

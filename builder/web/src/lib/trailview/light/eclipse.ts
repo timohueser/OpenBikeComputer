@@ -4,9 +4,7 @@
  * covers the sun wherever `celestial.ts` puts the two together.
  */
 
-import type { Body } from './celestial';
-
-type Vec3 = [number, number, number];
+import type { Body, Vec3 } from './celestial';
 
 /** The drawn sun's half width in radians: about twice the real one. */
 export const SUN_DISK = 0.0085;
@@ -24,7 +22,7 @@ const MINIMUM = Date.UTC(2019, 11, 15), CYCLE = 11;
 const NEW_MOON = Date.UTC(2000, 0, 6, 18, 14), MONTH = 29.530589;
 
 const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const smoothstep = (a: number, b: number, x: number) => {
+export const smoothstep = (a: number, b: number, x: number) => {
     const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
     return t * t * (3 - 2 * t);
 };
