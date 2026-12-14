@@ -508,6 +508,15 @@ fn a_card_lost_after_a_line_write_parks() {
     assert_flash_is(&io, &img);
 }
 
+/// In the park band a lost card changes nothing: the entry parks and the record stays.
+#[test]
+fn a_card_lost_in_the_park_band_parks() {
+    let (mut io, state, _img, _update) = armed(9001, true);
+    assert_eq!(io.card_lost(6), Outcome::Park);
+    assert!(io.writes().is_empty());
+    assert_eq!(io.state(), state);
+}
+
 /// A failed attempt-line write leaves the slot untouched: the give-up rule, unless the vector
 /// table is bad.
 #[test]
