@@ -259,7 +259,11 @@ fn the_stored_line_holds_every_track_point_within_the_tolerance() {
         let (mut x, mut y, mut heading) = (0.0_f64, 0.0_f64, rng.range(-3.1, 3.1));
         let mut raw: Vec<Raw> = Vec::new();
         let mut put = |x: f64, y: f64| {
-            raw.push(((7_800_000.0 + x / (M_PER_UDEG * cos_lat)).round() as i32, (LAT0 as f64 + y / M_PER_UDEG).round() as i32, ele))
+            raw.push((
+                (7_800_000.0 + x / (M_PER_UDEG * cos_lat)).round() as i32,
+                (LAT0 as f64 + y / M_PER_UDEG).round() as i32,
+                ele,
+            ))
         };
         put(x, y);
         for _ in 0..rng.range(1.0, 8.0) as usize {
@@ -293,7 +297,10 @@ fn the_stored_line_holds_every_track_point_within_the_tolerance() {
         let stored = route_points(&convert("Generated", &gpx(&raw)));
         for &(lon, lat, _) in &raw {
             let (_, off) = nearest_m((lon, lat), &stored, 0, usize::MAX);
-            assert!(off <= 1.05, "seed {seed}: step {step_m:.1} m: the track point ({lon}, {lat}) is {off:.2} m off the stored line");
+            assert!(
+                off <= 1.05,
+                "seed {seed}: step {step_m:.1} m: the track point ({lon}, {lat}) is {off:.2} m off the stored line"
+            );
         }
     }
 }
