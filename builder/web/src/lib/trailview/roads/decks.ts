@@ -1,7 +1,7 @@
 // The decks of road bridges: the sidewalks that a deck takes from the road that runs on from it, and what gives way to
 // a road that leaves its end, a pure function of the tile's lines. The bridges (structures/bridges.ts) and the point
 // placement (cores.ts) read it.
-import { BRIDGE, isPath, junctionWays, metresPerUnit, PATH, ROAD, walkOf, type Line } from '../terrain/bins';
+import { BRIDGE, isPath, junctionWays, metresPerUnit, PATH, ringsBox, ROAD, walkOf, type Line } from '../terrain/bins';
 import { PARAPET_M } from '../structures/clearance';
 import { LEFT, RIGHT } from '../terrain/town';
 import { stationsOf, type Station } from '../structures/stations';
@@ -125,25 +125,13 @@ export function teesOf(all: Line[]): (line: Line, total: number) => [number, num
 
 /** The decks wider than `line` that it may run on: not those that it runs on into at a joint, and only those whose road comes within its box. */
 export function wider(line: Line, lines: Line[]): Line[] {
-    const joints = new Set([pointKey(line, 0), pointKey(line, line.z.length - 1)]), [x0, y0, x1, y1] = box(line.xy);
+    const joints = new Set([pointKey(line, 0), pointKey(line, line.z.length - 1)]), [x0, y0, x1, y1] = ringsBox([line.xy]);
     const unit = Math.min(metresPerUnit(y0), metresPerUnit(y1));
     return lines.filter(other => {
         if (other.kind !== BRIDGE || other.h <= line.h || joints.has(pointKey(other, 0)) || joints.has(pointKey(other, other.z.length - 1))) return false;
-        const [a0, b0, a1, b1] = box(other.xy), grow = other.h / unit;
+        const [a0, b0, a1, b1] = ringsBox([other.xy]), grow = other.h / unit;
         return a0 - grow <= x1 && a1 + grow >= x0 && b0 - grow <= y1 && b1 + grow >= y0;
     });
-}
-
-/** The box of a line's points: west, north, east, south in world units. */
-function box(xy: ArrayLike<number>): [number, number, number, number] {
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (let i = 0; i < xy.length; i += 2) {
-        x0 = Math.min(x0, xy[i]);
-        x1 = Math.max(x1, xy[i]);
-        y0 = Math.min(y0, xy[i + 1]);
-        y1 = Math.max(y1, xy[i + 1]);
-    }
-    return [x0, y0, x1, y1];
 }
 
 /** Whether a point of a deck lies on the road of one of the wider `decks` within MEET_M of its height. */
