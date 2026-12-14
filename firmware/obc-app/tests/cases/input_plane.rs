@@ -26,30 +26,30 @@ fn drive_split(app: &mut App, plane: &mut InputPlane, t: u32, evs: &[InputEvent]
     app.advance_animations(InputClock(t));
 }
 
-/// A representative session: boot Home → load a route → Map → zoom → enter pan via a hold →
-/// pan → exit. Each step is `(t_ms, events)`; the down/idle pairs straddle the 500 ms hold
-/// threshold so both `Hold` (enter pan) and `BackHold` (exit pan) fire through `gestures.tick`.
+/// A representative session from boot Home into the Route menu: taps, steps, a Select hold and a
+/// Back hold. Each step is `(t_ms, events)`; the down/idle pairs straddle the 500 ms hold threshold
+/// so both `Hold` and `BackHold` fire through `gestures.tick`.
 fn script() -> Vec<(u32, Vec<InputEvent>)> {
     vec![
         (0, vec![down(Button::Select)]),
-        (80, vec![up(Button::Select)]),     // Home press → Menu (Routes selected)
-        (200, vec![down(Button::Select)]),  //
+        (80, vec![up(Button::Select)]), // Home press → Menu (Routes selected)
+        (200, vec![down(Button::Select)]),
         (280, vec![up(Button::Select)]),    // press Routes → Route menu
-        (400, vec![step(1)]),               // Map zoom in
-        (450, vec![step(-1)]),              // Map zoom out
+        (400, vec![step(1)]),               // step down
+        (450, vec![step(-1)]),              // step back
         (600, vec![down(Button::Select)]),  // begin an Select hold…
         (800, vec![]),                      // …charging past the dead zone (overlay live)
-        (1200, vec![]),                     // crosses 500 ms → Hold fires → enter pan
+        (1200, vec![]),                     // crosses 500 ms → Hold fires
         (1260, vec![up(Button::Select)]),   // release (silent after the hold)
-        (1300, vec![step(2)]),              // pan along the axis
-        (1340, vec![down(Button::Select)]), // Select press in pan → toggle axis
+        (1300, vec![step(2)]),              // a double step
+        (1340, vec![down(Button::Select)]), // a Select press
         (1380, vec![up(Button::Select)]),
-        (1400, vec![step(-1)]),           // pan back
+        (1400, vec![step(-1)]),           // step back
         (1500, vec![down(Button::Back)]), // begin a Back hold…
-        (2100, vec![]),                   // …crosses 500 ms → BackHold → exit pan
+        (2100, vec![]),                   // …crosses 500 ms → BackHold
         (2160, vec![up(Button::Back)]),   // release
         (2200, vec![down(Button::Back)]), // a Back tap…
-        (2280, vec![up(Button::Back)]),   // …Map back → Statistics
+        (2280, vec![up(Button::Back)]),   // …and its release
     ]
 }
 

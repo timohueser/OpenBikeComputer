@@ -369,7 +369,7 @@ fn emergency_readouts_fit_all_languages_at_coordinate_and_age_limits() {
                 for (name, drawn) in
                     walk((Screen::Help(help), vec![]), language, &bytes, |app| app.set_sound_available(true))
                 {
-                    assert!(complaint(name, language, &drawn).is_none(), "{:?}", complaint(name, language, &drawn));
+                    assert_eq!(complaint(name, language, &drawn), None);
                 }
             }
         }

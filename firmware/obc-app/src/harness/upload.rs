@@ -15,9 +15,7 @@ fn route_upload(app: &mut App, id: crate::CatalogObjectId, replaced: bool) {
 
 /// Deliberately non-positional durable ids, so a test passing an id where an index is expected
 /// fails loudly.
-fn ids() -> [crate::CatalogObjectId; 3] {
-    [10, 11, 12]
-}
+const IDS: [crate::CatalogObjectId; 3] = [10, 11, 12];
 
 /// An idle app (Home root) with the id-carrying catalog loaded and the boot paint drained. The
 /// idle-return timeout is off, so these popup-timing tests isolate the popup auto-close.
@@ -25,7 +23,7 @@ fn idle_app() -> App {
     let mut app = App::new_idle(AppState::new(0, 0, 0.05));
     app.test_mount_store(); // a device with a card — a ride cannot start without one
     app.set_settings(Settings { idle_return: IdleReturn::Never, ..Settings::default() });
-    app.set_routes_with_ids(&routes(), &ids());
+    app.set_routes_with_ids(&routes(), &IDS);
     let _ = app.take_dirty();
     app
 }

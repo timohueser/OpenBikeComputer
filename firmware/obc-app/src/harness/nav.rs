@@ -66,7 +66,7 @@ fn plan_req(app: &mut App, host: &mut Planner) -> Option<NavRequest> {
 }
 
 /// The executor's terminal answer to the running search.
-fn answer(app: &mut App, host: &mut Planner, result: Result<CatalogObjectId, obc_route::NavError>) {
+fn answer(app: &mut App, host: &mut Planner, result: Result<CatalogObjectId, NavError>) {
     host.answer(app, |token| match result {
         Ok(route) => NavigatorOutcome::PlanFinished { token, route },
         Err(error) => NavigatorOutcome::Failed { token, error: NavigatorError::Plan(error) },
@@ -204,7 +204,6 @@ fn failure_tiers_swap_the_confirm_for_the_right_card() {
     // is the device's honest "too far", so it and only it shows "Too far to route here". A failed
     // map read names the card.
     for err in [NavError::Exhausted, NavError::NoPath, NavError::Read] {
-        let tier = format!("{err:?}");
         let mut app = App::new_idle(AppState::new(POS.0, POS.1, 0.05));
         common::mount_store(&mut app);
         let mut host = Planner::default();
@@ -213,11 +212,11 @@ fn failure_tiers_swap_the_confirm_for_the_right_card() {
         answer(&mut app, &mut host, Err(err));
         match app.top_screen() {
             Screen::NavFail(card) => assert_eq!(card.error(), err),
-            _ => panic!("{tier}: failure swaps in the card"),
+            _ => panic!("{err:?}: failure swaps in the card"),
         }
-        assert_eq!(app.active_route_index(), None, "{tier}: nothing activates on failure");
+        assert_eq!(app.active_route_index(), None, "{err:?}: nothing activates on failure");
         app.apply_gesture(Gesture::Press);
-        assert!(matches!(app.top_screen(), Screen::PoiDetail(_)), "{tier}: any press dismisses to the detail");
+        assert!(matches!(app.top_screen(), Screen::PoiDetail(_)), "{err:?}: any press dismisses to the detail");
     }
 }
 
@@ -518,11 +517,7 @@ fn repeated_debug_requests_stack_one_planning_screen() {
     assert_eq!(request.from, POS);
     assert_eq!(request.to, POI);
     assert!(!app.debug_start_nav((1, 2), (3, 4), "Replacement"));
-    let planning = |app: &App| {
-        // Count via the public seam: answering removes exactly the planning screens it finds.
-        matches!(app.top_screen(), Screen::NavPlanning(_))
-    };
-    assert!(planning(&app));
+    assert!(matches!(app.top_screen(), Screen::NavPlanning(_)));
     assert!(plan_req(&mut app, &mut host).is_none(), "the rejected repeat queues no second plan");
     answer(&mut app, &mut host, Ok(7));
     assert!(matches!(app.top_screen(), Screen::RouteOverview(_)), "the answer lands on the one screen");

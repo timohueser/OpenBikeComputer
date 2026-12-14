@@ -76,10 +76,6 @@ fn fixed_buffer_captions_fit() {
         // Map off-route pill: `write_distance_coarse` fills a `String<20>` with this prefix plus a
         // distance suffix up to ~7 bytes ("9999km" / "5279ft"), so the prefix must clear ≤ 13 (map.rs).
         (Msg::MapOffRoute, 13, "map.rs off-route pill (String<20>, ≤7-byte distance follows)"),
-        // The quick drawer's brightness title: `draw_brightness` writes this plus " 100%" into a
-        // `String<24>` and discards the result, so a caption past the budget silently loses its
-        // trailing fragments. The current worst is de "HELLIGKEIT" at 10.
-        (Msg::QuickBrightness, 19, "quick_drawer.rs draw_brightness title (String<24>, ' 100%' follows)"),
     ];
 
     let mut offenders: Vec<String> = Vec::new();

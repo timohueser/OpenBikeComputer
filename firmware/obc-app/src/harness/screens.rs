@@ -10,7 +10,7 @@ use crate::{
     Alert, App, AppState, CameraMode, Gesture, Mode, PanBasis, PanTool, RecorderIntent, RouteSummary, Settings,
     MAX_ROUTES,
 };
-use embedded_graphics::prelude::RgbColor; // for `Rgb888::r()` in the compositing snapshot
+use embedded_graphics::prelude::RgbColor;
 use obc_map_scene::BBox;
 use obc_ports::{Button, Fix, InputClock};
 
@@ -423,10 +423,10 @@ fn route_menu_with_no_routes_ignores_press() {
 }
 
 /// An Activity in Riding mode and a Navigator following route `r`, with `rec` already recording.
-fn tracking(r: usize, rec: &mut RecorderMachine) -> (Activity, crate::navigator::NavigatorMachine) {
+fn tracking(r: crate::CatalogObjectId, rec: &mut RecorderMachine) -> (Activity, crate::navigator::NavigatorMachine) {
     let act = Activity::new(Mode::Riding);
     let mut navigator = crate::navigator::NavigatorMachine::new();
-    navigator.set_active_route(Some(r as crate::CatalogObjectId));
+    navigator.set_active_route(Some(r));
     rec.test_open();
     (act, navigator)
 }
@@ -908,7 +908,7 @@ fn map_hold_enters_pan_mode() {
 
 #[test]
 fn pan_freezes_camera_against_fixes() {
-    let (mut st, _act) = (AppState::new(0, 0, 1.0), Activity::new(Mode::Riding));
+    let mut st = AppState::new(0, 0, 1.0);
     st.enter_pan(false, 0);
     st.update(&mut ReplayFix(Some(Fix::at(5000, 7000))));
     assert_eq!((st.cam_lon, st.cam_lat), (0, 0), "the frozen camera ignores the fix");
@@ -1178,7 +1178,7 @@ fn the_global_escape_reaches_the_menu_from_every_family() {
         reach(&mut app);
         app.apply_gesture(Gesture::BackHold);
         assert!(matches!(app.top_screen(), Screen::Menu(_)), "the escape did not leave {name}");
-        assert!(!app.ui.stack.iter().any(|s| s.is_overlay()), "a sheet survived the escape from {name}");
+        assert!(!app.debug_stack_has_overlay(), "a sheet survived the escape from {name}");
     }
 }
 
@@ -1586,11 +1586,11 @@ fn a_card_landing_over_a_sheet_takes_the_sheet_with_it() {
     for chord in [crate::input::Chord::Quick, crate::input::Chord::Context] {
         let mut app = App::new(AppState::new(0, 0, 1.0)); // [Home, Map]
         assert!(app.apply_chord(chord));
-        assert!(app.ui.stack.iter().any(|s| s.is_overlay()), "{chord:?} opened a sheet");
+        assert!(app.debug_stack_has_overlay(), "{chord:?} opened a sheet");
 
         app.on_alerts(Alert::RecordingFailed);
         assert!(matches!(app.top_screen(), Screen::Warning(_)), "the card landed");
-        assert!(!app.ui.stack.iter().any(|s| s.is_overlay()), "{chord:?}: the sheet went with it");
+        assert!(!app.debug_stack_has_overlay(), "{chord:?}: the sheet went with it");
 
         app.apply_gesture(Gesture::Press); // dismiss the card
         assert!(matches!(app.top_screen(), Screen::Map(_)), "{chord:?}: dismissing lands on the base");

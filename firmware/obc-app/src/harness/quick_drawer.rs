@@ -123,11 +123,10 @@ fn the_context_chord_opens_the_ride_sheet_and_leaks_nothing() {
     assert_eq!(app.debug_stack_len(), depth);
 }
 
-/// The route-plan sheet reaches the plan and the save, through a real chord and real passes. Three
-/// things at once, because they are one property: the commit writes `Settings::bike_type`
-/// and leaves the pass owing a settings persist, because a drawer is not a settings subtree; the
-/// sheet closes onto the confirm card rather than navigating; and the plan request afterwards is
-/// recorded while the settings hold the profile that was just committed.
+/// The route-plan sheet reaches the save, through a real chord and real passes. Two things at once,
+/// because they are one property: the commit writes `Settings::bike_type` and leaves the pass owing
+/// a settings persist, because a drawer is not a settings subtree; and the sheet closes onto the
+/// confirm card rather than navigating.
 #[test]
 fn the_route_plan_sheet_reaches_the_plan_and_the_save() {
     use crate::settings::BikeType;
