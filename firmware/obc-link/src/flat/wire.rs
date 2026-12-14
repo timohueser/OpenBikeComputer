@@ -284,7 +284,7 @@ const fn reserved_bits() -> Refusal {
     Refusal::new(ErrorCode::InvalidRequest, detail::invalid_request::RESERVED_BITS)
 }
 
-const fn bad_combination() -> Refusal {
+pub(super) const fn bad_combination() -> Refusal {
     Refusal::new(ErrorCode::InvalidRequest, detail::invalid_request::BAD_COMBINATION)
 }
 
@@ -292,7 +292,7 @@ fn u16_at(bytes: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([bytes[at], bytes[at + 1]])
 }
 
-fn u32_at(bytes: &[u8], at: usize) -> u32 {
+pub(super) fn u32_at(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
 }
 
