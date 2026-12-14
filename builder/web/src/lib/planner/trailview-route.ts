@@ -5,12 +5,9 @@ import { cumulative, type Coordinate } from './geo';
 import { gradeBand, gradeBands, profileGrades } from './grade-data';
 import { placeCategories, type PlaceCategory } from './poi-kinds';
 import { profileSamples, type ProfileSample } from './profile-data';
-import type { RoutingLine, Surface } from './routing';
+import type { RoutingLine } from './routing';
 
-export type RouteLook = 'day' | 'grade' | 'surface';
-
-/** The hues of the surface bar, brighter: its muted colours vanish on the terrain. */
-export const surfaceColors: Record<Surface, string> = { Paved: '#5b8fd6', Compacted: '#8cc63f', Gravel: '#f0b429', Dirt: '#e0662a', Rough: '#b84a9c', Unknown: '#77746a' };
+export type RouteLook = 'day' | 'grade';
 
 /** A night of a multi-day plan, in the colour of the day that ends there; a place to sleep shows its kind, else the day's label. */
 export interface RouteNight { coordinate: Coordinate; color: string; category?: PlaceCategory; label: string }
@@ -25,16 +22,15 @@ export interface RouteOverlay {
 
 /**
  * The colours of each edge of `line`: by the day it is ridden on, where `days` end at shares of its length;
- * by the grade bands of the elevation profile; and by its surface.
+ * by the grade bands of the elevation profile.
  */
-export function routeColours(line: Pick<RoutingLine, 'coordinates' | 'elevation' | 'edges'> | undefined, days: readonly { number: number; to: number }[]): Record<RouteLook, string[]> {
+export function routeColours(line: Pick<RoutingLine, 'coordinates' | 'elevation'> | undefined, days: readonly { number: number; to: number }[]): Record<RouteLook, string[]> {
     const lengths = cumulative(line?.coordinates ?? []), total = lengths.at(-1) ?? 0;
     const grades = line && total ? profileGrades(profileSamples(line), total) : [];
     const middles = lengths.slice(1).map((to, i) => (lengths[i] + to) / 2 / (total || 1));
     return {
         day: middles.map(middle => dayColor((days.find(day => middle < day.to) ?? days.at(-1))?.number ?? 1)),
         grade: middles.map((_, i) => gradeBands[gradeBand(grades[i] ?? null)].color),
-        surface: middles.map((_, i) => surfaceColors[line?.edges.surfaces?.[i] ?? 'Unknown']),
     };
 }
 

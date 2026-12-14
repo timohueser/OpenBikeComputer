@@ -2,14 +2,31 @@
     import { onDestroy, tick } from 'svelte';
     import Icon from '../../lib/ui/Icon.svelte';
     import DateStepper from './DateStepper.svelte';
+    import Switch from '../../lib/ui/Switch.svelte';
+    import type { Overlays } from '../../lib/trailview/names';
     import Segmented from '../../lib/ui/Segmented.svelte';
     import { drop } from '../../lib/ui/motion';
     import { clock, daylight } from '../../lib/planner/solar';
     import { TIME_ZONE, today, type View, type Weather } from '../../lib/trailview/view';
 
     type Conditions = Pick<View, 'date' | 'time' | 'weather'>;
-    /** A key with the day, the time and the weather of the view; a click opens a panel under it that changes them. */
-    let { view, onChange }: { view: View; onChange: (change: Partial<Conditions>) => void } = $props();
+    let { view, onChange, onOverlays }: {
+        view: View;
+        onChange: (change: Partial<Conditions>) => void;
+        onOverlays: (options: Overlays) => void;
+    } = $props();
+
+    const defaults: Overlays = { peaks: 'point', towns: true, poi: true };
+    let overlays = $state.raw(defaults);
+    let saved = defaults;
+    const visible = $derived(overlays.peaks !== 'off' || overlays.towns || overlays.poi);
+    $effect(() => { onOverlays(overlays); });
+    function toggleAll() {
+        if (visible) {
+            saved = overlays;
+            overlays = { peaks: 'off', towns: false, poi: false };
+        } else overlays = saved;
+    }
 
     const WEATHER: { value: Weather; label: string; icon: string }[] = [
         { value: 'sunny', label: 'Sunny', icon: 'sun' },
@@ -88,19 +105,17 @@
     } else if (card?.contains(event.target as Node)) event.stopPropagation();
 }}>
     <button type="button" class="chip obc-key" bind:this={chip} aria-expanded={open} aria-controls="trailview-conditions"
-        aria-label={`${day}, ${time}, ${view.weather}. Change the day, the time and the weather`} onclick={() => open ? hide() : show()}>
+        aria-label={`${day}, ${time}, ${view.weather}. Change the day, time, weather and overlays`} onclick={() => open ? hide() : show()}>
         <Icon name={WEATHER.find(weather => weather.value === view.weather)?.icon} />{day} · {time}<Icon name={open ? 'up' : 'down'} size={14} />
     </button>
     {#if open}
-        <div class="card obc-float" id="trailview-conditions" role="group" aria-label="Day, time and weather" bind:this={card} in:drop out:drop={{ leave: true }}>
+        <div class="card obc-float" id="trailview-conditions" role="group" aria-label="Day, time, weather and overlays" bind:this={card} in:drop out:drop={{ leave: true }}>
             <section aria-label="Day">
-                <h3>Day</h3>
-                <!-- "Today" keeps its place and the focus when the day is today, off: the arrows never move under the
-                     pointer, and Escape still closes the card. -->
-                <div class="day">
-                    <div><DateStepper date={draftDay} text={innerWidth < NARROW_PX ? dayText('short') : longDay} label={`Day: ${longDay}. Choose a day`} below onDate={pick} /></div>
-                    <button type="button" class="obc-key obc-small" aria-disabled={draftDay === today()} onclick={() => { if (draftDay !== today()) pick(today()); }}>Today</button>
+                <div class="head">
+                    <h3>Date</h3>
+                    <button type="button" class="obc-key obc-small obc-quiet" aria-disabled={draftDay === today()} onclick={() => { if (draftDay !== today()) pick(today()); }}>Today</button>
                 </div>
+                <DateStepper date={draftDay} text={innerWidth < NARROW_PX ? dayText('short') : longDay} label={`Day: ${longDay}. Choose a day`} below months onDate={pick} />
             </section>
             <section>
                 <label class="head" for="trailview-time"><span>Time</span><strong>{clock(draft)}</strong></label>
@@ -110,6 +125,19 @@
             <section class="weather" aria-label="Weather">
                 <h3>Weather</h3>
                 <Segmented label="Weather" options={WEATHER} value={view.weather} onChange={(weather) => onChange({ weather })} />
+            </section>
+            <section class="overlays" aria-label="Overlays">
+                <div class="head">
+                    <h3>Overlays</h3>
+                    <button type="button" class="obc-key obc-small obc-quiet" onclick={toggleAll}>{visible ? 'Hide all' : 'Restore'}</button>
+                </div>
+                <div class="peaks">
+                    Peaks &amp; passes
+                    <Segmented compact label="Peaks & passes" value={overlays.peaks} onChange={peaks => overlays = { ...overlays, peaks }}
+                        options={[{ value: 'off', label: 'Off' }, { value: 'point', label: 'Point' }, { value: 'rest', label: 'At rest' }]} />
+                </div>
+                <Switch label="Towns & lakes" bind:checked={() => overlays.towns, towns => overlays = { ...overlays, towns }} />
+                <Switch label="Points of interest" bind:checked={() => overlays.poi, poi => overlays = { ...overlays, poi }} />
             </section>
         </div>
     {/if}
@@ -129,7 +157,11 @@
         display: flex;
         flex-direction: column;
         gap: 16px;
-        width: 340px;
+        z-index: 2;
+        width: 358px;
+        max-height: calc(100% - max(12px, env(safe-area-inset-top)) - max(12px, env(safe-area-inset-bottom)) - 46px);
+        overflow: auto;
+        overscroll-behavior: contain;
         box-sizing: border-box;
         padding: 16px;
         font-size: 14px;
@@ -145,20 +177,29 @@
         color: var(--ink-soft);
         font: 13px var(--sans);
     }
-    /* The stepper takes the room that "Today" leaves. Where the two do not fit one row, "Today" falls under the date. */
-    .day {
+    .overlays {
+        padding-top: 8px;
+        border-top: 1px solid var(--line);
+    }
+    .peaks {
         display: flex;
+        align-items: center;
+        justify-content: space-between;
         flex-wrap: wrap;
         gap: 8px;
+        padding-bottom: 4px;
     }
-    .day > div {
-        display: grid;
-        flex: 1 0 auto;
+    .peaks :global(.obc-key) {
+        padding: 0 9px;
+        flex: auto;
     }
     .head {
         display: flex;
         justify-content: space-between;
-        align-items: baseline;
+        align-items: center;
+    }
+    .head:has(button) {
+        margin: -6px -6px -4px 0;
     }
     .head strong {
         font: 700 14px var(--mono);
@@ -209,9 +250,12 @@
         .card {
             right: max(12px, env(safe-area-inset-right));
             width: auto;
+            max-width: 358px;
         }
     }
     @media (max-width: 374px) {
+        .card { padding: 12px; }
+        .peaks :global(.segmented) { flex: 1 0 auto; }
         .weather :global(.obc-key) {
             padding: 0 8px;
         }
