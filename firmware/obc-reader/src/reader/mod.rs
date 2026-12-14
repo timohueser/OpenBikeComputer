@@ -120,19 +120,6 @@ fn fixed_chunk_range(
     Some((start, end))
 }
 
-/// The OBCM header fields that describe a map without touching any geometry, decoded before any
-/// style table, index or chunk byte is read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct MapHeader {
-    pub version: u8,
-    pub bbox: BBox,
-    /// User-position marker color (RGB565).
-    pub marker_colors: [u16; 2],
-    /// The file's offset unit. Every scaled field in the file resolves against this value.
-    pub scale: OffsetScale,
-    pub terrain: Option<TerrainRegion>,
-}
-
 /// The terrain region: a byte window at the file tail holding one OBCT container verbatim.
 ///
 /// A reader hands this over; it does not parse it. Every offset inside the container is relative
@@ -145,40 +132,6 @@ pub struct TerrainRegion {
     /// rounded up and the tail is filler: a consumer must bound its reads by the container's own
     /// structure.
     pub len: u64,
-}
-
-/// Decode and validate the fixed OBCM header: magic, version, bbox, marker color, offset scale and
-/// terrain region.
-///
-/// The version byte is a hard cut in both directions, and the refusal is the file's: a section
-/// offset that means the wrong unit lands somewhere plausible rather than obviously wrong.
-pub(crate) fn parse_header(h: &[u8; HEADER_LEN]) -> Result<MapHeader, Error> {
-    if h[0..4] != MAGIC {
-        return Err(Error::BadMagic);
-    }
-    let version = h[4];
-    if version != VERSION {
-        return Err(Error::BadVersion);
-    }
-    // Header field order: lat, lon, lat, lon.
-    let min_lat = rd_i32(h, 5);
-    let min_lon = rd_i32(h, 9);
-    let max_lat = rd_i32(h, 13);
-    let max_lon = rd_i32(h, 17);
-    let marker_colors = [rd_u16(h, 30), rd_u16(h, HEADER_DARK_MARKER_COLOR_OFF)];
-    let scale = OffsetScale::new(h[HEADER_OFFSET_SCALE_OFF]).map_err(|_| Error::BadScale)?;
-    // `0` means no elevation, and `Terrain Length` must then be `0` too.
-    let terrain_offset = scale.offset(rd_u32(h, HEADER_TERRAIN_OFFSET_OFF));
-    let terrain_len = scale.offset(rd_u32(h, HEADER_TERRAIN_LENGTH_OFF));
-    if terrain_offset.is_zero() != terrain_len.is_zero() {
-        return Err(Error::BadOffset);
-    }
-    let terrain = if terrain_offset.is_zero() {
-        None
-    } else {
-        Some(TerrainRegion { offset: terrain_offset.bytes(), len: terrain_len.bytes() })
-    };
-    Ok(MapHeader { version, bbox: BBox { min_lon, min_lat, max_lon, max_lat }, marker_colors, scale, terrain })
 }
 
 /// An authored presentation carried by every map.
@@ -196,40 +149,73 @@ impl MapStyleSet {
     }
 }
 
-/// The prefix every OBCM parse begins with, decoded and bounds-checked once: the fixed header plus
-/// the LOD table's position.
-pub(crate) struct HeaderPrologue {
-    /// The raw header bytes, kept so a caller can decode the fields the prologue does not own.
-    pub header: [u8; HEADER_LEN],
-    pub map: MapHeader,
-    pub lod_count: usize,
-    pub lod_table_offset: u64,
+/// The fixed OBCM header, decoded and bounds-checked before any style table, index or chunk byte
+/// is read.
+struct HeaderPrologue {
+    /// The raw header bytes, kept so the caller can decode the fields the prologue does not own.
+    header: [u8; HEADER_LEN],
+    version: u8,
+    bbox: BBox,
+    /// User-position marker color (RGB565).
+    marker_colors: [u16; 2],
+    /// The file's offset unit. Every scaled field in the file resolves against this value.
+    scale: OffsetScale,
+    terrain: Option<TerrainRegion>,
+    lod_count: usize,
+    lod_table_offset: u64,
     /// The file's length, already read from the source.
-    pub total: u64,
+    total: u64,
 }
 
-/// Read and validate the shared prologue. A file shorter than the header, with the wrong magic or
+/// Read and validate the prologue. A file shorter than the header, with the wrong magic or
 /// version, or with a LOD table that is empty, wraps `u64` or runs past EOF is rejected here.
-pub(crate) fn parse_prologue(src: &dyn ByteSource) -> Result<HeaderPrologue, Error> {
+///
+/// The version byte is a hard cut in both directions, and the refusal is the file's: a section
+/// offset that means the wrong unit lands somewhere plausible rather than obviously wrong.
+fn parse_prologue(src: &dyn ByteSource) -> Result<HeaderPrologue, Error> {
     let total = src.len();
     if total < HEADER_LEN as u64 {
         return Err(Error::TooShort);
     }
     let mut header = [0u8; HEADER_LEN];
     src.read_at(0, &mut header).map_err(Error::Source)?;
-    let map = parse_header(&header)?;
-    let lod_count = header[25] as usize;
-    let lod_table_offset = map.scale.offset(rd_u32(&header, 26)).bytes();
-    if lod_count == 0 {
+    if header[0..4] != MAGIC {
+        return Err(Error::BadMagic);
+    }
+    let version = header[4];
+    if version != VERSION {
+        return Err(Error::BadVersion);
+    }
+    // Header field order: lat, lon, lat, lon.
+    let bbox = BBox {
+        min_lat: rd_i32(&header, 5),
+        min_lon: rd_i32(&header, 9),
+        max_lat: rd_i32(&header, 13),
+        max_lon: rd_i32(&header, 17),
+    };
+    let marker_colors = [rd_u16(&header, 30), rd_u16(&header, HEADER_DARK_MARKER_COLOR_OFF)];
+    let scale = OffsetScale::new(header[HEADER_OFFSET_SCALE_OFF]).map_err(|_| Error::BadScale)?;
+    // `0` means no elevation, and `Terrain Length` must then be `0` too.
+    let terrain_offset = scale.offset(rd_u32(&header, HEADER_TERRAIN_OFFSET_OFF));
+    let terrain_len = scale.offset(rd_u32(&header, HEADER_TERRAIN_LENGTH_OFF));
+    if terrain_offset.is_zero() != terrain_len.is_zero() {
         return Err(Error::BadOffset);
     }
-    if let Some(region) = map.terrain {
+    let terrain = if terrain_offset.is_zero() {
+        None
+    } else {
         // The window has to be inside the file it is a window onto; what is in it is the terrain
         // consumer's problem.
-        let end = region.offset.checked_add(region.len).ok_or(Error::BadOffset)?;
+        let end = terrain_offset.bytes().checked_add(terrain_len.bytes()).ok_or(Error::BadOffset)?;
         if end > total {
             return Err(Error::BadOffset);
         }
+        Some(TerrainRegion { offset: terrain_offset.bytes(), len: terrain_len.bytes() })
+    };
+    let lod_count = header[25] as usize;
+    let lod_table_offset = scale.offset(rd_u32(&header, 26)).bytes();
+    if lod_count == 0 {
+        return Err(Error::BadOffset);
     }
     crate::landmarks::map_region(&header, total)?;
     // Checked: `lod_table_offset` is an arbitrary header u32 scaled by an arbitrary unit, so the
@@ -241,7 +227,7 @@ pub(crate) fn parse_prologue(src: &dyn ByteSource) -> Result<HeaderPrologue, Err
     if lod_table_end > total {
         return Err(Error::BadOffset);
     }
-    Ok(HeaderPrologue { header, map, lod_count, lod_table_offset, total })
+    Ok(HeaderPrologue { header, version, bbox, marker_colors, scale, terrain, lod_count, lod_table_offset, total })
 }
 
 type StyleTables = [[Option<Style>; 256]; 2];
@@ -288,8 +274,8 @@ impl MapTables {
     /// Parse directly into the caller's slot without a table-sized stack temporary.
     /// The slot is reusable after an error; only success returns readable tables.
     pub fn parse_in_place<'a>(src: &dyn ByteSource, slot: &'a mut MaybeUninit<Self>) -> Result<&'a Self, Error> {
-        let HeaderPrologue { header, map, lod_count, lod_table_offset, total } = parse_prologue(src)?;
-        let MapHeader { version, bbox, marker_colors, scale, terrain } = map;
+        let HeaderPrologue { header, version, bbox, marker_colors, scale, terrain, lod_count, lod_table_offset, total } =
+            parse_prologue(src)?;
         let style_offset = scale.offset(rd_u32(&header, 21)).bytes();
         let dark_style_offset = scale.offset(rd_u32(&header, HEADER_DARK_STYLE_OFFSET_OFF)).bytes();
         let poi_section_offset = scale.offset(rd_u32(&header, 32)).bytes();
@@ -620,6 +606,15 @@ fn parse_style_record(buf: &[u8], o: usize) -> Style {
     };
     let style_flags = StyleFlags::new(line, flags & STYLE_FIXED_WIDTH_BIT != 0, flags & STYLE_TERRAIN_LAYER_BIT != 0);
     Style { id, z_index, color, weight, priority, flags: style_flags, color2 }
+}
+
+/// Widen `bbox` to hold the point.
+#[inline]
+fn grow(bbox: &mut BBox, (lon, lat): (i32, i32)) {
+    bbox.min_lon = bbox.min_lon.min(lon);
+    bbox.max_lon = bbox.max_lon.max(lon);
+    bbox.min_lat = bbox.min_lat.min(lat);
+    bbox.max_lat = bbox.max_lat.max(lat);
 }
 
 fn intersect_bbox(a: &BBox, b: &BBox) -> Option<BBox> {
