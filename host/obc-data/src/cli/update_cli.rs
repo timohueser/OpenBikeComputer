@@ -55,10 +55,9 @@ pub struct UpdateArgs {
     /// area reads the newest version that the serving release read of the source.
     #[arg(long, value_delimiter = ',')]
     only: Vec<String>,
-    /// Keep these layers as the serving release has them: they bake only when their own format
-    /// changed or a layer that they read bakes.
-    #[arg(long, value_delimiter = ',', conflicts_with = "only")]
-    keep: Vec<String>,
+    /// Catch up terrain or trailview to the served road data in a normal update.
+    #[arg(long, value_name="terrain|trailview", conflicts_with_all=["only","source","region","bbox","add","remove"])]
+    refresh: Option<String>,
     /// Make the review in a run: fetch what it reads, write it, and bake nothing.
     #[arg(long)]
     dry_run: bool,
@@ -80,8 +79,8 @@ impl UpdateArgs {
         if !self.only.is_empty() {
             flag("only", &self.only.join(","));
         }
-        if !self.keep.is_empty() {
-            flag("keep", &self.keep.join(","));
+        if let Some(refresh) = &self.refresh {
+            flag("refresh", refresh);
         }
         args
     }
@@ -97,7 +96,7 @@ impl UpdateArgs {
         Asked {
             sources: self.source.clone(),
             only: self.only.clone(),
-            keep: self.keep.clone(),
+            refresh: self.refresh.clone(),
             expect: self.expect.clone(),
         }
     }
@@ -114,7 +113,7 @@ pub(super) struct Asked {
     /// The versions of `--source`.
     pub sources: Vec<(String, String)>,
     pub only: Vec<String>,
-    pub keep: Vec<String>,
+    pub refresh: Option<String>,
     pub expect: Option<String>,
 }
 
@@ -420,12 +419,11 @@ pub(super) fn prepare(
     let same_region = |release: &Release| {
         release.settings.region == settings.region && release.settings.definitions == settings.definitions
     };
-    if !asked.keep.is_empty() && !serving.as_ref().is_some_and(same_region) {
+    let same_region = serving.as_ref().is_some_and(same_region);
+    if !same_region && (asked.refresh.is_some() || serving.is_some() && !asked.only.is_empty()) {
         return Err(Code::Usage
-            .error(format!(
-                "--keep: target `{name}` serves no release, or this update changes its region or the region's definition"
-            ))
-            .fix("Drop `--keep`, or keep the region as the target serves it."));
+            .error("A selective update needs the serving region unchanged.")
+            .fix("Run a normal update of the region first."));
     }
     if settings.region.is_empty() {
         return Err(Code::Usage
@@ -496,7 +494,26 @@ pub(super) fn prepare(
     }
     let release: BTreeMap<&str, &Output> =
         served.iter().flat_map(|files| &files.outputs).map(|output| (output.step.as_str(), output)).collect();
-    let update = changes::update(store, &listed.steps, &release, &asked.only, &asked.keep)?;
+    let mut deferred = if same_region { crate::product::refreshes(products) } else { Vec::new() };
+    let refresh = if let Some(name) = &asked.refresh {
+        let rule = deferred
+            .iter()
+            .find(|r| r.name == name && listed.steps.iter().any(|s| s.reads().any(|input| r.applies(s, input))))
+            .copied()
+            .ok_or_else(|| Code::Usage.error(format!("No refresh `{name}` is available on this target.")))?;
+        deferred.retain(|r| r.name != name);
+        Some(rule)
+    } else {
+        None
+    };
+    let update = changes::update(store, &listed.steps, &release, &asked.only, &deferred)?;
+    if let Some(rule) = refresh {
+        if !update.kept.contains_key(rule.input) && !update.unheld.contains(rule.input) {
+            return Err(Code::Blocked
+                .error(format!("The refresh input `{}` changed.", rule.input))
+                .fix("Run a normal update first."));
+        }
+    }
     same_bytes(store, &listed.steps, &update.kept, served.iter().flat_map(|files| &files.sources))?;
     for fetch in update.plan.fetches() {
         refetchable(store, &fetch, serving.as_ref(), &sources)?;
@@ -518,7 +535,6 @@ pub(super) fn prepare(
         kept: &update.kept,
         layers: &update.layers,
         unheld: &update.unheld,
-        keep: &update.dropped,
         downloads,
         machine: &machine,
         planner_missing,
@@ -528,7 +544,7 @@ pub(super) fn prepare(
     Ok(Prepared { review, base, serving, served, settings, sources, steps: listed.steps, update })
 }
 
-/// Give `inputs` the versions that `asked` names: each `--source`, and under `--only` the version
+/// Give `inputs` the versions that `asked` names: each `--source`, and under `--only` or `--refresh` the version
 /// that the serving release read of each fetch of a source that is not prepared, and for a fetch
 /// that it did not read the newest version that it read of the source.
 pub(super) fn choose(asked: &Asked, sources: &[Source], inputs: &mut Inputs) -> Result<(), Error> {
@@ -548,7 +564,7 @@ pub(super) fn choose(asked: &Asked, sources: &[Source], inputs: &mut Inputs) -> 
             return Err(Code::Usage.error(format!("{flag}: another `--source` names another version of `{id}`")));
         }
     }
-    if asked.only.is_empty() {
+    if asked.only.is_empty() && asked.refresh.is_none() {
         return Ok(());
     }
     let fetched = |id: &str| sources.iter().any(|s| s.id == id && s.fetch.kind != FetchKind::Prepared);
@@ -1019,6 +1035,10 @@ pub(super) mod tests {
     pub(in crate::cli) struct Pipeline;
 
     impl Product for Pipeline {
+        fn refreshes(&self) -> &'static [crate::product::Refresh] {
+            &[crate::product::Refresh { name: "trailview", input: "test/upper", layers: &["scenery"] }]
+        }
+
         fn name(&self) -> &'static str {
             "test"
         }
@@ -1039,6 +1059,11 @@ pub(super) mod tests {
                 return Err(Unplanned::NeedsFetch(vec![wanted]));
             }
             let mut steps = pipeline();
+            if root.join("scenery").exists() {
+                static SCENERY: crate::engine::Layer =
+                    crate::engine::Layer { name: "scenery", ..crate::engine::tests::TEST };
+                steps[1].layer = &SCENERY;
+            }
             steps[2].inputs = vec![snapshot("head", &head, &["head.txt"])];
             crate::engine::tests::revise(root, &mut steps);
             // The file `upper-internal` gives `test/upper` no client file.
@@ -1332,7 +1357,7 @@ pub(super) mod tests {
             remove: Vec::new(),
             source: Vec::new(),
             only: Vec::new(),
-            keep: Vec::new(),
+            refresh: None,
             dry_run: true,
             expect: None,
         };
@@ -1441,58 +1466,48 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn the_runs_that_an_update_starts_read_its_sources_and_keep_its_layers() {
+    fn refresh_uses_the_served_roads_and_is_stable_across_updates() {
         use clap::Parser;
-        let parse =
-            |flags: &[&str]| super::super::Cli::try_parse_from(["obc data", "update", "prod"].iter().chain(flags));
-        let Some(super::super::Command::Update(args)) =
-            parse(&["--source", "head@2026-01-01", "--keep", "a,b"]).unwrap().command
-        else {
-            panic!("an update")
+        let parse = |flags: &[&str]| {
+            super::super::Cli::try_parse_from(
+                ["obc data", "update", "local", "--refresh", "trailview"].iter().chain(flags),
+            )
         };
-        // The arguments of the run that `--dry-run` starts, and before `--expect ID` of the update.
-        assert_eq!(args.settings(), ["update", "prod", "--source", "head@2026-01-01", "--keep", "a,b"]);
-        assert!(parse(&["--keep", "a", "--only", "b"]).is_err(), "--keep and --only conflict");
-    }
-
-    #[test]
-    fn a_kept_layer_stays_as_the_target_serves_it_while_the_other_layers_take_the_new_version() {
-        type Edit = fn(&mut Settings) -> Result<(), Error>;
-        let fixture = fixture("update-keep");
+        let Some(super::super::Command::Update(args)) = parse(&[]).unwrap().command else { panic!() };
+        assert_eq!(args.settings(), ["update", "local", "--refresh", "trailview"]);
+        for flags in [["--source", "head@2"], ["--region", "box"], ["--only", "test"], ["--add", "extra"]] {
+            assert!(parse(&flags).is_err());
+        }
+        let fixture = fixture("update-refresh");
         fixture.with_sources(&[head()]);
-        write(&fixture.root().join("leaves"), "");
+        write(&fixture.root().join("scenery"), "");
         let target = Target::Dir(fixture.scratch.0.join("local"));
-        let (root, products): (_, [&dyn Product; 2]) = (fixture.root(), [&Pipeline, &Counter]);
-        let prepared = |keep: &[&str], edit: Edit| {
-            let keep = keep.iter().map(|layer| layer.to_string()).collect();
-            let asked = Asked { sources: vec![("head".into(), "2".into())], keep, ..Asked::default() };
-            let (code, machine) = ((&products[..], &[][..]), MachineCheck::default());
-            let plan = (Some(&machine), Vec::new as fn() -> Vec<String>);
-            prepare(&root, &fixture.store, &Http::new(), ("local", &target), code, edit, &asked, plan, None)
-        };
-        let refused = |keep: &[&str], edit: Edit| prepared(keep, edit).err().expect("a refusal").message;
-        let nothing_to_keep = "--keep: target `local` serves no release, or this update changes";
-        assert!(refused(&["leaves"], region).starts_with(nothing_to_keep));
+        let refresh = || asked_update(&fixture, &target, &args.asked());
+        assert!(refresh().is_err());
         update(&fixture, &target, region).unwrap();
-        fixture.fetched_version("head", "2", "head.txt", b"head 2\n");
-        let wider: Edit = |settings| {
+        fixture.fetched_version("head", "2", "head.txt", b"newer\n");
+        let roads = reading(&fixture, &target, "2").unwrap();
+        assert_eq!(steps(&roads), ["test/upper"]);
+        assert_eq!(review(&fixture, &target).keep[0].layer, "scenery");
+        assert_eq!(update(&fixture, &target, |_| Ok(())).unwrap().serving, roads.serving);
+        let caught = refresh().unwrap();
+        assert_eq!(steps(&caught), ["test/join", "test/count"]);
+        assert_eq!(refresh().unwrap().serving, caught.serving);
+        assert!(review(&fixture, &target).keep.is_empty());
+
+        // A new region cannot inherit a deferred read, even if a producer's options match.
+        fixture.fetched_version("head", "3", "head.txt", b"third\n");
+        reading(&fixture, &target, "3").unwrap();
+        let wider = |settings: &mut Settings| {
             let area = Area::Box { bbox: Bbox::new([7.0, 47.0, 9.0, 48.0]).unwrap() };
             defined(
                 settings,
                 Region { id: "box".into(), name: "Box".into(), area, countries: Vec::new(), time_zone: None },
             )
         };
-        assert!(refused(&["leaves"], wider).starts_with(nothing_to_keep));
-
-        let review = prepared(&["leaves"], |_| Ok(())).unwrap().review;
-        let keep: Vec<(&str, &str)> =
-            review.keep.iter().map(|kept| (kept.layer.as_str(), kept.text.as_str())).collect();
-        assert_eq!(keep, [("leaves", "stays as baked; does not take head 2")]);
-        let asked =
-            Asked { sources: vec![("head".into(), "2".into())], keep: vec!["leaves".into()], ..Asked::default() };
-        let kept = asked_update(&fixture, &target, &asked).unwrap();
-        assert_eq!(steps(&kept), ["test/upper", "counter/split", "test/join", "test/count"]);
-        assert_eq!(kept.kept, 2, "the two leaves");
+        let forced = Asked { only: vec!["test".into()], ..Asked::default() };
+        assert!(asked(&fixture, &target, &Http::new(), (&forced, &MachineCheck::default()), wider).is_err());
+        assert_eq!(steps(&update(&fixture, &target, wider).unwrap()), ["test/join", "test/count"]);
     }
 
     #[test]

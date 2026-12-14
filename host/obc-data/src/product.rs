@@ -13,7 +13,29 @@ use crate::settings::Settings;
 use crate::sources::{compare_versions, FetchKind, Source};
 use crate::store::{sorted, Store};
 
+/// Changing this input alone need not replace a served layer. A build still reads it.
+#[derive(Clone, Copy)]
+pub struct Refresh {
+    pub name: &'static str,
+    pub input: &'static str,
+    pub layers: &'static [&'static str],
+}
+
+impl Refresh {
+    pub(crate) fn applies(&self, step: &Step, input: &str) -> bool {
+        self.input == input && self.layers.contains(&step.layer.name)
+    }
+}
+
+pub fn refreshes(products: &[&dyn Product]) -> Vec<Refresh> {
+    products.iter().flat_map(|p| p.refreshes()).copied().collect()
+}
+
 pub trait Product: Sync {
+    fn refreshes(&self) -> &'static [Refresh] {
+        &[]
+    }
+
     /// Kebab-case. Each of its step names starts with `<name>/`.
     fn name(&self) -> &'static str;
 

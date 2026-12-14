@@ -15,7 +15,9 @@
     function contents(run: RunSummary): string {
         const at = run.args.indexOf("--only");
         if (at >= 0) return list([...new Set(run.args[at + 1].split(",").map((layer) => contentOf(layer) ?? layer))]);
-        const road = refreshOf(run.args, run.parts);
+        const refresh = run.args.indexOf("--refresh");
+        if (refresh >= 0) return run.args[refresh + 1] === "trailview" ? "Refresh TrailView" : "Refresh terrain";
+        const road = refreshOf(run.args);
         if (road) return `New road data (${day(road, false)})`;
         const cards = cardsOf(run.parts);
         if (cards.length === 1) return titleOf(cards[0]);

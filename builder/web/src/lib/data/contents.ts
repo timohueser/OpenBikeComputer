@@ -149,10 +149,6 @@ export function layerFlags(on: string[]): [string, string][] {
  *  parts. */
 export const withTerrain = (on: string[]): string[] => [...(on.some((id) => id !== "device") ? [TERRAIN.id] : []), ...on];
 
-/** The cards that a refresh of the road data of the contents `on` keeps as baked: TrailView and the
- *  terrain are baked once. */
-export const refreshKeeps = (on: string[]): string[] => [TERRAIN.id, "trailview", "trailview-canopy"].filter((id) => withTerrain(on).includes(id));
-
 /** The card of an output layer, such as `map` for `planner/basemap`; `null` for a layer that only
  *  the apps read, such as the catalogue. */
 export function cardOf(layer: string): string | null {
@@ -174,44 +170,15 @@ export function named(ids: string[], article = true, type: Intl.ListFormatType =
     return new Intl.ListFormat("en-GB", { type }).format(ids.map(name));
 }
 
-/** The layers of `layers` that `--keep` names for the kept cards `keep` that are on. */
-export function keptLayers(keep: string[], on: string[], layers: Layer[]): string[] {
-    const kept = (id: string | null) => !!id && keep.includes(id) && withTerrain(on).includes(id);
-    return layers.filter((layer) => layer.state !== "off" && kept(cardOf(layer.layer))).map((layer) => layer.layer);
-}
-
-/** How a card stands against a release: whether a layer of it is stale, why, and whether `--keep`
- *  holds each cause back. */
-export interface Judged {
-    stale: boolean;
-    text: string;
-    keepable: boolean;
-}
-
-/** How card `id` stands against the release of `layers` while the cards `keep` stay as baked;
- *  `null` when the release lacks it. `--keep` holds another source version, a revision, and an
- *  input of other options or a source, or of a layer that does not bake: one that is not stale, or
- *  one of a kept card that keep holds. It holds no new format, no layer that the release lacks, and
- *  no layer that follows a layer that bakes, such as an operator layer. */
-export function judged(id: string, layers: Layer[], keep: string[] = [], seen: string[] = [id]): Judged | null {
+/** Summarise the engine's current verdict for a card. The review decides the proposed update. */
+export function judged(id: string, layers: Layer[]) {
     const own = layers.filter((layer) => layer.state !== "off" && cardOf(layer.layer) === id);
     if (!own.length) return null;
     const stale = own.filter((layer) => layer.state === "stale");
-    const holds = ({ cause }: Layer): boolean => {
-        if (cause?.kind === "source") return true;
-        if (cause?.kind === "version") return cause.field === "revision" && cause.from != null;
-        if (cause?.kind !== "input" || !cause.name) return false;
-        if (cause.name === "options" || !cause.name.includes("/")) return true;
-        const read = layers.find((layer) => layer.layer === cause.name);
-        const card = cardOf(cause.name);
-        if (!read || !card) return false;
-        if (read.state !== "stale" || seen.includes(card)) return true;
-        return keep.includes(card) && !!judged(card, layers, keep, [...seen, card])?.keepable;
-    };
     // A layer that follows another of the card says nothing new.
     const why = stale.filter(({ cause }) => cause?.kind !== "input");
     const text = [...new Set((why.length ? why : stale).flatMap((layer) => layer.text ?? []))].join("; ");
-    return { stale: !!stale.length, text, keepable: !!stale.length && stale.every(holds) };
+    return { stale: !!stale.length, text, refresh: own.some((layer) => layer.refresh) };
 }
 
 /** The cards whose layers are all in `layers`, as the `--add` flags of a run name them. */

@@ -2,7 +2,7 @@
 // this computer. No state is stored for it: the rules read what the targets serve.
 import { cardOf, cardsOf, CONTENTS, titleOf } from "./contents";
 import { ROAD_DATA } from "./screens";
-import { changes, count, list, short, size, type Layer, type PublishReview, type ReleaseSummary, type RunSummary, type Target } from "./shapes";
+import { changes, count, list, short, size, type PublishReview, type ReleaseSummary, type RunSummary, type Target } from "./shapes";
 
 /** `2026-12-01` as `1 Dec 2026`, as `1 Dec` without the year, or as `1 December 2026` with the
  *  long month. Another version stays as it is. */
@@ -30,19 +30,6 @@ export function roadDays(summary: ReleaseSummary): { road: string | null; trailv
     const road = reads.map((read) => read.version).sort().at(-1) ?? null;
     const lagging = reads.filter((read) => read.version !== road && read.layers.some((layer) => layer.includes("trailview")));
     return { road, trailview: lagging.map((read) => read.version).sort()[0] ?? null };
-}
-
-/** `layers` of a release with `reads`, judged against the road data day `road` of a plan: a layer
- *  that reads the roads of another day is stale. With `""` the update reads the day that the
- *  release read, and the judgement of the overview stands. */
-export function againstRoads(layers: Layer[], reads: ReleaseSummary["reads"], road: string): Layer[] {
-    if (!road) return layers;
-    return layers.map((layer) => {
-        const read = reads.find((at) => at.source === ROAD_DATA && at.layers.includes(layer.layer))?.version;
-        if (!read || read === road || layer.state === "off" || layer.cause?.kind === "version") return layer;
-        const stale = { kind: "source" as const, source: ROAD_DATA, from: read, to: road };
-        return { ...layer, state: "stale", cause: stale, text: `its roads are of ${day(read, false, "long")}` };
-    });
 }
 
 /** `road data 1 Dec 2026, TrailView 1 Nov`; `null` without road data. */
