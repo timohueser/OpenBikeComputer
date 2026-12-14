@@ -165,7 +165,7 @@ pub fn build_min_obcm(marker: u16) -> Vec<u8> {
     poi_dir.resize(align_up(poi_section_off + poi_dir.len()) - poi_section_off, FILLER);
 
     // Empty nav section at the tail: the 40-byte directory + the always-present profile table (the
-    // caller's names, every multiplier 16 = 1.0×, climb-blind — this fixture has no graph to climb).
+    // one `Default` profile, every multiplier 16 = 1.0×, climb-blind — this fixture has no graph to climb).
     // Zero-length index + edge pool "start" just past the profile table.
     let nav_section_off = poi_section_off + poi_dir.len();
     // The 40-byte directory is not a unit multiple, so the profile table starts at the section's
@@ -355,7 +355,7 @@ pub fn wpts_from_obcr(bytes: &[u8]) -> Waypoints {
 }
 
 /// A stored ride's header facts, named and otherwise nominal: enough for a list row and its detail
-/// page. The one builder every ride-list test seeds from.
+/// page.
 pub fn ride_summary(name: &str) -> obc_app::RideSummary {
     obc_app::RideSummary {
         name: heapless::String::try_from(name).unwrap(),
@@ -363,8 +363,6 @@ pub fn ride_summary(name: &str) -> obc_app::RideSummary {
         distance_m: 1_000,
         moving_time_s: 600,
         climb_m: 10,
-        synced: false,
-        synced_at_utc: 0,
         ..Default::default()
     }
 }
@@ -398,14 +396,8 @@ pub const EVERY_CAPABILITY: PlatformSupport = PlatformSupport { bonding: true };
 /// Run one DeviceCore pass at `ms` with the executor's answers — the production frame every host
 /// drives. The ports these suites do not exercise stay empty; a suite that needs one drives
 /// [`App::run_pass`] itself.
-pub fn pass(
-    app: &mut App,
-    ms: u32,
-    outcomes: &mut OutcomeSlots,
-    facts: &mut ExternalFacts,
-    route: Option<&RouteReader<'_>>,
-) -> PassPlan {
-    pass_with_gestures(app, ms, outcomes, facts, route, &[])
+pub fn pass(app: &mut App, ms: u32, outcomes: &mut OutcomeSlots, facts: &mut ExternalFacts) -> PassPlan {
+    pass_with_gestures(app, ms, outcomes, facts, None, &[])
 }
 
 /// [`pass`], with rider input arriving on it. The pass runs outcomes, then input, then Navigator,
@@ -436,7 +428,7 @@ pub fn pass_with_gestures(
 /// One pass with nothing owed — the frame that only collects what the app already decided.
 pub fn quiet_pass(app: &mut App, ms: u32) -> PassPlan {
     let mut facts = ExternalFacts::NONE;
-    pass(app, ms, &mut OutcomeSlots::new(), &mut facts, None)
+    pass(app, ms, &mut OutcomeSlots::new(), &mut facts)
 }
 
 /// The durable object id one quiet pass asks the store to remove, if a hold requested a delete.
@@ -453,7 +445,7 @@ pub fn took_route_delete(app: &mut App, ms: u32) -> Option<obc_app::CatalogObjec
 pub fn mount_store(app: &mut App) {
     let mut facts = ExternalFacts::NONE;
     facts.note_store_revision(StoreRevision { store: StoreIdentity::new(1), revision: Revision::new(1) });
-    pass(app, 0, &mut OutcomeSlots::new(), &mut facts, None);
+    pass(app, 0, &mut OutcomeSlots::new(), &mut facts);
 }
 
 /// A runtime host in miniature. Each [`frame`](Frames::frame) recognises raw button events through

@@ -210,7 +210,7 @@ fn forget_requires_its_exact_result_even_after_disconnect_and_allows_explicit_re
     let mut facts = ExternalFacts::NONE;
     let failed = BondOutcome::Failed { token: first.token(), error: BondError::StoreWriteFailed };
     outcomes.bond.try_put(failed).unwrap();
-    crate::common::pass(&mut app, 3, &mut outcomes, &mut facts, None);
+    crate::common::pass(&mut app, 3, &mut outcomes, &mut facts);
     assert_eq!(app.state.bond_status, BondStatus::Failed(BondError::StoreWriteFailed));
     assert!(crate::common::quiet_pass(&mut app, 4).effects.bond.is_empty(), "no automatic destructive retry");
     app.state.ble_forget_requested = true;
@@ -220,20 +220,20 @@ fn forget_requires_its_exact_result_even_after_disconnect_and_allows_explicit_re
         .bond
         .try_put(BondOutcome::KeysRemoved { token: first.token(), controller: ControllerClearance::Confirmed })
         .unwrap();
-    crate::common::pass(&mut app, 6, &mut outcomes, &mut facts, None);
+    crate::common::pass(&mut app, 6, &mut outcomes, &mut facts);
     assert_eq!(app.state.bond_status, BondStatus::Pending, "a stale success cannot finish the retry");
     let partial = BondOutcome::KeysRemoved { token: retry.token(), controller: ControllerClearance::Unconfirmed };
     outcomes.bond.try_put(partial).unwrap();
-    crate::common::pass(&mut app, 7, &mut outcomes, &mut facts, None);
+    crate::common::pass(&mut app, 7, &mut outcomes, &mut facts);
     assert_eq!(app.state.bond_status, BondStatus::RestartRequired);
     outcomes
         .bond
         .try_put(BondOutcome::KeysRemoved { token: retry.token(), controller: ControllerClearance::Confirmed })
         .unwrap();
-    crate::common::pass(&mut app, 8, &mut outcomes, &mut facts, None);
+    crate::common::pass(&mut app, 8, &mut outcomes, &mut facts);
     assert_eq!(app.state.bond_status, BondStatus::RestartRequired, "terminal answers are one-shot");
     let mut restarted = App::new_idle(AppState::new(0, 0, 1.0));
     outcomes.bond.try_put(partial).unwrap();
-    crate::common::pass(&mut restarted, 9, &mut outcomes, &mut facts, None);
+    crate::common::pass(&mut restarted, 9, &mut outcomes, &mut facts);
     assert_eq!(restarted.state.bond_status, BondStatus::Idle, "reset does not inherit an operation");
 }

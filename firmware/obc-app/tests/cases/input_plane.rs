@@ -37,7 +37,7 @@ fn script() -> Vec<(u32, Vec<InputEvent>)> {
         (280, vec![up(Button::Select)]),    // press Routes → Route menu
         (400, vec![step(1)]),               // step down
         (450, vec![step(-1)]),              // step back
-        (600, vec![down(Button::Select)]),  // begin an Select hold…
+        (600, vec![down(Button::Select)]),  // begin a Select hold…
         (800, vec![]),                      // …charging past the dead zone (overlay live)
         (1200, vec![]),                     // crosses 500 ms → Hold fires
         (1260, vec![up(Button::Select)]),   // release (silent after the hold)
