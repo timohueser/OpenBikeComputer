@@ -1,6 +1,6 @@
 // Bins the features of a node's feature tile for stamp.wgsl and makes the node's water mesh, an owner node's
 // structure meshes and the audit samples, off the main thread.
-import { decodedTile, DEEPEST, heldTile, pinTile, tileBudget, wantTiles, type Feature } from '../stream/features';
+import { decodedTile, DEEPEST, heldTile, onTile, pinTile, tileBudget, wantTiles, type Feature } from '../stream/features';
 import { auditSamples, waterLevels } from './audit-samples';
 import { features as featureShapes, nodeStamps, type Node } from './bins';
 import { waterMesh } from './water-mesh';
@@ -42,20 +42,22 @@ self.onmessage = async ({ data: { id, tile, node, body, what, wanted = [], bytes
         const held = tileFeatures(tile, body);
         if (!held) return void self.postMessage({ id, missing: true });
         const features = await held;
-        if (what === 'samples') {
-            const result = { samples: auditSamples(features, tile, node), ...waterLevels(features, tile) };
-            self.postMessage({ id, result }, { transfer: [result.samples.buffer] });
-        } else if (what === 'meshes') {
-            const result = structureMeshes(features, tile, node), { far, near, anchors, points } = result;
-            const buffers = [far.structures, far.anchored, near.structures, near.anchored].flatMap(mesh => (mesh ? [mesh.vertices, mesh.indices.buffer] : []));
-            self.postMessage({ id, result }, { transfer: [...buffers, ...(anchors ? [anchors] : []), ...(points ? [points.buffer] : [])] });
-        } else {
-            // The structure meshes are a job of their own (`meshes`): a node's stamps never wait for them.
-            const parts = partStamps(features, tile, featureShapes(features, tile).lines);
-            const result = { ...nodeStamps(features, tile, node, true, parts), water: waterMesh(features, tile, node), meshes: null, floors: floorsOf(features, tile, node), portals: portalBoxes(features, tile, node) };
-            const water = result.water ? [result.water.vertices, result.water.indices.buffer] : [];
-            self.postMessage({ id, result }, { transfer: [...(result.data ? [result.data.buffer] : []), ...water, ...[result.floors, result.portals].flatMap(words => (words ? [words.buffer] : []))] });
-        }
+        onTile(`${tile.level}/${tile.x}/${tile.y}`, () => {
+            if (what === 'samples') {
+                const result = { samples: auditSamples(features, tile, node), ...waterLevels(features, tile) };
+                self.postMessage({ id, result }, { transfer: [result.samples.buffer] });
+            } else if (what === 'meshes') {
+                const result = structureMeshes(features, tile, node), { far, near, anchors, points } = result;
+                const buffers = [far.structures, far.anchored, near.structures, near.anchored].flatMap(mesh => (mesh ? [mesh.vertices, mesh.indices.buffer] : []));
+                self.postMessage({ id, result }, { transfer: [...buffers, ...(anchors ? [anchors] : []), ...(points ? [points.buffer] : [])] });
+            } else {
+                // The structure meshes are a job of their own (`meshes`): a node's stamps never wait for them.
+                const parts = partStamps(features, tile, featureShapes(features, tile).lines);
+                const result = { ...nodeStamps(features, tile, node, true, parts), water: waterMesh(features, tile, node), meshes: null, floors: floorsOf(features, tile, node), portals: portalBoxes(features, tile, node) };
+                const water = result.water ? [result.water.vertices, result.water.indices.buffer] : [];
+                self.postMessage({ id, result }, { transfer: [...(result.data ? [result.data.buffer] : []), ...water, ...[result.floors, result.portals].flatMap(words => (words ? [words.buffer] : []))] });
+            }
+        });
     } catch (error) {
         self.postMessage({ id, error: error instanceof Error ? error.message : String(error) });
     }

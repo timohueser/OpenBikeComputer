@@ -1,5 +1,5 @@
 import type { Build } from '../kinds/kind';
-import type { Feature } from '../stream/features';
+import { TileMap, type Feature } from '../stream/features';
 import { BLOCK, door, FARMHOUSE, fittedHomes, HOUSE } from '../structures/house-records';
 import { linesNear, metresPerUnit, PATH, ringDistance, ROAD, RULES, type Node, type Shapes } from '../terrain/bins';
 import { add, gridOf, houseCover, near } from '../terrain/town';
@@ -8,7 +8,7 @@ import { BORDER, GARDEN, LOCAL, PAVING, PLANTING, type Site } from './frontages'
 import { classOf } from './section';
 
 type Yard = Pick<Build, 'shapes' | 'cores' | 'owns' | 'cornered' | 'taken'>;
-const cache = new WeakMap<Shapes, Site[][]>();
+const cache = new TileMap<Shapes, Site[][]>();
 const HOMES = new Set(['yes', 'house', 'detached', 'semidetached_house', 'residential', 'apartments', 'terrace', 'bungalow', 'farm']);
 
 // The same window bay as facade() in houses.wgsl for styles with the standard window scale.

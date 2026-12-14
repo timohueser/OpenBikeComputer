@@ -4,7 +4,7 @@
 // stamp worker and in the Node bake.
 import wasm from './pkg/obc_trailview_parts_bridge_bg.wasm?url&inline';
 import { built, footprints as footprintsOf, initSync, meshes, near_volumes as nearVolumes, volumes } from './pkg/obc_trailview_parts_bridge';
-import type { Feature } from '../stream/features';
+import { TileMap, type Feature } from '../stream/features';
 import { classPaint, headWays, metresPerUnit, TUNNEL, worldPoint, type Line, type PartStamps } from '../terrain/bins';
 import type { Node } from '../terrain/lod';
 import type { StructureMesh } from './mesh';
@@ -19,7 +19,7 @@ function bridge(): void {
 }
 
 /** The part records of each tile as the bridge's JSON holds them, made once; null for a tile without part records. */
-const records = new WeakMap<Feature[], string | null>();
+const records = new TileMap<Feature[], string | null>();
 
 function recordsOf(list: Feature[], tile: Node): string | null {
     let known = records.get(list);
@@ -66,7 +66,7 @@ export function partMeshes(input: string): StructureMesh | null {
 }
 
 /** The volumes of each tile's built parts, as `volumes` of the bridge gives them, made once; null for a tile without part records. */
-const tileVolumes = new WeakMap<Feature[], Float64Array | null>();
+const tileVolumes = new TileMap<Feature[], Float64Array | null>();
 
 /**
  * The boxes (`BOX` of obc-trailview-parts, `BOX` words each) and the floor segments (`FLOOR` words) of the parts near the square
@@ -95,7 +95,7 @@ export function footprints(input: string): number[][] {
 /** The cover over a part starts this far past its collar (`need` of obc-trailview-parts). */
 const COVER_START_M = 1;
 
-const stamped = new WeakMap<Feature[], PartStamps>();
+const stamped = new TileMap<Feature[], PartStamps>();
 
 /** The metres along a line. */
 const lengthOf = (line: Line) => line.z.slice(1).reduce((sum, _, v) => sum + Math.hypot(line.xy[2 * v + 2] - line.xy[2 * v], line.xy[2 * v + 3] - line.xy[2 * v + 1]) * metresPerUnit(line.xy[2 * v + 3]), 0);

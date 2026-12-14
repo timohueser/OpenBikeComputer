@@ -7,6 +7,7 @@ import { unitModel, type Build, type Kind, type Placement } from '../kinds/kind'
 import { classOf, shoulderOf } from './section';
 import { stationsIn } from './cores';
 import { stationAt, type Station } from '../structures/stations';
+import { TileMap } from '../stream/features';
 
 /**
  * A lamp stands SPACING_M from the next, moved up to SEARCH_M along to a free place: on the sidewalk at
@@ -34,7 +35,7 @@ export const lampKind: Kind = {
 };
 
 /** The lamps of each tile, made once: the stations of its lit roads are many, its lamps few. */
-const planned = new WeakMap<Shapes, Placement[]>();
+const planned = new TileMap<Shapes, Placement[]>();
 
 /** Points in a grid, in their order: a point that comes later takes its place with `add`. */
 interface Spots<T extends { x: number; y: number }> { points: T[]; grid: Grid }

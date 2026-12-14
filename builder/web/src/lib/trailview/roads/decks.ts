@@ -5,6 +5,7 @@ import { BRIDGE, isPath, junctionWays, metresPerUnit, PATH, ringsBox, ROAD, walk
 import { PARAPET_M } from '../structures/clearance';
 import { LEFT, RIGHT } from '../terrain/town';
 import { stationsOf, type Station } from '../structures/stations';
+import { TileMap } from '../stream/features';
 
 export { PARAPET_M };
 /** A deck that leaves a road or a deck at a T starts at its edge, if its two ends together lose at most this share of its length. */
@@ -32,7 +33,7 @@ export const isDeck = (line: Line) => line.kind === BRIDGE && !isPath(line) && i
 /** A deck's plan. `walks`: its sidewalks' widths, left and right of its line. `yields`: at its start and at its end, the metres that its left and its right give to a road that leaves there. */
 export interface DeckPlan { walks: [number, number]; yields: [[number, number], [number, number]] }
 
-const plans = new WeakMap<Line[], Map<Line, DeckPlan>>();
+const plans = new TileMap<Line[], Map<Line, DeckPlan>>();
 
 /** The plans of a tile's decks, made once. */
 export function decksOf(lines: Line[]): Map<Line, DeckPlan> {
@@ -95,7 +96,7 @@ const frameOf = (list: Station[]) => (x: number, y: number): [number, number] =>
 
 const pointKey = (line: Line, v: number) => `${line.xy[2 * v]},${line.xy[2 * v + 1]}`;
 
-const tees = new WeakMap<Line[], (line: Line, total: number) => [number, number]>();
+const tees = new TileMap<Line[], (line: Line, total: number) => [number, number]>();
 
 /**
  * Given a bridge line of `total` metres, the metres from its start where its deck starts and ends: short of an end that
