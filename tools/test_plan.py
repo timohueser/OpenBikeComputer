@@ -22,7 +22,7 @@ import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -137,7 +137,6 @@ WHOLE_GRAPH = "whole graph:"
 # The other two reasons that claim the graph as a whole instead of following an edge.
 POLICY_CHANGED = "test policy changed:"
 FOUNDATION_CHANGED = "foundational Rust input changed:"
-WHOLESALE = (WHOLE_GRAPH, POLICY_CHANGED, FOUNDATION_CHANGED)
 
 class PlanError(Exception):
     """The plan or its inputs are invalid."""
@@ -223,16 +222,13 @@ def _target_split(package: Mapping[str, Any]) -> tuple[tuple[str, ...], ...]:
             ordinary.append(target["name"])
     return tuple(sorted(ordinary)), tuple(sorted(fixtures)), tuple(sorted(examples))
 
-def build_cargo_graph(
-    root: Path,
-    metadata_loader: Callable[[Path, str | None], dict[str, Any]] = _cargo_metadata,
-) -> CargoGraph:
+def build_cargo_graph(root: Path) -> CargoGraph:
     raw: dict[str, dict[str, Any]] = {}
     for product_root in PRODUCT_ROOTS:
         manifest = None if product_root == ROOT_WORKSPACE else f"{product_root}/Cargo.toml"
         if manifest is not None and not (root / manifest).exists():
             continue
-        for package in metadata_loader(root, manifest).get("packages", []):
+        for package in _cargo_metadata(root, manifest).get("packages", []):
             try:
                 relative = Path(package["manifest_path"]).resolve().relative_to(root.resolve()).as_posix()
             except ValueError:
@@ -629,19 +625,6 @@ def select(
         units=units,
         packages=sorted(selected_packages),
         errors=sorted(set(errors)),
-    )
-
-def wholesale_reason(units: Iterable[Unit]) -> str:
-    """The first reason that claimed the graph as a whole, or "" when every unit came by edge.
-
-    A foundation input, the test policy and a deleted path with no owner each select nearly
-    everything. That selection says what changed reached the whole repository; it does not say
-    that the whole repository is worth compiling again on one machine.
-    """
-
-    return next(
-        (reason for unit in units for reason in unit.reasons if reason.startswith(WHOLESALE)),
-        "",
     )
 
 def required_jobs(plan: Plan) -> list[str]:

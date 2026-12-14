@@ -11,12 +11,12 @@ use std::process::Command;
 use obc_bake::coverage::Coverage;
 use obc_data::prepared::{Job, Plan, Prepared, Scope};
 use obc_data::product::Wanted;
-use obc_data::regions::{Area, Bbox};
+use obc_data::regions::Bbox;
 use obc_data::sources::Source;
 use planner_router_build::grid::mercator;
 
 use crate::device::box_poly;
-use crate::prepared_tiles::{self, outlines, poly, read_on_day, regions, reuse, Tile, BATCH, IN_A_ROW, RUNNING};
+use crate::prepared_tiles::{self, blocks_of, outlines, planned, read_on_day, reuse, Tile, BATCH, IN_A_ROW, RUNNING};
 
 /// The id of the prepared source.
 pub const ID: &str = "forest";
@@ -42,11 +42,7 @@ pub struct ForestReference {
 pub const FOREST_REFERENCE: ForestReference = ForestReference { tool };
 
 fn tool(root: &Path) -> Result<Command, String> {
-    let mut command = Command::new("uv");
-    command.args(["run", "--locked", "--offline", "--no-default-groups", "--no-python-downloads"]);
-    command.args(["--group", "planner-snow", "--group", "forest-reference", "python", "-m", "tools.forest_reference"]);
-    command.env("UV_PYTHON", obc_data::engine::python_executable(root)?).env("UV_NO_SYNC", "0");
-    Ok(command)
+    prepared_tiles::uv(root, &["planner-snow", "forest-reference"], &["-m", "tools.forest_reference"])
 }
 
 impl Prepared for ForestReference {
@@ -80,23 +76,9 @@ impl Prepared for ForestReference {
         let blocks = match scope {
             None => Some(national(planning.sources)?),
             Some(scope) => {
-                let (regions, id) = regions(scope)?;
-                let mut blocks = Some(BTreeSet::new());
-                for leaf in regions.leaves(&id)? {
-                    match &regions.get(leaf).expect("a leaf is a region").area {
-                        Area::Box { bbox } => {
-                            if let Some(blocks) = &mut blocks {
-                                blocks.extend(region(&Coverage::parse_poly(&box_poly(bbox))?)?);
-                            }
-                        }
-                        Area::Geofabrik { areas } => {
-                            inputs.extend(areas.iter().map(|area| (poly(area, None), None).into()));
-                            blocks = None;
-                        }
-                        Area::Union { .. } => {}
-                    }
-                }
-                blocks
+                let (polygons, outlines) = planned(scope)?;
+                inputs.extend(polygons);
+                outlines.map(|outlines| blocks_of(&outlines, region)).transpose()?
             }
         };
         let mut read: BTreeSet<&str> = BTreeSet::new();
@@ -120,13 +102,7 @@ impl Prepared for ForestReference {
     fn prepare(&self, job: &mut Job) -> Result<(), String> {
         let previous = job.extend(self.format())?;
         let blocks = match outlines(job)? {
-            Some(outlines) => {
-                let mut blocks = BTreeSet::new();
-                for outline in &outlines {
-                    blocks.extend(region(outline)?);
-                }
-                blocks
-            }
+            Some(outlines) => blocks_of(&outlines, region)?,
             None => national(job.sources())?,
         };
         let name = |(x, y): (u32, u32)| format!("10-{x}-{y}");

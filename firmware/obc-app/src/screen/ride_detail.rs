@@ -22,7 +22,7 @@ use obc_route::RideTrackFacts;
 
 use super::vocab::band::{draw_profile, ElevationBand};
 use super::vocab::chrome::{at_cap, empty_state, fit_font, name_chrome, name_frame, stroke2, title_frame};
-use super::vocab::fmt::{duration_hms, write_date_weekday};
+use super::vocab::fmt::{duration_hms, integer, write_date_weekday};
 use super::vocab::library::{climb_arrow, ARROW_W};
 use super::vocab::marquee::fit;
 use super::vocab::rows::{draw_guarded_rows, Guard, GuardedRowsGeometry, MenuItem};
@@ -101,14 +101,10 @@ impl RideDetailScreen {
         self.ride = remap(self.ride).unwrap_or(usize::MAX);
     }
 
-    /// The row is live only when the ride exists and no session records.
-    fn delete_enabled(&self, recording: bool, len: usize) -> bool {
-        len > 0 && self.ride < len && !recording
-    }
-
     /// True while the delete row fills for a hold, which makes the app repaint the charging hold.
+    /// The row is live only when the ride exists and no session records.
     pub(crate) fn selection_is_guarded(&self, recording: bool, rides_len: usize) -> bool {
-        self.delete_enabled(recording, rides_len)
+        self.ride < rides_len && !recording
     }
 
     /// The Delete row, the one rectangle a hold step repaints. It lies under the map band, so a
@@ -128,8 +124,8 @@ impl RideDetailScreen {
             }
             // The completed hold is the confirmation. The host resolves the index to the
             // catalog object and removes it; the list refreshes on its rescan.
-            Gesture::Hold if self.delete_enabled(cx.recorder.recording(), cx.rides.len()) => {
-                cx.activity.request_ride_delete(self.ride.min(cx.rides.len() - 1));
+            Gesture::Hold if self.selection_is_guarded(cx.recorder.recording(), cx.rides.len()) => {
+                cx.activity.request_ride_delete(self.ride);
                 cx.activity.viewed_ride = None;
                 Transition::Pop
             }
@@ -183,7 +179,7 @@ impl RideDetailScreen {
         }
         pager_arrows(cv, w - 14 - counter_w - PAGER_GAP - PAGER_HALF);
 
-        if self.delete_enabled(rx.recording, rx.rides.len()) {
+        if self.selection_is_guarded(rx.recording, rx.rides.len()) {
             let items = [MenuItem { label: rx.t(Msg::RideDetailDeleteRide), guard: Guard::HoldLoses }];
             draw_guarded_rows(cv, &items, 0, rx.hold_progress, delete_row(w, h));
         }
@@ -346,8 +342,8 @@ fn sensor_page(cv: &mut impl Surface, rx: &RenderFrame<'_, '_>, ride: &RideSumma
         cv.vline(COLUMN_RULE_X, COLUMN_RULE.0, COLUMN_RULE.1, 1, RULE);
     }
     let lower = [
-        ride.avg_cadence.map(|v| (rx.t(Msg::RideDetailAvgRpm), number(v), "")),
-        ride.energy_kj.map(|v| (rx.t(Msg::StatfieldKj), number(v), "kJ")),
+        ride.avg_cadence.map(|v| (rx.t(Msg::RideDetailAvgRpm), integer(v.into()), "")),
+        ride.energy_kj.map(|v| (rx.t(Msg::StatfieldKj), integer(v), "kJ")),
     ];
     if lower.iter().any(Option::is_some) {
         cv.hline(COLUMN_X[0], SENSOR_RULE, w - 2 * COLUMN_X[0], RULE);
@@ -383,7 +379,7 @@ fn sensor_column(
     // The caption may run past the bars, as far as the column rule.
     let caption = fit(caption, COLUMN_W - SENSOR_CAPTION_DX + 6, Font::Caption);
     at_cap(cv, &caption, x + SENSOR_CAPTION_DX, SENSOR_CAPTION_CAP, Font::Caption, TextAlign::Left, INK);
-    value_with_unit(cv, x, SENSOR_VALUE_CAP, &number(avg), unit);
+    value_with_unit(cv, x, SENSOR_VALUE_CAP, &integer(avg.into()), unit);
     graph_bars(cv, rect(x, BARS_TOP, COLUMN_W, BARS_BASE - BARS_TOP), series, m, limit);
     cv.hline(x, BARS_BASE, COLUMN_W, RULE);
 }
@@ -409,12 +405,6 @@ fn pager_arrows(cv: &mut impl Surface, cx: i32) {
 
 fn delete_row(w: i32, h: i32) -> GuardedRowsGeometry {
     GuardedRowsGeometry::panel(w, h - 10 - DELETE_ROW_H, DELETE_ROW_H, 0)
-}
-
-fn number(v: impl core::fmt::Display) -> heapless::String<8> {
-    let mut s = heapless::String::new();
-    let _ = write!(s, "{v}");
-    s
 }
 
 #[cfg(test)]

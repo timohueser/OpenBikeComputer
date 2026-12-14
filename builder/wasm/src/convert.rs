@@ -35,8 +35,6 @@ impl core::fmt::Display for ConvertFailure {
     }
 }
 
-impl std::error::Error for ConvertFailure {}
-
 /// Why a conversion failed. The string form ([`ErrorCode::as_str`]) is the wire contract with the
 /// browser wrapper: it lands on the thrown JS `Error` as `.code`, so renaming one breaks the
 /// frontend.

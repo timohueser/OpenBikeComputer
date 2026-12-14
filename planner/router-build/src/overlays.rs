@@ -19,7 +19,7 @@ pub const FILE: &str = "overlays.sqlite";
 /// 4/4096 of the tile beside the way. 1/32 covers both with room to spare.
 const BUFFER: f64 = 1.0 / 32.0;
 
-fn text(error: impl std::fmt::Display) -> String {
+pub(crate) fn text(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
@@ -51,7 +51,7 @@ fn road(tags: &Tags) -> &'static str {
     }
 }
 
-fn rank(network: &str) -> u8 {
+pub(crate) fn rank(network: &str) -> u8 {
     match network {
         "icn" | "iwn" => 4,
         "ncn" | "nwn" => 3,

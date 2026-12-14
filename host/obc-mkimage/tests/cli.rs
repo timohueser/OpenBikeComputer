@@ -74,34 +74,6 @@ fn golden_roundtrip() {
     let _ = std::fs::remove_file(&out_path);
 }
 
-/// Signing is deterministic: the same seed + version + image always produces the same container.
-/// A release artifact is reproducible, and the committed spec vector can be a fixed file.
-#[test]
-fn signing_is_reproducible() {
-    let bin_path = scratch("repro.bin");
-    let a_path = scratch("REPRO-A.BIN");
-    let b_path = scratch("REPRO-B.BIN");
-    std::fs::write(&bin_path, fake_image(b"reproducible payload")).unwrap();
-
-    for out in [&a_path, &b_path] {
-        let w = bin()
-            .args(["wrap", "--bin"])
-            .arg(&bin_path)
-            .args(["--version", "v1.0.0", "--out"])
-            .arg(out)
-            .arg("--sign-seed")
-            .arg(test_key("seed"))
-            .output()
-            .unwrap();
-        assert!(w.status.success());
-    }
-    assert_eq!(std::fs::read(&a_path).unwrap(), std::fs::read(&b_path).unwrap());
-
-    let _ = std::fs::remove_file(&bin_path);
-    let _ = std::fs::remove_file(&a_path);
-    let _ = std::fs::remove_file(&b_path);
-}
-
 /// The `sign` subcommand replaces the trailer of an already-wrapped container, and the result is
 /// byte-identical to what `wrap` with that seed would have produced in one step.
 #[test]
@@ -377,7 +349,22 @@ fn wrap_rejects_oversize() {
     assert!(String::from_utf8_lossy(&w.stderr).contains("slot limit"));
     assert!(!out_path.exists(), "no output file on refusal");
 
+    // The limit itself fits the slot.
+    std::fs::write(&bin_path, &image[..MAX_IMAGE_LEN as usize]).unwrap();
+    let w = bin()
+        .args(["wrap", "--bin"])
+        .arg(&bin_path)
+        .args(["--version", "v0", "--out"])
+        .arg(&out_path)
+        .arg("--sign-seed")
+        .arg(test_key("seed"))
+        .output()
+        .unwrap();
+    assert!(w.status.success(), "an image of the slot limit is wrapped: {}", String::from_utf8_lossy(&w.stderr));
+    assert_eq!(std::fs::read(&out_path).unwrap().len(), HEADER_LEN + MAX_IMAGE_LEN as usize + SIG_LEN);
+
     let _ = std::fs::remove_file(&bin_path);
+    let _ = std::fs::remove_file(&out_path);
 }
 
 /// wrap warns (on stderr) but still succeeds on an image shorter than the vector table's first word

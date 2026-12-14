@@ -57,11 +57,7 @@ fn land_boxes(job: &mut Job) -> Result<Vec<Degrees>, String> {
 }
 
 fn ingest(root: &Path) -> Result<Command, String> {
-    let mut command = Command::new("uv");
-    command.args(["run", "--locked", "--offline", "--no-default-groups", "--no-python-downloads"]);
-    command.args(["--group", "terrain-reference", "python", "host/obc-dem/reference/ingest.py"]);
-    command.env("UV_PYTHON", obc_data::engine::python_executable(root)?).env("UV_NO_SYNC", "0");
-    Ok(command)
+    prepared_tiles::uv(root, &["terrain-reference"], &["host/obc-dem/reference/ingest.py"])
 }
 
 impl Prepared for TerrainReference {
@@ -376,7 +372,6 @@ fn near_land(boxes: &[Degrees], keys: &BTreeMap<CellId, Vec<String>>) -> BTreeSe
     near
 }
 
-/// The national models of `sources` that may be given to others.
 /// The sources that the tiles of each block read.
 fn sources(sources: &[Source], keys: &BTreeMap<CellId, Vec<String>>) -> BTreeMap<CellId, BTreeSet<String>> {
     let ids: BTreeMap<&str, &str> = models(sources).map(|model| (key(model), model.id.as_str())).collect();
@@ -389,6 +384,7 @@ fn sources(sources: &[Source], keys: &BTreeMap<CellId, Vec<String>>) -> BTreeMap
     read
 }
 
+/// The national models of `sources` that may be given to others.
 fn models(sources: &[Source]) -> impl Iterator<Item = &Source> {
     sources.iter().filter(|source| source.id.starts_with("dtm-") && source.redistribute)
 }

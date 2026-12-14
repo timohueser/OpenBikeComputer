@@ -222,6 +222,7 @@ fn relation_geometry(r: &Relation, ways: &BTreeMap<i64, Vec<i64>>, nodes: &[(i64
     polygons(convert(outer)?, convert(inner)?)
 }
 
+#[derive(Default)]
 pub struct Input {
     pub features: Vec<Feature>,
     pub associated: BTreeMap<OsmId, Vec<OsmId>>,
@@ -231,13 +232,7 @@ pub struct Input {
 }
 
 pub fn read(path: &Path) -> Result<Input, Box<dyn std::error::Error>> {
-    let mut input = Input {
-        features: Vec::new(),
-        associated: BTreeMap::new(),
-        labels: BTreeMap::new(),
-        incomplete_geometries: 0,
-        nodes: 0,
-    };
+    let mut input = Input::default();
     let mut nodes = Vec::new();
     let mut ways: Vec<Way> = Vec::new();
     let mut relations = Vec::new();

@@ -7,13 +7,14 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
-use obc_bake::coverage::Coverage;
 use obc_data::prepared::{Job, Plan, Prepared, Scope};
 use obc_data::product::Wanted;
 use obc_data::sources::Source;
 
 use crate::forest_reference::region;
-use crate::prepared_tiles::{self, outlines, planned, read_on_day, reuse, Tile, AT_ONCE, BATCH, IN_A_ROW, RUNNING};
+use crate::prepared_tiles::{
+    self, blocks_of, outlines, planned, read_on_day, reuse, Tile, AT_ONCE, BATCH, IN_A_ROW, RUNNING,
+};
 
 /// The id of the prepared source.
 pub const ID: &str = "colour";
@@ -33,11 +34,7 @@ pub struct ColourReference {
 pub const COLOUR_REFERENCE: ColourReference = ColourReference { tool };
 
 fn tool(root: &Path) -> Result<Command, String> {
-    let mut command = Command::new("uv");
-    command.args(["run", "--locked", "--offline", "--no-default-groups", "--no-python-downloads"]);
-    command.args(["--group", "trailview", "python", "-m", "tools.trailview.colour"]);
-    command.env("UV_PYTHON", obc_data::engine::python_executable(root)?).env("UV_NO_SYNC", "0");
-    Ok(command)
+    prepared_tiles::uv(root, &["trailview"], &["-m", "tools.trailview.colour"])
 }
 
 impl Prepared for ColourReference {
@@ -70,7 +67,7 @@ impl Prepared for ColourReference {
         let (polygons, outlines) = planned(scope)?;
         let mut inputs = vec![(Wanted { source: INPUT.into(), version: None, params: Vec::new() }, None).into()];
         inputs.extend(polygons);
-        let held = outlines.as_deref().map(blocks_of).transpose()?;
+        let held = outlines.map(|outlines| blocks_of(&outlines, region)).transpose()?;
         // The windows and the file of each program, and a batch that waits for its move into the home.
         let running = held.as_ref().map_or(AT_ONCE, |blocks| blocks.len().min(AT_ONCE)) as u64;
         let work_bytes = running * (WINDOW_BYTES + FILE_BYTES) + BATCH as u64 * FILE_BYTES;
@@ -82,7 +79,7 @@ impl Prepared for ColourReference {
     fn prepare(&self, job: &mut Job) -> Result<(), String> {
         let previous = job.extend(FORMAT)?;
         let held: BTreeSet<&str> = previous.iter().flat_map(|manifest| &manifest.files).map(|f| &f.path[..]).collect();
-        let region = blocks_of(&outlines(job)?.ok_or_else(refused)?)?;
+        let region = blocks_of(&outlines(job)?.ok_or_else(refused)?, region)?;
         let year = crate::planner::colour_year()?;
         let tiles: Vec<Tile> = region
             .into_iter()
@@ -110,15 +107,6 @@ impl Prepared for ColourReference {
 
 fn refused() -> String {
     format!("{ID} has a version of a region only. Fix: name --region or --box")
-}
-
-/// The blocks of `crate::forest_reference` that one of `outlines` meets.
-fn blocks_of(outlines: &[Coverage]) -> Result<BTreeSet<(u32, u32)>, String> {
-    let mut found = BTreeSet::new();
-    for outline in outlines {
-        found.extend(region(outline)?);
-    }
-    Ok(found)
 }
 
 /// The files of `blocks` of `year`.

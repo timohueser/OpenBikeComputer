@@ -35,7 +35,7 @@ pub fn step(
         .iter()
         .map(|source| {
             let params = [("area".into(), source.id.clone())];
-            let (_, digest) = file(store, POLY, &source.poly, &params)?;
+            let digest = file(store, POLY, &source.poly, &params)?;
             let poly = std::fs::read_to_string(store.object(&digest)).map_err(|e| Unplanned::Failed(e.to_string()))?;
             Ok((source.id.clone(), poly))
         })

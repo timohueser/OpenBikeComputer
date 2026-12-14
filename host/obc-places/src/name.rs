@@ -168,11 +168,6 @@ pub fn to_repertoire(raw: &str) -> String {
     collapse(&mapped)
 }
 
-/// Every character of `s` has a glyph in the device font.
-fn drawable(s: &str) -> bool {
-    s.chars().all(glyph_supported)
-}
-
 /// The name the device stores: `source` folded into the repertoire, else the first `fallbacks`
 /// entry that folds cleanly, else the fold with the unreachable characters dropped.
 ///
@@ -194,7 +189,7 @@ pub fn device_name<'a>(source: &str, fallbacks: impl IntoIterator<Item = &'a str
 }
 
 fn usable(folded: &str) -> Option<String> {
-    (!folded.is_empty() && drawable(folded)).then(|| folded.to_string())
+    (!folded.is_empty() && folded.chars().all(glyph_supported)).then(|| folded.to_string())
 }
 
 fn collapse(s: &str) -> String {

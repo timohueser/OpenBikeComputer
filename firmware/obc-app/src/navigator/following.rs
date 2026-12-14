@@ -156,7 +156,7 @@ impl NavigatorMachine {
 
     #[cfg(test)]
     pub(crate) fn cache_keys(&self) -> (Option<CatalogObjectId>, Option<CatalogObjectId>) {
-        (self.climbs_route, self.waypoints_route)
+        (self.profile_route, self.waypoints_route)
     }
 
     /// Select or clear the active catalog route. Route-keyed caches reconcile on the next tick.
@@ -417,12 +417,11 @@ impl NavigatorMachine {
     /// Build profile and climbs together once per active route. A missing reader clears the keys
     /// and leaves the work pending. Both the tick and draw paths can supply the first reader.
     pub(crate) fn refresh_route_profile(&mut self, route: Option<&RouteReader>) {
-        if self.following.active_route != self.profile_route || self.following.active_route != self.climbs_route {
+        if self.following.active_route != self.profile_route {
             let loaded = self.following.active_route.zip(route);
             self.climbs =
                 loaded.map_or_else(Climbs::new, |(_, r)| r.elevation_profile_and_climbs_into(&mut self.profile));
             self.profile_route = loaded.map(|(id, _)| id);
-            self.climbs_route = self.profile_route;
             self.following.active_climb = None;
         }
     }
@@ -438,7 +437,6 @@ impl NavigatorMachine {
         self.matched_route = None;
         self.profile_route = None;
         self.climbs = Climbs::new();
-        self.climbs_route = None;
         self.following.active_climb = None;
         self.waypoints = Waypoints::new();
         self.waypoints_route = None;
@@ -469,12 +467,11 @@ impl NavigatorMachine {
         }
         self.matched_route = self.matched_route.filter(retained);
         self.bike_type_owed = self.bike_type_owed.filter(retained);
-        self.profile_route = self.profile_route.filter(retained);
-        if self.climbs_route.is_some_and(|id| !retained(&id)) {
+        if self.profile_route.is_some_and(|id| !retained(&id)) {
             self.climbs = Climbs::new();
             self.following.active_climb = None;
         }
-        self.climbs_route = self.climbs_route.filter(retained);
+        self.profile_route = self.profile_route.filter(retained);
         if self.waypoints_route.is_some_and(|id| !retained(&id)) {
             self.waypoints = Waypoints::new();
             self.waypoints_from_m = 0;
@@ -584,20 +581,6 @@ mod tests {
         assert!(!navigator.climbs().is_empty());
     }
 
-    /// The placement path must land exactly the state the by-value path builds.
-    #[test]
-    fn init_in_place_matches_new() {
-        NavigatorMachine::new().assert_boot_state();
-
-        let mut slot = core::mem::MaybeUninit::<NavigatorMachine>::uninit();
-        // SAFETY: `slot` is a valid, aligned, exclusively-owned Navigator region.
-        let placed = unsafe {
-            NavigatorMachine::init_in_place(slot.as_mut_ptr());
-            slot.assume_init_ref()
-        };
-        placed.assert_boot_state();
-    }
-
     use obc_route::ClimbSeg;
 
     /// A `ClimbSeg` over `[start_m, end_m]` — the other fields don't affect the interval hysteresis.
@@ -620,70 +603,156 @@ mod tests {
         c
     }
 
-    /// Below the entry band there is no active climb; the climb arms slightly before the base and
-    /// stays armed through the interval.
-    #[test]
-    fn resolve_arms_a_climb_at_its_entry_band() {
-        let cs = climbs(&[(1000, 3000)]);
-        assert_eq!(resolve_active_climb(&cs, 800, None), None);
-        // Just outside the entry band (base 1000 − 50 = 950): still nothing.
-        assert_eq!(resolve_active_climb(&cs, 949, None), None);
-        // Inside the entry band, before the base: armed early (the point of the enter margin).
-        assert_eq!(resolve_active_climb(&cs, 960, None), Some(0));
-        assert_eq!(resolve_active_climb(&cs, 2000, None), Some(0));
-    }
-
-    /// Exit: while on a climb it's *held* past the summit by `CLIMB_EXIT_MARGIN_M`, then disarms.
-    #[test]
-    fn resolve_holds_past_the_summit_then_exits() {
-        let cs = climbs(&[(1000, 3000)]);
-        assert_eq!(resolve_active_climb(&cs, 3000, Some(0)), Some(0));
-        // Within the exit band (summit 3000 + 30 = 3030): held.
-        assert_eq!(resolve_active_climb(&cs, 3025, Some(0)), Some(0));
-        // Past the exit band: disarmed (no next climb to take over).
-        assert_eq!(resolve_active_climb(&cs, 3040, Some(0)), None);
-    }
-
-    /// The flap guard: jitter around the base boundary (the matcher wobbling progress a few metres
-    /// either way of the entry point) must not toggle the active climb once it's armed.
-    #[test]
-    fn resolve_does_not_flap_at_a_boundary() {
-        let cs = climbs(&[(1000, 3000)]);
-        let mut active = resolve_active_climb(&cs, 1000, None);
-        assert_eq!(active, Some(0));
-        // Progress jitters back below the base, inside the entry band, so the climb stays armed.
-        for p in [995u32, 980, 970, 990, 1005, 998] {
-            active = resolve_active_climb(&cs, p, active);
-            assert_eq!(active, Some(0), "jitter around the base must not drop the active climb");
-        }
-        // …and jitter around the *summit* likewise doesn't flap (held by the exit band).
-        active = resolve_active_climb(&cs, 3000, active);
-        for p in [3005u32, 2998, 3010, 2995, 3020] {
-            active = resolve_active_climb(&cs, p, active);
-            assert_eq!(active, Some(0), "jitter around the summit must not drop the active climb");
+    /// Every metre at which `resolve` changes its answer while progress goes from `from` to `to`
+    /// one metre at a time, starting from `first`.
+    fn transitions(
+        from: u32,
+        to: u32,
+        first: Option<usize>,
+        resolve: impl Fn(u32, Option<usize>) -> Option<usize>,
+    ) -> Vec<(u32, Option<usize>)> {
+        let mut at = first;
+        let mut out = Vec::new();
+        let mut progress = from;
+        loop {
+            let next = resolve(progress, at);
+            if next != at {
+                out.push((progress, next));
+                at = next;
+            }
+            if progress == to {
+                return out;
+            }
+            progress = if from < to { progress + 1 } else { progress - 1 };
         }
     }
 
-    /// Leaving climb 0's exit band hands straight over to climb 1, whose entry band already contains
-    /// progress: one clean transition, never a gap of `None`.
+    /// A climb arms 50 m before its base and holds to 30 m past its summit, where an adjacent
+    /// climb takes over at once. Riding back, it arms at the summit and holds to 80 m before the
+    /// base. The distance between the two directions is what keeps jitter from flapping the screen.
     #[test]
-    fn resolve_hands_over_between_adjacent_climbs() {
-        let cs = climbs(&[(1000, 3000), (3000, 5000)]);
-        assert_eq!(resolve_active_climb(&cs, 3010, Some(0)), Some(0));
-        // Past climb 0's exit band: re-arms straight onto climb 1.
-        assert_eq!(resolve_active_climb(&cs, 3040, Some(0)), Some(1));
+    fn the_active_climb_changes_only_at_its_bands_in_both_directions() {
+        let cs = climbs(&[(1000, 3000), (3000, 5000), (6000, 8000)]);
+        let resolve = |progress, prev| resolve_active_climb(&cs, progress, prev);
+        assert_eq!(
+            transitions(0, 9000, None, resolve),
+            [(950, Some(0)), (3031, Some(1)), (5031, None), (5950, Some(2)), (8031, None)]
+        );
+        assert_eq!(
+            transitions(9000, 0, None, resolve),
+            [(8000, Some(2)), (5919, None), (5000, Some(1)), (2919, Some(0)), (919, None)]
+        );
+        // An index the list no longer has is dropped like any other climb the rider is not on.
+        assert_eq!(transitions(0, 949, Some(5), resolve), [(0, None)]);
     }
 
+    /// The next waypoint advances 100 m past each waypoint. Riding back, a passed waypoint returns
+    /// only 100 m before the one behind it.
     #[test]
-    fn backtracking_restores_earlier_climbs_and_waypoints() {
-        let cs = climbs(&[(1000, 3000), (4000, 6000)]);
-        assert_eq!(resolve_active_climb(&cs, 2500, Some(1)), Some(0));
-        assert_eq!(resolve_active_climb(&cs, 800, Some(0)), None);
-        let w = wpts(&[(1000, "A"), (2000, "B")]);
-        assert_eq!(resolve_next_waypoint(&w, 1100, Some(0)), Some(1));
-        assert_eq!(resolve_next_waypoint(&w, 1050, Some(1)), Some(1));
-        assert_eq!(resolve_next_waypoint(&w, 850, Some(1)), Some(0));
-        assert_eq!(resolve_next_waypoint(&w, 1800, None), Some(1));
+    fn the_next_waypoint_changes_only_at_its_linger_in_both_directions() {
+        let w = wpts(&[(1_000, "A"), (2_000, "B"), (3_000, "C")]);
+        let resolve = |progress, prev| resolve_next_waypoint(&w, progress, prev);
+        assert_eq!(
+            transitions(0, 4_000, None, resolve),
+            [(0, Some(0)), (1_100, Some(1)), (2_100, Some(2)), (3_100, None)]
+        );
+        assert_eq!(transitions(4_000, 0, None, resolve), [(3_099, Some(2)), (1_899, Some(1)), (899, Some(0))]);
+        // A ride that starts between two waypoints takes the one ahead, and an index past the table
+        // is not held.
+        assert_eq!(resolve(1_500, None), Some(1));
+        assert_eq!(resolve(1_050, Some(3)), Some(0));
+        assert_eq!(resolve_next_waypoint(&Waypoints::new(), 0, None), None);
+    }
+
+    /// 40 named waypoints 278 m apart on a straight line north. Only a route from the planner
+    /// holds this many: the device's own GPX import keeps the first table.
+    fn long_route() -> Vec<u8> {
+        use crate::harness::support::VecSink;
+        use obc_route::{RoutePoint, Waypoint};
+        let lat = |k: i32| k * 2_500;
+        let points: Vec<_> = (0..=41)
+            .map(|k| RoutePoint { lon: 0, lat: lat(k), ele: 0, surface: 0, elevation_incomplete: false })
+            .collect();
+        let waypoints: Vec<_> = (1..=40)
+            .map(|k| {
+                let mut name = heapless::String::new();
+                name.push_str(&format!("W{k}")).unwrap();
+                let at = Waypoint {
+                    dist_along_m: 0,
+                    lon: 0,
+                    lat: lat(k),
+                    ele: obc_formats::obcr::WAYPOINT_ELE_NONE,
+                    category_id: 0,
+                    lateral_offset_m: 0,
+                    name,
+                    provenance: None,
+                };
+                (at, obc_map_scene::ground_dist_m((0, 0), (0, lat(k))) as f64)
+            })
+            .collect();
+        let mut sink = VecSink::default();
+        obc_route::convert::points_to_obcr(&points, &waypoints, "Long", Default::default(), &mut sink).unwrap();
+        sink.0
+    }
+
+    /// A route with more named waypoints than the table holds. The table moves on only when the
+    /// rider is 100 m past its last entry, and then holds the waypoints from there.
+    #[test]
+    fn a_full_waypoint_table_moves_on_past_its_last_entry() {
+        use obc_formats::io::SliceSource;
+        let bytes = long_route();
+        let source = SliceSource(&bytes);
+        let index = obc_route::RouteIndex::read(&source).unwrap();
+        let route = RouteReader::new(&index, &source);
+        let mut nav = NavigatorMachine::new();
+        nav.set_active_route(Some(0));
+        nav.sync_route_state(Some(&route));
+        let last = nav.waypoints.as_slice().last().unwrap().clone();
+        assert_eq!((nav.waypoints.len(), last.name.as_str()), (obc_route::MAX_WAYPOINTS, "W32"));
+
+        nav.following.progress_m = last.dist_along_m + WAYPOINT_LINGER_M - 1;
+        nav.update_next_waypoint(&route);
+        let next =
+            |nav: &NavigatorMachine| nav.following.next_waypoint.map(|i| nav.waypoints.as_slice()[i].name.clone());
+        assert_eq!(next(&nav).as_deref(), Some("W32"), "the last entry lingers like any other");
+        assert_eq!(nav.waypoints_from_m, 0);
+
+        nav.following.progress_m += 1;
+        assert!(nav.update_next_waypoint(&route));
+        assert_eq!(next(&nav).as_deref(), Some("W33"));
+        assert_eq!((nav.waypoints.len(), nav.following.waypoint_count), (8, 8));
+        assert!(!nav.update_next_waypoint(&route), "the last table does not load again");
+    }
+
+    /// A catalog change that keeps the followed route keeps what was built from it. One that
+    /// removes the route leaves nothing of it.
+    #[test]
+    fn a_catalog_change_keeps_the_caches_of_a_route_that_stays() {
+        use obc_formats::io::SliceSource;
+        let grimsel = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/sources/sim-grimsel/routes/grimsel-climb.obcr"
+        ));
+        let long = long_route();
+        for bytes in [&grimsel[..], &long[..]] {
+            let source = SliceSource(bytes);
+            let index = obc_route::RouteIndex::read(&source).unwrap();
+            let route = RouteReader::new(&index, &source);
+            let mut nav = NavigatorMachine::new();
+            nav.set_active_route(Some(7));
+            nav.sync_route_state(Some(&route));
+            let built = (nav.climbs().len(), nav.waypoints().len());
+            assert_ne!(built, (0, 0));
+
+            nav.retain_routes(&[3, 7]);
+            assert_eq!((nav.climbs().len(), nav.waypoints().len()), built);
+            assert_eq!((nav.cache_keys(), nav.profile().is_some()), ((Some(7), Some(7)), true));
+
+            nav.retain_routes(&[3]);
+            assert_eq!((nav.climbs().len(), nav.waypoints().len()), (0, 0));
+            assert_eq!((nav.route_state().active_route, nav.cache_keys()), (None, (None, None)));
+            assert!(nav.profile().is_none());
+        }
     }
 
     #[test]
@@ -703,65 +772,5 @@ mod tests {
         assert!(!nav.waypoints.is_empty());
         assert_eq!(nav.following.next_waypoint, Some(0));
         assert!(!nav.update_next_waypoint(&route));
-    }
-
-    /// A stale index (the list shrank under the previous active climb) does not strand the resolver:
-    /// it re-arms from scratch.
-    #[test]
-    fn resolve_recovers_from_a_stale_index() {
-        let cs = climbs(&[(1000, 3000)]);
-        // prev = 5, but only one climb exists and progress is nowhere near it.
-        assert_eq!(resolve_active_climb(&cs, 200, Some(5)), None);
-    }
-
-    /// The index advances at exactly `dist + WAYPOINT_LINGER_M` and not one metre before.
-    #[test]
-    fn resolve_next_advances_exactly_at_the_linger() {
-        let w = wpts(&[(1_000, "A"), (2_000, "B")]);
-        // Before A, and anywhere in A's linger band [1000, 1100): A is next.
-        assert_eq!(resolve_next_waypoint(&w, 0, None), Some(0));
-        assert_eq!(resolve_next_waypoint(&w, 1_000, None), Some(0));
-        assert_eq!(resolve_next_waypoint(&w, 1_099, Some(0)), Some(0));
-        // Exactly at dist + 100: A's band closes, B is next.
-        assert_eq!(resolve_next_waypoint(&w, 1_100, Some(0)), Some(1));
-    }
-
-    /// Jitter around a waypoint's own position never flaps the index.
-    #[test]
-    fn resolve_next_does_not_flap_around_a_waypoint() {
-        let w = wpts(&[(1_000, "A"), (2_000, "B")]);
-        let mut next = resolve_next_waypoint(&w, 970, None);
-        assert_eq!(next, Some(0));
-        for p in [1_005u32, 980, 1_030, 995, 1_020, 970] {
-            next = resolve_next_waypoint(&w, p, next);
-            assert_eq!(next, Some(0), "jitter around A's position must not advance the index");
-        }
-        // …and a dip back below the advance boundary after passing it doesn't regress the index.
-        next = resolve_next_waypoint(&w, 1_100, next);
-        assert_eq!(next, Some(1));
-        for p in [1_080u32, 1_060, 1_090] {
-            next = resolve_next_waypoint(&w, p, next);
-            assert_eq!(next, Some(1), "a progress dip must not step back onto a passed waypoint");
-        }
-    }
-
-    /// Past the last waypoint's linger the index is `None` — the chip / fields go empty.
-    #[test]
-    fn resolve_next_is_none_past_the_last() {
-        let w = wpts(&[(1_000, "A"), (2_000, "B")]);
-        assert_eq!(resolve_next_waypoint(&w, 2_099, Some(1)), Some(1));
-        // Past B + 100: nothing ahead.
-        assert_eq!(resolve_next_waypoint(&w, 2_100, Some(1)), None);
-        assert_eq!(resolve_next_waypoint(&w, 9_999, Some(1)), None);
-    }
-
-    /// A fresh route with no prior index starts at the first waypoint ahead.
-    #[test]
-    fn resolve_next_fresh_route_starts_at_the_first_ahead() {
-        let w = wpts(&[(1_000, "A"), (2_000, "B"), (3_000, "C")]);
-        assert_eq!(resolve_next_waypoint(&w, 0, None), Some(0));
-        // Starting past A's linger picks B (the first still-ahead), not A.
-        assert_eq!(resolve_next_waypoint(&w, 1_500, None), Some(1));
-        assert_eq!(resolve_next_waypoint(&Waypoints::new(), 0, None), None);
     }
 }

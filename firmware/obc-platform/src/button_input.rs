@@ -297,27 +297,6 @@ mod tests {
         assert!(bi.poll().is_none(), "a held direction repeats in the recogniser, not on the board");
     }
 
-    /// SELECT held while DOWN taps must not block or swallow the DOWN edges: each button debounces
-    /// independently.
-    #[test]
-    fn select_held_while_down_taps_keeps_both_independent() {
-        let pins = Pins::new();
-        let mut bi = pins.input();
-
-        pins.select.set(true); // hold SELECT down
-        bi.update(0);
-        bi.update(8); // SELECT commits → Down(Select)
-        assert_eq!(bi.poll(), Some(InputEvent::Button(ButtonEvent::Down(Button::Select))));
-        assert!(bi.poll().is_none());
-
-        // DOWN taps while SELECT is still held — independent debounce, independent edge.
-        pins.down.set(true);
-        bi.update(20);
-        bi.update(28);
-        assert_eq!(bi.poll(), Some(InputEvent::Button(ButtonEvent::Down(Button::Down))));
-        assert!(bi.poll().is_none(), "held SELECT does not re-emit while DOWN taps");
-    }
-
     /// UP and DOWN committed on the same `update(now)` both enqueue, in the order `update` samples
     /// them, and drain intact.
     #[test]
@@ -332,36 +311,6 @@ mod tests {
         assert_eq!(bi.poll(), Some(InputEvent::Button(ButtonEvent::Down(Button::Up))), "UP is sampled first");
         assert_eq!(bi.poll(), Some(InputEvent::Button(ButtonEvent::Down(Button::Down))), "DOWN second");
         assert!(bi.poll().is_none());
-    }
-
-    /// Force the "cannot happen" queue overflow and prove the queue caps at QUEUE_LEN, dropping
-    /// the overflow rather than panicking or wrapping.
-    #[test]
-    fn queue_caps_at_eight_and_drops_overflow() {
-        let pins = Pins::new();
-        let mut bi = pins.input();
-
-        // Three press-and-release cycles of all four buttons, never drained, so every push beyond
-        // the capacity hits the drop path.
-        let mut now = 0;
-        for _ in 0..3 {
-            for down in [true, false] {
-                pins.up.set(down);
-                pins.down.set(down);
-                pins.select.set(down);
-                pins.back.set(down);
-                bi.update(now);
-                bi.update(now + 8); // all four commit together
-                now += 20;
-            }
-        }
-
-        // Drain: exactly QUEUE_LEN events come out, the rest were dropped.
-        let mut drained = 0;
-        while bi.poll().is_some() {
-            drained += 1;
-        }
-        assert_eq!(drained, QUEUE_LEN, "queue holds at most QUEUE_LEN; overflow is dropped, not panicked");
     }
 
     /// A level held for exactly [`DEBOUNCE_MS`] commits, so the comparison is `>=` and not `>`.

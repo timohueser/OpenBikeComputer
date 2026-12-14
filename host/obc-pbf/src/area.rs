@@ -10,14 +10,17 @@ pub struct Polygon {
 
 impl Polygon {
     pub(crate) fn geometry(&self) -> Result<Geometry, geos::Error> {
-        let exterior = Geometry::create_linear_ring(ring_to_coordseq(&self.exterior))?;
-        let interiors = self
-            .interiors
-            .iter()
-            .map(|ring| Geometry::create_linear_ring(ring_to_coordseq(ring)))
-            .collect::<Result<Vec<_>, _>>()?;
-        Geometry::create_polygon(exterior, interiors)
+        geometry(&self.exterior, &self.interiors)
     }
+}
+
+fn geometry(exterior: &[(f64, f64)], interiors: &[Vec<(f64, f64)>]) -> Result<Geometry, geos::Error> {
+    let exterior = Geometry::create_linear_ring(ring_to_coordseq(exterior))?;
+    let interiors = interiors
+        .iter()
+        .map(|ring| Geometry::create_linear_ring(ring_to_coordseq(ring)))
+        .collect::<Result<Vec<_>, _>>()?;
+    Geometry::create_polygon(exterior, interiors)
 }
 
 /// Simplify a source polygon without changing its topology. A failed result has no polygons.
@@ -50,23 +53,7 @@ pub fn read_coords<G: geos::Geom>(g: &G) -> Vec<(f64, f64)> {
 /// ring, a degenerate ring, or any construction error is rejected.
 pub fn polygon_is_valid(exterior: &[(f64, f64)], interiors: &[Vec<(f64, f64)>]) -> bool {
     // A linear ring needs ≥4 positions (≥3 distinct + closing); fewer make GEOS error.
-    if exterior.len() < 4 {
-        return false;
-    }
-    let Ok(ext) = Geometry::create_linear_ring(ring_to_coordseq(exterior)) else {
-        return false;
-    };
-    let mut holes = Vec::with_capacity(interiors.len());
-    for r in interiors {
-        let Ok(ring) = Geometry::create_linear_ring(ring_to_coordseq(r)) else {
-            return false;
-        };
-        holes.push(ring);
-    }
-    match Geometry::create_polygon(ext, holes) {
-        Ok(p) => p.is_valid().unwrap_or(false),
-        Err(_) => false,
-    }
+    exterior.len() >= 4 && geometry(exterior, interiors).and_then(|p| p.is_valid()).unwrap_or(false)
 }
 
 /// Assemble a multipolygon or boundary relation's member ways into polygons-with-holes.

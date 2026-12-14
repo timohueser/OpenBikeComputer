@@ -18,7 +18,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 
 const etagOf = bytes => createHash('sha256').update(bytes).digest('hex');
 
 /** A folder with the part of the R2 binding that the Worker uses. The etag is the hash of the bytes. */
-export class Folder {
+class Folder {
     constructor(root) {
         this.root = root;
     }
@@ -37,10 +37,9 @@ export class Folder {
     async get(key) {
         const bytes = this.#bytes(key);
         if (!bytes) return null;
-        const response = () => new Response(bytes);
         return {
-            etag: etagOf(bytes), size: bytes.length, body: response().body, httpMetadata: { contentType: TYPES[extname(key)] },
-            json: () => response().json(), text: () => response().text(), arrayBuffer: () => response().arrayBuffer(),
+            etag: etagOf(bytes), body: new Response(bytes).body, httpMetadata: { contentType: TYPES[extname(key)] },
+            json: () => new Response(bytes).json(),
         };
     }
     // No await between the check and the write: of two conditional writes, one loses, as in R2.
@@ -68,7 +67,7 @@ const assets = {
 };
 
 /** A GitHub that keeps each call and numbers the issues from 1. `fail` makes every call throw. */
-export function fakeGithub() {
+function fakeGithub() {
     const calls = [];
     const call = async (method, path, body) => {
         if (call.fail) throw new Error(call.fail);

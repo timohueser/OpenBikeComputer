@@ -96,16 +96,7 @@ impl RouteMatch {
 
     /// Forget all match state, for a route load or swap.
     pub fn reset(&mut self) {
-        self.chunk = 0;
-        self.seg = 0;
-        self.progress_m = 0;
-        self.last_fix = None;
-        self.anchored = false;
-        self.floor_progress_m = 0;
-        self.floor_global_seg = 0;
-        self.off_route = false;
-        self.started = false;
-        self.wide_next = false;
+        *self = Self::new();
     }
 
     /// Install a forward-only navigation floor at `progress_m` and move the cursor to the
