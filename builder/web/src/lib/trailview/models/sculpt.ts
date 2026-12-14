@@ -2,7 +2,7 @@
 // flat leaves and chains of bars, in flat faces of one colour each. Every face turns away from a point inside its part,
 // so no part needs a hand-made winding. A sculpt has a tier: tier 1 builds the same parts with fewer sides and leaves
 // out the fine details, for the far tier of a model.
-import { geometry, Model, type Vec } from './flat';
+import { cross, geometry, Model, sub, type Vec } from './flat';
 import type { FloatMesh } from './model-file';
 
 /** A ring of a skin: its middle, its half-width, its reach above and below the middle, the pitch of its axis above +y in degrees, and how square it is (2 is an ellipse). */
@@ -13,9 +13,7 @@ export interface Ring { at: Vec; w: number; up: number; down: number; pitch: num
  */
 export type Paint = (band: number, top: number, around: number) => number;
 
-export const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 export const along = (a: Vec, d: Vec, k: number): Vec => [a[0] + d[0] * k, a[1] + d[1] * k, a[2] + d[2] * k];
-const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const unit = (a: Vec): Vec => along([0, 0, 0], a, 1 / (Math.hypot(...a) || 1));
 const bend = (v: number, e: number) => Math.sign(v) * Math.abs(v) ** (2 / e);
 

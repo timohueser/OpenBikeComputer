@@ -53,14 +53,12 @@ def build(dump, source, output, component, region, bounds, countries, time_zone,
     is `source`. `credit` is the attribution of the OSM data."""
     import orjson
     import zstandard
-    from shapely.geometry import mapping, shape
 
     output.mkdir(parents=True, exist_ok=True)
     regions = ['germany', 'baden-wuerttemberg'] if region == 'all' else [region]
     writers = {name: Writer(name, output, component) for name in regions}
     start = time.monotonic()
     n = 0
-    outlines = []
     meta = {'source': source, 'time_zone': time_zone.key, 'attribution': credit}
     if bounds:
         meta.update(bounds=bounds, countries=countries)
@@ -104,9 +102,6 @@ def build(dump, source, output, component, region, bounds, countries, time_zone,
                 name = p.get('name', {}).get('name', '')
                 if not bounds and 'baden-wuerttemberg' in writers and (state == 'Baden-Württemberg' or name == 'Baden-Württemberg'):
                     writers['baden-wuerttemberg'].add(p)
-                if p.get('address_type') == 'state' and p.get('geometry'):
-                    geom = mapping(shape(p['geometry']).simplify(.003, preserve_topology=True))
-                    outlines.append({'type': 'Feature', 'properties': {'name': name}, 'geometry': geom})
                 n += 1
                 if n % 100000 == 0:
                     for w in writers.values():
@@ -116,7 +111,6 @@ def build(dump, source, output, component, region, bounds, countries, time_zone,
                     break
             if limit and n >= limit:
                 break
-    (output / 'regions.geojson').write_bytes(orjson.dumps({'type':'FeatureCollection','features':outlines}))
     for w in writers.values():
         if component != 'addresses':
             from content import add
@@ -145,7 +139,6 @@ def step():
     build(dump, name, output, component, options['region'], options['bounds'],
           [country.lower() for country in options['countries']], ZoneInfo(options['time_zone']),
           options['attribution'], landmarks=content('landmarks/content.json'), peaks=content('peaks/peaks.json'))
-    (output / 'regions.geojson').unlink()
     # The key holds no SQLite version, so the metrics record it.
     step_request.metrics(request, {'sqlite': sqlite3.sqlite_version})
 

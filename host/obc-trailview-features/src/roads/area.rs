@@ -287,18 +287,15 @@ pub fn solve_by_area(
                     // glibc keeps what a thread frees for that thread: without this, each thread would hold the
                     // memory of the largest job that it ran.
                     release();
-                    held.keep(job.bytes());
+                    held.kept = job.bytes();
                     drop(held);
                     done.lock().unwrap().push(job);
                 }
             });
         }
     });
-    let mut solved = Solved {
-        ways: features.iter().map(|f| vec![None; f.parts.len()]).collect(),
-        metrics: Metrics::default(),
-        ..Default::default()
-    };
+    let mut solved =
+        Solved { ways: features.iter().map(|f| vec![None; f.parts.len()]).collect(), ..Default::default() };
     let mut pieces: BTreeMap<(usize, usize), Vec<Run>> = BTreeMap::new();
     for job in done.into_inner().unwrap() {
         for (way, runs) in job.found {
@@ -435,13 +432,6 @@ impl Budget {
     }
 }
 
-impl Held<'_> {
-    /// Keep `bytes` when the job ends: its results.
-    fn keep(&mut self, bytes: usize) {
-        self.kept = bytes;
-    }
-}
-
 impl Drop for Held<'_> {
     fn drop(&mut self) {
         let mut state = self.budget.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -493,7 +483,7 @@ mod tests {
         let ((_, mut a), (_, b)) = (budget.next(&estimates).unwrap(), budget.next(&estimates).unwrap());
         assert_eq!(state(&budget), (0, 300, 0, 2));
         // The results of the first job take more than it reserved, while the second still runs.
-        a.keep(250);
+        a.kept = 250;
         drop(a);
         drop(b);
         assert_eq!(state(&budget), (50, 0, 250, 2));

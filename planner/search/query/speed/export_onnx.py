@@ -5,8 +5,7 @@
 The checkpoint contains a trained encoder, heads.safetensors, and labels.json.
 The export rejects missing heads and labels that differ from the decoder schema.
 The output directory gets model.onnx, model.int8.onnx (per-tensor weights), model.int8pc.onnx
-(per-channel weights), the tokenizer files,
-expected_ids.json (the bench sentences with their token ids, for the web and Rust benches) and
+(per-channel weights), the tokenizer files and
 export_report.json (sizes raw/gzip/brotli, int8-vs-fp32 differences).
 """
 import argparse
@@ -85,8 +84,6 @@ def main():
         if (ckpt / f).exists():
             shutil.copy(ckpt / f, out / f)
     tok = Tokenizer.from_file(str(ckpt / "tokenizer.json"))
-    expected = [{"lang": l, "text": s, "ids": tok.encode(s).ids} for l, s in load_sentences(QUERIES, ("en", "de", "fr", "it"))]
-    (out / "expected_ids.json").write_text(json.dumps(expected, ensure_ascii=False))
 
     model = joint_tagger(ckpt)
     if model.intent.out_features != len(label_contract()['intents']) or model.tags.out_features != len(label_contract()['labels']):

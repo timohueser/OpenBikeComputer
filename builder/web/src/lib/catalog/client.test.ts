@@ -42,41 +42,12 @@ function serving(bodies: Record<string, string>) {
 
 function allBodies(over: Record<string, string> = {}): Record<string, string> {
     return {
-        [ROOT_URL]: EXAMPLE_ROOT,
         [FINE_INDEX_URL]: EXAMPLE_CELL_INDEX,
         [SWISS_CELLS_URL]: EXAMPLE_REGION_CELLS,
         [DEFAULT_PREVIEW_URL]: DEFAULT_PREVIEW,
         ...over,
     };
 }
-
-describe("CatalogClient.load", () => {
-    it("reads and validates the root", async () => {
-        const { impl } = serving(allBodies());
-        const client = await CatalogClient.load(ROOT_URL, { fetchImpl: impl });
-        expect(client.catalog.schema.id).toBe("bikepacking");
-        expect(client.baseUrl).toBe(ROOT_URL);
-    });
-
-    it("refuses a relative URL rather than guessing a base", async () => {
-        // Resolving one is a host's job: the web host resolves it against its
-        // `document.baseURI`, and a client that guessed could resolve a CDN path
-        // against the wrong base.
-        await expect(CatalogClient.load("./data/catalog.json", { fetchImpl: serving({}).impl })).rejects.toThrow(
-            CatalogFormatError,
-        );
-    });
-
-    it("surfaces an HTTP failure as itself", async () => {
-        const { impl } = serving({});
-        await expect(CatalogClient.load(ROOT_URL, { fetchImpl: impl })).rejects.toThrow(/404/);
-    });
-
-    it("rejects a root of another envelope", async () => {
-        const { impl } = serving({ [ROOT_URL]: '{"schema_version": 1, "presets": [], "artifacts": []}' });
-        await expect(CatalogClient.load(ROOT_URL, { fetchImpl: impl })).rejects.toThrow(CatalogFormatError);
-    });
-});
 
 describe("CatalogClient.fromBody", () => {
     it("builds a client from a body already in hand, fetching nothing", async () => {
@@ -97,7 +68,7 @@ describe("CatalogClient.fromBody", () => {
         expect(client.object(sha256)).toBe(`https://data.example.org/v2/objects/${sha256}`);
     });
 
-    it("refuses a relative URL exactly as load does", () => {
+    it("refuses a relative URL rather than guessing a base", () => {
         expect(() => CatalogClient.fromBody(EXAMPLE_ROOT, "./data/catalog.json")).toThrow(CatalogFormatError);
     });
 
@@ -109,7 +80,7 @@ describe("CatalogClient.fromBody", () => {
 describe("cellIndex", () => {
     it("verifies the satellite against the root's pin and parses it", async () => {
         const { impl } = serving(allBodies());
-        const client = await CatalogClient.load(ROOT_URL, { fetchImpl: impl });
+        const client = CatalogClient.fromBody(EXAMPLE_ROOT, ROOT_URL, { fetchImpl: impl });
         const fine = await client.cellIndex("fine");
         expect(fine.cells.map((c) => c.id)).toEqual(["18/1204/1052", "18/1204/1053"]);
     });
@@ -118,7 +89,7 @@ describe("cellIndex", () => {
             // A byte the digest did not cover — the failure the pin exists to catch.
         const tampered = EXAMPLE_CELL_INDEX + "\n";
         const { impl } = serving(allBodies({ [FINE_INDEX_URL]: tampered }));
-        const client = await CatalogClient.load(ROOT_URL, { fetchImpl: impl });
+        const client = CatalogClient.fromBody(EXAMPLE_ROOT, ROOT_URL, { fetchImpl: impl });
         await expect(client.cellIndex("fine")).rejects.toThrow(BytesVerificationError);
         // …and the root is retained rather than patched: the client is still
         // usable, and a retry is a retry rather than a reload.
@@ -127,14 +98,14 @@ describe("cellIndex", () => {
 
     it("rejects a satellite of the wrong length before hashing it", async () => {
         const { impl } = serving(allBodies({ [FINE_INDEX_URL]: EXAMPLE_CELL_INDEX + " " }));
-        const client = await CatalogClient.load(ROOT_URL, { fetchImpl: impl });
+        const client = CatalogClient.fromBody(EXAMPLE_ROOT, ROOT_URL, { fetchImpl: impl });
         await expect(client.cellIndex("fine")).rejects.toThrow(/longer than the catalog/);
     });
 
     it("fetches each satellite once, and pins nothing on failure", async () => {
         const bodies = allBodies();
         const { impl, calls } = serving(bodies);
-        const client = await CatalogClient.load(ROOT_URL, { fetchImpl: impl });
+        const client = CatalogClient.fromBody(EXAMPLE_ROOT, ROOT_URL, { fetchImpl: impl });
         await Promise.all([client.cellIndex("fine"), client.cellIndex("fine")]);
         expect(calls.filter((u) => u === FINE_INDEX_URL)).toHaveLength(1);
 
@@ -143,7 +114,7 @@ describe("cellIndex", () => {
         const failing = serving(allBodies({ [FINE_INDEX_URL]: "not json" }));
         // `attempts: 1` so the count below is the number of *loads*, which is what
         // this asserts, rather than the number of attempts each load is worth.
-        const client2 = await CatalogClient.load(ROOT_URL, { fetchImpl: failing.impl, attempts: 1 });
+        const client2 = CatalogClient.fromBody(EXAMPLE_ROOT, ROOT_URL, { fetchImpl: failing.impl, attempts: 1 });
         await expect(client2.cellIndex("fine")).rejects.toThrow();
         await expect(client2.cellIndex("fine")).rejects.toThrow();
         expect(failing.calls.filter((u) => u === FINE_INDEX_URL)).toHaveLength(2);
@@ -163,19 +134,18 @@ describe("cellIndex", () => {
         ref.sha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
         const impl = vi.fn(async (input: RequestInfo | URL) => {
-            if (String(input) === ROOT_URL) return new Response(JSON.stringify(root));
             if (String(input) === objectUrl(ref.sha256)) return new Response(notText as unknown as BodyInit);
             return new Response("no such object", { status: 404, statusText: "Not Found" });
         }) as unknown as typeof fetch;
 
-        const client = await CatalogClient.load(ROOT_URL, { fetchImpl: impl });
+        const client = CatalogClient.fromBody(JSON.stringify(root), ROOT_URL, { fetchImpl: impl });
         await expect(client.cellIndex("fine")).rejects.toThrow(CatalogFormatError);
         await expect(client.cellIndex("fine")).rejects.toThrow(/not valid UTF-8/);
     });
 
     it("has nothing to say about a band the schema does not have", async () => {
         const { impl } = serving(allBodies());
-        const client = await CatalogClient.load(ROOT_URL, { fetchImpl: impl });
+        const client = CatalogClient.fromBody(EXAMPLE_ROOT, ROOT_URL, { fetchImpl: impl });
         await expect(client.cellIndex("vivid")).rejects.toThrow(/no cell index/);
     });
 });
@@ -183,7 +153,7 @@ describe("cellIndex", () => {
 describe("skinPreview", () => {
     it("verifies and memoises the optional PNG bytes", async () => {
         const { impl, calls } = serving(allBodies());
-        const client = await CatalogClient.load(ROOT_URL, { fetchImpl: impl });
+        const client = CatalogClient.fromBody(EXAMPLE_ROOT, ROOT_URL, { fetchImpl: impl });
         const [first, second] = await Promise.all([client.skinPreview("default"), client.skinPreview("default")]);
         expect(new TextDecoder().decode(first!)).toBe(DEFAULT_PREVIEW);
         expect(second).toBe(first);
@@ -193,12 +163,12 @@ describe("skinPreview", () => {
 
     it("refuses preview bytes that do not match the root pin", async () => {
         const { impl } = serving(allBodies({ [DEFAULT_PREVIEW_URL]: `${DEFAULT_PREVIEW}!` }));
-        const client = await CatalogClient.load(ROOT_URL, { fetchImpl: impl });
+        const client = CatalogClient.fromBody(EXAMPLE_ROOT, ROOT_URL, { fetchImpl: impl });
         await expect(client.skinPreview("default")).rejects.toThrow(BytesVerificationError);
     });
 
     it("rejects a skin the catalog does not offer", async () => {
-        const client = await CatalogClient.load(ROOT_URL, { fetchImpl: serving(allBodies()).impl });
+        const client = CatalogClient.fromBody(EXAMPLE_ROOT, ROOT_URL, { fetchImpl: serving(allBodies()).impl });
         await expect(client.skinPreview("moonlight")).rejects.toThrow(/no skin/);
     });
 });
@@ -206,7 +176,7 @@ describe("skinPreview", () => {
 describe("regionCellList", () => {
     it("verifies, parses, and cross-checks against the indices already in hand", async () => {
         const { impl } = serving(allBodies());
-        const client = await CatalogClient.load(ROOT_URL, { fetchImpl: impl });
+        const client = CatalogClient.fromBody(EXAMPLE_ROOT, ROOT_URL, { fetchImpl: impl });
         await client.cellIndex("fine");
         const cells = await client.regionCellList("europe/switzerland");
         expect(cells.cells.fine).toEqual(["18/1204/1052", "18/1204/1053", "18/1204/1055"]);
@@ -227,15 +197,15 @@ describe("regionCellList", () => {
         ref.bytes = new TextEncoder().encode(body).byteLength;
         ref.sha256 = await sha256Hex(body);
 
-        const { impl } = serving(allBodies({ [ROOT_URL]: JSON.stringify(root), [objectUrl(ref.sha256)]: body }));
-        const client = await CatalogClient.load(ROOT_URL, { fetchImpl: impl });
+        const { impl } = serving(allBodies({ [objectUrl(ref.sha256)]: body }));
+        const client = CatalogClient.fromBody(JSON.stringify(root), ROOT_URL, { fetchImpl: impl });
         await client.cellIndex("fine");
         await expect(client.regionCellList("europe/switzerland")).rejects.toThrow(/18\/1204\/1053/);
     });
 
     it("has nothing to say about a region the catalog does not have", async () => {
         const { impl } = serving(allBodies());
-        const client = await CatalogClient.load(ROOT_URL, { fetchImpl: impl });
+        const client = CatalogClient.fromBody(EXAMPLE_ROOT, ROOT_URL, { fetchImpl: impl });
         await expect(client.regionCellList("europe/atlantis")).rejects.toThrow(/no region/);
     });
 });

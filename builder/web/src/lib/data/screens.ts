@@ -74,10 +74,8 @@ export const roadDay = (served: string | null, today = new Date()): string => [o
 
 export function bakeAt(hash: string): BakeRoute {
     const params = new URLSearchParams(hash.split("?")[1] ?? "");
-    const region = params.get("region");
-    const box = params.get("box");
     return {
-        area: region ? { flag: "--region", value: region } : box ? { flag: "--box", value: box } : null,
+        area: dataAt(hash),
         on: params.get("on")?.split(",").filter(Boolean) ?? [],
         day: params.get("day"),
         keep: params.get("keep")?.split(",").filter(Boolean) ?? [],

@@ -6,16 +6,9 @@
     let { legend, label, children }: { legend: Legend; label: string; children?: Snippet } = $props();
 </script>
 
-{#snippet marks()}
-    {#each legend.marks ?? [] as mark (mark.label)}
-        <li><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d={mark.path} stroke-width={mark.width} /></svg>{mark.label}</li>
-    {/each}
-{/snippet}
-
 {#if 'swatches' in legend}
     <ul class="legend" aria-label={label}>
         {#each legend.swatches as swatch (swatch.label)}<li><span class={['swatch', swatch.shape]} class:hatch={swatch.hatch} style:--swatch={swatch.color}></span>{swatch.label}</li>{/each}
-        {@render marks()}
         {@render children?.()}
     </ul>
 {:else}
@@ -24,7 +17,7 @@
             <span class="bar" style:background={`linear-gradient(to right, ${legend.scale.map(stop => stop.color).join(', ')})`}></span>
             <ol aria-hidden="true">{#each legend.scale as stop, i (i)}<li style:left={`${(100 * i) / (legend.scale.length - 1)}%`}>{stop.label}</li>{/each}</ol>
         </div>
-        {#if children || legend.marks}<ul>{@render marks()}{@render children?.()}</ul>{/if}
+        {#if children}<ul>{@render children()}</ul>{/if}
     </div>
 {/if}
 
@@ -42,7 +35,6 @@
        and `--band-share` are the shares of the colour in each. */
     .band { background: linear-gradient(color-mix(in srgb, var(--swatch) var(--line-share), var(--parchment)) 0 0) center / 100% 2px no-repeat,
         color-mix(in srgb, var(--swatch) var(--band-share), var(--parchment)); }
-    .mark { flex: none; width: 20px; height: 20px; margin: -6px -3px; fill: none; stroke: var(--ink); stroke-linecap: round; stroke-linejoin: round; }
     .scale { align-items: flex-start; }
     .ramp { flex: 0 1 auto; width: 260px; min-width: 120px; }
     .bar { display: block; height: 8px; border-radius: 2px; box-shadow: inset 0 0 0 1px var(--line-strong); }

@@ -8,7 +8,7 @@
 
 /** A rotation, rows first. */
 export type Mat3 = [number, number, number, number, number, number, number, number, number];
-type Vec3 = [number, number, number];
+export type Vec3 = [number, number, number];
 
 /** A body as a place sees it: toward its centre in east, north and up, and its radius in radians. */
 export interface Body {

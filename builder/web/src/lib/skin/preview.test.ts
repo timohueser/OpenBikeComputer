@@ -40,12 +40,6 @@ function fakePreview(): LiveSkinPreview & { shared: Uint8ClampedArray } {
             metersPerPixel: 5,
             lodIndex: 4,
             lodCount: 7,
-            featuresDrawn: 1,
-            featuresDropped: 0,
-            pointsDrawn: 2,
-            spanUtilization: 0,
-            pointUtilization: 0,
-            ringUtilization: 0,
         })),
         frame: () => {
             if (!skin) throw new Error("skin was not applied");

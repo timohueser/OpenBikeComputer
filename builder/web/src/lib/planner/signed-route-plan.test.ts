@@ -4,7 +4,7 @@ import { dayStage, planView, emptyTrip, orderedRoutePoints, startLoopHere } from
 import { LegCache } from './route-legs';
 import { decodeCoordinates } from './route-answer';
 import { calculateLine } from './routing';
-import { joinedPlan, planTrip, routeBase, stageTrip, stretchPlan, type StretchPart } from './signed-route-plan';
+import { planTrip, routeBase, stageTrip, stretchPlan, type StretchPart } from './signed-route-plan';
 import { routePlan, type RouteRecord } from './signed-routes';
 import { isTrip } from './trip-validation';
 
@@ -35,13 +35,6 @@ describe('signed route plans', () => {
         expect(routeBase({ ...record(103), kind: 'bicycle' }, { ...base(), bike: 'gravel', pace: 'fast' }).pace).toBe('fast');
         // A signed route opens as a one-day route, also while a multi-day trip is open.
         expect(routeBase(record(103), { ...base(), mode: 'trip', days: 4 }).mode).toBe('route');
-    });
-
-    it('joins the stages of a long route at their shared ends', () => {
-        const [first, second] = [routePlan(record(402)), routePlan(record(403))];
-        expect(joinedPlan([first, second])).toEqual({ points: [...first.points, ...second.points.slice(1)], turnarounds: [] });
-        const turning = { ...second, turnarounds: [2] };
-        expect(joinedPlan([first, turning]).turnarounds).toEqual([5]);
     });
 
     it('builds a loop plan from the own start of the route with its shaping points', () => {

@@ -3,7 +3,7 @@
 // host/obc-trailview-parts builds them, as WASM that this module inlines as a data: URL, so it loads the same way in a
 // stamp worker and in the Node bake.
 import wasm from './pkg/obc_trailview_parts_bridge_bg.wasm?url&inline';
-import { built as builtKinds, footprints as footprintsOf, initSync, meshes, near_volumes as nearVolumes, volumes } from './pkg/obc_trailview_parts_bridge';
+import { built, footprints as footprintsOf, initSync, meshes, near_volumes as nearVolumes, volumes } from './pkg/obc_trailview_parts_bridge';
 import type { Feature } from '../stream/features';
 import { classPaint, headWays, metresPerUnit, TUNNEL, worldPoint, type Line, type PartStamps } from '../terrain/bins';
 import type { Node } from '../terrain/lod';
@@ -82,12 +82,6 @@ export function partVolumes(list: Feature[], tile: Node, node: Node): { boxes: F
     if (!all) return null;
     const out = nearVolumes(Float64Array.from(squareOf(node)), all), n = out[0];
     return { boxes: out.slice(1, 1 + n), floors: out.slice(1 + n) };
-}
-
-/** Whether the kinds of a tag `parts` or `ends`, separated by a space, are all built. */
-export function built(parts: string): boolean {
-    bridge();
-    return builtKinds(parts);
 }
 
 /** The ring that each built part of the input takes from the ground, its points x, y in world units. */

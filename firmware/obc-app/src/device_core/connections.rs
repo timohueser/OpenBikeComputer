@@ -27,8 +27,3 @@ impl Connections {
         }
     }
 }
-impl Default for Connections {
-    fn default() -> Self {
-        Self::new()
-    }
-}

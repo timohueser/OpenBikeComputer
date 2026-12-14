@@ -55,10 +55,7 @@ pub(crate) fn metrics(
     blocked: &[(f64, [f64; 2], &str)],
     out: &[(f64, [f64; 2], &str)],
 ) -> Value {
-    let place = |p: [f64; 2]| {
-        let [lat, lon] = crate::degrees(p);
-        format!("{lat:.5},{lon:.5}")
-    };
+    let place = super::lat_lon;
     let worst = |list: &[(f64, [f64; 2], &str)]| {
         let mut list = list.to_vec();
         list.sort_by(|x, y| y.0.total_cmp(&x.0));

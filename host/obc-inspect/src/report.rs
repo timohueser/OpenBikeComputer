@@ -185,15 +185,9 @@ mod tests {
             sample().text(),
             "format: obcm\nheader:\n  version: 18\nlods:\n  - level: 0\n    chunks: 4\npeaks: (none)\n"
         );
-    }
-
-    #[test]
-    fn json_parses_and_keeps_that_same_order() {
-        let text = sample().json();
-        let parsed: Value = serde_json::from_str(&text).expect("the report is valid JSON");
-        assert_eq!(parsed["header"]["version"], 18);
-        assert_eq!(parsed["lods"][0]["chunks"], 4);
-        assert_eq!(parsed["peaks"], Value::Array(Vec::new()));
-        assert!(text.find("\"format\"") < text.find("\"header\""), "declaration order survives");
+        // The JSON keeps the same order, which a sorted `serde_json::Map` would not.
+        let json = sample().json();
+        let at = |key: &str| json.find(&format!("\"{key}\"")).unwrap();
+        assert!(at("format") < at("header") && at("header") < at("lods") && at("lods") < at("peaks"));
     }
 }

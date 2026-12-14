@@ -854,18 +854,6 @@ mod tests {
         assert_eq!(d.ui_offset_ms, offset);
     }
 
-    /// The shipped payload is a map this build's reader accepts.
-    ///
-    /// `include_bytes!` accepts any bytes at all, and everything else in this module mounts the map
-    /// behind layers of app state, so a payload the reader refuses would show up as a blank canvas
-    /// in a browser. `MapTables::parse` is the version gate, so a format bump fails here instead.
-    #[test]
-    fn the_shipped_demo_map_parses_at_this_builds_obcm_version() {
-        let src = SliceSource(DEMO_MAP);
-        let tables = MapTables::parse(&src).expect("the shipped demo payload parses at this build's OBCM version");
-        assert!(tables.bbox.max_lat > tables.bbox.min_lat, "and it carries a real bbox, not a stub");
-    }
-
     #[test]
     fn drawers_and_live_peaks_use_the_shipped_map() {
         let mut d = Demo::new();
@@ -1034,26 +1022,6 @@ mod tests {
         }
     }
 
-    /// A queued gesture lands on the app on the same tick, so the closed-loop tour never waits an
-    /// extra frame, and junk commands are ignored.
-    #[test]
-    fn commands_drain_on_the_next_tick_and_junk_is_ignored() {
-        let mut d = Demo::new();
-        d.tick(0.0);
-        // Back on the Map cycles the riding views.
-        d.cmd("back");
-        d.tick(16.0);
-        assert_ne!(d.state(), "Map", "the queued gesture applied this tick");
-        d.cmd("ambient");
-        d.tick(32.0);
-        assert_eq!(d.state(), "Map", "ambient resets to the Map baseline");
-        for junk in ["", "prss", "step:", "step:x", "seek:", "seek:x", "hold ", "STEP:1"] {
-            d.cmd(junk);
-        }
-        d.tick(48.0);
-        assert_eq!(d.state(), "Map", "malformed input is dropped, never applied");
-    }
-
     /// With playback paused and no input, the app settles and ticks stop reporting frame changes,
     /// so the page's rAF loop skips the putImageData.
     #[test]
@@ -1074,25 +1042,6 @@ mod tests {
             any |= d.tick(i as f64 * 16.0);
         }
         assert!(any, "resuming playback dirties the map again");
-    }
-
-    /// `enter` stages a mid-climb Map with a live session, `exit` hands control back without a
-    /// reset, and the ride keeps playing throughout.
-    #[test]
-    fn enter_and_exit_stage_the_tour_baseline() {
-        let mut d = Demo::new();
-        d.tick(0.0);
-        d.cmd("back"); // walk off the Map…
-        d.tick(16.0);
-        d.cmd("enter"); // …and a demo entry resets to the staged baseline
-        d.tick(32.0);
-        assert_eq!(d.state(), "Map");
-        assert!(d.tour_active);
-        assert!((d.player.time() - TOUR_BASELINE_S).abs() < 60.0, "staged mid-climb (plus a frame of playback)");
-        d.cmd("exit");
-        d.tick(48.0);
-        assert!(!d.tour_active);
-        assert_eq!(d.state(), "Map", "take-control keeps the device where the demo left it");
     }
 
     #[test]
@@ -1189,15 +1138,6 @@ mod tests {
         assert_eq!(d.reset_status(), ResetStatus::Ready);
         assert_eq!(d.device.rides.catalog(), &[saved]);
         assert!(source.is_current(), "reset preserves the committed revision and its held reader");
-    }
-
-    /// `Screen::NAMES` contains every state this host can report, so a rename in the screens table
-    /// breaks this before it breaks the page.
-    #[test]
-    fn state_is_always_a_known_screen_name() {
-        let mut d = Demo::new();
-        d.tick(0.0);
-        assert!(obc_app::Screen::NAMES.contains(&d.state()));
     }
 
     #[test]

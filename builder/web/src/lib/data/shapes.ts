@@ -70,7 +70,7 @@ export interface Note {
 }
 
 /** A release and the time that the target took it. */
-export interface Role {
+interface Role {
     id: string;
     since: string;
 }
@@ -99,13 +99,6 @@ export interface Layer {
     stale_leaves: string[];
 }
 
-export const LAYER_MARK: Record<Layer["state"], string> = { ok: "✓", stale: "●", off: "○" };
-
-/** Why a layer is in its state, in a few words. */
-export function layerText(layer: Layer): string {
-    return layer.text ?? (layer.state === "off" ? "off" : "up to date");
-}
-
 /** The causes of the stale layers of a target, each once. */
 export function causes(layers: Layer[]): string {
     return [...new Set(layers.flatMap((layer) => (layer.state === "stale" && layer.text ? [layer.text] : [])))].join(" · ");
@@ -122,7 +115,7 @@ export function failure(target: Target): CliError | null {
 }
 
 /** `text` with a capital first letter, to start a sentence. */
-export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+export { capital } from "../format";
 
 /** `a, b, and c`, or `nothing`. */
 export function list(items: string[]): string {
@@ -217,7 +210,7 @@ export interface Started {
 export const PLACES: Partial<Record<string, string>> = { local: "This computer", prod: "Production" };
 
 /** The run that holds the lock of a target, from its `lock.json`. */
-export interface Holder {
+interface Holder {
     machine: string;
     run: string;
     /** Whether it is a run of this machine that does not run: it ended without freeing the lock, and
@@ -311,7 +304,7 @@ export interface RunStep {
 }
 
 /** `os` is `linux` or `macos`. A size is `null` where the system does not tell. */
-export interface Machine {
+interface Machine {
     name: string;
     os: string;
     cores: number;

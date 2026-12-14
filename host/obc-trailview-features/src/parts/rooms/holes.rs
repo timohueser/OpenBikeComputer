@@ -1,6 +1,8 @@
 //! The holes of a seam, from the row of the room before it (Rooms in the spec): a hole per room behind the line and a
 //! door per lane that ends on it.
 
+use super::super::ceil_cm;
+
 /// Where a room behind a seam starts: its hole's point on the line, and per lane its arm, its metres across to the left
 /// of the seam's heading from that point, its half-width along the line and its metres along its arm.
 #[derive(Clone, Debug)]
@@ -16,11 +18,7 @@ pub(super) struct Holes {
     pub doors: Vec<(f64, f64, usize)>,
 }
 
-/// A length up and down to the centimetre.
-fn cm_up(v: f64) -> f64 {
-    ((v * 100.0) - 1e-4).ceil() / 100.0
-}
-
+/// A length down to the centimetre.
 fn cm_down(v: f64) -> f64 {
     ((v * 100.0) + 1e-4).floor() / 100.0
 }
@@ -49,7 +47,7 @@ pub(super) fn holes_of(
     // stands on the step between two floors.
     let cut = |k: usize, next: usize| owner[k].is_none() || owner[k] != owner[next];
     let span = |first: usize, last: usize| {
-        let lo = cm_up(right(first) + if first > 0 && cut(first, first - 1) { shell } else { 0.0 });
+        let lo = ceil_cm(right(first) + if first > 0 && cut(first, first - 1) { shell } else { 0.0 });
         let hi = cm_down(left(last) - if last + 1 < n && cut(last, last + 1) { shell } else { 0.0 });
         ((lo + hi) / 2.0, (hi - lo) / 2.0)
     };

@@ -327,26 +327,18 @@ mod tests {
         blobs: usize,
     }
 
+    fn open<'a>(id: CellId, src: &'a dyn ByteSource, cache: &obc_reader::MapCache) -> Cell<'a> {
+        Cell::open(CellInput { id, band: "network".into(), src, partial: false }, cache).unwrap()
+    }
+
     fn run(sources: &[(CellId, Vec<u8>)]) -> (Kept, MergedPois, Vec<u8>) {
         let cache = obc_reader::MapCache::new_boxed();
         let srcs: Vec<_> = sources.iter().map(|(_, bytes)| SliceSource(bytes)).collect();
-        let cells: Vec<_> = sources
-            .iter()
-            .zip(&srcs)
-            .map(|((id, _), src)| {
-                Cell::open(CellInput { id: *id, band: "network".into(), src, partial: false }, &cache).unwrap()
-            })
-            .collect();
+        let cells: Vec<_> = sources.iter().zip(&srcs).map(|((id, _), src)| open(*id, src, &cache)).collect();
         let cells: Vec<_> = cells.iter().collect();
         let mut pois = crate::poi::merge(&cells).unwrap();
         let section = merge(&cells, &[], &mut pois).unwrap();
-        let mut bytes = Vec::new();
-        section
-            .emit(&mut MapWriter::new(crate::emit::SCALE, 0, &mut |data| {
-                bytes.extend_from_slice(data);
-                Ok(())
-            }))
-            .unwrap();
+        let bytes = crate::emit::written(0, |w| section.emit(w));
         (Kept { blobs: section.blobs.len(), records: section.records }, pois, bytes)
     }
 
@@ -414,14 +406,12 @@ mod tests {
             bytes[start + field..start + field + 2].copy_from_slice(&0xfffeu16.to_le_bytes());
             let cache = obc_reader::MapCache::new_boxed();
             let src = SliceSource(&bytes);
-            let cell =
-                Cell::open(CellInput { id: EAST, band: "network".into(), src: &src, partial: false }, &cache).unwrap();
+            let cell = open(EAST, &src, &cache);
             let mut good = fixture::record(1);
             good.osm = metadata(1, true);
             let good = source(WEST, vec![good], &[]);
             let good = SliceSource(&good);
-            let good =
-                Cell::open(CellInput { id: WEST, band: "network".into(), src: &good, partial: false }, &cache).unwrap();
+            let good = open(WEST, &good, &cache);
             let mut pois = crate::poi::merge(&[&good, &cell]).unwrap();
             assert!(merge(&[&good, &cell], &[], &mut pois).is_err(), "field {field}");
         }
@@ -447,8 +437,7 @@ mod tests {
         }
         let src = Mutable { bytes: RefCell::new(source(WEST, vec![fixture::record(1)], &[])), fail: Flag::new(false) };
         let cache = obc_reader::MapCache::new_boxed();
-        let cell =
-            Cell::open(CellInput { id: WEST, band: "network".into(), src: &src, partial: false }, &cache).unwrap();
+        let cell = open(WEST, &src, &cache);
         let mut pois = crate::poi::merge(&[&cell]).unwrap();
         let section = merge(&[&cell], &[], &mut pois).unwrap();
         let at = section.sections[0].offset() + section.blobs[0].offset;
@@ -475,8 +464,7 @@ mod tests {
         }
         let src = Bounded(source(WEST, vec![fixture::record(1)], &[]));
         let cache = obc_reader::MapCache::new_boxed();
-        let cell =
-            Cell::open(CellInput { id: WEST, band: "network".into(), src: &src, partial: false }, &cache).unwrap();
+        let cell = open(WEST, &src, &cache);
         let mut pois = crate::poi::merge(&[&cell]).unwrap();
         let section = merge(&[&cell], &[], &mut pois).unwrap();
         section.emit(&mut MapWriter::new(crate::emit::SCALE, 0, &mut |_| Ok(()))).unwrap();

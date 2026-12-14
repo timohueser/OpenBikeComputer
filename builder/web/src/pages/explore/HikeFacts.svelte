@@ -26,9 +26,11 @@
             facts && ridge(row) && { icon: 'route', text: `${formatDistance(facts.ridge_m!)} on ridges · longest stretch ${formatDistance(facts.ridge_longest_m!)}`
                 + (facts.ridge_canopy_pct === undefined ? '' : ` · ${facts.ridge_canopy_pct}% wooded`) },
             snow && { icon: 'snow', text: snow },
-            facts && { icon: 'paved', text: `${facts.paved_pct} % paved` },
+            facts && { icon: 'paved', text: `${facts.paved_pct} % paved` +
+                (row.record.made?.unknown ? ` · ${row.record.made.unknown} % unknown surface` : '') },
+            row.record.made && { icon: 'hiking', text: `Difficulty mapped for ${row.record.made.graded} % of the hike` },
             facts?.canopy_pct !== undefined && { icon: 'tree', text: `${facts.canopy_pct} % forest` },
-            facts && facts.big_road_pct > 5 && { icon: 'quiet', text: `${facts.big_road_pct} % near big roads` },
+            facts?.big_road_pct !== undefined && facts.big_road_pct > 5 && { icon: 'quiet', text: `${facts.big_road_pct} % near big roads` },
             passes && { icon: 'pin', text: `Passes ${passes}` },
         ].filter(line => !!line);
     });

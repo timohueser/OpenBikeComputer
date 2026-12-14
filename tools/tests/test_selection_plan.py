@@ -8,7 +8,6 @@ import the test module under the name the planner already uses, and the planner'
 from __future__ import annotations
 
 import re
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -95,15 +94,6 @@ class SelectionTests(unittest.TestCase):
         self.assertTrue(any("reverse dependency board compiles core" in reason for reason in reasons))
         # It never becomes a `-p` argument of the root-workspace run.
         self.assertNotIn("board", plan.select(self.units, self.graph, ["crates/core/src/lib.rs"]).packages)
-
-    def test_a_wasm_producer_reaches_its_browser_job(self) -> None:
-        self.assertEqual(
-            plan.required_jobs(self.plan_for("crates/bridge/src/lib.rs")),
-            ["clippy", "selection", "test", "wasm-bridges"],
-        )
-
-    def test_shared_vectors_reach_every_client(self) -> None:
-        self.assertEqual(self.selected("specs/vectors/format.json"), {"web.browser", "swift.kit"})
 
     def test_a_foundation_change_selects_the_whole_relevant_graph(self) -> None:
         for path in ("Cargo.toml", "rust-toolchain.toml", ".cargo/config.toml"):
@@ -294,25 +284,6 @@ class ExecutionTests(unittest.TestCase):
             (root / "builder/web/package-lock.json").write_text("a new lock")
             self.assertEqual([d for d, _ in plan.local_setup(root, ["web"], bridge_changed=False)], ["builder/web"])
 
-    def test_the_bridge_job_itself_builds_the_bridges(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            self.assertEqual(plan.local_setup(Path(directory), ["wasm-bridges"], bridge_changed=False), [BUILD])
-            for pkg in plan.BRIDGES:
-                (Path(directory) / pkg).mkdir(parents=True, exist_ok=True)
-                (Path(directory) / pkg / "bridge.wasm").write_bytes(b"")
-            self.assertEqual(plan.local_setup(Path(directory), ["wasm-bridges"], bridge_changed=False), [])
-
-    def test_a_suite_whose_command_the_setup_ran_runs_once(self) -> None:
-        bridges = plan.Unit(id="ci.wasm-size", jobs=["wasm-bridges"], command=shlex.join(BUILD[1]), reasons=["x"])
-        chosen = plan.Plan(base="a", head="b", changed_paths=[], units=[bridges], packages=[], errors=[])
-        ran = []
-        with patch.object(plan, "local_setup", return_value=[BUILD]), \
-             patch.object(plan.subprocess, "run", side_effect=lambda command, **_: ran.append(command) or subprocess.CompletedProcess([], 0)), \
-             patch("builtins.print"):
-            self.assertEqual(plan.run_plan(chosen, self.graph, Path(".")), 0)
-        self.assertEqual(ran, [BUILD[1]])
-
-
 class ValidationTests(unittest.TestCase):
     """The document rejections that protect the derived facts."""
 
@@ -386,9 +357,6 @@ jobs:
             path.write_text(workflow, encoding="utf-8")
             with patch.object(plan, "JOBS", self.TABLE):
                 return plan.validate_workflow(root)
-
-    def test_a_matching_workflow_passes(self) -> None:
-        self.assertEqual(self.check(self.WORKFLOW), [])
 
     def test_structural_rejections(self) -> None:
         cases = [

@@ -171,8 +171,7 @@ export function routeDistance(coordinates: Coordinate[], km: number): (point: Po
     const pieces: { line: Coordinate[]; box: number[] }[] = [];
     for (let i = 0; i < coordinates.length; i += 64) {
         const line = coordinates.slice(Math.max(0, i - 1), i + 64);
-        const lons = line.map(c => c[0]), lats = line.map(c => c[1]);
-        pieces.push({ line, box: [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)] });
+        pieces.push({ line, box: lineBox(line) });
     }
     return ([lon, lat]) => {
         const kx = kmPerDegree * Math.cos(lat * RAD);

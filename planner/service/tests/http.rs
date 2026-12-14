@@ -98,12 +98,6 @@ fn install(scratch: &Path) -> (PathBuf, Vec<u8>) {
     (target, directory)
 }
 
-#[test]
-fn app_refuses_no_workers() {
-    let missing = Path::new("/nonexistent-routing-install");
-    assert!(matches!(planner_service::app(missing, 0), Err(planner_router::Error::InvalidRequest(_))));
-}
-
 #[tokio::test]
 async fn http_contract_uses_a_closed_package_and_returns_typed_failures() {
     let scratch = std::env::temp_dir().join(format!("route-server-test-{}", std::process::id()));

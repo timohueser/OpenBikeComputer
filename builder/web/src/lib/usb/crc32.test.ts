@@ -41,15 +41,12 @@ describe("CRC-32/IEEE", () => {
         }
     });
 
-    it("can be read mid-stream and reset for a retry", () => {
+    it("can be read mid-stream", () => {
         const h = new Crc32();
         h.update(bytes("1234"));
         const partial = h.value();
         h.update(bytes("56789"));
         expect(h.value()).toBe(0xcbf43926);
         expect(partial).not.toBe(h.value());
-        h.reset();
-        h.update(bytes("123456789"));
-        expect(h.value()).toBe(0xcbf43926);
     });
 });

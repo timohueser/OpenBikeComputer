@@ -12,7 +12,7 @@
     import type { Library } from '../lib/library/store';
     import { planTitle } from '../lib/planner/editor';
     import { isPlan } from '../lib/planner/library';
-    import { platform } from '../lib/platform';
+    import { platform } from '../lib/platform/web';
     import { router } from '../lib/router.svelte';
     import { ROUTES } from '../lib/routes';
     import { formatDistance } from '../lib/settings/format';
