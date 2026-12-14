@@ -14,10 +14,10 @@ use obc_crc::Crc32;
 use super::ids::{DisplayName, EntryFlags, EntryMeta, ObjectId, ObjectKind, Revision};
 use super::store::{ArchiveError, ArchiveSource, Mode, Mutation, Policy, PutSource, Store, StoreError};
 use super::wire::{
-    decode_request, detail, encode_archive, encode_arm, encode_cancel, encode_error, encode_format, encode_get,
-    encode_put, encode_remove, encode_status, encode_storage_info, write_stream, ArmRequest, ControlError, ErrorCode,
-    FormatRequest, GetRequest, ListRequest, ListWriter, ObjectState, Opcode, PutRequest, Refusal, RemoveRequest,
-    Request, RequestId, StatusRequest, StatusResponse, StreamFrame, CONTROL_FLOOR, STREAM_HEADER_LEN,
+    bad_combination, decode_request, detail, encode_archive, encode_arm, encode_cancel, encode_error, encode_format,
+    encode_get, encode_put, encode_remove, encode_status, encode_storage_info, write_stream, ArmRequest, ControlError,
+    ErrorCode, FormatRequest, GetRequest, ListRequest, ListWriter, ObjectState, Opcode, PutRequest, Refusal,
+    RemoveRequest, Request, RequestId, StatusRequest, StatusResponse, StreamFrame, CONTROL_FLOOR, STREAM_HEADER_LEN,
 };
 
 /// The staging buffer a transfer fills before it reaches the card, in bytes. Whole 512-byte blocks
@@ -1309,10 +1309,6 @@ fn lookup<S: Store>(store: &S, id: ObjectId) -> Result<Found, StoreError> {
         }
     }
     Ok(found)
-}
-
-fn bad_combination() -> Refusal {
-    Refusal::new(ErrorCode::InvalidRequest, detail::invalid_request::BAD_COMBINATION)
 }
 
 /// `readOnly` for an opcode that only reads. Only the two exhausted modes still serve reads.
