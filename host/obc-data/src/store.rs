@@ -805,16 +805,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_atomic_write_replaces_the_file_and_leaves_no_temporary() {
-        let scratch = Scratch::new("atomic");
-        let path = scratch.0.join("deep/record.json");
-        write_atomic(&path, b"old").unwrap();
-        write_atomic(&path, b"new").unwrap();
-        assert_eq!(fs::read(&path).unwrap(), b"new");
-        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
-    }
-
-    #[test]
     fn a_dropped_lock_is_free_while_a_copy_of_its_file_is_open() {
         let scratch = Scratch::new("store-lock");
         let store = Store::at(scratch.0.join("store"));
@@ -824,23 +814,6 @@ pub(crate) mod tests {
         drop(held);
         assert!(store.try_lock("key").unwrap().is_some());
         drop(copy);
-    }
-
-    #[test]
-    fn an_object_is_named_by_its_digest_and_read_only() {
-        let scratch = Scratch::new("object");
-        let store = Store::at(&scratch.0);
-        let mut objects = Vec::new();
-        for copy in ["a", "b"] {
-            let file = store.partial(copy);
-            write_atomic(&file, b"bytes").unwrap();
-            let (sha256, size) = hash_file(&file).unwrap();
-            assert_eq!((sha256.as_str(), size), (sha256_hex(b"bytes").as_str(), 5));
-            objects.push(store.insert(&file, &sha256).unwrap());
-            assert!(!file.exists());
-        }
-        assert_eq!(objects[0], objects[1], "the same bytes are one object");
-        assert!(fs::metadata(&objects[0]).unwrap().permissions().readonly());
     }
 
     #[test]

@@ -57,11 +57,6 @@ fn cell_sizes(options: &Value) -> Result<Vec<u32>, String> {
     Ok(sizes)
 }
 
-/// The option `download_level`: the level of the download cells of format 10.
-fn download_level(options: &Value) -> Result<u8, String> {
-    crate::cells::download_level(options["download_level"].as_u64().ok_or("option `download_level` is not a number")?)
-}
-
 /// Starts the memory guard with the stage `first`, and reads the page budget first, so that a bad
 /// value fails before the work.
 fn start(first: &'static str) -> Result<Guard, String> {
@@ -90,19 +85,7 @@ fn output(request: &Request, step: &str) -> Result<Layout, String> {
 }
 
 fn read_json(layout: &Layout, name: &str) -> Result<Value, String> {
-    let path = layout.path(name)?;
-    let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    serde_json::from_slice(&bytes).map_err(|e| format!("{name}: {e}"))
-}
-
-fn write(layout: &Layout, name: &str, bytes: &[u8]) -> Result<(), String> {
-    let path = layout.path(name)?;
-    fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))
-}
-
-fn read_sets(layout: &Layout) -> Result<Sets, String> {
-    let path = layout.path(SETS)?;
-    Sets::from_bytes(&fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?)
+    serde_json::from_slice(&layout.bytes(name)?).map_err(|e| format!("{name}: {e}"))
 }
 
 fn strings(value: &Value) -> Vec<String> {
@@ -129,8 +112,8 @@ pub fn source(request: &Request) -> Result<(), String> {
     let mut layout = output(request, SOURCE)?;
     osm.save(&mut layout)?;
     layout.save("rules", rules)?;
-    write(&layout, SETS, &sets.to_bytes())?;
-    write(&layout, "source.json", json!({"counts": counts, "sha256": sha256}).to_string().as_bytes())?;
+    layout.write(SETS, &sets.to_bytes())?;
+    layout.write("source.json", json!({"counts": counts, "sha256": sha256}).to_string().as_bytes())?;
     layout.finish()?;
     guard.write(request, json!({}))
 }
@@ -152,7 +135,7 @@ pub fn roads(request: &Request) -> Result<(), String> {
     let summary = read_json(&source, "source.json")?;
     let counts: Counts = serde_json::from_value(summary["counts"].clone()).map_err(|e| e.to_string())?;
     let rules = source.open("rules")?;
-    let source = Source { osm: Data::open(&source)?, sets: read_sets(&source)?, rules, counts };
+    let source = Source { osm: Data::open(&source)?, sets: Sets::from_bytes(&source.bytes(SETS)?)?, rules, counts };
     let reference = obc_dem::step::reference(request)?;
     let terrain = Terrain::open(&obc_dem::step::glo30(request, bounds), &credit, reference.as_deref(), bounds)?;
     eprintln!("Building the roads");
@@ -171,7 +154,7 @@ pub fn roads(request: &Request) -> Result<(), String> {
     let mut layout = output(request, ROADS)?;
     layout.save("first", topology.first)?;
     layout.save("head", topology.head)?;
-    write(&layout, "roads.json", json!({"warnings": warnings, "identities": identities}).to_string().as_bytes())?;
+    layout.write("roads.json", json!({"warnings": warnings, "identities": identities}).to_string().as_bytes())?;
     graph.save(&mut layout)?;
     layout.finish()?;
     guard.write(request, json!({}))
@@ -267,7 +250,8 @@ pub fn step(request: &Request) -> Result<(), String> {
     let bounds = obc_dem::step::bounds(options)?;
     let areas = obc_dem::step::boxes(options, "areas")?;
     let (region, attribution) = (text(options, "region")?, text(options, "attribution")?);
-    let level = download_level(options)?;
+    let level = options["download_level"].as_u64().ok_or("option `download_level` is not a number")?;
+    let level = crate::cells::download_level(level)?;
     let costs = Costs::open(&folder(request, COSTS)?)?;
     catalog::check(&costs.profiles)?;
     let (mut graph, topology, identities) = graph(request)?;

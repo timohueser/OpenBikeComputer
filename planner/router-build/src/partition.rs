@@ -187,12 +187,11 @@ impl Cells {
     /// Fills `border` and the leaving lists for the roads in their final order, and checks that each
     /// road lies in the cell of its arrival junction.
     pub fn finish(&mut self, roads: &Roads) -> Result<(), String> {
-        let level1 = self.level1.values();
         let (mut border, mut leaving) = (Column::default(), Column::<(u32, u32)>::default());
         for road in 0..roads.len() {
             let (from, to) = (roads.from(road), roads.to(road));
             let cell = self.cell(to);
-            if !(level1[cell][1] as usize..level1[cell + 1][1] as usize).contains(&road) {
+            if !self.roads(cell).contains(&road) {
                 return Err(format!("road {road} is not in the cell of its arrival junction"));
             }
             let level = self.border(from, to);
@@ -224,7 +223,7 @@ impl Cells {
             let count = self.counts.values()[level - 1] as usize;
             let (mut roads, mut entering, mut leaving) = (vec![0u32; count], vec![0u32; count], vec![0u32; count]);
             for cell in 0..level1.len() - 1 {
-                let range = level1[cell][1] as usize..level1[cell + 1][1] as usize;
+                let range = self.roads(cell);
                 let parent = self.ancestor(level, cell);
                 roads[parent] += range.len() as u32;
                 entering[parent] += border[range].iter().filter(|&&b| usize::from(b) >= level).count() as u32;

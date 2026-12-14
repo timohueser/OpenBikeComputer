@@ -18,7 +18,7 @@ const LOG_TAIL = 2000;
 /** The session name of a dispatcher ends so: a dispatcher that starts finds the units that an earlier one left. */
 const TAG = 'of the dispatcher';
 
-export const promptOf = unit => `Work on tune unit ${unit} with the tune skill.`;
+const promptOf = unit => `Work on tune unit ${unit} with the tune skill.`;
 
 /**
  * The target and the served catalogue of each slot, from `OBC_TUNE_SLOTS`: `TARGET=CATALOG` per
@@ -36,7 +36,7 @@ export const placesOf = text => (text ?? '').split(/\s+/).filter(Boolean).map(pa
  * brought up to it before each session, so that a fix on develop and the skill of today reach a
  * unit that started before them. Throws git's message when it cannot make the worktree.
  */
-export function worktreeOf(unit) {
+function worktreeOf(unit) {
     const name = unit.replace('/', '-'), dir = join(process.env.OBC_TUNE_WORKTREES ?? join(ROOT, '..', 'obc-tune'), name);
     const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: ['ignore', 'ignore', 'pipe'], timeout: 120_000 });
     const tried = (...args) => {

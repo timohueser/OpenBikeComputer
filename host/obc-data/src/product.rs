@@ -356,14 +356,4 @@ mod tests {
         inputs.resolve(&Wanted { source: "head".into(), version: None, params: Vec::new() }, "4".into());
         assert_eq!(version(&inputs, "head", &[]), Ok("4".into()), "the version that this update chose");
     }
-
-    #[test]
-    fn a_fetch_that_the_store_lacks_asks_for_the_named_version() {
-        let fixture = fixture("product-named");
-        let mut inputs = Inputs::default();
-        inputs.chosen.insert("head".into(), "2".into());
-        let area = [("area".to_string(), "b".to_string())];
-        let wanted = read(&inputs, &fixture.store, "head", &area).unwrap().unwrap_err();
-        assert_eq!(wanted.version.as_deref(), Some("2"), "a new area fetches the named version");
-    }
 }

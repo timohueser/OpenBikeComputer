@@ -1,9 +1,8 @@
 //! Climb detection: offline segmentation of a route's elevation-against-distance signal into a
 //! small resident list of climbs.
 //!
-//! A planned route's elevation profile is known up front, so one load-time sweep turns "which
-//! climb am I on?" into the interval lookup [`Climbs::active_at`], which the ride loop can call
-//! per frame. It folds over the same route walk as [`elevation_profile`](crate::profile), feeding
+//! A planned route's elevation profile is known up front, so one load-time sweep finds every
+//! climb. It folds over the same route walk as [`elevation_profile`](crate::profile), feeding
 //! the heights through the [`DeadBand`] smoothing and hysteresis state machine [`segment_climbs`].
 //! The web planner runs the same rule; `specs/vectors/climbs.json` keeps the two equal.
 //!
@@ -71,9 +70,8 @@ impl ClimbSeg {
     }
 }
 
-/// A route's detected climbs, in route order and non-overlapping. Built once per route and
-/// queried per frame with [`active_at`](Self::active_at). A route with more than [`MAX_CLIMBS`]
-/// climbs keeps the largest-gain ones.
+/// A route's detected climbs, in route order and non-overlapping. Built once per route. A route
+/// with more than [`MAX_CLIMBS`] climbs keeps the largest-gain ones.
 #[derive(Debug, Clone, Default)]
 pub struct Climbs(pub Vec<ClimbSeg, MAX_CLIMBS>);
 
@@ -96,21 +94,6 @@ impl Climbs {
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
-    }
-
-    /// Index of the climb whose interval contains `progress_m`. This is a raw lookup with no
-    /// enter or exit hysteresis: the margin that stops the banner flickering at a boundary is
-    /// applied at the call site, so the stored intervals stay the detected geometry.
-    pub fn active_at(&self, progress_m: u32) -> Option<usize> {
-        self.0.iter().position(|c| progress_m >= c.start_m && progress_m <= c.end_m)
-    }
-
-    /// The climb the rider is on at `start_m`, or else the first one that starts by `end_m`.
-    pub fn ahead(&self, start_m: u32, end_m: u32) -> Option<&ClimbSeg> {
-        self.0
-            .iter()
-            .find(|c| c.start_m <= start_m && c.end_m > start_m)
-            .or_else(|| self.0.iter().find(|c| c.start_m > start_m && c.start_m <= end_m))
     }
 
     /// Insert `seg`, capping the list at [`MAX_CLIMBS`] by largest gain: once full, `seg`

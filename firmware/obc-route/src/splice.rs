@@ -150,21 +150,16 @@ impl Splicer {
     /// `slot` must be aligned, writable and exclusively owned for a complete splicer.
     #[inline(never)]
     pub unsafe fn init_in_place(slot: *mut Self, leg: Leg, split_m: u32, rejoin_m: u32, orig_name: &str) {
-        let (split_m, rejoin_m) = match leg {
-            Leg::Detour => (split_m, rejoin_m),
-            Leg::Approach => (0, rejoin_m),
-            Leg::Rest { .. } => (0, rejoin_m),
-        };
+        let split_m = if leg.leads_in() { 0 } else { split_m };
         let mut name = heapless::String::new();
-        let prefix = match leg {
-            Leg::Detour => Some(NAME_PREFIX),
-            Leg::Approach => Some(if rejoin_m == 0 { APPROACH_PREFIX } else { JOIN_PREFIX }),
-            Leg::Rest { .. } => Some(REST_PREFIX),
-        };
-        if let Some(prefix) = prefix.filter(|_| {
-            ![NAME_PREFIX, APPROACH_PREFIX, JOIN_PREFIX, REST_PREFIX].iter().any(|prefix| orig_name.starts_with(prefix))
-        }) {
-            let _ = name.push_str(prefix);
+        // A name that already has a prefix keeps it, so prefixes never stack.
+        if original_name(orig_name).len() == orig_name.len() {
+            let _ = name.push_str(match leg {
+                Leg::Detour => NAME_PREFIX,
+                Leg::Approach if rejoin_m == 0 => APPROACH_PREFIX,
+                Leg::Approach => JOIN_PREFIX,
+                Leg::Rest { .. } => REST_PREFIX,
+            });
         }
         for ch in orig_name.chars() {
             if name.push(ch).is_err() {
@@ -323,12 +318,8 @@ impl Splicer {
                         self.phase = Phase::Tail;
                         // First tail chunk: the earliest one reaching past the rejoin point.
                         let chunks = orig.chunks();
-                        self.tail_k = (0..chunks.len())
-                            .find(|&k| {
-                                let hi = chunks.get(k + 1).map_or(orig.total_distance_m, |next| next.cum_distance_m);
-                                hi >= self.rejoin_m
-                            })
-                            .unwrap_or(chunks.len());
+                        self.tail_k =
+                            (0..chunks.len()).find(|&k| orig.chunk_end_m(k) >= self.rejoin_m).unwrap_or(chunks.len());
                         return SpliceStep::Running;
                     }
                     let pushed = match self.leg {
@@ -391,7 +382,7 @@ impl Splicer {
                 }
                 SpliceStep::Running
             }
-            Phase::Finish => match self.finish_splice(orig, sink) {
+            Phase::Finish => match self.finish_splice(sink) {
                 Ok(stats) => {
                     self.phase = Phase::Terminal(Ok(stats));
                     SpliceStep::Done(stats)
@@ -501,7 +492,7 @@ impl Splicer {
     ///
     /// Must stay `#[inline(never)]`: the index write scratch stays out of the per-step frame.
     #[inline(never)]
-    fn finish_splice(&mut self, _orig: &RouteReader, sink: &mut dyn ByteSink) -> Result<RouteStats, Error> {
+    fn finish_splice(&mut self, sink: &mut dyn ByteSink) -> Result<RouteStats, Error> {
         self.em.finish(sink, &self.name, &mut self.waypoints)
     }
 }
