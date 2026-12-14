@@ -40,7 +40,10 @@ export function effectiveQuery(query: Query, off: Off, today: string): Query {
     if (off.from) next = resetSlot(next, 'from', today);
     if (off.way) next = resetSlot(next, 'way', today);
     if (off.trails) next = { ...next, shapes: [...SHAPES], length: undefined, climb: undefined, grade: [0, next.grade[1]], ungraded: true };
-    if (query.activity !== 'hiking') next = { ...next, grade: [0, GRADE_TOP], ungraded: true };
+    if (query.activity !== 'hiking') {
+        const { ridge, alpine, ...wishes } = next.wishes;
+        next = { ...next, wishes, grade: [0, GRADE_TOP], ungraded: true };
+    }
     return next;
 }
 

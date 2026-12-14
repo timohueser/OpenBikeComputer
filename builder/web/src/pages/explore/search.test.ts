@@ -180,8 +180,8 @@ describe('wishes', () => {
 
 describe('suggestions', () => {
     // Loops `north` km from the start with a summit, free of snow, far from big roads, with a T2 part.
-    const places: Record<string, FactsPlace> = { n1: { kind: 'parking', at_udeg: udeg(at(0, 10)) }, n2: { kind: 'peak', at_udeg: udeg(at(0, 0.5)) } };
-    const loop = (id: number, north: number, fields: Partial<CatalogRecord> = {}) => route(id, [at(0, north), at(0.3, north)], fields);
+    const places: Record<string, FactsPlace> = { n1: { kind: 'parking', at_udeg: udeg(at(0, 10)) }, n2: { kind: 'peak', name: 'Peak', ele_m: 500, at_udeg: udeg(at(0, 0.5)) } };
+    const loop = (id: number, north: number, fields: Partial<CatalogRecord> = {}) => route(id, [at(0, north), at(0.3, north)], { profile_m: [300, 500, 300], ...fields });
     const fine: Partial<CatalogFacts> = { places: [['n2', 0]], snow_free: [0, 182] };
     const loaded = (records: CatalogRecord[], facts: Record<number, Partial<CatalogFacts>> = {}) =>
         files(records, Object.fromEntries(records.map(record => [record.id, { ...fine, ...facts[record.id] }])), places);

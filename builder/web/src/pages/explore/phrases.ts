@@ -57,6 +57,8 @@ const usualClimb = () => heightUnit() === 'm' ? 600 : 2000 / heightIn(1);
 
 const WISH_WORDS: Record<Named, string[]> = {
     peak: ['summit', 'peak', 'top', 'mountain'],
+    ridge: ['ridge', 'ridge walk'],
+    alpine: ['alpine hike', 'alpine hiking'],
     lake: ['lake', 'tarn', 'pond', 'swim', 'swimming'],
     hut: ['hut with food', 'hut', 'mountain hut', 'food', 'restaurant', 'cafe', 'inn', 'lunch', 'refuge'],
     waterfall: ['waterfall', 'falls', 'cascade'],

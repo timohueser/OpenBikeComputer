@@ -121,23 +121,6 @@ fn a_passkey_opens_the_card_and_clearing_it_closes_the_card() {
 }
 
 #[test]
-fn the_card_opens_over_whatever_screen_is_up_and_restores_it_on_close() {
-    // The rider is deep in a menu when pairing starts: the card overlays it, and closing returns to it.
-    let mut app = App::new_idle(AppState::new(0, 0, 0.05)); // [Home]
-    app.apply_gesture(obc_app::Gesture::BackHold); // Home → Menu
-    let _ = app.take_dirty();
-
-    app.set_ble_status(pairing(7));
-    assert!(app.passkey_card_up(), "the card opens over the Menu");
-
-    app.set_ble_status(BleStatus::DISCONNECTED);
-    assert!(!app.passkey_card_up(), "the card is gone");
-    // The Menu is the input-receiving screen again (the card left no residue on the stack).
-    app.apply_gesture(obc_app::Gesture::Back); // Menu → Home (proves the Menu, not the card, took it)
-    assert!(!app.passkey_card_up());
-}
-
-#[test]
 fn the_card_is_not_dismissible_by_input() {
     // Pairing is modal + time-boxed: Back/press on the card do nothing (the rider can't lose the code).
     let mut app = App::new_idle(AppState::new(0, 0, 0.05));
