@@ -1,26 +1,10 @@
 use super::*;
+use crate::flat::fixtures::publish;
 use crate::flat::sim::{FaultOnce, FaultPlan, MediaOp, SparseDisk, When};
 use std::vec::Vec;
 
 const CARD: StoreId = StoreId([0x42; 16]);
 const BLOCKS: u64 = 200_000;
-
-fn publish<D: BlockDevice>(store: &FlatStore<D>, kind: ObjectKind, bytes: &[u8]) -> EntryMeta {
-    let mut allocation = store.allocate(bytes.len() as u64).unwrap();
-    store.write(&mut allocation, bytes).unwrap();
-    let meta = EntryMeta {
-        added_at_utc: 0,
-        id: store.next_object_id(),
-        revision: Revision(1),
-        kind,
-        flags: EntryFlags::NONE,
-        payload_len: bytes.len() as u64,
-        payload_crc: obc_crc::crc32(bytes),
-        name: Default::default(),
-    };
-    store.commit(&[Mutation::Put { meta, source: PutSource::Fresh(allocation) }]).unwrap();
-    meta
-}
 
 fn row(meta: EntryMeta) -> Row {
     Row {
