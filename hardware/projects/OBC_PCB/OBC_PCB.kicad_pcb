@@ -39126,8 +39126,8 @@
 		(attr smd allow_soldermask_bridges)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
-			(start -1 -1)
-			(end 1 1)
+			(start -1.1 -1.1)
+			(end 1.1 1.1)
 			(stroke
 				(width 0)
 				(type default)
@@ -39228,7 +39228,7 @@
 			(uuid "3e7dbf38-f67b-4614-bc51-f66ab48eebe8")
 		)
 		(pad "1" smd rect
-			(at -0.75 0.25 270)
+			(at -0.7625 0.25 270)
 			(size 0.3 0.325)
 			(layers "B.Cu" "B.Mask" "B.Paste")
 			(net "+3V2")
@@ -39238,7 +39238,7 @@
 			(uuid "950df8f2-cda8-4361-9e69-37380aef8a9d")
 		)
 		(pad "2" smd rect
-			(at -0.75 -0.25 270)
+			(at -0.7625 -0.25 270)
 			(size 0.3 0.325)
 			(layers "B.Cu" "B.Mask" "B.Paste")
 			(net "/SCL")
@@ -39248,7 +39248,7 @@
 			(uuid "4c8e154f-d5a3-4846-9063-04ccaf472957")
 		)
 		(pad "3" smd rect
-			(at -0.5 -0.775)
+			(at -0.5 -0.7625)
 			(size 0.3 0.325)
 			(layers "B.Cu" "B.Mask" "B.Paste")
 			(net "GND")
@@ -39258,7 +39258,7 @@
 			(uuid "01ab3ccf-3bbe-493c-aa9c-2efac1fd1c24")
 		)
 		(pad "4" smd rect
-			(at 0 -0.775)
+			(at 0 -0.7625)
 			(size 0.3 0.325)
 			(layers "B.Cu" "B.Mask" "B.Paste")
 			(net "/SDA")
@@ -39268,7 +39268,7 @@
 			(uuid "d4123ca1-0a68-41f7-b7b8-08b1882a311f")
 		)
 		(pad "5" smd rect
-			(at 0.5 -0.775)
+			(at 0.5 -0.7625)
 			(size 0.3 0.325)
 			(layers "B.Cu" "B.Mask" "B.Paste")
 			(net "+3V2")
@@ -39278,7 +39278,7 @@
 			(uuid "2099179d-515e-4f3c-94e7-530c232489b7")
 		)
 		(pad "6" smd rect
-			(at 0.75 -0.25 270)
+			(at 0.7625 -0.25 270)
 			(size 0.3 0.325)
 			(layers "B.Cu" "B.Mask" "B.Paste")
 			(net "+3V2")
@@ -39288,7 +39288,7 @@
 			(uuid "17e11b08-7b81-4722-b9ae-9a6d8e38107b")
 		)
 		(pad "7" smd rect
-			(at 0.75 0.25 270)
+			(at 0.7625 0.25 270)
 			(size 0.3 0.325)
 			(layers "B.Cu" "B.Mask" "B.Paste")
 			(net "GND")
@@ -39298,7 +39298,7 @@
 			(uuid "61d16c51-f56b-4ef3-85de-a7606c2e4e90")
 		)
 		(pad "8" smd rect
-			(at 0.5 0.775)
+			(at 0.5 0.7625)
 			(size 0.3 0.325)
 			(layers "B.Cu" "B.Mask" "B.Paste")
 			(net "GND")
@@ -39308,7 +39308,7 @@
 			(uuid "848dce3f-eb70-413a-aa6e-c74bc5af1286")
 		)
 		(pad "9" smd rect
-			(at 0 0.775)
+			(at 0 0.7625)
 			(size 0.3 0.325)
 			(layers "B.Cu" "B.Mask" "B.Paste")
 			(net "GND")
@@ -39318,7 +39318,7 @@
 			(uuid "b85a0474-09ec-4067-acd5-3d8443dd4295")
 		)
 		(pad "10" smd rect
-			(at -0.5 0.775)
+			(at -0.5 0.7625)
 			(size 0.3 0.325)
 			(layers "B.Cu" "B.Mask" "B.Paste")
 			(net "+3V2")
@@ -39354,7 +39354,7 @@
 			)
 			(polygon
 				(pts
-					(xy 86.1 84.35) (xy 88.4 84.35) (xy 88.4 86.65) (xy 86.1 86.65)
+					(xy 86.05 84.3) (xy 88.45 84.3) (xy 88.45 86.7) (xy 86.05 86.7)
 				)
 			)
 		)
