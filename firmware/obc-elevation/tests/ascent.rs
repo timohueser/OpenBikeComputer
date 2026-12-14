@@ -20,23 +20,25 @@ impl Rng {
 
 /// A move of at least the threshold books its whole delta and moves the reference to the sample;
 /// a smaller move changes nothing. The first sample after a start, a pause or restored totals is
-/// only a reference.
+/// only a reference. The `f32` band has the same threshold.
 #[test]
 fn the_dead_band_books_whole_moves_from_its_reference_and_nothing_else() {
-    assert_eq!(DeadBand::<f64>::new().threshold(), ELE_DEADBAND_M);
-    assert_eq!(DeadBand::<f32>::new().threshold(), ELE_DEADBAND_M as f32);
+    let mut single = DeadBand::<f32>::new();
+    for (height, ascent) in [(100.0, 0.0), (102.5, 0.0), (103.0, 3.0)] {
+        single.push(height);
+        assert_eq!(single.ascent(), ascent, "the f32 band at {height} m");
+    }
     let mut booked = 0;
     for seed in 0..64 {
         let mut rng = Rng(seed);
-        let (mut band, threshold) = match seed % 4 {
-            0 => (DeadBand::<f64>::new(), ELE_DEADBAND_M),
-            1 => (DeadBand::default(), ELE_DEADBAND_M),
-            2 => (DeadBand::from_totals(42.0, 7.0), ELE_DEADBAND_M),
-            _ => (DeadBand::with_threshold(seed as f64), seed as f64),
+        let threshold = ELE_DEADBAND_M;
+        let mut band = match seed % 3 {
+            0 => DeadBand::<f64>::new(),
+            1 => DeadBand::default(),
+            _ => DeadBand::from_totals(42.0, 7.0),
         };
-        assert_eq!(band.threshold(), threshold);
         assert_eq!(band.smoothed(), None);
-        if seed % 4 == 2 {
+        if seed % 3 == 2 {
             assert_eq!((band.ascent(), band.descent()), (42.0, 7.0));
         }
         let mut height = 500.0;
@@ -75,9 +77,8 @@ fn the_integrator_adds_a_length_to_the_dead_band_and_never_shortens_it() {
     let mut backward = 0;
     for seed in 0..64 {
         let mut rng = Rng(seed);
-        let band = if seed % 2 == 0 { DeadBand::<f32>::new() } else { DeadBand::with_threshold(10.0) };
-        let mut profile = if seed % 4 == 0 { ProfileIntegrator::new() } else { ProfileIntegrator::with_band(band) };
-        let mut alone = band;
+        let mut profile = if seed % 2 == 0 { ProfileIntegrator::new() } else { ProfileIntegrator::default() };
+        let mut alone = DeadBand::<f32>::new();
         // Every eighth stream climbs past the `uint16` range.
         let climb = if seed % 8 == 7 { 4000 } else { 12 };
         let (mut dist, mut height) = (rng.range(0, 5000) as f32, 300.0f32);

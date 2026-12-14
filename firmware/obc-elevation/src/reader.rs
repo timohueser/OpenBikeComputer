@@ -14,7 +14,7 @@ use obc_formats::obct::{
     TILE_SAMPLES,
 };
 
-use crate::grid::{axis_cells, cell_base_sample, cell_of, lattice_coord, locate};
+use crate::grid::{axis_cells, cell_base_sample, cell_of, locate};
 use crate::TileCache;
 
 /// Directory entries validated per read at parse time: 128 B of parse-time stack, gone before the
@@ -355,13 +355,6 @@ impl<'a> TerrainReader<'a> {
         }
         cache.remember(i, j, offset);
         Ok(Some(offset))
-    }
-
-    /// The µdeg coordinate of lattice sample `i`, exposed so a caller can name the sample a query
-    /// landed on.
-    #[inline]
-    pub fn lattice_coord(&self, i: u32) -> i32 {
-        lattice_coord(i, self.header.posting_log2)
     }
 }
 
