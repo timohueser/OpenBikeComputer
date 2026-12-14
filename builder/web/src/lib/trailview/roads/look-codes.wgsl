@@ -1,4 +1,4 @@
-// The looks of a way's top, as LOOK of section.ts, a look word's half-width field, as plan/piece.wgsl reads it, and the
+// The looks of a way's top, a look word's half-width field, as plan/piece.wgsl reads it, and the
 // materials of a top: the pieces of the ground plan (looks.wgsl, plan/line-look.wgsl) and the terrain's paint
 // (ground/roads.wgsl) read them.
 

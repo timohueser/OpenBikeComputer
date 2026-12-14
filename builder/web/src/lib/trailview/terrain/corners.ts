@@ -1,5 +1,5 @@
 // Keep structures clear of the rounded kerbs at paved junctions.
-import { crossSlope, junctionWays, metresPerUnit, PAVED_CODES, ROAD, splitThrough, type Line } from './bins';
+import { crossSlope, junctionWays, meetingsOf, metresPerUnit, PAVED_CODES, ROAD, splitThrough, type Line } from './bins';
 import { gridOf, near, type Grid } from './town';
 
 /**
@@ -25,7 +25,7 @@ export function partnersOf(lines: Line[]): Map<Line, [Line?, Line?]> {
     const known = paired.get(lines);
     if (known) return known;
     const partner = new Map<Line, [Line?, Line?]>();
-    for (const ways of junctionWays(lines)) {
+    for (const ways of junctionWays(lines).values()) {
         const [a, b] = splitThrough(ways) ?? [];
         for (const [way, other] of a ? [[a, b], [b, a]] : []) {
             if (way.line.kind === ROAD) (partner.get(way.line) ?? partner.set(way.line, [undefined, undefined]).get(way.line)!)[way.v === 0 ? 0 : 1] = other.line;
@@ -56,14 +56,7 @@ export function cornerAt(lines: Line[], x: number, y: number): Corner | undefine
 function cornersIn(lines: Line[]): { corners: Corner[]; grid: Grid } {
     const known = found.get(lines);
     if (known) return known;
-    const at = new Map<string, { line: Line; v: number }[]>();
-    for (const line of lines) {
-        if (line.kind !== ROAD || !PAVED_CODES.includes(line.code)) continue;
-        for (let v = 0; v < line.z.length; v++) {
-            const key = `${line.xy[2 * v]},${line.xy[2 * v + 1]}`;
-            (at.get(key) ?? at.set(key, []).get(key)!).push({ line, v });
-        }
-    }
+    const at = meetingsOf(lines, lines.filter(line => line.kind === ROAD && PAVED_CODES.includes(line.code)));
     const all = segmentsOf(lines), partners = partnersOf(lines), corners: Corner[] = [];
     for (const here of at.values()) {
         if (here.every(({ line }) => line === here[0].line)) continue;

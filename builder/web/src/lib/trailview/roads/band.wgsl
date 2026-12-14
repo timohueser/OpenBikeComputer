@@ -10,7 +10,7 @@ const BAND_STEEP_LOW: f32 = 0.6;
 const BAND_STEEP_HIGH: f32 = 0.8;
 // The nearest a row counts from the core's edge, in metres.
 const BAND_LEAST_M: f32 = 0.3;
-// The rows of a band on the stamped ground, metres past the core's edge, as BAND_M and PATH_BAND_M of section.ts.
+// The rows of a band on the stamped ground, metres past the core's edge, as in section.ts.
 const BAND_ROWS_M = vec3f(0.35, 1.0, 2.0);
 const PATH_BAND_ROWS_M = vec3f(0.3, 0.8, 0.8);
 

@@ -9,7 +9,7 @@ const WALL = rgb('#929896', INSIDE), SOFFIT = rgb('#777e80', INSIDE), REVEAL = r
 
 // The deck tapers at a joint with a narrower bridge (faces::taper). Follow that slope with the whole frame,
 // so both end piers sit on the deck. A split within a span keeps the span's node owner.
-function frames(line: Line, joints: JunctionWay[][], outer: number) {
+function frames(line: Line, joints: Iterable<JunctionWay[]>, outer: number) {
     const n = line.z.length, ends = [outer, outer];
     for (const pair of joints) {
         if (pair.length !== 2) continue;
@@ -36,7 +36,6 @@ function frames(line: Line, joints: JunctionWay[][], outer: number) {
 }
 
 export function galleries(b: MeshBuilder, lines: Line[], owns: Owns): void {
-    let joints: JunctionWay[][] | undefined;
     for (const line of lines) {
         if (!line.gallery || !line.z.some((_, v) => v + 1 < line.z.length && owns(line.xy[2 * v], line.xy[2 * v + 1]))) continue;
         const side = line.gallery, road = line.kind === ROAD;
@@ -44,7 +43,7 @@ export function galleries(b: MeshBuilder, lines: Line[], owns: Owns): void {
         const eave = outer + 0.4, back = outer + 1.5, roof = line.deck!, clear = roof - 1.2;
         const sill = road ? 0.95 : 0.65, chamfer = road ? 0.65 : 0.3;
         const c = (across: number, up: number): Corner => [side * across, up];
-        const stations = frames(line, road ? (joints ??= junctionWays(lines)) : [], outer), n = stations.length;
+        const stations = frames(line, road ? junctionWays(lines).values() : [], outer), n = stations.length;
 
         // A section facing along the way. Only the ends of the line need caps, never an internal node boundary.
         const cap = (s: Station, end: number, a: Corner, d: Corner, e: Corner, f: Corner, colour: number) => {

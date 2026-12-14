@@ -38,7 +38,7 @@ const plans = new WeakMap<Line[], Map<Line, DeckPlan>>();
 export function decksOf(lines: Line[]): Map<Line, DeckPlan> {
     const known = plans.get(lines);
     if (known) return known;
-    const ways = new Map(junctionWays(lines).map(list => [`${list[0].line.xy[2 * list[0].v]},${list[0].line.xy[2 * list[0].v + 1]}`, list] as const)), tees = teesOf(lines);
+    const ways = junctionWays(lines), tees = teesOf(lines);
     const plan = new Map<Line, DeckPlan>(), stationsFor = new Map<Line, Station[]>();
     const stations = (line: Line) => stationsFor.get(line) ?? stationsFor.set(line, stationsOf(line, () => line.h)).get(line)!;
     for (const line of lines.filter(isDeck)) {
