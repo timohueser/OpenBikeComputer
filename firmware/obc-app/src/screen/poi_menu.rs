@@ -28,7 +28,7 @@ pub(super) fn draw_category_icon(cv: &mut impl Surface, cat: PoiCategory, c: Poi
     match cat {
         PoiCategory::Water => icon_water(cv, c, color, bg),
         PoiCategory::Campsite => icon_campsite(cv, c, color),
-        PoiCategory::Accommodation => icon_accommodation(cv, c, color, bg),
+        PoiCategory::Accommodation => icon_accommodation(cv, c, color),
         PoiCategory::Resupply => icon_resupply(cv, c, color, bg),
         PoiCategory::Pharmacy => icon_pharmacy(cv, c, color, bg),
         PoiCategory::BikeShop => icon_bike(cv, c, color, bg),
@@ -57,7 +57,7 @@ fn icon_campsite(cv: &mut impl Surface, c: Point, color: u16) {
 }
 
 /// A bed: a headboard post, a mattress bar, and two legs — the lodging glyph.
-fn icon_accommodation(cv: &mut impl Surface, c: Point, color: u16, _bg: u16) {
+fn icon_accommodation(cv: &mut impl Surface, c: Point, color: u16) {
     let (l, r) = (c.x - 11, c.x + 11);
     let top = c.y - 2;
     cv.vline(l, c.y - 8, 12, 2, color);

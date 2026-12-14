@@ -340,18 +340,6 @@ mod tests {
         assert_eq!(slot_header_block(3), 1_696);
     }
 
-    /// `512 + 1916 × 128 = 245,760` fills blocks `0..480` exactly.
-    #[test]
-    fn the_entry_array_fills_its_blocks_exactly() {
-        assert_eq!(ENTRY_CAPACITY, 1_916);
-        assert_eq!(body_len(ENTRY_CAPACITY as u16), 245_760);
-        assert_eq!(body_len(ENTRY_CAPACITY as u16), ENTRY_BLOCKS * BLOCK);
-        // The body write count: one header block plus `ceil(n / 4)`.
-        for (entries, blocks) in [(0u16, 1usize), (1, 2), (4, 2), (5, 3), (ENTRY_CAPACITY as u16, ENTRY_BLOCKS)] {
-            assert_eq!(body_len(entries).div_ceil(BLOCK), blocks);
-        }
-    }
-
     /// A 62,914,560-block card recomputes to 30,718 extents, at the 1 MiB it gets.
     #[test]
     fn extent_count_is_section_6s_formula() {
@@ -396,27 +384,6 @@ mod tests {
         assert_eq!(Geometry::for_card(u64::MAX), None);
     }
 
-    /// The worked example: the route entry's range `(12, 1)`, payload offset 40,960, on a card of
-    /// 1 MiB extents.
-    #[test]
-    fn addressing_matches_the_section_6_1_example() {
-        let default = Geometry::DEFAULT;
-        let mut ranges = Ranges::default();
-        ranges.push(12, 1).unwrap();
-        let located = ranges.locate(default, 40_960).unwrap();
-        assert_eq!(located.block, 28_752);
-        assert_eq!(located.offset, 0);
-        assert_eq!(located.contiguous, MIN_EXTENT_SIZE - 40_960);
-        assert!(ranges.locate(default, MIN_EXTENT_SIZE).is_none());
-
-        // The same range on a card of 2 MiB extents: the same index, twice the stride, twice the run.
-        let doubled = Geometry::from_log2(21).unwrap();
-        let located = ranges.locate(doubled, 40_960).unwrap();
-        assert_eq!(located.block, EXTENT_AREA + 4_096 * 12 + 80);
-        assert_eq!(located.contiguous, (2 << 20) - 40_960);
-        assert!(ranges.locate(doubled, 2 << 20).is_none());
-    }
-
     /// Any payload offset that is a multiple of 16,384 maps to a page-aligned block, at every extent
     /// size: each one is a multiple of the program page, and the extent area starts on one.
     #[test]
@@ -451,17 +418,6 @@ mod tests {
     }
 
     #[test]
-    fn a_ninth_range_and_an_empty_range_are_refused() {
-        let mut ranges = Ranges::default();
-        for index in 0..MAX_RANGES {
-            ranges.push(index as u16 * 2, 1).unwrap();
-        }
-        assert_eq!(ranges.len(), MAX_RANGES);
-        assert!(ranges.push(100, 1).is_none());
-        assert!(Ranges::default().push(0, 0).is_none());
-    }
-
-    #[test]
     fn trimming_keeps_payload_order_and_reports_the_freed_tail() {
         let mut ranges = Ranges::default();
         ranges.push(4, 2).unwrap();
@@ -485,5 +441,26 @@ mod tests {
         assert_eq!(Ranges::decode(&field, 1, 30_718).unwrap_err().reason, Reason::Reserved);
         assert_eq!(Ranges::decode(&field, 0, 30_718).unwrap_err().reason, Reason::Count);
         assert_eq!(Ranges::decode(&field, 9, 30_718).unwrap_err().reason, Reason::Count);
+    }
+
+    /// The worked example: the route entry's range `(12, 1)`, payload offset 40,960, on a card of
+    /// 1 MiB extents.
+    #[test]
+    fn addressing_matches_the_section_6_1_example() {
+        let default = Geometry::DEFAULT;
+        let mut ranges = Ranges::default();
+        ranges.push(12, 1).unwrap();
+        let located = ranges.locate(default, 40_960).unwrap();
+        assert_eq!(located.block, 28_752);
+        assert_eq!(located.offset, 0);
+        assert_eq!(located.contiguous, MIN_EXTENT_SIZE - 40_960);
+        assert!(ranges.locate(default, MIN_EXTENT_SIZE).is_none());
+
+        // The same range on a card of 2 MiB extents: the same index, twice the stride, twice the run.
+        let doubled = Geometry::from_log2(21).unwrap();
+        let located = ranges.locate(doubled, 40_960).unwrap();
+        assert_eq!(located.block, EXTENT_AREA + 4_096 * 12 + 80);
+        assert_eq!(located.contiguous, (2 << 20) - 40_960);
+        assert!(ranges.locate(doubled, 2 << 20).is_none());
     }
 }

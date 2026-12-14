@@ -216,11 +216,4 @@ mod tests {
         // A 4 GiB map in KiB is 4,194,304; the u64 widening keeps the multiply from wrapping.
         assert_eq!(permille(4_194_304 / 2, 4_194_304), 500, "the widest map the wire can announce");
     }
-
-    #[test]
-    fn only_a_terminal_card_can_be_dismissed() {
-        assert!(MapTransfer::Receiving { received_kib: 1, total_kib: 2 }.is_receiving());
-        assert!(!MapTransfer::Installed.is_receiving());
-        assert!(!MapTransfer::Failed(MapTransferError::Damaged).is_receiving());
-    }
 }

@@ -22,7 +22,7 @@ use crate::screen::ScreenTick;
 
 pub(crate) const HEAD_REST_MS: u32 = 1_000;
 pub(crate) const STEP_MS: u32 = 250;
-pub(crate) const TAIL_REST_MS: u32 = 1_500;
+const TAIL_REST_MS: u32 = 1_500;
 
 /// One fitted name. The widest field on the panel is 18 characters.
 pub(crate) type Fitted = heapless::String<64>;

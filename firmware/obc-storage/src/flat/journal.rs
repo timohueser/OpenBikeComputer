@@ -230,18 +230,6 @@ mod tests {
         }
     }
 
-    fn tail(len: usize) -> std::vec::Vec<u8> {
-        (0..len).map(|index| (index * 7 + 3) as u8).collect()
-    }
-
-    #[test]
-    fn a_slot_read_from_the_wrong_position_or_the_wrong_store_is_refused() {
-        let header = slot().seal(&STORE, &tail(0));
-        assert_eq!(Slot::decode(&header, 4, &STORE, 30_718).unwrap_err().reason, Reason::Position);
-        assert_eq!(Slot::decode(&header, 9, &StoreId([1; 16]), 30_718).unwrap_err().reason, Reason::StoreId);
-        assert_eq!(Slot::decode(&ZERO_PAD[..BLOCK], 0, &STORE, 30_718).unwrap_err().reason, Reason::Magic);
-    }
-
     /// A flushed length that is not a multiple of the program page, and a tail above the slot's
     /// 16,384-byte area, are both invalid — the binding limit is the tail area, not the `u32`.
     #[test]

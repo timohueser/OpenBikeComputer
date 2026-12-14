@@ -20,7 +20,7 @@ use crate::screen::vocab::art;
 use crate::screen::vocab::chrome::{cap_at, copy_w, fit_font, title_frame, wrapped, LIST_TOP, TITLE_BAR_H};
 use crate::screen::vocab::fmt::write_ble_address;
 use crate::screen::vocab::foot::{foot, Part};
-use crate::screen::vocab::list::{scrollbar, window_start};
+use crate::screen::vocab::list::{on_step, scrollbar, window_start};
 use crate::screen::vocab::marquee::fit;
 use crate::screen::vocab::rows::{self, row_rect, Guard, ROW_GAP, ROW_ONE, ROW_X};
 use crate::screen::{Ctx, Render, Screen, Transition};
@@ -63,10 +63,7 @@ impl SensorsScreen {
 
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
         match g {
-            Gesture::Step(n) => {
-                self.selected = crate::screen::vocab::list::step_selection(self.selected, n, SENSOR_SLOTS);
-                Transition::None
-            }
+            Gesture::Step(n) => on_step(&mut self.selected, n, SENSOR_SLOTS),
             Gesture::Press => Transition::Push(Screen::SensorScan(SensorScanScreen::new(self.selected as u8))),
             // The guarded hold is the confirmation. There is no popup.
             Gesture::Hold if self.selection_is_guarded(cx.settings) => {
@@ -171,7 +168,6 @@ fn status_word(present: bool, status: SensorStatus) -> Msg {
         _ if !present => Msg::SensorsNotSet,
         SensorPhase::Connecting => Msg::SensorsConnecting,
         SensorPhase::Connected => Msg::SensorsConnected,
-        // A stale snapshot (`NotSet`) reads the same as `Searching`.
         _ => Msg::SensorsSearching,
     }
 }
@@ -202,7 +198,7 @@ impl SensorScanScreen {
         SensorScanScreen { slot, selected: 0 }
     }
 
-    pub(crate) fn hits<'a>(
+    fn hits<'a>(
         &self,
         all: &'a [crate::sensors::SensorScanHit],
     ) -> impl Iterator<Item = &'a crate::sensors::SensorScanHit> {
@@ -215,7 +211,7 @@ impl SensorScanScreen {
     }
 
     /// The hit under the cursor among `len` hits.
-    pub(crate) fn cursor(&self, len: usize) -> usize {
+    fn cursor(&self, len: usize) -> usize {
         self.selected.min(len.saturating_sub(1))
     }
 
@@ -228,14 +224,9 @@ impl SensorScanScreen {
         // The list refreshes under the cursor, so a shorter one moves it onto its last row, where
         // the draw puts it.
         let len = self.count(cx.sensor_scan_hits);
-        self.selected = self.selected.min(len.saturating_sub(1));
+        self.selected = self.cursor(len);
         match g {
-            Gesture::Step(n) => {
-                if len > 0 {
-                    self.selected = crate::screen::vocab::list::step_selection(self.selected, n, len);
-                }
-                Transition::None
-            }
+            Gesture::Step(n) => on_step(&mut self.selected, n, len),
             // The settings write is the save. The host reconcile connects the sensor.
             Gesture::Press => {
                 let picked = self.hits(cx.sensor_scan_hits).nth(self.selected).map(|h| (h.addr_kind, h.addr));

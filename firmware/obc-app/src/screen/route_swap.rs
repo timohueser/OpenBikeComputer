@@ -9,7 +9,6 @@
 //! the screen is parameterized instead of forked.
 
 use obc_render::{
-    rect,
     text::{Font, TextAlign},
     Surface,
 };
@@ -23,7 +22,7 @@ use super::route_received::{popup_expired, popup_tick};
 use super::vocab::card::{ActionRows, CardEvent};
 use super::vocab::chrome::{at_cap, cap_cell, fit_font, title_frame, TITLE_BAR_H};
 use super::vocab::rows::{
-    draw_guarded_rows, option_font, option_row, Guard, GuardedRowsGeometry, MenuItem, ROW_X, TEXT_DX,
+    draw_guarded_rows, option_font, option_row, row_rect, Guard, GuardedRowsGeometry, MenuItem, ROW_X, TEXT_DX,
 };
 use super::{palette, Ctx, MapScreen, Render, Screen, ScreenTick, Transition};
 
@@ -132,7 +131,7 @@ impl RouteSwapScreen {
         let lead = rx.marquee.fit(lead, room, font, Some(row));
         at_cap(cv, &lead, w / 2, LEAD_CAP, font, TextAlign::Center, INK);
         if let Some(route) = route {
-            let stats = super::route_received::route_stats(route);
+            let stats = super::route_received::route_stats(route.distance_km, route.climb_m);
             at_cap(cv, &stats, w / 2, STATS_CAP, Font::Label, TextAlign::Center, SUBTEXT);
         }
 
@@ -144,7 +143,7 @@ impl RouteSwapScreen {
         let font = option_font(row_w, &[(answers[0].0, TEXT_DX), (answers[1].0, TEXT_DX)]);
         let selected = self.actions.selected();
         for (i, (label, hint)) in answers.into_iter().enumerate() {
-            let area = rect(ROW_X, ANSWERS_TOP + i as i32 * ANSWER_PITCH, row_w, ANSWER_H);
+            let area = row_rect(ANSWERS_TOP + i as i32 * ANSWER_PITCH, w, ANSWER_H);
             option_row(cv, area, (label, font), Some(hint), TEXT_DX, i == selected, GUARDS[i], rx.hold_progress);
         }
         let geo = GuardedRowsGeometry::panel(w, CANCEL_TOP, CANCEL_H, 0);

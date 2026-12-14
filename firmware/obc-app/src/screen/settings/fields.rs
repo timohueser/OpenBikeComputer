@@ -51,8 +51,7 @@ impl StatFieldsScreen {
 
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
         let len = cx.settings.stat_fields.len();
-        let add_row = len; // rows: 0..len are the fields, `len` is the Add row
-        let rows = len + 1;
+        let rows = len + 1; // the fields, then the Add row at `len`
         match g {
             Gesture::Step(n) => {
                 if self.grabbed && self.selected < len {
@@ -67,7 +66,7 @@ impl StatFieldsScreen {
                 Transition::None
             }
             Gesture::Press => {
-                if self.selected == add_row {
+                if self.selected == len {
                     return Transition::Push(Screen::AddField(AddFieldScreen::new()));
                 }
                 self.grabbed = !self.grabbed;

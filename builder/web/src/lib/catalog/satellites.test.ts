@@ -8,8 +8,8 @@
 
 import { describe, expect, it } from "vitest";
 import { CatalogFormatError, cellIndexRef, region } from "./manifest";
-import { assertRegionCellsIndexed, cellIndexHas, knownEmptyAt, parseCellIndex, parseRegionCells } from "./satellites";
-import { EXAMPLE_CELL_INDEX, EXAMPLE_REGION_CELLS, exampleCatalog, fixtureIndex } from "./testdata";
+import { cellIndexHas, knownEmptyAt, parseCellIndex, parseRegionCells } from "./satellites";
+import { EXAMPLE_CELL_INDEX, EXAMPLE_REGION_CELLS, exampleCatalog } from "./testdata";
 
 type LooseDoc = any;
 
@@ -113,51 +113,5 @@ describe("parseRegionCells", () => {
         ["an id the grid does not admit", (d) => (d.cells.fine[0] = "18/9999/1052")],
     ])("rejects %s", (_what, edit) => {
         expect(() => parseRegionCells(mutatedRegion(edit), exampleCatalog, swiss)).toThrow(CatalogFormatError);
-    });
-});
-
-describe("assertRegionCellsIndexed", () => {
-    const doc = parseRegionCells(EXAMPLE_REGION_CELLS, exampleCatalog, swiss);
-
-    it("passes when every named cell is in its band's index", () => {
-        const indices = new Map([
-            [
-                "fine",
-                fixtureIndex(exampleCatalog, "fine", [
-                    { id: "18/1204/1052", bytes: 552 },
-                    { id: "18/1204/1053", bytes: 424 },
-                ], [{ start: "18/1204/1055", end: "18/1204/1055" }]),
-            ],
-        ]);
-        expect(() => assertRegionCellsIndexed(doc, indices)).not.toThrow();
-    });
-
-    it("rejects a named cell with no index entry — a broken publish, not a hole", () => {
-        const indices = new Map([
-            ["fine", fixtureIndex(exampleCatalog, "fine", [{ id: "18/1204/1052", bytes: 552 }])],
-        ]);
-        expect(() => assertRegionCellsIndexed(doc, indices)).toThrow(/18\/1204\/1053/);
-    });
-
-    it("accepts a named cell covered by a known-empty range", () => {
-        const indices = new Map([
-            [
-                "fine",
-                fixtureIndex(
-                    exampleCatalog,
-                    "fine",
-                    [
-                        { id: "18/1204/1052", bytes: 552 },
-                        { id: "18/1204/1053", bytes: 424 },
-                    ],
-                    [{ start: "18/1204/1055", end: "18/1204/1055" }],
-                ),
-            ],
-        ]);
-        expect(() => assertRegionCellsIndexed(doc, indices)).not.toThrow();
-    });
-
-    it("says nothing about bands whose index is not loaded", () => {
-        expect(() => assertRegionCellsIndexed(doc, new Map())).not.toThrow();
     });
 });

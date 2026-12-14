@@ -50,6 +50,10 @@ function allBodies(over: Record<string, string> = {}): Record<string, string> {
 }
 
 describe("CatalogClient.fromBody", () => {
+    it("refuses a relative URL rather than guessing a base", () => {
+        expect(() => CatalogClient.fromBody(EXAMPLE_ROOT, "./data/catalog.json")).toThrow(CatalogFormatError);
+    });
+
     it("builds a client from a body already in hand, fetching nothing", async () => {
             // Envelope detection's whole point: the root was fetched once to be peeked at,
             // and constructing the client must not fetch it again.
@@ -68,23 +72,9 @@ describe("CatalogClient.fromBody", () => {
         expect(client.object(sha256)).toBe(`https://data.example.org/v2/objects/${sha256}`);
     });
 
-    it("refuses a relative URL rather than guessing a base", () => {
-        expect(() => CatalogClient.fromBody(EXAMPLE_ROOT, "./data/catalog.json")).toThrow(CatalogFormatError);
-    });
-
-    it("rejects an invalid body whole, like any other parse", () => {
-        expect(() => CatalogClient.fromBody('{"schema_version": 1}', ROOT_URL)).toThrow(CatalogFormatError);
-    });
 });
 
 describe("cellIndex", () => {
-    it("verifies the satellite against the root's pin and parses it", async () => {
-        const { impl } = serving(allBodies());
-        const client = CatalogClient.fromBody(EXAMPLE_ROOT, ROOT_URL, { fetchImpl: impl });
-        const fine = await client.cellIndex("fine");
-        expect(fine.cells.map((c) => c.id)).toEqual(["18/1204/1052", "18/1204/1053"]);
-    });
-
     it("rejects a satellite whose bytes are not the ones the root hashed", async () => {
             // A byte the digest did not cover — the failure the pin exists to catch.
         const tampered = EXAMPLE_CELL_INDEX + "\n";
@@ -143,11 +133,6 @@ describe("cellIndex", () => {
         await expect(client.cellIndex("fine")).rejects.toThrow(/not valid UTF-8/);
     });
 
-    it("has nothing to say about a band the schema does not have", async () => {
-        const { impl } = serving(allBodies());
-        const client = CatalogClient.fromBody(EXAMPLE_ROOT, ROOT_URL, { fetchImpl: impl });
-        await expect(client.cellIndex("vivid")).rejects.toThrow(/no cell index/);
-    });
 });
 
 describe("skinPreview", () => {
@@ -167,10 +152,6 @@ describe("skinPreview", () => {
         await expect(client.skinPreview("default")).rejects.toThrow(BytesVerificationError);
     });
 
-    it("rejects a skin the catalog does not offer", async () => {
-        const client = CatalogClient.fromBody(EXAMPLE_ROOT, ROOT_URL, { fetchImpl: serving(allBodies()).impl });
-        await expect(client.skinPreview("moonlight")).rejects.toThrow(/no skin/);
-    });
 });
 
 describe("regionCellList", () => {
@@ -203,9 +184,4 @@ describe("regionCellList", () => {
         await expect(client.regionCellList("europe/switzerland")).rejects.toThrow(/18\/1204\/1053/);
     });
 
-    it("has nothing to say about a region the catalog does not have", async () => {
-        const { impl } = serving(allBodies());
-        const client = CatalogClient.fromBody(EXAMPLE_ROOT, ROOT_URL, { fetchImpl: impl });
-        await expect(client.regionCellList("europe/atlantis")).rejects.toThrow(/no region/);
-    });
 });

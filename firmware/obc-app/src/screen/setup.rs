@@ -427,8 +427,7 @@ impl SetupEffortScreen {
         let limits = rx.settings.effort_limits();
         for (i, (metric, value, unit)) in SAMPLE_EFFORT.into_iter().enumerate() {
             let caption = rx.t(if metric == Metric::Hr { Msg::TileHr } else { Msg::TilePwr });
-            let mut text = heapless::String::<8>::new();
-            let _ = write!(text, "{value}");
+            let text = super::vocab::fmt::integer(value);
             let zone = metric.limit(limits).map(|limit| metric.zone_of(value, limit));
             example_tile(cv, example_area(w, h, i, tile_h), (&text, unit), caption, zone);
         }

@@ -102,17 +102,12 @@ impl ResetScreen {
                 self.armed = true;
                 Transition::None
             }
-            Gesture::Hold if self.armed && cx.state.bond_status == BondStatus::RestartRequired => {
-                self.removing = true;
-                self.data = DataReset::Requested;
-                Transition::None
-            }
             // Keep the settings until bond removal succeeds. A failed clear must not boot setup
             // with the old phone still paired. The App commits the reset on its removal receipt.
             Gesture::Hold
                 if self.armed
                     && cx.state.bonding
-                    && (cx.state.device.ble_paired
+                    && ((cx.state.device.ble_paired && cx.state.bond_status != BondStatus::RestartRequired)
                         || matches!(cx.state.bond_status, BondStatus::Pending | BondStatus::Failed(_))) =>
             {
                 self.removing = true;

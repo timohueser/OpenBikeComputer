@@ -1,25 +1,9 @@
 use super::*;
+use crate::flat::fixtures::publish;
 use crate::flat::sim::{FaultPlan, MediaOp, SparseDisk, When, EVERY_WHEN};
 use std::vec::Vec;
 
 const CARD: StoreId = StoreId([0x42; 16]);
-
-fn publish(store: &FlatStore<&SparseDisk>, kind: ObjectKind, bytes: &[u8]) -> EntryMeta {
-    let mut allocation = store.allocate(bytes.len() as u64).unwrap();
-    store.write(&mut allocation, bytes).unwrap();
-    let meta = EntryMeta {
-        added_at_utc: 0,
-        id: store.next_object_id(),
-        revision: Revision(1),
-        kind,
-        flags: EntryFlags::NONE,
-        payload_len: bytes.len() as u64,
-        payload_crc: obc_crc::crc32(bytes),
-        name: Default::default(),
-    };
-    store.commit(&[Mutation::Put { meta, source: PutSource::Fresh(allocation) }]).unwrap();
-    meta
-}
 
 fn trace_script() -> Vec<(u32, MediaOp, u64)> {
     let disk = SparseDisk::blank(200_000, 9);

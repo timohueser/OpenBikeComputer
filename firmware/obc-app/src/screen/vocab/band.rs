@@ -101,11 +101,6 @@ impl<'a> ElevationBand<'a> {
         self.bot - (t * (self.bot - self.top) as f32) as i32
     }
 
-    /// The silhouette's top row at chart column `px`.
-    fn column_top(&self, px: i32) -> i32 {
-        self.ele_to_y(self.profile.sample(self.level, self.frac(px)).1)
-    }
-
     /// Paint one chart column of silhouette, baseline up to the profile there. A screen shades
     /// part of the band by re-filling those columns over the base fill.
     pub(crate) fn fill_column(&self, cv: &mut impl Surface, px: i32, color: u16) {
@@ -113,7 +108,7 @@ impl<'a> ElevationBand<'a> {
         if sample.0 > sample.1 {
             return;
         }
-        let top_y = self.column_top(px);
+        let top_y = self.ele_to_y(sample.1);
         cv.vline(self.x + px, top_y, self.bot - top_y + 1, 1, color);
     }
 
@@ -133,7 +128,7 @@ impl<'a> ElevationBand<'a> {
                 stroke = TopStroke::default();
                 continue;
             }
-            stroke.column(cv, self.x + px, self.column_top(px), color);
+            stroke.column(cv, self.x + px, self.ele_to_y(sample.1), color);
         }
     }
 
@@ -250,7 +245,8 @@ mod tests {
         let b = ElevationBand::whole_route(&flat, area());
         assert_eq!(b.ele_to_y(600), BOT, "a zero-span profile reads as a flat band on the baseline");
         for px in [0, W / 2, W - 1] {
-            assert_eq!(b.column_top(px), BOT, "every column of a flat route is the baseline");
+            let top = b.ele_to_y(b.profile.sample(b.level, b.frac(px)).1);
+            assert_eq!(top, BOT, "every column of a flat route is the baseline");
         }
     }
 
@@ -281,9 +277,10 @@ mod tests {
         b.stroke(&mut probe, 7);
         assert_eq!(probe.fills.len(), W as usize, "one stroke span per column");
 
+        let top = |px| b.ele_to_y(b.profile.sample(b.level, b.frac(px)).1);
         let mut steepest = 0;
         for px in 1..W {
-            let (prev, cur) = (b.column_top(px - 1), b.column_top(px));
+            let (prev, cur) = (top(px - 1), top(px));
             steepest = steepest.max((cur - prev).abs());
             let (_, y, _, h, _) = probe.fills[px as usize];
             let (lo, hi) = (y, y + h - 1);

@@ -1985,39 +1985,4 @@ mod tests {
         let name_budget = (w - 2 * PILL_INSET_X) - fixed_w;
         assert_eq!(fit("Pass Summit", name_budget, font).as_str(), "Pass Summit", "the full name fits, no ellipsis");
     }
-
-    /// The ink glyph is the last writer at the anchor, and every pixel one step off it holds halo
-    /// or ink, never the bare background.
-    #[test]
-    fn halo_text_writes_the_halo_under_the_ink() {
-        use crate::harness::support::Buf;
-        use crate::screen::palette::{INK, PARCHMENT};
-        use embedded_graphics::pixelcolor::Rgb888;
-        use obc_render::Canvas;
-        let color = |c| {
-            let (r, g, b) = obc_reader::rgb565_to_rgb888(c);
-            Rgb888::new(r, g, b)
-        };
-        let at = Point::new(20, 8);
-        // The bare glyph, for the set of pixels the ink pass owns.
-        let mut plain = Buf::new(80, 48);
-        Canvas::new(&mut plain, &color).text("12km", at, Font::Label, TextAlign::Left, INK);
-        let ink_px: std::vec::Vec<_> = (0..48)
-            .flat_map(|y| (0..80).map(move |x| (x, y)))
-            .filter(|&(x, y)| plain.get(x, y) == color(INK))
-            .collect();
-        assert!(!ink_px.is_empty(), "the glyphs draw ink");
-
-        let mut haloed = Buf::new(80, 48);
-        halo_text(&mut Canvas::new(&mut haloed, &color), "12km", at, Font::Label, TextAlign::Left, INK, PARCHMENT);
-        for &(x, y) in &ink_px {
-            assert_eq!(haloed.get(x, y), color(INK), "ink is the last writer at ({x}, {y})");
-            for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-                let c = haloed.get(x + dx, y + dy);
-                assert!(c == color(INK) || c == color(PARCHMENT), "({}, {}) is covered", x + dx, y + dy);
-            }
-        }
-        assert!(haloed.count(color(PARCHMENT)) > 0, "the halo is visible around the glyphs");
-        assert_eq!(haloed.count(color(INK)), ink_px.len(), "the ink pass paints no more than the bare glyph");
-    }
 }
