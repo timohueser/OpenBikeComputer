@@ -102,9 +102,7 @@ pub fn quantise(metres: f64) -> i16 {
 /// The result is therefore the cells the box touches, never a rounding of the box down to a cell
 /// multiple.
 pub fn cell_rect(bbox: BboxUdeg, posting_log2: u8, cell_log2: u8) -> Result<CellRect, String> {
-    cell_samples_log2(posting_log2, cell_log2).ok_or_else(|| {
-        format!("posting 2^{posting_log2} µdeg with cell 2^{cell_log2} µdeg is not a pairing OBCT permits")
-    })?;
+    crate::published::side(posting_log2, cell_log2)?;
     let cell_at = |lat: i32, lon: i32| -> Result<(u32, u32), String> {
         let at = locate(lat, lon, posting_log2)
             .ok_or_else(|| format!("({lat}, {lon}) µdeg is outside the OBCA world box"))?;
@@ -137,7 +135,28 @@ pub fn bake_cell(
     cell_log2: u8,
     lift: Option<&LiftMap>,
 ) -> Option<Vec<u8>> {
-    fill_cell(ci, cj, posting_log2, cell_log2, lifted_sampler(mosaic, lift))
+    let mut sample = lifted_sampler(mosaic, lift);
+    let samples_log2 = cell_samples_log2(posting_log2, cell_log2).expect("caller validated the pairing");
+    let tiles_log2 = cell_tiles_log2(posting_log2, cell_log2).expect("caller validated the pairing");
+    let block_len = cell_block_len(posting_log2, cell_log2).expect("caller validated the pairing") as usize;
+    let span = 1u32 << samples_log2;
+    let base_i = cell_base_sample(ci, posting_log2, cell_log2);
+    let base_j = cell_base_sample(cj, posting_log2, cell_log2);
+
+    let mut block = vec![0u8; block_len];
+    let mut any = false;
+    for li in 0..span {
+        let lat = lattice_coord(base_i + li, posting_log2);
+        let (ti, row) = (li >> TILE_LOG2, li & (TILE_SAMPLES as u32 - 1));
+        for lj in 0..span {
+            let value = sample(lat, lattice_coord(base_j + lj, posting_log2));
+            any |= value != NODATA;
+            let (tj, col) = (lj >> TILE_LOG2, lj & (TILE_SAMPLES as u32 - 1));
+            let at = tile_offset_in_cell(ti, tj, tiles_log2) as usize + sample_offset_in_tile(row, col);
+            block[at..at + 2].copy_from_slice(&value.to_le_bytes());
+        }
+    }
+    any.then_some(block)
 }
 
 /// The height every baker reads: the mosaic as the lattice sees it, raised by a cell's lifts.
@@ -164,43 +183,10 @@ fn lattice_sampler(mosaic: &DemMosaic) -> impl Fn(i32, i32) -> i16 + '_ {
     }
 }
 
-/// The block itself, from whatever sampler the caller composed.
-fn fill_cell(
-    ci: u32,
-    cj: u32,
-    posting_log2: u8,
-    cell_log2: u8,
-    mut sample: impl FnMut(i32, i32) -> i16,
-) -> Option<Vec<u8>> {
-    let samples_log2 = cell_samples_log2(posting_log2, cell_log2).expect("caller validated the pairing");
-    let tiles_log2 = cell_tiles_log2(posting_log2, cell_log2).expect("caller validated the pairing");
-    let block_len = cell_block_len(posting_log2, cell_log2).expect("caller validated the pairing") as usize;
-    let span = 1u32 << samples_log2;
-    let base_i = cell_base_sample(ci, posting_log2, cell_log2);
-    let base_j = cell_base_sample(cj, posting_log2, cell_log2);
-
-    let mut block = vec![0u8; block_len];
-    let mut any = false;
-    for li in 0..span {
-        let lat = lattice_coord(base_i + li, posting_log2);
-        let (ti, row) = (li >> TILE_LOG2, li & (TILE_SAMPLES as u32 - 1));
-        for lj in 0..span {
-            let value = sample(lat, lattice_coord(base_j + lj, posting_log2));
-            any |= value != NODATA;
-            let (tj, col) = (lj >> TILE_LOG2, lj & (TILE_SAMPLES as u32 - 1));
-            let at = tile_offset_in_cell(ti, tj, tiles_log2) as usize + sample_offset_in_tile(row, col);
-            block[at..at + 2].copy_from_slice(&value.to_le_bytes());
-        }
-    }
-    any.then_some(block)
-}
-
 /// One cell's lifts, or `None` when there is no reference or it selects nothing here.
 ///
 /// The lift map is a pure function of the cell and the two DEMs, so the same cell baked alone,
-/// inside a wide shard and by another baker over the same square comes out identical. It is `pub`
-/// for that last case: the production terrain bakery bakes the same lift the same way rather than a
-/// lift of its own.
+/// inside a wide shard and by another baker over the same square comes out identical.
 pub fn cell_lift(
     mosaic: &DemMosaic,
     ci: u32,
@@ -252,8 +238,8 @@ fn nodata_in(block: &[u8]) -> u64 {
 /// Bake every cell the box selects into one container on `out` — the terrain shard a rider carries
 /// beside a map.
 ///
-/// `progress` is called once per cell with `(index, total, ci, cj, written)` so a CLI can say what
-/// it is doing without this module owning a progress abstraction.
+/// `progress` is called once per cell, so a CLI can say what it is doing without this module
+/// owning a progress abstraction.
 pub fn bake_shard<W: Write + Seek>(
     mosaic: &DemMosaic,
     params: BakeParams,

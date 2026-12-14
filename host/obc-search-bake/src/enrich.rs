@@ -199,12 +199,11 @@ impl<'a> Index<'a> {
                 }
                 areas.push(Entry { index, envelope: extent });
                 if rank >= 16 {
-                    for (key, name) in f
+                    for (_, name) in f
                         .tags
                         .iter()
                         .filter(|(k, _)| k.as_str() == "name" || k.starts_with("name:") || k.as_str() == "alt_name")
                     {
-                        let _ = key;
                         for alias in name.split(';') {
                             named_places
                                 .entry(normalized(alias))
@@ -222,7 +221,7 @@ impl<'a> Index<'a> {
             }
             if f.road() && (!f.name().is_empty() || !f.tag("ref").is_empty()) {
                 roads.push(Entry { index, envelope: extent });
-                for (key, name) in f.tags.iter().filter(|(k, _)| {
+                for (_, name) in f.tags.iter().filter(|(k, _)| {
                     k.as_str() == "name"
                         || k.starts_with("name:")
                         || matches!(
@@ -230,7 +229,6 @@ impl<'a> Index<'a> {
                             "alt_name" | "official_name" | "short_name" | "loc_name" | "int_name" | "ref"
                         )
                 }) {
-                    let _ = key;
                     for alias in name.split(';') {
                         named_roads.entry(normalized(alias)).or_default().push(index);
                     }
@@ -599,13 +597,8 @@ impl<'a> Index<'a> {
             a.insert("postcode".into(), code);
         }
         if !tags.contains_key("addr:street") {
-            if let Some(place) = tags.get("addr:place") {
-                a.insert("street".into(), place.to_string());
-            }
-        }
-        if !tags.contains_key("addr:street") {
-            if let Some(block) = tags.get("addr:block_number") {
-                a.insert("street".into(), block.to_string());
+            if let Some(street) = tags.get("addr:block_number").or_else(|| tags.get("addr:place")) {
+                a.insert("street".into(), street.to_string());
             }
         }
         (a, country)
