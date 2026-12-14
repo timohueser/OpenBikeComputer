@@ -4,7 +4,8 @@ The archive of the layer `planner/trailview-features`: the OSM features that Tra
 their heights. The kind table [`data/trailview/kinds.json`](../data/trailview/kinds.json) selects
 the features and the tags that the tiles keep.
 
-- Version: `features_format` 6. A reader reads only the format it knows.
+- Version: `features_format` 6. The viewer also reads format 5, whose vertex words have the same layout
+  with no deck sidewalk decisions or `landed` bits.
 - Writers: the bake `host/obc-trailview-features`. Its step reads the OSM of `planner/osm` and the
   master terrain of `planner/terrain/grid` in the same release, and the water polygons of
   the source `water-polygons`.

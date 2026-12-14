@@ -212,9 +212,10 @@ export function featureTiles(config: PlannerConfig, stop = new AbortController()
     let source: Promise<Source | undefined> | undefined;
     const open = async () => {
         const opened = await openSource(url, stop);
-        if (opened.metadata.features_format === FORMAT) return opened;
-        // Tiles of another format lie at another scale and zoom: drawn, they would be in the wrong place.
-        console.warn(`The TrailView feature archive has features_format ${opened.metadata.features_format}, not ${FORMAT}. TrailView shows no features.`);
+        // Format 5 uses the same vertex words, with no deck walks or landed ends.
+        const format = opened.metadata.features_format;
+        if (format === FORMAT || format === 5) return opened;
+        console.warn(`Unsupported TrailView features_format ${format}. TrailView shows no features.`);
         return undefined;
     };
     const tiles = decodedTiles(async (z, x, y, signal) => {
