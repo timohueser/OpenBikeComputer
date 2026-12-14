@@ -632,14 +632,6 @@ impl AssembleFailure {
     }
 }
 
-impl core::fmt::Display for AssembleFailure {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "{}: {}", self.code.as_str(), self.message)
-    }
-}
-
-impl std::error::Error for AssembleFailure {}
-
 /// Why an assembly failed. The engine's refusal classes stay apart because a caller answers each
 /// one differently: a verify failure is a defect, an input refusal is a selection to fix, and a
 /// capacity refusal is coverage to reduce.
@@ -999,52 +991,7 @@ pub fn assemble_cells(
     opts: &BridgeOptions,
     hooks: &mut dyn Hooks,
 ) -> Result<Outcome, AssembleFailure> {
-    assemble_cells_with_known_empty(cells, Vec::new(), schema_json, light_skin_json, dark_skin_json, opts, hooks)
-}
-
-/// Assemble downloaded artifacts while retaining selected canonical-empty
-/// cells in coverage and bbox arithmetic.
-pub fn assemble_cells_with_known_empty(
-    cells: Vec<CellBytes>,
-    known_empty: Vec<KnownEmptyCell>,
-    schema_json: &str,
-    light_skin_json: &str,
-    dark_skin_json: &str,
-    opts: &BridgeOptions,
-    hooks: &mut dyn Hooks,
-) -> Result<Outcome, AssembleFailure> {
-    assemble_everything(cells, known_empty, None, Vec::new(), schema_json, light_skin_json, dark_skin_json, opts, hooks)
-}
-
-/// The full assembly, raster included.
-///
-/// `terrain` is the catalog's lattice. `None` means the catalog publishes no terrain block, or the
-/// selection covers no terrain object, and the map is written with an empty raster region: an
-/// ordinary map whose profiles are flat.
-///
-/// This is [`assemble`] with every cell's bytes in hand. A caller whose cells or map live outside
-/// wasm memory builds a [`Wiring`] instead.
-// One assembly is exactly these eight things; a struct would restate the signature.
-#[allow(clippy::too_many_arguments)]
-pub fn assemble_everything(
-    cells: Vec<CellBytes>,
-    known_empty: Vec<KnownEmptyCell>,
-    terrain: Option<TerrainLattice>,
-    terrain_cells: Vec<TerrainCellBytes>,
-    schema_json: &str,
-    light_skin_json: &str,
-    dark_skin_json: &str,
-    opts: &BridgeOptions,
-    hooks: &mut dyn Hooks,
-) -> Result<Outcome, AssembleFailure> {
-    assemble(
-        Wiring { cells, known_empty, terrain, terrain_cells, ..Wiring::default() },
-        schema_json,
-        light_skin_json,
-        dark_skin_json,
-        opts,
-        hooks,
-    )
+    assemble(Wiring { cells, ..Wiring::default() }, schema_json, light_skin_json, dark_skin_json, opts, hooks)
 }
 
 /// Everything one assembly is wired to: the cells in whichever of the two forms the host has them,
@@ -1062,6 +1009,8 @@ pub struct Wiring<'r> {
     /// Required if `source_cells` is non-empty, and unused otherwise.
     pub reads: Option<&'r dyn CellReads>,
     pub known_empty: Vec<KnownEmptyCell>,
+    /// The catalog's lattice. `None` writes an empty raster region: an ordinary map whose profiles
+    /// are flat.
     pub terrain: Option<TerrainLattice>,
     pub terrain_cells: Vec<TerrainCellBytes>,
     pub landmarks: Vec<Vec<u8>>,
@@ -1119,9 +1068,7 @@ pub fn assemble(
     let mut ids = Vec::with_capacity(cells.len());
     let mut sources = Vec::with_capacity(cells.len());
     for c in cells {
-        let id = CellId::parse(&c.id).map_err(|e| {
-            AssembleFailure::new(ErrorCode::Internal, format!("cell id {:?} is not a `<log2>/<i>/<j>` id: {e}", c.id))
-        })?;
+        let id = parse_id("cell", &c.id)?;
         ids.push((id, c.band, c.partial));
         sources.push(MemorySource(c.bytes));
     }
@@ -1129,9 +1076,7 @@ pub fn assemble(
     let mut keyed_ids = Vec::with_capacity(source_cells.len());
     let mut labels = Vec::with_capacity(source_cells.len());
     for c in &source_cells {
-        let id = CellId::parse(&c.id).map_err(|e| {
-            AssembleFailure::new(ErrorCode::Internal, format!("cell id {:?} is not a `<log2>/<i>/<j>` id: {e}", c.id))
-        })?;
+        let id = parse_id("cell", &c.id)?;
         keyed_ids.push((id, c.band.clone(), c.partial, c.byte_length));
         labels.push(format!("cell {} of band {:?} ({})", c.id, c.band, c.key));
     }
@@ -1179,26 +1124,14 @@ pub fn assemble(
         .collect();
     let known_empty: Vec<KnownEmptyInput> = known_empty
         .into_iter()
-        .map(|cell| {
-            CellId::parse(&cell.id).map(|id| KnownEmptyInput { id, band: cell.band }).map_err(|e| {
-                AssembleFailure::new(
-                    ErrorCode::Internal,
-                    format!("known-empty cell id {:?} is not a `<log2>/<i>/<j>` id: {e}", cell.id),
-                )
-            })
-        })
+        .map(|cell| Ok(KnownEmptyInput { id: parse_id("known-empty cell", &cell.id)?, band: cell.band }))
         .collect::<Result<_, _>>()?;
 
     // The raster's inputs, split identity from payload the same way.
     let mut terrain_ids = Vec::with_capacity(terrain_cells.len());
     let mut terrain_sources = Vec::with_capacity(terrain_cells.len());
     for c in terrain_cells {
-        let id = CellId::parse(&c.id).map_err(|e| {
-            AssembleFailure::new(
-                ErrorCode::Internal,
-                format!("terrain cell id {:?} is not a `<log2>/<i>/<j>` id: {e}", c.id),
-            )
-        })?;
+        let id = parse_id("terrain cell", &c.id)?;
         let sha256 = if c.sha256.is_empty() { None } else { Some(parse_digest(&c.sha256, &c.id)?) };
         terrain_ids.push((id, sha256));
         terrain_sources.push(MemorySource(c.bytes));
@@ -1307,6 +1240,14 @@ pub fn assemble(
 
     let summary_json = summary_json(&summary);
     Ok(Outcome { sha256, byte_length: summary.bytes, bytes, warnings: summary.warnings, summary_json })
+}
+
+/// A cell id as the engine takes it. A malformed one is this bridge's problem: the catalog parser
+/// rejects it before the download starts.
+fn parse_id(what: &str, id: &str) -> Result<CellId, AssembleFailure> {
+    CellId::parse(id).map_err(|e| {
+        AssembleFailure::new(ErrorCode::Internal, format!("{what} id {id:?} is not a `<log2>/<i>/<j>` id: {e}"))
+    })
 }
 
 /// A lowercase-hex SHA-256 as the 32 bytes the engine compares against. A malformed one is this
@@ -1546,16 +1487,9 @@ mod tests {
     #[test]
     fn an_all_known_empty_selection_is_an_input_refusal() {
         let empty = vec![KnownEmptyCell { id: "18/1204/1055".into(), band: "fine".into() }];
-        let e = assemble_cells_with_known_empty(
-            Vec::new(),
-            empty,
-            "{}",
-            "{}",
-            "{}",
-            &BridgeOptions::default(),
-            &mut NoHooks,
-        )
-        .expect_err("known-empty coverage cannot supply binary tables");
+        let wiring = Wiring { known_empty: empty, ..Wiring::default() };
+        let e = assemble(wiring, "{}", "{}", "{}", &BridgeOptions::default(), &mut NoHooks)
+            .expect_err("known-empty coverage cannot supply binary tables");
         assert_eq!(e.code, ErrorCode::Input);
         assert!(e.message.contains("at least one artifact"), "{}", e.message);
     }

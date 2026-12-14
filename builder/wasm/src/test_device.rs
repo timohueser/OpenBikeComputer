@@ -86,11 +86,10 @@ impl JsDevice {
                 extents,
                 formatted,
                 seed: seed as u64,
-                store: store_id_of(store_id),
+                store: StoreId(crate::client_web::store(store_id).expect("a hex store identity").0),
                 control_ceiling,
                 stream_ceiling,
                 arm_reserve: arm_allowed.then_some(ARM_RESERVE),
-                ..SimOptions::default()
             }),
         }
     }
@@ -169,14 +168,4 @@ impl JsDevice {
     pub fn stop_answering(&mut self) {
         self.inner.stop_answering();
     }
-}
-
-/// §5.7's store identity, as 32 hex characters.
-fn store_id_of(hex: &str) -> StoreId {
-    let mut bytes = [0u8; 16];
-    assert_eq!(hex.len(), 32, "a store identity is 32 hex characters");
-    for (at, byte) in bytes.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&hex[at * 2..at * 2 + 2], 16).expect("a hex store identity");
-    }
-    StoreId(bytes)
 }

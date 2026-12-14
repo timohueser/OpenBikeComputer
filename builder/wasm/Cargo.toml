@@ -9,7 +9,7 @@ description = "The builder's shared Rust core and browser bindings"
 crate-type = ["cdylib", "rlib"]
 
 [features]
-test-device = ["dep:obc-flat-device", "obc-link/std", "obc-storage/std"]
+test-device = ["dep:obc-flat-device"]
 
 [dependencies]
 obc-route = { workspace = true, features = ["alloc"] }
