@@ -481,30 +481,140 @@ mod tests {
         Ride { sport: Sport::Road, samples }
     }
 
-    #[test]
-    fn a_ride_is_equal_after_write_and_read() {
-        let full = Sample {
-            elevation: Some(2164.4),
-            speed: Some(7.25),
-            heart_rate: Some(142),
-            cadence: Some(88),
-            power: Some(231),
-            temperature: Some(-3),
-            ..sample(1_760_000_001, -33_865_143, false)
-        };
-        let samples = vec![
-            sample(1_760_000_000, 46_571_234, true),
-            full,
-            Sample { elevation: Some(-12.2), ..sample(1_760_000_400, 46_571_300, true) },
-            sample(1_760_000_405, 46_571_400, false),
-        ];
-        for sport in [Sport::Road, Sport::Gravel, Sport::Mtb, Sport::Bike, Sport::Foot, Sport::Other] {
-            let ride = Ride { sport, samples: samples.clone() };
-            assert_eq!(read(&write_ride(&ride)), Ok(File::Ride(ride)));
+    /// A fixed sequence, so that a failure repeats.
+    struct Rng(u64);
+
+    impl Rng {
+        fn below(&mut self, bound: u64) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0 % bound
         }
-        // A written ride has a session, so an unknown sport reads back as generic.
-        let unknown = Ride { sport: Sport::Unknown, samples };
-        assert_eq!(read(&write_ride(&unknown)), Ok(File::Ride(Ride { sport: Sport::Other, ..unknown })));
+
+        /// A value two times in three.
+        fn maybe(&mut self, bound: u64) -> Option<u64> {
+            let value = self.below(bound);
+            (self.below(3) > 0).then_some(value)
+        }
+    }
+
+    /// A ride of 1 to 40 samples on the steps that FIT stores, with pauses and with each sensor
+    /// value present or absent.
+    fn any_ride(rng: &mut Rng) -> Ride {
+        let sports = [Sport::Road, Sport::Gravel, Sport::Mtb, Sport::Bike, Sport::Foot, Sport::Other, Sport::Unknown];
+        let mut time = 1_600_000_000 + rng.below(100_000_000) as i64;
+        let samples = (0..1 + rng.below(40))
+            .map(|i| {
+                time += 1 + rng.below(600) as i64;
+                Sample {
+                    time,
+                    lat: rng.below(180_000_001) as i32 - 90_000_000,
+                    lon: rng.below(360_000_001) as i32 - 180_000_000,
+                    segment_start: i == 0 || rng.below(8) == 0,
+                    elevation: rng.maybe(65_535).map(|raw| (raw as f64 - 2500.0) / 5.0),
+                    speed: rng.maybe(65_535).map(|raw| raw as f64 / 1000.0),
+                    heart_rate: rng.maybe(255).map(|v| v as u8),
+                    cadence: rng.maybe(255).map(|v| v as u8),
+                    power: rng.maybe(65_535).map(|v| v as u16),
+                    temperature: rng.maybe(255).map(|v| (v as i64 - 128) as i8),
+                }
+            })
+            .collect();
+        Ride { sport: sports[rng.below(7) as usize], samples }
+    }
+
+    #[test]
+    fn any_ride_is_equal_after_write_and_read_and_a_damaged_file_gives_its_first_samples() {
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+        for _ in 0..300 {
+            let ride = any_ride(&mut rng);
+            let mut bytes = write_ride(&ride);
+            // A written ride has a session, so an unknown sport reads back as generic.
+            let sport = if ride.sport == Sport::Unknown { Sport::Other } else { ride.sport };
+            let whole = Ok(File::Ride(Ride { sport, samples: ride.samples.clone() }));
+            assert_eq!(read(&bytes), whole);
+
+            let last = bytes.len() - 1;
+            bytes[last] ^= 0xFF;
+            assert_eq!(read(&bytes), whole, "a wrong CRC");
+            assert_eq!(read(&bytes[..last - 1]), whole, "no CRC");
+
+            // The lap and the session come after the records, so a cut can lose the sport.
+            match read(&bytes[..rng.below(last as u64) as usize]) {
+                Ok(File::Ride(cut)) => {
+                    assert!(cut.sport == sport || cut.sport == Sport::Unknown);
+                    assert_eq!(cut.samples, ride.samples[..cut.samples.len()]);
+                }
+                Ok(File::Course(_)) => panic!("a cut ride is no course"),
+                Err(_) => {}
+            }
+        }
+    }
+
+    /// The values of one field in the messages of one kind, in file order.
+    fn ints(bytes: &[u8], global: u16, field: u8) -> Vec<i64> {
+        let mut values = Vec::new();
+        container::decode(bytes, |m| values.extend(m.int(field).filter(|_| m.global == global))).unwrap();
+        values
+    }
+
+    /// 1000 µdeg of latitude are 111.32 m.
+    const NORTH_CM: i64 = 11_132;
+
+    #[test]
+    fn a_written_ride_carries_its_distance_its_times_and_its_pause() {
+        // 1000 µdeg north in 10 s, a pause of 90 s, then 1000 µdeg east in 5 s. At 60°N a degree
+        // of longitude is half as long as a degree of latitude.
+        let start = EPOCH + 1_000_000_000;
+        let at = |seconds, lat, lon, segment_start| Sample { lon, ..sample(start + seconds, lat, segment_start) };
+        let ride = Ride {
+            sport: Sport::Gravel,
+            samples: vec![
+                at(0, 59_999_000, 10_000_000, true),
+                at(10, 60_000_000, 10_000_000, false),
+                at(100, 60_000_000, 10_000_000, true),
+                at(105, 60_000_000, 10_001_000, false),
+            ],
+        };
+        let bytes = write_ride(&ride);
+        let total = NORTH_CM * 3 / 2;
+        assert_eq!(ints(&bytes, RECORD, 5), [0, NORTH_CM, NORTH_CM, total]);
+        for summary in [LAP, SESSION] {
+            assert_eq!(ints(&bytes, summary, 2), [1_000_000_000], "start");
+            assert_eq!(ints(&bytes, summary, 253), [1_000_000_105], "end");
+            assert_eq!(ints(&bytes, summary, 7), [105_000], "elapsed ms");
+            assert_eq!(ints(&bytes, summary, 8), [15_000], "timer ms: the pause does not count");
+            assert_eq!(ints(&bytes, summary, 9), [total]);
+        }
+        let stop = i64::from(EVENT_STOP_ALL);
+        assert_eq!(ints(&bytes, EVENT, 253), [1_000_000_000, 1_000_000_010, 1_000_000_100, 1_000_000_105]);
+        assert_eq!(ints(&bytes, EVENT, 1), [0, stop, 0, stop]);
+    }
+
+    #[test]
+    fn a_written_course_shares_its_time_by_distance_and_orders_its_course_points() {
+        let point = |lat| Point { lat, lon: 8_400_000, elevation: None };
+        let waypoint = |lat, name: &str| Waypoint { lat, lon: 8_400_010, name: Some(name.into()) };
+        let course = Course {
+            name: String::new(),
+            points: vec![point(46_000_000), point(46_001_000), point(46_003_000)],
+            // The far waypoint is first in the list and second on the line.
+            waypoints: vec![waypoint(46_003_000, "Top"), waypoint(46_001_010, "Well")],
+            seconds: 300,
+        };
+        let bytes = write_course(&course);
+        let start = i64::from(COURSE_START);
+        assert_eq!(ints(&bytes, RECORD, 253), [start, start + 100, start + 300]);
+        assert_eq!(ints(&bytes, RECORD, 5), [0, NORTH_CM, 3 * NORTH_CM]);
+        assert_eq!(ints(&bytes, LAP, 7), [300_000]);
+        assert_eq!(ints(&bytes, LAP, 9), [3 * NORTH_CM]);
+        assert_eq!(ints(&bytes, COURSE_POINT, 254), [0, 1], "the message index counts on");
+        assert_eq!(ints(&bytes, COURSE_POINT, 1), [start + 100, start + 300]);
+        assert_eq!(ints(&bytes, COURSE_POINT, 4), [NORTH_CM, 3 * NORTH_CM]);
+        let mut names = Vec::new();
+        container::decode(&bytes, |m| names.extend(m.text(6).filter(|_| m.global == COURSE_POINT))).unwrap();
+        assert_eq!(names, ["Well", "Top"]);
     }
 
     #[test]
@@ -523,20 +633,6 @@ mod tests {
         let File::Course(timeless) = read(&write_course(&Course { seconds: 0, ..course })).unwrap() else { panic!() };
         // 2.2 km at 5 m/s.
         assert_eq!(timeless.seconds, 445);
-    }
-
-    #[test]
-    fn a_cut_file_or_a_wrong_crc_gives_the_records_before_the_damage() {
-        let ride = ride(100);
-        let mut bytes = write_ride(&ride);
-        let last = bytes.len() - 1;
-        bytes[last] ^= 0xFF;
-        assert_eq!(read(&bytes), Ok(File::Ride(ride.clone())));
-        // The cut is inside a record. The lap and the session come after the records, so the sport is lost.
-        bytes.truncate(bytes.len() / 2);
-        let File::Ride(cut) = read(&bytes).unwrap() else { panic!() };
-        assert!((40..60).contains(&cut.samples.len()));
-        assert_eq!(cut, Ride { sport: Sport::Unknown, samples: ride.samples[..cut.samples.len()].to_vec() });
     }
 
     #[test]
