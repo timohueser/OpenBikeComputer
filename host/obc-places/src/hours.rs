@@ -119,7 +119,8 @@ enum RuleOutcome {
 fn apply_rule(rule: &str, sched: &mut Schedule) -> RuleOutcome {
     // A month, date or season selector prefixes the rule or stands as a bare token. Bake a
     // representative in-season week: strip the selector, evaluate the rest, and flag seasonal.
-    let rule = match strip_season_selector(rule) {
+    let season = strip_season_selector(rule);
+    let rule = match season {
         None => rule,
         Some(rest) => {
             sched.flags |= FLAG_SEASONAL;
@@ -154,8 +155,12 @@ fn apply_rule(rule: &str, sched: &mut Schedule) -> RuleOutcome {
         return RuleOutcome::Dropped;
     }
 
-    // `off` / `closed`: explicitly clear those days (a closed day = both slots 0).
+    // `off` / `closed`: explicitly clear those days (a closed day = both slots 0). A seasonal one
+    // closes days outside the baked in-season week, so it is dropped.
     if body.eq_ignore_ascii_case("off") || body.eq_ignore_ascii_case("closed") {
+        if season.is_some() {
+            return RuleOutcome::Dropped;
+        }
         for d in days {
             sched.days[d as usize] = [Interval::default(); SLOTS_PER_DAY];
         }
@@ -179,6 +184,8 @@ fn apply_rule(rule: &str, sched: &mut Schedule) -> RuleOutcome {
             continue;
         }
         match parse_interval(part) {
+            // `(0, 0)` is the unused-slot marker, so it cannot be stored as an interval.
+            Some(iv) if iv == Interval::default() => dropped_any = true,
             Some(iv) => {
                 if part.split('-').any(|time| {
                     time.trim().split_once(':').and_then(|(_, m)| m.parse::<u32>().ok()).is_some_and(|m| m % 15 != 0)
@@ -207,22 +214,15 @@ fn apply_rule(rule: &str, sched: &mut Schedule) -> RuleOutcome {
     RuleOutcome::Applied
 }
 
-/// Merge `intervals` into a day, appending to whatever a prior rule already set
-/// (so two time-only rules layer into two slots). Returns `true` if the day
-/// overflowed two slots and extra intervals were dropped (truncated).
+/// Set a day to `intervals`, replacing whatever an earlier rule set: a later rule for a day
+/// overrides it. Returns `true` if the day overflowed two slots and extra intervals were dropped
+/// (truncated).
 fn set_day_intervals(sched: &mut Schedule, day: usize, intervals: &[Interval]) -> bool {
-    // Count already-filled slots (a non-`(0,0)` slot is used).
-    let mut used = sched.days[day].iter().take_while(|iv| **iv != Interval::default()).count();
-    let mut overflow = false;
-    for &iv in intervals {
-        if used < SLOTS_PER_DAY {
-            sched.days[day][used] = iv;
-            used += 1;
-        } else {
-            overflow = true;
-        }
+    sched.days[day] = [Interval::default(); SLOTS_PER_DAY];
+    for (slot, &iv) in sched.days[day].iter_mut().zip(intervals) {
+        *slot = iv;
     }
-    overflow
+    intervals.len() > SLOTS_PER_DAY
 }
 
 /// Month/date/season names that mark a rule as seasonal. A rule containing any of
@@ -487,13 +487,10 @@ mod tests {
     }
 
     #[test]
-    fn parse_time_only_rules_layer_every_day() {
-        // Two bare intervals apply to every day → two slots each; Su off closes Sun.
-        let s = parse("09:00-12:30; 14:30-19:00; Su off").unwrap();
-        for d in 0..6 {
-            assert_eq!(day(&s, d), [iv(36, 50), iv(58, 76)], "day {d} two intervals");
-        }
-        assert_eq!(day(&s, 6), [Interval::default(); 2], "Sun off");
+    fn a_later_rule_replaces_a_day() {
+        let s = parse("Mo-Sa 08:00-18:00; Sa 08:00-12:00").unwrap();
+        assert_eq!(day(&s, 4), [iv(32, 72), Interval::default()], "Fri keeps the first rule");
+        assert_eq!(day(&s, 5), [iv(32, 48), Interval::default()], "Sat replaced");
         assert_eq!(s.flags, 0);
     }
 
@@ -543,6 +540,19 @@ mod tests {
         assert_eq!(s, parse("Jun-Aug: Sa 22:00-02:00").unwrap());
         assert_eq!(day(&s, 5), [iv(88, 8), Interval::default()]);
         assert_eq!(s.flags, FLAG_SEASONAL);
+    }
+
+    #[test]
+    fn an_off_season_off_rule_keeps_the_in_season_week() {
+        let s = parse("Apr-Oct: Mo-Su 09:00-18:00; Nov-Mar: off").unwrap();
+        assert_eq!(s.days, parse("Apr-Oct: Mo-Su 09:00-18:00").unwrap().days);
+        assert_eq!(s.flags, FLAG_SEASONAL | FLAG_TRUNCATED);
+    }
+
+    #[test]
+    fn an_empty_interval_takes_no_slot() {
+        let s = parse("00:00-00:00,08:00-12:00").unwrap();
+        assert_eq!(day(&s, 0), [iv(32, 48), Interval::default()]);
     }
 
     #[test]
