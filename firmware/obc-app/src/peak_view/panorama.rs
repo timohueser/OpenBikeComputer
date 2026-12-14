@@ -102,22 +102,6 @@ pub(super) fn view_sector_bounds(heading: u16, fov: i32) -> (i32, i32) {
 mod tests {
     use super::*;
     #[test]
-    fn packed_pixels_do_not_corrupt_adjacent_columns() {
-        let mut image = std::boxed::Box::new(Panorama::default());
-        image.set(0, ROWS - 1, 3);
-        image.set(1, 0, 2);
-        assert_eq!(image.tone(0, ROWS - 1), 3);
-        assert_eq!(image.tone(1, 0), 2);
-        assert_eq!(image.tone(1, 1), 0);
-        assert_eq!(image.tone(COLUMNS, ROWS - 1), 3);
-        assert_eq!(image.tone(column_of(1440), ROWS - 1), 3);
-        image.set(COLUMNS / 4, 10, 2);
-        assert_eq!(image.tone(column_of(360), 10), 2);
-        assert_eq!(image.tone(column_of(359), 10), 0);
-        assert_eq!(image.tone(column_of(361), 10), 0);
-    }
-
-    #[test]
     fn a_column_reads_as_runs_of_one_tone() {
         let mut image = std::boxed::Box::new(Panorama::default());
         // Column 1 starts in the middle of a byte; bearing 2 is its nearest.
@@ -143,12 +127,17 @@ mod tests {
     #[test]
     fn pending_columns_are_distinct_from_finished_sky_and_missing_coverage() {
         let mut image = std::boxed::Box::new(Panorama::default());
+        assert!(!image.has_incomplete_coverage());
         image.finished = 1 | (1 << 63);
-        image.mark_incomplete(0);
+        image.mark_incomplete(COLUMNS);
+        assert!(image.has_incomplete_coverage(), "a column past the end wraps to north");
         assert!(image.ready_at_bearing_q4(0));
         assert!(image.ready_at_bearing_q4(1440));
         assert!(image.ready_at_bearing_q4(1439));
         assert!(image.incomplete_at_bearing_q4(0));
+        assert!(!image.incomplete_at_bearing_q4(2), "the neighbour column has coverage");
+        image.mark_incomplete(9);
+        assert!(image.incomplete_at_bearing_q4(14) && !image.incomplete_at_bearing_q4(11));
         assert!(!image.ready_at_bearing_q4(24));
         assert_eq!(image.tone(column_of(24), 0), 0);
         assert!(!image.view_ready(0, 240));

@@ -202,6 +202,8 @@ fn the_snapshot_is_frozen_until_refiltered_or_invalidated() {
     }
     let after: Vec<u32> = app.corridor_snapshot().iter().map(|c| c.dist_along_m).collect();
     assert_eq!(after, frozen, "membership, order and distances are frozen on take");
+    app.arm_corridor(PoiCategorySet::ALL, 0);
+    assert!(!app.base_needs_reader(), "re-arming the held key, as a screen does every frame, re-queries nothing");
 
     // A filter change re-arms: the stale rows are dropped at once, and the seam asks again.
     app.arm_corridor(PoiCategorySet::only(PoiCategory::Water), 0);
@@ -243,4 +245,21 @@ fn the_progress_anchor_windows_the_snapshot() {
         assert!(c.dist_along_m >= anchor, "only what is still ahead");
         assert_eq!(c.poi.distance_m, c.dist_along_m - anchor, "the row's distance-to-go");
     }
+}
+
+/// A replaced map takes its rows with it: they name places of the old map, so the list empties
+/// at once and stays settled until the screen asks again.
+#[test]
+fn a_replaced_map_drops_the_snapshot() {
+    let (map, obcr) = (map_bytes(), route_bytes());
+    let mut app = App::new_idle(AppState::new(7_800_000, 48_000_000, 0.05));
+    let old = obc_formats::obcr::RouteSourceKey { store: [1; 16], object: 1, revision: 1 };
+    app.bind_place_map(Some(old));
+    app.arm_corridor(PoiCategorySet::ALL, 0);
+    render_with_route(&mut app, &map, &obcr);
+    assert_eq!(app.corridor_snapshot_len(), 4);
+
+    app.bind_place_map(Some(obc_formats::obcr::RouteSourceKey { revision: 2, ..old }));
+    assert_eq!(app.corridor_snapshot_len(), 0, "the old map's rows are gone");
+    assert!(!app.corridor_snapshot_pending(), "and nothing re-queries until the screen asks");
 }
