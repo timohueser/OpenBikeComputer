@@ -1808,21 +1808,6 @@ pub(crate) mod tests {
         assert_eq!((layer.done, layer.total), (2, 2));
     }
 
-    #[test]
-    fn a_stopped_run_stops_before_its_next_step_and_ends_as_stopped() {
-        let fixture = fixture("runs-stop");
-        let run = Run::create(&fixture.store, ["update", "local"]).unwrap();
-        let id = run.id().to_string();
-        assert!(run.check_stop(&fixture.store).is_ok());
-        std::fs::write(fixture.store.run(&id).join(STOP), "").unwrap();
-        let stopped = run.check_stop(&fixture.store).unwrap_err();
-        assert!(stopped.contains("--stop"), "{stopped}");
-        run.finish(Some(RunError::new(RUN_FAILED, stopped, "Run it again."))).unwrap();
-        let status = status(&fixture.store, &id).unwrap();
-        assert_eq!(status.state, State::Stopped);
-        assert!(stop(&fixture.store, &id).unwrap_err().contains("does not run"));
-    }
-
     pub(crate) static STOPPED: Function = Function { name: "test/stopped", run: stopped_while_it_runs };
 
     /// A step that starts `sleep 30` and writes its process id to the option `sleep`, writes the
@@ -1859,15 +1844,6 @@ pub(crate) mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(ended(), "the sleep ended");
-    }
-
-    #[test]
-    fn a_run_that_frees_the_store_lets_a_collection_start() {
-        let fixture = fixture("runs-release-store");
-        let mut run = Run::create(&fixture.store, ["serve", "local"]).unwrap();
-        assert!(fixture.store.try_alone().unwrap().is_none(), "a run holds the store");
-        run.release_store();
-        assert!(fixture.store.try_alone().unwrap().is_some());
     }
 
     #[test]

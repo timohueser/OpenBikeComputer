@@ -733,3 +733,19 @@ fn strong<B>(response: &ureq::http::Response<B>) -> Option<String> {
 fn header<B>(response: &ureq::http::Response<B>, name: &str) -> Option<String> {
     response.headers().get(name).and_then(|value| value.to_str().ok()).map(str::to_string)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_retry_after_is_a_number_of_seconds_or_the_time_left_until_an_http_date() {
+        assert_eq!(retry_after(" 120 "), Some(Duration::from_secs(120)));
+        // 2100-01-01T00:00:00Z.
+        let latest = 4_102_444_800 - date::now();
+        let left = retry_after("Fri, 01 Jan 2100 00:00:00 GMT").unwrap().as_secs();
+        assert!((latest - 5..=latest).contains(&left), "{left} of {latest}");
+        assert_eq!(retry_after("Sun, 30 Aug 2015 12:36:00 GMT"), Some(Duration::ZERO), "a date that passed");
+        assert_eq!(retry_after("soon"), None);
+    }
+}
