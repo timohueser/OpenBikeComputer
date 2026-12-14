@@ -126,7 +126,8 @@ fn stamp(@builtin(global_invocation_id) id: vec3u) {
             let sp = stroke_point(job, id, reach);
             let finish = m_line_finish(sp.block, sp.painted);
             mask = mask_texel(true, false, sp.core, sp.across, sp.half, finish, s);
-            paint = paint_of(sp.painted != M_NONE, finish, sp.d_paved, sp.across, sp.along);
+            let across = select(sp.paint, sp.across, sp.painted == M_NONE || (finish & M_RAIL) != 0u);
+            paint = paint_of(sp.painted != M_NONE, finish, sp.d_paved, across, sp.paint);
         } else {
             mask = model_mask(mp, s);
             paint = paint_texel(mp);
@@ -284,7 +285,8 @@ struct StrokePoint {
     // Metres inside the slope band's outer edge, 0 outside every band.
     band: f32,
     across: f32,
-    along: f32,
+    // Signed metres across the line for paint, or metres along the track for sleepers.
+    paint: f32,
     half: f32,
     lower: f32,
     upper: f32,
@@ -306,7 +308,7 @@ fn stroke_point(job: StampJob, id: vec3u, reach: f32) -> StrokePoint {
     sp.painted = select(M_NONE, owner & 0xffffu, some && dist.x < reach);
     sp.paved = select(NONE, frame.x, some && (owner >> 16u) < 2u);
     sp.across = select(M_FAR, frame.y, some);
-    sp.along = frame.z;
+    sp.paint = frame.z;
     sp.half = frame.w;
     sp.lower = textureLoad(stroke_lower, at, 0).x;
     sp.upper = textureLoad(stroke_upper, at, 0).x;

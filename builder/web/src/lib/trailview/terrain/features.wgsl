@@ -132,7 +132,7 @@ fn half_width(texel: vec4f, paint: bool) -> f32 {
 }
 
 // The mask at a point, from the finest page at or above `top` that has a mask: the shapes and the
-// faces filtered between the four texels around the point, held in that page, so that an edge is
+// faces filtered between the four texels around the point at that level, so that an edge is
 // smooth below a texel; the kinds of the nearest texel.
 // With `roads`, none where the nearest texel holds no road within MASK_M and is not taken: one texel read decides.
 fn mask_at(s: vec2f, top: u32, roads: bool) -> Mask {
@@ -151,41 +151,74 @@ fn mask_at(s: vec2f, top: u32, roads: bool) -> Mask {
     return Mask(0.0, vec2u(0u), 0u, vec2f(0.0), 0.0, 0.0, 0.0, vec2f(0.0), 0.0, false, false, 0u);
 }
 
+// Both sides of a page boundary interpolate the same quad. Clamp only taps whose neighbour has no mask.
+fn mask_quad(texels: texture_2d_array<f32>, level: u32, page: u32, whole: vec2i, a: vec2i) -> array<vec4f, 4> {
+    if (in_one_page(a)) {
+        return array(texel_in(texels, page, a), texel_in(texels, page, a + vec2i(1, 0)),
+            texel_in(texels, page, a + vec2i(0, 1)), texel_in(texels, page, a + vec2i(1)));
+    }
+    let first = whole & vec2i(-256);
+    var quad: array<vec4f, 4>;
+    for (var i = 0; i < 4; i++) {
+        let at = a + vec2i(i % 2, i / 2);
+        let local = clamp(at, first, first + vec2i(255));
+        let slot = mask_of(level, at);
+        quad[i] = texel_in(texels, select(page, slot - 1u, slot != 0u), select(local, at, slot != 0u));
+    }
+    return quad;
+}
+
+// A narrow tread can fall between samples on opposite sides. Its signed distance stays linear
+// across the middle. At joins keep the outline if the four samples disagree on the frame.
+fn path_edge(m: vec4f, span: f32, across: f32, half: f32, outline: f32) -> f32 {
+    let top = m[1] - m[0];
+    let bottom = m[3] - m[2];
+    let vertical = max(abs(m[2] - m[0]), abs(m[3] - m[1]));
+    // A metre across per metre at most, with room for quantization, and similar slopes on opposite edges.
+    let same_frame = max(vertical, max(abs(top), abs(bottom))) < 1.1 * span && abs(top - bottom) < 0.5 * span;
+    return select(outline, abs(across) - half, same_frame);
+}
+
 // The mask at a point of the page in layer `page` of `texels` (a texture in the mask's format, or with `paint`
 // the paint texture's) at `level`.
 fn mask_in(texels: texture_2d_array<f32>, s: vec2f, level: u32, page: u32, paint: bool) -> Mask {
     let t = texel_of(s, level);
-    let whole = t.whole + vec2i(round(t.part));
-    let first = (whole >> vec2u(8u)) << vec2u(8u);
-    let a = clamp(t.whole, first, first + vec2i(255));
-    let b = clamp(t.whole + vec2i(1), first, first + vec2i(255));
-    let ab = array(texel_in(texels, page, a), texel_in(texels, page, vec2i(b.x, a.y)), texel_in(texels, page, vec2i(a.x, b.y)), texel_in(texels, page, b));
-    let nearest = texel_in(texels, page, whole);
+    let offset = vec2i(round(t.part));
+    let whole = t.whole + offset;
+    let ab = mask_quad(texels, level, page, whole, t.whole);
+    let nearest = ab[offset.x + 2 * offset.y];
     let byte = u32(round(nearest.w * 255.0));
     // The paving of a footway takes the texels past a sidewalk. The distances of the two
     // are to different edges, and a mix of them reads as a road: a texel of the other kind counts as the nearest.
     let paving = (byte & 15u) == PAVING_CODE;
+    var same_kind = true;
     var e = array(mask_metres(ab[0].x), mask_metres(ab[1].x), mask_metres(ab[2].x), mask_metres(ab[3].x));
     for (var i = 0; i < 4; i++) {
-        if (((u32(round(ab[i].w * 255.0)) & 15u) == PAVING_CODE) != paving) {
+        let code = u32(round(ab[i].w * 255.0)) & 15u;
+        same_kind = same_kind && code == (byte & 15u);
+        if ((code == PAVING_CODE) != paving) {
             e[i] = mask_metres(nearest.x);
         }
     }
-    let edge = mix(mix(e[0], e[1], t.part.x), mix(e[2], e[3], t.part.x), t.part.y);
+    var edge = mix(mix(e[0], e[1], t.part.x), mix(e[2], e[3], t.part.x), t.part.y);
     // Texel rows run along -y of LOD space.
     let rise = vec2f(mix(e[1] - e[0], e[3] - e[2], t.part.y), -mix(e[2] - e[0], e[3] - e[1], t.part.x));
     let away = select(vec2f(0.0), normalize(rise), dot(rise, rise) > 0.0);
     let half = mix(mix(half_width(ab[0], paint), half_width(ab[1], paint), t.part.x), mix(half_width(ab[2], paint), half_width(ab[3], paint), t.part.x), t.part.y);
     // The sleepers of the nearest texel, carried on along the track: across the rise of the metres
     // from its middle, which grow to the track's left. A fraction cannot be filtered across its wrap.
-    let m = array(across_metres(ab[0], paint), across_metres(ab[1], paint), across_metres(ab[2], paint), across_metres(ab[3], paint));
+    let m = vec4f(across_metres(ab[0], paint), across_metres(ab[1], paint), across_metres(ab[2], paint), across_metres(ab[3], paint));
     let across = mix(mix(m[0], m[1], t.part.x), mix(m[2], m[3], t.part.x), t.part.y);
     let middle = vec2f(mix(m[1] - m[0], m[3] - m[2], t.part.y), mix(m[2] - m[0], m[3] - m[1], t.part.x));
     let ahead = select(vec2f(0.0), normalize(vec2f(middle.y, -middle.x)), dot(middle, middle) > 0.0);
     let axis = select(away, normalize(vec2f(middle.x, -middle.y)), dot(middle, middle) > 0.0);
     let y = nearest.y;
-    let sleepers = y + dot(t.part - round(t.part), ahead) * texel_metres(level, whole.y) / SLEEPER_SPACING_M;
+    let span = texel_metres(level, whole.y);
+    let sleepers = y + dot(t.part - vec2f(offset), ahead) * span / SLEEPER_SPACING_M;
     let past = select(u32(round(y * 255.0)), 0u, (byte & 15u) >= RAIL_CODE);
+    if (paint && level == MASK_LEVEL && same_kind && is_trodden(past)) {
+        edge = path_edge(m, span, across, half, edge);
+    }
     return Mask(edge, vec2u(byte & 15u, byte >> 4u), level, away, half, sleepers, across, axis, walk_metres(past), is_trodden(past), is_marked(past), page);
 }
 

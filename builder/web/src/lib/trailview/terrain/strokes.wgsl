@@ -145,7 +145,9 @@ fn s_hit(pos: vec4f, inst: vec4u) -> Hit {
 // The owner line's own surface at the texel, as heights::present makes a line's surface, over the line's segments
 // within S_WINDOW of the instance's: each healthy quad weighs its health times φ of its metres across past the least,
 // and the fallback (a soft nearest of the segments' surfaces at their nearest points) takes the rest.
-fn s_surface(k: Hit) -> f32 {
+// The second component is signed distance to the nearest segment of this line. The key can give a
+// neighbouring segment's round end priority even where the line continues straight.
+fn s_surface(k: Hit) -> vec2f {
     let lo = select(0u, k.i - S_WINDOW, k.i > S_WINDOW);
     let hi = min(k.i + S_WINDOW, k.ln.count - 2u);
     var least = H_BIG;
@@ -158,6 +160,7 @@ fn s_surface(k: Hit) -> f32 {
     var zs: array<vec3f, 9>;
     var fb_w = 0.0;
     var fb_z = 0.0;
+    var lateral = H_BIG;
     for (var j = lo; j <= hi; j++) {
         let sa = h_sample(sj.block, k.ln, j, k.mpu);
         let sb = h_sample(sj.block, k.ln, j + 1u, k.mpu);
@@ -174,6 +177,9 @@ fn s_surface(k: Hit) -> f32 {
         let psi = h_phi((dist - least) / H.leg_reach) * h_phi(dist / support);
         let len_m = sqrt(l2) * k.mpu;
         let side = select(-1.0, 1.0, m_cross(ab, k.q - sa.p) <= 0.0);
+        if (dist < abs(lateral)) {
+            lateral = -side * dist;
+        }
         fb_w += psi;
         fb_z += psi * (h_hermite(sa.z, sb.z, sa.grade * len_m, sb.grade * len_m, g) + (sa.bank + g * (sb.bank - sa.bank)) * side * dist);
     }
@@ -189,11 +195,11 @@ fn s_surface(k: Hit) -> f32 {
     }
     let fb = max(1.0 - sw, 0.0);
     let zf = select(mix(k.sa.z, k.sb.z, k.t), fb_z / fb_w, fb_w > 0.0);
-    return (z + fb * zf) / max(sw + fb, 1e-6);
+    return vec2f((z + fb * zf) / max(sw + fb, 1e-6), lateral);
 }
 
 struct OwnerOut {
-    // The surface, metres across, along, the half-width.
+    // The surface, owner's metres across, paint's metres across (along for rails), owner's half-width.
     @location(0) frame: vec4f,
     // The line, and from bit 16 its part: 0 the carriageway, 1 the shoulder, 2 the paint's reach past it.
     @location(1) owner: u32,
@@ -215,7 +221,9 @@ fn owner_fragment(in: VOut) -> OwnerOut {
         depth = (2.0 + dn) / 3.0;
     }
     var out: OwnerOut;
-    out.frame = vec4f(s_surface(k), k.across, mix(mf(k.wa + 3u), mf(k.wa + M_SAMPLE + 3u), k.t), k.half);
+    let surface = s_surface(k);
+    let along = mix(mf(k.wa + 3u), mf(k.wa + M_SAMPLE + 3u), k.t);
+    out.frame = vec4f(surface.x, k.across, select(surface.y, along, (k.ln.rank & H_RAIL) != 0u), k.half);
     out.owner = k.line | (part << 16u);
     out.depth = depth;
     return out;
