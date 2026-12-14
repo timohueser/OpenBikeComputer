@@ -63,8 +63,7 @@ impl AddFieldScreen {
         }
 
         let lang = rx.settings.language;
-        let first = list::window_start(sel, geo.visible, total) as i32;
-        list::draw_rows(cv, geo, total, sel, first, |cv, row| {
+        list::draw_rows(cv, geo, total, sel, |cv, row| {
             let f = avail[row.index];
             let a = row.area;
             let ink = rows::raised(cv, a, row.selected, Guard::Press, 0.0);

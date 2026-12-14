@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onDestroy } from 'svelte';
     import Icon from '../../lib/ui/Icon.svelte';
-    import { curve, speed } from '../../lib/ui/motion';
+    import { curve, speed, still } from '../../lib/ui/motion';
     import { dragPx, dropPoint, loadTrailView, settle, swing } from '../../lib/planner/trailview';
 
     let { active, onActivate, onDrop }: {
@@ -19,7 +19,6 @@
     let drag = $state<{ x: number; y: number; angle: number; returning: boolean } | null>(null);
     let frame = 0;
     const drop = $derived(drag && dropPoint([drag.x, drag.y], drag.angle));
-    const still = matchMedia('(prefers-reduced-motion: reduce)');
 
     export function focus() {
         button.focus();
@@ -49,9 +48,9 @@
                 last = now;
                 frame = requestAnimationFrame(rest);
             };
-            if (!still.matches) frame = requestAnimationFrame(rest);
+            if (!still()) frame = requestAnimationFrame(rest);
         }
-        drag = { ...drag, x: event.clientX, y: event.clientY, angle: still.matches ? 0 : swing(drag.angle, event.clientX - drag.x) };
+        drag = { ...drag, x: event.clientX, y: event.clientY, angle: still() ? 0 : swing(drag.angle, event.clientX - drag.x) };
     }
 
     // The press decides: a release over the button is a click, also after a wobble; a release elsewhere is a drop.
@@ -79,7 +78,7 @@
     /** Ends a drag: the binoculars swing back to the control, or vanish at once when `now`. */
     function end(now: boolean) {
         cancelAnimationFrame(frame);
-        if (now || !drag || !hanging || still.matches) {
+        if (now || !drag || !hanging || still()) {
             drag = null;
             return;
         }

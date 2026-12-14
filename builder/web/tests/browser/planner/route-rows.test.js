@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { PbfWriter } from 'pbf';
-import { CORS_PREFLIGHT, respond } from './stubs.js';
+import { CORS_PREFLIGHT, drawn, respond } from './stubs.js';
 
 /** A vector tile with a layer `pois` of restaurants: each place is a point with its kind, name and coordinate, and the
  * id of an OSM node, which search knows. */
@@ -29,11 +29,6 @@ function placeTile(places) {
 // One restaurant near the climb, and 35 at one place after the second waypoint: all 111 m north of the route.
 const PLACES = placeTile([{ name: 'Linde', lon: 8.03, lat: 47.001 },
   ...Array.from({ length: 35 }, (_, i) => ({ name: `Stube ${i + 1}`, lon: 8.16, lat: 47.001 + i * 1e-5 }))]);
-
-const drawn = (id, kind, lon, from, to, extra = {}) => ({
-  id, kind, label: id, coordinate: [lon, 47], ...extra,
-  ...kind !== 'start' && { leg: 'drawn', drawn: [[lon - 0.05, 47, from], [lon - 0.025, 47, (from + to) / 2], [lon, 47, to]] },
-});
 
 // A route of two days with drawn legs, so its line needs no routing request: 15.2 km along the parallel 47, a climb of
 // 200 m to the first waypoint, the night in the middle.

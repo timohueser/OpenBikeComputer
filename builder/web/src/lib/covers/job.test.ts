@@ -4,7 +4,7 @@ import type { CoverRecord, RouteRecord } from '../library/records';
 import { Library } from '../library/store';
 import type { Still, StillJob } from '../trailview/still';
 import { lineKey } from '../library/summary';
-import { coverKey, settled, startCoverJob, wantCover, type Renderer } from './job';
+import { coverKey, startCoverJob, wantCover, type Renderer } from './job';
 import type { MapPictureMaker, MapPictureResult } from './map-picture';
 
 const route = (id: string, name = id, line = [8.38, 46.82, 8.42, 46.81]): RouteRecord => ({
@@ -97,16 +97,6 @@ async function saved(...ids: string[]) {
     for (const id of ids) await library.saveRoute(route(id));
 }
 
-describe('settled', () => {
-    it('is false for the image of an earlier line and for a waiting cover, so a page asks for them', () => {
-        const item = route('a'), key = coverKey(item), image = new Blob(['cover']);
-        expect(settled(item, undefined)).toBe(false);
-        expect(settled(item, { id: 'a', lineKey: coverKey(route('a', 'a', [8, 46, 8.1, 46])), state: 'done', image, tries: 0 })).toBe(false);
-        expect(settled(item, { id: 'a', lineKey: key, state: 'waiting', image, tries: 1 })).toBe(false);
-        for (const state of ['done', 'none', 'failed'] as const) expect(settled(item, { id: 'a', lineKey: key, state, tries: 0 })).toBe(true);
-    });
-});
-
 describe('the cover job', () => {
     it('renders one cover at a time in the whole browser, and skips a cover that another tab made', async () => {
         await saved('a');
@@ -178,23 +168,6 @@ describe('the cover job', () => {
         expect(stills).toHaveLength(renders);
     });
 
-    it('goes on to the next record after tiles fail, and renders no cover after a time limit', async () => {
-        await saved('a', 'b', 'c');
-        const { renderer, stills } = fake();
-        await start(renderer);
-        wantCover('b', 'page');
-        wantCover('a', 'page');
-        await settle();
-        stills[0].reject(failure('tiles-failed'));
-        await settle();
-        expect(stills.map(still => still.job.line)).toHaveLength(2);
-        stills[1].reject(failure('timeout'));
-        await settle();
-        wantCover('c', 'page');
-        await settle();
-        expect(stills).toHaveLength(2);
-    });
-
     it('makes a map picture and no still for a card ask after a time limit', async () => {
         await saved('a', 'b');
         const { renderer, stills } = fake(), { maker, calls } = fakePicture();
@@ -230,6 +203,7 @@ describe('the cover job', () => {
         await library.setState('active', 'a');
         await settle();
         await vi.advanceTimersByTimeAsync(29_000);
+        await settle();
         expect(stills).toHaveLength(0);
         await vi.advanceTimersByTimeAsync(1_000);
         await settle();

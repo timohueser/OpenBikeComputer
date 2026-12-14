@@ -2,7 +2,7 @@
 //! Entry, filter and route changes define a new generation. Progress and clock ticks do not
 //! rerank that generation; only current opening status changes. Errors settle as failures.
 
-use obc_reader::reader::places::{PlaceKey, PlaceQuery, PlaceWindow, QueryProgress, PLACE_PAGE_SIZE};
+use obc_reader::reader::places::{PlaceQuery, PlaceWindow, QueryProgress, PLACE_PAGE_SIZE};
 use obc_reader::{CorridorPoi, PoiCategorySet, Reader, RoutePath, CORRIDOR_HALF_WIDTH_M};
 use obc_route::RouteReader;
 
@@ -86,15 +86,6 @@ impl CorridorScratch {
         self.recheck = false;
     }
 
-    pub fn next_page(&mut self, key: PlaceKey) {
-        if let Some(query) = &mut self.query {
-            query.next_page(key);
-            self.pois.clear();
-            self.taken_for = None;
-            self.status = QueryProgress::Pending;
-        }
-    }
-
     /// Stop wanting a snapshot at all (the screen closed): drops the rows *and* the request, so the
     /// reader seam goes quiet.
     pub fn disarm(&mut self) {
@@ -169,19 +160,6 @@ impl CorridorScratch {
         local: Option<(u8, u16)>,
         to_m: u32,
     ) {
-        self.prepare_page(reader, route, local, to_m, None);
-    }
-
-    /// A new query starts past `start`, the page boundary and its direction, so a later page does
-    /// not first walk the earlier ones.
-    pub(crate) fn prepare_page(
-        &mut self,
-        reader: Option<&Reader>,
-        route: Option<&RouteReader>,
-        local: Option<(u8, u16)>,
-        to_m: u32,
-        start: Option<(PlaceKey, bool)>,
-    ) {
         let Some(key) = self.want else { return };
         if self.holds(key) && !self.recheck {
             return;
@@ -199,17 +177,13 @@ impl CorridorScratch {
         }
         let path: &dyn RoutePath = route;
         let query = self.query.get_or_insert_with(|| {
-            let query = PlaceQuery::new(
+            PlaceQuery::new(
                 self.generation,
                 key.filter,
                 PlaceWindow::Corridor { from_m: key.anchor_m, to_m, half_width_m: CORRIDOR_HALF_WIDTH_M },
                 local,
             )
-            .with_hours_filter(key.hours_filter);
-            match start {
-                Some((boundary, backwards)) => query.starting_after(boundary, backwards),
-                None => query,
-            }
+            .with_hours_filter(key.hours_filter)
         });
         for _ in 0..64 {
             self.status = query.step(reader, Some(path), self.generation, &mut self.pois);

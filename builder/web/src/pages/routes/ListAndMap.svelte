@@ -27,9 +27,8 @@
         look: 'route' | 'ride' | 'signed';
         /** The credits that the map shows after its own: of the pictures that the page shows, of the sources of its routes. */
         credits: string[];
-        /** The lines of the row of a line, its lead line first: the row has it as `data-line`. Without it, a line stands
-         * alone. */
-        together?: (id: string) => string[];
+        /** The lines of the row of a line, its lead line first: the row has it as `data-line`. */
+        together: (id: string) => string[];
         onselect: (id: string | undefined) => void;
         onview: (view: Box) => void;
         overlay?: MapOverlay;
@@ -37,7 +36,7 @@
         /** `Tabs` with `title`: they stand for the title, which stays for a screen reader. */
         tabs?: Snippet;
         /** The keys at the end of the head: small ones (`obc-small`) when `small` is true. */
-        actions?: Snippet<[small: boolean]>;
+        actions: Snippet<[small: boolean]>;
         /** Over the list and the map, as wide as the page. */
         bar?: Snippet;
         /** The content of the list. Each row has the id of its lead line in `data-line`. */
@@ -91,7 +90,7 @@
     let listBox = $state<HTMLElement>();
     const hover = new HoverState();
     /** The lead line of the lit row: another line of the same row changes nothing on the map or in the list. */
-    const lead = $derived(hover.id === undefined ? undefined : (together?.(hover.id) ?? [hover.id])[0]);
+    const lead = $derived(hover.id === undefined ? undefined : together(hover.id)[0]);
     /** The focus that `toRow` moves lights nothing: after the close button the rider sees nothing lit. */
     let quiet = false;
     // With no scroll: on a phone the list is above the map, and the rider who closes the card looks at the map.
@@ -171,14 +170,12 @@
     <header>
         <h1 class:visually-hidden={tabs}>{title}</h1>
         {#if tabs}<div class="tabs">{@render tabs()}</div>{/if}
-        {#if actions}
-            <nav class="buttons" aria-label={title}>
-                {@render actions(phone.current)}
-                {#if phone.current && overlay}
-                    <button bind:this={mapButton} class="obc-key obc-small obc-square" type="button" aria-label="Show map" title="Show map" onclick={showMap}><Icon name="map" size={18}/></button>
-                {/if}
-            </nav>
-        {/if}
+        <nav class="buttons" aria-label={title}>
+            {@render actions(phone.current)}
+            {#if phone.current && overlay}
+                <button bind:this={mapButton} class="obc-key obc-small obc-square" type="button" aria-label="Show map" title="Show map" onclick={showMap}><Icon name="map" size={18}/></button>
+            {/if}
+        </nav>
     </header>
     <div class="body">
         {#if failure}<p class="failure" role="alert">{failure}</p>{/if}

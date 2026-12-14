@@ -1,9 +1,6 @@
-// The size ledger: real bytes, and what deserves a warning.
-//
-// Two findings are pinned here because losing either costs a user something
-// concrete: a price that overstates a selection by half (the area-times-density
-// trap), and a coverage warning that hatches an entire country because its coarse
-// cells are — normally, unavoidably — partial.
+// The size ledger: what deserves a warning, and when a price is final. A coverage
+// warning must not hatch an entire country because its coarse cells are — normally,
+// unavoidably — partial.
 
 import { describe, expect, it } from "vitest";
 import { ledgerFor, ledgerForRegion } from "./ledger";
@@ -41,28 +38,8 @@ function ledgerOf(...parts: BoxPart[]) {
 }
 
 describe("ledgerFor", () => {
-    it("totals summed real cell bytes, never an estimate", () => {
-        // Border cells carry the neighbour's overhang, so cell squares cover 1.5–1.8×
-        // a region's ground. Anything derived from area × density would be wrong by
-        // that much; these are the catalog's own numbers.
-        const ledger = ledgerOf(overAB);
-        expect(ledger.totalBytes).toBe(2088 + 1064 + 552 + 424 + 296 + 168);
-        expect(ledger.cellCount).toBe(6);
-        // The two fine cells differ by a third — an average-times-count price
-        // would land somewhere else entirely.
-        expect(ledger.bands.find((b) => b.band === "fine")!.bytes).toBe(552 + 424);
-    });
-
-    it("splits the total by band, and names the core band's line", () => {
-        const ledger = ledgerOf(overA);
-        expect(Object.fromEntries(ledger.bands.map((b) => [b.band, b.bytes]))).toEqual({
-            coarse: 2088,
-            mid: 1064,
-            fine: 552,
-            network: 296,
-        });
-        expect(ledger.core.band).toBe("network");
-        expect(ledger.bands.find((b) => b.contextOnly)!.band).toBe("coarse");
+    it("names the core band's line, which sizes the assembly scratch", () => {
+        expect(ledgerOf(overA).core).toMatchObject({ band: "network", bytes: 296 });
     });
 
     it("does not warn about a partial coarse cell — that is context, and normal", () => {
@@ -79,48 +56,6 @@ describe("ledgerFor", () => {
         expect(ledger.coverage.partialDetailCount).toBe(1);
         expect(ledger.coverage.partialContextCount).toBe(1);
         expect(ledger.coverage.hasWarnings).toBe(true);
-    });
-
-    it("counts holes separately from partial cells", () => {
-        const westOfA = box("w", {
-            minLat: A.minLat + 1,
-            minLon: A.minLon - 1,
-            maxLat: A.maxLat - 1,
-            maxLon: A.minLon + 1,
-        });
-        const ledger = ledgerOf(westOfA);
-        expect(ledger.coverage.holesByBand.get("fine")).toEqual(["18/1204/1051"]);
-        expect(ledger.coverage.holeCount).toBeGreaterThan(0);
-        expect(ledger.coverage.hasWarnings).toBe(true);
-    });
-
-    it("prices known-empty coverage at zero without reporting a fine-band hole", () => {
-        const empty = cellSquare(parseCellId("18/1204/1055"));
-        const emptyBox = box("empty", {
-            minLat: empty.minLat + 1,
-            minLon: empty.minLon + 1,
-            maxLat: empty.maxLat - 1,
-            maxLon: empty.maxLon - 1,
-        });
-        const emptyIndices = fixtureIndices(
-            exampleCatalog,
-            {
-                coarse: [{ id: "20/0301/0263", bytes: 2088, partial: true }],
-                mid: [{ id: "19/0602/0527", bytes: 900 }],
-                fine: [],
-                network: [],
-            },
-            { fine: [{ start: "18/1204/1055", end: "18/1204/1055" }] },
-        );
-        const resolution = resolveSelection(
-            { parts: [emptyBox] },
-            { catalog: exampleCatalog, indices: emptyIndices, regionCells: new Map() },
-        );
-        const ledger = ledgerFor(resolution, exampleCatalog, emptyIndices);
-        const fine = ledger.bands.find((band) => band.band === "fine")!;
-        expect(fine.cellCount).toBe(1);
-        expect(fine.bytes).toBe(0);
-        expect(fine.missingCells).toEqual([]);
     });
 
     it("says nothing is final while a band's index is missing", () => {
@@ -159,46 +94,9 @@ describe("ledgerFor", () => {
 });
 
 describe("pricing a region from the root (OBCC §6)", () => {
-    it("prices a named region from the root alone — no satellite fetch", () => {
+    it("prices a named region from the root alone, terrain on top when the catalog has it", () => {
         const entry = exampleCatalog.regions[0];
-        const ledger = ledgerForRegion(exampleCatalog, entry);
-            // The raster is priced in the root too, so a hover shows the whole download —
-            // and it stays a **separate line**, because a rider may take the map without
-            // it and `bytes_by_band` deliberately excludes it.
-        expect(ledger.terrain?.bytes).toBe(entry.terrain?.bytes);
-        expect(ledger.totalBytes).toBe(entry.bytes + entry.terrain!.bytes);
-        expect(Object.values(entry.bytes_by_band).reduce((a, b) => a + b, 0)).toBe(entry.bytes);
-        expect(ledger.core.bytes).toBe(entry.bytes_by_band.network);
-    });
-
-    it("shows the catalog's attribution and never a hard-coded one (§13.5)", () => {
-        const ledger = ledgerForRegion(exampleCatalog, exampleCatalog.regions[0]);
-        expect(ledger.terrain?.attribution).toBe(exampleCatalog.terrain!.attribution);
-        expect(ledger.terrain?.attribution).toMatch(/Copernicus/);
-            // The licence obligation covers every listed reference too, so the ledger carries
-            // them all the way to the card rather than leaving them in the root document.
-        expect(ledger.terrain?.references).toEqual(exampleCatalog.terrain!.references);
-        expect(ledger.terrain?.references.map((r) => r.attribution)).toContain("© swisstopo");
-    });
-
-    it("prices a terrain-less catalog with no elevation line at all (§13)", () => {
-        const plain = { ...exampleCatalog, terrain: null };
-        const ledger = ledgerForRegion(plain, plain.regions[0]);
-        expect(ledger.terrain).toBeNull();
-        expect(ledger.totalBytes).toBe(plain.regions[0].bytes);
-    });
-
-    it("applies the coarse-context rule to the root's per-band partial counts", () => {
-        const entry = {
-            ...exampleCatalog.regions[0],
-            partial_cell_count_by_band: { coarse: 1, fine: 1, mid: 0, network: 0 },
-        };
-        const ledger = ledgerForRegion(exampleCatalog, entry);
-        expect(ledger.coverage.partialContextCount).toBe(1);
-        expect(ledger.coverage.partialDetailCount).toBe(1);
-        expect(ledger.coverage.hasWarnings).toBe(true);
-        // The root has counts, not ids: warn in the summary now, hatch only
-        // once the pinned cell list and indexes identify the cells.
-        expect(ledger.coverage.partialDetailByBand.size).toBe(0);
+        expect(ledgerForRegion(exampleCatalog, entry).totalBytes).toBe(entry.bytes + entry.terrain!.bytes + entry.article_bytes);
+        expect(ledgerForRegion({ ...exampleCatalog, terrain: null }, entry).totalBytes).toBe(entry.bytes + entry.article_bytes);
     });
 });

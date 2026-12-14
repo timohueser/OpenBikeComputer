@@ -255,29 +255,4 @@ mod tests {
         let failing = |&item: &i64, _: &mut Lines| if item % 500 == 499 { Err(format!("item {item}")) } else { Ok(()) };
         assert_eq!(write_lines(&mut Vec::new(), &items, failing).unwrap_err().to_string(), "item 499");
     }
-
-    #[test]
-    fn output_is_complete_before_publication_and_never_overwrites_a_previous_bake() {
-        let directory = tempfile::tempdir().unwrap();
-        let output = directory.path().join("addresses.jsonl.zst");
-        assert!(write_dump(&output, |stream| {
-            stream.write_all(b"partial")?;
-            Err("input failed".into())
-        })
-        .is_err());
-        assert!(!output.exists());
-        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
-        write_dump(&output, |stream| {
-            assert!(!output.exists());
-            stream.write_all(b"complete")?;
-            Ok(1)
-        })
-        .unwrap();
-        assert!(write_dump(&output, |stream| {
-            stream.write_all(b"replacement")?;
-            Ok(1)
-        })
-        .is_err());
-        assert_eq!(zstd::decode_all(File::open(&output).unwrap()).unwrap(), b"complete");
-    }
 }

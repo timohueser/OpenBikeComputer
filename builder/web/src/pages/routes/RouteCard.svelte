@@ -29,8 +29,7 @@
         more?: Snippet;
         /** Keys of the shared parts: the one action amber, the others quiet. */
         buttons?: Snippet;
-        /** With it, the card has a button that closes it. */
-        onclose?: () => void;
+        onclose: () => void;
     } = $props();
 
     const metaParts = $derived(meta.filter((part): part is Exclude<typeof part, false> => !!part));
@@ -56,7 +55,7 @@
         {#if profile}<div class="profile"><MiniProfile summary={profile} /></div>{/if}
         <div class="buttons">{@render buttons?.()}</div>
         {#if more}<div class="more">{@render more()}</div>{/if}
-        {#if onclose}<button type="button" class="close" aria-label="Close" onclick={onclose}><Icon name="close" size={18} /></button>{/if}
+        <button type="button" class="close" aria-label="Close" onclick={onclose}><Icon name="close" size={18} /></button>
     </section>
 </div>
 

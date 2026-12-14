@@ -21,14 +21,14 @@ impl ContentPager {
     /// Flip when the dwell is up and report the residual dwell as the next wake. The elapsed check
     /// is `wrapping_sub`, so it stays correct across the `u32` millis wrap.
     pub(crate) fn tick(&mut self, now_ms: u32) -> ScreenTick {
-        let last = *self.last_flip_ms.get_or_insert(now_ms);
+        let mut last = *self.last_flip_ms.get_or_insert(now_ms);
         let changed = now_ms.wrapping_sub(last) >= PAGE_FLIP_MS;
         if changed {
             self.second = !self.second;
             self.last_flip_ms = Some(now_ms);
+            last = now_ms;
         }
-        let anchor = self.last_flip_ms.unwrap_or(now_ms);
-        let next = PAGE_FLIP_MS.saturating_sub(now_ms.wrapping_sub(anchor)).max(1);
+        let next = PAGE_FLIP_MS.saturating_sub(now_ms.wrapping_sub(last)).max(1);
         ScreenTick { changed, next_wake_ms: Some(next), region: None }
     }
 }

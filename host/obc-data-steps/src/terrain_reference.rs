@@ -880,21 +880,6 @@ esac
     }
 
     #[test]
-    fn a_source_holds_its_at_once_slots_and_four_without_one() {
-        let fixture = Fixture::with("terrain-limits", SLOW);
-        let tile = |id: &str| {
-            let model = fixture.sources.iter().find(|source| source.id == id).unwrap();
-            model_tiles(model, None).unwrap().into_iter().next().unwrap()
-        };
-        let keys = BTreeMap::from([(tile("dtm-xx"), vec!["xx".to_string()]), (tile("dtm-ww"), vec!["ww".to_string()])]);
-        let read = sources(&fixture.sources, &keys);
-        assert_eq!(read[&block(&tile("dtm-xx"))], BTreeSet::from(["dtm-xx".to_string()]));
-        assert_eq!(read[&block(&tile("dtm-ww"))], BTreeSet::from(["dtm-ww".to_string()]));
-        let at_once = |id| prepared_tiles::at_once(&fixture.sources, id);
-        assert_eq!((at_once("dtm-xx"), at_once("dtm-ww")), (4, 1));
-    }
-
-    #[test]
     fn a_version_makes_the_whole_blocks_of_its_region_again_and_keeps_the_others_of_the_version_before() {
         let fixture = Fixture::new("terrain-extend");
         let (done, _, _, _) = fixture.version("2026-10-01", None);

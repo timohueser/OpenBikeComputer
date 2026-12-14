@@ -6,7 +6,7 @@ export const HOSTS = { tiles: 'tiles.test', api: 'api.test', catalog: 'maps.open
 /** The tile Worker serves these, and Cloudflare bills them; the VPS serves `api`. */
 export const CLOUDFLARE = ['basemap', 'places', 'overlays', 'ways', 'terrain', 'glyphs', 'sprites'];
 
-const PIXEL = Buffer.from(
+export const PIXEL = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
   'base64',
 );
@@ -207,3 +207,16 @@ export function respond(request) {
 }
 
 export const CORS_PREFLIGHT = { status: 204, headers: CORS };
+
+/** Answers each request to another host as `respond` does, and aborts what it does not know. */
+export const stubHosts = page => page.route(url => url.hostname !== '127.0.0.1', route => {
+  if (route.request().method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
+  const response = respond(route.request());
+  return response ? route.fulfill(response) : route.abort();
+});
+
+/** A route point whose leg in from the point before is drawn, from height `from` to `to`, so it needs no router. */
+export const drawn = (id, kind, lon, from, to, extra = {}) => ({
+  id, kind, label: id, coordinate: [lon, 47], ...extra,
+  ...kind !== 'start' && { leg: 'drawn', drawn: [[lon - 0.05, 47, from], [lon - 0.025, 47, (from + to) / 2], [lon, 47, to]] },
+});

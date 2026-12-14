@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { combineWheelZoom, keyboardCameraAction, PreviewDragSession, wheelZoomFactor } from "./previewInteraction";
+import { combineWheelZoom, PreviewDragSession, wheelZoomFactor } from "./previewInteraction";
 
 describe("PreviewDragSession", () => {
     it("owns exactly one pointer and reports incremental deltas", () => {
@@ -40,12 +40,5 @@ describe("preview camera controls", () => {
         expect(combineWheelZoom(2, 3)).toBe(6);
         expect(combineWheelZoom(1e6, 2), "a burst cannot overflow the Rust factor").toBe(1e6);
         expect(combineWheelZoom(4, Number.NaN), "one hostile event does not poison the burst").toBe(4);
-    });
-
-    it("maps only documented keys to camera actions", () => {
-        expect(keyboardCameraAction("ArrowRight")).toEqual({ kind: "pan", dx: -24, dy: 0 });
-        expect(keyboardCameraAction("+")).toEqual({ kind: "zoom", factor: 1.25 });
-        expect(keyboardCameraAction("Home")).toEqual({ kind: "reset" });
-        expect(keyboardCameraAction("Escape")).toBeNull();
     });
 });

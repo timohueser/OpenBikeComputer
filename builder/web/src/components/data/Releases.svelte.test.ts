@@ -13,12 +13,12 @@ afterEach(() => {
     document.body.replaceChildren();
 });
 
-/** The server answers the review with the example; the commands that change something are kept. */
-function server() {
+/** The server answers the review with `answer`; the commands that change something are kept. */
+function server(answer: unknown = review) {
     const fetch = vi.fn(async (_url: string, init: { body: string }) => {
         const args: string[] = JSON.parse(init.body).args;
         const failed = { id: args[1], state: "failed", phases: [], error: { code: "failed", message: "the follower does not serve it", fix: "", kept: [] } };
-        const output = args.includes("--dry-run") ? review : args[0] === "runs" ? failed : { run: "2026-10-12-120000", review: null };
+        const output = args.includes("--dry-run") ? answer : args[0] === "runs" ? failed : { run: "2026-10-12-120000", review: null };
         return new Response(JSON.stringify({ exit: 0, output }));
     });
     vi.stubGlobal("fetch", fetch);
@@ -54,6 +54,47 @@ it("production offers the release of this computer, reviews it in place, and pub
         await vi.waitFor(() => expect(posted()).toEqual([["publish", "prod", "--expect", "7c41e09a2b33", "--accept-format-change", "--yes"]]));
     } finally {
         await unmount(releases);
+    }
+});
+
+it("production publishes nothing while its review refuses or another machine holds its lock", async () => {
+    let posted = server({ ...review, refusals: ["The follower is behind."] });
+    const refused = screen();
+    try {
+        button("Publish 0d9e…").click();
+        await vi.waitFor(() => expect(document.body.textContent).toContain("The follower is behind."));
+        button("Publish 0d9e").click();
+        expect(button("Publish 0d9e").disabled).toBe(true);
+        expect(posted()).toEqual([]);
+    } finally {
+        await unmount(refused);
+    }
+    // A lock before the offer, and a lock that comes while the review is open.
+    const held = () => structuredClone(prod.lock);
+    const locked = screen((status) => { status.targets.find(({ target }) => target === "prod")!.lock = held(); });
+    try {
+        expect(button("Publish 0d9e…").disabled).toBe(true);
+    } finally {
+        await unmount(locked);
+    }
+    posted = server();
+    const status = new CliQuery<Status>([]);
+    status.output = structuredClone(example) as Status;
+    const target = () => status.output!.targets.find(({ target }) => target === "prod")!;
+    target().lock = null;
+    const runs = new CliQuery<RunList>(["runs"]);
+    runs.output = { runs: [] };
+    const reviewing = mount(Releases, { target: document.body, props: { status, runs } });
+    try {
+        button("Publish 0d9e…").click();
+        await vi.waitFor(() => expect(button("Publish 0d9e")).toBeTruthy());
+        target().lock = held();
+        flushSync();
+        button("Publish 0d9e").click();
+        expect(button("Publish 0d9e").disabled).toBe(true);
+        expect(posted()).toEqual([]);
+    } finally {
+        await unmount(reviewing);
     }
 });
 

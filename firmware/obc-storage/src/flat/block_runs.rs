@@ -16,21 +16,8 @@ use super::Store as _;
 const STORE: StoreId = StoreId([0x7B; 16]);
 
 fn publish(store: &FlatStore<&SparseDisk>, payload: &[u8]) -> (ObjectId, Revision) {
-    let id = store.next_object_id();
-    let mut allocation = store.allocate(payload.len() as u64).expect("the extents are free");
-    store.write(&mut allocation, payload).expect("the payload fits");
-    let meta = EntryMeta {
-        added_at_utc: 0,
-        id,
-        revision: Revision(1),
-        kind: ObjectKind::UpdatePackage,
-        flags: EntryFlags::NONE,
-        payload_len: payload.len() as u64,
-        payload_crc: super::raw::crc32(payload),
-        name: DisplayName::default(),
-    };
-    store.commit(&[Mutation::Put { meta, source: PutSource::Fresh(allocation) }]).expect("the commit lands");
-    (id, Revision(1))
+    let meta = super::fixtures::publish(store, ObjectKind::UpdatePackage, payload);
+    (meta.id, meta.revision)
 }
 
 /// A package laid over a hole, so its bytes are on two non-adjacent ranges: the runs come back in

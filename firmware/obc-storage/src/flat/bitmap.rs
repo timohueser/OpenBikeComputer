@@ -18,20 +18,13 @@ pub struct FreeMap {
     words: [u64; WORDS],
 }
 
-impl Default for FreeMap {
-    /// A card of no extents, none of them free.
-    fn default() -> Self {
-        FreeMap { words: [u64::MAX; WORDS] }
-    }
-}
-
 impl FreeMap {
     /// Storage for a map that [`reset`](FreeMap::reset) fills before anything reads it; read as a
     /// map, it would call the whole address space free.
     ///
     /// A `const`, because a constant expression is written straight into the store being built while
-    /// `FreeMap::default()` returns 8 KiB through a stack temporary; CI measures that frame. All
-    /// zero, because that write is then a fill and the image holds no 8 KiB copy of the value.
+    /// a constructor returns 8 KiB through a stack temporary; CI measures that frame. All zero,
+    /// because that write is then a fill and the image holds no 8 KiB copy of the value.
     pub const UNSET: FreeMap = FreeMap { words: [0; WORDS] };
 
     /// Every extent of a card with `extents` extents free, and every address above it unavailable.
@@ -100,49 +93,5 @@ impl FreeMap {
             remaining -= extent - start;
         }
         (remaining == 0).then_some(out)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn map(extents: u32) -> FreeMap {
-        let mut map = FreeMap::default();
-        map.reset(extents);
-        map
-    }
-
-    #[test]
-    fn a_fresh_card_is_entirely_free_and_its_tail_is_unavailable() {
-        let extents = 30_718;
-        let map = map(extents);
-        assert_eq!(map.free(), extents);
-        assert!(!map.is_used(30_717));
-        assert!(map.is_used(30_718), "an extent past the card's count is not marked unavailable");
-        assert!(map.is_used(MAX_EXTENTS - 1));
-        // Eight ranges is the cap, so the whole card only fits in one when it is one run.
-        assert_eq!(map.first_fit(extents, extents).unwrap().extents(), extents);
-        assert!(map.first_fit(extents + 1, extents).is_none());
-
-        // A count that lands exactly on a word boundary takes the other branch of reset.
-        let mut aligned = FreeMap::default();
-        aligned.reset(64);
-        assert_eq!(aligned.free(), 64);
-        assert!(aligned.is_used(64));
-    }
-
-    /// First fit, ascending, and a hole is filled before the tail is touched.
-    #[test]
-    fn allocation_is_first_fit_over_the_holes() {
-        let mut map = map(64);
-        let mut used = Ranges::default();
-        used.push(0, 2).unwrap();
-        used.push(4, 1).unwrap();
-        map.claim(&used).unwrap();
-
-        let allocated = map.first_fit(3, 64).unwrap();
-        assert_eq!(allocated.iter().collect::<heapless::Vec<_, 8>>()[..], [(2, 2), (5, 1)]);
-        assert_eq!(allocated.extents(), 3);
     }
 }

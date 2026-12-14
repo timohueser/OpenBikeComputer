@@ -40,20 +40,15 @@ pub(crate) fn row_rect(y: i32, w: i32, h: i32) -> Rectangle {
     rect(ROW_X, y, w - 2 * ROW_X, h)
 }
 
-/// Paint the amber focus cursor of a row that has no face.
-pub(crate) fn row_cursor(cv: &mut impl Surface, area: Rectangle, selected: bool) {
-    if selected {
-        cv.round(area, FACE_R, palette::AMBER);
-    }
-}
-
 /// Draw a row's background and return the ink of its label. A row that can act sits on the
 /// raised face. A row that cannot act now is not a control: it has no face, only the cursor.
 fn row_face(cv: &mut impl Surface, area: Rectangle, selected: bool, live: bool) -> u16 {
     if live {
         raised(cv, area, selected, Guard::Press, 0.0)
     } else {
-        row_cursor(cv, area, selected);
+        if selected {
+            cv.round(area, FACE_R, palette::AMBER);
+        }
         palette::CONTOUR
     }
 }
@@ -178,17 +173,16 @@ pub(crate) fn icon_nav_row(
     let (x, y, w, h) = (area.top_left.x, area.top_left.y, area.size.width as i32, area.size.height as i32);
     super::art::icon(cv, icon, Point::new(x + 17, area.center().y), icon_ink, bg);
     let (tx, room) = (x + ICON_TEXT_DX, ICON_LABEL_ROOM.min(w - ICON_TEXT_DX - 20));
+    let label = super::marquee::fit(label, room, Font::Label);
     match line2 {
         Some(line) => {
             // The Label cell and the Caption cell, 44 px together, centred in the row.
             let top = y + (h - 44) / 2;
-            let label = super::marquee::fit(label, room, Font::Label);
             cv.text(&label, Point::new(tx, top), Font::Label, TextAlign::Left, ink);
             let line = super::marquee::fit(line, room, Font::Caption);
             cv.text(&line, Point::new(tx, top + 21), Font::Caption, TextAlign::Left, sub_ink(ink));
         }
         None => {
-            let label = super::marquee::fit(label, room, Font::Label);
             cv.text_vcentered(&label, tx, (y, h), Font::Label, TextAlign::Left, ink);
         }
     }
@@ -206,27 +200,7 @@ pub(crate) fn nav_row(
     live: bool,
     with_chevron: bool,
 ) {
-    row_face(cv, area, selected, live);
-    nav_text(cv, area, label, line2, selected, live, with_chevron);
-}
-
-/// The label, the line under it and the chevron of a [`nav_row`], over a face the caller drew.
-pub(crate) fn nav_text(
-    cv: &mut impl Surface,
-    area: Rectangle,
-    label: &str,
-    line2: Option<Line2>,
-    selected: bool,
-    live: bool,
-    with_chevron: bool,
-) {
-    let ink = if !live {
-        palette::CONTOUR
-    } else if selected {
-        palette::ON_ACCENT
-    } else {
-        palette::INK
-    };
+    let ink = row_face(cv, area, selected, live);
     row_text(cv, area, label, line2, if with_chevron { CHEVRON_W } else { 0 }, ink);
     if with_chevron && live {
         chevron(cv, area, ink);
@@ -341,7 +315,7 @@ pub(crate) fn window_by_height(heights: &[i32], selected: usize, avail: i32) -> 
 
 /// Draw a slider toggle at the right of `area`: a white knob sliding left (off) or right (on), on
 /// a track that is dark for off and green for on.
-pub(crate) fn toggle_slider(cv: &mut impl Surface, area: Rectangle, on: bool) {
+fn toggle_slider(cv: &mut impl Surface, area: Rectangle, on: bool) {
     let (tw, th) = (50, 28);
     let tx = area.top_left.x + area.size.width as i32 - tw - 4;
     let ty = area.top_left.y + (area.size.height as i32 - th) / 2;
@@ -370,15 +344,10 @@ pub(crate) fn ledger_row(
     cv.text(unit, Point::new(w - 16, y + 14), Font::Label, TextAlign::Right, SUBTEXT);
     cv.text(value, Point::new(value_right(w, unit), y + 6), Font::Display, TextAlign::Right, INK);
     if let Some(up) = arrow {
-        let ax = ledger_value_left(w, value, unit) - 18;
+        let ax = value_right(w, unit) - value.chars().count() as i32 * Font::Display.char_width() as i32 - 18;
         let (flat, tip) = if up { (y + 30, y + 12) } else { (y + 12, y + 30) };
         cv.triangle(Point::new(ax, flat), Point::new(ax + 13, flat), Point::new(ax + 6, tip), INK);
     }
-}
-
-/// The left edge of a [`ledger_row`] value, which a mark drawn beside the value must clear.
-pub(crate) fn ledger_value_left(w: i32, value: &str, unit: &str) -> i32 {
-    value_right(w, unit) - value.chars().count() as i32 * Font::Display.char_width() as i32
 }
 
 fn value_right(w: i32, unit: &str) -> i32 {

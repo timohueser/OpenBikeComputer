@@ -113,17 +113,11 @@ impl NextAhead {
         self.want.map(|(i, key)| (PoiCategory::ALL[i], key.anchor_m))
     }
 
-    /// Drop every cached entry because the geometry under the current route index changed, which
-    /// [`reconcile`](Self::reconcile) cannot see: it keys identity on the catalog index alone. An
-    /// along-route distance measured on the old bytes names a different place on the new ones. The
+    /// Drop every cached entry: the route changed, or the geometry under the current route index
+    /// did, which [`reconcile`](Self::reconcile) cannot see because it keys identity on the catalog
+    /// index alone. An along-route distance measured on other bytes names a different place. The
     /// route key itself is left alone, so the next reconcile finds every placed category stale.
     pub(crate) fn invalidate(&mut self) {
-        self.clear();
-    }
-
-    /// Empty the cache (a route load/swap/close). Distances are route-relative, so entries from
-    /// another route are wrong, not stale.
-    fn clear(&mut self) {
         self.slots = [Slot::EMPTY; CATEGORIES];
         self.want = None;
         self.turn = 0;
@@ -145,7 +139,7 @@ impl NextAhead {
     ) {
         if self.route != active_route {
             self.route = active_route;
-            self.clear();
+            self.invalidate();
         }
         if !shown || active_route.is_none() || placed.is_empty() {
             self.want = None;

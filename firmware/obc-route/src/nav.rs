@@ -593,24 +593,17 @@ pub struct NavPlanner {
     /// The detour blacklist, `Some` only for [`new_detour`](Self::new_detour) plans. It is read on
     /// every settle, so it lives here rather than in a step frame.
     corridor: Option<Corridor>,
-    /// Elevation fill state. It lives here because the fill spans emit steps.
-    ele: EleFill,
+    /// Whether any elevation sample has resolved. It lives here because the fill spans emit steps.
+    ele_seen: bool,
     map_source: Option<obc_formats::obcr::RouteSourceKey>,
     assistant_candidate: bool,
 }
 
-/// Whether any sample has resolved. Sampling continues through coverage gaps.
-struct EleFill {
-    seen: bool,
-}
-impl EleFill {
-    fn new() -> Self {
-        Self { seen: false }
-    }
-    fn resolve(&mut self, sample: Option<i16>) -> i16 {
-        self.seen |= sample.is_some();
-        sample.unwrap_or(i16::MIN)
-    }
+/// The stored height of `sample`, noting in `seen` that a sample has resolved. Sampling continues
+/// through coverage gaps.
+fn resolve(seen: &mut bool, sample: Option<i16>) -> i16 {
+    *seen |= sample.is_some();
+    sample.unwrap_or(i16::MIN)
 }
 
 impl NavPlanner {
@@ -676,7 +669,7 @@ impl NavPlanner {
             core::ptr::addr_of_mut!((*slot).last).write(None);
             core::ptr::addr_of_mut!((*slot).emit_started).write(false);
             core::ptr::addr_of_mut!((*slot).corridor).write(corridor);
-            core::ptr::addr_of_mut!((*slot).ele).write(EleFill::new());
+            core::ptr::addr_of_mut!((*slot).ele_seen).write(false);
             core::ptr::addr_of_mut!((*slot).map_source).write(None);
             core::ptr::addr_of_mut!((*slot).assistant_candidate).write(false);
             ObcrEmitter::init_in_place(core::ptr::addr_of_mut!((*slot).em));
@@ -704,7 +697,7 @@ impl NavPlanner {
                 last: _,
                 emit_started: _,
                 corridor: _,
-                ele: _,
+                ele_seen: _,
                 map_source: _,
                 assistant_candidate: _,
                 em: _,
@@ -1084,7 +1077,7 @@ impl NavPlanner {
             let e = &scratch.entries[scratch.heap[0] as usize];
             let (lon, lat) = (e.lon, e.lat);
             // One point needs no densification, only its height.
-            let ele = self.ele.resolve(elev.sample(lat, lon));
+            let ele = resolve(&mut self.ele_seen, elev.sample(lat, lon));
             if self.em.push(sink, lon, lat, ele).is_err() {
                 return Err(NavError::NoPath);
             }
@@ -1170,12 +1163,12 @@ impl NavPlanner {
         em.set_elevation_incomplete(!elevation_complete);
         let mut last = self.last;
         let mut werr = false;
-        let ele = &mut self.ele;
+        let seen = &mut self.ele_seen;
         let mut push = |pt| {
             if werr || last == Some(pt) {
                 return; // the previous hop already emitted this seam vertex
             }
-            if fill_segment(em, sink, elev, ele, last, pt).is_err() {
+            if fill_segment(em, sink, elev, seen, last, pt).is_err() {
                 werr = true;
                 return;
             }
@@ -1227,7 +1220,7 @@ fn fill_segment(
     em: &mut ObcrEmitter,
     sink: &mut dyn ByteSink,
     elev: &mut dyn ElevationSource,
-    ele: &mut EleFill,
+    seen: &mut bool,
     from: Option<(i32, i32)>,
     to: (i32, i32),
 ) -> Result<(), Error> {
@@ -1235,20 +1228,20 @@ fn fill_segment(
     let sample = elev.sample(to.1, to.0);
     // The first height that resolves is where the decimator gets something to preserve. It is
     // latched here, not up front, so a null source never touches the decimator.
-    if sample.is_some() && !ele.seen {
+    if sample.is_some() && !*seen {
         em.keep_elevation_detail(ELE_KEEP_M);
     }
     // "or any earlier sample" matters at a coverage edge: the segment that leaves the raster
     // still has its far half on real ground.
-    if let (Some(prev), true) = (from, sample.is_some() || ele.seen) {
+    if let (Some(prev), true) = (from, sample.is_some() || *seen) {
         let steps = densify_steps(ground_dist_m(prev, to));
         for k in 1..steps {
             let mid = lerp_udeg(prev, to, k, steps);
-            let h = ele.resolve(elev.sample(mid.1, mid.0));
+            let h = resolve(seen, elev.sample(mid.1, mid.0));
             em.push(sink, mid.0, mid.1, h)?;
         }
     }
-    let h = ele.resolve(sample);
+    let h = resolve(seen, sample);
     em.push(sink, to.0, to.1, h)
 }
 

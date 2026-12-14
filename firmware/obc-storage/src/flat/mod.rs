@@ -31,6 +31,8 @@ mod crash;
 #[cfg(test)]
 mod fence;
 #[cfg(test)]
+mod fixtures;
+#[cfg(test)]
 mod fuzz;
 #[cfg(test)]
 mod granularity;

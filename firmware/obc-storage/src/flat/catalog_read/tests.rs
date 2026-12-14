@@ -65,19 +65,7 @@ impl ByteSink for Sink {
 }
 
 fn put<D: BlockDevice>(store: &FlatStore<D>, kind: ObjectKind, flags: EntryFlags, bytes: &[u8]) {
-    let mut allocation = store.allocate(bytes.len() as u64).unwrap();
-    store.write(&mut allocation, bytes).unwrap();
-    let meta = EntryMeta {
-        id: store.next_object_id(),
-        revision: Revision(1),
-        kind,
-        flags: EntryFlags::NONE,
-        payload_len: bytes.len() as u64,
-        payload_crc: obc_crc::crc32(bytes),
-        added_at_utc: 0,
-        name: Default::default(),
-    };
-    store.commit(&[Mutation::Put { meta, source: PutSource::Fresh(allocation) }]).unwrap();
+    let meta = crate::flat::fixtures::publish(store, kind, bytes);
     if flags != EntryFlags::NONE {
         store.commit(&[Mutation::Put { meta: EntryMeta { flags, ..meta }, source: PutSource::Amend }]).unwrap();
     }
