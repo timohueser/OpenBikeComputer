@@ -10,7 +10,7 @@
     import Icon from '../../lib/ui/Icon.svelte';
     import { split, type Figure } from '../../lib/ui/figure';
 
-    let { name, icon, activity, current, line, onclick, fresh = false, figures, tags = [], date, badge, room, picture, children }: {
+    let { name, icon, activity, current, line, onclick, fresh = false, figures, tags = [], date, badge, room, picture, profile, children }: {
         name: string;
         /** The name of an icon of `Icon.svelte`: the activity. */
         icon?: string;
@@ -35,6 +35,7 @@
         room?: string;
         /** A cover, whose root has the class `cover`. */
         picture: Snippet;
+        profile?: Snippet;
         /** Lines under the numbers, of phrasing content: the row is a button. */
         children?: Snippet;
     } = $props();
@@ -79,7 +80,7 @@
         </span>{/if}{#if children}{' '}{@render children()}{/if}{#if meta.length}{' '}<span class="meta">
             {#each meta as part, i (i)}{i ? ' ' : ''}{@render metaOf(part)}{/each}
         </span>{/if}
-    </span>
+    </span>{#if profile}<span class="outline">{#if near}{@render profile()}{/if}</span>{/if}
 </button>
 
 <style>
@@ -96,6 +97,19 @@
         background: none;
         color: var(--ink);
         text-align: left;
+    }
+    .outline {
+        display: none;
+    }
+    @container hike (min-width: 500px) {
+        .row:has(.outline) {
+            grid-template-columns: var(--row-picture-width) minmax(0, 1fr) 28%;
+            align-items: center;
+        }
+        .outline {
+            display: block;
+            height: 44px;
+        }
     }
     :global(li:first-child) > .row {
         border-top: 0;

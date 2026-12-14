@@ -5,6 +5,7 @@ import { tileRow } from '../../lib/planner/place-index';
 import { decodeCoordinates } from '../../lib/planner/route-answer';
 import { MAX_CELLS, type Box } from '../../lib/planner/route-catalog';
 import type { CatalogFacts, CatalogRecord, FactsPlace } from '../../lib/planner/signed-routes';
+import { alongWater, alpine, forest, ridge, ridgeScore, summit } from './characteristics';
 import type { Range } from '../routes/filter';
 
 export type Shape = 'loop' | 'back' | 'liftDown' | 'liftUp';
@@ -19,7 +20,7 @@ export const liftsOff = (shapes: Shape[]): Shape[] =>
     shapes.some(shape => !LIFT_SHAPES.includes(shape)) ? shapes : SHAPES.filter(shape => !LIFT_SHAPES.includes(shape) || shapes.includes(shape));
 
 /** The wishes, in the order of the filter column; `via:<place id>` is "Passes <name>". */
-export const WISHES = ['peak', 'lake', 'hut', 'waterfall', 'official', 'snow', 'quiet', 'forest', 'open', 'water'] as const;
+export const WISHES = ['peak', 'lake', 'hut', 'waterfall', 'ridge', 'alpine', 'official', 'snow', 'quiet', 'forest', 'open', 'water'] as const;
 export type Wish = typeof WISHES[number] | `via:${string}`;
 /** The wish that a rider trusts for safety: no suggestion loosens it. */
 const SAFE: Wish = 'snow';
@@ -234,7 +235,7 @@ function valleyWays(lift: string, search: Search): Way[] {
 
 // ── Wishes ──────────────────────────────────────────────────────────────────
 
-const PLACE_KINDS: Partial<Record<Wish, FactsPlace['kind']>> = { peak: 'peak', lake: 'lake', hut: 'hut', waterfall: 'waterfall' };
+const PLACE_KINDS: Partial<Record<Wish, FactsPlace['kind']>> = { lake: 'lake', hut: 'hut', waterfall: 'waterfall' };
 
 /** The day step of `snow-seasons` for a day `YYYY-MM-DD`: half the days since the last 1 September, from 0 to 182. */
 export function dayStep(date: string): number {
@@ -248,7 +249,11 @@ const isMade = (record: CatalogRecord) => !!record.made;
 /** Whether a route meets a wish, or null with no data for it. */
 function meets(record: CatalogRecord, facts: CatalogFacts | undefined, wish: Wish, step: number, loaded: Pick<Loaded, 'place'>): boolean | null {
     if (wish === 'official') return !isMade(record);
+    const route = { record, facts };
+    if (wish === 'alpine') return record.grades_m ? alpine(route) : null;
     if (!facts) return null;
+    if (wish === 'peak') return summit(route, loaded.place);
+    if (wish === 'ridge') return facts.ridge_m === undefined ? null : ridge(route);
     if (wish.startsWith('via:')) return !!facts.places?.some(([place]) => place === wish.slice(4));
     const kind = PLACE_KINDS[wish];
     if (kind) return !!facts.places?.some(([place]) => loaded.place(place)?.kind === kind);
@@ -256,9 +261,9 @@ function meets(record: CatalogRecord, facts: CatalogFacts | undefined, wish: Wis
     switch (wish) {
         case 'snow': return !free ? null : free.length === 2 && (free[0] <= free[1] ? free[0] <= step && step <= free[1] : step >= free[0] || step <= free[1]);
         case 'quiet': return facts.big_road_pct === undefined ? null : facts.big_road_pct <= 5;
-        case 'forest': return canopy === undefined ? null : canopy >= 60;
+        case 'forest': return forest(route);
         case 'open': return canopy === undefined ? null : canopy <= 20;
-        default: return facts.water_pct >= 25;
+        default: return alongWater(route);
     }
 }
 
@@ -318,7 +323,7 @@ const by = (value: (row: Row) => number) => (a: Row, b: Row) => value(a) - value
 // Unmapped surface should not put a walk ahead of known paths.
 const surface = (row: Row) => (row.facts?.paved_pct ?? Infinity) + (row.record.made?.unknown ?? 0) / 2;
 const ORDERS: Record<Sort, (a: Row, b: Row) => number> = {
-    match: (a, b) => b.met.length - a.met.length || surface(a) - surface(b) || a.ways[0].cost - b.ways[0].cost,
+    match: (a, b) => surface(a) - surface(b) || a.ways[0].cost - b.ways[0].cost,
     name: (a, b) => (a.record.name ?? a.record.ref ?? '').localeCompare(b.record.name ?? b.record.ref ?? '', 'en'),
     shape: by(row => SHAPES.indexOf(row.shape)),
     length: by(row => row.length_m),
@@ -330,7 +335,7 @@ const ORDERS: Record<Sort, (a: Row, b: Row) => number> = {
 const tie = (a: Row, b: Row) => a.record.id - b.record.id || SHAPES.indexOf(a.shape) - SHAPES.indexOf(b.shape);
 
 /**
- * The rows of the loaded routes that the query keeps, in the order `sort`. "Best match": most nice wishes met, then the
+ * The rows of the loaded routes that the query keeps, in the order `sort`. "Best match": most nice wishes met, requested terrain, then the
  * least paving adjusted for missing data, then the lowest cost of a way. Each order then takes the route id and the shape. With no start
  * point every cost is 0.
  */
@@ -345,6 +350,18 @@ export function find(query: Query, loaded: Loaded, sort: Sort = 'match'): Row[] 
             found.push({ ...row, met: known.filter(([, met]) => met).map(([wish]) => wish), missed: known.filter(([, met]) => met === false).map(([wish]) => wish),
                 unknown: known.filter(([, met]) => met === null).map(([wish]) => wish) });
         }
+    }
+    // Within equally good matches, prefer more of the requested terrain. Explicit sorts always win.
+    if (sort === 'match') {
+        const terrain = [...must, ...nice].filter(w => ['forest', 'open', 'water', 'ridge'].includes(w));
+        const focus = terrain.length === 1 ? terrain[0] : undefined;
+        const strength = (row: Row) => {
+            if (!focus || !(query.wishes[focus] === 'must' || row.met.includes(focus))) return 0;
+            if (focus === 'ridge') return ridgeScore(row);
+            if (focus === 'water') return row.facts!.water_pct;
+            return focus === 'open' ? 100 - row.facts!.canopy_pct! : row.facts!.canopy_pct!;
+        };
+        return found.sort((a, b) => b.met.length - a.met.length || strength(b) - strength(a) || ORDERS.match(a, b) || tie(a, b));
     }
     return found.sort((a, b) => ORDERS[sort](a, b) || tie(a, b));
 }

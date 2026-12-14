@@ -4,7 +4,7 @@
     import type { FactsPlace } from '../../lib/planner/signed-routes';
     import { formatDistance, formatHeight } from '../../lib/settings/format';
     import Icon from '../../lib/ui/Icon.svelte';
-    import { ridge } from './collections';
+    import { ridge } from './characteristics';
     import type { Row } from './search';
     import { placeName, shapeText, snowText, wishLabel } from './words';
 
@@ -51,7 +51,7 @@
     {/if}
     {#if lines.length}
         <ul>
-            {#each lines as line (line.icon)}<li><Icon name={line.icon} size={16} />{line.text}</li>{/each}
+            {#each lines as line (line.icon)}<li class:places={line.icon === 'pin'}><Icon name={line.icon} size={16} />{line.text}</li>{/each}
         </ul>
     {/if}
 </div>
@@ -90,19 +90,22 @@
     /* Two columns of facts, one on a narrow card. */
     ul {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(max(240px, calc(50% - 9px)), 1fr));
-        gap: 3px 18px;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, max(240px, calc(50% - 9px))), 1fr));
+        gap: 6px 18px;
         margin: 0;
         padding: 0;
         list-style: none;
     }
     li {
         display: flex;
-        align-items: center;
+        align-items: flex-start;
         gap: 8px;
+        overflow-wrap: anywhere;
     }
+    .places { grid-column: 1 / -1; }
     li :global(svg) {
         flex: none;
+        margin-top: 2px;
         color: var(--ink-soft);
     }
 </style>
