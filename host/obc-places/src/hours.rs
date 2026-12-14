@@ -239,8 +239,12 @@ fn strip_season_selector(rule: &str) -> Option<&str> {
     // never mis-split.
     if let Some((prefix, rest)) = rule.split_once(':') {
         if MONTHS.iter().any(|m| prefix.contains(m)) {
-            let time_colon =
-                prefix.ends_with(|c: char| c.is_ascii_digit()) && rest.starts_with(|c: char| c.is_ascii_digit());
+            // A time's colon is followed by its minutes and then the interval's `-`, a `,` or the
+            // end; a selector colon ending in a day number is followed by a body (`10:00`, `24/7`).
+            let minutes = rest.bytes().take_while(u8::is_ascii_digit).count();
+            let time_colon = prefix.ends_with(|c: char| c.is_ascii_digit())
+                && minutes > 0
+                && matches!(rest.as_bytes().get(minutes), None | Some(b'-' | b',' | b' '));
             return Some(if time_colon { after_date_tokens(rule).unwrap_or(rest) } else { rest });
         }
     }
@@ -540,6 +544,8 @@ mod tests {
         assert_eq!(s, parse("Jun-Aug: Sa 22:00-02:00").unwrap());
         assert_eq!(day(&s, 5), [iv(88, 8), Interval::default()]);
         assert_eq!(s.flags, FLAG_SEASONAL);
+        let day_number = parse("Dec 24:10:00-12:00").unwrap();
+        assert_eq!(day(&day_number, 0), [iv(40, 48), Interval::default()], "a selector colon after a day number");
     }
 
     #[test]

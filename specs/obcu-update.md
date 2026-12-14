@@ -186,8 +186,9 @@ parks the record (§4.3). A rewind sets the first line and clears the other seve
 `Trial`, and recorded inside the `Idle` payload's **Last Outcome** record (§2.2). Its one consumer
 is the app's boot-outcome reconcile, which matches the recorded generation against the arm marker it
 left behind. Nothing compares generations to *reject* a page. `Idle` pins the header field to `0`;
-an arm from `Idle` takes its Last Outcome's generation plus one (`1` with no outcome), so two arms
-in a row never share a generation (`Armed 1 → Idle (outcome 1) → Armed 2`). A page that fails
+an arm from `Idle` takes its Last Outcome's generation plus one (`1` with no outcome), so the count
+carries across arms (`Armed 1 → Idle (outcome 1) → Armed 2`). A restore records generation `0`,
+which no arm uses, and the next arm counts from `1` again. A page that fails
 its CRC frame decodes to `Idle` regardless of generation (§2.4).
 
 ### 2.2 Payload by State Tag

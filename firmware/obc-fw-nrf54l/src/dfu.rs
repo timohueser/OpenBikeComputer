@@ -807,11 +807,12 @@ pub(crate) fn reconcile_boot_outcome(
             defmt::warn!("dfu: Armed record survived into the app — bootloader never ran the install");
             // Downgrade the stray arm and name the staged version from the `Armed` record; the
             // marker may be absent here.
-            let (installed, staged) = match &state {
-                BootState::Armed { update, rollback, .. } => (rollback.map(|r| r.header), Some(update.header)),
-                _ => (None, None),
+            let staged = match &state {
+                BootState::Armed { update, .. } => Some(update.header),
+                _ => None,
             };
-            settings.write_boot_state(&BootState::Idle { installed, previous: None, last_outcome: None });
+            // The give-up rule records the arm's generation, so the next arm counts on from it.
+            settings.write_boot_state(&state.give_up());
             settings.clear_arm_marker();
             report(UpdateResult::Failed {
                 why: obc_app::DfuFailure::NotStarted,
