@@ -22,6 +22,8 @@ one: J3, the connector of the USB flex on the main board.
 - The export only read the Fusion design. Nothing in it was changed, hidden, shown or saved.
 - The unsaved changes on top of version 34 are the two boards, placed anew from the KiCad
   projects, and the USB flex, built anew for the place of J3.
+- The scripts that made the export are not in the repository. A third export should give them a
+  home in `hardware/enclosure/`.
 - A script copied the chosen bodies, in world coordinates, into a new untitled Fusion document.
   That document made `assembly.step` and the pictures of the views, and was closed without
   saving.
@@ -355,8 +357,9 @@ Gaps in the Fusion design that a simulation must know:
    metal screw head at H2.
 10. The battery wires are provisional in length and route.
 11. The battery plug, J3 and the display cable are drawing models or have an assumed thickness.
-12. The GNSS antenna is not in KiCad yet, so neither design shows it. The antenna keep-out of
-    the Bluetooth antenna is named provisional in KiCad.
+12. The GNSS antenna was not in KiCad when the export was made, so the export does not show it;
+    the printed antenna in `OBC_PCB` came later. The antenna keep-out of the Bluetooth antenna
+    was named provisional in KiCad.
 13. Three items of the Fusion timeline carry a warning: two captured positions of an earlier
     place of J3, and one pasted copy of the battery plug.
 

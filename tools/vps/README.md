@@ -38,6 +38,8 @@ tools/vps/deploy-services.sh --dry-run HOST   # print the commands, run none
 tools/vps/deploy-services.sh HOST [COMMIT]     # COMMIT defaults to HEAD
 ```
 
+- `obc data deploy` refuses a commit that is not on `origin/develop`: production runs only
+  reviewed code. Deploy from a checkout of `develop` after the merge.
 - Each commit builds from nothing in `/opt/obc-data/<commit>`. The first build also installs the
   toolchain of `rust-toolchain.toml`.
 - The deploy installs the unit of its commit and `obc-data.sysctl` as
