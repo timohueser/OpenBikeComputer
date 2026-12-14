@@ -2,7 +2,6 @@
 // junctions near the node, binned into a grid of cells, as stamp.wgsl reads them. A worker uses it.
 import { EARTH_RADIUS, metresPerUnit, WORLD_UNITS } from '../frame/frame';
 import { WALK_LEFT, WALK_RIGHT, DEEPEST, EXTENT, SIDE_BACK, SIDE_ON, unitScale, type Feature, type FeaturePart } from '../stream/features';
-import { deckMaterial, deckWalks } from '../structures/parts';
 import { PAGE } from '../stream/heights';
 import { addPlan, curveOf, PATH_SAG, planPart, ROAD_SAG, type Curve, type Plan } from '../stream/curve';
 import SURFACES from '../../../../../../data/trailview/finishes.json' with { type: 'json' };
@@ -521,60 +520,7 @@ function lineType(kind: string, tags: Record<string, string>): number | undefine
     return kind === 'river' ? RIVER : kind === 'stream' ? STREAM : bridge ? BRIDGE : bore ? TUNNEL : kind === 'railway' ? RAIL : kind === 'path' || PATHS.has(tags.highway) ? PATH : ROAD;
 }
 
-/** Resolve on source vertices, before drawing any curves. A mask adds walks, -1
- * removes a carried span, and a replacement part lands a path at the new kerb. */
-function bridgeWalks(list: Feature[], tile: Node) {
-    const changes = new Map<FeaturePart, number | FeaturePart>();
-    const spans: FeaturePart[] = [], data: number[] = [], tips = new Set<string>();
-    const key = ({ xy }: FeaturePart, i: number) => `${xy[2 * i]},${xy[2 * i + 1]}`;
-    for (const { kind, tags, parts } of list) {
-        if (!tags.levels?.includes('D') || tags.levels.includes('H') || lineType(kind, tags) !== BRIDGE) continue;
-        const name = classKey(kind, classOf(tags)), profile = CLASSES.indexOf(name), rule = CLASS_RULES[name];
-        const { surface } = wayPaint(tags), h = halfWidth(tags, surface, rule.half_m);
-        if (!PAVED_ROADS.includes(surface)) continue;
-        const material = deckMaterial({ bridge: tags, profile, code: codeOf(surface) }), path = isPath({ profile });
-        if (material.build !== 'concrete') continue;
-        if (path ? tags.highway !== 'footway' || !['', 'beam'].includes(tags['bridge:structure'] ?? '') : h < 2 || !rule.sidewalk_m) continue;
-        for (const part of parts) {
-            const { xy, z, plan } = part;
-            if (!plan || !z || z.length < 2 || z.some(Number.isNaN) || plan.side[0] & SIDE_ON || plan.side[z.length - 1] & SIDE_BACK) continue;
-            const unit = unitScale(tile.level) * metresPerUnit(worldPoint(tile, xy, 0)[1]);
-            spans.push(part);
-            tips.add(key(part, 0)).add(key(part, z.length - 1));
-            data.push(z.length, unit, h, path ? 0 : rule.sidewalk_m, profile, Number(tags.layer ?? 0), Number(tags.storey ?? 1));
-            for (let i = 0; i < z.length; i++) data.push(xy[2 * i], xy[2 * i + 1], z[i], plan.bank[i]);
-        }
-    }
-    if (!spans.length) return changes;
-    const ends: [FeaturePart, number][] = [], arms: number[] = [];
-    for (const { kind, tags, parts } of list) {
-        const type = lineType(kind, tags);
-        if (type !== ROAD && type !== PATH) continue;
-        for (const part of parts) {
-            const { xy, z, plan } = part;
-            if (!plan || !z) continue;
-            for (const i of [0, z.length - 1]) {
-                if (plan.side[i] & (i ? SIDE_BACK : SIDE_ON) || !tips.has(key(part, i))) continue;
-                arms.push(xy[2 * i], xy[2 * i + 1], CLASSES.indexOf(classKey(kind, classOf(tags))), +!!i, plan.walk[i ? i - 1 : 0]);
-                ends.push([part, i]);
-            }
-        }
-    }
-    const result = deckWalks(data, arms);
-    spans.forEach((part, i) => { if (result[i]) changes.set(part, result[i]); });
-    for (let k = spans.length; k < result.length; k += 4) {
-        const [part, i] = ends[result[k]], prior = changes.get(part);
-        const moved = typeof prior === 'object' ? prior : structuredClone(part);
-        moved.xy[2 * i] = result[k + 1];
-        moved.xy[2 * i + 1] = result[k + 2];
-        moved.z![i] = result[k + 3];
-        moved.plan!.grade[i] = 0;
-        changes.set(part, moved);
-    }
-    return changes;
-}
-
-function addLines(lines: Line[], bridges: Shapes['bridges'], { kind, tags, parts }: Feature, type: number, { world, drawn }: Frame, town: Town, roads?: FrontLine[], changes?: ReturnType<typeof bridgeWalks>): void {
+function addLines(lines: Line[], bridges: Shapes['bridges'], { kind, tags, parts }: Feature, type: number, { world, drawn }: Frame, town: Town, roads?: FrontLine[]): void {
     const river = type === RIVER || type === STREAM, bridge = type === BRIDGE, bore = type === TUNNEL, path = PATHS.has(tags.highway);
     const { surface, paving, marked, track } = wayPaint(tags), code = river ? 0 : codeOf(surface);
     const name = classKey(kind, classOf(tags)), rule = CLASS_RULES[name];
@@ -584,10 +530,8 @@ function addLines(lines: Line[], bridges: Shapes['bridges'], { kind, tags, parts
     const wire = track && !bore && ['contact_line', 'yes'].includes(tags.electrified) && tags.railway !== 'funicular';
     // A deck also covers the full class width, paved shoulder, edge band and widest widening.
     const deckHalf = Math.max(h, rule.half_m) + (rule.shoulder_paved ? rule.shoulder_m : 0) + PLAN_RULES.structures.edge_band_m;
-    for (const original of parts) {
-        const change = changes?.get(original);
-        if (change === -1) continue;
-        const part = typeof change === 'object' ? change : original, deckWalk = typeof change === 'number' ? change : 0;
+    for (const part of parts) {
+        const deckWalk = bridge ? part.plan?.walk[0] ?? 0 : 0;
         const curve = drawn(part, tags, h, surface, paving), { xy, z } = curve;
         if (bridge) {
             let widen = 0;
@@ -650,7 +594,6 @@ function shapesOf(list: Feature[], tile: Node, roads?: FrontLine[]): Shapes {
     const frame = frameOf(tile), { area } = frame;
     const lines: Line[] = [], lakes: Lake[] = [], seas: Lake[] = [], areas: Shapes['areas'] = [], pads: Lake[] = [];
     const bridges: Shapes['bridges'] = [];
-    const changes = tile.level === DEEPEST ? bridgeWalks(list, tile) : undefined;
     const buildings = frame.buildings(list), town = townOf(buildings);
     for (const feature of list) {
         const { kind, tags, parts } = feature;
@@ -670,7 +613,7 @@ function shapesOf(list: Feature[], tile: Node, roads?: FrontLine[]): Shapes {
             continue;
         }
         const type = lineType(kind, tags);
-        if (type !== undefined) addLines(lines, bridges, feature, type, frame, town, buildings.length ? roads : undefined, changes);
+        if (type !== undefined) addLines(lines, bridges, feature, type, frame, town, buildings.length ? roads : undefined);
     }
     approaches(lines);
     junctionPlanes(lines);

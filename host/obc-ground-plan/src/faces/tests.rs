@@ -76,6 +76,7 @@ fn feature(l: &Line, tile: (u32, u32), index: u32) -> Feature {
         })
         .collect();
     let plan = Some(Alignment {
+        landed: [false; 2],
         along_m: l.plan.0,
         backward: l.plan.1,
         tangent,
@@ -481,19 +482,13 @@ fn a_junction_of_one_class_takes_a_host_arms_material() {
 #[cfg(feature = "storeys")]
 #[test]
 fn a_mapped_bridge_walk_has_one_kerb_and_no_inner_railing() {
-    let deck = line(
+    let mut deck = line(
         "road",
         &[("highway", "residential"), ("bridge", "yes"), ("deck", "0.5"), ("levels", "O 2 A D 8 A O")],
         &[[-5., 0.], [5., 0.]],
     );
-    let path = |a, b| line("path", &[("highway", "footway"), ("footway", "sidewalk")], &[[a, -2.8], [b, -2.8]]);
-    let mut walk = path(-6., 5.);
-    walk.tags.extend([("bridge", "yes"), ("deck", "0.3"), ("levels", "O 1 A D 10 A O")]);
-    walk.z.fill(499.3);
-    let input = input_of(
-        cell(),
-        &[deck, road(&[[-20., 0.], [-5., 0.]]), road(&[[5., 0.], [20., 0.]]), walk, path(-20., -6.), path(5., 20.)],
-    );
+    deck.walk[0] = 1;
+    let input = input_of(cell(), &[deck, road(&[[-20., 0.], [-5., 0.]]), road(&[[5., 0.], [20., 0.]])]);
     let rules = Rules::embedded();
     let g = crate::graph::build_levelled(cell(), &input, &rules.sections, rules.structures.edge_band_m);
     assert_eq!(g.ways.iter().filter(|w| w.level == Level::Deck).count(), 1);

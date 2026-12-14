@@ -76,6 +76,7 @@ fn feature(l: &Line, tile: (u32, u32), index: u32) -> Feature {
     });
     let water = matches!(l.kind, "river" | "stream");
     let plan = (!water).then(|| Alignment {
+        landed: [false; 2],
         along_m: 0.0,
         backward: false,
         tangent,
@@ -311,6 +312,7 @@ fn a_way_across_a_tile_line_is_one_part_with_each_spans_along_from_its_owner() {
         let n = points.len();
         let own = tile::own(Geometry::Line, &points, &tiles, tiles.iter().position(|&t| t == tile).unwrap());
         let plan = Alignment {
+            landed: [false; 2],
             along_m,
             backward: false,
             tangent: vec![0.0; n],

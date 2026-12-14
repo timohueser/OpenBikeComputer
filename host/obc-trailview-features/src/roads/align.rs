@@ -615,6 +615,7 @@ fn place(net: &Network, classes: &Classes, stroke: &Stroke, ways: &mut [Way]) {
                     whole: samples.water[i],
                     side,
                     walk: walk(k),
+                    landed: false,
                     level: samples.level[i],
                 });
                 way.osm.push(osm);
@@ -627,7 +628,7 @@ fn place(net: &Network, classes: &Classes, stroke: &Stroke, ways: &mut [Way]) {
 }
 
 /// The sides of a sidewalk seen the other way along its line.
-fn turned(walk: u8) -> u8 {
+pub(crate) fn turned(walk: u8) -> u8 {
     (walk & WALK_LEFT) << 1 | (walk & WALK_RIGHT) >> 1
 }
 

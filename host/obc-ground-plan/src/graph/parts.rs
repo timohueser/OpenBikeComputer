@@ -125,6 +125,7 @@ pub(crate) fn classify<'a>(
 struct Raw {
     v: Vertex,
     z: Option<f64>,
+    landed: bool,
     /// The spans at this vertex are chords: a spike, or a corner of water.
     corner: bool,
 }
@@ -170,7 +171,8 @@ fn tile_vertices(part: &tile::Part) -> Vec<Raw> {
                     Vertex { pos, z_m: 0.0, tangent, grade: 0.0, bank: 0.0, widen_m: 0.0, walk: 0, side: 0 }
                 }
             };
-            Raw { v, z, corner: false }
+            let landed = part.plan.as_ref().is_some_and(|p| (i == 0 && p.landed[0]) || (i + 1 == n && p.landed[1]));
+            Raw { v, z, landed, corner: false }
         })
         .collect()
 }
@@ -451,6 +453,7 @@ fn repeated(chain: &mut Chain, stats: &mut GraphStats) -> bool {
         if chain.vertices[i].v.pos == chain.vertices[i - 1].v.pos {
             let side = chain.vertices[i].v.side;
             chain.vertices[i - 1].v.side |= side;
+            chain.vertices[i - 1].landed |= chain.vertices[i].landed;
             chain.vertices.remove(i);
             // The zero-length span goes; the span after it starts at the vertex that stays.
             chain.spans.remove(i - 1);
@@ -533,7 +536,7 @@ pub(crate) fn parts<'a>(
                     class,
                     level,
                     backward: chain.backward,
-                    landed: [false; 2],
+                    landed: [piece[0].landed, piece[piece.len() - 1].landed],
                     vertices,
                     spans,
                 };
@@ -572,8 +575,6 @@ pub(crate) fn parts<'a>(
     if !shallow {
         paired_ground_walks(&mut out, input);
     }
-    // Both graphs of a level-tagged tile must see the same source parts.
-    super::bridge_walks::apply(&mut out, input);
     out.into_iter().unzip()
 }
 

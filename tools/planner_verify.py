@@ -27,7 +27,7 @@ def features(data):
     """The features of a TrailView feature tile (specs/trailview-features.md): `kind`, `tags`, `geometry` and
     `parts`. A part has `outer`, `xy` and, when the feature has heights, `z` in metres with None where a height is
     not solved, and the codes `along`, `tangent`, `grade`, `bank`, `widen`, `side`, `walk` and `level` of its alignment when
-    it has one."""
+    it has one. A path with a landed end also has the two endpoint flags."""
     position = 0
 
     def read():
@@ -90,6 +90,8 @@ def features(data):
         part['side'] = [value & 3 for value in word]
         part['walk'] = [value >> 2 & 3 for value in word]
         part['level'] = [value >> 20 & 1 for value in word]
+        if word and (word[0] | word[-1]) & (1 << 21):
+            part['landed'] = [word[0] >> 21 & 1, word[-1] >> 21 & 1]
     if position != len(data):
         raise ValueError('A feature tile has bytes after its last feature')
     return decoded

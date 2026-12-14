@@ -4,8 +4,7 @@ The archive of the layer `planner/trailview-features`: the OSM features that Tra
 their heights. The kind table [`data/trailview/kinds.json`](../data/trailview/kinds.json) selects
 the features and the tags that the tiles keep.
 
-- Version: `features_format` 5. A reader reads only the format that it knows; a reader of format 5 also reads format 4,
-  whose words have no `level`.
+- Version: `features_format` 6. A reader reads only the format it knows.
 - Writers: the bake `host/obc-trailview-features`. Its step reads the OSM of `planner/osm` and the
   master terrain of `planner/terrain/grid` in the same release, and the water polygons of
   the source `water-polygons`.
@@ -24,7 +23,7 @@ packs](planner-offline.md#grid-publication-and-selection).
 
 | Metadata | Value |
 | --- | --- |
-| `features_format` | 5 |
+| `features_format` | 6 |
 | `extent` | 16384: tile units across a tile |
 | `buffer_m` | 40: the buffer on the ground, in metres |
 | `attribution` | The credit of OpenStreetMap |
@@ -461,10 +460,11 @@ The fields follow the direction of the part:
 | `tangent` | The difference from the vertex before, 0 before the first vertex of a part, in 1/1024 of a turn from +x to +y, wrapped to −512 to 511. A reader takes the sum modulo 1024 |
 | `grade` | The difference from the vertex before, 0 before the first vertex of a part, in 1/250. The rise per metre: from the solved heights, not fitted a second time |
 | `bank` | In 1/1000. The rise per metre to the left of the direction |
-| `word` | 16 × `widen` + 4 × `walk` + `side` + 2^20 × `level` |
+| `word` | 16 × `widen` + 4 × `walk` + `side` + 2^20 × `level` + 2^21 × `landed` |
 | `widen` | In centimetres. What the half-width of the road gains at the vertex |
 | `walk` | The sides of the segment from the vertex on that have a sidewalk: 1 for the left of the direction, 2 for the right, 3 for both. At the last vertex of a part no segment starts: a reader ignores its `walk`, which the cut of a tile can leave set |
 | `side` | The ways out of the vertex that leave its junction as a side: 1 for the way back along the part, 2 for the way on, 3 for both |
+| `landed` | 1 at a ground path end placed on a deck sidewalk. Keep that end in place through snapping and corner rounding. A tile cut does not create a landing |
 | `level` | 1 for a vertex of a way on the ground on a bed (Road solver, rules 7–8): of two neighbouring vertices of a follower's run whose heights lie within `APART_M` (5 cm) of their leader, both, and the leader's own vertices from the segment under the one's foot to the segment under the other's, on one leader way. A vertex that the way shares with another way is the way's own: a way that crosses a bed takes none. A segment whose two ends have it lies at grade with the way beside it. The widening stays under 2^16 cm, so the bit lies over it |
 
 The metres along run on through a stroke across tiles and ways.
@@ -527,7 +527,18 @@ A way is paved when it has no `surface` tag or one other than `gravel`, `compact
    of their headings: the right side of one way out and the left side of the next face one corner,
    and a sidewalk on each carries the other on.
 
-The tiles hold no `sidewalk` tags. Each vertex takes its `walk` from the solve of its area.
+After the solve, a paved beam road on a bridge carries a sidewalk where the two ground
+approaches of its class agree on the side and no span rules it out. Follow a split bridge end
+to end, turning left and right with the direction of each way. The whole span takes the same
+`walk`, including its ground ends. The tiles hold no `sidewalk` tags.
+
+A separate `footway=sidewalk` bridge can describe that same sidewalk. Require the road to
+declare it on that side, a single short straight concrete crossing on the same layer, unique
+approaches on both banks and a unique match. The path must fit the walk width, overlap the
+same kerb throughout, follow it within 15°, stay within 1 m of road height and end within
+a road half-width of each end. The road then carries the walk in place of that path span.
+The ground paths end 10 cm onto the walk at its middle, at the height of the banked kerb.
+The `landed` bit keeps those ends in place.
 
 ### Structures
 

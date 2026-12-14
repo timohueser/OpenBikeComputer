@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { features, metresPerUnit, PATH } from '../terrain/bins';
+import { features, metresPerUnit } from '../terrain/bins';
 import type { Feature } from '../stream/features';
 import { bridges } from './bridges';
 import { MeshBuilder, PAINT, rgb, STRUCTURE_VERTEX } from './mesh';
@@ -32,19 +32,15 @@ it('keeps the deck top, slab and roof independent before a storey mesh exists', 
     expect(deck('railway', { railway: 'rail' }).colours).toContain(paint(9));
 });
 
-it('carries a reversed sidewalk inside one asymmetric slab, with both parapets outside it', () => {
+it('carries a baked sidewalk inside one asymmetric slab, with both parapets outside it', () => {
     const tile = { level: 13, x: 4287, y: 2887 };
-    const way = (x: number, end: number, y: number, deck = false): Feature => {
-        const path = y !== 8000, tags: Feature['tags'] = path ? { highway: 'footway', footway: 'sidewalk' } : { highway: 'residential' };
-        if (deck) Object.assign(tags, { bridge: 'yes', layer: '1', levels: 'O 2 A D 8 A O' });
-        const zeros = new Float32Array(2), tangent = zeros.map(() => end > x ? 0 : Math.PI);
-        const plan = { tangent, along: 0, backward: false, grade: zeros, bank: zeros, side: zeros, walk: zeros, widen: zeros };
-        return { kind: path ? 'path' : 'road', tags, geometry: 'line', parts: [{
-            outer: false, xy: Float32Array.of(x, y, end, y), z: zeros.map(() => path ? 499.3 : 500), plan,
-        }] };
-    };
-    const list = [way(7900, 8000, 8000), way(8000, 8050, 8000, true), way(8050, 8150, 8000),
-        way(8050, 8000, 7986, true), way(7900, 8000, 7986), way(8050, 8150, 7986)];
+    const zeros = new Float32Array(2);
+    const list: Feature[] = [{
+        kind: 'road', tags: { highway: 'residential', bridge: 'yes', levels: 'O 2 A D 8 A O' }, geometry: 'line', parts: [{
+            outer: false, xy: Float32Array.of(8000, 8000, 8050, 8000), z: Float32Array.of(500, 500),
+            plan: { tangent: zeros, along: 0, backward: false, grade: zeros, bank: zeros, side: zeros, walk: Float32Array.of(1, 0), widen: zeros },
+        }],
+    }];
     const { bridges: slabs, lines } = features(list, tile);
     expect(slabs).toHaveLength(1);
     const b = new MeshBuilder();
@@ -55,9 +51,4 @@ it('carries a reversed sidewalk inside one asymmetric slab, with both parapets o
         if (z[i + 2] > 500.9) rails.add(Math.round((y - words[i + 1]) * unit * 20) / 20);
     }
     expect([...rails].sort((a, b) => a - b)).toEqual([-3, -2.65, 4.15, 4.5]);
-    expect(lines.filter(l => l.kind === PATH).map(l => Math.max(...l.z))).toEqual([500, 500]);
-    expect(list[4].parts[0].z![1]).toBeCloseTo(499.3);
-    const footbridge = structuredClone(list);
-    delete footbridge[3].tags.footway;
-    expect(features(footbridge, tile).bridges).toHaveLength(2);
 });

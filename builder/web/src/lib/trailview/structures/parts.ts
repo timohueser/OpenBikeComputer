@@ -3,7 +3,7 @@
 // host/obc-trailview-parts builds them, as WASM that this module inlines as a data: URL, so it loads the same way in a
 // stamp worker and in the Node bake.
 import wasm from './pkg/obc_trailview_parts_bridge_bg.wasm?url&inline';
-import { built, deck, deck_walks, footprints as footprintsOf, initSync, meshes, near_volumes as nearVolumes, volumes } from './pkg/obc_trailview_parts_bridge';
+import { built, deck, footprints as footprintsOf, initSync, meshes, near_volumes as nearVolumes, volumes } from './pkg/obc_trailview_parts_bridge';
 import type { Feature } from '../stream/features';
 import { classPaint, headWays, isPath, metresPerUnit, RAIL_CODE, surfaceName, TUNNEL, worldPoint, type Line, type PartStamps } from '../terrain/bins';
 import type { Node } from '../terrain/lod';
@@ -18,13 +18,8 @@ function bridge(): void {
     ready = true;
 }
 
-export function deckWalks(data: number[], arms: number[]): Float64Array {
-    bridge();
-    return deck_walks(Float64Array.from(data), Float64Array.from(arms));
-}
-
 /** The storey line's build and planks from the same tags, before its cell exists. */
-export function deckMaterial(line: Pick<Line, 'bridge' | 'profile' | 'code'>) {
+export function deckMaterial(line: Line) {
     bridge();
     const tags = line.bridge!, covered = tags.bridge === 'covered', path = isPath(line), rail = line.code >= RAIL_CODE;
     const sidewalk = tags.footway === 'sidewalk' && tags.material !== 'wood' && tags['bridge:material'] !== 'wood';

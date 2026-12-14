@@ -13,8 +13,8 @@ import sys
 from pathlib import Path
 
 
-# Measured on the shared deck walk release build (Apple M1 Pro, wasm-pack 0.15.0, rustc 1.100.0).
-GROUND_PLAN_MEASURED = {"gzipped": 942_782, "raw_wasm": 2_417_017}
+# Measured in CI on the release build of `build-wasm-bridges.sh` (default features), wasm-pack 0.15.0, rustc 1.100.0.
+GROUND_PLAN_MEASURED = {"gzipped": 931_474, "raw_wasm": 2_388_624}
 # Chosen by the owner for toolchain and dependency noise, not code growth; raw gets the same fraction as gzipped.
 GROUND_PLAN_MARGIN_GZIPPED = 8 * 1024
 GROUND_PLAN_MARGIN = {
@@ -22,8 +22,8 @@ GROUND_PLAN_MARGIN = {
     "raw_wasm": round(GROUND_PLAN_MARGIN_GZIPPED * GROUND_PLAN_MEASURED["raw_wasm"] / GROUND_PLAN_MEASURED["gzipped"]),
 }
 
-# Measured on the same build as the ground plan. The margin is the ground plan's, raw by the same fraction.
-PARTS_MEASURED = {"gzipped": 172_045, "raw_wasm": 410_219}
+# Measured in CI on the same build as the ground plan. The margin is the ground plan's, raw by the same fraction.
+PARTS_MEASURED = {"gzipped": 161_975, "raw_wasm": 394_336}
 PARTS_MARGIN = {
     "gzipped": GROUND_PLAN_MARGIN_GZIPPED,
     "raw_wasm": round(GROUND_PLAN_MARGIN_GZIPPED * PARTS_MEASURED["raw_wasm"] / PARTS_MEASURED["gzipped"]),

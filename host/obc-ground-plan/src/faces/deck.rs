@@ -6,6 +6,7 @@ use super::geom::P;
 use super::{stroke, Cand, Ctx, Owner, Surface, WayLine, SLOPE};
 use crate::frame::GlobalPoint;
 use crate::graph::{level_tags, point, s_at, u_at, Arm, Family, Level, PointRef, WayGraph};
+use crate::sections::Finish;
 use crate::CellInput;
 use i_overlay::core::overlay_rule::OverlayRule;
 use obc_trailview_parts::Deck;
@@ -317,7 +318,16 @@ impl DeckWay {
         let depth_m = tag(g, input, w, level_tags::SLAB).map_or(depth, |s| s.min(depth));
         let paved = sec.half_m + if sec.shoulder_paved { sec.shoulder_m } else { 0.0 };
         let width = 2.0 * (paved + rules.structures.edge_band_m);
-        let construction = sec.deck(&feature.tags);
+        let text = |key: &str| feature.tags.get(key).map_or("", String::as_str);
+        let sidewalk = text("footway") == "sidewalk" && text("material") != "wood" && text("bridge:material") != "wood";
+        let construction = Deck::of(
+            text("bridge:structure"),
+            text("bridge") == "covered",
+            sec.path,
+            sec.group == "rail",
+            sec.finish.map_or("", Finish::name),
+            sidewalk,
+        );
         DeckWay {
             walk_stubs: [None; 2],
             storey: decks.storey[w as usize],

@@ -1,6 +1,8 @@
 //! The bake of a region: the features of the kind table with their heights, cut into the tiles of
 //! one archive.
 
+mod bridge_walks;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -319,10 +321,11 @@ pub fn bake(
             for &n in &culverts {
                 ways[n].1.remove("bridge");
             }
-            ways.iter_mut().for_each(|(_, tags, _)| decided(tags));
-            let decks: Vec<usize> = (0..ways.len())
+            let mut decks: Vec<usize> = (0..ways.len())
                 .filter(|&n| is_bridge(&kinds[ways[n].0].kind, &ways[n].1) && ways[n].2[0].z.is_some())
                 .collect();
+            bridge_walks::apply(&mut ways, &mut decks, options);
+            ways.iter_mut().for_each(|(_, tags, _)| decided(tags));
             // A pier stands on the curve of its deck, and off the outer half-width of a road under it.
             let deck_curves: Vec<Part> = decks.iter().map(|&n| roads::polyline(&ways[n].2[0])).collect();
             let grounded =
@@ -354,6 +357,9 @@ pub fn bake(
             let [c0, r0, c1, r1] = placer.tiles.span(MAX_ZOOM).map(|v| v as f64 / n_tiles);
             let on_tiles = |[x, y]: [f64; 2]| x >= c0 && x <= c1 + 1.0 / n_tiles && y >= r0 && y <= r1 + 1.0 / n_tiles;
             for (n, (e, tags, parts)) in ways.iter().enumerate() {
+                if parts.is_empty() {
+                    continue;
+                }
                 let (mut entry, mut parts) = (&kinds[*e], parts.clone());
                 if entry.kind == "gallery" && parts[0].z.is_some() {
                     let side = structures::uphill(&parts[0].points, terrain);
@@ -1156,6 +1162,98 @@ mod tests {
             ];
             let rivers = [open(vec![at(-10.0), at(0.0)], 10.0), open(vec![at(length), at(length + 10.0)], 7.0)];
             assert_eq!(culvert_levels(&pipes, &rivers, &options).len() == 2, culvert, "{length} m");
+        }
+    }
+
+    #[test]
+    fn bridge_walks_follow_both_banks_and_only_absorb_a_confirmed_sidewalk() {
+        let mut opt = options();
+        opt.kinds =
+            crate::kinds::validate(&serde_json::from_str(include_str!("../../../data/trailview/kinds.json")).unwrap())
+                .unwrap();
+        let way = |a: f64, b: f64, y: f64, bridge: bool, walk: u8| {
+            let path = y != 0.0;
+            let kind = if path { "path" } else { "road" };
+            let e = opt.kinds.iter().position(|k| k.kind == kind).unwrap();
+            let mut t = if path {
+                tags(&[("highway", "footway"), ("footway", "sidewalk")])
+            } else {
+                tags(&[("highway", "residential")])
+            };
+            if bridge {
+                t.insert("bridge".into(), "yes".into());
+            }
+            let points = [a, b].map(|x| [0.5 + x / metres(0.3), 0.3 + y / metres(0.3)]).to_vec();
+            let plan = vec![crate::Plan { walk, bank: 0.04, ..Default::default() }; 2];
+            (
+                e,
+                t,
+                vec![Part {
+                    points,
+                    plan: Some(plan),
+                    z: Some(vec![if path { -0.68 } else { 0.0 }; 2]),
+                    ..Default::default()
+                }],
+            )
+        };
+        let left = way(-5., 0., 0., false, 1);
+        let right = way(15., 10., 0., false, 2);
+        let split = [way(0., 5., 0., true, 0), way(10., 5., 0., true, 0), left.clone(), right.clone()];
+        for (n, want) in [(3, [0, 0]), (4, [1, 2])] {
+            let mut ways = split.clone();
+            bridge_walks::apply(&mut ways[..n], &mut vec![0, 1], &opt);
+            assert_eq!([0, 1].map(|i| ways[i].2[0].plan.as_ref().unwrap()[0].walk), want);
+        }
+        let mut crossing = [
+            way(0., 10., 0., true, 0),
+            way(10., 0., -2.7, true, 0),
+            left,
+            right,
+            way(-5., 0., -2.7, false, 0),
+            way(10., 15., -2.7, false, 0),
+        ];
+        crossing[2].2[0].plan.as_mut().unwrap()[0].walk = 0;
+        crossing[0].1.insert("sidewalk".into(), "left".into());
+        for independent in ["separate", "footbridge", "lower", "offset", "one end", "rival", ""] {
+            let mut ways = crossing.to_vec();
+            let mut decks = vec![0, 1];
+            match independent {
+                "separate" => {
+                    ways[0].1.insert("sidewalk".into(), "separate".into());
+                }
+                "footbridge" => {
+                    ways[1].1.remove("footway");
+                }
+                "lower" => ways[1].2[0].z = Some(vec![-1.2; 2]),
+                "offset" => {
+                    for i in [1, 4, 5] {
+                        for p in &mut ways[i].2[0].points {
+                            p[1] -= 1.5 / metres(0.3);
+                        }
+                    }
+                }
+                "one end" => {
+                    ways.pop();
+                }
+                "rival" => {
+                    ways.push(ways[1].clone());
+                    decks.push(6);
+                }
+                _ => {}
+            }
+            let original = ways.clone();
+            bridge_walks::apply(&mut ways, &mut decks, &opt);
+            assert_eq!(decks.len() == 1, independent.is_empty(), "{independent}");
+            if independent.is_empty() {
+                assert_eq!(ways[0].2[0].plan.as_ref().unwrap()[0].walk, 1);
+                for (i, k) in [(4, 1), (5, 0)] {
+                    let p = &ways[i].2[0];
+                    assert!(p.plan.as_ref().unwrap()[k].landed);
+                    assert_eq!(p.z.as_ref().unwrap()[k], 0.1);
+                }
+            } else {
+                assert_eq!(ways, original);
+            }
         }
     }
 

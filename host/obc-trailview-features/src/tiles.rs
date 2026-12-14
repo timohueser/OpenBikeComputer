@@ -9,7 +9,7 @@ use obc_ground_plan::sections::WATER_KINDS;
 use crate::geometry::bounds;
 use crate::{world, Part, Plan, Tags, EQUATOR_M};
 
-pub const FORMAT: u32 = 5;
+pub const FORMAT: u32 = 6;
 /// The bit of `level` in a vertex word, over the widening's bits: 2^20, as the widening stays under 655 m.
 pub const LEVEL_BIT: u64 = 1 << 20;
 /// A unit of a zoom-13 tile is about 0.2 m in the Alps, a texel of the finest terrain node.
@@ -65,6 +65,7 @@ pub struct Aligned {
     pub side: Vec<u64>,
     /// Per vertex: the bits `WALK_LEFT` and `WALK_RIGHT`.
     pub walk: Vec<u64>,
+    pub landed: [bool; 2],
     /// Per vertex: 1 on a bed (`Plan::level`).
     pub level: Vec<u64>,
 }
@@ -278,11 +279,11 @@ impl Streams {
             last = grade;
         }
         plan.bank.iter().for_each(|&bank| varint(&mut self.bank, zigzag(bank)));
-        // Few vertices have a widening, a sidewalk, a side or a bed, so the four share a word; the bed's bit lies over
-        // any widening.
-        for (((&widen, &walk), &side), &level) in plan.widen.iter().zip(&plan.walk).zip(&plan.side).zip(&plan.level) {
+        for (i, &widen) in plan.widen.iter().enumerate() {
             debug_assert!(widen * 16 < LEVEL_BIT, "a widening of {widen} cm reaches the bit of level");
-            varint(&mut self.words, widen * 16 + walk * 4 + side + level * LEVEL_BIT);
+            let landed = (i == 0 && plan.landed[0]) || (i + 1 == plan.widen.len() && plan.landed[1]);
+            let word = widen * 16 + plan.walk[i] * 4 + plan.side[i] + plan.level[i] * LEVEL_BIT;
+            varint(&mut self.words, word + u64::from(landed) * obc_ground_plan::tile::LANDED_BIT);
         }
     }
 }
@@ -324,6 +325,7 @@ pub fn decode(data: &[u8]) -> Result<Vec<Feature>, String> {
                     widen: plan.widen,
                     side: plan.side.into_iter().map(u64::from).collect(),
                     walk: plan.walk.into_iter().map(u64::from).collect(),
+                    landed: plan.landed,
                     level: plan.level.into_iter().map(u64::from).collect(),
                 }),
             })
@@ -629,6 +631,7 @@ fn aligned(plan: &[Plan], indices: &[usize]) -> Aligned {
         widen: indices.iter().map(|&i| code(plan[i].widen, 100.0) as u64).collect(),
         side: indices.iter().map(|&i| u64::from(plan[i].side)).collect(),
         walk: indices.iter().map(|&i| u64::from(plan[i].walk)).collect(),
+        landed: [indices[0], indices[indices.len() - 1]].map(|i| plan[i].landed),
         level: indices.iter().map(|&i| u64::from(plan[i].level)).collect(),
     }
 }
@@ -1040,6 +1043,7 @@ mod tests {
                     whole: k == 2.0,
                     side: (k as u8) % 4,
                     walk: (k as u8 / 4) % 4,
+                    landed: k == 0.0 || k == (count - 1) as f64,
                     level: k as u8 % 3 == 1,
                 }
             })
@@ -1057,6 +1061,8 @@ mod tests {
         let unit = EXTENT as i64 * FINE;
         let at_east = |p: &[i64; 2]| [p[0] - unit, p[1]];
         let (west_plan, east_plan) = (west.plan.as_ref().unwrap(), east.plan.as_ref().unwrap());
+        assert_eq!(west_plan.landed, [true, false]);
+        assert_eq!(east_plan.landed, [false, true]);
         let shared: Vec<(usize, usize)> = west
             .xy
             .iter()

@@ -8,7 +8,6 @@
 //! Every decision reads only data within its reach of the element it decides (the rows of
 //! `reach_rows`), so two cells give the same graph where both hold complete data.
 
-mod bridge_walks;
 mod crossings;
 mod curve;
 pub mod forecourt;

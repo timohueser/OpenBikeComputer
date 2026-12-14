@@ -453,19 +453,6 @@ pub struct WaySection<'a> {
 }
 
 impl WaySection<'_> {
-    pub(crate) fn deck(&self, tags: &Tags) -> obc_trailview_parts::Deck {
-        let text = |key: &str| tags.get(key).map_or("", String::as_str);
-        let sidewalk = text("footway") == "sidewalk" && text("material") != "wood" && text("bridge:material") != "wood";
-        obc_trailview_parts::Deck::of(
-            text("bridge:structure"),
-            text("bridge") == "covered",
-            self.path,
-            self.group == "rail",
-            self.finish.map_or("", Finish::name),
-            sidewalk,
-        )
-    }
-
     /// The outer half-width of the bands up to the verge: the shoulder or the sidewalk, the wider.
     pub fn outer_m(&self) -> f64 {
         self.half_m + self.shoulder_m.max(self.sidewalk_m)
