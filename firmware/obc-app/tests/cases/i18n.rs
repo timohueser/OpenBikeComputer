@@ -118,9 +118,8 @@ fn up_ahead_copy_is_localized_and_every_state_renders() {
         ("up_ahead.none_sub", Msg::UpAheadNoneSub),
         ("up_ahead.none_category_sub", Msg::UpAheadNoneCategorySub),
         ("up_ahead.no_route_sub", Msg::UpAheadNoRouteSub),
-        // The two filter row labels are deliberately absent: "Filter" is the German word and
-        // "Sources" the French one, so both would fail this net for being right. They are covered
-        // instead by the render sweep below and by `context_drawer`'s width test.
+        // The filter row label is deliberately absent: "Filter" is the German word, so it would fail
+        // this net for being right. The render sweep below and `context_drawer`'s width test cover it.
         ("poi_detail.ahead", Msg::PoiDetailAhead),
         ("poi_detail.off_route", Msg::PoiDetailOffRoute),
     ] {
@@ -155,7 +154,7 @@ fn up_ahead_copy_is_localized_and_every_state_renders() {
 }
 
 /// The map sheet's own copy is translated in all four columns, and both of its states render: the
-/// five-row map table over the riding Map, and the three-switch display sheet its last row swaps in.
+/// four-row map table over the riding Map, and the display sheet its last row swaps in.
 #[test]
 fn the_map_sheet_is_localized_and_every_state_renders() {
     for (key, msg) in [
@@ -195,8 +194,7 @@ fn the_route_plan_sheet_is_localized_and_every_state_renders() {
     use obc_ports::Fix;
     use obcm_testkit::{build_poi_map, PoiSpec};
 
-    // "Type de vélo" / "Tipo de bici" are 12 monospace characters, 168 px in `Font::Body`, which
-    // the centred row's 172 px label budget holds (`context_drawer`'s width test pins both numbers).
+    // `context_drawer`'s width test pins how wide these labels may be.
     assert_eq!(t(Msg::RouteContextBikeType, Language::Fr), "Type de v\u{e9}lo");
     assert_eq!(t(Msg::RouteContextBikeType, Language::Es), "Tipo de bici");
     for lang in [Language::De, Language::Fr, Language::Es] {

@@ -1111,12 +1111,12 @@ fn drawer_pages_replay() -> Vec<Step> {
     for i in 1..=14 {
         steps.push(step("the sheet arrives", 1_100 + i * 32).expect("QuickDrawer"));
     }
-    // Into the brightness editor: the sheet grows 104 to 136.
+    // Into the brightness editor: the sheet grows taller.
     steps.push(step("press the brightness icon", 1_600).keys(&tap(Button::Select)).expect("QuickDrawer"));
     for i in 1..=7 {
         steps.push(step("the page slides in", 1_600 + i * 32).expect("QuickDrawer"));
     }
-    // Back out: the sheet shrinks 136 to 104, uncovering 32 rows of map.
+    // Back out: the sheet shrinks, uncovering rows of map.
     steps.push(step("back out of the editor", 1_900).keys(&tap(Button::Back)).expect("QuickDrawer"));
     for i in 1..=5 {
         steps.push(step("the page slides back", 1_900 + i * 32).expect("QuickDrawer"));
@@ -1191,7 +1191,7 @@ fn drawer_swap_replay() -> Vec<Step> {
         steps.push(step("the sheet arrives", 1_100 + i * 48).expect("ContextDrawer"));
     }
     steps.push(step("quiet on the settled sheet", 1_700).expect("ContextDrawer"));
-    // One step back wraps to the fifth row, Map display, the row only the Map declares.
+    // One step back wraps to the fourth row, Map display, the row only the Map declares.
     steps.push(step("wrap to the Map display row", 1_800).keys(&tap(Button::Up)).expect("ContextDrawer"));
     steps.push(
         step("the shorter sheet takes the taller one's place", 1_900)
@@ -1375,18 +1375,6 @@ fn sensor_pages_replay_keeps_render_parity() {
 
     let camera = AppState::new((LON0 * 1e6) as i32, (LAT * 1e6) as i32, 0.05);
     let steps = pages_replay();
-    let ((map_repaints, _), _) = run_replay(
-        "pages",
-        || {
-            let mut app = App::new_idle(camera);
-            // The walk into the settings tree takes longer than the 30 s default, and a return to
-            // Home mid-replay would repaint for a reason that is not the one under test.
-            app.set_settings(obc_app::Settings { idle_return: obc_app::IdleReturn::Never, ..*app.settings() });
-            app
-        },
-        &steps,
-        None,
-        &reader,
-    );
+    let ((map_repaints, _), _) = run_replay("pages", || App::new_idle(camera), &steps, None, &reader);
     assert!(map_repaints < steps.len(), "the pages do not repaint every pass");
 }

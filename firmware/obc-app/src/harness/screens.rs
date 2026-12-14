@@ -144,9 +144,9 @@ fn exactly_the_riding_views_and_the_timeline_declare_a_context() {
     assert!(!declared(&Screen::Detour(crate::screen::DetourScreen::new(&crate::navigator::RouteState::new(),))));
 }
 
-/// Rows 0-3 are pinned equal, label for label and action for action: a rider who squeezes on the
-/// Map and one who squeezes on Statistics must reach the same four things. The display sheet is
-/// declared by no screen; the only way to it is the Map's fifth row.
+/// Rows 0-2 are pinned equal, label for label and action for action: a rider who squeezes on the
+/// Map and one who squeezes on Statistics must reach the same three things. The display sheet is
+/// declared by no screen; the only way to it is the Map's fourth row.
 #[test]
 fn the_map_declares_the_ride_actions_plus_its_own_display_row() {
     use crate::screen::context_drawer::{MAP, MAP_DISPLAY, RIDE};
@@ -1105,7 +1105,7 @@ fn the_map_sheet_reaches_all_three_settings_and_survives_a_reboot() {
 
     // The chord over the riding Map, then the sheet's last row — the one only the Map declares.
     assert!(app.apply_chord(crate::input::Chord::Context), "the riding Map declares a context");
-    app.apply_gesture(Gesture::Step(-1)); // wrap to the fifth row, Map display
+    app.apply_gesture(Gesture::Step(-1)); // wrap to the fourth row, Map display
     app.apply_gesture(Gesture::Press);
     assert!(matches!(app.top_screen(), crate::Screen::ContextDrawer(_)), "a sheet, not a screen");
 
