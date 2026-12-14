@@ -1,9 +1,9 @@
 import type { Build } from '../kinds/kind';
-import { metresPerUnit, ROAD, RULES, type Shapes } from '../terrain/bins';
+import { roadClass, metresPerUnit, ROAD, RULES, type Shapes } from '../terrain/bins';
 import { add, builtNear, gridOf, houseCover, near } from '../terrain/town';
 import { stationAt } from '../structures/stations';
 import { stationsIn, vergeClear, walkAt } from './cores';
-import { classOf, sideOf } from './section';
+import { edgeOf } from './section';
 
 export const LOCAL = new Set(['secondary', 'tertiary', 'residential', 'living_street', 'unclassified', 'pedestrian']);
 const SPACING = 8, RADIUS = 2.6;
@@ -20,7 +20,7 @@ function sites({ shapes, cores }: Pick<Build, 'shapes' | 'cores'>): Site[] {
     if (!shapes.buildings.length) return [];
     const { town } = cores, found: Site[] = [], grid = gridOf([]);
     for (const line of shapes.lines) {
-        if (line.kind !== ROAD || line.gallery || line.roundabout || !LOCAL.has(classOf(line)) || line.z.length < 2) continue;
+        if (line.kind !== ROAD || line.gallery || line.roundabout || !LOCAL.has(roadClass(line)) || line.z.length < 2) continue;
         const st = stationsIn(cores, line);
         if (st.length < 2) continue;
         const end = st.at(-1)!.along, offset = (line.stroke?.at ?? 0) * (line.stroke?.sign ?? 1);
@@ -30,7 +30,7 @@ function sites({ shapes, cores }: Pick<Build, 'shapes' | 'cores'>): Site[] {
             const cover = houseCover(town, s.x, s.y, unit, shapes.square, RULES.BUFFER_M / unit);
             if (cover < 0.245) continue;
             for (const side of [-1, 1] as const) {
-                const { edge } = sideOf(line, side, s.v, s.h), a = (edge + 1.65) * side;
+                const edge = edgeOf(line, side, s.v, s.h), a = (edge + 1.65) * side;
                 let x = s.x + s.ax * a, y = s.y + s.ay * a;
                 if (!builtNear(town, x, y, 22 / unit)) continue;
                 // An independently mapped footway can take the place of the sidewalk.

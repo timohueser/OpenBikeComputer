@@ -33,7 +33,7 @@ export interface StructureMesh {
 export type Corner = [number, number];
 
 /** The part of a road's station that a structure's faces read; a mitre's length is in `ax`, `ay`. */
-export type Station = Pick<CurveStation, 'x' | 'y' | 'z' | 'ax' | 'ay' | 'sleepers'>;
+export type Station = Pick<CurveStation, 'x' | 'y' | 'z' | 'ax' | 'ay'> & { sleepers?: number };
 
 /** A mitre grows at most this much in a sharp bend. */
 const MITRE = 3;

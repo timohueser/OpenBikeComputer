@@ -563,7 +563,7 @@ describe('a junction', () => {
         // A stem runs into a loop that ends on the stem's last vertex, as a side of the junction.
         const xy = [1000, 4000, 3000, 4000, 3500, 3500, 4000, 4000, 3500, 4500, 3000, 4000];
         const { lines } = features([way('road', { highway: 'service' }, xy, [1000, 1000, 1000, 1000, 1000, 1000], [0, 0, 0, 0, 0, SIDE_BACK])], tile);
-        const [ways] = junctionWays(lines), last = lines[0].z.length - 1;
+        const [ways] = junctionWays(lines).values(), last = lines[0].z.length - 1;
         expect(ways.map(({ v, step, side }) => [v === last ? 'end' : 'pass', step, side]).sort()).toEqual([['end', -1, true], ['pass', -1, false], ['pass', 1, false]]);
     });
 });
@@ -644,14 +644,14 @@ describe('a town', () => {
         return { kind: 'building', tags: { building: 'house' }, geometry: 'area' as const, parts: [{ outer: true, xy: Int32Array.from([x, y, x + w, y, x + w, y + d, x, y + d].map(Math.round)), z: null }] };
     };
 
-    it('takes sidewalk sides from the alignment through subdivision, reversed stationing and missing heights', () => {
+    it('takes junction and sidewalk sides from the alignment through subdivision, reversed stationing and missing heights', () => {
         const xy = Int32Array.of(1000, 4000, 1400, 4100, 1800, 4000, 2200, 4000, 2600, 4000, 3000, 4000, 3400, 4000);
         const z = Float32Array.of(1000, 1000, 1000, NaN, 1000, 1000, 1000), zero = () => new Float32Array(z.length);
         for (const backward of [false, true]) {
             const [first, second] = backward ? [RIGHT, LEFT] : [LEFT, RIGHT];
             const walk = Float32Array.of(first, second, 0, 0, second, 0, 0);
             const tangent = zero().fill(backward ? Math.PI : 0);
-            const plan = { along: 0, backward, tangent, grade: zero(), bank: zero(), widen: zero(), side: zero(), walk };
+            const plan = { along: 0, backward, tangent, grade: zero(), bank: zero(), widen: zero(), side: Float32Array.of(0, SIDE_ON, 0, 0, SIDE_BACK, 0, 0), walk };
             const points = backward ? xy.map((v, i) => i % 2 ? v : 6000 - v) : xy;
             const aligned = { ...road, parts: [{ outer: false, xy: points, z, plan }] };
             const [bend, after] = features([aligned, house(10)], tile).lines;
@@ -659,6 +659,8 @@ describe('a town', () => {
             expect(turn).toBeGreaterThan(1);
             expect(bend.sidewalks).toEqual([...Array(turn).fill(first), ...Array(bend.z.length - 1 - turn).fill(second)]);
             expect(after.sidewalks).toEqual([second, 0]);
+            expect(bend.sideWays).toEqual(bend.z.map((_, v) => v === turn ? SIDE_ON : 0));
+            expect(after.sideWays).toEqual([SIDE_BACK, 0, 0]);
         }
         expect(features([road, house(10)], tile).lines[0].sidewalks).toBeUndefined();
     });
@@ -672,8 +674,8 @@ describe('a town', () => {
     it('counts the ways out of a shared vertex: two where OSM splits a road, three at a junction', () => {
         const x = Math.round(3000 - 8 / metres), line = (xy: number[]) => ({ ...road, parts: [{ outer: false, xy: Int32Array.from(xy), z: Float32Array.from(xy.filter((_, i) => i % 2 === 0).map(() => 1000)) }] });
         const split = junctions(features([line([1000, 4000, x, 4000]), line([x, 4000, 5000, 4000])], tile).lines), t = junctions(features([line([1000, 4000, x, 4000, 5000, 4000]), line([x, 4000, x, 5000])], tile).lines);
-        expect([...split.values()].map(({ ways }) => ways)).toEqual([2]);
-        expect([...t.values()].map(({ ways }) => ways)).toEqual([3]);
+        expect(split.map(({ ways }) => ways)).toEqual([2]);
+        expect(t.map(({ ways }) => ways)).toEqual([3]);
     });
 
     it('gives gardens and houses identical wall directions and clearances across approach cuts', () => {

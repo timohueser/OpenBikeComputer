@@ -80,7 +80,7 @@ export function auditSamples(list: Feature[], tile: Node, node: Node): Uint32Arr
     const push = (x: number, y: number, kind: number, expected: number, half: number, shore: number, junction = Infinity, junctionHalf = 0, other: [number, number] = [0, 0], otherExpected = 0) =>
         out.push([Math.round(x), Math.round(y), kind, f(expected), f(half), f(shore), f(junction), f(junctionHalf), Math.round(other[0]), Math.round(other[1]), f(otherExpected), node.level]);
 
-    const joins = [...junctions(cores(lines)).values()];
+    const joins = junctions(lines, cores(lines));
     const step = Math.max(0.25, 2 * texel) / unit;
     for (const line of lines) {
         if (line.kind !== ROAD && line.kind !== RAIL) continue;

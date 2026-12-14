@@ -3,20 +3,24 @@ import { describe, expect, it } from 'vitest';
 import { shaderFunctions } from '../../../../test-support/trailview/shader-functions';
 import { BUDGETS } from '../budget';
 import { anchorAt } from '../frame/space';
-import { CF, LOOK, MAT } from '../roads/section';
 import { SURFACES } from '../terrain/bins';
 import { CALM, cdlod, key, type Node } from '../terrain/lod';
 import type { CellMesh } from './mesh';
 import { meshLevel, Pieces, splitMouths, splitTails } from './pieces';
 
+// Material and look IDs in the packed pieces.
+const MAT = { GROUND: 1, KERB: 2, SIDEWALK: 3, RAIL: 40, RAIL_POST: 41, RAIL_BLOCK: 42, DELI: 44, DELI_BAND: 45, REFLECTOR: 46, WALL: 48, CAP: 49, WATER: 50 } as const;
+const LOOK = { GIVE_WAY: 15, ZEBRA: 16, ZEBRA_SETT: 17, ZEBRA_PAVERS: 18, ZEBRA_CONCRETE: 19, ASPHALT: 20, MAIN: 21, MOTORWAY: 22, CONCRETE: 23, SETT: 24, PAVERS: 25, GRAVEL: 26, DIRT: 27, TRAIL: 28, BALLAST: 29, STRIPS: 30, TREAD: 31, RISER: 32, SLEEPER: 33, TIMBER: 34, RAIL: 35, RAIL_HEAD: 36, RACK: 37, CABLE: 38, LOG: 39 } as const;
+
 describe('the shaders of the pieces', () => {
-    it("hold the ids of section.ts and bins.ts, and the steps of a corner's words as corners.wgsl packs them", () => {
+    it("hold the packed material, look and surface ids, and the steps of a corner's words as corners.wgsl packs them", () => {
         const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
         const piece = read('./piece.wgsl'), corners = read('./corners.wgsl'), codes = read('../roads/look-codes.wgsl'), paint = read('../ground/roads.wgsl');
         const looks = ['looks', 'look-codes', 'track-looks', 'details'].map(name => read(`../roads/${name}.wgsl`)).join('');
         const number = (source: string, name: string) => Number(new RegExp(`const ${name}: [fu]32 = ([\\d.]+)u?;`).exec(source)![1]);
         for (const [prefix, table] of [['MAT', MAT], ['LOOK', LOOK]] as const) for (const [name, value] of Object.entries(table)) expect(number(looks + piece, `${prefix}_${name}`), name).toBe(value);
-        for (const name of ['NO_LEFT_LINE', 'NO_RIGHT_LINE'] as const) expect(number(looks, `CF_${name}`)).toBe(CF[name]);
+        expect(number(looks, 'CF_NO_LEFT_LINE')).toBe(8);
+        expect(number(looks, 'CF_NO_RIGHT_LINE')).toBe(16);
         for (const name of ['GROUND', 'WATER'] as const) expect(number(corners, `MAT_${name}`)).toBe(MAT[name]);
         const code = (surface: keyof typeof SURFACES) => Object.keys(SURFACES).indexOf(surface) + 1;
         for (const [name, surface] of [['GRAVEL', 'gravel'], ['DIRT', 'dirt'], ['GRASS', 'grass'], ['PATH', 'path'], ['ONEWAY', 'oneway']] as const) expect(number(paint, `CODE_${name}`)).toBe(code(surface));
