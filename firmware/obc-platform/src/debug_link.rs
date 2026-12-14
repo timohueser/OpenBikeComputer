@@ -361,7 +361,6 @@ mod handoff {
     use obc_ports::{AltimeterSource, CompassSource, Fix, InputEvent, InputSource, LocationSource};
 
     use super::{LineReader, Msg, RideDamageKind, Telemetry};
-    #[cfg(feature = "sensor-link")]
     use crate::sensor_hub::SampleInjector;
 
     /// Latest GPS fix, with fresh-fix semantics. See the module docs.
@@ -400,7 +399,7 @@ mod handoff {
 
     /// Route a decoded [`Msg`] to its signal or queue. Heart rate, power and cadence go through
     /// the caller-owned [`SampleInjector`], into the same hub the BLE manager feeds.
-    pub fn dispatch(msg: Msg, #[cfg(feature = "sensor-link")] injector: SampleInjector) {
+    pub fn dispatch(msg: Msg, injector: SampleInjector) {
         match msg {
             Msg::Fix(f) => {
                 FIX.signal(f);
@@ -417,24 +416,15 @@ mod handoff {
             // Pulse the debug-link `EVENT` too, so an injected sample pulls a `debug-uart` ride
             // loop out of warm sleep exactly like a fix does.
             Msg::Hr(bpm) => {
-                #[cfg(feature = "sensor-link")]
                 injector.dispatch_hr(bpm);
-                #[cfg(not(feature = "sensor-link"))]
-                let _ = bpm;
                 EVENT.signal(());
             }
             Msg::Power(w) => {
-                #[cfg(feature = "sensor-link")]
                 injector.dispatch_power(w);
-                #[cfg(not(feature = "sensor-link"))]
-                let _ = w;
                 EVENT.signal(());
             }
             Msg::Cadence(rpm) => {
-                #[cfg(feature = "sensor-link")]
                 injector.dispatch_cadence(rpm);
-                #[cfg(not(feature = "sensor-link"))]
-                let _ = rpm;
                 EVENT.signal(());
             }
             Msg::Zoom(z) => {
@@ -480,14 +470,8 @@ mod handoff {
     }
 
     /// Accumulate `bytes` and dispatch every complete line. `reader` holds the partial-line buffer.
-    pub fn feed_bytes(reader: &mut LineReader, bytes: &[u8], #[cfg(feature = "sensor-link")] injector: SampleInjector) {
-        reader.feed(bytes, |msg| {
-            dispatch(
-                msg,
-                #[cfg(feature = "sensor-link")]
-                injector,
-            )
-        });
+    pub fn feed_bytes(reader: &mut LineReader, bytes: &[u8], injector: SampleInjector) {
+        reader.feed(bytes, |msg| dispatch(msg, injector));
     }
 
     /// The user's location, streamed over the debug link.

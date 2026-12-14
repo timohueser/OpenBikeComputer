@@ -32,13 +32,7 @@ pub struct ProfileIntegrator<T: Elev> {
 impl<T: Elev> ProfileIntegrator<T> {
     /// A fresh integrator at the shared [`ELE_DEADBAND_M`](crate::ELE_DEADBAND_M) dead-band.
     pub fn new() -> Self {
-        Self::with_band(DeadBand::new())
-    }
-
-    /// A fresh integrator over a caller-configured [`DeadBand`], for a consumer that has measured
-    /// its own noise floor.
-    pub fn with_band(band: DeadBand<T>) -> Self {
-        ProfileIntegrator { band, last_dist_m: None, length_m: 0.0 }
+        ProfileIntegrator { band: DeadBand::new(), last_dist_m: None, length_m: 0.0 }
     }
 
     /// Integrate one sample. `dist_m` is the cumulative distance along the line, not a step.
