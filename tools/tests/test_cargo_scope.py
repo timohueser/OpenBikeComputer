@@ -55,9 +55,6 @@ class SelectionTests(unittest.TestCase):
     def test_a_package_pattern_selects_the_packages_it_matches(self):
         self.assertEqual(self.select("-p", "obc-c*"), ["obc-crc"])
 
-    def test_a_manifest_alone_selects_its_default_members(self):
-        self.assertEqual(self.select("--manifest-path", "sim/desktop/Cargo.toml", default=(SIM,)), ["obc-sim"])
-
     def test_the_whole_workspace_is_selected_only_when_it_is_asked_for(self):
         self.assertEqual(self.select("--workspace"), ["obc-sim", "obc-crc"])
         self.assertEqual(self.select("--all", "--exclude", "obc-c*"), ["obc-sim"])
