@@ -1,8 +1,10 @@
+import '../../../docs/assets/theme.css';
 import { plannerConfig, type PlannerConfig } from './lib/planner/config';
 import { activeRelease, pageRelease } from './lib/planner/release';
 import { TrailView } from './lib/trailview/engine';
 import { Gpu } from './lib/trailview/gpu/device';
 import { hud } from './lib/trailview/hud';
+import { landmarkNames } from './lib/trailview/names';
 import { preload } from './lib/trailview/plan/bridge';
 import { scaleOf } from './lib/trailview/resolve/targets';
 import { canRenderStills, still, type StillJob } from './lib/trailview/still';
@@ -67,11 +69,14 @@ async function main(): Promise<void> {
     if (!opened) return;
     const { gpu, release } = opened;
     const view = parseView(location.search, defaultView(release.bounds));
-    const engine = await TrailView.start(document.querySelector('canvas')!, gpu, release, view, scaleOf(location.search), { finest: finestOf(location.search), tier: tierOf(location.search) });
+    const canvas = document.querySelector('canvas')!, names = landmarkNames(canvas, release);
+    const engine = await TrailView.start(canvas, gpu, release, view, scaleOf(location.search), { finest: finestOf(location.search), tier: tierOf(location.search), readDepth: true, ...names.controls });
+    names.start(engine);
 
     const address = () => `${location.origin}${location.pathname}${formatView(engine.view, location.search)}`;
     let writing: ReturnType<typeof setTimeout> | undefined;
     engine.onView = () => {
+        names.moved();
         writing ??= setTimeout(() => {
             writing = undefined;
             history.replaceState(null, '', address());
@@ -90,7 +95,32 @@ async function main(): Promise<void> {
         engine.view = parseView(text.includes('?') ? text.slice(text.indexOf('?')) : text, engine.view);
         event.preventDefault();
     });
-    hud(document.querySelector<HTMLElement>('#hud')!, engine);
+    const panel = document.querySelector<HTMLElement>('#hud')!;
+    hud(panel, engine);
+    const query = new URLSearchParams(location.search);
+    function selector(title: string, key: string, modes: string[], fallback: string) {
+        const select = document.createElement('select');
+        select.setAttribute('aria-label', title);
+        for (const mode of modes) select.add(new Option(title + ': ' + ({ off: 'Off', point: 'Point', rest: 'At rest' })[mode], mode));
+        select.value = query.get(key) ?? '';
+        if (!select.value) select.value = fallback;
+        select.onchange = () => {
+            const url = new URL(location.href);
+            url.searchParams.set(key, select.value);
+            history.replaceState(null, '', url);
+            select.blur();
+            update();
+        };
+        panel.append(select);
+        return select;
+    }
+    const peaks = selector('Peaks & passes', 'names', ['off', 'point', 'rest'], 'point');
+    const towns = selector('Towns & lakes', 'places', ['off', 'rest'], 'rest');
+    const poi = selector('Points of interest', 'poi', ['off', 'point'], 'off');
+    function update() {
+        names.set({ peaks: peaks.value as 'off' | 'point' | 'rest', towns: towns.value === 'rest', poi: poi.value === 'point' });
+    }
+    update();
     Object.assign(window, { trailView: engine });
 }
 

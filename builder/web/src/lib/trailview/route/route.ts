@@ -181,7 +181,7 @@ export class Route {
         this.fresh.pins = this.fresh.badges = this.newContent = true;
     }
 
-    /** A pin without a badge, which moves without loading the badges again. */
+    /** The profile marker moves without loading the badges again. */
     setMarker(marker: Omit<RoutePin, 'badge'> | undefined): void {
         this.marker = marker;
         this.fresh.pins = this.newContent = true;
@@ -213,8 +213,8 @@ export class Route {
         const pins = this.pins.length + (this.marker ? 1 : 0);
         if (pins) for (const pipeline of r.pin) {
             pass.setPipeline(pipeline);
-            // A ring, a stem and a head of two triangles each.
-            pass.draw(18, pins);
+            // A marker needs one quad. A pin has three (ring, stem and head).
+            pass.draw(this.pins.length ? 18 : 6, pins);
         }
     }
 
@@ -232,8 +232,10 @@ export class Route {
             device.queue.writeBuffer(r.points, 0, points);
         }
         if (this.fresh.pins) {
-            // x, y, the colour, and the layer of the badge plus one, or 0 for a sphere.
-            pins.forEach(({ coordinate, colour, badge }, k) => words.set([...worldPixel(coordinate, UNITS).map(Math.round), packed(colour), badge ? k + 1 : 0], k * PIN_WORDS));
+            pins.forEach(({ coordinate, colour, badge }, k) => {
+                const layer = k === this.pins.length ? -1 : badge ? k + 1 : 0;
+                words.set([...worldPixel(coordinate, UNITS).map(Math.round), packed(colour), layer], k * PIN_WORDS);
+            });
             if (!r.pins || r.pins.size < words.byteLength) {
                 if (r.pins) gpu.destroy('route', r.pins);
                 r.pins = gpu.buffer('route', words.byteLength, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);

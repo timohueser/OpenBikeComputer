@@ -687,7 +687,7 @@ export class Terrain {
     }
 
     /** The level of the lakes and the sea at a point in the stamps of the page that draws there; -Infinity in none. */
-    private waterUnder(lonLat: [number, number]): number {
+    waterUnder(lonLat: [number, number]): number {
         const [x, y] = worldPixel(lonLat, UNITS), node = this.pages.drawing({ level: FINEST, x: Math.floor(x / size(FINEST)), y: Math.floor(y / size(FINEST)) });
         const data = node && this.stamps.known(node)?.data;
         return node && data ? waterAt(data, node, x, y) : -Infinity;

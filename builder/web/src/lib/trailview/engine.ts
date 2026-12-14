@@ -41,6 +41,7 @@ import { LightPools } from './structures/light-pools';
 import { aboutEye, LIFT_M, nearestRoute, onImage, onScreen } from './route/pick';
 import { Route, type RouteLine, type RoutePin } from './route/route';
 import type { PlanStats } from './plan/plan';
+import { landmarkView } from './landmark-view';
 import { sampleDistances, terrainHides } from './sight';
 import { Pacer } from './pacer';
 import { BUDGETS, canvasSize, type Budget, type Tier } from './budget';
@@ -108,7 +109,7 @@ const firstFrames = (gpu: Gpu) => Promise.all(first.map(make => gpu.once(make)))
 const REST_WAIT_MS = 1500;
 
 /** The options of `TrailView.start`. */
-interface StartOptions extends Pointer { finest?: number; tier?: Tier; size?: [number, number]; signal?: AbortSignal; features?: EyeTiles['features'] }
+interface StartOptions extends Pointer { readDepth?: boolean; finest?: number; tier?: Tier; size?: [number, number]; signal?: AbortSignal; features?: EyeTiles['features'] }
 
 /** Where the eye stands: a height, and whether it lies in a tunnel. */
 interface Feet { z: number; tunnel: boolean; floor: boolean }
@@ -190,7 +191,7 @@ export class TrailView {
     /** A capture that waits for the last jittered frame of the view. */
     private grab?: { resolve: (grabbed: Grabbed) => void; reject: (error: Error) => void };
 
-    private constructor(private readonly canvas: HTMLCanvasElement, config: PlannerConfig, view: View, ground: GroundSource | undefined, tiles: EyeTiles, private readonly stop: AbortController, private readonly scale: number, finest: number, private readonly budget: Budget, pointer: Pointer, private readonly output?: [number, number]) {
+    private constructor(private readonly canvas: HTMLCanvasElement, config: PlannerConfig, view: View, ground: GroundSource | undefined, tiles: EyeTiles, private readonly stop: AbortController, private readonly scale: number, finest: number, private readonly budget: Budget, pointer: Pointer, private readonly readDepth: boolean, private readonly output?: [number, number]) {
         // `destroy()` aborts it: it ends the tile requests, the workers and the listeners.
         const { signal } = stop;
         this.context = canvas.getContext('webgpu')!;
@@ -242,7 +243,7 @@ export class TrailView {
      * in place of the element's size on the screen. `onclick` and `onhover` get a click and a move with no button on the canvas, in CSS pixels (`Pointer`).
      * All but the attach run while `gpu` comes: the frames before it ask for the view's records and stamps.
      */
-    static async start(canvas: HTMLCanvasElement, gpu: Gpu | Promise<Gpu>, config: PlannerConfig, view: View, scale: number, { finest = FINEST, tier = 'desktop', size, onclick, onhover, signal, features }: StartOptions = {}): Promise<TrailView> {
+    static async start(canvas: HTMLCanvasElement, gpu: Gpu | Promise<Gpu>, config: PlannerConfig, view: View, scale: number, { readDepth = false, finest = FINEST, tier = 'desktop', size, onclick, onhover, signal, features }: StartOptions = {}): Promise<TrailView> {
         signal?.throwIfAborted();
         const budget = BUDGETS[tier], stop = new AbortController();
         signal?.addEventListener('abort', () => stop.abort(), { signal: stop.signal });
@@ -251,7 +252,7 @@ export class TrailView {
             if (!stop.signal.aborted) console.warn(`TrailView draws no ground: ${error instanceof Error ? error.message : error}`);
         });
         stop.signal.throwIfAborted();
-        const engine = new TrailView(canvas, config, view, ground ?? undefined, tiles, stop, scale, finest, budget, { onclick, onhover }, size);
+        const engine = new TrailView(canvas, config, view, ground ?? undefined, tiles, stop, scale, finest, budget, { onclick, onhover }, readDepth, size);
         engine.request();
         // No caller holds an engine whose start fails, so it ends itself: its workers and listeners run already.
         try {
@@ -343,7 +344,7 @@ export class TrailView {
         return nearestRoute(picked.screen, x, y, bold);
     }
 
-    /** Stands a pin with a sphere in `colour` at `at`, apart from the others so that it moves cheaply; null takes it away. */
+    /** Centres the profile marker on the route at `at`. Null takes it away. */
     showMarker(at: Coordinate | null, colour = '#ffffff'): void {
         this.route.setMarker(at ? { coordinate: at, colour } : undefined);
         this.request();
@@ -358,6 +359,16 @@ export class TrailView {
     /** drawnHeight at points from the probe and from an instance shader, and the share of the sun there, with the state of the last frame. */
     check(points: [number, number][]): Promise<{ probe: number[]; instance: number[]; sun: number[] }> {
         return this.terrain.check(points, this.groundLook.group!);
+    }
+
+    get venueTiles(): Pick<Houses, 'paint' | 'lifts'> {
+        return this.houses;
+    }
+
+    landmarkView() {
+        const last = this.lastFrame;
+        if (!this.readDepth || !last || this.destroyed || !this.drawing) return;
+        return landmarkView(this.gpu.device, last, this.frame, this.terrain, this.canvas);
     }
 
     /**
@@ -506,7 +517,8 @@ export class TrailView {
         return this.settled(SETTLED_M);
     }
 
-    private near(): boolean {
+    /** Whether the nearby scene is complete enough to pick roofs and lifts from its depth. */
+    near(): boolean {
         return this.drawing && this.complete && this.terrain.near && this.settled() && this.groundLook.nearIdle && this.houses.nearIdle && this.trees.nearIdle && this.forest.idle
             && this.plants.nearIdle && this.kindPoints.idle && this.dressing.idle && this.instances.idle && this.shadow.nearDrawn;
     }
@@ -525,7 +537,7 @@ export class TrailView {
         this.context.configure({ device: gpu.device, format: gpu.format, alphaMode: 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT | (this.output ? GPUTextureUsage.COPY_SRC : 0) });
         const uniform = gpu.buffer('uniforms', FRAME_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
         const look = gpu.buffer('uniforms', LOOK_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
-        const targets = new Targets(gpu, !!this.output);
+        const targets = new Targets(gpu, this.readDepth || !!this.output);
         this.gpuState = { gpu, uniform, look, times: new PassTimes(gpu, PASSES, { resolve: 'terrain' }), targets };
         this.temporal.reset();
         // The maps at once: the ground's group binds them.

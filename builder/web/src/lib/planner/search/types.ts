@@ -1,3 +1,4 @@
+import { fetchPlaceDetails } from './details';
 import type { Place } from '../editor';
 import type { Coordinate } from '../geo';
 import type { RoutingLine } from '../routing';
@@ -53,13 +54,8 @@ export interface SearchAnswer {
     code?: 'location';
 }
 export type SearchState = { loading: boolean; error: string; answer: SearchAnswer | null };
-export async function placeDetails(source: string, coordinate: Coordinate, signal: AbortSignal): Promise<SearchPlace | undefined> {
-    const [lon, lat] = coordinate;
-    const response = await releaseFetch(`${config.search}/query`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ q: '', source, view: [lon - .01, lat - .01, lon + .01, lat + .01] }) });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || 'Place details are unavailable.');
-    return result.results?.find((place: SearchPlace) => place.source === source);
+export function placeDetails(source: string, coordinate: Coordinate, signal: AbortSignal) {
+    return fetchPlaceDetails(config.search, source, coordinate, signal);
 }
 /** The place with the details that search found for it. */
 export function withDetails(place: Place, found: SearchPlace | null | undefined): Place {
