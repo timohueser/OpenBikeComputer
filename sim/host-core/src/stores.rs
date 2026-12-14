@@ -1,6 +1,4 @@
-//! The in-memory store family — for a host without a filesystem (the browser demo; also handy in
-//! tests). Each mirrors the surface of `obc-sim`'s folder-backed twin, so host code drives either
-//! shape identically; nothing above the store (`obc-app`, `obc-render`) knows the difference.
+//! The in-memory ride and track stores of the tests: nothing is ever written.
 
 use crate::{RideRepository, TrackRepository};
 use obc_app::catalog_state::CatalogError;
@@ -25,27 +23,17 @@ impl MemRideStore {
             .collect();
         MemRideStore { catalog }
     }
-
-    /// The ride catalog (paired entries), for [`App::set_rides`](obc_app::App::set_rides).
-    pub fn catalog(&self) -> &[RideEntry] {
-        &self.catalog
-    }
-
-    /// Delete the ride with id `id` (the hold-to-delete footer). `Ok(true)` = removed, `Ok(false)` = absent.
-    pub fn delete_by_id(&mut self, id: obc_app::CatalogObjectId) -> Result<bool, CatalogError> {
-        let Some(pos) = self.catalog.iter().position(|entry| entry.id == id) else { return Ok(false) };
-        self.catalog.remove(pos);
-        Ok(true)
-    }
 }
 
 impl RideRepository for MemRideStore {
     fn catalog(&self) -> &[RideEntry] {
-        self.catalog()
+        &self.catalog
     }
 
     fn delete_by_id(&mut self, id: obc_app::CatalogObjectId) -> Result<bool, CatalogError> {
-        self.delete_by_id(id)
+        let Some(pos) = self.catalog.iter().position(|entry| entry.id == id) else { return Ok(false) };
+        self.catalog.remove(pos);
+        Ok(true)
     }
 
     /// Memory rides have no stored track. The keyed failure parks the empty detail.

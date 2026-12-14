@@ -357,15 +357,11 @@ fn refusals(root: &Path, name: &str, products: &[&dyn Product], release: &Releas
 fn services(root: &Path, http: &Http, target: &Target, release: &Release) -> [Vec<String>; 2] {
     let formats: Vec<(&str, u32)> =
         outputs(Some(release)).into_iter().map(|(layer, (_, format))| (layer, format)).collect();
-    if !prod(target) || !formats.iter().any(|(layer, _)| layer.starts_with("planner/")) {
+    let prod = matches!(target, Target::R2(remote) if remote.prefix.is_empty());
+    if !prod || !formats.iter().any(|(layer, _)| layer.starts_with("planner/")) {
         return [Vec::new(), Vec::new()];
     }
     super::deploy_cli::review(root, http, &formats)
-}
-
-/// Whether `target` is the root of an R2 bucket: prod, which the follower and the tiles Worker serve.
-fn prod(target: &Target) -> bool {
-    matches!(target, Target::R2(remote) if remote.prefix.is_empty())
 }
 
 /// Refuse a publish whose review is not `expect`, that changes a format without
@@ -446,7 +442,7 @@ fn publish(
 }
 
 /// Write what a publish did.
-fn print(published: &Published) -> Result<(), Error> {
+fn print(published: &Published) {
     match &published.rollback {
         Some(rollback) => {
             println!("{} serves release {}; rollback {}", published.target, &published.serving[..12], &rollback[..12])
@@ -457,7 +453,6 @@ fn print(published: &Published) -> Result<(), Error> {
     if let Some(collected) = &published.collection {
         println!("{}", collected.text());
     }
-    Ok(())
 }
 
 /// Write `review` to standard output.

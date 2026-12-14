@@ -161,7 +161,11 @@ pub fn step(
         .iter()
         .filter(|step| !step.client.is_none())
         .filter(|step| !matches!(step.name.split('/').nth(1), Some("landmark-content" | "peak-content")))
-        .map(|step| Input::step(&step.name))
+        .map(|step| match step.layer == &DEVICE_MAP {
+            // Not the landmark links, which no client reads.
+            true => Input::Step { name: step.name.clone(), files: vec!["cells/".into()] },
+            false => Input::step(&step.name),
+        })
         .collect();
     reads.push(Input::Snapshot { source: INDEX.into(), version, params: Vec::new(), files: Vec::new() });
     Ok(Step {

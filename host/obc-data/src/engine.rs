@@ -166,7 +166,7 @@ pub struct Function {
 }
 
 /// What a step reads and where it writes.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Request {
     pub step: String,
     /// Source id, then file name, then object path.
@@ -187,7 +187,7 @@ pub struct Request {
 }
 
 /// The record of what one step made: its key, its files, and what building it cost.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Receipt {
     pub layer: String,
@@ -612,16 +612,7 @@ fn prepare(store: &Store, step: &Step, layers: &HashMap<&str, Output>) -> Result
     if !step.options.is_object() {
         return Err("the options are not a JSON object".into());
     }
-    let mut request = Request {
-        step: step.name.clone(),
-        snapshots: BTreeMap::new(),
-        layers: BTreeMap::new(),
-        layer_files: BTreeMap::new(),
-        options: step.options.clone(),
-        output: PathBuf::new(),
-        metrics: PathBuf::new(),
-        memory_bytes: None,
-    };
+    let mut request = Request { step: step.name.clone(), options: step.options.clone(), ..Request::default() };
     let mut inputs = Vec::new();
     let mut bytes_in = 0;
     for input in &step.inputs {
@@ -641,6 +632,7 @@ fn prepare(store: &Store, step: &Step, layers: &HashMap<&str, Output>) -> Result
                 if let Some(path) = missing.first() {
                     return Err(format!("step `{name}` has no file {path}"));
                 }
+                request.layer_files.insert(name.clone(), files.iter().map(|file| (*file).clone()).collect());
                 let files = files.into_iter().map(|file| (file.path.clone(), file.sha256.clone(), file.size));
                 let mut selected = selected.clone();
                 selected.sort();
@@ -649,13 +641,6 @@ fn prepare(store: &Store, step: &Step, layers: &HashMap<&str, Output>) -> Result
         };
         let digest = digest(files.iter().map(|(name, sha256, _)| (name.as_str(), sha256.as_str())));
         let record = InputRecord { kind, name: name.clone(), digest, files: selected };
-        if kind == InputKind::Step {
-            let metadata = files
-                .iter()
-                .map(|(path, sha256, size)| LayerFile { path: path.clone(), sha256: sha256.clone(), size: *size })
-                .collect();
-            request.layer_files.insert(name.clone(), metadata);
-        }
         let mut paths = BTreeMap::new();
         // A run takes the objects of a kept step from the target before the step runs.
         for (name, sha256, size) in files {
@@ -690,21 +675,10 @@ fn prepare(store: &Store, step: &Step, layers: &HashMap<&str, Output>) -> Result
         format: step.layer.format,
         revision: step.layer.revision,
         cache: step.layer.cache,
-        key: String::new(),
         inputs,
         options: step.options.clone(),
-        digest: String::new(),
-        files: Vec::new(),
-        built: String::new(),
-        used: None,
-        wall_ms: 0,
-        cpu_ms: None,
-        peak_rss_bytes: None,
-        own_process: false,
-        work_bytes: None,
         bytes_in,
-        bytes_out: 0,
-        metrics: BTreeMap::new(),
+        ..Receipt::default()
     };
     receipt.key = key(&receipt);
     Ok((receipt, request))
@@ -720,10 +694,11 @@ fn lacks(store: &Store, source: &str, version: &str, name: Option<&String>) -> S
     unlinked.unwrap_or_else(|| format!("snapshot {source}@{version} has no file {name}; fetch it first"))
 }
 
-/// The receipt of the layer with `key` when the store has it and all of its objects.
-fn reusable(store: &Store, key: &str) -> Result<Option<Receipt>, String> {
-    let stored = store.layer(key)?;
-    Ok(stored.filter(|receipt| receipt.files.iter().all(|file| store.has(&file.sha256))))
+/// The stored receipt of the layer with the key of `receipt`, with the inputs of `receipt`, when the
+/// store has the layer and all of its objects.
+fn reusable(store: &Store, receipt: &Receipt) -> Result<Option<Receipt>, String> {
+    let stored = store.layer(&receipt.key)?.filter(|stored| stored.files.iter().all(|file| store.has(&file.sha256)));
+    Ok(stored.map(|stored| Receipt { inputs: receipt.inputs.clone(), ..stored }))
 }
 
 /// Reuse the layer of the prepared key, or run the step and record its layer. With `again`, run
@@ -739,8 +714,7 @@ fn build_step(
     stop: &AtomicBool,
 ) -> Result<Built, String> {
     let _lock = store.lock(&format!("layer-{}", receipt.key))?;
-    if let Some(mut stored) = reusable(store, &receipt.key)?.filter(|_| !again) {
-        stored.inputs = receipt.inputs.clone();
+    if let Some(stored) = reusable(store, &receipt)?.filter(|_| !again) {
         return Ok(Built { receipt: stored, reused: true, kept: None });
     }
     let (folder, work) = (store.partial(&format!("layer-{}", receipt.key)), store.work(&receipt.key));

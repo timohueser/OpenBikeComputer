@@ -159,16 +159,9 @@ impl<D: BlockDevice> FlatStore<D> {
         revision: Option<Revision>,
         body: impl FnOnce(&StoreSource<'_, D>) -> R,
     ) -> Result<R, StoreError> {
-        let handle = Store::open(self, id, revision)?;
-        // Unreachable for the same reason as in `source`, and dropping the returned handle is the
-        // same acknowledged exception.
-        let source = StoreSource::over(self, handle).map_err(|_returned| {
-            debug_assert!(false, "the row `open` just wrote did not resolve; its handle is being dropped");
-            StoreError::Invalid
-        })?;
+        let source = self.source(id, revision)?;
         let out = body(&source);
-        let handle = source.release();
-        self.close(handle);
+        self.close(source.release());
         Ok(out)
     }
 }

@@ -145,9 +145,9 @@ fn run_catalog(args: &[String]) -> Result<(), String> {
 
     // The catalog is several documents: the root plus a cell index per band and a
     // cell list per region, each pinned in the root by size and digest. They are
-    // written into the tree (satellites first, root last) rather than to one output;
-    // written yet would be a half-published state. `--out -` prints the root for
-    // inspection.
+    // written into the tree (satellites first, root last) rather than to one output: a
+    // root without its satellites would be a half-published state. `--out -` prints the
+    // root for inspection.
     let generated = obc_pack::catalog::generate(&tree)?;
     for w in &generated.warnings {
         eprintln!("obc-pack catalog: warning: {w}");

@@ -22,80 +22,30 @@ pub struct RoutePublication {
     pub store: Option<obc_app::device_core::StoreIdentity>,
 }
 
-/// An immutable active-route snapshot retained through detour preview and commit.
-#[derive(Clone)]
-pub enum RouteLease {
-    Flat(crate::flat_store::ObjectSource),
-    Memory { id: CatalogObjectId, bytes: std::sync::Arc<[u8]> },
-}
-impl RouteLease {
-    pub fn id(&self) -> CatalogObjectId {
-        match self {
-            Self::Flat(source) => source.id().0,
-            Self::Memory { id, .. } => *id,
-        }
-    }
-    pub fn matches(&self, current: &Self) -> bool {
-        match (self, current) {
-            (Self::Flat(a), Self::Flat(b)) => a.same_revision(b) && a.is_current(),
-            (Self::Memory { id: a, bytes: ab }, Self::Memory { id: b, bytes: bb }) => {
-                a == b && std::sync::Arc::ptr_eq(ab, bb)
-            }
-            _ => false,
-        }
-    }
-}
-impl ByteSource for RouteLease {
-    fn len(&self) -> u64 {
-        match self {
-            Self::Flat(source) => source.len(),
-            Self::Memory { bytes, .. } => bytes.len() as u64,
-        }
-    }
-    fn read_at(&self, offset: u64, out: &mut [u8]) -> Result<(), obc_formats::io::Error> {
-        match self {
-            Self::Flat(source) => source.read_at(offset, out),
-            Self::Memory { bytes, .. } => obc_formats::io::SliceSource(bytes).read_at(offset, out),
-        }
-    }
-}
-
 /// Route projections, retained readers and physical writes used by the shared host executor.
 pub trait RouteRepository {
     /// Delete one batch of personal objects from the shared card; true means it is empty.
-    fn clear_personal_data(&mut self, _store: obc_app::device_core::StoreIdentity) -> Result<bool, CatalogError> {
-        Err(CatalogError::Unsupported)
-    }
-    fn set_route_clock(&mut self, _utc: Option<u32>) {}
+    fn clear_personal_data(&mut self, store: obc_app::device_core::StoreIdentity) -> Result<bool, CatalogError>;
+    fn set_route_clock(&mut self, utc: Option<u32>);
     fn cleanup_route(
         &mut self,
-        _before_utc: u32,
-        _store: obc_app::device_core::StoreIdentity,
-        _active: Option<CatalogObjectId>,
-    ) -> Result<Option<CatalogObjectId>, CatalogError> {
-        Err(CatalogError::Unsupported)
-    }
+        before_utc: u32,
+        store: obc_app::device_core::StoreIdentity,
+        active: Option<CatalogObjectId>,
+    ) -> Result<Option<CatalogObjectId>, CatalogError>;
 
     /// The route catalog (summaries), for [`App::set_routes_with_ids`](obc_app::App::set_routes_with_ids).
     fn catalog(&self) -> &[RouteSummary];
     /// Each catalog entry's session-stable durable id, parallel to [`catalog`](RouteRepository::catalog).
     fn ids(&self) -> &[CatalogObjectId];
-    fn internal_routes(&self) -> u64 {
-        0
-    }
-    fn temporary_routes(&self) -> u64 {
-        0
-    }
-    fn unaccepted_routes(&self) -> u64 {
-        0
-    }
+    fn internal_routes(&self) -> u64;
+    fn temporary_routes(&self) -> u64;
+    fn unaccepted_routes(&self) -> u64;
     fn write_checkpoint(
         &mut self,
-        _scope: obc_app::device_core::StoreRevision,
-        _change: obc_app::navigator::CheckpointChange,
-    ) -> Result<(), obc_app::metadata::MetadataError> {
-        Err(obc_app::metadata::MetadataError::Unsupported)
-    }
+        scope: obc_app::device_core::StoreRevision,
+        change: obc_app::navigator::CheckpointChange,
+    ) -> Result<(), obc_app::metadata::MetadataError>;
     /// Remove the route: `Ok(true)` = removed, `Ok(false)` = already absent. A storage failure
     /// returns `Err`, so the executor cannot publish successful absence or probe another family.
     fn delete_by_id(&mut self, id: CatalogObjectId) -> Result<bool, CatalogError>;
@@ -103,60 +53,38 @@ pub trait RouteRepository {
     /// returning its session-stable id — or `None` on an I/O failure.
     fn write_nav_route(&mut self, bytes: &[u8]) -> Option<CatalogObjectId>;
     /// Publish with a compensation key. A store without exact observed revisions refuses it.
-    fn publish_nav_route(&mut self, _bytes: &[u8]) -> Option<RoutePublication> {
-        None
-    }
-    fn publish_review_route(&mut self, _bytes: &[u8]) -> Result<RoutePublication, obc_app::navigator::NavigatorError> {
-        Err(obc_app::navigator::NavigatorError::Unavailable)
-    }
-    fn fingerprint(&self, _id: CatalogObjectId) -> Option<obc_formats::navigator::PayloadFingerprint> {
-        None
-    }
+    fn publish_nav_route(&mut self, bytes: &[u8]) -> Option<RoutePublication>;
+    fn publish_review_route(&mut self, bytes: &[u8]) -> Result<RoutePublication, obc_app::navigator::NavigatorError>;
+    fn fingerprint(&self, id: CatalogObjectId) -> Option<obc_formats::navigator::PayloadFingerprint>;
     /// The current bytes of stored route `id`.
-    fn route_bytes(&self, _id: CatalogObjectId) -> Option<Vec<u8>> {
-        None
-    }
+    fn route_bytes(&self, id: CatalogObjectId) -> Option<Vec<u8>>;
     /// Whether the stored checkpoint's route still accepts `map` as its attribution — the current
     /// map key, or `None` when no current map is open. An imported route attributes no map.
-    fn resume_map_matches(&self, _map: Option<obc_formats::obcr::RouteSourceKey>) -> bool {
-        false
-    }
+    fn resume_map_matches(&self, map: Option<obc_formats::obcr::RouteSourceKey>) -> bool;
     fn read_checkpoint(
         &self,
-    ) -> Result<Option<obc_formats::navigator::NavigatorCheckpoint>, obc_app::metadata::MetadataError> {
-        Err(obc_app::metadata::MetadataError::Unsupported)
-    }
+    ) -> Result<Option<obc_formats::navigator::NavigatorCheckpoint>, obc_app::metadata::MetadataError>;
     /// Remove only this publication. A replacement is already outside this operation's authority.
-    fn retract_nav_route(&mut self, _publication: RoutePublication) -> Result<(), CatalogError> {
-        Err(CatalogError::Unsupported)
-    }
+    fn retract_nav_route(&mut self, publication: RoutePublication) -> Result<(), CatalogError>;
     /// Remove unused generated routes, at most one commit per call.
-    fn retract_generated_routes(&mut self, _ids: &[CatalogObjectId]) -> Result<(), CatalogError> {
-        Err(CatalogError::Unsupported)
-    }
+    fn retract_generated_routes(&mut self, ids: &[CatalogObjectId]) -> Result<(), CatalogError>;
     /// Make the active route match `want`, (re)reading its bytes only on a change. **Returns whether
     /// the active bytes were (re)loaded this call** — the signal [`ActiveRouteSession`](crate::ActiveRouteSession)
     /// gates its index reparse on, so a settled view never reparses.
     fn sync_active(&mut self, want: Option<usize>) -> bool;
     /// A [`ByteSource`](obc_formats::io::ByteSource) over the active route's bytes.
     fn active_source(&self) -> Option<&dyn ByteSource>;
-    /// Retain the exact active snapshot. Repositories without leases cannot plan detours.
-    fn pin_active(&self) -> Option<RouteLease> {
-        None
-    }
+    /// Retain the exact active snapshot through detour preview and commit.
+    fn pin_active(&self) -> Option<crate::flat_store::ObjectSource>;
     /// Force the active bytes to re-read on the next [`sync_active`](RouteRepository::sync_active)
     /// even under an unchanged index — a re-route rewrites the nav bytes beneath the same catalog slot.
     fn invalidate_active(&mut self);
     /// Current physical card identity/sequence, if this repository owns a flat card.
-    fn store_scope(&self) -> Option<obc_app::device_core::StoreRevision> {
-        None
-    }
+    fn store_scope(&self) -> Option<obc_app::device_core::StoreRevision>;
     /// Reload catalog and metadata together; only a complete validated projection returns a scope.
     fn refresh_metadata(
         &mut self,
-    ) -> Result<Option<obc_app::device_core::StoreRevision>, obc_app::metadata::MetadataError> {
-        Ok(None)
-    }
+    ) -> Result<Option<obc_app::device_core::StoreRevision>, obc_app::metadata::MetadataError>;
 }
 
 /// The ride catalog (the Rides screen) plus the per-ride track reads its detail draws.
@@ -246,7 +174,6 @@ pub trait TripCatalog {
         None
     }
 
-    /// Delete only the trip object with id `id`. The cascade over member
     /// Delete only the trip object with id `id`. The cascade over member routes is
     /// `CatalogMachine`'s ordering and reaches this executor as its own removals, so there is no
     /// member lookup here. `Ok(true)` = removed, `Ok(false)` = absent, `Err` = failure.

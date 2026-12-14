@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 
 use super::{Account, Bucket, Credentials};
 use crate::fetch::http::S3Keys;
+use crate::store::hex;
 use crate::target::{Condition, Tag};
 
 /// An R2 target: the origin that serves the keys of its bucket, the bucket, and the folder of the
@@ -373,10 +374,6 @@ pub(crate) fn encode(text: &str) -> String {
         }
     }
     encoded
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// The header of a conditional write.

@@ -1,5 +1,4 @@
-//! `obc-reader`'s integration tests. One binary; each module below was a
-//! top-level `tests/*.rs` file and keeps its own name, helpers and assertions.
+//! `obc-reader`'s integration tests. One binary; each module keeps its own helpers.
 
 mod common;
 

@@ -165,6 +165,23 @@ impl MachineCheck {
         let free = crate::store::free_bytes(store.root())?.map(|(_, free)| free);
         Ok(MachineCheck { memory_bytes: crate::engine::runs::memory(), store_free_bytes: free, refusals: Vec::new() })
     }
+
+    /// The refusal of `what` on a machine that cannot do it.
+    pub fn refuse(&self, what: &str, fix: &str) -> Result<(), Error> {
+        if self.refusals.is_empty() {
+            return Ok(());
+        }
+        let refusals = self.refusals.join("; ");
+        Err(Code::Blocked.error(format!("this machine cannot do the {what}: {refusals}; nothing changed")).fix(fix))
+    }
+
+    /// The row of a review.
+    pub fn text(&self) -> String {
+        match self.refusals.as_slice() {
+            [] => "this machine can do it".to_string(),
+            refusals => format!("this machine cannot do it: {}", refusals.join("; ")),
+        }
+    }
 }
 
 #[derive(Debug, Default, Serialize, JsonSchema)]
@@ -494,19 +511,11 @@ pub fn expect(what: &str, id: &str, expect: Option<&str>) -> Result<(), Error> {
 /// is the publish's to accept: riders meet the format there.
 pub fn check(review: &Review, expect: Option<&str>) -> Result<(), Error> {
     self::expect(&review.target, &review.id, expect)?;
-    if !review.machine.refusals.is_empty() {
-        return Err(Code::Blocked
-            .error(format!(
-                "this machine cannot do the update: {}; nothing changed",
-                review.machine.refusals.join("; ")
-            ))
-            .fix("Free space with `obc data clean`, or bake a smaller area."));
-    }
-    Ok(())
+    review.machine.refuse("update", "Free space with `obc data clean`, or bake a smaller area.")
 }
 
 /// Write `review` to standard output.
-pub fn print(review: &Review) -> Result<(), Error> {
+pub fn print(review: &Review) {
     let short = |id: &str| id[..12].to_string();
     println!("review {} of {}", review.id, review.target);
     let cost = &review.cost;
@@ -584,10 +593,7 @@ pub fn print(review: &Review) -> Result<(), Error> {
         text += &format!("; {}", unknown.join(", "));
     }
     rows.push(vec!["  cost".into(), text]);
-    let machine = match review.machine.refusals.as_slice() {
-        [] => "this machine can do it".to_string(),
-        refusals => format!("this machine cannot do it: {}", refusals.join("; ")),
-    };
+    let machine = review.machine.text();
     rows.push(vec!["  machine".into(), machine]);
     let mut after = match &review.after.rollback {
         Some(rollback) => format!("a new release; rollback {}", short(rollback)),
@@ -605,7 +611,6 @@ pub fn print(review: &Review) -> Result<(), Error> {
     rows.push(vec!["  after".into(), after]);
     rows.push(vec!["  start".into(), format!("obc data {}", review.args.join(" "))]);
     print_table(&rows);
-    Ok(())
 }
 
 fn text(cause: &Cause) -> String {

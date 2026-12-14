@@ -1,6 +1,6 @@
 //! Physical suitability of a way for the weighted profiles, from its OSM surface, smoothness,
 //! tracktype, difficulty and traffic. The coefficients are preferences, not measured speeds.
-use crate::{country::Country, road_bike::tag, source::Tags, traffic};
+use crate::{country::Country, osm::surface_class, road_bike::tag, source::Tags, traffic};
 use planner_router::{
     cost::CostBasis,
     model::{Profile, Road, Surface, Weighting, PUSH},
@@ -8,8 +8,12 @@ use planner_router::{
 
 pub struct Suitability {
     pub basis: CostBasis,
-    /// The physical and traffic part of `basis.factor`; a signed route cannot discount it.
+    /// The physical and traffic part of `basis.factor`; a signed route discounts only its surface
+    /// part, by `relief`.
     pub minimum_factor: f64,
+    /// Both factors take this factor on a signed cycle route or a way made for cycling, where the
+    /// rider cycles: the surface part then counts only its `surface_share` above 1.
+    pub relief: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -18,6 +22,27 @@ enum Family {
     Gravel,
     Mtb,
     Hiking,
+}
+
+/// The share of the surface cost above 1 that a family pays on a signed cycle route or a way made
+/// for cycling. The owner chose a tenth for touring: there a gravel path costs little more than
+/// asphalt, and with a half or a quarter the prototype of the route-quality tracker still left the
+/// designated path along a river for the road.
+fn surface_share(family: Family) -> f64 {
+    match family {
+        Family::Touring => 0.1,
+        _ => 1.0,
+    }
+}
+
+/// Whether the tags say that the way is made for cycling: a cycleway, or a path, footway or track
+/// designated for bikes.
+pub fn made_for_cycling(tags: &Tags) -> bool {
+    match tag(tags, "highway") {
+        "cycleway" => true,
+        "path" | "footway" | "track" => tag(tags, "bicycle") == "designated",
+        _ => false,
+    }
 }
 
 pub fn way(road: &Road, tags: &Tags, country: Country, profile: &Profile) -> Option<Suitability> {
@@ -35,15 +60,21 @@ pub fn way(road: &Road, tags: &Tags, country: Country, profile: &Profile) -> Opt
     };
     let ferry = road.class == 6;
     let pushing = profile.mode(road) == PUSH;
-    // A shared foot and cycle path is no trail for a rider; a difficulty grade makes it one.
-    let shared = !profile.walking
+    // A shared foot and cycle path is no trail for a rider, and a paved path that the rider may
+    // ride rolls as a track; a difficulty grade makes either a trail.
+    let ungraded = !profile.walking
         && road.class == 4
         && matches!(tag(tags, "highway"), "path" | "footway")
-        && tag(tags, "bicycle") == "designated"
         && road.mtb_scale().is_none()
         && road.hiking_difficulty.is_none();
-    let class = if shared { 0 } else { road.class };
-    let mut minimum_factor = 1.0;
+    let class = if ungraded && made_for_cycling(tags) {
+        0
+    } else if ungraded && !pushing && road.surface == Surface::Paved {
+        3
+    } else {
+        road.class
+    };
+    let (mut minimum_factor, mut relief) = (1.0, 1.0);
     if !ferry {
         let rolling = smoothness(tag(tags, "smoothness"), family)?.max(tracktype(tag(tags, "tracktype"), family));
         let difficulty = if profile.walking {
@@ -65,17 +96,18 @@ pub fn way(road: &Road, tags: &Tags, country: Country, profile: &Profile) -> Opt
             // SAC grades foot travel, but a mountain hiking path still warns of hard bike passage.
             mtb.max(if road.hiking_difficulty.is_some_and(|d| d >= 2) { 1.5 } else { 1.0 })
         };
-        minimum_factor =
-            surface_factor(road, class, tags, surface) * rolling * difficulty * if pushing { 4.0 } else { 1.0 };
+        let rolled = surface_factor(road, class, tags, family, surface) * rolling;
+        relief = (1.0 + (rolled - 1.0) * surface_share(family)) / rolled;
+        minimum_factor = rolled * difficulty * if pushing { 4.0 } else { 1.0 };
     }
     let mut preference = *weights.get(class as usize)?;
     if !profile.walking && !pushing && !ferry {
-        // A cycle track or lane takes part of the dislike of a main road away.
+        // A cycle track takes the dislike of a main road away, a lane part of it.
         if road.class == 2 {
             let exposure = match traffic::protection(tags, road.reversed, country) {
                 traffic::Protection::None => 1.0,
                 traffic::Protection::Lane => 0.65,
-                traffic::Protection::Track => 0.25,
+                traffic::Protection::Track => 0.0,
             };
             preference = 1.0 + (preference - 1.0) * exposure;
         }
@@ -84,6 +116,7 @@ pub fn way(road: &Road, tags: &Tags, country: Country, profile: &Profile) -> Opt
     Some(Suitability {
         basis: CostBasis { factor: minimum_factor * preference.max(1.0), turn: 0.0, ferry },
         minimum_factor,
+        relief,
     })
 }
 
@@ -94,10 +127,41 @@ pub fn requires_equipment(tags: &Tags) -> bool {
         || !matches!(tag(tags, "via_ferrata_scale"), "" | "0" | "no")
 }
 
+/// The surface class that the cost of `family` reads for `road`, whose class for the profile is
+/// `class`. It differs from the class of the import, which the package stores and the planner
+/// shows, for a cycling family only.
+fn cost_surface(road: &Road, class: u8, tags: &Tags, family: Family) -> Surface {
+    use Surface::*;
+    if matches!(family, Family::Hiking) {
+        return road.surface;
+    }
+    // Setts, metal and wood roll as a compacted surface and cobbles as gravel, not as rock or sand.
+    let rolling = |value: &str, import: Surface| match value {
+        "sett" | "cobblestone:flattened" | "metal" | "metal_grid" | "wood" => Compacted,
+        "cobblestone" | "unhewn_cobblestone" => Gravel,
+        _ => import,
+    };
+    let graded = matches!(tag(tags, "tracktype"), "grade1" | "grade2" | "grade3" | "grade4" | "grade5");
+    match tag(tags, "surface") {
+        // `unpaved` names no material, so the track grade says more.
+        "unpaved" if graded => Unknown,
+        "" if road.surface == Unknown => {
+            let lane = tag(tags, "cycleway:surface");
+            match rolling(lane, surface_class(lane)) {
+                // A cycleway with no word on its surface or firmness is paved.
+                Unknown if class == 0 && !graded => Paved,
+                surface => surface,
+            }
+        }
+        value => rolling(value, road.surface),
+    }
+}
+
 /// `class` is the class of `road` for the profile.
-fn surface_factor(road: &Road, class: u8, tags: &Tags, weights: &[f64; 6]) -> f64 {
-    if road.surface != Surface::Unknown {
-        return weights[road.surface as usize];
+fn surface_factor(road: &Road, class: u8, tags: &Tags, family: Family, weights: &[f64; 6]) -> f64 {
+    let known = cost_surface(road, class, tags, family);
+    if known != Surface::Unknown {
+        return weights[known as usize];
     }
     use Surface::*;
     // A track grade describes firmness, not material, so the less favourable material counts.
@@ -253,10 +317,6 @@ mod tests {
 
     #[test]
     fn a_shared_path_costs_a_rider_as_a_cycleway_unless_it_has_a_difficulty_grade() {
-        let factor = |road: &Road, pairs: &[(&str, &str)], name: &str| {
-            let profile = Profile::presets().into_iter().find(|p| p.name == name).unwrap();
-            way(road, &tags(pairs), Country::default(), &profile).unwrap().basis.factor
-        };
         let path = Road { surface: Surface::Unknown, class: 4, ..road() };
         let (shared, plain) = ([("highway", "path"), ("bicycle", "designated")], [("highway", "path")]);
         let cycleway = factor(&Road { class: 0, ..path.clone() }, &[("highway", "cycleway")], "touring");
@@ -267,7 +327,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cycle_track_takes_part_of_the_main_road_dislike_away() {
+    fn a_cycle_track_takes_the_main_road_dislike_away_and_a_lane_part_of_it() {
         let main = Road { surface: Surface::Paved, class: 2, ..road() };
         let primary = [("highway", "primary"), ("maxspeed", "80")];
         let factor = |pairs: &[(&str, &str)]| {
@@ -275,8 +335,76 @@ mod tests {
             way(&main, &tags(pairs), Country::default(), &profile).unwrap()
         };
         let exposed = factor(&primary);
-        let protected = factor(&[&primary[..], &[("cycleway:right", "track")]].concat());
-        assert!(protected.basis.factor < exposed.basis.factor);
-        assert!(protected.minimum_factor < exposed.minimum_factor && protected.minimum_factor > 1.0);
+        let lane = factor(&[&primary[..], &[("cycleway:right", "lane")]].concat());
+        let track = factor(&[&primary[..], &[("cycleway:right", "track")]].concat());
+        assert!(lane.basis.factor > lane.minimum_factor && lane.basis.factor < exposed.basis.factor);
+        assert_eq!(track.basis.factor, track.minimum_factor);
+        assert!(track.minimum_factor < lane.minimum_factor && track.minimum_factor > 1.0);
+    }
+
+    /// The factor of `road` with the tags `pairs`.
+    fn factor(road: &Road, pairs: &[(&str, &str)], name: &str) -> f64 {
+        let profile = Profile::presets().into_iter().find(|p| p.name == name).unwrap();
+        way(road, &tags(pairs), Country::default(), &profile).unwrap().basis.factor
+    }
+
+    #[test]
+    fn a_cycling_cost_reads_stone_metal_wood_and_unpaved_by_how_they_roll() {
+        // The road has the surface class of the import of its `surface` tag.
+        let cost = |surface: &'static str, more: &[(&'static str, &'static str)], name| {
+            let road = Road { surface: surface_class(surface), ..road() };
+            let surface: &[_] = if surface.is_empty() { &[] } else { &[("surface", surface)] };
+            factor(&road, &[&[("highway", "track")], surface, more].concat(), name)
+        };
+        for name in ["touring", "gravel", "mtb"] {
+            let compacted = cost("compacted", &[], name);
+            for surface in ["sett", "cobblestone:flattened", "metal", "metal_grid", "wood"] {
+                assert_eq!(cost(surface, &[("smoothness", "good")], name), compacted, "{name} {surface}");
+            }
+            for surface in ["cobblestone", "unhewn_cobblestone"] {
+                assert_eq!(cost(surface, &[], name), cost("gravel", &[], name), "{name} {surface}");
+            }
+            let grade2 = [("tracktype", "grade2")];
+            assert_eq!(cost("unpaved", &grade2, name), cost("", &grade2, name), "{name}");
+            assert_eq!(cost("unpaved", &[], name), cost("dirt", &[], name), "{name}");
+        }
+        assert_eq!(cost("sett", &[], "hiking"), cost("rock", &[], "hiking"));
+    }
+
+    #[test]
+    fn a_way_with_no_surface_tag_takes_the_surface_of_its_cycleway_and_a_cycleway_is_paved() {
+        let unknown = |class| Road { surface: Surface::Unknown, class, ..road() };
+        let paved = |class| Road { surface: Surface::Paved, class, ..road() };
+        let path = [("highway", "path")];
+        // The class preference of a paved path follows the surface class of the import.
+        let lane = tags(&[&path[..], &[("cycleway:surface", "asphalt")]].concat());
+        assert_eq!(floor(&unknown(4), &lane, "touring"), floor(&paved(4), &tags(&path), "touring"));
+        assert!(floor(&unknown(4), &tags(&path), "touring") > floor(&unknown(4), &lane, "touring"));
+        let cycleway = [("highway", "cycleway")];
+        assert_eq!(factor(&unknown(0), &cycleway, "touring"), factor(&paved(0), &cycleway, "touring"));
+        // A shared path counts as a cycleway; a track grade is a word on the surface.
+        let shared = [("highway", "path"), ("bicycle", "designated")];
+        assert_eq!(factor(&unknown(4), &shared, "touring"), factor(&paved(0), &cycleway, "touring"));
+        let graded = [&cycleway[..], &[("tracktype", "grade3")]].concat();
+        assert!(factor(&unknown(0), &graded, "touring") > factor(&paved(0), &graded, "touring"));
+    }
+
+    #[test]
+    fn a_paved_path_that_the_rider_may_ride_has_the_class_of_a_track_unless_it_has_a_difficulty_grade() {
+        let asphalt = [("highway", "path"), ("surface", "asphalt"), ("foot", "yes")];
+        let path = Road { surface: Surface::Paved, class: 4, ..road() };
+        let track = Road { class: 3, ..path.clone() };
+        let graded = Road { difficulty: 1, ..path.clone() };
+        for name in ["touring", "gravel"] {
+            assert_eq!(factor(&path, &asphalt, name), factor(&track, &[("highway", "track")], name), "{name}");
+            let trail = factor(&Road { difficulty: 0, ..path.clone() }, &asphalt, name);
+            assert!(trail > factor(&path, &asphalt, name), "{name}");
+            assert!(factor(&graded, &asphalt, name) > trail, "{name}");
+            // Pushing along a paved footway stays the cost of a path.
+            let pushed = Road { access: FOOT | PUSH, ..path.clone() };
+            let pushed_track = Road { access: FOOT | PUSH, ..track.clone() };
+            assert!(factor(&pushed, &asphalt, name) > factor(&pushed_track, &[("highway", "track")], name), "{name}");
+        }
+        assert!(factor(&path, &asphalt, "hiking") < factor(&track, &[("highway", "track")], "hiking"));
     }
 }

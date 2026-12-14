@@ -267,14 +267,12 @@ fn values<'a, const N: usize>(request: &'a Request, names: [&str; N]) -> Result<
 /// `WEST,SOUTH,EAST,NORTH` in degrees, written back in one form, so one box is one request.
 fn parse_bbox(text: &str) -> Result<String, String> {
     let numbers: Option<Vec<f64>> = text.split(',').map(|n| n.trim().parse().ok()).collect();
-    if let Some(&[west, south, east, north]) = numbers.as_deref() {
-        let inside = (-180.0..=180.0).contains(&west) && (-180.0..=180.0).contains(&east);
-        if inside && (-90.0..=90.0).contains(&south) && (-90.0..=90.0).contains(&north) && west < east && south < north
-        {
-            return Ok(format!("{west},{south},{east},{north}"));
+    match numbers.as_deref() {
+        Some(&[west, south, east, north]) if crate::regions::Bbox::new([west, south, east, north]).is_ok() => {
+            Ok(format!("{west},{south},{east},{north}"))
         }
+        _ => Err(format!("`bbox={text}` is not WEST,SOUTH,EAST,NORTH in degrees, west < east, south < north")),
     }
-    Err(format!("`bbox={text}` is not WEST,SOUTH,EAST,NORTH in degrees, west < east, south < north"))
 }
 
 /// The interpreter of [`crate::engine::python_executable`], or `uv run` with it in the locked

@@ -65,16 +65,6 @@ pub enum Verdict {
     Stale,
 }
 
-impl std::fmt::Display for Verdict {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Verdict::Ok => "ok",
-            Verdict::Off => "off",
-            Verdict::Stale => "stale",
-        })
-    }
-}
-
 /// Why a layer is stale: exactly one of three causes. When more than one applies, the first in
 /// this order is the cause.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize, JsonSchema)]

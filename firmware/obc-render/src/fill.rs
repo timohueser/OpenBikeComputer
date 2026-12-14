@@ -59,24 +59,23 @@ const _: () = assert!(core::mem::align_of::<PackedEdge>() <= core::mem::align_of
 
 /// Fill retained rings with an active-edge table in the phase-shared point buffer. The row rule
 /// is [`fill_polygon`]'s; equal adjacent spans share one rectangle.
-pub(crate) fn fill_polygon_edges<D, L>(
+pub(crate) fn fill_polygon_edges<D>(
     target: &mut D,
     points: &[ScreenPoint],
-    ring_lens: &[L],
+    ring_lens: &[u16],
     color: D::Color,
     (w, h): (i32, i32),
     edges: &mut Vec<PackedEdge, MAX_SCREEN_POINTS>,
     xs: &mut Vec<Crossing, MAX_CROSSINGS>,
 ) where
     D: DrawTarget,
-    L: Copy + Into<usize>,
 {
     edges.clear();
     let mut ymin = i32::MAX;
     let mut ymax = i32::MIN;
     let mut base = 0usize;
     for &len in ring_lens {
-        let len = len.into();
+        let len = usize::from(len);
         let ring = &points[base..base + len];
         base += len;
         if ring.len() < 2 {

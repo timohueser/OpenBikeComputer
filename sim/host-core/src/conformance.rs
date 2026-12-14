@@ -1,10 +1,6 @@
-//! The shared repository conformance suite: one set of assertions every host store — the in-memory
-//! [`FlatRouteStore`](crate::FlatRouteStore) family and `obc-sim`'s folder-backed stores — must
-//! pass, so both shapes prove the same identity-remap, delete, active-replacement, nav-commit and
-//! track-lifecycle behaviour the shared dispatcher relies on.
-//!
-//! Each entry takes a repository already seeded by the caller plus the small extra facts a shape
-//! needs, and asserts the store-family-independent invariants.
+//! The repository conformance suite: the identity-remap, delete, active-replacement, nav-commit and
+//! track-lifecycle behaviour the shared dispatcher relies on, asserted on a repository that the
+//! caller has seeded.
 
 use obc_app::recorder::RideClose;
 use obc_app::{App, AppState};
@@ -67,10 +63,9 @@ pub fn route_identity_remap(repo: &mut dyn RouteRepository) {
     assert_eq!(repo.ids()[idx], active_id, "the active route stays on its durable id across the remap");
 }
 
-/// Ride-store invariants: delete + id retirement, and the unknown-id track reads. `expects_track`
-/// says whether a *known* id yields a real profile/preview (a folder-backed store with ride
-/// object bytes) — a memory store answers `None` for every id.
-pub fn ride_repository_suite(repo: &mut dyn RideRepository, expects_track: bool) {
+/// Ride-store invariants: delete + id retirement, and the track reads of a memory store, which
+/// answers `None` for every id.
+pub fn ride_repository_suite(repo: &mut dyn RideRepository) {
     assert!(!repo.catalog().is_empty(), "seed the ride conformance repo with ≥1 ride");
 
     // Unknown ids never read.
@@ -79,12 +74,7 @@ pub fn ride_repository_suite(repo: &mut dyn RideRepository, expects_track: bool)
     assert!(repo.fill_track(unknown, &mut profile, &mut facts).is_none(), "an unknown ride has no track");
 
     let known = repo.catalog()[0].id;
-    let preview = repo.fill_track(known, &mut profile, &mut facts);
-    if expects_track {
-        assert!(!preview.expect("a stored ride yields its recorded track").is_empty());
-    } else {
-        assert!(preview.is_none(), "a memory ride has no stored track");
-    }
+    assert!(repo.fill_track(known, &mut profile, &mut facts).is_none(), "a memory ride has no stored track");
 
     // Delete + id retirement.
     let before = repo.catalog().len();
@@ -210,7 +200,7 @@ mod tests {
             },
         ];
         let mut repo = MemRideStore::new(rides);
-        ride_repository_suite(&mut repo, false);
+        ride_repository_suite(&mut repo);
     }
 
     #[test]

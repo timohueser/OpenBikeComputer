@@ -1,5 +1,5 @@
-//! The step `device/map/<i>-<j>`: the map cells of every band of one leaf, from one ingest of its
-//! OSM.
+//! The step `device/map/<i>-<j>`: the map cells of every band of one leaf and its landmark links,
+//! from one ingest of its OSM.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -11,6 +11,7 @@ use obc_map_core::config::{Config, CELL_SCHEMA};
 use obc_map_core::grid::{Band, BandTable, CellId};
 use obc_map_core::progress::{CancelToken, Progress};
 use obc_map_core::terrain::TerrainSet;
+use obc_pack::step::LANDMARK_LINKS;
 use obc_places::routing::RoutableWay;
 use serde_json::{json, Value};
 
@@ -74,6 +75,9 @@ pub fn map(request: &Request) -> Result<(), String> {
 
     let pbf = pbf.to_string_lossy().into_owned();
     let (mut ingested, ways) = obc_draw::ingest::ingest_osm_ways(&[pbf], &config, None, &progress)?;
+    let links = request.output.join(LANDMARK_LINKS);
+    std::fs::write(&links, obc_places::links::encode(&ingested.landmark_links))
+        .map_err(|e| format!("{}: {e}", links.display()))?;
     stage("network");
     let mut written = cut(&ingested, &ways, &network)?;
     drop(ways);

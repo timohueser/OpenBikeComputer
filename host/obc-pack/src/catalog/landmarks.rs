@@ -45,16 +45,14 @@ pub fn artifact_dirs(tree: &Path) -> Result<Vec<(String, PathBuf)>, String> {
     Ok(found)
 }
 
-/// Every landmark artifact the tree holds, ready to publish.
-pub(super) struct LandmarkStore {
-    pub(super) artifacts: Vec<LandmarkArtifactEntry>,
-}
-
-/// Walk `landmarks/` into the store, or `None` when the tree holds no artifact.
+/// Every landmark artifact under `landmarks/`, ready to publish, or `None` when the tree holds none.
 ///
 /// `regions` is the catalog's own region set: an artifact is per region, so one for a region the
 /// catalog does not offer is a tree someone rearranged, not a catalog to publish.
-pub(super) fn read_landmarks(tree: &Path, regions: &BTreeSet<&str>) -> Result<Option<LandmarkStore>, String> {
+pub(super) fn read_landmarks(
+    tree: &Path,
+    regions: &BTreeSet<&str>,
+) -> Result<Option<Vec<LandmarkArtifactEntry>>, String> {
     let found = artifact_dirs(tree)?;
     if found.is_empty() {
         return Ok(None);
@@ -70,8 +68,7 @@ pub(super) fn read_landmarks(tree: &Path, regions: &BTreeSet<&str>) -> Result<Op
         }
         artifacts.push(read_artifact(id, dir)?);
     }
-    artifacts.sort_by(|a, b| a.region_id.cmp(&b.region_id));
-    Ok(Some(LandmarkStore { artifacts }))
+    Ok(Some(artifacts))
 }
 
 fn collect_artifact_dirs(

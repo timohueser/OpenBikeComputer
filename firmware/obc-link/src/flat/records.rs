@@ -129,56 +129,56 @@ mod tests {
 
     use super::*;
 
-    /// The reads split the length prefix as well as the body: a reader that only handled a split
-    /// body would pass a test that splits at byte four and fail on a real endpoint.
-    #[test]
-    fn a_record_spanning_reads_is_reassembled_whatever_the_split() {
-        const CEILING: usize = 64;
-        let record: Vec<u8> = (40u32).to_le_bytes().into_iter().chain((0..40u8).map(|b| b.wrapping_add(1))).collect();
-        for split in 1..record.len() {
-            let mut buf = vec![0u8; buffer_len(CEILING, 16)];
-            let mut r = Reassembler::new(CEILING);
-            let mut fed = 0;
-            let mut got = None;
-            for chunk in [&record[..split], &record[split..]] {
-                let at = r.read_offset(&mut buf, chunk.len());
-                buf[at..at + chunk.len()].copy_from_slice(chunk);
-                r.filled(chunk.len());
-                fed += chunk.len();
-                got = r.take(&buf).expect("well formed");
-                if got.is_some() {
-                    break;
-                }
-            }
-            let (start, len) = got.unwrap_or_else(|| panic!("split at {split} never completed after {fed} B"));
-            assert_eq!(len, 40, "split at {split}");
-            assert_eq!(&buf[start..start + len], &record[PREFIX_LEN..], "split at {split}");
-        }
+    fn xorshift(state: &mut u64) -> usize {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        (*state >> 16) as usize
     }
 
-    /// The exact-multiple case, where an off-by-one leaves a phantom empty record or eats the next.
+    /// Packet boundaries carry no meaning: whatever the record lengths, the ceiling and the size of
+    /// each read, the records come out whole and in order, and the buffer always
+    /// takes one more armed read. A read may end inside the prefix, inside the padding, on a
+    /// boundary, or after several records; a record may be exactly the ceiling.
     #[test]
-    fn several_records_in_one_read_come_out_one_at_a_time() {
-        const CEILING: usize = 64;
-        let mut stream: Vec<u8> = Vec::new();
-        for len in [7usize, 16, 9] {
-            stream.extend_from_slice(&(len as u32).to_le_bytes());
-            stream.extend(core::iter::repeat_n(len as u8, len));
-            stream.resize(stream.len() + padded_len(len) - len, 0);
-        }
-        let mut buf = vec![0u8; buffer_len(CEILING, stream.len())];
-        let mut r = Reassembler::new(CEILING);
-        let at = r.read_offset(&mut buf, stream.len());
-        buf[at..at + stream.len()].copy_from_slice(&stream);
-        r.filled(stream.len());
+    fn any_stream_of_records_survives_any_chunking_in_a_buffer_of_buffer_len() {
+        for seed in 1..=300u64 {
+            let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let ceiling = 1 + xorshift(&mut rng) % 64;
+            let armed = 1 + xorshift(&mut rng) % 48;
+            let records: Vec<Vec<u8>> = (0..1 + xorshift(&mut rng) % 12)
+                .map(|_| {
+                    let len =
+                        if xorshift(&mut rng).is_multiple_of(4) { ceiling } else { 1 + xorshift(&mut rng) % ceiling };
+                    (0..len).map(|_| xorshift(&mut rng) as u8).collect()
+                })
+                .collect();
+            let mut stream: Vec<u8> = Vec::new();
+            for record in &records {
+                stream.extend_from_slice(&(record.len() as u32).to_le_bytes());
+                stream.extend_from_slice(record);
+                stream.resize(stream.len() + padded_len(record.len()) - record.len(), 0);
+            }
 
-        for expected in [7usize, 16, 9] {
-            let (start, len) = r.take(&buf).expect("well formed").expect("a whole record");
-            assert_eq!(len, expected);
-            assert!(buf[start..start + len].iter().all(|&b| b as usize == expected));
+            let mut buf = vec![0xEEu8; buffer_len(ceiling, armed)];
+            let mut r = Reassembler::new(ceiling);
+            let mut got: Vec<Vec<u8>> = Vec::new();
+            let mut rest = stream.as_slice();
+            while !rest.is_empty() {
+                let at = r.read_offset(&mut buf, armed);
+                assert!(buf.len() - at >= armed, "seed {seed}: no room for an armed read at {at}");
+                let n = (1 + xorshift(&mut rng) % armed).min(rest.len());
+                buf[at..at + n].copy_from_slice(&rest[..n]);
+                r.filled(n);
+                rest = &rest[n..];
+                while let Some((start, len)) = r.take(&buf).unwrap_or_else(|fault| panic!("seed {seed}: {fault:?}")) {
+                    assert!(got.len() < records.len(), "seed {seed}: a record nobody sent");
+                    got.push(buf[start..start + len].to_vec());
+                }
+            }
+            assert_eq!(got, records, "seed {seed}");
+            assert_eq!(r.buffered(), 0, "seed {seed}: the stream ended on a boundary");
         }
-        assert_eq!(r.take(&buf), Ok(None), "the read ended exactly on a boundary");
-        assert_eq!(r.buffered(), 0);
     }
 
     /// Both faults are `invalidFrame` on the wire, but a device whose log cannot tell them apart

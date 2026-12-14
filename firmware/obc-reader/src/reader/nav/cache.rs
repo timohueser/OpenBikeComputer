@@ -206,7 +206,7 @@ mod tests {
     /// round-robin eviction drops the oldest on the next miss.
     #[test]
     fn nav_tile_cache_holds_the_full_working_set_and_evicts_round_robin() {
-        const LEN: usize = NAV_CHUNK_SIZE; // 512, = one pinned v9 nav chunk
+        const LEN: usize = NAV_CHUNK_SIZE; // 512, = one pinned nav chunk
                                            // NAV_TILE_SLOTS + 1 distinct chunks; every byte of chunk k is `k`, so contents are checkable.
         let mut data = [0u8; (NAV_TILE_SLOTS + 1) * LEN];
         for (k, b) in data.iter_mut().enumerate() {

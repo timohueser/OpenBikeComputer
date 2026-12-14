@@ -5,9 +5,8 @@
 //!   [`TripCatalog`] traits — the shared typed executor the frame-stepped hosts run
 //!   `App::run_pass` behind, so the delete, rescan, nav and track sequencing lives once here.
 //! - [`ActiveRouteSession`] — the resident parsed active route.
-//! - [`replay_step`] — advance a GPX replay and tick the app on the playback clock.
-//! - [`NavPlan`] and [`commit_nav_plan`] — the resumable route planner held across frames, one
-//!   bounded step per frame, and the shared commit tail.
+//! - [`replay_advance`] — advance a GPX replay and tick the app on the playback clock.
+//! - [`NavPlan`] — the resumable route planner held across frames, one bounded step per frame.
 //! - [`flat_map`] and [`flat_store`] — map objects and revision-pinned readers on shared memory,
 //!   temporary-file, or explicitly opened persistent card media.
 //! - [`terrain`] — bounded elevation sampling from the exact retained map on the shared card.
@@ -23,13 +22,14 @@
 //! - [`frame`] — the whole-frame draw every rendering host uses, and [`RgbaFrame`], the in-memory
 //!   RGBA8888 `DrawTarget` the browser hosts blit to a `<canvas>`.
 //! - [`FlatRouteStore`] — routes on the shared host card, including a card that also owns maps.
-//! - [`MemRideStore`] and [`MemTrackStore`] — memory stores for browser hosts and tests.
+//! - `MemRideStore` and `MemTrackStore` — memory stores for tests, behind `test-support`.
 //! - [`tone`] — a sound pattern as PCM samples for the hosts with a sound card.
 //!
 //! Deliberately GUI-free: no egui, eframe or winit here, because the web host's dependency tree
 //! must stay framework-free. Simulator maps use native temporary files; browser maps use memory.
 
-pub mod conformance;
+#[cfg(test)]
+mod conformance;
 mod device;
 mod device_input;
 mod dispatch;
@@ -55,6 +55,7 @@ mod repo;
 mod session;
 mod settings_store;
 mod sink;
+#[cfg(any(test, feature = "test-support"))]
 mod stores;
 pub mod terrain;
 /// Test-only oracles, for this crate's suites and for dependents that enable `test-support`.
@@ -66,16 +67,15 @@ mod track_store;
 
 pub use device::DeviceHost;
 pub use device_input::DeviceInput;
-pub use dispatch::{HostLoop, HostPlatform, InflightPlan, PlanHold};
+pub use dispatch::{HostLoop, HostPlatform, PlanHold};
 pub use frame::RgbaFrame;
 pub use gpx::convert_gpx;
-pub use nav::{commit_detour, commit_nav_plan, day_join, plan_detour_preview, DetourPlan, DetourReady, NavPlan};
+pub use nav::{day_join, NavPlan};
 pub use replay::{initial_camera, replay_advance, ReplaySensors};
-pub use repo::{
-    AppendStatus, RideRepository, RouteLease, RoutePublication, RouteRepository, TrackRepository, TripCatalog,
-};
+pub use repo::{AppendStatus, RideRepository, RoutePublication, RouteRepository, TrackRepository, TripCatalog};
 pub use session::ActiveRouteSession;
 pub use settings_store::FileSettingsStore;
 pub use sink::VecSink;
+#[cfg(any(test, feature = "test-support"))]
 pub use stores::{MemRideStore, MemTrackStore};
 pub use track_store::TrackStore;
