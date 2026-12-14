@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { CORS_PREFLIGHT, respond } from './stubs.js';
+import { stubHosts } from './stubs.js';
 
 const trip = {
   mode: 'route', bike: 'touring', days: 3, budget: 'days', target: 3, limit: 50, routeOrder: [],
@@ -13,11 +13,7 @@ const trip = {
 const planFile = name => ({ format: 'openbikecomputer-plan', version: 1, name, trip });
 
 async function start(page) {
-  await page.route(url => url.hostname !== '127.0.0.1', route => {
-    if (route.request().method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
-    const response = respond(route.request());
-    return response ? route.fulfill(response) : route.abort();
-  });
+  await stubHosts(page);
   await page.goto('/planner.html#/planner');
   await expect(page.locator('main')).toHaveAttribute('aria-busy', 'false');
 }

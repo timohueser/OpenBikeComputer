@@ -410,7 +410,7 @@
             return stop && proposal(stop, kinds, end);
         },
         get campsites() { return campsites.length; },
-        keepCampsites: () => keepCampsites(),
+        keepCampsites,
         // The chosen night is the one a place callout and a map pick end. Its seam takes the place of an open day.
         choose: number => {
             choosingNight = nightToShow = number;
@@ -427,10 +427,10 @@
             if (places.length === 1) selectedId = places[0].place.id;
             map?.showStop(places.map(p => p.place.coordinate));
         },
-        endHere: (night, stop) => endDayIn(night, stop),
-        stay: (night, place) => stayAt(night, place),
+        endHere: endDayIn,
+        stay: stayAt,
         selectPlace: place => { clearSelection(); selectedId = place?.id ?? null; },
-        pick: () => pickOnMap(),
+        pick: pickOnMap,
         retry: night => { const window = stopWindows[night]; if (window) stopFinder.retry(stretchKey(routeKey, window)); },
     };
     // Where each day starts and ends, as the day list names it, for the rail of the profile.
@@ -456,14 +456,14 @@
         return () => { clearTimeout(timer); controller.abort(); };
     });
     const segments = $derived<MapSegment[]>(daySegments(probeView ?? { ...view, days: displayDays }).map(segment => ({ ...segment, color: dayColor(segment.day, theme) })));
-    const results = $derived((searchState.answer?.results ?? []).map(result => ({ place: asPlace(result) })));
+    const results = $derived((searchState.answer?.results ?? []).map(asPlace));
     // The map shows the stops of the open night as the list does: a town as an area and a lone place as a pin. The open stop
     // is alone on the map, with a pin for each of its places.
     const seamStops = $derived(seamNight === null ? [] : (openStop ? [openStop] : readyStops(seamNight))
         .map(stop => ({ id: stop.id, name: stop.name, places: suitable(stop, nights.kinds(seamNight)).map(p => p.place) })));
     const towns = $derived<MapTown[]>(seamStops.filter(stop => stop.places.length > 1)
         .map(({ id, name, places }) => ({ id, name, places: places.map(place => place.coordinate), open: !!openStop })));
-    const visiblePlaces = $derived(searching ? results.map(result => result.place) : seamStops.filter(stop => openStop || stop.places.length === 1).flatMap(stop => stop.places));
+    const visiblePlaces = $derived(searching ? results : seamStops.filter(stop => openStop || stop.places.length === 1).flatMap(stop => stop.places));
     const selectedPoint = $derived(trip.points.find(p => p.id === selectedId));
     const shownPlace = $derived((mapPlace?.id === selectedId ? mapPlace : undefined) ?? visiblePlaces.find(p => p.id === selectedId));
     // List searches leave out details such as the website and phone; they load per place id, and null means search has none.
@@ -1374,7 +1374,7 @@
                     bind:this={map} {part} {segments} gaps={gaps.map(gap => gap.coordinates)} {coordinates} points={mapPoints} action={selectedId === 'add' ? probe?.kind : undefined} {selectedId} {hoveredId} onPointHover={(id) => hoveredId = id} callout={calloutCoordinate} {drawing}
                     {theme} {contours} {slopeAngle} {wayLayer} {mapOverlays} dataLayer={{ layers: dataLayers, shown: dataLayer, date: shownDate, notes: layerNotes }} bottomInset={legends.length ? legendsHeight + legendBottom : legendBottom - 8} bottomKept={dateHeight ? dateHeight + legendBottom : 0} onZoom={zoom => mapZoom = zoom} accessMode={trip.bike === 'hiking' ? 'walking' : 'cycling'} {showRoute} {hoverProgress} highlightedLines={highlighted} surfaceHighlight={!!litSurface} pickMode={picking} routingPackage={currentRoute?.package}
                     onPick={mapMode?.kind === 'look' ? openTrailView : null}
-                    highlightedPlaceIds={searching ? results.map(result => result.place.id) : []}
+                    highlightedPlaceIds={searching ? results.map(place => place.id) : []}
                     placeKinds={placeChoice.kinds} highlightedKind={placePreview ?? placeChoice.highlight}
                     routing={calculating} draw={drawNext}
                     onBounds={(bounds, preserveSearch) => { viewBounds = bounds; if (!preserveSearch) searchViewRevision++; }} onEmptyClick={emptyClick} onPointSelect={selectPoint} onPointMove={movePoint} onPointPreview={(id, coordinate) => coordinate ? session.previewMove(id, coordinate) : session.cancelPreview()} onDayEndDrag={moveDayEnd}

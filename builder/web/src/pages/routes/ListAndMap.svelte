@@ -27,9 +27,8 @@
         look: 'route' | 'ride' | 'signed';
         /** The credits that the map shows after its own: of the pictures that the page shows, of the sources of its routes. */
         credits: string[];
-        /** The lines of the row of a line, its lead line first: the row has it as `data-line`. Without it, a line stands
-         * alone. */
-        together?: (id: string) => string[];
+        /** The lines of the row of a line, its lead line first: the row has it as `data-line`. */
+        together: (id: string) => string[];
         onselect: (id: string | undefined) => void;
         onview: (view: Box) => void;
         overlay?: MapOverlay;
@@ -91,7 +90,7 @@
     let listBox = $state<HTMLElement>();
     const hover = new HoverState();
     /** The lead line of the lit row: another line of the same row changes nothing on the map or in the list. */
-    const lead = $derived(hover.id === undefined ? undefined : (together?.(hover.id) ?? [hover.id])[0]);
+    const lead = $derived(hover.id === undefined ? undefined : together(hover.id)[0]);
     /** The focus that `toRow` moves lights nothing: after the close button the rider sees nothing lit. */
     let quiet = false;
     // With no scroll: on a phone the list is above the map, and the rider who closes the card looks at the map.
