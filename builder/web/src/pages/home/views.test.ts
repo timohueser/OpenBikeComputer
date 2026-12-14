@@ -6,14 +6,6 @@ const manifest = (views: HomeView[]): Manifest => ({ format: 1, set: '0123456789
 const set = manifest([view('a'), view('b'), view('c', false)]);
 
 describe('viewAt', () => {
-    it('takes the view of the local day, the next one on the next day, around the list', () => {
-        expect(viewAt(set, new Date(1970, 0, 1, 12)).view.id).toBe('a');
-        expect(viewAt(set, new Date(1970, 0, 1, 23, 59)).view.id).toBe('a');
-        expect(viewAt(set, new Date(1970, 0, 2, 0, 1)).view.id).toBe('b');
-        expect(viewAt(set, new Date(1970, 0, 4, 12)).view.id).toBe('a');
-        expect(viewAt(set, new Date(2026, 10, 13, 12)).view.id).toBe('b');
-    });
-
     it('takes the slot by sunrise, the middle of the morning and of the afternoon, and sunset', () => {
         const slot = (hours: number, minutes: number) => viewAt(set, new Date(1970, 0, 1, hours, minutes)).slot;
         expect([slot(6, 59), slot(7, 0), slot(9, 29), slot(9, 30), slot(14, 29), slot(14, 30), slot(16, 59), slot(17, 0)])

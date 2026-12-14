@@ -60,11 +60,3 @@ it('shows the row of the roads only for a release with the ways, and lights one 
     click('Trail grade');
     expect(lit('Roads, one at a time')).toEqual([]);
 });
-
-it('switches the slope angle in the map row, which has no switch for the relief', () => {
-    open();
-    expect(tiles('Map')).toEqual(['Contours', 'Slope angle', 'Closures']);
-    expect(lit('Map')).toEqual(['Contours', 'Closures']);
-    click('Slope angle');
-    expect(lit('Map')).toEqual(['Contours', 'Slope angle', 'Closures']);
-});

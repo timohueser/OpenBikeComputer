@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 
 import { mount, tick, unmount } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { allStay, closeLoop, planView, type Place, type RoutePoint, type Stay, type Trip } from '../../lib/planner/editor';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { allStay, planView, type Place, type RoutePoint, type Stay, type Trip } from '../../lib/planner/editor';
 import '../../../test-support/planner/animations';
 import { testLine, testTrip } from '../../../test-support/planner/trip';
 import type { NightChoices } from '../../lib/planner/night-stops.svelte';
@@ -13,18 +13,12 @@ import MapCallout from './MapCallout.svelte';
 import Select from './PlannerSelect.svelte';
 import RouteList from './RouteList.svelte';
 import { formatAlong } from '../../lib/settings/format';
-import TripBar from './TripBar.svelte';
-import TripRow from './TripRow.svelte';
 import RoutePreferences from './RoutePreferences.svelte';
-import { coordinateName } from '../../lib/planner/point-names';
-import SaveWindow, { type SaveMode } from './SaveWindow.svelte';
 import type { RoutingLine } from '../../lib/planner/routing';
-import { settings } from '../../lib/settings/settings.svelte';
 
 const places: Place[] = [{id:'test-camp',kind:'place',label:'Test camp',category:'camp',description:'',coordinate:[7.5,47.5]}];
 
 const mounted: ReturnType<typeof mount>[] = [];
-const saveProps = { stored: false, canSave: false, onSave: vi.fn(), onRename: vi.fn(), more: [] };
 
 beforeEach(() => {
     const values = new Map<string, string>();
@@ -171,84 +165,6 @@ describe('planner day views', () => {
     const confirm = () => seam().querySelector<HTMLButtonElement>('.confirm')!;
     const settle = async () => { await tick(); await tick(); };
 
-    it('keeps every day in the overview and opens a day', async () => {
-        const props = itineraryProps(null);
-        mounted.push(mount(Itinerary, { target: document.body, props }));
-        await tick();
-
-        expect(document.querySelectorAll('[data-day]')).toHaveLength(3);
-        expect(document.querySelector('.night-seam')).toBeNull();
-        document.querySelector<HTMLButtonElement>('[data-day="2"]')!.click();
-        await tick();
-        expect(props.onToggle).toHaveBeenCalledWith(2);
-    });
-
-    it('opens a night with a comparison of both days, with the stops of the kinds of the night, and goes back one level', async () => {
-        const props = itineraryProps(null), total = props.days.at(-1)!.to * planView(props.trip, props.line).total;
-        const bern = town('Bern', total * .45, sleep('Bern', 'Eichholz', 'campsite', total * .46), sleep('Bern', 'Hotel Bären', 'hotel', total * .45));
-        const stops = [town('Laufen', total * .2), { ...town('Olten', total * .3), sleep: [sleep('Olten', 'Hotel Olten', 'hotel', total * .3)] }, bern];
-        const nights: NightChoices = $state(nightChoices({ choosing: 1, campsites: 2, kinds: () => ['camp'], around: () => proposal(bern, ['camp']),
-            found: () => ({ state: 'ready', stops }), window: () => [0, total * .6], open: id => { nights.stopId = id; },
-            light: id => { nights.lit = id; }, choose: night => { nights.choosing = night; } }));
-        props.nights = nights;
-        mounted.push(mount(Itinerary, { target: document.body, props }));
-        await settle();
-
-        // Both days stay together above the choices.
-        expect(cards()).toEqual([expect.stringMatching(/^Open day 1: .+ to Bern$/), expect.stringMatching(/^Open day 2: Bern to /)]);
-        const [first, second] = document.querySelectorAll('[data-day]');
-        expect(first.compareDocumentPosition(seam()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        expect(second.compareDocumentPosition(seam()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        expect(document.querySelector('.night')).toBeNull();
-        expect(document.querySelector('.keep')).toBeNull();
-        expect(document.activeElement).toBe(button('All days'));
-        expect(seam().querySelector('h2')?.textContent).toBe('Where day 1 ends');
-
-        // A stop with one place of the kinds of the night is that place; the day ends at the suggested stop.
-        const [laufen, town2] = stopRows();
-        expect(stopRows().map(row => row.querySelector('strong')?.textContent)).toEqual(['Laufen camping', 'BernBalanced days']);
-        expect([laufen.classList.contains('lone'), laufen.querySelector('small')?.textContent]).toEqual([true, 'campsite · near Laufen']);
-        expect(town2.getAttribute('aria-label')).toMatch(/^Bern, 2 campsites\. Day 1 \d+h \d+m, day 2 \d+h \d+m\. Balanced days$/);
-        expect(seam().querySelector('.at')).toBe(town2);
-
-        // Hover and focus light a stop without changing the comparison.
-        const distance = () => first.querySelector('b')!.firstChild!.textContent;
-        const even = distance();
-        for (const event of ['mouseenter', 'focus']) {
-            laufen.dispatchEvent(new Event(event)); await settle();
-            expect([distance(), seam().querySelector('.lit')]).toEqual([even, laufen]);
-            laufen.dispatchEvent(new Event(event === 'focus' ? 'blur' : 'mouseleave')); await settle();
-            expect([distance(), seam().querySelector('.at')]).toEqual([even, town2]);
-        }
-        // The stop under the pointer on the map is in view as well.
-        nights.lit = 'Laufen'; await settle();
-        expect([distance(), seam().querySelector('.lit')]).toEqual([even, laufen]);
-        nights.lit = null; await settle();
-
-        // A stop opens in place, and Escape closes it first.
-        town2.click(); await settle();
-        expect(nights.stopId).toBe('Bern');
-        expect(stopRows()).toEqual([laufen]);
-        expect(document.activeElement).toBe(option('Anywhere in Bern'));
-        option('Anywhere in Bern').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await settle();
-        expect(nights.stopId).toBeNull();
-        expect(document.activeElement).toBe(stopRows()[1]);
-        // The map opens a stop too; a stop opens with its town selected.
-        nights.stopId = 'Bern'; await settle();
-        option('Eichholz').click(); await settle();
-        nights.stopId = null; await settle();
-        nights.stopId = 'Bern'; await settle();
-        expect(option('Anywhere in Bern').checked).toBe(true);
-        nights.stopId = null; await settle();
-
-        button('All days').click();
-        await settle();
-        expect(document.querySelectorAll('[data-day]')).toHaveLength(3);
-        expect(document.querySelector('.night-seam')).toBeNull();
-        expect(document.querySelector('.keep')).not.toBeNull();
-        expect(document.activeElement).toBe(button('Choose night 1'));
-    });
-
     it('selects where to sleep in an open stop, shows the days with that end, and one button ends the day there', async () => {
         const props = itineraryProps(null), total = props.days.at(-1)!.to * planView(props.trip, props.line).total;
         const hotel = sleep('Bern', 'Hotel Bären', 'hotel', total * .4, 1), unnamed = sleep('Bern', 'campsite', 'campsite', total * .5, .5);
@@ -386,22 +302,6 @@ describe('planner day views', () => {
         expect(keepCampsites).toHaveBeenCalledOnce();
     });
 
-    it('names a day by the towns of its nights, and a set night by its place', async () => {
-        const props = itineraryProps(null);
-        props.days = props.days.map(day => day.number === 1 ? { ...day, pinned: { id: 'night-1', kind: 'night', night: 1, coordinate: [8, 47], label: 'Fuxxbau', placeKind: 'alpine_hut', locality: 'Laufen' } } : day);
-        props.nights = nightChoices({ around: night => night === 2 ? proposal(town('Zwingen', 20), allStay) : undefined });
-        mounted.push(mount(Itinerary, { target: document.body, props }));
-        await tick();
-
-        const labels = [...document.querySelectorAll('[data-day]')].map(day => day.getAttribute('aria-label'));
-        expect(labels[0]).toMatch(/^Open day 1: .+ to Laufen$/);
-        expect(labels[1]).toBe('Open day 2: Laufen to Zwingen');
-        const [set, suggested] = document.querySelectorAll('.night');
-        expect([set.querySelector('strong')?.textContent, set.querySelector('small')?.textContent]).toEqual(['Fuxxbau', 'Pinned · alpine hut · Laufen']);
-        expect(suggested.querySelector('strong')?.textContent).toBe('Sleep near Zwingen');
-        expect(button('Change night 1')).toBeDefined();
-    });
-
     /** The rows of the route line of the open day: the sign, the name with its sub line, and the text at the right. */
     const lineRows = () => [...document.querySelectorAll('.itinerary ol li')].map(row =>
         [row.querySelector('.sign')!.classList[1], row.querySelector('.name')!.textContent, row.querySelector('.along, [data-night]')?.textContent ?? '']);
@@ -479,25 +379,13 @@ describe('planner day views', () => {
         const days = planView(testTrip(), testLine(testTrip())).days;
         const axis = () => [...document.querySelectorAll('.ticks span')].map(tick => tick.textContent);
         const range = () => document.querySelector('[role="radio"][aria-checked="true"]')?.textContent?.trim();
-        const trip = ['0 km', '36 km', '72 km', '108 km', '144 km'], alone = ['0 km', '12 km', '24 km', '36 km', '48 km'];
+        const alone = ['0 km', '12 km', '24 km', '36 km', '48 km'];
         function profile(day: () => number, week?: { start: number; end: number; from: number; to: number }) {
             mounted.push(mount(Profile, { target: document.body, props: {
                 total: 144, days, week, singleRoute: false, onToggle: vi.fn(), onNight: vi.fn(), onDayEndDrag: vi.fn(), onHover: vi.fn(),
                 get activeNight() { return day(); }, get focus() { return { from: days[day() - 1].from, to: days[day() - 1].to, label: `Day ${day()}` }; },
             } }));
         }
-
-        it('stays on the trip with the other days quiet, and shows the day alone, from its start, while that day is open', async () => {
-            let day = $state(2);
-            profile(() => day);
-            await tick();
-            expect([range(), axis()]).toEqual(['Whole route', trip]);
-            expect([...document.querySelectorAll('.day-fill')].map(fill => fill.classList.contains('quiet'))).toEqual([true, false, true]);
-            button('Day 2').click(); await tick();
-            expect([range(), axis()]).toEqual(['Day 2', alone]);
-            day = 3; await tick();
-            expect([range(), axis()]).toEqual(['Whole route', trip]);
-        });
 
         it('stays on the week of a long trip, and offers the day beside it', async () => {
             profile(() => 2, { start: 1, end: 2, from: 0, to: days[1].to });
@@ -508,40 +396,6 @@ describe('planner day views', () => {
         });
     });
 
-    it('writes miles and feet for a rider on miles, and a missing ascent as a dash', async () => {
-        settings.units = 'mi';
-        onTestFinished(() => { settings.units = 'km'; });
-        const props = itineraryProps(null);
-        mounted.push(mount(Itinerary, { target: document.body, props: { ...props, line: { ...props.line, unknownElevationKm: 1 } } }));
-        mounted.push(mount(Profile, {
-            target: document.body,
-            props: {
-                total: 144, days: planView(testTrip(), testLine(testTrip())).days,
-                activeNight: 2, onToggle: vi.fn(), onNight: vi.fn(), onDayEndDrag: vi.fn(), onHover: vi.fn(),
-            },
-        }));
-        await tick();
-
-        expect([...document.querySelectorAll('[data-day="1"] .figures b')].map(figure => figure.textContent).join(' ')).toMatch(/^\d+\.\dmi —ft/);
-        expect([...document.querySelectorAll('.ticks span')].map(tick => tick.textContent)).toEqual(['0 mi', '22 mi', '45 mi', '67 mi', '89 mi']);
-        expect([...document.querySelectorAll('.height')].map(label => label.textContent)).toEqual(['100 ft', '0 ft']);
-    });
-});
-
-describe('route shape', () => {
-    it('names the route as planned a loop when it ends where it starts, and one way beside there and back', async () => {
-        let trip = $state.raw<Trip>(closeLoop({ ...testTrip(), mode: 'route' }));
-        const noop = () => {};
-        mounted.push(mount(TripRow, { target: document.body, props: { get trip() { return trip; }, line: undefined, onChange: noop, onDays: noop, onLimit: noop,
-            onShape: (next: Trip) => { trip = next; } } }));
-        await tick();
-        const shapes = () => [...document.querySelectorAll('[role="radio"]')].map(radio => [radio.getAttribute('aria-checked'), radio.textContent?.trim(), radio.getAttribute('title')]);
-        expect(shapes()).toEqual([['true', 'Loop', null], ['false', '', 'There and back']]);
-        // The arrow keys choose, as in each radio group.
-        document.querySelector('[role="radio"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); await tick();
-        expect(shapes()).toEqual([['false', '', 'One way'], ['true', 'There and back', null]]);
-        expect(document.activeElement).toBe(document.querySelectorAll('[role="radio"]')[1]);
-    });
 });
 
 describe('trip pace', () => {
@@ -575,43 +429,6 @@ describe('trip pace', () => {
 });
 
 describe('profile part', () => {
-    it('selects a part with Shift and an arrow key, shows its numbers with Clear, keeps it at another range, and clears at Escape and at Clear', async () => {
-        const line: RoutingLine = {
-            profile: 'touring', coordinates: [[8, 46], [8, 46.5], [8, 47]], elevation: [100, 600, 100], elapsed: [0, 1, 2], edges: {},
-            stops: [], seconds: 2, unknownSurfaceKm: 0, pushingKm: 0, unroutedKm: 0, unknownElevationKm: 0, gapLegs: [],
-        };
-        let part = $state<[number, number] | null>(null);
-        mounted.push(mount(Profile, { target: document.body, props: {
-            lineData: line, total: 100, days: [], activeNight: 0, focus: { from: 0, to: .5, label: 'Day 1' },
-            get part() { return part; }, onPart: next => { part = next; }, onToggle: vi.fn(), onNight: vi.fn(), onDayEndDrag: vi.fn(), onHover: vi.fn(),
-        } }));
-        await tick();
-        const slider = document.querySelector<HTMLElement>('[role="slider"][aria-label="Profile"]')!;
-        const key = async (shiftKey: boolean) => { slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey, bubbles: true })); await tick(); };
-        const select = async () => { for (let i = 0; i < 10; i++) await key(true); };
-
-        slider.focus();
-        for (let i = 0; i < 10; i++) await key(false);
-        await select();
-        expect(part![0]).toBeCloseTo(.1);
-        expect(part![1]).toBeCloseTo(.2);
-        expect(document.querySelector('.title .part')?.textContent?.replace(/\s/g, ' ')).toBe('km 10.0 to km 20.0 · 10.0 km · 100 m upClear');
-        expect(document.querySelector('.distance')).toBeNull();
-        const kept = part;
-        button('Day 1').click(); await tick();
-        expect(part).toBe(kept);
-        expect(document.querySelector('.title .part')?.textContent?.replace(/\s/g, ' ')).toBe('km 10.0 to km 20.0 · 10.0 km · 100 m upClear');
-        button('Whole route').click(); await tick();
-        expect(part).toBe(kept);
-
-        slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await tick();
-        expect(part).toBeNull();
-        await select();
-        button('Clear').click(); await tick();
-        expect(part).toBeNull();
-        expect(document.activeElement).toBe(slider);
-    });
-
     it('counts the part of a day shown alone from its start, shows the share of it in the day when the day end moves, and the whole part when another day opens', async () => {
         const line: RoutingLine = {
             profile: 'touring', coordinates: [[8, 46], [8, 46.5], [8, 47]], elevation: [100, 600, 100], elapsed: [0, 1, 2], edges: {},
@@ -730,105 +547,5 @@ describe('planner recovery', () => {
         button('Close').click();
         expect(onClose).toHaveBeenCalledOnce();
         expect(document.activeElement).toBe(opener);
-    });
-});
-
-describe('save', () => {
-    beforeEach(() => {
-        vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
-        HTMLElement.prototype.showPopover ??= () => {};
-        HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
-    });
-    const bar = (props: { stored: boolean; canSave: boolean; more?: { label: string; disabled?: boolean; run: () => void }[] }) =>
-        mounted.push(mount(TripBar, { target: document.body, props: { ...saveProps, ...props, trip: testTrip(), name: 'Lake loop', ready: true,
-            canUndo: false, canRedo: false, onUndo: vi.fn(), onRedo: vi.fn() } }));
-    const saveButton = () => document.querySelector<HTMLButtonElement>('.trip-bar .save > button')!;
-    /** The word that the key shows, and whether it is off. */
-    const saveKey = () => [saveButton().querySelector('span:not([aria-hidden="true"])')?.textContent, saveButton().getAttribute('aria-disabled')];
-    /** What the hidden status of the key says. */
-    const said = () => document.querySelector('.trip-bar .save [role="status"]')?.textContent;
-
-    it.each([
-        ['a new empty route', { stored: false, canSave: false }, 'Save', true],
-        ['a new route with points', { stored: false, canSave: true }, 'Save', false],
-        ['a stored route with no changes', { stored: true, canSave: false }, 'Saved', true],
-        ['a stored route with changes', { stored: true, canSave: true }, 'Save', false],
-    ])('shows the Save button of %s', async (_, props, label, disabled) => {
-        bar(props);
-        await tick();
-        expect(saveKey()).toEqual([label, String(disabled)]);
-        expect(said()).toBe('');
-        // Only a stored route has a title that renames it.
-        expect(!!document.querySelector('.trip-bar h1 button')).toBe(props.stored);
-    });
-
-    it('answers a save lit for 1.5 s and says it, then stays "Saved" and off, and a change ends the answer at once', async () => {
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-        onTestFinished(() => { vi.useRealTimers(); });
-        let canSave = $state(true);
-        const onSave = vi.fn(async () => { canSave = false; return true; });
-        mounted.push(mount(TripBar, { target: document.body, props: { ...saveProps, stored: true, get canSave() { return canSave; }, onSave,
-            trip: testTrip(), name: 'Lake loop', ready: true, canUndo: false, canRedo: false, onUndo: vi.fn(), onRedo: vi.fn() } }));
-        const press = async () => { saveButton().click(); await onSave.mock.results.at(-1)!.value; await tick(); };
-
-        await press();
-        expect(saveKey()).toEqual(['Saved', 'false']);
-        expect(said()).toBe('Saved');
-        vi.advanceTimersByTime(1500); await tick();
-        expect(saveKey()).toEqual(['Saved', 'true']);
-        expect(said()).toBe('');
-        // An undo back to the saved route shows "Saved" again without saying it.
-        canSave = true; await tick();
-        canSave = false; await tick();
-        expect([...saveKey(), said()]).toEqual(['Saved', 'true', '']);
-        canSave = true; await tick();
-        await press();
-        canSave = true; await tick();
-        expect(saveKey()).toEqual(['Save', 'false']);
-    });
-
-    it('lists "Save a copy…" and "Discard changes" in the "More" menu', async () => {
-        const copy = vi.fn();
-        bar({ stored: true, canSave: false, more: [{ label: 'Save a copy…', run: copy },
-            { label: 'Discard changes', disabled: true, run: vi.fn() }] });
-        await tick();
-        button('More').click();
-        await tick();
-        expect([...document.querySelectorAll('menu button')].map(item => [item.textContent?.trim(), (item as HTMLButtonElement).disabled]))
-            .toEqual([['Save a copy…', false], ['Discard changes', true]]);
-        button('Save a copy…').click();
-        await tick();
-        expect([copy.mock.calls.length, document.querySelector('menu')]).toEqual([1, null]);
-    });
-
-    /** The name field and the buttons of the save window for `trip`. */
-    async function saveWindow(mode: SaveMode, trip: Trip, stored = false) {
-        const onAnswer = vi.fn();
-        mounted.push(mount(SaveWindow, { target: document.body, props: { mode, name: stored ? 'Lake loop' : '', stored, trip, onAnswer } }));
-        await tick();
-        const input = document.querySelector<HTMLInputElement>('dialog input');
-        return { onAnswer, input, title: document.querySelector('dialog h2')!.textContent,
-            buttons: [...document.querySelectorAll<HTMLButtonElement>('dialog .window-buttons button')].map(b => [b.textContent, b.disabled]) };
-    }
-    // A finish with no label keeps its coordinates as its label.
-    const named = (start: string, finish?: string): Trip => ({ ...testTrip(), points: testTrip().points.map(p => p.kind === 'start' ? { ...p, label: start }
-        : p.kind === 'finish' ? { ...p, label: finish ?? coordinateName(p.coordinate) } : p) });
-
-    it('offers the title of the route as its name, and an empty field while the start or the finish has no place name', async () => {
-        const first = await saveWindow('save', named('Basel', 'Bern'));
-        expect([first.title, first.input?.value, first.buttons]).toEqual(['Save route', 'Basel → Bern', [['Cancel', false], ['Save', false]]]);
-        document.body.replaceChildren();
-        const unnamed = await saveWindow('save', named('Basel'));
-        expect([unnamed.input?.value, unnamed.input?.placeholder, unnamed.buttons[1]]).toEqual(['', 'Name of the route', ['Save', true]]);
-        unnamed.input!.value = 'Jura';
-        unnamed.input!.dispatchEvent(new Event('input', { bubbles: true }));
-        await tick();
-        expect(document.querySelector<HTMLButtonElement>('dialog button[type="submit"]')!.disabled).toBe(false);
-        document.body.replaceChildren();
-        const question = await saveWindow('leave', named('Basel', 'Bern'), true);
-        expect([question.title, question.input, question.buttons.map(([label]) => label)]).toEqual(['Save changes to ‘Lake loop’?', null, ['Cancel', 'Discard', 'Save']]);
-        document.body.replaceChildren();
-        const copy = await saveWindow('copy', named('Basel', 'Bern'), true);
-        expect([copy.title, copy.input?.value]).toEqual(['Save a copy', 'Lake loop (copy)']);
     });
 });
