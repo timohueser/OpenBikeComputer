@@ -20,7 +20,7 @@ obc-ports = { workspace = true }
 obc-platform = { workspace = true }
 # The shared host glue: the card stores, the typed executor, the frame, the peak-view runtime.
 obc-host-core = { workspace = true }
-# The route source key a converted GPX is attributed with.
+# The OBCR waypoint fields and byte I/O the route codec writes.
 obc-formats = { workspace = true }
 # `StoreError::NotFound` — how a card with no map yet answers.
 obc-storage = { workspace = true }

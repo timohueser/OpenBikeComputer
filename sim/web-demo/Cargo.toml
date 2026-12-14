@@ -10,8 +10,6 @@ description = "The landing page's thin wasm host: the shared firmware crates + a
 # (the ≈277 KB cache overflows the default 1 MiB wasm stack via a plain `Box::new` in debug
 # builds).
 obc-reader = { workspace = true, features = ["alloc"] }
-# `alloc` gives us `NavScratch::new_boxed` — same story for the ~39 KB A* table.
-obc-route = { workspace = true, features = ["alloc"] }
 # The host owns the boxed RenderScratch it lends App each frame.
 obc-render = { workspace = true }
 obc-elevation = { workspace = true }
@@ -38,5 +36,6 @@ console_error_panic_hook = { workspace = true }
 
 [dev-dependencies]
 obc-formats = { workspace = true }
+obc-route = { workspace = true }
 obc-storage = { workspace = true }
 tempfile = { workspace = true }

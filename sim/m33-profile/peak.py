@@ -94,7 +94,6 @@ def main():
         "in_read": False,
         "instr": [0] * n_stages,
         "read_instr": [0] * n_stages,
-        "passes": [0] * n_stages,
         "reads": [0] * n_stages,
         "bytes": [0] * n_stages,
         "deepest": [0] * n_stages,
@@ -107,7 +106,6 @@ def main():
         "low": (stack_top, 0),  # the lowest SP of the run, and its stage
         "read_low": (stack_top, 0),
         "read_len": 0,
-        "setup_reads": 0,
         "frames": {},
         "failed": None,
     }
@@ -162,7 +160,6 @@ def main():
             uc.emu_stop()
         elif 0x10 <= value < 0x10 + n_stages:
             st["stage"] = value - 0x10
-            st["passes"][st["stage"]] += 1
             st["stage_sp"] = st["min_sp"] = uc.reg_read(A.UC_ARM_REG_SP)
             calls.clear()
         elif value == 0x20:
@@ -175,9 +172,7 @@ def main():
                 st["frames"][stage] = bytes(uc.mem_read(addr_of["FB"], W * H))
             st["stage"] = None
         elif value == 0x30:
-            if st["stage"] is None:
-                st["setup_reads"] += 1
-            else:
+            if st["stage"] is not None:
                 stage = st["stage"]
                 st["reads"][stage] += 1
                 st["bytes"][stage] += st["read_len"]

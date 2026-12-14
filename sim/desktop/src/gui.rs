@@ -19,7 +19,6 @@ use obc_app::{App, AppState, CameraMode, Dirty, Gesture};
 use obc_display::FbDevice64;
 use obc_host_core::{ActiveRouteSession, HostLoop, HostPlatform};
 use obc_ports::{Button, Fix, InputClock, RideClock, Sensors, SettingsSaveError, SettingsStore};
-use obc_route::RouteReader;
 
 use obc_replay::{gpx::Track, BaroSensor, GpxPlayer};
 
@@ -34,7 +33,7 @@ use crate::sim_location::SimLocationSource;
 use obc_host_core::frame;
 use obc_host_core::{DeviceInput, FileSettingsStore, TrackStore};
 use obc_host_core::{FlatRideStore as RideStore, RideRepository};
-use obc_host_core::{FlatRouteStore as RouteStore, FlatTripStore as TripStore, RouteRepository};
+use obc_host_core::{FlatRouteStore as RouteStore, FlatTripStore as TripStore};
 
 use crate::Args;
 
@@ -334,46 +333,28 @@ impl SimGui {
         }));
 
         // Seed the panel mirrors from the initial fix so the widgets open at the real position.
-        let panel = match loc.current() {
-            Some(f) => PanelState {
-                lat_deg: f.lat as f64 / 1e6,
-                lon_deg: f.lon as f64 / 1e6,
-                heading_deg: f.course.unwrap_or_else(|| {
-                    peak_profile.map(|profile| profile.default_heading_q4 as f32 / 4.0).unwrap_or(0.0)
-                }),
-                compass_deg: f.course.unwrap_or_else(|| {
-                    peak_profile.map(|profile| profile.default_heading_q4 as f32 / 4.0).unwrap_or(0.0)
-                }),
-                ble: obc_app::BleStatus::DISCONNECTED,
-                upload_sel: 0,
-                trip_sel: 0,
-                gps_time: args.clock.is_none(),
-                clock_offset_secs: 0,
-            },
-            None => PanelState {
-                lat_deg: 0.0,
-                lon_deg: 0.0,
-                heading_deg: 0.0,
-                compass_deg: 0.0,
-                ble: obc_app::BleStatus::DISCONNECTED,
-                upload_sel: 0,
-                trip_sel: 0,
-                gps_time: args.clock.is_none(),
-                clock_offset_secs: 0,
-            },
+        let heading_deg = args
+            .heading
+            .unwrap_or_else(|| peak_profile.map(|profile| profile.default_heading_q4 as f32 / 4.0).unwrap_or(0.0));
+        let panel = PanelState {
+            lat_deg: fix_lat as f64 / 1e6,
+            lon_deg: fix_lon as f64 / 1e6,
+            heading_deg,
+            compass_deg: heading_deg,
+            ble: obc_app::BleStatus::DISCONNECTED,
+            upload_sel: 0,
+            trip_sel: 0,
+            gps_time: args.clock.is_none(),
+            clock_offset_secs: 0,
         };
 
         // Boot at the device's real power-on state. The headless `--png` path opens straight on
         // the map instead.
         let mut app = App::new_idle(state);
-        if app.state.user_fix.is_some() {
-            let mut loc = crate::sim_location::SimLocationSource::new(app.state.user_fix);
-            app.tick(obc_ports::RideClock(0), obc_ports::Sensors::new(&mut loc), None);
-        }
         tracks.offer_recovery(&mut app);
         // Seed the live settings from the persisted store, falling back to a factory-fresh device
         // on a first run or an unreadable file, as the device's boot path does.
-        let mut settings_store = FileSettingsStore::open(args.settings_path());
+        let mut settings_store = FileSettingsStore::open("obc-settings.bin");
         let boot_settings = settings_store.load().unwrap_or(obc_app::Settings::FACTORY);
         app.set_settings(boot_settings);
         args.stamp_initial_clock(&mut app);
@@ -428,8 +409,8 @@ impl SimGui {
             input: DeviceInput::new(),
             gpx: None,
             baro: BaroSensor::new(),
-            compass: SimCompass::new(),
-            sim_sensors: crate::sim_sensors::SimSensors::new(),
+            compass: SimCompass::default(),
+            sim_sensors: crate::sim_sensors::SimSensors::default(),
             gpx_label: None,
             gpx_error: None,
             quit: false,
@@ -458,8 +439,7 @@ impl SimGui {
         };
         gui.note_card_commit();
         gui.app.set_routes_with_ids(gui.store.catalog(), gui.store.ids());
-        gui.app.set_trips(&gui.trip_store.inputs());
-        gui.app.set_trip_progress(gui.trip_store.progress().iter().cloned());
+        obc_host_core::TripCatalog::refeed(&gui.trip_store, &mut gui.app);
         let join = obc_host_core::day_join(&gui.app, &gui.store, &gui.trip_store);
         gui.app.set_day_join(join);
         gui.app.set_rides(gui.ride_store.catalog(), gui.ride_store.trip_names());
@@ -529,11 +509,7 @@ impl SimGui {
         let ui_now = self.input.now_ms();
         let gestures = core::mem::take(&mut self.pending_gestures);
         let mut plan = {
-            let route_src = self.store.active_source();
-            let route = match (self.session.index(), route_src) {
-                (Some(idx), Some(s)) => Some(RouteReader::new(idx, s)),
-                _ => None,
-            };
+            let route = frame::active_route(&self.session, &self.store);
             // Drive the app from whichever location source is active. A loaded GPX replay takes
             // over from the manual panel fix, as the device's GPS would.
             if let Some(player) = self.gpx.as_mut() {

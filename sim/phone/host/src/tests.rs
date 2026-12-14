@@ -186,10 +186,13 @@ fn a_gpx_route_imports_as_the_shared_conversion_attributed_to_the_card_map() {
     std::fs::write(&gpx, format!("{}\n  </trkseg></trk>\n</gpx>\n", &full[..end])).expect("the short GPX is written");
     let mut host = open(&card, &directory);
     let id = host.import_route(&gpx).expect("the GPX converts and imports");
-    let expected =
-        convert_gpx(&gpx, obc_route::BikeType::Road, Some((&host.device.map.reader(), host.attribution_key())))
-            .expect("the same conversion outside the host")
-            .0;
+    let expected = convert_gpx(
+        &gpx,
+        obc_route::BikeType::Road,
+        Some((&host.device.map.reader(), host.device.map.source().route_key())),
+    )
+    .expect("the same conversion outside the host")
+    .0;
     let source = host.device.routes.source(id).unwrap();
     let mut stored = vec![0; source.len() as usize];
     source.read_at(0, &mut stored).unwrap();
@@ -289,7 +292,6 @@ fn a_raised_cue_is_taken_once_as_its_rendered_pattern() {
         assert!(obc_ios_take_sound(&mut *host, 48_000, &mut len).is_null(), "a cue plays once");
         host.sound = Some(Sound::Stop);
         assert!(!obc_ios_take_sound(&mut *host, 48_000, &mut len).is_null(), "stop is distinct from no command");
-        assert_eq!(len, 0);
         assert_eq!(len, 0);
     }
     drop(host);
