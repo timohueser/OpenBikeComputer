@@ -498,7 +498,7 @@ fn the_trip_card_auto_closes_like_the_family() {
 
 #[test]
 fn a_trip_upload_for_an_unknown_id_is_dropped() {
-    // Defensive, like the route twin: an unknown id means the trip vanished again already.
+    // Defensive: the rescan lands first, so an unknown id means the trip vanished again already.
     let mut app = idle_app();
     app.on_trip_uploaded(99, false);
     assert!(matches!(app.top_screen(), Screen::Home(_)), "no popup for a trip the catalog doesn't hold");
