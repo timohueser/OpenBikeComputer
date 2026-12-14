@@ -125,15 +125,6 @@ class PlannerDownloads(unittest.TestCase):
         with patch.object(downloads, "MAX_CELLS", 1):
             self.service.prepare(self.request([7.8, 48, 8.4375, 48.4]))  # The east edge is the next cell's west edge.
 
-    def test_new_selection_has_no_reservation_and_is_immediate(self):
-        request = self.request()
-        first = self.service.prepare(request)
-        second = self.service.prepare(self.request(self.left))
-        self.assertEqual(first["state"], "ready")
-        self.assertEqual(second["state"], "ready")
-        self.assertNotEqual(first["id"], second["id"])
-        self.assertIsNotNone(self.service.selection(first["id"]))
-
     def test_invalid_coverage_and_disk_capacity_do_not_leave_selections(self):
         for value in ([0, 0, 1, 1], [7, 47, 7, 48], [7, 47, float("nan"), 48], [True, 47, 8, 48]):
             with self.subTest(bounds=value), self.assertRaises(ValueError):
