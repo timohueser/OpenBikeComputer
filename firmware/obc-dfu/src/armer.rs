@@ -10,11 +10,11 @@
 //! the [`StagedRef`]'s `len`/`crc32` stay raw-image values (`obcu-update.md`). The install engine
 //! consumes it with the same skip arithmetic.
 
-use crate::crc32::Crc32;
 use crate::engine::IoError;
 use crate::image::{ImageHeader, HEADER_LEN, MAX_IMAGE_LEN};
 use crate::sig::{PublicKey, Verifier, SIG_LEN, SIG_SCHEME_ED25519};
 use crate::state::{BootState, Extent, LastOutcome, OutcomeKind, StagedRef, MAX_EXTENTS};
+use obc_crc::Crc32;
 
 /// Why the staging scan rejected the staged update package. The UI shows these verbatim through
 /// [`describe`](ScanError::describe), so the variants are user-actionable, not internal.

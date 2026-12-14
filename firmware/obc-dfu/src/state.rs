@@ -8,9 +8,9 @@
 //! The `generation` counter labels an arm so a recorded [`LastOutcome`] can be tied back to it (see
 //! [`verdict`]). Nothing compares generations to reject a page.
 
-use crate::crc32::crc32;
 use crate::engine::RRAM_LINE_LEN;
 use crate::image::{ImageHeader, HEADER_LEN};
+use obc_crc::crc32;
 
 /// A reader can pass the whole page to [`BootState::decode`].
 pub const PAGE_LEN: usize = 4096;

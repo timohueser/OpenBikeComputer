@@ -26,7 +26,7 @@
 //! rather than pin it, so the bootloader derives its VRI base from the staged image and not from a
 //! hard-coded offset.
 
-use crate::crc32::Crc32;
+use obc_crc::crc32;
 
 /// The carve's total length: five 4 KB RRAM pages, matching the RAM carve the image executes in.
 /// The board `build.rs` sizes its `SEMMC_STAGE` linker region from this constant, and `obc-boot`'s
@@ -53,9 +53,7 @@ const _: () = assert!(STAGE_HEADER_LEN + STAGED_IMAGE_LEN <= STAGE_LEN);
 /// `None` when the blob is not the staged image. The CRC covers the raw blob bytes only; the
 /// magic, the version and the length protect the header itself.
 pub fn encode_stage_header(blob: &[u8]) -> Option<[u8; STAGE_HEADER_LEN]> {
-    let mut crc = Crc32::new();
-    crc.update(blob);
-    if blob.len() != STAGED_IMAGE_LEN || crc.finalize() != STAGED_IMAGE_CRC32 {
+    if blob.len() != STAGED_IMAGE_LEN || crc32(blob) != STAGED_IMAGE_CRC32 {
         return None;
     }
     let mut h = [0u8; STAGE_HEADER_LEN];
@@ -82,9 +80,7 @@ pub fn validate_stage(carve: &[u8]) -> Option<&[u8]> {
         return None;
     }
     let blob = &carve[STAGE_HEADER_LEN..STAGE_HEADER_LEN + len];
-    let mut crc = Crc32::new();
-    crc.update(blob);
-    if crc.finalize() != want {
+    if crc32(blob) != want {
         return None;
     }
     Some(blob)
