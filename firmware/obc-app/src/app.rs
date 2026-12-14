@@ -3787,7 +3787,7 @@ mod tests {
         obc_ports::GpsTime { utc: DateTime { year: 2026, month: 6, day: 30, hour, minute }, second }
     }
 
-    /// `clock_is_set` can be true from the seeded set-point while `clock_trusted` is not.
+    /// The clock can be established from the seeded set-point while `clock_trusted` is not.
     #[test]
     fn boot_clock_is_untrusted() {
         let mut app = App::new(AppState::new(0, 0, 1.0));
