@@ -15,7 +15,7 @@
 //!    an unsigned OBCU container into a fresh rollback reserve, and extent-resolved the same way.
 //!    A page that does not name the running image is made to name it first. Only an `Idle` page
 //!    arms: an unkept trial refuses, because its own rollback is the only one in reserve.
-//! 3. Compose and write `Armed` (generation is the old page's plus 1) to the BOOT_STATE page: one
+//! 3. Compose and write `Armed` (generation is the last outcome's plus 1) to the BOOT_STATE page: one
 //!    CRC-framed blob in whole 16-byte RRAMC lines, with no torn intermediate.
 //! 4. A brief beat to flush the status lines to the host, then the reset (`board::reset`).
 //!

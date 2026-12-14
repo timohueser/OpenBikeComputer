@@ -231,22 +231,41 @@ fn set_day_intervals(sched: &mut Schedule, day: usize, intervals: &[Interval]) -
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /// If a rule carries a month, date or season selector, strip it and return the in-season body to
-/// bake. The common form is `<selector>: <body>`; a bare month token with no colon is treated as
-/// seasonal with nothing stripped.
+/// bake. The selector is either `<selector>: <body>` or leading date tokens with no colon
+/// (`Jun-Aug Sa 22:00-02:00`); a month token anywhere else is flagged seasonal with nothing
+/// stripped.
 fn strip_season_selector(rule: &str) -> Option<&str> {
-    // `<selector>: <body>` form. Only treat the prefix as a season selector when it mentions a
-    // month, so a `HH:MM` time is never mis-split.
+    // Only treat the prefix as a season selector when it mentions a month, so a `HH:MM` time is
+    // never mis-split.
     if let Some((prefix, rest)) = rule.split_once(':') {
         if MONTHS.iter().any(|m| prefix.contains(m)) {
-            return Some(rest);
+            let time_colon =
+                prefix.ends_with(|c: char| c.is_ascii_digit()) && rest.starts_with(|c: char| c.is_ascii_digit());
+            return Some(if time_colon { after_date_tokens(rule).unwrap_or(rest) } else { rest });
         }
     }
-    // A bare month token with no colon selector is rare: flag seasonal, but there is no clean
-    // in-season body to extract, so keep the rule unchanged and let `apply_rule` handle it.
-    if MONTHS.iter().any(|m| rule.split(|c: char| !c.is_ascii_alphanumeric()).any(|tok| tok == *m)) {
-        return Some(rule);
+    if has_month_token(rule) {
+        return Some(after_date_tokens(rule).unwrap_or(rule));
     }
     None
+}
+
+fn has_month_token(s: &str) -> bool {
+    s.split(|c: char| !c.is_ascii_alphanumeric()).any(|tok| MONTHS.contains(&tok))
+}
+
+/// The rule after its leading date tokens (`Jun-Aug`, `Jun 1-Aug 31`), or `None` when it does not
+/// start with a date selector that names a month.
+fn after_date_tokens(rule: &str) -> Option<&str> {
+    let is_date = |tok: &str| has_month_token(tok) || tok.bytes().all(|b| b.is_ascii_digit() || b == b'-');
+    let mut rest = rule;
+    while let Some((tok, tail)) = rest.split_once(' ') {
+        if !is_date(tok) {
+            break;
+        }
+        rest = tail.trim_start();
+    }
+    has_month_token(&rule[..rule.len() - rest.len()]).then_some(rest)
 }
 
 /// Split a rule into its leading weekday/named selector and the body (intervals or
@@ -516,6 +535,14 @@ mod tests {
         }
         assert_eq!(s.flags & FLAG_SEASONAL, FLAG_SEASONAL, "seasonal flag set");
         assert_eq!(s.flags & FLAG_TRUNCATED, 0, "not truncated");
+    }
+
+    #[test]
+    fn parse_seasonal_without_colon_matches_with_colon() {
+        let s = parse("Jun-Aug Sa 22:00-02:00").unwrap();
+        assert_eq!(s, parse("Jun-Aug: Sa 22:00-02:00").unwrap());
+        assert_eq!(day(&s, 5), [iv(88, 8), Interval::default()]);
+        assert_eq!(s.flags, FLAG_SEASONAL);
     }
 
     #[test]

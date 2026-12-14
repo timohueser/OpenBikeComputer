@@ -185,8 +185,9 @@ parks the record (§4.3). A rewind sets the first line and clears the other seve
 `Generation` is a diagnostic breadcrumb, **not** a replay guard. It is carried for `Armed` and
 `Trial`, and recorded inside the `Idle` payload's **Last Outcome** record (§2.2). Its one consumer
 is the app's boot-outcome reconcile, which matches the recorded generation against the arm marker it
-left behind. Nothing compares generations to *reject* a page. `Idle` pins the header field to `0`,
-so the counter is not monotonic across a cycle (`Idle 0 → Armed 1 → Idle 0`). A page that fails
+left behind. Nothing compares generations to *reject* a page. `Idle` pins the header field to `0`;
+an arm from `Idle` takes its Last Outcome's generation plus one (`1` with no outcome), so two arms
+in a row never share a generation (`Armed 1 → Idle (outcome 1) → Armed 2`). A page that fails
 its CRC frame decodes to `Idle` regardless of generation (§2.4).
 
 ### 2.2 Payload by State Tag
