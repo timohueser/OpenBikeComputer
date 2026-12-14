@@ -424,6 +424,27 @@ mod tests {
     }
 
     #[test]
+    fn a_run_that_changes_an_r2_target_starts_only_with_the_id_of_its_review() {
+        use crate::target::Target;
+        let texts = ("a publish to `prod`", "obc data publish prod --dry-run`", "Publish");
+        let remote = |prefix: &str| {
+            Target::R2(crate::r2::Remote {
+                public: "https://example.org".into(),
+                bucket: "bucket".into(),
+                prefix: prefix.into(),
+            })
+        };
+        for target in [remote(""), remote("test/x")] {
+            let error = approved(&target, (false, true), texts).unwrap_err();
+            assert_eq!(error.code, Code::Usage, "`--yes` does not stand for the review");
+            assert!(error.message.contains("starts only with `--expect ID`"), "{}", error.message);
+            assert!(error.fix.contains("obc data publish prod --dry-run"), "{}", error.fix);
+            approved(&target, (true, true), texts).unwrap();
+        }
+        approved(&Target::Dir("target".into()), (false, false), texts).unwrap();
+    }
+
+    #[test]
     fn a_run_stopped_while_it_starts_ends_stopped_without_its_work() {
         let fixture = crate::engine::tests::fixture("api-stopped");
         let id = runs::reserve(&fixture.store, &["source".into(), "refresh".into(), "earth".into()]).unwrap();

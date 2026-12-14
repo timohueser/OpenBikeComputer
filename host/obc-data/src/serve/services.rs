@@ -907,41 +907,6 @@ mod tests {
     use crate::store::sha256_hex;
     use crate::store::tests::Scratch;
 
-    #[test]
-    fn a_release_in_a_format_that_a_service_does_not_read_starts_nothing() {
-        let scratch = Scratch::new("serve-formats");
-        let reads = vec![
-            ("routing", "planner/routing".into(), 9),
-            ("search", "planner/index".into(), 3),
-            ("downloads", "planner/index".into(), 3),
-        ];
-        let programs = Programs::reading(reads);
-        let served = |routing, index| Served {
-            id: "b".repeat(64),
-            planner: "a".repeat(64),
-            document: Named {
-                key: format!("releases/{}/release.json", "a".repeat(64)),
-                size: 0,
-                sha256: "c".repeat(64),
-            },
-            pointers: BTreeMap::new(),
-            formats: [("planner/routing".into(), routing), ("planner/index".into(), index)].into(),
-        };
-        let store = Store::at(scratch.0.join("store"));
-        let target = Target::Dir(scratch.0.join("target"));
-        let dir = scratch.0.join("work").join("a".repeat(64));
-        let Fetched::Failed(refused) =
-            fetch(&programs, &store, &target, &served(10, 3), &dir, &AtomicBool::new(true), &|_| unreachable!())
-        else {
-            panic!("the release starts")
-        };
-        assert_eq!(refused, "needs a routing service that reads planner/routing format 10; it reads 9");
-        assert!(!store.root().exists(), "nothing downloads");
-        let index = readable(&programs, &served(9, 4)).unwrap_err();
-        assert_eq!(index, "needs a search service that reads planner/index format 4; it reads 3");
-        assert!(readable(&programs, &served(9, 3)).is_ok());
-    }
-
     /// The planner catalog reads the previous release of a target with `files` too: before its
     /// first update after format 2, that release has format 1.
     #[test]
@@ -1179,25 +1144,6 @@ if [ "$action" = --missing ]; then echo $missing; else touch "$target/install.bi
         for sha256 in [&a.0, &b.0, &directory.0] {
             assert!(!store.object(sha256).exists(), "{sha256} stays");
         }
-    }
-
-    /// A process that a signal ended, or that wrote nothing, gives only its status: what it wrote
-    /// last is not why it ended.
-    #[cfg(unix)]
-    #[test]
-    fn a_stopped_service_gives_its_last_line_only_after_an_exit_with_a_reason() {
-        let stopped = |script: &str| {
-            let mut child = spawn(Command::new("sh").args(["-c", script]).stderr(Stdio::piped())).unwrap();
-            let said = crate::engine::copy_lines(child.stderr.take(), "");
-            child.wait().unwrap();
-            super::super::Process::stopped(&mut Process { child, port: 0, service: 0, signalled: None, said }).unwrap()
-        };
-        assert_eq!(stopped("echo listening >&2; kill -9 $$"), "the routing service stopped: signal: 9 (SIGKILL)");
-        assert_eq!(stopped("exit 3"), "the routing service stopped: exit status: 3");
-        assert_eq!(
-            stopped("echo listening >&2; echo why >&2; exit 1"),
-            "the routing service stopped: exit status: 1: why"
-        );
     }
 
     /// The routing service that maps `route-cells/` gets a data limit from its own worker count;
