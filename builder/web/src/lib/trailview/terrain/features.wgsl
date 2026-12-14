@@ -170,12 +170,19 @@ fn mask_quad(texels: texture_2d_array<f32>, level: u32, page: u32, whole: vec2i,
 
 // A narrow tread can fall between samples on opposite sides. Its signed distance stays linear
 // across the middle. At joins keep the outline if the four samples disagree on the frame.
-fn path_edge(m: vec4f, span: f32, across: f32, half: f32, outline: f32) -> f32 {
+fn path_edge(m: vec4f, span: f32, across: f32, half: f32, outline: f32, normals: vec4u) -> f32 {
     let top = m[1] - m[0];
     let bottom = m[3] - m[2];
     let vertical = max(abs(m[2] - m[0]), abs(m[3] - m[1]));
     // A metre across per metre at most, with room for quantization, and similar slopes on opposite edges.
     let same_frame = max(vertical, max(abs(top), abs(bottom))) < 1.1 * span && abs(top - bottom) < 0.5 * span;
+    // Between parallel paths the signed distances can look linear but run backwards.
+    for (var i = 0; i < 4; i++) {
+        let slope = select(top + bottom, m[2] - m[0] + m[3] - m[1], normals[i] > 2u);
+        if (normals[i] == 0u || select(-slope, slope, (normals[i] & 1u) != 0u) <= span) {
+            return outline;
+        }
+    }
     return select(outline, abs(across) - half, same_frame);
 }
 
@@ -215,9 +222,13 @@ fn mask_in(texels: texture_2d_array<f32>, s: vec2f, level: u32, page: u32, paint
     let y = nearest.y;
     let span = texel_metres(level, whole.y);
     let sleepers = y + dot(t.part - vec2f(offset), ahead) * span / SLEEPER_SPACING_M;
-    let past = select(u32(round(y * 255.0)), 0u, (byte & 15u) >= RAIL_CODE);
-    if (paint && level == MASK_LEVEL && same_kind && is_trodden(past)) {
-        edge = path_edge(m, span, across, half, edge);
+    var past = select(u32(round(y * 255.0)), 0u, (byte & 15u) >= RAIL_CODE);
+    if (paint && is_trodden(past)) {
+        if (level == MASK_LEVEL && same_kind) {
+            let normals = vec4u(round(vec4f(ab[0].y, ab[1].y, ab[2].y, ab[3].y) * 255.0)) & vec4u(MARKED_BIT - 1u);
+            edge = path_edge(m, span, across, half, edge, normals);
+        }
+        past &= ~(MARKED_BIT - 1u);
     }
     return Mask(edge, vec2u(byte & 15u, byte >> 4u), level, away, half, sleepers, across, axis, walk_metres(past), is_trodden(past), is_marked(past), page);
 }

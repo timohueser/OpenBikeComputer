@@ -201,7 +201,7 @@ fn s_surface(k: Hit) -> vec2f {
 struct OwnerOut {
     // The surface, owner's metres across, paint's metres across (along for rails), owner's half-width.
     @location(0) frame: vec4f,
-    // The line, and from bit 16 its part: 0 the carriageway, 1 the shoulder, 2 the paint's reach past it.
+    // The line, its part in bits 16–17 (carriageway, shoulder, paint only), then the direction across.
     @location(1) owner: u32,
     @builtin(frag_depth) depth: f32,
 }
@@ -224,7 +224,9 @@ fn owner_fragment(in: VOut) -> OwnerOut {
     let surface = s_surface(k);
     let along = mix(mf(k.wa + 3u), mf(k.wa + M_SAMPLE + 3u), k.t);
     out.frame = vec4f(surface.x, k.across, select(surface.y, along, (k.ln.rank & H_RAIL) != 0u), k.half);
-    out.owner = k.line | (part << 16u);
+    // Dominant direction of increasing signed distance in texel space: +x, -x, +y, -y.
+    let normal = select(select(4u, 3u, k.u.x > 0.0), select(2u, 1u, k.u.y < 0.0), abs(k.u.y) >= abs(k.u.x));
+    out.owner = k.line | (part << 16u) | (normal << 18u);
     out.depth = depth;
     return out;
 }

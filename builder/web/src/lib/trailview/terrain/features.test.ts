@@ -7,12 +7,15 @@ const value = (source: string, name: string) => Number(new RegExp(`const ${name}
 
 describe('the feature mask', () => {
     it('paints a narrow tread between samples but keeps the outline across incompatible path directions', () => {
-        const { path_edge: edge } = shaderFunctions<{ path_edge: (m: number[], span: number, across: number, half: number, outline: number) => number }>(features, ['path_edge']);
+        const { path_edge: edge } = shaderFunctions<{ path_edge: (m: number[], span: number, across: number, half: number, outline: number, normals: number[]) => number }>(features, ['path_edge']);
         // A 1.2 m path halfway between columns 1.6 m apart. All four samples lie 0.2 m outside.
         const straight = [-0.8, 0.8, -0.8, 0.8];
-        expect(edge(straight, 1.6, 0, 0.6, 0.2)).toBe(-0.6);
-        expect(edge(straight, 1.6, -0.6, 0.6, 0.2)).toBe(0);
-        expect(edge([-0.8, 0.8, 0.8, -0.8], 1.6, 0, 0.6, 0.2)).toBe(0.2);
+        expect(edge(straight, 1.6, 0, 0.6, 0.2, [1, 1, 1, 1])).toBe(-0.6);
+        expect(edge(straight, 1.6, -0.6, 0.6, 0.2, [1, 1, 1, 1])).toBe(0);
+        expect(edge([-0.8, 0.8, 0.8, -0.8], 1.6, 0, 0.6, 0.2, [1, 1, 1, 1])).toBe(0.2);
+        // Two parallel paths 3.2 m apart give the same samples with the opposite normal.
+        expect(edge(straight, 1.6, 0, 0.6, 0.2, [2, 2, 2, 2])).toBe(0.2);
+        expect(edge([0.8, 0.8, -0.8, -0.8], 1.6, 0, 0.6, 0.2, [4, 4, 4, 4])).toBe(-0.6);
     });
 
     it('counts a sidewalk way in the placement core without extending to a slope or a bank', () => {

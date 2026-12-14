@@ -128,6 +128,10 @@ fn stamp(@builtin(global_invocation_id) id: vec3u) {
             mask = mask_texel(true, false, sp.core, sp.across, sp.half, finish, s);
             let across = select(sp.paint, sp.across, sp.painted == M_NONE || (finish & M_RAIL) != 0u);
             paint = paint_of(sp.painted != M_NONE, finish, sp.d_paved, across, sp.paint);
+            // A trodden path has no sidewalk. Its paint carries the stroke normal in the width bits.
+            if ((finish & 0xffu) == 6u) {
+                paint.y += f32(sp.normal) / 255.0;
+            }
         } else {
             mask = model_mask(mp, s);
             paint = paint_texel(mp);
@@ -277,6 +281,7 @@ fn paint_of(painted: bool, finish: u32, d_paved: f32, across_m: f32, along: f32)
 // none), the owner's surface where its carriageway or shoulder holds the texel (else NONE), the distances, the frame
 // of the owner, and the greatest fill and least cut.
 struct StrokePoint {
+    normal: u32,
     block: u32,
     painted: u32,
     paved: f32,
@@ -306,7 +311,8 @@ fn stroke_point(job: StampJob, id: vec3u, reach: f32) -> StrokePoint {
     sp.core = min(dist.y, dist.x);
     sp.band = max(-dist.z, 0.0);
     sp.painted = select(M_NONE, owner & 0xffffu, some && dist.x < reach);
-    sp.paved = select(NONE, frame.x, some && (owner >> 16u) < 2u);
+    sp.paved = select(NONE, frame.x, some && ((owner >> 16u) & 3u) < 2u);
+    sp.normal = owner >> 18u;
     sp.across = select(M_FAR, frame.y, some);
     sp.paint = frame.z;
     sp.half = frame.w;
