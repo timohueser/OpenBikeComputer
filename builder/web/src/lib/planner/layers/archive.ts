@@ -67,8 +67,6 @@ export interface Tiles<T> {
     loaded(z: number, x: number, y: number): T | null | undefined;
     /** Changes when a tile arrives or leaves. */
     readonly version: number;
-    /** Decoded bytes in the cache. */
-    readonly held: number;
 }
 
 function waiting<T>(load: Promise<T>, signal?: AbortSignal): Promise<T> {
@@ -125,7 +123,6 @@ export function cachedTiles<T>(load: (z: number, x: number, y: number, signal: A
             return entry.tile;
         },
         get version() { return version; },
-        get held() { return held; },
     };
 }
 
