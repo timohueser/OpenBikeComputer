@@ -23,9 +23,14 @@ fn positional_ids(n: usize) -> Vec<crate::CatalogObjectId> {
     (0..n as crate::CatalogObjectId).collect()
 }
 
-/// Whether one pass owes the platform a settings write.
-fn settings_dirty(app: &mut App) -> bool {
-    quiet_pass(app, 0).effects.settings.take().is_some()
+/// Whether one pass at `ms` owes the platform a settings write.
+fn settings_dirty(app: &mut App, ms: u32) -> bool {
+    quiet_pass(app, ms).effects.settings.take().is_some()
+}
+
+/// The screen names of the stack, bottom first.
+fn shape(app: &App) -> Vec<&'static str> {
+    app.ui.stack.iter().map(Screen::name).collect()
 }
 
 /// A throwaway [`Settings`] to satisfy [`Ctx`]'s `&mut` borrow. Each call leaks a fresh block,
@@ -604,7 +609,7 @@ fn the_catalog_feed_replaces_the_previous_catalog() {
     assert!(app.routes().is_empty(), "a rescan replaces the catalog rather than appending");
 }
 
-/// Ids for [`test_routes`] — deliberately non-positional, so an index-as-id shortcut can't pass.
+/// Ids for [`routes`] — deliberately non-positional, so an index-as-id shortcut can't pass.
 const IDS3: [crate::CatalogObjectId; 3] = [10, 20, 30];
 
 #[test]
@@ -1063,11 +1068,10 @@ fn bike_type_is_picked_from_the_route_plan_sheet_and_persists_across_reboot() {
     // A page slide owns the sheet's input while it runs, so each gesture waits for the last slide
     // to land, on a clock that only moves forward.
     let mut ms = 0;
-    let owes_a_save = |app: &mut App, ms: u32| quiet_pass(app, ms).effects.settings.take().is_some();
 
     assert!(app.apply_chord(crate::input::Chord::Context), "the confirm card declares a context");
     assert!(matches!(app.top_screen(), crate::Screen::ContextDrawer(_)), "the sheet, over the card");
-    assert!(!owes_a_save(&mut app, ms), "opening a sheet changes no setting");
+    assert!(!settings_dirty(&mut app, ms), "opening a sheet changes no setting");
 
     // Row 0 is the only row: press into its editor, browse two types on, commit.
     app.apply_gesture(Gesture::Press);
@@ -1079,7 +1083,7 @@ fn bike_type_is_picked_from_the_route_plan_sheet_and_persists_across_reboot() {
     ms += 400;
     app.advance_animations(obc_ports::InputClock(ms));
     assert_eq!(app.settings().bike_type, BikeType::Mtb, "Select wrote the type the editor was on");
-    assert!(owes_a_save(&mut app, ms), "a drawer is not a settings subtree: the save is armed now");
+    assert!(settings_dirty(&mut app, ms), "a drawer is not a settings subtree: the save is armed now");
 
     app.apply_gesture(Gesture::Back);
     assert!(matches!(app.top_screen(), crate::Screen::PoiDetail(_)), "the card is still under it");
@@ -1110,17 +1114,17 @@ fn the_map_sheet_reaches_all_three_settings_and_survives_a_reboot() {
 
     app.apply_gesture(Gesture::Press);
     assert!(!app.settings().map_clock, "row 0 flipped the clock");
-    assert!(settings_dirty(&mut app), "a drawer is not a settings subtree: the save is armed now");
+    assert!(settings_dirty(&mut app, 0), "a drawer is not a settings subtree: the save is armed now");
 
     app.apply_gesture(Gesture::Step(1));
     app.apply_gesture(Gesture::Press);
     assert!(!app.settings().map_scale_bar, "row 1 flipped the scale bar");
-    assert!(settings_dirty(&mut app));
+    assert!(settings_dirty(&mut app, 0));
 
     app.apply_gesture(Gesture::Step(1));
     app.apply_gesture(Gesture::Press);
     assert!(!app.settings().map_contours, "row 2 flipped the contours");
-    assert!(settings_dirty(&mut app));
+    assert!(settings_dirty(&mut app, 0));
 
     assert!(matches!(app.top_screen(), crate::Screen::ContextDrawer(_)));
     app.apply_gesture(Gesture::Back);
@@ -1166,7 +1170,7 @@ fn the_global_escape_reaches_the_menu_from_every_family() {
             }
             app.advance_animations(InputClock(1_000)); // settle the sheet's open slide
             app.apply_gesture(Gesture::Press); // → the guarded confirmation
-            assert!(app.top_wants_hold_fill(), "the confirmation is up — the page D2 could not leave");
+            assert!(app.top_wants_hold_fill(), "the confirmation is up");
         }),
     ];
     for (name, reach) in families {
@@ -1277,10 +1281,6 @@ fn laps_of_the_drawer_settings_row_stay_on_the_root() {
         app.apply_gesture(Gesture::Press);
     }
 
-    fn shape(app: &App) -> Vec<&'static str> {
-        app.ui.stack.iter().map(Screen::name).collect()
-    }
-
     let mut app = App::new(AppState::new(0, 0, 1.0)); // [Home, Map], riding
     app.set_backlight_available(true);
     let mut ms = 1_000;
@@ -1329,10 +1329,6 @@ fn laps_of_the_drawer_settings_row_stay_on_the_root() {
 #[test]
 fn the_assistant_chord_lands_on_the_root_pair_from_a_deep_page() {
     use crate::screen::MAX_DEPTH;
-
-    fn shape(app: &App) -> Vec<&'static str> {
-        app.ui.stack.iter().map(Screen::name).collect()
-    }
 
     let mut app = App::new(AppState::new(0, 0, 1.0)); // [Home, Map], riding
     while app.ui.stack.len() < MAX_DEPTH {
@@ -1461,10 +1457,6 @@ fn the_deepest_descent_stops_short_of_max_depth() {
             app.advance_animations(InputClock(ms));
         }
         app
-    }
-
-    fn shape(app: &App) -> Vec<&'static str> {
-        app.ui.stack.iter().map(Screen::name).collect()
     }
 
     /// The slots a host card would find: the stack under any open sheet.

@@ -23,14 +23,14 @@ use obc_app::screen::MapTransfer;
 use obc_app::{App, AppState, BleLink, BleStatus, Dirty, SensorPhase, SensorStatus};
 use obc_formats::io::SliceSource;
 use obc_ports::{
-    AltimeterSource, Button, ButtonEvent, CadenceSource, CompassSource, Fix, FuelGauge, HeartRateSource, InputClock,
-    InputEvent, LocationSource, PowerSource, RideClock, Sensors,
+    AltimeterSource, Button, CadenceSource, CompassSource, Fix, FuelGauge, HeartRateSource, InputClock, InputEvent,
+    PowerSource, RideClock, Sensors,
 };
 use obc_reader::{MapCache, MapTables, Reader};
 use obc_route::{RouteIndex, RouteReader, RouteSummary};
 use obcm_testkit::build_repaint_map as map_bytes;
 
-use crate::common::{keys, rgb, tap, up, Buf, VecSink, EVERY_CAPABILITY};
+use crate::common::{down, keys, rgb, tap, up, Buf, OnceFix, VecSink, EVERY_CAPABILITY};
 
 const W: u32 = 240;
 const H: u32 = 320;
@@ -68,7 +68,7 @@ fn diff(a: &Buf, b: &Buf) -> Option<(usize, usize)> {
 }
 
 /// The sensor ports: plain values, fed per pass.
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 struct Ports {
     fix: Option<Fix>,
     hr: Option<u16>,
@@ -85,11 +85,6 @@ struct Ports {
 }
 
 struct One<T>(Option<T>);
-impl LocationSource for One<Fix> {
-    fn poll(&mut self) -> Option<Fix> {
-        self.0.take()
-    }
-}
 impl HeartRateSource for One<u16> {
     fn poll(&mut self) -> Option<u16> {
         self.0.take()
@@ -221,7 +216,7 @@ fn fix_off_route(i: u32) -> Fix {
 /// A chord: the two buttons pressed together, inside the recognizer's window. Their releases land
 /// in the following step, which clears the latch.
 fn squeeze(a: Button, b: Button) -> [InputEvent; 2] {
-    [InputEvent::Button(ButtonEvent::Down(a)), InputEvent::Button(ButtonEvent::Down(b))]
+    [down(a), down(b)]
 }
 
 /// What one map repaint cost and what it moved.
@@ -246,7 +241,6 @@ struct Instance {
     clean: Buf,
     /// What is actually on glass: `clean` with this frame's overlay composited over it.
     glass: Buf,
-    map_repaints: usize,
     overlay_repaints: usize,
     /// One [`Repaint`] per map repaint, in order.
     damage: Vec<Repaint>,
@@ -264,7 +258,6 @@ impl Instance {
             scratch: Box::new(obc_render::RenderScratch::new()),
             clean: Buf::new(W as i32, H as i32),
             glass: Buf::new(W as i32, H as i32),
-            map_repaints: 0,
             overlay_repaints: 0,
             damage: Vec::new(),
         }
@@ -278,7 +271,7 @@ impl Instance {
         }
         let gestures = self.app.recognize(InputClock(s.at_ms), &mut keys(&s.keys));
 
-        let mut loc = One(s.ports.fix);
+        let mut loc = OnceFix(s.ports.fix);
         let mut hr = One(s.ports.hr);
         let mut power = One(s.ports.power.map(|w| (w,)));
         let mut cadence = One(s.ports.cadence);
@@ -317,7 +310,6 @@ impl Instance {
         let render_map = !on_demand || plan.render.map;
         let render_overlay = !on_demand || plan.render.overlay;
         if render_map {
-            self.map_repaints += 1;
             let before = self.clean.clone();
             let stats =
                 self.app.render_map(Some(&mut self.scratch), &mut self.clean, reader, route, W as f32, H as f32, rgb);
@@ -509,9 +501,7 @@ fn replay() -> Vec<Step> {
     steps.push(step("swap back to the map", 72_000).keys(&tap(Button::Back)).expect("Map"));
     steps.push(step("zoom step", 72_500).keys(&[InputEvent::Step(1)]));
     steps.push(step("zoom step back", 73_000).keys(&[InputEvent::Step(-1)]));
-    steps.push(
-        step("hold begins (the bulge charges)", 73_500).keys(&[InputEvent::Button(ButtonEvent::Down(Button::Select))]),
-    );
+    steps.push(step("hold begins (the bulge charges)", 73_500).keys(&[down(Button::Select)]));
     steps.push(step("the bulge animates", 73_800));
     steps.push(step("the hold fires — pan mode", 74_300));
     steps.push(step("the bulge's trailing clear", 74_600));
@@ -868,7 +858,7 @@ fn run_replay(
     reader: &Reader,
 ) -> ((usize, usize), (usize, usize)) {
     let (candidate, reference) = drive_replay(label, app, steps, route, reader);
-    ((candidate.map_repaints, candidate.overlay_repaints), (reference.map_repaints, reference.overlay_repaints))
+    ((candidate.damage.len(), candidate.overlay_repaints), (reference.damage.len(), reference.overlay_repaints))
 }
 
 /// The same drive, handing both instances back, for a test that judges what the candidate
@@ -908,8 +898,8 @@ fn drive_replay(
     println!(
         "dirty parity ({label}): {} passes | map {}/{} | overlay {}/{}",
         steps.len(),
-        candidate.map_repaints,
-        reference.map_repaints,
+        candidate.damage.len(),
+        reference.damage.len(),
         candidate.overlay_repaints,
         reference.overlay_repaints
     );
@@ -1001,11 +991,11 @@ fn a_device_with_nothing_happening_plans_no_repaint_at_all() {
     for ms in [0, 60_000, 120_000] {
         device.advance(&step("settling", ms), None, &reader, true);
     }
-    let before = device.map_repaints;
+    let before = device.damage.len();
     for i in 0..40u32 {
         device.advance(&step("quiet", 120_000 + i * 100), None, &reader, true);
     }
-    assert_eq!(device.map_repaints, before, "an idle device with no input and no fix must render nothing");
+    assert_eq!(device.damage.len(), before, "an idle device with no input and no fix must render nothing");
 }
 
 /// When the squeeze lands, a long way after the pass in front of it.

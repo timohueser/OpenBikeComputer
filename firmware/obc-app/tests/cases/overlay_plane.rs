@@ -16,7 +16,7 @@ fn render_overlay_touches_only_overlay_pixels() {
     let bytes = build_min_obcm(0);
     let cache = MapCache::new();
     let src = SliceSource(&bytes);
-    let tables = MapTables::parse(&src).expect("valid v7 file");
+    let tables = MapTables::parse(&src).expect("valid obcm");
     let reader = Reader::new(&src, &tables, &cache);
     let (w, h) = (240i32, 320i32);
     let hud = rgb(palette::HUD); // the near-black bulge color
@@ -57,7 +57,7 @@ fn render_frame_equals_map_then_overlay() {
     let bytes = build_min_obcm(0);
     let cache = MapCache::new();
     let src = SliceSource(&bytes);
-    let tables = MapTables::parse(&src).expect("valid v7 file");
+    let tables = MapTables::parse(&src).expect("valid obcm");
     let reader = Reader::new(&src, &tables, &cache);
     let (w, h) = (240i32, 320i32);
 
@@ -129,7 +129,7 @@ fn a_chrome_frame_renders_identically_with_no_scratch_at_all() {
     let bytes = build_min_obcm(0);
     let cache = MapCache::new();
     let src = SliceSource(&bytes);
-    let tables = MapTables::parse(&src).expect("valid v7 file");
+    let tables = MapTables::parse(&src).expect("valid obcm");
     let reader = Reader::new(&src, &tables, &cache);
     let (w, h) = (240i32, 320i32);
 
@@ -156,7 +156,7 @@ fn a_map_base_without_a_scratch_skips_the_map_instead_of_inventing_one() {
     let bytes = build_min_obcm(0);
     let cache = MapCache::new();
     let src = SliceSource(&bytes);
-    let tables = MapTables::parse(&src).expect("valid v7 file");
+    let tables = MapTables::parse(&src).expect("valid obcm");
     let reader = Reader::new(&src, &tables, &cache);
     let (w, h) = (240i32, 320i32);
 

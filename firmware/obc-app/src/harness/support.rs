@@ -467,12 +467,6 @@ pub struct Frames {
     pub fuel_polls: u32,
 }
 
-impl Default for Frames {
-    fn default() -> Self {
-        Frames::new()
-    }
-}
-
 impl Frames {
     pub fn new() -> Self {
         Frames { outcomes: OutcomeSlots::new(), fuel_polls: 0 }

@@ -94,7 +94,7 @@ fn statistics_inspect_has_no_automatic_snap_back_dirty_edge() {
 
     assert!(host.frame(&mut app, 30, &[step(1)], None, None).map, "the scrub itself dirties the map");
     assert_eq!(host.idle(&mut app, 100), Dirty::CLEAN, "frozen cursor → no idle redraw");
-    assert_eq!(host.idle(&mut app, 30 + 4_000), Dirty::CLEAN, "the old spring-back deadline is gone");
+    assert_eq!(host.idle(&mut app, 30 + 4_000), Dirty::CLEAN, "no spring-back deadline fires");
     assert_eq!(host.idle(&mut app, 60_000), Dirty::CLEAN, "Inspect remains explicit even much later");
 
     assert!(host.frame(&mut app, 60_010, &tap(Button::Back), None, None).map, "Back resets Inspect visibly");

@@ -2,8 +2,7 @@
 //! every string it asks for measured where it lands.
 //!
 //! `obc-render`'s `text-tap` feature records each text draw as (box, font, string). The screens
-//! therefore state their own geometry instead of a test re-deriving it, which is what the
-//! per-screen width tests this replaces had to do. The snapshot sweep stays the layout oracle;
+//! therefore state their own geometry instead of a test re-deriving it. The snapshot sweep stays the layout oracle;
 //! this gate answers one question only, and answers it for the whole catalog: does the copy fit?
 
 use embedded_graphics::{pixelcolor::Rgb888, prelude::*};
@@ -389,11 +388,9 @@ fn every_string_fits_the_panel_in_every_language() {
         }
         // The pairing code's line follows the rider's Bluetooth switch.
         for enabled in [true, false] {
-            for (name, drawn) in
-                walk(plain(vec![Screen::PairPhone(PairPhoneScreen)]).remove(0), language, &bytes, |app| {
-                    app.set_settings(Settings { ble_enabled: enabled, ..*app.settings() });
-                })
-            {
+            for (name, drawn) in walk((Screen::PairPhone(PairPhoneScreen), Vec::new()), language, &bytes, |app| {
+                app.set_settings(Settings { ble_enabled: enabled, ..*app.settings() });
+            }) {
                 offenders.extend(complaint(name, language, &drawn));
             }
         }
@@ -402,29 +399,25 @@ fn every_string_fits_the_panel_in_every_language() {
             crate::ble::BondStatus::Failed(crate::ble::BondError::StoreWriteFailed),
             crate::ble::BondStatus::RestartRequired,
         ] {
-            for (name, drawn) in
-                walk(plain(vec![Screen::Reset(ResetScreen::new())]).remove(0), language, &bytes, |app| {
-                    app.state.device.ble_paired = true;
-                    app.apply_gesture(Gesture::Press);
-                    app.apply_gesture(Gesture::Hold);
-                    app.state.bond_status = status;
-                })
-            {
+            for (name, drawn) in walk((Screen::Reset(ResetScreen::new()), Vec::new()), language, &bytes, |app| {
+                app.state.device.ble_paired = true;
+                app.apply_gesture(Gesture::Press);
+                app.apply_gesture(Gesture::Hold);
+                app.state.bond_status = status;
+            }) {
                 offenders.extend(complaint(name, language, &drawn));
             }
         }
         // The All set page with a phone paired, sensors saved and the zones set. One sensor reads
         // shorter than two in every catalog.
-        for (name, drawn) in
-            walk(plain(vec![Screen::SetupAllSet(SetupAllSetScreen)]).remove(0), language, &bytes, |app| {
-                let mut s =
-                    Settings { language, setup: crate::settings::SetupStep::AllSet, max_hr: 185, ..Default::default() };
-                s.saved_sensors[0] = crate::settings::SavedSensor::saved(1, [1, 2, 3, 4, 5, 6]);
-                s.saved_sensors[1] = crate::settings::SavedSensor::saved(0, [6, 5, 4, 3, 2, 1]);
-                app.set_settings(s);
-                app.set_ble_status(crate::BleStatus { paired: true, ..crate::BleStatus::DISCONNECTED });
-            })
-        {
+        for (name, drawn) in walk((Screen::SetupAllSet(SetupAllSetScreen), Vec::new()), language, &bytes, |app| {
+            let mut s =
+                Settings { language, setup: crate::settings::SetupStep::AllSet, max_hr: 185, ..Default::default() };
+            s.saved_sensors[0] = crate::settings::SavedSensor::saved(1, [1, 2, 3, 4, 5, 6]);
+            s.saved_sensors[1] = crate::settings::SavedSensor::saved(0, [6, 5, 4, 3, 2, 1]);
+            app.set_settings(s);
+            app.set_ble_status(crate::BleStatus { paired: true, ..crate::BleStatus::DISCONNECTED });
+        }) {
             offenders.extend(complaint(name, language, &drawn));
         }
     }
@@ -439,7 +432,7 @@ fn every_setup_scan_title_is_drawn_whole() {
     for language in Language::ALL {
         for slot in 0..crate::settings::SENSOR_SLOTS {
             let title = crate::i18n::t(crate::screen::setup::scan_title(slot), language);
-            let seed = plain(vec![Screen::SetupSensorScan(SetupSensorScanScreen::new(slot as u8))]).remove(0);
+            let seed = (Screen::SetupSensorScan(SetupSensorScanScreen::new(slot as u8)), Vec::new());
             let drawn = walk(seed, language, &bytes, |_| {});
             assert!(drawn.iter().any(|(_, d)| d.text == title), "{language:?}: {title:?} is cut");
         }

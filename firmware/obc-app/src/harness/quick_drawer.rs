@@ -155,12 +155,11 @@ fn the_route_plan_sheet_reaches_the_plan_and_the_save() {
     assert_eq!(app.settings().bike_type, BikeType::Gravel, "Select wrote the type the router will use");
     assert!(!quiet_pass(&mut app, ms).effects.settings.is_empty(), "…and the pass owes a persist at once");
 
-    let ms = at(&mut app, ms, Gesture::Back); // close the sheet
+    at(&mut app, ms, Gesture::Back); // close the sheet
     assert!(matches!(app.top_screen(), Screen::PoiDetail(_)), "the card is still under it — not a navigation");
     assert_eq!(app.debug_stack_len(), depth);
 
     assert_eq!(app.settings().bike_type, BikeType::Gravel);
-    let _ = ms;
 }
 
 /// Mutual exclusion at the one door: with the quick sheet up, the reserved squeezes do not stack a

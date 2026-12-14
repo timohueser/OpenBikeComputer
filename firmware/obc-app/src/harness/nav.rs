@@ -73,12 +73,6 @@ fn answer(app: &mut App, host: &mut Planner, result: Result<CatalogObjectId, obc
     });
 }
 
-/// Whether DeviceCore asked for the planner workspace back — the rider's cancel, which is what
-/// makes the executor abort the search and discard the partial file.
-fn took_cancel(app: &mut App, host: &mut Planner) -> bool {
-    host.took_release(app)
-}
-
 /// A one-route catalog standing in for the rescan after the host wrote `_nav.obcr` — the summary
 /// the emitted OBCR would scan to, under durable id 7.
 fn nav_catalog(app: &mut App) {
@@ -187,10 +181,7 @@ fn mid_ride_accept_opens_the_save_swap_prompt() {
     let session = app.ride_session();
 
     // Mid-ride: the main menu → POIs → detail → confirm → create → (host answers).
-    let _ = app.ui.stack.push(Screen::PoiList(crate::screen::PoiListScreen::new(obc_reader::PoiCategory::Water)));
-    render(&mut app, &bytes);
-    app.apply_gesture(Gesture::Press); // → detail
-    render(&mut app, &bytes);
+    open_detail(&mut app, &bytes);
     let _req = request_route(&mut app, &mut host);
     answer(&mut app, &mut host, Ok(7));
     assert!(matches!(app.top_screen(), Screen::RouteOverview(_)));
@@ -251,14 +242,14 @@ fn back_on_planning_cancels_cleanly() {
     let mut host = Planner::default();
     open_detail(&mut app, &bytes);
     let _req = request_route(&mut app, &mut host);
-    assert!(!took_cancel(&mut app, &mut host), "no cancel recorded yet");
+    assert!(!host.took_release(&mut app), "no cancel recorded yet");
 
     // Back mid-plan: straight back to the POI detail — no failure card — and the host's
     // cancel one-shot rings so it aborts the plan + discards the partial file.
     app.apply_gesture(Gesture::Back);
     assert!(matches!(app.top_screen(), Screen::PoiDetail(_)), "cancel returns to the detail");
-    assert!(took_cancel(&mut app, &mut host), "the cancel one-shot rings for the host");
-    assert!(!took_cancel(&mut app, &mut host), "…exactly once");
+    assert!(host.took_release(&mut app), "the cancel one-shot rings for the host");
+    assert!(!host.took_release(&mut app), "…exactly once");
 
     // A late answer (defensive: the executor should not answer after an abort) carries the
     // abandoned operation's token, which Navigator no longer holds, so it is dropped.
@@ -283,7 +274,7 @@ fn the_assistant_chord_cancels_a_search_it_leaves_behind() {
 
     assert!(app.apply_chord(Chord::Assistant), "the hold opens the Assistant over the search");
     assert!(matches!(app.top_screen(), Screen::Assistant(_)), "…and the spinner is gone");
-    assert!(took_cancel(&mut app, &mut host), "the cancel one-shot rings, as it does for Back");
+    assert!(host.took_release(&mut app), "the cancel one-shot rings, as it does for Back");
 
     // The abandoned executor still answers. Navigator no longer holds that token, so nothing
     // activates and no computed route is left behind.

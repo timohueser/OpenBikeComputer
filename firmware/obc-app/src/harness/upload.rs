@@ -13,11 +13,6 @@ fn route_upload(app: &mut App, id: crate::CatalogObjectId, replaced: bool) {
     app.on_route_uploaded(id, replaced, None);
 }
 
-/// The trip twin of [`route_upload`] — `ExternalFacts::note_trip_upload`'s landing.
-fn trip_upload(app: &mut App, id: crate::CatalogObjectId, replaced: bool) {
-    app.on_trip_uploaded(id, replaced);
-}
-
 /// Deliberately non-positional durable ids, so a test passing an id where an index is expected
 /// fails loudly.
 fn ids() -> [crate::CatalogObjectId; 3] {
@@ -460,7 +455,7 @@ fn a_trip_upload_collapses_the_route_popup_burst_into_one_trip_card() {
     route_upload(&mut app, 10, false);
     route_upload(&mut app, 11, false);
     feed_trip(&mut app); // the trip commit's rescan re-feeds the trip catalog first…
-    trip_upload(&mut app, 5, false); // …then the fact resolves the id
+    app.on_trip_uploaded(5, false); // …then the fact resolves the id
     assert!(matches!(app.top_screen(), Screen::TripReceived(_)), "the trip card replaced the route popup");
 
     app.apply_gesture(Gesture::Back); // dismiss the (single) popup
@@ -472,7 +467,7 @@ fn a_trip_upload_collapses_the_route_popup_burst_into_one_trip_card() {
 fn the_trip_card_view_trip_opens_the_folder() {
     let mut app = idle_app();
     feed_trip(&mut app);
-    trip_upload(&mut app, 5, false);
+    app.on_trip_uploaded(5, false);
     assert!(matches!(app.top_screen(), Screen::TripReceived(_)));
 
     // View trip (row 0) is exactly the Route-menu folder press: the trip's stage list, by id.
@@ -488,7 +483,7 @@ fn the_trip_card_shows_the_same_card_while_tracking() {
     let mut app = idle_app();
     start_riding(&mut app);
     feed_trip(&mut app);
-    trip_upload(&mut app, 5, false);
+    app.on_trip_uploaded(5, false);
     assert!(matches!(app.top_screen(), Screen::TripReceived(_)), "no swap prompt for a trip");
     app.apply_gesture(Gesture::Back);
     assert!(matches!(app.top_screen(), Screen::Map(_)), "dismiss returns to the ride");
@@ -500,7 +495,7 @@ fn the_trip_card_auto_closes_like_the_family() {
     let mut app = idle_app();
     feed_trip(&mut app);
     app.advance_animations(InputClock(1_000)); // pin the popup's open anchor
-    trip_upload(&mut app, 5, false);
+    app.on_trip_uploaded(5, false);
     app.advance_animations(InputClock(1_000 + UPLOAD_POPUP_TIMEOUT_MS - 1));
     assert!(matches!(app.top_screen(), Screen::TripReceived(_)), "still up just inside the window");
     app.advance_animations(InputClock(1_000 + UPLOAD_POPUP_TIMEOUT_MS));
@@ -511,7 +506,7 @@ fn the_trip_card_auto_closes_like_the_family() {
 fn a_trip_upload_for_an_unknown_id_is_dropped() {
     // Defensive, like the route twin: an unknown id means the trip vanished again already.
     let mut app = idle_app();
-    trip_upload(&mut app, 99, false);
+    app.on_trip_uploaded(99, false);
     assert!(matches!(app.top_screen(), Screen::Home(_)), "no popup for a trip the catalog doesn't hold");
 }
 
@@ -519,7 +514,7 @@ fn a_trip_upload_for_an_unknown_id_is_dropped() {
 fn a_trip_deleted_under_the_popup_dismisses_on_view() {
     let mut app = idle_app();
     feed_trip(&mut app);
-    trip_upload(&mut app, 5, false);
+    app.on_trip_uploaded(5, false);
     assert!(matches!(app.top_screen(), Screen::TripReceived(_)));
 
     // The phone cascade-deletes the trip while the popup is open: the re-fed catalog no longer
@@ -535,7 +530,7 @@ fn the_passkey_card_outranks_the_trip_card_too() {
     feed_trip(&mut app);
     app.set_ble_status(BleStatus { link: BleLink::Connected, passkey: Some(123), paired: false });
     assert!(app.passkey_card_up());
-    trip_upload(&mut app, 5, false);
+    app.on_trip_uploaded(5, false);
     assert!(matches!(app.top_screen(), Screen::Passkey(_)), "the card outranks — no trip popup lands");
     app.set_ble_status(BleStatus { link: BleLink::Connected, passkey: None, paired: false });
     app.advance_animations(InputClock(500));
@@ -547,7 +542,7 @@ fn a_charging_hold_defers_the_trip_card_a_tick() {
     let mut app = idle_app();
     feed_trip(&mut app);
     app.set_hold_progress(0.5, 0.0);
-    trip_upload(&mut app, 5, false);
+    app.on_trip_uploaded(5, false);
     assert!(matches!(app.top_screen(), Screen::Home(_)), "no host-pushed screen lands mid-hold");
     app.set_hold_progress(0.0, 0.0);
     app.advance_animations(InputClock(100));
@@ -559,7 +554,7 @@ fn a_later_route_upload_replaces_the_trip_card_most_recent_wins() {
     // The single-slot rule is symmetric: whatever lands last owns the popup.
     let mut app = idle_app();
     feed_trip(&mut app);
-    trip_upload(&mut app, 5, false);
+    app.on_trip_uploaded(5, false);
     assert!(matches!(app.top_screen(), Screen::TripReceived(_)));
     route_upload(&mut app, 12, false);
     assert!(matches!(app.top_screen(), Screen::RouteReceived(_)), "the newer route popup replaced the trip card");
@@ -574,13 +569,13 @@ fn a_trip_replace_is_silent() {
     let mut app = idle_app();
     feed_trip(&mut app);
     let _ = app.take_dirty(); // drain the catalog re-feed's repaint — the upload itself is under test
-    trip_upload(&mut app, 5, true);
+    app.on_trip_uploaded(5, true);
     assert!(matches!(app.top_screen(), Screen::Home(_)), "a trip edit raises no popup");
     assert!(!app.take_dirty().map, "…and dirties nothing");
 
     // A host's reorder sequence: several replace-commits in a row stay completely silent.
     for _ in 0..4 {
-        trip_upload(&mut app, 5, true);
+        app.on_trip_uploaded(5, true);
     }
     app.advance_animations(InputClock(200));
     assert!(matches!(app.top_screen(), Screen::Home(_)), "a burst of edits is a burst of nothing");
@@ -591,10 +586,10 @@ fn a_trip_replace_does_not_disturb_an_open_popup() {
     // An edit landing while the fresh-delivery card is still up must leave the popup slot alone.
     let mut app = idle_app();
     feed_trip(&mut app);
-    trip_upload(&mut app, 5, false);
+    app.on_trip_uploaded(5, false);
     assert!(matches!(app.top_screen(), Screen::TripReceived(_)));
     app.apply_gesture(Gesture::Step(1)); // move the highlight to Dismiss…
-    trip_upload(&mut app, 5, true); // …an edit lands
+    app.on_trip_uploaded(5, true); // …an edit lands
     assert!(matches!(app.top_screen(), Screen::TripReceived(_)), "the open card stays put");
     app.apply_gesture(Gesture::Press); // still on Dismiss: the selection was not reset
     assert!(matches!(app.top_screen(), Screen::Home(_)), "the untouched card still dismisses normally");

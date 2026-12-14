@@ -13,10 +13,6 @@ use obc_ports::InputClock;
 
 use crate::common::{build_min_obcm, render_120};
 
-/// The four shipped languages, in `Language` discriminant order — the column order of
-/// [`obc_app::i18n::TABLE`].
-const LANGS: [Language; 4] = [Language::En, Language::De, Language::Fr, Language::Es];
-
 #[test]
 fn every_string_is_renderable() {
     let mut offenders: Vec<String> = Vec::new();
@@ -24,13 +20,13 @@ fn every_string_is_renderable() {
     // The generated catalog: every `Msg` row × every `Language` column.
     for (row, cols) in obc_app::i18n::TABLE.iter().enumerate() {
         for (col, s) in cols.iter().enumerate() {
-            check_str(&mut offenders, s, &format!("TABLE[msg {row}][{:?}]", LANGS[col]));
+            check_str(&mut offenders, s, &format!("TABLE[msg {row}][{:?}]", Language::ALL[col]));
         }
     }
 
     // Endonyms are hardcoded in `Language::name` (a language must name *itself* even before its
     // column exists), so they sit outside TABLE — check them explicitly.
-    for lang in LANGS {
+    for lang in Language::ALL {
         check_str(&mut offenders, lang.name(), &format!("Language::{lang:?}.name()"));
     }
 
@@ -88,7 +84,7 @@ fn fixed_buffer_captions_fit() {
 
     let mut offenders: Vec<String> = Vec::new();
     for &(msg, budget, where_) in bounds {
-        for lang in LANGS {
+        for lang in Language::ALL {
             let s = t(msg, lang);
             if s.len() > budget {
                 offenders.push(format!("  {where_}: {lang:?} {s:?} is {} bytes > {budget}-byte budget", s.len()));
@@ -138,7 +134,7 @@ fn up_ahead_copy_is_localized_and_every_state_renders() {
     }
 
     let bytes = build_min_obcm(0xF800);
-    for lang in LANGS {
+    for lang in Language::ALL {
         let mut app = App::new(AppState::new(0, 0, 0.05));
         app.set_settings(Settings { language: lang, ..Default::default() });
         assert!(app.apply_chord(obc_app::Chord::Context)); // Map -> the ride context sheet
@@ -178,7 +174,7 @@ fn the_map_sheet_is_localized_and_every_state_renders() {
     }
 
     let bytes = build_min_obcm(0xF800);
-    for lang in LANGS {
+    for lang in Language::ALL {
         let mut app = App::new(AppState::new(0, 0, 0.05));
         app.set_settings(Settings { language: lang, ..Default::default() });
 
@@ -199,7 +195,7 @@ fn the_map_sheet_is_localized_and_every_state_renders() {
 ///
 /// The editor's choices are deliberately not in the copy net: they are the loaded map's profile
 /// names, byte-identical in every column, and their width is pinned by `context_drawer`'s width
-/// test. Two fixtures, because the walk needs two unrelated things a map carries: POIs to browse to
+/// test. One fixture carries the two things the walk needs from a map: POIs to browse to
 /// a confirm card, and a profile table with more than one entry, without which the row is inert.
 #[test]
 fn the_route_plan_sheet_is_localized_and_every_state_renders() {
@@ -223,7 +219,7 @@ fn the_route_plan_sheet_is_localized_and_every_state_renders() {
     let water = vec![PoiSpec { lat: 43_500_500, lon: 7_500_000, subtype: 1, name: "Fontaine".into(), payload: 0xFFFF }];
     let bytes = build_poi_map(BBOX, 512, &[(1, water)]);
 
-    for lang in LANGS {
+    for lang in Language::ALL {
         let mut app = App::new_idle(AppState::new(0, 0, 0.05));
         app.set_settings(Settings { language: lang, ..Default::default() });
         app.state.user_fix = Some(Fix::at(POS.1, POS.0));
