@@ -3,7 +3,7 @@ import { calculateLine, pacedLine, profileId, regionProfiles, requestRoute, rout
 import { chunks, LegCache } from './route-legs';
 import { routeService } from '../../../test-support/planner/route-service';
 import { decodeRoutes, type AnswerRoute } from './route-answer';
-import { servedPresets, type BikeType } from './riding-profiles';
+import { paceFactor, servedPresets, type BikeType } from './riding-profiles';
 import { surfaceLines, surfaceRuns, surfaceShares, surfaceWindow } from './surface-data';
 import { daySegments, planView, removeRoutePoint, setEndpoint, type RoutePoint, type Trip } from './editor';
 import { cumulative, kmPerDegree, type Coordinate } from './geo';
@@ -128,6 +128,11 @@ describe('routing integration', () => {
         expect(surfaceShares(surfaceRuns(line))).toEqual([{ surface: 'Unknown', percent: 100 }]);
         const mixed = await calculateLine(legs([undefined, 'straight', 'routed']), new AbortController().signal, new LegCache());
         expect(mixed.edges).toEqual({ surfaces: [null, null, 'Paved', 'Gravel'], pushing: [null, null, false, true] });
+    });
+    it('times each activity at its own speed on the flat, and each pace against Moderate', () => {
+        const flat = (bike: BikeType, pace?: Trip['pace']) => Math.round(({ road: 19, gravel: 19, touring: 19, mtb: 15.6, hiking: 4.5 })[bike] / paceFactor({ bike, pace }) * 10) / 10;
+        expect((['road', 'gravel', 'touring', 'mtb', 'hiking'] as const).map(bike => (['easy', undefined, 'sporty', 'fast'] as const).map(pace => flat(bike, pace))))
+            .toEqual([[19.7, 25, 30.3, 35.5], [16.6, 21, 25.4, 29.8], [15, 19, 23, 27], [12.3, 15.6, 18.9, 22.2], [3.6, 4.5, 5.4, 6.4]]);
     });
     it('scales the riding time of a routed or drawn segment at the pace of the plan, but not of a pushed segment', async () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ routes: [{ ...answer, legs: [{ ...answer.legs[0], to_index: 2 }] }] }) }));
