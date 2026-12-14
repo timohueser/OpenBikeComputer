@@ -435,6 +435,14 @@ describe("REMOVE", () => {
         });
     });
 
+    it("takes a retained previous revision with the head", async () => {
+        await withDevice({}, async ({ client, device }) => {
+            const first = device.seed({ kind: ObjectKind.Route, bytes: payload(8) });
+            const head = device.retain(first, payload(9));
+            await client.remove({ objectId: head.objectId, revision: head.revision });
+            expect(device.entries).toEqual([]);
+        });
+    });
 });
 
 describe("ARCHIVE_RIDE", () => {

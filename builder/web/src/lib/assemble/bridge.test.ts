@@ -201,6 +201,14 @@ describe("assembleCells", () => {
         result.release();
     });
 
+    it("rejects a known-empty identity that duplicates an artifact", async () => {
+        await expect(
+            assembleCells(cells(), sidecar, skin, OPTIONS, undefined, [
+                { id: "18/1204/1052", band: "fine" },
+            ]),
+        ).rejects.toMatchObject({ code: "input" });
+    });
+
     /** Cells handed over as identities and read a block at a time, the way the browser reads them
      *  out of OPFS. The CLI's bytes prove the streamed path is not a different assembler. */
     it("reproduces the native CLI's bytes with the cells read from outside wasm memory", async () => {
@@ -475,6 +483,14 @@ describe("the map sink", () => {
         expect(sink.sealed).toEqual([]);
     });
 
+    /** The file exists and nobody knows which bytes are in it. */
+    it("fails the run when the sealed report throws", async () => {
+        const sink = new Sink();
+        const seam = { ...sink.seam(), sealed: () => { throw new Error("the browser's storage went away"); } };
+        await expect(
+            assembleCells(cells(), sidecar, skin, OPTIONS, undefined, [], undefined, undefined, seam),
+        ).rejects.toMatchObject({ code: "io" });
+    });
 });
 
 describe("the scratch store", () => {
