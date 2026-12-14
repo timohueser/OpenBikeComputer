@@ -276,7 +276,7 @@ pub struct DeckWay {
     pub(crate) walk_stubs: [Option<u32>; 2],
     /// Its storey over the ground.
     pub storey: i8,
-    /// The slab under the deck's top: the tile's `deck` depth, on ladder step 2 down to the class's least.
+    /// The depth of the slab below the deck's top.
     pub depth_m: f64,
     /// A railing on the free outline, else a parapet.
     pub railing: bool,
@@ -314,8 +314,7 @@ impl DeckWay {
         let way = &g.ways[w as usize];
         let feature = &input.features[g.parts[way.part as usize].feature.0 as usize];
         let sec = rules.sections.way(&feature.kind, &feature.tags, false);
-        let depth = g.deck_depth(input, w, &sec);
-        let depth_m = tag(g, input, w, level_tags::SLAB).map_or(depth, |s| s.min(depth));
+        let depth_m = g.deck_depth(input, w, &sec);
         let paved = sec.half_m + if sec.shoulder_paved { sec.shoulder_m } else { 0.0 };
         let width = 2.0 * (paved + rules.structures.edge_band_m);
         let text = |key: &str| feature.tags.get(key).map_or("", String::as_str);

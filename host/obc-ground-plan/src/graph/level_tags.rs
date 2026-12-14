@@ -22,8 +22,6 @@ use crate::CellInput;
 pub const LEVELS: &str = "levels";
 /// The storey of a deck way over another deck, 2 or more.
 pub const STOREY: &str = "storey";
-/// The depth of a deck way's slab on ladder step 2, metres.
-pub const SLAB: &str = "slab";
 /// Two metres along that a cell and the bake read on one station are this near.
 const SAME_M: f64 = 1e-6;
 /// A chain of decks over decks is short; a loop (a spiral ramp) stops growing here.
@@ -128,10 +126,11 @@ pub fn found(g: &WayGraph, input: &CellInput, sections: &Sections) -> Cell {
         let lines: Vec<&EndLine> = g.levels.end_lines.iter().filter(|l| l.way == w).collect();
         let thin = (g.crossings.iter().filter_map(|c| c.ladder.as_ref()))
             .filter(|l| l.upper == w && l.step == Step::Thin && deck_way(g, w))
-            .map(|l| {
+            .filter_map(|l| {
                 let f = &input.features[g.parts[g.ways[w as usize].part as usize].feature.0 as usize];
-                let least = sections.way(&f.kind, &f.tags, false).deck_least_m;
-                (l.room_m - l.least_m + least).max(least)
+                let sec = sections.way(&f.kind, &f.tags, false);
+                let cap = (l.room_m - l.least_m + sec.deck_least_m).max(sec.deck_least_m);
+                (cap < g.deck_depth(input, w, &sec)).then_some(cap)
             })
             .reduce(f64::min);
         if runs.is_empty() && thin.is_none() {
@@ -244,7 +243,7 @@ fn tags(found: &[Found], storey: i8) -> Tags {
         out.insert(STOREY.into(), storey.to_string());
     }
     if let Some(s) = slab {
-        out.insert(SLAB.into(), s.to_string());
+        out.insert("deck".into(), s.to_string());
     }
     out
 }
