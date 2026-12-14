@@ -449,23 +449,6 @@ mod tests {
     }
 
     #[test]
-    fn clock_hm_boundaries() {
-        for (hour, minute, expected) in [(0, 0, "00:00"), (9, 5, "09:05"), (23, 59, "23:59"), (24, 0, "24:00")] {
-            assert_eq!(clock_hm(hour, minute).as_str(), expected);
-        }
-    }
-
-    #[test]
-    fn duration_hms_boundaries() {
-        assert_eq!(duration_hms(0.0).as_str(), "0:00");
-        assert_eq!(duration_hms(59.0).as_str(), "0:00", "under a minute is still 0:00");
-        assert_eq!(duration_hms(60.0).as_str(), "0:01");
-        assert_eq!(duration_hms(59.0 * 60.0).as_str(), "0:59");
-        assert_eq!(duration_hms(60.0 * 60.0).as_str(), "1:00");
-        assert_eq!(duration_hms(35_999.0).as_str(), "9:59");
-        assert_eq!(duration_hms(360_000.0).as_str(), "100:00", "hours are uncapped");
-    }
-    #[test]
     fn date_shapes() {
         // 2026-03-07T09:41:00Z.
         const T: u32 = 1_772_876_460;

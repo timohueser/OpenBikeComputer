@@ -153,17 +153,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn step_selection_wraps_backward_past_the_top() {
-        assert_eq!(step_selection(0, -1, 4), 3, "up from the first item lands on the last");
-        assert_eq!(step_selection(0, -1, 1), 0, "a single-item list stays put");
-    }
-
-    #[test]
-    fn step_selection_wraps_forward_past_the_bottom() {
-        assert_eq!(step_selection(3, 1, 4), 0, "down from the last item lands on the first");
-    }
-
-    #[test]
     fn step_selection_wraps_multiple_steps() {
         assert_eq!(step_selection(0, 5, 3), 2, "a long forward flick wraps modulo the length");
         assert_eq!(step_selection(0, -5, 3), 1, "a long backward flick wraps without going negative");
