@@ -127,9 +127,9 @@ impl VisitCosts {
         {
             return Err(Error::BadOffset);
         }
-        let mut full = FactsAccumulator::new(0, None, 0, h.total_distance_m);
-        let mut to_stop = FactsAccumulator::new(0, None, arrival[0], arrival[1]);
-        let mut excursion = legs.map(|l| FactsAccumulator::new(0, None, l[0], l[1]));
+        let mut full = FactsAccumulator::new(None, 0, h.total_distance_m);
+        let mut to_stop = FactsAccumulator::new(None, arrival[0], arrival[1]);
+        let mut excursion = legs.map(|l| FactsAccumulator::new(None, l[0], l[1]));
         crate::reader::for_each_stored_point(src, &h, &mut |point| {
             full.push(point, &mut |_| {});
             to_stop.push(point, &mut |_| {});

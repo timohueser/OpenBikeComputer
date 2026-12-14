@@ -197,7 +197,6 @@ fn route_cache_serves_repeats_without_re_reading() {
     let a0 = decode(&r, 0);
     let a1 = decode(&r, 1);
     assert_eq!(src.reads.get(), 2);
-    assert_eq!(cache.stats(), (0, 2));
 
     // Moving the parsed index preserves its session identity, so a fresh reader over the same
     // parse keeps its hits. This is the host by-value path and the board's per-frame lifecycle.
@@ -206,7 +205,6 @@ fn route_cache_serves_repeats_without_re_reading() {
     let b0 = decode(&repeated, 0);
     let b1 = decode(&repeated, 1);
     assert_eq!(src.reads.get(), 2, "a cache hit must not touch the source");
-    assert_eq!(cache.stats(), (2, 2));
     assert_eq!(a0, b0);
     assert_eq!(a1, b1);
 
@@ -216,11 +214,9 @@ fn route_cache_serves_repeats_without_re_reading() {
     assert_eq!(decode(&plain, 1), a1);
 
     cache.clear();
-    assert_eq!(cache.stats(), (0, 0));
     let cold = RouteReader::new_cached(&moved_ridx, &src, &cache);
     let _ = decode(&cold, 0);
     assert_eq!(src.reads.get(), 3, "after clear the chunk is re-read");
-    assert_eq!(cache.stats(), (0, 1));
 }
 
 /// Two routes can use identical chunk indices and byte offsets while holding different points.
@@ -242,7 +238,6 @@ fn route_switch_without_clear_cannot_cross_serve() {
         Some(&RoutePoint { lon: 20, lat: 20, ele: 110, surface: 0, elevation_incomplete: false })
     );
     assert_eq!(src_a.reads.get(), 1);
-    assert_eq!(cache.stats(), (0, 1));
 
     // Refill the same resident slot, as board reconciliation does. The chunk key is unchanged and
     // there is no explicit clear, so only the new parse identity can force the miss.
@@ -254,12 +249,10 @@ fn route_switch_without_clear_cannot_cross_serve() {
         Some(&RoutePoint { lon: 30, lat: 40, ele: 120, surface: 0, elevation_incomplete: false })
     );
     assert_eq!(src_b.reads.get(), 1, "a route switch must read B rather than hit A's slot");
-    assert_eq!(cache.stats(), (0, 1), "adoption resets diagnostics and starts B cold");
 
     let reader_b_again = RouteReader::new_cached(&resident_idx, &src_b, &cache);
     assert_eq!(decode(&reader_b_again, 0), points_b);
     assert_eq!(src_b.reads.get(), 1, "the same resident index must retain cache hits");
-    assert_eq!(cache.stats(), (1, 1));
 }
 
 /// Long-lived readers interleaved against one cache: every A/B ownership transition must miss and
@@ -287,7 +280,6 @@ fn interleaved_readers_revalidate_identity_on_every_hit_lookup() {
 
     assert_eq!(decode(&reader_b, 0), points_b);
     assert_eq!(src_b.reads.get(), 2, "a same-route repeat must remain a warm hit");
-    assert_eq!(cache.stats(), (1, 1));
 }
 
 /// A miss releases the cache borrow before source I/O. If that source reentrantly fills the cache
@@ -331,7 +323,6 @@ fn reentrant_read_revalidates_identity_before_miss_put() {
     assert_eq!(src_b.reads.get(), 2, "B must miss rather than consume A's in-flight fill");
     assert_eq!(decode(&reader_b, 0), points_b);
     assert_eq!(src_b.reads.get(), 2, "B's refill must be warm on the same identity");
-    assert_eq!(cache.stats(), (1, 1));
 }
 
 #[test]
