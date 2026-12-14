@@ -109,12 +109,18 @@ impl Scan {
     fn new(query: PlaceQuery) -> Self {
         Self { query, hits: Vec::new(), at: 0, status: QueryProgress::Pending }
     }
-    fn step(&mut self, reader: &Reader, route: &RouteReader) {
+    /// Whether the page is settled; a failed page is the error.
+    fn step(&mut self, reader: &Reader, route: &RouteReader) -> Result<bool, obc_reader::Error> {
         for _ in 0..64 {
             if self.status != QueryProgress::Pending {
                 break;
             }
             self.status = self.query.step(reader, Some(route), 0, &mut self.hits);
+        }
+        match self.status {
+            QueryProgress::Pending => Ok(false),
+            QueryProgress::Failed(e) => Err(e),
+            _ => Ok(true),
         }
     }
     fn take(&mut self, backwards: bool) -> Option<CorridorPoi> {
@@ -599,11 +605,8 @@ impl AheadState {
     ) -> Result<(), obc_reader::Error> {
         if self.candidate.is_some() {
             let work = self.work.as_mut().unwrap();
-            work.step(reader, route);
-            match work.status {
-                QueryProgress::Pending => return Ok(()),
-                QueryProgress::Failed(e) => return Err(e),
-                _ => {}
+            if !work.step(reader, route)? {
+                return Ok(());
             }
             while let Some(p) = work.take(false) {
                 let row = self.candidate.as_mut().unwrap();
@@ -628,11 +631,8 @@ impl AheadState {
             return Ok(());
         }
         let scan = self.scan.as_mut().unwrap();
-        scan.step(reader, route);
-        match scan.status {
-            QueryProgress::Pending => return Ok(()),
-            QueryProgress::Failed(e) => return Err(e),
-            _ => {}
+        if !scan.step(reader, route)? {
+            return Ok(());
         }
         let hit = scan.take(self.backwards);
         if let Some(p) = hit {
@@ -717,11 +717,8 @@ impl AheadState {
             self.detail_rows.clear();
         }
         let work = self.work.as_mut().unwrap();
-        work.step(reader, route);
-        match work.status {
-            QueryProgress::Pending => return Ok(()),
-            QueryProgress::Failed(e) => return Err(e),
-            _ => {}
+        if !work.step(reader, route)? {
+            return Ok(());
         }
         let mut more = false;
         while let Some(p) = work.take(self.detail_backwards) {
