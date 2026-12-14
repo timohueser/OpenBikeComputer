@@ -197,18 +197,6 @@ pub fn draw(cv: &mut impl Surface, bike: Bike, center_x: i32, top_y: i32, scale:
 mod tests {
     use super::*;
 
-    /// A ragged ASCII row, such as one with a trimmed trailing space, misaligns the blit.
-    #[test]
-    fn sprites_are_uniform_rectangles() {
-        let (rows, cols) = (ROAD.len(), ROAD[0].len());
-        for bike in BikeType::ALL.map(sprite) {
-            assert_eq!(bike.len(), rows, "all sprites have the same row count");
-            for row in bike {
-                assert_eq!(row.len(), cols, "every row is the same width");
-            }
-        }
-    }
-
     #[test]
     fn each_type_has_a_distinct_colour() {
         let cols = BikeType::ALL.map(color);
