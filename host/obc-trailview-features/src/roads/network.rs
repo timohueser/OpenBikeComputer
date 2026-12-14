@@ -1,6 +1,6 @@
 //! The ways of a solve as arrays: its variables, vertices and segments.
 
-use super::{Classes, Feature, APPROACH_M, APPROACH_PATH_M, BESIDE_MIN_M, PARALLEL_COS, RAMP_M, VERTEX_M};
+use super::{Classes, Feature, APPROACH_M, APPROACH_PATH_M, BESIDE_MIN_M, RAMP_M, VERTEX_M};
 use crate::metres;
 use obc_ground_plan::mesh::details::capsule;
 
@@ -179,6 +179,8 @@ impl Network {
         for (i, &v) in osm_var.iter().enumerate() {
             at[v].push(i);
         }
+        // Per OSM variable: whether a bridge or a tunnel has it.
+        let deck: Vec<bool> = at.iter().map(|o| o.iter().any(|&j| free[osm_way[j]])).collect();
         let between_decks = (0..counts.len())
             .map(|w| {
                 let (first, end) = (osm_first[w], osm_first[w] + counts[w] - 1);
@@ -240,7 +242,7 @@ impl Network {
         for i in 0..net.sides.occurrence.len() {
             let (occurrence, step, distance) = (net.sides.occurrence[i], net.sides.step[i], net.sides.distance[i]);
             let first = segment_of[if step == 1 { occurrence } else { occurrence - 1 }];
-            let fork = net.fork(i, classes, &segment_of, &lengths);
+            let fork = net.fork(i, classes, &segment_of, &lengths, &deck);
             net.sides.fork.push(fork);
             let mut cut = |s: usize, t: f64| approach.push((s, if step == 1 { t } else { 1.0 - t }));
             // The ordinary cut may be the only pin on a short link approached from both ends.
@@ -318,27 +320,21 @@ impl Network {
         Some(net)
     }
 
-    /// At a shallow fork, extend the approach only over the connected overlap from the junction.
-    fn fork(&self, i: usize, classes: &Classes, segment_of: &[usize], lengths: &[f64]) -> Option<Fork> {
+    /// Extend the approach over the side's overlap with a through arm, connected from the junction; of the two arms,
+    /// the longer. No angle test: OSM often draws a side's first metres steeply before it runs on beside the road.
+    /// The side's cross-section is within `outer` of a through segment where the side's centre line is within `outer`
+    /// of the segment widened by the cross-section, a parallelogram: of its edges or its midline, exact while the side
+    /// is at most twice as wide as the band. The band ends flat at the junction, so a side straight on from a single
+    /// arm keeps its short approach, and a square side extends to the edge of the band. The approach ends before a
+    /// vertex that a bridge or a tunnel shares, which holds its own height.
+    fn fork(&self, i: usize, classes: &Classes, segment_of: &[usize], lengths: &[f64], deck: &[bool]) -> Option<Fork> {
         let (start, step) = (self.sides.occurrence[i], self.sides.step[i]);
         let side = self.osm_way[start];
         let ground = |w: usize| !self.free[w] && !self.indoor[w] && !classes.rows[self.rule[w]].rail;
         if !ground(side) {
             return None;
         }
-        let dir = self.way_out(start, step);
-        let (_, (a, forward)) = self.sides.through[i]
-            .iter()
-            .flatten()
-            .map(|&(o, st)| (dot(dir, self.way_out(o, st)), (o, st)))
-            .filter(|&(cos, _)| cos >= PARALLEL_COS)
-            .max_by(|a, b| a.0.total_cmp(&b.0))?;
-        let through = self.osm_way[a];
-        if !ground(through) || self.layer[side] != self.layer[through] {
-            return None;
-        }
         let unit = metres(self.osm_xy[start][1]);
-        let radius = (self.half[side] + self.outer[through]) / unit;
         let walk = |mut o: usize, step: i64| {
             let mut left = BESIDE_MIN_M;
             std::iter::from_fn(move || {
@@ -356,45 +352,89 @@ impl Network {
                 Some(edge)
             })
         };
-        let b = walk(a, forward).last()?.1;
-        let arm = (a.min(b), a.max(b));
-        let mut along = 0.0;
-        let mut spans = Vec::new();
-        let mut side = walk(start, step).peekable();
-        while let Some((u, v, s)) = side.next() {
-            let p = self.osm_xy[u];
-            let d = sub(self.osm_xy[v], p);
-            spans.clear();
-            spans.extend((arm.0..arm.1).filter_map(|k| capsule(p, d, self.osm_xy[k], self.osm_xy[k + 1], radius)));
-            spans.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-            let mut end = 0.0_f64;
-            for &(lo, hi) in &spans {
-                if lo > end {
-                    break;
+        let extend = |a: usize, forward: i64| {
+            let through = self.osm_way[a];
+            if !ground(through) || self.layer[side] != self.layer[through] {
+                return None;
+            }
+            let outer = self.outer[through];
+            let b = walk(a, forward).last()?.1;
+            let arm = (a.min(b), a.max(b));
+            let (junction, first) = (self.osm_xy[a], sub(self.osm_xy[(a as i64 + forward) as usize], self.osm_xy[a]));
+            let along_arm = [first[0] / hypot(first), first[1] / hypot(first)];
+            let mut along = 0.0;
+            let mut spans = Vec::new();
+            let mut edges = walk(start, step).peekable();
+            while let Some((u, v, s)) = edges.next() {
+                if deck[self.osm_var[v]] {
+                    return (along > self.sides.distance[i]).then_some(Fork {
+                        length: along,
+                        segment: s,
+                        fraction: 0.0,
+                        arm,
+                    });
                 }
-                end = end.max(hi);
+                let p = self.osm_xy[u];
+                let d = sub(self.osm_xy[v], p);
+                let across = self.half[side] / (hypot(d) * unit);
+                let h = [-d[1] * across, d[0] * across];
+                let (plus, minus) = (|q: [f64; 2]| [q[0] + h[0], q[1] + h[1]], |q: [f64; 2]| sub(q, h));
+                // Where the cross-section reaches past the junction along the arm: linear in s.
+                let (c0, c1) = (dot(sub(p, junction), along_arm) + dot(h, along_arm).abs(), dot(d, along_arm));
+                let (past_lo, past_hi) = match c1 {
+                    c if c > 0.0 => (-c0 / c, 1.0),
+                    c if c < 0.0 => (0.0, -c0 / c),
+                    _ if c0 >= 0.0 => (0.0, 1.0),
+                    _ => (1.0, 0.0),
+                };
+                spans.clear();
+                for k in arm.0..arm.1 {
+                    let (a, b) = (self.osm_xy[k], self.osm_xy[k + 1]);
+                    let edges =
+                        [(a, b), (minus(a), minus(b)), (plus(a), plus(b)), (minus(a), plus(a)), (minus(b), plus(b))];
+                    spans.extend(
+                        edges
+                            .into_iter()
+                            .filter_map(|(e, f)| capsule(p, d, e, f, outer / unit))
+                            .map(|(lo, hi)| (lo.max(past_lo), hi.min(past_hi)))
+                            .filter(|(lo, hi)| lo <= hi),
+                    );
+                }
+                spans.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+                let mut end = 0.0_f64;
+                for &(lo, hi) in &spans {
+                    if lo > end {
+                        break;
+                    }
+                    end = end.max(hi);
+                }
+                let length = hypot(d) * unit;
+                let mut offset = (end * length).min(BESIDE_MIN_M - along);
+                if end == 1.0 && along + length < BESIDE_MIN_M && edges.peek().is_some() {
+                    along += length;
+                    continue;
+                }
+                // Snap near-coincident cuts once, so the pin and the alignment use the same end.
+                if offset < super::curve::LEAST_STEP_M {
+                    offset = 0.0;
+                } else if length - offset < super::curve::LEAST_STEP_M && along + length <= BESIDE_MIN_M {
+                    offset = length;
+                }
+                along += offset;
+                return (along > self.sides.distance[i]).then_some(Fork {
+                    length: along,
+                    segment: s,
+                    fraction: offset / length,
+                    arm,
+                });
             }
-            let length = hypot(d) * unit;
-            let mut offset = (end * length).min(BESIDE_MIN_M - along);
-            if end == 1.0 && along + length < BESIDE_MIN_M && side.peek().is_some() {
-                along += length;
-                continue;
-            }
-            // Snap near-coincident cuts once, so the pin and the alignment use the same end.
-            if offset < super::curve::LEAST_STEP_M {
-                offset = 0.0;
-            } else if length - offset < super::curve::LEAST_STEP_M && along + length <= BESIDE_MIN_M {
-                offset = length;
-            }
-            along += offset;
-            return (along > self.sides.distance[i]).then_some(Fork {
-                length: along,
-                segment: s,
-                fraction: offset / length,
-                arm,
-            });
-        }
-        None
+            None
+        };
+        self.sides.through[i]
+            .iter()
+            .flatten()
+            .filter_map(|&(a, forward)| extend(a, forward))
+            .max_by(|x, y| x.length.total_cmp(&y.length))
     }
 
     /// The side directions of the junctions and the through road of each, and the through roads of

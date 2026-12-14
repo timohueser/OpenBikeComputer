@@ -229,12 +229,16 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
    The through road is the first class of the table at the junction; of two ways of that class,
    the pair that runs most nearly straight on.
 
-   A shallow fork of roads or paths on the ground on the same layer (within 26°, as for a bed)
-   extends the approach while the side carriageway overlaps the through road's outer band, including
-   shoulders and sidewalks. It ends at the first gap, the next junction or 30 m, where the bed rule
-   takes over if applicable. The side takes the height at its foot on the through arm. The end stays
-   in the alignment. On leaving the overlap the grade limit applies, or the ramp of rule 5 runs from
-   the end of the extended approach.
+   A side road or path on the ground extends the approach while its carriageway overlaps the outer
+   band of a through arm on the same layer, including shoulders and sidewalks; of the two arms, the
+   one it overlaps longer. The carriageway is the side's cross-section, and the band ends flat at
+   the junction: a side square to the road leaves the band where its centre line does, and a side
+   straight on from the end of a through road keeps its approach. The angle at the junction does not
+   matter: OSM often draws a side's first metres across the road before it runs on beside it. The
+   approach ends at the first gap, the next junction, the vertex before one that a bridge or a
+   tunnel shares, or 30 m, where the bed rule takes over if applicable. The side takes the height at
+   its foot on that arm. The end stays in the alignment. On leaving the overlap the grade limit
+   applies, or the ramp of rule 5 runs from the end of the extended approach.
 7. Beds: ways side by side lie on one bed (rule 8).
 8. A vertex of a way is beside the nearest way that meets each of these conditions:
    1. That way runs within 26° of the way, it is not of the way's stroke (see Alignment), and the

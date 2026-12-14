@@ -189,21 +189,24 @@ fn a_side_road_between_two_near_junctions_holds_its_grade() {
 fn a_shallow_fork_stays_on_the_road_through_its_shoulder_then_leaves_at_grade() {
     let place = engelberg();
     let through = way("secondary", place.line(&[(-60., 0.), (0., 0.), (6., 0.), (80., 0.)], None), |w| w.outer = 4.);
-    // The overlap ends at (20, 5), on the second segment of each way. Draw the side backwards.
+    // The overlap ends on the second segment of each way, where the side's cross-section leaves the 4 m band:
+    // 4 m + 1 m · cos 14° off the through road. Draw the side backwards.
     let side = way("residential", place.line(&[(100., 25.), (8., 2.), (0., 0.)], None), |w| w.half = 1.);
     let terrain = place.terrain(|e, n| 1000. + 0.02 * e + 1.2 * n);
     let solved = run(&[through, side], &terrain, &[]);
     let fork = solved.ways[1][0].as_ref().unwrap();
+    let n_end = 4. + 4. / 17f64.sqrt();
+    let e_end = 8. + 4. * (n_end - 2.);
     let end = fork
         .points
         .iter()
         .position(|&p| {
             let (e, n) = place.east_north(p);
-            (e - 20.).hypot(n - 5.) < 0.01
+            (e - e_end).hypot(n - n_end) < 0.01
         })
         .expect("the alignment keeps the cut");
     let (along, z) = place.profile(&solved.ways[0][0]);
-    assert!((fork.z[end] - interp(80., &along, &z)).abs() < KEEP_M);
+    assert!((fork.z[end] - interp(60. + e_end, &along, &z)).abs() < KEEP_M);
     let rise = fork.z[end - 1] - fork.z[end];
     let span = hypot(sub(fork.points[end - 1], fork.points[end])) / place.unit;
     assert!(rise > 0. && rise <= 0.2 * span + 0.01, "{rise} over {span}");
@@ -212,21 +215,34 @@ fn a_shallow_fork_stays_on_the_road_through_its_shoulder_then_leaves_at_grade() 
 #[test]
 fn a_fork_ends_at_first_separation_or_the_bed_distance_and_never_extends_across_levels() {
     let place = engelberg();
-    let extent = |corners: &[(f64, f64)], layer: i64| {
+    let extent = |corners: &[(f64, f64)], side: &[(f64, f64)], layer: i64, deck: Option<&[(f64, f64)]>| {
         let road = way("residential", place.line(corners, None), plain);
-        let path = way("path", place.line(&[(0., 0.), (60., 0.)], None), |w| {
+        let path = way("path", place.line(side, None), |w| {
             w.half = 1.;
             w.layer = layer;
         });
-        let net = Network::new(&[&road, &path], &table().1).unwrap();
-        net.sides.fork[0].map(|f| f.length)
+        let deck = deck.map(|d| way("path", place.line(d, None), bridge));
+        let ways: Vec<&Feature> = [&road, &path].into_iter().chain(&deck).collect();
+        let net = Network::new(&ways, &table().1).unwrap();
+        let i = (0..net.sides.occurrence.len()).find(|&i| net.osm_way[net.sides.occurrence[i]] == 1).unwrap();
+        net.sides.fork[i].map(|f| f.length)
     };
-    // A bend parts the arms and brings them together again within one segment of the path.
+    let along = [(0., 0.), (60., 0.)];
+    // A bend parts the arms and brings them together again within one segment of the path. The path's cross-section
+    // leaves the band of the bend's first segment at 3 m + 1 m · 0.6 off its line.
     let bend = [(-40., 0.), (0., 0.), (8., 0.), (14., 8.), (20., 0.), (60., 0.)];
-    assert!((extent(&bend, 0).unwrap() - 13.).abs() < 0.01);
+    assert!((extent(&bend, &along, 0, None).unwrap() - 12.5).abs() < 0.01);
     let straight = [(-40., 0.), (0., 0.), (60., 2.)];
-    assert_eq!(extent(&straight, 0), Some(BESIDE_MIN_M));
-    assert_eq!(extent(&straight, 1), None);
+    assert_eq!(extent(&straight, &along, 0, None), Some(BESIDE_MIN_M));
+    assert_eq!(extent(&straight, &along, 1, None), None);
+    // The band of a road that ends at the junction ends there: a path straight on keeps its approach.
+    assert_eq!(extent(&[(-40., 0.), (0., 0.)], &along, 0, None), None);
+    // OSM draws the side's first 3 m across the road; then it runs on 3 m beside it.
+    let kinked = [(0., 0.), (0., 3.), (60., 3.)];
+    assert!((extent(&straight, &kinked, 0, None).unwrap() - BESIDE_MIN_M).abs() < 0.01);
+    // The side ends on a bridge: its approach stops at the vertex before the bridge's end.
+    let onto = [(0., 0.), (0., 3.), (10., 3.), (20., 3.)];
+    assert!((extent(&straight, &onto, 0, Some(&[(20., 3.), (40., 3.)])).unwrap() - 13.).abs() < 0.01);
 }
 
 #[test]
