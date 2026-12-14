@@ -5,8 +5,8 @@
 
 use crate::{
     cells::{
-        self, meets, values, Directory, Geometry, Group, GroupCell, Header, Level1, Reference, Table, Topology, Upper,
-        GEOMETRY, TOPOLOGY,
+        self, invalid, meets, values, Directory, Geometry, Group, GroupCell, Header, Level1, Reference, Table,
+        Topology, Upper, GEOMETRY, TOPOLOGY,
     },
     closures::Closure,
     cost::RoadCost,
@@ -39,10 +39,6 @@ pub struct Departure {
 /// The SHA-256 of `bytes` in hex.
 pub fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
-}
-
-fn invalid(what: impl std::fmt::Display) -> Error {
-    Error::InvalidData(format!("Invalid route cell data: {what}"))
 }
 
 /// The fields of `package.json` that a request reads.
@@ -236,7 +232,7 @@ impl<H: Host> Region<H> {
     pub fn open(host: H, directory: Vec<u8>, info: Vec<u8>, install: &[u8]) -> Result<Self> {
         let view = Directory::new(&directory)?;
         let (header, downloads) = (view.header, view.downloads());
-        let (groups, records) = cells::marker(&directory, install)?;
+        let (groups, mut records) = cells::marker(&directory, install)?;
         if <[u8; 32]>::from(Sha256::digest(&info)) != header.info {
             return Err(Error::InvalidData("package.json is not that of the directory".into()));
         }
@@ -252,7 +248,6 @@ impl<H: Host> Region<H> {
                 profiles.push(Installed { profile: entry.profile.clone(), group, place });
             }
         }
-        let mut records = records;
         records.sort_unstable();
         let (mut cells, mut uppers, mut sizes) = (Vec::new(), Vec::new(), Vec::new());
         for (slot, &record) in records.iter().enumerate() {
@@ -662,15 +657,7 @@ impl<H: Host> Shared<H> {
         let topology = Topology::new(self.part(&cell, TOPOLOGY)?)?;
         let local = road - cell.first_road;
         // The last level-1 cell whose first road is at or before the road.
-        let (mut low, mut high) = (0, topology.cells);
-        while low < high {
-            let middle = low + (high - low) / 2;
-            if topology.first_road(middle)? <= local {
-                low = middle + 1;
-            } else {
-                high = middle;
-            }
-        }
+        let low = partition(topology.cells, |k| Ok(topology.first_road(k)? <= local))?;
         let index = low.checked_sub(1).ok_or_else(|| invalid("a road before the first level-1 cell"))?;
         let level1 = topology.level1(index)?;
         let road = local - level1.first_road;

@@ -131,14 +131,8 @@ struct Choice {
     path: Path,
 }
 
-#[derive(Default)]
-struct Work {
-    queries: usize,
-}
-
 pub struct Router<H> {
     package: Region<H>,
-    metric: String,
     /// Snaps by point and profile.
     snaps: VecDeque<(i32, i32, String, snap::Candidates)>,
 }
@@ -149,13 +143,7 @@ impl<H: Host> Router<H> {
     }
 
     pub fn new(package: Region<H>) -> Self {
-        Self { package, metric: String::new(), snaps: VecDeque::new() }
-    }
-
-    /// Snapping attaches only to roads in a large connected part of the profile's graph, so a leg
-    /// without a path means the points are truly disconnected and the client plans around it.
-    pub fn route(&mut self, request: &Request, control: &Control<'_>) -> Result<Route> {
-        self.search(request, control, &mut Work::default())
+        Self { package, snaps: VecDeque::new() }
     }
 
     /// The cost of a route with `metric`, or none when the metric excludes one of its roads or turns:
@@ -189,7 +177,9 @@ impl<H: Host> Router<H> {
         Ok(Some(cost))
     }
 
-    fn search(&mut self, request: &Request, control: &Control<'_>, work: &mut Work) -> Result<Route> {
+    /// Snapping attaches only to roads in a large connected part of the profile's graph, so a leg
+    /// without a path means the points are truly disconnected and the client plans around it.
+    pub fn route(&mut self, request: &Request, control: &Control<'_>) -> Result<Route> {
         if !(2..=64).contains(&request.points.len()) {
             return Err(Error::InvalidRequest("Use 2 to 64 ordered points".into()));
         }
@@ -198,7 +188,7 @@ impl<H: Host> Router<H> {
         }
         request.pace.validate().map_err(Error::InvalidRequest)?;
         let profile = self.package.profile(&request.profile)?.clone();
-        self.metric.clone_from(&request.profile);
+        let mut queries = 0usize;
         let bounds = self.package.bounds();
         let mut candidates = Vec::new();
         let mut truncated = false;
@@ -289,11 +279,11 @@ impl<H: Host> Router<H> {
                 pair[1].iter().enumerate().map(|end| vec![end]).collect()
             };
             for ends in ends {
-                work.queries += 1;
-                if work.queries > control.max_queries {
+                queries += 1;
+                if queries > control.max_queries {
                     return Err(Error::Limit);
                 }
-                if let Some(found) = self.leg_batch(&starts, &ends, control)? {
+                if let Some(found) = self.leg_batch(&request.profile, &starts, &ends, control)? {
                     let j = found.target;
                     if found.cost < next[j] {
                         next[j] = found.cost;
@@ -327,7 +317,7 @@ impl<H: Host> Router<H> {
             .iter()
             .filter_map(|(.., path)| if let Path::Search(found) = path { Some(found) } else { None })
             .collect();
-        let mut unpacked = self.package.unpack(&self.metric, &found, control)?.into_iter();
+        let mut unpacked = self.package.unpack(&request.profile, &found, control)?.into_iter();
         let mut paths = Vec::with_capacity(chosen.len());
         for (start, end, path) in &chosen {
             let slices = match path {
@@ -469,6 +459,7 @@ impl<H: Host> Router<H> {
 
     fn leg_batch(
         &mut self,
+        metric: &str,
         sources: &[(usize, &Candidate, u64)],
         targets: &[(usize, &Candidate)],
         control: &Control<'_>,
@@ -479,7 +470,7 @@ impl<H: Host> Router<H> {
         let mut starts = Vec::new();
         let mut source_prefixes = Vec::new();
         for &(index, from, prior) in sources {
-            let e = self.package.endpoint(&self.metric, from.position.road)?;
+            let e = self.package.endpoint(metric, from.position.road)?;
             let cost = e.cost.ok_or_else(|| Error::InvalidData("Excluded source attachment".into()))?;
             let prefix = cost.prefix(from.position.fraction).map_err(Error::InvalidData)?;
             let remaining =
@@ -495,7 +486,7 @@ impl<H: Host> Router<H> {
         let mut end_targets = Vec::new();
         let mut best: Option<Choice> = None;
         for (target, &(index, to)) in targets.iter().enumerate() {
-            let e = self.package.endpoint(&self.metric, to.position.road)?;
+            let e = self.package.endpoint(metric, to.position.road)?;
             let cost = e.cost.ok_or_else(|| Error::InvalidData("Excluded target attachment".into()))?;
             let prefix = cost.prefix(to.position.fraction).map_err(Error::InvalidData)?;
             for d in e.departures {
@@ -528,7 +519,7 @@ impl<H: Host> Router<H> {
             max_steps: control.max_steps,
             cancelled: control.cancelled,
         };
-        let found = self.package.search(&self.metric, query)?;
+        let found = self.package.search(metric, query)?;
         if let Some(found) = found {
             let (source, target) = (sources[found.source].0, targets[end_targets[found.target]].0);
             if best.as_ref().is_none_or(|b| (found.cost, target, source) < (b.cost, b.target, b.source)) {

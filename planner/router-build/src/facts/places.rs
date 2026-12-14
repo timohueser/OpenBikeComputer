@@ -3,9 +3,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use planner_router::shape::P;
+use planner_router::shape::{to_segment, P};
 
-use super::geometry::{around, bounds, inner_point, inside, ring_m2, segment_boxes, to_segment_m, widen, Grid, Line};
+use super::geometry::{around, bounds, inner_point, inside, ring_m2, widen, Grid, Line};
 use super::{Kind, Lift, Place, Size};
 use crate::extract::{Extract, Shape};
 use crate::source::{Id, Tags};
@@ -256,7 +256,7 @@ impl Places {
     pub fn near(&self, line: &[P], reach_m: f64) -> impl Iterator<Item = &Place> {
         let boxes: Vec<[P; 2]> = match line.len() {
             1 => vec![around(line, reach_m)],
-            _ => segment_boxes(line).map(|segment| widen(segment, reach_m)).collect(),
+            _ => line.windows(2).map(|segment| widen(bounds(segment), reach_m)).collect(),
         };
         self.grid.items(boxes).into_iter().map(|i| &self.list[i as usize])
     }
@@ -264,7 +264,10 @@ impl Places {
     /// Whether `p` lies within `reach_m` of the edge of water.
     pub fn by_water(&self, p: P, reach_m: f64) -> bool {
         let edges = self.water_grid.items([around(&[p], reach_m)]);
-        edges.into_iter().any(|i| to_segment_m(p, self.water[i as usize]) <= reach_m)
+        edges.into_iter().any(|i| {
+            let [a, b] = self.water[i as usize];
+            to_segment(p, a, b) <= reach_m
+        })
     }
 }
 
