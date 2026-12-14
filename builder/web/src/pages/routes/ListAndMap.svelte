@@ -36,7 +36,7 @@
         /** `Tabs` with `title`: they stand for the title, which stays for a screen reader. */
         tabs?: Snippet;
         /** The keys at the end of the head: small ones (`obc-small`) when `small` is true. */
-        actions?: Snippet<[small: boolean]>;
+        actions: Snippet<[small: boolean]>;
         /** Over the list and the map, as wide as the page. */
         bar?: Snippet;
         /** The content of the list. Each row has the id of its lead line in `data-line`. */
@@ -170,14 +170,12 @@
     <header>
         <h1 class:visually-hidden={tabs}>{title}</h1>
         {#if tabs}<div class="tabs">{@render tabs()}</div>{/if}
-        {#if actions}
-            <nav class="buttons" aria-label={title}>
-                {@render actions(phone.current)}
-                {#if phone.current && overlay}
-                    <button bind:this={mapButton} class="obc-key obc-small obc-square" type="button" aria-label="Show map" title="Show map" onclick={showMap}><Icon name="map" size={18}/></button>
-                {/if}
-            </nav>
-        {/if}
+        <nav class="buttons" aria-label={title}>
+            {@render actions(phone.current)}
+            {#if phone.current && overlay}
+                <button bind:this={mapButton} class="obc-key obc-small obc-square" type="button" aria-label="Show map" title="Show map" onclick={showMap}><Icon name="map" size={18}/></button>
+            {/if}
+        </nav>
     </header>
     <div class="body">
         {#if failure}<p class="failure" role="alert">{failure}</p>{/if}

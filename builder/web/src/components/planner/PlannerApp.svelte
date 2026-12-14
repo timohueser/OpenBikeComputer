@@ -746,8 +746,7 @@
         commit({ ...trip, ...change });
     }
 
-    /** Clears the selection and keeps the map mode: a search answer can arrive while the rider draws or picks. */
-    function deselect() {
+    function clearSelection() {
         hoveredId = null;
         selectedId = null;
         mapPlace = null;
@@ -755,10 +754,6 @@
         pendingSource = null;
         spot = null;
         probe = null;
-    }
-
-    function clearSelection() {
-        deselect();
         mapMode = null;
     }
 
@@ -780,13 +775,7 @@
     /** Opens the day a point lies in and lights its row for a moment. */
     function reveal(id: string, day: number | null) {
         showRoute = true;
-        if (day !== null && multi) {
-            showInWeek(day);
-            night = day;
-            expandedDay = day;
-            stopChoosing();
-            exitSearch();
-        }
+        if (day !== null && multi) openDay(day);
         revealId = id;
         clearTimeout(revealTimer);
         revealTimer = setTimeout(() => revealId = null, speed.flash);
@@ -820,14 +809,19 @@
         else { clearSelection(); map?.fitRoute(); }
     }
 
-    /** Opens a day and fits its route on the map. */
-    function showDay(number: number) {
-        showRoute = true;
+    /** Opens a day in the day list. */
+    function openDay(number: number) {
         showInWeek(number);
         night = number;
         expandedDay = number;
         stopChoosing();
         exitSearch();
+    }
+
+    /** Opens a day and fits its route on the map. */
+    function showDay(number: number) {
+        showRoute = true;
+        openDay(number);
         clearSelection();
         const day = days[number - 1];
         map?.fitCoordinates(routeSlice(coordinates, Math.max(0, day.from - .04), Math.min(1, day.to + .04)));
@@ -881,13 +875,7 @@
         clearSelection();
         selectedId = id;
         const number = id.startsWith('dayend-') ? Number(id.slice('dayend-'.length)) : trip.points.find(p => p.id === id)?.night;
-        if (number && multi) {
-            showInWeek(number);
-            night = number;
-            expandedDay = number;
-            stopChoosing();
-            exitSearch();
-        }
+        if (number && multi) openDay(number);
     }
 
     function inspectPoint(point: RoutePoint) {
