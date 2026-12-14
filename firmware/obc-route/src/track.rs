@@ -28,16 +28,15 @@ pub fn track_to_gpx(src: &dyn ByteSource, name: &str, sink: &mut dyn ByteSink) -
     // reach.
     let mut line: String<320> = String::new();
 
-    put(sink, b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")?;
-    put(
-        sink,
+    sink.write(b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")?;
+    sink.write(
         b"<gpx version=\"1.1\" creator=\"OpenBikeComputer\" xmlns=\"http://www.topografix.com/GPX/1/1\" xmlns:gpxtpx=\"http://www.garmin.com/xmlschemas/TrackPointExtension/v1\">\n",
     )?;
-    put(sink, b"<trk><name>")?;
+    sink.write(b"<trk><name>")?;
     write_escaped(sink, name)?;
-    put(sink, b"</name>\n")?;
+    sink.write(b"</name>\n")?;
 
-    let total = sample_count(src)?;
+    let total = usize::try_from(crate::RideInfo::read(src)?.point_count).map_err(|_| Error::TooLarge)?;
     let mut buf = [0u8; BLOCK_RECORDS * TRACK_RECORD_LEN];
     let mut seg_open = false;
     let mut done = 0usize;
@@ -46,16 +45,14 @@ pub fn track_to_gpx(src: &dyn ByteSource, name: &str, sink: &mut dyn ByteSink) -
         let n = (total - done).min(BLOCK_RECORDS);
         let bytes = &mut buf[..n * TRACK_RECORD_LEN];
         src.read_at((done * TRACK_RECORD_LEN) as u64, bytes)?;
-        for i in 0..n {
-            let mut rec = [0u8; TRACK_RECORD_LEN];
-            rec.copy_from_slice(&bytes[i * TRACK_RECORD_LEN..(i + 1) * TRACK_RECORD_LEN]);
-            let p = decode_record(&rec);
+        for (i, rec) in bytes.as_chunks::<TRACK_RECORD_LEN>().0.iter().enumerate() {
+            let p = decode_record(rec);
 
             if p.segment_start || (done == 0 && i == 0) {
                 if seg_open {
-                    put(sink, b"</trkseg>\n")?;
+                    sink.write(b"</trkseg>\n")?;
                 }
-                put(sink, b"<trkseg>\n")?;
+                sink.write(b"<trkseg>\n")?;
                 seg_open = true;
             }
 
@@ -85,25 +82,16 @@ pub fn track_to_gpx(src: &dyn ByteSource, name: &str, sink: &mut dyn ByteSink) -
                 let _ = line.push_str("</extensions>");
             }
             let _ = line.push_str("</trkpt>\n");
-            put(sink, line.as_bytes())?;
+            sink.write(line.as_bytes())?;
         }
         done += n;
     }
 
     if seg_open {
-        put(sink, b"</trkseg>\n")?;
+        sink.write(b"</trkseg>\n")?;
     }
-    put(sink, b"</trk>\n</gpx>\n")?;
+    sink.write(b"</trk>\n</gpx>\n")?;
     Ok(())
-}
-
-/// Count only sample records after validating the one supported finished format.
-fn sample_count(src: &dyn ByteSource) -> Result<usize, Error> {
-    usize::try_from(crate::RideInfo::read(src)?.point_count).map_err(|_| Error::TooLarge)
-}
-
-fn put(sink: &mut dyn ByteSink, b: &[u8]) -> Result<(), Error> {
-    sink.write(b)
 }
 
 /// Write a microdegree coordinate as a fixed 6-decimal degree string, for example `-7654321` as
@@ -125,11 +113,11 @@ fn write_escaped(sink: &mut dyn ByteSink, text: &str) -> Result<(), Error> {
             '>' => b"&gt;",
             _ => {
                 let mut tmp = [0u8; 4];
-                put(sink, ch.encode_utf8(&mut tmp).as_bytes())?;
+                sink.write(ch.encode_utf8(&mut tmp).as_bytes())?;
                 continue;
             }
         };
-        put(sink, esc)?;
+        sink.write(esc)?;
     }
     Ok(())
 }

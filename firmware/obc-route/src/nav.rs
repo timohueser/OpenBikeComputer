@@ -752,6 +752,34 @@ impl NavPlanner {
         NAV_EPSILON_LADDER[self.rung]
     }
 
+    /// One lookup window for the endpoint `at`. `Ok(None)` while the wider window is still due.
+    fn snap(
+        &mut self,
+        reader: &Reader,
+        tiles: &mut NavTileCache,
+        at: (i32, i32),
+    ) -> Result<Option<SnappedEndpoint>, NavError> {
+        let cap = self.snap_best.map_or(SNAP_RADIUS_M, |best| best.distance_m);
+        let lookup_radius = snap_lookup_radius(self.snap_ordinal);
+        match snap_window(reader, tiles, at, lookup_radius, cap) {
+            Err(()) => return Err(NavError::NoPath),
+            Ok(Some(found)) if self.snap_best.is_none_or(|old| snap_candidate_beats(&found, &old)) => {
+                self.snap_best = Some(found);
+            }
+            Ok(_) => {}
+        }
+        if !snap_lookup_complete(self.snap_best.as_ref(), lookup_radius) {
+            self.snap_ordinal = 1;
+            return Ok(None);
+        }
+        self.snap_ordinal = 0;
+        let candidate = self.snap_best.take().ok_or(NavError::NoPath)?;
+        let Ok(Some(edge)) = reader.resolve_nav_edge_candidate_cached(candidate, tiles) else {
+            return Err(NavError::NoPath);
+        };
+        Ok(Some(SnappedEndpoint::from_snap(edge)))
+    }
+
     fn fail(&mut self, e: NavError) -> Step {
         self.phase = PhaseState::Terminal(Err(e));
         Step::Failed(e)
@@ -829,27 +857,11 @@ impl NavPlanner {
                     tiles.reset();
                     self.mult = ProfileMult::resolve(reader, self.bike).prefer(self.objective);
                 }
-                let cap = self.snap_best.map_or(SNAP_RADIUS_M, |best| best.distance_m);
-                let lookup_radius = snap_lookup_radius(self.snap_ordinal);
-                match snap_window(reader, tiles, self.from, lookup_radius, cap) {
-                    Err(()) => return self.fail(NavError::NoPath),
-                    Ok(Some(found)) if self.snap_best.is_none_or(|old| snap_candidate_beats(&found, &old)) => {
-                        self.snap_best = Some(found);
-                    }
-                    Ok(_) => {}
-                }
-                if !snap_lookup_complete(self.snap_best.as_ref(), lookup_radius) {
-                    self.snap_ordinal = 1;
-                    return Step::Running;
-                }
-                self.snap_ordinal = 0;
-                let Some(candidate) = self.snap_best.take() else {
-                    return self.fail(NavError::NoPath);
+                let snapped = match self.snap(reader, tiles, self.from) {
+                    Ok(Some(snapped)) => snapped,
+                    Ok(None) => return Step::Running,
+                    Err(e) => return self.fail(e),
                 };
-                let Ok(Some(edge)) = reader.resolve_nav_edge_candidate_cached(candidate, tiles) else {
-                    return self.fail(NavError::NoPath);
-                };
-                let snapped = SnappedEndpoint::from_snap(edge);
                 self.start_c = snapped.coord();
                 self.start_edge = snapped.edge();
                 self.start_id = if self.start_edge.is_some() { VIRTUAL_START_ID } else { snapped.node_id() };
@@ -857,27 +869,11 @@ impl NavPlanner {
                 Step::Running
             }
             PhaseState::SnapTo => {
-                let cap = self.snap_best.map_or(SNAP_RADIUS_M, |best| best.distance_m);
-                let lookup_radius = snap_lookup_radius(self.snap_ordinal);
-                match snap_window(reader, tiles, self.to, lookup_radius, cap) {
-                    Err(()) => return self.fail(NavError::NoPath),
-                    Ok(Some(found)) if self.snap_best.is_none_or(|old| snap_candidate_beats(&found, &old)) => {
-                        self.snap_best = Some(found);
-                    }
-                    Ok(_) => {}
-                }
-                if !snap_lookup_complete(self.snap_best.as_ref(), lookup_radius) {
-                    self.snap_ordinal = 1;
-                    return Step::Running;
-                }
-                self.snap_ordinal = 0;
-                let Some(candidate) = self.snap_best.take() else {
-                    return self.fail(NavError::NoPath);
+                let snapped = match self.snap(reader, tiles, self.to) {
+                    Ok(Some(snapped)) => snapped,
+                    Ok(None) => return Step::Running,
+                    Err(e) => return self.fail(e),
                 };
-                let Ok(Some(edge)) = reader.resolve_nav_edge_candidate_cached(candidate, tiles) else {
-                    return self.fail(NavError::NoPath);
-                };
-                let snapped = SnappedEndpoint::from_snap(edge);
                 self.goal_c = snapped.coord();
                 self.goal_edge = snapped.edge();
                 self.goal_id = if self.goal_edge.is_some() { VIRTUAL_GOAL_ID } else { snapped.node_id() };
@@ -1291,14 +1287,7 @@ pub fn plan_route<const N: usize>(
     elev: &mut dyn ElevationSource,
     sink: &mut dyn ByteSink,
 ) -> Result<RouteStats, NavError> {
-    let mut planner = NavPlanner::new(from, to, name, bike);
-    loop {
-        match planner.step(reader, scratch, tiles, elev, sink) {
-            Step::Running => {}
-            Step::Done(stats) => return Ok(stats),
-            Step::Failed(e) => return Err(e),
-        }
-    }
+    run(&mut NavPlanner::new(from, to, name, bike), reader, scratch, tiles, elev, sink)
 }
 
 /// The detour twin of [`plan_route`].
@@ -1315,7 +1304,17 @@ pub fn plan_detour<const N: usize>(
     elev: &mut dyn ElevationSource,
     sink: &mut dyn ByteSink,
 ) -> Result<RouteStats, NavError> {
-    let mut planner = NavPlanner::new_detour(from, to, name, bike, corridor);
+    run(&mut NavPlanner::new_detour(from, to, name, bike, corridor), reader, scratch, tiles, elev, sink)
+}
+
+fn run<const N: usize>(
+    planner: &mut NavPlanner,
+    reader: &Reader,
+    scratch: &mut NavScratch<N>,
+    tiles: &mut NavTileCache,
+    elev: &mut dyn ElevationSource,
+    sink: &mut dyn ByteSink,
+) -> Result<RouteStats, NavError> {
     loop {
         match planner.step(reader, scratch, tiles, elev, sink) {
             Step::Running => {}

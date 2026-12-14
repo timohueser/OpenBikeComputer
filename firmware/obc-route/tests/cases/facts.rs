@@ -42,8 +42,7 @@ fn flat_missing_and_partial_remain_distinct_after_reload() {
         assert_eq!(facts.ascent_m, ascent);
         assert_eq!(facts.ascent_m, r.total_ascent_m);
         assert_eq!(facts.surface_m.iter().sum::<u32>(), facts.distance_m());
-        assert!(facts.surface_current_for(MAP));
-        assert!(!facts.surface_current_for(RouteSourceKey { revision: 4, ..MAP }));
+        assert_eq!((facts.attribution_map, facts.surface_m[0]), (Some(MAP), 0));
         if !complete {
             let profile = r.elevation_profile();
             assert!(profile.cols().iter().any(|c| c.0 > c.1));
