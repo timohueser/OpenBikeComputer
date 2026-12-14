@@ -14,7 +14,7 @@ test('reverse naming uses the nearest house, including houses far from the stree
   conn.close();
 });
 
-test('address cells preserve nearest houses across grid edges and signed coordinates', () => {
+test('address cells preserve nearest houses within 100 m across grid edges and signed coordinates', () => {
   const {db,conn} = database();
   conn.exec('DELETE FROM addresses');
   const insert = conn.prepare('INSERT INTO addresses VALUES (10,?,?,?,?)');
@@ -22,7 +22,7 @@ test('address cells preserve nearest houses across grid edges and signed coordin
     for (const dx of [-.0003,0,.0003]) for (const dy of [-.0003,0,.0003])
       insert.run(`${x},${y},${dx},${dy}`,x+dx,y+dy,`n${x},${y},${dx},${dy}`);
   const addresses = conn.prepare('SELECT * FROM addresses').all();
-  for (const address of addresses) for (const offset of [[0,0],[-.0002,.0002],[.0002,-.0002]]) {
+  for (const address of addresses) for (const offset of [[0,0],[-.0002,.0002],[.0002,-.0002],[0,.00115],[0,.00125]]) {
     const point = [address.lon+offset[0],address.lat+offset[1]];
     const nearest = addresses.map(a=>({...a,distance:distance(point,[a.lon,a.lat])}))
       .filter(a=>a.distance<=.1).sort((a,b)=>a.distance-b.distance||a.source.localeCompare(b.source))[0];
