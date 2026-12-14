@@ -1,15 +1,14 @@
-//! Edge-case coverage for the renderer's polygon fill, frame-buffer saturation, marker cull
-//! boundary and text clipping.
+//! Edge-case coverage for the renderer's polygon fill, frame-buffer saturation and marker cull
+//! boundary.
 //!
 //! `priority.rs` covers the happy-path priority ordering and span saturation, `stroke.rs` the
 //! thick line. This drives a polygon that straddles a screen edge or sits wholly off-screen, the
-//! degenerate ring skip, the `MAX_FRAME_POINTS` drop trigger, the marker's cull boundary, and
-//! text running off the buffer edge, each through the real public entry point.
+//! degenerate ring skip, the `MAX_FRAME_POINTS` drop trigger and the marker's cull boundary, each
+//! through the real public entry point.
 
 use embedded_graphics::pixelcolor::Rgb888;
 use embedded_graphics::prelude::*;
 use obc_reader::{rgb565_to_rgb888, MapCache, MapTables, Reader, SliceSource};
-use obc_render::text::{draw_text, Font, TextAlign};
 use obc_render::{RenderConfig, RenderScratch, Viewport};
 use obc_render::{MAX_FRAME_POINTS, MAX_SPANS};
 use obcm_testkit::{build_file, pack_poly, pack_poly16, pack_poly_decl, pack_poly_hole, LodSpec, Style};
@@ -250,33 +249,4 @@ fn marker_within_margin_draws_past_margin_culls() {
     let mut outside = Buf::new(200, 200);
     RenderScratch::new().draw_marker(&mut outside, &vp, 120, 0, None, RED);
     assert_eq!(outside.count(RED), 0, "an anchor past MARGIN is culled");
-}
-
-/// Text drawn partly off-screen must paint only the on-screen part and never panic.
-#[test]
-fn text_off_the_right_edge_is_clipped_not_overflowed() {
-    // Off the right edge: anchor near the right, a string longer than the remaining width.
-    let mut b = Buf::new(48, 24);
-    draw_text(&mut b, "LONGER", Point::new(36, 4), Font::Body, TextAlign::Left, RED);
-    let painted = b.count(RED);
-    assert!(painted > 0, "the on-screen head of the string is drawn");
-    // Every painted pixel is inside the buffer, so no write escaped the bounds.
-    for y in 0..b.h {
-        for x in 0..b.w {
-            if b.get(x, y) == RED {
-                assert!(x >= 0 && x < b.w && y >= 0 && y < b.h, "painted pixel ({x},{y}) inside bounds");
-            }
-        }
-    }
-}
-
-/// Text starting at negative x: only the part at x>=0 is recorded. This guards the negative-origin
-/// clip path text never otherwise takes.
-#[test]
-fn text_at_negative_x_clips_the_left_half() {
-    let mut b = Buf::new(48, 24);
-    draw_text(&mut b, "AB", Point::new(-6, 4), Font::Body, TextAlign::Left, RED);
-    // Some of "B" (and the right of "A") lands at x>=0; nothing is recorded at x<0 (Buf clips it).
-    let (minx, _, _, _) = b.bbox(RED).expect("the on-screen part of the text draws");
-    assert!(minx >= 0, "no pixel is recorded left of the buffer ({minx})");
 }

@@ -21,7 +21,9 @@ use obc_draw::geom::Geom;
 use obc_draw::quadtree::build_lod_with;
 use obc_draw::serialize::LodLayer;
 use obc_elevation::NullElevation;
-use obc_formats::obcm::{BRANCH_BIT, CHUNK_END, EMPTY_LEAF, NAV_NEIGHBOR_LEN, NAV_NODE_FIXED_LEN};
+use obc_formats::obcm::{
+    BRANCH_BIT, CHUNK_END, EMPTY_LEAF, HEADER_OFFSET_SCALE_OFF, NAV_NEIGHBOR_LEN, NAV_NODE_FIXED_LEN,
+};
 use obc_map_core::config::default_profiles;
 use obc_map_core::config::LineStyle as PackLineStyle;
 use obc_map_core::nav::DEFAULT_MIN_COMPONENT_EDGES;
@@ -475,7 +477,6 @@ fn a_header_bbox_that_is_not_the_planned_box_is_refused() {
 /// a corrupt map either way.
 #[test]
 fn a_header_scale_that_is_not_the_writers_is_refused() {
-    const HEADER_OFFSET_SCALE_OFF: usize = 40;
     let bytes = map();
     assert_eq!(
         bytes[HEADER_OFFSET_SCALE_OFF], 4,

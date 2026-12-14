@@ -22,20 +22,6 @@ pub fn section() -> Vec<u8> {
     bytes
 }
 
-fn bundle(fields: &[&str]) -> Vec<u8> {
-    let mut bytes = (fields.len() as u16).to_le_bytes().to_vec();
-    let mut offset = 2 + (fields.len() + 1) * 4;
-    for field in fields {
-        bytes.extend_from_slice(&(offset as u32).to_le_bytes());
-        offset += field.len();
-    }
-    bytes.extend_from_slice(&(offset as u32).to_le_bytes());
-    for field in fields {
-        bytes.extend_from_slice(field.as_bytes());
-    }
-    bytes
-}
-
 fn article() -> Vec<u8> {
     let mut bytes = vec![0; 24];
     bytes[..2].copy_from_slice(b"de");
@@ -46,7 +32,7 @@ fn article() -> Vec<u8> {
         (8, vec!["Eine Burg."]),
         (16, vec!["https://example.org/article", "1", "CC BY-SA 4.0", "Autoren", "Quelle: Autoren."]),
     ] {
-        let payload = bundle(&fields);
+        let payload = crate::text_fields(&fields);
         let offset = bytes.len() as u32;
         bytes[at..at + 4].copy_from_slice(&offset.to_le_bytes());
         bytes[at + 4..at + 8].copy_from_slice(&(payload.len() as u32).to_le_bytes());

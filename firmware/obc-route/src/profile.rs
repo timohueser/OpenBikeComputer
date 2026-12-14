@@ -387,7 +387,7 @@ pub fn ride_track_into<const N: usize>(
     facts: &mut crate::RideTrackFacts,
     preview: &mut Vec<(i32, i32), N>,
 ) -> Result<(), Error> {
-    use obc_formats::ride::{HR_NONE, PWR_NONE, SAMPLE_LEN};
+    use obc_formats::ride::SAMPLE_LEN;
 
     preview.clear();
     let info = crate::RideInfo::read(src)?;
@@ -416,13 +416,9 @@ pub fn ride_track_into<const N: usize>(
             return Err(error);
         }
         for (i, rec) in bytes.as_chunks::<SAMPLE_LEN>().0.iter().enumerate() {
-            let lat = i32::from_le_bytes([rec[4], rec[5], rec[6], rec[7]]);
-            let lon = i32::from_le_bytes([rec[0], rec[1], rec[2], rec[3]]);
-            let ele = i16::from_le_bytes([rec[8], rec[9]]);
-            let p = (lon, lat);
-            let hr = (rec[16] != HR_NONE).then_some(rec[16]);
-            let power = u16::from_le_bytes([rec[18], rec[19]]);
-            series.push(facts, done + i as u32, hr, (power != PWR_NONE).then_some(power));
+            let sample = obc_formats::track::decode_record(rec);
+            let (p, ele) = ((sample.lon, sample.lat), sample.ele);
+            series.push(facts, done + i as u32, sample.hr, sample.power);
             if pick.keep_next() {
                 let _ = preview.push(p);
             }

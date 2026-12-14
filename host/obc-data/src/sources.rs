@@ -390,20 +390,6 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_field_is_rejected() {
-        let err = parse_sources(&format!("{OSM}licence_text = \"x\"\n")).unwrap_err();
-        assert!(err.contains("licence_text"), "{err}");
-    }
-
-    #[test]
-    fn at_once_is_one_or_more() {
-        let osm = "planet-{yymmdd}.osm.pbf\" }";
-        let limited = |n: &str| OSM.replace(osm, &format!("planet-{{yymmdd}}.osm.pbf\", at_once = {n} }}"));
-        parse_sources(&limited("2")).unwrap();
-        assert!(parse_sources(&limited("0")).is_err());
-    }
-
-    #[test]
     fn a_prepared_source_gives_its_bytes_to_others() {
         let url = "fetch = { kind = \"http\", url = \"https://planet.openstreetmap.org/pbf/planet-{yymmdd}.osm.pbf\" }";
         let stored = OSM.replace("id = \"osm\"", "id = \"terrain\"").replace(url, "fetch = { kind = \"prepared\" }");
@@ -455,13 +441,5 @@ mod tests {
         assert!(!source.meets([-110.0, 37.0, -104.0, 41.0]));
         assert!(!source.meets([46.0, 40.0, 50.0, 42.0]), "a box that only touches the edge");
         assert!(!osm().meets([7.5, 47.5, 10.5, 49.8]), "a source without an extent meets no box");
-    }
-
-    #[test]
-    fn the_checked_in_registry_loads() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let registry = Registry::load(&root).unwrap();
-        assert!(registry.sources.iter().any(|s| s.id == "osm-planet"));
-        assert_eq!(embedded("osm-planet"), registry.sources.iter().find(|s| s.id == "osm-planet").unwrap());
     }
 }

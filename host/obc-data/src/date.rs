@@ -147,4 +147,22 @@ mod tests {
         assert_eq!(from_http("yesterday"), None);
         assert_eq!(http_seconds("Sun, 30 Aug 2015 12:36:00 GMT"), Some(1_440_938_160));
     }
+
+    #[test]
+    fn every_day_of_two_centuries_formats_and_parses_back_one_day_after_the_day_before() {
+        let (first, last) = (parse("1900-01-01").unwrap(), parse("2100-12-31").unwrap());
+        assert_eq!(last - first + 1, 201 * 365 + 49, "49 leap days: 1900 and 2100 have none");
+        let mut before = String::new();
+        for day in first..=last {
+            let text = format(day);
+            assert_eq!(parse(&text), Some(day), "{text}");
+            assert!(text > before, "{before} then {text}");
+            let midnight = day * 86_400;
+            if midnight >= 0 {
+                assert_eq!(timestamp(midnight as u64 + 86_399), format!("{text}T23:59:59Z"));
+                assert_eq!(seconds(&format!("{text}T23:59:59Z")), Some(midnight as u64 + 86_399));
+            }
+            before = text;
+        }
+    }
 }

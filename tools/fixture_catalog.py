@@ -25,24 +25,6 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 ASSEMBLE_FIXTURE = ROOT / "builder/wasm/tests/fixture"
 
-CONTENT_TYPES = {
-    ".json": "application/json",
-    ".obcm": "application/octet-stream",
-    ".obcd": "application/octet-stream",
-    ".html": "text/html; charset=utf-8",
-    ".js": "text/javascript; charset=utf-8",
-    ".css": "text/css; charset=utf-8",
-    ".wasm": "application/wasm",
-    ".svg": "image/svg+xml",
-    ".png": "image/png",
-    ".ico": "image/vnd.microsoft.icon",
-    ".txt": "text/plain; charset=utf-8",
-}
-
-
-def content_type(path: str) -> str:
-    return CONTENT_TYPES.get(Path(path).suffix, "application/octet-stream")
-
 
 def pin(objects: dict[str, bytes], body: bytes) -> dict:
     """Publish `body` at `/objects/<sha256>`, and return the pin a document carries for it."""
@@ -246,7 +228,7 @@ class _Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         body = server.objects.get(path)
         self.send_response(200 if body is not None else 404)
-        self.send_header("Content-Type", content_type(path) if body is not None else "text/plain")
+        self.send_header("Content-Type", "text/plain" if body is None else "application/json" if path.endswith(".json") else "application/octet-stream")
         self.end_headers()
         self.wfile.write(body if body is not None else b"not found")
 

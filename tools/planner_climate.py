@@ -27,6 +27,7 @@ import urllib.request
 import numpy as np
 
 from . import refusal, step_pool, step_request
+from .planner_runtime import digest
 
 YEARS = 10
 WEEKS = 52
@@ -294,11 +295,6 @@ def fetch(url, key=None):
             if wait is None:
                 raise
         time.sleep(wait)
-
-
-def digest(path):
-    with Path(path).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def blosc(data, dtype):

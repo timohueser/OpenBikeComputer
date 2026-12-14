@@ -4,10 +4,9 @@
 //! in-process caller's can forward `(phase, line)` to its UI.
 //!
 //! Two rules keep the two hosts from drifting apart. The phase vocabulary is [`Phase`] and it is
-//! closed, because the build UI derives a percentage from a phase's index, so a phase is a value
-//! with an order and not a string someone typed; the web builder holds the same list, pinned by a
-//! test. And the line is still the CLI's line: every `progress.stage()` call passes the sentence the
-//! packer would print, so a terminal and a log pane show the same text.
+//! closed: a phase is a value with an order and not a string someone typed. And the line is still
+//! the CLI's line: every `progress.stage()` call passes the sentence the packer would print, so a
+//! terminal and a log pane show the same text.
 //!
 //! Cancellation shares the struct because it shares the call sites: everywhere the pipeline is far
 //! enough along to say where it is, it is also far enough along to notice it should stop.
@@ -17,9 +16,7 @@ use std::sync::Arc;
 
 /// The coarse phases of a build, in the order they happen.
 ///
-/// Order is load-bearing: the UI turns a phase's index into a percentage, so a phase must never be
-/// reported after a later-indexed one. Sub-steps live in the line, not in a new variant, so a
-/// pipeline change cannot move the progress bar's meaning.
+/// A phase is never reported after a later one. Sub-steps live in the line, not in a new variant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Phase {
     /// Several `.pbf` sources are being folded together (multi-region builds only).
@@ -36,25 +33,6 @@ pub enum Phase {
     Quadtree,
     /// Packing a tree into bytes and streaming it to the output.
     Serialize,
-}
-
-impl Phase {
-    /// Every phase, in order. The UI's percentage scale is derived from this.
-    pub const ALL: [Phase; 7] =
-        [Phase::Merging, Phase::Ingest, Phase::Bbox, Phase::Land, Phase::Contours, Phase::Quadtree, Phase::Serialize];
-
-    /// The wire name. Matches the strings in `jobs.svelte.ts`'s `PHASES`.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Phase::Merging => "merging",
-            Phase::Ingest => "ingest",
-            Phase::Bbox => "bbox",
-            Phase::Land => "land",
-            Phase::Contours => "contours",
-            Phase::Quadtree => "quadtree",
-            Phase::Serialize => "serialize",
-        }
-    }
 }
 
 /// A flag one thread sets and the pipeline reads. Cloneable so the caller keeps a
@@ -172,15 +150,6 @@ pub enum PackError {
 mod tests {
     use super::*;
     use std::sync::Mutex;
-
-    #[test]
-    fn phase_order_is_the_uis_percentage_scale() {
-        let names: Vec<&str> = Phase::ALL.iter().map(|p| p.as_str()).collect();
-        // Mirrors the web builder's PHASES, minus "downloading", which is the host's own phase: the
-        // packer is handed local files and never downloads a source.
-        assert_eq!(names, ["merging", "ingest", "bbox", "land", "contours", "quadtree", "serialize"]);
-        assert!(Phase::ALL.windows(2).all(|w| w[0] < w[1]), "ALL must be in reported order");
-    }
 
     #[test]
     fn a_cancelled_token_makes_every_checkpoint_fail() {

@@ -6,10 +6,7 @@ from html.parser import HTMLParser
 import json
 from urllib.parse import quote
 
-try:
-    from ..landmark_capture import BATCH, LANGUAGES, PHOTO_FALLBACK, api, batches
-except ImportError:
-    from landmark_capture import BATCH, LANGUAGES, PHOTO_FALLBACK, api, batches
+from ..landmark_capture import BATCH, LANGUAGES, PHOTO_FALLBACK, api, batches
 
 # Commons answers HTTP 414 to a URL of much more than 8 KB.
 TITLE_BYTES = 6000

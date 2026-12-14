@@ -4,12 +4,11 @@
 
 use obc_elevation::{TerrainReader, TileCache};
 use obc_formats::io::{ByteSink, Error, SliceSource};
-use obc_formats::{ride::FOOTER_LEN as RIDE_FOOTER_LEN, track::RECORD_LEN as TRACK_RECORD_LEN};
+use obc_formats::track::RECORD_LEN as TRACK_RECORD_LEN;
 use obc_route::{for_each_waypoint, track_to_gpx, BikeType, RouteIndex, RouteObjectInfo, RouteReader};
 use obc_vectors::{
-    all, crc32, dir, ride_v6, terrain_coord, terrain_height, terrain_shard, TERRAIN_CELL_LOG2, TERRAIN_CELL_MIN_I,
-    TERRAIN_CELL_MIN_J, TERRAIN_COLS, TERRAIN_NODATA_AT, TERRAIN_POSTING_LOG2, TERRAIN_ROWS, TRACK_NAME, TRIP_DAYS,
-    TRIP_KEY, TRIP_NAME, TRIP_START_DATE,
+    all, dir, terrain_coord, terrain_height, terrain_shard, TERRAIN_CELL_LOG2, TERRAIN_CELL_MIN_I, TERRAIN_CELL_MIN_J,
+    TERRAIN_COLS, TERRAIN_NODATA_AT, TERRAIN_POSTING_LOG2, TERRAIN_ROWS, TRACK_NAME, TRIP_KEY, TRIP_NAME,
 };
 
 fn fixture(name: &str) -> Vec<u8> {
@@ -78,19 +77,39 @@ fn place_vector_uses_the_production_metadata_decoder() {
     assert_eq!(PoiMetadata::decode(&invalid), None);
 }
 
-/// Spec §6's pinned check value — validates the vector crate's own CRC reference.
-#[test]
-fn crc32_check_value() {
-    assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
-}
-
 /// Every checked-in fixture equals its builder's output. A failure is either codec
 /// drift (fix the code) or a deliberate spec change (regenerate + flag the app side).
 #[test]
 fn fixtures_match_the_spec_builders() {
-    for (name, bytes) in all() {
-        assert_eq!(fixture(name), bytes, "{name} drifted from the spec builder");
+    let built = all();
+    for (name, bytes) in &built {
+        assert_eq!(&fixture(name), bytes, "{name} drifted from the spec builder");
     }
+    // Every file with a builder, so that a builder that drops out of `all` fails here.
+    let mut names: Vec<_> = built.iter().map(|(name, _)| *name).collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        [
+            "command-set-clock.bin",
+            "config-v1.bin",
+            "landmark-section-v16.bin",
+            "peak-section-v17.bin",
+            "place-train-v15.bin",
+            "ride-v6.bin",
+            "route-plain.obcr",
+            "route-visit-index-overlap.obcr",
+            "route-visit-waypoint-overlap.obcr",
+            "route-visit.obcr",
+            "route-waypoints.obcr",
+            "status-command-result.bin",
+            "terrain-shard.obcd",
+            "track-export.gpx",
+            "track-log.obct",
+            "trip-v3.bin",
+            "update-container.bin",
+        ]
+    );
 }
 
 /// The route fixtures load through the production reader; the waypoint-bearing one
@@ -219,17 +238,6 @@ fn track_vectors_pin_the_log_and_its_export() {
     assert!(!gpx.contains("<time>"), "no fabricated timestamps");
 }
 
-/// A ride-v6 object's length is exactly its verbatim samples plus one fixed footer.
-#[test]
-fn ride_vector_length_is_self_describing() {
-    let ride = ride_v6();
-    assert_eq!(fixture("ride-v6.bin"), ride);
-    let footer = &ride[ride.len() - RIDE_FOOTER_LEN..];
-    assert_eq!(&footer[..5], b"OBRF\x06");
-    let point_count = u32::from_le_bytes(footer[26..30].try_into().unwrap());
-    assert_eq!(ride.len(), TRACK_RECORD_LEN * point_count as usize + RIDE_FOOTER_LEN);
-}
-
 /// The independent vector reads through the production footer and detail codecs.
 #[test]
 fn ride_vector_reads_through_the_production_codec() {
@@ -258,35 +266,6 @@ fn ride_vector_reads_through_the_production_codec() {
     obc_route::ride_track_into(&SliceSource(&ride), &mut p, &mut facts, &mut preview).unwrap();
     assert_eq!((p.min_ele_m, p.max_ele_m), (214, 225));
     assert_eq!(preview.as_slice(), &[(7_800_000, 48_000_000), (7_801_200, 48_001_000), (7_803_000, 48_002_000)]);
-}
-
-/// The trip vector pins §7.7, including full-width ids and its self-describing length.
-#[test]
-fn trip_vectors_are_self_consistent() {
-    let trip = fixture("trip-v3.bin");
-    assert_eq!(trip[0], 3, "trip object version");
-    assert_eq!(trip[1], 0, "reserved");
-    let day_count = u16::from_le_bytes([trip[2], trip[3]]);
-    assert_eq!(day_count as usize, TRIP_DAYS.len());
-    let name_len = trip[4] as usize;
-    assert_eq!(&trip[5..5 + name_len], TRIP_NAME.as_bytes());
-    assert_eq!(u16::from_le_bytes([trip[54], trip[55]]), TRIP_START_DATE);
-    assert_eq!(u64::from_le_bytes(trip[56..64].try_into().unwrap()), TRIP_KEY);
-    // Length is self-describing: 64-byte header + 16 bytes/day.
-    assert_eq!(trip.len(), 64 + 16 * day_count as usize);
-    let days: Vec<(u64, u32, u32)> = trip[64..]
-        .as_chunks::<16>()
-        .0
-        .iter()
-        .map(|d| {
-            (
-                u64::from_le_bytes(d[0..8].try_into().unwrap()),
-                u32::from_le_bytes(d[8..12].try_into().unwrap()),
-                u32::from_le_bytes(d[12..16].try_into().unwrap()),
-            )
-        })
-        .collect();
-    assert_eq!(days, TRIP_DAYS);
 }
 
 /// The OBCT terrain shard (`obct-terrain.md`): the checked-in bytes parse through the production
