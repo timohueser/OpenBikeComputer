@@ -17,7 +17,7 @@ use obc_host_core::{
     HostLoop, ReplaySensors,
 };
 use obc_host_core::{RideRepository, RouteRepository};
-use obc_ports::InputClock;
+use obc_ports::{Button, ButtonEvent, InputClock, InputEvent};
 use obc_reader::{MapTables, SliceSource};
 use obc_replay::{gpx::Track, BaroSensor, GpxPlayer};
 
@@ -73,11 +73,19 @@ const SUPPORT: PlatformSupport = PlatformSupport {
     // The shared memory card holds metadata for this page session.
 };
 
-/// One queued page command, drained per [`Demo::tick`]. Gestures go through the app's deterministic
-/// [`apply_gesture`](App::apply_gesture) seam, and only finished gestures: the long-press hold
-/// timers live in JS.
+/// One queued page command, drained per [`Demo::tick`]. A script sends finished gestures, which
+/// join the frame's pass. The visitor's Select and Back arrive as the button goes down and comes
+/// up, and the device decides what the press was.
 pub enum Cmd {
     Gesture(Gesture),
+    /// Select or Back goes down: the app's recogniser charges its hold from here, which is what
+    /// fills a hold bar.
+    Down(Button),
+    /// The button comes up. That is a tap unless its hold has fired, however slow the press: an
+    /// on-page control forgives what the device's own tap window would drop.
+    Up(Button),
+    /// The press is abandoned, by a pointer that left the control or a page that lost focus.
+    Cancel(Button),
     Play,
     Pause,
     /// Forward, the ride gets there through real replay passes, as a baseline does. A jump is
@@ -113,8 +121,9 @@ impl Cmd {
 }
 
 /// Parse one command string. The page-facing vocabulary is exactly: `press`, `back`, `hold`,
-/// `backhold`, `quick`, `context`, `step:<n>`, `play`, `pause`, `seek:<secs>`, `enter`, `exit`,
-/// `ambient`, `upload`, `receive` and `heading:<degrees>`. Unknown input is ignored.
+/// `backhold`, `quick`, `context`, `step:<n>`, `down:<button>`, `up:<button>` and `cancel:<button>`
+/// for `select` and `back`, `play`, `pause`, `seek:<secs>`, `enter`, `exit`, `ambient`, `upload`,
+/// `receive` and `heading:<degrees>`. Unknown input is ignored.
 pub fn parse_cmd(cmd: &str) -> Option<Cmd> {
     match cmd {
         "press" => Some(Cmd::Gesture(Gesture::Press)),
@@ -137,10 +146,24 @@ pub fn parse_cmd(cmd: &str) -> Option<Cmd> {
                 t.trim().parse::<f64>().ok().map(Cmd::Seek)
             } else if let Some(heading) = other.strip_prefix("heading:") {
                 heading.trim().parse::<f32>().ok().filter(|n| n.is_finite()).map(Cmd::Heading)
+            } else if let Some(button) = other.strip_prefix("down:") {
+                held_button(button).map(Cmd::Down)
+            } else if let Some(button) = other.strip_prefix("up:") {
+                held_button(button).map(Cmd::Up)
+            } else if let Some(button) = other.strip_prefix("cancel:") {
+                held_button(button).map(Cmd::Cancel)
             } else {
                 None
             }
         }
+    }
+}
+
+fn held_button(name: &str) -> Option<Button> {
+    match name {
+        "select" => Some(Button::Select),
+        "back" => Some(Button::Back),
+        _ => None,
     }
 }
 
@@ -167,6 +190,27 @@ struct Compass(Option<f32>);
 impl obc_ports::CompassSource for Compass {
     fn poll(&mut self) -> Option<f32> {
         self.0
+    }
+}
+
+/// Select and Back as the page's controls move them. The native hosts' `DeviceInput` reads a
+/// system clock, which wasm has not got.
+#[derive(Default)]
+struct Buttons {
+    /// The edges since the last recognition.
+    edges: std::collections::VecDeque<InputEvent>,
+    /// Select and Back: down, with no hold fired and the screen it was aimed at still there. Its
+    /// release is a tap.
+    armed: [bool; 2],
+}
+impl Buttons {
+    fn armed(&mut self, button: Button) -> &mut bool {
+        &mut self.armed[usize::from(button == Button::Back)]
+    }
+}
+impl obc_ports::InputSource for Buttons {
+    fn poll(&mut self) -> Option<InputEvent> {
+        self.edges.pop_front()
     }
 }
 
@@ -200,6 +244,7 @@ pub struct Demo {
     /// from the gesture that opens that screen. The page's step engine gets this for free, because
     /// each step waits for its target screen before issuing the next step's commands.
     queue: Vec<Cmd>,
+    buttons: Buttons,
     /// The previous `tick` timestamp, for the replay `dt`.
     last_now_ms: Option<f64>,
     /// How far the device's UI clock runs ahead of the rAF timestamp: the time the guided-demo
@@ -256,6 +301,7 @@ impl Demo {
             peaks: obc_host_core::peak_view::Runtime::new(Box::new(SliceSource(TERRAIN.0)))
                 .expect("demo surface terrain parses"),
             queue: Vec::new(),
+            buttons: Buttons::default(),
             last_now_ms: None,
             ui_offset_ms: 0,
             pending_ride: false,
@@ -380,15 +426,19 @@ impl Demo {
         } else if std::mem::take(&mut self.resume_after_peaks) {
             self.player.play();
         }
+        // Every frame, with or without an edge: that is how a button kept down charges its hold.
+        self.recognize(&mut gestures);
         self.peaks.update(&mut self.device.app, &self.device.map.reader());
         if !reset_failed {
             self.arm_baseline_ride();
         }
         let was_playing = self.player.is_playing();
         let plan = self.device_frame(self.ui_now(), dt, &gestures);
-        // A single-loop host has no second recognizer to cancel, so it consumes the hold-cancel
-        // latch the pass may have armed rather than leaving it set for a plane that does not exist.
-        let _ = self.device.app.take_hold_cancel();
+        // The app cancelled its own charging holds when the stack changed. A press that was aimed
+        // at the screen that went must not tap the one that came.
+        if self.device.app.take_hold_cancel() {
+            self.buttons.armed = [false; 2];
+        }
 
         // At the summit, start the next ambient lap through the same acknowledged cleanup. A pause
         // or a completed Save is not a new lap.
@@ -440,6 +490,12 @@ impl Demo {
     fn apply(&mut self, cmd: Cmd, gestures: &mut Vec<Gesture>) {
         match cmd {
             Cmd::Gesture(g) => gestures.push(g),
+            Cmd::Down(button) => {
+                self.buttons.edges.push_back(InputEvent::Button(ButtonEvent::Down(button)));
+                *self.buttons.armed(button) = true;
+            }
+            Cmd::Up(button) => self.release(button, true, gestures),
+            Cmd::Cancel(button) => self.release(button, false, gestures),
             // A chord is applied now, not deferred into this frame's gesture batch, which is the
             // device's own order: the recogniser swallows a chord's constituents whole, and the app
             // resolves the chord above the screen stack before it applies the frame's gestures.
@@ -469,10 +525,36 @@ impl Demo {
                 }
             }
             Cmd::Exit => {
-                // Take control: leave the device where the demo parked it, controls live.
+                // Take control: leave the device where the demo parked it, controls live. A hold
+                // the script was in the middle of is not the visitor's.
                 self.tour_active = false;
+                self.release(Button::Select, false, gestures);
+                self.release(Button::Back, false, gestures);
                 self.play();
             }
+        }
+    }
+
+    /// Run the app's recogniser over the buttons' edges and the clock. Its holds join the frame.
+    /// Its taps do not: [`release`](Self::release) decides those, on a wider window.
+    fn recognize(&mut self, gestures: &mut Vec<Gesture>) {
+        for gesture in self.device.app.recognize(InputClock(self.ui_now()), &mut self.buttons) {
+            match gesture {
+                Gesture::Hold => *self.buttons.armed(Button::Select) = false,
+                Gesture::BackHold => *self.buttons.armed(Button::Back) = false,
+                Gesture::Press | Gesture::Back => continue,
+                _ => {}
+            }
+            gestures.push(gesture);
+        }
+    }
+
+    /// Let a button go. It taps when the visitor lifted it and the press is still armed.
+    fn release(&mut self, button: Button, lifted: bool, gestures: &mut Vec<Gesture>) {
+        self.buttons.edges.push_back(InputEvent::Button(ButtonEvent::Up(button)));
+        self.recognize(gestures);
+        if std::mem::take(self.buttons.armed(button)) && lifted {
+            gestures.push(if button == Button::Back { Gesture::Back } else { Gesture::Press });
         }
     }
 
@@ -602,6 +684,8 @@ impl Demo {
         // is resident: a drawer's sheet can grow over a base the frame no longer draws.
         self.device.ready = false;
         self.resume_after_peaks = false;
+        // A press still down was aimed at the old device.
+        self.buttons = Buttons::default();
         self.device.host = HostLoop::new();
         // The resident parse goes with it, and the store's active binding must be dropped too:
         // `sync_active` only reparses on a change, so a store still bound to route 0 would answer
@@ -892,6 +976,62 @@ mod tests {
         drive(&mut d, &mut now, "back", "Menu");
         drive(&mut d, &mut now, "back", "Map");
         assert!(!d.player.is_playing(), "a page that paused during the lookout stays paused");
+    }
+
+    /// A button the visitor keeps down reaches the device's own recogniser, so the Finish bar fills
+    /// while it charges and the hold fires with no gesture from the page.
+    #[test]
+    fn a_held_select_fills_the_bar_and_fires_the_hold() {
+        let mut d = Demo::new();
+        let mut now = 0.0;
+        d.tick(now);
+        drive(&mut d, &mut now, "enter", "Map");
+        drive(&mut d, &mut now, "press", "RideControl");
+        drive(&mut d, &mut now, "step:1", "RideControl");
+        dwell(&mut d, &mut now, 600);
+        let rest = d.frame().to_vec();
+        dwell(&mut d, &mut now, 250);
+        assert_eq!(d.frame(), rest, "the paused page is still");
+
+        d.cmd("down:select");
+        dwell(&mut d, &mut now, 250);
+        assert_ne!(d.frame(), rest, "the bar fills under the held button");
+        drive(&mut d, &mut now, "cancel:select", "RideControl");
+        dwell(&mut d, &mut now, 600);
+        assert_eq!(d.frame(), rest, "an abandoned press empties it and fires nothing");
+
+        d.cmd("down:select");
+        dwell(&mut d, &mut now, 250);
+        drive(&mut d, &mut now, "exit", "RideControl");
+        dwell(&mut d, &mut now, 600);
+        assert_eq!(d.state(), "RideControl", "a hold the script began ends when the visitor takes over");
+
+        d.cmd("down:select");
+        dwell(&mut d, &mut now, 600);
+        assert_eq!(d.state(), "Home", "the hold fires on the device's own clock");
+        drive(&mut d, &mut now, "up:select", "Home");
+        dwell(&mut d, &mut now, 100);
+        assert_eq!(d.state(), "Home", "and its release is no tap on the screen it led to");
+    }
+
+    /// A press lifted before its hold fires is one tap, inside the device's tap window or past it.
+    #[test]
+    fn a_lifted_press_taps_once() {
+        let mut d = Demo::new();
+        let mut now = 0.0;
+        d.tick(now);
+        for held_ms in [48, 320] {
+            assert_eq!(d.state(), "Map");
+            d.cmd("down:select");
+            dwell(&mut d, &mut now, held_ms);
+            drive(&mut d, &mut now, "up:select", "RideControl");
+            dwell(&mut d, &mut now, 100);
+            assert_eq!(d.state(), "RideControl", "a second Select would have resumed the ride");
+            d.cmd("down:back");
+            dwell(&mut d, &mut now, held_ms);
+            drive(&mut d, &mut now, "up:back", "Map");
+            dwell(&mut d, &mut now, 100);
+        }
     }
 
     /// A queued gesture lands on the app on the same tick, so the closed-loop tour never waits an

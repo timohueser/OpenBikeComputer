@@ -1,6 +1,6 @@
 //! The landing page's thin wasm host. The page ships the real firmware render path behind a small
-//! JS surface: JS owns the rAF loop, the `<canvas>` and the long-press hold timers, and this crate
-//! owns the app state, the replay, the planner and the framebuffer.
+//! JS surface: JS owns the rAF loop, the `<canvas>` and the timing of a tap, and this crate owns
+//! the app state, the gesture recogniser, the replay, the planner and the framebuffer.
 //!
 //! The page's DOM buttons, the keyboard and the guided-tour engine all speak the same
 //! `obc_demo_cmd` vocabulary. Every export lands under `window.wasmBindings`.
