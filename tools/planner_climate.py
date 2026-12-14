@@ -396,7 +396,7 @@ class Source:
         return blosc(data, "<f4").reshape(shape) if data else np.full(shape, np.nan, np.float32)
 
 
-def geopotential(region, *, cache):
+def geopotential(region, key, *, cache):
     """The ERA5-Land geopotential in m²/s² (rows, cols): the orography times GRAVITY."""
     import h5py
 
@@ -482,7 +482,7 @@ def prepare(block, years, work, out, orography=None):
     x, y = block
     region, key, made = Region.block(x, y), token(), {}
     if orography:
-        z = np.asarray(geopotential(region, cache=orography), "<f8")
+        z = np.asarray(geopotential(region, key, cache=orography), "<f8")
         made["orography"] = write(out / path("orography", x, y), [z])
     for year in sorted(years):
         made[year] = write(out / path(year, x, y), block_days(region, year, Source(final_hour(year), key, cache=work)))
