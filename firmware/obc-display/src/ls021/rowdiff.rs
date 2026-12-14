@@ -256,13 +256,22 @@ mod tests {
         out
     }
 
-    /// A frame of `rows` rows, and a copy with one byte changed in each row that `changed` marks.
-    /// The byte's place varies, so the word loop and the byte tail of the hash both decide a row.
+    /// A frame of `rows` rows, and a copy in which each row that `changed` marks differs: one byte
+    /// changed, or two neighbouring unequal bytes swapped. The place varies, so the word loop, the
+    /// byte order within a word and the byte tail of the hash all decide a row.
     fn frames(rng: &mut Lcg, rows: usize, stride: usize, changed: &[bool]) -> (Vec<u8>, Vec<u8>) {
-        let before: Vec<u8> = (0..rows * stride).map(|_| rng.below(64) as u8).collect();
+        let mut before: Vec<u8> = (0..rows * stride).map(|_| rng.below(64) as u8).collect();
         let mut after = before.clone();
         for y in (0..rows).filter(|&y| changed[y]) {
-            after[y * stride + rng.below(stride)] ^= 1 + rng.below(63) as u8;
+            let i = y * stride + rng.below(stride);
+            if stride > 1 && rng.below(2) == 0 {
+                let (i, j) = if i + 1 < (y + 1) * stride { (i, i + 1) } else { (i - 1, i) };
+                let (a, b) = (before[i], before[i] ^ (1 + rng.below(63) as u8));
+                before[j] = b;
+                (after[i], after[j]) = (b, a);
+            } else {
+                after[i] ^= 1 + rng.below(63) as u8;
+            }
         }
         (before, after)
     }
