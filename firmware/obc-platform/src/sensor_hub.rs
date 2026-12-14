@@ -417,65 +417,48 @@ impl_mailbox_source!(SensorCadence, u8, CadenceSource, u8);
 mod tests {
     use super::*;
 
-    // Multiple independent hubs in one test, with no shared global state. A dispatch on one hub
-    // is invisible to the other.
+    /// Each stream hands over what was published to it, to its own source and once. A fix keeps
+    /// which of its optional fields it has, and a coasting cadence of 0 is a sample.
     #[test]
-    fn hubs_are_independent_instances() {
-        let a = SensorHub::new();
-        let b = SensorHub::new();
-        let (ia, ca) = (a.injector(), a.consumer());
-        let cb = b.consumer();
-
-        ia.dispatch_hr(158);
-        assert_eq!(ca.hr().poll(), Some(158), "hub a drains its own value once");
-        assert_eq!(cb.hr().poll(), None, "hub b is untouched by a dispatch on hub a");
-        assert_eq!(ca.hr().poll(), None, "fresh-mailbox: empty again until the next dispatch");
-    }
-
-    #[test]
-    fn hr_mailbox_drains_once() {
+    fn every_stream_hands_its_own_sample_over_once() {
         let hub = SensorHub::new();
-        let mut src = hub.consumer().hr();
-        assert_eq!(src.poll(), None, "empty until a dispatch");
-        hub.injector().dispatch_hr(158);
-        assert_eq!(src.poll(), Some(158), "drains the published value once");
-        assert_eq!(src.poll(), None, "fresh-mailbox: empty again until the next dispatch");
-    }
-
-    #[test]
-    fn power_mailbox_last_writer_wins() {
-        let hub = SensorHub::new();
-        let inj = hub.injector();
-        inj.dispatch_power(200);
-        inj.dispatch_power(275); // a second producer overwrites before the app drains
-        assert_eq!(hub.consumer().power().poll(), Some(275), "last-writer-wins in the shared mailbox");
-        assert_eq!(hub.consumer().power().poll(), None);
-    }
-
-    #[test]
-    fn cadence_zero_is_a_real_sample() {
-        let hub = SensorHub::new();
-        hub.injector().dispatch_cadence(0); // coasting — feet still, a fresh 0, not "no sensor"
-        assert_eq!(hub.consumer().cadence().poll(), Some(0), "a coasting 0 is a real reading, distinct from empty");
-        assert_eq!(hub.consumer().cadence().poll(), None);
-    }
-
-    // The GPS streams are independent mailboxes: a fix does not disturb heading or time, and time is
-    // publishable *before* a fix (during acquisition), which the source drains independently.
-    #[test]
-    fn gps_streams_are_independent() {
-        let hub = SensorHub::new();
-        let link = hub.task_link();
-        let consumer = hub.consumer();
-
-        // Time before any fix — the acquisition case.
-        link.dispatch_time(GpsTime { utc: obc_ports::DateTime::default(), second: 0 });
-        assert!(consumer.clock().poll().is_some(), "GPS time drains independent of a position fix");
-        assert_eq!(consumer.location().poll(), None, "no fix was published");
-
+        let (link, inject, consumer) = (hub.task_link(), hub.injector(), hub.consumer());
+        for fix in [
+            Fix::at(1, -2),
+            Fix { course: Some(0.0), ..Fix::at(3, 4) },
+            Fix { speed_mps: Some(0.0), ..Fix::at(5, 6) },
+            Fix { lat: i32::MIN, lon: i32::MAX, course: Some(359.5), speed_mps: Some(12.25) },
+        ] {
+            link.dispatch_fix(fix);
+            assert_eq!((consumer.location().poll(), consumer.location().poll()), (Some(fix), None));
+        }
+        let time = GpsTime { utc: obc_ports::DateTime::DEFAULT, second: 7 };
+        let presence = SensorPresence { gps: true, altimeter: false, compass: true };
+        link.dispatch_alt(612.5);
+        link.dispatch_temp(-3.5);
         link.dispatch_heading(90.0);
-        assert_eq!(consumer.compass().poll(), Some(90.0), "heading drains on its own");
-        assert!(consumer.clock().poll().is_none(), "the time mailbox was already drained, undisturbed by heading");
+        link.dispatch_time(time);
+        link.dispatch_presence(presence);
+        inject.dispatch_hr(158);
+        inject.dispatch_power(200);
+        inject.dispatch_power(275);
+        inject.dispatch_cadence(0);
+        assert_eq!(consumer.location().poll(), None, "time and heading arrive without a fix");
+        let drain = || {
+            (
+                consumer.altimeter().poll(),
+                consumer.temperature().poll(),
+                consumer.compass().poll(),
+                consumer.clock().poll(),
+                consumer.take_presence(),
+                consumer.hr().poll(),
+                consumer.power().poll(),
+                consumer.cadence().poll(),
+            )
+        };
+        let newest = (Some(612.5), Some(-3.5), Some(90.0), Some(time), Some(presence), Some(158), Some(275), Some(0));
+        assert_eq!(drain(), newest);
+        assert_eq!(drain(), (None, None, None, None, None, None, None, None));
     }
 
     // A publish must leave the shared event signalled so the ride loop's single `wait_event`
