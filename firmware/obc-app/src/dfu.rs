@@ -17,11 +17,7 @@ pub type Version = heapless::String<32>;
 /// reporting this boot's update verdict from its own `&str` versions applies the same bound.
 pub fn clamp(s: &str) -> Version {
     let mut v = Version::new();
-    let mut end = s.len().min(v.capacity());
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    let _ = v.push_str(&s[..end]);
+    let _ = v.push_str(crate::trip::truncate_on_char_boundary(s, v.capacity()));
     v
 }
 

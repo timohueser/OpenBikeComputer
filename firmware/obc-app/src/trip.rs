@@ -391,7 +391,7 @@ impl TripSummary {
 }
 
 /// The longest prefix of `s` that fits in `cap` bytes without splitting a multi-byte char.
-fn truncate_on_char_boundary(s: &str, cap: usize) -> &str {
+pub(crate) fn truncate_on_char_boundary(s: &str, cap: usize) -> &str {
     let mut end = s.len().min(cap);
     while end > 0 && !s.is_char_boundary(end) {
         end -= 1;
