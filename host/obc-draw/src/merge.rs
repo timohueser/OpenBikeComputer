@@ -26,7 +26,7 @@ use std::collections::HashMap;
 
 use rayon::prelude::*;
 
-use crate::geom::{merge_lines_geos, union_polygons, Geom};
+use crate::geom::{merge_lines_geos, point_key, union_polygons, Geom, PointKey};
 use obc_map_core::config::LineStyle;
 use obc_map_core::progress::Progress;
 use obc_map_core::serialize::Style;
@@ -41,21 +41,7 @@ pub type ClassKey = (i8, u16, u8);
 /// smallest style id in the class, so it is deterministic and independent of which members appear at
 /// a given LOD. A style carrying a `color2` is absent from the map and never merges.
 pub fn merge_classes(styles: &[Style]) -> HashMap<u8, (ClassKey, u8)> {
-    // Group mergeable styles by key so the canonical id can be the class minimum.
-    let mut by_key: HashMap<ClassKey, Vec<u8>> = HashMap::new();
-    for s in styles {
-        if s.color2.is_none() {
-            by_key.entry((s.z_index, s.color, s.priority)).or_default().push(s.id);
-        }
-    }
-    let mut out = HashMap::with_capacity(styles.len());
-    for (key, ids) in by_key {
-        let canonical = ids.iter().copied().min().expect("a class has ≥1 member");
-        for id in ids {
-            out.insert(id, (key, canonical));
-        }
-    }
-    out
+    canonical_classes(styles.iter().filter(|s| s.color2.is_none()).map(|s| ((s.z_index, s.color, s.priority), s.id)))
 }
 
 /// A line's render-equivalence key. Unlike a fill, whose key is only `(z, color, priority)`, a
@@ -69,11 +55,16 @@ pub type LineClassKey = (i8, u16, u8, u8, LineStyle, Option<u16>);
 /// lines and polygons appears here and in [`merge_classes`] independently, since the two passes
 /// select by geometry kind.
 pub fn merge_line_classes(styles: &[Style]) -> HashMap<u8, (LineClassKey, u8)> {
-    let mut by_key: HashMap<LineClassKey, Vec<u8>> = HashMap::new();
-    for s in styles {
-        by_key.entry((s.z_index, s.color, s.weight, s.priority, s.line_style, s.color2)).or_default().push(s.id);
+    canonical_classes(styles.iter().map(|s| ((s.z_index, s.color, s.weight, s.priority, s.line_style, s.color2), s.id)))
+}
+
+/// Group style ids by key; each id maps to its key and the smallest id of its group.
+fn canonical_classes<K: Copy + Eq + std::hash::Hash>(styles: impl Iterator<Item = (K, u8)>) -> HashMap<u8, (K, u8)> {
+    let mut by_key: HashMap<K, Vec<u8>> = HashMap::new();
+    for (key, id) in styles {
+        by_key.entry(key).or_default().push(id);
     }
-    let mut out = HashMap::with_capacity(styles.len());
+    let mut out = HashMap::new();
     for (key, ids) in by_key {
         let canonical = ids.iter().copied().min().expect("a class has ≥1 member");
         for id in ids {
@@ -98,34 +89,19 @@ pub struct MergeStats {
     pub fallbacks: usize,
 }
 
-/// Split a geometry into its polygon parts (merge candidates) and everything else, which passes
-/// through unchanged. Flattens nested `Multi` and drops `Empty`. In practice only bare `Line` and
-/// `Polygon` reach the merge, so the recursive arm is defensive.
-fn split_geom(g: Geom, polys: &mut Vec<Geom>, others: &mut Vec<Geom>) {
+/// Split a geometry into its `candidate` parts and everything else, which passes through
+/// unchanged. Flattens nested `Multi` and drops `Empty`. In practice only bare `Line` and `Polygon`
+/// reach the merge, so the recursive arm is defensive.
+fn split_geom(g: Geom, candidate: fn(&Geom) -> bool, candidates: &mut Vec<Geom>, others: &mut Vec<Geom>) {
     match g {
-        p @ Geom::Polygon { .. } => polys.push(p),
         Geom::Multi(parts) => {
             for p in parts {
-                split_geom(p, polys, others);
+                split_geom(p, candidate, candidates, others);
             }
         }
         Geom::Empty => {}
-        line => others.push(line),
-    }
-}
-
-/// The line dual of [`split_geom`]: separate a geometry's line parts from everything else, which
-/// passes through unchanged.
-fn split_lines(g: Geom, lines: &mut Vec<Geom>, others: &mut Vec<Geom>) {
-    match g {
-        l @ Geom::Line(_) => lines.push(l),
-        Geom::Multi(parts) => {
-            for p in parts {
-                split_lines(p, lines, others);
-            }
-        }
-        Geom::Empty => {}
-        poly => others.push(poly),
+        g if candidate(&g) => candidates.push(g),
+        g => others.push(g),
     }
 }
 
@@ -150,97 +126,15 @@ pub fn merge_fills(features: Vec<(u8, Geom)>, classes: &HashMap<u8, (ClassKey, u
 
 /// [`merge_fills`], abandonable.
 ///
-/// The checkpoint is per group in phase 2, because that is where the time is: one GEOS union over a
-/// whole style class can run for seconds and cannot be interrupted from outside. A cancelled group
+/// The checkpoint is per group, because that is where the time is: one GEOS union over a whole
+/// style class can run for seconds and cannot be interrupted from outside. A cancelled group
 /// returns `None`, which is the path a GEOS failure already takes, so the output stays well-formed.
 pub fn merge_fills_with(
     features: Vec<(u8, Geom)>,
     classes: &HashMap<u8, (ClassKey, u8)>,
     progress: &Progress,
 ) -> (Vec<(u8, Geom)>, MergeStats) {
-    // Phase 1: walk the input, laying out slots and accumulating group members, both in input
-    // order.
-    let mut slots: Vec<Slot> = Vec::with_capacity(features.len());
-    // canonical_id → members in input order, each keeping its original style id (a
-    // singleton emits that id unchanged, so the byte-untouched guarantee holds even
-    // when the class spans several style ids and only one appears at this LOD).
-    let mut members: HashMap<u8, Vec<(u8, Geom)>> = HashMap::new();
-    for (style_id, geom) in features {
-        let Some(&(_key, canonical)) = classes.get(&style_id) else {
-            slots.push(Slot::Pass(style_id, geom));
-            continue;
-        };
-        // Mergeable style: candidates are the polygon parts; lines (and stray
-        // non-polygon parts of a defensive Multi) pass through at this position.
-        let mut polys = Vec::new();
-        let mut others = Vec::new();
-        split_geom(geom, &mut polys, &mut others);
-        for o in others {
-            slots.push(Slot::Pass(style_id, o));
-        }
-        if polys.is_empty() {
-            continue;
-        }
-        let first = !members.contains_key(&canonical);
-        let bucket = members.entry(canonical).or_default();
-        for p in polys {
-            bucket.push((style_id, p));
-        }
-        if first {
-            slots.push(Slot::Group(canonical));
-        }
-    }
-
-    // Phase 2: union each group of two or more in parallel. Each task builds, unions and reads back
-    // its GEOS geometries wholly on one thread, so only plain `Geom` crosses threads. Output order
-    // is set by phase 3.
-    let mut unions: HashMap<u8, Option<Vec<Geom>>> = members
-        .par_iter()
-        .filter(|(_, m)| m.len() >= 2)
-        .map(|(&canonical, m)| {
-            if progress.is_cancelled() {
-                return (canonical, None);
-            }
-            let refs: Vec<&Geom> = m.iter().map(|(_, g)| g).collect();
-            (canonical, union_polygons(&refs))
-        })
-        .collect();
-
-    // Phase 3: emit in slot order.
-    let mut out = Vec::with_capacity(slots.len());
-    let mut stats = MergeStats::default();
-    for slot in slots {
-        match slot {
-            Slot::Pass(sid, g) => out.push((sid, g)),
-            Slot::Group(canonical) => {
-                let group = members.remove(&canonical).expect("a Group slot has members");
-                if group.len() == 1 {
-                    // Singleton: byte-untouched, original style id and geometry.
-                    stats.singletons += 1;
-                    out.push(group.into_iter().next().unwrap());
-                    continue;
-                }
-                let n_in = group.len();
-                match unions.remove(&canonical).flatten() {
-                    Some(parts) => {
-                        stats.merged_classes += 1;
-                        stats.merged_inputs += n_in;
-                        stats.merged_outputs += parts.len();
-                        for p in parts {
-                            out.push((canonical, p));
-                        }
-                    }
-                    // GEOS failed (or emptied a non-empty group): pass through
-                    // unmerged, original style ids. Never drop map content.
-                    None => {
-                        stats.fallbacks += 1;
-                        out.extend(group);
-                    }
-                }
-            }
-        }
-    }
-    (out, stats)
+    merge_by_class(features, classes, progress, |g| matches!(g, Geom::Polygon { .. }), |_, polys| union_polygons(polys))
 }
 
 /// Stitch same-styled connected line fragments in a per-LOD `(style_id, geom)` list into maximal
@@ -280,38 +174,69 @@ fn merge_lines_mode(
     progress: &Progress,
     through_junctions: bool,
 ) -> (Vec<(u8, Geom)>, MergeStats) {
-    // --- Phase 1: lay out slots, accumulate group members (both in input order). ---
+    // Every style is in a line class, so a polygon-only style still routes through the merge; its
+    // parts pass through at their position.
+    merge_by_class(
+        features,
+        classes,
+        progress,
+        |g| matches!(g, Geom::Line(_)),
+        |canonical, lines| {
+            let solid_uncased =
+                classes.get(&canonical).is_some_and(|(key, _)| key.4 == LineStyle::Solid && key.5.is_none());
+            if through_junctions && solid_uncased {
+                merge_edge_covering_trails(lines)
+            } else {
+                merge_lines_geos(lines)
+            }
+        },
+    )
+}
+
+/// The pass both merges share: the `candidate` parts of each class go through `merge`, which gets
+/// the class's canonical style id and its members in input order.
+fn merge_by_class<K>(
+    features: Vec<(u8, Geom)>,
+    classes: &HashMap<u8, (K, u8)>,
+    progress: &Progress,
+    candidate: fn(&Geom) -> bool,
+    merge: impl Fn(u8, &[&Geom]) -> Option<Vec<Geom>> + Sync,
+) -> (Vec<(u8, Geom)>, MergeStats) {
+    // Phase 1: walk the input, laying out slots and accumulating group members, both in input
+    // order.
     let mut slots: Vec<Slot> = Vec::with_capacity(features.len());
+    // canonical_id → members in input order, each keeping its original style id (a
+    // singleton emits that id unchanged, so the byte-untouched guarantee holds even
+    // when the class spans several style ids and only one appears at this LOD).
     let mut members: HashMap<u8, Vec<(u8, Geom)>> = HashMap::new();
     for (style_id, geom) in features {
-        let Some(&(_key, canonical)) = classes.get(&style_id) else {
+        let Some(&(_, canonical)) = classes.get(&style_id) else {
             slots.push(Slot::Pass(style_id, geom));
             continue;
         };
-        // Every style is in a line class, so a polygon-only style still routes here;
-        // its (polygon) parts fall out as `others` and pass through at this position.
-        let mut lines = Vec::new();
+        let mut candidates = Vec::new();
         let mut others = Vec::new();
-        split_lines(geom, &mut lines, &mut others);
+        split_geom(geom, candidate, &mut candidates, &mut others);
         for o in others {
             slots.push(Slot::Pass(style_id, o));
         }
-        if lines.is_empty() {
+        if candidates.is_empty() {
             continue;
         }
         let first = !members.contains_key(&canonical);
         let bucket = members.entry(canonical).or_default();
-        for l in lines {
-            bucket.push((style_id, l));
+        for c in candidates {
+            bucket.push((style_id, c));
         }
         if first {
             slots.push(Slot::Group(canonical));
         }
     }
 
-    // --- Phase 2: stitch each ≥2-member group in parallel (one `line_merge` call per
-    // class; only plain `Geom` crosses threads). ---
-    let mut merges: HashMap<u8, Option<Vec<Geom>>> = members
+    // Phase 2: merge each group of two or more in parallel. Each task builds, merges and reads back
+    // its GEOS geometries wholly on one thread, so only plain `Geom` crosses threads. Output order
+    // is set by phase 3.
+    let mut merged: HashMap<u8, Option<Vec<Geom>>> = members
         .par_iter()
         .filter(|(_, m)| m.len() >= 2)
         .map(|(&canonical, m)| {
@@ -319,14 +244,7 @@ fn merge_lines_mode(
                 return (canonical, None);
             }
             let refs: Vec<&Geom> = m.iter().map(|(_, g)| g).collect();
-            let solid_uncased =
-                classes.get(&canonical).is_some_and(|(key, _)| key.4 == LineStyle::Solid && key.5.is_none());
-            let merged = if through_junctions && solid_uncased {
-                merge_edge_covering_trails(&refs)
-            } else {
-                merge_lines_geos(&refs)
-            };
-            (canonical, merged)
+            (canonical, merge(canonical, &refs))
         })
         .collect();
 
@@ -339,12 +257,13 @@ fn merge_lines_mode(
             Slot::Group(canonical) => {
                 let group = members.remove(&canonical).expect("a Group slot has members");
                 if group.len() == 1 {
+                    // Singleton: byte-untouched, original style id and geometry.
                     stats.singletons += 1;
                     out.push(group.into_iter().next().unwrap());
                     continue;
                 }
                 let n_in = group.len();
-                match merges.remove(&canonical).flatten() {
+                match merged.remove(&canonical).flatten() {
                     Some(parts) => {
                         stats.merged_classes += 1;
                         stats.merged_inputs += n_in;
@@ -353,6 +272,8 @@ fn merge_lines_mode(
                             out.push((canonical, p));
                         }
                     }
+                    // GEOS failed (or emptied a non-empty group): pass through
+                    // unmerged, original style ids. Never drop map content.
                     None => {
                         stats.fallbacks += 1;
                         out.extend(group);
@@ -362,14 +283,6 @@ fn merge_lines_mode(
         }
     }
     (out, stats)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-struct Endpoint(u64, u64);
-
-fn endpoint((x, y): (f64, f64)) -> Endpoint {
-    // GEOS can spell zero with either sign; geometrically those are the same junction.
-    Endpoint(if x == 0.0 { 0 } else { x.to_bits() }, if y == 0.0 { 0 } else { y.to_bits() })
 }
 
 /// Decompose an undirected line network into the minimum number of deterministic edge-covering
@@ -395,18 +308,18 @@ fn merge_edge_covering_trails(lines: &[&Geom]) -> Option<Vec<Geom>> {
         return None;
     }
 
-    let mut vertex_ids = HashMap::<Endpoint, usize>::new();
+    let mut vertex_ids = HashMap::<PointKey, usize>::new();
     let mut adjacency = Vec::<Vec<usize>>::new();
     let mut edges = Vec::<Edge>::with_capacity(sources.len());
     for points in sources {
-        let mut id = |key: Endpoint| {
+        let mut id = |key: PointKey| {
             *vertex_ids.entry(key).or_insert_with(|| {
                 adjacency.push(Vec::new());
                 adjacency.len() - 1
             })
         };
-        let a = id(endpoint(points[0]));
-        let b = id(endpoint(*points.last().expect("an edge has two points")));
+        let a = id(point_key(points[0]));
+        let b = id(point_key(*points.last().expect("an edge has two points")));
         let edge = edges.len();
         edges.push(Edge { ends: (a, b), points: Some(points) });
         adjacency[a].push(edge);

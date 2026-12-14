@@ -26,8 +26,6 @@ pub use obc_formats::grid::{
 /// The order is the serializer's ([`crate::serialize`]) and not the spec tables' `lat, lon`: a cell
 /// square is handed straight to the quadtree builder and the header writer, so matching them is what
 /// keeps the cutter free of swap bugs.
-/// square is handed straight to the quadtree builder and the header writer, so matching them is what
-/// keeps the cutter free of swap bugs.
 pub type UBox = (i64, i64, i64, i64);
 
 /// One cell of the grid: a size (as `log2(µdeg)`) and its **latitude** index `i` and **longitude**
@@ -80,16 +78,8 @@ impl CellId {
         CellId { log2, i, j }
     }
 
-    /// Whether `(lat, lon)` lies in this cell's half-open square.
-    #[inline]
-    pub fn contains(self, lat: i64, lon: i64) -> bool {
-        let (min_lon, min_lat, max_lon, max_lat) = self.square();
-        lat >= min_lat && lat < max_lat && lon >= min_lon && lon < max_lon
-    }
-
     /// Parse a canonical id `<log2>/<i>/<j>`. Lenient about zero padding on the way in (any decimal
     /// width is accepted), strict on the way out ([`fmt::Display`] pads canonically).
-    /// (any decimal width is accepted), strict on the way out ([`fmt::Display`] pads canonically).
     pub fn parse(s: &str) -> Result<Self, String> {
         let mut parts = s.split('/');
         let bad = || format!("cell id {s:?} is not <log2>/<i>/<j>");
@@ -113,7 +103,6 @@ impl fmt::Display for CellId {
 }
 
 /// Every cell of size `2^log2` whose square intersects `bbox`, in ascending `(i, j)` order.
-///
 pub fn cells_intersecting(log2: u32, bbox: UBox) -> Vec<CellId> {
     let (min_lon, min_lat, max_lon, max_lat) = bbox;
     if min_lon > max_lon || min_lat > max_lat {
@@ -309,12 +298,6 @@ impl BandTable {
         self.bands.iter().find(|b| b.id == id)
     }
 
-    /// `S_MAX` as `log2` — the largest cell size in the table, which is the assembly bbox's
-    /// alignment modulus.
-    pub fn max_cell_log2(&self) -> u32 {
-        self.bands.iter().map(|b| b.cell_log2).max().unwrap_or(MIN_CELL_LOG2)
-    }
-
     /// Check the table against a ladder of `lod_count` levels: the partition rule and the role
     /// rules, both of which a consumer MUST reject a violation of.
     ///
@@ -441,9 +424,6 @@ mod tests {
     fn half_open_ownership_is_exclusive() {
         let a = CellId::parse("18/1204/1052").unwrap();
         let (min_lon, min_lat, max_lon, max_lat) = a.square();
-        assert!(a.contains(min_lat, min_lon), "the min corner is inside");
-        assert!(!a.contains(max_lat, min_lon), "the max lat edge is not");
-        assert!(!a.contains(min_lat, max_lon), "the max lon edge is not");
         assert_eq!(CellId::containing(18, min_lat, min_lon), a);
         assert_eq!(CellId::containing(18, max_lat, max_lon), CellId::new(18, a.i + 1, a.j + 1).unwrap());
         assert_eq!(CellId::containing(18, max_lat - 1, max_lon - 1), a);
@@ -619,7 +599,6 @@ mod tests {
     fn recommended_band_table_is_the_spec_table() {
         let t = BandTable::recommended();
         t.validate(14).expect("the recommended table partitions the 14-LOD ladder");
-        assert_eq!(t.max_cell_log2(), 20, "S_MAX = 2^20");
         let by = |id: &str| t.band(id).expect("band").clone();
         assert_eq!((by("coarse").cell_log2, by("coarse").lods), (20, vec![0, 1, 2, 3, 4]));
         assert_eq!((by("mid").cell_log2, by("mid").lods), (19, vec![5, 6, 7, 8]));

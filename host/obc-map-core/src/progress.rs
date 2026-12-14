@@ -168,23 +168,6 @@ pub enum PackError {
     Failed(String),
 }
 
-impl std::fmt::Display for PackError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            PackError::Cancelled => f.write_str("build cancelled"),
-            PackError::Failed(e) => f.write_str(e),
-        }
-    }
-}
-
-impl std::error::Error for PackError {}
-
-impl From<String> for PackError {
-    fn from(e: String) -> Self {
-        PackError::Failed(e)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

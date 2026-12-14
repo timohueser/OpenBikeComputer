@@ -264,9 +264,6 @@ struct ProfileDocument {
     surface: IndexMap<String, MultiplierValue>,
     /// Flat metres charged per metre of ascent. Absent means `0`, climb-blind: a config that lists
     /// profiles but says nothing about climbing gets climb-blind routing.
-    /// climb-blind — a config that lists profiles but says nothing about climbing gets exactly
-    /// v11's routing, which is the same "you did not ask for it" rule the packer's `--terrain`
-    /// input follows.
     #[serde(default = "default_zero_u8_document")]
     #[schemars(default = "default_zero_u8_document")]
     climb_weight: Option<u8>,
@@ -621,7 +618,6 @@ pub struct Lod {
     /// safety argument. It exists for the far-zoom tiers, where the junction stubs and roundabout
     /// arms left over from stitching are sub-pixel and each still costs a render span. Polygons are
     /// never touched.
-    ///
     pub min_line_km: f64,
 }
 
@@ -672,7 +668,7 @@ impl ContourClass {
 }
 
 /// The parsed `routing` section: the island-pruning threshold plus the bike profiles baked into the
-/// nav graph. Absent means [`default_routing`].
+/// nav graph. Absent means [`DEFAULT_MIN_COMPONENT_EDGES`] and [`default_profiles`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Routing {
     /// Keep every connected graph component with at least this many edges, plus the largest. Wired
@@ -1150,12 +1146,6 @@ fn annotate_class_map(schema: &mut Value, classes: &[&str], kind: &str) {
     schema["propertyNames"] = serde_json::json!({ "enum": classes });
 }
 
-/// The default `routing` section used when a config omits it: [`DEFAULT_MIN_COMPONENT_EDGES`] plus
-/// [`default_profiles`].
-pub fn default_routing() -> Routing {
-    Routing { min_component_edges: DEFAULT_MIN_COMPONENT_EDGES, profiles: default_profiles() }
-}
-
 /// The four shipped bike profiles (Road / Gravel / MTB / Touring), quantized to the wire form.
 /// Parsed from [`DEFAULT_PROFILES_JSON`] through the same path as user config, so the shipped
 /// defaults and the parser can never disagree.
@@ -1264,6 +1254,10 @@ mod tests {
 
     fn parse_color(value: &Value) -> Result<u16, String> {
         serde_json::from_value::<ColorValue>(value.clone()).map(|color| color.0).map_err(|e| e.to_string())
+    }
+
+    fn default_routing() -> Routing {
+        Routing { min_component_edges: DEFAULT_MIN_COMPONENT_EDGES, profiles: default_profiles() }
     }
 
     fn parse_routing(value: Option<&Value>) -> Result<Routing, String> {

@@ -11,18 +11,12 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::geom::{
-    clip_to_box, hole_anchors_encodable, packed_size_budget, to_feature, trim_excess_holes, Bounds, Geom,
+    clip_to_box, deg_box, enclosing_udeg, hole_anchors_encodable, packed_size_budget, to_feature, trim_excess_holes,
+    Bounds, Geom,
 };
 use crate::serialize::Node;
 use obc_map_core::progress::Progress;
 use obc_reader::MAX_FEAT_RINGS;
-
-/// Degree bounds `(min_lon, min_lat, max_lon, max_lat)` of an integer-µdeg box.
-type DegBox = (f64, f64, f64, f64);
-
-fn deg(bbox: (i64, i64, i64, i64)) -> DegBox {
-    (bbox.0 as f64 / 1e6, bbox.1 as f64 / 1e6, bbox.2 as f64 / 1e6, bbox.3 as f64 / 1e6)
-}
 
 struct StoredFeature {
     style_id: u8,
@@ -47,12 +41,7 @@ fn store_encodable(style_id: u8, geom: Geom, bounds: Bounds, out: &mut Vec<Store
     // Enclose the floating geometry in an integer-µdeg box. A binary cut along the longer axis
     // minimizes the number of new features; recursive cuts eventually make a piece at most
     // MAX_SEGMENT wide in both dimensions, at which point any exterior/hole vertex pair fits.
-    let ibox = (
-        (bounds.0 * 1e6).floor() as i64,
-        (bounds.1 * 1e6).floor() as i64,
-        (bounds.2 * 1e6).ceil() as i64,
-        (bounds.3 * 1e6).ceil() as i64,
-    );
+    let ibox = enclosing_udeg(bounds);
     let width = ibox.2 - ibox.0;
     let height = ibox.3 - ibox.1;
     assert!(width > 1 || height > 1, "sub-µdeg polygon unexpectedly has an unencodable hole anchor");
@@ -98,7 +87,7 @@ const PARALLEL_MIN_FEATURES: usize = 2048;
 /// The known `bounds` let the hot contained-feature path skip a full coordinate scan.
 fn place(
     bbox: (i64, i64, i64, i64),
-    dbox: DegBox,
+    dbox: Bounds,
     style_id: u8,
     geom: Geom,
     bounds: Bounds,
@@ -189,7 +178,7 @@ fn build_node(bbox: (i64, i64, i64, i64), chunk_size: usize, feats: Vec<StoredFe
         (min_lon, min_lat, mid_lon, mid_lat), // SW
         (mid_lon, min_lat, max_lon, mid_lat), // SE
     ];
-    let dboxes = [deg(boxes[0]), deg(boxes[1]), deg(boxes[2]), deg(boxes[3])];
+    let dboxes = [deg_box(boxes[0]), deg_box(boxes[1]), deg_box(boxes[2]), deg_box(boxes[3])];
 
     // Hand each feature to the children it reaches, in NW, NE, SW, SE order, cloning into every
     // reached child but the last, which takes it by move.
@@ -262,7 +251,7 @@ pub fn build_lod_with(
 ) -> Node {
     // Root: clip every feature to the global bbox (features at the truncated edge
     // can poke just outside it) and flatten Multis to simple parts, in input order.
-    let dbox = deg(global_bbox);
+    let dbox = deg_box(global_bbox);
     let mut root = Vec::new();
     for (style_id, geom) in features {
         if progress.is_cancelled() {
@@ -286,7 +275,7 @@ pub fn build_lod_with(
 /// Root entry: flatten a raw input `geom` to its simple parts and [`place`] each against the box,
 /// computing per-part bounds. Split-level distribution uses [`place`] directly, since it already
 /// knows each feature's bounds.
-fn place_any(bbox: (i64, i64, i64, i64), dbox: DegBox, style_id: u8, geom: Geom, out: &mut Vec<StoredFeature>) {
+fn place_any(bbox: (i64, i64, i64, i64), dbox: Bounds, style_id: u8, geom: Geom, out: &mut Vec<StoredFeature>) {
     match geom {
         Geom::Multi(parts) => {
             for p in parts {
