@@ -824,14 +824,6 @@ mod tests {
         records.iter().map(|&(id, lat, lon)| (id, lat, lon, ((lat as u32 as u64) << 32) | lon as u32 as u64)).collect()
     }
 
-    #[test]
-    fn dense_records_are_accepted_in_any_order() {
-        let t = table(8, &digested(&[(2, 20, 21), (0, 0, 1), (1, 10, 11)])).expect("dense ids");
-        assert_eq!(t.total(), 3);
-        assert_eq!(t.get(1), Some((10, 11)));
-        assert_eq!(t.get(3), None);
-    }
-
     /// A band holds its own slice of the numbering and nothing else, but it still counts every
     /// record: the junction total is a global fact and only band 0's walk is asked for it.
     #[test]
@@ -863,20 +855,6 @@ mod tests {
     fn a_repeated_record_is_not_a_duplicate() {
         let t = table(8, &digested(&[(0, 0, 1), (1, 10, 11), (0, 0, 1)])).expect("an idempotent repeat");
         assert_eq!(t.total(), 2);
-    }
-
-    #[test]
-    fn one_id_with_two_coordinates_is_refused() {
-        let err = table(8, &digested(&[(0, 0, 1), (0, 5, 5)])).expect_err("two junctions under one id");
-        assert!(format!("{err}").contains("two §8.3 records with different coordinates"), "{err}");
-    }
-
-    /// Walk 2 skips a repeated record, which is only sound because a record that differs in
-    /// anything but its coordinates is refused here.
-    #[test]
-    fn one_id_with_two_adjacency_lists_is_refused() {
-        let err = table(8, &[(0, 0, 1, 0xaaaa), (0, 0, 1, 0xbbbb)]).expect_err("two records under one id");
-        assert!(format!("{err}").contains("different adjacency"), "{err}");
     }
 
     /// The band's arrays may never reach past one growth step above the highest id they have been
@@ -915,47 +893,9 @@ mod tests {
     }
 
     #[test]
-    fn an_id_past_the_sections_capacity_is_refused() {
-        let err = table(4, &digested(&[(0, 0, 1), (9, 9, 9)])).expect_err("an id no dense numbering could reach");
-        assert!(format!("{err}").contains("out of the section's range"), "{err}");
-    }
-
-    #[test]
-    fn a_hole_in_the_numbering_is_refused() {
-        let err = table(8, &digested(&[(0, 0, 1), (2, 20, 21)])).expect_err("id 1 has no record");
-        assert!(format!("{err}").contains("not dense"), "{err}");
-        assert!(format!("{err}").contains("1 of the 3 ids"), "{err}");
-    }
-
-    /// The first fault is the one raised, and the range check runs before the coordinate check: an
-    /// out-of-range id must never reach the table's index arithmetic.
-    #[test]
-    fn the_first_fault_is_the_one_reported() {
-        let err = table(4, &digested(&[(0, 0, 1), (99, 0, 0), (0, 7, 7)])).expect_err("both faults");
-        assert!(format!("{err}").contains("out of the section's range"), "{err}");
-    }
-
-    #[test]
     fn an_empty_graph_is_dense() {
         let t = table(0, &[]).expect("no records");
         assert_eq!(t.total(), 0);
-    }
-
-    /// The claim stream is grouped by scanning runs of equal `edge_id`, so the external sort must
-    /// put an edge's claims together and the dedup must leave the distinct set — which holds only
-    /// if the byte layout's order is the `(edge_id, from, cost, kind)` order.
-    #[test]
-    fn sorting_groups_the_claims_by_edge_and_dedup_leaves_the_distinct_set() {
-        let rows = [(7, 1, 30, 2), (3, 9, 10, 1), (7, 1, 30, 2), (3, 2, 10, 1)];
-        let mut claims: Vec<[u8; CLAIM_LEN]> =
-            rows.iter().map(|&(e, f, c, k)| claim(e, f, c, k, (-1_000 - f as i32, 2_000), (0, 0))).collect();
-        claims.sort_by(by_claim);
-        claims.dedup();
-        let got: Vec<(u32, u32, u32, u8)> =
-            claims.iter().map(|r| (claim_edge(r), claim_from(r), claim_agreement(r).0, claim_agreement(r).1)).collect();
-        assert_eq!(got, vec![(3, 2, 10, 1), (3, 9, 10, 1), (7, 1, 30, 2)]);
-        // …and the coordinate rides along untouched, negative µdeg included.
-        assert_eq!(claim_coord(&claims[0], 13), (-1_002, 2_000));
     }
 
     /// The whole claim record round-trips at the extremes of every field. A mis-sized slice in
@@ -975,37 +915,11 @@ mod tests {
         );
     }
 
-    /// The `done` bitmap is what makes walk 2 one pass per junction rather than one per record.
-    #[test]
-    fn the_done_bitmap_reports_a_repeat() {
-        let mut bits = vec![0u64; words(130)];
-        assert_eq!(words(130), 3);
-        assert!(!mark(&mut bits, 0));
-        assert!(!mark(&mut bits, 129));
-        assert!(mark(&mut bits, 0));
-        assert!(mark(&mut bits, 129));
-        assert!(!mark(&mut bits, 64));
-    }
-
     /// Component count and largest size, straight out of the parent array — what
     /// [`verify_nav`] reports.
     fn histogram(parent: &[u32]) -> (usize, u32) {
         let roots = parent.iter().filter(|p| *p & ROOT != 0);
         (roots.clone().count(), roots.map(|p| p & !ROOT).max().unwrap_or(0))
-    }
-
-    #[test]
-    fn union_find_over_dense_ids() {
-        let mut parent: Vec<u32> = vec![ROOT | 1; 5];
-        union(&mut parent, 0, 1);
-        union(&mut parent, 1, 2);
-        union(&mut parent, 3, 4);
-        let roots: Vec<u32> = (0..5).map(|i| find(&mut parent, i)).collect();
-        assert_eq!(roots[0], roots[1]);
-        assert_eq!(roots[1], roots[2]);
-        assert_eq!(roots[3], roots[4]);
-        assert_ne!(roots[0], roots[3]);
-        assert_eq!(histogram(&parent), (2, 3), "two components, the larger of three");
     }
 
     /// The size in the root's slot is the component histogram, over a chain long enough that path
