@@ -765,7 +765,7 @@ pub fn partition(points: &Column<Point>, ends: &Column<(u32, u32)>, sizes: &[u32
         return Err(format!("The partition needs {need} bytes; the page budget is {budget}"));
     }
     u32::try_from(arcs).map_err(|_| format!("The partition has {arcs} arcs; it allows fewer than 2^32"))?;
-    work::Guard::stage_within("partition", need + (256 << 20));
+    obc_data::engine::stage("partition");
     let morton = |point: &Point| {
         spread(point.lon.wrapping_add(i32::MIN) as u32) | spread(point.lat.wrapping_add(i32::MIN) as u32) << 1
     };

@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use obc_data::engine::Request;
+use obc_data::engine::{stage, Request, Stages};
 use obc_data::pmtiles::Archive;
 use obc_dem::planner::{Recent, Terrain};
 use serde_json::{json, Value};
@@ -22,7 +22,6 @@ use crate::facts::{places::Places, shares::Roads, Route};
 use crate::osm::{Counts, Source};
 use crate::source::{Data, Sets};
 use crate::tables::{self, Tables};
-use crate::work::{Guard, OWN_BYTES};
 use crate::{catalog, grid, overlays, Costs, Graph, SETS};
 
 /// The step of the source layer. The last part of the name of a work layer names its folder.
@@ -57,13 +56,13 @@ fn cell_sizes(options: &Value) -> Result<Vec<u32>, String> {
     Ok(sizes)
 }
 
-/// Starts the memory guard with the stage `first`, and reads the page budget first, so that a bad
+/// Starts the record of the stages with `first`, and reads the page budget first, so that a bad
 /// value fails before the work.
-fn start(first: &'static str) -> Result<Guard, String> {
-    let guard = Guard::start(first, OWN_BYTES);
+fn start(first: &'static str) -> Result<Stages, String> {
+    let stages = Stages::start(first);
     let (budget, source) = crate::work::page_budget()?;
     eprintln!("Page budget: {} MiB, from {source}", budget >> 20);
-    Ok(guard)
+    Ok(stages)
 }
 
 /// The folder of the layer of a work step in its output: the last part of the step name.
@@ -97,7 +96,7 @@ fn strings(value: &Value) -> Vec<String> {
 /// members, the turn rules of the relations (`rules`), the closure sets, and `source.json`: the
 /// counts of the import so far and the SHA-256 of each OSM file, which `layer_files` gives.
 pub fn source(request: &Request) -> Result<(), String> {
-    let guard = start("import")?;
+    let stages = start("import")?;
     let bounds = obc_dem::step::bounds(&request.options)?;
     let (mut inputs, mut sha256) = (Vec::<PathBuf>::new(), Vec::new());
     for (step, files) in &request.layers {
@@ -115,7 +114,7 @@ pub fn source(request: &Request) -> Result<(), String> {
     layout.write(SETS, &sets.to_bytes())?;
     layout.write("source.json", json!({"counts": counts, "sha256": sha256}).to_string().as_bytes())?;
     layout.finish()?;
-    guard.write(request, json!({}))
+    stages.write(request, json!({}))
 }
 
 /// The roads step. It reads the source layer, the terrain of its bounds and, when the request
@@ -128,7 +127,7 @@ pub fn source(request: &Request) -> Result<(), String> {
 /// then the terrain.
 pub fn roads(request: &Request) -> Result<(), String> {
     let sizes = cell_sizes(&request.options)?;
-    let guard = start("import")?;
+    let stages = start("import")?;
     let bounds = obc_dem::step::bounds(&request.options)?;
     let credit = text(&request.options, "terrain_attribution")?;
     let source = folder(request, SOURCE)?;
@@ -157,7 +156,7 @@ pub fn roads(request: &Request) -> Result<(), String> {
     layout.write("roads.json", json!({"warnings": warnings, "identities": identities}).to_string().as_bytes())?;
     graph.save(&mut layout)?;
     layout.finish()?;
-    guard.write(request, json!({}))
+    stages.write(request, json!({}))
 }
 
 /// The graph of the source and the roads layers, its topology, and the identities of its inputs.
@@ -198,14 +197,14 @@ pub fn layers(roads: &Path, costs: &Path) -> Result<(Graph, Topology, Costs, Tab
 /// IDs or `all`; its option `bounds` is only part of its key. The layer `costs/` holds the costs of each profile
 /// (`Costs::save`) and the cost tables of each level (`Tables::save`).
 pub fn costs(request: &Request) -> Result<(), String> {
-    let guard = start("open")?;
+    let stages = start("open")?;
     let names = list(&request.options, "profiles")?;
     let profiles = crate::profiles(&names.iter().map(String::as_str).collect::<Vec<_>>())?;
     let (graph, topology, _) = graph(request)?;
     crate::check(&graph, &profiles)?;
     eprintln!("Preparing {} profiles for {} directed roads", profiles.len(), graph.roads.len());
     let costs = crate::costs(&graph, &topology, &profiles)?;
-    Guard::stage("tables");
+    stage("tables");
     eprintln!("Building the cost tables");
     let (first, head) = (topology.first.values(), topology.head.values());
     let tables = tables::build(&graph.cells, first, head, &costs.columns(), tables::COLUMNS_FROM)?;
@@ -213,23 +212,23 @@ pub fn costs(request: &Request) -> Result<(), String> {
     costs.save(&mut layout)?;
     tables.save(&mut layout)?;
     layout.finish()?;
-    guard.write(request, json!({}))
+    stages.write(request, json!({}))
 }
 
 /// The ways step. It reads the source and the roads layers. The layer `ways/` holds `ways.sqlite`
 /// (`ways::write`). Its metrics are the counts of the ways and of the stretches, and the share of
 /// the length without a steepness class.
 pub fn ways(request: &Request) -> Result<(), String> {
-    let guard = start("open")?;
+    let stages = start("open")?;
     let (graph, _, _) = graph(request)?;
-    Guard::stage("ways");
+    stage("ways");
     eprintln!("Writing the stretches of {} directed roads", graph.roads.len());
     let folder = request.output.join(folder_name(WAYS));
     fs::create_dir(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     let report = crate::ways::write(&folder.join(crate::ways::FILE), &graph)?;
     let unclassified = report.unclassified_m / report.length_m.max(1.0);
     let metrics = json!({"ways": report.ways, "stretches": report.stretches, "unclassified_share": unclassified});
-    guard.write(request, metrics)
+    stages.write(request, metrics)
 }
 
 /// The package step. It reads the three work layers, the options `region`, `bounds`, `areas`,
@@ -246,7 +245,7 @@ pub fn ways(request: &Request) -> Result<(), String> {
 /// Its metrics are the report of the route catalog and `trail_files`, the sizes of the trail files.
 pub fn step(request: &Request) -> Result<(), String> {
     let options = &request.options;
-    let guard = start("open")?;
+    let stages = start("open")?;
     let bounds = obc_dem::step::bounds(options)?;
     let areas = obc_dem::step::boxes(options, "areas")?;
     let (region, attribution) = (text(options, "region")?, text(options, "attribution")?);
@@ -258,7 +257,7 @@ pub fn step(request: &Request) -> Result<(), String> {
     let routing = request.output.join("routing");
     fs::create_dir(&routing).map_err(|e| format!("{}: {e}", routing.display()))?;
     let info = crate::cells::Info { region, bounds, source_sha256: identities, attribution };
-    Guard::stage("cells");
+    stage("cells");
     eprintln!("Writing the package of {} profiles", costs.profiles.len());
     let tables = Tables::open(&folder(request, COSTS)?, graph.cells.levels(), costs.profiles.len())?;
     let input = crate::cells::Input {
@@ -278,10 +277,10 @@ pub fn step(request: &Request) -> Result<(), String> {
     // freed here, so the catalog routers get its memory.
     let osm = std::mem::take(&mut graph.osm);
     drop(graph);
-    Guard::stage("overlays");
+    stage("overlays");
     eprintln!("Writing the overlay index");
     overlays::write(&routing.join(overlays::FILE), &summary.identity, bounds, &osm)?;
-    Guard::exempt("catalog");
+    stage("catalog");
     eprintln!("Writing the route catalog");
     let sources = request.layers.get(ROUTE_SOURCES).and_then(|files| files.get(catalog::sources::FILE));
     let walks = if let Some(files) = request.layers.get("planner/osm/bounds") {
@@ -327,7 +326,7 @@ pub fn step(request: &Request) -> Result<(), String> {
         "far_files": far.len(), "largest_far_bytes": largest(&far), "tolerances_m": tolerances,
         "record_files": long.len(), "largest_record_bytes": largest(&long),
     });
-    guard.write(request, metrics)
+    stages.write(request, metrics)
 }
 
 /// The grid step of the package. It reads `cells/` of `planner/routing` and writes `objects/`, each
@@ -443,14 +442,14 @@ fn archive(request: &Request, layer: &str, file: &str) -> Result<Option<Archive>
 /// `facts/` holds the facts file of each grid cell of [`grid::cells_in`]. Its metrics are `facts::report`, the counts of the places and of the extract, the
 /// sizes of the facts and the catalog files, and the stages.
 pub fn facts(request: &Request) -> Result<(), String> {
-    let guard = start("routes")?;
+    let stages = start("routes")?;
     let bounds = obc_dem::step::bounds(&request.options)?;
     let areas = obc_dem::step::boxes(&request.options, "areas")?;
     let credit = text(&request.options, "terrain_attribution")?;
     let routing = request.layers.get("planner/routing").ok_or("the step reads no layer planner/routing")?;
     let cells = grid::cells_in(bounds, &areas, grid::ZOOM).into_iter().map(|(id, _)| id);
     let Catalog { routes, cells, bytes: catalog_bytes, hiking, ungraded } = catalog(routing, cells)?;
-    Guard::stage("places");
+    stage("places");
     let pbf = request.layers.get("planner/osm/bounds").and_then(|files| files.get("osm.pbf"));
     let extract = crate::extract::read(
         pbf.ok_or("the step reads no planner/osm/bounds osm.pbf")?,
@@ -461,7 +460,7 @@ pub fn facts(request: &Request) -> Result<(), String> {
     let places = Places::new(&extract, &mut |p| terrain.height(p[1], p[0], &mut recent))?;
     let incomplete = extract.incomplete;
     drop((extract, terrain, recent));
-    Guard::stage("shares");
+    stage("shares");
     let osm = Data::open(&folder(request, SOURCE)?)?;
     let roads = Roads::new(&osm);
     let canopy = archive(request, "planner/trailview-canopy", "trailview-canopy.pmtiles")?;
@@ -469,7 +468,7 @@ pub fn facts(request: &Request) -> Result<(), String> {
     let reference = obc_dem::step::reference(request)?;
     let terrain = Terrain::open(&obc_dem::step::glo30(request, bounds), &credit, reference.as_deref(), bounds)?;
     let entries = crate::facts::entries(&routes, &places, &roads, &terrain, [canopy.as_ref(), snow.as_ref()])?;
-    Guard::stage("write");
+    stage("write");
     let output = request.output.join("facts");
     fs::create_dir(&output).map_err(|e| format!("{}: {e}", output.display()))?;
     let mut facts_bytes = Vec::new();
@@ -494,7 +493,7 @@ pub fn facts(request: &Request) -> Result<(), String> {
     metrics["hiking_without_grade"] = json!(ungraded);
     metrics["facts_bytes"] = sizes(facts_bytes);
     metrics["catalog_bytes"] = sizes(catalog_bytes);
-    guard.write(request, metrics)
+    stages.write(request, metrics)
 }
 
 #[cfg(test)]

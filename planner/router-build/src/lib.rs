@@ -681,9 +681,9 @@ fn profile_jobs(budget: u64, graph: &Graph, topology: &Topology) -> usize {
 pub fn costs(graph: &Graph, topology: &Topology, profiles: &[Profile]) -> Result<Costs, String> {
     let roads = &graph.roads;
     let budget = work::page_budget()?.0;
-    work::Guard::stage("way-bases");
+    obc_data::engine::stage("way-bases");
     let bases = cost::way_bases(&graph.osm, profiles)?;
-    work::Guard::stage("road-pass");
+    obc_data::engine::stage("road-pass");
     let junctions = junction::Junctions::new(graph);
     // The random reads of a road group go to the way bases of its profiles: they take a quarter
     // of the budget that the junctions leave, at most.
@@ -693,7 +693,7 @@ pub fn costs(graph: &Graph, topology: &Topology, profiles: &[Profile]) -> Result
     let mut dictionary = Dictionary::default();
     cost::renumber(&mut costs, &bases, &mut dictionary)?;
     drop((bases, junctions));
-    work::Guard::stage("snap");
+    obc_data::engine::stage("snap");
     let states = connectivity::States::new(topology, roads, graph.points.len());
     let jobs = profile_jobs(budget, graph, topology);
     eprintln!("Road pass: {group} profiles at a time; profile jobs: {jobs} at a time");

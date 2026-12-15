@@ -335,8 +335,7 @@ fn task(
 /// by cell and then profile, go in batches whose values take at most `BATCH_BYTES`, or more when
 /// the batch needs it to hold one table for each thread. So the own memory of the stage is at most
 /// about twice the larger of `BATCH_BYTES` and the values of the largest table times the threads,
-/// with the values and their encoding; the memory guard stops the stage `tables` above its
-/// budget. Each table is a function of its cell and profile alone, so the bytes do not depend on
+/// with the values and their encoding. Each table is a function of its cell and profile alone, so the bytes do not depend on
 /// the thread count, and an error is the first in table order. A table holds its values by column
 /// too when they take more than `columns_from` bytes by row. Prints the figures of each level.
 pub fn build(
