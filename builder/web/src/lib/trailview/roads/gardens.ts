@@ -1,11 +1,10 @@
 import type { Build } from '../kinds/kind';
 import { TileMap, type Feature } from '../stream/features';
 import { BLOCK, door, FARMHOUSE, fittedHomes, HOUSE } from '../structures/house-records';
-import { linesNear, metresPerUnit, PATH, ringDistance, ROAD, RULES, type Node, type Shapes } from '../terrain/bins';
+import { roadClass, linesNear, metresPerUnit, PATH, ringDistance, ROAD, RULES, type Node, type Shapes } from '../terrain/bins';
 import { add, gridOf, houseCover, near } from '../terrain/town';
 import { coreAt, vergeClear, waterNear } from './cores';
 import { BORDER, GARDEN, LOCAL, PAVING, PLANTING, type Site } from './frontages';
-import { classOf } from './section';
 
 type Yard = Pick<Build, 'shapes' | 'cores' | 'owns' | 'cornered' | 'taken'>;
 const cache = new TileMap<Shapes, Site[][]>();
@@ -44,7 +43,7 @@ function plots({ shapes, cores, cornered }: Yard, list: Feature[], tile: Node, t
         // End at the first street or independent path in front of this door.
         const start = point(0, 0), mid = point(0, 7);
         const hit = coreAt(cores, start.x, start.y, 9) ?? coreAt(cores, mid.x, mid.y, 9);
-        if (!hit || !(hit.line.kind === PATH || (hit.line.kind === ROAD && LOCAL.has(classOf(hit.line)))) || hit.line.roundabout) continue;
+        if (!hit || !(hit.line.kind === PATH || (hit.line.kind === ROAD && LOCAL.has(roadClass(hit.line)))) || hit.line.roundabout) continue;
         const facing = hit.side * (ay * hit.foot.ax - ax * hit.foot.ay) * unit ** 2;
         if (facing < 0.89) continue;
         const metres = (((start.x - hit.foot.x) * hit.foot.ax + (start.y - hit.foot.y) * hit.foot.ay) * unit ** 2 * hit.side - hit.edge) / facing;

@@ -28,7 +28,6 @@
 
 <script lang="ts">
     import { onMount, untrack, type Snippet } from 'svelte';
-    import Check from '../../lib/ui/Check.svelte';
     import Segmented from '../../lib/ui/Segmented.svelte';
     import Icon from '../../lib/ui/Icon.svelte';
     import { curve, speed, still } from '../../lib/ui/motion';
@@ -45,6 +44,7 @@
     import type { Near } from '../../lib/planner/trailview-first';
     import { nightBadge, type RouteLook } from '../../lib/planner/trailview-route';
     import { sampleIndex } from '../../lib/planner/profile-data';
+    import type { landmarkNames } from '../../lib/trailview/names';
     import type { TrailView } from '../../lib/trailview/engine';
     import { defaultView, formatView, type View } from '../../lib/trailview/view';
 
@@ -88,12 +88,13 @@
     // A look-around drag that ends over the margin clicks the dialog too: only a press on the backdrop closes it.
     let pressedBackdrop = false;
     let engine: TrailView | undefined;
+    let names: ReturnType<typeof landmarkNames> | undefined;
     let view = $state<View>();
     // The window keeps what it opens with: route number i + 1 of the engine is routes[i].
     const opened = untrack(() => ({ ...props })), { near, routes } = opened;
     const routeCredits = recordCredits(routes ?? []);
     let credits = $state(creditsWith(routeCredits));
-    // The plan's route draws on the terrain in the colours of its days, its grade or its surface, with a pin at
+    // The plan's route draws on the terrain in the colours of its days or its grade, with a pin at
     // each night and a marker at the point of the profile under the pointer, until the rider hides it.
     const hasRoute = !!near && near.route.length > 1;
     const line = [...near?.route ?? []];
@@ -113,11 +114,15 @@
         void props.selected;
         untrack(bold);
     });
-    const pointer = routes && {
-        onhover: (x: number, y: number) => { hovered = engine?.routeAt(x, y) ?? null; bold(); },
+    const pointer = {
+        onhover: (x: number, y: number) => {
+            if (routes) { hovered = engine?.routeAt(x, y) ?? null; bold(); }
+            names?.controls.onhover?.(x, y);
+        },
         onclick: (x: number, y: number) => {
-            const number = engine?.routeAt(x, y);
-            props.onselect?.(number ? routes[number - 1].id : undefined);
+            const number = routes && engine?.routeAt(x, y);
+            if (routes) props.onselect?.(number ? routes[number - 1].id : undefined);
+            if (!number) names?.controls.onclick?.(x, y);
         },
     };
     const drawRoute = () => {
@@ -186,9 +191,11 @@
             };
             if (abort.signal.aborted) return stop();
             engine = started;
+            names = chunk.landmarkNames(canvas, config, abort.signal);
+            names.start(started);
             drawRoute();
             view = started.view;
-            started.onView = (next) => view = next;
+            started.onView = next => { view = next; names?.moved(); };
             started.onAttribution = () => credits = creditsWith([...started.attribution, ...routeCredits]);
             started.onAttribution();
             if (await chunk.viewSettled(started, abort.signal)) await swing(started.view.heading);
@@ -245,16 +252,18 @@
     </div>
     {#if !failure && view}
         <TrailViewMiniMap lat={view.lat} lon={view.lon} heading={view.heading} routes={miniRoutes} />
-        <TrailViewConditions {view} onChange={change} />
+        <TrailViewConditions {view} onChange={change} onOverlays={options => names?.set(options)} />
         {#if hasRoute && near}
-            <TrailViewProfile profile={near.overlay.profile} colours={near.overlay.colours[look]} total={cumulative(line).at(-1) ?? 0} shown={routeShown}
+            <TrailViewProfile profile={near.overlay.profile} colours={near.overlay.colours[look]} total={cumulative(line).at(-1) ?? 0}
                 onHover={progress => { position = progress; drawMarker(); }}>
-                <Check label="Show route" bind:checked={() => routeShown, visible => { routeShown = visible; position = null; drawRoute(); }} />
-                {#if routeShown}
-                    <Segmented compact label="Route colour" value={look} onChange={value => { look = value; drawRoute(); }}
-                        options={[{ value: 'day', label: near.overlay.nights.length ? 'Day' : 'Solid' },
-                            { value: 'grade', label: 'Grade' }, { value: 'surface', label: 'Surface' }]} />
-                {/if}
+                {@const visibility = routeShown ? 'Hide route' : 'Show route'}
+                <button type="button" class="obc-key obc-small obc-square" aria-label={visibility} title={visibility} aria-pressed={routeShown}
+                    onclick={() => { routeShown = !routeShown; position = null; drawRoute(); }}>
+                    {#if routeShown}<Icon name="eye" />
+                    {:else}<Icon path="M3 3l18 18M10 5.2c7-1.6 12 6.8 12 6.8s-1 1.8-3 3.6M6 7C3.5 9.2 2 12 2 12s4 7 10 7a10 10 0 0 0 5-1.5M9 10a3 3 0 0 0 5 4" />{/if}
+                </button>
+                <Segmented compact label="Route colour" value={look} onChange={value => { look = value; drawRoute(); }}
+                    options={[{ value: 'day', label: near.overlay.nights.length ? 'Day' : 'Solid' }, { value: 'grade', label: 'Grade' }]} />
             </TrailViewProfile>
         {/if}
     {/if}
@@ -265,6 +274,7 @@
 
 <style>
     .window {
+        --strip-height: 130px;
         position: fixed;
         inset: 32px;
         width: auto;
@@ -285,6 +295,7 @@
     }
     @media (max-width: 760px) {
         .window {
+            --strip-height: 100px;
             inset: 0;
             border: 0;
             border-radius: 0;

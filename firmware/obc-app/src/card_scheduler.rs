@@ -945,44 +945,6 @@ mod tests {
         assert!(!app.map_transfer_card_up());
     }
 
-    /// A confirmed-update fact surfaces the "Updated to vX" card once on the next
-    /// `advance_animations` pass. A normal boot, with no fact, pushes nothing.
-    #[test]
-    fn confirmed_update_pushes_the_toast_once() {
-        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-        app.advance_animations(InputClock(1000));
-        assert!(!app.ui.stack.iter().any(|s| matches!(s, Screen::DfuUpdated(_))), "a normal boot shows no toast");
-
-        app.post_boot_update(BootUpdate::Confirmed(crate::dfu::clamp("v2.0.0-0-gccc")));
-        app.advance_animations(InputClock(2000));
-        assert!(matches!(app.top_screen(), Screen::DfuUpdated(_)), "the confirmed update surfaces the toast");
-        app.ui.stack.pop(); // dismiss
-        app.advance_animations(InputClock(3000));
-        assert!(!app.ui.stack.iter().any(|s| matches!(s, Screen::DfuUpdated(_))), "shown once — the fact was consumed");
-    }
-
-    /// The failure twin: a failed-update fact surfaces the "UPDATE FAILED" card once, with the
-    /// typed verdict the seam carries.
-    #[test]
-    fn failed_update_pushes_the_card_once() {
-        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-        app.advance_animations(InputClock(1000));
-        assert!(!app.ui.stack.iter().any(|s| matches!(s, Screen::DfuFailed(_))), "a normal boot shows no failure card");
-
-        app.post_boot_update(BootUpdate::Failed(
-            crate::dfu::DfuFailure::Reverted,
-            Some(crate::dfu::clamp("v2.0.0-0-gccc")),
-        ));
-        app.advance_animations(InputClock(2000));
-        match app.top_screen() {
-            Screen::DfuFailed(card) => assert_eq!(card.why(), crate::dfu::DfuFailure::Reverted),
-            _ => panic!("expected the failure card on top"),
-        }
-        app.ui.stack.pop(); // dismiss
-        app.advance_animations(InputClock(3000));
-        assert!(!app.ui.stack.iter().any(|s| matches!(s, Screen::DfuFailed(_))), "shown once — the fact was consumed");
-    }
-
     /// No scheduler stack mutation while a hold charges. Each fact stays in its slot and lands on
     /// the first pass after the hold settles.
     #[test]

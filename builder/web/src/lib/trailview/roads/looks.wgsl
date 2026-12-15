@@ -8,16 +8,14 @@
 // #include details.wgsl
 // #include look-codes.wgsl
 
-// As MAT of section.ts.
 const MAT_KERB: u32 = 2u;
 const MAT_SIDEWALK: u32 = 3u;
 // A ground plan slab's kerb top (kerb_top_m of roads.json) and its bevel, and the edging stone along its back edge on
-// a slab at least EDGING_MIN_M wide, as the kerb profile of section.ts.
+// a slab at least EDGING_MIN_M wide, as on the kerb profile.
 const KERB_TOP_M: f32 = 0.16;
 const KERB_BEVEL_M: f32 = 0.025;
 const EDGING_M: f32 = 0.1;
 const EDGING_MIN_M: f32 = 0.36;
-// As CF of section.ts.
 const CF_NO_LEFT_LINE: u32 = 8u;
 const CF_NO_RIGHT_LINE: u32 = 16u;
 const CODE_MAIN: u32 = 1u;
@@ -126,7 +124,7 @@ fn asphalt(code: u32, region: u32, p: vec2f, pw: f32) -> vec3f {
 }
 
 // The share by which a pixel's edge opens: on a side of its way that opens into a junction's faces (`flags` are the
-// face's, CF of section.ts), or by the pixel's own share. An open edge has no line, and it does not fray.
+// face's), or by the pixel's own share. An open edge has no line, and it does not fray.
 fn opens(w: WayPixel, flags: u32) -> f32 {
     let side = (w.across > 0.0 && (flags & CF_NO_LEFT_LINE) != 0u) || (w.across < 0.0 && (flags & CF_NO_RIGHT_LINE) != 0u);
     return select(w.open, 1.0, side);

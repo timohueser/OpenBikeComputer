@@ -383,8 +383,14 @@ fn a_face_that_the_precision_cuts_in_two_keeps_its_hole_in_the_part_that_holds_i
             }
         })
         .collect();
-    let plan = output(cell(), 0, &Map::new(snap_round(&patches)), &labels, FaceStats::default());
+    let map = Map::new(snap_round(&patches));
+    let plan = output(cell(), 0, &map, &labels, FaceStats::default());
     assert!(partition(&plan, win).is_empty());
+    let interior = plan.edges.iter().filter(|e| e.left != OUTSIDE && e.right != OUTSIDE).map(|e| {
+        let label = |i: u32| Label::of(&plan.faces[i as usize]);
+        (plan.vertices[e.a as usize], plan.vertices[e.b as usize], label(e.left), label(e.right))
+    });
+    assert!(boundaries(&map, &labels).eq(interior));
     let parts: Vec<&Face> = plan.faces.iter().filter(|f| f.surface == Surface::Carriageway).collect();
     assert_eq!(parts.len(), 2, "the collapsed neck splits the face");
     for f in parts {

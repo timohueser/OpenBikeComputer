@@ -123,10 +123,7 @@ pub enum PlannerProgress {
 
 /// Why a navigation operation failed, in Navigator's own vocabulary.
 ///
-/// [`Plan`](NavigatorError::Plan) reuses the shared planner's [`NavError`] rather than restating
-/// it. An unsupported detour is not in this enum at all: that is a missing
-/// [`NavigatorCapabilities::plan_detour`](crate::device_core::NavigatorCapabilities), and a device
-/// without the planner must never report it as `NoPath`.
+/// [`Plan`](NavigatorError::Plan) reuses the shared planner's [`NavError`] rather than restating it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavigatorError {
     /// The search itself failed: no path, or the fixed scratch exhausted.
@@ -695,10 +692,9 @@ impl NavigatorMachine {
     }
 
     /// Whether an ordinary route search is out with the planner: the phases the planning spinner
-    /// is up for, and the only ones the spinner's Back can cancel. A route preview or failure is
-    /// the Assistant's review, which has its own screens and its own release.
+    /// is up for. Assistant reviews share the planner but own their own cancellation.
     pub(crate) fn route_search_running(&self) -> bool {
-        matches!(self.route, PlanPhase::Requested | PlanPhase::Planning)
+        self.review.status != ReviewStatus::Planning && matches!(self.route, PlanPhase::Requested | PlanPhase::Planning)
     }
 
     /// A detour commit answered. Success adopts the spliced route; a failure returns the rider to

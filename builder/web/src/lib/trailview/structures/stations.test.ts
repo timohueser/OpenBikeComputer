@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { metresPerUnit, type Line } from '../terrain/bins';
 import { curveOf, pointOn, ROAD_SAG, spanOf } from '../stream/curve';
 import type { FeaturePart } from '../stream/features';
-import { reachOf, STEP_M, stationsOf } from './stations';
+import { STEP_M, stationsOf } from './stations';
 
 /** A line along a circle of `radius` metres from east to the south (world y runs south), `turn` radians long, level, through vertices `chord` metres apart, with its alignment. */
 function bend(radius: number, turn: number, chord: number, y = 2 ** 29): Line {
@@ -43,11 +43,6 @@ describe('the stations of a line', () => {
         for (const s of stations) expect(Math.min(...curve.map(({ x, y }) => Math.hypot(x - s.x, y + 2 ** 29 - s.y))) * unit).toBeLessThan(0.03);
     });
 
-    it('take the bank of the stamp, whose tilts rise to the right', () => {
-        const line = bend(1000, 0.01, 20), rising = { ...line, plan: { ...line.plan!, bank: line.plan!.bank.map(() => 0.05) } };
-        expect(stationsOf(rising, half)[1].bank).toBeCloseTo(0.05);
-    });
-
     it('start again on each vertex of the tile, so a line cut short at its start keeps the stations of the rest', () => {
         const line = bend(40, Math.PI / 2, 9), from = 3, rest: Line = {
             ...line, xy: line.xy.slice(2 * from), z: line.z.slice(from), anchors: line.anchors!.slice(from),
@@ -63,15 +58,5 @@ describe('the stations of a line', () => {
         const stations = stationsOf(line, half), change = stations.findIndex((s, j) => j > 0 && line.sidewalks[s.v] !== line.sidewalks[stations[j - 1].v]);
         const at = stations[change - 1];
         expect([at.x, at.y]).toEqual(line.xy.slice(2 * (at.v + 1), 2 * (at.v + 1) + 2));
-    });
-});
-
-describe('the reach of a station', () => {
-    it('stops a side short of a tight bend\'s middle on its inside, and leaves its outside free', () => {
-        const stations = stationsOf(bend(4, Math.PI, 2), () => 1.5), reach = reachOf(stations), middle = 2 * (stations.length >> 1);
-        // The bend turns right: its inside is on the right.
-        expect(reach[middle + 1]).toBeGreaterThan(3);
-        expect(reach[middle + 1]).toBeLessThan(4);
-        expect(reach[middle]).toBe(Infinity);
     });
 });

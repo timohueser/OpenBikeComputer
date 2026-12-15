@@ -1,9 +1,6 @@
-// The corners of the junctions of paved roads. Where two roads leave a shared vertex less than MAX_TURN
-// apart, their kerb turns from the edge of the one to the edge of the other round an arc: the stamps paint
-// its asphalt and the sidewalk round it and hold their ground. A corner that
-// another line's band reaches into stays sharp, so its paint covers no other way or water.
-import { crossSlope, junctionWays, metresPerUnit, PAVED_CODES, ROAD, ROAD_CODE, splitThrough, walkOf, type Line } from './bins';
-import { gridOf, LEFT, near, RIGHT, type Grid } from './town';
+// Keep structures clear of the rounded kerbs at paved junctions.
+import { crossSlope, junctionWays, meetingsOf, metresPerUnit, PAVED_CODES, ROAD, splitThrough, type Line } from './bins';
+import { gridOf, near, type Grid } from './town';
 import { TileMap } from '../stream/features';
 
 /**
@@ -16,13 +13,8 @@ const FILLET_M = 5, LEAST_M = 1, TANGENT_M = 10, STRAIGHT_M = 0.3;
 /** The widest angle between two roads' ways out of a junction that makes a corner; the steepest grade of its kerb, about the steepest street's. */
 const MAX_TURN = (150 * Math.PI) / 180, MAX_GRADE = 0.25;
 
-/**
- * A corner: the centre of its kerb's arc and its ends on the edges of the two roads, in world units, its radius
- * running from the one end's to the other's; at each end the kerb's height, the slope of that road's surface
- * there per metre east and south, and the sidewalk's width; its surface code, and the profile and half-width of
- * its narrower road.
- */
-export interface Corner { o: [number, number]; a: [number, number]; b: [number, number]; z: [number, number]; grad: [number, number][]; walk: [number, number]; code: number; profile: number; h: number }
+/** Centre and ends of a kerb arc in world units, and the narrower road's half-width in metres. */
+interface Corner { o: [number, number]; a: [number, number]; b: [number, number]; h: number }
 
 /** A road's way out of its vertex v, step 1 or -1 along it: its direction in world units toward its point TANGENT_M on, and the metres that it runs on within STRAIGHT_M of that. */
 interface Way { line: Line; v: number; step: number; ux: number; uy: number; angle: number; room: number }
@@ -34,7 +26,7 @@ export function partnersOf(lines: Line[]): Map<Line, [Line?, Line?]> {
     const known = paired.get(lines);
     if (known) return known;
     const partner = new Map<Line, [Line?, Line?]>();
-    for (const ways of junctionWays(lines)) {
+    for (const ways of junctionWays(lines).values()) {
         const [a, b] = splitThrough(ways) ?? [];
         for (const [way, other] of a ? [[a, b], [b, a]] : []) {
             if (way.line.kind === ROAD) (partner.get(way.line) ?? partner.set(way.line, [undefined, undefined]).get(way.line)!)[way.v === 0 ? 0 : 1] = other.line;
@@ -65,14 +57,7 @@ export function cornerAt(lines: Line[], x: number, y: number): Corner | undefine
 function cornersIn(lines: Line[]): { corners: Corner[]; grid: Grid } {
     const known = found.get(lines);
     if (known) return known;
-    const at = new Map<string, { line: Line; v: number }[]>();
-    for (const line of lines) {
-        if (line.kind !== ROAD || !PAVED_CODES.includes(line.code)) continue;
-        for (let v = 0; v < line.z.length; v++) {
-            const key = `${line.xy[2 * v]},${line.xy[2 * v + 1]}`;
-            (at.get(key) ?? at.set(key, []).get(key)!).push({ line, v });
-        }
-    }
+    const at = meetingsOf(lines, lines.filter(line => line.kind === ROAD && PAVED_CODES.includes(line.code)));
     const all = segmentsOf(lines), partners = partnersOf(lines), corners: Corner[] = [];
     for (const here of at.values()) {
         if (here.every(({ line }) => line === here[0].line)) continue;
@@ -160,9 +145,7 @@ function cornerOf(p: Way, q: Way, partners: Map<Line, [Line?, Line?]>): Corner |
     }
     if (!(r >= LEAST_M)) return undefined;
     const o = centre(r);
-    // An end of the arc: the foot of its centre on its road's edge, where the arc meets the edge square and
-    // with the kerb's height, the surface's slope and the sidewalk's width there, as the road's core has them.
-    const end = ({ line, v, step }: Way, n: number[]): [[number, number], number, [number, number], number] => {
+    const end = ({ line, v, step }: Way, n: number[]): [[number, number], number] => {
         const ox = x + o[0] / unit, oy = y + o[1] / unit;
         let s = Math.min(v, v + step), u = 0, dx = 0, dy = 0;
         for (; s >= 0 && s + 1 < line.z.length; s += step) {
@@ -173,20 +156,16 @@ function cornerOf(p: Way, q: Way, partners: Map<Line, [Line?, Line?]>): Corner |
         }
         u = Math.min(1, Math.max(0, u));
         const h = halfAt(line, s, partners) + (halfAt(line, s + 1, partners) - halfAt(line, s, partners)) * u;
-        const l = Math.hypot(dx, dy) || 1, side = dx * n[1] - dy * n[0] > 0 ? RIGHT : LEFT, sign = side === LEFT ? 1 : -1, across = (sign * h) / unit / l;
+        const l = Math.hypot(dx, dy) || 1, sign = dx * n[1] - dy * n[0] > 0 ? -1 : 1, across = (sign * h) / unit / l;
         const at: [number, number] = [Math.round(line.xy[2 * s] + u * dx + dy * across), Math.round(line.xy[2 * s + 1] + u * dy - dx * across)];
-        const tilt = crossSlope(line, s, u * l * unit, (1 - u) * l * unit), grade = (line.z[s + 1] - line.z[s]) / (l * unit);
+        const tilt = crossSlope(line, s, u * l * unit, (1 - u) * l * unit);
         const z = line.z[s] + (line.z[s + 1] - line.z[s]) * u - sign * h * tilt;
-        // Up the segment by its grade, and down to its left by its tilt.
-        return [at, z, [(grade * dx - tilt * dy) / l, (grade * dy + tilt * dx) / l], (line.sidewalks?.[s] ?? 0) & side ? walkOf(line) : 0];
+        return [at, z];
     };
-    const [a, za, ga, wa] = end(p, np), [b, zb, gb, wb] = end(q, nq), narrow = p.line.h <= q.line.h ? p.line : q.line;
+    const [a, za] = end(p, np), [b, zb] = end(q, nq);
     // Roads whose kerbs climb past MAX_GRADE from one end to the other lie at two levels, as at a ramp: no corner.
     if (Math.abs(za - zb) > MAX_GRADE * Math.hypot(a[0] - b[0], a[1] - b[1]) * unit) return undefined;
-    return {
-        o: [Math.round(x + o[0] / unit), Math.round(y + o[1] / unit)], a, b, z: [za, zb], grad: [ga, gb], walk: [wa, wb],
-        code: p.line.code === q.line.code ? p.line.code : ROAD_CODE, profile: narrow.profile, h: narrow.h,
-    };
+    return { o: [Math.round(x + o[0] / unit), Math.round(y + o[1] / unit)], a, b, h: Math.min(p.line.h, q.line.h) };
 }
 
 /** The box of a corner as inCorner has it: its arc's centre, its ends moved its reach onto the roads, and where the edges through those meet. */

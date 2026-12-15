@@ -2,8 +2,8 @@
 // a railing for a path, cables for a bridge that hangs and walls and a roof for a covered one, and a pier
 // at each `bridge-pier` point of the bake, down into the drawn surface.
 import { EXTENT, unitScale, type Feature } from '../stream/features';
-import { BRIDGE, isPath, KERB_RISE_M, LIFT_M, metresPerUnit, RAIL_CODE, type Line, type Node } from '../terrain/bins';
-import { decksOf, isPaved, onDeck, PARAPET_M, teesOf, wider, type DeckPlan } from '../roads/decks';
+import { isPath, KERB_RISE_M, LIFT_M, metresPerUnit, type Line, type Node } from '../terrain/bins';
+import { decksOf, onDeck, PARAPET_M, teesOf, wider, type DeckPlan } from '../roads/decks';
 import type { Owns } from './node';
 import { curveStops, GROUND, MeshBuilder, mix, PAINT, paintOf, posts, rgb, type Corner, type Station } from './mesh';
 
@@ -25,25 +25,19 @@ const PIER_REACH_M = 3;
 const CONCRETE = rgb('#9a978e'), CAP = rgb('#b3b0a7'), SOFFIT = rgb('#76746d'), WALKWAY = rgb('#a8a59c'), WOOD = rgb('#7d5c3d'), WOOD_DARK = rgb('#5d4430');
 const STEEL = rgb('#4a4d50'), ROOF = rgb('#7a3f2c'), ROOF_UNDER = rgb('#3e2a1e');
 
-/** A railway's bridge: no parapets, which would stand between the decks of two tracks side by side, but a steel railing. */
-const isTrack = (line: Line) => line.code >= RAIL_CODE;
-
-/** A bridge without a deck's plan. */
-const NO_DECK: DeckPlan = { walks: [0, 0], yields: [[0, 0], [0, 0]] };
-
 /** The bridges of a feature tile's `list` and `lines` whose pieces a square `owns`. */
 export function bridges(b: MeshBuilder, list: Feature[], tile: Node, all: Line[], owns: Owns): void {
-    const lines = all.filter(line => line.kind === BRIDGE);
+    const plans = decksOf(all), lines = [...plans.keys()];
     if (!lines.length) return;
     // Ends that two bridge lines share are joints: no cap there.
     const ends = new Map<string, number>();
     const endKey = (line: Line, v: number) => `${line.xy[2 * v]},${line.xy[2 * v + 1]}`;
     for (const line of lines) for (const v of [0, line.z.length - 1]) ends.set(endKey(line, v), (ends.get(endKey(line, v)) ?? 0) + 1);
-    const tees = teesOf(all), plans = decksOf(all);
-    for (const line of lines) {
-        const n = line.z.length, path = isPath(line), t = line.deck ?? 0.6, h = line.h, curve = curveStops(line), at = (k: number) => curve[k], metres = curve.map(({ along }) => along), last = metres.length - 1;
+    const tees = teesOf(all);
+    for (const [line, deck] of plans) {
+        const n = line.z.length, t = line.deck ?? 0.6, h = line.h, curve = curveStops(line), at = (k: number) => curve[k], metres = curve.map(({ along }) => along), last = metres.length - 1;
         // The deck runs from `from` to `to`, short of an end that leaves a road at a T.
-        const total = metres[last], [from, to] = tees(line, total), deck = plans.get(line) ?? NO_DECK, { walks } = deck, planned = plans.has(line);
+        const total = metres[last], [from, to] = tees(line, total), { walks, material, planned } = deck;
         const point = (d: number) => {
             let v = 0;
             while (v + 2 <= last && metres[v + 1] < d) v++;
@@ -62,7 +56,7 @@ export function bridges(b: MeshBuilder, list: Feature[], tile: Node, all: Line[]
             for (let i = 0; i + 1 < breaks.length; i++) {
                 const [a0, a1] = [breaks[i], breaks[i + 1]];
                 if (a1 <= a0) continue;
-                const span = { walks, given: given((a0 + a1) / 2), planned };
+                const span = { walks, given: given((a0 + a1) / 2), planned, material };
                 // Where the deck runs on a wider deck's road at its height, that deck carries it: it draws nothing there.
                 const pieces = decks.length ? Math.ceil((a1 - a0) / PIECE_M) : 0;
                 let run = a0;
@@ -74,7 +68,7 @@ export function bridges(b: MeshBuilder, list: Feature[], tile: Node, all: Line[]
                 if (run < a1) segment(b, stop(run), stop(a1), line, t, a1 - run, span);
             }
         }
-        const parapets = line.style === 'beam' && !path && !isTrack(line);
+        const { parapets } = material;
         // Each side's own end where it starts past a road that leaves the deck.
         if (parapets) for (const [i, d, ahead] of [[0, starts[0], 0.1], [1, starts[1], 0.1], [0, stops[0], -0.1], [1, stops[1], -0.1]]) {
             if (d <= from || d >= to || !owns(point(d).x, point(d).y)) continue;
@@ -104,21 +98,20 @@ export function bridges(b: MeshBuilder, list: Feature[], tile: Node, all: Line[]
 }
 
 /** What a stretch of a deck holds: its sidewalks' widths left and right, whether each side gives way to a road, and whether the deck is planned (decksOf). */
-interface Span { walks: [number, number]; given: [boolean, boolean]; planned: boolean }
+type Span = Omit<DeckPlan, 'yields'> & { given: [boolean, boolean] };
 
 /** The deck from station s to t, `length` metres long, in the line's style. */
 function segment(b: MeshBuilder, s: Station, t: Station, line: Line, depth: number, length: number, span: Span): void {
-    const h = line.h, road = !isPath(line), track = isTrack(line);
-    if (line.style === 'beam' && road && !track) return roadBridge(b, s, t, line, depth, span);
+    const h = line.h, { build, planks, covered: roof, rail, parapets } = span.material;
+    if (parapets) return roadBridge(b, s, t, line, depth, span);
     // A plank deck, or a road deck, its edges and its underside.
-    const edge = line.style === 'cable' ? STEEL : track ? CONCRETE : WOOD_DARK;
-    if (isPaved(line) || track) roadway(b, s, t, line, span.planned);
+    const edge = build === 'steel' ? STEEL : build === 'concrete' ? CONCRETE : WOOD_DARK;
+    if (!planks) roadway(b, s, t, line, span.planned);
     else b.strip(s, t, [-h, LIFT_M], [h, LIFT_M], WOOD, [0, 1]);
     for (const side of [1, -1]) b.strip(s, t, [side * h, LIFT_M], [side * h, -depth], edge, [side, 0]);
     b.strip(s, t, [-h, -depth], [h, -depth], edge, [0, -1]);
-    if (line.style === 'covered') return covered(b, s, t, h, length);
-    if (line.style === 'cable' || track) return railing(b, s, t, h, length, STEEL, track ? BAR_M : CABLE_M);
-    railing(b, s, t, h, length, WOOD, BAR_M);
+    if (roof) return covered(b, s, t, h, length);
+    railing(b, s, t, h, length, build === 'timber' ? WOOD : STEEL, build === 'steel' && !rail ? CABLE_M : BAR_M);
 }
 
 /** The paint's height over a deck: WALK_INSIDE_M lower on a planned deck. */

@@ -31,10 +31,9 @@ One table per target. The name of the table is the name of the target, in lowerc
 | `dir` | string | `dir` only, optional: an absolute path, or a path that starts with `~/` for the home directory. Without it, the folder with the name of the target beside the store |
 | `device` | boolean | `dir` only, optional, `true` without it. `false`: the target needs no device part, so a release may hold the planner catalogue alone. An `r2` target always needs both |
 
-The file has `prod`, the public bucket, and three folders on each machine, each with
-`device = false`: `local`, this computer, and `tune-1` and `tune-2`, the two slots of the
-[tune](../tune/README.md#the-tune-machine). The directories of
-`dir` targets and the store must be disjoint after resolving links.
+The file has `prod`, the public bucket, and `local`, a folder on this machine with
+`device = false`. The directories of `dir` targets and the store must be disjoint after
+resolving links. [Standalone bakes](obc-data-cli.md#trailview-scenes) need no target.
 
 `obc data` reads an R2 target through the S3 API when it has the credentials, because the public
 origin can serve a cached pointer. Else, and always in [serve](obc-data-serve.md#serve), it reads through the public
@@ -61,7 +60,7 @@ control characters.
 | `releases/<id>.json` | The [manifest](#release-manifest) of a release. Immutable |
 | `releases/<folder>/<path>` | A file that a client finds by name. `<folder>` is the [digest](obc-data-layers.md#keys) of the files of the folder, listed by `<path>`. Immutable |
 | `objects/<sha256>` | A client file of an output, or a list of a release. Immutable |
-| `cell-catalog/catalog.json`, `planner/catalog.json` | The pointers: a copy of the object that the serving release names for the key |
+| `cell-catalog/catalog.json`, `planner/catalog.json` | On R2, copies of the catalogue objects named by the serving release. A directory serves these URLs from the manifest |
 
 Only client files of outputs go to a target: an output that no client reads can derive from a
 source that we may not give to others, and a bucket is public. No target holds a version of a
@@ -137,15 +136,20 @@ beside the others, and gives it to no client.
 1. The store gets the lists of the release. The target gets each key of the release that it does
    not have, the lists with the objects, and the manifest last. Before the target changes, each
    of these files in the store must have the SHA-256 that the release gives. A key is immutable: a key with another size is refused, and nothing replaces it.
-2. The switch reads the manifest from the target. A conditional write replaces `release.json`
-   only when it is still the file that was read, or when it is still absent. The release that
-   served becomes the rollback. When the condition fails, nothing changes.
-3. Then each pointer key of the release gets the bytes of its object.
+2. The switch reads the manifest from the target and checks the length and SHA-256 of every
+   catalogue object it names. A missing or corrupt object stops the switch.
+3. A conditional write replaces `release.json` only if the version used for the decision still
+   matches, including absence on the first switch. The serving release becomes the rollback.
+   A failed condition leaves all serving keys unchanged.
 
-Before it writes `release.json`, a switch to another release needs each pointer to hold nothing,
-the bytes of the serving release, or the bytes of the release that it switches to. A switch to the
-serving release writes its pointers again, and sets `since` of the serving release. Drift is a pointer whose bytes are not those of the serving release. Nothing deletes a
-pointer key: clients of older publishers read these keys.
+For a directory this completes the switch. `obc data serve` answers the catalogue URLs from the
+immutable objects of the release it has loaded. It ignores loose files at the same paths.
+
+On R2, before switching to another release, each public catalogue must be absent or hold the
+bytes of the current or incoming release. After the switch the publisher writes the checked
+catalogues to their public keys. A public copy that differs from the serving release has drifted.
+Publishing that same release again repairs the copies and resets `since` while preserving the
+rollback. No switch deletes a public catalogue key.
 
 A `dir` target must be on a local file system. A conditional write holds `<dir>/.lock` while it
 compares and writes, and writes through a rename. The tag that it compares is the SHA-256 of the
@@ -217,29 +221,31 @@ refuses an R2 target: an R2 target serves riders and changes only by a [publish]
 [rollback](#rollback). The first process checks the arguments of the person, before the run. One run does each phase in this order, while it holds the
 [lock](#lock):
 
-1. Prepare. It reads the serving release, applies the flags to its settings, and refuses a target
+1. Prepare. It starts with the serving selection, adds the target's required parts and applies
+   explicit edits using the [product declarations](obc-data-products.md#planner). Removing a
+   required part fails before source discovery. A selective update needs an existing release
+   and the same area. The update refuses a target
    without a region. It takes the versions that `--source` and `--only` name, and the others as
    [Versions](obc-data-layers.md#versions) says, and lists the steps, with the fetches that the step lists need. It
    judges each layer against the serving release, as [State of a layer](obc-data-layers.md#state-of-a-layer) says:
-   one group per stale layer bakes. Each other step keeps its output of the serving release by
-   reference: a step that reads it reads the files of the release, never another layer of the same
-   key in the store. `--only LAYER,…` bakes the steps of the named layers again, also when they are
+   each stale step enters the [plan](obc-data-layers.md#plan) once. Each other step keeps
+   its serving output by reference. A reader uses the files of that release even when
+   the store has different files under the same key. `--only LAYER,…` bakes the steps of the named layers again, also when they are
    not stale, with the stale steps that they read at any depth and the steps that the release
    lacks. A step that reads one of them bakes when its key changes. A stale step that the named
-   layers do not need keeps its output. `--keep LAYER,…` keeps the named layers as the serving
-   release has them, as [State of a layer](obc-data-layers.md#state-of-a-layer) says: a step of
-   them bakes only when its own format changed, a step that it reads in its own layer or in an
-   operator layer bakes, or the release lacks it. The update refuses `--keep` with `--only`, with
-   a layer that no step makes, for a target that serves nothing or whose region or region
-   definition the update changes, and when a step that bakes reads a file of a kept step that the
-   store lacks and no client reads.
+   layers do not need keeps its output. A serving target requires unchanged coverage for
+   `--only`. The [release rules](obc-data-layers.md#state-of-a-layer) decide which readers
+   follow a change. `--refresh terrain` or `--refresh trailview` includes the named OSM
+   dependencies in a normal update of a serving target. It pins fetched versions as `--only`
+   does, allows other due work and reuses matching outputs. It requires the selected layers
+   and the serving merged OSM input. It cannot combine with edits of the area, parts, sources
+   or `--only`.
 2. Review, as [Review](#review) says. A refused review changes nothing.
-3. Build. It fetches and bakes the groups.
+3. Build. It fetches the planned files, checks their bytes and runs the planned builds.
 4. Verify. The new release has the output of each step, the pointer and the named files of each
    product. When it serves as the serving release, with the same settings, outputs apart from build costs,
-   pointers, named files and source files, and a manifest of this format, the update changes nothing
-   but a pointer that drifts. A source
-   file that the serving release read with the same name, size and SHA-256 keeps its entry, so
+   pointers, named files and source files, and a manifest of this format, the update changes nothing.
+   A source file that the serving release read with the same name, size and SHA-256 keeps its entry, so
    where and when a machine retrieved it changes no list. Else each product checks it, and a
    failed check changes nothing.
 5. Upload and switch, as [Publish and switch](#publish-and-switch) says.
@@ -296,8 +302,7 @@ its bakes and the checks of the products read:
   from `objects/` of the target when the store lacks it.
 - A kept step whose file a step that bakes reads, when no client reads that file and the store
   lacks it, bakes again on this machine: the target does not hold it. Its cause is `unheld`. The
-  review lists such a layer, also one that only other layers read. When `--keep` names its layer,
-  the update refuses instead.
+  review lists such a layer, including one that only other layers read.
 
 ## Review
 
@@ -307,6 +312,10 @@ product that it plans, writes the review to `runs/<id>/review.json`, and bakes n
 `runs RUN` gives that review. To list the steps, an update fetches what the step lists need, which can be bulk data. It fetches into
 the store only, and it never writes to the target.
 
+- `contents` summarizes the exact parts in `settings`. `added` names each new part.
+  `coverage` compares the serving area and the selection. A larger enclosing box or a strict
+  superset of the same extract paths proves expansion. Any other change is reviewed as replacement. The selected
+  area is the whole new coverage. Routing covers that region even for a change in heights.
 - `layers`: each layer that bakes or goes, with its cause (`stale` with the cause of
   [State of a layer](obc-data-layers.md#state-of-a-layer), `named` by `--only`, `off`, or `unheld` as
   [Any machine](#any-machine) says), the steps that bake, the grid leaves (the last part `<i>-<j>`
@@ -317,12 +326,10 @@ the store only, and it never writes to the target.
   forces a bake. A planned step can end unchanged (see [Runs](obc-data-layers.md#runs)), so the text gives the bakes and the leaves as upper bounds ("at
   most").
 - `sources`: each fetch that a baked step reads at another version than the serving release.
-- `keep`: each layer of `--keep` that a bake would change, with the first cause that the keep
-  drops: `stays as baked; does not take geofabrik-extracts 2026-12-01` for a newer source version,
-  else the text of the cause, such as `stays as baked (revision 1 → 2: improved output)`.
-- `kept` counts outputs kept by reference. `fetches` lists upstream fetches, and `downloads`
+- `keep` lists the layers that retain an earlier input and the refresh that would take it.
+- `kept` counts outputs kept by reference and `retained` names their layers. `fetches` lists upstream fetches, and `downloads`
   gives the file count and bytes to download from the target. `bakes` lists steps to build,
-  and `reused` lists steps whose earlier build is in the store, with its build time in `built`.
+  and `reused` lists steps whose earlier build is in the store, with its build time in `built` and output `digest`.
   The client files of a reused step go to the target.
 - `cost`: the estimate of each bake, as [Plan](obc-data-layers.md#plan) says. `upload_bytes` is the size of the
   files of the bakes and of the reused steps that a client reads. `unknown` lists each bake
@@ -343,10 +350,11 @@ the store only, and it never writes to the target.
   the command that gives it. A note does not stop the update.
 
 The id is the first 12 hex digits of the SHA-256 of the canonical JSON, as for the release id, of
-an object: the name of the target, the tag of `release.json` (`null` while the target serves
-nothing), the settings, `layers`, the steps that bake, and the source, version and params of each
-snapshot that they read. It holds no cost and no time. Two machines that read the same target give
-the same id when their stores resolve the same versions and files. `--expect ID` starts the update
+an object containing the target name, the tag of `release.json` (`null` for an empty target),
+the settings, layer changes, and each selected step in plan order with its name, recipe,
+resolved key, force flag and reused output digest. It includes the source, version and
+parameters of each snapshot read and the files of each planned fetch. It excludes costs,
+timestamps and machine limits. `--expect ID` starts the update
 only when its review, computed after the listing, has this id.
 
 A format change is a layer that bakes, and whose outputs in the serving release have another
@@ -357,11 +365,15 @@ at the [publish](#publish), which asks for it. A new layer is no format change.
 
 `obc data publish TARGET` gives a target the release that `local`, this computer, serves, as it
 is: the same manifest, so the same id, and the same files. Nothing bakes. It refuses `local`
-itself, a target that serves that release already, and a release whose manifest is of an older
-format. An R2 target serves riders: the publish starts only with `--expect ID`, the id of a review
+itself, a target already serving that release with no drift, and a release whose manifest is
+of an older format. An R2 target serves riders: the publish starts only with `--expect ID`, the id of a review
 that the owner approved, and asks first, or needs `--yes` without a terminal.
 
-The review, `--dry-run`, compares the release with what the target serves:
+A bare `publish` on R2 shows the review. `--yes` and `--accept-format-change` require `--expect ID`
+on R2. A directory publish starts immediately. On either target `--dry-run` requests a review
+and conflicts with all approval flags.
+
+The review compares the release with what the target serves.
 
 - `area` and `countries`: the name of the region of each, and the countries that the regions
   name which riders gain and lose.
@@ -414,7 +426,7 @@ A target keeps the files of the serving release and of the rollback. After an up
 another release, it collects the target. The grace of a collection is 10 minutes (`GRACE` in
 `collection.rs`): longer than a client needs to fetch the files that a pointer it just read names.
 
-- When a pointer does not hold the bytes of the serving release, it deletes nothing.
+- Collection stops on a missing or corrupt local catalogue object or a drifted public copy on R2.
 - It deletes the keys under `objects/` and `releases/` that no kept release names, and the
   temporary files of a write that stopped: a hidden `.part` or `.tmp` file in the root, or beside a
   pointer with the name of the pointer. The pointers, `release.json` and the keys of older

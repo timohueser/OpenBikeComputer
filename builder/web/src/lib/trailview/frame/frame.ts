@@ -8,6 +8,10 @@ export const CURVATURE = (1 - REFRACTION) / (2 * EARTH_RADIUS);
 
 export const RAD = Math.PI / 180;
 
+export const WORLD_UNITS = 2 ** 30;
+/** Metres per world unit at world row y, on the sphere of the frame. */
+export const metresPerUnit = (y: number) => 2 * Math.PI * EARTH_RADIUS / WORLD_UNITS / Math.cosh(Math.PI * (1 - 2 * y / WORLD_UNITS));
+
 /**
  * The local metric frame: an azimuthal equidistant projection about an origin, in metres east and
  * north. Its scale error is d² / 6R², so 0.04 % at 300 km. Heights are metres above sea level.

@@ -16,7 +16,8 @@ use obc_formats::obcr::{
 };
 use obc_map_scene::BBox;
 
-/// Decimation tolerance: drop a vertex within this perpendicular distance of the chord.
+/// Decimation tolerance: every dropped vertex lies within this distance of the chord between the
+/// kept vertices around it.
 const EPSILON_M: f32 = 1.0;
 /// Force a kept geometry vertex at least this often, so a long near-straight run keeps shape
 /// fidelity at real (not interpolated) points.
@@ -232,6 +233,8 @@ pub(crate) struct ObcrEmitter {
     // Decimation state (1-step lookahead).
     last_kept: Option<Cand>,
     pending: Option<Cand>,
+    /// The chords from `last_kept` that hold every point dropped since.
+    wedge: Wedge,
     /// Elevation-detail keep threshold (m). `0` turns it off. See
     /// [`keep_elevation_detail`](ObcrEmitter::keep_elevation_detail).
     ele_keep_m: i16,
@@ -259,6 +262,7 @@ impl ObcrEmitter {
             addr_of_mut!((*slot).emitted).write(0);
             addr_of_mut!((*slot).last_kept).write(None);
             addr_of_mut!((*slot).pending).write(None);
+            addr_of_mut!((*slot).wedge).write(Wedge::OPEN);
             addr_of_mut!((*slot).ele_keep_m).write(1);
             addr_of_mut!((*slot).ele_keep_from_band).write(false);
             addr_of_mut!((*slot).surface).write(0);
@@ -275,6 +279,7 @@ impl ObcrEmitter {
                 emitted: _,
                 last_kept: _,
                 pending: _,
+                wedge: _,
                 ele_keep_m: _,
                 ele_keep_from_band: _,
                 surface: _,
@@ -302,6 +307,7 @@ impl ObcrEmitter {
             emitted: 0,
             last_kept: None,
             pending: None,
+            wedge: Wedge::OPEN,
             ele_keep_m: 1,
             ele_keep_from_band: false,
             surface: 0,
@@ -391,12 +397,13 @@ impl ObcrEmitter {
             }
             (Some(_), None) => self.pending = Some(c),
             (Some(lk), Some(pd)) => {
-                let perp = perp_dist_m(lk, c, pd);
+                let cl = cos_lat(lk.lat);
+                let wedge = self.wedge.hold(delta_m((lk.lon, lk.lat), (pd.lon, pd.lat), cl));
                 let span = (c.cum_d - lk.cum_d) as f32;
                 let band_base = self.enc.band.smoothed().filter(|_| self.ele_keep_from_band);
                 let base = band_base.map_or(i32::from(lk.ele), |e| libm::round(e) as i32);
                 let ele_break = self.ele_keep_m > 0 && (i32::from(pd.ele) - base).abs() >= i32::from(self.ele_keep_m);
-                if perp > EPSILON_M
+                if !wedge.admits(delta_m((lk.lon, lk.lat), (c.lon, c.lat), cl))
                     || span > MAX_SPAN_M
                     || ele_break
                     || pd.surface != c.surface
@@ -406,6 +413,9 @@ impl ObcrEmitter {
                 {
                     self.emitted += emit_densified(&mut self.enc, sink, Some(lk), pd)?;
                     self.last_kept = Some(pd);
+                    self.wedge = Wedge::OPEN;
+                } else {
+                    self.wedge = wedge;
                 }
                 self.pending = Some(c);
             }
@@ -423,6 +433,7 @@ impl ObcrEmitter {
         if let Some(pd) = self.pending.take() {
             self.emitted += emit_densified(&mut self.enc, sink, self.last_kept, pd)?;
             self.last_kept = Some(pd);
+            self.wedge = Wedge::OPEN;
         }
         Ok(())
     }
@@ -860,17 +871,50 @@ fn reverses(a: Cand, b: Cand, c: Cand) -> bool {
     ux * vx + uy * vy < 0.0
 }
 
-/// Perpendicular distance (m) from point `p` to the chord `a` to `c`, in local-equirectangular
-/// metres. Unlike the matcher's `project_to_segment`, this does not clamp to the segment.
-fn perp_dist_m(a: Cand, c: Cand, p: Cand) -> f32 {
-    let cl = cos_lat(a.lat);
-    let (cx, cy) = delta_m((a.lon, a.lat), (c.lon, c.lat), cl);
-    let (px, py) = delta_m((a.lon, a.lat), (p.lon, p.lat), cl);
-    let len2 = cx * cx + cy * cy;
-    if len2 <= 1e-9 {
-        return libm::sqrtf(px * px + py * py);
+/// The directions from the last kept point whose ray passes within `EPSILON_M` of every point
+/// dropped since, as the offsets `lo..=hi` (rad) from `axis`. A point `r` metres out is within it of
+/// a ray at most `asin(EPSILON_M / r)` off its bearing. The ray bound is the chord bound because a
+/// reversal vertex is always kept: each dropped point is then no farther out than the next one, so
+/// it projects onto the chord. The state is constant in size however many points are dropped.
+#[derive(Debug, Clone, Copy)]
+struct Wedge {
+    axis: Option<f32>,
+    lo: f32,
+    hi: f32,
+}
+
+impl Wedge {
+    const OPEN: Wedge = Wedge { axis: None, lo: -core::f32::consts::PI, hi: core::f32::consts::PI };
+
+    /// Narrow to also hold the point at `(x, y)` metres from the last kept point.
+    fn hold(mut self, (x, y): (f32, f32)) -> Wedge {
+        let r = libm::sqrtf(x * x + y * y);
+        if r > EPSILON_M {
+            let bearing = libm::atan2f(y, x);
+            let off = turn(bearing - *self.axis.get_or_insert(bearing));
+            let half = libm::asinf(EPSILON_M / r);
+            self.lo = self.lo.max(off - half);
+            self.hi = self.hi.min(off + half);
+        }
+        self
     }
-    (cx * py - cy * px).abs() / libm::sqrtf(len2)
+
+    /// The ray towards `(x, y)` metres from the last kept point holds every point held so far.
+    fn admits(&self, (x, y): (f32, f32)) -> bool {
+        self.axis.is_none_or(|axis| (self.lo..=self.hi).contains(&turn(libm::atan2f(y, x) - axis)))
+    }
+}
+
+/// `a` wrapped to `-PI..=PI`.
+fn turn(a: f32) -> f32 {
+    use core::f32::consts::{PI, TAU};
+    if a > PI {
+        a - TAU
+    } else if a < -PI {
+        a + TAU
+    } else {
+        a
+    }
 }
 
 fn grow(b: Option<BBox>, lon: i32, lat: i32) -> BBox {

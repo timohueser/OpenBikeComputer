@@ -9,9 +9,9 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::cli::{print_table, Code, Error};
-use crate::engine::plan::{Build, Cause, Fetch, Kept, Plan};
-use crate::engine::state::{self, Field, LayerState, Verdict};
-use crate::engine::{leaf, partition, Input, Reader, Shape, Step};
+use crate::engine::changes::Update;
+use crate::engine::plan::{Build, Cause, Fetch};
+use crate::engine::{leaf, Input, Reader, Shape, Step};
 use crate::product::{Note, RequestKey, Versions};
 use crate::release::{Files, Release, Serving};
 use crate::settings::Settings;
@@ -21,10 +21,8 @@ use crate::target::Tag;
 /// The review of an update.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct Review {
-    /// The first 12 hex digits of the SHA-256 of the canonical JSON of the decisions: the target,
-    /// the tag of `release.json`, the settings, `layers`, every step that bakes and the source version
-    /// that each of them reads. Two machines that read the same target give the same id when their
-    /// stores resolve the same versions and files.
+    /// The first 12 hex digits of the SHA-256 of the canonical update decisions, including
+    /// recipes, source selections and outputs approved for reuse. Costs and times are excluded.
     pub id: String,
     pub target: String,
     /// The release that the target serves; `null` while it serves nothing.
@@ -35,10 +33,12 @@ pub struct Review {
     pub layers: Vec<LayerChange>,
     /// Each fetch that a baked step reads at another version than the serving release.
     pub sources: Vec<SourceMove>,
-    /// Each layer of `--keep` that a bake would change.
+    /// Each layer kept despite a changed build input.
     pub keep: Vec<KeptLayer>,
     /// The number of outputs that the release keeps by reference.
     pub kept: usize,
+    /// Layers with outputs kept by reference, including partially rebuilt layers.
+    pub retained: BTreeSet<String>,
     /// What this machine fetches into its store.
     pub fetches: Vec<Fetch>,
     /// The steps that this machine builds. A step whose output is in the store already is not here.
@@ -53,11 +53,52 @@ pub struct Review {
     pub after: AfterUpdate,
     /// The arguments after `obc data` that start the update of this review.
     pub args: Vec<String>,
-    /// The parts that `--add` and `--remove` name, sorted; `settings.layers` holds those
-    /// that are on.
-    pub optional: Vec<String>,
+    pub contents: Vec<String>,
+    pub coverage: Coverage,
+    /// Parts added to the serving release, including a bundle's missing members.
+    pub added: Vec<String>,
     /// What layers bake without, such as a prepared source that no target lists yet.
     pub notes: Vec<Note>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Coverage {
+    pub from: Option<String>,
+    pub to: String,
+    /// The selection demonstrably contains the old area and extends it.
+    pub expansion: bool,
+    pub changed: bool,
+}
+
+fn coverage(previous: Option<&Release>, settings: &Settings) -> Coverage {
+    use crate::regions::Area;
+    let extracts = |settings: &Settings| {
+        let regions = settings.regions().ok()?;
+        let mut paths = BTreeSet::new();
+        for leaf in regions.leaves(&settings.region).ok()? {
+            let Area::Geofabrik { areas } = &regions.get(leaf)?.area else { return None };
+            paths.extend(areas.iter().cloned());
+        }
+        Some(paths)
+    };
+    let before = previous.map(|r| &r.settings);
+    let changed = before.is_some_and(|s| s.region != settings.region || s.definitions != settings.definitions);
+    let bounds = |s: &Settings| {
+        let Area::Box { bbox } = s.regions().ok()?.get(&s.region)?.area else { return None };
+        Some(bbox)
+    };
+    let expansion = before.and_then(bounds).zip(bounds(settings)).is_some_and(|(old, new)| {
+        old != new && new.west <= old.west && new.east >= old.east && new.north >= old.north && new.south <= old.south
+    }) || before
+        .and_then(extracts)
+        .zip(extracts(settings))
+        .is_some_and(|(old, new)| old.len() < new.len() && old.is_subset(&new));
+    let to = settings
+        .regions()
+        .ok()
+        .and_then(|r| Some(r.get(&settings.region)?.name.clone()))
+        .unwrap_or_else(|| settings.region.clone());
+    Coverage { from: previous.map(super::super::overview::area_name), to, changed, expansion }
 }
 
 /// A layer that the update changes.
@@ -108,7 +149,7 @@ pub struct SourceMove {
     pub to: String,
 }
 
-/// A layer of `--keep` that stays as the serving release has it.
+/// A layer kept until an explicit refresh.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct KeptLayer {
     pub layer: String,
@@ -222,134 +263,65 @@ pub struct Parts<'a> {
     pub rollback: Option<(&'a str, &'a Files)>,
     pub settings: &'a Settings,
     pub steps: &'a [Step],
-    pub only: &'a [String],
-    pub plan: &'a Plan,
-    pub kept: &'a Kept,
-    pub layers: &'a [LayerState],
-    /// The steps that bake only because the target does not hold files of them.
-    pub unheld: &'a BTreeSet<String>,
-    /// Each kept layer that a bake would change, with the first cause that the keep dropped.
-    pub keep: &'a [(String, state::Cause)],
+    pub update: &'a Update,
     pub downloads: Downloads,
     pub machine: &'a MachineCheck,
     /// The tools that the planner steps need and the machine lacks, as `obc data setup` names them.
     /// The review asks only when it bakes planner steps: the probe starts each tool.
     pub planner_missing: fn() -> Vec<String>,
-    pub store: &'a Store,
 }
 
 /// The review of an update from `parts`.
 pub fn review(parts: Parts) -> Review {
-    let Parts {
-        target,
-        base,
-        serving,
-        rollback,
-        settings,
-        steps,
-        only,
-        plan,
-        kept,
-        layers,
-        unheld,
-        keep,
-        downloads,
-        machine,
-        planner_missing,
-        store,
-    } = parts;
-    let outputs = serving.iter().flat_map(|(release, _)| &release.outputs);
-    let baked: Vec<&Step> = steps.iter().filter(|step| !kept.contains_key(&step.name)).collect();
-    let layer_of: BTreeMap<&str, &str> = baked.iter().map(|step| (step.name.as_str(), step.layer.name)).collect();
+    let Parts { target, base, serving, rollback, settings, steps, update, downloads, machine, planner_missing } = parts;
+    let plan = &update.plan;
+    let by_name: BTreeMap<_, _> = steps.iter().map(|step| (step.name.as_str(), step)).collect();
+    let keep = update
+        .deferred
+        .iter()
+        .map(|(layer, name)| KeptLayer {
+            layer: layer.clone(),
+            text: format!("keeps its previous input until --refresh {name}"),
+        })
+        .collect();
     let mut changes = Vec::new();
-    for state in layers {
-        let mine: Vec<&&Step> = baked.iter().filter(|step| step.layer.name == state.layer).collect();
-        let drops: Vec<String> = outputs
-            .clone()
-            .filter(|output| output.layer == state.layer && !steps.iter().any(|step| step.name == output.step))
-            .map(|output| output.step.clone())
-            .collect();
-        if mine.is_empty() && drops.is_empty() {
-            continue;
-        }
-        // A layer that bakes because a layer that it reads bakes follows that layer.
-        let read = mine.iter().flat_map(|step| step.reads());
-        let follows = read.filter_map(|name| layer_of.get(name).copied());
-        let cause = match (&state.cause, state.state) {
-            _ if !mine.is_empty() && only.contains(&state.layer) => Cause::Named,
-            (Some(cause), Verdict::Stale) => Cause::Stale { cause: cause.clone() },
-            _ if mine.is_empty() => Cause::Off,
-            // Without `--only`, a layer that is not stale bakes only for files that the target does
-            // not hold.
-            _ if only.is_empty() => Cause::Unheld,
-            _ => match follows.into_iter().find(|layer| *layer != state.layer) {
-                Some(layer) => Cause::Stale { cause: state::Cause::Input { name: layer.into() } },
-                None => Cause::Named,
-            },
+    for change in &plan.changes {
+        let layer = steps.iter().find(|s| s.layer.name == change.layer).map(|s| s.layer);
+        let readers = layer.map_or(&[][..], |layer| layer.readers);
+        let format = layer.filter(|_| !change.steps.is_empty()).and_then(|layer| {
+            let from = serving?.0.outputs.iter().find(|o| o.layer == change.layer)?.format;
+            let effect =
+                |reader: &&Reader| FormatReader { reader: reader.name.into(), effect: reader.on_new_format.into() };
+            (from != layer.format).then(|| FormatChange {
+                from,
+                to: layer.format,
+                readers: readers.iter().map(effect).collect(),
+            })
+        });
+        let leaves = |steps: &[String]| {
+            let tiled = layer.is_some_and(|layer| layer.shape == Shape::Tiled);
+            let names: BTreeSet<_> =
+                steps.iter().filter(|_| tiled).filter_map(|s| leaf(s)).map(str::to_string).collect();
+            names.into_iter().collect()
         };
-        let readers =
-            steps.iter().find(|step| step.layer.name == state.layer).map_or(&[][..], |step| step.layer.readers);
-        let format = match &state.cause {
-            Some(state::Cause::Version { field: Field::Format, from: Some(from), to }) if !mine.is_empty() => {
-                let effect =
-                    |reader: &&Reader| FormatReader { reader: reader.name.into(), effect: reader.on_new_format.into() };
-                Some(FormatChange { from: *from, to: *to, readers: readers.iter().map(effect).collect() })
-            }
-            _ => None,
-        };
-        let tiled = mine.iter().filter(|step| step.layer.shape == Shape::Tiled);
-        let leaves: BTreeSet<&str> = tiled.filter_map(|step| leaf(&step.name)).collect();
-        let partitions: BTreeSet<&str> = mine.iter().filter_map(|step| partition(step)).collect();
         changes.push(LayerChange {
-            layer: state.layer.clone(),
-            text: text(&cause),
-            cause,
-            steps: mine.iter().map(|step| step.name.clone()).collect(),
-            leaves: leaves.into_iter().map(str::to_string).collect(),
-            partitions: partitions.into_iter().map(str::to_string).collect(),
-            dropped_leaves: match state.shape {
-                Some(state::LayerShape::Tiled) => {
-                    drops.iter().filter_map(|step| leaf(step)).map(str::to_string).collect()
-                }
-                _ => Vec::new(),
-            },
-            drops,
+            layer: change.layer.clone(),
+            text: text(&change.cause),
+            cause: change.cause.clone(),
+            steps: change.steps.clone(),
+            leaves: leaves(&change.steps),
+            partitions: change.partitions.clone(),
+            dropped_leaves: leaves(&change.drops),
+            drops: change.drops.clone(),
             readers: readers.iter().map(|reader| reader.name.to_string()).collect(),
             format,
         });
     }
-    // A layer that only other layers read is listed when it bakes only for files that the target
-    // does not hold.
-    for step in steps.iter().filter(|step| unheld.contains(&step.name)) {
-        let leaf = leaf(&step.name).filter(|_| step.layer.shape == Shape::Tiled).map(str::to_string);
-        let part = partition(step).map(str::to_string);
-        match changes.iter_mut().find(|change| change.layer == step.layer.name) {
-            Some(change) if !change.steps.contains(&step.name) => {
-                change.steps.push(step.name.clone());
-                change.leaves.extend(leaf.filter(|leaf| !change.leaves.contains(leaf)));
-                change.leaves.sort();
-                change.partitions.extend(part.filter(|part| !change.partitions.contains(part)));
-                change.partitions.sort();
-            }
-            Some(_) => {}
-            None => changes.push(LayerChange {
-                layer: step.layer.name.into(),
-                cause: Cause::Unheld,
-                text: text(&Cause::Unheld),
-                steps: vec![step.name.clone()],
-                leaves: leaf.into_iter().collect(),
-                partitions: part.into_iter().collect(),
-                drops: Vec::new(),
-                dropped_leaves: Vec::new(),
-                readers: Vec::new(),
-                format: None,
-            }),
-        }
-    }
     // Each fetch that a baked step reads, with its version.
-    let reads: BTreeSet<(RequestKey, &str)> = baked
+    let reads: BTreeSet<(RequestKey, &str)> = plan
+        .work
         .iter()
-        .flat_map(|step| &step.inputs)
+        .flat_map(|build| &by_name[build.step.as_str()].inputs)
         .filter_map(|input| match input {
             Input::Snapshot { source, version, params, .. } => {
                 Some(((source.clone(), sorted(params)), version.as_str()))
@@ -373,31 +345,20 @@ pub fn review(parts: Parts) -> Review {
         "base": base.map(|(_, tag)| &tag.0),
         "settings": settings,
         "layers": &changes,
-        "bakes": baked.iter().map(|step| &step.name).collect::<Vec<_>>(),
+        "work": plan.work.iter().map(|b| (&b.step, &b.recipe, &b.key, b.again, &b.digest)).collect::<Vec<_>>(),
+        "fetches": plan.fetches.iter().map(|f| (&f.source, &f.version, &f.params, &f.files)).collect::<Vec<_>>(),
         "reads": reads,
     });
     let canonical = serde_json::to_vec(&crate::engine::sorted(decisions)).expect("the decisions are JSON");
     let id = sha256_hex(&canonical)[..12].to_string();
 
-    // A group lists each step that it changes; a step whose layer the store has is not in its builds.
-    let mut seen = BTreeSet::new();
-    let changed = plan.groups.iter().flat_map(|group| group.builds.iter().chain(&group.layers));
-    let (reused, bakes): (Vec<Build>, Vec<Build>) = changed
-        .filter(|build| seen.insert(&build.step))
-        .cloned()
-        .partition(|build| build.built.is_some() && !build.again);
-    let fetches = plan.fetches();
-    let mut cost = ReviewCost::default();
-    for fetch in &fetches {
-        match fetch.bytes {
-            Some(bytes) => {
-                let growth = crate::engine::plan::fetch_bytes(store, fetch, true).ok().flatten();
-                cost.store_bytes += growth.unwrap_or(bytes)
-            }
-            None => cost.unknown.size.push(format!("{}@{}", fetch.source, fetch.version)),
+    let (reused, bakes): (Vec<Build>, Vec<Build>) = plan.work.iter().cloned().partition(Build::reused);
+    let mut cost = ReviewCost { store_bytes: downloads.bytes + plan.fetch_growth, ..ReviewCost::default() };
+    for fetch in &plan.fetches {
+        if fetch.bytes.is_none() {
+            cost.unknown.size.push(format!("{}@{}", fetch.source, fetch.version));
         }
     }
-    cost.store_bytes += downloads.bytes;
     cost.upload_bytes +=
         reused.iter().filter_map(|build| build.estimate).map(|estimate| estimate.client_bytes).sum::<u64>();
     for build in &bakes {
@@ -417,7 +378,7 @@ pub fn review(parts: Parts) -> Review {
         }
     }
     let mut machine = machine.clone();
-    let planner = bakes_planner(&bakes, steps);
+    let planner = bakes_planner(&bakes, &by_name);
     machine.refusals = refusals(&machine, (&bakes, planner.then(planner_missing)), cost.store_bytes);
 
     let changes_settings = serving.is_some_and(|(serving, _)| serving.settings != *settings);
@@ -435,9 +396,15 @@ pub fn review(parts: Parts) -> Review {
         settings: settings.clone(),
         layers: changes,
         sources,
-        keep: keep.iter().map(|(layer, cause)| KeptLayer { layer: layer.clone(), text: stays(cause) }).collect(),
-        kept: kept.len(),
-        fetches,
+        keep,
+        kept: update.kept.len(),
+        retained: serving
+            .iter()
+            .flat_map(|(r, _)| &r.outputs)
+            .filter(|o| update.kept.contains_key(&o.step))
+            .map(|o| o.layer.clone())
+            .collect(),
+        fetches: plan.fetches.clone(),
         bakes,
         reused,
         downloads,
@@ -445,16 +412,21 @@ pub fn review(parts: Parts) -> Review {
         machine,
         after,
         args: Vec::new(),
-        optional: Vec::new(),
+        contents: Vec::new(),
+        coverage: coverage(serving.map(|(r, _)| r), settings),
+        added: settings
+            .layers
+            .iter()
+            .filter(|p| !serving.is_some_and(|(r, _)| r.settings.layers.contains(p)))
+            .cloned()
+            .collect(),
         notes: Vec::new(),
     }
 }
 
-/// Whether `bakes` bake a step of a planner layer. The layer tells, not the step name: the device
-/// maps bake `planner/osm`, of the layer `osm`, too.
-fn bakes_planner(bakes: &[Build], steps: &[Step]) -> bool {
-    let layer: BTreeMap<&str, &str> = steps.iter().map(|step| (step.name.as_str(), step.layer.name)).collect();
-    bakes.iter().any(|build| layer.get(build.step.as_str()).is_some_and(|layer| layer.starts_with("planner/")))
+/// Device maps also bake `planner/osm`, which belongs to the `osm` layer.
+fn bakes_planner(bakes: &[Build], steps: &BTreeMap<&str, &Step>) -> bool {
+    bakes.iter().any(|build| steps[build.step.as_str()].layer.name.starts_with("planner/"))
 }
 
 /// Why `machine` cannot bake `bakes` and write `store_bytes`; with `planner_missing`, the tools
@@ -518,6 +490,15 @@ pub fn check(review: &Review, expect: Option<&str>) -> Result<(), Error> {
 pub fn print(review: &Review) {
     let short = |id: &str| id[..12].to_string();
     println!("review {} of {}", review.id, review.target);
+    println!("{} · {}", review.coverage.to, review.contents.join(", "));
+    if review.coverage.changed {
+        let verb = if review.coverage.expansion { "expands" } else { "replaces" };
+        println!(
+            "{} {verb} {}. Only the selected area will be served.",
+            review.coverage.to,
+            review.coverage.from.as_deref().unwrap_or_default()
+        );
+    }
     let cost = &review.cost;
     let fetched: u64 = review.fetches.iter().filter_map(|fetch| fetch.bytes).sum();
     // A planned step can end unchanged and not build, so the counts are upper bounds.
@@ -622,16 +603,6 @@ fn text(cause: &Cause) -> String {
     }
 }
 
-/// The text of a kept layer that does not take `cause`.
-fn stays(cause: &state::Cause) -> String {
-    match cause {
-        state::Cause::Source { source, to, .. } => {
-            format!("stays as baked; does not take {source} {}", crate::prepared::show(to))
-        }
-        cause => format!("stays as baked ({})", cause.text()),
-    }
-}
-
 /// `bytes` in GiB or MiB.
 fn size(bytes: u64) -> String {
     match bytes {
@@ -665,7 +636,8 @@ mod tests {
             estimate: None,
             again: false,
             built: None,
+            digest: None,
         };
-        assert!(!bakes_planner(&[build("planner/osm")], &[osm]));
+        assert!(!bakes_planner(&[build("planner/osm")], &BTreeMap::from([("planner/osm", &osm)])));
     }
 }

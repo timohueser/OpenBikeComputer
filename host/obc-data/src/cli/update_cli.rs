@@ -41,10 +41,10 @@ pub struct UpdateArgs {
     /// A box: west,south,east,north in degrees.
     #[arg(long = "box", allow_hyphen_values = true)]
     bbox: Option<String>,
-    /// Switch an optional layer on.
+    /// Include device maps (device), trailview, trailview-canopy (forest), snow, climate, route-facts or route-sources.
     #[arg(long)]
     add: Vec<String>,
-    /// Switch an optional layer off.
+    /// Remove an addition. Map, routing and search are always included.
     #[arg(long)]
     remove: Vec<String>,
     /// Read this version of a source in this update: every fetch of it, so every area reads one day.
@@ -55,10 +55,9 @@ pub struct UpdateArgs {
     /// area reads the newest version that the serving release read of the source.
     #[arg(long, value_delimiter = ',')]
     only: Vec<String>,
-    /// Keep these layers as the serving release has them: they bake only when their own format
-    /// changed or a layer that they read bakes.
-    #[arg(long, value_delimiter = ',', conflicts_with = "only")]
-    keep: Vec<String>,
+    /// Catch up terrain or trailview to the served road data in a normal update.
+    #[arg(long, value_name="terrain|trailview", conflicts_with_all=["only","source","region","bbox","add","remove"])]
+    refresh: Option<String>,
     /// Make the review in a run: fetch what it reads, write it, and bake nothing.
     #[arg(long)]
     dry_run: bool,
@@ -80,10 +79,22 @@ impl UpdateArgs {
         if !self.only.is_empty() {
             flag("only", &self.only.join(","));
         }
-        if !self.keep.is_empty() {
-            flag("keep", &self.keep.join(","));
+        if let Some(refresh) = &self.refresh {
+            flag("refresh", refresh);
         }
         args
+    }
+
+    pub(super) fn intent(&self) -> Intent {
+        let mut review_args = self.settings();
+        review_args.push("--dry-run".into());
+        Intent {
+            review_args,
+            only: self.only.clone(),
+            refresh: self.refresh.clone(),
+            sources: self.source.clone(),
+            planning: self.dry_run,
+        }
     }
 
     /// The arguments after `obc data` that start the update of `review`.
@@ -97,10 +108,20 @@ impl UpdateArgs {
         Asked {
             sources: self.source.clone(),
             only: self.only.clone(),
-            keep: self.keep.clone(),
+            refresh: self.refresh.clone(),
             expect: self.expect.clone(),
         }
     }
+}
+
+/// A fresh review replays all edits and pins, never the previous approval.
+#[derive(Serialize, JsonSchema)]
+pub struct Intent {
+    pub review_args: Vec<String>,
+    pub only: Vec<String>,
+    pub refresh: Option<String>,
+    pub sources: Vec<(String, String)>,
+    pub planning: bool,
 }
 
 pub(super) fn named_version(text: &str) -> Result<(String, String), String> {
@@ -114,7 +135,7 @@ pub(super) struct Asked {
     /// The versions of `--source`.
     pub sources: Vec<(String, String)>,
     pub only: Vec<String>,
-    pub keep: Vec<String>,
+    pub refresh: Option<String>,
     pub expect: Option<String>,
 }
 
@@ -174,9 +195,7 @@ pub fn command(
         if let Some(done) = super::api::detached(&store, work, review::print) {
             return done;
         }
-        let mut start = args.settings();
-        start.push("--dry-run".into());
-        return super::api::start(&store, &start, None, json);
+        return super::api::start(&store, &args.intent().review_args, None, json);
     }
     let work = |run: &mut Run| update(root, &store, &http, target, code, edit, &asked, None, run);
     if let Some(done) = super::api::detached(&store, work, print) {
@@ -184,17 +203,8 @@ pub fn command(
     }
     let mut prepared = prepare(root, &store, &http, target, code, edit, &asked, (None, planner_missing), None)?;
     prepared.review.args = args.args(&prepared.review);
-    prepared.review.optional = optional(products);
     review::check(&prepared.review, asked.expect.as_deref())?;
     super::api::start(&store, &prepared.review.args, Some(&prepared.review.id), json)
-}
-
-/// The optional layers of `products`, sorted.
-fn optional(products: &[&dyn Product]) -> Vec<String> {
-    let mut optional: Vec<String> =
-        products.iter().flat_map(|product| product.optional()).map(|layer| layer.to_string()).collect();
-    optional.sort();
-    optional
 }
 
 /// Plan the update of `target` in `run`: fetch what its listing reads, and write the review to
@@ -214,7 +224,6 @@ fn plan(
     let asked = args.asked();
     let mut prepared = prepare(root, store, http, target, code, edit, &asked, (None, planner_missing), Some(run))?;
     prepared.review.args = args.args(&prepared.review);
-    prepared.review.optional = optional(code.0);
     let file = store.run(run.id()).join(runs::REVIEW);
     let bytes = serde_json::to_vec(&prepared.review).expect("a review serializes");
     crate::store::write_atomic(&file, &bytes).map_err(|e| Code::Failed.error(e))?;
@@ -362,11 +371,6 @@ pub(super) fn needed<'a>(
     products.iter().copied().filter(move |product| device || product.pointer().key != release::POINTERS[0])
 }
 
-/// The required parts of the products that the target `name` needs and `settings` lack.
-fn missing_parts(root: &Path, name: &str, products: &[&dyn Product], settings: &Settings) -> Vec<&'static str> {
-    needed(root, name, products).flat_map(|product| product.missing_parts(settings)).collect()
-}
-
 /// Enter `phase`, after a check that nothing stopped the run and that it still holds the lock.
 pub(super) fn enter(work: (&mut Run, &Held), name: &str, phase: Phase) -> Result<(), Error> {
     enter_as(work, (&format!("target `{name}`"), &format!("obc data update {name}")), phase)
@@ -420,24 +424,16 @@ pub(super) fn prepare(
     let same_region = |release: &Release| {
         release.settings.region == settings.region && release.settings.definitions == settings.definitions
     };
-    if !asked.keep.is_empty() && !serving.as_ref().is_some_and(same_region) {
+    let same_region = serving.as_ref().is_some_and(same_region);
+    if !same_region && (asked.refresh.is_some() || !asked.only.is_empty()) {
         return Err(Code::Usage
-            .error(format!(
-                "--keep: target `{name}` serves no release, or this update changes its region or the region's definition"
-            ))
-            .fix("Drop `--keep`, or keep the region as the target serves it."));
+            .error("A selective update needs the serving region unchanged.")
+            .fix("Run a normal update of the region first."));
     }
     if settings.region.is_empty() {
         return Err(Code::Usage
             .error(format!("target `{name}` has no region"))
             .fix(format!("Name one: `obc data update {name} --region ID` or `--box W,S,E,N`.")));
-    }
-    let missing = missing_parts(root, name, products, &settings);
-    if !missing.is_empty() {
-        let flags = missing.iter().map(|part| format!("--add {part}")).collect::<Vec<_>>().join(" ");
-        return Err(Code::Blocked.error(format!("target `{name}` lacks required parts: {}", missing.join(", "))).fix(
-            format!("Drop any `--remove` flags for the missing parts and include `{flags}` in the update command."),
-        ));
     }
     let rollback_id = base.as_ref().and_then(|(serving, _)| serving.rollback.as_ref()).map(|role| role.id.as_str());
     let rollback = rollback_id.map(|id| read(name, target, id)).transpose()?;
@@ -496,10 +492,29 @@ pub(super) fn prepare(
     }
     let release: BTreeMap<&str, &Output> =
         served.iter().flat_map(|files| &files.outputs).map(|output| (output.step.as_str(), output)).collect();
-    let update = changes::update(store, &listed.steps, &release, &asked.only, &asked.keep)?;
+    let mut deferred = if same_region { crate::product::refreshes(products) } else { Vec::new() };
+    let refresh = if let Some(name) = &asked.refresh {
+        let rule = deferred
+            .iter()
+            .find(|r| r.name == name && listed.steps.iter().any(|s| s.reads().any(|input| r.applies(s, input))))
+            .copied()
+            .ok_or_else(|| Code::Usage.error(format!("No refresh `{name}` is available on this target.")))?;
+        deferred.retain(|r| r.name != name);
+        Some(rule)
+    } else {
+        None
+    };
+    let update = changes::update(store, &listed.steps, &release, &asked.only, &deferred)?;
+    if let Some(rule) = refresh {
+        if !update.kept.contains_key(rule.input) && !update.unheld.contains(rule.input) {
+            return Err(Code::Blocked
+                .error(format!("The refresh input `{}` changed.", rule.input))
+                .fix("Run a normal update first."));
+        }
+    }
     same_bytes(store, &listed.steps, &update.kept, served.iter().flat_map(|files| &files.sources))?;
-    for fetch in update.plan.fetches() {
-        refetchable(store, &fetch, serving.as_ref(), &sources)?;
+    for fetch in &update.plan.fetches {
+        refetchable(store, fetch, serving.as_ref(), &sources)?;
     }
     let downloads = downloads(store, &listed.steps, &update);
     let machine = match machine {
@@ -513,22 +528,17 @@ pub(super) fn prepare(
         rollback: rollback_id.zip(rollback.as_ref()),
         settings: &settings,
         steps: &listed.steps,
-        only: &asked.only,
-        plan: &update.plan,
-        kept: &update.kept,
-        layers: &update.layers,
-        unheld: &update.unheld,
-        keep: &update.dropped,
+        update: &update,
         downloads,
         machine: &machine,
         planner_missing,
-        store,
     });
     review.notes = listed.notes;
+    review.contents = super::choices::contents(products, &settings.layers);
     Ok(Prepared { review, base, serving, served, settings, sources, steps: listed.steps, update })
 }
 
-/// Give `inputs` the versions that `asked` names: each `--source`, and under `--only` the version
+/// Give `inputs` the versions that `asked` names: each `--source`, and under `--only` or `--refresh` the version
 /// that the serving release read of each fetch of a source that is not prepared, and for a fetch
 /// that it did not read the newest version that it read of the source.
 pub(super) fn choose(asked: &Asked, sources: &[Source], inputs: &mut Inputs) -> Result<(), Error> {
@@ -548,7 +558,7 @@ pub(super) fn choose(asked: &Asked, sources: &[Source], inputs: &mut Inputs) -> 
             return Err(Code::Usage.error(format!("{flag}: another `--source` names another version of `{id}`")));
         }
     }
-    if asked.only.is_empty() {
+    if asked.only.is_empty() && asked.refresh.is_none() {
         return Ok(());
     }
     let fetched = |id: &str| sources.iter().any(|s| s.id == id && s.fetch.kind != FetchKind::Prepared);
@@ -666,12 +676,10 @@ fn apply(
         limits: Limits::machine(),
     };
     // The fetches first: upstream too must give the bytes that the serving release read.
+    let _using = store.using()?;
     run.fetch(&context, &update.plan).map_err(|e| Code::RunFailed.error(e))?;
     same_bytes(store, &steps, &update.kept, files.iter().flat_map(|files| &files.sources))?;
-    for group in &mut update.plan.groups {
-        group.fetches.clear();
-    }
-    let built = run.build(&context, &steps, &update.plan).map_err(|e| Code::RunFailed.error(e))?;
+    let built = run.build_fetched(&context, &steps, &update.plan).map_err(|e| Code::RunFailed.error(e))?;
     // An unchanged step is kept by reference.
     update.kept.extend(built.iter().filter_map(|built| Some((built.receipt.step.clone(), built.kept.clone()?))));
     let baked = built.into_iter().map(|built| Baked {
@@ -696,15 +704,8 @@ fn apply(
         kept: update.kept.len(),
         collection: None,
     };
-    if let Some(serving) = serving.as_ref().filter(|serving| serving.serves_as(&next)) {
+    if serving.as_ref().is_some_and(|serving| serving.serves_as(&next)) {
         let (current, _) = base.as_ref().expect("a serving release has a base");
-        // The serving release has every change: a switch to it writes a pointer that drifts.
-        if !release::drift(target, serving)?.is_empty() {
-            enter((run, held), name, Phase::Switch)?;
-            if !release::switch(target, base.as_ref(), &current.serving.id)? {
-                return Err(changed(name, &format!("obc data update {name}")));
-            }
-        }
         updated.serving = current.serving.id.clone();
         return Ok(updated);
     }
@@ -990,18 +991,8 @@ pub(super) fn select(
 
 /// Apply the flags of `args` to `settings`.
 fn edit(root: &Path, products: &[&dyn Product], args: &UpdateArgs, settings: &mut Settings) -> Result<(), Error> {
-    let usage = |message: String| Code::Usage.error(message);
     select(root, (args.region.as_deref(), args.bbox.as_deref()), settings)?;
-    for layer in &args.add {
-        if !products.iter().any(|product| product.optional().contains(&layer.as_str())) {
-            return Err(usage(format!("no product has the optional layer `{layer}`")));
-        }
-        if !settings.layers.contains(layer) {
-            settings.layers.push(layer.clone());
-        }
-    }
-    settings.layers.retain(|layer| !args.remove.contains(layer));
-    settings.layers.sort();
+    settings.layers = super::choices::resolve(root, &args.target, products, &settings.layers, &args.add, &args.remove)?;
     Ok(())
 }
 
@@ -1026,12 +1017,22 @@ pub(super) mod tests {
     pub(in crate::cli) struct Pipeline;
 
     impl Product for Pipeline {
+        fn refreshes(&self) -> &'static [crate::product::Refresh] {
+            &[crate::product::Refresh { name: "trailview", input: "test/upper", layers: &["scenery"] }]
+        }
+
         fn name(&self) -> &'static str {
             "test"
         }
 
-        fn optional(&self) -> &'static [&'static str] {
-            &["extra"]
+        fn additions(&self) -> &'static [crate::product::Addition] {
+            use crate::product::Addition;
+            const EXTRA: &[Addition] = &[
+                Addition::single("extra"),
+                Addition::single("route-facts"),
+                Addition { parts: &["features", "rules", "ground", "colour"], ..Addition::single("trailview") },
+            ];
+            EXTRA
         }
 
         fn steps(&self, root: &Path, inputs: &Inputs, _: &Regions, store: &Store) -> Result<Steps, Unplanned> {
@@ -1046,6 +1047,11 @@ pub(super) mod tests {
                 return Err(Unplanned::NeedsFetch(vec![wanted]));
             }
             let mut steps = pipeline();
+            if root.join("scenery").exists() {
+                static SCENERY: crate::engine::Layer =
+                    crate::engine::Layer { name: "scenery", ..crate::engine::tests::TEST };
+                steps[1].layer = &SCENERY;
+            }
             steps[2].inputs = vec![snapshot("head", &head, &["head.txt"])];
             crate::engine::tests::revise(root, &mut steps);
             // The file `upper-internal` gives `test/upper` no client file.
@@ -1339,7 +1345,7 @@ pub(super) mod tests {
             remove: Vec::new(),
             source: Vec::new(),
             only: Vec::new(),
-            keep: Vec::new(),
+            refresh: None,
             dry_run: true,
             expect: None,
         };
@@ -1448,58 +1454,101 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn the_runs_that_an_update_starts_read_its_sources_and_keep_its_layers() {
+    fn a_bundle_and_its_exact_edits_review_the_same_decisions() {
         use clap::Parser;
-        let parse =
-            |flags: &[&str]| super::super::Cli::try_parse_from(["obc data", "update", "prod"].iter().chain(flags));
-        let Some(super::super::Command::Update(args)) =
-            parse(&["--source", "head@2026-01-01", "--keep", "a,b"]).unwrap().command
-        else {
-            panic!("an update")
+        let fixture = fixture("update-choices");
+        fixture.with_sources(&[head()]);
+        let target = Target::Dir(fixture.scratch.0.join("local"));
+        update(&fixture, &target, |settings| {
+            region(settings)?;
+            settings.layers = vec!["features".into(), "route-facts".into()];
+            Ok(())
+        })
+        .unwrap();
+        fixture.fetched_version("head", "2", "head.txt", b"newer\n");
+        let root = fixture.root();
+        let products: [&dyn Product; 2] = [&Pipeline, &Counter];
+        let review = |flags: &[&str]| {
+            let cli = super::super::Cli::try_parse_from(
+                ["data", "update", "local", "--source", "head@2"].iter().chain(flags),
+            )
+            .unwrap();
+            let Some(super::super::Command::Update(args)) = cli.command else { panic!() };
+            let plan = prepare(
+                &root,
+                &fixture.store,
+                &Http::new(),
+                ("local", &target),
+                (&products, &[]),
+                |s| edit(&root, &products, &args, s),
+                &args.asked(),
+                (Some(&MachineCheck::default()), Vec::new),
+                None,
+            )
+            .unwrap();
+            (plan.review, args.intent())
         };
-        // The arguments of the run that `--dry-run` starts, and before `--expect ID` of the update.
-        assert_eq!(args.settings(), ["update", "prod", "--source", "head@2026-01-01", "--keep", "a,b"]);
-        assert!(parse(&["--keep", "a", "--only", "b"]).is_err(), "--keep and --only conflict");
+        let (partial, _) = review(&[]);
+        assert_eq!(partial.contents, ["route-facts", "partial-trailview"]);
+        assert!(partial.added.is_empty());
+        let (bundle, _) = review(&["--add", "trailview", "--dry-run"]);
+        let (exact, _) = review(&["--add", "rules", "--add", "ground", "--add", "colour"]);
+        assert_eq!(bundle.added, ["colour", "ground", "rules"]);
+        assert_eq!(bundle.contents, ["route-facts", "trailview"]);
+        assert_eq!(bundle.id, exact.id);
+        assert_ne!(bundle.id, partial.id);
+        assert_eq!(review(&["--remove", "trailview"]).0.contents, ["route-facts"]);
+        let wider = review(&["--box", "7,47,9,48"]).0.coverage;
+        assert!(wider.changed && wider.expansion);
+        let smaller = review(&["--box", "7,47,7.5,48"]).0.coverage;
+        assert!(smaller.changed && !smaller.expansion);
+        let (_, retry) = review(&["--only", "test", "--expect", "old"]);
+        assert_eq!(retry.review_args, ["update", "local", "--source", "head@2", "--only", "test", "--dry-run"]);
     }
 
     #[test]
-    fn a_kept_layer_stays_as_the_target_serves_it_while_the_other_layers_take_the_new_version() {
-        type Edit = fn(&mut Settings) -> Result<(), Error>;
-        let fixture = fixture("update-keep");
-        fixture.with_sources(&[head()]);
-        write(&fixture.root().join("leaves"), "");
-        let target = Target::Dir(fixture.scratch.0.join("local"));
-        let (root, products): (_, [&dyn Product; 2]) = (fixture.root(), [&Pipeline, &Counter]);
-        let prepared = |keep: &[&str], edit: Edit| {
-            let keep = keep.iter().map(|layer| layer.to_string()).collect();
-            let asked = Asked { sources: vec![("head".into(), "2".into())], keep, ..Asked::default() };
-            let (code, machine) = ((&products[..], &[][..]), MachineCheck::default());
-            let plan = (Some(&machine), Vec::new as fn() -> Vec<String>);
-            prepare(&root, &fixture.store, &Http::new(), ("local", &target), code, edit, &asked, plan, None)
+    fn refresh_uses_the_served_roads_and_is_stable_across_updates() {
+        use clap::Parser;
+        let parse = |flags: &[&str]| {
+            super::super::Cli::try_parse_from(
+                ["obc data", "update", "local", "--refresh", "trailview"].iter().chain(flags),
+            )
         };
-        let refused = |keep: &[&str], edit: Edit| prepared(keep, edit).err().expect("a refusal").message;
-        let nothing_to_keep = "--keep: target `local` serves no release, or this update changes";
-        assert!(refused(&["leaves"], region).starts_with(nothing_to_keep));
+        let Some(super::super::Command::Update(args)) = parse(&[]).unwrap().command else { panic!() };
+        assert_eq!(args.settings(), ["update", "local", "--refresh", "trailview"]);
+        for flags in [["--source", "head@2"], ["--region", "box"], ["--only", "test"], ["--add", "extra"]] {
+            assert!(parse(&flags).is_err());
+        }
+        let fixture = fixture("update-refresh");
+        fixture.with_sources(&[head()]);
+        write(&fixture.root().join("scenery"), "");
+        let target = Target::Dir(fixture.scratch.0.join("local"));
+        let refresh = || asked_update(&fixture, &target, &args.asked());
+        assert!(refresh().is_err());
         update(&fixture, &target, region).unwrap();
-        fixture.fetched_version("head", "2", "head.txt", b"head 2\n");
-        let wider: Edit = |settings| {
+        fixture.fetched_version("head", "2", "head.txt", b"newer\n");
+        let roads = reading(&fixture, &target, "2").unwrap();
+        assert_eq!(steps(&roads), ["test/upper"]);
+        assert_eq!(review(&fixture, &target).keep[0].layer, "scenery");
+        assert_eq!(update(&fixture, &target, |_| Ok(())).unwrap().serving, roads.serving);
+        let caught = refresh().unwrap();
+        assert_eq!(steps(&caught), ["test/join", "test/count"]);
+        assert_eq!(refresh().unwrap().serving, caught.serving);
+        assert!(review(&fixture, &target).keep.is_empty());
+
+        // A new region cannot inherit a deferred read, even if a producer's options match.
+        fixture.fetched_version("head", "3", "head.txt", b"third\n");
+        reading(&fixture, &target, "3").unwrap();
+        let wider = |settings: &mut Settings| {
             let area = Area::Box { bbox: Bbox::new([7.0, 47.0, 9.0, 48.0]).unwrap() };
             defined(
                 settings,
                 Region { id: "box".into(), name: "Box".into(), area, countries: Vec::new(), time_zone: None },
             )
         };
-        assert!(refused(&["leaves"], wider).starts_with(nothing_to_keep));
-
-        let review = prepared(&["leaves"], |_| Ok(())).unwrap().review;
-        let keep: Vec<(&str, &str)> =
-            review.keep.iter().map(|kept| (kept.layer.as_str(), kept.text.as_str())).collect();
-        assert_eq!(keep, [("leaves", "stays as baked; does not take head 2")]);
-        let asked =
-            Asked { sources: vec![("head".into(), "2".into())], keep: vec!["leaves".into()], ..Asked::default() };
-        let kept = asked_update(&fixture, &target, &asked).unwrap();
-        assert_eq!(steps(&kept), ["test/upper", "counter/split", "test/join", "test/count"]);
-        assert_eq!(kept.kept, 2, "the two leaves");
+        let forced = Asked { only: vec!["test".into()], ..Asked::default() };
+        assert!(asked(&fixture, &target, &Http::new(), (&forced, &MachineCheck::default()), wider).is_err());
+        assert_eq!(steps(&update(&fixture, &target, wider).unwrap()), ["test/join", "test/count"]);
     }
 
     #[test]
@@ -1674,20 +1723,22 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_collection_deletes_nothing_while_a_pointer_drifts_a_manifest_cannot_be_read_or_the_lock_is_lost() {
+    fn a_collection_keeps_everything_on_a_bad_catalogue_an_unreadable_manifest_or_a_lost_lock() {
         let fixture = fixture("update-collect-guards");
         let dir = fixture.scratch.0.join("local");
         let target = Target::Dir(dir.clone());
-        three_releases(&fixture, &target);
+        let (_, _, last) = three_releases(&fixture, &target);
         let before = keys(&target);
-        let pointer = dir.join(POINTERS[0]);
-        let saved = std::fs::read(&pointer).unwrap();
-        std::fs::write(&pointer, b"another publisher").unwrap();
-        let drifted = late(&fixture, &target);
-        assert_eq!(drifted.stopped.as_deref(), Some("cell-catalog/catalog.json is not of the serving release"));
-        assert_eq!((drifted.keys, keys(&target)), (0, before.clone()));
+        let release = Release::read(&target, &last.serving).unwrap();
+        let key = format!("objects/{}", release.pointers[0].sha256);
+        let saved = target.get(&key).unwrap().unwrap();
+        target.remove(&key).unwrap();
+        let missing = late(&fixture, &target);
+        assert!(missing.stopped.unwrap().contains(&key));
+        assert_eq!(missing.keys, 0);
+        target.put(&key, &saved, &crate::target::Condition::Absent).unwrap();
+        assert_eq!(keys(&target), before);
 
-        std::fs::write(&pointer, saved).unwrap();
         let unreadable = release::manifest_key(&"f".repeat(64));
         write(&dir.join(&unreadable), "not a manifest");
         let unknown = late(&fixture, &target);
@@ -1720,6 +1771,70 @@ pub(super) mod tests {
         assert_ne!(review.id, read.id);
         let updated = asked_update(&fixture, &target, &expect(&review.id)).unwrap();
         assert_eq!((&updated.review, updated.rollback.as_ref()), (&review.id, Some(&first.serving)));
+    }
+
+    #[test]
+    fn shared_inputs_cost_one_fetch_and_one_build_per_step() {
+        use crate::engine::tests::{layered, summary, REVISED};
+        let fixture = fixture("update-shared");
+        let store = &fixture.store;
+        let mut steps = layered();
+        steps[0].layer = &REVISED;
+        steps[0].inputs.extend([Input::step("test/upper"), snapshot("tail", "2", &["other", "shared"])]);
+        steps[1].inputs[1] = snapshot("tail", "2", &["tail.txt", "shared"]);
+        fixture.fetched("tail", "shared", b"xx");
+        fixture.fetched("tail", "other", b"y");
+        let inspect = |steps: &[Step], only: &[String]| {
+            let update = changes::update(store, steps, &BTreeMap::new(), only, &[]).unwrap();
+            review::review(review::Parts {
+                target: "local",
+                base: None,
+                serving: None,
+                rollback: None,
+                settings: &Settings::default(),
+                steps,
+                update: &update,
+                downloads: Downloads::default(),
+                machine: &MachineCheck::default(),
+                planner_missing: Vec::new,
+            })
+        };
+        let cold = inspect(&steps, &[]);
+        let names = ["test/upper", "test/join", "test/count"];
+        assert_eq!(cold.cost.unknown.estimate, names);
+        let reasons: Vec<_> = cold.layers.iter().map(|l| (l.layer.as_str(), l.text.as_str())).collect();
+        assert_eq!(reasons, [("upper", "new"), ("test", "new"), ("revised", "new")]);
+        assert_eq!(cold.fetches.len(), 1);
+        assert_eq!(cold.fetches[0].files, ["other", "shared", "tail.txt"]);
+        assert_eq!((cold.fetches[0].bytes, cold.cost.store_bytes), (Some(8), 8));
+        assert_eq!(inspect(&steps, &[]).id, cold.id);
+        // The union is identical, but the count reads a different selection.
+        steps[0].inputs[2] = snapshot("tail", "2", &["other"]);
+        let edited = inspect(&steps, &[]);
+        assert_eq!(edited.fetches, cold.fetches);
+        assert!(review::check(&edited, Some(&cold.id)).is_err());
+        steps[0].inputs[2] = snapshot("tail", "2", &["other", "shared"]);
+        for file in store.snapshot("tail", "1").unwrap().unwrap().files {
+            fixture.fetched_version("tail", "2", &file.name, &std::fs::read(store.object(&file.sha256)).unwrap());
+        }
+        let first = fixture.build(&steps).unwrap();
+        assert_eq!(summary(&first), names.map(|name| (name, false)));
+        let outputs = || outputs(store, &steps, &Kept::new()).unwrap().unwrap();
+        let initial = outputs();
+        let warm = inspect(&steps, &[]);
+        assert!(warm.bakes.is_empty() && warm.fetches.is_empty());
+        assert_eq!((warm.reused.len(), warm.cost.store_bytes, warm.cost.upload_bytes), (3, 0, 16));
+        assert!(fixture.build(&steps).unwrap().is_empty());
+        assert_eq!(outputs(), initial);
+        let only = ["upper".into()];
+        let forced = inspect(&steps, &only);
+        assert_eq!((forced.bakes.len(), forced.cost.store_bytes, forced.cost.upload_bytes), (3, 16, 16));
+        let update = changes::update(store, &steps, &BTreeMap::new(), &only, &[]).unwrap();
+        let built = fixture.run_kept(&steps, &update.plan, &update.kept).unwrap();
+        assert_eq!(summary(&built), [("test/upper", false), ("test/join", true), ("test/count", true)]);
+        let bytes = |files: Vec<Output>| files.into_iter().map(|o| (o.digest, o.inputs)).collect::<Vec<_>>();
+        assert_eq!(bytes(outputs()), bytes(initial));
+        assert_eq!(inspect(&steps, &[]).id, warm.id, "a new build time alone changes no decision");
     }
 
     #[test]
@@ -2276,12 +2391,12 @@ pub(super) mod tests {
         assert!(release::switch(&target, None, &a).unwrap());
         let (b, _) = crate::serve::tests::release_at(&target, "device b", b"routing b", 2, &api);
         let keys = [release::SERVING, POINTERS[0], POINTERS[1]];
-        let before = keys.map(|key| std::fs::read(dir.join(key)).unwrap());
+        let before = keys.map(|key| target.get(key).unwrap());
 
         let refused = switch_after_ready(&fixture, &target, &b, Duration::from_secs(60)).unwrap_err();
         assert_eq!(refused.message, format!("local unchanged: {reason}"));
         assert_eq!(asked.lock().unwrap().len(), 7, "an answer each 10 s, from 0 to 60 s");
-        assert_eq!(keys.map(|key| std::fs::read(dir.join(key)).unwrap()), before, "release.json and the pointers");
+        assert_eq!(keys.map(|key| target.get(key).unwrap()), before, "release.json and the pointers");
         assert!(!dir.join(release::NEXT).exists(), "the run deletes next.json");
     }
 }

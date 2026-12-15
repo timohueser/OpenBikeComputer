@@ -22,7 +22,7 @@ struct Road {
 }
 
 // The reach of a path's cut and fill (reach in roads.json). A line narrower than PATH_HALF_M is a path:
-// PATH_HALF of bins.ts holds most paths to 1 m, and no road without a `width` tag is narrower than 1.25 m.
+// roads.json caps most paths to 1 m, and no road without a `width` tag is narrower than 1.25 m.
 const PATH_SHAPED_M: f32 = 3.0;
 const PATH_HALF_M: f32 = 1.2;
 // The one road model shapes the ground where its heights moved it from the plain terrain by more than this.

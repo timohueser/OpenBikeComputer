@@ -185,8 +185,10 @@ parks the record (§4.3). A rewind sets the first line and clears the other seve
 `Generation` is a diagnostic breadcrumb, **not** a replay guard. It is carried for `Armed` and
 `Trial`, and recorded inside the `Idle` payload's **Last Outcome** record (§2.2). Its one consumer
 is the app's boot-outcome reconcile, which matches the recorded generation against the arm marker it
-left behind. Nothing compares generations to *reject* a page. `Idle` pins the header field to `0`,
-so the counter is not monotonic across a cycle (`Idle 0 → Armed 1 → Idle 0`). A page that fails
+left behind. Nothing compares generations to *reject* a page. `Idle` pins the header field to `0`;
+an arm from `Idle` takes its Last Outcome's generation plus one (`1` with no outcome), so the count
+carries across arms (`Armed 1 → Idle (outcome 1) → Armed 2`). A restore records generation `0`,
+which no arm uses, and the next arm counts from `1` again. A page that fails
 its CRC frame decodes to `Idle` regardless of generation (§2.4).
 
 ### 2.2 Payload by State Tag
@@ -211,7 +213,8 @@ The bootloader's engine (and the app's trial confirm) writes the **Last Outcome*
 given up, §4.4); `RolledBack` = an unconfirmed trial was restored to its snapshot;
 `StageRejected` = the staged image failed verification before the app slot was written;
 `ArmAbandoned` = the bootloader gave up on an untouched `Armed` record for any other reason and
-booted the intact old app (§4.4). `Outcome Generation` lets the app's
+booted the intact old app (§4.4), or the app found an `Armed` record the bootloader never ran and
+downgraded it by the same give-up rule. `Outcome Generation` lets the app's
 boot-outcome reconcile bind the outcome to the arm marker it left before the install reboot.
 `Has Outcome = 0` is a plain steady-state `Idle` or a fresh device. The record is absent from the
 `Armed`/`Trial` payloads.

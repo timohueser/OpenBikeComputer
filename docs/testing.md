@@ -16,8 +16,9 @@ obc ready                                 # before a push: the local gates of th
 
 `obc test` always needs a scope; it never expands to the workspace on its own. `--lib` runs the
 library target alone. `obc ready` formats the changed code, lints and tests each changed package,
-and checks the changed documentation, Cargo manifests and test policy. Of the suites the change
-selects, it runs those that build nothing; one line names the units that CI runs.
+and checks the changed documentation, Cargo manifests and test policy. It runs suites that build
+nothing when the change selects them. Suites selected solely because their CI job starts appear
+under `left to CI`.
 
 The commands below serve CI and people who debug the plan:
 

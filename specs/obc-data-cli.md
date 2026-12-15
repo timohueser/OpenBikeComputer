@@ -23,26 +23,31 @@ that run. A run of this machine that ended without freeing the lock leaves the n
 `obc data unlock TARGET`, unless every process of its session ended too: then the next run takes
 the lock over. It fetches only small metadata. A `dir` target that serves nothing has the next
 command `obc data update TARGET --region ID`.
-For an R2 target, the next command is the review of a publish, `obc data publish TARGET --dry-run`,
+For an R2 target, the next command is the review of a publish, `obc data publish TARGET`,
 when `local` serves a release that the target neither serves nor keeps as its rollback, when a
 pointer drifts, or while the target serves nothing: its publish needs the id that the owner
 approved.
+
+JSON includes the proposed road day (the first of the month containing yesterday, or the
+served day if later), review commands in `actions`, and the local release eligible for a
+publication review in `publish` or missing requirements in `publish_blocked`. These offers
+use the serving metadata and layer state. Only a review resolves the full work.
 
 ## Commands
 
 | Command | Output |
 | --- | --- |
 | `obc data [--json]` | The [overview](#overview): the machine, and for each target what it serves and the command to run next |
-| `obc data update TARGET [--region ID\|PATH[,PATH…] \| --box W,S,E,N] [--add LAYER]… [--remove LAYER]… [--source SOURCE@VERSION]… [--only LAYER,… \| --keep LAYER,…] [--dry-run \| --expect ID] [--json]` | The [update](obc-data-targets.md#update) of a `dir` target. The flags change its settings, except `--source`, which makes this update read that version of a source, as [Versions](obc-data-layers.md#versions) says, and `--keep`, which keeps layers as the serving release has them, as [Update](obc-data-targets.md#update) says. `--dry-run` makes the [review](obc-data-targets.md#review) in a detached run, which may fetch planning inputs into the local store and leaves the target unchanged: a terminal follows it to the review, and with `--json`, it writes the run and a `null` review id. Else it starts a detached run, as [Runs](obc-data-layers.md#runs) says, and writes its log until it ends: the steps that it baked or reused, the release that the target serves, its rollback, the number of kept outputs and what the collection did. With `--json`, it writes the run and the review id |
-| `obc data publish TARGET [--dry-run \| --expect ID] [--accept-format-change] [--yes] [--json]` | The [publish](obc-data-targets.md#publish) of the release that `local` serves to a target. `--dry-run` writes its review. Else it starts a detached run and writes its log until it ends: the release that the target serves, its rollback and what the collection did. With `--json`, it writes the run and the review id |
+| `obc data bake routing\|trailview (--region ID\|PATH[,PATH…] \| --box W,S,E,N) [--with canopy] [--with snow] [--reuse SCENE] --out DIR [--json]` | Build a standalone routing install or [TrailView scene](#trailview-scenes). Only TrailView accepts `--with` and `--reuse`. The foreground run reuses the store and never selects a target. With `--json` it returns the run ID and output path. See [Bake a test area](../host/obc-data/README.md#bake-a-test-area) |
+| `obc data update TARGET [--region ID\|PATH[,PATH…] \| --box W,S,E,N] [--add LAYER]… [--remove LAYER]… [--source SOURCE@VERSION]… [--only LAYER,… \| --refresh terrain\|trailview] [--dry-run \| --expect ID] [--json]` | The [update](obc-data-targets.md#update) of a `dir` target. The planner core is automatic. Area and addition flags edit the serving settings. `--source` selects a [version](obc-data-layers.md#versions) for this update. `--only` forces layers. Use `--refresh` on its own with a review flag to catch up to the served roads. `--dry-run` makes the [review](obc-data-targets.md#review) in a detached run, which may fetch planning inputs into the local store and leaves the target unchanged: a terminal follows it to the review, and with `--json`, it writes the run and a `null` review id. Else it starts a detached run, as [Runs](obc-data-layers.md#runs) says, and writes its log until it ends: the steps that it baked or reused, the release that the target serves, its rollback, the number of kept outputs and what the collection did. With `--json`, it writes the run and the review id |
+| `obc data publish TARGET [--dry-run \| --expect ID] [--accept-format-change] [--yes] [--json]` | The [publish](obc-data-targets.md#publish) of the release that `local` serves to a target. `--dry-run` writes the review. A bare R2 publish does the same. A directory publish or an approved R2 publish starts a detached run and follows its log. With `--json`, a review gives `PublishReview` and a start gives the run and review ID |
 | `obc data rollback TARGET [--expect ID] [--yes] [--json]` | The [rollback](obc-data-targets.md#rollback) of a target. Writes the release that the target serves and its rollback |
 | `obc data router TARGET [--json]` | For an R2 target, asks the follower once, as [Router ready](obc-data-targets.md#router-ready) says, for the planner release of the serving release and of the rollback. Writes each answer, and the release that `planner/next.json` names. Changes nothing. Refuses a `dir` target |
 | `obc data unlock (TARGET \| --source ID) [--yes] [--json]` | Frees the [lock](obc-data-targets.md#lock) of a target, or with `--source` the lock of a [prepared source](obc-data-prepared.md#prepared-sources), whose run ended without freeing it. A run of this machine must be in this store and must not run. Asks first. Writes the holder that it removed |
-| `obc data sources (--region ID\|PATH[,PATH…] \| --box W,S,E,N) [--source SOURCE@VERSION]… [--json]` | The sources that a bake of the area reads, what each layer and each source still needs, and whether each is on disk, missing or running, as [Sources of an area](obc-data-registry.md#sources-of-an-area) says. `--source` judges that version of a source, as `update --source` reads it. Fetches nothing |
+| `obc data sources (--region ID\|PATH[,PATH…] \| --box W,S,E,N) [--source SOURCE@VERSION]… [--add PART]… [--remove PART]… [--json]` | The sources that a bake of the area reads, what each layer and each source still needs, and whether each is on disk, missing or running, as [Sources of an area](obc-data-registry.md#sources-of-an-area) says. `--source` judges that version of a source, as `update --source` reads it. Fetches nothing |
 | `obc data get SOURCE… (--region ID\|PATH[,PATH…] \| --box W,S,E,N) [--source SOURCE@VERSION]… [--dry-run \| --expect ID] [--json]` | [Gets](obc-data-registry.md#get) what a bake of the area lacks of each SOURCE: its fetches, then its prepare, in one run. `--dry-run` writes the review. Else it starts a detached run and writes its log until it ends; with `--json`, it writes the run and the review id |
 | `obc data source refresh ID [--json]` | Fetches upstream's newest version of a `digest` source without `start` or params, and writes `refreshed/<source>.json` of the store with the versions that the targets serve: the next update of a target that serves one of them, or none, reads it, as [Versions](obc-data-layers.md#versions) says. Refuses another source. The fetch is a detached [run](obc-data-layers.md#runs): a terminal follows it, and `--json` writes `{run}` and ends |
 | `obc data source prepare ID [--region ID\|PATH[,PATH…] \| --box W,S,E,N] [--languages L,…] [--dry-run \| --expect ID] [--json]` | [Prepares](obc-data-prepared.md#prepare) a version of a prepared source in the archive. `--dry-run` writes the review. Else it starts a detached run and writes its log until it ends; with `--json`, it writes the run and the review id |
-| `obc data source copy ID --from TARGET [--dry-run] [--json]` | [Copies](obc-data-prepared.md#copy) the versions of a prepared source from a target into the archive. `--dry-run` writes the plan. Else it starts a detached run and writes its log until it ends; with `--json`, it writes `{run}` |
 | `obc data source credential ID [--json]` | Reads the values of the credential of a source on standard input and writes them, as [Credentials of sources](obc-data-store.md#credentials-of-sources) says. Writes the file and the names of the values |
 | `obc data fetch SOURCE[@VERSION] [NAME=VALUE…] [--json]` | Fetches the version, or else the newest file upstream. Writes the store path of each file |
 | `obc data archive status [--json]` | The [status](obc-data-archive.md#status) of the archive. Changes nothing |
@@ -75,6 +80,12 @@ addition:
 
 ### The page
 
+Bake opens on coverage and local work. `sources` returns the local choices after edits,
+including blocked actions and their reasons. The page starts a bake using the review's
+`args`. An update in `runs RUN` has `intent.review_args` to review the same edits, source
+pins and refresh or rebuild scope again without carrying an approval. Publishing and
+rollback stay on Releases and require separate decisions.
+
 `obc data ui` listens on `127.0.0.1:8700` and answers:
 
 - `GET /` with `builder/web/dist/data/data.html`, and `GET /PATH` with the file PATH in that
@@ -85,7 +96,7 @@ addition:
   the command writes no JSON, `output` is a `failed` [error](#errors) and the status is not 0.
   A command runs to its end, and its output is read, also when the request ends first. The page
   runs only `obc data` without a command, `obc data setup`, `obc data areas`,
-  `obc data sources --region ID` or `--box W,S,E,N` with `--source` flags,
+  `obc data sources --region ID` or `--box W,S,E,N` with `--source` flags then `--add` or `--remove` flags,
   `obc data get SOURCE…` with `--region ID` or `--box W,S,E,N` and `--source` flags and then
   `--dry-run` or `--expect ID`, `obc data runs`, `obc data runs RUN`, `obc data runs RUN --stop`,
   `obc data serve TARGET --detach`, `obc data update TARGET` with settings flags and then
@@ -98,6 +109,21 @@ Each request has a `Host` of `127.0.0.1`, `localhost` or `[::1]` at any port; an
 it has one, of `http://` and that `Host`; and, for a POST, the `Content-Type` `application/json`.
 A request that does not, and a command that the page does not run, get HTTP 403 and
 `{"exit": 2, "output": {"error": …}}` with the code `usage`.
+
+## TrailView scenes
+
+The bake writes `scene.json` atomically after copying the archives. Its `bounds` are west,
+south, east and north in degrees. Its `files` list gives the path, size and SHA-256 of
+`terrain.mbtiles`, `trailview-features.pmtiles`, `ground.pmtiles`, `q1.pmtiles` through
+`q4.pmtiles` and `rules.json`. With `--with canopy` it includes `trailview-canopy.pmtiles`
+from prepared forest. With `--with snow` it includes `snow.pmtiles`. Missing coverage of a
+requested input blocks the bake. The viewer computes stamps locally. A rules override must
+match the baked format and ordered region and place IDs.
+
+`--reuse` checks only the named directory after resolving the ordinary bake plan. The
+`identity` hashes each step's name, key, output digest and resolved snapshots in dependency
+order. A match requires the same manifest and file hashes. Otherwise the command exports
+to the new `--out` directory. The returned `out` names the scene to use in either case.
 
 ## R2 client
 
@@ -212,6 +238,7 @@ types in `host/obc-data`. A test fails when this section or that file is not wha
 
 | Command | Schema |
 | --- | --- |
+| `bake` | `Baked` |
 | `obc data` | `Overview` |
 | `update`, `update --dry-run` | `Started` |
 | The `review` of `runs RUN` of `update --dry-run` | `Review` |
@@ -221,12 +248,11 @@ types in `host/obc-data`. A test fails when this section or that file is not wha
 | `router` | `Router` |
 | `unlock` | `Unlocked` |
 | `sources --region`, `sources --box` | `RegionSources` |
-| `source refresh`, `source copy`, `serve --detach`, `deploy WHAT --expect`, `r2 legacy --delete` | `Detached` |
+| `source refresh`, `serve --detach`, `deploy WHAT --expect`, `r2 legacy --delete` | `Detached` |
 | `get` | `Started` |
 | `get --dry-run` | `GetReview` |
 | `source prepare` | `Started` |
 | `source prepare --dry-run` | `PrepareReview` |
-| `source copy --dry-run` | `CopyPlan` |
 | `fetch` | `Fetched` |
 | `archive status` | `ArchiveStatus` |
 | `archive get`, `archive verify` | `ArchiveDataset` |

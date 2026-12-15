@@ -291,7 +291,7 @@ inspect *args:
 # `obc data serve` serves `local` to the apps and follows its updates. `obc data setup` shows
 # what this machine can do; `obc data ui` serves its page, and `obc data open HOST` opens the
 # page of the machine HOST. Every command takes `--json`. Read commands change nothing.
-[doc("Data targets, sources and the store. Args: update TARGET [--region ID | --box W,S,E,N] [--add L] [--remove L] [--source S@V] [--only L,…] | sources --region ID|--box W,S,E,N | get SOURCE… --region ID|--box W,S,E,N [--dry-run | --expect ID] | areas [QUERY] | fetch SOURCE[@VERSION] | runs [RUN] | serve [TARGET] | clean [--apply [--yes]] | setup | ui | open HOST [--json]")]
+[doc("Data targets, sources and the store. Args: bake routing|trailview (--region ID | --box W,S,E,N) --out DIR | publish prod [--expect ID] | rollback TARGET | update TARGET [--region ID | --box W,S,E,N] [--add L] [--remove L] [--source S@V] [--only L,…] | sources --region ID|--box W,S,E,N | get SOURCE… --region ID|--box W,S,E,N [--dry-run | --expect ID] | areas [QUERY] | fetch SOURCE[@VERSION] | runs [RUN] | serve [TARGET] | clean [--apply [--yes]] | setup | ui | open HOST [--json]")]
 [group('maps')]
 data *args:
     #!/usr/bin/env bash
@@ -661,9 +661,9 @@ ready *args:
     _run python3 "$OBC_TOOLS/ready.py" "$@"
 
 # The agent's side of the TrailView tune hub: tune/README.md. A unit is region/ID, country/ID or task/ID.
-#   obc tune brief region/dinaric      obc tune shoot region/dinaric
+#   obc tune brief region/dinaric      obc tune shoot region/dinaric --bake DIR --spot dinaric-sedlo
 #   obc tune submit region/dinaric --notes notes.md
-[doc("The TrailView tune. Args: units | next [--wait] | brief UNIT | shoot UNIT [--spot ID,…] | submit UNIT --notes FILE [--images DIR] | block UNIT --reason TEXT | scope | land UNIT | catalog | dispatch [--slots N]")]
+[doc("The TrailView tune. Args: units | next [--wait] | brief UNIT | shoot UNIT --bake DIR [--spot ID,…] | submit UNIT --notes FILE [--images DIR] | block UNIT --reason TEXT | scope | land UNIT | catalog | dispatch [--slots N]")]
 [group('agent')]
 tune *args:
     #!/usr/bin/env bash

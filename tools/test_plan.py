@@ -20,7 +20,7 @@ import shlex
 import subprocess
 import sys
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
@@ -292,6 +292,7 @@ class Unit:
     rust_excludes: tuple[str, ...] = ()
     package: str = ""
     reasons: list[str] = field(default_factory=list)
+    job_only: bool = False
 
     @property
     def selected(self) -> bool:
@@ -485,10 +486,7 @@ def select(
 ) -> Plan:
     """Build the deterministic plan from the changed paths and the Cargo graph."""
 
-    units = [
-        Unit(**{key: value for key, value in vars(unit).items() if key != "reasons"})
-        for unit in units
-    ]
+    units = [replace(unit, reasons=[], job_only=False) for unit in units]
     by_id = {unit.id: unit for unit in units}
     by_package = {unit.package: unit for unit in units if unit.package and not unit.declared}
     gone = set(deleted)
@@ -611,6 +609,7 @@ def select(
         if unit.route != "required" or unit.selected:
             continue
         if riding := always.intersection(unit.jobs) or started.intersection(unit.jobs):
+            unit.job_only = True
             unit.jobs = sorted(riding)
             unit.reasons.append("required whenever one of its CI jobs starts: " + ", ".join(unit.jobs))
 

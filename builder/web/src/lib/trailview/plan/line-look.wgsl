@@ -1,5 +1,4 @@
-// A line's look in a piece's look word, as `lookOf` of roads/section.ts: the corners (corners.wgsl) and a stop arm's
-// mouth (piece.wgsl) read it.
+// Corners and stop arms read the line's finish from the piece's look word.
 // #include ../terrain/records.wgsl
 // #include ../roads/look-codes.wgsl
 

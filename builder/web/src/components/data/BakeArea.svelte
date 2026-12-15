@@ -150,7 +150,7 @@
                 <b>{name}{box ? ` · ${extent(box)}` : ""}</b>
                 <span class="soft">
                     {#if picked.flag === "--box" && box}West {box.west}, south {box.south}, east {box.east}, north {box.north}. Drag its corners to resize it, its middle to move it.{:else if box}Drag a corner on the map to make a box from it.{/if}
-                    {#if serving && !same(picked, chosen)}Replaces {serving}.{/if}
+                    {#if serving && !same(picked, current?.area ?? null)}Only the selected area will be served. Check the change from {serving} in review.{/if}
                 </span>
             </div>
             <button type="button" class="primary" onclick={() => choose(picked!)}>{same(picked, chosen) ? "Keep this area" : "Use this area"}<Icon name="arrow" size={16} /></button>

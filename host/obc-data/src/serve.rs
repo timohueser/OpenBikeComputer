@@ -17,7 +17,6 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::release::{File, Release, Role, Serving, NEXT, POINTERS, SERVING};
-use crate::store::sha256_hex;
 use crate::target::Target;
 
 /// The pointer that names the planner release of a release.
@@ -101,12 +100,7 @@ pub(crate) fn served(target: &Target, id: &str) -> Result<Served, String> {
     let key = crate::release::manifest_key(id);
     let bytes = target.get_public(&key)?.ok_or_else(|| format!("the target has no {key}"))?;
     let release = Release::parse(id, &bytes)?;
-    let mut pointers = BTreeMap::new();
-    for pointer in &release.pointers {
-        let key = format!("objects/{}", pointer.sha256);
-        let bytes = target.get_public(&key)?.filter(|bytes| sha256_hex(bytes) == pointer.sha256);
-        pointers.insert(pointer.key.clone(), bytes.ok_or_else(|| format!("{key} is missing or holds other bytes"))?);
-    }
+    let pointers = release.catalogues(|key| target.get_public(key))?;
     let catalog: Value = serde_json::from_slice(&pointers[PLANNER]).map_err(|e| format!("{PLANNER} of {id}: {e}"))?;
     let planner = catalog["active"]["id"].as_str().filter(|planner| crate::release::is_sha256(planner));
     let planner = planner.ok_or_else(|| format!("{PLANNER} of release {id} names no planner release"))?;
@@ -633,6 +627,7 @@ pub(crate) fn short(id: &str) -> &str {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use crate::store::sha256_hex;
     use std::cell::RefCell;
     use std::path::{Path, PathBuf};
     use std::rc::Rc;

@@ -199,7 +199,10 @@ pub(super) fn detached<T>(
 
 /// Do `work` in `run`, and finish the run. A stop that came while the run started wrote only its
 /// file: the run then ends `stopped` before its work.
-fn work_in<T>(mut run: runs::Run, work: impl FnOnce(&mut runs::Run) -> Result<T, Error>) -> Result<T, Error> {
+pub(super) fn work_in<T>(
+    mut run: runs::Run,
+    work: impl FnOnce(&mut runs::Run) -> Result<T, Error>,
+) -> Result<T, Error> {
     let result = match run.stopping() {
         true => Err(stopped()),
         false => work(&mut run),
@@ -307,10 +310,10 @@ mod tests {
 
     use super::*;
     use crate::cli::{
-        copy_cli, deploy_cli, overview, prepare_cli, publish_cli, r2_cli, rollback_cli, router_cli, runs_cli,
-        serve_cli, setup_cli, unlock_cli, update_cli,
+        deploy_cli, overview, prepare_cli, publish_cli, r2_cli, rollback_cli, router_cli, runs_cli, serve_cli,
+        setup_cli, unlock_cli, update_cli,
     };
-    use crate::engine::runs::{Status, View};
+    use crate::engine::runs::Status;
 
     const UPDATE: &str = "OBC_UPDATE_DATA_SPEC";
 
@@ -318,6 +321,7 @@ mod tests {
     fn outputs(generator: &mut SchemaGenerator) -> Vec<(&'static str, Value)> {
         let schema = |commands, schema: schemars::Schema| (commands, schema.to_value());
         vec![
+            schema("`bake`", generator.subschema_for::<crate::cli::bake_cli::Baked>()),
             schema("`obc data`", generator.subschema_for::<overview::Overview>()),
             schema("`update`, `update --dry-run`", generator.subschema_for::<update_cli::Started>()),
             schema("The `review` of `runs RUN` of `update --dry-run`", generator.subschema_for::<update_cli::Review>()),
@@ -331,14 +335,13 @@ mod tests {
                 generator.subschema_for::<crate::cli::holding::RegionSources>(),
             ),
             schema(
-                "`source refresh`, `source copy`, `serve --detach`, `deploy WHAT --expect`, `r2 legacy --delete`",
+                "`source refresh`, `serve --detach`, `deploy WHAT --expect`, `r2 legacy --delete`",
                 generator.subschema_for::<Detached>(),
             ),
             schema("`get`", generator.subschema_for::<update_cli::Started>()),
             schema("`get --dry-run`", generator.subschema_for::<crate::cli::get_cli::GetReview>()),
             schema("`source prepare`", generator.subschema_for::<update_cli::Started>()),
             schema("`source prepare --dry-run`", generator.subschema_for::<prepare_cli::PrepareReview>()),
-            schema("`source copy --dry-run`", generator.subschema_for::<copy_cli::CopyPlan>()),
             schema("`fetch`", generator.subschema_for::<crate::cli::Fetched>()),
             schema("`archive status`", generator.subschema_for::<crate::datasets::ArchiveStatus>()),
             schema("`archive get`, `archive verify`", generator.subschema_for::<crate::datasets::ArchiveDataset>()),
@@ -351,7 +354,7 @@ mod tests {
             schema("`deploy WHAT --dry-run`", generator.subschema_for::<deploy_cli::DeployPlan>()),
             schema("`deploy trust`", generator.subschema_for::<deploy_cli::Trusted>()),
             schema("`runs`", generator.subschema_for::<runs_cli::RunList>()),
-            schema("`runs RUN`, `runs RUN --stop`", generator.subschema_for::<View>()),
+            schema("`runs RUN`, `runs RUN --stop`", generator.subschema_for::<runs_cli::View>()),
             schema("`runs RUN --follow`, one per line", generator.subschema_for::<Status>()),
             schema("`r2 list`, `stat`, `delete`", generator.subschema_for::<r2_cli::Objects>()),
             schema("`r2 get`", generator.subschema_for::<r2_cli::Downloaded>()),

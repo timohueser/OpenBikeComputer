@@ -286,3 +286,67 @@ fn the_bias_of_a_model_is_the_median_of_its_samples_less_glo30() {
     let error = biases(&north, &glo30).unwrap_err();
     assert!(error.contains("Copernicus_DSM_COG_10_N47_00_E008_00_DEM"), "{error}");
 }
+
+/// 8.4375 E is a zoom 7 edge. Both sides sample the same national tile across it.
+#[cfg(feature = "terrain-rgb")]
+#[test]
+fn the_overview_and_detail_squares_own_the_full_bakes_tiles_once_each() {
+    use obc_data::engine::Request;
+    use obc_dem::step::{planner_terrain, REFERENCE};
+    use serde_json::json;
+
+    let scratch = Scratch::new("planner-terrain-edge");
+    let archive = scratch.join("archive");
+    std::fs::create_dir_all(&archive).unwrap();
+    let index = |v: i64| ((v - i64::from(GRID_ORIGIN)) >> TILE_LOG2) as u32;
+    let (i, j) = (index(46_500_000), index(8_437_500));
+    write_archive(&archive, "model", &[ArchiveTile::filled(i, j, |_, _| Some(486))]);
+    set_bias(&archive, 1.0);
+    let tile = common::tile_path(&archive, i, j);
+    let bounds = [8.432, 46.499, 8.443, 46.501];
+    let parts = [("66-45", [8.432, 46.499, 8.4375, 46.501]), ("67-45", [8.4375, 46.499, 8.443, 46.501])];
+    let render = |name: &str, b: [f64; 4]| {
+        let output = scratch.join(name).join("out");
+        std::fs::create_dir_all(&output).unwrap();
+        let mut options = json!({"bounds":b,"areas":[b],"attribution":"GLO","osm_attribution":"OSM"});
+        let mut files = BTreeMap::from([(format!("reference/16/{i:04}/{j:04}.tif"), tile.clone())]);
+        let mut layers = BTreeMap::new();
+        if name == "whole" || name == "overview" {
+            files.insert("reference/index.json".into(), archive.join("index.json"));
+            if name == "overview" {
+                options["parts"] = json!(BTreeMap::from(parts));
+            }
+        } else {
+            options["square"] = json!(name);
+            let local = ["shapes.json", "index.json"].map(|file| {
+                let path = format!("parts/{name}/{file}");
+                (path.clone(), scratch.join("overview/out").join(path))
+            });
+            layers.insert("planner/terrain".into(), BTreeMap::from(local));
+        }
+        layers.insert(REFERENCE.into(), files);
+        planner_terrain(&Request { output: output.clone(), options, layers, ..Default::default() }).unwrap();
+        let db = rusqlite::Connection::open(output.join("terrain.mbtiles")).unwrap();
+        let mut query = db.prepare("SELECT zoom_level,tile_column,tile_row,tile_data FROM tiles").unwrap();
+        let rows = query
+            .query_map([], |row| {
+                Ok(((row.get::<_, u32>(0)?, row.get::<_, u32>(1)?, row.get::<_, u32>(2)?), row.get::<_, Vec<u8>>(3)?))
+            })
+            .unwrap();
+        rows.collect::<Result<BTreeMap<_, _>, _>>().unwrap()
+    };
+    let whole = render("whole", bounds);
+    let mut split = render("overview", bounds);
+    assert!(split.keys().all(|(z, _, _)| *z < 7));
+    for (name, b) in parts {
+        let tiles = render(name, b);
+        assert!(tiles.keys().any(|(z, _, _)| *z == 13));
+        for (xyz, bytes) in tiles {
+            assert!(split.insert(xyz, bytes).is_none());
+        }
+    }
+    assert_eq!(split.keys().collect::<Vec<_>>(), whole.keys().collect::<Vec<_>>());
+    for (xyz, bytes) in whole {
+        assert!(split[&xyz] == bytes, "different pixels at {xyz:?}");
+    }
+}

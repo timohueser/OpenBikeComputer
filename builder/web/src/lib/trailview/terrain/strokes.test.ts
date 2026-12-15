@@ -11,7 +11,7 @@ describe('the strokes of a far block', () => {
         // A cell of the fixture's zoom-13 tile 4286/2887 where ways go on as their next legs.
         const request = new CellRequest(4286 * 8, 2887 * 8 + 3);
         request.add_tile(4286, 2887, gunzipSync(readFileSync(new URL('../../../../tests/browser/trailview/fixture/features/13/4286/2887.bin', import.meta.url))));
-        const far = build(request, false).far(), { instances, count, keys } = strokesOf(far);
+        const far = build(request, false, false).far(), { instances, count, keys } = strokesOf(far);
         const lines = far[3], line = (l: number, k: number) => far[far[6] + 18 * l + k], sample = (s: number, k: number) => far[far[7] + 12 * s + k];
         let segments = 0;
         for (let l = 0; l < lines; l++) for (let i = 0; i + 1 < line(l, 3); i++) if (sample(line(l, 2) + i, 0) !== sample(line(l, 2) + i + 1, 0) || sample(line(l, 2) + i, 1) !== sample(line(l, 2) + i + 1, 1)) segments++;

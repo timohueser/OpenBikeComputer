@@ -1,4 +1,19 @@
 {
+    "prerequisite": null,
+    "can_get": ["geofabrik-extracts", "copernicus-glo-30", "terrain"],
+    "choices": {
+        "included": ["map", "routing", "search"],
+        "preview": true,
+        "additions": [
+            {"name": "device", "selected": [], "partial": false, "add_blocked": null, "remove_blocked": null, "missing": null},
+            {"name": "trailview", "selected": [], "partial": false, "add_blocked": null, "remove_blocked": null, "missing": null},
+            {"name": "trailview-canopy", "selected": [], "partial": false, "add_blocked": "Forest needs all of TrailView. Complete TrailView or remove forest first.", "remove_blocked": null, "missing": "forest"},
+            {"name": "snow", "selected": [], "partial": false, "add_blocked": "No prepared snow for this area.", "remove_blocked": null, "missing": "snow"},
+            {"name": "climate", "selected": [], "partial": false, "add_blocked": null, "remove_blocked": null, "missing": null},
+            {"name": "route-sources", "selected": [], "partial": false, "add_blocked": null, "remove_blocked": null, "missing": null},
+            {"name": "route-facts", "selected": [], "partial": false, "add_blocked": null, "remove_blocked": null, "missing": null}
+        ]
+    },
     "region": "germany",
     "name": "Germany",
     "boxes": [

@@ -42,11 +42,11 @@ def merge(request) -> dict:
     for (bi, bj), tiles in sorted(blocks.items()):
         name = block_path(Path(prefix), bi, bj).as_posix()
         with rasterio.open(files[name]) as src:
-            pixels = src.read(1)
-        for tile, ti, tj in tiles:
-            values = pixels[in_block(ti, tj)]
-            write_tile(tile_path(root, ti, tj), ti, tj, values)
-            digests[tile] = pixel_digest(values)
+            for tile, ti, tj in tiles:
+                window = rasterio.windows.Window.from_slices(*in_block(ti, tj))
+                values = src.read(1, window=window)
+                write_tile(tile_path(root, ti, tj), ti, tj, values)
+                digests[tile] = pixel_digest(values)
     contributors = {tile: index["contributors"][tile] for tile in keep}
     used = sorted({key for held in contributors.values() for key in held})
     cut = {"schema": 1, "step_log2": 6, "tile_log2": 16, "pool": pool,

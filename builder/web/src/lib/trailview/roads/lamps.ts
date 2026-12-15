@@ -1,10 +1,10 @@
 // Street lamps from the stations of a lit road: on its sidewalk, or behind its shoulder (section.ts).
-import { BRIDGE, cores, insideRings, isCore, junctions, linesNear, metresPerUnit, PATH, ringsDistance, ROAD, RULES, TUNNEL, walkOf, type Line, type Shapes } from '../terrain/bins';
+import { roadClass, BRIDGE, cores, insideRings, isCore, junctions, linesNear, metresPerUnit, PATH, ringsDistance, ROAD, RULES, TUNNEL, walkOf, type Line, type Shapes } from '../terrain/bins';
 import { partnersOf } from '../terrain/corners';
 import { add, along, BUILT_M, builtNear, gridOf, houseCover, LEFT, near, RIGHT, townOf, type Grid, type Town } from '../terrain/town';
 import { LANTERN, LANTERN_GLASS, streetLamp, streetLantern } from '../models/amenities';
 import { unitModel, type Build, type Kind, type Placement } from '../kinds/kind';
-import { classOf, shoulderOf } from './section';
+import { shoulderOf } from './section';
 import { stationsIn } from './cores';
 import { stationAt, type Station } from '../structures/stations';
 import { TileMap } from '../stream/features';
@@ -92,7 +92,7 @@ function spot(places: Places, line: Line, st: Station[], metres: number): Placem
         const x = s.x + side * s.ax * a, y = s.y + side * s.ay * a;
         if ((!walked && !builtNear(places.town, s.x, s.y, BUILT_M / unit)) || !free(places, line, walk, x, y, unit)) continue;
         // The arm reaches toward −y of the model: over the road, toward the line's middle.
-        const old = !MAIN.has(classOf(line)) && houseCover(places.town, x, y, unit, places.out.shapes.square, RULES.BUFFER_M / unit) >= OLD_COVER;
+        const old = !MAIN.has(roadClass(line)) && houseCover(places.town, x, y, unit, places.out.shapes.square, RULES.BUFFER_M / unit) >= OLD_COVER;
         return { x, y, yaw: Math.atan2(-side * s.ax, -side * s.ay), height: (old ? lantern : lamp).height, model: old ? 'lantern' : 'lamp' };
     }
     return undefined;
@@ -101,10 +101,10 @@ function spot(places: Places, line: Line, st: Station[], metres: number): Placem
 /** The lamps of a tile's lit roads. */
 function lampsOf(out: Pick<Build, 'shapes' | 'cornered'>): Placement[] {
     const { lines, buildings } = out.shapes;
-    const partners = partnersOf(lines), ways = cores(lines), roads = lines.filter(line => line.kind === ROAD && !line.gallery && LIT.has(classOf(line)) && line.z.length > 1);
+    const partners = partnersOf(lines), ways = cores(lines), roads = lines.filter(line => line.kind === ROAD && !line.gallery && LIT.has(roadClass(line)) && line.z.length > 1);
     // A road can run straight into a bridge or a tunnel, a node of two ways: each end of one is a mouth.
     const ends = lines.filter(({ kind }) => kind === BRIDGE || kind === TUNNEL).flatMap(({ xy, h }) => [{ x: xy[0], y: xy[1], h }, { x: xy[xy.length - 2], y: xy[xy.length - 1], h }]);
-    const joins = [...junctions([...ways, ...lines.filter(({ kind }) => kind === PATH)]).values()].filter(j => j.ways > 2), mouths = [...joins, ...ends], lamps: Placement[] = [];
+    const joins = junctions(lines, [...ways, ...lines.filter(({ kind }) => kind === PATH)]).filter(j => j.ways > 2), mouths = [...joins, ...ends], lamps: Placement[] = [];
     const widest = (list: { h: number }[]) => list.reduce((most, { h }) => Math.max(most, h), 0);
     const places: Places = { out, town: townOf(buildings), half: widest(ways), mouths: spotsOf(mouths), wide: widest(mouths), lamps: spotsOf(lamps) };
     for (const line of roads) {

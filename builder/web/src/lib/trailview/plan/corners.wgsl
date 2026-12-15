@@ -44,13 +44,12 @@ const NODES: i32 = 6;
 const NO_LABEL: u32 = 33554431u;
 // The normal is the function's slope over this many metres each side.
 const NORMAL_STEP_M: f32 = 0.1;
-// As MAT of roads/section.ts, and the surfaces of faces::Surface.
+// Surface IDs from faces::Surface.
 const MAT_GROUND: u32 = 1u;
 const MAT_WATER: u32 = 50u;
 const S_SHOULDER: u32 = 3u;
 const S_WATER: u32 = 9u;
 const S_ZONE: u32 = 11u;
-// As MAT.SIDEWALK of roads/section.ts.
 const MAT_SIDEWALK: u32 = 3u;
 // The code of a ground-looking shoulder of storey 0, until its way gives its look.
 const CODE_ROAD_SURFACE: u32 = 1u;
@@ -68,7 +67,7 @@ const OPEN_LEFT: u32 = 8u << 11u;
 const OPEN_RIGHT: u32 = 16u << 11u;
 const S_CORNER_FILL: u32 = 5u;
 const S_PLATFORM: u32 = 8u;
-// A face without a frame has no edge in its look: this far across a way this wide on each side, as a junction's faces in section.ts.
+// A face without a frame has no edge in its look: this far across a way this wide on each side.
 const FACE_ACROSS_M: f32 = 2.0;
 const FACE_HALF_M: f32 = 12.0;
 // As piece.wgsl reads a corner's place.

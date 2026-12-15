@@ -390,7 +390,7 @@ fn the_service_road_meets_the_bridge_beside_the_stream_without_crossing_its_deck
     let key = CellKey { x: 34296, y: 23099 };
     let rules = Rules::embedded();
     let mut fix = Fixture::open(&default_dir());
-    let b = build_storeys(fix.request(key), &mut fix.cache, rules, &mut || 0.0).unwrap();
+    let b = build_storeys(fix.request(key), true, &mut fix.cache, rules, &mut || 0.0).unwrap();
     let mesh = mesh_storeys(key, &b.storeys, &b.records, &rules.structures).unwrap();
     let surface = |q| find(&b.records, q).map(|l| records::label(&b.records, l)[0] & 0xff);
     // The Engelberg bridge endpoints in cell units. Distances along the deck run east,
@@ -462,7 +462,7 @@ fn the_storeys_close_stand_on_their_sheets_meet_their_neighbours_and_leave_store
     let mut pierced = false;
     for key in fix.cells() {
         let without = build_request(fix.request(key), &mut cache, rules, &mut || 0.0).unwrap();
-        let with = build_storeys(fix.request(key), &mut cache, rules, &mut || 0.0).unwrap();
+        let with = build_storeys(fix.request(key), true, &mut cache, rules, &mut || 0.0).unwrap();
         assert_eq!(without.faces, with.faces, "{key:?}: storey 0's faces");
         assert_eq!(without.far, with.far, "{key:?}: the far block");
         if with.storeys.plans.is_empty() {

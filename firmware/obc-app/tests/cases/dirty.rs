@@ -4,11 +4,10 @@
 //! pass ([`crate::common::Frames`]), because the pass is where the render keys are compared and it
 //! is the frame every runtime host runs.
 
-use obc_app::{App, AppState, Dirty, RouteSummary};
-use obc_map_scene::BBox;
+use obc_app::{App, AppState, Dirty};
 use obc_ports::{Button, Fix};
 
-use crate::common::{down, step, tap, up, Frames};
+use crate::common::{down, routes, step, tap, up, Frames};
 
 const BERLIN: (i32, i32) = (52_520_000, 13_405_000); // (lat, lon) µdeg
 
@@ -77,21 +76,13 @@ fn fixes_do_not_redraw_the_home_screensaver() {
     }
 }
 
-/// One minimal route summary so the Route menu has something to load.
-fn one_route() -> RouteSummary {
-    let mut name = heapless::String::new();
-    let _ = name.push_str("Loop");
-    let bbox = BBox { min_lon: 0, min_lat: 0, max_lon: 1000, max_lat: 1000 };
-    RouteSummary { name, distance_km: 5, climb_m: 50, bbox, start_lon: 500, start_lat: 500 }
-}
-
 #[test]
 fn statistics_inspect_has_no_automatic_snap_back_dirty_edge() {
     let mut app = App::new_idle(AppState::new(0, 0, 0.05)); // [Home]
                                                             // The idle return is off: this test asserts quiet across a full minute, and a 30 s timeout
                                                             // would sweep the screen out from under it — a repaint that is correct and not the one at issue.
     app.set_settings(obc_app::Settings { idle_return: obc_app::IdleReturn::Never, ..*app.settings() });
-    app.set_routes_with_ids(&[one_route()], &[0]);
+    app.set_routes_with_ids(&routes()[..1], &[0]);
     crate::common::mount_store(&mut app); // a device with a card — START RIDE needs somewhere to record
     let mut host = Frames::new();
 
@@ -103,7 +94,7 @@ fn statistics_inspect_has_no_automatic_snap_back_dirty_edge() {
 
     assert!(host.frame(&mut app, 30, &[step(1)], None, None).map, "the scrub itself dirties the map");
     assert_eq!(host.idle(&mut app, 100), Dirty::CLEAN, "frozen cursor → no idle redraw");
-    assert_eq!(host.idle(&mut app, 30 + 4_000), Dirty::CLEAN, "the old spring-back deadline is gone");
+    assert_eq!(host.idle(&mut app, 30 + 4_000), Dirty::CLEAN, "no spring-back deadline fires");
     assert_eq!(host.idle(&mut app, 60_000), Dirty::CLEAN, "Inspect remains explicit even much later");
 
     assert!(host.frame(&mut app, 60_010, &tap(Button::Back), None, None).map, "Back resets Inspect visibly");
@@ -151,7 +142,7 @@ fn battery_is_polled_on_a_slow_cadence_and_redraws_home_only_on_change() {
 }
 
 /// The riding views do not draw the gauge, so a battery-level change must not dirty the map there:
-/// a stationary rider would otherwise eat a wasted ~97 ms full render every 30 s battery tick.
+/// a stationary rider would otherwise eat a wasted full render every 30 s battery tick.
 #[test]
 fn a_battery_change_does_not_redraw_the_riding_views() {
     let mut app = App::new(AppState::new(0, 0, 0.05)); // [Home, Map] → base is Map, a riding view

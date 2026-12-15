@@ -211,7 +211,7 @@ fn refuse_uncopied(bucket: &Bucket, keys: &[String], roots: &[PathBuf]) -> Resul
         let refused = |text: String| {
             Code::Usage
                 .error(format!("{text}; nothing was deleted"))
-                .fix(format!("Copy the versions first: `obc data source copy {id} --from TARGET`."))
+                .fix(format!("Check the mounted archive roots and restore any missing versions of `{id}` from backup."))
         };
         let Some(bytes) = bucket.read(&format!("sources/{id}/versions.json")).map_err(|e| Code::R2Failed.error(e))?
         else {
@@ -460,6 +460,9 @@ mod tests {
         for device in ["device a", "device b"] {
             let (id, _) = crate::serve::tests::release_at(&target, device, device.as_bytes(), 1, "https://api.test");
             assert!(release::switch(&target, release::serving(&target).unwrap().as_ref(), &id).unwrap());
+        }
+        for key in release::POINTERS {
+            target.put(key, b"{}", &crate::target::Condition::Any).unwrap();
         }
         (scratch, target)
     }

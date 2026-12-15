@@ -5,8 +5,8 @@ use obc_dfu::armer::{arm, confirm_trial, ArmError, ArmIo, ArmTicket, Rollback, S
 use obc_dfu::engine::IoError;
 use obc_dfu::sig::test_key;
 use obc_dfu::{
-    crc32, BootState, Extent, ImageHeader, LastOutcome, OutcomeKind, StagedRef, HEADER_LEN, MAX_EXTENTS, MAX_IMAGE_LEN,
-    SIG_LEN, SIG_SCHEME_ED25519,
+    crc32, verdict, BootState, Extent, ImageHeader, LastOutcome, OutcomeKind, StagedRef, Verdict, HEADER_LEN,
+    MAX_EXTENTS, MAX_IMAGE_LEN, SIG_LEN, SIG_SCHEME_ED25519,
 };
 
 /// An in-memory staged package: the object's bytes, a scripted extent resolve, and injected read
@@ -257,11 +257,26 @@ fn arm_right_after_the_keep_names_the_kept_image_as_rollback() {
             .unwrap();
     let mut io = FakeArmIo::new();
     let ticket = arm(&mut io, &idle, staged(1), Some(snapshot)).expect("arm succeeds");
-    assert_eq!(ticket, ArmTicket { generation: 1, rollback: Rollback::Snapshot });
+    assert_eq!(ticket, ArmTicket { generation: 5, rollback: Rollback::Snapshot });
     assert_eq!(
         io.calls[1],
-        Call::WriteState(Box::new(BootState::Armed { generation: 1, update: staged(1), rollback: Some(snapshot) }))
+        Call::WriteState(Box::new(BootState::Armed { generation: 5, update: staged(1), rollback: Some(snapshot) }))
     );
+}
+
+#[test]
+fn two_arms_in_a_row_get_different_generations_and_a_stale_marker_is_refused() {
+    let mut idle = BootState::Idle { installed: None, previous: None, last_outcome: None };
+    let mut generations = Vec::new();
+    for _ in 0..2 {
+        let generation = arm(&mut FakeArmIo::new(), &idle, staged(1), None).expect("arm succeeds").generation;
+        let trial = BootState::Trial { generation, installed: installed_header(), rollback: None };
+        idle = confirm_trial(&trial).expect("the keep confirms the trial").0;
+        generations.push(generation);
+    }
+    assert_ne!(generations[0], generations[1]);
+    assert_eq!(verdict(&idle, Some(generations[1])), Verdict::Confirmed);
+    assert_eq!(verdict(&idle, Some(generations[0])), Verdict::Reverted, "the first arm's marker");
 }
 
 #[test]

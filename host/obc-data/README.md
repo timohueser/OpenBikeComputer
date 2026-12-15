@@ -13,10 +13,9 @@ not install them.
 Install CMake to read the Bulgarian soil survey's RAR archive.
 `obc data setup` shows what this machine can do and the tools and credentials that it has.
 
-`data/targets.toml` names the targets: `local` (this computer) and `tune-1` and `tune-2` (the tune's
-slots) are folders beside the store, and `prod` the public bucket. The folders have
-`device = false`: a release there may hold the planner alone, as a TrailView tune box does. `prod`
-needs both. A publish or a rollback of `prod` needs the `OBC_R2_*` variables and rclone. The
+`data/targets.toml` names `local`, a folder beside the store, and `prod`, the public bucket.
+With `device = false`, `local` can hold the planner alone. `prod` needs both device and planner.
+A publish or a rollback of `prod` needs the `OBC_R2_*` variables and rclone. The
 settings of a target (region, parts) are in the release that it serves; they need no commit.
 
 | Configuration or credential | Purpose |
@@ -44,23 +43,58 @@ settings of a target (region, parts) are in the release that it serves; they nee
 | `~/.config/openbikecomputer/clms-key.json` | CLMS service key for the CORINE fetch; save the JSON of the token whole, mode 0600 |
 
 Set a source credential in a terminal: `obc data source credential ID` reads its values on standard
-input. The Data screen of the page names each that the sources of an area need.
+input. The Sources screen of the page names each that the sources of an area need.
 Put other secrets, such as the R2 key, in `credentials.env`, never in `tools/obc.local`.
+
+## Bake a test area
+
+From the repository root, choose `--region ID` or `--box west,south,east,north` and a new output
+directory under an existing folder. A bake runs in the foreground and reuses the store. It
+leaves every target alone. Move the result freely. Use `obc data runs RUN` to inspect the work.
+
+```sh
+obc data bake routing --box 7.79,47.99,7.82,48.02 --out /tmp/roads
+obc exec cargo run --release -p planner-router --example query -- /tmp/roads < request.json
+
+obc data bake trailview --box -4.74,56.67,-4.66,56.72 --out /tmp/hills
+obc exec node builder/web/tests/browser/trailview/view.mjs --bake /tmp/hills
+obc exec node builder/web/tests/browser/trailview/shoot.mjs --bake /tmp/hills --gpu --out /tmp/shots
+```
+
+Routing produces an installed graph for a JSON route request. TrailView includes terrain,
+features, ground, rules and four seasons of colour. The viewer starts at the centre of the box
+and computes stamps locally. Add `--with canopy` for prepared forest and `--with snow` for snow
+where covered. Use `--view` with the viewer or
+`--views` with the screenshot tool to choose another camera. Omit `--gpu` for slow software rendering.
+
+Before viewing, install the [browser tools](../../builder/web/tests/browser/) and Chromium,
+run `obc exec npm run build:wasm --prefix builder/web`, then
+`obc exec env -u VITE_PLANNER_CONFIG npm run build:trailview --prefix builder/web`.
+Repeat the last command after building against the browser test fixture.
+
+For a retry, pass `--reuse SCENE` and a fresh `--out DIR`. Use the printed path or the `out`
+of `--json`. A complete matching scene keeps its path. Otherwise the bake exports to `DIR`.
+The [scene contract](../../specs/obc-data-cli.md#trailview-scenes) describes the checks.
+
+Even a tiny box may fetch a whole road extract or a global source. Check `obc data setup`
+and `obc data sources --box W,S,E,N` for availability. TrailView needs prepared colour data.
 
 ## Run
 
 | Command | Action |
 | --- | --- |
 | `obc data` | Show each target and what needs attention |
-| `obc data update local --region ID --add device --add map --add routing --add search` | Set up a fresh target with both catalogs, bake and switch |
+| `obc data update local --region ID --dry-run` | Review a fresh planner preview with map, routing and search |
+| `obc data update local --region ID --add device --dry-run` | Review a candidate with both catalogs for publication |
 | `obc data update local` | Bake what is stale, keep the rest, switch, in a run that closing the terminal does not stop |
 | `obc data update local --region dach --dry-run` | Review the update in a run: fetch what it reads, with progress, and bake nothing. The review says what bakes and why, the cost, and its id; `obc data runs RUN` gives it again |
-| `obc data update local --expect ID` | Start the update only when its review still has this id |
+| `obc data update local --region dach --expect ID` | Repeat the reviewed settings with the approved ID to start |
 | `obc data update local --add snow` | Switch on an optional [planner part](../../specs/obc-data-products.md#planner). `--remove snow` switches it off. |
 | `obc data update local --source geofabrik-extracts@2026-12-01` | Bake the road data of that day in every area: Geofabrik keeps the days of about the last month and the first of each month |
 | `obc data update local --only LAYER` | Bake a layer again after a code change with the same version |
-| `obc data update local --keep planner/terrain,planner/trailview-features` | Keep these layers as the target serves them; the other layers take the new road data |
-| `obc data publish prod --dry-run` | Review a publish to `prod` of what `local` serves; the owner approves its id |
+| `obc data update local --refresh trailview --dry-run` | Review an update that also brings TrailView features and ground up to the served roads |
+| `obc data update local --refresh terrain --dry-run` | Review an update that also brings the terrain coastline and peak corrections up to the served roads |
+| `obc data publish prod` | Review what riders would get from `local`. The owner approves the review ID |
 | `obc data publish prod --expect ID` | Publish the approved review to riders; asks, or `--yes` without a terminal. It waits up to 24 h until the follower serves the release |
 | `obc data rollback local` | Serve the rollback release again; a second rollback undoes it |
 | `obc data source refresh natural-earth` | Move a `digest` source to upstream's newest version |
@@ -84,16 +118,18 @@ time: the run holds `lock.json` of the target, and another run refuses to start.
 or stops frees the lock. A crash or an out-of-memory kill keeps it; on Linux the next run of the same
 store takes it over, and elsewhere `obc data unlock TARGET` frees it.
 
-On the Bake screen of the page, choose the area and the contents, then **Review**. The plan
-run shows each download, then the review. **Start the bake** runs that plan. When newer road data
-is out than `local` serves, **Refresh road data** plans the same contents again and keeps TrailView
-and the terrain as baked.
+**Bake** opens on local and published coverage and any unfinished local bake. Choose an area
+and additions, then **Review local bake**. Review can download inputs. **Start local bake**
+changes this computer. **Releases** has the separate publication review and rollback.
 
-On the Data screen, choose the area: the table lists each source that its bake reads, on disk,
-missing or running, with the road data day that Bake offers. **Get the N missing** lists what it
-fetches and prepares, in order, and **Start** runs it as one `obc data get`. Stop on a running row
-stops that whole run; Resume gets a stopped source again. A prepare of some article languages only
-is a command of a terminal, such as the wiki row of the table above.
+An existing release keeps its choices. `--add trailview` includes features, rules, ground and
+colour. Complete a partial selection explicitly before adding forest (`--add trailview-canopy`).
+A road update can leave terrain and TrailView behind. Their refreshes use served roads.
+Preparing national heights is separate and can change routing across the entire region.
+
+**Sources** shows missing inputs and credentials. Review a single source or **Get the N missing**
+before starting a get. Stopping a running row stops that whole run. Resume gets a stopped
+source again. Use the terminal to prepare a subset of article languages.
 
 The [page README](../../builder/web/src/components/data/README.md) covers the page.
 

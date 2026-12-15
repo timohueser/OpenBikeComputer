@@ -9,10 +9,9 @@ use std::path::Path;
 use obc_bake::coverage::Coverage;
 use obc_data::engine::{Client, Input, Layer, LayerFile, Reader, Run, Shape, Step};
 use obc_data::prepared::Manifest;
-use obc_data::product::{version, Inputs, Pointer, Product, Steps, Unplanned, Wanted};
+use obc_data::product::{version, Addition, Inputs, Pointer, Product, Steps, Unplanned, Wanted};
 use obc_data::regions::{geofabrik, Area, Regions};
 use obc_data::release::{Output, Release};
-use obc_data::settings::Settings;
 use obc_data::sources::attribution;
 use obc_data::store::Store;
 use obc_dem::step::GLO30;
@@ -25,6 +24,8 @@ use crate::readers::{IOS, WEB_PLANNER};
 use crate::region_sources::OSM;
 use crate::{functions, python};
 
+mod bake;
+pub use bake::BAKES;
 pub(crate) mod catalog;
 mod climate;
 #[cfg(test)]
@@ -138,9 +139,32 @@ pub fn colour_year() -> Result<u16, String> {
 
 pub struct Planner;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Goal {
+    Release,
+    Routing,
+    TrailView,
+}
+
 const REQUIRED_PARTS: [&str; 3] = ["map", "routing", "search"];
 
 impl Product for Planner {
+    // All other reads follow the release, including bounded OSM for navigation and
+    // search, the terrain grid for TrailView, and the reference heights for routing.
+    fn refreshes(&self) -> &'static [obc_data::product::Refresh] {
+        use crate::region_sources::MERGED;
+        use obc_data::product::Refresh;
+        static RULES: &[Refresh] = &[
+            Refresh { name: "terrain", input: MERGED, layers: &[PLANNER_TERRAIN.name] },
+            Refresh {
+                name: "trailview",
+                input: MERGED,
+                layers: &[PLANNER_TRAILVIEW_FEATURES.name, PLANNER_TRAILVIEW_GROUND.name],
+            },
+        ];
+        RULES
+    }
+
     fn name(&self) -> &'static str {
         "planner"
     }
@@ -204,26 +228,28 @@ impl Product for Planner {
         catalog::verify(root, previous, release, store)
     }
 
-    fn optional(&self) -> &'static [&'static str] {
-        &[
-            "map",
-            "routing",
-            "route-facts",
-            "route-sources",
-            "search",
-            "climate",
-            "snow",
-            "trailview-features",
-            "trailview-rules",
-            "trailview-ground",
-            "trailview-colour",
-            "trailview-canopy",
-        ]
-    }
-
-    /// The planner bakes while one of its parts is on.
-    fn on(&self, settings: &Settings) -> bool {
-        settings.layers.iter().any(|layer| self.optional().contains(&layer.as_str()))
+    fn additions(&self) -> &'static [Addition] {
+        const ADDITIONS: &[Addition] = &[
+            Addition {
+                parts: &["trailview-features", "trailview-rules", "trailview-ground", "trailview-colour"],
+                source: Some("colour"),
+                ..Addition::single("trailview")
+            },
+            Addition {
+                requires: Some((
+                    "trailview",
+                    "Forest needs all of TrailView. Complete TrailView or remove forest first.",
+                )),
+                source: Some("forest"),
+                model_prefix: Some("canopy-"),
+                ..Addition::single("trailview-canopy")
+            },
+            Addition { source: Some("snow"), ..Addition::single("snow") },
+            Addition { source: Some("climate"), ..Addition::single("climate") },
+            Addition::single("route-facts"),
+            Addition::single("route-sources"),
+        ];
+        ADDITIONS
     }
 
     fn required(&self) -> &'static [&'static str] {
@@ -247,15 +273,18 @@ impl Planner {
         store: &Store,
         osmium: Result<(), String>,
     ) -> Result<Steps, Unplanned> {
-        let missing = self.missing_parts(&inputs.settings);
-        if !missing.is_empty() {
-            return Err(invalid(format!(
-                "This target lacks {}. Use `--add` to switch on the missing parts.",
-                missing.join(", ")
-            )));
-        }
+        Self::build(root, inputs, regions, store, osmium, Goal::Release)
+    }
+
+    fn build(
+        root: &Path,
+        inputs: &Inputs,
+        regions: &Regions,
+        store: &Store,
+        osmium: Result<(), String>,
+        goal: Goal,
+    ) -> Result<Steps, Unplanned> {
         let config = config().map_err(Unplanned::Failed)?;
-        let origins = catalog::publication(root).map_err(Unplanned::Failed)?;
         let id = &inputs.settings.region;
         let region = regions.get(id).ok_or_else(|| Unplanned::Failed(format!("no region `{id}`")))?;
         // A region without a time zone, such as a box, gives the times of the search in UTC.
@@ -265,43 +294,44 @@ impl Planner {
         let glo30 = version(inputs, store, GLO30, &[]).map_err(Unplanned::Failed)?.map_err(|fetch| wanted.push(fetch));
         let selection = crate::region_sources::resolve(inputs, regions, store, &mut wanted)?;
         let tile_list = text(inputs, store, TILE_LIST, &[], &mut wanted)?;
-        let assets = vec![
-            snapshot(inputs, store, "protomaps-assets", Vec::new(), &mut wanted)?,
-            snapshot(inputs, store, "tangrams-icons", Vec::new(), &mut wanted)?,
-        ];
-        let model = snapshot(inputs, store, "query-model", Vec::new(), &mut wanted)?;
-        let country_data = snapshot(inputs, store, "nominatim-country-data", Vec::new(), &mut wanted)?;
         let (Some(selection), Some(tile_list), Ok(glo30)) = (selection, tile_list, glo30) else {
             return Err(Unplanned::NeedsFetch(wanted));
         };
-        let countries = match &region.countries[..] {
-            [] => {
-                let Some(body) = text(inputs, store, crate::device::catalog::INDEX, &[], &mut wanted)? else {
-                    return Err(Unplanned::NeedsFetch(wanted));
-                };
-                let index = geofabrik::parse(body.as_bytes()).map_err(Unplanned::Failed)?;
-                let mut countries: Vec<String> = selection
-                    .sources
-                    .iter()
-                    .filter_map(|source| index.get(&source.id))
-                    .flat_map(|area| area.countries.clone())
-                    .collect();
-                countries.sort();
-                countries.dedup();
-                countries
-            }
-            countries => countries.to_vec(),
-        };
-        if countries.is_empty() {
-            return Err(invalid(format!("the Geofabrik areas of region `{id}` name no country, which search needs")));
-        }
         let land: HashSet<&str> = tile_list.lines().map(str::trim).collect();
         let requested = Coverage::union(&selection.outlines.iter().collect::<Vec<_>>())
             .ok_or_else(|| Unplanned::Failed("cannot union planner region coverage".into()))?;
         let (west, south, east, north) = requested.bbox();
         let bounds = [west, south, east, north].map(|udeg| udeg as f64 / 1e6);
         let areas = reach(&selection.outlines, bounds, config.osm.margin_m);
-        let osm = crate::region_sources::chain(&selection, &osmium)?;
+        let mut steps = crate::region_sources::chain(&selection, &osmium)?;
+        let terrain_areas: Vec<_> = areas.iter().map(|area| terrain::zoom_10_neighbourhood(*area)).collect();
+        let reference = terrain::reference(inputs, store, &terrain_areas, &mut wanted)?;
+        let heights = |areas: &[[f64; 4]]| terrain::tiles(areas, &land, &glo30);
+        let coverage = terrain::zoom_10_neighbourhood(bounds);
+        let terrain = || terrain::step(coverage, &terrain_areas, heights(&terrain_areas), reference.as_ref());
+
+        if goal == Goal::TrailView {
+            osmium.map_err(Unplanned::Invalid)?;
+            let sea = snapshot(inputs, store, "water-polygons", Vec::new(), &mut wanted)?;
+            let preview = |part: &str| {
+                matches!(part, "trailview-rules" | "trailview-ground" | "trailview-colour")
+                    || (part == "trailview-canopy" && on("canopy"))
+            };
+            let mut layers =
+                trailview::layers(root, inputs, store, &preview, (bounds, &requested), &config.trailview, &mut wanted)?;
+            if on("snow") {
+                layers.extend(snow::steps(inputs, store, (bounds, &requested), config.snow.seasons, &mut wanted)?);
+            }
+            if !wanted.is_empty() {
+                return Err(Unplanned::NeedsFetch(wanted));
+            }
+            let terrain = terrain();
+            let grid = grids::map_grid(&terrain, "terrain", None, bounds);
+            steps.extend(reference);
+            steps.extend([terrain, grid, trailview::features(bounds, sea)?]);
+            steps.extend(layers.into_iter().filter(|s| !s.name.ends_with("/grid")));
+            return Ok(steps.into());
+        }
         // The TrailView steps read `planner/osm`: they look past the bounds. A region without a box
         // is its whole extracts, so it passes them on as they are.
         let leaves = regions.leaves(id).map_err(Unplanned::Failed)?;
@@ -324,6 +354,49 @@ impl Planner {
             run: Run::Rust(run),
             client: Client::None,
         };
+        // The last part of the id: the old planner names its files after it.
+        let name = region.id.rsplit('/').next();
+        routing::validate(&config.routing, id)?;
+        let reference_name = reference.as_ref().map(|step| step.name.clone());
+        let road_heights = || heights(&areas).into_iter().chain(reference_name.as_deref().map(Input::step)).collect();
+        if goal == Goal::Routing {
+            if !wanted.is_empty() {
+                return Err(Unplanned::NeedsFetch(wanted));
+            }
+            steps.extend(reference);
+            steps.push(cut);
+            steps.extend(routing::steps(&config.routing, name, bounds, &areas, road_heights(), None));
+            return Ok(steps.into());
+        }
+        let terrain = terrain::split(terrain(), coverage, &terrain_areas, reference.as_ref());
+        let origins = catalog::publication(root).map_err(Unplanned::Failed)?;
+        let assets = vec![
+            snapshot(inputs, store, "protomaps-assets", Vec::new(), &mut wanted)?,
+            snapshot(inputs, store, "tangrams-icons", Vec::new(), &mut wanted)?,
+        ];
+        let model = snapshot(inputs, store, "query-model", Vec::new(), &mut wanted)?;
+        let country_data = snapshot(inputs, store, "nominatim-country-data", Vec::new(), &mut wanted)?;
+        let countries = match &region.countries[..] {
+            [] => {
+                let Some(body) = text(inputs, store, crate::device::catalog::INDEX, &[], &mut wanted)? else {
+                    return Err(Unplanned::NeedsFetch(wanted));
+                };
+                let index = geofabrik::parse(body.as_bytes()).map_err(Unplanned::Failed)?;
+                let mut countries: Vec<String> = selection
+                    .sources
+                    .iter()
+                    .filter_map(|source| index.get(&source.id))
+                    .flat_map(|area| area.countries.clone())
+                    .collect();
+                countries.sort();
+                countries.dedup();
+                countries
+            }
+            countries => countries.to_vec(),
+        };
+        if countries.is_empty() {
+            return Err(invalid(format!("the Geofabrik areas of region `{id}` name no country, which search needs")));
+        }
         let mut reads = vec![Input::step(cut.name.clone())];
         for source in BASEMAP_SOURCES {
             let mut input = snapshot(inputs, store, source, Vec::new(), &mut wanted)?;
@@ -344,36 +417,23 @@ impl Planner {
             &["basemap.pmtiles"],
         );
 
-        let terrain_areas: Vec<_> = areas.iter().map(|area| terrain::zoom_10_neighbourhood(*area)).collect();
-        let reference = terrain::reference(inputs, store, &terrain_areas, &mut wanted)?;
-        let heights = |areas: &[[f64; 4]]| terrain::tiles(areas, &land, &glo30);
-        let terrain = terrain::step(
-            terrain::zoom_10_neighbourhood(bounds),
-            &terrain_areas,
-            heights(&terrain_areas),
-            reference.as_ref(),
-        );
-        // The last part of the id: the old planner names its files after it.
-        let name = region.id.rsplit('/').next();
-        routing::validate(&config.routing, id)?;
         // The part `route-sources` adds the routes of the second sources to the catalog.
         let route_sources = match on("route-sources") {
             true => routing::route_source_step(root, inputs, store, (countries.as_slice(), bounds), &mut wanted)?,
             false => None,
         };
-        let reference_name = reference.as_ref().map(|step| step.name.clone());
-        let road_heights = || heights(&areas).into_iter().chain(reference_name.as_deref().map(Input::step)).collect();
         let routing = routing::steps(&config.routing, name, bounds, &areas, road_heights(), route_sources.as_ref());
         let assets =
             python(&PLANNER_BASEMAP, "planner/assets", assets, json!({}), ("tools.planner_assets", None), &["assets"]);
         let content = crate::device::content_declarations(inputs, store, &selection)?;
         let search = search::steps(model, country_data, &content, name, bounds, &countries, time_zone);
-        let mut steps = osm;
         steps.extend(content.steps);
         steps.extend(reference);
         steps.extend(route_sources);
-        steps.extend([cut, terrain]);
+        steps.push(cut);
+        steps.extend(terrain);
         steps.extend(routing);
+        steps.push(routing::overlays());
         steps.push(assets);
         steps.extend(search);
         steps.push(basemap);
@@ -389,17 +449,13 @@ impl Planner {
         } else {
             None
         };
-        let mut layers =
-            trailview::layers(root, inputs, store, &on, (bounds, &requested), &config.trailview, &mut wanted)?;
-        if on("trailview-canopy") {
-            layers.extend(trailview::canopy(inputs, store, (bounds, &requested), &mut wanted)?);
-        }
+        let layers = trailview::layers(root, inputs, store, &on, (bounds, &requested), &config.trailview, &mut wanted)?;
         // The listing repeats after each fetch round. Build the stamp bundle only for the final list.
         if !wanted.is_empty() {
             return Err(Unplanned::NeedsFetch(wanted));
         }
         if let Some(sea) = sea {
-            steps.extend(trailview::features(root, bounds, sea)?);
+            steps.extend([trailview::features(bounds, sea)?, trailview::stamps(root, bounds)?]);
         }
         steps.extend(layers);
         if on("route-facts") {
@@ -456,14 +512,27 @@ fn prepared(
         }
     };
     let Some(manifest) = crate::device::manifest(store, id, &pinned, wanted)? else { return Ok(None) };
-    let fix = format!("Fix: obc data source prepare {id} --region {}", inputs.settings.region);
+    let fix = || {
+        let region = &inputs.settings.region;
+        let regions = inputs.settings.regions().ok();
+        let area = match regions.as_ref().and_then(|r| r.get(region)).map(|r| &r.area) {
+            Some(Area::Box { bbox }) => format!("--box {},{},{},{}", bbox.west, bbox.south, bbox.east, bbox.north),
+            Some(Area::Geofabrik { areas }) if region == "areas" => format!("--region {}", areas.join(",")),
+            _ => format!("--region {region}"),
+        };
+        format!("Fix: obc data source prepare {id} {area} --dry-run")
+    };
     if manifest.format != format {
         let held = manifest.format;
-        return Err(invalid(format!("{id}@{} is of format {held}, not {format}. {fix}", manifest.version)));
+        return Err(invalid(format!("{id}@{} is of format {held}, not {format}. {}", manifest.version, fix())));
     }
     if !needed.is_subset(&covered(&manifest)?) {
         let region = &inputs.settings.region;
-        return Err(invalid(format!("{id}@{} does not cover all of the region `{region}`. {fix}", manifest.version)));
+        return Err(invalid(format!(
+            "{id}@{} does not cover all of the region `{region}`. {}",
+            fix(),
+            manifest.version
+        )));
     }
     let files = manifest.files.into_iter().map(|file| file.path).filter(|path| needed.contains(path)).collect();
     Ok(Some((pinned, files)))

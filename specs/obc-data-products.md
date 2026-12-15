@@ -167,7 +167,7 @@ terrain areas and the ring around each in the version of `terrain` that the targ
 | `planner/osm/bounds` | `planner/osm` | For a region with a box, `polygon`: the GeoJSON multipolygon of the union of the box of each selected outline, widened by `osm.margin_m`, within ±180° and ±90°. For a region without a box, `path`: `osm.pbf` | `osm.pbf`: for a region with a box, the `osmium extract --strategy smart -S types=multipolygon,boundary --set-bounds --generator obc-data` of `polygon`, in which each multipolygon and each boundary that `polygon` touches is complete, and the metrics name the version (`osmium`). For a region without a box, `planner/osm` as it is: its extracts are its whole area |
 | `planner/basemap` | `planner/osm/bounds`; The selected jar of `protomaps-basemaps`; `natural-earth`, `water-polygons`, `land-polygons`, `daylight-landcover`, `qrank`, `pgf-encoding` | `areas`, the reach; `attribution` of `osm-planet`, `natural-earth` and `daylight-landcover` | `basemap.pmtiles`: the Protomaps map at zooms 0 to 14, only the tiles that meet an area. Its bounds are the box of the areas, the bounds of the region |
 | `planner/reference` | `terrain`, without params: the mean blocks of the tiles in the terrain areas and in the ring of tiles around each, and `index.json`; only when the version has one of them | `source` and `tiles` as for `device/reference`, for those tiles; `pool`: `mean` | `reference/`: the mean archive of those tiles. A Python step with the group `terrain-reference` |
-| `planner/terrain` | The GLO-30 tiles of the terrain areas; `planner/reference` when there is one; `planner/osm` | `bounds`: west, south, east and north of the zoom 10 tiles that the bounds of the region touch and of their neighbours; `areas`: the terrain areas, each `[west, south, east, north]`; only a tile that meets one is baked; `attribution`: the credit of GLO-30; `osm_attribution`: the credit of `osm-planet` | `terrain.mbtiles`: the terrain tiles of [the planner release](planner-release.md#terrain-tiles), the bytes that `planner-dem` writes from the same tiles, archive and OSM. An update with `--keep planner/terrain` leaves the terrain on the extracts of its last bake (see [Update](obc-data-targets.md#update)). Where GLO-30 has weight, its heights follow the OSM within 300 m of `bounds` (`host/obc-dem/src/shape.rs`): the water side of `natural=coastline` is at 0 m up to 45 m from the line; within 45 m of the top of GLO-30 within 30 m of a `natural=peak` or `natural=volcano` with a numeric `ele`, the cone of its flanks continued from 45 m and 90 m, only rising and never above `ele`. With OSM, the metrics name the Osmium version (`osmium`) |
+| `planner/terrain` | The GLO-30 tiles of the terrain areas; `planner/reference` when there is one; `planner/osm` | `bounds`: west, south, east and north of the zoom 10 tiles that the bounds of the region touch and of their neighbours; `areas`: the terrain areas, each `[west, south, east, north]`; only a tile that meets one is baked; `attribution`: the credit of GLO-30; `osm_attribution`: the credit of `osm-planet` | `terrain.mbtiles`: the terrain tiles of [the planner release](planner-release.md#terrain-tiles), with the same tile pixels as `planner-dem` for the same tiles, archive and OSM. A split release writes the overview and local inputs described below. The [release rules](obc-data-layers.md#state-of-a-layer) allow older OSM corrections until a terrain refresh. Where GLO-30 has weight, its heights follow the OSM within 300 m of `bounds` (`host/obc-dem/src/shape.rs`): the water side of `natural=coastline` is at 0 m up to 45 m from the line; within 45 m of the top of GLO-30 within 30 m of a `natural=peak` or `natural=volcano` with a numeric `ele`, the cone of its flanks continued from 45 m and 90 m, only rising and never above `ele`. With OSM, the metrics name the Osmium version (`osmium`) |
 | `planner/routing-source` | `planner/osm/bounds` | `bounds` | `source/`: the ways with their node references, tags and facts, the relations, the present node members, the turn rules of the relations, the closure sets, `source.json` (the counts of the import, the SHA-256 of the PBF from `layer_files`) and `layout.json`. The columns are stored columns of `planner/router-build/src/column.rs`: little-endian values of one type each, which `layout.json` names with their count. The import applies the country access defaults |
 | `planner/routing-roads` | `planner/routing-source`, the GLO-30 tiles of the reach, and `planner/reference` when there is one. The heights of the roads are those of `planner/terrain` without the OSM corrections | `bounds`; `terrain_attribution`: the credit of GLO-30; `cell_sizes`: `routing.cell_sizes` of `data/planner.toml`, the largest number of junctions in a cell of level 1, 2, …: 1 to 8 increasing values, the first from 2 to 2^24 − 1. The step list checks `cell_sizes` when it is built | `roads/`: the junctions and the roads in cell order, the roads with their heights, the cells with their sizes (`cells.*`, the `levels` of `package.json`), the forbidden turns, the closure sets, the road topology, `roads.json` (the warnings of `package.json`, the identities of the PBF and the terrain) and `layout.json` |
 | `planner/routing-costs` | `planner/routing-source`, `planner/routing-roads` | `bounds`, `profiles` | `costs/`: the cost dictionary and, for each profile `<i>` in order, `<i>.bases`, `<i>.totals`, `<i>.turns` and `<i>.snap`; for each level `<l>`, the cost tables of its cells, `tables.<l>.bytes` and `tables.<l>.at`; `costs.json` (the profile IDs) and `layout.json` |
@@ -196,9 +196,26 @@ terrain areas and the ring around each in the version of `terrain` that the targ
 | `planner/trailview-colour` | The files of `colour`, as for the material | `bounds`, `year`, `variant` (`trailview.colour`); `attribution` of `sentinel-2-mosaics` with the year | `q1.pmtiles` to `q4.pmtiles`: [the colour archives](trailview-tiles.md#colour) |
 | `planner/trailview-canopy` | The blocks of [`forest`](obc-data-producers.md#forest) that the outline of the region meets, as `forest` defines them. A version that lacks one of those blocks refuses | `bounds`; `attribution`: the credits of the canopy models with a tile in those blocks and of the leaf type | `trailview-canopy.pmtiles`: [the canopy archive](trailview-tiles.md#canopy) |
 
+A planner release covering more than one zoom 7 square splits terrain at the pack boundary.
+`planner/terrain` renders zooms 0–6 once. Its `parts` option maps each `X-Y` to the intersection
+of its zoom 7 square and the terrain bounds. Only squares meeting the terrain areas participate.
+The step extracts the coastline and summit features once, then writes the features within reach
+of each square and its local reference index under `parts/X-Y/`. The overview reads the entire
+cut of the prepared mean archive, which routing also uses.
+
+Each `planner/terrain/detail/X-Y` renders zooms 7–13 to its own `terrain.mbtiles`. A tile belongs
+to its zoom 7 ancestor. Its samples use the same global pixel centres as a single render.
+The square reads its local files, the GLO-30 squares in sampling range and the reference tiles
+in its reach, including the ring for blending across edges. `planner/terrain/packs/X-Y` and
+`planner/terrain/packs/overview` pack each result independently. `planner/terrain/grid` joins
+the current packs, rejects duplicate paths and publishes one TileJSON with combined credits
+and the overview's complete source hashes. Its `source` maps each packing step to its input
+MBTiles size and digest. A release within one square and a standalone TrailView bake use one
+MBTiles file and pack it directly.
+
 Each map producer has a `planner/<kind>/grid` step, where `<kind>` is `basemap`, `places`,
 `terrain`, `overlays`, `climate`, `trailview-features`, `trailview-stamps`,
-`trailview-ground`, `trailview-canopy` or `ways`. It reads only the archive of its producer.
+`trailview-ground`, `trailview-canopy` or `ways`. Except for split terrain it reads only the archive of its producer.
 `planner/trailview-colour/<archive>/grid` reads one archive of the colour step, as the kind
 `trailview-colour-<archive>`. `planner/snow/<kind>/grid` reads one archive of the snow step, as the
 kind `snow`, `snow-levels` or `snow-seasons`. It reads terrain MBTiles row by row, with the header and
@@ -212,13 +229,12 @@ as `maps/<kind>.json`, with the transport rules of [the offline contract](planne
 The step writes the packed bytes in `objects/<transport sha256>`, and selects `objects` and
 `index.json` for clients. Its `index.json` has `format: 1`, `kind`, `files`,
 `source` and `metadata`. `files` maps logical names to source and transport hashes, sizes and
-encoding. `source` names the archive or the MBTiles that it reads. `metadata`
+encoding. `source` identifies the input archive or archives. `metadata`
 is the TileJSON. Empty terrain has TileJSON and no tile archives.
 
-Every target publishes the planner catalog pointer and requires `map`, `routing` and `search`.
-It publishes the device catalog pointer too and requires `device`, unless it is a `dir` target with
-[`device = false`](obc-data-targets.md#datatargetstoml). Before source discovery or review, update
-planning refuses an incomplete selection and names the missing parts to switch on with `--add`.
+Every release includes the planner catalog with `map`, `routing` and `search`. The update
+includes `device` automatically unless a folder has [`device = false`](obc-data-targets.md#datatargetstoml).
+Such a folder starts with the planner alone. Add `device` for a production candidate.
 Without `device`, the planner still lists the landmark and peak content that its search reads.
 On a full target, `--only planner/routing` can still select the routing layer for a re-bake.
 
@@ -227,6 +243,10 @@ cells and overlays grids and the steps `planner/routing-ways`, `planner/ways` an
 `search` makes the model and the two search grids. The optional parts `route-facts`, `route-sources`,
 `climate`, `snow`, `trailview-features`, `trailview-rules`, `trailview-ground`, `trailview-colour`
 and `trailview-canopy` make their own steps while they are on.
+`--add trailview` selects features, rules, ground and colour together. `--remove trailview`
+removes all four. An explicit member flag edits just that member. A partial selection stays
+partial until edited. Adding forest (`trailview-canopy`) requires the full bundle. Remove
+forest first or in the same edit when removing TrailView.
 `trailview-features` makes the stamps step too.
 `trailview-ground` makes the material, lithology and region steps, and needs `trailview-rules`.
 `route-sources` makes the step `planner/route-sources`, which adds the routes of the second

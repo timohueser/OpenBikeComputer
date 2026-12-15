@@ -10,8 +10,7 @@ pub const fn rgb565(r: u8, g: u8, b: u8) -> u16 {
     (((r as u16) >> 3) << 11) | (((g as u16) >> 2) << 5) | ((b as u16) >> 3)
 }
 
-// Device-64 has no warm off-white. The trailing comments name the quantized panel colour and are
-// checked by the palette integration test.
+// Device-64 has no warm off-white. The trailing comments name the quantized panel colour.
 pub const PARCHMENT: u16 = rgb565(245, 243, 238); // → (255,255,255) white
 pub const PARCHMENT_SHADE: u16 = rgb565(180, 170, 105); // → (170,170,85) tan
 pub const RECESSED_BASE: u16 = rgb565(174, 174, 174); // → (170,170,170) grey

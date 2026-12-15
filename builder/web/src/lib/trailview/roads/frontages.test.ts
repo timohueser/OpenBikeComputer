@@ -16,7 +16,7 @@ const homes = Array.from({ length: 60 }, (_, i) => {
     return { rings: [xy(x, y, x + 17, y, x + 17, y + 16, x, y + 16)], outer: [true] };
 });
 const tile = (lines: Line[], buildings = homes): Shapes => ({
-    zoom: 13, lines, buildings, lakes: [], seas: [], areas: [], pads: [], crossings: [], bridges: [],
+    zoom: 13, lines, buildings, lakes: [], seas: [], areas: [], pads: [], bridges: [],
 });
 const sites = (shapes: Shapes, owns = (_x: number) => true) =>
     frontages({ shapes, cores: coresOf(shapes), owns, cornered: () => false, taken: [] });

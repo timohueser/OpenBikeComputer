@@ -1,6 +1,7 @@
 {
     "id": "2026-10-12-093055",
     "args": ["update", "local", "--add", "climate", "--expect", "b77c333333333333333333333333333333333333333333333333333333333333"],
+    "intent": {"review_args": ["update", "local", "--add", "climate", "--dry-run"], "planning": false, "only": [], "refresh": null, "sources": []},
     "pid": 48211,
     "state": "failed",
     "started": "2026-10-12T09:30:55Z",
@@ -19,11 +20,11 @@
     "steps": [],
     "bytes_fetched": 0,
     "bytes_built": 7381975040,
-    "error": {"code": "failed", "message": "planner/search failed: the store disk is full", "fix": "Free space with `obc data clean --apply`, or move the store to a larger disk. Then resume.", "kept": ["device/landmarks", "device/map", "planner/search/pois"]},
+    "error": {"code": "failed", "message": "planner/search failed: the store disk is full", "fix": "Free disk space, then review again.", "kept": ["device/landmarks", "device/map", "planner/search/pois"]},
     "log": ["10:40:57 planner/search records 10.1 M of 10.5 M", "10:41:09 planner/search sqlite3.OperationalError: database or disk is full", "10:41:09 run planner/search failed; stopping admitted work", "10:41:11 run local lock released · local unchanged"],
     "log_path": "/Users/rider/.cache/openbikecomputer/store/runs/2026-10-12-093055/log",
     "switched": [],
     "region": "freiburg",
-    "parts": ["device", "map", "search"],
+    "parts": ["climate", "device", "map", "routing", "search"],
     "review": null
 }

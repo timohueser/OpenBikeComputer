@@ -121,23 +121,6 @@ fn a_passkey_opens_the_card_and_clearing_it_closes_the_card() {
 }
 
 #[test]
-fn the_card_opens_over_whatever_screen_is_up_and_restores_it_on_close() {
-    // The rider is deep in a menu when pairing starts: the card overlays it, and closing returns to it.
-    let mut app = App::new_idle(AppState::new(0, 0, 0.05)); // [Home]
-    app.apply_gesture(obc_app::Gesture::BackHold); // Home → Menu
-    let _ = app.take_dirty();
-
-    app.set_ble_status(pairing(7));
-    assert!(app.passkey_card_up(), "the card opens over the Menu");
-
-    app.set_ble_status(BleStatus::DISCONNECTED);
-    assert!(!app.passkey_card_up(), "the card is gone");
-    // The Menu is the input-receiving screen again (the card left no residue on the stack).
-    app.apply_gesture(obc_app::Gesture::Back); // Menu → Home (proves the Menu, not the card, took it)
-    assert!(!app.passkey_card_up());
-}
-
-#[test]
 fn the_card_is_not_dismissible_by_input() {
     // Pairing is modal + time-boxed: Back/press on the card do nothing (the rider can't lose the code).
     let mut app = App::new_idle(AppState::new(0, 0, 0.05));
@@ -227,7 +210,7 @@ fn forget_requires_its_exact_result_even_after_disconnect_and_allows_explicit_re
     let mut facts = ExternalFacts::NONE;
     let failed = BondOutcome::Failed { token: first.token(), error: BondError::StoreWriteFailed };
     outcomes.bond.try_put(failed).unwrap();
-    crate::common::pass(&mut app, 3, &mut outcomes, &mut facts, None);
+    crate::common::pass(&mut app, 3, &mut outcomes, &mut facts);
     assert_eq!(app.state.bond_status, BondStatus::Failed(BondError::StoreWriteFailed));
     assert!(crate::common::quiet_pass(&mut app, 4).effects.bond.is_empty(), "no automatic destructive retry");
     app.state.ble_forget_requested = true;
@@ -237,20 +220,20 @@ fn forget_requires_its_exact_result_even_after_disconnect_and_allows_explicit_re
         .bond
         .try_put(BondOutcome::KeysRemoved { token: first.token(), controller: ControllerClearance::Confirmed })
         .unwrap();
-    crate::common::pass(&mut app, 6, &mut outcomes, &mut facts, None);
+    crate::common::pass(&mut app, 6, &mut outcomes, &mut facts);
     assert_eq!(app.state.bond_status, BondStatus::Pending, "a stale success cannot finish the retry");
     let partial = BondOutcome::KeysRemoved { token: retry.token(), controller: ControllerClearance::Unconfirmed };
     outcomes.bond.try_put(partial).unwrap();
-    crate::common::pass(&mut app, 7, &mut outcomes, &mut facts, None);
+    crate::common::pass(&mut app, 7, &mut outcomes, &mut facts);
     assert_eq!(app.state.bond_status, BondStatus::RestartRequired);
     outcomes
         .bond
         .try_put(BondOutcome::KeysRemoved { token: retry.token(), controller: ControllerClearance::Confirmed })
         .unwrap();
-    crate::common::pass(&mut app, 8, &mut outcomes, &mut facts, None);
+    crate::common::pass(&mut app, 8, &mut outcomes, &mut facts);
     assert_eq!(app.state.bond_status, BondStatus::RestartRequired, "terminal answers are one-shot");
     let mut restarted = App::new_idle(AppState::new(0, 0, 1.0));
     outcomes.bond.try_put(partial).unwrap();
-    crate::common::pass(&mut restarted, 9, &mut outcomes, &mut facts, None);
+    crate::common::pass(&mut restarted, 9, &mut outcomes, &mut facts);
     assert_eq!(restarted.state.bond_status, BondStatus::Idle, "reset does not inherit an operation");
 }

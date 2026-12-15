@@ -133,7 +133,7 @@ pub(crate) fn home<'a>(roots: &'a [PathBuf], id: &str) -> Option<&'a PathBuf> {
     roots.iter().find(|root| path(root, id).is_dir())
 }
 
-/// The root that a prepare or a copy of `id` writes: its home, else the first root with
+/// The root that a prepare of `id` writes: its home, else the first root with
 /// [`crate::store::RESERVE`] free. Refused without a root, and while a root does not exist.
 pub(crate) fn place(roots: &[PathBuf], id: &str) -> Result<PathBuf, String> {
     if roots.is_empty() {

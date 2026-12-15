@@ -388,7 +388,7 @@ fn gpu_check(out: &std::path::Path, places: &[(String, f64, f64)], dir: &std::pa
                     let graph = obc_ground_plan::cell::cell_graph(key, &input, rules);
                     let mut words = records::build(&graph, &input, rules, key, 0, true).near.words;
                     // Storey segments follow the ceilings in the viewer's height bins.
-                    records::storeys(&graph, &input, rules, key, &mut words);
+                    records::storeys(&graph, &input, rules, key, &mut words, false);
                     e.insert((blocks.len(), input));
                     blocks.extend(words);
                 }

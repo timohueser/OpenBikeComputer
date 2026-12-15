@@ -46,15 +46,16 @@ impl JourneyScreen {
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
         match self.rows.handle(g, &[Guard::Press]) {
             CardEvent::Dismiss => {
-                cx.find.action = if self.resume { Action::DismissResume } else { Action::DismissArrival };
+                cx.action =
+                    super::Action::Find(if self.resume { Action::DismissResume } else { Action::DismissArrival });
                 Transition::Pop
             }
             CardEvent::Activate(_) if !self.resume => {
-                cx.find.action = Action::DismissArrival;
+                cx.action = super::Action::Find(Action::DismissArrival);
                 Transition::Pop
             }
             CardEvent::Activate(_) if cx.find.review == ReviewStatus::ResumeAvailable => {
-                cx.find.action = Action::Resume;
+                cx.action = super::Action::Find(Action::Resume);
                 Transition::None
             }
             _ => Transition::None,

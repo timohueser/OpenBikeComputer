@@ -242,9 +242,24 @@ pub fn apply(stack: &mut Stack, t: Transition) {
     }
 }
 
+/// Work a screen requests from App after its stack transition, within this gesture.
+#[derive(Clone, Copy)]
+pub(crate) enum Action {
+    None,
+    FindPlace,
+    WhatsNext,
+    EasierRoutes,
+    Landmarks,
+    Help,
+    Visit,
+    Easier(crate::easier::Action),
+    Find(crate::find_place::Action),
+}
+
 /// Logic context handed to [`Screen::handle`]: the mutable app state a screen adjusts. The render
 /// half is [`Render`].
 pub struct Ctx<'a> {
+    pub(crate) action: Action,
     pub find: &'a mut crate::find_place::FindState,
     pub landmarks: &'a mut crate::landmarks::Landmarks,
     pub ahead: &'a mut crate::whats_next::AheadState,
@@ -334,6 +349,7 @@ pub(crate) fn test_ctx<'a>(state: &'a mut AppState, activity: &'a mut Activity, 
     // serves every caller. A test-local temporary could not outlive this call.
     static EMPTY_SCRATCH: PoiScratch = PoiScratch::new();
     Ctx {
+        action: Action::None,
         find: Box::leak(Box::new(crate::find_place::FindState::new())),
         landmarks: Box::leak(Box::new(crate::landmarks::Landmarks::new())),
         ahead: Box::leak(Box::new(crate::whats_next::AheadState::new())),
@@ -1243,7 +1259,7 @@ impl Screen {
             Screen::Map(s) => {
                 s.tick_timers(now_ms, now, ms_to_next_minute, w, pan_active, settings.map_clock, tracking)
             }
-            Screen::Menu(s) => s.tick_timers(now_ms),
+            Screen::Menu(s) => s.tick_timers(now_ms, w, h),
             // The upload popups' auto-close deadline only arms the host's wake; the removal itself
             // runs in the App's popup sweep.
             Screen::RouteReceived(s) => s.tick_timers(now_ms),

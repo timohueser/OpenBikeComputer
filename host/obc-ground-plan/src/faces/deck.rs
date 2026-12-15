@@ -9,6 +9,7 @@ use crate::graph::{level_tags, point, s_at, u_at, Arm, Family, Level, PointRef, 
 use crate::sections::Finish;
 use crate::CellInput;
 use i_overlay::core::overlay_rule::OverlayRule;
+use obc_trailview_parts::Deck;
 
 /// Only a ground stub split from the same road shares the deck's end line. A junction
 /// within a deck half-width can reach across it.
@@ -113,8 +114,8 @@ pub(super) fn cut_mouths(ctx: &Ctx, input: &CellInput, cands: &mut [Cand]) {
         if pts.len() < 2 {
             continue;
         }
-        for k in 0..2 {
-            pts[0][k] += libm::round(deck.heading[k] * (2.0 * super::DECK_END_UNITS)) as i32;
+        for (coordinate, direction) in pts[0].iter_mut().zip(deck.heading) {
+            *coordinate += libm::round(direction * (2.0 * super::DECK_END_UNITS)) as i32;
         }
         let mut mask = Vec::new();
         stroke::pieces_along(&pts, &widths, &[Some(deck.heading)], [&[], &[]], [false; 2], false, &mut mask);
@@ -281,28 +282,13 @@ pub struct DeckWay {
     pub railing: bool,
     /// A pier's length along the deck and its width across.
     pub pier_m: [f64; 2],
-    /// What its slab and its edge feature are made of.
-    pub build: Build,
-    /// A top of planks.
-    pub planks: bool,
+    pub construction: Deck,
     /// At its way's ends and at each whole metre along its stroke between them, in rising metres: those metres, and
     /// how far its top stands over the terrain past the class's at-grade band (`snap_height_m`), `f64::MAX` over an
     /// unknown terrain. A parapet or a railing stands only where that is more than 0 (`stands_clear`): on the ground
     /// it would be a stray fence. Empty until the deck is one of `Storeys::ways` (`clearance`).
     pub clear: Vec<[f64; 2]>,
 }
-
-/// What a deck's slab is made of: a road's on beams and a railway's are concrete, a hanging bridge's steel, any
-/// other timber. Its railing is timber on timber, else steel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Build {
-    Concrete = 0,
-    Timber = 1,
-    Steel = 2,
-}
-
-/// The `bridge:structure` of a bridge that hangs from cables, as `CABLES` of the viewer's `terrain/bins.ts`.
-const CABLES: [&str; 3] = ["suspension", "simple-suspension", "cable-stayed"];
 
 /// A pier's length along a road deck and a path deck, and its width as a share of the deck's paved width: the
 /// crossing block's thickness table.
@@ -321,7 +307,7 @@ impl Storeys {
 impl DeckWay {
     /// Its build and its planks in a storey line's finish word (`records::BUILD_SHIFT`, `records::PLANKS`).
     pub(crate) fn finish_bits(&self) -> u32 {
-        (self.build as u32) << super::records::BUILD_SHIFT | if self.planks { super::records::PLANKS } else { 0 }
+        self.construction.material() << super::records::BUILD_SHIFT
     }
 
     pub(crate) fn of(g: &WayGraph, input: &CellInput, rules: &super::Rules, w: u32, decks: &Decks) -> DeckWay {
@@ -332,33 +318,23 @@ impl DeckWay {
         let depth_m = tag(g, input, w, level_tags::SLAB).map_or(depth, |s| s.min(depth));
         let paved = sec.half_m + if sec.shoulder_paved { sec.shoulder_m } else { 0.0 };
         let width = 2.0 * (paved + rules.structures.edge_band_m);
-        // The rule of `segment` in the viewer's structures/bridges.ts: a road on beams is a concrete bridge with
-        // parapets; a covered bridge, one that hangs and a path's bridge have a railing, a railway's too. A top
-        // that the viewer did not count as paved (`isPaved` of roads/decks.ts) is of planks on such a bridge.
         let text = |key: &str| feature.tags.get(key).map_or("", String::as_str);
-        let (covered, cable) = (text("bridge") == "covered", CABLES.contains(&text("bridge:structure")));
-        let rail = sec.group == "rail";
-        let sidewalk = text("footway") == "sidewalk" && sec.finish == Some(Finish::Road);
-        let beam_road = !covered && !cable && !sec.path;
-        let build = if cable {
-            Build::Steel
-        } else if rail
-            || beam_road
-            || (sidewalk && !covered && text("material") != "wood" && text("bridge:material") != "wood")
-        {
-            Build::Concrete
-        } else {
-            Build::Timber
-        };
-        let paved_top = matches!(sec.finish, Some(Finish::Main | Finish::Road | Finish::Oneway));
+        let sidewalk = text("footway") == "sidewalk" && text("material") != "wood" && text("bridge:material") != "wood";
+        let construction = Deck::of(
+            text("bridge:structure"),
+            text("bridge") == "covered",
+            sec.path,
+            sec.group == "rail",
+            sec.finish.map_or("", Finish::name),
+            sidewalk,
+        );
         DeckWay {
             walk_stubs: None,
             storey: decks.storey[w as usize],
             depth_m,
-            railing: sec.railing || !beam_road || width < rules.structures.railing_width_m,
+            railing: sec.railing || !construction.beam_road || width < rules.structures.railing_width_m,
             pier_m: [PIER_ALONG_M[usize::from(sec.path)], PIER_SHARE * 2.0 * paved],
-            build,
-            planks: !beam_road && !rail && !paved_top,
+            construction,
             clear: Vec::new(),
         }
     }
@@ -480,7 +456,7 @@ mod tests {
         let rules = Rules::embedded();
         let graph = crate::graph::build_levelled(cell(), &input, &rules.sections, rules.structures.edge_band_m);
         let mut words = records::near(&graph, &input, rules, cell(), 0, true).1.words;
-        let decks = records::storeys(&graph, &input, rules, cell(), &mut words);
+        let decks = records::storeys(&graph, &input, rules, cell(), &mut words, true);
         let faces = &decks.plans[0].faces;
         let path = faces.iter().position(|f| f.surface == Surface::Carriageway).unwrap();
         let label = crate::mesh::face_labels(faces, &words)[path].unwrap();
@@ -497,8 +473,7 @@ mod tests {
             depth_m: 1.0,
             railing: true,
             pier_m: [1.0, 1.0],
-            build: Build::Timber,
-            planks: false,
+            construction: Deck::of("", false, true, false, "road", false),
             clear,
         };
         // From 0.5 m under the band at 0 m to 0.5 m over it at 10 m: clear past 5 m, and past the ends as at them.

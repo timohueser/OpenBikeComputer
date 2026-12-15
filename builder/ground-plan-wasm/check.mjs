@@ -1,8 +1,8 @@
-// Check 7: the WASM build gives the native digest and far block for every request of a `requests` folder.
+// Check 7: the WASM build gives the native digest, far block and optional mesh outputs for every request of a `requests` folder.
 //
 //   node builder/ground-plan-wasm/check.mjs DIR
 //
-// Prints `cell digest native-ms wasm-ms` per request; exits 1 on a different digest or far block, or an error.
+// Prints `cell digest native-ms wasm-ms` per request; exits 1 on any difference or error.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,6 +18,20 @@ const fnv = words => {
     for (const b of new Uint8Array(words.buffer, words.byteOffset, words.byteLength)) h = BigInt.asUintN(64, (h ^ BigInt(b)) * 0x100000001b3n);
     return h.toString(16).padStart(16, '0');
 };
+function checkMesh(plan, expected) {
+    const bytes = readFileSync(join(dir, expected.rims));
+    const rims = new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4);
+    const rim = fnv(plan.rim());
+    const input = plan.mesh_input();
+    try {
+        const actual = { rim, near: fnv(plan.into_records()), ground: fnv(input.mesh(rims)), storeys: fnv(input.storeys()) };
+        for (const [part, hash] of Object.entries(actual)) {
+            if (hash !== expected[part]) throw new Error(`${part} ${hash} != ${expected[part]}`);
+        }
+    } finally {
+        input.free();
+    }
+}
 /** A plan's far block as `requests` writes it: its FNV, or the crate's refusal. */
 const farOf = plan => {
     try {
@@ -34,7 +48,8 @@ for (const entry of index) {
         const plan = build_bytes(readFileSync(join(dir, entry.file)));
         const ms = performance.now() - start;
         const digest = plan.digest(), far = farOf(plan);
-        plan.free();
+        if (entry.mesh) checkMesh(plan, entry.mesh);
+        else plan.free();
         const same = digest === entry.digest && far === entry.far;
         if (!same) failed++;
         const differ = digest === entry.digest ? ` far ${far} != native ${entry.far}` : ` != native ${entry.digest}`;

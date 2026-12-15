@@ -1,6 +1,6 @@
 // The mesh of the structures of a node, as structures.wgsl reads it: flat faces in vertex colours,
 // at heights from the bake, and some vertices on the drawn surface.
-import { marked, metresPerUnit, mitre, RAIL_CODE, SLEEPER_M, type Line } from '../terrain/bins';
+import { metresPerUnit, mitre, RAIL_CODE, SLEEPER_M, type Line } from '../terrain/bins';
 import { stationsOf, strokeMetres, type Station as CurveStation } from './stations';
 
 /**
@@ -33,7 +33,7 @@ export interface StructureMesh {
 export type Corner = [number, number];
 
 /** The part of a road's station that a structure's faces read; a mitre's length is in `ax`, `ay`. */
-export type Station = Pick<CurveStation, 'x' | 'y' | 'z' | 'ax' | 'ay' | 'sleepers'>;
+export type Station = Pick<CurveStation, 'x' | 'y' | 'z' | 'ax' | 'ay'> & { sleepers?: number };
 
 /** A mitre grows at most this much in a sharp bend. */
 const MITRE = 3;
@@ -72,8 +72,8 @@ export function posts(s: Station, t: Station, length: number, post: (p: Station,
 /** The colour of a hex `#rrggbb` as unorm8 bytes, with flags in alpha. */
 export const rgb = (hex: string, flags = 0) => (parseInt(hex.slice(1, 3), 16) | (parseInt(hex.slice(3, 5), 16) << 8) | (parseInt(hex.slice(5, 7), 16) << 16) | (flags << 24)) >>> 0;
 
-/** The colour of a road face of a line: red its surface code, green whether its way has the lines of `marked`. */
-export const paintOf = (line: Line, flags: number) => (rgb('#000000', flags) | line.code | ((marked(line) ? 1 : 0) << 8)) >>> 0;
+/** The colour of a road face of a line: red its surface code, green whether it carries lines. */
+export const paintOf = (line: Line, flags: number) => (rgb('#000000', flags) | line.code | (line.marked ? 1 << 8 : 0)) >>> 0;
 
 /** A line's stations on its curve, with their metres along it and what they count: a track's sleepers, or a road's metres along its stroke. */
 export function curveStops(line: Line): (Station & { along: number })[] {

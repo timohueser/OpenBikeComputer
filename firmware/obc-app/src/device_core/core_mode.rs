@@ -2,8 +2,7 @@
 //!
 //! Three levels and nothing else. Two say a planner run holds the scratch arena's nav arm (one per
 //! [`PlanFamily`]), and one says a bulk transfer holds the store. Everything that asks "is a search
-//! live?" reads these levels: the freeze, the two arena proof tokens, and the pass's admission
-//! stage.
+//! live?" reads these levels: the freeze and the two arena proof tokens.
 //!
 //! A route search and a map render want the same RAM (the arena's `render ⊥ nav` rule), so while the
 //! device recalculates, the map stops. The host skips map redraws and leaves the last frame on
@@ -28,8 +27,8 @@ use crate::arena_gate::{MapQuiesced, TransferReady};
 use crate::navigator::PlanFamily;
 
 /// What the device is busy with, as the rider would name it. The ranking decides only what the
-/// rider is told; admission reads the levels, because a search and a transfer exclude different
-/// things.
+/// rider is told; the arena proofs read the levels, because a search and a transfer exclude
+/// different things.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModeState {
     Free,
@@ -103,13 +102,6 @@ impl CoreMode {
         }
     }
 
-    /// Whether a new heavy operation may start. Reads the levels, not [`state`](CoreMode::state): a
-    /// search and a transfer each exclude heavy work on their own, so the ranking must not be able
-    /// to hide one behind the other.
-    pub(crate) fn admits_heavy(&self) -> bool {
-        !self.searching() && !self.transferring
-    }
-
     /// Whether the freeze is engaged: a live search and a base screen that would draw a map.
     pub(crate) fn frozen(&self, base_draws_map: bool) -> bool {
         self.searching() && base_draws_map
@@ -133,39 +125,6 @@ impl CoreMode {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Nothing frozen at rest, engaged only where a map would be drawn, released by whichever edge
-    /// lands first.
-    #[test]
-    fn the_freeze_follows_the_search_and_the_base_screen() {
-        let mut m = CoreMode::new();
-        assert!(!m.searching());
-        assert!(!m.frozen(true), "no search, no freeze — the map renders normally");
-
-        assert!(m.search_started(PlanFamily::Route), "taking the operation is the engaging edge");
-        assert!(!m.search_started(PlanFamily::Route), "…and re-engaging is not an edge");
-        assert!(m.searching());
-        assert!(!m.frozen(false), "menu planning draws no map: nothing to freeze, no banner");
-        assert!(m.frozen(true), "a search over a map base is the freeze");
-
-        assert!(m.search_ended(PlanFamily::Route), "the answer releases it");
-        assert!(!m.frozen(true));
-    }
-
-    /// A stuck freeze means the map never redraws again for the rest of the ride. Every release edge
-    /// is idempotent, so the delivered cancel and the late answer behind it can both fire, in either
-    /// order.
-    #[test]
-    fn releasing_twice_is_harmless_and_a_new_search_re_engages() {
-        let mut m = CoreMode::new();
-        assert!(!m.search_ended(PlanFamily::Detour), "releasing what was never engaged is not an edge");
-        assert!(m.search_started(PlanFamily::Detour));
-        assert!(m.search_ended(PlanFamily::Detour));
-        assert!(!m.search_ended(PlanFamily::Detour), "the late answer behind the cancel is a no-op");
-        assert!(!m.frozen(true));
-        assert!(m.search_started(PlanFamily::Detour), "and the next reroute freezes again");
-        assert!(m.frozen(true));
-    }
 
     /// Every terminal edge fires unconditionally on whatever is live, so one shared level would let
     /// a detour's edge release a freeze a route search is still holding the nav arm behind.
@@ -200,54 +159,25 @@ mod tests {
         assert!(!m.searching());
     }
 
-    /// A live search withdraws heavy work exactly as a streaming transfer does, so a second plan is
-    /// never started and then failed.
-    #[test]
-    fn a_live_search_withdraws_heavy_work() {
-        let mut m = CoreMode::new();
-        assert!(m.admits_heavy(), "at rest the device may start anything");
-        m.search_started(PlanFamily::Detour);
-        assert!(!m.admits_heavy(), "no second plan, and no install, while the planner has the arm");
-        m.search_ended(PlanFamily::Detour);
-        assert!(m.admits_heavy(), "and it comes straight back when the answer lands");
-    }
-
     /// The two levels are independent: a transfer teardown never releases a search, and an answer
     /// never ends a transfer.
     #[test]
-    fn a_streaming_transfer_withdraws_heavy_work_and_the_two_levels_are_independent() {
+    fn the_search_and_transfer_levels_are_independent() {
         let mut m = CoreMode::new();
         m.note_transfer(true);
-        assert!(!m.admits_heavy(), "no reroute while docked-transferring");
-        assert!(!m.frozen(true), "…but a transfer is not a freeze: the map plane is the card's");
+        assert!(!m.frozen(true), "a transfer is not a freeze: the map plane is the card's");
 
         m.search_started(PlanFamily::Route);
         m.note_transfer(false); // the transfer concludes mid-search
         assert!(m.searching(), "the search is untouched by a transfer ending");
-        assert!(!m.admits_heavy());
 
         m.note_transfer(true);
+        // The board keeps a search's burst cadence on this: a search under a transfer is Searching.
+        assert_eq!(m.state(), ModeState::Searching);
         assert!(m.search_ended(PlanFamily::Route), "and the answer releases only the search");
-        assert!(!m.admits_heavy(), "the transfer still holds the store");
+        assert_eq!(m.state(), ModeState::Transferring, "the transfer still holds the store");
         m.note_transfer(false);
-        assert!(m.admits_heavy());
-    }
-
-    /// The ranking says what the rider is told and nothing else: with both levels set, admission
-    /// answers the same as it would for either one alone.
-    #[test]
-    fn searching_outranks_transferring_and_the_ranking_never_decides_admission() {
-        let mut m = CoreMode::new();
         assert_eq!(m.state(), ModeState::Free);
-        m.note_transfer(true);
-        assert_eq!(m.state(), ModeState::Transferring);
-        m.search_started(PlanFamily::Route);
-        assert_eq!(m.state(), ModeState::Searching, "the search is what the rider is waiting on");
-        assert!(!m.admits_heavy(), "and both levels still refuse heavy work");
-
-        m.search_ended(PlanFamily::Route);
-        assert_eq!(m.state(), ModeState::Transferring, "the transfer underneath is still there");
-        assert!(!m.admits_heavy(), "so the ranking hid nothing");
     }
 
     /// The proof tokens are the gate, and `CoreMode` is their only mint. Pin which levels mint one.

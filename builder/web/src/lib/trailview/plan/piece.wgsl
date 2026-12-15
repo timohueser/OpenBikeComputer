@@ -36,7 +36,7 @@ const PRIO_SHIFT: u32 = 16u;
 const HALF_SHIFT: u32 = 19u;
 const HALF_BITS: u32 = 511u;
 const FINE_SHIFT: u32 = 28u;
-// As MAT, LOOK and CF of section.ts. A piece's water face, and a step slot whose upper side is water: the
+// A piece's water face, and a step slot whose upper side is water: the
 // water's look (water-look.wgsl).
 const MAT_GROUND: u32 = 1u;
 const MAT_WATER: u32 = 50u;

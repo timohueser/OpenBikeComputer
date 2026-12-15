@@ -16,9 +16,9 @@ use crate::collection::Collected;
 use crate::engine::runs::Run;
 use crate::fetch::http::Http;
 use crate::product::Product;
-use crate::release::{self, Release};
+use crate::release::{self, Release, Serving};
 use crate::store::{sha256_hex, Store};
-use crate::target::Target;
+use crate::target::{Tag, Target};
 
 /// The target whose release a publish gives: this computer.
 pub const FROM: &str = "local";
@@ -27,8 +27,8 @@ pub const FROM: &str = "local";
 pub struct PublishArgs {
     /// The target, as `data/targets.toml` names it.
     target: String,
-    /// Show the review, and change nothing.
-    #[arg(long)]
+    /// Review without publishing. This is the default for an R2 target.
+    #[arg(long, conflicts_with_all = ["yes", "accept_format_change"])]
     dry_run: bool,
     /// Start only when the review has this id, as `--dry-run` showed it.
     #[arg(long, value_name = "ID", conflicts_with = "dry_run")]
@@ -39,6 +39,13 @@ pub struct PublishArgs {
     /// Do not ask before a publish to an R2 target. Required without a terminal.
     #[arg(long)]
     yes: bool,
+}
+
+impl PublishArgs {
+    fn review_only(&self, target: &Target) -> bool {
+        self.dry_run
+            || (matches!(target, Target::R2(_)) && self.expect.is_none() && !self.yes && !self.accept_format_change)
+    }
 }
 
 /// The review of a publish.
@@ -158,9 +165,9 @@ pub fn command(root: &Path, products: &[&dyn Product], args: PublishArgs, json: 
     if let Some(done) = super::api::detached(&store, work, print) {
         return done;
     }
-    let review = review(root, &store, &http, ((name, &target), &from), products)?;
-    if args.dry_run {
-        return print_review(&review, json);
+    let review = review(root, &store, &http, ((name, &target), &from), products)?.review;
+    if args.review_only(&target) {
+        return print_review(&review, json, &target);
     }
     check(&review, args.expect.as_deref(), args.accept_format_change)?;
     let what = format!("a publish to `{name}`");
@@ -168,6 +175,15 @@ pub fn command(root: &Path, products: &[&dyn Product], args: PublishArgs, json: 
     let question = format!("Publish release {} to `{name}`, which serves riders", &review.release[..12]);
     super::api::approved(&target, (args.expect.is_some(), args.yes), (&what, &dry_run, &question))?;
     super::api::start(&store, &review.args, Some(&review.id), json)
+}
+
+/// The conditional switch must use the exact target tag that went into the review ID.
+#[derive(Debug)]
+struct Reviewed {
+    review: PublishReview,
+    base: Option<(Serving, Tag)>,
+    serving: Option<Release>,
+    next: Release,
 }
 
 /// The release of `from` and the target `name` as they are now, and what a publish changes. It asks
@@ -178,7 +194,7 @@ fn review(
     http: &Http,
     ((name, target), from): ((&str, &Target), &Target),
     products: &[&dyn Product],
-) -> Result<PublishReview, Error> {
+) -> Result<Reviewed, Error> {
     let given = release::serving(from)?.ok_or_else(|| {
         Code::Usage
             .error(format!("`{FROM}` serves no release; nothing to publish"))
@@ -251,7 +267,7 @@ fn review(
         args.push("--accept-format-change".into());
     }
     let [blocking, services] = services(root, http, target, &next);
-    Ok(PublishReview {
+    let review = PublishReview {
         id: review_id,
         target: name.into(),
         release: id,
@@ -268,7 +284,8 @@ fn review(
         services,
         after,
         args,
-    })
+    };
+    Ok(Reviewed { review, base, serving, next })
 }
 
 /// The outputs of a layer, as step and digest, and the format of the layer.
@@ -331,22 +348,21 @@ fn source_moves(serving: Option<&Release>, next: &Release) -> Vec<SourceMove> {
 
 /// What the target `name` needs that `release` lacks, each with its fix: the pointer and the
 /// required parts of each product that it needs.
-fn refusals(root: &Path, name: &str, products: &[&dyn Product], release: &Release) -> Vec<String> {
+pub(super) fn refusals(root: &Path, name: &str, products: &[&dyn Product], release: &Release) -> Vec<String> {
     let mut refusals = Vec::new();
     for product in update_cli::needed(root, name, products) {
         let key = product.pointer().key;
         if !release.pointers.iter().any(|pointer| pointer.key == key) {
-            refusals.push(format!(
-                "The release has no {key} of the product `{}`, which `{name}` needs. Bake it on this computer \
-                 first: `obc data update {FROM}`.",
-                product.name()
-            ));
-        }
-        for part in product.missing_parts(&release.settings) {
-            refusals.push(format!(
-                "The release lacks the part `{part}`, which `{name}` needs. Bake it on this computer first: \
-                 `obc data update {FROM} --add {part}`."
-            ));
+            let remedy = if key == release::POINTERS[0] {
+                "Include device maps in the local bake"
+            } else {
+                "Bake the planner locally"
+            };
+            refusals.push(format!("{remedy} before publishing to {name}. The release lacks {key}."));
+        } else {
+            for part in product.missing_parts(&release.settings) {
+                refusals.push(format!("Bake the required part `{part}` on {FROM} before publishing to {name}."));
+            }
         }
     }
     refusals
@@ -404,9 +420,8 @@ fn publish(
     run: &mut Run,
 ) -> Result<Published, Error> {
     update_cli::locked(store, (name, target), run, |run, held| {
-        let review = review(root, store, http, ((name, target), from), products)?;
+        let Reviewed { review, base, serving, next } = review(root, store, http, ((name, target), from), products)?;
         check(&review, expect, accept_format_change)?;
-        let (next, base) = (update_cli::read(FROM, from, &review.release)?, release::serving(target)?);
         let again = format!("obc data publish {name}");
         if let Some((current, _)) = base.as_ref().filter(|(base, _)| base.serving.id == review.release) {
             // The target serves the release, and a pointer drifted: a switch writes them again.
@@ -420,7 +435,6 @@ fn publish(
                 collection: None,
             });
         }
-        let serving = base.as_ref().map(|(base, _)| update_cli::read(name, target, &base.serving.id)).transpose()?;
         let on: Vec<&dyn Product> = products.iter().copied().filter(|product| product.on(&next.settings)).collect();
         // Verify reads the files of what the target serves, and of the release from `local`.
         let store = store.reading(target);
@@ -456,7 +470,7 @@ fn print(published: &Published) {
 }
 
 /// Write `review` to standard output.
-fn print_review(review: &PublishReview, json: bool) -> Result<(), Error> {
+fn print_review(review: &PublishReview, json: bool, target: &Target) -> Result<(), Error> {
     if json {
         return print_json(review);
     }
@@ -499,7 +513,14 @@ fn print_review(review: &PublishReview, json: bool) -> Result<(), Error> {
     for line in review.refusals.iter().chain(&review.services) {
         println!("  ! {line}");
     }
-    println!("start: obc data {}", review.args.join(" "));
+    if review.refusals.is_empty() {
+        let command = review.args.join(" ");
+        if matches!(target, Target::R2(_)) {
+            println!("After the owner approves review {}, run\n  obc data {command} --yes", review.id);
+        } else {
+            println!("Run\n  obc data {command}");
+        }
+    }
     Ok(())
 }
 
@@ -508,6 +529,31 @@ mod tests {
     use super::*;
     use crate::cli::update_cli::tests::{region, update, Counter, Pipeline};
     use crate::engine::tests::{fixture, write, Fixture};
+
+    #[test]
+    fn only_a_bare_bucket_publish_defaults_to_review() {
+        use clap::Parser;
+        let bucket = Target::R2(crate::r2::Remote {
+            public: "https://example.org".into(),
+            bucket: "maps".into(),
+            prefix: String::new(),
+        });
+        let dir = Target::Dir("copy".into());
+        let parse = |flags: &[&str]| {
+            let cli = crate::cli::Cli::try_parse_from(
+                ["obc-data", "publish", "prod"].into_iter().chain(flags.iter().copied()),
+            )
+            .unwrap();
+            let Some(crate::cli::Command::Publish(args)) = cli.command else { unreachable!() };
+            args
+        };
+        assert!(parse(&[]).review_only(&bucket));
+        assert!(!parse(&[]).review_only(&dir));
+        assert!(parse(&["--dry-run"]).review_only(&dir));
+        for flags in [&["--yes"][..], &["--accept-format-change"], &["--expect", "123456789abc"]] {
+            assert!(!parse(flags).review_only(&bucket));
+        }
+    }
 
     const PRODUCTS: [&dyn Product; 2] = [&Pipeline, &Counter];
 
@@ -529,7 +575,9 @@ mod tests {
     fn review_of(fixture: &Fixture, target: &Target) -> PublishReview {
         let from = Target::Dir(fixture.scratch.0.join(FROM));
         let http = Http::new();
-        review(&fixture.root(), &fixture.store.reading(&from), &http, (("copy", target), &from), &PRODUCTS).unwrap()
+        review(&fixture.root(), &fixture.store.reading(&from), &http, (("copy", target), &from), &PRODUCTS)
+            .unwrap()
+            .review
     }
 
     #[test]
@@ -555,11 +603,9 @@ mod tests {
         let again =
             super::review(&fixture.root(), &from, &Http::new(), (("copy", &copy), &local), &PRODUCTS).unwrap_err();
         assert!(again.message.contains("serves release"), "{}", again.message);
-        let served = update_cli::read("copy", &copy, &first).unwrap();
-        write(&fixture.scratch.0.join("copy").join(&served.pointers[0].key), "drifted");
-        let repaired = publish_to(&fixture, &copy, (None, false)).unwrap();
-        assert_eq!((repaired.serving.as_str(), repaired.rollback), (first.as_str(), None));
-        assert!(release::drift(&copy, &served).unwrap().is_empty(), "a publish writes a drifted pointer again");
+        for key in release::POINTERS {
+            assert!(copy.get(key).unwrap().is_none(), "local catalogues come from the manifest");
+        }
 
         write(&fixture.root().join("revised"), "test/upper");
         let second = update(&fixture, &local, |_| Ok(())).unwrap().serving;

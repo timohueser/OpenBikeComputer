@@ -4,7 +4,6 @@
 // #include looks.wgsl
 // #include ../structures/concrete.wgsl
 
-// As MAT of section.ts.
 const MAT_RAIL: u32 = 40u;
 const MAT_RAIL_POST: u32 = 41u;
 const MAT_RAIL_BLOCK: u32 = 42u;

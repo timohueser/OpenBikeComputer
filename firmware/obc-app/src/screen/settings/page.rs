@@ -330,24 +330,26 @@ impl SettingsPage {
     fn placed(&self, f: &ContextFacts, h: i32) -> (heapless::Vec<(usize, i32, i32), 8>, usize, usize, usize) {
         let rows = self.menu.rows;
         let shown: heapless::Vec<usize, 8> = (0..rows.len()).filter(|&i| rows[i].item.shown(f)).collect();
-        let heights: heapless::Vec<i32, 8> = shown.iter().map(|&i| rows[i].item.height(self.menu.layout)).collect();
-        let sel_pos = shown.iter().position(|&i| i == self.resolved(f)).unwrap_or(0);
+        let selected = self.resolved(f);
+        let sel_pos = shown.iter().position(|&i| i == selected).unwrap_or(0);
         let top = if self.menu.layout == Layout::Clock { super::clock::ROWS_TOP } else { LIST_TOP };
-        let (first, end) = rows::window_by_height(&heights, sel_pos, h - top - 6);
+        let (first, end) = rows::window_by_height(shown.len(), sel_pos, h - top - 6, ROW_GAP, |k| {
+            rows[shown[k]].item.height(self.menu.layout)
+        });
         let phone_button = |i: usize| matches!(rows[i].item, Item::Door(Door::PairPhone) | Item::ForgetPhone);
         let buttons = shown[first..end].iter().filter(|&&i| phone_button(i)).count() as i32;
         let top_button = h - 20 - ROW_ONE - (buttons - 1).max(0) * (ROW_ONE + ROW_GAP);
         let mut y = top;
         let mut placed = heapless::Vec::new();
-        for k in first..end {
-            let i = shown[k];
+        for &i in &shown[first..end] {
+            let height = rows[i].item.height(self.menu.layout);
             if rows[i].item == Item::PhoneStatus {
                 y = (top_button - 66).max(y + 14);
             } else if phone_button(i) {
                 y = y.max(top_button);
             }
-            let _ = placed.push((i, y, heights[k]));
-            y += heights[k] + ROW_GAP;
+            let _ = placed.push((i, y, height));
+            y += height + ROW_GAP;
         }
         (placed, sel_pos, shown.len(), first)
     }

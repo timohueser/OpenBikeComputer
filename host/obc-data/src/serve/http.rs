@@ -340,6 +340,11 @@ mod tests {
     #[test]
     fn clients_reach_each_planner_release_by_its_id_and_the_target_at_the_origin_of_the_request() {
         let scratch = Scratch::new("serve-http");
+        for key in POINTERS {
+            let path = scratch.0.join(key);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"stale").unwrap();
+        }
         std::fs::create_dir_all(scratch.0.join("objects")).unwrap();
         std::fs::write(scratch.0.join("objects/abc"), b"0123456789").unwrap();
         let runtime = tokio::runtime::Runtime::new().unwrap();

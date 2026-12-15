@@ -5,15 +5,13 @@
     import { settings } from '../../lib/settings/settings.svelte';
     import { heightRange, profileHeightAt, type ProfileSample } from '../../lib/planner/profile-data';
 
-    let { profile, colours, total, shown, onHover, children }: {
+    let { profile, colours, total, onHover, children }: {
         /** The height at each coordinate of the route. */
         profile: readonly ProfileSample[];
         /** The colour of each edge of the route. */
         colours: readonly string[];
         /** Route length in km. */
         total: number;
-        /** The route is on the view: without it the strip holds only its keys. */
-        shown: boolean;
         onHover: (progress: number | null) => void;
         /** The keys at the start of the strip. */
         children: Snippet;
@@ -43,12 +41,11 @@
         close();
         return [...paths];
     });
-    // The rider folds the plot away; the keys stay.
     let open = $state(true);
     const id = $props.id();
+    const label = $derived(open ? 'Hide the elevation profile' : 'Show the elevation profile');
     let hover = $state<number | null>(null);
     const height = $derived(hover === null ? null : profileHeightAt(hover, profile));
-    const plot = $derived(shown && open);
 
     function point(event: PointerEvent) {
         const box = (event.currentTarget as Element).getBoundingClientRect();
@@ -61,20 +58,20 @@
     }
 </script>
 
-<div class="profile obc-float" class:short={!plot} {id}>
+<div class="profile" class:obc-float={open} class:short={!open} {id}>
     <div class="head">
-        {@render children()}
-        {#if plot}
+        {#if open}
+            {@render children()}
             <p class="readout">
                 {#if hover !== null}<span>{distanceIn(hover * total * 1000).toFixed(1)} {settings.units}{height === null ? '' : ` · ${Math.round(heightIn(height))} ${heightUnit()}`}</span>{/if}
             </p>
         {/if}
-        {#if shown}
-            {@const label = open ? 'Hide the elevation profile' : 'Show the elevation profile'}
-            <button type="button" class="fold obc-key obc-small obc-square" aria-label={label} title={label} aria-controls={id} onclick={() => { leave(); open = !open; }}><Icon name={open ? 'down' : 'up'} size={16} /></button>
-        {/if}
+        <button type="button" class="fold obc-key obc-small" class:obc-square={open} aria-label={label} title={label} aria-controls={id}
+            onclick={() => { leave(); open = !open; }}>
+            {#if !open}Profile{/if}<Icon name={open ? 'down' : 'up'} size={16} />
+        </button>
     </div>
-    {#if plot}
+    {#if open}
         <svg viewBox="0 0 1000 110" preserveAspectRatio="none" role="img" aria-label="Elevation profile of the route"
             onpointermove={point} onpointerdown={point} onpointerleave={leave} onpointercancel={leave}>
             {#each runs as [colour, { area }] (colour)}<path class="area" d={area} fill={colour} />{/each}
@@ -90,16 +87,19 @@
         left: calc(max(12px, env(safe-area-inset-left)) + 182px);
         right: calc(max(12px, env(safe-area-inset-right)) + 44px);
         bottom: max(12px, env(safe-area-inset-bottom));
+        display: flex;
+        flex-direction: column;
+        height: var(--strip-height);
         padding: 8px 10px 6px;
     }
-    /* Without its plot the strip is as long as its keys. */
     .profile.short {
         right: auto;
+        padding: 0;
+        height: auto;
     }
     .head {
         display: flex;
         align-items: center;
-        flex-wrap: wrap;
         gap: 8px;
     }
     .readout {
@@ -125,7 +125,8 @@
     svg {
         display: block;
         width: 100%;
-        height: 56px;
+        flex: 1;
+        min-height: 0;
         margin-top: 6px;
         touch-action: none;
         cursor: crosshair;
@@ -151,9 +152,20 @@
             right: max(12px, env(safe-area-inset-right));
             bottom: calc(max(12px, env(safe-area-inset-bottom)) + 112px);
         }
-        .head :global([role="radiogroup"]) {
-            order: 1;
-            flex-basis: 100%;
+    }
+    @media (min-width: 320px) and (max-width: 640px) {
+        .profile.short {
+            left: calc(max(12px, env(safe-area-inset-left)) + 162px);
+            bottom: max(12px, env(safe-area-inset-bottom));
+        }
+    }
+    @media (max-width: 430px) {
+        .readout {
+            position: absolute;
+            right: 10px;
+            top: 46px;
+            background: var(--panel);
+            pointer-events: none;
         }
     }
 </style>

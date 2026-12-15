@@ -57,6 +57,7 @@ materials**. It includes shield lids: board exclusion and BOM exclusion are sepa
 python3 hardware/bom.py            # writes target/bom/index.html, purchasing.csv and the board CSVs
 python3 hardware/bom.py --schematics   # also one PDF per board with all sheets
 python3 -m unittest tools.tests.test_hardware_bom
+python3 -m unittest tools.tests.test_enclosure_export   # the manifest of enclosure/export/ against its files
 python3 docs/build_docs.py --hardware --check-links   # the site page, as published
 ```
 
@@ -73,10 +74,12 @@ See [docs/README.md](../docs/README.md#run-and-test) for the preview.
 
 `rf/` holds antenna models in Python for openEMS, an open field solver. No distribution
 packages openEMS, so `rf/Containerfile` builds it from its release sources, and `rf/run` runs
-one model inside that container with a cap on memory and cores (`OBC_RF_MEM`, `OBC_RF_CPUS`).
-A run ends when the energy has fallen by 40 dB, or by `OBC_RF_END_DB`.
+one model inside that container with podman and a cap on memory and cores (`OBC_RF_MEM`,
+`OBC_RF_CPUS`). A run ends when the energy has fallen by 40 dB, or by `OBC_RF_END_DB`.
 The first call builds the container. Each run prints what it cost and writes a chart and a JSON
-file to `target/rf/`.
+file to `target/rf/`. The solver is bound by memory traffic: runs in parallel share it, so queue
+them one at a time. No CI job has a field solver. The manual suite `hardware.rf-reference` owns
+`rf/`: after a change, run its quick reference case and read the chart.
 
 ```sh
 hardware/rf/run ti_ifa.py                          # TI's 2.4 GHz copper antenna on TI's own board
@@ -154,6 +157,17 @@ hardware/rf/run main_board.py --antenna gnss --device all,mount=metal,hand=on --
   `GetPropertyByCoordPriority` of the model's structure on its grid lines.
 - A box that clears copper must rank below the antenna's copper and ports. A port under a
   higher-ranked material is gone, and the run still ends normally.
+- An STL body that is not closed is left out without a warning. `device.py` welds the corners of
+  each body and stops on one that is still open.
+- A fit that reproduces a dip proves nothing. Test a stand-in for a part on a layout it was not
+  fitted on before you use it there. When a new model surprises, first rebuild the reference
+  through the new code path, then change one thing at a time.
+- Test a metal part near an antenna both loose and linked: a board that hangs under an antenna on
+  one thin link is a resonator, and the link decides whether it matters.
+- Search tuning parts with their loss in the search. Lossless parts flatter an antenna that is far
+  off tune, and the best lossy set differs from the best lossless one.
+- Do not rank on the radiated share of an antenna that takes only a few percent of the power: it
+  is a small difference of large numbers.
 
 ## How prices are computed
 
@@ -187,5 +201,24 @@ The two build sizes are 10 and 1,000 devices. Each device has one main board and
   check stock before a purchase.
 - The report does not qualify the design for production. Check capacitor DC bias and total rail
   capacitance before a release, and review RF tuning and provisional footprints in the notes.
+- Check the contact numbers of a new footprint against the data sheet, not against a related
+  footprint. Hirose numbers the FH34SRJ contacts from the right when the signal lands are above
+  the hold-downs; the 12-contact footprint that J3 came from numbered them from the left.
+- A rule area is a polygon. Its bounding box can hold parts that the area does not.
+- The export scripts of `enclosure/export/` are not in the repository. A new import of a board
+  STEP into the Fusion master breaks the pasted copies that point into the old import.
 
-The licence is CERN-OHL-S-2.0 (`LICENSE`); `libraries/` holds the licences of third-party models.
+## Scripting KiCad
+
+- After `board.Remove(item)`, `GetTracks()` and `GetDrawings()` of the same board fail. Collect
+  the lists first.
+- `pcbnew.SaveBoard(path, board)` without the third argument `True` writes default rules into the
+  `.kicad_pro`.
+- A via that touches no track takes the net of the copper it meets when the board loads again.
+  Mark a stitching via with `SetIsFree(True)`.
+- A zone fill in the session that changed the outline ignores the new edge: save, load, fill,
+  save.
+
+## Licence
+
+CERN-OHL-S-2.0 (`LICENSE`); `libraries/` holds the licences of third-party models.

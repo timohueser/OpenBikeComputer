@@ -1,8 +1,8 @@
 // What Releases says of a release that a target keeps, and when production gets the release of
 // this computer. No state is stored for it: the rules read what the targets serve.
-import { cardOf, cardsOf, CONTENTS, titleOf } from "./contents";
+import { cardOf, titleOf } from "./contents";
 import { ROAD_DATA } from "./screens";
-import { changes, count, list, short, size, type Layer, type PublishReview, type ReleaseSummary, type RunSummary, type Target } from "./shapes";
+import { changes, list, short, size, type PublishReview, type ReleaseSummary, type RunSummary, type Target } from "./shapes";
 
 /** `2026-12-01` as `1 Dec 2026`, as `1 Dec` without the year, or as `1 December 2026` with the
  *  long month. Another version stays as it is. */
@@ -32,50 +32,26 @@ export function roadDays(summary: ReleaseSummary): { road: string | null; trailv
     return { road, trailview: lagging.map((read) => read.version).sort()[0] ?? null };
 }
 
-/** `layers` of a release with `reads`, judged against the road data day `road` of a plan: a layer
- *  that reads the roads of another day is stale. With `""` the update reads the day that the
- *  release read, and the judgement of the overview stands. */
-export function againstRoads(layers: Layer[], reads: ReleaseSummary["reads"], road: string): Layer[] {
-    if (!road) return layers;
-    return layers.map((layer) => {
-        const read = reads.find((at) => at.source === ROAD_DATA && at.layers.includes(layer.layer))?.version;
-        if (!read || read === road || layer.state === "off" || layer.cause?.kind === "version") return layer;
-        const stale = { kind: "source" as const, source: ROAD_DATA, from: read, to: road };
-        return { ...layer, state: "stale", cause: stale, text: `its roads are of ${day(read, false, "long")}` };
-    });
-}
-
 /** `road data 1 Dec 2026, TrailView 1 Nov`; `null` without road data. */
 export function roadText(summary: ReleaseSummary): string | null {
     const { road, trailview } = roadDays(summary);
     return road ? `road data ${day(road)}${trailview ? `, TrailView ${day(trailview, false)}` : ""}` : null;
 }
 
-/** `Europe · 8 contents · road data 1 Dec 2026`. */
+/** `Europe · Planner map, Routing and Search · road data 1 Dec 2026`. */
 export function contentsText(summary: ReleaseSummary): string {
     return [summary.area, heldText(summary)].join(" · ");
 }
 
-/** `8 contents · road data 1 Dec 2026`. */
+/** `Planner map, Routing and Search · road data 1 Dec 2026`. */
 export function heldText(summary: ReleaseSummary): string {
-    return [count(cardsOf(summary.parts).length, "content"), roadText(summary)].filter(Boolean).join(" · ");
+    return [list(summary.contents.map(titleOf)), roadText(summary)].filter(Boolean).join(" · ");
 }
 
 /** A short line of `summary`: its area when it is not `area`, and its road data. */
 export function brief(summary: ReleaseSummary, area: string | null): string {
     const parts = [summary.area === area ? null : summary.area, roadText(summary)].filter(Boolean);
     return parts.length ? parts.join(" · ") : summary.area;
-}
-
-/** The release of this computer that production can get: one that production neither serves nor
- *  keeps for roll back, or the one that it serves while a pointer of it drifted, which a publish
- *  writes again. A release that production rolled back from is not offered again: a fixed release
- *  is a new bake. */
-export function offered(local: Target | undefined, prod: Target | undefined): string | null {
-    const id = local?.release?.serving.id;
-    if (!id || !prod) return null;
-    if (prod.release?.serving.id === id) return prod.drift.length ? id : null;
-    return prod.release?.rollback?.id === id ? null : id;
 }
 
 /** Whether `target` rolled back: the newest run of this machine that changed it is a roll back, and
@@ -112,7 +88,7 @@ export function riders(review: PublishReview, release: ReleaseSummary | null): {
     const trailview = release && roadDays(release).trailview;
     if (trailview) gets.push(`TrailView keeps the roads of ${day(trailview, false)}.`);
     const layers = release?.reads.flatMap((read) => read.layers) ?? [];
-    const kept = trailview ? CONTENTS.find((content) => content.id === "trailview")?.title : null;
+    const kept = trailview ? titleOf("trailview") : null;
     const same = titles(layers).filter((title) => !changed.includes(title) && !added.includes(title) && title !== kept);
     if (same.length) gets.push(`${verb(same, "does", "do")} not change.`);
     const lost = [...(review.countries.lost.length ? [countries(review.countries.lost)] : []), ...gone];

@@ -1,6 +1,4 @@
-//! The paper of the route library, which the route and ride lists and the cards about a route
-//! share: the trip folder with its tab, the row that leads with its distance tab, the folded route
-//! sheet, and the climb marks.
+//! Shared selection, layout and drawing for the route and ride libraries.
 
 use embedded_graphics::{prelude::Point, primitives::Rectangle};
 use obc_render::{
@@ -9,9 +7,88 @@ use obc_render::{
     Surface,
 };
 
-use super::chrome::{at_cap, fit_font, stroke2};
-use super::rows::{raised, sub_ink, Guard, TEXT_DX};
-use crate::screen::palette;
+use super::chrome::{self, at_cap, fit_font, stroke2, Title};
+use super::list;
+use super::rows::{raised, sub_ink, window_by_height, Guard, ROW_X, TEXT_DX};
+use crate::input::Gesture;
+use crate::screen::{palette, Render};
+
+pub(crate) const TOP: i32 = 44;
+pub(crate) const GAP: i32 = 6;
+
+/// A library selection follows the same object across rescans. If it disappears,
+/// keep the nearest available row.
+#[derive(Debug)]
+pub(crate) struct Cursor<Id> {
+    pub(in crate::screen) index: usize,
+    pinned: Option<Id>,
+}
+
+impl<Id: Copy + Eq> Cursor<Id> {
+    pub(crate) fn new(index: usize) -> Self {
+        Self { index, pinned: None }
+    }
+
+    pub(crate) fn selected(&self, len: usize) -> usize {
+        self.index.min(len.saturating_sub(1))
+    }
+
+    pub(crate) fn refresh<R: Copy>(&mut self, rows: &[R], id: impl Fn(R) -> Option<Id>) {
+        self.index = self
+            .pinned
+            .and_then(|key| rows.iter().position(|&r| id(r) == Some(key)))
+            .unwrap_or_else(|| self.selected(rows.len()));
+        self.pinned = rows.get(self.index).copied().and_then(id);
+    }
+
+    pub(crate) fn handle<R: Copy>(&mut self, g: Gesture, rows: &[R], id: impl Fn(R) -> Option<Id>) -> Option<R> {
+        self.index = self.selected(rows.len());
+        if let Gesture::Step(n) = g {
+            self.index = list::step_selection(self.index, n, rows.len());
+        }
+        let row = rows.get(self.index).copied();
+        self.pinned = row.and_then(id);
+        row
+    }
+}
+
+/// Draw the title, counter and scrollbar, returning the rows between them.
+pub(crate) fn frame(
+    cv: &mut impl Surface,
+    rx: &Render,
+    title: Title,
+    top: i32,
+    total: usize,
+    selected: usize,
+    height: impl Fn(usize) -> i32,
+) -> core::ops::Range<usize> {
+    let (w, h) = (rx.w, rx.h);
+    let (first, end) = window_by_height(total, selected, h - top - 10, GAP, height);
+    let counter = list::counter(selected + 1, total, end - first);
+    chrome::frame(cv, w, h, title, &counter);
+    list::scrollbar(cv, w - 8, top, h - top - 8, total, first, end - first);
+    first..end
+}
+
+/// The room of a row's lines from `x`: to the face's right edge.
+pub(crate) fn line_room(w: i32, x: i32) -> i32 {
+    w - ROW_X - 1 - x
+}
+
+/// A row's name at `(x, cap)`, in Body or in Label when only that fits `room`. A longer name
+/// scrolls inside `scroll`, or is cut.
+pub(crate) fn row_name(
+    cv: &mut impl Surface,
+    rx: &Render,
+    name: &str,
+    (x, cap): (i32, i32),
+    room: i32,
+    scroll: Option<Rectangle>,
+    ink: u16,
+) {
+    let font = fit_font(name, room, &[Font::Body, Font::Label]);
+    at_cap(cv, &rx.marquee.fit(name, room, font, scroll), x, cap, font, TextAlign::Left, ink);
+}
 
 /// A folder, its tab included. The tab stands [`TAB_H`] above the face's top-left corner. Its
 /// text starts [`TEXT_DX`] in, as a row's does.

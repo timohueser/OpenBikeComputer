@@ -12,7 +12,7 @@ workspace.
 
 | Group | Crates |
 | --- | --- |
-| `obc data` | [`obc-data`](obc-data/README.md): the engine, store, registry, targets, releases, serve and the commands; it knows no product. `obc-data-steps`: the `obc-data` binary, the products `device` and `planner`, the producers of prepared sources and the operator page. |
+| `obc data` | [`obc-data`](obc-data/README.md): the engine, store, registry, targets, releases, serve and the commands; it knows no product. `obc-data-steps`: the `obc-data` binary, the products `device` and `planner`, the test-area bakes, the producers of prepared sources and the operator page. |
 | Device map | `obc-bake` (the bakery and the catalog tree; the `obc-pack` binary is here), `obc-pack` (content, [landmarks and peaks](obc-pack/src/landmarks/README.md), catalog), [`obc-draw`](obc-draw/README.md), [`obc-network`](obc-network/README.md), [`obc-map-core`](obc-map-core/README.md) (config, grid, framing), [`obc-pbf`](obc-pbf/README.md) (PBF scans, polygons, GEOS), `obc-tree-walk`, `obcm-assemble` (cells to one `.obcm`). |
 | Sources | [`obc-dem`](obc-dem/README.md) (terrain to OBCT; [`reference/`](obc-dem/reference/README.md) is the national terrain archive), [`obc-osm`](obc-osm/README.md) (Osmium steps). |
 | Places and search | [`obc-places`](obc-places/README.md), [`obc-search-bake`](obc-search-bake/README.md). |
@@ -23,9 +23,10 @@ In `obc-data`, open `src/product.rs` (the `Product` trait) and `src/engine.rs` (
 `Run`, `Function`). In `obc-data-steps`, open `src/device.rs`, `src/planner.rs` and
 `src/functions.rs`. `src/planner.rs` assembles the planner graph: the sources, the optional parts
 and the order. The layers and steps of each part are modules of `src/planner/` (`routing.rs`,
-`search.rs`, `terrain.rs`, `climate.rs`, `snow.rs`, `trailview.rs`, `grids.rs`), with their own
-tests; the tests of the whole graph are in `src/planner/tests.rs`. The contracts are the
-`specs/obc-data-*.md` files.
+`search.rs`, `terrain.rs`, `climate.rs`, `snow.rs`, `trailview.rs`, `grids.rs`, `catalog.rs`,
+`survey_dates.rs`), with their own tests; the tests of the whole graph are in
+`src/planner/tests.rs`. `src/planner/bake.rs` holds the test-area bakes of `obc data bake`. The
+contracts are the `specs/obc-data-*.md` files.
 
 ## Run and test
 
@@ -43,6 +44,17 @@ Cargo target of the checkout. GEOS 3.14 or newer is a dependency of `obc-pbf`, `
 update also needs Osmium, uv, Java 21 with Maven, and Node; `obc data setup` lists what the
 machine has.
 
+Some tests need tools that a fresh container lacks. `obc test -p obc-bake` needs `rclone` on the
+path. The planner tests of `obc-data-steps` need the uv groups `planner-maps`, `planner-search`,
+`planner-snow` and `dev` synced, and `npm ci --prefix builder/web`; without them they fail and
+name the missing tool.
+
+Before you drop a test because another test holds it, run the mutants of its functions. Such a
+verdict is often wrong: the holder only ran the code or held a neighbouring case.
+The tests of `obc-data-steps` call `git ls-files`, so cargo-mutants needs `--copy-vcs true`.
+Most mutants of `obc-network` are caught by the reader tests of `obc-bake` and `obcm-assemble`,
+not by its own suite.
+
 ## How `obc data` is divided
 
 `obc-data` owns the commands, the store, the versions, the plans, the runs and the publication.
@@ -57,13 +69,36 @@ Before you add a step or a product:
 - Add a Rust step function to `FUNCTIONS` in `obc-data-steps/src/functions.rs`. Its name is
   `<crate>/<function>` in kebab case.
 - A changed producer does not rebuild its layer. Raise `revision` of the `Layer` in the same
-  change. Raise `format` when readers need new data.
+  change. Raise `format` when readers need new data. A step key holds no code, no `outputs` and
+  no `client`, so a step that gains an output also needs the raise. A change of a step's
+  options needs none: the layer is already stale ("options changed").
 - A test binary that runs a Rust step needs a `#[test] fn obc_data_step()` that calls
   `obc_data::engine::child`. Without it the step "did not write its output".
 - One binary links every product, so Cargo unifies features. A step crate enables every feature
   that its bytes depend on.
 - Each step name of a product starts with `<product>/`, and each source that a product reads is
   a row of `data/sources.toml`. Tests hold both.
+
+Releases move one way. `obc data update` bakes only into a folder target (`local`); an R2 target
+refuses. Production changes only through `obc data publish`, which copies the release that
+`local` serves, unchanged and without its lock. `obc data bake routing|trailview --out DIR`
+never opens a target. A source moves only on purpose (`--source`, `source refresh`), never by
+age. A helper that update and publish share takes its retry command from the caller, because
+"run the update again" is wrong after a publish. A refusal is one list in `publish_cli.rs`: the
+foreground check, the detached run and the page all read it.
+
+## Store and step files
+
+- A step's `TMPDIR` is its work folder in the store (`Store::work`). Use `tempfile::tempdir()`;
+  a folder beside the output is only for renaming a finished file into place.
+- `OBC_DATA_WORK` from `tools/obc.local` reaches test stores too, so each store has its own
+  subfolder there. Delete only what your store made.
+- A store object can be a symbolic link into the archive. Ask `Store::has`, not `is_file()`;
+  give a step `store::readable(path)`. `fs::set_permissions` follows the link and would change
+  the archive file.
+- A step reads a store object named by its SHA-256. The file name of the producer is the key in
+  `request.layers[step]`. An input path that ends in `/` selects a folder, and an empty folder is
+  not a missing file.
 
 ## Gotchas
 
@@ -102,6 +137,18 @@ Before you add a step or a product:
 - A rule of the ground plan that the features bake must mirror (such as `snap_m`) comes through
   `CLASS_FIELDS` of `obc-trailview-features/src/kinds.rs`, so it is part of the step's key. The
   width rule `Widths` holds only widths.
+- Every tracked file of `obc-trailview-parts` and `builder/trailview-parts-wasm` but Markdown,
+  tests included, is in the stamp version (`builder/web/vite/stamp-bundle.ts`,
+  `obc-data-steps/src/planner/trailview.rs`). Any edit there re-bakes the stamps; batch a cleanup
+  with a change that re-bakes them anyway.
+- Bridge construction is one rule, `Deck::of` of `obc-trailview-parts`: the ground plan, the
+  stamp worker and the features bake (`CABLES`) all call it. The road paint groups are one table,
+  `data/trailview/road-paint.json`, that `obc-ground-plan/build.rs` compiles and the viewer
+  imports. An edit of either changes the feature tiles and the stamps.
+- Some `obc-pack` sources hash their own text into a digest (`include_bytes!` in
+  `landmark_map.rs`, `peak_map.rs` and `src/landmarks/`). A comment edit there changes the bytes.
+- The catalog has a third, hand-written writer, `tools/fixture_catalog.py`, for the browser test.
+  A catalog format change updates it with `obc-pack/src/catalog/write.rs`.
 - A committed TrailView fixture cannot be baked again byte for byte: it needs the owner's OSM and
   the terrain outside the box. Measure a bake change by baking develop and the branch from the
   same inputs. `planner-dem` without `--reference` makes the terrain of a fixture folder in
@@ -115,9 +162,13 @@ Before you add a step or a product:
 - The engine knows no product, so the store, the versions and the publication are the same for
   the device maps and the planner.
 - The operator page (`obc data ui`) runs the command line: each action is one
-  `obc data --json` command. So the page can do only what the commands do, and a credential
-  goes to standard input and never to an argument or a log. The page answers only this machine
-  or an SSH tunnel, and only JSON posts from itself. `obc-data-steps/src/ui.rs` has the tests.
+  `obc data --json` command, and `refused()` in `obc-data-steps/src/ui.rs` admits an exact list
+  of argument shapes. A credential is set in a terminal (`obc data source credential ID`), never
+  through the page. The page answers only this machine or an SSH tunnel, and only JSON posts
+  from itself. `obc-data-steps/src/ui.rs` has the tests.
+- Release edits resolve in Rust: product declarations and `obc-data/src/cli/choices.rs` apply
+  them to the local release. The area inventory is not the selected set; read as one, it would
+  quietly complete a partial TrailView release.
 - `obc-file-source` is its own crate, so a host tool that reads a file takes no reader, packer
   or renderer with it.
 - `obcm-assemble` uses the real `obc-reader` and the one OBCT writer of `obc-dem`, so its output
@@ -131,7 +182,9 @@ Before you add a step or a product:
 - R2 stores the device map and terrain cells Brotli-encoded (`Product::brotli`); the catalog and
   the release name the decoded size and SHA-256. A directory target keeps plain files.
 - The follower's gate (`obc-data/src/serve/gate.rs`) gives each client a fair share of each
-  service. Search and downloads work on after their client leaves, so the gate keeps their slot
+  service: the next turn goes to the client with the least work in the last minute. The shape
+  cap lives inside the one gate, because a request that waits at a second gate holds its slot in
+  the first. Search and downloads work on after their client leaves, so the gate keeps their slot
   until they answer; otherwise a client that aborts and resends gets past it.
 - On a cliffed coast the land rises from the coastline no steeper than `COAST_RISE`
   (`obc-dem/src/shape.rs`): a vertical step at the line draws as flutes in TrailView

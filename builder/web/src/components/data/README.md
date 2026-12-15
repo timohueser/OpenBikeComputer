@@ -3,12 +3,13 @@
 The page of `obc data` on one machine. `obc data ui` builds it and serves it on
 `http://127.0.0.1:8700/`. The page acts only through `POST /api/cli`, which runs
 `obc data --json ARGS` on that machine, and each action shows its command. Keys, a clean and
-the deploys are commands of a terminal: the notice of Data shows the command of each key. The
+the deploys are commands of a terminal: the notice on Sources shows the command of each key. The
 [data contract](../../../../../specs/obc-data-cli.md#the-page) defines the route and its checks.
 
-Its screens are Data (`Data.svelte`: what a bake of an area reads, and `obc data get` of what it
-lacks), Bake and Releases, and the view of one run (`#/runs/ID`). Data and Bake name the same
-road data day to the engine (`roadDay` in `lib/data/screens.ts`).
+Bake opens on the coverage and runs of this machine. Status offers review commands and the
+road day. Area `sources` resolves the edits in the URL. A review starts with its returned
+`args`. **Review again** uses the run's `intent.review_args`. Sources opens acquisition by
+area and source. Releases holds publication and rollback. `#/runs/ID` opens one run.
 
 ## Run
 
@@ -36,7 +37,7 @@ From `builder/web`, while `obc data ui` runs:
 | `npm run build:data` | Build `dist/data/` |
 | `npm run check` | Check the types |
 | `npm test` | Run the component tests |
-| `npm run test:data --prefix tests/browser` | Check each screen at 390 px; the test answers `/api/cli` |
+| `npm run test:data --prefix tests/browser` | Walk fixture actions on desktop and at 390 px |
 
 `test-support/data/` has an example of each JSON that the page reads. `cargo test -p obc-data`
 checks each one against the schema of its command; a new example also needs a line in that test.

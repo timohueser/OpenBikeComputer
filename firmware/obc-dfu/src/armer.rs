@@ -235,7 +235,7 @@ pub fn arm(
     update: StagedRef,
     rollback: Option<StagedRef>,
 ) -> Result<ArmTicket, ArmError> {
-    let BootState::Idle { installed, .. } = *current else { return Err(ArmError::NotKept) };
+    let BootState::Idle { installed, last_outcome, .. } = *current else { return Err(ArmError::NotKept) };
     let kind = match (installed, rollback) {
         (None, _) => Rollback::FirstInstall,
         (Some(_), Some(_)) => Rollback::Snapshot,
@@ -245,7 +245,9 @@ pub fn arm(
     let rollback = installed.and(rollback);
     // The blob stage is before the commit point, so a failed stage aborts with the page untouched.
     io.stage_boot_blob().map_err(|_| ArmError::BlobStage)?;
-    let generation = current.generation().wrapping_add(1);
+    // The count carries through `Idle` in its outcome record, so two arms in a row never share a
+    // generation and an earlier arm's marker cannot match a later outcome.
+    let generation = last_outcome.map_or(0, |o| o.generation).wrapping_add(1);
     io.write_state(&BootState::Armed { generation, update, rollback }).map_err(|_| ArmError::StateWrite)?;
     Ok(ArmTicket { generation, rollback: kind })
 }

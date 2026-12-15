@@ -81,6 +81,15 @@ impl State {
         }
     }
 }
+#[derive(Clone, Copy)]
+pub(crate) enum Action {
+    LeaveReview,
+    Close,
+    Confirm,
+    Retry,
+    Select(i32),
+}
+
 impl App {
     fn cancel_easier(&mut self) {
         let (Some(mut owned), Some(current)) = (self.easier.context, self.assistant_review_context()) else {
@@ -356,25 +365,16 @@ impl App {
         }
         self.refresh_easier_screen();
     }
-    pub(crate) fn easier_gesture(&mut self, g: crate::Gesture) -> bool {
-        if !matches!(self.ui.stack.last(), Some(crate::screen::Screen::Easier(_))) {
-            return false;
-        }
-        match g {
-            crate::Gesture::Back if self.easier.review => self.easier.review = false,
-            crate::Gesture::Back | crate::Gesture::BackHold => {
-                self.cancel_easier();
-                self.easier.phase = Phase::Idle;
-                self.ui.stack.pop();
-                if g == crate::Gesture::BackHold {
-                    return false;
-                }
-            }
-            crate::Gesture::Press
-                if self.easier.phase == Phase::Ready
-                    && self.assistant_review_status() == ReviewStatus::Preview
-                    && self.easier_current() =>
-            {
+    pub(crate) fn close_easier(&mut self) {
+        self.cancel_easier();
+        self.easier.phase = Phase::Idle;
+    }
+
+    pub(crate) fn handle_easier_action(&mut self, action: Action) {
+        match action {
+            Action::LeaveReview => self.easier.review = false,
+            Action::Close => return self.close_easier(),
+            Action::Confirm if self.assistant_review_status() == ReviewStatus::Preview && self.easier_current() => {
                 if self.easier.review {
                     if let Some(origin) = self.current_review_origin() {
                         self.accept_assistant(origin);
@@ -383,13 +383,13 @@ impl App {
                     self.easier.review = true;
                 }
             }
-            crate::Gesture::Press if self.easier.phase == Phase::Stale => {
+            Action::Retry => {
                 if let Some(context) = self.easier.context {
                     // A refusal keeps the stale page, so a later press can retry.
                     let _ = self.open_easier_routes(context.map);
                 }
             }
-            crate::Gesture::Step(delta) if self.easier.phase == Phase::Ready && !self.easier.review => {
+            Action::Select(delta) => {
                 let step = if delta < 0 { 2 } else { 1 };
                 let mut i = self.easier.selected as usize;
                 for _ in 0..3 {
@@ -405,11 +405,9 @@ impl App {
                     self.easier.phase = Phase::SelectRelease;
                 }
             }
-            _ => {}
+            Action::Confirm => {}
         }
         self.refresh_easier_screen();
-        self.ui.map_dirty = true;
-        true
     }
     fn refresh_easier_screen(&mut self) {
         let status = self.assistant_review_status();

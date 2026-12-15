@@ -238,8 +238,8 @@ impl Default for HostLoop {
     /// A host loop starts by reporting the store it is built over.
     ///
     /// A `HostLoop` is constructed around the caller's repositories, so a store exists from the
-    /// first pass — and `store_writable` is what admits a catalog mutation, a route plan and a ride
-    /// recording. Without this the level never rises on a host that imports nothing. The board has
+    /// first pass — and a mounted store is what admits a ride recording. Without this the store
+    /// never mounts on a host that imports nothing. The board has
     /// no such gap: it reports its flat store's live sequence on every pass.
     fn default() -> Self {
         let mut host = HostLoop {
@@ -1970,14 +1970,7 @@ mod tests {
     }
 
     /// A host that can do everything — none of it reached by the recording path under test.
-    pub(super) const SUPPORT: PlatformSupport = PlatformSupport {
-        detour: true,
-        settings_persistence: true,
-        dfu: true,
-
-        bonding: true,
-        storage_space_report: true,
-    };
+    pub(super) const SUPPORT: PlatformSupport = PlatformSupport { bonding: true };
 
     /// One scripted fix, taken once — the pass's location port.
     struct OneFix(Option<Fix>);

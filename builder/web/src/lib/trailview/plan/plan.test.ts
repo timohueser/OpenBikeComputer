@@ -22,7 +22,7 @@ describe('the bridge', () => {
         const plan = () => {
             const request = new CellRequest(cell.x, cell.y);
             request.add_tile(4286, 2888, readFileSync(new URL('../../../../../../specs/vectors/trailview-features.bin', import.meta.url)));
-            return build(request, true);
+            return build(request, true, true);
         };
         const [a, b] = [plan(), plan()];
         try {

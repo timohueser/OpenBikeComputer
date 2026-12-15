@@ -21,8 +21,8 @@ use super::points::Circle;
 use super::stroke::union;
 use super::walk::Ends;
 use super::{
-    band, candidates, near_only, sample_at, snap, Cand, FacePlan, Glob, HeightRule, Label, Mouth, Owner, PlanRules,
-    Rules, Sliced, Surface, WayLine, LAYERS, OUTSIDE, SLOPE,
+    band, boundaries, candidates, near_only, sample_at, snap, Cand, FacePlan, Glob, HeightRule, Label, Mouth, Owner,
+    PlanRules, Rules, Sliced, Surface, WayLine, LAYERS, SLOPE,
 };
 use crate::frame::{metres_per_unit, CellKey, GlobalPoint, CELL_UNITS};
 use crate::graph::{Level, WayGraph};
@@ -136,7 +136,7 @@ pub const MATERIAL_SHIFT: u32 = 16;
 /// A line of a bridge's ground stretch (an open part of a bridge way, `graph::level_tags::split`): a wall at its edge
 /// is the bridge's, of concrete.
 pub const BRIDGE_GROUND: u32 = 1 << 20;
-/// A storey's line: what its deck is made of (`deck::Build`, 2 bits from here) and whether its top is of planks.
+/// A storey's line: what its deck is made of (`DeckBuild`, 2 bits from here) and whether its top is of planks.
 pub const BUILD_SHIFT: u32 = 21;
 pub const PLANKS: u32 = 1 << 23;
 /// The leg of a line's way, from 0 in the way's direction, in the bits from this one of its finish word.
@@ -248,15 +248,31 @@ fn pass(
     let faces = s.cell(&c, cell, level);
     let map = s.map();
     let ceilings = if level == 0 { super::ceiling_lines(graph, input, rules, cell) } else { Vec::new() };
-    let plan = s.plan(cell, level, &map, &s.labels);
-    let near = encode(cell, graph, input, rules, (&c.lines, &ceilings), (&c.cands, &c.walk_ends), &plan, true);
+    let near = encode(
+        cell,
+        graph,
+        input,
+        rules,
+        (&c.lines, &ceilings),
+        (&c.cands, &c.walk_ends),
+        boundaries(&map, &s.labels),
+        true,
+    );
     // The far block and the far level hold no water: their lines are the way lines.
     let far_block = far::encode(cell, graph, input, rules, &c.lines[..c.ways]);
     let records = far_records.then(|| {
         let labels = c.far(&s);
         c.cands.retain(|c| !near_only(c));
-        let plan = s.plan(cell, level, &map, &labels);
-        encode(cell, graph, input, rules, (&c.lines[..c.ways], &[]), (&c.cands, &c.walk_ends), &plan, false)
+        encode(
+            cell,
+            graph,
+            input,
+            rules,
+            (&c.lines[..c.ways], &[]),
+            (&c.cands, &c.walk_ends),
+            boundaries(&map, &labels),
+            false,
+        )
     });
     (faces, near, records, far_block)
 }
@@ -947,7 +963,7 @@ fn encode(
     rules: &Rules,
     (lines, ceilings): (&[WayLine], &[WayLine]),
     (cands, walk): (&[Cand], &Ends),
-    plan: &FacePlan,
+    edges: impl Iterator<Item = (P, P, Label, Label)>,
     with_outline: bool,
 ) -> Records {
     let origin = cell.origin();
@@ -1105,9 +1121,7 @@ fn encode(
     // The paved outline near the cell (near level only): (a, b, paved label) with the paved face on the
     // left of a to b.
     let mut rims: Vec<(P, P, u32)> = Vec::new();
-    for e in plan.edges.iter().filter(|e| e.left != OUTSIDE && e.right != OUTSIDE) {
-        let (l, r) = (Label::of(&plan.faces[e.left as usize]), Label::of(&plan.faces[e.right as usize]));
-        let (a, b) = (plan.vertices[e.a as usize], plan.vertices[e.b as usize]);
+    for (a, b, l, r) in edges {
         let eb = [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])].map(f64::from);
         let paved = |l: &Label| l.rule as u8 >= HeightRule::Owner as u8;
         // Water casts no cone into a culvert's zone: the slopes there rise from its sides only (`culverts`). Nor past

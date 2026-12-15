@@ -21,7 +21,7 @@ use obc_route::RideStats;
 
 use crate::altitude::AltitudeFusion;
 use crate::breadcrumb::Breadcrumb;
-use crate::device_core::{OperationToken, RecorderCapabilities, RecorderTag, TokenSource};
+use crate::device_core::{OperationToken, RecorderTag, TokenSource};
 use crate::effort::{Effort, EffortLimits, Gauge, Metric, Reading};
 use crate::placement::define_placement_constructors;
 
@@ -366,8 +366,8 @@ enum CheckpointOwed {
 /// ride is open, the rider's undelivered request, the checkpoint deadline, the boot-recovery
 /// decision, and the per-session buffers a new ride restarts.
 ///
-/// It produces exactly one thing: a bounded [`RecorderEffect`], offered while
-/// [`RecorderCapabilities::record`] holds. Nothing else decides that a ride is open or closed.
+/// It produces exactly one thing: a bounded [`RecorderEffect`], offered while a store is mounted.
+/// Nothing else decides that a ride is open or closed.
 pub struct RecorderMachine {
     /// The open ride's session id, or `None` when no ride is open. A ride the rider has closed is
     /// still open here until the executor's verdict lands — a finalize that failed closed nothing.
@@ -612,17 +612,17 @@ impl RecorderMachine {
     /// Advance the domain one pass: turn the rider's [`Start`](RecorderIntent::Start) into a session.
     ///
     /// Starting is a state change, not an effect, so it happens here rather than in
-    /// [`next_effect`](Self::next_effect). It is gated on the capability: a ride with nowhere to put
+    /// [`next_effect`](Self::next_effect). It is gated on a mounted store: a ride with nowhere to put
     /// it is not a ride.
     ///
     /// A refused start is kept, not thrown away, so a device whose card mounts a pass later opens
     /// the ride the rider asked for. What the rider must not get is silence — see
     /// [`Refused`](RecorderAdvance::Refused).
-    pub(crate) fn advance(&mut self, caps: RecorderCapabilities) -> RecorderAdvance {
+    pub(crate) fn advance(&mut self, store_mounted: bool) -> RecorderAdvance {
         if !matches!(self.pending, Some(RecorderIntent::Start)) {
             return RecorderAdvance::Nothing;
         }
-        if !caps.record {
+        if !store_mounted {
             // Kept, and `resume_next` with it: a pass that opened nothing must not spend the
             // recovered ride's continuation edge.
             if core::mem::replace(&mut self.refusal_told, true) {
@@ -679,11 +679,11 @@ impl RecorderMachine {
     ///
     /// A close is not consumed here. It stays [`pending`](Self::pending) until the executor's
     /// verdict retires it.
-    pub(crate) fn next_effect(&mut self, caps: RecorderCapabilities, clock: FooterClock) -> Option<RecorderEffect> {
+    pub(crate) fn next_effect(&mut self, store_mounted: bool, clock: FooterClock) -> Option<RecorderEffect> {
         self.clock = clock;
         // The anchor is this pass's map-plane instant, so the cadence reads its deadline from it.
         let now_ms = clock.anchor_ms;
-        if !caps.record || self.inflight.is_some() {
+        if !store_mounted || self.inflight.is_some() {
             return None;
         }
         if self.session.is_none() && !self.recovery.holds_object() {
@@ -1272,7 +1272,7 @@ impl RecorderMachine {
     /// Open a session directly — the screen suites' stand-in for a mounted store.
     pub(crate) fn test_open(&mut self) {
         self.request(RecorderIntent::Start);
-        let opened = self.advance(RecorderCapabilities { record: true });
+        let opened = self.advance(true);
         assert!(matches!(opened, RecorderAdvance::Opened(_)), "a mounted store admits the ride: {opened:?}");
     }
 
@@ -1381,8 +1381,8 @@ const _: () = assert!(core::mem::size_of::<RecorderError>() <= 1, "a verdict, no
 mod tests {
     use super::*;
 
-    const CAN_RECORD: RecorderCapabilities = RecorderCapabilities { record: true };
-    const NO_STORE: RecorderCapabilities = RecorderCapabilities { record: false };
+    const CAN_RECORD: bool = true;
+    const NO_STORE: bool = false;
 
     /// A point near Berlin. 45 microdegrees of latitude is about 5 m north, so one step per second
     /// sits inside the [`MOVING_MIN_MPS`]..[`MAX_SPEED_MPS`] band.

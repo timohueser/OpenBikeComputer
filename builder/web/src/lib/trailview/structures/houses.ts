@@ -6,7 +6,7 @@ import { CURVATURE, type Frame } from '../frame/frame';
 import { MESHES, TEMPLATES } from '../models/house';
 import type { HouseStyle, Rules } from '../rules/regions';
 import { Failures } from '../stream/failures';
-import { DEEPEST } from '../stream/features';
+import { DEEPEST, type Feature } from '../stream/features';
 import { NEAR_M } from '../terrain/lod';
 import { DEPTH, sceneFormat } from '../resolve/targets';
 import type { FeatureTiles } from '../terrain/stamps';
@@ -257,9 +257,34 @@ export class Houses {
         };
     }
 
+    /** Ask the existing feature worker only for the lift lines under a resting pointer. */
+    async lifts(x: number, y: number): Promise<Feature[]> {
+        const body = await this.features?.(DEEPEST, x, y);
+        if (!this.worker || !body) return [];
+        const { port1, port2 } = new MessageChannel();
+        return new Promise(resolve => {
+            port1.onmessage = event => { port1.close(); resolve(event.data); };
+            this.worker!.postMessage({ tile: { level: DEEPEST, x, y }, body, bytes: this.budget.caps.house * MiB }, [port2, body]);
+        });
+    }
+
+    private repainted = false;
+
+    /** Venue accents edit the resident records after a stop. Cached records on disk stay untouched. */
+    paint(x: number, y: number, edit: (records: Uint32Array) => boolean) {
+        const tile = this.tiles.get(`${x}/${y}`), r = this.resources;
+        if (!tile || !r || !edit(tile.records)) return;
+        const range = this.ranges.find(t => t.x === x && t.y === y);
+        if (!range) return;
+        r.device.queue.writeBuffer(r.houses, range.start * RECORD_WORDS * 4, tile.records);
+        this.repainted = true;
+        this.changed();
+    }
+
     /** Asks for the tiles about the eye at (lon, lat) and puts the houses of the known ones on the GPU, nearest first. */
     update(lonLat: [number, number], camera: HouseCamera | undefined): void {
-        this.newContent = false;
+        this.newContent = this.repainted;
+        this.repainted = false;
         this.camera = camera;
         // The worker can prepare records while the terrain draws and the house pipelines compile.
         if (!this.features || (!this.resources && !camera)) return;

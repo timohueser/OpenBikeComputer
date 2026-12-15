@@ -153,7 +153,9 @@ fn refused(args: &[String]) -> Option<Error> {
     let name = |word: &str| !word.starts_with('-');
     let allowed = match words[..] {
         [] | ["setup"] | ["runs"] | ["areas"] => true,
-        ["sources", ref rest @ ..] => area(rest).is_some_and(|rest| versions(rest) == Some(&[][..])),
+        ["sources", ref rest @ ..] => area(rest).and_then(versions).is_some_and(|rest| {
+            rest.chunks(2).all(|pair| matches!(pair, ["--add" | "--remove", part] if !part.starts_with('-')))
+        }),
         ["get", ref rest @ ..] => {
             let first = rest.iter().position(|word| word.starts_with('-')).unwrap_or(rest.len());
             let rest = area(&rest[first..]).and_then(versions);
@@ -186,7 +188,7 @@ fn refused(args: &[String]) -> Option<Error> {
 /// Whether the words after `update TARGET` are settings flags with their values, then `--dry-run`
 /// for the run that makes a review, or `--expect ID` that starts the update of a review.
 fn reviewed(mut rest: &[&str]) -> bool {
-    const SETTINGS: [&str; 7] = ["--region", "--box", "--add", "--remove", "--source", "--only", "--keep"];
+    const SETTINGS: [&str; 7] = ["--region", "--box", "--add", "--remove", "--source", "--only", "--refresh"];
     loop {
         match rest {
             ["--dry-run"] => return true,
@@ -442,7 +444,7 @@ mod tests {
             &["runs"],
             &["areas"],
             &["sources", "--region", "europe/germany,europe/austria"],
-            &["sources", "--region", "germany", "--source", "geofabrik-extracts@2026-12-01"],
+            &["sources", "--region", "germany", "--source", "geofabrik-extracts@2026-12-01", "--add", "trailview"],
             &["sources", "--box", "-5,40,-4,41"],
             &["serve", "local", "--detach"],
             &["get", "terrain", "--region", "germany", "--dry-run"],
@@ -453,7 +455,7 @@ mod tests {
             &["update", "local", "--dry-run"],
             &["update", "local", "--region", "freiburg", "--add", "snow", "--dry-run"],
             &["update", "local", "--box", "-5,40,-4,41", "--only", "device/map", "--dry-run"],
-            &["update", "prod", "--source", "geofabrik-extracts@2026-12-01", "--keep", "planner/terrain", "--dry-run"],
+            &["update", "prod", "--refresh", "terrain", "--dry-run"],
             &["update", "local", "--region", "freiburg", "--expect", "4c1e"],
             &["rollback", "local", "--expect", "2c91"],
             &["rollback", "prod", "--expect", "2c91", "--yes"],

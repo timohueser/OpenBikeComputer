@@ -18,6 +18,7 @@ contracts (`specs/`), and the code of the landing-page demo (`sim/web-demo`).
 | `templates/`, `assets/` | The page shells, the shared header `_sitehead.html`, the CSS, the fonts, and the diagrams in `assets/diagrams/`. |
 | `assets/theme.css`, `assets/parts.css` | The tokens and the parts that the site shares with the planner: a change shows on both. [The look](../builder/README.md#the-look) has their rules. |
 | `index.html`, `Trunk.toml` | The landing page and the site build. Trunk runs `build_docs.py` first, then builds `sim/web-demo` to WebAssembly. |
+| `assets/assembly/` | The exploded view of the landing page: one render per layer, from the Fusion assembly and the KiCad boards. No build makes them. |
 | `wrangler.toml`, `_headers` | The host: a Cloudflare Worker with static assets and no script, and its cache rules. |
 | [BLOG.md](BLOG.md) | How to write a post: scaffold, images, the `compare` and `model` fences. |
 | [contact/](contact/README.md) | The Cloudflare Worker that turns the form of the contact page into an e-mail. The site build does not publish it. |
@@ -51,6 +52,10 @@ Zone settings of the site that `wrangler.toml` does not hold; check them after a
 - Email Address Obfuscation off. It would rewrite the address of the Impressum and add a script.
 - `www` is a proxied CNAME to the apex, and the redirect rule "www to the apex" sends it with 301
   to `https://openbikecomputer.com` with the path and the query.
+- Workers Caching off. It bills each request for a static file.
+
+Wrangler does not replace the DNS records that conflict with the custom domain, also in CI: the
+deploy fails with error 100117. Delete the records, then attach the domain through the API at once.
 
 ## Writing a guide page
 
@@ -73,8 +78,11 @@ Follow the existing diagrams in [formats](content/software/formats.md) and
 [ui](content/software/ui.md): a 720-unit viewBox, the `d-*` classes, forest for structure,
 coral for the hot path, amber for rider or route emphasis, colour never the only distinction.
 Every SVG has an `aria-label`, a caption outside the drawing, and a `diagram-scroll` wrapper with
-`--diagram-width` set to its viewBox width. After a change, check the rendered page at desktop and
-phone width.
+`--diagram-width` set to its viewBox width. The card decides the size, with a container query on
+`figure.fig` in `assets/docs.css`: a card wider than 600 px scales the diagram to fit, a narrower
+one keeps the drawn width, scrolls and shows the hint. Do not use a window breakpoint: with the
+contents list beside the text, the column of a wider window can be the narrower one. After a
+change, check the rendered page at desktop and phone width.
 
 ## Gotchas
 
@@ -89,6 +97,10 @@ phone width.
   match a rule there: a fixed name would stay stale in the browsers for a year. Every other file
   is asked for again on each visit; HTML pages carry no ETag, so they come whole each time.
 - The host sends no COOP or COEP headers, so no page has `SharedArrayBuffer`.
+- The host sends `text/plain` and `text/csv` without a charset. A text file with non-ASCII
+  characters needs a `Content-Type` rule in `_headers`.
+- Trunk publishes only what `index.html` names with a `data-trunk` `copy-file` or `copy-dir`
+  link. A new file of the landing page needs one.
 - A folder without its slash, and `index.html`, redirect with 307 to the folder with its slash.
 - The hardware export runs only with `--hardware` or `OBC_BUILD_HARDWARE=1`. The deploy sets it.
 - A blog post needs `title:` and an ISO `date:` in its front matter, or the build stops.
@@ -98,6 +110,9 @@ phone width.
   planner, which alone offers a "system" look; the site reads a missing value as light.
 - The button hints of `index.html` (`HINTS`) are keyed by screen name. A dev-time check of the
   page compares them with `obc_demo_screens`, as it does for the scenarios.
+- The demo controls send Select and Back as button edges (`down:`, `up:`, `cancel:`). The app's
+  own recogniser decides between a tap and a hold and fills the hold bar. The page times only
+  the pressed look; a press timed in the page never fills the bar.
 
 ## Decisions
 

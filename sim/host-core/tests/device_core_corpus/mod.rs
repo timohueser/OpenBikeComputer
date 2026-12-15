@@ -407,10 +407,8 @@ impl CorpusState {
         self.app.tick(RideClock(0), Sensors::new(&mut location), Some(&reader));
     }
 
-    /// Report the card this fixture's repositories are, through one real pass — the level that
-    /// admits a catalog mutation, a route plan and a ride recording. A fresh `App` has never been
-    /// told it has a store, and `Capabilities` is the pass before's level, so this has to run before
-    /// any gesture that depends on one.
+    /// Report the card this fixture's repositories are, through one real pass. A fresh `App` has
+    /// never been told it has a store, so this has to run before any gesture that depends on one.
     pub fn mount_store(&mut self) {
         struct NoFix;
         impl LocationSource for NoFix {
@@ -742,9 +740,8 @@ pub fn visible_state(app: &App, settings_revision: u16, delete_attempts: u16) ->
     }
 }
 
-/// Every platform capability — the fixture device implements all of them.
-pub const EVERY_CAPABILITY: PlatformSupport =
-    PlatformSupport { detour: true, settings_persistence: true, dfu: true, bonding: true, storage_space_report: true };
+/// The fixture device implements everything the platform support names.
+pub const EVERY_CAPABILITY: PlatformSupport = PlatformSupport { bonding: true };
 
 /// The identity the fixture store commits a finalized ride under. It never joins the resident
 /// catalog — the corpus's repositories are a fixed set — so it is only ever the `ride` a
@@ -895,9 +892,7 @@ pub const SCENARIOS: &[Scenario] = &[
             Requirement::RecorderDiscard,
             Requirement::RecorderCheckpointCadence,
         ],
-        // `StoreChanged` first, and it is not scenery: a ride needs somewhere to put it, and
-        // `Capabilities::recorder` is the pass before's level, so the card has to be reported one
-        // action ahead of the rider asking to record.
+        // `StoreChanged` first, and it is not scenery: a ride needs somewhere to put it.
         actions: &[
             Action::StoreChanged,
             Action::StartRecorder,
