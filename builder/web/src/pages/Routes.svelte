@@ -26,6 +26,7 @@
     import { dayText, rideRows, rowBike, tripDates, type Row } from './routes/rows';
     import SelectedCard from './routes/SelectedCard.svelte';
     import Statistics from './routes/Statistics.svelte';
+    import WindowedList from './routes/WindowedList.svelte';
     import { deviceState, type DeviceState } from './routes/state';
 
     let { library }: { library: Library; active: boolean } = $props();
@@ -47,6 +48,8 @@
      * change of the library or of the tab ends the line, and so does leaving the page. */
     let deleted = $state.raw(handed.entry);
     handed.entry = undefined;
+    /** The list of the open tab, which draws only the rows near its view: `show` brings a row and gives it. */
+    let rowList = $state<{ show: (key: string) => Promise<HTMLElement | undefined> }>();
     const lineId = $props.id();
 
     /** The view of the address. The page keeps it while the address goes to another page. */
@@ -68,7 +71,8 @@
     const listRows: Row[] = $derived(group ? group.rides.map(ride => ({ kind: 'ride', id: ride.id, name: ride.name, rides: [ride], at: ride.at }))
         : ridden ? rows : []);
     const mapShown = $derived(ridden ? listRows.flatMap(row => row.rides) : shown);
-    const chosenRow = $derived(listRows.find(row => `${row.kind}:${row.id}` === selected));
+    const rowKey = (row: Row) => `${row.kind}:${row.id}`;
+    const chosenRow = $derived(listRows.find(row => rowKey(row) === selected));
     const chosen = $derived(ridden ? chosenRow?.rides[0] : shown.find(item => item.id === selected));
     const states = $derived(new Map(records?.map(record => [record.id, deviceState(record, waiting, sent)])));
     const times = $derived([...grouped.values()].reduce((counts, id) => counts.set(id, (counts.get(id) ?? 0) + 1), new Map<string, number>()));
@@ -221,21 +225,20 @@
             restoring = false;
         }
         await tick();
-        const line = ridden ? rowOf(key)?.rides[0].id : key;
-        focusList(line ? document.querySelector<HTMLElement>(`.list .row[data-line="${CSS.escape(line)}"]`) : null);
+        const row = rowOf(key), shownKey = ridden ? row && rowKey(row) : key;
+        focusList(shownKey ? (await rowList?.show(shownKey))?.querySelector<HTMLElement>('.row') : null);
     }
 
     /** A click on a line selects its route, or the row that holds the ride. */
     function select(id: string | undefined) {
         const row = rowOf(id);
-        selected = row ? `${row.kind}:${row.id}` : ridden ? undefined : id;
+        selected = row ? rowKey(row) : ridden ? undefined : id;
     }
 
     /** The row of a trip is in the list only with no search and no open group. The list then scrolls to the row. */
-    async function showTrip(id: string) {
+    function showTrip(id: string) {
         [chips, text, onlyView, opened, selected] = [{}, '', false, undefined, `trip:${id}`];
-        await tick();
-        document.querySelector(`.list li[data-id="${CSS.escape(selected!)}"]`)?.scrollIntoView({ block: 'nearest' });
+        void rowList?.show(selected);
     }
 
     /** The figures, the tags, the date of a ride row, and the room of the button that opens a group. */
@@ -295,41 +298,35 @@
                     · {group.name} · {count(group.rides.length, 'track')}
                 </p>
             {/if}
-            <ul>
-                {#if ridden}
-                    {#each listRows as row (`${row.kind}:${row.id}`)}
+            {#if ridden}
+                <WindowedList bind:this={rowList} rows={listRows} keyOf={rowKey} current={selected} empty="No track matches. Remove a chip or change the text.">
+                    {#snippet row(row: Row)}
                         {@const first = row.rides[0]}
-                        {@const key = `${row.kind}:${row.id}`}
-                        <li data-id={key}>
-                            <RouteRow name={row.name} {...bike(rowBike(row))} current={key === selected} line={first.id} fresh={isNew(row)}
-                                onclick={() => selected = key} {...rideLine(row)}>
-                                {#snippet picture()}<Cover {library} id={first.id} />{/snippet}
-                            </RouteRow>
-                            {#if row.kind === 'group'}
-                                <button type="button" class="open" onclick={() => { opened = row.id; selected = undefined; }}>{count(row.rides.length, 'track')} ›</button>
-                            {/if}
-                        </li>
-                    {:else}
-                        <li class="note">No track matches. Remove a chip or change the text.</li>
-                    {/each}
-                {:else}
-                    {#each shown as item (item.id)}
+                        {@const key = rowKey(row)}
+                        <RouteRow name={row.name} {...bike(rowBike(row))} current={key === selected} line={first.id} fresh={isNew(row)}
+                            onclick={() => selected = key} {...rideLine(row)}>
+                            {#snippet picture()}<Cover {library} id={first.id} />{/snippet}
+                        </RouteRow>
+                        {#if row.kind === 'group'}
+                            <button type="button" class="open" onclick={() => { opened = row.id; selected = undefined; }}>{count(row.rides.length, 'track')} ›</button>
+                        {/if}
+                    {/snippet}
+                </WindowedList>
+            {:else}
+                <WindowedList bind:this={rowList} rows={shown} keyOf={item => item.id} current={selected} empty="No route matches. Remove a chip or change the text.">
+                    {#snippet row(item: Item)}
                         {@const state = states.get(item.id)}
                         {@const summary = item.kind === 'route' && item.summary}
-                        <li>
-                            <RouteRow name={item.name} {...bike(item.summary?.bike)} current={item.id === selected} line={item.id} fresh={fresh.has(item.id)}
-                                onclick={() => selected = item.id}
-                                figures={summary ? [{ text: formatDistance(summary.lengthM) }, { text: formatHeight(summary.climbM), climb: true }] : undefined}
-                                tags={summary && summary.days > 1 ? [`${summary.days} days`] : []} date={dayText(item.at)}
-                                badge={state && { text: BADGES[state], kind: state }}>
-                                {#snippet picture()}{#if item.summary}<Cover {library} id={item.id} />{/if}{/snippet}
-                            </RouteRow>
-                        </li>
-                    {:else}
-                        <li class="note">No route matches. Remove a chip or change the text.</li>
-                    {/each}
-                {/if}
-            </ul>
+                        <RouteRow name={item.name} {...bike(item.summary?.bike)} current={item.id === selected} line={item.id} fresh={fresh.has(item.id)}
+                            onclick={() => selected = item.id}
+                            figures={summary ? [{ text: formatDistance(summary.lengthM) }, { text: formatHeight(summary.climbM), climb: true }] : undefined}
+                            tags={summary && summary.days > 1 ? [`${summary.days} days`] : []} date={dayText(item.at)}
+                            badge={state && { text: BADGES[state], kind: state }}>
+                            {#snippet picture()}{#if item.summary}<Cover {library} id={item.id} />{/if}{/snippet}
+                        </RouteRow>
+                    {/snippet}
+                </WindowedList>
+            {/if}
             <div class="foot">
                 <span>{shown.length === items.length ? count(items.length, noun) : `${shown.length.toLocaleString('en')} of ${count(items.length, noun)}`}</span>
                 <span class="switch"><Switch bind:checked={onlyView} label="Only in this map view" /></span>
@@ -403,21 +400,6 @@
         margin-left: -6px;
         color: var(--ink);
     }
-    /* The rows reach 10 px past the column, so the light of a row has room around its picture. */
-    ul {
-        flex: 1;
-        min-height: 0;
-        margin: 0 -10px;
-        padding: 0;
-        overflow: auto;
-        list-style: none;
-    }
-    li {
-        position: relative;
-    }
-    li.note {
-        padding: 10px;
-    }
     /* The button that opens a group lies on its row, over a column of the row with the same text, padding and font size. */
     .open {
         position: absolute;
@@ -474,10 +456,5 @@
     }
     .totals strong {
         color: var(--ink);
-    }
-    @media (max-width: 760px) {
-        ul {
-            max-height: 60vh;
-        }
     }
 </style>

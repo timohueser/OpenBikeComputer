@@ -46,9 +46,12 @@ export function rowBike(row: Row): Bike | undefined {
     return row.rides.every(ride => ride.summary.bike === bike) ? bike : undefined;
 }
 
-/** "24 Oct 2026". */
-export const dayText = (at: number, parts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' }) =>
-    new Date(at).toLocaleDateString('en-GB', parts);
+const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
+/** "24 Oct 2026". A list asks for it with each row that it draws, and making a formatter is the slow part of it, so the
+ * usual parts keep theirs. */
+export const dayText = (at: number, parts?: Intl.DateTimeFormatOptions) =>
+    parts ? new Date(at).toLocaleDateString('en-GB', parts) : DAY.format(at);
 
 /** The dates of a trip, "3 to 9 Aug 2026", with the first month and year only where they differ. */
 export function tripDates(row: Row): string {

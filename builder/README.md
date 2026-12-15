@@ -129,6 +129,12 @@ and `routes.test.js` fail there too.
   Protomaps upgrade that widens the roads fails it.
 - A Svelte element in an `{#if}` inside an `{#each}` needs `transition:…|global`, else it does
   not play when the `{#each}` adds or removes it.
+- The lists of the Routes page (`web/src/pages/routes/WindowedList.svelte`) draw the rows near their
+  view, the first and the last row, the selected row and the rows around the focus. A selector
+  finds only a drawn row: code that needs another one calls `show(key)`, a test scrolls the list.
+- A microtask runs between the `focusout` and the `focusin` of one Tab press. State that
+  `focusout` clears is drawn before the next element has the focus, so an element that this state
+  kept is gone by then.
 - A planner draft belongs to the tab that holds the Web Lock `obc-draft:<id>`. Take it with
   `ifAvailable` in one step: a `navigator.locks.query()` and a later request let two tabs take
   the same draft (`web/src/lib/planner/plan-session.svelte.ts`).
