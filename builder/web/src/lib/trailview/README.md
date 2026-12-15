@@ -180,6 +180,13 @@ uv run --locked --group planner-maps python FIX features features.pmtiles
 - A new date builds every ground page again (the rules, the Sentinel-2 quarters and the snow are
   part of a page) and loads most tile bodies again: a view's bodies exceed their cache (`caps.groundBodies`).
 - Mountain shadows need the `trailview-ground` layer.
+- What `gpu.once` makes lives as long as the device, past the engine that asked first: make it from
+  the device, never through an engine's scope. Each test page starts one engine, so only two stills
+  in a row on one page show such a fault.
+- To find the draw that makes a frame slower, cut whole draws from the console (`window.trailView`,
+  a draw set to `() => {}`) in two builds and time them in turn. After each replacement, move the camera to
+  restart the 16-frame sequence. Repeat the same movement in both builds. A uniform switch
+  still runs the draw.
 - The ground noise is in frame metres about the first view: far from it, float32 coarsens its
   finest grains, and a view that starts elsewhere draws other grains. Compare shots of one first
   view.

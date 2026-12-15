@@ -1,7 +1,7 @@
 # Regional route builder
 
-`obc data` builds the `planner/routing` layer of a region with this crate, in four steps
-(`step.rs`). The [package contract](../../specs/route-package.md) defines the output.
+`obc data` uses this crate for six steps across `planner/routing` and related layers
+(`step.rs`, and the [layers](#layers) below). The [package contract](../../specs/route-package.md) defines the output.
 
 ## Build
 

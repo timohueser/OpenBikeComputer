@@ -38,6 +38,11 @@ tools/vps/deploy-services.sh --dry-run HOST   # print the commands, run none
 tools/vps/deploy-services.sh HOST [COMMIT]     # COMMIT defaults to HEAD
 ```
 
+- `obc data deploy` accepts the tip of `origin/develop` and its ancestors. The direct
+  `deploy-services.sh` command skips this check.
+- To deploy the latest merge, run `git fetch origin develop` and
+  `git switch --detach origin/develop` before the dry run. For a rollback, check out
+  the known-good commit instead. Verify `git rev-parse HEAD` before deploying.
 - Each commit builds from nothing in `/opt/obc-data/<commit>`. The first build also installs the
   toolchain of `rust-toolchain.toml`.
 - The deploy installs the unit of its commit and `obc-data.sysctl` as
