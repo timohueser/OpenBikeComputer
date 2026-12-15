@@ -102,6 +102,8 @@ not in the capture is then a failure of the sample. To record a new release, mov
   page asked the GPU process for, not a measurement of a graphics card.
 - The origin counts HTTP requests. It cannot count the invocations of the tile Worker or the reads
   of its storage: the report prints them as unknown.
+- A focused field blinks its caret. The run hides it from the picture, but its two main frames each
+  second stay in "main frames in the idle second".
 - A replayed answer of the router or the search comes at once. The wait for a service in a phase is
   the line's, never the service's: use `--delay` to see what a slow service does to the screen.
 - The slow line adds one round trip before each answer and two more before the first answer of a

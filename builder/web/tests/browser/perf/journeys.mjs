@@ -79,13 +79,13 @@ async function plan({ page, phase, address }) {
   }, { probes });
 }
 
-/** The library: a dense list, a filter and its clearing, a selected row with its card, and a recorded ride. */
+/** The library: a dense list, a filter that changes the rows in view and its clearing, a selected row with its card, and a recorded ride. */
 async function library({ page, phase, emptyCache, address }) {
   await fill(page, address, LIBRARY);
   await emptyCache();
-  const search = PAGES.routes.controls(page), map = PAGES.routes.map(page), row = page.getByRole('button', { name: /^Route 002/ }), list = page.getByRole('list').filter({ has: row });
+  const search = PAGES.routes.controls(page), map = PAGES.routes.map(page), row = page.getByRole('button', { name: /^Route 002/ }), list = page.getByRole('list');
   await phase('library: cold, 300 routes', () => page.goto(address + PAGES.routes.hash, { waitUntil: 'commit' }), { cache: 'cold', reach: { controls: search, results: row, map } });
-  await phase('library: filter', () => search.pressSequentially('Route 00'), { probes: { list } });
+  await phase('library: filter', () => search.pressSequentially('Route 29'), { probes: { list } });
   await phase('library: clear the filter', async () => { for (let key = 0; key < 8; key++) await search.press('Backspace'); }, { probes: { list } });
   await phase('library: select a row', () => row.click(), { probes: { map } });
   await phase('library: close the card', () => page.keyboard.press('Escape'), { probes: { map } });

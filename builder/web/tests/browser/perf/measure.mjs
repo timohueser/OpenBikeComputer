@@ -8,8 +8,11 @@ import { readTrace } from './trace.mjs';
 
 const CATEGORIES = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-devtools.timeline.frame', 'blink.user_timing', 'disabled-by-default-memory-infra'];
 const CLOCK = 'obc-perf-clock';
-/** A screen is still, and a line quiet, after this long with no frame and no transfer; a phase that never rests ends at the cap. */
-const STILL_MS = 500, CAP_MS = 20_000, IDLE_MS = 1000;
+/**
+ * A screen is still, and a line quiet, after this long with no frame and no transfer; a phase that never rests ends at the cap.
+ * On the slow line the megabytes of a cold visit take most of a minute.
+ */
+const STILL_MS = 500, CAP_MS = 20_000, SLOW_CAP_MS = 90_000, IDLE_MS = 1000;
 /** An answer after which the same request is a retry; after any other answer it is a duplicate. */
 const REFUSED = new Set([0, 429, 503]);
 
@@ -20,7 +23,7 @@ const INIT = () => {
     addEventListener(type, event => { if (event.isTrusted) inputs.push(performance.timeOrigin + event.timeStamp); }, { capture: true, passive: true });
   }
   window.obcPerfInputs = inputs;
-  // A blinking caret is a frame twice a second, and no screen with a focused field would ever be still.
+  // A visible caret would change the picture twice a second, and no screen with a focused field would ever be still.
   addEventListener('DOMContentLoaded', () => document.head.append(Object.assign(document.createElement('style'), { textContent: '* { caret-color: transparent !important; }' })));
 };
 
@@ -103,14 +106,16 @@ export async function measure(origin, room, { build, viewport, keep }, journey) 
     page.on('pageerror', error => sample.failures.push(`page error: ${error.message}`));
     const cdp = await context.newCDPSession(page);
     cdp.on('Page.screencastFrame', frame => {
-      frames.push({ at: frame.metadata.timestamp * 1000, data: frame.data });
+      // A caret that blinks, even an invisible one, sends the same picture twice a second: that is no frame.
+      if (frame.data !== frames.at(-1)?.data) frames.push({ at: frame.metadata.timestamp * 1000, data: frame.data });
       cdp.send('Page.screencastFrameAck', { sessionId: frame.sessionId }).catch(() => {});
     });
     await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 70, maxWidth: viewport.width, maxHeight: viewport.height });
 
+    const capMs = origin.line.down === Infinity ? CAP_MS : SLOW_CAP_MS;
     // From now on: what an input starts may show a moment after it.
     const still = async () => {
-      const cap = Date.now() + CAP_MS, since = Date.now();
+      const cap = Date.now() + capMs, since = Date.now();
       const moving = () => origin.log.some(entry => entry.state === 'open') || Date.now() - Math.max(since, frames.at(-1)?.at ?? 0, origin.log.at(-1)?.end ?? 0) < STILL_MS;
       while (moving() && Date.now() < cap) await page.waitForTimeout(100);
       return Date.now() < cap;
@@ -127,11 +132,11 @@ export async function measure(origin, room, { build, viewport, keep }, journey) 
       await act();
       // In their order: the first milestone is one that only the new page has.
       for (const [milestone, locator] of Object.entries(reach)) {
-        await locator.first().waitFor({ timeout: CAP_MS });
+        await locator.first().waitFor({ timeout: capMs });
         reached[milestone] = { at: Date.now(), clip: await locator.first().boundingBox() };
       }
       const rested = await still(), end = Date.now();
-      if (!rested) sample.failures.push(`${name}: the screen or the line did not rest in ${CAP_MS / 1000} s`);
+      if (!rested) sample.failures.push(`${name}: the screen or the line did not rest in ${capMs / 1000} s`);
       await page.waitForTimeout(IDLE_MS);
       const idle = Date.now();
       const input = await page.evaluate(() => window.obcPerfInputs?.[0] ?? null);
