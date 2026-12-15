@@ -238,16 +238,21 @@ function startOf(b: Built, roots: RegExp): string[] {
     return [...seen].flatMap((name) => Object.keys(byName.get(name)!.modules ?? {}));
 }
 
-const RENDERER = /\.wgsl(\?raw)?$|\/src\/lib\/trailview\/(engine|still|still-view|gpu\/wgsl)\.ts$|\/src\/lib\/planner\/trailview-start\.ts$/;
+const RENDERER = [
+    /\.wgsl(\?raw)?$/,
+    ...["trailview/engine", "trailview/still", "trailview/still-view", "trailview/gpu/wgsl", "planner/trailview-start"]
+        .map((path) => new RegExp(`/src/lib/${path}\\.ts$`)),
+];
 
 describe("the planner's start", () => {
     it("holds no TrailView engine or shader", async () => {
         const built = await web();
         const start = startOf(built, /\/src\/(Shell|components\/planner\/PlannerApp)\.svelte$/);
-        // Guard the guard: the shell, the planner and the job's adapter check are there, and the shaders are in the bundle.
+        // Guard the guard: the shell, the planner and the job's adapter check are there, and each renderer path is in the bundle.
         for (const path of ["/src/Shell.svelte", "/src/components/planner/PlannerApp.svelte", "/src/lib/trailview/gpu/adapter.ts"])
             expect(start.some((id) => id.endsWith(path)), path).toBe(true);
-        expect(modulesOf(built).filter((id) => RENDERER.test(id)).length).toBeGreaterThan(10);
-        expect(start.filter((id) => RENDERER.test(id))).toEqual([]);
+        const all = modulesOf(built);
+        for (const renderer of RENDERER) expect(all.some((id) => renderer.test(id)), String(renderer)).toBe(true);
+        expect(start.filter((id) => RENDERER.some((renderer) => renderer.test(id)))).toEqual([]);
     }, 180_000);
 });

@@ -382,10 +382,12 @@ describe('save and draft', () => {
         coreLoads.mockClear();
         await session.importFiles([planFile(), gpxFile('a')]);
         expect([session.libraryError, coreLoads.mock.calls.length]).toEqual(['Import GPX files and plan files separately.', 0]);
-        coreLoads.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        const failure = new TypeError('Failed to fetch');
+        const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+        coreLoads.mockRejectedValueOnce(failure);
         await session.importFiles([gpxFile('a')]);
-        expect([session.libraryError, session.gpxLines, session.plan.id, session.trip, session.busy])
-            .toEqual(['The GPX reader did not load. Check the connection, then import again.', null, id, moved(plan, 8.2), false]);
+        expect([session.libraryError, session.gpxLines, session.plan.id, session.trip, session.busy, info.mock.calls])
+            .toEqual(['The GPX reader did not load. Check the connection, then import again.', null, id, moved(plan, 8.2), false, [['Builder core:', failure]]]);
         expect(await draftTrip(library, id)).toEqual(moved(plan, 8.2));
         await session.importFiles([gpxFile('a')]);
         expect([session.libraryError, session.gpxLines?.map(line => line.name), coreLoads.mock.calls.length]).toEqual(['', ['a'], 2]);

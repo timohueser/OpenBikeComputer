@@ -130,8 +130,8 @@ export class PlanSession {
 
     private readonly legs = new LegCache();
     private library?: Library;
-    /** The calls of `importFiles`: only the latest one shows its GPX lines, as the core can load for seconds. */
-    private imports = 0;
+    /** The calls of `importFiles`: only the latest one reads its GPX files, as the core can load for seconds. */
+    private importCalls = 0;
     // The calculation in flight, or the one that failed, so a label edit neither restarts nor clears it.
     private request?: { key: string; abort: AbortController };
     private lastWrite: Promise<unknown> = Promise.resolve();
@@ -344,7 +344,7 @@ export class PlanSession {
 
     /** Plan files open one by one; GPX files wait in `gpxLines` for one choice for all of them. */
     async importFiles(files: File[]): Promise<void> {
-        const call = ++this.imports;
+        const call = ++this.importCalls;
         this.gpxLines = null;
         const gpx = files.filter(file => /\.gpx$/i.test(file.name));
         if (!gpx.length) {
@@ -355,10 +355,12 @@ export class PlanSession {
             if (gpx.length < files.length) throw new Error('Import GPX files and plan files separately.');
             const [texts] = await Promise.all([
                 Promise.all(gpx.map(async file => ({ name: file.name, text: await file.text() }))),
-                initCore().catch(() => { throw new Error('The GPX reader did not load. Check the connection, then import again.'); }),
+                initCore().catch((cause: unknown) => {
+                    console.info('Builder core:', cause);
+                    throw new Error('The GPX reader did not load. Check the connection, then import again.', { cause });
+                }),
             ]);
-            const lines = readTracks(texts);
-            if (call === this.imports) this.gpxLines = lines;
+            if (call === this.importCalls) this.gpxLines = readTracks(texts);
         });
     }
 

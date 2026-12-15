@@ -5,16 +5,28 @@ import { CORS_PREFLIGHT, drawn, respond } from './stubs.js';
 // the binoculars or at a cover that a hardware adapter can render.
 
 /** The kinds of code that the page fetches, by their content and not their hashed names: `wasm` for a WebAssembly
- * module, `wgsl` for a script with shaders. `settled` waits for the reads of the scripts. */
+ * module, `wgsl` for a script with shaders. `settled` waits for the answers to the requests made so far, and fails
+ * when it cannot read a script. */
 function fetchedCode(page) {
   const kinds = [], reads = [];
-  page.on('response', response => {
-    const type = response.headers()['content-type'] ?? '';
+  page.on('request', request => reads.push(request.response().then(async response => {
+    const type = response?.headers()['content-type'] ?? '';
     if (type.includes('wasm')) kinds.push('wasm');
-    else if (type.includes('javascript')) reads.push(response.text().then(text => /@(vertex|fragment|compute)\b/.test(text) && kinds.push('wgsl'), () => {}));
-  });
-  return { kinds, settled: async () => { await page.waitForLoadState('networkidle'); await Promise.all(reads); } };
+    else if (type.includes('javascript') && /@(vertex|fragment|compute)\b/.test(await response.text())) kinds.push('wgsl');
+  })));
+  return { kinds, settled: () => Promise.all(reads) };
 }
+
+/** Whether the cover job stored a map picture, or a failed try at one, for `id`: it does that after it chose no renderer. */
+const mapTried = (page, id) => page.evaluate(id => new Promise((resolve, reject) => {
+  const open = indexedDB.open('obc-library');
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const get = open.result.transaction('covers').objectStore('covers').get(id);
+    get.onerror = () => reject(get.error);
+    get.onsuccess = () => { open.result.close(); resolve(Boolean(get.result?.map)); };
+  };
+}), id);
 
 /** Stores `record` as the active route through the test page of a cover, so the planner opens it. */
 async function seed(page, record) {
@@ -103,7 +115,7 @@ test('a library of routes with a software adapter loads no renderer and asks for
   await page.goto('/planner.html#/routes');
   // The card of the selected route asks for its cover at once; a row asks only once it is near the view.
   await page.getByRole('button', { name: /^Loop/ }).click();
-  await expect.poll(() => page.evaluate(() => window.adapters ?? 0)).toBe(1);
+  await expect.poll(() => mapTried(page, 'loop')).toBe(true);
   await code.settled();
-  expect([code.kinds, await page.evaluate(() => window.devices ?? 0)]).toEqual([[], 0]);
+  expect([code.kinds, await page.evaluate(() => [window.adapters, window.devices ?? 0])]).toEqual([[], [1, 0]]);
 });

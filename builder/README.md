@@ -93,8 +93,8 @@ and `routes.test.js` fail there too.
   matches its Rust source.
 - `wasm-pack` downloads `wasm-opt` from GitHub. Where that is blocked, build the bridges with
   `--no-opt` for a local run (the lines of `build-wasm-bridges.sh`). Debian's `wasm-opt` 108
-  builds a core bridge that stops the planner at start with `WebAssembly.Table.grow(): failed
-  to grow table by 4`.
+  builds a core bridge whose first load fails with `WebAssembly.Table.grow(): failed to grow
+  table by 4`.
 - The planner starts without the builder core and without TrailView's engine. Planner code that calls
   `core()` awaits `initCore()` first, as the GPX import does, and a static import of a module that
   reaches `trailview/gpu/wgsl.ts` puts every shader in its start. `web/src/lib/platform/bundle.test.ts`
