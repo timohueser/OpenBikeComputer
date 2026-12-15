@@ -63,6 +63,7 @@ it('retries an interrupted upgrade without losing malformed records or mistaking
             routes.put(route);
             routes.put({ id: 'bad' });
             routes.put({ ...route, id: 'invalid', trip: {} });
+            routes.put({ ...route, id: 'sparse', trip: { ...trip, points: [, ...trip.points] } });
         };
         open.onsuccess = () => { open.result.close(); resolve(); };
     });
@@ -73,8 +74,8 @@ it('retries an interrupted upgrade without losing malformed records or mistaking
     });
     await expect(library.routeList()).rejects.toMatchObject({ name: 'AbortError' });
     const list = await library.routeList();
-    expect(list.unreadable).toEqual(['bad', 'invalid']);
-    expect(list.routes).toEqual([expect.objectContaining({ id: 'invalid', plan: false }), row]);
+    expect(list.unreadable).toEqual(['bad', 'invalid', 'sparse']);
+    expect(list.routes).toEqual([expect.objectContaining({ id: 'invalid', plan: false }), row, expect.objectContaining({ id: 'sparse', plan: false })]);
     await new Promise<void>(resolve => {
         const open = factory.open('obc-library');
         open.onsuccess = () => {

@@ -209,6 +209,28 @@ describe('plan session', () => {
         session.close();
     });
 
+    it('restores the displayed plan after cancellation during the active write, unless another selection won', async () => {
+        const session = new PlanSession(), library = new Library(new IDBFactory());
+        await session.start(library);
+        const first = await library.saveRoute(newPlan(emptyTrip(), 'First'));
+        const second = await library.saveRoute(newPlan(emptyTrip(), 'Second'));
+        const third = await library.saveRoute(newPlan(emptyTrip(), 'Third'));
+        expect(await session.open(first.id)).toBe(true);
+        const write = library.setState.bind(library);
+        const state = vi.spyOn(library, 'setState');
+        for (const newer of [false, true]) {
+            state.mockImplementationOnce(async (key, value) => {
+                await write(key, value);
+                await library.renameRoute(second.id, newer ? 'Again' : 'Renamed');
+                if (newer) await session.open(third.id);
+            });
+            expect(await session.open(second.id)).toBe(false);
+            expect(session.plan.id).toBe(newer ? third.id : first.id);
+            expect(await library.state('active')).toBe(session.plan.id);
+        }
+        session.close();
+    });
+
     it('duplicates a plan that is not open with its summary', async () => {
         service();
         const session = new PlanSession();

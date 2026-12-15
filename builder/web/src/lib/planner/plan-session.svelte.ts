@@ -325,7 +325,11 @@ export class PlanSession {
                 draft = await this.claimDraft(library, id);
                 if (this.opening !== request) return false;
                 await library.setState('active', id);
-                if (this.opening !== request) return false;
+                if (this.opening !== request) {
+                    // A change can cancel the open during the write. Leave a newer selection alone.
+                    await library.changeState('active', active => active === id ? (this.stored ? this.plan.id : null) : active ?? null);
+                    return false;
+                }
                 this.install(latest, true, draft);
                 draft = undefined;
             } catch (error) {

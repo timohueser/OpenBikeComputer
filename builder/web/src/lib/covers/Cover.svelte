@@ -53,8 +53,8 @@
         item = shown = photo = undefined;
         credits = [];
         pictureDark = undefined;
-        let revision = 0;
-        const load = async (first: boolean) => {
+        let revision = 0, pending = true;
+        const load = async () => {
             const run = ++revision;
             const dark = place !== 'page' && untrack(() => appearance.dark);
             const [nextItem, nextCover] = await Promise.all([library.coverItem(target), library.cover(target)]);
@@ -65,12 +65,13 @@
             [item, shown, photo] = [nextItem, from && bitmap && { bitmap, points: from.points, summary: from.summary }, chosen && URL.createObjectURL(chosen.image)];
             credits = shown ? from?.credits ?? [] : [];
             pictureDark = place !== 'page' && !chosen && !nextCover?.image ? dark : undefined;
-            if (!first || !nextItem?.summary) return;
+            if (!pending || !nextItem?.summary) return;
+            pending = false;
             if (!settled(nextItem, nextCover) || (place === 'card' && wantsPicture(nextItem, nextCover, dark))) wantCover(target, place);
         };
-        reload = () => void load(true);
-        void load(true);
-        const stop = library.onChange((store, key) => { if (key === target && store !== 'state') void load(false); }, true);
+        reload = () => { pending = true; void load(); };
+        void load();
+        const stop = library.onChange((store, key) => { if (key === target && store !== 'state') void load(); }, true);
         return () => { revision++; stop(); };
     });
 

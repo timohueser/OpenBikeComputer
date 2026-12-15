@@ -74,18 +74,20 @@
     $effect(() => {
         const target = id;
         if (!library || target === undefined) return;
-        let revision = 0;
+        let revision = 0, pending = true;
         [cover, swapped] = [undefined, false];
-        const load = async (first: boolean) => {
+        const load = async () => {
             const run = ++revision;
             const [item, stored] = await Promise.all([library.coverItem(target), library.cover(target)]);
             if (run !== revision) return;
             cover = stored;
             // Also the cover of an earlier line, which shows until the new one arrives.
-            if (first && item?.summary && !settled(item, stored)) wantCover(target, 'page');
+            if (!pending || !item?.summary) return;
+            pending = false;
+            if (!settled(item, stored)) wantCover(target, 'page');
         };
-        void load(true);
-        const stop = library.onChange((store, key) => { if (key === target && store !== 'state') void load(false); }, true);
+        void load();
+        const stop = library.onChange((store, key) => { if (key === target && store !== 'state') void load(); }, true);
         return () => { revision++; stop(); };
     });
 </script>
