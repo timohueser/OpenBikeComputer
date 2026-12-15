@@ -152,7 +152,7 @@
     // Back brings the list to the place where the rider left it, once the list has all its rows, unless the rider
     // scrolled it by then. This effect comes after the one that finds the groups: `grouping` is of the tracks read.
     $effect(() => {
-        if (!start || !rowList || (ridden && (!records || grouping))) return;
+        if (!start || !rowList || (ridden && (!rides || !records || grouping))) return;
         const { key, top } = start;
         start = undefined;
         if (!untrack(() => place)) void rowList.show(key, top);
