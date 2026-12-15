@@ -1,6 +1,6 @@
 //! Decide on the whole crossing, while the bake still has the tags and both banks.
 use super::{
-    bounds, is_bridge, key, metres, roads::turned, sidewalks, structures, Boxes, HashMap, Options, Part, Tags,
+    bounds, is_bridge, key, layer, metres, roads::turned, sidewalks, structures, Boxes, HashMap, Options, Part, Tags,
 };
 use crate::{SIDE_BACK, SIDE_ON, WALK_LEFT, WALK_RIGHT};
 use obc_ground_plan::sections::{Finish, Widths};
@@ -76,7 +76,7 @@ pub(super) fn apply(ways: &mut [Way], decks: &mut Vec<usize>, options: &Options)
             let last = plan.len() - 1;
             let section = width(&ways[i]);
             if section.rank != w.rank
-                || tag(t, "layer") != tag(&ways[first].1, "layer")
+                || layer(t) != layer(&ways[first].1)
                 || plan[0].side & SIDE_ON != 0
                 || plan[last].side & SIDE_BACK != 0
                 || !eligible(kind(*e), t, section, path, chain.len())
@@ -143,7 +143,7 @@ pub(super) fn apply(ways: &mut [Way], decks: &mut Vec<usize>, options: &Options)
         let mut matches = boxes.overlapping(bounds(&path.points)).into_iter().filter_map(|j| {
             let (road, r) = roads[j];
             let (e, t, parts) = &ways[road];
-            if tag(t, "layer") != tag(&ways[i].1, "layer") || 2.0 * w.half_m > r.sidewalk_m {
+            if layer(t) != layer(&ways[i].1) || 2.0 * w.half_m > r.sidewalk_m {
                 return None;
             }
             let (side, land) = alongside(&parts[0], r, path, w.half_m)?;

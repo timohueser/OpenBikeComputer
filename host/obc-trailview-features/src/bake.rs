@@ -933,12 +933,16 @@ fn water_feature(name: &str, tags: &Tags, parts: Vec<Part>, options: &Options) -
     }
 }
 
+fn layer(tags: &Tags) -> i64 {
+    tags.get("layer").and_then(|l| l.trim().parse().ok()).unwrap_or(0)
+}
+
 /// A way of the road solver, with the facts of its tags. Its class's rank in the width rule is its row
 /// of the class table: both keep the order of `solver_rows`.
 fn road(kind: &str, tags: &Tags, parts: &[Part], options: &Options) -> roads::Feature {
     let tag = |key: &str| tags.get(key).map(String::as_str);
     let free = kind == "tunnel" || tag("bridge").is_some_and(|b| !GROUND.contains(&b));
-    let layer = tag("layer").and_then(|l| l.trim().parse::<i64>().ok()).unwrap_or(0);
+    let layer = layer(tags);
     let widths = options.widths.way(kind, tags, false);
     let stones = kind == "path" && tag("ford") == Some("stepping_stones");
     let ford = !stones && (tag("ford").is_some_and(|f| f != "no") || tag("bridge") == Some("low_water_crossing"));
@@ -1206,7 +1210,8 @@ mod tests {
         };
         let left = way(-5., 0., 0., false, 1);
         let right = way(15., 10., 0., false, 2);
-        let split = [way(0., 5., 0., true, 0), way(10., 5., 0., true, 0), left.clone(), right.clone()];
+        let mut split = [way(0., 5., 0., true, 0), way(10., 5., 0., true, 0), left.clone(), right.clone()];
+        split[1].1.insert("layer".into(), "0".into());
         for (n, want) in [(3, [0, 0]), (4, [1, 2])] {
             let mut ways = split.clone();
             bridge_walks::apply(&mut ways[..n], &mut vec![0, 1], &opt);
@@ -1222,7 +1227,8 @@ mod tests {
         ];
         crossing[2].2[0].plan.as_mut().unwrap()[0].walk = 0;
         crossing[0].1.insert("sidewalk".into(), "left".into());
-        for independent in ["separate", "footbridge", "lower", "offset", "one end", "rival", ""] {
+        crossing[1].1.insert("layer".into(), "0".into());
+        for independent in ["separate", "footbridge", "lower", "layer", "offset", "one end", "rival", ""] {
             let mut ways = crossing.to_vec();
             let mut decks = vec![0, 1];
             match independent {
@@ -1233,6 +1239,9 @@ mod tests {
                     ways[1].1.remove("footway");
                 }
                 "lower" => ways[1].2[0].z = Some(vec![-1.2; 2]),
+                "layer" => {
+                    ways[1].1.insert("layer".into(), "1".into());
+                }
                 "offset" => {
                     for i in [1, 4, 5] {
                         for p in &mut ways[i].2[0].points {

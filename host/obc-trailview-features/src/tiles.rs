@@ -647,22 +647,24 @@ fn quantized(geometry: Geometry, parts: &[Part], left: i64, top: i64) -> Vec<Qua
     for part in parts {
         // A part with no heights, or an empty list of them, has none.
         let z = part.z.as_ref().filter(|z| !z.is_empty());
-        let (mut xy, mut heights): (Vec<[i64; 2]>, Vec<f64>) = (Vec::new(), Vec::new());
+        let mut xy = Vec::new();
         let mut indices = Vec::new();
         for (n, &[x, y]) in part.points.iter().enumerate() {
             let [x, y] = rounded(part, n, [x, y], unit);
             let point = [x - left * unit, y - top * unit];
             if xy.last() != Some(&point) {
                 xy.push(point);
-                heights.push(z.map_or(f64::NAN, |z| z[n]));
                 indices.push(n);
+            } else if part.plan.as_ref().is_some_and(|plan| plan[n].landed) {
+                // At a shared rounded point the landing owns the height and alignment.
+                *indices.last_mut().unwrap() = n;
             }
         }
         match geometry {
             Geometry::Area => {
                 if xy.len() > 1 && xy[0] == xy[xy.len() - 1] {
                     xy.pop();
-                    heights.pop();
+                    indices.pop();
                 }
                 let solid = xy.len() >= 3 && twice_area(&xy) != 0;
                 if part.outer {
@@ -677,7 +679,8 @@ fn quantized(geometry: Geometry, parts: &[Part], left: i64, top: i64) -> Vec<Qua
             _ => {}
         }
         let plan = part.plan.as_ref().map(|plan| aligned(plan, &indices));
-        result.push(Quantized { outer: part.outer, xy, z: z.map(|_| heights), plan });
+        let z = z.map(|z| indices.iter().map(|&i| z[i]).collect());
+        result.push(Quantized { outer: part.outer, xy, z, plan });
     }
     result
 }
@@ -1022,6 +1025,19 @@ mod tests {
             let tile = decode(&tiles.tiles[&(13, column as u32, row as u32)].bytes()).unwrap();
             assert_eq!(tile[0].parts[0].xy.len(), vertices, "{kind}");
         }
+    }
+
+    #[test]
+    fn a_landing_keeps_its_height_and_marker_when_the_last_segment_rounds_away() {
+        let mut line = part(false, vec![[100., 0.], [104., 0.], [104.01, 0.]]);
+        let mut plan = vec![Plan::default(); 3];
+        plan[2].landed = true;
+        line.plan = Some(plan);
+        line.z = Some(vec![1., 2., 2.1]);
+        let result = quantized(Geometry::Line, &[line], 0, 0);
+        assert_eq!(result[0].xy, [[400, 0], [416, 0]]);
+        assert_eq!(result[0].z.as_deref().unwrap(), [1., 2.1]);
+        assert_eq!(result[0].plan.as_ref().unwrap().landed, [false, true]);
     }
 
     #[test]
