@@ -1,7 +1,8 @@
 /** Keeps the routes, the rides, their source files, their photos, the covers and the library state in the browser database `obc-library`. */
-import { isDraftRecord, isRideRecord, isRouteRecord, stateChecks, type CoverRecord, type DraftRecord, type LibraryState, type PhotoRecord, type RideRecord, type RouteRecord, type RouteSummary } from './records';
+import { isDraftRecord, isRideRecord, isRouteRecord, stateChecks, type CoverRecord, type DraftRecord, type LibraryState, type PhotoRecord, type RideRecord, type RouteListing, type RouteRecord, type RouteSummary } from './records';
+import { indexRoutes, listing, putRoute } from './route-list';
 
-export type StoreName = 'routes' | 'drafts' | 'rides' | 'ride-files' | 'covers' | 'state' | 'photos';
+export type StoreName = 'route-list' | 'routes' | 'drafts' | 'rides' | 'ride-keys' | 'ride-files' | 'covers' | 'state' | 'photos';
 
 /** All records of the library except the covers and the photos: the content of a backup with no photos. */
 export interface Contents {
@@ -13,7 +14,7 @@ export interface Contents {
 }
 
 type Fail = (error: unknown) => void;
-type Changed = (store: StoreName, key: string) => void;
+type Changed = (store: StoreName, key: string, external?: boolean) => void;
 /** A record that a delete took, with its store and its key. */
 type Taken = [store: StoreName, key: string, value: unknown];
 /** The Undo of a delete. It is held in memory only: nothing of a deleted record stays in the library. */
@@ -21,9 +22,21 @@ export type Restore = () => Promise<void>;
 
 /** The error of each call after a newer app in another tab upgraded the database. */
 export const OUTDATED = 'OutdatedError';
-const STORES: StoreName[] = ['routes', 'drafts', 'rides', 'ride-files', 'covers', 'state', 'photos'];
+const STORES: StoreName[] = ['route-list', 'routes', 'drafts', 'rides', 'ride-keys', 'ride-files', 'covers', 'state', 'photos'];
 /** The field of a record that is its key. The other stores get the key with each write. */
 const KEYS: Partial<Record<StoreName, string>> = { routes: 'id', drafts: 'id', rides: 'key', covers: 'id', photos: 'id' };
+
+/** The tab counts the same records as rides(), including after an upgrade with unreadable rides. */
+function indexRide(tx: IDBTransaction, key: IDBValidKey, record: unknown) {
+    const keys = tx.objectStore('ride-keys');
+    if (isRideRecord(record)) keys.put(null, key);
+    else keys.delete(key);
+}
+
+function putRide(tx: IDBTransaction, record: unknown) {
+    tx.objectStore('rides').put(record);
+    indexRide(tx, (record as RideRecord).key, record);
+}
 
 /** Deletes the record `key` of each of `stores` in `tx`, and gives the records that were there. */
 function take(tx: IDBTransaction, stores: StoreName[], key: string): Taken[] {
@@ -51,21 +64,25 @@ function changeList<K extends 'waiting' | 'leaving' | 'deleted'>(tx: IDBTransact
  * Between tabs, the later write wins. */
 export class Library {
     private database?: Promise<IDBDatabase>;
-    private listeners = new Set<(store: StoreName, key: string) => void>();
+    private listeners = new Set<Changed>();
+    private channel?: BroadcastChannel;
     private written = false;
     private cleared = false;
     /** Another tab changed the version of the database; each later call fails. */
     private outdated = false;
 
     /** Without `factory`, `open` reads `indexedDB`, so a browser that blocks storage gives a rejected promise. */
-    constructor(private factory?: IDBFactory) {}
+    constructor(private factory?: IDBFactory) {
+        // Storage may be blocked. Notifications carry keys only, never rider data.
+        try { if (!factory) this.channel = new BroadcastChannel('obc-library'); } catch { /* local changes only */ }
+    }
 
     private open(): Promise<IDBDatabase> {
         if (this.outdated) return Promise.reject(Object.assign(new Error('The app was updated in another tab. Reload the page.'), { name: OUTDATED }));
         return this.database ??= new Promise<IDBDatabase>((resolve, reject) => {
-            const request = (this.factory ?? indexedDB).open('obc-library', 4);
+            const request = (this.factory ?? indexedDB).open('obc-library', 6);
             // A database of an earlier version keeps the records of each store that is still in `STORES`.
-            request.onupgradeneeded = () => {
+            request.onupgradeneeded = event => {
                 const db = request.result;
                 for (const name of [...db.objectStoreNames]) if (!STORES.includes(name as StoreName)) db.deleteObjectStore(name);
                 for (const name of STORES) {
@@ -73,6 +90,16 @@ export class Library {
                     const store = db.createObjectStore(name, KEYS[name] ? { keyPath: KEYS[name] } : undefined);
                     if (name === 'photos') store.createIndex('ride', 'ride');
                 }
+                if (!event.oldVersion) return;
+                const tx = request.transaction!;
+                if (event.oldVersion < 5) indexRoutes(tx);
+                const rides = tx.objectStore('rides').openCursor();
+                rides.onsuccess = () => {
+                    const row = rides.result;
+                    if (!row) return;
+                    indexRide(tx, row.primaryKey, row.value);
+                    row.continue();
+                };
             };
             request.onsuccess = () => {
                 const db = request.result;
@@ -112,7 +139,10 @@ export class Library {
         durability?: IDBTransactionDurability): Promise<T> {
         if (this.cleared) throw new Error('The library was deleted. Reload the page.');
         const changes: [StoreName, string][] = [];
+        if (stores.includes('routes') && !stores.includes('route-list')) stores = [...stores, 'route-list'];
+        if (stores.includes('rides') && !stores.includes('ride-keys')) stores = [...stores, 'ride-keys'];
         const value = await this.run(stores, 'readwrite', (tx, fail) => work(tx, fail, (store, key) => changes.push([store, key])), durability);
+        if (changes.length) this.channel?.postMessage(changes);
         for (const [store, key] of changes) for (const listener of this.listeners) listener(store, key);
         if (!this.written) { this.written = true; void this.persist(); }
         return value;
@@ -123,21 +153,60 @@ export class Library {
         try { return await navigator.storage?.persist?.() ?? false; } catch { return false; }
     }
 
-    /** Calls `listener` after each record that this tab writes or removes. Returns the function that stops it. */
-    onChange(listener: (store: StoreName, key: string) => void): () => void {
+    /** Views can also follow commits in other tabs. Device jobs only follow this instance. */
+    onChange(listener: Changed, external = false): () => void {
         this.listeners.add(listener);
-        return () => this.listeners.delete(listener);
+        const receive = (event: MessageEvent<[StoreName, string][]>) => {
+            for (const [store, key] of event.data) listener(store, key, true);
+        };
+        if (external) this.channel?.addEventListener('message', receive);
+        return () => {
+            this.listeners.delete(listener);
+            this.channel?.removeEventListener('message', receive);
+        };
     }
 
     async routes(): Promise<RouteRecord[]> {
         return (await this.read('routes') as unknown[]).filter(isRouteRecord);
     }
 
-    /** The ids of the records of `routes` that are not route records. `routes()` and a backup leave them out. */
-    unreadableRoutes(): Promise<string[]> {
-        return this.run(['routes'], 'readonly', tx => {
-            const keys = tx.objectStore('routes').getAllKeys(), values = tx.objectStore('routes').getAll();
-            return () => keys.result.filter((_, i) => !isRouteRecord(values.result[i])) as string[];
+    /** In primary key order, so equal edit times keep their order. A missing entry alone is no reason to
+     * offer to delete a route: check just that record in the same snapshot. */
+    routeList(): Promise<{ routes: RouteListing[]; unreadable: string[] }> {
+        return this.run(['routes', 'route-list'], 'readonly', tx => {
+            const store = tx.objectStore('routes'), list = tx.objectStore('route-list');
+            const ids = store.getAllKeys(), keys = list.getAllKeys(), rows = list.getAll();
+            const byId = new Map<IDBValidKey, RouteListing | null>();
+            rows.onsuccess = () => {
+                keys.result.forEach((key, i) => byId.set(key, rows.result[i]));
+                for (const id of ids.result) {
+                    if (byId.has(id)) continue;
+                    const missing = store.get(id);
+                    missing.onsuccess = () => byId.set(id, listing(missing.result) ?? null);
+                }
+            };
+            return () => {
+                const routes: RouteListing[] = [], unreadable: string[] = [];
+                for (const id of ids.result as string[]) {
+                    const row = byId.get(id);
+                    if (row) routes.push(row);
+                    if (!row?.plan) unreadable.push(id);
+                }
+                return { routes, unreadable };
+            };
+        });
+    }
+
+    async coverItem(id: string): Promise<RouteListing | RideRecord | undefined> {
+        const row = await this.read('route-list', id) as RouteListing | null | undefined;
+        if (row !== undefined) return row ?? this.ride(id);
+        return await this.ride(id) ?? listing(await this.read('routes', id));
+    }
+
+    rideCount(): Promise<number> {
+        return this.run(['ride-keys'], 'readonly', tx => {
+            const count = tx.objectStore('ride-keys').count();
+            return () => count.result;
         });
     }
 
@@ -157,7 +226,7 @@ export class Library {
             request.onsuccess = () => {
                 if (request.result) next.name = request.result.name;
                 try {
-                    store.put(next);
+                    putRoute(tx, next);
                     tx.objectStore('drafts').delete(next.id);
                     changed('routes', next.id);
                 } catch (error) { fail(error); }
@@ -176,7 +245,7 @@ export class Library {
             const store = tx.objectStore('routes'), request = store.get(id);
             request.onsuccess = () => {
                 if (!isRouteRecord(request.result) || JSON.stringify(request.result.trip) !== made) return;
-                store.put({ ...request.result, summary });
+                putRoute(tx, { ...request.result, summary });
                 changed('routes', id);
             };
             return () => {};
@@ -225,7 +294,7 @@ export class Library {
             const store = tx.objectStore('routes'), stored = store.getKey(record.id);
             stored.onsuccess = () => {
                 if (stored.result !== undefined) return;
-                store.put(record);
+                putRoute(tx, record);
                 changed('routes', record.id);
             };
             return () => stored.result === undefined;
@@ -240,7 +309,7 @@ export class Library {
             request.onsuccess = () => {
                 if (!isRouteRecord(request.result)) return fail(new Error('This route is not in the library.'));
                 next = { ...request.result, name, updatedAt: Date.now() };
-                store.put(next);
+                putRoute(tx, next);
                 changed('routes', id);
             };
             return () => next;
@@ -250,9 +319,17 @@ export class Library {
     /** Removes a route with its draft and its cover, and takes it out of the routes that wait for the device. A route on
      * the device goes into `leaving`, so the next sync removes it there. Its Undo puts the route, its draft and its cover
      * back, at its place among the waiting routes and out of `leaving`; the active route stays. */
-    removeRoute(id: string): Promise<Restore> {
-        return this.write(['routes', 'drafts', 'covers', 'state'], (tx, _, changed) => {
+    removeRoute(id: string, onlyUnreadable = false): Promise<Restore> {
+        return this.write(['routes', 'drafts', 'covers', 'state'], (tx, fail, changed) => {
+            // Another tab may have replaced a bad record since the picker offered to remove it.
+            if (onlyUnreadable) {
+                const current = tx.objectStore('routes').get(id);
+                current.onsuccess = () => {
+                    if (listing(current.result)?.plan) fail(new Error('This route has changed. Open My routes again.'));
+                };
+            }
             const state = tx.objectStore('state'), taken = take(tx, ['routes', 'drafts', 'covers'], id);
+            tx.objectStore('route-list').delete(id);
             changed('routes', id);
             const active = state.get('active'), waiting = state.get('waiting'), sent = state.get('sent'), leaving = state.get('leaving');
             let at = -1, left = false;
@@ -282,7 +359,9 @@ export class Library {
     private putBack(taken: Taken[], state: (tx: IDBTransaction, changed: Changed) => void): Promise<void> {
         return this.write([...new Set(taken.map(([store]) => store)), 'state'], (tx, _, changed) => {
             for (const [store, key, value] of taken) {
-                if (KEYS[store]) tx.objectStore(store).put(value);
+                if (store === 'routes') putRoute(tx, value);
+                else if (store === 'rides') putRide(tx, value);
+                else if (KEYS[store]) tx.objectStore(store).put(value);
                 else tx.objectStore(store).put(value, key);
                 changed(store, key);
             }
@@ -316,7 +395,7 @@ export class Library {
     saveRide(ride: RideRecord): Promise<void> {
         const record = structuredClone(ride);
         return this.write(['rides'], (tx, _, changed) => {
-            tx.objectStore('rides').put(record);
+            putRide(tx, record);
             changed('rides', record.key);
             return () => {};
         });
@@ -335,11 +414,11 @@ export class Library {
                 const deleted = stateChecks.deleted(list.result) ? list.result : [];
                 const gone = deleted.find(d => d.key === record.key), device = record.device;
                 if (stored.result) {
-                    if (device && stored.result.device !== device) rides.put({ ...stored.result, device });
+                    if (device && stored.result.device !== device) putRide(tx, { ...stored.result, device });
                 } else if (gone) {
                     if (device && gone.device !== device) state.put(deleted.map(d => d === gone ? { ...d, device } : d), 'deleted');
                 } else {
-                    rides.put(record);
+                    putRide(tx, record);
                     tx.objectStore('ride-files').put(file, record.key);
                     changed('rides', record.key);
                     added = true;
@@ -356,6 +435,7 @@ export class Library {
             const state = tx.objectStore('state'), ride = tx.objectStore('rides').get(key), list = state.get('deleted');
             const photos = tx.objectStore('photos'), all = photos.index('ride').getAll(key);
             const taken = take(tx, ['rides', 'ride-files', 'covers'], key);
+            tx.objectStore('ride-keys').delete(key);
             let added = false;
             all.onsuccess = () => {
                 for (const photo of all.result as PhotoRecord[]) {
@@ -429,7 +509,7 @@ export class Library {
                 if (ride) ride.onsuccess = () => {
                     if (ride.result?.photo !== id) return;
                     const { photo: _, ...rest } = ride.result;
-                    rides.put(rest);
+                    putRide(tx, rest);
                     changed('rides', rest.key);
                 };
             };
@@ -444,7 +524,7 @@ export class Library {
             ride.onsuccess = () => {
                 if (!isRideRecord(ride.result)) return;
                 const { photo: _, ...rest } = ride.result;
-                rides.put(id === null ? rest : { ...rest, photo: id });
+                putRide(tx, id === null ? rest : { ...rest, photo: id });
                 changed('rides', key);
             };
             return () => {};
@@ -530,13 +610,14 @@ export class Library {
                 const skip = new Set([...rideKeys.result, ...deleted.map(d => d.key)]), known = new Set(routeIds.result);
                 for (const route of contents.routes) {
                     if (known.has(route.id)) continue;
-                    routes.put(route);
+                    known.add(route.id);
+                    putRoute(tx, route);
                     changed('routes', route.id);
                     result.routes++;
                 }
                 for (const ride of contents.rides) {
                     if (skip.has(ride.key)) continue;
-                    rides.put(ride);
+                    putRide(tx, ride);
                     tx.objectStore('ride-files').put(contents.files.get(ride.key), ride.key);
                     changed('rides', ride.key);
                     result.rides++;
@@ -557,5 +638,9 @@ export class Library {
         return cleared.catch(error => { if (first) this.cleared = false; throw error; });
     }
 
-    async close(): Promise<void> { (await this.database)?.close(); }
+    async close(): Promise<void> {
+        this.channel?.close();
+        this.channel = undefined;
+        (await this.database)?.close();
+    }
 }

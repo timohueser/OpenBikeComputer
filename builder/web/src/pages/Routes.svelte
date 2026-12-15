@@ -10,7 +10,7 @@
     import { keepInHistory } from '../lib/keep-in-history.svelte';
     import { unfold } from '../lib/ui/motion';
     import { groups } from '../lib/library/groups';
-    import type { Bike, LibraryState, RideRecord, RouteRecord } from '../lib/library/records';
+    import type { Bike, LibraryState, RideRecord, RouteListing } from '../lib/library/records';
     import { yearTotals } from '../lib/library/statistics';
     import type { Library } from '../lib/library/store';
     import { trips } from '../lib/library/trips';
@@ -21,7 +21,7 @@
     import Chips from './routes/Chips.svelte';
     import ListAndMap from './routes/ListAndMap.svelte';
     import RouteRow from './routes/RouteRow.svelte';
-    import { readSearch, results, rideItem, routeItem, type Box, type Chips as ChipValues, type Item, type Naming, type RideItem } from './routes/filter';
+    import { readSearch, results, rideItem, routeItem, type Box, type Chips as ChipValues, type Item, type RideItem } from './routes/filter';
     import { deleted as handed, fresh, newFirst } from './routes/fresh.svelte';
     import { dayText, rideRows, rowBike, tripDates, type Row } from './routes/rows';
     import SelectedCard from './routes/SelectedCard.svelte';
@@ -36,13 +36,13 @@
     const BADGES: Record<DeviceState, string> = { waiting: 'Waits', sent: 'On the device', changed: 'Changed' };
     const KEYS = { planned: ['bike', 'place', 'length', 'climb', 'days'], ridden: ['place', 'year', 'bike', 'length'] } as const;
 
-    let records = $state.raw<RouteRecord[]>(), rides = $state.raw<RideRecord[]>(), apart = $state.raw<string[]>([]);
+    let records = $state.raw<RouteListing[]>(), rides = $state.raw<RideRecord[]>(), rideCount = $state<number>();
     let waiting = $state.raw<LibraryState['waiting']>(), sent = $state.raw<LibraryState['sent']>();
-    let naming = $state.raw<Naming>(), failure = $state('');
+    let failure = $state('');
     let chips = $state<ChipValues>(search()?.chips ?? {}), text = $state(search()?.text ?? '');
     let onlyView = $state(false), view = $state.raw<Box>(), selected = $state<string>(), fit = $state(0), adding = $state(false), statistics = $state(false);
     /** The ride groups by ride key, once `groups` ends; until then each ride is its own group. */
-    let grouped = $state.raw(new Map<string, string>()), opened = $state<string>();
+    let grouped = $state.raw(new Map<string, string>()), grouping = $state(false), opened = $state<string>();
     /** The route or the ride that the rider deleted on its page, for the line over the list that puts it back. The next
      * change of the library or of the tab ends the line, and so does leaving the page. */
     let deleted = $state.raw(handed.entry);
@@ -51,7 +51,7 @@
 
     /** The view of the address. The page keeps it while the address goes to another page. */
     let ridden = $state(router.id === 'recorded');
-    const routeItems = $derived(records?.map(record => routeItem(record, naming)) ?? []);
+    const routeItems = $derived(records?.map(routeItem) ?? []);
     const rideItems = $derived(rides?.map(rideItem) ?? []);
     const items: Item[] = $derived(ridden ? rideItems : routeItems);
     const shown = $derived(newFirst(results(items, chips, text, onlyView ? view : undefined), item => fresh.has(item.id)));
@@ -99,30 +99,66 @@
     $effect(() => {
         const next = router.id === 'recorded';
         if (router.route !== 'routes' || next === untrack(() => ridden)) return;
+        reading?.abort();
         ridden = next;
         untrack(() => { [chips, text, selected, opened, deleted] = [search()?.chips ?? {}, search()?.text ?? '', undefined, undefined, undefined]; });
-    });
-
-    // The groups need the rides and the routes; the list shows before they end.
-    let grouping = 0;
-    $effect(() => {
-        if (!rides || !records) return;
-        const run = ++grouping;
-        groups(rides, records, apart).then(next => { if (run === grouping) grouped = next; },
-            reason => { failure = reason instanceof Error ? reason.message : String(reason); });
     });
 
     // Back from another page brings the search again.
     const keep = keepInHistory('search', () => ({ chips, text }));
 
+    const failed = (reason: unknown) => { failure = reason instanceof Error ? reason.message : String(reason); };
+    // Only the recorded list and the run count on a selected plan need the tracks.
+    const needRides = $derived(rideCount !== undefined && (ridden || (!!chosen?.summary && rideCount > 0)));
+    let rideVersion = $state(0), apartVersion = $state(0);
+    let readingRides: Promise<void> | undefined;
+    $effect(() => {
+        if (!needRides) {
+            rides = undefined;
+            readingRides = undefined;
+            return;
+        }
+        void rideVersion;
+        let live = true;
+        readingRides = library.rides().then(next => {
+            if (live) rides = next;
+        }, reason => { if (live) failed(reason); });
+        return () => { live = false; };
+    });
+
+    // Keep an open group in place while recalculating it. Device state and filters don't affect membership.
+    $effect(() => {
+        const tracks = rides, plans = records;
+        if (!tracks || !plans) {
+            grouped = new Map();
+            grouping = false;
+            return;
+        }
+        void apartVersion;
+        grouping = true;
+        const abort = new AbortController();
+        library.state('apart').then(apart => groups(tracks, plans, apart, abort.signal)).then(next => {
+            if (!abort.signal.aborted) { grouped = next; grouping = false; }
+        }, reason => { if (!abort.signal.aborted) failed(reason); });
+        return () => abort.abort();
+    });
+
+    let revision = 0, routesChanged = true, ridesChanged = true, apartChanged = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     async function load() {
+        clearTimeout(timer);
+        const run = ++revision;
         try {
-            let taken;
-            [records, rides, taken, waiting, sent] = await Promise.all([library.routes(), library.rides(), library.state('apart'),
-                library.state('waiting'), library.state('sent')]);
-            apart = taken ?? [];
+            const [list, count, ids, copies] = await Promise.all([routesChanged ? library.routeList() : undefined,
+                ridesChanged ? library.rideCount() : undefined, library.state('waiting'), library.state('sent')]);
+            if (run !== revision) return;
+            if (list) records = list.routes;
+            if (count !== undefined) { rideCount = count; rideVersion++; }
+            if (apartChanged) apartVersion++;
+            routesChanged = ridesChanged = apartChanged = false;
+            [waiting, sent] = [ids, copies];
         } catch (reason) {
-            failure = reason instanceof Error ? reason.message : String(reason);
+            if (run === revision) failed(reason);
         }
     }
 
@@ -130,20 +166,19 @@
         // The key "Delete" went with the page of the ride.
         if (deleted) document.querySelector<HTMLElement>('.list .deleted button')?.focus();
         void load();
-        // The planner modules wait for the map catalogue, so the list shows before the titles of plans with no name.
-        Promise.all([import('../lib/planner/library'), import('../lib/planner/editor')])
-            .then(([{ isPlan }, { planTitle }]) => { naming = { isPlan, planTitle }; },
-                reason => { failure = reason instanceof Error ? reason.message : String(reason); });
-        let timer: ReturnType<typeof setTimeout> | undefined;
         const stop = library.onChange((store, key) => {
-            if (store !== 'routes' && store !== 'rides' && !(store === 'state' && ['waiting', 'sent', 'apart'].includes(key))) return;
+            if (store === 'routes') routesChanged = true;
+            else if (store === 'rides') ridesChanged = true;
+            else if (store === 'state' && key === 'apart') apartChanged = true;
+            else if (store !== 'state' || !['waiting', 'sent'].includes(key)) return;
+            revision++;
             const had = !restoring && document.activeElement?.closest('.deleted');
             deleted = undefined;
             if (had) focusList();
             clearTimeout(timer);
             timer = setTimeout(load, READ_AFTER_MS);
-        });
-        return () => { stop(); clearTimeout(timer); reading?.abort(); };
+        }, true);
+        return () => { revision++; stop(); clearTimeout(timer); reading?.abort(); };
     });
 
     /** Enter turns a place that the text names into a chip. */
@@ -177,6 +212,8 @@
         try {
             await undo();
             await load();
+            await tick();
+            await readingRides;
         } catch (reason) {
             failure = reason instanceof Error ? reason.message : String(reason);
             return;
@@ -223,7 +260,7 @@
     card={chosen ? selectedCard : undefined}>
     {#snippet tabs()}
         <Tabs title label="Planned or recorded" value={ridden ? 'ridden' : 'planned'}
-            options={[{ value: 'planned', label: 'Planned', count: records?.length }, { value: 'ridden', label: 'Recorded', count: rides?.length }]}
+            options={[{ value: 'planned', label: 'Planned', count: records?.length }, { value: 'ridden', label: 'Recorded', count: rides?.length ?? rideCount }]}
             onChange={next => { keep(); location.hash = next === 'ridden' ? RECORDED : ROUTES.routes; }} />
     {/snippet}
     {#snippet actions(small: boolean)}
@@ -309,7 +346,7 @@
 
 {#snippet selectedCard(refocus: () => void)}
     <SelectedCard {library} item={chosen!} row={chosenRow} device={states.get(chosen!.id)} inGroup={!!group} bind:credits={cardCredits}
-        runs={ridden ? 0 : times.get(chosen!.id)}
+        runs={!ridden && !grouping ? times.get(chosen!.id) : undefined}
         route={chosenRow?.kind === 'group' && records?.some(record => record.id === chosenRow.id) ? chosenRow.id : undefined}
         onclose={() => { refocus(); selected = undefined; }} />
 {/snippet}

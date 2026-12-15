@@ -37,7 +37,7 @@
     import type { RoutePlan, StageEnd } from '../../lib/planner/signed-route-plan';
     import type { CatalogRecord } from '../../lib/planner/signed-routes';
     import LibraryPanel from './PlanLibrary.svelte';
-    import type { Plan } from '../../lib/planner/library';
+    import type { RouteListing } from '../../lib/library/records';
     import type { Library } from '../../lib/library/store';
     import { PlanSession } from '../../lib/planner/plan-session.svelte';
     import { router } from '../../lib/router.svelte';
@@ -616,6 +616,11 @@
         if (label) session.autoName(point.id, point.coordinate, label);
     }
 
+    $effect(() => {
+        if (!active) libraryOpen = false;
+        if (!libraryOpen) session.closeList();
+    });
+
     async function openLibrary() {
         libraryOpen = true;
         await session.listPlans();
@@ -704,7 +709,7 @@
         await session.importFiles(files);
     }
 
-    async function duplicate(plan: Plan) {
+    async function duplicate(plan: RouteListing) {
         if (await leave()) await session.duplicate(plan);
     }
 

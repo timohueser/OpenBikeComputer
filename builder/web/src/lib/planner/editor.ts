@@ -1,3 +1,5 @@
+import { isThereAndBack, maxRidingDays, orderedRoutePoints, type Stay } from './trip';
+export { allStay, isThereAndBack, maxRidingDays, orderedRoutePoints, partDays, planTitle, type Stay } from './trip';
 import { movingSecondsAt, pacedLine, progressAtSeconds, type RoutingLine } from './routing';
 import { profileAscent, profileDescent } from './profile-data';
 import { ridingProfiles } from './riding-profiles';
@@ -8,14 +10,7 @@ import { formatMinutes } from '../settings/format';
 
 /** A vertex of a drawn leg; a third number is its elevation in metres. */
 export type DrawnCoordinate = Coordinate | [number, number, number];
-/** The device reads 32 days of a trip object (`MAX_TRIP_DAYS` of `obc-route`). */
-export const partDays = 32;
-/** A plan goes to the device as two trip objects of `partDays` days at most. */
-export const maxRidingDays = 2 * partDays;
 export type LegMode = 'routed' | 'straight' | 'drawn';
-/** A kind of place to sleep. */
-export type Stay = 'camp' | 'hut' | 'hostel' | 'hotel' | 'shelter';
-export const allStay: Stay[] = ['camp', 'hut', 'hostel', 'hotel', 'shelter'];
 export type PointKind = 'start' | 'finish' | 'pass' | 'via' | 'waypoint' | 'night' | 'marker' | 'place';
 export interface RoutePoint {
     placeKind?: string;
@@ -120,13 +115,6 @@ const shapeLabel = 'Shaping point';
 /** The label of a start or a finish that has no name yet. */
 export const endpointLabel = (kind: 'start' | 'finish') => kind === 'start' ? startLabel : 'Finish';
 
-/** The title of a plan: the name of its signed route, else its start and finish. */
-export function planTitle(trip: Trip): string {
-    const start = trip.points.find(p => p.kind === 'start'), finish = trip.points.find(p => p.kind === 'finish');
-    return trip.name ? trip.name : start && trip.loop ? `${isThereAndBack(trip) ? 'There and back' : 'Loop'} from ${start.label}` : start && finish ? `${start.label} → ${finish.label}`
-        : start ? `From ${start.label}` : finish ? `To ${finish.label}` : 'New route';
-}
-
 /** A start, and a finish or a loop: enough points for a route. */
 export function hasEndpoints(trip: Trip): boolean {
     return trip.points.some(p => p.kind === 'start') && (!!trip.loop || trip.points.some(p => p.kind === 'finish'));
@@ -205,13 +193,6 @@ export function reverseTrip(trip: Trip): Trip {
         splits: Object.fromEntries(Object.entries(trip.splits ?? {}).map(([n, p]) => [trip.days - Number(n), 1 - p])),
         ...trip.nightStay && { nightStay: Object.fromEntries(Object.entries(trip.nightStay).map(([n, kinds]) => [trip.days - Number(n), kinds])) },
     };
-}
-
-/** The start, the points of `routeOrder`, then the finish; a loop ends at its start again. */
-export function orderedRoutePoints(trip: Trip): RoutePoint[] {
-    const byId = new Map(trip.points.map(p => [p.id, p]));
-    const start = trip.points.filter(p => p.kind === 'start');
-    return [...start, ...trip.routeOrder.flatMap(id => byId.get(id) ?? []), ...trip.loop ? start : trip.points.filter(p => p.kind === 'finish')];
 }
 
 export function reorderPoint(trip: Trip, id: string, offset: number): Trip {
@@ -714,11 +695,6 @@ export function closeLoop(trip: Trip): Trip {
     if (trip.loop || !finish || !hasEndpoints(trip)) return trip;
     return { ...trip, loop: true, splits: undefined, routeOrder: orderedRoutePoints(trip).slice(1).map(p => p.id),
         points: trip.points.map(p => p.id === finish.id ? { ...p, kind: 'waypoint' as const } : p) };
-}
-
-/** A loop that turns back at a point between its start and its return to the start. */
-export function isThereAndBack(trip: Trip): boolean {
-    return !!trip.loop && orderedRoutePoints(trip).slice(1, -1).some(p => p.turnaround);
 }
 
 /** "There and back": the route turns at its far point and returns to the start through the points of the way out, as

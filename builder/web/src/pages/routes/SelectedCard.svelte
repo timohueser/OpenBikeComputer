@@ -13,7 +13,7 @@
     import { dayText, rowBike, tripDates, type Row } from './rows';
     import { stateText, waitingWith, type DeviceState } from './state';
 
-    let { library, item, row, device, route, runs = 0, inGroup = false, credits = $bindable([]), onclose }: {
+    let { library, item, row, device, route, runs, inGroup = false, credits = $bindable([]), onclose }: {
         library: Library;
         /** A route, or the ride of `row` that the card shows. */
         item: Item;
@@ -41,7 +41,7 @@
     const meta: (string | false)[] = $derived([activity ? activity.label : false, ...row?.kind === 'trip' ? [tripDates(row), `${row.days} days`]
         : row?.kind === 'group' ? [`${row.rides.length} tracks`, `last on ${dayText(item.at)}`]
         : item.kind === 'ride' ? [dayText(item.at)]
-        : item.summary ? [item.summary.days > 1 && `${item.summary.days} days`, runs > 0 && (runs === 1 ? 'recorded once' : `recorded ${runs} times`)] : []]);
+        : item.summary ? [item.summary.days > 1 && `${item.summary.days} days`, runs !== undefined && runs > 0 && (runs === 1 ? 'recorded once' : `recorded ${runs} times`)] : []]);
     const figures = $derived(summary ? [{ text: formatDistance(summary.lengthM), label: 'Distance' },
         { text: formatHeight(summary.climbM), label: 'Climb', climb: true },
         ...'movingS' in summary ? [{ text: hours(summary.movingS), label: 'Time moving' }] : []] : []);

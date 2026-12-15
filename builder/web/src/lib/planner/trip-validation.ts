@@ -1,4 +1,5 @@
-import { allStay, maxRidingDays, type RoutePoint, type Trip } from './editor';
+import type { RoutePoint, Trip } from './editor';
+import { allStay, maxRidingDays } from './trip';
 import type { Coordinate } from './geo';
 import { ridingProfiles } from './riding-profiles';
 
@@ -44,7 +45,8 @@ function point(value: unknown): value is RoutePoint {
  * of older plans pass with any value. */
 export function isTrip(value: unknown): value is Trip {
     if (!record(value) || !integer(value.days, 1, maxRidingDays)
-        || !Array.isArray(value.points) || !value.points.every(point)
+        // IndexedDB preserves holes. Unlike every, includes visits them as undefined.
+        || !Array.isArray(value.points) || value.points.includes(undefined) || !value.points.every(point)
         || (value.daysSet !== undefined && value.daysSet !== true)
         || (value.stay !== undefined && !stay(value.stay))
         || (value.mode !== undefined && value.mode !== 'route' && value.mode !== 'trip')

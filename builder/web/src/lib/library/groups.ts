@@ -130,7 +130,7 @@ const known = new Map<string, boolean>();
  * group. In start order, a ride joins the first route it follows, newest first, else the group of the first ride it
  * follows, else it starts a group. A group holds the ride that started it, so a group of one ride has its key.
  */
-export async function groups(rides: RideRecord[], routes: RouteRecord[], apart: string[] = []): Promise<Map<string, string>> {
+export async function groups(rides: RideRecord[], routes: Omit<RouteRecord, 'trip'>[], apart: string[] = [], signal?: AbortSignal): Promise<Map<string, string>> {
     const out = new Map<string, string>(), skip = new Set(apart), firsts: { id: string; pair: string; summary: Summary }[] = [];
     const anchors = routes.filter(route => route.summary).sort((a, b) => b.updatedAt - a.updatedAt)
         .map(route => ({ id: route.id, pair: `${route.id}@${route.updatedAt}`, summary: route.summary! }));
@@ -143,6 +143,7 @@ export async function groups(rides: RideRecord[], routes: RouteRecord[], apart: 
         if (result === undefined) {
             if (performance.now() - since > WORK_MS) {
                 await new Promise(resolve => setTimeout(resolve));
+                if (signal?.aborted) return false;
                 since = performance.now();
             }
             known.set(key, result = full(ride.summary, summary, of(ride.summary), of(summary)));
@@ -150,6 +151,7 @@ export async function groups(rides: RideRecord[], routes: RouteRecord[], apart: 
         return result;
     };
     for (const ride of [...rides].sort((a, b) => a.summary.start - b.summary.start)) {
+        if (signal?.aborted) break;
         if (skip.has(ride.key)) continue;
         let group: string | undefined;
         for (const { id, pair, summary } of [...anchors, ...firsts]) {
