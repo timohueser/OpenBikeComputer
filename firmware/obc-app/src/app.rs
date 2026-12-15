@@ -874,6 +874,27 @@ impl App {
         self.live_fix_left_ms(now_ms).is_some()
     }
 
+    /// Whether the bike is moving: a live fix at or above the speed Recorder counts as moving.
+    /// No fix reads as standing.
+    fn moving(&self) -> bool {
+        self.has_live_fix(self.ui.now_ms)
+            && self.state.user_fix.and_then(|fix| fix.speed_mps).is_some_and(|v| v >= crate::recorder::MOVING_MIN_MPS)
+    }
+
+    /// While a ride is paused the pause page stands in for the ride views, so the rider never sees
+    /// a map that looks like a running ride. It reads the stack, because a transition that drops a
+    /// descent whole never runs the page's own Resume.
+    fn keep_pause_page(&mut self) {
+        if self.activity.mode == Mode::Paused
+            && self.recorder.recording()
+            && matches!(self.ui.stack.last(), Some(Screen::Map(_) | Screen::Statistics(_) | Screen::Climb(_)))
+        {
+            let page = Screen::RideControl(screen::RideControl::new());
+            screen::apply(&mut self.ui.stack, screen::Transition::Push(page));
+            self.ui.cancel_holds();
+        }
+    }
+
     /// Millis until the live fix goes stale, or `None` when there is no live fix.
     pub(crate) fn live_fix_left_ms(&self, now_ms: u32) -> Option<u32> {
         let window = (self.settings.fix_interval_s as u32 * 1_000 * NO_FIX_INTERVALS).max(NO_FIX_FLOOR_MS);
@@ -2989,9 +3010,12 @@ impl App {
         self.sweep_cards();
         // The idle-return sweep (fire the return if we're past the deadline) and its residual wake,
         // folded into the deadline the event-driven host arms so a parked device wakes to return.
-        self.ui.apply_idle_return(&self.settings, tracking);
-
-        if let Some(rem) = self.ui.idle_return_remaining_ms(&self.settings, tracking) {
+        let moving = self.moving();
+        if self.ui.apply_idle_return(&self.settings, tracking, moving) {
+            self.release_unreachable_plans();
+        }
+        self.keep_pause_page();
+        if let Some(rem) = self.ui.idle_return_remaining_ms(&self.settings, tracking, moving) {
             self.ui.next_wake_ms = Some(self.ui.next_wake_ms.map_or(rem, |w| w.min(rem)));
         }
         // Every sweep above can move the stack, so re-point the corridor snapshot at what the
@@ -5658,8 +5682,9 @@ mod tests {
     }
 
     /// The preview polyline is derived from the detour plan, so the plan takes it along whichever
-    /// way the rider leaves the preview: Back on it, or the Assistant chord, which drops the whole
-    /// detour flow off the stack and leaves no screen that could answer for the plan.
+    /// way the rider leaves the preview: Back on it, or the Assistant chord, the drawer's settings
+    /// row or the idle return, which drop the whole detour flow off the stack and leave no screen
+    /// that could answer for the plan.
     #[test]
     fn leaving_a_detour_drops_its_preview_polyline() {
         use crate::screen::{DetourPreviewScreen, DetourScreen};
@@ -5717,6 +5742,11 @@ mod tests {
         app.apply_gesture(Gesture::Press);
         assert!(matches!(app.top_screen(), Screen::Settings(_)), "the drawer's row drops the detour flow too");
         assert!(!app.navigator.detour_planned(), "…and takes the plan with it");
+
+        let mut app = previewing();
+        idle_tick_at_speed(&mut app, 30_000, 5.0);
+        assert!(matches!(app.top_screen(), Screen::Map(_)), "riding on returns the preview to the Map");
+        assert!(!app.navigator.detour_planned(), "…and the idle return takes the plan with it");
     }
 
     /// The Detour chooser is an interaction in progress, not an auto-switch sibling, so a climb
@@ -5888,6 +5918,13 @@ mod tests {
         app.advance_animations(InputClock(now_ms));
     }
 
+    /// One idle sweep at `now_ms` under a fresh fix at `speed_mps`.
+    fn idle_tick_at_speed(app: &mut App, now_ms: u32, speed_mps: f32) {
+        app.state.user_fix = Some(Fix { speed_mps: Some(speed_mps), ..Fix::at(0, 0) });
+        app.tick_state.last_fix_ms = Some(now_ms);
+        idle_tick(app, now_ms);
+    }
+
     #[test]
     fn idle_returns_to_home_when_not_tracking() {
         let mut app = App::new_idle(AppState::new(0, 0, 1.0)); // [Home], Idle
@@ -5972,7 +6009,7 @@ mod tests {
         }
     }
 
-    /// Time spent behind an idle-exempt wait is not banked against the screen that follows it.
+    /// Time spent behind a screen that stays is not banked against the screen that follows it.
     #[test]
     fn idle_exemption_suspends_then_restarts_the_clock() {
         let mut app = App::new_idle(AppState::new(0, 0, 1.0));
@@ -5984,35 +6021,133 @@ mod tests {
         assert!(matches!(app.top_screen(), Screen::NavPlanning(_)), "the slow plan stays visible");
         assert!(!app.ui.idle_return_timing, "the exempt screen suspended, rather than aged, the clock");
 
-        *app.ui.stack.last_mut().unwrap() =
-            Screen::RouteOverview(crate::screen::RouteOverviewScreen::computed(0, None));
+        *app.ui.stack.last_mut().unwrap() = Screen::Menu(MenuScreen::new());
         idle_tick(&mut app, 120_000);
-        assert!(matches!(app.top_screen(), Screen::RouteOverview(_)), "completion receives a fresh window");
+        assert!(matches!(app.top_screen(), Screen::Menu(_)), "the screen after the wait receives a fresh window");
         assert_eq!(app.ui.last_input_ms, 120_000, "the ordinary screen starts a new idle window");
         assert_eq!(app.ms_until_next_wake(120_000), Some(15_000), "the full timeout is armed");
 
         idle_tick(&mut app, 134_999);
-        assert!(matches!(app.top_screen(), Screen::RouteOverview(_)), "the overview keeps the whole window");
+        assert!(matches!(app.top_screen(), Screen::Menu(_)), "the menu keeps the whole window");
         idle_tick(&mut app, 135_000);
         assert!(matches!(app.top_screen(), Screen::Home(_)), "the restarted timeout eventually fires");
     }
 
+    /// Up ahead is a place, so only a moving rider can lose it, and not while it still loads.
     #[test]
     fn ahead_loading_suspends_idle_return_until_the_query_stops() {
-        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
+        let mut app = App::new(AppState::new(0, 0, 1.0));
+        app.test_start_ride();
         app.settings.idle_return = IdleReturn::S15;
         app.open_whats_next();
-        idle_tick(&mut app, 120_000);
+        idle_tick_at_speed(&mut app, 120_000, 5.0);
         assert!(matches!(app.top_screen(), Screen::WhatsNext(_)));
         assert!(!app.ui.idle_return_timing);
 
         app.ui.ahead.invalidate();
-        idle_tick(&mut app, 120_000);
+        idle_tick_at_speed(&mut app, 120_000, 5.0);
         assert_eq!(app.ui.last_input_ms, 120_000);
-        idle_tick(&mut app, 134_999);
+        idle_tick_at_speed(&mut app, 134_999, 5.0);
         assert!(matches!(app.top_screen(), Screen::WhatsNext(_)));
-        idle_tick(&mut app, 135_000);
+        idle_tick_at_speed(&mut app, 135_000, 5.0);
+        assert!(matches!(app.top_screen(), Screen::Map(_)));
+    }
+
+    /// A place is useful with no input. With no ride only the backstop takes it. During a ride it
+    /// stays while the rider stands, and the timeout takes it once the bike has moved for the
+    /// whole window.
+    #[test]
+    fn a_place_stays_until_the_bike_moves() {
+        let about = || Screen::About(crate::screen::AboutScreen::new());
+        let mut parked = App::new_idle(AppState::new(0, 0, 1.0));
+        parked.settings.idle_return = IdleReturn::S15;
+        let _ = parked.ui.stack.push(about());
+        idle_tick_at_speed(&mut parked, 299_999, 5.0);
+        assert!(matches!(parked.top_screen(), Screen::About(_)), "with no ride a place outlasts the timeout");
+        assert_eq!(parked.ms_until_next_wake(299_999), Some(1), "and wakes the device for its backstop");
+        idle_tick_at_speed(&mut parked, 300_000, 5.0);
+        assert!(matches!(parked.top_screen(), Screen::Home(_)), "the backstop takes a forgotten place");
+
+        let mut app = App::new(AppState::new(0, 0, 1.0));
+        app.test_start_ride();
+        app.settings.idle_return = IdleReturn::S15;
+        let _ = app.ui.stack.push(about());
+        idle_tick(&mut app, 600_000);
+        assert!(matches!(app.top_screen(), Screen::About(_)), "no fix reads as standing");
+        idle_tick_at_speed(&mut app, 600_000, 0.5);
+        assert!(matches!(app.top_screen(), Screen::About(_)), "below the moving speed the rider stands");
+        idle_tick_at_speed(&mut app, 601_000, 5.0);
+        assert!(matches!(app.top_screen(), Screen::About(_)), "the first moving pass opens a full window");
+        idle_tick_at_speed(&mut app, 615_999, 5.0);
+        assert!(matches!(app.top_screen(), Screen::About(_)));
+        idle_tick_at_speed(&mut app, 616_000, 5.0);
+        assert!(matches!(app.top_screen(), Screen::Map(_)), "riding on takes the place back to the ride view");
+    }
+
+    /// The return pops only what the timeout takes: a drawer closes to the screen under it, and a
+    /// menu returns to the place it was opened over.
+    #[test]
+    fn the_idle_return_stops_at_the_first_screen_it_does_not_take() {
+        let mut app = App::new(AppState::new(0, 0, 1.0));
+        app.test_start_ride();
+        app.settings.idle_return = IdleReturn::S15;
+        *app.ui.stack.last_mut().unwrap() = Screen::Statistics(StatisticsScreen::new());
+        app.ui.now_ms = 1_000;
+        assert!(app.apply_chord(crate::input::Chord::Context), "Statistics declares a context");
+        idle_tick(&mut app, 20_000);
+        assert!(
+            matches!(app.ui.stack.as_slice(), [Screen::Home(_), Screen::Statistics(_)]),
+            "the drawer closes and the view the rider chose stays"
+        );
+
+        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
+        app.settings.idle_return = IdleReturn::S15;
+        for screen in [
+            Screen::About(crate::screen::AboutScreen::new()),
+            Screen::Menu(MenuScreen::new()),
+            Screen::Settings(SettingsPage::hub()),
+        ] {
+            let _ = app.ui.stack.push(screen);
+        }
+        app.ui.last_input_ms = 0;
+        idle_tick(&mut app, 20_000);
+        assert!(
+            matches!(app.ui.stack.as_slice(), [Screen::Home(_), Screen::About(_)]),
+            "the menu and the page over the place leave, the place stays"
+        );
+        idle_tick(&mut app, 319_999);
+        assert!(matches!(app.top_screen(), Screen::About(_)), "the uncovered place gets its own full window");
+        idle_tick(&mut app, 320_000);
         assert!(matches!(app.top_screen(), Screen::Home(_)));
+    }
+
+    /// A paused ride shows its pause page wherever a ride view would stand, so no path leaves the
+    /// rider on a map that looks like a running ride.
+    #[test]
+    fn a_paused_ride_keeps_its_pause_page() {
+        let mut app = App::new(AppState::new(0, 0, 1.0));
+        app.test_start_ride();
+        app.settings.idle_return = IdleReturn::S15;
+        app.ui.now_ms = 1_000;
+        app.apply_gesture(Gesture::Press);
+        assert!(app.apply_chord(crate::input::Chord::Context), "the pause page declares the ride context");
+        idle_tick(&mut app, 20_000);
+        assert!(matches!(app.top_screen(), Screen::RideControl(_)), "the drawer closes to the pause page");
+
+        // The Menu's Map station roots the stack on the Map and never runs the page's Resume.
+        app.apply_gesture(Gesture::BackHold);
+        for g in [Gesture::Step(1), Gesture::Step(1), Gesture::Press] {
+            app.apply_gesture(g);
+        }
+        assert!(matches!(app.ui.stack.as_slice(), [Screen::Home(_), Screen::Map(_)]));
+        idle_tick(&mut app, 21_000);
+        assert!(matches!(app.top_screen(), Screen::RideControl(_)), "the paused ride covers the Map again");
+        assert_eq!(app.activity.mode, Mode::Paused);
+
+        app.apply_gesture(Gesture::Press);
+        idle_tick(&mut app, 22_000);
+        assert!(matches!(app.top_screen(), Screen::Map(_)), "Resume leaves the Map alone");
+        assert_eq!(app.activity.mode, Mode::Riding);
     }
 
     #[test]
@@ -6551,8 +6686,9 @@ mod tests {
 
     /// The effort step edits each limit in the drawer editor over the page: the editor's Select
     /// commits and saves the value, and its Back discards. The sheet keeps setup's refusals of the
-    /// Assistant chord, the escape and the idle return. Back on the page returns to the sensors step with the
-    /// committed limits kept, and the last row opens the All set page.
+    /// Assistant chord and the escape, and the idle return closes it to the page, never past it.
+    /// Back on the page returns to the sensors step with the committed limits kept, and the last
+    /// row opens the All set page.
     #[test]
     fn the_effort_step_edits_its_limits_in_the_drawer_editor() {
         use crate::input::Chord;
@@ -6569,9 +6705,14 @@ mod tests {
         assert!(editing(&app), "Select on Max heart rate opens its editor");
         assert!(!app.apply_chord(Chord::Assistant));
         app.apply_gesture(Gesture::BackHold);
+        assert!(editing(&app), "the sheet keeps setup's refusals");
         idle_tick(&mut app, 60_000);
         idle_tick(&mut app, 120_000);
-        assert!(editing(&app), "the sheet keeps setup's refusals");
+        assert!(
+            matches!(app.ui.stack.as_slice(), [Screen::Home(_), Screen::SetupEffort(_)]),
+            "an abandoned editor closes to the step, which stays"
+        );
+        app.apply_gesture(Gesture::Press);
         app.apply_gesture(Gesture::Step(1));
         app.apply_gesture(Gesture::Press);
         assert!(matches!(app.ui.stack.as_slice(), [Screen::Home(_), Screen::SetupEffort(_)]));

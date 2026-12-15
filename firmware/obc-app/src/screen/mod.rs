@@ -707,6 +707,23 @@ pub enum RenderKeyKind {
     Drawer,
 }
 
+/// What the idle-return timeout does with a screen that has had no input. Time without a press
+/// cannot tell a rider who reads from one who left, so the screen states which it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Idle {
+    /// A way to somewhere: a menu, a list of doors, a settings page, a drawer. With no input nobody
+    /// is using it, so the timeout takes it.
+    Way,
+    /// Content, a view, a choice or a result: useful with no input. During a ride it stays while
+    /// the rider stands, and the timeout takes it once the bike moves, because it hides the ride
+    /// view. With no ride it stays for a longer backstop, so a forgotten one does not hold the
+    /// device awake.
+    Place,
+    /// A ride view, the Home root, or a card or wait that ends on its own terms. The timeout never
+    /// takes it.
+    Stays,
+}
+
 /// The capability metadata for one screen, declared in its `screens!` table row so cross-cutting UI
 /// policy is a single declaration that cannot drift from the enum. A fact earns a field here by
 /// having a reader: the timer, hold-fill and rescan fan-outs match on the variant, so they declare
@@ -722,14 +739,8 @@ pub struct Caps {
     pub kind: ScreenKind,
     /// What the screen's base draw is. Gates map I/O, live-data redraw, and the BLE indicator.
     pub base: BaseContent,
-    /// Idle-return exempt: a modal card or wait the idle-return timeout must never take away.
-    pub idle_exempt: bool,
-    /// A deliberate ride view: stays put on the idle timeout while a ride is tracked, instead of
-    /// returning to the Map.
-    pub ride_view: bool,
-    /// A deliberate browse view when not tracking: the idle timeout treats it as intentional, so it
-    /// is not returned to Home.
-    pub browse_exempt: bool,
+    /// What the idle-return timeout does with the screen.
+    pub idle: Idle,
     /// Whether — and until when — the screen needs the streamed-map [`Reader`] at draw.
     pub reader: ReaderNeed,
     /// A genuinely blocking modal: while it is on top the device-wide drawer chords are refused, so
@@ -760,9 +771,7 @@ impl Caps {
         Caps {
             kind: ScreenKind::Base,
             base: BaseContent::Chrome,
-            idle_exempt: false,
-            ride_view: false,
-            browse_exempt: false,
+            idle: Idle::Way,
             reader: ReaderNeed::Never,
             blocks_chords: false,
             blocks_escape: false,
@@ -779,14 +788,12 @@ impl Caps {
         Caps { kind: ScreenKind::Overlay, render_key: RenderKeyKind::Drawer, ..Caps::nav() }
     }
 
-    /// A map-base screen: reads the `Reader` every frame, is both a tracking ride view and a
-    /// deliberate browse view when not tracking, and is not recessed under a drawer, because its
-    /// second draw would be a whole map render.
+    /// A map-base screen: reads the `Reader` every frame, stays as the riding and the browse map,
+    /// and is not recessed under a drawer, because its second draw would be a whole map render.
     pub const fn map() -> Self {
         Caps {
             base: BaseContent::Map,
-            ride_view: true,
-            browse_exempt: true,
+            idle: Idle::Stays,
             reader: ReaderNeed::Always,
             render_key: RenderKeyKind::Map,
             recess: false,
@@ -796,7 +803,7 @@ impl Caps {
 
     /// A live riding view fed by the fix but not the map: redrawn on a fresh fix, no map I/O.
     pub const fn riding() -> Self {
-        Caps { base: BaseContent::LiveRiding, ride_view: true, render_key: RenderKeyKind::Statistics, ..Caps::nav() }
+        Caps { base: BaseContent::LiveRiding, idle: Idle::Stays, render_key: RenderKeyKind::Statistics, ..Caps::nav() }
     }
 
     /// A settings-subtree screen: a pending save is held un-persisted while one is on top.
@@ -804,13 +811,20 @@ impl Caps {
         Caps { kind: ScreenKind::Settings, ..Caps::nav() }
     }
 
-    /// A modal card or wait: idle-return exempt until it is dismissed or answered.
+    /// A modal card or wait: it stays until it is dismissed or answered.
     pub const fn modal() -> Self {
-        Caps { idle_exempt: true, ..Caps::nav() }
+        Caps { idle: Idle::Stays, ..Caps::nav() }
     }
 
-    pub const fn ride_view(mut self) -> Self {
-        self.ride_view = true;
+    /// Content, a view, a choice or a result. See [`Idle::Place`].
+    pub const fn place(mut self) -> Self {
+        self.idle = Idle::Place;
+        self
+    }
+
+    /// The idle timeout never takes it. See [`Idle::Stays`].
+    pub const fn stays(mut self) -> Self {
+        self.idle = Idle::Stays;
         self
     }
 
@@ -931,22 +945,23 @@ macro_rules! screens {
 }
 
 screens! {
-    Home(HomeScreen) => Caps::nav().key(RenderKeyKind::Home),
+    Home(HomeScreen) => Caps::nav().stays().key(RenderKeyKind::Home),
     Map(MapScreen) => Caps::map(),
     Assistant(AssistantScreen) => Caps::nav(),
     Help(HelpScreen) => Caps::modal().reader(ReaderNeed::Help),
-    Journey(JourneyScreen) => Caps::nav(),
-    Landmarks(LandmarksScreen) => Caps::map(),
-    PeakArticle(PeakArticleScreen) => Caps::nav().reader(ReaderNeed::Articles),
-    LandmarkSources(LandmarkSourcesScreen) => Caps::nav().reader(ReaderNeed::Articles),
-    LandmarkPhoto(LandmarkPhotoScreen) => Caps { recess: false, ..Caps::nav().ride_view().reader(ReaderNeed::Photo) },
+    /// The card scheduler lands it and takes it away.
+    Journey(JourneyScreen) => Caps::nav().stays(),
+    Landmarks(LandmarksScreen) => Caps::map().place(),
+    PeakArticle(PeakArticleScreen) => Caps::nav().place().reader(ReaderNeed::Articles),
+    LandmarkSources(LandmarkSourcesScreen) => Caps::nav().place().reader(ReaderNeed::Articles),
+    LandmarkPhoto(LandmarkPhotoScreen) => Caps { recess: false, ..Caps::nav().place().reader(ReaderNeed::Photo) },
     Statistics(StatisticsScreen) => Caps::riding(),
     /// The current climb's grade-striped elevation profile, cursor, and four climb-scoped tiles.
     Climb(ClimbScreen) => Caps::riding().key(RenderKeyKind::Climb),
     /// The pause page: ride-so-far ledger and the guarded Resume / Finish / Discard rows.
-    RideControl(RideControl) => Caps::nav().ride_view(),
+    RideControl(RideControl) => Caps::nav().stays(),
     /// The route-less start card: *Start ride* begins a tracking session with no route.
-    RideStart(RideStartScreen) => Caps::nav(),
+    RideStart(RideStartScreen) => Caps::nav().place(),
     /// The one-shot boot decision for a durable recording recovered after reset. Back cannot
     /// dismiss it; Continue preserves restored totals, while Discard is hold-guarded.
     RideRecovery(RideRecoveryScreen) => Caps::modal().blocks_escape(),
@@ -988,28 +1003,28 @@ screens! {
     Menu(MenuScreen) => Caps::nav(),
     /// Heading-relative three-depth terrain panorama with named summit selection. Its profile is
     /// platform-fed, so the screen is unreachable when no panorama data is installed.
-    PeakView(PeakViewScreen) => Caps::riding().reader(ReaderNeed::Articles),
+    PeakView(PeakViewScreen) => Caps::riding().place().reader(ReaderNeed::Articles),
     /// The detour chooser: a map base with streamed skipped-stretch ink and an auto-fit camera.
-    Detour(DetourScreen) => Caps::map(),
+    Detour(DetourScreen) => Caps::map().place(),
     /// The planned detour and its cost line over the map; Press commits the splice.
-    DetourPreview(DetourPreviewScreen) => Caps::map(),
+    DetourPreview(DetourPreviewScreen) => Caps::map().place(),
     /// The "Up ahead" timeline: the route-ordered merge of the waypoint table and the corridor-POI
     /// snapshot. It holds neither the rows nor the scope it reads them under — the category filter
     /// and the source scope are rows of the [context sheet](context_drawer::UP_AHEAD) above it.
-    WhatsNext(WhatsNextScreen) => Caps::nav().key(RenderKeyKind::UpAhead),
-    FindPlace(FindPlaceScreen) => Caps::map(),
-    VisitReview(VisitReviewScreen) => Caps::map(),
+    WhatsNext(WhatsNextScreen) => Caps::nav().place().key(RenderKeyKind::UpAhead),
+    FindPlace(FindPlaceScreen) => Caps::map().place(),
+    VisitReview(VisitReviewScreen) => Caps::map().place(),
     /// One category's distance-sorted nearest-16 with live bearing arrows.
-    PoiList(PoiListScreen) => Caps::nav().reader(ReaderNeed::PoiSnapshot),
+    PoiList(PoiListScreen) => Caps::nav().place().reader(ReaderNeed::PoiSnapshot),
     /// The map-first comparison of one frozen, measured alternative candidate.
-    Easier(EasierScreen) => Caps::map(),
+    Easier(EasierScreen) => Caps::map().place(),
     /// A single place's detail: full name, subtype, live bearing arrow, today's hours.
-    PoiDetail(PoiDetailScreen) => Caps::nav().reader(ReaderNeed::PoiHours),
+    PoiDetail(PoiDetailScreen) => Caps::nav().place().reader(ReaderNeed::PoiHours),
     /// The route-planning wait: a spinning needle while the host steps the resumable router. Back
     /// cancels; the host's answer replaces it with the computed-route overview or the failure card.
     NavPlanning(NavPlanningScreen) => Caps::modal(),
     /// The route-planning failure card. Info-only: any press or Back returns to the detail.
-    NavFail(NavFailScreen) => Caps::nav(),
+    NavFail(NavFailScreen) => Caps::nav().place(),
     RouteMenu(RouteMenuScreen) => Caps::nav(),
     /// The trip cascade-delete confirm, reached by long-pressing a trip folder row. A completed
     /// hold records the trip's durable id for the host to delete the trip and its member routes.
@@ -1020,12 +1035,12 @@ screens! {
     Rides(RidesScreen) => Caps::nav(),
     /// The recorded twin of the Route overview: the ridden track on the device map, then the
     /// profile, each over a stat ledger, and the guarded Delete-ride row. A static map base.
-    RideDetail(RideDetailScreen) => Caps { base: BaseContent::Map, reader: ReaderNeed::Always, recess: false, ..Caps::nav() },
+    RideDetail(RideDetailScreen) => Caps { base: BaseContent::Map, reader: ReaderNeed::Always, recess: false, ..Caps::nav().place() },
     /// The route on the device map over its stats, then the full-height profile. A map base
     /// for the map band, but a static page: it is no ride view and redraws on no fix.
-    RouteOverview(RouteOverviewScreen) => Caps { base: BaseContent::Map, reader: ReaderNeed::Always, recess: false, ..Caps::nav() },
+    RouteOverview(RouteOverviewScreen) => Caps { base: BaseContent::Map, reader: ReaderNeed::Always, recess: false, ..Caps::nav().place() },
     /// START RIDE away from the route start: Ride to start, Join at, or Cancel.
-    StartAway(StartAwayScreen) => Caps::nav(),
+    StartAway(StartAwayScreen) => Caps::nav().place(),
     /// The end of the loaded route during a ride: Finish ride, Ride on to the next trip day, or
     /// Keep riding. Only the card scheduler opens it, and it waits until the rider has closed
     /// everything over the riding page.
@@ -1036,7 +1051,7 @@ screens! {
     RouteReceived(RouteReceivedScreen) => Caps::modal(),
     /// The active-route-replaced notice over the live map. Adoption already happened when it
     /// opens, so this only tells the rider. Dismissed by any press or Back, or by the same
-    /// auto-close; as a ride and browse view, the idle return leaves it up until then.
+    /// auto-close; like the Map, the idle return leaves it up until then.
     RouteUpdated(RouteUpdatedScreen) => Caps::map(),
     /// The trip-received popup. A committed trip upload always lands after its member routes, so
     /// it replaces the last per-route popup of the burst. It holds the trip's durable id, not a
@@ -1068,15 +1083,15 @@ screens! {
     DateTime(SettingsPage) => Caps::settings(),
     /// The installed version, the loaded map, the free space, and the button that looks for an
     /// update on the card.
-    Firmware(FirmwareScreen) => Caps::settings(),
+    Firmware(FirmwareScreen) => Caps::settings().place(),
     StatFields(StatFieldsScreen) => Caps::settings(),
     AddField(AddFieldScreen) => Caps::settings(),
     /// The BLE-sensor pages: their rows draw the per-slot status, so they key on it.
-    Sensors(SensorsScreen) => Caps::settings().key(RenderKeyKind::SensorSettings),
-    SensorScan(SensorScanScreen) => Caps::settings().key(RenderKeyKind::SensorSettings),
+    Sensors(SensorsScreen) => Caps::settings().place().key(RenderKeyKind::SensorSettings),
+    SensorScan(SensorScanScreen) => Caps::settings().place().key(RenderKeyKind::SensorSettings),
     /// The Language pick list.
     Language(LanguageScreen) => Caps::settings(),
-    About(AboutScreen) => Caps::settings(),
+    About(AboutScreen) => Caps::settings().place(),
     /// The guarded reset and its bond-removal result. A successful reset saves immediately.
     Reset(ResetScreen) => Caps::modal().blocks_escape(),
     /// The "Checking update" wait while the board validates the staged package. The answer
@@ -1440,25 +1455,14 @@ mod tests {
                     assert_eq!(c.base, BaseContent::Chrome, "{name}: a POI reader screen is chrome-based");
                 }
             }
-            if c.base != BaseContent::Chrome {
-                assert!(!c.idle_exempt, "{name}: a map or riding base is not a modal exemption");
-            }
             // A static page may draw a map, so the base content alone does not make a live view.
             if c.base != BaseContent::Chrome && c.render_key != RenderKeyKind::Static {
-                assert!(c.ride_view, "{name}: a live-data base must be a ride view");
-            }
-
-            if c.browse_exempt {
-                assert_eq!(c.base, BaseContent::Map, "{name}: only a Map base is browse-exempt");
-            }
-            if c.idle_exempt {
-                assert_eq!(c.base, BaseContent::Chrome, "{name}: an idle-exempt modal is chrome-based");
-                assert!(!c.ride_view, "{name}: an idle-exempt modal is not a ride view");
+                assert_ne!(c.idle, Idle::Way, "{name}: a live-data base is a view, not a way");
             }
             if c.kind == ScreenKind::Settings {
                 assert_eq!(c.base, BaseContent::Chrome, "{name}: a settings screen is chrome-based");
                 assert_eq!(c.reader, ReaderNeed::Never, "{name}: a settings screen needs no reader");
-                assert!(!c.ride_view && !c.idle_exempt && !c.browse_exempt, "{name}: settings carry no view policy");
+                assert_ne!(c.idle, Idle::Stays, "{name}: a settings screen is no card and no ride view");
             }
             // Whether a drawer recesses a screen follows from its render cost, which the base
             // content already states, so a new map-class screen cannot arrive dimmed by accident.
@@ -1476,15 +1480,19 @@ mod tests {
             );
             if c.kind.is_overlay() {
                 assert_eq!(c.base, BaseContent::Chrome, "{name}: a sheet draws chrome over the base it covers");
-                assert!(!c.idle_exempt, "{name}: a drawer is not a modal the idle return must respect");
+                assert_eq!(c.idle, Idle::Way, "{name}: a drawer left open closes to the screen under it");
                 assert!(!c.blocks_chords, "{name}: a drawer must not suppress the chord that closes it");
             }
             if c.blocks_chords {
-                assert!(c.idle_exempt, "{name}: only an idle-exempt modal is blocking enough to refuse a chord");
+                assert_eq!(
+                    c.idle,
+                    Idle::Stays,
+                    "{name}: only a screen that stays is blocking enough to refuse a chord"
+                );
                 assert!(c.blocks_escape, "{name}: a screen that refuses a chord must refuse the escape too");
             }
             if c.blocks_escape {
-                assert!(c.idle_exempt, "{name}: only a modal the rider must answer may refuse the escape");
+                assert_eq!(c.idle, Idle::Stays, "{name}: only a screen the rider must answer may refuse the escape");
             }
         }
     }
