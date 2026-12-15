@@ -297,7 +297,7 @@ the web app read a release whose catalogue has `format: 1`, not this layout.
 A block index holds at most 64 KiB, about 400 pointers. A reader fetches it whole before the first
 tile of its squares, and the tile service refuses a larger one. A larger block index fails the bake.
 A block index of base level 7 or 9 holds 16 base squares, so it fits while a base square has at most
-25 packs. The size of the terrain tiles keeps the terrain under it. A terrain square has at most 21
+24 packs: a pointer takes at most 167 bytes. The size of the terrain tiles keeps the terrain under it. A terrain square has at most 21
 packs of zooms 9 to 12 while a tile of zoom 11 and its four tiles of zoom 12 fit in 15 MiB. It has at
 most 16 packs of zoom 13 while 16 of its tiles fit in 15 MiB, and they lie in a block index of their
 own under `maps/tiles/terrain/13/`. The block index of base level 0 holds the packs of zooms 0 to 6
