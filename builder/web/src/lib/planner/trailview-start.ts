@@ -1,8 +1,7 @@
 // The entry of the engine's chunk: only `loadTrailView()` imports it.
-import { TrailView } from '../trailview/engine';
+import { TrailView, type ViewEvents } from '../trailview/engine';
 import { BUDGETS, plannerTier } from '../trailview/budget';
 import { featureTiles } from '../trailview/stream/terrain';
-import type { Pointer } from '../trailview/frame/controls';
 import { Gpu } from '../trailview/gpu/device';
 import { scaleOf } from '../trailview/resolve/targets';
 import type { View } from '../trailview/view';
@@ -49,9 +48,9 @@ export function onTrailViewOpen(listener: () => void): () => void {
 /**
  * The engine on the canvas, or undefined when the browser has no WebGPU adapter. It starts at `view`
  * and, with `near`, moves to the first view of the drop, which loads while the engine compiles. The
- * window is open (`trailViewOpen`) until `closed` aborts. `pointer` gets the clicks and moves on the canvas.
+ * window is open (`trailViewOpen`) until `closed` aborts. `events` follows compilation and the pointer on the canvas.
  */
-export async function startTrailView(canvas: HTMLCanvasElement, config: PlannerConfig, view: View, near: Near | undefined, closed: AbortSignal, pointer: Pointer = {}): Promise<TrailView | undefined> {
+export async function startTrailView(canvas: HTMLCanvasElement, config: PlannerConfig, view: View, near: Near | undefined, closed: AbortSignal, events: ViewEvents = {}): Promise<TrailView | undefined> {
     closed.throwIfAborted();
     setWindowOpen(true);
     closed.addEventListener('abort', () => setWindowOpen(false), { once: true });
@@ -65,30 +64,27 @@ export async function startTrailView(canvas: HTMLCanvasElement, config: PlannerC
     const gpu = await requestGpu();
     closed.throwIfAborted();
     if (!gpu) return undefined;
-    const engine = await TrailView.start(canvas, gpu, config, view, scaleOf(''), { ...pointer, readDepth: true, tier, signal: closed, features });
+    const engine = await TrailView.start(canvas, gpu, config, view, scaleOf(''), { ...events, readDepth: true, tier, signal: closed, features });
     const moved = await first;
     closed.throwIfAborted();
     if (moved) engine.view = { ...engine.view, ...moved };
     return engine;
 }
 
-/** The longest wait for the view about the eye after the first frame: a slow network shows the view still refining. */
-const SETTLE_CAP_MS = 1_500;
-
-/**
- * Whether the engine shows a settled view: true once the view about the eye is final (`eyeReady()`), or
- * SETTLE_CAP_MS after the first frame with terrain. False when a load failed
- * and nothing is drawn after 5 s, when nothing is drawn after 30 s, or when `signal` aborts. The first
- * frames show coarse ground and an eye that still moves to it, so the window hides them.
- */
+/** The load timeout only counts time after compilation. A terrain frame can precede the roads and houses. */
 export async function viewSettled(engine: TrailView, signal: AbortSignal): Promise<boolean> {
+    if (signal.aborted) return false;
+    const aborted = new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+    await Promise.race([engine.passesReady, aborted]);
     const start = performance.now();
-    while (!engine.stats().drawn) {
-        const waited = performance.now() - start;
-        if (signal.aborted || waited > 30_000 || (engine.stats().failed && waited > 5_000)) return false;
+    while (!signal.aborted) {
+        const { drawn, failed } = engine.stats();
+        if (drawn) {
+            await Promise.race([engine.eyeReady(), aborted]);
+            return !signal.aborted;
+        }
+        if (performance.now() - start > (failed ? 5_000 : 30_000)) return false;
         await new Promise(resolve => setTimeout(resolve, 200));
     }
-    const aborted = new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
-    await Promise.race([engine.eyeReady(), new Promise(resolve => setTimeout(resolve, SETTLE_CAP_MS)), aborted]);
-    return !signal.aborted;
+    return false;
 }
