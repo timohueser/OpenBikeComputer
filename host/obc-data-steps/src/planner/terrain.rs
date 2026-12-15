@@ -127,7 +127,7 @@ fn pack(render: &Step, id: &str) -> Step {
             &PLANNER_TERRAIN,
             &format!("planner/terrain/packs/{id}"),
             vec![super::layer_files(name, &["terrain.mbtiles"])],
-            json!({"kind":"terrain","bounds":render.options["bounds"],"step":name,"packing":super::grids::PACKING}),
+            json!({"kind":"terrain","bounds":render.options["bounds"],"step":name}),
             ("tools.planner_grid_maps", Some("planner-maps")),
         )
     }

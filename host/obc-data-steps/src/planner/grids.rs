@@ -13,10 +13,11 @@ use crate::{functions, python};
 pub static PLANNER_INDEX: Layer =
     Layer { revision: 5, ..whole("planner/index", 5, &[&WEB_PLANNER, &IOS, &DOWNLOADS_SERVICE]) };
 
-/// How `tools/planner_grid_maps.py` packs, as an option of each step that packs with it. A change of the
-/// packing raises it, so the grids pack again without the producers of their layers. A step that reads a
-/// grid runs again: the TrailView features and materials read the terrain grid.
-pub(super) const PACKING: u32 = 1;
+/// How `tools/planner_grid_maps.py` and `tools/planner_grid_pack.py` pack and name their files, as an
+/// option of each step that they run. A change of either raises it, so the grids pack again without the
+/// producers of their layers. A step that reads a grid runs again: the TrailView features and materials
+/// read the terrain grid.
+pub(super) const PACKING: u32 = 2;
 
 /// A grid step of a Python tool, which writes with `write_index` of `tools/planner_offline.py`: its
 /// transport objects and its small index ship, and below `named/` the files that a client finds by name.
@@ -28,6 +29,10 @@ pub(super) fn grid(
     tool: (&str, Option<&str>),
 ) -> Step {
     const OUTPUTS: [&str; 3] = ["objects", "index.json", "named"];
+    let mut options = options;
+    if matches!(tool.0, "tools.planner_grid_maps" | "tools.planner_grid_pack") {
+        options["packing"] = PACKING.into();
+    }
     Step {
         client: Client::Paths(OUTPUTS.map(String::from).into()),
         ..python(layer, name, inputs, options, tool, &OUTPUTS)
@@ -40,13 +45,13 @@ pub(super) fn map_grid(source: &Step, kind: &str, archive: Option<&str>, bounds:
     let bounds = source.options.get("bounds").cloned().unwrap_or_else(|| json!(bounds));
     let (name, input, options) = match archive {
         None => {
-            let options = json!({"kind": kind, "bounds": bounds, "packing": PACKING});
+            let options = json!({"kind": kind, "bounds": bounds});
             (format!("{}/grid", source.name), Input::step(source.name.clone()), options)
         }
         Some(archive) => (
             format!("{}/{archive}/grid", source.name),
             layer_files(&source.name, &[&format!("{archive}.pmtiles")]),
-            json!({"kind": kind, "bounds": bounds, "step": source.name, "packing": PACKING}),
+            json!({"kind": kind, "bounds": bounds, "step": source.name}),
         ),
     };
     grid(source.layer, &name, vec![input], options, ("tools.planner_grid_maps", Some("planner-maps")))

@@ -234,7 +234,8 @@ tool does. Its `index.json` has `format: 1`, `kind`, `files`,
 encoding. `source` identifies the input archive or archives. `metadata`
 is the TileJSON. The terrain index also has `source_sha256`, the list of the terrain input hashes
 whose digest the TileJSON has. Empty terrain has TileJSON and no tile archives. The option
-`packing` of a step that packs is the revision of the packing: a change of it packs the grids
+`packing` of a step that `tools/planner_grid_maps.py` or `tools/planner_grid_pack.py` runs is the
+revision of how they pack and name their files: a change of it packs the grids
 again without the producers of their layers. A step that reads a grid runs again: the TrailView
 features and materials read the terrain grid.
 
@@ -342,8 +343,8 @@ writes `route-sources.json`: UTF-8 JSON, the keys of each object in byte order, 
 Node. Its `[publication]` table names HTTPS `site_origin`, `api_origin`, `objects_origin` and
 `tiles_origin`. The services run on the Python of `.python-version`. The shared pool is
 `<objects_origin>/objects`, and the named files of a release are under
-`<objects_origin>/releases/`. The tile Worker at `tiles_origin` reads `releases/<id>/public/` and
-`objects/` of the bucket, which a release of catalogue format 1 has.
+`<objects_origin>/releases/`. The tile Worker at `tiles_origin` reads `releases/<id>/public/`,
+which no release has: it serves none.
 
 Each service prints the formats of the layers that it reads with `--formats`, as one JSON object
 of layer and format, and reads no data: `planner-service --formats` gives `planner/routing` 10, `node planner/search/server.mjs --formats` gives `planner/search`,

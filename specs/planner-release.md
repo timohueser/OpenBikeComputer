@@ -193,7 +193,8 @@ features is absent. An offline area does not hold the archive.
 | `sac` | 0 to 6 |
 | `trail` | `true` |
 
-The tile API serves `/releases/ID/basemap.json`, vector tiles at `/releases/ID/basemap/Z/X/Y.mvt`,
+The tile API reads `releases/ID/public/`, which a release of this layout lacks: it serves none.
+Of a release that has it, it serves `/releases/ID/basemap.json`, vector tiles at `/releases/ID/basemap/Z/X/Y.mvt`,
 `/releases/ID/places.json`, places tiles at `/releases/ID/places/Z/X/Y.mvt`,
 `/releases/ID/overlays.json`, overlay tiles at `/releases/ID/overlays/Z/X/Y.mvt`, terrain tiles at
 `/releases/ID/terrain/Z/X/Y.webp`, and, for each data layer of the release,

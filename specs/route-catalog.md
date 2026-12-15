@@ -43,7 +43,8 @@ holds the plan that reproduces the route.
   share one object in the pool.
 - A record is in the file of each grid cell in its `cells`, with all of its fields. A long route is
   there without `parts` and `trail_profile_m`, which only the region file and the trail record files hold.
-- The tile API serves a cell file at `/releases/ID/routes/tiles/9-X-Y.json`. An offline selection
+- A reader finds a cell file through its block index, see
+  [Canonical grid storage](planner-release.md#canonical-grid-storage). An offline selection
   holds the files of its `offline.cells`.
 - A client reads only the files of covered cells: the grid cells online, and `offline.cells`
   offline. A cell outside this set is not downloaded. A covered cell without a file is an error, not

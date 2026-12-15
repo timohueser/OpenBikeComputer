@@ -121,7 +121,8 @@ fn switch(
             ))
             .fix(format!("Run `obc data update {name}` to publish again.")));
     }
-    // The follower keeps the planner release of the rollback running, so one answer says enough.
+    // The follower keeps the services of the rollback running, so one answer says enough. It stops
+    // them while a `next` has an install: then a publish must replace the `next` first.
     if follower {
         let url =
             ready::url(target, &rollback.id).map_err(|e| Code::Failed.error(format!("the rollback release: {e}")))?;

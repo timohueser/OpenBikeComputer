@@ -69,7 +69,7 @@ pub struct Version {
     /// before it said.
     #[serde(default)]
     pub manifest: u32,
-    /// The formats of `public/grid.json` that the tiles Worker reads; none from the follower.
+    /// The grid formats that the tiles Worker reads; none from the follower.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub grids: Vec<u32>,
 }

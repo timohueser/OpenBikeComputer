@@ -307,8 +307,9 @@ another run takes the lock, it fails with `<target> unchanged: <last reason>`. `
 `rollback` and the pointers stay as they were. The keys of the release stay on the target, and the next publish finds them there.
 A wait that ends without a switch takes `next` out, with a conditional write on the tag of the
 write of step 1, and never after the run lost the lock: then the file belongs to the run that took it. A `next` that a run left,
-such as one that was killed, voids no review: the next publish replaces it, and a rollback takes
-it out.
+such as one that was killed, voids no review, and the next publish replaces it. A rollback takes it
+out too. But while it has an install, the follower does not run the services of the rollback, so
+the rollback of a target with a follower refuses until a publish replaced it.
 
 ## Any machine
 
