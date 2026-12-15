@@ -1,5 +1,5 @@
 // The plan's route in TrailView: the colour of each edge in each look, a pin at each night, and its profile.
-import { BADGE_SIZE } from '../trailview/route/route';
+import { BADGE_SIZE } from '../trailview/route/badge';
 import { dayColor } from './day-colors';
 import { cumulative, type Coordinate } from './geo';
 import { gradeBand, gradeBands, profileGrades } from './grade-data';
