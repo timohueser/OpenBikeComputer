@@ -590,7 +590,18 @@ fn place(net: &Network, classes: &Classes, stroke: &Stroke, ways: &mut [Way]) {
         // the job that owns a chord test it, whatever the job past its end keeps.
         let area = |&(i, ..): &(usize, bool, u8)| area_of([samples.x[i], samples.y[i]]);
         let osm: Vec<_> = list.iter().filter(|l| l.1).collect();
-        let entries: HashSet<usize> = osm.windows(2).filter(|p| area(p[0]) != area(p[1])).map(|p| p[1].0).collect();
+        let mut entries: HashSet<usize> = osm.windows(2).filter(|p| area(p[0]) != area(p[1])).map(|p| p[1].0).collect();
+        // A shared room can split just inside a portal. Keep the span that sets its approach
+        // direction and grade, without pinning the fit.
+        if net.tunnel[w] && osm.len() > 2 {
+            let last = osm.len() - 1;
+            for (end, inner) in [(0, 1), (last, last - 1)] {
+                let i = osm[end].0;
+                if samples.pin[i] || i == 0 || i + 1 == samples.x.len() {
+                    entries.insert(osm[inner].0);
+                }
+            }
+        }
         let stops: Vec<usize> = (0..order.len())
             .filter(|&k| {
                 k == 0

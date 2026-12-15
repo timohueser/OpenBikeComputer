@@ -439,6 +439,7 @@ Kept vertices:
   where `walk` changes (see Sidewalks), each vertex that has a `side`, each vertex with `level` next
   to one without, and the first vertex of OSM in each area along a way.
 - Where two ways share a bed in a tunnel, both keep their fitted OSM vertices for the shared heights.
+  At a fixed tunnel end the first fitted OSM vertex inside stays for the approach to a shared room.
 - After a kept vertex, the next one is the farthest point of the fit for which the curve below
   holds the fit and the solved heights within `keep_m` of the class table, with its tangents and
   grades as this format rounds them, and its chord holds the fit within 2 m and between its ends.
