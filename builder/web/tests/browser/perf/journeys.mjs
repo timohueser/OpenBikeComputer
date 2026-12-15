@@ -43,10 +43,6 @@ async function plan({ page, phase, address }) {
     await page.waitForTimeout(200);
     await page.mouse.up();
   };
-  const wheel = async delta => {
-    await page.mouse.move(...await at(0.5, 0.5));
-    await page.mouse.wheel(0, delta);
-  };
   const callout = page.getByRole('dialog', { name: 'Map details' });
   const choose = async (fx, fy, choice) => {
     await page.mouse.click(...await at(fx, fy));
@@ -73,9 +69,11 @@ async function plan({ page, phase, address }) {
     await drag(await at(0.5, 0.5), await at(0.2, 0.4));
     await drag(await at(0.5, 0.5), await at(0.8, 0.6));
   }, { probes });
-  // The contour lines change their step with the zoom: three steps in pass their thresholds, and three steps out come back.
-  for (const [name, delta] of [['in', -500], ['out', 500]]) {
-    await phase(`plan: zoom ${name}`, async () => { for (let step = 0; step < 3; step++) { await wheel(delta); await page.waitForTimeout(1000); } }, { probes });
+  // The contour lines change their step with the zoom: three levels in pass their thresholds, and three levels out come back.
+  // The keys of the map, each after the one before has come to rest: a wheel zooms by its speed, another way in every run.
+  for (const name of ['in', 'out']) {
+    const key = page.getByRole('button', { name: `Zoom ${name}`, exact: true });
+    await phase(`plan: zoom ${name}`, async () => { for (let level = 0; level < 3; level++) { await key.click(); await page.waitForTimeout(1500); } }, { probes });
   }
   await phase('plan: highlight a kind of place', async () => {
     await page.getByRole('button', { name: 'Kinds of places' }).click();

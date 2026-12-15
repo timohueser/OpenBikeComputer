@@ -39,7 +39,7 @@ export function readTrace(events, mark) {
     const data = event.args?.data, id = data?.requestId;
     if (event.name === 'ResourceSendRequest' && data.url.startsWith('https://')) requests.set(id, { url: data.url, method: data.requestMethod, worker: event.tid !== main, start: epoch(event.ts), cached: false, encoded: 0, finished: false });
     else if (event.name === 'ResourceReceiveResponse' && requests.has(id)) Object.assign(requests.get(id), { cached: data.fromCache, status: data.statusCode });
-    else if (event.name === 'ResourceFinish' && requests.has(id)) Object.assign(requests.get(id), { encoded: data.encodedDataLength, finished: !data.didFail, end: epoch(event.ts) });
+    else if (event.name === 'ResourceFinish' && requests.has(id)) Object.assign(requests.get(id), { encoded: data.encodedDataLength, finished: !data.didFail, failed: !!data.didFail, end: epoch(event.ts) });
   }
 
   const tasks = own.filter(event => event.name === 'RunTask' && event.ph === 'X').map(event => ({ worker: event.tid !== main && threads.get(event.tid)?.startsWith('DedicatedWorker'), main: event.tid === main, start: epoch(event.ts), ms: event.dur / 1000 }));

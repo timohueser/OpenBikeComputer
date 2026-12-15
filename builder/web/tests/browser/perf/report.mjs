@@ -65,6 +65,7 @@ for (const group of groups) {
   for (const name of names) for (const [build, phases] of Object.entries(of(name))) {
     const phase = phases[0], rows = Object.entries(phase.delivered), label = builds.length > 1 ? `${name} (${build})` : name;
     const trouble = ['aborted', 'retries', 'duplicates', 'failed'].filter(field => sum(phase.delivered, field)).map(field => `${sum(phase.delivered, field)} ${field}${field === 'aborted' ? ` with ${mb(sum(phase.delivered, 'abortedBytes'))} MB sent` : ''} (${rows.filter(([, row]) => row[field]).map(([family]) => family).join(', ')})`);
+    if (phase.check.givenUp) trouble.push(`${spread(phases.map(item => item.check.givenUp))} requests given up by the page`);
     if (trouble.length) notes.push(`${label}: ${trouble.join('; ')}`);
     if (phase.idleMainFrames) notes.push(`${label}: ${spread(phases.map(item => item.idleMainFrames))} main frames in the idle second after it`);
     const split = phase.response;

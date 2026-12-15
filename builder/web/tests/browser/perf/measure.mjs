@@ -164,8 +164,11 @@ export async function measure(origin, room, { build, viewport, keep }, journey) 
     }
 
     // After the library is filled through a page of the app, the next visit is still the first one for the HTTP cache.
+    // The filling page first comes to rest: what its workers still ask for would count as the visit's.
     const emptyCache = async () => {
+      await still();
       await page.goto('about:blank');
+      await still();
       await cdp.send('Network.clearBrowserCache');
     };
     try {
@@ -222,6 +225,8 @@ function summary(step, index, trace, build) {
       originRequests: log.length, originBytes: log.reduce((sum, entry) => sum + entry.bytes, 0),
       browserRequests: seen.filter(request => !request.cached).length, browserBytes: seen.reduce((sum, request) => sum + (request.cached ? 0 : request.encoded), 0),
       workerRequests: seen.filter(request => request.worker).length,
+      // On loopback an answer is written before the page gives it up, so the origin calls it done: the page knows better.
+      givenUp: seen.filter(request => request.failed).length,
       // The browser fetches the script of a worker outside the page, so the trace of the page does not have it.
       onlyOrigin: log.filter(entry => !urls.has(`https://${entry.host}${entry.path}`)).map(entry => entry.path.split('/').at(-1)),
       onlyBrowser: seen.filter(request => !request.cached && !log.some(entry => request.url === `https://${entry.host}${entry.path}`)).map(request => new URL(request.url).pathname.split('/').at(-1)),
