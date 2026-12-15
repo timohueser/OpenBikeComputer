@@ -31,8 +31,10 @@ credential. `npm run perf:planner -- OPTIONS` passes options:
 
 A sample of every journey at both viewports takes minutes, and the slow line several times that:
 a cold load of megabytes takes its seconds at 2 Mbit/s. The run prints its time. Bytes, requests,
-cache hits, memory and DOM size do not vary between samples, so one sample answers them. A timing
-question takes one journey, one viewport and five samples of two builds:
+cache hits and DOM size repeat between samples of most phases, so one sample answers them. They do
+not where the app moves the camera by its own timing: a flight to a card or to a new route asks for
+the tiles of the zooms it passes. Two identical builds differ in the time of a phase by some tenths
+of a second. A timing question takes one journey, one viewport and five samples of two builds:
 
 ```sh
 npx vite build --mode planner --outDir dist/base      # in builder/web of the checkout of the base
@@ -104,6 +106,8 @@ not in the capture is then a failure of the sample. To record a new release, mov
   of its storage: the report prints them as unknown.
 - A focused field blinks its caret. The run hides it from the picture, but its two main frames each
   second stay in "main frames in the idle second".
+- On loopback an answer is written before the page can give it up, so the origin counts it as
+  delivered in full. The report names the requests that the page gave up, from the trace.
 - A replayed answer of the router or the search comes at once. The wait for a service in a phase is
   the line's, never the service's: use `--delay` to see what a slow service does to the screen.
 - The slow line adds one round trip before each answer and two more before the first answer of a
