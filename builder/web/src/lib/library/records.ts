@@ -41,6 +41,14 @@ export interface RouteRecord {
     trip: unknown;
 }
 
+/** The display name includes the fallback title. The device key uses the original stored name. */
+export interface RouteListing extends Omit<RouteRecord, 'trip'> {
+    plan: boolean;
+    sentKey: string;
+}
+
+export type CoverItem = Omit<RouteRecord, 'trip'> | RideRecord;
+
 /** The open state of a route that the rider did not save, by the id of the route. A route that is not stored has only
  * its draft. */
 export interface DraftRecord {

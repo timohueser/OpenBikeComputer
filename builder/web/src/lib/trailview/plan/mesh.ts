@@ -76,35 +76,39 @@ export function meshBytes(mesh: Uint8Array, storeys: Uint8Array): ArrayBuffer {
 
 export function cellMesh(bytes: ArrayBuffer): CellMesh {
     const words = new Uint32Array(bytes);
-    const [magic, x, y, corners, triangles, , triangleRuns, steps, stepRuns, level18Runs, endFaces, mouths] = words.subarray(0, HEAD);
+    const [magic, x, y, corners, triangleCount, , triangleRuns, stepCount, stepRuns, level18Runs, endFaces, mouths] = words.subarray(0, HEAD);
     if (magic !== MAGIC) throw new Error(`not a ground plan mesh: ${magic.toString(16)}`);
     let at = HEAD;
     const take = (n: number) => words.subarray(at, (at += n));
     const corner = words.slice(at, (at += 2 * corners));
-    /** Items of `size` corners in runs of (count, base), their 16-bit indices less the base. */
-    const items = (count: number, runs: number, size: number) => {
-        // Whole words, so that the indices upload as they are.
-        const table = take(2 * runs), short = new Uint16Array(bytes.slice(4 * at, 4 * (at += Math.ceil((size * count) / 2))), 0, size * count);
-        return { short, runs: Array.from({ length: runs }, (_, r) => ({ count: table[2 * r], base: table[2 * r + 1] })) };
-    };
-    const triangle = items(triangles, triangleRuns, 3), step = items(steps, stepRuns, 4), region = take(REGION_WORDS), culverts = take(4 * mouths).slice();
+    const table = take(2 * triangleRuns);
+    // Pieces reorders these indices in place and uploads whole words, including any padding.
+    const length = 3 * triangleCount;
+    const triangles = new Uint16Array(bytes.slice(4 * at, 4 * (at += Math.ceil(length / 2))), 0, length);
+    const runs = Array.from({ length: triangleRuns }, (_, r) => ({ count: table[2 * r], base: table[2 * r + 1] }));
+    const steps = whole(take, stepCount, stepRuns, 4), region = take(REGION_WORDS), culverts = take(4 * mouths).slice();
     if (region.length !== REGION_WORDS || culverts.length !== 4 * mouths) throw new Error('a ground plan mesh ends early');
     const storeys = at < words.length ? storeyMesh(bytes, at) : undefined;
-    return { x, y, corners: corner, triangles: triangle.short, runs: triangle.runs, level18Runs, steps: whole(step, 4), endFaces, sunk: sunkOf(region), culverts, storeys };
+    return { x, y, corners: corner, triangles, runs, level18Runs, steps, endFaces, sunk: sunkOf(region), culverts, storeys };
 }
 
-/** Items of runs as whole corner indices: the vertex stage reads them by index. */
-function whole({ short, runs }: { short: Uint16Array; runs: { count: number; base: number }[] }, size: number): Uint32Array<ArrayBuffer> {
+/** Expand packed indices by run (count, base). Only the whole indices outlive the input. */
+function whole(take: (n: number) => Uint32Array, count: number, runs: number, size: number): Uint32Array<ArrayBuffer> {
+    const table = take(2 * runs), packed = take(Math.ceil((size * count) / 2));
+    const short = new Uint16Array(packed.buffer, packed.byteOffset, size * count);
     const out = new Uint32Array(short.length);
     let k = 0;
-    for (const { count, base } of runs) for (let n = 0; n < size * count; n++, k++) out[k] = short[k] + base;
+    for (let r = 0; r < table.length; r += 2) {
+        const end = k + size * table[r], base = table[r + 1];
+        for (; k < end; k++) out[k] = short[k] + base;
+    }
     return out;
 }
 
 /** The storey meshes from word `start` of `bytes` on. */
 function storeyMesh(bytes: ArrayBuffer, start: number): StoreyMesh {
     const words = new Uint32Array(bytes, 4 * start);
-    const [magic, , , corners, triangles, triangleRuns, slots, slotRuns] = words.subarray(0, STOREY_HEAD), [rings, itemCount, ranges] = words.subarray(STOREY_HEAD - 3, STOREY_HEAD);
+    const [magic, , , corners, triangleCount, triangleRuns, slotCount, slotRuns] = words.subarray(0, STOREY_HEAD), [rings, itemCount, ranges] = words.subarray(STOREY_HEAD - 3, STOREY_HEAD);
     if (magic !== STOREY_MAGIC) throw new Error(`not a storey mesh: ${magic.toString(16)}`);
     let at = STOREY_HEAD;
     const take = (n: number) => words.subarray(at, (at += n));
@@ -114,17 +118,14 @@ function storeyMesh(bytes: ArrayBuffer, start: number): StoreyMesh {
         packed[2 * k + 1] = corner[3 * k + 1];
         offsets[k] = corner[3 * k + 2];
     }
-    const items = (count: number, runs: number, size: number) => {
-        const table = take(2 * runs), short = new Uint16Array(bytes.slice(4 * (start + at), 4 * (start + (at += Math.ceil((size * count) / 2))))).subarray(0, size * count);
-        return { short, runs: Array.from({ length: runs }, (_, r) => ({ count: table[2 * r], base: table[2 * r + 1] })) };
-    };
-    const triangle = items(triangles, triangleRuns, 3), slot = items(slots, slotRuns, 4), details = take(3 * rings + 2 * itemCount).slice(), table = take(2 * ranges);
+    const triangles = whole(take, triangleCount, triangleRuns, 3), slots = whole(take, slotCount, slotRuns, 4);
+    const details = take(3 * rings + 2 * itemCount).slice(), table = take(2 * ranges);
     if (at > words.length) throw new Error('a storey mesh ends early');
     // The parts' triangles: top, underside, edge, parapet, railing, post, pier, rail, delineator.
     const parts = words.subarray(STOREY_HEAD - 12, STOREY_HEAD - 3), first = (k: number) => parts.subarray(0, k).reduce((sum, n) => sum + n, 0);
     const range: StoreyMesh['ranges'] = [];
     for (let r = 0, first = 0; r < ranges; first += table[2 * r + 1], r++) range.push({ node: table[2 * r] >> 8, draw: table[2 * r] & 0xff, first, count: table[2 * r + 1] });
-    return { corners: packed, offsets, triangles: whole(triangle, 3), top: parts[0], railings: first(4), piers: first(6), rails: first(7), delineators: first(8), slots: whole(slot, 4), details, rings, ranges: range };
+    return { corners: packed, offsets, triangles, top: parts[0], railings: first(4), piers: first(6), rails: first(7), delineators: first(8), slots, details, rings, ranges: range };
 }
 
 /** The grid points whose region cells all lie in R: cells ⌊(i − 1) / 2⌋ to ⌊i / 2⌋ across, the same down. */

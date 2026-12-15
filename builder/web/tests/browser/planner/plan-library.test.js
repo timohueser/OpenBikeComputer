@@ -357,6 +357,30 @@ test('a new page continues the unsaved changes of a closed page on the stored ro
   await expect.poll(() => records(next, 'drafts')).toEqual([]);
 });
 
+test('deleting a route in another tab leaves live edits in a separate draft that can be saved', async ({ page, context }) => {
+  await start(page);
+  await openLibrary(page);
+  await importFile(page, planFile('First'));
+  await library(page).getByRole('button', { name: 'Close My routes' }).click();
+  await toTrip(page);
+  const [{ id }] = await records(page, 'routes');
+  await expect.poll(async () => (await records(page, 'drafts')).map(draft => draft.id)).toEqual([id]);
+
+  const other = await context.newPage();
+  await start(other);
+  await openLibrary(other);
+  await row(other, 'First').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect.poll(async () => (await records(page, 'drafts')).filter(d => d.id !== id).map(d => d.trip.mode)).toEqual(['trip']);
+  await library(other).getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled();
+  await saveButton(page).click();
+  const name = dialog(page).getByRole('textbox', { name: 'Name' });
+  await name.fill('Edited');
+  await name.press('Enter');
+  await expect(saveButton(page)).toHaveAccessibleName('Saved');
+  expect((await records(page, 'routes')).map(r => [r.name, r.trip.mode]).sort()).toEqual([['Edited', 'trip'], ['First', 'route']]);
+});
+
 test('the bar is one row of buttons at each width, with a short and a long title', async ({ page }) => {
   await start(page);
   /** The height of the bar in rows of its tallest button. */

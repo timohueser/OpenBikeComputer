@@ -1,6 +1,6 @@
 /** Renders the covers of routes and rides in the background, one at a time in the whole browser, and stores them in the
  * library, with a map picture for a card whose record gets no cover. */
-import type { CoverRecord, MapPicture, RideRecord, RouteRecord } from '../library/records';
+import type { CoverRecord, MapPicture, CoverItem } from '../library/records';
 import type { Library } from '../library/store';
 import { lineKey } from '../library/summary';
 import { loadTrailView } from '../planner/trailview';
@@ -37,11 +37,11 @@ export interface Renderer {
 const COVER_VERSION = 3;
 
 /** The key that a cover keeps in its field `lineKey`: the line of the record and COVER_VERSION. */
-export const coverKey = (item: RouteRecord | RideRecord) => `${lineKey(item)}/${COVER_VERSION}`;
+export const coverKey = (item: CoverItem) => `${lineKey(item)}/${COVER_VERSION}`;
 
 /** Whether the job has nothing left to do for the record: its cover is made, impossible or failed for its line. A page
  * asks for the cover of a record that is not settled, also when it shows the cover of an earlier line. */
-export const settled = (item: RouteRecord | RideRecord, cover: CoverRecord | undefined) => cover?.lineKey === coverKey(item) && cover.state !== 'waiting';
+export const settled = (item: CoverItem, cover: CoverRecord | undefined) => cover?.lineKey === coverKey(item) && cover.state !== 'waiting';
 
 /** Where a cover part shows: a row of a list and a page ask for the cover, a card for the cover and else for the map
  * picture. Only the ROWS newest asks of rows wait, because a row asks again when it comes into view. */
@@ -49,7 +49,7 @@ export type Place = 'row' | 'card' | 'page';
 
 /** Whether the job can still make the map picture of the theme for the line of the record: it has no cover image, and
  * the picture of its line has no image of the theme, no `none` and fewer than MAX_TRIES tries. */
-export function wantsPicture(item: RouteRecord | RideRecord, cover: CoverRecord | undefined, dark: boolean): boolean {
+export function wantsPicture(item: CoverItem, cover: CoverRecord | undefined, dark: boolean): boolean {
     const map = cover?.map?.lineKey === lineKey(item) ? cover.map : undefined;
     return !cover?.image && !map?.none && (map?.tries ?? 0) < MAX_TRIES && !map?.[dark ? 'dark' : 'light'];
 }
@@ -164,7 +164,7 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
     /** The work for one record, inside the lock. `stay` puts the record first in the queue again; `park` keeps it until
      * the planner closes TrailView. */
     async function work(id: string): Promise<'next' | 'stay' | 'park'> {
-        const item = await library.item(id);
+        const item = await library.coverItem(id);
         let cover = await library.cover(id);
         // A record that is gone.
         if (!item?.summary) return 'next';
@@ -183,7 +183,7 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
     }
 
     /** One cover. */
-    async function render(loaded: Renderer, id: string, item: RouteRecord | RideRecord, old: CoverRecord | undefined): Promise<'next' | 'stay'> {
+    async function render(loaded: Renderer, id: string, item: CoverItem, old: CoverRecord | undefined): Promise<'next' | 'stay'> {
         const key = coverKey(item), tries = old?.lineKey === key ? old.tries : 0, controller = rendering = new AbortController();
         const line = Array.from({ length: item.summary!.line.length / 2 }, (_, i) => [item.summary!.line[2 * i], item.summary!.line[2 * i + 1]] as [number, number]);
         try {
@@ -211,7 +211,7 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
     }
 
     /** The map picture of the theme. */
-    async function draw(id: string, item: RouteRecord | RideRecord, old: CoverRecord | undefined): Promise<'next' | 'stay'> {
+    async function draw(id: string, item: CoverItem, old: CoverRecord | undefined): Promise<'next' | 'stay'> {
         const key = lineKey(item), dark = appearance.dark, controller = drawing = new AbortController();
         const map: MapPicture = old?.map?.lineKey === key ? old.map : { lineKey: key, tries: 0 };
         // A record with a picture and no cover waits for a cover.
@@ -243,7 +243,7 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
             settling.delete(id);
             // Only the planner's route: a restored backup changes many routes.
             if (await library.state('active') !== id) return;
-            const [item, cover] = await Promise.all([library.item(id), library.cover(id)]);
+            const [item, cover] = await Promise.all([library.coverItem(id), library.cover(id)]);
             if (item?.summary && !settled(item, cover)) want(id, 'page');
         }, SETTLE_MS));
     }));
@@ -257,7 +257,7 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
 }
 
 /** The time of a cover: the middle of a ride, or the day of the last change of a route at 10:00, sunny. */
-function when(item: RouteRecord | RideRecord): Pick<View, 'date' | 'time' | 'weather'> {
+function when(item: CoverItem): Pick<View, 'date' | 'time' | 'weather'> {
     const ride = 'key' in item, at = ride ? new Date((item.summary.start + item.summary.seconds / 2) * 1000) : new Date(item.updatedAt);
     // Swedish writes a date and a time as YYYY-MM-DD HH:MM.
     const [date, time] = new Intl.DateTimeFormat('sv-SE', { timeZone: TIME_ZONE, dateStyle: 'short', timeStyle: 'short' }).format(at).split(' ');

@@ -1,5 +1,5 @@
 /** The items of the Routes and Explore pages, the chips of their search, and the filter that reads both. */
-import type { Bike, RideRecord, RideSummary, RouteRecord, RouteSummary, Summary } from '../../lib/library/records';
+import type { Bike, RideRecord, RideSummary, RouteListing, RouteRecord, RouteSummary, Summary } from '../../lib/library/records';
 import { kilometres, type Coordinate } from '../../lib/planner/geo';
 import { decodeCoordinates } from '../../lib/planner/route-answer';
 import type { Box } from '../../lib/planner/route-catalog';
@@ -57,19 +57,11 @@ export interface Chips {
     year?: number;
 }
 
-/** The planner functions that name a plan. They reach the map catalogue, so the page loads them after its list. */
-export interface Naming {
-    isPlan: (route: RouteRecord) => boolean;
-    planTitle: (trip: never) => string;
-}
-
-/** A plan with no name has the title of its plan. A route that is not a plan has no line. Without `naming`, a route with
- * no name has the names of its start and its finish, and no route is known as a plan. */
-export function routeItem(route: RouteRecord, naming?: Naming): Item {
+/** Home also shows raw records, with the endpoint labels for a missing name. */
+export function routeItem(route: RouteListing | RouteRecord): Item {
     const { id, name, summary, updatedAt: at } = route;
-    if (!naming) return { kind: 'route', id, name: name || endNames(route.trip), summary, at };
-    if (!naming.isPlan(route)) return { kind: 'route', id, name: name || 'Route that cannot be read', summary: null, at };
-    return { kind: 'route', id, name: name || naming.planTitle(route.trip as never), summary, at, plan: true };
+    if ('trip' in route) return { kind: 'route', id, name: name || endNames(route.trip), summary, at };
+    return route.plan ? { kind: 'route', id, name, summary, at, plan: true } : { kind: 'route', id, name, summary: null, at };
 }
 
 export const rideItem = (ride: RideRecord): RideItem =>

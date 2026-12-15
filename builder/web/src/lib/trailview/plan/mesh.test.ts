@@ -8,6 +8,29 @@ import { build, CellRequest, feature_tiles, initSync } from './pkg/obc_ground_pl
 const GRID = 1024;
 
 describe('the mesh reader', () => {
+    it('expands runs past padded triangles and keeps the draw indices independent of the packed mesh', () => {
+        const packed = (...indices: number[]) => new Uint32Array(new Uint16Array(indices).buffer);
+        const bytes = new Uint32Array([
+            // Ground header and corners, one padded triangle, two step runs and the region bits.
+            0x4f424d05, 7, 9, 8, 1, 0, 1, 2, 2, 0, 0, 0, ...new Uint32Array(2 * 8),
+            1, 4, ...packed(0, 1, 2, 0xffff),
+            1, 0, 1, 4, ...packed(0, 1, 2, 3, 3, 2, 1, 0),
+            ...new Uint32Array(Math.ceil((130 * 130) / 32)),
+            // Storey header and corners, two runs sharing a single pad, then one slot.
+            0x4f425305, 7, 9, 8, 3, 2, 1, 1, 0, 1, 2, ...new Uint32Array(10), ...new Uint32Array(3 * 8),
+            1, 0, 2, 4, ...packed(0, 1, 2, 2, 1, 0, 0, 2, 3, 0xffff),
+            1, 4, ...packed(1, 0, 3, 2),
+        ]).buffer;
+        const mesh = cellMesh(bytes);
+        structuredClone(bytes, { transfer: [bytes] });
+        expect(mesh.runs).toEqual([{ count: 1, base: 4 }]);
+        expect(mesh.triangles).toEqual(new Uint16Array([0, 1, 2]));
+        expect(new Uint16Array(mesh.triangles.buffer)).toEqual(new Uint16Array([0, 1, 2, 0xffff]));
+        expect(mesh.steps).toEqual(new Uint32Array([0, 1, 2, 3, 7, 6, 5, 4]));
+        expect(mesh.storeys!.triangles).toEqual(new Uint32Array([0, 1, 2, 6, 5, 4, 4, 6, 7]));
+        expect(mesh.storeys!.slots).toEqual(new Uint32Array([5, 4, 7, 6]));
+    });
+
     it('reads a real cell: every index names a corner, and no terrain vertex sinks while points inside R do', () => {
         initSync({ module: readFileSync(new URL('./pkg/obc_ground_plan_bridge_bg.wasm', import.meta.url)) });
         // The north-west cell of zoom-13 tile 4286/2888, the tile of the vector: its roads lie there.

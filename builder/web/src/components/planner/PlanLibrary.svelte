@@ -1,8 +1,6 @@
 <script lang="ts">
     import { onMount, tick } from 'svelte';
-    import { planTitle } from '../../lib/planner/editor';
-    import type { RouteSummary } from '../../lib/library/records';
-    import type { Plan } from '../../lib/planner/library';
+    import type { RouteListing, RouteSummary } from '../../lib/library/records';
     import Icon from '../../lib/ui/Icon.svelte';
     import { drop, unfold } from '../../lib/ui/motion';
     import { router } from '../../lib/router.svelte';
@@ -11,17 +9,17 @@
 
     type Undo = () => Promise<boolean>;
     let { plans, unreadable, onDeleteUnreadable, activeId, busy, error, gpxNames, onClose, onOpen, onRename, onDuplicate, onDelete, onDownload, onImport, onGpx }: {
-        plans: Plan[];
+        plans: RouteListing[];
         /** Saved records that are not valid plans and are not listed. */
         unreadable: number;
         onDeleteUnreadable: () => void;
         activeId: string; busy: boolean; error: string;
         /** The GPX files that wait for a choice, in day order. */
         gpxNames: string[] | null;
-        onClose: () => void; onOpen: (plan: Plan) => void; onRename: (plan: Plan, name: string) => Promise<unknown>;
-        onDuplicate: (plan: Plan) => void; onDownload: (plan: Plan) => void;
+        onClose: () => void; onOpen: (plan: RouteListing) => void; onRename: (plan: RouteListing, name: string) => Promise<unknown>;
+        onDuplicate: (plan: RouteListing) => void; onDownload: (plan: RouteListing) => void;
         /** Deletes at once, and resolves with the Undo of the delete, or null when it failed. */
-        onDelete: (plan: Plan) => Promise<Undo | null>;
+        onDelete: (plan: RouteListing) => Promise<Undo | null>;
         onImport: () => void;
         /** `true` plans the files on roads, `false` keeps their lines, `null` cancels. */
         onGpx: (roads: boolean | null) => void;
@@ -29,7 +27,7 @@
 
     /** The route deleted last, with its place in the list and its Undo. Its line stands at that place while the list is
      * the one that the delete left: the next change of the list, closing the panel or leaving the planner ends it. */
-    let deleted = $state.raw<{ name: string; at: number; plans: Plan[]; undo: Undo } | null>(null);
+    let deleted = $state.raw<{ name: string; at: number; plans: RouteListing[]; undo: Undo } | null>(null);
     const lineId = $props.id();
     /** While an Undo puts its route back, the change of the list that it makes leaves the focus to the Undo. */
     let restoring = false;
@@ -67,17 +65,17 @@
         }
     }
 
-    async function rename(plan: Plan) {
+    async function rename(plan: RouteListing) {
         if (!name.trim()) return;
         await onRename(plan, name.trim());
         if (!error) renaming = null;
     }
 
     /** The key "Delete" goes with its row, so "Undo" in the line at its place takes the focus. */
-    async function remove(plan: Plan, at: number) {
+    async function remove(plan: RouteListing, at: number) {
         const undo = await onDelete(plan);
         if (!undo) return;
-        deleted = { name: plan.name || planTitle(plan.trip), at, plans, undo };
+        deleted = { name: plan.name, at, plans, undo };
         await tick();
         panel.querySelector<HTMLElement>('.deleted button')?.focus();
     }
@@ -143,12 +141,12 @@
                         </form>
                     {:else}
                         <button type="button" class="open" disabled={busy} aria-current={plan.id === activeId ? 'true' : undefined} onclick={() => onOpen(plan)}>
-                            <strong>{plan.name || planTitle(plan.trip)}</strong>
+                            <strong>{plan.name}</strong>
                             <span>{plan.summary ? figures(plan.summary) : 'No route yet'}</span>
                             <small>{plan.id === activeId ? 'Open · ' : ''}Edited {new Date(plan.updatedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</small>
                         </button>
                         <div class="actions">
-                            <button type="button" class="obc-key obc-small obc-quiet" disabled={busy} onclick={() => { renaming = plan.id; name = plan.name || planTitle(plan.trip); void tick().then(() => panel.querySelector<HTMLInputElement>('[aria-label="Route name"]')?.select()); }}>Rename</button>
+                            <button type="button" class="obc-key obc-small obc-quiet" disabled={busy} onclick={() => { renaming = plan.id; name = plan.name; void tick().then(() => panel.querySelector<HTMLInputElement>('[aria-label="Route name"]')?.select()); }}>Rename</button>
                             <button type="button" class="obc-key obc-small obc-quiet" disabled={busy} onclick={() => onDuplicate(plan)}>Duplicate</button>
                             <button type="button" class="obc-key obc-small obc-quiet" onclick={() => onDownload(plan)}>Download</button>
                             <button type="button" class="obc-key obc-small obc-quiet" disabled={busy} onclick={() => remove(plan, i)}>Delete</button>
