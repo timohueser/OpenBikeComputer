@@ -61,7 +61,7 @@ export async function fetchTile(template: string, z: number, x: number, y: numbe
 
 /** Decoded tiles; an absent tile is null. */
 export interface Tiles<T> {
-    /** An abort stops this wait only: the load runs on for the cache and for other callers. */
+    /** By default an abort stops this wait only. With cancelUnused the last waiter stops the load too. */
     tile(z: number, x: number, y: number, signal?: AbortSignal): Promise<T | null>;
     /** The tile if it has arrived: null for an absent tile, undefined before it arrives. */
     loaded(z: number, x: number, y: number): T | null | undefined;
@@ -84,8 +84,11 @@ function waiting<T>(load: Promise<T>, signal?: AbortSignal): Promise<T> {
  * the least recently used tiles leave first. A failed load is not kept, and a tile that `keep` refuses goes to its
  * waiting readers only: the next reader loads it again.
  */
-export function cachedTiles<T>(load: (z: number, x: number, y: number, signal: AbortSignal) => Promise<T | null>, budget: number, bytes: (tile: T) => number, keep: (tile: T) => boolean = () => true): Tiles<T> {
-    type Entry = { load: Promise<T | null>; tile?: T | null; bytes: number };
+export function cachedTiles<T>(load: (z: number, x: number, y: number, signal: AbortSignal) => Promise<T | null>, budget: number, bytes: (tile: T) => number,
+    { keep = () => true, cancelUnused = false, maxEntries = Infinity }: {
+        keep?: (tile: T) => boolean; cancelUnused?: boolean; maxEntries?: number;
+    } = {}): Tiles<T> {
+    type Entry = { load: Promise<T | null>; tile?: T | null; bytes: number; stop?: AbortController; readers: number };
     const entries = new Map<string, Entry>();
     let held = 0, version = 0;
     const touch = (key: string, entry: Entry) => { entries.delete(key); entries.set(key, entry); };
@@ -97,7 +100,7 @@ export function cachedTiles<T>(load: (z: number, x: number, y: number, signal: A
         held += entry.bytes;
         version++;
         for (const [old, item] of entries) {
-            if (held <= budget) break;
+            if (held <= budget && entries.size <= maxEntries) break;
             if (item === entry || item.tile === undefined) continue;
             entries.delete(old);
             held -= item.bytes;
@@ -105,16 +108,26 @@ export function cachedTiles<T>(load: (z: number, x: number, y: number, signal: A
     };
     return {
         tile(z, x, y, signal) {
+            if (signal?.aborted) return Promise.reject(signal.reason);
             const key = `${z}/${x}/${y}`;
             let entry = entries.get(key);
             if (entry) touch(key, entry);
             else {
-                const signal = requestSignal();
-                const created: Entry = entry = { load: waiting(load(z, x, y, signal), signal), bytes: 0 };
+                const stop = cancelUnused ? new AbortController() : undefined;
+                const signal = stop ? AbortSignal.any([stop.signal, requestSignal()]) : requestSignal();
+                const created: Entry = entry = { load: waiting(load(z, x, y, signal), signal), bytes: 0, stop, readers: 0 };
                 entries.set(key, created);
                 created.load.then(tile => arrive(key, created, tile), () => { if (entries.get(key) === created) entries.delete(key); });
             }
-            return waiting(entry.load, signal);
+            if (!entry.stop || entry.tile !== undefined) return waiting(entry.load, signal);
+            const pending = entry;
+            pending.readers++;
+            return waiting(pending.load, signal).finally(() => {
+                if (--pending.readers === 0 && pending.tile === undefined && entries.get(key) === pending) {
+                    entries.delete(key);
+                    pending.stop?.abort();
+                }
+            });
         },
         loaded(z, x, y) {
             const key = `${z}/${x}/${y}`, entry = entries.get(key);

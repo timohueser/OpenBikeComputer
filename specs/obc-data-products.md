@@ -213,6 +213,13 @@ and the overview's complete source hashes. Its `source` maps each packing step t
 MBTiles size and digest. A release within one square and a standalone TrailView bake use one
 MBTiles file and pack it directly.
 
+The web-only layer `planner/relief` derives [display relief](planner-release.md#display-relief)
+from those same MBTiles. Each `planner/relief/packs/X-Y` reads its detail square and the eight
+neighbours where present, or `packs/whole` reads the unsplit terrain. Only squares meeting the
+release areas write packs. The layer version, local areas and selected terrain bytes key the
+work independently of road updates. `planner/relief/shade/grid` and `planner/relief/contours/grid`
+join their respective packs and take the attribution from `planner/terrain/grid`.
+
 Each map producer has a `planner/<kind>/grid` step, where `<kind>` is `basemap`, `places`,
 `terrain`, `overlays`, `climate`, `trailview-features`, `trailview-stamps`,
 `trailview-ground`, `trailview-canopy` or `ways`. Except for split terrain it reads only the archive of its producer.
@@ -238,7 +245,7 @@ Such a folder starts with the planner alone. Add `device` for a production candi
 Without `device`, the planner still lists the landmark and peak content that its search reads.
 On a full target, `--only planner/routing` can still select the routing layer for a re-bake.
 
-`map` makes the basemap, places, assets and terrain grids. `routing` makes the routing, routing
+`map` makes the basemap, places, assets, terrain and relief grids. `routing` makes the routing, routing
 cells and overlays grids and the steps `planner/routing-ways`, `planner/ways` and its grid.
 `search` makes the model and the two search grids. The optional parts `route-facts`, `route-sources`,
 `climate`, `snow`, `trailview-features`, `trailview-rules`, `trailview-ground`, `trailview-colour`

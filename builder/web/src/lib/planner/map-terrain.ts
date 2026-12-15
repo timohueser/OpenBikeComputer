@@ -1,46 +1,71 @@
-import contour from 'maplibre-contour';
 import type * as maplibre from 'maplibre-gl';
-import type { Relief } from './map-style';
+import type { PlannerConfig } from './config';
+import { cachedTiles, fetchTile } from './layers/archive';
+import { imagePixels } from './layers/terrain';
 
-/** The plugin's worker messages give up after 20 s, so a longer fetch limit has no effect. */
-const DEM_TIMEOUT_MS = 20_000;
-const TERRAIN_SOURCES = new Set(['terrain', 'contours']);
+const TILE_TIMEOUT_MS = 20_000;
+const RELIEF_SOURCES = new Set(['shade', 'contours']);
 const FIRST_RETRY_MS = 5_000;
 const RETRIES = 3;
-/** The contour lines: for each zoom, the step of a line and of a line with its height (`level` 1), in metres. */
-const CONTOURS = { thresholds: { 10: [200, 1000], 11: [100, 500], 13: [50, 250], 14: [20, 100] }, contourLayer: 'contours', elevationKey: 'ele', levelKey: 'level' };
-
 type TileEvent = { sourceId?: string; tile?: { tileID: { canonical: { x: number; y: number; z: number } } } };
 type Retry = { source: string; key: string; x: number; y: number; z: number };
 
-function terrainTile({ sourceId: source, tile }: TileEvent): Retry | undefined {
-    if (!source || !TERRAIN_SOURCES.has(source) || !tile) return;
+function reliefTile({ sourceId: source, tile }: TileEvent): Retry | undefined {
+    if (!source || !RELIEF_SOURCES.has(source) || !tile) return;
     const { x, y, z } = tile.tileID.canonical;
     return { source, key: `${source}/${z}/${x}/${y}`, x, y, z };
 }
 
-/** The app keeps one source, so its maps share one bounded DEM cache; the plugin has no manager disposal API. The relief
- * of a lease reads that cache, so the hill shading and the contour lines share each terrain tile. */
-export function terrainSource(url: string) {
-    let source: InstanceType<typeof contour.DemSource> | undefined;
-    let users = 0;
-    return {
-        acquire(library: typeof maplibre) {
-            source ??= new contour.DemSource({ url, maxzoom: 12, worker: true, cacheSize: 64, encoding: 'mapbox', timeoutMs: DEM_TIMEOUT_MS });
-            if (users++ === 0) source.setupMaplibre(library);
-            let active = true;
-            const dem = source;
-            const relief = (): Relief => ({ dem: dem.sharedDemProtocolUrl, contours: dem.contourProtocolUrl(CONTOURS) });
-            return { dem, relief, release() {
-                if (!active) return;
-                active = false;
-                if (--users === 0) {
-                    library.removeProtocol(dem.sharedDemProtocolId);
-                    library.removeProtocol(dem.contourProtocolId);
-                }
-            } };
-        },
+export const shadeUrl = (theme: string, snow = false) => `relief://${theme}${snow ? '-snow' : ''}/{z}/{x}/{y}`;
+export const contourUrl = 'relief://contours/{z}/{x}/{y}';
+
+/** The neutral WebP stores half contrast about 128. Alpha masks unknown ground. */
+export function tint(data: Uint8ClampedArray, look: string) {
+    const dark = look.startsWith('dark'), snow = look.endsWith('-snow');
+    const shadow = snow ? (dark ? 0x070b12 : 0x3f5770) : dark ? 0x0c120f : 0x657363;
+    const highlight = snow ? (dark ? 0x8a98a6 : 0xffffff) : dark ? 0x6c7d68 : 0xfffdf5;
+    const opacity = (dark ? 0.58 : 0.46) / 64;
+    for (let i = 0; i < data.length; i += 4) {
+        const value = data[i] - 128, rgb = value < 0 ? shadow : highlight;
+        data[i] = rgb >> 16;
+        data[i + 1] = (rgb >> 8) & 255;
+        data[i + 2] = rgb & 255;
+        data[i + 3] *= Math.abs(value) * opacity;
+    }
+}
+
+/** One cache per product for all maps on the page. Only the neutral bytes survive a change of look. */
+export function reliefProtocol(config: Pick<PlannerConfig, 'shade' | 'contours'>) {
+    const cache = (template?: string) => cachedTiles(
+        async (z, x, y, signal) => template ? await fetchTile(template, z, x, y, signal) ?? null : null,
+        4 * 1024 * 1024, tile => tile.byteLength, { cancelUnused: true, maxEntries: 256 },
+    );
+    const shade = cache(config.shade), contours = cache(config.contours);
+    return async ({ url }: maplibre.RequestParameters, { signal }: AbortController) => {
+        const [, , look, z, x, y] = url.split('/');
+        const vector = look === 'contours';
+        const bytes = await (vector ? contours : shade).tile(+z, +x, +y, signal);
+        if (!bytes) return { data: new ArrayBuffer(0) };
+        // MapLibre transfers the vector buffer to its worker.
+        if (vector) return { data: bytes.slice(0) };
+        const image = await imagePixels(new Uint8Array(bytes));
+        signal.throwIfAborted();
+        tint(image.data, look);
+        const data = await createImageBitmap(image);
+        if (signal.aborted) data.close();
+        signal.throwIfAborted();
+        return { data };
     };
+}
+
+export function showRelief(map: maplibre.Map, shown: boolean, contours = true) {
+    for (const id of ['relief', 'contour-lines', 'contour-labels']) {
+        if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', shown && (id === 'relief' || contours) ? 'visible' : 'none');
+    }
+}
+
+export function isReliefError(event: maplibre.ErrorEvent & TileEvent) {
+    return !!event.sourceId && RELIEF_SOURCES.has(event.sourceId);
 }
 
 /**
@@ -64,10 +89,14 @@ export function terrainRetry(map: maplibre.Map) {
         if (!running) return;
         const retry = running;
         // A tile that loaded since it failed needs no retry.
-        if (!attempts.has(retry.key) || !map.getSource(retry.source)) return settle(retry.key);
+        const layer = retry.source === 'shade' ? 'relief' : 'contour-lines';
+        if (!attempts.has(retry.key) || !map.getSource(retry.source) || map.getLayoutProperty(layer, 'visibility') === 'none') {
+            attempts.delete(retry.key);
+            return settle(retry.key);
+        }
         map.refreshTiles(retry.source, [retry]);
-        // A tile that left the view neither loads nor fails; every request ends within the DEM limit.
-        later(DEM_TIMEOUT_MS, () => { if (running === retry) settle(retry.key); });
+        // A tile that left the view neither loads nor fails; every request ends within the tile timeout.
+        later(TILE_TIMEOUT_MS, () => { if (running === retry) settle(retry.key); });
     };
     const settle = (key: string) => {
         if (running?.key !== key) return;
@@ -75,15 +104,23 @@ export function terrainRetry(map: maplibre.Map) {
         next();
     };
     map.on('sourcedata', (event) => {
-        const tile = terrainTile(event as TileEvent);
+        const tile = reliefTile(event as TileEvent);
         if (!tile) return;
         attempts.delete(tile.key);
         settle(tile.key);
     });
-    map.once('remove', () => timers.forEach(clearTimeout));
+    const reset = () => {
+        timers.forEach(clearTimeout);
+        timers.clear();
+        attempts.clear();
+        due.length = 0;
+        running = undefined;
+    };
+    map.on('style.load', reset);
+    map.once('remove', reset);
     return (event: maplibre.ErrorEvent & TileEvent) => {
-        if (!event.sourceId || !TERRAIN_SOURCES.has(event.sourceId)) return false;
-        const tile = terrainTile(event);
+        if (!isReliefError(event)) return false;
+        const tile = reliefTile(event);
         if (!tile) return true;
         settle(tile.key);
         const attempt = attempts.get(tile.key) ?? 0;

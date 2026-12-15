@@ -10,6 +10,9 @@ export const PIXEL = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
   'base64',
 );
+// A 384 px WebP shadow and one 1000 m contour across the middle of the tile.
+const SHADE = Buffer.from('UklGRioAAABXRUJQVlA4TB0AAAAvf8FfAAdQrnKVq/8BAUnS//9kRP8z/vOf//xfAAA=', 'base64');
+const CONTOURS = Buffer.from('Gi14AgoIY29udG91cnMSEggAEgIAABgCIggJH4AgCsBAABoDZWxlIgMo6AcogCA=', 'base64');
 const BOUNDS = [7.45, 47.5, 10.5, 49.85];
 /** The zoom range of each vector archive, as the tile Worker's TileJSON gives it. */
 const ZOOMS = { basemap: [0, 14], places: [11, 11], overlays: [6, 14], ways: [12, 14] };
@@ -23,7 +26,7 @@ const CORS = {
 export function classify(url) {
   const { hostname, pathname } = url;
   if (hostname === HOSTS.tiles) {
-    if (pathname.startsWith('/terrain')) return 'terrain';
+    if (/^\/(terrain|shade|contours)\//.test(pathname)) return 'terrain';
     if (pathname.startsWith('/fonts')) return 'glyphs';
     if (pathname.startsWith('/sprites')) return 'sprites';
     if (pathname.startsWith('/places')) return 'places';
@@ -175,6 +178,8 @@ export function respond(request) {
         ? json({ tilejson: '3.0.0', tiles: [`https://${HOSTS.tiles}/${kind}/{z}/{x}/{y}.mvt`], minzoom: ZOOMS[kind][0], maxzoom: ZOOMS[kind][1], bounds: BOUNDS, routing_package: 'budget-test' })
         : url.pathname === `/places/${PLACE_TILE}.mvt` ? { headers: CORS, contentType: 'application/x-protobuf', body: PLACES } : { headers: CORS, status: 204 };
     case 'terrain':
+      if (url.pathname.startsWith('/contours/')) return { headers: CORS, contentType: 'application/x-protobuf', body: CONTOURS };
+      if (url.pathname.startsWith('/shade/')) return { headers: CORS, contentType: 'image/webp', body: SHADE };
       return { headers: CORS, contentType: 'image/png', body: PIXEL };
     case 'glyphs':
       return { headers: CORS, contentType: 'application/x-protobuf', body: Buffer.alloc(0) };

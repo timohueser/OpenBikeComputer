@@ -1,4 +1,4 @@
-// Terrain heights for the temperature map, read from the same terrain tiles as the map's terrain source.
+// Precise terrain heights for the temperature map.
 import { DEM_MAX_ZOOM, DEM_TILE } from '../map-style';
 import type { Coordinate } from '../map-types';
 import { worldPixel } from './mercator';
@@ -7,9 +7,8 @@ import { UNKNOWN_HEIGHT } from './terrain';
 const TILE = 256;
 
 /**
- * The DEM tile for a 256 px map tile and the part of it that the map tile covers. A 512 px source
- * loads zoom z − 1 for a view at zoom z, so this is the tile the map's terrain already requested,
- * at one DEM pixel per map pixel up to the DEM zoom.
+ * The DEM tile for a 256 px map tile and the part of it that the map tile covers. One DEM pixel
+ * per map pixel up to the DEM zoom.
  */
 export function demTile(z: number, x: number, y: number): { z: number; x: number; y: number; scale: number; left: number; top: number } {
     const dz = Math.min(Math.max(z - 1, 0), DEM_MAX_ZOOM), scale = 2 ** (z - dz);
@@ -17,8 +16,8 @@ export function demTile(z: number, x: number, y: number): { z: number; x: number
     return { z: dz, x: Math.floor(x / scale), y: Math.floor(y / scale), scale, left: (x % scale) * part, top: (y % scale) * part };
 }
 
-/** The DEM zoom that the 512 px relief loads at a map zoom: MapLibre rounds the zoom for raster sources. */
-export function reliefZoom(zoom: number): number {
+/** The nearest DEM zoom for a map point without a profile height. */
+export function demZoom(zoom: number): number {
     return Math.min(Math.max(Math.round(zoom), 0), DEM_MAX_ZOOM);
 }
 

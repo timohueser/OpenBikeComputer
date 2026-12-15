@@ -12,9 +12,9 @@
     import { mapCallout, type MapCallout } from '../../lib/planner/map-callout';
     import type { RoutePlace } from '../../lib/planner/place-index';
     import { placeCategories } from '../../lib/planner/poi-kinds';
-    import { basemapStyle, type Relief } from '../../lib/planner/map-style';
-    import { styleConfig, terrain, useMapProtocols } from '../../lib/planner/map-setup';
-    import { terrainRetry } from '../../lib/planner/map-terrain';
+    import { basemapStyle } from '../../lib/planner/map-style';
+    import { styleConfig, useMapProtocols } from '../../lib/planner/map-setup';
+    import { showRelief, terrainRetry } from '../../lib/planner/map-terrain';
     import { appearance } from '../../lib/theme.svelte';
 
     /** A map that the rider can move, with the summary line of a route or a ride and the mark. A share is 0 to 1 along the line. */
@@ -68,7 +68,7 @@
     const coordinates = $derived(lineCoordinates(summary));
     const dot = Object.assign(document.createElement('div'), { className: 'route-map-mark' });
     const marker = new maplibregl.Marker({ element: dot });
-    let shown: typeof theme, relief: Relief;
+    let shown: typeof theme;
 
     const bounds = (): [number, number, number, number] => {
         if (!fitTo) return summary.bounds as [number, number, number, number];
@@ -156,14 +156,13 @@
 
     onMount(() => {
         useMapProtocols();
-        const lease = terrain.acquire(maplibregl);
-        relief = lease.relief();
         const created = new maplibregl.Map({
-            container, style: basemapStyle(shown = theme, styleConfig, relief), bounds: bounds(), fitBoundsOptions: { padding: 32 },
+            container, style: basemapStyle(shown = theme, styleConfig, 'contours'), bounds: bounds(), fitBoundsOptions: { padding: 32 },
             attributionControl: false, maxPitch: 0, renderWorldCopies: false,
         });
         created.dragRotate.disable();
         created.touchZoomRotate.disableRotation();
+        created.on('style.load', () => created.once('idle', () => showRelief(created, true)));
         created.on('style.load', addLine);
         created.on('mousemove', event => {
             point(event);
@@ -181,7 +180,7 @@
         // A swap of the large and the small place changes the size of the box. The open popup pans into view after the fit.
         const resize = new ResizeObserver(() => { created.resize(); fit(); callout.refit(true); });
         resize.observe(container);
-        return () => { resize.disconnect(); marker.remove(); callout.remove(); created.remove(); lease.release(); };
+        return () => { resize.disconnect(); marker.remove(); callout.remove(); created.remove(); };
     });
 
     $effect(() => {
@@ -215,7 +214,7 @@
 
     $effect(() => { dot.classList.toggle('ride', ride); });
     $effect(() => {
-        if (map && theme !== shown) map.setStyle(basemapStyle(shown = theme, styleConfig, relief));
+        if (map && theme !== shown) map.setStyle(basemapStyle(shown = theme, styleConfig, 'contours'));
     });
     $effect(() => {
         const source = map?.getSource<maplibregl.GeoJSONSource>('route');

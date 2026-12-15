@@ -1,41 +1,65 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type * as maplibre from 'maplibre-gl';
-import contour from 'maplibre-contour';
-import { terrainRetry, terrainSource } from './map-terrain';
-
-vi.mock('maplibre-contour', () => ({ default: { DemSource: vi.fn(function () {
-    return { setupMaplibre: vi.fn(), sharedDemProtocolId: 'dem-shared', contourProtocolId: 'dem-contour' };
-}) } }));
+import { reliefProtocol, terrainRetry, tint } from './map-terrain';
 
 beforeEach(() => { vi.useFakeTimers(); });
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-it('shares one DEM manager across overlapping mounts and repeated remounts', () => {
-    const removeProtocol = vi.fn();
-    const library = { removeProtocol } as unknown as typeof maplibre;
-    const terrain = terrainSource('https://example.org/terrain/{z}/{x}/{y}.webp');
-    const first = terrain.acquire(library), second = terrain.acquire(library);
-    expect(first.dem).toBe(second.dem);
-    expect(first.dem.setupMaplibre).toHaveBeenCalledTimes(1);
-    first.release(); first.release();
-    expect(removeProtocol).not.toHaveBeenCalled();
-    second.release();
-    expect(removeProtocol.mock.calls).toEqual([['dem-shared'], ['dem-contour']]);
-    for (let index = 0; index < 10; index++) terrain.acquire(library).release();
-    expect(contour.DemSource).toHaveBeenCalledTimes(1);
-    expect(contour.DemSource).toHaveBeenCalledWith({ url: 'https://example.org/terrain/{z}/{x}/{y}.webp', maxzoom: 12, worker: true, cacheSize: 64, encoding: 'mapbox', timeoutMs: 20_000 });
+it('shares one load across maps and remounts, even after the vector buffer transferred', async () => {
+    const fetch = vi.fn(async () => new Response(new Uint8Array([1, 2, 3])));
+    vi.stubGlobal('fetch', fetch);
+    const protocol = reliefProtocol({ contours: 'https://test/lines/{z}/{x}/{y}.mvt' });
+    const read = () => protocol({ url: 'relief://contours/12/123/456' }, new AbortController());
+    const [first, second] = await Promise.all([read(), read()]);
+    structuredClone(first.data, { transfer: [first.data] });
+    expect(second.data).toHaveProperty('byteLength', 3);
+    expect((await read()).data).toHaveProperty('byteLength', 3);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]).toContain('https://test/lines/12/123/456.mvt');
+});
+
+it('tints neutral shade for each look and keeps flat and unknown ground clear', () => {
+    for (const [look, red, peak] of [['light', 101, 255], ['dark', 12, 108], ['light-snow', 63, 255], ['dark-snow', 7, 138]]) {
+        const pixels = new Uint8ClampedArray([64,0,0,255, 192,0,0,255, 128,0,0,255, 64,0,0,0]);
+        tint(pixels, String(look));
+        expect([pixels[0], pixels[4], pixels[11], pixels[15]]).toEqual([red, peak, 0, 0]);
+        expect(pixels[3]).toBe(pixels[7]);
+        expect(pixels[3]).toBeGreaterThan(0);
+    }
+});
+
+it('cancels only the last reader, retries failed loads and remembers missing tiles', async () => {
+    const fetch = vi.fn()
+        .mockImplementationOnce(() => new Promise(() => {}))
+        .mockResolvedValueOnce(new Response(null, { status: 500 }))
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetch);
+    const protocol = reliefProtocol({ contours: 'https://test/lines/{z}/{x}/{y}.mvt' });
+    const read = (stop = new AbortController()) => protocol({ url: 'relief://contours/12/123/456' }, stop);
+    const a = new AbortController(), b = new AbortController();
+    const first = read(a), last = read(b);
+    const { signal } = fetch.mock.calls[0][1];
+    a.abort();
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+    expect(signal.aborted).toBe(false);
+    b.abort();
+    await expect(last).rejects.toMatchObject({ name: 'AbortError' });
+    expect(signal.aborted).toBe(true);
+    await expect(read()).rejects.toThrow('500');
+    for (let n = 0; n < 2; n++) expect((await read()).data).toHaveProperty('byteLength', 0);
+    expect(fetch).toHaveBeenCalledTimes(3);
 });
 
 function fakeMap() {
     const handlers: Record<string, (event: object) => void> = {};
     const refreshTiles = vi.fn();
     const on = (type: string, handler: (event: object) => void) => { handlers[type] = handler; };
-    const absorb = terrainRetry({ refreshTiles, getSource: () => ({}), on, once: on } as unknown as maplibre.Map);
+    const absorb = terrainRetry({ refreshTiles, getSource: () => ({}), getLayoutProperty: () => 'visible', on, once: on } as unknown as maplibre.Map);
     const event = (sourceId: string, x: number) => ({ type: 'error', error: new Error('timed out'), sourceId, tile: { tileID: { canonical: { x, y: 5, z: 7 } } } });
     return {
         handlers,
         fail: (sourceId: string, x = 3) => absorb(event(sourceId, x) as Parameters<typeof absorb>[0]),
-        load: (x: number) => handlers.sourcedata(event('terrain', x)),
+        load: (x: number) => handlers.sourcedata(event('shade', x)),
         /** The tiles reloaded since the last call, as `x` of each. */
         refreshed: () => {
             const xs = refreshTiles.mock.calls.map(([, [tile]]) => tile.x);
@@ -49,13 +73,13 @@ it('keeps terrain errors off the map failure and reloads the tile with a growing
     const map = fakeMap();
     expect(map.fail('basemap')).toBe(false);
     for (const wait of [5_000, 10_000, 20_000]) {
-        expect(map.fail('terrain')).toBe(true);
+        expect(map.fail('shade')).toBe(true);
         vi.advanceTimersByTime(wait - 1);
         expect(map.refreshed()).toEqual([]);
         vi.advanceTimersByTime(1);
         expect(map.refreshed()).toEqual([3]);
     }
-    expect(map.fail('terrain')).toBe(true);
+    expect(map.fail('shade')).toBe(true);
     expect(map.fail('contours')).toBe(true);
     map.handlers.remove({});
     vi.runAllTimers();
@@ -64,17 +88,17 @@ it('keeps terrain errors off the map failure and reloads the tile with a growing
 
 it('runs one retry at a time and gives a tile that loaded fresh retries', () => {
     const map = fakeMap();
-    map.fail('terrain', 1);
-    map.fail('terrain', 2);
+    map.fail('shade', 1);
+    map.fail('shade', 2);
     vi.advanceTimersByTime(5_000);
     expect(map.refreshed()).toEqual([1]);
     map.load(1);
     expect(map.refreshed()).toEqual([2]);
-    map.fail('terrain', 1);
-    map.fail('terrain', 2);
+    map.fail('shade', 1);
+    map.fail('shade', 2);
     vi.advanceTimersByTime(5_000);
     expect(map.refreshed()).toEqual([1]);
-    // Tile 2 is due after 10 s but waits until the retry of tile 1 ends or reaches the DEM limit.
+    // Tile 2 is due after 10 s but waits until the retry of tile 1 ends or reaches the tile timeout.
     vi.advanceTimersByTime(19_999);
     expect(map.refreshed()).toEqual([]);
     vi.advanceTimersByTime(1);
