@@ -136,7 +136,8 @@ export async function measure(origin, room, { build, viewport, keep }, journey) 
       for (const [probe, locator] of Object.entries(probes)) clips[probe] = await locator.first().boundingBox();
       // The last frame before the phase is the ground that its first frame is compared with.
       frames = frames.slice(-1);
-      await page.evaluate(() => { if (window.obcPerfInputs) window.obcPerfInputs.length = 0; });
+      // The mark names the phase in a kept trace.
+      await page.evaluate(name => { if (window.obcPerfInputs) window.obcPerfInputs.length = 0; performance.mark(`obc-perf ${name}`); }, name);
       const from = origin.log.length, start = Date.now(), reached = {};
       if (press) { await page.mouse.down(); await page.mouse.up(); } else await act();
       // In their order: the first milestone is one that only the new page has.
