@@ -174,36 +174,30 @@ impl Viewport {
         margin_px: i32,
     ) -> bool {
         let rect = (-margin_px, -margin_px, self.w as i32 + margin_px, self.h as i32 + margin_px);
-        let mut offset = 0usize;
+        let mut inside = false;
+        let mut offset = 0;
         for &len in ring_lens {
             let ring = &points[offset..offset + len];
             offset += len;
-            let Some((&first_map, rest)) = ring.split_first() else {
-                continue;
-            };
+            let Some((&first_map, rest)) = ring.split_first() else { continue };
             let first = self.to_screen(first_map.0, first_map.1);
             if point_in_rect(first, rect) {
                 return true;
             }
             let mut previous = first;
-            for &(lon, lat) in rest {
-                let current = self.to_screen(lon, lat);
-                if point_in_rect(current, rect) || segment_intersects_rect(previous, current, rect) {
+            let projected = rest.iter().map(|&(lon, lat)| self.to_screen(lon, lat));
+            for current in projected.chain(is_polygon.then_some(first)) {
+                if segment_intersects_rect(previous, current, rect) {
                     return true;
+                }
+                if is_polygon {
+                    inside ^= ray_toggle(previous, current, (0, 0));
                 }
                 previous = current;
             }
-            if is_polygon && segment_intersects_rect(previous, first, rect) {
-                return true;
-            }
         }
-
-        // No vertex or edge reaches the panel, but a filled polygon can still surround it, so test
-        // every panel corner against all rings with the rasterizer's even-odd rule.
-        is_polygon
-            && [(rect.0, rect.1), (rect.0, rect.3), (rect.2, rect.3), (rect.2, rect.1)]
-                .into_iter()
-                .any(|corner| point_in_polygon(self, corner, points, ring_lens))
+        // With no boundary entering the rectangle, containment is uniform across it.
+        inside
     }
 
     /// Ground metres per pixel at the current zoom, used to pick the LOD. Independent of display
@@ -259,41 +253,27 @@ pub(crate) fn segment_intersects_rect(a: (i32, i32), b: (i32, i32), rect: (i32, 
     if point_in_rect(a, rect) || point_in_rect(b, rect) {
         return true;
     }
-    let corners = [(rect.0, rect.1), (rect.0, rect.3), (rect.2, rect.3), (rect.2, rect.1)];
-    corners.into_iter().zip(corners.into_iter().cycle().skip(1)).take(4).any(|(c, d)| segments_intersect(a, b, c, d))
+    // The boxes overlap. The only remaining separating axis is normal to the segment.
+    // These opposite corners are its two extremes along that axis.
+    let (left_y, right_y) = if (a.0 < b.0) == (a.1 < b.1) { (rect.3, rect.1) } else { (rect.1, rect.3) };
+    let p = orient(a, b, (rect.0, left_y));
+    let q = orient(a, b, (rect.2, right_y));
+    p == 0 || q == 0 || (p < 0) != (q < 0)
 }
 
-#[inline]
-fn segments_intersect(a: (i32, i32), b: (i32, i32), c: (i32, i32), d: (i32, i32)) -> bool {
-    let orient = |p: (i32, i32), q: (i32, i32), r: (i32, i32)| {
-        (q.0 as i128 - p.0 as i128) * (r.1 as i128 - p.1 as i128)
-            - (q.1 as i128 - p.1 as i128) * (r.0 as i128 - p.0 as i128)
-    };
-    let (o1, o2, o3, o4) = (orient(a, b, c), orient(a, b, d), orient(c, d, a), orient(c, d, b));
-    (o1 == 0 || o2 == 0 || o1.signum() != o2.signum()) && (o3 == 0 || o4 == 0 || o3.signum() != o4.signum())
+// A difference of two projected i32 coordinates can need 33 signed bits.
+fn orient(a: (i32, i32), b: (i32, i32), p: (i32, i32)) -> i128 {
+    let (x, y) = (a.0 as i128, a.1 as i128);
+    (b.0 as i128 - x) * (p.1 as i128 - y) - (b.1 as i128 - y) * (p.0 as i128 - x)
 }
 
-fn point_in_polygon(viewport: &Viewport, point: (i32, i32), points: &[(i32, i32)], ring_lens: &[usize]) -> bool {
-    let (px, py) = (point.0 as f64, point.1 as f64);
-    let mut inside = false;
-    let mut offset = 0usize;
-    for &len in ring_lens {
-        let ring = &points[offset..offset + len];
-        offset += len;
-        let Some(&last_map) = ring.last() else {
-            continue;
-        };
-        let mut previous = viewport.to_screen(last_map.0, last_map.1);
-        for &(lon, lat) in ring {
-            let current = viewport.to_screen(lon, lat);
-            let (xi, yi, xj, yj) = (current.0 as f64, current.1 as f64, previous.0 as f64, previous.1 as f64);
-            if (yi > py) != (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi {
-                inside = !inside;
-            }
-            previous = current;
-        }
+/// Does the edge cross the horizontal ray to the right of the probe?
+pub(crate) fn ray_toggle(a: (i32, i32), b: (i32, i32), p: (i32, i32)) -> bool {
+    if (a.1 > p.1) == (b.1 > p.1) {
+        return false;
     }
-    inside
+    let (low, high) = if a.1 < b.1 { (a, b) } else { (b, a) };
+    orient(low, high, p) > 0
 }
 
 /// The longitude-compression factor at a latitude. The projection and the packer's ground-distance
@@ -345,5 +325,20 @@ mod tests {
 
         let surrounds_panel = [(-200, -200), (200, -200), (200, 200), (-200, 200)];
         assert!(viewport.geometry_might_be_visible(&surrounds_panel, &[4], true, 0));
+        let hole = [(-150, 150), (150, 150), (150, -150), (-150, -150)];
+        assert!(!viewport.geometry_might_be_visible(&[surrounds_panel, hole].concat(), &[4, 4], true, 0));
+    }
+
+    #[test]
+    fn segment_includes_corner_touches_in_both_directions() {
+        let rect = (0, 0, 10, 10);
+        for (a, b, misses) in [((-5, 5), (5, -5), (4, -5)), ((-5, 5), (5, 15), (4, 15))] {
+            assert!(segment_intersects_rect(a, b, rect));
+            assert!(segment_intersects_rect(b, a, rect));
+            assert!(!segment_intersects_rect(a, misses, rect));
+        }
+        let (lo, hi) = (i32::MIN, i32::MAX);
+        assert!(segment_intersects_rect((lo, lo), (hi, hi), rect));
+        assert!(!segment_intersects_rect((lo, hi), (hi, lo), rect));
     }
 }
