@@ -37,6 +37,8 @@ The tests of `obc-app` are one integration binary (`obc-app/tests/main.rs` and i
 `obc-app/src/harness/support.rs`, which `obc-app/tests/common/mod.rs` includes by path; take a
 helper from it before writing one. It compiles twice and so has `#[allow(dead_code)]`: only a
 search of `firmware/` and `sim/` finds a dead helper.
+A screen's own tests call `handle` with a `Ctx` and hold what the stack hides: the kind of a
+transition, a guard, a clamp. They do not repeat a rule that a test through `App` walks.
 
 In `obc-fw-nrf54l`, the drivers are `vendor/` and, in `src/`, `ble/`, `usb/`, `flpr/`,
 `semmc.rs`, `ls021_flpr.rs`, `com.rs`, `sensors.rs`, `sensor_bus.rs`, `buzzer.rs`, `panel_power.rs`,

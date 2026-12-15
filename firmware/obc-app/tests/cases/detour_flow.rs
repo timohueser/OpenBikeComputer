@@ -226,6 +226,7 @@ fn commit_failure_keeps_the_old_route_and_the_preview_retries() {
         Ok(DetourPreview { cost_delta_m: 420, total_distance_m: 1_020, rejoin_m: 2_000, ascent_m: None }),
     );
     app.apply_gesture(Gesture::Press); // commit
+    assert!(host.took_commit(&mut app), "read here, so the retry below is told from this commit");
     answer_commit(&mut app, &mut host, Err(NavError::NoPath));
 
     assert!(matches!(app.top_screen(), Screen::DetourPreview(_)), "a failed commit stays on the preview");

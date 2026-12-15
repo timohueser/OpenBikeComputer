@@ -329,35 +329,13 @@ mod tests {
         let mut rec = crate::RecorderMachine::new();
         let mut activity = Activity::new(Mode::Idle);
         let mut navigator = crate::navigator::NavigatorMachine::new();
+        navigator.set_active_route(Some(0));
         let mut screen = RideRecoveryScreen::new(RecoveryMode::Resumable);
         let transition = handle(&mut screen, &mut activity, &mut rec, &mut navigator, Gesture::Press);
         assert!(matches!(transition, Transition::Root(Screen::Map(_))));
         assert_eq!(rec.test_take_intent(), Some(crate::RecorderIntent::Start), "Continue names a session");
         assert_eq!(activity.mode, Mode::Riding);
-        assert_eq!(navigator.route_state().active_route, None);
-    }
-
-    #[test]
-    fn discard_needs_a_hold_and_posts_the_existing_action() {
-        let mut rec = crate::RecorderMachine::new();
-        let mut activity = Activity::new(Mode::Idle);
-        let mut navigator = crate::navigator::NavigatorMachine::new();
-        let mut screen = RideRecoveryScreen::new(RecoveryMode::Resumable);
-        handle(&mut screen, &mut activity, &mut rec, &mut navigator, Gesture::Step(1));
-        assert!(screen.selection_is_guarded());
-        assert!(matches!(
-            handle(&mut screen, &mut activity, &mut rec, &mut navigator, Gesture::Press),
-            Transition::None
-        ));
-        assert_eq!(rec.test_take_intent(), None, "a tap cannot discard recovered bytes");
-
-        assert!(matches!(
-            handle(&mut screen, &mut activity, &mut rec, &mut navigator, Gesture::Hold),
-            Transition::Home
-        ));
-        assert_eq!(rec.test_take_intent(), Some(crate::RecorderIntent::Discard));
-        assert!(!rec.recording());
-        assert_eq!(activity.mode, Mode::Idle);
+        assert_eq!(navigator.route_state().active_route, None, "the continued ride starts without guidance");
     }
 
     #[test]
@@ -376,26 +354,6 @@ mod tests {
             Transition::Home
         ));
         assert_eq!(rec.test_take_intent(), None, "Back is Cancel: nothing is removed");
-    }
-
-    #[test]
-    fn damaged_recording_can_only_be_discarded() {
-        let mut rec = crate::RecorderMachine::new();
-        let mut activity = Activity::new(Mode::Idle);
-        let mut navigator = crate::navigator::NavigatorMachine::new();
-        let mut screen = RideRecoveryScreen::new(RecoveryMode::Damaged);
-        assert!(screen.selection_is_guarded());
-        assert!(matches!(
-            handle(&mut screen, &mut activity, &mut rec, &mut navigator, Gesture::Press),
-            Transition::None
-        ));
-        assert!(!rec.recording());
-        assert_eq!(rec.test_take_intent(), None);
-        assert!(matches!(
-            handle(&mut screen, &mut activity, &mut rec, &mut navigator, Gesture::Hold),
-            Transition::Home
-        ));
-        assert_eq!(rec.test_take_intent(), Some(crate::RecorderIntent::Discard));
     }
 
     #[test]
