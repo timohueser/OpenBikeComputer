@@ -17,9 +17,14 @@ import { rememberCard, remembered } from './remembered.svelte';
 import { CABLE_OUT, MAP_LOST, NO_ROOM, sendMap, syncDevice, type SyncClient } from './sync';
 import { tripKey, tripObject } from './trip';
 
+const rigs: ReturnType<typeof flatDevice>[] = [];
+
 beforeAll(loadFlatDevice);
 beforeEach(() => { remembered.device = null; });
-afterEach(() => vi.restoreAllMocks());
+afterEach(async () => {
+    vi.restoreAllMocks();
+    await Promise.all(rigs.splice(0).map(rig => rig.close()));
+});
 
 const SERIAL = '9F3A00C1E2B47D10', CARD = '8f2c41d96b074ea3b1559c207de83466', OTHER_CARD = '11112222333344445555666677778888';
 
@@ -103,9 +108,13 @@ function expectUntouched(rig: ReturnType<typeof flatDevice>, phone: CatalogEntry
         .toEqual(phone.map(entry => [entry.objectId, entry.revision]));
 }
 
+/** A device with the card `storeId` and an empty library. The sync remembers the device with the card `CARD`, and the
+ * test closes the device at its end. */
 function setup(storeId = CARD, extents?: number) {
+    rememberCard(SERIAL, CARD);
     // The records hold a trip object of 32 days (576 bytes), and a ride needs several of them.
     const rig = flatDevice({ storeId, streamCeiling: streamCeilingFor(1024), extents });
+    rigs.push(rig);
     const library = new Library(new IDBFactory());
     const sync = (client: Parameters<typeof syncDevice>[0] = rig.client) => syncDevice(client, SERIAL, library, new AbortController().signal);
     const seedRide = (object: RideObject) => rig.device.seed({ kind: ObjectKind.Ride, displayName: 'ride', bytes: encodeRideObject(object) });
@@ -121,7 +130,6 @@ function setup(storeId = CARD, extents?: number) {
 describe('syncDevice', () => {
     it('refreshes the catalog when the card commits before the capacity reply', async () => {
         const { rig, sync } = setup(CARD, 8_192);
-        rememberCard(SERIAL, CARD);
         expect(await sync()).toMatchObject({ problem: null });
         expect(remembered.device?.storage).toEqual({ totalBytes: 8_194 * 2 ** 20, freeBytes: 8_192 * 2 ** 20 });
 
@@ -136,12 +144,10 @@ describe('syncDevice', () => {
         storageInfo.mockResolvedValueOnce(null);
         expect(await sync()).toMatchObject({ problem: null });
         expect(remembered.device).toMatchObject({ routes: 1, storage: null });
-        await rig.close();
     });
 
     it('reconciles the completed catalog when the cable comes out during the capacity read', async () => {
         const { rig, library, routes, send, sync } = setup();
-        rememberCard(SERIAL, CARD);
         await send(plan());
         expect(await sync()).toMatchObject({ sent: 1, problem: null });
         await rig.client.remove(routes()[0]);
@@ -153,12 +159,10 @@ describe('syncDevice', () => {
         } });
         expect(await syncDevice(client, SERIAL, library, controller.signal)).toMatchObject({ problem: CABLE_OUT });
         expect(await library.state('sent')).toEqual({});
-        await rig.close();
     });
 
     it('takes each new ride once, keeps deleted and demo rides out, and counts what came in today', async () => {
         const { rig, library, sync, seedRide } = setup();
-        rememberCard(SERIAL, CARD);
         seedRide(ride(1_780_000_000));
         const demo = seedRide(ride(1_780_050_000, { isDemo: true }));
         seedRide(ride(1_780_100_000));
@@ -178,12 +182,10 @@ describe('syncDevice', () => {
         expect(await sync()).toMatchObject({ rides: 0 });
         expect((await library.rides()).map(r => r.key).sort()).toEqual([keys[0], rideKeyAt(1_780_200_000)]);
         expect(remembered.device!.came).toMatchObject({ count: 3 });
-        await rig.close();
     });
 
     it('marks only stored rides whose file is the exact object, and only with persistent storage', async () => {
         const { rig, library, sync, seedRide } = setup();
-        rememberCard(SERIAL, CARD);
         const persist = vi.spyOn(library, 'persist').mockResolvedValue(false);
         const first = seedRide(ride(1_780_000_000));
         expect(await sync()).toMatchObject({ rides: 1, marked: 0 });
@@ -202,12 +204,10 @@ describe('syncDevice', () => {
         const metadata = rig.device.entries.find(entry => entry.kind === ObjectKind.Metadata)!;
         expect(archivedRows(rig.device.payloadOf(metadata.objectId)!, CARD).map(row => row.objectId)).toEqual([first.objectId]);
         expect(await sync()).toMatchObject({ marked: 0 });
-        await rig.close();
     });
 
     it('sends a route that waits, replaces it when it changed, creates it again when it is gone, and removes a deleted one', async () => {
         const { rig, library, sync, routes, send } = setup();
-        rememberCard(SERIAL, CARD);
         const route = plan();
         await send(route);
         expect(await sync()).toMatchObject({ sent: 1, trips: 0, problem: null });
@@ -244,12 +244,10 @@ describe('syncDevice', () => {
         await library.removeRoute(route.id);
         expect(await sync()).toMatchObject({ removed: 1, tried: [route.id] });
         expect([routes(), await library.state('sent'), await library.state('leaving')]).toEqual([[], {}, []]);
-        await rig.close();
     });
 
     it('removes a route that the rider deleted in the library during its first upload', async () => {
         const { rig, library, sync, routes, send } = setup();
-        rememberCard(SERIAL, CARD);
         const route = plan();
         await send(route);
         const client = rig.client, deleting = wrapped(client, {
@@ -259,34 +257,29 @@ describe('syncDevice', () => {
         expect([routes(), await library.state('leaving')]).toMatchObject([[{ displayName: 'Black Forest' }], [route.id]]);
         expect(await sync()).toMatchObject({ removed: 1 });
         expect([routes(), await library.state('sent'), await library.state('leaving')]).toEqual([[], {}, []]);
-        await rig.close();
     });
 
     it('touches no object of another card that has the ObjectIds of the routes it sent', async () => {
-        const { rig, library, sync, send } = setup();
-        rememberCard(SERIAL, CARD);
+        const { library, sync, send } = setup();
         const kept = plan(), deleted = plan(8.2);
         await send(kept);
         await send(deleted);
         await sync();
-        await rig.close();
         // The card is formatted, and the phone puts two routes with the same ObjectIds on it.
         const other = setup(OTHER_CARD), phone = [1, 2].map(() => other.rig.device.seed({ kind: ObjectKind.Route, displayName: 'Phone', bytes: new Uint8Array(64) }));
         expect(phone.map(entry => `${entry.objectId}`)).toEqual(Object.values((await library.state('sent'))!).map(route => route.days[0]));
         await library.removeRoute(deleted.id);
         await library.changeState('waiting', ids => [...ids ?? [], kept.id]);
-        const report = await syncDevice(other.rig.client, SERIAL, library, new AbortController().signal);
+        const report = await sync(other.rig.client);
         expect(report).toMatchObject({ problem: null, sent: 1, removed: 0 });
         const [first, second, created] = other.routes();
         expect([first, second]).toMatchObject(phone.map(entry => ({ objectId: entry.objectId, revision: entry.revision })));
         expect([await library.state('sent'), await library.state('leaving')]).toEqual([{ [kept.id]: { key: sentKey(kept), card: OTHER_CARD, days: [`${created.objectId}`],
             crcs: [created.payloadCrc32], gone: [], trips: ['', ''], tripKeys: ['', ''] } }, []]);
-        await other.rig.close();
     });
 
     it('sends a plan of several days as a route for each day and a trip object, sends nothing more when it did not change, and removes all when deleted', async () => {
         const { rig, library, sync, routes, trips, send } = setup();
-        rememberCard(SERIAL, CARD);
         const alps = longTrip(10);
         await send(alps);
         expect(await sync()).toMatchObject({ sent: 0, trips: 1, problem: null });
@@ -304,12 +297,10 @@ describe('syncDevice', () => {
         await library.removeRoute(alps.id);
         expect(await sync()).toMatchObject({ removed: 0, removedTrips: 1, tried: [alps.id] });
         expect([routes(), trips(), await library.state('sent'), await library.state('leaving')]).toEqual([[], [], {}, []]);
-        await rig.close();
     });
 
     it('with nights 4 and 5 kept, replaces only the route of day 5 when a stop of day 5 changes', async () => {
         const { rig, sync, routes, trips, send } = setup();
-        rememberCard(SERIAL, CARD);
         const alps = longTrip(10, [4, 5], [5]);
         await send(alps);
         await sync();
@@ -320,23 +311,19 @@ describe('syncDevice', () => {
         // The trip object names the same routes, so it stays as it is.
         expect(put).toHaveBeenCalledTimes(1);
         expect([...routes(), ...trips()].map((entry, i) => entry.revision !== before[i].revision)).toEqual(before.map((_, i) => i === 4));
-        await rig.close();
     });
 
     it('sends nothing of a plan when the menu of the device has no room for its days', async () => {
         const { rig, library, sync, routes, trips, send } = setup();
-        rememberCard(SERIAL, CARD);
         for (let i = 0; i < 60; i++) rig.device.seed({ kind: ObjectKind.Route, displayName: 'Phone', bytes: new Uint8Array(64) });
         const alps = longTrip(10);
         await send(alps);
         expect((await sync()).problem).toBe('“Alps” waits: the device has room for 4 more routes, it needs 10. Remove routes that you no longer need on the device.');
         expect([routes().length, trips().length, await library.state('waiting'), await library.state('sent')]).toEqual([60, 0, [alps.id], undefined]);
-        await rig.close();
     });
 
     it('after a cut cable sends only the rest, and keeps the copy that a lost answer left', async () => {
         const { rig, library, sync, routes, trips, send } = setup();
-        rememberCard(SERIAL, CARD);
         const alps = longTrip(10), client = rig.client;
         await send(alps);
         let puts = 0;
@@ -352,12 +339,10 @@ describe('syncDevice', () => {
         expect(await sync()).toMatchObject({ trips: 1, problem: null });
         // Days 7 to 10 and the trip object.
         expect([put.mock.calls.length, routes().length, trips().length]).toEqual([5, 10, 1]);
-        await rig.close();
     });
 
     it('removes the trip and days 2 to 10 of a plan that becomes one day, keeps day 1 as the route, and back again', async () => {
         const { rig, library, sync, routes, trips, send } = setup();
-        rememberCard(SERIAL, CARD);
         const alps = longTrip(10);
         await send(alps);
         await sync();
@@ -371,12 +356,10 @@ describe('syncDevice', () => {
         await send(await library.saveRoute({ ...one, trip: alps.trip }));
         expect(await sync()).toMatchObject({ sent: 0, trips: 1, problem: null });
         expect([routes()[0].objectId, routes().length, trips().length]).toEqual([first.objectId, 10, 1]);
-        await rig.close();
     });
 
     it('forgets a trip that the rider deleted on the device with its routes, and sends it again', async () => {
         const { rig, library, sync, routes, trips, send } = setup();
-        rememberCard(SERIAL, CARD);
         const alps = longTrip(10);
         await send(alps);
         await sync();
@@ -387,12 +370,10 @@ describe('syncDevice', () => {
         await send(alps);
         expect(await sync()).toMatchObject({ trips: 1, problem: null });
         expect([routes().length, trips().length]).toEqual([10, 1]);
-        await rig.close();
     });
 
     it('keeps a day that the rider deleted on the device: the plan stays on it, a changed day goes again, and a delete leaves no loose route', async () => {
         const { rig, library, sync, routes, trips, send } = setup();
-        rememberCard(SERIAL, CARD);
         const phone = seedPhoneTrip(rig), alps = longTrip(10);
         await send(alps);
         await sync();
@@ -417,12 +398,10 @@ describe('syncDevice', () => {
         expect(await sync()).toMatchObject({ removed: 0, removedTrips: 1, problem: null });
         expect([mine(rig, phone), await library.state('sent')]).toEqual([[], {}]);
         expectUntouched(rig, phone);
-        await rig.close();
     });
 
     it('finds a trip object whose put answer was lost: a rename replaces it, a delete removes it', async () => {
         const { rig, library, sync, trips, send } = setup();
-        rememberCard(SERIAL, CARD);
         const phone = seedPhoneTrip(rig), client = rig.client;
         // The trip object reaches the card, and its answer is lost.
         const lossy = wrapped(client, { put: async (target, ...rest) => {
@@ -447,12 +426,10 @@ describe('syncDevice', () => {
         // Only the trip and the 10 days of "Alps north" are left of the planner.
         expect([mine(rig, phone).length, trips().map(entry => entry.displayName).sort()]).toEqual([11, ['Alps', 'Alps north']]);
         expectUntouched(rig, phone);
-        await rig.close();
     });
 
     it('never takes a trip of the phone that lists a day route of the plan, nor that route', async () => {
         const { rig, library, sync, routes, send } = setup();
-        rememberCard(SERIAL, CARD);
         const alps = longTrip(10), client = rig.client;
         await send(alps);
         // The cable comes out before the trip object goes.
@@ -467,30 +444,26 @@ describe('syncDevice', () => {
         expect(await sync()).toMatchObject({ removedTrips: 1, problem: null });
         expect(mine(rig, phone)).toEqual([]);
         expectUntouched(rig, phone);
-        await rig.close();
     });
 
     it('takes its own trip back on a card that its entry no longer names', async () => {
-        const { rig, library, sync, send } = setup(), other = setup(OTHER_CARD);
-        rememberCard(SERIAL, CARD);
+        const { rig, sync, send } = setup(), other = setup(OTHER_CARD);
         const phone = seedPhoneTrip(rig), alps = longTrip(10);
         await send(alps);
         await sync();
         const before = mine(rig, phone).map(entry => entry.objectId);
         // The plan goes to another bike computer, and then again to the first one.
         await send(alps);
-        await syncDevice(other.rig.client, SERIAL, library, new AbortController().signal);
+        await sync(other.rig.client);
         await send(alps);
         expect(await sync()).toMatchObject({ trips: 1, problem: null });
         expect(mine(rig, phone).map(entry => entry.objectId)).toEqual(before);
         expectUntouched(rig, phone);
-        await Promise.all([rig.close(), other.rig.close()]);
     });
 
     it('makes room before it makes a day again when the menu of the device is full', async () => {
         // A card with room for more objects than the menu shows.
         const { rig, library, sync, routes, send } = setup(CARD, 256);
-        rememberCard(SERIAL, CARD);
         const rides = Array.from({ length: 54 }, (_, i) => rig.device.seed({ kind: ObjectKind.Route, displayName: `Ride ${i}`, bytes: new Uint8Array(64).fill(i) }));
         const alps = longTrip(10), client = rig.client;
         await send(alps);
@@ -509,12 +482,10 @@ describe('syncDevice', () => {
         // The menu of the device shows the newest 64 routes.
         expect(routes().slice(-64).map(entry => entry.objectId)).toContain(rides[0].objectId);
         expect(await library.state('waiting')).toEqual([alps.id]);
-        await rig.close();
     });
 
     it('names only the kept days in the trip object before it removes the days that a shorter trip no longer has', async () => {
         const { rig, library, sync, routes, trips, send } = setup();
-        rememberCard(SERIAL, CARD);
         const alps = longTrip(10), client = rig.client;
         await send(alps);
         await sync();
@@ -526,12 +497,10 @@ describe('syncDevice', () => {
         expect((await sync(refusing)).problem).toBe('“Alps” waits: The route is in use.');
         expect([tripOf(rig.device.payloadOf(trips()[0].objectId)!).days, routes().map(entry => entry.objectId)]).toEqual([ids.slice(0, 6), ids.slice(0, 7)]);
         expect(await library.state('waiting')).toEqual([alps.id]);
-        await rig.close();
     });
 
     it('sends a plan of 40 days as two trips: days 1 to 32, and days 33 to 40 numbered from 1, each with its key and start date', async () => {
         const { rig, sync, send } = setup(CARD, 256);
-        rememberCard(SERIAL, CARD);
         const phone = seedPhoneTrip(rig), plan = longTrip(40), alps = { ...plan, trip: { ...plan.trip, startDate: '2026-07-01' } };
         await send(alps);
         expect(await sync()).toMatchObject({ trips: 1, problem: null });
@@ -542,12 +511,10 @@ describe('syncDevice', () => {
         expect([second.name, second.days, second.key, second.start]).toEqual(['Alps 2/2', days.slice(32).map(day => day.objectId), tripKey(alps.id, alps.trip, 2), start + 32]);
         expect(first.key).not.toBe(second.key);
         expectUntouched(rig, phone);
-        await rig.close();
     });
 
     it('walks a 40-day trip beside 28 routes of the rider and a trip of the phone: parts, deleted days, changes and a rename', async () => {
         const { rig, library, sync, routes, trips, send } = setup(CARD, 256), other = setup(OTHER_CARD, 256);
-        rememberCard(SERIAL, CARD);
         const own = Array.from({ length: 28 }, (_, i) => rig.device.seed({ kind: ObjectKind.Route, displayName: `Ride ${i}`, bytes: new Uint8Array(64).fill(i) }));
         const kept = [...own, ...seedPhoneTrip(rig)], put = vi.spyOn(rig.client, 'put'), remove = vi.spyOn(rig.client, 'remove');
         let alps = longTrip(40, undefined, [3, 5, 35]);
@@ -597,14 +564,12 @@ describe('syncDevice', () => {
 
         // On another bike computer the entry counts as no entry: all 40 days go.
         await send(alps);
-        expect(await syncDevice(other.rig.client, SERIAL, library, new AbortController().signal)).toMatchObject({ trips: 1, problem: null });
+        expect(await sync(other.rig.client)).toMatchObject({ trips: 1, problem: null });
         expect([other.routes().length, other.trips().map(trip => trip.displayName)]).toEqual([40, ['Alps north 1/2', 'Alps north 2/2']]);
-        await Promise.all([rig.close(), other.rig.close()]);
     });
 
     it('sends all of a plan again when nothing of it is left on the card, also after a rename before the sync', async () => {
         const { rig, library, sync, send } = setup(CARD, 256);
-        rememberCard(SERIAL, CARD);
         const phone = seedPhoneTrip(rig), alps = longTrip(40);
         await send(alps);
         await sync();
@@ -618,12 +583,10 @@ describe('syncDevice', () => {
             .toEqual([42, ['Alps north 1/2', 'Alps north 2/2']]);
         expect(allOnCard((await library.state('sent'))![alps.id], CARD)).toBe(true);
         expectUntouched(rig, phone);
-        await rig.close();
     });
 
     it('takes a plan from 40 to 30 days: part 2 goes first, part 1 names 30 days, then days 40 to 31 go', async () => {
         const { rig, sync, trips, send } = setup(CARD, 256);
-        rememberCard(SERIAL, CARD);
         const phone = seedPhoneTrip(rig), alps = longTrip(40), client = rig.client, calls: string[] = [];
         await send(alps);
         await sync();
@@ -638,12 +601,10 @@ describe('syncDevice', () => {
         expect(tripOf(rig.device.payloadOf(first.objectId)!).days).toEqual(days.slice(0, 30).map(day => day.objectId));
         expect(trips().map(trip => trip.displayName)).toEqual(['Alps', 'Alps']);
         expectUntouched(rig, phone);
-        await rig.close();
     });
 
     it('takes a plan from 30 to 40 days: its trip becomes part 1 with the same object and key, and part 2 is new', async () => {
         const { rig, sync, send } = setup(CARD, 256);
-        rememberCard(SERIAL, CARD);
         const phone = seedPhoneTrip(rig), alps = longTrip(30), trips = () => mine(rig, phone).filter(entry => entry.kind === ObjectKind.Trip);
         await send(alps);
         await sync();
@@ -655,12 +616,10 @@ describe('syncDevice', () => {
         expect([first, second].map(entry => tripOf(rig.device.payloadOf(entry.objectId)!)).map(({ key, days }) => [key, days.length]))
             .toEqual([[tripKey(alps.id, alps.trip, 1), 32], [tripKey(alps.id, alps.trip, 2), 8]]);
         expectUntouched(rig, phone);
-        await rig.close();
     });
 
     it('finds part 2 by its key when the entry is lost, and removes it from a plan of 30 days', async () => {
         const { rig, library, sync, trips, send } = setup(CARD, 256);
-        rememberCard(SERIAL, CARD);
         const phone = seedPhoneTrip(rig), alps = longTrip(40);
         await send(alps);
         await sync();
@@ -670,12 +629,10 @@ describe('syncDevice', () => {
         expect(await sync()).toMatchObject({ trips: 1, problem: null });
         expect([trips().some(entry => entry.objectId === second.objectId), trips().map(trip => trip.displayName)]).toEqual([false, ['Alps', 'Alps']]);
         expectUntouched(rig, phone);
-        await rig.close();
     });
 
     it('sends the routes that wait after the device refuses a ride and a mark', async () => {
         const { rig, library, sync, routes, send, seedRide } = setup();
-        rememberCard(SERIAL, CARD);
         seedRide(ride(1_780_000_000));
         await sync();
         seedRide(ride(1_780_100_000));
@@ -689,12 +646,10 @@ describe('syncDevice', () => {
         expect(report).toMatchObject({ rides: 0, marked: 0, sent: 1 });
         expect(report.problem).toMatch(/bad ride.*device busy/);
         expect(routes()).toHaveLength(1);
-        await rig.close();
     });
 
     it('keeps a route that waits when the routing service fails, and names it', async () => {
-        const { rig, library, sync, routes, send } = setup();
-        rememberCard(SERIAL, CARD);
+        const { library, sync, routes, send } = setup();
         vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ code: 'internal', message: 'The routing service failed.' }, { status: 500 }));
         const route = plan(8.15, 'routed');
         await send(route);
@@ -702,23 +657,20 @@ describe('syncDevice', () => {
         expect(report.sent).toBe(0);
         expect(report.problem).toContain('“Black Forest” waits');
         expect([await library.state('waiting'), routes()]).toEqual([[route.id], []]);
-        await rig.close();
     });
 
     it('keeps a route that waits when a leg of its line has no legal path, and says so', async () => {
-        const { rig, library, sync, routes, send } = setup();
-        rememberCard(SERIAL, CARD);
+        const { library, sync, routes, send } = setup();
         vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false, json: async () => ({ code: 'no_path', message: 'No legal route.', leg: 0 }) } as Response);
         const route = plan(8.15, 'routed');
         await send(route);
         const report = await sync();
         expect([report.sent, report.problem]).toEqual([0, '“Black Forest” waits: 1 leg has no legal path. Change it in the planner.']);
         expect([await library.state('waiting'), routes()]).toEqual([[route.id], []]);
-        await rig.close();
     });
 
     it('does not touch a device that is not remembered', async () => {
-        const { library } = setup();
+        const library = new Library(new IDBFactory());
         const list = vi.fn();
         expect(await syncDevice({ list } as unknown as FlatStoreClient, SERIAL, library, new AbortController().signal)).toMatchObject({ rides: 0 });
         rememberCard('0000000000000001', CARD);
@@ -728,14 +680,12 @@ describe('syncDevice', () => {
 
     it('keeps no ride when the cable comes out during its download', async () => {
         const { rig, library, sync, seedRide } = setup();
-        rememberCard(SERIAL, CARD);
         seedRide(ride(1_780_000_000, {}, 400));
         const client = rig.client, cut = wrapped(client, {
             get: (ref, options) => client.get(ref, { ...options, onProgress: done => { if (done > 0) void rig.link.device.close(); } }),
         });
         expect(await sync(cut)).toMatchObject({ rides: 0, problem: CABLE_OUT });
         expect(await library.rides()).toEqual([]);
-        await rig.close().catch(() => undefined);
     });
 });
 

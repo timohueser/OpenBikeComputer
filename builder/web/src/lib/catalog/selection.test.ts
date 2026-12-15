@@ -21,6 +21,7 @@ import {
     type SelectionContext,
 } from "./selection";
 import { EXAMPLE_REGION_CELLS, exampleCatalog, exampleTerrainIndex, fixtureIndices } from "./testdata";
+import { seededRandom } from "../../../test-support/random";
 
 const indices = fixtureIndices(exampleCatalog, {
     coarse: [{ id: "20/0301/0263", bytes: 2088, partial: true }],
@@ -171,17 +172,6 @@ describe("resolveSelection", () => {
 });
 
 describe("SelectionResolver", () => {
-    /** mulberry32: seeded, so a red run names a case. */
-    function seededRandom(seed: number): () => number {
-        let s = seed;
-        return () => {
-            s = (s + 0x6d2b_79f5) | 0;
-            let t = Math.imul(s ^ (s >>> 15), 1 | s);
-            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-            return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
-        };
-    }
-
     /** Every list in a resolution, so two answers compare without caring which objects they are. */
     function shape(r: ReturnType<typeof resolveSelection>) {
         return {

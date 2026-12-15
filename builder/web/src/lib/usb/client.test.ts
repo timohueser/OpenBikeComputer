@@ -13,7 +13,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { expectBytes } from "../../../test-support/bytes";
-import { loadFlatDevice } from "../../../test-support/flat-device/load";
+import { loadFlatDevice, withDevice } from "../../../test-support/flat-device/load";
 import { Crc32 } from "./crc32";
 import { DeviceError, blobSource, bytesSource } from "./client";
 import { controlCeilingFor, flatDevice, streamCeilingFor } from "./flat-device";
@@ -34,19 +34,6 @@ function payload(length: number, seed = 1): Uint8Array {
     const out = new Uint8Array(length);
     for (let i = 0; i < length; i++) out[i] = (i * 31 + seed) & 0xff;
     return out;
-}
-
-async function withDevice<T>(
-    options: Parameters<typeof flatDevice>[0],
-    body: (rig: ReturnType<typeof flatDevice>) => Promise<T>,
-): Promise<T> {
-    const rig = flatDevice(options);
-    try {
-        return await body(rig);
-    } finally {
-        await rig.close();
-        expect(rig.device.faults, "the device adapter saw a reaction it did not expect").toEqual([]);
-    }
 }
 
 describe("Blob sources", () => {
