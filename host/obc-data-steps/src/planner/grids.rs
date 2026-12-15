@@ -14,7 +14,8 @@ pub static PLANNER_INDEX: Layer =
     Layer { revision: 5, ..whole("planner/index", 5, &[&WEB_PLANNER, &IOS, &DOWNLOADS_SERVICE]) };
 
 /// How `tools/planner_grid_maps.py` packs, as an option of each step that packs with it. A change of the
-/// packing raises it, so the grids pack again and no producer of their layers runs.
+/// packing raises it, so the grids pack again without the producers of their layers. A step that reads a
+/// grid runs again: the TrailView features and materials read the terrain grid.
 pub(super) const PACKING: u32 = 1;
 
 /// A map's transport objects and its small index ship; the index is input to the offline catalog too.

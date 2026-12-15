@@ -406,6 +406,22 @@ fn each_step_belongs_to_the_layer_of_its_producer() {
 }
 
 #[test]
+fn each_step_that_packs_tiles_has_the_packing_in_its_key() {
+    let temp = temp("planner-packing");
+    let store = store(&temp, &["2026-10-01"]);
+    let inputs = resolved(inputs(AREA, &OPTIONAL), &regions(), &store);
+    crate::device::tests::with_model_areas(&store);
+    let steps = Planner.steps(&root(), &inputs, &regions(), &store).unwrap().steps;
+    let packs = |step: &&Step| {
+        let maps = matches!(&step.run, Run::Python(argv) if argv.iter().any(|arg| arg == "tools.planner_grid_maps"));
+        maps && step.options.get("join").is_none()
+    };
+    let packing: Vec<_> = steps.iter().filter(packs).collect();
+    let without: Vec<_> = packing.iter().filter(|step| step.options["packing"].is_null()).map(|s| &s.name).collect();
+    assert!(packing.len() > 10 && without.is_empty(), "{} steps pack, without the option: {without:?}", packing.len());
+}
+
+#[test]
 fn a_box_and_trailview_features_need_osmium_in_the_plan() {
     let temp = temp("planner-osmium");
     let store = store(&temp, &["2026-10-01"]);

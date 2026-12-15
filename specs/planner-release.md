@@ -284,11 +284,13 @@ is required beside the pool. Grid assets use the tile service origin.
 
 A block index holds at most 64 KiB, about 400 pointers. A reader fetches it whole before the first
 tile of its squares, and the tile service refuses a larger one. A larger block index fails the bake.
-The split rule of the map packs keeps the terrain under it: a block index of base level 9 holds 16
-base squares, and a terrain square has at most 21 packs of zooms 9 to 12, and 16 packs of zoom 13
-while 16 of its tiles fit in 15 MiB. The block index of base level 0 holds the packs of zooms 0 to 6
-of the whole release, at most one for each tile. A vector layer has no such bound: a layer that
-reaches the cap gets a block index of a smaller square.
+A block index of base level 7 or 9 holds 16 base squares, so it fits while a base square has at most
+25 packs. The size of the terrain tiles keeps the terrain under it. A terrain square has at most 21
+packs of zooms 9 to 12 while a tile of zoom 11 and its four tiles of zoom 12 fit in 15 MiB. It has at
+most 16 packs of zoom 13 while 16 of its tiles fit in 15 MiB, and they lie in a block index of their
+own under `maps/tiles/terrain/13/`. The block index of base level 0 holds the packs of zooms 0 to 6
+of the whole release, at most one for each tile, so the extent of the release bounds it: a release
+of all of Europe has 274 such tiles. No rule bounds the packs of a square of a vector layer.
 
 The VPS materializes routing, search, and offline selection metadata. It reads only the step
 indexes whose `folders` hold `routing`, `search` or `offline`. Search opens the two whole

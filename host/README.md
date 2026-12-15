@@ -73,7 +73,9 @@ Before you add a step or a product:
   no `client`, so a step that gains an output also needs the raise. A change of a step's
   options needs none: the layer is already stale ("options changed"). A change of how
   `tools/planner_grid_maps.py` packs raises `PACKING` of `obc-data-steps/src/planner/grids.rs`,
-  an option of the steps that pack: the grids pack again and no producer runs.
+  an option of the steps that pack: the grids pack again without the producers of their layers.
+  A step that reads a grid runs again, as the TrailView features and materials read the terrain
+  grid.
 - A test binary that runs a Rust step needs a `#[test] fn obc_data_step()` that calls
   `obc_data::engine::child`. Without it the step "did not write its output".
 - One binary links every product, so Cargo unifies features. A step crate enables every feature

@@ -233,7 +233,8 @@ encoding. `source` identifies the input archive or archives. `metadata`
 is the TileJSON. The terrain index also has `source_sha256`, the list of the terrain input hashes
 whose digest the TileJSON has. Empty terrain has TileJSON and no tile archives. The option
 `packing` of a step that packs is the revision of the packing: a change of it packs the grids
-again, and no producer of their layers runs.
+again without the producers of their layers. A step that reads a grid runs again: the TrailView
+features and materials read the terrain grid.
 
 Every release includes the planner catalog with `map`, `routing` and `search`. The update
 includes `device` automatically unless a folder has [`device = false`](obc-data-targets.md#datatargetstoml).

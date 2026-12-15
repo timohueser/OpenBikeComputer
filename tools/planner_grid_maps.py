@@ -107,7 +107,7 @@ def pack_metadata(kind, metadata):
     """The metadata of every pack of `kind`: only what a reader of one pack decodes its tiles with."""
     keys = [runtime.DATA_LAYERS[kind]] if kind in runtime.DATA_LAYERS else []
     if kind == "snow-seasons": keys.append("seasons")
-    return {key: metadata[key] for key in keys if key in metadata}
+    return {key: metadata[key] for key in keys}
 
 
 def map_tiles(tiles, header, metadata, target, terrain):

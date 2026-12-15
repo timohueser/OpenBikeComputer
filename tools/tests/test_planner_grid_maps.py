@@ -47,7 +47,7 @@ class MapGrid(unittest.TestCase):
             writer.finalize({"tile_type": tile_type, "tile_compression": Compression.NONE,
                              "min_lon_e7": -1800000000, "min_lat_e7": -850000000,
                              "max_lon_e7": east * 10000000, "max_lat_e7": 850000000,
-                             "center_zoom": 0, "center_lon_e7": 0, "center_lat_e7": 0},
+                             "center_zoom": 0, "center_lon_e7": (east - 180) * 5000000, "center_lat_e7": 0},
                             {"attribution": "test credit", "vector_layers": [{"id": "roads", "fields": {}}], **metadata})
         return archive
 
@@ -126,8 +126,8 @@ class MapGrid(unittest.TestCase):
 
     def test_the_low_zooms_split_at_their_own_size_and_a_pack_of_one_tile_stays_whole(self):
         tiles = {(0, 0, 0): b"a" * 1000, (1, 1, 0): b"b" * 1000, (2, 2, 1): b"c" * 5000,
-                 (9, 1, 2): b"d" * 5000, (10, 2, 4): b"e" * 5000}
-        with tempfile.TemporaryDirectory() as temporary, patch.dict(grid.SPLIT_BYTES, {0: 3000}):
+                 (7, 1, 1): b"f" * 2000, (8, 2, 2): b"g" * 2000, (9, 1, 2): b"d" * 5000, (10, 2, 4): b"e" * 5000}
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(grid.SPLIT_BYTES, {0: 3000, 7: 3000}):
             root = Path(temporary)
             request = self.request(root, self.source(root, "basemap", tiles), "basemap")
             grid.step(request)
@@ -135,6 +135,8 @@ class MapGrid(unittest.TestCase):
                 "maps/tiles/basemap/0-0-0.pmtiles": {(0, 0, 0): b"a" * 1000},
                 "maps/tiles/basemap/1-1-0.pmtiles": {(1, 1, 0): b"b" * 1000},
                 "maps/tiles/basemap/2-2-1.pmtiles": {(2, 2, 1): b"c" * 5000},
+                "maps/tiles/basemap/7-1-1.pmtiles": {(7, 1, 1): b"f" * 2000},
+                "maps/tiles/basemap/8-2-2.pmtiles": {(8, 2, 2): b"g" * 2000},
                 "maps/tiles/basemap/9-1-2.pmtiles": {(9, 1, 2): b"d" * 5000, (10, 2, 4): b"e" * 5000}})
 
     def test_a_pack_has_the_bytes_of_its_tiles_whatever_its_layer_says_of_itself(self):
@@ -319,7 +321,7 @@ class MapGrid(unittest.TestCase):
             first = join("all", overview=overview, west=west, east=east)
             self.assertEqual(first["metadata"]["trailview_maxzoom"], 13)
             self.assertEqual(first["source_sha256"], ["dem"])
-            self.assertEqual(first["metadata"]["source_sha256"], hashlib.sha256(runtime.encoded(["dem"])).hexdigest())
+            self.assertEqual(first["metadata"]["source_sha256"], hashlib.sha256(b'["dem"]\n').hexdigest())
             with Path(west["objects/" + first["files"]["maps/tiles/terrain/13/9-255-193.pmtiles"]["sha256"]]).open("rb") as stream:
                 self.assertEqual(Reader(MmapSource(stream)).metadata(), {})
             next_index = join("less", overview=overview, east=east)
