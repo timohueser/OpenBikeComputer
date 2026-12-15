@@ -251,7 +251,8 @@ function summary(step, index, trace, build) {
         const after = changes.filter(at => at >= input);
         return [probe, { feedback: round(after.length ? after[0] - input : null), complete: round(after.length ? after.at(-1) - input : null) }];
       })),
-      ...answer && { service: answer.end - Math.min(...waited.map(entry => entry.start)), ...shown > answer.end && trace.split(answer.end, shown) },
+      // `asked`: from the input to the first question that reaches the origin; `service`: from there to the last answer.
+      ...answer && { asked: Math.min(...waited.map(entry => entry.start)) - input, service: answer.end - Math.min(...waited.map(entry => entry.start)), ...shown > answer.end && trace.split(answer.end, shown) },
     };
   }
   return out;

@@ -56,6 +56,11 @@ export function readTrace(events, mark) {
     }
     return [kind, spans];
   }));
+  // The outermost calls into a script, by its file: which part of the app the main thread ran.
+  const calls = [];
+  for (const event of own.filter(event => event.tid === main && event.ph === 'X' && event.name === 'FunctionCall' && event.args?.data?.url).sort((a, b) => a.ts - b.ts)) {
+    if (!calls.length || event.ts >= calls.at(-1).until) calls.push({ start: epoch(event.ts), ms: event.dur / 1000, until: event.ts + event.dur, file: event.args.data.url.split('/').at(-1).replace(/-[\w-]{8}(\.\w+)$/, '$1') });
+  }
   const spent = (kind, from, to) => Math.round(within(work[kind], from, to).reduce((sum, span) => sum + span.ms, 0));
 
   return {
@@ -67,6 +72,8 @@ export function readTrace(events, mark) {
         longTasks: long.length, longTaskMs: Math.round(long.reduce((sum, task) => sum + task.ms, 0)), longestTaskMs: Math.round(Math.max(0, ...long.map(task => task.ms))),
         workerMs: Math.round(inside.filter(task => task.worker).reduce((sum, task) => sum + task.ms, 0)),
         mainFrames: frames.filter(at => at >= from && at < to).length,
+        scripts: Object.entries(Object.groupBy(within(calls, from, to), call => call.file)).map(([file, all]) => [file, Math.round(all.reduce((sum, call) => sum + call.ms, 0))])
+          .filter(([, ms]) => ms >= 20).sort((a, b) => b[1] - a[1]).slice(0, 4),
       };
     },
     /** The time from an answer to the frame that shows it: scripts of the main thread, and the rest. */
