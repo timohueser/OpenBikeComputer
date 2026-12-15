@@ -7917,7 +7917,7 @@
 	(footprint "Capacitor_SMD:C_0402_1005Metric"
 		(layer "F.Cu")
 		(uuid "40235653-5ab7-4c84-95a9-5ebf8bd3b2fc")
-		(at 101.55 107.7 90)
+		(at 101.56 107.25 90)
 		(descr "Capacitor SMD 0402 (1005 Metric), square (rectangular) end terminal, IPC-7351 nominal, (Body size source: IPC-SM-782 page 76, https://www.pcb-3d.com/wordpress/wp-content/uploads/ipc-sm-782a_amendment_1_and_2.pdf)")
 		(tags "capacitor")
 		(property "Reference" "C17"
@@ -8159,7 +8159,7 @@
 	(footprint "Capacitor_SMD:C_0402_1005Metric"
 		(layer "F.Cu")
 		(uuid "d125c5b5-888a-4888-86ae-87fe946d518c")
-		(at 101.45 109.65 -90)
+		(at 101.56 109.15 -90)
 		(descr "Capacitor SMD 0402 (1005 Metric), square (rectangular) end terminal, IPC-7351 nominal, (Body size source: IPC-SM-782 page 76, https://www.pcb-3d.com/wordpress/wp-content/uploads/ipc-sm-782a_amendment_1_and_2.pdf)")
 		(tags "capacitor")
 		(property "Reference" "C18"
@@ -24634,7 +24634,7 @@
 	(footprint "obc:Wurth_74404024022_2.5x2.0mm"
 		(layer "F.Cu")
 		(uuid "c1776c64-c53a-449f-a28c-1ef83b8d0c83")
-		(at 103.7 110.35 180)
+		(at 103.82 110.35 180)
 		(descr "Wurth 74404024022, 2.5x2.0mm, height 1.2mm max; manufacturer land pattern: https://www.we-online.com/components/products/datasheet/74404024022.pdf")
 		(property "Reference" "L1"
 			(at 0 0 270)
@@ -35534,7 +35534,7 @@
 	(footprint "Capacitor_SMD:C_0402_1005Metric"
 		(layer "B.Cu")
 		(uuid "228b919e-204f-403a-abce-c641e3109533")
-		(at 101.65 95.85 90)
+		(at 101.65 95.6 90)
 		(descr "Capacitor SMD 0402 (1005 Metric), square (rectangular) end terminal, IPC-7351 nominal, (Body size source: IPC-SM-782 page 76, https://www.pcb-3d.com/wordpress/wp-content/uploads/ipc-sm-782a_amendment_1_and_2.pdf)")
 		(tags "capacitor")
 		(property "Reference" "C30"
@@ -35774,7 +35774,7 @@
 	(footprint "Capacitor_SMD:C_0402_1005Metric"
 		(layer "B.Cu")
 		(uuid "292c029d-c691-4f87-b99f-92a792e611ae")
-		(at 101.6 99.65 90)
+		(at 101.86 99.43 90)
 		(descr "Capacitor SMD 0402 (1005 Metric), square (rectangular) end terminal, IPC-7351 nominal, (Body size source: IPC-SM-782 page 76, https://www.pcb-3d.com/wordpress/wp-content/uploads/ipc-sm-782a_amendment_1_and_2.pdf)")
 		(tags "capacitor")
 		(property "Reference" "C28"
@@ -37278,7 +37278,7 @@
 	(footprint "TestPoint:TestPoint_Pad_D1.0mm"
 		(layer "B.Cu")
 		(uuid "338ece0d-6c07-449c-a9bb-18948d1d842e")
-		(at 105.597552 111.353727)
+		(at 87.85 96.4)
 		(descr "SMD pad as test Point, diameter 1.0mm")
 		(tags "test point SMD pad")
 		(property "Reference" "TP2"
@@ -38807,7 +38807,7 @@
 	(footprint "Capacitor_SMD:C_0402_1005Metric"
 		(layer "B.Cu")
 		(uuid "3fc30598-133b-489c-8ba9-3cbe6656568c")
-		(at 101.65 97.8 90)
+		(at 101.65 97.55 90)
 		(descr "Capacitor SMD 0402 (1005 Metric), square (rectangular) end terminal, IPC-7351 nominal, (Body size source: IPC-SM-782 page 76, https://www.pcb-3d.com/wordpress/wp-content/uploads/ipc-sm-782a_amendment_1_and_2.pdf)")
 		(tags "capacitor")
 		(property "Reference" "C29"
