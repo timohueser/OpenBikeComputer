@@ -5,9 +5,9 @@ const COUNT = 300;
 // As `OVERSCAN` of `src/pages/routes/window.ts`.
 const OVERSCAN = 5;
 
-/** The list draws the rows that its view cuts, the overscan on each side, and the seven rows that it keeps: the first and
- * the last, the selected one, the one that it last brought, and the one with the focus with the two beside it. No row is
- * lower than 104 px. */
+/** The list draws the rows that its view cuts, the overscan on each side, and the seven rows that it keeps: its two ends,
+ * the selected one, the one that it last brought, and the one with the focus with the two beside it. No row is lower than
+ * 104 px. */
 const mostRows = viewHeight => Math.ceil(viewHeight / 104) + 1 + 2 * OVERSCAN + 7;
 
 /** The drawn rows, and whether they fill the view of the list. */
@@ -62,15 +62,17 @@ test('a long list of routes draws the rows near its view, and scrolling, the key
   await expect(rows.first()).toContainText(`Plan ${COUNT - 1}`);
   await expect(page.locator('.foot')).toContainText(`${COUNT} routes`);
 
-  // Each row tells its place in the whole list.
+  // Each row tells its place in the whole list, and the height of the rows that are not drawn is no item of the list.
+  await expect.poll(async () => (await drawn(page)).filled).toBe(true);
   let state = await drawn(page);
-  expect(state.filled).toBe(true);
   expect(state.places[0]).toBe(1);
   expect(state.of).toEqual([COUNT]);
   expect(state.count).toBeLessThanOrEqual(mostRows(state.viewHeight));
-  // A picture is in a row of the view only, as before.
+  await expect(list.getByRole('listitem')).toHaveCount(state.count);
+  expect(await list.locator(':scope > li').count()).toBeGreaterThan(state.count);
+  // A picture is in a row that the view shows or touches.
   await expect.poll(() => list.locator('.thumb .cover').count()).toBeGreaterThan(0);
-  expect(await list.locator('.thumb .cover').count()).toBeLessThanOrEqual(state.places.length);
+  expect(await list.locator('.thumb .cover').count()).toBeLessThanOrEqual(state.places.length + 2);
 
   // Through the whole list and back: the view is filled at each stop, and the count of rows follows the view.
   const height = await list.evaluate(node => node.scrollHeight);
@@ -87,15 +89,16 @@ test('a long list of routes draws the rows near its view, and scrolling, the key
   // After a jump to the end, the rows over the view come with their real heights: a row in the view moves as far as
   // the list scrolls, and no further.
   await scrollList(page, 'end');
-  await expect(rows.last()).toContainText('Plan 0');
-  for (let step = 0; step < 12; step++) {
-    const top = () => list.locator(':scope > [aria-posinset="290"]').evaluate(row => row.getBoundingClientRect().top);
-    const before = await top();
-    await scrollList(page, undefined, -150);
+  await frames(page);
+  for (let step = 0; step < 10; step++) {
+    const before = await list.evaluate(node => {
+      const top = node.getBoundingClientRect().top;
+      window.watched = [...node.querySelectorAll(':scope > [data-id]')].find(row => row.getBoundingClientRect().top >= top);
+      return window.watched.getBoundingClientRect().top;
+    });
+    await scrollList(page, undefined, -300);
     await frames(page);
-    expect(Math.abs(await top() - before - 150), `step ${step}`).toBeLessThanOrEqual(1);
-    await scrollList(page, undefined, 100);
-    await frames(page);
+    expect(Math.abs(await page.evaluate(() => window.watched.getBoundingClientRect().top) - before - 300), `step ${step}`).toBeLessThanOrEqual(1);
   }
 
   // The keys move as through a whole list. The row with the focus stays while the list scrolls away, and Tab goes on to
@@ -180,15 +183,20 @@ test('a long list of routes draws the rows near its view, and scrolling, the key
   await search.pressSequentially('Plan 1', { delay: 5 });
   await expect(page.locator('.foot')).toContainText(`111 of ${COUNT} routes`);
   await scrollList(page, 'end');
-  await expect(rows.last()).toContainText('Plan 1');
+  await frames(page);
   state = await drawn(page);
+  expect(state.filled).toBe(true);
   expect(state.of).toEqual([111]);
   expect(state.places.at(-1)).toBe(111);
+  // A list at its top stays there when rows come back over its first row.
+  await scrollList(page, 0);
+  await frames(page);
   await search.fill('');
   await expect(page.locator('.foot')).toContainText(`${COUNT} routes`);
   await frames(page);
   state = await drawn(page);
   expect(state.filled).toBe(true);
+  expect(state.places[0]).toBe(1);
   expect(state.count).toBeLessThanOrEqual(mostRows(state.viewHeight));
 
   // Undo after a delete on the page of a route far down the list: its row comes into the view and takes the focus.
@@ -220,15 +228,15 @@ test('a long list of tracks on a phone: the rows near the view, a group at its e
   const list = page.locator('.list ul'), rows = list.locator('.row');
   await expect(page.getByRole('tab', { name: 'Recorded 123' })).toBeVisible();
   // 120 tracks and the group, once the groups are found.
-  await expect.poll(async () => (await drawn(page)).of).toEqual([121]);
   await expect(rows.first()).toContainText('Track 122');
+  await expect.poll(async () => (await drawn(page)).of).toEqual([121]);
+  await expect.poll(async () => (await drawn(page)).filled).toBe(true);
   let state = await drawn(page);
-  expect(state.filled).toBe(true);
   expect(state.count).toBeLessThanOrEqual(mostRows(state.viewHeight));
 
   // The list scrolls in its own box, and the page with it stays where it is.
   await scrollList(page, 'end');
-  await expect(rows.last()).toContainText('Track 2');
+  await frames(page);
   state = await drawn(page);
   expect(state.filled).toBe(true);
   expect(state.places.at(-1)).toBe(121);

@@ -12,10 +12,10 @@ export interface Drawn { index: number; gap: number }
 
 /**
  * The rows to draw of a list with these row `heights`, scrolled to `top`, with a view of the height `view`: the rows in
- * the view, `OVERSCAN` rows around them, and the rows at `kept` that the list has. `tail` is the height of the rows after
- * the last drawn row. A `top` past the end of the list counts as its end.
+ * the view, `OVERSCAN` rows around them, the first and the last row, and the rows at `kept` that the list has. A `top`
+ * past the end of the list counts as its end.
  */
-export function drawnRows(heights: number[], top: number, view: number, kept: (number | undefined)[]): { rows: Drawn[]; tail: number } {
+export function drawnRows(heights: number[], top: number, view: number, kept: (number | undefined)[]): Drawn[] {
     const from = Math.max(0, Math.min(top, heights.reduce((sum, height) => sum + height, 0) - view));
     let first = 0, last = -1, at = 0;
     for (const height of heights) {
@@ -23,7 +23,7 @@ export function drawnRows(heights: number[], top: number, view: number, kept: (n
         if (at < from + view) last++;
         at += height;
     }
-    const keep = new Set(kept), rows: Drawn[] = [];
+    const keep = new Set([0, heights.length - 1, ...kept]), rows: Drawn[] = [];
     let end = 0;
     at = 0;
     heights.forEach((height, index) => {
@@ -33,5 +33,5 @@ export function drawnRows(heights: number[], top: number, view: number, kept: (n
         }
         at += height;
     });
-    return { rows, tail: at - end };
+    return rows;
 }
