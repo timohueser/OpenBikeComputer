@@ -215,6 +215,40 @@ export const stubHosts = page => page.route(url => url.hostname !== '127.0.0.1',
   return response ? route.fulfill(response) : route.abort();
 });
 
+/**
+ * Counts every request the page and its workers send to a public host, and answers it from `respond`. `phase(name)` closes
+ * the current phase and returns what it requested, by category; `asked` has each question as method, address and body.
+ */
+export async function countRequests(page) {
+  const counts = {};
+  const order = [];
+  const asked = [];
+  const state = { last: Date.now() };
+  await page.route(url => url.hostname !== '127.0.0.1', route => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
+    const kind = classify(new URL(request.url()));
+    counts[kind] = (counts[kind] ?? 0) + 1;
+    order.push(kind);
+    asked.push(`${request.method()} ${request.url()} ${request.postData() ?? ''}`.trim());
+    state.last = Date.now();
+    const response = respond(request);
+    return response ? route.fulfill(response) : route.abort();
+  });
+  const phases = [];
+  let before = {};
+  return {
+    counts, phases, order, asked,
+    idle: async () => { do await page.waitForTimeout(500); while (Date.now() - state.last < 500); },
+    phase(name) {
+      const delta = Object.fromEntries(Object.entries(counts).map(([kind, n]) => [kind, n - (before[kind] ?? 0)]).filter(([, n]) => n));
+      phases.push(`${name} ${JSON.stringify(delta)}`);
+      before = { ...counts };
+      return delta;
+    },
+  };
+}
+
 /** A route point whose leg in from the point before is drawn, from height `from` to `to`, so it needs no router. */
 export const drawn = (id, kind, lon, from, to, extra = {}) => ({
   id, kind, label: id, coordinate: [lon, 47], ...extra,

@@ -13,5 +13,50 @@
     "reverse": 4,
     "routes": 0,
     "ways": 0
+  },
+  "visits": {
+    "basis": "What planner-visits.test.js measured, the same in three runs: a count here follows the view and the size of the window, not the speed of the machine, so a limit is the measured count with no margin. The browser of the test keeps no HTTP cache, so repeats are the questions that only a cache saves from the network. rows is the number of stored routes: the Routes list mounts a row for each. A change that asks for less lowers its limit.",
+    "routes": 300,
+    "rows": 300,
+    "desktop": {
+      "planner": {
+        "visit": {"region": 1, "basemap": 5, "sprites": 2, "overlays": 5, "terrain": 9},
+        "rounds": {"basemap": 12, "sprites": 8, "terrain": 4, "glyphs": 2},
+        "repeats": {"visit": {}, "rounds": {"basemap": 9, "sprites": 6, "glyphs": 1}},
+        "eager": ["maplibre-gl-worker.js", "obc_builder_bridge_bg.wasm", "worker from a blob"]
+      },
+      "routes": {
+        "visit": {"basemap": 3, "sprites": 2, "terrain": 4, "glyphs": 1},
+        "rounds": {"basemap": 17, "sprites": 10, "terrain": 9, "glyphs": 2, "region": 1, "overlays": 5},
+        "repeats": {"visit": {}, "rounds": {"basemap": 10, "sprites": 8, "glyphs": 1}},
+        "eager": ["maplibre-gl-worker.js", "worker from a blob"]
+      },
+      "explore": {
+        "visit": {"basemap": 5, "sprites": 2, "terrain": 22, "routes": 4, "pictures": 4},
+        "rounds": {"basemap": 17, "sprites": 10, "terrain": 13, "region": 1, "overlays": 5, "glyphs": 2},
+        "repeats": {"visit": {}, "rounds": {"basemap": 10, "sprites": 8, "glyphs": 1}},
+        "eager": ["maplibre-gl-worker.js", "worker from a blob"]
+      }
+    },
+    "phone": {
+      "planner": {
+        "visit": {"region": 1, "basemap": 5, "sprites": 2, "overlays": 5, "terrain": 4},
+        "rounds": {"basemap": 12, "sprites": 8, "terrain": 2, "glyphs": 2},
+        "repeats": {"visit": {}, "rounds": {"basemap": 7, "sprites": 6, "glyphs": 1}},
+        "eager": ["maplibre-gl-worker.js", "obc_builder_bridge_bg.wasm", "worker from a blob"]
+      },
+      "routes": {
+        "visit": {"basemap": 3, "sprites": 2, "terrain": 2, "glyphs": 1},
+        "rounds": {"basemap": 17, "sprites": 10, "terrain": 4, "glyphs": 2, "region": 1, "overlays": 5},
+        "repeats": {"visit": {}, "rounds": {"basemap": 8, "sprites": 8, "glyphs": 1}},
+        "eager": ["maplibre-gl-worker.js", "worker from a blob"]
+      },
+      "explore": {
+        "visit": {"basemap": 5, "sprites": 2, "terrain": 16, "routes": 4, "pictures": 4},
+        "rounds": {"basemap": 17, "sprites": 10, "terrain": 6, "region": 1, "overlays": 5, "glyphs": 2},
+        "repeats": {"visit": {}, "rounds": {"basemap": 8, "sprites": 8, "glyphs": 1}},
+        "eager": ["maplibre-gl-worker.js", "worker from a blob"]
+      }
+    }
   }
 }

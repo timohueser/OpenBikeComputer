@@ -1,37 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { CLOUDFLARE, CORS_PREFLIGHT, classify, respond } from './stubs.js';
+import { CLOUDFLARE, countRequests } from './stubs.js';
 
 const budget = JSON.parse(readFileSync(new URL('./request-budget.json', import.meta.url), 'utf8'));
-
-/** Counts every request the page and its workers send to a public host, and answers it from `stubs.js`. */
-async function countRequests(page) {
-  const counts = {};
-  const order = [];
-  const state = { last: Date.now() };
-  await page.route(url => url.hostname !== '127.0.0.1', route => {
-    const request = route.request();
-    if (request.method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
-    const kind = classify(new URL(request.url()));
-    counts[kind] = (counts[kind] ?? 0) + 1;
-    order.push(kind);
-    state.last = Date.now();
-    const response = respond(request);
-    return response ? route.fulfill(response) : route.abort();
-  });
-  const phases = [];
-  let before = {};
-  return {
-    counts, phases, order,
-    idle: async () => { do await page.waitForTimeout(500); while (Date.now() - state.last < 500); },
-    /** Closes the current phase: what it requested, by category. */
-    phase(name) {
-      const delta = Object.fromEntries(Object.entries(counts).map(([kind, n]) => [kind, n - (before[kind] ?? 0)]).filter(([, n]) => n));
-      phases.push(`${name} ${JSON.stringify(delta)}`);
-      before = { ...counts };
-    },
-  };
-}
 
 /** One rider's session: look around, plan a trip, change bike, search, and highlight a kind of places. */
 test('a planning session stays inside the request budget', async ({ page }) => {
