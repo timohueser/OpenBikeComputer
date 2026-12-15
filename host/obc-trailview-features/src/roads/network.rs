@@ -390,8 +390,12 @@ impl Network {
             }
             let outer = self.outer[through];
             // The ground plan's corner round: tangent to both carriageways' facing edges.
-            let round =
-                classes.rows[self.rule[side]].corner_radius_m.min(classes.rows[self.rule[through]].corner_radius_m);
+            // At a path fork, release at separation so a shallow split can follow the hillside.
+            let round = if self.rule[through] >= classes.path {
+                0.0
+            } else {
+                classes.rows[self.rule[side]].corner_radius_m.min(classes.rows[self.rule[through]].corner_radius_m)
+            };
             let b = walk(a, forward).last()?.1;
             let arm = (a.min(b), a.max(b));
             let (junction, first) = (self.osm_xy[a], sub(self.osm_xy[(a as i64 + forward) as usize], self.osm_xy[a]));

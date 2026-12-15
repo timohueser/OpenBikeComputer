@@ -260,6 +260,23 @@ fn a_fork_ends_at_first_separation_or_the_bed_distance_and_never_extends_across_
 }
 
 #[test]
+fn two_paths_hold_only_while_their_bands_overlap() {
+    let place = engelberg();
+    let path = |points: &[(f64, f64)]| {
+        way("path", place.line(points, None), |w| {
+            w.half = 1.;
+            w.outer = 1.;
+        })
+    };
+    let through = path(&[(-40., 0.), (0., 0.), (60., 0.)]);
+    let side = path(&[(0., 0.), (60., 10.)]);
+    let net = Network::new(&[&through, &side], &table().1).unwrap();
+    // At separation the near edge of the side is one metre from the through line.
+    let length = net.sides.fork[0].as_ref().unwrap().length;
+    assert!((length - (37f64.sqrt() + 6.)).abs() < 0.01);
+}
+
+#[test]
 fn the_round_run_is_the_ground_plans_arm_extent() {
     let plan: serde_json::Value = serde_json::from_str(include_str!("../../../../data/trailview/plan.json")).unwrap();
     assert_eq!(plan["extent_m"].as_f64(), Some(ROUND_RUN_M));

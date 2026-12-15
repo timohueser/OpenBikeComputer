@@ -234,8 +234,9 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
    one it overlaps longer. The carriageway is the side's cross-section, and the band ends flat at
    the junction: a side square to the road leaves the band where its centre line does, and a side
    straight on from the end of a through road keeps its approach. The angle at the junction does not
-   matter: OSM often draws a side's first metres across the road before it runs on beside it. The
-   side extends the approach too while the ground plan's corner round of the two reaches it: a
+   matter: OSM often draws a side's first metres across the road before it runs on beside it. At a
+   fork of two paths the approach ends at separation. Where the through arm is a road, the
+   side also extends the approach while the ground plan's corner round reaches it: a
    circle of the lesser `corner_radius_m` of their classes that touches the side's carriageway edge
    overlaps the arm's carriageway, within the first 20 m of the side, where the ground plan fits its
    rounds (`extent_m` of `plan.json`). The approach ends at the first gap, the next junction, the
