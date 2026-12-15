@@ -160,10 +160,10 @@ export class PlanSession {
      * tab writes stays with that tab. It follows the changes of the open route by other pages. */
     async start(library: Library): Promise<void> {
         this.library = library;
-        this.stopFollowing = library.onChange((store, key) => {
+        this.stopFollowing = library.onChange((store, key, external) => {
             if (store !== 'routes') return;
             if (this.opening?.id === key) this.opening = undefined;
-            if (key === this.plan.id) void this.follow(key);
+            if (key === this.plan.id) void this.follow(key, external);
             if (this.listing) this.list(library);
         }, true);
         try {
@@ -416,14 +416,19 @@ export class PlanSession {
         return this.openNew(newPlan({ ...emptyTrip(), bike: this.trip.bike, preset: this.trip.preset }));
     }
 
-    /** Takes the stored name of the open plan after a write of this tab; a removed plan gives a new empty plan, and its
-     * failed save shows no error, as the error belongs to another plan. */
-    private async follow(id: string): Promise<void> {
+    /** A delete in another tab takes the draft too. Give live edits their own draft so Undo of that delete
+     * can restore the original independently. */
+    private async follow(id: string, external = false): Promise<void> {
         const run = ++this.following;
         await this.saving;
         const record = await this.library!.route(id).catch(() => null);
         if (run !== this.following || this.closed || this.plan.id !== id || record === null) return;
-        if (!record) this.install(newPlan(emptyTrip()), false);
+        if (!record && external && this.changed) {
+            this.plan = newPlan(this.plan.trip, this.plan.name);
+            this.stored = false;
+            this.history = this.history.map(({ trip }) => ({ trip }));
+            this.keepDraft();
+        } else if (!record) this.install(newPlan(emptyTrip()), false);
         else if (record.name !== this.plan.name) this.plan = { ...this.plan, name: record.name };
     }
 

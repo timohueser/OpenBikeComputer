@@ -84,6 +84,7 @@ it('retries an interrupted upgrade without losing malformed records or mistaking
         };
     });
     expect(await library.routeList()).toEqual(list);
+    expect(await library.coverItem('r')).toEqual(row);
     await expect(library.removeRoute('r', true)).rejects.toThrow('has changed');
     expect(await library.route('r')).toEqual(route);
     await expect(library.route('bad')).rejects.toThrow('cannot be read');

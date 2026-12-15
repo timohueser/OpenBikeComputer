@@ -25,7 +25,7 @@ test('Planned and My routes read summaries, and only the recorded view or a run 
     for (const method of ['get', 'getAll', 'openCursor', 'count']) {
       const read = IDBObjectStore.prototype[method];
       IDBObjectStore.prototype[method] = function (...args) {
-        if (['routes', 'rides', 'photos', 'ride-files'].includes(this.name)) window.reads.push([this.name, method, ...args]);
+        if (['routes', 'rides', 'ride-keys', 'photos', 'ride-files'].includes(this.name)) window.reads.push([this.name, method, ...args]);
         return read.apply(this, args);
       };
     }
@@ -36,13 +36,13 @@ test('Planned and My routes read summaries, and only the recorded view or a run 
   await expect(page.getByRole('tab', { name: 'Recorded 1' })).toBeVisible();
   await list.first().click();
   await expect(page.getByRole('region', { name: 'Other' })).toBeVisible();
-  expect(await page.evaluate(() => window.reads)).toEqual([['rides', 'count']]);
+  expect(await page.evaluate(() => window.reads)).toEqual([['ride-keys', 'count']]);
 
   await list.last().click();
   await expect(page.getByRole('region', { name: 'Lake → Hill' })).toContainText('recorded once');
   await writer.evaluate(() => window.coverTest.library.renameRoute('one', 'Lake tour'));
   await expect(page.getByRole('region', { name: 'Lake tour' })).toContainText('recorded once');
-  expect(await page.evaluate(() => window.reads)).toEqual([['rides', 'count'], ['rides', 'getAll']]);
+  expect(await page.evaluate(() => window.reads)).toEqual([['ride-keys', 'count'], ['rides', 'getAll']]);
 
   await page.goto('/planner.html?picker#/planner');
   await page.getByRole('button', { name: 'More', exact: true }).click();
