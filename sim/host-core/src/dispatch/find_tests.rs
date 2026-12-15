@@ -1,7 +1,6 @@
 use super::*;
 use obc_app::{find_place::State, AppState};
 use obc_formats::obcm::{PoiApproach, PoiMetadata, SourceId};
-use obc_network::nav::{Edge, NavGraph, Node};
 use obc_ports::{Fix, InputClock, LocationSource, RideClock};
 
 /// No Assistant review is in progress. A selected ordinary route's own checkpoint still stands.
@@ -21,6 +20,7 @@ impl LocationSource for Position {
 
 #[test]
 fn find_ranks_from_leg_searches_and_composes_only_the_pressed_result() {
+    let map_bytes = find_map();
     for scenario in [
         Scenario::Browse,
         Scenario::FreeRide,
@@ -35,7 +35,7 @@ fn find_ranks_from_leg_searches_and_composes_only_the_pressed_result() {
         Scenario::RestartAccepted,
         Scenario::Unrouteable,
     ] {
-        run_find(scenario);
+        run_find(scenario, &map_bytes);
     }
 }
 
@@ -56,27 +56,11 @@ enum Scenario {
     Unrouteable,
 }
 
-fn run_find(scenario: Scenario) {
-    let free_ride = matches!(scenario, Scenario::FreeRide | Scenario::FreeAccept);
-    let expected_measures = if free_ride { 4 } else { 8 };
+fn find_map() -> Vec<u8> {
     let mut points: Vec<_> = (1..=8).rev().map(|n| (500_000, 503_400 + n * 100)).collect();
     points.push((500_000, 500_000));
     points.extend((1..=8).map(|n| (500_000 + n * 10_000, 500_000)));
-    let graph = NavGraph {
-        nodes: points.iter().enumerate().map(|(id, &coord)| Node { id: id as u32, coord }).collect(),
-        edges: points
-            .windows(2)
-            .enumerate()
-            .map(|(id, p)| Edge {
-                a: id as u32,
-                b: id as u32 + 1,
-                polyline: p.to_vec(),
-                length_m: obc_map_scene::ground_dist_m(p[0], p[1]) as u32,
-                kind: 0,
-                no_ride: 0,
-            })
-            .collect(),
-    };
+    let edges = points.windows(2).enumerate().map(|(i, p)| (i, i + 1, obc_map_scene::ground_dist_m(p[0], p[1]) as u32));
     let mut pois: Vec<_> = points
         .iter()
         .enumerate()
@@ -106,30 +90,14 @@ fn run_find(scenario: Scenario) {
     closed.hours = obc_places::hours::parse("off");
     pois.push(closed);
     let bbox = (490_000, 490_000, 590_000, 510_000);
-    let lods = [obc_draw::serialize::LodLayer {
-        max_mpp: None,
-        chunk_size: 2048,
-        root: obc_draw::serialize::Node::Leaf { bbox, features: vec![] },
-    }];
-    let profiles = [obc_map_core::serialize::NavProfile {
-        name: "Neutral".into(),
-        highway: [16; 32],
-        surface: [16; 8],
-        climb_weight: 0,
-    }];
-    let bytes = obc_bake::serialize::serialize_lods(
-        &lods,
-        &[],
-        0,
-        bbox,
-        &pois,
-        &graph,
-        &profiles,
-        &mut obc_elevation::NullElevation,
-    )
-    .0;
+    tests::nav_map(bbox, &points, edges, &pois, &mut obc_elevation::NullElevation)
+}
+
+fn run_find(scenario: Scenario, map_bytes: &[u8]) {
+    let free_ride = matches!(scenario, Scenario::FreeRide | Scenario::FreeAccept);
+    let expected_measures = if free_ride { 4 } else { 8 };
     let owner = crate::flat_store::HostStore::memory().unwrap();
-    let map = crate::flat_map::FlatMap::from_bytes_in(&owner, &bytes).unwrap();
+    let map = crate::flat_map::FlatMap::from_bytes_in(&owner, map_bytes).unwrap();
     let mut output = crate::VecSink::default();
     let gpx =
         br#"<gpx><trk><trkseg><trkpt lon="0.500" lat="0.500"/><trkpt lon="0.580" lat="0.500"/></trkseg></trk></gpx>"#;
