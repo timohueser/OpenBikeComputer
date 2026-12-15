@@ -1,13 +1,11 @@
-//! The work folder, the memory budgets and the memory guard of the bake.
+//! The work folder and the memory budgets of the bake.
 
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
-use obc_data::engine::{kib, own_memory, Request, Stages};
-use serde_json::Value;
+use obc_data::engine::{kib, own_memory};
 
 /// The memory that the bake can fill with the pages of its work files, and the source of the
 /// figure: the smallest of the free memory of its cgroup, `MemAvailable`, and
@@ -46,78 +44,6 @@ pub fn sort_run_bytes() -> Result<usize, String> {
 /// A value of `/proc/meminfo` in bytes.
 fn meminfo(key: &str) -> Option<u64> {
     kib(&fs::read_to_string("/proc/meminfo").ok()?, key)
-}
-
-/// The budget of the routing bake's own memory, which the owner set.
-pub const OWN_BYTES: u64 = 4 << 30;
-
-/// The budget of each stage that started, newest last; `None` for a stage that the guard does not
-/// check. A sample is checked against the budget of the stage that it belongs to, also when the
-/// next stage starts at the same time.
-static BUDGETS: Mutex<Vec<(&'static str, Option<u64>)>> = Mutex::new(Vec::new());
-/// The budget of a stage that names none: that of `Guard::start`.
-static BUDGET: AtomicU64 = AtomicU64::new(u64::MAX);
-
-/// Records the stages of the bake (`obc_data::engine::Stages`), and ends the bake at the first
-/// sample of its own memory above the budget of a stage that is not exempt, rather than let it run
-/// on until an OOM kill.
-pub struct Guard(Stages);
-
-impl Guard {
-    /// Starts the stage `first` with `budget`, the budget of each stage that names none.
-    pub fn start(first: &'static str, budget: u64) -> Self {
-        BUDGET.store(budget, Ordering::Relaxed);
-        budgets().push((first, Some(budget)));
-        Self(Stages::watch(first, check))
-    }
-
-    /// Starts the next stage.
-    pub fn stage(name: &'static str) {
-        next(name, Some(BUDGET.load(Ordering::Relaxed)));
-    }
-
-    /// Starts the next stage, which the guard checks against `budget` in place of the budget of
-    /// `start`.
-    pub fn stage_within(name: &'static str, budget: u64) {
-        next(name, Some(budget));
-    }
-
-    /// Starts the next stage, which the guard measures but does not check.
-    pub fn exempt(name: &'static str) {
-        next(name, None);
-    }
-
-    /// Ends the last stage, and writes `metrics` with the stages to the metrics of the step.
-    pub fn write(self, request: &Request, metrics: Value) -> Result<(), String> {
-        self.0.write(request, metrics)
-    }
-}
-
-fn budgets() -> MutexGuard<'static, Vec<(&'static str, Option<u64>)>> {
-    BUDGETS.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn next(name: &'static str, budget: Option<u64>) {
-    budgets().push((name, budget));
-    obc_data::engine::stage(name);
-}
-
-/// Ends the bake when `sample` bytes of own memory pass the budget of `stage`.
-fn check(stage: &'static str, sample: u64) {
-    let budget = budgets().iter().rev().find(|(name, _)| *name == stage).and_then(|&(_, budget)| budget);
-    if let Some(message) = over(stage, budget, sample) {
-        eprintln!("{message}");
-        std::process::exit(1);
-    }
-}
-
-/// The message that ends the bake when `sample` bytes of own memory pass the `budget` of a stage.
-fn over(stage: &str, budget: Option<u64>, sample: u64) -> Option<String> {
-    let gib = |bytes: u64| bytes as f64 / f64::from(1u32 << 30);
-    let budget = budget?;
-    (sample > budget).then(|| {
-        format!("stage {stage} used {:.2} GiB of own memory, above the budget of {:.2} GiB", gib(sample), gib(budget))
-    })
 }
 
 /// `TMPDIR`, which `obc data` sets on every platform, else the temporary folder of the system.
@@ -195,18 +121,5 @@ impl Folder {
 impl Drop for Folder {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_sample_above_the_budget_names_the_stage() {
-        let message = over("road-pass", Some(1), 2).unwrap();
-        assert!(message.starts_with("stage road-pass used"), "{message}");
-        assert_eq!(over("road-pass", Some(1), 1), None);
-        assert_eq!(over("catalog", None, 2), None);
     }
 }

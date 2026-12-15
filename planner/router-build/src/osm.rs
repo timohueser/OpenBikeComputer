@@ -794,7 +794,7 @@ pub fn roads(source: Source, sizes: &[u32], heights: Option<Heights>) -> Result<
     let (ends, via_junctions, [shape_points, resampled]) = junctions(&osm, &vias, &mut graph)?;
     crate::check_counts((osm.ways.len(), osm.ways.references().len()), ends.values(), graph.points.len())?;
     let partition = crate::partition::partition(&graph.points, &ends, sizes)?;
-    crate::work::Guard::stage("emit");
+    obc_data::engine::stage("emit");
     let keys = layout::keys(&ends, |from, to| layout::partition_key(from, to, &partition));
     let points = shape_points + if heights.is_some() { resampled } else { 0 };
     let bounds = layout::bounds(&keys, layout::bucket_count(ends.len() as u64, points)?);
