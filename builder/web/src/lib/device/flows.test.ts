@@ -27,7 +27,7 @@ import { loopbackLink } from "../usb/loopback";
 import type { BytePipe, DeviceLink } from "../usb/pipe";
 import { ObjectKind, Opcode } from "../usb/protocol";
 import { expectBytes } from "../../../test-support/bytes";
-import { loadFlatDevice } from "../../../test-support/flat-device/load";
+import { loadFlatDevice, withDevice } from "../../../test-support/flat-device/load";
 import { sendMapBlob, sendMapBytes, stageFirmware } from "./write";
 import type { JobContext, JobPhase } from "./progress";
 
@@ -71,20 +71,6 @@ function context(options: { signal?: AbortSignal; at?: (done: number, phase: Job
             options.at?.(done, phase);
         },
     };
-}
-
-/** The rig every happy-path flow runs on, with the adapter's own defect log checked on the way out. */
-async function withDevice<T>(
-    options: Parameters<typeof flatDevice>[0],
-    body: (rig: ReturnType<typeof flatDevice>) => Promise<T>,
-): Promise<T> {
-    const rig = flatDevice(options);
-    try {
-        return await body(rig);
-    } finally {
-        await rig.close();
-        expect(rig.device.faults, "the device adapter saw a reaction it did not expect").toEqual([]);
-    }
 }
 
 describe("map upload from a file", () => {

@@ -12,7 +12,9 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { initFlatDevice } from "../../src/lib/usb/flat-device";
+import { expect } from "vitest";
+
+import { flatDevice, initFlatDevice } from "../../src/lib/usb/flat-device";
 
 let loading: Promise<void> | null = null;
 
@@ -29,4 +31,18 @@ export function loadFlatDevice(): Promise<void> {
         }
     }
     return loading;
+}
+
+/** Runs `body` on a device, closes it, and checks the defect log of the device adapter on the way out. */
+export async function withDevice<T>(
+    options: Parameters<typeof flatDevice>[0],
+    body: (rig: ReturnType<typeof flatDevice>) => Promise<T>,
+): Promise<T> {
+    const rig = flatDevice(options);
+    try {
+        return await body(rig);
+    } finally {
+        await rig.close();
+        expect(rig.device.faults, "the device adapter saw a reaction it did not expect").toEqual([]);
+    }
 }

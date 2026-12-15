@@ -18,6 +18,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { exampleCatalog } from "../catalog/testdata";
 import type { Catalog } from "../catalog/manifest";
+import { seededRandom } from "../../../test-support/random";
 
 class FakeFile {
     bytes = new Uint8Array(0);
@@ -157,16 +158,6 @@ function cellsIn(root: FakeDir, revision: string): FakeDir {
 const KEY_A = "a".repeat(64);
 const KEY_B = "b".repeat(64);
 
-/** mulberry32: seeded, so a red run names its case. */
-function seededRandom(seed: number): () => number {
-    let a = seed >>> 0;
-    return () => {
-        a = (a + 0x6d2b79f5) >>> 0;
-        let t = Math.imul(a ^ (a >>> 15), 1 | a);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-}
 const SEEDS = [1, 2, 3, 0x1203_1052, 0xdead_beef];
 
 function randomBytes(rnd: () => number, length: number): Uint8Array {

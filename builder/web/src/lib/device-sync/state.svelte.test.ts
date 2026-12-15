@@ -2,7 +2,7 @@
 
 import { IDBFactory } from 'fake-indexeddb';
 import { flushSync } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deviceHolder } from '../device/session.svelte';
 import { Library } from '../library/store';
 import type { DeviceSession } from '../usb/session';
@@ -20,13 +20,22 @@ const session = (status: DeviceSession['status']) =>
 const report = (tried: string[]): SyncReport => ({ rides: 0, marked: 0, sent: 0, trips: 0, removed: 0, removedTrips: 0, tried, problem: null });
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
 
-afterEach(() => vi.restoreAllMocks());
+let stop = () => {};
+
+beforeEach(() => {
+    vi.spyOn(deviceHolder, 'open').mockResolvedValue(null);
+    rememberCard(SERIAL, '8f2c41d96b074ea3b1559c207de83466');
+});
+afterEach(() => {
+    stop();
+    deviceHolder.session = null;
+    remembered.device = null;
+    vi.restoreAllMocks();
+});
 
 describe('startDeviceSync', () => {
     it('syncs again after a reconnection during a sync, and not for its own writes', async () => {
-        vi.spyOn(deviceHolder, 'open').mockResolvedValue(null);
         const library = new Library(new IDBFactory());
-        rememberCard(SERIAL, '8f2c41d96b074ea3b1559c207de83466');
         let release!: () => void;
         const signals: AbortSignal[] = [];
         vi.mocked(syncDevice).mockImplementation(async (_client, _serial, lib, signal) => {
@@ -37,7 +46,7 @@ describe('startDeviceSync', () => {
             return report(['offline']);
         });
         deviceHolder.session = session('ready');
-        const stop = startDeviceSync(library);
+        stop = startDeviceSync(library);
         flushSync();
         await vi.waitFor(() => expect(signals).toHaveLength(1));
 
@@ -55,31 +64,21 @@ describe('startDeviceSync', () => {
         // Only an id that no sync tried starts one.
         await library.changeState('waiting', ids => [...ids ?? [], 'new']);
         await vi.waitFor(() => expect(signals).toHaveLength(3));
-        stop();
-        deviceHolder.session = null;
-        remembered.device = null;
     });
 
     it('starts no sync with a card that has no format', async () => {
-        vi.spyOn(deviceHolder, 'open').mockResolvedValue(null);
         vi.mocked(syncDevice).mockClear();
-        rememberCard(SERIAL, '8f2c41d96b074ea3b1559c207de83466');
         deviceHolder.session = { ...session('ready'), store: null } as DeviceSession;
-        const stop = startDeviceSync(new Library(new IDBFactory()));
+        stop = startDeviceSync(new Library(new IDBFactory()));
         flushSync();
         deviceSync.run();
         await settle();
         expect(syncDevice).not.toHaveBeenCalled();
         expect(deviceSync.running).toBe(false);
-        stop();
-        deviceHolder.session = null;
-        remembered.device = null;
     });
 
     it('does not stop a map send once the device has each byte', async () => {
-        vi.spyOn(deviceHolder, 'open').mockResolvedValue(null);
         vi.mocked(syncDevice).mockResolvedValue(report([]));
-        rememberCard(SERIAL, '8f2c41d96b074ea3b1559c207de83466');
         let signal: AbortSignal | undefined;
         vi.mocked(sendMap).mockImplementation(async (_serial, _library, _build, ctx) => {
             signal = ctx.signal;
@@ -91,7 +90,7 @@ describe('startDeviceSync', () => {
             return null;
         });
         deviceHolder.session = session('ready');
-        const stop = startDeviceSync(new Library(new IDBFactory()));
+        stop = startDeviceSync(new Library(new IDBFactory()));
         flushSync();
         await vi.waitFor(() => expect(deviceSync.running).toBe(false));
         deviceSync.sendMap();
@@ -99,8 +98,5 @@ describe('startDeviceSync', () => {
         await settle();
         expect(signal!.aborted).toBe(false);
         expect([deviceSync.map, deviceSync.mapProblem]).toEqual([null, null]);
-        stop();
-        deviceHolder.session = null;
-        remembered.device = null;
     });
 });

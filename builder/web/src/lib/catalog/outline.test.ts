@@ -7,20 +7,10 @@
 import { describe, expect, it } from "vitest";
 import { cellSize, cellSquare, GridError, onGridLine, type CellId } from "../core/grid";
 import { coverageRings, mergeCellRects, type RingPoint } from "./outline";
+import { seededRandom } from "../../../test-support/random";
 
 const LOG2 = 18;
 const S = cellSize(LOG2);
-
-/** mulberry32: seeded, so a red run names a case. */
-function seededRandom(seed: number): () => number {
-    let s = seed;
-    return () => {
-        s = (s + 0x6d2b_79f5) | 0;
-        let t = Math.imul(s ^ (s >>> 15), 1 | s);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
-    };
-}
 
 /** A random set inside a `side × side` window, duplicates included. */
 function randomCells(rnd: () => number): CellId[] {
