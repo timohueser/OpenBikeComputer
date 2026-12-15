@@ -113,6 +113,7 @@ flock /tmp/trailview-gpu.lock node tests/browser/trailview/model-probe.mjs DIR
   layer bakes again.
 - `data/trailview/road-paint.json` is the one table of road finish and marking groups: this
   crate compiles it, and the viewer imports it (`builder/web/src/lib/trailview/terrain/bins.ts`).
-  An edit changes the feature tiles and the stamp version. A few surface rules (`paving_stones`,
+  A paint edit changes the stamp version. If it changes baked widths, bump the
+  `planner/trailview-features` layer revision so the bake rebuilds the tiles. A few surface rules (`paving_stones`,
   `concrete`) are still literals on both sides: edit them in both languages together.
 - `image` and `tiny-skia` are dev-dependencies: the tool is an example, so they never reach WASM.
