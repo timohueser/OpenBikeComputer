@@ -69,7 +69,7 @@ const FADE_FAR_M: f32 = 12.0;
 const PULL_M: f32 = 0.5;
 const PULL_PIXELS: f32 = 4.0;
 const PIN_PULL_M: f32 = 2.0;
-// A pin in output pixels: the radius of its sphere, of its badge (half BADGE_SIZE of route.ts) and of its ring,
+// A pin in output pixels: the radius of its sphere, of its badge (half BADGE_SIZE of route/badge.ts) and of its ring,
 // the height of its stem and the stem's half-width.
 const MARKER_PIXELS: f32 = 20.0;
 const SPHERE_PIXELS: f32 = 11.0;

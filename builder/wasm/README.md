@@ -15,7 +15,7 @@ npm test
 | `../web/test-support/flat-device/pkg` | The same crate with `test-device`, for browser tests and the dev harness |
 
 Both outputs are generated. The test-device package must stay outside production imports.
-The app loads the production core before it imports synchronous data APIs. Workers load their own instance.
+The app loads the production core before it calls synchronous data APIs. Workers load their own instance.
 
 Run native checks from the repository root:
 
