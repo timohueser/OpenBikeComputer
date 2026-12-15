@@ -48,7 +48,7 @@ const MAX_GAP_S: f32 = 10.0;
 const MAX_SPEED_MPS: f32 = 30.0;
 /// Below this implied speed (m/s) the rider is stopped. The time does not count toward the moving
 /// average, so rests do not drag Avg. Speed down.
-const MOVING_MIN_MPS: f32 = 0.8;
+pub(crate) const MOVING_MIN_MPS: f32 = 0.8;
 /// A BLE sensor sample older than this (ms) is stale: the live accessors read `None` and the summary
 /// stops accumulating it. A dropped strap records absent, never its last value.
 const SENSOR_STALE_MS: u32 = 5_000;

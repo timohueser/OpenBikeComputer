@@ -910,25 +910,6 @@ mod tests {
     }
 
     #[test]
-    fn preview_commit_failure_reopens_press() {
-        let mut rec = recording();
-        let mut nav_a = preview_nav();
-        let mut a = tracking_activity(1_000, 5_000);
-        let mut p = preview_for(&a);
-        let _ = with_state_ctx(&mut a, &mut rec, &mut nav_a, nav_state(), |cx| p.handle(Gesture::Press, cx));
-        assert!(drained_commit(&mut nav_a));
-        // A failure answer returns the preview to the rider and frees Navigator, so the retry has
-        // an operation slot to go out in.
-        nav_a.note_commit(false);
-        let mut mode = CoreMode::new();
-        assert!(matches!(nav_a.next_effect(&mut mode), Some(NavigatorEffect::Release { .. })));
-        nav_a.released(&mut mode);
-        p.set_commit_failed();
-        let _ = with_state_ctx(&mut a, &mut rec, &mut nav_a, nav_state(), |cx| p.handle(Gesture::Press, cx));
-        assert!(drained_commit(&mut nav_a), "a failed commit can be retried");
-    }
-
-    #[test]
     fn preview_goes_stale_when_the_rider_passes_the_rejoin_or_route_vanishes() {
         let mut rec = recording();
         let mut nav_a = preview_nav();

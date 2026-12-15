@@ -11,7 +11,7 @@ its inputs: integers, `libm` and ordered collections, no I/O and no threads.
 | `tile` | The reader of format 6, the owner of each element of a cell's tiles, `TileCache` |
 | `terrain` | `StoredPage`, `Terrain::wanted` and `Terrain::height`, the Catmull-Rom of the viewer |
 | `areas` | The water areas (lakes, rivers' areas) and whether a point lies in one: a guard rail stands at one, and line water in one draws only its slope layer |
-| `sections` | `Sections::way` and `Sections::water` from `roads.json`, `finishes.json`, `waterways.json`; `WidthRules`, the width rule that the feature bake shares; the reach table |
+| `sections` | `Sections::way` and `Sections::water` from `roads.json`, `finishes.json`, `waterways.json`; the paint tag groups that `build.rs` writes from `road-paint.json` as static slices; `WidthRules`, the width rule that the feature bake shares; the reach table |
 | `graph` | `graph::build`: the way graph of a cell (parts, ways, samples, junctions, joints, ends, crossings, decks); `graph::check`; `graph::levels`, which the feature bake runs, and `graph::level_tags`, the tags that carry the levels in the tiles and their reader |
 | `cell` | `build_cell`: a cell from its request bytes, stage by stage (`STAGES`), with the time of each; `build_storeys`: the same with the storeys over the ground (decks); `far_request`: a cell's far block alone |
 | `transport` | `Request` (the canonical request bytes), `Flat` (the plan as flat integer arrays, its stats and digest), `vocabulary()` |
@@ -111,4 +111,9 @@ flock /tmp/trailview-gpu.lock node tests/browser/trailview/model-probe.mjs DIR
   calls `mul_add`; do not call it.
 - The feature bake links `sections`: a change to the width rules changes the feature tiles, and the
   layer bakes again.
+- `data/trailview/road-paint.json` is the one table of road finish and marking groups: this
+  crate compiles it, and the viewer imports it (`builder/web/src/lib/trailview/terrain/bins.ts`).
+  A paint edit changes the stamp version. If it changes baked widths, bump the
+  `planner/trailview-features` layer revision so the bake rebuilds the tiles. A few surface rules (`paving_stones`,
+  `concrete`) are still literals on both sides: edit them in both languages together.
 - `image` and `tiny-skia` are dev-dependencies: the tool is an example, so they never reach WASM.

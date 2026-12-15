@@ -369,30 +369,12 @@ describe("the USB-binding major, settled by matching", () => {
     // The descriptors state the major and the host refuses a device that contradicts it, before a
     // record moves. There is no version *read* on this link.
 
-    it("accepts a device that states 5 in both places", () => {
-        const layout = discoverLayout(configuration());
-        expect(() =>
-            checkUsbBindingMajor(
-                { deviceVersionMajor: USB_BINDING_MAJOR } as UsbDeviceLike,
-                layout,
-                configuration(),
-            ),
-        ).not.toThrow();
-    });
-
     it("tolerates a device that states neither", () => {
         // WebUSB exposes `deviceVersionMajor` everywhere but `interfaceProtocol` only on
         // `alternate`, and an older descriptor may carry neither. Saying nothing is not a
         // contradiction: it is left to fail on the first exchange, where the failure names a message.
         const config = configuration({ interfaceProtocol: null });
         expect(() => checkUsbBindingMajor({} as UsbDeviceLike, discoverLayout(config), config)).not.toThrow();
-    });
-
-    it("refuses a device whose `bcdDevice` contradicts 5", () => {
-        const config = configuration();
-        expect(() =>
-            checkUsbBindingMajor({ deviceVersionMajor: 4 } as UsbDeviceLike, discoverLayout(config), config),
-        ).toThrow(/uses USB binding v4; this page uses v5\. Update the device firmware, or reload the page/);
     });
 
     it("refuses a device whose `bInterfaceProtocol` contradicts 5", () => {

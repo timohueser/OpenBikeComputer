@@ -33,11 +33,6 @@ pub struct Stages {
 impl Stages {
     /// Starts the record with the stage `first`.
     pub fn start(first: &'static str) -> Self {
-        Self::watch(first, |_, _| {})
-    }
-
-    /// [`Stages::start`], and each sample goes to `watch` with the name of its stage.
-    pub fn watch(first: &'static str, watch: fn(&'static str, u64)) -> Self {
         *lock() = Some(Record { ended: Vec::new(), name: first, started: Instant::now(), peak: own_memory() });
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
@@ -45,16 +40,9 @@ impl Stages {
             while !stopped.load(Ordering::Relaxed) {
                 std::thread::sleep(SAMPLE);
                 // The sample is read under the lock, so that it belongs to the stage that it names.
-                let (name, sample) = {
-                    let mut record = lock();
-                    let Some(record) = record.as_mut() else { return };
-                    let sample = own_memory();
-                    record.peak = record.peak.max(sample);
-                    (record.name, sample)
-                };
-                if let Some(sample) = sample {
-                    watch(name, sample);
-                }
+                let mut record = lock();
+                let Some(record) = record.as_mut() else { return };
+                record.peak = record.peak.max(own_memory());
             }
         });
         Self { stop, thread: Some(thread) }

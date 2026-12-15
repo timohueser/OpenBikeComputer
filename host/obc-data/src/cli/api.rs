@@ -254,7 +254,7 @@ pub(super) fn start(
 }
 
 /// Refuse a command that writes the R2 target `name` without the credentials of its bucket in
-/// `OBC_R2_*`; with `files`, also without rclone, which uploads, lists and checks the files of a
+/// `OBC_R2_*`; with `files`, also without rclone, which uploads and checks the files of a
 /// release.
 pub(super) fn writable(name: &str, target: &crate::target::Target, files: bool) -> Result<(), Error> {
     let crate::target::Target::R2(remote) = target else { return Ok(()) };

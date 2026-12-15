@@ -12,7 +12,8 @@ kicad-cli pcb drc --schematic-parity --format json -o /tmp/obc-drc.json OBC_PCB.
 
 ANT1 is a printed inverted-F. Its two pads are joined at DC. Keep the cleared strip free
 on every layer, including the area over the USB socket. The shorting hole belongs to
-the footprint. Keep both board fasteners within the reserved areas.
+the footprint. Keep both board fasteners within the reserved areas. The display cradle's feet
+reach past the slots; their placement keepouts also protect the coax test access.
 
 - Keep USB west of H3. Pass the GNSS feed east of H3 and west of the backlight slot
   on In5 between In4 and In6 ground. Confirm both impedances with the fabricator.

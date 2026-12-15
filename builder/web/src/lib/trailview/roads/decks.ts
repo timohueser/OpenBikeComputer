@@ -4,6 +4,7 @@ import { deckMaterial } from '../structures/parts';
 import { PARAPET_M } from '../structures/clearance';
 import { LEFT, RIGHT } from '../terrain/town';
 import { stationsOf, type Station } from '../structures/stations';
+import { TileMap } from '../stream/features';
 
 export { PARAPET_M };
 /** A deck that leaves a road or a deck at a T starts at its edge, if its two ends together lose at most this share of its length. */
@@ -35,7 +36,7 @@ export interface DeckPlan {
     yields: [[number, number], [number, number]];
 }
 
-const plans = new WeakMap<Line[], Map<Line, DeckPlan>>();
+const plans = new TileMap<Line[], Map<Line, DeckPlan>>();
 
 /** The plans of a tile's decks, made once. */
 export function decksOf(lines: Line[]): Map<Line, DeckPlan> {

@@ -5,6 +5,7 @@ import { near, townOf, type Town } from '../terrain/town';
 import { isDeck } from './decks';
 import { bandOf, edgeOf } from './section';
 import { between, stationsOf, type Station } from '../structures/stations';
+import { TileMap } from '../stream/features';
 
 /**
  * The ground of a tile that a model at a point keeps out of. Its ways (`isWay`) are the roads, tracks, paths and
@@ -47,7 +48,7 @@ export interface Stand { half: number; radius?: number; corner?: boolean }
  */
 export interface Beside { out: number; turn: number; path: boolean; band: boolean }
 
-const coresByTile = new WeakMap<Shapes, Cores>(), stationsByLine = new WeakMap<Line, Station[]>();
+const coresByTile = new TileMap<Shapes, Cores>(), stationsByLine = new TileMap<Line, Station[]>();
 
 /** The cores of a tile's shapes, made once per tile. */
 export function coresOf(shapes: Shapes): Cores {

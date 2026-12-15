@@ -29,14 +29,15 @@ export const SIDE_BACK = 1, SIDE_ON = 2;
 export const WALK_LEFT = 1, WALK_RIGHT = 2;
 
 /**
- * Decoded bytes a worker keeps: four of the largest zoom 13 tile of the box bake, 279 kB of gzip
- * that decodes to about 8 MB. The four quarters of a tile reach a worker far apart in its queue.
+ * The heap that a worker's kept tiles may hold, their features and what TileMaps derive from them; each worker sets
+ * its own (tileBudget). The four quarters of a tile reach a worker far apart in its queue.
  */
 let budget = 32 * 2 ** 20;
-const kept = new Map<string, { features: Promise<Feature[]>; bytes: number; pinned?: boolean }>();
+interface Kept { features: Promise<Feature[]>; bytes: number; pinned?: boolean }
+const kept = new Map<string, Kept>();
 let held = 0;
 
-/** Sets the bytes that this worker keeps, for a worker that hangs more than decoded features on its tiles. */
+/** Sets the heap bytes that this worker's kept tiles may hold. */
 export function tileBudget(bytes: number): void {
     budget = bytes;
 }
@@ -54,7 +55,7 @@ export function wantTiles(names: Iterable<string>): void {
  * The tiles that have gone longest without use go, but never `newest` or a wanted one: an unpinned one past the
  * budget, a pinned one past a third of it, so the unpinned tiles always keep the rest.
  */
-function trim(newest?: { bytes: number }): void {
+function trim(newest?: Kept): void {
     let pins = 0;
     for (const item of kept.values()) if (item.pinned) pins += item.bytes;
     for (const [old, item] of kept) {
@@ -64,6 +65,20 @@ function trim(newest?: { bytes: number }): void {
         held -= item.bytes;
         if (item.pinned) pins -= item.bytes;
     }
+}
+
+/**
+ * Adds the heap of `values` to kept tile `item`, and trims. An object that values of two calls share counts twice: a set
+ * of what a tile counted would itself hold some 30 bytes per object.
+ */
+function charge(name: string, item: Kept, values: unknown[]): void {
+    let bytes = 0;
+    const seen = new Set<object>();
+    for (const value of values) bytes += heapBytes(value, seen);
+    item.bytes += bytes;
+    if (kept.get(name) !== item) return;
+    held += bytes;
+    trim(item);
 }
 
 /** Keeps a kept tile through `trim` while `pinned`, within a third of the budget. A failed decode leaves `kept` at once, pinned or not. */
@@ -86,12 +101,9 @@ export function decodedTile(name: string, body: ArrayBuffer): Promise<Feature[]>
     const known = heldTile(name);
     if (known) return known;
     // The Promise is kept at once, so a second message for the tile waits for this decode.
-    const created = { features: decodeBody(body), bytes: 0 };
+    const created: Kept = { features: decodeBody(body), bytes: 0 };
     created.features.then(features => {
-        if (kept.get(name) !== created) return;
-        created.bytes = decodedBytes(features);
-        held += created.bytes;
-        trim(created);
+        charge(name, created, [features]);
     }, () => { if (kept.get(name) === created) kept.delete(name); });
     kept.set(name, created);
     return created.features;
@@ -104,12 +116,67 @@ async function decodeBody(body: ArrayBuffer): Promise<Feature[]> {
     return decodeFeatures(bytes);
 }
 
-/** The heap that `features` hold: their vertices and a cost per feature and per part fitted to the V8 heap of decoded fixture tiles. */
-function decodedBytes(features: Feature[]): number {
+/** The kept tile whose job runs (`onTile`), and the values that TileMaps took during it. */
+let atHand: { item: Kept; made: unknown[] } | undefined;
+
+/**
+ * Runs `job`, a synchronous job on the features of kept tile `name`: what TileMaps take during it counts toward the
+ * tile's bytes, which the budget bounds.
+ */
+export function onTile<T>(name: string, job: () => T): T {
+    const item = kept.get(name);
+    if (!item) return job();
+    atHand = { item, made: [] };
+    try {
+        return job();
+    } finally {
+        // Counted after the job: a value is often filled after it was set.
+        charge(name, item, atHand.made);
+        atHand = undefined;
+    }
+}
+
+/**
+ * A WeakMap of what is derived from a tile's features, which lives as long as the worker keeps the tile: a value set
+ * during `onTile` counts toward that tile's bytes.
+ */
+export class TileMap<K extends object, V> extends WeakMap<K, V> {
+    override set(key: K, value: V): this {
+        atHand?.made.push(value);
+        return super.set(key, value);
+    }
+}
+
+/**
+ * The heap that `value` holds past the objects in `seen`, at the sizes that V8 gives them with 8-byte pointers: a typed
+ * array its buffer, an array 12 bytes per item with room to grow, an object 8 bytes per field and 16 more per boxed
+ * double, a Map or Set 48 bytes per entry, a string its length, each with a header. On the stamp jobs of the fixture's
+ * zoom 13 tiles it gives a third more than the heap that they retain.
+ */
+function heapBytes(value: unknown, seen: Set<object>): number {
     let bytes = 0;
-    for (const feature of features) {
-        bytes += 300;
-        for (const part of feature.parts) bytes += 400 + part.xy.byteLength + (part.z?.byteLength ?? 0) + 5 * (part.plan?.tangent.byteLength ?? 0);
+    const stack = [value];
+    while (stack.length) {
+        const at = stack.pop();
+        if (typeof at === 'string') bytes += 16 + at.length;
+        if (typeof at !== 'object' || at === null || seen.has(at)) continue;
+        seen.add(at);
+        if (ArrayBuffer.isView(at)) {
+            bytes += 200;
+            stack.push(at.buffer);
+        } else if (at instanceof ArrayBuffer) bytes += at.byteLength;
+        else if (Array.isArray(at)) {
+            bytes += 48 + 12 * at.length;
+            for (const item of at) if (typeof item !== 'number') stack.push(item);
+        } else if (at instanceof Map || at instanceof Set) {
+            bytes += 96 + 48 * at.size;
+            for (const entry of at instanceof Map ? [...at.keys(), ...at.values()] : at) stack.push(entry);
+        } else {
+            const fields = Object.values(at);
+            bytes += 32 + 8 * fields.length;
+            for (const field of fields) if (typeof field === 'number' && !Number.isInteger(field)) bytes += 16;
+            stack.push(...fields);
+        }
     }
     return bytes;
 }

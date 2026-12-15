@@ -60,7 +60,9 @@ node tune/hub/src/local.mjs                # the hub on this machine; the passwo
 
 The browser suite takes Playwright from `builder/web/tests/browser` (`npm ci` there), and
 `OBC_CHROMIUM` names another Chromium. Its picture tests replace the TrailView shoot script with
-one that writes plain pictures, so they need no engine.
+one that writes plain pictures, so they need no engine. They shoot the real spots of
+`tune/spots/dinaric.json`: assert against `viewOf(spot)`, never against a spot's values, which a
+tune changes.
 
 ## The hub on Cloudflare
 
@@ -100,7 +102,8 @@ Each minute it claims the units that wait and starts one session per free slot w
 of `agents.json`, in a worktree of the unit, which it first brings up to `develop` (a merge that
 does not apply is left to the session): regions first, then a unit that has a round before a new
 one, then the oldest. Regions and tasks take `--slots`, limited by the memory for concurrent
-bakes. Countries take `--light` slots and never bake or render. Shoots share a GPU lock.
+bakes. Countries take `--light` slots and never bake or render. Shoots with `--gpu` take turns
+through one lock file in `/tmp`.
 Without the dispatcher, paste the prompt of a unit from the hub into a session.
 
 ### Shoot a scene
@@ -118,10 +121,13 @@ systemd-run --user --working-directory="$PWD" --wait --pipe -p MemoryMax=8G \
 obc tune shoot region/taiga --bake "$out" --spot taiga-koli
 ```
 
-Omit `--with snow` outside snow coverage. Use the same scene for look edits. For a retry,
-supply a fresh output path and `--reuse PREVIOUS`. Shoot the exact path the bake returns.
+`--out` must be a new directory under an existing folder; `mktemp` makes both. The memory cap
+keeps one bake from starving the other sessions. Omit `--with snow` outside snow coverage. Use
+the same scene for look edits. For a retry, supply a fresh output path and `--reuse PREVIOUS`.
+Shoot the exact path the bake returns (`out` with `--json`), never a directory picked by age.
 Each box gets a separate directory. Select its spots with `--spot ID,…` to keep the pictures
-of the other boxes. Scenes are copies, independent of store cleanup.
+of the other boxes; `shoot` refuses a spot outside the scene. Scenes are copies, independent of
+store cleanup.
 
 ## Pitfalls
 
@@ -157,4 +163,9 @@ of the other boxes. Scenes are copies, independent of store cleanup.
 
 - The dispatcher runs no model and holds no context, so it survives a restart, a usage limit and
   a reboot; each session reads one unit from `obc tune brief`.
-- The owner reviews the pictures of each round on the hub.
+- The owner reviews the pictures of each round on the hub. A look is judged against the
+  photograph of the place, never against the render of `develop`: a picture that looks better
+  than `develop` can still be wrong.
+- A tune bakes a standalone scene per box, not a release: no target, port or server per slot, and
+  `local` stays the release of this computer
+  ([#4785](https://github.com/timohueser/OpenBikeComputer/pull/4785)).

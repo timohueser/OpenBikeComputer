@@ -89,7 +89,7 @@
         left: max(12px, env(safe-area-inset-left));
         bottom: max(12px, env(safe-area-inset-bottom));
         width: 170px;
-        height: 130px;
+        height: var(--strip-height);
         overflow: hidden;
         background: var(--parchment);
         pointer-events: none;
@@ -134,7 +134,6 @@
     @media (max-width: 760px) {
         .minimap {
             width: 150px;
-            height: 100px;
         }
     }
 </style>

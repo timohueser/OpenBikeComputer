@@ -1,7 +1,7 @@
 # Regional route builder
 
-`obc data` builds the `planner/routing` layer of a region with this crate, in four steps
-(`step.rs`). The [package contract](../../specs/route-package.md) defines the output.
+`obc data` uses this crate for six steps across `planner/routing` and related layers
+(`step.rs`, and the [layers](#layers) below). The [package contract](../../specs/route-package.md) defines the output.
 
 ## Build
 
@@ -95,12 +95,12 @@ The bake keeps its large tables in memory-mapped work files and sorts them on di
 | Road pass | The profiles of one group at a time; the way bases of a group take at most a quarter of the page budget |
 | Profile jobs | The snap bits of one profile in each job; the page budget sets how many jobs run at a time |
 | Cost tables | One table in each task; a batch of tables holds at most 64 MiB of values at 8 B each, or one table for each thread when that is more |
-| Own memory | 4 GiB; the step samples `RssAnon` every 100 ms and stops at the first sample above it, with the name of the stage; `catalog` is exempt |
-| Partition | 32 B of RAM for each junction and 6 B for each arc, about 47 B for each junction at about 2.5 arcs for each junction, outside the 4 GiB: the stage `partition` has the budget of this need plus 256 MiB. A need above the page budget stops the roads step |
+| Own memory | No cap: the step samples `RssAnon` every 100 ms and records the peak of each stage |
+| Partition | 32 B of RAM for each junction and 6 B for each arc, about 47 B for each junction at about 2.5 arcs for each junction. A need above the page budget stops the roads step |
 | Disk need | The stored layers above, and the work files of the step that runs; the roads step needs the most. The route catalog installs the package of its bake in the bake folder: the installed bytes of the package, about 1.7 times its objects |
 
 Put the work folder on a disk, not on a tmpfs, whose files take RAM. A killed bake
-leaves its bake folder; remove it. A bake that the memory guard stops also leaves it.
+leaves its bake folder; remove it.
 
 The costs layer holds the columns and the cost tables of each profile, with the bytes above.
 The page budget changes only the speed of the bake, never its bytes. Each step prints the time and

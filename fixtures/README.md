@@ -54,6 +54,9 @@ keeps the archive and the extracted tree, so it needs about twice the download s
    the catalog, uploads immutably to R2, and verifies the object through the public domain.
 5. Run the registry tests, and `obc fixtures sync` and `verify` from an empty cache.
 
+To replace one file of a published package, copy the cached tree of `by-id/ID`, swap the file and
+pack it. An unchanged tree packs back to the published digest, so only the swapped file moves.
+
 `fixtures/build-map-package.sh` is the only supported way to build the registered map packages. It
 holds the source areas, reads the canonical boxes from `data/regions/`, and writes under
 `fixtures/build/`. Build Grimsel terrain before its map, or use the `all` target.
@@ -72,6 +75,10 @@ holds the source areas, reads the canonical boxes from `data/regions/`, and writ
 - No CI step checks `tracked_sources`. Only `obc fixtures verify` compares a tracked source with
   its package, and a `sync` re-extracts on a mismatch without a failure. After you change a
   tracked source or pack a package again, run `obc fixtures verify` yourself.
+- A tracked source changed in a pull request still differs from the published package until the
+  maintainer packs and publishes it again. The simulator, the UI frames and the tests read the
+  published copy, not the file in Git. Name the republish in the pull request and give the
+  maintainer the steps.
 - Never take an extract box from a map header: the header box is wider than the extract, so the
   box grows on every repack.
 - The `grimsel-demo` target of `build-map-package.sh` is not a fixture. It writes the shipped

@@ -89,7 +89,8 @@ afterEach(async () => {
     document.body.replaceChildren();
 });
 
-/** The JSON bodies that the page posted, in order; a GET such as the routing region has none. */
+/** The JSON bodies that the page posted, in order; a GET such as the routing region has none. A count of requests counts
+ * these: the region request fails here, and its retries arrive at any time. */
 const bodies = () => vi.mocked(fetch).mock.calls.flatMap(([, init]) => init?.body ? [JSON.parse(String(init.body))] : []);
 
 // A day's label names its suggested night once the towns arrive.
@@ -353,12 +354,12 @@ describe('planner app transitions', () => {
         expect(row.classList.contains('hovered')).toBe(true);
         pin.dispatchEvent(new MouseEvent('mouseleave')); await tick();
         expect(row.classList.contains('hovered')).toBe(false);
-        const searches = vi.mocked(fetch).mock.calls.length;
+        const searches = bodies().length;
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
         row.click();
         await tick();
         await vi.advanceTimersByTimeAsync(1000);
-        expect(fetch).toHaveBeenCalledTimes(searches);
+        expect(bodies()).toHaveLength(searches);
         expect(row.isConnected).toBe(true);
         expect(document.querySelector('.results')?.getAttribute('aria-busy')).toBe('false');
         expect(document.querySelector('[role="dialog"] h2')?.textContent).toBe(tilePlace.label);
@@ -368,7 +369,7 @@ describe('planner app transitions', () => {
         button(`Map place: ${tilePlace.label}`).click();
         await tick();
         await vi.advanceTimersByTimeAsync(1000);
-        expect(fetch).toHaveBeenCalledTimes(searches);
+        expect(bodies()).toHaveLength(searches);
         expect(row.isConnected).toBe(true);
         expect(document.querySelector('[role="dialog"] h2')?.textContent).toBe(tilePlace.label);
         vi.useRealTimers();
@@ -405,14 +406,14 @@ describe('planner app transitions', () => {
         await vi.waitFor(() => expect(openTitle()).toContain('Tile town'));
         const title = openTitle();
         const profile = document.querySelector('.elevation');
-        const requests = vi.mocked(fetch).mock.calls.length;
+        const requests = bodies().length;
         button('Pan map').click(); await tick();
-        expect(fetch).toHaveBeenCalledTimes(requests);
+        expect(bodies()).toHaveLength(requests);
         expect(openTitle()).toBe(title);
         button('All days').click(); await tick();
         expect(document.querySelector('.elevation')).toBe(profile);
         dayButton(1).click(); await tick();
-        expect(fetch).toHaveBeenCalledTimes(requests);
+        expect(bodies()).toHaveLength(requests);
         await search('campsites day 2');
         button('Clear the search').click();
         await tick();

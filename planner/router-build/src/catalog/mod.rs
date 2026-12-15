@@ -11,8 +11,8 @@ pub mod trails;
 use crate::facts::shares::Roads;
 use crate::overlays::rank;
 use crate::source::{Data, Id, Relation, Relations, Table, Tags};
-use crate::work::Guard;
 use merge::{Merge, Probe};
+use obc_data::engine::stage;
 use planner_router::{
     geometry,
     host::Host,
@@ -629,13 +629,13 @@ fn source_lines<H: Host>(region: &Region<H>, osm: &Data, jobs: &[SourceJob]) -> 
         return Ok(Vec::new());
     }
     // Each stage of the guard prints its time and memory peak.
-    Guard::exempt("usable ways");
+    stage("usable ways");
     let usable = sources::usable_ways(region)?;
-    Guard::exempt("road index");
+    stage("road index");
     let roads = Roads::ways(osm);
-    Guard::exempt("off-road cut");
+    stage("off-road cut");
     let lines = jobs.iter().map(|job| sources::line(job, region.bounds(), &roads, &usable)).collect();
-    Guard::exempt("catalog");
+    stage("catalog");
     Ok(lines)
 }
 
@@ -797,14 +797,14 @@ fn catalog<H: Host>(
     });
     planned.take(searched, &mut report, &mut drops);
 
-    Guard::exempt("merge");
+    stage("merge");
     let parts: HashSet<i64> = long.iter().flat_map(|(_, _, leaves, _)| leaves.iter().map(|leaf| leaf.id)).collect();
     let merge = Merge::replace(&probes, &|id| planned.kept.contains_key(&id), &|id| parts.contains(&id), true);
     for &id in &merge.replaced {
         drops.insert(id, Reason::Replaced);
         planned.kept.remove(&id);
     }
-    Guard::exempt("catalog");
+    stage("catalog");
     jobs.retain(|job| !merge.replaced.contains(&job.relation.id));
     let size = |job: &Job| job.members.iter().map(|m| m.nodes.len()).sum();
     let (searched, seconds) = pool(region, workers, jobs, size, |router, job, calls| {
@@ -815,7 +815,7 @@ fn catalog<H: Host>(
     report.workers = workers.max(1);
     report.search_seconds = search_seconds + seconds;
 
-    Guard::exempt("merge");
+    stage("merge");
     let successors: BTreeMap<i64, Vec<i64>> = merge
         .replaced
         .iter()
@@ -832,7 +832,7 @@ fn catalog<H: Host>(
         let route = kept.get_mut(&record).expect("a successor is kept");
         take_words(&mut route.record, &words, route.french);
     }
-    Guard::exempt("catalog");
+    stage("catalog");
 
     // The parts of a relation in a long record: the relation itself, or its sections.
     let parts_of = |id: i64, stage: Option<usize>| -> Vec<long::Part> {
@@ -967,11 +967,11 @@ fn catalog<H: Host>(
     // The merge of the long records builds its own probes: the memory of the job probes goes first.
     drop((probes, unlined));
     if longs.iter().any(|long| long.origin < osm_origin) {
-        Guard::exempt("merge");
+        stage("merge");
         for id in merge_long(&mut longs, &kept) {
             drops.insert(id, Reason::Replaced);
         }
-        Guard::exempt("catalog");
+        stage("catalog");
     }
     // Each record of a part gets the innermost long record that lists it as its trail, and a stage
     // of a complete long record the innermost complete one as its parent; of two at the same level,

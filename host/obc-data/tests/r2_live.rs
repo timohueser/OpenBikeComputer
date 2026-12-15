@@ -55,11 +55,12 @@ fn an_r2_target_writes_on_its_conditions_and_serves_a_key_with_a_hash() {
 
     let file = std::env::temp_dir().join(format!("obc-data-r2-live-{}", std::process::id()));
     std::fs::write(&file, b"hash").unwrap();
-    assert_eq!(target.missing(&[(key.into(), 4)]).unwrap(), [key]);
-    target.upload(&[(file.clone(), key.into())]).unwrap();
+    let plain = std::collections::BTreeSet::new();
+    assert_eq!(target.missing(&[(key.into(), 4)], &plain).unwrap(), [key]);
+    target.upload(&[(file.clone(), key.into())], &plain).unwrap();
     let _ = std::fs::remove_file(&file);
-    assert!(target.missing(&[(key.into(), 4)]).unwrap().is_empty());
-    assert!(target.list().unwrap().iter().any(|listed| listed.key == key));
+    assert!(target.missing(&[(key.into(), 4)], &plain).unwrap().is_empty());
+    assert!(target.list_under("sources/test/1").unwrap().iter().any(|listed| listed.key == key));
     let Target::R2(remote) = &target else { unreachable!() };
     let public = obc_data::fetch::http::Http::new().bytes(&remote.url(key), "*/*").unwrap();
     assert_eq!(public, b"hash", "the public URL encodes `#`");

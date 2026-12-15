@@ -1,7 +1,7 @@
 // The stamp data of a terrain node from the feature tile above it: the segments, lake edges and
 // junctions near the node, binned into a grid of cells, as stamp.wgsl reads them. A worker uses it.
 import { EARTH_RADIUS, metresPerUnit, WORLD_UNITS } from '../frame/frame';
-import { WALK_LEFT, WALK_RIGHT, DEEPEST, EXTENT, SIDE_BACK, SIDE_ON, unitScale, type Feature, type FeaturePart } from '../stream/features';
+import { TileMap, WALK_LEFT, WALK_RIGHT, DEEPEST, EXTENT, SIDE_BACK, SIDE_ON, unitScale, type Feature, type FeaturePart } from '../stream/features';
 import { PAGE } from '../stream/heights';
 import { addPlan, curveOf, PATH_SAG, planPart, ROAD_SAG, type Curve, type Plan } from '../stream/curve';
 import SURFACES from '../../../../../../data/trailview/finishes.json' with { type: 'json' };
@@ -263,7 +263,7 @@ export function shows({ kind, h, profile }: Line, texel: number): boolean {
 }
 
 /** The shapes of each decoded tile, made once: the stamps and the water of each of its nodes read them. */
-const shapes = new WeakMap<Feature[], Shapes & { tile: string; frontLines?: FrontLine[] }>();
+const shapes = new TileMap<Feature[], Shapes & { tile: string; frontLines?: FrontLine[] }>();
 
 /**
  * The lines that a node reads at a level where no line shows: the water mesh draws the rivers and streams, and lifts
@@ -296,7 +296,7 @@ export function features(list: Feature[], tile: Node): Shapes {
  * the others are the index of the first of each.
  */
 export interface TileIndex { lines: Grid; reach: number; waterHalf: number; outlines: Grid & { seasFrom: number; padsFrom: number; areasFrom: number; buildingsFrom: number } }
-const indexes = new WeakMap<Shapes, TileIndex>();
+const indexes = new TileMap<Shapes, TileIndex>();
 /**
  * The cells of a zoom 13 tile's index, 2^13 world units (about 200 m in the Alps): a level-18 node asks a few, and a lake's box
  * takes few. Most structures ask about a point with a reach of some tens of metres: one cell, or two to four at a cell's
@@ -390,7 +390,7 @@ function deckRing(xy: number[], half: number, shift = 0): number[] {
 
 /** The deck rings of a tile's bridges and a grid of their boxes, made on the first use. */
 interface DeckIndex { grid: Grid; rings: Building[] }
-const deckIndexes = new WeakMap<Shapes, DeckIndex>();
+const deckIndexes = new TileMap<Shapes, DeckIndex>();
 function deckIndex(shapes: Shapes): DeckIndex {
     let index = deckIndexes.get(shapes);
     if (!index) {
@@ -450,7 +450,7 @@ interface Frontage {
 // Only the ground lines before the approach cuts give exactly the same fronts as the house worker.
 type FrontLine = Pick<Line, 'xy' | 'kind' | 'gallery' | 'h'>;
 /** Made once per decoded tile for all its quarters. */
-const frontsMade = new WeakMap<Feature[], { tile: string; fronts: Frontage[] }>();
+const frontsMade = new TileMap<Feature[], { tile: string; fronts: Frontage[] }>();
 
 /**
  * Per building of a tile, in the order of its list, its front (faceRoads), from the tile's roads and paths on the ground alone.
@@ -1057,7 +1057,7 @@ export function junctions(lines: Line[], subset = lines) {
 
 /** `make` of a tile's lines, made once per decoded tile: each node of the tile reads it. */
 function perTile<T>(make: (lines: Line[]) => T): (lines: Line[]) => T {
-    const made = new WeakMap<Line[], T>();
+    const made = new TileMap<Line[], T>();
     return lines => {
         if (!made.has(lines)) made.set(lines, make(lines));
         return made.get(lines)!;

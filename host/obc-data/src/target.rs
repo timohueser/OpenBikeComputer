@@ -87,7 +87,7 @@ fn parse(text: &str, beside: Option<&Path>) -> Result<BTreeMap<String, Target>, 
                 {
                     return Err(format!("target `{name}`: `bucket` is the name of an R2 bucket"));
                 }
-                // A collection deletes keys of the target: a folder outside `test/` can hold live keys.
+                // A publish writes keys of the target: a folder outside `test/` can hold live keys.
                 let prefix = prefix.unwrap_or_default();
                 if !prefix.is_empty() && (!prefix.starts_with("test/") || crate::r2::check_key(&prefix).is_err()) {
                     return Err(format!("target `{name}`: `prefix` is a folder under `test/`"));
@@ -186,11 +186,11 @@ impl Target {
     }
 
     /// The keys of `files` that the target lacks. A key that holds another size is refused: a key
-    /// of a release is immutable.
-    pub fn missing(&self, files: &[(String, u64)]) -> Result<Vec<String>, String> {
+    /// of a release is immutable. An R2 target stores a key of `brotli` encoded, at any length.
+    pub fn missing(&self, files: &[(String, u64)], brotli: &BTreeSet<String>) -> Result<Vec<String>, String> {
         let dir = match self {
             Target::Dir(dir) => dir,
-            Target::R2(remote) => return missing_in(&remote.writer()?.bucket()?, files, &BTreeSet::new()),
+            Target::R2(remote) => return missing_in(&remote.writer()?.bucket()?, files, brotli),
         };
         let mut missing = Vec::new();
         for (key, size) in files {
@@ -210,24 +210,6 @@ impl Target {
             }
         }
         Ok(missing)
-    }
-
-    pub(crate) fn missing_release(
-        &self,
-        files: &[(String, u64)],
-        brotli: &BTreeSet<String>,
-    ) -> Result<Vec<String>, String> {
-        match self {
-            Target::R2(remote) => missing_in(&remote.writer()?.bucket()?, files, brotli),
-            Target::Dir(_) => self.missing(files),
-        }
-    }
-
-    pub(crate) fn upload_release(&self, files: &[(PathBuf, String)], brotli: &BTreeSet<String>) -> Result<(), String> {
-        let Target::R2(remote) = self else { return self.upload(files) };
-        let (encoded, plain): (Vec<_>, Vec<_>) = files.iter().cloned().partition(|(_, key)| brotli.contains(key));
-        remote.writer()?.bucket()?.put_brotli(&encoded)?;
-        self.upload(&plain)
     }
 
     /// The bytes at `key` and their tag, or `None` when the target has no such key.
@@ -267,15 +249,14 @@ impl Target {
         Ok(Some(Tag(sha256_hex(bytes))))
     }
 
-    /// Give each key of `files` the bytes of its file, unless the key has bytes. The key is a link
-    /// to the file when both are on one file system, so nothing ever writes a key in place.
-    pub fn upload(&self, files: &[(PathBuf, String)]) -> Result<(), String> {
+    /// Give each key of `files` the bytes of its file. In a folder, a key that has bytes keeps
+    /// them, and a key is a link to its file when both are on one file system, so nothing ever
+    /// writes a key in place. A bucket is not asked: name only keys that it lacks. It stores a key
+    /// of `brotli` Brotli-encoded.
+    pub fn upload(&self, files: &[(PathBuf, String)], brotli: &BTreeSet<String>) -> Result<(), String> {
         let dir = match self {
             Target::Dir(dir) => dir,
-            Target::R2(remote) => {
-                let upload = r2::Upload { cache_control: Some(r2::s3::IMMUTABLE), ..Default::default() };
-                return remote.writer()?.bucket()?.put_many(files, &upload);
-            }
+            Target::R2(remote) => return upload_in(&remote.writer()?.bucket()?, files, brotli),
         };
         for (file, key) in files {
             crate::r2::check_key(key)?;
@@ -401,13 +382,9 @@ impl Target {
         store.insert(&part, sha256).map(Some)
     }
 
-    /// Every file of a dir target, also a hidden one, sorted by key. Of an R2 target, the keys under
-    /// `objects/` and `releases/`: a collection deletes no other key there.
+    /// Every file of a dir target, also a hidden one, sorted by key.
     pub fn list(&self) -> Result<Vec<Listed>, String> {
-        let dir = match self {
-            Target::Dir(dir) => dir,
-            Target::R2(_) => return Ok([self.list_under("objects")?, self.list_under("releases")?].concat()),
-        };
+        let Target::Dir(dir) = self else { return Err("only a dir target lists its files".into()) };
         let mut listed = Vec::new();
         let mut pending = vec![dir.clone()];
         while let Some(folder) = pending.pop() {
@@ -451,23 +428,6 @@ impl Target {
 }
 
 impl Target {
-    /// Delete each key of `keys`, as [`Target::remove`] does, and give each key that stays with
-    /// why. On an R2 target one `DeleteObjects` request deletes up to [`r2::s3::DELETES`] keys, and
-    /// a key that it does not delete leaves the others deleted.
-    pub fn remove_many(&self, keys: &[String]) -> Result<Vec<(String, String)>, String> {
-        match self {
-            Target::Dir(_) => keys.iter().try_for_each(|key| self.remove(key)).map(|()| Vec::new()),
-            Target::R2(remote) => {
-                let writer = remote.writer()?;
-                let mut stays = Vec::new();
-                for keys in keys.chunks(r2::s3::DELETES) {
-                    stays.extend(writer.delete_many(keys)?);
-                }
-                Ok(stays)
-            }
-        }
-    }
-
     /// The time of now by the clock of the target: of this machine for a dir target, of the
     /// server for an R2 target.
     pub fn now(&self) -> Result<u64, String> {
@@ -478,26 +438,37 @@ impl Target {
     }
 }
 
+/// The keys of `files` that `bucket` lacks, asked one by one. A key of `brotli` can be stored
+/// encoded, so its stored length says nothing; any other key that holds another size is refused.
 pub(crate) fn missing_in(
     bucket: &r2::Bucket,
     files: &[(String, u64)],
     brotli: &BTreeSet<String>,
 ) -> Result<Vec<String>, String> {
-    let (encoded, plain): (Vec<_>, Vec<_>) =
-        files.iter().map(|(key, _)| key.clone()).partition(|key| brotli.contains(key));
-    let mut held = bucket.stat(&plain)?;
-    held.extend(bucket.stat_brotli(&encoded)?);
+    let held = bucket.stat_each(&files.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>())?;
     let mut missing = Vec::new();
     for (key, size) in files {
         match held.get(key) {
             None => missing.push(key.clone()),
-            Some(object) if object.bytes == *size => {}
+            Some(object) if object.bytes == *size || brotli.contains(key) => {}
             Some(object) => {
                 return Err(format!("{key} holds {} bytes, not {size}, and a key is immutable", object.bytes))
             }
         }
     }
     Ok(missing)
+}
+
+/// Give `bucket` each key of `files`, Brotli-encoded when `brotli` names it. The bucket is not
+/// asked: each key is written.
+pub(crate) fn upload_in(
+    bucket: &r2::Bucket,
+    files: &[(PathBuf, String)],
+    brotli: &BTreeSet<String>,
+) -> Result<(), String> {
+    let (encoded, plain): (Vec<_>, Vec<_>) = files.iter().cloned().partition(|(_, key)| brotli.contains(key));
+    bucket.put_brotli(&encoded)?;
+    bucket.put_many(&plain, &r2::Upload { cache_control: Some(r2::s3::IMMUTABLE), ..Default::default() })
 }
 
 /// The client of the reads of an R2 target: one for the process, so its connections stay open.
@@ -668,13 +639,14 @@ mod tests {
         };
         let (a, b) = (file("a", "a"), file("b", "b"));
         let sizes = [("objects/a".to_string(), 1), ("objects/b".to_string(), 1)];
-        assert_eq!(target.missing(&sizes).unwrap(), ["objects/a", "objects/b"]);
-        target.upload(&[(a, "objects/a".into()), (b.clone(), "objects/b".into())]).unwrap();
-        assert_eq!(target.missing(&sizes).unwrap(), Vec::<String>::new());
-        assert!(target.missing(&[("objects/b".into(), 2)]).unwrap_err().contains("Fix: delete objects/b"));
-        assert!(target.missing(&[("objects".into(), 0)]).unwrap_err().contains("a folder"));
+        let missing = |sizes: &[(String, u64)]| target.missing(sizes, &BTreeSet::new());
+        assert_eq!(missing(&sizes).unwrap(), ["objects/a", "objects/b"]);
+        target.upload(&[(a, "objects/a".into()), (b.clone(), "objects/b".into())], &BTreeSet::new()).unwrap();
+        assert_eq!(missing(&sizes).unwrap(), Vec::<String>::new());
+        assert!(missing(&[("objects/b".into(), 2)]).unwrap_err().contains("Fix: delete objects/b"));
+        assert!(missing(&[("objects".into(), 0)]).unwrap_err().contains("a folder"));
 
-        target.upload(&[(file("c", "cc"), "objects/b".into())]).unwrap();
+        target.upload(&[(file("c", "cc"), "objects/b".into())], &BTreeSet::new()).unwrap();
         assert_eq!(target.get("objects/b").unwrap().unwrap(), b"b", "a key keeps its bytes");
         assert_eq!(fs::read(&b).unwrap(), b"b", "and so does the file that it links");
     }

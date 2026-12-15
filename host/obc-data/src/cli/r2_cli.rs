@@ -167,8 +167,12 @@ pub fn run(r2: R2, json: bool) -> Result<(), Error> {
         }
         Action::Put { file, key, cache_control, content_type, immutable } => {
             refuse_owned(&bucket, std::slice::from_ref(&key)).map_err(owned)?;
-            let upload =
-                Upload { cache_control: cache_control.as_deref(), content_type: content_type.as_deref(), immutable };
+            let upload = Upload {
+                cache_control: cache_control.as_deref(),
+                content_type: content_type.as_deref(),
+                immutable,
+                ..Upload::default()
+            };
             let uploaded = bucket.put(&file, &key, &upload).map_err(failed)? == Put::Uploaded;
             if uploaded {
                 bucket.verify(&file, &key).map_err(|e| Code::VerifyFailed.error(e))?;

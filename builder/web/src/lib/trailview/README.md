@@ -64,6 +64,9 @@ the palette of the `world` region.
 | `scale` | The render scale per axis, 0.25 to 0.75 (default 0.7); debug views draw at 1, with the nodes of the scale |
 | `tier` | `phone` uses smaller pools and caches, fewer loads in flight, one plan worker, one stamp worker and 30 fps (`budget.ts`). Otherwise `desktop`. The planner chooses `phone` for a coarse primary pointer or at most 4 GiB of reported RAM when opening the view. |
 | `plan` | `faces` draws the plan over the view in the debug tool's colours (default `off`) |
+| `names` | Standalone peaks and passes. `point` (default) names one on hover or tap. `rest` also labels prominent peaks and passes when the camera stops. `off` hides them. |
+| `poi` | Standalone points of interest. `point` styles nearby huts, hotels and restaurants at rest. Point at a building or lift to identify it, click for details. `off` (default) restores the regional house styles. |
+| `places` | Standalone towns and lakes. `rest` (default) shows names that fit when the camera stops. `off` hides them. |
 | `finest` | The finest terrain level, 16 to 18, as a lower quality caps it. Read once |
 | `still` | No engine starts. A headless script calls `window.trailviewStill.still(job, options)`, `coverView(line, when)`, `canRenderStills(options)`, `view(search)`, the view of a query string, and reads `release`, the id of the release; `still.test.js` and `home-views.mjs` show how |
 
@@ -177,6 +180,13 @@ uv run --locked --group planner-maps python FIX features features.pmtiles
 - A new date builds every ground page again (the rules, the Sentinel-2 quarters and the snow are
   part of a page) and loads most tile bodies again: a view's bodies exceed their cache (`caps.groundBodies`).
 - Mountain shadows need the `trailview-ground` layer.
+- What `gpu.once` makes lives as long as the device, past the engine that asked first: make it from
+  the device, never through an engine's scope. Each test page starts one engine, so only two stills
+  in a row on one page show such a fault.
+- To find the draw that makes a frame slower, cut whole draws from the console (`window.trailView`,
+  a draw set to `() => {}`) in two builds and time them in turn. After each replacement, move the camera to
+  restart the 16-frame sequence. Repeat the same movement in both builds. A uniform switch
+  still runs the draw.
 - The ground noise is in frame metres about the first view: far from it, float32 coarsens its
   finest grains, and a view that starts elsewhere draws other grains. Compare shots of one first
   view.
@@ -198,6 +208,15 @@ For a signed or planned route, `still()` with `sideLight` keeps the camera but c
 - The caller starts no still while another engine draws: each engine holds hundreds of megabytes of GPU memory.
 - A still fails when a tile fails to load, so no still has holes.
 - A browser with only a software renderer renders no still (`canRenderStills()`): one still takes minutes there.
+
+## Overlays
+
+The planner window controls the overlays under Weather. The development page sets them through its address.
+Both use [`names.ts`](names.ts). After the view rests, [`landmark-view.ts`](landmark-view.ts) reads the depth
+image and projects the points from [`landmarks.ts`](landmarks.ts). A summit ranks by its silhouette against
+the sky or a more distant ridge, its elevation and its position in the view. Only labels that fit reserve
+space. The pointer can still find the others. [`venues.ts`](venues.ts) matches nearby places to the resident
+house records and tests lift lines on demand. These lookups stay outside the frame loop.
 
 ## The route lines
 

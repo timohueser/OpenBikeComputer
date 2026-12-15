@@ -16,11 +16,11 @@ async function open(page, id) {
   // Points 120 to 159 are hidden as well, so the image shows a long weak stretch.
   const eye = points.eye.map((code, i) => i >= 120 && i < 160 ? code & 127 : code);
   await page.evaluate(async ({ image, summary, points, eye }) => {
-    const { library, lineKey } = window.coverTest;
+    const { library, coverKey } = window.coverTest;
     const route = id => ({ id, name: id, updatedAt: 0, trip: {}, summary });
     for (const id of ['covered', 'plain']) await library.saveRoute(route(id));
     await library.saveCover({
-      id: 'covered', lineKey: lineKey(route('covered')), state: 'done', tries: 0,
+      id: 'covered', lineKey: coverKey(route('covered')), state: 'done', tries: 0,
       image: new Blob([new Uint8Array(image)], { type: 'image/webp' }),
       points: { x: Float32Array.from(points.x), y: Float32Array.from(points.y), eye: Uint8Array.from(eye) },
     });

@@ -126,7 +126,12 @@ fn stamp(@builtin(global_invocation_id) id: vec3u) {
             let sp = stroke_point(job, id, reach);
             let finish = m_line_finish(sp.block, sp.painted);
             mask = mask_texel(true, false, sp.core, sp.across, sp.half, finish, s);
-            paint = paint_of(sp.painted != M_NONE, finish, sp.d_paved, sp.across, sp.along);
+            let across = select(sp.paint, sp.across, sp.painted == M_NONE || (finish & M_RAIL) != 0u);
+            paint = paint_of(sp.painted != M_NONE, finish, sp.d_paved, across, sp.paint);
+            // A trodden path has no sidewalk. Its paint carries the stroke normal in the width bits.
+            if ((finish & 0xffu) == 6u) {
+                paint.y += f32(sp.normal) / 255.0;
+            }
         } else {
             mask = model_mask(mp, s);
             paint = paint_texel(mp);
@@ -276,6 +281,7 @@ fn paint_of(painted: bool, finish: u32, d_paved: f32, across_m: f32, along: f32)
 // none), the owner's surface where its carriageway or shoulder holds the texel (else NONE), the distances, the frame
 // of the owner, and the greatest fill and least cut.
 struct StrokePoint {
+    normal: u32,
     block: u32,
     painted: u32,
     paved: f32,
@@ -284,7 +290,8 @@ struct StrokePoint {
     // Metres inside the slope band's outer edge, 0 outside every band.
     band: f32,
     across: f32,
-    along: f32,
+    // Signed metres across the line for paint, or metres along the track for sleepers.
+    paint: f32,
     half: f32,
     lower: f32,
     upper: f32,
@@ -304,9 +311,10 @@ fn stroke_point(job: StampJob, id: vec3u, reach: f32) -> StrokePoint {
     sp.core = min(dist.y, dist.x);
     sp.band = max(-dist.z, 0.0);
     sp.painted = select(M_NONE, owner & 0xffffu, some && dist.x < reach);
-    sp.paved = select(NONE, frame.x, some && (owner >> 16u) < 2u);
+    sp.paved = select(NONE, frame.x, some && ((owner >> 16u) & 3u) < 2u);
+    sp.normal = owner >> 18u;
     sp.across = select(M_FAR, frame.y, some);
-    sp.along = frame.z;
+    sp.paint = frame.z;
     sp.half = frame.w;
     sp.lower = textureLoad(stroke_lower, at, 0).x;
     sp.upper = textureLoad(stroke_upper, at, 0).x;
@@ -361,9 +369,42 @@ fn higher_side(job: StampJob, corner: vec2i, rise: vec2f, middle: f32, reach: f3
     return select(-1.0, 1.0, left >= right);
 }
 
+// A snap from inside the road can leave the vertex over the shoulder but still interpolate
+// a steep bank into its height. Across the dominant axis of the edge normal, keep the inner
+// row of the bilinear footprint if both samples are on the road and the bank rises over 1:1.
+fn bank_snap(job: StampJob, corner: vec2i, moved: vec2i, g: vec2f, metres: f32) -> vec2i {
+    let shift = 22u - job.level;
+    let half = 1 << (shift - 1u);
+    let lo = corner + ((moved - vec2i(half)) >> vec2u(shift));
+    if (any(lo < job.first) || any(lo >= job.first + vec2i(255))) {
+        return moved;
+    }
+    let axis = select(vec2i(0, 1), vec2i(1, 0), abs(g.x) >= abs(g.y));
+    let outward = axis * vec2i(sign(g));
+    let inner = lo - min(outward, vec2i(0));
+    var steep = false;
+    for (var i = 0; i < 2; i++) {
+        let a = inner + i * axis.yx;
+        let b = a + outward;
+        if (textureLoad(mask_in, in_layer(job.mask, a), job.mask >> 6u, 0).x >= 0.5) {
+            return moved;
+        }
+        let h = page_height(job, a);
+        let outside = textureLoad(mask_in, in_layer(job.mask, b), job.mask >> 6u, 0).x > 0.5;
+        if (outside && known(h) && page_height(job, b) - h > metres) {
+            steep = true;
+        }
+    }
+    if (steep) {
+        let centre = ((inner - corner) << vec2u(shift)) + vec2i(half);
+        return select(moved, centre, axis != vec2i(0));
+    }
+    return moved;
+}
+
 // The move of a mesh vertex of a mask's page onto the outer edge of a carriageway's shoulder, or of its
 // sidewalk where it has one, in whole units: from the distance to the edge at the four texels about its corner, a quarter
-// texel inside, where the texels about it hold the road's height. The ground is flat across a sidewalk or a
+// texel inside or farther beside a steep bank. The ground is flat across a sidewalk or a
 // shoulder, so its outer edge is the ground's only crease there. None where a texel holds no road. A vertex on the
 // lower or the left edge of the page reads the four texels beside it inside the page, so that no page
 // reads another. A vertex on an edge of its node moves only along it: every border between two
@@ -433,6 +474,9 @@ fn snap(@builtin(global_invocation_id) id: vec3u) {
         // fold on the edge.
         let shift_m = -(at + 0.25 * metres) * g / sqrt(g2);
         moved = vec2i(round(shift_m * min(1.0, reach_m / length(shift_m)) / unit));
+        if (job.level < 18u && at < 0.0) {
+            moved = bank_snap(job, corner, moved, g, metres);
+        }
         moved = select(moved, vec2i(0), v == vec2i(0));
     }
     textureStore(snaps, v, job.mask, vec4u((bitcast<u32>(moved.x) & 0xffffu) | (bitcast<u32>(moved.y) << 16u)));
