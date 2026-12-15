@@ -84,6 +84,7 @@ fn feature(l: &Line, tile: (u32, u32), index: u32) -> Feature {
         widen: vec![0.0; n],
         side: l.side.clone(),
         walk: vec![0; n],
+        level: vec![false; n],
     });
     let tags: Tags = l.tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     let part = tile::Part { outer: false, tile, own: vec![true; n - 1], points, heights: Some(l.z.clone()), plan };
@@ -319,6 +320,7 @@ fn a_way_across_a_tile_line_is_one_part_with_each_spans_along_from_its_owner() {
             widen: vec![0.0; n],
             side: vec![0; n],
             walk: vec![0; n],
+            level: vec![false; n],
         };
         let part = tile::Part { outer: false, tile, own, points, heights: Some(vec![Some(1.0); n]), plan: Some(plan) };
         Feature { index: 0, kind: "road".into(), tags: tags.clone(), geometry: Geometry::Line, parts: vec![part] }
@@ -474,10 +476,13 @@ fn hosts_follow_side_then_the_fallback_rule() {
 }
 
 #[test]
-fn ends_snap_by_the_table() {
-    // A residential road, 2.5 m half-width, along x; a footway end beside it.
+fn deck_ends_snap_by_the_table_and_ground_ends_never() {
+    // A residential road, 2.5 m half-width, along x; a footbridge's end beside it.
     let street = || road(&[[-50.0, 0.0], [0.0, 0.0], [50.0, 0.0]], 0.0);
-    let end = |y: f64, z: f64| footway(&[[0.0, -30.0], [0.0, y]], z);
+    let deck = |points: &[[f64; 2]], z: f64| {
+        line("path", &[("highway", "footway"), ("bridge", "yes"), ("deck", "0.4")], points, z)
+    };
+    let end = |y: f64, z: f64| deck(&[[0.0, -30.0], [0.0, y]], z);
     let links = |g: &WayGraph| (g.stats.links_carriageway, g.stats.links_end, g.stats.link_crossed);
     for (what, lines, expect) in [
         ("0.9 m from the edge, 0.4 m up", vec![street(), end(-3.4, 0.4)], (1, 0, 0)),
@@ -486,12 +491,18 @@ fn ends_snap_by_the_table() {
         ("inside the carriageway", vec![street(), end(-1.0, 0.0)], (1, 0, 0)),
         (
             "two ends 5 cm apart",
-            vec![footway(&[[-30.0, -20.0], [0.0, -20.0]], 0.0), footway(&[[0.05, -20.0], [30.0, -20.0]], 0.0)],
+            vec![deck(&[[-30.0, -20.0], [0.0, -20.0]], 0.0), deck(&[[0.05, -20.0], [30.0, -20.0]], 0.0)],
             (0, 1, 0),
         ),
         (
             "an end near its own way along the graph",
-            vec![street(), footway(&[[0.0, 0.0], [0.0, -8.0], [6.0, -8.0], [6.0, -3.0]], 0.0)],
+            vec![street(), deck(&[[0.0, 0.0], [0.0, -8.0], [6.0, -8.0], [6.0, -3.0]], 0.0)],
+            (0, 0, 0),
+        ),
+        ("a ground end inside the carriageway", vec![street(), footway(&[[0.0, -30.0], [0.0, -1.0]], 0.0)], (0, 0, 0)),
+        (
+            "two ground ends 5 cm apart",
+            vec![footway(&[[-30.0, -20.0], [0.0, -20.0]], 0.0), footway(&[[0.05, -20.0], [30.0, -20.0]], 0.0)],
             (0, 0, 0),
         ),
         (
@@ -508,7 +519,7 @@ fn ends_snap_by_the_table() {
         }
     }
     // A foot within `snap_m` of a junction of the street attaches there.
-    let g = graph(&[street(), road(&[[0.0, 0.0], [0.0, 40.0]], 0.0), footway(&[[0.6, -30.0], [0.6, -3.0]], 0.0)]);
+    let g = graph(&[street(), road(&[[0.0, 0.0], [0.0, 40.0]], 0.0), deck(&[[0.6, -30.0], [0.6, -3.0]], 0.0)]);
     assert_eq!(g.stats.links_carriageway, 1);
     assert_eq!(g.junctions.len(), 1);
     assert_eq!(g.junctions[0].arms.len(), 4);
@@ -651,6 +662,16 @@ fn crossings_take_the_first_row_of_the_table() {
             "a road over a railway",
             vec![across(0.2), along("railway", &[("railway", "rail")], 0.0)],
             Some((LevelCrossing, Source::Rule)),
+        ),
+        (
+            "a road over a railway on another layer",
+            vec![across(0.2), along("railway", &[("railway", "rail"), ("layer", "-1")], 0.0)],
+            Some((Stacked, Source::Fallback)),
+        ),
+        (
+            "a road across a road on another layer",
+            vec![across(0.2), along("road", &[("highway", "residential"), ("layer", "1")], 0.0)],
+            Some((Stacked, Source::Fallback)),
         ),
         (
             "a road over a road",

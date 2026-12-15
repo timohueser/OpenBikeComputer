@@ -140,6 +140,7 @@ pub(crate) fn add(g: &mut WayGraph) {
                     widen_m: 0.0,
                     walk: 0,
                     side: 0,
+                    level: false,
                 }
             })
             .collect();
@@ -163,6 +164,7 @@ pub(crate) fn add(g: &mut WayGraph) {
                 bank: 0.0,
                 widen_m: 0.0,
                 walk: 0,
+                level: false,
                 kind: SampleKind::Vertex,
             })
             .collect();

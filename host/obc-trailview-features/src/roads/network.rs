@@ -1,7 +1,8 @@
 //! The ways of a solve as arrays: its variables, vertices and segments.
 
-use super::{Classes, Feature, APPROACH_M, APPROACH_PATH_M, RAMP_M, VERTEX_M};
+use super::{Classes, Feature, APPROACH_M, APPROACH_PATH_M, BESIDE_MIN_M, RAMP_M, ROUND_RUN_M, VERTEX_M};
 use crate::metres;
+use obc_ground_plan::mesh::details::capsule;
 
 /// Two ways out run on in the look when they open at least this far: the cosine of their angle.
 const LOOK_COS: f64 = -0.3;
@@ -70,7 +71,17 @@ pub(crate) struct Sides {
     pub occurrence: Vec<usize>,
     pub step: Vec<i64>,
     pub distance: Vec<f64>,
+    pub fork: Vec<Option<Fork>>,
     pub through: Vec<[Option<(usize, i64)>; 2]>,
+}
+
+/// The extended approach's length, cut segment and fraction in walking order, and the inclusive OSM range of its through arm.
+#[derive(Clone, Copy)]
+pub(crate) struct Fork {
+    pub length: f64,
+    segment: usize,
+    fraction: f64,
+    pub arm: (usize, usize),
 }
 
 /// The points of a part without a vertex that repeats the one before it: it has no length to solve along.
@@ -168,6 +179,8 @@ impl Network {
         for (i, &v) in osm_var.iter().enumerate() {
             at[v].push(i);
         }
+        // Per OSM variable: whether a bridge or a tunnel has it.
+        let deck: Vec<bool> = at.iter().map(|o| o.iter().any(|&j| free[osm_way[j]])).collect();
         let between_decks = (0..counts.len())
             .map(|w| {
                 let (first, end) = (osm_first[w], osm_first[w] + counts[w] - 1);
@@ -226,11 +239,23 @@ impl Network {
         // An approach cut within a metre of the one before it on its segment goes, and so does a
         // regular cut within a metre of an approach cut.
         let mut approach: Vec<(usize, f64)> = Vec::new();
+        let mut back: Vec<(usize, i64)> =
+            net.sides.occurrence.iter().copied().zip(net.sides.step.iter().copied()).collect();
+        back.sort_unstable();
         for i in 0..net.sides.occurrence.len() {
             let (occurrence, step, distance) = (net.sides.occurrence[i], net.sides.step[i], net.sides.distance[i]);
-            let s = segment_of[if step == 1 { occurrence } else { occurrence - 1 }];
-            if lengths[s] > distance + 1.0 {
-                approach.push((s, if step == 1 { distance / lengths[s] } else { 1.0 - distance / lengths[s] }));
+            let first = segment_of[if step == 1 { occurrence } else { occurrence - 1 }];
+            let fork = net.fork(i, classes, &segment_of, &lengths, &deck, &back);
+            net.sides.fork.push(fork);
+            let mut cut = |s: usize, t: f64| approach.push((s, if step == 1 { t } else { 1.0 - t }));
+            // The ordinary cut may be the only pin on a short link approached from both ends.
+            if lengths[first] > distance + 1.0 && fork.is_none_or(|f| f.length > distance + 1.0) {
+                cut(first, distance / lengths[first]);
+            }
+            if let Some(f) = fork {
+                if f.fraction > 0.0 && f.fraction < 1.0 {
+                    cut(f.segment, f.fraction);
+                }
             }
         }
         approach.sort_by(|p, q| p.partial_cmp(q).unwrap());
@@ -296,6 +321,167 @@ impl Network {
             }
         }
         Some(net)
+    }
+
+    /// Extend the approach over the side's overlap with a through arm, connected from the junction; of the two arms,
+    /// the longer. No angle test: OSM often draws a side's first metres steeply before it runs on beside the road.
+    /// The side's cross-section is within `outer` of a through segment where the side's centre line is within `outer`
+    /// of the segment widened by the cross-section, a parallelogram: of its edges or its midline, exact while the side
+    /// is at most twice as wide as the band. The band ends flat at the junction, so a side straight on from a single
+    /// arm keeps its short approach, and a square side extends to the edge of the band. It extends as far over the
+    /// ground plan's corner round of the two, where the junction's region ends: a circle of the lesser corner radius
+    /// that touches the side's carriageway edge overlaps the arm's carriageway up to the round's foot, within
+    /// ROUND_RUN_M. The approach ends before a vertex that a bridge or a tunnel shares, which holds its own height.
+    fn fork(
+        &self,
+        i: usize,
+        classes: &Classes,
+        segment_of: &[usize],
+        lengths: &[f64],
+        deck: &[bool],
+        back: &[(usize, i64)],
+    ) -> Option<Fork> {
+        let (start, step) = (self.sides.occurrence[i], self.sides.step[i]);
+        let side = self.osm_way[start];
+        let ground = |w: usize| !self.free[w] && !self.indoor[w] && !classes.rows[self.rule[w]].rail;
+        if !ground(side) {
+            return None;
+        }
+        let unit = metres(self.osm_xy[start][1]);
+        let walk = |mut o: usize, step: i64| {
+            let mut left = BESIDE_MIN_M;
+            std::iter::from_fn(move || {
+                let next = (o as i64 + step) as usize;
+                if left <= 0.0 || self.osm_way.get(next) != Some(&self.osm_way[o]) {
+                    return None;
+                }
+                let s = segment_of[o.min(next)];
+                let edge = (o, next, s);
+                left -= lengths[s];
+                o = next;
+                if self.junction[self.osm_var[o]] {
+                    left = 0.0;
+                }
+                Some(edge)
+            })
+        };
+        // A side whose next shared vertex is a junction that it leaves as a side too holds to the middle at most,
+        // where the ground plan's two regions meet: the two holds never cross.
+        let (mut run, mut o) = (0.0, start);
+        let far = loop {
+            let next = (o as i64 + step) as usize;
+            if self.osm_way.get(next) != Some(&side) {
+                break None;
+            }
+            run += lengths[segment_of[o.min(next)]];
+            o = next;
+            if self.junction[self.osm_var[o]] {
+                break Some(o);
+            }
+        };
+        let limit = match far {
+            Some(v) if back.binary_search(&(v, -step)).is_ok() => BESIDE_MIN_M.min(run / 2.0),
+            _ => BESIDE_MIN_M,
+        };
+        let extend = |a: usize, forward: i64| {
+            let through = self.osm_way[a];
+            if !ground(through) || self.layer[side] != self.layer[through] {
+                return None;
+            }
+            let outer = self.outer[through];
+            // The ground plan's corner round: tangent to both carriageways' facing edges.
+            // At a path fork, release at separation so a shallow split can follow the hillside.
+            let round = if self.rule[through] >= classes.path {
+                0.0
+            } else {
+                classes.rows[self.rule[side]].corner_radius_m.min(classes.rows[self.rule[through]].corner_radius_m)
+            };
+            let b = walk(a, forward).last()?.1;
+            let arm = (a.min(b), a.max(b));
+            let (junction, first) = (self.osm_xy[a], sub(self.osm_xy[(a as i64 + forward) as usize], self.osm_xy[a]));
+            let along_arm = [first[0] / hypot(first), first[1] / hypot(first)];
+            let mut along = 0.0;
+            let mut spans = Vec::new();
+            let mut edges = walk(start, step).peekable();
+            while let Some((u, v, s)) = edges.next() {
+                if deck[self.osm_var[v]] {
+                    return (along > self.sides.distance[i]).then_some(Fork {
+                        length: along,
+                        segment: s,
+                        fraction: 0.0,
+                        arm,
+                    });
+                }
+                let p = self.osm_xy[u];
+                let d = sub(self.osm_xy[v], p);
+                let length = hypot(d) * unit;
+                let round_run = (ROUND_RUN_M - along) / length;
+                let across = self.half[side] / length;
+                let h = [-d[1] * across, d[0] * across];
+                let off = (self.half[side] + round) / length;
+                let centre = [-d[1] * off, d[0] * off];
+                let (plus, minus) = (|q: [f64; 2]| [q[0] + h[0], q[1] + h[1]], |q: [f64; 2]| sub(q, h));
+                // Where the cross-section reaches past the junction along the arm: linear in s.
+                let (c0, c1) = (dot(sub(p, junction), along_arm) + dot(h, along_arm).abs(), dot(d, along_arm));
+                let (past_lo, past_hi) = match c1 {
+                    c if c > 0.0 => (-c0 / c, 1.0),
+                    c if c < 0.0 => (0.0, -c0 / c),
+                    _ if c0 >= 0.0 => (0.0, 1.0),
+                    _ => (1.0, 0.0),
+                };
+                spans.clear();
+                for k in arm.0..arm.1 {
+                    let (a, b) = (self.osm_xy[k], self.osm_xy[k + 1]);
+                    let edges =
+                        [(a, b), (minus(a), minus(b)), (plus(a), plus(b)), (minus(a), plus(a)), (minus(b), plus(b))];
+                    spans.extend(
+                        edges
+                            .into_iter()
+                            .filter_map(|(e, f)| capsule(p, d, e, f, outer / unit))
+                            .chain(
+                                [sub(p, centre), [p[0] + centre[0], p[1] + centre[1]]]
+                                    .into_iter()
+                                    .filter_map(|q| capsule(q, d, a, b, (self.half[through] + round) / unit))
+                                    .map(|(lo, hi)| (lo, hi.min(round_run))),
+                            )
+                            .map(|(lo, hi)| (lo.max(past_lo), hi.min(past_hi)))
+                            .filter(|(lo, hi)| lo <= hi),
+                    );
+                }
+                spans.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+                let mut end = 0.0_f64;
+                for &(lo, hi) in &spans {
+                    if lo > end {
+                        break;
+                    }
+                    end = end.max(hi);
+                }
+                let mut offset = (end * length).min(limit - along);
+                if end == 1.0 && along + length < limit && edges.peek().is_some() {
+                    along += length;
+                    continue;
+                }
+                // Snap near-coincident cuts once, so the pin and the alignment use the same end.
+                if offset < super::curve::LEAST_STEP_M {
+                    offset = 0.0;
+                } else if length - offset < super::curve::LEAST_STEP_M && along + length <= limit {
+                    offset = length;
+                }
+                along += offset;
+                return (along > self.sides.distance[i]).then_some(Fork {
+                    length: along,
+                    segment: s,
+                    fraction: offset / length,
+                    arm,
+                });
+            }
+            None
+        };
+        self.sides.through[i]
+            .iter()
+            .flatten()
+            .filter_map(|&(a, forward)| extend(a, forward))
+            .max_by(|x, y| x.length.total_cmp(&y.length))
     }
 
     /// The side directions of the junctions and the through road of each, and the through roads of

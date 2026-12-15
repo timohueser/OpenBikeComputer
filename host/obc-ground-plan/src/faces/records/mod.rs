@@ -30,7 +30,7 @@ use crate::sections::{Finish, Material, WaySection};
 use crate::CellInput;
 
 /// "OBR" and the layout's version.
-pub const MAGIC: u32 = 0x4f42_5218;
+pub const MAGIC: u32 = 0x4f42_5219;
 
 /// Whether a junction's guest `g` stops at its best host `h`: a way with round corners whose pair's
 /// mouth in `plan.json` is `stop`, and whose look (finish and material) is not the host's or whose
@@ -51,7 +51,7 @@ pub const MARGIN_M: f64 = 3.0;
 /// A bin lists every centre-line segment within this past the way's half-width: the paint reads
 /// the metres across and along of the label's way.
 pub const LINE_PAD_M: f64 = 3.0;
-/// The heights read a line's segments and the discs within its slope reach and this past a bin.
+/// The heights read a line's segments within its slope reach and this past a bin.
 pub const HEIGHT_PAD_M: f64 = 1.0;
 pub const HEAD: usize = 16;
 pub const CAND: usize = 11;
@@ -77,8 +77,7 @@ pub const JR_ARM: usize = 3;
 pub const ARM_HOST: u32 = 1 << 16;
 /// A guest of another look than the host that stops at it (`stops`).
 pub const ARM_STOP: u32 = 1 << 17;
-/// Offset, candidate items << 16 | segment items, height segment items << 16 | height disc items,
-/// blend edge items.
+/// Offset, candidate items << 16 | segment items, height segment items, blend edge items.
 pub const HEADER: usize = 4;
 
 /// Candidate kinds.
@@ -476,12 +475,12 @@ fn outline_edges<'a>(
     };
     // Whole-unit middles, the same in every cell.
     let mid = |p: P, q: P| [(p[0] + q[0]).div_euclid(2), (p[1] + q[1]).div_euclid(2)];
-    // The rims' edges with a height at both ends: ends, host, paved heights, whether its face is a slab.
-    let mut edges: Vec<(P, P, u32, [f64; 2], bool)> = Vec::with_capacity(rims.len());
+    // The rims' edges with a height at both ends: ends, host, paved heights, its face's height rule.
+    let mut edges: Vec<(P, P, u32, [f64; 2], u32)> = Vec::with_capacity(rims.len());
     let cell = f64::from(CELL_UNITS as i32);
     for &(a, b, id) in rims.iter().filter(|(a, b, _)| a != b) {
         let material = label(words, id)[2];
-        let slab = label(words, id)[0] & 0xff == Surface::Sidewalk as u32;
+        let rule = label(words, id)[0] >> 24;
         let cuts = bin_cuts(a, b);
         for (&r0, &r1) in cuts.iter().zip(&cuts[1..]) {
             // The middle is the first point that the split reads.
@@ -526,7 +525,7 @@ fn outline_edges<'a>(
             for w in pieces.windows(2) {
                 if let ((p, Some(hp)), (q, Some(hq))) = (w[0], w[1]) {
                     if p != q {
-                        edges.push((p, q, host, [hp.h, hq.h], slab));
+                        edges.push((p, q, host, [hp.h, hq.h], rule));
                     }
                 }
             }
@@ -547,7 +546,8 @@ fn outline_edges<'a>(
     let lower = |k: usize, x: P, h: f64| {
         let meet = at.range((x, 0, false)..=(x, u32::MAX, true));
         let mut ends = meet.flat_map(|(key, v)| v.iter().map(move |&j| (j, usize::from(!key.2))));
-        edges[k].4 && ends.any(|(j, n)| j != k && edges[j].3[n] < h - heights::check::STEP_M)
+        edges[k].4 == HeightRule::KerbOffset as u32
+            && ends.any(|(j, n)| j != k && edges[j].3[n] < h - heights::check::STEP_M)
     };
     let dir = |k: usize| [f64::from(edges[k].1[0] - edges[k].0[0]), f64::from(edges[k].1[1] - edges[k].0[1])];
     let turn = |from: [f64; 2], to: [f64; 2]| {
@@ -556,7 +556,8 @@ fn outline_edges<'a>(
     };
     let (none, back) = (u32::from(i16::MIN as u16), u32::from(-(TURN_STEPS as i16) as u16));
     let mut out = Vec::with_capacity(EDGE * edges.len());
-    for (k, &(p, q, host, h, _)) in edges.iter().enumerate() {
+    for (k, &(p, q, host, h, rule)) in edges.iter().enumerate() {
+        let blend = rule == HeightRule::Blend as u32;
         let one = |key: (P, u32, bool), h: f64| {
             let there = |j: usize| edges[j].3[usize::from(!key.2)];
             at.get(&key).filter(|v| v.len() == 1).map(|v| v[0]).filter(|&j| f(there(j)) == f(h))
@@ -575,7 +576,7 @@ fn outline_edges<'a>(
         crate::probe::field(crate::probe::Field::Line, host as usize);
         assert!(host < 1 << 16, "a cell's record lines overflow an outline edge's half word");
         out.extend([p[0] as u32, p[1] as u32, d[0] | d[1] << 16, host | grade(gp) << 16]);
-        out.extend([f(h[0]), f(h[1]), f(tp), f(tq), grade(gq) | turn_b << 16, turn_a]);
+        out.extend([f(h[0]), f(h[1]), f(tp), f(tq), grade(gq) | turn_b << 16, turn_a | (u32::from(blend) << 16)]);
     }
     out
 }
@@ -1231,7 +1232,8 @@ fn encode(
             }
         }
     }
-    // A carriageway over a rail bed is a crossing: its label's variant with the rail as `crossing`. A
+    // A carriageway over a rail bed is a crossing, unless it is a beside face (`decide`): its label's variant with
+    // the rail as `crossing`. A
     // point reads only the candidates of its bin, so a variant is needed only for a label that a
     // candidate can give in a bin that lists a rail bed.
     let rail = |ci: usize| {
@@ -1250,11 +1252,11 @@ fn encode(
         let rails: Vec<u32> = listed.iter().filter_map(|&ci| rail(ci)).collect();
         for &l in listed.iter().filter_map(|&ci| given.get(ci)).flatten() {
             let w = labels[l as usize];
-            if w[0] & 0xff != Surface::Carriageway as u32 {
+            if w[0] & 0xff != Surface::Carriageway as u32 || w[3] != u32::MAX {
                 continue;
             }
             for &r in &rails {
-                let x = [Surface::Crossing as u32 | (w[0] & !0xff), w[1], w[2], r];
+                let x = [crossing_word(w[0]), w[1], w[2], r];
                 if !paired[l as usize].contains(&r) && !labels.contains(&x) {
                     paired[l as usize].push(r);
                     labels.push(x);
@@ -1271,7 +1273,9 @@ fn encode(
         [v[0], v[1], v[2], v[3]]
     };
     // The lines whose frame the paint of a way's label follows: its leg and the ways it meets at a
-    // joint; and its other lines: those partners. Each arm names the leg it leaves along. A junction's
+    // joint; and its other lines: those partners, and the crossing line of a blend face of a way (a beside face's other
+    // way, a crossing's rail). Each arm
+    // names the leg it leaves along. A junction's
     // record holds its arms. A forecourt's are the legs of its frames (`Forecourt::frames`) nearest its front: its
     // paint follows them (`m_paint_frames` of the viewer's terrain/records.wgsl), its heights its material line.
     let joints_of = |w: u32| graph.joints.iter().filter(move |j| j.arms.iter().any(|a| a.way == w));
@@ -1290,9 +1294,16 @@ fn encode(
             _ => four(Vec::new()),
         })
         .collect();
+    let crosses = |l: &[u32; 4]| l[0] >> 24 == HeightRule::Blend as u32 && l[3] != u32::MAX;
     let others: Vec<[u32; 4]> = (labels.iter().zip(&hosts))
         .map(|(l, h)| match (l[0] >> 8) & 0xff {
-            WAY_OWNER => four(h.iter().copied().filter(|&x| x != l[2]).collect()),
+            WAY_OWNER => {
+                // A forecourt's four frames and a rail can make five lines: the rail is an arm of the heights, the
+                // frames only steer paint, so the last frame yields.
+                let rail = crosses(l).then_some(l[3]);
+                let partners = h.iter().copied().filter(|&x| x != l[2] && Some(x) != rail);
+                four(rail.into_iter().chain(partners).take(4).collect())
+            }
             _ => four(Vec::new()),
         })
         .collect();
@@ -1427,15 +1438,33 @@ fn encode(
         wanted.dedup();
         segs[b].append(&mut wanted);
     }
-    // The heights' segments within their reach and HEIGHT_PAD_M of a bin, and the discs whose corner round
-    // grown by the greater reach of its two lines meets a bin: a fan relates its lines only within their
-    // feathers past that circle. A segment's reach is the one that the heights read: its half-width, the
-    // class's shoulder and verge, and the class's slope reach or the least feather, whatever a taper
-    // narrows the bands to.
+    // The heights' segments within their reach and HEIGHT_PAD_M of a bin. A segment's reach is the one that the
+    // heights read: its half-width, the class's shoulder and verge, and the class's slope reach or the least feather,
+    // whatever a taper narrows the bands to.
     let mut hsegs: Vec<Vec<u32>> = vec![Vec::new(); window.len()];
-    let mut hdiscs: Vec<Vec<u32>> = vec![Vec::new(); window.len()];
     let hpad = units(HEIGHT_PAD_M);
-    let mut line_reach = vec![0.0f64; lines.len()];
+    // A platform reads its track's leg over all of its face, past the track's reach: the leg's segments within the
+    // platform's farthest vertex and a bin from its box reach every bin that the box meets.
+    let platforms: Vec<(usize, f64, [f64; 4])> = (cands.iter().filter(|c| c.label.surface == Surface::Platform))
+        .filter_map(|c| {
+            let r = line_of(c.label.material, c.label.legs[0]);
+            let track = rec_points(usize::try_from(r).ok().filter(|&r| r < rec.len())?);
+            let off = |v: &P| {
+                let q = v.map(f64::from);
+                let d = track.windows(2).map(|s| seg_dist(s[0].map(f64::from), s[1].map(f64::from), q));
+                d.fold(f64::INFINITY, f64::min)
+            };
+            let need = c.rings.iter().flatten().map(off).fold(0.0, f64::max);
+            let vs = || c.rings.iter().flatten().map(|v| v.map(f64::from));
+            let bx = [
+                vs().map(|v| v[0]).fold(f64::INFINITY, f64::min),
+                vs().map(|v| v[1]).fold(f64::INFINITY, f64::min),
+                vs().map(|v| v[0]).fold(f64::NEG_INFINITY, f64::max),
+                vs().map(|v| v[1]).fold(f64::NEG_INFINITY, f64::max),
+            ];
+            Some((r as usize, need, bx))
+        })
+        .collect();
     for (li, &(l, lo, hi)) in rec.iter().enumerate() {
         let line = &lines[l];
         let sec = &line.sec;
@@ -1443,14 +1472,26 @@ fn encode(
         for i in 0..hi - lo {
             let (a, b) = (line.p[lo + i], line.p[lo + i + 1]);
             let reach = line.h[lo + i].max(line.h[lo + i + 1]) + side + hpad;
-            line_reach[l] = line_reach[l].max(reach);
-            let Some((c, r)) = bins_in(seg_box_of(a, b), reach, window.wide) else { continue };
-            crate::probe::field(crate::probe::Field::Line, li);
-            crate::probe::field(crate::probe::Field::Sample, i);
-            for row in r[0]..=r[1] {
-                for col in c[0]..=c[1] {
-                    if clip(a, b, square(col, row, reach)).is_some() {
-                        hsegs[window.at(col, row)].push(li as u32 | (i as u32) << 16);
+            // A segment past the window's reach may still lie within a platform's need: no `continue`.
+            if let Some((c, r)) = bins_in(seg_box_of(a, b), reach, window.wide) {
+                crate::probe::field(crate::probe::Field::Line, li);
+                crate::probe::field(crate::probe::Field::Sample, i);
+                for row in r[0]..=r[1] {
+                    for col in c[0]..=c[1] {
+                        if clip(a, b, square(col, row, reach)).is_some() {
+                            hsegs[window.at(col, row)].push(li as u32 | (i as u32) << 16);
+                        }
+                    }
+                }
+            }
+            for &(_, _, bx) in platforms.iter().filter(|p| p.0 == li && seg_box(a, b, p.2) <= p.1 + hpad) {
+                let Some((c, r)) = bins_in(bx, hpad, window.wide) else { continue };
+                for row in r[0]..=r[1] {
+                    for col in c[0]..=c[1] {
+                        let (bin, seg) = (&mut hsegs[window.at(col, row)], li as u32 | (i as u32) << 16);
+                        if !bin.contains(&seg) {
+                            bin.push(seg);
+                        }
                     }
                 }
             }
@@ -1475,25 +1516,6 @@ fn encode(
                 for col in c[0]..=c[1] {
                     if clip(a, b, square(col, row, reach)).is_some() {
                         hsegs[window.at(col, row)].push(li as u32 | (i as u32) << 16);
-                    }
-                }
-            }
-        }
-    }
-    for (ci, cand) in cands.iter().enumerate() {
-        for (di, d) in cand.discs.iter().enumerate() {
-            let reach = d.lines.iter().filter_map(|&l| line_reach.get(l)).fold(0.0, |r: f64, &x| r.max(x));
-            let (c, r) = d.corner;
-            let (x, y, reach) = (f64::from(c[0]), f64::from(c[1]), r + reach);
-            let Some((c, r)) = bins_in([x, y, x, y], reach, window.wide) else { continue };
-            crate::probe::field(crate::probe::Field::Candidate, ci);
-            crate::probe::field(crate::probe::Field::Disc, di);
-            for row in r[0]..=r[1] {
-                for col in c[0]..=c[1] {
-                    let bx = square(col, row, 0.0);
-                    let (dx, dy) = ((bx[0] - x).max(x - bx[2]).max(0.0), (bx[1] - y).max(y - bx[3]).max(0.0));
-                    if libm::hypot(dx, dy) <= reach {
-                        hdiscs[window.at(col, row)].push(ci as u32 | (di as u32) << 16);
                     }
                 }
             }
@@ -1577,7 +1599,7 @@ fn encode(
     let edges = if with_outline {
         outline_edges(&words, input, rules, &rims, &|q| {
             let k = window.of(q);
-            Items { segs: &hsegs[k], discs: &hdiscs[k], blend: &bedges[k] }
+            Items { segs: &hsegs[k], blend: &bedges[k] }
         })
     } else {
         Vec::new()
@@ -1596,7 +1618,6 @@ fn encode(
         if items[b].is_empty()
             && segs[b].is_empty()
             && hsegs[w].is_empty()
-            && hdiscs[w].is_empty()
             && bedges[w].is_empty()
             && oedges[b].is_empty()
         {
@@ -1608,20 +1629,19 @@ fn encode(
             field(Field::BinCandidates, n_items[b] as usize);
             field(Field::BinSegments, segs[b].len());
             field(Field::HeightSegments, hsegs[w].len());
-            field(Field::HeightDiscs, hdiscs[w].len());
             field(Field::BinItems, items[b].len());
             field(Field::BlendEdges, bedges[w].len());
         }
         words[heads + HEADER * b] = before as u32;
         words[heads + HEADER * b + 1] = n_items[b] << 16 | segs[b].len() as u32;
-        words[heads + HEADER * b + 2] = (hsegs[w].len() as u32) << 16 | hdiscs[w].len() as u32;
+        words[heads + HEADER * b + 2] = hsegs[w].len() as u32;
         // The words of the items let a reader find the segments without walking the items.
         assert!(
             items[b].len() < 1 << 16 && bedges[w].len() < 1 << 16,
             "a bin's items or blend edges overflow its header"
         );
         words[heads + HEADER * b + 3] = (items[b].len() as u32) << 16 | bedges[w].len() as u32;
-        words.extend(items[b].iter().chain(&segs[b]).chain(&hsegs[w]).chain(&hdiscs[w]).chain(&bedges[w]));
+        words.extend(items[b].iter().chain(&segs[b]).chain(&hsegs[w]).chain(&bedges[w]));
         // The count of its outline edges, then the edges: half words, the first in the low half.
         if !edges.is_empty() {
             assert!(oedges[b].len() < 1 << 16, "a bin's outline edges overflow a half word");
@@ -1659,6 +1679,11 @@ pub fn blend_edges(words: &[u32], q: [f64; 2]) -> impl Iterator<Item = BlendEdge
     words[start..start + n].iter().map(move |&k| blend_edge(words, k))
 }
 
+/// The first word of the crossing variant of a carriageway label's first word `w`: a blend face (`faces::label`).
+fn crossing_word(w: u32) -> u32 {
+    Surface::Crossing as u32 | (w & 0x00ff_ff00) | (HeightRule::Blend as u32) << 24
+}
+
 /// Blend edge k of a block.
 pub fn blend_edge(words: &[u32], k: u32) -> BlendEdge {
     let e = &words[words[11] as usize + BLEND * k as usize..][..BLEND];
@@ -1672,9 +1697,8 @@ pub fn blend_edge(words: &[u32], k: u32) -> BlendEdge {
 
 /// The start and the count of the blend edge items of the bin whose header is at `head`.
 fn blend_items(words: &[u32], head: usize) -> (usize, usize) {
-    let h = words[head + 2];
     let at = words[head] as usize + (words[head + 3] >> 16) as usize;
-    let at = at + (words[head + 1] & 0xffff) as usize + (h >> 16) as usize + (h & 0xffff) as usize;
+    let at = at + (words[head + 1] & 0xffff) as usize + words[head + 2] as usize;
     (at, (words[head + 3] & 0xffff) as usize)
 }
 
@@ -1903,8 +1927,9 @@ fn decide(words: &[u32], covered: &[u32], q: [f64; 2], segs: &[u32]) -> Option<u
     }
     let l = label(words, id);
     let rail = rest.iter().find(|&&c| label(words, cand(words, c)[3])[0] & 0xff == Surface::RailBed as u32);
-    if let (true, Some(&r)) = (l[0] & 0xff == Surface::Carriageway as u32, rail) {
-        let want = [Surface::Crossing as u32 | (l[0] & !0xff), l[1], l[2], label(words, cand(words, r)[3])[2]];
+    // A beside face holds the other way in its crossing word, and stays a carriageway (`near`).
+    if let (true, Some(&r)) = (l[0] & 0xff == Surface::Carriageway as u32 && l[3] == u32::MAX, rail) {
+        let want = [crossing_word(l[0]), l[1], l[2], label(words, cand(words, r)[3])[2]];
         let found = (0..words[2]).find(|&x| label(words, x)[..4] == want);
         debug_assert!(found.is_some(), "no crossing variant of label {id} over a rail of the bin");
         if let Some(x) = found {

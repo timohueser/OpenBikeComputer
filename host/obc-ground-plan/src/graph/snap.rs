@@ -1,5 +1,6 @@
-//! Stage 5: snapped ends. Two ends close to each other join by a link; an end close to a carriageway
-//! edge at its height joins that way at its foot, by a link. A link that crosses another way goes.
+//! Stage 5: snapped deck ends. Two deck ends close to each other join by a link; a deck end close to a carriageway
+//! edge at its height joins that way at its foot, by a link. A link that crosses another way goes. Ways on the ground
+//! join only at a shared vertex: the bake places one wherever they meet at grade.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -15,7 +16,7 @@ use crate::frame::{metres_per_unit, CellKey};
 /// The order of snap targets: the nearest edge, the better rank, the lower foot.
 type Order = (f64, u8, [i64; 2]);
 
-/// An end that may snap.
+/// A deck end that may snap.
 #[derive(Clone, Debug)]
 struct End<'a> {
     pos: [i64; 2],
@@ -23,7 +24,6 @@ struct End<'a> {
     st: Station,
     z: f64,
     rank: u8,
-    level: Level,
     rule: Rule<'a>,
 }
 
@@ -78,7 +78,7 @@ fn crossed(grid: &Grid, a: [i64; 2], b: [i64; 2], skip: &[usize]) -> bool {
     })
 }
 
-/// A link part of one chord span from an end to a point, with the end's class and level.
+/// A link part of one chord span from a deck end to a point, with the end's class.
 #[allow(clippy::too_many_arguments)]
 fn link<'a>(
     cell: CellKey,
@@ -100,8 +100,17 @@ fn link<'a>(
     let source = &parts[e.st.part as usize];
     let along = station_sample(source, e.st.span as usize, e.st.u, cell).along_m;
     let tangent = libm::atan2((b[1] - a[1]) as f64, (b[0] - a[0]) as f64);
-    let vertex =
-        |pos: [i64; 2], z_m: f64| Vertex { pos, z_m, tangent, grade: 0.0, bank: 0.0, widen_m: 0.0, walk: 0, side: 0 };
+    let vertex = |pos: [i64; 2], z_m: f64| Vertex {
+        pos,
+        z_m,
+        tangent,
+        grade: 0.0,
+        bank: 0.0,
+        widen_m: 0.0,
+        walk: 0,
+        side: 0,
+        level: false,
+    };
     let (mut va, mut vb) = (vertex(a, za), vertex(b, zb));
     let span = Span::new(&va, &vb, true, along);
     let grade = (zb - za) / span.len_m;
@@ -110,7 +119,7 @@ fn link<'a>(
         feature: source.feature,
         family: source.family,
         class: source.class,
-        level: e.level,
+        level: Level::Deck,
         backward: false,
         vertices: vec![va, vb],
         spans: vec![span],
@@ -121,7 +130,7 @@ fn link<'a>(
         part: index,
         from: Station { part: index as u32, span: 0, u: 0.0 },
         to: Station { part: index as u32, span: 0, u: 1.0 },
-        level: e.level,
+        level: Level::Deck,
         link: Some(kind),
         synthetic: false,
     });
@@ -152,13 +161,12 @@ pub(crate) fn snap<'a>(
             let arm = &n.arms[0];
             let piece = &plan.pieces[arm.piece];
             let part = &parts[piece.part];
-            (piece.level != Level::Tunnel && matches!(part.family, Family::Road | Family::Path)).then(|| End {
+            (piece.level == Level::Deck && matches!(part.family, Family::Road | Family::Path)).then(|| End {
                 pos: n.pos,
                 piece: arm.piece,
                 st: arm.at,
                 z: point(part, arm.at.span as usize, arm.at.u).z_m,
                 rank: part.class,
-                level: piece.level,
                 rule: rules[piece.part],
             })
         })
@@ -168,7 +176,7 @@ pub(crate) fn snap<'a>(
     let nearest = |i: usize| {
         let e = &ends[i];
         (0..ends.len())
-            .filter(|&j| j != i && ends[j].level == e.level)
+            .filter(|&j| j != i)
             .map(|j| (distance(e.pos, ends[j].pos) * mpu(e.pos), ends[j].pos, j))
             .filter(|&(d, _, j)| {
                 d <= e.rule.way().snap_m.min(ends[j].rule.way().snap_m)
@@ -203,9 +211,8 @@ pub(crate) fn snap<'a>(
             let s = &grid.segs[id as usize];
             let t = &pieces[s.piece];
             let tp = &parts[t.part];
-            let level = t.level == e.level || (e.level == Level::Deck && t.level == Level::Ground);
             if near.contains(&s.piece)
-                || !level
+                || t.level == Level::Tunnel
                 || tp.class > e.rank
                 || !matches!(tp.family, Family::Road | Family::Path)
             {

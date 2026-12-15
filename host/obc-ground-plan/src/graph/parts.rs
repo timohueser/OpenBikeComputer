@@ -162,12 +162,23 @@ fn tile_vertices(part: &tile::Part) -> Vec<Raw> {
                     widen_m: p.widen[i],
                     walk: p.walk[i],
                     side: p.side[i],
+                    level: p.level[i],
                 },
                 None => {
                     let (a, b) = if i + 1 < n { (i, i + 1) } else { (i - 1, i) };
                     let (pa, pb) = (part.points[a], part.points[b]);
                     let tangent = libm::atan2((pb.y - pa.y) as f64, (pb.x - pa.x) as f64);
-                    Vertex { pos, z_m: 0.0, tangent, grade: 0.0, bank: 0.0, widen_m: 0.0, walk: 0, side: 0 }
+                    Vertex {
+                        pos,
+                        z_m: 0.0,
+                        tangent,
+                        grade: 0.0,
+                        bank: 0.0,
+                        widen_m: 0.0,
+                        walk: 0,
+                        side: 0,
+                        level: false,
+                    }
                 }
             };
             Raw { v, z, corner: false }
