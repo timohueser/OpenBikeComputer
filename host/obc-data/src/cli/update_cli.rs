@@ -810,7 +810,7 @@ fn router_ready<'a>(
     (run, held): (&mut Run, &'a Held),
 ) -> Result<Next<'a>, Error> {
     enter_as((run, held), (&format!("target `{name}`"), again), Phase::RouterReady)?;
-    let url = ready::url(target, id).map_err(|e| Code::Failed.error(format!("the new release: {e}")))?;
+    let url = ready::url(target, id).map_err(|e| Code::Failed.error(format!("release {}: {e}", &id[..12])))?;
     let next = Next::name(target, held, base, id)?.ok_or_else(|| changed(name, again))?;
     let since = (wait.now)();
     let mut last = None;
@@ -2323,6 +2323,11 @@ pub(super) mod tests {
         static CLOCK: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) };
     }
 
+    /// A wait for the follower on the clock of the test, which gives up after `give_up`.
+    pub(in crate::cli) fn clock(give_up: Duration) -> Wait {
+        Wait { give_up, now: || CLOCK.get(), sleep: |every| CLOCK.set(CLOCK.get() + every), ..Wait::RUN }
+    }
+
     /// What `release.json` named, as `next` and as `serving`, at each answer of a follower.
     pub(in crate::cli) type Notes = std::sync::Arc<std::sync::Mutex<Vec<(Option<String>, String)>>>;
 
@@ -2357,7 +2362,7 @@ pub(super) mod tests {
         (base, id): (Option<&(Serving, Tag)>, &str),
         give_up: Duration,
     ) -> Result<(), Error> {
-        let wait = Wait { give_up, now: || CLOCK.get(), sleep: |every| CLOCK.set(CLOCK.get() + every), ..Wait::RUN };
+        let wait = clock(give_up);
         let mut run = Run::create(&fixture.store, ["update", "local"]).unwrap();
         let switched = locked(&fixture.store, ("local", target), &mut run, |run, held| {
             switch_to(("local", target, "obc data update local"), base, id, &Http::new(), Some(wait), (run, held))

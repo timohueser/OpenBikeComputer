@@ -307,9 +307,7 @@ another run takes the lock, it fails with `<target> unchanged: <last reason>`. `
 `rollback` and the pointers stay as they were. The keys of the release stay on the target, and the next publish finds them there.
 A wait that ends without a switch takes `next` out, with a conditional write on the tag of the
 write of step 1, and never after the run lost the lock: then the file belongs to the run that took it. A `next` that a run left,
-such as one that was killed, voids no review, and the next publish replaces it. A rollback takes it
-out too. But while it has an install, the follower does not run the services of the rollback, so
-the rollback of a target with a follower refuses until a publish replaced it.
+such as one that was killed, voids no review: the next publish or rollback replaces it.
 
 ## Any machine
 
@@ -448,9 +446,10 @@ rollback release or its first 12 or more hex digits, it refuses with `blocked` a
 when the rollback release is another one. The release that served becomes the rollback, so a
 second rollback undoes the first. A target without a rollback refuses. The target must have each
 key of the rollback release, else nothing changes. On an R2 target, the follower must also serve
-the planner release of the rollback: the rollback asks its `ready` once, as [Router
-ready](#router-ready) says, and only HTTP 200 with `{"state": "ready"}` permits the switch. Any other answer
-refuses the rollback (`blocked`) with its reason. The follower keeps that planner release running. Then it switches as
+the planner release of the rollback: the rollback names it as `next` and waits as [Router
+ready](#router-ready) says. The follower keeps that planner release running, so its first answer
+permits the switch, unless a `next` that a run left has an install: then the follower starts the
+services of the rollback again, and the rollback waits for them. Then it switches as
 [Publish and switch](#publish-and-switch) says. It holds the [lock](#lock) as an update does. A rollback bakes, uploads and deletes nothing.
 
 ## Collection
