@@ -1049,6 +1049,7 @@ fn rooms() -> Vec<Room> {
             straight.clone(),
         ),
         ("carriageways that touch", vec![road(|_| -3.5, |_| 0.0), road(|_| 3.5, |_| 0.0)], straight.clone()),
+        ("walks that round away", vec![road(|_| -3.51, |_| 0.0), road(|_| 3.51, |_| 0.0)], straight.clone()),
         ("a bend of 30° in 1 m chords", vec![road(|_| -4.5, |_| 0.0), road(|_| 4.5, |m| 0.5 + m / 80.0)], bent),
     ]
 }

@@ -604,6 +604,14 @@ fn own_pieces(net: &Net, c: usize, i: usize, k: usize) -> Vec<(f64, f64, f64)> {
         Bore::Road | Bore::Track => {
             // `max` and `min`, not `clamp`: its check of the bounds would bring the formatting of floats into the WASM.
             let (r, l) = ((lane.off[k] - lane.road).max(lo).min(hi), (lane.off[k] + lane.road).min(hi).max(lo));
+            // A walk that collapses in the mesh would leave a kerb on the lane edge.
+            let ring = net.ring(c, k);
+            let xy = |v| {
+                let [x, y, _] = ring.at([v, 0.0]);
+                [libm::round(x), libm::round(y)]
+            };
+            let r = if xy(r) == xy(lo) { lo } else { r };
+            let l = if xy(l) == xy(hi) { hi } else { l };
             let walk = |width: bool| if width { kerb } else { lift };
             vec![(lo, r, walk(r > lo)), (r, l, lift), (l, hi, walk(hi > l))]
         }
