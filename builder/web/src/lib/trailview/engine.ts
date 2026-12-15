@@ -103,13 +103,18 @@ export interface Stats {
 const first: ((gpu: Gpu) => Promise<unknown>)[] = [terrainPipelines, groundPipelines, skyPipeline, resolvePipeline];
 const firstFrames = (gpu: Gpu) => Promise.all(first.map(make => gpu.once(make)));
 /**
- * Give terrain a head start for up to the duration of the planner's settling allowance.
+ * Give terrain a head start before the other passes compete for the GPU.
  * A slow road build should not hold back the rest of the scene.
  */
 const REST_WAIT_MS = 1500;
 
+/** The interactive view follows compilation of the first pipelines and the passes that start later. */
+export interface ViewEvents extends Pointer {
+    onCompile?: (batch: Promise<unknown>) => void;
+}
+
 /** The options of `TrailView.start`. */
-interface StartOptions extends Pointer { readDepth?: boolean; finest?: number; tier?: Tier; size?: [number, number]; signal?: AbortSignal; features?: EyeTiles['features'] }
+interface StartOptions extends ViewEvents { readDepth?: boolean; finest?: number; tier?: Tier; size?: [number, number]; signal?: AbortSignal; features?: EyeTiles['features'] }
 
 /** Where the eye stands: a height, and whether it lies in a tunnel. */
 interface Feet { z: number; tunnel: boolean; floor: boolean }
@@ -243,7 +248,7 @@ export class TrailView {
      * in place of the element's size on the screen. `onclick` and `onhover` get a click and a move with no button on the canvas, in CSS pixels (`Pointer`).
      * All but the attach run while `gpu` comes: the frames before it ask for the view's records and stamps.
      */
-    static async start(canvas: HTMLCanvasElement, gpu: Gpu | Promise<Gpu>, config: PlannerConfig, view: View, scale: number, { readDepth = false, finest = FINEST, tier = 'desktop', size, onclick, onhover, signal, features }: StartOptions = {}): Promise<TrailView> {
+    static async start(canvas: HTMLCanvasElement, gpu: Gpu | Promise<Gpu>, config: PlannerConfig, view: View, scale: number, { readDepth = false, finest = FINEST, tier = 'desktop', size, onclick, onhover, signal, features, onCompile }: StartOptions = {}): Promise<TrailView> {
         signal?.throwIfAborted();
         const budget = BUDGETS[tier], stop = new AbortController();
         signal?.addEventListener('abort', () => stop.abort(), { signal: stop.signal });
@@ -258,7 +263,7 @@ export class TrailView {
         try {
             const device = await gpu;
             stop.signal.throwIfAborted();
-            await engine.attach(device);
+            await engine.attach(device, onCompile);
             // End loads immediately, but only release the scope once the first pipelines have finished attaching.
             stop.signal.throwIfAborted();
             stop.signal.addEventListener('abort', () => engine.destroy(), { once: true });
@@ -452,6 +457,11 @@ export class TrailView {
         return this.destroyed ? Promise.resolve() : new Promise(resolve => this.rendered.push(resolve));
     }
 
+    /** All passes attached, including those that start after the first terrain frame. */
+    get passesReady(): Promise<unknown> {
+        return this.rest;
+    }
+
     /**
      * Resolves after a frame in which no tile loads, every wanted page and shadow map is drawn, the eye
      * stands on the probed ground and the still view has all its jittered frames, once the GPU has
@@ -528,10 +538,12 @@ export class TrailView {
      * after REST_WAIT_MS: their compiles would share the compiler and the CPU with that view. The engine's
      * buffers and textures are made in a scope of the device, which `destroy()` releases.
      */
-    private async attach(base: Gpu): Promise<void> {
+    private async attach(base: Gpu, onCompile?: ViewEvents['onCompile']): Promise<void> {
         const gpu = base.scope();
         // The passes' attaches report a failed compile.
-        TrailView.prepare(gpu).catch(() => {});
+        const preparing = TrailView.prepare(gpu);
+        preparing.catch(() => {});
+        onCompile?.(preparing);
         this.complete = false;
         // A still copies the canvas.
         this.context.configure({ device: gpu.device, format: gpu.format, alphaMode: 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT | (this.output ? GPUTextureUsage.COPY_SRC : 0) });
@@ -559,7 +571,9 @@ export class TrailView {
             });
             // A destroy during these attaches released the scope before they made their buffers, also when one fails.
             try {
-                await Promise.all([shadow, this.terrain.attachParts(frames), this.houses.attach(gpu, frames, surface, features, holes), this.instances.attach(gpu, frames, { surface, features }), this.lightPools.attach(gpu, uniform), this.route.attach(gpu, uniform), this.terrain.plan.draw.attach(gpu, uniform)]);
+                const passes = Promise.all([shadow, this.terrain.attachParts(frames), this.houses.attach(gpu, frames, surface, features, holes), this.instances.attach(gpu, frames, { surface, features }), this.lightPools.attach(gpu, uniform), this.route.attach(gpu, uniform), this.terrain.plan.draw.attach(gpu, uniform)]);
+                onCompile?.(passes);
+                await passes;
             } finally {
                 if (this.destroyed) gpu.release();
             }
