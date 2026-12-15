@@ -76,8 +76,8 @@ describe("CatalogClient.fromBody", () => {
 
 describe("cellIndex", () => {
     it("rejects a satellite whose bytes are not the ones the root hashed", async () => {
-            // A byte the digest did not cover — the failure the pin exists to catch.
-        const tampered = EXAMPLE_CELL_INDEX + "\n";
+        // The same length, so only the digest tells the bytes apart.
+        const tampered = EXAMPLE_CELL_INDEX.replace("{", "[");
         const { impl } = serving(allBodies({ [FINE_INDEX_URL]: tampered }));
         const client = CatalogClient.fromBody(EXAMPLE_ROOT, ROOT_URL, { fetchImpl: impl });
         await expect(client.cellIndex("fine")).rejects.toThrow(BytesVerificationError);

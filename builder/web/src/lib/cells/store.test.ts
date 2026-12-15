@@ -711,11 +711,11 @@ describe("the scratch store", () => {
         const root = opfs();
         const { openScratchStore } = await withOpfs(root);
         const home = await root.getDirectoryHandle("obc-scratch", { create: true });
-        const stale = await home.getFileHandle("x000.spill", { create: true });
-        (await stale.createSyncAccessHandle()).close();
+        // The pool of this run opens x000 again, so only the sweep removes x001.
+        for (const name of ["x000.spill", "x001.spill"]) (await (await home.getFileHandle(name, { create: true })).createSyncAccessHandle()).close();
         const scratch = (await openScratchStore(1))!;
         try {
-            // The stale file was removed and the slot's fresh file starts empty.
+            expect([...scratchIn(root).files.keys()]).toEqual(["x000.spill"]);
             const id = scratch.create();
             expect(scratch.len(id)).toBe(0);
         } finally {
