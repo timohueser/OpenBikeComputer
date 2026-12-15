@@ -27,7 +27,7 @@ One table per target. The name of the table is the name of the target, in lowerc
 | `kind` | string | `r2` or `dir` |
 | `public` | string | `r2` only: the `https://` origin that serves the keys of the bucket, without a path |
 | `bucket` | string | `r2` only: the name of the bucket. `OBC_R2_BUCKET` must name it to write the target |
-| `prefix` | string | `r2` only, optional: the folder under `test/` of the bucket that holds the target, such as `test/run-1`, without `/` at the end. Without it, the root of the bucket. A collection deletes keys of the target, and a folder outside `test/` can hold live keys |
+| `prefix` | string | `r2` only, optional: the folder under `test/` of the bucket that holds the target, such as `test/run-1`, without `/` at the end. Without it, the root of the bucket. A publish writes keys of the target, and a folder outside `test/` can hold live keys |
 | `dir` | string | `dir` only, optional: an absolute path, or a path that starts with `~/` for the home directory. Without it, the folder with the name of the target beside the store |
 | `device` | boolean | `dir` only, optional, `true` without it. `false`: the target needs no device part, so a release may hold the planner catalogue alone. An `r2` target always needs both |
 
@@ -169,19 +169,18 @@ before using its decoded offsets.
 
 ### Upload
 
-A `dir` target is asked for each key of the release, and gets those that it lacks. A key is
+The target is asked for each key of the release, and gets those that it lacks. A key is
 immutable: a key with another size is refused, and nothing replaces it.
 
-An R2 target is asked only for the keys of the release that the release it serves or its rollback
-also names: one HEAD for each, and no listing. It gets those that are gone, and each other key of
-the release unasked: one upload, done when the bucket answers that it took the bytes. The review
-asks, and the upload of a run sends what its review found. So the requests of a publish follow
-the release, not the size of the bucket. A key with another stored size is refused, but for a
-cell, whose stored length the release does not name. The cells are encoded in batches, and one
-rclone call uploads a batch.
+An R2 target is asked with one HEAD for each key, and no listing. The review asks, and the upload
+of a run sends what its review found: one upload for each key, done when the bucket answers that
+it took the bytes. So the requests of a publish follow the release, not the size of the bucket.
+The stored length of a cell is not checked: the release does not name it. The cells are encoded
+in batches, and one rclone call uploads a batch. rclone deletes a key that it just wrote when the
+checksum of the bucket differs from its own, and the upload fails.
 
 An upload that does not write each key fails before the manifest and the switch, so the target
-serves as before. The next publish uploads the keys again that the target was not asked for.
+serves as before. The next publish finds the keys that were written and uploads the others.
 
 The `prod` bucket also holds keys of older publishers, such as `cell-catalog/objects/`,
 `planner/releases/` and `reference/v1/`. An update and a rollback never write or delete them.
@@ -288,7 +287,7 @@ and of that release. Once that release has an install, the services of the rollb
 
 The run waits at most 24 hours (`GIVE_UP` in `ready.rs`). After that, or when the run stops or
 another run takes the lock, it fails with `<target> unchanged: <last reason>`. `release.json` and
-the pointers stay as they were. [Collection](#collection) removes the unserved release after the grace period.
+the pointers stay as they were. The keys of the release stay on the target, and the next publish finds them there.
 The run deletes `planner/next.json` at each end, but only while the file names its release, and never
 after it lost the lock: then the file belongs to the run that took it.
 
@@ -432,16 +431,17 @@ key of the rollback release, else nothing changes. On an R2 target, the follower
 the planner release of the rollback: the rollback asks its `ready` once, as [Router
 ready](#router-ready) says, and only HTTP 200 with `{"state": "ready"}` permits the switch. Any other answer
 refuses the rollback (`blocked`) with its reason. The follower keeps that planner release running. Then it switches as
-[Publish and switch](#publish-and-switch) says. It holds the [lock](#lock) as an update does. A rollback bakes, uploads and deletes nothing: the next update collects.
+[Publish and switch](#publish-and-switch) says. It holds the [lock](#lock) as an update does. A rollback bakes, uploads and deletes nothing.
 
 ## Collection
 
-A target keeps the files of the serving release and of the rollback. After an update switches to
-another release, it collects the target. A [publish](#publish) collects nothing, and an update
-writes no R2 target, so nothing collects one. The grace of a collection is 10 minutes (`GRACE` in
+A `dir` target keeps the files of the serving release and of the rollback. After an update
+switches to another release, it collects the target. Nothing reclaims an R2 target yet: a
+[publish](#publish) collects nothing and an update writes no R2 target, so the files of each
+release that a bucket got stay. The grace of a collection is 10 minutes (`GRACE` in
 `collection.rs`): longer than a client needs to fetch the files that a pointer it just read names.
 
-- Collection stops on a missing or corrupt local catalogue object or a drifted public copy on R2.
+- Collection stops on a missing or corrupt catalogue object.
 - It deletes the keys under `objects/` and `releases/` that no kept release names, and the
   temporary files of a write that stopped: a hidden `.part` or `.tmp` file in the root, or beside a
   pointer with the name of the pointer. The pointers, `release.json` and the keys of older
@@ -450,12 +450,9 @@ writes no R2 target, so nothing collects one. The grace of a collection is 10 mi
   release that served before the switch began to serve. The first collection the grace or more
   after that time deletes it. Until then it stays, and its files too.
 - It runs while the update holds the [lock](#lock): no other run writes the target. It deletes in
-  batches of up to 1,000 keys (`BATCH` in `collection.rs`), the most that one S3 `DeleteObjects`
-  request takes. On an R2 target, one such request deletes a batch. Before each batch, a read of
-  the lock checks that the run still holds it. A collection writes no removal log: its output gives
-  what it deleted.
-- On an R2 target, it lists the keys under `objects/` and `releases/` only, and the
-  grace counts by the clock of the server: the `Date` of its answers, as `since` does.
+  batches of up to 1,000 keys (`BATCH` in `collection.rs`). Before each batch, a read of the lock
+  checks that the run still holds it. A collection writes no removal log: its output gives what it
+  deleted.
 - It deletes each other file that no remaining manifest names, then the manifests of the releases
   that go, then their lists that no remaining manifest names. A collection that stops resumes at
   the next update that switches, from the manifests that remain, and their lists are there.

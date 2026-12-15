@@ -181,8 +181,8 @@ foreground check, the detached run and the page all read it.
   step of a re-bake after a schema change.
 - R2 stores the device map and terrain cells Brotli-encoded (`Product::brotli`); the catalog and
   the release name the decoded size and SHA-256. A directory target keeps plain files.
-- A publish asks an R2 bucket only for the keys that the release it serves or its rollback also
-  names, and uploads each other key unasked: its requests follow the release, not the bucket. It
+- A publish asks an R2 bucket for each key of the release, one HEAD each, and uploads those that
+  it lacks: its requests follow the release, not the bucket, and a stopped upload resumes. It
   lists and deletes nothing, so nothing reclaims the old releases of a bucket.
 - The follower's gate (`obc-data/src/serve/gate.rs`) gives each client a fair share of each
   service: the next turn goes to the client with the least work in the last minute. The shape

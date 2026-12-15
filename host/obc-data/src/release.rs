@@ -588,34 +588,28 @@ pub(crate) fn is_sha256(text: &str) -> bool {
 }
 
 /// The keys of `release`, with the files `files`, that `target` lacks, the manifest among them,
-/// each with its size. A folder is asked for each key. A bucket is asked only for the keys of
-/// `kept`, those of the releases that it serves and keeps, one request for each: it lacks each
-/// other key unasked, so no request follows the size of the bucket.
+/// each with its size. The target is asked for each key, so the requests follow the release.
 pub fn lacks(
     target: &Target,
     release: &Release,
     files: &Files,
-    kept: Option<&BTreeSet<String>>,
     brotli: &BTreeSet<String>,
 ) -> Result<BTreeMap<String, u64>, String> {
-    lacks_through(release, files, kept, |sizes| target.missing_release(sizes, brotli))
+    lacks_through(release, files, |sizes| target.missing(sizes, brotli))
 }
 
-/// [`lacks`], with `missing` in the place of [`Target::missing_release`].
+/// [`lacks`], with `missing` in the place of [`Target::missing`].
 fn lacks_through(
     release: &Release,
     files: &Files,
-    kept: Option<&BTreeSet<String>>,
     missing: impl FnOnce(&[(String, u64)]) -> Result<Vec<String>, String>,
 ) -> Result<BTreeMap<String, u64>, String> {
     let manifest = release.canonical();
     let mut keys: BTreeMap<String, u64> = release.keys(files).into_iter().map(|(key, file)| (key, file.size)).collect();
     keys.insert(manifest_key(&sha256_hex(&manifest)), manifest.len() as u64);
-    let asked = |key: &String| kept.is_none_or(|kept| kept.contains(key));
-    let sizes: Vec<(String, u64)> =
-        keys.iter().filter(|(key, _)| asked(key)).map(|(key, size)| (key.clone(), *size)).collect();
+    let sizes: Vec<(String, u64)> = keys.iter().map(|(key, size)| (key.clone(), *size)).collect();
     let missing: BTreeSet<String> = missing(&sizes)?.into_iter().collect();
-    keys.retain(|key, _| !asked(key) || missing.contains(key));
+    keys.retain(|key, _| missing.contains(key));
     Ok(keys)
 }
 
@@ -631,10 +625,10 @@ pub fn publish(
     lacks: Option<&BTreeMap<String, u64>>,
     products: &[&dyn crate::product::Product],
 ) -> Result<String, String> {
-    publish_through(target, store, release, lacks, products, |files, brotli| target.upload_release(files, brotli))
+    publish_through(target, store, release, lacks, products, |files, brotli| target.upload(files, brotli))
 }
 
-/// [`publish`], with `upload` in the place of [`Target::upload_release`].
+/// [`publish`], with `upload` in the place of [`Target::upload`].
 fn publish_through(
     target: &Target,
     store: &Store,
@@ -651,7 +645,7 @@ fn publish_through(
     let brotli = files.brotli_keys(products);
     let lacks = match lacks {
         Some(lacks) => lacks.clone(),
-        None => self::lacks(target, release, &files, None, &brotli)?,
+        None => self::lacks(target, release, &files, &brotli)?,
     };
     let mut staged = Vec::new();
     for file in release.keys(&files).into_values().filter(|file| lacks.contains_key(&file.key)) {
@@ -924,20 +918,26 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_bucket_is_asked_only_for_the_keys_that_it_keeps_and_a_stopped_upload_leaves_what_it_serves() {
+    fn a_bucket_gets_the_keys_that_it_lacks_and_a_stopped_upload_resumes_and_leaves_what_it_serves() {
         let fixture = fixture("release-bucket");
         let dir = fixture.scratch.0.join("bucket");
         // A folder behind rclone stands in for the bucket: the bulk goes through the bucket client.
         let (target, bucket) = (Target::Dir(dir.clone()), crate::r2::Bucket::local(&dir));
         let seen = std::cell::RefCell::new((BTreeSet::new(), BTreeSet::new()));
-        let publish = |release: &Release, files: &Files, kept: &BTreeSet<String>| {
+        let drops = std::cell::Cell::new(false);
+        let publish = |release: &Release, files: &Files| {
             let cells = files.brotli_keys(&[&Cells]);
-            let lacks = lacks_through(release, files, Some(kept), |sizes| {
+            let lacks = lacks_through(release, files, |sizes| {
                 seen.borrow_mut().0 = sizes.iter().map(|(key, _)| key.clone()).collect();
                 crate::target::missing_in(&bucket, sizes, &cells)
             })?;
             publish_through(&target, &fixture.store, release, Some(&lacks), &[&Cells], |files, cells| {
                 seen.borrow_mut().1 = files.iter().map(|(_, key)| key.clone()).collect();
+                if drops.get() {
+                    let first: Vec<_> = files.iter().filter(|(_, key)| cells.contains(key)).cloned().collect();
+                    crate::target::upload_in(&bucket, &first, cells)?;
+                    return Err("the line dropped".to_string());
+                }
                 crate::target::upload_in(&bucket, files, cells)
             })
         };
@@ -947,9 +947,8 @@ pub(crate) mod tests {
 
         let (pointers, files) = parts(&fixture);
         let first = made(pointers.clone(), &files).unwrap();
-        let id = publish(&first, &files, &BTreeSet::new()).unwrap();
-        let kept = keys(&first, &files);
-        assert_eq!(*seen.borrow(), (BTreeSet::new(), first.keys(&files).into_keys().collect()), "nothing is asked");
+        let id = publish(&first, &files).unwrap();
+        assert_eq!(*seen.borrow(), (keys(&first, &files), first.keys(&files).into_keys().collect()));
         assert!(switch_release(&target, None, &id, true).unwrap());
         let base = serving(&target).unwrap().unwrap();
 
@@ -975,8 +974,9 @@ pub(crate) mod tests {
         );
         let cell = format!("objects/{}", files.outputs[0].files[0].sha256);
         let new = [format!("objects/{}", changed.sha256), format!("objects/{}", added.files[0].sha256)];
-        let shared: BTreeSet<String> = keys(&second, &next).intersection(&kept).cloned().collect();
-        assert!(shared.contains(&cell) && new.iter().all(|key| !shared.contains(key)), "{shared:?}");
+        let lacking: BTreeSet<String> =
+            second.keys(&next).into_keys().filter(|key| !first.keys(&files).contains_key(key)).collect();
+        assert!(new.iter().all(|key| lacking.contains(key)), "{lacking:?}");
 
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let cells = [cell.clone(), new[1].clone()].into();
@@ -992,18 +992,19 @@ pub(crate) mod tests {
         };
         read(&id, "first").unwrap();
 
-        // A key that takes no bytes stops the upload after the cells.
-        std::fs::create_dir(dir.join(&new[0])).unwrap();
-        publish(&second, &next, &kept).unwrap_err();
-        assert!(dir.join(&new[1]).is_file(), "the upload stopped half way");
+        // The line drops after the cells.
+        drops.set(true);
+        publish(&second, &next).unwrap_err();
+        assert_eq!(*seen.borrow(), (keys(&second, &next), lacking.clone()), "each key is asked for, the new ones go");
+        let (uploaded, left): (BTreeSet<String>, _) = lacking.into_iter().partition(|key| dir.join(key).is_file());
+        assert!(uploaded.contains(&new[1]) && left.contains(&new[0]), "the upload stopped half way");
         assert_eq!(target.get(&manifest_key(&second.id())).unwrap(), None, "the manifest goes last");
         assert_eq!(serving(&target).unwrap().unwrap(), base);
         read(&id, "after-stop").unwrap();
 
-        std::fs::remove_dir(dir.join(&new[0])).unwrap();
-        let next_id = publish(&second, &next, &kept).unwrap();
-        let sent: BTreeSet<String> = second.keys(&next).into_keys().filter(|key| !shared.contains(key)).collect();
-        assert_eq!(*seen.borrow(), (shared.clone(), sent), "the kept keys are asked for, each other key is sent");
+        drops.set(false);
+        let next_id = publish(&second, &next).unwrap();
+        assert_eq!(seen.borrow().1, left, "the next publish sends only what the stopped one left");
         assert!(switch_release(&target, Some(&base), &next_id, true).unwrap());
         let now = serving(&target).unwrap().unwrap();
         assert_eq!((&now.0.serving.id, now.0.rollback.as_ref().map(|role| &role.id)), (&next_id, Some(&id)));
@@ -1011,12 +1012,11 @@ pub(crate) mod tests {
         read(&next_id, "second").unwrap();
         read(&id, "rollback").unwrap();
 
-        // The same release again repairs: the bucket is asked for each key, and gets the one that is gone.
+        // The same release again gives the bucket a key that is gone.
         std::fs::remove_file(dir.join(&cell)).unwrap();
         read(&next_id, "broken").unwrap_err();
-        let kept = keys(&second, &next);
-        publish(&second, &next, &kept).unwrap();
-        assert_eq!(*seen.borrow(), (kept, [cell].into()));
+        publish(&second, &next).unwrap();
+        assert_eq!(seen.borrow().1, [cell].into());
         read(&next_id, "repaired").unwrap();
     }
 

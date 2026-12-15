@@ -759,19 +759,25 @@ mod tests {
         // The kept cell is stored encoded: its stored length is not its size.
         let (bucket, log) = s3(&runtime, &[("objects/kept", 5), ("objects/kept-cell", 3)]);
 
-        let sizes = [("objects/gone", 7), ("objects/kept", 5), ("objects/kept-cell", 8192)];
-        let sizes = sizes.map(|(key, bytes)| (key.to_string(), bytes));
-        assert_eq!(missing_in(&bucket, &sizes, &cells).unwrap(), ["objects/gone"]);
-        let files = [(file("cell"), "objects/cell".to_string()), (file("plain"), "releases/a/plain.txt".to_string())];
+        // As a publish does: ask for each key of the release, then upload those that the bucket lacks.
+        let size = raw.len() as u64;
+        let release =
+            [("objects/cell", size), ("objects/kept", 5), ("objects/kept-cell", size), ("releases/a/plain.txt", size)]
+                .map(|(key, bytes)| (key.to_string(), bytes));
+        let lacks = missing_in(&bucket, &release, &cells).unwrap();
+        assert_eq!(lacks, ["objects/cell", "releases/a/plain.txt"]);
+        let files: Vec<(PathBuf, String)> =
+            lacks.iter().map(|key| (file(&key.replace('/', "-")), key.clone())).collect();
         upload_in(&bucket, &files, &cells).unwrap();
 
         let log = log.lock().unwrap();
         let mut requests: Vec<&str> = log.iter().map(|(request, _, _)| request.as_str()).collect();
         requests.sort();
         let each = [
-            "HEAD /maps/objects/gone",
+            "HEAD /maps/objects/cell",
             "HEAD /maps/objects/kept",
             "HEAD /maps/objects/kept-cell",
+            "HEAD /maps/releases/a/plain.txt",
             "PUT /maps/objects/cell",
             "PUT /maps/releases/a/plain.txt",
         ];

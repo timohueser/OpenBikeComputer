@@ -2057,7 +2057,8 @@ pub(super) mod tests {
         let upper = files.outputs.iter().find(|output| output.step == "test/upper").unwrap();
         assert_eq!((upper.snapshots["head"].version.as_str(), &upper.client), ("2", &crate::engine::Client::All));
         let file = &upper.files[0];
-        assert!(target.missing(&[(format!("objects/{}", file.sha256), file.size)]).unwrap().is_empty());
+        let object = [(format!("objects/{}", file.sha256), file.size)];
+        assert!(target.missing(&object, &BTreeSet::new()).unwrap().is_empty());
         let settled = review(&fixture, &target);
         assert!(settled.layers.is_empty() && settled.bakes.is_empty(), "{:?}", settled.layers);
     }

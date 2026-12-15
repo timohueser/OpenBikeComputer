@@ -210,28 +210,10 @@ fn review(
     let files = next.load(release::in_store(store))?;
     let base = release::serving(target)?;
     let serving = base.as_ref().map(|(base, _)| update_cli::read(name, target, &base.serving.id)).transpose()?;
-    let rollback = match base.as_ref().and_then(|(base, _)| base.rollback.as_ref()) {
-        Some(role) => Some((role.id.as_str(), update_cli::read(name, target, &role.id)?)),
-        None => None,
-    };
-    // A bucket is asked only for the keys of the releases that it serves and keeps.
-    let kept = match target {
-        Target::R2(_) => {
-            let at_target = store.reading(target);
-            let roles = base.iter().map(|(base, _)| base.serving.id.as_str()).zip(&serving);
-            let mut kept = BTreeSet::new();
-            for (role, release) in roles.chain(rollback.iter().map(|(role, release)| (*role, release))) {
-                kept.insert(release::manifest_key(role));
-                kept.extend(release.keys(&release.load(release::in_store(&at_target))?).into_keys());
-            }
-            Some(kept)
-        }
-        Target::Dir(_) => None,
-    };
     let on: Vec<&dyn Product> = products.iter().copied().filter(|product| product.on(&next.settings)).collect();
-    let lacks = release::lacks(target, &next, &files, kept.as_ref(), &files.brotli_keys(&on))?;
+    let lacks = release::lacks(target, &next, &files, &files.brotli_keys(&on))?;
     // A target that serves the release gets the keys of it that are gone, and its pointers
-    // written again when one drifted.
+    // written again when one drifted: it keeps its rollback.
     let repairs = base.as_ref().is_some_and(|(base, _)| base.serving.id == id);
     if repairs && lacks.is_empty() && release::drift(target, &next)?.is_empty() {
         return Err(Code::Usage
@@ -244,7 +226,7 @@ fn review(
     let upload = Upload { keys: lacks.len() as u64, bytes: lacks.values().sum() };
     let after = AfterUpdate {
         rollback: match repairs {
-            true => rollback.as_ref().map(|(rollback_id, _)| rollback_id.to_string()),
+            true => base.as_ref().and_then(|(base, _)| base.rollback.as_ref()).map(|role| role.id.clone()),
             false => base.as_ref().map(|(base, _)| base.serving.id.clone()),
         },
         collects: None,

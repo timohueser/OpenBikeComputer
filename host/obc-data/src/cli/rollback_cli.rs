@@ -1,6 +1,6 @@
 //! `obc data rollback TARGET`: make a target serve its rollback release again. The release that
 //! served becomes the rollback, so a second rollback undoes the first. It bakes, uploads and
-//! deletes nothing: the next update collects.
+//! deletes nothing.
 
 use std::path::Path;
 
@@ -112,7 +112,7 @@ fn switch(
     let files = release.load(release::in_store(&store.reading(target))).map_err(lacks)?;
     let brotli = files.brotli_keys(products);
     let files: Vec<(String, u64)> = files.files().into_iter().map(|file| (file.key, file.size)).collect();
-    let missing = target.missing_release(&files, &brotli)?;
+    let missing = target.missing(&files, &brotli)?;
     if let Some(key) = missing.first() {
         return Err(Code::VerifyFailed
             .error(format!(
