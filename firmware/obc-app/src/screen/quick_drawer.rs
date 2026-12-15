@@ -520,31 +520,6 @@ mod tests {
         assert!(w.settings.ble_enabled);
     }
 
-    /// Brightness stages, previews and commits, and Back cancels the commit and takes the live
-    /// preview away with it.
-    #[test]
-    fn brightness_stages_a_live_preview_that_select_commits_and_back_reverts() {
-        let mut w = World::new();
-        w.settings.brightness = 2;
-        let mut d = settled(w.now_ms);
-
-        w.press(&mut d, Gesture::Press); // the editor opens on the committed level
-        assert_eq!(d.staged_brightness(), Some(2), "the editor opens on what is committed");
-        w.press(&mut d, Gesture::Step(1));
-        assert_eq!(d.staged_brightness(), Some(3), "Up/Down previews live");
-        assert_eq!(w.settings.brightness, 2, "…but commits nothing yet");
-
-        w.press(&mut d, Gesture::Back);
-        assert_eq!(d.staged_brightness(), None, "cancelled: the panel falls back to the committed row");
-        assert_eq!(w.settings.brightness, 2, "Back cancels the edit");
-
-        w.press(&mut d, Gesture::Press);
-        w.press(&mut d, Gesture::Step(2));
-        w.press(&mut d, Gesture::Press);
-        assert_eq!(w.settings.brightness, 4, "Select commits the staged level");
-        assert_eq!(d.staged_brightness(), None, "and the editor is closed");
-    }
-
     /// The value axis clamps at both ends instead of wrapping, and never reaches an "off" step.
     #[test]
     fn the_brightness_axis_clamps_at_both_ends() {
@@ -578,17 +553,6 @@ mod tests {
         w.press(&mut d, Gesture::Press);
         w.press(&mut d, Gesture::Hold);
         assert!(d.powering_off(), "only a completed hold gets there");
-    }
-
-    /// The settings icon asks for central settings on the root, so the descent the sheet opened
-    /// over goes with the sheet.
-    #[test]
-    fn the_settings_icon_asks_for_settings_on_the_root() {
-        let mut w = World::new();
-        let mut d = settled(w.now_ms);
-        w.press(&mut d, Gesture::Step(2)); // the settings control
-        let t = w.press(&mut d, Gesture::Press);
-        assert!(matches!(t, Transition::OverRoot(Screen::Settings(_))));
     }
 
     #[test]

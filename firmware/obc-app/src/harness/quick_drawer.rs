@@ -2,8 +2,9 @@
 //! driven through raw button edges and DeviceCore passes rather than by calling `handle` on a
 //! screen. Everything here is a property of the composition: that the squeeze reaches the app at
 //! all, that the sheet lands over whatever the rider was on without popping it, that a toggle
-//! reaches the persistence handshake. The drawer's own page logic is unit-tested beside it in
-//! `screen/quick_drawer.rs`. The contextual sheet is here for the same reason.
+//! reaches the persistence handshake. The page rules these tests do not reach (the brightness
+//! clamp, a press during a slide, Back on the power confirmation) are unit-tested beside the drawer
+//! in `screen/quick_drawer.rs`. The contextual sheet is here for the same reason.
 
 use super::support::{build_min_obcm, down, quiet_pass, render_120, up, Frames};
 use crate::screen::{MapTransfer, BRIGHTNESS_MAX};
